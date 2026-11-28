@@ -126,7 +126,7 @@ func addTasks(r *cli.Registry) {
 		}})
 	add(&cli.Command{
 		Path:        []string{"task", "retry"},
-		Summary:     "For the current project Manager: retry the blocked node; reuses the task copy/session/snapshot and closes the last unanswered question",
+		Summary:     "For the current project Manager: retry the blocked node; reuses the task copy/session/snapshot (a lost session, sessionLost on the node, is replaced by a new one) and closes the last unanswered question",
 		Stdin:       true,
 		Destructive: true,
 		Args:        []cli.Arg{taskArg},

@@ -268,7 +268,7 @@ export function NodeRecordPanel({
 
   const showRetryAction = current && (node.status === 'blocked' || (currentNodes.length === 1 && detail.task.status === 'blocked'))
   const showLarkAction = !node.branch && detail.task.status === 'blocked' && detail.task.currentNodeRunId === node.id && detail.task.currentAgentId === node.agentId
-  const hasActionRow = Boolean(statusReason || showRetryAction || showLarkAction)
+  const hasActionRow = Boolean(node.sessionLost || statusReason || showRetryAction || showLarkAction)
   const targetPlaceholder = `${t.tasks.draftPlaceholder(draft.agentName)} · ${number} ${stepTitle} (${t.tasks.page.version(node.visit, node.attempt)})`
   const targetDetailsToggle = (
     <details className="text-[11.5px] text-ink-500">
@@ -340,6 +340,11 @@ export function NodeRecordPanel({
               </span>
             )}
             {step?.withConversation && <WithConversationBadge />}
+            {node.newSession && (
+              <Badge variant="chip" tone="info" data-node-new-session title={t.tasks.newSessionHint}>
+                {t.tasks.newSession}
+              </Badge>
+            )}
           </div>
           <div className="ml-auto flex shrink-0 flex-wrap items-center gap-2">
             <TaskBadge status={node.status} />
@@ -421,7 +426,16 @@ export function NodeRecordPanel({
                 <div className="flex max-h-[38vh] min-h-0 flex-col gap-2 overflow-y-auto border-b border-hairline bg-surface-subtle/30 px-4 py-2.5 sm:px-5">
                   {hasActionRow && (
                     <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
-                      {statusReason && (
+                      {node.sessionLost ? (
+                        <StickyNote
+                          tone="red"
+                          data-session-lost
+                          className="min-w-0 flex-[1_1_320px] items-start py-2 text-[13px] leading-[1.55] font-normal [&>svg]:mt-[3px]"
+                        >
+                          <strong className="block font-semibold [overflow-wrap:anywhere]">{t.tasks.sessionLostTitle}</strong>
+                          <p className="mt-0.5 text-ink [overflow-wrap:anywhere]">{t.tasks.sessionLostBody}</p>
+                        </StickyNote>
+                      ) : statusReason ? (
                         <StickyNote
                           tone={node.status === 'blocked' ? 'red' : 'yellow'}
                           className="min-w-0 flex-[1_1_320px] items-start py-2 text-[13px] leading-[1.55] font-normal [&>svg]:mt-[3px]"
@@ -433,7 +447,7 @@ export function NodeRecordPanel({
                             <p className="mt-1 whitespace-pre-wrap text-ink [overflow-wrap:anywhere]">{statusReason}</p>
                           </details>
                         </StickyNote>
-                      )}
+                      ) : null}
                       {(showRetryAction || showLarkAction) && (
                         <div className="flex flex-wrap items-center gap-2 pt-0.5">
                           <TaskActions task={detail.task} node={node} showRetry={showRetryAction} showCancel={false} disabled={disabled} />
@@ -684,6 +698,11 @@ function MaterialRecord({
           {t.tasks.visit(record.visit, record.attempt)}
         </span>
         <TaskBadge status={record.status} />
+        {record.newSession && (
+          <Badge variant="chip" tone="info" data-node-new-session title={t.tasks.newSessionHint}>
+            {t.tasks.newSession}
+          </Badge>
+        )}
         {record.startedAt && <span className="font-mono text-[12px] text-ink-500">{t.tasks.page.ran(record.startedAt, record.endedAt)}</span>}
         <span className="ml-auto text-[12.5px] font-medium text-ink-700 hover:text-ink">
           {open ? t.tasks.page.collapse : t.tasks.page.expand}
@@ -869,7 +888,14 @@ function MessageSegment({
         return { key: `inbox:${record.message.id}`, at: record.message.createdAt, body }
       }),
   ].sort((a, b) => a.at.localeCompare(b.at) || a.key.localeCompare(b.key))
-  const cutLabel = `${t.tasks.visit(node.visit, node.attempt)} · ${t.tasks.nodeStatuses[node.status]} · ${t.tasks.page.seeMaterials}`
+  const cutLabel = [
+    t.tasks.visit(node.visit, node.attempt),
+    node.newSession ? t.tasks.newSession : null,
+    t.tasks.nodeStatuses[node.status],
+    t.tasks.page.seeMaterials,
+  ]
+    .filter(Boolean)
+    .join(' · ')
   return (
     <section data-record={node.id} data-reading-anchor={`record:${node.id}`} className="mb-7 min-w-0 last:mb-0">
       {/* Between visits of the same node is a scissors cut line; clicking the label opens this visit's node materials. */}

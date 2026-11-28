@@ -91,3 +91,44 @@ it('shows Chinese labels for parallel branches, fork/join indicators and branch 
   expect(within(workspace).getByText('已合并')).toBeVisible()
   expect(within(workspace).getByText('合并冲突')).toBeVisible()
 })
+
+it('shows Chinese copy for a lost step session on the blocked node, retry dialog, turn error, and retried node', async () => {
+  const detail = makeTaskDetail(defaultProject.id, defaultProject.name)
+  detail.nodes[1] = {
+    ...detail.nodes[1],
+    status: 'blocked',
+    sessionLost: true,
+    newSession: false,
+    reason: "This step's CLI session was lost: its session file, or the CLI's own record of the session, no longer exists. Retry starts the step in a new session.",
+  }
+  const env = setup(detail)
+  env.message = { ...makeTaskMessage(), role: 'assistant', status: 'failed', text: '', errorCode: 'session_missing', errorMessage: "This step's CLI session was lost." }
+  renderRoutes(routes, detailPath())
+  await screen.findByRole('heading', { level: 1, name: 'General task acceptance' })
+  env.open()
+  const user = userEvent.setup()
+
+  const lostNote = document.querySelector<HTMLElement>('[data-session-lost]')!
+  expect(within(lostNote).getByText('这一步的 CLI 会话丢了')).toBeVisible()
+  expect(within(lostNote).getByText(/重试会给这一步开一个新会话/)).toBeVisible()
+  expect(within(lostNote).queryByText(/no longer exists/)).not.toBeInTheDocument()
+  expect(await screen.findByText('这一步的 CLI 会话丢了。重试会开一个新会话继续这一步。')).toBeVisible()
+
+  await user.click(screen.getByRole('button', { name: '重试当前节点' }))
+  const dialog = screen.getByRole('alertdialog')
+  expect(within(dialog).getByRole('heading', { name: '开新会话重试' })).toBeVisible()
+  expect(within(dialog).getByText(/这一步的 CLI 会话丢了。重试会开一个新会话/)).toBeVisible()
+  expect(within(dialog).getByRole('button', { name: '开新会话重试' })).toBeVisible()
+  await user.click(within(dialog).getByRole('button', { name: '取消' }))
+
+  const retriedId = '00000000-0000-7000-8000-000000000199'
+  env.detail = {
+    ...env.detail,
+    nodes: [
+      ...env.detail.nodes,
+      { ...detail.nodes[1], id: retriedId, attempt: 2, status: 'running', reason: null, sessionLost: false, newSession: true },
+    ],
+  }
+  env.emit('node.updated', { node: env.detail.nodes[2] }, '21')
+  expect(await screen.findByRole('button', { name: /第 2 次访问 · 第 2 次尝试 · 新会话 · 执行中/ })).toBeVisible()
+})

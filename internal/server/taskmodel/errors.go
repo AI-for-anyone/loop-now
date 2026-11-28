@@ -12,7 +12,7 @@ func PublicError(code, message *string) *string {
 	if code != nil {
 		switch *code {
 		case "session_missing":
-			safe = "The task session file is missing. No replacement session was created."
+			safe = "This step's CLI session was lost. Retrying the step starts it in a new session."
 		case "pi_error":
 			safe = "Pi returned an error."
 		case "pi_exited":

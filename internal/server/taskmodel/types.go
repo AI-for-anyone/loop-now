@@ -90,6 +90,11 @@ type NodeRun struct {
 	RunIDs        []uuid.UUID             `json:"runIds"`
 	StartedAt     *time.Time              `json:"startedAt"`
 	EndedAt       *time.Time              `json:"endedAt"`
+	// SessionLost is set when the node blocked because its step's CLI session was lost; a retry then starts the step
+	// in a new session.
+	SessionLost bool `json:"sessionLost"`
+	// NewSession is set on the node a retry started in a new session because the step's earlier session was lost.
+	NewSession bool `json:"newSession"`
 }
 
 type Artifact struct {

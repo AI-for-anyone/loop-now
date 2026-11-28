@@ -73,6 +73,12 @@ export const tasks = {
   inspectOnly: '执行异常，已提交结果仅供检查，不作为成功结果交给下游。', versions: '输入来源记录', source: (name: string) => `输入 ${name} 的来源`,
   reason: '等待或失败原因', artifacts: '已保存成果', noArtifacts: '没有显式保存的成果。', download: '下载',
   retry: '重试当前节点', retryNote: '重试说明（可选）', retryBody: '沿用本任务的副本、会话和启动配置。关闭上次未回答的问题并保留记录，由 Agent 重新判断是否需要提问。',
+  retryNewSession: '开新会话重试',
+  retrySessionLostBody: '这一步的 CLI 会话丢了。重试会开一个新会话，把这一步的说明重新发给它，并注明之前的会话丢了。已经做的事还留在工作区、任务记录、产物和节点对话里；启动配置沿用，未回答的问题会关闭并保留记录。',
+  sessionLostTitle: '这一步的 CLI 会话丢了',
+  sessionLostBody: '会话文件没了，或 CLI 找不到那段会话。重试会给这一步开一个新会话；已经做的事还留在工作区、任务记录、产物和节点对话里。',
+  newSession: '新会话',
+  newSessionHint: '因这一步之前的 CLI 会话丢了，这次重试开了新会话。',
   cancel: '取消任务', cancelTitle: '取消这个任务？', cancelBody: '停止任务执行，关闭未结束的问题，保留运行记录、会话归档和已保存成果，并回收任务副本。',
   question: '待回答问题', questionState: { open: '待回答', answered: '已回答', expired: '已到期', closed: '已关闭', cancelled: '已取消' }, answer: '前往回答', cannotAnswer: '当前身份不能回答这个问题。',
   targetQuestion: '正在回复指定原问题', targetUnavailable: '指定原问题无法确认可答，请返回任务检查最新状态。',
@@ -85,8 +91,9 @@ export const tasks = {
   showAll: '显示全部',
   progress: { title: '进度', active: '进行中', blocked: '阻塞', completed: '已完成' },
   loading: '加载任务中…', updating: '实时更新中', reconnecting: '连接中断，正在重连…',
-  // Task-turn error codes that are not run error codes (those come from chat.runError): set by the task coordinator.
+  // Task-turn error codes set by the task coordinator, or run error codes whose task-step wording differs from regular chat.
   turnErrors: {
+    session_missing: '这一步的 CLI 会话丢了。重试会开一个新会话继续这一步。',
     task_conflict: '节点或执行条件已变化，这条消息没有执行',
     server_restarted: '服务重启，这一轮没有重放',
   } as Record<string, string>,

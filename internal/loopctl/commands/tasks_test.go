@@ -45,6 +45,7 @@ func taskDetail() map[string]any {
 	for _, n := range d["nodes"].([]any) {
 		node := n.(map[string]any)
 		node["sleep"], node["sleepRevision"], node["branch"] = nil, 0, nil
+		node["sessionLost"], node["newSession"] = false, false
 	}
 	return d
 }

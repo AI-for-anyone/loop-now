@@ -6993,7 +6993,7 @@ paths:
         - tasks
       operationId: retryTask
       x-plugin-scope: tasks.write
-      summary: A person or the project's current Manager retries the blocked node, closing the old question and keeping the task instance's session
+      summary: A person or the project's current Manager retries the blocked node, closing the old question and keeping the task instance's session; when that session was lost (sessionLost on the node), the step starts in a new session
       x-access: console
       parameters:
         - name: taskId
@@ -16220,6 +16220,8 @@ components:
         - inputVersions
         - agentName
         - branch
+        - sessionLost
+        - newSession
       properties:
         branch:
           description: The branch the node's step is in, named by the branch's first step; null for a step outside every branch.
@@ -16296,6 +16298,18 @@ components:
         agentName:
           type: string
           description: The Agent name saved when the node was created; unaffected by later renaming or deletion of the Agent
+        sessionLost:
+          type: boolean
+          description: >-
+            The node blocked because its step's CLI session was lost: the session file, or the CLI's own record of the
+            session, no longer exists. Retrying the node starts the step in a new session and sends the node message
+            again with a note that the earlier session was lost; what the step had already done stays in the
+            workspace, the task record, its artifacts and the node conversation.
+        newSession:
+          type: boolean
+          description: >-
+            A retry started this node in a new session because the step's earlier session was lost; its node message
+            says so. A step that starts from its Agent's conversation gets the same copy of it again.
     TaskArtifact:
       type: object
       additionalProperties: false
