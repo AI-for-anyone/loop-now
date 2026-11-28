@@ -41,6 +41,8 @@ The workflow and captured configuration are **frozen** when the task starts. Ord
 
 Each step starts from a **clean conversation**: its agent gets its own Prompt, its instruction files and memory, the task request, and the prompt the Manager wrote for that step, but not its regular chat history. A step that truly needs the agent's chat can ask to start from a copy of it. Creating a task does not wait for its agents to be idle, unless a step asks for the conversation.
 
+If a step's CLI session is lost (its session file was removed, or the CLI no longer finds the session), the step stops and says so. Retrying it starts the step in a **new session**: its instructions are sent again with a note that the earlier session was lost, and what the step had already done stays in the workspace, the task record and its artifacts.
+
 A task that works on code can carry a **workspace**: the Manager names a git repository on this computer, and the platform creates one worktree on one new branch for the task. Every step works in it, as the Agent does in its regular conversation, so several tasks can run on one repository at once. When the task ends, the worktree is removed if nothing would be lost; otherwise it is kept and the task page says why. Parallel branches each get their own worktree on their own branch, cut from the task's branch; at the join the platform merges them back into the task's branch, and a conflict is handed to the join step's agent. A task on a folder that is copied (not git) gives each branch its own copy, and nothing is merged back.
 
 ## Accounts and permissions

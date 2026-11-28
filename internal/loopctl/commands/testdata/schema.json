@@ -3713,7 +3713,7 @@
     },
     {
       "path": "task retry",
-      "summary": "For the current project Manager: retry the blocked node; reuses the task copy/session/snapshot and closes the last unanswered question",
+      "summary": "For the current project Manager: retry the blocked node; reuses the task copy/session/snapshot (a lost session, sessionLost on the node, is replaced by a new one) and closes the last unanswered question",
       "identities": [
         "agent"
       ],
