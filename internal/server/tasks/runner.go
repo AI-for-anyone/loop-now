@@ -181,11 +181,12 @@ func (s *Service) Kick(id uuid.UUID) {
 func (s *Service) reconcile() {
 	_ = s.ReconcileLarkSwitchOutcomes(s.ctx)
 	s.mirrorEvents()
-	ids, err := s.Store.TaskIDs(s.ctx, []string{"preparing", "running", "waiting", "blocked", "completed", "cancelled"})
+	tasks, err := s.Store.TaskCleanupStates(s.ctx, []string{"preparing", "running", "waiting", "blocked", "completed", "cancelled"})
 	if err != nil {
 		return
 	}
-	for _, id := range ids {
+	for _, t := range tasks {
+		id := t.ID
 		if err := s.ReconcileTaskLarkInbox(s.ctx, id); err != nil && s.Log != nil {
 			s.Log.Warn("failed to reconcile Inbox messages deferred by a task credential handoff", "task_id", id, "code", "task_lark_inbox_reconcile_failed")
 		}
@@ -195,7 +196,9 @@ func (s *Service) reconcile() {
 				s.KickInbox(inst.ID)
 			}
 		}
-		s.Kick(id)
+		if s.needsDrive(t) {
+			s.Kick(id)
+		}
 	}
 	if s.QuestionMaintenance != nil {
 		if err := s.QuestionMaintenance(s.ctx); err != nil {
@@ -216,10 +219,7 @@ func (s *Service) drive(ctx context.Context, id uuid.UUID, poke <-chan struct{})
 			return err
 		}
 		if r.Ended() {
-			if r.View.Cleanup == "pending" || r.View.Cleanup == "failed" {
-				return s.cleanup(ctx, id)
-			}
-			return nil
+			return s.cleanUp(ctx, id, r.View.Cleanup)
 		}
 		if r.Fork != nil {
 			more, err := s.driveFork(ctx, id, &r, l, poke)

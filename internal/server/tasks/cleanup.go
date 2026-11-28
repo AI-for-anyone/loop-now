@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"loop-now/internal/server/agentruntime"
@@ -15,6 +16,91 @@ import (
 	"loop-now/internal/server/store"
 	"loop-now/internal/server/taskruntime"
 )
+
+// A failed cleanup waits before it is tried again: a minute after the first failure, doubling, at most an hour.
+const (
+	cleanupRetryFirst = time.Minute
+	cleanupRetryMax   = time.Hour
+)
+
+// cleanupRetry is when an ended task whose cleanup failed may be tried again, the wait that led there, and the reason
+// it last failed. It is kept in memory only: after a restart a failed cleanup is tried at the first reconcile, then
+// waits from the first delay again.
+type cleanupRetry struct {
+	due    time.Time
+	delay  time.Duration
+	reason string
+}
+
+// nextCleanupDelay is the wait after a failure that followed a wait of d (0 for the first failure).
+func nextCleanupDelay(d time.Duration) time.Duration {
+	if d <= 0 {
+		return cleanupRetryFirst
+	}
+	return min(2*d, cleanupRetryMax)
+}
+
+func (s *Service) clock() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Now()
+}
+
+// cleanupDue reports whether an ended task with this cleanup state has cleanup to do now: a pending or failed one,
+// unless it failed in this process and its wait is not over (a failed one that failed before this process started is
+// due at once).
+func (s *Service) cleanupDue(id uuid.UUID, state string) bool {
+	if state != "pending" && state != "failed" {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.cleanupRetries[id]
+	return !ok || !s.clock().Before(r.due)
+}
+
+// needsDrive reports whether reconcile starts the task's driver: a task that has not ended always; an ended one only
+// when its cleanup is due.
+func (s *Service) needsDrive(t store.TaskCleanupState) bool {
+	return !t.Ended || s.cleanupDue(t.ID, t.Cleanup)
+}
+
+// cleanUp runs the cleanup of ended task id when it is due. A failure is not the driver's error: the cleanup waits
+// before the next try (nextCleanupDelay), and is logged once for each new reason.
+func (s *Service) cleanUp(ctx context.Context, id uuid.UUID, state string) error {
+	if !s.cleanupDue(id, state) {
+		return nil
+	}
+	err := s.cleanup(ctx, id)
+	if err != nil && ctx.Err() != nil {
+		return ctx.Err()
+	}
+	s.mu.Lock()
+	r, failed := s.cleanupRetries[id]
+	if err == nil {
+		delete(s.cleanupRetries, id)
+		s.mu.Unlock()
+		if failed && s.Log != nil {
+			s.Log.Info("task cleanup finished after failing earlier", "task_id", id)
+		}
+		return nil
+	}
+	reason := err.Error()
+	changed := reason != r.reason
+	r.delay = nextCleanupDelay(r.delay)
+	r.due = s.clock().Add(r.delay)
+	r.reason = reason
+	if s.cleanupRetries == nil {
+		s.cleanupRetries = map[uuid.UUID]cleanupRetry{}
+	}
+	s.cleanupRetries[id] = r
+	s.mu.Unlock()
+	if changed && s.Log != nil {
+		s.Log.Warn("task cleanup failed; it is tried again later, waiting longer each time (at most an hour)", "task_id", id, "reason", reason)
+	}
+	return nil
+}
 
 // cleanup first persists each instance's full session and then reclaims the directories. When archiving fails, all
 // directories are kept for a retry.
@@ -169,11 +255,10 @@ func (s *Service) cleanup(ctx context.Context, id uuid.UUID) (err error) {
 // worktree (only the instance's own recorded file in the subdirectory of claude's session record directory that
 // corresponds to that folder is accepted; the task's other steps keep theirs beside it). A runtime
 // that keeps its sessions itself (Codex) is not read: the archive records its runtime and session reference, and the
-// runtime keeps the session (the executor archives it there when the instance is released).
+// runtime keeps the session (the executor archives it there when the instance is released). A session the runtime
+// found gone (state "missing") does not fail the archive: it is archived with state "missing" and the session content
+// when the recorded file can still be read, none otherwise.
 func (s *Source) archiveSession(ctx context.Context, inst store.TaskInstance, worktree string) ([]byte, error) {
-	if inst.SessionState == "missing" {
-		return nil, errors.New("the task session is missing; the directory is kept for repair")
-	}
 	if runtime := s.keptSessionRuntime(inst); runtime != "" {
 		return json.Marshal(struct {
 			RuntimeID  uuid.UUID `json:"runtimeId"`
@@ -183,6 +268,26 @@ func (s *Source) archiveSession(ctx context.Context, inst store.TaskInstance, wo
 			Session    []byte    `json:"session"`
 		}{inst.ID, inst.SessionState, runtime, *inst.SessionFile, nil})
 	}
+	data, err := s.readSession(ctx, inst, worktree)
+	if err != nil {
+		if inst.SessionState != "missing" {
+			return nil, err
+		}
+		// The runtime already found this session gone (MarkSessionMissing) and nothing brings it back, so keeping the
+		// instance's directory for a repair would only block the cleanup forever: the directory holds what Loop Now
+		// generated for the runtime and the instance's copy of its Agent folder, which a cleanup always removes. The
+		// archive records the session as missing, without its content.
+		data = nil
+	}
+	return json.Marshal(struct {
+		RuntimeID uuid.UUID `json:"runtimeId"`
+		State     string    `json:"state"`
+		Session   []byte    `json:"session"`
+	}{inst.ID, inst.SessionState, data})
+}
+
+// readSession reads and checks the session file the instance recorded, if any (see archiveSession).
+func (s *Source) readSession(ctx context.Context, inst store.TaskInstance, worktree string) ([]byte, error) {
 	var data []byte
 	if inst.SessionFile != nil {
 		base := filepath.Join(s.WorkRoot, "agents", inst.ID.String(), "sessions")
@@ -220,11 +325,7 @@ func (s *Source) archiveSession(ctx context.Context, inst store.TaskInstance, wo
 			}
 		}
 	}
-	return json.Marshal(struct {
-		RuntimeID uuid.UUID `json:"runtimeId"`
-		State     string    `json:"state"`
-		Session   []byte    `json:"session"`
-	}{inst.ID, inst.SessionState, data})
+	return data, nil
 }
 
 // keptSessionRuntime returns the instance's runtime when that runtime keeps its sessions itself and the instance has a
