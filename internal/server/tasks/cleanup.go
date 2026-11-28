@@ -169,11 +169,10 @@ func (s *Service) cleanup(ctx context.Context, id uuid.UUID) (err error) {
 // worktree (only the instance's own recorded file in the subdirectory of claude's session record directory that
 // corresponds to that folder is accepted; the task's other steps keep theirs beside it). A runtime
 // that keeps its sessions itself (Codex) is not read: the archive records its runtime and session reference, and the
-// runtime keeps the session (the executor archives it there when the instance is released).
+// runtime keeps the session (the executor archives it there when the instance is released). A session the runtime
+// found gone (state "missing") does not fail the archive: it is archived with state "missing" and the session content
+// when the recorded file can still be read, none otherwise.
 func (s *Source) archiveSession(ctx context.Context, inst store.TaskInstance, worktree string) ([]byte, error) {
-	if inst.SessionState == "missing" {
-		return nil, errors.New("the task session is missing; the directory is kept for repair")
-	}
 	if runtime := s.keptSessionRuntime(inst); runtime != "" {
 		return json.Marshal(struct {
 			RuntimeID  uuid.UUID `json:"runtimeId"`
@@ -183,6 +182,26 @@ func (s *Source) archiveSession(ctx context.Context, inst store.TaskInstance, wo
 			Session    []byte    `json:"session"`
 		}{inst.ID, inst.SessionState, runtime, *inst.SessionFile, nil})
 	}
+	data, err := s.readSession(ctx, inst, worktree)
+	if err != nil {
+		if inst.SessionState != "missing" {
+			return nil, err
+		}
+		// The runtime already found this session gone (MarkSessionMissing) and nothing brings it back, so keeping the
+		// instance's directory for a repair would only block the cleanup forever: the directory holds what Loop Now
+		// generated for the runtime and the instance's copy of its Agent folder, which a cleanup always removes. The
+		// archive records the session as missing, without its content.
+		data = nil
+	}
+	return json.Marshal(struct {
+		RuntimeID uuid.UUID `json:"runtimeId"`
+		State     string    `json:"state"`
+		Session   []byte    `json:"session"`
+	}{inst.ID, inst.SessionState, data})
+}
+
+// readSession reads and checks the session file the instance recorded, if any (see archiveSession).
+func (s *Source) readSession(ctx context.Context, inst store.TaskInstance, worktree string) ([]byte, error) {
 	var data []byte
 	if inst.SessionFile != nil {
 		base := filepath.Join(s.WorkRoot, "agents", inst.ID.String(), "sessions")
@@ -220,11 +239,7 @@ func (s *Source) archiveSession(ctx context.Context, inst store.TaskInstance, wo
 			}
 		}
 	}
-	return json.Marshal(struct {
-		RuntimeID uuid.UUID `json:"runtimeId"`
-		State     string    `json:"state"`
-		Session   []byte    `json:"session"`
-	}{inst.ID, inst.SessionState, data})
+	return data, nil
 }
 
 // keptSessionRuntime returns the instance's runtime when that runtime keeps its sessions itself and the instance has a
