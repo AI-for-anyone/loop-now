@@ -110,7 +110,7 @@ describe('workflow-steps fork and multi-current helpers', () => {
       { id: 'fix_web', from: 'verify', to: 'web', label: 'Rework', fork: 'rework', maxTraversals: 2 },
     )
     const verifyNode = {
-      branch: null, sleep: null, sleepRevision: 0,
+      branch: null, sleep: null, sleepRevision: 0, sessionLost: false, newSession: false,
       id: '00000000-0000-7000-8000-000000000204', taskId: detail.task.id, stepId: 'verify', visit: 1, attempt: 1,
       agentId: forkLeadAgentId, agentName: 'lead', runtimeId: '00000000-0000-7000-8000-000000000221',
       status: 'completed' as const, inputs: {}, inputVersions: [], output: {}, edgeId: 'rework', reason: null, question: null,

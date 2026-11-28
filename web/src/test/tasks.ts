@@ -8,6 +8,7 @@ export function makeTaskDetail(projectId: string, projectName = 'test-project'):
   const node: Schemas['TaskNodeRun'] = {
     branch: null,
     sleep: null, sleepRevision: 0,
+    sessionLost: false, newSession: false,
     id: nodeId, taskId, stepId: 'check', visit: 2, attempt: 1, agentId: '00000000-0000-7000-8000-000000000104',
     agentName: 'task-checker', runtimeId: '00000000-0000-7000-8000-000000000105', status: 'blocked',
     inputs: { text: 'This input' }, inputVersions: [{ input: 'text', nodeRunId: oldNodeId }], output: { result: 'Result for checking only' }, edgeId: 'finish', reason: 'Something went wrong in this turn; check the result', question: null,
@@ -61,7 +62,7 @@ export const forkWebAgentId = '00000000-0000-7000-8000-000000000213'
 // meet at "verify" before "finish". Both branches are currently running in their own worktrees.
 export function makeForkTaskDetail(projectId: string, projectName = 'test-project'): Schemas['TaskDetail'] {
   const planNode: Schemas['TaskNodeRun'] = {
-    branch: null, sleep: null, sleepRevision: 0,
+    branch: null, sleep: null, sleepRevision: 0, sessionLost: false, newSession: false,
     id: forkPlanNodeId, taskId, stepId: 'plan', visit: 1, attempt: 1,
     agentId: forkLeadAgentId, agentName: 'lead', runtimeId: '00000000-0000-7000-8000-000000000221',
     status: 'completed', inputs: { goal: 'Ship feature' }, inputVersions: [], output: { contract: 'v1' },
@@ -69,7 +70,7 @@ export function makeForkTaskDetail(projectId: string, projectName = 'test-projec
     startedAt: '2026-10-14T08:00:00Z', endedAt: '2026-10-14T08:02:00Z',
   }
   const serverNode: Schemas['TaskNodeRun'] = {
-    branch: 'server', sleep: null, sleepRevision: 0,
+    branch: 'server', sleep: null, sleepRevision: 0, sessionLost: false, newSession: false,
     id: forkServerNodeId, taskId, stepId: 'server', visit: 1, attempt: 1,
     agentId: forkServerAgentId, agentName: 'backend-dev', runtimeId: '00000000-0000-7000-8000-000000000222',
     status: 'running', inputs: { contract: 'v1' }, inputVersions: [{ input: 'contract', nodeRunId: forkPlanNodeId }],
@@ -77,7 +78,7 @@ export function makeForkTaskDetail(projectId: string, projectName = 'test-projec
     startedAt: '2026-10-14T08:02:05Z', endedAt: null,
   }
   const webNode: Schemas['TaskNodeRun'] = {
-    branch: 'web', sleep: null, sleepRevision: 0,
+    branch: 'web', sleep: null, sleepRevision: 0, sessionLost: false, newSession: false,
     id: forkWebNodeId, taskId, stepId: 'web', visit: 1, attempt: 1,
     agentId: forkWebAgentId, agentName: 'frontend-dev', runtimeId: '00000000-0000-7000-8000-000000000223',
     status: 'running', inputs: { contract: 'v1' }, inputVersions: [{ input: 'contract', nodeRunId: forkPlanNodeId }],

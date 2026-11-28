@@ -3708,7 +3708,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** A person or the project's current Manager retries the blocked node, closing the old question and keeping the task instance's session */
+        /** A person or the project's current Manager retries the blocked node, closing the old question and keeping the task instance's session; when that session was lost (sessionLost on the node), the step starts in a new session */
         post: operations["retryTask"];
         delete?: never;
         options?: never;
@@ -7903,6 +7903,10 @@ export interface components {
             inputVersions: components["schemas"]["TaskInputVersion"][];
             /** @description The Agent name saved when the node was created; unaffected by later renaming or deletion of the Agent */
             agentName: string;
+            /** @description The node blocked because its step's CLI session was lost: the session file, or the CLI's own record of the session, no longer exists. Retrying the node starts the step in a new session and sends the node message again with a note that the earlier session was lost; what the step had already done stays in the workspace, the task record, its artifacts and the node conversation. */
+            sessionLost: boolean;
+            /** @description A retry started this node in a new session because the step's earlier session was lost; its node message says so. A step that starts from its Agent's conversation gets the same copy of it again. */
+            newSession: boolean;
         };
         TaskArtifact: {
             /** Format: uuid */
