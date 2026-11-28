@@ -548,6 +548,26 @@ func (s *Store) TaskIDs(ctx context.Context, statuses []string) ([]uuid.UUID, er
 	return db.CollectRows(rows, db.RowTo[uuid.UUID])
 }
 
+// TaskCleanupState is a task's ID, whether it has ended, and its cleanup state (TaskDetail.cleanup).
+type TaskCleanupState struct {
+	ID      uuid.UUID
+	Ended   bool
+	Cleanup string
+}
+
+// TaskCleanupStates returns every task with one of the statuses, in creation order, with its end and cleanup state.
+func (s *Store) TaskCleanupStates(ctx context.Context, statuses []string) ([]TaskCleanupState, error) {
+	rows, err := s.Pool.Query(ctx, `SELECT id,ended_at IS NOT NULL,coalesce(document->>'$.view.cleanup','') FROM task_records WHERE status IN (SELECT value FROM json_each($1)) ORDER BY created_at,id`, statuses)
+	if err != nil {
+		return nil, err
+	}
+	return db.CollectRows(rows, func(r db.CollectableRow) (TaskCleanupState, error) {
+		var t TaskCleanupState
+		err := r.Scan(&t.ID, &t.Ended, &t.Cleanup)
+		return t, err
+	})
+}
+
 func (s *Store) TaskEvents(ctx context.Context, taskID, projectID *uuid.UUID, after int64, limit int) ([]TaskEvent, error) {
 	rows, err := s.Pool.Query(ctx, `SELECT id,task_id,project_id,type,data,created_at FROM task_events WHERE ($1 IS NULL OR task_id=$1) AND ($2 IS NULL OR project_id=$2) AND id>$3 ORDER BY id LIMIT $4`, taskID, projectID, after, limit)
 	if err != nil {

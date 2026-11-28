@@ -78,7 +78,12 @@ type Service struct {
 	drivers          map[uuid.UUID]bool
 	cancels          map[uuid.UUID]context.CancelFunc
 	// pokes wake a running driver to look at its task again (Kick while it runs).
-	pokes               map[uuid.UUID]chan struct{}
+	pokes map[uuid.UUID]chan struct{}
+	// cleanupRetries holds, for each ended task whose cleanup failed in this process, when it may be tried again
+	// (guarded by mu).
+	cleanupRetries map[uuid.UUID]cleanupRetry
+	// now is the clock the cleanup waits read; nil means time.Now.
+	now                 func() time.Time
 	started             bool
 	QuestionMaintenance func(context.Context) error
 	SystemNotice        func(context.Context, uuid.UUID, uuid.UUID, string) error
@@ -89,7 +94,7 @@ type Service struct {
 
 func New(st *store.Store, cfg *agentconfig.Service, ex executor.Executor, o Options, log *slog.Logger) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Service{Store: st, Config: cfg, Executor: ex, Options: o, Log: log, ctx: ctx, cancel: cancel, inboxDrivers: map[uuid.UUID]bool{}, inboxCancels: map[uuid.UUID]context.CancelFunc{}, drivers: map[uuid.UUID]bool{}, cancels: map[uuid.UUID]context.CancelFunc{}, pokes: map[uuid.UUID]chan struct{}{}}
+	return &Service{Store: st, Config: cfg, Executor: ex, Options: o, Log: log, ctx: ctx, cancel: cancel, inboxDrivers: map[uuid.UUID]bool{}, inboxCancels: map[uuid.UUID]context.CancelFunc{}, drivers: map[uuid.UUID]bool{}, cancels: map[uuid.UUID]context.CancelFunc{}, pokes: map[uuid.UUID]chan struct{}{}, cleanupRetries: map[uuid.UUID]cleanupRetry{}}
 }
 
 func conflict(message string) error { return apperr.Conflict(apperr.CodeTaskConflict, message) }
