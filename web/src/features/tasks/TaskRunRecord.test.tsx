@@ -55,6 +55,7 @@ it.each(['taskId', 'nodeRunId', 'agentId', 'runtimeId'] as const)('a timeline wh
 })
 // The no-code case with an old Chinese errorMessage is in src/zh-CN/features/tasks/TaskRunRecord.zh.test.tsx.
 it.each([
+  ['session_missing', 'The task session file is missing.', "This step's CLI session was lost. Retrying the step starts it in a new session."],
   ['pi_exited', 'The Pi process exited while replying.', 'Agent process exited unexpectedly'],
   ['user_stopped', 'Stopped by a person.', 'Stopped'],
   ['some_new_code', 'The task turn failed.', 'Run error · The task turn failed.'],

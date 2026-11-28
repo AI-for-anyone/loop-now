@@ -13,6 +13,7 @@ export function turnErrorText(code: string | null, message: string | null, runti
 
 function turnErrorLabel(code: string, runtimeName: string | null): string | null {
   if (code === 'user_stopped') return t.chat.status.user_stopped
+  if (Object.hasOwn(t.tasks.turnErrors, code)) return t.tasks.turnErrors[code]
   if (code in t.chat.runError || code in t.chat.runtimeError) return runErrorText(code, runtimeName)
-  return t.tasks.turnErrors[code] ?? null
+  return null
 }

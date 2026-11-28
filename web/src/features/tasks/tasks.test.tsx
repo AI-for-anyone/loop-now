@@ -206,6 +206,88 @@ describe('control actions', () => {
     expect(await screen.findByText('Archiving and reclaiming')).toBeVisible(); expect(calls).toBe(1)
     expect(screen.queryByRole('button', { name: 'Retry current node' })).not.toBeInTheDocument()
   })
+  it('an ordinary blocked node keeps the normal reason and session-reuse retry dialog', async () => {
+    const { user } = await renderDetail()
+    expect(document.querySelector('[data-session-lost]')).toBeNull()
+    expect(document.querySelector('[data-node-new-session]')).toBeNull()
+    expect(screen.getAllByText('Something went wrong in this turn; check the result')[0]).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Retry current node' }))
+    const dialog = screen.getByRole('alertdialog')
+    expect(within(dialog).getByText(/Reuses this task's copy, session, and startup config/)).toBeVisible()
+    expect(within(dialog).getByRole('button', { name: 'Retry current node' })).toBeVisible()
+  })
+  it('a node blocked with a lost session explains why, says retry starts a new session in both the node and dialog, and marks the retried node', async () => {
+    const detail = makeTaskDetail(defaultProject.id, defaultProject.name)
+    detail.nodes[1] = {
+      ...detail.nodes[1],
+      status: 'blocked',
+      sessionLost: true,
+      newSession: false,
+      reason: "This step's CLI session was lost: its session file, or the CLI's own record of the session, no longer exists. Retry starts the step in a new session.",
+    }
+    const retriedId = '00000000-0000-7000-8000-000000000199'
+    const retriedNode: Schemas['TaskNodeRun'] = {
+      ...detail.nodes[1],
+      id: retriedId,
+      attempt: 2,
+      status: 'running',
+      reason: null,
+      output: null,
+      edgeId: null,
+      sessionLost: false,
+      newSession: true,
+    }
+    const retryBodies: Schemas['TaskRetryInput'][] = []
+    const env = setup(detail)
+    server.use(
+      http.post(apiUrl(`/tasks/${taskId}/retry`), async ({ request }) => {
+        retryBodies.push((await request.json()) as Schemas['TaskRetryInput'])
+        env.detail = {
+          ...env.detail,
+          task: {
+            ...env.detail.task,
+            status: 'running',
+            reason: null,
+            currentNodeRunId: retriedId,
+            currentNodes: [{ nodeRunId: retriedId, stepId: 'check', stepTitle: 'Quality check', agentId: retriedNode.agentId, branch: null }],
+            version: 3,
+          },
+          nodes: [...env.detail.nodes, retriedNode],
+        }
+        return HttpResponse.json(env.detail)
+      }),
+    )
+    renderRoutes(routes, detailPath())
+    await screen.findByText('Reply from the task instance')
+    env.open()
+    const user = userEvent.setup()
+
+    const lostNote = document.querySelector<HTMLElement>('[data-session-lost]')!
+    expect(lostNote).toBeVisible()
+    expect(within(lostNote).getByText("This step's CLI session was lost")).toBeVisible()
+    expect(within(lostNote).getByText(/Retrying starts this step in a new session/)).toBeVisible()
+
+    // Retry dialog says the session was lost and retrying starts a new session.
+    await user.click(screen.getByRole('button', { name: 'Retry current node' }))
+    const dialog = screen.getByRole('alertdialog')
+    expect(within(dialog).getByRole('heading', { name: 'Retry in a new session' })).toBeVisible()
+    expect(within(dialog).getByText(/This step's CLI session was lost\. Retrying starts a new session/)).toBeVisible()
+    expect(within(dialog).queryByText(/Reuses this task's copy, session/)).not.toBeInTheDocument()
+    await user.type(within(dialog).getByRole('textbox'), 'check the worktree first')
+    await user.click(within(dialog).getByRole('button', { name: 'Retry in a new session' }))
+    await waitFor(() => expect(retryBodies).toHaveLength(1))
+    expect(retryBodies[0]).toMatchObject({ expectedNodeRunId: nodeId, note: 'check the worktree first' })
+
+    // The retried attempt appears in the run boundary and carries the New session badge in header and Node materials.
+    expect(await screen.findByRole('button', { name: /Visit 2 · attempt 2 · New session · Running/ })).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'View current node' }))
+    const status = document.querySelector<HTMLElement>('[data-node-status]')!
+    expect(within(status).getByText('New session')).toBeVisible()
+    expect(document.querySelector('[data-session-lost]')).toBeNull()
+    await user.click(screen.getByRole('tab', { name: 'Node materials' }))
+    const material = document.querySelector<HTMLElement>(`[data-material-record="${retriedId}"]`)!
+    expect(within(material).getByText('New session')).toBeVisible()
+  })
 })
 
 it('task conversations are isolated by task and nodeRun, paging continues by cursor, and only the latest value of an ID is kept', async () => {

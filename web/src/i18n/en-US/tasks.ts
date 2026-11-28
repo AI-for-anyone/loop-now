@@ -152,6 +152,14 @@ export const tasks = {
   retryNote: 'Retry note (optional)',
   retryBody:
     "Reuses this task's copy, session, and startup config. Closes the last unanswered question but keeps its record; the Agent decides again whether to ask.",
+  retryNewSession: 'Retry in a new session',
+  retrySessionLostBody:
+    "This step's CLI session was lost. Retrying starts a new session and sends this step's instructions again with a note about the lost session. What was already done stays in the workspace, task record, artifacts, and conversation; startup config is kept, and any open question is closed.",
+  sessionLostTitle: "This step's CLI session was lost",
+  sessionLostBody:
+    "The session file, or the CLI's own record of the session, no longer exists. Retrying starts this step in a new session; what it already did stays in the workspace, task record, artifacts, and conversation.",
+  newSession: 'New session',
+  newSessionHint: "Started in a new session because this step's earlier CLI session was lost.",
   cancel: 'Cancel task',
   cancelTitle: 'Cancel this task?',
   cancelBody: 'Stops the task, closes open questions, keeps the run records, session archive, and saved artifacts, and reclaims the task copy.',
@@ -171,6 +179,7 @@ export const tasks = {
   updating: 'Live',
   reconnecting: 'Connection lost, reconnecting…',
   turnErrors: {
+    session_missing: "This step's CLI session was lost. Retrying the step starts it in a new session.",
     task_conflict: "The node or its conditions changed, so this message didn't run",
     server_restarted: "The server restarted; this turn wasn't replayed",
   } as Record<string, string>,

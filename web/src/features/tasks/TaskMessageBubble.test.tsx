@@ -28,6 +28,7 @@ it('a console message that woke the node early carries only a small tag', () => 
   expect(screen.queryByText(/Wake ref|5101/u)).toBeNull()
 })
 it.each([
+  ['session_missing', 'failed', "This step's CLI session was lost. Retrying the step starts it in a new session."],
   ['task_conflict', 'interrupted', 'The node or its conditions changed, so this message didn\'t run'],
   ['server_restarted', 'interrupted', "The server restarted; this turn wasn't replayed"],
   ['pi_exited', 'failed', 'Agent process exited unexpectedly'],
