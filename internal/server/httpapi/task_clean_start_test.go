@@ -11,8 +11,10 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/google/uuid"
 
+	"loop-now/internal/server/contracttest"
 	"loop-now/internal/server/folders"
 	"loop-now/internal/server/store"
 	"loop-now/internal/server/taskmodel"
@@ -147,4 +149,55 @@ func TestStepPromptLimit(t *testing.T) {
 	}
 	// Within the contract's 32768 characters, but over 32768 bytes: the server refuses it.
 	manager.expectError(422, "validation_failed", "POST", "/tasks", create(strings.Repeat("é", 16385)))
+}
+
+// A step that starts from its Agent's conversation and lost its session gets the same copy of the conversation again
+// when the retry starts it in a new session, as at its first start: no session of its own, the copy taken when the
+// task started, and nothing new taken from the Agent. The retry's answer fits the contract, with the new fields.
+func TestLostSessionRetryStartsFromTheConversationCopyAgain(t *testing.T) {
+	e, src, inst, calls := cleanStartFixture(t, map[string]any{"withConversation": true})
+	got := preparedInstance(t, e, src, inst)
+	if got.ForkSource == nil || calls.Load() != 3 {
+		t.Fatalf("the step forks its Agent's conversation: fork=%v calls=%d", got.ForkSource, calls.Load())
+	}
+	baseline := *got.ForkSource
+	ctx := context.Background()
+	if err := e.st.RecordTaskSession(ctx, inst.ID, "/sessions/task.jsonl"); err != nil {
+		t.Fatal(err)
+	}
+	if snap, err := src.ExecutionSnapshot(ctx, inst.ID); err != nil || snap.Session.SessionFile != "/sessions/task.jsonl" {
+		t.Fatalf("the instance continues its own session: %q %v", snap.Session.SessionFile, err)
+	}
+	// The runtime finds the session gone; the node blocks.
+	if err := e.st.MarkTaskSessionMissing(ctx, inst.ID); err != nil {
+		t.Fatal(err)
+	}
+	var node uuid.UUID
+	if _, err := e.st.MutateTask(ctx, inst.TaskID, nil, func(m *store.TaskMutation) (any, error) {
+		m.Record.View.Task.Status = "blocked"
+		n := m.Record.Current()
+		n.Status, n.SessionLost, node = "blocked", true, n.ID
+		return nil, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	raw := e.expect(200, "POST", "/tasks/"+inst.TaskID.String()+"/retry", map[string]any{"actionId": uuid.New(), "expectedNodeRunId": node})
+	var body any
+	if err := json.Unmarshal(raw, &body); err != nil {
+		t.Fatal(err)
+	}
+	if err := contracttest.LoadFile(t, "openapi.yaml").Components.Schemas["TaskDetail"].Value.VisitJSON(body, openapi3.EnableJSONSchema2020()); err != nil {
+		t.Fatal("the retry's answer fits the contract:", err)
+	}
+	retried := decode[taskmodel.Detail](t, raw)
+	if len(retried.Nodes) != 2 || !retried.Nodes[0].SessionLost || !retried.Nodes[1].NewSession {
+		t.Fatalf("the blocked node lost its session, the retried one starts a new one: %+v", retried.Nodes)
+	}
+	snap, err := src.ExecutionSnapshot(ctx, inst.ID)
+	if err != nil || snap.Session.State != "none" || snap.Session.SessionFile != "" || snap.ForkSessionFile != baseline {
+		t.Fatalf("the new session starts from the same conversation copy: state=%q file=%q fork=%q err=%v", snap.Session.State, snap.Session.SessionFile, snap.ForkSessionFile, err)
+	}
+	if _, err := os.Stat(baseline); err != nil || calls.Load() != 3 {
+		t.Fatalf("the copy is still there and nothing new was taken from the Agent: calls=%d err=%v", calls.Load(), err)
+	}
 }

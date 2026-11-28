@@ -428,9 +428,15 @@ func (s *Service) settleTx(ctx context.Context, m *store.TaskMutation, t store.T
 			n.Status = "queued"
 			return nil, m.Emit("node.updated", map[string]any{"node": n})
 		}
-		if stopped {
+		switch {
+		case stopped:
 			block(m.Record, n, "Stopped by a person.")
-		} else {
+		case result.ErrorCode == executor.ErrSessionMissing:
+			// The runtime found the instance's session gone and marked it missing; only a retry, which starts the step
+			// in a new session, gets the step going again.
+			block(m.Record, n, sessionLostReason)
+			n.SessionLost = true
+		default:
 			block(m.Record, n, "The node run ended abnormally. Any submitted result is kept, but the task does not advance.")
 		}
 		var executed bool

@@ -137,3 +137,98 @@ func runGrokTask(t *testing.T, extra workflow.Step) (string, *server, uuid.UUID)
 	}
 	return session.Prompts[0], s, created.Task.ID
 }
+
+// A Grok task step whose session is gone (the case seen with Antigravity: session/load finds nothing after the server
+// restarted) blocks saying its session was lost, and retrying it starts the step in a new session: the node message
+// comes again with a note that the earlier session was lost and, since the step asked for its Agent's conversation,
+// the same copy of that conversation; the step then completes in the new session.
+func TestGrokTaskStepWhoseSessionWasLostRunsAgainInANewSession(t *testing.T) {
+	w := newWorld(t)
+	realHome := t.TempDir()
+	w.options = func(o *app.Options) {
+		o.GrokBin = fakeacpbin.Path(t)
+		o.RealHome = func() (string, error) { return realHome, nil }
+	}
+	cfg := func(c *config.Config) { c.CodexModelsRefresh = time.Hour }
+	s := w.start(cfg)
+	ctx := context.Background()
+	s.must(200, "GET", "/runtimes?refresh=true", nil)
+	path, agent := s.createAgent("grok Manager")
+	s.must(200, "PATCH", path, map[string]any{"model": map[string]string{"provider": "grok-cli", "modelId": "fake-1"}})
+	dc := decode[apitypes.Context](t, s.must(200, "GET", "/context", nil))
+	s.must(200, "PUT", "/projects/"+dc.Project.ID.String()+"/manager", map[string]any{"agentId": agent.ID})
+	s.must(202, "POST", path+"/messages", map[string]any{"text": "the password is silver otter"})
+	s.waitIdle(path)
+
+	body, err := s.a.Tasks.Create(ctx, auth.Principal{Kind: auth.KindAgent, ID: agent.ID}, taskmodel.CreateInput{ActionID: uuid.New(), Title: "lost session", Request: map[string]any{},
+		Workflow: workflow.Definition{StartStepID: "work", Steps: []workflow.Step{{ID: "work", Title: "run", Description: " fake:sleep 1s", AgentID: agent.ID,
+			InputFields: []workflow.Field{}, OutputFields: []workflow.Field{}, Inputs: map[string]workflow.Source{}, WithConversation: true}}, Edges: []workflow.Edge{}}})
+	if err != nil {
+		s.stop()
+		t.Fatal(err)
+	}
+	created := decode[taskmodel.Detail](t, body)
+	id := created.Task.ID
+	// The first turn ends without a result, so the node blocks with the session the instance started.
+	first := taskWait(t, s, id, func(d taskmodel.Detail) bool { return d.Task.Status == "blocked" })
+	inst, err := s.a.Store.TaskInstance(ctx, first.Nodes[0].RuntimeID)
+	if err != nil || inst.SessionFile == nil || inst.SessionState != "active" || first.Nodes[0].SessionLost {
+		s.stop()
+		t.Fatal("the first turn records the instance's session", err)
+	}
+	lost := *inst.SessionFile
+	s.stop()
+	if err = os.Remove(filepath.Join(realHome, ".fakeacp", "sessions", lost+".json")); err != nil {
+		t.Fatal(err)
+	}
+
+	s = w.start(cfg)
+	defer s.stop()
+	if _, err = s.a.Tasks.Retry(ctx, auth.Console(), id, taskmodel.RetryInput{ActionID: uuid.New(), ExpectedNodeRunID: first.Nodes[0].ID}); err != nil {
+		t.Fatal(err)
+	}
+	blocked := taskWait(t, s, id, func(d taskmodel.Detail) bool { return d.Task.Status == "blocked" && len(d.Nodes) == 2 })
+	node := blocked.Nodes[1]
+	if !node.SessionLost || node.Reason == nil || !strings.Contains(*node.Reason, "session was lost") || blocked.Task.Reason == nil || *blocked.Task.Reason != *node.Reason {
+		t.Fatalf("the node blocks saying its session was lost: lost=%v reason=%v", node.SessionLost, node.Reason)
+	}
+	inst, err = s.a.Store.TaskInstance(ctx, node.RuntimeID)
+	if err != nil || inst.SessionState != "missing" {
+		t.Fatalf("the instance's session is marked missing: %q %v", inst.SessionState, err)
+	}
+
+	if _, err = s.a.Tasks.Retry(ctx, auth.Console(), id, taskmodel.RetryInput{ActionID: uuid.New(), ExpectedNodeRunID: node.ID, Note: "go on"}); err != nil {
+		t.Fatal(err)
+	}
+	running := taskWait(t, s, id, func(d taskmodel.Detail) bool {
+		return len(d.Nodes) == 3 && d.Task.Status == "running" && s.a.Executor.Process(d.Nodes[2].RuntimeID).State == "busy"
+	})
+	again := running.Nodes[2]
+	if !again.NewSession || again.SessionLost {
+		t.Fatalf("the retried node runs in a new session: %+v", again)
+	}
+	principal := auth.Principal{Kind: auth.KindAgent, ID: agent.ID, TaskID: id, RuntimeID: again.RuntimeID}
+	if _, err = s.a.Tasks.Submit(ctx, principal, id, again.ID, taskmodel.SubmitInput{ActionID: uuid.New(), Output: map[string]any{}}); err != nil {
+		t.Fatal(err)
+	}
+	taskWait(t, s, id, func(d taskmodel.Detail) bool { return d.Task.Status == "completed" })
+	inst, err = s.a.Store.TaskInstance(ctx, again.RuntimeID)
+	if err != nil || inst.SessionFile == nil || *inst.SessionFile == lost || inst.SessionState != "active" {
+		t.Fatalf("the step ran in a new session: %v %v", inst.SessionFile, err)
+	}
+	b, err := os.ReadFile(filepath.Join(realHome, ".fakeacp", "sessions", *inst.SessionFile+".json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var session struct {
+		Prompts []string `json:"prompts"`
+	}
+	if err = json.Unmarshal(b, &session); err != nil || len(session.Prompts) == 0 {
+		t.Fatalf("the new session: %s %v", b, err)
+	}
+	msg := session.Prompts[0]
+	if !strings.Contains(msg, "earlier session of this step was lost") || !strings.Contains(msg, "Retry note: go on") || !strings.Contains(msg, "fake:sleep 1s") ||
+		!strings.Contains(msg, "<conversation-handoff>") || !strings.Contains(msg, "silver otter") {
+		t.Fatalf("the new session starts with the conversation copy and the node message with the session note:\n%s", msg)
+	}
+}

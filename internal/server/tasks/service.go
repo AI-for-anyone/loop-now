@@ -570,6 +570,20 @@ func (s *Service) Retry(ctx context.Context, p auth.Principal, id uuid.UUID, in 
 		step, _ := m.Record.View.Workflow.Step(old.StepID)
 		inst := store.TaskInstance{ID: old.RuntimeID, AgentID: old.AgentID, AgentName: old.AgentName}
 		node := freshNode(m.Record.View.Workflow, id, step, inst, old.Visit, old.Attempt+1)
+		var prepared bool
+		var session string
+		if e := m.Tx.QueryRow(ctx, `SELECT prepared,session_state FROM task_instances WHERE id=$1`, node.RuntimeID).Scan(&prepared, &session); e != nil {
+			return nil, e
+		}
+		if session == "missing" {
+			// The instance's session was lost: the step starts in a new one. With no session file the runtime starts a
+			// new session on its next launch, from the instance's copy of its Agent's conversation when it has one, as
+			// at its first start; the node message says the earlier session was lost.
+			if _, e := m.Tx.Exec(ctx, `UPDATE task_instances SET session_file=NULL,session_state='none' WHERE id=$1 AND session_state='missing'`, node.RuntimeID); e != nil {
+				return nil, e
+			}
+			node.NewSession = true
+		}
 		m.Record.View.Nodes = append(m.Record.View.Nodes, node)
 		m.Record.ReplaceCurrent(old.ID, node)
 		m.Record.View.Task.Reason = nil
@@ -579,10 +593,6 @@ func (s *Service) Retry(ctx context.Context, p auth.Principal, id uuid.UUID, in 
 				// Its workspace is not made yet: the driver makes it, then queues the node message.
 				return m.Record.View, nil
 			}
-		}
-		var prepared bool
-		if e := m.Tx.QueryRow(ctx, `SELECT prepared FROM task_instances WHERE id=$1`, node.RuntimeID).Scan(&prepared); e != nil {
-			return nil, e
 		}
 		if !prepared || m.Record.View.Workspace != nil && m.Record.View.Workspace.State == taskmodel.WorkspaceStatePending {
 			m.Record.View.Task.Status = "preparing"
@@ -646,8 +656,17 @@ func (s *Service) Cancel(ctx context.Context, p auth.Principal, id uuid.UUID, in
 	return out, err
 }
 
+// sessionLostReason is why a node blocked when its step's CLI session was lost (NodeRun.SessionLost).
+const sessionLostReason = "This step's CLI session was lost: its session file, or the CLI's own record of the session, no longer exists. Retry starts the step in a new session."
+
+// sessionLostNote tells a step that a retry started it in a new session (NodeRun.NewSession).
+const sessionLostNote = "Session note: the earlier session of this step was lost, so this is a new session without that conversation. " +
+	"What the step had already done stays in the working directory, the task record (loopctl task get), its artifacts and the node " +
+	"conversation shown in the console; check them before redoing work."
+
 // prepareNode queues the node message of current node n: the step's description, its inputs and where it works, then
-// what the join merged (joined, for the first node of a join) and the retry note.
+// what the join merged (joined, for the first node of a join), the note that the step starts in a new session (when a
+// retry started it in one) and the retry note.
 func (s *Service) prepareNode(ctx context.Context, m *store.TaskMutation, n *taskmodel.NodeRun, note, joined string) error {
 	if n == nil || m.Record.ActiveNode(n.ID) == nil {
 		return conflict("The task has no current node.")
@@ -678,6 +697,9 @@ func (s *Service) prepareNode(ctx context.Context, m *store.TaskMutation, n *tas
 	text := fmt.Sprintf("You are executing task %s, node %s (run %s).\nNode description: %s\nInputs: %s\n%s Check unread Inbox messages first. When you are done, explicitly submit output/edgeId with loopctl; if it fails, you must state the reason; ask questions through the Inbox.\n", m.Record.View.Task.ID, n.StepID, n.ID, step.Description, string(data), where)
 	if joined != "" {
 		text += joined + "\n"
+	}
+	if n.NewSession {
+		text += sessionLostNote + "\n"
 	}
 	if note != "" {
 		text += "Retry note: " + note

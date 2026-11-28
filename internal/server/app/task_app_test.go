@@ -194,7 +194,10 @@ func TestTaskRestartBlocksSubmittedFakePiRoundWithoutReplay(t *testing.T) {
 	if _, e = restarted.a.Tasks.Retry(ctx, auth.Console(), created.Task.ID, taskmodel.RetryInput{ActionID: uuid.New(), ExpectedNodeRunID: restored.Nodes[0].ID}); e != nil {
 		t.Fatal(e)
 	}
-	taskWait(t, restarted, created.Task.ID, func(d taskmodel.Detail) bool { return d.Task.Status == "blocked" && len(d.Nodes) == 2 })
+	lost := taskWait(t, restarted, created.Task.ID, func(d taskmodel.Detail) bool { return d.Task.Status == "blocked" && len(d.Nodes) == 2 })
+	if !lost.Nodes[1].SessionLost {
+		t.Fatal("the node blocks saying its session was lost")
+	}
 	var code string
 	if e = restarted.a.Store.Pool.QueryRow(ctx, `SELECT error_code FROM task_turns WHERE task_id=$1 ORDER BY queue_seq DESC LIMIT 1`, created.Task.ID).Scan(&code); e != nil || code != "session_missing" {
 		t.Fatal("missing session silently replaced", e, code)
