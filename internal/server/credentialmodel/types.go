@@ -55,9 +55,6 @@ type Selection struct {
 	ResolvedVersionID *uuid.UUID `json:"resolvedVersionId"`
 	Status            string     `json:"status"`
 	Candidates        []Account  `json:"candidates"`
-	// LocalLogin is given only for plugin providers (that declare state paths travelling with the account) while "Use
-	// local logins" is on: active or missing.
-	LocalLogin *string `json:"localLogin,omitempty"`
 }
 type Selections struct {
 	AgentID             uuid.UUID   `json:"agentId"`
@@ -207,43 +204,7 @@ type Operation struct {
 	AuthorizationURL *string    `json:"authorizationUrl"`
 	ErrorCode        *string    `json:"errorCode"`
 	ErrorMessage     *string    `json:"errorMessage"`
-	// DeviceCode and Prompt exist only for plugin provider logins (plugins/SPEC.md §13); both are empty in a terminal
-	// state.
-	DeviceCode *DeviceCode  `json:"deviceCode"`
-	Prompt     *LoginPrompt `json:"prompt"`
 }
-
-// DeviceCode is the verification code and verification URL shown to a person for a device code login.
-type DeviceCode struct {
-	UserCode        string     `json:"userCode"`
-	VerificationURI string     `json:"verificationUri"`
-	ExpiresAt       *time.Time `json:"expiresAt"`
-}
-
-// LoginPrompt is one question waiting for a person's answer during login: select picks one id from options, text and
-// manual_code take text (manual_code is the callback URL or authorization code pasted by hand when the browser callback
-// cannot get through). message and options are the extension's original text and are shown as plain text.
-type LoginPrompt struct {
-	ID      string              `json:"id"`
-	Kind    string              `json:"kind"`
-	Message string              `json:"message"`
-	Options []LoginPromptOption `json:"options"`
-}
-
-// LoginPromptOption is one option of a select.
-type LoginPromptOption struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
-}
-
-// LoginInput answers a question during login.
-type LoginInput struct {
-	PromptID string `json:"promptId"`
-	Value    string `json:"value"`
-}
-
-func (LoginInput) String() string   { return "[login input]" }
-func (LoginInput) GoString() string { return "[login input]" }
 
 type LoginState struct {
 	Operation Operation `json:"operation"`

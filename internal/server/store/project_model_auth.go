@@ -10,16 +10,13 @@ import (
 	"loop-now/internal/server/db"
 )
 
-const projectOperationColumns = `id,project_id,provider,target_account_id,target_revision,name,status,account_id,started_at,expires_at,completed_at,authorization_url,error_code,user_code,verification_uri,device_expires_at`
+// The table's user_code, verification_uri and device_expires_at columns held the device codes of plugin provider logins,
+// which no longer exist since 2026-11-28; they stay NULL.
+const projectOperationColumns = `id,project_id,provider,target_account_id,target_revision,name,status,account_id,started_at,expires_at,completed_at,authorization_url,error_code`
 
 func scanProjectOperation(r db.Scanner) (cm.Operation, error) {
 	var o cm.Operation
-	var code, uri *string
-	var deviceExpires *time.Time
-	err := r.Scan(&o.ID, &o.ProjectID, &o.Provider, &o.TargetAccountID, &o.TargetRevision, &o.Name, &o.Status, &o.AccountID, &o.StartedAt, &o.ExpiresAt, &o.CompletedAt, &o.AuthorizationURL, &o.ErrorCode, &code, &uri, &deviceExpires)
-	if err == nil && code != nil && uri != nil {
-		o.DeviceCode = &cm.DeviceCode{UserCode: *code, VerificationURI: *uri, ExpiresAt: deviceExpires}
-	}
+	err := r.Scan(&o.ID, &o.ProjectID, &o.Provider, &o.TargetAccountID, &o.TargetRevision, &o.Name, &o.Status, &o.AccountID, &o.StartedAt, &o.ExpiresAt, &o.CompletedAt, &o.AuthorizationURL, &o.ErrorCode)
 	return o, err
 }
 func projectOperationTx(ctx context.Context, tx *db.Tx, project, id uuid.UUID, _ bool) (cm.Operation, error) {
@@ -138,31 +135,6 @@ func (s *Store) SetProjectModelAuthURL(ctx context.Context, project, id uuid.UUI
 	return out, err
 }
 
-// SetProjectModelAuthDeviceCode records the user code and verification URL shown to a person for a device code login
-// (plugin providers, plugins/SPEC.md §13).
-func (s *Store) SetProjectModelAuthDeviceCode(ctx context.Context, project, id uuid.UUID, code, uri string, expires *time.Time) (cm.Operation, error) {
-	var out cm.Operation
-	err := s.inTx(ctx, func(tx *db.Tx) error {
-		if _, e := lockCredentialProject(ctx, tx, project, true); e != nil {
-			return e
-		}
-		o, e := projectOperationTx(ctx, tx, project, id, true)
-		if e != nil {
-			return e
-		}
-		if modelAuthTerminal(o.Status) {
-			out = o
-			return nil
-		}
-		if !o.ExpiresAt.After(time.Now()) {
-			out, e = endProjectOperationTx(ctx, tx, id, "expired", "auth_timeout")
-			return e
-		}
-		out, e = scanProjectOperation(tx.QueryRow(ctx, `UPDATE project_model_auth_operations SET status='awaiting_authorization',user_code=$2,verification_uri=$3,device_expires_at=$4 WHERE id=$1 RETURNING `+projectOperationColumns, id, code, uri, expires))
-		return e
-	})
-	return out, err
-}
 func endProjectOperationTx(ctx context.Context, tx *db.Tx, id uuid.UUID, status, code string) (cm.Operation, error) {
 	return scanProjectOperation(tx.QueryRow(ctx, `UPDATE project_model_auth_operations SET status=$2,error_code=$3,authorization_url=NULL,user_code=NULL,verification_uri=NULL,device_expires_at=NULL,completed_at=clock_timestamp() WHERE id=$1 RETURNING `+projectOperationColumns, id, status, nullIfEmpty(code)))
 }

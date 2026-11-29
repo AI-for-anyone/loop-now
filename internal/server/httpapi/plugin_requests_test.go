@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -256,8 +257,8 @@ func (e *env) pluginTokenFor(id string) string {
 func TestPluginMarkets(t *testing.T) {
 	e := newEnv(t)
 	repo := t.TempDir()
-	pkg, _ := json.Marshal(map[string]any{"name": "@test/gitty", "version": "2.0.0", "pi": map[string]any{"extensions": []any{"./agent.ts"}}, "loopNow": map[string]any{"id": "gitty"}})
-	for name, content := range map[string]string{"package.json": string(pkg), "agent.ts": ""} {
+	pkg, _ := json.Marshal(map[string]any{"name": "@test/gitty", "version": "2.0.0", "pi": map[string]any{"extensions": []any{"./agent.ts"}}, "loopNow": map[string]any{"id": "gitty", "platform": "./platform.ts"}})
+	for name, content := range map[string]string{"package.json": string(pkg), "agent.ts": "", "platform.ts": "export default () => {}\n"} {
 		if err := os.WriteFile(filepath.Join(repo, name), []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -298,11 +299,8 @@ func TestPluginMarkets(t *testing.T) {
 	if bridge["installedVersion"] != "1.0.0" || bridge["updateAvailable"] != true || gitty["installedVersion"] != nil || gitty["updateAvailable"] != false {
 		t.Fatalf("installed and updatable: %v %v", bridge, gitty)
 	}
-	if state, _ := json.Marshal(gitty["providerState"]); string(state) != `{"gitty-oauth":{"paths":[".pi/gitty"]}}` {
-		t.Fatalf("providerState of the market entry: %s", state)
-	}
-	if state, _ := json.Marshal(bridge["providerState"]); string(state) != `{}` {
-		t.Fatalf("an empty object when not declared: %s", state)
+	if _, ok := gitty["providerState"]; ok {
+		t.Fatalf("the providerState an entry still carries is ignored: %v", gitty)
 	}
 
 	pv := decode[map[string]any](t, e.expect(201, "POST", "/plugin-previews", map[string]any{"source": map[string]any{"kind": "market", "market": market.URL + "/official.json", "id": "gitty"}}))
@@ -319,11 +317,8 @@ func TestPluginMarkets(t *testing.T) {
 		t.Fatalf("the display name should come from the market entry: %v", installed["displayName"])
 	}
 	detail := decode[map[string]any](t, e.expect(200, "GET", "/plugins/gitty", nil))
-	if state, _ := json.Marshal(detail["providerState"]); string(state) != `{"gitty-oauth":{"paths":[".pi/gitty"]}}` {
-		t.Fatalf("after install providerState should be saved from the market entry: %s", state)
-	}
-	if paths, err := e.api.Plugins.ProviderStatePaths(context.Background(), "gitty", "gitty-oauth"); err != nil || len(paths) != 1 || paths[0] != ".pi/gitty" {
-		t.Fatalf("ProviderStatePaths: %v %v", paths, err)
+	if _, ok := detail["providerState"]; ok || fmt.Sprint(detail["manifest"].(map[string]any)["ignoredAgentSide"]) != "[pi.extensions]" {
+		t.Fatalf("the detail names the ignored Agent side and has no provider state: %v", detail)
 	}
 	e.expectError(404, "not_found", "POST", "/plugin-previews", map[string]any{"source": map[string]any{"kind": "market", "market": market.URL + "/official.json", "id": "nope"}})
 	e.expectError(422, "validation_failed", "POST", "/plugin-previews", map[string]any{"source": map[string]any{"kind": "git"}})

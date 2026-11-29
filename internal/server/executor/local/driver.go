@@ -51,9 +51,8 @@ type driver interface {
 	// identity is the runtime's own process fingerprint: when it differs from the live process's, restart with the new
 	// config.
 	identity(snap agentconfig.Snapshot) string
-	// syncAssets puts the Agent's Skills (its own copies and the built-in loopctl), the granted plugins' Skills and their
-	// MCP servers where this runtime reads them, and returns the Skill directories to pass when starting (none when the
-	// runtime finds them by itself).
+	// syncAssets puts the Agent's Skills (its own copies and the built-in loopctl) where this runtime reads them, and
+	// returns the Skill directories to pass when starting (none when the runtime finds them by itself).
 	syncAssets(ctx context.Context, snap agentconfig.Snapshot, d agentDirs) ([]string, error)
 	// clearAssets removes what syncAssets wrote. The executor calls it for every runtime that is not running the Agent,
 	// so a switch of runtime leaves nothing of the old one behind.

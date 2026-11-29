@@ -90,13 +90,6 @@ func TestPluginsAPI(t *testing.T) {
 	e.expect(412, "PUT", accPath, map[string]any{"name": "x", "values": map[string]any{}, "expectedRevision": 1})
 	_, agent := e.newAgent("Notifier")
 	agentID := strings.TrimPrefix(agent, "/agents/")
-	g := decode[map[string]any](t, e.expect(200, "PUT", agent+"/plugins/notify", map[string]any{"granted": true, "accountIds": []any{acc["id"]}}))
-	if g["granted"] != true || g["available"] != true || len(g["accountIds"].([]any)) != 1 {
-		t.Fatalf("grant: %v", g)
-	}
-	if l := decode[map[string]any](t, e.expect(200, "GET", agent+"/plugins", nil)); len(l["plugins"].([]any)) != 1 {
-		t.Fatalf("Agent plugins: %v", l)
-	}
 	e.expect(204, "DELETE", accPath, nil)
 	if l := decode[map[string]any](t, e.expect(200, "GET", "/projects/"+project+"/plugins/notify/accounts", nil)); len(l["accounts"].([]any)) != 0 {
 		t.Fatalf("delete account: %v", l)

@@ -3,7 +3,6 @@
 package local
 
 import (
-	"encoding/json"
 	"errors"
 	"io/fs"
 	"log/slog"
@@ -32,8 +31,8 @@ type agentDirs struct {
 	prompt    string // --append-system-prompt file
 	workspace string // the runtime's working directory
 	pidFile   string
-	// claudePlugin is the plugin directory the platform gives Claude Code (--plugin-dir, holding the Skills); claudeMCP
-	// is its --mcp-config file.
+	// claudePlugin is the plugin directory the platform gives Claude Code (--plugin-dir, holding the Skills);
+	// claudeMCP is the --mcp-config file of plugin MCP servers that versions before 2026-11-28 wrote, removed when found.
 	claudePlugin string
 	claudeMCP    string
 	// codexSkills is the Skill directory the platform gives Codex (an extra Skill root).
@@ -156,17 +155,11 @@ func (e *Executor) buildEnv(d agentDirs, snap agentconfig.Snapshot, cliBinDirs, 
 	if e.o.LoopctlBinDir != "" {
 		path = append(path, e.o.LoopctlBinDir) // same-version loopctl goes first, so a same-named program in a CLI directory cannot shadow it
 	}
-	path = append(append(append(path, cliBinDirs...), snap.Plugins.Bin...), e.o.ExecBasePath)
+	path = append(append(path, cliBinDirs...), e.o.ExecBasePath)
 	// “用本机的 CLI” ("Use local CLIs"): the user's PATH goes last, directories that already appear earlier are not
 	// repeated, and the bundled Node, loopctl and template CLIs still take precedence.
 	path = appendUserPath(path, userPath)
 	set("PATH", strings.Join(path, string(os.PathListSeparator)))
-	// Config and accounts of granted plugins; they do not override the directories, PATH and reserved variables above.
-	for _, k := range slices.Sorted(maps.Keys(snap.Plugins.Env)) {
-		if _, taken := vars[k]; !taken && !executor.IsReservedEnv(k) {
-			set(k, snap.Plugins.Env[k])
-		}
-	}
 	out := make([]string, 0, len(order))
 	for _, k := range order {
 		out = append(out, k+"="+vars[k])
@@ -254,36 +247,6 @@ func appendUserPath(path, user []string) []string {
 		}
 	}
 	return path
-}
-
-// pluginArgs returns the Pi arguments for granted plugins (plugins/SPEC.md §2.1), placed after the platform's own -e:
-// one -e per extension and one --skill per Skill directory; when there are MCP servers it adds -e builtin:mcp
-// (--no-extensions also turns off the built-in MCP).
-func pluginArgs(p agentconfig.PluginAssets) []string {
-	var args []string
-	for _, ext := range p.Extensions {
-		args = append(args, "-e", ext)
-	}
-	for _, s := range p.Skills {
-		args = append(args, "--skill", s)
-	}
-	if len(p.MCPServers) > 0 {
-		args = append(args, "-e", "builtin:mcp")
-	}
-	return args
-}
-
-// writeMCPConfig writes the MCP servers of granted plugins into the file a runtime reads ({"mcpServers": ...}); when
-// there are none, the file is deleted.
-func writeMCPConfig(path string, p agentconfig.PluginAssets) error {
-	if len(p.MCPServers) == 0 {
-		return removeIfExists(path)
-	}
-	b, err := json.MarshalIndent(map[string]any{"mcpServers": p.MCPServers}, "", "  ")
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(path, b, 0o600)
 }
 
 // removeIfExists deletes a file; one that does not exist is not an error.

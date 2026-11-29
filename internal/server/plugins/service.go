@@ -19,7 +19,6 @@ import (
 	"loop-now/internal/pluginmanifest"
 	"loop-now/internal/server/apperr"
 	"loop-now/internal/server/auth"
-	"loop-now/internal/server/modelcatalog"
 	"loop-now/internal/server/pluginhost"
 	"loop-now/internal/server/store"
 )
@@ -49,19 +48,6 @@ type Service struct {
 	// RequestTimeout is how long action and http requests wait for the plugin to respond; 30 seconds by default.
 	RequestTimeout time.Duration
 	Log            *slog.Logger
-	// CaptureProviders uses the bundled Pi to load the extensions under the plugin directory dir (relative paths) and
-	// reads the model providers they register; when nil, nothing is read. It runs plugin code, so it is only called
-	// after the user has confirmed the install.
-	CaptureProviders func(ctx context.Context, dir string, extensions []string) (modelcatalog.Capture, error)
-	// Models is the model catalog: plugin providers are merged into it after an install, update or uninstall; when
-	// nil, nothing is merged.
-	Models *modelcatalog.Registry
-	// DeleteProviderAccounts deletes the project subscription accounts of these model providers (when uninstalling
-	// with data deletion); when nil, nothing is deleted.
-	DeleteProviderAccounts func(ctx context.Context, providers []string) error
-	// ManagedHomePaths returns the paths the platform manages in the Agent's HOME (the credential files of CLI
-	// templates); on install it is used to point out state paths that overlap them.
-	ManagedHomePaths func() []string
 
 	mu       sync.Mutex
 	previews map[uuid.UUID]*preview
@@ -73,9 +59,6 @@ type preview struct {
 	dir     string // plugin directory: the copy in the staging area, or the original directory for a local source
 	staging string // staging directory; empty for a local source
 	m       Manifest
-	// providerState is the market entry's declaration (when installing from a market); when nil the manifest's
-	// loopNow.providerState is used.
-	providerState map[string]pluginmanifest.ProviderState
 }
 
 // Init cleans up the staging directories left over from the previous run.
@@ -109,7 +92,6 @@ type View struct {
 	LastError       *string        `json:"lastError"`
 	HasPlatform     bool           `json:"hasPlatform"`
 	EnabledProjects int            `json:"enabledProjects"`
-	GrantedAgents   int            `json:"grantedAgents"`
 	InstalledAt     time.Time      `json:"installedAt"`
 	UpdatedAt       time.Time      `json:"updatedAt"`
 }
@@ -121,26 +103,6 @@ type Detail struct {
 	Versions   []VersionView  `json:"versions"`
 	InstallDir string         `json:"installDir"`
 	DataDir    string         `json:"dataDir"`
-	// Providers are the model providers registered by the current version's Pi extensions (read at install time);
-	// ProvidersError is the reason the whole read failed.
-	Providers      []ProviderView              `json:"providers"`
-	ProviderErrors []modelcatalog.CaptureError `json:"providerErrors"`
-	ProvidersError *string                     `json:"providersError"`
-	// ProviderState is the providerState declaration in effect for the current version (the market entry first, then
-	// the package's own loopNow.providerState).
-	ProviderState map[string]pluginmanifest.ProviderState `json:"providerState"`
-}
-
-// ProviderView is the API's PluginModelProvider.
-type ProviderView struct {
-	ID               string  `json:"id"`
-	Name             string  `json:"name"`
-	Extension        string  `json:"extension"`
-	OAuth            bool    `json:"oauth"`
-	OverridesBuiltin bool    `json:"overridesBuiltin"`
-	InCatalog        bool    `json:"inCatalog"`
-	Error            *string `json:"error"`
-	ModelCount       int     `json:"modelCount"`
 }
 
 // VersionView is the API's PluginVersion.
@@ -198,16 +160,6 @@ type AccountView struct {
 	Revision   int64          `json:"revision"`
 }
 
-// AgentView is the API's AgentPlugin.
-type AgentView struct {
-	PluginID     string        `json:"pluginId"`
-	DisplayName  Text          `json:"displayName"`
-	Available    bool          `json:"available"`
-	Granted      bool          `json:"granted"`
-	AccountIDs   []uuid.UUID   `json:"accountIds"`
-	AccountKinds []AccountKind `json:"accountKinds"`
-}
-
 // HostView is the API's PluginHostStatus.
 type HostView struct {
 	Configured  bool              `json:"configured"`
@@ -242,7 +194,7 @@ func view(p store.Plugin) (View, Manifest, error) {
 		return View{}, m, err
 	}
 	return View{ID: p.ID, DisplayName: m.DisplayName, Description: m.Description, Version: p.Version, Source: src, Status: p.Status, LastError: p.LastError,
-		HasPlatform: m.Platform != "", EnabledProjects: p.EnabledProjects, GrantedAgents: p.GrantedAgents, InstalledAt: p.InstalledAt, UpdatedAt: p.UpdatedAt}, m, nil
+		HasPlatform: m.Platform != "", EnabledProjects: p.EnabledProjects, InstalledAt: p.InstalledAt, UpdatedAt: p.UpdatedAt}, m, nil
 }
 
 // get reads a plugin and its manifest.
@@ -307,20 +259,9 @@ func (s *Service) Get(ctx context.Context, id string) (Detail, error) {
 	if err != nil {
 		return Detail{}, err
 	}
-	d := Detail{Plugin: v, Manifest: m.Public(), Versions: []VersionView{}, InstallDir: p.InstallDir, DataDir: s.dataDir(id), Providers: []ProviderView{}, ProviderErrors: []modelcatalog.CaptureError{}}
+	d := Detail{Plugin: v, Manifest: m.Public(), Versions: []VersionView{}, InstallDir: p.InstallDir, DataDir: s.dataDir(id)}
 	for _, ver := range versions {
 		d.Versions = append(d.Versions, VersionView{Version: ver.Version, Digest: ver.Digest, InstalledAt: ver.InstalledAt, Current: ver.Version == p.Version})
-		if ver.Version == p.Version {
-			d.ProvidersError = ver.ProvidersError
-			_ = json.Unmarshal(ver.ProviderState, &d.ProviderState)
-			var c modelcatalog.Capture
-			if json.Unmarshal(ver.Providers, &c) == nil {
-				d.Providers, d.ProviderErrors = s.providerViews(id, c), append(d.ProviderErrors, c.Errors...)
-			}
-		}
-	}
-	if d.ProviderState == nil {
-		d.ProviderState = map[string]pluginmanifest.ProviderState{}
 	}
 	return d, nil
 }
@@ -356,7 +297,6 @@ func (s *Service) Preview(ctx context.Context, req PreviewRequest) (Preview, err
 		}
 	}
 	fetchSrc, trusted, market := *src, false, (*string)(nil)
-	var declared map[string]pluginmanifest.ProviderState
 	var entry *marketEntry
 	switch {
 	case src.Kind == SourceMarket:
@@ -364,7 +304,6 @@ func (s *Service) Preview(ctx context.Context, req PreviewRequest) (Preview, err
 		if fetchSrc, trusted, entry, err = s.resolveMarket(ctx, *src); err != nil {
 			return Preview{}, err
 		}
-		declared = entry.ProviderState
 		market = &src.Market
 	case src.Location == "":
 		return Preview{}, apperr.Invalid("source.location", "A source location is required.")
@@ -391,7 +330,7 @@ func (s *Service) Preview(ctx context.Context, req PreviewRequest) (Preview, err
 			case market != nil && m.ID != src.ID:
 				err = apperr.Invalid("manifest", "Market entry "+src.ID+" has a source that contains plugin "+m.ID)
 			default:
-				return s.keepPreview(ctx, id, staging, dir, resolved, m, trusted, declared)
+				return s.keepPreview(ctx, id, staging, dir, resolved, m, trusted)
 			}
 		}
 	}
@@ -399,7 +338,7 @@ func (s *Service) Preview(ctx context.Context, req PreviewRequest) (Preview, err
 	return Preview{}, err
 }
 
-func (s *Service) keepPreview(ctx context.Context, id uuid.UUID, staging, dir string, resolved ResolvedSource, m Manifest, trusted bool, declared map[string]pluginmanifest.ProviderState) (Preview, error) {
+func (s *Service) keepPreview(ctx context.Context, id uuid.UUID, staging, dir string, resolved ResolvedSource, m Manifest, trusted bool) (Preview, error) {
 	if resolved.Kind == SourceNPM {
 		v := m.Version
 		resolved.NpmVersion = &v
@@ -416,7 +355,7 @@ func (s *Service) keepPreview(ctx context.Context, id uuid.UUID, staging, dir st
 		return Preview{}, err
 	}
 	s.mu.Lock()
-	s.previews[id] = &preview{view: pv, dir: dir, staging: staging, m: m, providerState: declared}
+	s.previews[id] = &preview{view: pv, dir: dir, staging: staging, m: m}
 	s.mu.Unlock()
 	return pv, nil
 }
@@ -481,7 +420,7 @@ func (s *Service) install(ctx context.Context, pv *preview, update string) (View
 	if err != nil {
 		return View{}, err
 	}
-	installDir, codeDir, target, reuse := pv.dir, pv.dir, "", false
+	installDir, target, reuse := pv.dir, "", false
 	if pv.view.Source.Kind != SourceLocal {
 		target = filepath.Join(s.Root, m.ID, m.Version)
 		if update != "" {
@@ -496,19 +435,11 @@ func (s *Service) install(ctx context.Context, pv *preview, update string) (View
 				reuse = reuse || v.Version == m.Version
 			}
 		}
-		if reuse {
-			codeDir = target
-		} else if pv.view.Source.Kind == SourceGit || pv.view.Source.Kind == SourceNPM {
+		if !reuse && (pv.view.Source.Kind == SourceGit || pv.view.Source.Kind == SourceNPM) {
 			if err := s.installDeps(ctx, pv.dir); err != nil {
 				return View{}, err
 			}
 		}
-	}
-	// Read the model providers after the dependencies are installed and before the files are moved into place: if one
-	// has the same id as a provider registered by another plugin, do not install.
-	providers, providersError := s.captureProviders(ctx, codeDir, m)
-	if err := s.checkProviderConflicts(ctx, m.ID, providers); err != nil {
-		return View{}, err
 	}
 	if target != "" {
 		if !reuse {
@@ -529,33 +460,11 @@ func (s *Service) install(ctx context.Context, pv *preview, update string) (View
 	}
 	manifest, _ := json.Marshal(m)
 	source, _ := json.Marshal(pv.view.Source)
-	captured, _ := json.Marshal(providers)
-	declared := pv.providerState
-	if len(declared) == 0 {
-		declared = m.ProviderState
-	}
-	if declared == nil {
-		declared = map[string]pluginmanifest.ProviderState{}
-	}
-	state, _ := json.Marshal(declared)
-	// State paths that overlap HOME paths managed by the platform would make the Agent fail at startup, so point them
-	// out in the details at install time.
-	if s.ManagedHomePaths != nil {
-		managed := s.ManagedHomePaths()
-		for _, provider := range slices.Sorted(maps.Keys(declared)) {
-			if p, m, ok := pluginmanifest.OverlappingStatePath(declared[provider].Paths, managed); ok {
-				providers.Errors = append(providers.Errors, modelcatalog.CaptureError{Path: "providerState." + provider,
-					Error: "State path " + p + " overlaps the credential file " + m + " of a CLI template. Agents that use this provider will fail to start."})
-			}
-		}
-		captured, _ = json.Marshal(providers)
-	}
-	extra := store.PluginVersionExtras{Providers: captured, ProvidersError: providersError, ProviderState: state}
 	row := store.Plugin{ID: m.ID, DisplayName: m.DisplayName.String(), Source: source, Version: m.Version, Manifest: manifest, InstallDir: installDir}
 	if update == "" {
-		err = s.Store.InstallPlugin(ctx, row, sum, extra)
+		err = s.Store.InstallPlugin(ctx, row, sum)
 	} else {
-		err = s.Store.UpdatePlugin(ctx, row, sum, extra)
+		err = s.Store.UpdatePlugin(ctx, row, sum)
 		if err == nil {
 			// When the new version no longer declares a managing channel, the external identity bindings on it are
 			// cleared (plugins/SPEC.md §12).
@@ -566,7 +475,6 @@ func (s *Service) install(ctx context.Context, pv *preview, update string) (View
 		return View{}, err
 	}
 	s.reloadHost(ctx, m.ID, m.Platform != "" || (update != "" && existing.ID != ""))
-	s.publishProviders(ctx)
 	v, _, err := s.get(ctx, m.ID)
 	return v, err
 }
@@ -588,26 +496,8 @@ func (s *Service) reloadHost(ctx context.Context, id string, touched bool) {
 func (s *Service) Uninstall(ctx context.Context, id string, deleteData bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	p, err := s.Store.GetPlugin(ctx, id)
-	if err != nil {
+	if _, err := s.Store.GetPlugin(ctx, id); err != nil {
 		return err
-	}
-	var src ResolvedSource
-	_ = json.Unmarshal(p.Source, &src)
-	// When deleting data, also delete the project subscription accounts of the model providers it registered
-	// (plugins/SPEC.md §13); by default they are kept and come back after a reinstall.
-	if deleteData && s.DeleteProviderAccounts != nil {
-		var providers []string
-		if registered, err := s.installedProviders(ctx); err == nil {
-			for _, r := range registered {
-				if r.PluginID == id {
-					providers = append(providers, r.Provider.ID)
-				}
-			}
-		}
-		if err := s.DeleteProviderAccounts(ctx, providers); err != nil {
-			return err
-		}
 	}
 	if s.Host != nil {
 		if err := s.Host.Unload(ctx, id); err != nil {
@@ -633,7 +523,6 @@ func (s *Service) Uninstall(ctx context.Context, id string, deleteData bool) err
 		}
 	}
 	_ = os.Remove(filepath.Join(s.Root, id)) // only removed when already empty
-	s.publishProviders(ctx)
 	return nil
 }
 
@@ -952,67 +841,6 @@ func (s *Service) UpdateAccount(ctx context.Context, project uuid.UUID, id strin
 		return AccountView{}, err
 	}
 	return accountView(a, kind), nil
-}
-
-// ---- Agent grants ----
-
-// AgentPlugins returns the plugins section of the Agent config page.
-func (s *Service) AgentPlugins(ctx context.Context, agent uuid.UUID) ([]AgentView, error) {
-	a, err := s.Store.GetAgent(ctx, agent)
-	if err != nil {
-		return nil, err
-	}
-	grants, err := s.Store.AgentPluginGrants(ctx, agent)
-	if err != nil {
-		return nil, err
-	}
-	ps, err := s.Store.ListPlugins(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]AgentView, 0, len(ps))
-	for _, p := range ps {
-		v, m, err := view(p)
-		if err != nil {
-			return nil, err
-		}
-		item := AgentView{PluginID: v.ID, DisplayName: v.DisplayName, Available: true, AccountIDs: []uuid.UUID{}, AccountKinds: m.Accounts}
-		if a.ProjectID != nil {
-			if item.Available, err = s.Store.PluginEnabledIn(ctx, p.ID, *a.ProjectID); err != nil {
-				return nil, err
-			}
-		}
-		for _, g := range grants {
-			if g.PluginID == p.ID {
-				item.Granted, item.AccountIDs = true, g.AccountIDs
-			}
-		}
-		out = append(out, item)
-	}
-	return out, nil
-}
-
-// AgentInput is the API's AgentPluginUpdate.
-type AgentInput struct {
-	Granted    bool        `json:"granted"`
-	AccountIDs []uuid.UUID `json:"accountIds"`
-}
-
-// PutAgentPlugin grants or revokes the plugin and returns the saved item.
-func (s *Service) PutAgentPlugin(ctx context.Context, agent uuid.UUID, id string, in AgentInput) (AgentView, error) {
-	if err := s.Store.SaveAgentPluginGrant(ctx, agent, id, in.Granted, in.AccountIDs); err != nil {
-		return AgentView{}, err
-	}
-	items, err := s.AgentPlugins(ctx, agent)
-	if err != nil {
-		return AgentView{}, err
-	}
-	for _, it := range items {
-		if it.PluginID == id {
-			return it, nil
-		}
-	}
-	return AgentView{}, apperr.NotFound("Plugin")
 }
 
 // ---- Settings and plugin host ----

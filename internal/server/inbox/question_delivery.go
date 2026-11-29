@@ -185,8 +185,9 @@ func (s *Service) deliverQuestionEvent(ctx context.Context, id, qid, messageID u
 		if state != "expired" || original.From.Kind != "agent" {
 			return nil
 		}
-		// When an extension dialog expires, Pi has already received a cancel, so the Agent is not notified any more.
-		dialog, err := store.IsExtensionDialogTx(ctx, scope.Tx, qid)
+		// When a permission request's question expires, the runtime has already been answered, so the Agent is not
+		// notified any more.
+		dialog, err := store.IsPermissionQuestionTx(ctx, scope.Tx, qid)
 		if err != nil {
 			return err
 		}

@@ -702,13 +702,6 @@ func (s *Service) handoffBlock(ctx context.Context, agentID, runID uuid.UUID, pe
 // lock.
 func (s *Service) finish(ctx context.Context, run store.Run, res executor.Result, command string) (publish func()) {
 	end := store.RunEnd{Text: res.Text, ConfigVersion: res.ConfigVersion, PiCommand: command, PiCommandHandled: command != "" && res.CommandHandled}
-	if end.PiCommandHandled {
-		notices := res.CommandNotices
-		if notices == nil {
-			notices = []executor.CommandNotice{}
-		}
-		end.PiCommandNotices, _ = json.Marshal(map[string]any{"notices": notices, "truncated": res.CommandNoticesTruncated})
-	}
 	if c := res.Compaction; c != nil && res.Outcome == executor.OutcomeCompleted {
 		if c.Skipped != "" {
 			end.Compaction = &store.Compaction{Outcome: store.CompactionSkipped, SkipReason: c.Skipped}

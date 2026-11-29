@@ -24,8 +24,6 @@ type commandList struct {
 		Source            string          `json:"source"`
 		PiSource          string          `json:"piSource"`
 		Description       json.RawMessage `json:"description"`
-		PluginID          *string         `json:"pluginId"`
-		PluginDisplayName json.RawMessage `json:"pluginDisplayName"`
 		Usage             *string         `json:"usage"`
 		Available         bool            `json:"available"`
 		UnavailableReason *string         `json:"unavailableReason"`
@@ -114,8 +112,8 @@ func TestListAgentCommandsPlatform(t *testing.T) {
 	}
 }
 
-// GET /agents/{id}/commands: only platform commands while no Pi commands have been read; once read, each is tagged with
-// its plugin and plugin display name based on the install directory of its source file.
+// GET /agents/{id}/commands: only platform commands while no Pi commands have been read; once read, the Pi commands
+// follow, with no plugin attached (plugins no longer give Pi anything since 2026-11-28).
 func TestListAgentCommands(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
@@ -132,7 +130,7 @@ func TestListAgentCommands(t *testing.T) {
 		t.Fatalf("never started: %+v", l)
 	}
 	if err := e.st.InstallPlugin(ctx, store.Plugin{ID: "grokish", DisplayName: "Grokish", Source: json.RawMessage(`{"kind":"local","location":"/opt/grokish"}`), Version: "0.1.0",
-		Manifest: json.RawMessage(`{"id":"grokish","name":"pi-grokish","version":"0.1.0","displayName":"Grokish"}`), InstallDir: "/opt/grokish"}, "d", store.PluginVersionExtras{Providers: json.RawMessage(`{"providers":[],"errors":[]}`)}); err != nil {
+		Manifest: json.RawMessage(`{"id":"grokish","name":"pi-grokish","version":"0.1.0","displayName":"Grokish"}`), InstallDir: "/opt/grokish"}, "d"); err != nil {
 		t.Fatal(err)
 	}
 	desc := "Manage accounts"
@@ -148,12 +146,13 @@ func TestListAgentCommands(t *testing.T) {
 	l := all
 	l.Commands = all.Commands[platform:]
 	c := l.Commands[0]
-	if c.Name != "grok-cli-accounts" || c.Source != "pi" || c.PiSource != "extension" || string(c.Description) != `"Manage accounts"` || c.PluginID == nil || *c.PluginID != "grokish" || string(c.PluginDisplayName) != `"Grokish"` ||
+	if c.Name != "grok-cli-accounts" || c.Source != "pi" || c.PiSource != "extension" || string(c.Description) != `"Manage accounts"` ||
 		!c.Available || c.Usage != nil || c.UnavailableReason != nil {
-		t.Fatalf("plugin command: %+v %s", c, c.PluginDisplayName)
+		t.Fatalf("Pi command: %+v", c)
 	}
-	if l.Commands[1].PluginID != nil || string(l.Commands[1].PluginDisplayName) != "null" || l.Commands[2].PluginID != nil {
-		t.Fatalf("commands outside the plugin directory: %+v", l.Commands[1:])
+	raw := string(e.expect(200, "GET", path, nil))
+	if strings.Contains(raw, "pluginId") || strings.Contains(raw, "pluginDisplayName") {
+		t.Fatalf("commands carry no plugin: %s", raw)
 	}
 	e.expect(404, "GET", "/agents/"+uuid.NewString()+"/commands", nil)
 }

@@ -65,8 +65,6 @@ type wire struct {
 	Refresh   string            `json:"refresh,omitempty"`
 	Expires   int64             `json:"expires,omitempty"`
 	AccountID string            `json:"accountId,omitempty"`
-	// Plugin is used only for plugin_state: the plugin that registered this model provider.
-	Plugin string `json:"plugin,omitempty"`
 }
 
 // Credential never serializes or prints implicitly. Encode is the only secret
@@ -75,26 +73,9 @@ type Credential struct{ value wire }
 
 func APIKey(key string) (Credential, error) { return validated(wire{Type: "api_key", Key: key}) }
 
-// PluginState is the credential kind for subscription logins of plugin providers: the version records only the plugin,
-// and the tokens and the extension's state live in the state directory named after the version ID. Its auth_method in
-// the database is oauth.
-const PluginState = "plugin_state"
-
-// PluginStateOf returns the subscription login credential for the plugin named plugin.
-func PluginStateOf(plugin string) (Credential, error) {
-	return validated(wire{Type: PluginState, Plugin: plugin})
-}
-
-// Plugin returns the plugin a plugin_state credential belongs to; empty for other kinds.
-func (c Credential) Plugin() string { return c.value.Plugin }
-
-// AuthMethod is this credential's auth method in the database: plugin_state is recorded as oauth.
-func (c Credential) AuthMethod() string {
-	if c.value.Type == PluginState {
-		return "oauth"
-	}
-	return c.value.Type
-}
+// AuthMethod is this credential's auth method in the database. The plugin_state credentials of plugin provider
+// subscription logins (before 2026-11-28) no longer decode: their versions read as unavailable.
+func (c Credential) AuthMethod() string { return c.value.Type }
 func Decode(data []byte) (Credential, error) {
 	if len(data) > MaxBytes {
 		return Credential{}, ErrInvalid
@@ -114,13 +95,7 @@ func validated(w wire) (Credential, error) {
 			return Credential{}, ErrInvalid
 		}
 	case "oauth":
-		if len(w.Env) != 0 || w.Key != "" || w.Access == "" || w.Refresh == "" || w.AccountID == "" || w.Expires <= 0 || w.Plugin != "" {
-			return Credential{}, ErrInvalid
-		}
-	case PluginState:
-		// Subscription login of a plugin provider (plugins/SPEC.md §13): the tokens live in the state directory named
-		// after the version ID and are refreshed by the extension itself; this holds no secret.
-		if len(w.Env) != 0 || w.Key != "" || w.Access != "" || w.Refresh != "" || w.AccountID != "" || w.Expires != 0 || w.Plugin == "" || len(w.Plugin) > 64 {
+		if len(w.Env) != 0 || w.Key != "" || w.Access == "" || w.Refresh == "" || w.AccountID == "" || w.Expires <= 0 {
 			return Credential{}, ErrInvalid
 		}
 	default:
@@ -147,9 +122,6 @@ func (c Credential) Encode() ([]byte, error) {
 	return json.Marshal(c.value)
 }
 func (c Credential) AuthFile(provider string) ([]byte, error) {
-	if c.value.Type == PluginState {
-		return nil, ErrInvalid // a plugin provider's auth.json is in the state directory, not written from the DB
-	}
 	if (len(c.value.Env) != 0 && provider != "anthropic") || provider == "" || strings.ContainsAny(provider, "/\\\x00\r\n\t ") {
 		return nil, ErrInvalid
 	}

@@ -2021,7 +2021,7 @@
     },
     {
       "path": "plugin list",
-      "summary": "Installed plugins: status, version, number of enabling projects and number of granted Agents",
+      "summary": "Installed plugins: status, version and number of enabling projects",
       "identities": [
         "external"
       ],
@@ -2062,7 +2062,7 @@
     },
     {
       "path": "plugin remove",
-      "summary": "Uninstall a plugin: delete its configuration, enablement, grants, accounts and install directories (a local-directory source is not deleted); the data directory is deleted only with --delete-data",
+      "summary": "Uninstall a plugin: delete its configuration, enablement, accounts and install directories (a local-directory source is not deleted); the data directory is deleted only with --delete-data",
       "identities": [
         "external"
       ],

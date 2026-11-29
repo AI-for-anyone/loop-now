@@ -14,7 +14,7 @@ import (
 	"loop-now/internal/server/db"
 )
 
-// Installation, configuration, enablement, grants, accounts, tokens and global settings for version 2 plugins
+// Installation, configuration, enablement, accounts, tokens and global settings for version 2 plugins
 // (plugins/SPEC.md §6, §8).
 
 // Plugin is an installed plugin. Manifest is the manifest stored by the plugin service (a JSON object).
@@ -30,7 +30,6 @@ type Plugin struct {
 	InstalledAt     time.Time
 	UpdatedAt       time.Time
 	EnabledProjects int
-	GrantedAgents   int
 }
 
 // PluginVersion is one version that has been installed.
@@ -40,21 +39,14 @@ type PluginVersion struct {
 	InstallDir  string
 	Digest      string
 	InstalledAt time.Time
-	// Providers are the model providers read at install time (JSON of modelcatalog.Capture); ProvidersError is the
-	// reason the whole read failed.
-	Providers      json.RawMessage
-	ProvidersError *string
-	// ProviderState is the effective providerState declaration (a JSON object).
-	ProviderState json.RawMessage
 }
 
 const pluginColumns = `p.id,p.display_name,p.source,p.version,p.manifest,p.install_dir,p.status,p.last_error,p.installed_at,p.updated_at,
-	(SELECT count(*) FROM project_plugins pp JOIN projects pr ON pr.id=pp.project_id WHERE pp.plugin_id=p.id AND pp.enabled AND pr.deleted_at IS NULL),
-	(SELECT count(*) FROM agent_plugin_grants g JOIN agents a ON a.id=g.agent_id WHERE g.plugin_id=p.id AND a.deleted_at IS NULL)`
+	(SELECT count(*) FROM project_plugins pp JOIN projects pr ON pr.id=pp.project_id WHERE pp.plugin_id=p.id AND pp.enabled AND pr.deleted_at IS NULL)`
 
 func scanPlugin(r db.Scanner) (Plugin, error) {
 	var p Plugin
-	err := r.Scan(&p.ID, &p.DisplayName, &p.Source, &p.Version, &p.Manifest, &p.InstallDir, &p.Status, &p.LastError, &p.InstalledAt, &p.UpdatedAt, &p.EnabledProjects, &p.GrantedAgents)
+	err := r.Scan(&p.ID, &p.DisplayName, &p.Source, &p.Version, &p.Manifest, &p.InstallDir, &p.Status, &p.LastError, &p.InstalledAt, &p.UpdatedAt, &p.EnabledProjects)
 	return p, err
 }
 
@@ -75,13 +67,13 @@ func (s *Store) GetPlugin(ctx context.Context, id string) (Plugin, error) {
 
 // PluginVersions returns the versions a plugin has installed, newest first.
 func (s *Store) PluginVersions(ctx context.Context, id string) ([]PluginVersion, error) {
-	rows, err := s.Pool.Query(ctx, `SELECT version,manifest,install_dir,digest,installed_at,providers,providers_error,provider_state FROM plugin_versions WHERE plugin_id=$1 ORDER BY installed_at DESC, version DESC`, id)
+	rows, err := s.Pool.Query(ctx, `SELECT version,manifest,install_dir,digest,installed_at FROM plugin_versions WHERE plugin_id=$1 ORDER BY installed_at DESC, version DESC`, id)
 	if err != nil {
 		return nil, err
 	}
 	return db.CollectRows(rows, func(r db.CollectableRow) (PluginVersion, error) {
 		var v PluginVersion
-		return v, r.Scan(&v.Version, &v.Manifest, &v.InstallDir, &v.Digest, &v.InstalledAt, &v.Providers, &v.ProvidersError, &v.ProviderState)
+		return v, r.Scan(&v.Version, &v.Manifest, &v.InstallDir, &v.Digest, &v.InstalledAt)
 	})
 }
 
@@ -105,57 +97,15 @@ func (s *Store) PluginInstallDirs(ctx context.Context) (map[string][]string, err
 	return out, rows.Err()
 }
 
-// PluginProviders are the model providers read from the current version of an installed plugin.
-type PluginProviders struct {
-	PluginID       string
-	Providers      json.RawMessage
-	ProvidersError *string
-	ProviderState  json.RawMessage
-}
-
-// CurrentPluginProviders returns the model providers read from the current version of each installed plugin, sorted
-// by plugin id.
-func (s *Store) CurrentPluginProviders(ctx context.Context) ([]PluginProviders, error) {
-	rows, err := s.Pool.Query(ctx, `SELECT p.id,v.providers,v.providers_error,v.provider_state FROM plugins p JOIN plugin_versions v ON v.plugin_id=p.id AND v.version=p.version ORDER BY p.id`)
-	if err != nil {
-		return nil, err
-	}
-	return db.CollectRows(rows, func(r db.CollectableRow) (PluginProviders, error) {
-		var v PluginProviders
-		return v, r.Scan(&v.PluginID, &v.Providers, &v.ProvidersError, &v.ProviderState)
-	})
-}
-
-// PluginVersionExtras are the things stored with a version that are only obtained at install time
-// (plugins/SPEC.md §13): the model providers read (JSON of modelcatalog.Capture), the reason the whole read failed,
-// and the effective providerState declaration (a JSON object).
-type PluginVersionExtras struct {
-	Providers      json.RawMessage
-	ProvidersError *string
-	ProviderState  json.RawMessage
-}
-
-func (x PluginVersionExtras) values() (json.RawMessage, *string, json.RawMessage) {
-	providers, state := x.Providers, x.ProviderState
-	if len(providers) == 0 {
-		providers = json.RawMessage(`{"providers":[],"errors":[]}`)
-	}
-	if len(state) == 0 {
-		state = json.RawMessage(`{}`)
-	}
-	return providers, x.ProvidersError, state
-}
-
 // InstallPlugin registers a newly installed plugin and its first version; returns name_conflict when the id already
 // exists.
-func (s *Store) InstallPlugin(ctx context.Context, p Plugin, digest string, extra PluginVersionExtras) error {
-	providers, providersError, state := extra.values()
+func (s *Store) InstallPlugin(ctx context.Context, p Plugin, digest string) error {
 	err := s.inTx(ctx, func(tx *db.Tx) error {
 		if _, err := tx.Exec(ctx, `INSERT INTO plugins(id,display_name,source,version,manifest,install_dir,status) VALUES($1,$2,$3,$4,$5,$6,'installed')`,
 			p.ID, p.DisplayName, p.Source, p.Version, p.Manifest, p.InstallDir); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO plugin_versions(plugin_id,version,manifest,install_dir,digest,providers,providers_error,provider_state) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, p.ID, p.Version, p.Manifest, p.InstallDir, digest, providers, providersError, state)
+		_, err := tx.Exec(ctx, `INSERT INTO plugin_versions(plugin_id,version,manifest,install_dir,digest) VALUES($1,$2,$3,$4,$5)`, p.ID, p.Version, p.Manifest, p.InstallDir, digest)
 		return err
 	})
 	if isUniqueViolation(err, "plugins_pkey") {
@@ -166,14 +116,13 @@ func (s *Store) InstallPlugin(ctx context.Context, p Plugin, digest string, extr
 
 // UpdatePlugin switches to a new version: returns plugin_version_conflict when the same version number is already
 // installed with different content, and switches straight back when the content is the same.
-func (s *Store) UpdatePlugin(ctx context.Context, p Plugin, digest string, extra PluginVersionExtras) error {
-	providers, providersError, state := extra.values()
+func (s *Store) UpdatePlugin(ctx context.Context, p Plugin, digest string) error {
 	return s.inTx(ctx, func(tx *db.Tx) error {
 		var existing string
 		err := tx.QueryRow(ctx, `SELECT digest FROM plugin_versions WHERE plugin_id=$1 AND version=$2`, p.ID, p.Version).Scan(&existing)
 		switch {
 		case errors.Is(err, db.ErrNoRows):
-			if _, err = tx.Exec(ctx, `INSERT INTO plugin_versions(plugin_id,version,manifest,install_dir,digest,providers,providers_error,provider_state) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, p.ID, p.Version, p.Manifest, p.InstallDir, digest, providers, providersError, state); err != nil {
+			if _, err = tx.Exec(ctx, `INSERT INTO plugin_versions(plugin_id,version,manifest,install_dir,digest) VALUES($1,$2,$3,$4,$5)`, p.ID, p.Version, p.Manifest, p.InstallDir, digest); err != nil {
 				return err
 			}
 		case err != nil:
@@ -181,7 +130,7 @@ func (s *Store) UpdatePlugin(ctx context.Context, p Plugin, digest string, extra
 		case existing != digest:
 			return apperr.Conflict(apperr.CodePluginVersionConflict, "Plugin "+p.ID+" already has version "+p.Version+" installed with different content. Use a different version number.")
 		default:
-			if _, err = tx.Exec(ctx, `UPDATE plugin_versions SET manifest=$3, install_dir=$4, providers=$5, providers_error=$6, provider_state=$7 WHERE plugin_id=$1 AND version=$2`, p.ID, p.Version, p.Manifest, p.InstallDir, providers, providersError, state); err != nil {
+			if _, err = tx.Exec(ctx, `UPDATE plugin_versions SET manifest=$3, install_dir=$4 WHERE plugin_id=$1 AND version=$2`, p.ID, p.Version, p.Manifest, p.InstallDir); err != nil {
 				return err
 			}
 		}
@@ -194,7 +143,7 @@ func (s *Store) UpdatePlugin(ctx context.Context, p Plugin, digest string, extra
 	})
 }
 
-// DeletePlugin deletes a plugin with its configuration, enablement, grants, accounts, state, deliveries and tokens,
+// DeletePlugin deletes a plugin with its configuration, enablement, accounts, state, deliveries and tokens,
 // and returns the install directories of its versions.
 func (s *Store) DeletePlugin(ctx context.Context, id string) ([]string, error) {
 	var dirs []string
@@ -425,98 +374,6 @@ func (s *Store) PluginEnabledIn(ctx context.Context, plugin string, project uuid
 	return on, err
 }
 
-// Reasons an Agent cannot use a plugin's Agent side (results of AgentPluginUsability).
-const (
-	PluginUnusableNotEnabled = "plugin_not_enabled" // the Agent's project has not enabled the plugin (project Agents only)
-	PluginUnusableNotGranted = "agent_not_granted"  // the plugin is not granted to this Agent
-)
-
-// AgentPluginUsability reports whether an Agent can use a plugin's Agent side: empty means it can, otherwise one of
-// PluginUnusable*. A project Agent needs the plugin enabled in its project and granted to it; a platform Agent has no
-// project layer and only needs the grant (matching plugins.AgentAssets). Whether the plugin is installed or plugins
-// are disabled globally is not checked here.
-func (s *Store) AgentPluginUsability(ctx context.Context, agent uuid.UUID, plugin string) (string, error) {
-	var project *uuid.UUID
-	var enabled, granted bool
-	err := s.Pool.QueryRow(ctx, `SELECT a.project_id,
-		coalesce((SELECT enabled FROM project_plugins WHERE project_id=a.project_id AND plugin_id=$2),false),
-		EXISTS(SELECT 1 FROM agent_plugin_grants WHERE agent_id=a.id AND plugin_id=$2)
-		FROM agents a WHERE a.id=$1 AND a.deleted_at IS NULL`, agent, plugin).Scan(&project, &enabled, &granted)
-	switch {
-	case err != nil:
-		return "", notFoundIfNoRows(err, "Agent")
-	case project != nil && !enabled:
-		return PluginUnusableNotEnabled, nil
-	case !granted:
-		return PluginUnusableNotGranted, nil
-	}
-	return "", nil
-}
-
-// AgentPluginGrant is an Agent's grant for one plugin.
-type AgentPluginGrant struct {
-	PluginID   string
-	AccountIDs []uuid.UUID
-}
-
-// AgentPluginGrants returns all of the Agent's grants, sorted by plugin id.
-func (s *Store) AgentPluginGrants(ctx context.Context, agent uuid.UUID) ([]AgentPluginGrant, error) {
-	rows, err := s.Pool.Query(ctx, `SELECT plugin_id,account_ids FROM agent_plugin_grants WHERE agent_id=$1 ORDER BY plugin_id`, agent)
-	if err != nil {
-		return nil, err
-	}
-	return db.CollectRows(rows, func(r db.CollectableRow) (AgentPluginGrant, error) {
-		var g AgentPluginGrant
-		return g, r.Scan(&g.PluginID, &g.AccountIDs)
-	})
-}
-
-// SaveAgentPluginGrant grants (granted) or revokes a grant. A project Agent can only be granted plugins enabled in the
-// project; the account must be a non-deleted account of this plugin in that project.
-func (s *Store) SaveAgentPluginGrant(ctx context.Context, agent uuid.UUID, plugin string, granted bool, accounts []uuid.UUID) error {
-	return s.inTx(ctx, func(tx *db.Tx) error {
-		var project *uuid.UUID
-		var deleted *time.Time
-		if err := tx.QueryRow(ctx, `SELECT project_id,deleted_at FROM agents WHERE id=$1`, agent).Scan(&project, &deleted); err != nil || deleted != nil {
-			return notFoundIfNoRows(orNoRows(err, deleted != nil), "Agent")
-		}
-		if err := requirePlugin(ctx, tx, plugin); err != nil {
-			return err
-		}
-		if !granted {
-			_, err := tx.Exec(ctx, `DELETE FROM agent_plugin_grants WHERE agent_id=$1 AND plugin_id=$2`, agent, plugin)
-			return err
-		}
-		if project != nil {
-			var on bool
-			if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT enabled FROM project_plugins WHERE project_id=$1 AND plugin_id=$2),false)`, *project, plugin).Scan(&on); err != nil {
-				return err
-			}
-			if !on {
-				return apperr.Conflict(apperr.CodePluginNotEnabled, "Plugin "+plugin+" is not enabled in this project. Enable it on the project plugins page first.")
-			}
-		}
-		if len(accounts) > 0 {
-			if project == nil {
-				return apperr.Invalid("accountIds", "A platform Agent has no project accounts.")
-			}
-			var n int
-			if err := tx.QueryRow(ctx, `SELECT count(*) FROM plugin_accounts WHERE id IN (SELECT value FROM json_each($1)) AND plugin_id=$2 AND project_id=$3 AND NOT deleted`, accounts, plugin, *project).Scan(&n); err != nil {
-				return err
-			}
-			if n != len(accounts) {
-				return apperr.Invalid("accountIds", "An account does not exist, was deleted, or does not belong to this plugin in this project.")
-			}
-		}
-		if accounts == nil {
-			accounts = []uuid.UUID{}
-		}
-		_, err := tx.Exec(ctx, `INSERT INTO agent_plugin_grants(agent_id,plugin_id,account_ids) VALUES($1,$2,$3)
-			ON CONFLICT (agent_id,plugin_id) DO UPDATE SET account_ids=EXCLUDED.account_ids`, agent, plugin, accounts)
-		return err
-	})
-}
-
 // PluginAccount is an account of a plugin in a project. Values holds all fields (including secret fields).
 type PluginAccount struct {
 	ID        uuid.UUID
@@ -623,20 +480,13 @@ func (s *Store) UpdatePluginAccount(ctx context.Context, project uuid.UUID, plug
 	return out, err
 }
 
-// DeletePluginAccount deletes an account (clearing its fields) and removes references to it from all Agents' grants.
+// DeletePluginAccount deletes an account (clearing its fields).
 func (s *Store) DeletePluginAccount(ctx context.Context, project uuid.UUID, plugin string, id uuid.UUID) error {
-	return s.inTx(ctx, func(tx *db.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE plugin_accounts SET deleted=true, "values"='{}', revision=revision+1 WHERE id=$1 AND project_id=$2 AND plugin_id=$3 AND NOT deleted`, id, project, plugin)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() == 0 {
-			return apperr.NotFound("Account")
-		}
-		_, err = tx.Exec(ctx, `UPDATE agent_plugin_grants SET account_ids=(SELECT json_group_array(v.value) FROM json_each(account_ids) v WHERE v.value<>$2)
-			WHERE plugin_id=$1 AND EXISTS (SELECT 1 FROM json_each(account_ids) v WHERE v.value=$2)`, plugin, id.String())
-		return err
-	})
+	tag, err := s.Pool.Exec(ctx, `UPDATE plugin_accounts SET deleted=true, "values"='{}', revision=revision+1 WHERE id=$1 AND project_id=$2 AND plugin_id=$3 AND NOT deleted`, id, project, plugin)
+	if err == nil && tag.RowsAffected() == 0 {
+		return apperr.NotFound("Account")
+	}
+	return err
 }
 
 // PluginTokenRecord is the server-side record of a plugin token.

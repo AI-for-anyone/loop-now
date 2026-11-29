@@ -60,9 +60,7 @@ func TestPluginLocalizedText(t *testing.T) {
 	same("list", decode[map[string]any](t, e.expect(200, "GET", "/plugins", nil))["plugins"].([]any)[0].(map[string]any))
 	project := e.dc.Project.ID.String()
 	same("project plugins", decode[map[string]any](t, e.expect(200, "GET", "/projects/"+project+"/plugins", nil))["plugins"].([]any)[0].(map[string]any))
-	_, agent := e.newAgent("Assistant")
 	e.expect(200, "PUT", "/projects/"+project+"/plugins/bridge", map[string]any{"enabled": true, "values": map[string]any{}, "expectedRevision": 0})
-	same("Agent plugins", decode[map[string]any](t, e.expect(200, "GET", agent+"/plugins", nil))["plugins"].([]any)[0].(map[string]any))
 	var stored string
 	if err := e.st.Pool.QueryRow(ctx, `SELECT display_name FROM plugins WHERE id='bridge'`).Scan(&stored); err != nil || stored != "桥接" { // check-english: zh (the plugins table stores the zh-CN display name)
 		t.Fatalf("the display name in the plugins table should take zh-CN: %q %v", stored, err)

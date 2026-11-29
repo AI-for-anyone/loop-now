@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"loop-now/internal/pluginmanifest"
 	"loop-now/internal/server/apperr"
 )
 
@@ -33,23 +32,20 @@ type marketEntry struct {
 	Description Text    `json:"description"`
 	Verified    bool    `json:"verified"`
 	Version     *string `json:"version"`
-	// ProviderState declares which state of the model providers registered by this plugin travels with the project's
-	// accounts (plugins/SPEC.md §13). A third-party Pi package without a loopNow section declares it here; it takes
-	// precedence over the package's own loopNow.providerState.
-	ProviderState map[string]pluginmanifest.ProviderState `json:"providerState,omitempty"`
+	// Other fields an entry may carry (such as the providerState of plugin model providers, which plugins no longer
+	// register since 2026-11-28) are ignored.
 }
 
 // MarketEntry is the API's PluginMarketEntry.
 type MarketEntry struct {
-	ID               string                                  `json:"id"`
-	DisplayName      Text                                    `json:"displayName"`
-	Description      Text                                    `json:"description"`
-	Source           string                                  `json:"source"`
-	Version          *string                                 `json:"version"`
-	Verified         bool                                    `json:"verified"`
-	InstalledVersion *string                                 `json:"installedVersion"`
-	UpdateAvailable  bool                                    `json:"updateAvailable"`
-	ProviderState    map[string]pluginmanifest.ProviderState `json:"providerState"`
+	ID               string  `json:"id"`
+	DisplayName      Text    `json:"displayName"`
+	Description      Text    `json:"description"`
+	Source           string  `json:"source"`
+	Version          *string `json:"version"`
+	Verified         bool    `json:"verified"`
+	InstalledVersion *string `json:"installedVersion"`
+	UpdateAvailable  bool    `json:"updateAvailable"`
 }
 
 // Market is the API's PluginMarket.
@@ -110,10 +106,7 @@ func (s *Service) Markets(ctx context.Context) ([]Market, error) {
 		}
 		m.Name = file.Name
 		for _, e := range file.Plugins {
-			entry := MarketEntry{ID: e.ID, DisplayName: e.DisplayName, Description: e.Description, Source: e.Source, Version: e.Version, Verified: e.Verified, ProviderState: e.ProviderState}
-			if entry.ProviderState == nil {
-				entry.ProviderState = map[string]pluginmanifest.ProviderState{}
-			}
+			entry := MarketEntry{ID: e.ID, DisplayName: e.DisplayName, Description: e.Description, Source: e.Source, Version: e.Version, Verified: e.Verified}
 			if v, ok := versions[e.ID]; ok {
 				entry.InstalledVersion = &v
 				entry.UpdateAvailable = e.Version != nil && compareVersions(*e.Version, v) > 0
@@ -171,7 +164,7 @@ func (s *Service) fetchMarket(ctx context.Context, raw string) (marketFile, erro
 		if _, err := marketSource(e, ""); err != nil {
 			return file, fmt.Errorf("market entry %s: %s", e.ID, apperrMessage(err))
 		}
-		for _, err := range []error{e.DisplayName.Check("displayName"), e.Description.Check("description"), pluginmanifest.CheckProviderState("providerState", e.ProviderState)} {
+		for _, err := range []error{e.DisplayName.Check("displayName"), e.Description.Check("description")} {
 			if err != nil {
 				return file, fmt.Errorf("market entry %s: %s", e.ID, err.Error())
 			}

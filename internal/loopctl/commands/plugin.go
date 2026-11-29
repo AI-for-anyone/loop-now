@@ -26,7 +26,7 @@ var pluginArg = cli.Arg{Name: "plugin", Description: "Plugin id, from plugin lis
 func addPlugins(r *cli.Registry) {
 	r.Add(&cli.Command{
 		Path:       []string{"plugin", "list"},
-		Summary:    "Installed plugins: status, version, number of enabling projects and number of granted Agents",
+		Summary:    "Installed plugins: status, version and number of enabling projects",
 		Identities: externalOnly,
 		Network:    true,
 		Retry:      true,
@@ -76,7 +76,7 @@ func addPlugins(r *cli.Registry) {
 	})
 	r.Add(&cli.Command{
 		Path:        []string{"plugin", "remove"},
-		Summary:     "Uninstall a plugin: delete its configuration, enablement, grants, accounts and install directories (a local-directory source is not deleted); the data directory is deleted only with --delete-data",
+		Summary:     "Uninstall a plugin: delete its configuration, enablement, accounts and install directories (a local-directory source is not deleted); the data directory is deleted only with --delete-data",
 		Identities:  externalOnly,
 		Network:     true,
 		Destructive: true,
@@ -147,17 +147,11 @@ func previewForInstall(ctx context.Context, inv *cli.Invocation, body map[string
 			Location string `json:"location"`
 		} `json:"source"`
 		Manifest struct {
-			ID          string   `json:"id"`
-			Version     string   `json:"version"`
-			Events      []string `json:"events"`
-			Permissions []string `json:"permissions"`
-			Components  struct {
-				AgentExtensions int      `json:"agentExtensions"`
-				Skills          []string `json:"skills"`
-				MCPServers      []string `json:"mcpServers"`
-				Bin             []string `json:"bin"`
-				Platform        bool     `json:"platform"`
-			} `json:"components"`
+			ID               string   `json:"id"`
+			Version          string   `json:"version"`
+			Events           []string `json:"events"`
+			Permissions      []string `json:"permissions"`
+			IgnoredAgentSide []string `json:"ignoredAgentSide"`
 		} `json:"manifest"`
 	}
 	if err := json.Unmarshal(raw, &pv); err != nil || pv.PreviewID == "" {
@@ -166,9 +160,8 @@ func previewForInstall(ctx context.Context, inv *cli.Invocation, body map[string
 	if !pv.Trusted && !force {
 		m := pv.Manifest
 		return "", output.Errorf(output.CodeConfirmationRequired,
-			"Plugin %s %s comes from an unofficial source (%s %s): Agent extensions %d, Skills %d, MCP servers %v, CLI directories %v, platform side %v; subscriptions %v; permissions %v. After reviewing this, run the command again with --force.",
-			m.ID, m.Version, pv.Source.Kind, pv.Source.Location, m.Components.AgentExtensions, len(m.Components.Skills), m.Components.MCPServers,
-			m.Components.Bin, m.Components.Platform, m.Events, m.Permissions)
+			"Plugin %s %s comes from an unofficial source (%s %s): subscriptions %v; permissions %v; Agent side it declares, which is not used: %v. After reviewing this, run the command again with --force.",
+			m.ID, m.Version, pv.Source.Kind, pv.Source.Location, m.Events, m.Permissions, m.IgnoredAgentSide)
 	}
 	return pv.PreviewID, nil
 }

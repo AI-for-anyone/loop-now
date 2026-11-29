@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -82,9 +83,9 @@ func TestBaselineShape(t *testing.T) {
 	// The baseline has 90 tables (the 87 tables from PG plus sequences and the two plugin event capture tables),
 	// migration 2 adds the 3 tables for local mode, migration 13 the local ACP commands, and migration 15 who writes
 	// with AI, migration 16 background tasks, migration 18 permission settings and requests, migration 19 the remote
-	// door setting and device sessions.
-	if len(ts) != 100 {
-		t.Errorf("%d tables in total, want 100", len(ts))
+	// door setting and device sessions; migration 20 drops the plugin grants and the extension dialogs.
+	if len(ts) != 98 {
+		t.Errorf("%d tables in total, want 98", len(ts))
 	}
 	for _, name := range eventsTables {
 		var n int
@@ -129,7 +130,7 @@ func TestBaselineShape(t *testing.T) {
 }
 
 // latestVersion is the version of the last migration; update it when adding a migration.
-const latestVersion = 19
+const latestVersion = 20
 
 // TestMigrateToBaseline: when importing an old database, first migrate only to the baseline (without the tables added
 // after the baseline), then to the latest.
@@ -313,11 +314,17 @@ func TestRegexChecksMatchPostgres(t *testing.T) {
 // rawConn opens a separate connection to the migrated data.db with foreign keys off and CHECKs ignored, so data can be
 // made by filling only the NOT NULL columns.
 // rawDriver is the driver used only by rawConn: the tables' time defaults call now(), which it provides here as the
-// time of the call.
+// time of the call, and the capture triggers call change_order(), a counter here.
 var rawDriver = sync.OnceValue(func() string {
 	drv := &sqlite.Driver{}
 	if err := drv.RegisterFunction("now", &sqlite.FunctionImpl{NArgs: 0, Scalar: func(*sqlite.FunctionContext, []driver.Value) (driver.Value, error) {
 		return time.Now().UnixMicro(), nil
+	}}); err != nil {
+		panic(err)
+	}
+	var order atomic.Int64
+	if err := drv.RegisterFunction("change_order", &sqlite.FunctionImpl{NArgs: 0, Scalar: func(*sqlite.FunctionContext, []driver.Value) (driver.Value, error) {
+		return order.Add(1), nil
 	}}); err != nil {
 		panic(err)
 	}
@@ -875,5 +882,91 @@ func TestDeviceSessionsMigration(t *testing.T) {
 	}
 	if err := insert("phone", make([]byte, 16)); err == nil {
 		t.Fatal("only a 32-byte hash is kept")
+	}
+}
+
+// TestPluginsPlatformOnlyMigration: migration 20, on rows shaped as version 19 wrote them, drops the plugin grants
+// (the plugin and its project enablement stay), the plugin versions' model providers (the version stays), and the
+// extension dialogs: a dialog still open expires without a notice, one already answered keeps its answer, and an
+// ordinary open question is untouched. Login errors only plugin providers had read as auth_unavailable.
+func TestPluginsPlatformOnlyMigration(t *testing.T) {
+	ctx := context.Background()
+	log := slog.New(slog.DiscardHandler)
+	d, err := db.Open(ctx, db.Options{Dir: t.TempDir(), Logger: log})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	if err := schema.MigrateTo(ctx, d, log, 19); err != nil {
+		t.Fatal(err)
+	}
+	raw := rawConn(t, d)
+	manifest := `{"id":"grokish","name":"pi-grokish","version":"0.1.0","components":{"agentExtensions":1,"skills":[],"mcpServers":[],"bin":[],"platform":true},"extensions":["./index.ts"],"platform":"./p.ts"}`
+	insertDummy(t, raw, "plugins", map[string]any{"id": "grokish", "manifest": manifest, "source": `{"kind":"local","location":"/x"}`})
+	insertDummy(t, raw, "plugin_versions", map[string]any{"plugin_id": "grokish", "version": "0.1.0", "manifest": manifest,
+		"providers": `{"providers":[{"id":"grok-cli","oauth":true}],"errors":[]}`, "provider_state": `{"grok-cli":{"paths":[".pi/grok-cli"]}}`})
+	agent, project := uuid.NewString(), uuid.NewString()
+	insertDummy(t, raw, "project_plugins", map[string]any{"project_id": project, "plugin_id": "grokish", "enabled": 1})
+	insertDummy(t, raw, "agent_plugin_grants", map[string]any{"agent_id": agent, "plugin_id": "grokish", "account_ids": "[]"})
+	questions := map[string]string{"open dialog": uuid.NewString(), "answered dialog": uuid.NewString(), "ordinary": uuid.NewString()}
+	for name, id := range questions {
+		state := "open"
+		if name == "answered dialog" {
+			state = "answered"
+		}
+		insertDummy(t, raw, "inbox_questions", map[string]any{"message_id": id, "options": `["a","b"]`, "state": state, "expires_at": time.Now().Add(time.Hour).UnixMicro()})
+		if name != "ordinary" {
+			insertDummy(t, raw, "extension_dialogs", map[string]any{"question_message_id": id, "run_id": uuid.NewString(), "request_id": "r", "method": "select"})
+		}
+	}
+	insertDummy(t, raw, "model_auth_operations", map[string]any{"id": uuid.NewString(), "agent_id": agent, "provider": "grok-cli", "status": "failed", "error_code": "plugin_unavailable", "completed_at": 1})
+	insertDummy(t, raw, "project_model_auth_operations", map[string]any{"id": uuid.NewString(), "project_id": project, "provider": "grok-cli", "status": "failed", "error_code": "extension_load_failed", "completed_at": 1})
+	insertDummy(t, raw, "model_auth_operations", map[string]any{"id": uuid.NewString(), "agent_id": agent, "provider": "openai-codex", "status": "failed", "error_code": "auth_timeout", "completed_at": 1})
+
+	if err := schema.Migrate(ctx, d, log); err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range []string{"agent_plugin_grants", "extension_dialogs"} {
+		if _, err := d.Exec(ctx, `SELECT 1 FROM `+table); err == nil {
+			t.Fatalf("%s should be dropped", table)
+		}
+	}
+	var cols []string
+	rows, err := d.Query(ctx, `SELECT name FROM pragma_table_info('plugin_versions') ORDER BY cid`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var c string
+		_ = rows.Scan(&c)
+		cols = append(cols, c)
+	}
+	rows.Close()
+	if slices.Contains(cols, "providers") || slices.Contains(cols, "providers_error") || slices.Contains(cols, "provider_state") || !slices.Contains(cols, "manifest") {
+		t.Fatalf("plugin_versions columns: %v", cols)
+	}
+	var plugins, versions, enabled int
+	if err := d.QueryRow(ctx, `SELECT (SELECT count(*) FROM plugins), (SELECT count(*) FROM plugin_versions), (SELECT count(*) FROM project_plugins WHERE enabled)`).Scan(&plugins, &versions, &enabled); err != nil || plugins != 1 || versions != 1 || enabled != 1 {
+		t.Fatalf("the plugin, its version and its enablement stay: %d %d %d %v", plugins, versions, enabled, err)
+	}
+	for name, want := range map[string]string{"open dialog": "expired/run_ended/skipped", "answered dialog": "answered//none", "ordinary": "open//none"} {
+		var got string
+		if err := d.QueryRow(ctx, `SELECT state || '/' || coalesce(expired_reason, '') || '/' || notice_state FROM inbox_questions WHERE message_id = $1`, questions[name]).Scan(&got); err != nil || got != want {
+			t.Fatalf("%s: %q %v, want %q", name, got, err, want)
+		}
+	}
+	var codes []string
+	rows, err = d.Query(ctx, `SELECT error_code FROM model_auth_operations UNION ALL SELECT error_code FROM project_model_auth_operations ORDER BY 1`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var c string
+		_ = rows.Scan(&c)
+		codes = append(codes, c)
+	}
+	rows.Close()
+	if !slices.Equal(codes, []string{"auth_timeout", "auth_unavailable", "auth_unavailable"}) {
+		t.Fatalf("login error codes: %v", codes)
 	}
 }

@@ -69,9 +69,6 @@ type Capabilities struct {
 	RealHome bool `json:"realHome"`
 	// NativeCommands: lists its own slash commands.
 	NativeCommands bool `json:"nativeCommands"`
-	// PluginExtensions: loads the Agent-side extensions of granted plugins (and so plugin model providers and
-	// extension dialogs).
-	PluginExtensions bool `json:"pluginExtensions"`
 	// Bundled: ships with the platform; no install or login check on this computer.
 	Bundled bool `json:"bundled"`
 	// StopEndsBackgroundTasks: stopping a reply ends the runtime's process, and with it the background tasks its CLI
@@ -268,7 +265,7 @@ var registry = []Runtime{
 	{
 		ID:   Pi,
 		Name: "Pi",
-		Capabilities: Capabilities{Accounts: AccountsManaged, NativeCommands: true, PluginExtensions: true, Bundled: true,
+		Capabilities: Capabilities{Accounts: AccountsManaged, NativeCommands: true, Bundled: true,
 			SessionCommands: SessionCommands, TaskFork: true, ReadsEntryFile: true, PermissionModes: fullOnly()},
 	},
 	{

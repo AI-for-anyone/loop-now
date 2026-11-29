@@ -42,8 +42,6 @@ import (
 
 // Source adapts task instances in front of the existing executor; regular Agents still go through the original Source.
 type Source struct {
-	// PluginAssets returns what the Agent's granted plugins hand to Pi; when nil, no plugins are mounted.
-	PluginAssets               func(context.Context, uuid.UUID) (agentconfig.PluginAssets, error)
 	ModelAuth                  *modelauth.Coordinator
 	Normal                     local.Source
 	Store                      *store.Store
@@ -65,9 +63,6 @@ type Source struct {
 	Log *slog.Logger
 	// LocalAccess returns, per base Agent, what local mode hands to Pi; when nil, local mode is not enabled.
 	LocalAccess func(context.Context, uuid.UUID) (agentconfig.LocalAccess, error)
-	// ProviderState gives the state of plugin provider subscription accounts (the version captured by the task
-	// snapshot); paths that follow the account use the plugin's current version.
-	ProviderState agentconfig.ProviderStateFunc
 	// ForkBaseline reads the regular session of a base Agent for a task fork, through the driver of the Agent's runtime,
 	// and returns what the instance's baseline file holds (at most maxBytes); when nil, task forks of a session are not
 	// supported.
@@ -185,24 +180,12 @@ func (s *Source) ExecutionSnapshot(ctx context.Context, id uuid.UUID) (agentconf
 	if err = s.Store.Pool.QueryRow(ctx, `SELECT project_id FROM agents WHERE id=$1`, inst.AgentID).Scan(&out.ContextProjectID); err != nil {
 		return agentconfig.Snapshot{}, err
 	}
-	// Plugins are mounted according to the base Agent's current grants when Pi starts; a Pi that has already started
-	// keeps using the files it started with.
-	if s.PluginAssets != nil {
-		if out.Plugins, err = s.PluginAssets(ctx, inst.AgentID); err != nil {
-			return agentconfig.Snapshot{}, err
-		}
-	}
 	// Local directories and PATH likewise follow the current settings of the base Agent and its project and are not
 	// part of the task snapshot; changes a task makes to local directories land directly on the real files.
 	if s.LocalAccess != nil {
 		if out.Local, err = s.LocalAccess(ctx, inst.AgentID); err != nil {
 			return agentconfig.Snapshot{}, err
 		}
-	}
-	// Plugin provider subscription accounts: the snapshot captures the version (state directory), and the links are
-	// likewise created when the instance starts; the workspace copy carries no tokens.
-	if out.ProviderState, err = agentconfig.ResolveProviderState(ctx, s.ProviderState, out); err != nil {
-		return agentconfig.Snapshot{}, err
 	}
 	r, err := s.Store.GetTask(ctx, inst.TaskID)
 	if err != nil {

@@ -142,7 +142,6 @@ const (
 	TimelineSessionMissing    = "session_missing"
 	TimelinePromoted          = "promoted"
 	TimelineMessageCancelled  = "message_cancelled"
-	TimelineExtensionUI       = "extension_ui"
 	TimelineModelRateLimit    = "model_rate_limit"
 	TimelineContextHandoff    = "context_handoff"
 	TimelineBackgroundWait    = "background_wait_timeout"
@@ -302,17 +301,6 @@ type TimelineRetryEndedEntry struct {
 	Success    bool    `json:"success"`
 	Attempt    int64   `json:"attempt"`
 	FinalError *string `json:"finalError"`
-}
-
-// TimelineExtensionUIEntry mirrors the TimelineExtensionUI schema.
-type TimelineExtensionUIEntry struct {
-	TimelineBase
-	Method     string     `json:"method"`
-	Message    *string    `json:"message"`
-	Level      *string    `json:"level"`
-	StatusKey  *string    `json:"statusKey"`
-	Answered   *string    `json:"answered"`
-	QuestionID *uuid.UUID `json:"questionId"`
 }
 
 // TimelineCompactionEntry mirrors the TimelineCompaction schema.

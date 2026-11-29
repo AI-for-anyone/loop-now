@@ -520,44 +520,6 @@ func (s *Server) deletePluginAccount(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) listAgentPlugins(w http.ResponseWriter, r *http.Request) {
-	agent, err := pathUUID(r, "agentId")
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	list, err := s.Plugins.AgentPlugins(r.Context(), agent)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"plugins": list})
-}
-
-func (s *Server) putAgentPlugin(w http.ResponseWriter, r *http.Request) {
-	agent, err := pathUUID(r, "agentId")
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	id, err := pluginID(r)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	var in plugins.AgentInput
-	if err := readJSON(w, r, jsonLimit, &in); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	v, err := s.Plugins.PutAgentPlugin(r.Context(), agent, id, in)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, v)
-}
-
 // folderChanged writes a folder.changed event after a successful folder write, mkdir, move or delete; a failure is only
 // logged.
 func (s *Server) folderChanged(r *http.Request, path string) {

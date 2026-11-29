@@ -54,13 +54,12 @@ func TestWorkingDirectoryIsCwd(t *testing.T) {
 
 // With the person's own configuration, Claude Code runs as in their terminal: their settings and MCP servers are read,
 // every built-in tool is available, auto memory and Claude Code's own Skills stay on; Loop Now still adds its plugin
-// (Skills, loopctl), its MCP servers and its system prompt.
+// (Skills, loopctl) and its system prompt, and no MCP servers of its own.
 func TestClaudeLocalConfigFlags(t *testing.T) {
 	dir := t.TempDir()
 	h := newClaudeHarness(t, nil)
 	id := h.claudeAgent(func(s *agentconfig.Snapshot) {
 		s.WorkingDirectory, s.UseLocalConfig, s.Prompt = dir, true, "Be precise."
-		s.Plugins.MCPServers = map[string]json.RawMessage{"probe": json.RawMessage(`{"command":"probe-mcp"}`)}
 	})
 	if res, _ := h.exec(id, "hello"); res.Outcome != executor.OutcomeCompleted {
 		t.Fatalf("turn: %+v", res)
@@ -71,7 +70,7 @@ func TestClaudeLocalConfigFlags(t *testing.T) {
 			t.Errorf("%s limits the person's own configuration: %v", flag, args)
 		}
 	}
-	if argValue(args, "--plugin-dir") != d.claudePlugin || argValue(args, "--mcp-config") != d.claudeMCP || argValue(args, "--append-system-prompt-file") != d.prompt {
+	if argValue(args, "--plugin-dir") != d.claudePlugin || hasFlag(args, "--mcp-config") || argValue(args, "--append-system-prompt-file") != d.prompt {
 		t.Fatalf("Loop Now's own pieces are still added: %v", args)
 	}
 }

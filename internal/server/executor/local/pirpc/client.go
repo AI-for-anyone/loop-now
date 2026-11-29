@@ -55,10 +55,6 @@ const (
 // TurnResult is the result of a turn; Pi's ErrorCode is "pi_error", "pi_exited" or empty.
 type TurnResult = runturn.Result
 
-// CommandNotices are the notices collected in a turn, in order; Truncated means they were cut off after exceeding the
-// limit.
-type CommandNotices = runturn.CommandNotices
-
 // State holds the fields of get_state that the platform cares about.
 type State struct {
 	ThinkingLevel string
@@ -81,7 +77,6 @@ type Client struct {
 	turn            *turn
 	closed          bool // stdout has ended
 	observer        Observer
-	dialogs         Dialogs
 	compactionStart time.Time
 
 	readerDone chan struct{}
@@ -374,11 +369,7 @@ func (c *Client) Prompt(ctx context.Context, text string, sink TurnSink, images 
 		return TurnResult{Outcome: OutcomeFailed, ErrorCode: ErrorCodePi, ErrorMessage: msg}, nil
 	}
 	if disposition(resp.Data) == "handled" {
-		res := TurnResult{Outcome: OutcomeCompleted, Handled: true}
-		if notices, cut := t.commandNotices(); len(notices) > 0 || cut {
-			res.Notices = &CommandNotices{Items: notices, Truncated: cut}
-		}
-		return res, nil
+		return TurnResult{Outcome: OutcomeCompleted, Handled: true}, nil
 	}
 	return awaitResult(ctx, t)
 }

@@ -9,7 +9,7 @@ import (
 
 // The published catalog always has the local CLI claude-code: its models are Claude Code aliases, its thinking levels
 // are the effort values (no off), medium when none is chosen, and images are supported; its id is reserved: a custom
-// provider with the same id in models.json is not published, and plugins cannot register this id either.
+// provider with the same id in models.json is not published.
 func TestClaudeCodeProviderIsPublished(t *testing.T) {
 	base := modelcatalog.New("1.4.0", nil, []modelcatalog.Provider{
 		{ID: "anthropic", Models: []modelcatalog.Model{{ID: "claude-x", Name: "X"}}},
@@ -40,13 +40,6 @@ func TestClaudeCodeProviderIsPublished(t *testing.T) {
 		if _, err := reg.ResolveThinking(agentruntime.ClaudeCodeProvider, "opus", &level); err == nil {
 			t.Fatalf("Claude Code has no level %s", level)
 		}
-	}
-	reg.SetPluginProviders([]modelcatalog.PluginProvider{{PluginID: "squatter", Provider: modelcatalog.CapturedProvider{ID: agentruntime.ClaudeCodeProvider, OAuth: true, Models: []modelcatalog.Model{{ID: "m", Name: "M", ThinkingLevels: []string{"off"}, DefaultThinkingLevel: "off"}}}}})
-	if p, _ := reg.Provider(agentruntime.ClaudeCodeProvider); p.Source != modelcatalog.SourceLocalCLI {
-		t.Fatalf("a plugin must not take over claude-code: %+v", p)
-	}
-	if _, ok := reg.Base().Provider(agentruntime.ClaudeCodeProvider); !ok {
-		t.Fatal("Base should also include the local CLI provider, used to check plugin providers for id clashes")
 	}
 	if agentruntime.ForProvider(agentruntime.ClaudeCodeProvider).ID != agentruntime.ClaudeCode || agentruntime.ForProvider("anthropic").ID != agentruntime.Pi {
 		t.Fatal("the runtime should be decided by the provider")

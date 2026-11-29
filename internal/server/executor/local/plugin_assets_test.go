@@ -3,69 +3,101 @@ package local
 import (
 	"context"
 	"encoding/json"
-	"io"
-	"log/slog"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 
 	"loop-now/internal/server/agentconfig"
 	"loop-now/internal/server/executor"
-	"loop-now/internal/server/executor/local/pirpc"
+	"loop-now/internal/server/modelcredential"
 	"loop-now/internal/server/pluginhost"
 )
 
-// Granted plugins are passed to Pi: one -e per extension and one --skill per Skill; with MCP servers, mcp.json is
-// written and -e builtin:mcp is added; the CLI directories come after the template CLIs and before the base run PATH;
-// plugin variables do not override the platform's directory variables. Without plugins the old mcp.json is deleted.
-func TestPluginAssetsReachPi(t *testing.T) {
-	e := &Executor{o: Options{ExecBasePath: "/usr/bin", Username: "u", WorkRoot: t.TempDir()}}
-	d := e.dirs([16]byte{1})
+// Nothing from plugins reaches Pi (plugins have only a platform side since 2026-11-28): Pi starts with only the
+// platform's own arguments, PATH and variables, and what an earlier version left in the Agent directory is removed
+// first: the plugin MCP servers' mcp.json and claude-mcp.json, and the recorded links to a plugin provider's
+// subscription account (only the links; what they point to is not touched), so auth.json is written as a file again.
+func TestNoPluginAssetsReachPi(t *testing.T) {
+	h := newHarness(t, nil, "")
+	dumpPath := filepath.Join(t.TempDir(), "dump.json")
+	h.env["FAKEPI_DUMP"] = dumpPath
+	id := h.agent(func(s *agentconfig.Snapshot) { s.ModelCredential, _ = modelcredential.APIKey("sk-test") })
+	d := h.e.dirs(id)
 	if err := d.ensure(); err != nil {
 		t.Fatal(err)
 	}
-	p := agentconfig.PluginAssets{
-		Extensions: []string{"/p/a/agent.ts", "/p/b/agent.ts"}, Skills: []string{"/p/a/skills"},
-		MCPServers: map[string]json.RawMessage{"a-browser": json.RawMessage(`{"command":"node","args":["/p/a/mcp.js"]}`),
-			"a-design": json.RawMessage(`{"type":"http","url":"http://127.0.0.1:3845/mcp","headers":{"Authorization":"Bearer ${FIGMA_TOKEN}"}}`)},
-		Bin: []string{"/p/a/bin"}, Env: map[string]string{"LOOP_NOW_PLUGIN_A_CONFIG": `{"x":1}`, "HOME": "/evil"},
+	old := `{"mcpServers":{"playwright-browser":{"command":"node","args":["/p/playwright/mcp/launch.mjs"]}}}`
+	for _, f := range []string{piMCPFile(d), d.claudeMCP} {
+		if err := os.WriteFile(f, []byte(old), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
-	args := pluginArgs(p)
-	if strings.Join(args, " ") != "-e /p/a/agent.ts -e /p/b/agent.ts --skill /p/a/skills -e builtin:mcp" {
-		t.Fatalf("arguments: %v", args)
-	}
-	if err := writeMCPConfig(piMCPFile(d), p); err != nil {
+	state := t.TempDir()
+	if err := os.WriteFile(filepath.Join(state, "auth.json"), []byte(`{"grok-cli":{}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	b, err := os.ReadFile(filepath.Join(d.pi, "mcp.json"))
-	var file struct {
-		MCPServers map[string]map[string]any `json:"mcpServers"`
-	}
-	if err != nil || json.Unmarshal(b, &file) != nil || file.MCPServers["a-browser"]["command"] != "node" {
-		t.Fatalf("mcp.json: %s %v", b, err)
-	}
-	if design := file.MCPServers["a-design"]; design["url"] != "http://127.0.0.1:3845/mcp" || design["type"] != "http" ||
-		design["headers"].(map[string]any)["Authorization"] != "Bearer ${FIGMA_TOKEN}" {
-		t.Fatalf("a url entry should be written as is: %s", b)
-	}
-	env := e.buildEnv(d, agentconfig.Snapshot{Plugins: p}, []string{"/cli/gh"}, nil, "", slog.New(slog.NewTextHandler(io.Discard, nil)))
-	if !slices.Contains(env, "PATH="+strings.Join([]string{"/cli/gh", "/p/a/bin", "/usr/bin"}, string(os.PathListSeparator))) || !slices.Contains(env, `LOOP_NOW_PLUGIN_A_CONFIG={"x":1}`) || !slices.Contains(env, "HOME="+d.home) {
-		t.Fatalf("environment: %v", env)
-	}
-	if err := writeMCPConfig(piMCPFile(d), agentconfig.PluginAssets{}); err != nil {
+	if err := os.MkdirAll(filepath.Join(state, ".pi", "grok-cli"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(d.pi, "mcp.json")); !os.IsNotExist(err) {
-		t.Fatalf("mcp.json should be deleted when there are no MCP servers: %v", err)
+	links := []string{filepath.Join(d.pi, "auth.json"), filepath.Join(d.home, ".pi", "grok-cli")}
+	if err := os.Symlink(filepath.Join(state, "auth.json"), links[0]); err != nil {
+		t.Fatal(err)
 	}
-	if len(pluginArgs(agentconfig.PluginAssets{})) != 0 {
-		t.Fatal("no arguments should be added without plugins")
+	if err := os.MkdirAll(filepath.Join(d.home, ".pi"), 0o700); err != nil {
+		t.Fatal(err)
 	}
+	if err := os.Symlink(filepath.Join(state, ".pi", "grok-cli"), links[1]); err != nil {
+		t.Fatal(err)
+	}
+	record, _ := json.Marshal(links)
+	if err := os.WriteFile(filepath.Join(d.root, providerLinksFile), record, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if res, _ := h.exec(id, "hi"); res.Outcome != executor.OutcomeCompleted {
+		t.Fatalf("run: %+v", res)
+	}
+	got := readDump(t, dumpPath)
+	for _, a := range got.Args {
+		if a == "-e" || a == "builtin:mcp" || a == "--mcp-config" || strings.Contains(a, "/p/") {
+			t.Fatalf("Pi should get no plugin arguments: %v", got.Args)
+		}
+	}
+	if skills := argValues(got.Args, "--skill"); len(skills) != 1 || filepath.Dir(skills[0]) != d.skills {
+		t.Fatalf("only the platform's own Skill directory: %v", got.Args)
+	}
+	if got.Env["PATH"] != "/usr/bin:/bin:/usr/sbin:/sbin" {
+		t.Fatalf("PATH: %q", got.Env["PATH"])
+	}
+	for k := range got.Env {
+		if strings.HasPrefix(k, "LOOP_NOW_PLUGIN_") || strings.HasPrefix(k, "LOOP_NOW_ACCOUNT") {
+			t.Fatalf("plugin variable %s reached Pi", k)
+		}
+	}
+	for _, f := range []string{piMCPFile(d), d.claudeMCP, filepath.Join(d.root, providerLinksFile), links[1]} {
+		if _, err := os.Lstat(f); !os.IsNotExist(err) {
+			t.Fatalf("%s should be removed: %v", f, err)
+		}
+	}
+	if info, err := os.Lstat(links[0]); err != nil || !info.Mode().IsRegular() {
+		t.Fatalf("auth.json should be a file again: %v %v", info, err)
+	}
+	if b, err := os.ReadFile(filepath.Join(state, "auth.json")); err != nil || string(b) != `{"grok-cli":{}}` {
+		t.Fatalf("what the link pointed to should not be touched: %s %v", b, err)
+	}
+}
+
+func argValues(args []string, flag string) []string {
+	var out []string
+	for i, a := range args {
+		if a == flag && i+1 < len(args) {
+			out = append(out, args[i+1])
+		}
+	}
+	return out
 }
 
 type blockingHooks struct {
@@ -101,53 +133,14 @@ func TestRunBeforeStartHook(t *testing.T) {
 	}
 }
 
-// Extension dialogs are answered through Options.Dialogs: called with the Agent that runs and this turn's ID, and the
-// answer is handed back to Pi; when this turn is interrupted, the ctx given to Dialogs ends and Pi receives a cancel.
-func TestExtensionDialogsReachPi(t *testing.T) {
-	type call struct {
-		agent, run uuid.UUID
-		req        pirpc.DialogRequest
-	}
-	calls := make(chan call, 4)
-	block := make(chan struct{})
-	h := newHarness(t, func(o *Options) {
-		o.Dialogs = func(ctx context.Context, agent, run uuid.UUID, req pirpc.DialogRequest) pirpc.DialogResponse {
-			calls <- call{agent, run, req}
-			if req.Method == "confirm" {
-				select {
-				case <-ctx.Done():
-					return pirpc.DialogResponse{Cancelled: true, Outcome: "expired"}
-				case <-block:
-				}
-			}
-			return pirpc.DialogResponse{Value: "production", Outcome: "answered"}
-		}
-	}, "")
+// A dialog Pi sends during a turn (nothing Loop Now loads into Pi should send one any more) is answered as cancelled
+// right away, and the turn goes on to its reply.
+func TestExtensionDialogIsCancelled(t *testing.T) {
+	h := newHarness(t, nil, "")
 	id := h.agent(nil)
-	run, res := h.execRun(id, "!ask=select")
-	if res.Outcome != executor.OutcomeCompleted || res.Text != "answer value=production" {
-		t.Fatalf("Pi should receive the answer: %+v", res)
-	}
-	if c := <-calls; c.agent != id || c.run != run || c.req.Method != "select" || len(c.req.Options) != 2 {
-		t.Fatalf("dialog handed to Dialogs: %+v", c)
-	}
-	done := make(chan executor.Result, 1)
-	runID := uuid.Must(uuid.NewV7())
-	go func() {
-		res, _ := h.e.Execute(context.Background(), executor.Request{AgentID: id, RunID: runID, Message: "!ask=confirm"}, newSink())
-		done <- res
-	}()
-	if c := <-calls; c.req.Method != "confirm" || c.run != runID {
-		t.Fatalf("dialog of the second turn: %+v", c)
-	}
-	_ = h.e.Interrupt(context.Background(), id, runID)
-	select {
-	case res := <-done:
-		if res.Outcome != executor.OutcomeInterrupted {
-			t.Fatalf("after the interrupt: %+v", res)
+	for _, method := range []string{"select", "confirm", "input"} {
+		if res, _ := h.exec(id, "!ask="+method); res.Outcome != executor.OutcomeCompleted || res.Text != "answer cancelled" {
+			t.Fatalf("%s: %+v", method, res)
 		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("this turn should end after the interrupt")
 	}
-	close(block)
 }

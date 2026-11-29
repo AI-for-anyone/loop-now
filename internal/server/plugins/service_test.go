@@ -124,6 +124,9 @@ func TestInstallLocalAndBuiltin(t *testing.T) {
 	if err != nil || pv.Trusted || pv.Source.Location != local || pv.Manifest.ID != "devkit" || pv.InstalledVersion != nil {
 		t.Fatalf("local preview: %+v %v", pv, err)
 	}
+	if want := []string{"pi.extensions", "pi.skills", "loopNow.mcpServers", "loopNow.bin"}; !slices.Equal(pv.Manifest.IgnoredAgentSide, want) {
+		t.Fatalf("the preview should name the Agent side it ignores: %v", pv.Manifest.IgnoredAgentSide)
+	}
 	if _, err := e.svc.Install(ctx, plugins.InstallInput{PreviewID: pv.PreviewID}, ""); code(err) != apperr.CodePluginConfirmationRequired {
 		t.Fatalf("an unofficial source needs confirmation: %v", err)
 	}
@@ -268,7 +271,8 @@ func TestInstallGitAndNPM(t *testing.T) {
 
 // Global config: secrets are write-only and never echoed back, values are validated against the schema, a revision
 // mismatch gives 412, and saving sends plugin.config_changed; project config can only write x-scope project fields.
-func TestConfigAccountsAndGrants(t *testing.T) {
+// Accounts are the project's; deleting one clears its fields.
+func TestConfigAndAccounts(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	e.install(plugins.Source{Kind: "local", Location: plugin(t, t.TempDir(), "cfg", "1.0.0")}, true)
@@ -338,93 +342,31 @@ func TestConfigAccountsAndGrants(t *testing.T) {
 		t.Fatalf("update account (secret kept): %+v %v", lark, err)
 	}
 
-	// Grants: a project Agent needs the plugin enabled in the project; a platform Agent is unrestricted and has no
-	// accounts.
-	agent, err := e.st.CreateAgent(ctx, store.ProjectScope(e.project), "worker", "anthropic", "m", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	platform, _ := e.st.CreateAgent(ctx, store.PlatformScope(), "patrol", "anthropic", "m", "")
-	if _, err := e.svc.PutAgentPlugin(ctx, agent.ID, "cfg", plugins.AgentInput{Granted: true, AccountIDs: []uuid.UUID{lark.ID, mail1.ID, mail2.ID}}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.svc.PutAgentPlugin(ctx, platform.ID, "cfg", plugins.AgentInput{Granted: true, AccountIDs: []uuid.UUID{lark.ID}}); code(err) != apperr.CodeValidationFailed {
-		t.Fatalf("a platform Agent has no project accounts: %v", err)
-	}
-	if _, err := e.svc.PutAgentPlugin(ctx, platform.ID, "cfg", plugins.AgentInput{Granted: true}); err != nil {
-		t.Fatal(err)
-	}
-
-	// What is handed to Pi: paths are absolute, the placeholders and relative paths in mcp.json have been replaced
-	// with the values for this plugin and Agent, the config contains no secrets, and accounts are injected per kind.
-	assets, err := e.svc.AgentAssets(ctx, agent.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	d, _ := e.svc.Get(ctx, "cfg")
-	root := d.InstallDir
-	if !slices.Equal(assets.Extensions, []string{filepath.Join(root, "agent/index.ts")}) || !slices.Equal(assets.Skills, []string{filepath.Join(root, "skills")}) ||
-		!slices.Equal(assets.Bin, []string{filepath.Join(root, "bin")}) {
-		t.Fatalf("paths: %+v", assets)
-	}
-	var mcp struct {
-		Command string            `json:"command"`
-		Args    []string          `json:"args"`
-		Env     map[string]string `json:"env"`
-	}
-	if err := json.Unmarshal(assets.MCPServers["cfg-browser"], &mcp); err != nil {
-		t.Fatal(err)
-	}
-	if mcp.Command != "node" || mcp.Args[0] != filepath.Join(root, "mcp/server.js") || mcp.Args[2] != d.DataDir+"/profiles/"+agent.ID.String() ||
-		mcp.Env["HOME_DIR"] != root || mcp.Env["OTHER"] != "${KEEP_ME}" {
-		t.Fatalf("mcp: %+v", mcp)
-	}
-	// A url entry is handed to Pi as-is: only these three placeholders are replaced (in headers too); any other ${...}
-	// is left for Pi and is not resolved against the install directory.
-	var design map[string]any
-	if err := json.Unmarshal(assets.MCPServers["cfg-design"], &design); err != nil {
-		t.Fatal(err)
-	}
-	if h, _ := design["headers"].(map[string]any); len(design) != 3 || design["type"] != "http" || design["url"] != "http://127.0.0.1:3845/mcp" ||
-		h["X-Agent"] != agent.ID.String() || h["Authorization"] != "Bearer ${FIGMA_TOKEN}" {
-		t.Fatalf("url entry: %v", design)
-	}
-	var cfg map[string]any
-	_ = json.Unmarshal([]byte(assets.Env["LOOP_NOW_PLUGIN_CFG_CONFIG"]), &cfg)
-	if cfg["url"] != "https://x" || cfg["channel"] != "#ops" || cfg["token"] != nil || cfg["key"] != nil {
-		t.Fatalf("config variables: %v", assets.Env)
-	}
-	var mails []map[string]any
-	_ = json.Unmarshal([]byte(assets.Env["LOOP_NOW_ACCOUNTS_MAIL"]), &mails)
-	if assets.Env["LOOP_NOW_ACCOUNT_LARK_APPID"] != "cli_9" || assets.Env["LOOP_NOW_ACCOUNT_LARK_SECRET"] != "lark-secret" || len(mails) != 2 || mails[0]["name"] == nil {
-		t.Fatalf("account variables: %v", assets.Env)
-	}
 	if err := e.st.DeletePluginAccount(ctx, e.project, "cfg", mail1.ID); err != nil {
 		t.Fatal(err)
 	}
-	views, _ := e.svc.AgentPlugins(ctx, agent.ID)
-	if len(views) != 1 || !views[0].Granted || !views[0].Available || len(views[0].AccountIDs) != 2 {
-		t.Fatalf("deleting an account should remove it from grants: %+v", views)
+	list, err := e.svc.Accounts(ctx, e.project, "cfg")
+	if err != nil || len(list) != 2 || slices.ContainsFunc(list, func(a plugins.AccountView) bool { return a.ID == mail1.ID }) || !slices.ContainsFunc(list, func(a plugins.AccountView) bool { return a.ID == mail2.ID }) {
+		t.Fatalf("a deleted account is no longer listed: %+v %v", list, err)
 	}
-	// Disabled in the project: the grant is kept but no longer mounted, and new grants are rejected. Disabled
-	// globally: nothing is mounted.
-	if _, err := e.svc.PutProject(ctx, e.project, "cfg", plugins.ProjectInput{Enabled: false, Values: map[string]any{"channel": "#ops"}, ExpectedRevision: 1}); err != nil {
+}
+
+// A package with only an Agent side (a plain Pi package) is refused at the preview with a 422 on manifest that names
+// its Agent side, and nothing is kept staged.
+func TestPreviewRefusesAgentSideOnly(t *testing.T) {
+	e := newEnv(t)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"name":"pi-grok-cli","version":"0.9.4","pi":{"extensions":["./index.ts"]}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if a, _ := e.svc.AgentAssets(ctx, agent.ID); len(a.Extensions) != 0 {
-		t.Fatalf("should not be mounted once disabled in the project: %+v", a)
+	_, err := e.svc.Preview(context.Background(), plugins.PreviewRequest{Source: &plugins.Source{Kind: "local", Location: dir}})
+	ae, ok := apperr.As(err)
+	if !ok || ae.Code != apperr.CodeValidationFailed || len(ae.Fields) != 1 || ae.Fields[0].Field != "manifest" ||
+		!strings.Contains(ae.Fields[0].Message, "This package only has an Agent side (pi.extensions).") {
+		t.Fatalf("an Agent-side-only package should be refused: %+v", err)
 	}
-	if _, err := e.svc.PutAgentPlugin(ctx, agent.ID, "cfg", plugins.AgentInput{Granted: true}); code(err) != apperr.CodePluginNotEnabled {
-		t.Fatalf("cannot grant while not enabled in the project: %v", err)
-	}
-	if a, _ := e.svc.AgentAssets(ctx, platform.ID); len(a.Extensions) != 1 {
-		t.Fatalf("a platform Agent should still be mounted: %+v", a)
-	}
-	if _, err := e.svc.PutSettings(ctx, store.PluginSettings{Disabled: true}); err != nil {
-		t.Fatal(err)
-	}
-	if a, _ := e.svc.AgentAssets(ctx, platform.ID); len(a.Extensions) != 0 || len(a.Env) != 0 {
-		t.Fatalf("should not be mounted once disabled globally: %+v", a)
+	if entries, _ := os.ReadDir(filepath.Join(e.svc.Root, ".staging")); len(entries) != 0 {
+		t.Fatalf("nothing should stay staged: %v", entries)
 	}
 }
 

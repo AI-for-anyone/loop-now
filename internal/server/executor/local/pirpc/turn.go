@@ -159,52 +159,9 @@ type turn struct {
 	respondedShut bool
 	ended         []endedMessage
 	partial       strings.Builder // delta text of the assistant message that has not ended yet
-	notices       []CommandNotice // extensions' ctx.ui.notify in this turn (returned with the result when Pi handles a command itself)
-	noticeBytes   int
-	noticesCut    bool
 	// abortRequested: the platform sent abort (Abort) during this turn. Manual compaction uses it to tell a platform
 	// cancel from an extension cancel.
 	abortRequested atomic.Bool
-}
-
-// CommandNotice is one message an extension gave with ctx.ui.notify during this turn (the extension's original text,
-// plain text).
-type CommandNotice = runturn.CommandNotice
-
-// The most notices collected per turn: by count and by total bytes; anything beyond is truncated and flagged.
-const (
-	MaxCommandNotices     = 50
-	MaxCommandNoticeBytes = 16 << 10
-)
-
-// addNotice collects one notice; past the limit it truncates (the last one is cut to the remaining bytes at a UTF-8
-// boundary) and flags it.
-func (t *turn) addNotice(level, message string) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.inactive() || t.noticesCut {
-		return
-	}
-	if len(t.notices) >= MaxCommandNotices {
-		t.noticesCut = true
-		return
-	}
-	if left := MaxCommandNoticeBytes - t.noticeBytes; len(message) > left {
-		message = strings.ToValidUTF8(message[:max(left, 0)], "")
-		t.noticesCut = true
-		if message == "" {
-			return
-		}
-	}
-	t.noticeBytes += len(message)
-	t.notices = append(t.notices, CommandNotice{Level: level, Message: message})
-}
-
-// commandNotices returns the collected notices and whether they were truncated.
-func (t *turn) commandNotices() ([]CommandNotice, bool) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return append([]CommandNotice(nil), t.notices...), t.noticesCut
 }
 
 func newTurn(promptID string, sink TurnSink) *turn {

@@ -11,40 +11,18 @@ import (
 )
 
 func projectOperationView(o cm.Operation) cm.Operation {
-	codex := o.Provider == "openai-codex"
-	valid := ValidAuthorizationURL
-	if !codex {
-		valid = ValidPluginURL
-	}
-	if terminal(o.Status) || o.AuthorizationURL != nil && !valid(*o.AuthorizationURL) {
+	if terminal(o.Status) || o.AuthorizationURL != nil && !ValidAuthorizationURL(*o.AuthorizationURL) {
 		o.AuthorizationURL = nil
-	}
-	if terminal(o.Status) {
-		o.DeviceCode, o.Prompt = nil, nil
 	}
 	if o.ErrorCode != nil {
 		safe := operationView(store.ModelAuthOperation{Status: o.Status, ErrorCode: o.ErrorCode})
 		o.ErrorMessage = safe.ErrorMessage
-		if !codex {
-			if m, ok := pluginErrorMessages[*o.ErrorCode]; ok {
-				o.ErrorMessage = &m
-			}
-		}
 	}
 	return o
 }
 
-// pluginErrorMessages are the error messages for plugin provider logins (without the extension's original text).
-var pluginErrorMessages = map[string]string{
-	"auth_failed":               "Subscription authorization did not complete.",
-	"auth_port_busy":            "The local port the login callback needs is already in use. Finish your other logins and try again.",
-	"extension_load_failed":     "Could not load the plugin extension, or the extension does not register a login for this provider.",
-	"plugin_unavailable":        "The plugin was uninstalled or turned off.",
-	"invalid_authorization_url": "The authorization URL given by the plugin is not allowed.",
-}
-
 func (p *ProjectService) loginView(ctx context.Context, o cm.Operation) (cm.LoginState, error) {
-	out := cm.LoginState{Operation: projectOperationView(p.withPrompt(o))}
+	out := cm.LoginState{Operation: projectOperationView(o)}
 	id := o.AccountID
 	if id == nil {
 		id = o.TargetAccountID
@@ -59,12 +37,8 @@ func (p *ProjectService) loginView(ctx context.Context, o cm.Operation) (cm.Logi
 	return out, nil
 }
 func (p *ProjectService) Start(ctx context.Context, project uuid.UUID, in cm.LoginStart) (cm.LoginState, error) {
-	plugin := ""
 	if in.Provider != "openai-codex" {
-		var ok bool
-		if plugin, ok = p.pluginProvider(in.Provider); !ok {
-			return cm.LoginState{}, apperr.Invalid("provider", "Subscription login supports only openai-codex and plugin providers.")
-		}
+		return cm.LoginState{}, apperr.Invalid("provider", "Subscription login supports only openai-codex.")
 	}
 	if in.AccountID == nil {
 		if in.Name == nil || in.ExpectedRevision != nil {
@@ -77,11 +51,7 @@ func (p *ProjectService) Start(ctx context.Context, project uuid.UUID, in cm.Log
 		return cm.LoginState{}, apperr.Invalid("accountId", "Logging in again requires a valid accountId and an expectedRevision of at least 1, and no name.")
 	}
 	s := p.Auth
-	if plugin != "" {
-		if e := p.checkPluginLogin(ctx, project, plugin); e != nil {
-			return cm.LoginState{}, e
-		}
-	} else if s.Helper == nil {
+	if s.Helper == nil {
 		return cm.LoginState{}, ErrHelperUnavailable
 	}
 	s.mu.Lock()
@@ -99,11 +69,7 @@ func (p *ProjectService) Start(ctx context.Context, project uuid.UUID, in cm.Log
 		work := &loginWorker{projectID: project, accountID: op.TargetAccountID, cancel: cancel, done: make(chan struct{})}
 		s.operations[op.ID] = work
 		s.workers.Add(1)
-		if plugin != "" {
-			go p.pluginLogin(loginCtx, op, work, plugin)
-		} else {
-			go p.login(loginCtx, op, work)
-		}
+		go p.login(loginCtx, op, work)
 	}
 	s.mu.Unlock()
 	return p.loginView(ctx, op)
@@ -201,7 +167,7 @@ func (p *ProjectService) ListLogins(ctx context.Context, project uuid.UUID, prov
 		return out, e
 	}
 	for _, row := range rows {
-		out.Operations = append(out.Operations, projectOperationView(p.withPrompt(row)))
+		out.Operations = append(out.Operations, projectOperationView(row))
 	}
 	return out, nil
 }

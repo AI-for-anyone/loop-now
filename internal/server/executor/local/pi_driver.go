@@ -47,18 +47,17 @@ func piClient(p *proc) *pirpc.Client {
 	return c
 }
 
-// piMCPFile is the file Pi's built-in MCP extension reads the plugin MCP servers from.
+// piMCPFile is the mcp.json of plugin MCP servers that versions before 2026-11-28 wrote into the Agent's Pi
+// directory; it is removed when found.
 func piMCPFile(d agentDirs) string { return filepath.Join(d.pi, "mcp.json") }
 
-// syncAssets rebuilds the Agent's Skill copies and loopctl in its skills directory (passed with --skill at start) and
-// writes the plugin MCP servers into mcp.json in the Agent's Pi directory. Plugin Skills and extensions are passed as
-// arguments at start (pluginArgs).
+// syncAssets rebuilds the Agent's Skill copies and loopctl in its skills directory (passed with --skill at start).
 func (pd piDriver) syncAssets(ctx context.Context, snap agentconfig.Snapshot, d agentDirs) ([]string, error) {
 	dirs, err := pd.e.syncSkills(ctx, snap, d.skills)
 	if err != nil {
 		return nil, err
 	}
-	return dirs, writeMCPConfig(piMCPFile(d), snap.Plugins)
+	return dirs, removeIfExists(piMCPFile(d))
 }
 
 func (piDriver) clearAssets(d agentDirs) error {
@@ -68,14 +67,9 @@ func (piDriver) clearAssets(d agentDirs) error {
 	return removeIfExists(piMCPFile(d))
 }
 
-// modelCredentials writes Pi's model credentials: a plugin provider's subscription account is linked to the account's
-// state directory, any other credential goes into auth.json; then models.json.
-func (pd piDriver) modelCredentials(snap agentconfig.Snapshot, d agentDirs, loginHome string) error {
-	if snap.ProviderState != nil {
-		if err := pd.e.linkProviderState(snap, d, loginHome); err != nil {
-			return err
-		}
-	} else if err := seedModelAuth(snap, d); err != nil {
+// modelCredentials writes Pi's model credentials into auth.json, then models.json.
+func (pd piDriver) modelCredentials(snap agentconfig.Snapshot, d agentDirs, _ string) error {
+	if err := seedModelAuth(snap, d); err != nil {
 		return fail(executor.ErrCredentialUnavailable, "Could not write the model credential cache.")
 	}
 	if err := syncModelsJSON(snap, d); err != nil {
@@ -84,15 +78,10 @@ func (pd piDriver) modelCredentials(snap agentconfig.Snapshot, d agentDirs, logi
 	return nil
 }
 
-// refresh rewrites Pi's model credentials and the models.json cache. For a plugin provider's subscription account,
-// auth.json is a link to the account's state directory (created by prepare; the process identity includes
-// stateIdentity, so on reuse it is necessarily still the same one) and must not be rewritten like an ordinary
-// credential, or the link would be replaced by a file or the write would simply fail.
+// refresh rewrites Pi's model credentials and the models.json cache.
 func (piDriver) refresh(snap agentconfig.Snapshot, d agentDirs) error {
-	if snap.ProviderState == nil {
-		if err := seedModelAuth(snap, d); err != nil {
-			return fail(executor.ErrCredentialUnavailable, "Could not rebuild the model credential cache.")
-		}
+	if err := seedModelAuth(snap, d); err != nil {
+		return fail(executor.ErrCredentialUnavailable, "Could not rebuild the model credential cache.")
 	}
 	if err := syncModelsJSON(snap, d); err != nil {
 		return fail(executor.ErrCredentialUnavailable, "Could not rebuild the model configuration cache.")
@@ -100,7 +89,7 @@ func (piDriver) refresh(snap agentconfig.Snapshot, d agentDirs) error {
 	return nil
 }
 
-// start builds Pi's arguments (built-in extensions, auth refresh channel, plugins) and starts it in RPC mode.
+// start builds Pi's arguments (built-in extensions and the auth refresh channel) and starts it in RPC mode.
 func (pd piDriver) start(ctx context.Context, spec startSpec) (started, error) {
 	e, snap, d := pd.e, spec.snap, spec.d
 	env := spec.env
@@ -143,7 +132,6 @@ func (pd piDriver) start(ctx context.Context, spec startSpec) (started, error) {
 		args = append(args, "-e", e.o.LegacyAuthExtension)
 		env = append(slices.Clone(env), "LOOP_NOW_PI_PACKAGE_ROOT="+e.o.PiPackageRoot, "LOOP_NOW_PI_AI_DIR="+e.o.PiAIDir)
 	}
-	args = append(args, pluginArgs(snap.Plugins)...)
 	cmd := preflight.PiCommand(e.o.NodeBin, e.o.PiBin, args...)
 	if bridge != nil {
 		cmd.ExtraFiles = bridge.ChildFiles()
@@ -176,15 +164,9 @@ func (pd piDriver) start(ctx context.Context, spec startSpec) (started, error) {
 	return started{rt: client, authBridge: bridge}, nil
 }
 
-// attach hooks up the usage and event observers, and extension dialogs.
+// attach hooks up the usage and event observers.
 func (pd piDriver) attach(p *proc) {
-	e, client := pd.e, piClient(p)
-	client.SetObserver(piObserver{e: e, p: p})
-	if e.o.Dialogs != nil {
-		client.SetDialogs(func(ctx context.Context, req runturn.DialogRequest) runturn.DialogResponse {
-			return e.dialog(ctx, p, req)
-		})
-	}
+	piClient(p).SetObserver(piObserver{e: pd.e, p: p})
 }
 
 // ready reads Pi's state (the session file).

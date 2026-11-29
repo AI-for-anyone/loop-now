@@ -318,34 +318,6 @@ func (s *Server) startProjectModelAuthLogin(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, 202, out)
 }
 
-// answerProjectModelAuthLogin answers the question a plugin provider login is waiting on (plugins/SPEC.md §13). The
-// answer is only passed in memory to the login helper process.
-func (s *Server) answerProjectModelAuthLogin(w http.ResponseWriter, r *http.Request) {
-	project, id, e := projectOperationIDs(r)
-	if e != nil {
-		s.fail(w, r, e)
-		return
-	}
-	var in cm.LoginInput
-	if e = s.readProjectCredentialJSON(w, r, &in); e != nil {
-		s.fail(w, r, e)
-		return
-	}
-	defer func() { in.Value = "" }()
-	if in.PromptID == "" {
-		s.fail(w, r, apperr.Invalid("promptId", "Give the ID of the login prompt you are answering."))
-		return
-	}
-	if !s.projectCredentialReady(w, r) {
-		return
-	}
-	out, e := s.ProjectCredentials.Input(r.Context(), project, id, in)
-	if e != nil {
-		s.fail(w, r, e)
-		return
-	}
-	writeJSON(w, 200, out)
-}
 func projectOperationIDs(r *http.Request) (uuid.UUID, uuid.UUID, error) {
 	project, e := pathUUID(r, "projectId")
 	if e != nil {

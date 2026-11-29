@@ -37,8 +37,6 @@ type Limits struct {
 
 // Service is the business layer for Agent configuration.
 type Service struct {
-	// PluginAssets returns what the Agent's granted plugins hand to Pi; when nil, no plugins are mounted.
-	PluginAssets           func(context.Context, uuid.UUID) (PluginAssets, error)
 	CancelProjectCLILogins func(context.Context, uuid.UUID) error
 	ModelAuth              *modelauth.Service
 	Store                  *store.Store
@@ -56,9 +54,6 @@ type Service struct {
 	AgentRemoved func(id uuid.UUID)
 	// LocalAccess returns what local mode hands to this Agent's Pi; when nil, local mode is not enabled.
 	LocalAccess func(context.Context, uuid.UUID) (LocalAccess, error)
-	// ProviderState returns the state directory of a plugin provider subscription account and the paths that travel
-	// with the account (plugins/SPEC.md §13).
-	ProviderState ProviderStateFunc
 }
 
 var (
@@ -84,55 +79,6 @@ func (s *Service) validateModel(provider, modelID string) *apperr.FieldError {
 	if !s.Models.HasModel(provider, modelID) {
 		f := apperr.Field("model.modelId", "Provider "+provider+" has no model "+modelID)
 		return &f
-	}
-	return nil
-}
-
-// pluginProvider returns the plugin that registered the model provider named provider; ok is false when it is not a
-// plugin provider.
-func (s *Service) pluginProvider(provider string) (string, bool) {
-	if s.Models == nil {
-		return "", false
-	}
-	p, ok := s.Models.Provider(provider)
-	if !ok || p.Source != "plugin" || p.PluginID == nil {
-		return "", false
-	}
-	return *p.PluginID, true
-}
-
-// PluginProviderUnusable reports whether the Agent can use the plugin-registered model provider named provider now:
-// reason is empty when it is not a plugin provider or it can be used; otherwise reason is one of store.PluginUnusable*
-// and plugin is the plugin that registered it.
-func (s *Service) PluginProviderUnusable(ctx context.Context, agent uuid.UUID, provider string) (plugin, reason string, err error) {
-	plugin, ok := s.pluginProvider(provider)
-	if !ok {
-		return "", "", nil
-	}
-	reason, err = s.Store.AgentPluginUsability(ctx, agent, plugin)
-	return plugin, reason, err
-}
-
-// validatePluginProvider requires an Agent that picks a plugin-registered model provider to be able to use that
-// plugin: a project Agent needs the plugin enabled in its project and granted to it; a platform Agent only needs the
-// grant. A nil agent means a new Agent, which has no grants yet and so cannot pick a plugin provider.
-func (s *Service) validatePluginProvider(ctx context.Context, agent *uuid.UUID, provider string) error {
-	plugin, ok := s.pluginProvider(provider)
-	if !ok {
-		return nil
-	}
-	if agent == nil {
-		return apperr.Invalid("model.provider", "Model provider "+provider+" comes from plugin "+plugin+". Create the Agent first and grant it the plugin (a project Agent also needs the plugin enabled in its project), then choose this provider.")
-	}
-	_, reason, err := s.PluginProviderUnusable(ctx, *agent, provider)
-	if err != nil {
-		return err
-	}
-	switch reason {
-	case store.PluginUnusableNotEnabled:
-		return apperr.Invalid("model.provider", "Model provider "+provider+" comes from plugin "+plugin+". Enable the plugin in the project first.")
-	case store.PluginUnusableNotGranted:
-		return apperr.Invalid("model.provider", "Model provider "+provider+" comes from plugin "+plugin+". Grant the plugin to this Agent first.")
 	}
 	return nil
 }
@@ -186,9 +132,6 @@ func (s *Service) CreateAgentWithSettings(ctx context.Context, scope store.Scope
 	if err := validateSettings(provider, stored.WorkingDirectory, mode); err != nil {
 		return store.Agent{}, err
 	}
-	if err := s.validatePluginProvider(ctx, nil, provider); err != nil {
-		return store.Agent{}, err
-	}
 	if level != nil {
 		if _, err := s.Models.ResolveThinking(provider, modelID, level); err != nil {
 			return store.Agent{}, apperr.Invalid("thinkingLevel", err.Error())
@@ -237,11 +180,6 @@ func (s *Service) UpdateAgent(ctx context.Context, id uuid.UUID, p AgentPatch) (
 	}
 	if err := collect(errs...); err != nil {
 		return store.Agent{}, err
-	}
-	if p.Provider != nil {
-		if err := s.validatePluginProvider(ctx, &id, *p.Provider); err != nil {
-			return store.Agent{}, err
-		}
 	}
 	if p.PermissionMode != nil && !validMode(*p.PermissionMode) {
 		return store.Agent{}, apperr.Invalid("permissionMode", "Must be supervised, accept_edits, auto or full.")
