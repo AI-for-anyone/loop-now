@@ -1,9 +1,9 @@
 import { useEffect, useId, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { LoaderCircleIcon, SmartphoneIcon } from 'lucide-react'
+import { LoaderCircleIcon, LogInIcon, SmartphoneIcon } from 'lucide-react'
 import { ApiError, deviceAuth } from '@/api/client'
-import { createDeviceSession, extractPairingCode, redeemPairingCode } from '@/api/devices'
+import { createDeviceSession, extractPairingCode, redeemPairingCode, useRelayOpenLink } from '@/api/devices'
 import { BrandWordmark } from '@/components/BrandWordmark'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { t } from '@/i18n'
 import { describeError, fieldError } from '@/lib/errors'
+import { isAllowedRelaySignInUrl } from './relayWindow'
 
 function pairingErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
@@ -137,6 +138,10 @@ export function PairPage({ mode = 'route' }: { mode?: 'route' | 'gate' }) {
   const serverCodeError = fieldError(error, 'code')
   const serverNameError = fieldError(error, 'name')
   const localDoorError = isLocalDoorRefusal(error)
+  // Ask the host for its relay open link (x-access: pairing, needs no device session) whenever manual entry is shown.
+  const openLinkQuery = useRelayOpenLink(!autoPairing)
+  const rawOpenUrl = openLinkQuery.data?.url ?? null
+  const openLink = !localDoorError && rawOpenUrl && isAllowedRelaySignInUrl(rawOpenUrl) ? rawOpenUrl : null
 
   return (
     <div className="riso-paper flex min-h-dvh w-full flex-col items-center justify-center bg-surface-canvas px-4 py-8 text-ink">
@@ -181,6 +186,22 @@ export function PairPage({ mode = 'route' }: { mode?: 'route' | 'gate' }) {
                   )}
                 </AlertDescription>
               </Alert>
+            )}
+
+            {openLink && (
+              <>
+                <Button asChild size="lg" className="w-full">
+                  <a href={openLink}>
+                    <LogInIcon aria-hidden="true" />
+                    {copy.signInWithAccount}
+                  </a>
+                </Button>
+                <div className="flex items-center gap-3 text-[12px] text-ink-500" aria-hidden="true">
+                  <span className="h-px flex-1 bg-hairline" />
+                  <span>{copy.signInDivider}</span>
+                  <span className="h-px flex-1 bg-hairline" />
+                </div>
+              </>
             )}
 
             <form className="grid gap-3.5" onSubmit={(event) => void submitManual(event)} noValidate>
@@ -234,7 +255,7 @@ export function PairPage({ mode = 'route' }: { mode?: 'route' | 'gate' }) {
                 )}
               </div>
 
-              <Button type="submit" size="lg" className="mt-1 w-full" disabled={submitting}>
+              <Button type="submit" size="lg" variant={openLink ? 'secondary' : 'default'} className="mt-1 w-full" disabled={submitting}>
                 {submitting ? copy.submitting : copy.submit}
               </Button>
             </form>

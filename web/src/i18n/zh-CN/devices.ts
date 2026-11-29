@@ -170,5 +170,7 @@ export const devices = {
     openConsole: '打开控制台',
     invalidCode: '配对码无效、已过期或已被使用。请在电脑上打开「全局设置 › 手机和其它设备」重新生成。',
     rateLimited: '尝试次数过多，请等一分钟后再试。',
+    signInWithAccount: '用 Loop Now 账号登录',
+    signInDivider: '或使用配对码',
   },
 } as const

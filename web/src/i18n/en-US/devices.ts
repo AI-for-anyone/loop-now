@@ -166,5 +166,7 @@ export const devices = {
     openConsole: 'Open console',
     invalidCode: 'This pairing code is invalid, expired, or has already been used. Generate a new one in Global settings › Phones and other devices on the computer.',
     rateLimited: 'Too many failed attempts. Wait a minute and try again.',
+    signInWithAccount: 'Sign in with Loop Now account',
+    signInDivider: 'or pair with a code',
   },
 } satisfies Messages['devices']
