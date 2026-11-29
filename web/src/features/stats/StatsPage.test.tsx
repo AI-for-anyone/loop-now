@@ -403,4 +403,61 @@ describe('Stats layout & styling', () => {
     expect(within(toolList).getByText('1,234,567')).toHaveClass('whitespace-nowrap')
     expect(within(toolList).getByText('99.9%')).toHaveClass('whitespace-nowrap')
   })
+
+  it('charts anchor edge labels inside the SVG and widen the y-axis gutter for wide ticks', async () => {
+    renderStats({
+      path: '/stats?tab=diagnostics',
+      report: (refs) => {
+        const report = statsFixture(refs)
+        const concurrency = Array.from({ length: 24 }, (_, hour) => (hour === 23 ? 12.5 : 0.5))
+        return { ...report, concurrency }
+      },
+    })
+    const busy = await screen.findByRole('region', { name: 'How busy the day gets' })
+    const peakText = within(busy).getByText('23:00 · 12.5')
+    expect(peakText).toHaveAttribute('text-anchor', 'end')
+  })
+
+  it('WaitCard widens its y-axis gutter for multi-character duration ticks and OriginsCard anchors crowded edge x-labels inside', async () => {
+    const { unmount } = renderStats({
+      path: '/stats?tab=reliability',
+      report: (refs) => {
+        const report = statsFixture(refs)
+        return {
+          ...report,
+          wait: {
+            ...report.wait,
+            p50: 120,
+            p90: 900,
+            series: report.wait.series.map(() => ({ p50: 120, p90: 900 })),
+          },
+        }
+      },
+    })
+    const wait = await screen.findByRole('region', { name: 'Time to first reply' })
+    const tick = within(wait).getAllByText('15 min').find((el) => el.getAttribute('font-size') === '11')!
+    expect(Number(tick.getAttribute('x'))).toBeGreaterThan(32)
+    unmount()
+
+    renderStats({
+      path: '/stats?range=month',
+      report: (refs) => {
+        const report = statsFixture(refs)
+        const now = new Date()
+        const buckets = Array.from({ length: 30 }, (_, i) => {
+          const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29 + i)
+          return d.toISOString()
+        })
+        const series = buckets.map(() => report.byOrigin.series[0])
+        return {
+          ...report,
+          buckets,
+          byOrigin: { ...report.byOrigin, series },
+        }
+      },
+    })
+    const origins = await screen.findByRole('region', { name: 'Daily usage by trigger' })
+    const todayLabel = within(origins).getByText('Today')
+    expect(todayLabel).toHaveAttribute('text-anchor', 'end')
+  })
 })
