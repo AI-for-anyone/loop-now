@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"path/filepath"
 	"strconv"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -23,7 +25,20 @@ type relayEnv struct {
 	fake *relaytest.Fake
 	acc  *relay.Account
 	m    *tunnel.Manager
+	logs *syncBuffer // the server's log
 }
+
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.b.Write(p)
+}
+func (b *syncBuffer) String() string { b.mu.Lock(); defer b.mu.Unlock(); return b.b.String() }
 
 func newRelayEnv(t *testing.T, signIn bool) *relayEnv {
 	t.Helper()
@@ -37,7 +52,8 @@ func newRelayEnv(t *testing.T, signIn bool) *relayEnv {
 	acc.OnChange = m.AccountChanged
 	t.Cleanup(func() { m.Close(); acc.Close() })
 	r.api.Relay = m
-	e := &relayEnv{remoteEnv: r, fake: fake, acc: acc, m: m}
+	e := &relayEnv{remoteEnv: r, fake: fake, acc: acc, m: m, logs: &syncBuffer{}}
+	r.api.Log = slog.New(slog.NewTextHandler(e.logs, nil))
 	if !signIn {
 		return e
 	}
@@ -184,10 +200,21 @@ func TestTheRelaysSignedCallIsRefusedWhenItIsNotRight(t *testing.T) {
 	if status, body, _ := e.call(relayCall{body: `{"deviceName":"bell\u0007"}`, invalid: true}); status != http.StatusUnprocessableEntity {
 		t.Fatalf("bad device name: %d %s", status, body)
 	}
-	// An oversized body.
+	// A body over 16 KiB is refused like every other failed check, even when signed right.
 	big, _ := json.Marshal(map[string]string{"deviceName": string(bytes.Repeat([]byte("x"), 17<<10))})
-	if status, body, _ := e.call(relayCall{body: string(big), invalid: true}); status != http.StatusRequestEntityTooLarge {
+	status, body, _ := e.call(relayCall{body: string(big), invalid: true})
+	if status != http.StatusUnauthorized || string(body) != messages[0] {
 		t.Fatalf("17 KiB body: %d %s", status, body)
+	}
+	// This computer's log says why, and from where.
+	logs := e.logs.String()
+	for _, want := range []string{"16 KiB", "address=127.0.0.1"} {
+		if !strings.Contains(logs, want) {
+			t.Fatalf("the refusal log lacks %q:\n%s", want, logs)
+		}
+	}
+	if strings.Contains(logs, "address=0x") {
+		t.Fatalf("the refusal log prints a pointer as the address:\n%s", logs)
 	}
 }
 

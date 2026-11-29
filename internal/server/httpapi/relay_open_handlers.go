@@ -94,14 +94,23 @@ func (s *Server) createRelayPairingCode(w http.ResponseWriter, r *http.Request) 
 		s.fail(w, r, apperr.Forbidden("Only the Loop Now relay calls this, through this computer's tunnel."))
 		return
 	}
+	refuse := func(reason string) {
+		address := ""
+		if a := clientAddress(r); a != nil {
+			address = *a
+		}
+		s.Log.Warn("refused a call that claims to come from the Loop Now relay", "reason", reason, "address", address)
+		writeError(w, apperr.Unauthenticated("The call is not a valid signed call from the Loop Now relay."))
+	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, relayBodyLimit))
 	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			refuse("the body is over 16 KiB")
+			return
+		}
 		s.fail(w, r, err)
 		return
-	}
-	refuse := func(reason string) {
-		s.Log.Warn("refused a call that claims to come from the Loop Now relay", "reason", reason, "address", clientAddress(r))
-		writeError(w, apperr.Unauthenticated("The call is not a valid signed call from the Loop Now relay."))
 	}
 	switch {
 	case s.Relay == nil || s.Devices == nil:
