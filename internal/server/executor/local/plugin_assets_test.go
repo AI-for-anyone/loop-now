@@ -144,3 +144,31 @@ func TestExtensionDialogIsCancelled(t *testing.T) {
 		}
 	}
 }
+
+// An Agent whose model provider left the model catalog (one a plugin registered before 2026-11-28) fails its turn with
+// credential_unavailable and a message that asks for another model, and Pi does not start; a live process is not
+// counted as restarting with the next message, which fails first.
+func TestGoneProviderRunAsksForAnotherModel(t *testing.T) {
+	h := newHarness(t, nil, "")
+	id := h.agent(nil)
+	if res, _ := h.exec(id, "hi"); res.Outcome != executor.OutcomeCompleted {
+		t.Fatalf("first turn: %+v", res)
+	}
+	h.src.mu.Lock()
+	h.src.snapshotErr = &agentconfig.ModelUnavailableError{Provider: "grok-cli", ModelID: "grok-4"}
+	h.src.mu.Unlock()
+	if restart, err := h.e.RestartOnNextMessage(context.Background(), id); err != nil || restart {
+		t.Fatalf("the next message fails before it reaches the process, so it does not restart it: %v %v", restart, err)
+	}
+	if err := h.e.Release(context.Background(), id); err != nil {
+		t.Fatal(err)
+	}
+	res, _ := h.exec(id, "hi")
+	if res.Outcome != executor.OutcomeFailed || res.ErrorCode != executor.ErrCredentialUnavailable ||
+		res.ErrorMessage != "This Agent's model provider grok-cli is not in the model catalog, so grok-cli/grok-4 cannot run. Choose another model for the Agent and try again." {
+		t.Fatalf("result: %+v", res)
+	}
+	if h.pid(id) != 0 {
+		t.Fatal("Pi should not start")
+	}
+}

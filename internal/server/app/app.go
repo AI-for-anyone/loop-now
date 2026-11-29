@@ -413,7 +413,7 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 	if u, err := user.Current(); err == nil {
 		username = u.Username
 	}
-	taskSource := &tasks.Source{ModelAuth: authCoordinator, Normal: a.Config, Store: a.Store, WorkRoot: res.WorkRoot, GitBin: res.GitBin, Git: gitbin.New(res.GitBin, func(ctx context.Context) []string {
+	taskSource := &tasks.Source{ModelAuth: authCoordinator, Models: models, Normal: a.Config, Store: a.Store, WorkRoot: res.WorkRoot, GitBin: res.GitBin, Git: gitbin.New(res.GitBin, func(ctx context.Context) []string {
 		// The user's own PATH first, as their terminal sees it, then the server's.
 		return append(a.UserPath.Dirs(ctx), filepath.SplitList(os.Getenv("PATH"))...)
 	}), BasePath: res.ExecBasePath, MaxSessionBytes: cfg.TaskMaxSession, CloneTimeout: cfg.GitCloneTimeout, Templates: templates, Installer: installer}

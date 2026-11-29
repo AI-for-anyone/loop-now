@@ -42,7 +42,10 @@ import (
 
 // Source adapts task instances in front of the existing executor; regular Agents still go through the original Source.
 type Source struct {
-	ModelAuth                  *modelauth.Coordinator
+	ModelAuth *modelauth.Coordinator
+	// Models is the model catalog: a step frozen on a provider that is no longer in it (one a plugin registered before
+	// 2026-11-28) is told to choose another model before its credential is resolved; when nil, nothing is checked.
+	Models                     modelcatalog.Reader
 	Normal                     local.Source
 	Store                      *store.Store
 	WorkRoot, GitBin, BasePath string
@@ -107,6 +110,9 @@ func (s *Source) ExecutionSnapshot(ctx context.Context, id uuid.UUID) (agentconf
 		return agentconfig.Snapshot{}, errors.New("the task snapshot scope does not match")
 	}
 	cfg := snap.Configuration()
+	if err := agentconfig.UnavailableModel(s.Models, cfg.Provider, cfg.ModelID); err != nil {
+		return agentconfig.Snapshot{}, err
+	}
 	creds, err := snap.Credentials()
 	if err != nil {
 		return agentconfig.Snapshot{}, agentconfig.ErrCredentialUnavailable

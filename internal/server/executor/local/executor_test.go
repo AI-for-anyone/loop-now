@@ -42,6 +42,8 @@ type fakeSource struct {
 	missing     map[uuid.UUID]bool
 	deleted     []uuid.UUID
 	unavailable bool
+	// snapshotErr, when set, is what ExecutionSnapshot returns.
+	snapshotErr error
 	// recordLog records, in order, the path of every RecordSessionFile call (to check that the old runtime's session is
 	// not recorded back).
 	recordLog map[uuid.UUID][]string
@@ -71,6 +73,9 @@ func (f *fakeSource) ExecutionSnapshot(_ context.Context, id uuid.UUID) (agentco
 	defer f.mu.Unlock()
 	if f.unavailable {
 		return agentconfig.Snapshot{}, agentconfig.ErrCredentialUnavailable
+	}
+	if f.snapshotErr != nil {
+		return agentconfig.Snapshot{}, f.snapshotErr
 	}
 	s := *f.snaps[id]
 	s.Sources = slices.Clone(s.Sources)

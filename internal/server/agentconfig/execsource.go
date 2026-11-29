@@ -14,6 +14,7 @@ import (
 	"loop-now/internal/server/clicredential"
 	"loop-now/internal/server/clitemplate"
 	"loop-now/internal/server/dbcli"
+	"loop-now/internal/server/modelcatalog"
 	"loop-now/internal/server/modelcredential"
 	"loop-now/internal/server/prompts"
 	"loop-now/internal/server/store"
@@ -29,6 +30,19 @@ type ModelUnavailableError struct{ Provider, ModelID string }
 
 func (e *ModelUnavailableError) Error() string {
 	return "This Agent's model provider " + e.Provider + " is not in the model catalog, so " + e.Provider + "/" + e.ModelID + " cannot run. Choose another model for the Agent and try again."
+}
+
+// UnavailableModel returns a *ModelUnavailableError when the model catalog has no provider for the Agent's model;
+// nil otherwise, and when there is no catalog. Runs check it before their credentials: an account that went with the
+// provider cannot be entered again, so the Agent is told to choose another model rather than to re-enter it.
+func UnavailableModel(models modelcatalog.Reader, provider, modelID string) error {
+	if models == nil || models.Snapshot() == nil {
+		return nil
+	}
+	if _, ok := models.Provider(provider); !ok {
+		return &ModelUnavailableError{Provider: provider, ModelID: modelID}
+	}
+	return nil
 }
 
 // Snapshot is the config snapshot the executor needs to start Pi, including credential contents. It is used only in
@@ -135,6 +149,12 @@ type SkillSnapshot struct {
 func (s *Service) ExecutionSnapshot(ctx context.Context, agentID uuid.UUID) (Snapshot, error) {
 	captured, err := s.Store.CaptureExecutionIdentity(ctx, agentID)
 	if err != nil {
+		// An account picked for a provider that is gone (deleted with it) fails the capture; say the model is gone.
+		if a, e := s.Store.GetAgent(ctx, agentID); e == nil {
+			if unavailable := UnavailableModel(s.Models, a.ModelProvider, a.ModelID); unavailable != nil {
+				return Snapshot{}, unavailable
+			}
+		}
 		var failure *apperr.Error
 		if errors.As(err, &failure) && (failure.Code == apperr.CodeCredentialSelectionRequired || failure.Code == apperr.CodeCredentialAccountDeleted || failure.Code == apperr.CodeCredentialScopeMismatch || failure.Code == apperr.CodeValidationFailed && len(failure.Fields) == 1 && failure.Fields[0].Field == "credentials") {
 			return Snapshot{}, ErrCredentialUnavailable
@@ -144,12 +164,10 @@ func (s *Service) ExecutionSnapshot(ctx context.Context, agentID uuid.UUID) (Sna
 	a := captured.Agent
 	snap := Snapshot{ContextProjectID: a.ProjectID, AgentID: a.ID, ConfigVersion: a.ConfigVersion, CredentialIdentity: captured.CredentialIdentity, Provider: a.ModelProvider, ModelID: a.ModelID, Prompt: a.Prompt, PromptLayers: prompts.Clone(captured.Prompts),
 		ModelEnv: map[string]string{}, CLIPayloads: map[string]clitemplate.Payload{}}
-	models := s.Models.Snapshot()
-	if models != nil {
-		if _, ok := models.Provider(a.ModelProvider); !ok {
-			return Snapshot{}, &ModelUnavailableError{Provider: a.ModelProvider, ModelID: a.ModelID}
-		}
+	if err := UnavailableModel(s.Models, a.ModelProvider, a.ModelID); err != nil {
+		return Snapshot{}, err
 	}
+	models := s.Models.Snapshot()
 	level, err := models.ResolveThinking(a.ModelProvider, a.ModelID, a.ThinkingLevel)
 	if err != nil {
 		return Snapshot{}, err
