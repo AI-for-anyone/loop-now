@@ -1,13 +1,14 @@
-import { useId, useState } from 'react'
+import { useId } from 'react'
 import { Button } from '@/components/ui/button'
 import { t } from '@/i18n'
 import { describeError, requestIdOf } from '@/lib/errors'
+import { useCopiedFlag } from '@/lib/use-copied-flag'
 import { cn } from '@/lib/utils'
 
 // The request ID (response header Loop-Now-Request-Id) with a copy button, so a failed request can be handed to developers to investigate.
 export function RequestId({ id }: { id: string }) {
   const labelId = useId()
-  const [copied, setCopied] = useState(false)
+  const [copied, flashCopied] = useCopiedFlag()
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(id)
@@ -15,8 +16,7 @@ export function RequestId({ id }: { id: string }) {
       // When the browser does not allow writing to the clipboard, leave things as they are; the person can still select and copy by hand.
       return
     }
-    setCopied(true)
-    setTimeout(() => setCopied(false), 1500)
+    flashCopied()
   }
   return (
     <span className="inline-flex flex-wrap items-center gap-2">

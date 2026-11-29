@@ -45,6 +45,16 @@
     --color-code-fg: var(--code-fg);
     --color-code-border: var(--code-border);
     --color-code-muted: var(--code-muted);
+    --color-diff-bg: var(--diff-bg);
+    --color-diff-fg: var(--diff-fg);
+    --color-diff-border: var(--diff-border);
+    --color-diff-muted: var(--diff-muted);
+    --color-diff-add-bg: var(--diff-add-bg);
+    --color-diff-add-fg: var(--diff-add-fg);
+    --color-diff-del-bg: var(--diff-del-bg);
+    --color-diff-del-fg: var(--diff-del-fg);
+    --color-diff-hunk-bg: var(--diff-hunk-bg);
+    --color-diff-hunk-fg: var(--diff-hunk-fg);
 
     /* Shared paper/ink/status tokens */
     --color-paper: var(--paper);

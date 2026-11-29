@@ -234,6 +234,9 @@ func (s *Service) wakeUp(id uuid.UUID) bool {
 	return true
 }
 
+// maxQuestionDetail is how much of a request's detail its Inbox question carries.
+const maxQuestionDetail = 2000
+
 // questionText is the Inbox question about a request.
 func questionText(r store.PermissionRequest) string {
 	var b strings.Builder
@@ -243,11 +246,7 @@ func questionText(r store.PermissionRequest) string {
 	}
 	fmt.Fprintf(&b, "Permission request (%s, %s): %s", where, strings.ReplaceAll(r.Kind, "_", " "), r.Title)
 	if r.Detail != nil && strings.TrimSpace(*r.Detail) != "" {
-		detail := *r.Detail
-		if len(detail) > 2000 {
-			detail = executor.ClipDetail(detail[:2000]) + "\n…"
-		}
-		b.WriteString("\n\n" + detail)
+		b.WriteString("\n\n" + executor.ClipDetailTo(*r.Detail, maxQuestionDetail))
 	}
 	b.WriteString("\n\nApprove or Reject. A typed reply rejects it and tells the Agent why.")
 	return b.String()

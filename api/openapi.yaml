@@ -13103,7 +13103,16 @@ components:
         title: { type: string, description: "What is asked, in a short line (as the runtime says it)" }
         detail:
           type: [string, "null"]
-          description: The command line, the files and their changes, or the tool's input, when the runtime gives them (at most 16 KiB)
+          description: |
+            What is asked for in full, when the runtime gives it (at most 16 KiB), as plain text with real characters
+            and line breaks: for command, the command line; for tool, network and other, the tool's input or what is
+            asked for, mostly as indented JSON; for file_change, the changes. A file_change detail has one block per
+            file, blocks separated by an empty line: the file's path on the block's first line, then lines saying what
+            happens to the file when it is not a plain edit (a new file, deleted, moved, every occurrence replaced, a
+            notebook cell), then its lines, each starting with "-" (removed), "+" (added) or a space (unchanged); a line
+            starting with "@@" begins one part of the change (one edit of several, a hunk). A new file's content is all
+            "+" lines. When a runtime's changes cannot be read, the detail is its own text (mostly indented JSON). A
+            detail that was cut short ends with the line "… N more lines not shown".
         createdAt: { type: string, format: date-time }
         state:
           type: string

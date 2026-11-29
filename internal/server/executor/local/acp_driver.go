@@ -506,16 +506,14 @@ func (ad acpDriver) attach(p *proc) {
 }
 
 // acpPermission is how an ACP permission request is shown: an execute tool is a command, an edit, delete or move a file
-// change, a fetch network access, anything else a tool.
+// change (its diff contents, or input in Claude Code's shape, as lines removed and added), a fetch network access,
+// anything else a tool; input that is not read otherwise is shown as indented JSON.
 func acpPermission(r acp.PermissionRequest) (kind, title, detail string) {
 	var in struct {
 		Command string `json:"command"`
 	}
 	_ = json.Unmarshal(r.RawInput, &in)
-	detail = string(r.RawInput)
-	if b, err := json.MarshalIndent(json.RawMessage(r.RawInput), "", "  "); err == nil && len(r.RawInput) > 0 {
-		detail = string(b)
-	}
+	detail = executor.PrettyJSON(r.RawInput)
 	switch r.Kind {
 	case "execute":
 		kind = executor.PermissionCommand
@@ -524,8 +522,12 @@ func acpPermission(r acp.PermissionRequest) (kind, title, detail string) {
 		}
 	case "edit", "delete", "move":
 		kind = executor.PermissionFileChange
-		if len(r.Content) > 0 && string(r.Content) != "null" {
-			detail = string(r.Content)
+		if change, ok := acpContentChange(r.Content); ok {
+			detail = change
+		} else if change, ok := acpInputChange(r.RawInput); ok {
+			detail = change
+		} else if len(r.Content) > 0 && string(r.Content) != "null" {
+			detail = executor.PrettyJSON(r.Content)
 		}
 	case "fetch":
 		kind = executor.PermissionNetwork
@@ -540,6 +542,66 @@ func acpPermission(r acp.PermissionRequest) (kind, title, detail string) {
 		title = "Use a tool"
 	}
 	return kind, title, detail
+}
+
+// acpContentChange is a tool call's content when it holds diffs ({type: diff, path, oldText, newText}; no oldText is
+// a new file), with its text contents as plain lines; false when it holds no diff.
+func acpContentChange(content json.RawMessage) (string, bool) {
+	var items []struct {
+		Type    string  `json:"type"`
+		Path    string  `json:"path"`
+		OldText *string `json:"oldText"`
+		NewText string  `json:"newText"`
+		Content struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"content"`
+	}
+	if json.Unmarshal(content, &items) != nil {
+		return "", false
+	}
+	var d executor.ChangeDetail
+	diffs := false
+	for _, it := range items {
+		switch {
+		case it.Type == "diff" && it.Path != "":
+			diffs = true
+			d.File(it.Path)
+			if it.OldText == nil {
+				d.Note("New file")
+				d.Added(it.NewText)
+			} else {
+				d.Diff(*it.OldText, it.NewText)
+			}
+		case it.Type == "content" && it.Content.Type == "text" && strings.TrimSpace(it.Content.Text) != "":
+			d.Note(it.Content.Text)
+		}
+	}
+	return d.String(), diffs
+}
+
+// acpInputChange is a tool's input in Claude Code's shape (Grok's edit tools): a file_path with edits, with old_string
+// and new_string, or with content.
+func acpInputChange(raw json.RawMessage) (string, bool) {
+	var in struct {
+		FilePath string          `json:"file_path"`
+		Edits    json.RawMessage `json:"edits"`
+		Old      *string         `json:"old_string"`
+		New      *string         `json:"new_string"`
+		Content  *string         `json:"content"`
+	}
+	if json.Unmarshal(raw, &in) != nil || in.FilePath == "" {
+		return "", false
+	}
+	switch {
+	case len(in.Edits) > 0 && string(in.Edits) != "null":
+		return claudeFileChange("MultiEdit", raw)
+	case in.Old != nil && in.New != nil:
+		return claudeFileChange("Edit", raw)
+	case in.Content != nil:
+		return claudeFileChange("Write", raw)
+	}
+	return "", false
 }
 
 // stopBackground stops tasks with the agent's means: Grok kills each (_x.ai/task/kill); Antigravity has no means to
