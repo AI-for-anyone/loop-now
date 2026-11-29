@@ -7,15 +7,12 @@ import { routes } from '@/app/routes'
 import type { Schemas } from '@/api/client'
 import { keys } from '@/api/queries'
 import { agentsUrl, apiUrl, defaultAgentPath, defaultAgentsPath, errorBody, makeAgent, toListItem } from '@/test/api'
-import { pluginProvider, providers, renderConfig } from '@/test/config'
+import { renderConfig } from '@/test/config'
 import { createTestQueryClient } from '@/test/render'
-import { chooseModel, openProvider } from '@/test/model-picker'
+import { chooseModel } from '@/test/model-picker'
 
 // The chosen model's row in the runner picker.
 const chosenModel = (scope: HTMLElement) => within(scope).getAllByRole('treeitem').find((row) => row.getAttribute('aria-selected') === 'true' && !row.hasAttribute('aria-expanded'))
-// A provider's row, by the start of its name (id, then plugin name and reason).
-const providerRow = (scope: HTMLElement, id: string) => within(scope).getAllByRole('treeitem').find((row) => row.hasAttribute('aria-expanded') && row.getAttribute('aria-label')?.split(',')[0] === id)
-const modelRow = (scope: HTMLElement, providerId: string, modelId: string) => within(providerRow(scope, providerId)!).getByRole('treeitem', { name: new RegExp(`\\(${modelId}\\)$|^${modelId}$`) })
 
 const region = (name: string) => screen.getByRole('region', { name })
 const saveButton = () => within(region('Basics')).getByRole('button', { name: 'Save' })
@@ -231,114 +228,25 @@ describe('Model choice', () => {
     expect(alert).toHaveTextContent('other: Unknown field')
     expect(alert).not.toHaveTextContent('model.modelId')
   })
-})
 
-describe('Plugin providers', () => {
-  const grokModels = http.get(apiUrl('/model-providers/:providerId/models'), ({ params }) =>
-    HttpResponse.json({ providerId: params.providerId, models: [{ id: 'grok-4', name: 'Grok 4', reasoning: false, contextWindow: 1, maxTokens: 1, input: ['text'] }] }),
-  )
-  const catalog = (plugins: Schemas['ModelProvider'][]) => ({ ...providers, providers: [...providers.providers, ...plugins] })
-
-  it('reads the catalog with agentId: unusable plugin providers show the reason and are disabled; with all plugins turned off globally they stay selectable but warn that starting will fail', async () => {
-    const agent = makeAgent()
-    // The picker also reads every provider's models at once (include=models, for no one in particular), so record every read.
-    const asked: (string | null)[] = []
+  it('a retired provider no longer in the catalog is named as such and the user can switch to a listed model', async () => {
+    let saved: unknown = null
+    const agent = makeAgent({ model: { provider: 'retired-plugin-provider', modelId: 'old-model' } })
     const { user } = await renderConfig({
       agent,
       handlers: [
-        http.get(apiUrl('/model-providers'), ({ request }) => {
-          asked.push(new URL(request.url).searchParams.get('agentId'))
-          return HttpResponse.json(
-            catalog([
-              pluginProvider('grok-cli', { unavailableReason: 'agent_not_granted' }),
-              pluginProvider('grok-off', { name: null, unavailableReason: 'plugins_disabled' }),
-              pluginProvider('grok-ok', { name: 'Grok OK' }),
-            ]),
-          )
-        }),
-        grokModels,
-      ],
-    })
-    const picker = await openRunner(user)
-    await waitFor(() => expect(providerRow(picker, 'grok-cli')).toBeDefined())
-    expect(asked).toContain(agent.id)
-    // Those that cannot be chosen at all come last.
-    expect(within(picker).getAllByRole('treeitem').filter((row) => row.hasAttribute('aria-expanded')).map((row) => row.getAttribute('aria-label'))).toEqual([
-      'anthropic',
-      'openai',
-      'grok-off, Grok subscription, all plugins are turned off',
-      'grok-ok, Grok OK · Grok subscription',
-      'grok-cli, Grok CLI · Grok subscription, plugin not granted to this Agent',
-    ])
-    for (const id of ['grok-cli', 'grok-off', 'grok-ok']) await openProvider(user, picker, id)
-    expect(modelRow(picker, 'grok-cli', 'grok-4')).toHaveAttribute('aria-disabled', 'true')
-    expect(modelRow(picker, 'grok-ok', 'grok-4')).not.toHaveAttribute('aria-disabled')
-    expect(modelRow(picker, 'grok-off', 'grok-4')).not.toHaveAttribute('aria-disabled')
-    const disabledNote = 'All plugins are turned off in global settings. You can save, but the Agent will fail to start.'
-    expect(within(picker).queryByText(disabledNote)).toBeNull()
-    await user.click(modelRow(picker, 'grok-off', 'grok-4'))
-    expect(within(picker).getByText(disabledNote)).toHaveAttribute('role', 'note')
-    await user.click(modelRow(picker, 'grok-ok', 'grok-4'))
-    expect(within(picker).queryByText(disabledNote)).toBeNull()
-  })
-
-  it('the plugin provider the Agent uses is now unusable: a note below the picker gives the reason and where to fix it', async () => {
-    const agent = makeAgent({ model: { provider: 'grok-cli', modelId: 'grok-4' } })
-    const { user } = await renderConfig({ agent, handlers: [http.get(apiUrl('/model-providers'), () => HttpResponse.json(catalog([pluginProvider('grok-cli', { unavailableReason: 'plugin_not_enabled' })]))), grokModels] })
-    const basic = region('Basics')
-    expect(await within(basic).findByText('This project hasn\'t enabled the plugin "Grok subscription". Enable it on the project\'s Plugins page, then grant it to this Agent under "Plugin grants" on this page.')).toHaveAttribute('role', 'note')
-    const picker = await openRunner(user)
-    await waitFor(() => expect(modelRow(picker, 'grok-cli', 'grok-4')).toHaveAttribute('aria-selected', 'true'))
-  })
-
-  it("platform Agent: a granted plugin's providers can be chosen; without a grant the option is disabled, and for the one in use a note says to grant it on this page", async () => {
-    const agent = makeAgent({ scope: 'platform', projectId: null, model: { provider: 'grok-cli', modelId: 'grok-4' } })
-    // The model credential section also reads the catalog (without agentId), so record every read here.
-    const asked: (string | null)[] = []
-    const { user } = await renderConfig({ agent, handlers: [http.get(apiUrl('/model-providers'), ({ request }) => {
-      asked.push(new URL(request.url).searchParams.get('agentId'))
-      return HttpResponse.json(catalog([pluginProvider('grok-cli', { unavailableReason: 'agent_not_granted' }), pluginProvider('grok-ok', { name: 'Grok OK' })]))
-    }), grokModels] })
-    const picker = await openRunner(user)
-    await waitFor(() => expect(modelRow(picker, 'grok-cli', 'grok-4')).toHaveAttribute('aria-disabled', 'true'))
-    expect(asked).toContain(agent.id)
-    expect(providerRow(picker, 'grok-cli')).toHaveAccessibleName('grok-cli, Grok CLI · Grok subscription, plugin not granted to this Agent')
-    await openProvider(user, picker, 'grok-ok')
-    expect(modelRow(picker, 'grok-ok', 'grok-4')).not.toHaveAttribute('aria-disabled')
-    expect(providerRow(picker, 'grok-ok')).toHaveAccessibleName('grok-ok, Grok OK · Grok subscription')
-    expect(within(picker).getByText('The plugin "Grok subscription" isn\'t granted to this Agent yet. Grant it under "Plugin grants" on this page to choose this provider.')).toHaveAttribute('role', 'note')
-    expect(within(picker).queryByText(/only for project Agents/)).toBeNull()
-  })
-
-  it('a 422 on save (model.provider): the message shows next to the model, and once the catalog is read again the reason is marked', async () => {
-    const agent = makeAgent()
-    let granted = true
-    let reads = 0
-    const { user } = await renderConfig({
-      agent,
-      handlers: [
-        http.get(apiUrl('/model-providers'), () => {
-          reads += 1
-          return HttpResponse.json(catalog([pluginProvider('grok-cli', { unavailableReason: granted ? null : 'agent_not_granted' })]))
-        }),
-        grokModels,
-        http.patch(apiUrl(`/agents/${agent.id}`), () => {
-          granted = false
-          return HttpResponse.json(errorBody('validation_failed', 'Plugin grok is not granted to this Agent', { fields: [{ field: 'model.provider', message: 'Plugin grok is not granted to this Agent' }] }), { status: 422 })
+        http.patch(apiUrl(`/agents/${agent.id}`), async ({ request }) => {
+          saved = await request.json()
+          return HttpResponse.json({ ...agent, ...(saved as Schemas['AgentUpdate']) })
         }),
       ],
     })
     const basic = region('Basics')
+    expect(await within(basic).findByText("retired-plugin-provider / old-model, used now, isn't in the model catalog")).toHaveAttribute('role', 'note')
     const picker = await openRunner(user)
-    await openProvider(user, picker, 'grok-cli')
-    await user.click(modelRow(picker, 'grok-cli', 'grok-4'))
+    await chooseModel(user, picker, 'claude-haiku-5-5', { provider: 'anthropic' })
     await user.click(within(picker).getByRole('button', { name: 'Done' }))
-    const before = reads
     await user.click(saveButton())
-    expect(await within(basic).findByText('Plugin grok is not granted to this Agent')).toBeInTheDocument()
-    await waitFor(() => expect(within(basic).getByText('The plugin "Grok subscription" isn\'t granted to this Agent yet. Grant it under "Plugin grants" on this page to choose this provider.')).toHaveAttribute('role', 'note'))
-    expect(reads).toBeGreaterThan(before)
-    const reopened = await openRunner(user)
-    await waitFor(() => expect(modelRow(reopened, 'grok-cli', 'grok-4')).toHaveAttribute('aria-disabled', 'true'))
+    await waitFor(() => expect(saved).toEqual({ model: { provider: 'anthropic', modelId: 'claude-haiku-5-5' } }))
   })
 })

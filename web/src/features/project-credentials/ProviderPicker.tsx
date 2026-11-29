@@ -70,7 +70,6 @@ export function ProviderPicker({ label, entries, accounts, value, open, disabled
         <ProviderAvatar entry={selected} />
         <span className="font-semibold [overflow-wrap:anywhere]">{selected.name}</span>
         {selected.name !== value && <span className="font-mono text-[12px] [overflow-wrap:anywhere]">{value}</span>}
-        {selected.plugin !== null && <PluginBadge name={selected.plugin} />}
         {selected.options.length > 1 && <ToggleGroup aria-label={text.region} value={value} onValueChange={onChange}>
           {selected.options.map(option => <ToggleGroupItem key={option.id} value={option.id}>{option.label}</ToggleGroupItem>)}
         </ToggleGroup>}
@@ -100,7 +99,7 @@ export function ProviderPicker({ label, entries, accounts, value, open, disabled
               const index = visible.indexOf(entry), count = existing(entry), first = entry.options[0].id
               return <div key={entry.key} id={optionId(entry)} role="option" aria-selected={index === active} onMouseDown={event => event.preventDefault()} onMouseEnter={() => setActive(index)} onClick={() => pick(entry)} className="grid cursor-pointer grid-cols-[30px_minmax(0,1fr)] items-center gap-x-2.5 gap-y-1 rounded-ticket px-2 py-2 aria-selected:bg-surface-hover sm:grid-cols-[30px_minmax(0,1fr)_auto]">
                 <ProviderAvatar entry={entry} />
-                <span className="flex min-w-0 flex-wrap items-baseline gap-x-2"><span className="font-semibold [overflow-wrap:anywhere]">{entry.name}</span>{entry.name !== first && <span className="font-mono text-[12px] text-ink-500 [overflow-wrap:anywhere]">{entry.options.length > 1 ? `${first} +${entry.options.length - 1}` : first}</span>}{entry.plugin !== null && <PluginBadge name={entry.plugin} />}</span>
+                <span className="flex min-w-0 flex-wrap items-baseline gap-x-2"><span className="font-semibold [overflow-wrap:anywhere]">{entry.name}</span>{entry.name !== first && <span className="font-mono text-[12px] text-ink-500 [overflow-wrap:anywhere]">{entry.options.length > 1 ? `${first} +${entry.options.length - 1}` : first}</span>}</span>
                 <span className="col-start-2 flex flex-wrap items-center gap-2 sm:col-start-3 sm:justify-end">
                   {count > 0 && <Badge className="border border-hairline bg-surface-subtle text-ink-700">{text.existing(count)}</Badge>}
                   <AuthBadges methods={entry.authMethods} />
@@ -122,11 +121,6 @@ export function AuthBadges({ methods }: { methods: readonly (string | null)[] })
     {methods.includes('oauth') && <Badge tone="success">{text.oauth}</Badge>}
     {methods.includes('api_key') && <Badge tone="info">{text.apiKey}</Badge>}
   </>
-}
-
-// Plugin provider: the plugin that registers it.
-function PluginBadge({ name }: { name: string }) {
-  return <Badge tone="neutral" title={text.plugin(name)} className="max-w-full self-center"><span className="truncate">{text.plugin(name)}</span></Badge>
 }
 
 function ProviderAvatar({ entry }: { entry: ProviderEntry }) {

@@ -1,16 +1,12 @@
 import type { Schemas } from '@/api/client'
 import { t } from '@/i18n'
-import { localizedText } from '@/lib/localized-text'
 
 // The front end's small table of model providers: each entry is grouped by use and holds one provider id, or several region variants of
 // the same provider (switched after selection; the account still stores the concrete id).
 // Display names, search aliases and variant names live in the copy table under credentials.providerPicker.entries. Ids in the API
 // catalog that aren't in this table fall into "其他" (Other)
 // and show the bare id, so providers newly added to the Pi catalog aren't lost; ids in this table but not in the catalog are not shown.
-// Plugin-registered providers (source is plugin)
-// skip this table and form their own "插件提供" (From plugins) group, showing the name the extension gives (untrusted text, shown as is)
-// and the plugin that registers it.
-export const providerGroups = ['vendor', 'domestic', 'gateway', 'cloud', 'inference', 'plugin', 'other'] as const
+export const providerGroups = ['vendor', 'domestic', 'gateway', 'cloud', 'inference', 'other'] as const
 export type ProviderGroup = (typeof providerGroups)[number]
 type EntryKey = keyof typeof t.credentials.providerPicker.entries
 
@@ -65,8 +61,6 @@ export type ProviderEntry = {
   // selection bar.
   options: { id: string; label: string; provider: Schemas['ModelProvider'] }[]
   authMethods: Schemas['ModelAuthMethod'][]
-  // Plugin provider: the display name of the plugin that registers it; null otherwise.
-  plugin: string | null
   // The variants are different regions or plans for the same set of models, so take the largest count rather than adding them up.
   modelCount: number
   search: string
@@ -74,24 +68,16 @@ export type ProviderEntry = {
 
 const copyOf = (key: EntryKey) => t.credentials.providerPicker.entries[key] as { name: string; alias: string; variants?: readonly string[] }
 
-// Display name where only the id is known (account lists etc.): use the display name if it is in the table, otherwise the bare id. A
-// plugin provider uses the name the extension gives (when its catalog entry is passed in).
-export function providerName(id: string, provider?: Schemas['ModelProvider']): string {
-  if (provider?.source === 'plugin') return provider.name || id
+// Display name where only the id is known (account lists etc.): use the display name if it is in the table, otherwise the bare id.
+export function providerName(id: string): string {
   const known = byId.get(id)
   return known ? copyOf(known.key).name : id
 }
 
-// The name of the plugin that registers a plugin provider: the display name from the plugin manifest (in the UI language), or the plugin
-// id if there is none.
-export const pluginName = (provider: Schemas['ModelProvider']) =>
-  provider.pluginDisplayName === null ? provider.pluginId ?? '' : localizedText(provider.pluginDisplayName) || provider.pluginId || ''
-
 // Turn the provider catalog from the API into picker entries: groups in providerGroups order, table order within a group, and unknown ids
 // at the end of "其他" (Other).
 export function providerEntries(providers: Schemas['ModelProvider'][]): ProviderEntry[] {
-  const builtin = providers.filter(provider => provider.source !== 'plugin')
-  const present = new Map(builtin.map(provider => [provider.id, provider]))
+  const present = new Map(providers.map(provider => [provider.id, provider]))
   const entries: ProviderEntry[] = []
   for (const item of providerCatalog) {
     const copy = copyOf(item.key)
@@ -101,21 +87,16 @@ export function providerEntries(providers: Schemas['ModelProvider'][]): Provider
     })
     if (options.length) entries.push(entry(item.key, item.group, copy.name, item.color, !!item.recommended, options, copy.alias))
   }
-  for (const provider of builtin) {
-    if (!byId.has(provider.id)) entries.push(entry(provider.id, 'other', provider.id, unknownColor, false, [{ id: provider.id, label: provider.id, provider }], ''))
-  }
   for (const provider of providers) {
-    if (provider.source !== 'plugin') continue
-    const plugin = pluginName(provider)
-    entries.push(entry(`plugin:${provider.id}`, 'plugin', provider.name || provider.id, unknownColor, false, [{ id: provider.id, label: provider.id, provider }], `${plugin} ${provider.pluginId ?? ''}`, plugin))
+    if (!byId.has(provider.id)) entries.push(entry(provider.id, 'other', provider.id, unknownColor, false, [{ id: provider.id, label: provider.id, provider }], ''))
   }
   return providerGroups.flatMap(group => entries.filter(item => item.group === group))
 }
 
-function entry(key: string, group: ProviderGroup, name: string, color: string, recommended: boolean, options: ProviderEntry['options'], alias: string, plugin: string | null = null): ProviderEntry {
+function entry(key: string, group: ProviderGroup, name: string, color: string, recommended: boolean, options: ProviderEntry['options'], alias: string): ProviderEntry {
   const authMethods = [...new Set(options.flatMap(option => option.provider.authMethods))]
   const modelCount = Math.max(...options.map(option => option.provider.modelCount))
-  return { key, group, name, color, recommended, options, authMethods, plugin, modelCount, search: [name, ...options.map(option => option.id), alias].join(' ').toLowerCase() }
+  return { key, group, name, color, recommended, options, authMethods, modelCount, search: [name, ...options.map(option => option.id), alias].join(' ').toLowerCase() }
 }
 
 // Filter as you type: every word must appear in the display name, an id or the aliases. When not searching, hide entries with no

@@ -5,7 +5,6 @@ import { ScrollRuler } from '@/components/PrecisionRuler'
 import { t } from '@/i18n'
 import { describeError } from '@/lib/errors'
 import { cn } from '@/lib/utils'
-import { pluginName, type Unavailable } from './provider-access'
 import type { Row } from './runner-rows'
 
 type Provider = Schemas['ModelProvider']
@@ -25,8 +24,6 @@ interface ModelListProps {
   // Providers whose models are being read, and those whose models could not be read (with why).
   reading: ReadonlySet<string>
   failures: ReadonlyMap<string, unknown>
-  reasonOf: (provider: Provider) => Unavailable | null
-  blocked: (provider: Provider) => boolean
   onToggle: (providerId: string) => void
   onChoose: (provider: Provider, model: Model) => void
   onRail: () => void
@@ -56,8 +53,6 @@ export function ModelList(props: ModelListProps) {
     loading,
     reading,
     failures,
-    reasonOf,
-    blocked,
     onToggle,
     onChoose,
     onRail,
@@ -138,7 +133,7 @@ export function ModelList(props: ModelListProps) {
       event.preventDefault()
       if (!current) return
       if (current.kind === 'provider') onToggle(current.provider.id)
-      else if (!blocked(current.provider)) onChoose(current.provider, current.model)
+      else onChoose(current.provider, current.model)
     } else if (event.key === 'ArrowRight' && atEnd) {
       event.preventDefault()
       if (current?.kind === 'provider' && !current.expanded && !query) onToggle(current.provider.id)
@@ -166,7 +161,7 @@ export function ModelList(props: ModelListProps) {
   }
 
   const modelRow = (row: Extract<Row, { kind: 'model' }>) => {
-    const isChosen = row.key === chosen, isActive = row.key === active, locked = blocked(row.provider)
+    const isChosen = row.key === chosen, isActive = row.key === active
     const figure = contextFigure(row.model.contextWindow)
     return (
       <li
@@ -175,12 +170,11 @@ export function ModelList(props: ModelListProps) {
         role="treeitem"
         aria-level={row.grouped ? 2 : 1}
         aria-selected={isChosen}
-        aria-disabled={locked || undefined}
         aria-label={t.config.basic.modelOption(row.model.name, row.model.id)}
         title={t.config.basic.modelOption(row.model.name, row.model.id)}
         onMouseMove={() => !isActive && onActive(row.key)}
         onMouseDown={(event) => event.preventDefault()}
-        onClick={() => !locked && onChoose(row.provider, row.model)}
+        onClick={() => onChoose(row.provider, row.model)}
         className={cn(
           'relative flex min-h-8 cursor-pointer items-center gap-2 rounded-ticket py-1.5 pr-2.5 text-[13px] transition-colors',
           row.grouped ? 'pl-6' : 'pl-2.5',
@@ -191,8 +185,7 @@ export function ModelList(props: ModelListProps) {
               'group-focus-within/list:bg-surface-hover',
               isChosen && 'group-focus-within/list:bg-surface-active',
             ),
-          !locked && !isChosen && 'hover:bg-surface-hover',
-          locked && 'cursor-not-allowed opacity-45',
+          !isChosen && 'hover:bg-surface-hover',
         )}
       >
         <span className="flex min-w-0 flex-1 items-baseline gap-2">
@@ -261,7 +254,6 @@ export function ModelList(props: ModelListProps) {
             }
             if (!block.header) return block.models.map(modelRow)
             const { provider, expanded, key, matched } = block.header
-            const reason = reasonOf(provider), locked = blocked(provider)
             return (
               <li
                 key={key}
@@ -270,7 +262,7 @@ export function ModelList(props: ModelListProps) {
                 role="treeitem"
                 aria-level={1}
                 aria-expanded={expanded}
-                aria-label={[provider.id, provider.source === 'plugin' ? [provider.name, pluginName(provider)].filter(Boolean).join(' · ') : null, reason ? t.config.basic.pluginUnavailable[reason] : null].filter(Boolean).join(', ')}
+                aria-label={provider.id}
                 aria-selected={false}
                 className={cn(blockIndex > 0 && 'mt-0.5')}
               >
@@ -281,14 +273,11 @@ export function ModelList(props: ModelListProps) {
                   className={cn(
                     'sticky top-0 z-[1] flex min-h-8 cursor-pointer items-center gap-1.5 rounded-ticket bg-surface-elevated px-2 py-1 text-[12.5px] transition-colors',
                     active === key ? 'group-focus-within/list:bg-surface-hover' : 'hover:bg-surface-hover',
-                    locked && 'opacity-60',
                   )}
                 >
                   <ChevronRightIcon aria-hidden="true" className={cn('size-3.5 shrink-0 text-ink-500 transition-transform motion-reduce:transition-none', expanded && 'rotate-90')} />
                   <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
                     <span className="font-mono text-[12.5px] font-semibold text-ink">{provider.id}</span>
-                    {provider.source === 'plugin' && <span className="min-w-0 truncate text-[11.5px] font-medium text-ink-700">{[provider.name, pluginName(provider)].filter(Boolean).join(' · ')}</span>}
-                    {reason && <span className={cn('text-[11.5px] font-medium', locked ? 'text-red-text' : 'text-ink-500')}>{t.config.basic.pluginUnavailable[reason]}</span>}
                   </span>
                   <span className="shrink-0 rounded-stamp bg-surface-subtle px-1.5 py-0.5 font-mono text-[10.5px] leading-none font-normal text-ink-500">
                     {matched === null ? copy.modelCount(provider.modelCount) : copy.matchCount(matched, provider.modelCount)}

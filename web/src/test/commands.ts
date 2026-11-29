@@ -22,8 +22,6 @@ export function platformCommands(overrides: Partial<Record<string, Partial<Comma
     source: 'platform',
     piSource: '',
     description: { 'zh-CN': zh, 'en-US': en },
-    pluginId: null,
-    pluginDisplayName: null,
     usage,
     available: true,
     unavailableReason: null,
@@ -33,7 +31,7 @@ export function platformCommands(overrides: Partial<Record<string, Partial<Comma
 
 // Pi commands (extension commands, prompt templates, skills): no usage, always available; the description is the extension's original text.
 export function piCommand(name: string, overrides: Partial<Command> = {}): Command {
-  return { name, source: 'pi', piSource: 'extension', description: null, pluginId: null, pluginDisplayName: null, usage: null, available: true, unavailableReason: null, ...overrides }
+  return { name, source: 'pi', piSource: 'extension', description: null, usage: null, available: true, unavailableReason: null, ...overrides }
 }
 
 // Command list (contract AgentCommandList): by default a Pi Agent whose Pi has never started, with only platform commands.

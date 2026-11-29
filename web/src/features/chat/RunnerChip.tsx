@@ -6,7 +6,6 @@ import type { Schemas } from '@/api/client'
 import { keys, useAllModels, useModelProviders, useModels, useModelsOf, useRuntimes, useUpdateAgent } from '@/api/queries'
 import { ErrorAlert } from '@/components/ErrorAlert'
 import { ModelList } from '@/components/runner-picker/ModelList'
-import { blocks, unavailableOf } from '@/components/runner-picker/provider-access'
 import { RunnerSetup } from '@/components/runner-picker/RunnerSetup'
 import { RuntimeMark } from '@/components/runner-picker/RuntimeMark'
 import { buildRows, modelKey, orderProviders } from '@/components/runner-picker/runner-rows'
@@ -136,12 +135,9 @@ export const RunnerChip = memo(function RunnerChip({ agent }: { agent: Schemas['
   const activeRuntimeId = browsedRuntime ?? runtime?.id ?? agent.runtime
   const activeRuntimeDef = lookup.get(activeRuntimeId) ?? runtime
   const providers = catalog.data?.providers ?? []
-  const reasonOf = (provider: Schemas['ModelProvider']) => unavailableOf(provider, agent.id)
-  const blocked = (provider: Schemas['ModelProvider']) => blocks(reasonOf(provider))
   const ownProviders = orderProviders(
     providers.filter((provider) => provider.runtime === activeRuntimeId),
     ref.provider,
-    blocked,
   )
   const grouped = ownProviders.length > 1
   const all = useAllModels(openMenu === 'model' && grouped)
@@ -161,8 +157,7 @@ export const RunnerChip = memo(function RunnerChip({ agent }: { agent: Schemas['
   wanted.forEach((id, index) => modelMap.set(id, reads[index]?.data?.models ?? modelMap.get(id)))
   const reading = new Set([...(grouped && all.isLoading ? ownProviders.map((provider) => provider.id) : []), ...wanted.filter((_, index) => reads[index]?.isLoading)])
   const failures = new Map(wanted.flatMap((id, index) => (reads[index]?.isError && !modelMap.get(id) ? [[id, reads[index].error] as const] : [])))
-  const usableNow = (provider: Schemas['ModelProvider']) => provider.usable === true && !blocked(provider)
-  const { rows, hidden } = buildRows({ providers: ownProviders, models: modelMap, expanded, grouped, query, limit: MODEL_LIMIT, usableNow })
+  const { rows, hidden } = buildRows({ providers: ownProviders, models: modelMap, expanded, grouped, query, limit: MODEL_LIMIT })
   const pickable = rows.filter((row) => row.kind !== 'section')
   const chosenKey = modelKey(ref.provider, ref.modelId)
   const activeModelKey = pickable.some((row) => row.key === activeRow) ? activeRow : (pickable.find((row) => row.key === chosenKey)?.key ?? pickable[0]?.key ?? null)
@@ -416,8 +411,6 @@ export const RunnerChip = memo(function RunnerChip({ agent }: { agent: Schemas['
               loading={catalog.isLoading || (ownProviders.length > 0 && reading.size > 0 && rows.length === 0)}
               reading={reading}
               failures={failures}
-              reasonOf={reasonOf}
-              blocked={blocked}
               onToggle={toggleProvider}
               onChoose={chooseModel}
               onRail={() => setMenu('harness')}

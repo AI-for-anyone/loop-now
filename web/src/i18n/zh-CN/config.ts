@@ -23,19 +23,6 @@ export const config = {
     changeRunner: '更换',
     done: '完成',
     modelCount: (count: number) => `${count} 个模型`,
-    // Short reason on a plugin provider's row in the runner picker; plugins_disabled doesn't block saving, it only warns.
-    pluginUnavailable: {
-      create: '创建后授权插件再选择',
-      plugin_not_enabled: '项目未启用该插件',
-      agent_not_granted: '插件未授权给这个 Agent',
-      plugins_disabled: '插件已全部停用',
-    },
-    // Note below the runner picker when the chosen provider is a plugin provider that can't be used right now.
-    pluginUnavailableNote: {
-      plugin_not_enabled: (plugin: string) => `项目还没有启用插件「${plugin}」。在项目的插件页启用它、再在本页的“插件权限”一节授权给这个 Agent 后才能选。`,
-      agent_not_granted: (plugin: string) => `插件「${plugin}」还没有授权给这个 Agent。在本页的“插件权限”一节授权后才能选。`,
-      plugins_disabled: '全局设置里已停用全部插件：可以保存，但 Agent 启动时会失败。',
-    },
     modelOption: (name: string, id: string) => (name === id ? id : `${name}（${id}）`),
     catalogUnavailable: '无法获取模型目录，暂时不能修改模型。',
     catalogReason: (reason: string) => `原因：${reason}`,
@@ -93,8 +80,6 @@ export const config = {
   modelLogin: {
     loading: '正在查询模型账号与登录状态…',
     unsupported: '当前提供方暂未开放控制台认证。',
-    // 409 plugin_not_enabled when starting a login: the plugin isn't granted to this Agent.
-    notGranted: (plugin: string) => `插件「${plugin}」还没有授权给这个 Agent，本次没有发起登录。在本页的“插件权限”一节授权后再登录。`,
     setKey: '录入 API Key',
     replaceKey: '替换 API Key',
     keyRequired: '请填写 API Key',
@@ -109,8 +94,6 @@ export const config = {
       server_restarted: '服务重启中断了本次登录，请重新发起。',
       invalid_authorization_url: '授权地址无效，本次登录未完成。',
       helper_unavailable: '认证组件暂时不可用，请稍后重试。',
-      extension_load_failed: '插件的扩展加载失败，或者没有注册这个提供方的登录，本次登录未完成。',
-      plugin_unavailable: '插件已卸载或停用，本次登录未完成。',
     },
     login: '登录 Codex',
     relogin: '重新登录',

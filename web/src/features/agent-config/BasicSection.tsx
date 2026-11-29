@@ -9,7 +9,6 @@ import { ErrorAlert, FieldError } from '@/components/ErrorAlert'
 import { IdField } from '@/components/IdField'
 import { RunnerPicker } from '@/components/runner-picker/RunnerPicker'
 import { RuntimeMark } from '@/components/runner-picker/RuntimeMark'
-import { unavailableNote } from '@/components/runner-picker/provider-access'
 import { CodexServiceTierPicker } from '@/components/CodexServiceTierPicker'
 import type { Schemas } from '@/api/client'
 import { invalidateModelCatalog, useModelProviders, useModels, useUpdateAgent } from '@/api/queries'
@@ -100,7 +99,6 @@ export function BasicSection({ agent, busy }: { agent: Schemas['Agent']; busy: b
           : null
   const speedSummary = model?.provider === 'openai-codex' ? t.config.basic.serviceTier.levels[serviceTier ?? 'default'] : null
 
-  const providerNote = currentProvider ? unavailableNote(currentProvider, agent.id) : null
   const notInCatalog = Boolean(model && providers.data && (!currentProvider || (providerModels.data !== undefined && !chosenModel)))
   const catalogError = providers.isError ? providers.error : providerModels.isError ? providerModels.error : null
 
@@ -121,8 +119,7 @@ export function BasicSection({ agent, busy }: { agent: Schemas['Agent']; busy: b
     if (tierChanged) body.serviceTier = serviceTier
     if (Object.keys(body).length === 0) return
     const saved = await update.mutateAsync(body).catch((error: unknown) => {
-      // The plugin provider can't be chosen (not enabled in the project, not granted, etc.): the flags in the catalog may be stale,
-      // so refetch it to show the reason.
+      // The chosen provider was rejected: the cached catalog may be stale, so refetch it.
       if (fieldMessages(error, (field) => field === 'model.provider')) void invalidateModelCatalog(client)
       return null
     })
@@ -230,11 +227,6 @@ export function BasicSection({ agent, busy }: { agent: Schemas['Agent']; busy: b
           </PopoverPrimitive.Portal>
         </PopoverPrimitive.Root>
 
-        {!pickerOpen && providerNote && (
-          <p role="note" className="text-[12.5px] font-medium text-ink-700">
-            {providerNote}
-          </p>
-        )}
         {!pickerOpen && notInCatalog && model && (
           <p role="note" className="text-[12.5px] font-medium text-ink-700">
             {t.runtime.picker.notInCatalog(`${model.provider} / ${model.modelId}`)}

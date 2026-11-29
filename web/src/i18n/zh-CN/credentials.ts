@@ -30,15 +30,6 @@ export const credentials = {
   },
   // Agent config page: where the model and CLI accounts come from.
   agentSelection: {
-    // For a plugin provider that declares state paths, with "用本机的登录状态" (Use local logins) on, the
-    // server explains that this item actually uses that extension's own login on this machine.
-    localLogin: {
-      active: "已开启“用本机的登录状态”：这里用的是本机该扩展自己的登录，不是所选的项目账号。",
-      // In the platform Agent's own model credentials: what is used isn't the account this Agent logged in with.
-      activeOwn: "已开启“用本机的登录状态”：这里用的是本机该扩展自己的登录，不是这个 Agent 的登录。",
-      missing: "已开启“用本机的登录状态”，但本机没有该扩展的登录，Agent 启动会失败。关闭这个开关，或在本机登录后再试。",
-      settings: "去本机模式设置",
-    },
     title: "模型账号凭证",
     intro: "模型账号由项目维护。这里选择取用来源；同一提供方更换模型不需要重新登录。",
     modelOutOfSync: "基本配置与账号来源版本尚未同步，正在核对最新配置；草稿保留，暂不能保存。",
@@ -226,9 +217,7 @@ export const credentials = {
     oauth: "登录",
     apiKey: "API 密钥",
     login: (name: string) => `登录 ${name}`,
-    groups: { vendor: "模型厂商", domestic: "国内厂商", gateway: "聚合与网关", cloud: "云平台", inference: "推理平台", plugin: "插件提供", other: "其他" },
-    // Provider registered by a plugin's Pi extension: shows which plugin.
-    plugin: (name: string) => `插件 · ${name}`,
+    groups: { vendor: "模型厂商", domestic: "国内厂商", gateway: "聚合与网关", cloud: "云平台", inference: "推理平台", other: "其他" },
     entries: {
       codex: { name: "OpenAI Codex", alias: "codex chatgpt" },
       anthropic: { name: "Anthropic", alias: "claude" },
@@ -265,8 +254,7 @@ export const credentials = {
       typesafe: { name: "typesafe", alias: "" },
     },
   },
-  // Login for a project model account: Codex, or a provider with OAuth registered by a plugin.
-  // Plugin providers may also use a device code, or ask you questions partway through the login.
+  // Login for a project model account (Codex).
   projectLogin: {
     nameLabel: (provider: string) => `新 ${provider} 账号名称`,
     nameLocked: "已有一项新建登录正在进行，本次账号名称已锁定。",
@@ -278,28 +266,6 @@ export const credentials = {
     newAccountLabel: "本次新建账号：",
     urlRejectedNoOpen: "授权地址未通过安全校验，未打开未知地址，也不会自动重新发起登录。",
     reread: "重新读取登录状态",
-    continueOrCancel: "请按下方的提示继续本次登录，或「取消登录」。",
-    // Authorization page of a plugin provider: shows the host that will be opened.
-    openHost: (host: string) => `打开授权页（${host}）`,
-    device: {
-      intro: (host: string) => `打开 ${host}，输入下面的代码完成登录。`,
-      code: "代码",
-      open: (host: string) => `打开 ${host}`,
-      expires: (time: string) => `代码有效期至 ${time}`,
-      urlRejected: "输入代码的地址未通过安全校验，没有给出链接。",
-    },
-    prompt: {
-      title: "登录需要你回答",
-      detail: "回答下面的问题后，登录继续。",
-      // manual_code: paste by hand when the browser callback can't get through;
-      // this sentence is used when the extension gives no instructions.
-      manualDefault: "浏览器回调到不了时，把浏览器地址栏里的回调地址，或页面上显示的授权码粘贴到这里。",
-      textDefault: "回答",
-      required: "请填写回答",
-      choose: "请选择一项",
-      submit: "提交",
-      submitting: "正在提交…",
-    },
   },
   // Descriptions of account status and of the result of picking an account.
   accountCopy: {

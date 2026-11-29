@@ -93,6 +93,7 @@ describe('Sub-tab navigation and deep links', () => {
     await user.click(within(tablist).getByRole('tab', { name: 'Tools & Access' }))
     expect(router.state.location.search).toBe('?tab=tools')
     expect(tabPanel('tools')).not.toHaveClass('hidden')
+    expect(within(tabPanel('tools')).queryByRole('region', { name: 'Plugin grants' })).toBeNull()
 
     await user.click(within(tablist).getByRole('tab', { name: 'Danger' }))
     expect(router.state.location.search).toBe('?tab=danger')

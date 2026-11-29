@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Schemas } from '@/api/client'
 import { modelAuthKey } from '@/api/model-auth'
 import { apiUrl, errorBody, makeAgent } from '@/test/api'
-import { pluginProvider, providers, renderConfig } from '@/test/config'
+import { providers, renderConfig } from '@/test/config'
 import { codexProvider, makeModelAccount, makeModelLogin } from '@/test/model-auth'
 import { renderWithQuery } from '@/test/render'
 import { server } from '@/test/server'
@@ -129,9 +129,10 @@ describe('Authenticating through the official provider API', () => {
     await user.click(within(area()).getByRole('button', { name: 'Replace API key' })); expect(screen.getByLabelText('API Key')).toHaveValue('')
   })
 
-  it('an Agent outside any project using a plugin provider without OAuth login: says console login is not available yet and shows no login button', async () => {
-    const agent = makeAgent({ scope: 'platform', projectId: null, model: { provider: 'grok-cli', modelId: 'grok-4' }, modelCredential: null })
-    await renderConfig({ agent, handlers: [http.get(apiUrl('/model-providers'), () => HttpResponse.json({ ...providers, providers: [...providers.providers, pluginProvider('grok-cli', { authMethods: [] })] }))] })
+  it('an Agent outside any project using a provider without console auth methods: says console login is not available yet and shows no login button', async () => {
+    const agent = makeAgent({ scope: 'platform', projectId: null, model: { provider: 'custom-provider', modelId: 'custom-1' }, modelCredential: null })
+    const custom: Schemas['ModelProvider'] = { id: 'custom-provider', name: 'Custom', source: 'config', runtime: 'pi', usable: null, apiKeyEnvVars: [], modelCount: 1, authMethods: [] }
+    await renderConfig({ agent, handlers: [http.get(apiUrl('/model-providers'), () => HttpResponse.json({ ...providers, providers: [...providers.providers, custom] }))] })
     expect(await within(area()).findByText('Console login isn\'t available for this provider yet.')).toBeInTheDocument()
     expect(within(area()).queryByRole('button', { name: /log ?in/i })).toBeNull()
   })

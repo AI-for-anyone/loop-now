@@ -27,8 +27,8 @@ function setup(init: Parameters<typeof textGenerationBackend>[0] = {}) {
         piVersion: '1.4.0',
         catalogGeneratedAt: null,
         providers: [
-          { id: 'anthropic', name: null, source: 'builtin', runtime: 'pi', pluginId: null, pluginDisplayName: null, unavailableReason: null, usable: null, apiKeyEnvVars: [], modelCount: 1, authMethods: ['api_key'] },
-          { id: 'claude-code', name: null, source: 'local_cli', runtime: 'claude-code', pluginId: null, pluginDisplayName: null, unavailableReason: null, usable: null, apiKeyEnvVars: [], modelCount: 2, authMethods: [] },
+          { id: 'anthropic', name: null, source: 'builtin', runtime: 'pi', usable: null, apiKeyEnvVars: [], modelCount: 1, authMethods: ['api_key'] },
+          { id: 'claude-code', name: null, source: 'local_cli', runtime: 'claude-code', usable: null, apiKeyEnvVars: [], modelCount: 2, authMethods: [] },
         ],
       }),
     ),

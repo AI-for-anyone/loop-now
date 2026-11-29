@@ -38,31 +38,6 @@ describe('Project accounts, formal HTTP fixture', () => {
     expect(JSON.stringify(client.getMutationCache().getAll().map(item => item.state))).not.toContain('fixture-secret')
   })
 
-  it.each([
-    ['active', 'note', '"Use local logins" is on: this uses the extension\'s own login on this computer, not the project account chosen here.'],
-    ['missing', 'alert', '"Use local logins" is on, but this computer has no login for the extension, so the Agent will fail to start. Turn the switch off, or log in on this computer, and try again.'],
-  ] as const)('a plugin provider with "Use local logins" on (localLogin=%s): the account choice explains it', async (localLogin, role, message) => {
-    const agent = makeAgent({ model: { provider: 'grok-cli', modelId: 'grok-4' } })
-    const data = emptySelections(agent)
-    const account = projectAccount({ provider: 'grok-cli', authMethod: 'oauth', status: 'logged_in' })
-    data.selections[0] = { purpose: 'model', provider: 'grok-cli', cli: null, mode: 'automatic', selectedAccountId: null, resolvedAccountId: account.id, resolvedVersionId: account.currentVersionId, status: 'resolved', candidates: [account], localLogin }
-    await renderConfig({ agent, handlers: [http.get(apiUrl(`/agents/${agent.id}/credential-selections`), () => HttpResponse.json(data))] })
-    const area = screen.getByRole('region', { name: 'Model account credential' })
-    const hint = await within(area).findByText(message)
-    expect(hint.closest(`[role="${role}"]`)).not.toBeNull()
-    const link = within(area).queryByRole('link', { name: 'Open local mode settings' })
-    if (localLogin === 'missing') expect(link).toHaveAttribute('href', '/settings/workspace#local-mode')
-    else expect(link).toBeNull()
-  })
-
-  it('without "Use local logins" (no localLogin) there is no explanation', async () => {
-    const agent = makeAgent()
-    await renderConfig({ agent })
-    const area = screen.getByRole('region', { name: 'Model account credential' })
-    await within(area).findByText(/project account|[Aa]utomatic/)
-    expect(within(area).queryByText(/Use local logins/)).toBeNull()
-  })
-
   it('the migration barrier is shown from the server mode; null writes only the current provider, and switching to B does not falsely report automatic', async () => {
     const agent = makeAgent(), writes: unknown[] = []
     let latestAgent = agent

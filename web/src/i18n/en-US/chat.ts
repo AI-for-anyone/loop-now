@@ -107,7 +107,6 @@ export const chat = {
       reasons: { runtime_unsupported: "This Agent's runtime doesn't support this command", session_none: 'No session yet. Send a message first', session_missing: "The session can't be found. Run /new or /resume first" },
     },
     source: { extension: 'Extension command', prompt: 'Prompt template', skill: 'Skill' } as Record<string, string>,
-    plugin: (name: string) => `Plugin · ${name}`,
     keys: '↑↓ to choose · Enter or Tab to fill in · Esc to close',
     platform: 'Platform command',
     noReply: 'Command completed',

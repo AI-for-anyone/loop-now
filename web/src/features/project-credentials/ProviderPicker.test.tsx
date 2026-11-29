@@ -12,11 +12,10 @@ import { enUS } from '@/i18n/en-US'
 import { zhCN } from '@/i18n/zh-CN'
 import { ProjectAccounts } from './ProjectAccounts'
 import { providerCatalog } from './provider-catalog'
-import { pluginProvider } from '@/test/config'
 
 // Project settings › Model accounts: adding an account uses a search panel to choose
 // the provider, and each row of the account list shows the same provider name.
-const provider = (id: string, modelCount: number, authMethods: Schemas['ModelAuthMethod'][] = ['api_key']): Schemas['ModelProvider'] => ({ id, name: null, pluginId: null, pluginDisplayName: null, unavailableReason: null, usable: null, source: 'builtin', runtime: 'pi', apiKeyEnvVars: [], modelCount, authMethods })
+const provider = (id: string, modelCount: number, authMethods: Schemas['ModelAuthMethod'][] = ['api_key']): Schemas['ModelProvider'] => ({ id, name: null, usable: null, source: 'builtin', runtime: 'pi', apiKeyEnvVars: [], modelCount, authMethods })
 const catalog: Schemas['ModelProvider'][] = [
   provider('anthropic', 17), provider('deepseek', 2), provider('moonshotai', 4), provider('moonshotai-cn', 4), provider('no-login', 5, []),
   provider('openai-codex', 7, ['oauth']), provider('openrouter', 401), provider('typesafe', 0), provider('zai', 7), provider('zai-coding-cn', 4), provider('zz-new', 3),
@@ -42,23 +41,6 @@ const names = (scope: HTMLElement, role: 'option' | 'button') => within(scope).g
 const option = (name: string) => screen.getByRole('option', { name: new RegExp(`^${name}`) })
 
 describe('Model provider picker', () => {
-  it('providers registered by plugins form their own "From plugins" group: shows the extension name, id and plugin, can be searched by plugin name, and still names the plugin once chosen', async () => {
-    const { user } = start([], [...catalog, pluginProvider('grok-cli'), pluginProvider('plain-plugin', { name: null, pluginDisplayName: null, pluginId: 'plain' })])
-    await user.click(screen.getByRole('button', { name: 'Add model account · provider' }))
-    const group = await screen.findByRole('group', { name: 'From plugins' })
-    expect(names(group, 'option')).toEqual(['Grok CLI', 'plain-plugin'])
-    expect(option('Grok CLI')).toHaveTextContent(/Grok CLIgrok-cliPlugin · Grok subscriptionLogin2 models$/)
-    expect(option('plain-plugin')).toHaveTextContent(/Plugin · plain/)
-    expect(within(screen.getByRole('group', { name: 'Other' })).queryByRole('option', { name: /grok/ })).toBeNull()
-    await user.type(screen.getByRole('searchbox', { name: 'Search providers' }), 'subscription')
-    expect(screen.getAllByRole('option').map(item => item.querySelector('.font-semibold')?.textContent)).toEqual(['Grok CLI'])
-    await user.click(option('Grok CLI'))
-    const chosen = screen.getByRole('group', { name: 'Add model account · provider' })
-    expect(chosen).toHaveTextContent('Grok CLI')
-    expect(chosen).toHaveTextContent('grok-cli')
-    expect(chosen).toHaveTextContent('Plugin · Grok subscription')
-  })
-
   it('opening the panel focuses the search box; common providers are at the top with those that have accounts first; the list is grouped by purpose, and providers without models or that cannot be entered are hidden', async () => {
     const { user } = start()
     await user.click(screen.getByRole('button', { name: 'Add model account · provider' }))

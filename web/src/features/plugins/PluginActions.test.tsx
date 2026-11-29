@@ -34,7 +34,7 @@ const webhook = makeDetail(
 )
 
 function setup(initial: Parameters<typeof fakePlugins>[0] = {}, agent = makeAgent()) {
-  const fake = fakePlugins({ details: [webhook], projects: { [defaultProject.id]: { webhook: makeProjectPlugin({ enabled: true }) } }, agents: { [agent.id]: [{ pluginId: 'webhook', displayName: 'Webhook notifications', available: true, granted: true, accountIds: [], accountKinds: [] }] }, ...initial })
+  const fake = fakePlugins({ details: [webhook], projects: { [defaultProject.id]: { webhook: makeProjectPlugin({ enabled: true }) } }, ...initial })
   server.use(...fake.handlers, ...baseHandlers([agent]))
   return { fake, agent }
 }
@@ -111,13 +111,12 @@ describe('Plugin action buttons', () => {
     expect(await screen.findByText('Done')).toBeInTheDocument()
   })
 
-  it('Agent actions sit in the plugin row of the Agent config page (once expanded) with this Agent as where', async () => {
+  it('Agent actions appear on the Agent config page for plugins enabled in the project, with this Agent as where', async () => {
     const user = userEvent.setup()
     const { fake, agent } = setup()
     renderRoutes(routes, defaultAgentPath(agent.id, 'config'))
-    const section = await screen.findByRole('region', { name: 'Plugin grants' })
-    await user.click(await within(section).findByRole('button', { name: /Webhook notifications/ }))
-    await user.click(await within(section).findByRole('button', { name: 'Send it one' }))
+    const group = await screen.findByRole('group', { name: 'Actions from plugin Webhook notifications' })
+    await user.click(within(group).getByRole('button', { name: 'Send it one' }))
     await user.click(within(await screen.findByRole('dialog', { name: 'Send it one' })).getByRole('button', { name: 'Run' }))
     await waitFor(() => expect(fake.writes().at(-1)?.body).toEqual({ where: { agentId: agent.id }, input: {} }))
   })

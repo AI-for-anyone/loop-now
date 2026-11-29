@@ -12,7 +12,6 @@ export const SECTION_KEYS = [
   'local-dirs',
   'skills',
   'clis',
-  'plugins',
   'danger',
 ] as const
 export type SectionKey = (typeof SECTION_KEYS)[number]
@@ -24,7 +23,7 @@ export const tabPanelId = (tab: ConfigTab) => `config-panel-${tab}`
 export const TAB_SECTIONS: Record<ConfigTab, readonly SectionKey[]> = {
   general: ['basic', 'model-credential', 'permissions'],
   workspace: ['prompt', 'work', 'local-dirs'],
-  tools: ['skills', 'clis', 'plugins'],
+  tools: ['skills', 'clis'],
   danger: ['danger'],
 }
 
@@ -37,7 +36,6 @@ export const SECTION_TAB: Record<SectionKey, ConfigTab> = {
   'local-dirs': 'workspace',
   skills: 'tools',
   clis: 'tools',
-  plugins: 'tools',
   danger: 'danger',
 }
 

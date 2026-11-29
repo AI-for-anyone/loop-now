@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import type { Schemas } from '@/api/client'
 import { apiUrl } from '@/test/api'
-import { chooseModel, chooseRunner, modelOptions, modelSearch, openProvider, runnerTab } from '@/test/model-picker'
+import { chooseModel, chooseRunner, modelOptions, modelSearch, runnerTab } from '@/test/model-picker'
 import { renderWithQuery } from '@/test/render'
 import { acpCommand, acpCommandDefinition, acpCommandStatus, acpDefaultModel, acpRuntimeId, codexStatus, runtimeDefinitions, runtimeList, withCodex } from '@/test/runtimes'
 import { server } from '@/test/server'
@@ -18,14 +18,13 @@ type Provider = Schemas['ModelProvider']
 type Model = Schemas['Model']
 
 const model = (id: string, name: string, levels: Schemas['ThinkingLevel'][] = ['minimal', 'low', 'medium', 'high']): Model => ({ id, name, reasoning: levels.length > 0, thinkingLevels: levels, defaultThinkingLevel: levels.length ? 'medium' : undefined, contextWindow: 200000, maxTokens: 64000, input: ['text'] })
-const provider = (id: string, overrides: Partial<Provider> = {}): Provider => ({ id, name: null, source: 'builtin', runtime: 'pi', pluginId: null, pluginDisplayName: null, unavailableReason: null, usable: null, apiKeyEnvVars: [], modelCount: 2, authMethods: ['api_key'], ...overrides })
+const provider = (id: string, overrides: Partial<Provider> = {}): Provider => ({ id, name: null, source: 'builtin', runtime: 'pi', usable: null, apiKeyEnvVars: [], modelCount: 2, authMethods: ['api_key'], ...overrides })
 const claudeLevels: Schemas['ThinkingLevel'][] = ['low', 'medium', 'high', 'xhigh', 'max']
 
 const catalog: Record<string, Model[]> = {
   'claude-code': [model('opus', 'Claude Opus (latest)', claudeLevels), model('haiku', 'Claude Haiku (latest)', claudeLevels)],
   anthropic: [model('claude-sonnet-4-5', 'Claude Sonnet 4.5'), model('claude-haiku-4-5', 'Claude Haiku 4.5')],
   openrouter: [model('openai/gpt-5', 'OpenAI: GPT-5'), model('anthropic/claude-sonnet-4.5', 'Anthropic: Claude Sonnet 4.5')],
-  'grok-cli': [model('grok-4', 'Grok 4')],
 }
 
 // The catalog as the server gives it: usable when asked for an Agent or a new Agent (anthropic has a key), models with include=models.
@@ -37,7 +36,7 @@ function useCatalog(statuses: Schemas['RuntimeList'] = runtimeList(), extra: Pro
       const query = new URL(request.url).searchParams
       asked.push(query)
       const forSomeone = query.has('agentId') || query.has('projectId') || query.has('scope')
-      const list = [provider('anthropic'), provider('grok-cli', { source: 'plugin', name: 'Grok CLI', pluginId: 'grok', pluginDisplayName: { 'en-US': 'Grok', 'zh-CN': 'Grok' }, authMethods: ['oauth'], modelCount: 1 }), provider('openrouter'), provider('claude-code', { source: 'local_cli', runtime: 'claude-code', authMethods: [] }), ...extra].map((p) => ({
+      const list = [provider('anthropic'), provider('openrouter'), provider('claude-code', { source: 'local_cli', runtime: 'claude-code', authMethods: [] }), ...extra].map((p) => ({
         ...p,
         usable: forSomeone ? p.id === 'anthropic' || p.id === 'claude-code' : null,
         ...(query.get('include') === 'models' ? { models: catalog[p.id] } : {}),
@@ -171,10 +170,10 @@ describe('runner picker', () => {
     const tree = await screen.findByRole('tree')
     await within(tree).findByText('Ready to use')
     const providers = within(tree).getAllByRole('treeitem').filter((row) => row.hasAttribute('aria-expanded'))
-    expect(providers.map((row) => row.getAttribute('aria-label')?.split(',')[0])).toEqual(['anthropic', 'openrouter', 'grok-cli'])
+    expect(providers.map((row) => row.getAttribute('aria-label')?.split(',')[0])).toEqual(['anthropic', 'openrouter'])
     expect(within(tree).getByText('Needs an account or key first')).toBeInTheDocument()
     // The provider in use is open; the others are closed until opened.
-    expect(providers.map((row) => row.getAttribute('aria-expanded'))).toEqual(['false', 'true', 'false'])
+    expect(providers.map((row) => row.getAttribute('aria-expanded'))).toEqual(['false', 'true'])
     expect(asked.some((query) => query.get('agentId') === 'agent-1')).toBe(true)
   })
 
@@ -186,16 +185,6 @@ describe('runner picker', () => {
     unmount()
     renderWithQuery(<Picker newIn="platform" />)
     await vi.waitFor(() => expect(asked.some((query) => query.get('scope') === 'platform')).toBe(true))
-  })
-
-  it('a plugin provider cannot be chosen while creating an Agent', async () => {
-    useCatalog()
-    const user = userEvent.setup()
-    renderWithQuery(<Picker initial={{ provider: 'anthropic', modelId: 'claude-sonnet-4-5' }} />)
-    await openProvider(user, document.body, 'grok-cli')
-    expect(screen.getByRole('treeitem', { name: 'grok-cli, Grok CLI · Grok, grant the plugin after creating, then choose' })).toBeInTheDocument()
-    await user.click(await screen.findByRole('treeitem', { name: /grok-4/ }))
-    expect(shown()).toBe('anthropic/claude-sonnet-4-5 default')
   })
 
   it('a search looks through every provider of Pi at once', async () => {

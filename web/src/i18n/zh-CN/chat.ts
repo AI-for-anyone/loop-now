@@ -121,7 +121,6 @@ export const chat = {
       reasons: { runtime_unsupported: '这个 Agent 的运行时不支持这条命令', session_none: '还没有会话，先发一条消息', session_missing: '会话找不到了，先 /new 或 /resume' },
     },
     source: { extension: '扩展命令', prompt: '提示模板', skill: '技能' } as Record<string, string>,
-    plugin: (name: string) => `插件 · ${name}`,
     keys: '↑↓ 选择 · Enter 或 Tab 补全 · Esc 关闭',
     platform: '平台命令',
     noReply: '命令已执行',

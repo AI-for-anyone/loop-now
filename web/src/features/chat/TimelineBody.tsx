@@ -13,20 +13,6 @@ const DOT: Record<StepTone, string> = {
   hot: 'bg-pink-text',
 }
 
-// Jump to that question in the conversation (messages sent to you carry data-console-message-id); do nothing when the question isn't
-// in the currently loaded conversation.
-function QuestionLink({ id }: { id: string }) {
-  const jump = () => {
-    const target = document.querySelector<HTMLElement>(`[data-console-message-id="${id}"]`)
-    target?.scrollIntoView({ block: 'center', behavior: 'smooth' })
-  }
-  return (
-    <button type="button" onClick={jump} className="self-start cursor-pointer text-[11.5px] font-medium text-riso-blue underline outline-none focus-visible:shadow-focus">
-      {t.plugins.chat.ui.viewQuestion}
-    </button>
-  )
-}
-
 // Shown in code style on one line with an ellipsis under the step's name; hovering shows the full text, and clicking toggles the
 // full wrapped view (leaving text selection intact).
 function StepCode({ text }: { text: string }) {
@@ -102,7 +88,6 @@ function Step({ step, last }: { step: TimelineStep; last: boolean }) {
             ))}
           </ul>
         )}
-        {step.questionId && <QuestionLink id={step.questionId} />}
         {step.output && (
           <pre className="mt-1 max-h-40 overflow-auto rounded-stamp border border-hairline bg-surface-canvas px-2 py-1 font-mono text-[11px] whitespace-pre-wrap [overflow-wrap:anywhere]">
             {step.output}

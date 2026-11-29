@@ -1,15 +1,13 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { locale } from '@/i18n/locale'
 import { api, call, type ApiError, type Schemas } from './client'
-import { invalidateModelCatalog } from './queries'
 
 type Plugin = Schemas['Plugin']
 type ConfigUpdate = Schemas['PluginConfigUpdate']
 export type DeliveryFilter = { status?: Schemas['PluginDelivery']['status']; projectId?: string }
 
-// Plugins (second version). ['plugins'] is the common prefix of every plugin query: they are all invalidated after an install, update,
-// uninstall, enable or grant, so the counts of enabled projects and granted Agents in the list refresh with them. A plugin's Pi extension
-// registers model providers, so the model catalog is invalidated as well after these operations.
+// Plugins (platform side): ['plugins'] is the common prefix of every plugin query: they are all invalidated after an install, update,
+// uninstall or enable, so the counts of enabled projects in the list refresh with them.
 export const pluginKeys = {
   all: ['plugins'] as const,
   list: ['plugins', 'list'] as const,
@@ -25,7 +23,6 @@ export const pluginKeys = {
   settings: ['plugins', 'settings'] as const,
   project: (projectId: string) => ['plugins', 'project', projectId] as const,
   accounts: (projectId: string, pluginId: string) => ['plugins', 'accounts', projectId, pluginId] as const,
-  agent: (agentId: string) => ['plugins', 'agent', agentId] as const,
 }
 
 const pluginPath = (pluginId: string) => ({ params: { path: { pluginId } } })
@@ -162,10 +159,6 @@ export function usePluginAccounts(projectId: string, pluginId: string, enabled =
   })
 }
 
-export function useAgentPlugins(agentId: string) {
-  return useQuery({ queryKey: pluginKeys.agent(agentId), queryFn: () => call(api.GET('/agents/{agentId}/plugins', { params: { path: { agentId } } })) })
-}
-
 // ---------- Install, update, uninstall ----------
 
 // Step one: fetch the plugin and read its manifest. A new install passes source; a preview before an update passes pluginId.
@@ -184,7 +177,7 @@ export function usePluginInstall() {
         ? call(api.POST('/plugins', { body }))
         : call(api.POST('/plugins/{pluginId}/update', { ...pluginPath(preview.manifest.id), body }))
     },
-    onSuccess: () => Promise.all([invalidatePlugins(client), invalidateModelCatalog(client)]),
+    onSuccess: () => invalidatePlugins(client),
   })
 }
 
@@ -196,7 +189,7 @@ export function useUninstallPlugin(pluginId: string) {
     },
     onSuccess: async () => {
       client.removeQueries({ queryKey: pluginKeys.detail(pluginId) })
-      await Promise.all([invalidatePlugins(client), invalidateModelCatalog(client)])
+      await invalidatePlugins(client)
     },
   })
 }
@@ -219,15 +212,14 @@ export function useRestartPluginHost() {
   })
 }
 
-// One-click disable: stop the host and stop mounting the Agent side into newly started Pi; the host state and every plugin's state change
-// with it.
+// One-click disable: stop the plugin host; the host state and every plugin's state change with it.
 export function useSavePluginSettings() {
   const client = useQueryClient()
   return useMutation<Schemas['PluginSettings'], ApiError, Schemas['PluginSettings']>({
     mutationFn: (body) => call(api.PUT('/plugin-settings', { body })),
     onSuccess: async (settings) => {
       client.setQueryData(pluginKeys.settings, settings)
-      await Promise.all([invalidatePlugins(client), invalidateModelCatalog(client)])
+      await invalidatePlugins(client)
     },
   })
 }
@@ -242,7 +234,7 @@ export function useSaveProjectPlugin(projectId: string, pluginId: string) {
       client.setQueryData<Schemas['ProjectPluginList']>(pluginKeys.project(projectId), (list) =>
         list && { plugins: list.plugins.map((item) => (item.pluginId === saved.pluginId ? saved : item)) },
       )
-      await Promise.all([invalidatePlugins(client), invalidateModelCatalog(client)])
+      await invalidatePlugins(client)
     },
   })
 }
@@ -264,17 +256,13 @@ export function useUpdatePluginAccount(projectId: string, pluginId: string, acco
   })
 }
 
-// Delete an account: references to it in Agent grants are removed with it, and the Agents' plugin sections are invalidated too.
 export function useDeletePluginAccount(projectId: string, pluginId: string) {
   const client = useQueryClient()
   return useMutation<void, ApiError, string>({
     mutationFn: async (accountId) => {
       await call(api.DELETE('/projects/{projectId}/plugins/{pluginId}/accounts/{accountId}', { params: { path: { projectId, pluginId, accountId } } }))
     },
-    onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: pluginKeys.accounts(projectId, pluginId) })
-      await invalidatePlugins(client)
-    },
+    onSuccess: () => client.invalidateQueries({ queryKey: pluginKeys.accounts(projectId, pluginId) }),
   })
 }
 
@@ -285,20 +273,5 @@ export function useDeletePluginAccount(projectId: string, pluginId: string) {
 export function useInvokePluginAction(pluginId: string, actionId: string) {
   return useMutation<Schemas['PluginActionResult'], ApiError, Schemas['PluginActionInput']>({
     mutationFn: (body) => call(api.POST('/plugins/{pluginId}/actions/{actionId}', { params: { path: { pluginId, actionId } }, body })),
-  })
-}
-
-// ---------- Agent grants ----------
-
-export function useSaveAgentPlugin(agentId: string, pluginId: string) {
-  const client = useQueryClient()
-  return useMutation<Schemas['AgentPlugin'], ApiError, Schemas['AgentPluginUpdate']>({
-    mutationFn: (body) => call(api.PUT('/agents/{agentId}/plugins/{pluginId}', { params: { path: { agentId, pluginId } }, body })),
-    onSuccess: async (saved) => {
-      client.setQueryData<Schemas['AgentPluginList']>(pluginKeys.agent(agentId), (list) =>
-        list && { plugins: list.plugins.map((item) => (item.pluginId === saved.pluginId ? saved : item)) },
-      )
-      await Promise.all([client.invalidateQueries({ queryKey: pluginKeys.list }), invalidateModelCatalog(client)])
-    },
   })
 }
