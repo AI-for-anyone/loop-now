@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { routes } from '@/app/routes'
 import type { Schemas } from '@/api/client'
 import { agentsUrl, apiUrl, context, defaultAgentsPath, defaultProject, errorBody, makeAgent, makeStatus, toListItem } from '@/test/api'
-import { claudeCodeProvider, pluginProvider, providers, catalogHandlers, withClaudeCode } from '@/test/config'
+import { claudeCodeProvider, providers, catalogHandlers, withClaudeCode } from '@/test/config'
 import { acpDefaultModel, acpStatus, runtimeList, withAllRuntimes } from '@/test/runtimes'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
@@ -152,28 +152,6 @@ describe('Creating an Agent', () => {
     await waitFor(() => expect(within(list).getByRole('link', { name: /dev-helper/ })).toHaveAttribute('aria-current', 'page'))
   })
 
-  it('a plugin provider cannot be picked at create time: its models are disabled and the row says to grant the plugin after creating; the catalog is asked for the project, not an Agent', async () => {
-    const queries: URLSearchParams[] = []
-    const { user } = setup((body) => HttpResponse.json(makeAgent({ name: body.name, model: body.model }), { status: 201 }))
-    server.use(
-      http.get(apiUrl('/model-providers'), ({ request }) => {
-        queries.push(new URL(request.url).searchParams)
-        return HttpResponse.json({ ...providers, providers: [...providers.providers, pluginProvider('grok-cli')] })
-      }),
-      http.get(apiUrl('/model-providers/grok-cli/models'), () => HttpResponse.json({ providerId: 'grok-cli', models: [{ id: 'grok-4', name: 'Grok 4', reasoning: false, contextWindow: 1, maxTokens: 1, input: ['text'] }] })),
-    )
-    const dialog = await fill(user, 'Grok assistant', false)
-    await chooseRunner(user, dialog, 'Pi')
-    await openProvider(user, dialog, 'grok-cli')
-    expect(within(dialog).getByRole('treeitem', { name: 'grok-cli, Grok CLI · Grok subscription, grant the plugin after creating, then choose' })).toBeInTheDocument()
-    const grok = await within(dialog).findByRole('treeitem', { name: 'Grok 4 (grok-4)' })
-    expect(grok).toHaveAttribute('aria-disabled', 'true')
-    await user.click(grok)
-    expect(grok).toHaveAttribute('aria-selected', 'false')
-    expect(queries.some((query) => query.get('projectId') === context.project.id)).toBe(true)
-    expect(queries.some((query) => query.has('agentId'))).toBe(false)
-  })
-
   it('Claude Code on this computer can be picked directly: notes that it uses the local login, shows no speed tier, and creates with the selection', async () => {
     let created: Schemas['AgentCreate'] | null = null
     const { user } = setup(body => { created = body; return HttpResponse.json(makeAgent({ name: body.name, model: body.model, runtime: 'claude-code' }), { status: 201 }) })
@@ -183,7 +161,7 @@ describe('Creating an Agent', () => {
     expect(within(await findRunnerPicker(dialog)).getAllByRole('tab')[0]).toHaveAccessibleName('Claude Code, Ready')
     expect(await within(dialog).findByText('Uses the Claude Code installed on this computer and your login there. The platform doesn\'t store login details.')).toBeInTheDocument()
     await chooseModel(user, dialog, 'sonnet')
-    // The two points you need to know the moment you choose it; plugins and /pi: commands are explained only on the Config page.
+    // The two points you need to know the moment you choose it; /pi: commands are explained only on the Config page.
     const differences = within(dialog).getByRole('region', { name: 'Running on Claude Code' })
     expect(within(differences).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
       'It runs with your home directory and logins on this computer: gh, git and other commands it runs use your own logins.',

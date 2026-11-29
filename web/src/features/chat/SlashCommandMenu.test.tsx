@@ -17,7 +17,7 @@ const list: Schemas['AgentCommandList'] = {
   capturedAt: '2026-11-10T08:00:00Z',
   commands: [
     ...platformCommands(),
-    command('review', { description: 'Review the current changes', pluginId: 'reviewer', pluginDisplayName: { 'zh-CN': '代码审查', 'en-US': 'Code review' } }), // check-english: zh (LocalizedText: the Chinese entry is part of the data)
+    command('review', { description: 'Review the current changes' }),
     command('skill:loopctl', { piSource: 'skill', description: 'Manage Agents <b>and tasks</b> with loopctl' }),
     command('summarize', { piSource: 'prompt', description: 'Write the conversation up as a summary' }),
   ],
@@ -44,7 +44,7 @@ const options = () => within(screen.getByRole('listbox', { name: 'Commands' })).
 const labels = () => options().map((option) => option.querySelector('code')?.textContent)
 
 describe('the "/" command menu of the input box', () => {
-  it('reads the command list only once "/" is typed; each row is /pi:<name>, source, plugin and description (the extension text shown as plain text); the input points at the selected item', async () => {
+  it('reads the command list only once "/" is typed; each row is /pi:<name>, source and description (the extension text shown as plain text); the input points at the selected item', async () => {
     const { user, input, reads } = setup()
     await user.type(input, 'Hello')
     expect(screen.queryByRole('listbox')).toBeNull()
@@ -53,7 +53,7 @@ describe('the "/" command menu of the input box', () => {
     await user.type(input, '/')
     await waitFor(() => expect(labels()).toEqual(['/session', '/new', '/compact [instructions]', '/reload', '/copy', '/export [html|jsonl]', '/resume [session-id]', '/pi:review', '/pi:skill:loopctl', '/pi:summarize']))
     expect(reads()).toBe(1)
-    expect(options()[7]).toHaveTextContent('/pi:reviewExtension command · Plugin · Code reviewReview the current changes')
+    expect(options()[7]).toHaveTextContent('/pi:reviewExtension commandReview the current changes')
     expect(options()[8]).toHaveTextContent('/pi:skill:loopctlSkillManage Agents <b>and tasks</b> with loopctl')
     expect(options()[9]).toHaveTextContent('/pi:summarizePrompt templateWrite the conversation up as a summary')
     expect(options()[0]).toHaveAttribute('aria-selected', 'true')
@@ -78,7 +78,7 @@ describe('the "/" command menu of the input box', () => {
     for (const option of options()) expect(option).toHaveClass('aria-selected:bg-surface-active')
     expect(options()[0]).not.toHaveClass('aria-selected:bg-tint-blue')
     expect(within(options()[0]).getByText('Platform command')).toHaveClass('rounded-full', 'bg-cta-bg', 'text-cta-fg')
-    expect(within(options()[7]).getByText('Extension command · Plugin · Code review')).toHaveClass('rounded-stamp', 'bg-surface-subtle', 'text-ink-700')
+    expect(within(options()[7]).getByText('Extension command')).toHaveClass('rounded-stamp', 'bg-surface-subtle', 'text-ink-700')
     // A hairline divider separates the key hints at the bottom from the list.
     expect(panel.lastElementChild).toHaveClass('border-t', 'border-hairline')
   })

@@ -16,7 +16,6 @@ import { CredentialConflict } from './CredentialConflict'
 import { accountStatus, selectionDescription } from './account-copy'
 import { useCredentialDraft } from './useCredentialDraft'
 import { AgentDBConnections } from './AgentDBConnections'
-import { LocalLoginNote } from './LocalLoginNote'
 
 export function ProjectModelSelection({ agent }: { agent: Schemas['Agent'] }) {
   const result = useCredentialSelections(agent.id)
@@ -120,7 +119,6 @@ function SelectionForm({ id, agentId, projectId, configVersion, selection, setti
     />
     {slot === 'lark-cli' && currentAccount && <LarkAccountDetails account={currentAccount} showName={false} />}
     {selection.candidates.filter(account => account.id === selection.resolvedAccountId || account.id === selection.selectedAccountId).map(account => <WarningList key={account.id} warnings={account.template?.warnings ?? []} />)}
-    {selection.purpose === 'model' && selection.localLogin && <LocalLoginNote state={selection.localLogin} />}
     {form.conflict && <CredentialConflict base={form.base.summary} latest={form.review} reading={form.reading} error={form.readError} onRefresh={() => void form.refresh()} onAdopt={form.adopt} />}
     {!form.conflict && <ErrorAlert error={form.error} />}
     {/* projectId only identifies the source; accounts are never derived from candidates of other projects. */}

@@ -13,7 +13,6 @@ export const server = setupServer(
   ...emptyProjectCredentialHandlers,
   http.get(apiUrl('/plugins'), () => HttpResponse.json({ plugins: [] })),
   http.get(apiUrl('/projects/:projectId/plugins'), () => HttpResponse.json({ plugins: [] })),
-  http.get(apiUrl('/agents/:agentId/plugins'), () => HttpResponse.json({ plugins: [] })),
   // Chat page "/" menu: by default only the 7 built-in platform commands (all
   // available); the Agent hasn't started Pi yet, so there are no Pi commands.
   http.get(apiUrl('/agents/:agentId/commands'), () => HttpResponse.json(commandList())),

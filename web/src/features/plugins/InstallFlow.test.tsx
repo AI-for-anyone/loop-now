@@ -6,7 +6,6 @@ import { apiUrl, errorBody } from '@/test/api'
 import { inDesktopShell } from '@/test/desktop'
 import { serverShowsDialog } from '@/test/path-picks'
 import { makeComponents, makeManifest, makePlugin, makePreview, makeResolvedSource } from '@/test/plugins'
-import { keys } from '@/api/queries'
 import { renderWithQuery } from '@/test/render'
 import { server } from '@/test/server'
 import { InstallSourceDialog } from './InstallFlow'
@@ -64,16 +63,16 @@ describe('Installing a plugin: read manifest → confirm → install', () => {
     expect(within(dialog).getByText('question.asked').parentElement).toHaveTextContent('question.asked · An Agent asked you a question')
     expect(within(dialog).getByText('inbox.send').parentElement).toHaveTextContent('inbox.send · Send messages as the plugin')
     expect(within(dialog).getByText('Channels').parentElement).toHaveTextContent('Channels · Lark')
-    expect(within(dialog).getAllByText('None')[0].parentElement).toHaveTextContent('Doesn\'t install anything into Agents\' Pi')
+    expect(within(dialog).getByText('Platform code').parentElement).toHaveTextContent('Platform code · Runs in the shared plugin host')
     await user.click(within(dialog).getByRole('button', { name: 'I\'ve reviewed it, install' }))
     await waitFor(() => expect(installs).toEqual([{ previewId: lark.previewId, confirm: true }]))
     await waitFor(() => expect(onInstalled).toHaveBeenCalledWith(expect.objectContaining({ id: 'lark-notify' })))
     expect(screen.queryByRole('dialog', { name: /Install Lark notifications/ })).toBeNull()
   })
 
-  it('official source: installed ones cannot be chosen again; a trusted one installs directly without confirm', async () => {
+  it('official source: installed ones cannot be chosen again; a trusted package with ignored Agent-side fields explains they are ignored and installs without confirm', async () => {
     const user = userEvent.setup()
-    const hello = makePreview({ manifest: makeManifest({ id: 'hello', displayName: 'hello example', version: '1.0.0', components: makeComponents({ agentExtensions: 1, skills: ['skills/hello'] }) }) })
+    const hello = makePreview({ manifest: makeManifest({ id: 'hello', displayName: 'hello example', version: '1.0.0', ignoredAgentSide: ['pi.extensions', 'pi.skills'] }) })
     const { previews, installs } = handlers({ preview: hello })
     renderInstall()
     expect(screen.getByRole('radio', { name: 'git repository' })).toBeChecked()
@@ -84,44 +83,43 @@ describe('Installing a plugin: read manifest → confirm → install', () => {
     const dialog = await screen.findByRole('dialog', { name: /Install hello example/ })
     expect(previews).toEqual([{ source: { kind: 'builtin', location: 'hello' } }])
     expect(within(dialog).queryByRole('note')).toBeNull()
-    // The model providers registered by the extension are read only after the install is confirmed (reading them runs plugin code).
-    expect(within(dialog).getByText('Pi extension, 1 file').parentElement).toHaveTextContent('Pi extension, 1 file · Loaded when a granted Agent starts; the model providers it registers are read after installing')
+    expect(within(dialog).getByText('Ignored Agent side')).toBeInTheDocument()
+    expect(within(dialog).getByText('pi.extensions, pi.skills').parentElement).toHaveTextContent('pi.extensions, pi.skills · Ignored: plugins no longer give Agents extensions, Skills, MCP servers, or CLIs')
     await user.click(within(dialog).getByRole('button', { name: 'Install' }))
     await waitFor(() => expect(installs).toEqual([{ previewId: hello.previewId }]))
   })
 
-  it('after installing, the provider catalog and model lists are invalidated and read again when next needed', async () => {
+  it('422 validation_failed for an Agent-side-only package: stays on the source step and shows the server refusal message', async () => {
     const user = userEvent.setup()
-    handlers({ preview: makePreview({ manifest: makeManifest({ id: 'hello', displayName: 'hello example', components: makeComponents({ agentExtensions: 1 }) }) }) })
-    const { client, onInstalled } = renderInstall()
-    client.setQueryData(keys.modelProviders, { piVersion: '1.4.0', catalogGeneratedAt: null, providers: [] })
-    client.setQueryData(keys.agentModelProviders('agent-1'), { piVersion: '1.4.0', catalogGeneratedAt: null, providers: [] })
-    client.setQueryData(keys.models('grok-cli'), { providerId: 'grok-cli', models: [] })
-    await user.click(screen.getByRole('radio', { name: 'Official plugin' }))
-    await user.click(await screen.findByRole('radio', { name: /hello example/ }))
+    const refusal = 'manifest: This package only has an Agent side (pi.extensions). Loop Now plugins no longer give Agents Pi extensions, Skills, MCP servers or CLIs; a plugin needs a platform side (loopNow.platform).'
+    handlers()
+    server.use(
+      http.post(apiUrl('/plugin-previews'), () =>
+        HttpResponse.json(errorBody('validation_failed', refusal, { fields: [{ field: 'manifest', message: refusal.replace(/^manifest: /, '') }] }), { status: 422 }),
+      ),
+    )
+    const { onOpenChange } = renderInstall()
+    await user.click(screen.getByRole('radio', { name: 'git repository' }))
+    await user.type(screen.getByLabelText('Repository URL'), 'https://example.com/agent-only.git')
     await user.click(screen.getByRole('button', { name: 'Read manifest' }))
-    const dialog = await screen.findByRole('dialog', { name: /Install hello example/ })
-    expect(client.getQueryState(keys.modelProviders)?.isInvalidated).toBe(false)
-    await user.click(within(dialog).getByRole('button', { name: 'Install' }))
-    await waitFor(() => expect(onInstalled).toHaveBeenCalled())
-    expect(client.getQueryState(keys.modelProviders)?.isInvalidated).toBe(true)
-    expect(client.getQueryState(keys.agentModelProviders('agent-1'))?.isInvalidated).toBe(true)
-    expect(client.getQueryState(keys.models('grok-cli'))?.isInvalidated).toBe(true)
+    expect(await screen.findByText(/This package only has an Agent side \(pi\.extensions\)/)).toBeInTheDocument()
+    expect(screen.getByText(/a plugin needs a platform side \(loopNow\.platform\)/)).toBeInTheDocument()
+    expect(onOpenChange).not.toHaveBeenCalledWith(false)
   })
 
-  it('409 name_conflict: explains that the plugin id is already installed or that a model provider it registers has the same id as one from another plugin, and adds the server message', async () => {
+  it('409 name_conflict: explains that the plugin id is already installed and adds the server message', async () => {
     const user = userEvent.setup()
     handlers({
-      preview: makePreview({ manifest: makeManifest({ id: 'grok', displayName: 'Grok subscription', components: makeComponents({ agentExtensions: 1 }) }) }),
-      install: () => HttpResponse.json(errorBody('name_conflict', 'Plugin grok-old already registers model provider grok-cli, so plugin grok cannot register it'), { status: 409 }),
+      preview: makePreview({ manifest: makeManifest({ id: 'webhook', displayName: 'Webhook notifications' }) }),
+      install: () => HttpResponse.json(errorBody('name_conflict', 'Plugin webhook is already installed'), { status: 409 }),
     })
     renderInstall()
     await user.click(screen.getByRole('radio', { name: 'git repository' }))
-    await user.type(screen.getByLabelText('Repository URL'), 'https://example.com/grok.git')
+    await user.type(screen.getByLabelText('Repository URL'), 'https://example.com/webhook.git')
     await user.click(screen.getByRole('button', { name: 'Read manifest' }))
-    const dialog = await screen.findByRole('dialog', { name: /Install Grok subscription/ })
+    const dialog = await screen.findByRole('dialog', { name: /Install Webhook notifications/ })
     await user.click(within(dialog).getByRole('button', { name: 'Install' }))
-    expect(await within(dialog).findByText('Not installed: a plugin with this id is already installed, or a model provider it registers has the same id as one from another installed plugin: Plugin grok-old already registers model provider grok-cli, so plugin grok cannot register it')).toBeInTheDocument()
+    expect(await within(dialog).findByText('Not installed: a plugin with this id is already installed: Plugin webhook is already installed')).toBeInTheDocument()
     expect(within(dialog).queryByText(/That name is already taken/)).toBeNull()
   })
 

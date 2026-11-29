@@ -1,7 +1,6 @@
 import type { ReactElement } from 'react'
 import { Popover as PopoverPrimitive } from 'radix-ui'
 import { t } from '@/i18n'
-import { localizedText } from '@/lib/localized-text'
 import { cn } from '@/lib/utils'
 import { commandDescription, commandText, type Command } from './slash-commands'
 
@@ -14,7 +13,7 @@ const usageText = (command: Command) => command.usage ?? commandText(command)
 // in the input box (up/down, Enter, Tab and Esc are handled by the input box).
 // The menu is a small sheet of paper (light paper fill, navy border, riso blue shadow), and the selected item is yellow.
 // Each row has the completed form (/pi:<name>), a source label (platform commands white on navy; extension commands, prompt templates
-// and Skills on light blue, with the plugin name added for those from a plugin)
+// and Skills on light blue)
 // and the command's own description (the extension's original text, shown as plain text).
 // status: a one-line explanation while loading, when loading failed, when there's no list yet, or when nothing matches; when present,
 // no commands are listed.
@@ -63,7 +62,6 @@ export function SlashCommandMenu({ runtimeName, open, listId, optionId, items, b
               {items.length > 0 && <div id={listId} role="listbox" aria-label={text.menuLabel} className="p-1.5">
                 {items.map((command, index) => {
                   const source = command.source === 'pi' ? text.source[command.piSource] ?? command.piSource : text.platform
-                  const plugin = command.pluginDisplayName !== null ? localizedText(command.pluginDisplayName) || command.pluginId : command.pluginId
                   return (
                     <div
                       key={commandText(command)}
@@ -78,7 +76,7 @@ export function SlashCommandMenu({ runtimeName, open, listId, optionId, items, b
                       <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
                         <code className="min-w-0 font-mono text-[13px] font-semibold [overflow-wrap:anywhere]">{usageText(command)}</code>
                         <span className={cn('px-2 text-[11px] leading-[18px]', command.source === 'platform' ? 'rounded-full bg-cta-bg font-semibold text-cta-fg' : 'rounded-stamp border border-hairline bg-surface-subtle font-medium text-ink-700')}>
-                          {[source, plugin && text.plugin(plugin)].filter(Boolean).join(' · ')}
+                          {source}
                         </span>
                       </span>
                       {commandDescription(command) && <span className="line-clamp-2 text-[12.5px] leading-snug text-ink-700 [overflow-wrap:anywhere]">{commandDescription(command)}</span>}

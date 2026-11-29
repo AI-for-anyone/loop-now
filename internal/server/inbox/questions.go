@@ -27,10 +27,8 @@ type QuestionInput struct {
 	// message.
 	Channel    string
 	SenderName string
-	// ExpiresIn and Dialog are only for Pi extension dialogs (AskDialog): the question's deadline and the dialog
-	// marker.
+	// ExpiresIn is the question's deadline when not the default (permission requests).
 	ExpiresIn time.Duration
-	Dialog    *store.ExtensionDialog
 	// Permission is the permission request the question asks about (AskPermission).
 	Permission *uuid.UUID
 }
@@ -206,10 +204,10 @@ func (s *Service) questionDeliverOnce(ctx context.Context, p auth.Principal, msg
 			}
 		}
 		if answered {
-			// The answer to an extension dialog goes straight back to Pi (AskDialog is waiting), and no longer reminds
-			// the Agent as a message.
+			// The answer to a permission request goes straight back to the runtime waiting on it, and does not remind the
+			// Agent as a message.
 			var err error
-			if dialogAnswer, err = store.IsExtensionDialogTx(ctx, scope.Tx, input.ReplyTo); err != nil {
+			if dialogAnswer, err = store.IsPermissionQuestionTx(ctx, scope.Tx, input.ReplyTo); err != nil {
 				return err
 			}
 		}
@@ -270,11 +268,6 @@ func (s *Service) questionDeliverOnce(ctx context.Context, p auth.Principal, msg
 			}
 			if _, err := scope.Tx.Exec(ctx, `INSERT INTO inbox_questions(message_id,options,expires_at)VALUES($1,$2,$3)`, msg.ID, json.RawMessage(data), time.Now().UTC().Add(ttl)); err != nil {
 				return err
-			}
-			if input.Dialog != nil {
-				if err := store.InsertExtensionDialogTx(ctx, scope.Tx, msg.ID, *input.Dialog); err != nil {
-					return err
-				}
 			}
 			if input.Permission != nil {
 				if err := store.LinkPermissionQuestionTx(ctx, scope.Tx, *input.Permission, msg.ID); err != nil {

@@ -45,8 +45,8 @@ func TestPiCommandRuns(t *testing.T) {
 	if h[0].Text != "/pi:handled-cmd gui" || h[1].Text != "" || h[1].Run.Status != "completed" || h[1].Run.PiCommand == nil || h[1].Run.PiCommand.Name != "handled-cmd" || !h[1].Run.PiCommand.Handled {
 		t.Fatalf("extension command: %+v %+v", h[0], h[1].Run)
 	}
-	if n := h[1].Run.PiCommand.Notices; len(n) != 2 || n[1].Level != "warning" || n[1].Message != "Weekly Limit\n   Used       1%" || !h[1].Run.PiCommand.Truncated {
-		t.Fatalf("command output should be saved with the run: %+v", h[1].Run.PiCommand)
+	if n := h[1].Run.PiCommand.Notices; n == nil || len(n) != 0 || h[1].Run.PiCommand.Truncated {
+		t.Fatalf("no extension gives notices any more: %+v", h[1].Run.PiCommand)
 	}
 	if h[3].Run.PiCommand != nil && (len(h[3].Run.PiCommand.Notices) != 0 || h[3].Run.PiCommand.Truncated) {
 		t.Fatalf("a command that was not handled directly should get no notices: %+v", h[3].Run.PiCommand)

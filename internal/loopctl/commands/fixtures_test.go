@@ -115,7 +115,7 @@ func agentStatus() map[string]any {
 
 func modelProviderList() map[string]any {
 	return map[string]any{"piVersion": "1.1.0", "catalogGeneratedAt": nil,
-		"providers": []any{map[string]any{"id": "anthropic", "name": nil, "source": "builtin", "runtime": "pi", "pluginId": nil, "pluginDisplayName": nil, "unavailableReason": nil, "apiKeyEnvVars": []any{"ANTHROPIC_API_KEY"}, "authMethods": []any{"api_key"}, "modelCount": 1, "usable": nil}}}
+		"providers": []any{map[string]any{"id": "anthropic", "name": nil, "source": "builtin", "runtime": "pi", "apiKeyEnvVars": []any{"ANTHROPIC_API_KEY"}, "authMethods": []any{"api_key"}, "modelCount": 1, "usable": nil}}}
 }
 
 func modelList() map[string]any {
@@ -211,13 +211,14 @@ func pluginSource() map[string]any {
 
 func pluginSample() map[string]any {
 	return map[string]any{"id": "hello", "displayName": "Hello", "description": "Example", "version": "1.0.0", "source": pluginSource(), "status": "installed",
-		"lastError": nil, "hasPlatform": true, "enabledProjects": 0, "grantedAgents": 0, "installedAt": now, "updatedAt": now}
+		"lastError": nil, "hasPlatform": true, "enabledProjects": 0, "installedAt": now, "updatedAt": now}
 }
 
 func pluginPreviewSample() map[string]any {
 	manifest := map[string]any{"id": "hello", "name": "@loop-now/hello", "version": "1.0.0", "displayName": "Hello", "description": "Example", "minPlatformVersion": nil,
 		"events": []any{"inbox.received"}, "permissions": []any{"state"}, "failClosed": false, "configSchema": map[string]any{}, "accounts": []any{},
-		"components": map[string]any{"agentExtensions": 1, "skills": []any{}, "mcpServers": []any{}, "bin": []any{}, "platform": true, "actions": []any{map[string]any{"id": "resend", "label": "Resend", "where": []any{"identity"}, "fields": map[string]any{}}}, "channels": []any{}, "http": false, "schedules": []any{}}}
+		"ignoredAgentSide": []any{"pi.extensions"},
+		"components":       map[string]any{"platform": true, "actions": []any{map[string]any{"id": "resend", "label": "Resend", "where": []any{"identity"}, "fields": map[string]any{}}}, "channels": []any{}, "http": false, "schedules": []any{}}}
 	return map[string]any{"previewId": actionUUID, "expiresAt": now, "source": pluginSource(), "trusted": true, "manifest": manifest, "installedVersion": nil}
 }
 

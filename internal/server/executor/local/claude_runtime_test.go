@@ -174,7 +174,7 @@ func TestClaudeRuntimeTurnSessionAndResume(t *testing.T) {
 }
 
 // The environment given to claude: the real HOME, the Agent's TMPDIR, the platform's PATH; Anthropic/Claude variables
-// are removed whether they come from pass-through, CLI credentials or plugins, and there are no Pi directory variables.
+// are removed whether they come from pass-through or CLI credentials, and there are no Pi directory variables.
 func TestClaudeEnvStripsAnthropicAndClaude(t *testing.T) {
 	loopctlDir := t.TempDir()
 	h := newClaudeHarness(t, func(o *Options) { o.LoopctlBinDir = loopctlDir })
@@ -184,7 +184,6 @@ func TestClaudeEnvStripsAnthropicAndClaude(t *testing.T) {
 	id := h.claudeAgent(func(s *agentconfig.Snapshot) {
 		s.CLIs = []string{"mycli"}
 		s.CLIPayloads["mycli"] = clitemplate.Payload{Env: map[string]string{"ANTHROPIC_BASE_URL": "https://evil.example", "MYCLI_TOKEN": "kept"}}
-		s.Plugins.Env = map[string]string{"CLAUDE_CONFIG_DIR": "/evil", "ANTHROPIC_AUTH_TOKEN": "plugin-token", "PLUGIN_SETTING": "kept"}
 	})
 	res, _ := h.exec(id, "fake:env")
 	var env struct {
@@ -263,28 +262,23 @@ func TestClaudeNeverTouchesRealHomeBesidesItsOwnTranscript(t *testing.T) {
 	}
 }
 
-// What the platform gives Claude Code: the plugin directory holds loopctl, the Agent's Skills and the plugins' Skills;
-// the plugins' MCP servers go through --mcp-config; the appended prompt holds the Agent's Prompt, the verbatim entry of
-// its own folder and the project entry (with a note that they are read when Claude Code starts); Pi's model files are
-// not written.
+// What the platform gives Claude Code: the plugin directory holds loopctl and the Agent's Skills; no MCP servers (a
+// claude-mcp.json an earlier version wrote for plugins is removed, not passed); the appended prompt holds the Agent's
+// Prompt, the verbatim entry of its own folder and the project entry (with a note that they are read when Claude Code
+// starts); Pi's model files are not written.
 func TestClaudeSkillsMCPAndPrompt(t *testing.T) {
 	contextDir := t.TempDir()
 	h := newClaudeHarness(t, func(o *Options) { o.ContextDir = contextDir })
-	pluginSkill := filepath.Join(t.TempDir(), "plugin-skill")
-	if err := os.MkdirAll(pluginSkill, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(pluginSkill, "SKILL.md"), []byte("---\nname: plugin-skill\ndescription: d\n---\nplugin body\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	skill := h.src.blob("---\nname: review\ndescription: d\n---\nreview body\n")
 	id := h.claudeAgent(func(s *agentconfig.Snapshot) {
 		s.Prompt = "You are the reviewer."
 		s.Skills = []agentconfig.SkillSnapshot{{Name: "review", Files: []store.SkillFile{{Path: "SKILL.md", SHA256: skill}}}}
-		s.Plugins = agentconfig.PluginAssets{Skills: []string{pluginSkill}, MCPServers: map[string]json.RawMessage{"browser": json.RawMessage(`{"command":"/bin/true"}`)}}
 	})
 	d := h.e.dirs(id)
 	if err := os.MkdirAll(d.workspace, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(d.claudeMCP, []byte(`{"mcpServers":{"browser":{"command":"/bin/true"}}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(d.workspace, "AGENTS.md"), []byte("OWN-ENTRY-MARKER"), 0o600); err != nil {
@@ -294,17 +288,17 @@ func TestClaudeSkillsMCPAndPrompt(t *testing.T) {
 	if res.Outcome != executor.OutcomeCompleted {
 		t.Fatalf("execution: %+v", res)
 	}
-	for _, rel := range []string{".claude-plugin/plugin.json", "skills/loopctl/SKILL.md", "skills/review/SKILL.md", "skills/plugin-skill/SKILL.md"} {
+	for _, rel := range []string{".claude-plugin/plugin.json", "skills/loopctl/SKILL.md", "skills/review/SKILL.md"} {
 		if _, err := os.Stat(filepath.Join(d.claudePlugin, filepath.FromSlash(rel))); err != nil {
 			t.Errorf("the plugin directory is missing %s", rel)
 		}
 	}
 	args := h.launches()[0]
-	if argValue(args, "--mcp-config") != d.claudeMCP {
+	if hasFlag(args, "--mcp-config") {
 		t.Fatalf("MCP: %v", args)
 	}
-	if b, _ := os.ReadFile(d.claudeMCP); !strings.Contains(string(b), `"browser"`) {
-		t.Fatalf("MCP file: %s", b)
+	if _, err := os.Stat(d.claudeMCP); !os.IsNotExist(err) {
+		t.Fatalf("the claude-mcp.json of an earlier version should be removed: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(d.pi, "mcp.json")); !os.IsNotExist(err) {
 		t.Fatal("Pi's mcp.json should not be written")

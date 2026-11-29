@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest'
 import type { Schemas } from '@/api/client'
 import { buildRows, orderProviders } from './runner-rows'
 
-const provider = (id: string, overrides: Partial<Schemas['ModelProvider']> = {}): Schemas['ModelProvider'] => ({ id, name: null, source: 'builtin', runtime: 'pi', pluginId: null, pluginDisplayName: null, unavailableReason: null, usable: null, apiKeyEnvVars: [], modelCount: 2, authMethods: ['api_key'], ...overrides })
+const provider = (id: string, overrides: Partial<Schemas['ModelProvider']> = {}): Schemas['ModelProvider'] => ({ id, name: null, source: 'builtin', runtime: 'pi', usable: null, apiKeyEnvVars: [], modelCount: 2, authMethods: ['api_key'], ...overrides })
 const model = (id: string, name = id): Schemas['Model'] => ({ id, name, reasoning: true, contextWindow: 200000, maxTokens: 64000, input: ['text'] })
 
-const anthropic = provider('anthropic'), openrouter = provider('openrouter'), plugin = provider('grok-cli', { source: 'plugin', name: 'Grok CLI' })
+const anthropic = provider('anthropic'), openrouter = provider('openrouter'), custom = provider('custom-llm', { source: 'config', name: 'Custom LLM' })
 const models = new Map([
   ['anthropic', [model('claude-sonnet-4-5', 'Claude Sonnet 4.5'), model('claude-haiku-4-5', 'Claude Haiku 4.5')]],
   ['openrouter', [model('anthropic/claude-sonnet-4.5', 'Anthropic: Claude Sonnet 4.5'), model('openai/gpt-5', 'OpenAI: GPT-5')]],
@@ -28,11 +28,11 @@ describe('runner picker rows', () => {
   })
 
   it('a search looks through every provider, matching each word against the provider and the model, and leaves out providers without matches', () => {
-    const search = (query: string) => keys(buildRows({ providers: [anthropic, openrouter, plugin], models, expanded: new Set(), grouped: true, query, limit: 100 }).rows)
+    const search = (query: string) => keys(buildRows({ providers: [anthropic, openrouter, custom], models, expanded: new Set(), grouped: true, query, limit: 100 }).rows)
     expect(search('sonnet')).toEqual(['p:anthropic', 'm:anthropic/claude-sonnet-4-5', 'p:openrouter', 'm:openrouter/anthropic/claude-sonnet-4.5'])
     expect(search('openrouter sonnet')).toEqual(['p:openrouter', 'm:openrouter/anthropic/claude-sonnet-4.5'])
     // A provider whose models are not read yet still shows when its own name matches.
-    expect(search('grok')).toEqual(['p:grok-cli'])
+    expect(search('custom')).toEqual(['p:custom-llm'])
     expect(search('nothing-like-this')).toEqual([])
   })
 
@@ -48,22 +48,16 @@ describe('runner picker rows', () => {
     expect(result.hidden).toBe(1)
   })
 
-  it('puts the current provider first, those that cannot be chosen last, and keeps the catalog order otherwise', () => {
-    const order = orderProviders([anthropic, plugin, openrouter, provider('xai')], 'openrouter', (p) => p.source === 'plugin')
-    expect(order.map((p) => p.id)).toEqual(['openrouter', 'anthropic', 'xai', 'grok-cli'])
-    expect(orderProviders([anthropic, openrouter], undefined, () => false).map((p) => p.id)).toEqual(['anthropic', 'openrouter'])
+  it('puts the current provider first and keeps the catalog order otherwise', () => {
+    const order = orderProviders([anthropic, custom, openrouter, provider('xai')], 'openrouter')
+    expect(order.map((p) => p.id)).toEqual(['openrouter', 'anthropic', 'custom-llm', 'xai'])
+    expect(orderProviders([anthropic, openrouter], undefined).map((p) => p.id)).toEqual(['anthropic', 'openrouter'])
   })
 
   it('puts the providers the Agent can use now first, the current one leading its own group', () => {
     const ready = (id: string) => provider(id, { usable: true }), needs = (id: string) => provider(id, { usable: false })
-    const order = orderProviders([needs('amazon-bedrock'), ready('anthropic'), needs('openai'), ready('openai-codex'), provider('grok-cli', { usable: false, source: 'plugin' })], 'openai', (p) => p.source === 'plugin')
-    expect(order.map((p) => p.id)).toEqual(['anthropic', 'openai-codex', 'openai', 'amazon-bedrock', 'grok-cli'])
-  })
-
-  it('a provider that cannot be chosen goes under the second heading even when the catalog calls it usable', () => {
-    const ready = provider('anthropic', { usable: true }), needs = provider('openrouter', { usable: false }), blockedPlugin = provider('grok-cli', { usable: true, source: 'plugin' })
-    const rows = buildRows({ providers: [ready, needs, blockedPlugin], models, expanded: new Set(), grouped: true, query: '', limit: 100, usableNow: (p) => p.usable === true && p.source !== 'plugin' }).rows
-    expect(rows.map((row) => row.key)).toEqual(['s:true', 'p:anthropic', 's:false', 'p:openrouter', 'p:grok-cli'])
+    const order = orderProviders([needs('amazon-bedrock'), ready('anthropic'), needs('openai'), ready('openai-codex')], 'openai')
+    expect(order.map((p) => p.id)).toEqual(['anthropic', 'openai-codex', 'openai', 'amazon-bedrock'])
   })
 
   it('heads the two groups when the catalog says which providers can be used now', () => {

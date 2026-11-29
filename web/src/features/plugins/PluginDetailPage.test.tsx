@@ -280,80 +280,37 @@ describe('Plugin details: README and repository', () => {
   })
 })
 
-describe('Plugin details: model providers', () => {
-  const grok = makePlugin({ id: 'grok', displayName: 'Grok subscription' })
-  const withProviders = (overrides: Partial<ReturnType<typeof makeDetail>>, agentExtensions = 1) => ({
-    ...makeDetail(grok, makeManifest({ id: 'grok', displayName: 'Grok subscription', components: makeComponents({ agentExtensions }) })),
-    ...overrides,
-  })
-  const provider = (id: string, overrides: Partial<ReturnType<typeof makeDetail>['providers'][number]> = {}) => ({
-    id, name: id, extension: 'extensions/grok.ts', oauth: true, overridesBuiltin: false, inCatalog: false, error: null, modelCount: 2, ...overrides,
-  })
-
-  it('lists the providers registered by Pi extensions inside the manifest details (auto-opened when extension errors exist)', async () => {
-    renderDetail('/plugins/grok', {
-      details: [
-        withProviders({
-          providers: [
-            provider('grok-cli', { name: 'Grok CLI', inCatalog: true, modelCount: 3 }),
-            provider('anthropic', { overridesBuiltin: true }),
-            provider('grok-key', { oauth: false }),
-            provider('grok-bad', { name: '<b>bad</b>', error: 'TypeError: <script>x</script>' }),
-            provider('grok-dup'),
-            provider('grok-bare', { name: 'Grok Bare', inCatalog: true }),
-          ],
-          providerErrors: [{ path: 'extensions/broken.ts', error: 'SyntaxError: Unexpected token' }],
-          providerState: { 'grok-cli': { paths: ['.grok/auth.json', '.config/grok'] }, 'grok-key': { paths: ['.grok-key'] } },
-        }),
-      ],
-    })
-    const panel = await screen.findByRole('region', { name: 'Model providers' })
-    expect(panel).toHaveTextContent('Read from its Pi extensions when installed or updated')
-    const items = within(within(panel).getAllByRole('list')[0]).getAllByRole('listitem')
-    expect(items.map((item) => item.textContent)).toEqual([
-      "Grok CLIgrok-cliOAuth loginIn the model catalogLogin state saved with project accounts and platform Agents' logins: .grok/auth.json, .config/grok3 models · From extensions/grok.ts",
-      "anthropicOAuth loginSame id as a built-in Pi provider: it only overrides that provider's settings and isn't added to the model catalog2 models · From extensions/grok.ts",
-      "grok-keyDoesn't register an OAuth login, so it isn't added to the model catalogLogin state saved with project accounts and platform Agents' logins: .grok-key2 models · From extensions/grok.ts",
-      '<b>bad</b>grok-badOAuth loginRegistration failed: TypeError: <script>x</script>2 models · From extensions/grok.ts',
-      'grok-dupOAuth loginNot in the model catalog (for example, a provider in models.json has the same id)2 models · From extensions/grok.ts',
-      // In the model catalog but no state path declared: warn that the login may not be saved with the account.
-      'Grok Baregrok-bareOAuth loginIn the model catalogNo login state paths declared, so the login may not be saved with the account2 models · From extensions/grok.ts',
-    ])
-    expect(panel.querySelector('b, script')).toBeNull()
-    const failed = within(panel).getByRole('heading', { name: 'Extensions that failed to load' }).parentElement!
-    expect(failed).toHaveTextContent('extensions/broken.tsSyntaxError: Unexpected token')
-    expect(within(panel).queryByText('No model providers were found.')).toBeNull()
-  })
-
-  it('when the whole read fails, explains why instead of saying none were found', async () => {
-    renderDetail('/plugins/grok', { details: [withProviders({ providersError: 'Pi unavailable: timed out' })] })
-    const panel = await screen.findByRole('region', { name: 'Model providers' })
-    expect(within(panel).getByRole('alert')).toHaveTextContent("Couldn't read them: Pi unavailable: timed out")
-    expect(within(panel).queryByText('No model providers were found.')).toBeNull()
-  })
-
-  it('uninstalling a plugin that registers model providers explains that subscription accounts are kept by default and deleted along with the data; plugins without providers do not say this', async () => {
+describe('Plugin details: platform-only compatibility', () => {
+  it('shows ignored Agent-side fields in the Overview card and inside the expanded manifest details', async () => {
     const user = userEvent.setup()
-    const { unmount } = renderDetail('/plugins/grok', { details: [withProviders({ providers: [provider('grok-cli', { inCatalog: true })] })] })
-    await user.click(await screen.findByRole('button', { name: 'Uninstall' }))
-    const dialog = await screen.findByRole('alertdialog', { name: 'Uninstall Grok subscription?' })
-    expect(dialog).toHaveTextContent('The project subscription accounts and platform Agents\' own logins for the model providers it registers are kept by default and come back if you reinstall it. With this checked they\'re deleted too (accounts in use by an unfinished task stay until the task ends).')
-    unmount()
-    renderDetail()
-    await user.click(await screen.findByRole('button', { name: 'Uninstall' }))
-    expect(await screen.findByRole('alertdialog', { name: 'Uninstall Webhook notifications?' })).not.toHaveTextContent('subscription accounts')
+    const mixed = makeDetail(
+      makePlugin({ id: 'mixed', displayName: 'Mixed plugin' }),
+      makeManifest({ id: 'mixed', displayName: 'Mixed plugin', ignoredAgentSide: ['pi.extensions', 'loopNow.mcpServers'] }),
+    )
+    renderDetail('/plugins/mixed', { details: [mixed] })
+    const capabilities = await screen.findByRole('region', { name: 'Capabilities & security' })
+    expect(capabilities).toHaveTextContent('Ignored Agent-side fields (pi.extensions, loopNow.mcpServers): plugins no longer give Agents extensions, Skills, MCP servers, or CLIs.')
+    await user.click(within(capabilities).getByText('Inspect manifest & permissions'))
+    const ignored = within(capabilities).getByRole('region', { name: 'Ignored Agent side' })
+    expect(ignored).toHaveTextContent('pi.extensions, loopNow.mcpServers')
+    expect(ignored).toHaveTextContent('Ignored: plugins no longer give Agents extensions, Skills, MCP servers, or CLIs')
   })
 
-  it('Pi extensions without registered providers: says none were found when expanded; a plugin with no extensions and nothing read omits the providers section', async () => {
+  it('an old installed plugin with no platform side states clearly that it does nothing and can be uninstalled', async () => {
     const user = userEvent.setup()
-    const { unmount } = renderDetail('/plugins/grok', { details: [withProviders({})] })
-    await user.click(await screen.findByText('Inspect manifest & permissions'))
-    const panel = await screen.findByRole('region', { name: 'Model providers' })
-    expect(panel).toHaveTextContent('No model providers were found.')
-    unmount()
-    renderDetail()
-    await user.click(await screen.findByText('Inspect manifest & permissions'))
-    expect(screen.queryByRole('region', { name: 'Model providers' })).toBeNull()
+    const legacy = makeDetail(
+      makePlugin({ id: 'legacy-browser', displayName: 'Old browser plugin', hasPlatform: false }),
+      makeManifest({ id: 'legacy-browser', displayName: 'Old browser plugin', events: [], permissions: [], configSchema: {} as never, components: makeComponents({ platform: false }), ignoredAgentSide: ['pi.extensions'] }),
+    )
+    const { fake, router } = renderDetail('/plugins/legacy-browser', { details: [legacy] })
+    const capabilities = await screen.findByRole('region', { name: 'Capabilities & security' })
+    expect(capabilities).toHaveTextContent('No platform side (inactive)')
+    expect(capabilities).toHaveTextContent('This plugin has no platform side, does nothing, and can be uninstalled.')
+    await user.click(screen.getByRole('button', { name: 'Uninstall' }))
+    const dialog = await screen.findByRole('alertdialog', { name: 'Uninstall Old browser plugin?' })
+    await user.click(within(dialog).getByRole('button', { name: 'Uninstall' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/plugins'))
+    expect(fake.writes()).toEqual([{ method: 'DELETE', path: '/plugins/legacy-browser', query: {}, body: undefined }])
   })
 })
 

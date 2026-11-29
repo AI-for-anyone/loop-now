@@ -25,7 +25,6 @@ import (
 	"loop-now/internal/server/agentconfig"
 	"loop-now/internal/server/agentruntime"
 	"loop-now/internal/server/apitypes"
-	"loop-now/internal/server/apperr"
 	"loop-now/internal/server/auth"
 	"loop-now/internal/server/cliauth"
 	"loop-now/internal/server/cliimport"
@@ -40,7 +39,6 @@ import (
 	"loop-now/internal/server/db"
 	"loop-now/internal/server/devices"
 	"loop-now/internal/server/executor/local"
-	"loop-now/internal/server/executor/local/runturn"
 	"loop-now/internal/server/folders"
 	"loop-now/internal/server/httpapi"
 	"loop-now/internal/server/inbox"
@@ -56,7 +54,6 @@ import (
 	"loop-now/internal/server/pluginhost"
 	"loop-now/internal/server/plugins"
 	"loop-now/internal/server/preflight"
-	"loop-now/internal/server/providerstate"
 	"loop-now/internal/server/relay"
 	"loop-now/internal/server/remoteaccess"
 	"loop-now/internal/server/runrecord"
@@ -81,11 +78,9 @@ type App struct {
 	CLIAuth         *cliauth.Service
 	ModelAuth       *modelauth.Service
 	ModelSettings   *modelconfig.Service
-	// ProviderStates holds the state directories of plugin provider subscription accounts.
-	ProviderStates *providerstate.Manager
-	Cfg            *config.Config
-	InstanceID     uuid.UUID
-	Log            *slog.Logger
+	Cfg             *config.Config
+	InstanceID      uuid.UUID
+	Log             *slog.Logger
 
 	Store *store.Store
 	Coord *coord.Coord
@@ -141,8 +136,6 @@ type Options struct {
 	// Nil preserves the production fixed HTTPS transport; never configured via env/API.
 	LarkHTTPTransport http.RoundTripper
 	AuthLoginHelper   modelauth.LoginHelper
-	// PluginLoginHelper replaces the login helper process for plugin providers (for tests).
-	PluginLoginHelper modelauth.PluginLoginHelper
 	AuthRefresher     modelauth.Refresher
 	// Listener, when non-nil, is used as is (for tests); otherwise the server listens on the configured listen address.
 	Listener net.Listener
@@ -317,10 +310,8 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 		Store: a.Store, Models: models, Templates: templates, OrgID: defaults.Organization.ID, Logger: log, DefaultMode: a.Store.PermissionDefaultMode,
 		Limits: agentconfig.Limits{MaxUploadFile: cfg.MaxUploadFile, MaxSkillArchive: cfg.MaxSkillArchive, MaxSkillEntries: cfg.MaxSkillEntries, MaxCredential: cfg.MaxCredential, Text: text},
 	}
-	a.Config.PluginAssets = a.pluginAssets
 	a.LocalMode = &localmode.Service{Store: a.Store}
 	a.Config.LocalAccess = a.LocalMode.Access
-	a.Config.ProviderState = a.providerState
 	a.UserPath = localmode.NewUserPath(log, localmode.DefaultUserPathTimeout)
 	// When a switch that uses the user's PATH (cli, git) is on, resolve it in the background ahead of time, so the
 	// first Pi start or pull does not wait for the login shell.
@@ -363,21 +354,6 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 		return a, err
 	}
 	projectCredentials := modelauth.NewProjectService(a.ModelAuth, templates, cfg.MaxCredential)
-	// Subscription login for plugin providers (plugins/SPEC.md §13): state directories live under
-	// platform/provider-states/; the helper process uses the same set of embedded assets as the Codex login.
-	a.ProviderStates = &providerstate.Manager{Root: filepath.Join(platformDir, "provider-states")}
-	var pluginLogin modelauth.PluginLoginHelper = &modelauth.PluginHelper{Options: modelauth.PluginHelperOptions{NodeBin: res.NodeBin, Entry: filepath.Join(authRoot, "provider-main.mjs"),
-		WorkRoot: platformDir, BasePath: res.ExecBasePath, PiPackageRoot: packageRoot, PiVersion: cfg.PiVersion, Timeout: cfg.AuthLoginTimeout, StopGrace: cfg.PiStopGrace}}
-	if o.PluginLoginHelper != nil {
-		pluginLogin = o.PluginLoginHelper
-	}
-	projectCredentials.LocalLogin = a.providerLocalLogin
-	projectCredentials.Plugins = &modelauth.PluginLogins{Helper: pluginLogin, States: a.ProviderStates, Extensions: func(ctx context.Context, plugin string) ([]string, error) {
-		if a.Plugins == nil {
-			return nil, apperr.NotFound("Plugin")
-		}
-		return a.Plugins.Extensions(ctx, plugin)
-	}}
 	googleHelper := &cliauth.ProcessHelper{Options: cliauth.HelperOptions{WorkRoot: platformDir, StopGrace: cfg.PiStopGrace, Runtime: func(ctx context.Context) (cliauth.HelperRuntime, error) {
 		template, ok := templates.Get("gcloud")
 		if !ok {
@@ -437,15 +413,13 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 	if u, err := user.Current(); err == nil {
 		username = u.Username
 	}
-	taskSource := &tasks.Source{ModelAuth: authCoordinator, Normal: a.Config, Store: a.Store, WorkRoot: res.WorkRoot, GitBin: res.GitBin, Git: gitbin.New(res.GitBin, func(ctx context.Context) []string {
+	taskSource := &tasks.Source{ModelAuth: authCoordinator, Models: models, Normal: a.Config, Store: a.Store, WorkRoot: res.WorkRoot, GitBin: res.GitBin, Git: gitbin.New(res.GitBin, func(ctx context.Context) []string {
 		// The user's own PATH first, as their terminal sees it, then the server's.
 		return append(a.UserPath.Dirs(ctx), filepath.SplitList(os.Getenv("PATH"))...)
 	}), BasePath: res.ExecBasePath, MaxSessionBytes: cfg.TaskMaxSession, CloneTimeout: cfg.GitCloneTimeout, Templates: templates, Installer: installer}
 	taskSource.EnableLarkOverlay()
 	taskSource.Log = log
-	taskSource.PluginAssets = a.pluginAssets
 	taskSource.LocalAccess = a.LocalMode.Access
-	taskSource.ProviderState = a.providerState
 	taskObserver := &tasks.Observer{Store: a.Store, Normal: recorder, Timeout: cfg.TaskRecordTimeout, Log: log}
 	// config.Load always provides the context folder root and the folder upload limit; they are empty when the config
 	// is built directly (tests): the root then goes under the work root directory (never into the process's current
@@ -463,7 +437,7 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 	if err = permissionSvc.CancelLeftOver(ctx); err != nil {
 		return a, fmt.Errorf("cancel left-over permission requests: %w", err)
 	}
-	a.Executor = local.New(local.Options{Models: models, Hooks: appHooks{a}, Dialogs: a.askDialog, Permissions: permissionSvc, LarkFactory: larkFactory, GoogleResolver: googleCoordinator, GoogleRuntimeEntry: filepath.Join(authRoot, "google_runtime.py"),
+	a.Executor = local.New(local.Options{Models: models, Hooks: appHooks{a}, Permissions: permissionSvc, LarkFactory: larkFactory, GoogleResolver: googleCoordinator, GoogleRuntimeEntry: filepath.Join(authRoot, "google_runtime.py"),
 		AuthResolver: authCoordinator, AuthExtension: authExtension, LegacyAuthExtension: filepath.Join(filepath.Dir(authExtension), "legacy-anthropic.mjs"), CodexServiceTierExtension: filepath.Join(filepath.Dir(authExtension), "codex-service-tier.mjs"), PiPackageRoot: packageRoot, PiAIDir: res.PiAIDir, AuthIPCTimeout: cfg.AuthIPCTimeout,
 		WorkRoot: res.WorkRoot, PiBin: res.PiBin, NodeBin: res.NodeBin, GitBin: res.GitBin, ExecBasePath: res.ExecBasePath, Passthrough: cfg.ExecEnvPassthrough,
 		Username: username, MaxProcesses: cfg.PiMaxProcesses, IdleTimeout: cfg.PiIdleTimeout, StartTimeout: cfg.PiStartTimeout,
@@ -499,9 +473,9 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 	if err = tasks.ReconcileBackgroundTasks(ctx, a.Store, time.Now()); err != nil {
 		return a, err
 	}
-	// State directories of plugin provider subscription accounts: at startup, delete versions that are no longer needed
-	// and the staging directories of logins that did not finish last time.
-	a.sweepProviderStates(ctx, true)
+	if err = a.retirePluginProviders(ctx, projectCredentials, platformDir); err != nil {
+		return a, err
+	}
 	if err = a.recoverPendingLarkSwitches(ctx, pendingLark, larkRuntime, cfg.TaskRecordTimeout); err != nil {
 		return a, err
 	}
@@ -602,7 +576,6 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 	}
 	baseCtx, baseCancel := context.WithCancel(context.Background())
 	a.baseCancel = baseCancel
-	go a.providerStateSweeper(baseCtx, 10*time.Minute)
 	if cfg.CodexModelsRefresh > 0 {
 		// The model lists of the local CLIs (Codex, Grok, Antigravity) are read at startup, on the timer, when GET
 		// /runtimes?refresh=true asks, and in the background when the lists are read and one has grown old.
@@ -866,129 +839,24 @@ func (h appHooks) Hook(ctx context.Context, kind pluginhost.Kind, event map[stri
 	return h.a.Plugins.Hook(ctx, kind, event, project)
 }
 
-// askDialog turns a confirm, select or input sent by an extension during a turn into a question from this Agent to the
-// console (plugins/SPEC.md §11), and waits for the answer, the deadline or the end of the turn; on error it responds as
-// cancelled.
-func (a *App) askDialog(ctx context.Context, agentID, runID uuid.UUID, req runturn.DialogRequest) runturn.DialogResponse {
-	if a.API == nil || a.API.Inbox == nil {
-		return runturn.DialogResponse{Cancelled: true, Outcome: "cancelled"}
-	}
-	ans, err := a.API.Inbox.AskDialog(ctx, inbox.Dialog{AgentID: agentID, RunID: runID, RequestID: req.ID, Method: req.Method, Title: req.Title,
-		Message: req.Message, Placeholder: req.Placeholder, Options: req.Options, Timeout: req.Timeout})
-	if err != nil {
-		a.Log.Warn("extension dialog question failed; answering as cancelled", "agentId", agentID, "runId", runID, "err", err)
-	}
-	return runturn.DialogResponse{Cancelled: ans.Cancelled, Confirmed: ans.Confirmed, Value: ans.Value, Outcome: ans.Outcome, QuestionID: ans.QuestionID}
-}
-
-// providerState returns the state directory (per version) of a plugin provider subscription account and the paths that
-// the plugin's current version declares as travelling with the account (plugins/SPEC.md §13).
-func (a *App) providerState(ctx context.Context, plugin, provider string, version uuid.UUID) (*agentconfig.ProviderState, error) {
-	if a.ProviderStates == nil {
-		return nil, agentconfig.ErrCredentialUnavailable
-	}
-	var paths []string
-	if a.Plugins != nil {
-		var err error
-		if paths, err = a.Plugins.ProviderStatePaths(ctx, plugin, provider); err != nil {
-			return nil, err
-		}
-	}
-	return &agentconfig.ProviderState{PluginID: plugin, VersionID: version, Dir: a.ProviderStates.Dir(version), Paths: paths}, nil
-}
-
-// providerLocalLogin reports the local login a plugin provider uses while "Use local logins" is on
-// (plugins/SPEC.md §13): when the provider comes from a plugin, declares state paths that travel with the account, and
-// the switch is on, it returns active or missing depending on whether all of those paths exist under the real home
-// directory; otherwise nil. It only checks existence and never reads the contents.
-func (a *App) providerLocalLogin(ctx context.Context, provider string) (*string, error) {
-	if a.Plugins == nil || a.LocalMode == nil || a.ModelSettings == nil {
-		return nil, nil
-	}
-	plugin, ok := plugins.ProviderPlugin(a.ModelSettings.Models, provider)
-	if !ok {
-		return nil, nil
-	}
-	settings, err := a.LocalMode.Settings(ctx)
-	if err != nil || !settings.Logins {
-		return nil, err
-	}
-	paths, err := a.Plugins.ProviderStatePaths(ctx, plugin, provider)
-	if err != nil || len(paths) == 0 {
-		return nil, err
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return nil, err
-	}
-	state := "active"
-	for _, p := range paths {
-		if _, err := os.Lstat(filepath.Join(home, filepath.FromSlash(p))); err != nil {
-			state = "missing"
-		}
-	}
-	return &state, nil
-}
-
-// sweepProviderStates deletes plugin provider state directories that are no longer needed (plugins/SPEC.md §13). It
-// keeps the current version of each account that is not deleted, versions bound to unfinished tasks, and versions in
-// use by a running Pi. When pending is true (at startup) it also deletes login staging directories.
-func (a *App) sweepProviderStates(ctx context.Context, pending bool) {
-	if a.ProviderStates == nil {
-		return
-	}
-	removed, err := a.ProviderStates.Sweep(func() (map[uuid.UUID]bool, error) {
-		keep, err := a.Store.ProviderStateVersionsInUse(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if a.Executor != nil {
-			for id := range a.Executor.ProviderStatesInUse() {
-				keep[id] = true
-			}
-		}
-		return keep, nil
-	}, pending)
-	if err != nil {
-		a.Log.Warn("failed to sweep plugin provider state directories", "err", err)
-	}
-	if len(removed) > 0 {
-		a.Log.Info("deleted plugin provider state directories that are no longer needed", "count", len(removed))
-	}
-}
-
-// providerStateSweeper periodically cleans up (old versions left after a re-login, an account deletion or the end of a
-// task) until ctx ends.
-func (a *App) providerStateSweeper(ctx context.Context, every time.Duration) {
-	t := time.NewTicker(every)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-			a.sweepProviderStates(ctx, false)
-		}
-	}
-}
-
-// deleteProviderLogins removes the subscription logins of these model providers when a plugin is uninstalled with
-// "delete data" (plugins/SPEC.md §13). Project model accounts are deleted like a normal account deletion; a platform
-// Agent's own login is cleared like "clear credential" (the pointer is emptied and the sweeper removes the state
-// directory once nothing uses it).
-func (a *App) deleteProviderLogins(ctx context.Context, providers []string) error {
-	accounts, err := a.Store.ModelAccountsOf(ctx, providers)
+// retirePluginProviders ends what plugin-registered model providers left behind: plugins no longer register model
+// providers since 2026-11-28 (plugins/SPEC.md §0), so their subscription logins can never run again. A project model
+// account whose current version is such a login is deleted like a normal account deletion (an Agent that chose it sees
+// that its account was deleted, and its model provider is no longer in the catalog), a platform Agent's own such login
+// is cleared like "clear credential", and the state directories under <work root>/platform/provider-states/ (with the
+// temporary folders of logins that never finished) are deleted. Once done there is nothing left to find, so later
+// starts do nothing.
+func (a *App) retirePluginProviders(ctx context.Context, accounts *modelauth.ProjectService, platformDir string) error {
+	list, err := a.Store.PluginStateAccounts(ctx)
 	if err != nil {
 		return err
 	}
-	if a.API != nil && a.API.ProjectCredentials != nil {
-		for _, acc := range accounts {
-			if _, err := a.API.ProjectCredentials.Delete(ctx, acc.ProjectID, acc.ID, acc.Revision); err != nil {
-				return err
-			}
+	for _, acc := range list {
+		if _, err := accounts.Delete(ctx, acc.ProjectID, acc.ID, acc.Revision); err != nil {
+			return fmt.Errorf("delete the plugin provider account %s: %w", acc.ID, err)
 		}
 	}
-	cleared, err := a.Store.ClearPlatformModelLogins(ctx, providers)
+	cleared, err := a.Store.ClearPluginStateLogins(ctx)
 	if err != nil {
 		return err
 	}
@@ -997,16 +865,22 @@ func (a *App) deleteProviderLogins(ctx context.Context, providers []string) erro
 			a.ModelAuth.Changed(id)
 		}
 	}
-	return nil
-}
-
-// pluginAssets returns what the Agent's granted plugins hand to Pi; empty when the plugin service is not assembled
-// (tests on a historical schema).
-func (a *App) pluginAssets(ctx context.Context, agentID uuid.UUID) (agentconfig.PluginAssets, error) {
-	if a.Plugins == nil {
-		return agentconfig.PluginAssets{}, nil
+	dirs, _ := filepath.Glob(filepath.Join(platformDir, "provider-login-*"))
+	dirs = append(dirs, filepath.Join(platformDir, "provider-states"))
+	removed := 0
+	for _, d := range dirs {
+		if _, err := os.Lstat(d); err != nil {
+			continue
+		}
+		if err := os.RemoveAll(d); err != nil {
+			return fmt.Errorf("delete the plugin provider state %s: %w", d, err)
+		}
+		removed++
 	}
-	return a.Plugins.AgentAssets(ctx, agentID)
+	if len(list) > 0 || len(cleared) > 0 || removed > 0 {
+		a.Log.Info("removed the subscription logins of plugin model providers, which plugins no longer register", "accounts", len(list), "platformAgents", len(cleared), "folders", removed)
+	}
+	return nil
 }
 
 // assemblePlugins assembles plugins v2: the install directory is <work root>/platform/plugins/; when a host entry point
@@ -1020,24 +894,8 @@ func (a *App) assemblePlugins(cfg *config.Config, res *preflight.Resolved, log *
 	}
 	a.Plugins = &plugins.Service{Store: a.Store, Root: root, OfficialDir: cfg.PluginOfficialDir, OfficialMarket: cfg.PluginMarketURL, NodeBin: res.NodeBin, GitBin: res.GitBin,
 		APIURL: strings.TrimSuffix(agentURL(a.listener.Addr()), "/agent/v1") + "/api/v1", PlatformVersion: buildinfo.Version(), Log: log}
-	if a.Config != nil && a.Config.Templates != nil {
-		a.Plugins.ManagedHomePaths = a.Config.Templates.AllCredentialFilePaths
-	}
-	a.Plugins.DeleteProviderAccounts = a.deleteProviderLogins
-	if a.ModelSettings != nil {
-		modelOptions := a.ModelSettings.Options
-		a.Plugins.Models = a.ModelSettings.Models
-		a.Plugins.CaptureProviders = func(ctx context.Context, dir string, extensions []string) (modelcatalog.Capture, error) {
-			return modelcatalog.CaptureProviders(ctx, modelOptions, dir, extensions)
-		}
-	}
 	if err := a.Plugins.Init(); err != nil {
 		return err
-	}
-	// Merge the model providers registered by plugins into the model catalog; if they cannot be read, only log it, and
-	// fail explicitly when an Agent uses one.
-	if err := a.Plugins.PublishProviders(context.Background()); err != nil {
-		log.Warn("failed to merge plugin-registered model providers into the model catalog", "err", err)
 	}
 	a.API.Plugins = a.Plugins
 	if cfg.PluginHostEntry == "" {

@@ -29,12 +29,9 @@ export interface RowsInput {
   query: string
   // At most this many model rows; the rest are counted in hidden.
   limit: number
-  // Whether a provider goes under the "can use now" heading; by default what the catalog says (usable). A provider that cannot be chosen
-  // at all belongs with the rest, whatever the catalog says.
-  usableNow?: (provider: Provider) => boolean
 }
 
-export function buildRows({ providers, models, expanded, grouped, query, limit, usableNow = (provider) => provider.usable === true }: RowsInput): { rows: Row[]; hidden: number } {
+export function buildRows({ providers, models, expanded, grouped, query, limit }: RowsInput): { rows: Row[]; hidden: number } {
   const terms = words(query)
   const rows: Row[] = []
   const sectioned = grouped && providers.some((provider) => provider.usable !== null)
@@ -46,7 +43,7 @@ export function buildRows({ providers, models, expanded, grouped, query, limit, 
     if (grouped) {
       const show = terms.length === 0 || found.length > 0 || (list === undefined && matches(terms, haystack(provider)))
       if (!show) continue
-      const usable = usableNow(provider)
+      const usable = provider.usable === true
       if (sectioned && section !== usable) {
         section = usable
         rows.push({ kind: 'section', key: `s:${usable}`, usable })
@@ -66,10 +63,10 @@ export function buildRows({ providers, models, expanded, grouped, query, limit, 
   return { rows, hidden }
 }
 
-// The order of the providers under a runtime: those the Agent can use now first (when the catalog says), the rest after, and those that
-// cannot be chosen at all last; within a group the one in use leads, then the catalog's order.
-export function orderProviders(providers: readonly Provider[], current: string | undefined, blocked: (provider: Provider) => boolean): Provider[] {
-  const group = (provider: Provider) => (blocked(provider) ? 2 : provider.usable === true ? 0 : 1)
+// The order of the providers under a runtime: those the Agent can use now first (when the catalog says), then the rest; within a group
+// the one in use leads, then the catalog's order.
+export function orderProviders(providers: readonly Provider[], current: string | undefined): Provider[] {
+  const group = (provider: Provider) => (provider.usable === true ? 0 : 1)
   const rank = (provider: Provider) => group(provider) * 2 + (provider.id === current ? 0 : 1)
   return providers.map((provider, index) => ({ provider, index })).sort((a, b) => rank(a.provider) - rank(b.provider) || a.index - b.index).map(({ provider }) => provider)
 }

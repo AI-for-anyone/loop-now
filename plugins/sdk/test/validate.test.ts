@@ -1,5 +1,5 @@
-// Validation library tests: official plugins pass; common errors are reported one by one; a standard Pi package with only a pi section
-// gets its id from the npm name.
+// Validation library tests: official plugins pass; common errors are reported one by one; a package with only an Agent side is refused,
+// and the Agent side of a package with both gets warnings.
 
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -26,7 +26,7 @@ function plugin(name: string, pkg: unknown, files: Record<string, string> = {}):
 }
 
 describe('validatePlugin', () => {
-  for (const id of ['webhook', 'hello', 'playwright']) {
+  for (const id of ['webhook', 'hello']) {
     it(`official plugin ${id} has no errors and no warnings`, () => {
       const r = validatePlugin(path.join(official, id))
       assert.deepEqual(r.findings, [])
@@ -50,8 +50,6 @@ describe('validatePlugin', () => {
           accounts: [{ kind: 'Lark' }],
           actions: [{ id: 'go', label: '', where: ['agent'] }, { id: 'ok', label: 'OK', where: ['nowhere'] }],
           schedule: [{ id: 'sweep', cron: '* * *' }],
-          mcpServers: { browser: { args: [] } },
-          bin: ['../outside'],
         },
       },
       { 'README.md': '' },
@@ -63,12 +61,10 @@ describe('validatePlugin', () => {
       'version',
       'loopNow.id',
       'loopNow.minPlatformVersion',
+      'loopNow.platform',
       'loopNow.events[1]',
       'loopNow.events[2]',
       'loopNow.permissions[1]',
-      'loopNow.platform',
-      'loopNow.bin[0]',
-      'loopNow.mcpServers.browser',
       'loopNow.configSchema.type',
       'loopNow.configSchema.properties.s.x-secret',
       'loopNow.configSchema.properties.p.x-scope',
@@ -79,56 +75,40 @@ describe('validatePlugin', () => {
     ])
   })
 
-  it('mcpServers accepts stdio and streamable HTTP entries (chosen the way Pi chooses the transport) and reports anything else', () => {
-    const good = {
-      stdio: { command: 'node', args: ['./mcp/server.js'] },
-      typed_stdio: { type: 'stdio', command: 'node' },
-      http: { url: 'http://127.0.0.1:3845/mcp', description: 'Local service' },
-      https: { type: 'streamable-http', url: 'https://mcp.example.com/mcp', oauth: { clientName: 'Loop Now' } },
-      typed_http: { type: 'http', url: 'https://mcp.example.com/mcp' },
-      both: { url: 'https://mcp.example.com/mcp', command: 'node' },
-    }
-    const ok = validatePlugin(plugin('mcp-ok', { name: 'mcp-ok', version: '1.0.0', description: 'MCP', keywords: ['loop-now-plugin'], loopNow: { id: 'mcp-ok', displayName: 'MCP', mcpServers: good } }, { 'README.md': '' }))
-    assert.deepEqual(ok.findings, [])
-    assert.deepEqual(ok.manifest!.mcpServers, Object.keys(good).sort())
+  it('A package with only an Agent side is refused, naming its Agent side; one with both gets a warning for each ignored field', () => {
+    const only = validatePlugin(plugin('agent-only', { name: 'agent-only', version: '1.0.0', description: 'x', pi: { extensions: ['./ext.ts'], prompts: [] }, loopNow: { id: 'agent-only', mcpServers: { s: { command: 'node' } } } }, { 'README.md': '' }))
+    assert.equal(only.ok, false)
+    assert.deepEqual(only.findings.filter((f) => f.level === 'error').map((f) => [f.path, f.message]), [
+      ['loopNow.platform', 'This package only has an Agent side (pi.extensions, loopNow.mcpServers). Loop Now plugins no longer give Agents Pi extensions, Skills, MCP servers or CLIs; a plugin needs a platform side (loopNow.platform).'],
+    ])
+    assert.deepEqual(only.manifest!.ignoredAgentSide, ['pi.extensions', 'loopNow.mcpServers'])
 
-    const bad = {
-      sse: { type: 'sse', url: 'https://mcp.example.com/sse' },
-      ws: { type: 'ws', url: 'wss://mcp.example.com/mcp' },
-      file_url: { url: 'file:///tmp/mcp' },
-      not_url: { url: 'mcp.example.com/mcp' },
-      no_slashes: { url: 'http:mcp.example.com/mcp' },
-      no_host: { url: 'http:///mcp' },
-      bad_port: { url: 'http://127.0.0.1:99999/mcp' },
-      empty_command: { command: '' },
-      http_without_url: { type: 'http', command: 'node' },
-      stdio_without_command: { type: 'stdio', url: 'https://mcp.example.com/mcp' },
-      nothing: { args: [] },
-      not_object: 'node',
-      Bad_Name: { command: 'node' },
-    }
-    const r = validatePlugin(plugin('mcp-bad', { name: 'mcp-bad', version: '1.0.0', description: 'MCP', keywords: ['loop-now-plugin'], loopNow: { id: 'mcp-bad', displayName: 'MCP', mcpServers: bad } }, { 'README.md': '' }))
-    assert.equal(r.ok, false)
-    assert.deepEqual(
-      r.findings.map((f) => [f.level, f.path]),
-      Object.keys(bad).map((k) => ['error', `loopNow.mcpServers.${k}`]),
-    )
-    assert.match(r.findings[0]!.message, /^"sse" uses SSE, which is not supported\. Use a streamable HTTP url instead\.$/)
-    assert.match(r.findings[1]!.message, /^"ws" must have type stdio, http or streamable-http\.$/)
-    assert.match(r.findings[2]!.message, /^"file_url" must be a stdio entry with a command or a streamable HTTP entry with an http or https url/)
+    const piPackage = validatePlugin(plugin('pi-package', { name: 'pi-grok-cli', version: '0.9.4', pi: { extensions: ['./index.ts'] } }, { 'README.md': '' }))
+    assert.equal(piPackage.ok, false)
+    assert.match(piPackage.findings[0]!.message, /^This package only has an Agent side \(pi\.extensions\)\./)
+
+    const both = validatePlugin(plugin('both-sides', {
+      name: 'both-sides', version: '1.0.0', description: 'x', keywords: ['loop-now-plugin'],
+      pi: { extensions: ['./missing.ts'], skills: ['./skills'] },
+      loopNow: { id: 'both-sides', displayName: 'Both', platform: './p.ts', bin: ['../outside'], mcpServers: { Bad_Name: 'node' }, providerState: { x: { paths: ['.x'] } } },
+    }, { 'p.ts': 'export default () => {}\n', 'README.md': '' }))
+    assert.equal(both.ok, true)
+    assert.deepEqual(both.manifest!.ignoredAgentSide, ['pi.extensions', 'pi.skills', 'loopNow.mcpServers', 'loopNow.bin', 'loopNow.providerState'])
+    assert.deepEqual(both.findings.map((f) => [f.level, f.path]), both.manifest!.ignoredAgentSide.map((p) => ['warning', p]))
+    assert.equal(both.findings[0]!.message, 'pi.extensions is ignored: Loop Now plugins no longer give Agents Pi extensions, Skills, MCP servers or CLIs.')
   })
 
   it('A folder that is not a plugin, and bad JSON', () => {
-    assert.match(validatePlugin(plugin('plain', { name: 'x', version: '1.0.0' })).findings[0]!.message, /so it is not a plugin/)
+    assert.match(validatePlugin(plugin('plain', { name: 'x', version: '1.0.0' })).findings[0]!.message, /has no loopNow section, so it is not a plugin/)
     assert.match(validatePlugin(plugin('broken', '{')).findings[0]!.message, /is not valid JSON/)
     assert.match(validatePlugin(path.join(tmp, 'absent')).findings[0]!.message, /is not a directory/)
-    assert.match(validatePlugin(plugin('empty', { name: 'x', version: '1.0.0', loopNow: { id: 'x' } })).findings[0]!.message, /neither an Agent side/)
+    assert.match(validatePlugin(plugin('empty', { name: 'x', version: '1.0.0', loopNow: { id: 'x' } })).findings[0]!.message, /^The plugin has no platform side: declare its entry file in loopNow\.platform\.$/)
   })
 
   it('description and loopNow.displayName may be a string or a per-language object; the object needs at least one entry, language tags as keys and non-empty values', () => {
     const name = { 'zh-CN': '示例', 'en-US': 'Example' }  // check-english: zh (LocalizedText: the Chinese entries are part of the data under test)
     const description = { 'zh-CN': '一个示例插件', en: 'An example plugin', 'zh-Hant-TW': '一個範例外掛' }  // check-english: zh (LocalizedText: the Chinese entries are part of the data under test)
-    const ok = validatePlugin(plugin('i18n-ok', { name: 'i18n-ok', version: '1.0.0', description, keywords: ['loop-now-plugin'], loopNow: { id: 'i18n-ok', displayName: name, mcpServers: { s: { command: 'node' } } } }, { 'README.md': '' }))
+    const ok = validatePlugin(plugin('i18n-ok', { name: 'i18n-ok', version: '1.0.0', description, keywords: ['loop-now-plugin'], loopNow: { id: 'i18n-ok', displayName: name, platform: './p.ts' } }, { 'README.md': '', 'p.ts': '' }))
     assert.deepEqual(ok.findings, [])
     assert.deepEqual(ok.manifest!.displayName, name)
     assert.deepEqual(ok.manifest!.description, description)
@@ -145,7 +125,7 @@ describe('validatePlugin', () => {
       ['boolean', true],
     ]
     for (const [label, value] of bad) {
-      const r = validatePlugin(plugin(`i18n-${label}`, { name: 'x', version: '1.0.0', description: value, keywords: ['loop-now-plugin'], loopNow: { id: 'x', displayName: value, mcpServers: { s: { command: 'node' } } } }, { 'README.md': '' }))
+      const r = validatePlugin(plugin(`i18n-${label}`, { name: 'x', version: '1.0.0', description: value, keywords: ['loop-now-plugin'], loopNow: { id: 'x', displayName: value, platform: './p.ts' } }, { 'README.md': '', 'p.ts': '' }))
       assert.equal(r.ok, false, label)
       assert.deepEqual(
         r.findings.filter((f) => f.level === 'error').map((f) => [f.path, f.message]),
@@ -158,31 +138,31 @@ describe('validatePlugin', () => {
     }
 
     // Strings work as before: empty or missing only warns, and displayName falls back to the npm name.
-    const plain = validatePlugin(plugin('i18n-plain', { name: 'plain-name', version: '1.0.0', description: '', keywords: ['loop-now-plugin'], loopNow: { id: 'plain', displayName: '', mcpServers: { s: { command: 'node' } } } }, { 'README.md': '' }))
+    const plain = validatePlugin(plugin('i18n-plain', { name: 'plain-name', version: '1.0.0', description: '', keywords: ['loop-now-plugin'], loopNow: { id: 'plain', displayName: '', platform: './p.ts' } }, { 'README.md': '', 'p.ts': '' }))
     assert.equal(plain.ok, true)
     assert.equal(plain.manifest!.displayName, 'plain-name')
     assert.deepEqual(plain.findings.map((f) => f.path), ['description', 'loopNow.displayName'])
   })
 
-  it('A Pi package with only a pi section gets its id from the npm name; warns about where dependencies go', () => {
+  it('Without loopNow.id the id comes from the npm name; warns about where dependencies go', () => {
     const dir = plugin(
-      'pi-only',
+      'no-id',
       {
         name: '@someone/Pi-Tools.Extra',
         version: '0.3.0',
         description: 'x',
-        keywords: ['pi-package'],
-        dependencies: { '@earendil-works/pi-coding-agent': '1.4.0', leftpad: '1' },
-        pi: { extensions: ['./ext.ts'] },
+        keywords: ['loop-now-plugin'],
+        dependencies: { '@loop-now/plugin-sdk': '0.1.0', leftpad: '1' },
+        loopNow: { displayName: 'Tools', platform: './p.ts' },
       },
-      { 'ext.ts': 'export default () => {}', 'README.md': '' },
+      { 'p.ts': 'export default () => {}', 'README.md': '' },
     )
     const r = validatePlugin(dir)
     assert.equal(r.ok, true)
     assert.equal(r.manifest!.id, 'pi-tools-extra')
     assert.deepEqual(
       r.findings.map((f) => f.path),
-      ['dependencies.@earendil-works/pi-coding-agent', 'dependencies'],
+      ['loopNow.id', 'dependencies.@loop-now/plugin-sdk', 'dependencies'],
     )
   })
 

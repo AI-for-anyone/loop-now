@@ -768,7 +768,7 @@ paths:
       description: Active operations only. Without accountId, both new logins and re-logins are included, so the page can
         recover when it has no account ID or the start response was unknown. The authorization URL appears only in the
         active operation view; it must never be logged, put in ordinary metadata or persisted. When provider is omitted,
-        all are listed (Codex and plugin providers), each with its provider.
+        all are listed, each with its provider.
       parameters:
       - name: projectId
         in: path
@@ -1044,69 +1044,6 @@ paths:
               "$ref": "#/components/headers/RequestId"
             Loop-Now-Version:
               "$ref": "#/components/headers/Version"
-  "/projects/{projectId}/model-auth/operations/{operationId}/input":
-    post:
-      tags:
-      - credentials
-      operationId: answerProjectModelAuthLogin
-      x-access: console-and-external
-      description: |
-        Answers the question a plugin provider's login is waiting on (the operation's prompt). Only the current question can
-        be answered; for select, the value must be the id of one of the options.
-        Returns 422 (field promptId or value) when no answer is awaited, the promptId is wrong or the answer is invalid. The
-        answer is only handed on in memory; it is not stored or logged.
-      parameters:
-      - name: projectId
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
-      - name: operationId
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              "$ref": "#/components/schemas/ProjectModelLoginInput"
-      responses:
-        '200':
-          description: The answer was handed to the login; prompt is cleared, and the extension's next step may bring a new prompt or URL
-          headers:
-            Loop-Now-Request-Id:
-              "$ref": "#/components/headers/RequestId"
-            Loop-Now-Version:
-              "$ref": "#/components/headers/Version"
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ProjectModelAuthState"
-        '401':
-          "$ref": "#/components/responses/Unauthenticated"
-        '403':
-          "$ref": "#/components/responses/Forbidden"
-        '404':
-          "$ref": "#/components/responses/NotFound"
-        '413':
-          "$ref": "#/components/responses/PayloadTooLarge"
-        '422':
-          "$ref": "#/components/responses/ValidationFailed"
-        '503':
-          description: Server error or component temporarily unavailable; fixed safe message
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-          headers:
-            Loop-Now-Request-Id:
-              "$ref": "#/components/headers/RequestId"
-            Loop-Now-Version:
-              "$ref": "#/components/headers/Version"
   /agents/{agentId}/model-auth:
     get:
       tags:
@@ -1191,13 +1128,8 @@ paths:
       x-access: console
       description: |
         A platform Agent logs in to a subscription account in its own model credential; provider must be the Agent's current
-        model provider. Project Agents use project model accounts (/projects/{projectId}/model-auth/operations).
-        Plugin providers (plugins/SPEC.md §13): the plugin must be granted to this Agent, otherwise 409 plugin_not_enabled
-        (the message says it is not granted).
-        Each login runs one helper process whose HOME is a fresh state directory; the authorization URL, the device code and
-        the question to answer (prompt) are given in the operation view, and the question is answered with …/input.
-        On success a version is added to this Agent's model auth versions; the "credential" only records the plugin, and the
-        token and the extension's state live in a state directory named after the version ID, not in the database.
+        model provider and openai-codex, the only provider with a subscription login (422 otherwise). Project Agents use
+        project model accounts (/projects/{projectId}/model-auth/operations).
       parameters:
         - name: agentId
           in: path
@@ -1444,80 +1376,6 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
-  /agents/{agentId}/model-auth/operations/{operationId}/input:
-    post:
-      tags:
-        - credentials
-      operationId: answerModelAuthLogin
-      x-access: console
-      description: |
-        Answers the question a plugin provider's login is waiting on (the operation's prompt). Only the current question can
-        be answered; for select, the value must be the id of one of the options.
-        Returns 422 (field promptId or value) when no answer is awaited, the promptId is wrong or the answer is invalid. The
-        answer is only handed on in memory; it is not stored or logged.
-      parameters:
-        - name: agentId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-        - name: operationId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ProjectModelLoginInput'
-      responses:
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '200':
-          description: The answer was handed to the login; prompt is cleared, and the extension's next step may bring a new prompt or URL
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ModelAuthState'
-        '400':
-          description: Invalid request
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '403':
-          description: Console only
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '404':
-          description: Agent or operation not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '413':
-          description: Request too large
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '422':
-          description: Field validation failed
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '500':
-          description: Internal error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
 
   /context:
     get:
@@ -1583,12 +1441,10 @@ paths:
       tags: [models]
       operationId: listModelProviders
       x-access: console-and-external
-      summary: Provider catalog of the pinned Pi version after merging the native models.json, plus the providers registered by installed plugins
+      summary: Provider catalog of the pinned Pi version after merging the native models.json, plus the providers of local CLIs
       description: |
-        The catalog changes after a plugin is installed, updated or uninstalled and after models.json is saved (there is no
-        version number or push event; the console reads it again after these operations).
-        With agentId, providers whose source is plugin also give `unavailableReason`, the reason this Agent cannot use them
-        right now (read it again after project enablement or grants change, too).
+        The catalog changes after models.json is saved and when the local CLIs list other models (there is no version
+        number or push event; the console reads it again after these operations).
         With agentId, projectId or scope=platform, every provider gives `usable` (see ModelProvider.usable); at most one
         of the three may be given (422 otherwise). Read it again after accounts, keys or logins change.
         With include=models, every provider also carries its models, so a picker can search all models at once.
@@ -1596,7 +1452,7 @@ paths:
         - name: agentId
           in: query
           required: false
-          description: Marks for plugin providers whether this Agent can use them, and for every provider whether this Agent has an account or key for it; returns 404 if the Agent does not exist
+          description: Marks for every provider whether this Agent has an account or key for it; returns 404 if the Agent does not exist
           schema: { type: string, format: uuid }
         - name: projectId
           in: query
@@ -5114,13 +4970,7 @@ paths:
         failure returns 422 `plugin_source_failed`. Peer dependencies are not installed: peer dependencies that the
         plugin's runtime dependencies need must be listed directly in the plugin's own `dependencies`. Local directory
         sources are used in place, with no dependency install and no changes. Returns 404 when the preview has expired
-        or does not exist. When the plugin has Pi extensions (`pi.extensions`), after dependencies are installed the
-        bundled Pi loads those extensions to read the model providers they register (plugins/SPEC.md §13; this runs
-        plugin code, so it happens at this step rather than at preview time); the result is in the plugin detail's
-        `providers`. A read failure does not block installation; the reason is in `providersError`. Providers that
-        register an OAuth login and whose id differs from those in the Pi catalog (built-in and models.json) are merged
-        into the model catalog (source is plugin in `listModelProviders`); when such a provider has the same id as a
-        provider another installed plugin merged into the catalog, returns 409 `name_conflict` and nothing is installed.
+        or does not exist.
       requestBody:
         required: true
         content:
@@ -5216,15 +5066,9 @@ paths:
       x-access: console-and-external
       summary: Uninstall a plugin
       description: |
-        Unloads the platform side in the plugin host; deletes the plugin's config, enablements, grants, accounts, state,
-        event deliveries and tokens; deletes the install directory of every version (not for local directory sources).
-        The data directory `<work root>/platform/plugins/<id>/data/` is deleted only with `deleteData=true`. Pi
-        processes that have already started keep using the loaded agent side until their next start. The model providers
-        the plugin registered disappear from the model catalog; their subscription accounts in each project and platform
-        Agents' own logins are kept by default (restored after reinstalling), and are deleted too with `deleteData=true`
-        (the same as deleting an account: versions bound by unfinished tasks are kept until the task ends, after which
-        the sweeper deletes the state directory; for a platform Agent's login it is the same as clearing the credential,
-        after which that Agent has no model credential).
+        Unloads the platform side in the plugin host; deletes the plugin's config, enablements, accounts, state, event
+        deliveries and tokens; deletes the install directory of every version (not for local directory sources).
+        The data directory `<work root>/platform/plugins/<id>/data/` is deleted only with `deleteData=true`.
       parameters:
         - name: deleteData
           in: query
@@ -5587,9 +5431,7 @@ paths:
       x-access: console-and-external
       summary: Saves the global plugin settings
       description: |
-        When `disabled` is true, stops the plugin host and no longer mounts any agent side into newly started Pi
-        processes (Pi processes already running are not affected; the change applies at their next start); setting it
-        back to false restores this.
+        When `disabled` is true, stops the plugin host; setting it back to false starts it again.
         `markets` is used in phase three; for now it is only saved.
       requestBody:
         required: true
@@ -5640,8 +5482,7 @@ paths:
         write-only: omitted ones keep their value and null clears them.
         Returns 412 when `expectedRevision` differs from the current one (0 while the project has no project-level
         config).
-        After the plugin is disabled, the project no longer produces events for it; the grants of the project's Agents
-        are kept but have no effect (the plugin is no longer mounted the next time Pi starts).
+        After the plugin is disabled, the project no longer produces events for it.
       requestBody:
         required: true
         content:
@@ -5734,7 +5575,7 @@ paths:
       tags: [plugins]
       operationId: deletePluginAccount
       x-access: console-and-external
-      summary: Deletes the account; references to it in Agent grants are removed as well, taking effect the next time Pi starts
+      summary: Deletes the account
       responses:
         "204":
           headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
@@ -5743,24 +5584,6 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
-  /agents/{agentId}/plugins:
-    parameters:
-      - $ref: "#/components/parameters/AgentId"
-    get:
-      tags: [plugins]
-      operationId: listAgentPlugins
-      x-access: console-and-external
-      summary: For the plugins section of the Agent config page, whether each installed plugin can be granted to this Agent, whether it is granted, and the selected accounts
-      responses:
-        "200":
-          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
-          description: Sorted by plugin id
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/AgentPluginList" }
-        "401": { $ref: "#/components/responses/Unauthenticated" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "404": { $ref: "#/components/responses/NotFound" }
 
   /agents/{agentId}/commands:
     get:
@@ -5776,7 +5599,7 @@ paths:
         `/<name>`; see `usage` for how to use them.
         Then come the extension commands, prompt templates and Skill commands read when the Agent last started Pi (Pi
         RPC `get_commands`; plugins/SPEC.md §14). The platform does not start Pi just to list commands: if Pi has never
-        started, `capturedAt` is null and there are no Pi commands; after the granted plugins change, the list updates
+        started, `capturedAt` is null and there are no Pi commands; after the Agent's Skills change, the list updates
         only at Pi's next start. The console displays and completes them as `/pi:<name>`.
         `console.command`, which plugins claim on the platform side, is a claim Hook with no command names to list,
         so it is not listed here.
@@ -5792,36 +5615,6 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
-  /agents/{agentId}/plugins/{pluginId}:
-    parameters:
-      - $ref: "#/components/parameters/AgentId"
-      - $ref: "#/components/parameters/PluginId"
-    put:
-      tags: [plugins]
-      operationId: putAgentPlugin
-      x-access: console-and-external
-      summary: Grants or revokes a plugin and selects accounts; takes effect the next time Pi starts and does not interrupt the current turn
-      description: |
-        A project Agent can be granted only plugins its project has enabled, otherwise 409 `plugin_not_enabled`; a
-        platform Agent is not limited by project enablement and has no accounts.
-        `accountIds` must be undeleted accounts of this plugin in the project, otherwise 422 (field `accountIds`).
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/AgentPluginUpdate" }
-      responses:
-        "200":
-          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
-          description: The saved grant
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/AgentPlugin" }
-        "401": { $ref: "#/components/responses/Unauthenticated" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "404": { $ref: "#/components/responses/NotFound" }
-        "409": { $ref: "#/components/responses/Conflict" }
-        "422": { $ref: "#/components/responses/ValidationFailed" }
 
   /inbox/messages:
     get:
@@ -11882,9 +11675,6 @@ components:
         - name
         - source
         - runtime
-        - pluginId
-        - pluginDisplayName
-        - unavailableReason
         - apiKeyEnvVars
         - modelCount
         - authMethods
@@ -11895,19 +11685,15 @@ components:
           type: string
         name:
           type: [string, "null"]
-          description: Display name given by the provider itself; currently only plugin providers have one (the extension's original text, shown as plain text), null for the rest.
+          description: Display name given by the provider itself (the local CLI runtimes have one); null for the rest.
         source:
           type: string
-          enum: [builtin, config, plugin, local_cli]
+          enum: [builtin, config, local_cli]
           description: |
             builtin is the pure built-in catalog; config means the provider has a native models.json configuration or
-            override;
-            plugin is a provider registered by the Pi extension of an installed plugin (plugins/SPEC.md §13): a project
-            Agent can choose it only when the project has enabled the plugin and the Agent has been granted it, and the
-            account is a subscription account logged in within the project; a platform Agent can choose it only when the
-            plugin has been granted to that Agent, and the account is logged in under that Agent's own model credential
-            (POST /agents/{agentId}/model-auth/operations). Otherwise updating the Agent returns 422, and it cannot be
-            chosen directly when creating an Agent.
+            override. Plugins register no model providers (they have only a platform side since 2026-11-28); an Agent
+            whose provider came from a plugin keeps it in its configuration, but the provider is no longer in this list
+            and its runs fail with credential_unavailable until another model is chosen.
             local_cli is a model provided by a CLI installed on the user's computer (claude-code: the local Claude Code;
             codex-cli: the local Codex); it uses the CLI's own local login, needs no account, and the platform stores no
             token; both project Agents and platform Agents can choose it. For claude-code the model ids are Claude Code
@@ -11918,27 +11704,6 @@ components:
         runtime:
           $ref: "#/components/schemas/AgentRuntime"
           description: The runtime that executes Agents that choose this provider.
-        pluginId:
-          type: [string, "null"]
-          description: When source is plugin, the id of the plugin that registered it; otherwise null.
-        pluginDisplayName:
-          description: When source is plugin, the display name of the plugin that registered it (as in the manifest); otherwise null.
-          oneOf:
-            - $ref: "#/components/schemas/LocalizedText"
-            - type: "null"
-        unavailableReason:
-          type: [string, "null"]
-          enum: [plugin_not_enabled, agent_not_granted, plugins_disabled, null]
-          description: |
-            Can be non-null only when the query has agentId and source is plugin: why this Agent cannot use it now.
-            plugin_not_enabled: the Agent's project has not enabled the plugin (project Agents only; platform Agents
-            have no project enable step);
-            agent_not_granted: the plugin has not been granted to this Agent; plugins_disabled: all plugins are disabled
-            globally (this does not block saving, but Pi fails to start).
-            In the first two cases, updating the Agent to choose it returns 422 (validation_failed, field
-            model.provider, with a message saying which case).
-            Once the plugin is uninstalled, its provider disappears from the catalog (Agents that chose it fail
-            explicitly at start).
         apiKeyEnvVars:
           description: Diagnostic metadata kept for compatibility with legacy environment credentials; not a field for entering model credentials.
           type: array
@@ -11953,7 +11718,7 @@ components:
           items:
             $ref: '#/components/schemas/ModelAuthMethod'
           uniqueItems: true
-          description: Explicit authentication methods the platform supports; OAuth login is console only and currently supports openai-codex and plugin providers (plugin providers support only oauth).
+          description: Explicit authentication methods the platform supports; OAuth login is console only and supports only openai-codex.
         usable:
           type: [boolean, "null"]
           description: |
@@ -11968,7 +11733,6 @@ components:
             A provider whose runtime uses its own local login (RuntimeCapabilities.accounts is local, such as
             claude-code) is always true: the platform keeps no account for it, and whether that runtime is installed
             and logged in on this computer is GET /runtimes.
-            A plugin provider with a non-null unavailableReason is false.
         models:
           description: Present only with include=models; the same list as GET /model-providers/{providerId}/models
           type: array
@@ -11988,8 +11752,7 @@ components:
         stores their credentials. The runtime follows from the model provider and is not set separately: claude-code
         when model.provider is claude-code, codex when it is codex-cli, grok when it is grok-cli, antigravity when it
         is antigravity-cli, and pi otherwise (the openai-codex provider runs on Pi). Under Claude
-        Code and Codex there are no Pi extensions (/pi: commands, extension conversations, plugin providers); plugin
-        Skills and MCP servers work as usual. A Codex Agent's conversation is kept in the user's own Codex home (it
+        Code and Codex there are no /pi: commands. A Codex Agent's conversation is kept in the user's own Codex home (it
         shows in the user's Codex history); deleting the Agent archives it there. Grok and Antigravity keep their
         sessions in their own data as well.
 
@@ -12135,7 +11898,7 @@ components:
     RuntimeCapabilities:
       description: What a runtime can do. Thinking levels and image input are per model, in the model catalog.
       type: object
-      required: [accounts, realHome, nativeCommands, pluginExtensions, bundled, stopEndsBackgroundTasks, permissionModes, permissionAsksByOwnRules, workingDirectory, localConfig]
+      required: [accounts, realHome, nativeCommands, bundled, stopEndsBackgroundTasks, permissionModes, permissionAsksByOwnRules, workingDirectory, localConfig]
       additionalProperties: false
       properties:
         accounts:
@@ -12153,11 +11916,6 @@ components:
         nativeCommands:
           type: boolean
           description: Lists its own slash commands; GET /agents/{agentId}/commands then includes them besides the platform's.
-        pluginExtensions:
-          type: boolean
-          description: |
-            Loads the Agent-side extensions of granted plugins, and with them plugin model providers and extension
-            dialogs. Plugin Skills and MCP servers work on every runtime.
         bundled:
           type: boolean
           description: Ships with the platform and needs no install or login on this computer; GET /runtimes always reports it as available.
@@ -13058,8 +12816,8 @@ components:
             Run with the person's own CLI configuration, as in a terminal (Claude Code and Codex; RuntimeCapabilities.localConfig).
             For Claude Code: the person's settings, CLAUDE.md, skills, plugins and MCP servers, all of Claude Code's tools,
             its auto memory and built-in skills, the real HOME and the login shell's PATH with the person's own git, gh and
-            ssh logins whatever the local-mode switches say, and no project accounts; Loop Now still adds loopctl, its
-            system prompt and granted plugins' MCP servers. Codex loads ~/.codex as it always does. The permission mode
+            ssh logins whatever the local-mode switches say, and no project accounts; Loop Now still adds loopctl and its
+            system prompt. Codex loads ~/.codex as it always does. The permission mode
             is the control over risky actions.
         permissionMode:
           $ref: "#/components/schemas/PermissionMode"
@@ -13662,7 +13420,7 @@ components:
             reply_stopped, the reply was stopped and the runtime's stop ends its process
             (RuntimeCapabilities.stopEndsBackgroundTasks), or a task instance's turn waiting for it was stopped;
             settings_changed, a change of settings restarted the runtime's process (model, thinking level, Prompt,
-            Skills, credentials, plugin grants, /reload); runtime_switched, the Agent moved to another runtime;
+            Skills, credentials, /reload); runtime_switched, the Agent moved to another runtime;
             session_reset, a new session was started or another one resumed (/new, /resume); agent_deleted, the Agent was
             deleted; task_started, a task that starts from this Agent's session was started; shutdown, Loop Now was
             quitting; task_limit, a task instance's turn waited for it for LOOP_NOW_ACP_BACKGROUND_WAIT without hearing
@@ -13962,10 +13720,10 @@ components:
             notices:
               description: |
                 When handled is true, the messages the extension posted with ctx.ui.notify while the command ran (most
-                extension command output lands here), in order. They are saved with the run record and included both
-                when history is reopened and in the SSE event sent when the run ends; message is the extension's
-                original text, shown as plain text with line breaks and spaces kept. Statuses such as setStatus are not
-                included.
+                extension command output lands here), in order. Only runs from before 2026-11-28, when plugins still
+                loaded extensions into Pi, have any; nothing Loop Now loads into Pi gives notices since. They are saved
+                with the run record and included both when history is reopened and in the SSE event sent when the run
+                ends; message is the extension's original text, shown as plain text with line breaks and spaces kept.
                 When handled is false, this is an empty array (the model replies as usual). At most 50 items and 16 KiB
                 of message text in total; anything beyond that is truncated and truncated is true.
               type: array
@@ -15061,7 +14819,6 @@ components:
         - $ref: "#/components/schemas/TimelineBackgroundTaskStarted"
         - $ref: "#/components/schemas/TimelineBackgroundTaskEnded"
         - $ref: "#/components/schemas/TimelinePermissionRequest"
-        - $ref: "#/components/schemas/TimelineExtensionUI"
         - $ref: "#/components/schemas/TimelineModelRateLimit"
       discriminator:
         propertyName: type
@@ -15092,32 +14849,7 @@ components:
           background_task_ended: "#/components/schemas/TimelineBackgroundTaskEnded"
           permission_request: "#/components/schemas/TimelinePermissionRequest"
           sleep: "#/components/schemas/TimelineSleepEntry"
-          extension_ui: "#/components/schemas/TimelineExtensionUI"
           model_rate_limit: "#/components/schemas/TimelineModelRateLimit"
-
-    TimelineExtensionUI:
-      description: |
-        A request from an agent-side extension through ctx.ui (extension_ui_request in Pi RPC). notify is a notification
-        (level info, warning or error); setStatus sets or clears a status (cleared when message is empty). select,
-        confirm, input and editor are dialogs, and message is the dialog title: a confirm, select or input during a
-        regular Agent's turn becomes a question from that Agent to the console (questionId; the deadline is the
-        request's timeout, or 30 minutes when it has none), and the answer is handed back to the extension. This entry
-        is written when the dialog ends, with answered set to answered (someone answered), cancelled (the answer was a
-        cancel) or expired (the deadline passed or the turn ended, and the extension received a cancel); editor, task
-        turns and dialogs that cannot become questions are answered with a cancel right away (answered is cancelled,
-        questionId is null).
-      type: object
-      required: [type, at, method, message, level, statusKey, answered, questionId]
-      additionalProperties: false
-      properties:
-        type: { type: string, enum: [extension_ui] }
-        at: { type: string, format: date-time }
-        method: { type: string, enum: [notify, setStatus, select, confirm, input, editor] }
-        message: { type: [string, "null"] }
-        level: { type: [string, "null"], enum: [info, warning, error, null] }
-        statusKey: { type: [string, "null"] }
-        answered: { type: [string, "null"], enum: [answered, cancelled, expired, null] }
-        questionId: { description: "The console question for the dialog (an Inbox message ID)", type: [string, "null"], format: uuid }
 
     TimelineSleepEntry:
       description: Persistent record of a sleep being registered, taking effect, ending early, being scheduled on expiry or becoming invalid; contains no internal scheduling fields
@@ -17698,8 +17430,6 @@ components:
         - server_restarted
         - invalid_authorization_url
         - helper_unavailable
-        - plugin_unavailable
-        - extension_load_failed
 
     ModelAuthLoginInput:
       type: object
@@ -17710,8 +17440,7 @@ components:
       properties:
         provider:
           description: |
-            Must be the Agent's current model provider: openai-codex, or a plugin provider in the model catalog whose
-            source is plugin and whose authMethods include oauth (plugins/SPEC.md §13).
+            Must be the Agent's current model provider and openai-codex, the only provider with a subscription login.
           type: string
         expectedConfigVersion:
           type: integer
@@ -17738,8 +17467,6 @@ components:
         - authorizationUrl
         - errorCode
         - errorMessage
-        - deviceCode
-        - prompt
       properties:
         id:
           type: string
@@ -17748,7 +17475,7 @@ components:
           type: string
           format: uuid
         provider:
-          description: openai-codex, or a model provider registered by a plugin (plugins/SPEC.md §13).
+          description: openai-codex, the only provider with a subscription login.
           type: string
           minLength: 1
           maxLength: 64
@@ -17782,16 +17509,10 @@ components:
           format: uri
           description: >-
             Authorization URL that can be fetched repeatedly only for the currently active, console-only login
-            operation. For Codex it uses a fixed HTTPS issuer/path and the query must not contain token/code; for a
-            plugin provider it is an https address supplied by the extension and validated by the server (no
-            username/password or fragment, no authorization code or token). Cleared in a final state; never stored in
-            AgentDetail, logs, audit records or persistent browser storage.
+            operation. It uses Codex's fixed HTTPS issuer/path and the query must not contain token/code. Cleared in a
+            final state; never stored in AgentDetail, logs, audit records or persistent browser storage.
         errorCode:
-          description: |
-            Plugin provider logins additionally have plugin_unavailable (the plugin was uninstalled or disabled) and
-            extension_load_failed (the plugin extension failed to load or did not register a login for this provider);
-            the rest are the same as for project plugin logins. A user cancellation gives status=cancelled with
-            errorCode null.
+          description: A user cancellation gives status=cancelled with errorCode null.
           oneOf:
             - $ref: '#/components/schemas/ModelAuthErrorCode'
             - type: 'null'
@@ -17800,20 +17521,6 @@ components:
             - string
             - 'null'
           description: Fixed, safe description; never echoes provider exceptions, authorization codes or tokens.
-        deviceCode:
-          description: Device-code login (plugin providers only); open verificationUri and enter userCode. The address has been validated by the server. Held only in memory; null in a final state and for Codex logins.
-          anyOf:
-            - $ref: '#/components/schemas/ProjectModelLoginDeviceCode'
-            - type: 'null'
-        prompt:
-          description: |
-            A question the plugin provider login is waiting for a person to answer (a choice, text, or a manually pasted
-            authorization code); answer it with POST …/operations/{operationId}/input. message and the options are text
-            from the extension; show them as untrusted plain text. Held only in memory; null in a final state and for
-            Codex logins.
-          anyOf:
-            - $ref: '#/components/schemas/ProjectModelLoginPrompt'
-            - type: 'null'
 
     ModelAuthState:
       type: object
@@ -17830,16 +17537,6 @@ components:
           oneOf:
             - $ref: '#/components/schemas/ModelAuthOperation'
             - type: 'null'
-        localLogin:
-          description: |
-            Given only when the Agent's current model provider comes from a plugin and declares state paths that follow
-            the account (plugins/SPEC.md §13); omitted otherwise.
-            With "Use local logins" on, this provider uses the extension's own login in the local home directory, not
-            this Agent's login: active means that login exists locally; missing means it does not, and Pi fails with
-            credential_unavailable before starting (turn the switch off, or log in locally and try again).
-            Omitted when the switch is off.
-          type: string
-          enum: [active, missing]
 
     ProjectCredentialPurpose:
       type: string
@@ -18435,16 +18132,6 @@ components:
             type: array
             items:
               "$ref": "#/components/schemas/ProjectCredentialAccount"
-          localLogin:
-            description: |
-              Given only for purpose=model when the provider comes from a plugin and declares state paths that follow
-              the account (plugins/SPEC.md §13); omitted otherwise.
-              With "Use local logins" on, this provider uses the extension's own login in the local home directory, not
-              the project account: active means that login exists locally; missing means it does not, and Pi fails with
-              credential_unavailable before starting (turn the switch off, or log in locally and try again).
-              Omitted when the switch is off.
-            type: string
-            enum: [active, missing]
       - type: object
         additionalProperties: false
         required:
@@ -18491,16 +18178,6 @@ components:
             type: array
             items:
               "$ref": "#/components/schemas/ProjectCredentialAccount"
-          localLogin:
-            description: |
-              Given only for purpose=model when the provider comes from a plugin and declares state paths that follow
-              the account (plugins/SPEC.md §13); omitted otherwise.
-              With "Use local logins" on, this provider uses the extension's own login in the local home directory, not
-              the project account: active means that login exists locally; missing means it does not, and Pi fails with
-              credential_unavailable before starting (turn the switch off, or log in locally and try again).
-              Omitted when the switch is off.
-            type: string
-            enum: [active, missing]
       - type: object
         additionalProperties: false
         required:
@@ -18542,16 +18219,6 @@ components:
             type: array
             items:
               "$ref": "#/components/schemas/ProjectCredentialAccount"
-          localLogin:
-            description: |
-              Given only for purpose=model when the provider comes from a plugin and declares state paths that follow
-              the account (plugins/SPEC.md §13); omitted otherwise.
-              With "Use local logins" on, this provider uses the extension's own login in the local home directory, not
-              the project account: active means that login exists locally; missing means it does not, and Pi fails with
-              credential_unavailable before starting (turn the switch off, or log in locally and try again).
-              Omitted when the switch is off.
-            type: string
-            enum: [active, missing]
     CredentialSelections:
       type: object
       additionalProperties: false
@@ -18721,56 +18388,11 @@ components:
             minimum: 1
     ProjectModelLoginProvider:
       description: |
-        openai-codex, or a plugin provider in the model catalog whose source is plugin and whose authMethods include
-        oauth (plugins/SPEC.md §13).
-        A plugin provider requires the plugin to be enabled in this project; otherwise starting the login returns 409
-        plugin_not_enabled. A provider that is not in the catalog returns 422.
-        After a successful plugin provider login the account's authMethod is oauth; the tokens and the extension's state
-        are kept in the server's state directory, not in the database.
-        errorCode values for plugin provider logins: auth_failed (not completed), auth_port_busy (the extension's local
-        callback port is in use), auth_timeout (timed out, status=expired), extension_load_failed (the plugin extension
-        failed to load or did not register a login for this provider), plugin_unavailable (the plugin was uninstalled or
-        disabled), invalid_authorization_url (the address supplied by the extension is not compliant),
-        helper_unavailable, server_restarted. A user cancellation gives status=cancelled with errorCode null.
+        openai-codex, the only provider with a subscription login; any other provider returns 422. A user
+        cancellation gives status=cancelled with errorCode null.
       type: string
       minLength: 1
       maxLength: 64
-    ProjectModelLoginDeviceCode:
-      type: object
-      additionalProperties: false
-      required: [userCode, verificationUri, expiresAt]
-      properties:
-        userCode: { type: string, minLength: 1 }
-        verificationUri: { type: string }
-        expiresAt: { type: [string, "null"], format: date-time }
-    ProjectModelLoginPrompt:
-      type: object
-      additionalProperties: false
-      required: [id, kind, message, options]
-      properties:
-        id: { type: string }
-        kind:
-          description: select picks one id from options; text takes free text; manual_code takes a callback URL or authorization code pasted by hand when the browser callback cannot get through (message may be empty).
-          type: string
-          enum: [select, text, manual_code]
-        message: { type: string, maxLength: 501 }
-        options:
-          type: array
-          maxItems: 20
-          items:
-            type: object
-            additionalProperties: false
-            required: [id, label]
-            properties:
-              id: { type: string }
-              label: { type: string }
-    ProjectModelLoginInput:
-      type: object
-      additionalProperties: false
-      required: [promptId, value]
-      properties:
-        promptId: { type: string, minLength: 1 }
-        value: { description: "The answer; passed only in memory to the login helper process, never saved or logged", type: string, maxLength: 4096 }
     ProjectModelAuthOperation:
       type: object
       additionalProperties: false
@@ -18789,8 +18411,6 @@ components:
       - authorizationUrl
       - errorCode
       - errorMessage
-      - deviceCode
-      - prompt
       properties:
         id:
           type: string
@@ -18841,7 +18461,7 @@ components:
             format: date-time
           - type: 'null'
         authorizationUrl:
-          description: For Codex it is always https://auth.openai.com/oauth/authorize?…; for a plugin provider it is an https address supplied by the extension and validated by the server (no username/password or fragment, no authorization code or token). The console shows the target host name.
+          description: Always https://auth.openai.com/oauth/authorize?… (Codex). The console shows the target host name.
           anyOf:
           - type: string
             format: uri
@@ -18854,16 +18474,6 @@ components:
         errorMessage:
           anyOf:
           - type: string
-          - type: 'null'
-        deviceCode:
-          description: Device-code login (plugin providers only); open verificationUri and enter userCode. The address has been validated by the server (https, no username/password or fragment, no secrets). null in a final state.
-          anyOf:
-          - "$ref": "#/components/schemas/ProjectModelLoginDeviceCode"
-          - type: 'null'
-        prompt:
-          description: A question the login is waiting for a person to answer (plugin providers only); answer it with answerProjectModelAuthLogin. message and options are the extension's original text, length-limited by the server; show them as plain text. null in a final state.
-          anyOf:
-          - "$ref": "#/components/schemas/ProjectModelLoginPrompt"
           - type: 'null'
     ProjectModelAuthState:
       type: object
@@ -22884,16 +22494,12 @@ components:
           items: { type: string, enum: [agent, task, project, identity, global] }
 
     PluginComponents:
-      description: Components shown before install, i.e. what each side contains.
+      description: Components shown before install, i.e. what the platform side contains.
       type: object
-      required: [agentExtensions, skills, mcpServers, bin, platform, actions, channels, http, schedules]
+      required: [platform, actions, channels, http, schedules]
       additionalProperties: false
       properties:
-        agentExtensions: { description: "Number of files in pi.extensions", type: integer, minimum: 0 }
-        skills: { description: "Directories in pi.skills", type: array, items: { type: string } }
-        mcpServers: { description: "Names in loopNow.mcpServers", type: array, items: { type: string } }
-        bin: { description: "Directories in loopNow.bin", type: array, items: { type: string } }
-        platform: { description: "Whether there is a platform side", type: boolean }
+        platform: { description: "Whether there is a platform side; always true for a plugin installed since 2026-11-28, false only for one installed earlier with only an Agent side, which now does nothing", type: boolean }
         actions: { type: array, items: { $ref: "#/components/schemas/PluginAction" } }
         channels:
           type: array
@@ -22933,9 +22539,9 @@ components:
           additionalProperties: { type: string, pattern: "\\S" }
 
     PluginManifest:
-      description: The manifest read from the plugin's `package.json` (the pi and loopNow sections), validated against the rules.
+      description: The manifest read from the plugin's `package.json` (the loopNow section), validated against the rules.
       type: object
-      required: [id, name, version, displayName, description, minPlatformVersion, events, permissions, failClosed, configSchema, accounts, components]
+      required: [id, name, version, displayName, description, minPlatformVersion, events, permissions, failClosed, configSchema, accounts, components, ignoredAgentSide]
       additionalProperties: false
       properties:
         id: { type: string, pattern: "^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$" }
@@ -22950,6 +22556,15 @@ components:
         configSchema: { description: "JSON Schema of the config form; an empty object when there is no config. `title` and `description` at any level, including the oneOf entries that name enum options, may be LocalizedText; they are returned as written", type: object }
         accounts: { type: array, items: { $ref: "#/components/schemas/PluginAccountKind" } }
         components: { $ref: "#/components/schemas/PluginComponents" }
+        ignoredAgentSide:
+          description: |
+            The fields of an Agent side the package declares: each key of the pi section (pi.extensions, pi.skills, …,
+            sorted), then loopNow.mcpServers, loopNow.bin and loopNow.providerState. Plugins have only a platform side since 2026-11-28
+            (plugins/SPEC.md §0): these fields are not read, checked or used, and the console says so before installing
+            and on the plugin's page. A package with only an Agent side cannot be installed (422 on manifest, naming
+            these fields). Empty when the package declares none.
+          type: array
+          items: { type: string }
 
     PluginPermission:
       description: Scopes of platform endpoints a plugin token may use (plugins/SPEC.md §5); `x-plugin-scope` on an endpoint gives the scope it requires.
@@ -22995,7 +22610,7 @@ components:
 
     Plugin:
       type: object
-      required: [id, displayName, description, version, source, status, lastError, hasPlatform, enabledProjects, grantedAgents, installedAt, updatedAt]
+      required: [id, displayName, description, version, source, status, lastError, hasPlatform, enabledProjects, installedAt, updatedAt]
       additionalProperties: false
       properties:
         id: { type: string }
@@ -23007,7 +22622,6 @@ components:
         lastError: { type: [string, "null"] }
         hasPlatform: { type: boolean }
         enabledProjects: { description: "Number of non-deleted projects that have it enabled", type: integer, minimum: 0 }
-        grantedAgents: { description: "Number of non-deleted Agents it is granted to", type: integer, minimum: 0 }
         installedAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
 
@@ -23030,7 +22644,7 @@ components:
 
     PluginDetail:
       type: object
-      required: [plugin, manifest, versions, installDir, dataDir, providers, providerErrors, providersError, providerState]
+      required: [plugin, manifest, versions, installDir, dataDir]
       additionalProperties: false
       properties:
         plugin: { $ref: "#/components/schemas/Plugin" }
@@ -23038,39 +22652,6 @@ components:
         versions: { description: "Newest first", type: array, items: { $ref: "#/components/schemas/PluginVersion" } }
         installDir: { type: string }
         dataDir: { type: string }
-        providers:
-          description: Model providers registered by the current version's Pi extensions (read at install or update); empty when there is no Pi extension or none is registered
-          type: array
-          items: { $ref: "#/components/schemas/PluginModelProvider" }
-        providerErrors:
-          description: Extension files that failed to load during the read, with reasons (the extension's original text, truncated; show as plain text)
-          type: array
-          items: { $ref: "#/components/schemas/PluginProviderCaptureError" }
-        providersError:
-          description: Why the whole read failed (such as Pi unavailable or a timeout); empty means the read succeeded or the plugin has no Pi extension
-          type: [string, "null"]
-        providerState: { $ref: "#/components/schemas/PluginProviderState" }
-
-    PluginProviderState:
-      description: |
-        Which state of the model providers registered by the plugin follows the project account (plugins/SPEC.md §13):
-        keys are provider ids, and paths are the relative paths under HOME where the extension saves its login and state
-        (/-separated, 1 to 8 of them, no .., not under .loop-now). Before Pi starts, these paths are linked to the
-        account's state directory, shared by all Agents in the same project.
-        In plugin details this is the declaration in effect for the current version: the market entry's providerState
-        when installed from a market, otherwise the package's own loopNow.providerState; an empty object when neither
-        exists, in which case only Pi's auth entry follows the account. Display only.
-      type: object
-      additionalProperties:
-        type: object
-        required: [paths]
-        additionalProperties: false
-        properties:
-          paths:
-            type: array
-            minItems: 1
-            maxItems: 8
-            items: { type: string, minLength: 1, maxLength: 200 }
 
     AgentCommandList:
       type: object
@@ -23088,7 +22669,7 @@ components:
 
     AgentCommand:
       type: object
-      required: [name, source, piSource, description, pluginId, pluginDisplayName, usage, available, unavailableReason]
+      required: [name, source, piSource, description, usage, available, unavailableReason]
       additionalProperties: false
       properties:
         name: { description: 'Command name without "/"; Skill commands are named skill:<name>', type: string }
@@ -23123,33 +22704,6 @@ components:
             session_missing, the session file is lost (/compact, /export; run /new or /resume first). null when usable
           type: [string, "null"]
           enum: [runtime_unsupported, session_none, session_missing, null]
-        pluginId: { description: "The installed plugin the command comes from (by the install directory that contains its source file); null for platform commands or when it cannot be determined", type: [string, "null"] }
-        pluginDisplayName:
-          oneOf:
-            - $ref: "#/components/schemas/LocalizedText"
-            - type: "null"
-
-    PluginModelProvider:
-      type: object
-      required: [id, name, extension, oauth, overridesBuiltin, inCatalog, error, modelCount]
-      additionalProperties: false
-      properties:
-        id: { type: string }
-        name: { description: "Display name given by the extension (untrusted text; show as plain text)", type: string }
-        extension: { description: "The extension file that registered it, relative to the plugin directory", type: string }
-        oauth: { description: Whether it registers an OAuth subscription login, type: boolean }
-        overridesBuiltin: { description: "Same id as a built-in Pi provider (the extension overrides the built-in provider's settings); not added to the model catalog", type: boolean }
-        inCatalog: { description: "Currently in the model catalog and owned by this plugin; only providers with OAuth, an id different from both the built-in providers and models.json, and a clean registration get in", type: boolean }
-        error: { description: "Why registration failed (the extension's original text, truncated)", type: [string, "null"] }
-        modelCount: { type: integer, minimum: 0 }
-
-    PluginProviderCaptureError:
-      type: object
-      required: [path, error]
-      additionalProperties: false
-      properties:
-        path: { description: "Extension file, relative to the plugin directory", type: string }
-        error: { type: string }
 
     PluginConfig:
       type: object
@@ -23308,10 +22862,9 @@ components:
 
     PluginMarketEntry:
       type: object
-      required: [id, displayName, description, source, version, verified, installedVersion, updateAvailable, providerState]
+      required: [id, displayName, description, source, version, verified, installedVersion, updateAvailable]
       additionalProperties: false
       properties:
-        providerState: { $ref: "#/components/schemas/PluginProviderState" }
         id: { type: string }
         displayName: { $ref: "#/components/schemas/LocalizedText" }
         description: { $ref: "#/components/schemas/LocalizedText" }
@@ -23440,33 +22993,6 @@ components:
           type: object
           additionalProperties: { type: [string, "null"] }
         expectedRevision: { type: integer, format: int64, minimum: 1 }
-
-    AgentPlugin:
-      type: object
-      required: [pluginId, displayName, available, granted, accountIds, accountKinds]
-      additionalProperties: false
-      properties:
-        pluginId: { type: string }
-        displayName: { $ref: "#/components/schemas/LocalizedText" }
-        available: { description: "Can be granted: always for platform Agents; project Agents need the plugin enabled in their project", type: boolean }
-        granted: { type: boolean }
-        accountIds: { type: array, items: { type: string, format: uuid } }
-        accountKinds: { type: array, items: { $ref: "#/components/schemas/PluginAccountKind" } }
-
-    AgentPluginList:
-      type: object
-      required: [plugins]
-      additionalProperties: false
-      properties:
-        plugins: { type: array, items: { $ref: "#/components/schemas/AgentPlugin" } }
-
-    AgentPluginUpdate:
-      type: object
-      required: [granted, accountIds]
-      additionalProperties: false
-      properties:
-        granted: { type: boolean }
-        accountIds: { type: array, maxItems: 50, items: { type: string, format: uuid } }
 
     ConsoleSessionStatus:
       type: object

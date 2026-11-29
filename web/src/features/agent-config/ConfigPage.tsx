@@ -1,6 +1,5 @@
 import { useEffect, useRef } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router'
-import { AgentPlugins } from '@/features/plugins/AgentPlugins'
 import { SubNav } from '@/components/IndexTabs'
 import { PageBody } from '@/components/Sheet'
 import type { Schemas } from '@/api/client'
@@ -24,6 +23,7 @@ import { PermissionsSection, WorkSection } from './WorkSection'
 import { AgentPromptSection } from '@/features/prompts/AgentPromptSection'
 import { AgentLocalDirectoriesSection } from '@/features/local-mode/LocalDirectories'
 import { DraftNavigationGuard } from '@/features/prompts/DraftNavigationGuard'
+import { PagePluginActions } from '@/features/plugins/PluginActions'
 import { useScope } from '@/features/projects/scope-context'
 import { ProjectModelSelection } from '@/features/project-credentials/AgentAccountSelection'
 
@@ -84,19 +84,22 @@ export function ConfigPage() {
               },
             ]}
           />
-          <div
-            role="note"
-            title={stale ? `${t.config.effectNotice} ${t.config.staleRunNotice}` : t.config.effectNotice}
-            className={cn(
-              'my-1 flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[12px] font-medium whitespace-nowrap',
-              stale
-                ? 'border-pink-text/30 bg-tint-yellow text-ink'
-                : 'border-hairline bg-surface-subtle text-ink-500',
-            )}
-          >
-            <span aria-hidden="true" className={cn('size-1.5 shrink-0 rounded-full', stale ? 'bg-status-busy' : 'bg-ink-500/60')} />
-            <span>{stale ? t.config.staleRunNotice : t.config.effectShort}</span>
-            <span className="sr-only">{t.config.effectNotice}</span>
+          <div className="my-1 flex shrink-0 flex-wrap items-center gap-2">
+            <PagePluginActions page="agent" where={{ agentId: agent.id }} projectId={agent.projectId ?? undefined} />
+            <div
+              role="note"
+              title={stale ? `${t.config.effectNotice} ${t.config.staleRunNotice}` : t.config.effectNotice}
+              className={cn(
+                'flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[12px] font-medium whitespace-nowrap',
+                stale
+                  ? 'border-pink-text/30 bg-tint-yellow text-ink'
+                  : 'border-hairline bg-surface-subtle text-ink-500',
+              )}
+            >
+              <span aria-hidden="true" className={cn('size-1.5 shrink-0 rounded-full', stale ? 'bg-status-busy' : 'bg-ink-500/60')} />
+              <span>{stale ? t.config.staleRunNotice : t.config.effectShort}</span>
+              <span className="sr-only">{t.config.effectNotice}</span>
+            </div>
           </div>
         </div>
         {/* Dedicated positioning wrapper below SubNav so the floating vernier PageRuler aligns only with the scrollable body. */}
@@ -121,7 +124,6 @@ export function ConfigPage() {
             <div role="tabpanel" id={tabPanelId('tools')} data-tab-panel="tools" data-state={activeTab === 'tools' ? 'active' : 'inactive'} className={panelClass('tools')}>
               <SkillsSection agentId={agent.id} />
               <ClisSection agent={agent} />
-              <AgentPlugins agent={agent} />
             </div>
             <div role="tabpanel" id={tabPanelId('danger')} data-tab-panel="danger" data-state={activeTab === 'danger' ? 'active' : 'inactive'} className={panelClass('danger')}>
               <DangerZone agent={agent} idle={idle} />

@@ -8,7 +8,6 @@ import type { ScopeKey } from '@/lib/scope'
 import { choosableLevels } from '@/lib/thinking'
 import { cn } from '@/lib/utils'
 import { ModelList } from './ModelList'
-import { blocks, unavailableNote, unavailableOf } from './provider-access'
 import type { RailEntry } from './rail-entry'
 import { RunnerRail } from './RunnerRail'
 import { RunnerSetup } from './RunnerSetup'
@@ -43,8 +42,7 @@ interface RunnerPickerProps {
   // A model was chosen. The thinking level goes with it: the current one when the new model has it, otherwise its default (null).
   onChoose: (choice: RunnerChoice) => void
   onThinkingChange: (level: ThinkingLevel | null) => void
-  // The Agent being edited: the catalog is read with it, so plugin providers say why this Agent cannot use them right now and every
-  // provider whether it can run now. Not given when creating an Agent; plugin providers cannot be chosen then.
+  // The Agent being edited: the catalog is read with it, so every provider says whether this Agent can use it now.
   agentId?: string
   // Creating an Agent in this project or the platform (a scope key): the catalog says which providers it could use right away.
   newIn?: ScopeKey
@@ -96,14 +94,11 @@ export function RunnerPicker({ value, thinkingLevel, onChoose, onThinkingChange,
   const browsedId = browsed?.definition.id
   const leadTab = `${tabBase}-lead`
 
-  const reasonOf = (provider: Provider) => unavailableOf(provider, agentId)
-  const blocked = (provider: Provider) => blocks(reasonOf(provider))
   // The provider in use when the picker opened leads its group; it stays there while models are chosen, so rows don't move under the pointer.
   const [first] = useState(value?.provider)
   const own = orderProviders(
     providers.filter((provider) => provider.runtime === browsedId),
     first,
-    blocked,
   )
   const grouped = own.length > 1
 
@@ -122,8 +117,7 @@ export function RunnerPicker({ value, thinkingLevel, onChoose, onThinkingChange,
   // for its thinking levels.
   const all = useAllModels(grouped)
   const fromAll = (id: string) => all.data?.get(id)
-  // The chosen model's provider is read only when the catalog has it (one that left the catalog, such as an uninstalled plugin's, has no
-  // models to read).
+  // The chosen model's provider is read only when the catalog has it (one that left the catalog has no models to read).
   const chosenListed = value !== null && (catalog.data === undefined || valueProvider !== undefined)
   const wanted = [
     ...new Set([
@@ -139,8 +133,7 @@ export function RunnerPicker({ value, thinkingLevel, onChoose, onThinkingChange,
   const failures = new Map(wanted.flatMap((id, index) => (reads[index]?.isError && !models.get(id) ? [[id, reads[index].error] as const] : [])))
   // Only the failures of the providers listed here show in the list.
   const listedFailures = new Map([...failures].filter(([id]) => own.some((provider) => provider.id === id)))
-  const usableNow = (provider: Provider) => provider.usable === true && !blocked(provider)
-  const { rows, hidden } = buildRows({ providers: own, models, expanded, grouped, query, limit: MODEL_LIMIT, usableNow })
+  const { rows, hidden } = buildRows({ providers: own, models, expanded, grouped, query, limit: MODEL_LIMIT })
   const pickable = rows.filter((row) => row.kind !== 'section')
 
   const chosen = value ? modelKey(value.provider, value.modelId) : null
@@ -161,7 +154,6 @@ export function RunnerPicker({ value, thinkingLevel, onChoose, onThinkingChange,
       return next
     })
   const choose = (provider: Provider, model: Schemas['Model']) => {
-    if (blocked(provider)) return
     onChoose({ model: { provider: provider.id, modelId: model.id }, thinkingLevel: thinkingLevel !== null && choosableLevels(model).includes(thinkingLevel) ? thinkingLevel : null })
   }
   const browse = (id: AgentRuntime) => {
@@ -171,7 +163,6 @@ export function RunnerPicker({ value, thinkingLevel, onChoose, onThinkingChange,
   }
 
   const readiness = browsed?.readiness
-  const note = valueProvider ? unavailableNote(valueProvider, agentId) : null
   const showCurrent = value && catalog.data && (!valueProvider || (models.get(value.provider) !== undefined && !chosenModel))
   // The model in use stays named when the catalog or its provider's models cannot be read.
   const showInUse = value && (catalog.isError || failures.has(value.provider))
@@ -183,7 +174,7 @@ export function RunnerPicker({ value, thinkingLevel, onChoose, onThinkingChange,
     (browsed.definition.acpCommandId ? t.runtime.picker.addedNote(browsed.definition.name) : browsed.definition.capabilities.accounts === 'local' ? t.runtime.providerNote(browsed.definition.name) : t.runtime.picker.managed)
 
   const showColophon = Boolean(colophon && !(lead && leading) && !catalog.isError && !(browsed && readiness?.state === 'problem'))
-  const hasContextStrip = Boolean(showColophon || note || showCurrent || showInUse)
+  const hasContextStrip = Boolean(showColophon || showCurrent || showInUse)
   const colophonTitle = colophon ? (browsedStatus?.binaryPath ? `${colophon} · ${browsedStatus.binaryPath}` : colophon) : undefined
 
   return (
@@ -257,8 +248,6 @@ export function RunnerPicker({ value, thinkingLevel, onChoose, onThinkingChange,
             loading={catalog.isLoading || reading.size > 0}
             reading={reading}
             failures={listedFailures}
-            reasonOf={reasonOf}
-            blocked={blocked}
             onToggle={toggle}
             onChoose={choose}
             onRail={() => railRef.current?.querySelector<HTMLElement>('[role="tab"][tabindex="0"]')?.focus()}
@@ -279,11 +268,6 @@ export function RunnerPicker({ value, thinkingLevel, onChoose, onThinkingChange,
               {browsedStatus?.binaryPath && (
                 <span className="max-w-[38%] shrink-0 truncate font-mono text-[10.5px] text-ink-500/80">{browsedStatus.binaryPath}</span>
               )}
-            </p>
-          )}
-          {note && (
-            <p role="note" title={note} className="truncate text-ink-700">
-              {note}
             </p>
           )}
           {showCurrent && (

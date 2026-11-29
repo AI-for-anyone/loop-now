@@ -32,11 +32,3 @@ export function cancelModelLogin(agentId: string, operationId: string) {
     params: { path: { agentId, operationId } }, body: {},
   }))
 }
-
-// Answer a question asked partway through a plugin provider's login: the answer is treated as a secret and sent directly, without the
-// mutation cache and without logging; returns the new auth state.
-export function answerModelLogin(agentId: string, operationId: string, body: Schemas['ProjectModelLoginInput']) {
-  return call(api.POST('/agents/{agentId}/model-auth/operations/{operationId}/input', {
-    params: { path: { agentId, operationId } }, body,
-  }))
-}

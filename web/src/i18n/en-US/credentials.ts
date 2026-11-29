@@ -25,12 +25,6 @@ export const credentials = {
     effectNote: 'Changes apply from the next dispatched message and new tasks; the current reply and running tasks keep the account versions and grants they started with.',
   },
   agentSelection: {
-    localLogin: {
-      active: '"Use local logins" is on: this uses the extension\'s own login on this computer, not the project account chosen here.',
-      activeOwn: '"Use local logins" is on: this uses the extension\'s own login on this computer, not this Agent\'s login.',
-      missing: '"Use local logins" is on, but this computer has no login for the extension, so the Agent will fail to start. Turn the switch off, or log in on this computer, and try again.',
-      settings: 'Open local mode settings',
-    },
     title: 'Model account credential',
     intro: "Model accounts are managed by the project; here you choose where this Agent takes one from. Switching models within the same provider doesn't need a new login.",
     modelOutOfSync: "The basic config and the account source are out of sync; checking the latest config. Your draft is kept but can't be saved yet.",
@@ -213,8 +207,7 @@ export const credentials = {
     oauth: 'Login',
     apiKey: 'API key',
     login: (name: string) => `Log in to ${name}`,
-    groups: { vendor: 'Model makers', domestic: 'Chinese providers', gateway: 'Aggregators & gateways', cloud: 'Cloud platforms', inference: 'Inference platforms', plugin: 'From plugins', other: 'Other' },
-    plugin: (name: string) => `Plugin · ${name}`,
+    groups: { vendor: 'Model makers', domestic: 'Chinese providers', gateway: 'Aggregators & gateways', cloud: 'Cloud platforms', inference: 'Inference platforms', other: 'Other' },
     entries: {
       codex: { name: 'OpenAI Codex', alias: 'codex chatgpt' },
       anthropic: { name: 'Anthropic', alias: 'claude' },
@@ -262,25 +255,6 @@ export const credentials = {
     newAccountLabel: 'New account: ',
     urlRejectedNoOpen: "The authorization URL failed the safety check; the unknown URL wasn't opened and the login won't restart automatically.",
     reread: 'Read the login status again',
-    continueOrCancel: 'Follow the steps below to continue, or "Cancel login". ',
-    openHost: (host: string) => `Open authorization page (${host})`,
-    device: {
-      intro: (host: string) => `Open ${host} and enter the code below to finish logging in.`,
-      code: 'Code',
-      open: (host: string) => `Open ${host}`,
-      expires: (time: string) => `Code valid until ${time}`,
-      urlRejected: "The page for entering the code failed the safety check, so no link is shown.",
-    },
-    prompt: {
-      title: 'The login needs your answer',
-      detail: 'Answer the question below to continue the login.',
-      manualDefault: "If the browser can't reach the callback, paste the callback URL from the address bar, or the code shown on the page, here.",
-      textDefault: 'Answer',
-      required: 'Enter an answer',
-      choose: 'Choose one',
-      submit: 'Submit',
-      submitting: 'Submitting…',
-    },
   },
   accountCopy: {
     statusSaved: 'Saved',

@@ -8,8 +8,7 @@ export const keys = {
   context: ['context'] as const,
   health: ['health'] as const,
   // The provider catalog has no version number and no push updates: ['modelProviders'] is the common prefix of the global catalog and of
-  // each Agent's view of it, and the whole lot is invalidated after a plugin is installed, updated, uninstalled, enabled in a project or
-  // granted, after plugins are disabled globally, and after models.json is saved.
+  // each Agent's view of it, invalidated after models.json is saved.
   modelProviders: ['modelProviders'] as const,
   agentModelProviders: (agentId: string) => ['modelProviders', 'agent', agentId] as const,
   newAgentModelProviders: (scope: ScopeKey) => ['modelProviders', 'new', scope] as const,
@@ -104,10 +103,8 @@ export function useHealth() {
 // Who the catalog's usable flags are for: an Agent (its id), or a new Agent in a project or the platform (a scope key).
 export type CatalogFor = string | { newIn: ScopeKey }
 
-// With an Agent, plugin providers also give the reason this Agent cannot use them right now (unavailableReason), and every provider whether
-// it can run without entering an account or key first (usable); for a new Agent, usable is asked of its project or the platform. Accounts,
-// project enablement and grants can change elsewhere, so these are not cached for long and are re-read when a page opens and when the
-// window regains focus.
+// With an Agent or a new Agent's scope, every provider reports whether it can run without entering an account or key first (usable).
+// Accounts can change elsewhere, so these are not cached for long and are re-read when a page opens and when the window regains focus.
 export function useModelProviders(subject?: CatalogFor, options?: { enabled?: boolean }) {
   const query =
     subject === undefined ? undefined : typeof subject === 'string' ? { agentId: subject } : subject.newIn === PLATFORM ? { scope: 'platform' as const } : { projectId: subject.newIn }
@@ -120,7 +117,7 @@ export function useModelProviders(subject?: CatalogFor, options?: { enabled?: bo
 }
 
 // Every provider with its models in one read (include=models), for the runner picker's provider groups and its search across them; a
-// provider without a models list (a server that ignores include) maps to undefined. The catalog changes only with plugins and models.json
+// provider without a models list (a server that ignores include) maps to undefined. The catalog changes only with models.json
 // (invalidateModelCatalog), so it is read once.
 export function useAllModels(enabled: boolean) {
   return useQuery({
@@ -155,7 +152,7 @@ export function useRefreshRuntimes() {
   })
 }
 
-// A plugin changed the provider catalog or whether an Agent can use it: re-read the catalog and every provider's model list together.
+// models.json changed the provider catalog: re-read the catalog and every provider's model list together.
 export const invalidateModelCatalog = (client: QueryClient) =>
   Promise.all([client.invalidateQueries({ queryKey: keys.modelProviders }), client.invalidateQueries({ queryKey: ['models'] })])
 

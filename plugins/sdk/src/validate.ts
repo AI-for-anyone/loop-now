@@ -1,5 +1,7 @@
 // Validation of a plugin directory (plugins/SPEC.md §2): errors match the rules by which the server's internal/pluginmanifest refuses
-// to install; it also gives warnings that do not block installing but that authors should usually fix.
+// to install; it also gives warnings that do not block installing but that authors should usually fix. A plugin is its platform side:
+// an Agent side (the pi section, loopNow.mcpServers, loopNow.bin, loopNow.providerState) is no longer used, so a package with only an
+// Agent side is an error, and the Agent side of a package with both gets a warning.
 // JSON Schema gets structural checks only; the server compiles it fully at install time.
 
 import { existsSync, readFileSync, statSync } from 'node:fs'
@@ -29,8 +31,8 @@ export interface ValidatedManifest {
   displayName: LocalizedText
   description: LocalizedText
   platform: string | null
-  extensions: string[]
-  skills: string[]
+  /** Agent side fields the package declares (such as pi.extensions or loopNow.mcpServers); they are not used. */
+  ignoredAgentSide: string[]
   events: string[]
   permissions: string[]
   actions: string[]
@@ -39,8 +41,6 @@ export interface ValidatedManifest {
   /** Channels that declare manageIdentities and so can manage external identities. */
   identityChannels: string[]
   http: boolean
-  mcpServers: string[]
-  bin: string[]
 }
 
 export interface ValidationResult {
@@ -65,33 +65,34 @@ const LOCALIZED_RULE = 'must be a string, or an object with language tags (such 
 const WHERE = ['agent', 'task', 'project', 'identity', 'global']
 const SCHEMA_TYPES = ['object', 'array', 'string', 'number', 'integer', 'boolean', 'null']
 const ENTRY_EXTENSIONS = ['.ts', '.mts', '.cts', '.js', '.mjs', '.cjs']
-// Packages Pi provides to extensions (Pi docs packages.md) and the SDK the host provides to the platform side: these belong in
-// peerDependencies and are not installed with the plugin.
-const HOST_PROVIDED = [
-  '@loop-now/plugin-sdk',
-  '@earendil-works/pi-ai',
-  '@earendil-works/pi-agent-core',
-  '@earendil-works/pi-coding-agent',
-  '@earendil-works/pi-tui',
-  'typebox',
-]
+// The SDK the host provides to the platform side: it belongs in peerDependencies and is not installed with the plugin.
+const HOST_PROVIDED = ['@loop-now/plugin-sdk']
+// The Agent side fields of the loopNow section, which are no longer used.
+const AGENT_SIDE_FIELDS = ['mcpServers', 'bin', 'providerState']
 
 type Json = Record<string, unknown>
 
-/**
- * Whether an mcpServers entry can be handed to Pi (the transport is chosen the same way as Pi's validateMcpServerConfig; the server's
- * internal/pluginmanifest does the same):
- * with a url and type omitted or http or streamable-http, it is streamable HTTP, and the url must spell out http:// or https:// plus a host
- * (URL normalizes http:foo to http://foo/ and the server checks for a non-empty host, so the spelling is checked separately);
- * otherwise, with a non-empty command and type omitted or stdio, it is stdio. Returns null when acceptable, otherwise which kind of problem.
- */
-function mcpEntryProblem(cfg: unknown): 'sse' | 'type' | 'entry' | null {
-  if (!isObject(cfg)) return 'entry'
-  const { type, url, command } = cfg
-  if (type === 'sse') return 'sse'
-  if (type !== undefined && type !== 'stdio' && type !== 'http' && type !== 'streamable-http') return 'type'
-  if (typeof url === 'string' && type !== 'stdio') return /^https?:\/\/[^/]/i.test(url) && URL.canParse(url) ? null : 'entry'
-  return typeof command === 'string' && command !== '' && type !== 'http' && type !== 'streamable-http' ? null : 'entry'
+/** Whether a manifest value is set: not missing, null, false, an empty string, list or object (the server's rule). */
+function declared(v: unknown): boolean {
+  if (v === undefined || v === null || v === false || v === '') return false
+  if (Array.isArray(v)) return v.length > 0
+  if (isObject(v)) return Object.keys(v).length > 0
+  return true
+}
+
+/** The Agent side fields a package declares, in the server's order: every key of the pi section, then loopNow's mcpServers, bin, providerState. */
+function agentSide(pi: unknown, ln: Json): string[] {
+  const out: string[] = []
+  if (isObject(pi)) {
+    for (const k of Object.keys(pi).sort()) if (declared(pi[k])) out.push(`pi.${k}`)
+  } else if (declared(pi)) out.push('pi')
+  for (const k of AGENT_SIDE_FIELDS) if (declared(ln[k])) out.push(`loopNow.${k}`)
+  return out
+}
+
+/** The error that refuses a package whose only side is an Agent side (the same text as the server's). */
+export function agentSideOnlyMessage(fields: string[]): string {
+  return `This package only has an Agent side (${fields.join(', ')}). Loop Now plugins no longer give Agents Pi extensions, Skills, MCP servers or CLIs; a plugin needs a platform side (loopNow.platform).`
 }
 
 // Writes a list the way the server's messages do: "a, b or c".
@@ -165,13 +166,12 @@ export function validatePlugin(dir: string, options: ValidateOptions = {}): Vali
   const pi = pkg.pi
   const ln = pkg.loopNow
   if (pi === undefined && ln === undefined) {
-    error('', 'package.json has neither a pi section nor a loopNow section, so it is not a plugin.')
+    error('', 'package.json has no loopNow section, so it is not a plugin.')
     return done(null)
   }
-  if (pi !== undefined && !isObject(pi)) error('pi', 'pi must be an object.')
   if (ln !== undefined && !isObject(ln)) error('loopNow', 'loopNow must be an object.')
-  const piObj = isObject(pi) ? pi : {}
   const lnObj = isObject(ln) ? ln : {}
+  const ignoredAgentSide = agentSide(pi, lnObj)
 
   const name = typeof pkg.name === 'string' ? pkg.name : ''
   const version = typeof pkg.version === 'string' ? pkg.version : ''
@@ -187,16 +187,13 @@ export function validatePlugin(dir: string, options: ValidateOptions = {}): Vali
     }
     return v
   }
-  const extensions = list(piObj, 'extensions', 'pi.extensions')
-  const skills = list(piObj, 'skills', 'pi.skills')
   const events = list(lnObj, 'events', 'loopNow.events')
   const permissions = list(lnObj, 'permissions', 'loopNow.permissions')
-  const bin = list(lnObj, 'bin', 'loopNow.bin')
 
   let id = typeof lnObj.id === 'string' ? lnObj.id : ''
   if (lnObj.id !== undefined && typeof lnObj.id !== 'string') error('loopNow.id', 'loopNow.id must be a string.')
   if (id === '') {
-    // A standard Pi package with only a pi section: use the npm name without its scope as the id (same as the server).
+    // No loopNow.id: use the npm name without its scope as the id (same as the server).
     id = (name.split('/').pop() ?? '')
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
@@ -220,11 +217,10 @@ export function validatePlugin(dir: string, options: ValidateOptions = {}): Vali
 
   const platform = typeof lnObj.platform === 'string' && lnObj.platform !== '' ? lnObj.platform : null
   if (lnObj.platform !== undefined && typeof lnObj.platform !== 'string') error('loopNow.platform', 'loopNow.platform must be a string.')
-  const mcpServers = isObject(lnObj.mcpServers) ? lnObj.mcpServers : {}
-  if (lnObj.mcpServers !== undefined && !isObject(lnObj.mcpServers)) error('loopNow.mcpServers', 'loopNow.mcpServers must be an object.')
-
-  if (extensions.length === 0 && skills.length === 0 && platform === null && Object.keys(mcpServers).length === 0 && bin.length === 0) {
-    error('', 'The plugin has neither an Agent side (extensions, Skills, MCP servers, CLIs) nor a platform side.')
+  if (platform === null) {
+    error('loopNow.platform', ignoredAgentSide.length > 0 ? agentSideOnlyMessage(ignoredAgentSide) : 'The plugin has no platform side: declare its entry file in loopNow.platform.')
+  } else {
+    for (const field of ignoredAgentSide) warn(field, `${field} is ignored: Loop Now plugins no longer give Agents Pi extensions, Skills, MCP servers or CLIs.`)
   }
 
   const seen = new Set<string>()
@@ -250,28 +246,8 @@ export function validatePlugin(dir: string, options: ValidateOptions = {}): Vali
   const http = lnObj.http === true
   if (lnObj.http !== undefined && typeof lnObj.http !== 'boolean') error('loopNow.http', 'loopNow.http must be a boolean.')
 
-  if ((events.length > 0 || actions.length > 0 || channels.length > 0 || http || schedules.length > 0) && platform === null) {
-    error('loopNow.platform', 'Event subscriptions, action buttons, channels, HTTP and schedules are handled by the platform side, so loopNow.platform must be declared.')
-  }
   if (platform !== null && checkPath(root, platform, 'loopNow.platform', false, error)) {
     if (!ENTRY_EXTENSIONS.includes(path.extname(platform))) warn('loopNow.platform', `The platform side entry usually ends in ${orList(ENTRY_EXTENSIONS)}.`)
-  }
-  extensions.forEach((p, i) => checkPath(root, p, `pi.extensions[${i}]`, true, error))
-  skills.forEach((p, i) => checkPath(root, p, `pi.skills[${i}]`, true, error))
-  bin.forEach((p, i) => checkPath(root, p, `loopNow.bin[${i}]`, true, error))
-
-  for (const [server, cfg] of Object.entries(mcpServers)) {
-    const problem = SLUG_PATTERN.test(server) ? mcpEntryProblem(cfg) : 'entry'
-    if (problem === null) continue
-    const name = JSON.stringify(server)
-    error(
-      `loopNow.mcpServers.${server}`,
-      problem === 'sse'
-        ? `${name} uses SSE, which is not supported. Use a streamable HTTP url instead.`
-        : problem === 'type'
-          ? `${name} must have type stdio, http or streamable-http.`
-          : `${name} must be a stdio entry with a command or a streamable HTTP entry with an http or https url, and its name must use only lowercase letters, digits, underscores or hyphens.`,
-    )
   }
 
   if (lnObj.configSchema !== undefined) {
@@ -339,12 +315,11 @@ export function validatePlugin(dir: string, options: ValidateOptions = {}): Vali
   // The following are warnings: they do not block installing.
   const keywords = strings(pkg.keywords) ? pkg.keywords : []
   if (ln !== undefined && !keywords.includes('loop-now-plugin')) warn('keywords', 'Add loop-now-plugin to keywords so that the plugin can be found in the marketplace and on npm.')
-  if (extensions.length > 0 && !keywords.includes('pi-package')) warn('keywords', 'A plugin with Pi extensions should add the pi-package keyword (the Pi package convention).')
   if (description === '') warn('description', 'description is missing, so the install confirmation and the plugin page show no description.')
   if (ln !== undefined && (lnObj.displayName === undefined || lnObj.displayName === '')) warn('loopNow.displayName', `loopNow.displayName is missing, so ${JSON.stringify(displayName)} is shown as the name.`)
   const deps = isObject(pkg.dependencies) ? pkg.dependencies : {}
   for (const dep of HOST_PROVIDED) {
-    if (Object.hasOwn(deps, dep)) warn(`dependencies.${dep}`, `${dep} is provided by the host or Pi. Put it in peerDependencies ("*") instead of installing it with the plugin.`)
+    if (Object.hasOwn(deps, dep)) warn(`dependencies.${dep}`, `${dep} is provided by the host. Put it in peerDependencies ("*") instead of installing it with the plugin.`)
   }
   if (Object.keys(deps).length > 0 && !existsSync(path.join(root, 'package-lock.json')) && !existsSync(path.join(root, 'npm-shrinkwrap.json'))) {
     warn('dependencies', 'There are runtime dependencies but no lock file: installing from git or npm resolves the latest versions with npm install.')
@@ -358,8 +333,7 @@ export function validatePlugin(dir: string, options: ValidateOptions = {}): Vali
     displayName,
     description,
     platform,
-    extensions,
-    skills,
+    ignoredAgentSide,
     events,
     permissions,
     actions: [...actionIds],
@@ -367,8 +341,6 @@ export function validatePlugin(dir: string, options: ValidateOptions = {}): Vali
     channels: channelIds,
     identityChannels,
     http,
-    mcpServers: Object.keys(mcpServers).sort(),
-    bin,
   })
 }
 

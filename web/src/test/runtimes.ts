@@ -18,8 +18,8 @@ export function runtimeList(claudeCode: Partial<Schemas['RuntimeStatus']> = {}):
 export function runtimeDefinitions(): Schemas['RuntimeDefinitionList'] {
   return {
     runtimes: [
-      { id: 'pi', name: 'Pi', providers: [], isDefault: true, capabilities: { accounts: 'managed', realHome: false, nativeCommands: true, pluginExtensions: true, bundled: true, stopEndsBackgroundTasks: false, permissionModes: ['full'], permissionAsksByOwnRules: false, workingDirectory: false, localConfig: false }, minVersion: null, setup: null, acpCommandId: null },
-      { id: 'claude-code', name: 'Claude Code', providers: ['claude-code'], isDefault: false, capabilities: { accounts: 'local', realHome: true, nativeCommands: false, pluginExtensions: false, bundled: false, stopEndsBackgroundTasks: false, permissionModes: ['supervised', 'accept_edits', 'auto', 'full'], permissionAsksByOwnRules: false, workingDirectory: true, localConfig: true }, minVersion: null, setup: { install: 'curl -fsSL https://claude.ai/install.sh | bash', login: 'claude', docsUrl: 'https://docs.anthropic.com/en/docs/claude-code/setup' }, acpCommandId: null },
+      { id: 'pi', name: 'Pi', providers: [], isDefault: true, capabilities: { accounts: 'managed', realHome: false, nativeCommands: true, bundled: true, stopEndsBackgroundTasks: false, permissionModes: ['full'], permissionAsksByOwnRules: false, workingDirectory: false, localConfig: false }, minVersion: null, setup: null, acpCommandId: null },
+      { id: 'claude-code', name: 'Claude Code', providers: ['claude-code'], isDefault: false, capabilities: { accounts: 'local', realHome: true, nativeCommands: false, bundled: false, stopEndsBackgroundTasks: false, permissionModes: ['supervised', 'accept_edits', 'auto', 'full'], permissionAsksByOwnRules: false, workingDirectory: true, localConfig: true }, minVersion: null, setup: { install: 'curl -fsSL https://claude.ai/install.sh | bash', login: 'claude', docsUrl: 'https://docs.anthropic.com/en/docs/claude-code/setup' }, acpCommandId: null },
     ],
   }
 }
@@ -28,13 +28,13 @@ export function runtimeDefinitions(): Schemas['RuntimeDefinitionList'] {
 export const runtimeName = runtimeLookup(runtimeDefinitions().runtimes).name
 
 // Codex as the server defines it once its driver lands (CODEX-DESIGN.md): a CLI on this computer with its own login, no commands of its
-// own, no Pi extensions, and a lowest supported version.
+// own, and a lowest supported version.
 export const codexDefinition: Schemas['RuntimeDefinition'] = {
   id: 'codex',
   name: 'Codex',
   providers: ['codex-cli'],
   isDefault: false,
-  capabilities: { accounts: 'local', realHome: false, nativeCommands: false, pluginExtensions: false, bundled: false, stopEndsBackgroundTasks: false, permissionModes: ['supervised', 'accept_edits', 'auto', 'full'], permissionAsksByOwnRules: false, workingDirectory: true, localConfig: true },
+  capabilities: { accounts: 'local', realHome: false, nativeCommands: false, bundled: false, stopEndsBackgroundTasks: false, permissionModes: ['supervised', 'accept_edits', 'auto', 'full'], permissionAsksByOwnRules: false, workingDirectory: true, localConfig: true },
   minVersion: '0.167.0',
   acpCommandId: null,
   setup: { install: 'npm install -g @openai/codex', login: 'codex login', docsUrl: 'https://developers.openai.com/codex/cli' },
@@ -48,8 +48,8 @@ export function codexStatus(overrides: Partial<Schemas['RuntimeStatus']> = {}): 
   return { id: 'codex', available: true, version: '0.170.0', binaryPath: '/usr/local/bin/codex', unavailableReason: null, login: { state: 'logged_in', authMethod: 'chatgpt', subscriptionType: null }, checkedAt, ...overrides }
 }
 
-// Grok and Antigravity as the server defines them (ACP-DESIGN.md): CLIs on this computer with their own login and the real home, no
-// commands of their own, no Pi extensions. Stopping a Grok reply ends its process, and with it the background tasks. Both offer every
+// Grok and Antigravity as the server defines them (ACP-DESIGN.md): CLIs on this computer with their own login and the real home, and no
+// commands of their own. Stopping a Grok reply ends its process, and with it the background tasks. Both offer every
 // permission mode but decide by their own rules what to ask about; they keep an Agent's own folder but have no configuration of the
 // person's to use.
 const acp = (id: 'grok' | 'antigravity', name: string, binary: string, permissionModes: Schemas['PermissionMode'][], stopEndsBackgroundTasks = false): Schemas['RuntimeDefinition'] => ({
@@ -57,7 +57,7 @@ const acp = (id: 'grok' | 'antigravity', name: string, binary: string, permissio
   name,
   providers: [`${id}-cli`],
   isDefault: false,
-  capabilities: { accounts: 'local', realHome: true, nativeCommands: false, pluginExtensions: false, bundled: false, stopEndsBackgroundTasks, permissionModes, permissionAsksByOwnRules: true, workingDirectory: true, localConfig: false },
+  capabilities: { accounts: 'local', realHome: true, nativeCommands: false, bundled: false, stopEndsBackgroundTasks, permissionModes, permissionAsksByOwnRules: true, workingDirectory: true, localConfig: false },
   minVersion: null,
   setup: { install: null, login: binary, docsUrl: null },
   acpCommandId: null,
@@ -81,7 +81,7 @@ export const acpCommandDefinition = (commandId = acpCommandId, name = 'Hermes'):
   name,
   providers: [`acp-${commandId}`],
   isDefault: false,
-  capabilities: { accounts: 'local', realHome: true, nativeCommands: false, pluginExtensions: false, bundled: false, stopEndsBackgroundTasks: false, permissionModes: ['supervised', 'full'], permissionAsksByOwnRules: true, workingDirectory: true, localConfig: false },
+  capabilities: { accounts: 'local', realHome: true, nativeCommands: false, bundled: false, stopEndsBackgroundTasks: false, permissionModes: ['supervised', 'full'], permissionAsksByOwnRules: true, workingDirectory: true, localConfig: false },
   minVersion: null,
   setup: null,
   acpCommandId: commandId,

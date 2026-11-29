@@ -320,21 +320,9 @@ type Result struct {
 	Compaction   *CompactionResult // set only when console_compact succeeds
 	// ConfigVersion is the config version this run actually used.
 	ConfigVersion int64
-	// CommandHandled means Pi handled this message itself (an extension command): it was not passed to the model and
-	// there is no reply.
+	// CommandHandled means Pi handled this message itself (a Pi command): it was not passed to the model and there
+	// is no reply.
 	CommandHandled bool
-	// CommandNotices are the messages (the command's output) that extensions gave with ctx.ui.notify while the command
-	// ran, in order, when CommandHandled is set; CommandNoticesTruncated means they were cut off after exceeding the
-	// limit (50 notices, 16 KiB in total).
-	CommandNotices          []CommandNotice
-	CommandNoticesTruncated bool
-}
-
-// CommandNotice is one notification an extension gave while a Pi command ran (the extension's original text, plain
-// text, with newlines and spaces preserved).
-type CommandNotice struct {
-	Level   string `json:"level"` // info / warning / error
-	Message string `json:"message"`
 }
 
 // Sink receives events during a run. Callbacks may come from goroutines inside the executor; implementations must

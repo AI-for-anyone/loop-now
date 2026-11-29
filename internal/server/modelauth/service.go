@@ -76,8 +76,7 @@ func NewService(st *store.Store, h LoginHelper, c *Coordinator, models modelcata
 	return &Service{Store: st, Helper: h, Coordinator: c, Models: models, Options: o, Log: log, operations: map[uuid.UUID]*loginWorker{}}
 }
 func (s *Service) State(ctx context.Context, agentID uuid.UUID) (State, error) {
-	a, e := s.Store.GetAgent(ctx, agentID)
-	if e != nil {
+	if _, e := s.Store.GetAgent(ctx, agentID); e != nil {
 		return State{}, e
 	}
 	operation, e := s.Store.LatestModelAuthOperation(ctx, agentID)
@@ -99,11 +98,6 @@ func (s *Service) State(ctx context.Context, agentID uuid.UUID) (State, error) {
 		return State{}, e
 	}
 	view.Credential = meta
-	if s.Project != nil && s.Project.LocalLogin != nil {
-		if view.LocalLogin, e = s.Project.LocalLogin(ctx, a.ModelProvider); e != nil {
-			return State{}, e
-		}
-	}
 	return view, nil
 }
 func (s *Service) Metadata(ctx context.Context, agentID uuid.UUID) (*Metadata, error) {
@@ -206,16 +200,10 @@ func (s *Service) Start(ctx context.Context, agentID uuid.UUID, input LoginInput
 	if input.ExpectedConfigVersion < 1 {
 		return Operation{}, apperr.Invalid("expectedConfigVersion", "Must be the Agent's saved config version (at least 1).")
 	}
-	plugin := ""
 	if input.Provider != "openai-codex" {
-		var ok bool
-		if plugin, ok = s.pluginProvider(input.Provider); !ok {
-			return Operation{}, apperr.Invalid("provider", "Console login supports only openai-codex and plugin providers.")
-		}
-		if e := s.checkPluginLogin(ctx, agentID, plugin); e != nil {
-			return Operation{}, e
-		}
-	} else if s.Helper == nil {
+		return Operation{}, apperr.Invalid("provider", "Console login supports only openai-codex.")
+	}
+	if s.Helper == nil {
 		return Operation{}, ErrHelperUnavailable
 	}
 	s.mu.Lock()
@@ -234,11 +222,7 @@ func (s *Service) Start(ctx context.Context, agentID uuid.UUID, input LoginInput
 	work := &loginWorker{agentID: agentID, cancel: cancel, done: make(chan struct{})}
 	s.operations[op.ID] = work
 	s.workers.Add(1)
-	if plugin != "" {
-		go s.pluginLogin(loginCtx, op, work, plugin)
-	} else {
-		go s.login(loginCtx, op, work)
-	}
+	go s.login(loginCtx, op, work)
 	return s.view(op), nil
 }
 func (s *Service) login(ctx context.Context, op store.ModelAuthOperation, work *loginWorker) {
@@ -350,6 +334,10 @@ func (s *Service) Cancel(ctx context.Context, agentID, id uuid.UUID) (Operation,
 	}
 	return s.view(op), e
 }
+
+// view is the console view of an operation.
+func (s *Service) view(op store.ModelAuthOperation) Operation { return operationView(op) }
+
 func (s *Service) cancel(id uuid.UUID) {
 	s.mu.Lock()
 	work := s.operations[id]

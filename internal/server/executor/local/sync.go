@@ -106,8 +106,8 @@ func (e *Executor) prepare(ctx context.Context, snap agentconfig.Snapshot, d age
 
 // syncConfig rebuilds Skills and the Prompt, writes credential files and syncs workspace sources, in that order.
 func (e *Executor) syncConfig(ctx context.Context, snap agentconfig.Snapshot, d agentDirs, runID uuid.UUID, p *prepared, ghBin string, outcomes *[]sourceOutcome) error {
-	// 2. Skills and the Prompt are overwritten as a whole from the config. Each runtime puts the Skills and the plugin
-	// MCP servers where it reads them; what other runtimes would read is removed, so a switch leaves nothing behind.
+	// 2. Skills and the Prompt are overwritten as a whole from the config. Each runtime puts the Skills where it reads
+	// them; what other runtimes would read is removed, so a switch leaves nothing behind.
 	drv := e.driverFor(snap)
 	for _, other := range e.allDrivers() {
 		if other.runtime() != drv.runtime() {
@@ -143,8 +143,8 @@ func (e *Executor) syncConfig(ctx context.Context, snap agentconfig.Snapshot, d 
 	} else if err := os.Remove(d.prompt); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	// 3. Model credentials are written by the runtime (for Pi, a separate cache, or links to a plugin provider's
-	// subscription account; the previous links are removed first); CLI credentials keep the template rules.
+	// 3. Model credentials are written by the runtime (for Pi, a separate cache; links an earlier version made to a
+	// plugin provider's subscription account are removed first); CLI credentials keep the template rules.
 	if err := clearProviderLinks(d); err != nil {
 		return fail(executor.ErrCredentialUnavailable, "Could not remove the old links of the subscription account: %v", err)
 	}

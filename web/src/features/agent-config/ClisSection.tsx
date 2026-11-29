@@ -195,7 +195,7 @@ function CliItem({
     )
   }
 
-  // Template CLI: compact ~48px summary row that expands inline account/DB or credential controls on click (matching AgentPlugins).
+  // Template CLI: compact ~48px summary row that expands inline account/DB or credential controls on click.
   return (
     <li
       className={cn('min-w-0', open && 'shadow-[inset_2px_0_0_var(--ink)]')}

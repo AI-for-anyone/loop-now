@@ -2,10 +2,7 @@
 
 [中文](https://github.com/AI-for-anyone/loop-now/blob/main/plugins/official/hello/README.zh-CN.md)
 
-The smallest official plugin. It ships with Loop Now to show what the two sides of a plugin do and to check that plugins work on your installation:
-
-- **Platform side:** whenever an Agent's reply ends in a project where the plugin is enabled, it writes one line to the plugin's log.
-- **Agent side:** Agents you grant it to get a `hello` tool that greets someone, starting with a greeting you can configure.
+The smallest official plugin. It ships with Loop Now to show what a plugin's platform side does and to check that plugins work on your installation: whenever an Agent's reply ends in a project where the plugin is enabled, it writes one line to the plugin's log, starting with a greeting you can configure.
 
 It needs no permissions, accounts or outside services, and does nothing beyond this. Install it to try plugins out, and uninstall it when you are done.
 
@@ -23,28 +20,23 @@ The plugin has one setting, on its **Config** tab (**Plugin market** › **Hello
 
 | Field | Label in the form | Default | What it does |
 |---|---|---|---|
-| `greeting` | Greeting | `Hello` | The word the `hello` tool starts its reply with. Can be overridden per project. |
+| `greeting` | Greeting | `Hello` | The word each log line starts with. Can be overridden per project. |
 
-To use a different greeting in one project, set it on that project's plugin page under **This project's config**. A changed greeting reaches an Agent the next time its Pi starts.
+To use a different greeting in one project, set it on that project's plugin page under **This project's config**. A changed greeting is used from the next log line on.
 
-## 3. Enable it in a project and grant it to Agents
+## 3. Enable it in a project
 
-1. **Project settings** › **Plugins** › **Manage project plugins**: enable **Hello example**.
-2. In an Agent's config, under **Plugin grants**: grant **Hello example** and save.
-
-Grants take effect the next time that Agent's Pi starts; the current reply is not interrupted. The platform stops an idle Agent's Pi after a while (10 minutes by default), and the next message starts a new one.
+**Project settings** › **Plugins** › **Manage project plugins**: enable **Hello example**.
 
 ## Use it
 
-- Ask the Agent, for example, "Use the hello tool to greet Ada." It calls `hello` and gets back `Hello, Ada!`, or your greeting in place of `Hello`.
-- When any reply in the project ends, open **Plugin market** › **Hello example** › **Details** › **Logs**. You will see a line like `Agent <Agent id> finished a run: completed, 1234 tokens`. The status is `completed`, `failed` or `interrupted`. The **Events** tab lists each `run.ended` event the plugin received.
+When any reply in the project ends, open **Plugin market** › **Hello example** › **Details** › **Logs**. You will see a line like `Hello! Agent <Agent id> finished a run: completed, 1234 tokens`, with your greeting in place of `Hello`. The status is `completed`, `failed` or `interrupted`. The **Events** tab lists each `run.ended` event the plugin received.
 
 ## Troubleshooting
 
-- **The Agent has no `hello` tool:** check that the grant was saved, and that the Agent's Pi has started again since then (see step 3).
-- **No log lines:** the plugin must be enabled in the Agent's project; events from other projects do not reach it. The **Plugin market** page also shows the state of the plugin host, which runs plugins' platform sides. If it says the server has no plugin host, the server was started without `LOOP_NOW_PLUGIN_HOST_ENTRY`; the `hello` tool still works, but nothing is logged.
+- **No log lines:** the plugin must be enabled in the Agent's project; events from other projects do not reach it. The **Plugin market** page also shows the state of the plugin host, which runs plugins' platform sides. If it says the server has no plugin host, the server was started without `LOOP_NOW_PLUGIN_HOST_ENTRY`, and nothing is logged.
 - **No official plugins to install:** the server was started without `LOOP_NOW_PLUGIN_OFFICIAL_DIR`.
-- Logs are kept for 7 days. Uninstalling the plugin deletes its config, project enablement and Agent grants; Agents that are already running keep the `hello` tool until their Pi next starts.
+- Logs are kept for 7 days. Uninstalling the plugin deletes its config and project enablement.
 
 ## Writing your own plugin
 

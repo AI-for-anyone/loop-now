@@ -23,12 +23,6 @@ type ProjectService struct {
 	Templates       *clitemplate.Catalog
 	MaxCredential   int64
 	CancelCLILogins func(context.Context, uuid.UUID, *uuid.UUID) error
-	// Plugins supports subscription logins for plugin providers (plugins/SPEC.md §13); when nil, only Codex is
-	// supported.
-	Plugins *PluginLogins
-	// LocalLogin reports the local login a plugin provider uses while "Use local logins" is on: nil means not
-	// applicable, otherwise active or missing.
-	LocalLogin func(ctx context.Context, provider string) (*string, error)
 }
 
 func NewProjectService(auth *Service, templates *clitemplate.Catalog, max int64) *ProjectService {
@@ -321,11 +315,6 @@ func (p *ProjectService) Selections(ctx context.Context, agent uuid.UUID) (cm.Se
 			v.Candidates[i] = p.viewCaptured(ctx, v.Candidates[i])
 			if v.ResolvedAccountID != nil && v.Candidates[i].ID == *v.ResolvedAccountID && (v.Candidates[i].Status == "unavailable" || v.Candidates[i].Status == "requires_login") {
 				v.Status = v.Candidates[i].Status
-			}
-		}
-		if v.Purpose == store.PurposeModel && v.Provider != nil && p.LocalLogin != nil {
-			if v.LocalLogin, e = p.LocalLogin(ctx, *v.Provider); e != nil {
-				return cm.Selections{}, e
 			}
 		}
 		filtered = append(filtered, v)

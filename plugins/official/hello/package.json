@@ -1,20 +1,15 @@
 {
   "name": "@loop-now/plugin-hello",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": {
-    "en-US": "Minimal example: the platform side writes a log line at the end of each turn, and the Agent side gives Pi a hello tool",
-    "zh-CN": "最小示例：平台侧在每轮结束时写一行日志，Agent 侧给 Pi 加一个 hello 工具"
+    "en-US": "Minimal example: at the end of each turn the platform side writes a log line that starts with a greeting you can configure",
+    "zh-CN": "最小示例：平台侧在每轮结束时写一行日志，开头是可以配置的问候语"
   },
   "license": "Apache-2.0",
   "type": "module",
-  "keywords": ["loop-now-plugin", "pi-package"],
+  "keywords": ["loop-now-plugin"],
   "peerDependencies": {
-    "@loop-now/plugin-sdk": "*",
-    "@earendil-works/pi-coding-agent": "*",
-    "typebox": "*"
-  },
-  "pi": {
-    "extensions": ["./agent/index.ts"]
+    "@loop-now/plugin-sdk": "*"
   },
   "loopNow": {
     "id": "hello",
@@ -31,7 +26,7 @@
         "greeting": {
           "type": "string",
           "title": { "en-US": "Greeting", "zh-CN": "问候语" },
-          "description": { "en-US": "The word the hello tool starts its reply with.", "zh-CN": "hello 工具回复时用的开头。" },
+          "description": { "en-US": "The word each log line starts with.", "zh-CN": "每行日志开头用的词。" },
           "default": "Hello",
           "x-scope": "project"
         }

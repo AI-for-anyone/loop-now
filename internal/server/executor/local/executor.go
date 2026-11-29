@@ -47,10 +47,6 @@ type Options struct {
 	Models modelcatalog.Reader
 	// Hooks calls the plugins' run.before_start before each turn starts; nil means it is not called.
 	Hooks pluginhost.Hooker
-	// Dialogs answers the confirm, select and input requests an extension sends during a turn (presented as console
-	// questions); when nil, every request is answered as cancelled. agentID is the Agent that runs (for a task turn,
-	// the task instance); ctx ends when this turn is no longer the process's current run or when the process exits.
-	Dialogs func(ctx context.Context, agentID, runID uuid.UUID, req runturn.DialogRequest) runturn.DialogResponse
 	// Permissions records what a runtime asks to do in a mode other than full and waits for a person's answer; when
 	// nil, every such request is rejected.
 	Permissions               executor.PermissionAsker
@@ -175,8 +171,6 @@ type proc struct {
 	version             int64
 	promptIdentity      string
 	localIdentity       string // fingerprint of local mode (directory and PATH switches); a change means restart with the new config
-	stateIdentity       string // fingerprint of the plugin provider's subscription state (version, dir, paths); a change means restart
-	stateVersion        uuid.UUID
 	credentialIdentity  string
 	modelConfigIdentity string
 	provider            string // provider and model at startup, used for compaction usage
@@ -327,6 +321,9 @@ func (e *Executor) Execute(ctx context.Context, req executor.Request, sink execu
 	if errors.Is(err, agentconfig.ErrCredentialUnavailable) {
 		return failed(executor.ErrCredentialUnavailable, "Some of this Agent's credentials are unavailable or need to be entered again. Enter them again and try again.", 0), nil
 	}
+	if unavailable := (*agentconfig.ModelUnavailableError)(nil); errors.As(err, &unavailable) {
+		return failed(executor.ErrCredentialUnavailable, unavailable.Error(), 0), nil
+	}
 	if err != nil {
 		return executor.Result{}, err
 	}
@@ -450,12 +447,6 @@ func (e *Executor) Execute(ctx context.Context, req executor.Request, sink execu
 		res.Outcome = executor.OutcomeInterrupted
 	case tr.Outcome == runturn.OutcomeCompleted:
 		res.Outcome, res.CommandHandled = executor.OutcomeCompleted, tr.Handled
-		if tr.Handled && tr.Notices != nil {
-			res.CommandNoticesTruncated = tr.Notices.Truncated
-			for _, n := range tr.Notices.Items {
-				res.CommandNotices = append(res.CommandNotices, executor.CommandNotice{Level: n.Level, Message: n.Message})
-			}
-		}
 	default:
 		res.Outcome = executor.OutcomeFailed
 		res.ErrorCode, res.ErrorMessage = tr.ErrorCode, tr.ErrorMessage
@@ -639,7 +630,7 @@ func (e *Executor) acquire(ctx context.Context, r *run, snap agentconfig.Snapsho
 func (e *Executor) reusable(p *proc, snap agentconfig.Snapshot) bool {
 	return p.cwd == workDir(snap, p.dirs) && p.runtimeIdentity == runtimeIdentity(e.driverFor(snap), snap) && p.version == snap.ConfigVersion && p.credentialIdentity == snap.CredentialIdentity &&
 		p.modelConfigIdentity == snap.ModelConfigIdentity && p.promptIdentity == promptIdentity(snap) && p.localIdentity == snap.Local.Identity() &&
-		p.stateIdentity == snap.ProviderState.Identity() && sameLarkBinding(p.larkBinding, snap.LarkBinding) && alive(p)
+		sameLarkBinding(p.larkBinding, snap.LarkBinding) && alive(p)
 }
 
 func alive(p *proc) bool {
@@ -770,7 +761,7 @@ func (e *Executor) launch(ctx context.Context, snap agentconfig.Snapshot, sink e
 	}
 	client := st.rt
 	p := &proc{larkRuntime: lark, googleBridge: googleBridge, authBridge: st.authBridge, log: e.snapshotLog(snap), agentID: snap.AgentID, rt: client, drv: drv, runtimeIdentity: runtimeIdentity(drv, snap),
-		version: snap.ConfigVersion, promptIdentity: promptIdentity(snap), localIdentity: snap.Local.Identity(), stateIdentity: snap.ProviderState.Identity(), credentialIdentity: snap.CredentialIdentity, modelConfigIdentity: snap.ModelConfigIdentity, provider: snap.Provider, model: snap.ModelID,
+		version: snap.ConfigVersion, promptIdentity: promptIdentity(snap), localIdentity: snap.Local.Identity(), credentialIdentity: snap.CredentialIdentity, modelConfigIdentity: snap.ModelConfigIdentity, provider: snap.Provider, model: snap.ModelID,
 		startedAt: begin, dirs: d, cwd: workDir(snap, d), mode: permissionMode(snap), ownConfig: localConfig(snap), lastUsed: time.Now(), recorded: snap.Session.SessionFile, tokenID: tokenID, stopDone: make(chan struct{}),
 		task: snap.TaskID != uuid.Nil, thinking: snap.ThinkingLevel}
 	if identity, identityErr := readRecoveryProcess(client.Pid()); identityErr == nil && validRecoveryProcess(&identity) {
@@ -779,9 +770,6 @@ func (e *Executor) launch(ctx context.Context, snap agentconfig.Snapshot, sink e
 	if snap.LarkBinding != nil {
 		binding := *snap.LarkBinding
 		p.larkBinding = &binding
-	}
-	if snap.ProviderState != nil {
-		p.stateVersion = snap.ProviderState.VersionID
 	}
 	attached = true
 	e.mu.Lock()
@@ -1118,34 +1106,6 @@ func waitDone(p *proc, d time.Duration) bool {
 	}
 }
 
-// dialog hands a dialog to Options.Dialogs, limited to the turn that sent it: once this turn ends (the process moves on
-// to another run) it no longer waits for the answer.
-func (e *Executor) dialog(ctx context.Context, p *proc, req runturn.DialogRequest) runturn.DialogResponse {
-	run := p.curRun.Load()
-	if run == nil {
-		return runturn.DialogResponse{Cancelled: true, Outcome: "cancelled"}
-	}
-	runID := *run
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	go func() {
-		t := time.NewTicker(200 * time.Millisecond)
-		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-				if cur := p.curRun.Load(); cur == nil || *cur != runID {
-					cancel()
-					return
-				}
-			}
-		}
-	}()
-	return e.o.Dialogs(ctx, p.agentID, runID, req)
-}
-
 // notice records a runtime notice (see runturn.Notice) as a run event: one during a turn is tied to the current run,
 // the rest only to the Agent.
 func (e *Executor) notice(p *proc, n runturn.Notice, inTurn bool) {
@@ -1157,8 +1117,6 @@ func (e *Executor) notice(p *proc, n runturn.Notice, inTurn bool) {
 		typ = store.EventModelRetryEnded
 	case runturn.NoticeCompaction:
 		typ = store.EventContextCompaction
-	case runturn.NoticeExtensionUI:
-		typ = store.EventExtensionUI
 	default:
 		return
 	}
@@ -1256,8 +1214,8 @@ func (e *Executor) Release(ctx context.Context, agentID uuid.UUID) error {
 	if p != nil {
 		e.stop(p, stopCause{reason: stopReleased})
 	}
-	// Remove the subscription account links first, so deleting the directory afterwards cannot reach the account's
-	// state directory through a link.
+	// Remove the subscription account links an earlier version made first, so deleting the directory afterwards cannot
+	// follow one.
 	if err := clearProviderLinks(e.dirs(agentID)); err != nil {
 		return err
 	}
@@ -1270,20 +1228,6 @@ func (e *Executor) Release(ctx context.Context, agentID uuid.UUID) error {
 		}
 	}
 	return releaseHome(e.o.WorkRoot, agentID)
-}
-
-// ProviderStatesInUse returns the plugin provider state versions used by running Pi processes (the sweeper does not
-// delete their directories).
-func (e *Executor) ProviderStatesInUse() map[uuid.UUID]bool {
-	out := map[uuid.UUID]bool{}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	for p := range e.live {
-		if p.stateVersion != uuid.Nil {
-			out[p.stateVersion] = true
-		}
-	}
-	return out
 }
 
 // beforeRun calls the intercepting Hook run.before_start (plugins/SPEC.md §4): when it blocks, this turn fails with

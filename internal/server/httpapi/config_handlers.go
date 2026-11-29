@@ -58,8 +58,8 @@ func (s *Server) getHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, status, h)
 }
 
-// listModelProviders lists the model catalog. With agentId, plugin providers are marked with the reason this Agent
-// cannot use them right now, so the model picker can warn in advance.
+// listModelProviders lists the model catalog; with agentId, projectId or scope, each provider says whether runs can use
+// it without entering an account, key or login first.
 func (s *Server) listModelProviders(w http.ResponseWriter, r *http.Request) {
 	if s.ModelListRead != nil {
 		s.ModelListRead("")
@@ -87,7 +87,6 @@ func (s *Server) listModelProviders(w http.ResponseWriter, r *http.Request) {
 	// access is what the named Agent, project or new platform Agent has for running providers; nil when the query
 	// names none, and usable is then null.
 	var access *store.ModelAccess
-	var agent *uuid.UUID
 	if raw := query.Get("agentId"); raw != "" {
 		id, err := uuid.Parse(raw)
 		if err != nil || id == uuid.Nil {
@@ -98,7 +97,6 @@ func (s *Server) listModelProviders(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, err)
 			return
 		}
-		agent = &id
 		a, err := s.Store.AgentModelAccess(r.Context(), id)
 		if err != nil {
 			s.fail(w, r, err)
@@ -127,51 +125,15 @@ func (s *Server) listModelProviders(w http.ResponseWriter, r *http.Request) {
 		access = &store.ModelAccess{} // a new platform Agent has no keys or logins of its own yet
 	}
 	models := s.Models.Snapshot()
-	names := map[string]json.RawMessage{}
-	disabled := false
-	if s.Plugins != nil {
-		views, err := s.Plugins.List(r.Context())
-		if err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		for _, v := range views {
-			names[v.ID], _ = json.Marshal(v.DisplayName)
-		}
-		settings, err := s.Plugins.Settings(r.Context())
-		if err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		disabled = settings.Disabled
-	}
 	out := apitypes.ModelProviderList{PiVersion: models.PiVersion, CatalogGeneratedAt: models.GeneratedAt, Providers: []apitypes.ModelProvider{}}
 	for _, p := range models.Providers {
 		var name *string
 		if p.Name != "" {
 			name = &p.Name
 		}
-		v := apitypes.ModelProvider{ID: p.ID, Name: name, Source: p.Source, Runtime: agentruntime.ForProvider(p.ID).ID, PluginID: p.PluginID, PluginDisplayName: json.RawMessage("null"), APIKeyEnvVars: p.APIKeyEnvVars, AuthMethods: p.AuthMethods, ModelCount: len(p.Models)}
-		if p.PluginID != nil {
-			if n, ok := names[*p.PluginID]; ok {
-				v.PluginDisplayName = n
-			}
-			if agent != nil {
-				_, reason, err := s.Config.PluginProviderUnusable(r.Context(), *agent, p.ID)
-				if err != nil {
-					s.fail(w, r, err)
-					return
-				}
-				if reason == "" && disabled {
-					reason = "plugins_disabled"
-				}
-				if reason != "" {
-					v.UnavailableReason = &reason
-				}
-			}
-		}
+		v := apitypes.ModelProvider{ID: p.ID, Name: name, Source: p.Source, Runtime: agentruntime.ForProvider(p.ID).ID, APIKeyEnvVars: p.APIKeyEnvVars, AuthMethods: p.AuthMethods, ModelCount: len(p.Models)}
 		if access != nil {
-			usable := providerUsable(p, *access, v.UnavailableReason != nil)
+			usable := providerUsable(p, *access)
 			v.Usable = &usable
 		}
 		if includeModels {
@@ -183,13 +145,11 @@ func (s *Server) listModelProviders(w http.ResponseWriter, r *http.Request) {
 }
 
 // providerUsable reports whether runs can use the provider without entering an account, key or login first
-// (ModelProvider.usable): never while unavailable says it cannot be used; always for a runtime that uses its own local
-// login, and for a provider that needs nothing; otherwise when the platform keeps an account or key for it, including
-// a platform Agent's older single key that runs would read for this provider.
-func providerUsable(p modelcatalog.Provider, access store.ModelAccess, unavailable bool) bool {
+// (ModelProvider.usable): always for a runtime that uses its own local login, and for a provider that needs nothing;
+// otherwise when the platform keeps an account or key for it, including a platform Agent's older single key that runs
+// would read for this provider.
+func providerUsable(p modelcatalog.Provider, access store.ModelAccess) bool {
 	switch {
-	case unavailable:
-		return false
 	case agentruntime.ForProvider(p.ID).Capabilities.Accounts == agentruntime.AccountsLocal, len(p.AuthMethods) == 0, access.Providers[p.ID]:
 		return true
 	case len(access.LegacyEnv) == 0:

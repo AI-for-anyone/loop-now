@@ -95,7 +95,7 @@ func (h *acpHarness) recorded(id uuid.UUID) (string, []string) {
 }
 
 // A Grok turn runs in an ACP session of `grok agent ... stdio` with prompts off, the Agent's model and effort, the
-// platform's Skills as a plugin directory and the granted plugins' MCP servers; the platform prompt goes with the
+// platform's Skills as a plugin directory and no MCP servers of the platform's; the platform prompt goes with the
 // session's first message, and only then. The session id becomes the session; after a restart the session continues
 // (loaded, its history not repeated as the reply). Grok uses this computer's login: the real HOME, no xAI key.
 func TestGrokTurnSessionAndResume(t *testing.T) {
@@ -103,7 +103,6 @@ func TestGrokTurnSessionAndResume(t *testing.T) {
 	h.env["XAI_API_KEY"] = "xai-passed-through"
 	id := h.acpAgent(func(s *agentconfig.Snapshot) {
 		s.Prompt = "Be precise."
-		s.Plugins.MCPServers = map[string]json.RawMessage{"probe": json.RawMessage(`{"command":"probe-mcp","args":["--x"]}`)}
 	})
 	res, sink := h.exec(id, "hello")
 	if res.Outcome != executor.OutcomeCompleted || !strings.HasPrefix(res.Text, "echo: <loop-now-instructions>") || !strings.Contains(res.Text, "Be precise.") ||
@@ -129,7 +128,7 @@ func TestGrokTurnSessionAndResume(t *testing.T) {
 	}
 	d := h.e.dirs(id)
 	want := []string{"agent", "--always-approve", "--model", "fake-1", "--reasoning-effort", "high", "--plugin-dir", d.acpPlugin, "stdio"}
-	if cfg.Cwd != d.workspace || strings.Join(cfg.MCP, ",") != "probe" || !slices.Equal(cfg.Args, want) {
+	if cfg.Cwd != d.workspace || len(cfg.MCP) != 0 || !slices.Equal(cfg.Args, want) {
 		t.Fatalf("session settings: %+v", cfg)
 	}
 	for _, f := range []string{".claude-plugin/plugin.json", "skills/loopctl/SKILL.md"} {

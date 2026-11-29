@@ -339,9 +339,8 @@ func (ad acpDriver) identity(snap agentconfig.Snapshot) string {
 
 func (acpDriver) refresh(agentconfig.Snapshot, agentDirs) error { return nil }
 
-// syncAssets puts the Skills (loopctl, the Agent's Skill copies, the granted plugins' Skills) where the runtime finds
-// them: Grok's plugin directory, or a Skill directory the platform prompt lists for Antigravity. MCP servers go with
-// the session.
+// syncAssets puts the Skills (loopctl and the Agent's Skill copies) where the runtime finds them: Grok's plugin
+// directory, or a Skill directory the platform prompt lists for Antigravity.
 func (ad acpDriver) syncAssets(ctx context.Context, snap agentconfig.Snapshot, d agentDirs) ([]string, error) {
 	if ad.f.pluginSkills {
 		return nil, ad.e.writeSkillPlugin(ctx, snap, d.acpPlugin)
@@ -705,8 +704,8 @@ func (ad acpDriver) ready(ctx context.Context, p *proc, spec startSpec) error {
 	if err != nil {
 		return ad.startFailure(p, err)
 	}
-	mcp := acpMCPServers(snap.Plugins.MCPServers)
-	var modes []string // the session modes the agent offers
+	var mcp []acp.MCPServer // the platform hands the session no MCP servers
+	var modes []string      // the session modes the agent offers
 	if spec.sessionFile != "" {
 		lost := !agent.LoadSession
 		if !lost {
@@ -839,30 +838,6 @@ func skillDescription(skill string) string {
 		}
 	}
 	return ""
-}
-
-// acpMCPServers turns the granted plugins' MCP servers (mcp.json entries) into the stdio servers a session takes; a
-// server reached by URL is left out (not every agent takes those).
-func acpMCPServers(servers map[string]json.RawMessage) []acp.MCPServer {
-	var out []acp.MCPServer
-	for _, name := range slices.Sorted(func(yield func(string) bool) {
-		for k := range servers {
-			if !yield(k) {
-				return
-			}
-		}
-	}) {
-		var s struct {
-			Command string            `json:"command"`
-			Args    []string          `json:"args"`
-			Env     map[string]string `json:"env"`
-		}
-		if json.Unmarshal(servers[name], &s) != nil || s.Command == "" {
-			continue
-		}
-		out = append(out, acp.MCPServer{Name: name, Command: s.Command, Args: s.Args, Env: s.Env})
-	}
-	return out
 }
 
 func (acpDriver) beforeTurn(context.Context, *proc, agentconfig.Snapshot) error { return nil }

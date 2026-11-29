@@ -10,7 +10,6 @@ flowchart LR
     Server <-->|stdio| Host[Node plugin host]
     Host -->|HTTP, plugin token| Server
     Pi --> CLI[Scoped CLI tools]
-    Pi --> Ext[Plugin extensions and MCP servers]
 ```
 
 - **SQLite** in the data directory stores platform state, credentials, messages, task records, and queues; run and audit logs live in a second file next to it.

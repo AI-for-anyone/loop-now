@@ -11,7 +11,6 @@ const titles: Record<SectionKey, string> = {
   'local-dirs': t.localMode.directories.title,
   skills: t.config.skills.title,
   clis: t.config.clis.title,
-  plugins: t.plugins.agentTitle,
   danger: t.config.danger.title,
 }
 

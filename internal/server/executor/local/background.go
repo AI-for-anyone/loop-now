@@ -312,7 +312,7 @@ func (e *Executor) RestartOnNextMessage(ctx context.Context, agentID uuid.UUID) 
 		return false, nil
 	}
 	snap, err := e.src.ExecutionSnapshot(ctx, agentID)
-	if errors.Is(err, agentconfig.ErrCredentialUnavailable) {
+	if unavailable := (*agentconfig.ModelUnavailableError)(nil); errors.Is(err, agentconfig.ErrCredentialUnavailable) || errors.As(err, &unavailable) {
 		return false, nil // the next message fails before it reaches the process
 	}
 	if err != nil {

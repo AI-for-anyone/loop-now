@@ -16,7 +16,7 @@ import (
 	"loop-now/internal/server/store"
 )
 
-// Spec describes how to load one plugin that has a platform side; it comes from the install and grant service. The
+// Spec describes how to load one plugin that has a platform side; it comes from the plugin service. The
 // order of the specs is the order of loading and of synchronous calls.
 type Spec struct {
 	ID string

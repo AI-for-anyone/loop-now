@@ -81,23 +81,11 @@ func codexEffort(snap agentconfig.Snapshot) string {
 
 func (codexDriver) refresh(agentconfig.Snapshot, agentDirs) error { return nil }
 
-// syncAssets rebuilds the Skill directory the platform gives Codex (loopctl, the Agent's Skill copies and the granted
-// plugins' Skills); ready hands it to Codex as an extra Skill root. MCP servers go with the thread settings.
+// syncAssets rebuilds the Skill directory the platform gives Codex (loopctl and the Agent's Skill copies); ready hands
+// it to Codex as an extra Skill root.
 func (cd codexDriver) syncAssets(ctx context.Context, snap agentconfig.Snapshot, d agentDirs) ([]string, error) {
-	if _, err := cd.e.syncSkills(ctx, snap, d.codexSkills); err != nil {
-		return nil, err
-	}
-	for _, src := range snap.Plugins.Skills {
-		target := filepath.Join(d.codexSkills, filepath.Base(src))
-		if _, err := os.Lstat(target); err == nil {
-			cd.e.snapshotLog(snap).Warn("a plugin Skill has the same name as an existing Skill; skipped", "skill", filepath.Base(src))
-			continue
-		}
-		if err := copyTree(src, target); err != nil {
-			return nil, fmt.Errorf("copy the plugin Skill %s: %w", filepath.Base(src), err)
-		}
-	}
-	return nil, nil
+	_, err := cd.e.syncSkills(ctx, snap, d.codexSkills)
+	return nil, err
 }
 
 func (codexDriver) clearAssets(d agentDirs) error { return os.RemoveAll(d.codexSkills) }
@@ -260,7 +248,7 @@ func (cd codexDriver) ready(ctx context.Context, p *proc, spec startSpec) error 
 	if err := cp.SetSkillRoots(ctx, []string{d.codexSkills}); err != nil {
 		return cd.startFailure(p, err)
 	}
-	opts := codexapp.ThreadOptions{Cwd: workDir(snap, d), Model: snap.ModelID, Config: codexMCPConfig(snap.Plugins.MCPServers)}
+	opts := codexapp.ThreadOptions{Cwd: workDir(snap, d), Model: snap.ModelID}
 	if m, ok := codexModes[permissionMode(snap)]; ok {
 		opts.ApprovalPolicy, opts.Sandbox, opts.ApprovalsReviewer = m[0], m[1], m[2]
 	}
@@ -307,47 +295,6 @@ func (codexDriver) startFailure(p *proc, err error) error {
 		return fail(executor.ErrRuntimeStartFailed, "Codex %s exited while starting. %s", cp.version, strings.TrimSpace(cp.Stderr()))
 	}
 	return fail(executor.ErrRuntimeStartFailed, "Codex %s did not start: %v", cp.version, err)
-}
-
-// codexMCPConfig turns the granted plugins' MCP servers (mcp.json entries) into Codex thread settings
-// (mcp_servers.<name>): a command with its arguments and environment, or a URL with its headers.
-func codexMCPConfig(servers map[string]json.RawMessage) map[string]any {
-	if len(servers) == 0 {
-		return nil
-	}
-	out := map[string]any{}
-	for name, raw := range servers {
-		var s struct {
-			Command string            `json:"command"`
-			Args    []string          `json:"args"`
-			Env     map[string]string `json:"env"`
-			URL     string            `json:"url"`
-			Headers map[string]string `json:"headers"`
-		}
-		if json.Unmarshal(raw, &s) != nil {
-			continue
-		}
-		entry := map[string]any{}
-		switch {
-		case s.Command != "":
-			entry["command"] = s.Command
-			if len(s.Args) > 0 {
-				entry["args"] = s.Args
-			}
-			if len(s.Env) > 0 {
-				entry["env"] = s.Env
-			}
-		case s.URL != "":
-			entry["url"] = s.URL
-			if len(s.Headers) > 0 {
-				entry["http_headers"] = s.Headers
-			}
-		default:
-			continue
-		}
-		out["mcp_servers."+name] = entry
-	}
-	return out
 }
 
 func (codexDriver) beforeTurn(context.Context, *proc, agentconfig.Snapshot) error { return nil }

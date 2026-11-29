@@ -77,7 +77,7 @@ func (h *codexHarness) starts() []codexStart {
 }
 
 // A turn runs in a thread of `codex app-server` with prompts off and full access, the platform prompt as developer
-// instructions, the Agent's Skill directory and the granted plugins' MCP servers; the thread id becomes the session,
+// instructions and the Agent's Skill directory, and no MCP servers of the platform's; the thread id becomes the session,
 // and after a restart the thread continues. Codex finds the user's login through CODEX_HOME while HOME stays the
 // Agent's own, and no OpenAI or Codex variable reaches it.
 func TestCodexTurnThreadAndResume(t *testing.T) {
@@ -85,7 +85,6 @@ func TestCodexTurnThreadAndResume(t *testing.T) {
 	h.env["OPENAI_API_KEY"], h.env["CODEX_API_KEY"] = "sk-passed-through", "passed-through"
 	id := h.codexAgent(func(s *agentconfig.Snapshot) {
 		s.Prompt = "Be precise."
-		s.Plugins.MCPServers = map[string]json.RawMessage{"probe": json.RawMessage(`{"command":"probe-mcp","args":["--x"]}`)}
 	})
 	res, sink := h.exec(id, "hello")
 	if res.Outcome != executor.OutcomeCompleted || res.Text != "echo: hello" || sink.text.String() != "echo: hello" {
@@ -112,9 +111,8 @@ func TestCodexTurnThreadAndResume(t *testing.T) {
 		t.Fatal(res.Text, err)
 	}
 	d := h.e.dirs(id)
-	mcp, _ := cfg.Config["mcp_servers.probe"].(map[string]any)
 	if cfg.Cwd != d.workspace || cfg.Model != "gpt-test" || cfg.Effort != "high" || !strings.Contains(cfg.DeveloperInstructions, "Be precise.") ||
-		cfg.ApprovalPolicy != "never" || cfg.Sandbox != "danger-full-access" || len(cfg.ExtraRoots) != 1 || cfg.ExtraRoots[0] != d.codexSkills || mcp["command"] != "probe-mcp" {
+		cfg.ApprovalPolicy != "never" || cfg.Sandbox != "danger-full-access" || len(cfg.ExtraRoots) != 1 || cfg.ExtraRoots[0] != d.codexSkills || len(cfg.Config) != 0 {
 		t.Fatalf("thread settings: %+v", cfg)
 	}
 	if _, err := os.Stat(filepath.Join(d.codexSkills, "loopctl", "SKILL.md")); err != nil {

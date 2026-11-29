@@ -15,14 +15,14 @@ const lark = makeDetail(
   makePlugin({ id: 'lark-notify', displayName: 'Lark notifications', version: '0.3.1', source: makeResolvedSource({ kind: 'git', location: 'https://github.com/foo/lark' }) }),
   makeManifest({ id: 'lark-notify', displayName: 'Lark notifications', version: '0.3.1', configSchema: {} as never, accounts: [larkAccountKind] }),
 )
-const browser = makeDetail(
-  makePlugin({ id: 'playwright', displayName: 'Dedicated browser', version: '2.0.0', hasPlatform: false }),
-  makeManifest({ id: 'playwright', displayName: 'Dedicated browser', version: '2.0.0', events: [], permissions: [], configSchema: {} as never, components: makeComponents({ platform: false, agentExtensions: 1 }) }),
+const legacy = makeDetail(
+  makePlugin({ id: 'legacy-browser', displayName: 'Old browser plugin', version: '2.0.0', hasPlatform: false }),
+  makeManifest({ id: 'legacy-browser', displayName: 'Old browser plugin', version: '2.0.0', events: [], permissions: [], configSchema: {} as never, components: makeComponents({ platform: false }), ignoredAgentSide: ['pi.extensions'] }),
 )
 
 function renderProject() {
   const fake = fakePlugins({
-    details: [makeDetail(), lark, browser],
+    details: [makeDetail(), lark, legacy],
     configs: { webhook: makeConfig({ values: { url: 'https://hooks.example.com/loop-now' } as never, revision: 2 }) },
     projects: {
       [defaultProject.id]: {
@@ -52,23 +52,23 @@ describe('Project plugins page', () => {
     expect(webhook.closest('[data-sheet]')).not.toBeNull()
     expect(webhook.closest('[data-page-body]')).not.toBeNull()
     expect(within(webhook).getByRole('switch', { name: 'Enable Webhook notifications in this project' })).toHaveAttribute('aria-checked', 'true')
-    const playwright = await rowOf('Dedicated browser')
-    expect(within(playwright).getByRole('switch', { name: 'Enable Dedicated browser in this project' })).toHaveAttribute('aria-checked', 'false')
+    const oldPlugin = await rowOf('Old browser plugin')
+    expect(within(oldPlugin).getByRole('switch', { name: 'Enable Old browser plugin in this project' })).toHaveAttribute('aria-checked', 'false')
 
     // Zero N+1 detail / config / deliveries fetches while all rows stay collapsed.
     expect(fake.requests.filter((r) => r.path.startsWith('/plugins/'))).toEqual([])
 
-    await user.click(within(playwright).getByRole('button', { name: 'Configure Dedicated browser' }))
-    await waitFor(() => expect(playwright).toHaveTextContent('Agent side only. After enabling, grant it in an Agent\'s config.'))
+    await user.click(within(oldPlugin).getByRole('button', { name: 'Configure Old browser plugin' }))
+    await waitFor(() => expect(within(oldPlugin).getAllByText('No platform side. This plugin does nothing and can be uninstalled from the plugin market.')).toHaveLength(1))
   })
 
   it('enabling sends an empty project config and revision 0', async () => {
     const user = userEvent.setup()
     const { fake } = renderProject()
-    const playwright = await rowOf('Dedicated browser')
-    await user.click(within(playwright).getByRole('switch', { name: 'Enable Dedicated browser in this project' }))
-    await waitFor(() => expect(fake.writes()).toEqual([{ method: 'PUT', path: `/projects/${defaultProject.id}/plugins/playwright`, query: {}, body: { enabled: true, values: {}, expectedRevision: 0 } }]))
-    await waitFor(() => expect(within(playwright).getByRole('switch', { name: 'Enable Dedicated browser in this project' })).toHaveAttribute('aria-checked', 'true'))
+    const oldPlugin = await rowOf('Old browser plugin')
+    await user.click(within(oldPlugin).getByRole('switch', { name: 'Enable Old browser plugin in this project' }))
+    await waitFor(() => expect(fake.writes()).toEqual([{ method: 'PUT', path: `/projects/${defaultProject.id}/plugins/legacy-browser`, query: {}, body: { enabled: true, values: {}, expectedRevision: 0 } }]))
+    await waitFor(() => expect(within(oldPlugin).getByRole('switch', { name: 'Enable Old browser plugin in this project' })).toHaveAttribute('aria-checked', 'true'))
   })
 
   it('project config has only x-scope: project fields and shows the global value once expanded; saving keeps it enabled and sends the revision', async () => {

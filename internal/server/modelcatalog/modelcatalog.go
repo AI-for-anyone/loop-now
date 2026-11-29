@@ -36,10 +36,8 @@ type Model struct {
 type Provider struct {
 	ID string `json:"id"`
 	// Name is the display name the provider gives itself; providers built into Pi and from models.json have none.
-	Name   string `json:"name,omitempty"`
-	Source string `json:"source"`
-	// PluginID is the plugin that registered it (when Source is plugin).
-	PluginID      *string  `json:"pluginId,omitempty"`
+	Name          string   `json:"name,omitempty"`
+	Source        string   `json:"source"`
 	APIKeyEnvVars []string `json:"apiKeyEnvVars"`
 	AuthMethods   []string `json:"authMethods"`
 	Models        []Model  `json:"models"`

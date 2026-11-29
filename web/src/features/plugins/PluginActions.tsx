@@ -92,8 +92,8 @@ function OnePlugin({ pluginId, page, where }: { pluginId: string; page: ActionPa
   return <PluginActionButtons plugin={{ id: detail.data.plugin.id, displayName: localizedText(detail.data.plugin.displayName) }} actions={detail.data.manifest.components.actions} page={page} where={where} />
 }
 
-// Used by the task page and the external identity page: lists the actions of all installed plugins on this kind of page. When projectId
-// is given, only plugins enabled in that project are listed.
+// Used by the task page, the Agent config page and the external identity page: lists the actions of all installed plugins on this kind of
+// page. When projectId is given, only plugins enabled in that project are listed.
 export function PagePluginActions({ page, where, projectId, className }: { page: ActionPage; where: Where; projectId?: string; className?: string }) {
   const plugins = usePlugins()
   const project = useProjectPlugins(projectId ?? '')
@@ -101,7 +101,7 @@ export function PagePluginActions({ page, where, projectId, className }: { page:
   const list = (plugins.data?.plugins ?? []).filter((plugin) => (enabled ? enabled.has(plugin.id) : true))
   if (!list.length) return null
   return (
-    <div className={cn('flex flex-wrap items-center gap-2', className)}>
+    <div className={cn('flex flex-wrap items-center gap-2 empty:hidden', className)}>
       {list.map((plugin) => (
         <OnePlugin key={plugin.id} pluginId={plugin.id} page={page} where={where} />
       ))}

@@ -1,6 +1,6 @@
 # @loop-now/plugin-sdk
 
-Loop Now 插件**平台侧**的类型与运行库。Agent 侧是标准的 Pi 扩展，用 Pi 自己的类型（`@earendil-works/pi-coding-agent`）。
+Loop Now 插件**平台侧**的类型与运行库；插件只有平台侧（Agent 侧已于 2026-11-28 移除）。
 
 - `PluginAPI` 等类型：平台侧入口 `register(api)` 拿到的接口；
 - 事件目录 `EVENTS` 与每个事件的字段类型；

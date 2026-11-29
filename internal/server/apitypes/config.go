@@ -1,7 +1,6 @@
 package apitypes
 
 import (
-	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
@@ -123,18 +122,13 @@ type ModelProviderList struct {
 
 // ModelProvider mirrors the ModelProvider schema.
 type ModelProvider struct {
-	ID       string  `json:"id"`
-	Name     *string `json:"name"`
-	Source   string  `json:"source"`
-	Runtime  string  `json:"runtime"`
-	PluginID *string `json:"pluginId"`
-	// PluginDisplayName is the display name of the plugin that registered the provider (verbatim from the manifest, may
-	// be per language); UnavailableReason is only given when the query includes agentId.
-	PluginDisplayName json.RawMessage `json:"pluginDisplayName"`
-	UnavailableReason *string         `json:"unavailableReason"`
-	APIKeyEnvVars     []string        `json:"apiKeyEnvVars"`
-	AuthMethods       []string        `json:"authMethods"`
-	ModelCount        int             `json:"modelCount"`
+	ID            string   `json:"id"`
+	Name          *string  `json:"name"`
+	Source        string   `json:"source"`
+	Runtime       string   `json:"runtime"`
+	APIKeyEnvVars []string `json:"apiKeyEnvVars"`
+	AuthMethods   []string `json:"authMethods"`
+	ModelCount    int      `json:"modelCount"`
 	// Usable says whether the Agent, project or new platform Agent named in the query can run the provider without
 	// entering an account first; null when the query names none.
 	Usable *bool `json:"usable"`

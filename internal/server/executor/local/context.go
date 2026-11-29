@@ -31,7 +31,7 @@ var entryCandidates = []string{"AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "
 // stops from reading CLAUDE.md in the working directory) gets the verbatim text of the Agent's own entry in this section
 // too, using the same candidate names as Pi and taking the first one that exists.
 func (e *Executor) contextPrompt(snap agentconfig.Snapshot, d agentDirs, loginHome string) (string, error) {
-	local := localDirectoriesPrompt(snap) + loginsPrompt(loginHome) + providerLoginPrompt(snap, loginHome)
+	local := localDirectoriesPrompt(snap) + loginsPrompt(loginHome)
 	runtime := agentruntime.ForProvider(snap.Provider)
 	cwd := workDir(snap, d)
 	if cwd != d.workspace && cwd == snap.TaskWorkspace && snap.TaskWorkspaceCopyOf != "" {
@@ -166,20 +166,6 @@ func localDirectoriesPrompt(snap agentconfig.Snapshot) string {
 	b.WriteString("The platform keeps no trash for them, so before deleting or changing anything, make sure it is the right place, and ask a person when unsure. Entry files such as AGENTS.md in these directories are not loaded automatically; read them yourself when needed.\n")
 	b.WriteString(items.String())
 	return b.String()
-}
-
-// providerLoginPrompt explains, when “用本机的登录状态” ("Use local logins") is on and the model provider comes from a
-// plugin whose state follows the account, that the extension's own local login is what is used.
-func providerLoginPrompt(snap agentconfig.Snapshot, home string) string {
-	if home == "" || snap.ProviderState == nil || len(snap.ProviderState.Paths) == 0 {
-		return ""
-	}
-	// A platform Agent logs in to the provider in its own model credential; a project Agent uses a project account.
-	account := "the subscription account configured in the project"
-	if snap.ContextProjectID == nil {
-		account = "the subscription account logged in for this Agent"
-	}
-	return "- Model subscription: your model provider " + snap.Provider + " uses the extension's own login in the user's home directory on this machine, not " + account + ".\n"
 }
 
 // loginsPrompt returns the "Local logins" item (with a trailing newline): when

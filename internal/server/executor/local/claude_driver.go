@@ -115,14 +115,13 @@ func claudeEffort(snap agentconfig.Snapshot) string {
 // refresh: Claude Code has no model cache file written by the platform.
 func (claudeDriver) refresh(agentconfig.Snapshot, agentDirs) error { return nil }
 
-// syncAssets rebuilds the plugin directory the platform gives Claude Code (--plugin-dir: loopctl, the Agent's Skill
-// copies and the granted plugins' Skills) and writes the plugin MCP servers into claude-mcp.json (--mcp-config, the same
-// format as Pi's mcp.json). Claude Code finds the Skills itself, so no directories are returned.
+// syncAssets rebuilds the plugin directory the platform gives Claude Code (--plugin-dir: loopctl and the Agent's Skill
+// copies). Claude Code finds the Skills itself, so no directories are returned.
 func (cd claudeDriver) syncAssets(ctx context.Context, snap agentconfig.Snapshot, d agentDirs) ([]string, error) {
 	if err := cd.e.syncClaudePlugin(ctx, snap, d); err != nil {
 		return nil, err
 	}
-	return nil, writeMCPConfig(d.claudeMCP, snap.Plugins)
+	return nil, removeIfExists(d.claudeMCP)
 }
 
 func (claudeDriver) clearAssets(d agentDirs) error {
@@ -377,9 +376,6 @@ func (cd claudeDriver) start(ctx context.Context, spec startSpec) (started, erro
 		// the regular conversation's memory instead (measured on 2.1.332: flag settings are honoured).
 		b, _ := json.Marshal(map[string]string{"autoMemoryDirectory": memory})
 		args = append(args, "--settings", string(b))
-	}
-	if _, err := os.Stat(d.claudeMCP); err == nil {
-		args = append(args, "--mcp-config", d.claudeMCP)
 	}
 	mode := claudeModes[permissionMode(snap)]
 	if mode == "bypassPermissions" {
@@ -824,14 +820,14 @@ func (o claudeObserver) RateLimit(info map[string]any, inTurn bool) {
 }
 
 // syncClaudePlugin rebuilds the plugin directory the platform gives Claude Code (--plugin-dir): the built-in Skill
-// loopctl, the Agent's Skill copies and the Skills of granted plugins, rebuilt as a whole on every start. Claude Code
+// loopctl and the Agent's Skill copies, rebuilt as a whole on every start. Claude Code
 // shows these Skills with the plugin name as their namespace (such as loop-now:loopctl).
 func (e *Executor) syncClaudePlugin(ctx context.Context, snap agentconfig.Snapshot, d agentDirs) error {
 	return e.writeSkillPlugin(ctx, snap, d.claudePlugin)
 }
 
 // writeSkillPlugin rebuilds plugin as a Claude-style plugin directory (.claude-plugin/plugin.json and skills/) holding
-// the Skills (loopctl, the Agent's Skill copies, the granted plugins' Skills); Claude Code and Grok take it as is.
+// the Skills (loopctl and the Agent's Skill copies); Claude Code and Grok take it as is.
 func (e *Executor) writeSkillPlugin(ctx context.Context, snap agentconfig.Snapshot, plugin string) error {
 	if err := os.RemoveAll(plugin); err != nil {
 		return err
@@ -846,22 +842,10 @@ func (e *Executor) writeSkillPlugin(ctx context.Context, snap agentconfig.Snapsh
 	return e.syncSkillDir(ctx, snap, filepath.Join(plugin, "skills"))
 }
 
-// syncSkillDir writes the Skills into dir: the platform's and the Agent's (syncSkills) and the granted plugins'.
+// syncSkillDir writes the Skills into dir: the platform's and the Agent's (syncSkills).
 func (e *Executor) syncSkillDir(ctx context.Context, snap agentconfig.Snapshot, dir string) error {
-	if _, err := e.syncSkills(ctx, snap, dir); err != nil {
-		return err
-	}
-	for _, src := range snap.Plugins.Skills {
-		target := filepath.Join(dir, filepath.Base(src))
-		if _, err := os.Lstat(target); err == nil {
-			e.snapshotLog(snap).Warn("a plugin Skill has the same name as an existing Skill; skipped", "skill", filepath.Base(src))
-			continue
-		}
-		if err := copyTree(src, target); err != nil {
-			return fmt.Errorf("copy the plugin Skill %s: %w", filepath.Base(src), err)
-		}
-	}
-	return nil
+	_, err := e.syncSkills(ctx, snap, dir)
+	return err
 }
 
 // copyTree copies the regular files and subdirectories in a directory (not following symlinks, skipping special files).

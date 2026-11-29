@@ -105,9 +105,7 @@ func (c *Coordinator) Resolve(ctx context.Context, b modelcredential.Binding) (m
 			if e != nil || value.AuthMethod() != v.AuthMethod {
 				return modelcredential.Credential{}, ErrCredentialUnavailable
 			}
-			// Subscription logins of plugin providers are refreshed by the extension itself in the state directory; the
-			// platform does not refresh them.
-			if value.Kind() == "api_key" || value.Kind() == modelcredential.PluginState || value.ExpiresAt().After(c.Options.Now().Add(c.Options.RefreshSkew)) {
+			if value.Kind() == "api_key" || value.ExpiresAt().After(c.Options.Now().Add(c.Options.RefreshSkew)) {
 				return value, nil
 			}
 			if c.Refresher == nil {

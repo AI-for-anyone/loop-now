@@ -1,12 +1,10 @@
 import type { Schemas } from '@/api/client'
 import { formatClock } from './format'
 
-// Plugins (second version): the plugin market, confirmation before installing, plugin
-// details, the project Plugins page and the plugins section of the Agent config page.
+// Plugins (platform-only): the plugin market, confirmation before installing, plugin details, and the project Plugins page.
 export const plugins = {
   title: '插件市场',
   eyebrow: '全局',
-  agentTitle: '插件权限',
   loading: '正在读取插件…',
   empty: '还没有安装插件。从右上角的“安装插件”开始。',
   details: '详情',
@@ -36,14 +34,9 @@ export const plugins = {
     host_stopped: '宿主已停止',
   } satisfies Record<Schemas['PluginStatus'], string>,
   enabledProjects: (count: number) => `${count} 个项目启用`,
-  grantedAgents: (count: number) => `${count} 个 Agent 已授权`,
-  noAgentHalf: '不需要 Agent 授权',
   chips: {
     platform: '平台侧',
-    agent: 'Agent 侧',
-    mcp: (count: number) => `MCP 服务器 ${count}`,
-    skills: (count: number) => `Skill ${count}`,
-    bin: (count: number) => `CLI ${count}`,
+    noPlatform: '无平台侧（不生效）',
     events: (count: number) => `订阅 ${count} 个事件`,
     permissions: (count: number) => `权限 ${count} 项`,
     channel: (label: string) => `渠道：${label}`,
@@ -96,7 +89,7 @@ export const plugins = {
     restart: '重新启动宿主',
     restarting: '正在重启…',
     killSwitch: '全部停用',
-    killSwitchHint: '停止宿主，新启动的 Agent 不再挂载插件；已经在跑的不受影响',
+    killSwitchHint: '停止插件宿主，所有插件的平台侧暂停工作',
   },
   builtinTitle: '随平台发布的官方插件',
   tabs: { installed: (count: number | null) => (count === null ? '已安装' : `已安装 ${count}`), installedLabel: '已安装', discover: '发现', official: '官方市场', other: '其他市场' },
@@ -161,24 +154,14 @@ export const plugins = {
     unverifiedTitle: (from: string) => `${from}，不在任何市场里，没人审核过。`,
     unverifiedBody: '插件和 Agent 一样以你的系统用户运行，装之前看一眼它的代码。',
     platformHalf: '平台侧',
-    agentHalf: 'Agent 侧',
+    ignoredAgentSide: '已忽略的 Agent 侧',
+    ignoredAgentSideHint: '已忽略：插件不再给 Agent 提供扩展、Skills、MCP 服务器或 CLI',
     none: '无',
     noPlatform: '不在平台上运行任何代码',
-    noAgent: '不会往 Agent 的 Pi 里装任何东西',
     platformCode: '平台代码',
     platformCodeHint: '在共享的插件宿主里运行',
-    extensions: (count: number) => `Pi 扩展 ${count} 个文件`,
-    extensionsHint: '授权的 Agent 启动时加载',
-    // Preview before installing or updating: the model providers an extension
-    // registers are read only after confirmation (reading them runs plugin code).
-    extensionsPreviewHint: { install: '授权的 Agent 启动时加载，安装后读取它注册的模型提供方', update: '授权的 Agent 启动时加载，更新后重新读取它注册的模型提供方' },
-    // 409 name_conflict: the plugin id is already installed, or a model provider
-    // it registers has the same id as one from another installed plugin.
-    nameConflict: { install: '没有安装：这个插件 id 已经装过，或者它注册的模型提供方与另一个已安装插件的同 id', update: '没有更新：它注册的模型提供方与另一个已安装插件的同 id' },
-    skills: 'Skill',
-    mcp: 'MCP 服务器',
-    bin: 'CLI 目录',
-    binHint: '加入授权 Agent 的 PATH',
+    // 409 name_conflict: a plugin with this id is already installed.
+    nameConflict: '没有安装：这个插件 id 已经装过',
     channels: '渠道',
     manageIdentities: '可代管外部身份',
     manageIdentitiesHint: '把发给外部身份的消息推出去，再把回复以这个身份送回',
@@ -272,28 +255,6 @@ export const plugins = {
   },
   // Links to the repository's web page when the source is a git repository.
   repository: '仓库',
-  // In plugin details, the model providers registered by Pi extensions (read
-  // at install or update). Names and errors are the extension's original text.
-  providers: {
-    title: '模型提供方',
-    hint: '安装或更新时从 Pi 扩展读出',
-    none: '没有读出模型提供方。',
-    failed: (reason: string) => `读取失败：${reason}`,
-    oauth: 'OAuth 登录',
-    inCatalog: '已进模型目录',
-    overridesBuiltin: '与 Pi 内置提供方同 id：只覆盖它的设置，不进模型目录',
-    noOAuth: '没有注册 OAuth 登录，不进模型目录',
-    notInCatalog: '没有进模型目录（例如与 models.json 里的提供方同 id）',
-    error: (reason: string) => `注册出错：${reason}`,
-    models: (count: number) => `${count} 个模型`,
-    extension: (path: string) => `来自 ${path}`,
-    loadErrors: '加载失败的扩展',
-    // Which paths under HOME the plugin declares to be saved with the account (the extension's
-    // login and state; this covers both project accounts and platform Agents' own logins). If the
-    // login lands in a directory the plugin didn't declare, it may not be saved with the account.
-    statePaths: '登录状态随项目账号和平台 Agent 的登录保存：',
-    noStatePaths: '没有声明登录状态路径，登录可能不随账号保存',
-  },
   // Plugin details.
   detail: {
     crumb: '插件市场',
@@ -304,6 +265,8 @@ export const plugins = {
     contains: '它包含什么',
     containsHint: '安装前看过的清单，原样留在这里',
     capabilities: '能力与安全',
+    noPlatform: '这个插件没有平台侧，不会生效，可以直接卸载。',
+    ignoredAgentSide: (fields: string) => `已忽略 Agent 侧声明（${fields}）：插件不再给 Agent 提供扩展、Skills、MCP 服务器或 CLI。`,
     inspectManifest: '查看完整清单与权限',
     configure: '配置',
     projectSettings: '项目级覆盖与账号',
@@ -335,11 +298,8 @@ export const plugins = {
     current: '当前',
     versionsLine: (versions: { version: string; current: boolean }[]) => `已装版本：${versions.map((v) => `v${v.version}${v.current ? '（当前）' : ''}`).join('、')}`,
     uninstallTitle: (name: string) => `卸载 ${name}？`,
-    uninstallBody: '会删除它的配置、项目启用、Agent 授权、账号、状态、事件投递与令牌。已经启动的 Agent 继续用已加载的部分，直到下次启动。',
+    uninstallBody: '会删除它的配置、项目启用、账号、状态、事件投递与令牌。',
     deleteData: (dir: string) => `同时删除数据目录 ${dir}`,
-    // Extra note when the plugin registers model providers: the subscription accounts in projects and the
-    // platform Agents' own logins are kept by default, and deleted along with the data when deleting data.
-    deleteDataProviders: '它注册的模型提供方在各项目里的订阅账号和平台 Agent 自己的登录默认保留，重新安装后恢复；勾选后一并删除（被未结束任务用着的账号保留到任务结束）。',
     uninstalling: '正在卸载…',
     checking: '正在检查…',
   },
@@ -368,7 +328,7 @@ export const plugins = {
     save: '保存',
     cancel: '取消',
     removeTitle: (name: string) => `删除账号 ${name}？`,
-    removeBody: '授权里用到它的 Agent 会失去这个账号，下次启动 Pi 生效。',
+    removeBody: '删除后这个插件将不再能使用这个账号。',
     byProject: '账号按项目配置，在项目的插件页里添加和修改。',
     notEnabledProjects: '还没有项目启用这个插件。',
     single: '只能有一个',
@@ -404,7 +364,7 @@ export const plugins = {
   // Project Plugins page.
   project: {
     title: '插件',
-    intro: (name: string) => `这里决定哪些插件在 ${name} 里工作。没装的插件去插件市场装。给某个 Agent 用的工具，在那个 Agent 的配置里授权。`,
+    intro: (name: string) => `这里决定哪些插件在 ${name} 里工作。没装的插件去插件市场装。`,
     market: '插件市场',
     empty: '还没有安装插件。',
     enabled: '已启用',
@@ -419,7 +379,7 @@ export const plugins = {
     lastEvent: '上次事件',
     noEvents: '还没有事件',
     stateTitle: '状态',
-    agentOnly: '只有 Agent 侧。启用后去 Agent 配置里授权。',
+    noPlatform: '没有平台侧，这个插件不会生效，可以在插件市场里卸载。',
     pluginError: '插件出错',
     hostStopped: '宿主已停止',
     keepsEnabled: '项目里的启用状态保留，插件恢复后自动继续。',
@@ -430,52 +390,12 @@ export const plugins = {
     collapse: '收起',
     enableToConfigure: '启用此插件后可填写项目级覆盖与账号。',
   },
-  // Plugins section of the Agent config page.
-  agent: {
-    // Agent on a runtime that loads plugins' Pi extensions (Pi): named, since that is what starts.
-    intro: (runtime: string) => `授权后下次启动 ${runtime} 生效，不打断当前回合。`,
-    // Agent on a runtime that doesn't load Pi extensions (Claude Code): there is no Pi to name.
-    introNoExtensions: '授权后下次启动生效，不打断当前回合。',
-    // Same Agent: the plugin's Agent side has only Pi extensions (no skills, MCP servers or command directories).
-    piOnly: (runtime: string) => `Agent 侧只有 Pi 扩展，对 ${runtime} 不起作用`,
-    empty: '还没有安装插件。',
-    granted: '已授权',
-    notGranted: '未授权',
-    notEnabled: '项目未启用',
-    notEnabledGroup: (count: number) => `项目未启用（${count}）`,
-    notEnabledHint: '这个插件还没在项目里启用，启用后才能授权。',
-    projectPlugins: '去项目插件页启用',
-    grant: (name: string) => `授权 ${name}`,
-    accounts: (label: string) => `账号 · ${label}`,
-    accountNames: (names: string) => `账号：${names}`,
-    noAccounts: '项目里还没有这种账号',
-    save: '保存',
-    cancel: '取消',
-    saved: '已保存',
-    discardTitle: '放弃未保存的授权修改？',
-    discardBody: (name: string) => `“${name}”的授权修改还没有保存，收起后会丢失。`,
-    discard: '放弃修改',
-    keepEditing: '继续编辑',
-  },
-  // Plugin-related rows in the conversation: replies to / commands, notifications
-  // and status from Agent-side extensions, and senders coming from plugin channels.
+  // Plugin-related rows in the conversation: replies to / commands and senders coming from plugin channels.
   chat: {
     command: (plugin: string) => `插件 ${plugin} 处理了这条命令`,
     noReply: '没有回复',
     sender: (name: string) => `插件 · ${name}`,
     uninstalled: '已卸载',
-    // Extension requests in the run log (Pi's extension_ui_request).
-    ui: {
-      notify: '扩展通知',
-      setStatus: '扩展状态',
-      dialog: '扩展请求对话',
-      cleared: '已清除',
-      // Outcome of a dialog-type request: answered as a question in the conversation, answered with cancel right
-      // away (task turns, too many options, editor), or no answer came in time (it expired or the turn ended first).
-      answered: { answered: '已回答', cancelled: '已取消：这种对话不能转成问题，已按取消回应', expired: '已过期：到期前没有回答，或这一轮先结束了' },
-      viewQuestion: '查看问题',
-      level: { info: '提示', warning: '警告', error: '错误' },
-    },
   },
   // Forms generated from a JSON Schema.
   form: {

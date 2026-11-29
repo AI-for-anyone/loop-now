@@ -29,8 +29,6 @@ export interface TimelineStep {
   // Sub-item: CLI install and config sync belong under “准备运行环境” (Preparing the environment), model calls come after
   // “开始回复” (Started replying); shown indented.
   sub: boolean
-  // The question an extension's dialog request was turned into (an Inbox message in the conversation); when present, you can jump to it.
-  questionId?: string | null
 }
 
 const ms = (from: string, to: string) => Date.parse(to) - Date.parse(from)
@@ -364,24 +362,6 @@ export function buildSteps(run: Pick<Run, 'queuedAt' | 'whenBusy'> | null, entri
             : step(entry, index, { label: t.timeline.step.abort_requested, field: t.timeline.field.abort, tone: 'hot' }),
         )
         break
-      // Requests from an Agent-side extension via ctx.ui: notifications and statuses are a faint step, warnings and errors are
-      // colored; dialog-type requests state their outcome (answered, cancelled, expired),
-      // and those turned into a question can jump to that question in the conversation.
-      case 'extension_ui': {
-        const ui = t.plugins.chat.ui
-        const dialog = entry.method !== 'notify' && entry.method !== 'setStatus'
-        steps.push(
-          step(entry, index, {
-            label: entry.method === 'notify' ? ui.notify : entry.method === 'setStatus' ? ui.setStatus : ui.dialog,
-            field: entry.method === 'setStatus' ? entry.statusKey : entry.level ? ui.level[entry.level] : dialog ? entry.method : null,
-            detail: entry.method === 'setStatus' && !entry.message ? ui.cleared : entry.message,
-            lines: dialog && entry.answered ? [ui.answered[entry.answered]] : [],
-            questionId: entry.questionId,
-            tone: entry.level === 'error' ? 'fail' : entry.level === 'warning' ? 'warn' : 'neutral',
-          }),
-        )
-        break
-      }
       case 'session_missing':
         steps.push(
           step(entry, index, {

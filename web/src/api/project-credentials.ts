@@ -50,8 +50,7 @@ export async function putSelection(agentId: string, body: Schemas['CredentialSel
 export function useCredentialImpact(projectId: string, purpose: Schemas['ProjectCredentialPurpose'], slot: string, accountId?: string, enabled = true) {
   return useQuery({ queryKey: [...credentialKeys.project(projectId), 'impact', purpose, slot, accountId ?? null], queryFn: ({ signal }) => call(api.GET('/projects/{projectId}/credential-account-impact', { params: { path: { projectId }, query: purpose === 'model' ? { purpose, provider: slot, accountId } : { purpose, cli: slot, accountId } }, signal })), enabled: enabled && !!slot, staleTime: 0 })
 }
-// All logins in progress in the project (Codex and plugin providers), each with its provider; matching compares both provider and
-// targetAccountId.
+// All Codex logins in progress in the project, each with its provider; matching compares both provider and targetAccountId.
 export function useProjectLogins(projectId: string, enabled = true) {
   return useQuery({ queryKey: credentialKeys.operations(projectId), queryFn: ({ signal }) => call(api.GET('/projects/{projectId}/model-auth/operations', { params: { path: { projectId } }, signal })), enabled, gcTime: 0, retry: false, refetchOnMount: 'always', refetchOnWindowFocus: 'always', refetchIntervalInBackground: true, refetchInterval: query => focusManager.isFocused() || query.state.data?.operations.some(projectLoginActive) ? 1500 : false })
 }
@@ -61,11 +60,6 @@ export function startProjectLogin(projectId: string, body: Schemas['ProjectModel
 }
 export function readProjectLogin(projectId: string, operationId: string, signal?: AbortSignal) {
   return call(api.GET('/projects/{projectId}/model-auth/operations/{operationId}', { params: { path: { projectId, operationId } }, signal }))
-}
-// Answer a question asked partway through a login: the answer is treated as a secret and sent directly, without the mutation cache and
-// without logging.
-export function answerProjectLogin(projectId: string, operationId: string, body: Schemas['ProjectModelLoginInput']) {
-  return call(api.POST('/projects/{projectId}/model-auth/operations/{operationId}/input', { params: { path: { projectId, operationId } }, body }))
 }
 export function cancelProjectLogin(projectId: string, operationId: string) {
   return call(api.POST('/projects/{projectId}/model-auth/operations/{operationId}/cancel', { params: { path: { projectId, operationId } } }))

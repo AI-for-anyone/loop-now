@@ -17,7 +17,6 @@ import { overviewPath, projectSettingsPath } from '@/lib/scope'
 import { cn } from '@/lib/utils'
 import { AccountsManager } from './Accounts'
 import { DeliveriesList } from './Activity'
-import { hasAgentHalf } from './manifest'
 import { IdVersion, InstalledSourceBadge, Quiet, StatusDot, surfaceListClass } from './parts'
 import { pluginPath } from './paths'
 import { PluginActionButtons } from './PluginActions'
@@ -76,7 +75,6 @@ function ProjectPluginExpandedBody({
 }) {
   const detail = usePlugin(item.pluginId)
   const manifest = detail.data?.manifest
-  const agentHalf = manifest ? hasAgentHalf(manifest) : false
   const platformHalf = manifest?.components.platform ?? false
   const hasProjectFields = manifest ? fieldsOf(manifest.configSchema, 'project').length > 0 : false
   const displayName = localizedText(item.displayName)
@@ -86,20 +84,12 @@ function ProjectPluginExpandedBody({
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         {detail.data && <InstalledSourceBadge plugin={detail.data.plugin} />}
         <IdVersion id={item.pluginId} version={item.version} />
-        {manifest && (
-          <span className="text-[12px] text-ink-500">
-            {agentHalf && !platformHalf ? text.agentOnly : agentHalf ? null : t.plugins.noAgentHalf}
-          </span>
-        )}
       </div>
       <ErrorAlert error={detail.error} />
       {detail.isPending && <Quiet>{t.common.loading}</Quiet>}
-      {manifest && !item.enabled && (
-        <p className="text-[13px] text-ink-500">
-          {agentHalf && !platformHalf ? text.agentOnly : text.enableToConfigure}
-        </p>
-      )}
-      {item.enabled && manifest && (
+      {manifest && !platformHalf && <p className="text-[13px] text-ink-500">{text.noPlatform}</p>}
+      {manifest && platformHalf && !item.enabled && <p className="text-[13px] text-ink-500">{text.enableToConfigure}</p>}
+      {item.enabled && manifest && platformHalf && (
         <>
           <PluginActionButtons
             plugin={{ id: item.pluginId, displayName }}
@@ -134,7 +124,7 @@ function ProjectPluginExpandedBody({
                   · {text.keepsEnabled}
                 </p>
               )}
-              {platformHalf ? <DeliveriesList pluginId={item.pluginId} projectId={project.id} compact={3} /> : <Quiet>{text.agentOnly}</Quiet>}
+              <DeliveriesList pluginId={item.pluginId} projectId={project.id} compact={3} />
             </div>
           </div>
         </>

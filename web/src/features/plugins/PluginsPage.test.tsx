@@ -7,9 +7,9 @@ import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
 import { baseHandlers, currentSidebarLinks } from '@/test/shell'
 
-const playwright = makeDetail(
-  makePlugin({ id: 'playwright', displayName: 'Dedicated browser', version: '2.0.0', hasPlatform: false, enabledProjects: 1, grantedAgents: 2 }),
-  makeManifest({ id: 'playwright', displayName: 'Dedicated browser', version: '2.0.0', events: [], permissions: [], configSchema: {} as never, components: makeComponents({ platform: false, agentExtensions: 1, mcpServers: ['browser'], skills: ['skills/browse'] }) }),
+const legacy = makeDetail(
+  makePlugin({ id: 'legacy-browser', displayName: 'Old browser plugin', version: '2.0.0', hasPlatform: false, enabledProjects: 1 }),
+  makeManifest({ id: 'legacy-browser', displayName: 'Old browser plugin', version: '2.0.0', events: [], permissions: [], configSchema: {} as never, components: makeComponents({ platform: false }), ignoredAgentSide: ['pi.extensions', 'loopNow.mcpServers'] }),
 )
 const lark = makeDetail(
   makePlugin({ id: 'lark-notify', displayName: 'Lark notifications', version: '0.3.1', source: makeResolvedSource({ kind: 'git', location: 'https://github.com/foo/lark' }), status: 'error', lastError: 'Subscribed to run.ended, which the manifest does not declare.' }),
@@ -17,26 +17,26 @@ const lark = makeDetail(
 )
 
 function renderMarket(initial: Parameters<typeof fakePlugins>[0] = {}, path = '/plugins') {
-  const fake = fakePlugins({ details: [makeDetail(makePlugin({ enabledProjects: 3 })), playwright, lark], ...initial })
+  const fake = fakePlugins({ details: [makeDetail(makePlugin({ enabledProjects: 3 })), legacy, lark], ...initial })
   server.use(...fake.handlers, ...baseHandlers())
   return { ...renderRoutes(routes, path), fake }
 }
 
 describe('Plugin market', () => {
-  it('the sidebar marks "Plugin market" as current; installed plugins list source, concise side/project/Agent summaries and status without N+1 detail fetches', async () => {
-    const { fake } = renderMarket({ host: makeHost({ loaded: ['webhook', 'playwright'], today: { delivered: 412, failed: 1 } }) })
+  it('the sidebar marks "Plugin market" as current; installed plugins list source, platform summary, inactive legacy note and status without N+1 detail fetches', async () => {
+    const { fake } = renderMarket({ host: makeHost({ loaded: ['webhook'], today: { delivered: 412, failed: 1 } }) })
     const webhook = (await screen.findByRole('link', { name: 'Webhook notifications' })).closest('li')!
     expect(currentSidebarLinks().map((link) => link.textContent)).toEqual(['Plugin market'])
     expect(webhook).toHaveTextContent('webhook · v1.2.0Official')
     expect(webhook).toHaveTextContent('Platform side')
     expect(webhook).toHaveTextContent('Enabled in 3 projects')
-    expect(webhook).toHaveTextContent('No Agent grant needed')
+    expect(webhook).not.toHaveTextContent(/Agent grant/)
     expect(within(webhook).getByText('Running')).toBeInTheDocument()
 
-    const browser = screen.getByRole('link', { name: 'Dedicated browser' }).closest('li')!
-    expect(browser).toHaveTextContent('Agent side')
-    expect(browser).toHaveTextContent('Enabled in 1 project')
-    expect(browser).toHaveTextContent('Granted to 2 Agents')
+    const oldPlugin = screen.getByRole('link', { name: 'Old browser plugin' }).closest('li')!
+    expect(oldPlugin).toHaveTextContent('No platform side (inactive)')
+    expect(oldPlugin).toHaveTextContent('This plugin has no platform side, does nothing, and can be uninstalled.')
+    expect(oldPlugin).not.toHaveTextContent(/Granted to/)
 
     const failing = screen.getByRole('link', { name: 'Lark notifications' }).closest('li')!
     expect(failing).toHaveTextContent('git · unreviewed')
@@ -45,7 +45,7 @@ describe('Plugin market', () => {
 
     const host = screen.getByRole('region', { name: 'Plugin host' })
     expect(host).toHaveTextContent('Host running')
-    expect(host).toHaveTextContent('2 plugins loaded')
+    expect(host).toHaveTextContent('1 plugin loaded')
 
     // Zero N+1 GET /plugins/:pluginId fetches while rendering the Installed list.
     expect(fake.requests.filter((r) => /^\/plugins\/[^/]+$/.test(r.path))).toEqual([])

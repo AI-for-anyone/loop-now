@@ -367,9 +367,17 @@ type RunCommand struct {
 	Name    string `json:"name"`
 	Handled bool   `json:"handled"`
 	// Notices are, when handled, the messages an extension emitted with ctx.ui.notify while the command ran (the
-	// command's output), in order; Truncated means they were cut off after exceeding the limit.
-	Notices   []executor.CommandNotice `json:"notices"`
-	Truncated bool                     `json:"truncated"`
+	// command's output), in order; Truncated means they were cut off after exceeding the limit. Only runs from before
+	// 2026-11-28, when plugins still loaded extensions into Pi, have any.
+	Notices   []CommandNotice `json:"notices"`
+	Truncated bool            `json:"truncated"`
+}
+
+// CommandNotice is one notification an extension gave while a Pi command ran (the extension's original text, plain
+// text, with newlines and spaces preserved).
+type CommandNotice struct {
+	Level   string `json:"level"` // info / warning / error
+	Message string `json:"message"`
 }
 
 // FromRun converts a run record into the API structure.
@@ -385,10 +393,10 @@ func FromRun(r store.Run) Run {
 		out.Model = &ModelRef{Provider: r.Model.Provider, ModelID: r.Model.Model}
 	}
 	if r.PiCommand != nil {
-		out.PiCommand = &RunCommand{Name: *r.PiCommand, Handled: r.PiCommandHandled, Notices: []executor.CommandNotice{}}
+		out.PiCommand = &RunCommand{Name: *r.PiCommand, Handled: r.PiCommandHandled, Notices: []CommandNotice{}}
 		var saved struct {
-			Notices   []executor.CommandNotice `json:"notices"`
-			Truncated bool                     `json:"truncated"`
+			Notices   []CommandNotice `json:"notices"`
+			Truncated bool            `json:"truncated"`
 		}
 		if len(r.PiCommandNotices) > 0 && json.Unmarshal(r.PiCommandNotices, &saved) == nil && saved.Notices != nil {
 			out.PiCommand.Notices, out.PiCommand.Truncated = saved.Notices, saved.Truncated

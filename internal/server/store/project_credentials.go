@@ -26,9 +26,6 @@ type ProjectCredentialRecord struct {
 	TemplateSource string
 }
 type ProjectCredentialWrite struct {
-	// When VersionID is not nil it is used as the ID of the new version (a plugin provider's state directory is named
-	// after it, so it must be fixed before login).
-	VersionID      uuid.UUID
 	AuthMethod     string
 	AccountLabel   *string
 	GitHubIdentity *cm.GitHubIdentity
@@ -233,10 +230,7 @@ func insertProjectCredentialVersion(ctx context.Context, tx *db.Tx, account cm.A
 	if larkOAuth && (w.LarkIdentity == nil || !w.LarkIdentity.Valid() || w.AccountLabel == nil || *w.AccountLabel != w.LarkIdentity.OpenID) || !larkOAuth && w.LarkIdentity != nil {
 		return uuid.Nil, apperr.Invalid("identity", "The Lark identity does not match the credential purpose.")
 	}
-	id := w.VersionID
-	if id == uuid.Nil {
-		id = uuid.Must(uuid.NewV7())
-	}
+	id := uuid.Must(uuid.NewV7())
 	var err error
 	if account.Purpose == PurposeModel {
 		_, err = tx.Exec(ctx, `INSERT INTO model_auth_versions(id,project_account_id,provider,auth_method,account_label,secret)VALUES($1,$2,$3,$4,$5,$6)`, id, account.ID, *account.Provider, w.AuthMethod, w.AccountLabel, w.Secret)
@@ -777,33 +771,6 @@ func (s *Store) RequirePrivateAgentCredentials(ctx context.Context, id uuid.UUID
 	return nil
 }
 
-// ProviderStateVersionsInUse returns the versions whose plugin-provider state directories must be kept
-// (plugins/SPEC.md §13): the current model version of every live account, the current model version of every live
-// Agent (a platform Agent's own login), and the model versions bound by unfinished task snapshots. The sweeper may
-// remove the other directories (the executor adds the ones a running Pi uses).
-func (s *Store) ProviderStateVersionsInUse(ctx context.Context) (map[uuid.UUID]bool, error) {
-	rows, err := s.Pool.Query(ctx, `SELECT current_model_version_id FROM project_credential_accounts WHERE deleted_at IS NULL AND current_model_version_id IS NOT NULL
-		UNION SELECT m.version_id FROM agent_model_auth m JOIN agents a ON a.id=m.agent_id WHERE a.deleted_at IS NULL AND m.version_id IS NOT NULL
-		UNION SELECT json_extract(CAST(i.snapshot AS TEXT), '$.credentials.modelAuth.versionId') FROM task_instances i JOIN task_records r ON r.id=i.task_id
-			WHERE r.ended_at IS NULL AND json_extract(CAST(i.snapshot AS TEXT), '$.credentials.modelAuth.versionId') IS NOT NULL`)
-	if err != nil {
-		return nil, err
-	}
-	out := map[uuid.UUID]bool{}
-	for rows.Next() {
-		var raw string
-		if err := rows.Scan(&raw); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		if id, err := uuid.Parse(raw); err == nil {
-			out[id] = true
-		}
-	}
-	rows.Close()
-	return out, rows.Err()
-}
-
 // ProviderAccount identifies one project model account.
 type ProviderAccount struct {
 	ProjectID uuid.UUID
@@ -811,13 +778,12 @@ type ProviderAccount struct {
 	Revision  int64
 }
 
-// ModelAccountsOf returns the non-deleted project accounts of these model providers (used when uninstalling a plugin
-// and deleting its data).
-func (s *Store) ModelAccountsOf(ctx context.Context, providers []string) ([]ProviderAccount, error) {
-	if len(providers) == 0 {
-		return nil, nil
-	}
-	rows, err := s.Pool.Query(ctx, `SELECT project_id,id,revision FROM project_credential_accounts WHERE purpose='model' AND deleted_at IS NULL AND provider IN (SELECT value FROM json_each($1)) ORDER BY project_id,id`, providers)
+// PluginStateAccounts returns the live project model accounts whose current version is a plugin provider
+// subscription (a plugin_state credential); plugins no longer register model providers since 2026-11-28, so these
+// accounts are deleted at startup.
+func (s *Store) PluginStateAccounts(ctx context.Context) ([]ProviderAccount, error) {
+	rows, err := s.Pool.Query(ctx, `SELECT a.project_id,a.id,a.revision FROM project_credential_accounts a JOIN model_auth_versions v ON v.id=a.current_model_version_id
+		WHERE a.purpose='model' AND a.deleted_at IS NULL AND `+pluginStateSecret+` ORDER BY a.project_id,a.id`)
 	if err != nil {
 		return nil, err
 	}

@@ -535,7 +535,7 @@ type RunEnd struct {
 	PiCommand        string
 	PiCommandHandled bool
 	// PiCommandNotices holds the notices an extension gave when Pi handled a command directly (a JSON object); nothing
-	// is recorded when it is empty.
+	// is recorded when it is empty. Only runs before 2026-11-28 have them: no extension loaded since gives notices.
 	PiCommandNotices []byte
 	// Compaction is the result of a manual compaction (Outcome and so on), merged into the instructions recorded when
 	// the run started; nil when it is not a manual compaction or has no result.
