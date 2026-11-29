@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react'
 import { t } from '@/i18n'
 import { copyText } from '@/lib/clipboard'
+import { useCopiedFlag } from '@/lib/use-copied-flag'
 import { useTheme } from '@/theme/store'
 import { renderMermaid } from './mermaid-renderer'
 
 export function MermaidBlock({ source, pending }: { source: string; pending: boolean }) {
   const { skin, resolvedTheme } = useTheme()
   const [result, setResult] = useState<{ source: string; svg?: string; failed?: boolean } | null>(null)
-  const [copied, setCopied] = useState(false)
+  const [copied, flashCopied] = useCopiedFlag()
   useEffect(() => {
     if (pending) return
     let active = true
@@ -25,8 +26,7 @@ export function MermaidBlock({ source, pending }: { source: string; pending: boo
   const copy = async () => {
     const ok = await copyText(source)
     if (!ok) return
-    setCopied(true)
-    setTimeout(() => setCopied(false), 1500)
+    flashCopied()
   }
   return <section className="min-w-0 overflow-hidden rounded-card border border-code-border bg-code-bg" aria-label={t.chat.mermaid.diagram}>
     <div className="flex items-center justify-between gap-3 border-b border-code-border px-4 py-2">

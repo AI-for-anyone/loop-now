@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { desktopCli, type DesktopCliBridge, type DesktopCliStatus } from '@/features/desktop/desktop'
 import { t } from '@/i18n'
+import { useCopiedFlag } from '@/lib/use-copied-flag'
 
 const statusTone = (state: DesktopCliStatus['state']) =>
   state === 'installed' ? 'success' : state === 'other' ? 'warning' : 'neutral'
@@ -185,7 +186,7 @@ function DesktopCliRow({ bridge }: { bridge: DesktopCliBridge }) {
 function BrowserCliRow({ version }: { version: string | null }) {
   const c = t.settings.cli
   const labelId = useId()
-  const [copied, setCopied] = useState(false)
+  const [copied, flashCopied] = useCopiedFlag()
   const displayVersion = version ?? '<version>'
   const command = c.browserCommand(displayVersion)
 
@@ -195,8 +196,7 @@ function BrowserCliRow({ version }: { version: string | null }) {
     } catch {
       return
     }
-    setCopied(true)
-    setTimeout(() => setCopied(false), 1500)
+    flashCopied()
   }
 
   return (

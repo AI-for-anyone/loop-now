@@ -1,6 +1,6 @@
-import { useState } from 'react'
 import { CheckIcon, CopyIcon } from 'lucide-react'
 import { t } from '@/i18n'
+import { useCopiedFlag } from '@/lib/use-copied-flag'
 
 // The Agent's Inbox address: for an Agent in a project it is the full address (org name/project name/Agent name); for a
 // platform Agent it is just the name. The address sits in a dashed box, with a small button on the right inside the box that
@@ -8,7 +8,7 @@ import { t } from '@/i18n'
 // When the name doesn't meet the naming rules the server gives no address, and this explains why: rename the Agent first
 // to get an address; until then, use the internal ID to send it Inbox messages.
 export function AgentAddress({ address, showSrLabel = true }: { address: string | null; showSrLabel?: boolean }) {
-  const [copied, setCopied] = useState(false)
+  const [copied, flashCopied] = useCopiedFlag()
   const copy = async () => {
     if (!address) return
     try {
@@ -17,8 +17,7 @@ export function AgentAddress({ address, showSrLabel = true }: { address: string 
       // If the browser doesn't allow writing to the clipboard, leave things as they are; the person can still select and copy by hand.
       return
     }
-    setCopied(true)
-    setTimeout(() => setCopied(false), 1500)
+    flashCopied()
   }
 
   if (!address) return <p className="max-w-[560px] text-[12.5px] leading-snug font-medium text-ink-700">{t.agents.address.missing}</p>

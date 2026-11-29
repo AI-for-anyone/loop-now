@@ -11,6 +11,7 @@ import { reserveAuthorizationWindow } from '@/features/agent-config/authorizatio
 import { hostOf, pluginAuthorizationUrl, projectAuthorizationUrl } from './project-authorization'
 import { providerName } from './provider-catalog'
 import { t } from '@/i18n'
+import { useCopiedFlag } from '@/lib/use-copied-flag'
 import { useProjectCredentialsAvailable } from './project-availability'
 import { useDirtyForm } from '@/features/prompts/draft-navigation'
 const loginErrors: Readonly<Record<string, string>> = t.config.modelLogin.errors
@@ -137,10 +138,10 @@ export function ProjectLogin({ projectId, provider, account }: { projectId: stri
 // Also used when a platform Agent's own model credential logs in to a plugin provider.
 export function DeviceCode({ code, href }: { code: Schemas['ProjectModelLoginDeviceCode']; href?: string }) {
   const labelId = useId()
-  const [copied, setCopied] = useState(false)
+  const [copied, flashCopied] = useCopiedFlag()
   const copyCode = async () => {
     try { await navigator.clipboard.writeText(code.userCode) } catch { return }
-    setCopied(true); setTimeout(() => setCopied(false), 1500)
+    flashCopied()
   }
   return <div className="grid min-w-0 gap-2 rounded-input border border-hairline bg-surface-subtle p-3 text-[13px]">
     <span id={labelId} className="font-semibold">{copy.device.code}</span>
