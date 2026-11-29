@@ -56,7 +56,10 @@ The app is not notarized yet: on first launch open **System Settings › Privacy
 Already using Claude Code, Codex or another coding agent? Paste this into it and let it do the install:
 
 ```text
-Read https://github.com/AI-for-anyone/loop-now/blob/main/docs/install.md and follow the instructions to install Loop Now on this computer. Ask me before replacing anything or using sudo, and tell me what to click when macOS asks.
+Read https://github.com/AI-for-anyone/loop-now/blob/main/docs/install.md
+and follow the instructions to install Loop Now on this computer.
+Ask me before replacing anything or using sudo,
+and tell me what to click when macOS asks.
 ```
 
 The agent picks the desktop app or the server bundle for your computer, checks the download against `SHA256SUMS`, starts it
@@ -65,10 +68,13 @@ and tells you the console address. [docs/install.md](docs/install.md) is written
 ### Run the server bundle (macOS or Linux)
 
 ```sh
-V=0.3.7; PLATFORM=linux-amd64      # darwin-arm64, darwin-amd64, linux-amd64, linux-arm64
-curl -fLO https://github.com/AI-for-anyone/loop-now/releases/download/v$V/loop-now-$V-$PLATFORM.tar.gz
+# PLATFORM: darwin-arm64, darwin-amd64, linux-amd64 or linux-arm64
+V=0.3.7; PLATFORM=linux-amd64
+BASE=https://github.com/AI-for-anyone/loop-now/releases/download
+curl -fLO "$BASE/v$V/loop-now-$V-$PLATFORM.tar.gz"
 tar -xzf loop-now-$V-$PLATFORM.tar.gz && cd loop-now-$V-$PLATFORM
-LOOP_NOW_WORK_ROOT=/var/lib/loop-now ./loop-server     # then open http://127.0.0.1:8780/
+LOOP_NOW_WORK_ROOT=/var/lib/loop-now ./loop-server
+# then open http://127.0.0.1:8780/
 ```
 
 The bundle carries its own Node and Pi; the machine needs only Git. Details: [Setup](#docs).
@@ -214,11 +220,13 @@ Each release has `loop-now-<version>-<platform>.tar.gz` for `darwin-arm64`, `dar
 with `loop-server` (console built in), `loopctl`, the plugin host, the official plugins, Node 24.21 and Pi 1.4.0.
 
 ```sh
-shasum -a 256 -c --ignore-missing SHA256SUMS     # Linux: sha256sum -c --ignore-missing SHA256SUMS
-tar -xzf loop-now-<version>-<platform>.tar.gz    # use tar; Finder quarantines the files on macOS
+# check the download (Linux: sha256sum -c --ignore-missing SHA256SUMS)
+shasum -a 256 -c --ignore-missing SHA256SUMS
+# unpack with tar; Finder quarantines the files on macOS
+tar -xzf loop-now-<version>-<platform>.tar.gz
 export LOOP_NOW_DATA_DIR="$HOME/.loop_now"
-export LOOP_NOW_WORK_ROOT=/var/lib/loop-now      # macOS: /Users/Shared/loop-now
-./loop-server                                    # console at http://127.0.0.1:8780/
+export LOOP_NOW_WORK_ROOT=/var/lib/loop-now   # macOS: /Users/Shared/loop-now
+./loop-server        # console at http://127.0.0.1:8780/
 ```
 
 The work root must be outside your home directory, with no `AGENTS.md` or `CLAUDE.md` above it, so Agents do not inherit
@@ -240,9 +248,11 @@ Go 1.27+, Node.js 24.21.0 / npm 11.19.0, Pi 1.4.0, Git. Build the server with it
 ```sh
 git clone --depth 1 https://github.com/AI-for-anyone/loop-now.git && cd loop-now
 go build -o bin/loop-server ./cmd/loop-server
-go run ./cmd/loopctl-dist -version "$(bin/loop-server version)" -out "$PWD/.local-build/loopctl-dist"
+go run ./cmd/loopctl-dist -version "$(bin/loop-server version)" \
+  -out "$PWD/.local-build/loopctl-dist"
 LOOP_NOW_LOOPCTL_DIST_DIR="$PWD/.local-build/loopctl-dist" bin/loop-server
-cd web && ./bin/npm24 ci && ./bin/npm24 run dev      # console at http://localhost:5173
+# in another terminal; console at http://localhost:5173
+cd web && ./bin/npm24 ci && ./bin/npm24 run dev
 ```
 
 The [getting started guide](https://ai-for-anyone.github.io/loop-now/guide/getting-started) covers the work root, Pi, models

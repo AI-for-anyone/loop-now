@@ -55,7 +55,10 @@ Manager 把活拆成任务，一步一步做，也可以几步同时做，中间
 已经在用 Claude Code、Codex 或别的编程 Agent？把下面这段话发给它，让它来装：
 
 ```text
-阅读 https://github.com/AI-for-anyone/loop-now/blob/main/docs/install.md ，按里面的说明在这台电脑上安装 Loop Now。替换任何东西、或者要用 sudo 之前先问我；macOS 弹出提示时，告诉我该点哪里。
+阅读 https://github.com/AI-for-anyone/loop-now/blob/main/docs/install.md ，
+按里面的说明在这台电脑上安装 Loop Now。
+替换任何东西、或者要用 sudo 之前先问我；
+macOS 弹出提示时，告诉我该点哪里。
 ```
 
 它会按你的电脑选桌面版还是服务端发行包，用 `SHA256SUMS` 核对下载的文件，启动起来，再告诉你控制台的地址。
@@ -64,10 +67,13 @@ Manager 把活拆成任务，一步一步做，也可以几步同时做，中间
 ### 运行服务端发行包（macOS 或 Linux）
 
 ```sh
-V=0.3.7; PLATFORM=linux-amd64      # darwin-arm64、darwin-amd64、linux-amd64、linux-arm64
-curl -fLO https://github.com/AI-for-anyone/loop-now/releases/download/v$V/loop-now-$V-$PLATFORM.tar.gz
+# PLATFORM 填 darwin-arm64、darwin-amd64、linux-amd64 或 linux-arm64
+V=0.3.7; PLATFORM=linux-amd64
+BASE=https://github.com/AI-for-anyone/loop-now/releases/download
+curl -fLO "$BASE/v$V/loop-now-$V-$PLATFORM.tar.gz"
 tar -xzf loop-now-$V-$PLATFORM.tar.gz && cd loop-now-$V-$PLATFORM
-LOOP_NOW_WORK_ROOT=/var/lib/loop-now ./loop-server     # 然后打开 http://127.0.0.1:8780/
+LOOP_NOW_WORK_ROOT=/var/lib/loop-now ./loop-server
+# 然后打开 http://127.0.0.1:8780/
 ```
 
 发行包自带 Node 和 Pi，机器上只要有 Git。详细说明见 [安装和技术文档](#文档)。
@@ -205,11 +211,13 @@ Manager Agent 把一个请求变成一个**任务**：由若干步骤组成的�
 包里有 `loop-server`（内置控制台）、`loopctl`、插件宿主、官方插件、Node 24.21 和 Pi 1.4.0。
 
 ```sh
-shasum -a 256 -c --ignore-missing SHA256SUMS     # Linux：sha256sum -c --ignore-missing SHA256SUMS
-tar -xzf loop-now-<版本>-<平台>.tar.gz           # 用 tar 解压；在 macOS 上用访达解压会被隔离
+# 核对下载的文件（Linux：sha256sum -c --ignore-missing SHA256SUMS）
+shasum -a 256 -c --ignore-missing SHA256SUMS
+# 用 tar 解压；在 macOS 上用访达解压会被隔离
+tar -xzf loop-now-<版本>-<平台>.tar.gz
 export LOOP_NOW_DATA_DIR="$HOME/.loop_now"
-export LOOP_NOW_WORK_ROOT=/var/lib/loop-now      # macOS：/Users/Shared/loop-now
-./loop-server                                    # 控制台在 http://127.0.0.1:8780/
+export LOOP_NOW_WORK_ROOT=/var/lib/loop-now   # macOS：/Users/Shared/loop-now
+./loop-server                                 # 控制台在 http://127.0.0.1:8780/
 ```
 
 工作根目录要放在主目录之外，上层不能有 `AGENTS.md` 或 `CLAUDE.md`，免得 Agent 继承不相干的说明。登录凭据以明文存在数据目录里，
@@ -231,9 +239,11 @@ docker compose up --build -d      # 控制台在 http://localhost:5173
 ```sh
 git clone --depth 1 https://github.com/AI-for-anyone/loop-now.git && cd loop-now
 go build -o bin/loop-server ./cmd/loop-server
-go run ./cmd/loopctl-dist -version "$(bin/loop-server version)" -out "$PWD/.local-build/loopctl-dist"
+go run ./cmd/loopctl-dist -version "$(bin/loop-server version)" \
+  -out "$PWD/.local-build/loopctl-dist"
 LOOP_NOW_LOOPCTL_DIST_DIR="$PWD/.local-build/loopctl-dist" bin/loop-server
-cd web && ./bin/npm24 ci && ./bin/npm24 run dev      # 控制台在 http://localhost:5173
+# 另开一个终端；控制台在 http://localhost:5173
+cd web && ./bin/npm24 ci && ./bin/npm24 run dev
 ```
 
 工作根目录、Pi、模型和所有环境变量，见 [快速开始](https://ai-for-anyone.github.io/loop-now/zh/guide/getting-started)。
