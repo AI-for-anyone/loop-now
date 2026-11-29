@@ -72,15 +72,3 @@ func CancelReason(ctx context.Context) string {
 	}
 	return CancelReplyEnded.Reason
 }
-
-// ClipDetail keeps at most MaxPermissionDetail bytes of a detail, cut at a character boundary.
-func ClipDetail(s string) string {
-	if len(s) <= MaxPermissionDetail {
-		return s
-	}
-	cut := MaxPermissionDetail
-	for cut > 0 && (s[cut]&0xC0) == 0x80 {
-		cut--
-	}
-	return s[:cut]
-}
