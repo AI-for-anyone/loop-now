@@ -65,8 +65,11 @@ const (
 	exitUsage = 2
 )
 
-const usage = `Usage:
-  loop-server version
+const usage = "Usage:\n" + CommandUsage
+
+// CommandUsage lists the admin subcommands, one per line and indented by two spaces; loop-server's own help (see
+// cmd/loop-server) includes it.
+const CommandUsage = `  loop-server version
   loop-server identity create <name>
   loop-server identity list
   loop-server identity delete <name>
