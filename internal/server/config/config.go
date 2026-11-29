@@ -126,6 +126,9 @@ const (
 	EnvLogLevel              = "LOOP_NOW_LOG_LEVEL"
 )
 
+// DefaultListenAddr is the address the server listens on when LOOP_NOW_LISTEN_ADDR is unset.
+const DefaultListenAddr = "127.0.0.1:8780"
+
 // Config is the complete server configuration.
 type Config struct {
 	MaxMessageImages                                           int
@@ -321,7 +324,7 @@ func Load(getenv func(string) string) (*Config, error) {
 		TaskMaxVisits:         p.integer(EnvTaskMaxVisits, 1000),
 		TaskMaxEdges:          p.integer(EnvTaskMaxEdges, 300),
 		TaskMaxSteps:          p.integer(EnvTaskMaxSteps, 100),
-		ListenAddr:            p.str(EnvListenAddr, "127.0.0.1:8780"),
+		ListenAddr:            p.str(EnvListenAddr, DefaultListenAddr),
 		AllowedHosts:          p.list(EnvAllowedHosts, "localhost,127.0.0.1,[::1]"),
 		ConsoleOrigins:        p.list(EnvConsoleOrigins, "http://localhost:5173,http://127.0.0.1:5173"),
 		WebDir:                p.str(EnvWebDir, ""),
