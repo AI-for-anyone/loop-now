@@ -12,6 +12,9 @@ import { baseHandlers } from '@/test/shell'
 describe('Phones and other devices settings in Chinese UI', () => {
   it('shows the Chinese tab label, Loop Now account, tunnel switch and online public QR pairing', async () => {
     server.use(
+      http.get(apiUrl('/computer'), () =>
+        HttpResponse.json({ name: '工作室 Mac', defaultName: 'MacBook Pro', custom: true }),
+      ),
       http.get(apiUrl('/relay-account'), () =>
         HttpResponse.json({
           relayUrl: 'https://relay.loop-now.app',
@@ -71,6 +74,9 @@ describe('Phones and other devices settings in Chinese UI', () => {
 
     const nav = await screen.findByRole('navigation', { name: '全局设置分组' })
     expect(within(nav).getByRole('link', { name: '手机和其它设备' })).toHaveAttribute('aria-current', 'page')
+    const computerSection = await screen.findByRole('region', { name: '这台电脑' })
+    expect(await within(computerSection).findByLabelText('电脑名称')).toHaveValue('工作室 Mac')
+    expect(within(computerSection).getByRole('button', { name: '恢复默认' })).toBeInTheDocument()
     expect(await screen.findByText('已登录')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '退出登录' })).toBeInTheDocument()
     expect(screen.getByRole('switch', { name: '允许从手机访问' })).toHaveAttribute('aria-checked', 'true')

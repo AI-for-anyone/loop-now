@@ -92,16 +92,22 @@ type Manager struct {
 	Client    *relay.Client
 	Door      Door
 	Installer Installer
-	// HostName names this computer in the relay's host list.
-	HostName func() string
-	Log      *slog.Logger
+	Log       *slog.Logger
 	// Timings; zero means the defaults above.
 	BackoffBase, BackoffMax, StableUptime, ReadyInterval, NotReadyRestart time.Duration
+	// HostsFresh overrides how long the account's computers are served from the cache (DefaultHostsFresh).
+	HostsFresh time.Duration
 
 	mu     sync.Mutex
 	run    *run
 	status status
 	closed bool
+
+	hostsMu sync.Mutex
+	hosts   *hostsCache
+	// sentName is the name the relay last accepted from this computer; a relay that keeps it differently is not asked
+	// again for the same name.
+	sentName string
 }
 
 // status is what the loop last reported; State adds the switch and the hostname.
@@ -265,11 +271,13 @@ func (m *Manager) Release(ctx context.Context) error {
 func (m *Manager) SignOut(ctx context.Context) {
 	m.stop(false)
 	m.Account.SignOut(ctx)
+	m.ForgetHosts()
 }
 
 // AccountChanged follows the account: after a sign-in with the switch on the tunnel starts; after the relay refused
 // the credential it waits for a sign-in.
 func (m *Manager) AccountChanged() {
+	m.ForgetHosts()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed || !m.Account.TunnelEnabled() {
@@ -445,21 +453,21 @@ func (m *Manager) attempt(ctx context.Context, r *run) failure {
 	for tries := 0; ; tries++ {
 		hostID, _ := m.Account.Host()
 		if hostID == "" {
-			name := ""
-			if m.HostName != nil {
-				name = m.HostName()
-			}
-			h, err := m.Client.Register(ctx, cred, m.Account.ClientID(), name)
+			reg, err := m.Client.Register(ctx, cred, m.Account.ClientID(), m.Account.Name())
 			if err != nil {
 				return m.relayFailure(err, cred, "register this computer at the relay")
 			}
+			h := reg.Host
 			if err := m.Account.SetHost(h.ID, h.Hostname); err != nil {
 				return failure{code: ErrRelayUnavailable, msg: "Could not keep the address in the data folder: " + err.Error(), retry: true}
+			}
+			if err := m.Account.SetRelaySecret(reg.RelaySecret); err != nil {
+				return failure{code: ErrRelayUnavailable, msg: "Could not keep the relay secret in the data folder: " + err.Error(), retry: true}
 			}
 			m.log().Info("registered this computer at the relay", "hostId", h.ID, "hostname", h.Hostname)
 			hostID = h.ID
 		}
-		h, tok, err := m.Client.BringUp(ctx, cred, hostID, port)
+		up, err := m.Client.BringUp(ctx, cred, hostID, port)
 		if relay.Code(err) == relay.CodeNotFound && tries == 0 {
 			// Released elsewhere, or registered with another account: register again (a new address).
 			m.log().Info("the relay no longer knows this computer's host; registering again", "hostId", hostID)
@@ -471,10 +479,14 @@ func (m *Manager) attempt(ctx context.Context, r *run) failure {
 		if err != nil {
 			return m.relayFailure(err, cred, "bring the tunnel up at the relay")
 		}
-		if h.Hostname != "" {
+		if h := up.Host; h.Hostname != "" {
 			_ = m.Account.SetHost(h.ID, h.Hostname)
 		}
-		token = tok
+		if err := m.Account.SetRelaySecret(up.RelaySecret); err != nil {
+			return failure{code: ErrRelayUnavailable, msg: "Could not keep the relay secret in the data folder: " + err.Error(), retry: true}
+		}
+		m.syncName(ctx, cred, hostID, up.Host.Name)
+		token = up.TunnelToken
 		break
 	}
 

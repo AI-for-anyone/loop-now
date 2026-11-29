@@ -6,12 +6,15 @@ import { ErrorAlert } from '@/components/ErrorAlert'
 import { SidebarExpandButton } from '@/components/PageHeader'
 import { useSidebarControl } from '@/app/sidebar-context'
 import { hasInsetTitleBar } from '@/features/desktop/desktop'
+import { ComputerSwitcher } from '@/features/devices/ComputerSwitcher'
+import { hasOtherComputers, useRelayHostsContext } from '@/features/devices/relay-hosts-context'
 import { reachability } from '@/api/client'
 import { useAgents } from '@/api/queries'
 import { useScope } from '@/features/projects/scope-context'
 import { t } from '@/i18n'
 import { isUnreachable } from '@/lib/errors'
 import { agentPath, scopeKey, type Scope } from '@/lib/scope'
+import { narrowQuery, useMediaQuery } from '@/lib/use-media-query'
 import { cn } from '@/lib/utils'
 import { CreateAgentDialog } from './CreateAgentDialog'
 
@@ -37,14 +40,24 @@ export function AgentsPage() {
   )
 }
 
-// Top bar shown on headerless Agent views (empty/loading) only when the desktop sidebar is collapsed.
+// Top bar shown on headerless Agent views (empty/loading) when the desktop sidebar is collapsed or the computer switcher is active.
 function CollapsedBar() {
   const { collapsed } = useSidebarControl()
-  if (!collapsed) return null
+  const { hosts } = useRelayHostsContext()
+  const narrow = useMediaQuery(narrowQuery)
+  const showSwitcher = !narrow && hasOtherComputers(hosts)
+  if (!collapsed && !showSwitcher) return null
   const desktop = hasInsetTitleBar()
   return (
-    <div className={cn('flex h-12 shrink-0 items-center max-nav:hidden', desktop ? 'window-drag pl-[84px]' : 'px-[clamp(14px,2.4vw,34px)]')}>
+    <div
+      className={cn(
+        'flex h-12 shrink-0 items-center gap-2 max-nav:hidden',
+        desktop && 'window-drag',
+        collapsed && desktop ? 'pr-6 pl-[84px]' : 'px-4 sm:px-6',
+      )}
+    >
       <SidebarExpandButton />
+      <ComputerSwitcher placement="desktop" className="ml-auto max-nav:hidden" />
     </div>
   )
 }

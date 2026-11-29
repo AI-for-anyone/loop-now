@@ -136,40 +136,100 @@ type Host struct {
 	RemotePort *int       `json:"remotePort"`
 	CreatedAt  time.Time  `json:"createdAt"`
 	LastSeenAt *time.Time `json:"lastSeenAt"`
+	// Online is whether the host's tunnel has a live connection, as the relay last saw it (GET /v1/hosts); nil when
+	// the relay did not say.
+	Online *bool `json:"online"`
+}
+
+// Registered is the answer of a registration.
+type Registered struct {
+	Host Host
+	// RelaySecret signs the relay's calls to this host (see Sign); a secret, never logged. Empty when the relay did
+	// not send one.
+	RelaySecret string
 }
 
 // Register registers this computer, or finds it again by clientID (POST /v1/hosts).
-func (c *Client) Register(ctx context.Context, credential, clientID, name string) (Host, error) {
+func (c *Client) Register(ctx context.Context, credential, clientID, name string) (Registered, error) {
 	body := map[string]string{"clientId": clientID}
 	if name != "" {
 		body["name"] = name
 	}
 	var out struct {
-		Host Host `json:"host"`
+		Host        Host   `json:"host"`
+		RelaySecret string `json:"relaySecret"`
 	}
 	if err := c.do(ctx, http.MethodPost, "/v1/hosts", credential, body, &out); err != nil {
-		return Host{}, err
+		return Registered{}, err
 	}
 	if out.Host.ID == "" || out.Host.Hostname == "" {
-		return Host{}, &Error{Status: http.StatusOK, Message: "the answer carries no host"}
+		return Registered{}, &Error{Status: http.StatusOK, Message: "the answer carries no host"}
+	}
+	return Registered{Host: out.Host, RelaySecret: out.RelaySecret}, nil
+}
+
+// BroughtUp is the answer of a tunnel bring-up.
+type BroughtUp struct {
+	Host Host
+	// TunnelToken runs the tunnel (cloudflared's TUNNEL_TOKEN); a secret.
+	TunnelToken string
+	// RelaySecret is as in Registered.
+	RelaySecret string
+}
+
+// BringUp brings the host's tunnel up, pointing at remotePort on 127.0.0.1 (POST /v1/hosts/{id}/tunnel).
+func (c *Client) BringUp(ctx context.Context, credential, hostID string, remotePort int) (BroughtUp, error) {
+	var out struct {
+		Host        Host   `json:"host"`
+		TunnelToken string `json:"tunnelToken"`
+		RelaySecret string `json:"relaySecret"`
+	}
+	if err := c.do(ctx, http.MethodPost, "/v1/hosts/"+url.PathEscape(hostID)+"/tunnel", credential, map[string]int{"remotePort": remotePort}, &out); err != nil {
+		return BroughtUp{}, err
+	}
+	if out.TunnelToken == "" {
+		return BroughtUp{}, &Error{Status: http.StatusOK, Message: "the answer carries no tunnel token"}
+	}
+	return BroughtUp{Host: out.Host, TunnelToken: out.TunnelToken, RelaySecret: out.RelaySecret}, nil
+}
+
+// UpdateHost renames the host (PATCH /v1/hosts/{id}).
+func (c *Client) UpdateHost(ctx context.Context, credential, hostID, name string) (Host, error) {
+	var out struct {
+		Host Host `json:"host"`
+	}
+	if err := c.do(ctx, http.MethodPatch, "/v1/hosts/"+url.PathEscape(hostID), credential, map[string]string{"name": name}, &out); err != nil {
+		return Host{}, err
 	}
 	return out.Host, nil
 }
 
-// BringUp brings the host's tunnel up, pointing at remotePort on 127.0.0.1, and returns the host and the tunnel's run
-// token (POST /v1/hosts/{id}/tunnel). The token is a secret.
-func (c *Client) BringUp(ctx context.Context, credential, hostID string, remotePort int) (Host, string, error) {
-	var out struct {
-		Host        Host   `json:"host"`
-		TunnelToken string `json:"tunnelToken"`
+// EntryURL is the page that lists a Loop Now account's computers and opens them (the relay's Worker on the apex).
+const EntryURL = "https://loop-now.app"
+
+// OpenURL is the page that opens host id for its signed-in account: /open/{id} on loop-now.app, or on the relay
+// itself for another relay than the default one (a local one in development serves the same pages).
+func (c *Client) OpenURL(id string) string {
+	base := strings.TrimRight(c.BaseURL, "/")
+	if base == DefaultURL {
+		base = EntryURL
 	}
-	if err := c.do(ctx, http.MethodPost, "/v1/hosts/"+url.PathEscape(hostID)+"/tunnel", credential, map[string]int{"remotePort": remotePort}, &out); err != nil {
-		return Host{}, "", err
+	return base + "/open/" + url.PathEscape(id)
+}
+
+// HostList is the account's hosts, oldest first, and its cap.
+type HostList struct {
+	Hosts     []Host `json:"hosts"`
+	HostLimit int    `json:"hostLimit"`
+}
+
+// ListHosts lists the account's hosts (GET /v1/hosts).
+func (c *Client) ListHosts(ctx context.Context, credential string) (HostList, error) {
+	var out HostList
+	if err := c.do(ctx, http.MethodGet, "/v1/hosts", credential, nil, &out); err != nil {
+		return HostList{}, err
 	}
-	if out.TunnelToken == "" {
-		return Host{}, "", &Error{Status: http.StatusOK, Message: "the answer carries no tunnel token"}
-	}
-	return out.Host, out.TunnelToken, nil
+	return out, nil
 }
 
 // Release deletes the host's tunnel, DNS record and address (DELETE /v1/hosts/{id}).

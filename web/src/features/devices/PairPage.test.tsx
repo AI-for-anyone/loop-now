@@ -35,10 +35,15 @@ describe('PairPage (/pair)', () => {
   it('auto-redeems a fragment code without calling authenticated endpoints first, strips the URL fragment, and enters the console', async () => {
     const received: Schemas['DeviceSessionRequest'][] = []
     let contextCalls = 0
+    let openLinkCalls = 0
     server.use(
       http.post(apiUrl('/device-sessions'), async ({ request }) => {
         received.push((await request.json()) as Schemas['DeviceSessionRequest'])
         return HttpResponse.json(pairedDevice, { status: 201 })
+      }),
+      http.get(apiUrl('/relay/open-link'), () => {
+        openLinkCalls += 1
+        return HttpResponse.json({ url: 'https://loop-now.app/open/host_1' })
       }),
       http.get(apiUrl('/context'), () => {
         contextCalls += 1
@@ -55,6 +60,7 @@ describe('PairPage (/pair)', () => {
       await waitFor(() => expect(router.state.location.pathname).toBe('/'))
       expect(received).toEqual([{ code: 'one-time-secret' }])
       expect(replaceSpy).toHaveBeenCalledWith(null, '', '/pair')
+      expect(openLinkCalls).toBe(0)
       // The console asks for /context once it has mounted, which can come after the navigation itself.
       await waitFor(() => expect(contextCalls).toBeGreaterThan(0))
     } finally {
@@ -104,6 +110,7 @@ describe('PairPage (/pair)', () => {
 
   it('offers a direct link to the console when a pairing link is opened on the local door', async () => {
     server.use(
+      http.get(apiUrl('/relay/open-link'), () => HttpResponse.json({ url: 'https://loop-now.app/open/host_local' })),
       http.post(apiUrl('/device-sessions'), () =>
         HttpResponse.json(errorBody('forbidden', 'Devices pair at the remote door; this computer needs no pairing.'), { status: 403 }),
       ),
@@ -114,6 +121,37 @@ describe('PairPage (/pair)', () => {
 
     expect(await screen.findByText(/This computer doesn't need pairing/i)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Open console' })).toHaveAttribute('href', '/')
+    expect(screen.queryByRole('link', { name: 'Sign in with Loop Now account' })).toBeNull()
+  })
+
+  it('shows Sign in with Loop Now account on /pair when the host knows its relay id, and hides it when null or disallowed', async () => {
+    server.use(
+      http.get(apiUrl('/relay/open-link'), () => HttpResponse.json({ url: 'https://loop-now.app/open/host_abc' })),
+      ...baseHandlers([]),
+    )
+
+    const { unmount } = renderRoutes(routes, '/pair')
+    const signInLink = await screen.findByRole('link', { name: 'Sign in with Loop Now account' })
+    expect(signInLink).toHaveAttribute('href', 'https://loop-now.app/open/host_abc')
+    expect(signInLink).not.toHaveAttribute('target')
+    unmount()
+
+    server.use(
+      http.get(apiUrl('/relay/open-link'), () => HttpResponse.json({ url: null })),
+      ...baseHandlers([]),
+    )
+    const { unmount: unmountNull } = renderRoutes(routes, '/pair')
+    await screen.findByRole('heading', { level: 1, name: 'Pair this device' })
+    expect(screen.queryByRole('link', { name: 'Sign in with Loop Now account' })).toBeNull()
+    unmountNull()
+
+    server.use(
+      http.get(apiUrl('/relay/open-link'), () => HttpResponse.json({ url: 'javascript:alert(1)' })),
+      ...baseHandlers([]),
+    )
+    renderRoutes(routes, '/pair')
+    await screen.findByRole('heading', { level: 1, name: 'Pair this device' })
+    expect(screen.queryByRole('link', { name: 'Sign in with Loop Now account' })).toBeNull()
   })
 
   it('redeems a new fragment code when the hash changes via hashchange while /pair is already mounted', async () => {
@@ -218,6 +256,23 @@ describe('Remote door authentication gate and immediate revocation', () => {
 
     await waitFor(() => expect(screen.queryByRole('heading', { level: 1, name: 'Pair this device' })).toBeNull())
     expect(await screen.findByRole('navigation', { name: t.shell.nav })).toBeInTheDocument()
+  })
+
+  it('shows Sign in with Loop Now account on the 401 pairing gate when opening a computer address directly', async () => {
+    server.use(
+      http.get(apiUrl('/context'), () => HttpResponse.json(errorBody('unauthenticated'), { status: 401 })),
+      http.get(apiUrl('/health'), () => HttpResponse.json(errorBody('unauthenticated'), { status: 401 })),
+      http.get(apiUrl('/projects'), () => HttpResponse.json(errorBody('unauthenticated'), { status: 401 })),
+      http.get(apiUrl('/relay/open-link'), () => HttpResponse.json({ url: 'https://loop-now.app/open/host_gate' })),
+      ...baseHandlers([]),
+    )
+
+    renderRoutes(routes, '/')
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Pair this device' })).toBeInTheDocument()
+    const signInLink = await screen.findByRole('link', { name: 'Sign in with Loop Now account' })
+    expect(signInLink).toHaveAttribute('href', 'https://loop-now.app/open/host_gate')
+    expect(signInLink).not.toHaveAttribute('target')
   })
 
   it('loses access immediately when the server closes the live event stream after device removal', async () => {

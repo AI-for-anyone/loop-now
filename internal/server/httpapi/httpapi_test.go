@@ -317,7 +317,7 @@ func TestRouteCoverage(t *testing.T) {
 			if !seen[key] {
 				t.Errorf("%s: contract operation is not implemented: %s", file, key)
 			}
-			if withAccess && m.Access != "console" && m.Access != "console-and-external" && m.Access != "local" && m.Access != "pairing" {
+			if withAccess && m.Access != "console" && m.Access != "console-and-external" && m.Access != "local" && m.Access != "pairing" && m.Access != "relay" {
 				t.Errorf("%s: %s has a missing or invalid x-access: %q", file, key, m.Access)
 			}
 		}

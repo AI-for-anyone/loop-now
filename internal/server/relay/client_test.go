@@ -23,26 +23,68 @@ func signedInClient(t *testing.T) (*relaytest.Fake, *relay.Client, string) {
 func TestRegisterBringUpAndRelease(t *testing.T) {
 	fake, c, cred := signedInClient(t)
 	ctx := context.Background()
-	h, err := c.Register(ctx, cred, "client-0123456789abcdef", "Studio Mac")
+	reg, err := c.Register(ctx, cred, "client-0123456789abcdef", "Studio Mac")
 	if err != nil {
 		t.Fatal(err)
 	}
+	h := reg.Host
+	if !strings.HasPrefix(reg.RelaySecret, "lnr_") || reg.RelaySecret != fake.Hosts()[0].RelaySecret {
+		t.Fatalf("register gave relaySecret %q, the relay has %q", reg.RelaySecret, fake.Hosts()[0].RelaySecret)
+	}
 	again, err := c.Register(ctx, cred, "client-0123456789abcdef", "Studio Mac")
-	if err != nil || again.ID != h.ID || again.Hostname != h.Hostname {
+	if err != nil || again.Host.ID != h.ID || again.Host.Hostname != h.Hostname || again.RelaySecret != reg.RelaySecret {
 		t.Fatalf("registering again: %+v %v", again, err)
 	}
-	up, token, err := c.BringUp(ctx, cred, h.ID, 53158)
-	if err != nil || up.TunnelID == nil || token != relaytest.TunnelToken(*up.TunnelID) || up.RemotePort == nil || *up.RemotePort != 53158 {
-		t.Fatalf("bring-up: %+v %q %v", up, token, err)
+	up, err := c.BringUp(ctx, cred, h.ID, 53158)
+	if err != nil || up.Host.TunnelID == nil || up.TunnelToken != relaytest.TunnelToken(*up.Host.TunnelID) || up.Host.RemotePort == nil || *up.Host.RemotePort != 53158 {
+		t.Fatalf("bring-up: %+v %v", up, err)
+	}
+	if up.RelaySecret != reg.RelaySecret {
+		t.Fatalf("bring-up gave relaySecret %q, register %q", up.RelaySecret, reg.RelaySecret)
 	}
 	if err := c.Release(ctx, cred, h.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := c.BringUp(ctx, cred, h.ID, 53158); relay.Code(err) != relay.CodeNotFound {
+	if _, err := c.BringUp(ctx, cred, h.ID, 53158); relay.Code(err) != relay.CodeNotFound {
 		t.Fatalf("bring-up after release: %v", err)
 	}
 	if len(fake.Hosts()) != 0 {
 		t.Fatal("the host is still there")
+	}
+}
+
+func TestListAndRenameHosts(t *testing.T) {
+	fake, c, cred := signedInClient(t)
+	ctx := context.Background()
+	reg, err := c.Register(ctx, cred, "client-0123456789abcdef", "Studio Mac")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := fake.AddHost("acct-1", "another-computer-0001")
+	fake.SetOnline(other.ID, true)
+	fake.AddHost("acct-2", "someone-elses-computer")
+	list, err := c.ListHosts(ctx, cred)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Hosts) != 2 || list.HostLimit != 3 || list.Hosts[0].ID != reg.Host.ID || list.Hosts[1].ID != other.ID {
+		t.Fatalf("list: %+v", list)
+	}
+	if list.Hosts[0].Online == nil || *list.Hosts[0].Online || list.Hosts[1].Online == nil || !*list.Hosts[1].Online {
+		t.Fatalf("online flags: %+v", list.Hosts)
+	}
+	if got := c.OpenURL(other.ID); got != fake.URL+"/open/"+other.ID {
+		t.Fatalf("open link of another relay = %q", got)
+	}
+	h, err := c.UpdateHost(ctx, cred, reg.Host.ID, "Studio Mac (office)")
+	if err != nil || h.Name != "Studio Mac (office)" || fake.Hosts()[0].Name != "Studio Mac (office)" {
+		t.Fatalf("rename: %+v %v", h, err)
+	}
+	if _, err := c.UpdateHost(ctx, cred, "00000000-0000-4000-8000-999999999999", "x"); relay.Code(err) != relay.CodeNotFound {
+		t.Fatalf("renaming an unknown host: %v", err)
+	}
+	if _, err := c.ListHosts(ctx, "lnh_unknown"); relay.Code(err) != relay.CodeUnauthorized {
+		t.Fatalf("listing with an unknown credential: %v", err)
 	}
 }
 
@@ -95,4 +137,11 @@ func queryOf(t *testing.T, raw, key string) string {
 		t.Fatal(err)
 	}
 	return u.Query().Get(key)
+}
+
+func TestOpenURLOfTheDefaultRelayIsOnLoopNowApp(t *testing.T) {
+	c := &relay.Client{BaseURL: relay.DefaultURL}
+	if got := c.OpenURL("1b0c7e8e-3f4b-4c1a-8f5e-2a9d6b7c8d90"); got != "https://loop-now.app/open/1b0c7e8e-3f4b-4c1a-8f5e-2a9d6b7c8d90" {
+		t.Fatalf("open link = %q", got)
+	}
 }

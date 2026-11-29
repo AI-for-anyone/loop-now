@@ -38,6 +38,7 @@ import (
 	"loop-now/internal/server/permissions"
 	"loop-now/internal/server/pluginhost"
 	"loop-now/internal/server/plugins"
+	"loop-now/internal/server/relay"
 	"loop-now/internal/server/reqid"
 	"loop-now/internal/server/runrecord"
 	"loop-now/internal/server/runtimes"
@@ -100,6 +101,8 @@ type Server struct {
 	RemoteAccess RemoteAccessController
 	// Relay is the Loop Now account and the tunnel for phones; when nil this server cannot sign in or open a tunnel.
 	Relay RelayController
+	// relayCalls checks the relay's signed calls and remembers their nonces.
+	relayCalls relay.Verifier
 	// ConvImport finds conversations of the local CLIs and imports them as Agents; nil leaves the endpoints failing.
 	ConvImport *convimport.Service
 	// Permissions answers permission requests; nil leaves answering failing.
@@ -123,6 +126,9 @@ const (
 	LocalOnly
 	// Pairing is the console, and at the remote door it needs no device session (x-access: pairing).
 	Pairing
+	// Relay is the Loop Now relay only (x-access: relay): at the remote door, with the relay's signature instead of a
+	// device session; the handler checks the signature and refuses every other door.
+	Relay
 )
 
 // String returns how x-access is written in the contract.
@@ -134,6 +140,8 @@ func (a Access) String() string {
 		return "local"
 	case Pairing:
 		return "pairing"
+	case Relay:
+		return "relay"
 	}
 	return "console"
 }
@@ -203,6 +211,11 @@ func (s *Server) Routes() []Route {
 		{"GET", "/tunnel", "getTunnel", LocalOnly, s.getTunnel},
 		{"PUT", "/tunnel", "putTunnel", LocalOnly, s.putTunnel},
 		{"DELETE", "/tunnel/address", "releaseTunnelAddress", LocalOnly, s.releaseTunnelAddress},
+		{"GET", "/computer", "getComputer", LocalOnly, s.getComputer},
+		{"PATCH", "/computer", "updateComputer", LocalOnly, s.updateComputer},
+		{"GET", "/relay/hosts", "listRelayHosts", ConsoleOnly, s.listRelayHosts},
+		{"GET", "/relay/open-link", "getRelayOpenLink", Pairing, s.getRelayOpenLink},
+		{"POST", "/relay/pairing-codes", "createRelayPairingCode", Relay, s.createRelayPairingCode},
 		{"POST", "/device-sessions", "createDeviceSession", Pairing, s.createDeviceSession},
 		{"GET", "/devices", "listDevices", LocalOnly, s.listDevices},
 		{"PATCH", "/devices/{deviceId}", "updateDevice", LocalOnly, s.updateDevice},

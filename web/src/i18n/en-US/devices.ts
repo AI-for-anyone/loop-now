@@ -1,10 +1,30 @@
 import type { Messages } from '..'
-import { formatBytes, formatElapsed } from './format'
+import { formatBytes, formatDayClock, formatElapsed } from './format'
 
 export const devices = {
   title: 'Phones and other devices',
   localOnly: {
     body: 'Phones, other devices, your Loop Now account, and remote access can only be managed on the computer running Loop Now. Open Loop Now on that computer to sign in, turn access on or off, add a device, or remove one.',
+  },
+  computer: {
+    title: 'This computer',
+    intro: "Shown on loop-now.app and in the computer switcher of your other computers. Defaults to this computer's own name.",
+    label: 'Computer name',
+    placeholder: 'Enter a computer name',
+    save: 'Save name',
+    reset: 'Use default',
+    usingDefault: "Using this computer's default name.",
+    defaultHint: (defaultName: string) => `Default: ${defaultName}. Clear the name or choose "Use default" to switch back.`,
+    saved: 'Saved',
+  },
+  switcher: {
+    triggerLabel: (name: string) => `Switch computer, current: ${name}`,
+    listLabel: 'Your computers',
+    title: 'Your computers',
+    thisComputer: 'This computer',
+    online: 'Online',
+    offline: 'Offline',
+    lastSeen: (time: string) => `Last seen ${formatDayClock(time)}`,
   },
   account: {
     title: 'Loop Now account',
@@ -155,5 +175,7 @@ export const devices = {
     openConsole: 'Open console',
     invalidCode: 'This pairing code is invalid, expired, or has already been used. Generate a new one in Global settings › Phones and other devices on the computer.',
     rateLimited: 'Too many failed attempts. Wait a minute and try again.',
+    signInWithAccount: 'Sign in with Loop Now account',
+    signInDivider: 'or pair with a code',
   },
 } satisfies Messages['devices']

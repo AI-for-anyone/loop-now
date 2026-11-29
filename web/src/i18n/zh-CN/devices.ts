@@ -1,5 +1,5 @@
 import type { components } from '@/api/schema.gen'
-import { formatBytes, formatElapsed } from './format'
+import { formatBytes, formatDayClock, formatElapsed } from './format'
 
 type TunnelSchema = components['schemas']['Tunnel']
 type TunnelErrorCode = NonNullable<TunnelSchema['errorCode']>
@@ -9,6 +9,26 @@ export const devices = {
   title: '手机和其它设备',
   localOnly: {
     body: '手机和其它设备、Loop Now 账号以及远程访问只能在运行 Loop Now 的那台电脑上管理。请在电脑上打开 Loop Now 来登录账号、开关访问、添加或移除设备。',
+  },
+  computer: {
+    title: '这台电脑',
+    intro: '会显示在 loop-now.app 以及你其它电脑的控制台顶部切换器里，默认使用这台电脑自己的名字。',
+    label: '电脑名称',
+    placeholder: '输入电脑名称',
+    save: '保存名称',
+    reset: '恢复默认',
+    usingDefault: '正在使用这台电脑的默认名称。',
+    defaultHint: (defaultName: string) => `默认名称：${defaultName}。清空或点击“恢复默认”即可改回。`,
+    saved: '已保存',
+  },
+  switcher: {
+    triggerLabel: (name: string) => `切换电脑，当前：${name}`,
+    listLabel: '你的电脑',
+    title: '你的电脑',
+    thisComputer: '当前电脑',
+    online: '在线',
+    offline: '离线',
+    lastSeen: (time: string) => `上次在线 ${formatDayClock(time)}`,
   },
   account: {
     title: 'Loop Now 账号',
@@ -159,5 +179,7 @@ export const devices = {
     openConsole: '打开控制台',
     invalidCode: '配对码无效、已过期或已被使用。请在电脑上打开「全局设置 › 手机和其它设备」重新生成。',
     rateLimited: '尝试次数过多，请等一分钟后再试。',
+    signInWithAccount: '用 Loop Now 账号登录',
+    signInDivider: '或使用配对码',
   },
 } as const

@@ -105,11 +105,11 @@ func newEnv(t *testing.T) *env {
 
 // manager makes a Manager over the env's account file, as a server start does.
 func (e *env) manager() *tunnel.Manager {
-	acc := &relay.Account{Client: &relay.Client{BaseURL: e.fake.URL}, Path: e.path, Log: slog.New(slog.DiscardHandler)}
+	acc := &relay.Account{Client: &relay.Client{BaseURL: e.fake.URL}, Path: e.path, Log: slog.New(slog.DiscardHandler), HostName: func() string { return "Studio Mac" }}
 	if err := acc.Load(); err != nil {
 		e.t.Fatal(err)
 	}
-	m := &tunnel.Manager{Account: acc, Client: acc.Client, Door: e.door, Installer: e.inst, HostName: func() string { return "Studio Mac" },
+	m := &tunnel.Manager{Account: acc, Client: acc.Client, Door: e.door, Installer: e.inst,
 		Log: slog.New(slog.DiscardHandler), BackoffBase: 20 * time.Millisecond, BackoffMax: 100 * time.Millisecond, ReadyInterval: 30 * time.Millisecond,
 		NotReadyRestart: 5 * time.Second, StableUptime: time.Hour}
 	acc.OnChange = m.AccountChanged
@@ -491,5 +491,174 @@ func TestTheRelayBeingDownIsRetried(t *testing.T) {
 	e.wait("online after the retry", online)
 	if e.fake.Count("POST /v1/hosts") != 2 {
 		t.Fatalf("calls: %v", e.fake.Calls())
+	}
+}
+
+func TestBringUpKeepsTheRelaySecret(t *testing.T) {
+	e := newEnv(t)
+	e.signIn("acct-1")
+	if _, err := e.m.SetEnabled(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	e.wait("online", online)
+	if got, want := e.acc.RelaySecret(), e.fake.Hosts()[0].RelaySecret; got == "" || got != want {
+		t.Fatalf("the account keeps relaySecret %q, the relay gave %q", got, want)
+	}
+}
+
+func TestTheRelayLearnsTheNameAtBringUp(t *testing.T) {
+	e := newEnv(t)
+	e.signIn("acct-1")
+	// Registered earlier under another name (an older Loop Now named it after the host name).
+	h := e.fake.AddHost("acct-1", e.acc.ClientID())
+	e.fake.SetName(h.ID, "studio-mac")
+	if err := e.acc.SetHost(h.ID, h.Hostname); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.m.SetEnabled(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	e.wait("online", online)
+	if got := e.fake.Hosts()[0].Name; got != "Studio Mac" {
+		t.Fatalf("the relay still calls it %q", got)
+	}
+	// Once the names agree, a bring-up does not rename again.
+	n := e.fake.Count("PATCH /v1/hosts/{id}")
+	if _, err := e.m.SetEnabled(context.Background(), false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.m.SetEnabled(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	e.wait("online again", online)
+	if e.fake.Count("PATCH /v1/hosts/{id}") != n {
+		t.Fatalf("renamed again: %v", e.fake.Calls())
+	}
+}
+
+func TestANewNameReachesTheRelayAtOnce(t *testing.T) {
+	e := newEnv(t)
+	e.signIn("acct-1")
+	if _, err := e.m.SetEnabled(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	e.wait("online", online)
+	got, err := e.m.SetComputerName(context.Background(), "Office iMac")
+	if err != nil || got.Name != "Office iMac" || !got.Custom {
+		t.Fatalf("SetComputerName: %+v %v", got, err)
+	}
+	if name := e.fake.Hosts()[0].Name; name != "Office iMac" {
+		t.Fatalf("the relay calls it %q", name)
+	}
+	// The relay failing does not lose the name: it is kept here and sent at the next chance.
+	e.fake.Fail("PATCH /v1/hosts/{id}", 502, "upstream_error")
+	if got, err := e.m.SetComputerName(context.Background(), "Office iMac 2"); err != nil || got.Name != "Office iMac 2" {
+		t.Fatalf("with the relay failing: %+v %v", got, err)
+	}
+	if name := e.fake.Hosts()[0].Name; name != "Office iMac" {
+		t.Fatalf("the injected failure did not happen: %q", name)
+	}
+	if _, err := e.m.Hosts(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if name := e.fake.Hosts()[0].Name; name != "Office iMac 2" {
+		t.Fatalf("listing the computers did not send the name again: the relay calls it %q", name)
+	}
+}
+
+func TestANameWhileSignedOutIsOnlyKept(t *testing.T) {
+	e := newEnv(t)
+	if got, err := e.m.SetComputerName(context.Background(), "Office iMac"); err != nil || got.Name != "Office iMac" {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if n := len(e.fake.Calls()); n != 0 {
+		t.Fatalf("signed out, the relay was called: %v", e.fake.Calls())
+	}
+	if _, err := e.m.SetComputerName(context.Background(), "tab\there"); !apperr.Is(err, apperr.CodeValidationFailed) {
+		t.Fatalf("a control character: %v", err)
+	}
+}
+
+func TestHostsListsTheAccountsComputers(t *testing.T) {
+	e := newEnv(t)
+	if list, err := e.m.Hosts(context.Background()); err != nil || len(list) != 0 || len(e.fake.Calls()) != 0 {
+		t.Fatalf("signed out: %+v %v %v", list, err, e.fake.Calls())
+	}
+	e.signIn("acct-1")
+	if list, err := e.m.Hosts(context.Background()); err != nil || len(list) != 0 {
+		t.Fatalf("signed in, not registered: %+v %v", list, err)
+	}
+	if _, err := e.m.SetEnabled(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	e.wait("online", online)
+	other := e.fake.AddHost("acct-1", "another-computer-0001")
+	e.fake.SetName(other.ID, "Laptop")
+	e.fake.SetOnline(other.ID, true)
+	e.fake.AddHost("acct-2", "someone-elses-computer")
+	e.m.ForgetHosts()
+	list, err := e.m.Hosts(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 2 {
+		t.Fatalf("list: %+v", list)
+	}
+	self, them := list[0], list[1]
+	if !self.Self || self.Name == nil || *self.Name != "Studio Mac" || self.ID != e.fake.Hosts()[0].ID || them.Self || them.Name == nil || *them.Name != "Laptop" || !them.Online ||
+		them.OpenURL != e.fake.URL+"/open/"+other.ID || them.URL != "https://"+other.Hostname {
+		t.Fatalf("list: %+v", list)
+	}
+}
+
+func TestHostsAreCachedBriefly(t *testing.T) {
+	e := newEnv(t)
+	e.signIn("acct-1")
+	if _, err := e.m.SetEnabled(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	e.wait("online", online)
+	if _, err := e.m.Hosts(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	n := e.fake.Count("GET /v1/hosts")
+	if _, err := e.m.Hosts(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if e.fake.Count("GET /v1/hosts") != n {
+		t.Fatal("a second list right away asked the relay again")
+	}
+	// A relay that fails right after a list: the list is still served from the cache.
+	e.m.ForgetHosts()
+	if _, err := e.m.Hosts(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	e.m.HostsFresh = time.Nanosecond
+	e.fake.Fail("GET /v1/hosts", 502, "upstream_error")
+	if list, err := e.m.Hosts(context.Background()); err != nil || len(list) != 1 {
+		t.Fatalf("with the relay failing after a recent list: %+v %v", list, err)
+	}
+	// Without anything cached a failure is an error.
+	e.m.ForgetHosts()
+	e.fake.Fail("GET /v1/hosts", 502, "upstream_error")
+	if _, err := e.m.Hosts(context.Background()); !apperr.Is(err, apperr.CodeRelayFailed) {
+		t.Fatalf("with nothing cached: %v", err)
+	}
+}
+
+func TestHostsWithARefusedCredentialSignsOut(t *testing.T) {
+	e := newEnv(t)
+	e.signIn("acct-1")
+	if _, err := e.m.SetEnabled(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	e.wait("online", online)
+	e.fake.RevokeAll("acct-1")
+	e.m.ForgetHosts()
+	if list, err := e.m.Hosts(context.Background()); err != nil || len(list) != 0 {
+		t.Fatalf("%+v %v", list, err)
+	}
+	if e.acc.Status().SignedIn {
+		t.Fatal("still signed in with a credential the relay refused")
 	}
 }

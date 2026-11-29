@@ -26,6 +26,15 @@ type RelayController interface {
 	PublicOrigin() string
 	// OnlineURL is the tunnel's address while it is online.
 	OnlineURL() (string, bool)
+	// Computer and SetComputerName read and change this computer's name (told to the relay).
+	Computer() relay.Computer
+	SetComputerName(ctx context.Context, name string) (relay.Computer, error)
+	// Hosts lists the Loop Now account's computers; empty when signed out.
+	Hosts(ctx context.Context) ([]tunnel.ListedHost, error)
+	// OpenLink opens this computer through the relay; empty while signed out or without a tunnel address.
+	OpenLink() string
+	// RelaySecret signs the relay's calls to this computer; empty before the relay gave one.
+	RelaySecret() string
 }
 
 func (s *Server) getRelayAccount(w http.ResponseWriter, r *http.Request) {
