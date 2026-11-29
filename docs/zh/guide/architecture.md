@@ -10,7 +10,6 @@ flowchart LR
     Server <-->|stdio| Host[Node 插件宿主]
     Host -->|HTTP, 插件令牌| Server
     Pi --> CLI[按权限开放的 CLI 工具]
-    Pi --> Ext[插件扩展与 MCP 服务器]
 ```
 
 - 数据目录里的 **SQLite** 保存平台状态、凭证、消息、任务记录和排队；运行与审计日志在旁边的另一个文件里。

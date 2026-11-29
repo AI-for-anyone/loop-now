@@ -53,4 +53,4 @@ The personal edition has **no master key**: credentials are stored in plaintext 
 
 ## Plugins
 
-Plugins are the main extension point — see the [plugin overview](/plugins/) for the platform and agent sides, the host capabilities, and how installation and authorization work.
+Plugins are the main extension point — see the [plugin overview](/plugins/) for the platform side, the host capabilities, and how installation and authorization work.

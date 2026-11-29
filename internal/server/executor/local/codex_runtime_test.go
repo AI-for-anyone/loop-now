@@ -77,7 +77,7 @@ func (h *codexHarness) starts() []codexStart {
 }
 
 // A turn runs in a thread of `codex app-server` with prompts off and full access, the platform prompt as developer
-// instructions, the Agent's Skill directory and the granted plugins' MCP servers; the thread id becomes the session,
+// instructions and the Agent's Skill directory, and no MCP servers of the platform's; the thread id becomes the session,
 // and after a restart the thread continues. Codex finds the user's login through CODEX_HOME while HOME stays the
 // Agent's own, and no OpenAI or Codex variable reaches it.
 func TestCodexTurnThreadAndResume(t *testing.T) {

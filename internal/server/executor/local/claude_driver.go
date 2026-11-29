@@ -721,14 +721,14 @@ func (o claudeObserver) RateLimit(info map[string]any, inTurn bool) {
 }
 
 // syncClaudePlugin rebuilds the plugin directory the platform gives Claude Code (--plugin-dir): the built-in Skill
-// loopctl, the Agent's Skill copies and the Skills of granted plugins, rebuilt as a whole on every start. Claude Code
+// loopctl and the Agent's Skill copies, rebuilt as a whole on every start. Claude Code
 // shows these Skills with the plugin name as their namespace (such as loop-now:loopctl).
 func (e *Executor) syncClaudePlugin(ctx context.Context, snap agentconfig.Snapshot, d agentDirs) error {
 	return e.writeSkillPlugin(ctx, snap, d.claudePlugin)
 }
 
 // writeSkillPlugin rebuilds plugin as a Claude-style plugin directory (.claude-plugin/plugin.json and skills/) holding
-// the Skills (loopctl, the Agent's Skill copies, the granted plugins' Skills); Claude Code and Grok take it as is.
+// the Skills (loopctl and the Agent's Skill copies); Claude Code and Grok take it as is.
 func (e *Executor) writeSkillPlugin(ctx context.Context, snap agentconfig.Snapshot, plugin string) error {
 	if err := os.RemoveAll(plugin); err != nil {
 		return err

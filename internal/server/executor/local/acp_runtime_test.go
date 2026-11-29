@@ -95,7 +95,7 @@ func (h *acpHarness) recorded(id uuid.UUID) (string, []string) {
 }
 
 // A Grok turn runs in an ACP session of `grok agent ... stdio` with prompts off, the Agent's model and effort, the
-// platform's Skills as a plugin directory and the granted plugins' MCP servers; the platform prompt goes with the
+// platform's Skills as a plugin directory and no MCP servers of the platform's; the platform prompt goes with the
 // session's first message, and only then. The session id becomes the session; after a restart the session continues
 // (loaded, its history not repeated as the reply). Grok uses this computer's login: the real HOME, no xAI key.
 func TestGrokTurnSessionAndResume(t *testing.T) {

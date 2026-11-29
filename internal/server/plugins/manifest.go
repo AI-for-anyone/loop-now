@@ -1,6 +1,6 @@
-// Package plugins implements install, config, enabling, grants and accounts for the second version of plugins
-// (plugins/SPEC.md §2, §5, §6). It provides the plugin host supervisor with the plugins to load and assembles the
-// agent-side parameters for Pi. Reading and validating manifests lives in pluginmanifest.
+// Package plugins implements install, config, project enabling and accounts for the second version of plugins
+// (plugins/SPEC.md §2, §5, §6), and provides the plugin host supervisor with the plugins to load. A plugin is its
+// platform side; nothing from it reaches an Agent. Reading and validating manifests lives in pluginmanifest.
 package plugins
 
 import "loop-now/internal/pluginmanifest"

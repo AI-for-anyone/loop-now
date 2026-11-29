@@ -2,7 +2,7 @@
 
 The canonical plugin contract lives in the repository and is versioned with the code:
 
-- [`plugins/SPEC.md`](https://github.com/AI-for-anyone/loop-now/blob/main/plugins/SPEC.md) — the full specification: package format, the `package.json` manifest (`pi` and `loopNow` sections), the event catalog, hook kinds and timeouts, permissions, identity management, channels, and installation.
+- [`plugins/SPEC.md`](https://github.com/AI-for-anyone/loop-now/blob/main/plugins/SPEC.md) — the full specification: package format, the `package.json` manifest (the `loopNow` section), the event catalog, hook kinds and timeouts, permissions, identity management, channels, and installation.
 - [`api/plugin-host-protocol.md`](https://github.com/AI-for-anyone/loop-now/blob/main/api/plugin-host-protocol.md) — the stdio JSON-lines wire protocol between the server and the shared Node plugin host.
 - [`plugins/sdk/README.md`](https://github.com/AI-for-anyone/loop-now/blob/main/plugins/sdk/README.md) — the `@loop-now/plugin-sdk` reference: typed event names, the delivery library with retries and HMAC-SHA256 signing, state and secrets access, and config helpers.
 
@@ -12,13 +12,14 @@ The canonical plugin contract lives in the repository and is versioned with the 
 
 | Section | Declares |
 | --- | --- |
-| `pi` | The agent side: Pi extensions, Skills, MCP servers, CLIs — standard Pi package fields. |
 | `loopNow.id` | Stable plugin identity. |
-| `loopNow.platform` | Entry file of the platform side, loaded into the shared host. |
+| `loopNow.platform` | Entry file of the platform side, loaded into the shared host. Required: a plugin is its platform side. |
 | `loopNow.events` | The event catalog entries the platform side subscribes to. |
 | `loopNow.permissions` | API scopes the plugin may call (`state`, `inbox.send`, `identities.manage`, …). |
 | `loopNow.configSchema` | Plain JSON Schema rendered as the plugin's configuration form; `x-secret` fields are write-only, `x-scope: project` fields can be overridden per project. |
-| `loopNow.accounts` / `mcpServers` / `cli` / `buttons` / `http` / `schedules` / `channels` | Optional platform capabilities, each gated by the manifest. |
+| `loopNow.accounts` / `actions` / `http` / `schedule` / `channels` | Optional platform capabilities, each gated by the manifest. |
+
+A `pi` section and `loopNow.mcpServers`, `loopNow.bin` and `loopNow.providerState` were the agent side, removed on 2026-11-28: a package with only those cannot be installed, and in a package that also has a platform side they are ignored (the manifest lists them in `ignoredAgentSide`).
 
 ### Validation
 
