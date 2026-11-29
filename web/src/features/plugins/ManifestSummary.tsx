@@ -72,11 +72,9 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 
 const list = text.list
 
-// Shared by the pre-install confirmation and the plugin details: what each side contains, the events it subscribes to and the permissions
-// it asks for, one line of explanation per item.
-// preview: the preview before installing or updating; the Pi extension row additionally explains that the model providers it registers are
-// read only after confirming.
-export function ManifestSummary({ manifest, columns = true, preview, layout = 'groups' }: { manifest: Manifest; columns?: boolean; preview?: 'install' | 'update'; layout?: Layout }) {
+// Shared by the pre-install confirmation and the plugin details: what the platform side contains, any ignored Agent-side fields in the
+// package, the events it subscribes to and the permissions it asks for, one line of explanation per item.
+export function ManifestSummary({ manifest, columns = true, layout = 'groups' }: { manifest: Manifest; columns?: boolean; layout?: Layout }) {
   const c = manifest.components
   const configFields = fieldsOf(manifest.configSchema)
   const secretCount = configFields.filter((field) => field.secret).length
@@ -92,19 +90,17 @@ export function ManifestSummary({ manifest, columns = true, preview, layout = 'g
     c.schedules.length > 0 && <Row key="schedule" name={text.schedule} hint={list(c.schedules.map((schedule) => text.scheduleItem(schedule.id, schedule.cron)))} />,
     c.actions.length > 0 && <Row key="actions" name={text.actions} hint={list(c.actions.map((action) => localizedText(action.label)))} />,
   ].filter(Boolean)
-  const agentRows = [
-    c.agentExtensions > 0 && <Row key="ext" name={text.extensions(c.agentExtensions)} hint={preview ? text.extensionsPreviewHint[preview] : text.extensionsHint} />,
-    c.skills.length > 0 && <Row key="skills" name={text.skills} hint={list(c.skills)} />,
-    c.mcpServers.length > 0 && <Row key="mcp" name={text.mcp} hint={list(c.mcpServers)} />,
-    c.bin.length > 0 && <Row key="bin" name={text.bin} hint={`${list(c.bin)} · ${text.binHint}`} />,
-  ].filter(Boolean)
   const table = layout === 'table'
   return (
     <LayoutContext.Provider value={layout}>
     <div className={cn('grid min-w-0', table ? 'border-t border-hairline-strong' : 'gap-4', columns && !table && 'md:grid-cols-2')}>
       <div className={cn('grid min-w-0 content-start', !table && 'gap-4')}>
         <Group title={text.platformHalf}>{platformRows.length ? platformRows : <Row name={text.none} hint={text.noPlatform} />}</Group>
-        <Group title={text.agentHalf}>{agentRows.length ? agentRows : <Row name={text.none} hint={text.noAgent} />}</Group>
+        {manifest.ignoredAgentSide.length > 0 && (
+          <Group title={text.ignoredAgentSide}>
+            <Row name={list(manifest.ignoredAgentSide)} hint={text.ignoredAgentSideHint} />
+          </Group>
+        )}
       </div>
       <div className={cn('grid min-w-0 content-start', !table && 'gap-4')}>
         <Group title={text.events}>

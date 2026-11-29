@@ -85,7 +85,7 @@ export function ConfirmInstallDialog({ preview, onClose, onInstalled }: { previe
           <p role="status" className="text-[14px] font-bold">{confirmText.sameVersion(manifest.version)}</p>
         ) : (
           <>
-            <ManifestSummary manifest={manifest} preview={update ? 'update' : 'install'} />
+            <ManifestSummary manifest={manifest} />
             <PreviewReadme previewId={preview.previewId} />
           </>
         )}
@@ -93,7 +93,7 @@ export function ConfirmInstallDialog({ preview, onClose, onInstalled }: { previe
           {!update && `${confirmText.notEnabled} · `}
           {confirmText.expires(t.chat.time(preview.expiresAt))}
         </p>
-        <InstallError error={install.error} update={update} />
+        <InstallError error={install.error} />
         <DialogFooter>
           <Button variant="secondary" disabled={install.isPending} onClick={onClose}>
             {confirmText.cancel}
@@ -109,12 +109,11 @@ export function ConfirmInstallDialog({ preview, onClose, onInstalled }: { previe
   )
 }
 
-// On install, 409 name_conflict can mean the plugin id is already installed, or that a model provider it registers has the same id as
-// one from another plugin (on update it can only be the latter);
-// explain both cases and append the server's detail (which says which one it is). Other errors show as usual.
-function InstallError({ error, update }: { error: ApiError | null; update: boolean }) {
+// On install, 409 name_conflict means a plugin with this id is already installed; explain it and append the server's detail. Other errors
+// show as usual.
+function InstallError({ error }: { error: ApiError | null }) {
   if (error?.code !== 'name_conflict') return <ErrorAlert error={error} />
-  const known = confirmText.nameConflict[update ? 'update' : 'install']
+  const known = confirmText.nameConflict
   const detail = serverDetail(error)
   return (
     <Alert variant="error">

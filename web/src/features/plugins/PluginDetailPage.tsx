@@ -36,7 +36,6 @@ import { componentChips } from './manifest'
 import { cardClass, IdVersion, InstalledSourceBadge, PanelTitle, Quiet, RepositoryLink, StatusLabel, surfaceListClass } from './parts'
 import { pluginPath } from './paths'
 import { PluginActionButtons } from './PluginActions'
-import { PluginProviders } from './PluginProviders'
 import { ProjectEnableList } from './ProjectEnable'
 import { ReadmeMarkdown, TruncatedNote } from './Readme'
 import { repositoryUrl } from './repository'
@@ -71,18 +70,12 @@ function resolveRoute(tabParam: string | undefined, viewParam: string | null): {
   return { tab: 'overview', activityView: 'events', expandProjects: false }
 }
 
-// Whether there is anything to say about model providers: it has Pi extensions, or providers were read, or errors occurred.
-const hasProviderInfo = (detail: Detail) =>
-  detail.manifest.components.agentExtensions > 0 || detail.providers.length > 0 || detail.providerErrors.length > 0 || detail.providersError !== null
-
 // Tab 1: Overview — compact 2-column top summary grid (Enabled in projects | Capabilities & security) plus README prose below.
 function OverviewTab({ detail }: { detail: Detail }) {
   const id = detail.plugin.id
   const { manifest } = detail
   const readme = usePluginReadme(id)
   const showReadme = !readme.isPending && readme.data?.file !== null
-  const showProviders = hasProviderInfo(detail)
-  const hasProviderErrors = detail.providersError !== null || detail.providerErrors.length > 0
   const chips = componentChips(manifest)
 
   return (
@@ -100,37 +93,26 @@ function OverviewTab({ detail }: { detail: Detail }) {
           ) : (
             <Quiet>{text.confirm.none}</Quiet>
           )}
-          {showProviders && (
-            <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-ink-700">
-              <span className="font-medium text-ink">{text.providers.title}:</span>
-              {detail.providersError !== null ? (
-                <span className="font-medium text-red-text">{text.providers.failed(detail.providersError)}</span>
-              ) : detail.providers.length > 0 ? (
-                <span>{detail.providers.map((p) => p.name || p.id).join(', ')}</span>
-              ) : (
-                <span className="text-ink-500">{text.providers.none}</span>
-              )}
-            </div>
+          {!detail.plugin.hasPlatform && (
+            <p role="note" className="text-[12.5px] leading-snug font-medium text-ink-700">
+              {copy.noPlatform}
+            </p>
+          )}
+          {manifest.ignoredAgentSide.length > 0 && (
+            <p role="note" className="text-[12.5px] leading-snug text-ink-700">
+              {copy.ignoredAgentSide(text.confirm.list(manifest.ignoredAgentSide))}
+            </p>
           )}
           {manifest.failClosed && (
             <p className="text-[12.5px] font-semibold text-red-text">{text.confirm.failClosed}</p>
           )}
-          <details open={hasProviderErrors || undefined} className="group border-t border-hairline pt-2.5">
+          <details className="group border-t border-hairline pt-2.5">
             <summary className="flex cursor-pointer list-none items-center gap-1.5 text-[12.5px] font-semibold text-ink-700 outline-none hover:text-ink focus-visible:shadow-focus">
               <ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0 transition-transform group-open:rotate-90" />
               <span>{copy.inspectManifest}</span>
             </summary>
             <div className="mt-3 flex min-w-0 flex-col gap-4">
               <ManifestSummary manifest={manifest} columns={false} layout="table" />
-              {showProviders && (
-                <section aria-label={text.providers.title} className="flex min-w-0 flex-col gap-2 border-t border-hairline pt-3.5">
-                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                    <h3 className="text-[13.5px] font-semibold">{text.providers.title}</h3>
-                    <span className="text-[12px] text-ink-500">{text.providers.hint}</span>
-                  </div>
-                  <PluginProviders detail={detail} />
-                </section>
-              )}
             </div>
           </details>
         </section>
@@ -493,7 +475,6 @@ export function PluginDetailPage() {
           <input type="checkbox" checked={deleteData} onChange={(event) => setDeleteData(event.target.checked)} className="mt-1 size-4 accent-red" />
           {copy.deleteData(detail.dataDir)}
         </label>
-        {detail.providers.length > 0 && <p className="text-[13px] leading-snug text-ink-700">{copy.deleteDataProviders}</p>}
       </ConfirmDialog>
     </DraftNavigationGuard>
   )

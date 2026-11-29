@@ -144,7 +144,6 @@ function InstalledRow({
   installer: ReturnType<typeof usePluginInstaller>
 }) {
   const entry = marketEntryOf(markets, plugin)
-  const showAgentCount = !plugin.hasPlatform || plugin.grantedAgents > 0
   return (
     <li className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2.5 px-4 py-3">
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
@@ -158,12 +157,14 @@ function InstalledRow({
           <InstalledSourceBadge plugin={plugin} />
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className={summaryChipClass}>{plugin.hasPlatform ? text.chips.platform : text.chips.agent}</span>
-          <span className={summaryChipClass}>{text.enabledProjects(plugin.enabledProjects)}</span>
-          <span className={summaryChipClass}>
-            {showAgentCount ? text.grantedAgents(plugin.grantedAgents) : text.noAgentHalf}
-          </span>
+          <span className={summaryChipClass}>{plugin.hasPlatform ? text.chips.platform : text.chips.noPlatform}</span>
+          {plugin.hasPlatform && <span className={summaryChipClass}>{text.enabledProjects(plugin.enabledProjects)}</span>}
         </div>
+        {!plugin.hasPlatform && (
+          <p className="text-[12.5px] leading-snug text-ink-700">
+            {text.detail.noPlatform}
+          </p>
+        )}
         {plugin.status === 'error' && plugin.lastError && (
           <p className="text-[12.5px] leading-snug font-medium text-red-text [overflow-wrap:anywhere]">
             {plugin.lastError}

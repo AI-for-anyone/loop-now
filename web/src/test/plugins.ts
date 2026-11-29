@@ -18,7 +18,7 @@ export const webhookSchema = {
 } as unknown as Record<string, never>
 
 export function makeComponents(overrides: Partial<Schemas['PluginComponents']> = {}): Schemas['PluginComponents'] {
-  return { agentExtensions: 0, skills: [], mcpServers: [], bin: [], platform: true, actions: [], channels: [], http: false, schedules: [], ...overrides }
+  return { platform: true, actions: [], channels: [], http: false, schedules: [], ...overrides }
 }
 
 export function makeManifest(overrides: Partial<Schemas['PluginManifest']> = {}): Schemas['PluginManifest'] {
@@ -35,6 +35,7 @@ export function makeManifest(overrides: Partial<Schemas['PluginManifest']> = {})
     configSchema: webhookSchema,
     accounts: [],
     components: makeComponents(),
+    ignoredAgentSide: [],
     ...overrides,
   }
 }
@@ -54,7 +55,6 @@ export function makePlugin(overrides: Partial<Schemas['Plugin']> = {}): Schemas[
     lastError: null,
     hasPlatform: true,
     enabledProjects: 1,
-    grantedAgents: 0,
     installedAt: at,
     updatedAt: at,
     ...overrides,
@@ -68,10 +68,6 @@ export function makeDetail(plugin: Schemas['Plugin'] = makePlugin(), manifest: S
     versions: [{ version: plugin.version, digest: 'sha256-abc', installedAt: at, current: true }],
     installDir: `/work/platform/plugins/${plugin.id}/${plugin.version}`,
     dataDir: `/work/platform/plugins/${plugin.id}/data`,
-    providers: [],
-    providerErrors: [],
-    providersError: null,
-    providerState: {},
   }
 }
 
@@ -157,7 +153,7 @@ export const larkAccountKind: Schemas['PluginAccountKind'] = {
 }
 
 // ---------- Fake plugin backend ----------
-// For page tests: keeps plugins, config, project enablement, accounts and Agent grants in memory per the contract, and records
+// For page tests: keeps plugins, config, project enablement, and accounts in memory per the contract, and records
 // every modifying request; save requests are checked against expectedRevision and get 412 when the version doesn't match.
 export type FakePluginState = {
   details: Schemas['PluginDetail'][]
@@ -165,7 +161,6 @@ export type FakePluginState = {
   // project ID → plugin ID → enablement and config in the project
   projects: Record<string, Record<string, Schemas['ProjectPlugin']>>
   accounts: Schemas['PluginAccount'][]
-  agents: Record<string, Schemas['AgentPlugin'][]>
   deliveries: Record<string, Schemas['PluginDelivery'][]>
   state: Record<string, Schemas['PluginStateEntry'][]>
   logs: Record<string, Schemas['PluginLogEntry'][]>
@@ -187,7 +182,6 @@ export function fakePlugins(initial: Partial<FakePluginState> = {}) {
     configs: {},
     projects: {},
     accounts: [],
-    agents: {},
     deliveries: {},
     state: {},
     logs: {},
@@ -331,22 +325,13 @@ export function fakePlugins(initial: Partial<FakePluginState> = {}) {
       state.accounts = state.accounts.filter((a) => a.id !== params.accountId)
       return new HttpResponse(null, { status: 204 })
     }),
-    http.get(apiUrl('/agents/:agentId/plugins'), ({ params }) => HttpResponse.json({ plugins: state.agents[String(params.agentId)] ?? [] })),
-    http.put(apiUrl('/agents/:agentId/plugins/:pluginId'), async ({ request, params }) => {
-      const { body } = await note(request)
-      const list = state.agents[String(params.agentId)] ?? []
-      const index = list.findIndex((p) => p.pluginId === params.pluginId)
-      if (!list[index].available) return HttpResponse.json(errorBody('plugin_not_enabled', 'not enabled'), { status: 409 })
-      list[index] = { ...list[index], granted: Boolean(body.granted), accountIds: body.accountIds as string[] }
-      return HttpResponse.json(list[index])
-    }),
   ]
   return { state, requests, handlers, writes: () => requests.filter((r) => r.method !== 'GET') }
 }
 
 // The market and the entries in it.
 export function makeMarketEntry(overrides: Partial<Schemas['PluginMarketEntry']> = {}): Schemas['PluginMarketEntry'] {
-  return { id: 'usage-report', displayName: 'Weekly usage report', description: 'Every Monday, sends last week\'s tokens and cost to your inbox.', source: 'git:https://github.com/loop-now/usage-report@v0.9.0', version: '0.9.0', verified: true, installedVersion: null, updateAvailable: false, providerState: {}, ...overrides }
+  return { id: 'usage-report', displayName: 'Weekly usage report', description: 'Every Monday, sends last week\'s tokens and cost to your inbox.', source: 'git:https://github.com/loop-now/usage-report@v0.9.0', version: '0.9.0', verified: true, installedVersion: null, updateAvailable: false, ...overrides }
 }
 
 export function makeMarket(overrides: Partial<Schemas['PluginMarket']> = {}): Schemas['PluginMarket'] {
