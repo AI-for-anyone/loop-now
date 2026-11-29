@@ -247,4 +247,50 @@ describe('Stats layout & styling', () => {
     expect(svg.querySelector('line[data-baseline]')).toHaveAttribute('stroke', 'var(--hairline-strong)')
     expect([...svg.querySelectorAll('rect:not([data-column-outline])')].every((rect) => rect.getAttribute('fill')?.startsWith('var(--chart-'))).toBe(true)
   })
+
+  it('ContextCard avoids fixed-width value/meta columns and keeps the reopen badge inside a wrapping, shrinkable cell', async () => {
+    renderStats({
+      report: (refs) => {
+        const report = statsFixture(refs)
+        return {
+          ...report,
+          context: {
+            ...report.context,
+            agents: [
+              { ...refs.web, name: 'loop-now-orchestrator-very-long-agent-name', calls: 1200, avgInputPerCall: 4_800_000, compactions: 12_345 },
+              { ...refs.server, name: 'loop-now-backend', calls: 900, avgInputPerCall: 3_700_000, compactions: 0 },
+              { ...refs.cli, name: 'cli', calls: 12, avgInputPerCall: 999, compactions: 1 },
+            ],
+          },
+        }
+      },
+    })
+    const card = await screen.findByRole('region', { name: 'Context per reply' })
+    const list = within(card).getByRole('list')
+    expect(list.parentElement).toHaveClass('@container')
+    expect(list.className).not.toContain('118px')
+    expect(list.className).not.toContain('54px')
+    expect(list).toHaveClass('grid')
+
+    const rows = within(card).getAllByRole('listitem')
+    expect(rows).toHaveLength(3)
+    for (const row of rows) {
+      expect(row).toHaveClass('grid-cols-subgrid')
+      expect(row.className).not.toContain('118px')
+      expect(row.className).not.toContain('54px')
+    }
+
+    const longName = within(rows[0]).getByText('loop-now-orchestrator-very-long-agent-name')
+    expect(longName).toHaveClass('truncate', 'max-w-[120px]')
+    expect(longName).toHaveAttribute('title', 'loop-now-orchestrator-very-long-agent-name')
+
+    const badge = within(rows[0]).getByText('New session due')
+    expect(badge).toHaveAttribute('title', 'Average context above 120K tokens')
+    const metaCell = badge.parentElement!
+    expect(metaCell).toHaveClass('min-w-0', 'flex-wrap')
+    expect(metaCell).not.toHaveClass('whitespace-nowrap')
+    expect(metaCell).toHaveTextContent('12,345 compactionsNew session due')
+
+    expect(rows[2]).toHaveTextContent('999 tokens1 compaction')
+  })
 })

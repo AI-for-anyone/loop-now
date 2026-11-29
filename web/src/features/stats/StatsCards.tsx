@@ -167,31 +167,35 @@ export function ContextCard({ report }: { report: Report }) {
   return (
     <Card title={text.context.title} unit={text.context.unit}>
       {agents.length ? (
-        <ul className="flex flex-col gap-1.5">
-          {agents.map((agent) => (
-            <li
-              key={agent.agentId}
-              className="grid grid-cols-[minmax(48px,120px)_minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-0.5 text-[12.5px] sm:grid-cols-[minmax(48px,120px)_minmax(0,1fr)_54px_118px]"
-            >
-              <span className="truncate font-medium">{agent.name}</span>
-              <Bar value={agent.avgInputPerCall} max={max} color={COLOR.blue} />
-              <span className="text-right font-mono text-[12px] font-medium tabular-nums">
-                {text.wan(agent.avgInputPerCall)}
-              </span>
-              <span className="col-span-3 flex items-center gap-1.5 text-[11.5px] whitespace-nowrap text-ink-700 sm:col-span-1">
-                {text.context.compactions(agent.compactions)}
-                {agent.avgInputPerCall > REOPEN_CONTEXT && (
-                  <span
-                    title={text.context.reopenTitle}
-                    className="rounded-stamp bg-[var(--status-interrupt)] px-1.5 text-[10.5px] font-semibold text-[#111111]"
-                  >
-                    {text.context.reopen}
-                  </span>
-                )}
-              </span>
-            </li>
-          ))}
-        </ul>
+        <div className="@container">
+          <ul className="grid grid-cols-[minmax(48px,auto)_minmax(0,1fr)_auto] gap-x-2.5 gap-y-2 @lg:grid-cols-[minmax(48px,auto)_minmax(0,1fr)_auto_auto] @lg:gap-y-1.5">
+            {agents.map((agent) => (
+              <li
+                key={agent.agentId}
+                className="col-span-full grid grid-cols-subgrid items-center gap-y-0.5 text-[12.5px]"
+              >
+                <span className="min-w-0 max-w-[120px] truncate font-medium" title={agent.name}>
+                  {agent.name}
+                </span>
+                <Bar value={agent.avgInputPerCall} max={max} color={COLOR.blue} />
+                <span className="text-right font-mono text-[12px] font-medium whitespace-nowrap tabular-nums">
+                  {text.wan(agent.avgInputPerCall)}
+                </span>
+                <span className="col-span-full flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] text-ink-700 @lg:col-span-1">
+                  <span className="whitespace-nowrap">{text.context.compactions(agent.compactions)}</span>
+                  {agent.avgInputPerCall > REOPEN_CONTEXT && (
+                    <span
+                      title={text.context.reopenTitle}
+                      className="rounded-stamp bg-[var(--status-interrupt)] px-1.5 text-[10.5px] font-semibold whitespace-nowrap text-[#111111]"
+                    >
+                      {text.context.reopen}
+                    </span>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : (
         <Quiet>{text.context.none}</Quiet>
       )}
