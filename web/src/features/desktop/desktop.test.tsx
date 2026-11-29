@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Schemas } from '@/api/client'
@@ -136,8 +136,12 @@ describe('Desktop shell notifications and the Dock unread count', () => {
     server.use(...baseHandlers([agent]))
     const { router } = renderRoutes(routes, defaultAgentsPath)
     await openInboxStream(0)
+    // Wait for defaultAgentsPath's automatic redirect to the Agent chat to finish so it cannot race the notification navigation.
+    await screen.findByRole('heading', { name: 'Reviewer', level: 1 })
     expect(bridge.onNavigate).toHaveBeenCalled()
-    bridge.navigate?.('/settings')
+    act(() => {
+      bridge.navigate?.('/settings')
+    })
     await waitFor(() => expect(router.state.location.pathname).toBe('/settings'))
     expect(await screen.findByRole('heading', { level: 1, name: 'Global settings' })).toBeInTheDocument()
   })
