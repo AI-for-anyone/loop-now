@@ -171,11 +171,19 @@ export function WakesCard({ report, scopeOf }: { report: Report; scopeOf: ScopeO
 export function ContextCard({ report }: { report: Report }) {
   const agents = report.context.agents.slice(0, 6)
   const max = agents[0]?.avgInputPerCall ?? 0
+  const hasReopen = agents.some((agent) => agent.avgInputPerCall > REOPEN_CONTEXT)
   return (
     <Card title={text.context.title} unit={text.context.unit}>
       {agents.length ? (
         <div className="@container">
-          <ul className="grid grid-cols-[minmax(48px,auto)_minmax(0,1fr)_auto] gap-x-2.5 gap-y-2 @lg:grid-cols-[minmax(48px,auto)_minmax(0,1fr)_auto_auto] @lg:gap-y-1.5">
+          <ul
+            className={cn(
+              'grid grid-cols-[minmax(48px,auto)_minmax(0,1fr)_auto] gap-x-2.5 gap-y-2 @lg:gap-y-1.5',
+              hasReopen
+                ? '@lg:grid-cols-[minmax(48px,auto)_minmax(0,1fr)_auto_auto_auto]'
+                : '@lg:grid-cols-[minmax(48px,auto)_minmax(0,1fr)_auto_auto]',
+            )}
+          >
             {agents.map((agent) => (
               <li
                 key={agent.agentId}
@@ -188,12 +196,13 @@ export function ContextCard({ report }: { report: Report }) {
                 <span className="text-right font-mono text-[12px] font-medium whitespace-nowrap tabular-nums">
                   {text.wan(agent.avgInputPerCall)}
                 </span>
-                <span className="col-span-full flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] text-ink-700 @lg:col-span-1">
-                  <span className="whitespace-nowrap">{text.context.compactions(agent.compactions)}</span>
+                {/* Below @lg, compactions and the reopen tag wrap together under the bar; at @lg they dissolve into separate subgrid columns. */}
+                <span className="col-span-full flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] text-ink-700 @lg:contents">
+                  <span className="justify-self-start whitespace-nowrap">{text.context.compactions(agent.compactions)}</span>
                   {agent.avgInputPerCall > REOPEN_CONTEXT && (
                     <span
                       title={text.context.reopenTitle}
-                      className="rounded-stamp bg-[var(--status-interrupt)] px-1.5 text-[10.5px] font-semibold whitespace-nowrap text-[#111111]"
+                      className="justify-self-start rounded-stamp bg-[var(--status-interrupt)] px-1.5 text-[10.5px] font-semibold whitespace-nowrap text-[#111111]"
                     >
                       {text.context.reopen}
                     </span>

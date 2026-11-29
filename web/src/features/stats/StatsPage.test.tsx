@@ -294,6 +294,76 @@ describe('Stats layout & styling', () => {
     expect(rows[2]).toHaveTextContent('999 tokens1 compaction')
   })
 
+  it('ContextCard puts compactions and the reopen tag in separate wide subgrid columns so tags line up across rows', async () => {
+    const { unmount } = renderStats({
+      report: (refs) => {
+        const report = statsFixture(refs)
+        return {
+          ...report,
+          context: {
+            ...report.context,
+            agents: [
+              { ...refs.web, name: 'loop-now-main', calls: 100, avgInputPerCall: 4_800_000, compactions: 0 },
+              { ...refs.server, name: 'loop-now-server', calls: 90, avgInputPerCall: 3_200_000, compactions: 12 },
+              { ...refs.test, name: 'loop-now-web', calls: 80, avgInputPerCall: 3_100_000, compactions: 1 },
+              { ...refs.cli, name: 'loop-now-cli', calls: 40, avgInputPerCall: 80_000, compactions: 3 },
+            ],
+          },
+        }
+      },
+    })
+    const card = await screen.findByRole('region', { name: 'Context per reply' })
+    const list = within(card).getByRole('list')
+    expect(list).toHaveClass(
+      'grid',
+      'grid-cols-[minmax(48px,auto)_minmax(0,1fr)_auto]',
+      '@lg:grid-cols-[minmax(48px,auto)_minmax(0,1fr)_auto_auto_auto]',
+    )
+
+    const rows = within(card).getAllByRole('listitem')
+    expect(rows).toHaveLength(4)
+
+    for (const [index, compactionsLabel] of ['0 compactions', '12 compactions', '1 compaction'].entries()) {
+      const row = rows[index]
+      expect(row).toHaveClass('grid-cols-subgrid')
+      const compactions = within(row).getByText(compactionsLabel)
+      const badge = within(row).getByText('New session due')
+      expect(compactions).not.toContainElement(badge)
+      expect(compactions).toHaveClass('justify-self-start', 'whitespace-nowrap')
+      expect(badge).toHaveClass('justify-self-start', 'whitespace-nowrap')
+      const metaWrapper = compactions.parentElement!
+      expect(metaWrapper).toBe(badge.parentElement)
+      expect(metaWrapper).toHaveClass('col-span-full', 'flex', 'min-w-0', 'flex-wrap', '@lg:contents')
+      expect(metaWrapper).not.toHaveClass('@lg:col-span-1')
+    }
+
+    const underLimitCompactions = within(rows[3]).getByText('3 compactions')
+    expect(within(rows[3]).queryByText('New session due')).toBeNull()
+    expect(underLimitCompactions.parentElement).toHaveClass('@lg:contents')
+    expect(underLimitCompactions.parentElement!.children).toHaveLength(1)
+    unmount()
+
+    renderStats({
+      report: (refs) => {
+        const report = statsFixture(refs)
+        return {
+          ...report,
+          context: {
+            ...report.context,
+            agents: [
+              { ...refs.web, name: 'loop-now-main', calls: 50, avgInputPerCall: 90_000, compactions: 0 },
+              { ...refs.server, name: 'loop-now-server', calls: 40, avgInputPerCall: 60_000, compactions: 4 },
+            ],
+          },
+        }
+      },
+    })
+    const quietCard = await screen.findByRole('region', { name: 'Context per reply' })
+    const quietList = within(quietCard).getByRole('list')
+    expect(quietList).toHaveClass('@lg:grid-cols-[minmax(48px,auto)_minmax(0,1fr)_auto_auto]')
+    expect(quietList).not.toHaveClass('@lg:grid-cols-[minmax(48px,auto)_minmax(0,1fr)_auto_auto_auto]')
+  })
+
   it('ModelCostCard and WakesCard cap long names and wrap unbreakable model or Agent labels', async () => {
     const longAgent = 'very_long_agent_name_for_production_deployments_01'
     const longModel = 'provider_very_long_custom_unpriced_model_identifier_v2'
