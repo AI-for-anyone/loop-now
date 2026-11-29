@@ -46,6 +46,17 @@
   --code-border: rgb(0 0 0 / 0.08);
   --code-muted: #59606D;
   --inline-code-bg: rgb(15 23 42 / 0.055);
+  /* File change diffs (light) */
+  --diff-bg: var(--code-bg);
+  --diff-fg: var(--code-fg);
+  --diff-border: var(--code-border);
+  --diff-muted: var(--code-muted);
+  --diff-add-bg: #DCFCE7;
+  --diff-add-fg: var(--green-text);
+  --diff-del-bg: #FEE2E2;
+  --diff-del-fg: var(--red-text);
+  --diff-hunk-bg: var(--tint-blue);
+  --diff-hunk-fg: var(--ink-500);
   --ink-faint: #9CA3AF;
   --file-card-gone-icon: #D4D4D4;
 
@@ -177,6 +188,17 @@
   --code-border: rgb(255 255 255 / 0.10);
   --code-muted: #8F98A8;
   --inline-code-bg: rgb(255 255 255 / 0.10);
+  /* File change diffs (dark) */
+  --diff-bg: var(--code-bg);
+  --diff-fg: var(--code-fg);
+  --diff-border: var(--code-border);
+  --diff-muted: var(--code-muted);
+  --diff-add-bg: var(--tint-green);
+  --diff-add-fg: var(--green-text);
+  --diff-del-bg: var(--tint-red);
+  --diff-del-fg: var(--red-text);
+  --diff-hunk-bg: var(--tint-blue);
+  --diff-hunk-fg: var(--ink-500);
   --ink-faint: #6B7280;
   --file-card-gone-icon: #4A4A4A;
 
