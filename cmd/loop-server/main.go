@@ -1,7 +1,7 @@
 // loop-server is the Loop Now server. All configuration comes from environment variables; see
 // internal/server/config.
-// When given an admin subcommand (version, identity, token; see internal/server/admincli), it only runs the
-// subcommand and does not start the server.
+// Only no arguments starts the server. An admin subcommand (version, identity, token; see internal/server/admincli)
+// only runs the subcommand; -h, --help, -help and help print the usage; anything else is a usage error (see route).
 package main
 
 import (
@@ -18,9 +18,12 @@ import (
 
 func main() {
 	// Admin subcommands (external identities, tokens, version) read and write the database directly without
-	// starting the server.
-	if len(os.Args) > 1 && admincli.IsCommand(os.Args[1]) {
-		os.Exit(admincli.Run(context.Background(), os.Args[1:], admincli.Options{Getenv: os.Getenv, Stdout: os.Stdout, Stderr: os.Stderr}))
+	// starting the server; help and unknown arguments exit before the configuration is read.
+	admin := func(args []string) int {
+		return admincli.Run(context.Background(), args, admincli.Options{Getenv: os.Getenv, Stdout: os.Stdout, Stderr: os.Stderr})
+	}
+	if code, start := route(os.Args[1:], os.Stdout, os.Stderr, admin); !start {
+		os.Exit(code)
 	}
 	cfg, err := config.Load(os.Getenv)
 	if err != nil {
