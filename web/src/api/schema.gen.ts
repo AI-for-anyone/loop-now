@@ -1132,6 +1132,122 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/computer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read this computer's name
+         * @description The name this computer has in the Loop Now account's list of computers (on loop-now.app and in the consoles of
+         *     the account's other computers) and on the relay's sign-in page. Unless the person gave it one, it is the
+         *     computer's own name (on macOS the computer name, as `scutil --get ComputerName` reads it; elsewhere the host
+         *     name), read again within a minute after it changes.
+         */
+        get: operations["getComputer"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Rename this computer
+         * @description Saved at once in the data folder. name is trimmed; null or a blank name goes back to the computer's own name.
+         *     The relay has the same rules: at most 64 characters, no control characters, line or paragraph separators
+         *     (U+2028, U+2029) or text-direction embeddings, overrides and isolates (U+202A–202E, U+2066–2069). When this
+         *     computer is registered at the relay (it has a tunnel address) and signed in, the relay is told before the
+         *     answer; when the relay cannot be told now, it is told at the next tunnel bring-up or list of computers.
+         *     Errors: 422 when the name breaks a rule; 409 relay_signed_out when this server cannot keep it (its relay file in
+         *     the data folder could not be read at start-up).
+         */
+        patch: operations["updateComputer"];
+        trace?: never;
+    };
+    "/relay/hosts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the Loop Now account's computers
+         * @description The computers signed in to the same Loop Now account as this one, oldest first, as the relay lists them, with
+         *     this computer marked self (it is listed once it has a tunnel address). openUrl opens a computer for the
+         *     signed-in account through the relay (https://loop-now.app/open/{id}): the console's computer switcher links
+         *     to it. Empty while this computer is signed out. The list is cached for 20 seconds; when the relay fails, a
+         *     list from the last 5 minutes is answered instead. A credential the relay refuses signs this computer out (an
+         *     empty list). Also at the remote door with a device session.
+         *     Errors: 502 relay_failed when the relay refused or could not be reached and nothing recent is cached.
+         */
+        get: operations["listRelayHosts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/relay/open-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the link that opens this computer with the Loop Now account (the pair page's sign-in button)
+         * @description url is https://loop-now.app/open/{id} for this computer while it is signed in to a Loop Now account and has a
+         *     tunnel address: the pair page offers "Sign in with Loop Now account" with it. There the person signs in to the
+         *     account; the relay checks that this computer belongs to it and is online, asks it for a one-time pairing code
+         *     (POST /relay/pairing-codes) and sends the browser to this computer's /pair#<code>. null otherwise. At the remote
+         *     door it needs no device session; it tells nothing but this link.
+         */
+        get: operations["getRelayOpenLink"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/relay/pairing-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a one-time pairing code for a browser the relay signed in (called by the relay only)
+         * @description The relay calls it through the tunnel when a person signed in to this computer's Loop Now account opens it on
+         *     loop-now.app (the relay's contract, "The signed call (relay → host)"). It needs no device session, no
+         *     Authorization and no Origin: the relay signs it with the secret it gave this computer at register or bring-up
+         *     (kept in the data folder, readable only by the user the server runs as, never logged). The signature is the
+         *     lowercase hex HMAC-SHA256, keyed with the secret's UTF-8 bytes, of "loop-now-relay-v1", the method, the path,
+         *     X-Loop-Now-Relay-Timestamp and X-Loop-Now-Relay-Nonce, each followed by a line feed, and then the raw body.
+         *     The server answers 401 unauthenticated, without saying why (its log does), unless: the request came in at the
+         *     remote door, access from phones is on, this computer has a relay secret, the three headers are well formed
+         *     (timestamp `^[0-9]{1,12}$`, nonce `^[A-Za-z0-9_-]{16,64}$`, signature `^[0-9a-f]{64}$`) and the body is at most
+         *     16 KiB, the timestamp is within 120 seconds of this computer's clock, the signature matches (compared in
+         *     constant time), and the nonce was not in an accepted call in the last 5 minutes. Then it makes a one-time
+         *     pairing code like the QR codes of POST /device-pairings, but valid for 2 minutes; the device that uses it at
+         *     POST /device-sessions is named deviceName unless the pair page names it. The local door answers 403 forbidden.
+         *     Errors: 422 when deviceName breaks a rule.
+         */
+        post: operations["createRelayPairingCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/model-providers/{providerId}/models": {
         parameters: {
             query?: never;
@@ -5063,6 +5179,62 @@ export interface components {
              * @description When the server stops waiting for the browser
              */
             expiresAt: string;
+        };
+        Computer: {
+            /** @description This computer's name: the one the person gave it, else defaultName (empty only when the system names it nothing) */
+            name: string;
+            /** @description The computer's own name (macOS: the computer name; elsewhere the host name) */
+            defaultName: string;
+            /** @description Whether the person gave it a name */
+            custom: boolean;
+        };
+        ComputerPatch: {
+            /** @description The new name; null or blank goes back to defaultName */
+            name: string | null;
+        };
+        RelayHost: {
+            /** @description The computer's id at the relay */
+            id: string;
+            /** @description Its name; null when it never sent one. For self, this computer's own name (GET /computer) */
+            name: string | null;
+            /** @description Its tunnel address's host name, such as k3v9q2x7m4tb.loop-now.app */
+            hostname: string;
+            /** @description Its tunnel address, https://<hostname> */
+            url: string;
+            /** @description Whether its tunnel has a live connection, as the relay saw it in the last 15 seconds or so */
+            online: boolean;
+            /**
+             * Format: date-time
+             * @description When the relay last saw its tunnel connected or brought up; null before its first bring-up
+             */
+            lastSeenAt: string | null;
+            /** @description Whether it is this computer */
+            self: boolean;
+            /** @description Opens it for the signed-in account through the relay: https://loop-now.app/open/{id} */
+            openUrl: string;
+        };
+        RelayHostList: {
+            hosts: components["schemas"]["RelayHost"][];
+        };
+        RelayOpenLink: {
+            /** @description https://loop-now.app/open/{id} for this computer; null while it is signed out or has no tunnel address */
+            url: string | null;
+        };
+        RelayPairingCodeRequest: {
+            /**
+             * @description The name for the device that uses the code (the relay makes it from the browser's User-Agent, such as
+             *     "iPhone · Safari"); omitted or blank means the redeeming browser's User-Agent names it
+             */
+            deviceName?: string;
+        };
+        RelayPairingCode: {
+            /** @description The one-time code, for <address>/pair#<code> */
+            code: string;
+            /**
+             * @description Seconds the code works
+             * @constant
+             */
+            expiresIn: 120;
         };
         TunnelSettings: {
             /** @description Access from phones through the tunnel */
@@ -13344,6 +13516,158 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+        };
+    };
+    getComputer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The name */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Computer"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    updateComputer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ComputerPatch"];
+            };
+        };
+        responses: {
+            /** @description The name after the change */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Computer"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+        };
+    };
+    listRelayHosts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The account's computers */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RelayHostList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The relay refused or could not be reached (relay_failed); the message carries its reason */
+            502: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getRelayOpenLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The link, or null */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RelayOpenLink"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createRelayPairingCode: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Unix seconds when the relay made the call */
+                "X-Loop-Now-Relay-Timestamp": string;
+                /** @description New for every call */
+                "X-Loop-Now-Relay-Nonce": string;
+                /** @description The signature described above */
+                "X-Loop-Now-Relay-Signature": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RelayPairingCodeRequest"];
+            };
+        };
+        responses: {
+            /** @description The new code; shown only now */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    /** @description no-store */
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RelayPairingCode"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["PayloadTooLarge"];
+            422: components["responses"]["ValidationFailed"];
         };
     };
     listModels: {
