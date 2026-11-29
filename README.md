@@ -39,7 +39,7 @@ computer, and you can pick it up from your phone.
 - 🤝 **Bring the agents you already pay for.** Claude Code, Codex, Antigravity, Grok, any ACP command — or the bundled Pi.
 - 🧭 **Tasks you can watch.** A Manager writes the workflow; every step runs in its own git worktree, then opens a PR.
 - 📱 **From anywhere.** Pair your phone with a QR code; your computer gets its own `https://<id>.loop-now.app`.
-- 🧩 **Built to extend.** Plugins bring CLI and MCP tools, event hooks, accounts and Skills in one versioned package.
+- 🧩 **Built to extend.** Plugins hook into the platform: events, approvals, accounts, notifications — one versioned package.
 
 ### Download the desktop app
 
@@ -181,13 +181,17 @@ chat, approve requests, follow tasks — live.
 
 ### 4. Built to extend: plugins
 
-A plugin is one directory whose `package.json` is the manifest, with up to two sides:
+A plugin is one directory whose `package.json` is the manifest. It runs in a Node plugin host next to the server and
+extends the platform itself:
 
-- the **agent side** — a standard [Pi package](https://pi.dev/packages): extensions, Skills, MCP servers and CLIs;
-- the **platform side** — runs in a Node plugin host next to the server, subscribes to platform events and calls the
-  platform API with a scoped token.
+- **subscribe to events** — a reply ended, a message arrived, a task moved on;
+- **hook in** — block, change or claim what happens (for example a console command), or just observe;
+- **keep state and secrets**, with a settings form generated from the plugin's JSON Schema;
+- **bring accounts and channels** — for example connect an external identity, or deliver notifications;
+- **call the platform API** with a token scoped to the permissions you approved.
 
-Install once, enable per project, grant per Agent. Official plugins include a webhook that POSTs Inbox events to your URL.
+Install once, then enable per project. Official plugins include a webhook that POSTs Inbox events to your URL. Tools for
+Agents come from the Skills library and from each CLI's own configuration, not from plugins.
 Read the [plugin guide](https://ai-for-anyone.github.io/loop-now/plugins/) and the [specification](plugins/SPEC.md).
 
 <a id="docs"></a>
