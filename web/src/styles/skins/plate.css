@@ -67,6 +67,17 @@
   --code-border: transparent;
   --code-muted: var(--riso-yellow);
   --inline-code-bg: var(--surface-subtle);
+  /* File change diffs on white paper so red and green tints keep clean Risograph contrast */
+  --diff-bg: var(--surface-control);
+  --diff-fg: var(--ink);
+  --diff-border: var(--hairline);
+  --diff-muted: var(--ink-500);
+  --diff-add-bg: var(--tint-green);
+  --diff-add-fg: var(--green-text);
+  --diff-del-bg: var(--tint-red);
+  --diff-del-fg: var(--red-text);
+  --diff-hunk-bg: var(--tint-blue);
+  --diff-hunk-fg: var(--ink-500);
   --ink-faint: var(--ink-500);
   --file-card-gone-icon: #B3ADA2;
 

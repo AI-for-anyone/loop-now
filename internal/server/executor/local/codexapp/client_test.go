@@ -184,6 +184,28 @@ func TestServerRequestsAreAnswered(t *testing.T) {
 	}
 }
 
+// A file change approval names only its item: what it changes comes from the item started just before, shown as each
+// file's path and its lines removed and added (a new file's content all added), with the real characters.
+func TestFileChangeApprovalShowsTheChanges(t *testing.T) {
+	h := newHarness(t)
+	c := h.start()
+	asked := make(chan codexapp.Approval, 1)
+	c.SetApprovals(func(_ context.Context, a codexapp.Approval) bool {
+		asked <- a
+		return false
+	})
+	thread, _ := c.StartThread(ctx(t), codexapp.ThreadOptions{Cwd: h.home})
+	if r := turn(t, c, thread, "fake:patchapproval", nil); r.Text != "approval=decline" {
+		t.Fatalf("approval: %q", r.Text)
+	}
+	a := <-asked
+	want := "/w/index.html\n@@ -2,3 +2,3 @@\n <body>\n-<p><b>old</b> text</p>\n+<p><b>new</b> text</p>\n </body>\n\n" +
+		"/w/page.html\nNew file\n+<p class=\"x\">Tom & Jerry</p>"
+	if a.Kind != executor.PermissionFileChange || a.Title != "Change files" || a.Detail != want {
+		t.Fatalf("%s %q:\n%s\nwant\n%s", a.Kind, a.Title, a.Detail, want)
+	}
+}
+
 // A stop reaches the turn even when asked before the turn reported its id; a turn that ignores it keeps running until
 // the caller ends the process.
 func TestInterrupt(t *testing.T) {

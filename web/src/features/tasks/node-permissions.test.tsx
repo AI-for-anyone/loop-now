@@ -78,4 +78,21 @@ describe('Approving in a task node', () => {
     await act(async () => { release(); await new Promise((resolve) => setTimeout(resolve, 50)) })
     expect(screen.queryByText('git push origin main')).toBeNull()
   })
+
+  it('a file change request in a task node renders removed and added diff lines', async () => {
+    const edit = makePermissionRequest({
+      runId,
+      taskId,
+      nodeRunId: nodeId,
+      kind: 'file_change',
+      title: 'Edit /w/app.html',
+      detail: '/w/app.html\n-<p>before</p>\n+<p>after</p>',
+    })
+    setup([edit])
+    const editCard = (await screen.findByText('Edit /w/app.html')).closest('[data-permission-request]') as HTMLElement
+    const diffPre = editCard.querySelector('pre[data-diff]') as HTMLElement
+    expect(diffPre).toBeTruthy()
+    expect(within(diffPre).getByText('-<p>before</p>')).toHaveClass('bg-diff-del-bg', 'text-diff-del-fg')
+    expect(within(diffPre).getByText('+<p>after</p>')).toHaveClass('bg-diff-add-bg', 'text-diff-add-fg')
+  })
 })

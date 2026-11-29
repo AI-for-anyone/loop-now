@@ -177,6 +177,8 @@ type Client struct {
 	// approve answers approval requests; asking cancels each one still waiting for its answer, by request id.
 	approve ApprovalFunc
 	asking  map[string]context.CancelCauseFunc
+	// fileChanges are the changes of the file change items started and not yet completed, by item id.
+	fileChanges map[string]json.RawMessage
 
 	done    chan struct{}
 	exitErr error
@@ -438,6 +440,7 @@ func (c *Client) notification(method string, params json.RawMessage) {
 		}
 		return
 	}
+	c.trackFileChange(method, params)
 	if method == "item/completed" && c.commandEnded(params) {
 		return
 	}

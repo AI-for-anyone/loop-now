@@ -118,6 +118,117 @@ describe('Approving in the chat', () => {
     expect(await screen.findByText('FYI: the build is green')).toBeInTheDocument()
     expect(screen.getAllByText('git push origin main')).toHaveLength(1)
   })
+
+  it('file changes render colored diff lines with real characters; commands, tools and JSON fallbacks stay plain', async () => {
+    const htmlEdit = makePermissionRequest({
+      agentId: agent.id,
+      runId: running.id,
+      kind: 'file_change',
+      title: 'Edit /w/site/index.html',
+      detail: [
+        '/w/site/index.html',
+        'Replaces every occurrence',
+        '@@ Edit 1 of 2',
+        '       <g class="wing">',
+        '-        <path d="M0 0"/>',
+        '+        <path d="M0 0 L4 4"/>',
+        '       </g>',
+        '',
+        '/w/site/new.html',
+        'New file',
+        '+<p>Tom & Jerry</p>',
+        '+',
+        '+- not a removal',
+      ].join('\n'),
+    })
+    const cmd = makePermissionRequest({
+      agentId: agent.id,
+      runId: running.id,
+      kind: 'command',
+      title: 'Run curl',
+      detail: '-s https://example.test/?a=1&b=<2>\n+plain line',
+    })
+    const tool = makePermissionRequest({
+      agentId: agent.id,
+      runId: running.id,
+      kind: 'tool',
+      title: 'search',
+      detail: '{\n  "query": "<tag> & other"\n}',
+    })
+    const fallback = makePermissionRequest({
+      agentId: agent.id,
+      runId: running.id,
+      kind: 'file_change',
+      title: 'Edit /w/unknown',
+      detail: '{\n  "file_path": "/w/unknown",\n  "patch": "<x>"\n}',
+    })
+    const { emit } = await renderChat({ agent, messages: [makeMessage({ text: 'Update site', run: running })] })
+    await emit('snapshot', snapshot([htmlEdit, cmd, tool, fallback]))
+
+    const diffPre = card('Edit /w/site/index.html').querySelector('pre[data-diff]') as HTMLElement
+    expect(diffPre).toBeTruthy()
+    expect(diffPre).toHaveClass('bg-diff-bg', 'font-mono', 'whitespace-pre-wrap', 'max-h-60', 'overflow-auto')
+    const lines = [...diffPre.querySelectorAll('[data-diff-line]')]
+    expect(lines.map((el) => [el.getAttribute('data-diff-line'), el.textContent])).toEqual([
+      ['path', '/w/site/index.html'],
+      ['note', 'Replaces every occurrence'],
+      ['hunk', '@@ Edit 1 of 2'],
+      ['context', '       <g class="wing">'],
+      ['remove', '-        <path d="M0 0"/>'],
+      ['add', '+        <path d="M0 0 L4 4"/>'],
+      ['context', '       </g>'],
+      ['blank', ''],
+      ['path', '/w/site/new.html'],
+      ['note', 'New file'],
+      ['add', '+<p>Tom & Jerry</p>'],
+      ['add', '+'],
+      ['add', '+- not a removal'],
+    ])
+    expect(lines[4]).toHaveClass('bg-diff-del-bg', 'text-diff-del-fg', 'border-l-diff-del-fg')
+    expect(lines[5]).toHaveClass('bg-diff-add-bg', 'text-diff-add-fg', 'border-l-diff-add-fg')
+    expect(lines[12]).toHaveClass('bg-diff-add-bg', 'text-diff-add-fg')
+    expect(lines[2]).toHaveClass('bg-diff-hunk-bg', 'text-diff-hunk-fg')
+    expect(lines[1]).toHaveClass('text-diff-muted')
+
+    for (const title of ['Run curl', 'search', 'Edit /w/unknown']) {
+      const pre = card(title).querySelector('pre') as HTMLElement
+      expect(pre).toBeTruthy()
+      expect(pre).not.toHaveAttribute('data-diff')
+      expect(pre.querySelector('[data-diff-line]')).toBeNull()
+      expect(pre).toHaveClass('bg-code-bg', 'text-code-fg')
+    }
+    expect(card('search').querySelector('pre')).toHaveTextContent('"query": "<tag> & other"')
+  })
+
+  it('a long file edit stays clipped and scrollable inside the card', async () => {
+    const longDetail = [
+      '/w/site/long.html',
+      ...Array.from({ length: 40 }, (_, i) => `-<li>old item ${i + 1}</li>`),
+      ...Array.from({ length: 40 }, (_, i) => `+<li>new item ${i + 1}</li>`),
+      '… 120 more lines not shown',
+    ].join('\n')
+    const longEdit = makePermissionRequest({
+      agentId: agent.id,
+      runId: running.id,
+      kind: 'file_change',
+      title: 'Edit /w/site/long.html',
+      detail: longDetail,
+    })
+    const { emit } = await renderChat({ agent, messages: [makeMessage({ text: 'Rewrite list', run: running })] })
+    await emit('snapshot', snapshot([longEdit]))
+
+    const editCard = card('Edit /w/site/long.html')
+    const diffPre = editCard.querySelector('pre[data-diff]') as HTMLElement
+    expect(diffPre).toHaveClass('max-h-60', 'min-w-0', 'overflow-auto', 'whitespace-pre-wrap', '[overflow-wrap:anywhere]')
+    expect(diffPre.querySelectorAll('[data-diff-line="remove"]')).toHaveLength(40)
+    expect(diffPre.querySelectorAll('[data-diff-line="add"]')).toHaveLength(40)
+    const clippedNote = within(diffPre).getByText('… 120 more lines not shown')
+    expect(clippedNote).toHaveAttribute('data-diff-line', 'note')
+    expect(clippedNote).toHaveClass('text-diff-muted')
+    // Approval actions stay outside the scrolling detail box.
+    const approve = within(editCard).getByRole('button', { name: 'Approve' })
+    expect(diffPre.contains(approve)).toBe(false)
+  })
 })
 
 describe('Imported history in the chat', () => {

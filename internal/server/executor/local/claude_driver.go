@@ -497,7 +497,7 @@ var claudeModes = map[string]string{executor.ModeSupervised: "manual", executor.
 	executor.ModeFull: "bypassPermissions"}
 
 // claudeToolRequest is how a can_use_tool request is shown: Bash is a command (its command line), the file tools a file
-// change (the file, and the change), anything else a tool (its input).
+// change (the file, and the change as lines removed and added), anything else a tool (its input, as indented JSON).
 func claudeToolRequest(t ccstream.ToolPermission) (kind, title, detail string) {
 	var in struct {
 		Command      string `json:"command"`
@@ -507,10 +507,7 @@ func claudeToolRequest(t ccstream.ToolPermission) (kind, title, detail string) {
 		URL          string `json:"url"`
 	}
 	_ = json.Unmarshal(t.Input, &in)
-	pretty := string(t.Input)
-	if b, err := json.MarshalIndent(json.RawMessage(t.Input), "", "  "); err == nil {
-		pretty = string(b)
-	}
+	pretty := executor.PrettyJSON(t.Input)
 	name := t.DisplayName
 	if name == "" {
 		name = t.ToolName
@@ -522,6 +519,9 @@ func claudeToolRequest(t ccstream.ToolPermission) (kind, title, detail string) {
 		file := in.FilePath
 		if file == "" {
 			file = in.NotebookPath
+		}
+		if change, ok := claudeFileChange(t.ToolName, t.Input); ok {
+			pretty = change
 		}
 		return executor.PermissionFileChange, t.ToolName + " " + file, pretty
 	case "WebFetch":
@@ -535,6 +535,105 @@ func claudeToolRequest(t ccstream.ToolPermission) (kind, title, detail string) {
 		title += ": " + firstLine(in.Description)
 	}
 	return executor.PermissionTool, title, pretty
+}
+
+// claudeEdit is one replacement of an Edit or a MultiEdit.
+type claudeEdit struct {
+	Old        *string `json:"old_string"`
+	New        *string `json:"new_string"`
+	ReplaceAll bool    `json:"replace_all"`
+}
+
+// claudeFileChange is the change a file tool asks to make (see executor.ChangeDetail); false when its input is not
+// what the tool takes.
+func claudeFileChange(tool string, input json.RawMessage) (string, bool) {
+	var in struct {
+		claudeEdit
+		FilePath     string       `json:"file_path"`
+		Edits        []claudeEdit `json:"edits"`
+		Content      *string      `json:"content"`
+		NotebookPath string       `json:"notebook_path"`
+		CellID       string       `json:"cell_id"`
+		NewSource    *string      `json:"new_source"`
+		CellType     string       `json:"cell_type"`
+		EditMode     string       `json:"edit_mode"`
+	}
+	if json.Unmarshal(input, &in) != nil {
+		return "", false
+	}
+	var d executor.ChangeDetail
+	switch tool {
+	case "Edit":
+		if in.Old == nil || in.New == nil {
+			return "", false
+		}
+		d.File(in.FilePath)
+		if in.ReplaceAll {
+			d.Note("Replaces every occurrence")
+		}
+		d.Diff(*in.Old, *in.New)
+	case "MultiEdit":
+		if len(in.Edits) == 0 {
+			return "", false
+		}
+		d.File(in.FilePath)
+		for i, e := range in.Edits {
+			if e.Old == nil || e.New == nil {
+				return "", false
+			}
+			label := fmt.Sprintf("Edit %d of %d", i+1, len(in.Edits))
+			if e.ReplaceAll {
+				label += ", replaces every occurrence"
+			}
+			if len(in.Edits) > 1 {
+				d.Part(label)
+			} else if e.ReplaceAll {
+				d.Note("Replaces every occurrence")
+			}
+			d.Diff(*e.Old, *e.New)
+		}
+	case "Write":
+		if in.Content == nil {
+			return "", false
+		}
+		d.File(in.FilePath)
+		if *in.Content == "" {
+			d.Note("Empty file")
+		}
+		d.Added(*in.Content)
+	case "NotebookEdit":
+		if in.NewSource == nil && in.EditMode != "delete" {
+			return "", false
+		}
+		d.File(in.NotebookPath)
+		switch in.EditMode {
+		case "insert":
+			cell := "a new cell"
+			if in.CellType != "" {
+				cell = "a new " + in.CellType + " cell"
+			}
+			if in.CellID != "" {
+				d.Note("Inserts " + cell + " after cell " + in.CellID)
+			} else {
+				d.Note("Inserts " + cell + " at the start")
+			}
+		case "delete":
+			d.Note("Deletes cell " + in.CellID)
+			return d.String(), true
+		default:
+			note := "Replaces cell " + in.CellID
+			if in.CellType != "" {
+				note += " (" + in.CellType + ")"
+			}
+			d.Note(note)
+		}
+		if in.NewSource != nil {
+			d.Added(*in.NewSource)
+		}
+	default:
+		return "", false
+	}
+	return d.String(), true
 }
 
 // firstLine is the first line of s, at most 200 characters.

@@ -140,6 +140,11 @@ const monoPairs: [string, string, string][] = [
   ['Tooltip muted', 'tooltip-muted', 'tooltip-bg'],
   ['Code text', 'code-fg', 'code-bg'],
   ['Code muted', 'code-muted', 'code-bg'],
+  ['Diff text', 'diff-fg', 'diff-bg'],
+  ['Diff muted', 'diff-muted', 'diff-bg'],
+  ['Diff addition', 'diff-add-fg', 'diff-add-bg'],
+  ['Diff deletion', 'diff-del-fg', 'diff-del-bg'],
+  ['Diff hunk header', 'diff-hunk-fg', 'diff-hunk-bg'],
   ['Status: success on tint', 'green-text', 'tint-green'],
   ['Status: error on tint', 'red-text', 'tint-red'],
   ['Status: interrupted on tint', 'pink-text', 'tint-pink-2'],
@@ -241,5 +246,11 @@ describe('Skin typography and inline-code tokens', () => {
     expect(monoDarkBlock).toContain('--inline-code-bg:')
     expect(monoLightBlock).toContain('--ink-faint:')
     expect(monoDarkBlock).toContain('--ink-faint:')
+  })
+
+  it('diff border token exists in mono light, mono dark and plate', () => {
+    expect(monoLightBlock).toContain('--diff-border:')
+    expect(monoDarkBlock).toContain('--diff-border:')
+    expect(plateBlock).toContain('--diff-border:')
   })
 })
