@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -24,6 +25,9 @@ type Host struct {
 	TunnelID                              string // empty while it has no tunnel
 	RemotePort                            int
 	Tunnels                               int // how many tunnels were made for it
+	// RelaySecret signs the relay's calls to the host; Online is what GET /v1/hosts reports (SetOnline).
+	RelaySecret string
+	Online      bool
 }
 
 type code struct {
@@ -193,7 +197,7 @@ func (f *Fake) Credentials() int {
 	return len(f.creds)
 }
 
-// Hosts returns copies of the hosts.
+// Hosts returns copies of the hosts, oldest first.
 func (f *Fake) Hosts() []Host {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -201,7 +205,26 @@ func (f *Fake) Hosts() []Host {
 	for _, h := range f.hosts {
 		out = append(out, *h)
 	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out
+}
+
+// SetOnline sets what GET /v1/hosts reports as the host's online.
+func (f *Fake) SetOnline(hostID string, online bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if h := f.hosts[hostID]; h != nil {
+		h.Online = online
+	}
+}
+
+// SetName renames a host, as another computer or the relay would.
+func (f *Fake) SetName(hostID, name string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if h := f.hosts[hostID]; h != nil {
+		h.Name = name
+	}
 }
 
 // Recycle deletes a host's tunnel, as the relay's offline recycle does; the next bring-up makes a new one.
@@ -224,7 +247,7 @@ func (f *Fake) AddHost(account, clientID string) Host {
 func (f *Fake) newHostLocked(account, clientID, name string) *Host {
 	f.serial++
 	h := &Host{ID: fmt.Sprintf("00000000-0000-4000-8000-%012d", f.serial), ClientID: clientID, Account: account, Name: name,
-		Hostname: fmt.Sprintf("h%011d.loop-now.test", f.serial)}
+		Hostname: fmt.Sprintf("h%011d.loop-now.test", f.serial), RelaySecret: "lnr_" + random()}
 	f.hosts[h.ID] = h
 	return h
 }
@@ -271,8 +294,12 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 		f.revoked = append(f.revoked, credential)
 		f.mu.Unlock()
 		w.WriteHeader(http.StatusNoContent)
+	case "GET /v1/hosts":
+		f.list(w, account)
 	case "POST /v1/hosts":
 		f.register(w, r, account)
+	case "PATCH /v1/hosts/{id}":
+		f.rename(w, r, account, hostID)
 	case "POST /v1/hosts/{id}/tunnel":
 		f.bringUp(w, r, account, hostID)
 	case "DELETE /v1/hosts/{id}":
@@ -352,7 +379,7 @@ func (f *Fake) register(w http.ResponseWriter, r *http.Request, account string) 
 			if in.Name != "" {
 				h.Name = in.Name
 			}
-			writeJSON(w, http.StatusOK, map[string]any{"host": hostJSON(h)})
+			writeJSON(w, http.StatusOK, map[string]any{"host": f.hostJSON(h), "relaySecret": h.RelaySecret})
 			return
 		}
 		n++
@@ -363,7 +390,8 @@ func (f *Fake) register(w http.ResponseWriter, r *http.Request, account string) 
 		_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": "host_limit_reached", "message": fmt.Sprintf("This account already has %d hosts.", f.HostLimit), "limit": f.HostLimit}})
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"host": hostJSON(f.newHostLocked(account, in.ClientID, in.Name))})
+	h := f.newHostLocked(account, in.ClientID, in.Name)
+	writeJSON(w, http.StatusCreated, map[string]any{"host": f.hostJSON(h), "relaySecret": h.RelaySecret})
 }
 
 func (f *Fake) bringUp(w http.ResponseWriter, r *http.Request, account, hostID string) {
@@ -384,10 +412,47 @@ func (f *Fake) bringUp(w http.ResponseWriter, r *http.Request, account, hostID s
 		h.TunnelID = fmt.Sprintf("tunnel-%s-%d", h.ID[len(h.ID)-4:], h.Tunnels)
 	}
 	h.RemotePort = in.RemotePort
-	writeJSON(w, http.StatusOK, map[string]any{"host": hostJSON(h), "tunnelToken": TunnelToken(h.TunnelID)})
+	writeJSON(w, http.StatusOK, map[string]any{"host": f.hostJSON(h), "tunnelToken": TunnelToken(h.TunnelID), "relaySecret": h.RelaySecret})
 }
 
-func hostJSON(h *Host) map[string]any {
+func (f *Fake) list(w http.ResponseWriter, account string) {
+	f.mu.Lock()
+	var mine []*Host
+	for _, h := range f.hosts {
+		if h.Account == account {
+			mine = append(mine, h)
+		}
+	}
+	sort.Slice(mine, func(i, j int) bool { return mine[i].ID < mine[j].ID })
+	out := []map[string]any{}
+	for _, h := range mine {
+		j := f.hostJSON(h)
+		j["online"] = h.Online
+		out = append(out, j)
+	}
+	limit := f.HostLimit
+	f.mu.Unlock()
+	writeJSON(w, http.StatusOK, map[string]any{"hosts": out, "hostLimit": limit})
+}
+
+func (f *Fake) rename(w http.ResponseWriter, r *http.Request, account, hostID string) {
+	var in struct{ Name *string }
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.Name == nil || *in.Name == "" || len([]rune(*in.Name)) > 64 {
+		writeError(w, http.StatusBadRequest, "invalid_request", "name breaks the rules.")
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	h := f.hosts[hostID]
+	if h == nil || h.Account != account {
+		writeError(w, http.StatusNotFound, "not_found", "No such host.")
+		return
+	}
+	h.Name = *in.Name
+	writeJSON(w, http.StatusOK, map[string]any{"host": f.hostJSON(h)})
+}
+
+func (f *Fake) hostJSON(h *Host) map[string]any {
 	var tunnel, port any
 	if h.TunnelID != "" {
 		tunnel = h.TunnelID
@@ -396,7 +461,7 @@ func hostJSON(h *Host) map[string]any {
 		port = h.RemotePort
 	}
 	return map[string]any{"id": h.ID, "hostname": h.Hostname, "url": "https://" + h.Hostname, "name": h.Name, "tunnelId": tunnel,
-		"remotePort": port, "createdAt": "2026-11-28T07:30:00.000Z", "lastSeenAt": nil}
+		"remotePort": port, "createdAt": "2026-11-28T07:30:00.000Z", "lastSeenAt": nil, "openUrl": f.URL + "/open/" + h.ID}
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

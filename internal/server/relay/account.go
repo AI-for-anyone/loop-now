@@ -14,11 +14,14 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -48,8 +51,13 @@ type File struct {
 	SignedInAt   *time.Time `json:"signedInAt,omitempty"`
 	HostID       string     `json:"hostId,omitempty"`
 	Hostname     string     `json:"hostname,omitempty"`
+	// RelaySecret signs the relay's calls to this host (see Verifier); it belongs to the host, so it is forgotten
+	// with it. A secret: never log it.
+	RelaySecret string `json:"relaySecret,omitempty"`
 	// TunnelEnabled is the switch "access from phones".
 	TunnelEnabled bool `json:"tunnelEnabled"`
+	// Name is the name the person gave this computer; empty means the default (HostName).
+	Name string `json:"name,omitempty"`
 }
 
 // Status mirrors the RelayAccount schema.
@@ -73,7 +81,7 @@ type Account struct {
 	Client *Client
 	// Path is the file, such as <data>/relay/host.json.
 	Path string
-	// HostName is this computer's name, shown on the relay's page and in its host list.
+	// HostName is this computer's default name (ComputerName), used unless the person gave it one.
 	HostName func() string
 	Log      *slog.Logger
 	Now      func() time.Time
@@ -226,10 +234,82 @@ func (a *Account) SetHost(id, hostname string) error {
 	if a.file.HostID == id && a.file.Hostname == hostname {
 		return nil
 	}
+	if a.file.HostID != id {
+		// Another host (or none): the secret was the old host's.
+		a.file.RelaySecret = ""
+	}
 	a.file.HostID, a.file.Hostname = id, hostname
 	if id != "" {
 		a.file.RelayURL = a.Client.BaseURL
 	}
+	return a.saveLocked()
+}
+
+// RelaySecret returns the secret the relay signs its calls to this host with; empty before the relay gave one.
+func (a *Account) RelaySecret() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.file.RelaySecret
+}
+
+// SetRelaySecret keeps the secret the relay gave with the host (register or bring-up); an empty one changes nothing.
+func (a *Account) SetRelaySecret(secret string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if secret == "" || a.file.RelaySecret == secret {
+		return nil
+	}
+	a.file.RelaySecret = secret
+	return a.saveLocked()
+}
+
+// Computer mirrors the Computer schema: this computer's name.
+type Computer struct {
+	Name        string `json:"name"`
+	DefaultName string `json:"defaultName"`
+	Custom      bool   `json:"custom"`
+}
+
+func (a *Account) defaultName() string {
+	if a.HostName == nil {
+		return ""
+	}
+	return a.HostName()
+}
+
+func (a *Account) nameLocked() string {
+	if a.file.Name != "" {
+		return a.file.Name
+	}
+	return a.defaultName()
+}
+
+// Name is this computer's name: the one the person gave it, else the default.
+func (a *Account) Name() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.nameLocked()
+}
+
+// Computer reports this computer's name.
+func (a *Account) Computer() Computer {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return Computer{Name: a.nameLocked(), DefaultName: a.defaultName(), Custom: a.file.Name != ""}
+}
+
+// SetName gives this computer a name (CleanName's rules); an empty or blank one goes back to the default.
+func (a *Account) SetName(name string) error {
+	name, err := CleanName(name)
+	if err != nil {
+		return err
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.file.Name == name {
+		return nil
+	}
+	a.file.Name = name
 	return a.saveLocked()
 }
 
@@ -294,10 +374,7 @@ func (a *Account) StartSignIn() (SignIn, error) {
 		return SignIn{}, fmt.Errorf("listen for the sign-in's return: %w", err)
 	}
 	redirectURI := fmt.Sprintf("http://127.0.0.1:%d%s", ln.Addr().(*net.TCPAddr).Port, CallbackPath)
-	hostName := ""
-	if a.HostName != nil {
-		hostName = a.HostName()
-	}
+	hostName := a.nameLocked()
 	ttl := a.SignInTTL
 	if ttl <= 0 {
 		ttl = SignInTTL
@@ -507,13 +584,81 @@ func writePage(w http.ResponseWriter, status int, p page) {
 <body><h1>%s</h1><p>%s</p><h1 lang="zh-CN">%s</h1><p lang="zh-CN">%s</p></body></html>`, e(p.title), e(p.title), e(p.body), e(p.titleZh), e(p.bodyZh))
 }
 
-// MachineName is a short name for this computer, for the relay's page and host list: the host name without a
-// trailing ".local", at most 64 characters.
-func MachineName() string {
-	name, err := os.Hostname()
-	if err != nil {
-		return ""
+// MaxNameLength is the longest computer name, in characters (the relay's limit).
+const MaxNameLength = 64
+
+// spoofing reports the characters that change the direction of the text around them (embeddings, overrides and
+// isolates): a name with them could read as another in a list of computers.
+func spoofing(r rune) bool { return r >= 0x202A && r <= 0x202E || r >= 0x2066 && r <= 0x2069 }
+
+// CleanName trims a computer name and checks it: at most 64 characters, valid UTF-8, no control characters and no
+// text-direction controls. A blank name is returned empty (the default).
+func CleanName(name string) (string, error) {
+	if !utf8.ValidString(name) {
+		return "", apperr.Invalid("name", "Must be valid UTF-8.")
 	}
-	name = strings.TrimSuffix(strings.TrimSuffix(name, "."), ".local")
-	return clip(name, 63)
+	name = strings.TrimSpace(name)
+	if utf8.RuneCountInString(name) > MaxNameLength {
+		return "", apperr.Invalid("name", "At most 64 characters.")
+	}
+	if strings.IndexFunc(name, func(r rune) bool { return unicode.IsControl(r) || spoofing(r) }) >= 0 {
+		return "", apperr.Invalid("name", "Must not contain control characters or text-direction controls.")
+	}
+	return name, nil
+}
+
+// DefaultNameOf makes a computer name from what the system calls it: without a trailing ".local", control and
+// text-direction characters dropped (white space becomes a space), trimmed, at most 64 characters.
+func DefaultNameOf(raw string) string {
+	raw = strings.TrimSuffix(strings.TrimSuffix(strings.TrimSpace(raw), "."), ".local")
+	var b strings.Builder
+	for _, r := range strings.ToValidUTF8(raw, "") {
+		switch {
+		case unicode.IsSpace(r):
+			b.WriteRune(' ')
+		case unicode.IsControl(r) || spoofing(r):
+		default:
+			b.WriteRune(r)
+		}
+	}
+	name := strings.Join(strings.Fields(b.String()), " ")
+	if r := []rune(name); len(r) > MaxNameLength {
+		name = strings.TrimSpace(string(r[:MaxNameLength]))
+	}
+	return name
+}
+
+var computerName struct {
+	sync.Mutex
+	name string
+	at   time.Time
+}
+
+// computerNameTTL is how long ComputerName keeps what the system said, so a renamed Mac is seen within a minute.
+const computerNameTTL = time.Minute
+
+// ComputerName is this computer's default name: on macOS its computer name (System Settings › General › Sharing, as
+// `scutil --get ComputerName` reads it), elsewhere or when that fails its host name.
+func ComputerName() string {
+	computerName.Lock()
+	defer computerName.Unlock()
+	if computerName.name != "" && time.Since(computerName.at) < computerNameTTL {
+		return computerName.name
+	}
+	name := ""
+	if runtime.GOOS == "darwin" {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		out, err := exec.CommandContext(ctx, "scutil", "--get", "ComputerName").Output()
+		cancel()
+		if err == nil {
+			name = DefaultNameOf(string(out))
+		}
+	}
+	if name == "" {
+		if h, err := os.Hostname(); err == nil {
+			name = DefaultNameOf(h)
+		}
+	}
+	computerName.name, computerName.at = name, time.Now()
+	return name
 }

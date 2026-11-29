@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -360,5 +361,122 @@ func TestChallengeOfIsS256(t *testing.T) {
 	// RFC 7636 appendix B.
 	if got := relay.ChallengeOf("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"); got != "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM" {
 		t.Fatalf("got %s", got)
+	}
+}
+
+func TestTheRelaySecretIsKeptPrivatelyWithTheHost(t *testing.T) {
+	e := newAccount(t)
+	if err := e.acc.SetHost("host-1", "h1.loop-now.test"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.acc.SetRelaySecret("lnr_the-secret-of-this-host-0000000000000000000"); err != nil {
+		t.Fatal(err)
+	}
+	if info, _ := os.Stat(e.acc.Path); runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+		t.Fatalf("mode %v", info.Mode().Perm())
+	}
+	again := &relay.Account{Client: e.acc.Client, Path: e.acc.Path}
+	if err := again.Load(); err != nil {
+		t.Fatal(err)
+	}
+	if again.RelaySecret() != "lnr_the-secret-of-this-host-0000000000000000000" {
+		t.Fatalf("after a restart the secret is %q", again.RelaySecret())
+	}
+	// Signing out keeps the host (its address stays reserved), so its secret stays too.
+	e.signIn("acct-1")
+	e.acc.SignOut(context.Background())
+	if e.acc.RelaySecret() == "" {
+		t.Fatal("signing out forgot the host's secret")
+	}
+	// Forgetting the host forgets its secret.
+	if err := e.acc.SetHost("", ""); err != nil {
+		t.Fatal(err)
+	}
+	if e.acc.RelaySecret() != "" {
+		t.Fatal("the secret outlived its host")
+	}
+	if strings.Contains(e.logs.String(), "the-secret-of-this-host") {
+		t.Fatal("the secret was logged")
+	}
+}
+
+func TestTheComputerNameDefaultsAndCanBeChanged(t *testing.T) {
+	e := newAccount(t)
+	if got := e.acc.Computer(); got.Name != "Studio Mac" || got.DefaultName != "Studio Mac" || got.Custom {
+		t.Fatalf("fresh computer: %+v", got)
+	}
+	if err := e.acc.SetName("  Lei’s 书房 Mac  "); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.acc.Computer(); got.Name != "Lei’s 书房 Mac" || got.DefaultName != "Studio Mac" || !got.Custom { // check-english: zh (a name in Chinese stays as typed)
+		t.Fatalf("after a change: %+v", got)
+	}
+	again := &relay.Account{Client: e.acc.Client, Path: e.acc.Path, HostName: func() string { return "Studio Mac" }}
+	if err := again.Load(); err != nil || again.Computer().Name != "Lei’s 书房 Mac" { // check-english: zh (as above)
+		t.Fatalf("after a restart: %+v %v", again.Computer(), err)
+	}
+	// The sign-in page shows the name the person chose.
+	in, err := e.acc.StartSignIn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u, _ := url.Parse(in.URL); u.Query().Get("host_name") != "Lei’s 书房 Mac" { // check-english: zh (as above)
+		t.Fatalf("host_name = %q", u.Query().Get("host_name"))
+	}
+	e.acc.CancelSignIn()
+	if err := e.acc.SetName(""); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.acc.Computer(); got.Name != "Studio Mac" || got.Custom {
+		t.Fatalf("back to the default: %+v", got)
+	}
+}
+
+func TestComputerNamesThatBreakTheRulesAreRefused(t *testing.T) {
+	e := newAccount(t)
+	for _, name := range []string{strings.Repeat("x", 65), "tab\there", "bell\a", "evil‮gpj.exe", "isolate⁧x", "   ", "bad\xffutf8"} {
+		err := e.acc.SetName(name)
+		if name == "   " {
+			// Only spaces is no name: back to the default.
+			if err != nil || e.acc.Computer().Custom {
+				t.Fatalf("%q: %v %+v", name, err, e.acc.Computer())
+			}
+			continue
+		}
+		if !apperr.Is(err, apperr.CodeValidationFailed) {
+			t.Fatalf("%q was accepted: %v", name, err)
+		}
+	}
+	if err := e.acc.SetName(strings.Repeat("名", 64)); err != nil { // check-english: zh (64 characters, not bytes)
+		t.Fatalf("64 characters were refused: %v", err)
+	}
+}
+
+func TestDefaultNameOf(t *testing.T) {
+	for raw, want := range map[string]string{
+		"Lei’s MacBook Pro":     "Lei’s MacBook Pro",
+		"studio.local":          "studio",
+		"studio.local.":         "studio",
+		" Studio\tMac\n":        "Studio Mac",
+		"evil‮Mac":              "evilMac",
+		"":                      "",
+		strings.Repeat("a", 80): strings.Repeat("a", 64),
+	} {
+		if got := relay.DefaultNameOf(raw); got != want {
+			t.Errorf("DefaultNameOf(%q) = %q, want %q", raw, got, want)
+		}
+	}
+}
+
+func TestComputerNameOnThisMachine(t *testing.T) {
+	name := relay.ComputerName()
+	if name == "" {
+		t.Fatal("this computer has no name")
+	}
+	if runtime.GOOS == "darwin" {
+		out, err := exec.Command("scutil", "--get", "ComputerName").Output()
+		if err == nil && strings.TrimSpace(string(out)) != "" && name != relay.DefaultNameOf(string(out)) {
+			t.Fatalf("ComputerName() = %q, scutil says %q", name, out)
+		}
 	}
 }

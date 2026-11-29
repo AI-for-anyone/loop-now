@@ -683,11 +683,11 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 	a.API.RemoteAccess = a.Remote
 	// The Loop Now account and the tunnel: its file (credential, address, switch) lives in the data folder.
 	relayClient := &relay.Client{BaseURL: cfg.RelayURL}
-	account := &relay.Account{Client: relayClient, Path: filepath.Join(cfg.DataDir, "relay", "host.json"), HostName: relay.MachineName, Log: log}
+	account := &relay.Account{Client: relayClient, Path: filepath.Join(cfg.DataDir, "relay", "host.json"), HostName: relay.ComputerName, Log: log}
 	if err := account.Load(); err != nil {
 		log.Error("could not read the relay file; signing in to a Loop Now account is off until it is fixed or removed", "err", err)
 	} else {
-		a.Tunnel = &tunnel.Manager{Account: account, Client: relayClient, Door: a.Remote, HostName: relay.MachineName, Log: log,
+		a.Tunnel = &tunnel.Manager{Account: account, Client: relayClient, Door: a.Remote, Log: log,
 			Installer: &cloudflared.Installer{Dir: filepath.Join(cfg.DataDir, "tools", "cloudflared"), Configured: cfg.CloudflaredPath, Log: log,
 				PathDirs: func(ctx context.Context) []string {
 					return append(a.UserPath.Dirs(ctx), filepath.SplitList(os.Getenv("PATH"))...)
