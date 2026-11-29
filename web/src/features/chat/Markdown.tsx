@@ -19,6 +19,7 @@ import { remarkHttpLinks } from './remark-http-links'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { t } from '@/i18n'
 import { copyText } from '@/lib/clipboard'
+import { useCopiedFlag } from '@/lib/use-copied-flag'
 import { useSkin } from '@/theme/store'
 
 // react-markdown passes the syntax tree node to custom components as node, which must not be passed through to the DOM.
@@ -85,12 +86,11 @@ function FencedPathCodeBlock({
 // What gets copied is taken from the rendered text, i.e. the original code, without highlighting markup.
 function PlainCodeBlock({ language, preProps }: { language: string | null; preProps: ComponentProps<'pre'> }) {
   const ref = useRef<HTMLPreElement>(null)
-  const [copied, setCopied] = useState(false)
+  const [copied, flashCopied] = useCopiedFlag()
   const copy = async () => {
     const ok = await copyText(ref.current?.querySelector('code')?.textContent ?? ref.current?.textContent ?? '')
     if (!ok) return
-    setCopied(true)
-    setTimeout(() => setCopied(false), 1500)
+    flashCopied()
   }
   return (
     <div className="min-w-0 overflow-hidden rounded-card border border-code-border bg-code-bg text-code-fg">

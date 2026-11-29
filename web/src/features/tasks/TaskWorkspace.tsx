@@ -5,6 +5,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { t } from '@/i18n'
+import { useCopiedFlag } from '@/lib/use-copied-flag'
 import { cn } from '@/lib/utils'
 
 const copy = t.tasks.workspace
@@ -94,7 +95,7 @@ export function TaskWorkspace({
 }
 
 function CopyPath({ path }: { path: string }) {
-  const [copied, setCopied] = useState(false)
+  const [copied, flashCopied] = useCopiedFlag()
   const write = async () => {
     try {
       await navigator.clipboard.writeText(path)
@@ -102,8 +103,7 @@ function CopyPath({ path }: { path: string }) {
       // The browser refused the clipboard; the path is still selectable by hand.
       return
     }
-    setCopied(true)
-    setTimeout(() => setCopied(false), 1500)
+    flashCopied()
   }
   return <Button type="button" size="xs" variant="secondary" className="h-7 shrink-0 px-2.5 text-[12px]" onClick={() => void write()}>
     {copied ? t.common.copied : t.common.copy}

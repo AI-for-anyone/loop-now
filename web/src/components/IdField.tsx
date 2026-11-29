@@ -1,12 +1,13 @@
-import { useId, useState } from 'react'
+import { useId } from 'react'
 import { Button } from '@/components/ui/button'
 import { t } from '@/i18n'
+import { useCopiedFlag } from '@/lib/use-copied-flag'
 
 // Internal ID: read-only, in a monospace font, with a copy button next to it that briefly shows "Copied" after a successful copy.
 // Shared by the Agent and project config pages.
 export function IdField({ label, id }: { label: string; id: string }) {
   const labelId = useId()
-  const [copied, setCopied] = useState(false)
+  const [copied, flashCopied] = useCopiedFlag()
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(id)
@@ -14,8 +15,7 @@ export function IdField({ label, id }: { label: string; id: string }) {
       // When the browser does not allow writing to the clipboard, leave things as they are; the person can still select and copy by hand.
       return
     }
-    setCopied(true)
-    setTimeout(() => setCopied(false), 1500)
+    flashCopied()
   }
   return (
     // The column can shrink to the container's width: the ID does not wrap and is truncated inside the box, so it does not widen its block.

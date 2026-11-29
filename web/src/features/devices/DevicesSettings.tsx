@@ -43,6 +43,7 @@ import { Switch } from '@/components/ui/switch'
 import { t } from '@/i18n'
 import { copyText } from '@/lib/clipboard'
 import { fieldError } from '@/lib/errors'
+import { useCopiedFlag } from '@/lib/use-copied-flag'
 import { useNow } from '@/lib/use-now'
 import { AddDeviceDialog } from './AddDeviceDialog'
 import { isAllowedRelaySignInUrl, reserveRelaySignInWindow } from './relayWindow'
@@ -85,7 +86,7 @@ function RelayAccountSection({ account, loadError }: { account: Schemas['RelayAc
 
   const popupRef = useRef<ReturnType<typeof reserveRelaySignInWindow> | null>(null)
   const [popupBlocked, setPopupBlocked] = useState(false)
-  const [copiedSignIn, setCopiedSignIn] = useState(false)
+  const [copiedSignIn, flashCopiedSignIn, clearCopiedSignIn] = useCopiedFlag()
   const signInLinkId = useId()
 
   useEffect(() => () => popupRef.current?.closeUnused(), [])
@@ -98,7 +99,7 @@ function RelayAccountSection({ account, loadError }: { account: Schemas['RelayAc
 
   const handleStartSignIn = () => {
     setPopupBlocked(false)
-    setCopiedSignIn(false)
+    clearCopiedSignIn()
     cancelSignIn.reset()
     signOut.reset()
     popupRef.current?.closeUnused()
@@ -121,8 +122,7 @@ function RelayAccountSection({ account, loadError }: { account: Schemas['RelayAc
   const handleCopySignInLink = async () => {
     if (!signIn) return
     if (await copyText(signIn.url)) {
-      setCopiedSignIn(true)
-      setTimeout(() => setCopiedSignIn(false), 1500)
+      flashCopiedSignIn()
     }
   }
 
@@ -280,7 +280,7 @@ function TunnelSection({
   const copy = t.devices.tunnel
   const updateTunnel = useUpdateTunnel()
   const switchId = useId()
-  const [copiedUrl, setCopiedUrl] = useState(false)
+  const [copiedUrl, flashCopiedUrl] = useCopiedFlag()
 
   const retryAtMs = tunnel?.retryAt ? Date.parse(tunnel.retryAt) : null
   const now = useNow(1000, retryAtMs !== null)
@@ -293,8 +293,7 @@ function TunnelSection({
   const copyPublicUrl = async () => {
     if (!tunnel?.url) return
     if (await copyText(tunnel.url)) {
-      setCopiedUrl(true)
-      setTimeout(() => setCopiedUrl(false), 1500)
+      flashCopiedUrl()
     }
   }
 
@@ -590,7 +589,7 @@ export function DevicesSettings() {
   const portInputId = useId()
   const [portDraft, setPortDraft] = useState<string | null>(null)
   const [portError, setPortError] = useState<string | null>(null)
-  const [copiedUrl, setCopiedUrl] = useState(false)
+  const [copiedUrl, flashCopiedUrl] = useCopiedFlag()
   const [adding, setAdding] = useState(false)
   const [removing, setRemoving] = useState<Schemas['Device'] | null>(null)
   const [releasingAddress, setReleasingAddress] = useState(false)
@@ -666,8 +665,7 @@ export function DevicesSettings() {
   const copyAddress = async () => {
     if (!remote?.url) return
     if (await copyText(remote.url)) {
-      setCopiedUrl(true)
-      setTimeout(() => setCopiedUrl(false), 1500)
+      flashCopiedUrl()
     }
   }
 

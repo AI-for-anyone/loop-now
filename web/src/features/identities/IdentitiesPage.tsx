@@ -21,6 +21,7 @@ import { PagePluginActions } from '@/features/plugins/PluginActions'
 import { t } from '@/i18n'
 import { isNotFound } from '@/lib/errors'
 import { segmentedClass, segmentedItemClass } from '@/lib/segmented'
+import { useCopiedFlag } from '@/lib/use-copied-flag'
 import { cn } from '@/lib/utils'
 import { CreateIdentityDialog } from './CreateIdentityDialog'
 import { IdentityInbox } from './IdentityInbox'
@@ -197,7 +198,7 @@ function IdentityDetail({
 }
 
 function IdentityHeader({ identity }: { identity: Schemas['ExternalIdentity'] }) {
-  const [copied, setCopied] = useState(false)
+  const [copied, flashCopied] = useCopiedFlag()
   const deleted = identity.deletedAt !== null
 
   const copy = async () => {
@@ -206,8 +207,7 @@ function IdentityHeader({ identity }: { identity: Schemas['ExternalIdentity'] })
     } catch {
       return
     }
-    setCopied(true)
-    setTimeout(() => setCopied(false), 1500)
+    flashCopied()
   }
 
   return (
