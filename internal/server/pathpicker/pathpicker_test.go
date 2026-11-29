@@ -388,6 +388,27 @@ func TestDialogScriptCompiles(t *testing.T) {
 	}
 }
 
+// A click on a background process's panel cancels it while the browser is the active app, so the script makes
+// osascript an accessory app (policy 1) before the panel exists and activates it right before the modal session.
+func TestDialogScriptTakesTheFocus(t *testing.T) {
+	steps := []string{
+		"var app = $.NSApplication.sharedApplication;",
+		"app.setActivationPolicy(1);",
+		"var panel = $.NSOpenPanel.openPanel;",
+		"panel.level = 8;",
+		"app.activateIgnoringOtherApps(true);",
+		"var path = Number(panel.runModal)",
+	}
+	at := 0
+	for _, step := range steps {
+		i := strings.Index(dialogScript[at:], step)
+		if i < 0 {
+			t.Fatalf("the script lacks %q after offset %d, or has it out of order", step, at)
+		}
+		at += i + len(step)
+	}
+}
+
 // The real dialog, end to end; it opens a window, so it runs only with LOOP_NOW_TEST_DIALOG=1 on macOS. A timer in
 // the script ends the panel after a second as OK (1) or Cancel (0), the codes its buttons give; nothing is clicked. It
 // checks what the fakes can't: the panel's answer as the bridge returns it (a string), and the printed path.
