@@ -13,6 +13,7 @@ import (
 	"loop-now/internal/server/apperr"
 	"loop-now/internal/server/auth"
 	"loop-now/internal/server/devices"
+	"loop-now/internal/server/relay"
 	"loop-now/internal/server/remoteaccess"
 )
 
@@ -78,6 +79,11 @@ func isWrite(method string) bool {
 // tunnel's https://<hostname> as the relay gave it (a tunnel may or may not pass the public Host on).
 func (s *Server) remoteOrigin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == relay.PairingCodesPath {
+			// The relay's signed call: a signature authenticates it, not a cookie, so no page can forge it.
+			next.ServeHTTP(w, r)
+			return
+		}
 		origin := r.Header.Get("Origin")
 		switch {
 		case origin != "" && !s.remoteOwnOrigin(r, origin):
@@ -202,7 +208,7 @@ func remoteRefusal(r *http.Request, rt Route, p auth.Principal) error {
 	if rt.Access == LocalOnly {
 		return apperr.Forbidden("Only the person at the computer can do this. Open Loop Now on the computer.")
 	}
-	if rt.Access != Pairing && p.Device == uuid.Nil {
+	if rt.Access != Pairing && rt.Access != Relay && p.Device == uuid.Nil {
 		return deviceRequired()
 	}
 	return nil

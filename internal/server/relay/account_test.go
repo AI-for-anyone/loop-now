@@ -405,7 +405,7 @@ func TestTheComputerNameDefaultsAndCanBeChanged(t *testing.T) {
 	if got := e.acc.Computer(); got.Name != "Studio Mac" || got.DefaultName != "Studio Mac" || got.Custom {
 		t.Fatalf("fresh computer: %+v", got)
 	}
-	if err := e.acc.SetName("  Lei’s 书房 Mac  "); err != nil {
+	if err := e.acc.SetName("  Lei’s 书房 Mac  "); err != nil { // check-english: zh (a name in Chinese stays as typed)
 		t.Fatal(err)
 	}
 	if got := e.acc.Computer(); got.Name != "Lei’s 书房 Mac" || got.DefaultName != "Studio Mac" || !got.Custom { // check-english: zh (a name in Chinese stays as typed)

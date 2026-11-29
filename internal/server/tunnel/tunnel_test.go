@@ -605,7 +605,7 @@ func TestHostsListsTheAccountsComputers(t *testing.T) {
 		t.Fatalf("list: %+v", list)
 	}
 	self, them := list[0], list[1]
-	if !self.Self || self.Name != "Studio Mac" || self.ID != e.fake.Hosts()[0].ID || them.Self || them.Name != "Laptop" || !them.Online ||
+	if !self.Self || self.Name == nil || *self.Name != "Studio Mac" || self.ID != e.fake.Hosts()[0].ID || them.Self || them.Name == nil || *them.Name != "Laptop" || !them.Online ||
 		them.OpenURL != e.fake.URL+"/open/"+other.ID || them.URL != "https://"+other.Hostname {
 		t.Fatalf("list: %+v", list)
 	}

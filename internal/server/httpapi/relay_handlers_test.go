@@ -36,6 +36,17 @@ func (s *stubRelay) Release(context.Context) error                          { re
 func (s *stubRelay) DoorChanged(d remoteaccess.State)                       { s.door = append(s.door, d) }
 func (s *stubRelay) PublicOrigin() string                                   { return s.origin }
 func (s *stubRelay) OnlineURL() (string, bool)                              { return s.origin, s.online && s.origin != "" }
+func (s *stubRelay) Computer() relay.Computer {
+	return relay.Computer{Name: "Studio Mac", DefaultName: "Studio Mac"}
+}
+func (s *stubRelay) SetComputerName(context.Context, string) (relay.Computer, error) {
+	return s.Computer(), nil
+}
+func (s *stubRelay) Hosts(context.Context) ([]tunnel.ListedHost, error) {
+	return []tunnel.ListedHost{}, nil
+}
+func (s *stubRelay) OpenLink() string    { return "" }
+func (s *stubRelay) RelaySecret() string { return "" }
 
 const publicOrigin = "https://k3v9q2x7m4tb.loop-now.test"
 

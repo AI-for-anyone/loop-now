@@ -19,8 +19,9 @@ const (
 
 // ListedHost mirrors the RelayHost schema: one of the account's computers.
 type ListedHost struct {
-	ID         string     `json:"id"`
-	Name       string     `json:"name"`
+	ID string `json:"id"`
+	// Name is nil when the computer never sent one; this computer's is its own name here.
+	Name       *string    `json:"name"`
 	Hostname   string     `json:"hostname"`
 	URL        string     `json:"url"`
 	Online     bool       `json:"online"`
@@ -83,9 +84,14 @@ func (m *Manager) Hosts(ctx context.Context) ([]ListedHost, error) {
 		self := selfID != "" && h.ID == selfID
 		name := h.Name
 		if self {
-			name = m.syncName(ctx, cred, h.ID, h.Name)
+			m.syncName(ctx, cred, h.ID, h.Name)
+			name = m.Account.Name()
 		}
-		list = append(list, ListedHost{ID: h.ID, Name: name, Hostname: h.Hostname, URL: h.URL, Online: h.Online != nil && *h.Online,
+		var named *string
+		if name != "" {
+			named = &name
+		}
+		list = append(list, ListedHost{ID: h.ID, Name: named, Hostname: h.Hostname, URL: h.URL, Online: h.Online != nil && *h.Online,
 			LastSeenAt: h.LastSeenAt, Self: self, OpenURL: m.Client.OpenURL(h.ID)})
 	}
 	m.hostsMu.Lock()
@@ -140,3 +146,16 @@ func (m *Manager) SetComputerName(ctx context.Context, name string) (relay.Compu
 	}
 	return m.Account.Computer(), nil
 }
+
+// OpenLink is the page that opens this computer for its Loop Now account (https://loop-now.app/open/{id}) while it is
+// signed in and has a tunnel address; empty otherwise.
+func (m *Manager) OpenLink() string {
+	id, _ := m.Account.Host()
+	if id == "" || m.Account.Credential() == "" {
+		return ""
+	}
+	return m.Client.OpenURL(id)
+}
+
+// RelaySecret is the secret the relay signs its calls to this computer with; empty before it gave one.
+func (m *Manager) RelaySecret() string { return m.Account.RelaySecret() }

@@ -21,7 +21,9 @@ info:
       external identities; management of external identities and tokens; finding an Agent by address.
     - Access scope: every operation carries `x-access`. `console` is limited to the console; `console-and-external` is also
       open to external identities; `local` is the console at the local door only (the person at this computer); `pairing`
-      is the console, and at the remote door it needs no device session (pairing a device).
+      is the console, and at the remote door it needs no device session (pairing a device); `relay` is the Loop Now relay
+      only: at the remote door, through the tunnel, with the relay's signature instead of a device session (see
+      `POST /relay/pairing-codes`).
       - Remote door (off by default, `GET /remote-access`): a second loopback listener for phones and other devices,
         reached through the tunnel (`GET /tunnel`). It serves the same console files and `/api/v1`, but every API request needs a
         device session (the `loop_now_device` cookie, or `__Host-loop_now_device` over HTTPS, from
@@ -29,7 +31,7 @@ info:
         401 `unauthenticated`. `x-access: local` operations return 403 `forbidden` there even with a session. The
         listener a request arrived on decides this, never its headers. Requests whose `Origin` is not one of the remote
         door's own return 403 `forbidden_origin`, `Origin: null` included; writes (anything but GET, HEAD and OPTIONS)
-        without an `Origin` do too. Its own origins are its loopback address (`http://127.0.0.1:<port>` and
+        without an `Origin` do too, except the `x-access: relay` operation, which a signature authenticates. Its own origins are its loopback address (`http://127.0.0.1:<port>` and
         `http://localhost:<port>`) and, once this computer has a tunnel address, `https://<hostname>` as the relay gave
         it; the request's Host header does not count. `Authorization` headers are refused (403 `forbidden`); `/agent/v1`
         and the plugin `/hooks` entry are not served there.
@@ -2572,6 +2574,156 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+
+  /computer:
+    get:
+      tags: [devices]
+      operationId: getComputer
+      x-access: local
+      summary: Read this computer's name
+      description: |
+        The name this computer has in the Loop Now account's list of computers (on loop-now.app and in the consoles of
+        the account's other computers) and on the relay's sign-in page. Unless the person gave it one, it is the
+        computer's own name (on macOS the computer name, as `scutil --get ComputerName` reads it; elsewhere the host
+        name), read again within a minute after it changes.
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The name
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Computer" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    patch:
+      tags: [devices]
+      operationId: updateComputer
+      x-access: local
+      summary: Rename this computer
+      description: |
+        Saved at once in the data folder. name is trimmed; null or a blank name goes back to the computer's own name.
+        The relay has the same rules: at most 64 characters, no control characters, line or paragraph separators
+        (U+2028, U+2029) or text-direction embeddings, overrides and isolates (U+202A–202E, U+2066–2069). When this
+        computer is registered at the relay (it has a tunnel address) and signed in, the relay is told before the
+        answer; when the relay cannot be told now, it is told at the next tunnel bring-up or list of computers.
+        Errors: 422 when the name breaks a rule; 409 relay_signed_out when this server cannot keep it (its relay file in
+        the data folder could not be read at start-up).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ComputerPatch" }
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The name after the change
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Computer" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /relay/hosts:
+    get:
+      tags: [devices]
+      operationId: listRelayHosts
+      x-access: console
+      summary: List the Loop Now account's computers
+      description: |
+        The computers signed in to the same Loop Now account as this one, oldest first, as the relay lists them, with
+        this computer marked self (it is listed once it has a tunnel address). openUrl opens a computer for the
+        signed-in account through the relay (https://loop-now.app/open/{id}): the console's computer switcher links
+        to it. Empty while this computer is signed out. The list is cached for 20 seconds; when the relay fails, a
+        list from the last 5 minutes is answered instead. A credential the relay refuses signs this computer out (an
+        empty list). Also at the remote door with a device session.
+        Errors: 502 relay_failed when the relay refused or could not be reached and nothing recent is cached.
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The account's computers
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RelayHostList" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "502":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The relay refused or could not be reached (relay_failed); the message carries its reason
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /relay/open-link:
+    get:
+      tags: [devices]
+      operationId: getRelayOpenLink
+      x-access: pairing
+      summary: Read the link that opens this computer with the Loop Now account (the pair page's sign-in button)
+      description: |
+        url is https://loop-now.app/open/{id} for this computer while it is signed in to a Loop Now account and has a
+        tunnel address: the pair page offers "Sign in with Loop Now account" with it. There the person signs in to the
+        account; the relay checks that this computer belongs to it and is online, asks it for a one-time pairing code
+        (POST /relay/pairing-codes) and sends the browser to this computer's /pair#<code>. null otherwise. At the remote
+        door it needs no device session; it tells nothing but this link.
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The link, or null
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RelayOpenLink" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /relay/pairing-codes:
+    post:
+      tags: [devices]
+      operationId: createRelayPairingCode
+      x-access: relay
+      summary: Make a one-time pairing code for a browser the relay signed in (called by the relay only)
+      description: |
+        The relay calls it through the tunnel when a person signed in to this computer's Loop Now account opens it on
+        loop-now.app (the relay's contract, "The signed call (relay → host)"). It needs no device session, no
+        Authorization and no Origin: the relay signs it with the secret it gave this computer at register or bring-up
+        (kept in the data folder, readable only by the user the server runs as, never logged). The signature is the
+        lowercase hex HMAC-SHA256, keyed with the secret's UTF-8 bytes, of "loop-now-relay-v1", the method, the path,
+        X-Loop-Now-Relay-Timestamp and X-Loop-Now-Relay-Nonce, each followed by a line feed, and then the raw body.
+        The server answers 401 unauthenticated, without saying why (its log does), unless: the request came in at the
+        remote door, access from phones is on, this computer has a relay secret, the three headers are well formed
+        (timestamp `^[0-9]{1,12}$`, nonce `^[A-Za-z0-9_-]{16,64}$`, signature `^[0-9a-f]{64}$`) and the body is at most
+        16 KiB, the timestamp is within 120 seconds of this computer's clock, the signature matches (compared in
+        constant time), and the nonce was not in an accepted call in the last 5 minutes. Then it makes a one-time
+        pairing code like the QR codes of POST /device-pairings, but valid for 2 minutes; the device that uses it at
+        POST /device-sessions is named deviceName unless the pair page names it. The local door answers 403 forbidden.
+        Errors: 422 when deviceName breaks a rule.
+      parameters:
+        - { name: X-Loop-Now-Relay-Timestamp, in: header, required: true, schema: { type: string, pattern: "^[0-9]{1,12}$" }, description: Unix seconds when the relay made the call }
+        - { name: X-Loop-Now-Relay-Nonce, in: header, required: true, schema: { type: string, pattern: "^[A-Za-z0-9_-]{16,64}$" }, description: New for every call }
+        - { name: X-Loop-Now-Relay-Signature, in: header, required: true, schema: { type: string, pattern: "^[0-9a-f]{64}$" }, description: The signature described above }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RelayPairingCodeRequest" }
+      responses:
+        "200":
+          headers:
+            Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }
+            Loop-Now-Version: { $ref: "#/components/headers/Version" }
+            Cache-Control:
+              description: no-store
+              required: true
+              schema: { type: string, const: no-store }
+          description: The new code; shown only now
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RelayPairingCode" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
 
   /model-providers/{providerId}/models:
     parameters:
@@ -12320,6 +12472,81 @@ components:
       properties:
         url: { type: string, minLength: 1, description: "The relay's sign-in page (…/connect?redirect_uri=…), to open in the system browser" }
         expiresAt: { type: string, format: date-time, description: When the server stops waiting for the browser }
+
+    Computer:
+      type: object
+      required: [name, defaultName, custom]
+      additionalProperties: false
+      properties:
+        name: { type: string, maxLength: 64, description: "This computer's name: the one the person gave it, else defaultName (empty only when the system names it nothing)" }
+        defaultName: { type: string, maxLength: 64, description: "The computer's own name (macOS: the computer name; elsewhere the host name)" }
+        custom: { type: boolean, description: Whether the person gave it a name }
+
+    ComputerPatch:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name:
+          type: [string, "null"]
+          maxLength: 64
+          description: The new name; null or blank goes back to defaultName
+
+    RelayHost:
+      type: object
+      required: [id, name, hostname, url, online, lastSeenAt, self, openUrl]
+      additionalProperties: false
+      properties:
+        id: { type: string, minLength: 1, description: The computer's id at the relay }
+        name:
+          type: [string, "null"]
+          description: Its name; null when it never sent one. For self, this computer's own name (GET /computer)
+        hostname: { type: string, minLength: 1, description: "Its tunnel address's host name, such as k3v9q2x7m4tb.loop-now.app" }
+        url: { type: string, minLength: 1, description: "Its tunnel address, https://<hostname>" }
+        online: { type: boolean, description: "Whether its tunnel has a live connection, as the relay saw it in the last 15 seconds or so" }
+        lastSeenAt:
+          type: [string, "null"]
+          format: date-time
+          description: When the relay last saw its tunnel connected or brought up; null before its first bring-up
+        self: { type: boolean, description: Whether it is this computer }
+        openUrl: { type: string, minLength: 1, description: "Opens it for the signed-in account through the relay: https://loop-now.app/open/{id}" }
+
+    RelayHostList:
+      type: object
+      required: [hosts]
+      additionalProperties: false
+      properties:
+        hosts:
+          type: array
+          items: { $ref: "#/components/schemas/RelayHost" }
+
+    RelayOpenLink:
+      type: object
+      required: [url]
+      additionalProperties: false
+      properties:
+        url:
+          type: [string, "null"]
+          description: "https://loop-now.app/open/{id} for this computer; null while it is signed out or has no tunnel address"
+
+    RelayPairingCodeRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        deviceName:
+          type: string
+          maxLength: 64
+          description: |
+            The name for the device that uses the code (the relay makes it from the browser's User-Agent, such as
+            "iPhone · Safari"); omitted or blank means the redeeming browser's User-Agent names it
+
+    RelayPairingCode:
+      type: object
+      required: [code, expiresIn]
+      additionalProperties: false
+      properties:
+        code: { type: string, pattern: "^[A-Za-z0-9_-]{16,128}$", description: "The one-time code, for <address>/pair#<code>" }
+        expiresIn: { type: integer, const: 120, description: Seconds the code works }
 
     TunnelSettings:
       type: object
