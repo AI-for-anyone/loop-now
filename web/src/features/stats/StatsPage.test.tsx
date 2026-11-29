@@ -293,4 +293,114 @@ describe('Stats layout & styling', () => {
 
     expect(rows[2]).toHaveTextContent('999 tokens1 compaction')
   })
+
+  it('ModelCostCard and WakesCard cap long names and wrap unbreakable model or Agent labels', async () => {
+    const longAgent = 'very_long_agent_name_for_production_deployments_01'
+    const longModel = 'provider_very_long_custom_unpriced_model_identifier_v2'
+    renderStats({
+      report: (refs) => {
+        const report = statsFixture(refs)
+        return {
+          ...report,
+          wakes: [{ ...report.wakes[0], name: longAgent }, ...report.wakes.slice(1)],
+          tokens: {
+            ...report.tokens,
+            byModel: [{ provider: 'custom', model: longModel, total: 999 }, ...report.tokens.byModel],
+          },
+        }
+      },
+    })
+
+    const wakes = await screen.findByRole('region', { name: 'Who burns tokens after waking' })
+    const wakeName = within(wakes).getByText(longAgent)
+    expect(wakeName).toHaveClass('min-w-0', 'truncate')
+    expect(wakeName).toHaveAttribute('title', longAgent)
+    expect(within(wakes).getByText(new RegExp(`${longAgent} spends`))).toHaveClass('[overflow-wrap:anywhere]')
+
+    const modelCost = region('Models & cost')
+    expect(within(modelCost).getByText(`Excludes models without a price: ${longModel}`)).toHaveClass('[overflow-wrap:anywhere]')
+    const modelList = within(modelCost).getByRole('list')
+    expect(modelList.parentElement).toHaveClass('@container')
+    expect(modelList).toHaveClass('grid')
+    const modelRows = within(modelList).getAllByRole('listitem')
+    for (const row of modelRows) {
+      expect(row).toHaveClass('grid-cols-subgrid')
+      expect(row.className).not.toContain('150px')
+    }
+    const longModelEl = within(modelList).getByText(longModel)
+    expect(longModelEl).toHaveClass('max-w-[110px]', '@xs:max-w-[150px]', 'truncate')
+    expect(within(modelList).getByText('999 tokens')).toHaveClass('whitespace-nowrap')
+  })
+
+  it('QuestionsCard caps long Agent names and ReasonsCard wraps long unknown failure codes in its note', async () => {
+    const longAgent = 'very_long_agent_name_for_production_deployments_01'
+    const longCode = 'upstream_provider_rate_limit_exceeded_without_retry_after_header'
+    renderStats({
+      path: '/stats?tab=reliability',
+      report: (refs) => {
+        const report = statsFixture(refs)
+        return {
+          ...report,
+          questions: {
+            ...report.questions,
+            pending: [{ ...report.questions.pending[0], name: longAgent }],
+          },
+          outcomes: {
+            ...report.outcomes,
+            reasons: [{ kind: 'failed', code: longCode, count: 12 }],
+          },
+        }
+      },
+    })
+
+    const questions = await screen.findByRole('region', { name: 'Waiting for your answer' })
+    const agentBadge = within(questions).getByText(longAgent)
+    expect(agentBadge).toHaveClass('max-w-[110px]', 'truncate')
+    expect(agentBadge).toHaveAttribute('title', longAgent)
+    expect(agentBadge.parentElement).toHaveClass('min-w-0')
+
+    const reasons = region("Why replies didn't finish")
+    const reasonLabel = within(reasons).getByText(longCode)
+    expect(reasonLabel).toHaveAttribute('title', longCode)
+    expect(within(reasons).getByText(new RegExp(`failures: ${longCode}`))).toHaveClass('[overflow-wrap:anywhere]')
+  })
+
+  it('ToolsCard avoids a fixed 44px failure-rate column and HealthCard truncates long Agent names inside the cell', async () => {
+    const longAgent = 'very_long_agent_name_for_production_deployments_01'
+    const longTool = 'mcp_very_long_workspace_diagnostic_tool_name'
+    renderStats({
+      path: '/stats?tab=diagnostics',
+      report: (refs) => {
+        const report = statsFixture(refs)
+        return {
+          ...report,
+          agents: [{ ...report.agents[0], name: longAgent }, ...report.agents.slice(1)],
+          tools: {
+            ...report.tools,
+            byName: [{ name: longTool, calls: 1_234_567, failures: 1_233_333 }, ...report.tools.byName],
+          },
+        }
+      },
+    })
+
+    const health = await screen.findByRole('region', { name: 'Agent health' })
+    const healthLink = within(health).getByRole('link', { name: longAgent })
+    expect(healthLink).toHaveClass('block', 'max-w-[160px]', 'truncate')
+    expect(healthLink).toHaveAttribute('title', longAgent)
+
+    const tools = region('Tool calls')
+    const toolList = within(tools).getByRole('list')
+    expect(toolList.parentElement).toHaveClass('@container')
+    expect(toolList).toHaveClass('grid')
+    expect(toolList.className).not.toContain('44px]')
+    for (const row of within(toolList).getAllByRole('listitem')) {
+      expect(row).toHaveClass('grid-cols-subgrid')
+      expect(row.className).not.toContain('44px')
+    }
+    const toolName = within(toolList).getByText(longTool)
+    expect(toolName).toHaveClass('max-w-[90px]', '@xs:max-w-[110px]', 'truncate')
+    expect(toolName).toHaveAttribute('title', longTool)
+    expect(within(toolList).getByText('1,234,567')).toHaveClass('whitespace-nowrap')
+    expect(within(toolList).getByText('99.9%')).toHaveClass('whitespace-nowrap')
+  })
 })

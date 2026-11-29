@@ -51,14 +51,14 @@ export function Card({ title, unit, aside, children, className }: { title: strin
           {title}
         </h2>
         {unit && <span className="text-[12px] text-ink-500">{unit}</span>}
-        {aside && <div className="sm:ml-auto">{aside}</div>}
+        {aside && <div className="min-w-0 sm:ml-auto">{aside}</div>}
       </div>
       {children}
     </section>
   )
 }
 
-const Note = ({ children }: { children: ReactNode }) => <p className="text-[11.5px] leading-[1.5] text-ink-500">{children}</p>
+const Note = ({ children }: { children: ReactNode }) => <p className="text-[11.5px] leading-[1.5] text-ink-500 [overflow-wrap:anywhere]">{children}</p>
 const Quiet = ({ children }: { children: ReactNode }) => <p className="py-2 text-[12.5px] text-ink-500">{children}</p>
 
 // 1. Daily usage (hourly for today), stacked by trigger: your messages, scheduled wakes, Agent-to-Agent reminders and tasks, other.
@@ -125,9 +125,16 @@ export function WakesCard({ report, scopeOf }: { report: Report; scopeOf: ScopeO
                 )}
               >
                 <span className="flex min-w-0 items-baseline gap-2">
-                  <span className="truncate text-[13px] font-semibold">{wake.name}</span>
-                  <span className="min-w-0 truncate text-[11.5px] text-ink-700">{text.wakes.row(cadence(wake), text.wan(wake.avgTokens))}</span>
-                  <span className="ml-auto shrink-0 font-mono text-[12.5px] font-semibold tabular-nums">
+                  <span className="min-w-0 truncate text-[13px] font-semibold" title={wake.name}>
+                    {wake.name}
+                  </span>
+                  <span
+                    className="min-w-0 truncate text-[11.5px] text-ink-700"
+                    title={text.wakes.row(cadence(wake), text.wan(wake.avgTokens))}
+                  >
+                    {text.wakes.row(cadence(wake), text.wan(wake.avgTokens))}
+                  </span>
+                  <span className="ml-auto shrink-0 font-mono text-[12.5px] font-semibold whitespace-nowrap tabular-nums">
                     {text.wan(wake.tokens)}
                   </span>
                 </span>
@@ -142,7 +149,7 @@ export function WakesCard({ report, scopeOf }: { report: Report; scopeOf: ScopeO
             >
               !
             </span>
-            <span className="min-w-0 flex-1">{text.wakes.note(top.name, text.wan(top.avgTokens), times !== null && times >= 2 ? times : null)}</span>
+            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{text.wakes.note(top.name, text.wan(top.avgTokens), times !== null && times >= 2 ? times : null)}</span>
             {topScope && (
               <Link
                 to={`${agentPath(topScope, top.agentId, 'config')}#${sectionId('prompt')}`}
@@ -252,27 +259,37 @@ export function ModelCostCard({ report }: { report: Report }) {
             className="flex flex-wrap items-baseline gap-x-2 border-b border-hairline py-2 first:pt-0 last:border-b-0"
           >
             <dt className="text-[12.5px] text-ink-700">{row.label}</dt>
-            <dd className="ml-auto font-display-latin text-[17px] font-semibold text-ink tabular-nums">{row.value}</dd>
-            {row.note && <dd className="w-full text-[11.5px] text-ink-500">{row.note}</dd>}
-            {row.extra && <dd className="w-full text-[11.5px] text-ink-500">{row.extra}</dd>}
+            <dd className="ml-auto font-display-latin text-[17px] font-semibold text-ink tabular-nums [overflow-wrap:anywhere]">{row.value}</dd>
+            {row.note && <dd className="w-full text-[11.5px] text-ink-500 [overflow-wrap:anywhere]">{row.note}</dd>}
+            {row.extra && <dd className="w-full text-[11.5px] text-ink-500 [overflow-wrap:anywhere]">{row.extra}</dd>}
           </div>
         ))}
       </dl>
       {topModels.length > 0 && (
-        <ul className="flex flex-col gap-1.5 border-t border-hairline pt-2.5">
-          {topModels.map((row) => {
-            const label = row.provider && row.model ? `${row.provider} / ${row.model}` : row.model || text.none
-            return (
-              <li key={`${row.provider ?? ''}:${row.model ?? ''}`} className="grid grid-cols-[minmax(80px,150px)_minmax(0,1fr)_auto] items-center gap-2 text-[12px]">
-                <span className="truncate font-mono text-[11.5px] text-ink-700" title={label}>
-                  {row.model || text.none}
-                </span>
-                <Bar value={row.total} max={maxModelTokens} color={COLOR.blue} height="h-2" />
-                <span className="font-mono text-[11.5px] font-medium text-ink tabular-nums">{text.wan(row.total)}</span>
-              </li>
-            )
-          })}
-        </ul>
+        <div className="@container border-t border-hairline pt-2.5">
+          <ul className="grid grid-cols-[minmax(60px,auto)_minmax(0,1fr)_auto] gap-x-2 gap-y-1.5">
+            {topModels.map((row) => {
+              const label = row.provider && row.model ? `${row.provider} / ${row.model}` : row.model || text.none
+              return (
+                <li
+                  key={`${row.provider ?? ''}:${row.model ?? ''}`}
+                  className="col-span-full grid grid-cols-subgrid items-center text-[12px]"
+                >
+                  <span
+                    className="min-w-0 max-w-[110px] truncate font-mono text-[11.5px] text-ink-700 @xs:max-w-[150px]"
+                    title={label}
+                  >
+                    {row.model || text.none}
+                  </span>
+                  <Bar value={row.total} max={maxModelTokens} color={COLOR.blue} height="h-2" />
+                  <span className="text-right font-mono text-[11.5px] font-medium whitespace-nowrap text-ink tabular-nums">
+                    {text.wan(row.total)}
+                  </span>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
       )}
     </Card>
   )
@@ -291,17 +308,22 @@ export function QuestionsCard({ report, scopeOf }: { report: Report; scopeOf: Sc
             const scope = scopeOf(question.projectId)
             const body = (
               <>
-                <span className="rounded-stamp bg-surface-active px-1.5 text-[11px] font-medium text-ink">
+                <span
+                  title={question.name}
+                  className="max-w-[110px] truncate rounded-stamp bg-surface-active px-1.5 text-[11px] font-medium text-ink"
+                >
                   {question.name}
                 </span>
-                <span className="truncate text-[12.5px]">{question.text}</span>
+                <span title={question.text} className="min-w-0 truncate text-[12.5px]">
+                  {question.text}
+                </span>
                 <span className="text-[11.5px] font-medium whitespace-nowrap text-red-text">
                   {text.questions.waited(text.minutes(Math.max(0, (now - Date.parse(question.askedAt)) / 1000)))}
                 </span>
               </>
             )
             const row =
-              'grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-ticket border border-hairline-strong bg-surface-subtle px-2.5 py-1.5'
+              'grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-ticket border border-hairline-strong bg-surface-subtle px-2.5 py-1.5'
             return (
               <li key={question.messageId}>
                 {scope ? (
@@ -421,11 +443,14 @@ export function ReasonsCard({ report }: { report: Report }) {
                 >
                   {text.reasons.kinds[reason.kind]}
                 </span>
-                <span className={cn('truncate text-[12.5px]', reason.code !== null && !(reason.code in text.reasons.codes) && 'font-mono')}>
+                <span
+                  title={reasonText(reason)}
+                  className={cn('truncate text-[12.5px]', reason.code !== null && !(reason.code in text.reasons.codes) && 'font-mono')}
+                >
                   {reasonText(reason)}
                 </span>
               </span>
-              <span className="text-right font-mono text-[12.5px] font-medium tabular-nums">{reason.count}</span>
+              <span className="text-right font-mono text-[12.5px] font-medium whitespace-nowrap tabular-nums">{reason.count}</span>
             </li>
           ))}
         </ul>
@@ -476,16 +501,19 @@ export function HealthCard({ report, scopeOf }: { report: Report; scopeOf: Scope
                 const scope = scopeOf(agent.projectId)
                 return (
                   <tr key={agent.agentId} className="border-t border-hairline hover:bg-surface-hover/50">
-                    <th scope="row" className="max-w-[160px] truncate px-2 py-1.5 text-left font-medium">
+                    <th scope="row" className="px-2 py-1.5 text-left font-medium">
                       {scope ? (
                         <Link
                           to={agentPath(scope, agent.agentId, 'chat')}
-                          className="rounded-sm text-ink underline-offset-2 outline-none hover:underline focus-visible:shadow-focus"
+                          title={agent.name}
+                          className="block max-w-[160px] truncate rounded-sm text-ink underline-offset-2 outline-none hover:underline focus-visible:shadow-focus"
                         >
                           {agent.name}
                         </Link>
                       ) : (
-                        agent.name
+                        <span title={agent.name} className="block max-w-[160px] truncate">
+                          {agent.name}
+                        </span>
                       )}
                     </th>
                     <td className={cell}>{agent.runs}</td>
@@ -527,21 +555,31 @@ export function ToolsCard({ report }: { report: Report }) {
   return (
     <Card title={text.tools.title} unit={text.tools.unit}>
       {tools.length ? (
-        <ul className="flex flex-col gap-1.5">
-          {tools.map((tool) => {
-            const rate = tool.calls ? text.percent(tool.failures / tool.calls) : text.none
-            return (
-              <li key={tool.name} className="grid grid-cols-[minmax(44px,max-content)_minmax(0,1fr)_auto_44px] items-center gap-2">
-                <code className="max-w-[110px] truncate font-mono text-[12px] font-medium">{tool.name}</code>
-                <Bar value={tool.calls} max={max} color={COLOR.blue} height="h-2.5" />
-                <b className="text-right font-mono text-[12px] tabular-nums">{text.number(tool.calls)}</b>
-                <span title={text.tools.failureRate(tool.name, rate)} className="text-right font-mono text-[11.5px] text-ink-700 tabular-nums">
-                  {rate}
-                </span>
-              </li>
-            )
-          })}
-        </ul>
+        <div className="@container">
+          <ul className="grid grid-cols-[minmax(44px,auto)_minmax(0,1fr)_auto_auto] gap-x-2 gap-y-1.5">
+            {tools.map((tool) => {
+              const rate = tool.calls ? text.percent(tool.failures / tool.calls) : text.none
+              return (
+                <li key={tool.name} className="col-span-full grid grid-cols-subgrid items-center">
+                  <code
+                    title={tool.name}
+                    className="min-w-0 max-w-[90px] truncate font-mono text-[12px] font-medium @xs:max-w-[110px]"
+                  >
+                    {tool.name}
+                  </code>
+                  <Bar value={tool.calls} max={max} color={COLOR.blue} height="h-2.5" />
+                  <b className="text-right font-mono text-[12px] whitespace-nowrap tabular-nums">{text.number(tool.calls)}</b>
+                  <span
+                    title={text.tools.failureRate(tool.name, rate)}
+                    className="text-right font-mono text-[11.5px] whitespace-nowrap text-ink-700 tabular-nums"
+                  >
+                    {rate}
+                  </span>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
       ) : (
         <Quiet>{text.tools.none}</Quiet>
       )}
