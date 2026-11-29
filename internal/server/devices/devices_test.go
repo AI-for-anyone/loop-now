@@ -293,3 +293,48 @@ func TestAnEvictedCodeReadsAsExpired(t *testing.T) {
 		t.Fatalf("an evicted code works: %v", err)
 	}
 }
+
+func TestARelayPairingCodeLastsTwoMinutesAndNamesTheDevice(t *testing.T) {
+	s, c, _ := newService(t)
+	ctx := context.Background()
+	p, err := s.NewRelayPairing("Mac · Chrome")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.ExpiresAt.Equal(c.now().Add(2 * time.Minute)) {
+		t.Fatalf("a code for the relay lasts 2 minutes: %v", p.ExpiresAt)
+	}
+	// The name the relay gave wins over the redeeming browser's User-Agent.
+	d, _, err := s.Pair(ctx, p.Code, "", iPhoneSafari, nil)
+	if err != nil || d.Name != "Mac · Chrome" {
+		t.Fatalf("device %+v, %v", d, err)
+	}
+	if _, _, err := s.Pair(ctx, p.Code, "", iPhoneSafari, nil); !apperr.Is(err, apperr.CodePairingCodeInvalid) {
+		t.Fatalf("a used code fails: %v", err)
+	}
+	// A name typed on the pair page wins over the relay's.
+	typed, _ := s.NewRelayPairing("Mac · Chrome")
+	if d, _, err := s.Pair(ctx, typed.Code, "Work laptop", iPhoneSafari, nil); err != nil || d.Name != "Work laptop" {
+		t.Fatalf("device %+v, %v", d, err)
+	}
+	// Without a name from the relay the User-Agent names it, as for QR codes.
+	plain, _ := s.NewRelayPairing("")
+	if d, _, err := s.Pair(ctx, plain.Code, "", iPhoneSafari, nil); err != nil || d.Name != "iPhone · Safari" {
+		t.Fatalf("device %+v, %v", d, err)
+	}
+	late, _ := s.NewRelayPairing("Mac · Chrome")
+	c.add(2*time.Minute + time.Second)
+	if _, _, err := s.Pair(ctx, late.Code, "", iPhoneSafari, nil); !apperr.Is(err, apperr.CodePairingCodeInvalid) {
+		t.Fatalf("a code older than 2 minutes fails: %v", err)
+	}
+}
+
+func TestARelayPairingRefusesABadName(t *testing.T) {
+	s, _, _ := newService(t)
+	if _, err := s.NewRelayPairing(strings.Repeat("x", 65)); !apperr.Is(err, apperr.CodeValidationFailed) {
+		t.Fatalf("65 characters: %v", err)
+	}
+	if _, err := s.NewRelayPairing("bell\a"); !apperr.Is(err, apperr.CodeValidationFailed) {
+		t.Fatalf("a control character: %v", err)
+	}
+}

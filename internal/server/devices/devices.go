@@ -1,7 +1,8 @@
 // Package devices pairs phones and other devices with this server and keeps their sessions at the remote door.
 //
-// A person at this computer makes a one-time pairing code (10 minutes); the device sends it to the remote door and
-// gets a session token (`lnd_…`, carried in a cookie). Only hashes are kept: of open codes in memory, of session secrets
+// A person at this computer makes a one-time pairing code (10 minutes), or the relay asks for one for a browser
+// signed in to the computer's Loop Now account (2 minutes); the device sends it to the remote door and gets a session
+// token (`lnd_…`, carried in a cookie). Only hashes are kept: of open codes in memory, of session secrets
 // in the database. A session not used for 30 days expires. Removing a device cancels its requests in flight, so its
 // open event streams close at once.
 package devices
@@ -28,6 +29,8 @@ import (
 const (
 	// PairingTTL is how long a pairing code works.
 	PairingTTL = 10 * time.Minute
+	// RelayPairingTTL is how long a code made for the relay works: the browser that asked for it is sent on at once.
+	RelayPairingTTL = 2 * time.Minute
 	// IdleTimeout is how long a session lasts without being used.
 	IdleTimeout = 30 * 24 * time.Hour
 	// failureLimit wrong codes within failureWindow make every attempt wait until the window has passed. The count is
@@ -79,6 +82,8 @@ type pairing struct {
 	// usedBy is the device that paired with it; evicted marks a code pushed out by newer ones (it reads as expired).
 	usedBy  *store.DeviceSession
 	evicted bool
+	// name names the device that uses the code, unless the pair request names it; empty means its User-Agent does.
+	name string
 }
 
 type tracked struct{ cancel context.CancelFunc }
@@ -114,7 +119,23 @@ type PairingStatus struct {
 }
 
 // NewPairing makes a one-time pairing code.
-func (s *Service) NewPairing() (Pairing, error) {
+func (s *Service) NewPairing() (Pairing, error) { return s.newPairing(PairingTTL, "") }
+
+// NewRelayPairing makes a one-time pairing code for the relay, which sends the signed-in account's browser to the
+// pair page with it: it works for RelayPairingTTL, and deviceName (when not blank) names the device that uses it.
+func (s *Service) NewRelayPairing(deviceName string) (Pairing, error) {
+	if strings.TrimSpace(deviceName) != "" {
+		var err error
+		if deviceName, err = CleanName("deviceName", deviceName); err != nil {
+			return Pairing{}, err
+		}
+	} else {
+		deviceName = ""
+	}
+	return s.newPairing(RelayPairingTTL, deviceName)
+}
+
+func (s *Service) newPairing(ttl time.Duration, name string) (Pairing, error) {
 	raw := make([]byte, codeBytes)
 	if _, err := rand.Read(raw); err != nil {
 		return Pairing{}, err
@@ -125,7 +146,7 @@ func (s *Service) NewPairing() (Pairing, error) {
 		return Pairing{}, err
 	}
 	now := s.now()
-	p := Pairing{ID: id, Code: code, ExpiresAt: now.Add(PairingTTL)}
+	p := Pairing{ID: id, Code: code, ExpiresAt: now.Add(ttl)}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.pruneCodes(now)
@@ -144,7 +165,7 @@ func (s *Service) NewPairing() (Pairing, error) {
 		s.codes[oldest].evicted = true
 		delete(s.codes, oldest)
 	}
-	pr := &pairing{id: id, expiresAt: p.ExpiresAt}
+	pr := &pairing{id: id, expiresAt: p.ExpiresAt, name: name}
 	s.codes[sha256.Sum256([]byte(code))] = pr
 	s.pairings[id] = pr
 	return p, nil
@@ -240,19 +261,24 @@ func CleanName(field, name string) (string, error) {
 }
 
 // Pair uses a pairing code up and starts a session for the device. name, when not empty, names the device; otherwise
-// the name comes from userAgent. It returns the device and its session token, which is given out only now.
+// the name the code was made with does, else userAgent. It returns the device and its session token, which is given
+// out only now.
 func (s *Service) Pair(ctx context.Context, code, name, userAgent string, address *string) (store.DeviceSession, string, error) {
 	if name != "" {
 		var err error
 		if name, err = CleanName("name", name); err != nil {
 			return store.DeviceSession{}, "", err
 		}
-	} else {
-		name = NameFromUserAgent(userAgent)
 	}
 	pr, err := s.takeCode(code)
 	if err != nil {
 		return store.DeviceSession{}, "", err
+	}
+	if name == "" {
+		name = pr.name
+	}
+	if name == "" {
+		name = NameFromUserAgent(userAgent)
 	}
 	tok, err := auth.NewToken(auth.DevicePrefix)
 	if err != nil {
