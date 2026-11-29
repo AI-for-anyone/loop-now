@@ -146,6 +146,27 @@ function Frame({
 
 const AXIS = { fontSize: 11, fill: 'var(--ink-500)' }
 
+// Rough rendered width of an SVG label so edge labels stay inside the chart bounds instead of clipping past 0 or width.
+function estimateLabelWidth(text: string, fontSize: number): number {
+  let width = 0
+  for (const ch of text) width += ch.charCodeAt(0) > 0xff ? fontSize : fontSize * 0.62
+  return width
+}
+
+// Left gutter for y-axis ticks: keeps minLeft by default and widens when formatted ticks need more room.
+function axisLeft(labels: string[], minLeft: number, fontSize: number): number {
+  const widest = Math.max(0, ...labels.map((label) => estimateLabelWidth(label, fontSize)))
+  return Math.max(minLeft, Math.ceil(widest) + 12)
+}
+
+// Keep centered SVG text inside [0, width] by switching to start/end anchoring near the left or right edge.
+function edgeAligned(center: number, text: string, fontSize: number, minX: number, maxX: number, width: number) {
+  const half = estimateLabelWidth(text, fontSize) / 2
+  if (center - half < 0) return { x: minX, anchor: 'start' as const }
+  if (center + half > width) return { x: maxX, anchor: 'end' as const }
+  return { x: center, anchor: 'middle' as const }
+}
+
 // Stacked column chart. values are already converted to the y-axis unit; format writes the numbers in the tooltip, axis writes
 // the y-axis ticks, tops writes the total above each bar (only when bars are wide enough), and when totalLabel is given the
 // tooltip ends with an extra total row.
@@ -178,7 +199,7 @@ export function StackedColumns({
   const totals = labels.map((_, i) => series.reduce((sum, s) => sum + (s.values[i] ?? 0), 0))
   const ticks = niceTicks(Math.max(0, ...totals), 4, steps)
   const max = ticks[ticks.length - 1]
-  const left = 46
+  const left = axisLeft(ticks.map((value) => axis(value)), 46, AXIS.fontSize)
   const plotW = Math.max(40, width - left - 6)
   const slot = plotW / Math.max(1, n)
   const showTops = tops !== undefined && slot >= 40
@@ -246,16 +267,23 @@ export function StackedColumns({
               {parts.length > 0 && (
                 <rect data-column-outline x={x} y={top + plotH - stackH} width={barW} height={stackH} fill="none" stroke="var(--chart-bar-stroke)" strokeWidth={2} />
               )}
-              {showTops && totals[i] > 0 && (
-                <text x={cx(i)} y={top + plotH - totals[i] * scale - 5} textAnchor="middle" fontSize={11} fontWeight={700} fill="var(--ink)">
-                  {tops(totals[i])}
-                </text>
-              )}
-              {(n - 1 - i) % every === 0 && (
-                <text x={cx(i)} y={height - 6} textAnchor="middle" {...AXIS}>
-                  {text}
-                </text>
-              )}
+              {showTops && totals[i] > 0 && (() => {
+                const topText = tops(totals[i])
+                const pos = edgeAligned(cx(i), topText, 11, left, left + plotW, width)
+                return (
+                  <text x={pos.x} y={top + plotH - totals[i] * scale - 5} textAnchor={pos.anchor} fontSize={11} fontWeight={700} fill="var(--ink)">
+                    {topText}
+                  </text>
+                )
+              })()}
+              {(n - 1 - i) % every === 0 && (() => {
+                const pos = edgeAligned(cx(i), text, AXIS.fontSize, left, left + plotW, width)
+                return (
+                  <text x={pos.x} y={height - 6} textAnchor={pos.anchor} {...AXIS}>
+                    {text}
+                  </text>
+                )
+              })()}
             </g>
           )
         })}
@@ -297,7 +325,7 @@ export function LineChart({
   const [active, setActive] = useState<number | null>(null)
   const n = labels.length
   const max = ticks[ticks.length - 1]
-  const left = 40
+  const left = axisLeft(ticks.map((value) => axis(value)), 40, AXIS.fontSize)
   const right = 12
   const top = 22
   const plotW = Math.max(40, width - left - right)
@@ -370,22 +398,36 @@ export function LineChart({
             return p && <circle key={s.key} cx={p.x} cy={p.y} r={4} fill={s.color} stroke="var(--chart-point-stroke)" strokeWidth={2} />
           })}
         {active === null &&
-          endMarks.map((mark) => (
-            <g key={mark.key}>
-              <circle cx={mark.x} cy={mark.y} r={4.5} fill={mark.color} stroke="var(--chart-point-stroke)" strokeWidth={2} />
-              <text x={mark.x - 2} y={mark.below ? mark.y + 17 : mark.y - 9} textAnchor="end" fontSize={11.5} fontWeight={700} fill="var(--ink)">
-                {mark.text}
+          endMarks.map((mark) => {
+            const start = mark.x - 2 - estimateLabelWidth(mark.text, 11.5) < 0
+            return (
+              <g key={mark.key}>
+                <circle cx={mark.x} cy={mark.y} r={4.5} fill={mark.color} stroke="var(--chart-point-stroke)" strokeWidth={2} />
+                <text
+                  x={start ? mark.x + 2 : mark.x - 2}
+                  y={mark.below ? mark.y + 17 : mark.y - 9}
+                  textAnchor={start ? 'start' : 'end'}
+                  fontSize={11.5}
+                  fontWeight={700}
+                  fill="var(--ink)"
+                >
+                  {mark.text}
+                </text>
+              </g>
+            )
+          })}
+        {active === null && peak && series[0] && series[0].values[peak.index] !== null && (() => {
+          const px = x(peak.index)
+          const pos = edgeAligned(px, peak.text, 11, left, left + plotW, width)
+          return (
+            <g>
+              <circle cx={px} cy={y(series[0].values[peak.index]!)} r={4.5} fill={series[0].color} stroke="var(--chart-point-stroke)" strokeWidth={2} />
+              <text x={pos.x} y={y(series[0].values[peak.index]!) - 10} textAnchor={pos.anchor} fontSize={11} fontWeight={700} fill="var(--ink)">
+                {peak.text}
               </text>
             </g>
-          ))}
-        {active === null && peak && series[0] && series[0].values[peak.index] !== null && (
-          <g>
-            <circle cx={x(peak.index)} cy={y(series[0].values[peak.index]!)} r={4.5} fill={series[0].color} stroke="var(--chart-point-stroke)" strokeWidth={2} />
-            <text x={x(peak.index)} y={y(series[0].values[peak.index]!) - 10} textAnchor="middle" fontSize={11} fontWeight={700} fill="var(--ink)">
-              {peak.text}
-            </text>
-          </g>
-        )}
+          )
+        })()}
         {labels.map(
           (text, i) =>
             (labelAt ? labelAt(i) : (n - 1 - i) % every === 0) && (

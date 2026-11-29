@@ -247,4 +247,217 @@ describe('Stats layout & styling', () => {
     expect(svg.querySelector('line[data-baseline]')).toHaveAttribute('stroke', 'var(--hairline-strong)')
     expect([...svg.querySelectorAll('rect:not([data-column-outline])')].every((rect) => rect.getAttribute('fill')?.startsWith('var(--chart-'))).toBe(true)
   })
+
+  it('ContextCard avoids fixed-width value/meta columns and keeps the reopen badge inside a wrapping, shrinkable cell', async () => {
+    renderStats({
+      report: (refs) => {
+        const report = statsFixture(refs)
+        return {
+          ...report,
+          context: {
+            ...report.context,
+            agents: [
+              { ...refs.web, name: 'loop-now-orchestrator-very-long-agent-name', calls: 1200, avgInputPerCall: 4_800_000, compactions: 12_345 },
+              { ...refs.server, name: 'loop-now-backend', calls: 900, avgInputPerCall: 3_700_000, compactions: 0 },
+              { ...refs.cli, name: 'cli', calls: 12, avgInputPerCall: 999, compactions: 1 },
+            ],
+          },
+        }
+      },
+    })
+    const card = await screen.findByRole('region', { name: 'Context per reply' })
+    const list = within(card).getByRole('list')
+    expect(list.parentElement).toHaveClass('@container')
+    expect(list.className).not.toContain('118px')
+    expect(list.className).not.toContain('54px')
+    expect(list).toHaveClass('grid')
+
+    const rows = within(card).getAllByRole('listitem')
+    expect(rows).toHaveLength(3)
+    for (const row of rows) {
+      expect(row).toHaveClass('grid-cols-subgrid')
+      expect(row.className).not.toContain('118px')
+      expect(row.className).not.toContain('54px')
+    }
+
+    const longName = within(rows[0]).getByText('loop-now-orchestrator-very-long-agent-name')
+    expect(longName).toHaveClass('truncate', 'max-w-[120px]')
+    expect(longName).toHaveAttribute('title', 'loop-now-orchestrator-very-long-agent-name')
+
+    const badge = within(rows[0]).getByText('New session due')
+    expect(badge).toHaveAttribute('title', 'Average context above 120K tokens')
+    const metaCell = badge.parentElement!
+    expect(metaCell).toHaveClass('min-w-0', 'flex-wrap')
+    expect(metaCell).not.toHaveClass('whitespace-nowrap')
+    expect(metaCell).toHaveTextContent('12,345 compactionsNew session due')
+
+    expect(rows[2]).toHaveTextContent('999 tokens1 compaction')
+  })
+
+  it('ModelCostCard and WakesCard cap long names and wrap unbreakable model or Agent labels', async () => {
+    const longAgent = 'very_long_agent_name_for_production_deployments_01'
+    const longModel = 'provider_very_long_custom_unpriced_model_identifier_v2'
+    renderStats({
+      report: (refs) => {
+        const report = statsFixture(refs)
+        return {
+          ...report,
+          wakes: [{ ...report.wakes[0], name: longAgent }, ...report.wakes.slice(1)],
+          tokens: {
+            ...report.tokens,
+            byModel: [{ provider: 'custom', model: longModel, total: 999 }, ...report.tokens.byModel],
+          },
+        }
+      },
+    })
+
+    const wakes = await screen.findByRole('region', { name: 'Who burns tokens after waking' })
+    const wakeName = within(wakes).getByText(longAgent)
+    expect(wakeName).toHaveClass('min-w-0', 'truncate')
+    expect(wakeName).toHaveAttribute('title', longAgent)
+    expect(within(wakes).getByText(new RegExp(`${longAgent} spends`))).toHaveClass('[overflow-wrap:anywhere]')
+
+    const modelCost = region('Models & cost')
+    expect(within(modelCost).getByText(`Excludes models without a price: ${longModel}`)).toHaveClass('[overflow-wrap:anywhere]')
+    const modelList = within(modelCost).getByRole('list')
+    expect(modelList.parentElement).toHaveClass('@container')
+    expect(modelList).toHaveClass('grid')
+    const modelRows = within(modelList).getAllByRole('listitem')
+    for (const row of modelRows) {
+      expect(row).toHaveClass('grid-cols-subgrid')
+      expect(row.className).not.toContain('150px')
+    }
+    const longModelEl = within(modelList).getByText(longModel)
+    expect(longModelEl).toHaveClass('max-w-[110px]', '@xs:max-w-[150px]', 'truncate')
+    expect(within(modelList).getByText('999 tokens')).toHaveClass('whitespace-nowrap')
+  })
+
+  it('QuestionsCard caps long Agent names and ReasonsCard wraps long unknown failure codes in its note', async () => {
+    const longAgent = 'very_long_agent_name_for_production_deployments_01'
+    const longCode = 'upstream_provider_rate_limit_exceeded_without_retry_after_header'
+    renderStats({
+      path: '/stats?tab=reliability',
+      report: (refs) => {
+        const report = statsFixture(refs)
+        return {
+          ...report,
+          questions: {
+            ...report.questions,
+            pending: [{ ...report.questions.pending[0], name: longAgent }],
+          },
+          outcomes: {
+            ...report.outcomes,
+            reasons: [{ kind: 'failed', code: longCode, count: 12 }],
+          },
+        }
+      },
+    })
+
+    const questions = await screen.findByRole('region', { name: 'Waiting for your answer' })
+    const agentBadge = within(questions).getByText(longAgent)
+    expect(agentBadge).toHaveClass('max-w-[110px]', 'truncate')
+    expect(agentBadge).toHaveAttribute('title', longAgent)
+    expect(agentBadge.parentElement).toHaveClass('min-w-0')
+
+    const reasons = region("Why replies didn't finish")
+    const reasonLabel = within(reasons).getByText(longCode)
+    expect(reasonLabel).toHaveAttribute('title', longCode)
+    expect(within(reasons).getByText(new RegExp(`failures: ${longCode}`))).toHaveClass('[overflow-wrap:anywhere]')
+  })
+
+  it('ToolsCard avoids a fixed 44px failure-rate column and HealthCard truncates long Agent names inside the cell', async () => {
+    const longAgent = 'very_long_agent_name_for_production_deployments_01'
+    const longTool = 'mcp_very_long_workspace_diagnostic_tool_name'
+    renderStats({
+      path: '/stats?tab=diagnostics',
+      report: (refs) => {
+        const report = statsFixture(refs)
+        return {
+          ...report,
+          agents: [{ ...report.agents[0], name: longAgent }, ...report.agents.slice(1)],
+          tools: {
+            ...report.tools,
+            byName: [{ name: longTool, calls: 1_234_567, failures: 1_233_333 }, ...report.tools.byName],
+          },
+        }
+      },
+    })
+
+    const health = await screen.findByRole('region', { name: 'Agent health' })
+    const healthLink = within(health).getByRole('link', { name: longAgent })
+    expect(healthLink).toHaveClass('block', 'max-w-[160px]', 'truncate')
+    expect(healthLink).toHaveAttribute('title', longAgent)
+
+    const tools = region('Tool calls')
+    const toolList = within(tools).getByRole('list')
+    expect(toolList.parentElement).toHaveClass('@container')
+    expect(toolList).toHaveClass('grid')
+    expect(toolList.className).not.toContain('44px]')
+    for (const row of within(toolList).getAllByRole('listitem')) {
+      expect(row).toHaveClass('grid-cols-subgrid')
+      expect(row.className).not.toContain('44px')
+    }
+    const toolName = within(toolList).getByText(longTool)
+    expect(toolName).toHaveClass('max-w-[90px]', '@xs:max-w-[110px]', 'truncate')
+    expect(toolName).toHaveAttribute('title', longTool)
+    expect(within(toolList).getByText('1,234,567')).toHaveClass('whitespace-nowrap')
+    expect(within(toolList).getByText('99.9%')).toHaveClass('whitespace-nowrap')
+  })
+
+  it('charts anchor edge labels inside the SVG and widen the y-axis gutter for wide ticks', async () => {
+    renderStats({
+      path: '/stats?tab=diagnostics',
+      report: (refs) => {
+        const report = statsFixture(refs)
+        const concurrency = Array.from({ length: 24 }, (_, hour) => (hour === 23 ? 12.5 : 0.5))
+        return { ...report, concurrency }
+      },
+    })
+    const busy = await screen.findByRole('region', { name: 'How busy the day gets' })
+    const peakText = within(busy).getByText('23:00 · 12.5')
+    expect(peakText).toHaveAttribute('text-anchor', 'end')
+  })
+
+  it('WaitCard widens its y-axis gutter for multi-character duration ticks and OriginsCard anchors crowded edge x-labels inside', async () => {
+    const { unmount } = renderStats({
+      path: '/stats?tab=reliability',
+      report: (refs) => {
+        const report = statsFixture(refs)
+        return {
+          ...report,
+          wait: {
+            ...report.wait,
+            p50: 120,
+            p90: 900,
+            series: report.wait.series.map(() => ({ p50: 120, p90: 900 })),
+          },
+        }
+      },
+    })
+    const wait = await screen.findByRole('region', { name: 'Time to first reply' })
+    const tick = within(wait).getAllByText('15 min').find((el) => el.getAttribute('font-size') === '11')!
+    expect(Number(tick.getAttribute('x'))).toBeGreaterThan(32)
+    unmount()
+
+    renderStats({
+      path: '/stats?range=month',
+      report: (refs) => {
+        const report = statsFixture(refs)
+        const now = new Date()
+        const buckets = Array.from({ length: 30 }, (_, i) => {
+          const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29 + i)
+          return d.toISOString()
+        })
+        const series = buckets.map(() => report.byOrigin.series[0])
+        return {
+          ...report,
+          buckets,
+          byOrigin: { ...report.byOrigin, series },
+        }
+      },
+    })
+    const origins = await screen.findByRole('region', { name: 'Daily usage by trigger' })
+    const todayLabel = within(origins).getByText('Today')
+    expect(todayLabel).toHaveAttribute('text-anchor', 'end')
+  })
 })
