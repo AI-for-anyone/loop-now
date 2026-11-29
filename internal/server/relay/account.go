@@ -591,8 +591,14 @@ const MaxNameLength = 64
 // isolates): a name with them could read as another in a list of computers.
 func spoofing(r rune) bool { return r >= 0x202A && r <= 0x202E || r >= 0x2066 && r <= 0x2069 }
 
-// CleanName trims a computer name and checks it: at most 64 characters, valid UTF-8, no control characters and no
-// text-direction controls. A blank name is returned empty (the default).
+// refusedInName reports the characters the relay refuses in a name: control characters, line and paragraph
+// separators, and text-direction controls (the contract's "Host names").
+func refusedInName(r rune) bool {
+	return unicode.IsControl(r) || r == 0x2028 || r == 0x2029 || spoofing(r)
+}
+
+// CleanName trims a computer name and checks it as the relay does: at most 64 characters, valid UTF-8, none of the
+// characters refusedInName lists. A blank name is returned empty (the default).
 func CleanName(name string) (string, error) {
 	if !utf8.ValidString(name) {
 		return "", apperr.Invalid("name", "Must be valid UTF-8.")
@@ -601,8 +607,8 @@ func CleanName(name string) (string, error) {
 	if utf8.RuneCountInString(name) > MaxNameLength {
 		return "", apperr.Invalid("name", "At most 64 characters.")
 	}
-	if strings.IndexFunc(name, func(r rune) bool { return unicode.IsControl(r) || spoofing(r) }) >= 0 {
-		return "", apperr.Invalid("name", "Must not contain control characters or text-direction controls.")
+	if strings.IndexFunc(name, refusedInName) >= 0 {
+		return "", apperr.Invalid("name", "Must not contain control characters, line breaks or text-direction controls.")
 	}
 	return name, nil
 }
@@ -616,7 +622,7 @@ func DefaultNameOf(raw string) string {
 		switch {
 		case unicode.IsSpace(r):
 			b.WriteRune(' ')
-		case unicode.IsControl(r) || spoofing(r):
+		case refusedInName(r):
 		default:
 			b.WriteRune(r)
 		}

@@ -461,7 +461,7 @@ func (f *Fake) hostJSON(h *Host) map[string]any {
 		port = h.RemotePort
 	}
 	return map[string]any{"id": h.ID, "hostname": h.Hostname, "url": "https://" + h.Hostname, "name": h.Name, "tunnelId": tunnel,
-		"remotePort": port, "createdAt": "2026-11-28T07:30:00.000Z", "lastSeenAt": nil, "openUrl": f.URL + "/open/" + h.ID}
+		"remotePort": port, "createdAt": "2026-11-28T07:30:00.000Z", "lastSeenAt": nil}
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

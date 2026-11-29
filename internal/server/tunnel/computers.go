@@ -86,7 +86,7 @@ func (m *Manager) Hosts(ctx context.Context) ([]ListedHost, error) {
 			name = m.syncName(ctx, cred, h.ID, h.Name)
 		}
 		list = append(list, ListedHost{ID: h.ID, Name: name, Hostname: h.Hostname, URL: h.URL, Online: h.Online != nil && *h.Online,
-			LastSeenAt: h.LastSeenAt, Self: self, OpenURL: m.Client.OpenURL(h)})
+			LastSeenAt: h.LastSeenAt, Self: self, OpenURL: m.Client.OpenURL(h.ID)})
 	}
 	m.hostsMu.Lock()
 	m.hosts = &hostsCache{cred: cred, list: list, at: time.Now()}

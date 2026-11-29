@@ -73,8 +73,8 @@ func TestListAndRenameHosts(t *testing.T) {
 	if list.Hosts[0].Online == nil || *list.Hosts[0].Online || list.Hosts[1].Online == nil || !*list.Hosts[1].Online {
 		t.Fatalf("online flags: %+v", list.Hosts)
 	}
-	if list.Hosts[1].OpenURL != fake.URL+"/open/"+other.ID {
-		t.Fatalf("openUrl = %q", list.Hosts[1].OpenURL)
+	if got := c.OpenURL(other.ID); got != fake.URL+"/open/"+other.ID {
+		t.Fatalf("open link of another relay = %q", got)
 	}
 	h, err := c.UpdateHost(ctx, cred, reg.Host.ID, "Studio Mac (office)")
 	if err != nil || h.Name != "Studio Mac (office)" || fake.Hosts()[0].Name != "Studio Mac (office)" {
@@ -137,4 +137,11 @@ func queryOf(t *testing.T, raw, key string) string {
 		t.Fatal(err)
 	}
 	return u.Query().Get(key)
+}
+
+func TestOpenURLOfTheDefaultRelayIsOnLoopNowApp(t *testing.T) {
+	c := &relay.Client{BaseURL: relay.DefaultURL}
+	if got := c.OpenURL("1b0c7e8e-3f4b-4c1a-8f5e-2a9d6b7c8d90"); got != "https://loop-now.app/open/1b0c7e8e-3f4b-4c1a-8f5e-2a9d6b7c8d90" {
+		t.Fatalf("open link = %q", got)
+	}
 }

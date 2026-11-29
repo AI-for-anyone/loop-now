@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -140,9 +139,6 @@ type Host struct {
 	// Online is whether the host's tunnel has a live connection, as the relay last saw it (GET /v1/hosts); nil when
 	// the relay did not say.
 	Online *bool `json:"online"`
-	// OpenURL is the relay's page that opens this host for its signed-in account (GET /open/{id}); empty when the relay
-	// did not say.
-	OpenURL string `json:"openUrl"`
 }
 
 // Registered is the answer of a registration.
@@ -211,26 +207,14 @@ func (c *Client) UpdateHost(ctx context.Context, credential, hostID, name string
 // EntryURL is the page that lists a Loop Now account's computers and opens them (the relay's Worker on the apex).
 const EntryURL = "https://loop-now.app"
 
-// OpenURL is the address that opens h for its signed-in account: the relay's openUrl when it is a web address,
-// otherwise /open/{id} on loop-now.app (or on the relay itself, for another relay than the default one).
-func (c *Client) OpenURL(h Host) string {
-	if u, err := url.Parse(h.OpenURL); err == nil && h.OpenURL != "" && u.Host != "" && u.User == nil &&
-		(u.Scheme == "https" || u.Scheme == "http" && isLoopback(u.Hostname())) {
-		return h.OpenURL
-	}
+// OpenURL is the page that opens host id for its signed-in account: /open/{id} on loop-now.app, or on the relay
+// itself for another relay than the default one (a local one in development serves the same pages).
+func (c *Client) OpenURL(id string) string {
 	base := strings.TrimRight(c.BaseURL, "/")
 	if base == DefaultURL {
 		base = EntryURL
 	}
-	return base + "/open/" + url.PathEscape(h.ID)
-}
-
-func isLoopback(host string) bool {
-	if host == "localhost" {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
+	return base + "/open/" + url.PathEscape(id)
 }
 
 // HostList is the account's hosts, oldest first, and its cap.

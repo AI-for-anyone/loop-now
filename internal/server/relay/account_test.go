@@ -434,7 +434,7 @@ func TestTheComputerNameDefaultsAndCanBeChanged(t *testing.T) {
 
 func TestComputerNamesThatBreakTheRulesAreRefused(t *testing.T) {
 	e := newAccount(t)
-	for _, name := range []string{strings.Repeat("x", 65), "tab\there", "bell\a", "evil‮gpj.exe", "isolate⁧x", "   ", "bad\xffutf8"} {
+	for _, name := range []string{strings.Repeat("x", 65), "tab\there", "bell\a", "evil\u202egpj.exe", "isolate\u2067x", "line\u2028break", "para\u2029graph", "c1\u0085x", "   ", "bad\xffutf8"} {
 		err := e.acc.SetName(name)
 		if name == "   " {
 			// Only spaces is no name: back to the default.
@@ -458,7 +458,7 @@ func TestDefaultNameOf(t *testing.T) {
 		"studio.local":          "studio",
 		"studio.local.":         "studio",
 		" Studio\tMac\n":        "Studio Mac",
-		"evil‮Mac":              "evilMac",
+		"evil\u202eMac":         "evilMac",
 		"":                      "",
 		strings.Repeat("a", 80): strings.Repeat("a", 64),
 	} {

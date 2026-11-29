@@ -11,24 +11,42 @@ import (
 	"loop-now/internal/server/relay"
 )
 
-// The shared vector of the relay contract (docs/api.md in loop-now-backend, "Relay calls to the host").
+// The test vectors of the relay contract (docs/api.md in loop-now-backend, "The signed call (relay → host)").
 const (
 	vectorSecret    = "lnr_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
-	vectorTimestamp = "1795867200" // 2026-11-28T12:00:00Z
-	vectorNonce     = "bm9uY2UtMDEyMzQ1Njc4OQ"
+	vectorTimestamp = "1795852800" // 2026-11-28T08:00:00Z
+	vectorNonce     = "AAECAwQFBgcICQoLDA0ODw"
 	vectorBody      = `{"deviceName":"iPhone · Safari"}`
-	vectorSignature = "v1=JUnL9zHydW51pubz7k4amQyjp8t27eDnFQzk-qj8l4w"
-	vectorEmptySig  = "v1=dkLm2pdMu975JbcbmT2SzMBiXSVOrnnXeG0-otFx1WE"
+	vectorSignature = "2c37206b8ed9f951486f799611b310f669a49c69fb55aefc416d1a553e274ae8"
 )
 
-var vectorTime = time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+var vectorTime = time.Date(2026, 11, 28, 8, 0, 0, 0, time.UTC)
 
-func TestSignMatchesTheSharedVectors(t *testing.T) {
-	if got := relay.Sign(vectorSecret, http.MethodPost, relay.PairingCodesPath, vectorTimestamp, vectorNonce, []byte(vectorBody)); got != vectorSignature {
-		t.Fatalf("signature = %s, the contract's vector is %s", got, vectorSignature)
+func TestSignMatchesTheContractsVectors(t *testing.T) {
+	for _, c := range []struct{ body, want string }{
+		{vectorBody, vectorSignature},
+		{`{"deviceName":"Device"}`, "45e03384519bd2cf90a191e8abee3109a9577e66e7fe59084c9dcd5415b7f5b1"},
+		{"", "27444d1cea3e2a0e388fdb1cb2e13eab69fc4b3acd78b1ddbf12edec0dad8901"},
+	} {
+		if got := relay.Sign(vectorSecret, http.MethodPost, relay.PairingCodesPath, vectorTimestamp, vectorNonce, []byte(c.body)); got != c.want {
+			t.Errorf("signature of %q = %s, the contract's vector is %s", c.body, got, c.want)
+		}
 	}
-	if got := relay.Sign(vectorSecret, http.MethodPost, relay.PairingCodesPath, vectorTimestamp, vectorNonce, []byte(`{}`)); got != vectorEmptySig {
-		t.Fatalf("signature of {} = %s, the contract's vector is %s", got, vectorEmptySig)
+}
+
+func TestSignChangesWithEveryPart(t *testing.T) {
+	sign := relay.Sign(vectorSecret, http.MethodPost, relay.PairingCodesPath, vectorTimestamp, vectorNonce, []byte(vectorBody))
+	for name, other := range map[string]string{
+		"secret":    relay.Sign(vectorSecret+"x", http.MethodPost, relay.PairingCodesPath, vectorTimestamp, vectorNonce, []byte(vectorBody)),
+		"method":    relay.Sign(vectorSecret, http.MethodPut, relay.PairingCodesPath, vectorTimestamp, vectorNonce, []byte(vectorBody)),
+		"path":      relay.Sign(vectorSecret, http.MethodPost, "/api/v1/device-pairings", vectorTimestamp, vectorNonce, []byte(vectorBody)),
+		"timestamp": relay.Sign(vectorSecret, http.MethodPost, relay.PairingCodesPath, "1795852801", vectorNonce, []byte(vectorBody)),
+		"nonce":     relay.Sign(vectorSecret, http.MethodPost, relay.PairingCodesPath, vectorTimestamp, "AAECAwQFBgcICQoLDA0ODx", []byte(vectorBody)),
+		"body":      relay.Sign(vectorSecret, http.MethodPost, relay.PairingCodesPath, vectorTimestamp, vectorNonce, []byte(vectorBody+" ")),
+	} {
+		if other == sign {
+			t.Errorf("another %s gives the same signature", name)
+		}
 	}
 }
 
@@ -50,7 +68,7 @@ func verifierAt(at *time.Time) *relay.Verifier {
 	return &relay.Verifier{Now: func() time.Time { return *at }}
 }
 
-func TestVerifyAcceptsTheSharedVector(t *testing.T) {
+func TestVerifyAcceptsTheContractsVector(t *testing.T) {
 	now := vectorTime
 	v := verifierAt(&now)
 	if err := v.Verify(vectorSecret, http.MethodPost, relay.PairingCodesPath, signedHeader(vectorTimestamp, vectorNonce, vectorSignature), []byte(vectorBody)); err != nil {
@@ -59,7 +77,6 @@ func TestVerifyAcceptsTheSharedVector(t *testing.T) {
 }
 
 func TestVerifyRefusesWhatIsNotSignedRight(t *testing.T) {
-	body := []byte(vectorBody)
 	cases := []struct {
 		name           string
 		secret, method string
@@ -67,17 +84,19 @@ func TestVerifyRefusesWhatIsNotSignedRight(t *testing.T) {
 		body           []byte
 		ts, nonce, sig string
 	}{
-		{name: "no secret yet", secret: "", ts: vectorTimestamp, nonce: vectorNonce, sig: vectorSignature},
+		{name: "no secret yet", secret: "-", ts: vectorTimestamp, nonce: vectorNonce, sig: vectorSignature},
 		{name: "no timestamp", ts: "", nonce: vectorNonce, sig: vectorSignature},
 		{name: "no nonce", ts: vectorTimestamp, nonce: "", sig: vectorSignature},
 		{name: "no signature", ts: vectorTimestamp, nonce: vectorNonce, sig: ""},
-		{name: "timestamp not decimal", ts: "1795867200.0", nonce: vectorNonce, sig: vectorSignature},
-		{name: "timestamp with a sign", ts: "+1795867200", nonce: vectorNonce, sig: vectorSignature},
-		{name: "nonce too short", ts: vectorTimestamp, nonce: "c2hvcnQ", sig: vectorSignature},
-		{name: "nonce with a character outside base64url", ts: vectorTimestamp, nonce: "bm9uY2UtMDEyMzQ1Njc4O+", sig: vectorSignature},
-		{name: "signature without its version", ts: vectorTimestamp, nonce: vectorNonce, sig: vectorSignature[3:]},
-		{name: "signature of another version", ts: vectorTimestamp, nonce: vectorNonce, sig: "v2=" + vectorSignature[3:]},
-		{name: "signature one character off", ts: vectorTimestamp, nonce: vectorNonce, sig: vectorSignature[:len(vectorSignature)-1] + "x"},
+		{name: "timestamp not decimal", ts: "1795852800.0", nonce: vectorNonce, sig: vectorSignature},
+		{name: "timestamp with a sign", ts: "+1795852800", nonce: vectorNonce, sig: vectorSignature},
+		{name: "timestamp of 13 digits", ts: "0001795852800", nonce: vectorNonce, sig: vectorSignature},
+		{name: "nonce too short", ts: vectorTimestamp, nonce: "AAECAwQFBgcICQo", sig: vectorSignature},
+		{name: "nonce too long", ts: vectorTimestamp, nonce: vectorNonce + vectorNonce + vectorNonce, sig: vectorSignature},
+		{name: "nonce with a character outside base64url", ts: vectorTimestamp, nonce: "AAECAwQFBgcICQoLDA0OD+", sig: vectorSignature},
+		{name: "signature in upper case", ts: vectorTimestamp, nonce: vectorNonce, sig: "2C37206B8ED9F951486F799611B310F669A49C69FB55AEFC416D1A553E274AE8"},
+		{name: "signature too short", ts: vectorTimestamp, nonce: vectorNonce, sig: vectorSignature[:63]},
+		{name: "signature one character off", ts: vectorTimestamp, nonce: vectorNonce, sig: vectorSignature[:63] + "9"},
 		{name: "another secret", secret: vectorSecret + "x", ts: vectorTimestamp, nonce: vectorNonce, sig: vectorSignature},
 		{name: "another method", method: http.MethodPut, ts: vectorTimestamp, nonce: vectorNonce, sig: vectorSignature},
 		{name: "another path", path: "/api/v1/device-pairings", ts: vectorTimestamp, nonce: vectorNonce, sig: vectorSignature},
@@ -87,8 +106,12 @@ func TestVerifyRefusesWhatIsNotSignedRight(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			now := vectorTime
 			v := verifierAt(&now)
-			secret, method, path, b := vectorSecret, http.MethodPost, relay.PairingCodesPath, body
-			if c.name == "no secret yet" || c.secret != "" {
+			secret, method, path, b := vectorSecret, http.MethodPost, relay.PairingCodesPath, []byte(vectorBody)
+			switch c.secret {
+			case "":
+			case "-":
+				secret = ""
+			default:
 				secret = c.secret
 			}
 			if c.method != "" {
@@ -130,7 +153,7 @@ func TestVerifyKeepsTheClockWindow(t *testing.T) {
 	}
 }
 
-func TestVerifyRefusesAReplayedNonce(t *testing.T) {
+func TestVerifyRefusesARepeatedNonce(t *testing.T) {
 	now := vectorTime
 	v := verifierAt(&now)
 	h := signedHeader(vectorTimestamp, vectorNonce, vectorSignature)
@@ -143,11 +166,12 @@ func TestVerifyRefusesAReplayedNonce(t *testing.T) {
 	if !errors.As(err, &se) {
 		t.Fatalf("a replayed call = %v, want a SignatureError", err)
 	}
-	// The same nonce with a fresh, correctly signed timestamp is still a replay.
+	// The same nonce with a fresh, correctly signed timestamp is refused for 5 minutes.
+	now = vectorTime.Add(4*time.Minute + 59*time.Second)
 	ts := strconv.FormatInt(now.Unix(), 10)
 	sig := relay.Sign(vectorSecret, http.MethodPost, relay.PairingCodesPath, ts, vectorNonce, []byte(vectorBody))
 	if err := v.Verify(vectorSecret, http.MethodPost, relay.PairingCodesPath, signedHeader(ts, vectorNonce, sig), []byte(vectorBody)); err == nil {
-		t.Fatal("a nonce seen 30 seconds ago was accepted again with a new timestamp")
+		t.Fatal("a nonce accepted 4:59 ago was accepted again")
 	}
 }
 
@@ -155,7 +179,7 @@ func TestVerifyRemembersOnlyNoncesOfSignedCalls(t *testing.T) {
 	now := vectorTime
 	v := verifierAt(&now)
 	// A wrong signature with the vector's nonce must not use the nonce up.
-	bad := signedHeader(vectorTimestamp, vectorNonce, vectorSignature[:len(vectorSignature)-1]+"x")
+	bad := signedHeader(vectorTimestamp, vectorNonce, vectorSignature[:63]+"9")
 	if err := v.Verify(vectorSecret, http.MethodPost, relay.PairingCodesPath, bad, []byte(vectorBody)); err == nil {
 		t.Fatal("a wrong signature was accepted")
 	}
@@ -164,7 +188,7 @@ func TestVerifyRemembersOnlyNoncesOfSignedCalls(t *testing.T) {
 	}
 }
 
-func TestVerifyRefusesWhenTooManyNoncesAreOpen(t *testing.T) {
+func TestVerifyRefusesWhenTooManyNoncesAreRemembered(t *testing.T) {
 	now := vectorTime
 	v := &relay.Verifier{Now: func() time.Time { return now }, MaxNonces: 2}
 	sign := func(nonce string) error {
@@ -172,17 +196,17 @@ func TestVerifyRefusesWhenTooManyNoncesAreOpen(t *testing.T) {
 		sig := relay.Sign(vectorSecret, http.MethodPost, relay.PairingCodesPath, ts, nonce, []byte(vectorBody))
 		return v.Verify(vectorSecret, http.MethodPost, relay.PairingCodesPath, signedHeader(ts, nonce, sig), []byte(vectorBody))
 	}
-	for _, n := range []string{"bm9uY2UtYWFhYWFhYWFhYQ", "bm9uY2UtYmJiYmJiYmJiYg"} {
+	for _, n := range []string{"nonce-aaaaaaaaaaaaaaaa", "nonce-bbbbbbbbbbbbbbbb"} {
 		if err := sign(n); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := sign("bm9uY2UtY2NjY2NjY2NjYw"); err == nil {
+	if err := sign("nonce-cccccccccccccccc"); err == nil {
 		t.Fatal("a third nonce was accepted while two are remembered and MaxNonces is 2")
 	}
-	// Nonces are forgotten once no timestamp in the window can carry them again.
-	now = now.Add(5 * time.Minute)
-	if err := sign("bm9uY2UtY2NjY2NjY2NjYw"); err != nil {
+	// Nonces are forgotten after 5 minutes.
+	now = now.Add(5*time.Minute + time.Second)
+	if err := sign("nonce-cccccccccccccccc"); err != nil {
 		t.Fatalf("after 5 minutes the old nonces were still remembered: %v", err)
 	}
 }
