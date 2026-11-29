@@ -66,16 +66,19 @@ type Picker struct {
 
 // dialogScript (JavaScript for Automation) shows the system's open panel: argv[0] is the kind, argv[1] where to open
 // (a folder). A folder dialog has the New Folder button; a file dialog shows hidden files, since programs often live
-// in hidden places (~/.local/bin) or ones Finder hides (/opt/homebrew), and treats an .app as one file. osascript is a
-// background process that macOS (since 14) does not let take the focus from the browser, so the panel is put at the
-// modal panel level (8), where AppleScript's own `choose folder` puts it: above every app's normal windows, taking the
-// keyboard once clicked. Nothing is sent to another app, so macOS asks for no Automation permission. It prints
-// {"path": <chosen path or null when cancelled>} as ASCII JSON, so the output's encoding never matters. The bridge
-// returns Objective-C integers as strings ("1"), hence Number(...).
+// in hidden places (~/.local/bin) or ones Finder hides (/opt/homebrew), and treats an .app as one file. osascript
+// starts as a background process, which can't become the active app while the browser is: a click on its panel ends
+// the modal session as a cancel, so the panel closes at the first click. So osascript first makes itself an accessory
+// app (activation policy 1: it may own key windows and gets no Dock icon), and activates itself right before the
+// modal session. The panel is also put at the modal panel level (8), where AppleScript's own `choose folder` puts it:
+// above every app's normal windows. Nothing is sent to another app, so macOS asks for no Automation permission. It
+// prints {"path": <chosen path or null when cancelled>} as ASCII JSON, so the output's encoding never matters. The
+// bridge returns Objective-C integers as strings ("1"), hence Number(...).
 const dialogScript = `ObjC.import('AppKit');
 function run(argv) {
 	var directory = argv[0] === 'directory';
-	$.NSApplication.sharedApplication;
+	var app = $.NSApplication.sharedApplication;
+	app.setActivationPolicy(1);
 	var panel = $.NSOpenPanel.openPanel;
 	panel.canChooseDirectories = directory;
 	panel.canChooseFiles = !directory;
@@ -85,6 +88,7 @@ function run(argv) {
 	panel.allowsMultipleSelection = false;
 	if (argv.length > 1) panel.directoryURL = $.NSURL.fileURLWithPathIsDirectory(argv[1], true);
 	panel.level = 8;
+	app.activateIgnoringOtherApps(true);
 	var path = Number(panel.runModal) === 1 ? panel.URL.path.js : null;
 	return JSON.stringify({ path: path }).replace(/[\u007f-\uffff]/g, function (c) {
 		return '\\u' + ('000' + c.charCodeAt(0).toString(16)).slice(-4);
