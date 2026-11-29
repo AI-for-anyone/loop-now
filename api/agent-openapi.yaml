@@ -2016,30 +2016,6 @@ components:
       type: string
       enum: [off, minimal, low, medium, high, xhigh, max]
 
-    TimelineExtensionUI:
-      description: |
-        A request from an agent-side extension through ctx.ui (extension_ui_request in Pi RPC). notify is a notification
-        (level info, warning or error); setStatus sets or clears a status (cleared when message is empty). select,
-        confirm, input and editor are dialogs, and message is the dialog title: a confirm, select or input during a
-        regular Agent's turn becomes a question from that Agent to the console (questionId; the deadline is the
-        request's timeout, or 30 minutes when it has none), and the answer is handed back to the extension. This entry
-        is written when the dialog ends, with answered set to answered (someone answered), cancelled (the answer was a
-        cancel) or expired (the deadline passed or the turn ended, and the extension received a cancel); editor, task
-        turns and dialogs that cannot become questions are answered with a cancel right away (answered is cancelled,
-        questionId is null).
-      type: object
-      required: [type, at, method, message, level, statusKey, answered, questionId]
-      additionalProperties: false
-      properties:
-        type: { type: string, enum: [extension_ui] }
-        at: { type: string, format: date-time }
-        method: { type: string, enum: [notify, setStatus, select, confirm, input, editor] }
-        message: { type: [string, "null"] }
-        level: { type: [string, "null"], enum: [info, warning, error, null] }
-        statusKey: { type: [string, "null"] }
-        answered: { type: [string, "null"], enum: [answered, cancelled, expired, null] }
-        questionId: { description: "The console question for the dialog (an Inbox message ID)", type: [string, "null"], format: uuid }
-
     TimelineSleepEntry:
       description: Persistent record of a sleep being registered, taking effect, ending early, being scheduled on expiry or becoming invalid; contains no internal scheduling fields
       type: object
@@ -4353,8 +4329,6 @@ components:
         - server_restarted
         - invalid_authorization_url
         - helper_unavailable
-        - plugin_unavailable
-        - extension_load_failed
 
     ModelAuthLoginInput:
       type: object
@@ -4365,8 +4339,7 @@ components:
       properties:
         provider:
           description: |
-            Must be the Agent's current model provider: openai-codex, or a plugin provider in the model catalog whose
-            source is plugin and whose authMethods include oauth (plugins/SPEC.md §13).
+            Must be the Agent's current model provider and openai-codex, the only provider with a subscription login.
           type: string
         expectedConfigVersion:
           type: integer
@@ -4393,8 +4366,6 @@ components:
         - authorizationUrl
         - errorCode
         - errorMessage
-        - deviceCode
-        - prompt
       properties:
         id:
           type: string
@@ -4403,7 +4374,7 @@ components:
           type: string
           format: uuid
         provider:
-          description: openai-codex, or a model provider registered by a plugin (plugins/SPEC.md §13).
+          description: openai-codex, the only provider with a subscription login.
           type: string
           minLength: 1
           maxLength: 64
@@ -4437,16 +4408,10 @@ components:
           format: uri
           description: >-
             Authorization URL that can be fetched repeatedly only for the currently active, console-only login
-            operation. For Codex it uses a fixed HTTPS issuer/path and the query must not contain token/code; for a
-            plugin provider it is an https address supplied by the extension and validated by the server (no
-            username/password or fragment, no authorization code or token). Cleared in a final state; never stored in
-            AgentDetail, logs, audit records or persistent browser storage.
+            operation. It uses Codex's fixed HTTPS issuer/path and the query must not contain token/code. Cleared in a
+            final state; never stored in AgentDetail, logs, audit records or persistent browser storage.
         errorCode:
-          description: |
-            Plugin provider logins additionally have plugin_unavailable (the plugin was uninstalled or disabled) and
-            extension_load_failed (the plugin extension failed to load or did not register a login for this provider);
-            the rest are the same as for project plugin logins. A user cancellation gives status=cancelled with
-            errorCode null.
+          description: A user cancellation gives status=cancelled with errorCode null.
           oneOf:
             - $ref: '#/components/schemas/ModelAuthErrorCode'
             - type: 'null'
@@ -4455,20 +4420,6 @@ components:
             - string
             - 'null'
           description: Fixed, safe description; never echoes provider exceptions, authorization codes or tokens.
-        deviceCode:
-          description: Device-code login (plugin providers only); open verificationUri and enter userCode. The address has been validated by the server. Held only in memory; null in a final state and for Codex logins.
-          anyOf:
-            - $ref: '#/components/schemas/ProjectModelLoginDeviceCode'
-            - type: 'null'
-        prompt:
-          description: |
-            A question the plugin provider login is waiting for a person to answer (a choice, text, or a manually pasted
-            authorization code); answer it with POST …/operations/{operationId}/input. message and the options are text
-            from the extension; show them as untrusted plain text. Held only in memory; null in a final state and for
-            Codex logins.
-          anyOf:
-            - $ref: '#/components/schemas/ProjectModelLoginPrompt'
-            - type: 'null'
 
     ModelAuthState:
       type: object
@@ -4485,46 +4436,6 @@ components:
           oneOf:
             - $ref: '#/components/schemas/ModelAuthOperation'
             - type: 'null'
-        localLogin:
-          description: |
-            Given only when the Agent's current model provider comes from a plugin and declares state paths that follow
-            the account (plugins/SPEC.md §13); omitted otherwise.
-            With "Use local logins" on, this provider uses the extension's own login in the local home directory, not
-            this Agent's login: active means that login exists locally; missing means it does not, and Pi fails with
-            credential_unavailable before starting (turn the switch off, or log in locally and try again).
-            Omitted when the switch is off.
-          type: string
-          enum: [active, missing]
-
-    ProjectModelLoginDeviceCode:
-      type: object
-      additionalProperties: false
-      required: [userCode, verificationUri, expiresAt]
-      properties:
-        userCode: { type: string, minLength: 1 }
-        verificationUri: { type: string }
-        expiresAt: { type: [string, "null"], format: date-time }
-    ProjectModelLoginPrompt:
-      type: object
-      additionalProperties: false
-      required: [id, kind, message, options]
-      properties:
-        id: { type: string }
-        kind:
-          description: select picks one id from options; text takes free text; manual_code takes a callback URL or authorization code pasted by hand when the browser callback cannot get through (message may be empty).
-          type: string
-          enum: [select, text, manual_code]
-        message: { type: string, maxLength: 501 }
-        options:
-          type: array
-          maxItems: 20
-          items:
-            type: object
-            additionalProperties: false
-            required: [id, label]
-            properties:
-              id: { type: string }
-              label: { type: string }
 
     ModelCredentialInput:
       type: object
@@ -4635,8 +4546,7 @@ components:
         stores their credentials. The runtime follows from the model provider and is not set separately: claude-code
         when model.provider is claude-code, codex when it is codex-cli, grok when it is grok-cli, antigravity when it
         is antigravity-cli, and pi otherwise (the openai-codex provider runs on Pi). Under Claude
-        Code and Codex there are no Pi extensions (/pi: commands, extension conversations, plugin providers); plugin
-        Skills and MCP servers work as usual. A Codex Agent's conversation is kept in the user's own Codex home (it
+        Code and Codex there are no /pi: commands. A Codex Agent's conversation is kept in the user's own Codex home (it
         shows in the user's Codex history); deleting the Agent archives it there. Grok and Antigravity keep their
         sessions in their own data as well.
 
@@ -4647,9 +4557,6 @@ components:
         - name
         - source
         - runtime
-        - pluginId
-        - pluginDisplayName
-        - unavailableReason
         - apiKeyEnvVars
         - modelCount
         - authMethods
@@ -4660,19 +4567,15 @@ components:
           type: string
         name:
           type: [string, "null"]
-          description: Display name given by the provider itself; currently only plugin providers have one (the extension's original text, shown as plain text), null for the rest.
+          description: Display name given by the provider itself (the local CLI runtimes have one); null for the rest.
         source:
           type: string
-          enum: [builtin, config, plugin, local_cli]
+          enum: [builtin, config, local_cli]
           description: |
             builtin is the pure built-in catalog; config means the provider has a native models.json configuration or
-            override;
-            plugin is a provider registered by the Pi extension of an installed plugin (plugins/SPEC.md §13): a project
-            Agent can choose it only when the project has enabled the plugin and the Agent has been granted it, and the
-            account is a subscription account logged in within the project; a platform Agent can choose it only when the
-            plugin has been granted to that Agent, and the account is logged in under that Agent's own model credential
-            (POST /agents/{agentId}/model-auth/operations). Otherwise updating the Agent returns 422, and it cannot be
-            chosen directly when creating an Agent.
+            override. Plugins register no model providers (they have only a platform side since 2026-11-28); an Agent
+            whose provider came from a plugin keeps it in its configuration, but the provider is no longer in this list
+            and its runs fail with credential_unavailable until another model is chosen.
             local_cli is a model provided by a CLI installed on the user's computer (claude-code: the local Claude Code;
             codex-cli: the local Codex); it uses the CLI's own local login, needs no account, and the platform stores no
             token; both project Agents and platform Agents can choose it. For claude-code the model ids are Claude Code
@@ -4683,27 +4586,6 @@ components:
         runtime:
           $ref: "#/components/schemas/AgentRuntime"
           description: The runtime that executes Agents that choose this provider.
-        pluginId:
-          type: [string, "null"]
-          description: When source is plugin, the id of the plugin that registered it; otherwise null.
-        pluginDisplayName:
-          description: When source is plugin, the display name of the plugin that registered it (as in the manifest); otherwise null.
-          oneOf:
-            - $ref: "#/components/schemas/LocalizedText"
-            - type: "null"
-        unavailableReason:
-          type: [string, "null"]
-          enum: [plugin_not_enabled, agent_not_granted, plugins_disabled, null]
-          description: |
-            Can be non-null only when the query has agentId and source is plugin: why this Agent cannot use it now.
-            plugin_not_enabled: the Agent's project has not enabled the plugin (project Agents only; platform Agents
-            have no project enable step);
-            agent_not_granted: the plugin has not been granted to this Agent; plugins_disabled: all plugins are disabled
-            globally (this does not block saving, but Pi fails to start).
-            In the first two cases, updating the Agent to choose it returns 422 (validation_failed, field
-            model.provider, with a message saying which case).
-            Once the plugin is uninstalled, its provider disappears from the catalog (Agents that chose it fail
-            explicitly at start).
         apiKeyEnvVars:
           description: Diagnostic metadata kept for compatibility with legacy environment credentials; not a field for entering model credentials.
           type: array
@@ -4718,7 +4600,7 @@ components:
           items:
             $ref: '#/components/schemas/ModelAuthMethod'
           uniqueItems: true
-          description: Explicit authentication methods the platform supports; OAuth login is console only and currently supports openai-codex and plugin providers (plugin providers support only oauth).
+          description: Explicit authentication methods the platform supports; OAuth login is console only and supports only openai-codex.
         usable:
           type: [boolean, "null"]
           description: |
@@ -4733,7 +4615,6 @@ components:
             A provider whose runtime uses its own local login (RuntimeCapabilities.accounts is local, such as
             claude-code) is always true: the platform keeps no account for it, and whether that runtime is installed
             and logged in on this computer is GET /runtimes.
-            A plugin provider with a non-null unavailableReason is false.
         models:
           description: Present only with include=models; the same list as GET /model-providers/{providerId}/models
           type: array
@@ -9066,7 +8947,6 @@ components:
         - $ref: "#/components/schemas/TimelineBackgroundTaskStarted"
         - $ref: "#/components/schemas/TimelineBackgroundTaskEnded"
         - $ref: "#/components/schemas/TimelinePermissionRequest"
-        - $ref: "#/components/schemas/TimelineExtensionUI"
         - $ref: "#/components/schemas/TimelineModelRateLimit"
       discriminator:
         propertyName: type
@@ -9097,7 +8977,6 @@ components:
           background_task_ended: "#/components/schemas/TimelineBackgroundTaskEnded"
           permission_request: "#/components/schemas/TimelinePermissionRequest"
           sleep: "#/components/schemas/TimelineSleepEntry"
-          extension_ui: "#/components/schemas/TimelineExtensionUI"
           model_rate_limit: "#/components/schemas/TimelineModelRateLimit"
 
     TimelineBackgroundTaskStarted:
@@ -9601,7 +9480,7 @@ components:
             reply_stopped, the reply was stopped and the runtime's stop ends its process
             (RuntimeCapabilities.stopEndsBackgroundTasks), or a task instance's turn waiting for it was stopped;
             settings_changed, a change of settings restarted the runtime's process (model, thinking level, Prompt,
-            Skills, credentials, plugin grants, /reload); runtime_switched, the Agent moved to another runtime;
+            Skills, credentials, /reload); runtime_switched, the Agent moved to another runtime;
             session_reset, a new session was started or another one resumed (/new, /resume); agent_deleted, the Agent was
             deleted; task_started, a task that starts from this Agent's session was started; shutdown, Loop Now was
             quitting; task_limit, a task instance's turn waited for it for LOOP_NOW_ACP_BACKGROUND_WAIT without hearing
@@ -9726,10 +9605,10 @@ components:
             notices:
               description: |
                 When handled is true, the messages the extension posted with ctx.ui.notify while the command ran (most
-                extension command output lands here), in order. They are saved with the run record and included both
-                when history is reopened and in the SSE event sent when the run ends; message is the extension's
-                original text, shown as plain text with line breaks and spaces kept. Statuses such as setStatus are not
-                included.
+                extension command output lands here), in order. Only runs from before 2026-11-28, when plugins still
+                loaded extensions into Pi, have any; nothing Loop Now loads into Pi gives notices since. They are saved
+                with the run record and included both when history is reopened and in the SSE event sent when the run
+                ends; message is the extension's original text, shown as plain text with line breaks and spaces kept.
                 When handled is false, this is an empty array (the model replies as usual). At most 50 items and 16 KiB
                 of message text in total; anything beyond that is truncated and truncated is true.
               type: array
