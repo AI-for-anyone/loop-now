@@ -1,5 +1,5 @@
 import type { components } from '@/api/schema.gen'
-import { formatBytes, formatElapsed } from './format'
+import { formatBytes, formatDayClock, formatElapsed } from './format'
 
 type TunnelSchema = components['schemas']['Tunnel']
 type TunnelErrorCode = NonNullable<TunnelSchema['errorCode']>
@@ -20,6 +20,15 @@ export const devices = {
     usingDefault: '正在使用这台电脑的默认名称。',
     defaultHint: (defaultName: string) => `默认名称：${defaultName}。清空或点击“恢复默认”即可改回。`,
     saved: '已保存',
+  },
+  switcher: {
+    triggerLabel: (name: string) => `切换电脑，当前：${name}`,
+    listLabel: '你的电脑',
+    title: '你的电脑',
+    thisComputer: '当前电脑',
+    online: '在线',
+    offline: '离线',
+    lastSeen: (time: string) => `上次在线 ${formatDayClock(time)}`,
   },
   account: {
     title: 'Loop Now 账号',

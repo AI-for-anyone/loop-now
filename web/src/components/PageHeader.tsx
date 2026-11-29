@@ -4,6 +4,7 @@ import { PanelLeftOpen } from 'lucide-react'
 import { useSidebarControl } from '@/app/sidebar-context'
 import { mac } from '@/features/chat/composer-style'
 import { hasInsetTitleBar } from '@/features/desktop/desktop'
+import { ComputerSwitcher } from '@/features/devices/ComputerSwitcher'
 import { t } from '@/i18n'
 import { sheetTitleClass } from '@/lib/page-title'
 import { cn } from '@/lib/utils'
@@ -119,6 +120,7 @@ export function PageHeader({
               {actions}
             </div>
           )}
+          <ComputerSwitcher placement="desktop" className={cn('shrink-0 max-nav:hidden', !actions && 'ml-auto')} />
         </div>
       </div>
       {note && (

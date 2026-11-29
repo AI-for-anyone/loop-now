@@ -9,6 +9,8 @@ import { NavIcon } from '@/components/NavIcon'
 import { Toasts } from '@/components/Toasts'
 import { mac } from '@/features/chat/composer-style'
 import { hasInsetTitleBar, useDesktopNavigation } from '@/features/desktop/desktop'
+import { ComputerSwitcher } from '@/features/devices/ComputerSwitcher'
+import { RelayHostsProvider } from '@/features/devices/RelayHostsProvider'
 import { PairPage } from '@/features/devices/PairPage'
 import { useInboxLive } from '@/features/inbox/useInboxLive'
 import { t } from '@/i18n'
@@ -89,7 +91,11 @@ const wide = '(min-width: 56.3125rem)'
 export function AppLayout() {
   const unauthenticated = useSyncExternalStore(deviceAuth.subscribe, deviceAuth.isUnauthenticated)
   if (unauthenticated) return <PairPage mode="gate" />
-  return <AppLayoutShell />
+  return (
+    <RelayHostsProvider>
+      <AppLayoutShell />
+    </RelayHostsProvider>
+  )
 }
 
 // The authenticated console frame: the draggable, collapsible sidebar plus the main area. The sidebar's scope comes from the URL (project
@@ -233,7 +239,7 @@ function AppLayoutShell() {
         >
           <header
             className={cn(
-              'riso-halftone sticky top-0 z-30 flex h-12 shrink-0 items-center gap-3 border-b border-sidebar-border bg-sidebar-bg px-4 text-sidebar-fg nav:hidden',
+              'riso-halftone sticky top-0 z-30 flex h-12 shrink-0 items-center gap-2.5 border-b border-sidebar-border bg-sidebar-bg px-3.5 text-sidebar-fg nav:hidden',
               desktop && 'window-drag pl-[84px]',
             )}
           >
@@ -242,19 +248,22 @@ function AppLayoutShell() {
               aria-label={text.menu}
               aria-expanded={drawerOpen}
               onClick={() => setDrawerAt(location.key)}
-              className="inline-flex size-9 items-center justify-center rounded-ticket border border-sidebar-border bg-sidebar-control-bg text-sidebar-control-fg outline-none hover:bg-sidebar-hover focus-visible:shadow-focus"
+              className="inline-flex size-9 shrink-0 items-center justify-center rounded-ticket border border-sidebar-border bg-sidebar-control-bg text-sidebar-control-fg outline-none hover:bg-sidebar-hover focus-visible:shadow-focus"
             >
               <NavIcon name="menu" className="[stroke-width:2.6]" />
             </button>
-            <BrandWordmark />
-            <Link
-              to="/settings"
-              aria-label={text.items.settings}
-              title={`${text.items.settings} (${text.settingsShortcut(mac)})`}
-              className="ml-auto inline-flex size-8 items-center justify-center rounded-ticket border border-sidebar-border bg-sidebar-control-bg text-sidebar-control-fg transition-colors outline-none hover:bg-sidebar-hover focus-visible:shadow-focus"
-            >
-              <Settings className="size-4" strokeWidth={1.8} />
-            </Link>
+            <BrandWordmark className="shrink-0" />
+            <div className="ml-auto flex min-w-0 items-center gap-2">
+              <ComputerSwitcher placement="mobile" tone="sidebar" />
+              <Link
+                to="/settings"
+                aria-label={text.items.settings}
+                title={`${text.items.settings} (${text.settingsShortcut(mac)})`}
+                className="inline-flex size-8 shrink-0 items-center justify-center rounded-ticket border border-sidebar-border bg-sidebar-control-bg text-sidebar-control-fg transition-colors outline-none hover:bg-sidebar-hover focus-visible:shadow-focus"
+              >
+                <Settings className="size-4" strokeWidth={1.8} />
+              </Link>
+            </div>
           </header>
           <ConnectionBanner />
           <main className="min-h-0 flex-1">

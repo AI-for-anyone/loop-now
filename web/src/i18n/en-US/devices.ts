@@ -1,5 +1,5 @@
 import type { Messages } from '..'
-import { formatBytes, formatElapsed } from './format'
+import { formatBytes, formatDayClock, formatElapsed } from './format'
 
 export const devices = {
   title: 'Phones and other devices',
@@ -16,6 +16,15 @@ export const devices = {
     usingDefault: "Using this computer's default name.",
     defaultHint: (defaultName: string) => `Default: ${defaultName}. Clear the name or choose "Use default" to switch back.`,
     saved: 'Saved',
+  },
+  switcher: {
+    triggerLabel: (name: string) => `Switch computer, current: ${name}`,
+    listLabel: 'Your computers',
+    title: 'Your computers',
+    thisComputer: 'This computer',
+    online: 'Online',
+    offline: 'Offline',
+    lastSeen: (time: string) => `Last seen ${formatDayClock(time)}`,
   },
   account: {
     title: 'Loop Now account',

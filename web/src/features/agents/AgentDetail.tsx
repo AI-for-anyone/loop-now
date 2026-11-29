@@ -9,6 +9,7 @@ import { RuntimeMark } from '@/components/RuntimeBadge'
 import { Sheet } from '@/components/Sheet'
 import { useSidebarControl } from '@/app/sidebar-context'
 import { hasInsetTitleBar } from '@/features/desktop/desktop'
+import { ComputerSwitcher } from '@/features/devices/ComputerSwitcher'
 import type { Schemas } from '@/api/client'
 import { useAgent, useAgentStatus, useProjects } from '@/api/queries'
 import { config } from '@/config'
@@ -183,6 +184,7 @@ function AgentDetailView({
           <NavLink to={agentPath(scope, agent.id, 'folder')} className={tabClass}>{t.agents.tabs.folder}</NavLink>
           <NavLink to={agentPath(scope, agent.id, 'inbox')} className={tabClass}>{t.agents.tabs.inbox}</NavLink>
         </nav>
+        <ComputerSwitcher placement="desktop" className="max-nav:hidden nav:shrink-0" />
         <AgentHeaderMenu key={agent.id} agent={agent} scope={scope} className="window-no-drag col-start-2 row-start-1 nav:shrink-0" />
       </header>
       <Sheet className="flex-1">
