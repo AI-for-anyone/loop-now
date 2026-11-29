@@ -16,6 +16,7 @@ import type { Schemas } from '@/api/client'
 import {
   deviceKeys,
   useCancelRelaySignIn,
+  useComputer,
   useDevices,
   useRelayAccount,
   useReleaseTunnelAddress,
@@ -25,6 +26,7 @@ import {
   useSignOutRelayAccount,
   useStartRelaySignIn,
   useTunnel,
+  useUpdateComputer,
   useUpdateRemoteAccess,
   useUpdateTunnel,
 } from '@/api/devices'
@@ -77,6 +79,123 @@ function parsePort(raw: string): { ok: true; value: number | null } | { ok: fals
   return { ok: true, value: n }
 }
 
+function ComputerNameSection({ computer, loadError }: { computer: Schemas['Computer'] | undefined; loadError: unknown }) {
+  const copy = t.devices.computer
+  const update = useUpdateComputer()
+  const inputId = useId()
+  const [draft, setDraft] = useState<string | null>(null)
+  const [savedNotice, setSavedNotice] = useState(false)
+
+  const savedName = computer?.name ?? ''
+  const value = draft ?? savedName
+  const trimmed = value.trim()
+  const dirty = draft !== null && (trimmed === '' ? computer?.custom === true : trimmed !== savedName)
+  const serverNameError = fieldError(update.error, 'name')
+
+  const save = (event: FormEvent) => {
+    event.preventDefault()
+    if (!computer || !dirty || update.isPending) return
+    setSavedNotice(false)
+    update.mutate(
+      { name: trimmed === '' ? null : trimmed },
+      {
+        onSuccess: () => {
+          setDraft(null)
+          setSavedNotice(true)
+        },
+      },
+    )
+  }
+
+  const resetToDefault = () => {
+    if (!computer?.custom || update.isPending) return
+    setSavedNotice(false)
+    update.mutate(
+      { name: null },
+      {
+        onSuccess: () => {
+          setDraft(null)
+          setSavedNotice(true)
+        },
+      },
+    )
+  }
+
+  const hint =
+    computer && computer.defaultName
+      ? computer.custom
+        ? copy.defaultHint(computer.defaultName)
+        : copy.usingDefault
+      : null
+
+  return (
+    <SheetSection id="settings-computer-name" titleId="settings-computer-name-title" index={0} title={copy.title}>
+      <div className="grid gap-4">
+        <p className="text-[13.5px] leading-[1.65] text-ink-700">{copy.intro}</p>
+        <ErrorAlert error={loadError} />
+
+        {computer && (
+          <form className="grid gap-1.5" onSubmit={save} noValidate>
+            <Label htmlFor={inputId} className="text-[13px] font-medium text-ink-700">
+              {copy.label}
+            </Label>
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                id={inputId}
+                type="text"
+                maxLength={64}
+                placeholder={computer.defaultName || copy.placeholder}
+                value={value}
+                disabled={update.isPending}
+                aria-invalid={serverNameError ? true : undefined}
+                aria-describedby={hint ? `${inputId}-hint` : undefined}
+                onChange={(event) => {
+                  setDraft(event.target.value)
+                  setSavedNotice(false)
+                  if (update.error) update.reset()
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape' && draft !== null) {
+                    setDraft(null)
+                    if (update.error) update.reset()
+                  }
+                }}
+                className="min-w-[200px] max-w-[320px] flex-1"
+              />
+              <Button type="submit" size="sm" variant="secondary" disabled={!dirty || update.isPending}>
+                {update.isPending ? t.common.saving : copy.save}
+              </Button>
+              {computer.custom && (
+                <Button type="button" size="sm" variant="ghost" disabled={update.isPending} onClick={resetToDefault}>
+                  {copy.reset}
+                </Button>
+              )}
+              {savedNotice && !dirty && !update.isPending && (
+                <span role="status" className="inline-flex items-center gap-1 text-[12.5px] font-medium text-green-text">
+                  <CheckIcon aria-hidden="true" className="size-3.5" />
+                  {copy.saved}
+                </span>
+              )}
+            </div>
+            {serverNameError && (
+              <p role="alert" className="text-[12.5px] font-medium text-red-text">
+                {serverNameError}
+              </p>
+            )}
+            {hint && (
+              <p id={`${inputId}-hint`} className="text-[12.5px] text-ink-500">
+                {hint}
+              </p>
+            )}
+          </form>
+        )}
+
+        {!serverNameError && <ErrorAlert error={update.error} />}
+      </div>
+    </SheetSection>
+  )
+}
+
 function RelayAccountSection({ account, loadError }: { account: Schemas['RelayAccount'] | undefined; loadError: unknown }) {
   const copy = t.devices.account
   const startSignIn = useStartRelaySignIn()
@@ -127,7 +246,7 @@ function RelayAccountSection({ account, loadError }: { account: Schemas['RelayAc
   }
 
   return (
-    <SheetSection id="settings-relay-account" titleId="settings-relay-account-title" index={0} title={copy.title}>
+    <SheetSection id="settings-relay-account" titleId="settings-relay-account-title" index={1} title={copy.title}>
       <div className="grid gap-4">
         <p className="text-[13.5px] leading-[1.65] text-ink-700">{copy.intro}</p>
         <ErrorAlert error={loadError} />
@@ -305,7 +424,7 @@ function TunnelSection({
       : null
 
   return (
-    <SheetSection id="settings-tunnel" titleId="settings-tunnel-title" index={1} title={copy.title}>
+    <SheetSection id="settings-tunnel" titleId="settings-tunnel-title" index={2} title={copy.title}>
       <div className="grid gap-4">
         <p className="text-[13.5px] leading-[1.65] text-ink-700">{copy.intro}</p>
         <ErrorAlert error={loadError} />
@@ -578,6 +697,7 @@ export function DevicesSettings() {
   const isRemoteDoor = context.data?.door !== undefined && context.data.door !== 'local'
   const canManage = context.data?.door === 'local'
 
+  const computerQuery = useComputer(canManage)
   const relayAccount = useRelayAccount(canManage)
   const tunnelQuery = useTunnel(canManage)
   const releaseTunnel = useReleaseTunnelAddress()
@@ -595,13 +715,15 @@ export function DevicesSettings() {
   const [removing, setRemoving] = useState<Schemas['Device'] | null>(null)
   const [releasingAddress, setReleasingAddress] = useState(false)
 
-  // Keep tunnel and remote-door queries in sync when background sign-in finishes or tunnel state transitions while polling.
+  // Keep tunnel, remote-door and account computer-list queries in sync when background sign-in finishes or tunnel state transitions while polling.
   const prevSignedIn = useRef<boolean | undefined>(undefined)
   useEffect(() => {
     const signedIn = relayAccount.data?.signedIn
     if (prevSignedIn.current === false && signedIn === true) {
       void queryClient.invalidateQueries({ queryKey: deviceKeys.tunnel })
       void queryClient.invalidateQueries({ queryKey: deviceKeys.remoteAccess })
+      void queryClient.invalidateQueries({ queryKey: deviceKeys.relayHosts })
+      void queryClient.invalidateQueries({ queryKey: deviceKeys.relayOpenLink })
     }
     prevSignedIn.current = signedIn
   }, [relayAccount.data?.signedIn, queryClient])
@@ -619,6 +741,10 @@ export function DevicesSettings() {
     }
     if (tData.state === 'online' || tData.errorCode === 'remote_door_failed') {
       void queryClient.invalidateQueries({ queryKey: deviceKeys.remoteAccess })
+    }
+    if (tData.state === 'online' || tData.state === 'off' || tData.errorCode === 'signed_out') {
+      void queryClient.invalidateQueries({ queryKey: deviceKeys.relayHosts })
+      void queryClient.invalidateQueries({ queryKey: deviceKeys.relayOpenLink })
     }
   }, [tunnelQuery.data, queryClient])
 
@@ -677,6 +803,8 @@ export function DevicesSettings() {
 
   return (
     <PageBody width="narrow" innerClassName="flex flex-col gap-6 pb-12">
+      <ComputerNameSection computer={computerQuery.data} loadError={computerQuery.error} />
+
       <RelayAccountSection account={account} loadError={relayAccount.error} />
 
       <TunnelSection
@@ -687,7 +815,7 @@ export function DevicesSettings() {
         onRequestRelease={() => setReleasingAddress(true)}
       />
 
-      <SheetSection id="settings-devices" titleId="settings-devices-title" index={2} title={t.devices.list.title}>
+      <SheetSection id="settings-devices" titleId="settings-devices-title" index={3} title={t.devices.list.title}>
         <div className="grid gap-4">
           <div className="flex flex-wrap items-start gap-x-4 gap-y-2.5">
             <p className="min-w-0 flex-[1_1_280px] text-[13.5px] leading-[1.65] text-ink-700">{t.devices.list.intro}</p>
@@ -722,7 +850,7 @@ export function DevicesSettings() {
         </div>
       </SheetSection>
 
-      <SheetSection id="settings-remote-access" titleId="settings-remote-access-title" index={3} title={t.devices.remote.title}>
+      <SheetSection id="settings-remote-access" titleId="settings-remote-access-title" index={4} title={t.devices.remote.title}>
         <div className="grid gap-4">
           <p className="text-[13.5px] leading-[1.65] text-ink-700">{t.devices.remote.intro}</p>
           <ErrorAlert error={remoteAccess.error} />

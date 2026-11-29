@@ -10,6 +10,17 @@ export const devices = {
   localOnly: {
     body: '手机和其它设备、Loop Now 账号以及远程访问只能在运行 Loop Now 的那台电脑上管理。请在电脑上打开 Loop Now 来登录账号、开关访问、添加或移除设备。',
   },
+  computer: {
+    title: '这台电脑',
+    intro: '会显示在 loop-now.app 以及你其它电脑的控制台顶部切换器里，默认使用这台电脑自己的名字。',
+    label: '电脑名称',
+    placeholder: '输入电脑名称',
+    save: '保存名称',
+    reset: '恢复默认',
+    usingDefault: '正在使用这台电脑的默认名称。',
+    defaultHint: (defaultName: string) => `默认名称：${defaultName}。清空或点击“恢复默认”即可改回。`,
+    saved: '已保存',
+  },
   account: {
     title: 'Loop Now 账号',
     intro: '登录 Loop Now 账号后，中继服务会为这台电脑分配一个专属的公网地址（https://<编号>.loop-now.app），方便手机随时连回来。对话和设备登录不会经过中继服务。',

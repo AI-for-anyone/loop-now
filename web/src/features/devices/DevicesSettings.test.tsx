@@ -52,6 +52,87 @@ const offTunnel: Schemas['Tunnel'] = {
 }
 
 describe('Phones and other devices settings', () => {
+  it('shows this computer default name, renames it, surfaces validation errors, and resets back to the default', async () => {
+    let computer: Schemas['Computer'] = {
+      name: 'Office MacBook Pro',
+      defaultName: 'Office MacBook Pro',
+      custom: false,
+    }
+    const patches: Schemas['ComputerPatch'][] = []
+
+    server.use(
+      http.get(apiUrl('/computer'), () => HttpResponse.json(computer)),
+      http.patch(apiUrl('/computer'), async ({ request }) => {
+        const body = (await request.json()) as Schemas['ComputerPatch']
+        patches.push(body)
+        if (body.name === 'bad\u0007name') {
+          return HttpResponse.json(
+            errorBody('validation_failed', 'Invalid computer name', {
+              fields: [{ field: 'name', message: 'May not contain control characters.' }],
+            }),
+            { status: 422 },
+          )
+        }
+        const trimmed = body.name?.trim() ?? ''
+        computer = trimmed
+          ? { name: trimmed, defaultName: computer.defaultName, custom: true }
+          : { name: computer.defaultName, defaultName: computer.defaultName, custom: false }
+        return HttpResponse.json(computer)
+      }),
+      ...baseHandlers([]),
+    )
+
+    const user = userEvent.setup()
+    renderRoutes(routes, '/settings/devices')
+
+    const section = await screen.findByRole('region', { name: 'This computer' })
+    const input = await within(section).findByLabelText('Computer name')
+    const save = within(section).getByRole('button', { name: 'Save name' })
+    expect(input).toHaveValue('Office MacBook Pro')
+    expect(save).toBeDisabled()
+    expect(within(section).getByText("Using this computer's default name.")).toBeInTheDocument()
+    expect(within(section).queryByRole('button', { name: 'Use default' })).toBeNull()
+
+    // Server-side validation error renders inline under the field.
+    await user.clear(input)
+    await user.type(input, 'bad\u0007name')
+    expect(save).toBeEnabled()
+    await user.click(save)
+    expect(await within(section).findByRole('alert')).toHaveTextContent('May not contain control characters.')
+
+    // Valid rename saves, shows custom default hint and Use default button.
+    await user.clear(input)
+    await user.type(input, 'Studio Mac')
+    await user.click(save)
+    expect(await within(section).findByRole('status')).toHaveTextContent('Saved')
+    expect(input).toHaveValue('Studio Mac')
+    expect(save).toBeDisabled()
+    expect(within(section).getByText(/Default: Office MacBook Pro/)).toBeInTheDocument()
+
+    const resetButton = within(section).getByRole('button', { name: 'Use default' })
+    await user.click(resetButton)
+    await waitFor(() => expect(input).toHaveValue('Office MacBook Pro'))
+    expect(within(section).queryByRole('button', { name: 'Use default' })).toBeNull()
+    expect(within(section).getByText("Using this computer's default name.")).toBeInTheDocument()
+
+    // Clearing a custom name and clicking Save also sends name: null to revert to default.
+    await user.clear(input)
+    await user.type(input, 'Home Mini')
+    await user.click(save)
+    await waitFor(() => expect(input).toHaveValue('Home Mini'))
+    await user.clear(input)
+    expect(save).toBeEnabled()
+    await user.click(save)
+    await waitFor(() => expect(input).toHaveValue('Office MacBook Pro'))
+    expect(patches).toEqual([
+      { name: 'bad\u0007name' },
+      { name: 'Studio Mac' },
+      { name: null },
+      { name: 'Home Mini' },
+      { name: null },
+    ])
+  })
+
   it('signs in to a Loop Now account in the browser, supports popup fallback and cancel, and signs out', async () => {
     let account: Schemas['RelayAccount'] = { ...signedOutAccount }
     let tunnel: Schemas['Tunnel'] = { ...offTunnel }
@@ -525,6 +606,7 @@ describe('Phones and other devices settings', () => {
     }
     server.use(
       http.get(apiUrl('/context'), () => HttpResponse.json({ ...context, door: 'remote' })),
+      http.get(apiUrl('/computer'), forbid),
       http.get(apiUrl('/relay-account'), forbid),
       http.get(apiUrl('/tunnel'), forbid),
       http.get(apiUrl('/remote-access'), forbid),

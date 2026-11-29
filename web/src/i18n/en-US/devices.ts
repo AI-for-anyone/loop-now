@@ -6,6 +6,17 @@ export const devices = {
   localOnly: {
     body: 'Phones, other devices, your Loop Now account, and remote access can only be managed on the computer running Loop Now. Open Loop Now on that computer to sign in, turn access on or off, add a device, or remove one.',
   },
+  computer: {
+    title: 'This computer',
+    intro: "Shown on loop-now.app and in the computer switcher of your other computers. Defaults to this computer's own name.",
+    label: 'Computer name',
+    placeholder: 'Enter a computer name',
+    save: 'Save name',
+    reset: 'Use default',
+    usingDefault: "Using this computer's default name.",
+    defaultHint: (defaultName: string) => `Default: ${defaultName}. Clear the name or choose "Use default" to switch back.`,
+    saved: 'Saved',
+  },
   account: {
     title: 'Loop Now account',
     intro: 'Sign in to a Loop Now account to give this computer a public address (https://<id>.loop-now.app) through the relay so your phone can reach it anywhere. Console traffic and device sessions never pass through the relay.',

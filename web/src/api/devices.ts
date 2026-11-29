@@ -6,7 +6,60 @@ export const deviceKeys = {
   devices: ['devices'] as const,
   relayAccount: ['relay-account'] as const,
   tunnel: ['tunnel'] as const,
+  computer: ['computer'] as const,
+  relayHosts: ['relay-hosts'] as const,
+  relayOpenLink: ['relay-open-link'] as const,
   pairingStatus: (pairingId: string) => ['device-pairing', pairingId] as const,
+}
+
+export function useComputer(enabled = true) {
+  return useQuery({
+    queryKey: deviceKeys.computer,
+    queryFn: () => call(api.GET('/computer')),
+    refetchOnWindowFocus: true,
+    enabled,
+  })
+}
+
+export function useUpdateComputer() {
+  const client = useQueryClient()
+  return useMutation<Schemas['Computer'], ApiError, Schemas['ComputerPatch']>({
+    mutationFn: (body) => call(api.PATCH('/computer', { body })),
+    onSuccess: (updated) => {
+      client.setQueryData(deviceKeys.computer, updated)
+      client.setQueryData<Schemas['RelayHostList']>(deviceKeys.relayHosts, (current) =>
+        current
+          ? {
+              hosts: current.hosts.map((host) =>
+                host.self ? { ...host, name: updated.name || null } : host,
+              ),
+            }
+          : current,
+      )
+      void client.invalidateQueries({ queryKey: deviceKeys.relayHosts })
+    },
+  })
+}
+
+export function useRelayHosts(enabled = true) {
+  return useQuery({
+    queryKey: deviceKeys.relayHosts,
+    queryFn: () => call(api.GET('/relay/hosts')),
+    staleTime: 15_000,
+    refetchOnWindowFocus: true,
+    refetchInterval: 30_000,
+    retry: false,
+    enabled,
+  })
+}
+
+export function useRelayOpenLink(enabled = true) {
+  return useQuery({
+    queryKey: deviceKeys.relayOpenLink,
+    queryFn: () => call(api.GET('/relay/open-link')),
+    retry: false,
+    enabled,
+  })
 }
 
 export function useRemoteAccess(enabled = true) {
@@ -78,6 +131,8 @@ export function useSignOutRelayAccount() {
         client.invalidateQueries({ queryKey: deviceKeys.relayAccount }),
         client.invalidateQueries({ queryKey: deviceKeys.tunnel }),
         client.invalidateQueries({ queryKey: deviceKeys.remoteAccess }),
+        client.invalidateQueries({ queryKey: deviceKeys.relayHosts }),
+        client.invalidateQueries({ queryKey: deviceKeys.relayOpenLink }),
       ])
     },
   })
@@ -110,6 +165,8 @@ export function useUpdateTunnel() {
     onSuccess: (state) => {
       client.setQueryData(deviceKeys.tunnel, state)
       void client.invalidateQueries({ queryKey: deviceKeys.remoteAccess })
+      void client.invalidateQueries({ queryKey: deviceKeys.relayHosts })
+      void client.invalidateQueries({ queryKey: deviceKeys.relayOpenLink })
       if (state.errorCode === 'signed_out') {
         void client.invalidateQueries({ queryKey: deviceKeys.relayAccount })
       }
@@ -118,6 +175,8 @@ export function useUpdateTunnel() {
       if (error.code === 'relay_signed_out') {
         void client.invalidateQueries({ queryKey: deviceKeys.relayAccount })
         void client.invalidateQueries({ queryKey: deviceKeys.tunnel })
+        void client.invalidateQueries({ queryKey: deviceKeys.relayHosts })
+        void client.invalidateQueries({ queryKey: deviceKeys.relayOpenLink })
       }
     },
   })
@@ -133,12 +192,16 @@ export function useReleaseTunnelAddress() {
       await Promise.all([
         client.invalidateQueries({ queryKey: deviceKeys.tunnel }),
         client.invalidateQueries({ queryKey: deviceKeys.remoteAccess }),
+        client.invalidateQueries({ queryKey: deviceKeys.relayHosts }),
+        client.invalidateQueries({ queryKey: deviceKeys.relayOpenLink }),
       ])
     },
     onError: (error) => {
       if (error.code === 'relay_signed_out') {
         void client.invalidateQueries({ queryKey: deviceKeys.relayAccount })
         void client.invalidateQueries({ queryKey: deviceKeys.tunnel })
+        void client.invalidateQueries({ queryKey: deviceKeys.relayHosts })
+        void client.invalidateQueries({ queryKey: deviceKeys.relayOpenLink })
       }
     },
   })
