@@ -136,7 +136,7 @@ func isDiffHeader(line string) bool {
 }
 
 // PrettyJSON is raw JSON indented by two spaces, with its keys in their order and its strings written without HTML
-// escapes (< stays <, not <); text that is not JSON is returned as it is, nothing as "".
+// escapes (< stays <, not \u003c); text that is not JSON is returned as it is, nothing as "".
 func PrettyJSON(raw []byte) string {
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return ""

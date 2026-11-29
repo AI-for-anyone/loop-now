@@ -104,10 +104,10 @@ func TestChangeDetailDiffLargeKeepsCommonEnds(t *testing.T) {
 	}
 }
 
-// JSON keeps its keys in order and its characters as they are: no < for <, no escaped HTML.
+// JSON keeps its keys in order and its characters as they are: no \u003c for <, no escaped HTML.
 func TestPrettyJSON(t *testing.T) {
-	got := PrettyJSON([]byte(`{"z":1,"query":"<b>a & b</b>","list":[1.50,true,null,"<tag>"],"empty":{},"none":[]}`))
-	want := "{\n  \"z\": 1,\n  \"query\": \"<b>a & b</b>\",\n  \"list\": [\n    1.50,\n    true,\n    null,\n    \"<tag>\"\n  ],\n" +
+	got := PrettyJSON([]byte(`{"z":1,"query":"<b>a & b</b>","list":[1.50,true,null,"\u003ctag\u003e \u0026 more"],"empty":{},"none":[]}`))
+	want := "{\n  \"z\": 1,\n  \"query\": \"<b>a & b</b>\",\n  \"list\": [\n    1.50,\n    true,\n    null,\n    \"<tag> & more\"\n  ],\n" +
 		"  \"empty\": {},\n  \"none\": []\n}"
 	if got != want {
 		t.Fatalf("got\n%s\nwant\n%s", got, want)
