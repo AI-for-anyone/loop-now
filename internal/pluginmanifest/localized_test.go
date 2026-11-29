@@ -43,7 +43,7 @@ func localized() map[string]any {
 
 func readPkg(t *testing.T, pkg map[string]any) (pluginmanifest.Manifest, error) {
 	t.Helper()
-	return pluginmanifest.ReadManifest(writePlugin(t, pkg, "agent/index.ts", "skills/", "platform/index.ts", "bin/"), "2026.11")
+	return pluginmanifest.ReadManifest(writePlugin(t, pkg, "platform/index.ts"), "2026.11")
 }
 
 // Labels and schema titles and descriptions given per language are accepted and returned as written, and the config
@@ -136,8 +136,9 @@ func TestLocalizedTextRejects(t *testing.T) {
 	}
 }
 
-// A manifest stored by the previous version (labels and schema titles as plain strings, written by 05d7852) reads back
-// without errors and marshals to the same JSON.
+// A manifest stored by an earlier version (labels and schema titles as plain strings, and an Agent side, written by
+// 05d7852) reads back without errors: its Agent side becomes ignoredAgentSide, and its platform side marshals to the
+// same JSON as before.
 func TestStoredManifestFromPreviousVersion(t *testing.T) {
 	old, err := os.ReadFile(filepath.Join("testdata", "stored-manifest-05d7852.json"))
 	if err != nil {
@@ -150,10 +151,27 @@ func TestStoredManifestFromPreviousVersion(t *testing.T) {
 	if m.Accounts[0].Label.English() != "飞书账号" || m.Components.Actions[0].Label.String() != "重发" || m.Components.Channels[0].Label.English() != "飞书" { // check-english: zh (labels as the previous version stored them, see testdata/stored-manifest-05d7852.json)
 		t.Fatalf("plain labels: %+v", m.Components)
 	}
+	if want := []string{"pi.extensions", "pi.skills", "loopNow.mcpServers", "loopNow.bin"}; !reflect.DeepEqual(m.IgnoredAgentSide, want) {
+		t.Fatalf("ignored Agent side: %v", m.IgnoredAgentSide)
+	}
 	again, _ := json.Marshal(m)
-	var a, b any
-	if json.Unmarshal(old, &a) != nil || json.Unmarshal(again, &b) != nil || !reflect.DeepEqual(a, b) {
+	var a, b map[string]any
+	if json.Unmarshal(old, &a) != nil || json.Unmarshal(again, &b) != nil {
+		t.Fatal("not JSON")
+	}
+	for _, k := range []string{"extensions", "skills", "bin", "mcpServers"} {
+		delete(a, k)
+	}
+	for _, k := range []string{"agentExtensions", "skills", "mcpServers", "bin"} {
+		delete(a["components"].(map[string]any), k)
+	}
+	a["ignoredAgentSide"] = []any{"pi.extensions", "pi.skills", "loopNow.mcpServers", "loopNow.bin"}
+	if !reflect.DeepEqual(a, b) {
 		t.Fatalf("stored manifest changed on a round trip:\n%s\n%s", old, again)
+	}
+	var twice pluginmanifest.Manifest
+	if json.Unmarshal(again, &twice) != nil || !reflect.DeepEqual(twice.IgnoredAgentSide, m.IgnoredAgentSide) {
+		t.Fatalf("a manifest stored by this version keeps its ignoredAgentSide: %+v", twice)
 	}
 	if err := pluginmanifest.Validate(m.ConfigSchema.Map(), false, map[string]any{"recipients": "all"}); err != nil {
 		t.Fatal(err)
@@ -188,8 +206,8 @@ func TestTextIn(t *testing.T) {
 // first: a string with no Chinese, or an object whose first key is en-US and which has zh-CN.
 func TestOfficialPluginsEnglishFirst(t *testing.T) {
 	dirs, _ := filepath.Glob(filepath.Join("..", "..", "plugins", "official", "*", "package.json"))
-	if len(dirs) != 3 {
-		t.Fatalf("want 3 official plugins, got %v", dirs)
+	if len(dirs) != 2 {
+		t.Fatalf("want 2 official plugins (hello and webhook), got %v", dirs)
 	}
 	for _, pkg := range dirs {
 		dir := filepath.Dir(pkg)

@@ -259,7 +259,23 @@ describe('Official plugin hello', () => {
         tokens: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, total: 15 },
       })
       assert.deepEqual(ack.payload, { ok: true })
-      assert.equal((await host.waitLog('hello', /finished a run/)).message, 'Agent agent-1 finished a run: completed, 15 tokens')
+      assert.equal((await host.waitLog('hello', /finished a run/)).message, 'Hello! Agent agent-1 finished a run: completed, 15 tokens')
+      assert.deepEqual(host.badLines, [])
+    } finally {
+      await host.close()
+    }
+  })
+
+  it('The log line starts with the greeting from the config, the project value over the global one', async () => {
+    const host = await HostHarness.start()
+    try {
+      const config = { values: { greeting: 'Hi' }, projects: { p1: { values: { greeting: 'Ahoy' }, secrets: {} } } }
+      assert.deepEqual((await host.load(officialPayload('hello', config))).payload, { ok: true })
+      const ended = { type: 'run.ended', agentId: 'agent-1', origin: 'console', status: 'failed', endReason: null, errorCode: null, tokens: null }
+      await host.event('hello', { ...ended, projectId: 'p2' })
+      assert.equal((await host.waitLog('hello', /^Hi!/)).message, 'Hi! Agent agent-1 finished a run: failed')
+      await host.event('hello', { ...ended, projectId: 'p1' })
+      assert.equal((await host.waitLog('hello', /^Ahoy!/)).message, 'Ahoy! Agent agent-1 finished a run: failed')
       assert.deepEqual(host.badLines, [])
     } finally {
       await host.close()
@@ -280,7 +296,7 @@ describe('The validate subcommand', () => {
   }
 
   it('The official plugins pass the load check', async () => {
-    for (const id of ['webhook', 'hello', 'playwright']) {
+    for (const id of ['webhook', 'hello']) {
       const { code, result } = await validate(path.join(official, id), '--load', '--platform-version', '2026.11')
       assert.equal(code, 0)
       assert.deepEqual(result.findings, [])

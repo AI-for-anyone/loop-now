@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -19,8 +19,8 @@ import (
 const ManifestFile = "package.json"
 
 // Manifest is a validated manifest, stored as-is in plugins.manifest; event triggers use its events to find
-// subscribers. The first part is the API's PluginManifest; the second part holds paths for Pi and the plugin host,
-// all relative to the install directory.
+// subscribers. The first part is the API's PluginManifest; Platform is the path of the platform side for the plugin
+// host, relative to the install directory.
 type Manifest struct {
 	ID                 string        `json:"id"`
 	Name               string        `json:"name"`
@@ -34,15 +34,12 @@ type Manifest struct {
 	ConfigSchema       Schema        `json:"configSchema"`
 	Accounts           []AccountKind `json:"accounts"`
 	Components         Components    `json:"components"`
+	// IgnoredAgentSide lists the fields of an Agent side the package declares, such as pi.extensions or
+	// loopNow.mcpServers. Plugins have only a platform side since 2026-11-28 (plugins/SPEC.md §0): these fields are
+	// read only to say that they are not used.
+	IgnoredAgentSide []string `json:"ignoredAgentSide"`
 
-	Extensions []string                   `json:"extensions"`
-	Skills     []string                   `json:"skills"`
-	Platform   string                     `json:"platform"`
-	Bin        []string                   `json:"bin"`
-	MCPServers map[string]json.RawMessage `json:"mcpServers"`
-	// ProviderState is loopNow.providerState: which state of the model providers registered by the plugin travels
-	// with the project's accounts (plugins/SPEC.md §13).
-	ProviderState map[string]ProviderState `json:"providerState,omitempty"`
+	Platform string `json:"platform"`
 	// OwnDisplayName reports that DisplayName is the package's own loopNow.displayName (not a fallback to the npm
 	// name or the id). It is only set while reading the manifest and is not stored.
 	OwnDisplayName bool `json:"-"`
@@ -92,15 +89,51 @@ type Schedule struct {
 
 // Components is the breakdown of parts shown before installing.
 type Components struct {
-	AgentExtensions int        `json:"agentExtensions"`
-	Skills          []string   `json:"skills"`
-	MCPServers      []string   `json:"mcpServers"`
-	Bin             []string   `json:"bin"`
-	Platform        bool       `json:"platform"`
-	Actions         []Action   `json:"actions"`
-	Channels        []Channel  `json:"channels"`
-	HTTP            bool       `json:"http"`
-	Schedules       []Schedule `json:"schedules"`
+	Platform  bool       `json:"platform"`
+	Actions   []Action   `json:"actions"`
+	Channels  []Channel  `json:"channels"`
+	HTTP      bool       `json:"http"`
+	Schedules []Schedule `json:"schedules"`
+}
+
+// legacyAgentSide holds the Agent side that manifests stored before 2026-11-28 carry; reading such a manifest turns
+// it into IgnoredAgentSide.
+type legacyAgentSide struct {
+	Extensions    []string                   `json:"extensions"`
+	Skills        []string                   `json:"skills"`
+	Bin           []string                   `json:"bin"`
+	MCPServers    map[string]json.RawMessage `json:"mcpServers"`
+	ProviderState map[string]json.RawMessage `json:"providerState"`
+}
+
+// UnmarshalJSON reads a stored manifest; one stored before 2026-11-28 has no ignoredAgentSide, and its Agent side
+// fields give it.
+func (m *Manifest) UnmarshalJSON(b []byte) error {
+	type plain Manifest
+	var v struct {
+		plain
+		legacyAgentSide
+	}
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	*m = Manifest(v.plain)
+	if m.IgnoredAgentSide == nil {
+		m.IgnoredAgentSide = []string{}
+		l := v.legacyAgentSide
+		for _, f := range []struct {
+			name string
+			set  bool
+		}{
+			{"pi.extensions", len(l.Extensions) > 0}, {"pi.skills", len(l.Skills) > 0}, {"loopNow.mcpServers", len(l.MCPServers) > 0},
+			{"loopNow.bin", len(l.Bin) > 0}, {"loopNow.providerState", len(l.ProviderState) > 0},
+		} {
+			if f.set {
+				m.IgnoredAgentSide = append(m.IgnoredAgentSide, f.name)
+			}
+		}
+	}
+	return nil
 }
 
 // PublicManifest is the API's PluginManifest (without paths).
@@ -117,13 +150,14 @@ type PublicManifest struct {
 	ConfigSchema       Schema        `json:"configSchema"`
 	Accounts           []AccountKind `json:"accounts"`
 	Components         Components    `json:"components"`
+	IgnoredAgentSide   []string      `json:"ignoredAgentSide"`
 }
 
 // Public returns the manifest as exposed by the API.
 func (m Manifest) Public() PublicManifest {
 	return PublicManifest{ID: m.ID, Name: m.Name, Version: m.Version, DisplayName: m.DisplayName, Description: m.Description,
 		MinPlatformVersion: m.MinPlatformVersion, Events: m.Events, Permissions: m.Permissions, FailClosed: m.FailClosed,
-		ConfigSchema: m.ConfigSchema, Accounts: m.Accounts, Components: m.Components}
+		ConfigSchema: m.ConfigSchema, Accounts: m.Accounts, Components: m.Components, IgnoredAgentSide: nonNil(m.IgnoredAgentSide)}
 }
 
 // HookKind is the kind of an event (plugins/SPEC.md §4).
@@ -170,39 +204,86 @@ var (
 // ValidID reports whether id is a valid plugin id.
 func ValidID(id string) bool { return idPattern.MatchString(id) }
 
-// packageJSON is the part of package.json that the platform reads.
+// packageJSON is the part of package.json that the platform reads. The pi section and loopNow's mcpServers, bin and
+// providerState are an Agent side, which plugins no longer have: they are read only to name them in
+// IgnoredAgentSide, and their content is not checked.
 type packageJSON struct {
-	Name        string `json:"name"`
-	Version     string `json:"version"`
-	Description Text   `json:"description"`
-	Pi          *struct {
-		Extensions []string `json:"extensions"`
-		Skills     []string `json:"skills"`
-	} `json:"pi"`
-	LoopNow *struct {
-		ID                 string                     `json:"id"`
-		DisplayName        Text                       `json:"displayName"`
-		MinPlatformVersion *string                    `json:"minPlatformVersion"`
-		Platform           string                     `json:"platform"`
-		Events             []string                   `json:"events"`
-		Permissions        []string                   `json:"permissions"`
-		FailClosed         bool                       `json:"failClosed"`
-		ConfigSchema       *Schema                    `json:"configSchema"`
-		Accounts           []AccountKind              `json:"accounts"`
-		MCPServers         map[string]json.RawMessage `json:"mcpServers"`
-		Bin                []string                   `json:"bin"`
-		Actions            []Action                   `json:"actions"`
-		HTTP               bool                       `json:"http"`
-		Schedule           []Schedule                 `json:"schedule"`
-		Channels           []Channel                  `json:"channels"`
-		ProviderState      map[string]ProviderState   `json:"providerState"`
+	Name        string          `json:"name"`
+	Version     string          `json:"version"`
+	Description Text            `json:"description"`
+	Pi          json.RawMessage `json:"pi"`
+	LoopNow     *struct {
+		ID                 string          `json:"id"`
+		DisplayName        Text            `json:"displayName"`
+		MinPlatformVersion *string         `json:"minPlatformVersion"`
+		Platform           string          `json:"platform"`
+		Events             []string        `json:"events"`
+		Permissions        []string        `json:"permissions"`
+		FailClosed         bool            `json:"failClosed"`
+		ConfigSchema       *Schema         `json:"configSchema"`
+		Accounts           []AccountKind   `json:"accounts"`
+		MCPServers         json.RawMessage `json:"mcpServers"`
+		Bin                json.RawMessage `json:"bin"`
+		Actions            []Action        `json:"actions"`
+		HTTP               bool            `json:"http"`
+		Schedule           []Schedule      `json:"schedule"`
+		Channels           []Channel       `json:"channels"`
+		ProviderState      json.RawMessage `json:"providerState"`
 	} `json:"loopNow"`
 }
 
-// ReadManifest reads and validates the manifest of a plugin directory: the pi section of package.json (the standard
-// Pi package manifest) and the loopNow section. Only this function decides where the manifest lives.
-// platformVersion is the platform's release version; when it is not of the form YYYY.MM (a development build),
-// minPlatformVersion is not checked.
+// agentSide returns the Agent side fields the package declares with a value (an empty list or object counts as not
+// declared): every key of the pi section, then loopNow's mcpServers, bin and providerState.
+func (pkg packageJSON) agentSide() []string {
+	out := []string{}
+	var pi map[string]json.RawMessage
+	if json.Unmarshal(pkg.Pi, &pi) == nil && pi != nil {
+		for _, k := range slices.Sorted(maps.Keys(pi)) {
+			if declared(pi[k]) {
+				out = append(out, "pi."+k)
+			}
+		}
+	} else if declared(pkg.Pi) {
+		out = append(out, "pi")
+	}
+	if ln := pkg.LoopNow; ln != nil {
+		for _, f := range []struct {
+			name string
+			raw  json.RawMessage
+		}{{"loopNow.mcpServers", ln.MCPServers}, {"loopNow.bin", ln.Bin}, {"loopNow.providerState", ln.ProviderState}} {
+			if declared(f.raw) {
+				out = append(out, f.name)
+			}
+		}
+	}
+	return out
+}
+
+// declared reports whether a raw manifest value is set: not missing, null, false, an empty string, list or object
+// (the SDK's validate uses the same rule).
+func declared(raw json.RawMessage) bool {
+	switch strings.TrimSpace(string(raw)) {
+	case "", "null", "false", `""`, "[]", "{}":
+		return false
+	}
+	var v any
+	if json.Unmarshal(raw, &v) != nil {
+		return true
+	}
+	switch t := v.(type) {
+	case []any:
+		return len(t) > 0
+	case map[string]any:
+		return len(t) > 0
+	}
+	return true
+}
+
+// ReadManifest reads and validates the manifest of a plugin directory: the loopNow section of package.json. A
+// plugin is its platform side (loopNow.platform); a package with only an Agent side (a plain Pi package) is
+// refused, and the Agent side of a package that has both is ignored and named in IgnoredAgentSide. Only this
+// function decides where the manifest lives. platformVersion is the platform's release version; when it is not of
+// the form YYYY.MM (a development build), minPlatformVersion is not checked.
 func ReadManifest(dir, platformVersion string) (Manifest, error) {
 	b, err := os.ReadFile(filepath.Join(dir, ManifestFile))
 	if errors.Is(err, os.ErrNotExist) {
@@ -216,38 +297,31 @@ func ReadManifest(dir, platformVersion string) (Manifest, error) {
 		return Manifest{}, invalid(ManifestFile + " is not valid JSON: " + err.Error())
 	}
 	if pkg.Pi == nil && pkg.LoopNow == nil {
-		return Manifest{}, invalid(ManifestFile + " has neither a pi section nor a loopNow section, so it is not a plugin.")
+		return Manifest{}, invalid(ManifestFile + " has no loopNow section, so it is not a plugin.")
 	}
 	m := Manifest{Name: pkg.Name, Version: pkg.Version, Description: pkg.Description, Events: []string{}, Permissions: []string{},
-		Accounts: []AccountKind{}, Extensions: []string{}, Skills: []string{}, Bin: []string{}, MCPServers: map[string]json.RawMessage{}}
+		Accounts: []AccountKind{}, IgnoredAgentSide: pkg.agentSide()}
 	if !versionPattern.MatchString(m.Version) {
 		return Manifest{}, invalid("version must be 1 to 64 letters, digits, dots, plus signs or hyphens.")
 	}
-	if pkg.Pi != nil {
-		m.Extensions = nonNil(pkg.Pi.Extensions)
-		m.Skills = nonNil(pkg.Pi.Skills)
-	}
 	ln := pkg.LoopNow
-	if ln != nil {
-		m.ID, m.DisplayName, m.MinPlatformVersion, m.Platform, m.FailClosed = ln.ID, ln.DisplayName, ln.MinPlatformVersion, ln.Platform, ln.FailClosed
-		m.Events, m.Permissions, m.Bin = nonNil(ln.Events), nonNil(ln.Permissions), nonNil(ln.Bin)
-		if ln.ConfigSchema != nil {
-			m.ConfigSchema = *ln.ConfigSchema
+	if ln == nil || ln.Platform == "" {
+		if len(m.IgnoredAgentSide) > 0 {
+			return Manifest{}, invalid(AgentSideOnly(m.IgnoredAgentSide))
 		}
-		if ln.Accounts != nil {
-			m.Accounts = ln.Accounts
-		}
-		if ln.MCPServers != nil {
-			m.MCPServers = ln.MCPServers
-		}
-		m.Components.Actions, m.Components.Channels, m.Components.Schedules, m.Components.HTTP = ln.Actions, ln.Channels, ln.Schedule, ln.HTTP
-		if err := CheckProviderState("loopNow.providerState", ln.ProviderState); err != nil {
-			return Manifest{}, err
-		}
-		m.ProviderState = ln.ProviderState
+		return Manifest{}, invalid("The plugin has no platform side: declare its entry file in loopNow.platform.")
 	}
+	m.ID, m.DisplayName, m.MinPlatformVersion, m.Platform, m.FailClosed = ln.ID, ln.DisplayName, ln.MinPlatformVersion, ln.Platform, ln.FailClosed
+	m.Events, m.Permissions = nonNil(ln.Events), nonNil(ln.Permissions)
+	if ln.ConfigSchema != nil {
+		m.ConfigSchema = *ln.ConfigSchema
+	}
+	if ln.Accounts != nil {
+		m.Accounts = ln.Accounts
+	}
+	m.Components.Actions, m.Components.Channels, m.Components.Schedules, m.Components.HTTP = ln.Actions, ln.Channels, ln.Schedule, ln.HTTP
 	if m.ID == "" {
-		// A standard Pi package with only a pi section: use the npm name without its scope as the id.
+		// No loopNow.id: use the npm name without its scope as the id.
 		name := m.Name
 		if i := strings.LastIndex(name, "/"); i >= 0 {
 			name = name[i+1:]
@@ -276,13 +350,7 @@ func ReadManifest(dir, platformVersion string) (Manifest, error) {
 	if err := m.validate(dir, platformVersion); err != nil {
 		return Manifest{}, err
 	}
-	m.Components.AgentExtensions = len(m.Extensions)
-	m.Components.Skills, m.Components.Bin, m.Components.Platform = m.Skills, m.Bin, m.Platform != ""
-	m.Components.MCPServers = []string{}
-	for name := range m.MCPServers {
-		m.Components.MCPServers = append(m.Components.MCPServers, name)
-	}
-	slices.Sort(m.Components.MCPServers)
+	m.Components.Platform = true
 	if m.Components.Actions == nil {
 		m.Components.Actions = []Action{}
 	}
@@ -299,9 +367,6 @@ func (m *Manifest) validate(dir, platformVersion string) error {
 	if m.MinPlatformVersion != nil && !versionAtLeast(platformVersion, *m.MinPlatformVersion) {
 		return invalid(fmt.Sprintf("The plugin requires platform version %s or later; the current version is %s.", *m.MinPlatformVersion, platformVersion))
 	}
-	if len(m.Extensions) == 0 && len(m.Skills) == 0 && m.Platform == "" && len(m.MCPServers) == 0 && len(m.Bin) == 0 {
-		return invalid("The plugin has neither an Agent side (extensions, Skills, MCP servers, CLIs) nor a platform side.")
-	}
 	seen := map[string]bool{}
 	for _, e := range m.Events {
 		if _, ok := Events[e]; !ok {
@@ -317,33 +382,8 @@ func (m *Manifest) validate(dir, platformVersion string) error {
 			return invalid("In loopNow.permissions, " + strconv.Quote(p) + " is not an available scope.")
 		}
 	}
-	if (len(m.Events) > 0 || len(m.Components.Actions) > 0 || len(m.Components.Channels) > 0 || m.Components.HTTP || len(m.Components.Schedules) > 0) && m.Platform == "" {
-		return invalid("Event subscriptions, action buttons, channels, HTTP and schedules are handled by the platform side, so loopNow.platform must be declared.")
-	}
-	if m.Platform != "" {
-		if err := checkPath(dir, m.Platform, "loopNow.platform", false); err != nil {
-			return err
-		}
-	}
-	for _, p := range m.Extensions {
-		if err := checkPath(dir, p, "pi.extensions", true); err != nil {
-			return err
-		}
-	}
-	for _, p := range m.Skills {
-		if err := checkPath(dir, p, "pi.skills", true); err != nil {
-			return err
-		}
-	}
-	for _, p := range m.Bin {
-		if err := checkPath(dir, p, "loopNow.bin", true); err != nil {
-			return err
-		}
-	}
-	for name, raw := range m.MCPServers {
-		if err := checkMCPServer(name, raw); err != nil {
-			return err
-		}
+	if err := checkPath(dir, m.Platform, "loopNow.platform", false); err != nil {
+		return err
 	}
 	if t, ok := m.ConfigSchema.Map()["type"]; ok && t != "object" {
 		return invalid("loopNow.configSchema must have type object.")
@@ -422,6 +462,12 @@ func (m *Manifest) validate(dir, platformVersion string) error {
 	return nil
 }
 
+// AgentSideOnly is the message that refuses a package whose only side is an Agent side (fields lists its fields).
+func AgentSideOnly(fields []string) string {
+	return "This package only has an Agent side (" + strings.Join(fields, ", ") + "). Loop Now plugins no longer give " +
+		"Agents Pi extensions, Skills, MCP servers or CLIs; a plugin needs a platform side (loopNow.platform)."
+}
+
 // checkPath requires a manifest path to be inside the plugin directory and to exist; when allowDir is false it
 // must be a file.
 func checkPath(dir, rel, field string, allowDir bool) error {
@@ -437,46 +483,6 @@ func checkPath(dir, rel, field string, allowDir bool) error {
 		return invalid(field + ": " + strconv.Quote(rel) + " must be a file.")
 	}
 	return nil
-}
-
-// checkMCPServer checks one mcpServers entry using the rules and the order of checks of Pi's mcp.json: type may be
-// omitted and can only be stdio, http or streamable-http (Pi does not support SSE); an entry with a url whose type
-// is not stdio is a streamable HTTP entry, and the url must be an http or https address; otherwise the entry must
-// have a non-empty command and a type that is not one of the http kinds. headers, args, env and the other fields are
-// passed to Pi as-is. The error texts are the same as the SDK's validate.
-func checkMCPServer(name string, raw json.RawMessage) error {
-	field := "loopNow.mcpServers entry " + strconv.Quote(name)
-	bad := invalid(field + " must be a stdio entry with a command or a streamable HTTP entry with an http or https url, and its name must use only lowercase letters, digits, underscores or hyphens.")
-	var srv map[string]any
-	if !slugPattern.MatchString(name) || json.Unmarshal(raw, &srv) != nil || srv == nil {
-		return bad
-	}
-	typ, _ := srv["type"].(string)
-	if v, ok := srv["type"]; ok && !slices.Contains([]string{"stdio", "http", "streamable-http"}, typ) {
-		if v == "sse" {
-			return invalid(field + " uses SSE, which is not supported. Use a streamable HTTP url instead.")
-		}
-		return invalid(field + " must have type stdio, http or streamable-http.")
-	}
-	if u, ok := srv["url"].(string); ok && typ != "stdio" {
-		// Same as the SDK: it must be written as http:// or https:// plus a host (Pi's URL.canParse normalizes
-		// "http:foo" to http://foo/; we do not accept that here), and the port must not exceed 65535 (URL.canParse
-		// rejects it, url.Parse does not check).
-		p, err := url.Parse(u)
-		if err != nil || p.Scheme != "http" && p.Scheme != "https" || p.Host == "" || p.Hostname() == "" {
-			return bad
-		}
-		if port := p.Port(); port != "" {
-			if n, err := strconv.Atoi(port); err != nil || n > 65535 {
-				return bad
-			}
-		}
-		return nil
-	}
-	if c, _ := srv["command"].(string); c != "" && typ != "http" && typ != "streamable-http" {
-		return nil
-	}
-	return bad
 }
 
 // versionAtLeast compares release versions of the form YYYY.MM; when the platform version is not of that form (a
