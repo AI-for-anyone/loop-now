@@ -105,13 +105,13 @@ func TestClaudeNotebookEdit(t *testing.T) {
 		want string
 	}{
 		{map[string]any{"notebook_path": "/w/n.ipynb", "cell_id": "c1", "new_source": "print(\"<b>\")\nx = 1", "cell_type": "code"},
-			"/w/n.ipynb\nReplace cell c1 (code)\n+print(\"<b>\")\n+x = 1"},
+			"/w/n.ipynb\nReplaces cell c1 (code)\n+print(\"<b>\")\n+x = 1"},
 		{map[string]any{"notebook_path": "/w/n.ipynb", "cell_id": "c1", "new_source": "# Notes", "cell_type": "markdown", "edit_mode": "insert"},
-			"/w/n.ipynb\nInsert a new markdown cell after cell c1\n+# Notes"},
+			"/w/n.ipynb\nInserts a new markdown cell after cell c1\n+# Notes"},
 		{map[string]any{"notebook_path": "/w/n.ipynb", "new_source": "x", "edit_mode": "insert"},
-			"/w/n.ipynb\nInsert a new cell at the start\n+x"},
+			"/w/n.ipynb\nInserts a new cell at the start\n+x"},
 		{map[string]any{"notebook_path": "/w/n.ipynb", "cell_id": "c2", "new_source": "", "edit_mode": "delete"},
-			"/w/n.ipynb\nDelete cell c2"},
+			"/w/n.ipynb\nDeletes cell c2"},
 	}
 	for _, c := range cases {
 		kind, title, detail := claudeAsk(t, "NotebookEdit", c.in)

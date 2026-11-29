@@ -3,6 +3,7 @@ package codexapp
 import (
 	"context"
 	"encoding/json"
+	"sort"
 	"strings"
 
 	"loop-now/internal/server/executor"
@@ -39,7 +40,7 @@ func (c *Client) askApproval(id json.RawMessage, method string, params json.RawM
 	if fn == nil || closed {
 		return false
 	}
-	a := approvalOf(method, params)
+	a := approvalOf(method, params, c.itemChanges(params))
 	ctx, cancel := context.WithCancelCause(context.Background())
 	key := string(id)
 	c.mu.Lock()
@@ -60,10 +61,52 @@ func (c *Client) askApproval(id json.RawMessage, method string, params json.RawM
 	return true
 }
 
+// trackFileChange keeps the changes of each file change item from its start to its end: Codex asks to approve one by
+// its item id alone (item/fileChange/requestApproval), right after the item started.
+func (c *Client) trackFileChange(method string, params json.RawMessage) {
+	if method != "item/started" && method != "item/completed" {
+		return
+	}
+	var p struct {
+		Item struct {
+			Type    string          `json:"type"`
+			ID      string          `json:"id"`
+			Changes json.RawMessage `json:"changes"`
+		} `json:"item"`
+	}
+	if json.Unmarshal(params, &p) != nil || p.Item.Type != "fileChange" || p.Item.ID == "" {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if method == "item/completed" {
+		delete(c.fileChanges, p.Item.ID)
+		return
+	}
+	if c.fileChanges == nil {
+		c.fileChanges = map[string]json.RawMessage{}
+	}
+	c.fileChanges[p.Item.ID] = p.Item.Changes
+}
+
+// itemChanges are the changes of the file change item an approval request names, when it started.
+func (c *Client) itemChanges(params json.RawMessage) json.RawMessage {
+	var p struct {
+		ItemID string `json:"itemId"`
+	}
+	if json.Unmarshal(params, &p) != nil || p.ItemID == "" {
+		return nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.fileChanges[p.ItemID]
+}
+
 // endApprovals cancels the requests still waiting: the turn ended (stopped, when interrupted) or the process exited.
 func (c *Client) endApprovals(cause error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.fileChanges = nil
 	for key, cancel := range c.asking {
 		delete(c.asking, key)
 		cancel(cause)
@@ -103,8 +146,8 @@ func approvalResult(method string, params json.RawMessage, approved, cancelled b
 	return map[string]any{"decision": "decline"}
 }
 
-// approvalOf is how an approval request is shown.
-func approvalOf(method string, params json.RawMessage) Approval {
+// approvalOf is how an approval request is shown; itemChanges are the changes of the file change item it names.
+func approvalOf(method string, params, itemChanges json.RawMessage) Approval {
 	var p struct {
 		Command  any             `json:"command"`
 		Cwd      string          `json:"cwd"`
@@ -119,7 +162,7 @@ func approvalOf(method string, params json.RawMessage) Approval {
 	switch method {
 	case "item/commandExecution/requestApproval", "execCommandApproval":
 		if len(p.Network) > 0 && string(p.Network) != "null" {
-			return Approval{Kind: executor.PermissionNetwork, Title: firstLine("Network access for " + command), Detail: joinDetail(command, string(p.Network), p.Reason)}
+			return Approval{Kind: executor.PermissionNetwork, Title: firstLine("Network access for " + command), Detail: joinDetail(command, executor.PrettyJSON(p.Network), p.Reason)}
 		}
 		return Approval{Kind: executor.PermissionCommand, Title: firstLine("Run " + command), Detail: joinDetail(command, p.Reason)}
 	case "item/fileChange/requestApproval", "applyPatchApproval":
@@ -127,17 +170,113 @@ func approvalOf(method string, params json.RawMessage) Approval {
 		if p.Reason != "" {
 			title += ": " + p.Reason
 		}
-		changes := p.Changes
-		if len(changes) == 0 {
-			changes = p.FileDiff
-		}
-		return Approval{Kind: executor.PermissionFileChange, Title: firstLine(title), Detail: joinDetail(string(changes))}
+		return Approval{Kind: executor.PermissionFileChange, Title: firstLine(title), Detail: fileChangeDetail(p.Changes, p.FileDiff, itemChanges)}
 	}
 	title := "More permissions"
 	if p.Reason != "" {
 		title += ": " + p.Reason
 	}
-	return Approval{Kind: executor.PermissionOther, Title: firstLine(title), Detail: joinDetail(string(p.Perms))}
+	return Approval{Kind: executor.PermissionOther, Title: firstLine(title), Detail: joinDetail(executor.PrettyJSON(p.Perms))}
+}
+
+// fileChangeDetail shows the changes of a file change request (see executor.ChangeDetail): a list of changes (the
+// request's own, else those of its item), each with a path, a kind and a diff, or the older request's fileChanges by
+// path. Changes in another shape are shown as indented JSON.
+func fileChangeDetail(changes, fileChanges, itemChanges json.RawMessage) string {
+	for _, raw := range []json.RawMessage{changes, itemChanges} {
+		if given(raw) {
+			if s, ok := changeList(raw); ok {
+				return s
+			}
+			return executor.PrettyJSON(raw)
+		}
+	}
+	if given(fileChanges) {
+		if s, ok := changeMap(fileChanges); ok {
+			return s
+		}
+		return executor.PrettyJSON(fileChanges)
+	}
+	return ""
+}
+
+func given(raw json.RawMessage) bool {
+	s := strings.TrimSpace(string(raw))
+	return s != "" && s != "null"
+}
+
+// changeList reads the changes of a fileChange item: [{path, kind: {type, move_path}, diff}].
+func changeList(raw json.RawMessage) (string, bool) {
+	var list []struct {
+		Path string `json:"path"`
+		Kind struct {
+			Type     string `json:"type"`
+			MovePath string `json:"move_path"`
+		} `json:"kind"`
+		Diff string `json:"diff"`
+	}
+	if json.Unmarshal(raw, &list) != nil || len(list) == 0 {
+		return "", false
+	}
+	var d executor.ChangeDetail
+	for _, c := range list {
+		if c.Path == "" || !knownChange(c.Kind.Type) {
+			return "", false
+		}
+		writeChange(&d, c.Path, c.Kind.Type, c.Diff, c.Kind.MovePath)
+	}
+	return d.String(), true
+}
+
+// changeMap reads applyPatchApproval's fileChanges: {path: {type, content | unified_diff, move_path}}, in path order.
+func changeMap(raw json.RawMessage) (string, bool) {
+	var byPath map[string]struct {
+		Type        string `json:"type"`
+		Content     string `json:"content"`
+		UnifiedDiff string `json:"unified_diff"`
+		MovePath    string `json:"move_path"`
+	}
+	if json.Unmarshal(raw, &byPath) != nil || len(byPath) == 0 {
+		return "", false
+	}
+	paths := make([]string, 0, len(byPath))
+	for path, c := range byPath {
+		if !knownChange(c.Type) {
+			return "", false
+		}
+		paths = append(paths, path)
+	}
+	sort.Strings(paths)
+	var d executor.ChangeDetail
+	for _, path := range paths {
+		c := byPath[path]
+		text := c.Content
+		if c.Type == "update" {
+			text = c.UnifiedDiff
+		}
+		writeChange(&d, path, c.Type, text, c.MovePath)
+	}
+	return d.String(), true
+}
+
+func knownChange(kind string) bool { return kind == "add" || kind == "delete" || kind == "update" }
+
+// writeChange adds one file: a new file's content added, a deleted file's removed, an update's unified diff as it is.
+func writeChange(d *executor.ChangeDetail, path, kind, text, movePath string) {
+	d.File(path)
+	switch kind {
+	case "add":
+		d.Note("New file")
+		d.Added(text)
+	case "delete":
+		d.Note("Deletes the file")
+		d.Removed(text)
+	default:
+		if movePath != "" {
+			d.Note("Moves the file to " + movePath)
+		}
+		d.Unified(text)
+	}
 }
 
 // commandText is a command given as a string or as an argument list.

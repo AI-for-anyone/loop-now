@@ -613,15 +613,15 @@ func claudeFileChange(tool string, input json.RawMessage) (string, bool) {
 				cell = "a new " + in.CellType + " cell"
 			}
 			if in.CellID != "" {
-				d.Note("Insert " + cell + " after cell " + in.CellID)
+				d.Note("Inserts " + cell + " after cell " + in.CellID)
 			} else {
-				d.Note("Insert " + cell + " at the start")
+				d.Note("Inserts " + cell + " at the start")
 			}
 		case "delete":
-			d.Note("Delete cell " + in.CellID)
+			d.Note("Deletes cell " + in.CellID)
 			return d.String(), true
 		default:
-			note := "Replace cell " + in.CellID
+			note := "Replaces cell " + in.CellID
 			if in.CellType != "" {
 				note += " (" + in.CellType + ")"
 			}

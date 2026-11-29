@@ -15,6 +15,9 @@
 //	fake:toolfail       run one command item that fails, then reply ran
 //	fake:files          a file change of two files and a web search whose query comes with its end, then reply files
 //	fake:approval       ask the client to approve a command, then reply approval=<decision>
+//	fake:patchapproval  as codex 0.167 does: start a file change item (an update and a new file), ask the client to
+//	                    approve it by its item id alone, end the item declined or completed, then reply
+//	                    approval=<decision>
 //	fake:ask            ask the client a question, then reply answers=<JSON>
 //	fake:sleep <dur>    wait for the duration (the word after it), or until interrupted, then reply slept
 //	fake:slow           stream a dot every 50ms until interrupted
@@ -489,6 +492,24 @@ func (s *server) turn(t *thread, turnID string, p map[string]any, stop chan stru
 			Decision string `json:"decision"`
 		}
 		json.Unmarshal(r, &decision)
+		reply("approval=" + decision.Decision)
+	case "fake:patchapproval":
+		patch := map[string]any{"type": "fileChange", "id": newID(), "status": "inProgress", "changes": []any{
+			map[string]any{"path": "/w/index.html", "kind": map[string]any{"type": "update", "move_path": nil},
+				"diff": "@@ -2,3 +2,3 @@\n <body>\n-<p><b>old</b> text</p>\n+<p><b>new</b> text</p>\n </body>\n"},
+			map[string]any{"path": "/w/page.html", "kind": map[string]any{"type": "add"}, "diff": "<p class=\"x\">Tom & Jerry</p>\n"}}}
+		s.notify("item/started", map[string]any{"threadId": tid, "turnId": turnID, "item": patch, "startedAtMs": 0})
+		r := s.ask("item/fileChange/requestApproval", map[string]any{"threadId": tid, "turnId": turnID, "itemId": patch["id"],
+			"startedAtMs": 0, "reason": nil, "grantRoot": nil})
+		var decision struct {
+			Decision string `json:"decision"`
+		}
+		json.Unmarshal(r, &decision)
+		patch["status"] = "completed"
+		if decision.Decision != "accept" {
+			patch["status"] = "declined"
+		}
+		s.notify("item/completed", map[string]any{"threadId": tid, "turnId": turnID, "item": patch})
 		reply("approval=" + decision.Decision)
 	case "fake:ask":
 		r := s.ask("item/tool/requestUserInput", map[string]any{"threadId": tid, "turnId": turnID, "itemId": newID(), "questions": []any{}})
