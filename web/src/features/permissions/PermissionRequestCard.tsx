@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input'
 import { t } from '@/i18n'
 import { useRuntimeLookup } from '@/lib/runtime'
 import { cn } from '@/lib/utils'
+import { PermissionDetail } from './PermissionDetail'
 import { PermissionModeIcon } from './PermissionModePicker'
 
 type Request = Schemas['PermissionRequest']
@@ -87,7 +88,7 @@ export function PermissionRequestCard({ request, agentName }: { request: Request
       <div className="flex min-w-0 flex-col gap-2.5 px-4 py-2.5">
         <p className="text-[14px] leading-snug font-semibold [overflow-wrap:anywhere]">{request.title}</p>
         {request.detail && request.detail !== request.title && (
-          <pre className="max-h-60 min-w-0 overflow-auto rounded-input border border-code-border bg-code-bg px-3.5 py-2.5 font-mono text-[12.5px] leading-[1.55] whitespace-pre-wrap text-code-fg [overflow-wrap:anywhere]">{request.detail}</pre>
+          <PermissionDetail kind={request.kind} detail={request.detail} />
         )}
         {done ? (
           <p ref={outcome} tabIndex={-1} role="status" className={cn('inline-flex items-center gap-1.5 self-start rounded-full px-3 text-[13px] leading-7 font-semibold outline-none focus-visible:shadow-focus', done.state === 'approved' ? 'bg-tint-green text-green-text' : done.state === 'rejected' ? 'bg-tint-red text-red-text' : 'bg-surface-active text-ink-700')}>
