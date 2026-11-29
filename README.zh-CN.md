@@ -125,13 +125,7 @@ LOOP_NOW_WORK_ROOT=/var/lib/loop-now ./loop-server
 
 一个 Agent 可以跑在下面任何一个上，每条消息都能换，对话会跟着过去：
 
-<p>
-  <img src="web/src/assets/runtime-logos/claude.svg" height="28" alt="Claude Code">&nbsp;&nbsp;
-  <img src="web/src/assets/runtime-logos/openai.svg" height="28" alt="Codex">&nbsp;&nbsp;
-  <img src="web/src/assets/runtime-logos/antigravity.svg" height="28" alt="Antigravity">&nbsp;&nbsp;
-  <img src="web/src/assets/runtime-logos/grok.svg" height="28" alt="Grok">&nbsp;&nbsp;
-  <img src="web/src/assets/runtime-logos/pi.svg" height="28" alt="Pi">
-</p>
+<p><img src="docs/readme/runtimes-logos.png" width="640" alt="可以跑在 Claude Code、Codex、Antigravity、Grok 和 Pi 上"></p>
 
 | 跑在哪 | 怎么跑 |
 | --- | --- |
