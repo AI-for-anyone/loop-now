@@ -38,16 +38,7 @@ export interface NotificationLike {
   request?: {
     identifier?: string | null
     content?: NotificationContentLike | null
-    trigger?: {
-      type?: string
-      remoteMessage?: {
-        data?: Record<string, unknown> | null
-        notification?: {
-          title?: string | null
-          body?: string | null
-        } | null
-      } | null
-    } | null
+    trigger?: unknown
   } | null
 }
 
@@ -89,12 +80,27 @@ function readStringField(record: Record<string, unknown>, key: string): string |
   return trimmed || null
 }
 
+interface RemoteMessageLike {
+  data?: Record<string, unknown> | null
+  notification?: {
+    title?: string | null
+    body?: string | null
+  } | null
+}
+
+function extractRemoteMessage(trigger: unknown): RemoteMessageLike | null {
+  if (!trigger || typeof trigger !== 'object') return null
+  const remote = (trigger as { remoteMessage?: unknown }).remoteMessage
+  if (!remote || typeof remote !== 'object') return null
+  return remote as RemoteMessageLike
+}
+
 function extractRawData(notification: NotificationLike | null | undefined): Record<string, unknown> | null {
   const contentData = notification?.request?.content?.data
   if (contentData && typeof contentData === 'object' && !Array.isArray(contentData)) {
     return contentData
   }
-  const remoteData = notification?.request?.trigger?.remoteMessage?.data
+  const remoteData = extractRemoteMessage(notification?.request?.trigger)?.data
   if (remoteData && typeof remoteData === 'object' && !Array.isArray(remoteData)) {
     return remoteData
   }
@@ -131,7 +137,7 @@ export function parseHostEventNotification(
   const eventId = readStringField(data, 'eventId')
   const createdAt = readStringField(data, 'createdAt')
 
-  const remoteNotif = notification.request?.trigger?.remoteMessage?.notification
+  const remoteNotif = extractRemoteMessage(notification.request?.trigger)?.notification
   const title =
     (typeof notification.request?.content?.title === 'string' && notification.request.content.title.trim()) ||
     (typeof remoteNotif?.title === 'string' && remoteNotif.title.trim()) ||

@@ -1,27 +1,60 @@
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import {
+  ActivityIndicator,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  View,
+} from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { getAppVersion } from '../config/env'
 import { useI18n } from '../i18n'
+import {
+  defaultNotificationPreferences,
+  type NotificationPreferences,
+} from '../notifications/preferencesStore'
+import type { NotificationPermissionState } from '../notifications/pushManager'
+import { ALL_PUSH_EVENT_KINDS, type PushEventKind } from '../relay/types'
 import { useTheme } from '../theme/useTheme'
 
 export interface SettingsScreenProps {
   accountLabel: string
   signingOut: boolean
+  notificationsSupported?: boolean
+  notificationPermission?: NotificationPermissionState
+  notificationPrefs?: NotificationPreferences
+  notificationSyncing?: boolean
+  notificationError?: string | null
   onBack: () => void
   onOpenComputers: () => void
   onSignOut: () => void
+  onToggleNotifications?: (enabled: boolean) => void
+  onToggleNotificationKind?: (kind: PushEventKind, enabled: boolean) => void
+  onOpenSystemNotificationSettings?: () => void
 }
 
 export function SettingsScreen({
   accountLabel,
   signingOut,
+  notificationsSupported = Platform.OS === 'android',
+  notificationPermission = 'granted',
+  notificationPrefs = defaultNotificationPreferences(),
+  notificationSyncing = false,
+  notificationError = null,
   onBack,
   onOpenComputers,
   onSignOut,
+  onToggleNotifications,
+  onToggleNotificationKind,
+  onOpenSystemNotificationSettings,
 }: SettingsScreenProps) {
   const { colors, mode, radii } = useTheme()
   const { t } = useI18n()
   const appVersion = getAppVersion()
+  const masterOn = notificationsSupported && notificationPrefs.enabled
+  const permissionDenied = notificationsSupported && notificationPermission === 'denied'
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.surfaceCanvas }]}>
@@ -104,6 +137,148 @@ export function SettingsScreen({
                   {t.settings.signOut}
                 </Text>
               )}
+            </Pressable>
+          </View>
+        </View>
+
+        <View style={styles.section}>
+          <Text style={[styles.sectionLabel, { color: colors.ink500 }]}>
+            {t.settings.notificationsSection}
+          </Text>
+          <View
+            style={[
+              styles.card,
+              {
+                backgroundColor: colors.surfaceElevated,
+                borderColor: colors.hairlineStrong,
+                borderRadius: radii.card,
+              },
+            ]}
+          >
+            <View style={styles.switchRow}>
+              <View style={styles.switchTextBlock}>
+                <Text style={[styles.switchTitle, { color: colors.ink }]}>
+                  {t.settings.notificationsToggleLabel}
+                </Text>
+                <Text style={[styles.switchHint, { color: colors.ink500 }]}>
+                  {notificationsSupported
+                    ? t.settings.notificationsPrivacyNote
+                    : t.settings.notificationsUnsupported}
+                </Text>
+              </View>
+              <Switch
+                testID="settings-notifications-toggle"
+                accessibilityLabel={t.settings.notificationsToggleLabel}
+                value={masterOn}
+                disabled={!notificationsSupported || notificationSyncing || !onToggleNotifications}
+                onValueChange={(value) => onToggleNotifications?.(value)}
+                trackColor={{ false: colors.hairlineStrong, true: colors.blue }}
+                thumbColor={colors.surfaceElevated}
+              />
+            </View>
+
+            {permissionDenied && notificationPrefs.enabled && (
+              <View
+                testID="settings-notifications-denied-notice"
+                style={[
+                  styles.inlineNotice,
+                  {
+                    backgroundColor: colors.tintYellow,
+                    borderColor: colors.hairlineStrong,
+                    borderRadius: radii.ticket,
+                  },
+                ]}
+              >
+                <Text style={[styles.inlineNoticeText, { color: colors.ink700 }]}>
+                  {t.settings.notificationsPermissionDenied}
+                </Text>
+              </View>
+            )}
+
+            {notificationError && (
+              <View
+                testID="settings-notifications-error"
+                accessibilityRole="alert"
+                style={[
+                  styles.inlineNotice,
+                  {
+                    backgroundColor: colors.tintRed,
+                    borderColor: colors.red,
+                    borderRadius: radii.ticket,
+                  },
+                ]}
+              >
+                <Text style={[styles.inlineNoticeText, { color: colors.redText }]}>
+                  {notificationError}
+                </Text>
+              </View>
+            )}
+
+            {notificationsSupported && (
+              <>
+                <View style={[styles.divider, { backgroundColor: colors.hairline }]} />
+                <Text style={[styles.subGroupLabel, { color: colors.ink500 }]}>
+                  {t.settings.notificationsKindsLabel}
+                </Text>
+                <View style={styles.kindsList}>
+                  {ALL_PUSH_EVENT_KINDS.map((kind) => {
+                    const copy = t.settings.kinds[kind]
+                    const checked = notificationPrefs.kinds[kind] === true
+                    const kindDisabled =
+                      !masterOn || notificationSyncing || !onToggleNotificationKind
+                    return (
+                      <View
+                        key={kind}
+                        style={[styles.kindRow, !masterOn && styles.kindRowDisabled]}
+                      >
+                        <View style={styles.switchTextBlock}>
+                          <Text style={[styles.kindLabel, { color: colors.ink }]}>
+                            {copy.label}
+                          </Text>
+                          <Text style={[styles.switchHint, { color: colors.ink500 }]}>
+                            {copy.hint}
+                          </Text>
+                        </View>
+                        <Switch
+                          testID={`settings-kind-${kind}`}
+                          accessibilityLabel={copy.label}
+                          value={checked}
+                          disabled={kindDisabled}
+                          onValueChange={(value) => onToggleNotificationKind?.(kind, value)}
+                          trackColor={{ false: colors.hairlineStrong, true: colors.blue }}
+                          thumbColor={colors.surfaceElevated}
+                        />
+                      </View>
+                    )
+                  })}
+                </View>
+              </>
+            )}
+
+            <View style={[styles.divider, { backgroundColor: colors.hairline }]} />
+            <Pressable
+              testID="settings-android-notifications-link"
+              accessibilityRole="button"
+              onPress={() => onOpenSystemNotificationSettings?.()}
+              style={({ pressed }) => [
+                styles.systemSettingsRow,
+                {
+                  backgroundColor: pressed ? colors.surfaceHover : 'transparent',
+                  borderRadius: radii.ticket,
+                },
+              ]}
+            >
+              <View style={styles.linkTextBlock}>
+                <Text style={[styles.systemSettingsTitle, { color: colors.ink }]}>
+                  {Platform.OS === 'android'
+                    ? t.settings.androidSettingsLink
+                    : t.settings.systemSettingsLink}
+                </Text>
+                <Text style={[styles.switchHint, { color: colors.ink500 }]}>
+                  {t.settings.androidSettingsHint}
+                </Text>
+              </View>
+              <Text style={[styles.chevron, { color: colors.ink500 }]}>›</Text>
             </Pressable>
           </View>
         </View>
@@ -288,5 +463,66 @@ const styles = StyleSheet.create({
   chevron: {
     fontSize: 22,
     lineHeight: 24,
+  },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  switchTextBlock: {
+    flex: 1,
+    gap: 2,
+    minWidth: 0,
+  },
+  switchTitle: {
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  switchHint: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  subGroupLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  kindsList: {
+    gap: 12,
+  },
+  kindRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  kindRowDisabled: {
+    opacity: 0.48,
+  },
+  kindLabel: {
+    fontSize: 14.5,
+    fontWeight: '500',
+  },
+  inlineNotice: {
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  inlineNoticeText: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  systemSettingsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 4,
+    gap: 8,
+  },
+  systemSettingsTitle: {
+    fontSize: 14.5,
+    fontWeight: '600',
   },
 })

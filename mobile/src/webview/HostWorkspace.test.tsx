@@ -266,4 +266,71 @@ describe('HostWorkspace', () => {
     })
     expect(queryByTestId('webview-loading-bar')).toBeNull()
   })
+
+  it('deep-links an unpaired host through /v1/app/open, then lands on the target path after pairing authenticates, and navigates when already mounted', async () => {
+    const pairedStore = createPairedStore(createMemoryStorage())
+    const relay: Pick<RelayClient, 'openHost'> = {
+      openHost: jest.fn(async () => ({
+        redirectTo: 'https://studio.loop-now.app/pair#deep-code',
+      })),
+    }
+
+    const baseProps = {
+      visible: true,
+      userId: 'user_1',
+      hosts: [HOST_A],
+      openedHosts: [HOST_A],
+      activeHostId: HOST_A.id,
+      relay,
+      pairedStore,
+      relayOrigins: ['https://relay.loop-now.app', 'https://loop-now.app'],
+      deviceName: 'Pixel 9 · Loop Now app',
+      onSelectHost: jest.fn(),
+      onSelectHostById: jest.fn(),
+      onBackToComputers: jest.fn(),
+      onOpenSettings: jest.fn(),
+      onRefreshHosts: jest.fn(),
+    }
+
+    const { getByTestId, rerender } = await render(
+      <HostWorkspace
+        {...baseProps}
+        hostNavigations={{
+          [HOST_A.id]: { path: '/p/loop-now/agents/a1/chat#run-77', seq: 1 },
+        }}
+      />,
+    )
+
+    // Unpaired host goes through /pair first.
+    await waitFor(() =>
+      expect(getByTestId('mock-webview-https://studio.loop-now.app/pair#deep-code')).toBeTruthy(),
+    )
+    expect(relay.openHost).toHaveBeenCalledTimes(1)
+
+    // Once pairing authenticates, the WebView navigates directly to the deep-linked path.
+    const pairInstance = mockWebViewInstances[mockWebViewInstances.length - 1]
+    await act(async () => {
+      pairInstance?.props.onMessage?.({ nativeEvent: { data: '{"type":"authenticated"}' } })
+    })
+    await waitFor(() =>
+      expect(
+        getByTestId('mock-webview-https://studio.loop-now.app/p/loop-now/agents/a1/chat#run-77'),
+      ).toBeTruthy(),
+    )
+
+    // A later notification tap for the same already-mounted host navigates directly to the new path.
+    await rerender(
+      <HostWorkspace
+        {...baseProps}
+        hostNavigations={{
+          [HOST_A.id]: { path: '/p/loop-now/tasks/t9?record=n4', seq: 2 },
+        }}
+      />,
+    )
+    await waitFor(() =>
+      expect(
+        getByTestId('mock-webview-https://studio.loop-now.app/p/loop-now/tasks/t9?record=n4'),
+      ).toBeTruthy(),
+    )
+  })
 })

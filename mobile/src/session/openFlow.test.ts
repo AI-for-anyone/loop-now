@@ -170,4 +170,50 @@ describe('open and reuse-session flow', () => {
     })
     expect(outcome).toEqual({ ok: false, reason: 'relay_error', error: apiErr })
   })
+
+  it('opens a paired host directly at a sanitized deep-link path (including query and hash)', async () => {
+    const pairedStore = createPairedStore(createMemoryStorage())
+    await recordPairingConfirmed('user_1', ONLINE_HOST, pairedStore)
+    const openHost = jest.fn()
+
+    const withHash = await resolveOpenComputer({
+      userId: 'user_1',
+      host: ONLINE_HOST,
+      relay: { openHost },
+      pairedStore,
+      initialPath: '/p/loop-now/agents/a1/chat#run-42',
+    })
+    expect(withHash).toEqual({
+      ok: true,
+      mode: 'direct',
+      url: 'https://studio1234.loop-now.app/p/loop-now/agents/a1/chat#run-42',
+    })
+
+    const withQuery = await resolveOpenComputer({
+      userId: 'user_1',
+      host: ONLINE_HOST,
+      relay: { openHost },
+      pairedStore,
+      initialPath: '/p/loop-now/tasks/t1?record=n9',
+    })
+    expect(withQuery).toEqual({
+      ok: true,
+      mode: 'direct',
+      url: 'https://studio1234.loop-now.app/p/loop-now/tasks/t1?record=n9',
+    })
+
+    const badPath = await resolveOpenComputer({
+      userId: 'user_1',
+      host: ONLINE_HOST,
+      relay: { openHost },
+      pairedStore,
+      initialPath: '//evil.example/steal',
+    })
+    expect(badPath).toEqual({
+      ok: true,
+      mode: 'direct',
+      url: 'https://studio1234.loop-now.app/',
+    })
+    expect(openHost).not.toHaveBeenCalled()
+  })
 })

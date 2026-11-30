@@ -104,6 +104,38 @@ export const zhCN: Messages = {
     signedInLabel: '已登录账号',
     signOut: '退出登录',
     signingOut: '正在退出…',
+    notificationsSection: '通知',
+    notificationsToggleLabel: '推送通知',
+    notificationsPrivacyNote: '仅通过 Google 推送服务发送“谁找你、在哪里”，不发送对话内容。',
+    notificationsPermissionDenied: '系统通知权限已关闭，请前往系统设置开启以接收提醒。',
+    notificationsUnsupported: '推送通知目前仅支持 Android。',
+    notificationsSyncError: '无法同步通知设置到中转服务，请重试。',
+    notificationsKindsLabel: '接收这些提醒',
+    kinds: {
+      approval_requested: {
+        label: '需要批准',
+        hint: 'Agent 等待你批准操作时',
+      },
+      question_asked: {
+        label: '提问',
+        hint: 'Agent 或任务向你提问时',
+      },
+      task_finished: {
+        label: '任务完成',
+        hint: '任务完成时',
+      },
+      task_blocked: {
+        label: '任务卡住',
+        hint: '任务卡住等待你处理时',
+      },
+      reply_finished: {
+        label: '较长回复',
+        hint: 'Agent 完成超过 1 分钟的回复时',
+      },
+    },
+    androidSettingsLink: 'Android 通知设置',
+    androidSettingsHint: '管理通知分类、提示音与系统权限。',
+    systemSettingsLink: '系统通知设置',
     computersSection: '导航',
     computersLink: '你的电脑',
     computersHint: '查看这个账号下所有在线和离线的电脑。',
@@ -114,6 +146,35 @@ export const zhCN: Messages = {
     appearanceSystemDark: '跟随系统（深色）',
     languageLabel: '语言',
     languageSystem: '跟随系统（简体中文）',
+  },
+  notifications: {
+    channels: {
+      approvals: {
+        name: '需要批准',
+        description: 'Agent 等待你批准操作时提醒',
+      },
+      questions: {
+        name: '提问',
+        description: 'Agent 或任务向你提问时提醒',
+      },
+      tasks: {
+        name: '任务',
+        description: '任务完成或卡住时提醒',
+      },
+      replies: {
+        name: '回复',
+        description: 'Agent 完成较长回复时提醒',
+      },
+    },
+    promptTitle: '离开电脑也能及时知道',
+    promptReason: '允许通知，以便在 Agent 需要批准、向你提问或任务完成时及时提醒你。',
+    promptAllow: '允许通知',
+    promptNotNow: '暂不开启',
+    bannerOpen: '查看',
+    bannerDismiss: '关闭通知',
+    routeNotFound: '这台电脑已不在此账号下。',
+    routeOffline: (name: string) =>
+      `「${name}」当前离线。请确认电脑已开机并开启手机访问后再打开。`,
   },
   time: {
     justNow: '刚刚',
