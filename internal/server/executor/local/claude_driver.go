@@ -756,7 +756,8 @@ func (o claudeObserver) runID(inTurn bool) *uuid.UUID {
 
 func (o claudeObserver) Usage(u ccstream.Usage, inTurn bool) {
 	o.e.usage(o.p, executor.Usage{Kind: "assistant", Provider: agentruntime.ClaudeCodeProvider, Model: u.Model, ResponseModel: u.Model,
-		Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite, Reasoning: u.Reasoning}, inTurn)
+		Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite, Reasoning: u.Reasoning,
+		Calls: u.Calls, Context: u.Context}, inTurn)
 }
 
 // TaskStarted lists a task Claude Code moved to the background: a Bash command is labelled with the command, a

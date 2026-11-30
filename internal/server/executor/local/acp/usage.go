@@ -17,6 +17,9 @@ type Usage struct {
 	// Model is the model the agent says it used: the one model of Grok's modelUsage, else its _meta.modelId; empty
 	// when it says none.
 	Model string
+	// Calls is how many model calls the prompt made, when the agent says (Grok's modelCalls); nil when it does not
+	// (Antigravity 1.5.14 does not).
+	Calls *int64
 }
 
 // Observer receives the usage an agent reports for each prompt (during the prompt, before it ends). Calls must return
@@ -55,8 +58,8 @@ func (c *Client) observe(result json.RawMessage) {
 }
 
 // parseUsage reads the usage of a prompt's result field by field: from its usage (ACP names: cachedWriteTokens,
-// thoughtTokens), else from its _meta.usage (Grok's: cacheCreationTokens, reasoningTokens; either naming is read in
-// both). A field of the wrong type, or a negative or fractional count, is left out and the others are still used. There
+// thoughtTokens), else from its _meta.usage (Grok's: cacheCreationTokens, reasoningTokens, modelCalls; either naming is
+// read in both). A field of the wrong type, or a negative or fractional count, is left out and the others are still used. There
 // is no usage when neither has a count, or when every count is zero (that says nothing about what the prompt used).
 func parseUsage(result json.RawMessage) (Usage, bool) {
 	var r map[string]json.RawMessage
@@ -82,6 +85,9 @@ func parseUsage(result json.RawMessage) (Usage, bool) {
 	}
 	if v, ok := count(fields, "thoughtTokens", "reasoningTokens"); ok {
 		u.Thought = &v
+	}
+	if v, ok := count(fields, "modelCalls"); ok && v > 0 {
+		u.Calls = &v
 	}
 	if u.Input+u.Output+u.CacheRead+u.CacheWrite == 0 && (u.Total == nil || *u.Total == 0) {
 		return Usage{}, false

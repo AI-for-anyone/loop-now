@@ -86,7 +86,9 @@ type TaskEnd struct {
 	ID, Status, OutputFile, Summary string
 }
 
-// Usage is one model's usage in a turn.
+// Usage is one model's usage in a turn. Calls is how many model calls of the session itself used the model (a
+// sub-Agent's calls are counted in the tokens but are not the session's context), and Context the sum of the context
+// each of them was sent (input with cache reads and writes, as its assistant message says).
 type Usage struct {
 	Model      string
 	Input      int64
@@ -94,6 +96,8 @@ type Usage struct {
 	CacheRead  int64
 	CacheWrite int64
 	Reasoning  *int64
+	Calls      *int64
+	Context    *int64
 }
 
 // Init holds the fields of the process's system/init report that the platform cares about.
@@ -154,6 +158,10 @@ type Client struct {
 	stale      int
 	staleSeen  map[string]bool
 	turnOutput bool
+	// calls are the session's own model calls since the last result, by model (see callModel), and callIDs the ids of
+	// their messages; used by the reader goroutine only.
+	calls   map[string]*modelCalls
+	callIDs map[string]bool
 	init       *Init
 	last       ResultInfo
 	controls   map[string]chan bool // request_id of an interrupt control message -> whether it succeeded
@@ -203,7 +211,8 @@ func Start(cmd *exec.Cmd, o Options) (*Client, error) {
 		return nil, err
 	}
 	c := &Client{o: o, stdin: stdin, process: cmd.Process, pid: cmd.Process.Pid, stderr: ring, controls: map[string]chan bool{}, done: make(chan struct{}),
-		commands: map[string]string{}, tasks: map[string]bool{}, foreground: map[string]Task{}, ended: map[string]bool{}, staleSeen: map[string]bool{}}
+		commands: map[string]string{}, tasks: map[string]bool{}, foreground: map[string]Task{}, ended: map[string]bool{}, staleSeen: map[string]bool{},
+		calls: map[string]*modelCalls{}, callIDs: map[string]bool{}}
 	readerDone := make(chan struct{})
 	go func() {
 		defer close(readerDone)

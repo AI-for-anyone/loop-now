@@ -146,6 +146,22 @@ func TestClaudeRuntimeTurnSessionAndResume(t *testing.T) {
 	if len(usage) != 1 || usage[0].Provider != "claude-code" || usage[0].Model != "claude-sonnet-fake" || usage[0].Input != 10 || usage[0].Kind != "assistant" {
 		t.Fatalf("usage: %+v", usage)
 	}
+	// One record per model for the turn, with how many calls of the session it covers and their context.
+	if res, _ = h.exec(id, "fake:calls"); res.Text != "summed" {
+		t.Fatalf("a turn of several calls: %+v", res)
+	}
+	h.obs.mu.Lock()
+	byModel := map[string]executor.Usage{}
+	for _, u := range h.obs.usage[len(h.obs.usage)-2:] {
+		byModel[u.u.Model] = u.u
+	}
+	h.obs.mu.Unlock()
+	if u := byModel["claude-sonnet-fake[1m]"]; u.Input != 6 || u.Calls == nil || *u.Calls != 3 || u.Context == nil || *u.Context != 30706 {
+		t.Fatalf("the session's calls: %+v", byModel)
+	}
+	if u := byModel["claude-helper-fake"]; u.CacheRead != 50000 || u.Calls == nil || *u.Calls != 0 || u.Context == nil || *u.Context != 0 {
+		t.Fatalf("a sub-Agent's model covers none of the session's calls: %+v", byModel)
+	}
 	h.obs.mu.Lock()
 	startedRuntime := ""
 	for _, ev := range h.obs.events {
@@ -158,11 +174,11 @@ func TestClaudeRuntimeTurnSessionAndResume(t *testing.T) {
 		t.Fatalf("the process start event should record the runtime: %q", startedRuntime)
 	}
 	pid := h.claudePid(id)
-	if res, _ = h.exec(id, "fake:history"); res.Text != "history=1" || h.claudePid(id) != pid {
+	if res, _ = h.exec(id, "fake:history"); res.Text != "history=2" || h.claudePid(id) != pid {
 		t.Fatalf("reuse the same process: %+v", res)
 	}
 	h.src.update(id, func(s *agentconfig.Snapshot) { s.Prompt = "changed" })
-	if res, _ = h.exec(id, "fake:history"); res.Text != "history=2" || h.claudePid(id) == pid {
+	if res, _ = h.exec(id, "fake:history"); res.Text != "history=3" || h.claudePid(id) == pid {
 		t.Fatalf("restart and resume after a config change: %+v", res)
 	}
 	if args := h.launches()[1]; argValue(args, "--resume") != sid || hasFlag(args, "--session-id") {

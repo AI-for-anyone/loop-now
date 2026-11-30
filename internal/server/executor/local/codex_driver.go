@@ -528,7 +528,7 @@ func (o codexObserver) runID(inTurn bool) *uuid.UUID {
 func (o codexObserver) Usage(u codexapp.Usage, inTurn bool) {
 	reasoning := u.Reasoning
 	o.e.obs.Usage(o.p.agentID, o.runID(inTurn), executor.Usage{Kind: "assistant", Provider: agentruntime.CodexProvider, Model: o.model, ResponseModel: o.model,
-		Input: max(u.Input-u.CachedInput, 0), Output: u.Output, CacheRead: u.CachedInput, Reasoning: &reasoning})
+		Input: max(u.Input-u.CachedInput, 0), Output: u.Output, CacheRead: u.CachedInput, Reasoning: &reasoning}.WithCalls(1))
 }
 
 func (o codexObserver) RateLimit(info map[string]any, inTurn bool) {
