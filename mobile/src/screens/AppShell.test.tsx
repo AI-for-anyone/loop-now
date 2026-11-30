@@ -22,6 +22,8 @@ const mockUserState = {
 jest.mock('@clerk/expo', () => ({
   useAuth: () => mockAuthState,
   useUser: () => mockUserState,
+  useClerk: () => ({ client: null, setActive: jest.fn() }),
+  useSSO: () => ({ startSSOFlow: jest.fn() }),
   useSignIn: () => ({
     signIn: {
       status: 'needs_identifier',

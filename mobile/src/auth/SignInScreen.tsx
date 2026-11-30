@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Image,
   KeyboardAvoidingView,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -12,32 +13,38 @@ import {
   View,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { useSignIn, useSignUp } from '@clerk/expo'
+import * as WebBrowser from 'expo-web-browser'
+import { useClerk, useSignIn, useSignUp, useSSO } from '@clerk/expo'
 import { BrandWordmark } from '../components/BrandWordmark'
-import { useI18n, type Messages } from '../i18n'
+import { useI18n } from '../i18n'
 import { useTheme } from '../theme/useTheme'
+import {
+  completeStandaloneSsoCallback,
+  describeClerkError,
+  finalizeSsoFlowResult,
+  getSsoRedirectUrl,
+  type OAuthProviderStrategy,
+  type StandaloneClerkClientLike,
+} from './sso'
 
-interface ClerkLikeError {
-  code?: string
-  message?: string
-  longMessage?: string
-  errors?: Array<{ code?: string; message?: string; longMessage?: string }>
+// Complete any pending web-browser auth session when returning from OAuth.
+if (typeof WebBrowser.maybeCompleteAuthSession === 'function') {
+  WebBrowser.maybeCompleteAuthSession()
 }
 
-function describeClerkError(error: unknown, t: Messages): string {
-  if (!error) return t.signIn.genericError
-  const err = error as ClerkLikeError
-  const first = Array.isArray(err.errors) && err.errors.length > 0 ? err.errors[0] : err
-  const code = (first?.code ?? err.code ?? '').toLowerCase()
-  const message = first?.longMessage ?? first?.message ?? err.longMessage ?? err.message ?? ''
-  if (
-    code.includes('native_api') ||
-    message.toLowerCase().includes('native api') ||
-    message.toLowerCase().includes('native_api')
-  ) {
-    return t.signIn.nativeApiDisabled
-  }
-  return message.trim() || t.signIn.genericError
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const APP_ICON = require('../../assets/icon.png')
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const GOOGLE_LOGO = require('../../assets/google-logo.png')
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const GITHUB_LOGO_DARK_INK = require('../../assets/github-logo.png')
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const GITHUB_LOGO_LIGHT_INK = require('../../assets/github-logo-light.png')
+
+const handledInitialCallbackUrls = new Set<string>()
+
+export function resetHandledSsoInitialUrlsForTest(): void {
+  handledInitialCallbackUrls.clear()
 }
 
 export interface SignInScreenProps {
@@ -45,10 +52,12 @@ export interface SignInScreenProps {
 }
 
 export function SignInScreen({ sessionExpired = false }: SignInScreenProps) {
-  const { colors, radii } = useTheme()
+  const { colors, mode: themeMode, radii } = useTheme()
   const { t } = useI18n()
+  const clerk = useClerk()
   const { signIn, fetchStatus: signInStatus } = useSignIn()
   const { signUp, fetchStatus: signUpStatus } = useSignUp()
+  const { startSSOFlow } = useSSO()
 
   const [mode, setMode] = useState<'signIn' | 'signUp'>('signIn')
   const [step, setStep] = useState<'email' | 'code'>('email')
@@ -57,9 +66,65 @@ export function SignInScreen({ sessionExpired = false }: SignInScreenProps) {
   const [code, setCode] = useState('')
   const [errorText, setErrorText] = useState<string | null>(null)
   const [infoText, setInfoText] = useState<string | null>(null)
-  const [submitting, setSubmitting] = useState(false)
+  const [emailSubmitting, setEmailSubmitting] = useState(false)
+  const [activeOAuthStrategy, setActiveOAuthStrategy] = useState<OAuthProviderStrategy | null>(null)
 
-  const busy = submitting || signInStatus === 'fetching' || signUpStatus === 'fetching'
+  const ssoInFlightRef = useRef(false)
+  const mountedRef = useRef(true)
+
+  const emailBusy = emailSubmitting || signInStatus === 'fetching' || signUpStatus === 'fetching'
+  const busy = emailBusy || activeOAuthStrategy !== null
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
+  // Warm up Chrome Custom Tabs on Android to make OAuth handoff faster.
+  useEffect(() => {
+    if (Platform.OS !== 'android') return
+    void WebBrowser.warmUpAsync().catch(() => {})
+    return () => {
+      void WebBrowser.coolDownAsync().catch(() => {})
+    }
+  }, [])
+
+  const handleStandaloneCallbackUrl = useCallback(
+    async (rawUrl: string | null | undefined) => {
+      if (!rawUrl || ssoInFlightRef.current) return
+      const outcome = await completeStandaloneSsoCallback({
+        url: rawUrl,
+        clerk: clerk as unknown as StandaloneClerkClientLike,
+        t,
+      })
+      if (!mountedRef.current) return
+      if (outcome.status === 'error') {
+        setInfoText(null)
+        setErrorText(outcome.message)
+      }
+    },
+    [clerk, t],
+  )
+
+  // Handle direct or cold-launched loopnow://sso-callback intents outside an active WebBrowser session.
+  useEffect(() => {
+    void Linking.getInitialURL()
+      .then((initialUrl) => {
+        if (!initialUrl || handledInitialCallbackUrls.has(initialUrl)) return
+        handledInitialCallbackUrls.add(initialUrl)
+        return handleStandaloneCallbackUrl(initialUrl)
+      })
+      .catch(() => {})
+
+    const subscription = Linking.addEventListener('url', ({ url }) => {
+      void handleStandaloneCallbackUrl(url)
+    })
+    return () => {
+      subscription.remove()
+    }
+  }, [handleStandaloneCallbackUrl])
 
   const resetFlow = async (nextMode: 'signIn' | 'signUp') => {
     setErrorText(null)
@@ -76,6 +141,34 @@ export function SignInScreen({ sessionExpired = false }: SignInScreenProps) {
     }
   }
 
+  const handleOAuthSignIn = async (strategy: OAuthProviderStrategy) => {
+    if (busy) return
+    setErrorText(null)
+    setInfoText(null)
+    setActiveOAuthStrategy(strategy)
+    ssoInFlightRef.current = true
+    try {
+      const result = await startSSOFlow({
+        strategy,
+        redirectUrl: getSsoRedirectUrl(),
+      })
+      const outcome = await finalizeSsoFlowResult(result, t)
+      if (!mountedRef.current) return
+      if (outcome.status === 'error') {
+        setErrorText(outcome.message)
+      }
+    } catch (cause) {
+      if (mountedRef.current) {
+        setErrorText(describeClerkError(cause, t))
+      }
+    } finally {
+      ssoInFlightRef.current = false
+      if (mountedRef.current) {
+        setActiveOAuthStrategy(null)
+      }
+    }
+  }
+
   const handleSendCode = async () => {
     const trimmedEmail = email.trim()
     if (!trimmedEmail) {
@@ -84,7 +177,7 @@ export function SignInScreen({ sessionExpired = false }: SignInScreenProps) {
     }
     setErrorText(null)
     setInfoText(null)
-    setSubmitting(true)
+    setEmailSubmitting(true)
     try {
       if (mode === 'signIn') {
         const res = await signIn.emailCode.sendCode({ emailAddress: trimmedEmail })
@@ -111,7 +204,7 @@ export function SignInScreen({ sessionExpired = false }: SignInScreenProps) {
     } catch (cause) {
       setErrorText(describeClerkError(cause, t))
     } finally {
-      setSubmitting(false)
+      setEmailSubmitting(false)
     }
   }
 
@@ -123,7 +216,7 @@ export function SignInScreen({ sessionExpired = false }: SignInScreenProps) {
     }
     setErrorText(null)
     setInfoText(null)
-    setSubmitting(true)
+    setEmailSubmitting(true)
     try {
       if (mode === 'signIn') {
         const verifyRes = mfaStep
@@ -170,7 +263,7 @@ export function SignInScreen({ sessionExpired = false }: SignInScreenProps) {
     } catch (cause) {
       setErrorText(describeClerkError(cause, t))
     } finally {
-      setSubmitting(false)
+      setEmailSubmitting(false)
     }
   }
 
@@ -178,7 +271,7 @@ export function SignInScreen({ sessionExpired = false }: SignInScreenProps) {
     if (busy) return
     setErrorText(null)
     setInfoText(null)
-    setSubmitting(true)
+    setEmailSubmitting(true)
     try {
       const res =
         mode === 'signIn'
@@ -194,7 +287,7 @@ export function SignInScreen({ sessionExpired = false }: SignInScreenProps) {
     } catch (cause) {
       setErrorText(describeClerkError(cause, t))
     } finally {
-      setSubmitting(false)
+      setEmailSubmitting(false)
     }
   }
 
@@ -211,6 +304,8 @@ export function SignInScreen({ sessionExpired = false }: SignInScreenProps) {
         ? t.signIn.subtitle
         : t.signIn.createSubtitle
 
+  const githubLogo = themeMode === 'dark' ? GITHUB_LOGO_LIGHT_INK : GITHUB_LOGO_DARK_INK
+
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.surfaceCanvas }]}>
       <KeyboardAvoidingView
@@ -224,8 +319,7 @@ export function SignInScreen({ sessionExpired = false }: SignInScreenProps) {
         >
           <View style={styles.brandBlock}>
             <Image
-              // eslint-disable-next-line @typescript-eslint/no-require-imports
-              source={require('../../assets/icon.png')}
+              source={APP_ICON}
               style={[styles.icon, { borderColor: colors.hairline }]}
               accessibilityIgnoresInvertColors
             />
@@ -296,65 +390,153 @@ export function SignInScreen({ sessionExpired = false }: SignInScreenProps) {
             )}
 
             {step === 'email' ? (
-              <View style={styles.form}>
-                <Text style={[styles.label, { color: colors.ink700 }]}>{t.signIn.emailLabel}</Text>
-                <TextInput
-                  testID="signin-email-input"
-                  accessibilityLabel={t.signIn.emailLabel}
-                  value={email}
-                  onChangeText={(value) => {
-                    setEmail(value)
-                    if (errorText) setErrorText(null)
-                  }}
-                  placeholder={t.signIn.emailPlaceholder}
-                  placeholderTextColor={colors.inkFaint}
-                  keyboardType="email-address"
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  autoComplete="email"
-                  textContentType="emailAddress"
-                  returnKeyType="go"
-                  editable={!busy}
-                  onSubmitEditing={() => void handleSendCode()}
-                  style={[
-                    styles.input,
-                    {
-                      backgroundColor: colors.surfaceControl,
-                      borderColor: colors.hairlineStrong,
-                      borderRadius: radii.input,
-                      color: colors.ink,
-                    },
-                  ]}
-                />
+              <>
+                <View style={styles.oauthSection}>
+                  <Pressable
+                    testID="signin-oauth-google-button"
+                    accessibilityRole="button"
+                    accessibilityLabel={t.signIn.continueWithGoogle}
+                    disabled={busy}
+                    onPress={() => void handleOAuthSignIn('oauth_google')}
+                    style={({ pressed }) => [
+                      styles.oauthButton,
+                      {
+                        backgroundColor: pressed ? colors.surfaceHover : colors.surfaceControl,
+                        borderColor: colors.hairlineStrong,
+                        borderRadius: radii.ticket,
+                        opacity: busy ? 0.7 : 1,
+                      },
+                    ]}
+                  >
+                    {activeOAuthStrategy === 'oauth_google' ? (
+                      <View style={styles.buttonRow}>
+                        <ActivityIndicator size="small" color={colors.ink} />
+                        <Text style={[styles.oauthButtonText, { color: colors.ink }]}>
+                          {t.signIn.continuingWithGoogle}
+                        </Text>
+                      </View>
+                    ) : (
+                      <View style={styles.oauthButtonRow}>
+                        <Image
+                          source={GOOGLE_LOGO}
+                          style={styles.oauthLogo}
+                          resizeMode="contain"
+                          accessibilityIgnoresInvertColors
+                        />
+                        <Text style={[styles.oauthButtonText, { color: colors.ink }]}>
+                          {t.signIn.continueWithGoogle}
+                        </Text>
+                      </View>
+                    )}
+                  </Pressable>
 
-                <Pressable
-                  testID="signin-continue-button"
-                  accessibilityRole="button"
-                  disabled={busy}
-                  onPress={() => void handleSendCode()}
-                  style={({ pressed }) => [
-                    styles.primaryButton,
-                    {
-                      backgroundColor: pressed ? colors.ctaPressed : colors.ctaBg,
-                      borderRadius: radii.ticket,
-                      opacity: busy ? 0.7 : 1,
-                    },
-                  ]}
-                >
-                  {busy ? (
-                    <View style={styles.buttonRow}>
-                      <ActivityIndicator size="small" color={colors.ctaFg} />
+                  <Pressable
+                    testID="signin-oauth-github-button"
+                    accessibilityRole="button"
+                    accessibilityLabel={t.signIn.continueWithGitHub}
+                    disabled={busy}
+                    onPress={() => void handleOAuthSignIn('oauth_github')}
+                    style={({ pressed }) => [
+                      styles.oauthButton,
+                      {
+                        backgroundColor: pressed ? colors.surfaceHover : colors.surfaceControl,
+                        borderColor: colors.hairlineStrong,
+                        borderRadius: radii.ticket,
+                        opacity: busy ? 0.7 : 1,
+                      },
+                    ]}
+                  >
+                    {activeOAuthStrategy === 'oauth_github' ? (
+                      <View style={styles.buttonRow}>
+                        <ActivityIndicator size="small" color={colors.ink} />
+                        <Text style={[styles.oauthButtonText, { color: colors.ink }]}>
+                          {t.signIn.continuingWithGitHub}
+                        </Text>
+                      </View>
+                    ) : (
+                      <View style={styles.oauthButtonRow}>
+                        <Image
+                          source={githubLogo}
+                          style={styles.oauthLogo}
+                          resizeMode="contain"
+                          accessibilityIgnoresInvertColors
+                        />
+                        <Text style={[styles.oauthButtonText, { color: colors.ink }]}>
+                          {t.signIn.continueWithGitHub}
+                        </Text>
+                      </View>
+                    )}
+                  </Pressable>
+                </View>
+
+                <View testID="signin-oauth-divider" style={styles.dividerRow}>
+                  <View style={[styles.dividerLine, { backgroundColor: colors.hairlineStrong }]} />
+                  <Text style={[styles.dividerText, { color: colors.ink500 }]}>
+                    {t.signIn.orDivider}
+                  </Text>
+                  <View style={[styles.dividerLine, { backgroundColor: colors.hairlineStrong }]} />
+                </View>
+
+                <View style={styles.emailForm}>
+                  <Text style={[styles.label, { color: colors.ink700 }]}>{t.signIn.emailLabel}</Text>
+                  <TextInput
+                    testID="signin-email-input"
+                    accessibilityLabel={t.signIn.emailLabel}
+                    value={email}
+                    onChangeText={(value) => {
+                      setEmail(value)
+                      if (errorText) setErrorText(null)
+                    }}
+                    placeholder={t.signIn.emailPlaceholder}
+                    placeholderTextColor={colors.inkFaint}
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    autoComplete="email"
+                    textContentType="emailAddress"
+                    returnKeyType="go"
+                    editable={!busy}
+                    onSubmitEditing={() => void handleSendCode()}
+                    style={[
+                      styles.input,
+                      {
+                        backgroundColor: colors.surfaceControl,
+                        borderColor: colors.hairlineStrong,
+                        borderRadius: radii.input,
+                        color: colors.ink,
+                      },
+                    ]}
+                  />
+
+                  <Pressable
+                    testID="signin-continue-button"
+                    accessibilityRole="button"
+                    disabled={busy}
+                    onPress={() => void handleSendCode()}
+                    style={({ pressed }) => [
+                      styles.primaryButton,
+                      {
+                        backgroundColor: pressed ? colors.ctaPressed : colors.ctaBg,
+                        borderRadius: radii.ticket,
+                        opacity: busy ? 0.7 : 1,
+                      },
+                    ]}
+                  >
+                    {emailBusy ? (
+                      <View style={styles.buttonRow}>
+                        <ActivityIndicator size="small" color={colors.ctaFg} />
+                        <Text style={[styles.primaryButtonText, { color: colors.ctaFg }]}>
+                          {t.signIn.sendingCode}
+                        </Text>
+                      </View>
+                    ) : (
                       <Text style={[styles.primaryButtonText, { color: colors.ctaFg }]}>
-                        {t.signIn.sendingCode}
+                        {t.signIn.continueButton}
                       </Text>
-                    </View>
-                  ) : (
-                    <Text style={[styles.primaryButtonText, { color: colors.ctaFg }]}>
-                      {t.signIn.continueButton}
-                    </Text>
-                  )}
-                </Pressable>
-              </View>
+                    )}
+                  </Pressable>
+                </View>
+              </>
             ) : (
               <View style={styles.form}>
                 <Text style={[styles.label, { color: colors.ink700 }]}>{t.signIn.codeLabel}</Text>
@@ -401,7 +583,7 @@ export function SignInScreen({ sessionExpired = false }: SignInScreenProps) {
                     },
                   ]}
                 >
-                  {busy ? (
+                  {emailBusy ? (
                     <View style={styles.buttonRow}>
                       <ActivityIndicator size="small" color={colors.ctaFg} />
                       <Text style={[styles.primaryButtonText, { color: colors.ctaFg }]}>
@@ -514,6 +696,49 @@ const styles = StyleSheet.create({
   bannerText: {
     fontSize: 13.5,
     lineHeight: 19,
+  },
+  oauthSection: {
+    marginTop: 18,
+    gap: 10,
+  },
+  oauthButton: {
+    height: 46,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+  },
+  oauthButtonRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+  },
+  oauthLogo: {
+    width: 18,
+    height: 18,
+  },
+  oauthButtonText: {
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  dividerRow: {
+    marginTop: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  dividerLine: {
+    flex: 1,
+    height: StyleSheet.hairlineWidth,
+  },
+  dividerText: {
+    fontSize: 12.5,
+    fontWeight: '500',
+  },
+  emailForm: {
+    marginTop: 14,
+    gap: 10,
   },
   form: {
     marginTop: 18,
