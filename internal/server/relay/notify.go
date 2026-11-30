@@ -9,37 +9,23 @@ const (
 	KindReplyFinished     = "reply_finished"
 )
 
-// NotificationSettings mirrors the NotificationSettings schema: the switch "Notify my phones" and which kinds of events
-// it sends.
+// NotificationSettings mirrors the NotificationSettings schema: the switch "Notify my phones". While it is on, this
+// computer sends every kind of event; each phone chooses at the relay which kinds it shows.
 type NotificationSettings struct {
-	Enabled           bool `json:"enabled"`
-	ApprovalRequested bool `json:"approvalRequested"`
-	QuestionAsked     bool `json:"questionAsked"`
-	TaskFinished      bool `json:"taskFinished"`
-	TaskBlocked       bool `json:"taskBlocked"`
-	ReplyFinished     bool `json:"replyFinished"`
+	Enabled bool `json:"enabled"`
 }
 
-// DefaultNotify is what a computer sends until the person chooses: everything that needs them or ends a task, but not
-// every finished reply.
-var DefaultNotify = NotificationSettings{Enabled: true, ApprovalRequested: true, QuestionAsked: true, TaskFinished: true, TaskBlocked: true}
+// DefaultNotify is the setting until the person chooses: on (nothing is sent before signing in anyway).
+var DefaultNotify = NotificationSettings{Enabled: true}
 
-// Allows reports whether the switch is on and kind is chosen.
+// Allows reports whether an event of kind is sent: the switch is on and the contract knows the kind.
 func (s NotificationSettings) Allows(kind string) bool {
 	if !s.Enabled {
 		return false
 	}
 	switch kind {
-	case KindApprovalRequested:
-		return s.ApprovalRequested
-	case KindQuestionAsked:
-		return s.QuestionAsked
-	case KindTaskFinished:
-		return s.TaskFinished
-	case KindTaskBlocked:
-		return s.TaskBlocked
-	case KindReplyFinished:
-		return s.ReplyFinished
+	case KindApprovalRequested, KindQuestionAsked, KindTaskFinished, KindTaskBlocked, KindReplyFinished:
+		return true
 	}
 	return false
 }

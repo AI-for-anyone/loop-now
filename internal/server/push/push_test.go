@@ -137,25 +137,20 @@ func TestNothingIsSentWhenOffOrSignedOut(t *testing.T) {
 	e.n.Notify(approval("signed out"))
 	e.signIn()
 	// The switch off.
-	if err := e.acc.SetNotify(relay.NotificationSettings{ApprovalRequested: true, QuestionAsked: true}); err != nil {
+	if err := e.acc.SetNotify(relay.NotificationSettings{}); err != nil {
 		t.Fatal(err)
 	}
 	e.n.Notify(approval("switch off"))
-	// The kind off.
-	if err := e.acc.SetNotify(relay.NotificationSettings{Enabled: true, QuestionAsked: true}); err != nil {
-		t.Fatal(err)
-	}
-	e.n.Notify(approval("kind off"))
-	// Finished replies are off by default.
+	e.n.Notify(push.Event{Kind: relay.KindReplyFinished, AgentName: "server", Title: "switch off", Path: "/platform/agents/a/chat"})
+	// On (the default): every kind goes, finished replies too; the phones choose theirs at the relay.
 	if err := e.acc.SetNotify(relay.DefaultNotify); err != nil {
 		t.Fatal(err)
 	}
-	e.n.Notify(push.Event{Kind: relay.KindReplyFinished, AgentName: "server", Title: "default off", Path: "/platform/agents/a/chat"})
-	// The one that goes: events are sent in order, so once it arrived the others would have.
-	e.n.Notify(push.Event{Kind: relay.KindQuestionAsked, AgentName: "server", Title: "sent", Path: "/platform/agents/a/chat"})
-	got := e.waitEvents(1)
+	e.n.Notify(push.Event{Kind: relay.KindReplyFinished, AgentName: "server", Title: "reply", Path: "/platform/agents/a/chat"})
+	e.n.Notify(push.Event{Kind: relay.KindQuestionAsked, AgentName: "server", Title: "question", Path: "/platform/agents/a/chat"})
+	got := e.waitEvents(2)
 	time.Sleep(50 * time.Millisecond)
-	if calls := e.fake.EventCalls(); len(calls) != 1 || got[0].Body["title"] != "sent" {
+	if calls := e.fake.EventCalls(); len(calls) != 2 || got[0].Body["title"] != "reply" || got[1].Body["title"] != "question" {
 		t.Fatalf("calls: %+v", calls)
 	}
 }

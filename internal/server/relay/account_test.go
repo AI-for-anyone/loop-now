@@ -483,14 +483,13 @@ func TestComputerNameOnThisMachine(t *testing.T) {
 
 func TestNotificationSettingsDefaultAndAreKept(t *testing.T) {
 	e := newAccount(t)
-	want := relay.NotificationSettings{Enabled: true, ApprovalRequested: true, QuestionAsked: true, TaskFinished: true, TaskBlocked: true}
-	if got := e.acc.Notify(); got != want {
+	if got := e.acc.Notify(); got != (relay.NotificationSettings{Enabled: true}) {
 		t.Fatalf("fresh computer: %+v", got)
 	}
 	if strings.Contains(string(mustRead(t, e.acc.Path)), "notify") {
 		t.Fatal("the defaults were written to the file; a later change of the defaults would not reach this computer")
 	}
-	changed := relay.NotificationSettings{Enabled: true, QuestionAsked: true, ReplyFinished: true}
+	changed := relay.NotificationSettings{}
 	if err := e.acc.SetNotify(changed); err != nil {
 		t.Fatal(err)
 	}
@@ -509,25 +508,26 @@ func TestNotificationSettingsDefaultAndAreKept(t *testing.T) {
 	if err := other.Load(); err != nil || other.Notify() != changed {
 		t.Fatalf("another relay: %+v %v", other.Notify(), err)
 	}
-	off := relay.NotificationSettings{}
-	if err := e.acc.SetNotify(off); err != nil || e.acc.Notify() != off {
-		t.Fatalf("all off: %+v %v", e.acc.Notify(), err)
+	on := relay.NotificationSettings{Enabled: true}
+	if err := e.acc.SetNotify(on); err != nil || e.acc.Notify() != on {
+		t.Fatalf("on again: %+v %v", e.acc.Notify(), err)
 	}
 }
 
-func TestNotificationSettingsAllowKinds(t *testing.T) {
-	s := relay.NotificationSettings{Enabled: true, ApprovalRequested: true, TaskBlocked: true}
+// TestNotificationSettingsAllowEveryKindWhenOn: the phones choose their kinds (at the relay); this computer sends every
+// kind the contract knows while the switch is on.
+func TestNotificationSettingsAllowEveryKindWhenOn(t *testing.T) {
+	on, off := relay.NotificationSettings{Enabled: true}, relay.NotificationSettings{}
 	for kind, want := range map[string]bool{
-		relay.KindApprovalRequested: true, relay.KindQuestionAsked: false, relay.KindTaskFinished: false,
-		relay.KindTaskBlocked: true, relay.KindReplyFinished: false, "something_else": false,
+		relay.KindApprovalRequested: true, relay.KindQuestionAsked: true, relay.KindTaskFinished: true,
+		relay.KindTaskBlocked: true, relay.KindReplyFinished: true, "something_else": false,
 	} {
-		if got := s.Allows(kind); got != want {
-			t.Errorf("%s: %v", kind, got)
+		if got := on.Allows(kind); got != want {
+			t.Errorf("on, %s: %v", kind, got)
 		}
-	}
-	s.Enabled = false
-	if s.Allows(relay.KindApprovalRequested) {
-		t.Error("the switch is off but a kind is allowed")
+		if off.Allows(kind) {
+			t.Errorf("off, %s: allowed", kind)
+		}
 	}
 }
 

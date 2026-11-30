@@ -58,7 +58,7 @@ type File struct {
 	TunnelEnabled bool `json:"tunnelEnabled"`
 	// Name is the name the person gave this computer; empty means the default (HostName).
 	Name string `json:"name,omitempty"`
-	// Notify is the person's choice of what this computer sends to their phones; nil means DefaultNotify.
+	// Notify is the person's switch "Notify my phones"; nil means DefaultNotify.
 	Notify *NotificationSettings `json:"notify,omitempty"`
 }
 

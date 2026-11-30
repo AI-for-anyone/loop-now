@@ -1205,27 +1205,26 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Read what this computer tells the Loop Now account's phones
+         * Read whether this computer tells the Loop Now account's phones what needs the person
          * @description "Notify my phones": while this computer is signed in to a Loop Now account (GET /relay-account) and enabled is
          *     on, it tells the relay when something needs the person, and the relay sends a push notification to the phones
-         *     signed in to the same account (through Google's push service for Android). Each kind has its own switch:
-         *     approvalRequested (an Agent or task step waits for an approval), questionAsked (an Agent or task step asks the
-         *     person a question), taskFinished (a task completed; not a cancelled one), taskBlocked (a task blocked and waits
-         *     for the person), replyFinished (an Agent's reply to the person's own message ended, after at least a minute;
-         *     not when it was stopped). An event carries only the Agent's and the project's name, a short label (the kind of
-         *     action waiting for approval, such as "Run a command"; a task's title) and the console route that opens the
+         *     signed in to the same account (through Google's push service for Android). It tells the relay every kind:
+         *     approvals waiting (an Agent or task step), questions to the person (an Agent or task step), tasks that
+         *     completed (not cancelled ones) or blocked, and the end of an Agent's reply to the person's own message after at
+         *     least a minute (not when it was stopped). Each phone chooses in the Loop Now app which kinds it shows; the
+         *     relay sends it only those. An event carries only the Agent's and the project's name, a short label (the kind
+         *     of action waiting for approval, such as "Run a command"; a task's title) and the console route that opens the
          *     place (the Agent's conversation, or the task with its step); never the text of a question or message, a
          *     command, a file name, file contents or tool output. Sending is best effort: when the relay cannot be reached
-         *     the event is tried a few times, then dropped. Until the person chooses, everything is on except
-         *     replyFinished; the choice is kept in the data folder with the relay file and stays across sign-outs. Also at
-         *     the remote door with a device session.
+         *     the event is tried a few times, then dropped. On until the person turns it off; the switch is kept in the data
+         *     folder with the relay file and stays across sign-outs. Also at the remote door with a device session.
          */
         get: operations["getNotificationSettings"];
         /**
-         * Choose what this computer tells the Loop Now account's phones
-         * @description Saved at once and used for the next event; events already waiting for the relay are dropped when their kind is
-         *     now off. It can be set while signed out (nothing is sent until this computer signs in).
-         *     Errors: 422 when a field is missing; 409 relay_signed_out when this server cannot keep it (its relay file in
+         * Turn "Notify my phones" on or off
+         * @description Saved at once and used for the next event; turning it off also drops the events still waiting for the relay.
+         *     It can be set while signed out (nothing is sent until this computer signs in).
+         *     Errors: 422 when enabled is missing; 409 relay_signed_out when this server cannot keep it (its relay file in
          *     the data folder could not be read at start-up).
          */
         put: operations["putNotificationSettings"];
@@ -5089,18 +5088,8 @@ export interface components {
             custom: boolean;
         };
         NotificationSettings: {
-            /** @description The switch "Notify my phones"; off sends nothing */
+            /** @description The switch "Notify my phones"; off sends nothing. The kinds are chosen on each phone. */
             enabled: boolean;
-            /** @description An Agent or task step waits for the person's approval */
-            approvalRequested: boolean;
-            /** @description An Agent or task step asks the person a question */
-            questionAsked: boolean;
-            /** @description A task completed (not a cancelled one) */
-            taskFinished: boolean;
-            /** @description A task blocked and waits for the person */
-            taskBlocked: boolean;
-            /** @description An Agent's reply to the person's own message ended after at least a minute, unless stopped (off until chosen) */
-            replyFinished: boolean;
         };
         ComputerPatch: {
             /** @description The new name; null or blank goes back to defaultName */

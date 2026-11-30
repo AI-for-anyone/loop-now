@@ -154,33 +154,21 @@ func (s *Server) getNotificationSettings(w http.ResponseWriter, r *http.Request)
 
 func (s *Server) putNotificationSettings(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Enabled           *bool `json:"enabled"`
-		ApprovalRequested *bool `json:"approvalRequested"`
-		QuestionAsked     *bool `json:"questionAsked"`
-		TaskFinished      *bool `json:"taskFinished"`
-		TaskBlocked       *bool `json:"taskBlocked"`
-		ReplyFinished     *bool `json:"replyFinished"`
+		Enabled *bool `json:"enabled"`
 	}
 	if err := readJSON(w, r, jsonLimit, &in); err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	for _, f := range []struct {
-		name string
-		v    *bool
-	}{{"enabled", in.Enabled}, {"approvalRequested", in.ApprovalRequested}, {"questionAsked", in.QuestionAsked},
-		{"taskFinished", in.TaskFinished}, {"taskBlocked", in.TaskBlocked}, {"replyFinished", in.ReplyFinished}} {
-		if f.v == nil {
-			s.fail(w, r, apperr.Invalid(f.name, "Required: true or false."))
-			return
-		}
+	if in.Enabled == nil {
+		s.fail(w, r, apperr.Invalid("enabled", "Required: true or false."))
+		return
 	}
 	if s.Relay == nil {
 		s.fail(w, r, apperr.Conflict(apperr.CodeRelaySignedOut, "This server cannot keep notification settings: its relay file could not be read."))
 		return
 	}
-	out, err := s.Relay.SetNotificationSettings(relay.NotificationSettings{Enabled: *in.Enabled, ApprovalRequested: *in.ApprovalRequested,
-		QuestionAsked: *in.QuestionAsked, TaskFinished: *in.TaskFinished, TaskBlocked: *in.TaskBlocked, ReplyFinished: *in.ReplyFinished})
+	out, err := s.Relay.SetNotificationSettings(relay.NotificationSettings{Enabled: *in.Enabled})
 	if err != nil {
 		s.fail(w, r, err)
 		return

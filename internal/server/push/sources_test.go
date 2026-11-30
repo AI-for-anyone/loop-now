@@ -68,8 +68,7 @@ func sourcesEnv(t *testing.T) (*env, *push.Sources, *lookup) {
 		tasks: map[uuid.UUID]taskmodel.Record{taskID: {View: taskmodel.Detail{Task: taskmodel.Summary{ID: taskID, ProjectID: projectID,
 			Title: "Push notifications", Status: "running"}}}},
 	}
-	if err := e.acc.SetNotify(relay.NotificationSettings{Enabled: true, ApprovalRequested: true, QuestionAsked: true, TaskFinished: true,
-		TaskBlocked: true, ReplyFinished: true}); err != nil {
+	if err := e.acc.SetNotify(relay.NotificationSettings{Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
 	return e, &push.Sources{N: e.n, St: l, LongReply: time.Minute}, l
@@ -207,10 +206,10 @@ func TestLongRepliesToThePersonsOwnMessage(t *testing.T) {
 
 func TestNothingIsBuiltWhenNotWanted(t *testing.T) {
 	e, s, l := sourcesEnv(t)
-	if err := e.acc.SetNotify(relay.NotificationSettings{Enabled: true, TaskFinished: true}); err != nil {
+	if err := e.acc.SetNotify(relay.NotificationSettings{}); err != nil {
 		t.Fatal(err)
 	}
-	// Kinds that are off never reach the lookup.
+	// With the switch off nothing reaches the lookup.
 	l.agents = nil
 	s.PermissionRequested(store.PermissionRequest{AgentID: agentID, RunID: &[]uuid.UUID{runID}[0], State: "pending"})
 	s.InboxCreated(question(store.PartyView{Party: store.AgentParty(agentID), Name: "loop-now-server"}))

@@ -14,8 +14,7 @@ import (
 func pushEnv(t *testing.T) *relayEnv {
 	t.Helper()
 	e := newRelayEnv(t, true)
-	if err := e.acc.SetNotify(relay.NotificationSettings{Enabled: true, ApprovalRequested: true, QuestionAsked: true, TaskFinished: true,
-		TaskBlocked: true, ReplyFinished: true}); err != nil {
+	if err := e.acc.SetNotify(relay.NotificationSettings{Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
 	n := &push.Notifier{Account: e.acc, Client: e.acc.Client, Pauses: []time.Duration{}}
