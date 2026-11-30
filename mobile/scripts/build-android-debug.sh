@@ -28,7 +28,8 @@ cd "$MOBILE_DIR"
 "$SCRIPT_DIR/with-clerk-env.sh" npx expo prebuild --platform android --clean --no-install
 
 cd "$MOBILE_DIR/android"
-"$SCRIPT_DIR/with-clerk-env.sh" ./gradlew assembleDebug
+ARCHS="${ANDROID_ARCHS:-arm64-v8a}"
+"$SCRIPT_DIR/with-clerk-env.sh" ./gradlew assembleDebug "-PreactNativeArchitectures=$ARCHS"
 
 APK_PATH="$MOBILE_DIR/android/app/build/outputs/apk/debug/app-debug.apk"
 if [[ ! -f "$APK_PATH" ]]; then

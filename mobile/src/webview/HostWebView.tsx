@@ -6,7 +6,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
 import {
   WebView,
   type WebViewMessageEvent,
@@ -115,6 +115,7 @@ export const HostWebView = forwardRef<HostWebViewHandle, HostWebViewProps>(funct
   const [webLoading, setWebLoading] = useState(true)
   const [externalError, setExternalError] = useState<string | null>(null)
   const phaseModeRef = useRef<'direct' | 'pair' | null>(null)
+  const needsAndroidCookieFlushRef = useRef(false)
 
   const hostLabel = host.name?.trim() || host.hostname
 
@@ -142,6 +143,7 @@ export const HostWebView = forwardRef<HostWebViewHandle, HostWebViewProps>(funct
         if (outcome.ok) {
           loadCounterRef.current += 1
           phaseModeRef.current = outcome.mode
+          needsAndroidCookieFlushRef.current = outcome.mode === 'pair'
           setPhase({
             kind: 'ready',
             uri: outcome.url,
@@ -305,6 +307,22 @@ export const HostWebView = forwardRef<HostWebViewHandle, HostWebViewProps>(funct
     [handleUrlDecision],
   )
 
+  const confirmPairedSession = useCallback(
+    (allowCookieFlush: boolean) => {
+      retriedRepairRef.current = false
+      phaseModeRef.current = 'direct'
+      void recordPairingConfirmed(userId, latestHostRef.current, pairedStore)
+      // On Android, react-native-webview calls CookieManager.flush() in onPageFinished.
+      // PairPage redeems the pairing code via fetch() and routes client-side to "/", so reload once
+      // after pairing is authenticated to ensure the HttpOnly device-session cookie is flushed to disk.
+      if (allowCookieFlush && Platform.OS === 'android' && needsAndroidCookieFlushRef.current) {
+        needsAndroidCookieFlushRef.current = false
+        webViewRef.current?.reload()
+      }
+    },
+    [pairedStore, userId],
+  )
+
   const handleNavigationChange = useCallback(
     (navState: WebViewNavigation) => {
       canGoBackRef.current = Boolean(navState.canGoBack)
@@ -315,15 +333,13 @@ export const HostWebView = forwardRef<HostWebViewHandle, HostWebViewProps>(funct
           parsed.protocol === 'https:' &&
           parsed.hostname.toLowerCase() === host.hostname.toLowerCase()
         if (sameHost && parsed.pathname !== '/pair' && !navState.loading && phaseModeRef.current === 'pair') {
-          retriedRepairRef.current = false
-          phaseModeRef.current = 'direct'
-          void recordPairingConfirmed(userId, latestHostRef.current, pairedStore)
+          confirmPairedSession(false)
         }
       } catch {
         // Ignore non-URL navigation states.
       }
     },
-    [host, pairedStore, userId],
+    [confirmPairedSession, host.hostname],
   )
 
   const handleBridgeMessage = useCallback(
@@ -331,13 +347,12 @@ export const HostWebView = forwardRef<HostWebViewHandle, HostWebViewProps>(funct
       const msg = parseWebViewBridgeMessage(event.nativeEvent.data)
       if (!msg) return
       if (msg.type === 'authenticated') {
-        retriedRepairRef.current = false
-        void recordPairingConfirmed(userId, host, pairedStore)
+        confirmPairedSession(true)
       } else if (msg.type === 'unauthenticated') {
         void triggerRepair()
       }
     },
-    [host, pairedStore, triggerRepair, userId],
+    [confirmPairedSession, triggerRepair],
   )
 
   if (phase.kind === 'opening') {

@@ -6,8 +6,10 @@ set -euo pipefail
 CLERK_ENV_FILE="${LOOP_NOW_CLERK_ENV:-$HOME/.config/loop-now/clerk.env}"
 
 if [[ -z "${EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY:-}" && -f "$CLERK_ENV_FILE" ]]; then
-  while IFS='=' read -r raw_key raw_val; do
+  while IFS='=' read -r raw_key raw_val || [[ -n "$raw_key" ]]; do
     key="${raw_key#"${raw_key%%[![:space:]]*}"}"
+    key="${key#export }"
+    key="${key#"${key%%[![:space:]]*}"}"
     key="${key%"${key##*[![:space:]]}"}"
     [[ -z "$key" || "$key" == \#* ]] && continue
     if [[ "$key" == "CLERK_PUBLISHABLE_KEY" || "$key" == "EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY" ]]; then

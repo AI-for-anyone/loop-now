@@ -1,5 +1,5 @@
 import { createRef } from 'react'
-import { Linking } from 'react-native'
+import { Linking, Platform } from 'react-native'
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native'
 import type { RelayClient } from '../relay/client'
 import type { RelayHost } from '../relay/types'
@@ -136,5 +136,59 @@ describe('HostWorkspace', () => {
     await fireEvent.press(getByTestId('computer-switcher-button'))
     await fireEvent.press(getByTestId('switcher-host-host-b'))
     expect(getByTestId('switcher-offline-hint')).toBeTruthy()
+  })
+
+  it('reloads once on Android after pairing authenticates so WebView flushes the session cookie', async () => {
+    const originalOs = Platform.OS
+    Object.defineProperty(Platform, 'OS', { value: 'android', configurable: true })
+    try {
+      const pairedStore = createPairedStore(createMemoryStorage())
+      const relay: RelayClient = {
+        baseUrl: 'https://relay.loop-now.app',
+        listHosts: jest.fn(async () => [HOST_A]),
+        openHost: jest.fn(async () => ({
+          redirectTo: 'https://studio.loop-now.app/pair#one-time',
+        })),
+      }
+
+      const { getByTestId } = await render(
+        <HostWorkspace
+          visible
+          userId="user_1"
+          hosts={[HOST_A]}
+          openedHosts={[HOST_A]}
+          activeHostId={HOST_A.id}
+          relay={relay}
+          pairedStore={pairedStore}
+          relayOrigins={['https://relay.loop-now.app', 'https://loop-now.app']}
+          deviceName="Pixel 9 · Loop Now app"
+          onSelectHost={jest.fn()}
+          onSelectHostById={jest.fn()}
+          onBackToComputers={jest.fn()}
+          onOpenSettings={jest.fn()}
+          onRefreshHosts={jest.fn()}
+        />,
+      )
+
+      await waitFor(() =>
+        expect(getByTestId('mock-webview-https://studio.loop-now.app/pair#one-time')).toBeTruthy(),
+      )
+      const instance = mockWebViewInstances[mockWebViewInstances.length - 1]
+      expect(instance?.reload).not.toHaveBeenCalled()
+
+      await act(async () => {
+        instance?.props.onMessage?.({ nativeEvent: { data: '{"type":"authenticated"}' } })
+      })
+      expect(instance?.reload).toHaveBeenCalledTimes(1)
+      expect(await pairedStore.isPaired('user_1', HOST_A.id, HOST_A.hostname)).toBe(true)
+
+      // Subsequent authenticated signals after the reload do not reload again.
+      await act(async () => {
+        instance?.props.onMessage?.({ nativeEvent: { data: '{"type":"authenticated"}' } })
+      })
+      expect(instance?.reload).toHaveBeenCalledTimes(1)
+    } finally {
+      Object.defineProperty(Platform, 'OS', { value: originalOs, configurable: true })
+    }
   })
 })

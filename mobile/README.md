@@ -63,6 +63,8 @@ cd mobile
 npm run android:apk
 ```
 
+By default this builds for `arm64-v8a` (Apple Silicon emulators and modern Android phones); pass `ANDROID_ARCHS=armeabi-v7a,arm64-v8a,x86_64` for a multi-ABI APK.
+
 The output APK is written to:
 
 ```text
