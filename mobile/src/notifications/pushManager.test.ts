@@ -4,6 +4,7 @@ import {
   defaultNotificationPreferences,
 } from './preferencesStore'
 import {
+  normalizePermissionState,
   syncPushRegistration,
   unregisterCurrentPushToken,
   type PushNotificationsRuntime,
@@ -150,6 +151,90 @@ describe('pushManager', () => {
     })
     expect(prompted).toEqual({ permission: 'denied', registered: false, token: null })
     expect(runtime.requestPermissionsAsync).toHaveBeenCalledTimes(1)
+    expect(relay.registerPushToken).not.toHaveBeenCalled()
+  })
+
+  it('treats an Android permission that is not granted but can still be asked as requestable', () => {
+    // Android 13+ reports status "denied" with canAskAgain true before the app has ever asked.
+    expect(
+      normalizePermissionState('android', { granted: false, status: 'denied', canAskAgain: true }),
+    ).toBe('undetermined')
+    expect(
+      normalizePermissionState('android', { granted: false, status: 'undetermined', canAskAgain: true }),
+    ).toBe('undetermined')
+    expect(
+      normalizePermissionState('android', { granted: false, status: 'denied', canAskAgain: false }),
+    ).toBe('denied')
+    expect(
+      normalizePermissionState('android', { granted: true, status: 'granted', canAskAgain: true }),
+    ).toBe('granted')
+    expect(
+      normalizePermissionState('ios', { granted: false, status: 'denied', canAskAgain: true }),
+    ).toBe('unsupported')
+  })
+
+  it('asks the system on Android 13+ before the first request (status "denied", canAskAgain true) and registers once granted', async () => {
+    const store = createNotificationPreferencesStore(createMemoryStorage())
+    const relay = makeRelayMock()
+    const runtime = makeRuntime({
+      getPermissionsAsync: jest.fn(async () => ({
+        granted: false,
+        canAskAgain: true,
+        status: 'denied',
+      })),
+      requestPermissionsAsync: jest.fn(async () => ({
+        granted: true,
+        canAskAgain: true,
+        status: 'granted',
+      })),
+    })
+
+    const result = await syncPushRegistration({
+      userId: 'user_1',
+      prefs: defaultNotificationPreferences(),
+      locale: 'en-US',
+      deviceName: 'Pixel 9 · Loop Now app',
+      appVersion: '0.1.0',
+      relay,
+      store,
+      runtime,
+      requestPermission: true,
+    })
+
+    expect(runtime.requestPermissionsAsync).toHaveBeenCalledTimes(1)
+    expect(result).toEqual({
+      permission: 'granted',
+      registered: true,
+      token: 'fcm-device-token-abcdef1234567890',
+    })
+    expect(relay.registerPushToken).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not ask the system again once Android says it cannot ask again', async () => {
+    const store = createNotificationPreferencesStore(createMemoryStorage())
+    const relay = makeRelayMock()
+    const runtime = makeRuntime({
+      getPermissionsAsync: jest.fn(async () => ({
+        granted: false,
+        canAskAgain: false,
+        status: 'denied',
+      })),
+    })
+
+    const result = await syncPushRegistration({
+      userId: 'user_1',
+      prefs: defaultNotificationPreferences(),
+      locale: 'en-US',
+      deviceName: 'Pixel 9 · Loop Now app',
+      appVersion: '0.1.0',
+      relay,
+      store,
+      runtime,
+      requestPermission: true,
+    })
+
+    expect(result).toEqual({ permission: 'denied', registered: false, token: null })
+    expect(runtime.requestPermissionsAsync).not.toHaveBeenCalled()
     expect(relay.registerPushToken).not.toHaveBeenCalled()
   })
 

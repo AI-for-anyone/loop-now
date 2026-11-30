@@ -41,13 +41,9 @@ export function normalizePermissionState(
     return 'unsupported'
   }
   if (response.granted) return 'granted'
-  if (response.status === 'undetermined' && response.canAskAgain !== false) {
-    return 'undetermined'
-  }
-  if (response.canAskAgain === false || response.status === 'denied') {
-    return 'denied'
-  }
-  return 'undetermined'
+  // Android 13+ reports status "denied" before the app has ever asked, with canAskAgain true; only
+  // canAskAgain false means the system will not show its dialog again.
+  return response.canAskAgain === false ? 'denied' : 'undetermined'
 }
 
 export function extractValidPushToken(raw: unknown): string | null {

@@ -26,6 +26,7 @@ import {
 import {
   extractValidPushToken,
   getSupportedPushPlatform,
+  normalizePermissionState,
   syncPushRegistration,
   unregisterCurrentPushToken,
   type NotificationPermissionState,
@@ -442,11 +443,7 @@ function SignedInShell({
       } else {
         const perm = await Notifications.getPermissionsAsync().catch(() => null)
         if (active && perm && notificationsSupported) {
-          const nextPerm: NotificationPermissionState = perm.granted
-            ? 'granted'
-            : perm.canAskAgain === false || perm.status === 'denied'
-              ? 'denied'
-              : 'undetermined'
+          const nextPerm = normalizePermissionState(Platform.OS, perm)
           setNotificationPermission(nextPerm)
           permissionRef.current = nextPerm
         }

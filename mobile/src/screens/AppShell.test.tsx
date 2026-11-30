@@ -174,10 +174,11 @@ describe('AppShell', () => {
     mockAuthState.getToken.mockResolvedValue('clerk-tok')
     mockAuthState.signOut.mockResolvedValue(undefined)
 
+    // What Android 13+ reports before the app has ever asked for the notification permission.
     notificationsMock.getPermissionsAsync.mockResolvedValue({
       granted: false,
       canAskAgain: true,
-      status: 'undetermined',
+      status: 'denied',
     })
     notificationsMock.requestPermissionsAsync.mockResolvedValue({
       granted: true,
@@ -353,6 +354,28 @@ describe('AppShell', () => {
       expect(JSON.parse(String(delCalls[0]?.[1]?.body))).toEqual({
         token: 'fcm-token-rotated-9876543210',
       })
+    })
+  })
+
+  it('asks the system again when the notifications switch is turned back on and Android can still ask', async () => {
+    const fetchSpy = globalThis.fetch as jest.Mock
+    const { getByTestId, getByText } = await render(<AppShell />)
+    await waitFor(() => expect(getByText('Studio Mac')).toBeTruthy())
+    await waitFor(() => expect(getByTestId('notification-permission-prompt')).toBeTruthy())
+    expect(notificationsMock.requestPermissionsAsync).not.toHaveBeenCalled()
+
+    await fireEvent.press(getByTestId('open-settings-button'))
+    await fireEvent(getByTestId('settings-notifications-toggle'), 'valueChange', false)
+    expect(notificationsMock.requestPermissionsAsync).not.toHaveBeenCalled()
+
+    await fireEvent(getByTestId('settings-notifications-toggle'), 'valueChange', true)
+    await waitFor(() => expect(notificationsMock.requestPermissionsAsync).toHaveBeenCalledTimes(1))
+    await waitFor(() => {
+      const postCalls = fetchSpy.mock.calls.filter(
+        ([u, init]: [string, RequestInit]) =>
+          u.endsWith('/v1/app/push-tokens') && init?.method === 'POST',
+      )
+      expect(postCalls).toHaveLength(1)
     })
   })
 
