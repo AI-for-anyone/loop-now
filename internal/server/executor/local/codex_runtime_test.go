@@ -218,7 +218,8 @@ func TestCodexCompactAndUsage(t *testing.T) {
 	h.obs.mu.Lock()
 	usage := h.obs.usage
 	h.obs.mu.Unlock()
-	if len(usage) != 1 || usage[0].u.Provider != "codex-cli" || usage[0].u.Model != "gpt-test" || usage[0].u.Input != 60 || usage[0].u.CacheRead != 40 || usage[0].u.Output != 20 {
+	if len(usage) != 1 || usage[0].u.Provider != "codex-cli" || usage[0].u.Model != "gpt-test" || usage[0].u.Input != 60 || usage[0].u.CacheRead != 40 || usage[0].u.Output != 20 ||
+		usage[0].u.Calls == nil || *usage[0].u.Calls != 1 || usage[0].u.Context == nil || *usage[0].u.Context != 100 {
 		t.Fatalf("usage: %+v", usage)
 	}
 	res, err := h.e.Execute(context.Background(), executor.Request{AgentID: id, RunID: uuid.Must(uuid.NewV7()), Origin: executor.OriginConsoleCompact}, newSink())

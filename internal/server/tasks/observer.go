@@ -89,7 +89,7 @@ func (o *Observer) Usage(runtime uuid.UUID, run *uuid.UUID, u executor.Usage) {
 		}
 		return &v
 	}
-	_, err = o.Store.Pool.Exec(ctx, `INSERT INTO usage_records(id,agent_id,task_id,task_turn_id,kind,provider,model,response_model,stop_reason,input,output,cache_read,cache_write,reasoning,duration_ms) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`, uuid.Must(uuid.NewV7()), inst.AgentID, inst.TaskID, run, u.Kind, nullable(u.Provider), nullable(u.Model), nullable(u.ResponseModel), nullable(u.StopReason), u.Input, u.Output, u.CacheRead, u.CacheWrite, u.Reasoning, u.DurationMs)
+	_, err = o.Store.Pool.Exec(ctx, `INSERT INTO usage_records(id,agent_id,task_id,task_turn_id,kind,provider,model,response_model,stop_reason,input,output,cache_read,cache_write,reasoning,duration_ms,calls,call_context) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`, uuid.Must(uuid.NewV7()), inst.AgentID, inst.TaskID, run, u.Kind, nullable(u.Provider), nullable(u.Model), nullable(u.ResponseModel), nullable(u.StopReason), u.Input, u.Output, u.CacheRead, u.CacheWrite, u.Reasoning, u.DurationMs, u.Calls, u.Context)
 	if err != nil {
 		o.failed(runtime, run, err)
 	}

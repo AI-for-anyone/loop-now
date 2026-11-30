@@ -191,7 +191,7 @@ func TestTaskReplyLogsAndUsageShareExactScope(t *testing.T) {
 	s.Options.RecordTimeout = time.Second
 	observer := &Observer{Store: s.Store, Normal: executor.NopObserver{}, Timeout: time.Second, Log: s.Log}
 	s.Executor = &controlledExecutor{execute: func(ctx context.Context, req executor.Request, sink executor.Sink) (executor.Result, error) {
-		observer.Usage(req.AgentID, &req.RunID, executor.Usage{Kind: "assistant", Provider: "actual-provider", Model: "actual-model", Input: 2, Output: 3, CacheRead: 5, CacheWrite: 7})
+		observer.Usage(req.AgentID, &req.RunID, executor.Usage{Kind: "assistant", Provider: "actual-provider", Model: "actual-model", Input: 2, Output: 3, CacheRead: 5, CacheWrite: 7}.WithCalls(1))
 		observer.Usage(req.AgentID, &req.RunID, executor.Usage{Kind: "tool", Input: 11, Output: 13, CacheRead: 17, CacheWrite: 19})
 		return executor.Result{Outcome: "completed"}, nil
 	}}
@@ -201,6 +201,10 @@ func TestTaskReplyLogsAndUsageShareExactScope(t *testing.T) {
 	var count, total int
 	if e := s.Store.Pool.QueryRow(ctx, `SELECT count(*),sum(total) FROM usage_records WHERE agent_id=$1 AND task_id=$2 AND task_turn_id=$3 AND run_id IS NULL`, p.ID, id, v.ID).Scan(&count, &total); e != nil || count != 2 || total != 77 {
 		t.Fatal("usage duplicated or misattributed", count, total, e)
+	}
+	var calls, context, unknown int
+	if e := s.Store.Pool.QueryRow(ctx, `SELECT sum(calls),sum(call_context),count(*) FILTER (WHERE calls IS NULL AND call_context IS NULL) FROM usage_records WHERE task_turn_id=$1`, v.ID).Scan(&calls, &context, &unknown); e != nil || calls != 1 || context != 14 || unknown != 1 {
+		t.Fatal("the model calls a record covers are kept, and unknown stays unknown", calls, context, unknown, e)
 	}
 	rows := strings.Split(strings.TrimSpace(buf.String()), "\n")
 	if len(rows) != 2 {

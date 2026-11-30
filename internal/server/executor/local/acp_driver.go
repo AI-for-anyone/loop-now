@@ -628,9 +628,10 @@ func (ad acpDriver) stopBackground(ctx context.Context, p *proc, ids []string) e
 	return errors.Join(errs...)
 }
 
-// acpObserver records the usage an ACP agent reports with each prompt's result as one model call of the turn. Only
-// what the agent sends is used: Antigravity's own replies after its background commands end with usage_update, which
-// has the context's size and no token counts, so they are not counted.
+// acpObserver records the usage an ACP agent reports with each prompt's result as one record of the turn, which covers
+// the model calls the agent says the prompt made (Grok does, Antigravity does not). Only what the agent sends is used:
+// Antigravity's own replies after its background commands end with usage_update, which has the context's size and no
+// token counts, so they are not counted.
 type acpObserver struct {
 	e *Executor
 	p *proc
@@ -689,8 +690,13 @@ func (f acpFlavor) usageRecord(u acp.Usage, provider, model string) executor.Usa
 	if response == "" {
 		response = model
 	}
-	return executor.Usage{Kind: "assistant", Provider: provider, Model: model, ResponseModel: response, StopReason: u.StopReason,
+	r := executor.Usage{Kind: "assistant", Provider: provider, Model: model, ResponseModel: response, StopReason: u.StopReason,
 		Input: input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite, Reasoning: reasoning}
+	if u.Calls != nil {
+		// The prompt's counts are the sum over its calls (Grok 1.0.92: the input of its four calls added up).
+		r = r.WithCalls(*u.Calls)
+	}
+	return r
 }
 
 // ready opens the connection and the session: it loads the recorded session (its replayed history is not passed on) or

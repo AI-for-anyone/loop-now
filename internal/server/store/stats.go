@@ -105,11 +105,14 @@ type StatsContext struct {
 	Agents          []StatsAgentContext `json:"agents"`
 }
 
+// StatsAgentContext is an Agent's context per model call. Calls are the model calls whose context is known (usage
+// records that say how many calls they cover); AvgInputPerCall is nil when there are none, as when its runtime does
+// not say how many calls a turn made or its records are from before calls were kept.
 type StatsAgentContext struct {
 	StatsAgent
-	Calls           int64   `json:"calls"`
-	AvgInputPerCall float64 `json:"avgInputPerCall"`
-	Compactions     int64   `json:"compactions"`
+	Calls           int64    `json:"calls"`
+	AvgInputPerCall *float64 `json:"avgInputPerCall"`
+	Compactions     int64    `json:"compactions"`
 }
 
 type StatsQuestions struct {
@@ -274,8 +277,9 @@ func (s *Store) Stats(ctx context.Context, f ScopeFilter, from, to time.Time, st
 	inRange := func(b int) bool { return b >= 0 && b < n }
 	args := []any{pid, platform, from, to, step.Microseconds()}
 
+	// calls and ctx are the model calls whose context is known and the sum of it; replies are the assistant records.
 	type agentUsage struct {
-		input, cacheRead, total, calls, ctx, compactions, wakeTokens int64
+		input, cacheRead, total, calls, ctx, replies, compactions, wakeTokens int64
 	}
 	agents := map[uuid.UUID]StatsAgent{}
 	usage := map[uuid.UUID]*agentUsage{}
@@ -301,15 +305,15 @@ func (s *Store) Stats(ctx context.Context, f ScopeFilter, from, to time.Time, st
 					WHEN t.id IS NOT NULL THEN CASE t.origin WHEN 'console_node' THEN 'console' WHEN 'inbox_reminder' THEN 'inboxReminder' WHEN 'sleep_wake' THEN 'sleepWake' ELSE 'task' END
 					ELSE 'other' END AS origin,
 				coalesce(r.origin, t.origin) = 'sleep_wake' AND coalesce(r.queued_at, t.queued_at) >= $3 AND coalesce(r.queued_at, t.queued_at) < $4 AS wake,
-				u.provider, u.model, u.kind, u.input, u.output, u.cache_read, u.cache_write, u.total
+				u.provider, u.model, u.kind, u.input, u.output, u.cache_read, u.cache_write, u.total, u.calls, u.call_context
 			FROM usage_records u JOIN agents a ON a.id = u.agent_id
 				LEFT JOIN runs r ON r.id = u.run_id
 				LEFT JOIN task_turns t ON t.id = u.task_turn_id
 			WHERE `+statsScope+` AND u.at >= $3 AND u.at < $4)
 		SELECT bucket, origin, provider, model, agent_id,
 			coalesce(sum(input), 0), coalesce(sum(output), 0), coalesce(sum(cache_read), 0), coalesce(sum(cache_write), 0), coalesce(sum(total), 0),
-			count(*) FILTER (WHERE kind = 'assistant'), coalesce(sum(input + cache_read) FILTER (WHERE kind = 'assistant'), 0),
-			count(*) FILTER (WHERE kind = 'compaction'), coalesce(sum(total) FILTER (WHERE wake), 0)
+			coalesce(sum(calls) FILTER (WHERE kind = 'assistant'), 0), coalesce(sum(call_context) FILTER (WHERE kind = 'assistant'), 0),
+			count(*) FILTER (WHERE kind = 'assistant'), count(*) FILTER (WHERE kind = 'compaction'), coalesce(sum(total) FILTER (WHERE wake), 0)
 		FROM x GROUP BY bucket, origin, provider, model, agent_id`, args...)
 		if err != nil {
 			return err
@@ -324,9 +328,9 @@ func (s *Store) Stats(ctx context.Context, f ScopeFilter, from, to time.Time, st
 		var provider, model *string
 		var agent uuid.UUID
 		var c StatsTokenCounts
-		var calls, ctxSum, compactions, wakeTokens int64
+		var calls, ctxSum, replies, compactions, wakeTokens int64
 		_, err = db.ForEachRow(rows, []any{&bucket, &origin, &provider, &model, &agent,
-			&c.Input, &c.Output, &c.CacheRead, &c.CacheWrite, &c.Total, &calls, &ctxSum, &compactions, &wakeTokens}, func() error {
+			&c.Input, &c.Output, &c.CacheRead, &c.CacheWrite, &c.Total, &calls, &ctxSum, &replies, &compactions, &wakeTokens}, func() error {
 			if inRange(bucket) {
 				out.Tokens.Series[bucket] += c.Total
 				out.ByOrigin.Series[bucket].add(origin, c.Total)
@@ -352,6 +356,7 @@ func (s *Store) Stats(ctx context.Context, f ScopeFilter, from, to time.Time, st
 			u.total += c.Total
 			u.calls += calls
 			u.ctx += ctxSum
+			u.replies += replies
 			u.compactions += compactions
 			u.wakeTokens += wakeTokens
 			t := &out.Tokens.Totals
@@ -633,8 +638,8 @@ func (s *Store) Stats(ctx context.Context, f ScopeFilter, from, to time.Time, st
 			out.Wakes = append(out.Wakes, w)
 		}
 		avgCtx := statsRatio(float64(u.ctx), float64(u.calls))
-		if u.calls > 0 {
-			out.Context.Agents = append(out.Context.Agents, StatsAgentContext{StatsAgent: a, Calls: u.calls, AvgInputPerCall: *avgCtx, Compactions: u.compactions})
+		if u.replies > 0 {
+			out.Context.Agents = append(out.Context.Agents, StatsAgentContext{StatsAgent: a, Calls: u.calls, AvgInputPerCall: avgCtx, Compactions: u.compactions})
 		}
 		if r.count > 0 || u.total > 0 {
 			out.Agents = append(out.Agents, StatsAgentHealth{StatsAgent: a, Runs: r.outcome.ended(),
@@ -650,7 +655,17 @@ func (s *Store) Stats(ctx context.Context, f ScopeFilter, from, to time.Time, st
 		return cmp.Or(cmp.Compare(b.Tokens, a.Tokens), cmp.Compare(b.Count, a.Count), byName(a.StatsAgent, b.StatsAgent))
 	})
 	slices.SortFunc(out.Context.Agents, func(a, b StatsAgentContext) int {
-		return cmp.Or(cmp.Compare(b.AvgInputPerCall, a.AvgInputPerCall), byName(a.StatsAgent, b.StatsAgent))
+		// The highest average first, Agents with none last.
+		x, y := a.AvgInputPerCall, b.AvgInputPerCall
+		switch {
+		case x == nil && y != nil:
+			return 1
+		case x != nil && y == nil:
+			return -1
+		case x != nil && y != nil && *x != *y:
+			return cmp.Compare(*y, *x)
+		}
+		return byName(a.StatsAgent, b.StatsAgent)
 	})
 	slices.SortFunc(out.Agents, func(a, b StatsAgentHealth) int {
 		return cmp.Or(cmp.Compare(b.Tokens, a.Tokens), cmp.Compare(b.Runs, a.Runs), byName(a.StatsAgent, b.StatsAgent))

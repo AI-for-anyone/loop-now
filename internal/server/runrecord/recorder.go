@@ -47,7 +47,7 @@ func (r *Recorder) Usage(agentID uuid.UUID, runID *uuid.UUID, u executor.Usage) 
 	defer cancel()
 	err := r.Store.AddUsage(ctx, store.UsageRecord{AgentID: agentID, RunID: runID, Kind: u.Kind, Provider: u.Provider, Model: u.Model,
 		ResponseModel: u.ResponseModel, StopReason: u.StopReason, Input: u.Input, Output: u.Output, CacheRead: u.CacheRead,
-		CacheWrite: u.CacheWrite, Reasoning: u.Reasoning, DurationMs: u.DurationMs})
+		CacheWrite: u.CacheWrite, Reasoning: u.Reasoning, DurationMs: u.DurationMs, Calls: u.Calls, CallContext: u.Context})
 	if err != nil {
 		r.Log.Warn("failed to write usage", "agentId", agentID, "runId", runID, "kind", u.Kind, "err", err)
 	}

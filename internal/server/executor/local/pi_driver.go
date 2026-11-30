@@ -324,6 +324,9 @@ func (o piObserver) Usage(u pirpc.Usage, inTurn bool) {
 	if eu.Provider == "" || eu.Model == "" {
 		eu.Provider, eu.Model = "", ""
 	}
+	if eu.Kind == pirpc.UsageAssistant {
+		eu = eu.WithCalls(1) // Pi reports each assistant message, one model call, by itself
+	}
 	o.e.obs.Usage(o.p.agentID, o.runID(inTurn), eu)
 }
 

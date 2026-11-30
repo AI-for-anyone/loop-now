@@ -21,6 +21,10 @@
 //	fake:exit          print a little text, then exit with exit code 3
 //	fake:ratelimit     print a rate_limit_event first, then reply
 //	fake:usage2        result carries usage for two models
+//	fake:calls         make three model calls of the session (each assistant message carries its usage, as claude 2.1.332
+//	                   prints it: the first repeated for each of its two content blocks), with a sub-Agent's call and a
+//	                   synthetic message between them, then reply summed; the result names the session's model with a
+//	                   [1m] context marker
 //	fake:background <dur> <cmd>
 //	                   run <cmd> with the Bash tool in the background (as Claude Code 2.1.332 reports it: background_tasks_changed,
 //	                   task_started, a tool result naming the task and its output file), reply started; after <dur> the task
@@ -615,6 +619,32 @@ func turn(f flags, sess *session, model, text string, images, prior int, lines c
 	case "fake:usage2":
 		usage["claude-helper-fake"] = map[string]any{"inputTokens": 1, "outputTokens": 1, "cacheReadInputTokens": 0, "cacheCreationInputTokens": 0, "thinkingTokens": 7}
 		reply(model, "two models")
+	case "fake:calls":
+		call := func(parent *string, id, model string, input, write, read int, blocks ...any) {
+			u := map[string]any{"input_tokens": input, "cache_creation_input_tokens": write, "cache_read_input_tokens": read, "output_tokens": 1}
+			for _, b := range blocks {
+				emit(map[string]any{"type": "assistant", "parent_tool_use_id": parent, "message": map[string]any{"id": id, "model": model, "content": []any{b}, "usage": u}})
+			}
+		}
+		toolDone := func(id string) {
+			emit(map[string]any{"type": "user", "parent_tool_use_id": nil, "message": map[string]any{"role": "user", "content": []any{map[string]any{"type": "tool_result", "tool_use_id": id, "content": "ok", "is_error": false}}}})
+		}
+		read := func(id, path string) any {
+			return map[string]any{"type": "tool_use", "id": id, "name": "Read", "input": map[string]any{"file_path": path}}
+		}
+		call(nil, "msg_call_1", model, 2, 1000, 9000, map[string]any{"type": "thinking", "thinking": "first"}, read("toolu_call_1", "/w/f1.txt"))
+		toolDone("toolu_call_1")
+		parent := "toolu_call_1"
+		call(&parent, "msg_call_sub", "claude-helper-fake", 5, 0, 50000, map[string]any{"type": "text", "text": "SUBAGENT"})
+		call(nil, "msg_call_2", model, 3, 200, 10000, read("toolu_call_2", "/w/f2.txt"))
+		toolDone("toolu_call_2")
+		call(nil, "msg_call_synthetic", "<synthetic>", 0, 0, 0, map[string]any{"type": "text", "text": "No response requested."})
+		lastReply = "summed"
+		call(nil, "msg_call_3", model, 1, 300, 10200, map[string]any{"type": "text", "text": lastReply})
+		usage = map[string]any{
+			model + "[1m]":       map[string]any{"inputTokens": 6, "outputTokens": 3, "cacheReadInputTokens": 29200, "cacheCreationInputTokens": 1500},
+			"claude-helper-fake": map[string]any{"inputTokens": 5, "outputTokens": 1, "cacheReadInputTokens": 50000, "cacheCreationInputTokens": 0},
+		}
 	default:
 		reply(model, "echo: "+text)
 	}

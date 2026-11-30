@@ -3,6 +3,7 @@ package ccstream_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os/exec"
 	"strings"
 	"sync"
@@ -147,6 +148,44 @@ func TestTurnsTextToolsUsageAndInit(t *testing.T) {
 	}
 	if len(obs.limits) != 1 || obs.limits[0]["rateLimitType"] != "five_hour" {
 		t.Fatalf("rate limit event: %+v", obs.limits)
+	}
+}
+
+// A turn with several model calls: each assistant message of the session (a sub-Agent's are not the session's
+// context) is one call, counted once however many content blocks repeat it, with its context (input with cache reads
+// and writes); it goes to the result's usage of its model, whose name may carry a context marker such as [1m]. The
+// totals still come from the result: a model the session did not call itself covers no calls, and the count starts
+// over with each result.
+func TestUsageCallsPerModel(t *testing.T) {
+	c := start(t, ccstream.Options{})
+	obs := &observer{}
+	c.SetObserver(obs)
+	if res, err := c.Prompt(ctx(t), "fake:calls", nil); err != nil || res.Text != "summed" {
+		t.Fatalf("calls: %+v %v", res, err)
+	}
+	if res, err := c.Prompt(ctx(t), "again", nil); err != nil || res.Text != "echo: again" {
+		t.Fatalf("next turn: %+v %v", res, err)
+	}
+	obs.mu.Lock()
+	defer obs.mu.Unlock()
+	calls := func(u ccstream.Usage) string {
+		if u.Calls == nil || u.Context == nil {
+			return "unknown"
+		}
+		return fmt.Sprintf("%d/%d", *u.Calls, *u.Context)
+	}
+	if len(obs.usages) != 3 {
+		t.Fatalf("usage: %+v", obs.usages)
+	}
+	main, helper, next := obs.usages[0], obs.usages[1], obs.usages[2]
+	if main.Model != "claude-haiku-fake[1m]" || main.Input != 6 || main.CacheRead != 29200 || main.CacheWrite != 1500 || calls(main) != "3/30706" {
+		t.Fatalf("the session's three calls: %+v %s", main, calls(main))
+	}
+	if helper.Model != "claude-helper-fake" || helper.CacheRead != 50000 || calls(helper) != "0/0" {
+		t.Fatalf("a sub-Agent's model: %+v %s", helper, calls(helper))
+	}
+	if next.Model != "claude-haiku-fake" || calls(next) != "0/0" {
+		t.Fatalf("calls of the turn before do not carry over: %+v %s", next, calls(next))
 	}
 }
 

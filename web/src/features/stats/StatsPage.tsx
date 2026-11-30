@@ -125,7 +125,7 @@ function usageMetrics(report: Report): MetricItem[] {
       label: text.kpis.context,
       value: context.avgInputPerCall === null ? text.none : text.wan(context.avgInputPerCall),
       delta: text.kpis.contextDelta(context.compactions, topCompactions?.compactions ? topCompactions : null),
-      bad: context.agents.some((a) => a.avgInputPerCall > REOPEN_CONTEXT),
+      bad: context.agents.some((a) => (a.avgInputPerCall ?? 0) > REOPEN_CONTEXT),
       spark: context.series,
     },
     {

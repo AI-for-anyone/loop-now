@@ -206,10 +206,11 @@ func TestRecordsUsageAttribution(t *testing.T) {
 	if strings.Join(kinds, ",") != "assistant,tool,compaction,assistant" {
 		t.Fatalf("wrong usage order: %v", kinds)
 	}
-	if a := usage[0].u; a.Provider != "anthropic" || a.Model != "claude-x" || a.ResponseModel != "claude-x-2026" || a.Input != 100 || a.CacheRead != 1000 || a.StopReason != "toolUse" {
+	if a := usage[0].u; a.Provider != "anthropic" || a.Model != "claude-x" || a.ResponseModel != "claude-x-2026" || a.Input != 100 || a.CacheRead != 1000 || a.StopReason != "toolUse" ||
+		a.Calls == nil || *a.Calls != 1 || a.Context == nil || *a.Context != 1100 {
 		t.Fatalf("wrong assistant usage: %+v", a)
 	}
-	if tool := usage[1].u; tool.Provider != "" || tool.Model != "" || tool.Input != 3 {
+	if tool := usage[1].u; tool.Provider != "" || tool.Model != "" || tool.Input != 3 || tool.Calls != nil || tool.Context != nil {
 		t.Fatalf("tool usage should be recorded as an unknown model: %+v", tool)
 	}
 	if c := usage[2].u; c.Provider != "anthropic" || c.Model != "claude-x" || c.Input != 500 {

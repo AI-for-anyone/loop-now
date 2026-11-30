@@ -364,6 +364,34 @@ describe('Stats layout & styling', () => {
     expect(quietList).not.toHaveClass('@lg:grid-cols-[minmax(48px,auto)_minmax(0,1fr)_auto_auto_auto]')
   })
 
+  it('ContextCard says "Not reported" for an Agent whose model calls are not known, after the others and without a reopen tag', async () => {
+    renderStats({
+      report: (refs) => {
+        const report = statsFixture(refs)
+        return {
+          ...report,
+          context: {
+            ...report.context,
+            avgInputPerCall: 150_000,
+            agents: [
+              { ...refs.web, name: 'loop-now-main', calls: 40, avgInputPerCall: 150_000, compactions: 2 },
+              { ...refs.server, name: 'loop-now-agy', calls: 0, avgInputPerCall: null, compactions: 0 },
+            ],
+          },
+        }
+      },
+    })
+    const card = await screen.findByRole('region', { name: 'Context per reply' })
+    expect(card).toHaveTextContent('Input sent with each model call, including cache reads and writes (tokens)')
+    const rows = within(card).getAllByRole('listitem')
+    expect(rows).toHaveLength(2)
+    expect(rows[0]).toHaveTextContent('loop-now-main150K2 compactionsNew session due')
+    const notReported = within(rows[1]).getByText('Not reported')
+    expect(notReported).toHaveAttribute('title', 'Its replies in this period did not say how many model calls they made, so there is no average per call.')
+    expect(within(rows[1]).queryByText('New session due')).toBeNull()
+    expect(rows[1]).toHaveTextContent('loop-now-agyNot reported0 compactions')
+  })
+
   it('ModelCostCard and WakesCard cap long names and wrap unbreakable model or Agent labels', async () => {
     const longAgent = 'very_long_agent_name_for_production_deployments_01'
     const longModel = 'provider_very_long_custom_unpriced_model_identifier_v2'

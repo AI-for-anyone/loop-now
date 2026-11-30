@@ -101,12 +101,14 @@ export const stats = {
 
   context: {
     title: 'Context per reply',
-    unit: 'Input sent with each model call, including cache reads (tokens)',
+    unit: 'Input sent with each model call, including cache reads and writes (tokens)',
     compactions: (count: number) => n(count, 'compaction', 'compactions'),
     reopen: 'New session due',
     reopenTitle: 'Average context above 120K tokens',
     note: 'Above 120K, consider having it start a new session. More compactions mean it forgets earlier context more often.',
     none: 'No model calls in this period.',
+    notReported: 'Not reported',
+    notReportedTitle: 'Its replies in this period did not say how many model calls they made, so there is no average per call.',
   },
 
   questions: {

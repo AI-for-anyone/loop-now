@@ -129,7 +129,7 @@ describe('Stats page Chinese token units', () => {
     expect(wakes).toHaveTextContent('6.7M')
 
     const context = region('每次回复吃多少上下文')
-    expect(within(context).getByText('每次模型调用送进去的输入，含缓存读（token）')).toBeInTheDocument()
+    expect(within(context).getByText('每次模型调用送进去的输入，含缓存读写（token）')).toBeInTheDocument()
     expect(within(context).getByText('该重开')).toHaveAttribute('title', '平均上下文超过 120K token')
     expect(context).toHaveTextContent('超过 120K 就该考虑让它重开会话')
     expect(context).toHaveTextContent('4.5M')

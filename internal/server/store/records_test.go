@@ -160,8 +160,18 @@ func TestMigrationConstraints(t *testing.T) {
 		t.Fatal(err)
 	}
 	us, _ := e.s.AgentUsage(e.ctx, e.agent)
-	if len(us) != 1 || us[0].Total != 10 {
-		t.Fatalf("the total should be the sum of the four parts: %+v", us)
+	if len(us) != 1 || us[0].Total != 10 || us[0].Calls != nil || us[0].CallContext != nil {
+		t.Fatalf("the total should be the sum of the four parts, with no call count unless one is given: %+v", us)
+	}
+	calls, callContext := int64(3), int64(30706)
+	if err := e.s.AddUsage(e.ctx, store.UsageRecord{AgentID: e.agent, Kind: "assistant", Input: 6, CacheRead: 29200, CacheWrite: 1500, Calls: &calls, CallContext: &callContext}); err != nil {
+		t.Fatal(err)
+	}
+	if us, _ = e.s.AgentUsage(e.ctx, e.agent); len(us) != 2 || us[1].Calls == nil || *us[1].Calls != 3 || us[1].CallContext == nil || *us[1].CallContext != 30706 {
+		t.Fatalf("the model calls a record covers should be kept: %+v", us)
+	}
+	if err := e.s.AddUsage(e.ctx, store.UsageRecord{AgentID: e.agent, Kind: "assistant", Calls: &calls}); err == nil {
+		t.Error("a call count without the calls' context should be rejected")
 	}
 	if err := e.s.AddEvent(e.ctx, store.LifecycleEvent{AgentID: e.agent, Type: "Bad Type"}); err == nil {
 		t.Error("an invalid event type should be rejected")

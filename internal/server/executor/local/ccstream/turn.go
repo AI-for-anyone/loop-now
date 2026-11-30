@@ -382,6 +382,9 @@ func (c *Client) handleLine(line []byte) {
 			}
 		}
 	case "assistant":
+		if m.ParentToolUseID == nil {
+			c.countCall(m.Message)
+		}
 		if t == nil || m.ParentToolUseID != nil {
 			return
 		}
@@ -467,8 +470,49 @@ func (c *Client) handleLine(line []byte) {
 	}
 }
 
-// finishTurn ends this turn with a result: it reports usage per model first, then gives the result.
+// modelCalls are the session's own calls of one model: how many, and the sum of the context each was sent.
+type modelCalls struct{ n, context int64 }
+
+// countCall counts an assistant message of the session as one call of its model, sent the context its usage says
+// (input with cache reads and writes). Claude Code prints a message once for each of its content blocks, all with the
+// same id and usage, so an id counts once; a message without usage is not counted.
+func (c *Client) countCall(raw json.RawMessage) {
+	var msg struct {
+		ID    string `json:"id"`
+		Model string `json:"model"`
+		Usage *struct {
+			Input      int64 `json:"input_tokens"`
+			CacheRead  int64 `json:"cache_read_input_tokens"`
+			CacheWrite int64 `json:"cache_creation_input_tokens"`
+		} `json:"usage"`
+	}
+	if json.Unmarshal(raw, &msg) != nil || msg.ID == "" || msg.Usage == nil || c.callIDs[msg.ID] {
+		return
+	}
+	c.callIDs[msg.ID] = true
+	mc := c.calls[callModel(msg.Model)]
+	if mc == nil {
+		mc = &modelCalls{}
+		c.calls[callModel(msg.Model)] = mc
+	}
+	mc.n++
+	mc.context += msg.Usage.Input + msg.Usage.CacheRead + msg.Usage.CacheWrite
+}
+
+// callModel is a model's name without the context marker the result's usage may give it (claude-opus-4-6[1m]); the
+// assistant messages name the model without it.
+func callModel(name string) string {
+	if i := strings.LastIndexByte(name, '['); i > 0 && strings.HasSuffix(name, "]") {
+		return name[:i]
+	}
+	return name
+}
+
+// finishTurn ends this turn with a result: it reports usage per model first, with the session's calls of each model
+// since the last result, then gives the result.
 func (c *Client) finishTurn(t *turn, m wireLine, obs Observer) {
+	calls := c.calls
+	c.calls, c.callIDs = map[string]*modelCalls{}, map[string]bool{}
 	info := ResultInfo{Subtype: m.Subtype, IsError: m.IsError, TerminalReason: m.TerminalReason, APIErrorStatus: m.APIErrorStatus}
 	if m.Result != nil {
 		info.Result = *m.Result
@@ -486,6 +530,12 @@ func (c *Client) finishTurn(t *turn, m wireLine, obs Observer) {
 				thinking := u.ThinkingTokens
 				out.Reasoning = &thinking
 			}
+			var n, context int64
+			if mc := calls[callModel(model)]; mc != nil {
+				n, context = mc.n, mc.context
+				delete(calls, callModel(model)) // the calls go to one usage only
+			}
+			out.Calls, out.Context = &n, &context
 			obs.Usage(out, t != nil)
 		}
 	}
