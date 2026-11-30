@@ -129,7 +129,9 @@ export const HostWebView = forwardRef<HostWebViewHandle, HostWebViewProps>(funct
   const [externalError, setExternalError] = useState<string | null>(null)
   const phaseKindRef = useRef<LoadPhase['kind']>('opening')
   const phaseModeRef = useRef<'direct' | 'pair' | null>(null)
-  const needsAndroidCookieFlushRef = useRef(false)
+  // True from loading a pairing page until the bridge reports its new session as authenticated.
+  // phaseModeRef turns 'direct' earlier, when the pair page routes away from /pair.
+  const pairLoadPendingRef = useRef(false)
 
   const hostLabel = host.name?.trim() || host.hostname
 
@@ -164,7 +166,7 @@ export const HostWebView = forwardRef<HostWebViewHandle, HostWebViewProps>(funct
           loadCounterRef.current += 1
           phaseKindRef.current = 'ready'
           phaseModeRef.current = outcome.mode
-          needsAndroidCookieFlushRef.current = outcome.mode === 'pair'
+          pairLoadPendingRef.current = outcome.mode === 'pair'
           setPhase({
             kind: 'ready',
             uri: outcome.url,
@@ -226,6 +228,8 @@ export const HostWebView = forwardRef<HostWebViewHandle, HostWebViewProps>(funct
       return
     }
     if (phaseKindRef.current === 'ready' && phaseModeRef.current === 'direct') {
+      // A new document also flushes a just-paired session cookie on Android.
+      pairLoadPendingRef.current = false
       loadCounterRef.current += 1
       setWebLoading(true)
       setPhase({
@@ -261,7 +265,7 @@ export const HostWebView = forwardRef<HostWebViewHandle, HostWebViewProps>(funct
         loadCounterRef.current += 1
         phaseKindRef.current = 'ready'
         phaseModeRef.current = outcome.mode
-        needsAndroidCookieFlushRef.current = outcome.mode === 'pair'
+        pairLoadPendingRef.current = outcome.mode === 'pair'
         setPhase({
           kind: 'ready',
           uri: outcome.url,
@@ -356,38 +360,41 @@ export const HostWebView = forwardRef<HostWebViewHandle, HostWebViewProps>(funct
     [handleUrlDecision],
   )
 
+  // authenticated: the bridge saw the console's context load. Without it (the pair page routing
+  // away from /pair), only mark the session paired: the deferred path and the Android cookie flush
+  // wait for the bridge, which may report after that navigation change.
   const confirmPairedSession = useCallback(
-    (allowCookieFlush: boolean) => {
-      const wasPairMode = phaseModeRef.current === 'pair'
+    (authenticated: boolean) => {
       retriedRepairRef.current = false
       phaseModeRef.current = 'direct'
       void recordPairingConfirmed(userId, latestHostRef.current, pairedStore)
+      if (!authenticated) return
 
+      const fromPairPage = pairLoadPendingRef.current
+      pairLoadPendingRef.current = false
       const deferredPath = pendingPathRef.current
-      if (allowCookieFlush && deferredPath && deferredPath !== '/') {
-        pendingPathRef.current = null
-        if (wasPairMode) {
-          // PairPage lands on "/" after redeeming the code; navigate to the deep-linked path now.
-          // Loading a new document also triggers onPageFinished on Android to flush the cookie.
-          needsAndroidCookieFlushRef.current = false
-          loadCounterRef.current += 1
-          phaseKindRef.current = 'ready'
-          setWebLoading(true)
-          setPhase({
-            kind: 'ready',
-            uri: hostConsoleUrl(latestHostRef.current.hostname, deferredPath),
-            mode: 'direct',
-            loadId: loadCounterRef.current,
-          })
-          return
-        }
+      pendingPathRef.current = null
+      if (!fromPairPage) return
+
+      if (deferredPath && deferredPath !== '/') {
+        // PairPage lands on "/" after redeeming the code; navigate to the deep-linked path now.
+        // Loading a new document also triggers onPageFinished on Android to flush the cookie.
+        loadCounterRef.current += 1
+        phaseKindRef.current = 'ready'
+        setWebLoading(true)
+        setPhase({
+          kind: 'ready',
+          uri: hostConsoleUrl(latestHostRef.current.hostname, deferredPath),
+          mode: 'direct',
+          loadId: loadCounterRef.current,
+        })
+        return
       }
 
       // On Android, react-native-webview calls CookieManager.flush() in onPageFinished.
       // PairPage redeems the pairing code via fetch() and routes client-side to "/", so reload once
       // after pairing is authenticated to ensure the HttpOnly device-session cookie is flushed to disk.
-      if (allowCookieFlush && Platform.OS === 'android' && needsAndroidCookieFlushRef.current) {
-        needsAndroidCookieFlushRef.current = false
+      if (Platform.OS === 'android') {
         webViewRef.current?.reload()
       }
     },
