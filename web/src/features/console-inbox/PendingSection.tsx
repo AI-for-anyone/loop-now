@@ -96,7 +96,7 @@ function PendingRow({ item }: { item: Item }) {
         )}
         {message.from.kind === 'agent' && <ScopeTag scope={item.projectId ? 'project' : 'platform'} projectId={item.projectId} />}
         {field && <span className="shrink-0 text-[11.5px] [overflow-wrap:anywhere] text-ink-500">{field}</span>}
-        <span className="min-w-0 basis-full truncate text-[12.5px] text-ink-700 sm:basis-auto sm:flex-1">{message.preview}</span>
+        <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink-700 max-sm:basis-full">{message.preview}</span>
       </span>
       {target && (
         <span className="col-start-2 inline-flex items-center gap-1 text-[12.5px] font-semibold whitespace-nowrap sm:col-start-auto">

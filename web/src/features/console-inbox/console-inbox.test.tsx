@@ -176,6 +176,10 @@ describe('Needs you', () => {
     const rows = within(section).getAllByRole('link')
     expect(rows.map((row) => row.textContent)).toEqual([expect.stringMatching(/Question.*dev-helper.*Should the expected values follow the new v3 table or the old one\?.*Answer/), expect.stringMatching(/New message.*dev-helper.*server-main is merged.*View/)])
     expect(rows[0]).toHaveAttribute('href', `/agents/${agent.id}/chat`)
+    // Desktop keeps flex-1 (basis 0%) so long previews stay on one truncated line; only phones break to a full-width row.
+    const preview = within(rows[0]).getByText('Should the expected values follow the new v3 table or the old one?')
+    expect(preview).toHaveClass('min-w-0', 'flex-1', 'truncate', 'max-sm:basis-full')
+    expect(preview).not.toHaveClass('sm:basis-auto')
   })
 
   it('compact attention strip: “Needs you” sits above the KPI strip and caps default display to 3 items with an inline expand toggle', async () => {
