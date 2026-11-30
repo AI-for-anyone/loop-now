@@ -1,7 +1,7 @@
-import { formatCount as grouped } from './format'
+import { formatCompact, formatCount as grouped } from './format'
 
 // Stats page (second design draft). How numbers and durations are written lives here too: tokens
-// in units of “万” (wan, 10,000), durations switch to seconds, minutes or hours depending on size.
+// use K / M / B (matching the English UI), durations switch to seconds, minutes or hours depending on size.
 const oneDecimal = (value: number) => grouped(Math.round(value * 10) / 10)
 
 export const stats = {
@@ -29,14 +29,12 @@ export const stats = {
   none: '—',
   total: '合计',
 
-  // Tokens in “万” (wan, 10,000): whole numbers from 100,000 up, one decimal
-  // place below 100,000; below 1,000 the token count is written out as is.
+  // Tokens use K / M / B (matching the English UI) from 1,000 up; below 1,000 the count is written out as is.
   wan: (tokens: number) => {
-    if (tokens < 1000) return `${grouped(tokens)} token`
-    const wan = tokens / 10_000
-    return `${wan >= 100 ? grouped(Math.round(wan)) : oneDecimal(wan)} 万`
+    const count = Math.round(tokens)
+    return count < 1000 ? `${grouped(count)} token` : formatCompact(count)
   },
-  wanAxis: (wan: number) => grouped(Math.round(wan * 10) / 10),
+  wanAxis: (wan: number) => formatCompact(Math.round(wan * 10_000)),
   number: (n: number) => grouped(n),
   count: (n: number) => `${grouped(n)} 次`,
   items: (n: number) => `${grouped(n)} 个`,
@@ -82,7 +80,7 @@ export const stats = {
 
   origins: {
     title: (hourly: boolean) => (hourly ? '每小时用量，按谁触发' : '每天用量，按谁触发'),
-    unit: 'token（万）',
+    unit: 'token',
     console: '你发的消息',
     sleepWake: '定时唤醒',
     agents: 'Agent 互相提醒 / 任务',
@@ -107,11 +105,11 @@ export const stats = {
 
   context: {
     title: '每次回复吃多少上下文',
-    unit: '每次模型调用送进去的输入，含缓存读写（万 token）',
+    unit: '每次模型调用送进去的输入，含缓存读写（token）',
     compactions: (n: number) => `压缩 ${grouped(n)} 次`,
     reopen: '该重开',
-    reopenTitle: '平均上下文超过 12 万 token',
-    note: '超过 12 万就该考虑让它重开会话；压缩次数越多，说明它越常把早先的东西忘掉。',
+    reopenTitle: '平均上下文超过 120K token',
+    note: '超过 120K 就该考虑让它重开会话；压缩次数越多，说明它越常把早先的东西忘掉。',
     none: '这段时间没有模型调用。',
     notReported: '未上报',
     notReportedTitle: '这段时间它的回复没有说调用了几次模型，算不出每次的平均。',

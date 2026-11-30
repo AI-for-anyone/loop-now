@@ -84,7 +84,7 @@ export function OriginsCard({ report, axis }: { report: Report; axis: Axis }) {
         height={220}
         format={(wan) => text.wan(Math.round(wan * 10_000))}
         axis={text.wanAxis}
-        tops={(wan) => text.wanAxis(Math.round(wan))}
+        tops={text.wanAxis}
         totalLabel={text.total}
       />
     </Card>
