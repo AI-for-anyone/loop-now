@@ -59,7 +59,10 @@ function SignedInShell({
   const [hostsError, setHostsError] = useState<string | null>(null)
 
   const workspaceRef = useRef<HostWorkspaceHandle | null>(null)
-  const appStateRef = useRef<string>(AppState.currentState ?? 'active')
+  const initialState = AppState.currentState
+  const appStateRef = useRef<string>(
+    initialState === 'background' || initialState === 'inactive' ? initialState : 'active',
+  )
 
   const relay = useMemo(
     () =>
