@@ -1,0 +1,140 @@
+import { createRef } from 'react'
+import { Linking } from 'react-native'
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native'
+import type { RelayClient } from '../relay/client'
+import type { RelayHost } from '../relay/types'
+import { createMemoryStorage, createPairedStore } from '../session/pairedStore'
+import { HostWorkspace, type HostWorkspaceHandle } from './HostWorkspace'
+
+interface MockWebViewProps {
+  source?: { uri?: string }
+  onShouldStartLoadWithRequest?: (req: { url: string }) => boolean
+  onMessage?: (event: { nativeEvent: { data: string } }) => void
+  onNavigationStateChange?: (nav: { url: string; canGoBack: boolean; loading: boolean }) => void
+}
+
+const mockWebViewInstances: Array<{ props: MockWebViewProps; goBack: jest.Mock; reload: jest.Mock }> = []
+
+jest.mock('react-native-webview', () => {
+  const React = jest.requireActual('react') as typeof import('react')
+  const { View } = jest.requireActual('react-native') as typeof import('react-native')
+  const MockWebView = React.forwardRef(function MockWebView(
+    props: MockWebViewProps,
+    ref: React.Ref<unknown>,
+  ) {
+    const goBack = jest.fn()
+    const reload = jest.fn()
+    const entry = { props, goBack, reload }
+    mockWebViewInstances.push(entry)
+    React.useImperativeHandle(ref, () => ({ goBack, reload }))
+    return React.createElement(View, { testID: `mock-webview-${props.source?.uri ?? 'none'}` })
+  })
+  return { __esModule: true, WebView: MockWebView, default: MockWebView }
+})
+
+const HOST_A: RelayHost = {
+  id: 'host-a',
+  name: 'Studio Mac',
+  hostname: 'studio.loop-now.app',
+  url: 'https://studio.loop-now.app',
+  online: true,
+  lastSeenAt: '2026-11-30T06:00:00.000Z',
+}
+
+const HOST_B: RelayHost = {
+  id: 'host-b',
+  name: 'Offline Mini',
+  hostname: 'mini.loop-now.app',
+  url: 'https://mini.loop-now.app',
+  online: false,
+  lastSeenAt: '2026-11-29T10:00:00.000Z',
+}
+
+describe('HostWorkspace', () => {
+  beforeEach(() => {
+    mockWebViewInstances.length = 0
+    jest.restoreAllMocks()
+  })
+
+  it('opens a host via relay, re-pairs on 401 bridge message, enforces allowlist, and routes hardware back', async () => {
+    const pairedStore = createPairedStore(createMemoryStorage())
+    await pairedStore.markPaired('user_1', HOST_A.id, HOST_A.hostname)
+
+    const relay: RelayClient = {
+      baseUrl: 'https://relay.loop-now.app',
+      listHosts: jest.fn(async () => [HOST_A, HOST_B]),
+      openHost: jest.fn(async () => ({
+        redirectTo: 'https://studio.loop-now.app/pair#fresh-code',
+      })),
+    }
+
+    const openUrlSpy = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined)
+    const onBackToComputers = jest.fn()
+    const workspaceRef = createRef<HostWorkspaceHandle>()
+
+    const { getByTestId } = await render(
+      <HostWorkspace
+        ref={workspaceRef}
+        visible
+        userId="user_1"
+        hosts={[HOST_A, HOST_B]}
+        openedHosts={[HOST_A]}
+        activeHostId={HOST_A.id}
+        relay={relay}
+        pairedStore={pairedStore}
+        relayOrigins={['https://relay.loop-now.app', 'https://loop-now.app']}
+        deviceName="Pixel 9 · Loop Now app"
+        onSelectHost={jest.fn()}
+        onSelectHostById={jest.fn()}
+        onBackToComputers={onBackToComputers}
+        onOpenSettings={jest.fn()}
+        onRefreshHosts={jest.fn()}
+      />,
+    )
+
+    // Paired host opens directly without hitting relay.
+    await waitFor(() => expect(getByTestId('mock-webview-https://studio.loop-now.app/')).toBeTruthy())
+    expect(relay.openHost).not.toHaveBeenCalled()
+
+    const initialInstance = mockWebViewInstances[mockWebViewInstances.length - 1]
+    expect(initialInstance).toBeDefined()
+
+    // URL allowlist blocks file:// and opens external links in the system browser.
+    expect(initialInstance?.props.onShouldStartLoadWithRequest?.({ url: 'file:///etc/hosts' })).toBe(false)
+    expect(openUrlSpy).not.toHaveBeenCalled()
+    expect(initialInstance?.props.onShouldStartLoadWithRequest?.({ url: 'https://example.org/docs' })).toBe(false)
+    expect(openUrlSpy).toHaveBeenCalledWith('https://example.org/docs')
+
+    // Hardware back navigates WebView history first when canGoBack is true, then falls back to computers list.
+    initialInstance?.props.onNavigationStateChange?.({
+      url: 'https://studio.loop-now.app/p/demo/agents',
+      canGoBack: true,
+      loading: false,
+    })
+    expect(workspaceRef.current?.handleHardwareBack()).toBe(true)
+    expect(initialInstance?.goBack).toHaveBeenCalledTimes(1)
+    expect(onBackToComputers).not.toHaveBeenCalled()
+
+    initialInstance?.props.onNavigationStateChange?.({
+      url: 'https://studio.loop-now.app/',
+      canGoBack: false,
+      loading: false,
+    })
+    expect(workspaceRef.current?.handleHardwareBack()).toBe(true)
+    expect(onBackToComputers).toHaveBeenCalledTimes(1)
+
+    // Receiving an unauthenticated (401) bridge message triggers automatic re-pairing through the relay.
+    await act(async () => {
+      initialInstance?.props.onMessage?.({ nativeEvent: { data: '{"type":"unauthenticated"}' } })
+    })
+    await waitFor(() =>
+      expect(getByTestId('mock-webview-https://studio.loop-now.app/pair#fresh-code')).toBeTruthy(),
+    )
+    expect(relay.openHost).toHaveBeenCalledTimes(1)
+
+    // Switcher modal opens and shows offline hint when tapping an offline computer.
+    await fireEvent.press(getByTestId('computer-switcher-button'))
+    await fireEvent.press(getByTestId('switcher-host-host-b'))
+    expect(getByTestId('switcher-offline-hint')).toBeTruthy()
+  })
+})
