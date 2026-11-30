@@ -598,6 +598,69 @@ describe('Phones and other devices settings', () => {
     expect(await within(listSection).findByText('No paired devices yet.')).toBeInTheDocument()
   })
 
+  it('toggles Notify my phones on and off, explains what is sent and that kinds are chosen in the app, works while signed out, and shows save errors', async () => {
+    let settings: Schemas['NotificationSettings'] = { enabled: true }
+    let account: Schemas['RelayAccount'] = { ...signedOutAccount }
+    const puts: Schemas['NotificationSettings'][] = []
+    let failNextPut = false
+
+    server.use(
+      http.get(apiUrl('/relay-account'), () => HttpResponse.json(account)),
+      http.get(apiUrl('/notification-settings'), () => HttpResponse.json(settings)),
+      http.put(apiUrl('/notification-settings'), async ({ request }) => {
+        const body = (await request.json()) as Schemas['NotificationSettings']
+        puts.push(body)
+        if (failNextPut) {
+          failNextPut = false
+          return HttpResponse.json(errorBody('relay_signed_out', 'Cannot write relay settings.'), { status: 409 })
+        }
+        settings = { enabled: body.enabled }
+        return HttpResponse.json(settings)
+      }),
+      ...baseHandlers([]),
+    )
+
+    const user = userEvent.setup()
+    renderRoutes(routes, '/settings/devices')
+
+    const section = await screen.findByRole('region', { name: 'Notify my phones' })
+    const toggle = await within(section).findByRole('switch', { name: 'Notify my phones' })
+    expect(toggle).toBeEnabled()
+    expect(toggle).toHaveAttribute('aria-checked', 'true')
+    expect(within(section).getByText(/who needs you and where/i)).toBeInTheDocument()
+    expect(within(section).getByText(/Google/i)).toBeInTheDocument()
+    expect(within(section).getByText(/in the Loop Now app/i)).toBeInTheDocument()
+    expect(within(section).getByText(/Sign in to a Loop Now account above/i)).toBeInTheDocument()
+    // No per-kind checkboxes in the console; kinds live in the mobile app.
+    expect(within(section).queryAllByRole('checkbox')).toHaveLength(0)
+
+    // Can toggle while signed out; choice is saved for when signed in.
+    await user.click(toggle)
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'false'))
+    expect(puts).toEqual([{ enabled: false }])
+
+    // Once signed in, the signed-out hint switches to the signed-in description.
+    account = { ...signedInAccount }
+    focusManager.setFocused(false)
+    focusManager.setFocused(true)
+    try {
+      expect(await within(section).findByText(/while this computer is signed in/i)).toBeInTheDocument()
+    } finally {
+      focusManager.setFocused(undefined)
+    }
+
+    // Surface save errors without flipping the persisted state.
+    failNextPut = true
+    await user.click(toggle)
+    expect(await within(section).findByRole('alert')).toHaveTextContent(/Cannot write relay settings/)
+    expect(toggle).toHaveAttribute('aria-checked', 'false')
+
+    // Retrying succeeds and turns notifications back on.
+    await user.click(toggle)
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'true'))
+    expect(puts).toEqual([{ enabled: false }, { enabled: true }, { enabled: true }])
+  })
+
   it('on the remote door, shows a computer-only notice and never calls local-only account, tunnel or device endpoints', async () => {
     let localCalls = 0
     const forbid = () => {
@@ -609,6 +672,7 @@ describe('Phones and other devices settings', () => {
       http.get(apiUrl('/computer'), forbid),
       http.get(apiUrl('/relay-account'), forbid),
       http.get(apiUrl('/tunnel'), forbid),
+      http.get(apiUrl('/notification-settings'), forbid),
       http.get(apiUrl('/remote-access'), forbid),
       http.get(apiUrl('/devices'), forbid),
       ...baseHandlers([]),

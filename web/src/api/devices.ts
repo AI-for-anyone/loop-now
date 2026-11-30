@@ -7,6 +7,7 @@ export const deviceKeys = {
   relayAccount: ['relay-account'] as const,
   tunnel: ['tunnel'] as const,
   computer: ['computer'] as const,
+  notificationSettings: ['notification-settings'] as const,
   relayHosts: ['relay-hosts'] as const,
   relayOpenLink: ['relay-open-link'] as const,
   pairingStatus: (pairingId: string) => ['device-pairing', pairingId] as const,
@@ -77,6 +78,25 @@ export function useUpdateRemoteAccess() {
     onSuccess: (state) => {
       client.setQueryData(deviceKeys.remoteAccess, state)
       void client.invalidateQueries({ queryKey: deviceKeys.tunnel })
+    },
+  })
+}
+
+export function useNotificationSettings(enabled = true) {
+  return useQuery({
+    queryKey: deviceKeys.notificationSettings,
+    queryFn: () => call(api.GET('/notification-settings')),
+    refetchOnWindowFocus: true,
+    enabled,
+  })
+}
+
+export function useUpdateNotificationSettings() {
+  const client = useQueryClient()
+  return useMutation<Schemas['NotificationSettings'], ApiError, Schemas['NotificationSettings']>({
+    mutationFn: (body) => call(api.PUT('/notification-settings', { body })),
+    onSuccess: (state) => {
+      client.setQueryData(deviceKeys.notificationSettings, state)
     },
   })
 }

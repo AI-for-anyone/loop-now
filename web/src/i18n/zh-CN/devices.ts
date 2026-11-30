@@ -104,6 +104,15 @@ export const devices = {
     releaseBodyGeneric:
       '将关闭手机访问，并在中继服务中永久删除通道、DNS 记录和公网地址。释放后这个地址不会再回来，下次打开会分配新地址，已配对的设备需要改用新地址访问。',
   },
+  notifications: {
+    title: '通知我的手机',
+    intro: '当 Agent 需要你批准、向你提问、任务完成或卡住，或完成较长回复时，向登录同一 Loop Now 账号的手机发送一条简短提醒。只发送谁找你和位置，不发送对话内容、命令或文件内容；通知经由 Google 推送服务送达。具体接收哪些类别请在 Loop Now 手机 App 中选择。',
+    switchLabel: '通知我的手机',
+    switchDescription: '这台电脑登录 Loop Now 账号期间，会在需要你时提醒手机。',
+    signInFirst: '请先在上方登录 Loop Now 账号才能发送通知；你的开关选择会保留到登录后生效。',
+    on: '开',
+    off: '关',
+  },
   remote: {
     title: '本机远程入口',
     intro: '本机回环端口，供 Cloudflare 通道转发进来（也可仅在本机直接打开测试）。打开“允许从手机访问”时会自动开启；关闭这里也会同时关闭手机访问。',
