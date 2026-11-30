@@ -72,14 +72,20 @@ from_paths() {
 	if [ "$count" -eq 0 ]; then
 		everything "no changed paths (an empty diff may mean the wrong commits were compared)"
 	fi
-	echo "changed-parts: $count changed path(s); parts: ${hit[*]:-none}" >&2
-	emit ${hit[@]+"${hit[@]}"}
+	got="$(emit ${hit[@]+"${hit[@]}"})"
+	echo "changed-parts: $count changed path(s); jobs to run: $(printf '%s\n' "$got" | awk -F= '$2 == "true" { printf "%s%s", sep, $1; sep = ", " } END { if (sep == "") printf "none (only the checks that always run)" }')" >&2
+	printf '%s\n' "$got"
 }
 
-# have REV: the commit is in this checkout; when it is not (a shallow checkout), fetch it from origin.
+# have REV: the commit is in this checkout; when it is not (a shallow checkout), fetch it from origin. Only a shallow
+# checkout fetches one commit deep: a full clone (a dry run on a developer's machine) must stay full.
 have() {
+	local depth=()
 	git cat-file -e "$1^{commit}" 2>/dev/null && return 0
-	git fetch --quiet --no-tags --depth=1 origin "$1" >/dev/null 2>&1 || return 1
+	if [ "$(git rev-parse --is-shallow-repository 2>/dev/null)" = true ]; then
+		depth=(--depth=1)
+	fi
+	git fetch --quiet --no-tags ${depth[@]+"${depth[@]}"} origin "$1" >/dev/null 2>&1 || return 1
 	git cat-file -e "$1^{commit}" 2>/dev/null
 }
 

@@ -186,6 +186,26 @@ else
 	fail "a merge group whose base must be fetched: the script failed"
 fi
 
+# A dry run in a full clone fetches a missing commit without making the clone shallow.
+full="$scratch/full"
+g clone -q "file://$origin" "$full"
+(
+	cd "$origin"
+	echo n >>plugins-notes.md
+	g add -A
+	g commit -qm "a change not yet in the full clone"
+	git rev-parse HEAD >"$scratch/newer"
+)
+newer="$(cat "$scratch/newer")"
+if out="$(cd "$full" && "$script" diff HEAD "$newer" 2>/dev/null)"; then
+	check "a full clone fetches a missing commit" "" "$out"
+else
+	fail "a full clone fetches a missing commit: the script failed"
+fi
+if [ "$(git -C "$full" rev-parse --is-shallow-repository)" != false ]; then
+	fail "a full clone must stay full after the script fetched a commit"
+fi
+
 if [ "$failures" -gt 0 ]; then
 	echo "$failures failure(s)" >&2
 	exit 1
