@@ -5,7 +5,7 @@ The code is cross-platform (`app.loopnow.mobile`); Android is the active build a
 
 ## Features (M1)
 
-- Sign in with a Loop Now account (Clerk native Expo SDK, email verification code).
+- Sign in or create an account with Loop Now (Clerk native Expo SDK: Google and GitHub OAuth via system browser / Chrome Custom Tabs returning to `loopnow://sso-callback`, plus email verification code). Native OAuth requires `loopnow://sso-callback` in Clerk Dashboard under **Configure › Native applications › Allowlist for mobile SSO redirect**.
 - List your computers from `https://relay.loop-now.app/v1/app/hosts` with online/offline state, last-seen timestamps, pull-to-refresh, foreground refresh, and 30-second refresh while visible.
 - Open an online computer in a sandboxed WebView through `POST /v1/app/open/{hostId}` (sending `<model> · Loop Now app` as `deviceName`), reusing the host's device session cookie on subsequent launches and re-pairing automatically if the host answers 401 / not paired.
 - Keep one mounted WebView per opened computer, switch computers from the top header, and map Android Back to WebView history back before returning to the computers list.

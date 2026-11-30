@@ -22,6 +22,7 @@
     "@clerk/expo": "^4.17.8",
     "expo": "~58.1.0",
     "expo-application": "~58.1.2",
+    "expo-auth-session": "~58.0.20",
     "expo-constants": "~58.0.16",
     "expo-crypto": "~58.0.9",
     "expo-device": "~58.0.5",

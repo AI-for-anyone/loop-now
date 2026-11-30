@@ -12,6 +12,11 @@ export interface Messages {
   signIn: {
     title: string
     subtitle: string
+    continueWithGoogle: string
+    continueWithGitHub: string
+    continuingWithGoogle: string
+    continuingWithGitHub: string
+    orDivider: string
     emailLabel: string
     emailPlaceholder: string
     continueButton: string
@@ -36,6 +41,10 @@ export interface Messages {
     sessionExpiredNotice: string
     genericError: string
     nativeApiDisabled: string
+    ssoCallbackInvalid: string
+    ssoIncomplete: string
+    ssoAccountExists: string
+    ssoNotEnabled: string
   }
   computers: {
     title: string
@@ -125,6 +134,11 @@ export const enUS: Messages = {
   signIn: {
     title: 'Sign in to Loop Now',
     subtitle: 'Access your computers and Agents from your phone.',
+    continueWithGoogle: 'Continue with Google',
+    continueWithGitHub: 'Continue with GitHub',
+    continuingWithGoogle: 'Continuing with Google...',
+    continuingWithGitHub: 'Continuing with GitHub...',
+    orDivider: 'or',
     emailLabel: 'Email address',
     emailPlaceholder: 'you@example.com',
     continueButton: 'Continue with email',
@@ -143,12 +157,16 @@ export const enUS: Messages = {
     signInPrompt: 'Already have an account?',
     signInAction: 'Sign in',
     createTitle: 'Create your Loop Now account',
-    createSubtitle: 'Enter your email address and we will send a verification code.',
+    createSubtitle: 'Continue with Google, GitHub, or your email address.',
     emailRequired: 'Enter your email address.',
     codeRequired: 'Enter the verification code.',
     sessionExpiredNotice: 'Your sign-in session expired. Sign in again to continue.',
     genericError: 'Could not complete sign-in. Check your details and try again.',
     nativeApiDisabled: 'Native sign-in is disabled on this Clerk instance. Ask the maintainer to enable Clerk Native API.',
+    ssoCallbackInvalid: 'Could not finish sign-in from the browser callback. Please try again.',
+    ssoIncomplete: 'Sign-in could not be completed with this provider. Try again or continue with your email address.',
+    ssoAccountExists: 'An account with this email already exists. Sign in with your email address instead.',
+    ssoNotEnabled: 'This sign-in method is not enabled on this Clerk instance.',
   },
   computers: {
     title: 'Your computers',
