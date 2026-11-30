@@ -132,12 +132,12 @@ function ComputerNameSection({ computer, loadError }: { computer: Schemas['Compu
   return (
     <SheetSection id="settings-computer-name" titleId="settings-computer-name-title" index={0} title={copy.title}>
       <div className="grid gap-4">
-        <p className="text-[13.5px] leading-[1.65] text-ink-700">{copy.intro}</p>
+        <p className="text-[14.5px] leading-[1.65] text-ink-700">{copy.intro}</p>
         <ErrorAlert error={loadError} />
 
         {computer && (
           <form className="grid gap-1.5" onSubmit={save} noValidate>
-            <Label htmlFor={inputId} className="text-[13px] font-medium text-ink-700">
+            <Label htmlFor={inputId} className="text-[14px] font-medium text-ink-700">
               {copy.label}
             </Label>
             <div className="flex flex-wrap items-center gap-2">
@@ -172,19 +172,19 @@ function ComputerNameSection({ computer, loadError }: { computer: Schemas['Compu
                 </Button>
               )}
               {savedNotice && !dirty && !update.isPending && (
-                <span role="status" className="inline-flex items-center gap-1 text-[12.5px] font-medium text-green-text">
+                <span role="status" className="inline-flex items-center gap-1 text-[13.5px] font-medium text-green-text">
                   <CheckIcon aria-hidden="true" className="size-3.5" />
                   {copy.saved}
                 </span>
               )}
             </div>
             {serverNameError && (
-              <p role="alert" className="text-[12.5px] font-medium text-red-text">
+              <p role="alert" className="text-[13.5px] font-medium text-red-text">
                 {serverNameError}
               </p>
             )}
             {hint && (
-              <p id={`${inputId}-hint`} className="text-[12.5px] text-ink-500">
+              <p id={`${inputId}-hint`} className="text-[13.5px] text-ink-500">
                 {hint}
               </p>
             )}
@@ -248,7 +248,7 @@ function RelayAccountSection({ account, loadError }: { account: Schemas['RelayAc
   return (
     <SheetSection id="settings-relay-account" titleId="settings-relay-account-title" index={1} title={copy.title}>
       <div className="grid gap-4">
-        <p className="text-[13.5px] leading-[1.65] text-ink-700">{copy.intro}</p>
+        <p className="text-[14.5px] leading-[1.65] text-ink-700">{copy.intro}</p>
         <ErrorAlert error={loadError} />
 
         {account?.signedIn && (
@@ -267,7 +267,7 @@ function RelayAccountSection({ account, loadError }: { account: Schemas['RelayAc
               </Button>
             </div>
 
-            <dl className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-x-4 gap-y-2 text-[12.5px]">
+            <dl className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-x-4 gap-y-2 text-[13.5px]">
               {account.accountId && (
                 <div className="flex flex-col gap-0.5">
                   <dt className="text-ink-500">{copy.accountId}</dt>
@@ -286,7 +286,7 @@ function RelayAccountSection({ account, loadError }: { account: Schemas['RelayAc
               </div>
             </dl>
 
-            <p className="text-[12.5px] leading-[1.6] text-ink-500">{copy.signOutHint}</p>
+            <p className="text-[13.5px] leading-[1.6] text-ink-500">{copy.signOutHint}</p>
           </div>
         )}
 
@@ -297,20 +297,20 @@ function RelayAccountSection({ account, loadError }: { account: Schemas['RelayAc
               <span>{copy.waitingTitle}</span>
             </AlertTitle>
             <AlertDescription className="grid min-w-0 gap-3 pt-1">
-              <p className="mb-0! text-[13.5px] leading-[1.6] text-ink-700">{copy.waitingBody}</p>
-              <p className="mb-0! font-mono text-[12.5px] text-ink-700 tabular-nums">
+              <p className="mb-0! text-[14.5px] leading-[1.6] text-ink-700">{copy.waitingBody}</p>
+              <p className="mb-0! font-mono text-[13.5px] text-ink-700 tabular-nums">
                 {remainingMs > 0 ? copy.expiresIn(remainingMs) : copy.expiredWaiting}
               </p>
-              {popupBlocked && <p className="mb-0! text-[13px] font-semibold text-ink">{copy.popupBlocked}</p>}
+              {popupBlocked && <p className="mb-0! text-[14px] font-semibold text-ink">{copy.popupBlocked}</p>}
 
               <div className="grid gap-1.5">
-                <span id={signInLinkId} className="text-[12px] font-medium text-ink-500">
+                <span id={signInLinkId} className="text-[13px] font-medium text-ink-500">
                   {copy.signInLinkLabel}
                 </span>
                 <div className="flex items-center gap-2 rounded-input border border-code-border bg-code-bg py-1.5 pr-2 pl-2.5">
                   <code
                     aria-labelledby={signInLinkId}
-                    className="min-w-0 flex-1 font-mono text-[12px] break-all text-code-fg select-all"
+                    className="min-w-0 flex-1 font-mono text-[13px] break-all text-code-fg select-all"
                   >
                     {signIn.url}
                   </code>
@@ -365,13 +365,13 @@ function RelayAccountSection({ account, loadError }: { account: Schemas['RelayAc
                 <LogInIcon aria-hidden="true" />
                 {startSignIn.isPending ? copy.startingSignIn : copy.signIn}
               </Button>
-              <span className="font-mono text-[12px] text-ink-500">{account.relayUrl}</span>
+              <span className="font-mono text-[13px] text-ink-500">{account.relayUrl}</span>
             </div>
 
             {account.error && (
               <Alert variant="error" role="alert">
                 <AlertTitle>{copy.lastSignInError}</AlertTitle>
-                <AlertDescription className="font-mono text-[13px] break-words">{account.error}</AlertDescription>
+                <AlertDescription className="font-mono text-[14px] break-words">{account.error}</AlertDescription>
               </Alert>
             )}
           </div>
@@ -425,17 +425,17 @@ function TunnelSection({
   return (
     <SheetSection id="settings-tunnel" titleId="settings-tunnel-title" index={2} title={copy.title}>
       <div className="grid gap-4">
-        <p className="text-[13.5px] leading-[1.65] text-ink-700">{copy.intro}</p>
+        <p className="text-[14.5px] leading-[1.65] text-ink-700">{copy.intro}</p>
         <ErrorAlert error={loadError} />
 
         {tunnel && (
           <>
             <div className="flex items-center gap-4 border-y border-hairline px-1 py-3">
               <div className="grid min-w-0 flex-1 gap-0.5 leading-[1.5]">
-                <label htmlFor={switchId} className="cursor-pointer text-[14.5px] font-semibold">
+                <label htmlFor={switchId} className="cursor-pointer text-[15px] font-semibold">
                   {copy.switchLabel}
                 </label>
-                <p id={`${switchId}-description`} className="text-[12.5px] text-ink-700">
+                <p id={`${switchId}-description`} className="text-[13.5px] text-ink-700">
                   {!signedIn && !tunnel.enabled ? copy.signInFirst : copy.switchDescription}
                 </p>
               </div>
@@ -446,7 +446,7 @@ function TunnelSection({
                 aria-describedby={`${switchId}-description`}
                 onCheckedChange={(enabled) => updateTunnel.mutate({ enabled })}
               />
-              <span aria-hidden="true" className="-ml-2 w-6 text-[12px] font-medium text-ink-700">
+              <span aria-hidden="true" className="-ml-2 w-6 text-[13px] font-medium text-ink-700">
                 {tunnel.enabled ? copy.on : copy.off}
               </span>
             </div>
@@ -459,10 +459,10 @@ function TunnelSection({
 
               {tunnel.url && (
                 <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-                  <span className="text-[12.5px] text-ink-500">
+                  <span className="text-[13.5px] text-ink-500">
                     {tunnel.state === 'online' ? copy.publicAddress : copy.reservedAddress}
                   </span>
-                  <code className="font-mono text-[13px] break-all text-ink select-all">{tunnel.url}</code>
+                  <code className="font-mono text-[14px] break-all text-ink select-all">{tunnel.url}</code>
                   <Button type="button" size="xs" variant="secondary" onClick={() => void copyPublicUrl()}>
                     {copiedUrl ? <CheckIcon aria-hidden="true" /> : <CopyIcon aria-hidden="true" />}
                     {copiedUrl ? t.common.copied : t.common.copy}
@@ -473,7 +473,7 @@ function TunnelSection({
 
             {download && (
               <div className="grid gap-1.5 rounded-card border border-hairline bg-surface-subtle px-3.5 py-2.5">
-                <p className="text-[12.5px] font-medium text-ink-700 tabular-nums">
+                <p className="text-[13.5px] font-medium text-ink-700 tabular-nums">
                   {copy.downloadingDetail(download.version, download.receivedBytes, download.totalBytes)}
                 </p>
                 <div
@@ -498,13 +498,13 @@ function TunnelSection({
 
             {tunnel.state === 'failed' && (
               <Alert variant="error" role="alert">
-                <AlertDescription className="grid gap-1.5 text-[13px] leading-[1.6]">
+                <AlertDescription className="grid gap-1.5 text-[14px] leading-[1.6]">
                   <p className="mb-0! font-medium">
                     {tunnel.errorCode ? copy.errorCodes[tunnel.errorCode] : copy.errorFallback}
                   </p>
-                  {tunnel.error && <p className="mb-0! font-mono text-[12.5px] break-words">{tunnel.error}</p>}
+                  {tunnel.error && <p className="mb-0! font-mono text-[13.5px] break-words">{tunnel.error}</p>}
                   {retryAtMs !== null && (
-                    <p className="mb-0! font-mono text-[12px] text-ink-700 tabular-nums">
+                    <p className="mb-0! font-mono text-[13px] text-ink-700 tabular-nums">
                       {retryRemainingMs > 0 ? copy.retryingIn(retryRemainingMs) : copy.retryingSoon}
                     </p>
                   )}
@@ -513,7 +513,7 @@ function TunnelSection({
             )}
 
             {(tunnel.cloudflared || tunnel.hostname) && (
-              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-hairline pt-3 text-[12.5px] text-ink-500">
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-hairline pt-3 text-[13.5px] text-ink-500">
                 <div className="min-w-0">
                   {tunnel.cloudflared && (
                     <span className="font-mono" title={tunnel.cloudflared.path}>
@@ -523,7 +523,7 @@ function TunnelSection({
                 </div>
                 {tunnel.hostname && (
                   <div className="flex flex-wrap items-center gap-2">
-                    {!signedIn && <span className="text-[12px] text-ink-500">{copy.releaseNeedsSignIn}</span>}
+                    {!signedIn && <span className="text-[13px] text-ink-500">{copy.releaseNeedsSignIn}</span>}
                     <Button
                       type="button"
                       size="xs"
@@ -630,7 +630,7 @@ function DeviceRow({
           </form>
         ) : (
           <>
-            <span className="min-w-0 flex-1 text-[14.5px] font-semibold [overflow-wrap:anywhere]">{device.name}</span>
+            <span className="min-w-0 flex-1 text-[15px] font-semibold [overflow-wrap:anywhere]">{device.name}</span>
             <div className="flex shrink-0 items-center gap-1">
               <Button
                 type="button"
@@ -658,13 +658,13 @@ function DeviceRow({
       </div>
 
       {editing && (nameError || serverFieldError) && (
-        <p role="alert" className="text-[12.5px] font-medium text-red-text">
+        <p role="alert" className="text-[13.5px] font-medium text-red-text">
           {nameError ?? serverFieldError}
         </p>
       )}
       {editing && !serverFieldError && <ErrorAlert error={rename.error} />}
 
-      <dl className="grid grid-cols-[repeat(auto-fit,minmax(160px,1fr))] gap-x-4 gap-y-1.5 pl-7 text-[12.5px]">
+      <dl className="grid grid-cols-[repeat(auto-fit,minmax(160px,1fr))] gap-x-4 gap-y-1.5 pl-7 text-[13.5px]">
         <div className="flex flex-col gap-0.5">
           <dt className="text-ink-500">{copy.createdAt}</dt>
           <dd className="font-mono text-ink-700">{t.common.time(device.createdAt)}</dd>
@@ -816,7 +816,7 @@ export function DevicesSettings() {
       <SheetSection id="settings-devices" titleId="settings-devices-title" index={3} title={t.devices.list.title}>
         <div className="grid gap-4">
           <div className="flex flex-wrap items-start gap-x-4 gap-y-2.5">
-            <p className="min-w-0 flex-[1_1_280px] text-[13.5px] leading-[1.65] text-ink-700">{t.devices.list.intro}</p>
+            <p className="min-w-0 flex-[1_1_280px] text-[14.5px] leading-[1.65] text-ink-700">{t.devices.list.intro}</p>
             <Button type="button" disabled={!canAddDevice} onClick={() => setAdding(true)}>
               <PlusIcon aria-hidden="true" />
               {t.devices.list.add}
@@ -824,18 +824,18 @@ export function DevicesSettings() {
           </div>
 
           {remote && !canAddDevice && (
-            <p className="text-[12.5px] text-ink-500">{t.devices.list.turnOnFirst}</p>
+            <p className="text-[13.5px] text-ink-500">{t.devices.list.turnOnFirst}</p>
           )}
           {canAddDevice && tunnelStarting && (
-            <p className="text-[12.5px] text-ink-500">{t.devices.list.tunnelStartingHint}</p>
+            <p className="text-[13.5px] text-ink-500">{t.devices.list.tunnelStartingHint}</p>
           )}
 
           <ErrorAlert error={devices.error} />
 
-          {devices.isPending && !devices.data && <p className="text-[13.5px] text-ink-500">{t.common.loading}</p>}
+          {devices.isPending && !devices.data && <p className="text-[14.5px] text-ink-500">{t.common.loading}</p>}
 
           {devices.isSuccess && deviceList.length === 0 && (
-            <p className="text-[13.5px] text-ink-500">{t.devices.list.empty}</p>
+            <p className="text-[14.5px] text-ink-500">{t.devices.list.empty}</p>
           )}
 
           {deviceList.length > 0 && (
@@ -850,17 +850,17 @@ export function DevicesSettings() {
 
       <SheetSection id="settings-remote-access" titleId="settings-remote-access-title" index={4} title={t.devices.remote.title}>
         <div className="grid gap-4">
-          <p className="text-[13.5px] leading-[1.65] text-ink-700">{t.devices.remote.intro}</p>
+          <p className="text-[14.5px] leading-[1.65] text-ink-700">{t.devices.remote.intro}</p>
           <ErrorAlert error={remoteAccess.error} />
 
           {remote && (
             <>
               <div className="flex items-center gap-4 border-y border-hairline px-1 py-3">
                 <div className="grid min-w-0 flex-1 gap-0.5 leading-[1.5]">
-                  <label htmlFor={switchId} className="cursor-pointer text-[14.5px] font-semibold">
+                  <label htmlFor={switchId} className="cursor-pointer text-[15px] font-semibold">
                     {t.devices.remote.switchLabel}
                   </label>
-                  <p id={`${switchId}-description`} className="text-[12.5px] text-ink-700">
+                  <p id={`${switchId}-description`} className="text-[13.5px] text-ink-700">
                     {t.devices.remote.switchDescription}
                   </p>
                 </div>
@@ -871,7 +871,7 @@ export function DevicesSettings() {
                   aria-describedby={`${switchId}-description`}
                   onCheckedChange={toggleRemote}
                 />
-                <span aria-hidden="true" className="-ml-2 w-6 text-[12px] font-medium text-ink-700">
+                <span aria-hidden="true" className="-ml-2 w-6 text-[13px] font-medium text-ink-700">
                   {remote.enabled ? t.devices.remote.on : t.devices.remote.off}
                 </span>
               </div>
@@ -880,8 +880,8 @@ export function DevicesSettings() {
                 <Badge tone={remoteStateTone(remote.state)}>{t.devices.remote.state[remote.state]}</Badge>
                 {remote.state === 'listening' && remote.url && (
                   <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-                    <span className="text-[12.5px] text-ink-500">{t.devices.remote.address}</span>
-                    <code className="font-mono text-[13px] break-all text-ink select-all">{remote.url}</code>
+                    <span className="text-[13.5px] text-ink-500">{t.devices.remote.address}</span>
+                    <code className="font-mono text-[14px] break-all text-ink select-all">{remote.url}</code>
                     <Button type="button" size="xs" variant="secondary" onClick={() => void copyAddress()}>
                       {copiedUrl ? <CheckIcon aria-hidden="true" /> : <CopyIcon aria-hidden="true" />}
                       {copiedUrl ? t.common.copied : t.common.copy}
@@ -892,12 +892,12 @@ export function DevicesSettings() {
 
               {remote.state === 'failed' && remote.error && (
                 <Alert variant="error" role="alert">
-                  <AlertDescription className="font-mono text-[13px] break-words">{remote.error}</AlertDescription>
+                  <AlertDescription className="font-mono text-[14px] break-words">{remote.error}</AlertDescription>
                 </Alert>
               )}
 
               <form className="grid gap-1.5" onSubmit={savePort} noValidate>
-                <Label htmlFor={portInputId} className="text-[13px] font-medium text-ink-700">
+                <Label htmlFor={portInputId} className="text-[14px] font-medium text-ink-700">
                   {t.devices.remote.port.label}
                 </Label>
                 <div className="flex flex-wrap items-center gap-2">
@@ -921,11 +921,11 @@ export function DevicesSettings() {
                   </Button>
                 </div>
                 {(portError || serverPortError) && (
-                  <p role="alert" className="text-[12.5px] font-medium text-red-text">
+                  <p role="alert" className="text-[13.5px] font-medium text-red-text">
                     {portError ?? serverPortError}
                   </p>
                 )}
-                <p id={`${portInputId}-hint`} className="text-[12.5px] text-ink-500">
+                <p id={`${portInputId}-hint`} className="text-[13.5px] text-ink-500">
                   {t.devices.remote.port.hint}
                 </p>
               </form>

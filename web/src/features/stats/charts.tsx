@@ -48,7 +48,7 @@ function linePath(points: ({ x: number; y: number } | null)[]) {
 
 export function Legend({ items }: { items: { label: string; color: string; kind: 'rect' | 'line' }[] }) {
   return (
-    <ul className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-ink-700">
+    <ul className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-ink-700">
       {items.map((item) => (
         <li key={item.label} className="inline-flex items-center gap-[5px]">
           <span aria-hidden="true" className={item.kind === 'rect' ? 'size-2.5 rounded-[3px]' : 'h-0.5 w-3.5'} style={{ background: item.color }} />
@@ -69,7 +69,7 @@ function Tip({ id, x, width, title, rows }: { id: string; x: number; width: numb
     <div
       id={id}
       role="tooltip"
-      className="pointer-events-none absolute top-1 z-10 flex min-w-[120px] flex-col gap-0.5 rounded-input bg-tooltip-bg px-3 py-2 text-[12px] leading-[1.5] whitespace-nowrap text-tooltip-fg shadow-floating"
+      className="pointer-events-none absolute top-1 z-10 flex min-w-[120px] flex-col gap-0.5 rounded-input bg-tooltip-bg px-3 py-2 text-[13px] leading-[1.5] whitespace-nowrap text-tooltip-fg shadow-floating"
       style={{ left: x, transform: shift }}
     >
       <span className="font-semibold text-tooltip-muted">{title}</span>

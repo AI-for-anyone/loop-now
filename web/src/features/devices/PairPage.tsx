@@ -160,22 +160,22 @@ export function PairPage({ mode = 'route' }: { mode?: 'route' | 'gate' }) {
           <div role="status" className="flex flex-col gap-3 py-4">
             <div className="flex items-center gap-2.5">
               <LoaderCircleIcon aria-hidden="true" className="size-5 shrink-0 animate-spin text-riso-blue" />
-              <h1 className="text-[18px] leading-snug font-semibold tracking-tight">{copy.pairingTitle}</h1>
+              <h1 className="text-[20px] leading-snug font-semibold tracking-tight">{copy.pairingTitle}</h1>
             </div>
-            <p className="text-[13.5px] leading-[1.65] text-ink-700">{copy.pairingBody}</p>
+            <p className="text-[15px] leading-[1.65] text-ink-700">{copy.pairingBody}</p>
           </div>
         ) : (
           <div className="flex flex-col gap-4">
             <div className="flex flex-col gap-1.5">
-              <h1 className="text-[19px] leading-snug font-semibold tracking-tight">{copy.title}</h1>
-              <p className="text-[13.5px] leading-[1.65] text-ink-700">
+              <h1 className="text-[20px] leading-snug font-semibold tracking-tight">{copy.title}</h1>
+              <p className="text-[15px] leading-[1.65] text-ink-700">
                 {mode === 'gate' ? copy.gateBody : copy.manualIntro}
               </p>
             </div>
 
             {error !== null && (
               <Alert variant={localDoorError ? 'warning' : 'error'} role="alert">
-                <AlertDescription className="flex flex-col gap-2.5 text-[13.5px] leading-[1.6]">
+                <AlertDescription className="flex flex-col gap-2.5 text-[14.5px] leading-[1.6]">
                   <span className="break-words">{pairingErrorMessage(error)}</span>
                   {localDoorError && (
                     <div>
@@ -196,7 +196,7 @@ export function PairPage({ mode = 'route' }: { mode?: 'route' | 'gate' }) {
                     {copy.signInWithAccount}
                   </a>
                 </Button>
-                <div className="flex items-center gap-3 text-[12px] text-ink-500" aria-hidden="true">
+                <div className="flex items-center gap-3 text-[13px] text-ink-500" aria-hidden="true">
                   <span className="h-px flex-1 bg-hairline" />
                   <span>{copy.signInDivider}</span>
                   <span className="h-px flex-1 bg-hairline" />
@@ -206,7 +206,7 @@ export function PairPage({ mode = 'route' }: { mode?: 'route' | 'gate' }) {
 
             <form className="grid gap-3.5" onSubmit={(event) => void submitManual(event)} noValidate>
               <div className="grid gap-1.5">
-                <Label htmlFor={codeFieldId} className="text-[13px] font-medium text-ink-700">
+                <Label htmlFor={codeFieldId} className="text-[14px] font-medium text-ink-700">
                   {copy.codeLabel}
                 </Label>
                 <Input
@@ -224,17 +224,17 @@ export function PairPage({ mode = 'route' }: { mode?: 'route' | 'gate' }) {
                     setCodeInput(event.target.value)
                     setCodeError(null)
                   }}
-                  className="h-10 font-mono text-[13px]"
+                  className="h-10 font-mono text-[14px]"
                 />
                 {(codeError || serverCodeError) && (
-                  <p role="alert" className="text-[12.5px] font-medium text-red-text">
+                  <p role="alert" className="text-[13.5px] font-medium text-red-text">
                     {codeError ?? serverCodeError}
                   </p>
                 )}
               </div>
 
               <div className="grid gap-1.5">
-                <Label htmlFor={nameFieldId} className="text-[13px] font-medium text-ink-700">
+                <Label htmlFor={nameFieldId} className="text-[14px] font-medium text-ink-700">
                   {copy.nameLabel}
                 </Label>
                 <Input
@@ -249,7 +249,7 @@ export function PairPage({ mode = 'route' }: { mode?: 'route' | 'gate' }) {
                   className="h-10"
                 />
                 {serverNameError && (
-                  <p role="alert" className="text-[12.5px] font-medium text-red-text">
+                  <p role="alert" className="text-[13.5px] font-medium text-red-text">
                     {serverNameError}
                   </p>
                 )}
