@@ -1,4 +1,4 @@
-import { bytes, clock, dateTime, grouped, monthDay, monthDayClock, preciseClock } from '../format'
+import { bytes, clock, compact, dateTime, grouped, monthDay, monthDayClock, preciseClock } from '../format'
 
 const locale = 'zh-CN'
 
@@ -57,6 +57,11 @@ export function formatMonthDayClock(time: string): string {
 
 export function formatCount(value: number): string {
   return grouped(locale, value)
+}
+
+// Compact K / M / B notation (15K, 2.5M, 2.9B), matching the English UI for stats token counts.
+export function formatCompact(value: number): string {
+  return compact('en-US', value)
 }
 
 export function formatTime(time: string): string {

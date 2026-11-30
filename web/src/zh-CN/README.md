@@ -13,7 +13,8 @@ in English, next to its code. A file here mirrors the path of the code it tests 
     `features/settings/SettingsPage.zh.test.tsx` (the English side of both lives in the main suite; how `?lang=`, the saved
     choice and the browser language are resolved is a pure function tested in `src/i18n/i18n.test.ts`).
 - **Behaviour that differs by language**
-  - date, time and number formats and Chinese units (秒, 分, 小时, 万): `i18n/zh-table.zh.test.ts`;
+  - date, time and number formats and Chinese units (秒, 分, 小时, K/M/B for stats tokens): `i18n/zh-table.zh.test.ts` and
+    `features/stats/StatsPage.zh.test.tsx`;
   - joins with Chinese punctuation (、, ：, （）) in copy functions: `i18n/zh-table.zh.test.ts`, the deleted sender's
     full-width brackets in `features/chat/InboxReminder.zh.test.tsx`, the error code copy joined with the server detail in
     `lib/errors.zh.test.ts`, and the sentences describing each runtime in global settings, joined without a space:
