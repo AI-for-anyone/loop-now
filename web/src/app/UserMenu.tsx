@@ -1,0 +1,199 @@
+import { useSyncExternalStore } from 'react'
+import { useLocation, useNavigate } from 'react-router'
+import { DropdownMenu } from 'radix-ui'
+import { Settings, Smartphone, Sun } from 'lucide-react'
+import { serverVersionStore } from '@/api/client'
+import { useComputer, useRelayAccount } from '@/api/devices'
+import { useContextInfo } from '@/api/queries'
+import { NavIcon, type NavIconName } from '@/components/NavIcon'
+import { mac } from '@/features/chat/composer-style'
+import { useRelayHostsContext } from '@/features/devices/relay-hosts-context'
+import { t } from '@/i18n'
+import { cn } from '@/lib/utils'
+import { useTheme } from '@/theme/store'
+import { useConnectionStatus } from './connection-status'
+
+const text = t.shell
+
+const platformMenuEntries: readonly { to: string; key: string; icon: NavIconName; label: string }[] = [
+  { to: '/plugins', key: 'plugins', icon: 'plugins', label: text.items.plugins },
+  { to: '/skills', key: 'skills', icon: 'skills', label: text.items.skills },
+  { to: '/stats', key: 'stats', icon: 'stats', label: text.items.stats },
+  { to: '/identities', key: 'identities', icon: 'identities', label: text.items.identities },
+]
+
+// Mask email addresses (al***@domain) and shorten long opaque account IDs while keeping short handles intact.
+function formatAccountLabel(raw: string): string {
+  const trimmed = raw.trim()
+  const at = trimmed.indexOf('@')
+  if (at > 0) {
+    const local = trimmed.slice(0, at)
+    const domain = trimmed.slice(at)
+    const prefix = local.slice(0, Math.min(2, local.length))
+    return `${prefix}***${domain}`
+  }
+  if (trimmed.length > 18) return `${trimmed.slice(0, 8)}…${trimmed.slice(-4)}`
+  return trimmed
+}
+
+function avatarInitial(name: string): string {
+  const match = /[\p{L}\p{N}]/u.exec(name)
+  return (match?.[0] ?? 'L').toUpperCase()
+}
+
+const menuItemClass = (active: boolean) =>
+  cn(
+    'flex h-[34px] w-full cursor-pointer items-center gap-2.5 rounded-ticket px-2.5 text-[14px] transition-colors outline-none select-none data-[highlighted]:bg-surface-hover data-[highlighted]:text-ink',
+    active ? 'bg-surface-active font-semibold text-ink' : 'font-medium text-ink-700',
+  )
+
+// Bottom-left account row and upward-opening menu (replaces ScopeSwitcher + Settings gear).
+// Shows the signed-in Loop Now account (masked) or, when not signed in, this computer's name and "Not signed in",
+// paired with the live connection dot. Opens Settings, Phones and other devices, Appearance, Platform management
+// (Plugin market, Skills library, Stats, External identities), and a connection + server version footer.
+export function UserMenu({ onNavigate }: { onNavigate?: () => void }) {
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
+  const connection = useConnectionStatus()
+  const context = useContextInfo()
+  const isLocal = context.data?.door === 'local'
+  const computer = useComputer(isLocal)
+  const relayAccount = useRelayAccount(isLocal)
+  const { hosts } = useRelayHostsContext()
+  const version = useSyncExternalStore(serverVersionStore.subscribe, serverVersionStore.get)
+  const { skin, mode, supportsDark } = useTheme()
+
+  const selfHost = hosts.find((host) => host.self)
+  const computerName = computer.data?.name || selfHost?.name || selfHost?.hostname || t.devices.switcher.thisComputer
+  const signedIn = isLocal && relayAccount.data?.signedIn === true
+  const rawAccountId = signedIn ? relayAccount.data?.accountId ?? null : null
+  const primaryName = signedIn
+    ? rawAccountId
+      ? formatAccountLabel(rawAccountId)
+      : t.devices.account.title
+    : computerName
+  const secondaryLine = signedIn
+    ? text.userMenu.signedInLine(connection.state === 'connected', connection.style.label)
+    : isLocal
+      ? text.userMenu.notSignedIn
+      : connection.style.label
+  const headerSubline = signedIn ? text.userMenu.signedInHeader : text.userMenu.notSignedIn
+
+  const initial = avatarInitial(primaryName)
+  const appearanceHint = supportsDark ? t.settings.appearance.modes[mode] : t.settings.appearance.skins[skin].name
+  const formattedVersion = version ? (version.startsWith('v') ? version : `v${version}`) : null
+  const connectionSummary =
+    connection.state === 'connected'
+      ? isLocal
+        ? text.userMenu.connectedLocal
+        : `${connection.style.label} · ${connection.host}`
+      : connection.style.label
+  const footerLine = formattedVersion ? `${connectionSummary} · ${formattedVersion}` : connectionSummary
+
+  const firstSegment = pathname.split('/').filter(Boolean)[0] ?? null
+  const go = (to: string) => {
+    onNavigate?.()
+    void navigate(to)
+  }
+
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger asChild>
+        <button
+          type="button"
+          aria-label={text.userMenu.trigger(primaryName)}
+          className="group flex h-[46px] w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-card px-2 text-left transition-colors outline-none hover:bg-sidebar-hover focus-visible:shadow-focus data-[state=open]:bg-sidebar-hover"
+        >
+          <span
+            aria-hidden="true"
+            className="relative inline-flex size-[30px] shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#0066DB] to-[#7C3AED] text-[13px] font-bold text-white [[data-skin=plate]_&]:bg-riso-blue [[data-skin=plate]_&]:bg-none [[data-skin=plate]_&]:ring-1 [[data-skin=plate]_&]:ring-ink"
+          >
+            {initial}
+            <span
+              className={cn(
+                'absolute -right-0.5 -bottom-0.5 size-[9px] rounded-full border-2 border-sidebar-bg',
+                connection.style.dot,
+              )}
+            />
+          </span>
+          <span className="flex min-w-0 flex-1 flex-col leading-tight">
+            <span title={rawAccountId ?? primaryName} className="min-w-0 truncate text-[14px] font-semibold text-sidebar-fg">
+              {primaryName}
+            </span>
+            <span title={secondaryLine} className="min-w-0 truncate text-[12px] text-sidebar-muted">
+              {secondaryLine}
+            </span>
+          </span>
+          <NavIcon name="updown" className="size-4 shrink-0 text-sidebar-group" />
+        </button>
+      </DropdownMenu.Trigger>
+
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content
+          side="top"
+          align="start"
+          sideOffset={8}
+          collisionPadding={8}
+          className="z-[60] w-[min(280px,calc(100vw-24px))] rounded-panel border border-hairline-strong bg-surface-elevated p-1.5 text-ink shadow-floating outline-none"
+        >
+          {/* Account header */}
+          <div className="mb-1 flex items-center gap-2.5 border-b border-hairline px-2.5 pt-2 pb-3">
+            <span
+              aria-hidden="true"
+              className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#0066DB] to-[#7C3AED] text-[14px] font-bold text-white [[data-skin=plate]_&]:bg-riso-blue [[data-skin=plate]_&]:bg-none [[data-skin=plate]_&]:ring-1 [[data-skin=plate]_&]:ring-ink"
+            >
+              {initial}
+            </span>
+            <div className="min-w-0 flex-1 leading-tight">
+              <p title={rawAccountId ?? primaryName} className="truncate text-[14.5px] font-semibold text-ink">
+                {primaryName}
+              </p>
+              <p className="mt-0.5 truncate text-[12px] text-ink-500">{headerSubline}</p>
+            </div>
+          </div>
+
+          <DropdownMenu.Item onSelect={() => go('/settings')} className={menuItemClass(pathname === '/settings')}>
+            <Settings aria-hidden="true" className="size-4 shrink-0 text-ink-500" strokeWidth={1.8} />
+            <span className="min-w-0 flex-1 truncate">{text.userMenu.settings}</span>
+            <kbd className="shrink-0 font-sans text-[11.5px] text-ink-500">{text.settingsShortcut(mac)}</kbd>
+          </DropdownMenu.Item>
+
+          <DropdownMenu.Item onSelect={() => go('/settings/devices')} className={menuItemClass(pathname === '/settings/devices')}>
+            <Smartphone aria-hidden="true" className="size-4 shrink-0 text-ink-500" strokeWidth={1.8} />
+            <span className="min-w-0 flex-1 truncate">{t.devices.title}</span>
+          </DropdownMenu.Item>
+
+          <DropdownMenu.Item onSelect={() => go('/settings#settings-appearance')} className={menuItemClass(false)}>
+            <Sun aria-hidden="true" className="size-4 shrink-0 text-ink-500" strokeWidth={1.8} />
+            <span className="min-w-0 flex-1 truncate">{t.settings.appearance.title}</span>
+            <span className="shrink-0 text-[12px] text-ink-500">{appearanceHint}</span>
+          </DropdownMenu.Item>
+
+          <DropdownMenu.Separator className="my-1.5 h-px bg-hairline" />
+
+          <DropdownMenu.Group>
+            <DropdownMenu.Label className="px-2.5 pt-1 pb-1 text-[11.5px] font-semibold tracking-[0.06em] text-ink-500 uppercase">
+              {text.groups.platform}
+            </DropdownMenu.Label>
+            {platformMenuEntries.map((entry) => (
+              <DropdownMenu.Item key={entry.key} onSelect={() => go(entry.to)} className={menuItemClass(firstSegment === entry.key)}>
+                <NavIcon name={entry.icon} className="size-4 text-ink-500 [stroke-width:1.9]" />
+                <span className="min-w-0 flex-1 truncate">{entry.label}</span>
+              </DropdownMenu.Item>
+            ))}
+          </DropdownMenu.Group>
+
+          <DropdownMenu.Separator className="my-1.5 h-px bg-hairline" />
+
+          {/* Connection + version footer */}
+          <div className="flex items-center gap-2 px-2.5 py-1.5 text-[12px] text-ink-500">
+            <span aria-hidden="true" className={cn('size-[7px] shrink-0 rounded-full', connection.style.dot)} />
+            <span title={footerLine} className="min-w-0 truncate">
+              {footerLine}
+            </span>
+          </div>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  )
+}

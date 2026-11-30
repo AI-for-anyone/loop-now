@@ -49,11 +49,11 @@ async function renderDetail() {
 }
 
 describe('project tasks', () => {
-  it('the list shows only project facts, a responsible Agent does not mean running, and Tasks is the current item in the sidebar', async () => {
+  it('the list shows only project facts, a responsible Agent does not mean running, and the project is the current item in the sidebar', async () => {
     const env = setup(); renderRoutes(routes, tasksPath(defaultProject.name)); env.open()
     expect(await screen.findByRole('link', { name: 'General task acceptance' })).toHaveAttribute('href', detailPath())
     const nav = screen.getByRole('navigation', { name: 'Main navigation' })
-    expect(within(nav).getAllByRole('link').filter((l) => l.getAttribute('aria-current') === 'page').map((l) => l.textContent)).toEqual(['Tasks'])
+    expect(within(nav).getAllByRole('link').filter((l) => l.getAttribute('aria-current') === 'page').map((l) => l.textContent)).toEqual([defaultProject.name])
     // Since the redesign, “Blocked” also appears in the status label and the stub, so only look at this row in the list.
     expect(within(screen.getByRole('list', { name: 'Tasks' })).getByText('Blocked')).toBeVisible()
   })
@@ -624,7 +624,7 @@ describe('task list on the sheet', () => {
     await renderList()
     const header = screen.getByRole('heading', { level: 1, name: 'Tasks' }).closest('header')!
     expect(within(header).getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent(`${defaultProject.name}›Tasks`)
-    expect(within(header).getByRole('link', { name: defaultProject.name })).toHaveAttribute('href', `/?project=${encodeURIComponent(defaultProject.name)}`)
+    expect(within(header).getByRole('link', { name: defaultProject.name })).toHaveAttribute('href', `/p/${encodeURIComponent(defaultProject.name)}`)
     expect(within(header).queryByText("This project's tasks, created by the project Manager")).not.toBeInTheDocument()
     const summary = header.querySelector<HTMLElement>('[data-tasks-summary]')!
     await waitFor(() => expect(within(summary).getByText('in progress').previousElementSibling).toHaveTextContent(/^2$/))

@@ -1,126 +1,286 @@
-import { useId, useState, type ReactNode, type Ref } from 'react'
-import { Link, useLocation } from 'react-router'
-import { ChevronRight, PanelLeftClose, Settings } from 'lucide-react'
-import type { Schemas } from '@/api/client'
-import { useInboxPending, type PendingCounts } from '@/api/console-inbox'
-import { tasksPath, useProjectTaskCounts } from '@/api/tasks'
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router'
+import { DropdownMenu } from 'radix-ui'
+import { ChevronRight, Folder, FolderOpen, MoreHorizontal, PanelLeftClose } from 'lucide-react'
+import { reachability, type Schemas } from '@/api/client'
+import { pendingTotal, useInboxPending, type PendingCounts } from '@/api/console-inbox'
+import { useAgents, useScopeAgentsList } from '@/api/queries'
+import { tasksPath, useAllProjectTaskCounts } from '@/api/tasks'
 import { BrandWordmark } from '@/components/BrandWordmark'
+import { ErrorAlert } from '@/components/ErrorAlert'
 import { NavIcon, type NavIconName } from '@/components/NavIcon'
-import { AgentNavGroup } from '@/features/agents/AgentList'
+import { matchesAgent } from '@/features/agents/agent-filter'
+import { AgentRow, SidebarSkeleton } from '@/features/agents/AgentList'
 import { CreateAgentDialog } from '@/features/agents/CreateAgentDialog'
 import { mac } from '@/features/chat/composer-style'
 import { PendingBadge } from '@/features/console-inbox/PendingBadge'
 import { hasInsetTitleBar } from '@/features/desktop/desktop'
-import { ProjectAvatar, ScopeSwitcher } from '@/features/projects/ScopeSwitcher'
+import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
 import { RunningTaskBadge } from '@/features/tasks/RunningTaskBadge'
 import { t } from '@/i18n'
-import { navGroupClass, navRowClass } from '@/lib/nav-row'
-import { lastScope, overviewPath, projectBase, type ResolvedShellScope, type Scope } from '@/lib/scope'
+import { isUnreachable } from '@/lib/errors'
+import { navAddClass, navGroupClass, navRowClass } from '@/lib/nav-row'
+import { PLATFORM, projectBase, urlProjectName, type Scope } from '@/lib/scope'
 import { cn } from '@/lib/utils'
 import { ConnectionStatus } from './ConnectionStatus'
-import { useConnectionStatus } from './connection-status'
+import { readExpandedProjects, writeExpandedProjects } from './sidebar-tree-state'
+import { UserMenu } from './UserMenu'
 
 const text = t.shell
 
-export const SIDEBAR_PLATFORM_OPEN_KEY = 'loop-now.sidebar-platform-open'
-
-const PLATFORM_ROUTES = new Set(['plugins', 'skills', 'stats', 'identities'])
-
-const platformEntries: readonly { to: string; key: string; icon: NavIconName; label: string }[] = [
-  { to: '/plugins', key: 'plugins', icon: 'plugins', label: text.items.plugins },
-  { to: '/skills', key: 'skills', icon: 'skills', label: text.items.skills },
-  { to: '/stats', key: 'stats', icon: 'stats', label: text.items.stats },
-  { to: '/identities', key: 'identities', icon: 'identities', label: text.items.identities },
-]
-
-function readPlatformOpen(): boolean {
-  try {
-    return window.localStorage.getItem(SIDEBAR_PLATFORM_OPEN_KEY) !== 'false'
-  } catch {
-    return true
-  }
-}
-
-function writePlatformOpen(open: boolean) {
-  try {
-    window.localStorage.setItem(SIDEBAR_PLATFORM_OPEN_KEY, String(open))
-  } catch {
-    // When browser storage is unavailable, disclosure state still works for the current session.
-  }
-}
-
-function NavItem({ to, icon, label, current, badge, onClick, compact = false }: { to: string; icon: NavIconName; label: string; current: boolean; badge?: ReactNode; onClick?: () => void; compact?: boolean }) {
+function NavItem({
+  to,
+  icon,
+  label,
+  current,
+  badge,
+  onClick,
+}: {
+  to: string
+  icon: NavIconName
+  label: string
+  current: boolean
+  badge?: ReactNode
+  onClick?: () => void
+}) {
   return (
-    <Link to={to} onClick={onClick} aria-current={current ? 'page' : undefined} className={navRowClass(current, compact ? 'compact' : 'nav')}>
+    <Link to={to} onClick={onClick} aria-current={current ? 'page' : undefined} className={navRowClass(current, 'nav')}>
       <NavIcon name={icon} />
-      <span title={label} className="min-w-0 flex-1 truncate">{label}</span>
+      <span title={label} className="min-w-0 flex-1 truncate">
+        {label}
+      </span>
       {badge}
     </Link>
   )
 }
 
-// Which entry the URL falls on: for project and platform URLs, the first segment after the scope plus the Agent ID; otherwise the first
-// segment.
-function place(pathname: string) {
+// Parse where the current URL sits in the tree: top-level Overview/Tasks, a project page, a project Agent, or a platform Agent.
+function routeLocation(pathname: string) {
   const parts = pathname.split('/').filter(Boolean)
-  const scoped = parts[0] === 'p' ? parts.slice(2) : parts[0] === 'platform' ? parts.slice(1) : null
+  const projectName = urlProjectName(pathname)
+  const projectAgentId = projectName !== null && parts[2] === 'agents' ? (parts[3] ?? null) : null
+  const platformAgentId = parts[0] === 'platform' && parts[1] === 'agents' ? (parts[2] ?? null) : null
   return {
     overview: pathname === '/',
-    section: scoped ? (scoped[0] ?? null) : null,
-    agentId: scoped?.[0] === 'agents' ? (scoped[1] ?? null) : null,
-    global: scoped ? null : (parts[0] ?? null),
+    allTasks: pathname === '/tasks',
+    projectName,
+    projectAgentId,
+    platformAgentId,
   }
 }
 
-// The Projects group in the global scope: clicking a project switches to its scope (opens its overview).
-function ProjectGroup({ projects, search }: { projects: Schemas['Project'][] | undefined; search: string }) {
-  const headingId = useId()
-  const keyword = search.trim().toLowerCase()
-  const shown = (projects ?? []).filter((p) => p.name.toLowerCase().includes(keyword))
-  return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-1">
-      <h2 id={headingId} className={navGroupClass}>
-        <span title={text.groups.projects} className="min-w-0 truncate">
-          {text.groups.projects}
-        </span>
-      </h2>
-      {!projects && <p className="px-2.5 text-[13.5px] text-sidebar-muted">{t.common.loading}</p>}
-      {projects?.length === 0 && <p className="px-2.5 text-[13.5px] text-sidebar-muted">{text.noProjects}</p>}
-      {projects && projects.length > 0 && shown.length === 0 && (
-        <p role="status" className="px-2.5 text-[13.5px] text-sidebar-muted">
-          {text.scope.noMatch}
-        </p>
-      )}
-      <ul aria-labelledby={headingId} className="flex flex-col gap-0.5">
-        {shown.map((project) => (
-          <li key={project.id} className="min-w-0">
-            <Link
-              to={overviewPath({ kind: 'project', name: project.name })}
-              onClick={() => lastScope.set(project.id)}
-              className={navRowClass(false, 'nav')}
-            >
-              <ProjectAvatar id={project.id} name={project.name} size="xs" />
-              <span title={project.name} className="min-w-0 flex-1 truncate">{project.name}</span>
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </section>
-  )
-}
-
-const sum = (rows: PendingCounts[]): PendingCounts => ({
+const sumPending = (rows: readonly PendingCounts[]): PendingCounts => ({
   questions: rows.reduce((total, row) => total + row.questions, 0),
   unread: rows.reduce((total, row) => total + row.unread, 0),
 })
 
-// The sidebar: themed via semantic sidebar tokens.
-// - Top: 48px header bar (on macOS inset title bar, collapse toggle + brand sit directly right of traffic lights) + compact filter / ⌘K bar.
-// - Middle (scrollable): current scope entries, Agents list, and a collapsible Platform group (Plugins, Skills, Stats, Identities).
-// - Bottom (fixed single-row dock): upward-opening ScopeSwitcher (carrying the live connection dot) and Settings button,
-//   plus an expanded connection status pill whenever degraded or unreachable.
+const projectMenuItemClass =
+  'flex h-[32px] w-full cursor-pointer items-center gap-2 rounded-ticket px-2.5 text-[13.5px] font-medium text-ink-700 transition-colors outline-none select-none data-[highlighted]:bg-surface-hover data-[highlighted]:text-ink'
+
+function ProjectTreeNode({
+  project,
+  expanded,
+  isCurrentProject,
+  currentAgentId,
+  agents,
+  agentsLoading,
+  agentsError,
+  searching,
+  projectPending,
+  pendingByAgent,
+  reachable,
+  activeRowRef,
+  onToggle,
+  onCreateAgent,
+  onClose,
+}: {
+  project: Schemas['Project']
+  expanded: boolean
+  isCurrentProject: boolean
+  currentAgentId: string | null
+  agents: Schemas['AgentListItem'][]
+  agentsLoading: boolean
+  agentsError: unknown
+  searching: boolean
+  projectPending: PendingCounts | undefined
+  pendingByAgent: ReadonlyMap<string, PendingCounts>
+  reachable: boolean
+  activeRowRef: Ref<HTMLAnchorElement>
+  onToggle: (projectId: string) => void
+  onCreateAgent: (project: Schemas['Project']) => void
+  onClose?: () => void
+}) {
+  const navigate = useNavigate()
+  const [menuOpen, setMenuOpen] = useState(false)
+  const agentsPanelId = useId()
+  const scope: Scope = { kind: 'project', project }
+  const hasPending = pendingTotal(projectPending) > 0
+  const showRestingIndicator = hasPending || !expanded
+
+  const go = (to: string) => {
+    onClose?.()
+    void navigate(to)
+  }
+
+  return (
+    <li className="min-w-0">
+      <div
+        className={cn(
+          'group/proj relative flex h-[34px] min-w-0 items-center gap-1 rounded-ticket border border-transparent pr-1.5 pl-1 transition-colors',
+          isCurrentProject
+            ? 'bg-sidebar-active-bg font-semibold text-sidebar-active-fg shadow-surface'
+            : 'font-semibold text-sidebar-fg hover:bg-sidebar-hover',
+          menuOpen && !isCurrentProject && 'bg-sidebar-hover',
+        )}
+      >
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-controls={agentsPanelId}
+          aria-label={expanded ? text.tree.collapseProject(project.name) : text.tree.expandProject(project.name)}
+          onClick={() => onToggle(project.id)}
+          className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-sm text-sidebar-group transition-colors outline-none hover:bg-sidebar-control-bg/70 hover:text-sidebar-fg focus-visible:shadow-focus"
+        >
+          <ChevronRight
+            aria-hidden="true"
+            className={cn('size-3.5 transition-transform duration-150', expanded && 'rotate-90')}
+            strokeWidth={2}
+          />
+        </button>
+
+        <Link
+          ref={isCurrentProject ? activeRowRef : undefined}
+          to={projectBase(project.name)}
+          onClick={onClose}
+          aria-current={isCurrentProject ? 'page' : undefined}
+          className="flex min-w-0 flex-1 items-center gap-1.5 rounded-sm py-1 text-[14.5px] leading-none outline-none focus-visible:shadow-focus"
+        >
+          {expanded ? (
+            <FolderOpen aria-hidden="true" className="size-4 shrink-0 opacity-85" strokeWidth={1.8} />
+          ) : (
+            <Folder aria-hidden="true" className="size-4 shrink-0 opacity-85" strokeWidth={1.8} />
+          )}
+          <span title={project.name} className="min-w-0 flex-1 truncate">
+            {project.name}
+          </span>
+        </Link>
+
+        {showRestingIndicator && (
+          <span
+            className={cn(
+              'flex shrink-0 items-center transition-opacity group-hover/proj:invisible group-focus-within/proj:invisible',
+              menuOpen && 'invisible',
+            )}
+          >
+            {hasPending ? (
+              <PendingBadge sticker counts={projectPending} />
+            ) : (
+              <span className="px-1 text-[12px] font-medium text-sidebar-group tabular-nums">{project.agentCount}</span>
+            )}
+          </span>
+        )}
+
+        <div
+          className={cn(
+            'absolute top-1/2 right-1 flex -translate-y-1/2 items-center gap-0.5 rounded-ticket pl-1 transition-opacity',
+            isCurrentProject ? 'bg-sidebar-active-bg' : menuOpen ? 'bg-sidebar-hover' : 'bg-sidebar-bg group-hover/proj:bg-sidebar-hover',
+            menuOpen ? 'opacity-100' : 'opacity-0 group-hover/proj:opacity-100 group-focus-within/proj:opacity-100',
+          )}
+        >
+          <button
+            type="button"
+            aria-label={text.tree.newAgentIn(project.name)}
+            title={text.tree.newAgentIn(project.name)}
+            disabled={!reachable}
+            onClick={() => onCreateAgent(project)}
+            className="inline-flex size-6 cursor-pointer items-center justify-center rounded-sm text-sidebar-muted transition-colors outline-none hover:bg-sidebar-control-bg/80 hover:text-sidebar-fg focus-visible:shadow-focus disabled:pointer-events-none disabled:opacity-40"
+          >
+            <NavIcon name="plus" className="size-3.5 [stroke-width:2.4]" />
+          </button>
+
+          <DropdownMenu.Root open={menuOpen} onOpenChange={setMenuOpen}>
+            <DropdownMenu.Trigger asChild>
+              <button
+                type="button"
+                aria-label={text.tree.projectActions(project.name)}
+                title={text.tree.projectActions(project.name)}
+                className="inline-flex size-6 cursor-pointer items-center justify-center rounded-sm text-sidebar-muted transition-colors outline-none hover:bg-sidebar-control-bg/80 hover:text-sidebar-fg focus-visible:shadow-focus"
+              >
+                <MoreHorizontal aria-hidden="true" className="size-3.5" strokeWidth={2.2} />
+              </button>
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Portal>
+              <DropdownMenu.Content
+                side="bottom"
+                align="end"
+                sideOffset={4}
+                collisionPadding={8}
+                className="z-[60] min-w-[184px] rounded-card border border-hairline-strong bg-surface-elevated p-1 text-ink shadow-floating outline-none"
+              >
+                <DropdownMenu.Item onSelect={() => go(tasksPath(project.name))} className={projectMenuItemClass}>
+                  <NavIcon name="tasks" className="size-4 text-ink-500 [stroke-width:1.9]" />
+                  <span>{text.items.tasks}</span>
+                </DropdownMenu.Item>
+                <DropdownMenu.Item onSelect={() => go(`${projectBase(project.name)}/folder`)} className={projectMenuItemClass}>
+                  <NavIcon name="folder" className="size-4 text-ink-500 [stroke-width:1.9]" />
+                  <span>{text.items.folder}</span>
+                </DropdownMenu.Item>
+                <DropdownMenu.Item onSelect={() => go(`${projectBase(project.name)}/settings`)} className={projectMenuItemClass}>
+                  <NavIcon name="projectSettings" className="size-4 text-ink-500 [stroke-width:1.9]" />
+                  <span>{text.items.projectSettings}</span>
+                </DropdownMenu.Item>
+                <DropdownMenu.Separator className="my-1 h-px bg-hairline" />
+                <DropdownMenu.Item
+                  disabled={!reachable}
+                  onSelect={() => onCreateAgent(project)}
+                  className={cn(projectMenuItemClass, 'data-[disabled]:pointer-events-none data-[disabled]:opacity-40')}
+                >
+                  <NavIcon name="plus" className="size-4 text-ink-500 [stroke-width:2.2]" />
+                  <span>{t.agents.create}</span>
+                </DropdownMenu.Item>
+              </DropdownMenu.Content>
+            </DropdownMenu.Portal>
+          </DropdownMenu.Root>
+        </div>
+      </div>
+
+      {expanded && (
+        <div id={agentsPanelId} className="mt-0.5 ml-[13px] flex flex-col gap-0.5 border-l border-sidebar-border pl-2.5">
+          {agentsLoading && <p className="px-2 py-1 text-[13px] text-sidebar-muted">{t.common.loading}</p>}
+          {agentsError ? <ErrorAlert error={agentsError} className="text-[13px]" /> : null}
+          {!agentsLoading && !agentsError && agents.length === 0 && !searching && (
+            <p className="px-2 py-1 text-[13px] text-sidebar-muted">{t.agents.empty}</p>
+          )}
+          {agents.length > 0 && (
+            <ul aria-label={text.tree.projectAgents(project.name)} className="flex flex-col gap-0.5">
+              {agents.map((agent) => {
+                const current = agent.id === currentAgentId
+                return (
+                  <AgentRow
+                    key={agent.id}
+                    agent={agent}
+                    scope={scope}
+                    current={current}
+                    pending={pendingByAgent.get(agent.id)}
+                    onSelect={onClose}
+                    rowRef={current ? activeRowRef : undefined}
+                  />
+                )
+              })}
+            </ul>
+          )}
+        </div>
+      )}
+    </li>
+  )
+}
+
+// Codex-style unified sidebar:
+// - Top: 48px header bar + inline tree filter / ⌘K trigger.
+// - Middle (scrollable): Overview (all projects), Tasks (all projects), collapsible Projects tree with each project's Agents,
+//   and a separate Platform Agents group.
+// - Bottom (fixed dock): degraded/unreachable connection status pill + UserMenu (account, settings, devices, appearance, platform management).
 export function Sidebar({
-  scope,
   projects,
   projectsError,
   searchRef,
@@ -128,7 +288,6 @@ export function Sidebar({
   onCollapse,
   onOpenPalette,
 }: {
-  scope: ResolvedShellScope
   projects: Schemas['Project'][] | undefined
   projectsError?: unknown
   searchRef?: Ref<HTMLInputElement>
@@ -137,42 +296,160 @@ export function Sidebar({
   onOpenPalette?: () => void
 }) {
   const { pathname } = useLocation()
-  const connection = useConnectionStatus()
-  const here = place(pathname)
+  const here = routeLocation(pathname)
+  const reachable = useSyncExternalStore(reachability.subscribe, reachability.isReachable)
   const [search, setSearch] = useState('')
-  const [creating, setCreating] = useState<Scope | null>(null)
-  const [platformOpen, setPlatformOpen] = useState(readPlatformOpen)
-  const platformPanelId = useId()
-  const pending = useInboxPending().data
-  const project = scope.kind === 'project' ? scope.project : undefined
-  // The number of items that need you: in a project, counted by the project of the sending Agent; in global, all of them.
-  const mine = (item: Schemas['InboxPendingItem']) => scope.kind === 'global' || (project !== undefined && item.projectId === project.id)
-  const overviewCounts = pending && { questions: pending.questions.filter(mine).length, unread: pending.unread.filter(mine).length }
-  const taskCounts = pending && project && sum(pending.byTask.filter((row) => row.projectId === project.id))
-  // The running task count only counts running; read only in project scope.
-  const running = useProjectTaskCounts(project?.id).data?.running
-  const searchLabel = scope.kind === 'project' ? text.search.project : text.search.global
-  const desktop = hasInsetTitleBar()
-  const paletteShortcut = text.paletteShortcut(mac)
+  const [creatingAgent, setCreatingAgent] = useState<Scope | null>(null)
+  const [creatingProject, setCreatingProject] = useState(false)
+  const [storedExpanded, setStoredExpanded] = useState<string[] | null>(readExpandedProjects)
+  const projectsHeadingId = useId()
+  const platformHeadingId = useId()
 
-  const keyword = search.trim().toLowerCase()
-  const matchingPlatform = keyword ? platformEntries.filter((entry) => entry.label.toLowerCase().includes(keyword)) : platformEntries
-  const inPlatform = here.global !== null && PLATFORM_ROUTES.has(here.global)
-  const platformExpanded = platformOpen || inPlatform || (keyword.length > 0 && matchingPlatform.length > 0)
+  const projectList = useMemo(() => projects ?? [], [projects])
+  const activeProject = useMemo(
+    () => (here.projectName !== null ? projectList.find((p) => p.name === here.projectName) ?? null : null),
+    [here.projectName, projectList],
+  )
+  const activeTargetKey = activeProject
+    ? `${activeProject.id}:${here.projectAgentId ?? 'project'}`
+    : here.platformAgentId
+      ? `platform:${here.platformAgentId}`
+      : null
 
-  const togglePlatform = () => {
-    setPlatformOpen((prev) => {
-      const next = !prev
-      writePlatformOpen(next)
+  // On first load (no saved expand state yet), expand only the project of the current page and collapse the rest.
+  const persistedExpanded = useMemo(() => {
+    if (storedExpanded !== null) return new Set(storedExpanded)
+    return new Set(activeProject ? [activeProject.id] : [])
+  }, [storedExpanded, activeProject])
+
+  // Auto-expand the active project whenever the user navigates to a new project or Agent target, without fighting manual collapses.
+  const lastAutoTargetRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (!activeProject || !activeTargetKey) {
+      lastAutoTargetRef.current = null
+      return
+    }
+    if (lastAutoTargetRef.current === activeTargetKey) return
+    lastAutoTargetRef.current = activeTargetKey
+    setStoredExpanded((prev) => {
+      if (prev === null) return prev
+      if (prev.includes(activeProject.id)) return prev
+      const next = [...prev, activeProject.id]
+      writeExpandedProjects(next)
+      return next
+    })
+  }, [activeProject, activeTargetKey])
+
+  const toggleProject = (projectId: string) => {
+    setStoredExpanded((prev) => {
+      const base = prev ?? (activeProject ? [activeProject.id] : [])
+      const next = base.includes(projectId) ? base.filter((id) => id !== projectId) : [...base, projectId]
+      writeExpandedProjects(next)
       return next
     })
   }
 
+  const keyword = search.trim().toLowerCase()
+  const searching = keyword.length > 0
+
+  // Fetch Agents for expanded projects, or for every project while searching so collapsed matches can expand automatically.
+  const projectAgentEntries = useMemo(
+    () => projectList.map((project) => ({ scope: project.id, enabled: searching || persistedExpanded.has(project.id) })),
+    [projectList, searching, persistedExpanded],
+  )
+  const projectAgentQueries = useScopeAgentsList(projectAgentEntries)
+  const platformAgentsQuery = useAgents(PLATFORM)
+
+  // Scroll the active project or Agent row into view once it appears for a new route target.
+  const activeRowRef = useRef<HTMLAnchorElement | null>(null)
+  const scrolledTargetRef = useRef<string | null>(null)
+  const activeProjectIndex = activeProject ? projectList.findIndex((p) => p.id === activeProject.id) : -1
+  const activeProjectAgentsCount =
+    activeProjectIndex >= 0 ? (projectAgentQueries[activeProjectIndex]?.data?.agents.length ?? 0) : 0
+  const platformAgentsCount = platformAgentsQuery.data?.agents.length ?? 0
+
+  useEffect(() => {
+    if (!activeTargetKey) {
+      scrolledTargetRef.current = null
+      return
+    }
+    if (scrolledTargetRef.current === activeTargetKey) return
+    if (activeRowRef.current) {
+      activeRowRef.current.scrollIntoView?.({ block: 'nearest' })
+      scrolledTargetRef.current = activeTargetKey
+    }
+  }, [activeTargetKey, persistedExpanded, activeProjectAgentsCount, platformAgentsCount])
+
+  // Global Inbox pending counts & running task counts across all projects.
+  const pending = useInboxPending().data
+  const overviewCounts = pending && { questions: pending.questions.length, unread: pending.unread.length }
+  const allTaskPending = pending && sumPending(pending.byTask)
+  const pendingByAgent = useMemo(() => new Map((pending?.byAgent ?? []).map((row) => [row.agentId, row])), [pending])
+  const pendingByProject = useMemo(() => {
+    const map = new Map<string, PendingCounts>()
+    if (!pending) return map
+    for (const item of pending.questions) {
+      if (!item.projectId) continue
+      const current = map.get(item.projectId) ?? { questions: 0, unread: 0 }
+      map.set(item.projectId, { questions: current.questions + 1, unread: current.unread })
+    }
+    for (const item of pending.unread) {
+      if (!item.projectId) continue
+      const current = map.get(item.projectId) ?? { questions: 0, unread: 0 }
+      map.set(item.projectId, { questions: current.questions, unread: current.unread + 1 })
+    }
+    return map
+  }, [pending])
+
+  const projectIds = useMemo(() => projectList.map((p) => p.id), [projectList])
+  const allTaskCounts = useAllProjectTaskCounts(projectIds)
+
+  const platformAgents = useMemo(() => platformAgentsQuery.data?.agents ?? [], [platformAgentsQuery.data?.agents])
+  const shownPlatformAgents = useMemo(
+    () => (searching ? platformAgents.filter((agent) => matchesAgent(agent, search)) : platformAgents),
+    [platformAgents, search, searching],
+  )
+
+  // Compute filtered project rows; during search, visually expand collapsed projects with matching Agents without mutating saved state.
+  const visibleProjects = useMemo(() => {
+    return projectList
+      .map((project, index) => {
+        const query = projectAgentQueries[index]
+        const list = query?.data?.agents ?? []
+        const isPersistedExpanded = persistedExpanded.has(project.id)
+        if (!searching) {
+          return {
+            project,
+            expanded: isPersistedExpanded,
+            agents: list,
+            loading: isPersistedExpanded && (query?.isPending ?? false),
+            error: query?.isError ? query.error : null,
+          }
+        }
+        const projectMatches = project.name.toLowerCase().includes(keyword)
+        const matchingAgents = list.filter((agent) => matchesAgent(agent, search))
+        if (!projectMatches && matchingAgents.length === 0) return null
+        const expanded = matchingAgents.length > 0 ? true : isPersistedExpanded
+        return {
+          project,
+          expanded,
+          agents: matchingAgents.length > 0 ? matchingAgents : list,
+          loading: query?.isPending ?? false,
+          error: query?.isError ? query.error : null,
+        }
+      })
+      .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
+  }, [projectList, projectAgentQueries, persistedExpanded, searching, keyword, search])
+
+  const anySearchLoading = searching && (projectAgentQueries.some((q) => q.isPending) || platformAgentsQuery.isPending)
+  const noSearchMatches = searching && !anySearchLoading && visibleProjects.length === 0 && shownPlatformAgents.length === 0
+
+  const offline = (!reachable && !projects) || (!projects && isUnreachable(projectsError))
+  const desktop = hasInsetTitleBar()
+  const paletteShortcut = text.paletteShortcut(mac)
+
   const brandLink = (
-    <Link
-      to="/"
-      className="truncate rounded-sm outline-none focus-visible:shadow-focus"
-    >
+    <Link to="/" onClick={onClose} className="truncate rounded-sm outline-none focus-visible:shadow-focus">
       <BrandWordmark />
     </Link>
   )
@@ -227,14 +504,14 @@ export function Sidebar({
         )}
       </div>
 
-      {/* Compact inline sidebar filter with quick command-palette trigger */}
+      {/* Inline search across projects and Agents with command-palette shortcut */}
       <div className="shrink-0 px-3 pb-2.5">
         <div className="flex h-[34px] items-center gap-2 rounded-ticket border border-sidebar-border bg-sidebar-control-bg px-2.5 text-sidebar-control-fg transition-colors focus-within:border-hairline-strong">
           <NavIcon name="search" className="size-3.5 shrink-0 text-sidebar-muted" />
           <input
             ref={searchRef}
             type="search"
-            aria-label={searchLabel}
+            aria-label={text.search.global}
             placeholder={text.search.placeholder}
             value={search}
             onChange={(event) => setSearch(event.target.value)}
@@ -261,134 +538,153 @@ export function Sidebar({
         </div>
       </div>
 
-      {/* Scrollable main navigation: current scope entries, Agents, and collapsible Platform group. The container is positioned so sr-only
-          descriptions inside "needs you" badges scroll with the list instead of stretching the page. */}
+      {/* Scrollable tree: positioned so sr-only descriptions inside badges scroll with the list instead of stretching the page. */}
       <div className="relative flex min-h-0 flex-1 flex-col gap-0.5 overflow-x-hidden overflow-y-auto px-3 pt-0.5 pb-3 [scrollbar-color:var(--hairline-strong)_transparent] [scrollbar-width:thin]">
         <NavItem
-          to={overviewPath(scope)}
+          to="/"
           icon="overview"
           label={text.items.overview}
           current={here.overview}
+          onClick={onClose}
           badge={<PendingBadge sticker counts={overviewCounts} />}
         />
-        {scope.kind === 'project' ? (
-          <>
-            <NavItem
-              to={tasksPath(scope.name)}
-              icon="tasks"
-              label={text.items.tasks}
-              current={here.section === 'tasks'}
-              badge={
-                // The running count comes first and the "Needs your reply" sticker after it; when neither is present the container
-                // takes no space.
-                <span className="flex shrink-0 items-center gap-1.5 empty:hidden">
-                  <RunningTaskBadge count={running} />
-                  <PendingBadge sticker counts={taskCounts} />
-                </span>
-              }
-            />
-            <NavItem to={`${projectBase(scope.name)}/folder`} icon="folder" label={text.items.folder} current={here.section === 'folder'} />
-            <NavItem
-              to={`${projectBase(scope.name)}/settings`}
-              icon="projectSettings"
-              label={text.items.projectSettings}
-              current={here.section === 'settings' || here.section === 'plugins'}
-            />
-            {/* No Agent group when the project in the URL cannot be found (the main area says so); while the project list has not loaded yet,
-                the group shows loading. */}
-            {(project || !projects) && (
-              <AgentNavGroup
-                scope={project ? { kind: 'project', project } : null}
-                title={text.groups.agents}
-                search={search}
-                currentAgentId={here.agentId}
-                onCreate={() => project && setCreating({ kind: 'project', project })}
-                listError={projectsError}
-              />
-            )}
-          </>
+        <NavItem
+          to="/tasks"
+          icon="tasks"
+          label={text.items.tasks}
+          current={here.allTasks}
+          onClick={onClose}
+          badge={
+            <span className="flex shrink-0 items-center gap-1.5 empty:hidden">
+              <RunningTaskBadge count={allTaskCounts.running} />
+              <PendingBadge sticker counts={allTaskPending} />
+            </span>
+          }
+        />
+
+        {offline ? (
+          <div className="mt-2">
+            <SidebarSkeleton />
+          </div>
         ) : (
           <>
-            <ProjectGroup projects={projects} search={search} />
-            <AgentNavGroup
-              scope={{ kind: 'platform' }}
-              title={text.groups.platformAgents}
-              search={search}
-              currentAgentId={here.agentId}
-              onCreate={() => setCreating({ kind: 'platform' })}
-            />
+            {noSearchMatches && (
+              <p role="status" className="mt-3 px-2.5 text-[13.5px] text-sidebar-muted">
+                {text.search.noMatch}
+              </p>
+            )}
+
+            {/* Projects tree */}
+            {(!searching || visibleProjects.length > 0) && (
+              <section aria-labelledby={projectsHeadingId} className="flex flex-col gap-0.5">
+                <div className={navGroupClass}>
+                  <h2 id={projectsHeadingId} title={text.groups.projects} className="min-w-0 truncate font-semibold">
+                    {text.groups.projects}
+                  </h2>
+                  <button
+                    type="button"
+                    aria-label={text.tree.newProject}
+                    title={text.tree.newProject}
+                    disabled={!reachable}
+                    onClick={() => setCreatingProject(true)}
+                    className={navAddClass}
+                  >
+                    <NavIcon name="plus" className="size-3 [stroke-width:3]" />
+                  </button>
+                </div>
+
+                {!projects && !projectsError && <p className="px-2.5 text-[13.5px] text-sidebar-muted">{t.common.loading}</p>}
+                {!projects && projectsError ? <ErrorAlert error={projectsError} className="text-[13px]" /> : null}
+                {projects && projects.length === 0 && !searching && (
+                  <p className="px-2.5 text-[13.5px] text-sidebar-muted">{text.noProjects}</p>
+                )}
+
+                {visibleProjects.length > 0 && (
+                  <ul aria-labelledby={projectsHeadingId} className="flex flex-col gap-0.5">
+                    {visibleProjects.map((entry) => {
+                      const isCurrentProject = here.projectName === entry.project.name && here.projectAgentId === null
+                      return (
+                        <ProjectTreeNode
+                          key={entry.project.id}
+                          project={entry.project}
+                          expanded={entry.expanded}
+                          isCurrentProject={isCurrentProject}
+                          currentAgentId={here.projectName === entry.project.name ? here.projectAgentId : null}
+                          agents={entry.agents}
+                          agentsLoading={entry.loading}
+                          agentsError={entry.error}
+                          searching={searching}
+                          projectPending={pendingByProject.get(entry.project.id)}
+                          pendingByAgent={pendingByAgent}
+                          reachable={reachable}
+                          activeRowRef={activeRowRef}
+                          onToggle={toggleProject}
+                          onCreateAgent={(proj) => setCreatingAgent({ kind: 'project', project: proj })}
+                          onClose={onClose}
+                        />
+                      )
+                    })}
+                  </ul>
+                )}
+              </section>
+            )}
+
+            {/* Platform Agents group (separate from projects) */}
+            {(!searching || shownPlatformAgents.length > 0) && (
+              <section aria-labelledby={platformHeadingId} className="flex flex-col gap-0.5">
+                <div className={navGroupClass}>
+                  <h2 id={platformHeadingId} title={text.groups.platformAgents} className="min-w-0 truncate font-semibold">
+                    {text.groups.platformAgents}
+                  </h2>
+                  <button
+                    type="button"
+                    aria-label={text.tree.newPlatformAgent}
+                    title={text.tree.newPlatformAgent}
+                    disabled={!reachable}
+                    onClick={() => setCreatingAgent({ kind: 'platform' })}
+                    className={navAddClass}
+                  >
+                    <NavIcon name="plus" className="size-3 [stroke-width:3]" />
+                  </button>
+                </div>
+
+                {platformAgentsQuery.isPending && <p className="px-2.5 text-[13px] text-sidebar-muted">{t.common.loading}</p>}
+                {platformAgentsQuery.isError && <ErrorAlert error={platformAgentsQuery.error} className="text-[13px]" />}
+                {platformAgentsQuery.isSuccess && platformAgents.length === 0 && !searching && (
+                  <p className="px-2.5 text-[13px] text-sidebar-muted">{t.agents.empty}</p>
+                )}
+                {shownPlatformAgents.length > 0 && (
+                  <ul aria-labelledby={platformHeadingId} className="flex flex-col gap-0.5">
+                    {shownPlatformAgents.map((agent) => {
+                      const current = agent.id === here.platformAgentId
+                      return (
+                        <AgentRow
+                          key={agent.id}
+                          agent={agent}
+                          scope={{ kind: 'platform' }}
+                          current={current}
+                          pending={pendingByAgent.get(agent.id)}
+                          onSelect={onClose}
+                          rowRef={current ? activeRowRef : undefined}
+                        />
+                      )
+                    })}
+                  </ul>
+                )}
+              </section>
+            )}
           </>
         )}
-
-        {/* Collapsible Platform section pinned to the bottom of the scroll area, expanded by default. */}
-        <section className="mt-auto pt-3">
-          <div className="border-t border-sidebar-border pt-2">
-            <button
-              type="button"
-              aria-expanded={platformExpanded}
-              aria-controls={platformPanelId}
-              onClick={togglePlatform}
-              className="flex w-full items-center gap-1.5 rounded-ticket px-2 py-1.5 text-[12px] font-medium tracking-wider text-sidebar-group uppercase transition-colors outline-none hover:bg-sidebar-hover hover:text-sidebar-fg focus-visible:shadow-focus"
-            >
-              <ChevronRight
-                className={cn('size-3.5 shrink-0 transition-transform duration-150', platformExpanded && 'rotate-90')}
-                strokeWidth={2}
-              />
-              <span className="flex-1 truncate text-left">{text.groups.platform}</span>
-              {!platformExpanded && (
-                <span className="text-[11.5px] font-normal text-sidebar-muted tabular-nums">
-                  {platformEntries.length}
-                </span>
-              )}
-            </button>
-            {platformExpanded && (
-              <div id={platformPanelId} className="mt-0.5 flex flex-col gap-0.5">
-                {matchingPlatform.map((entry) => (
-                  <NavItem
-                    key={entry.key}
-                    compact
-                    to={entry.to}
-                    icon={entry.icon}
-                    label={entry.label}
-                    current={here.global === entry.key}
-                  />
-                ))}
-              </div>
-            )}
-          </div>
-        </section>
       </div>
 
-      {/* Fixed single-row bottom dock: upward-opening scope switcher (with live connection dot) + Settings gear. */}
-      <div className="flex min-w-0 shrink-0 flex-col gap-1.5 border-t border-sidebar-border px-3 py-2.5">
+      {/* Fixed bottom dock: degraded/unreachable connection pill + UserMenu */}
+      <div className="flex min-w-0 shrink-0 flex-col gap-1.5 border-t border-sidebar-border px-2.5 py-2">
         <ConnectionStatus compact className="w-full" />
-        <div className="flex min-w-0 items-center gap-1.5">
-          <ScopeSwitcher
-            scope={scope}
-            projects={projects}
-            side="top"
-            className="min-w-0 flex-1"
-            statusDotClass={connection.style.dot}
-            statusTitle={`${connection.style.label} · ${connection.host}`}
-          />
-          <Link
-            to="/settings"
-            aria-current={here.global === 'settings' ? 'page' : undefined}
-            aria-label={text.items.settings}
-            title={`${text.items.settings} (${text.settingsShortcut(mac)})`}
-            className={cn(
-              'inline-flex size-8 shrink-0 items-center justify-center rounded-ticket border-0 transition-colors outline-none focus-visible:shadow-focus',
-              here.global === 'settings'
-                ? 'bg-sidebar-active-bg text-sidebar-active-fg shadow-surface'
-                : 'bg-transparent text-sidebar-muted hover:bg-sidebar-hover hover:text-sidebar-fg',
-            )}
-          >
-            <Settings className="size-4" strokeWidth={1.8} />
-            <span className="sr-only">{text.items.settings}</span>
-          </Link>
-        </div>
+        <UserMenu onNavigate={onClose} />
       </div>
-      {creating && <CreateAgentDialog scope={creating} onClose={() => setCreating(null)} />}
+
+      {creatingProject && <CreateProjectDialog onClose={() => setCreatingProject(false)} />}
+      {creatingAgent && <CreateAgentDialog scope={creatingAgent} onClose={() => setCreatingAgent(null)} />}
     </nav>
   )
 }

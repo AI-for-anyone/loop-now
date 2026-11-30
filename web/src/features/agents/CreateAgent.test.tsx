@@ -38,8 +38,8 @@ function setup(onCreate: (body: Schemas['AgentCreate']) => Response) {
 }
 
 async function fill(user: ReturnType<typeof userEvent.setup>, name: string, pickModel = true) {
-  // When there is no Agent, the empty state in the main area also has a “New Agent” button; here we use the “+” in the sidebar.
-  await user.click(await within(sidebar()).findByRole('button', { name: 'New Agent' }))
+  // When there is no Agent, the empty state in the main area also has a “New Agent” button; here we use the project “+” in the sidebar.
+  await user.click(await within(sidebar()).findByRole('button', { name: `New Agent in ${defaultProject.name}` }))
   const dialog = await screen.findByRole('dialog')
   await user.type(within(dialog).getByLabelText('Display name'), name)
   if (pickModel) await chooseModel(user, dialog, 'claude-sonnet-5-5', { runtime: 'Pi', provider: 'anthropic' })
@@ -148,7 +148,7 @@ describe('Creating an Agent', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Create' }))
     await waitFor(() => expect(created).toEqual({ name: 'dev-helper', model: { provider: 'anthropic', modelId: 'claude-sonnet-5-5' } }))
     await waitFor(() => expect(router.state.location.pathname).toMatch(new RegExp(`^${defaultAgentsPath}/.+/config$`)))
-    const list = await screen.findByRole('list', { name: 'Agents' })
+    const list = await screen.findByRole('list', { name: `Agents in ${defaultProject.name}` })
     await waitFor(() => expect(within(list).getByRole('link', { name: /dev-helper/ })).toHaveAttribute('aria-current', 'page'))
   })
 

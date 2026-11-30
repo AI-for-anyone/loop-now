@@ -31,10 +31,10 @@ function renderStats({ path = '/stats', report }: { path?: string; report?: (ref
 }
 
 describe('Stats page', () => {
-  it('“Stats” in the sidebar is current; defaults to Usage & Cost tab, last 7 days, all projects, daily buckets', async () => {
+  it('defaults to Usage & Cost tab, last 7 days, all projects, daily buckets', async () => {
     const { requests } = renderStats()
     expect(await screen.findByRole('heading', { name: 'Stats', level: 1 })).toBeInTheDocument()
-    expect(currentSidebarLinks().map((link) => link.textContent)).toEqual(['Stats'])
+    expect(currentSidebarLinks()).toEqual([])
     await screen.findByRole('region', { name: 'Key metrics' })
     expect(tab('Usage & Cost')).toHaveAttribute('aria-selected', 'true')
     expect(tab(/^Reliability & Speed/)).toHaveTextContent('27')

@@ -23,7 +23,7 @@ describe('An idle Agent whose background tasks still run is marked in the lists'
     const quiet = makeAgent({ name: 'Quiet' })
     server.use(http.get(agentsUrl, () => HttpResponse.json({ agents: [idle, busy, quiet].map((agent) => toListItem(agent)) })), ...baseHandlers([idle, busy, quiet]))
     renderRoutes(routes, defaultAgentsPath)
-    const list = await screen.findByRole('list', { name: 'Agents' })
+    const list = await screen.findByRole('list', { name: `Agents in ${defaultProject.name}` })
     const builder = await within(list).findByRole('link', { name: /Builder/ })
     const row = (name: string) => within(list).getByRole('link', { name: new RegExp(name) })
     const pill = within(builder).getByTitle('Idle; 2 background tasks are still running')

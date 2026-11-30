@@ -120,6 +120,7 @@ export const server = setupServer(
   // Plugin README: none by default (for installed plugins, supply it through the readmes of fakePlugins).
   http.get(apiUrl('/plugins/:pluginId/readme'), () => HttpResponse.json({ file: null, markdown: null, truncated: false })),
   http.get(apiUrl('/plugin-previews/:previewId/readme'), () => HttpResponse.json({ file: null, markdown: null, truncated: false })),
-  // The left sidebar lists platform-held Agents in the global scope: none by default.
+  // The left sidebar renders all projects as a tree and platform Agents separately: empty by default.
+  http.get(apiUrl('/projects/:projectId/agents'), () => HttpResponse.json({ agents: [] })),
   http.get(apiUrl('/platform/agents'), () => HttpResponse.json({ agents: [] })),
 )

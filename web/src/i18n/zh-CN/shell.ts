@@ -1,20 +1,11 @@
-// Left sidebar and main-area page header. There are only two kinds of scope, “全局”
-// (Global) and individual projects; platform-held Agents belong under Global.
+// Left sidebar and main-area page header copy (Simplified Chinese).
 export const shell = {
   nav: '主导航',
   global: '全局',
-  scope: {
-    label: (name: string) => `切换范围，当前：${name}`,
-    list: '范围',
-    filter: '按名称过滤项目',
-    projects: (count: number) => `项目 · ${count}`,
-    noMatch: '没有匹配的项目',
-    create: '新建项目',
-  },
   search: {
-    project: '搜索 Agent',
     global: '搜索项目与 Agent',
     placeholder: '搜索',
+    noMatch: '没有匹配的项目或 Agent',
     shortcut: '⌘K',
   },
   items: {
@@ -28,14 +19,30 @@ export const shell = {
     identities: '外部身份',
     settings: '全局设置',
   },
-  // Running count next to the “任务” (Tasks) item: the number of tasks with status
-  // running; this sentence is used by screen readers and the hover tooltip.
+  // Running count next to Tasks: the number of running tasks across all projects.
   runningTasks: (count: number) => `${count} 个任务正在运行`,
   groups: {
     agents: 'Agent',
     projects: '项目',
     platformAgents: '平台 Agent',
     platform: '平台管理',
+  },
+  tree: {
+    newProject: '新建项目',
+    expandProject: (name: string) => `展开 ${name}`,
+    collapseProject: (name: string) => `折叠 ${name}`,
+    projectAgents: (name: string) => `${name} 的 Agent`,
+    newAgentIn: (name: string) => `在 ${name} 中新建 Agent`,
+    newPlatformAgent: '新建平台 Agent',
+    projectActions: (name: string) => `${name} 更多操作`,
+  },
+  userMenu: {
+    trigger: (name: string) => `账号与设置：${name}`,
+    settings: '设置',
+    signedInLine: (online: boolean, stateLabel: string) => (online ? 'Loop Now 账号 · 本机在线' : `Loop Now 账号 · ${stateLabel}`),
+    signedInHeader: '已登录 Loop Now 账号',
+    notSignedIn: '未登录',
+    connectedLocal: '已连接本机服务',
   },
   chips: {
     busy: '回复中',

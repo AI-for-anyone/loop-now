@@ -19,7 +19,7 @@ export const projects = {
   },
   notFound: {
     title: (name: string) => `找不到项目「${name}」`,
-    body: '它可能已改名或删除。可以在左上角的范围切换里找其他项目。',
+    body: '它可能已改名或删除。可以在左侧边栏里找其他项目。',
   },
   deleted: {
     stamp: '已删除',

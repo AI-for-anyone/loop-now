@@ -1,13 +1,13 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { useNavigate } from 'react-router'
+import { useLocation, useNavigate } from 'react-router'
 import { Dialog as DialogPrimitive } from 'radix-ui'
 import type { Schemas } from '@/api/client'
-import { useAgents } from '@/api/queries'
+import { useAgents, useScopeAgentsList } from '@/api/queries'
 import { tasksPath } from '@/api/tasks'
 import { AgentAvatar } from '@/components/AgentAvatar'
 import { NavIcon, type NavIconName } from '@/components/NavIcon'
 import { t } from '@/i18n'
-import { agentPath, GLOBAL, lastScope, overviewPath, PLATFORM, projectBase, scopeKey, type ResolvedShellScope, type Scope } from '@/lib/scope'
+import { agentPath, PLATFORM, projectBase, urlProjectName } from '@/lib/scope'
 import { cn } from '@/lib/utils'
 
 const text = t.shell
@@ -30,15 +30,14 @@ function matchesQuery(item: PaletteItem, keyword: string): boolean {
 }
 
 function CommandPaletteBody({
-  scope,
   projects,
   onClose,
 }: {
-  scope: ResolvedShellScope
   projects: Schemas['Project'][] | undefined
   onClose: () => void
 }) {
   const navigate = useNavigate()
+  const { pathname } = useLocation()
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -49,24 +48,26 @@ function CommandPaletteBody({
     pages: `${listId}-group-pages`,
   }
 
-  const currentScope = useMemo<Scope | null>(
-    () => (scope.kind === 'global' ? { kind: 'platform' } : scope.project ? { kind: 'project', project: scope.project } : null),
-    [scope],
+  const projectList = useMemo(() => projects ?? [], [projects])
+  const currentProjectName = urlProjectName(pathname)
+  const projectAgentEntries = useMemo(
+    () => projectList.map((project) => ({ scope: project.id, enabled: true })),
+    [projectList],
   )
-  const agents = useAgents(currentScope ? scopeKey(currentScope) : null)
+  const projectAgentQueries = useScopeAgentsList(projectAgentEntries)
+  const platformAgents = useAgents(PLATFORM)
 
   const allItems = useMemo<PaletteItem[]>(() => {
     const items: PaletteItem[] = []
 
-    const go = (to: string, before?: () => void) => {
-      before?.()
+    const go = (to: string) => {
       onClose()
       void navigate(to)
     }
 
-    // Projects (plus Global scope switch)
-    for (const project of projects ?? []) {
-      const isCurrent = scope.kind === 'project' && scope.project?.id === project.id
+    // All projects -> Project Home
+    for (const project of projectList) {
+      const isCurrent = currentProjectName === project.name
       items.push({
         id: `project:${project.id}`,
         group: 'projects',
@@ -75,45 +76,50 @@ function CommandPaletteBody({
         keywords: project.isDefault ? [t.projects.switcher.isDefault] : [],
         icon: 'folder',
         isCurrent,
-        select: () => go(overviewPath({ kind: 'project', name: project.name }), () => lastScope.set(project.id)),
+        select: () => go(projectBase(project.name)),
       })
     }
-    items.push({
-      id: 'project:global',
-      group: 'projects',
-      label: text.global,
-      meta: scope.kind === 'global' ? text.palette.hints.current : undefined,
-      keywords: [],
-      icon: 'settings',
-      isCurrent: scope.kind === 'global',
-      select: () => go(overviewPath(GLOBAL), () => lastScope.set(PLATFORM)),
-    })
 
-    // Agents in the current scope
-    if (currentScope) {
-      for (const agent of agents.data?.agents ?? []) {
+    // Agents across all projects + Platform Agents
+    projectList.forEach((project, index) => {
+      const scope = { kind: 'project', project } as const
+      for (const agent of projectAgentQueries[index]?.data?.agents ?? []) {
         const address = 'address' in agent && typeof agent.address === 'string' ? agent.address : undefined
+        const statusMeta = agent.busy ? text.chips.busy : agent.isManager ? t.agents.manager : undefined
         items.push({
           id: `agent:${agent.id}`,
           group: 'agents',
           label: agent.name,
-          meta: agent.busy ? text.chips.busy : agent.isManager ? t.agents.manager : address,
-          keywords: address ? [address] : [],
+          meta: statusMeta ? `${project.name} · ${statusMeta}` : project.name,
+          keywords: [project.name, ...(address ? [address] : [])],
           agentId: agent.id,
-          select: () => go(agentPath(currentScope, agent.id, 'chat')),
+          select: () => go(agentPath(scope, agent.id, 'chat')),
         })
       }
+    })
+    for (const agent of platformAgents.data?.agents ?? []) {
+      const address = 'address' in agent && typeof agent.address === 'string' ? agent.address : undefined
+      items.push({
+        id: `agent:${agent.id}`,
+        group: 'agents',
+        label: agent.name,
+        meta: agent.busy ? `${t.projects.overview.platform} · ${text.chips.busy}` : t.projects.overview.platform,
+        keywords: [t.projects.overview.platform, ...(address ? [address] : [])],
+        agentId: agent.id,
+        select: () => go(agentPath({ kind: 'platform' }, agent.id, 'chat')),
+      })
     }
 
     // Navigation pages
     const pages: { id: string; label: string; to: string; icon: NavIconName; keywords?: string[] }[] = [
-      { id: 'page:overview', label: text.items.overview, to: overviewPath(scope), icon: 'overview' },
-      ...(scope.kind === 'project'
+      { id: 'page:overview', label: text.items.overview, to: '/', icon: 'overview' },
+      { id: 'page:tasks', label: text.items.tasks, to: '/tasks', icon: 'tasks' },
+      ...(currentProjectName
         ? [
-            { id: 'page:tasks', label: text.items.tasks, to: tasksPath(scope.name), icon: 'tasks' as const },
-            { id: 'page:folder', label: text.items.folder, to: `${projectBase(scope.name)}/folder`, icon: 'folder' as const },
-            { id: 'page:project-plugins', label: t.plugins.project.title, to: `${projectBase(scope.name)}/plugins`, icon: 'plugins' as const },
-            { id: 'page:project-settings', label: text.items.projectSettings, to: `${projectBase(scope.name)}/settings`, icon: 'projectSettings' as const },
+            { id: 'page:project-tasks', label: `${currentProjectName} · ${text.items.tasks}`, to: tasksPath(currentProjectName), icon: 'tasks' as const },
+            { id: 'page:folder', label: text.items.folder, to: `${projectBase(currentProjectName)}/folder`, icon: 'folder' as const },
+            { id: 'page:project-plugins', label: t.plugins.project.title, to: `${projectBase(currentProjectName)}/plugins`, icon: 'plugins' as const },
+            { id: 'page:project-settings', label: text.items.projectSettings, to: `${projectBase(currentProjectName)}/settings`, icon: 'projectSettings' as const },
           ]
         : []),
       { id: 'page:import', label: t.importing.title, to: '/import', icon: 'folder', keywords: [t.importing.cli.claude, t.importing.cli.codex, t.importing.entry.open] },
@@ -121,6 +127,7 @@ function CommandPaletteBody({
       { id: 'page:skills', label: text.items.skills, to: '/skills', icon: 'skills' },
       { id: 'page:stats', label: text.items.stats, to: '/stats', icon: 'stats' },
       { id: 'page:identities', label: text.items.identities, to: '/identities', icon: 'identities' },
+      { id: 'page:devices', label: t.devices.title, to: '/settings/devices', icon: 'settings' },
       { id: 'page:settings', label: text.items.settings, to: '/settings', icon: 'settings' },
     ]
     for (const page of pages) {
@@ -135,7 +142,7 @@ function CommandPaletteBody({
     }
 
     return items
-  }, [agents.data?.agents, currentScope, navigate, onClose, projects, scope])
+  }, [currentProjectName, navigate, onClose, platformAgents.data?.agents, projectAgentQueries, projectList])
 
   const keyword = query.trim().toLowerCase()
   const filtered = useMemo(() => allItems.filter((item) => matchesQuery(item, keyword)), [allItems, keyword])
@@ -281,23 +288,21 @@ function CommandPaletteBody({
 }
 
 // Command palette opened with ⌘K / Ctrl+K (or the sidebar shortcut button).
-// Searches projects, Agents in the current scope, and navigation pages with full keyboard navigation.
+// Searches all projects, all Agents (projects + platform), and navigation pages with full keyboard navigation.
 export function CommandPalette({
   open,
   onOpenChange,
-  scope,
   projects,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
-  scope: ResolvedShellScope
   projects: Schemas['Project'][] | undefined
 }) {
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[1px]" />
-        {open && <CommandPaletteBody scope={scope} projects={projects} onClose={() => onOpenChange(false)} />}
+        {open && <CommandPaletteBody projects={projects} onClose={() => onOpenChange(false)} />}
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
   )

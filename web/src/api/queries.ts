@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient, type InfiniteData, type QueryClient } from '@tanstack/react-query'
 import { config } from '@/config'
-import { lastScope, PLATFORM, renamedHere, scopeQueryKey, type ScopeKey, type ScopeQuery } from '@/lib/scope'
+import { PLATFORM, renamedHere, scopeQueryKey, type ScopeKey, type ScopeQuery } from '@/lib/scope'
 import { api, ApiError, archiveBody, call, deviceAuth, isUnreachableResponse, requestIdOf, toApiError, type Schemas } from './client'
 import { sleepProjections } from '@/features/sleep/projection'
 
@@ -229,6 +229,20 @@ export function useAgents(scope: ScopeKey | null) {
     enabled: scope !== null,
     refetchInterval: config.agentListPollMs,
     refetchOnWindowFocus: true,
+  })
+}
+
+// The Agents of multiple scopes at once (used by the sidebar project tree and command palette); shares useAgents' cache and polling.
+export function useScopeAgentsList(entries: readonly { scope: ScopeKey; enabled: boolean }[]) {
+  const client = useQueryClient()
+  return useQueries({
+    queries: entries.map(({ scope, enabled }) => ({
+      queryKey: keys.scopeAgents(scope),
+      queryFn: async () => sleepProjections(client).list(await listAgents(scope)),
+      enabled,
+      refetchInterval: config.agentListPollMs,
+      refetchOnWindowFocus: true,
+    })),
   })
 }
 
@@ -498,14 +512,13 @@ export function useRenameProject(projectId: string) {
   })
 }
 
-// Delete a project: on success, clear the last-used scope if it was this project; its Agent list is no longer needed.
+// Delete a project: on success, drop its cached queries.
 // The details (ProjectNotIdleDetails) of a 409 agent_not_idle stay in the ApiError unchanged, and the page lists the busy Agents.
 export function useDeleteProject(projectId: string) {
   const client = useQueryClient()
   return useMutation<void, ApiError, void>({
     mutationFn: () => call(api.DELETE('/projects/{projectId}', projectPath(projectId))),
     onSuccess: async () => {
-      if (lastScope.get() === projectId) lastScope.clear()
       client.removeQueries({ queryKey: keys.scopeAgents(projectId) })
       client.removeQueries({ queryKey: ['project-credentials', projectId] })
       client.removeQueries({ queryKey: ['project-model-auth', projectId] })

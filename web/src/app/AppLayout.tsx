@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 
 import { Link, Outlet, useLocation, useNavigate } from 'react-router'
 import { Dialog as DialogPrimitive } from 'radix-ui'
 import { Settings } from 'lucide-react'
-import { deviceAuth, type Schemas } from '@/api/client'
+import { deviceAuth } from '@/api/client'
 import { useProjects } from '@/api/queries'
 import { BrandWordmark } from '@/components/BrandWordmark'
 import { NavIcon } from '@/components/NavIcon'
@@ -14,7 +14,6 @@ import { RelayHostsProvider } from '@/features/devices/RelayHostsProvider'
 import { PairPage } from '@/features/devices/PairPage'
 import { useInboxLive } from '@/features/inbox/useInboxLive'
 import { t } from '@/i18n'
-import { GLOBAL, lastScope, urlScope, type ResolvedShellScope } from '@/lib/scope'
 import {
   SIDEBAR_WIDTH_DEFAULT,
   SIDEBAR_WIDTH_MIN,
@@ -63,26 +62,6 @@ function isEditableElement(el: Element | null): boolean {
   return el.closest('[contenteditable="true"], [contenteditable=""], [role="textbox"]') !== null
 }
 
-// The scope the sidebar keeps. For a project, the resolved ID is recorded: if the project is renamed while you are on it, the same project
-// is still found by ID.
-type Kept = { kind: 'global' } | { kind: 'project'; name: string; id: string | null }
-
-const sameKept = (a: Kept, b: Kept | null) =>
-  a.kind === b?.kind && (a.kind === 'global' || (b.kind === 'project' && a.name === b.name && a.id === b.id))
-
-function resolve(kept: Kept, list: Schemas['Project'][] | undefined): ResolvedShellScope {
-  if (kept.kind === 'global') return GLOBAL
-  const project = (kept.id ? list?.find((p) => p.id === kept.id) : undefined) ?? list?.find((p) => p.name === kept.name)
-  return { kind: 'project', name: project?.name ?? kept.name, project }
-}
-
-// When a global page is opened directly and no scope has been visited yet this time: use the last-used project, or global when there is
-// no record (or the record is the platform).
-function remembered(list: Schemas['Project'][] | undefined): Kept {
-  const project = list?.find((p) => p.id === lastScope.get())
-  return project ? { kind: 'project', name: project.name, id: project.id } : GLOBAL
-}
-
 // Matches the width at which the sidebar switches between the wide and narrow layouts (--breakpoint-nav in index.css).
 const wide = '(min-width: 56.3125rem)'
 
@@ -98,24 +77,13 @@ export function AppLayout() {
   )
 }
 
-// The authenticated console frame: the draggable, collapsible sidebar plus the main area. The sidebar's scope comes from the URL (project
-// pages and the overview); global pages carry no scope and keep the previous one. At widths ≤ 900 the sidebar folds into a drawer.
+// The authenticated console frame: the draggable, collapsible unified sidebar tree plus the main area.
+// At widths ≤ 900 the sidebar folds into a drawer.
 function AppLayoutShell() {
   const location = useLocation()
   const navigate = useNavigate()
   const projects = useProjects()
   const list = projects.data?.projects
-  const fromUrl = urlScope(location)
-  const [kept, setKept] = useState<Kept | null>(null)
-  let next: Kept | null = null
-  if (fromUrl?.kind === 'global') next = GLOBAL
-  else if (fromUrl) {
-    const found = list?.find((p) => p.name === fromUrl.name)
-    const previous = kept?.kind === 'project' && kept.name === fromUrl.name ? kept.id : null
-    next = { kind: 'project', name: fromUrl.name, id: found?.id ?? previous }
-  }
-  if (next && !sameKept(next, kept)) setKept(next)
-  const scope = resolve(next ?? kept ?? remembered(list), list)
 
   // The drawer stays open only at the URL where it was opened: clicking any entry changes the URL and closes it automatically.
   const [drawerAt, setDrawerAt] = useState<string | null>(null)
@@ -189,7 +157,6 @@ function AppLayoutShell() {
         {!sidebarCollapsed && (
           <div style={{ width: currentSidebarWidth }} className="sticky top-0 z-20 h-screen shrink-0 self-start max-nav:hidden">
             <Sidebar
-              scope={scope}
               projects={list}
               projectsError={projects.error}
               onCollapse={() => setCollapsed(true)}
@@ -217,11 +184,10 @@ function AppLayoutShell() {
             <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-black/40 nav:hidden" />
             <DialogPrimitive.Content
               aria-describedby={undefined}
-              className="fixed inset-y-0 left-0 z-50 w-[min(248px,86vw)] shadow-dialog outline-none nav:hidden"
+              className="fixed inset-y-0 left-0 z-50 w-[min(272px,86vw)] shadow-dialog outline-none nav:hidden"
             >
               <DialogPrimitive.Title className="sr-only">{text.nav}</DialogPrimitive.Title>
               <Sidebar
-                scope={scope}
                 projects={list}
                 projectsError={projects.error}
                 onClose={() => setDrawerAt(null)}
@@ -270,7 +236,7 @@ function AppLayoutShell() {
             <Outlet />
           </main>
         </div>
-        <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} scope={scope} projects={list} />
+        <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} projects={list} />
         <Toasts />
       </div>
     </SidebarContext.Provider>

@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import type { Schemas } from '@/api/client'
 import { tasksPath } from '@/api/tasks'
 import { routes } from '@/app/routes'
-import { apiUrl, defaultProject, projectsUrl } from '@/test/api'
+import { apiUrl, defaultProject, makeProject, projectsUrl } from '@/test/api'
 import { FakeEventSource } from '@/test/fake-event-source'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
@@ -78,12 +78,20 @@ describe('running count next to “Tasks” in the sidebar', () => {
     await waitFor(() => expect(tasksLink()).toHaveAccessibleName('Tasks'))
   })
 
-  it('the global scope has no “Tasks” item and does not read the count', async () => {
-    const state = counts({ preparing: 0, running: 5, waiting: 0, blocked: 0 })
+  it('aggregates running tasks across all projects even while on global pages like /settings', async () => {
+    const second = makeProject({ name: 'other-project' })
+    server.use(
+      ...baseHandlers([]),
+      http.get(projectsUrl, () => HttpResponse.json({ projects: [defaultProject, second] })),
+      http.get(apiUrl(`/projects/${defaultProject.id}/tasks/counts`), () =>
+        HttpResponse.json({ preparing: 0, running: 2, waiting: 0, blocked: 0 }),
+      ),
+      http.get(apiUrl(`/projects/${second.id}/tasks/counts`), () =>
+        HttpResponse.json({ preparing: 0, running: 3, waiting: 0, blocked: 0 }),
+      ),
+    )
     renderRoutes(routes, '/settings')
-    await within(sidebar()).findByRole('link', { name: 'Global settings' })
-    expect(within(sidebar()).queryByRole('link', { name: /^Tasks/ })).toBeNull()
-    expect(state.reads).toBe(0)
+    await waitFor(() => expect(tasksLink()).toHaveAccessibleName(/^Tasks\s*5 tasks running$/))
   })
 
   it('shows in the narrow-screen drawer too', async () => {

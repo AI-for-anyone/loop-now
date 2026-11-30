@@ -24,7 +24,7 @@ import { PageBody, Sheet } from '@/components/Sheet'
 import { Button } from '@/components/ui/button'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { t } from '@/i18n'
-import { overviewPath } from '@/lib/scope'
+import { projectBase } from '@/lib/scope'
 import { segmentedClass, segmentedItemClass } from '@/lib/segmented'
 import { narrowQuery, useMediaQuery } from '@/lib/use-media-query'
 import { cn } from '@/lib/utils'
@@ -897,7 +897,7 @@ export function ImportPage() {
   }
 
   const crumbs = targetProject
-    ? [{ label: targetProject.name, to: overviewPath({ kind: 'project', name: targetProject.name }) }]
+    ? [{ label: targetProject.name, to: projectBase(targetProject.name) }]
     : [{ label: t.shell.global, to: '/' }]
 
   return (

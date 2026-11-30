@@ -23,10 +23,10 @@ function renderMarket(initial: Parameters<typeof fakePlugins>[0] = {}, path = '/
 }
 
 describe('Plugin market', () => {
-  it('the sidebar marks "Plugin market" as current; installed plugins list source, platform summary, inactive legacy note and status without N+1 detail fetches', async () => {
+  it('installed plugins list source, platform summary, inactive legacy note and status without N+1 detail fetches', async () => {
     const { fake } = renderMarket({ host: makeHost({ loaded: ['webhook'], today: { delivered: 412, failed: 1 } }) })
     const webhook = (await screen.findByRole('link', { name: 'Webhook notifications' })).closest('li')!
-    expect(currentSidebarLinks().map((link) => link.textContent)).toEqual(['Plugin market'])
+    expect(currentSidebarLinks()).toEqual([])
     expect(webhook).toHaveTextContent('webhook · v1.2.0Official')
     expect(webhook).toHaveTextContent('Platform side')
     expect(webhook).toHaveTextContent('Enabled in 3 projects')

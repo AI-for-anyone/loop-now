@@ -13,7 +13,7 @@ import { useScope } from '@/features/projects/scope-context'
 import { DraftNavigationGuard } from '@/features/prompts/DraftNavigationGuard'
 import { t } from '@/i18n'
 import { localizedText } from '@/lib/localized-text'
-import { overviewPath, projectSettingsPath } from '@/lib/scope'
+import { projectBase, projectSettingsPath } from '@/lib/scope'
 import { cn } from '@/lib/utils'
 import { AccountsManager } from './Accounts'
 import { DeliveriesList } from './Activity'
@@ -231,7 +231,7 @@ export function ProjectPluginsPage() {
       <PageFrame>
         <PageHeader
           crumbs={[
-            { label: project.name, to: overviewPath({ kind: 'project', name: project.name }) },
+            { label: project.name, to: projectBase(project.name) },
             { label: t.projects.settings.title, to: projectSettingsPath(project) },
           ]}
           title={text.title}

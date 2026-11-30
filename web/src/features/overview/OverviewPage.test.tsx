@@ -1,9 +1,12 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
+import { routes } from '@/app/routes'
 import { apiUrl, defaultProject, errorBody, makeAgent, makeRun, makeStatus } from '@/test/api'
 import { FakeEventSource } from '@/test/fake-event-source'
 import { anomalyPage, makeAgentOverview, makeAnomaly, makeUsageRow, renderOverview, usagePage } from '@/test/overview'
+import { renderRoutes } from '@/test/render'
+import { server } from '@/test/server'
 import { baseHandlers } from '@/test/shell'
 
 const section = (name: string) => screen.getByRole('region', { name })
@@ -24,7 +27,7 @@ describe('Overview page entry', () => {
     await user.click(tab(/^Issues 24h/))
     expect(section('Issues and failures')).toBeInTheDocument()
 
-    expect(screen.getByRole('button', { name: 'Switch scope, current: Global' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Switch scope/i })).toBeNull()
     const links = within(screen.getByRole('navigation', { name: 'Main navigation' })).getAllByRole('link')
     expect(links[1]).toHaveTextContent('Overview')
     expect(links[1]).toHaveAttribute('aria-current', 'page')
@@ -422,24 +425,11 @@ describe('Overview workspace layout', () => {
     await waitFor(() => expect(router.state.location.search).toBe('?platform=1'))
   })
 
-  it('inside a project scope the header omits the scope toggle while preserving the project breadcrumb and scoped Stats link', async () => {
-    const { user } = await renderOverview({ path: `/?project=${encodeURIComponent(defaultProject.name)}` })
-    const stream = () => FakeEventSource.instances.filter((s) => s.url.includes(`projectId=${defaultProject.id}`)).at(-1)
-    await waitFor(() => expect(stream()).toBeDefined())
-    await act(async () => stream()!.open())
-    await act(async () => {
-      stream()!.emit('snapshot', { agents: [makeAgentOverview({ projectId: defaultProject.id })] }, '1-0')
-      await new Promise((resolve) => setTimeout(resolve, 10))
-    })
-    const header = screen.getByRole('heading', { level: 1, name: 'Overview' }).closest('header')!
-    await waitFor(() => expect(within(header).getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent(`${defaultProject.name}›Overview`))
-    expect(within(header).queryByRole('radiogroup', { name: 'Scope' })).toBeNull()
-    expect(within(header).queryByRole('combobox', { name: 'Scope' })).toBeNull()
-
-    const expectedStats = `/stats?project=${encodeURIComponent(defaultProject.name)}`
-    expect(within(screen.getByRole('list', { name: 'Run status summary' })).getByRole('link', { name: 'Stats' })).toHaveAttribute('href', expectedStats)
-    await user.click(tab(/^Usage/))
-    expect(within(section('Usage')).getByRole('link', { name: 'Full analytics in Stats' })).toHaveAttribute('href', expectedStats)
+  it('legacy /?project=<name> redirects to the Project Home page (/p/<name>)', async () => {
+    server.use(...baseHandlers([]))
+    const { router } = renderRoutes(routes, `/?project=${encodeURIComponent(defaultProject.name)}`)
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/p/${encodeURIComponent(defaultProject.name)}`))
+    expect(await screen.findByRole('navigation', { name: `${defaultProject.name} sections` })).toBeInTheDocument()
   })
 
   it('Agent table removes forced 860px overflow and uses 4 columns with hairline borders', async () => {

@@ -4,18 +4,10 @@ import { plural } from '../format'
 export const shell = {
   nav: 'Main navigation',
   global: 'Global',
-  scope: {
-    label: (name: string) => `Switch scope, current: ${name}`,
-    list: 'Scopes',
-    filter: 'Filter projects by name',
-    projects: (count: number) => `Projects · ${count}`,
-    noMatch: 'No matching projects',
-    create: 'New project',
-  },
   search: {
-    project: 'Search Agents',
     global: 'Search projects and Agents',
     placeholder: 'Search',
+    noMatch: 'No matching projects or Agents',
     shortcut: '⌘K',
   },
   items: {
@@ -35,6 +27,23 @@ export const shell = {
     projects: 'Projects',
     platformAgents: 'Platform Agents',
     platform: 'Platform',
+  },
+  tree: {
+    newProject: 'New project',
+    expandProject: (name: string) => `Expand ${name}`,
+    collapseProject: (name: string) => `Collapse ${name}`,
+    projectAgents: (name: string) => `Agents in ${name}`,
+    newAgentIn: (name: string) => `New Agent in ${name}`,
+    newPlatformAgent: 'New platform Agent',
+    projectActions: (name: string) => `Actions for ${name}`,
+  },
+  userMenu: {
+    trigger: (name: string) => `Account and settings: ${name}`,
+    settings: 'Settings',
+    signedInLine: (online: boolean, stateLabel: string) => (online ? 'Loop Now account · Local online' : `Loop Now account · ${stateLabel}`),
+    signedInHeader: 'Signed in to Loop Now account',
+    notSignedIn: 'Not signed in',
+    connectedLocal: 'Connected to local service',
   },
   chips: {
     busy: 'Replying',

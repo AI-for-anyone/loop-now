@@ -24,7 +24,7 @@ export const projects = {
   },
   notFound: {
     title: (name: string) => `Can't find project "${name}"`,
-    body: 'It may have been renamed or deleted. Use the scope switcher at the top left to find other projects.',
+    body: 'It may have been renamed or deleted. Use the sidebar to find other projects.',
   },
   deleted: {
     stamp: 'Deleted',

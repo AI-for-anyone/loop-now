@@ -19,7 +19,7 @@ import { useRuntimeLookup } from '@/lib/runtime'
 import { t } from '@/i18n'
 import { useScope } from '@/features/projects/scope-context'
 import { isNotFound } from '@/lib/errors'
-import { agentPath, agentScope, GLOBAL, overviewPath, sameScope, type Scope } from '@/lib/scope'
+import { agentPath, agentScope, projectBase, sameScope, type Scope } from '@/lib/scope'
 import { cn } from '@/lib/utils'
 import type { AgentOutletContext, AgentStickerState } from './agent-context'
 import { AgentAddress } from './AgentAddress'
@@ -59,7 +59,7 @@ function AgentHeaderMenu({ agent, scope, className }: { agent: Schemas['Agent'];
   const runtimeText = definition
     ? t.agents.menu.runtimeValue(definition.name, definition.capabilities.bundled ? t.runtime.picker.chip.bundled : t.runtime.picker.chip.local)
     : runtimes.name(agent.runtime)
-  const backTarget = overviewPath(scope.kind === 'project' ? { kind: 'project', name: scope.project.name } : GLOBAL)
+  const backTarget = scope.kind === 'project' ? projectBase(scope.project.name) : '/'
   const backLabel = scope.kind === 'project' ? t.agents.menu.backToProject(scope.project.name) : t.agents.menu.backToGlobal
 
   return (

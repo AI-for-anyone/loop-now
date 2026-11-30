@@ -5,7 +5,7 @@ import { useAgent, useProjects } from '@/api/queries'
 import { AgentsPlaceholder } from '@/features/agents/AgentsPage'
 import { t } from '@/i18n'
 import { isNotFound } from '@/lib/errors'
-import { agentPath, agentScope, agentsPath, lastScope, projectBase, renamedHere, resolveLastScope, type Scope } from '@/lib/scope'
+import { agentPath, agentScope, agentsPath, defaultProjectScope, projectBase, renamedHere, type Scope } from '@/lib/scope'
 import { ScopeContext } from './scope-context'
 
 // Replace the project name in the URL with the new name, keeping the rest of the path, the query parameters and the hash unchanged.
@@ -14,9 +14,8 @@ function withProjectName(location: Location, name: string) {
   return `${projectBase(name)}${rest.length ? `/${rest.join('/')}` : ''}${location.search}${location.hash}`
 }
 
-// The notice that replaces the whole content when the project can't be found or was deleted (handoff notes, section 11.5).
-// There is no sidebar list, and the URL stays as it is.
-function ScopeNotice({ kind, name, defaultScope }: { kind: 'missing' | 'deleted'; name: string; defaultScope: Scope | null }) {
+// The notice that replaces the content when the project can't be found or was deleted.
+function ScopeNotice({ kind, name, defaultProject }: { kind: 'missing' | 'deleted'; name: string; defaultProject: string | null }) {
   return (
     <div role="alert" className="flex h-full min-h-80 flex-col items-center justify-center gap-3.5 overflow-y-auto p-6 text-center">
       {kind === 'deleted' && (
@@ -31,17 +30,16 @@ function ScopeNotice({ kind, name, defaultScope }: { kind: 'missing' | 'deleted'
         {kind === 'missing' ? t.projects.notFound.title(name) : t.projects.deleted.title(name)}
       </p>
       <p className="text-[15px] text-ink-700">{kind === 'missing' ? t.projects.notFound.body : t.projects.deleted.body}</p>
-      {defaultScope && (
+      {defaultProject && (
         <Button asChild size="lg" className="h-11 px-6 text-[15px]">
-          <Link to={agentsPath(defaultScope)}>{t.projects.toDefault}</Link>
+          <Link to={projectBase(defaultProject)}>{t.projects.toDefault}</Link>
         </Button>
       )}
     </div>
   )
 }
 
-// The banner shown when the project is renamed elsewhere while you are on it; it stays until you click
-// “知道了” (Got it) or leave this project.
+// The banner shown when the project is renamed elsewhere while you are on it; it stays until dismissed or you leave this project.
 function RenamedNote({ from, to, onDismiss }: { from: string; to: string; onDismiss: () => void }) {
   return (
     <div
@@ -56,19 +54,13 @@ function RenamedNote({ from, to, onDismiss }: { from: string; to: string; onDism
   )
 }
 
-// /p/:projectName/…: resolve the name exactly against the project list (case-sensitive); "not found" isn't decided until the
-// list has finished loading.
-// The resolved project ID is remembered on this page: if the project is renamed elsewhere while you are on it, switch by ID to
-// the URL with the new name and put up a sticky note; if it is deleted, say it was deleted.
-// When it was renamed in this console (it is in renamedHere), only switch the URL without a sticky note; the project settings
-// page explains it itself.
+// /p/:projectName/...: resolve the name exactly against the project list (case-sensitive); "not found" isn't decided until the
+// list has finished loading. Follows renames by ID while open.
 export function ProjectScopeRoute() {
   const { projectName = '' } = useParams()
   const location = useLocation()
   const navigate = useNavigate()
   const projects = useProjects()
-  // The project ID resolved on this page and the rename sticky note; updated during render from the previous result, the
-  // React way.
   const [resolvedId, setResolvedId] = useState<string | null>(null)
   const [note, setNote] = useState<{ id: string; from: string; to: string } | null>(null)
   const list = projects.data?.projects
@@ -80,21 +72,14 @@ export function ProjectScopeRoute() {
   if (note && current && note.id !== current.id) setNote(null)
 
   useEffect(() => {
-    if (project) lastScope.set(project.id)
-  }, [project])
-
-  useEffect(() => {
     if (!followed) return
     renamedHere.delete(followed.id)
     void navigate(withProjectName(location, followed.name), { replace: true })
   }, [followed, location, navigate])
 
   if (!list) return <AgentsPlaceholder error={projects.error} />
-  const defaultProject = list.find((p) => p.isDefault)
-  const defaultScope: Scope | null = defaultProject ? { kind: 'project', project: defaultProject } : null
-  // After a rename and before the URL switches to the new name, the page keeps showing the same project by ID without
-  // unmounting the page content.
-  if (!current) return <ScopeNotice kind={resolvedId ? 'deleted' : 'missing'} name={projectName} defaultScope={defaultScope} />
+  const defaultProject = list.find((p) => p.isDefault) ?? list[0]
+  if (!current) return <ScopeNotice kind={resolvedId ? 'deleted' : 'missing'} name={projectName} defaultProject={defaultProject?.name ?? null} />
 
   return (
     <ScopeContext.Provider value={{ kind: 'project', project: current }}>
@@ -110,11 +95,8 @@ export function ProjectScopeRoute() {
 
 const platformScope: Scope = { kind: 'platform' }
 
-// /platform/…: Agents owned by the platform; they share the Agents page, the Chat tab and the Config tab with projects.
+// /platform/...: Agents owned by the platform; they share the Agents page, Chat, Config, Folder and Inbox tabs with projects.
 export function PlatformScopeRoute() {
-  useEffect(() => {
-    lastScope.set('platform')
-  }, [])
   return (
     <ScopeContext.Provider value={platformScope}>
       <Outlet />
@@ -122,20 +104,17 @@ export function PlatformScopeRoute() {
   )
 }
 
-// Legacy URL /agents: go to the most recently used project or the platform; when nothing is recorded or the recorded project no
-// longer exists, go to the default project.
+// Legacy URL /agents: redirect to the default project's Agents page (or platform Agents when no projects exist).
 export function LegacyAgentsRedirect() {
   const location = useLocation()
   const projects = useProjects()
-  const scope = projects.data ? resolveLastScope(projects.data.projects) : null
+  const scope = projects.data ? defaultProjectScope(projects.data.projects) : null
   if (!scope) return <AgentsPlaceholder error={projects.error} />
   return <Navigate replace to={`${agentsPath(scope)}${location.search}${location.hash}`} />
 }
 
-// Legacy URL /agents/:agentId/…: load the Agent and switch to the URL where it actually lives, keeping the tab, query parameters
-// and hash that follow.
-// When the Agent doesn't exist, open the same path in the most recently used project or the platform, and let the detail page
-// say that the Agent doesn't exist.
+// Legacy URL /agents/:agentId/...: load the Agent and redirect to the URL where it actually lives, keeping tab, query and hash.
+// When the Agent does not exist, open the same path in the default project so the detail page explains it does not exist.
 export function LegacyAgentRedirect() {
   const { agentId = '', '*': rest = '' } = useParams()
   const location = useLocation()
@@ -143,15 +122,13 @@ export function LegacyAgentRedirect() {
   const agent = useAgent(agentId)
   const list = projects.data?.projects
   const target = list && agent.data ? agentScope(agent.data, list) : null
-  const fallback = list && isNotFound(agent.error) ? resolveLastScope(list) : null
+  const fallback = list && isNotFound(agent.error) ? defaultProjectScope(list) : null
   const scope = target ?? fallback
   if (!scope) return <AgentsPlaceholder error={projects.error ?? (isNotFound(agent.error) ? null : agent.error)} />
   return <Navigate replace to={`${agentsPath(scope)}/${agentId}${rest ? `/${rest}` : ''}${location.search}${location.hash}`} />
 }
 
-// /p/<project name> and /platform go to the Agents page; /…/agents/<Agent ID> goes to the Chat tab.
-// Navigate with encoded absolute URLs: React Router resolves relative URLs against the decoded path, so a relative URL breaks
-// when the project name contains "?" or "%".
+// /platform goes to the platform Agents page; /.../agents/<Agent ID> goes to the Chat tab.
 export function ScopeIndexRedirect() {
   const scope = useContext(ScopeContext)
   return scope ? <Navigate replace to={agentsPath(scope)} /> : null

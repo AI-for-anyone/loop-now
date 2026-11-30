@@ -3,8 +3,7 @@ import type { Schemas } from '@/api/client'
 // The current scope: a project, or the platform (Agents owned by the platform).
 export type Scope = { kind: 'project'; project: Schemas['Project'] } | { kind: 'platform' }
 
-// A scope's key: a project ID, or `platform`. Used in query keys and for the last-used scope remembered in the browser.
-// Project IDs are UUIDs, so they never equal `platform`.
+// A scope's key: a project ID, or `platform`. Used in query keys. Project IDs are UUIDs, so they never equal `platform`.
 export type ScopeKey = string
 export const PLATFORM: ScopeKey = 'platform'
 
@@ -27,32 +26,16 @@ export const runtimeSettingsPath = '/settings/runtimes#settings-runtimes'
 // Who writes with AI, in global settings (its id is settings-writing, SettingsPage).
 export const writingSettingsPath = '/settings/runtimes#settings-writing'
 
-// The sidebar's scope: global (all projects, plus the Agents owned by the platform), or one project. The platform is no longer a scope
-// of its own.
-export type ShellScope = { kind: 'global' } | { kind: 'project'; name: string }
-export const GLOBAL: { kind: 'global' } = { kind: 'global' }
-// The scope resolved against the project list: project is undefined while the project list is loading or when the project in the URL
-// cannot be found.
-export type ResolvedShellScope = { kind: 'global' } | { kind: 'project'; name: string; project: Schemas['Project'] | undefined }
-
-// The scope given by the URL: under /p/<project name> and on the overview with ?project= it is that project; under /platform and on any
-// other overview it is global.
-// Global pages such as the plugin market, Skills library, external identities and global settings, as well as old URLs, give no scope,
-// and the sidebar keeps the previous one.
-export function urlScope({ pathname, search }: { pathname: string; search: string }): ShellScope | null {
-  if (pathname === '/') {
-    const name = new URLSearchParams(search).get('project')
-    return name !== null ? { kind: 'project', name } : GLOBAL
-  }
-  if (/^\/platform(\/|$)/.test(pathname)) return GLOBAL
+// Project name parsed from a /p/<projectName>/... path, or null on non-project routes.
+export function urlProjectName(pathname: string): string | null {
   const match = /^\/p\/([^/]+)(?:\/|$)/.exec(pathname)
   if (!match) return null
-  try { return { kind: 'project', name: decodeURIComponent(match[1]) } }
-  catch { return { kind: 'project', name: match[1] } }
+  try {
+    return decodeURIComponent(match[1])
+  } catch {
+    return match[1]
+  }
 }
-
-// The overview URL: /?project=<project name> for a project, / for global.
-export const overviewPath = (scope: ShellScope) => (scope.kind === 'project' ? `/?${new URLSearchParams({ project: scope.name })}` : '/')
 
 // The scope the Agent actually lives in; null when its project is not in the list (deleted, or the list has not loaded).
 export function agentScope(agent: Pick<Schemas['Agent'], 'scope' | 'projectId'>, projects: Schemas['Project'][]): Scope | null {
@@ -63,49 +46,11 @@ export function agentScope(agent: Pick<Schemas['Agent'], 'scope' | 'projectId'>,
 
 export const sameScope = (a: Scope, b: Scope) => scopeKey(a) === scopeKey(b)
 
-// The last-used scope remembered in the browser: only the project ID or `platform` is stored, never the name (names change, IDs do not).
-const STORAGE_KEY = 'loop-now.lastScope'
-const listeners = new Set<() => void>()
-
-function read(): ScopeKey | null {
-  try {
-    return window.localStorage.getItem(STORAGE_KEY)
-  } catch {
-    return null
-  }
-}
-
-export const lastScope = {
-  get: read,
-  set(key: ScopeKey) {
-    if (read() === key) return
-    try {
-      window.localStorage.setItem(STORAGE_KEY, key)
-    } catch {
-      // When the browser disables storage, it is simply not remembered; nothing else is affected.
-    }
-    listeners.forEach((listener) => listener())
-  },
-  clear() {
-    try {
-      window.localStorage.removeItem(STORAGE_KEY)
-    } catch {
-      // Same as above
-    }
-    listeners.forEach((listener) => listener())
-  },
-  subscribe(listener: () => void) {
-    listeners.add(listener)
-    return () => listeners.delete(listener)
-  },
-}
-
-// Find a usable scope from the remembered one: when the recorded project no longer exists or nothing is recorded, use the default
-// project. null when the project list is empty.
-export function resolveLastScope(projects: Schemas['Project'][], remembered: ScopeKey | null = lastScope.get()): Scope | null {
-  if (remembered === PLATFORM) return { kind: 'platform' }
-  const project = projects.find((p) => p.id === remembered) ?? projects.find((p) => p.isDefault)
-  return project ? { kind: 'project', project } : null
+// Default scope for legacy redirects and global "New Agent": the default project (or first project), falling back to platform when
+// there are no projects at all.
+export function defaultProjectScope(projects: Schemas['Project'][]): Scope {
+  const project = projects.find((p) => p.isDefault) ?? projects[0]
+  return project ? { kind: 'project', project } : { kind: 'platform' }
 }
 
 // IDs of projects renamed in this console. The project list switches to the new name before the URL does, so ProjectScopeRoute uses this
