@@ -49,10 +49,18 @@ func (e statsSeed) turn(task, runtime uuid.UUID, origin, status string, queued, 
 	return id
 }
 
+// usage inserts a usage record of one model call, as Pi records it.
 func (e statsSeed) usage(agent uuid.UUID, at time.Duration, kind string, run, task, turn *uuid.UUID, input, output, cacheRead, cacheWrite int64) {
 	e.t.Helper()
-	mustExec(e.t, e.s, `INSERT INTO usage_records(id,at,agent_id,run_id,task_id,task_turn_id,kind,provider,model,input,output,cache_read,cache_write)
-		VALUES($1,$2,$3,$4,$5,$6,$7,'anthropic','claude-x',$8,$9,$10,$11)`, uuid.New(), e.at(at), agent, run, task, turn, kind, input, output, cacheRead, cacheWrite)
+	calls, context := int64(1), input+cacheRead+cacheWrite
+	e.usageCalls(agent, at, kind, run, task, turn, input, output, cacheRead, cacheWrite, &calls, &context)
+}
+
+// usageCalls inserts a usage record that covers calls model calls sent context in all (both nil: unknown).
+func (e statsSeed) usageCalls(agent uuid.UUID, at time.Duration, kind string, run, task, turn *uuid.UUID, input, output, cacheRead, cacheWrite int64, calls, context *int64) {
+	e.t.Helper()
+	mustExec(e.t, e.s, `INSERT INTO usage_records(id,at,agent_id,run_id,task_id,task_turn_id,kind,provider,model,input,output,cache_read,cache_write,calls,call_context)
+		VALUES($1,$2,$3,$4,$5,$6,$7,'anthropic','claude-x',$8,$9,$10,$11,$12,$13)`, uuid.New(), e.at(at), agent, run, task, turn, kind, input, output, cacheRead, cacheWrite, calls, context)
 }
 
 func (e statsSeed) event(agent uuid.UUID, at time.Duration, typ string, data map[string]any) {
@@ -215,7 +223,7 @@ func TestStatsAttributionWaitAndPendingQuestions(t *testing.T) {
 
 	// Context: assistant calls only; compactions counted separately.
 	c := got.Context
-	if c.Compactions != 1 || !near(c.AvgInputPerCall, 1880.0/7) || len(c.Agents) != 2 || c.Agents[0].AgentID != A || c.Agents[0].Calls != 4 || c.Agents[0].AvgInputPerCall != 402.5 || c.Agents[1].AvgInputPerCall != 90 {
+	if c.Compactions != 1 || !near(c.AvgInputPerCall, 1880.0/7) || len(c.Agents) != 2 || c.Agents[0].AgentID != A || c.Agents[0].Calls != 4 || !near(c.Agents[0].AvgInputPerCall, 402.5) || !near(c.Agents[1].AvgInputPerCall, 90) {
 		t.Fatalf("context: %+v", c)
 	}
 
@@ -302,6 +310,65 @@ func TestStatsAttributionWaitAndPendingQuestions(t *testing.T) {
 	}
 	if p.Tokens.Totals.Total != 0 || len(p.Agents) != 0 || len(p.Questions.Pending) != 0 || p.Wait.P50 != nil || p.Context.AvgInputPerCall != nil || p.Tools.CallsPerRunAvg != nil {
 		t.Fatalf("platform scope: %+v", p)
+	}
+}
+
+// Context per model call: a record of a whole turn (Claude Code, Grok) counts the calls it says it covers, with their
+// context (input with cache reads and writes); a record that says nothing per call (Antigravity, or one written before
+// calls were kept) stays out of the averages but still counts in the tokens. An Agent whose records all say nothing is
+// listed after the others with no average; a bucket with no calls known has none.
+func TestStatsContextPerModelCall(t *testing.T) {
+	s := sqlitetest.NewStore(t)
+	ctx := context.Background()
+	dc, err := s.EnsureDefaults(ctx, "org", "project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent := func(name string) uuid.UUID {
+		a, err := s.CreateAgent(ctx, store.ProjectScope(dc.Project.ID), name, "anthropic", "claude-x", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a.ID
+	}
+	C, G, P := agent("claude"), agent("agy"), agent("pi")
+	e := statsSeed{t: t, s: s, base: time.Date(2026, 1, 5, 0, 0, 0, 0, time.UTC)}
+	h := time.Hour
+	n := func(v int64) *int64 { return &v }
+	// Claude Code: a turn of four calls (the real turn of 2026-11-30: 24574, 24903, 26834 and 27035 sent), and a model
+	// its sub-Agent used, which covers none of the session's calls.
+	e.usageCalls(C, 1*h, "assistant", nil, nil, nil, 8, 433, 88142, 15196, n(4), n(103346))
+	e.usageCalls(C, 1*h, "assistant", nil, nil, nil, 5, 1, 50000, 0, n(0), n(0))
+	// An old record of a whole turn of 30 calls: no call count, so not an average of 4.5M.
+	e.usageCalls(C, 2*h, "assistant", nil, nil, nil, 30, 9000, 4_400_000, 100_000, nil, nil)
+	// Antigravity in day 2: tokens only.
+	e.usageCalls(G, 25*h, "assistant", nil, nil, nil, 17356, 554, 26072, 0, nil, nil)
+	// Pi: one call each.
+	e.usage(P, 3*h, "assistant", nil, nil, nil, 1000, 10, 39000, 0)
+	e.usage(P, 4*h, "assistant", nil, nil, nil, 1000, 10, 41000, 1000)
+
+	got, err := s.Stats(ctx, store.ScopeFilter{}, e.base, e.at(48*h), 24*h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Tokens.Totals.Total != (8+433+88142+15196)+(5+1+50000)+(30+9000+4_400_000+100_000)+(17356+554+26072)+(1000+10+39000)+(1000+10+41000+1000) {
+		t.Fatalf("every record counts in the tokens: %+v", got.Tokens.Totals)
+	}
+	c := got.Context
+	if !near(c.AvgInputPerCall, (103346.0+40000+43000)/6) || !near(c.Series[0], (103346.0+40000+43000)/6) || c.Series[1] != nil {
+		t.Fatalf("context: %v %v", c.AvgInputPerCall, c.Series)
+	}
+	if len(c.Agents) != 3 || c.Agents[0].AgentID != P || c.Agents[0].Calls != 2 || !near(c.Agents[0].AvgInputPerCall, 41500) ||
+		c.Agents[1].AgentID != C || c.Agents[1].Calls != 4 || !near(c.Agents[1].AvgInputPerCall, 103346.0/4) ||
+		c.Agents[2].AgentID != G || c.Agents[2].Calls != 0 || c.Agents[2].AvgInputPerCall != nil {
+		t.Fatalf("agents: %+v", c.Agents)
+	}
+	health := map[uuid.UUID]store.StatsAgentHealth{}
+	for _, a := range got.Agents {
+		health[a.AgentID] = a
+	}
+	if !near(health[C].AvgContext, 103346.0/4) || health[G].AvgContext != nil || health[G].Tokens != 17356+554+26072 {
+		t.Fatalf("health: %+v", got.Agents)
 	}
 }
 

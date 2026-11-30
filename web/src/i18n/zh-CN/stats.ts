@@ -107,12 +107,14 @@ export const stats = {
 
   context: {
     title: '每次回复吃多少上下文',
-    unit: '每次模型调用送进去的输入，含缓存读（万 token）',
+    unit: '每次模型调用送进去的输入，含缓存读写（万 token）',
     compactions: (n: number) => `压缩 ${grouped(n)} 次`,
     reopen: '该重开',
     reopenTitle: '平均上下文超过 12 万 token',
     note: '超过 12 万就该考虑让它重开会话；压缩次数越多，说明它越常把早先的东西忘掉。',
     none: '这段时间没有模型调用。',
+    notReported: '未上报',
+    notReportedTitle: '这段时间它的回复没有说调用了几次模型，算不出每次的平均。',
   },
 
   questions: {

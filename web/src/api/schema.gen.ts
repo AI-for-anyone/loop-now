@@ -6755,13 +6755,14 @@ export interface components {
             /** @description Average interval between consecutive wakes ((last − first) ÷ (count − 1)); null when there was only one */
             avgIntervalSeconds: number | null;
         };
-        /** @description Context sent into each model call (input + cacheRead), counting only usage with kind assistant; compactions is the number of usage records with kind compaction */
+        /** @description Context sent into each model call (input + cacheRead + cacheWrite), counting only usage with kind assistant whose model calls are known. A usage record of a whole turn (Claude Code, Grok) counts the calls it covers; one that does not say how many calls it covers (Antigravity, or records from before call counts were kept) is left out of the averages, though its tokens count everywhere else. compactions is the number of usage records with kind compaction */
         StatsContext: {
+            /** @description null when no model call in the time window is known */
             avgInputPerCall: number | null;
             compactions: number;
-            /** @description avgInputPerCall of each bucket; null when the bucket has no calls */
+            /** @description avgInputPerCall of each bucket; null when the bucket has no known calls */
             series: (number | null)[];
-            /** @description Agents with model calls in the time window, in descending order of avgInputPerCall */
+            /** @description Agents with usage of kind assistant in the time window: those with an avgInputPerCall in descending order of it, then those without one (none of their calls known), by name */
             agents: components["schemas"]["StatsAgentContext"][];
         };
         StatsAgentContext: {
@@ -6770,8 +6771,10 @@ export interface components {
             name: string;
             /** Format: uuid */
             projectId: string | null;
+            /** @description Model calls whose context is known */
             calls: number;
-            avgInputPerCall: number;
+            /** @description null when none of the Agent's model calls in the time window are known: its runtime does not say how many calls a turn made (Antigravity), or its usage records are from before call counts were kept */
+            avgInputPerCall: number | null;
             compactions: number;
         };
         /** @description Questions sent to `@console` by Agents (including task instances) */

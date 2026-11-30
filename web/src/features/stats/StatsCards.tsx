@@ -167,11 +167,12 @@ export function WakesCard({ report, scopeOf }: { report: Report; scopeOf: ScopeO
   )
 }
 
-// 2. How much context is sent with each model call, per Agent; an average above 120K gets marked "New session due".
+// 2. How much context is sent with each model call, per Agent; an average above 120K gets marked "New session due". An
+// Agent whose model calls are not known (the server lists it last) has no average: "Not reported".
 export function ContextCard({ report }: { report: Report }) {
   const agents = report.context.agents.slice(0, 6)
   const max = agents[0]?.avgInputPerCall ?? 0
-  const hasReopen = agents.some((agent) => agent.avgInputPerCall > REOPEN_CONTEXT)
+  const hasReopen = agents.some((agent) => (agent.avgInputPerCall ?? 0) > REOPEN_CONTEXT)
   return (
     <Card title={text.context.title} unit={text.context.unit}>
       {agents.length ? (
@@ -192,14 +193,20 @@ export function ContextCard({ report }: { report: Report }) {
                 <span className="min-w-0 max-w-[120px] truncate font-medium" title={agent.name}>
                   {agent.name}
                 </span>
-                <Bar value={agent.avgInputPerCall} max={max} color={COLOR.blue} />
-                <span className="text-right font-mono text-[13px] font-medium whitespace-nowrap tabular-nums">
-                  {text.wan(agent.avgInputPerCall)}
-                </span>
+                <Bar value={agent.avgInputPerCall ?? 0} max={max} color={COLOR.blue} />
+                {agent.avgInputPerCall === null ? (
+                  <span title={text.context.notReportedTitle} className="text-right text-[13px] whitespace-nowrap text-ink-700">
+                    {text.context.notReported}
+                  </span>
+                ) : (
+                  <span className="text-right font-mono text-[13px] font-medium whitespace-nowrap tabular-nums">
+                    {text.wan(agent.avgInputPerCall)}
+                  </span>
+                )}
                 {/* Below @lg, compactions and the reopen tag wrap together under the bar; at @lg they dissolve into separate subgrid columns. */}
                 <span className="col-span-full flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[12.5px] text-ink-700 @lg:contents">
                   <span className="justify-self-start whitespace-nowrap">{text.context.compactions(agent.compactions)}</span>
-                  {agent.avgInputPerCall > REOPEN_CONTEXT && (
+                  {(agent.avgInputPerCall ?? 0) > REOPEN_CONTEXT && (
                     <span
                       title={text.context.reopenTitle}
                       className="justify-self-start rounded-stamp bg-[var(--status-interrupt)] px-1.5 text-[11.5px] font-semibold whitespace-nowrap text-[#111111]"
