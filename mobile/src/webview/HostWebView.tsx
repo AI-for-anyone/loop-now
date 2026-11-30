@@ -16,6 +16,7 @@ import type {
   ShouldStartLoadRequest,
   WebViewHttpErrorEvent,
   WebViewOpenWindowEvent,
+  WebViewProgressEvent,
 } from 'react-native-webview/lib/WebViewTypes'
 import { useI18n, type Messages } from '../i18n'
 import type { RelayClient } from '../relay/client'
@@ -462,7 +463,12 @@ export const HostWebView = forwardRef<HostWebViewHandle, HostWebViewProps>(funct
         onOpenWindow={handleOpenWindow}
         onNavigationStateChange={handleNavigationChange}
         onMessage={handleBridgeMessage}
-        onLoadStart={() => setWebLoading(true)}
+        // Drive the loading bar from load progress (not onLoadStart): on Android,
+        // RNCWebViewClient.doUpdateVisitedHistory dispatches onLoadStart for SPA pushState/replaceState
+        // with no following onLoadEnd, which otherwise leaves the loading bar stuck on.
+        onLoadProgress={(event: WebViewProgressEvent) => {
+          setWebLoading(event.nativeEvent.progress < 1)
+        }}
         onLoadEnd={() => setWebLoading(false)}
         onHttpError={(event: WebViewHttpErrorEvent) => {
           const status = event.nativeEvent.statusCode
@@ -482,7 +488,11 @@ export const HostWebView = forwardRef<HostWebViewHandle, HostWebViewProps>(funct
       />
 
       {webLoading && (
-        <View pointerEvents="none" style={[styles.loadingBar, { backgroundColor: colors.blue }]} />
+        <View
+          testID="webview-loading-bar"
+          pointerEvents="none"
+          style={[styles.loadingBar, { backgroundColor: colors.blue }]}
+        />
       )}
     </View>
   )

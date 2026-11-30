@@ -11,6 +11,9 @@ interface MockWebViewProps {
   onShouldStartLoadWithRequest?: (req: { url: string }) => boolean
   onMessage?: (event: { nativeEvent: { data: string } }) => void
   onNavigationStateChange?: (nav: { url: string; canGoBack: boolean; loading: boolean }) => void
+  onLoadStart?: () => void
+  onLoadProgress?: (event: { nativeEvent: { progress: number } }) => void
+  onLoadEnd?: () => void
 }
 
 const mockWebViewInstances: Array<{ props: MockWebViewProps; goBack: jest.Mock; reload: jest.Mock }> = []
@@ -203,5 +206,70 @@ describe('HostWorkspace', () => {
     } finally {
       Object.defineProperty(Platform, 'OS', { value: originalOs, configurable: true })
     }
+  })
+
+  it('drives the loading bar from onLoadProgress so Android SPA history updates never stick it on', async () => {
+    const pairedStore = createPairedStore(createMemoryStorage())
+    await pairedStore.markPaired('user_1', HOST_A.id, HOST_A.hostname)
+
+    const relay: RelayClient = {
+      baseUrl: 'https://relay.loop-now.app',
+      listHosts: jest.fn(async () => [HOST_A]),
+      openHost: jest.fn(),
+    }
+
+    const { getByTestId, queryByTestId } = await render(
+      <HostWorkspace
+        visible
+        userId="user_1"
+        hosts={[HOST_A]}
+        openedHosts={[HOST_A]}
+        activeHostId={HOST_A.id}
+        relay={relay}
+        pairedStore={pairedStore}
+        relayOrigins={['https://relay.loop-now.app', 'https://loop-now.app']}
+        deviceName="Pixel 9 · Loop Now app"
+        onSelectHost={jest.fn()}
+        onSelectHostById={jest.fn()}
+        onBackToComputers={jest.fn()}
+        onOpenSettings={jest.fn()}
+        onRefreshHosts={jest.fn()}
+      />,
+    )
+
+    await waitFor(() => expect(getByTestId('mock-webview-https://studio.loop-now.app/')).toBeTruthy())
+    const instance = mockWebViewInstances[mockWebViewInstances.length - 1]
+    expect(instance?.props.onLoadStart).toBeUndefined()
+    expect(queryByTestId('webview-loading-bar')).toBeTruthy()
+
+    await act(async () => {
+      instance?.props.onLoadProgress?.({ nativeEvent: { progress: 0.45 } })
+    })
+    expect(queryByTestId('webview-loading-bar')).toBeTruthy()
+
+    await act(async () => {
+      instance?.props.onLoadProgress?.({ nativeEvent: { progress: 1 } })
+    })
+    expect(queryByTestId('webview-loading-bar')).toBeNull()
+
+    // In-console SPA navigation updates history without firing load progress < 1.
+    await act(async () => {
+      instance?.props.onNavigationStateChange?.({
+        url: 'https://studio.loop-now.app/settings',
+        canGoBack: true,
+        loading: false,
+      })
+    })
+    expect(queryByTestId('webview-loading-bar')).toBeNull()
+
+    // A real document reload shows the bar again and hides it once progress reaches 1.
+    await act(async () => {
+      instance?.props.onLoadProgress?.({ nativeEvent: { progress: 0.2 } })
+    })
+    expect(queryByTestId('webview-loading-bar')).toBeTruthy()
+    await act(async () => {
+      instance?.props.onLoadProgress?.({ nativeEvent: { progress: 1 } })
+    })
+    expect(queryByTestId('webview-loading-bar')).toBeNull()
   })
 })
