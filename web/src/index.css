@@ -163,7 +163,7 @@
   /* Thin translucent scrollbars inside the sheet; :where adds zero specificity so .no-scrollbar can hide them where a ruler replaces them. */
   :where(.riso-scrollbar, .riso-scrollbar *) {
     scrollbar-width: thin;
-    scrollbar-color: color-mix(in srgb, var(--ink) 26%, transparent) transparent;
+    scrollbar-color: var(--scrollbar-thumb, color-mix(in srgb, var(--ink) 26%, transparent)) transparent;
   }
   /* Window drag strip in the desktop shell window (macOS hiddenInset); interactive controls remain clickable. */
   .window-drag {

@@ -271,6 +271,10 @@ it('form controls use semantic control tokens', () => {
       'bg-surface-control',
     )
   }
+  expect(screen.getByLabelText('About')).toHaveClass(
+    '[scrollbar-width:thin]',
+    '[scrollbar-color:var(--scrollbar-thumb)_transparent]',
+  )
   expect(selectClass).toContain('bg-surface-control')
   expect(selectClass).toContain('border-hairline-strong')
 })

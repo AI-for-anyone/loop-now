@@ -51,6 +51,7 @@
 
   --hairline: rgb(24 38 94 / 0.18);
   --hairline-strong: var(--ink);
+  --scrollbar-thumb: color-mix(in srgb, var(--ink) 30%, transparent);
   --surface-shadow: var(--print-rest);
   --floating-shadow: var(--print-ink);
   --dialog-shadow: var(--print-dialog);
