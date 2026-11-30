@@ -1,0 +1,292 @@
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { SafeAreaView } from 'react-native-safe-area-context'
+import { getAppVersion } from '../config/env'
+import { useI18n } from '../i18n'
+import { useTheme } from '../theme/useTheme'
+
+export interface SettingsScreenProps {
+  accountLabel: string
+  signingOut: boolean
+  onBack: () => void
+  onOpenComputers: () => void
+  onSignOut: () => void
+}
+
+export function SettingsScreen({
+  accountLabel,
+  signingOut,
+  onBack,
+  onOpenComputers,
+  onSignOut,
+}: SettingsScreenProps) {
+  const { colors, mode, radii } = useTheme()
+  const { t } = useI18n()
+  const appVersion = getAppVersion()
+
+  return (
+    <SafeAreaView style={[styles.safe, { backgroundColor: colors.surfaceCanvas }]} edges={['top', 'left', 'right']}>
+      <View
+        style={[
+          styles.header,
+          {
+            backgroundColor: colors.headerBg,
+            borderBottomColor: colors.headerBorder,
+          },
+        ]}
+      >
+        <Pressable
+          testID="settings-back-button"
+          accessibilityRole="button"
+          accessibilityLabel={t.settings.back}
+          onPress={onBack}
+          style={({ pressed }) => [
+            styles.backButton,
+            {
+              backgroundColor: pressed ? colors.surfaceHover : 'transparent',
+              borderRadius: radii.ticket,
+            },
+          ]}
+        >
+          <Text style={[styles.backText, { color: colors.ink }]}>← {t.settings.back}</Text>
+        </Pressable>
+        <Text style={[styles.headerTitle, { color: colors.ink }]}>{t.settings.title}</Text>
+        <View style={styles.headerSpacer} />
+      </View>
+
+      <ScrollView contentContainerStyle={styles.content}>
+        <View style={styles.section}>
+          <Text style={[styles.sectionLabel, { color: colors.ink500 }]}>
+            {t.settings.accountSection}
+          </Text>
+          <View
+            style={[
+              styles.card,
+              {
+                backgroundColor: colors.surfaceElevated,
+                borderColor: colors.hairlineStrong,
+                borderRadius: radii.card,
+              },
+            ]}
+          >
+            <View style={styles.row}>
+              <Text style={[styles.rowLabel, { color: colors.ink500 }]}>
+                {t.settings.signedInLabel}
+              </Text>
+              <Text numberOfLines={1} style={[styles.rowValue, { color: colors.ink }]}>
+                {accountLabel}
+              </Text>
+            </View>
+            <View style={[styles.divider, { backgroundColor: colors.hairline }]} />
+            <Pressable
+              testID="settings-signout-button"
+              accessibilityRole="button"
+              disabled={signingOut}
+              onPress={onSignOut}
+              style={({ pressed }) => [
+                styles.signOutButton,
+                {
+                  backgroundColor: pressed ? colors.tintRed : 'transparent',
+                  borderColor: colors.red,
+                  borderRadius: radii.ticket,
+                  opacity: signingOut ? 0.6 : 1,
+                },
+              ]}
+            >
+              {signingOut ? (
+                <View style={styles.buttonRow}>
+                  <ActivityIndicator size="small" color={colors.redText} />
+                  <Text style={[styles.signOutText, { color: colors.redText }]}>
+                    {t.settings.signingOut}
+                  </Text>
+                </View>
+              ) : (
+                <Text style={[styles.signOutText, { color: colors.redText }]}>
+                  {t.settings.signOut}
+                </Text>
+              )}
+            </Pressable>
+          </View>
+        </View>
+
+        <View style={styles.section}>
+          <Text style={[styles.sectionLabel, { color: colors.ink500 }]}>
+            {t.settings.computersSection}
+          </Text>
+          <Pressable
+            testID="settings-computers-link"
+            accessibilityRole="button"
+            onPress={onOpenComputers}
+            style={({ pressed }) => [
+              styles.card,
+              styles.linkCard,
+              {
+                backgroundColor: pressed ? colors.surfaceHover : colors.surfaceElevated,
+                borderColor: colors.hairlineStrong,
+                borderRadius: radii.card,
+              },
+            ]}
+          >
+            <View style={styles.linkTextBlock}>
+              <Text style={[styles.linkTitle, { color: colors.ink }]}>
+                {t.settings.computersLink}
+              </Text>
+              <Text style={[styles.linkHint, { color: colors.ink500 }]}>
+                {t.settings.computersHint}
+              </Text>
+            </View>
+            <Text style={[styles.chevron, { color: colors.ink500 }]}>›</Text>
+          </Pressable>
+        </View>
+
+        <View style={styles.section}>
+          <Text style={[styles.sectionLabel, { color: colors.ink500 }]}>
+            {t.settings.aboutSection}
+          </Text>
+          <View
+            style={[
+              styles.card,
+              {
+                backgroundColor: colors.surfaceElevated,
+                borderColor: colors.hairlineStrong,
+                borderRadius: radii.card,
+              },
+            ]}
+          >
+            <View style={styles.row}>
+              <Text style={[styles.rowLabel, { color: colors.ink500 }]}>
+                {t.settings.versionLabel}
+              </Text>
+              <Text testID="settings-version-value" style={[styles.rowValue, { color: colors.ink }]}>
+                {appVersion}
+              </Text>
+            </View>
+            <View style={[styles.divider, { backgroundColor: colors.hairline }]} />
+            <View style={styles.row}>
+              <Text style={[styles.rowLabel, { color: colors.ink500 }]}>
+                {t.settings.appearanceLabel}
+              </Text>
+              <Text style={[styles.rowValue, { color: colors.ink }]}>
+                {mode === 'dark' ? t.settings.appearanceSystemDark : t.settings.appearanceSystemLight}
+              </Text>
+            </View>
+            <View style={[styles.divider, { backgroundColor: colors.hairline }]} />
+            <View style={styles.row}>
+              <Text style={[styles.rowLabel, { color: colors.ink500 }]}>
+                {t.settings.languageLabel}
+              </Text>
+              <Text style={[styles.rowValue, { color: colors.ink }]}>
+                {t.settings.languageSystem}
+              </Text>
+            </View>
+          </View>
+        </View>
+      </ScrollView>
+    </SafeAreaView>
+  )
+}
+
+const styles = StyleSheet.create({
+  safe: {
+    flex: 1,
+  },
+  header: {
+    height: 52,
+    paddingHorizontal: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  backButton: {
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    minWidth: 72,
+  },
+  backText: {
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  headerTitle: {
+    fontSize: 16.5,
+    fontWeight: '700',
+  },
+  headerSpacer: {
+    minWidth: 72,
+  },
+  content: {
+    paddingHorizontal: 16,
+    paddingTop: 20,
+    paddingBottom: 32,
+    gap: 20,
+  },
+  section: {
+    gap: 8,
+  },
+  sectionLabel: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    paddingHorizontal: 4,
+  },
+  card: {
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 12,
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    minHeight: 28,
+  },
+  rowLabel: {
+    fontSize: 14.5,
+  },
+  rowValue: {
+    fontSize: 14.5,
+    fontWeight: '600',
+    flexShrink: 1,
+    textAlign: 'right',
+  },
+  divider: {
+    height: StyleSheet.hairlineWidth,
+  },
+  signOutButton: {
+    height: 42,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  buttonRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  signOutText: {
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  linkCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  linkTextBlock: {
+    flex: 1,
+    gap: 3,
+  },
+  linkTitle: {
+    fontSize: 15.5,
+    fontWeight: '600',
+  },
+  linkHint: {
+    fontSize: 13.5,
+  },
+  chevron: {
+    fontSize: 22,
+    lineHeight: 24,
+  },
+})

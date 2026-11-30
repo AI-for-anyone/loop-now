@@ -31,7 +31,7 @@ export const WEBVIEW_BRIDGE_SCRIPT = `(function() {
   var origFetch = window.fetch;
   if (typeof origFetch === 'function') {
     window.fetch = function(input, init) {
-      var reqUrl = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+      var reqUrl = typeof input === 'string' ? input : (input && typeof input.url === 'string' ? input.url : String(input || ''));
       return origFetch.apply(this, arguments).then(function(res) {
         try {
           var parsed = new URL(reqUrl, window.location.href);
