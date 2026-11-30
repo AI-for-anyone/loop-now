@@ -13,12 +13,12 @@ import { ImagePicker } from '@/features/images/ImagePicker'
 import { imageProblem, type ImageDraft, type ImageLimits, type ImageUploads } from '@/features/images/image-drafts'
 import { uploadMessageImages } from '@/api/message-images'
 import { cn } from '@/lib/utils'
+import { useComposerHeight } from './composer-height'
 import { mac } from './composer-style'
 import { clearChatDraft, getChatDraft, setChatDraftImages, setChatDraftText } from './draft-store'
 import { ReplyChip } from '@/features/console-inbox/ConsoleMessage'
 import { useAnswerQuestion } from '@/features/console-inbox/useAnswerQuestion'
 import { copyText } from '@/lib/clipboard'
-import { useAutoGrowTextarea } from '@/lib/auto-grow-textarea'
 import { describeError } from '@/lib/errors'
 import { useRuntimeLookup } from '@/lib/runtime'
 import { applyCommand, matchCommands, slashToken, type Command } from './slash-commands'
@@ -235,12 +235,7 @@ export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBy
   }, [text])
 
   const hasTopStrip = Boolean(reply || images.length > 0)
-  useAutoGrowTextarea(editorRef, {
-    value: text,
-    maxHeight: composerMaxHeight,
-    extraDep: hasTopStrip,
-    watchViewport: true,
-  })
+  useComposerHeight(editorRef, { value: text, maxHeight: composerMaxHeight, extraDep: hasTopStrip })
 
   // While busy, Enter queues and ⌘/Ctrl+Enter sends as an interrupt; clicking the send button queues. Platform commands are not
   // automatically retried as queued messages.
