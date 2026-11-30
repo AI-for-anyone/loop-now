@@ -239,8 +239,9 @@ it('keeps the single-line editor compact without leaking Textarea default py-3 a
   try {
     mountBar()
     const editor = screen.getByRole('textbox', { name: 'Message' })
-    expect(editor).toHaveClass('min-h-[32px]', 'pt-2', 'pb-0.5', 'overflow-y-hidden', 'rounded-t-2xl')
+    expect(editor).toHaveClass('min-h-[32px]', 'pt-2', 'pb-0.5', 'overflow-y-hidden')
     expect(editor).toHaveClass('[scrollbar-width:thin]', '[scrollbar-color:var(--scrollbar-thumb)_transparent]')
+    expect(editor.parentElement).toHaveClass('overflow-hidden', 'rounded-t-[15px]')
     expect(editor).not.toHaveClass('py-3', 'min-h-16', 'overflow-y-auto')
     expect(editor.style.overflowY).toBe('hidden')
     // Simulate content that fits within the 130px cap: stays non-scrolling.
