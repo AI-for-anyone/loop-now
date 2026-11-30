@@ -40,20 +40,31 @@ everything() {
 	exit 0
 }
 
-# classify PATH: print the parts of one path (space-separated, possibly none), or "all".
+# classify PATH: print the parts of one path (space-separated, possibly none), or "all". A .go file counts for the
+# server part and for the folder it is in.
 classify() {
+	local out=""
 	case "$1" in
-	.github/workflows/* | scripts/ci/* | \"*) echo all ;;
-	*.go) case "$1" in desktop/*) echo server importer web ;; *) echo server importer ;; esac ;;
-	go.mod | go.sum | cmd/* | internal/* | auth-helper/*) echo server importer ;;
-	api/*) echo server importer web ;;
-	web/* | desktop/*) echo web ;;
-	plugins/*) echo plugins web ;;
-	mobile/*) echo mobile ;;
-	scripts/release/*) echo ;;
-	*.md | LICENSE | docs/* | changes/* | *.png | *.jpg | *.jpeg | *.gif | *.svg | *.webp) echo ;;
-	*) echo all ;;
+	.github/workflows/* | scripts/ci/* | \"*)
+		echo all
+		return
+		;;
+	*.go) out="server importer" ;;
 	esac
+	case "$1" in
+	go.mod | go.sum | cmd/* | internal/* | auth-helper/*) out="$out server importer" ;;
+	api/*) out="$out server importer web" ;;
+	web/* | desktop/*) out="$out web" ;;
+	plugins/*) out="$out plugins web" ;;
+	mobile/*) out="$out mobile" ;;
+	scripts/release/* | *.go) ;;
+	*.md | LICENSE | docs/* | changes/* | *.png | *.jpg | *.jpeg | *.gif | *.svg | *.webp) ;;
+	*)
+		echo all
+		return
+		;;
+	esac
+	echo "$out"
 }
 
 # from_paths: read paths on standard input and print the parts they touch.

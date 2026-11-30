@@ -77,6 +77,9 @@ paths "auth helper" "server importer" auth-helper/google_auth.py
 paths "English check" "server importer" scripts/check-english/main.go
 paths "Go file in another folder" "server importer" scripts/lark-user-variant/launcher/main.go
 paths "Go file in desktop" "server importer web" desktop/test/fakeserver/main.go
+paths "Go file in plugins" "server importer web plugins" plugins/tools/gen.go
+paths "Go file in mobile" "server importer mobile" mobile/tools/gen.go
+paths "Go file in docs" "server importer" docs/example/main.go
 
 # A file in two parts: the API contracts are read by Go tests and by the console (api:check, contract tests).
 paths "API contract" "server importer web" api/openapi.yaml
