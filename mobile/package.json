@@ -1,0 +1,57 @@
+{
+  "name": "loop-now-mobile",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Loop Now mobile app (Android first, Expo / React Native)",
+  "license": "Apache-2.0",
+  "main": "index.ts",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "./scripts/with-clerk-env.sh npx expo start",
+    "android": "./scripts/with-clerk-env.sh npx expo run:android",
+    "android:apk": "./scripts/build-android-debug.sh",
+    "prebuild:android": "./scripts/with-clerk-env.sh npx expo prebuild --platform android --no-install",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "jest",
+    "test:watch": "jest --watch"
+  },
+  "dependencies": {
+    "@clerk/expo": "^4.17.8",
+    "expo": "~58.1.0",
+    "expo-application": "~58.1.2",
+    "expo-constants": "~58.0.16",
+    "expo-crypto": "~58.0.9",
+    "expo-device": "~58.0.5",
+    "expo-localization": "~58.0.5",
+    "expo-secure-store": "~58.0.3",
+    "expo-splash-screen": "~58.0.15",
+    "expo-status-bar": "~58.0.5",
+    "expo-system-ui": "~58.0.7",
+    "expo-web-browser": "~58.1.0",
+    "react": "19.3.0",
+    "react-native": "0.88.1",
+    "react-native-safe-area-context": "~5.11.1",
+    "react-native-webview": "14.0.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@testing-library/react-native": "^14.1.0",
+    "@types/jest": "^30.0.0",
+    "@types/react": "~19.3.0",
+    "babel-preset-expo": "~58.0.27",
+    "eslint": "^10.10.0",
+    "eslint-plugin-react-hooks": "^7.0.0",
+    "globals": "^17.12.0",
+    "jest": "^30.5.2",
+    "jest-expo": "~58.0.16",
+    "react-dom": "19.3.0",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.70.0"
+  },
+  "overrides": {
+    "react-dom": "19.3.0"
+  }
+}

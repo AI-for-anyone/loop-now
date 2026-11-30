@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["WebViewSessionModule"]
+  },
+  "android": {
+    "modules": ["app.loopnow.mobile.webviewsession.WebViewSessionModule"]
+  }
+}

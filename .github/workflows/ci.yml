@@ -148,3 +148,23 @@ jobs:
           for dir in official/*/; do
             node host/dist/main.js validate "$dir"
           done
+
+  # Mobile app JS checks (typecheck, lint, unit tests; native builds stay local).
+  # Not a required check in branch protection yet.
+  mobile:
+    name: mobile (typecheck, lint, test)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
