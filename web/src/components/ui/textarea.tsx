@@ -6,11 +6,7 @@ function Textarea({ className, ...props }: React.ComponentProps<"textarea">) {
   return (
     <textarea
       data-slot="textarea"
-      className={cn(
-        fieldClass,
-        "flex field-sizing-content min-h-16 py-3 leading-[1.7] [scrollbar-width:thin] [scrollbar-color:var(--scrollbar-thumb)_transparent]",
-        className
-      )}
+      className={cn(fieldClass, "flex field-sizing-content min-h-16 py-3 leading-[1.7]", className)}
       {...props}
     />
   )

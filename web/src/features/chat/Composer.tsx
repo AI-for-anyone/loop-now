@@ -104,10 +104,11 @@ function composerMaxHeight() {
   return Math.min(COMPOSER_MAX_HEIGHT, viewportCap)
 }
 
-// The border belongs to the unified floating composer card; the text area grows with its content and scrolls past the maximum.
+// The border belongs to the unified floating composer card; the text area grows with its content and scrolls past the maximum,
+// with a thin scrollbar in the skin's colours.
 // Reset py-0 explicitly before pt/pb so Textarea's default py-3 is stripped by tailwind-merge.
 const inputClass =
-  'field-sizing-fixed min-h-[32px] max-h-[min(160px,26dvh)] w-full flex-none resize-none overflow-y-hidden rounded-none border-0 bg-transparent pl-3.5 pr-2.5 py-0 pt-2 pb-0.5 text-[15.5px] leading-[1.45] shadow-none focus-visible:shadow-none disabled:bg-transparent max-nav:text-base'
+  'field-sizing-fixed min-h-[32px] max-h-[min(160px,26dvh)] w-full flex-none resize-none overflow-y-hidden rounded-none border-0 bg-transparent pl-3.5 pr-2.5 py-0 pt-2 pb-0.5 text-[15.5px] leading-[1.45] shadow-none [scrollbar-color:var(--scrollbar-thumb)_transparent] [scrollbar-width:thin] focus-visible:shadow-none disabled:bg-transparent max-nav:text-base'
 
 export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBytes, imageLimits, imagesRefused = false, onSent, onCommand, queue, status, connection, stop, reply, runner, background, notice, stopAlso = 0 }: ComposerProps) {
   const client = useQueryClient()
