@@ -4,6 +4,72 @@
 
 User-facing changes in each version. The release pipeline takes the matching version's section as the GitHub Release notes (see `scripts/release/notes.sh`), followed by the Chinese section from CHANGELOG.zh-CN.md. A change does not edit this file: its notes are in its pull request description (see `.github/pull_request_template.md`), and `scripts/release/collect-pr-notes.sh` writes them into the version's section when a release is cut.
 
+## v0.3.8
+
+Sign in at `https://loop-now.app` with your Loop Now account and open any of your computers without pairing; computers now have names, and the console header switches between them. After updating, sign each computer in once more under **Global settings › Phones and other devices** so it can be opened this way. Plugins now run only on the platform side: plugin model providers, their logins and per-Agent plugin grants are removed. Approval cards show file changes as a readable diff, task steps on Claude Code, Codex and other local CLIs take messages, a step whose CLI session was lost can be retried in a new session, and a failing task cleanup no longer fills the log. The console gets a warmer Plate sidebar, comfortable text at 100% and a two-column model picker, and the README is rewritten with an install guide an AI agent can follow. One database migration (00020, plugins on the platform side only).
+
+### Warmer Plate sidebar, readable 100% scale, compact composer, and two-column model picker (#144)
+
+- Classic Risograph (Plate) skin now uses a light warm-paper sidebar (`#EAE4D6`) with dark ink text instead of bright blue, keeping macOS window controls and blue project icons legible.
+- Console typography and chat column width are restored to comfortable sizes at 100% zoom (`16px` replies, `15px` base text, `14.5px` sidebar rows, `960px` conversation and task step columns, aligned across file cards, approval diffs, background-task lines, stats cards, and device switcher/settings), while the chat composer is tighter and caps its height so attached images and drafts leave room to read.
+- Picking a runtime and model in Agent basics, New Agent, and Writing settings now uses a two-column layout (vertical runtime list on the left, searchable models and thinking level on the right) and wraps on narrow screens, eliminating horizontal scrolling.
+
+### Choose… in a browser keeps the folder window open (#142)
+
+- In a browser, "Choose…" no longer closes the folder window when you click it; you can pick a folder or file there again.
+
+### Plugins run only on the platform side (#141)
+
+- Plugins no longer give Agents anything: no Pi extensions, Skills, MCP servers or CLIs, no model providers registered by plugins, and no per-Agent "Plugin grants". Installed plugins keep working on the platform side (events, hooks, accounts, channels, webhook and the rest); a package with only an Agent side can no longer be installed, and the install preview and the plugin page list the Agent-side fields a package declares that are ignored.
+- The official dedicated-browser plugin (playwright) is removed. Subscription logins on plugin model providers are removed when the server starts; an Agent that used one now says its model is not in the catalog and asks for another model. `/pi:` commands in chat stay.
+
+### Open your computers with your Loop Now account (#139)
+
+- Every computer has a name, the Mac's computer name by default; change it in **Settings › Phones and other devices**.
+- Sign in at `https://loop-now.app` and tap one of your computers to open its console, with no pairing link. A computer's own address offers **Sign in with Loop Now account** on its pair page; QR and link pairing still work without an account.
+- The console header lists your account's other computers, with an online dot; choosing one opens it (in a new tab, or the system browser from the desktop app).
+
+### `loop-server --help` prints usage instead of starting the server (#140)
+
+- `loop-server --help`, `-h`, `-help` and `help` print a short usage (what the server is, the admin subcommands and the main environment variables) and exit, without touching any data.
+- An argument loop-server does not know now stops with an error naming it, instead of being ignored while the server starts with the default configuration.
+
+### "New session due" tags in "Context per reply" now align across rows (#138)
+
+- On wide "Context per reply" cards on the Stats page, the orange "New session due" tag now occupies its own aligned column instead of shifting left or right depending on the length of the compactions text, while narrow cards keep wrapping compactions and the tag beneath the bar.
+
+### Stats cards no longer overflow at wide or narrow widths (#135)
+
+- Fixed the "Context per reply" card on the Stats page so the compactions count and orange "New session due" badge stay inside the card instead of overflowing onto the adjacent "Models & cost" card in English and Chinese across all window widths.
+- Fixed remaining overflow and label-clipping issues across the other Stats cards ("Tool calls", "Models & cost", "Waiting for your answer", "Who burns tokens after waking", "Why replies didn't finish", "Agent health") and Stats charts (y-axis gutters and edge labels).
+
+### Approval cards show file changes as a readable diff (#134)
+
+- A file change waiting for approval shows the file's path and the lines removed (red) and added (green) instead of raw JSON; writing a new file shows its content.
+- Codex file changes now show what they change; before, their card showed nothing.
+- Other tools' input keeps its `<`, `>` and `&` as they are.
+
+### A new README, and an install guide your AI agent can follow (#130)
+
+- The README is rewritten from scratch: install paths first (desktop app, server bundle, or paste one prompt into Claude Code / Codex and let it install Loop Now), then what you can do with it, why Loop Now (agents on your own CLIs, tasks with worktrees and parallel steps, phone access, plugins), and the setup and technical documentation.
+- New `docs/install.md`: step-by-step install instructions written for an AI coding agent (pick the right package, check it against `SHA256SUMS`, install, start, report), with the rules it must follow (ask before replacing anything or using sudo, never touch credentials or existing data).
+- The Chinese README mirrors the English one section for section.
+
+### A task step whose CLI session was lost can run again (#133)
+
+- When a task step's CLI session is gone (its session file was removed, or the CLI no longer finds the session), the node now says so in the console ("This step's CLI session was lost") and that retrying starts a new session; the retry dialog reads "Retry in a new session".
+- Retrying such a step, from the console or with `loopctl task retry`, starts it in a new session: the step's node message is sent again with a note that the earlier session was lost, and a step that started from its Agent's conversation gets the same copy of it again. The retried node is marked "New session". Before, the step failed the same way on every retry and the task could only be cancelled.
+
+### A task whose cleanup fails no longer retries it every second (#132)
+
+- A task whose step lost its session (the CLI no longer had it) now finishes its cleanup: the session is archived as missing and the step's copy is reclaimed. Tasks stuck at "Archiving or reclaiming failed; records kept" for this reason finish on their own after the update.
+- A cleanup that fails for another reason is tried again after 1 minute, then 2, 4… at most once an hour, instead of several times a second.
+- The server log shows one warning per task and reason instead of an error line on every try, so the log no longer fills up in hours.
+
+### Message task steps that run on Claude Code, Codex and other local CLIs (#131)
+
+- A task step whose Agent runs on a CLI with its own login on this computer (Claude Code, Codex, Grok, Antigravity, an ACP command you added) now takes messages from its node composer. Before, the composer always said the originally captured model configuration or login was not available.
+
 ## v0.3.7
 
 Loop Now can now be reached from your phone: pair a phone with a one-time QR code, sign this computer in to a Loop Now account and let it open its own tunnel at `https://<id>.loop-now.app`, with no router setup. Task workflows can fork into steps that run at the same time and join again, each branch in its own worktree and merged at the join. Files named in replies show as cards and open in a sandboxed new tab, background tools join the quiet tool line, and the desktop app offers to install `loopctl` on first launch. One database migration (00019, paired devices and pairing codes).
