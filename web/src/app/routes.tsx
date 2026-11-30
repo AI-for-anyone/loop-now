@@ -1,7 +1,7 @@
 import { PluginsPage } from '@/features/plugins/PluginsPage'
 import { ProjectPluginsPage } from '@/features/plugins/ProjectPluginsPage'
 import { PluginDetailPage } from '@/features/plugins/PluginDetailPage'
-import { TasksEntry } from '@/features/tasks/TasksEntry'
+import { AllTasksPage } from '@/features/tasks/AllTasksPage'
 import { TasksPage } from '@/features/tasks/TasksPage'
 import { TaskDetail } from '@/features/tasks/TaskDetail'
 import { Navigate, type RouteObject } from 'react-router'
@@ -78,7 +78,7 @@ export const routes: RouteObject[] = [
       // Importing conversations from the CLIs on this computer (opens by itself on a fresh install with no Agents).
       { path: 'import', element: <ImportPage /> },
       { path: 'agents', element: <LegacyAgentsRedirect /> },
-      { path: 'tasks', element: <TasksEntry /> },
+      { path: 'tasks', element: <AllTasksPage /> },
       { path: 'agents/:agentId/*', element: <LegacyAgentRedirect /> },
       {
         path: 'skills',

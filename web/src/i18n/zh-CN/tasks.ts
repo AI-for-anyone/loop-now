@@ -5,7 +5,13 @@ type S = components['schemas']
 
 export const tasks = {
   title: '任务', back: '返回项目任务', chooseProject: '选择项目查看任务', intro: '本项目的任务，由项目 Manager 创建',
-  empty: '还没有任务。可以在对话中请项目 Manager 创建任务。', manager: '前往 Manager 对话', settings: '项目设置',
+  empty: '还没有任务。可以在对话中请项目 Manager 创建任务。',
+  emptyAll: '所有项目都还没有任务。',
+  introAll: '汇总所有项目的任务，按最近更新排序。',
+  projectColumn: '项目',
+  projectFilter: '项目',
+  allProjects: '全部项目',
+  manager: '前往 Manager 对话', settings: '项目设置',
   number: '编号', numberLabel: (number: number) => `#${number}`,
   // Flow ruler in the stub on the right of the task detail (redesign step 5).
   ruler: {

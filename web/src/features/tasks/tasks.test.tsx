@@ -13,7 +13,6 @@ import { FakeEventSource } from '@/test/fake-event-source'
 import { makeSleep } from '@/test/sleep'
 import { forkPlanNodeId, forkServerNodeId, forkWebNodeId, makeForkTaskDetail, makeTaskDetail, makeTaskMessage, makeTaskWorkspace, nodeId, oldNodeId, taskId } from '@/test/tasks'
 import { taskKeys, tasksPath, useTaskMessages } from '@/api/tasks'
-import { lastScope } from '@/lib/scope'
 import type { Schemas } from '@/api/client'
 import { acceptTaskEvent } from './useTaskLive'
 import { narrowQuery } from '@/lib/use-media-query'
@@ -58,17 +57,10 @@ describe('project tasks', () => {
     // Since the redesign, “Blocked” also appears in the status label and the stub, so only look at this row in the list.
     expect(within(screen.getByRole('list', { name: 'Tasks' })).getByText('Blocked')).toBeVisible()
   })
-  it('the platform scope asks for a project first and does not preselect the default project', async () => {
-    setup(); lastScope.set('platform'); const { router } = renderRoutes(routes, '/tasks')
-    expect(await screen.findByRole('dialog')).toHaveTextContent('Choose a project to see its tasks')
+  it('the top-level /tasks route shows tasks across projects directly without redirecting', async () => {
+    setup(); const { router } = renderRoutes(routes, '/tasks')
+    expect(await screen.findByRole('link', { name: 'General task acceptance' })).toHaveAttribute('href', detailPath())
     expect(router.state.location.pathname).toBe('/tasks')
-    await userEvent.click(screen.getByRole('link', { name: defaultProject.name }))
-    await waitFor(() => expect(router.state.location.pathname).toBe(tasksPath(defaultProject.name)))
-  })
-  it('the default tasks entry uses the most recent project', async () => {
-    setup(); lastScope.set(defaultProject.id); const { router } = renderRoutes(routes, '/tasks')
-    await screen.findByRole('link', { name: 'General task acceptance' })
-    expect(router.state.location.pathname).toBe(tasksPath(defaultProject.name))
   })
   it('task detail header: a monospace “#12” before the title (not part of the title), the breadcrumb project›Tasks›#12, the status badge and archive state beside it, and a red-outlined “Cancel task” on the right', async () => {
     setup(); renderRoutes(routes, detailPath())
