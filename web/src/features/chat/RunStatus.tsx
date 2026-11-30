@@ -47,7 +47,7 @@ export function FailureNote({ run, runtime }: { run: Run; runtime?: AgentRuntime
   const runtimeName = useRunRuntimeName(runtime)
   if (run.status !== 'failed') return null
   return (
-    <div role="status" className="flex items-start gap-2.5 self-start rounded-input bg-tint-red px-4 py-3 text-[14.5px] leading-[1.7]">
+    <div role="status" className="flex items-start gap-2.5 self-start rounded-input bg-tint-red px-4 py-3 text-[15.5px] leading-[1.7]">
       <CircleAlertIcon aria-hidden="true" className="mt-1 size-4 shrink-0 text-red-text" />
       <span className="font-black [overflow-wrap:anywhere] text-red-text">{runStatusText(run, runtimeName(run))}</span>
     </div>
@@ -125,7 +125,7 @@ export function ToolList({ tools: events, unfinished = 'running', exclude, after
   return (
     <ToolListLeadingContext.Provider value={groups.length > 0}>
       <ul
-        className="mt-1.5 -mb-1 flex flex-wrap items-center gap-y-1.5 text-[12.5px] leading-5 text-ink-500 [&>li:not([data-tool-group])]:ml-2 [&>li:first-child]:ml-0"
+        className="mt-1.5 -mb-1 flex flex-wrap items-center gap-y-1.5 text-[13px] leading-5 text-ink-500 [&>li:not([data-tool-group])]:ml-2 [&>li:first-child]:ml-0"
         aria-label={t.chat.toolsLabel}
       >
         {groups.map((group, index) => {
@@ -150,7 +150,7 @@ export function ToolList({ tools: events, unfinished = 'running', exclude, after
               >
                 {group.state === 'started' && <ToolSpinner />}
                 <span data-tool-text="" className="inline-flex items-baseline gap-1">
-                  <span className={cn('font-mono text-[12px] font-medium', group.state === 'succeeded' || group.state === 'started' ? 'text-ink-700' : undefined)}>
+                  <span className={cn('font-mono text-[12.5px] font-medium', group.state === 'succeeded' || group.state === 'started' ? 'text-ink-700' : undefined)}>
                     {group.toolName}
                   </span>
                   {group.state !== 'succeeded' && <span>{label}</span>}

@@ -32,7 +32,7 @@ const COLOR = {
 
 const wanOf = (tokens: number) => tokens / 10_000
 
-// Restrained hairline card with crisp 13.5px semibold header; Plate skin keeps its 2px ink outline and offset shadow.
+// Restrained hairline card with crisp 15px semibold header; Plate skin keeps its 2px ink outline and offset shadow.
 export function Card({ title, unit, aside, children, className }: { title: string; unit?: ReactNode; aside?: ReactNode; children: ReactNode; className?: string }) {
   const titleId = useId()
   return (
@@ -46,11 +46,11 @@ export function Card({ title, unit, aside, children, className }: { title: strin
       <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
         <h2
           id={titleId}
-          className="text-[13.5px] leading-snug font-semibold tracking-tight text-ink"
+          className="text-[15px] leading-snug font-semibold tracking-tight text-ink"
         >
           {title}
         </h2>
-        {unit && <span className="text-[12px] text-ink-500">{unit}</span>}
+        {unit && <span className="text-[13px] text-ink-500">{unit}</span>}
         {aside && <div className="min-w-0 sm:ml-auto">{aside}</div>}
       </div>
       {children}
@@ -58,8 +58,8 @@ export function Card({ title, unit, aside, children, className }: { title: strin
   )
 }
 
-const Note = ({ children }: { children: ReactNode }) => <p className="text-[11.5px] leading-[1.5] text-ink-500 [overflow-wrap:anywhere]">{children}</p>
-const Quiet = ({ children }: { children: ReactNode }) => <p className="py-2 text-[12.5px] text-ink-500">{children}</p>
+const Note = ({ children }: { children: ReactNode }) => <p className="text-[12.5px] leading-[1.5] text-ink-500 [overflow-wrap:anywhere]">{children}</p>
+const Quiet = ({ children }: { children: ReactNode }) => <p className="py-2 text-[13.5px] text-ink-500">{children}</p>
 
 // 1. Daily usage (hourly for today), stacked by trigger: your messages, scheduled wakes, Agent-to-Agent reminders and tasks, other.
 export function OriginsCard({ report, axis }: { report: Report; axis: Axis }) {
@@ -125,16 +125,16 @@ export function WakesCard({ report, scopeOf }: { report: Report; scopeOf: ScopeO
                 )}
               >
                 <span className="flex min-w-0 items-baseline gap-2">
-                  <span className="min-w-0 truncate text-[13px] font-semibold" title={wake.name}>
+                  <span className="min-w-0 truncate text-[14px] font-semibold" title={wake.name}>
                     {wake.name}
                   </span>
                   <span
-                    className="min-w-0 truncate text-[11.5px] text-ink-700"
+                    className="min-w-0 truncate text-[12.5px] text-ink-700"
                     title={text.wakes.row(cadence(wake), text.wan(wake.avgTokens))}
                   >
                     {text.wakes.row(cadence(wake), text.wan(wake.avgTokens))}
                   </span>
-                  <span className="ml-auto shrink-0 font-mono text-[12.5px] font-semibold whitespace-nowrap tabular-nums">
+                  <span className="ml-auto shrink-0 font-mono text-[13.5px] font-semibold whitespace-nowrap tabular-nums">
                     {text.wan(wake.tokens)}
                   </span>
                 </span>
@@ -142,7 +142,7 @@ export function WakesCard({ report, scopeOf }: { report: Report; scopeOf: ScopeO
               </li>
             ))}
           </ul>
-          <div className="mt-auto flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-ink-700">
+          <div className="mt-auto flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-ink-700">
             <span
               aria-hidden="true"
               className="inline-flex size-[18px] shrink-0 items-center justify-center rounded-full bg-[var(--status-interrupt)] text-[12px] font-semibold text-[#111111]"
@@ -187,22 +187,22 @@ export function ContextCard({ report }: { report: Report }) {
             {agents.map((agent) => (
               <li
                 key={agent.agentId}
-                className="col-span-full grid grid-cols-subgrid items-center gap-y-0.5 text-[12.5px]"
+                className="col-span-full grid grid-cols-subgrid items-center gap-y-0.5 text-[13.5px]"
               >
                 <span className="min-w-0 max-w-[120px] truncate font-medium" title={agent.name}>
                   {agent.name}
                 </span>
                 <Bar value={agent.avgInputPerCall} max={max} color={COLOR.blue} />
-                <span className="text-right font-mono text-[12px] font-medium whitespace-nowrap tabular-nums">
+                <span className="text-right font-mono text-[13px] font-medium whitespace-nowrap tabular-nums">
                   {text.wan(agent.avgInputPerCall)}
                 </span>
                 {/* Below @lg, compactions and the reopen tag wrap together under the bar; at @lg they dissolve into separate subgrid columns. */}
-                <span className="col-span-full flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] text-ink-700 @lg:contents">
+                <span className="col-span-full flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[12.5px] text-ink-700 @lg:contents">
                   <span className="justify-self-start whitespace-nowrap">{text.context.compactions(agent.compactions)}</span>
                   {agent.avgInputPerCall > REOPEN_CONTEXT && (
                     <span
                       title={text.context.reopenTitle}
-                      className="justify-self-start rounded-stamp bg-[var(--status-interrupt)] px-1.5 text-[10.5px] font-semibold whitespace-nowrap text-[#111111]"
+                      className="justify-self-start rounded-stamp bg-[var(--status-interrupt)] px-1.5 text-[11.5px] font-semibold whitespace-nowrap text-[#111111]"
                     >
                       {text.context.reopen}
                     </span>
@@ -267,10 +267,10 @@ export function ModelCostCard({ report }: { report: Report }) {
             key={row.label}
             className="flex flex-wrap items-baseline gap-x-2 border-b border-hairline py-2 first:pt-0 last:border-b-0"
           >
-            <dt className="text-[12.5px] text-ink-700">{row.label}</dt>
+            <dt className="text-[13.5px] text-ink-700">{row.label}</dt>
             <dd className="ml-auto font-display-latin text-[17px] font-semibold text-ink tabular-nums [overflow-wrap:anywhere]">{row.value}</dd>
-            {row.note && <dd className="w-full text-[11.5px] text-ink-500 [overflow-wrap:anywhere]">{row.note}</dd>}
-            {row.extra && <dd className="w-full text-[11.5px] text-ink-500 [overflow-wrap:anywhere]">{row.extra}</dd>}
+            {row.note && <dd className="w-full text-[12.5px] text-ink-500 [overflow-wrap:anywhere]">{row.note}</dd>}
+            {row.extra && <dd className="w-full text-[12.5px] text-ink-500 [overflow-wrap:anywhere]">{row.extra}</dd>}
           </div>
         ))}
       </dl>
@@ -282,16 +282,16 @@ export function ModelCostCard({ report }: { report: Report }) {
               return (
                 <li
                   key={`${row.provider ?? ''}:${row.model ?? ''}`}
-                  className="col-span-full grid grid-cols-subgrid items-center text-[12px]"
+                  className="col-span-full grid grid-cols-subgrid items-center text-[13px]"
                 >
                   <span
-                    className="min-w-0 max-w-[110px] truncate font-mono text-[11.5px] text-ink-700 @xs:max-w-[150px]"
+                    className="min-w-0 max-w-[110px] truncate font-mono text-[12.5px] text-ink-700 @xs:max-w-[150px]"
                     title={label}
                   >
                     {row.model || text.none}
                   </span>
                   <Bar value={row.total} max={maxModelTokens} color={COLOR.blue} height="h-2" />
-                  <span className="text-right font-mono text-[11.5px] font-medium whitespace-nowrap text-ink tabular-nums">
+                  <span className="text-right font-mono text-[12.5px] font-medium whitespace-nowrap text-ink tabular-nums">
                     {text.wan(row.total)}
                   </span>
                 </li>
@@ -319,14 +319,14 @@ export function QuestionsCard({ report, scopeOf }: { report: Report; scopeOf: Sc
               <>
                 <span
                   title={question.name}
-                  className="max-w-[110px] truncate rounded-stamp bg-surface-active px-1.5 text-[11px] font-medium text-ink"
+                  className="max-w-[110px] truncate rounded-stamp bg-surface-active px-1.5 text-[12px] font-medium text-ink"
                 >
                   {question.name}
                 </span>
-                <span title={question.text} className="min-w-0 truncate text-[12.5px]">
+                <span title={question.text} className="min-w-0 truncate text-[13.5px]">
                   {question.text}
                 </span>
-                <span className="text-[11.5px] font-medium whitespace-nowrap text-red-text">
+                <span className="text-[12.5px] font-medium whitespace-nowrap text-red-text">
                   {text.questions.waited(text.minutes(Math.max(0, (now - Date.parse(question.askedAt)) / 1000)))}
                 </span>
               </>
@@ -446,7 +446,7 @@ export function ReasonsCard({ report }: { report: Report }) {
               <span className="flex min-w-0 items-center gap-[7px]">
                 <span
                   className={cn(
-                    'shrink-0 rounded-stamp px-1.5 text-[11px] font-semibold',
+                    'shrink-0 rounded-stamp px-1.5 text-[12px] font-semibold',
                     reason.kind === 'failed' ? 'bg-tint-red text-red-text' : 'bg-tint-yellow text-ink',
                   )}
                 >
@@ -454,12 +454,12 @@ export function ReasonsCard({ report }: { report: Report }) {
                 </span>
                 <span
                   title={reasonText(reason)}
-                  className={cn('truncate text-[12.5px]', reason.code !== null && !(reason.code in text.reasons.codes) && 'font-mono')}
+                  className={cn('truncate text-[13.5px]', reason.code !== null && !(reason.code in text.reasons.codes) && 'font-mono')}
                 >
                   {reasonText(reason)}
                 </span>
               </span>
-              <span className="text-right font-mono text-[12.5px] font-medium whitespace-nowrap tabular-nums">{reason.count}</span>
+              <span className="text-right font-mono text-[13.5px] font-medium whitespace-nowrap tabular-nums">{reason.count}</span>
             </li>
           ))}
         </ul>
@@ -481,9 +481,9 @@ export function HealthCard({ report, scopeOf }: { report: Report; scopeOf: Scope
     <Card title={text.health.title}>
       {report.agents.length ? (
         <div className="-mx-1 overflow-x-auto px-1 no-scrollbar">
-          <table aria-label={text.health.label} className="w-full min-w-[780px] border-collapse text-[12.5px] tabular-nums">
+          <table aria-label={text.health.label} className="w-full min-w-[780px] border-collapse text-[13.5px] tabular-nums">
             <thead>
-              <tr className="border-b border-hairline-strong text-[11.5px] font-medium text-ink-500">
+              <tr className="border-b border-hairline-strong text-[12.5px] font-medium text-ink-500">
                 <th scope="col" className="px-2 py-1.5 text-left font-medium">
                   {columns.name}
                 </th>
@@ -572,15 +572,15 @@ export function ToolsCard({ report }: { report: Report }) {
                 <li key={tool.name} className="col-span-full grid grid-cols-subgrid items-center">
                   <code
                     title={tool.name}
-                    className="min-w-0 max-w-[90px] truncate font-mono text-[12px] font-medium @xs:max-w-[110px]"
+                    className="min-w-0 max-w-[90px] truncate font-mono text-[13px] font-medium @xs:max-w-[110px]"
                   >
                     {tool.name}
                   </code>
                   <Bar value={tool.calls} max={max} color={COLOR.blue} height="h-2.5" />
-                  <b className="text-right font-mono text-[12px] whitespace-nowrap tabular-nums">{text.number(tool.calls)}</b>
+                  <b className="text-right font-mono text-[13px] whitespace-nowrap tabular-nums">{text.number(tool.calls)}</b>
                   <span
                     title={text.tools.failureRate(tool.name, rate)}
-                    className="text-right font-mono text-[11.5px] whitespace-nowrap text-ink-700 tabular-nums"
+                    className="text-right font-mono text-[12.5px] whitespace-nowrap text-ink-700 tabular-nums"
                   >
                     {rate}
                   </span>
@@ -617,11 +617,11 @@ export function ProcessCard({ report }: { report: Report }) {
             key={row.label}
             className="flex flex-wrap items-baseline gap-x-2 border-b border-hairline py-2 first:pt-0 last:border-b-0"
           >
-            <dt className="text-[12.5px] text-ink-700">{row.label}</dt>
+            <dt className="text-[13.5px] text-ink-700">{row.label}</dt>
             <dd className="ml-auto font-display-latin text-[16px] font-semibold tabular-nums">
               {row.value}
             </dd>
-            {row.note && <dd className="w-full text-[11.5px] text-ink-500">{row.note}</dd>}
+            {row.note && <dd className="w-full text-[12.5px] text-ink-500">{row.note}</dd>}
           </div>
         ))}
       </dl>

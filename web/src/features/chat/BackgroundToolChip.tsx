@@ -104,7 +104,7 @@ export function BackgroundTaskHead({ task, name }: { task: Task; name: string })
       <span aria-hidden="true" className="grid size-6 shrink-0 place-items-center rounded-[7px] border border-hairline bg-surface-elevated text-ink">
         <BackgroundKindIcon kind={task.kind} className="size-3.5" />
       </span>
-      <span className="font-mono text-[13px] font-semibold">{name}</span>
+      <span className="font-mono text-[14px] font-semibold">{name}</span>
       <span className={cn(badgeVariants({ variant: 'chip' }), TONE[task.status])}>{statusText(task)}</span>
     </>
   )
@@ -115,9 +115,9 @@ export function BackgroundTaskBody({ task }: { task: Task }) {
   const facts = task.status === 'running' ? [] : endFacts(task)
   return (
     <>
-      <p className="font-mono text-[13px] leading-[1.5] font-medium [overflow-wrap:anywhere] whitespace-pre-wrap text-ink">{task.label}</p>
+      <p className="font-mono text-[14px] leading-[1.5] font-medium [overflow-wrap:anywhere] whitespace-pre-wrap text-ink">{task.label}</p>
       {(task.status === 'running' || facts.length > 0) && (
-        <p className="flex flex-wrap gap-x-1.5 text-[12.5px] leading-5 font-medium text-ink-500">
+        <p className="flex flex-wrap gap-x-1.5 text-[13.5px] leading-5 font-medium text-ink-500">
           {task.status === 'running' ? (
             <RunningFor task={task} />
           ) : (
@@ -132,8 +132,8 @@ export function BackgroundTaskBody({ task }: { task: Task }) {
       )}
       {task.status !== 'running' && task.output && (
         <div className="flex min-w-0 flex-col gap-1.5">
-          <span className="text-[12.5px] font-semibold text-ink">{t.background.card.outputTail}</span>
-          <pre className="riso-halftone max-h-64 min-w-0 overflow-auto rounded-input border border-code-border bg-code-bg px-3.5 py-2.5 font-mono text-[12.5px] leading-[1.55] whitespace-pre-wrap text-code-fg [overflow-wrap:anywhere]">
+          <span className="text-[13.5px] font-semibold text-ink">{t.background.card.outputTail}</span>
+          <pre className="riso-halftone max-h-64 min-w-0 overflow-auto rounded-input border border-code-border bg-code-bg px-3.5 py-2.5 font-mono text-[13.5px] leading-[1.55] whitespace-pre-wrap text-code-fg [overflow-wrap:anywhere]">
             {task.output}
           </pre>
         </div>
@@ -183,7 +183,7 @@ function Details({
             autoFocus
             aria-label={onBack.label}
             onClick={onBack.onClick}
-            className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-stamp px-1.5 -ml-1.5 text-[12px] font-medium text-ink-700 transition-colors outline-none hover:bg-surface-hover hover:text-ink focus-visible:shadow-focus"
+            className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-stamp px-1.5 -ml-1.5 text-[13px] font-medium text-ink-700 transition-colors outline-none hover:bg-surface-hover hover:text-ink focus-visible:shadow-focus"
           >
             <ArrowLeftIcon aria-hidden="true" className="size-3.5" />
             <span>{t.background.card.back}</span>
@@ -195,7 +195,7 @@ function Details({
       <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-4 py-3">
         <BackgroundTaskBody task={task} />
         {error !== undefined && (
-          <p role="alert" className="text-[12.5px] font-semibold text-red-text">
+          <p role="alert" className="text-[13.5px] font-semibold text-red-text">
             {describeError(error)}
           </p>
         )}
@@ -236,8 +236,8 @@ function GroupTaskList({
           <BackgroundKindIcon kind={group.tasks[0].kind} className="size-3.5" />
         </span>
         <span className="inline-flex items-baseline gap-1">
-          <span className="font-mono text-[13px] font-semibold">{group.name}</span>
-          <span className="text-[12.5px] font-medium tabular-nums text-ink-500">×{group.tasks.length}</span>
+          <span className="font-mono text-[14px] font-semibold">{group.name}</span>
+          <span className="text-[13px] font-medium tabular-nums text-ink-500">×{group.tasks.length}</span>
         </span>
         <span className={cn(badgeVariants({ variant: 'chip' }), TONE[group.status])}>{status}</span>
       </div>
@@ -248,11 +248,11 @@ function GroupTaskList({
           const error = stopControl?.error(task.id)
           return (
             <li key={task.id} data-background-group-task={task.id} className="flex flex-col gap-1.5 border-b border-hairline px-4 py-3 last:border-b-0">
-              <p title={task.label} className="line-clamp-2 font-mono text-[13px] leading-[1.45] font-medium [overflow-wrap:anywhere] text-ink">
+              <p title={task.label} className="line-clamp-2 font-mono text-[14px] leading-[1.45] font-medium [overflow-wrap:anywhere] text-ink">
                 {task.label}
               </p>
               <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
-                <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-[12px] leading-5 font-medium text-ink-500">
+                <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-[13px] leading-5 font-medium text-ink-500">
                   <span>{statusText(task)}</span>
                   {clock !== null ? (
                     <>
@@ -288,7 +288,7 @@ function GroupTaskList({
                 </div>
               </div>
               {error !== undefined && (
-                <p role="alert" className="text-[12.5px] font-semibold text-red-text">
+                <p role="alert" className="text-[13.5px] font-semibold text-red-text">
                   {describeError(error)}
                 </p>
               )}
@@ -403,7 +403,7 @@ export function BackgroundToolGroupButton({
         <span data-tool-text="" className="inline-flex items-baseline gap-1">
           <span
             className={cn(
-              'font-mono text-[12px] font-medium',
+              'font-mono text-[12.5px] font-medium',
               group.status === 'running' || group.status === 'completed'
                 ? 'text-ink-700 group-hover/bg-tool:text-ink group-aria-expanded/bg-tool:text-ink'
                 : undefined,

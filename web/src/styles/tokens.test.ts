@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 // contrast ratios between text and background, and require at least 4.5:1 for every pair.
 const monoCss = readFileSync(resolve(process.cwd(), 'src/styles/skins/mono.css'), 'utf8')
 const plateCss = readFileSync(resolve(process.cwd(), 'src/styles/skins/plate.css'), 'utf8')
+const indexCss = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8')
 
 function extractBlock(source: string, selector: string): string {
   const start = source.indexOf(selector)
@@ -133,6 +134,7 @@ const monoPairs: [string, string, string][] = [
   ['Meta on elevated surface', 'ink-500', 'surface-elevated'],
   ['Sidebar primary', 'sidebar-fg', 'sidebar-bg'],
   ['Sidebar muted', 'sidebar-muted', 'sidebar-bg'],
+  ['Sidebar group heading', 'sidebar-group', 'sidebar-bg'],
   ['Sidebar active row', 'sidebar-active-fg', 'sidebar-active-bg'],
   ['Sidebar control', 'sidebar-control-fg', 'sidebar-control-bg'],
   ['Primary CTA', 'cta-fg', 'cta-bg'],
@@ -193,6 +195,12 @@ describe('Design token contrast — Plate skin', () => {
     expect(contrastFrom(plateTokens, 'riso-pink', 'paper')).toBeLessThan(4.5)
     expect(contrastFrom(plateTokens, 'riso-yellow', 'paper')).toBeLessThan(4.5)
   })
+
+  it('sidebar uses a light warm-paper surface with dark ink instead of bright riso blue', () => {
+    expect(plateTokens['sidebar-bg']).not.toBe(plateTokens['riso-blue'])
+    expect(luminance(plateTokens['sidebar-bg'])).toBeGreaterThanOrEqual(0.7)
+    expect(plateTokens['sidebar-fg']).toBe(plateTokens.ink)
+  })
 })
 
 describe('Design token contrast — Mono skin (light)', () => {
@@ -252,5 +260,11 @@ describe('Skin typography and inline-code tokens', () => {
     expect(monoLightBlock).toContain('--diff-border:')
     expect(monoDarkBlock).toContain('--diff-border:')
     expect(plateBlock).toContain('--diff-border:')
+  })
+
+  it('reply file cards follow the 100% reading typography scale', () => {
+    expect(extractBlock(indexCss, '.markdown .md-file-card-name {')).toContain('font-size: 15px;')
+    expect(extractBlock(indexCss, '.markdown .md-file-card-sub {')).toContain('font-size: 13.5px;')
+    expect(extractBlock(indexCss, '.markdown .md-file-cards-more {')).toContain('font-size: 14px;')
   })
 })

@@ -105,19 +105,19 @@ export function AddDeviceDialog({ onClose }: { onClose: () => void }) {
           <div className="flex flex-col gap-3 py-2">
             <div
               role="status"
-              className="flex items-center gap-2 rounded-card border border-green-text/25 bg-tint-green px-3.5 py-2.5 text-[13.5px] font-medium text-green-text"
+              className="flex items-center gap-2 rounded-card border border-green-text/25 bg-tint-green px-3.5 py-2.5 text-[14.5px] font-medium text-green-text"
             >
               <CheckIcon className="size-4 shrink-0" aria-hidden="true" />
               <span>{paired.device ? copy.pairedNotice(paired.device.name) : copy.pairedGeneric}</span>
             </div>
-            <p className="text-[13px] leading-[1.6] text-ink-700">{copy.usedHint}</p>
+            <p className="text-[14px] leading-[1.6] text-ink-700">{copy.usedHint}</p>
           </div>
         )}
 
         <ErrorAlert error={createPairing.error} />
 
         {createPairing.isPending && !pairing && !paired && (
-          <p className="py-8 text-center text-[14px] text-ink-500">{copy.generating}</p>
+          <p className="py-8 text-center text-[15px] text-ink-500">{copy.generating}</p>
         )}
 
         {pairing && (
@@ -135,7 +135,7 @@ export function AddDeviceDialog({ onClose }: { onClose: () => void }) {
               )}
             </div>
 
-            <div className="flex flex-wrap items-center justify-center gap-2 text-[12.5px] text-ink-700">
+            <div className="flex flex-wrap items-center justify-center gap-2 text-[13.5px] text-ink-700">
               {expired ? (
                 <span className="font-medium text-red-text">{copy.expiredHint}</span>
               ) : (
@@ -144,13 +144,13 @@ export function AddDeviceDialog({ onClose }: { onClose: () => void }) {
             </div>
 
             <div className="grid w-full gap-1.5">
-              <span id={linkLabelId} className="text-[12.5px] font-medium text-ink-700">
+              <span id={linkLabelId} className="text-[13.5px] font-medium text-ink-700">
                 {copy.linkLabel}
               </span>
               <div className="flex items-center gap-2 rounded-input border border-code-border bg-code-bg py-2 pr-2 pl-3">
                 <code
                   aria-labelledby={linkLabelId}
-                  className="min-w-0 flex-1 font-mono text-[12.5px] break-all text-code-fg select-all"
+                  className="min-w-0 flex-1 font-mono text-[13.5px] break-all text-code-fg select-all"
                 >
                   {pairing.url}
                 </code>
@@ -166,7 +166,7 @@ export function AddDeviceDialog({ onClose }: { onClose: () => void }) {
                 </Button>
               </div>
               {isLocalhostUrl(pairing.url) && (
-                <p className="text-[12.5px] leading-[1.6] text-ink-500">{copy.localHint}</p>
+                <p className="text-[13.5px] leading-[1.6] text-ink-500">{copy.localHint}</p>
               )}
             </div>
           </div>

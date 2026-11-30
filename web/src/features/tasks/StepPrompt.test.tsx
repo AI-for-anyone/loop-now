@@ -32,6 +32,7 @@ describe('StepPrompt', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'true')
     expect(toggle).toHaveTextContent('Collapse')
     expect(within(region).getByRole('heading', { level: 3, name: 'Briefing' })).toBeVisible()
+    expect(region.querySelector('[data-step-prompt-body] > div')).toHaveClass('max-w-[960px]')
     expect(within(region).getByText('PLAN.md').tagName).toBe('CODE')
     // Document mode keeps bold list prefixes as plain strong text rather than yellow chat lead pills.
     expect(region.querySelector('.md-lead')).toBeNull()

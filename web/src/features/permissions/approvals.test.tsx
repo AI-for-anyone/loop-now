@@ -167,7 +167,8 @@ describe('Approving in the chat', () => {
 
     const diffPre = card('Edit /w/site/index.html').querySelector('pre[data-diff]') as HTMLElement
     expect(diffPre).toBeTruthy()
-    expect(diffPre).toHaveClass('bg-diff-bg', 'font-mono', 'whitespace-pre-wrap', 'max-h-60', 'overflow-auto')
+    expect(diffPre).toHaveClass('bg-diff-bg', 'font-mono', 'text-[13.5px]', 'whitespace-pre-wrap', 'max-h-60', 'overflow-auto')
+    expect(within(card('Edit /w/site/index.html')).getByRole('heading', { name: 'Coordinator wants to change a file' })).toHaveClass('text-[15px]')
     const lines = [...diffPre.querySelectorAll('[data-diff-line]')]
     expect(lines.map((el) => [el.getAttribute('data-diff-line'), el.textContent])).toEqual([
       ['path', '/w/site/index.html'],

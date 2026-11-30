@@ -92,6 +92,7 @@ describe('ComputerSwitcher', () => {
 
     const trigger = await screen.findByRole('button', { name: 'Switch computer, current: Studio Mac' })
     expect(trigger).toHaveTextContent('Studio Mac')
+    expect(trigger).toHaveClass('text-[13.5px]')
     const initialCalls = hostRequests
 
     await user.click(trigger)
@@ -101,6 +102,7 @@ describe('ComputerSwitcher', () => {
     const current = dialog.querySelector('[data-current-computer]')!
     expect(current).toHaveTextContent('Studio Mac')
     expect(current).toHaveTextContent('This computer')
+    expect(current).toHaveClass('text-[14px]')
 
     const onlineLink = within(dialog).getByRole('link', { name: /Travel MacBook/ })
     expect(onlineLink).toHaveAttribute('href', 'https://loop-now.app/open/host_laptop')

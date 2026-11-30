@@ -81,7 +81,7 @@ function MetricStrip({ label, items }: { label: string; items: MetricItem[] }) {
       {items.map((item) => (
         <div key={item.label} className="flex min-w-0 flex-col justify-center gap-0.5 px-4 py-2.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="truncate text-[11.5px] font-medium text-ink-500">
+            <span className="truncate text-[12.5px] font-medium text-ink-500">
               {item.label}
             </span>
             {item.spark && <Spark values={item.spark} className="h-[16px] w-14 shrink-0" />}
@@ -89,7 +89,7 @@ function MetricStrip({ label, items }: { label: string; items: MetricItem[] }) {
           <span className="font-display-latin text-[22px] leading-[1.15] font-semibold text-ink tabular-nums [overflow-wrap:anywhere]">
             {item.value}
           </span>
-          <span className={cn('truncate text-[11.5px] leading-snug', item.bad ?'font-medium text-red-text':'text-ink-500')}>
+          <span className={cn('truncate text-[12.5px] leading-snug', item.bad ?'font-medium text-red-text':'text-ink-500')}>
             {item.delta}
           </span>
         </div>
@@ -222,7 +222,7 @@ export function StatsPage() {
           </>
         }
       >
-        <span className="font-mono text-[12px] text-ink-500">{eyebrow}</span>
+        <span className="font-mono text-[13px] text-ink-500">{eyebrow}</span>
       </PageHeader>
       {overview.query ? (
         <StatsWorkspace
@@ -329,7 +329,7 @@ function StatsBody({
     return (
       <p
         role="status"
-        className="rounded-card border border-hairline-strong bg-surface-subtle px-5 py-8 text-center text-[14px] font-medium text-ink-700"
+        className="rounded-card border border-hairline-strong bg-surface-subtle px-5 py-8 text-center text-[15px] font-medium text-ink-700"
       >
         {text.empty}
       </p>

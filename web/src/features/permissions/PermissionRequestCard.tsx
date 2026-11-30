@@ -71,27 +71,27 @@ export function PermissionRequestCard({ request, agentName }: { request: Request
         {/* The status badge: subtle amber chip in mono skin, tilted pink stamp in Plate skin; once answered, uses the outcome's color. */}
         <span
           className={cn(
-            'riso-tilt inline-flex items-center gap-1 rounded-stamp px-2 text-[12px] leading-[22px] font-semibold [--tilt-shadow:inset_0_0_0_1px_var(--hairline-strong)]',
+            'riso-tilt inline-flex items-center gap-1 rounded-stamp px-2 text-[12.5px] leading-[22px] font-semibold [--tilt-shadow:inset_0_0_0_1px_var(--hairline-strong)]',
             !done ? 'text-pink-text [--tilt-bg:var(--surface-elevated)]' : done.state === 'approved' ? 'text-green-text [--tilt-bg:var(--tint-green)]' : done.state === 'rejected' ? 'text-red-text [--tilt-bg:var(--tint-red)]' : 'text-ink-700 [--tilt-bg:var(--surface-elevated)]',
           )}
         >
           <PermissionModeIcon mode="supervised" className="size-3.5" />
           {done ? copy.states[done.state] : copy.label}
         </span>
-        <h3 id={ids.title} className="min-w-0 text-[14px] font-semibold [overflow-wrap:anywhere]">
+        <h3 id={ids.title} className="min-w-0 text-[15px] font-semibold [overflow-wrap:anywhere]">
           {copy.asks(agentName, copy.kinds[request.kind])}
         </h3>
-        <time dateTime={request.createdAt} className="ml-auto shrink-0 text-[12px] font-medium text-ink-500">
+        <time dateTime={request.createdAt} className="ml-auto shrink-0 text-[13px] font-medium text-ink-500">
           {t.chat.time(request.createdAt)}
         </time>
       </div>
       <div className="flex min-w-0 flex-col gap-2.5 px-4 py-2.5">
-        <p className="text-[14px] leading-snug font-semibold [overflow-wrap:anywhere]">{request.title}</p>
+        <p className="text-[15px] leading-snug font-semibold [overflow-wrap:anywhere]">{request.title}</p>
         {request.detail && request.detail !== request.title && (
           <PermissionDetail kind={request.kind} detail={request.detail} />
         )}
         {done ? (
-          <p ref={outcome} tabIndex={-1} role="status" className={cn('inline-flex items-center gap-1.5 self-start rounded-full px-3 text-[13px] leading-7 font-semibold outline-none focus-visible:shadow-focus', done.state === 'approved' ? 'bg-tint-green text-green-text' : done.state === 'rejected' ? 'bg-tint-red text-red-text' : 'bg-surface-active text-ink-700')}>
+          <p ref={outcome} tabIndex={-1} role="status" className={cn('inline-flex items-center gap-1.5 self-start rounded-full px-3 text-[14px] leading-7 font-semibold outline-none focus-visible:shadow-focus', done.state === 'approved' ? 'bg-tint-green text-green-text' : done.state === 'rejected' ? 'bg-tint-red text-red-text' : 'bg-surface-active text-ink-700')}>
             {done.state === 'approved' ? <CheckIcon aria-hidden="true" className="size-4" strokeWidth={2.8} /> : <XIcon aria-hidden="true" className="size-4" strokeWidth={2.8} />}
             {elsewhere ? copy.answeredElsewhere(outcomeOf(elsewhere)) : outcomeOf(done)}
           </p>
@@ -122,7 +122,7 @@ export function PermissionRequestCard({ request, agentName }: { request: Request
                   {`${copy.rejectWithReason}…`}
                 </Button>
               )}
-              <span className="ml-auto text-[11.5px] text-ink-500">{copy.alsoInInbox}</span>
+              <span className="ml-auto text-[12.5px] text-ink-500">{copy.alsoInInbox}</span>
             </div>
             {showReason && (
               <>
@@ -138,14 +138,14 @@ export function PermissionRequestCard({ request, agentName }: { request: Request
                     placeholder={copy.reasonTold[request.runtime] ?? copy.reasonPlaceholder}
                     maxLength={4000}
                     disabled={sending !== null}
-                    className="h-8 min-w-0 flex-[1_1_240px] text-[13px]"
+                    className="h-8 min-w-0 flex-[1_1_240px] text-[14px]"
                   />
                   <Button type="submit" size="sm" variant="secondary" disabled={sending !== null || !reason.trim()}>
                     {copy.rejectWithReason}
                   </Button>
                 </form>
                 {copy.reasonTold[request.runtime] === undefined && (
-                  <p className="text-[12px] font-medium text-ink-700">{copy.reasonNotTold(runtimes.name(request.runtime))}</p>
+                  <p className="text-[13px] font-medium text-ink-700">{copy.reasonNotTold(runtimes.name(request.runtime))}</p>
                 )}
               </>
             )}

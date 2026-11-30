@@ -389,7 +389,7 @@ export function MessageList({
   }
 
   return (
-    // Centered 800px conversation stream with a zero-width-tax floating PrecisionRuler overlay on the right edge.
+    // Centered 960px conversation stream with a zero-width-tax floating PrecisionRuler overlay on the right edge.
     <div className="relative flex h-full min-h-0 flex-1 flex-col">
       <div
         ref={container}
@@ -401,14 +401,14 @@ export function MessageList({
         role="log"
         aria-label={t.chat.messagesLabel}
       >
-        <div ref={content} data-message-column className="mx-auto flex w-full max-w-[800px] min-w-0 flex-col gap-5 px-4 pt-4 pb-6 sm:px-6">
-          {loadingOlder && <p className="text-center text-[12.5px] font-bold text-ink-500">{t.chat.loadingOlder}</p>}
+        <div ref={content} data-message-column className="mx-auto flex w-full max-w-[960px] min-w-0 flex-col gap-5 px-4 pt-4 pb-6 sm:px-6">
+          {loadingOlder && <p className="text-center text-[13.5px] font-bold text-ink-500">{t.chat.loadingOlder}</p>}
           {hasOlder && !loadingOlder && (
             <Button variant="ghost" size="sm" className="self-center" disabled={refreshing} onClick={loadOlder}>
               {t.chat.loadOlder}
             </Button>
           )}
-          {turns.length === 0 && !hasQueued && placed.size === 0 && <p className="text-center text-[14px] text-ink-500">{t.chat.noMessages}</p>}
+          {turns.length === 0 && !hasQueued && placed.size === 0 && <p className="text-center text-[15px] text-ink-500">{t.chat.noMessages}</p>}
           {placed.get(-1)?.map((item) => <Insert key={item.key}>{item.node}</Insert>)}
           {turns.map((turn, index) => {
             const isTarget = turn.run.id === targetRunId
@@ -421,7 +421,7 @@ export function MessageList({
                 {index > 0 && turns[index - 1].sessionEpoch !== turn.sessionEpoch && !imported(turns[index - 1]) && <CutLine icon={ScissorsIcon} label={t.chat.sessionDivider} />}
                 {index > 0 && interruptedBy(turns[index - 1], turn) && <CutLine icon={ZapIcon} label={t.chat.interruptDivider} />}
                 <TurnChange previous={turns[index - 1]} turn={turn} />
-                {/* One conversation turn: user message and agent reply stacked cleanly inside the centered 800px column. */}
+                {/* One conversation turn: user message and agent reply stacked cleanly inside the centered 960px column. */}
                 <div data-run-id={turn.run.id} data-located={isTarget || undefined} className={cn('flex min-w-0 flex-col gap-3.5', isTarget && 'rounded-panel bg-tint-yellow p-4')}>
                   {isTarget && <span className="sr-only">{t.timeline.locate.target}</span>}
                   {turn.user &&

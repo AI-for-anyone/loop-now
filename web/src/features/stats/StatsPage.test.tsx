@@ -230,7 +230,7 @@ describe('Stats layout & styling', () => {
     const sheet = origins.closest('[data-sheet]')!
     expect(sheet.querySelector('[data-section-number]')).toBeNull()
     expect(origins).toHaveClass('rounded-card', 'border', 'border-hairline', 'bg-surface-control', 'p-4')
-    expect(within(origins).getByRole('heading', { name: 'Daily usage by trigger' })).toHaveClass('text-[13.5px]', 'font-semibold')
+    expect(within(origins).getByRole('heading', { name: 'Daily usage by trigger' })).toHaveClass('text-[15px]', 'font-semibold')
   })
 
   it('each bar in the bar chart uses the chart bar stroke token with a hairline baseline below; series colors use the chart variables', async () => {

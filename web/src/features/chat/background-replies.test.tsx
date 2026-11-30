@@ -53,6 +53,7 @@ describe('Background work in the replies', () => {
 
     const note = await screen.findByRole('note')
     expect(note).toHaveTextContent('After background work ended, Claude Code went on:')
+    expect(within(note).getByText('After background work ended, Claude Code went on:').parentElement).toHaveClass('text-[14.5px]')
     // The command text never appears in the heading itself (or its tooltip).
     expect(note).not.toHaveTextContent(/cd \/Users/)
     expect(note).not.toHaveTextContent(/gh pr view/)
@@ -90,6 +91,7 @@ describe('Background work in the replies', () => {
 
     const note = await screen.findByRole('note')
     expect(note).toHaveTextContent('After background work ended, Claude Code went on:')
+    expect(within(note).getByText('After background work ended, Claude Code went on:').parentElement).toHaveClass('text-[14.5px]')
     expect(note).not.toHaveTextContent('make build')
     expect(note).not.toHaveTextContent('inspect logs')
     expect(within(note).getAllByRole('button')).toHaveLength(2)
