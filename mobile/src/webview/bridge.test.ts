@@ -23,5 +23,6 @@ describe('WebView bridge', () => {
 
   it('terminates injected script with true for Android/iOS compatibility', () => {
     expect(WEBVIEW_BRIDGE_SCRIPT.trim().endsWith('true;')).toBe(true)
+    expect(WEBVIEW_BRIDGE_SCRIPT).toContain('/api/v1/context')
   })
 })

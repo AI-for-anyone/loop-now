@@ -13,6 +13,7 @@ export type WebViewBridgeMessage =
 export const WEBVIEW_BRIDGE_SCRIPT = `(function() {
   if (window.__loopNowMobileBridgeInstalled) return;
   window.__loopNowMobileBridgeInstalled = true;
+  var seenAuthResult = false;
 
   function post(payload) {
     try {
@@ -37,8 +38,10 @@ export const WEBVIEW_BRIDGE_SCRIPT = `(function() {
           var parsed = new URL(reqUrl, window.location.href);
           if (parsed.origin === window.location.origin && parsed.pathname.indexOf('/api/v1/') === 0) {
             if (res.status === 401 && window.location.pathname !== '/pair') {
+              seenAuthResult = true;
               post({ type: 'unauthenticated' });
             } else if (res.ok && parsed.pathname === '/api/v1/context') {
+              seenAuthResult = true;
               post({ type: 'authenticated' });
             }
           }
@@ -46,6 +49,21 @@ export const WEBVIEW_BRIDGE_SCRIPT = `(function() {
         return res;
       });
     };
+
+    // Fallback for cached console loads where /api/v1/context ran before onPageStarted injected this bridge.
+    setTimeout(function() {
+      if (seenAuthResult || window.location.pathname === '/pair') return;
+      origFetch('/api/v1/context', { credentials: 'same-origin' }).then(function(res) {
+        if (seenAuthResult || window.location.pathname === '/pair') return;
+        if (res.status === 401) {
+          seenAuthResult = true;
+          post({ type: 'unauthenticated' });
+        } else if (res.ok) {
+          seenAuthResult = true;
+          post({ type: 'authenticated' });
+        }
+      }).catch(function() {});
+    }, 900);
   }
 
   ['pushState', 'replaceState'].forEach(function(method) {
