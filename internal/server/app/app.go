@@ -54,6 +54,7 @@ import (
 	"loop-now/internal/server/pluginhost"
 	"loop-now/internal/server/plugins"
 	"loop-now/internal/server/preflight"
+	"loop-now/internal/server/push"
 	"loop-now/internal/server/relay"
 	"loop-now/internal/server/remoteaccess"
 	"loop-now/internal/server/runrecord"
@@ -118,6 +119,9 @@ type App struct {
 	// Tunnel is the Loop Now account and the tunnel to the remote door ("access from phones"); nil when the relay's
 	// file in the data folder could not be read.
 	Tunnel *tunnel.Manager
+	// Push tells the account's phones, through the relay, what needs the person ("Notify my phones"); its Notifier is
+	// nil when the relay's file could not be read.
+	Push *push.Sources
 }
 
 // Options lets tests replace some dependencies.
@@ -511,6 +515,19 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 	a.Conv.InboxCancelled = inboxSvc.EmitCancelled
 	a.Tasks.QuestionMaintenance = inboxSvc.ReconcileQuestions
 
+	// The Loop Now account: its file (credential, address, switches) lives in the data folder. Through it the account's
+	// phones hear about approvals and questions waiting for the person, tasks that completed or blocked, and long replies.
+	relayClient := &relay.Client{BaseURL: cfg.RelayURL}
+	account := &relay.Account{Client: relayClient, Path: filepath.Join(cfg.DataDir, "relay", "host.json"), HostName: relay.ComputerName, Log: log}
+	accountErr := account.Load()
+	a.Push = &push.Sources{St: a.Store, Log: log}
+	if accountErr == nil {
+		a.Push.N = &push.Notifier{Account: account, Client: relayClient, Log: log}
+	}
+	a.Store.TaskStatusChanged = a.Push.TaskStatusChanged
+	a.Conv.RunEnded = a.Push.RunEnded
+	inboxSvc.Created = a.Push.InboxCreated
+
 	a.Folders = folders.New(a.Store, folderGitAccess(a.Config, templates, installer, res.WorkRoot, res.ExecBasePath, &gitLocalIdentity{modes: a.LocalMode, userPath: a.UserPath, gitBin: res.GitBin}),
 		folders.Options{WorkRoot: res.WorkRoot, ContextDir: contextDir, MaxUpload: maxFolderUpload, GitBin: res.GitBin, CloneTimeout: cfg.GitCloneTimeout}, log)
 
@@ -557,6 +574,7 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 	// A request is asked in the Inbox too; its changes go to the Agent's stream, or the task node's.
 	permissionSvc.Inbox = inboxSvc
 	permissionSvc.Changed = func(r store.PermissionRequest) {
+		a.Push.PermissionRequested(r)
 		switch {
 		case r.RunID != nil:
 			a.Conv.PermissionsChanged(r.AgentID, *r.RunID)
@@ -654,11 +672,9 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 	a.API.Devices = &devices.Service{Store: a.Store}
 	a.Remote = &remoteaccess.Door{Store: a.Store, Handler: a.API.RemoteHandler(), BaseContext: baseCtx, Log: log}
 	a.API.RemoteAccess = a.Remote
-	// The Loop Now account and the tunnel: its file (credential, address, switch) lives in the data folder.
-	relayClient := &relay.Client{BaseURL: cfg.RelayURL}
-	account := &relay.Account{Client: relayClient, Path: filepath.Join(cfg.DataDir, "relay", "host.json"), HostName: relay.ComputerName, Log: log}
-	if err := account.Load(); err != nil {
-		log.Error("could not read the relay file; signing in to a Loop Now account is off until it is fixed or removed", "err", err)
+	// The tunnel, with the Loop Now account read above.
+	if accountErr != nil {
+		log.Error("could not read the relay file; signing in to a Loop Now account is off until it is fixed or removed", "err", accountErr)
 	} else {
 		a.Tunnel = &tunnel.Manager{Account: account, Client: relayClient, Door: a.Remote, Log: log,
 			Installer: &cloudflared.Installer{Dir: filepath.Join(cfg.DataDir, "tools", "cloudflared"), Configured: cfg.CloudflaredPath, Log: log,
@@ -748,6 +764,10 @@ func (a *App) Shutdown(ctx context.Context) error {
 			// cloudflared first, so phones see the tunnel go away rather than a closed door behind it.
 			a.Tunnel.Close()
 			a.Tunnel.Account.Close()
+		}
+		if a.Push != nil && a.Push.N != nil {
+			// Events still waiting for the relay are dropped.
+			a.Push.N.Close()
 		}
 		if a.Remote != nil {
 			_ = a.Remote.Close()

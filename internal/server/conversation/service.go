@@ -79,6 +79,9 @@ type Service struct {
 	// InboxCancelled is called after an Inbox message has been cancelled by a person and the transaction has committed
 	// (it appends an Inbox event); when nil, nothing is pushed.
 	InboxCancelled func(ctx context.Context, m store.InboxMessage)
+	// RunEnded is called with each run after its end was written and announced; it must return at once. Nil calls
+	// nothing.
+	RunEnded func(r store.Run)
 }
 
 // New creates the conversation service; queued messages are only processed after Start is called.
@@ -795,6 +798,9 @@ func (s *Service) publishRunEnd(ctx context.Context, agentID uuid.UUID, r store.
 	}
 	_ = s.co.DeleteRunText(ctx, r.ID.String())
 	s.EmitAgentStatus(agentID)
+	if s.RunEnded != nil {
+		s.RunEnded(r)
+	}
 }
 
 // runSink writes executor events to the database and the event stream.
