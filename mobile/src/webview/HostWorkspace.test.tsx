@@ -187,6 +187,19 @@ describe('HostWorkspace', () => {
         instance?.props.onMessage?.({ nativeEvent: { data: '{"type":"authenticated"}' } })
       })
       expect(instance?.reload).toHaveBeenCalledTimes(1)
+
+      // A later 401 re-pair also reloads once on Android after authenticating so the new cookie flushes.
+      await act(async () => {
+        instance?.props.onMessage?.({ nativeEvent: { data: '{"type":"unauthenticated"}' } })
+      })
+      await waitFor(() => expect(relay.openHost).toHaveBeenCalledTimes(2))
+      const repairedInstance = mockWebViewInstances[mockWebViewInstances.length - 1]
+      expect(repairedInstance).toBeDefined()
+      expect(repairedInstance?.reload).not.toHaveBeenCalled()
+      await act(async () => {
+        repairedInstance?.props.onMessage?.({ nativeEvent: { data: '{"type":"authenticated"}' } })
+      })
+      expect(repairedInstance?.reload).toHaveBeenCalledTimes(1)
     } finally {
       Object.defineProperty(Platform, 'OS', { value: originalOs, configurable: true })
     }

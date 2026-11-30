@@ -214,6 +214,7 @@ export const HostWebView = forwardRef<HostWebViewHandle, HostWebViewProps>(funct
       if (outcome.ok) {
         loadCounterRef.current += 1
         phaseModeRef.current = outcome.mode
+        needsAndroidCookieFlushRef.current = outcome.mode === 'pair'
         setPhase({
           kind: 'ready',
           uri: outcome.url,
