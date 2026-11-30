@@ -160,11 +160,11 @@ type Client struct {
 	turnOutput bool
 	// calls are the session's own model calls since the last result, by model (see callModel), and callIDs the ids of
 	// their messages; used by the reader goroutine only.
-	calls   map[string]*modelCalls
-	callIDs map[string]bool
-	init       *Init
-	last       ResultInfo
-	controls   map[string]chan bool // request_id of an interrupt control message -> whether it succeeded
+	calls    map[string]*modelCalls
+	callIDs  map[string]bool
+	init     *Init
+	last     ResultInfo
+	controls map[string]chan bool // request_id of an interrupt control message -> whether it succeeded
 	// permit answers can_use_tool requests; asking cancels each request still waiting for its answer, by request_id.
 	permit  PermissionFunc
 	asking  map[string]context.CancelCauseFunc
