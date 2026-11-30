@@ -101,6 +101,31 @@ describe('Page title', () => {
       window.loopNowDesktop = prev
     }
   })
+
+  it('phone layout stacks breadcrumb above title, and places meta and actions on their own rows while preserving desktop single-row classes', () => {
+    render(
+      <MemoryRouter>
+        <PageHeader
+          crumbs={[{ label: 'Global' }]}
+          title="Overview"
+          actions={<button type="button">New Agent</button>}
+        >
+          <span>Run status is updating live</span>
+        </PageHeader>
+      </MemoryRouter>,
+    )
+    const header = screen.getByRole('banner')
+    const bar = header.querySelector('[data-page-bar]')!
+    expect(bar).toHaveClass('flex-col', 'items-stretch', 'sm:flex-row', 'sm:items-center')
+    const crumbs = header.querySelector('[data-page-crumbs]')!
+    expect(crumbs).toContainElement(screen.getByRole('navigation', { name: 'Breadcrumb' }))
+    const title = screen.getByRole('heading', { level: 1, name: 'Overview' })
+    expect(title).toHaveClass('max-sm:basis-full')
+    const meta = header.querySelector('[data-page-meta]')!
+    expect(meta).toHaveClass('max-sm:basis-full')
+    const actions = header.querySelector('[data-page-actions]')!
+    expect(actions).toHaveClass('ml-auto', 'max-sm:ml-0', 'max-sm:basis-full')
+  })
 })
 
 describe('Live status', () => {
