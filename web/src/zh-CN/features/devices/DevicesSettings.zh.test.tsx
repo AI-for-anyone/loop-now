@@ -78,7 +78,10 @@ describe('Phones and other devices settings in Chinese UI', () => {
     expect(await within(computerSection).findByLabelText('电脑名称')).toHaveValue('工作室 Mac')
     expect(within(computerSection).getByRole('button', { name: '恢复默认' })).toBeInTheDocument()
     expect(await screen.findByText('已登录')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '退出登录' })).toBeInTheDocument()
+    const signOutButton = screen.getByRole('button', { name: '退出登录' })
+    expect(signOutButton).toBeInTheDocument()
+    expect(signOutButton).toHaveAccessibleDescription(/关闭“允许从手机访问”/)
+    expect(screen.queryByRole('button', { name: '打开从手机访问' })).toBeNull()
     expect(screen.getByRole('switch', { name: '允许从手机访问' })).toHaveAttribute('aria-checked', 'true')
     expect(screen.getByText('已在线')).toBeInTheDocument()
     expect(screen.getByText('https://k3v9q2x7m4tb.loop-now.app')).toBeInTheDocument()
@@ -93,6 +96,111 @@ describe('Phones and other devices settings in Chinese UI', () => {
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByRole('img', { name: '设备配对二维码' })).toBeInTheDocument()
     expect(within(dialog).getByText('https://k3v9q2x7m4tb.loop-now.app/pair#zh-secret')).toBeInTheDocument()
+  })
+
+  it('shows Chinese phone-access-off notice when signed in with the switch off and turns it on with one click', async () => {
+    let tunnel = {
+      enabled: false,
+      state: 'off' as const,
+      hostname: null,
+      url: null,
+      error: null,
+      errorCode: null,
+      retryAt: null,
+      download: null,
+      cloudflared: null,
+    }
+    const puts: unknown[] = []
+    server.use(
+      http.get(apiUrl('/relay-account'), () =>
+        HttpResponse.json({
+          relayUrl: 'https://relay.loop-now.app',
+          signedIn: true,
+          accountId: 'user_zh_01',
+          signedInAt: '2026-11-28T08:00:00Z',
+          signIn: null,
+          error: null,
+        }),
+      ),
+      http.get(apiUrl('/tunnel'), () => HttpResponse.json(tunnel)),
+      http.put(apiUrl('/tunnel'), async ({ request }) => {
+        const body = (await request.json()) as { enabled: boolean }
+        puts.push(body)
+        tunnel = { ...tunnel, enabled: body.enabled }
+        return HttpResponse.json(tunnel)
+      }),
+      ...baseHandlers([]),
+    )
+
+    const user = userEvent.setup()
+    renderRoutes(routes, '/settings/devices')
+
+    const accountSection = await screen.findByRole('region', { name: 'Loop Now 账号' })
+    const notice = await within(accountSection).findByRole('status')
+    expect(within(notice).getByText('“从手机访问”已关闭')).toBeInTheDocument()
+    expect(within(notice).getByText(/loop-now\.app/)).toBeInTheDocument()
+
+    await user.click(within(notice).getByRole('button', { name: '打开从手机访问' }))
+    await waitFor(() => expect(within(accountSection).queryByRole('button', { name: '打开从手机访问' })).toBeNull())
+    expect(puts).toEqual([{ enabled: true }])
+  })
+
+  it('shows the prominent Chinese notice right after sign-in completes with access from phones off', async () => {
+    let signedIn = false
+    server.use(
+      http.get(apiUrl('/relay-account'), () =>
+        HttpResponse.json(
+          signedIn
+            ? {
+                relayUrl: 'https://relay.loop-now.app',
+                signedIn: true,
+                accountId: 'user_zh_01',
+                signedInAt: '2026-11-28T08:00:00Z',
+                signIn: null,
+                error: null,
+              }
+            : {
+                relayUrl: 'https://relay.loop-now.app',
+                signedIn: false,
+                accountId: null,
+                signedInAt: null,
+                signIn: null,
+                error: null,
+              },
+        ),
+      ),
+      http.get(apiUrl('/tunnel'), () =>
+        HttpResponse.json({
+          enabled: false,
+          state: 'off',
+          hostname: null,
+          url: null,
+          error: null,
+          errorCode: null,
+          retryAt: null,
+          download: null,
+          cloudflared: null,
+        }),
+      ),
+      ...baseHandlers([]),
+    )
+
+    renderRoutes(routes, '/settings/devices')
+    const accountSection = await screen.findByRole('region', { name: 'Loop Now 账号' })
+    expect(await within(accountSection).findByRole('button', { name: '登录 Loop Now 账号' })).toBeInTheDocument()
+    expect(within(accountSection).queryByRole('button', { name: '打开从手机访问' })).toBeNull()
+
+    signedIn = true
+    focusManager.setFocused(false)
+    focusManager.setFocused(true)
+    try {
+      const notice = await within(accountSection).findByRole('status')
+      expect(notice).toHaveAttribute('data-phone-access-notice', 'just-signed-in')
+      expect(within(notice).getByText('已登录，但“从手机访问”还是关的')).toBeInTheDocument()
+      expect(within(notice).getByRole('button', { name: '打开从手机访问' })).toHaveAttribute('data-variant', 'default')
+    } finally {
+      focusManager.setFocused(undefined)
+    }
   })
 
   it('on the remote door in Chinese UI, the cannot-connect banner does not mention LOOP_NOW_CONSOLE_ORIGINS', async () => {

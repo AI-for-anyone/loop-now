@@ -11,6 +11,7 @@ import {
   PlusIcon,
   SmartphoneIcon,
   Trash2Icon,
+  TriangleAlertIcon,
 } from 'lucide-react'
 import type { Schemas } from '@/api/client'
 import {
@@ -47,6 +48,7 @@ import { copyText } from '@/lib/clipboard'
 import { fieldError } from '@/lib/errors'
 import { useCopiedFlag } from '@/lib/use-copied-flag'
 import { useNow } from '@/lib/use-now'
+import { cn } from '@/lib/utils'
 import { AddDeviceDialog } from './AddDeviceDialog'
 import { isAllowedRelaySignInUrl, reserveRelaySignInWindow } from './relayWindow'
 
@@ -197,7 +199,25 @@ function ComputerNameSection({ computer, loadError }: { computer: Schemas['Compu
   )
 }
 
-function RelayAccountSection({ account, loadError }: { account: Schemas['RelayAccount'] | undefined; loadError: unknown }) {
+function RelayAccountSection({
+  account,
+  loadError,
+  phoneAccessOff,
+  justSignedIn,
+  turningOnPhoneAccess,
+  phoneAccessError,
+  onTurnOnPhoneAccess,
+  onSignOutStart,
+}: {
+  account: Schemas['RelayAccount'] | undefined
+  loadError: unknown
+  phoneAccessOff: boolean
+  justSignedIn: boolean
+  turningOnPhoneAccess: boolean
+  phoneAccessError: unknown
+  onTurnOnPhoneAccess: () => void
+  onSignOutStart: () => void
+}) {
   const copy = t.devices.account
   const startSignIn = useStartRelaySignIn()
   const cancelSignIn = useCancelRelaySignIn()
@@ -207,6 +227,7 @@ function RelayAccountSection({ account, loadError }: { account: Schemas['RelayAc
   const [popupBlocked, setPopupBlocked] = useState(false)
   const [copiedSignIn, flashCopiedSignIn, clearCopiedSignIn] = useCopiedFlag()
   const signInLinkId = useId()
+  const signOutHintId = useId()
 
   useEffect(() => () => popupRef.current?.closeUnused(), [])
 
@@ -260,12 +281,55 @@ function RelayAccountSection({ account, loadError }: { account: Schemas['RelayAc
                 size="sm"
                 variant="secondary"
                 disabled={signOut.isPending}
-                onClick={() => signOut.mutate()}
+                aria-describedby={signOutHintId}
+                onClick={() => {
+                  onSignOutStart()
+                  signOut.mutate()
+                }}
               >
                 <LogOutIcon aria-hidden="true" />
                 {signOut.isPending ? copy.signingOut : copy.signOut}
               </Button>
             </div>
+
+            {phoneAccessOff && (
+              <Alert
+                variant="warning"
+                role="status"
+                data-phone-access-notice={justSignedIn ? 'just-signed-in' : 'persistent'}
+                className={cn(
+                  'min-w-0',
+                  justSignedIn && 'border-pink-text/60 ring-1 ring-pink-text/25 shadow-surface',
+                )}
+              >
+                <TriangleAlertIcon aria-hidden="true" className="text-pink-text!" />
+                <AlertTitle className="text-[14.5px] leading-[1.45] text-ink">
+                  {justSignedIn ? copy.phoneAccessOffJustSignedInTitle : copy.phoneAccessOffTitle}
+                </AlertTitle>
+                <AlertDescription className="grid min-w-0 gap-3 pt-1 text-ink-700">
+                  <p className="mb-0! text-[14px] leading-[1.6]">
+                    {justSignedIn ? copy.phoneAccessOffJustSignedInBody : copy.phoneAccessOffBody}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={justSignedIn ? 'default' : 'secondary'}
+                      disabled={turningOnPhoneAccess}
+                      onClick={onTurnOnPhoneAccess}
+                    >
+                      {turningOnPhoneAccess ? (
+                        <LoaderCircleIcon aria-hidden="true" className="animate-spin" />
+                      ) : (
+                        <SmartphoneIcon aria-hidden="true" />
+                      )}
+                      {turningOnPhoneAccess ? copy.turningOnPhoneAccess : copy.turnOnPhoneAccess}
+                    </Button>
+                  </div>
+                  <ErrorAlert error={phoneAccessError} />
+                </AlertDescription>
+              </Alert>
+            )}
 
             <dl className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-x-4 gap-y-2 text-[13.5px]">
               {account.accountId && (
@@ -286,7 +350,9 @@ function RelayAccountSection({ account, loadError }: { account: Schemas['RelayAc
               </div>
             </dl>
 
-            <p className="text-[13.5px] leading-[1.6] text-ink-500">{copy.signOutHint}</p>
+            <p id={signOutHintId} className="text-[13.5px] leading-[1.6] text-ink-500">
+              {copy.signOutHint}
+            </p>
           </div>
         )}
 
@@ -387,17 +453,22 @@ function TunnelSection({
   account,
   tunnel,
   loadError,
+  updating,
+  updateError,
+  onToggle,
   onRequestRelease,
   releasing,
 }: {
   account: Schemas['RelayAccount'] | undefined
   tunnel: Schemas['Tunnel'] | undefined
   loadError: unknown
+  updating: boolean
+  updateError: unknown
+  onToggle: (enabled: boolean) => void
   onRequestRelease: () => void
   releasing: boolean
 }) {
   const copy = t.devices.tunnel
-  const updateTunnel = useUpdateTunnel()
   const switchId = useId()
   const [copiedUrl, flashCopiedUrl] = useCopiedFlag()
 
@@ -407,7 +478,7 @@ function TunnelSection({
 
   const signedIn = account?.signedIn === true
   // Even when signed out (e.g. relay returned 401 while the switch stayed on), allow turning the switch off.
-  const switchDisabled = updateTunnel.isPending || (!signedIn && !tunnel?.enabled)
+  const switchDisabled = updating || (!signedIn && !tunnel?.enabled)
 
   const copyPublicUrl = async () => {
     if (!tunnel?.url) return
@@ -444,7 +515,7 @@ function TunnelSection({
                 checked={tunnel.enabled}
                 disabled={switchDisabled}
                 aria-describedby={`${switchId}-description`}
-                onCheckedChange={(enabled) => updateTunnel.mutate({ enabled })}
+                onCheckedChange={onToggle}
               />
               <span aria-hidden="true" className="-ml-2 w-6 text-[13px] font-medium text-ink-700">
                 {tunnel.enabled ? copy.on : copy.off}
@@ -541,7 +612,7 @@ function TunnelSection({
           </>
         )}
 
-        <ErrorAlert error={updateTunnel.error} />
+        <ErrorAlert error={updateError} />
       </div>
     </SheetSection>
   )
@@ -699,6 +770,7 @@ export function DevicesSettings() {
   const computerQuery = useComputer(canManage)
   const relayAccount = useRelayAccount(canManage)
   const tunnelQuery = useTunnel(canManage)
+  const updateTunnel = useUpdateTunnel()
   const releaseTunnel = useReleaseTunnelAddress()
   const remoteAccess = useRemoteAccess(canManage)
   const updateRemote = useUpdateRemoteAccess()
@@ -713,6 +785,23 @@ export function DevicesSettings() {
   const [adding, setAdding] = useState(false)
   const [removing, setRemoving] = useState<Schemas['Device'] | null>(null)
   const [releasingAddress, setReleasingAddress] = useState(false)
+  const [tunnelToggleSource, setTunnelToggleSource] = useState<'notice' | 'switch' | null>(null)
+
+  const signedIn = relayAccount.data?.signedIn
+  const tunnelEnabled = tunnelQuery.data?.enabled
+  const [trackedSignedIn, setTrackedSignedIn] = useState<boolean | undefined>(signedIn)
+  const [justSignedIn, setJustSignedIn] = useState(false)
+  if (signedIn !== undefined && signedIn !== trackedSignedIn) {
+    if (trackedSignedIn === false && signedIn === true && tunnelEnabled !== true) {
+      setJustSignedIn(true)
+    } else if (signedIn === false) {
+      setJustSignedIn(false)
+    }
+    setTrackedSignedIn(signedIn)
+  }
+  if (justSignedIn && tunnelEnabled === true) {
+    setJustSignedIn(false)
+  }
 
   // Keep tunnel, remote-door and account computer-list queries in sync when background sign-in finishes or tunnel state transitions while polling.
   const prevSignedIn = useRef<boolean | undefined>(undefined)
@@ -798,17 +887,38 @@ export function DevicesSettings() {
   const deviceList = devices.data?.devices ?? []
   const canAddDevice = remote?.state === 'listening' || tunnel?.state === 'online'
   const tunnelStarting = tunnel?.enabled === true && tunnel.state !== 'online'
+  const phoneAccessOff = account?.signedIn === true && tunnel !== undefined && !tunnel.enabled
+
+  const toggleTunnel = (enabled: boolean, source: 'notice' | 'switch') => {
+    setTunnelToggleSource(source)
+    updateTunnel.mutate({ enabled })
+  }
 
   return (
     <PageBody width="narrow" innerClassName="flex flex-col gap-6 pb-12">
       <ComputerNameSection computer={computerQuery.data} loadError={computerQuery.error} />
 
-      <RelayAccountSection account={account} loadError={relayAccount.error} />
+      <RelayAccountSection
+        account={account}
+        loadError={relayAccount.error}
+        phoneAccessOff={phoneAccessOff}
+        justSignedIn={justSignedIn}
+        turningOnPhoneAccess={updateTunnel.isPending}
+        phoneAccessError={tunnelToggleSource === 'notice' ? updateTunnel.error : null}
+        onTurnOnPhoneAccess={() => toggleTunnel(true, 'notice')}
+        onSignOutStart={() => {
+          setTunnelToggleSource(null)
+          updateTunnel.reset()
+        }}
+      />
 
       <TunnelSection
         account={account}
         tunnel={tunnel}
         loadError={tunnelQuery.error}
+        updating={updateTunnel.isPending}
+        updateError={tunnelToggleSource !== 'notice' ? updateTunnel.error : null}
+        onToggle={(enabled) => toggleTunnel(enabled, 'switch')}
         releasing={releaseTunnel.isPending}
         onRequestRelease={() => setReleasingAddress(true)}
       />
