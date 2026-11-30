@@ -58,8 +58,11 @@ export const server = setupServer(
   http.get(apiUrl('/projects/:projectId/context-folder/entries'), ({ request }) => HttpResponse.json({ path: new URL(request.url).searchParams.get('path') ?? '', entries: [], nextCursor: null })),
   http.get(apiUrl('/context-folder/entries'), ({ request }) => HttpResponse.json({ path: new URL(request.url).searchParams.get('path') ?? '', entries: [], nextCursor: null })),
   http.get(apiUrl('/agents/:agentId/folder/git-pulls'), () => HttpResponse.json({ pulls: [] })),
-  // Running count next to “任务” (Tasks) in the left sidebar: by default no unfinished tasks.
+  // Usage: empty by default (ProjectHomePage reads today's usage; overview and stats tests override as needed).
+  http.get(apiUrl('/usage'), () => HttpResponse.json({ from: null, to: null, rows: [] })),
+  // Running count and task lists per project: empty by default.
   http.get(apiUrl('/projects/:projectId/tasks/counts'), () => HttpResponse.json({ preparing: 0, running: 0, waiting: 0, blocked: 0 })),
+  http.get(apiUrl('/projects/:projectId/tasks'), () => HttpResponse.json({ tasks: [], nextCursor: null })),
   // Local mode: by default the first three switches are on and “用本机的登录状态” (Use local logins) is off, and neither projects
   // nor Agents have registered local directories yet (tests that need them override with localModeBackend).
   http.get(apiUrl('/local-mode-settings'), () => HttpResponse.json({ directories: true, git: true, cli: true, logins: false })),
@@ -117,6 +120,7 @@ export const server = setupServer(
   // Plugin README: none by default (for installed plugins, supply it through the readmes of fakePlugins).
   http.get(apiUrl('/plugins/:pluginId/readme'), () => HttpResponse.json({ file: null, markdown: null, truncated: false })),
   http.get(apiUrl('/plugin-previews/:previewId/readme'), () => HttpResponse.json({ file: null, markdown: null, truncated: false })),
-  // The left sidebar lists platform-held Agents in the global scope: none by default.
+  // The left sidebar renders all projects as a tree and platform Agents separately: empty by default.
+  http.get(apiUrl('/projects/:projectId/agents'), () => HttpResponse.json({ agents: [] })),
   http.get(apiUrl('/platform/agents'), () => HttpResponse.json({ agents: [] })),
 )

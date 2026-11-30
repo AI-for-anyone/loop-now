@@ -16,7 +16,7 @@ import { firstRunImportShown, firstRunImportSkipped } from '@/features/importing
 import { ScopeLabelContext, useOverviewFilter, type OverviewFilter, type ScopeLabel } from '@/features/projects/overview-filter'
 import { OverviewScopeEmpty, OverviewScopeNotFound } from '@/features/projects/OverviewScope'
 import { t } from '@/i18n'
-import { lastScope, PLATFORM, resolveLastScope, type ScopeQuery } from '@/lib/scope'
+import { defaultProjectScope, PLATFORM, projectBase, type ScopeQuery } from '@/lib/scope'
 import { segmentedClass, segmentedItemClass } from '@/lib/segmented'
 import { cn } from '@/lib/utils'
 import { AnomaliesSection } from './AnomaliesSection'
@@ -68,8 +68,7 @@ function statsPathFor(filter: OverviewFilter): string {
 
 type Overview = ReturnType<typeof useOverviewFilter>
 
-// Header: single-row bar with current scope breadcrumb, compact All | Platform segmented toggle when in Global scope (inside a
-// project the Sidebar ScopeSwitcher already owns scope selection), live status dot, and compact Import / + New Agent actions.
+// Header: single-row bar with Global breadcrumb, compact All | Platform segmented toggle, live status dot, and compact Import / + New Agent actions.
 function Header({
   overview,
   connection,
@@ -137,6 +136,10 @@ function Header({
 export function OverviewPage() {
   const overview = useOverviewFilter()
   const { filter } = overview
+  // Legacy project-scoped overview URL (/?project=<name>) redirects directly to the Project Home page (/p/<name>).
+  if (filter.kind === 'project') {
+    return <Navigate to={projectBase(filter.name)} replace />
+  }
   return (
     <PageFrame>
       {overview.query ? (
@@ -146,9 +149,7 @@ export function OverviewPage() {
           <Header overview={overview} />
           <Sheet className="flex-1">
             <PageBody width="wide">
-              {filter.kind === 'project' && filter.project === null && (
-                <OverviewScopeNotFound name={filter.name} onBack={() => overview.select('')} />
-              )}
+              <OverviewScopeNotFound name="" onBack={() => overview.select('')} />
             </PageBody>
           </Sheet>
         </>
@@ -161,17 +162,14 @@ function OverviewContent({ overview, query }: { overview: Overview; query: Scope
   const live = useOverviewLive(query)
   const [tab, setTab] = useState<OverviewTab>('agents')
   const [creating, setCreating] = useState(false)
-  const remembered = useSyncExternalStore(lastScope.subscribe, lastScope.get)
   const { filter, projects } = overview
   const noAgents = live.synced && live.agents.length === 0
   const createScope =
-    filter.kind === 'project' && filter.project
-      ? ({ kind: 'project', project: filter.project } as const)
-      : filter.kind === 'platform'
-        ? ({ kind: 'platform' } as const)
-        : projects
-          ? resolveLastScope(projects, remembered)
-          : null
+    filter.kind === 'platform'
+      ? ({ kind: 'platform' } as const)
+      : projects
+        ? defaultProjectScope(projects)
+        : null
   const labels = filter.kind === 'all' && projects ? labelsFor(projects) : null
   const statsHref = statsPathFor(filter)
 

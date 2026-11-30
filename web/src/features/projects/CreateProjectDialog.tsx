@@ -9,9 +9,9 @@ import { useCreateProject } from '@/api/queries'
 import { t } from '@/i18n'
 import { isAgentNameConflict, projectNameError, unmatchedFieldError } from '@/lib/errors'
 import { nameRuleError } from '@/lib/names'
-import { agentsPath } from '@/lib/scope'
+import { projectBase } from '@/lib/scope'
 
-// New project: the name is the only field. On success, go to the new project's Agents page.
+// New project: the name is the only field. On success, open the new project's Home page.
 export function CreateProjectDialog({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate()
   const create = useCreateProject()
@@ -27,7 +27,7 @@ export function CreateProjectDialog({ onClose }: { onClose: () => void }) {
     const project = await create.mutateAsync({ name }).catch(() => null)
     if (project) {
       onClose()
-      void navigate(agentsPath({ kind: 'project', project }))
+      void navigate(projectBase(project.name))
     }
   }
 

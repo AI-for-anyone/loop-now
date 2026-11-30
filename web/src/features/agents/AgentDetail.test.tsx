@@ -307,12 +307,12 @@ describe('Header bar and tabs', () => {
     expect(within(menu).getByText('Claude Code (this computer)')).toBeInTheDocument()
     expect(within(menu).getByText('claude-code · opus')).toBeInTheDocument()
 
-    // Way back to the project.
+    // Way back to the project home.
     const back = within(menu).getByRole('link', { name: 'Back to test-project' })
-    expect(back).toHaveAttribute('href', '/?project=test-project')
+    expect(back).toHaveAttribute('href', '/p/test-project')
     await user.click(back)
-    expect(router.state.location.pathname).toBe('/')
-    expect(router.state.location.search).toBe('?project=test-project')
+    expect(router.state.location.pathname).toBe('/p/test-project')
+    expect(router.state.location.search).toBe('')
   })
 
   it('for a platform Agent, the More menu links back to Global', async () => {

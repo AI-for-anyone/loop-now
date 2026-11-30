@@ -21,7 +21,8 @@ import { tasksPath } from '@/api/tasks'
 import { t } from '@/i18n'
 import { isAgentNameConflict, projectNameError, unmatchedFieldError } from '@/lib/errors'
 import { nameRuleError } from '@/lib/names'
-import { agentPath, agentsPath, overviewPath, projectBase, projectSettingsPath, type ProjectSettingsTab, type Scope } from '@/lib/scope'
+import { agentPath, agentsPath, projectBase, projectSettingsPath, type ProjectSettingsTab, type Scope } from '@/lib/scope'
+import { ProjectTabs } from './ProjectTabs'
 import { useScope } from './scope-context'
 import { DraftNavigationGuard } from '@/features/prompts/DraftNavigationGuard'
 import { ProjectPromptForm } from '@/features/prompts/ProjectPromptForm'
@@ -104,7 +105,11 @@ export function ProjectSettingsPage() {
   return (
     <DraftNavigationGuard key={project.id} projectName={project.name}>
       <PageFrame>
-        <PageHeader crumbs={[{ label: project.name, to: overviewPath({ kind: 'project', name: project.name }) }]} title={t.projects.settings.title}>
+        <PageHeader
+          crumbs={[{ label: project.name, to: projectBase(project.name) }]}
+          title={t.projects.settings.title}
+          actions={<ProjectTabs project={project} />}
+        >
           {project.isDefault && <span className="shrink-0 rounded-full bg-cta-bg px-2.5 text-[12px] leading-[22px] font-semibold text-cta-fg">{t.projects.settings.defaultBadge}</span>}
           <span className="min-w-0 font-mono text-[12px] [overflow-wrap:anywhere] text-ink-700">{project.id}</span>
         </PageHeader>

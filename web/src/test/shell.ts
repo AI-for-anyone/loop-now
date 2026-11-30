@@ -2,7 +2,7 @@ import { screen, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import type { Schemas } from '@/api/client'
 import { t } from '@/i18n'
-import { agentsUrl, apiUrl, context, makeAgent, makeMessagePage, makeStatus, toListItem } from './api'
+import { agentsUrl, apiUrl, context, defaultProject, makeAgent, makeMessagePage, makeStatus, toListItem } from './api'
 import { emptySelections } from './project-credentials'
 
 // Default endpoint handlers for the whole console. MSW matches in order within one server.use, so overrides in tests must come before them.
@@ -25,10 +25,13 @@ export function baseHandlers(agents: Schemas['Agent'][] = [makeAgent()]) {
 }
 
 // The left sidebar and its links; the one with aria-current page is the current item. Link
-// text includes the status labels and the screen-reader text “待你回复” (Needs your reply).
+// text includes the status labels and the screen-reader text "Needs your reply".
 export const sidebar = () => screen.getByRole('navigation', { name: t.shell.nav })
 export const sidebarLinks = () => within(sidebar()).getAllByRole('link')
 export const currentSidebarLinks = () => sidebarLinks().filter((link) => link.getAttribute('aria-current') === 'page')
-export const scopeSwitcher = (name: string) => within(sidebar()).getByRole('button', { name: t.shell.scope.label(name) })
-// Navigating makes the sidebar re-render for the new scope; for a query right afterwards, use this async variant to wait a tick.
-export const findScopeSwitcher = (name: string) => within(sidebar()).findByRole('button', { name: t.shell.scope.label(name) })
+export const findProjectAgentsList = (projectName = defaultProject.name) =>
+  within(sidebar()).findByRole('list', { name: t.shell.tree.projectAgents(projectName) })
+export const getProjectAgentsList = (projectName = defaultProject.name) =>
+  within(sidebar()).getByRole('list', { name: t.shell.tree.projectAgents(projectName) })
+export const userMenuButton = (nav: HTMLElement = sidebar()) =>
+  within(nav).getByRole('button', { name: /^Account and settings:/ })

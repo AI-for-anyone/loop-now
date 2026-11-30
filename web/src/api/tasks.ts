@@ -1,21 +1,30 @@
 import { useSyncExternalStore } from 'react'
 import { taskMessageProjection, taskMessageRows } from '@/features/tasks/message-projection'
-import { type InfiniteData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { type InfiniteData, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, call, type Schemas } from './client'
 import { sleepProjections } from '@/features/sleep/projection'
 import { config } from '@/config'
 
 export const taskKeys = {
   project: (id: string) => ['projectTasks', id] as const,
+  projectPage: (id: string) => ['projectTasks', id, 'first'] as const,
   counts: (projectId: string) => ['projectTaskCounts', projectId] as const,
   detail: (id: string) => ['task', id] as const,
   messages: (taskId: string, nodeRunId?: string) => nodeRunId ? ['taskMessages', taskId, nodeRunId] as const : ['taskMessages', taskId] as const,
 }
 export const tasksPath = (name: string) => `/p/${encodeURIComponent(name)}/tasks`
+export function fetchProjectTasksPage(projectId: string, cursor?: string | null, signal?: AbortSignal) {
+  return call(
+    api.GET('/projects/{projectId}/tasks', {
+      signal,
+      params: { path: { projectId }, query: { limit: 20, ...(cursor ? { cursor } : {}) } },
+    }),
+  )
+}
 export function useProjectTasks(projectId: string) {
   return useInfiniteQuery({
     queryKey: taskKeys.project(projectId),
-    queryFn: ({ pageParam, signal }) => call(api.GET('/projects/{projectId}/tasks', { signal, params: { path: { projectId }, query: { limit: 20, ...(pageParam ? { cursor: pageParam } : {}) } } })),
+    queryFn: ({ pageParam, signal }) => fetchProjectTasksPage(projectId, pageParam, signal),
     initialPageParam: null as string | null,
     getNextPageParam: (page: Schemas['TaskPage']) => page.nextCursor ?? undefined,
   })
@@ -31,6 +40,41 @@ export function useProjectTaskCounts(projectId: string | undefined) {
     refetchInterval: config.agentListPollMs,
     refetchOnWindowFocus: true,
   })
+}
+// Counts of unfinished tasks across multiple projects, sharing each project's taskKeys.counts cache entry.
+export function useAllProjectTaskCounts(projectIds: readonly string[]) {
+  const results = useQueries({
+    queries: projectIds.map((projectId) => ({
+      queryKey: taskKeys.counts(projectId),
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        call(api.GET('/projects/{projectId}/tasks/counts', { signal, params: { path: { projectId } } })),
+      refetchInterval: config.agentListPollMs,
+      refetchOnWindowFocus: true,
+    })),
+  })
+  const byProject = new Map<string, Schemas['TaskCounts']>()
+  let allLoaded = projectIds.length > 0
+  const total: Schemas['TaskCounts'] = { preparing: 0, running: 0, waiting: 0, blocked: 0 }
+  let anyLoaded = false
+  projectIds.forEach((projectId, index) => {
+    const data = results[index]?.data
+    if (data) {
+      byProject.set(projectId, data)
+      anyLoaded = true
+      total.preparing += data.preparing
+      total.running += data.running
+      total.waiting += data.waiting
+      total.blocked += data.blocked
+    } else {
+      allLoaded = false
+    }
+  })
+  return {
+    byProject,
+    total: allLoaded ? total : undefined,
+    running: anyLoaded ? total.running : undefined,
+    isPending: results.some((result) => result.isPending),
+  }
 }
 export function useTask(taskId: string) {
   const client = useQueryClient()

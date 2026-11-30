@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { GitForkIcon } from 'lucide-react'
+import { FolderIcon, GitForkIcon } from 'lucide-react'
 import { Link } from 'react-router'
 import type { Schemas } from '@/api/client'
 import { useInboxPending } from '@/api/console-inbox'
@@ -11,27 +11,19 @@ import { LiveDot, PageFrame, PageHeader } from '@/components/PageHeader'
 import { PageBody, Sheet } from '@/components/Sheet'
 import { Button } from '@/components/ui/button'
 import { PendingBadge } from '@/features/console-inbox/PendingBadge'
+import { ProjectTabs } from '@/features/projects/ProjectTabs'
 import { useScope } from '@/features/projects/scope-context'
 import { t } from '@/i18n'
-import { overviewPath } from '@/lib/scope'
+import { projectBase } from '@/lib/scope'
 import { segmentedClass } from '@/lib/segmented'
 import { cn } from '@/lib/utils'
 import { TaskBadge } from './TaskBadge'
 import { branchParts } from './branch-name'
+import { inTaskFilter, TASK_FILTERS, TASK_GRID, type TaskFilter } from './task-filters'
 import { useTaskLive } from './useTaskLive'
 import { currentNodesOf } from './workflow-steps'
 
 type Task = Schemas['TaskSummary']
-type Filter = 'all' | 'active' | 'blocked' | 'completed'
-
-// Status filters: In progress covers preparing, running and waiting for reply; cancelled tasks appear only under All.
-const FILTERS: Filter[] = ['all', 'active', 'blocked', 'completed']
-const ACTIVE: Schemas['TaskStatus'][] = ['preparing', 'running', 'waiting']
-const inFilter = (filter: Filter, task: Task) =>
-  filter === 'all' ? true : filter === 'active' ? ACTIVE.includes(task.status) : task.status === filter
-
-// Shared desktop table grid tracks so header and rows stay aligned across all desktop widths.
-const TASK_GRID = 'sm:grid sm:grid-cols-[48px_minmax(0,1fr)_96px_116px_136px_84px] sm:items-center sm:gap-x-4'
 
 export function TasksPage() {
   const scope = useScope()
@@ -48,27 +40,31 @@ function ProjectTasks({ project }: { project: Schemas['Project'] }) {
   const counts = useProjectTaskCounts(project.id)
   const agents = useAgents(project.id)
   const connection = useTaskLive(project.id, true)
-  const [filter, setFilter] = useState<Filter>('all')
+  const [filter, setFilter] = useState<TaskFilter>('all')
   const rows = [...new Map(tasks.data?.pages.flatMap((p) => p.tasks).map((task) => [task.id, task])).values()]
   // Pending for you: questions and new messages the task's instances sent to @console.
   const pending = useInboxPending()
   const pendingByTask = new Map((pending.data?.byTask ?? []).map((row) => [row.taskId, row]))
   const more = tasks.hasNextPage ? '+' : ''
-  const loaded = (which: Filter) => `${rows.filter((task) => inFilter(which, task)).length}${more}`
-  const counted = (value: number | undefined, which: Filter) => (value === undefined ? loaded(which) : String(value))
-  const amount: Record<Filter, string> = {
+  const loaded = (which: TaskFilter) => `${rows.filter((task) => inTaskFilter(which, task)).length}${more}`
+  const counted = (value: number | undefined, which: TaskFilter) => (value === undefined ? loaded(which) : String(value))
+  const amount: Record<TaskFilter, string> = {
     all: loaded('all'),
     active: counted(counts.data && counts.data.preparing + counts.data.running + counts.data.waiting, 'active'),
     blocked: counted(counts.data?.blocked, 'blocked'),
     completed: loaded('completed'),
   }
-  const shown = rows.filter((task) => inFilter(filter, task))
+  const shown = rows.filter((task) => inTaskFilter(filter, task))
   const agentName = (id: string) => agents.data?.agents.find((agent) => agent.id === id)?.name ?? id
   const blockedCount = Number.parseInt(amount.blocked, 10)
 
   return (
     <PageFrame>
-      <PageHeader crumbs={[{ label: project.name, to: overviewPath({ kind: 'project', name: project.name }) }]} title={t.tasks.title}>
+      <PageHeader
+        crumbs={[{ label: project.name, to: projectBase(project.name) }]}
+        title={t.tasks.title}
+        actions={<ProjectTabs project={project} />}
+      >
         {tasks.isSuccess && (
           <div data-tasks-summary aria-label={t.tasks.progress.title} className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-ink-500">
             <span className="inline-flex items-baseline gap-1">
@@ -100,7 +96,7 @@ function ProjectTasks({ project }: { project: Schemas['Project'] }) {
             'inline-flex h-8 shrink-0 items-center gap-0.5 rounded-input border-hairline bg-surface-subtle p-0.5',
           )}
         >
-          {FILTERS.map((item) => {
+          {TASK_FILTERS.map((item) => {
             const active = item === filter
             return (
               <button
@@ -189,18 +185,24 @@ function ProjectTasks({ project }: { project: Schemas['Project'] }) {
   )
 }
 
-// One row per task: shared 6-track CSS Grid on sm+ and compact 2-row stack on narrow screens.
+// One row per task: shared CSS Grid on wide containers and compact 2-row stack on narrow screens.
 // Title wins width first; inline branch or Folder copy badge occupies remaining space and yields before the title truncates.
-function TaskRow({
+export function TaskRow({
   task,
   projectName,
   agentName,
   pending,
+  showProject = false,
+  gridClass = TASK_GRID,
+  stackBreak = 'sm',
 }: {
   task: Task
   projectName: string
   agentName: (id: string) => string
   pending?: Parameters<typeof PendingBadge>[0]['counts']
+  showProject?: boolean
+  gridClass?: string
+  stackBreak?: 'sm' | '@[780px]'
 }) {
   const title = task.title || task.id
   const current = currentNodesOf(task)
@@ -212,16 +214,19 @@ function TaskRow({
   const parallelStepsTooltip = current.map((c) => (c.stepTitle && c.stepTitle !== c.stepId ? `${c.stepTitle} (${c.stepId})` : c.stepId)).join(' · ')
   const uniqueAgents = [...new Set(current.map((c) => c.agentId).filter(Boolean))]
   const hasWorkspaceTag = Boolean(task.branch) || task.workspaceMode === 'copy'
+  const contentsClass = stackBreak === 'sm' ? 'sm:contents' : '@[780px]:contents'
+  const numWidthClass = stackBreak === 'sm' ? 'sm:w-auto' : '@[780px]:w-auto'
+  const timeAlignClass = stackBreak === 'sm' ? 'sm:ml-0 sm:text-right' : '@[780px]:ml-0 @[780px]:text-right'
   return (
     <li
       className={cn(
         'flex flex-col gap-1.5 border-b border-hairline px-2 py-2.5 transition-colors hover:bg-surface-hover/50',
-        TASK_GRID,
+        gridClass,
       )}
     >
-      {/* Mobile row 1: number + title/reason stay paired; dissolves into grid tracks 1 & 2 on sm+. */}
-      <span className="flex min-w-0 items-baseline gap-2.5 sm:contents">
-        <span className="w-10 shrink-0 font-mono text-[12px] font-medium text-ink-500 tabular-nums sm:w-auto">
+      {/* Mobile row 1: number + title/reason stay paired; dissolves into grid tracks 1 & 2 on wide containers. */}
+      <span className={cn('flex min-w-0 items-baseline gap-2.5', contentsClass)}>
+        <span className={cn('w-10 shrink-0 font-mono text-[12px] font-medium text-ink-500 tabular-nums', numWidthClass)}>
           <span className="sr-only">{t.tasks.number}</span>
           {t.tasks.numberLabel(task.number)}
         </span>
@@ -253,8 +258,21 @@ function TaskRow({
           )}
         </span>
       </span>
-      {/* Mobile row 2: state, current node, responsible agent and updated time; dissolves into grid tracks 3-6 on sm+. */}
-      <span className="flex flex-wrap items-center gap-x-3 gap-y-1 pl-[50px] sm:contents">
+      {/* Mobile row 2: optional project, state, current node, responsible agent and updated time; dissolves into grid tracks on wide containers. */}
+      <span className={cn('flex flex-wrap items-center gap-x-3 gap-y-1 pl-[50px]', contentsClass)}>
+        {showProject && (
+          <span className="min-w-0">
+            <span className="sr-only">{t.tasks.projectColumn}</span>
+            <Link
+              to={projectBase(projectName)}
+              title={projectName}
+              className="inline-flex max-w-full items-center gap-1 rounded-[6px] border border-hairline-strong bg-surface-control px-1.5 text-[12px] leading-[22px] font-medium text-ink-700 no-underline transition-colors outline-none hover:bg-surface-hover hover:text-ink focus-visible:shadow-focus"
+            >
+              <FolderIcon aria-hidden="true" className="size-3 shrink-0 text-ink-500" strokeWidth={2} />
+              <span className="min-w-0 truncate">{projectName}</span>
+            </Link>
+          </span>
+        )}
         <span className="min-w-0">
           <span className="sr-only">{t.tasks.state}</span>
           <TaskBadge status={task.status} />
@@ -308,7 +326,7 @@ function TaskRow({
             <span className="text-ink-500">{t.tasks.none}</span>
           )}
         </span>
-        <time dateTime={task.updatedAt} className="ml-auto font-mono text-[12px] text-ink-500 tabular-nums sm:ml-0 sm:text-right">
+        <time dateTime={task.updatedAt} className={cn('ml-auto font-mono text-[12px] text-ink-500 tabular-nums', timeAlignClass)}>
           {t.tasks.updatedAt(task.updatedAt)}
         </time>
       </span>

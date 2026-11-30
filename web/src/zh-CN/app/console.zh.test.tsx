@@ -27,27 +27,28 @@ describe('Chinese console', () => {
     expect(locale).toBe('zh-CN')
   })
 
-  it('sidebar and scope switcher', async () => {
+  it('sidebar tree and bottom account menu', async () => {
     const agent = makeAgent({ name: 'dev-helper' })
     server.use(...baseHandlers([agent]))
+    const user = userEvent.setup()
     renderRoutes(routes, defaultAgentPath(agent.id, 'config'))
-    const list = await within(sidebar()).findByRole('list', { name: 'Agent' })
+    const list = await within(sidebar()).findByRole('list', { name: 'test-project 的 Agent' })
     await within(list).findByRole('link', { name: 'dev-helper' })
     expect(sidebarLinks().map((link) => link.textContent)).toEqual([
       'LOOP NOW',
       '概览',
       '任务',
-      '项目文件夹',
-      '项目设置',
+      'test-project',
       'dev-helper',
-      '插件市场',
-      'Skills 库',
-      '统计',
-      '外部身份',
-      '全局设置',
     ])
-    expect(within(sidebar()).getByRole('button', { name: '切换范围，当前：test-project' })).toBeInTheDocument()
+    const accountBtn = within(sidebar()).getByRole('button', { name: /^账号与设置：/ })
+    expect(accountBtn).toBeInTheDocument()
     expect(screen.getByRole('separator', { name: '调整侧边栏宽度' })).toBeInTheDocument()
+    await user.click(accountBtn)
+    const menu = await screen.findByRole('menu')
+    for (const label of ['设置', '手机和其它设备', '外观', '插件市场', 'Skills 库', '统计', '外部身份']) {
+      expect(within(menu).getByRole('menuitem', { name: new RegExp(label) })).toBeInTheDocument()
+    }
   })
 
   it('sidebar Agent status symbols use Chinese tooltips and screen-reader text', async () => {
@@ -65,7 +66,7 @@ describe('Chinese console', () => {
       ...baseHandlers([busy, bg, sleeping, manager]),
     )
     renderRoutes(routes, defaultAgentPath(busy.id, 'config'))
-    const list = await within(sidebar()).findByRole('list', { name: 'Agent' })
+    const list = await within(sidebar()).findByRole('list', { name: 'test-project 的 Agent' })
     expect(within(await within(list).findByRole('link', { name: /^a-busy/ })).getByTitle('回复中')).toHaveTextContent('回复中')
     expect(within(within(list).getByRole('link', { name: /^b-bg/ })).getByTitle('空闲，2 个后台任务还在运行')).toHaveTextContent('空闲，2 个后台任务还在运行')
     const sleepMark = within(list).getByRole('link', { name: /^c-sleep/ }).querySelector<HTMLElement>('[data-status="sleeping"]')!
@@ -145,7 +146,21 @@ describe('Chinese console', () => {
     const list = screen.getByRole('list', { name: '任务' })
     expect(within(list).getByText('阻塞')).toBeVisible()
     expect(within(list).getByText('验证')).toHaveAttribute('title', 'verify')
-    expect(currentSidebarLinks().map((link) => link.textContent)).toEqual(['任务'])
+    expect(currentSidebarLinks().map((link) => link.textContent)).toEqual(['test-project'])
+  })
+
+  it('project home and all-projects tasks', async () => {
+    const agent = makeAgent({ name: 'dev-helper' })
+    server.use(...baseHandlers([agent]))
+    const view = renderRoutes(routes, `/p/${encodeURIComponent(defaultProject.name)}`)
+    const tabs = await screen.findByRole('navigation', { name: 'test-project 分区' })
+    expect(within(tabs).getAllByRole('link').map((link) => link.textContent)).toEqual(['概览', '任务', '文件夹', '设置'])
+    expect(await screen.findByText('等你处理')).toBeInTheDocument()
+    view.unmount()
+
+    renderRoutes(routes, '/tasks')
+    expect(await screen.findByRole('heading', { name: '任务', level: 1 })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: '项目' })).toHaveDisplayValue('全部项目')
   })
 
   it('project folder', async () => {

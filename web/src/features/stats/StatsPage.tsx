@@ -9,7 +9,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useOverviewFilter, type OverviewFilter } from '@/features/projects/overview-filter'
 import { OverviewScopeNotFound, OverviewScopeSelect } from '@/features/projects/OverviewScope'
 import { t } from '@/i18n'
-import { overviewPath, type ScopeQuery } from '@/lib/scope'
+import { projectBase, type ScopeQuery } from '@/lib/scope'
 import { segmentedClass, segmentedItemClass } from '@/lib/segmented'
 import { cn } from '@/lib/utils'
 import { Spark } from './charts'
@@ -175,7 +175,7 @@ function reliabilityMetrics(report: Report): MetricItem[] {
 
 const scopeName = (filter: OverviewFilter) => (filter.kind === 'all' ? text.global : filter.kind === 'platform' ? text.platform : filter.name)
 const scopeHref = (filter: OverviewFilter) =>
-  filter.kind === 'project' ? overviewPath({ kind: 'project', name: filter.name }) : filter.kind === 'platform' ? '/?platform=1' : '/'
+  filter.kind === 'project' ? projectBase(filter.name) : filter.kind === 'platform' ? '/?platform=1' : '/'
 
 // Stats & Diagnostics workspace: URL-backed ?tab=usage|reliability|diagnostics and ?range=today|week|month,
 // with SubNav directly below PageHeader and PageBody width="wide" (auto-mounting ScrollRuler).

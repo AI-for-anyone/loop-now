@@ -13,7 +13,7 @@ import { SleepUntil } from '@/features/sleep/SleepUntil'
 import { TaskInstanceSleeps } from '@/features/sleep/TaskInstanceSleeps'
 import { t } from '@/i18n'
 import { isNotFound } from '@/lib/errors'
-import { overviewPath } from '@/lib/scope'
+import { projectBase } from '@/lib/scope'
 import { narrowQuery, useMediaQuery } from '@/lib/use-media-query'
 import { cn } from '@/lib/utils'
 import { NodeRecordPanel, type NodeDraft, type NodePanelTab } from './NodeRecordPanel'
@@ -122,7 +122,7 @@ export function TaskDetail() {
     <PageFrame>
       <PageHeader
         crumbs={[
-          { label: project.name, to: overviewPath({ kind: 'project', name: project.name }) },
+          { label: project.name, to: projectBase(project.name) },
           { label: t.tasks.title, to: tasksPath(project.name) },
         ]}
         current={t.tasks.numberLabel(detail.task.number)}

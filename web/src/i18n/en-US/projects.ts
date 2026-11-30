@@ -24,7 +24,7 @@ export const projects = {
   },
   notFound: {
     title: (name: string) => `Can't find project "${name}"`,
-    body: 'It may have been renamed or deleted. Use the scope switcher at the top left to find other projects.',
+    body: 'It may have been renamed or deleted. Use the sidebar to find other projects.',
   },
   deleted: {
     stamp: 'Deleted',
@@ -55,6 +55,35 @@ export const projects = {
     deletedProject: 'Deleted project',
   },
   toDefault: 'Go to the default project',
+  home: {
+    kindLabel: 'Project',
+    tabsLabel: (name: string) => `${name} sections`,
+    tabs: {
+      overview: 'Overview',
+      tasks: 'Tasks',
+      folder: 'Folder',
+      settings: 'Settings',
+    },
+    localFolder: (path: string, more: number) => (more > 0 ? `Local folder ${path} (+${more} more)` : `Local folder ${path}`),
+    summaryLabel: 'Project summary',
+    cards: {
+      needsYou: 'Needs you',
+      activeTasks: 'Active tasks',
+      blockedNote: (count: number) => `${count} blocked`,
+      todayUsage: "Today's usage",
+    },
+    activeTasksTitle: 'Active tasks',
+    viewAllTasks: 'View all tasks',
+    agentsTitle: 'Project Agents',
+    emptyAgents: 'No Agents in this project yet.',
+    agentStates: {
+      needsReply: 'Needs reply',
+      replying: 'Replying',
+      sleeping: 'Sleeping',
+      idle: 'Idle',
+    },
+    taskRef: (number: number, step: string | null) => (step ? `Task #${number} · ${step}` : `Task #${number}`),
+  },
   settings: {
     defaultBadge: 'Default project',
     title: 'Project settings',

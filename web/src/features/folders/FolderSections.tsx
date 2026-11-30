@@ -3,10 +3,11 @@ import { useSearchParams } from 'react-router'
 import { folderSource } from '@/api/folders'
 import { useContextInfo } from '@/api/queries'
 import { useAgentContext } from '@/features/agents/agent-context'
+import { ProjectTabs } from '@/features/projects/ProjectTabs'
 import { useScope } from '@/features/projects/scope-context'
 import { Sheet } from '@/components/Sheet'
 import { PageFrame, PageHeader } from '@/components/PageHeader'
-import { overviewPath } from '@/lib/scope'
+import { projectBase } from '@/lib/scope'
 import { t } from '@/i18n'
 import { folderPath } from './folder-source'
 import { FileManager } from './FileManager'
@@ -67,7 +68,11 @@ export function ProjectFolderPage() {
   if (!source || !project) return null
   return (
     <PageFrame className="nav:overflow-hidden">
-      <PageHeader crumbs={[{ label: project.name, to: overviewPath({ kind: 'project', name: project.name }) }]} title={t.folders.project.title}>
+      <PageHeader
+        crumbs={[{ label: project.name, to: projectBase(project.name) }]}
+        title={t.folders.project.title}
+        actions={<ProjectTabs project={project} />}
+      >
         <span>{t.folders.project.intro}</span>
       </PageHeader>
       <Sheet className="h-[clamp(28rem,80dvh,56rem)] shrink-0 nav:h-auto nav:min-h-0 nav:flex-1 nav:shrink">

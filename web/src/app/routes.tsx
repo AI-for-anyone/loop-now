@@ -1,7 +1,7 @@
 import { PluginsPage } from '@/features/plugins/PluginsPage'
 import { ProjectPluginsPage } from '@/features/plugins/ProjectPluginsPage'
 import { PluginDetailPage } from '@/features/plugins/PluginDetailPage'
-import { TasksEntry } from '@/features/tasks/TasksEntry'
+import { AllTasksPage } from '@/features/tasks/AllTasksPage'
 import { TasksPage } from '@/features/tasks/TasksPage'
 import { TaskDetail } from '@/features/tasks/TaskDetail'
 import { Navigate, type RouteObject } from 'react-router'
@@ -13,6 +13,7 @@ import { AgentInboxTab } from '@/features/inbox/AgentInboxTab'
 import { InboxRedirect } from '@/features/console-inbox/InboxRedirect'
 import { IdentitiesPage } from '@/features/identities/IdentitiesPage'
 import { OverviewPage } from '@/features/overview/OverviewPage'
+import { ProjectHomePage } from '@/features/projects/ProjectHomePage'
 import { ProjectSettingsPage } from '@/features/projects/ProjectSettingsPage'
 import {
   AgentIndexRedirect,
@@ -67,7 +68,7 @@ export const routes: RouteObject[] = [
       {
         path: 'p/:projectName',
         element: <ProjectScopeRoute />,
-        children: [{ index: true, element: <ScopeIndexRedirect /> }, agentsRoute(), { path: 'folder', element: <ProjectFolderPage /> }, { path: 'plugins', element: <ProjectPluginsPage /> }, { path: 'settings/:tab?', element: <ProjectSettingsPage /> }, { path: 'tasks', element: <TasksPage /> }, { path: 'tasks/:taskId', element: <TaskDetail /> }],
+        children: [{ index: true, element: <ProjectHomePage /> }, agentsRoute(), { path: 'folder', element: <ProjectFolderPage /> }, { path: 'plugins', element: <ProjectPluginsPage /> }, { path: 'settings/:tab?', element: <ProjectSettingsPage /> }, { path: 'tasks', element: <TasksPage /> }, { path: 'tasks/:taskId', element: <TaskDetail /> }],
       },
       {
         path: 'platform',
@@ -78,7 +79,7 @@ export const routes: RouteObject[] = [
       // Importing conversations from the CLIs on this computer (opens by itself on a fresh install with no Agents).
       { path: 'import', element: <ImportPage /> },
       { path: 'agents', element: <LegacyAgentsRedirect /> },
-      { path: 'tasks', element: <TasksEntry /> },
+      { path: 'tasks', element: <AllTasksPage /> },
       { path: 'agents/:agentId/*', element: <LegacyAgentRedirect /> },
       {
         path: 'skills',

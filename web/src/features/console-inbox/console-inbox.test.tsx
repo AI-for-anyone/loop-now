@@ -161,7 +161,7 @@ describe('Needs you', () => {
     const other = makeAgent({ name: 'Testing assistant' })
     server.use(http.get(apiUrl('/inbox/pending'), () => HttpResponse.json(pendingOf([note, question]))), ...baseHandlers([agent, other]))
     renderRoutes(routes, defaultAgentsPath)
-    const list = await screen.findByRole('list', { name: 'Agents' })
+    const list = await screen.findByRole('list', { name: `Agents in ${defaultProject.name}` })
     const row = await within(list).findByRole('link', { name: /dev-helper/ })
     expect(await within(row).findByText('Needs your reply: 1 question, 1 new message')).toBeInTheDocument()
     expect(within(row).getByText('2')).toBeVisible()

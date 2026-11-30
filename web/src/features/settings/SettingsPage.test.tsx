@@ -27,7 +27,7 @@ describe('Draft navigation on the global settings page', () => {
     expect(router.state.location.pathname).toBe('/settings/runtimes')
 
     // Leaving Global settings while dirty also triggers the navigation guard.
-    await user.click(within(sidebar()).getByRole('link', { name: 'Plugin market' }))
+    await user.click(within(sidebar()).getByRole('link', { name: 'Overview' }))
     expect(await screen.findByRole('alertdialog')).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/settings/runtimes')
     expect(editor.textContent?.trim()).toBe('{"providers":{}}')

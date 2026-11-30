@@ -1,49 +1,32 @@
 import { MoonIcon, SquareTerminalIcon } from 'lucide-react'
-import { useId, useSyncExternalStore } from 'react'
+import { type Ref } from 'react'
 import { Link } from 'react-router'
 import { AgentAvatar } from '@/components/AgentAvatar'
-import { ErrorAlert } from '@/components/ErrorAlert'
 import { ManagerFlag } from '@/components/ManagerBadge'
-import { NavIcon } from '@/components/NavIcon'
 import { RuntimeMark } from '@/components/RuntimeBadge'
-import { reachability, type Schemas } from '@/api/client'
-import { useInboxPending } from '@/api/console-inbox'
-import { useAgents } from '@/api/queries'
+import type { Schemas } from '@/api/client'
+import type { PendingCounts } from '@/api/console-inbox'
 import { PendingBadge } from '@/features/console-inbox/PendingBadge'
 import { t } from '@/i18n'
-import { isUnreachable } from '@/lib/errors'
-import { navAddClass, navGroupClass, navRowClass } from '@/lib/nav-row'
-import { agentPath, scopeKey, type Scope } from '@/lib/scope'
+import { navRowClass } from '@/lib/nav-row'
+import { agentPath, type Scope } from '@/lib/scope'
 import { cn } from '@/lib/utils'
 
 const text = t.shell
 
-// The text that search matches against: the display name, plus the address when the server provides one.
-function searchableText(agent: Schemas['AgentListItem']): string[] {
-  const address = 'address' in agent && typeof agent.address === 'string' ? [agent.address] : []
-  return [agent.name, ...address]
-}
-
-// Case-insensitive substring match; the search term is trimmed of leading and trailing whitespace. An empty term matches everything.
-function matchesAgent(agent: Schemas['AgentListItem'], search: string): boolean {
-  const keyword = search.trim().toLowerCase()
-  return keyword === '' || searchableText(agent).some((text) => text.toLowerCase().includes(keyword))
-}
-
-// At most one compact status symbol on the right of each row, by priority: replying (pulsing dot), background tasks still running
-// (small pill with the shell glyph and count), sleep (moon glyph), Manager (flag glyph). Full words go in the tooltip and
-// screen-reader text. Nothing is shown when idle. Colors adapt via semantic sidebar tokens so selected and unselected rows stay high
-// contrast across every theme.
-function StatusTag({ agent, current }: { agent: Schemas['AgentListItem']; current: boolean }) {
+// At most one compact status symbol on the right of each Agent row, by priority: replying (spinner), background tasks still running
+// (small pill with shell glyph and count), sleep (moon glyph), Manager (flag glyph). Full words go in the tooltip and screen-reader
+// text. Nothing is shown when idle.
+export function StatusTag({ agent, current }: { agent: Schemas['AgentListItem']; current: boolean }) {
   if (agent.busy) {
     return (
       <span data-status="busy" title={text.chips.busy} className="inline-flex size-[18px] shrink-0 items-center justify-center">
         <span
           aria-hidden="true"
-          data-status-dot
+          data-status-spinner
           className={cn(
-            'size-2.5 rounded-full bg-status-busy animate-pulse motion-reduce:animate-none',
-            current && 'ring-1 ring-sidebar-active-fg/40',
+            'size-3 rounded-full border-2 border-status-busy/25 border-t-status-busy motion-safe:animate-spin',
+            current && 'border-sidebar-active-fg/25 border-t-sidebar-active-fg',
           )}
         />
         <span className="sr-only">{text.chips.busy}</span>
@@ -97,9 +80,8 @@ function StatusTag({ agent, current }: { agent: Schemas['AgentListItem']; curren
   return null
 }
 
-// When the server can't be reached, show a skeleton as a placeholder; the explanatory text is the same as when the
-// list request fails.
-function Skeleton() {
+// When the server can't be reached and nothing has loaded yet, show a skeleton placeholder with the unreachable message.
+export function SidebarSkeleton() {
   return (
     <div className="grid gap-1.5 px-1 pt-1">
       <span aria-hidden="true" className="riso-skeleton h-8 rounded-ticket opacity-35" />
@@ -112,88 +94,41 @@ function Skeleton() {
   )
 }
 
-// The Agent group in the sidebar: a heading (Agents in a project, Platform Agents in global) and a New button, with this scope's
-// Agents below. Each row stays on one line with an avatar, truncated name, runtime mark (for local runtimes such as Claude Code),
-// compact status symbol and pending reply badge. Search only affects what is shown, not the periodic refresh or the Agent already open.
-// While the project list hasn't loaded yet, scope is null: show only "loading", or the skeleton when the project list failed
-// because the server can't be reached (listError).
-export function AgentNavGroup({
+// Single Agent navigation row used both inside project tree nodes and in the Platform Agents group.
+export function AgentRow({
+  agent,
   scope,
-  title,
-  search,
-  currentAgentId,
-  onCreate,
-  listError,
+  current,
+  pending,
+  onSelect,
+  rowRef,
 }: {
-  scope: Scope | null
-  listError?: unknown
-  title: string
-  search: string
-  currentAgentId: string | null
-  onCreate: () => void
+  agent: Schemas['AgentListItem']
+  scope: Scope
+  current: boolean
+  pending: PendingCounts | undefined
+  onSelect?: () => void
+  rowRef?: Ref<HTMLAnchorElement>
 }) {
-  const agents = useAgents(scope && scopeKey(scope))
-  const reachable = useSyncExternalStore(reachability.subscribe, reachability.isReachable)
-  const headingId = useId()
-  const list = agents.data?.agents ?? []
-  const shown = list.filter((agent) => matchesAgent(agent, search))
-  // Needs your reply: questions and new messages this Agent sent you that haven't been handled yet (not counting its task instances).
-  const pending = useInboxPending()
-  const pendingByAgent = new Map((pending.data?.byAgent ?? []).map((row) => [row.agentId, row]))
-  // Switch to the skeleton when the server can't be reached and there is no usable list (it never loaded, or the
-  // latest refresh failed because the server was unreachable). A list that has loaded stays shown as usual until a later
-  // refresh fails, so an occasional failed request doesn't make the list flicker.
-  const offline = (!reachable && (!agents.data || isUnreachable(agents.error))) || (!scope && isUnreachable(listError))
-  const loading = scope ? agents.isPending : !offline
-
   return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-1">
-      <div className={navGroupClass}>
-        <h2 id={headingId} title={title} className="min-w-0 truncate font-normal">
-          {title}
-        </h2>
-        <button type="button" aria-label={t.agents.create} disabled={!reachable || !scope} onClick={onCreate} className={navAddClass}>
-          <NavIcon name="plus" className="size-3 [stroke-width:3]" />
-        </button>
-      </div>
-      {offline ? (
-        <Skeleton />
-      ) : (
-        <>
-          {loading && <p className="px-2.5 text-[13.5px] text-sidebar-muted">{t.common.loading}</p>}
-          {agents.isError && <ErrorAlert error={agents.error} className="text-[13.5px]" />}
-          {agents.isSuccess && list.length === 0 && <p className="px-2.5 text-[13.5px] text-sidebar-muted">{t.agents.empty}</p>}
-          {list.length > 0 && shown.length === 0 && (
-            <p role="status" className="px-2.5 text-[13.5px] text-sidebar-muted">
-              {t.agents.search.noMatch}
-            </p>
-          )}
-          {scope && (
-            <ul aria-labelledby={headingId} className="flex flex-col gap-1">
-              {shown.map((agent) => {
-                const current = agent.id === currentAgentId
-                return (
-                  <li key={agent.id} className="min-w-0">
-                    <Link to={agentPath(scope, agent.id)} aria-current={current ? 'page' : undefined} className={navRowClass(current, 'agent')}>
-                      <AgentAvatar size="sm" id={agent.id} busy={agent.busy} sleeping={!agent.busy && agent.sleep?.state === 'sleeping'} />
-                      {/* One line at every sidebar width: the name gives way first with an ellipsis (full name in the tooltip), while the
-                          compact runtime, status and pending marks stay right-aligned. */}
-                      <span title={agent.name} className="min-w-0 flex-1 truncate">
-                        {agent.name}
-                      </span>
-                      <span className="flex shrink-0 items-center gap-1.5 empty:hidden">
-                        <RuntimeMark runtime={agent.runtime} />
-                        <StatusTag agent={agent} current={current} />
-                        <PendingBadge sticker counts={pendingByAgent.get(agent.id)} />
-                      </span>
-                    </Link>
-                  </li>
-                )
-              })}
-            </ul>
-          )}
-        </>
-      )}
-    </section>
+    <li className="min-w-0">
+      <Link
+        ref={rowRef}
+        to={agentPath(scope, agent.id)}
+        onClick={onSelect}
+        aria-current={current ? 'page' : undefined}
+        className={navRowClass(current, 'agent')}
+      >
+        <AgentAvatar size="sm" id={agent.id} busy={agent.busy} sleeping={!agent.busy && agent.sleep?.state === 'sleeping'} />
+        <span title={agent.name} className="min-w-0 flex-1 truncate">
+          {agent.name}
+        </span>
+        <span className="flex shrink-0 items-center gap-1.5 empty:hidden">
+          <StatusTag agent={agent} current={current} />
+          <PendingBadge sticker counts={pending} />
+          <RuntimeMark runtime={agent.runtime} />
+        </span>
+      </Link>
+    </li>
   )
 }

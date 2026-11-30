@@ -7,7 +7,7 @@ import { chooseModel } from '@/test/model-picker'
 import { projectBackend } from '@/test/projects'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
-import { findScopeSwitcher, sidebar } from '@/test/shell'
+import { sidebar } from '@/test/shell'
 
 const base = (name: string) => `/p/${encodeURIComponent(name)}`
 
@@ -35,7 +35,7 @@ describe('Renaming a project', () => {
     await user.click(within(nameCard).getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(router.state.location.pathname).toBe(`${base('模型适配')}/settings`)) // check-english: zh (decoded display of a non-ASCII project name in the URL)
     expect(state.requests).toContainEqual({ method: 'PATCH', path: `/api/v1/projects/${other.id}`, body: { name: '模型适配' } }) // check-english: zh (decoded display of a non-ASCII project name in the URL)
-    expect(await findScopeSwitcher('模型适配')).toBeInTheDocument() // check-english: zh (decoded display of a non-ASCII project name in the URL)
+    expect(await within(sidebar()).findByRole('link', { name: '模型适配' })).toBeInTheDocument() // check-english: zh (decoded display of a non-ASCII project name in the URL)
     const saved = await within(await card('Project name')).findByRole('status')
     expect(saved).toHaveTextContent('Saved')
     expect(saved).toHaveTextContent('Address changed to /p/模型适配/settings') // check-english: zh (decoded display of a non-ASCII project name in the URL)
@@ -98,7 +98,7 @@ describe('Project Manager', () => {
     const { state, other, dev } = setup()
     state.projects.find((p) => p.id === other.id)!.managerAgentId = dev.id
     renderRoutes(routes, `${base('model-access')}/agents/${dev.id}/config`)
-    const list = await screen.findByRole('list', { name: 'Agents' })
+    const list = await screen.findByRole('list', { name: 'Agents in model-access' })
     await waitFor(() => expect(within(list).getByRole('link', { name: /dev-helper/ })).toHaveTextContent('Manager'))
     expect(within(list).getByRole('link', { name: /Planning assistant/ })).not.toHaveTextContent('Manager')
     const heading = await screen.findByRole('heading', { level: 1, name: 'dev-helper' })
@@ -137,9 +137,8 @@ describe('Delete project', () => {
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete project' }))
     await waitFor(() => expect(router.state.location.pathname).toBe(defaultAgentsPath))
     expect(state.projects.map((p) => p.id)).not.toContain(other.id)
-    await user.click(await findScopeSwitcher('test-project'))
     await waitFor(() =>
-      expect(within(screen.getByRole('listbox', { name: 'Scopes' })).queryByRole('option', { name: /model-access/ })).toBeNull(),
+      expect(within(sidebar()).queryByRole('link', { name: 'model-access' })).toBeNull(),
     )
   })
 })
@@ -149,7 +148,7 @@ describe('Creating and deleting Agents by scope', () => {
     const { state } = setup()
     const user = userEvent.setup()
     const { router } = renderRoutes(routes, '/platform/agents')
-    await user.click(await within(sidebar()).findByRole('button', { name: 'New Agent' }))
+    await user.click(await within(sidebar()).findByRole('button', { name: 'New platform Agent' }))
     const dialog = await screen.findByRole('dialog')
     await user.type(within(dialog).getByLabelText('Display name'), 'Patrol assistant')
     await chooseModel(user, dialog, 'claude-sonnet-5-5', { runtime: 'Pi', provider: 'anthropic' })

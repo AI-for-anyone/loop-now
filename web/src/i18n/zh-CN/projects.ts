@@ -19,7 +19,7 @@ export const projects = {
   },
   notFound: {
     title: (name: string) => `找不到项目「${name}」`,
-    body: '它可能已改名或删除。可以在左上角的范围切换里找其他项目。',
+    body: '它可能已改名或删除。可以在左侧边栏里找其他项目。',
   },
   deleted: {
     stamp: '已删除',
@@ -52,6 +52,35 @@ export const projects = {
     deletedProject: '已删除的项目',
   },
   toDefault: '进入默认项目',
+  home: {
+    kindLabel: '项目',
+    tabsLabel: (name: string) => `${name} 分区`,
+    tabs: {
+      overview: '概览',
+      tasks: '任务',
+      folder: '文件夹',
+      settings: '设置',
+    },
+    localFolder: (path: string, more: number) => (more > 0 ? `本地文件夹 ${path} 等 ${more + 1} 个` : `本地文件夹 ${path}`),
+    summaryLabel: '项目汇总',
+    cards: {
+      needsYou: '等你处理',
+      activeTasks: '进行中的任务',
+      blockedNote: (count: number) => `${count} 个阻塞`,
+      todayUsage: '今天用量',
+    },
+    activeTasksTitle: '进行中的任务',
+    viewAllTasks: '查看全部任务',
+    agentsTitle: '项目 Agent',
+    emptyAgents: '这个项目还没有 Agent。',
+    agentStates: {
+      needsReply: '等你处理',
+      replying: '回复中',
+      sleeping: '休眠中',
+      idle: '空闲',
+    },
+    taskRef: (number: number, step: string | null) => (step ? `任务 #${number} · ${step}` : `任务 #${number}`),
+  },
   settings: {
     // Default project badge in the project settings page header (white text on navy).
     defaultBadge: '默认项目',

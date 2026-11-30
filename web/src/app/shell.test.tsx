@@ -10,12 +10,11 @@ import { agentsUrl, apiUrl, defaultAgentPath, defaultAgentsPath, defaultProject,
 import { projectBackend } from '@/test/projects'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
-import { baseHandlers, currentSidebarLinks, scopeSwitcher, sidebar, sidebarLinks } from '@/test/shell'
+import { baseHandlers, currentSidebarLinks, findProjectAgentsList, sidebar, sidebarLinks, userMenuButton } from '@/test/shell'
 import { routes } from './routes'
 import { chooseModel } from '@/test/model-picker'
 import { openInboxStream } from '@/test/inbox'
 import { AppLayout, SIDEBAR_COLLAPSED_KEY } from './AppLayout'
-import { SIDEBAR_PLATFORM_OPEN_KEY } from './Sidebar'
 import { FakeEventSource } from '@/test/fake-event-source'
 
 // Global connection notice: told apart from the error messages inside each page by the server address in its description.
@@ -30,34 +29,28 @@ const overviewHandlers = () => [
 ]
 
 const project = `/p/${encodeURIComponent('test-project')}`
-const globalEntries = ['/plugins', '/skills', '/stats', '/identities', '/settings']
 const hrefs = () => sidebarLinks().map((link) => link.getAttribute('href'))
 const names = () => sidebarLinks().map((link) => link.textContent)
 
 describe('sidebar and page structure', () => {
-  it('the root address is the overview of the global scope: Overview is current, followed by projects, platform Agents, collapsible Platform tools (expanded by default), and Settings in the footer dock', async () => {
-    window.localStorage.removeItem(SIDEBAR_PLATFORM_OPEN_KEY)
+  it('the root address is the overview of all projects: Overview is current, followed by Tasks, Projects tree, Platform Agents, and the bottom-left account menu', async () => {
     const platform = makeAgent({ name: 'Inspector', scope: 'platform', projectId: null })
     server.use(...overviewHandlers(), http.get(platformAgentsUrl, () => HttpResponse.json({ agents: [toListItem(platform)] })), ...baseHandlers([makeAgent()]))
     const user = userEvent.setup()
     renderRoutes(routes, '/')
     expect(await screen.findByRole('heading', { name: 'Overview', level: 1 })).toBeInTheDocument()
     await within(sidebar()).findByRole('link', { name: 'Inspector' })
-    expect(scopeSwitcher('Global')).toBeInTheDocument()
-    // Platform group starts expanded at the bottom of the scroll area above the footer dock.
-    const platformToggle = within(sidebar()).getByRole('button', { name: /Platform/ })
-    expect(platformToggle).toHaveAttribute('aria-expanded', 'true')
-    expect(names()).toEqual(['LOOP NOW', 'Overview', 'test-project', 'Inspector', 'Plugin market', 'Skills library', 'Stats', 'External identities', 'Global settings'])
-    expect(hrefs()).toEqual(['/', '/', '/?project=test-project', `/platform/agents/${platform.id}`, ...globalEntries])
+    expect(names()).toEqual(['LOOP NOW', 'Overview', 'Tasks', 'test-project', 'Inspector'])
+    expect(hrefs()).toEqual(['/', '/', '/tasks', project, `/platform/agents/${platform.id}`])
     expect(currentSidebarLinks().map((link) => link.textContent)).toEqual(['Overview'])
     expect(within(sidebar()).getByRole('list', { name: 'Platform Agents' })).toBeInTheDocument()
-    // Collapsing the Platform group hides the four global tools and persists the disclosure state.
-    await user.click(platformToggle)
-    expect(platformToggle).toHaveAttribute('aria-expanded', 'false')
-    expect(window.localStorage.getItem(SIDEBAR_PLATFORM_OPEN_KEY)).toBe('false')
-    expect(names()).toEqual(['LOOP NOW', 'Overview', 'test-project', 'Inspector', 'Global settings'])
-    expect(hrefs()).toEqual(['/', '/', '/?project=test-project', `/platform/agents/${platform.id}`, '/settings'])
-    window.localStorage.removeItem(SIDEBAR_PLATFORM_OPEN_KEY)
+
+    // Platform management and Settings live inside the bottom-left account menu.
+    await user.click(userMenuButton())
+    const menu = await screen.findByRole('menu')
+    for (const label of ['Settings', 'Phones and other devices', 'Plugin market', 'Skills library', 'Stats', 'External identities']) {
+      expect(within(menu).getByRole('menuitem', { name: new RegExp(label) })).toBeInTheDocument()
+    }
   })
 
   it('the main area has a layer of paper grain and the sidebar has a right border without grain; pages use a clean full-bleed sheet', async () => {
@@ -81,23 +74,21 @@ describe('sidebar and page structure', () => {
     expect(router.state.location.pathname).toBe('/')
   })
 
-  it('in the Skills library only “Skills library” is current, not “Overview”', async () => {
+  it('in the Skills library Overview is not marked current', async () => {
     server.use(...baseHandlers([]))
     renderRoutes(routes, '/skills')
     await screen.findByRole('heading', { name: 'Skills library' })
-    expect(currentSidebarLinks().map((link) => link.textContent)).toEqual(['Skills library'])
+    expect(currentSidebarLinks()).toEqual([])
   })
 
-  it('opening an Agent config page directly: the sidebar shows its project with the Agent selected; the global entries are still reachable in the project', async () => {
-    window.localStorage.removeItem(SIDEBAR_PLATFORM_OPEN_KEY)
+  it('opening an Agent config page directly: the sidebar expands its project and selects the Agent; Agent header More menu links back to Project Home', async () => {
     const agent = makeAgent({ name: 'dev-helper' })
     server.use(...baseHandlers([agent]))
     renderRoutes(routes, defaultAgentPath(agent.id, 'config'))
-    const list = await within(sidebar()).findByRole('list', { name: 'Agents' })
+    const list = await findProjectAgentsList()
     await waitFor(() => expect(within(list).getByRole('link', { name: 'dev-helper' })).toHaveAttribute('aria-current', 'page'))
-    expect(scopeSwitcher('test-project')).toBeInTheDocument()
-    expect(names()).toEqual(['LOOP NOW', 'Overview', 'Tasks', 'Project folder', 'Project settings', 'dev-helper', 'Plugin market', 'Skills library', 'Stats', 'External identities', 'Global settings'])
-    expect(hrefs()).toEqual(['/', '/?project=test-project', `${project}/tasks`, `${project}/folder`, `${project}/settings`, `${project}/agents/${agent.id}`, ...globalEntries])
+    expect(names()).toEqual(['LOOP NOW', 'Overview', 'Tasks', 'test-project', 'dev-helper'])
+    expect(hrefs()).toEqual(['/', '/', '/tasks', project, `${project}/agents/${agent.id}`])
     expect(within(sidebar()).queryByRole('link', { name: /Inbox/ })).toBeNull()
     expect(await screen.findByRole('link', { name: 'Config' })).toHaveAttribute('aria-current', 'page')
     // Agent page header is one thin bar with no breadcrumb; details and back-to-project link live in the More menu.
@@ -107,33 +98,33 @@ describe('sidebar and page structure', () => {
     await user.click(screen.getByRole('button', { name: 'More' }))
     const menu = await screen.findByRole('dialog', { name: 'Agent info' })
     expect(within(menu).getByText('anthropic · claude-sonnet-5-5')).toBeInTheDocument()
-    expect(within(menu).getByRole('link', { name: 'Back to test-project' })).toHaveAttribute('href', '/?project=test-project')
+    expect(within(menu).getByRole('link', { name: 'Back to test-project' })).toHaveAttribute('href', project)
   })
 
-  it('opening a global page (Plugin market, Global settings) from a project keeps the current project in the sidebar', async () => {
-    window.localStorage.removeItem(SIDEBAR_PLATFORM_OPEN_KEY)
+  it('opening Plugin market and Settings via the bottom-left account menu clears the Agent selection while keeping the project tree expanded', async () => {
     const agent = makeAgent({ name: 'dev-helper' })
     server.use(...baseHandlers([agent]))
     const user = userEvent.setup()
     const { router } = renderRoutes(routes, defaultAgentPath(agent.id, 'chat'))
     await within(sidebar()).findByRole('link', { name: 'dev-helper' })
-    await user.click(within(sidebar()).getByRole('link', { name: 'Plugin market' }))
+
+    await user.click(userMenuButton())
+    await user.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Plugin market' }))
     expect(router.state.location.pathname).toBe('/plugins')
-    expect(scopeSwitcher('test-project')).toBeInTheDocument()
-    expect(currentSidebarLinks().map((link) => link.textContent)).toEqual(['Plugin market'])
-    await user.click(within(sidebar()).getByRole('link', { name: 'Global settings' }))
+    expect(currentSidebarLinks()).toEqual([])
+
+    await user.click(userMenuButton())
+    await user.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: /^Settings/ }))
     expect(router.state.location.pathname).toBe('/settings')
-    expect(scopeSwitcher('test-project')).toBeInTheDocument()
-    expect(within(sidebar()).getByRole('link', { name: 'dev-helper' })).not.toHaveAttribute('aria-current')
+    expect(within(sidebar()).getByRole('link', { name: 'test-project' })).toBeInTheDocument()
   })
 
-  it('a platform Agent address is in the global scope: the sidebar lists the projects and platform Agents and selects it', async () => {
+  it('a platform Agent address selects the platform Agent in the Platform Agents group alongside the Projects tree', async () => {
     const platform = makeAgent({ name: 'Inspector', scope: 'platform', projectId: null })
     server.use(http.get(platformAgentsUrl, () => HttpResponse.json({ agents: [toListItem(platform)] })), ...baseHandlers([platform]))
     renderRoutes(routes, `/platform/agents/${platform.id}/chat`)
     const list = await within(sidebar()).findByRole('list', { name: 'Platform Agents' })
     await waitFor(() => expect(within(list).getByRole('link', { name: 'Inspector' })).toHaveAttribute('aria-current', 'page'))
-    expect(scopeSwitcher('Global')).toBeInTheDocument()
     expect(within(sidebar()).getByRole('list', { name: 'Projects' })).toHaveTextContent('test-project')
     expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull()
     expect(await screen.findByRole('heading', { name: 'Inspector', level: 1 })).toBeInTheDocument()
@@ -151,7 +142,7 @@ describe('sidebar and page structure', () => {
     const agent = makeAgent({ name: 'dev-helper' })
     server.use(http.get(apiUrl(`/agents/${agent.id}/inbox`), () => HttpResponse.json({ messages: [], nextCursor: null })), ...baseHandlers([agent]))
     renderRoutes(routes, `${defaultAgentsPath}/${agent.id}/inbox`)
-    const list = await screen.findByRole('list', { name: 'Agents' })
+    const list = await findProjectAgentsList()
     await waitFor(() => expect(within(list).getByRole('link', { name: /dev-helper/ })).toHaveAttribute('aria-current', 'page'))
     const tabs = await screen.findByRole('navigation', { name: 'dev-helper' })
     expect(within(tabs).getByRole('link', { name: 'Inbox' })).toHaveAttribute('aria-current', 'page')
@@ -184,7 +175,7 @@ describe('sidebar and page structure', () => {
     expect(footer).toHaveTextContent("dev-helper's folder: it works here")
   })
 
-  it('the sidebar “Project folder” opens the folder shared by the project and becomes current', async () => {
+  it('the project folder page opens the folder shared by the project and marks the project row current', async () => {
     const reads: string[] = []
     server.use(
       http.get(apiUrl(`/projects/${defaultProject.id}/context-folder/entries`), ({ request }) => {
@@ -196,7 +187,7 @@ describe('sidebar and page structure', () => {
     renderRoutes(routes, `${project}/folder`)
     expect(await screen.findByRole('heading', { name: 'Project folder', level: 1 })).toBeInTheDocument()
     expect(await screen.findByRole('tree', { name: 'File tree' })).toHaveTextContent('Project folder')
-    expect(currentSidebarLinks().map((link) => link.textContent)).toEqual(['Project folder'])
+    expect(currentSidebarLinks().map((link) => link.textContent)).toEqual(['test-project'])
     // The title stays in PageHeader outside the sheet; the 2-pane explorer sits on the sheet with live counts in the footer strip.
     const sheet = document.querySelector('[data-file-manager]')?.closest<HTMLElement>('[data-sheet]') ?? null
     expect(sheet).not.toBeNull()
@@ -205,31 +196,30 @@ describe('sidebar and page structure', () => {
     expect(reads).toContain('')
   })
 
-  it('shows the empty state when there are no Agents; both the sidebar “+” and the empty-state button open the create dialog', async () => {
+  it('shows the empty state when there are no Agents; both the project “+” and the empty-state button open the create dialog', async () => {
     server.use(...baseHandlers([]))
     const user = userEvent.setup()
     renderRoutes(routes, defaultAgentsPath)
     const empty = await screen.findByRole('region', { name: 'No Agents yet.' })
-    expect(await within(sidebar()).findByText('No Agents yet.')).toBeInTheDocument()
+    expect(await within(sidebar()).findAllByText('No Agents yet.')).not.toHaveLength(0)
     await user.click(within(empty).getByRole('button', { name: 'New Agent' }))
     expect(within(await screen.findByRole('dialog')).getByRole('heading', { name: 'New Agent' })).toBeInTheDocument()
     await user.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    await user.click(within(sidebar()).getByRole('button', { name: 'New Agent' }))
+    await user.click(within(sidebar()).getByRole('button', { name: 'New Agent in test-project' }))
     expect(within(await screen.findByRole('dialog')).getByRole('heading', { name: 'New Agent' })).toBeInTheDocument()
   })
 
-  it.each(['/skills', '/identities', '/plugins', '/settings'])('global subpage %s keeps the five global entries reachable and the Inbox event stream', async path => {
-    window.localStorage.removeItem(SIDEBAR_PLATFORM_OPEN_KEY)
+  it.each(['/skills', '/identities', '/plugins', '/settings'])('global subpage %s keeps all platform/settings destinations reachable in the account menu and keeps the Inbox stream', async (path) => {
     const user = userEvent.setup()
     renderRoutes([{ path: '/', element: <AppLayout />, children: [{ path: path.slice(1), element: <p>Global page content</p> }] }], path)
     await screen.findByText('Global page content')
-    // Platform subpages auto-expand the Platform section; Settings keeps it collapsed until expanded.
-    const toggle = within(sidebar()).getByRole('button', { name: /Platform/ })
-    if (toggle.getAttribute('aria-expanded') === 'false') await user.click(toggle)
-    for (const href of globalEntries) expect(hrefs()).toContain(href)
-    expect(FakeEventSource.instances.some(source => source.url.endsWith('/inbox/events') && source.readyState !== FakeEventSource.CLOSED)).toBe(true)
-    window.localStorage.removeItem(SIDEBAR_PLATFORM_OPEN_KEY)
+    await user.click(userMenuButton())
+    const menu = await screen.findByRole('menu')
+    for (const label of ['Settings', 'Plugin market', 'Skills library', 'Stats', 'External identities']) {
+      expect(within(menu).getByRole('menuitem', { name: new RegExp(label) })).toBeInTheDocument()
+    }
+    expect(FakeEventSource.instances.some((source) => source.url.endsWith('/inbox/events') && source.readyState !== FakeEventSource.CLOSED)).toBe(true)
   })
 
   it('on narrow screens the menu button opens the sidebar as a drawer, which closes by itself once an entry changes the address', async () => {
@@ -244,44 +234,42 @@ describe('sidebar and page structure', () => {
     const drawer = await screen.findByRole('dialog', { name: 'Main navigation' })
     expect(menu).toHaveAttribute('aria-expanded', 'true')
     expect(await within(drawer).findByRole('link', { name: 'dev-helper' })).toHaveAttribute('aria-current', 'page')
-    await user.click(within(drawer).getByRole('link', { name: 'Project settings' }))
-    expect(router.state.location.pathname).toBe(`${project}/settings`)
+    await user.click(within(drawer).getByRole('link', { name: 'test-project' }))
+    expect(router.state.location.pathname).toBe(project)
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Main navigation' })).toBeNull())
     await user.click(screen.getByRole('button', { name: 'Open navigation' }))
     await user.click(within(await screen.findByRole('dialog', { name: 'Main navigation' })).getByRole('button', { name: 'Close navigation' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Main navigation' })).toBeNull())
   })
 
-  it('⌘K opens the command palette, supports searching projects, Agents and pages with keyboard navigation, and closes on Esc', async () => {
+  it('⌘K opens the command palette, supports searching projects, Agents across projects, and pages with keyboard navigation, and closes on Esc', async () => {
     const other = makeProject({ name: 'design-lab' })
     const helper = makeAgent({ name: 'dev-helper' })
-    const writer = makeAgent({ name: 'docs-writer' })
+    const writer = makeAgent({ name: 'docs-writer', projectId: other.id })
     server.use(...overviewHandlers(), ...projectBackend({ projects: [defaultProject, other], agents: [helper, writer] }).handlers)
     const user = userEvent.setup()
     const { router } = renderRoutes(routes, defaultAgentPath(helper.id, 'chat'))
     await within(sidebar()).findByRole('link', { name: 'dev-helper' })
 
-    // Open with ⌘K and filter to an Agent in the current scope
+    // Open with ⌘K and jump directly to an Agent in another project
     await user.keyboard('{Meta>}k{/Meta}')
     const dialog = await screen.findByRole('dialog', { name: 'Command palette' })
     const input = within(dialog).getByRole('combobox')
     expect(input).toHaveFocus()
 
     await user.type(input, 'docs-writer')
-    expect(within(dialog).getByRole('option', { name: /docs-writer/ })).toHaveAttribute('aria-selected', 'true')
+    expect(await within(dialog).findByRole('option', { name: /docs-writer/ })).toHaveAttribute('aria-selected', 'true')
     await user.keyboard('{Enter}')
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Command palette' })).toBeNull())
-    expect(router.state.location.pathname).toBe(defaultAgentPath(writer.id, 'chat'))
+    expect(router.state.location.pathname).toBe(`/p/design-lab/agents/${writer.id}/chat`)
 
-    // Open with Ctrl+K and switch to another project via Enter (updates lastScope)
+    // Open with Ctrl+K and open a project's Home page via Enter
     await user.keyboard('{Control>}k{/Control}')
     const dialog2 = await screen.findByRole('dialog', { name: 'Command palette' })
     const input2 = within(dialog2).getByRole('combobox')
     await user.type(input2, 'design-lab')
     await user.keyboard('{Enter}')
-    await waitFor(() => expect(router.state.location.search).toBe(`?${new URLSearchParams({ project: 'design-lab' })}`))
-    expect(router.state.location.pathname).toBe('/')
-    expect(window.localStorage.getItem('loop-now.lastScope')).toBe(other.id)
+    await waitFor(() => expect(router.state.location.pathname).toBe('/p/design-lab'))
 
     // Open via sidebar shortcut button, navigate pages with ArrowDown/ArrowUp, test empty state, and close with Esc
     await user.click(within(sidebar()).getByRole('button', { name: 'Open command palette' }))
@@ -325,7 +313,7 @@ describe('sidebar and page structure', () => {
     expect(window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY)).toBe('false')
 
     // Skip ⌘B while typing in an input
-    const search = within(sidebar()).getByRole('searchbox', { name: 'Search Agents' })
+    const search = within(sidebar()).getByRole('searchbox', { name: 'Search projects and Agents' })
     await user.click(search)
     expect(search).toHaveFocus()
     await user.keyboard('{Meta>}b{/Meta}')
@@ -344,29 +332,7 @@ describe('sidebar and page structure', () => {
     expect(window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY)).toBe('false')
   })
 
-  it('ScopeSwitcher selects the first matching project on Enter when filtering instead of jumping to Global', async () => {
-    const writing = makeProject({ name: 'Writing team' })
-    server.use(...overviewHandlers(), ...projectBackend({ projects: [defaultProject, makeProject({ name: 'model-access' }), writing] }).handlers)
-    const user = userEvent.setup()
-    const { router } = renderRoutes(routes, defaultAgentsPath)
-    await user.click(await within(sidebar()).findByRole('button', { name: 'Switch scope, current: test-project' }))
-    const filter = await screen.findByRole('searchbox', { name: 'Filter projects by name' })
-
-    // Typing a query with no matching project or Global match does not jump to Global on Enter
-    await user.type(filter, 'zzz-no-match')
-    await user.keyboard('{Enter}')
-    expect(screen.getByRole('listbox', { name: 'Scopes' })).toBeInTheDocument()
-
-    // Filtering to a matching project selects that project on Enter
-    await user.clear(filter)
-    await user.type(filter, 'Writ')
-    await user.keyboard('{Enter}')
-    await waitFor(() => expect(router.state.location.search).toBe(`?${new URLSearchParams({ project: 'Writing team' })}`))
-    expect(router.state.location.pathname).toBe('/')
-    expect(window.localStorage.getItem('loop-now.lastScope')).toBe(writing.id)
-  })
-
-  it('project list rows, nav items, group headings and scope switcher rows stay on one line with truncation and tooltips', async () => {
+  it('project tree rows, nav items, group headings and user menu row stay on one line with truncation and tooltips', async () => {
     const longProject = { ...defaultProject, name: 'very-long-project-name-for-narrow-sidebar-testing' }
     const platform = makeAgent({ name: 'Inspector', scope: 'platform', projectId: null })
     server.use(
@@ -375,33 +341,26 @@ describe('sidebar and page structure', () => {
       http.get(platformAgentsUrl, () => HttpResponse.json({ agents: [toListItem(platform)] })),
       ...baseHandlers([]),
     )
-    const user = userEvent.setup()
     renderRoutes(routes, '/')
 
     const projectsList = await within(sidebar()).findByRole('list', { name: 'Projects' })
-    const projectRow = await within(projectsList).findByRole('link', { name: longProject.name })
-    expect(projectRow).toHaveClass('h-[34px]')
-    expect(projectRow).not.toHaveClass('flex-wrap')
-    const projectLabel = within(projectRow).getByText(longProject.name)
+    const projectLink = await within(projectsList).findByRole('link', { name: longProject.name })
+    expect(projectLink.parentElement).toHaveClass('h-[34px]')
+    expect(projectLink.parentElement).not.toHaveClass('flex-wrap')
+    const projectLabel = within(projectLink).getByText(longProject.name)
     expect(projectLabel).toHaveClass('min-w-0', 'flex-1', 'truncate')
     expect(projectLabel).toHaveAttribute('title', longProject.name)
 
-    const globalEntry = within(sidebar()).getByRole('link', { name: 'External identities' })
-    expect(globalEntry).toHaveClass('h-[34px]')
-    expect(within(globalEntry).getByText('External identities')).toHaveClass('min-w-0', 'flex-1', 'truncate')
-    expect(within(globalEntry).getByText('External identities')).toHaveAttribute('title', 'External identities')
+    const overviewEntry = within(sidebar()).getByRole('link', { name: 'Overview' })
+    expect(overviewEntry).toHaveClass('h-[34px]')
+    expect(within(overviewEntry).getByText('Overview')).toHaveClass('min-w-0', 'flex-1', 'truncate')
 
     const platformHeading = within(sidebar()).getByRole('heading', { name: 'Platform Agents' })
     expect(platformHeading).toHaveClass('min-w-0', 'truncate')
-    expect(within(sidebar()).getByRole('button', { name: 'New Agent' })).toHaveClass('shrink-0')
+    expect(within(sidebar()).getByRole('button', { name: 'New platform Agent' })).toHaveClass('shrink-0')
 
-    const switcher = scopeSwitcher('Global')
-    expect(switcher).toHaveClass('h-9')
-    await user.click(switcher)
-    const option = within(await screen.findByRole('listbox', { name: 'Scopes' })).getByRole('option', { name: new RegExp(longProject.name) })
-    expect(option).toHaveClass('h-[38px]')
-    expect(within(option).getByText(longProject.name)).toHaveClass('truncate')
-    expect(within(option).getByText(longProject.name)).toHaveAttribute('title', longProject.name)
+    const accountButton = userMenuButton()
+    expect(accountButton).toHaveClass('h-[46px]', 'min-w-0')
   })
 })
 
@@ -411,7 +370,7 @@ describe('Agent list', () => {
     const b = makeAgent({ name: 'Test Assistant', model: { provider: 'openai', modelId: 'gpt-x' } })
     server.use(...baseHandlers([a, b]))
     renderRoutes(routes, defaultAgentsPath)
-    const list = await screen.findByRole('list', { name: 'Agents' })
+    const list = await findProjectAgentsList()
     await waitFor(() => expect(within(list).getAllByRole('link').map((link) => link.textContent)).toEqual(['dev-helper', 'Test Assistant']))
   })
 
@@ -420,7 +379,7 @@ describe('Agent list', () => {
   it('the scroll area of the list is a positioning container, so the description in the “needs you” badge does not stretch the whole page', async () => {
     server.use(...baseHandlers([makeAgent({ name: 'dev-helper' })]))
     renderRoutes(routes, defaultAgentsPath)
-    const list = await screen.findByRole('list', { name: 'Agents' })
+    const list = await findProjectAgentsList()
     expect(list.closest('.overflow-y-auto')).toHaveClass('relative')
   })
   it('the address of a deleted Agent says it does not exist and shows the list', async () => {
@@ -428,7 +387,7 @@ describe('Agent list', () => {
     server.use(http.get(apiUrl('/agents/gone'), () => HttpResponse.json(errorBody('not_found'), { status: 404 })), ...baseHandlers([agent]))
     renderRoutes(routes, defaultAgentPath('gone', 'chat'))
     expect(await screen.findByText('This Agent doesn\'t exist or was deleted.')).toBeInTheDocument()
-    expect(await screen.findByRole('list', { name: 'Agents' })).toBeInTheDocument()
+    expect(await findProjectAgentsList()).toBeInTheDocument()
   })
 
   it('shows Replying; after a refresh the label goes away (idle shows no label), and a lost session is no state of its own any more', async () => {
@@ -442,7 +401,7 @@ describe('Agent list', () => {
       ...baseHandlers([a, b]),
     )
     renderRoutes(routes, defaultAgentsPath)
-    const list = await screen.findByRole('list', { name: 'Agents' })
+    const list = await findProjectAgentsList()
     const itemA = await within(list).findByRole('link', { name: /^A/ })
     const itemB = within(list).getByRole('link', { name: /^B/ })
     expect(within(itemA).getByText('Replying')).toBeInTheDocument()
@@ -462,12 +421,8 @@ describe('Agent list', () => {
 
 describe('connection and error display', () => {
   it('when the server is not running, shows the address and Retry, and the sidebar connection status is Unreachable', async () => {
-    // Every endpoint is unreachable: if a default handler (e.g. pending messages)
-    // responded, the notice would disappear and reappear along with it.
     server.use(http.all(apiUrl('/*'), () => HttpResponse.error()))
     renderRoutes(routes, defaultAgentsPath)
-    // A request left over from the previous test case may get its response
-    // later and remount the notice, so look up the notice again each time.
     await waitFor(() => {
       const alert = banner()
       expect(alert).toHaveTextContent('Can\'t reach the server')
@@ -481,9 +436,6 @@ describe('connection and error display', () => {
     const agent = makeAgent({ name: 'dev-helper' })
     let up = true
     let listCalls = 0
-    // While disconnected, every endpoint is unreachable (while connected, requests go on to the handlers below): if
-    // only the list failed, other requests on the page would succeed and make the notice disappear and reappear;
-    // the notice the test holds might then have been replaced, and clicking its retry would send no request.
     server.use(
       http.all(apiUrl('/*'), () => (up ? undefined : HttpResponse.error())),
       http.get(agentsUrl, () => {
@@ -494,7 +446,7 @@ describe('connection and error display', () => {
     )
     const user = userEvent.setup()
     const { client } = renderRoutes(routes, defaultAgentsPath)
-    const list = await screen.findByRole('list', { name: 'Agents' })
+    const list = await findProjectAgentsList()
     await within(list).findByRole('link', { name: /dev-helper/ })
     expect(banner()).toBeNull()
 
@@ -545,8 +497,7 @@ describe('connection and error display', () => {
     )
     const user = userEvent.setup()
     renderRoutes(routes, defaultAgentsPath)
-    // When there is no Agent, the empty state in the main area also has a “New Agent”; here we use the “+” in the sidebar.
-    await user.click(await within(sidebar()).findByRole('button', { name: 'New Agent' }))
+    await user.click(await within(sidebar()).findByRole('button', { name: 'New Agent in test-project' }))
     await user.type(screen.getByLabelText('Display name'), 'A very long name')
     await chooseModel(user, document.body, 'm1', { runtime: 'Pi', provider: 'anthropic' })
     await user.click(screen.getByRole('button', { name: 'Create' }))
@@ -580,10 +531,8 @@ describe('global settings page', () => {
     renderRoutes(routes, '/settings')
     const tabs = await screen.findByRole('navigation', { name: 'Global settings sections' })
     await user.click(within(tabs).getByRole('link', { name: 'Server & Diagnostics' }))
-    // The names in the test data differ from the row labels, so the assertions are scoped to the value that belongs to each label.
     await waitFor(() => expect(screen.getByText('Default organization').nextElementSibling).toHaveTextContent('test-org'))
     expect(screen.getByText('Default project').nextElementSibling).toHaveTextContent('test-project')
-    // The connection status in the sidebar also shows “Database unavailable”, so scope this to the page body.
     const page = screen.getByRole('main')
     expect(await within(page).findByText('Database unavailable')).toBeInTheDocument()
     expect(within(page).getByText('Database: unable to open database file')).toBeInTheDocument()
@@ -592,11 +541,9 @@ describe('global settings page', () => {
     expect(within(gh).getByText('checksum mismatch')).toBeInTheDocument()
     const lark = screen.getByRole('region', { name: 'lark-cli' })
     expect(within(lark).getByRole('note')).toHaveTextContent('system keychain')
-    // Server & Diagnostics is read-only: no editing buttons or text inputs in the main body.
     expect(within(page).queryAllByRole('button')).toEqual([])
     expect(within(page).queryAllByRole('textbox')).toEqual([])
 
-    // Global folder lives under Workspace & Local Mode -> Global Folder and keeps its file editing actions.
     await user.click(within(tabs).getByRole('link', { name: 'Workspace & Local Mode' }))
     const workspaceViews = await within(page).findByRole('radiogroup', { name: 'Workspace & Local Mode view' })
     await user.click(within(workspaceViews).getByRole('radio', { name: 'Global Folder' }))
@@ -638,7 +585,6 @@ describe('global settings page', () => {
     const reload = vi.spyOn(browserPage, 'reload').mockImplementation(() => {})
     const user = userEvent.setup()
     renderRoutes(routes, '/settings')
-    // After the redesign, the interface language is a segmented control (it used to be a dropdown).
     const group = await screen.findByRole('radiogroup', { name: 'Language' })
     expect(within(group).getByRole('radio', { name: 'English' })).toHaveAttribute('aria-checked', 'true')
     expect(group).toHaveAccessibleDescription('Applies to this browser only. The page reloads when you switch.')
