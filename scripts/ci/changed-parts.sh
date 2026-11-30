@@ -8,29 +8,9 @@
 #   scripts/ci/changed-parts.sh all                  everything (push to main)
 #   scripts/ci/changed-parts.sh < paths              the changed paths, one per line (tests, dry runs)
 #
-# A path belongs to these parts (a path may belong to several; the jobs check what is written next to them):
-#
-#   path                                       parts                why
-#   .github/workflows/**, scripts/ci/**        everything           they decide what CI runs
-#   *.go anywhere                              server, importer     go vet/test, check-english and the runtime-id
-#                                                                   guard read every .go file
-#   go.mod, go.sum, cmd/**, internal/**,       server, importer     Go packages and what they embed or read in
-#   auth-helper/**                                                  tests (migrations, testdata, templates); the
-#                                                                   importer tests build on most of internal/server
-#   api/**                                     server, importer,    contract tests and check-english (Go); api:check
-#                                              web                  and contract tests (console)
-#   web/**                                     web
-#   desktop/**                                 web                  the console's check:text checks desktop's
-#                                                                   comments and test strings; nothing else does
-#   plugins/**                                 plugins, web         the console's check:text checks plugins too
-#   mobile/**                                  mobile               self-contained: no shared types or files
-#   scripts/release/**                         none                 their test (pr-notes-test.sh) always runs
-#   *.md, LICENSE, images, docs/**, changes/** none                 documents; nothing in CI reads them except the
-#   (outside the folders above)                                     pull request notes check, which always runs
-#   anything else                              everything           unknown: root build files, deploy/, a quoted
-#                                                                   path (git quotes unusual names), a new folder
-#
-# An empty list of paths, a commit that cannot be found and a failing git diff mean everything.
+# The table of which paths belong to which parts, with the reasons, is in .github/workflows/ci.yml above the changes
+# job; classify below implements it, and scripts/ci/changed-parts-test.sh checks every row. An empty list of paths, a
+# commit that cannot be found and a failing git diff mean everything.
 set -euo pipefail
 
 parts=(server importer web plugins mobile)

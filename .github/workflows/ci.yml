@@ -12,8 +12,71 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Which parts of the repository the change touches, so each job below runs only when something it checks changed
+  # (scripts/ci/changed-parts.sh; its test is scripts/ci/changed-parts-test.sh). The change is:
+  #   - pull request: the merge commit against its base (HEAD^1);
+  #   - merge group: the group's head against main before the group (base_sha), so all its pull requests together;
+  #   - push to main: not decided, everything runs.
+  # A path belongs to every part of each row it matches:
+  #
+  #   path                                        jobs                    why
+  #   .github/workflows/**, scripts/ci/**         all                     they decide what CI runs
+  #   *.go anywhere                               server, importer        go vet, go test, check-english and the
+  #                                                                       runtime-id guard read every .go file
+  #   go.mod, go.sum, cmd/**, internal/**,        server, importer        Go packages and what they embed or their
+  #   auth-helper/**                                                      tests read (migrations, testdata,
+  #                                                                       templates); the importer tests build on
+  #                                                                       most of internal/server
+  #   api/**                                      server, importer, web   contract tests and check-english (Go);
+  #                                                                       api:check and contract tests (console)
+  #   web/**                                      web
+  #   desktop/**                                  web                     web's check:text checks desktop's comments
+  #                                                                       and test strings; no other job checks it
+  #   plugins/**                                  plugins, web            web's check:text checks plugins too
+  #   mobile/**                                   mobile                  self-contained: no shared types or files
+  #   scripts/release/**                          none                    their test (pr-notes-test.sh) always runs
+  #   *.md, LICENSE, images, docs/**, changes/**  none                    documents: no job reads them (docs/ has
+  #   (outside the folders above)                                         its own pages workflow)
+  #   anything else                               all                     not known: root build files, deploy/, a
+  #                                                                       path git quotes, a new folder
+  #
+  # It also decides "all" for an empty diff or a commit it cannot find. A job skipped by its if: reports success, so
+  # the required checks still pass and the merge queue still merges. Each job runs unless this job said false for it:
+  # when this job fails, its outputs are empty and everything runs.
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    outputs:
+      server: ${{ steps.parts.outputs.server }}
+      importer: ${{ steps.parts.outputs.importer }}
+      web: ${{ steps.parts.outputs.web }}
+      plugins: ${{ steps.parts.outputs.plugins }}
+      mobile: ${{ steps.parts.outputs.mobile }}
+    steps:
+      # Two commits deep: on a pull request HEAD is the merge into the base and HEAD^1 the base. A merge group's base
+      # may be further back; the script fetches it.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      # bash with pipefail: if the script fails this job fails, and its empty outputs make every job run.
+      - name: changed parts
+        id: parts
+        shell: bash
+        env:
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+        run: |
+          case "$GITHUB_EVENT_NAME" in
+          pull_request) scripts/ci/changed-parts.sh diff HEAD^1 HEAD ;;
+          merge_group) scripts/ci/changed-parts.sh diff "$GROUP_BASE" HEAD ;;
+          *) scripts/ci/changed-parts.sh all ;;
+          esac | tee -a "$GITHUB_OUTPUT"
+
+  # Always runs: the pull request notes checks and the CI scripts' tests guard every change. The Go steps run only when
+  # the server part changed.
   server:
     name: server (go vet + go test)
+    needs: changes
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       # Two commits deep: on a pull request HEAD is the merge into the base, and the pull request notes check compares it with HEAD^1.
@@ -21,10 +84,12 @@ jobs:
         with:
           fetch-depth: 2
       - uses: actions/setup-go@v5
+        if: needs.changes.outputs.server != 'false'
         with:
           go-version-file: go.mod
           cache: true
       - uses: actions/setup-node@v4
+        if: needs.changes.outputs.server != 'false'
         with:
           node-version: 24.21.0
       # A change records its notes in its pull request description (.github/pull_request_template.md), never in
@@ -36,17 +101,24 @@ jobs:
         run: scripts/release/check-pr-notes.sh HEAD^1 HEAD "$GITHUB_HEAD_REF"
       - name: Release scripts (pull request notes)
         run: scripts/release/pr-notes-test.sh
+      - name: CI scripts (changed parts)
+        run: scripts/ci/changed-parts-test.sh
       - name: go vet
+        if: needs.changes.outputs.server != 'false'
         run: go vet ./cmd/... ./internal/... ./api/...
       # Go comments, string literals (tests included) and the API contracts (api/*.yaml) must be in English (a quoted
       # Chinese original followed by its English is allowed in Go comments; a literal that must stay Chinese is marked
-      # "check-english: zh (reason)"); see scripts/check-english for the exact rule.
+      # "check-english: zh (reason)"); see scripts/check-english for the exact rule. It reads only .go files and
+      # api/*.yaml, all in the server part.
       - name: English comments, strings and API contracts
+        if: needs.changes.outputs.server != 'false'
         run: go run ./scripts/check-english
       - name: go test
+        if: needs.changes.outputs.server != 'false'
         run: go test -count=1 -skip '^TestStress' ./cmd/... ./internal/... ./api/...
       # Stress tests for concurrent writes, read-your-writes, cancellation, killed processes and checkpoints, run three times on their own.
       - name: go test (data layer stress)
+        if: needs.changes.outputs.server != 'false'
         run: go test -count=3 -run '^TestStress' ./internal/server/db/...
 
   # Server on Windows: build, vet and all Go tests (tests that need a local Pi, Unix signals, permission bits or macOS-only features are skipped on Windows or excluded by build tags).
@@ -81,6 +153,8 @@ jobs:
   # Not a required check in branch protection.
   importer:
     name: importer (postgres)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.importer != 'false' }}
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -106,6 +180,8 @@ jobs:
 
   web:
     name: web (typecheck, api:check, lint, test, build)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.web != 'false' }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -129,6 +205,8 @@ jobs:
 
   plugins:
     name: plugins (build, test, validate official)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.plugins != 'false' }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -153,6 +231,8 @@ jobs:
   # Not a required check in branch protection yet.
   mobile:
     name: mobile (typecheck, lint, test)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.mobile != 'false' }}
     runs-on: ubuntu-latest
     defaults:
       run:
