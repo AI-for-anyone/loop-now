@@ -378,7 +378,7 @@ type Event struct {
 	Data map[string]any
 }
 
-// Usage is one usage report from Pi. Provider and Model both empty means an unknown model.
+// Usage is one usage report from a runtime. Provider and Model both empty means an unknown model.
 type Usage struct {
 	Kind          string // assistant / tool / compaction / cache_warm / other
 	Provider      string
@@ -391,6 +391,19 @@ type Usage struct {
 	CacheWrite    int64
 	Reasoning     *int64
 	DurationMs    *int64
+	// Calls is how many model calls the report covers and Context the sum of the context each of them was sent (its
+	// input with cache reads and writes); both nil when the runtime does not say, and the report then stays out of the
+	// averages per model call.
+	Calls   *int64
+	Context *int64
+}
+
+// WithCalls says u covers n model calls and counts all of their input: the sum of their context is its input with
+// cache reads and writes.
+func (u Usage) WithCalls(n int64) Usage {
+	context := u.Input + u.CacheRead + u.CacheWrite
+	u.Calls, u.Context = &n, &context
+	return u
 }
 
 // Observer receives the executor's run records: events, usage and process state changes. A nil runID means the record

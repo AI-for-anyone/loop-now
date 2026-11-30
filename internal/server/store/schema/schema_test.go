@@ -130,7 +130,7 @@ func TestBaselineShape(t *testing.T) {
 }
 
 // latestVersion is the version of the last migration; update it when adding a migration.
-const latestVersion = 20
+const latestVersion = 21
 
 // TestMigrateToBaseline: when importing an old database, first migrate only to the baseline (without the tables added
 // after the baseline), then to the latest.
@@ -968,5 +968,60 @@ func TestPluginsPlatformOnlyMigration(t *testing.T) {
 	rows.Close()
 	if !slices.Equal(codes, []string{"auth_timeout", "auth_unavailable", "auth_unavailable"}) {
 		t.Fatalf("login error codes: %v", codes)
+	}
+}
+
+// TestUsageCallsMigration: migration 21 adds to usage records how many model calls each covers and the sum of their
+// context. Rows written before have neither (their token counts stay as they were); a new row has both or neither, and
+// neither may be negative.
+func TestUsageCallsMigration(t *testing.T) {
+	ctx := context.Background()
+	log := slog.New(slog.DiscardHandler)
+	d, err := db.Open(ctx, db.Options{Dir: t.TempDir(), Logger: log})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	if err := schema.MigrateTo(ctx, d, log, 20); err != nil {
+		t.Fatal(err)
+	}
+	st := store.New(d)
+	defaults, err := st.EnsureDefaults(ctx, "o", "p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent, err := oldAgent(ctx, d, defaults.Project.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := uuid.Must(uuid.NewV7())
+	if _, err := d.Exec(ctx, `INSERT INTO usage_records (id, agent_id, kind, provider, model, input, output, cache_read, cache_write)
+		VALUES ($1, $2, 'assistant', 'claude-code', 'claude-x', 8, 433, 88142, 15196)`, old, agent.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := schema.Migrate(ctx, d, log); err != nil {
+		t.Fatal(err)
+	}
+	var calls, callContext *int64
+	var total int64
+	if err := d.QueryRow(ctx, `SELECT calls, call_context, total FROM usage_records WHERE id = $1`, old).Scan(&calls, &callContext, &total); err != nil ||
+		calls != nil || callContext != nil || total != 8+433+88142+15196 {
+		t.Fatalf("a row from before has no call count and keeps its tokens: %v %v %d %v", calls, callContext, total, err)
+	}
+	insert := func(calls, callContext any) error {
+		_, err := d.Exec(ctx, `INSERT INTO usage_records (id, agent_id, kind, input, calls, call_context) VALUES ($1, $2, 'assistant', 1, $3, $4)`,
+			uuid.Must(uuid.NewV7()), agent.ID, calls, callContext)
+		return err
+	}
+	if err := insert(4, 103346); err != nil {
+		t.Fatal(err)
+	}
+	if err := insert(0, 0); err != nil {
+		t.Fatalf("a record that covers none of the session's calls: %v", err)
+	}
+	for _, c := range [][2]any{{4, nil}, {nil, 10}, {-1, 0}, {1, -1}} {
+		if err := insert(c[0], c[1]); err == nil {
+			t.Fatalf("calls %v with context %v should be refused", c[0], c[1])
+		}
 	}
 }
