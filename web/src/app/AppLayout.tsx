@@ -239,7 +239,7 @@ function AppLayoutShell() {
         >
           <header
             className={cn(
-              'riso-halftone sticky top-0 z-30 flex h-12 shrink-0 items-center gap-2.5 border-b border-sidebar-border bg-sidebar-bg px-3.5 text-sidebar-fg nav:hidden',
+              'sticky top-0 z-30 flex h-12 shrink-0 items-center gap-2.5 border-b border-sidebar-border bg-sidebar-bg px-3.5 text-sidebar-fg nav:hidden',
               desktop && 'window-drag pl-[84px]',
             )}
           >
