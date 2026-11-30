@@ -64,6 +64,7 @@ npm run android:apk
 ```
 
 By default this builds for `arm64-v8a` (Apple Silicon emulators and modern Android phones); pass `ANDROID_ARCHS=armeabi-v7a,arm64-v8a,x86_64` for a multi-ABI APK.
+On the first local build, Gradle automatically downloads the NDK and Android SDK platform/build-tools versions required by Expo SDK 58 (as long as SDK licenses are accepted in `$ANDROID_HOME/licenses`).
 
 The output APK is written to:
 
