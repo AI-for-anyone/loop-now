@@ -12,11 +12,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+	"unicode"
 )
 
 // Host is a host the fake knows.
@@ -53,6 +55,16 @@ type Fake struct {
 	fail    map[string][]failure
 	serial  int
 	revoked []string
+	events  []Event
+	down    bool
+}
+
+// Event is an event a host sent (POST /v1/hosts/{id}/events): the host it was sent for, the body as sent and the
+// status the fake answered.
+type Event struct {
+	HostID string
+	Body   map[string]any
+	Status int
 }
 
 type failure struct {
@@ -264,10 +276,17 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	f.mu.Lock()
 	f.calls = append(f.calls, call)
+	if f.down {
+		f.mu.Unlock()
+		f.recordFailedEvent(call, hostID, r, http.StatusServiceUnavailable)
+		writeError(w, http.StatusServiceUnavailable, "unavailable", "The relay is down (the test said so).")
+		return
+	}
 	if q := f.fail[call]; len(q) > 0 {
 		fl := q[0]
 		f.fail[call] = q[1:]
 		f.mu.Unlock()
+		f.recordFailedEvent(call, hostID, r, fl.status)
 		if fl.retryAfter > 0 {
 			w.Header().Set("Retry-After", fmt.Sprint(fl.retryAfter))
 		}
@@ -302,6 +321,8 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 		f.rename(w, r, account, hostID)
 	case "POST /v1/hosts/{id}/tunnel":
 		f.bringUp(w, r, account, hostID)
+	case "POST /v1/hosts/{id}/events":
+		f.event(w, r, account, hostID)
 	case "DELETE /v1/hosts/{id}":
 		f.mu.Lock()
 		h := f.hosts[hostID]
@@ -413,6 +434,113 @@ func (f *Fake) bringUp(w http.ResponseWriter, r *http.Request, account, hostID s
 	}
 	h.RemotePort = in.RemotePort
 	writeJSON(w, http.StatusOK, map[string]any{"host": f.hostJSON(h), "tunnelToken": TunnelToken(h.TunnelID), "relaySecret": h.RelaySecret})
+}
+
+// eventKinds are the kinds the contract knows.
+var eventKinds = map[string]bool{"approval_requested": true, "question_asked": true, "task_finished": true, "task_blocked": true, "reply_finished": true}
+
+var (
+	eventIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{8,64}$`)
+	// pathPattern is the contract's path: printable ASCII without spaces, backslashes, quotes, angle brackets,
+	// backticks, braces, | or ^, starting with / but not //.
+	pathPattern = regexp.MustCompile(`^/[!#-;=?-\[\]_a-z~]*$`)
+)
+
+// nameOK is the contract's host name rule (also for agentName, projectName and title, with their own lengths).
+func nameOK(v any, maxLen int, required bool) bool {
+	if v == nil {
+		return !required
+	}
+	s, ok := v.(string)
+	if !ok || s != strings.TrimSpace(s) || s == "" || len([]rune(s)) > maxLen {
+		return false
+	}
+	for _, r := range s {
+		if unicode.IsControl(r) || r == 0x2028 || r == 0x2029 || r >= 0x202A && r <= 0x202E || r >= 0x2066 && r <= 0x2069 {
+			return false
+		}
+	}
+	return true
+}
+
+func (f *Fake) event(w http.ResponseWriter, r *http.Request, account, hostID string) {
+	var body map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "The body is not JSON.")
+		return
+	}
+	id, _ := body["eventId"].(string)
+	kind, _ := body["kind"].(string)
+	path, isString := body["path"].(string)
+	switch {
+	case !eventIDPattern.MatchString(id), !eventKinds[kind], !nameOK(body["agentName"], 64, true), !nameOK(body["projectName"], 64, false),
+		!nameOK(body["title"], 120, false), body["path"] != nil && (!isString || len(path) > 512 || !pathPattern.MatchString(path) || strings.HasPrefix(path, "//")):
+		f.mu.Lock()
+		f.events = append(f.events, Event{HostID: hostID, Body: body, Status: http.StatusBadRequest})
+		f.mu.Unlock()
+		writeError(w, http.StatusBadRequest, "invalid_request", "The event breaks the rules.")
+		return
+	}
+	if at, ok := body["createdAt"].(string); ok {
+		if _, err := time.Parse("2006-01-02T15:04:05.000Z", at); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_request", "createdAt is not ISO 8601 in UTC.")
+			return
+		}
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	h := f.hosts[hostID]
+	if h == nil || h.Account != account {
+		f.events = append(f.events, Event{HostID: hostID, Body: body, Status: http.StatusNotFound})
+		writeError(w, http.StatusNotFound, "not_found", "No such host.")
+		return
+	}
+	f.events = append(f.events, Event{HostID: hostID, Body: body, Status: http.StatusAccepted})
+	writeJSON(w, http.StatusAccepted, map[string]any{"accepted": true})
+}
+
+// Release deletes a host, as releasing it from another place would.
+func (f *Fake) Release(hostID string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.hosts, hostID)
+}
+
+// recordFailedEvent keeps the body of an event call the fake refused on purpose.
+func (f *Fake) recordFailedEvent(call, hostID string, r *http.Request, status int) {
+	if call != "POST /v1/hosts/{id}/events" {
+		return
+	}
+	var body map[string]any
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.events = append(f.events, Event{HostID: hostID, Body: body, Status: status})
+}
+
+// Events returns the events the fake accepted, in order.
+func (f *Fake) Events() []Event {
+	var out []Event
+	for _, e := range f.EventCalls() {
+		if e.Status == http.StatusAccepted {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// EventCalls returns every event call, refused ones included, in order.
+func (f *Fake) EventCalls() []Event {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]Event(nil), f.events...)
+}
+
+// SetDown makes every call answer 503 while down, as a relay that fails would.
+func (f *Fake) SetDown(down bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.down = down
 }
 
 func (f *Fake) list(w http.ResponseWriter, account string) {

@@ -19,6 +19,7 @@ import {
   useCancelRelaySignIn,
   useComputer,
   useDevices,
+  useNotificationSettings,
   useRelayAccount,
   useReleaseTunnelAddress,
   useRemoteAccess,
@@ -28,6 +29,7 @@ import {
   useStartRelaySignIn,
   useTunnel,
   useUpdateComputer,
+  useUpdateNotificationSettings,
   useUpdateRemoteAccess,
   useUpdateTunnel,
 } from '@/api/devices'
@@ -618,6 +620,55 @@ function TunnelSection({
   )
 }
 
+function PhoneNotificationsSection({
+  account,
+  settings,
+  loadError,
+}: {
+  account: Schemas['RelayAccount'] | undefined
+  settings: Schemas['NotificationSettings'] | undefined
+  loadError: unknown
+}) {
+  const copy = t.devices.notifications
+  const update = useUpdateNotificationSettings()
+  const switchId = useId()
+  const signedIn = account?.signedIn === true
+
+  return (
+    <SheetSection id="settings-notifications" titleId="settings-notifications-title" index={3} title={copy.title}>
+      <div className="grid gap-4">
+        <p className="text-[14.5px] leading-[1.65] text-ink-700">{copy.intro}</p>
+        <ErrorAlert error={loadError} />
+
+        {settings && (
+          <div className="flex items-center gap-4 border-y border-hairline px-1 py-3">
+            <div className="grid min-w-0 flex-1 gap-0.5 leading-[1.5]">
+              <label htmlFor={switchId} className="cursor-pointer text-[15px] font-semibold">
+                {copy.switchLabel}
+              </label>
+              <p id={`${switchId}-description`} className="text-[13.5px] text-ink-700">
+                {signedIn ? copy.switchDescription : copy.signInFirst}
+              </p>
+            </div>
+            <Switch
+              id={switchId}
+              checked={settings.enabled}
+              disabled={update.isPending}
+              aria-describedby={`${switchId}-description`}
+              onCheckedChange={(enabled) => update.mutate({ enabled })}
+            />
+            <span aria-hidden="true" className="-ml-2 w-6 text-[13px] font-medium text-ink-700">
+              {settings.enabled ? copy.on : copy.off}
+            </span>
+          </div>
+        )}
+
+        <ErrorAlert error={update.error} />
+      </div>
+    </SheetSection>
+  )
+}
+
 function DeviceRow({
   device,
   onRemove,
@@ -771,6 +822,7 @@ export function DevicesSettings() {
   const relayAccount = useRelayAccount(canManage)
   const tunnelQuery = useTunnel(canManage)
   const updateTunnel = useUpdateTunnel()
+  const notificationSettings = useNotificationSettings(canManage)
   const releaseTunnel = useReleaseTunnelAddress()
   const remoteAccess = useRemoteAccess(canManage)
   const updateRemote = useUpdateRemoteAccess()
@@ -923,7 +975,13 @@ export function DevicesSettings() {
         onRequestRelease={() => setReleasingAddress(true)}
       />
 
-      <SheetSection id="settings-devices" titleId="settings-devices-title" index={3} title={t.devices.list.title}>
+      <PhoneNotificationsSection
+        account={account}
+        settings={notificationSettings.data}
+        loadError={notificationSettings.error}
+      />
+
+      <SheetSection id="settings-devices" titleId="settings-devices-title" index={4} title={t.devices.list.title}>
         <div className="grid gap-4">
           <div className="flex flex-wrap items-start gap-x-4 gap-y-2.5">
             <p className="min-w-0 flex-[1_1_280px] text-[14.5px] leading-[1.65] text-ink-700">{t.devices.list.intro}</p>
@@ -958,7 +1016,7 @@ export function DevicesSettings() {
         </div>
       </SheetSection>
 
-      <SheetSection id="settings-remote-access" titleId="settings-remote-access-title" index={4} title={t.devices.remote.title}>
+      <SheetSection id="settings-remote-access" titleId="settings-remote-access-title" index={5} title={t.devices.remote.title}>
         <div className="grid gap-4">
           <p className="text-[14.5px] leading-[1.65] text-ink-700">{t.devices.remote.intro}</p>
           <ErrorAlert error={remoteAccess.error} />

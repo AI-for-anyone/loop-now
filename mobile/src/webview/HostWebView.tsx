@@ -20,9 +20,11 @@ import type {
 } from 'react-native-webview/lib/WebViewTypes'
 import { getAppVersion } from '../config/env'
 import { useI18n, type Messages } from '../i18n'
+import { sanitizeNotificationPath } from '../notifications/routing'
 import type { RelayClient } from '../relay/client'
 import type { RelayApiError, RelayHost } from '../relay/types'
 import {
+  hostConsoleUrl,
   recordPairingConfirmed,
   recoverFromUnauthenticated,
   resolveOpenComputer,
@@ -36,6 +38,11 @@ import {
   WEBVIEW_BRIDGE_SCRIPT,
 } from './bridge'
 
+export interface HostTargetNavigation {
+  path: string
+  seq: number
+}
+
 export interface HostWebViewHandle {
   canGoBack: () => boolean
   goBack: () => boolean
@@ -45,10 +52,11 @@ export interface HostWebViewHandle {
 export interface HostWebViewProps {
   userId: string
   host: RelayHost
-  relay: RelayClient
+  relay: Pick<RelayClient, 'openHost'>
   pairedStore: PairedStore
   relayOrigins: string[]
   deviceName: string
+  targetNavigation?: HostTargetNavigation | null
   onRequestSwitchHost: (hostId: string) => void
   onBackToComputers: () => void
   onHostsChanged: () => void
@@ -90,6 +98,7 @@ export const HostWebView = forwardRef<HostWebViewHandle, HostWebViewProps>(funct
     pairedStore,
     relayOrigins,
     deviceName,
+    targetNavigation,
     onRequestSwitchHost,
     onBackToComputers,
     onHostsChanged,
@@ -109,6 +118,9 @@ export const HostWebView = forwardRef<HostWebViewHandle, HostWebViewProps>(funct
   const latestRelayRef = useRef(relay)
   const latestMessagesRef = useRef(t)
   const latestOnHostsChangedRef = useRef(onHostsChanged)
+  const initialSafePath = targetNavigation ? sanitizeNotificationPath(targetNavigation.path) : '/'
+  const pendingPathRef = useRef<string | null>(initialSafePath !== '/' ? initialSafePath : null)
+  const lastAppliedNavSeqRef = useRef<number>(targetNavigation?.seq ?? 0)
 
   useEffect(() => {
     latestHostRef.current = host
@@ -120,16 +132,24 @@ export const HostWebView = forwardRef<HostWebViewHandle, HostWebViewProps>(funct
   const [phase, setPhase] = useState<LoadPhase>({ kind: 'opening', repairing: false })
   const [webLoading, setWebLoading] = useState(true)
   const [externalError, setExternalError] = useState<string | null>(null)
+  const phaseKindRef = useRef<LoadPhase['kind']>('opening')
   const phaseModeRef = useRef<'direct' | 'pair' | null>(null)
-  const needsAndroidCookieFlushRef = useRef(false)
+  // True from loading a pairing page until the bridge reports its new session as authenticated.
+  // phaseModeRef turns 'direct' earlier, when the pair page routes away from /pair.
+  const pairLoadPendingRef = useRef(false)
 
   const hostLabel = host.name?.trim() || host.hostname
 
   const openFresh = useCallback(
-    async (forceRepair: boolean) => {
+    async (forceRepair: boolean, pathOverride?: string | null) => {
       const currentHost = latestHostRef.current
       const currentRelay = latestRelayRef.current
       const currentT = latestMessagesRef.current
+      const effectivePath = sanitizeNotificationPath(
+        pathOverride !== undefined ? pathOverride : (pendingPathRef.current ?? '/'),
+      )
+      pendingPathRef.current = effectivePath !== '/' ? effectivePath : null
+      phaseKindRef.current = 'opening'
       setPhase({ kind: 'opening', repairing: forceRepair })
       phaseModeRef.current = null
       setWebLoading(true)
@@ -144,12 +164,14 @@ export const HostWebView = forwardRef<HostWebViewHandle, HostWebViewProps>(funct
           relay: currentRelay,
           pairedStore,
           deviceName,
+          initialPath: effectivePath,
           forceRepair,
         })
         if (outcome.ok) {
           loadCounterRef.current += 1
+          phaseKindRef.current = 'ready'
           phaseModeRef.current = outcome.mode
-          needsAndroidCookieFlushRef.current = outcome.mode === 'pair'
+          pairLoadPendingRef.current = outcome.mode === 'pair'
           setPhase({
             kind: 'ready',
             uri: outcome.url,
@@ -158,6 +180,7 @@ export const HostWebView = forwardRef<HostWebViewHandle, HostWebViewProps>(funct
           })
           return
         }
+        phaseKindRef.current = 'error'
         if (outcome.reason === 'offline') {
           setPhase({
             kind: 'error',
@@ -183,6 +206,7 @@ export const HostWebView = forwardRef<HostWebViewHandle, HostWebViewProps>(funct
           detail: currentT.workspace.openErrors.generic,
         })
       } catch {
+        phaseKindRef.current = 'error'
         setPhase({
           kind: 'error',
           title: currentT.workspace.openErrorTitle,
@@ -198,12 +222,37 @@ export const HostWebView = forwardRef<HostWebViewHandle, HostWebViewProps>(funct
     void openFresh(false)
   }, [host.id, host.hostname, openFresh])
 
+  // Apply deep-link navigations from notification taps when this host is already mounted.
+  useEffect(() => {
+    if (!targetNavigation || targetNavigation.seq === lastAppliedNavSeqRef.current) return
+    lastAppliedNavSeqRef.current = targetNavigation.seq
+    const nextPath = sanitizeNotificationPath(targetNavigation.path)
+    pendingPathRef.current = nextPath !== '/' ? nextPath : null
+    if (phaseKindRef.current === 'error') {
+      void openFresh(false, nextPath)
+      return
+    }
+    if (phaseKindRef.current === 'ready' && phaseModeRef.current === 'direct') {
+      // A new document also flushes a just-paired session cookie on Android.
+      pairLoadPendingRef.current = false
+      loadCounterRef.current += 1
+      setWebLoading(true)
+      setPhase({
+        kind: 'ready',
+        uri: hostConsoleUrl(latestHostRef.current.hostname, nextPath),
+        mode: 'direct',
+        loadId: loadCounterRef.current,
+      })
+    }
+  }, [openFresh, targetNavigation])
+
   const triggerRepair = useCallback(async () => {
     if (repairingRef.current) return
     repairingRef.current = true
     const currentHost = latestHostRef.current
     const currentRelay = latestRelayRef.current
     const currentT = latestMessagesRef.current
+    phaseKindRef.current = 'opening'
     setPhase({ kind: 'opening', repairing: true })
     phaseModeRef.current = null
     setWebLoading(true)
@@ -219,8 +268,9 @@ export const HostWebView = forwardRef<HostWebViewHandle, HostWebViewProps>(funct
       retriedRepairRef.current = true
       if (outcome.ok) {
         loadCounterRef.current += 1
+        phaseKindRef.current = 'ready'
         phaseModeRef.current = outcome.mode
-        needsAndroidCookieFlushRef.current = outcome.mode === 'pair'
+        pairLoadPendingRef.current = outcome.mode === 'pair'
         setPhase({
           kind: 'ready',
           uri: outcome.url,
@@ -229,6 +279,7 @@ export const HostWebView = forwardRef<HostWebViewHandle, HostWebViewProps>(funct
         })
         return
       }
+      phaseKindRef.current = 'error'
       if (outcome.reason === 'relay_error') {
         if (outcome.error.code === 'not_found' || outcome.error.code === 'host_offline') {
           latestOnHostsChangedRef.current()
@@ -314,16 +365,41 @@ export const HostWebView = forwardRef<HostWebViewHandle, HostWebViewProps>(funct
     [handleUrlDecision],
   )
 
+  // authenticated: the bridge saw the console's context load. Without it (the pair page routing
+  // away from /pair), only mark the session paired: the deferred path and the Android cookie flush
+  // wait for the bridge, which may report after that navigation change.
   const confirmPairedSession = useCallback(
-    (allowCookieFlush: boolean) => {
+    (authenticated: boolean) => {
       retriedRepairRef.current = false
       phaseModeRef.current = 'direct'
       void recordPairingConfirmed(userId, latestHostRef.current, pairedStore)
+      if (!authenticated) return
+
+      const fromPairPage = pairLoadPendingRef.current
+      pairLoadPendingRef.current = false
+      const deferredPath = pendingPathRef.current
+      pendingPathRef.current = null
+      if (!fromPairPage) return
+
+      if (deferredPath && deferredPath !== '/') {
+        // PairPage lands on "/" after redeeming the code; navigate to the deep-linked path now.
+        // Loading a new document also triggers onPageFinished on Android to flush the cookie.
+        loadCounterRef.current += 1
+        phaseKindRef.current = 'ready'
+        setWebLoading(true)
+        setPhase({
+          kind: 'ready',
+          uri: hostConsoleUrl(latestHostRef.current.hostname, deferredPath),
+          mode: 'direct',
+          loadId: loadCounterRef.current,
+        })
+        return
+      }
+
       // On Android, react-native-webview calls CookieManager.flush() in onPageFinished.
       // PairPage redeems the pairing code via fetch() and routes client-side to "/", so reload once
       // after pairing is authenticated to ensure the HttpOnly device-session cookie is flushed to disk.
-      if (allowCookieFlush && Platform.OS === 'android' && needsAndroidCookieFlushRef.current) {
-        needsAndroidCookieFlushRef.current = false
+      if (Platform.OS === 'android') {
         webViewRef.current?.reload()
       }
     },
@@ -484,6 +560,7 @@ export const HostWebView = forwardRef<HostWebViewHandle, HostWebViewProps>(funct
         }}
         onError={() => {
           setWebLoading(false)
+          phaseKindRef.current = 'error'
           setPhase({
             kind: 'error',
             title: t.workspace.webviewErrorTitle,

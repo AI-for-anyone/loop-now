@@ -35,6 +35,9 @@ type RelayController interface {
 	OpenLink() string
 	// RelaySecret signs the relay's calls to this computer; empty before the relay gave one.
 	RelaySecret() string
+	// NotificationSettings and SetNotificationSettings read and change what this computer tells the account's phones.
+	NotificationSettings() relay.NotificationSettings
+	SetNotificationSettings(s relay.NotificationSettings) (relay.NotificationSettings, error)
 }
 
 func (s *Server) getRelayAccount(w http.ResponseWriter, r *http.Request) {
@@ -137,6 +140,38 @@ func (s *Server) getDevicePairing(w http.ResponseWriter, r *http.Request) {
 	if st.Device != nil {
 		d := deviceJSON(*st.Device)
 		out.Device = &d
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) getNotificationSettings(w http.ResponseWriter, r *http.Request) {
+	if s.Relay == nil {
+		writeJSON(w, http.StatusOK, relay.DefaultNotify)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.Relay.NotificationSettings())
+}
+
+func (s *Server) putNotificationSettings(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if err := readJSON(w, r, jsonLimit, &in); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if in.Enabled == nil {
+		s.fail(w, r, apperr.Invalid("enabled", "Required: true or false."))
+		return
+	}
+	if s.Relay == nil {
+		s.fail(w, r, apperr.Conflict(apperr.CodeRelaySignedOut, "This server cannot keep notification settings: its relay file could not be read."))
+		return
+	}
+	out, err := s.Relay.SetNotificationSettings(relay.NotificationSettings{Enabled: *in.Enabled})
+	if err != nil {
+		s.fail(w, r, err)
+		return
 	}
 	writeJSON(w, http.StatusOK, out)
 }

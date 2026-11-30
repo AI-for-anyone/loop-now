@@ -159,3 +159,14 @@ func (m *Manager) OpenLink() string {
 
 // RelaySecret is the secret the relay signs its calls to this computer with; empty before it gave one.
 func (m *Manager) RelaySecret() string { return m.Account.RelaySecret() }
+
+// NotificationSettings reads what this computer tells the account's phones.
+func (m *Manager) NotificationSettings() relay.NotificationSettings { return m.Account.Notify() }
+
+// SetNotificationSettings saves what this computer tells the account's phones.
+func (m *Manager) SetNotificationSettings(s relay.NotificationSettings) (relay.NotificationSettings, error) {
+	if err := m.Account.SetNotify(s); err != nil {
+		return relay.NotificationSettings{}, err
+	}
+	return m.Account.Notify(), nil
+}

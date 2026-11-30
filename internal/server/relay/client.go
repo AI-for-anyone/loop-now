@@ -312,3 +312,42 @@ func errorText(err error) string {
 	}
 	return err.Error()
 }
+
+// HostEvent is something the account's phones hear about (POST /v1/hosts/{id}/events): who needs the person and where,
+// never what they said.
+type HostEvent struct {
+	// EventID names the event; a retry sends the same one, so the relay sends it once.
+	EventID string
+	Kind    string
+	// AgentName is the Agent the event is about (the host name rules, at most MaxNameLength characters); ProjectName its
+	// project, nil for an Agent outside a project.
+	AgentName   string
+	ProjectName *string
+	// Title is a short label of the thing (at most MaxEventTitle characters): the task's title, the kind of action
+	// waiting for approval; nil for none. Never conversation text, a command, tool output or file contents.
+	Title *string
+	// Path is the console route that opens the place, percent-encoded ASCII, such as /p/loop-now/agents/{id}/chat.
+	Path      string
+	CreatedAt time.Time
+}
+
+// MarshalJSON writes createdAt as the contract's example does: UTC with milliseconds.
+func (e HostEvent) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		EventID     string  `json:"eventId"`
+		Kind        string  `json:"kind"`
+		AgentName   string  `json:"agentName"`
+		ProjectName *string `json:"projectName"`
+		Title       *string `json:"title"`
+		Path        string  `json:"path"`
+		CreatedAt   string  `json:"createdAt"`
+	}{e.EventID, e.Kind, e.AgentName, e.ProjectName, e.Title, e.Path, e.CreatedAt.UTC().Format("2006-01-02T15:04:05.000Z")})
+}
+
+// MaxEventTitle is the longest event title, in characters.
+const MaxEventTitle = 120
+
+// SendEvent sends an event for the account's phones to the relay (POST /v1/hosts/{id}/events → 202).
+func (c *Client) SendEvent(ctx context.Context, credential, hostID string, ev HostEvent) error {
+	return c.do(ctx, http.MethodPost, "/v1/hosts/"+url.PathEscape(hostID)+"/events", credential, ev, nil)
+}

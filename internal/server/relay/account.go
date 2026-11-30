@@ -58,6 +58,8 @@ type File struct {
 	TunnelEnabled bool `json:"tunnelEnabled"`
 	// Name is the name the person gave this computer; empty means the default (HostName).
 	Name string `json:"name,omitempty"`
+	// Notify is the person's switch "Notify my phones"; nil means DefaultNotify.
+	Notify *NotificationSettings `json:"notify,omitempty"`
 }
 
 // Status mirrors the RelayAccount schema.
@@ -145,7 +147,7 @@ func (a *Account) Load() error {
 	if a.file.RelayURL != "" && a.file.RelayURL != a.Client.BaseURL {
 		// Never send a credential to a relay that did not issue it, nor bring up a host it does not know.
 		a.log().Info("the relay file belongs to another relay; signed out of it here", "fileRelay", a.file.RelayURL, "relay", a.Client.BaseURL)
-		a.file = File{ClientID: a.file.ClientID}
+		a.file = File{ClientID: a.file.ClientID, Notify: a.file.Notify}
 	}
 	if a.file.ClientID == "" {
 		a.file.ClientID = uuid.NewString()
@@ -667,4 +669,25 @@ func ComputerName() string {
 	}
 	computerName.name, computerName.at = name, time.Now()
 	return name
+}
+
+// EnsureHost returns this computer's host id at the relay, registering it first (POST /v1/hosts, found again by its
+// clientId) when it has none; the host and its relay secret are kept. credential is the one to register with.
+func (a *Account) EnsureHost(ctx context.Context, credential string) (string, error) {
+	if id, _ := a.Host(); id != "" {
+		return id, nil
+	}
+	reg, err := a.Client.Register(ctx, credential, a.ClientID(), a.Name())
+	if err != nil {
+		return "", err
+	}
+	h := reg.Host
+	if err := a.SetHost(h.ID, h.Hostname); err != nil {
+		return "", fmt.Errorf("could not keep the address in the data folder: %w", err)
+	}
+	if err := a.SetRelaySecret(reg.RelaySecret); err != nil {
+		return "", fmt.Errorf("could not keep the relay secret in the data folder: %w", err)
+	}
+	a.log().Info("registered this computer at the relay", "hostId", h.ID, "hostname", h.Hostname)
+	return h.ID, nil
 }

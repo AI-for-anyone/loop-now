@@ -12,7 +12,11 @@ import type { RelayClient } from '../relay/client'
 import type { RelayHost } from '../relay/types'
 import type { PairedStore } from '../session/pairedStore'
 import { useTheme } from '../theme/useTheme'
-import { HostWebView, type HostWebViewHandle } from './HostWebView'
+import {
+  HostWebView,
+  type HostTargetNavigation,
+  type HostWebViewHandle,
+} from './HostWebView'
 
 export interface HostWorkspaceHandle {
   handleHardwareBack: () => boolean
@@ -24,7 +28,8 @@ export interface HostWorkspaceProps {
   hosts: RelayHost[]
   openedHosts: RelayHost[]
   activeHostId: string | null
-  relay: RelayClient
+  hostNavigations?: Readonly<Record<string, HostTargetNavigation>>
+  relay: Pick<RelayClient, 'openHost'>
   pairedStore: PairedStore
   relayOrigins: string[]
   deviceName: string
@@ -43,6 +48,7 @@ export const HostWorkspace = forwardRef<HostWorkspaceHandle, HostWorkspaceProps>
       hosts,
       openedHosts,
       activeHostId,
+      hostNavigations,
       relay,
       pairedStore,
       relayOrigins,
@@ -217,6 +223,7 @@ export const HostWorkspace = forwardRef<HostWorkspaceHandle, HostWorkspaceProps>
                     pairedStore={pairedStore}
                     relayOrigins={relayOrigins}
                     deviceName={deviceName}
+                    targetNavigation={hostNavigations?.[host.id] ?? null}
                     onRequestSwitchHost={onSelectHostById}
                     onBackToComputers={onBackToComputers}
                     onHostsChanged={onRefreshHosts}

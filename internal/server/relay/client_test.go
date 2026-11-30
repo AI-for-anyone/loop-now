@@ -145,3 +145,52 @@ func TestOpenURLOfTheDefaultRelayIsOnLoopNowApp(t *testing.T) {
 		t.Fatalf("open link = %q", got)
 	}
 }
+
+func TestSendEventToTheHostsAccount(t *testing.T) {
+	fake, c, cred := signedInClient(t)
+	ctx := context.Background()
+	reg, err := c.Register(ctx, cred, "client-0123456789abcdef", "Studio Mac")
+	if err != nil {
+		t.Fatal(err)
+	}
+	project, title := "loop-now", "Run a command"
+	at := time.Date(2026, 11, 30, 12, 0, 0, 123456789, time.UTC)
+	ev := relay.HostEvent{EventID: "01a22c47-0000-7000-8000-000000000001", Kind: relay.KindApprovalRequested, AgentName: "server",
+		ProjectName: &project, Title: &title, Path: "/p/loop-now/agents/01a22c47-0000-7000-8000-000000000002/chat", CreatedAt: at}
+	if err := c.SendEvent(ctx, cred, reg.Host.ID, ev); err != nil {
+		t.Fatal(err)
+	}
+	got := fake.Events()
+	if len(got) != 1 || got[0].HostID != reg.Host.ID {
+		t.Fatalf("events: %+v", got)
+	}
+	want := map[string]any{"eventId": ev.EventID, "kind": "approval_requested", "agentName": "server", "projectName": "loop-now",
+		"title": "Run a command", "path": ev.Path, "createdAt": "2026-11-30T12:00:00.123Z"}
+	for k, v := range want {
+		if got[0].Body[k] != v {
+			t.Errorf("%s = %#v, want %#v", k, got[0].Body[k], v)
+		}
+	}
+	// A platform Agent has no project, and an event may have no title: null, not left out.
+	ev.ProjectName, ev.Title = nil, nil
+	if err := c.SendEvent(ctx, cred, reg.Host.ID, ev); err != nil {
+		t.Fatal(err)
+	}
+	body := fake.Events()[1].Body
+	for _, k := range []string{"projectName", "title"} {
+		if v, ok := body[k]; !ok || v != nil {
+			t.Fatalf("%s = %#v (present %v)", k, v, ok)
+		}
+	}
+	// The relay's limit: 429 with Retry-After.
+	fake.FailRetryAfter("POST /v1/hosts/{id}/events", http.StatusTooManyRequests, "rate_limited", 42)
+	var re *relay.Error
+	if err := c.SendEvent(ctx, cred, reg.Host.ID, ev); !errors.As(err, &re) || re.Status != 429 || re.RetryAfter != 42*time.Second {
+		t.Fatalf("rate limited: %v", err)
+	}
+	// Another account's host is not found.
+	other := fake.AddHost("acct-2", "client-other-0123456789")
+	if err := c.SendEvent(ctx, cred, other.ID, ev); relay.Code(err) != relay.CodeNotFound {
+		t.Fatalf("another account's host: %v", err)
+	}
+}

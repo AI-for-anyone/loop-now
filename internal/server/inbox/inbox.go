@@ -53,6 +53,9 @@ type Service struct {
 	Conv  Deliverer
 	O     Options
 	Log   *slog.Logger
+	// Created is called with each new message after its transaction committed (when its Inbox event is appended); it
+	// must return at once. Nil calls nothing.
+	Created func(m store.InboxMessage)
 }
 
 // Party returns the party that corresponds to the principal.
@@ -701,6 +704,9 @@ func (s *Service) emitCreated(ctx context.Context, m store.InboxMessage) {
 	s.append(ctx, apitypes.EventInboxCreated, func(unread int) any {
 		return apitypes.SseInboxMessageCreated{Message: apitypes.FromInboxSummary(m), UnreadTotal: unread}
 	})
+	if s.Created != nil {
+		s.Created(m)
+	}
 }
 
 func (s *Service) emitRead(ctx context.Context, m store.InboxMessage) {

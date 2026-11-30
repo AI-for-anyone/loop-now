@@ -216,6 +216,8 @@ func (s *Server) Routes() []Route {
 		{"GET", "/relay/hosts", "listRelayHosts", ConsoleOnly, s.listRelayHosts},
 		{"GET", "/relay/open-link", "getRelayOpenLink", Pairing, s.getRelayOpenLink},
 		{"POST", "/relay/pairing-codes", "createRelayPairingCode", Relay, s.createRelayPairingCode},
+		{"GET", "/notification-settings", "getNotificationSettings", ConsoleOnly, s.getNotificationSettings},
+		{"PUT", "/notification-settings", "putNotificationSettings", ConsoleOnly, s.putNotificationSettings},
 		{"POST", "/device-sessions", "createDeviceSession", Pairing, s.createDeviceSession},
 		{"GET", "/devices", "listDevices", LocalOnly, s.listDevices},
 		{"PATCH", "/devices/{deviceId}", "updateDevice", LocalOnly, s.updateDevice},

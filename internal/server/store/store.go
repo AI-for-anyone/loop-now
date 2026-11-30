@@ -12,6 +12,7 @@ import (
 
 	"loop-now/internal/server/db"
 	"loop-now/internal/server/store/schema"
+	"loop-now/internal/server/taskmodel"
 )
 
 // Store holds the connection pool.
@@ -22,6 +23,9 @@ type Store struct {
 	// TaskCommitted wakes the event stream relay after a task transaction commits; configured at startup and not
 	// changed while running.
 	TaskCommitted func()
+	// TaskStatusChanged is called after a task transaction that changed the task's status commits, with the task
+	// before and after; configured at startup and not changed while running. It must return at once.
+	TaskStatusChanged func(before, after taskmodel.Record)
 	// VerificationInvalidated runs only after a credential/project mutation commits.
 	VerificationInvalidated func(uuid.UUID, *uuid.UUID)
 	// Import hooks are configured only by an App that assembled schema017 import.

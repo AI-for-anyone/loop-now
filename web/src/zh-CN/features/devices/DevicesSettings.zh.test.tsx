@@ -38,6 +38,11 @@ describe('Phones and other devices settings in Chinese UI', () => {
           cloudflared: { path: '/opt/homebrew/bin/cloudflared', version: '2026.11.2', source: 'path' },
         }),
       ),
+      http.get(apiUrl('/notification-settings'), () => HttpResponse.json({ enabled: true })),
+      http.put(apiUrl('/notification-settings'), async ({ request }) => {
+        const body = (await request.json()) as { enabled: boolean }
+        return HttpResponse.json({ enabled: body.enabled })
+      }),
       http.get(apiUrl('/remote-access'), () =>
         HttpResponse.json({ enabled: true, port: null, state: 'listening', url: 'http://127.0.0.1:53124', error: null }),
       ),
@@ -86,6 +91,13 @@ describe('Phones and other devices settings in Chinese UI', () => {
     expect(screen.getByText('已在线')).toBeInTheDocument()
     expect(screen.getByText('https://k3v9q2x7m4tb.loop-now.app')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '释放地址' })).toBeInTheDocument()
+    const notifySection = await screen.findByRole('region', { name: '通知我的手机' })
+    const notifyToggle = within(notifySection).getByRole('switch', { name: '通知我的手机' })
+    expect(notifyToggle).toHaveAttribute('aria-checked', 'true')
+    expect(within(notifySection).getByText(/Google/)).toBeInTheDocument()
+    expect(within(notifySection).getByText(/手机 App/)).toBeInTheDocument()
+    await user.click(notifyToggle)
+    await waitFor(() => expect(notifyToggle).toHaveAttribute('aria-checked', 'false'))
     expect(await screen.findByText('iPhone · Safari')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '移除 iPhone · Safari' })).toBeInTheDocument()
 

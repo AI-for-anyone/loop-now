@@ -80,4 +80,41 @@ describe('ComputersScreen', () => {
     expect(getByTestId('computers-empty-state')).toBeTruthy()
     expect(getByText('No computers yet')).toBeTruthy()
   })
+
+  it('shows one-line notification permission prompt and route notice when provided', async () => {
+    const onAllow = jest.fn()
+    const onDismissPrompt = jest.fn()
+    const onDismissNotice = jest.fn()
+
+    const { getByTestId, getByText } = await render(
+      <ComputersScreen
+        hosts={[ONLINE_HOST]}
+        loading={false}
+        refreshing={false}
+        errorMessage={null}
+        accountLabel="alex@example.com"
+        signingOut={false}
+        showNotificationPrompt
+        notificationNotice="That computer is no longer on this account."
+        onRefresh={jest.fn()}
+        onOpenHost={jest.fn()}
+        onOpenSettings={jest.fn()}
+        onSignOut={jest.fn()}
+        onAllowNotifications={onAllow}
+        onDismissNotificationPrompt={onDismissPrompt}
+        onDismissNotificationNotice={onDismissNotice}
+      />,
+    )
+
+    expect(getByTestId('notification-permission-prompt')).toBeTruthy()
+    expect(getByText(/when an Agent needs approval/i)).toBeTruthy()
+    await fireEvent.press(getByTestId('notification-prompt-allow'))
+    expect(onAllow).toHaveBeenCalledTimes(1)
+    await fireEvent.press(getByTestId('notification-prompt-dismiss'))
+    expect(onDismissPrompt).toHaveBeenCalledTimes(1)
+
+    expect(getByTestId('notification-route-notice')).toBeTruthy()
+    await fireEvent.press(getByTestId('notification-route-notice-dismiss'))
+    expect(onDismissNotice).toHaveBeenCalledTimes(1)
+  })
 })
