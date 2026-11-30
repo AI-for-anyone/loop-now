@@ -1,9 +1,13 @@
 import { DEFAULT_RELAY_URL, normalizeOrigin } from '../config/env'
 import { sanitizeDeviceSegment } from './deviceName'
 import {
+  isPushEventKind,
   RelayApiError,
   toRelayErrorCode,
   type OpenHostResponse,
+  type PushEventKind,
+  type RegisteredPushToken,
+  type RegisterPushTokenRequest,
   type RelayHost,
 } from './types'
 
@@ -21,10 +25,21 @@ export interface OpenHostOptions {
   signal?: AbortSignal
 }
 
+export interface UnregisterPushTokenOptions {
+  skipCache?: boolean
+  suppressUnauthorizedCallback?: boolean
+  signal?: AbortSignal
+}
+
 export interface RelayClient {
   readonly baseUrl: string
   listHosts(signal?: AbortSignal): Promise<RelayHost[]>
   openHost(hostId: string, options?: OpenHostOptions): Promise<OpenHostResponse>
+  registerPushToken(
+    request: RegisterPushTokenRequest,
+    signal?: AbortSignal,
+  ): Promise<RegisteredPushToken>
+  unregisterPushToken(token: string, options?: UnregisterPushTokenOptions): Promise<void>
 }
 
 interface RawRelayErrorEnvelope {
@@ -102,14 +117,53 @@ function toRelayApiError(status: number, body: unknown): RelayApiError {
   return new RelayApiError({ status, code, serverMessage, hostStatus })
 }
 
+const APP_VERSION_RE = /^[A-Za-z0-9.+_-]{1,32}$/
+const LOCALE_RE = /^[A-Za-z0-9_-]{1,35}$/
+
+function parseRegisteredPushToken(raw: unknown): RegisteredPushToken | null {
+  if (!raw || typeof raw !== 'object') return null
+  const record = raw as Record<string, unknown>
+  if (
+    (record.platform !== 'android' && record.platform !== 'ios') ||
+    typeof record.locale !== 'string' ||
+    !Array.isArray(record.kinds) ||
+    typeof record.createdAt !== 'string' ||
+    typeof record.updatedAt !== 'string'
+  ) {
+    return null
+  }
+  const kinds = record.kinds.filter((item): item is PushEventKind => isPushEventKind(item))
+  return {
+    platform: record.platform,
+    deviceName: typeof record.deviceName === 'string' ? record.deviceName : null,
+    appVersion: typeof record.appVersion === 'string' ? record.appVersion : null,
+    locale: record.locale,
+    kinds,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+  }
+}
+
 export function createRelayClient(options: RelayClientOptions): RelayClient {
   const baseUrl = normalizeOrigin(options.baseUrl, DEFAULT_RELAY_URL)
   const fetchFn = options.fetchImpl ?? globalThis.fetch
 
   async function requestJson(
     path: string,
-    init: { method: 'GET' | 'POST'; body?: string; signal?: AbortSignal },
+    init: {
+      method: 'GET' | 'POST' | 'DELETE'
+      body?: string
+      signal?: AbortSignal
+      initialSkipCache?: boolean
+      suppressUnauthorizedCallback?: boolean
+    },
   ): Promise<unknown> {
+    const notifyUnauthorized = () => {
+      if (!init.suppressUnauthorizedCallback) {
+        options.onUnauthorized?.()
+      }
+    }
+
     const attempt = async (skipCache: boolean): Promise<Response> => {
       const token = await options.getToken({ skipCache })
       if (!token) {
@@ -135,29 +189,35 @@ export function createRelayClient(options: RelayClientOptions): RelayClient {
       }
     }
 
+    const firstSkipCache = init.initialSkipCache === true
     let response: Response
     try {
-      response = await attempt(false)
+      response = await attempt(firstSkipCache)
     } catch (error) {
       if (error instanceof RelayApiError && error.status === 401) {
-        options.onUnauthorized?.()
+        notifyUnauthorized()
       }
       throw error
     }
 
     if (response.status === 401) {
+      if (firstSkipCache) {
+        const errorBody = await parseJsonSafe(response)
+        notifyUnauthorized()
+        throw toRelayApiError(401, errorBody)
+      }
       // Contract: on 401 unauthorized, fetch a fresh Clerk session token and retry once.
       try {
         response = await attempt(true)
       } catch (error) {
         if (error instanceof RelayApiError && error.status === 401) {
-          options.onUnauthorized?.()
+          notifyUnauthorized()
         }
         throw error
       }
       if (response.status === 401) {
         const errorBody = await parseJsonSafe(response)
-        options.onUnauthorized?.()
+        notifyUnauthorized()
         throw toRelayApiError(401, errorBody)
       }
     }
@@ -196,6 +256,61 @@ export function createRelayClient(options: RelayClientOptions): RelayClient {
         throw new RelayApiError({ status: 502, code: 'unknown', serverMessage: 'Missing redirectTo in open response.' })
       }
       return { redirectTo }
+    },
+
+    async registerPushToken(
+      request: RegisterPushTokenRequest,
+      signal?: AbortSignal,
+    ): Promise<RegisteredPushToken> {
+      const payload: Record<string, unknown> = {
+        platform: request.platform,
+        token: request.token.trim(),
+      }
+      const cleanedName = sanitizeDeviceSegment(request.deviceName)
+      if (cleanedName) {
+        payload.deviceName = Array.from(cleanedName).slice(0, 64).join('')
+      }
+      const trimmedVersion = (request.appVersion ?? '').trim()
+      if (trimmedVersion && APP_VERSION_RE.test(trimmedVersion)) {
+        payload.appVersion = trimmedVersion
+      }
+      const trimmedLocale = (request.locale ?? '').trim()
+      if (trimmedLocale && LOCALE_RE.test(trimmedLocale)) {
+        payload.locale = trimmedLocale
+      }
+      if (request.kinds !== undefined && request.kinds !== null) {
+        payload.kinds = [...new Set(request.kinds)]
+      }
+
+      const data = await requestJson('/v1/app/push-tokens', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+        signal,
+      })
+      const pushToken =
+        data && typeof data === 'object'
+          ? parseRegisteredPushToken((data as { pushToken?: unknown }).pushToken)
+          : null
+      if (!pushToken) {
+        throw new RelayApiError({
+          status: 502,
+          code: 'unknown',
+          serverMessage: 'Unexpected push token registration response.',
+        })
+      }
+      return pushToken
+    },
+
+    async unregisterPushToken(token: string, unregisterOptions?: UnregisterPushTokenOptions): Promise<void> {
+      const trimmed = token.trim()
+      if (!trimmed) return
+      await requestJson('/v1/app/push-tokens', {
+        method: 'DELETE',
+        body: JSON.stringify({ token: trimmed }),
+        signal: unregisterOptions?.signal,
+        initialSkipCache: unregisterOptions?.skipCache,
+        suppressUnauthorizedCallback: unregisterOptions?.suppressUnauthorizedCallback,
+      })
     },
   }
 }

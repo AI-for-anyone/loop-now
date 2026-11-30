@@ -40,7 +40,7 @@ export interface HostWebViewHandle {
 export interface HostWebViewProps {
   userId: string
   host: RelayHost
-  relay: RelayClient
+  relay: Pick<RelayClient, 'openHost'>
   pairedStore: PairedStore
   relayOrigins: string[]
   deviceName: string

@@ -24,7 +24,7 @@ export interface HostWorkspaceProps {
   hosts: RelayHost[]
   openedHosts: RelayHost[]
   activeHostId: string | null
-  relay: RelayClient
+  relay: Pick<RelayClient, 'openHost'>
   pairedStore: PairedStore
   relayOrigins: string[]
   deviceName: string

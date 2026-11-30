@@ -63,9 +63,7 @@ describe('HostWorkspace', () => {
     const pairedStore = createPairedStore(createMemoryStorage())
     await pairedStore.markPaired('user_1', HOST_A.id, HOST_A.hostname)
 
-    const relay: RelayClient = {
-      baseUrl: 'https://relay.loop-now.app',
-      listHosts: jest.fn(async () => [HOST_A, HOST_B]),
+    const relay: Pick<RelayClient, 'openHost'> = {
       openHost: jest.fn(async () => ({
         redirectTo: 'https://studio.loop-now.app/pair#fresh-code',
       })),
@@ -146,9 +144,7 @@ describe('HostWorkspace', () => {
     Object.defineProperty(Platform, 'OS', { value: 'android', configurable: true })
     try {
       const pairedStore = createPairedStore(createMemoryStorage())
-      const relay: RelayClient = {
-        baseUrl: 'https://relay.loop-now.app',
-        listHosts: jest.fn(async () => [HOST_A]),
+      const relay: Pick<RelayClient, 'openHost'> = {
         openHost: jest.fn(async () => ({
           redirectTo: 'https://studio.loop-now.app/pair#one-time',
         })),
@@ -212,9 +208,7 @@ describe('HostWorkspace', () => {
     const pairedStore = createPairedStore(createMemoryStorage())
     await pairedStore.markPaired('user_1', HOST_A.id, HOST_A.hostname)
 
-    const relay: RelayClient = {
-      baseUrl: 'https://relay.loop-now.app',
-      listHosts: jest.fn(async () => [HOST_A]),
+    const relay: Pick<RelayClient, 'openHost'> = {
       openHost: jest.fn(),
     }
 
