@@ -13,6 +13,7 @@ import { AgentInboxTab } from '@/features/inbox/AgentInboxTab'
 import { InboxRedirect } from '@/features/console-inbox/InboxRedirect'
 import { IdentitiesPage } from '@/features/identities/IdentitiesPage'
 import { OverviewPage } from '@/features/overview/OverviewPage'
+import { ProjectHomePage } from '@/features/projects/ProjectHomePage'
 import { ProjectSettingsPage } from '@/features/projects/ProjectSettingsPage'
 import {
   AgentIndexRedirect,
@@ -67,7 +68,7 @@ export const routes: RouteObject[] = [
       {
         path: 'p/:projectName',
         element: <ProjectScopeRoute />,
-        children: [{ index: true, element: <ScopeIndexRedirect /> }, agentsRoute(), { path: 'folder', element: <ProjectFolderPage /> }, { path: 'plugins', element: <ProjectPluginsPage /> }, { path: 'settings/:tab?', element: <ProjectSettingsPage /> }, { path: 'tasks', element: <TasksPage /> }, { path: 'tasks/:taskId', element: <TaskDetail /> }],
+        children: [{ index: true, element: <ProjectHomePage /> }, agentsRoute(), { path: 'folder', element: <ProjectFolderPage /> }, { path: 'plugins', element: <ProjectPluginsPage /> }, { path: 'settings/:tab?', element: <ProjectSettingsPage /> }, { path: 'tasks', element: <TasksPage /> }, { path: 'tasks/:taskId', element: <TaskDetail /> }],
       },
       {
         path: 'platform',

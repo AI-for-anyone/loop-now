@@ -1,8 +1,9 @@
 import { useCallback, useState } from 'react'
-import { Link, NavLink, Navigate, Outlet, useLocation, useParams } from 'react-router'
+import { Link, Navigate, Outlet, useLocation, useParams } from 'react-router'
 import { ArrowLeftIcon, EllipsisIcon } from 'lucide-react'
 import { Popover as PopoverPrimitive } from 'radix-ui'
 import { ErrorAlert } from '@/components/ErrorAlert'
+import { HeaderTabs } from '@/components/HeaderTabs'
 import { ManagerBadge } from '@/components/ManagerBadge'
 import { SidebarExpandButton } from '@/components/PageHeader'
 import { RuntimeMark } from '@/components/RuntimeBadge'
@@ -44,15 +45,6 @@ function StatusDot({ state }: { state: AgentStickerState }) {
     </span>
   )
 }
-
-// Compact segmented view switcher tabs in the header bar.
-const tabClass = ({ isActive }: { isActive: boolean }) =>
-  cn(
-    'inline-flex h-7 shrink-0 items-center rounded-ticket px-2.5 text-[13.5px] leading-none whitespace-nowrap no-underline transition-colors outline-none focus-visible:shadow-focus',
-    isActive
-      ? 'bg-surface-elevated font-semibold text-ink shadow-surface'
-      : 'font-medium text-ink-500 hover:text-ink',
-  )
 
 // The "..." menu on the right of the header bar: holds the Inbox address (kept visible with its copy button), the runtime and
 // model in words, and the link back to the project (or Global for a platform Agent).
@@ -174,16 +166,17 @@ function AgentDetailView({
           {agent.isManager && <ManagerBadge size="sm" className="shrink-0" />}
           <StatusDot state={statusState} />
         </div>
-        <nav
+        <HeaderTabs
           aria-label={agent.name}
-          data-agent-tabs
-          className="window-no-drag col-span-2 row-start-2 flex items-center gap-0.5 max-nav:overflow-x-auto max-nav:no-scrollbar nav:inline-flex nav:h-8 nav:shrink-0 nav:rounded-input nav:border nav:border-hairline nav:bg-surface-subtle nav:p-0.5"
-        >
-          <NavLink to={agentPath(scope, agent.id, 'chat')} className={tabClass}>{t.agents.tabs.chat}</NavLink>
-          <NavLink to={agentPath(scope, agent.id, 'config')} className={tabClass}>{t.agents.tabs.config}</NavLink>
-          <NavLink to={agentPath(scope, agent.id, 'folder')} className={tabClass}>{t.agents.tabs.folder}</NavLink>
-          <NavLink to={agentPath(scope, agent.id, 'inbox')} className={tabClass}>{t.agents.tabs.inbox}</NavLink>
-        </nav>
+          data-agent-tabs=""
+          className="col-span-2 row-start-2 flex nav:inline-flex"
+          items={[
+            { key: 'chat', label: t.agents.tabs.chat, to: agentPath(scope, agent.id, 'chat') },
+            { key: 'config', label: t.agents.tabs.config, to: agentPath(scope, agent.id, 'config') },
+            { key: 'folder', label: t.agents.tabs.folder, to: agentPath(scope, agent.id, 'folder') },
+            { key: 'inbox', label: t.agents.tabs.inbox, to: agentPath(scope, agent.id, 'inbox') },
+          ]}
+        />
         <ComputerSwitcher placement="desktop" className="max-nav:hidden nav:shrink-0" />
         <AgentHeaderMenu key={agent.id} agent={agent} scope={scope} className="window-no-drag col-start-2 row-start-1 nav:shrink-0" />
       </header>

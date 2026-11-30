@@ -11,9 +11,10 @@ import { LiveDot, PageFrame, PageHeader } from '@/components/PageHeader'
 import { PageBody, Sheet } from '@/components/Sheet'
 import { Button } from '@/components/ui/button'
 import { PendingBadge } from '@/features/console-inbox/PendingBadge'
+import { ProjectTabs } from '@/features/projects/ProjectTabs'
 import { useScope } from '@/features/projects/scope-context'
 import { t } from '@/i18n'
-import { overviewPath, projectBase } from '@/lib/scope'
+import { projectBase } from '@/lib/scope'
 import { segmentedClass } from '@/lib/segmented'
 import { cn } from '@/lib/utils'
 import { TaskBadge } from './TaskBadge'
@@ -59,7 +60,11 @@ function ProjectTasks({ project }: { project: Schemas['Project'] }) {
 
   return (
     <PageFrame>
-      <PageHeader crumbs={[{ label: project.name, to: overviewPath({ kind: 'project', name: project.name }) }]} title={t.tasks.title}>
+      <PageHeader
+        crumbs={[{ label: project.name, to: projectBase(project.name) }]}
+        title={t.tasks.title}
+        actions={<ProjectTabs project={project} />}
+      >
         {tasks.isSuccess && (
           <div data-tasks-summary aria-label={t.tasks.progress.title} className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-ink-500">
             <span className="inline-flex items-baseline gap-1">

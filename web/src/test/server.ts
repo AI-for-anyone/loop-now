@@ -58,6 +58,8 @@ export const server = setupServer(
   http.get(apiUrl('/projects/:projectId/context-folder/entries'), ({ request }) => HttpResponse.json({ path: new URL(request.url).searchParams.get('path') ?? '', entries: [], nextCursor: null })),
   http.get(apiUrl('/context-folder/entries'), ({ request }) => HttpResponse.json({ path: new URL(request.url).searchParams.get('path') ?? '', entries: [], nextCursor: null })),
   http.get(apiUrl('/agents/:agentId/folder/git-pulls'), () => HttpResponse.json({ pulls: [] })),
+  // Usage: empty by default (ProjectHomePage reads today's usage; overview and stats tests override as needed).
+  http.get(apiUrl('/usage'), () => HttpResponse.json({ from: null, to: null, rows: [] })),
   // Running count and task lists per project: empty by default.
   http.get(apiUrl('/projects/:projectId/tasks/counts'), () => HttpResponse.json({ preparing: 0, running: 0, waiting: 0, blocked: 0 })),
   http.get(apiUrl('/projects/:projectId/tasks'), () => HttpResponse.json({ tasks: [], nextCursor: null })),
