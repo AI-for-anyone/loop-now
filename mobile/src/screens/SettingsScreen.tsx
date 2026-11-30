@@ -24,7 +24,7 @@ export function SettingsScreen({
   const appVersion = getAppVersion()
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: colors.surfaceCanvas }]} edges={['top', 'left', 'right']}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: colors.surfaceCanvas }]}>
       <View
         style={[
           styles.header,

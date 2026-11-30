@@ -120,7 +120,6 @@ export const HostWorkspace = forwardRef<HostWorkspaceHandle, HostWorkspaceProps>
       >
         <SafeAreaView
           style={[styles.safe, { backgroundColor: colors.headerBg }]}
-          edges={['top', 'left', 'right']}
         >
           <View
             style={[
