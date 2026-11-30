@@ -214,8 +214,9 @@ export function SignInScreen({ sessionExpired = false }: SignInScreenProps) {
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.surfaceCanvas }]}>
       <KeyboardAvoidingView
+        testID="signin-keyboard-avoiding"
         style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior="padding"
       >
         <ScrollView
           contentContainerStyle={styles.scrollContent}
@@ -474,12 +475,12 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     justifyContent: 'center',
     paddingHorizontal: 20,
-    paddingVertical: 32,
+    paddingVertical: 24,
   },
   brandBlock: {
     alignItems: 'center',
-    gap: 12,
-    marginBottom: 24,
+    gap: 10,
+    marginBottom: 18,
   },
   icon: {
     width: 64,

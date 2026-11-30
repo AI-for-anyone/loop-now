@@ -1,4 +1,5 @@
-import { fireEvent, render, waitFor } from '@testing-library/react-native'
+import { Keyboard, Platform, StyleSheet } from 'react-native'
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native'
 import { SignInScreen } from './SignInScreen'
 
 const mockSignIn = {
@@ -74,5 +75,43 @@ describe('SignInScreen', () => {
 
     await waitFor(() => expect(getByTestId('signin-error-banner')).toBeTruthy())
     expect(getByText(/Native sign-in is disabled/)).toBeTruthy()
+  })
+
+  it('adds bottom keyboard padding on Android edge-to-edge screens when the software keyboard opens', async () => {
+    const originalOs = Platform.OS
+    Object.defineProperty(Platform, 'OS', { value: 'android', configurable: true })
+    const listeners = new Map<string, (event: unknown) => void>()
+    const addListenerSpy = jest
+      .spyOn(Keyboard, 'addListener')
+      .mockImplementation((eventName, callback) => {
+        listeners.set(eventName, callback as (event: unknown) => void)
+        return { remove: jest.fn() } as unknown as ReturnType<typeof Keyboard.addListener>
+      })
+
+    try {
+      const { getByTestId } = await render(<SignInScreen />)
+      const container = getByTestId('signin-keyboard-avoiding')
+
+      await fireEvent(container, 'layout', {
+        persist: jest.fn(),
+        nativeEvent: { layout: { x: 0, y: 0, width: 412, height: 915 } },
+      })
+
+      await act(async () => {
+        listeners.get('keyboardDidShow')?.({
+          duration: 0,
+          easing: 'keyboard',
+          endCoordinates: { screenX: 0, screenY: 575, width: 412, height: 340 },
+        })
+      })
+
+      await waitFor(() => {
+        const flat = StyleSheet.flatten(getByTestId('signin-keyboard-avoiding').props.style)
+        expect(flat.paddingBottom).toBe(340)
+      })
+    } finally {
+      addListenerSpy.mockRestore()
+      Object.defineProperty(Platform, 'OS', { value: originalOs, configurable: true })
+    }
   })
 })
