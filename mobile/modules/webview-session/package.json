@@ -1,0 +1,7 @@
+{
+  "name": "loop-now-webview-session",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Clears native WebView cookies and website storage on sign-out for Loop Now mobile",
+  "license": "Apache-2.0"
+}

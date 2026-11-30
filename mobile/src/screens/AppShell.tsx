@@ -18,6 +18,7 @@ import { createPairedStore, type PairedStore } from '../session/pairedStore'
 import { performSignOut } from '../session/signOut'
 import { useTheme } from '../theme/useTheme'
 import { HostWorkspace, type HostWorkspaceHandle } from '../webview/HostWorkspace'
+import { clearWebViewSessionData } from '../webview/webViewSession'
 import { ComputersScreen } from './ComputersScreen'
 import { SettingsScreen } from './SettingsScreen'
 
@@ -31,6 +32,7 @@ interface SignedInShellProps {
   pairedStore: PairedStore
   getToken: (options?: { skipCache?: boolean }) => Promise<string | null>
   signingOut: boolean
+  onRegisterReset: (reset: (() => void) | null) => void
   onRequestSignOut: (expired: boolean) => Promise<void>
 }
 
@@ -40,6 +42,7 @@ function SignedInShell({
   pairedStore,
   getToken,
   signingOut,
+  onRegisterReset,
   onRequestSignOut,
 }: SignedInShellProps) {
   const { colors } = useTheme()
@@ -105,6 +108,18 @@ function SignedInShell({
     },
     [relay, t.workspace.openErrors.generic, t.workspace.openErrors.unreachable],
   )
+
+  // Clear hosts and unmount mounted WebViews as soon as sign-out begins.
+  useEffect(() => {
+    onRegisterReset(() => {
+      setHosts([])
+      setOpenedHosts([])
+      setActiveHostId(null)
+      setHostsError(null)
+      setRoute('computers')
+    })
+    return () => onRegisterReset(null)
+  }, [onRegisterReset])
 
   // Fetch the computers list on mount.
   useEffect(() => {
@@ -228,7 +243,7 @@ function SignedInShell({
         />
       )}
 
-      {openedHosts.length > 0 && (
+      {!signingOut && openedHosts.length > 0 && (
         <HostWorkspace
           ref={workspaceRef}
           visible={route === 'workspace'}
@@ -260,6 +275,11 @@ export function AppShell() {
   const [signingOut, setSigningOut] = useState(false)
   const [sessionExpired, setSessionExpired] = useState(false)
   const signingOutRef = useRef(false)
+  const resetSignedInStateRef = useRef<(() => void) | null>(null)
+
+  const handleRegisterReset = useCallback((reset: (() => void) | null) => {
+    resetSignedInStateRef.current = reset
+  }, [])
 
   const handleRequestSignOut = useCallback(
     async (expired: boolean) => {
@@ -272,14 +292,15 @@ export function AppShell() {
           userId,
           pairedStore,
           clearInMemoryState: () => {
-            // Unmounting SignedInShell on Clerk sign-out discards all in-memory hosts and WebViews.
+            resetSignedInStateRef.current?.()
           },
+          clearWebViewCookies: clearWebViewSessionData,
           clerkSignOut: async () => {
             await signOut()
           },
         })
       } catch {
-        // Local paired markers are already cleared; ignore non-fatal Clerk sign-out errors.
+        // Local paired markers and WebView cookies were cleared; ignore non-fatal Clerk sign-out errors.
       } finally {
         signingOutRef.current = false
         setSigningOut(false)
@@ -319,6 +340,7 @@ export function AppShell() {
       pairedStore={pairedStore}
       getToken={fetchClerkToken}
       signingOut={signingOut}
+      onRegisterReset={handleRegisterReset}
       onRequestSignOut={handleRequestSignOut}
     />
   )

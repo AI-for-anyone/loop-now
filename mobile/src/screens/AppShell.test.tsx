@@ -61,6 +61,11 @@ jest.mock('expo-device', () => ({
   modelName: 'Pixel 9',
 }))
 
+const mockClearWebViewSessionData = jest.fn(async () => {})
+jest.mock('../webview/webViewSession', () => ({
+  clearWebViewSessionData: () => mockClearWebViewSessionData(),
+}))
+
 jest.mock('react-native-webview', () => {
   const React = jest.requireActual('react') as typeof import('react')
   const { View } = jest.requireActual('react-native') as typeof import('react-native')
@@ -141,5 +146,6 @@ describe('AppShell', () => {
     await fireEvent.press(getByTestId('settings-signout-button'))
     await waitFor(() => expect(mockAuthState.signOut).toHaveBeenCalledTimes(1))
     expect(SecureStore.deleteItemAsync).toHaveBeenCalledWith('loopnow_paired_hosts_v1_user_test_1')
+    expect(mockClearWebViewSessionData).toHaveBeenCalledTimes(1)
   })
 })
