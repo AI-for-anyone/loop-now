@@ -304,3 +304,4 @@ Loop Now is licensed under [Apache-2.0](LICENSE). Bundled third-party components
 <a href="https://www.star-history.com/#AI-for-anyone/loop-now&Date">
   <img src="https://api.star-history.com/svg?repos=AI-for-anyone/loop-now&type=Date" width="600" alt="Star history of Loop Now">
 </a>
+<!-- Throwaway line for a CI check of task/ci-changed-parts; never merged. -->
