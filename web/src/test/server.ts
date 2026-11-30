@@ -69,6 +69,7 @@ export const server = setupServer(
   http.get(apiUrl('/text-generation-settings'), () => HttpResponse.json(automaticSettings())),
   // Remote door, relay account, tunnel, computer name & paired devices: off/signed-out and empty by default (local door tests override as needed).
   http.get(apiUrl('/computer'), () => HttpResponse.json({ name: 'Test Mac', defaultName: 'Test Mac', custom: false })),
+  http.get(apiUrl('/notification-settings'), () => HttpResponse.json({ enabled: true })),
   http.get(apiUrl('/relay/hosts'), () => HttpResponse.json({ hosts: [] })),
   http.get(apiUrl('/relay/open-link'), () => HttpResponse.json({ url: null })),
   http.get(apiUrl('/remote-access'), () => HttpResponse.json({ enabled: false, port: null, state: 'off', url: null, error: null })),

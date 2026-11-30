@@ -451,21 +451,9 @@ func (m *Manager) attempt(ctx context.Context, r *run) failure {
 	}
 	var token string
 	for tries := 0; ; tries++ {
-		hostID, _ := m.Account.Host()
-		if hostID == "" {
-			reg, err := m.Client.Register(ctx, cred, m.Account.ClientID(), m.Account.Name())
-			if err != nil {
-				return m.relayFailure(err, cred, "register this computer at the relay")
-			}
-			h := reg.Host
-			if err := m.Account.SetHost(h.ID, h.Hostname); err != nil {
-				return failure{code: ErrRelayUnavailable, msg: "Could not keep the address in the data folder: " + err.Error(), retry: true}
-			}
-			if err := m.Account.SetRelaySecret(reg.RelaySecret); err != nil {
-				return failure{code: ErrRelayUnavailable, msg: "Could not keep the relay secret in the data folder: " + err.Error(), retry: true}
-			}
-			m.log().Info("registered this computer at the relay", "hostId", h.ID, "hostname", h.Hostname)
-			hostID = h.ID
+		hostID, err := m.Account.EnsureHost(ctx, cred)
+		if err != nil {
+			return m.relayFailure(err, cred, "register this computer at the relay")
 		}
 		up, err := m.Client.BringUp(ctx, cred, hostID, port)
 		if relay.Code(err) == relay.CodeNotFound && tries == 0 {

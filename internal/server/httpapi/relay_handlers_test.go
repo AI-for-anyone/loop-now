@@ -47,6 +47,12 @@ func (s *stubRelay) Hosts(context.Context) ([]tunnel.ListedHost, error) {
 }
 func (s *stubRelay) OpenLink() string    { return "" }
 func (s *stubRelay) RelaySecret() string { return "" }
+func (s *stubRelay) NotificationSettings() relay.NotificationSettings {
+	return relay.DefaultNotify
+}
+func (s *stubRelay) SetNotificationSettings(n relay.NotificationSettings) (relay.NotificationSettings, error) {
+	return n, nil
+}
 
 const publicOrigin = "https://k3v9q2x7m4tb.loop-now.test"
 

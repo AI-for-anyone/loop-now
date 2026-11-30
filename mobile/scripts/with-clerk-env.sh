@@ -31,4 +31,9 @@ if [[ -z "${EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY:-}" ]]; then
   exit 1
 fi
 
+DEFAULT_GOOGLE_SERVICES_FILE="$HOME/.config/loop-now/firebase/google-services.json"
+if [[ -z "${GOOGLE_SERVICES_JSON:-}" && -f "$DEFAULT_GOOGLE_SERVICES_FILE" ]]; then
+  export GOOGLE_SERVICES_JSON="$DEFAULT_GOOGLE_SERVICES_FILE"
+fi
+
 exec "$@"

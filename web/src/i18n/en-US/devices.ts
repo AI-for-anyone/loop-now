@@ -106,6 +106,15 @@ export const devices = {
     releaseBodyGeneric:
       'Turns off access from phones and permanently deletes the tunnel, DNS record, and public address at the relay. This address will not come back: turning access on again assigns a new address, and paired devices will need to open the new one.',
   },
+  notifications: {
+    title: 'Notify my phones',
+    intro: "Send a short alert to phones signed in to this Loop Now account when an Agent needs your approval, asks a question, a task finishes or gets stuck, or a long reply ends. Only who needs you and where is sent — never conversation text, commands, or file contents. Notifications go through Google's push service. Choose which kinds to receive in the Loop Now app.",
+    switchLabel: 'Notify my phones',
+    switchDescription: 'Sends alerts from this computer while this computer is signed in to your Loop Now account.',
+    signInFirst: 'Sign in to a Loop Now account above to send notifications. Your choice is saved for when you sign in.',
+    on: 'On',
+    off: 'Off',
+  },
   remote: {
     title: 'Local remote door',
     intro: 'Loopback listener on this computer that the Cloudflare Tunnel forwards to (and can also be opened locally on this computer). Turning on "Allow access from phones" enables it automatically; turning it off here also turns phone access off.',

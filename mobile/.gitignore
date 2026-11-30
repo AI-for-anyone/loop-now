@@ -16,6 +16,8 @@ modules/*/android/build/
 !.env.example
 
 # Native build keys and local debug artifacts.
+google-services.json
+**/google-services.json
 *.jks
 *.keystore
 *.p8

@@ -104,6 +104,23 @@ export interface Messages {
     signedInLabel: string
     signOut: string
     signingOut: string
+    notificationsSection: string
+    notificationsToggleLabel: string
+    notificationsPrivacyNote: string
+    notificationsPermissionDenied: string
+    notificationsUnsupported: string
+    notificationsSyncError: string
+    notificationsKindsLabel: string
+    kinds: {
+      approval_requested: { label: string; hint: string }
+      question_asked: { label: string; hint: string }
+      task_finished: { label: string; hint: string }
+      task_blocked: { label: string; hint: string }
+      reply_finished: { label: string; hint: string }
+    }
+    androidSettingsLink: string
+    androidSettingsHint: string
+    systemSettingsLink: string
     computersSection: string
     computersLink: string
     computersHint: string
@@ -114,6 +131,22 @@ export interface Messages {
     appearanceSystemDark: string
     languageLabel: string
     languageSystem: string
+  }
+  notifications: {
+    channels: {
+      approvals: { name: string; description: string }
+      questions: { name: string; description: string }
+      tasks: { name: string; description: string }
+      replies: { name: string; description: string }
+    }
+    promptTitle: string
+    promptReason: string
+    promptAllow: string
+    promptNotNow: string
+    bannerOpen: string
+    bannerDismiss: string
+    routeNotFound: string
+    routeOffline: (name: string) => string
   }
   time: {
     justNow: string
@@ -227,6 +260,40 @@ export const enUS: Messages = {
     signedInLabel: 'Signed in as',
     signOut: 'Sign out',
     signingOut: 'Signing out...',
+    notificationsSection: 'Notifications',
+    notificationsToggleLabel: 'Push notifications',
+    notificationsPrivacyNote:
+      "Sends only who needs you and where through Google's push service — never conversation content.",
+    notificationsPermissionDenied:
+      'Notifications are turned off in system settings. Enable them there to receive alerts.',
+    notificationsUnsupported: 'Push notifications are currently available on Android.',
+    notificationsSyncError: 'Could not update notification settings with the relay. Try again.',
+    notificationsKindsLabel: 'Notify me about',
+    kinds: {
+      approval_requested: {
+        label: 'Approvals',
+        hint: 'When an Agent waits for your approval',
+      },
+      question_asked: {
+        label: 'Questions',
+        hint: 'When an Agent or task asks you a question',
+      },
+      task_finished: {
+        label: 'Finished tasks',
+        hint: 'When a task completes',
+      },
+      task_blocked: {
+        label: 'Stuck tasks',
+        hint: 'When a task stops and waits for you',
+      },
+      reply_finished: {
+        label: 'Long replies',
+        hint: 'When an Agent finishes a reply over a minute',
+      },
+    },
+    androidSettingsLink: 'Android notification settings',
+    androidSettingsHint: 'Manage channels, sound, and system permission.',
+    systemSettingsLink: 'System notification settings',
     computersSection: 'Navigation',
     computersLink: 'Your computers',
     computersHint: 'View online and offline computers on this account.',
@@ -237,6 +304,36 @@ export const enUS: Messages = {
     appearanceSystemDark: 'System (Dark)',
     languageLabel: 'Language',
     languageSystem: 'System (English)',
+  },
+  notifications: {
+    channels: {
+      approvals: {
+        name: 'Approvals',
+        description: 'When an Agent waits for your approval',
+      },
+      questions: {
+        name: 'Questions',
+        description: 'When an Agent or task asks you a question',
+      },
+      tasks: {
+        name: 'Tasks',
+        description: 'When a task finishes or gets stuck',
+      },
+      replies: {
+        name: 'Replies',
+        description: 'When an Agent finishes a long reply',
+      },
+    },
+    promptTitle: 'Stay notified away from your desk',
+    promptReason:
+      'Allow notifications so Loop Now can alert you when an Agent needs approval, asks a question, or a task finishes.',
+    promptAllow: 'Allow notifications',
+    promptNotNow: 'Not now',
+    bannerOpen: 'Open',
+    bannerDismiss: 'Dismiss notification',
+    routeNotFound: 'That computer is no longer on this account.',
+    routeOffline: (name: string) =>
+      `${name} is offline right now. Turn it on with phone access enabled to open it.`,
   },
   time: {
     justNow: 'just now',

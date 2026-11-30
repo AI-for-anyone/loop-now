@@ -206,7 +206,10 @@ func (s *Store) TaskActionRecorded(ctx context.Context, actorKey string, id uuid
 func (s *Store) MutateTask(ctx context.Context, id uuid.UUID, action *TaskAction, fn func(*TaskMutation) (any, error)) (json.RawMessage, error) {
 	var out json.RawMessage
 	changed := false
+	// statusBefore and statusAfter are the task before and after a change of its status (TaskStatusChanged).
+	var statusBefore, statusAfter *taskmodel.Record
 	err := s.inTx(ctx, func(tx *db.Tx) error {
+		statusBefore, statusAfter = nil, nil
 		var cached json.RawMessage
 		var replay bool
 		if action != nil {
@@ -280,6 +283,9 @@ func (s *Store) MutateTask(ctx context.Context, id uuid.UUID, action *TaskAction
 				return err
 			}
 			changed = true
+			if before.View.Task.Status != record.View.Task.Status {
+				statusBefore, statusAfter = &before, &record
+			}
 		}
 		// The returned view must be encoded after version/time are updated, so the version in an idempotent response is
 		// not one revision behind.
@@ -300,6 +306,9 @@ func (s *Store) MutateTask(ctx context.Context, id uuid.UUID, action *TaskAction
 	})
 	if err == nil && changed && s.TaskCommitted != nil {
 		s.TaskCommitted()
+	}
+	if err == nil && statusAfter != nil && s.TaskStatusChanged != nil {
+		s.TaskStatusChanged(*statusBefore, *statusAfter)
 	}
 	return out, err
 }

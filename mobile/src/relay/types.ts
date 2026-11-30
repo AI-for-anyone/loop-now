@@ -15,6 +15,55 @@ export interface OpenHostResponse {
   redirectTo: string
 }
 
+export type PushPlatform = 'android' | 'ios'
+
+export type PushEventKind =
+  | 'approval_requested'
+  | 'question_asked'
+  | 'task_finished'
+  | 'task_blocked'
+  | 'reply_finished'
+
+export const ALL_PUSH_EVENT_KINDS: readonly PushEventKind[] = [
+  'approval_requested',
+  'question_asked',
+  'task_finished',
+  'task_blocked',
+  'reply_finished',
+]
+
+export const DEFAULT_PUSH_EVENT_KINDS: readonly PushEventKind[] = [
+  'approval_requested',
+  'question_asked',
+  'task_finished',
+  'task_blocked',
+]
+
+const KNOWN_PUSH_EVENT_KINDS = new Set<string>(ALL_PUSH_EVENT_KINDS)
+
+export function isPushEventKind(raw: unknown): raw is PushEventKind {
+  return typeof raw === 'string' && KNOWN_PUSH_EVENT_KINDS.has(raw)
+}
+
+export interface RegisterPushTokenRequest {
+  platform: PushPlatform
+  token: string
+  deviceName?: string | null
+  appVersion?: string | null
+  locale?: string | null
+  kinds?: readonly PushEventKind[] | null
+}
+
+export interface RegisteredPushToken {
+  platform: PushPlatform
+  deviceName: string | null
+  appVersion: string | null
+  locale: string
+  kinds: PushEventKind[]
+  createdAt: string
+  updatedAt: string
+}
+
 export type RelayErrorCode =
   | 'invalid_request'
   | 'unauthorized'
@@ -23,6 +72,7 @@ export type RelayErrorCode =
   | 'host_refused'
   | 'host_outdated'
   | 'host_timeout'
+  | 'rate_limited'
   | 'not_configured'
   | 'internal_error'
   | 'unreachable'
@@ -36,6 +86,7 @@ const KNOWN_ERROR_CODES = new Set<string>([
   'host_refused',
   'host_outdated',
   'host_timeout',
+  'rate_limited',
   'not_configured',
   'internal_error',
 ])

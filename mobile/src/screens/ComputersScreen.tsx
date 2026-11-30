@@ -22,10 +22,16 @@ export interface ComputersScreenProps {
   errorMessage: string | null
   accountLabel: string
   signingOut: boolean
+  showNotificationPrompt?: boolean
+  requestingNotifications?: boolean
+  notificationNotice?: string | null
   onRefresh: () => void
   onOpenHost: (host: RelayHost) => void
   onOpenSettings: () => void
   onSignOut: () => void
+  onAllowNotifications?: () => void
+  onDismissNotificationPrompt?: () => void
+  onDismissNotificationNotice?: () => void
 }
 
 export function ComputersScreen({
@@ -35,10 +41,16 @@ export function ComputersScreen({
   errorMessage,
   accountLabel,
   signingOut,
+  showNotificationPrompt = false,
+  requestingNotifications = false,
+  notificationNotice = null,
   onRefresh,
   onOpenHost,
   onOpenSettings,
   onSignOut,
+  onAllowNotifications,
+  onDismissNotificationPrompt,
+  onDismissNotificationNotice,
 }: ComputersScreenProps) {
   const { colors, radii } = useTheme()
   const { t } = useI18n()
@@ -145,6 +157,89 @@ export function ComputersScreen({
             </Text>
           </Pressable>
         </View>
+
+        {showNotificationPrompt && onAllowNotifications && (
+          <View
+            testID="notification-permission-prompt"
+            style={[
+              styles.noticeCard,
+              {
+                backgroundColor: colors.tintBlue,
+                borderColor: colors.blue,
+                borderRadius: radii.card,
+              },
+            ]}
+          >
+            <Text style={[styles.noticeTitle, { color: colors.ink }]}>
+              {t.notifications.promptTitle}
+            </Text>
+            <Text style={[styles.noticeBody, { color: colors.ink700 }]}>
+              {t.notifications.promptReason}
+            </Text>
+            <View style={styles.promptActions}>
+              <Pressable
+                testID="notification-prompt-allow"
+                accessibilityRole="button"
+                disabled={requestingNotifications}
+                onPress={onAllowNotifications}
+                style={({ pressed }) => [
+                  styles.promptPrimaryButton,
+                  {
+                    backgroundColor: pressed ? colors.ctaPressed : colors.ctaBg,
+                    borderRadius: radii.ticket,
+                    opacity: requestingNotifications ? 0.65 : 1,
+                  },
+                ]}
+              >
+                <Text style={[styles.promptPrimaryText, { color: colors.ctaFg }]}>
+                  {t.notifications.promptAllow}
+                </Text>
+              </Pressable>
+              {onDismissNotificationPrompt && (
+                <Pressable
+                  testID="notification-prompt-dismiss"
+                  accessibilityRole="button"
+                  disabled={requestingNotifications}
+                  onPress={onDismissNotificationPrompt}
+                  style={styles.promptSecondaryButton}
+                >
+                  <Text style={[styles.promptSecondaryText, { color: colors.ink500 }]}>
+                    {t.notifications.promptNotNow}
+                  </Text>
+                </Pressable>
+              )}
+            </View>
+          </View>
+        )}
+
+        {notificationNotice && (
+          <View
+            testID="notification-route-notice"
+            accessibilityRole="alert"
+            style={[
+              styles.noticeCard,
+              {
+                backgroundColor: colors.tintYellow,
+                borderColor: colors.hairlineStrong,
+                borderRadius: radii.card,
+              },
+            ]}
+          >
+            <Text style={[styles.noticeBody, { color: colors.ink700 }]}>{notificationNotice}</Text>
+            {onDismissNotificationNotice && (
+              <Pressable
+                testID="notification-route-notice-dismiss"
+                accessibilityRole="button"
+                onPress={onDismissNotificationNotice}
+                style={styles.noticeAction}
+              >
+                <Text style={[styles.noticeActionText, { color: colors.blue }]}>
+                  {t.computers.dismiss}
+                </Text>
+              </Pressable>
+            )}
+          </View>
+        )}
 
         {offlineHostName && (
           <View
@@ -401,6 +496,30 @@ const styles = StyleSheet.create({
   noticeActionText: {
     fontSize: 14,
     fontWeight: '600',
+  },
+  promptActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginTop: 4,
+  },
+  promptPrimaryButton: {
+    height: 36,
+    paddingHorizontal: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  promptPrimaryText: {
+    fontSize: 13.5,
+    fontWeight: '600',
+  },
+  promptSecondaryButton: {
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+  },
+  promptSecondaryText: {
+    fontSize: 13.5,
+    fontWeight: '500',
   },
   loadingState: {
     paddingVertical: 48,

@@ -320,3 +320,41 @@ func TestComputerAndRelayEndpointsWithoutARelay(t *testing.T) {
 		t.Fatalf("%v", *got.URL)
 	}
 }
+
+func TestNotificationSettingsEndpoints(t *testing.T) {
+	e := newRelayEnv(t, false)
+	got := decode[relay.NotificationSettings](t, e.expect(200, "GET", "/notification-settings", nil))
+	if got != relay.DefaultNotify {
+		t.Fatalf("default: %+v", got)
+	}
+	if got != (relay.NotificationSettings{Enabled: true}) {
+		t.Fatalf("on by default: %+v", got)
+	}
+	want := relay.NotificationSettings{}
+	body := map[string]any{"enabled": false}
+	if got := decode[relay.NotificationSettings](t, e.expect(200, "PUT", "/notification-settings", body)); got != want {
+		t.Fatalf("after PUT: %+v", got)
+	}
+	if got := decode[relay.NotificationSettings](t, e.expect(200, "GET", "/notification-settings", nil)); got != want || e.acc.Notify() != want {
+		t.Fatalf("read back: %+v, kept %+v", got, e.acc.Notify())
+	}
+	e.expect(422, "PUT", "/notification-settings", map[string]any{}, "X-Contract-Invalid-Request", "1")
+	e.expect(422, "PUT", "/notification-settings", map[string]any{"enabled": "yes"}, "X-Contract-Invalid-Request", "1")
+	// The kinds are chosen on each phone, not here.
+	e.expect(422, "PUT", "/notification-settings", map[string]any{"enabled": true, "replyFinished": true}, "X-Contract-Invalid-Request", "1")
+	if e.acc.Notify() != want {
+		t.Fatalf("a refused PUT changed the settings: %+v", e.acc.Notify())
+	}
+	// A paired phone may read and change them too.
+	p := e.phone()
+	p.pair()
+	if status, b, _ := p.do("GET", "/notification-settings", nil); status != http.StatusOK || string(b) != `{"enabled":false}`+"\n" && string(b) != `{"enabled":false}` {
+		t.Fatalf("at the remote door: %d %s", status, b)
+	}
+	// A server that could not read its relay file cannot keep them.
+	e.api.Relay = nil
+	if got := decode[relay.NotificationSettings](t, e.expect(200, "GET", "/notification-settings", nil)); got != relay.DefaultNotify {
+		t.Fatalf("without a relay file: %+v", got)
+	}
+	e.expect(409, "PUT", "/notification-settings", body)
+}

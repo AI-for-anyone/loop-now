@@ -1,3 +1,4 @@
+import { sanitizeNotificationPath } from '../notifications/routing'
 import type { RelayClient } from '../relay/client'
 import { RelayApiError, type RelayHost } from '../relay/types'
 import { isExpectedHostPairUrl } from '../webview/allowlist'
@@ -15,18 +16,33 @@ export interface OpenComputerParams {
   relay: Pick<RelayClient, 'openHost'>
   pairedStore: PairedStore
   deviceName?: string | null
+  initialPath?: string | null
   forceRepair?: boolean
   signal?: AbortSignal
 }
 
+export function hostConsoleUrl(hostname: string, path: string | null | undefined = '/'): string {
+  const safePath = sanitizeNotificationPath(path)
+  return `https://${hostname}${safePath}`
+}
+
 export function hostConsoleRootUrl(hostname: string): string {
-  return `https://${hostname}/`
+  return hostConsoleUrl(hostname, '/')
 }
 
 // Decides whether to open a computer directly using its existing device session cookie
 // or request a fresh one-time pairing URL from the relay.
 export async function resolveOpenComputer(params: OpenComputerParams): Promise<OpenHostOutcome> {
-  const { userId, host, relay, pairedStore, deviceName, forceRepair = false, signal } = params
+  const {
+    userId,
+    host,
+    relay,
+    pairedStore,
+    deviceName,
+    initialPath,
+    forceRepair = false,
+    signal,
+  } = params
   if (!host.online) {
     return { ok: false, reason: 'offline' }
   }
@@ -34,7 +50,7 @@ export async function resolveOpenComputer(params: OpenComputerParams): Promise<O
   if (!forceRepair) {
     const alreadyPaired = await pairedStore.isPaired(userId, host.id, host.hostname)
     if (alreadyPaired) {
-      return { ok: true, mode: 'direct', url: hostConsoleRootUrl(host.hostname) }
+      return { ok: true, mode: 'direct', url: hostConsoleUrl(host.hostname, initialPath) }
     }
   }
 

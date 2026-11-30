@@ -480,3 +480,86 @@ func TestComputerNameOnThisMachine(t *testing.T) {
 		}
 	}
 }
+
+func TestNotificationSettingsDefaultAndAreKept(t *testing.T) {
+	e := newAccount(t)
+	if got := e.acc.Notify(); got != (relay.NotificationSettings{Enabled: true}) {
+		t.Fatalf("fresh computer: %+v", got)
+	}
+	if strings.Contains(string(mustRead(t, e.acc.Path)), "notify") {
+		t.Fatal("the defaults were written to the file; a later change of the defaults would not reach this computer")
+	}
+	changed := relay.NotificationSettings{}
+	if err := e.acc.SetNotify(changed); err != nil {
+		t.Fatal(err)
+	}
+	again := &relay.Account{Client: e.acc.Client, Path: e.acc.Path}
+	if err := again.Load(); err != nil || again.Notify() != changed {
+		t.Fatalf("after a restart: %+v %v", again.Notify(), err)
+	}
+	// Signing in and out keeps the person's choice.
+	e.signIn("acct-1")
+	e.acc.SignOut(context.Background())
+	if got := e.acc.Notify(); got != changed {
+		t.Fatalf("after signing out: %+v", got)
+	}
+	// So does a file of another relay, read as signed out.
+	other := &relay.Account{Client: &relay.Client{BaseURL: "https://relay.example.test"}, Path: e.acc.Path}
+	if err := other.Load(); err != nil || other.Notify() != changed {
+		t.Fatalf("another relay: %+v %v", other.Notify(), err)
+	}
+	on := relay.NotificationSettings{Enabled: true}
+	if err := e.acc.SetNotify(on); err != nil || e.acc.Notify() != on {
+		t.Fatalf("on again: %+v %v", e.acc.Notify(), err)
+	}
+}
+
+// TestNotificationSettingsAllowEveryKindWhenOn: the phones choose their kinds (at the relay); this computer sends every
+// kind the contract knows while the switch is on.
+func TestNotificationSettingsAllowEveryKindWhenOn(t *testing.T) {
+	on, off := relay.NotificationSettings{Enabled: true}, relay.NotificationSettings{}
+	for kind, want := range map[string]bool{
+		relay.KindApprovalRequested: true, relay.KindQuestionAsked: true, relay.KindTaskFinished: true,
+		relay.KindTaskBlocked: true, relay.KindReplyFinished: true, "something_else": false,
+	} {
+		if got := on.Allows(kind); got != want {
+			t.Errorf("on, %s: %v", kind, got)
+		}
+		if off.Allows(kind) {
+			t.Errorf("off, %s: allowed", kind)
+		}
+	}
+}
+
+func mustRead(t *testing.T, path string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func TestEnsureHostRegistersOnce(t *testing.T) {
+	e := newAccount(t)
+	e.signIn("acct-1")
+	ctx := context.Background()
+	id, err := e.acc.EnsureHost(ctx, e.acc.Credential())
+	if err != nil {
+		t.Fatal(err)
+	}
+	hosts := e.fake.Hosts()
+	if len(hosts) != 1 || hosts[0].ID != id || hosts[0].ClientID != e.acc.ClientID() || hosts[0].Name != "Studio Mac" {
+		t.Fatalf("relay hosts: %+v (id %s)", hosts, id)
+	}
+	if got, hostname := e.acc.Host(); got != id || hostname != hosts[0].Hostname || e.acc.RelaySecret() != hosts[0].RelaySecret {
+		t.Fatalf("kept host %s %s", got, hostname)
+	}
+	again, err := e.acc.EnsureHost(ctx, e.acc.Credential())
+	if err != nil || again != id || e.fake.Count("POST /v1/hosts") != 1 {
+		t.Fatalf("second call: %s %v, %d registrations", again, err, e.fake.Count("POST /v1/hosts"))
+	}
+	if strings.Contains(e.logs.String(), hosts[0].RelaySecret) {
+		t.Fatal("the secret was logged")
+	}
+}

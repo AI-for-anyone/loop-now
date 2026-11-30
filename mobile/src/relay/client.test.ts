@@ -194,4 +194,133 @@ describe('relay client', () => {
       code: 'unreachable',
     })
   })
+
+  it('registers a push token via POST /v1/app/push-tokens with sanitized metadata, locale, and kinds', async () => {
+    const fetchMock = jest.fn(async () =>
+      jsonResponse(201, {
+        pushToken: {
+          platform: 'android',
+          deviceName: 'Pixel 9 · Loop Now app',
+          appVersion: '0.1.0',
+          locale: 'zh-CN',
+          kinds: ['approval_requested', 'question_asked'],
+          createdAt: '2026-11-30T12:00:00.000Z',
+          updatedAt: '2026-11-30T12:00:00.000Z',
+        },
+      }),
+    )
+    const client = createRelayClient({
+      getToken: async () => 'tok-push',
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    })
+
+    const result = await client.registerPushToken({
+      platform: 'android',
+      token: 'fcm-token-1234567890abcdef',
+      deviceName: 'Pixel\u0007 9 · Loop Now app',
+      appVersion: '0.1.0',
+      locale: 'zh-CN',
+      kinds: ['approval_requested', 'question_asked', 'approval_requested'],
+    })
+
+    expect(result.locale).toBe('zh-CN')
+    expect(result.kinds).toEqual(['approval_requested', 'question_asked'])
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://relay.loop-now.app/v1/app/push-tokens',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({
+          Authorization: 'Bearer tok-push',
+          'Content-Type': 'application/json',
+        }),
+        body: JSON.stringify({
+          platform: 'android',
+          token: 'fcm-token-1234567890abcdef',
+          deviceName: 'Pixel 9 · Loop Now app',
+          appVersion: '0.1.0',
+          locale: 'zh-CN',
+          kinds: ['approval_requested', 'question_asked'],
+        }),
+      }),
+    )
+  })
+
+  it('sends an empty kinds array explicitly when all kinds are disabled', async () => {
+    const fetchMock = jest.fn(async () =>
+      jsonResponse(200, {
+        pushToken: {
+          platform: 'android',
+          deviceName: null,
+          appVersion: null,
+          locale: 'en',
+          kinds: [],
+          createdAt: '2026-11-30T12:00:00.000Z',
+          updatedAt: '2026-11-30T12:01:00.000Z',
+        },
+      }),
+    )
+    const client = createRelayClient({
+      getToken: async () => 'tok-push',
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    })
+
+    const result = await client.registerPushToken({
+      platform: 'android',
+      token: 'fcm-token-1234567890abcdef',
+      kinds: [],
+    })
+    expect(result.kinds).toEqual([])
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://relay.loop-now.app/v1/app/push-tokens',
+      expect.objectContaining({
+        body: JSON.stringify({
+          platform: 'android',
+          token: 'fcm-token-1234567890abcdef',
+          kinds: [],
+        }),
+      }),
+    )
+  })
+
+  it('unregisters a push token via DELETE /v1/app/push-tokens with skipCache and suppresses onUnauthorized when requested', async () => {
+    const getToken = jest.fn(async () => 'fresh-signout-tok')
+    const fetchMock = jest.fn(async () => new Response(null, { status: 204 }))
+    const onUnauthorized = jest.fn()
+    const client = createRelayClient({
+      getToken,
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      onUnauthorized,
+    })
+
+    await client.unregisterPushToken('fcm-token-1234567890abcdef', {
+      skipCache: true,
+      suppressUnauthorizedCallback: true,
+    })
+
+    expect(getToken).toHaveBeenCalledWith({ skipCache: true })
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://relay.loop-now.app/v1/app/push-tokens',
+      expect.objectContaining({
+        method: 'DELETE',
+        headers: expect.objectContaining({
+          Authorization: 'Bearer fresh-signout-tok',
+          'Content-Type': 'application/json',
+        }),
+        body: JSON.stringify({ token: 'fcm-token-1234567890abcdef' }),
+      }),
+    )
+    expect(onUnauthorized).not.toHaveBeenCalled()
+
+    // When 401 occurs with suppressUnauthorizedCallback, it rejects without invoking onUnauthorized.
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(401, { error: { code: 'unauthorized', message: 'Expired' } }),
+    )
+    await expect(
+      client.unregisterPushToken('fcm-token-1234567890abcdef', {
+        skipCache: true,
+        suppressUnauthorizedCallback: true,
+      }),
+    ).rejects.toMatchObject({ status: 401, code: 'unauthorized' })
+    expect(onUnauthorized).not.toHaveBeenCalled()
+  })
 })

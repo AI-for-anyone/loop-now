@@ -23,6 +23,17 @@ fi
 export EXPO_STANDALONE_DEBUG=1
 export EXPO_NO_TELEMETRY=1
 
+DEFAULT_GOOGLE_SERVICES_FILE="$HOME/.config/loop-now/firebase/google-services.json"
+if [[ -z "${GOOGLE_SERVICES_JSON:-}" && -f "$DEFAULT_GOOGLE_SERVICES_FILE" ]]; then
+  export GOOGLE_SERVICES_JSON="$DEFAULT_GOOGLE_SERVICES_FILE"
+fi
+if [[ -z "${GOOGLE_SERVICES_JSON:-}" ]]; then
+  echo "warning: GOOGLE_SERVICES_JSON is not set and $DEFAULT_GOOGLE_SERVICES_FILE was not found; FCM push notifications will be disabled in this APK" >&2
+elif [[ ! -f "$GOOGLE_SERVICES_JSON" ]]; then
+  echo "error: GOOGLE_SERVICES_JSON points to a missing file: $GOOGLE_SERVICES_JSON" >&2
+  exit 1
+fi
+
 cd "$MOBILE_DIR"
 
 "$SCRIPT_DIR/with-clerk-env.sh" npx expo prebuild --platform android --clean --no-install
