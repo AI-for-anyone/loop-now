@@ -379,6 +379,148 @@ describe('AppShell', () => {
     })
   })
 
+  // The system permission dialog moves the app to the background and back while
+  // requestPermissionsAsync is still pending.
+  function deferPermissionRequest() {
+    let resolve: (value: { granted: boolean; canAskAgain: boolean; status: string }) => void = () => {}
+    notificationsMock.requestPermissionsAsync.mockImplementation(
+      () =>
+        new Promise((res) => {
+          resolve = res
+        }),
+    )
+    let appStateListener: ((state: AppStateStatus) => void) | null = null
+    jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, listener) => {
+      appStateListener = listener as (state: AppStateStatus) => void
+      return { remove: jest.fn() }
+    })
+    return {
+      answer: (value: { granted: boolean; canAskAgain: boolean; status: string }) => resolve(value),
+      dialogShownAndClosed: () => {
+        appStateListener?.('background')
+        appStateListener?.('active')
+      },
+    }
+  }
+
+  it('dismisses the card and keeps the controls usable when the system dialog is refused', async () => {
+    const dialog = deferPermissionRequest()
+    const { getByTestId, getByText, queryByTestId } = await render(<AppShell />)
+    await waitFor(() => expect(getByText('Studio Mac')).toBeTruthy())
+    await waitFor(() => expect(getByTestId('notification-permission-prompt')).toBeTruthy())
+
+    await fireEvent.press(getByTestId('notification-prompt-allow'))
+    await waitFor(() => expect(notificationsMock.requestPermissionsAsync).toHaveBeenCalledTimes(1))
+    await act(async () => {
+      dialog.dialogShownAndClosed()
+    })
+    await act(async () => {
+      dialog.answer({ granted: false, canAskAgain: true, status: 'denied' })
+    })
+
+    await waitFor(() => expect(queryByTestId('notification-permission-prompt')).toBeNull())
+    await fireEvent.press(getByTestId('open-settings-button'))
+    expect(getByTestId('settings-notifications-toggle')).toBeEnabled()
+    expect(getByTestId('settings-kind-approval_requested')).toBeEnabled()
+
+    // Turning the switch off and on asks the system again.
+    dialog.dialogShownAndClosed = () => {}
+    notificationsMock.requestPermissionsAsync.mockResolvedValue({
+      granted: false,
+      canAskAgain: false,
+      status: 'denied',
+    })
+    await fireEvent(getByTestId('settings-notifications-toggle'), 'valueChange', false)
+    await fireEvent(getByTestId('settings-notifications-toggle'), 'valueChange', true)
+    await waitFor(() => expect(notificationsMock.requestPermissionsAsync).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(getByTestId('settings-notifications-toggle')).toBeEnabled())
+  })
+
+  it('registers and keeps the controls usable when the system dialog is allowed', async () => {
+    const fetchSpy = globalThis.fetch as jest.Mock
+    const dialog = deferPermissionRequest()
+    const { getByTestId, getByText, queryByTestId } = await render(<AppShell />)
+    await waitFor(() => expect(getByText('Studio Mac')).toBeTruthy())
+    await waitFor(() => expect(getByTestId('notification-permission-prompt')).toBeTruthy())
+
+    await fireEvent.press(getByTestId('notification-prompt-allow'))
+    await waitFor(() => expect(notificationsMock.requestPermissionsAsync).toHaveBeenCalledTimes(1))
+    notificationsMock.getPermissionsAsync.mockResolvedValue({
+      granted: true,
+      canAskAgain: true,
+      status: 'granted',
+    })
+    await act(async () => {
+      dialog.dialogShownAndClosed()
+    })
+    await act(async () => {
+      dialog.answer({ granted: true, canAskAgain: true, status: 'granted' })
+    })
+
+    await waitFor(() => expect(queryByTestId('notification-permission-prompt')).toBeNull())
+    await waitFor(() => {
+      const postCalls = fetchSpy.mock.calls.filter(
+        ([u, init]: [string, RequestInit]) =>
+          u.endsWith('/v1/app/push-tokens') && init?.method === 'POST',
+      )
+      expect(postCalls.length).toBeGreaterThanOrEqual(1)
+    })
+    await fireEvent.press(getByTestId('open-settings-button'))
+    expect(getByTestId('settings-notifications-toggle')).toBeEnabled()
+    expect(getByTestId('settings-kind-approval_requested')).toBeEnabled()
+  })
+
+  it('keeps the controls usable when a token rotation re-registers while a switch change is saving', async () => {
+    notificationsMock.getPermissionsAsync.mockResolvedValue({
+      granted: true,
+      canAskAgain: true,
+      status: 'granted',
+    })
+    // Once armed, the next registration (the switch change) waits until released.
+    const baseFetch = globalThis.fetch as jest.Mock
+    let armed = false
+    let held = false
+    let release: () => void = () => {}
+    globalThis.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (armed && !held && String(input).endsWith('/v1/app/push-tokens') && init?.method === 'POST') {
+        held = true
+        await new Promise<void>((res) => {
+          release = res
+        })
+      }
+      return baseFetch(input, init)
+    }) as unknown as typeof fetch
+
+    const { getByTestId, getByText } = await render(<AppShell />)
+    await waitFor(() => expect(getByText('Studio Mac')).toBeTruthy())
+    await waitFor(() =>
+      expect(mockSecureStoreMap.get('loopnow_push_token_v1_user_test_1')).toBe(
+        'fcm-token-initial-1234567890',
+      ),
+    )
+
+    armed = true
+    await fireEvent.press(getByTestId('open-settings-button'))
+    await fireEvent(getByTestId('settings-kind-reply_finished'), 'valueChange', true)
+    await waitFor(() => expect(held).toBe(true))
+    expect(getByTestId('settings-notifications-toggle')).toBeDisabled()
+
+    await act(async () => {
+      tokenListener?.({ type: 'android', data: 'fcm-token-rotated-9876543210' })
+    })
+    await waitFor(() =>
+      expect(mockSecureStoreMap.get('loopnow_push_token_v1_user_test_1')).toBe(
+        'fcm-token-rotated-9876543210',
+      ),
+    )
+    await act(async () => {
+      release()
+    })
+
+    await waitFor(() => expect(getByTestId('settings-notifications-toggle')).toBeEnabled())
+    expect(getByTestId('settings-kind-reply_finished')).toBeEnabled()
+  })
+
   it('unregisters push token and deletes FCM token BEFORE signing out of Clerk', async () => {
     notificationsMock.getPermissionsAsync.mockResolvedValue({
       granted: true,

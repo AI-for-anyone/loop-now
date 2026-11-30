@@ -141,6 +141,10 @@ function SignedInShell({
   const activePushTokenRef = useRef<string | null>(null)
   const lastSyncedSignatureRef = useRef<string | null>(null)
   const pushSyncSeqRef = useRef(0)
+  // The latest sync that showed the busy state; it clears that state even if a quiet sync starts after it.
+  const surfacedSyncSeqRef = useRef(0)
+  // Syncs that may show the system permission dialog and have not finished yet.
+  const permissionAsksRef = useRef(0)
   const handledResponseKeysRef = useRef<Set<string>>(new Set())
   const pendingRouteEventRef = useRef<HostEventNotification | null>(null)
   const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -308,9 +312,11 @@ function SignedInShell({
       if (signingOutRef.current) return
       const seq = (pushSyncSeqRef.current += 1)
       if (opts.surfaceError) {
+        surfacedSyncSeqRef.current = seq
         setNotificationSyncing(true)
         setNotificationError(null)
       }
+      if (opts.requestPermission) permissionAsksRef.current += 1
       try {
         const result = await syncPushRegistration({
           userId,
@@ -343,7 +349,8 @@ function SignedInShell({
         }
         return undefined
       } finally {
-        if (mountedRef.current && seq === pushSyncSeqRef.current && opts.surfaceError) {
+        if (opts.requestPermission) permissionAsksRef.current -= 1
+        if (mountedRef.current && opts.surfaceError && seq === surfacedSyncSeqRef.current) {
           setNotificationSyncing(false)
         }
       }
@@ -581,7 +588,14 @@ function SignedInShell({
       appStateRef.current = nextState
       if (wasBackground && nextState === 'active') {
         void loadHosts('background')
-        if (prefsRef.current.enabled && notificationsSupported && !signingOutRef.current) {
+        // The system permission dialog also sends the app to the background and back; the sync that
+        // asked gets the answer itself, and a newer sync here would drop its result.
+        if (
+          prefsRef.current.enabled &&
+          notificationsSupported &&
+          !signingOutRef.current &&
+          permissionAsksRef.current === 0
+        ) {
           void runPushSync(prefsRef.current, { requestPermission: false, surfaceError: false })
         }
       }
