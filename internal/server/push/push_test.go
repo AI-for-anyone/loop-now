@@ -137,12 +137,12 @@ func TestNothingIsSentWhenOffOrSignedOut(t *testing.T) {
 	e.n.Notify(approval("signed out"))
 	e.signIn()
 	// The switch off.
-	if err := e.acc.SetNotify(relay.NotifySettings{ApprovalRequested: true, QuestionAsked: true}); err != nil {
+	if err := e.acc.SetNotify(relay.NotificationSettings{ApprovalRequested: true, QuestionAsked: true}); err != nil {
 		t.Fatal(err)
 	}
 	e.n.Notify(approval("switch off"))
 	// The kind off.
-	if err := e.acc.SetNotify(relay.NotifySettings{Enabled: true, QuestionAsked: true}); err != nil {
+	if err := e.acc.SetNotify(relay.NotificationSettings{Enabled: true, QuestionAsked: true}); err != nil {
 		t.Fatal(err)
 	}
 	e.n.Notify(approval("kind off"))

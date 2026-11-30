@@ -9,8 +9,9 @@ const (
 	KindReplyFinished     = "reply_finished"
 )
 
-// NotifySettings mirrors the NotifySettings schema: the switch "Notify my phones" and which kinds of events it sends.
-type NotifySettings struct {
+// NotificationSettings mirrors the NotificationSettings schema: the switch "Notify my phones" and which kinds of events
+// it sends.
+type NotificationSettings struct {
 	Enabled           bool `json:"enabled"`
 	ApprovalRequested bool `json:"approvalRequested"`
 	QuestionAsked     bool `json:"questionAsked"`
@@ -21,10 +22,10 @@ type NotifySettings struct {
 
 // DefaultNotify is what a computer sends until the person chooses: everything that needs them or ends a task, but not
 // every finished reply.
-var DefaultNotify = NotifySettings{Enabled: true, ApprovalRequested: true, QuestionAsked: true, TaskFinished: true, TaskBlocked: true}
+var DefaultNotify = NotificationSettings{Enabled: true, ApprovalRequested: true, QuestionAsked: true, TaskFinished: true, TaskBlocked: true}
 
 // Allows reports whether the switch is on and kind is chosen.
-func (s NotifySettings) Allows(kind string) bool {
+func (s NotificationSettings) Allows(kind string) bool {
 	if !s.Enabled {
 		return false
 	}
@@ -44,7 +45,7 @@ func (s NotifySettings) Allows(kind string) bool {
 }
 
 // Notify reads the notify settings: the person's choice, else DefaultNotify. They are kept across sign-outs.
-func (a *Account) Notify() NotifySettings {
+func (a *Account) Notify() NotificationSettings {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.file.Notify != nil {
@@ -54,7 +55,7 @@ func (a *Account) Notify() NotifySettings {
 }
 
 // SetNotify saves the notify settings.
-func (a *Account) SetNotify(s NotifySettings) error {
+func (a *Account) SetNotify(s NotificationSettings) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.file.Notify != nil && *a.file.Notify == s {

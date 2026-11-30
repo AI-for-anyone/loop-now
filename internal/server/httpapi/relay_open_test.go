@@ -320,3 +320,40 @@ func TestComputerAndRelayEndpointsWithoutARelay(t *testing.T) {
 		t.Fatalf("%v", *got.URL)
 	}
 }
+
+func TestNotificationSettingsEndpoints(t *testing.T) {
+	e := newRelayEnv(t, false)
+	got := decode[relay.NotificationSettings](t, e.expect(200, "GET", "/notification-settings", nil))
+	if got != relay.DefaultNotify {
+		t.Fatalf("default: %+v", got)
+	}
+	want := relay.NotificationSettings{Enabled: true, QuestionAsked: true, TaskBlocked: true, ReplyFinished: true}
+	body := map[string]any{"enabled": true, "approvalRequested": false, "questionAsked": true, "taskFinished": false,
+		"taskBlocked": true, "replyFinished": true}
+	if got := decode[relay.NotificationSettings](t, e.expect(200, "PUT", "/notification-settings", body)); got != want {
+		t.Fatalf("after PUT: %+v", got)
+	}
+	if got := decode[relay.NotificationSettings](t, e.expect(200, "GET", "/notification-settings", nil)); got != want || e.acc.Notify() != want {
+		t.Fatalf("read back: %+v, kept %+v", got, e.acc.Notify())
+	}
+	missing := map[string]any{"enabled": false}
+	e.expect(422, "PUT", "/notification-settings", missing, "X-Contract-Invalid-Request", "1")
+	unknown := map[string]any{"enabled": true, "approvalRequested": true, "questionAsked": true, "taskFinished": true,
+		"taskBlocked": true, "replyFinished": true, "everything": true}
+	e.expect(422, "PUT", "/notification-settings", unknown, "X-Contract-Invalid-Request", "1")
+	if e.acc.Notify() != want {
+		t.Fatalf("a refused PUT changed the settings: %+v", e.acc.Notify())
+	}
+	// A paired phone may read and change them too.
+	p := e.phone()
+	p.pair()
+	if status, b, _ := p.do("GET", "/notification-settings", nil); status != http.StatusOK || !strings.Contains(string(b), `"replyFinished":true`) {
+		t.Fatalf("at the remote door: %d %s", status, b)
+	}
+	// A server that could not read its relay file cannot keep them.
+	e.api.Relay = nil
+	if got := decode[relay.NotificationSettings](t, e.expect(200, "GET", "/notification-settings", nil)); got != relay.DefaultNotify {
+		t.Fatalf("without a relay file: %+v", got)
+	}
+	e.expect(409, "PUT", "/notification-settings", body)
+}

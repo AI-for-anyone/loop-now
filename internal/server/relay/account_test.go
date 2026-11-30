@@ -481,16 +481,16 @@ func TestComputerNameOnThisMachine(t *testing.T) {
 	}
 }
 
-func TestNotifySettingsDefaultAndAreKept(t *testing.T) {
+func TestNotificationSettingsDefaultAndAreKept(t *testing.T) {
 	e := newAccount(t)
-	want := relay.NotifySettings{Enabled: true, ApprovalRequested: true, QuestionAsked: true, TaskFinished: true, TaskBlocked: true}
+	want := relay.NotificationSettings{Enabled: true, ApprovalRequested: true, QuestionAsked: true, TaskFinished: true, TaskBlocked: true}
 	if got := e.acc.Notify(); got != want {
 		t.Fatalf("fresh computer: %+v", got)
 	}
 	if strings.Contains(string(mustRead(t, e.acc.Path)), "notify") {
 		t.Fatal("the defaults were written to the file; a later change of the defaults would not reach this computer")
 	}
-	changed := relay.NotifySettings{Enabled: true, QuestionAsked: true, ReplyFinished: true}
+	changed := relay.NotificationSettings{Enabled: true, QuestionAsked: true, ReplyFinished: true}
 	if err := e.acc.SetNotify(changed); err != nil {
 		t.Fatal(err)
 	}
@@ -509,14 +509,14 @@ func TestNotifySettingsDefaultAndAreKept(t *testing.T) {
 	if err := other.Load(); err != nil || other.Notify() != changed {
 		t.Fatalf("another relay: %+v %v", other.Notify(), err)
 	}
-	off := relay.NotifySettings{}
+	off := relay.NotificationSettings{}
 	if err := e.acc.SetNotify(off); err != nil || e.acc.Notify() != off {
 		t.Fatalf("all off: %+v %v", e.acc.Notify(), err)
 	}
 }
 
-func TestNotifySettingsAllowKinds(t *testing.T) {
-	s := relay.NotifySettings{Enabled: true, ApprovalRequested: true, TaskBlocked: true}
+func TestNotificationSettingsAllowKinds(t *testing.T) {
+	s := relay.NotificationSettings{Enabled: true, ApprovalRequested: true, TaskBlocked: true}
 	for kind, want := range map[string]bool{
 		relay.KindApprovalRequested: true, relay.KindQuestionAsked: false, relay.KindTaskFinished: false,
 		relay.KindTaskBlocked: true, relay.KindReplyFinished: false, "something_else": false,

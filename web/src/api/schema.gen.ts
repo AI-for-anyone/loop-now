@@ -1197,6 +1197,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/notification-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read what this computer tells the Loop Now account's phones
+         * @description "Notify my phones": while this computer is signed in to a Loop Now account (GET /relay-account) and enabled is
+         *     on, it tells the relay when something needs the person, and the relay sends a push notification to the phones
+         *     signed in to the same account (through Google's push service for Android). Each kind has its own switch:
+         *     approvalRequested (an Agent or task step waits for an approval), questionAsked (an Agent or task step asks the
+         *     person a question), taskFinished and taskBlocked (a task ended or blocked), replyFinished (an Agent's reply to
+         *     the person's own message ended after taking at least a minute). An event carries only the Agent's and the
+         *     project's name, one short line (the tool of an approval, a question's first line, a task's title) and the
+         *     console route that opens the place; never file contents, command output or the rest of a message. Sending is
+         *     best effort: when the relay cannot be reached the event is tried a few times, then dropped. Until the person
+         *     chooses, everything is on except replyFinished; the choice is kept in the data folder with the relay file and
+         *     stays across sign-outs. Also at the remote door with a device session.
+         */
+        get: operations["getNotificationSettings"];
+        /**
+         * Choose what this computer tells the Loop Now account's phones
+         * @description Saved at once and used for the next event; events already waiting for the relay are dropped when their kind is
+         *     now off. It can be set while signed out (nothing is sent until this computer signs in).
+         *     Errors: 422 when a field is missing; 409 relay_signed_out when this server cannot keep it (its relay file in
+         *     the data folder could not be read at start-up).
+         */
+        put: operations["putNotificationSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/model-providers/{providerId}/models": {
         parameters: {
             query?: never;
@@ -5048,6 +5085,20 @@ export interface components {
             defaultName: string;
             /** @description Whether the person gave it a name */
             custom: boolean;
+        };
+        NotificationSettings: {
+            /** @description The switch "Notify my phones"; off sends nothing */
+            enabled: boolean;
+            /** @description An Agent or task step waits for the person's approval */
+            approvalRequested: boolean;
+            /** @description An Agent or task step asks the person a question */
+            questionAsked: boolean;
+            /** @description A task ended (done, failed or cancelled) */
+            taskFinished: boolean;
+            /** @description A task blocked and waits for the person */
+            taskBlocked: boolean;
+            /** @description An Agent's reply to the person's own message ended after at least a minute (off until chosen) */
+            replyFinished: boolean;
         };
         ComputerPatch: {
             /** @description The new name; null or blank goes back to defaultName */
@@ -13222,6 +13273,60 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
+        };
+    };
+    getNotificationSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The settings */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationSettings"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    putNotificationSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationSettings"];
+            };
+        };
+        responses: {
+            /** @description The settings */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationSettings"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
             422: components["responses"]["ValidationFailed"];
         };
     };

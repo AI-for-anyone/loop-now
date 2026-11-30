@@ -59,7 +59,7 @@ type File struct {
 	// Name is the name the person gave this computer; empty means the default (HostName).
 	Name string `json:"name,omitempty"`
 	// Notify is the person's choice of what this computer sends to their phones; nil means DefaultNotify.
-	Notify *NotifySettings `json:"notify,omitempty"`
+	Notify *NotificationSettings `json:"notify,omitempty"`
 }
 
 // Status mirrors the RelayAccount schema.
