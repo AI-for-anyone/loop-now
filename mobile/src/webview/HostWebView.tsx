@@ -18,6 +18,7 @@ import type {
   WebViewOpenWindowEvent,
   WebViewProgressEvent,
 } from 'react-native-webview/lib/WebViewTypes'
+import { getAppVersion } from '../config/env'
 import { useI18n, type Messages } from '../i18n'
 import { sanitizeNotificationPath } from '../notifications/routing'
 import type { RelayClient } from '../relay/client'
@@ -31,7 +32,11 @@ import {
 import type { PairedStore } from '../session/pairedStore'
 import { useTheme } from '../theme/useTheme'
 import { classifyWebViewUrl } from './allowlist'
-import { parseWebViewBridgeMessage, WEBVIEW_BRIDGE_SCRIPT } from './bridge'
+import {
+  buildWebViewApplicationName,
+  parseWebViewBridgeMessage,
+  WEBVIEW_BRIDGE_SCRIPT,
+} from './bridge'
 
 export interface HostTargetNavigation {
   path: string
@@ -523,6 +528,7 @@ export const HostWebView = forwardRef<HostWebViewHandle, HostWebViewProps>(funct
         key={`${host.id}-${phase.loadId}`}
         ref={webViewRef}
         source={{ uri: phase.uri }}
+        applicationNameForUserAgent={buildWebViewApplicationName(getAppVersion())}
         originWhitelist={['https://*']}
         allowFileAccess={false}
         allowFileAccessFromFileURLs={false}

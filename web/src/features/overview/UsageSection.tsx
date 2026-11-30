@@ -101,13 +101,13 @@ function UsageBar({ line, dimension, max, most }: { line: UsageLine; dimension: 
     <li
       tabIndex={0}
       aria-describedby={detailId}
-      className="group relative grid min-h-[32px] grid-cols-[minmax(76px,160px)_minmax(0,1fr)_minmax(112px,max-content)] items-center gap-x-3.5 gap-y-1 rounded-ticket outline-none focus-visible:shadow-focus"
+      className="group relative grid min-h-[32px] grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 rounded-ticket py-1 outline-none focus-visible:shadow-focus sm:grid-cols-[minmax(76px,160px)_minmax(0,1fr)_minmax(112px,max-content)] sm:gap-x-3.5 sm:gap-y-1 sm:py-0"
     >
       <LineName line={line} dimension={dimension} />
       <span
         aria-hidden="true"
         data-usage-track
-        className="flex h-[16px] min-w-0 overflow-hidden rounded-[4px] border border-hairline-strong bg-surface-subtle"
+        className="col-span-2 row-start-2 flex h-[16px] min-w-0 overflow-hidden rounded-[4px] border border-hairline-strong bg-surface-subtle sm:col-span-1 sm:col-start-2 sm:row-start-1"
       >
         {PARTS.map((part) =>
           line[part] > 0 ? (
@@ -115,7 +115,7 @@ function UsageBar({ line, dimension, max, most }: { line: UsageLine; dimension: 
           ) : null,
         )}
       </span>
-      <span className="flex items-center justify-end gap-2 font-mono text-[12px] font-medium tabular-nums">
+      <span className="col-start-2 row-start-1 flex shrink-0 items-center justify-end gap-2 font-mono text-[12px] font-medium tabular-nums sm:col-start-3">
         {fmt(line.total)}
         {most && (
           <span className="rounded-[4px] bg-surface-active px-1.5 font-sans text-[11px] leading-[18px] font-semibold text-ink">

@@ -8,6 +8,7 @@ import { HostWorkspace, type HostWorkspaceHandle } from './HostWorkspace'
 
 interface MockWebViewProps {
   source?: { uri?: string }
+  applicationNameForUserAgent?: string
   onShouldStartLoadWithRequest?: (req: { url: string }) => boolean
   onMessage?: (event: { nativeEvent: { data: string } }) => void
   onNavigationStateChange?: (nav: { url: string; canGoBack: boolean; loading: boolean }) => void
@@ -333,6 +334,7 @@ describe('HostWorkspace', () => {
       ).toBeTruthy(),
     )
   })
+
   it('keeps the deep-linked path of an unpaired host when the page reports "/" before pairing authenticates on Android', async () => {
     const originalOs = Platform.OS
     Object.defineProperty(Platform, 'OS', { value: 'android', configurable: true })
@@ -410,5 +412,54 @@ describe('HostWorkspace', () => {
     } finally {
       Object.defineProperty(Platform, 'OS', { value: originalOs, configurable: true })
     }
+  })
+
+  it('marks the WebView user agent with LoopNowApp/<version> and keeps only back, switcher and reload in a borderless app bar (no gear)', async () => {
+    const pairedStore = createPairedStore(createMemoryStorage())
+    await pairedStore.markPaired('user_1', HOST_A.id, HOST_A.hostname)
+
+    const relay: RelayClient = {
+      baseUrl: 'https://relay.loop-now.app',
+      listHosts: jest.fn(async () => [HOST_A]),
+      openHost: jest.fn(),
+      registerPushToken: jest.fn(),
+      unregisterPushToken: jest.fn(),
+    }
+
+    const { getByTestId, queryByTestId } = await render(
+      <HostWorkspace
+        visible
+        userId="user_1"
+        hosts={[HOST_A]}
+        openedHosts={[HOST_A]}
+        activeHostId={HOST_A.id}
+        relay={relay}
+        pairedStore={pairedStore}
+        relayOrigins={['https://relay.loop-now.app', 'https://loop-now.app']}
+        deviceName="Pixel 9 · Loop Now app"
+        onSelectHost={jest.fn()}
+        onSelectHostById={jest.fn()}
+        onBackToComputers={jest.fn()}
+        onOpenSettings={jest.fn()}
+        onRefreshHosts={jest.fn()}
+      />,
+    )
+
+    await waitFor(() => expect(getByTestId('mock-webview-https://studio.loop-now.app/')).toBeTruthy())
+    const instance = mockWebViewInstances[mockWebViewInstances.length - 1]
+    expect(instance?.props.applicationNameForUserAgent).toMatch(/^LoopNowApp\/[^\s]+$/)
+
+    // App bar keeps back, computer switcher and reload; the app settings gear is omitted so only the console gear remains.
+    expect(getByTestId('workspace-back-button')).toBeTruthy()
+    expect(getByTestId('computer-switcher-button')).toBeTruthy()
+    expect(getByTestId('workspace-reload-button')).toBeTruthy()
+    expect(queryByTestId('workspace-settings-button')).toBeNull()
+
+    // App bar drops its bottom hairline so it reads seamlessly as one bar with the embedded console header below.
+    const header = getByTestId('workspace-header')
+    const flattened = Array.isArray(header.props.style)
+      ? Object.assign({}, ...header.props.style)
+      : header.props.style
+    expect(flattened.borderBottomWidth).toBe(0)
   })
 })

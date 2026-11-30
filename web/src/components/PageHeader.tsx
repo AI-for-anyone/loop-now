@@ -58,7 +58,7 @@ export function PageHeader({
   className?: string
 }) {
   const heading = (
-    <h1 className={cn(sheetTitleClass, 'truncate', lead && 'min-w-0')}>
+    <h1 className={cn(sheetTitleClass, 'truncate', lead ? 'min-w-0' : 'max-sm:basis-full')}>
       {title}
     </h1>
   )
@@ -69,16 +69,22 @@ export function PageHeader({
       <div
         data-page-bar
         className={cn(
-          'relative flex min-h-12 flex-wrap items-center gap-y-1.5 border-b border-hairline bg-surface-canvas px-4 py-1.5 sm:px-6 nav:min-h-12 nav:py-1',
-          (crumbs.length > 0 || collapsed) && 'gap-x-1.5',
+          'relative flex min-h-12 flex-col items-stretch gap-y-1.5 border-b border-hairline bg-surface-canvas px-4 py-2 sm:flex-row sm:flex-wrap sm:items-center sm:px-6 sm:py-1.5 nav:min-h-12 nav:py-1',
+          (crumbs.length > 0 || collapsed) && 'sm:gap-x-1.5',
           desktop && 'window-drag',
           collapsed && desktop && 'nav:pl-[84px]',
         )}
       >
-        <div className="flex min-w-0 items-center gap-2">
+        <div
+          data-page-crumbs
+          className={cn(
+            'flex min-w-0 items-center gap-2',
+            crumbs.length === 0 && 'max-nav:hidden',
+          )}
+        >
           <SidebarExpandButton />
           <nav aria-label={t.shell.breadcrumb} className="min-w-0 shrink-0">
-            <ol className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-[13.5px] font-medium text-ink-500 nav:leading-4">
+            <ol className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-[12px] leading-4 font-medium text-ink-500 sm:text-[13.5px] nav:leading-4">
               {crumbs.map((crumb, index) => (
                 <Fragment key={index}>
                   <li className="min-w-0 shrink-0 [overflow-wrap:anywhere]">
@@ -101,9 +107,9 @@ export function PageHeader({
             </ol>
           </nav>
         </div>
-        <div data-page-title-row className="relative flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1.5">
+        <div data-page-title-row className="relative flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2 sm:gap-y-1.5">
           {lead ? (
-            <div data-page-title-lead className="flex min-w-0 items-center gap-2">
+            <div data-page-title-lead className="flex min-w-0 items-center gap-2 max-sm:basis-full">
               {lead}
               {heading}
             </div>
@@ -111,12 +117,12 @@ export function PageHeader({
             heading
           )}
           {children && (
-            <div data-page-meta className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1.5 text-[13px] text-ink-500">
+            <div data-page-meta className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1.5 text-[13px] text-ink-500 max-sm:basis-full">
               {children}
             </div>
           )}
           {actions && (
-            <div data-page-actions className="ml-auto flex shrink-0 flex-wrap items-center gap-2">
+            <div data-page-actions className="ml-auto flex shrink-0 flex-wrap items-center gap-2 max-sm:ml-0 max-sm:min-w-0 max-sm:shrink max-sm:basis-full">
               {actions}
             </div>
           )}

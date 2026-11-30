@@ -16,3 +16,6 @@ export function useMediaQuery(query: string): boolean {
 
 // Narrow screens, where the sidebar folds into the drawer and stubs are hidden (matches Tailwind's max-nav).
 export const narrowQuery = '(width < 56.3125rem)'
+
+// Phone and compact screens, where multi-column overview tables switch to stacked cards (matches Tailwind's max-md).
+export const phoneQuery = '(width < 48rem)'
