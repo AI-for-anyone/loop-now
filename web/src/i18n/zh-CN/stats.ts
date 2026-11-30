@@ -1,23 +1,8 @@
-import { formatCount as grouped } from './format'
+import { formatCompact, formatCount as grouped } from './format'
 
 // Stats page (second design draft). How numbers and durations are written lives here too: tokens
-// switch between exact counts, “万” (wan, 10,000) and “亿” (yi, 100,000,000); durations switch to
-// seconds, minutes or hours depending on size.
+// use K / M / B (matching the English UI), durations switch to seconds, minutes or hours depending on size.
 const oneDecimal = (value: number) => grouped(Math.round(value * 10) / 10)
-
-// Tokens: exact count below 10,000; “万” (wan, 10,000) up to 100,000,000 (one decimal under
-// 1,000,000, whole numbers above); “亿” (yi, 100,000,000) from 100,000,000 up (one decimal
-// under 10,000,000,000, whole numbers above).
-function formatTokens(tokens: number, smallUnit: string): string {
-  const count = Math.round(tokens)
-  if (count < 10_000) return smallUnit ? `${grouped(count)} ${smallUnit}` : grouped(count)
-  if (count >= 99_995_000) {
-    const yi = count / 100_000_000
-    return `${yi >= 100 ? grouped(Math.round(yi)) : oneDecimal(yi)} 亿`
-  }
-  const wan = count / 10_000
-  return `${wan >= 100 ? grouped(Math.round(wan)) : oneDecimal(wan)} 万`
-}
 
 export const stats = {
   title: '统计',
@@ -44,8 +29,12 @@ export const stats = {
   none: '—',
   total: '合计',
 
-  wan: (tokens: number) => formatTokens(tokens, 'token'),
-  wanAxis: (wan: number) => formatTokens(wan * 10_000, ''),
+  // Tokens use K / M / B (matching the English UI) from 1,000 up; below 1,000 the count is written out as is.
+  wan: (tokens: number) => {
+    const count = Math.round(tokens)
+    return count < 1000 ? `${grouped(count)} token` : formatCompact(count)
+  },
+  wanAxis: (wan: number) => formatCompact(Math.round(wan * 10_000)),
   number: (n: number) => grouped(n),
   count: (n: number) => `${grouped(n)} 次`,
   items: (n: number) => `${grouped(n)} 个`,
@@ -119,8 +108,8 @@ export const stats = {
     unit: '每次模型调用送进去的输入，含缓存读（token）',
     compactions: (n: number) => `压缩 ${grouped(n)} 次`,
     reopen: '该重开',
-    reopenTitle: '平均上下文超过 12 万 token',
-    note: '超过 12 万就该考虑让它重开会话；压缩次数越多，说明它越常把早先的东西忘掉。',
+    reopenTitle: '平均上下文超过 120K token',
+    note: '超过 120K 就该考虑让它重开会话；压缩次数越多，说明它越常把早先的东西忘掉。',
     none: '这段时间没有模型调用。',
   },
 
