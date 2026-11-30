@@ -1,6 +1,18 @@
-import { parseWebViewBridgeMessage, WEBVIEW_BRIDGE_SCRIPT } from './bridge'
+import {
+  buildWebViewApplicationName,
+  parseWebViewBridgeMessage,
+  WEBVIEW_BRIDGE_SCRIPT,
+  WEBVIEW_USER_AGENT_APP_NAME,
+} from './bridge'
 
 describe('WebView bridge', () => {
+  it('formats the LoopNowApp user-agent application suffix with the app version', () => {
+    expect(WEBVIEW_USER_AGENT_APP_NAME).toBe('LoopNowApp')
+    expect(buildWebViewApplicationName('0.1.0')).toBe('LoopNowApp/0.1.0')
+    expect(buildWebViewApplicationName(' 0.2.1-beta.1 ')).toBe('LoopNowApp/0.2.1-beta.1')
+    expect(buildWebViewApplicationName('   ')).toBe('LoopNowApp')
+  })
+
   it('parses valid bridge messages', () => {
     expect(parseWebViewBridgeMessage('{"type":"unauthenticated"}')).toEqual({
       type: 'unauthenticated',
