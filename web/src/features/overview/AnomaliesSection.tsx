@@ -49,13 +49,13 @@ function AnomalyItem({ item }: { item: Anomaly }) {
     <li>
       <Link
         to={to}
-        className="grid grid-cols-[minmax(56px,80px)_minmax(0,1fr)] items-center gap-x-3.5 gap-y-1 border-b border-hairline px-1 py-2 text-ink hover:bg-surface-hover sm:grid-cols-[80px_minmax(0,1fr)_max-content]"
+        className="grid grid-cols-[minmax(56px,80px)_minmax(0,1fr)] items-start gap-x-3.5 gap-y-1 border-b border-hairline px-1 py-2 text-ink hover:bg-surface-hover sm:grid-cols-[80px_minmax(0,1fr)_max-content] sm:items-center"
       >
-        <span className="flex flex-col">
+        <span className="flex min-w-0 flex-col">
           <span className="font-mono text-[12.5px] leading-tight font-medium tabular-nums">
             {t.overview.anomalies.time(item.at)}
           </span>
-          <span className="text-[11px] leading-tight text-ink-500">{dayLabel(item.at)}</span>
+          <span className="truncate text-[11px] leading-tight text-ink-500">{dayLabel(item.at)}</span>
         </span>
         <span className="flex min-w-0 flex-col gap-0.5">
           <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Popover as PopoverPrimitive } from 'radix-ui'
 import { CheckIcon, ChevronDownIcon, ExternalLinkIcon, MonitorIcon } from 'lucide-react'
 import type { Schemas } from '@/api/client'
+import { inMobileApp } from '@/features/mobile/mobile-app'
 import { t } from '@/i18n'
 import { narrowQuery, useMediaQuery } from '@/lib/use-media-query'
 import { cn } from '@/lib/utils'
@@ -27,9 +28,12 @@ export function ComputerSwitcher({
 }) {
   const copy = t.devices.switcher
   const narrow = useMediaQuery(narrowQuery)
+  const embedded = inMobileApp()
   const { hosts, refresh } = useRelayHostsContext()
   const [open, setOpen] = useState(false)
 
+  // Inside the Loop Now mobile app WebView, the native app bar owns switching computers.
+  if (embedded) return null
   if (placement === 'desktop' && narrow) return null
   if (placement === 'mobile' && !narrow) return null
 

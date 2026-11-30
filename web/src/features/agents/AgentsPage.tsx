@@ -8,6 +8,7 @@ import { useSidebarControl } from '@/app/sidebar-context'
 import { hasInsetTitleBar } from '@/features/desktop/desktop'
 import { ComputerSwitcher } from '@/features/devices/ComputerSwitcher'
 import { hasOtherComputers, useRelayHostsContext } from '@/features/devices/relay-hosts-context'
+import { inMobileApp } from '@/features/mobile/mobile-app'
 import { reachability } from '@/api/client'
 import { useAgents } from '@/api/queries'
 import { useScope } from '@/features/projects/scope-context'
@@ -45,7 +46,7 @@ function CollapsedBar() {
   const { collapsed } = useSidebarControl()
   const { hosts } = useRelayHostsContext()
   const narrow = useMediaQuery(narrowQuery)
-  const showSwitcher = !narrow && hasOtherComputers(hosts)
+  const showSwitcher = !narrow && !inMobileApp() && hasOtherComputers(hosts)
   if (!collapsed && !showSwitcher) return null
   const desktop = hasInsetTitleBar()
   return (

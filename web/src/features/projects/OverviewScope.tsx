@@ -75,7 +75,7 @@ export function ScopeTag({ scope, projectId }: { scope: Schemas['AgentScope']; p
   return (
     <span
       className={cn(
-        'inline-flex max-w-[220px] shrink-0 items-center gap-1 rounded-[6px] bg-surface-control px-1.5 text-[12.5px] leading-[22px] font-medium',
+        'inline-flex max-w-[min(220px,100%)] min-w-0 shrink-0 items-center gap-1 rounded-[6px] bg-surface-control px-1.5 text-[12.5px] leading-[22px] font-medium',
         label.kind === 'deleted'
           ? 'border border-hairline text-ink-500'
           : 'border border-hairline-strong text-ink-700',

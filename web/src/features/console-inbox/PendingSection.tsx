@@ -71,17 +71,17 @@ export function PendingSection({ scope = {} }: { scope?: ScopeQuery }) {
 }
 
 const rowClass =
-  'grid min-h-9 grid-cols-[minmax(52px,76px)_minmax(0,1fr)] items-center gap-x-3 gap-y-0.5 border-t border-hairline px-1 py-1.5 text-ink hover:bg-surface-hover sm:grid-cols-[76px_minmax(0,1fr)_max-content]'
+  'grid min-h-9 grid-cols-[minmax(56px,76px)_minmax(0,1fr)] items-start gap-x-3 gap-y-0.5 border-t border-hairline px-1 py-1.5 text-ink hover:bg-surface-hover sm:grid-cols-[76px_minmax(0,1fr)_max-content] sm:items-center'
 
 function PendingRow({ item }: { item: Item }) {
   const { message } = item
   const body = (target: string | null, field?: string) => (
     <>
-      <span className="flex items-baseline gap-1.5 sm:flex-col sm:gap-0">
+      <span className="flex min-w-0 flex-col">
         <span className="font-mono text-[12px] leading-tight font-semibold tabular-nums">
           {t.overview.anomalies.time(message.createdAt)}
         </span>
-        <span className="text-[11px] leading-tight text-ink-500">{dayLabel(message.createdAt)}</span>
+        <span className="truncate text-[11px] leading-tight text-ink-500">{dayLabel(message.createdAt)}</span>
       </span>
       <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
         <Badge variant="stamp" tone={item.kind === 'question' ? 'busy' : 'info'} className="[--stamp-tilt:0deg]">
@@ -96,7 +96,7 @@ function PendingRow({ item }: { item: Item }) {
         )}
         {message.from.kind === 'agent' && <ScopeTag scope={item.projectId ? 'project' : 'platform'} projectId={item.projectId} />}
         {field && <span className="shrink-0 text-[11.5px] [overflow-wrap:anywhere] text-ink-500">{field}</span>}
-        <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink-700">{message.preview}</span>
+        <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink-700 max-sm:basis-full">{message.preview}</span>
       </span>
       {target && (
         <span className="col-start-2 inline-flex items-center gap-1 text-[12.5px] font-semibold whitespace-nowrap sm:col-start-auto">

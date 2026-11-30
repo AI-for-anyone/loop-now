@@ -5,6 +5,14 @@
 // 2. Detect successful /api/v1/context responses to confirm the device session cookie is active.
 // 3. Report document title updates for the native header.
 
+// User-agent suffix appended to host WebViews so the embedded console hides controls the app bar already owns.
+export const WEBVIEW_USER_AGENT_APP_NAME = 'LoopNowApp'
+
+export function buildWebViewApplicationName(appVersion: string): string {
+  const version = appVersion.trim().replace(/\s+/g, '')
+  return version ? `${WEBVIEW_USER_AGENT_APP_NAME}/${version}` : WEBVIEW_USER_AGENT_APP_NAME
+}
+
 export type WebViewBridgeMessage =
   | { type: 'unauthenticated' }
   | { type: 'authenticated' }

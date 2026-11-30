@@ -122,11 +122,11 @@ export const HostWorkspace = forwardRef<HostWorkspaceHandle, HostWorkspaceProps>
           style={[styles.safe, { backgroundColor: colors.headerBg }]}
         >
           <View
+            testID="workspace-header"
             style={[
               styles.header,
               {
                 backgroundColor: colors.headerBg,
-                borderBottomColor: colors.headerBorder,
               },
             ]}
           >
@@ -173,41 +173,22 @@ export const HostWorkspace = forwardRef<HostWorkspaceHandle, HostWorkspaceProps>
               <Text style={[styles.triggerChevron, { color: colors.ink500 }]}>▾</Text>
             </Pressable>
 
-            <View style={styles.rightActions}>
-              <Pressable
-                testID="workspace-reload-button"
-                accessibilityRole="button"
-                accessibilityLabel={t.workspace.reload}
-                onPress={handleReload}
-                style={({ pressed }) => [
-                  styles.iconButton,
-                  {
-                    backgroundColor: pressed ? colors.surfaceHover : colors.surfaceControl,
-                    borderColor: colors.hairline,
-                    borderRadius: radii.ticket,
-                  },
-                ]}
-              >
-                <Text style={[styles.iconButtonText, { color: colors.ink }]}>↻</Text>
-              </Pressable>
-
-              <Pressable
-                testID="workspace-settings-button"
-                accessibilityRole="button"
-                accessibilityLabel={t.workspace.settings}
-                onPress={onOpenSettings}
-                style={({ pressed }) => [
-                  styles.iconButton,
-                  {
-                    backgroundColor: pressed ? colors.surfaceHover : colors.surfaceControl,
-                    borderColor: colors.hairline,
-                    borderRadius: radii.ticket,
-                  },
-                ]}
-              >
-                <Text style={[styles.iconButtonText, { color: colors.ink }]}>⚙</Text>
-              </Pressable>
-            </View>
+            <Pressable
+              testID="workspace-reload-button"
+              accessibilityRole="button"
+              accessibilityLabel={t.workspace.reload}
+              onPress={handleReload}
+              style={({ pressed }) => [
+                styles.iconButton,
+                {
+                  backgroundColor: pressed ? colors.surfaceHover : colors.surfaceControl,
+                  borderColor: colors.hairline,
+                  borderRadius: radii.ticket,
+                },
+              ]}
+            >
+              <Text style={[styles.iconButtonText, { color: colors.ink }]}>↻</Text>
+            </Pressable>
           </View>
 
           <View style={[styles.webViewPool, { backgroundColor: colors.surfaceCanvas }]}>
@@ -422,16 +403,18 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   header: {
-    height: 50,
-    paddingHorizontal: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    minHeight: 40,
+    paddingHorizontal: 12,
+    paddingTop: 4,
+    paddingBottom: 2,
+    borderBottomWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
   iconButton: {
-    width: 36,
-    height: 36,
+    width: 34,
+    height: 34,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -442,7 +425,7 @@ const styles = StyleSheet.create({
   },
   switcherTrigger: {
     flex: 1,
-    height: 36,
+    height: 34,
     borderWidth: 1,
     paddingHorizontal: 10,
     flexDirection: 'row',
@@ -462,11 +445,6 @@ const styles = StyleSheet.create({
   },
   triggerChevron: {
     fontSize: 13,
-  },
-  rightActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
   },
   webViewPool: {
     flex: 1,

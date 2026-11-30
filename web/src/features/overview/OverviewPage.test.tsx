@@ -1,7 +1,8 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { routes } from '@/app/routes'
+import { phoneQuery } from '@/lib/use-media-query'
 import { apiUrl, defaultProject, errorBody, makeAgent, makeRun, makeStatus } from '@/test/api'
 import { FakeEventSource } from '@/test/fake-event-source'
 import { anomalyPage, makeAgentOverview, makeAnomaly, makeUsageRow, renderOverview, usagePage } from '@/test/overview'
@@ -464,5 +465,94 @@ describe('Overview workspace layout', () => {
     const range = within(usage).getByRole('radiogroup', { name: 'Period' })
     expect(range).toHaveClass('rounded-[8px]', 'border', 'border-hairline', 'bg-segment-track')
     expect(within(range).getByRole('radio', { name: 'Today' })).toHaveClass('data-[state=on]:bg-segment-active')
+    // Phone layout places the usage bar track full-width on row 2 so name, total and bar never collide.
+    expect(lines[0]).toHaveClass('grid-cols-[minmax(0,1fr)_auto]', 'sm:grid-cols-[minmax(76px,160px)_minmax(0,1fr)_minmax(112px,max-content)]')
+    expect(track).toHaveClass('col-span-2', 'row-start-2', 'sm:col-span-1', 'sm:col-start-2', 'sm:row-start-1')
+  })
+})
+
+describe('Overview phone layout', () => {
+  const defaultMatchMedia = window.matchMedia
+
+  afterEach(() => {
+    window.matchMedia = defaultMatchMedia
+  })
+
+  const mockPhoneViewport = () => {
+    window.matchMedia = ((query: string) => ({
+      matches: query === phoneQuery,
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    })) as typeof window.matchMedia
+  }
+
+  it('at phone width renders stacked Agent cards instead of the 4-column table, keeping identity, badges, process, reply and queue in separate bands', async () => {
+    mockPhoneViewport()
+    const agent = makeAgent({ name: 'manager-agent' })
+    const overviewAgent = makeAgentOverview({
+      agentId: agent.id,
+      name: agent.name,
+      projectId: defaultProject.id,
+      model: { provider: 'openai-codex', modelId: 'gpt-5.3-codex' },
+      lastRun: makeRun({ status: 'completed' }),
+    })
+    overviewAgent.status = makeStatus(agent.id, {
+      busy: false,
+      processState: 'stopped',
+      queued: { interrupt: 1, normal: 2 },
+    })
+
+    const { snapshot, user } = await renderOverview({ handlers: baseHandlers([agent]) })
+    await snapshot([overviewAgent])
+
+    const runRegion = section('Run status')
+    expect(within(runRegion).queryByRole('table')).toBeNull()
+
+    const list = within(runRegion).getByRole('list', { name: 'Agent run status' })
+    expect(list).toHaveAttribute('data-agent-cards')
+    const card = within(list).getByRole('listitem')
+    expect(card).toHaveAttribute('data-agent-id', agent.id)
+    expect(card).toHaveClass('flex-col')
+
+    // Band 1: full identity link (avatar + name + model) without project chip colliding into it.
+    const head = card.querySelector('[data-agent-card-head]') as HTMLElement
+    expect(head).not.toBeNull()
+    const link = within(head).getByRole('link', { name: /manager-agent/ })
+    expect(link).toHaveAttribute('href', `/agents/${agent.id}/chat`)
+    expect(within(head).getByText('manager-agent')).toBeInTheDocument()
+    expect(within(head).getByText('openai-codex / gpt-5.3-codex')).toBeInTheDocument()
+    expect(within(head).queryByText(defaultProject.name)).toBeNull()
+
+    // Band 2: project chip and state pill sit side by side in a wrapping badge row, separate from the process line.
+    const badges = card.querySelector('[data-agent-card-badges]') as HTMLElement
+    expect(badges).not.toBeNull()
+    expect(badges).toHaveClass('flex-wrap')
+    expect(within(badges).getByText(defaultProject.name)).toBeInTheDocument()
+    const scopeChip = within(badges).getByText(defaultProject.name).closest('span.inline-flex')!
+    expect(scopeChip).toHaveClass('max-w-[min(220px,100%)]', 'min-w-0')
+    expect(within(badges).getByText('Idle').closest('[data-state-pill]')).toHaveAttribute('data-state-pill', 'idle')
+    expect(within(badges).queryByText(/Stopped/)).toBeNull()
+
+    // Band 3: process subline lives in its own block outside the badges row.
+    const process = card.querySelector('[data-agent-card-process]') as HTMLElement
+    expect(process).not.toBeNull()
+    expect(process).toHaveTextContent('Stopped')
+    expect(process).toHaveTextContent('Never started')
+
+    // Band 4: footer separates current/last reply on the left from queue summary on the right.
+    const footer = card.querySelector('[data-agent-card-footer]') as HTMLElement
+    expect(footer).not.toBeNull()
+    expect(footer).toHaveTextContent('Last reply completed')
+    expect(footer).toHaveTextContent('Queue')
+    expect(footer).toHaveTextContent('3 messages queued: 1 interrupt, 2 normal')
+
+    // Tapping the card link opens the Agent's chat.
+    await user.click(link)
+    expect(await screen.findByRole('log', { name: 'Conversation' })).toBeInTheDocument()
   })
 })

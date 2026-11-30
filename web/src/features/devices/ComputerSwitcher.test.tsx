@@ -49,9 +49,22 @@ const overviewHandlers = () => [
 ]
 
 const defaultMatchMedia = window.matchMedia
+const defaultUserAgentDescriptor = Object.getOwnPropertyDescriptor(window.navigator, 'userAgent')
+
+function setUserAgent(value: string) {
+  Object.defineProperty(window.navigator, 'userAgent', {
+    value,
+    configurable: true,
+  })
+}
 
 afterEach(() => {
   window.matchMedia = defaultMatchMedia
+  if (defaultUserAgentDescriptor) {
+    Object.defineProperty(window.navigator, 'userAgent', defaultUserAgentDescriptor)
+  } else {
+    delete (window.navigator as { userAgent?: string }).userAgent
+  }
 })
 
 describe('ComputerSwitcher', () => {
@@ -224,5 +237,46 @@ describe('ComputerSwitcher', () => {
     await user.click(within(section).getByRole('button', { name: 'Save name' }))
 
     expect(await screen.findByRole('button', { name: 'Switch computer, current: Desk iMac' })).toBeInTheDocument()
+  })
+
+  it('hides the console computer switcher and wordmark inside the mobile app WebView while keeping the navigation drawer button and console settings entry', async () => {
+    setUserAgent('Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 Mobile Safari/537.36 LoopNowApp/0.1.0')
+    window.matchMedia = ((query: string) => ({
+      matches: query === narrowQuery,
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    })) as typeof window.matchMedia
+
+    let hostsFetched = false
+    server.use(
+      ...overviewHandlers(),
+      http.get(apiUrl('/relay/hosts'), () => {
+        hostsFetched = true
+        return HttpResponse.json({ hosts: [selfMac, otherOnline] })
+      }),
+      ...baseHandlers([]),
+    )
+
+    const user = userEvent.setup()
+    renderRoutes(routes, '/')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Overview' })).toBeInTheDocument()
+    await waitFor(() => expect(hostsFetched).toBe(true))
+
+    // Computer switcher is owned by the native app bar in embedded mode.
+    expect(screen.queryByRole('button', { name: /Switch computer/ })).toBeNull()
+
+    const mobileHeader = screen.getByRole('button', { name: 'Open navigation' }).closest('header')!
+    expect(mobileHeader).toHaveAttribute('data-embedded', 'true')
+    expect(mobileHeader.querySelector('[data-brand-wordmark]')).toBeNull()
+    expect(within(mobileHeader).getByRole('link', { name: 'Global settings' })).toHaveAttribute('href', '/settings')
+
+    // Sidebar drawer still opens from the embedded console bar.
+    await user.click(within(mobileHeader).getByRole('button', { name: 'Open navigation' }))
+    expect(await screen.findByRole('dialog', { name: 'Main navigation' })).toBeInTheDocument()
   })
 })

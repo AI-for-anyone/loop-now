@@ -8,6 +8,7 @@ import { runErrorText, runPhaseText, runStatusText, useRunRuntimeName } from '@/
 import { ScopeTag } from '@/features/projects/OverviewScope'
 import { SleepUntil } from '@/features/sleep/SleepUntil'
 import { t } from '@/i18n'
+import { phoneQuery, useMediaQuery } from '@/lib/use-media-query'
 import { useNow } from '@/lib/use-now'
 import { cn } from '@/lib/utils'
 import { rowState, summarize, type AgentRowState, type OverviewState } from './overview-state'
@@ -24,7 +25,10 @@ function names(agents: AgentOverview[]): string {
 }
 
 const KPI_CELL_CLASS =
-  'flex min-w-0 flex-col justify-center gap-0.5 px-3.5 py-2'
+  'flex min-w-0 flex-col justify-center gap-0.5 border-hairline px-3.5 py-2'
+
+const KPI_STRIP_CLASS =
+  'grid min-h-[58px] grid-cols-2 overflow-hidden rounded-card border border-hairline bg-surface-control max-sm:[&>*:nth-child(2n)]:border-l max-sm:[&>*:nth-child(n+3)]:border-t sm:grid-cols-3 sm:max-lg:[&>*:not(:nth-child(3n+1))]:border-l sm:max-lg:[&>*:nth-child(n+4)]:border-t lg:grid-cols-5 lg:divide-x lg:divide-hairline'
 
 // Single-row hairline KPI strip (~56px tall): Replying · Idle · Queued · Issues 24h · Today's tokens with Stats link.
 // When syncing, renders a matching 5-cell skeleton strip.
@@ -45,10 +49,10 @@ export function OverviewKpiStrip({
     return (
       <div
         aria-busy="true"
-        className="grid min-h-[58px] grid-cols-2 divide-y divide-hairline overflow-hidden rounded-card border border-hairline bg-surface-control sm:grid-cols-3 lg:grid-cols-5 lg:divide-x lg:divide-y-0"
+        className={KPI_STRIP_CLASS}
       >
         {[0, 1, 2, 3, 4].map((index) => (
-          <div key={index} className={KPI_CELL_CLASS}>
+          <div key={index} className={cn(KPI_CELL_CLASS, index === 4 && 'col-span-2 sm:col-span-1')}>
             <span className="riso-skeleton h-3 w-16 rounded-stamp" />
             <span className="riso-skeleton mt-1 h-5 w-12 rounded-stamp" />
           </div>
@@ -64,7 +68,7 @@ export function OverviewKpiStrip({
   return (
     <ul
       aria-label={t.overview.run.summaryLabel}
-      className="grid min-h-[58px] grid-cols-2 divide-y divide-hairline overflow-hidden rounded-card border border-hairline bg-surface-control sm:grid-cols-3 lg:grid-cols-5 lg:divide-x lg:divide-y-0"
+      className={KPI_STRIP_CLASS}
     >
       <li data-tile="busy" className={cn(KPI_CELL_CLASS, '')}>
         <div className="flex items-baseline justify-between gap-2">
@@ -203,7 +207,7 @@ const PROCESS_DOT: Record<Schemas['ProcessState'], string> = {
 }
 
 // Low-priority process telemetry folded into a concise muted subline beneath the state pill (with full detail in title).
-function ProcessSubline({ agent, now }: { agent: AgentOverview; now: number }) {
+function ProcessSubline({ agent, now, className }: { agent: AgentOverview; now: number; className?: string }) {
   const { processState, processPid, processStartedAt } = agent.status
   const exit = agent.lastProcessExit
   const label = t.overview.run.process[processState] ?? t.common.unknown(processState)
@@ -214,7 +218,7 @@ function ProcessSubline({ agent, now }: { agent: AgentOverview; now: number }) {
   else if (processState === 'stopped') meta = t.overview.run.neverStarted
   const full = meta ? `${head} · ${meta}` : head
   return (
-    <span title={full} className="mt-0.5 flex min-w-0 items-center gap-1.5 font-mono text-[11px] leading-snug text-ink-500">
+    <span title={full} className={cn('mt-0.5 flex min-w-0 items-center gap-1.5 font-mono text-[11px] leading-snug text-ink-500', className)}>
       <span aria-hidden="true" className={cn('size-1.5 shrink-0 rounded-full', PROCESS_DOT[processState])} />
       <span className="truncate">{full}</span>
     </span>
@@ -367,6 +371,96 @@ function AgentTable({ agents }: { agents: AgentOverview[] }) {
   )
 }
 
+function PhoneQueueCell({ queued }: { queued: Schemas['QueueCounts'] }) {
+  const total = queued.interrupt + queued.normal
+  return (
+    <span className="relative inline-flex flex-col items-end leading-snug">
+      <span aria-hidden="true" className="inline-flex items-baseline gap-1.5">
+        <span className="text-[11px] font-medium text-ink-500">{t.overview.run.columns.queue}</span>
+        <span
+          className={cn(
+            'font-display-latin text-[15px] font-semibold tabular-nums',
+            total > 0 ? 'text-ink' : 'text-ink-500',
+          )}
+        >
+          {total}
+        </span>
+      </span>
+      <span className="sr-only">{t.overview.run.queueTotal(total, queued.interrupt, queued.normal)}</span>
+      {total > 0 && (
+        <span aria-hidden="true" className="text-[11px] whitespace-nowrap text-ink-500">
+          {t.overview.run.queueDetail(queued.interrupt, queued.normal)}
+        </span>
+      )}
+    </span>
+  )
+}
+
+// Stacked phone cards: one Agent per card with separate vertical bands for identity, project/state chips, process telemetry, and reply/queue.
+function AgentCardList({ agents }: { agents: AgentOverview[] }) {
+  const now = useNow(1000)
+  return (
+    <ul aria-label={t.overview.run.tableLabel} data-agent-cards className="flex flex-col gap-2.5">
+      {agents.map((agent) => {
+        const state = rowState(agent)
+        const sleeping = !agent.status.busy && agent.status.sleep?.state === 'sleeping' && agent.status.sleep.wakeAt ? agent.status.sleep : null
+        return (
+          <li
+            key={agent.agentId}
+            data-agent-id={agent.agentId}
+            data-agent-card
+            className="relative flex min-w-0 flex-col gap-2 rounded-card border border-hairline bg-surface-control px-3.5 py-3 shadow-surface transition-colors hover:bg-surface-hover/50"
+          >
+            <div data-agent-card-head className="min-w-0">
+              <Link
+                to={`/agents/${agent.agentId}/chat`}
+                className="group flex min-w-0 items-center gap-2.5 rounded-ticket text-ink no-underline outline-none after:absolute after:inset-0 after:rounded-card focus-visible:after:shadow-focus"
+              >
+                <AgentAvatar
+                  size="sm"
+                  id={agent.agentId}
+                  busy={agent.status.busy}
+                  sleeping={Boolean(sleeping)}
+                />
+                <span className="flex min-w-0 flex-1 flex-col leading-[1.3]">
+                  <span title={agent.name} className="truncate text-[14px] font-semibold group-hover:underline">
+                    {agent.name}
+                  </span>
+                  <span
+                    title={`${agent.model.provider} / ${agent.model.modelId}`}
+                    className="truncate font-mono text-[11.5px] text-ink-500"
+                  >
+                    {agent.model.provider} / {agent.model.modelId}
+                  </span>
+                </span>
+              </Link>
+            </div>
+            <div data-agent-card-badges className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <ScopeTag scope={agent.scope} projectId={agent.projectId} />
+              <StatePill state={state} />
+              {!agent.status.busy && <BackgroundCountTag count={agent.status.backgroundTasks.length} />}
+            </div>
+            <div data-agent-card-process className="flex min-w-0 flex-col gap-1">
+              {sleeping && sleeping.wakeAt && (
+                <SleepUntil compact at={sleeping.wakeAt} reason={sleeping.reason} />
+              )}
+              <ProcessSubline agent={agent} now={now} className="mt-0" />
+            </div>
+            <div data-agent-card-footer className="flex min-w-0 items-start justify-between gap-3 border-t border-hairline pt-2">
+              <div className="min-w-0 flex-1">
+                <RunCell agent={agent} now={now} />
+              </div>
+              <div className="shrink-0 text-right">
+                <PhoneQueueCell queued={agent.status.queued} />
+              </div>
+            </div>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
 function TableSkeleton() {
   return (
     <div aria-busy="true" className="flex flex-col gap-2">
@@ -380,8 +474,9 @@ function TableSkeleton() {
   )
 }
 
-// Run status table: updated live from the overview event stream.
+// Run status table on desktop and stacked Agent cards below the phone breakpoint: updated live from the overview event stream.
 export function RunStatusSection({ live }: { live: OverviewState }) {
+  const phone = useMediaQuery(phoneQuery)
   return (
     <section aria-label={t.overview.run.title} className="flex min-w-0 flex-col gap-2">
       {live.synced && live.lastChangeAt && (
@@ -389,7 +484,7 @@ export function RunStatusSection({ live }: { live: OverviewState }) {
           <span className="font-mono text-[11px] text-ink-500">{t.overview.run.lastChange(live.lastChangeAt)}</span>
         </div>
       )}
-      {live.synced ? <AgentTable agents={live.agents} /> : <TableSkeleton />}
+      {live.synced ? (phone ? <AgentCardList agents={live.agents} /> : <AgentTable agents={live.agents} />) : <TableSkeleton />}
     </section>
   )
 }

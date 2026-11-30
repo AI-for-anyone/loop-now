@@ -13,6 +13,7 @@ import { ComputerSwitcher } from '@/features/devices/ComputerSwitcher'
 import { RelayHostsProvider } from '@/features/devices/RelayHostsProvider'
 import { PairPage } from '@/features/devices/PairPage'
 import { useInboxLive } from '@/features/inbox/useInboxLive'
+import { inMobileApp } from '@/features/mobile/mobile-app'
 import { t } from '@/i18n'
 import {
   SIDEBAR_WIDTH_DEFAULT,
@@ -91,6 +92,7 @@ function AppLayoutShell() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const desktop = hasInsetTitleBar()
+  const embedded = inMobileApp()
 
   const setCollapsed = useCallback((nextValue: boolean | ((prev: boolean) => boolean)) => {
     setSidebarCollapsed((prev) => {
@@ -204,8 +206,11 @@ function AppLayoutShell() {
           className="riso-grain relative flex min-w-0 flex-1 flex-col nav:min-h-0"
         >
           <header
+            data-mobile-header
+            data-embedded={embedded ? 'true' : undefined}
             className={cn(
-              'sticky top-0 z-30 flex h-12 shrink-0 items-center gap-2.5 border-b border-sidebar-border bg-sidebar-bg px-3.5 text-sidebar-fg nav:hidden',
+              'sticky top-0 z-30 flex shrink-0 items-center border-b border-sidebar-border bg-sidebar-bg text-sidebar-fg nav:hidden',
+              embedded ? 'h-[42px] justify-between gap-2 px-3 pt-0.5 pb-1.5' : 'h-12 gap-2.5 px-3.5',
               desktop && 'window-drag pl-[84px]',
             )}
           >
@@ -214,18 +219,24 @@ function AppLayoutShell() {
               aria-label={text.menu}
               aria-expanded={drawerOpen}
               onClick={() => setDrawerAt(location.key)}
-              className="inline-flex size-9 shrink-0 items-center justify-center rounded-ticket border border-sidebar-border bg-sidebar-control-bg text-sidebar-control-fg outline-none hover:bg-sidebar-hover focus-visible:shadow-focus"
+              className={cn(
+                'inline-flex shrink-0 items-center justify-center rounded-ticket border border-sidebar-border bg-sidebar-control-bg text-sidebar-control-fg outline-none hover:bg-sidebar-hover focus-visible:shadow-focus',
+                embedded ? 'size-[34px]' : 'size-9',
+              )}
             >
               <NavIcon name="menu" className="[stroke-width:2.6]" />
             </button>
-            <BrandWordmark className="shrink-0" />
+            {!embedded && <BrandWordmark className="shrink-0" />}
             <div className="ml-auto flex min-w-0 items-center gap-2">
-              <ComputerSwitcher placement="mobile" tone="sidebar" />
+              {!embedded && <ComputerSwitcher placement="mobile" tone="sidebar" />}
               <Link
                 to="/settings"
                 aria-label={text.items.settings}
                 title={`${text.items.settings} (${text.settingsShortcut(mac)})`}
-                className="inline-flex size-8 shrink-0 items-center justify-center rounded-ticket border border-sidebar-border bg-sidebar-control-bg text-sidebar-control-fg transition-colors outline-none hover:bg-sidebar-hover focus-visible:shadow-focus"
+                className={cn(
+                  'inline-flex shrink-0 items-center justify-center rounded-ticket border border-sidebar-border bg-sidebar-control-bg text-sidebar-control-fg transition-colors outline-none hover:bg-sidebar-hover focus-visible:shadow-focus',
+                  embedded ? 'size-[34px]' : 'size-8',
+                )}
               >
                 <Settings className="size-4" strokeWidth={1.8} />
               </Link>
