@@ -508,17 +508,17 @@
     flex-direction: column;
   }
   .markdown .md-file-card-name {
-    font-size: 14px;
+    font-size: 15px;
     font-weight: 600;
-    line-height: 20px;
+    line-height: 21px;
     color: var(--ink);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
   .markdown .md-file-card-sub {
-    font-size: 13px;
-    line-height: 18px;
+    font-size: 13.5px;
+    line-height: 19px;
     color: var(--ink-500);
     white-space: nowrap;
     overflow: hidden;
@@ -587,7 +587,7 @@
     border-radius: 9999px;
     background-color: var(--surface-elevated);
     padding: 0 12px;
-    font-size: 13px;
+    font-size: 14px;
     font-weight: 500;
     color: var(--ink-700);
     cursor: pointer;

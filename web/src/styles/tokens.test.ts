@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 // contrast ratios between text and background, and require at least 4.5:1 for every pair.
 const monoCss = readFileSync(resolve(process.cwd(), 'src/styles/skins/mono.css'), 'utf8')
 const plateCss = readFileSync(resolve(process.cwd(), 'src/styles/skins/plate.css'), 'utf8')
+const indexCss = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8')
 
 function extractBlock(source: string, selector: string): string {
   const start = source.indexOf(selector)
@@ -259,5 +260,11 @@ describe('Skin typography and inline-code tokens', () => {
     expect(monoLightBlock).toContain('--diff-border:')
     expect(monoDarkBlock).toContain('--diff-border:')
     expect(plateBlock).toContain('--diff-border:')
+  })
+
+  it('reply file cards follow the 100% reading typography scale', () => {
+    expect(extractBlock(indexCss, '.markdown .md-file-card-name {')).toContain('font-size: 15px;')
+    expect(extractBlock(indexCss, '.markdown .md-file-card-sub {')).toContain('font-size: 13.5px;')
+    expect(extractBlock(indexCss, '.markdown .md-file-cards-more {')).toContain('font-size: 14px;')
   })
 })

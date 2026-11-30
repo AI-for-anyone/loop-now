@@ -73,7 +73,7 @@ export function StepPrompt({ prompt }: { prompt: string | undefined }) {
           data-step-prompt-body
           className="max-h-[38vh] overflow-y-auto overscroll-contain border-t border-hairline bg-surface-canvas px-4 py-3 sm:px-5"
         >
-          <div className="max-w-[800px]">
+          <div className="max-w-[960px]">
             <Markdown text={prompt} leadLabels={false} />
           </div>
         </div>

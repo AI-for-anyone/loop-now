@@ -65,7 +65,7 @@ const lineClass: Record<Exclude<DiffLineKind, 'blank'>, string> = {
 export function PermissionDetail({ kind, detail }: { kind: Schemas['PermissionRequest']['kind']; detail: string }) {
   if (kind !== 'file_change' || isJsonFallback(detail)) {
     return (
-      <pre className="max-h-60 min-w-0 overflow-auto rounded-input border border-code-border bg-code-bg px-3.5 py-2.5 font-mono text-[12.5px] leading-[1.55] whitespace-pre-wrap text-code-fg [overflow-wrap:anywhere]">
+      <pre className="max-h-60 min-w-0 overflow-auto rounded-input border border-code-border bg-code-bg px-3.5 py-2.5 font-mono text-[13.5px] leading-[1.55] whitespace-pre-wrap text-code-fg [overflow-wrap:anywhere]">
         {detail}
       </pre>
     )
@@ -74,7 +74,7 @@ export function PermissionDetail({ kind, detail }: { kind: Schemas['PermissionRe
   return (
     <pre
       data-diff=""
-      className="max-h-60 min-w-0 overflow-auto rounded-input border border-diff-border bg-diff-bg py-2 font-mono text-[12.5px] leading-[1.55] whitespace-pre-wrap text-diff-fg [overflow-wrap:anywhere]"
+      className="max-h-60 min-w-0 overflow-auto rounded-input border border-diff-border bg-diff-bg py-2 font-mono text-[13.5px] leading-[1.55] whitespace-pre-wrap text-diff-fg [overflow-wrap:anywhere]"
     >
       {lines.map((line, index) =>
         line.kind === 'blank' ? (

@@ -50,6 +50,7 @@ describe('BackgroundToolChips in mono skin', () => {
     render(<ToolList tools={events} exclude={exclude} after={<BackgroundToolChips tasks={tasks} toolNames={names} />} />)
 
     const list = screen.getByRole('list', { name: 'Tool calls' })
+    expect(list).toHaveClass('text-[13px]')
     const items = within(list).getAllByRole('listitem')
     expect(items).toHaveLength(4)
 
