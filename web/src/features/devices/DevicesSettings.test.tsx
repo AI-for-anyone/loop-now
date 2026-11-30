@@ -139,6 +139,7 @@ describe('Phones and other devices settings', () => {
     let signInCalls = 0
     let cancelCalls = 0
     let signOutCalls = 0
+    let tunnelPutCalls = 0
     const signInUrl = 'https://relay.loop-now.app/connect?state=s1&code_challenge=c1'
 
     server.use(
@@ -164,6 +165,10 @@ describe('Phones and other devices settings', () => {
         return new HttpResponse(null, { status: 204 })
       }),
       http.get(apiUrl('/tunnel'), () => HttpResponse.json(tunnel)),
+      http.put(apiUrl('/tunnel'), () => {
+        tunnelPutCalls += 1
+        return HttpResponse.json(tunnel)
+      }),
       ...baseHandlers([]),
     )
 
@@ -175,6 +180,7 @@ describe('Phones and other devices settings', () => {
     const accountSection = await screen.findByRole('region', { name: 'Loop Now account' })
     const tunnelSection = await screen.findByRole('region', { name: 'Access from phones' })
     expect(await within(tunnelSection).findByRole('switch', { name: 'Allow access from phones' })).toBeDisabled()
+    expect(within(accountSection).queryByRole('button', { name: 'Turn on access from phones' })).toBeNull()
 
     await user.click(await within(accountSection).findByRole('button', { name: 'Sign in to Loop Now' }))
     expect(signInCalls).toBe(1)
@@ -201,6 +207,19 @@ describe('Phones and other devices settings', () => {
       expect(await within(accountSection).findByText('Signed in')).toBeInTheDocument()
       expect(within(accountSection).getByText('user_2abc123')).toBeInTheDocument()
       expect(within(tunnelSection).getByRole('switch', { name: 'Allow access from phones' })).toBeEnabled()
+
+      // Right after sign-in completes while the switch is off, a prominent notice explains why the computer is still
+      // unreachable and offers a one-click button without turning the switch on automatically.
+      const notice = within(accountSection).getByRole('status')
+      expect(notice).toHaveAttribute('data-phone-access-notice', 'just-signed-in')
+      expect(within(notice).getByText('Signed in — access from phones is still off')).toBeInTheDocument()
+      expect(within(notice).getByText(/loop-now\.app/)).toBeInTheDocument()
+      expect(within(notice).getByRole('button', { name: 'Turn on access from phones' })).toHaveAttribute('data-variant', 'default')
+      expect(tunnelPutCalls).toBe(0)
+
+      // Sign-out helper text explicitly states that signing out turns off the switch.
+      const signOutButton = within(accountSection).getByRole('button', { name: 'Sign out' })
+      expect(signOutButton).toHaveAccessibleDescription(/turns off "Allow access from phones"/i)
     } finally {
       focusManager.setFocused(undefined)
     }
@@ -208,7 +227,104 @@ describe('Phones and other devices settings', () => {
     await user.click(within(accountSection).getByRole('button', { name: 'Sign out' }))
     await waitFor(() => expect(signOutCalls).toBe(1))
     expect(await within(accountSection).findByRole('button', { name: 'Sign in to Loop Now' })).toBeInTheDocument()
+    expect(within(accountSection).queryByRole('button', { name: 'Turn on access from phones' })).toBeNull()
     expect(within(tunnelSection).getByRole('switch', { name: 'Allow access from phones' })).toBeDisabled()
+  })
+
+  it('shows a persistent notice on later visits when signed in with access from phones off, turns it on via PUT /tunnel, surfaces errors, and hides once on', async () => {
+    let tunnel: Schemas['Tunnel'] = { ...offTunnel }
+    const tunnelPuts: Schemas['TunnelSettings'][] = []
+    let failNextPut = true
+
+    server.use(
+      http.get(apiUrl('/relay-account'), () => HttpResponse.json(signedInAccount)),
+      http.get(apiUrl('/tunnel'), () => HttpResponse.json(tunnel)),
+      http.put(apiUrl('/tunnel'), async ({ request }) => {
+        const body = (await request.json()) as Schemas['TunnelSettings']
+        tunnelPuts.push(body)
+        if (failNextPut) {
+          failNextPut = false
+          return HttpResponse.json(errorBody('relay_failed', 'Relay unreachable'), { status: 502 })
+        }
+        tunnel = body.enabled
+          ? {
+              ...tunnel,
+              enabled: true,
+              state: 'online',
+              hostname: 'k3v9q2x7m4tb.loop-now.app',
+              url: 'https://k3v9q2x7m4tb.loop-now.app',
+            }
+          : { ...tunnel, enabled: false, state: 'off' }
+        return HttpResponse.json(tunnel)
+      }),
+      ...baseHandlers([]),
+    )
+
+    const user = userEvent.setup()
+    renderRoutes(routes, '/settings/devices')
+
+    const accountSection = await screen.findByRole('region', { name: 'Loop Now account' })
+    const tunnelSection = await screen.findByRole('region', { name: 'Access from phones' })
+
+    const notice = await within(accountSection).findByRole('status')
+    expect(notice).toHaveAttribute('data-phone-access-notice', 'persistent')
+    expect(within(notice).getByText('Access from phones is off')).toBeInTheDocument()
+    expect(within(notice).getByText(/loop-now\.app/)).toBeInTheDocument()
+    const turnOnButton = within(notice).getByRole('button', { name: 'Turn on access from phones' })
+    expect(turnOnButton).toHaveAttribute('data-variant', 'secondary')
+    expect(tunnelPuts).toEqual([])
+
+    // Error from clicking the notice button renders in the notice and is not duplicated in the tunnel section.
+    await user.click(turnOnButton)
+    expect(await within(notice).findByRole('alert')).toHaveTextContent(/Relay unreachable/)
+    expect(within(tunnelSection).queryByRole('alert')).toBeNull()
+    expect(tunnelPuts).toEqual([{ enabled: true }])
+
+    // Second click succeeds via the same PUT /tunnel endpoint, hides the notice, and turns the switch on.
+    await user.click(turnOnButton)
+    await waitFor(() => expect(within(accountSection).queryByRole('button', { name: 'Turn on access from phones' })).toBeNull())
+    expect(within(tunnelSection).getByRole('switch', { name: 'Allow access from phones' })).toHaveAttribute('aria-checked', 'true')
+    expect(within(tunnelSection).getByText('Online')).toBeInTheDocument()
+    expect(tunnelPuts).toEqual([{ enabled: true }, { enabled: true }])
+
+    // Turning the switch off brings the persistent notice back (not the just-signed-in style).
+    await user.click(within(tunnelSection).getByRole('switch', { name: 'Allow access from phones' }))
+    const reappeared = await within(accountSection).findByRole('status')
+    expect(reappeared).toHaveAttribute('data-phone-access-notice', 'persistent')
+    expect(within(reappeared).getByRole('button', { name: 'Turn on access from phones' })).toBeInTheDocument()
+  })
+
+  it('keeps the phone-access-off notice hidden when signed in with the switch on or after relay 401 re-sign-in', async () => {
+    let account: Schemas['RelayAccount'] = { ...signedOutAccount }
+    const enabledFailedTunnel: Schemas['Tunnel'] = {
+      ...offTunnel,
+      enabled: true,
+      state: 'failed',
+      error: 'The Loop Now account signed this computer out.',
+      errorCode: 'signed_out',
+    }
+    server.use(
+      http.get(apiUrl('/relay-account'), () => HttpResponse.json(account)),
+      http.get(apiUrl('/tunnel'), () => HttpResponse.json(enabledFailedTunnel)),
+      ...baseHandlers([]),
+    )
+
+    renderRoutes(routes, '/settings/devices')
+    const accountSection = await screen.findByRole('region', { name: 'Loop Now account' })
+    expect(await within(accountSection).findByRole('button', { name: 'Sign in to Loop Now' })).toBeInTheDocument()
+    expect(within(accountSection).queryByRole('button', { name: 'Turn on access from phones' })).toBeNull()
+
+    // Re-signing in while the switch remained on must not show the phone-access-off notice.
+    account = { ...signedInAccount }
+    focusManager.setFocused(false)
+    focusManager.setFocused(true)
+    try {
+      expect(await within(accountSection).findByText('Signed in')).toBeInTheDocument()
+      expect(within(accountSection).queryByRole('button', { name: 'Turn on access from phones' })).toBeNull()
+      expect(within(accountSection).queryByRole('status')).toBeNull()
+    } finally {
+      focusManager.setFocused(undefined)
+    }
   })
 
   it('shows last sign-in failure when the browser sign-in did not finish', async () => {
