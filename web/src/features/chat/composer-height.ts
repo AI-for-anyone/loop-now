@@ -9,10 +9,41 @@ const px = (value: string): number => {
   return Number.isFinite(n) ? n : 0
 }
 
-// Set the box's border-box height to fit all its text up to maxHeight and return that height and whether the text scrolls.
+// Collapsing the box to measure it shortens what is around it for a moment, and the browser then clamps the scroll offset
+// of every container that got shorter, so a scrolled page or message list would jump while typing. Hold the element around
+// the box at its height while measuring, so the layout beside it keeps its size, and put back the scroll offsets of the
+// box's ancestors and the page afterwards.
+function holdStill(editor: HTMLTextAreaElement): () => void {
+  const offsets: Array<[Element, number]> = []
+  for (let el = editor.parentElement; el; el = el.parentElement) offsets.push([el, el.scrollTop])
+  const page = document.scrollingElement
+  if (page && !offsets.some(([el]) => el === page)) offsets.push([page, page.scrollTop])
+
+  const wrapper = editor.parentElement
+  const height = wrapper ? px(getComputedStyle(wrapper).height) : 0
+  const minHeight = wrapper?.style.minHeight ?? ''
+  if (wrapper && height > 0) wrapper.style.minHeight = `${height}px`
+
+  return () => {
+    if (wrapper && height > 0) wrapper.style.minHeight = minHeight
+    for (const [el, top] of offsets) if (el.scrollTop !== top) el.scrollTop = top
+  }
+}
+
+// Set the box's border-box height to fit all its text up to maxHeight and return that height and whether the text scrolls,
+// without moving any scroll container.
+export function syncComposerHeight(editor: HTMLTextAreaElement, maxHeight: number): { height: number; overflows: boolean } {
+  const release = holdStill(editor)
+  try {
+    return measure(editor, maxHeight)
+  } finally {
+    release()
+  }
+}
+
 // Hides overflow-y before measuring so a previously visible classic scrollbar does not narrow the text width
 // and inflate the wrapped line count.
-export function syncComposerHeight(editor: HTMLTextAreaElement, maxHeight: number): { height: number; overflows: boolean } {
+function measure(editor: HTMLTextAreaElement, maxHeight: number): { height: number; overflows: boolean } {
   editor.style.overflowY = 'hidden'
   editor.style.height = '0px'
 

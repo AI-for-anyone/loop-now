@@ -5,10 +5,13 @@ function makeTextarea({
   scrollHeight,
   clientHeight = 0,
   style = {},
+  wrapperHeight = '',
 }: {
   scrollHeight: number | (() => number)
   clientHeight?: number | (() => number)
   style?: Partial<CSSStyleDeclaration>
+  // Computed height of the element the textarea sits in ('' when it is not laid out, as in jsdom).
+  wrapperHeight?: string
 }) {
   const el = document.createElement('textarea')
   Object.defineProperty(el, 'scrollHeight', {
@@ -19,7 +22,7 @@ function makeTextarea({
     configurable: true,
     get: () => (typeof clientHeight === 'function' ? clientHeight() : clientHeight),
   })
-  vi.spyOn(window, 'getComputedStyle').mockReturnValue({
+  const textStyle = {
     boxSizing: 'border-box',
     borderTopWidth: '0px',
     borderBottomWidth: '0px',
@@ -28,7 +31,10 @@ function makeTextarea({
     minHeight: '0px',
     lineHeight: '',
     ...style,
-  } as CSSStyleDeclaration)
+  } as CSSStyleDeclaration
+  vi.spyOn(window, 'getComputedStyle').mockImplementation(
+    (target) => (target === el ? textStyle : { height: wrapperHeight }) as CSSStyleDeclaration,
+  )
   return el
 }
 
@@ -155,5 +161,71 @@ describe('syncComposerHeight', () => {
     const capped = syncComposerHeight(el, 96)
     expect(capped).toEqual({ height: 96, overflows: true })
     expect(el.style.overflowY).toBe('auto')
+  })
+})
+
+describe('syncComposerHeight keeps the page still', () => {
+  // jsdom has no layout: give an element a scrollTop that the test can clamp the way a browser does.
+  function scrollable(el: Element, top: number) {
+    let value = top
+    Object.defineProperty(el, 'scrollTop', {
+      configurable: true,
+      get: () => value,
+      set: (next: number) => {
+        value = next
+      },
+    })
+  }
+
+  afterEach(() => {
+    document.body.replaceChildren()
+    Reflect.deleteProperty(document.documentElement, 'scrollTop')
+    Reflect.deleteProperty(document, 'scrollingElement')
+  })
+
+  it('puts back the scroll offsets of its ancestors and the page when collapsing the box to measure it clamps them', () => {
+    const page = document.documentElement
+    const scroller = document.createElement('div')
+    const wrapper = document.createElement('div')
+    const el = makeTextarea({
+      scrollHeight: () => {
+        // While the box is collapsed the browser clamps the offsets of the containers whose content got shorter.
+        if (el.style.height === '0px') {
+          scroller.scrollTop = 40
+          page.scrollTop = 0
+        }
+        return 55
+      },
+    })
+    wrapper.append(el)
+    scroller.append(wrapper)
+    document.body.append(scroller)
+    scrollable(scroller, 300)
+    scrollable(page, 120)
+    Object.defineProperty(document, 'scrollingElement', { configurable: true, value: page })
+
+    expect(syncComposerHeight(el, 160)).toEqual({ height: 55, overflows: false })
+    expect(scroller.scrollTop).toBe(300)
+    expect(page.scrollTop).toBe(120)
+  })
+
+  it('holds the element around the box at its height while measuring, so the layout beside it (the message list) does not move', () => {
+    const wrapper = document.createElement('div')
+    wrapper.style.minHeight = '8px'
+    let heldWhileMeasuring = ''
+    const el = makeTextarea({
+      scrollHeight: () => {
+        heldWhileMeasuring = wrapper.style.minHeight
+        return 55
+      },
+      wrapperHeight: '77.425px',
+    })
+    wrapper.append(el)
+    document.body.append(wrapper)
+
+    syncComposerHeight(el, 160)
+    expect(heldWhileMeasuring).toBe('77.425px')
+    expect(wrapper.style.minHeight).toBe('8px')
+    expect(el.style.height).toBe('55px')
   })
 })
