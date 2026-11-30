@@ -1,8 +1,23 @@
 import { formatCount as grouped } from './format'
 
 // Stats page (second design draft). How numbers and durations are written lives here too: tokens
-// in units of “万” (wan, 10,000), durations switch to seconds, minutes or hours depending on size.
+// switch between exact counts, “万” (wan, 10,000) and “亿” (yi, 100,000,000); durations switch to
+// seconds, minutes or hours depending on size.
 const oneDecimal = (value: number) => grouped(Math.round(value * 10) / 10)
+
+// Tokens: exact count below 10,000; “万” (wan, 10,000) up to 100,000,000 (one decimal under
+// 1,000,000, whole numbers above); “亿” (yi, 100,000,000) from 100,000,000 up (one decimal
+// under 10,000,000,000, whole numbers above).
+function formatTokens(tokens: number, smallUnit: string): string {
+  const count = Math.round(tokens)
+  if (count < 10_000) return smallUnit ? `${grouped(count)} ${smallUnit}` : grouped(count)
+  if (count >= 99_995_000) {
+    const yi = count / 100_000_000
+    return `${yi >= 100 ? grouped(Math.round(yi)) : oneDecimal(yi)} 亿`
+  }
+  const wan = count / 10_000
+  return `${wan >= 100 ? grouped(Math.round(wan)) : oneDecimal(wan)} 万`
+}
 
 export const stats = {
   title: '统计',
@@ -29,14 +44,8 @@ export const stats = {
   none: '—',
   total: '合计',
 
-  // Tokens in “万” (wan, 10,000): whole numbers from 100,000 up, one decimal
-  // place below 100,000; below 1,000 the token count is written out as is.
-  wan: (tokens: number) => {
-    if (tokens < 1000) return `${grouped(tokens)} token`
-    const wan = tokens / 10_000
-    return `${wan >= 100 ? grouped(Math.round(wan)) : oneDecimal(wan)} 万`
-  },
-  wanAxis: (wan: number) => grouped(Math.round(wan * 10) / 10),
+  wan: (tokens: number) => formatTokens(tokens, 'token'),
+  wanAxis: (wan: number) => formatTokens(wan * 10_000, ''),
   number: (n: number) => grouped(n),
   count: (n: number) => `${grouped(n)} 次`,
   items: (n: number) => `${grouped(n)} 个`,
@@ -82,7 +91,7 @@ export const stats = {
 
   origins: {
     title: (hourly: boolean) => (hourly ? '每小时用量，按谁触发' : '每天用量，按谁触发'),
-    unit: 'token（万）',
+    unit: 'token',
     console: '你发的消息',
     sleepWake: '定时唤醒',
     agents: 'Agent 互相提醒 / 任务',
@@ -107,7 +116,7 @@ export const stats = {
 
   context: {
     title: '每次回复吃多少上下文',
-    unit: '每次模型调用送进去的输入，含缓存读（万 token）',
+    unit: '每次模型调用送进去的输入，含缓存读（token）',
     compactions: (n: number) => `压缩 ${grouped(n)} 次`,
     reopen: '该重开',
     reopenTitle: '平均上下文超过 12 万 token',
