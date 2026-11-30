@@ -1,0 +1,26 @@
+# Expo / React Native build artifacts and native directories (Continuous Native Generation).
+node_modules/
+.expo/
+dist/
+web-build/
+coverage/
+
+# Generated native projects (reproduced with `npx expo prebuild`).
+android/
+ios/
+
+# Local environment files with real values; keep .env.example committed.
+.env
+.env.*
+!.env.example
+
+# Native build keys and local debug artifacts.
+*.jks
+*.keystore
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.orig.*
+.DS_Store
+*.tsbuildinfo

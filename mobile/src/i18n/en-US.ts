@@ -1,0 +1,229 @@
+// Authoritative English UI copy for the Loop Now mobile app.
+// Every user-facing string lives here and in zh-CN.ts (type-checked against Messages).
+
+export interface Messages {
+  app: {
+    brandFirst: string
+    brandSecond: string
+    name: string
+    configMissingTitle: string
+    configMissingBody: string
+  }
+  signIn: {
+    title: string
+    subtitle: string
+    emailLabel: string
+    emailPlaceholder: string
+    continueButton: string
+    sendingCode: string
+    codeTitle: string
+    codeSubtitle: (email: string) => string
+    codeLabel: string
+    codePlaceholder: string
+    verifyButton: string
+    verifying: string
+    resendCode: string
+    codeResent: string
+    useDifferentEmail: string
+    createAccountPrompt: string
+    createAccountAction: string
+    signInPrompt: string
+    signInAction: string
+    createTitle: string
+    createSubtitle: string
+    emailRequired: string
+    codeRequired: string
+    sessionExpiredNotice: string
+    genericError: string
+    nativeApiDisabled: string
+  }
+  computers: {
+    title: string
+    signedInAs: (account: string) => string
+    settingsButton: string
+    signOutButton: string
+    online: string
+    offline: string
+    unnamed: string
+    lastSeen: (formatted: string) => string
+    neverConnected: string
+    emptyTitle: string
+    emptyIntro: string
+    emptyStep1: string
+    emptyStep2: string
+    emptyStep3: string
+    refreshButton: string
+    loading: string
+    loadErrorTitle: string
+    retry: string
+    offlineAlertTitle: string
+    offlineAlertBody: (name: string) => string
+    dismiss: string
+  }
+  workspace: {
+    backToComputers: string
+    switchComputer: string
+    switcherTitle: string
+    currentBadge: string
+    allComputers: string
+    settings: string
+    reload: string
+    openingTitle: (name: string) => string
+    openingBody: string
+    repairingBody: string
+    openErrorTitle: string
+    tryAgain: string
+    openErrors: {
+      offline: string
+      notFound: string
+      refused: string
+      outdated: string
+      timeout: string
+      notConfigured: string
+      unauthorized: string
+      unreachable: string
+      generic: string
+    }
+    webviewErrorTitle: string
+    webviewErrorBody: string
+    externalLinkFailed: string
+  }
+  settings: {
+    title: string
+    back: string
+    accountSection: string
+    signedInLabel: string
+    signOut: string
+    signingOut: string
+    computersSection: string
+    computersLink: string
+    computersHint: string
+    aboutSection: string
+    versionLabel: string
+    appearanceLabel: string
+    appearanceSystemLight: string
+    appearanceSystemDark: string
+    languageLabel: string
+    languageSystem: string
+  }
+  time: {
+    justNow: string
+    minutesAgo: (minutes: number) => string
+    hoursAgo: (hours: number) => string
+    daysAgo: (days: number) => string
+  }
+}
+
+export const enUS: Messages = {
+  app: {
+    brandFirst: 'Loop',
+    brandSecond: 'Now',
+    name: 'Loop Now',
+    configMissingTitle: 'Missing configuration',
+    configMissingBody: 'EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY is not set. Build with the local Clerk environment script.',
+  },
+  signIn: {
+    title: 'Sign in to Loop Now',
+    subtitle: 'Access your computers and Agents from your phone.',
+    emailLabel: 'Email address',
+    emailPlaceholder: 'you@example.com',
+    continueButton: 'Continue with email',
+    sendingCode: 'Sending code...',
+    codeTitle: 'Check your email',
+    codeSubtitle: (email: string) => `Enter the 6-digit verification code sent to ${email}.`,
+    codeLabel: 'Verification code',
+    codePlaceholder: '123456',
+    verifyButton: 'Verify and continue',
+    verifying: 'Verifying...',
+    resendCode: 'Resend code',
+    codeResent: 'A new code was sent.',
+    useDifferentEmail: 'Use a different email',
+    createAccountPrompt: 'New to Loop Now?',
+    createAccountAction: 'Create an account',
+    signInPrompt: 'Already have an account?',
+    signInAction: 'Sign in',
+    createTitle: 'Create your Loop Now account',
+    createSubtitle: 'Enter your email address and we will send a verification code.',
+    emailRequired: 'Enter your email address.',
+    codeRequired: 'Enter the verification code.',
+    sessionExpiredNotice: 'Your sign-in session expired. Sign in again to continue.',
+    genericError: 'Could not complete sign-in. Check your details and try again.',
+    nativeApiDisabled: 'Native sign-in is disabled on this Clerk instance. Ask the maintainer to enable Clerk Native API.',
+  },
+  computers: {
+    title: 'Your computers',
+    signedInAs: (account: string) => `Signed in as ${account}`,
+    settingsButton: 'Settings',
+    signOutButton: 'Sign out',
+    online: 'Online',
+    offline: 'Offline',
+    unnamed: 'Unnamed computer',
+    lastSeen: (formatted: string) => `Last seen ${formatted}`,
+    neverConnected: 'Not connected yet',
+    emptyTitle: 'No computers yet',
+    emptyIntro: 'Connect a computer to open its Loop Now console here:',
+    emptyStep1: '1. Install and open Loop Now on your computer.',
+    emptyStep2: '2. Open Settings › Phones and other devices and sign in with this Loop Now account.',
+    emptyStep3: '3. Turn on "Allow access from phones".',
+    refreshButton: 'Refresh',
+    loading: 'Loading your computers...',
+    loadErrorTitle: 'Could not load your computers',
+    retry: 'Try again',
+    offlineAlertTitle: 'Computer is offline',
+    offlineAlertBody: (name: string) =>
+      `${name} is offline. Turn on the computer, keep Loop Now running, and make sure "Allow access from phones" is turned on.`,
+    dismiss: 'OK',
+  },
+  workspace: {
+    backToComputers: 'Back to your computers',
+    switchComputer: 'Switch computer',
+    switcherTitle: 'Your computers',
+    currentBadge: 'Current',
+    allComputers: 'All computers',
+    settings: 'Settings',
+    reload: 'Reload',
+    openingTitle: (name: string) => `Opening ${name}...`,
+    openingBody: 'Connecting securely to your computer.',
+    repairingBody: 'Device session ended. Reconnecting with your Loop Now account...',
+    openErrorTitle: 'Could not open computer',
+    tryAgain: 'Try again',
+    openErrors: {
+      offline: 'This computer is offline. Turn on the computer, keep Loop Now running, and make sure access from phones is on.',
+      notFound: 'This computer is no longer on this account. Refresh the list or sign in with another account.',
+      refused: 'The computer refused the connection. Try again in a moment.',
+      outdated: 'Loop Now on this computer is too old to open from the app. Update Loop Now on that computer first.',
+      timeout: 'The computer did not answer within 10 seconds. Check its connection and try again.',
+      notConfigured: 'The Loop Now relay cannot open computers right now. Try again later.',
+      unauthorized: 'Your session expired. Sign in again to open this computer.',
+      unreachable: 'Could not reach the Loop Now relay. Check your internet connection and try again.',
+      generic: 'Could not open this computer. Try again later.',
+    },
+    webviewErrorTitle: 'Could not load console',
+    webviewErrorBody: 'The computer may have gone offline or your network changed.',
+    externalLinkFailed: 'Could not open the link in your browser.',
+  },
+  settings: {
+    title: 'Settings',
+    back: 'Back',
+    accountSection: 'Account',
+    signedInLabel: 'Signed in as',
+    signOut: 'Sign out',
+    signingOut: 'Signing out...',
+    computersSection: 'Navigation',
+    computersLink: 'Your computers',
+    computersHint: 'View online and offline computers on this account.',
+    aboutSection: 'About',
+    versionLabel: 'App version',
+    appearanceLabel: 'Appearance',
+    appearanceSystemLight: 'System (Light)',
+    appearanceSystemDark: 'System (Dark)',
+    languageLabel: 'Language',
+    languageSystem: 'System (English)',
+  },
+  time: {
+    justNow: 'just now',
+    minutesAgo: (minutes: number) => `${minutes}m ago`,
+    hoursAgo: (hours: number) => `${hours}h ago`,
+    daysAgo: (days: number) => `${days}d ago`,
+  },
+}

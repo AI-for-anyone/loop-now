@@ -1,0 +1,197 @@
+import { createRelayClient } from './client'
+import { formatDeviceName, sanitizeDeviceSegment } from './deviceName'
+import { RelayApiError } from './types'
+
+function jsonResponse(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+  })
+}
+
+describe('deviceName formatting', () => {
+  it('formats standard phone model names with middle dot suffix', () => {
+    expect(formatDeviceName('Pixel 9')).toBe('Pixel 9 · Loop Now app')
+  })
+
+  it('strips control characters, line separators, and bidi overrides', () => {
+    expect(sanitizeDeviceSegment('Pixel\u0007\u202e\u2028Pro\t9\u2066')).toBe('Pixel Pro 9')
+    expect(formatDeviceName('Pixel\u0000\u202ePro')).toBe('Pixel Pro · Loop Now app')
+  })
+
+  it('clamps long model names so the full deviceName stays within 64 code points', () => {
+    const longModel = 'A'.repeat(90)
+    const formatted = formatDeviceName(longModel)
+    expect(Array.from(formatted).length).toBeLessThanOrEqual(64)
+    expect(formatted.endsWith(' · Loop Now app')).toBe(true)
+  })
+
+  it('falls back cleanly when model name is missing or blank', () => {
+    expect(formatDeviceName(null)).toBe('Loop Now app')
+    expect(formatDeviceName(undefined)).toBe('Loop Now app')
+    expect(formatDeviceName('   \u0000  ')).toBe('Loop Now app')
+  })
+})
+
+describe('relay client', () => {
+  it('lists hosts from GET /v1/app/hosts with Clerk bearer token', async () => {
+    const fetchMock = jest.fn(async () =>
+      jsonResponse(200, {
+        hosts: [
+          {
+            id: 'host-1',
+            name: 'Studio Mac',
+            hostname: 'studio.loop-now.app',
+            url: 'https://studio.loop-now.app',
+            online: true,
+            lastSeenAt: '2026-11-30T06:00:00.000Z',
+          },
+          {
+            id: 'host-2',
+            name: null,
+            hostname: 'mini.loop-now.app',
+            url: 'https://mini.loop-now.app',
+            online: false,
+            lastSeenAt: null,
+          },
+        ],
+      }),
+    )
+
+    const getToken = jest.fn(async () => 'tok-1')
+    const client = createRelayClient({
+      baseUrl: 'https://relay.loop-now.app/',
+      getToken,
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    })
+
+    const hosts = await client.listHosts()
+    expect(hosts).toHaveLength(2)
+    expect(hosts[0]?.name).toBe('Studio Mac')
+    expect(hosts[1]?.name).toBeNull()
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://relay.loop-now.app/v1/app/hosts',
+      expect.objectContaining({
+        method: 'GET',
+        headers: expect.objectContaining({
+          Authorization: 'Bearer tok-1',
+          Accept: 'application/json',
+        }),
+      }),
+    )
+  })
+
+  it('opens a host via POST /v1/app/open/{hostId} with deviceName body', async () => {
+    const fetchMock = jest.fn(async () =>
+      jsonResponse(200, { redirectTo: 'https://studio.loop-now.app/pair#secret-code' }),
+    )
+    const client = createRelayClient({
+      getToken: async () => 'tok-open',
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    })
+
+    const result = await client.openHost('host/1', { deviceName: 'Pixel 9 · Loop Now app' })
+    expect(result).toEqual({ redirectTo: 'https://studio.loop-now.app/pair#secret-code' })
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://relay.loop-now.app/v1/app/open/host%2F1',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({
+          Authorization: 'Bearer tok-open',
+          'Content-Type': 'application/json',
+        }),
+        body: JSON.stringify({ deviceName: 'Pixel 9 · Loop Now app' }),
+      }),
+    )
+  })
+
+  it('retries once with skipCache token on 401 unauthorized and succeeds', async () => {
+    const getToken = jest
+      .fn<Promise<string | null>, [{ skipCache?: boolean }?]>()
+      .mockResolvedValueOnce('stale-tok')
+      .mockResolvedValueOnce('fresh-tok')
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(401, { error: { code: 'unauthorized', message: 'Expired' } }))
+      .mockResolvedValueOnce(jsonResponse(200, { hosts: [] }))
+    const onUnauthorized = jest.fn()
+
+    const client = createRelayClient({
+      getToken,
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      onUnauthorized,
+    })
+
+    const hosts = await client.listHosts()
+    expect(hosts).toEqual([])
+    expect(getToken).toHaveBeenNthCalledWith(1, { skipCache: false })
+    expect(getToken).toHaveBeenNthCalledWith(2, { skipCache: true })
+    expect(onUnauthorized).not.toHaveBeenCalled()
+  })
+
+  it('notifies onUnauthorized and throws when retry also returns 401', async () => {
+    const getToken = jest.fn(async () => 'bad-tok')
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValue(jsonResponse(401, { error: { code: 'unauthorized', message: 'Invalid token' } }))
+    const onUnauthorized = jest.fn()
+
+    const client = createRelayClient({
+      getToken,
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      onUnauthorized,
+    })
+
+    await expect(client.listHosts()).rejects.toMatchObject({
+      name: 'RelayApiError',
+      status: 401,
+      code: 'unauthorized',
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(onUnauthorized).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    [404, 'not_found'],
+    [409, 'host_offline'],
+    [502, 'host_refused'],
+    [502, 'host_outdated'],
+    [504, 'host_timeout'],
+    [503, 'not_configured'],
+    [500, 'internal_error'],
+  ] as const)('maps HTTP %i %s error cleanly', async (status, code) => {
+    const fetchMock = jest.fn(async () =>
+      jsonResponse(status, { error: { code, message: 'Server message', hostStatus: 500 } }),
+    )
+    const client = createRelayClient({
+      getToken: async () => 'tok',
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    })
+
+    try {
+      await client.openHost('host-1')
+      throw new Error('Expected openHost to reject')
+    } catch (err) {
+      expect(err).toBeInstanceOf(RelayApiError)
+      const apiErr = err as RelayApiError
+      expect(apiErr.status).toBe(status)
+      expect(apiErr.code).toBe(code)
+      expect(apiErr.serverMessage).toBe('Server message')
+    }
+  })
+
+  it('maps network errors to unreachable', async () => {
+    const fetchMock = jest.fn(async () => {
+      throw new TypeError('Network request failed')
+    })
+    const client = createRelayClient({
+      getToken: async () => 'tok',
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    })
+
+    await expect(client.listHosts()).rejects.toMatchObject({
+      status: 0,
+      code: 'unreachable',
+    })
+  })
+})
