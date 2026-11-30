@@ -14,3 +14,4 @@ import (
 func main() {
 	os.Exit(cli.Run(context.Background(), commands.Registry(), os.Args[1:], cli.OSSystem(buildinfo.Version())))
 }
+// Throwaway comment for a CI check of task/ci-changed-parts; never merged.
