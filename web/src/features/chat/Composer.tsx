@@ -13,6 +13,7 @@ import { ImagePicker } from '@/features/images/ImagePicker'
 import { imageProblem, type ImageDraft, type ImageLimits, type ImageUploads } from '@/features/images/image-drafts'
 import { uploadMessageImages } from '@/api/message-images'
 import { cn } from '@/lib/utils'
+import { useComposerHeight } from './composer-height'
 import { mac } from './composer-style'
 import { clearChatDraft, getChatDraft, setChatDraftImages, setChatDraftText } from './draft-store'
 import { ReplyChip } from '@/features/console-inbox/ConsoleMessage'
@@ -95,10 +96,19 @@ const COMPOSER_MAX_HEIGHT = 160
 const COMPOSER_MIN_CAP_HEIGHT = 88
 const COMPOSER_VIEWPORT_RATIO = 0.26
 
-// The border belongs to the unified floating composer card; the text area grows with its content and scrolls past the maximum.
+function composerMaxHeight() {
+  const viewportCap =
+    typeof window !== 'undefined' && window.innerHeight > 0
+      ? Math.max(COMPOSER_MIN_CAP_HEIGHT, Math.floor(window.innerHeight * COMPOSER_VIEWPORT_RATIO))
+      : COMPOSER_MAX_HEIGHT
+  return Math.min(COMPOSER_MAX_HEIGHT, viewportCap)
+}
+
+// The border belongs to the unified floating composer card; the text area grows with its content and scrolls past the maximum,
+// with a thin scrollbar in the skin's colours.
 // Reset py-0 explicitly before pt/pb so Textarea's default py-3 is stripped by tailwind-merge.
 const inputClass =
-  'field-sizing-fixed min-h-[32px] max-h-[min(160px,26dvh)] w-full flex-none resize-none overflow-y-auto rounded-none border-0 bg-transparent px-3.5 py-0 pt-2 pb-0.5 text-[15.5px] leading-[1.45] shadow-none focus-visible:shadow-none disabled:bg-transparent max-nav:text-base'
+  'field-sizing-fixed min-h-[32px] max-h-[min(160px,26dvh)] w-full flex-none resize-none overflow-y-hidden rounded-none border-0 bg-transparent pl-3.5 pr-2.5 py-0 pt-2 pb-0.5 text-[15.5px] leading-[1.45] shadow-none [scrollbar-color:var(--scrollbar-thumb)_transparent] [scrollbar-width:thin] focus-visible:shadow-none disabled:bg-transparent max-nav:text-base'
 
 export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBytes, imageLimits, imagesRefused = false, onSent, onCommand, queue, status, connection, stop, reply, runner, background, notice, stopAlso = 0 }: ComposerProps) {
   const client = useQueryClient()
@@ -224,28 +234,8 @@ export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBy
     editorRef.current.setSelectionRange(at, at)
   }, [text])
 
-  useLayoutEffect(() => {
-    const editor = editorRef.current
-    if (!editor) return
-    const resize = () => {
-      editor.style.height = 'auto'
-      const viewportCap =
-        typeof window !== 'undefined' && window.innerHeight > 0
-          ? Math.max(COMPOSER_MIN_CAP_HEIGHT, Math.floor(window.innerHeight * COMPOSER_VIEWPORT_RATIO))
-          : COMPOSER_MAX_HEIGHT
-      const maxHeight = Math.min(COMPOSER_MAX_HEIGHT, viewportCap)
-      editor.style.height = `${Math.min(editor.scrollHeight, maxHeight)}px`
-    }
-    resize()
-    if (typeof ResizeObserver === 'undefined') return
-    let width = editor.getBoundingClientRect().width
-    const observer = new ResizeObserver(() => {
-      const next = editor.getBoundingClientRect().width
-      if (next !== width) { width = next; resize() }
-    })
-    observer.observe(editor)
-    return () => observer.disconnect()
-  }, [text])
+  const hasTopStrip = Boolean(reply || images.length > 0)
+  useComposerHeight(editorRef, { value: text, maxHeight: composerMaxHeight, extraDep: hasTopStrip })
 
   // While busy, Enter queues and ⌘/Ctrl+Enter sends as an interrupt; clicking the send button queues. Platform commands are not
   // automatically retried as queued messages.
@@ -382,7 +372,6 @@ export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBy
   const showInterrupt = busy && !submitDisabled && hasDraft && !reply
   const showSend = !showStop || hasDraft || reply !== undefined
   const stopLabel = stop?.pending ? t.chat.stopping : stop?.retry ? t.chat.retryStop : stopAlso > 0 ? t.background.stopWithTasks(stopAlso) : t.chat.stop
-  const hasTopStrip = Boolean(reply || images.length > 0)
   const editor = <Textarea ref={editorRef} aria-label={t.chat.inputLabel} placeholder={reply ? t.consoleInbox.replyPlaceholder : busy ? t.chat.busyPlaceholder(agentName) : t.chat.inputPlaceholder(agentName)} value={text} disabled={inputDisabled}
     onChange={event => { setText(event.target.value); setCaret(event.target.selectionStart) }} onSelect={event => setCaret(event.currentTarget.selectionStart)} onKeyDown={onKeyDown} rows={1} className={cn(inputClass, hasTopStrip && 'pt-1')}
     aria-autocomplete="list" aria-haspopup="listbox" aria-expanded={menuItems.length > 0} aria-controls={menuItems.length > 0 ? listId : undefined} aria-activedescendant={menuItems.length > 0 ? optionId(active) : undefined} />
@@ -414,7 +403,10 @@ export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBy
             {strip}
           </div>
         )}
-        {editor}
+        {/* Keep the textarea scrollbar inset from the rounded card corner so it never overlaps the border. */}
+        <div className={cn('min-w-0 pr-1', !hasTopStrip && 'overflow-hidden rounded-t-[15px]')}>
+          {editor}
+        </div>
         <div
           data-chat-toolbar
           className="flex flex-wrap items-center justify-between gap-x-1.5 gap-y-1 px-2 pt-0.5 pb-1.5"

@@ -239,13 +239,72 @@ it('keeps the single-line editor compact without leaking Textarea default py-3 a
   try {
     mountBar()
     const editor = screen.getByRole('textbox', { name: 'Message' })
-    expect(editor).toHaveClass('min-h-[32px]', 'pt-2', 'pb-0.5')
-    expect(editor).not.toHaveClass('py-3', 'min-h-16')
-    // Simulate tall content and confirm height stays capped to 26% of a 500px viewport (130px).
-    Object.defineProperty(editor, 'scrollHeight', { configurable: true, value: 400 })
+    expect(editor).toHaveClass('min-h-[32px]', 'pt-2', 'pb-0.5', 'overflow-y-hidden')
+    expect(editor).toHaveClass('[scrollbar-width:thin]', '[scrollbar-color:var(--scrollbar-thumb)_transparent]')
+    expect(editor.parentElement).toHaveClass('overflow-hidden', 'rounded-t-[15px]')
+    expect(editor).not.toHaveClass('py-3', 'min-h-16', 'overflow-y-auto')
+    expect(editor.style.overflowY).toBe('hidden')
+    // Simulate content that fits within the 130px cap: stays non-scrolling.
+    let scrollHeight = 80
+    Object.defineProperty(editor, 'scrollHeight', { configurable: true, get: () => scrollHeight })
     await userEvent.type(editor, 'a')
+    expect(editor.style.height).toBe('80px')
+    expect(editor.style.overflowY).toBe('hidden')
+    // Simulate tall content and confirm height stays capped to 26% of a 500px viewport (130px) with scrolling enabled.
+    scrollHeight = 400
+    await userEvent.type(editor, 'b')
     expect(editor.style.height).toBe('130px')
+    expect(editor.style.overflowY).toBe('auto')
+    // Shrinking back below the cap hides vertical overflow again.
+    scrollHeight = 55
+    await userEvent.type(editor, '{Backspace}')
+    expect(editor.style.height).toBe('55px')
+    expect(editor.style.overflowY).toBe('hidden')
   } finally {
     Object.defineProperty(window, 'innerHeight', { configurable: true, value: prevInnerHeight })
+  }
+})
+
+it('rounds fractional one-line and multi-line heights upward so the composer is never shorter than its content', async () => {
+  const realGetComputedStyle = window.getComputedStyle.bind(window)
+  const styleSpy = vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) => {
+    const base = realGetComputedStyle(el, pseudo)
+    if (el.tagName !== 'TEXTAREA') return base
+    const overrides: Record<string, string> = {
+      boxSizing: 'border-box',
+      borderTopWidth: '0px',
+      borderBottomWidth: '0px',
+      paddingTop: '8px',
+      paddingBottom: '2px',
+      minHeight: '32px',
+      maxHeight: '160px',
+      lineHeight: '22.475px',
+    }
+    return new Proxy(base, {
+      get(target, prop, receiver) {
+        if (typeof prop === 'string' && prop in overrides) return overrides[prop]
+        const value = Reflect.get(target, prop, receiver)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+  })
+  try {
+    mountBar()
+    const editor = screen.getByRole('textbox', { name: 'Message' })
+    let scrollHeight = 32
+    Object.defineProperty(editor, 'scrollHeight', { configurable: true, get: () => scrollHeight })
+    // 1 line = 22.475 + 10 = 32.475px -> integer scrollHeight is 32, but set height must be 33px.
+    await userEvent.type(editor, 'a')
+    expect(Number.parseFloat(editor.style.height)).toBeGreaterThanOrEqual(32.475)
+    expect(editor.style.height).toBe('33px')
+    expect(editor.style.overflowY).toBe('hidden')
+    // 3 lines = 3 * 22.475 + 10 = 77.425px -> integer scrollHeight is 77, set height must be 78px.
+    scrollHeight = 77
+    await userEvent.type(editor, 'b')
+    expect(Number.parseFloat(editor.style.height)).toBeGreaterThanOrEqual(77.425)
+    expect(editor.style.height).toBe('78px')
+    expect(editor.style.overflowY).toBe('hidden')
+  } finally {
+    styleSpy.mockRestore()
   }
 })
