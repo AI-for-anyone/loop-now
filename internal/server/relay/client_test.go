@@ -145,3 +145,45 @@ func TestOpenURLOfTheDefaultRelayIsOnLoopNowApp(t *testing.T) {
 		t.Fatalf("open link = %q", got)
 	}
 }
+
+func TestSendEventToTheHostsAccount(t *testing.T) {
+	fake, c, cred := signedInClient(t)
+	ctx := context.Background()
+	reg, err := c.Register(ctx, cred, "client-0123456789abcdef", "Studio Mac")
+	if err != nil {
+		t.Fatal(err)
+	}
+	project := "loop-now"
+	at := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	ev := relay.HostEvent{EventID: "01a22c47-0000-7000-8000-000000000001", Kind: relay.KindApprovalRequested, AgentName: "server",
+		ProjectName: &project, Title: "Bash: go test ./...", Path: "/agents/01a22c47-0000-7000-8000-000000000002/chat", CreatedAt: at}
+	if err := c.SendEvent(ctx, cred, reg.Host.ID, ev); err != nil {
+		t.Fatal(err)
+	}
+	got := fake.Events()
+	if len(got) != 1 || got[0].HostID != reg.Host.ID {
+		t.Fatalf("events: %+v", got)
+	}
+	want := map[string]any{"eventId": ev.EventID, "kind": "approval_requested", "agentName": "server", "projectName": "loop-now",
+		"title": "Bash: go test ./...", "path": ev.Path, "createdAt": "2026-11-30T12:00:00Z"}
+	for k, v := range want {
+		if got[0].Body[k] != v {
+			t.Errorf("%s = %#v, want %#v", k, got[0].Body[k], v)
+		}
+	}
+	// A platform Agent has no project: null, not left out.
+	ev.ProjectName = nil
+	if err := c.SendEvent(ctx, cred, reg.Host.ID, ev); err != nil {
+		t.Fatal(err)
+	}
+	if body := fake.Events()[1].Body; body["projectName"] != nil {
+		t.Fatalf("projectName = %#v", body["projectName"])
+	} else if _, ok := body["projectName"]; !ok {
+		t.Fatal("projectName left out")
+	}
+	// Another account's host is not found.
+	other := fake.AddHost("acct-2", "client-other-0123456789")
+	if err := c.SendEvent(ctx, cred, other.ID, ev); relay.Code(err) != relay.CodeNotFound {
+		t.Fatalf("another account's host: %v", err)
+	}
+}

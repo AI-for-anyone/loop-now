@@ -53,6 +53,16 @@ type Fake struct {
 	fail    map[string][]failure
 	serial  int
 	revoked []string
+	events  []Event
+	down    bool
+}
+
+// Event is an event a host sent (POST /v1/hosts/{id}/events): the host it was sent for, the body as sent and the
+// status the fake answered.
+type Event struct {
+	HostID string
+	Body   map[string]any
+	Status int
 }
 
 type failure struct {
@@ -264,10 +274,17 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	f.mu.Lock()
 	f.calls = append(f.calls, call)
+	if f.down {
+		f.mu.Unlock()
+		f.recordFailedEvent(call, hostID, r, http.StatusServiceUnavailable)
+		writeError(w, http.StatusServiceUnavailable, "unavailable", "The relay is down (the test said so).")
+		return
+	}
 	if q := f.fail[call]; len(q) > 0 {
 		fl := q[0]
 		f.fail[call] = q[1:]
 		f.mu.Unlock()
+		f.recordFailedEvent(call, hostID, r, fl.status)
 		if fl.retryAfter > 0 {
 			w.Header().Set("Retry-After", fmt.Sprint(fl.retryAfter))
 		}
@@ -302,6 +319,8 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 		f.rename(w, r, account, hostID)
 	case "POST /v1/hosts/{id}/tunnel":
 		f.bringUp(w, r, account, hostID)
+	case "POST /v1/hosts/{id}/events":
+		f.event(w, r, account, hostID)
 	case "DELETE /v1/hosts/{id}":
 		f.mu.Lock()
 		h := f.hosts[hostID]
@@ -413,6 +432,60 @@ func (f *Fake) bringUp(w http.ResponseWriter, r *http.Request, account, hostID s
 	}
 	h.RemotePort = in.RemotePort
 	writeJSON(w, http.StatusOK, map[string]any{"host": f.hostJSON(h), "tunnelToken": TunnelToken(h.TunnelID), "relaySecret": h.RelaySecret})
+}
+
+func (f *Fake) event(w http.ResponseWriter, r *http.Request, account, hostID string) {
+	var body map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "The body is not JSON.")
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	h := f.hosts[hostID]
+	if h == nil || h.Account != account {
+		writeError(w, http.StatusNotFound, "not_found", "No such host.")
+		return
+	}
+	f.events = append(f.events, Event{HostID: hostID, Body: body, Status: http.StatusAccepted})
+	writeJSON(w, http.StatusAccepted, map[string]any{})
+}
+
+// recordFailedEvent keeps the body of an event call the fake refused on purpose.
+func (f *Fake) recordFailedEvent(call, hostID string, r *http.Request, status int) {
+	if call != "POST /v1/hosts/{id}/events" {
+		return
+	}
+	var body map[string]any
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.events = append(f.events, Event{HostID: hostID, Body: body, Status: status})
+}
+
+// Events returns the events the fake accepted, in order.
+func (f *Fake) Events() []Event {
+	var out []Event
+	for _, e := range f.EventCalls() {
+		if e.Status == http.StatusAccepted {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// EventCalls returns every event call, refused ones included, in order.
+func (f *Fake) EventCalls() []Event {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]Event(nil), f.events...)
+}
+
+// SetDown makes every call answer 503 while down, as a relay that fails would.
+func (f *Fake) SetDown(down bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.down = down
 }
 
 func (f *Fake) list(w http.ResponseWriter, account string) {
