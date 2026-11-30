@@ -17,3 +17,4 @@ createRoot(document.getElementById('root')!).render(
     <App />
   </StrictMode>,
 )
+// Throwaway comment for a CI check of task/ci-changed-parts; never merged.
