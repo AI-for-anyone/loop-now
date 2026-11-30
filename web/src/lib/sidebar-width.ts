@@ -1,6 +1,6 @@
 // Desktop sidebar width bounds and per-browser persistence. The narrow phone drawer keeps its own fixed width and does not use this.
 export const SIDEBAR_WIDTH_STORAGE_KEY = 'loop-now.sidebarWidth'
-export const SIDEBAR_WIDTH_DEFAULT = 248
+export const SIDEBAR_WIDTH_DEFAULT = 272
 export const SIDEBAR_WIDTH_MIN = 200
 export const SIDEBAR_WIDTH_MAX = 420
 export const SIDEBAR_WIDTH_MAX_RATIO = 0.4

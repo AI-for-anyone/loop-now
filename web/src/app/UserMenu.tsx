@@ -77,7 +77,7 @@ export function UserMenu({ onNavigate }: { onNavigate?: () => void }) {
     : isLocal
       ? text.userMenu.notSignedIn
       : connection.style.label
-  const headerSubline = signedIn ? text.userMenu.signedInHeader : text.userMenu.notSignedIn
+  const headerSubline = signedIn ? text.userMenu.signedInHeader : isLocal ? text.userMenu.notSignedIn : connection.style.label
 
   const initial = avatarInitial(primaryName)
   const appearanceHint = supportsDark ? t.settings.appearance.modes[mode] : t.settings.appearance.skins[skin].name

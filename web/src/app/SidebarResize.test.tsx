@@ -40,15 +40,15 @@ afterEach(() => {
 })
 
 describe('desktop sidebar resizing', () => {
-  it('starts at the 248px default with vertical separator ARIA bounds on the desktop wrapper', async () => {
+  it('starts at the 272px default with vertical separator ARIA bounds on the desktop wrapper', async () => {
     renderShell(1440)
     await findProjectAgentsList()
     const handle = resizeHandle()
-    expect(desktopWrapper()).toHaveStyle({ width: '248px' })
+    expect(desktopWrapper()).toHaveStyle({ width: '272px' })
     expect(desktopWrapper()).toHaveClass('max-nav:hidden')
     expect(handle).toHaveAttribute('tabindex', '0')
     expect(handle).toHaveAttribute('aria-orientation', 'vertical')
-    expect(handle).toHaveAttribute('aria-valuenow', '248')
+    expect(handle).toHaveAttribute('aria-valuenow', '272')
     expect(handle).toHaveAttribute('aria-valuemin', '200')
     expect(handle).toHaveAttribute('aria-valuemax', '420')
     expect(handle).toHaveClass('cursor-col-resize')
@@ -60,10 +60,10 @@ describe('desktop sidebar resizing', () => {
     const handle = resizeHandle()
 
     // Non-primary mouse buttons must not start a drag.
-    fireEvent.pointerDown(handle, { clientX: 248, button: 2, pointerId: 1 })
+    fireEvent.pointerDown(handle, { clientX: 272, button: 2, pointerId: 1 })
     expect(handle).not.toHaveAttribute('data-dragging')
 
-    fireEvent.pointerDown(handle, { clientX: 248, button: 0, pointerId: 1 })
+    fireEvent.pointerDown(handle, { clientX: 272, button: 0, pointerId: 1 })
     expect(handle).toHaveAttribute('data-dragging', 'true')
     expect(document.body.style.cursor).toBe('col-resize')
     expect(document.body.style.userSelect).toBe('none')
@@ -95,7 +95,7 @@ describe('desktop sidebar resizing', () => {
     await findProjectAgentsList()
     const handle = resizeHandle()
 
-    fireEvent.mouseDown(handle, { clientX: 248, button: 0 })
+    fireEvent.mouseDown(handle, { clientX: 272, button: 0 })
     expect(handle).toHaveAttribute('data-dragging', 'true')
     fireEvent.mouseMove(window, { clientX: 340 })
     expect(desktopWrapper()).toHaveStyle({ width: '340px' })
@@ -177,13 +177,13 @@ describe('desktop sidebar resizing', () => {
     expect(handle).toHaveFocus()
 
     await user.keyboard('{ArrowRight}')
-    expect(desktopWrapper()).toHaveStyle({ width: '264px' })
-    expect(handle).toHaveAttribute('aria-valuenow', '264')
-    expect(window.localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY)).toBe('264')
+    expect(desktopWrapper()).toHaveStyle({ width: '288px' })
+    expect(handle).toHaveAttribute('aria-valuenow', '288')
+    expect(window.localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY)).toBe('288')
 
     await user.keyboard('{ArrowLeft}')
-    expect(desktopWrapper()).toHaveStyle({ width: '248px' })
-    expect(window.localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY)).toBe('248')
+    expect(desktopWrapper()).toHaveStyle({ width: '272px' })
+    expect(window.localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY)).toBe('272')
 
     await user.keyboard('{Home}')
     expect(desktopWrapper()).toHaveStyle({ width: '200px' })
@@ -225,15 +225,15 @@ describe('desktop sidebar resizing', () => {
       renderShell(1440)
       await findProjectAgentsList()
       const handle = resizeHandle()
-      expect(desktopWrapper()).toHaveStyle({ width: '248px' })
+      expect(desktopWrapper()).toHaveStyle({ width: '272px' })
 
-      fireEvent.pointerDown(handle, { clientX: 248, button: 0, pointerId: 1 })
+      fireEvent.pointerDown(handle, { clientX: 272, button: 0, pointerId: 1 })
       fireEvent.pointerMove(window, { clientX: 300, pointerId: 1 })
       fireEvent.pointerUp(window, { clientX: 300, pointerId: 1 })
       expect(desktopWrapper()).toHaveStyle({ width: '300px' })
 
       await user.dblClick(handle)
-      expect(desktopWrapper()).toHaveStyle({ width: '248px' })
+      expect(desktopWrapper()).toHaveStyle({ width: '272px' })
     } finally {
       getSpy.mockRestore()
       setSpy.mockRestore()

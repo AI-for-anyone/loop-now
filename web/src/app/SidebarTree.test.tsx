@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
 import { routes } from '@/app/routes'
-import { apiUrl, defaultProject, makeAgent, makeProject, toListItem } from '@/test/api'
+import { apiUrl, context, defaultProject, makeAgent, makeProject, toListItem } from '@/test/api'
 import { agentParty, consoleParty, makeInboxMessage, pendingOf } from '@/test/inbox'
 import { projectBackend } from '@/test/projects'
 import { renderRoutes } from '@/test/render'
@@ -308,6 +308,50 @@ describe('Codex-style sidebar tree', () => {
     renderRoutes(routes, '/')
     const signedOutTrigger = await within(sidebar()).findByRole('button', { name: /Studio Mac/ })
     expect(signedOutTrigger).toHaveTextContent('Not signed in')
+    await user.click(signedOutTrigger)
+    expect(within(await screen.findByRole('menu')).getByText('Not signed in')).toBeInTheDocument()
+  })
+
+  it('on the remote door, neither the user row nor the opened account menu header claims Not signed in', async () => {
+    setupTree()
+    let localOnlyHits = 0
+    server.use(
+      http.get(apiUrl('/context'), () => HttpResponse.json({ ...context, door: 'remote' })),
+      http.get(apiUrl('/relay-account'), () => {
+        localOnlyHits++
+        return HttpResponse.json({ error: { code: 'local_only', message: 'Local only' } }, { status: 403 })
+      }),
+      http.get(apiUrl('/computer'), () => {
+        localOnlyHits++
+        return HttpResponse.json({ error: { code: 'local_only', message: 'Local only' } }, { status: 403 })
+      }),
+      http.get(apiUrl('/relay/hosts'), () =>
+        HttpResponse.json({
+          hosts: [
+            {
+              id: 'host-1',
+              name: 'Office Mac',
+              hostname: 'office.loop-now.app',
+              url: 'https://office.loop-now.app',
+              online: true,
+              self: true,
+              lastSeenAt: null,
+            },
+          ],
+        }),
+      ),
+    )
+    const user = userEvent.setup()
+    renderRoutes(routes, '/')
+    const remoteTrigger = await within(sidebar()).findByRole('button', { name: /Office Mac/ })
+    await waitFor(() => expect(remoteTrigger).toHaveTextContent('Connected'))
+    expect(remoteTrigger).not.toHaveTextContent('Not signed in')
+    await user.click(remoteTrigger)
+    const remoteMenu = await screen.findByRole('menu')
+    expect(within(remoteMenu).getByText('Office Mac')).toBeInTheDocument()
+    expect(within(remoteMenu).getByText('Connected')).toBeInTheDocument()
+    expect(within(remoteMenu).queryByText('Not signed in')).toBeNull()
+    expect(localOnlyHits).toBe(0)
   })
 
   it('redirects old URLs (/?project=<name>, /agents, /agents/:id/chat) and serves /tasks directly', async () => {
