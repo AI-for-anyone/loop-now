@@ -41,7 +41,6 @@ describe('Choosing Claude Code', () => {
     expect(within(differences).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
       'It runs with your home directory and logins on this computer: gh, git and other commands it runs use your own logins.',
       "Whether it asks before running commands depends on its permission mode; on Full access it doesn't, the same as Pi Agents.",
-      'There are no /pi: commands.',
     ])
     expect(thinkingOptions(picker)).toEqual(['Default (Medium)', 'Max', 'Extra high', 'High', 'Medium', 'Low'])
     expect(within(basic).queryByLabelText('Codex speed')).toBeNull()

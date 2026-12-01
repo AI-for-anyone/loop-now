@@ -1021,3 +1021,139 @@ func (cd claudeDriver) writeText(ctx context.Context, dir, _ string, req executo
 	}
 	return "", textFailed("Claude Code could not write it: %s", reason)
 }
+
+// claudeHiddenCommands are Claude Code commands left out of the "/" menu, besides the ones its init names as terminal
+// only (terminal_slash_commands): measured on 2.1.333, these only make sense in Claude Code's own screen or session,
+// or would change what Loop Now decides for the Agent. clear (and its aliases reset, new): Loop Now's /new starts a
+// new session, and a session Claude Code clears behind the platform's back is not the one it records. model, effort,
+// fast: Loop Now picks the model and thinking level, and a process started again forgets them. config, color, focus,
+// heapdump, output-style: settings of Claude Code's own screen. design, design-consent, design-revoke,
+// usage-credits, extra-usage, team-onboarding, import, auto-mode-setup, agents: account and setup flows meant for
+// its own screen. __remote-workflow, workflow-launch-exec: for sessions a server launched.
+var claudeHiddenCommands = []string{"clear", "model", "effort", "fast", "config", "color", "focus", "heapdump", "output-style",
+	"design", "design-consent", "design-revoke", "usage-credits", "extra-usage", "team-onboarding", "import",
+	"auto-mode-setup", "agents", "__remote-workflow", "workflow-launch-exec"}
+
+// commands asks Claude Code for its commands and Skills (initialize, answered at once, with descriptions and argument
+// hints) and waits for the first turn's init, which says which of them are Skills and which only work in its own
+// screen. When initialize is refused, the names init lists are used without descriptions. Skills of the platform's
+// plugin (loop-now:<name>) are Loop Now's.
+func (claudeDriver) commands(ctx context.Context, p *proc) ([]executor.RuntimeCommand, error) {
+	cp := claudeOf(p)
+	if cp == nil {
+		return nil, errors.New("not a Claude Code process")
+	}
+	listed, listErr := cp.Commands(ctx)
+	select {
+	case <-cp.InitSeen():
+	case <-ctx.Done():
+		if listErr != nil {
+			return nil, listErr
+		}
+	}
+	init := cp.Init()
+	if listErr != nil {
+		if init == nil {
+			return nil, listErr
+		}
+		for _, name := range init.SlashCommands {
+			listed = append(listed, ccstream.Command{Name: name})
+		}
+	}
+	skills, hidden := map[string]bool{}, map[string]bool{}
+	for _, name := range claudeHiddenCommands {
+		hidden[name] = true
+	}
+	if init != nil {
+		for _, name := range init.Skills {
+			skills[name] = true
+		}
+		for _, name := range init.TerminalCommands {
+			hidden[name] = true
+		}
+	}
+	out := []executor.RuntimeCommand{}
+	for _, c := range listed {
+		if hidden[c.Name] {
+			continue
+		}
+		cmd := executor.RuntimeCommand{Name: c.Name, Hint: c.ArgumentHint, Skill: skills[c.Name]}
+		for _, alias := range c.Aliases {
+			cmd.Skill = cmd.Skill || skills[alias]
+		}
+		description := c.Description
+		cmd.Origin, description = claudeCommandOrigin(c, description)
+		if description != "" {
+			cmd.Description = &description
+		}
+		out = append(out, cmd)
+	}
+	return out, nil
+}
+
+// claudeCommandOrigin tells where a Claude Code command comes from, and returns its description without the marker
+// Claude Code puts in it to say so: "(project)" or "(user)" at the end, "(<plugin>) " at the start of a plugin's.
+func claudeCommandOrigin(c ccstream.Command, description string) (string, string) {
+	switch {
+	case strings.HasPrefix(c.Name, claudePluginName+":"):
+		return originLoopNow, strings.TrimSpace(strings.TrimPrefix(description, "("+claudePluginName+")"))
+	case strings.HasPrefix(c.Name, "mcp__"):
+		return originMCP, description
+	case c.Builtin:
+		return originBuiltin, description
+	case strings.HasSuffix(description, " (project)") || description == "(project)":
+		return originProject, strings.TrimSpace(strings.TrimSuffix(description, "(project)"))
+	case strings.HasSuffix(description, " (user)") || description == "(user)":
+		return originUser, strings.TrimSpace(strings.TrimSuffix(description, "(user)"))
+	}
+	if plugin, _, ok := strings.Cut(c.Name, ":"); ok && plugin != "" {
+		return originPlugin, strings.TrimSpace(strings.TrimPrefix(description, "("+plugin+")"))
+	}
+	for _, alias := range c.Aliases {
+		if strings.Contains(alias, ":") {
+			return originPlugin, description
+		}
+	}
+	return "", description
+}
+
+// compact compacts the session by sending Claude Code its own /compact (with the instructions after it); it reports
+// the context before and after.
+func (claudeDriver) compact(ctx context.Context, p *proc, instructions string) (executor.CompactionResult, error) {
+	cp := claudeOf(p)
+	if cp == nil {
+		return executor.CompactionResult{}, fail(executor.ErrInternal, "Not a Claude Code process.")
+	}
+	text := "/compact"
+	if instructions = strings.TrimSpace(instructions); instructions != "" {
+		text += " " + instructions
+	}
+	cp.TakeCompaction()
+	r, err := cp.Prompt(ctx, text, nil)
+	if err != nil {
+		return executor.CompactionResult{}, err
+	}
+	switch r.Outcome {
+	case runturn.OutcomeCompleted:
+	case runturn.OutcomeAborted:
+		return executor.CompactionResult{NoCounts: true}, nil
+	default:
+		if r.ErrorCode == executor.ErrRuntimeExited {
+			return executor.CompactionResult{}, runturn.ErrExited
+		}
+		return executor.CompactionResult{}, fail(r.ErrorCode, "%s", r.ErrorMessage)
+	}
+	c := cp.TakeCompaction()
+	if c == nil {
+		msg := strings.TrimSpace(r.Text)
+		if msg == "" {
+			msg = "Claude Code did not compact the conversation."
+		}
+		return executor.CompactionResult{}, fail(executor.ErrRuntimeError, "%s", msg)
+	}
+	out := executor.CompactionResult{TokensBefore: c.PreTokens, NoCounts: c.PostTokens == nil}
+	if c.PostTokens != nil {
+		out.EstimatedTokensAfter = *c.PostTokens
+	}
+	return out, nil
+}

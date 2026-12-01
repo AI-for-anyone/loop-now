@@ -294,9 +294,14 @@ func TestConsoleCommandsRespectClaudeRuntime(t *testing.T) {
 		t.Fatalf("prepare the session: %+v", res)
 	}
 	ctx := context.Background()
-	res, err := h.e.Execute(ctx, executor.Request{AgentID: id, RunID: uuid.New(), Origin: executor.OriginConsoleCompact}, newSink())
-	if err != nil || res.Outcome != executor.OutcomeFailed || !strings.Contains(res.ErrorMessage, "does not support Pi") {
-		t.Fatalf("Pi compact should be rejected: %+v %v", res, err)
+	// Claude Code compacts with its own /compact: the instructions follow it, and the context before and after come
+	// from its compact boundary.
+	res, err := h.e.Execute(ctx, executor.Request{AgentID: id, RunID: uuid.New(), Origin: executor.OriginConsoleCompact, Message: "keep the names"}, newSink())
+	if err != nil || res.Outcome != executor.OutcomeCompleted || res.Compaction == nil || res.Compaction.TokensBefore != 9000 || res.Compaction.EstimatedTokensAfter != 1200 || res.Compaction.NoCounts {
+		t.Fatalf("Claude Code compaction: %+v %v", res, err)
+	}
+	if res, _ := h.exec(id, "fake:history"); res.Text != "history=2" {
+		t.Fatalf("the compaction went to Claude Code as a message of its session: %+v", res)
 	}
 	stopped, err := h.e.StopIdle(ctx, id, "console_reload")
 	if err != nil || !stopped {

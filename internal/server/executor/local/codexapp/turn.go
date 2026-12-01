@@ -20,6 +20,8 @@ type TurnOptions struct {
 	// Effort is the reasoning effort; empty leaves the model's default.
 	Effort string
 	Images []messageimage.Content
+	// Skills are the Skills the message names ($<name>), sent beside its text as Codex's own composer does.
+	Skills []Skill
 }
 
 // TurnError is the error a failed turn reports.
@@ -74,6 +76,9 @@ func (c *Client) Turn(ctx context.Context, text string, o TurnOptions, sink runt
 	input := []map[string]any{{"type": "text", "text": text}}
 	for _, img := range o.Images {
 		input = append(input, map[string]any{"type": "image", "url": "data:" + img.MimeType + ";base64," + img.Data})
+	}
+	for _, sk := range o.Skills {
+		input = append(input, map[string]any{"type": "skill", "name": sk.Name, "path": sk.Path})
 	}
 	params := map[string]any{"threadId": o.ThreadID, "input": input}
 	if o.Model != "" {

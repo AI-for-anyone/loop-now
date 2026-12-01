@@ -3,7 +3,7 @@ import { CutLine } from '@/components/CutLine'
 import { MessageImages } from '@/features/images/MessageImages'
 import { UserChatBubble, AgentChatReply } from './ChatBubble'
 import { SleepWakeStamp } from './PlatformStamp'
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Schemas } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { config } from '@/config'
@@ -26,9 +26,10 @@ import { useRuntimeLookup } from '@/lib/runtime'
 import { MessageRuler } from './MessageRuler'
 import { turnPreview, useVisibleTurns } from './ruler'
 import { getChatScrollTop, setChatScrollTop } from './draft-store'
+import { FoldToggleContext } from './long-message-fold'
 
 function UserBubble({ message, run }: { message: Schemas['Message']; run: Schemas['Run'] }) {
-  return <UserChatBubble images={<MessageImages images={message.images} />} text={message.text} time={t.chat.time(message.createdAt)} interrupted={run.whenBusy === 'interrupt'} wakeSleepId={run.wakeSleepId} />
+  return <UserChatBubble foldKey={message.id} images={<MessageImages images={message.images} />} text={message.text} time={t.chat.time(message.createdAt)} interrupted={run.whenBusy === 'interrupt'} wakeSleepId={run.wakeSleepId} />
 }
 // A turn the platform started (an Inbox message, a sleep that ended): a stamp between the turns, never in the reply's place.
 // slept: how long the sleep lasted, when the turn before it is the one that went to sleep.
@@ -328,6 +329,19 @@ export function MessageList({
     return () => observer.disconnect()
   }, [])
 
+  // A long message opened or closed. Opened, the person is reading it, or the browser's find is about to scroll to a match in it: stop
+  // following the newest content, even when the browser's scroll anchoring kept the view at the bottom while the text grew above it.
+  // Closed, keep following when the view is still at the newest content.
+  const onFoldToggle = useCallback((opened: boolean) => {
+    const el = container.current
+    if (!el) return
+    pendingRestore.current = null
+    if (!opened && el.scrollHeight - el.scrollTop - el.clientHeight < 80) return
+    stickToBottom.current = false
+    setScrolledUp(true)
+    if (targetRunId === null) setChatScrollTop(agent.id, el.scrollTop)
+  }, [agent.id, targetRunId])
+
   const placed = placeInserts(turns, inserts, hasOlder, hasNewer)
   const firstNumber = turnsBefore === undefined ? null : turnsBefore + 1
 
@@ -432,7 +446,9 @@ export function MessageList({
                     ) : (turn.user.origin === 'inbox_reminder' || turn.user.origin === 'sleep_wake') ? (
                       <PlatformReminder agent={agent} message={turn.user} run={turn.run} slept={sleptBefore(turns[index - 1], turn)} />
                     ) : (
-                      <UserBubble message={turn.user} run={turn.run} />
+                      <FoldToggleContext value={onFoldToggle}>
+                        <UserBubble message={turn.user} run={turn.run} />
+                      </FoldToggleContext>
                     ))}
                   <div className="min-w-0 w-full">
                     <ReplyBubble

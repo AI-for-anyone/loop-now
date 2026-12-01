@@ -11,10 +11,13 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
 	"loop-now/internal/server/agentconfig"
+	"loop-now/internal/server/agentruntime"
 	"loop-now/internal/server/executor"
 	"loop-now/internal/server/executor/local/runturn"
 )
@@ -170,24 +173,47 @@ func (e *Executor) KeepsSessions(runtime string) bool {
 	return ok && k.keepsSessions()
 }
 
-// commandsFile is the runtime's own command list read the last time the Agent started a runtime with native commands
-// (for Pi, RPC get_commands), kept in the Agent directory for the "/" menu on the conversation page; the platform never
-// starts a runtime just to list commands. The name is kept for existing data.
+// commandsFile is the list of commands and Skills the Agent's CLI last reported (Claude Code's command list, an ACP
+// agent's advertised commands, Codex's Skills, Pi's get_commands), kept in the Agent directory for the "/" menu on the
+// conversation page and for telling a CLI command from a message; the platform never starts a runtime just to list
+// commands. The name is kept for existing data (it once held Pi's list only).
 const commandsFile = "pi-commands.json"
+
+// commandsReadTimeout bounds asking a CLI that just started for its list: Claude Code gives its Skills only with the
+// first turn's init.
+const commandsReadTimeout = time.Minute
 
 // cacheCommands asks the runtime that just started for its commands and writes them into the Agent directory; a
 // failure is only logged and does not affect the run.
 func (e *Executor) cacheCommands(p *proc, nc nativeCommander) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), commandsReadTimeout)
 	defer cancel()
+	go func() {
+		select {
+		case <-p.rt.Done():
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
 	commands, err := nc.commands(ctx, p)
 	if err != nil {
 		p.log.Warn("failed to read the "+p.drv.name()+" command list", "err", err)
 		return
 	}
-	out := executor.PiCommands{CapturedAt: time.Now().UTC(), Commands: commands}
+	e.storeCommands(p, commands)
+}
+
+// storeCommands saves the list p's runtime reported, replacing the one before (drivers whose CLI reports changes call
+// it for each). A failure is only logged.
+func (e *Executor) storeCommands(p *proc, commands []executor.RuntimeCommand) {
+	out := executor.RuntimeCommands{CapturedAt: time.Now().UTC(), Runtime: p.drv.runtime(), Commands: cleanCommands(commands)}
 	b, err := json.Marshal(out)
 	if err != nil {
+		return
+	}
+	p.commandsMu.Lock()
+	defer p.commandsMu.Unlock()
+	if p.commandsClosed {
 		return
 	}
 	path := filepath.Join(p.dirs.root, commandsFile)
@@ -202,9 +228,9 @@ func (e *Executor) cacheCommands(p *proc, nc nativeCommander) {
 	}
 }
 
-// Commands returns the commands read the last time the Agent started a runtime with native commands; nil when none has
-// started yet (or they have not been read yet).
-func (e *Executor) Commands(agentID uuid.UUID) (*executor.PiCommands, error) {
+// Commands returns the commands and Skills the Agent's CLI last reported; nil when none has been read yet. A list saved
+// before the runtime was recorded is Pi's, whose Skill commands are its source skill.
+func (e *Executor) Commands(agentID uuid.UUID) (*executor.RuntimeCommands, error) {
 	b, err := os.ReadFile(filepath.Join(e.dirs(agentID).root, commandsFile))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -212,9 +238,67 @@ func (e *Executor) Commands(agentID uuid.UUID) (*executor.PiCommands, error) {
 	if err != nil {
 		return nil, err
 	}
-	var out executor.PiCommands
+	var out executor.RuntimeCommands
 	if err := json.Unmarshal(b, &out); err != nil {
 		return nil, nil // half-written or old format: treat as none
 	}
+	if out.Runtime == "" {
+		out.Runtime = agentruntime.Pi
+		for i := range out.Commands {
+			out.Commands[i].Skill = out.Commands[i].Source == piSkillSource
+		}
+	}
 	return &out, nil
+}
+
+// Origins of a runtime command (executor.RuntimeCommand.Origin).
+const (
+	originLoopNow = "loop_now"
+	originBuiltin = "builtin"
+	originProject = "project"
+	originUser    = "user"
+	originPlugin  = "plugin"
+	originMCP     = "mcp"
+)
+
+// Limits on a reported list, so a CLI cannot fill the Agent's folder or the menu.
+const (
+	maxCommands           = 1000
+	maxCommandName        = 200
+	maxCommandDescription = 1000
+	maxCommandHint        = 200
+)
+
+// cleanCommands keeps the commands a menu can show and a message can name: a name without spaces within the limit, the
+// first of each invocation, descriptions and hints cut to their limit, at most maxCommands.
+func cleanCommands(in []executor.RuntimeCommand) []executor.RuntimeCommand {
+	out := []executor.RuntimeCommand{}
+	seen := map[string]bool{}
+	for _, c := range in {
+		if c.Name == "" || len(c.Name) > maxCommandName || strings.IndexFunc(c.Name, unicode.IsSpace) >= 0 || seen[c.Invocation()] {
+			continue
+		}
+		seen[c.Invocation()] = true
+		if c.Description != nil {
+			d := strings.TrimSpace(truncateRunes(*c.Description, maxCommandDescription))
+			c.Description = &d
+			if d == "" {
+				c.Description = nil
+			}
+		}
+		c.Hint = strings.TrimSpace(truncateRunes(c.Hint, maxCommandHint))
+		out = append(out, c)
+		if len(out) == maxCommands {
+			break
+		}
+	}
+	return out
+}
+
+// truncateRunes cuts s to at most n runes.
+func truncateRunes(s string, n int) string {
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	return string([]rune(s)[:n])
 }

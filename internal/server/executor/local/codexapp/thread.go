@@ -137,6 +137,55 @@ func (c *Client) SetSkillRoots(ctx context.Context, roots []string) error {
 	return c.Call(ctx, "skills/extraRoots/set", map[string]any{"extraRoots": roots}, nil)
 }
 
+// Skill is one Skill Codex can use (skills/list): its name, the description it shows, its SKILL.md, where it comes from
+// (scope: user, repo, system, admin) and the plugin it belongs to, if any.
+type Skill struct {
+	Name, Description, Path, Scope, PluginID string
+}
+
+// Skills lists the enabled Skills Codex finds for the folder cwd (skills/list).
+func (c *Client) Skills(ctx context.Context, cwd string) ([]Skill, error) {
+	var out struct {
+		Data []struct {
+			Skills []struct {
+				Name             string  `json:"name"`
+				Description      string  `json:"description"`
+				ShortDescription *string `json:"shortDescription"`
+				Interface        *struct {
+					ShortDescription *string `json:"shortDescription"`
+				} `json:"interface"`
+				Path     string  `json:"path"`
+				Scope    string  `json:"scope"`
+				Enabled  bool    `json:"enabled"`
+				PluginID *string `json:"pluginId"`
+			} `json:"skills"`
+		} `json:"data"`
+	}
+	if err := c.Call(ctx, "skills/list", map[string]any{"cwds": []string{cwd}}, &out); err != nil {
+		return nil, err
+	}
+	var skills []Skill
+	for _, entry := range out.Data {
+		for _, s := range entry.Skills {
+			if !s.Enabled {
+				continue
+			}
+			sk := Skill{Name: s.Name, Description: s.Description, Path: s.Path, Scope: s.Scope}
+			switch {
+			case s.Interface != nil && s.Interface.ShortDescription != nil && *s.Interface.ShortDescription != "":
+				sk.Description = *s.Interface.ShortDescription
+			case s.ShortDescription != nil && *s.ShortDescription != "":
+				sk.Description = *s.ShortDescription
+			}
+			if s.PluginID != nil {
+				sk.PluginID = *s.PluginID
+			}
+			skills = append(skills, sk)
+		}
+	}
+	return skills, nil
+}
+
 // Model is one model model/list reports.
 type Model struct {
 	ID              string

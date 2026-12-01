@@ -5,7 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
+	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 
@@ -306,36 +309,35 @@ func (s *Service) LatestReply(ctx context.Context, agentID uuid.UUID) (*store.Me
 	return s.st.LatestCompletedAssistant(ctx, agentID)
 }
 
-// platformCommandSpec describes one platform built-in command; platformCommands is the one list shared by the
+// platformCommandSpec describes one of Loop Now's own commands; platformCommands is the one list shared by the
 // conversation page's "/" menu and POST /messages. sessionCommand: works on the runtime's session, so it is available
-// only when the runtime has it in its sessionCommands capability (Claude Code manages its own sessions; the platform
-// cannot compact, export or resume them); needsSession: requires a usable session.
+// only when the runtime has it in its sessionCommands capability; needsSession: requires a usable session.
 type platformCommandSpec struct {
-	name, usage                  string
+	name, hint                   string
 	sessionCommand, needsSession bool
-	zh, en                       string // Chinese and English descriptions; usage placeholders (instructions, html|jsonl, session-id) are spelled the same in them
+	zh, en                       string // Chinese and English descriptions; hint placeholders (instructions, html|jsonl, session-id) are spelled the same in them
 }
 
-// platformCommands is the list of platform commands.
+// platformCommands is the list of Loop Now's own commands.
 // check-english: zh (the console shows the zh descriptions in the Chinese interface)
 var platformCommands = []platformCommandSpec{
-	{name: "session", usage: "/session",
+	{name: "session",
 		zh: "查看当前会话、模型和进程状态", en: "Show the current session, model, and process"},
-	{name: "new", usage: "/new",
+	{name: "new",
 		zh: "重开会话，保留页面里的对话历史", en: "Start a new session and keep the page's history"},
-	{name: "compact", usage: "/compact [instructions]", sessionCommand: true, needsSession: true,
+	{name: "compact", hint: "[instructions]", sessionCommand: true, needsSession: true,
 		zh: "压缩当前会话的上下文；instructions 是给这次压缩的附加说明，可省略", en: "Compact the current context; instructions are optional guidance for this compaction"},
-	{name: "reload", usage: "/reload",
+	{name: "reload",
 		zh: "停止当前进程，下一条消息时重新加载", en: "Stop the process; it reloads on the next message"},
-	{name: "copy", usage: "/copy",
+	{name: "copy",
 		zh: "复制最近一条有文字的成功回复", en: "Copy the latest successful reply that has text"},
-	{name: "export", usage: "/export [html|jsonl]", sessionCommand: true, needsSession: true,
+	{name: "export", hint: "[html|jsonl]", sessionCommand: true, needsSession: true,
 		zh: "导出当前会话，格式为 html（默认）或 jsonl", en: "Export the current session as html (default) or jsonl"},
-	{name: "resume", usage: "/resume [session-id]", sessionCommand: true,
+	{name: "resume", hint: "[session-id]", sessionCommand: true,
 		zh: "不带 session-id 时列出可恢复的会话；带上完整的 session-id 时恢复那个会话", en: "Without session-id, list resumable sessions; with a full session-id, resume that session"},
 }
 
-// IsPlatformCommand reports whether name (without "/") is a platform built-in command.
+// IsPlatformCommand reports whether name (without "/") is one of Loop Now's own commands.
 func IsPlatformCommand(name string) bool {
 	return slices.ContainsFunc(platformCommands, func(c platformCommandSpec) bool { return c.name == name })
 }
@@ -351,15 +353,27 @@ var sessionCommands = func() map[string]bool {
 	return out
 }()
 
-// PlatformCommand is one platform built-in command and whether it can be used right now. UnavailableReason:
-// runtime_unsupported (the runtime does not support it), session_none (there is no session yet), session_missing (the
-// session file is lost); empty when it can be used. Conditions that change from moment to moment, such as the Agent
-// being busy, are not judged here.
-type PlatformCommand struct {
-	Name, Usage       string
-	Description       LocalizedDescription
-	Available         bool
-	UnavailableReason string
+// Menu groups (AgentCommand.group).
+const (
+	GroupPlatform = "platform"
+	GroupRuntime  = "runtime"
+	GroupSkill    = "skill"
+)
+
+// originLoopNow is the origin of Loop Now's own commands.
+const originLoopNow = "loop_now"
+
+// MenuCommand is one entry of the "/" menu. For Loop Now's own commands Description is set (Chinese and English) and
+// Available and UnavailableReason say whether it can be used right now: runtime_unsupported (the runtime does not
+// support it), session_none (there is no session yet), session_missing (the session file is lost); conditions that
+// change from moment to moment, such as the Agent being busy, are not judged here. For the CLI's commands and Skills
+// Text is the CLI's own description (nil when it has none), and they are always available.
+type MenuCommand struct {
+	Name, Group, Invocation, Hint, Origin string
+	Description                           *LocalizedDescription
+	Text                                  *string
+	Available                             bool
+	UnavailableReason                     string
 }
 
 // LocalizedDescription holds a platform command's Chinese and English descriptions (the LocalizedText object of the
@@ -369,32 +383,131 @@ type LocalizedDescription struct {
 	EnUS string `json:"en-US"`
 }
 
-// PlatformCommands lists the platform built-in commands according to the Agent's runtime and session state.
-func (s *Service) PlatformCommands(ctx context.Context, agentID uuid.UUID) ([]PlatformCommand, error) {
+// Menu is the "/" menu of an Agent: its runtime, when its CLI last reported its list (nil when it has not), and the
+// entries, Loop Now's first.
+type Menu struct {
+	Runtime    string
+	CapturedAt *time.Time
+	Commands   []MenuCommand
+}
+
+// Menu lists the Agent's "/" menu: Loop Now's own commands, marked by runtime and session state, then the commands and
+// Skills the Agent's CLI last reported (none when it has not reported any for the Agent's current runtime), without
+// the ones whose name Loop Now's own commands take.
+func (s *Service) Menu(ctx context.Context, agentID uuid.UUID) (Menu, error) {
 	agent, err := s.st.GetAgent(ctx, agentID)
 	if err != nil {
-		return nil, err
+		return Menu{}, err
 	}
 	sess, err := s.st.GetAgentSession(ctx, agentID)
 	if err != nil {
-		return nil, err
+		return Menu{}, err
 	}
-	caps := agentruntime.ForProvider(agent.ModelProvider).Capabilities
-	out := make([]PlatformCommand, 0, len(platformCommands))
+	runtime := agentruntime.ForProvider(agent.ModelProvider)
+	listed, err := s.runtimeCommands(agentID, runtime)
+	if err != nil {
+		return Menu{}, err
+	}
+	out := Menu{Runtime: runtime.ID, Commands: make([]MenuCommand, 0, len(platformCommands))}
+	caps := runtime.Capabilities
 	for _, c := range platformCommands {
 		reason := ""
 		switch {
 		case c.sessionCommand && !caps.HasSessionCommand(c.name):
+			reason = "runtime_unsupported"
+		case c.name == agentruntime.CommandCompact && caps.CompactIfListed && !listedName(listed, c.name):
 			reason = "runtime_unsupported"
 		case c.needsSession && sess.State == "missing":
 			reason = "session_missing"
 		case c.needsSession && (sess.State != "active" || sess.SessionFile == ""):
 			reason = "session_none"
 		}
-		out = append(out, PlatformCommand{Name: c.name, Usage: c.usage, Description: LocalizedDescription{ZhCN: c.zh, EnUS: c.en},
-			Available: reason == "", UnavailableReason: reason})
+		out.Commands = append(out.Commands, MenuCommand{Name: c.name, Group: GroupPlatform, Invocation: "/" + c.name, Hint: c.hint, Origin: originLoopNow,
+			Description: &LocalizedDescription{ZhCN: c.zh, EnUS: c.en}, Available: reason == "", UnavailableReason: reason})
+	}
+	if listed == nil {
+		return out, nil
+	}
+	out.CapturedAt = &listed.CapturedAt
+	for _, c := range menuEntries(listed) {
+		group := GroupRuntime
+		if c.Skill {
+			group = GroupSkill
+		}
+		out.Commands = append(out.Commands, MenuCommand{Name: c.Name, Group: group, Invocation: c.Invocation(), Hint: c.Hint, Origin: c.Origin,
+			Text: c.Description, Available: true})
 	}
 	return out, nil
+}
+
+// runtimeCommands reads the list the Agent's CLI last reported, when it is the list of runtime; nil otherwise.
+func (s *Service) runtimeCommands(agentID uuid.UUID, runtime agentruntime.Runtime) (*executor.RuntimeCommands, error) {
+	reader, ok := s.ex.(executor.CommandReader)
+	if !ok || !runtime.Capabilities.NativeCommands {
+		return nil, nil
+	}
+	listed, err := reader.Commands(agentID)
+	if err != nil || listed == nil || listed.Runtime != runtime.ID {
+		return nil, err
+	}
+	return listed, nil
+}
+
+// listedName reports whether the CLI listed a command (not a Skill) of its own named name.
+func listedName(listed *executor.RuntimeCommands, name string) bool {
+	return listed != nil && slices.ContainsFunc(listed.Commands, func(c executor.RuntimeCommand) bool { return !c.Skill && !c.Dollar && c.Name == name })
+}
+
+// menuEntries are the CLI's commands and Skills the menu shows and a message can name: those whose /<name> is one of
+// Loop Now's own commands are left out, as Loop Now's wins.
+func menuEntries(listed *executor.RuntimeCommands) []executor.RuntimeCommand {
+	var out []executor.RuntimeCommand
+	for _, c := range listed.Commands {
+		if !c.Dollar && IsPlatformCommand(c.Name) {
+			continue
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// cliCommand recognizes a command or Skill of the Agent's CLI at the start of a message from the conversation page: its
+// first word is the invocation of one the menu lists, or, for a runtime with a command prefix (Pi), /<prefix>:<name>.
+// It returns the command and the text to send: the message as written without leading spaces, with /<prefix>:<name>
+// rewritten to /<name>. nil when the message is not a command.
+func (s *Service) cliCommand(ctx context.Context, agentID uuid.UUID, text string) (*executor.RuntimeCommand, string) {
+	text = strings.TrimLeftFunc(text, unicode.IsSpace)
+	if !strings.HasPrefix(text, "/") && !strings.HasPrefix(text, "$") {
+		return nil, ""
+	}
+	agent, err := s.st.GetAgent(ctx, agentID)
+	if err != nil {
+		return nil, ""
+	}
+	runtime := agentruntime.ForProvider(agent.ModelProvider)
+	if prefix := runtime.Capabilities.CommandPrefix; prefix != "" {
+		if name, message := PrefixedCommand(text, prefix); name != "" {
+			return &executor.RuntimeCommand{Name: name}, message
+		}
+	}
+	word := text
+	if end := strings.IndexFunc(text, unicode.IsSpace); end >= 0 {
+		word = text[:end]
+	}
+	listed, err := s.runtimeCommands(agentID, runtime)
+	if err != nil {
+		s.log.Warn("failed to read the CLI's command list; the message goes as a message", "agentId", agentID, "err", err)
+		return nil, ""
+	}
+	if listed == nil {
+		return nil, ""
+	}
+	for _, c := range menuEntries(listed) {
+		if c.Invocation() == word {
+			return &c, text
+		}
+	}
+	return nil, ""
 }
 
 // RequireCommand confirms that the Agent's runtime supports this platform command (name without "/"); when it does not,
@@ -407,7 +520,8 @@ func (s *Service) RequireCommand(ctx context.Context, agentID uuid.UUID, name st
 	return err
 }
 
-// requireSessionCommand is RequireCommand for a session command, returning the id of the Agent's runtime.
+// requireSessionCommand is RequireCommand for a session command, returning the id of the Agent's runtime. An ACP
+// agent compacts only when it lists its own /compact.
 func (s *Service) requireSessionCommand(ctx context.Context, agentID uuid.UUID, name string) (string, error) {
 	agent, err := s.st.GetAgent(ctx, agentID)
 	if err != nil {
@@ -415,7 +529,16 @@ func (s *Service) requireSessionCommand(ctx context.Context, agentID uuid.UUID, 
 	}
 	runtime := agentruntime.ForProvider(agent.ModelProvider)
 	if !runtime.Capabilities.HasSessionCommand(name) {
-		return "", apperr.Conflict(apperr.CodeConsoleCommandFailed, runtime.Name+" Agents do not support /"+name+". This command only works in Pi sessions.")
+		return "", apperr.Conflict(apperr.CodeConsoleCommandFailed, runtime.Name+" Agents do not support /"+name+".")
+	}
+	if name == agentruntime.CommandCompact && runtime.Capabilities.CompactIfListed {
+		listed, err := s.runtimeCommands(agentID, runtime)
+		if err != nil {
+			return "", err
+		}
+		if !listedName(listed, name) {
+			return "", apperr.Conflict(apperr.CodeConsoleCommandFailed, runtime.Name+" does not offer /"+name+" for this Agent.")
+		}
 	}
 	return runtime.ID, nil
 }

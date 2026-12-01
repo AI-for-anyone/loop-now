@@ -306,6 +306,10 @@ type Request struct {
 	// (for a platform reminder, that Inbox message).
 	Origin    string
 	MessageID uuid.UUID
+	// Command is set when Message is a command or Skill of the Agent's CLI typed on the conversation page: Message is
+	// then exactly what the person wrote (for Pi's /pi:<name>, rewritten to /<name>), and the runtime gets it first
+	// thing, with nothing put in front of it.
+	Command *RuntimeCommand
 }
 
 // RunIDLine is the line the platform puts at the very start of every message handed to Pi: the run ID of this turn
@@ -438,19 +442,45 @@ func IsReservedEnv(name string) bool {
 	return slices.Contains(reservedEnv, name) || strings.HasPrefix(name, reservedEnvPrefix)
 }
 
-// PiCommand is one command Pi can run (Pi RPC get_commands): an extension command, a prompt template or a Skill command
-// (name is skill:<name>).
-type PiCommand struct {
+// RuntimeCommand is one command or Skill an Agent's CLI reported for the "/" menu: Claude Code's command list, the
+// commands an ACP agent advertises, Codex's Skills, Pi's get_commands (an extension command, a prompt template or a
+// Skill command named skill:<name>).
+type RuntimeCommand struct {
+	// Name is the name without its "/" or "$".
 	Name        string  `json:"name"`
 	Description *string `json:"description"`
-	Source      string  `json:"source"` // extension / prompt / skill
-	// Path is the file the command comes from (extension file, template or Skill); it is used to tell which plugin the
-	// command belongs to.
-	Path string `json:"path"`
+	// Skill: a Skill (the menu's Skills group) rather than a command.
+	Skill bool `json:"skill,omitempty"`
+	// Dollar: the CLI takes it as $<name> (Codex Skills, ACP names that start with $), not /<name>.
+	Dollar bool `json:"dollar,omitempty"`
+	// Hint is what it takes after its name, as the CLI says; empty when it takes nothing or does not say.
+	Hint string `json:"hint,omitempty"`
+	// Origin is where it comes from, when known: loop_now, builtin, project, user, plugin or mcp.
+	Origin string `json:"origin,omitempty"`
+	// Source is Pi's own word for it (extension, prompt, skill). Path is the file it comes from: for Pi the extension,
+	// template or Skill (it tells which plugin a command belongs to), for Codex the Skill's SKILL.md (Codex needs it to
+	// run the Skill).
+	Source string `json:"source,omitempty"`
+	Path   string `json:"path,omitempty"`
 }
 
-// PiCommands is the command list read the last time the Agent started Pi.
-type PiCommands struct {
-	CapturedAt time.Time   `json:"capturedAt"`
-	Commands   []PiCommand `json:"commands"`
+// Invocation is how a message starts to run the command: /<name>, or $<name> for one the CLI takes with a dollar.
+func (c RuntimeCommand) Invocation() string {
+	if c.Dollar {
+		return "$" + c.Name
+	}
+	return "/" + c.Name
+}
+
+// RuntimeCommands is the list an Agent's CLI last reported.
+type RuntimeCommands struct {
+	CapturedAt time.Time `json:"capturedAt"`
+	// Runtime is the runtime that reported the list (lists saved before it was recorded are Pi's).
+	Runtime  string           `json:"runtime,omitempty"`
+	Commands []RuntimeCommand `json:"commands"`
+}
+
+// CommandReader reads the commands and Skills an Agent's CLI last reported; nil when it has reported none yet.
+type CommandReader interface {
+	Commands(agentID uuid.UUID) (*RuntimeCommands, error)
 }

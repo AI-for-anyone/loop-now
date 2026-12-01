@@ -67,7 +67,7 @@ type Capabilities struct {
 	Accounts Accounts `json:"accounts"`
 	// RealHome: always runs with the user's real HOME (otherwise only when "Use local logins" is on).
 	RealHome bool `json:"realHome"`
-	// NativeCommands: lists its own slash commands.
+	// NativeCommands: reports its own commands and Skills for the "/" menu.
 	NativeCommands bool `json:"nativeCommands"`
 	// Bundled: ships with the platform; no install or login check on this computer.
 	Bundled bool `json:"bundled"`
@@ -76,6 +76,12 @@ type Capabilities struct {
 	StopEndsBackgroundTasks bool `json:"stopEndsBackgroundTasks"`
 	// SessionCommands lists which of SessionCommands work.
 	SessionCommands []string `json:"-"`
+	// CompactIfListed: compact works only when the CLI lists a command of its own named compact (an ACP agent compacts
+	// with the /compact it advertises).
+	CompactIfListed bool `json:"-"`
+	// CommandPrefix is an older way to type the CLI's commands on the conversation page, /<prefix>:<name>, sent to the
+	// CLI as /<name> (Pi's /pi:); empty when there is none.
+	CommandPrefix string `json:"-"`
 	// TaskFork: a task instance can start from a copy of the regular session.
 	TaskFork bool `json:"-"`
 	// ReadsEntryFile: reads AGENTS.md in the working directory by itself.
@@ -198,7 +204,7 @@ func LocalCommandRuntimeID(id uuid.UUID) string { return LocalCommandPrefix + id
 func LocalCommandRuntime(id uuid.UUID, name string, cmd LocalCommand) Runtime {
 	rid := LocalCommandRuntimeID(id)
 	return Runtime{ID: rid, Name: name, Providers: []string{rid}, Capabilities: Capabilities{Accounts: AccountsLocal, RealHome: true, PermissionModes: []string{ModeSupervised, ModeFull},
-		PermissionAsksByOwnRules: true, WorkingDirectory: true},
+		PermissionAsksByOwnRules: true, WorkingDirectory: true, NativeCommands: true, SessionCommands: []string{CommandCompact}, CompactIfListed: true},
 		Command: &cmd, CommandID: id, TextGeneration: &TextGeneration{Rank: localCommandWriterRank}}
 }
 
@@ -271,14 +277,14 @@ var registry = []Runtime{
 		ID:   Pi,
 		Name: "Pi",
 		Capabilities: Capabilities{Accounts: AccountsManaged, NativeCommands: true, Bundled: true,
-			SessionCommands: SessionCommands, TaskFork: true, ReadsEntryFile: true, PermissionModes: fullOnly(), ModelSwitch: true},
+			SessionCommands: SessionCommands, TaskFork: true, ReadsEntryFile: true, PermissionModes: fullOnly(), CommandPrefix: "pi", ModelSwitch: true},
 	},
 	{
 		ID:        ClaudeCode,
 		Name:      "Claude Code",
 		Providers: []string{ClaudeCodeProvider},
 		Capabilities: Capabilities{Accounts: AccountsLocal, RealHome: true, TaskFork: true, PermissionModes: allModes(), WorkingDirectory: true,
-			LocalConfig: true, Chrome: true, ModelSwitch: true},
+			LocalConfig: true, Chrome: true, NativeCommands: true, SessionCommands: []string{CommandCompact}, ModelSwitch: true},
 		Setup:          claudeCodeSetup,
 		TextGeneration: &TextGeneration{Rank: 1, Models: []string{"haiku"}},
 	},
@@ -289,7 +295,7 @@ var registry = []Runtime{
 		Name:      "Codex",
 		Providers: []string{CodexProvider},
 		Capabilities: Capabilities{Accounts: AccountsLocal, SessionCommands: []string{CommandCompact}, TaskFork: true,
-			ReadsEntryFile: true, PermissionModes: allModes(), WorkingDirectory: true, LocalConfig: true, ModelSwitch: true},
+			ReadsEntryFile: true, PermissionModes: allModes(), WorkingDirectory: true, LocalConfig: true, NativeCommands: true, ModelSwitch: true},
 		Setup:          codexSetup,
 		MinVersion:     "0.167.0",
 		TextGeneration: &TextGeneration{Rank: 2, Models: []string{"luna", "-mini"}, Level: "low"},
@@ -301,7 +307,8 @@ var registry = []Runtime{
 		Name:      "Grok",
 		Providers: []string{GrokProvider},
 		Capabilities: Capabilities{Accounts: AccountsLocal, RealHome: true, StopEndsBackgroundTasks: true,
-			PermissionModes: allModes(), PermissionAsksByOwnRules: true, WorkingDirectory: true, ModelSwitch: true},
+			PermissionModes: allModes(), PermissionAsksByOwnRules: true, WorkingDirectory: true, NativeCommands: true,
+			SessionCommands: []string{CommandCompact}, CompactIfListed: true, ModelSwitch: true},
 		Setup:          grokSetup,
 		MinVersion:     "1.0.88",
 		TextGeneration: &TextGeneration{Rank: 4},
@@ -314,7 +321,8 @@ var registry = []Runtime{
 		Name:      "Antigravity",
 		Providers: []string{AntigravityProvider},
 		Capabilities: Capabilities{Accounts: AccountsLocal, RealHome: true, StopEndsBackgroundTasks: true, PermissionModes: allModes(),
-			PermissionAsksByOwnRules: true, WorkingDirectory: true, ModelSwitch: true},
+			PermissionAsksByOwnRules: true, WorkingDirectory: true, NativeCommands: true, SessionCommands: []string{CommandCompact},
+			CompactIfListed: true, ModelSwitch: true},
 		Setup:          antigravitySetup,
 		MinVersion:     "1.5.14",
 		TextGeneration: &TextGeneration{Rank: 3, Models: []string{"gemini-4-neon", "flash"}, Level: LowestLevel},

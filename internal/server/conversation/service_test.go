@@ -47,6 +47,26 @@ type fakeExec struct {
 	stopBackground func(agentID uuid.UUID, id, reason string) (executor.BackgroundTask, error)
 	// restart is what RestartOnNextMessage answers.
 	restart atomic.Bool
+	// listed are the commands each Agent's CLI reported (the fake then implements executor.CommandReader); commandsSent
+	// are the names of the CLI commands it was sent.
+	listed       map[uuid.UUID]*executor.RuntimeCommands
+	commandsSent []string
+}
+
+func (f *fakeExec) Commands(agentID uuid.UUID) (*executor.RuntimeCommands, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.listed[agentID], nil
+}
+
+// list sets the commands the Agent's CLI reported.
+func (f *fakeExec) list(agentID uuid.UUID, runtime string, commands ...executor.RuntimeCommand) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.listed == nil {
+		f.listed = map[uuid.UUID]*executor.RuntimeCommands{}
+	}
+	f.listed[agentID] = &executor.RuntimeCommands{CapturedAt: time.Now().UTC(), Runtime: runtime, Commands: commands}
 }
 
 func (f *fakeExec) RestartOnNextMessage(context.Context, uuid.UUID) (bool, error) {
@@ -80,11 +100,12 @@ func (f *fakeExec) Execute(ctx context.Context, req executor.Request, sink execu
 	}
 	compact := req.Origin == executor.OriginConsoleCompact
 	prefix := executor.RunIDLine(req.RunID)
-	// A Pi command from the conversation page goes to Pi verbatim (without the run ID): a name containing handled is
-	// treated as an extension command handled directly, with no reply.
-	if !compact && strings.HasPrefix(req.Message, "/") {
+	// A CLI command from the conversation page goes to the runtime verbatim (without the run ID): a name containing
+	// handled is treated as an extension command handled directly, with no reply.
+	if !compact && req.Command != nil {
 		f.mu.Lock()
 		f.order = append(f.order, req.Message)
+		f.commandsSent = append(f.commandsSent, req.Command.Name)
 		f.mu.Unlock()
 		f.started <- req.Message
 		if strings.HasPrefix(req.Message, "/handled") {

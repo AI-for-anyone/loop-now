@@ -59,6 +59,16 @@ func (cp *codexProcess) Prompt(ctx context.Context, text string, sink runturn.Si
 	return cp.Turn(ctx, text, codexapp.TurnOptions{ThreadID: cp.threadID, Model: cp.model, Effort: cp.effort, Images: images}, sink)
 }
 
+// PromptCommand sends a Skill the person named ($<name>) with its text: Codex gets the Skill beside the text, as from its
+// own composer. Anything else goes as typed.
+func (cp *codexProcess) PromptCommand(ctx context.Context, cmd executor.RuntimeCommand, text string, sink runturn.Sink, images ...messageimage.Content) (runturn.Result, error) {
+	opts := codexapp.TurnOptions{ThreadID: cp.threadID, Model: cp.model, Effort: cp.effort, Images: images}
+	if cmd.Skill && cmd.Path != "" {
+		opts.Skills = []codexapp.Skill{{Name: cmd.Name, Path: cmd.Path}}
+	}
+	return cp.Turn(ctx, text, opts, sink)
+}
+
 // Abort stops the turn in progress; the process stays.
 func (cp *codexProcess) Abort(context.Context) error { return cp.Interrupt() }
 
@@ -692,4 +702,41 @@ func (cd codexDriver) writeText(ctx context.Context, dir, scratch string, req ex
 		return string(b), nil
 	}
 	return last, nil
+}
+
+// commands lists Codex's Skills for the Agent's folder (skills/list), taken as $<name>; the ones in the Agent's own
+// Skill directory are the Skills the platform gives it. Codex's commands that work over the app-server are Loop Now's
+// own (/compact), so none is listed.
+func (codexDriver) commands(ctx context.Context, p *proc) ([]executor.RuntimeCommand, error) {
+	cp := codexOf(p)
+	if cp == nil {
+		return nil, errors.New("not a Codex process")
+	}
+	skills, err := cp.Skills(ctx, p.cwd)
+	if err != nil {
+		return nil, err
+	}
+	out := []executor.RuntimeCommand{}
+	own := filepath.Clean(p.dirs.codexSkills) + string(filepath.Separator)
+	for _, sk := range skills {
+		cmd := executor.RuntimeCommand{Name: sk.Name, Skill: true, Dollar: true, Path: sk.Path}
+		if sk.Description != "" {
+			d := sk.Description
+			cmd.Description = &d
+		}
+		switch {
+		case strings.HasPrefix(filepath.Clean(sk.Path), own):
+			cmd.Origin = originLoopNow
+		case sk.PluginID != "":
+			cmd.Origin = originPlugin
+		case sk.Scope == "user":
+			cmd.Origin = originUser
+		case sk.Scope == "repo":
+			cmd.Origin = originProject
+		case sk.Scope == "system" || sk.Scope == "admin":
+			cmd.Origin = originBuiltin
+		}
+		out = append(out, cmd)
+	}
+	return out, nil
 }

@@ -64,7 +64,7 @@ function ConversationItem({ message }: { message: Message }) {
   if (message.from.kind === 'console') {
     return (
       <li className="min-w-0">
-        <UserChatBubble text={message.text} time={t.inbox.time(message.createdAt)} images={<MessageImages images={message.images} />} />
+        <UserChatBubble foldKey={message.id} text={message.text} time={t.inbox.time(message.createdAt)} images={<MessageImages images={message.images} />} />
         <p className="mt-1 text-right text-xs text-ink-500">{message.readAt ? t.inbox.readByThem : t.inbox.unreadByThem}</p>
       </li>
     )

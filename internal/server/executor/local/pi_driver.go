@@ -234,8 +234,12 @@ func (piDriver) compact(ctx context.Context, p *proc, instructions string) (exec
 	return executor.CompactionResult{TokensBefore: result.TokensBefore, EstimatedTokensAfter: result.EstimatedTokensAfter, Skipped: result.Skipped}, nil
 }
 
-// commands reads the command list of the Pi that just started (RPC get_commands).
-func (piDriver) commands(ctx context.Context, p *proc) ([]executor.PiCommand, error) {
+// piSkillSource is the source Pi gives a Skill command (skill:<name>).
+const piSkillSource = "skill"
+
+// commands reads the command list of the Pi that just started (RPC get_commands): its Skill commands are the Skills
+// the platform gives the Agent.
+func (piDriver) commands(ctx context.Context, p *proc) ([]executor.RuntimeCommand, error) {
 	data, err := piClient(p).Call(ctx, "get_commands", nil)
 	if err != nil {
 		return nil, err
@@ -253,16 +257,13 @@ func (piDriver) commands(ctx context.Context, p *proc) ([]executor.PiCommand, er
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return nil, fmt.Errorf("parse the command list: %w", err)
 	}
-	out := []executor.PiCommand{}
+	out := []executor.RuntimeCommand{}
 	for _, c := range raw.Commands {
-		if c.Name == "" || len(c.Name) > 200 {
-			continue
+		cmd := executor.RuntimeCommand{Name: c.Name, Description: c.Description, Source: c.Source, Path: c.SourceInfo.Path}
+		if c.Source == piSkillSource {
+			cmd.Skill, cmd.Origin = true, originLoopNow
 		}
-		if c.Description != nil && len(*c.Description) > 1000 {
-			d := (*c.Description)[:1000]
-			c.Description = &d
-		}
-		out = append(out, executor.PiCommand{Name: c.Name, Description: c.Description, Source: c.Source, Path: c.SourceInfo.Path})
+		out = append(out, cmd)
 	}
 	return out, nil
 }

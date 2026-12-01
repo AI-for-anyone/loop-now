@@ -111,21 +111,20 @@ describe('Sending messages', () => {
     await waitFor(() => expect(sent).toEqual([{ text: 'nihao' }]))
   })
 
-  it('Claude Code shows only the general platform commands; a Pi Agent also supports the /pi: menu', async () => {
-    // The server's command list decides which commands are available: on a
-    // Claude Code Agent, /compact, /export and /resume are marked unavailable.
+  it('a Claude Code Agent whose CLI has not run: the usable Loop Now commands, /compact waiting for a session, nothing of its own yet', async () => {
+    // The server's command list decides which commands are available: on a Claude Code Agent, /export and /resume are marked
+    // unavailable, and /compact needs a session first.
     const agent = makeAgent({ model: { provider: 'claude-code', modelId: 'sonnet' }, runtime: 'claude-code' })
     const claude = await renderChat({ agent, handlers: [http.get(apiUrl(`/agents/${agent.id}/commands`), () => HttpResponse.json(claudeCodeList()))] })
     await claude.user.type(screen.getByLabelText('Message'), '/')
     await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(4))
-    expect(screen.queryByText('The command list appears after the Agent has run once.')).toBeNull()
     expect(screen.getByLabelText('Message')).toHaveAttribute('aria-controls')
     expect(screen.queryByRole('option', { name: /\/compact/ })).toBeNull()
-    expect(screen.getByRole('group', { name: 'Not available now' })).toHaveTextContent('/compact [instructions]')
+    expect(screen.getByRole('group', { name: 'Not available now' })).toHaveTextContent('/compact')
     claude.unmount()
     const pi = await renderChat()
     await pi.user.type(screen.getByLabelText('Message'), '/pi:')
-    expect(await screen.findByText('The command list appears after the Agent has run once.')).toBeInTheDocument()
+    expect(await screen.findByText("The CLI's own commands and Skills appear after the Agent has run once.")).toBeInTheDocument()
   })
 
   it('does not send an empty message', async () => {

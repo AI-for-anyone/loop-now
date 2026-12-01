@@ -51,6 +51,24 @@ type quickExec struct {
 	stopErr, exportErr, listErr error
 	// When compactSkip is set, manual compaction completes normally as "nothing compacted", with it as the reason.
 	compactSkip string
+	// listed are the commands each Agent's CLI reported (see executor.CommandReader).
+	listed map[uuid.UUID]*executor.RuntimeCommands
+}
+
+func (q *quickExec) Commands(agentID uuid.UUID) (*executor.RuntimeCommands, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.listed[agentID], nil
+}
+
+// list sets the commands the Agent's CLI reported.
+func (q *quickExec) list(agentID uuid.UUID, runtime string, commands ...executor.RuntimeCommand) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.listed == nil {
+		q.listed = map[uuid.UUID]*executor.RuntimeCommands{}
+	}
+	q.listed[agentID] = &executor.RuntimeCommands{CapturedAt: time.Now().UTC(), Runtime: runtime, Commands: commands}
 }
 
 func (q *quickExec) Execute(ctx context.Context, req executor.Request, sink executor.Sink) (executor.Result, error) {

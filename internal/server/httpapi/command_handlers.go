@@ -4,83 +4,61 @@ import (
 	"encoding/json"
 	"net/http"
 	"time"
-
-	"loop-now/internal/server/agentruntime"
 )
 
-// agentCommand is AgentCommand in the API: one command in the "/" menu of the conversation page.
+// agentCommand is AgentCommand in the API: one entry of the "/" menu on the conversation page.
 type agentCommand struct {
 	Name              string          `json:"name"`
-	Source            string          `json:"source"`
-	PiSource          string          `json:"piSource"`
-	Description       json.RawMessage `json:"description"` // LocalizedText or null: a string for Pi commands, a Chinese/English object for platform commands
-	Usage             *string         `json:"usage"`
+	Group             string          `json:"group"`
+	Invocation        string          `json:"invocation"`
+	ArgumentHint      *string         `json:"argumentHint"`
+	Origin            *string         `json:"origin"`
+	Description       json.RawMessage `json:"description"` // LocalizedText or null: the CLI's own text, or Loop Now's Chinese/English object
 	Available         bool            `json:"available"`
 	UnavailableReason *string         `json:"unavailableReason"`
 }
 
-// listAgentCommands lists the commands of the "/" menu on the conversation page: first the platform's built-in commands
-// (marked as usable right now or not, by runtime and session state), then the Pi commands (plugins/SPEC.md §14): the
-// extension commands, prompt templates and Skill commands Pi reported the last time the Agent started it. Pi is never
-// started just to list commands; if it has never been started there are no Pi commands.
+// listAgentCommands lists the "/" menu of the conversation page in three groups: Loop Now's own commands (marked as
+// usable right now or not, by runtime and session state), then the commands and Skills the Agent's CLI reported the
+// last time it ran. A CLI is never started just to list them.
 func (s *Server) listAgentCommands(w http.ResponseWriter, r *http.Request) {
 	id, err := pathUUID(r, "agentId")
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	agent, err := s.Store.GetAgent(r.Context(), id)
+	menu, err := s.Conv.Menu(r.Context(), id)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	runtime := agentruntime.ForProvider(agent.ModelProvider)
 	out := struct {
 		Runtime    string         `json:"runtime"`
 		CapturedAt *time.Time     `json:"capturedAt"`
 		Commands   []agentCommand `json:"commands"`
-	}{Runtime: runtime.ID, Commands: []agentCommand{}}
-	platform, err := s.Conv.PlatformCommands(r.Context(), id)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	for _, c := range platform {
-		usage := c.Usage
-		desc, err := json.Marshal(c.Description)
+	}{Runtime: menu.Runtime, CapturedAt: menu.CapturedAt, Commands: make([]agentCommand, 0, len(menu.Commands))}
+	for _, c := range menu.Commands {
+		desc := json.RawMessage("null")
+		switch {
+		case c.Description != nil:
+			desc, err = json.Marshal(c.Description)
+		case c.Text != nil:
+			desc, err = json.Marshal(*c.Text)
+		}
 		if err != nil {
 			s.fail(w, r, err)
 			return
 		}
-		item := agentCommand{Name: c.Name, Source: "platform", Description: desc, Usage: &usage, Available: c.Available}
-		if c.UnavailableReason != "" {
-			reason := c.UnavailableReason
-			item.UnavailableReason = &reason
-		}
-		out.Commands = append(out.Commands, item)
-	}
-	// Only runtimes with native commands list them; after switching to another runtime, the commands cached from the
-	// earlier start are no longer listed either.
-	if s.PiCommands != nil && runtime.Capabilities.NativeCommands {
-		cached, err := s.PiCommands(id)
-		if err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		if cached != nil {
-			out.CapturedAt = &cached.CapturedAt
-			for _, c := range cached.Commands {
-				desc := json.RawMessage("null")
-				if c.Description != nil {
-					if desc, err = json.Marshal(*c.Description); err != nil {
-						s.fail(w, r, err)
-						return
-					}
-				}
-				item := agentCommand{Name: c.Name, Source: "pi", PiSource: c.Source, Description: desc, Available: true}
-				out.Commands = append(out.Commands, item)
-			}
-		}
+		out.Commands = append(out.Commands, agentCommand{Name: c.Name, Group: c.Group, Invocation: c.Invocation, ArgumentHint: optional(c.Hint),
+			Origin: optional(c.Origin), Description: desc, Available: c.Available, UnavailableReason: optional(c.UnavailableReason)})
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// optional is s, or nil when it is empty.
+func optional(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }
