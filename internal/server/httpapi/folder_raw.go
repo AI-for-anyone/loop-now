@@ -10,18 +10,20 @@ import (
 	"loop-now/internal/server/apperr"
 )
 
-// RawFileSandbox is the Content-Security-Policy of every response of the raw file endpoints. A file in an Agent folder
+// RawFileSandbox is the Content-Security-Policy of the responses of the raw file endpoints. A file in an Agent folder
 // may have been written by an Agent (or by whatever it read), and it is served on the console's own host and port. The
 // sandbox without allow-same-origin makes the page an opaque origin: it cannot read the console's storage, and its
 // requests to the API carry "Origin: null", which cors refuses on every route. Scripts, forms, popups, dialogs and
-// downloads still work, so pages and animations an Agent made run as the person expects.
+// downloads still work, so pages and animations an Agent made run as the person expects. Video and audio files are
+// the one exception (see playsInPlayer).
 const RawFileSandbox = "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads"
 
 // rawFilePath is the part of the URL path the raw file endpoints share; rawHeaders recognises them by it.
 const rawFilePath = "/folder/raw/"
 
 // rawHeaders puts the sandbox headers on every response of the raw file endpoints, including the errors other
-// middleware writes before the handler runs, so nothing at such a URL is ever shown without them.
+// middleware writes before the handler runs, so nothing at such a URL is ever shown without them; only rawFolderFile
+// drops the sandbox, once it serves a video or audio file.
 func rawHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.URL.Path, rawFilePath) {
@@ -47,7 +49,9 @@ var rawContentTypes = map[string]string{
 	".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
 	".webp": "image/webp", ".avif": "image/avif", ".ico": "image/x-icon", ".bmp": "image/bmp",
 	".woff": "font/woff", ".woff2": "font/woff2", ".ttf": "font/ttf", ".otf": "font/otf",
-	".mp4": "video/mp4", ".webm": "video/webm", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".ogg": "audio/ogg",
+	".mp4": "video/mp4", ".m4v": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime", ".ogv": "video/ogg",
+	".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac", ".wav": "audio/wav", ".flac": "audio/flac",
+	".ogg": "audio/ogg", ".oga": "audio/ogg", ".opus": "audio/ogg",
 	".pdf": "application/pdf", ".wasm": "application/wasm",
 }
 
@@ -68,6 +72,14 @@ func rawContentType(name string, head []byte) string {
 		return "text/plain; charset=utf-8"
 	}
 	return "application/octet-stream"
+}
+
+// playsInPlayer reports whether a file of this content type opens in the browser's own video or audio player. That
+// player runs nothing from the file, and with nosniff the browser never takes such a file for a page, so it needs no
+// sandbox; sandboxed, the player is an opaque origin and asks for the file again with "Origin: null", which cors (and
+// the remote door) refuse, and the video stays at 0:00.
+func playsInPlayer(contentType string) bool {
+	return strings.HasPrefix(contentType, "video/") || strings.HasPrefix(contentType, "audio/")
 }
 
 // looksLikeText reports whether b is UTF-8 without NUL bytes; a character cut at the end of b does not count against it.
@@ -105,7 +117,11 @@ func (s *Server) rawFolderFile(of folderOf) http.HandlerFunc {
 		}
 		head := make([]byte, 512)
 		n, _ := file.ReadAt(head, 0)
-		w.Header().Set("Content-Type", rawContentType(name, head[:n]))
+		contentType := rawContentType(name, head[:n])
+		w.Header().Set("Content-Type", contentType)
+		if playsInPlayer(contentType) {
+			w.Header().Del("Content-Security-Policy")
+		}
 		// The file may change while its tab is open; reloading shows the current content.
 		w.Header().Set("Cache-Control", "no-cache")
 		http.ServeContent(w, r, "", info.ModTime(), file)

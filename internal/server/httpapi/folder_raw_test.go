@@ -25,6 +25,18 @@ func checkRawHeaders(t *testing.T, what string, h http.Header) {
 	}
 }
 
+// checkMediaHeaders checks the headers of a video or audio file: no sandbox, so the browser's own player keeps the
+// server's origin and its requests for the file stay same-origin; the type is still never guessed from the bytes.
+func checkMediaHeaders(t *testing.T, what string, h http.Header) {
+	t.Helper()
+	if h.Values("Content-Security-Policy") != nil {
+		t.Errorf("%s: a video or audio file plays without the sandbox: %v", what, h)
+	}
+	if h.Get("X-Content-Type-Options") != "nosniff" || h.Get("Referrer-Policy") != "no-referrer" {
+		t.Errorf("%s: nosniff and no-referrer missing: %v", what, h)
+	}
+}
+
 // TestFolderRawFile serves files of an Agent folder as themselves, sandboxed, under a URL path that mirrors the folder,
 // so a page's relative URLs reach the files beside it.
 func TestFolderRawFile(t *testing.T) {
@@ -52,6 +64,21 @@ func TestFolderRawFile(t *testing.T) {
 	write("Makefile", "all:\n\techo hi\n")
 	write("blob.bin", "\x00\x01\x02\xff")
 	write("big.html", strings.Repeat("x", 2048)) // the test limit (textEdit.maxBytes) is 1024
+	write("doc.pdf", "%PDF-1.4\n")
+	write("page.xml", `<?xml version="1.0"?><a/>`)
+	write("media/clip.mp4", "\x00\x00\x00\x18ftypmp42video-bytes")
+	write("media/clip.webm", "\x1a\x45\xdf\xa3webm")
+	write("media/clip.m4v", "\x00\x00\x00\x18ftypM4V ")
+	write("media/clip.mov", "\x00\x00\x00\x14ftypqt  ")
+	write("media/clip.ogv", "OggS\x00video")
+	write("media/song.mp3", "ID3\x03\x00audio")
+	write("media/song.m4a", "\x00\x00\x00\x18ftypM4A ")
+	write("media/song.wav", "RIFF\x00\x00\x00\x00WAVE")
+	write("media/song.ogg", "OggS\x00audio")
+	write("media/song.oga", "OggS\x00audio")
+	write("media/song.opus", "OggS\x00opus")
+	write("media/song.flac", "fLaC\x00")
+	write("media/song.aac", "\xff\xf1aac")
 	outside := t.TempDir()
 	if err := os.WriteFile(filepath.Join(outside, "secret.txt"), []byte("secret"), 0o644); err != nil {
 		t.Fatal(err)
@@ -72,6 +99,8 @@ func TestFolderRawFile(t *testing.T) {
 		"notes.md":             "text/plain; charset=utf-8",
 		"Makefile":             "text/plain; charset=utf-8",
 		"blob.bin":             "application/octet-stream",
+		"doc.pdf":              "application/pdf",
+		"page.xml":             "text/xml; charset=utf-8",
 	}
 	for p, want := range types {
 		code, _, h := e.do("GET", base+"/raw/"+p, nil)
@@ -83,11 +112,53 @@ func TestFolderRawFile(t *testing.T) {
 			t.Errorf("%s: shown in the tab, not downloaded: %v", p, h)
 		}
 	}
+	// Video and audio play in the browser's own player, which cannot run anything from the file. Sandboxed, that
+	// player is an opaque origin and asks for the file again with "Origin: null", which the API refuses, so it stays
+	// at 0:00. They are served without the sandbox; their types come from the fixed table, not this computer's.
+	media := map[string]string{
+		"media%2Fclip.mp4":  "video/mp4",
+		"media%2Fclip.webm": "video/webm",
+		"media%2Fclip.m4v":  "video/mp4",
+		"media%2Fclip.mov":  "video/quicktime",
+		"media%2Fclip.ogv":  "video/ogg",
+		"media%2Fsong.mp3":  "audio/mpeg",
+		"media%2Fsong.m4a":  "audio/mp4",
+		"media%2Fsong.wav":  "audio/wav",
+		"media%2Fsong.ogg":  "audio/ogg",
+		"media%2Fsong.oga":  "audio/ogg",
+		"media%2Fsong.opus": "audio/ogg",
+		"media%2Fsong.flac": "audio/flac",
+		"media%2Fsong.aac":  "audio/aac",
+	}
+	for p, want := range media {
+		code, _, h := e.do("GET", base+"/raw/"+p, nil)
+		if code != 200 || h.Get("Content-Type") != want {
+			t.Errorf("%s: %d %q, want %q", p, code, h.Get("Content-Type"), want)
+		}
+		checkMediaHeaders(t, p, h)
+	}
+	code, part, h := e.do("GET", base+"/raw/media%2Fclip.mp4", nil, "Range", "bytes=0-")
+	if code != 206 || string(part) != "\x00\x00\x00\x18ftypmp42video-bytes" || h.Get("Content-Range") != "bytes 0-22/23" {
+		t.Fatalf("media Range 0-: %d %q %v", code, part, h)
+	}
+	checkMediaHeaders(t, "media range 0-", h)
+	code, part, h = e.do("GET", base+"/raw/media%2Fclip.mp4", nil, "Range", "bytes=8-11")
+	if code != 206 || string(part) != "mp42" || h.Get("Content-Range") != "bytes 8-11/23" {
+		t.Fatalf("media Range 8-11: %d %q %v", code, part, h)
+	}
+	checkMediaHeaders(t, "media range 8-11", h)
+	// Errors stay sandboxed whatever the extension: only a video or audio file actually served drops the sandbox.
+	code, _, h = e.do("GET", base+"/raw/media%2Fmissing.mp4", nil)
+	if code != 404 {
+		t.Errorf("missing media: %d", code)
+	}
+	checkRawHeaders(t, "missing media", h)
+
 	code, body, _ := e.do("GET", base+"/raw/notes.md", nil)
 	if code != 200 || string(body) != "# Notes 中文" { // check-english: zh (UTF-8 text must be served as UTF-8)
 		t.Fatalf("bytes as they are: %d %q", code, body)
 	}
-	code, part, h := e.do("GET", base+"/raw/site%2Fstyle.css", nil, "Range", "bytes=0-3")
+	code, part, h = e.do("GET", base+"/raw/site%2Fstyle.css", nil, "Range", "bytes=0-3")
 	if code != 206 || string(part) != "body" {
 		t.Fatalf("Range: %d %q", code, part)
 	}
@@ -108,6 +179,19 @@ func TestFolderRawFile(t *testing.T) {
 		t.Fatalf("HEAD raw: %d len=%d content-length=%q", headResp.StatusCode, len(headBody), headResp.Header.Get("Content-Length"))
 	}
 	checkRawHeaders(t, "head", headResp.Header)
+	headReq, err = http.NewRequest("HEAD", e.srv.URL+"/api/v1"+base+"/raw/media/clip.mp4", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	headResp, err = (&http.Client{}).Do(headReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	headResp.Body.Close()
+	if headResp.StatusCode != 200 || headResp.Header.Get("Content-Length") != "23" || headResp.Header.Get("Content-Type") != "video/mp4" {
+		t.Fatalf("HEAD media: %d %v", headResp.StatusCode, headResp.Header)
+	}
+	checkMediaHeaders(t, "head media", headResp.Header)
 
 	// Path rules, each answer sandboxed too.
 	for _, c := range []struct {
@@ -151,6 +235,11 @@ func TestFolderRawFile(t *testing.T) {
 			checkRawHeaders(t, p, h)
 		}
 	}
+	if code, body, h := get("media/song.mp3"); code != 200 || body != "ID3\x03\x00audio" {
+		t.Errorf("nested media: %d %q", code, body)
+	} else {
+		checkMediaHeaders(t, "nested media", h)
+	}
 	// A ".." in the URL never reaches outside the raw view: the router cleans the path first, and an encoded one is
 	// refused by the folder's path rules.
 	if code, body, _ := get("site/%2E%2E/%2E%2E/%2E%2E/secret.txt"); code == 200 || strings.Contains(body, "secret") {
@@ -166,12 +255,14 @@ func TestFolderRawFile(t *testing.T) {
 }
 
 // TestAPIRefusesOtherOrigins: a page of an Agent folder runs sandboxed as an opaque origin, so its requests to the API
-// carry "Origin: null". Every route refuses them, reads included, as it refuses any origin other than the console's.
+// carry "Origin: null". Every route refuses them, reads included, as it refuses any origin other than the console's;
+// a video served without the sandbox does not loosen this.
 func TestAPIRefusesOtherOrigins(t *testing.T) {
 	e := newEnv(t)
 	agent := decode[apitypes.Agent](t, e.expect(201, "POST", e.agents(), map[string]any{"name": "Origins", "model": map[string]string{"provider": "anthropic", "modelId": "claude-x"}}))
 	base := "/agents/" + agent.ID.String()
 	e.expect(200, "PUT", base+"/folder/content?path=page.html", []byte("<p>hi</p>"))
+	e.expect(200, "PUT", base+"/folder/content?path=clip.mp4", []byte("\x00\x00\x00\x18ftypmp42"))
 	plain := &http.Client{}
 	send := func(method, path string, hdr ...string) (int, string) {
 		t.Helper()
@@ -194,6 +285,7 @@ func TestAPIRefusesOtherOrigins(t *testing.T) {
 			{"GET", base + "/folder/entries"},
 			{"GET", base + "/folder/content?path=page.html"},
 			{"GET", base + "/folder/raw/page.html"},
+			{"GET", base + "/folder/raw/clip.mp4"}, // played without the sandbox, but still never for another origin
 			{"POST", base + "/messages"},
 			{"PUT", base + "/folder/content?path=x.txt"},
 			{"OPTIONS", base + "/folder/content?path=x.txt"},
