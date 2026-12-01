@@ -142,7 +142,8 @@ func (s *Store) PublishTaskLarkSwitchTx(ctx context.Context, m *TaskMutation, ac
 	}
 	m.Record.View.Nodes = append(m.Record.View.Nodes, next)
 	m.Record.SetCurrent(next)
-	m.Record.View.Task.Status, m.Record.View.Task.Reason = "running", nil
+	m.Record.View.Task.Status = "running"
+	m.Record.View.Task.ClearReason()
 	if err = s.taskLifecycle(ctx, m.Tx, turn, EventRunQueued, map[string]any{"origin": "task_node", "larkBindingRevision": revision, "sourceActionId": action}); err != nil {
 		return 0, false, err
 	}

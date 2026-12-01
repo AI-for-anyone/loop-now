@@ -262,8 +262,8 @@ func TestQueueNodeStopActualAppFakePi(t *testing.T) {
 		t.Fatalf("stopped turn: %s %s", st, code)
 	}
 	d, _ := s.a.Tasks.Get(ctx, auth.Console(), task.Task.ID)
-	if d.Task.Reason == nil || !strings.Contains(*d.Task.Reason, "Stopped by a person.") {
-		t.Fatalf("block reason: %+v", d.Task.Reason)
+	if d.Task.Reason == nil || !strings.Contains(*d.Task.Reason, "Stopped by a person.") || d.Task.ReasonCode == nil || *d.Task.ReasonCode != "stopped_by_person" {
+		t.Fatalf("block reason: %+v code %v", d.Task.Reason, d.Task.ReasonCode)
 	}
 	if code, raw := s.call("POST", base+"/runs/"+active.String()+"/stop", body(worker, task)); code != 409 {
 		t.Fatalf("an ended turn cannot be stopped: %d %s", code, raw)

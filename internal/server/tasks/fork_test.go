@@ -323,6 +323,8 @@ func TestRestartBlocksEveryRunningBranch(t *testing.T) {
 	if len(r.Active()) != 2 || r.View.Task.Status != "blocked" {
 		t.Fatalf("after the restart: %d current, %s", len(r.Active()), r.View.Task.Status)
 	}
+	// The task takes the reason, and its code, of the first blocked branch.
+	wantReason(t, r, taskmodel.ReasonServerRestarted)
 }
 
 // gitForkTask is the fork fixture with a git workspace: the task's worktree on task/1-forked from a repository with a

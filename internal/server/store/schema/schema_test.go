@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
@@ -130,7 +131,7 @@ func TestBaselineShape(t *testing.T) {
 }
 
 // latestVersion is the version of the last migration; update it when adding a migration.
-const latestVersion = 21
+const latestVersion = 22
 
 // TestMigrateToBaseline: when importing an old database, first migrate only to the baseline (without the tables added
 // after the baseline), then to the latest.
@@ -1023,5 +1024,103 @@ func TestUsageCallsMigration(t *testing.T) {
 		if err := insert(c[0], c[1]); err == nil {
 			t.Fatalf("calls %v with context %v should be refused", c[0], c[1])
 		}
+	}
+}
+
+// v22 gives the reasons the platform wrote before reason codes the code their text tells (in English, or in the
+// Chinese the server wrote before), on the task and on each of its nodes; an Agent's own words, and texts that cannot be
+// told apart, stay without one, and nothing else in the document changes.
+func TestTaskReasonCodeMigration(t *testing.T) {
+	ctx := context.Background()
+	log := slog.New(slog.DiscardHandler)
+	d, err := db.Open(ctx, db.Options{Dir: t.TempDir(), Logger: log})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	if err := schema.MigrateTo(ctx, d, log, 21); err != nil {
+		t.Fatal(err)
+	}
+	st := store.New(d)
+	defaults, err := st.EnsureDefaults(ctx, "o", "p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// check-english: zh (the Chinese reasons the server wrote before 2026-11-16 are matched as stored)
+	reasons := []struct{ text, code string }{
+		{"The node's turn ended without submitting a result or leaving an open question.", "turn_ended_without_result"},
+		{"节点轮次结束但未提交结果，也没有等待中的问题", "turn_ended_without_result"}, // check-english: zh (old stored text)
+		{"The resumed turn has no valid submission of its own. The existing output is kept, but the node does not advance.", "resumed_turn_without_submission"},
+		{"The task reached its limit of node visits.", "visit_limit_reached"},
+		{"任务节点访问次数达到上限", "visit_limit_reached"}, // check-english: zh (old stored text)
+		{"The node was running when the server restarted. Retry the current node or cancel the task.", "server_restarted"},
+		{"Stopped by a person.", "stopped_by_person"},
+		{"已被人停止", "stopped_by_person"}, // check-english: zh (old stored text)
+		{"This step's CLI session was lost: its session file, or the CLI's own record of the session, no longer exists. Retry starts the step in a new session.", "session_lost"},
+		{"The node run ended abnormally. Any submitted result is kept, but the task does not advance.", "run_failed"},
+		{"edgeId: This edge has reached its maxTraversals limit.", "exit_not_allowed"},
+		{"Could not prepare the task fork or its directories.", "preparation_failed"},
+		{"Could not create the task's worktree: fatal: a branch named 'task/x' already exists", "workspace_failed"},
+		{"Could not copy the task's folder for the branch: disk full", "workspace_failed"},
+		{"Plugin gate blocked the node from starting: needs human approval", "plugin_blocked"},
+		{"插件 gate 阻止节点开始：没有说明原因", "plugin_blocked"}, // check-english: zh (old stored text)
+		{"The deploy key is missing; a person has to add it.", ""},
+		{"Stopped by a person. Then I gave up.", ""},
+	}
+	ids := make([]uuid.UUID, len(reasons))
+	for i, r := range reasons {
+		ids[i] = uuid.New()
+		reason, _ := json.Marshal(r.text)
+		doc := fmt.Sprintf(`{"view":{"task":{"id":%q,"number":%d,"status":"blocked","version":1,"reason":%s},"nodes":[`+
+			`{"id":"a","status":"completed","reason":null},{"id":"b","status":"blocked","reason":%s,"output":{"x":1}},{"id":"c","status":"queued"}]}}`,
+			ids[i], i+1, reason, reason)
+		if _, err := d.Exec(ctx, `INSERT INTO task_records(id,project_id,status,document,version) VALUES($1,$2,'blocked',$3,1)`, ids[i], defaults.Project.ID, doc); err != nil {
+			t.Fatal(err)
+		}
+	}
+	plain := uuid.New()
+	plainDoc := fmt.Sprintf(`{"view":{"task":{"id":%q,"number":99,"status":"running","version":1,"reason":null},"nodes":[{"id":"a","status":"running"}]}}`, plain)
+	if _, err := d.Exec(ctx, `INSERT INTO task_records(id,project_id,status,document,version) VALUES($1,$2,'running',$3,1)`, plain, defaults.Project.ID, plainDoc); err != nil {
+		t.Fatal(err)
+	}
+	if err := schema.Migrate(ctx, d, log); err != nil {
+		t.Fatal(err)
+	}
+	for i, r := range reasons {
+		var raw string
+		if err := d.QueryRow(ctx, `SELECT document FROM task_records WHERE id=$1`, ids[i]).Scan(&raw); err != nil {
+			t.Fatal(err)
+		}
+		var doc struct {
+			View struct {
+				Task  map[string]any   `json:"task"`
+				Nodes []map[string]any `json:"nodes"`
+			} `json:"view"`
+		}
+		if err := json.Unmarshal([]byte(raw), &doc); err != nil {
+			t.Fatal(err)
+		}
+		want := any(r.code)
+		if r.code == "" {
+			want = nil
+		}
+		if got := doc.View.Task["reasonCode"]; got != want || doc.View.Task["reason"] != r.text {
+			t.Errorf("%q: task code %v, want %v (reason %v)", r.text, got, want, doc.View.Task["reason"])
+		}
+		if len(doc.View.Nodes) != 3 || doc.View.Nodes[0]["id"] != "a" || doc.View.Nodes[1]["id"] != "b" || doc.View.Nodes[2]["id"] != "c" {
+			t.Fatalf("%q: the nodes keep their order: %s", r.text, raw)
+		}
+		if got := doc.View.Nodes[1]["reasonCode"]; got != want || doc.View.Nodes[1]["reason"] != r.text || doc.View.Nodes[1]["output"].(map[string]any)["x"] != float64(1) {
+			t.Errorf("%q: node code %v, want %v: %s", r.text, got, want, raw)
+		}
+		for _, n := range []map[string]any{doc.View.Nodes[0], doc.View.Nodes[2]} {
+			if _, ok := n["reasonCode"]; ok {
+				t.Errorf("%q: a node without a platform reason gets no code: %s", r.text, raw)
+			}
+		}
+	}
+	var after string
+	if err := d.QueryRow(ctx, `SELECT document FROM task_records WHERE id=$1`, plain).Scan(&after); err != nil || after != plainDoc {
+		t.Errorf("a task without a reason is unchanged: %s %v", after, err)
 	}
 }
