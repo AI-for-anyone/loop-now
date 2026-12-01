@@ -12,6 +12,7 @@ import (
 
 	"loop-now/internal/server/agentconfig"
 	"loop-now/internal/server/executor"
+	"loop-now/internal/server/modelcatalog"
 	"loop-now/internal/server/modelcredential"
 	"loop-now/internal/server/pluginhost"
 )
@@ -170,5 +171,33 @@ func TestGoneProviderRunAsksForAnotherModel(t *testing.T) {
 	}
 	if h.pid(id) != 0 {
 		t.Fatal("Pi should not start")
+	}
+}
+
+// An Agent whose model its runtime's CLI has not listed lately fails its turn with model_not_listed and a message that
+// names the runtime and the model, and the runtime does not start; a live process is not counted as restarting with the
+// next message, which fails first.
+func TestModelNotListedRunNamesTheRuntimeAndModel(t *testing.T) {
+	h := newHarness(t, nil, "")
+	id := h.agent(nil)
+	if res, _ := h.exec(id, "hi"); res.Outcome != executor.OutcomeCompleted {
+		t.Fatalf("first turn: %+v", res)
+	}
+	h.src.mu.Lock()
+	h.src.snapshotErr = &modelcatalog.NotListedError{Provider: "antigravity-cli", ModelID: "gemini-4-neon"}
+	h.src.mu.Unlock()
+	if restart, err := h.e.RestartOnNextMessage(context.Background(), id); err != nil || restart {
+		t.Fatalf("the next message fails before it reaches the process, so it does not restart it: %v %v", restart, err)
+	}
+	if err := h.e.Release(context.Background(), id); err != nil {
+		t.Fatal(err)
+	}
+	res, _ := h.exec(id, "hi")
+	if res.Outcome != executor.OutcomeFailed || res.ErrorCode != executor.ErrModelNotListed ||
+		res.ErrorMessage != "Antigravity does not list gemini-4-neon right now; try again shortly or choose another model." {
+		t.Fatalf("result: %+v", res)
+	}
+	if h.pid(id) != 0 {
+		t.Fatal("the runtime should not start")
 	}
 }

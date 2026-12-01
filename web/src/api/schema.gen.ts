@@ -2199,7 +2199,9 @@ export interface paths {
          *     `/session`, `/new`, `/compact [instructions]`, `/reload`, `/copy`, `/export [html|jsonl]` and
          *     `/resume [full ID]`; if none matches, it goes to the plugin `console.command`. `/compact`, `/export` and
          *     `/resume` work only where the Agent's runtime supports them (GET /agents/{agentId}/commands says which: Pi all
-         *     three, Codex `/compact`, Claude Code none); otherwise they return 409 `console_command_failed` and create no run. When the Agent is not idle (a reply in progress, queued messages, or the runtime doing other
+         *     three, Codex `/compact`, Claude Code none); otherwise they return 409 `console_command_failed` and create no run. `/session`
+         *     returns 409 `console_command_failed` when the Agent's model, or its thinking level, is not in its runtime's model list
+         *     (the message names the runtime and the model; see RunErrorCode model_not_listed). When the Agent is not idle (a reply in progress, queued messages, or the runtime doing other
          *     maintenance such as a task fork), these platform commands always return 409 `agent_not_idle` without details,
          *     never `agent_busy` (which is for ordinary messages, to "choose interrupt or queue"): `/new`, `/reload`,
          *     `/compact`, `/resume` (both listing and resuming). `/session` and `/copy` are read-only and work as usual while
@@ -4652,9 +4654,10 @@ export interface components {
          *     - runtime_start_failed: the runtime's CLI exited before the first turn started, or timed out while starting (the message includes the version and the tail of the error output)
          *     - runtime_exited: the runtime's CLI process exited unexpectedly during this turn
          *     - runtime_error: the runtime's CLI reported that this turn ended with an error (such as the usage limit being used up)
+         *     - model_not_listed: the turn did not start because the Agent's model, or its thinking level, is not in its runtime's model list: the runtime's CLI (such as Codex or Antigravity) does not list it now and has not listed it lately. A model the CLI listed before and leaves out for a while is kept and still runs. The message names the runtime and the model; try again shortly or choose another model
          * @enum {string}
          */
-        RunErrorCode: "credential_unavailable" | "cli_install_failed" | "workspace_sync_failed" | "session_missing" | "pi_start_failed" | "pi_exited" | "pi_error" | "internal_error" | "plugin_blocked" | "image_unsupported" | "runtime_unavailable" | "runtime_login_required" | "runtime_start_failed" | "runtime_exited" | "runtime_error";
+        RunErrorCode: "credential_unavailable" | "cli_install_failed" | "workspace_sync_failed" | "session_missing" | "pi_start_failed" | "pi_exited" | "pi_error" | "internal_error" | "plugin_blocked" | "image_unsupported" | "runtime_unavailable" | "runtime_login_required" | "runtime_start_failed" | "runtime_exited" | "runtime_error" | "model_not_listed";
         FieldError: {
             field: string;
             message: string;
