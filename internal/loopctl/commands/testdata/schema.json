@@ -1894,7 +1894,7 @@
     },
     {
       "path": "model providers",
-      "summary": "List the providers in the model catalog bundled with the pinned Pi version",
+      "summary": "List the model providers of the runtimes, as their CLIs on this computer list them",
       "identities": [
         "external"
       ],
