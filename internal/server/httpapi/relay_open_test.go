@@ -57,17 +57,7 @@ func newRelayEnv(t *testing.T, signIn bool) *relayEnv {
 	if !signIn {
 		return e
 	}
-	in := decode[relay.SignIn](t, r.expect(201, "POST", "/relay-account/sign-in", nil))
-	back, err := fake.Approve(in.URL, "acct-1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp, err := http.Get(back)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, _ = io.Copy(io.Discard, resp.Body)
-	resp.Body.Close()
+	e.signIn("acct-1")
 	r.expect(200, "PUT", "/tunnel", map[string]any{"enabled": true})
 	deadline := time.Now().Add(5 * time.Second)
 	for acc.RelaySecret() == "" {
@@ -77,6 +67,22 @@ func newRelayEnv(t *testing.T, signIn bool) *relayEnv {
 		time.Sleep(10 * time.Millisecond)
 	}
 	return e
+}
+
+// signIn signs the server in to account through the console, playing the browser.
+func (e *relayEnv) signIn(account string) {
+	e.t.Helper()
+	in := decode[relay.SignIn](e.t, e.expect(201, "POST", "/relay-account/sign-in", nil))
+	back, err := e.fake.Approve(in.URL, account)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	resp, err := http.Get(back)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
 }
 
 // relayCall is the relay's signed call to the remote door; at lets a test move its timestamp, sig replaces the

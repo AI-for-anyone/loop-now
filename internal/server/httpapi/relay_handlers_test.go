@@ -27,6 +27,7 @@ type stubRelay struct {
 }
 
 func (s *stubRelay) AccountStatus() relay.Status                            { return relay.Status{RelayURL: relay.DefaultURL} }
+func (s *stubRelay) RefreshAccount(context.Context) relay.Status            { return s.AccountStatus() }
 func (s *stubRelay) StartSignIn() (relay.SignIn, error)                     { return relay.SignIn{}, nil }
 func (s *stubRelay) CancelSignIn()                                          {}
 func (s *stubRelay) SignOut(context.Context)                                {}

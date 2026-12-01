@@ -14,6 +14,8 @@ import (
 // RelayController is the Loop Now account and the tunnel for phones (tunnel.Manager).
 type RelayController interface {
 	AccountStatus() relay.Status
+	// RefreshAccount asks the relay again for the account's email and name (rate-limited, best effort).
+	RefreshAccount(ctx context.Context) relay.Status
 	StartSignIn() (relay.SignIn, error)
 	CancelSignIn()
 	SignOut(ctx context.Context)
@@ -46,6 +48,14 @@ func (s *Server) getRelayAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, s.Relay.AccountStatus())
+}
+
+func (s *Server) refreshRelayAccount(w http.ResponseWriter, r *http.Request) {
+	if s.Relay == nil {
+		writeJSON(w, http.StatusOK, relay.Status{RelayURL: relay.DefaultURL})
+		return
+	}
+	writeJSON(w, http.StatusOK, s.Relay.RefreshAccount(r.Context()))
 }
 
 func (s *Server) signOutRelayAccount(w http.ResponseWriter, r *http.Request) {

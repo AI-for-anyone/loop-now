@@ -102,6 +102,9 @@ type Manager struct {
 	run    *run
 	status status
 	closed bool
+	// refresh asks the relay for the account's email and name at server start; Close cancels it and waits.
+	refresh       sync.WaitGroup
+	refreshCancel context.CancelFunc
 
 	hostsMu sync.Mutex
 	hosts   *hostsCache
@@ -142,10 +145,19 @@ func orDefault(d, def time.Duration) time.Duration {
 	return def
 }
 
-// Start brings the tunnel back at server start when the switch is on.
+// Start brings the tunnel back at server start when the switch is on, and asks the relay for the signed-in account's
+// email and name in the background.
 func (m *Manager) Start() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if !m.closed && m.refreshCancel == nil && m.Account.Credential() != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), relayCallTimeout)
+		m.refreshCancel = cancel
+		m.refresh.Go(func() {
+			defer cancel()
+			m.Account.RefreshProfile(ctx)
+		})
+	}
 	if m.Account.TunnelEnabled() {
 		m.startLocked()
 	}
@@ -315,7 +327,12 @@ func (m *Manager) DoorChanged(door remoteaccess.State) {
 func (m *Manager) Close() {
 	m.mu.Lock()
 	m.closed = true
+	cancel := m.refreshCancel
 	m.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	m.refresh.Wait()
 	m.stop(true)
 }
 
@@ -499,6 +516,18 @@ func (m *Manager) attempt(ctx context.Context, r *run) failure {
 
 // AccountStatus reports the Loop Now account.
 func (m *Manager) AccountStatus() relay.Status { return m.Account.Status() }
+
+// accountRefreshTimeout bounds how long the console waits for the relay to tell the account's email and name.
+const accountRefreshTimeout = 5 * time.Second
+
+// RefreshAccount asks the relay again for the account's email and name (at most once a minute, best effort) and
+// reports the account.
+func (m *Manager) RefreshAccount(ctx context.Context) relay.Status {
+	ctx, cancel := context.WithTimeout(ctx, accountRefreshTimeout)
+	defer cancel()
+	m.Account.RefreshProfile(ctx)
+	return m.Account.Status()
+}
 
 // StartSignIn starts signing in to a Loop Now account in the system browser.
 func (m *Manager) StartSignIn() (relay.SignIn, error) { return m.Account.StartSignIn() }
