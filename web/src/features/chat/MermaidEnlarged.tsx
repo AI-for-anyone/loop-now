@@ -41,7 +41,17 @@ export function MermaidEnlarged({ drawing, title, meta, trigger }: { drawing: Me
       {open && (
         <DialogPrimitive.Portal>
           <DialogPrimitive.Overlay className={overlayClass} />
-          <DialogPrimitive.Content aria-describedby={undefined} className="mermaid-card mermaid-enlarged fixed inset-2 z-50 flex flex-col outline-none sm:inset-6">
+          <DialogPrimitive.Content
+            aria-describedby={undefined}
+            className="mermaid-card mermaid-enlarged fixed inset-2 z-50 flex flex-col outline-none sm:inset-6"
+            // Focus starts on the drawing, so the zoom and arrow keys work at once.
+            onOpenAutoFocus={event => {
+              const viewport = (event.currentTarget as HTMLElement | null)?.querySelector<HTMLElement>('[data-mermaid-viewport]')
+              if (!viewport) return
+              event.preventDefault()
+              viewport.focus()
+            }}
+          >
             <ZoomView drawing={drawing} title={title} meta={meta} />
           </DialogPrimitive.Content>
         </DialogPrimitive.Portal>
@@ -156,7 +166,7 @@ function ZoomView({ drawing, title, meta }: { drawing: MermaidDrawing; title: st
       <div className="mermaid-card-head">
         <DialogPrimitive.Title className="mermaid-card-tag">{title}</DialogPrimitive.Title>
         {meta && <span className="mermaid-card-meta">{meta}</span>}
-        <span className="mermaid-card-meta min-w-0 truncate max-sm:hidden">{t.chat.mermaid.zoomHint}</span>
+        <span className="min-w-0 truncate text-xs text-ink-500 max-sm:hidden">{t.chat.mermaid.zoomHint}</span>
         <span className="flex-1" />
         <div className="flex items-center gap-1.5">
           <button type="button" className={button} aria-label={t.chat.mermaid.zoomOut} title={t.chat.mermaid.zoomOut} onClick={() => zoomCenter(1 / step)}>

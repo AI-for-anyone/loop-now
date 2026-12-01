@@ -26,8 +26,11 @@ export const mermaidConfig: MermaidConfig = {
   suppressErrorRendering: true,
   maxTextSize: 50_000,
   maxEdges: 500,
+  // Labels at 14px (sequence diagrams take their sizes from this one), flowchart labels wrap at 260px. Gantt charts would
+  // otherwise be as wide as the window they are measured in.
+  fontSize: 14,
   flowchart: { wrappingWidth: 260, nodeSpacing: 36, rankSpacing: 48, padding: 12, curve: 'basis' },
-  sequence: { actorFontSize: 14, messageFontSize: 14, noteFontSize: 14 },
+  gantt: { useWidth: 720, fontSize: 12, sectionFontSize: 12 },
   secure: ['secure', 'startOnLoad', 'securityLevel', 'htmlLabels', 'suppressErrorRendering', 'maxTextSize', 'maxEdges', 'dompurifyConfig', 'flowchart', 'sequence', 'themeCSS'],
 }
 
@@ -71,6 +74,10 @@ function plateCSS(): string {
     + '.flowchart-link{stroke-width:1.4px;}'
     + `.cluster rect{stroke-width:1.5px!important;}.cluster-label .nodeLabel{font-weight:700;color:${p.ink};}`
     + `.note{stroke-width:1.5px;}.actor{stroke-width:1.5px;}`
+    + `.legend rect{stroke:${p.ink}!important;stroke-width:1px!important;}`
+    + `.mindmap-node rect,.mindmap-node path,.mindmap-node circle,.mindmap-node polygon{stroke:${p.ink};stroke-width:1.5px;}`
+    // A timeline's title is drawn at 4ex in bold; keep it a heading, not a poster.
+    + 'text[font-size="4ex"]{font-size:18px;}'
 }
 
 function plateThemeVariables(): Record<string, string> {
@@ -172,10 +179,16 @@ function plateThemeVariables(): Record<string, string> {
     pieOuterStrokeColor: p.ink,
     pieOuterStrokeWidth: '1.5px',
     pieOpacity: '1',
-    // Mind maps and timelines: one fill per branch, ink text on all of them
+    pieTitleTextSize: '16px',
+    pieSectionTextSize: '13px',
+    pieLegendTextSize: '14px',
+    // Mind maps and timelines: one fill per branch, never white (branch lines take the fill and would vanish on the paper), ink text
+    // and ink rules; the mind map's root is printed riso blue.
+    git0: p.blue,
+    gitBranchLabel0: white,
     ...Object.fromEntries(
-      [p.tintBlue, p.yellow, white, p.tintPink, p.blueSoft, p.tintGreen, p.tintYellow, '#E8E2D4', '#C9D2F2', '#FFE9F3', p.tintBlue, p.yellow]
-        .flatMap((fill, i) => [[`cScale${i}`, fill], [`cScaleLabel${i}`, p.ink], [`cScalePeer${i}`, p.ink]]),
+      [p.tintBlue, p.yellow, p.blueSoft, p.tintPink, '#C9D2F2', p.tintGreen, p.tintYellow, '#E8E2D4', p.yellow, p.blueSoft, p.tintPink, '#C9D2F2']
+        .flatMap((fill, i) => [[`cScale${i}`, fill], [`cScaleLabel${i}`, p.ink], [`cScalePeer${i}`, p.ink], [`cScaleInv${i}`, p.ink]]),
     ),
   }
 }

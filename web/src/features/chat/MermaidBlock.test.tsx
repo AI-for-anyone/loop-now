@@ -63,7 +63,7 @@ it('draws at its natural size and never wider; a wide diagram shrinks to 70% at 
   expect(box.parentElement).toHaveClass('overflow-x-auto')
 })
 
-it('Enlarge opens the diagram over the window at 100% or more; buttons, wheel and drag zoom and pan; Esc or the close button closes and focus returns', async () => {
+it('Enlarge opens the diagram over the window at 100% or more; buttons, keys, wheel and drag zoom and pan; Esc or the close button closes and focus returns', async () => {
   draw.mockResolvedValue(drawing())
   render(<Markdown text={fence()} />)
   await settle()
@@ -72,6 +72,7 @@ it('Enlarge opens the diagram over the window at 100% or more; buttons, wheel an
   await user.click(enlarge)
   let dialog = screen.getByRole('dialog', { name: 'Flowchart' })
   expect(within(dialog).getByRole('img', { name: 'Test diagram' })).toBeVisible()
+  expect(dialog.querySelector('[data-mermaid-viewport]')).toHaveFocus()
   const level = within(dialog).getByRole('status')
   expect(level).toHaveTextContent('100%')
   await user.click(within(dialog).getByRole('button', { name: 'Zoom in' }))
@@ -94,6 +95,17 @@ it('Enlarge opens the diagram over the window at 100% or more; buttons, wheel an
   fireEvent.pointerUp(viewport, { pointerId: 1, clientX: 60, clientY: 40 })
   expect(stage.style.transform).not.toBe(zoomed)
   expect(stage.style.transform).toMatch(/^translate\(\S+px, \S+px\) scale\(\S+\)$/)
+
+  viewport.focus()
+  await user.keyboard('0')
+  expect(level).toHaveTextContent('100%')
+  await user.keyboard('+')
+  expect(level).toHaveTextContent('125%')
+  await user.keyboard('-')
+  expect(level).toHaveTextContent('100%')
+  const placed = stage.style.transform
+  await user.keyboard('{ArrowRight}')
+  expect(stage.style.transform).not.toBe(placed)
 
   await user.keyboard('{Escape}')
   expect(screen.queryByRole('dialog')).toBeNull()
