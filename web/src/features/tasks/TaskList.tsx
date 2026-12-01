@@ -81,7 +81,7 @@ export function TaskListToolbar({
               id={projectSelectId}
               value={view.selectedProject ? view.selectedProject.name : ''}
               onChange={(event) => update({ project: event.target.value })}
-              className="max-w-[160px] min-w-0 cursor-pointer appearance-none truncate bg-transparent pr-[18px] font-medium text-ink outline-none"
+              className="max-w-[110px] min-w-0 cursor-pointer appearance-none truncate bg-transparent pr-[18px] font-medium text-ink outline-none sm:max-w-[140px]"
             >
               <option value="">{t.tasks.allProjects}</option>
               {projects.map((project) => (
@@ -96,7 +96,7 @@ export function TaskListToolbar({
         <AgentMenu value={state.agent} agents={agents} onChange={(agent) => update({ agent })} />
         <TaskSearch value={state.q} onChange={(q, replace) => update({ q }, { replace })} />
         <span className={chipClass}>
-          <label htmlFor={sortSelectId} className="shrink-0 text-ink-500">
+          <label htmlFor={sortSelectId} className="sr-only">
             {t.tasks.list.sort}
           </label>
           <select
@@ -106,7 +106,7 @@ export function TaskListToolbar({
               const [key, order] = event.target.value.split('-') as [typeof state.sort, typeof state.order]
               update({ sort: key, order })
             }}
-            className="max-w-[170px] min-w-0 cursor-pointer appearance-none truncate bg-transparent pr-[18px] font-medium text-ink outline-none"
+            className="max-w-[150px] min-w-0 cursor-pointer appearance-none truncate bg-transparent pr-[18px] font-medium text-ink outline-none"
           >
             {TASK_SORTS.map((option) => (
               <option key={option} value={option}>
@@ -122,7 +122,8 @@ export function TaskListToolbar({
 }
 
 // The responsible-Agent menu: every Agent that can own a step, each with its avatar mark; an Agent named in the URL but
-// not offered (deleted, or of another project) still shows as chosen.
+// not offered (deleted, or of another project) still shows as chosen. Without a choice the button says only what it
+// filters by.
 function AgentMenu({ value, agents, onChange }: { value: string; agents: AgentOption[]; onChange: (agent: string) => void }) {
   const chosen = agents.find((agent) => agent.id === value)
   const itemClass =
@@ -131,13 +132,17 @@ function AgentMenu({ value, agents, onChange }: { value: string; agents: AgentOp
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>
         <button type="button" aria-label={t.common.labelledValue(t.tasks.list.agentFilter, chosen?.name ?? (value || t.tasks.list.allAgents))} className={cn(chipClass, 'cursor-pointer outline-none focus-visible:shadow-focus')}>
-          <span aria-hidden="true" className="shrink-0 text-ink-500">
+          <span aria-hidden="true" className={cn('shrink-0', value ? 'text-ink-500' : 'pr-[18px]')}>
             {t.tasks.list.agentFilter}
           </span>
-          {value && <AgentAvatar size="sm" id={value} />}
-          <span aria-hidden="true" className="max-w-[140px] min-w-0 truncate pr-[18px]">
-            {chosen?.name ?? (value || t.tasks.list.allAgents)}
-          </span>
+          {value && (
+            <>
+              <AgentAvatar size="sm" id={value} />
+              <span aria-hidden="true" className="max-w-[120px] min-w-0 truncate pr-[18px]">
+                {chosen?.name ?? value}
+              </span>
+            </>
+          )}
           <SelectChevron />
         </button>
       </DropdownMenu.Trigger>
@@ -195,7 +200,7 @@ function TaskSearch({ value, onChange }: { value: string; onChange: (q: string, 
     if (value !== '') onChange('', false)
   }
   return (
-    <span className={cn(chipClass, 'min-w-[150px] flex-1 gap-1.5 pr-1 sm:w-56 sm:flex-none')}>
+    <span className={cn(chipClass, 'min-w-[150px] flex-1 gap-1.5 pr-1 sm:w-44 sm:flex-none')}>
       <SearchIcon aria-hidden="true" className="size-3.5 shrink-0 text-ink-500" strokeWidth={2.2} />
       <input
         type="search"
