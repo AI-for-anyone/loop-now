@@ -167,8 +167,8 @@ public address `https://<id>.loop-now.app` through a Cloudflare Tunnel. Scan the
 chat, approve requests, follow tasks — live.
 
 - Only paired devices get in; each can be removed at once, and one unused for 30 days must pair again.
-- The console and your conversations go phone → Cloudflare → your computer. The relay at `relay.loop-now.app` only hands
-  out the tunnel and address; it never sees console traffic or device sessions.
+- The console and your conversations go phone → Cloudflare → your computer. The relay at `relay.loop-now.app` handles
+  the account, the tunnel and the address; it never sees console traffic or device sessions.
 - Your computer must keep Loop Now running. On this computer itself, the console needs no sign-in.
 
 <p align="center"><img src="docs/readme/phone.png" width="100%" alt="Pair a phone with a QR code, then approve an Agent's request from the phone"></p>
