@@ -130,7 +130,7 @@ func TestBaselineShape(t *testing.T) {
 }
 
 // latestVersion is the version of the last migration; update it when adding a migration.
-const latestVersion = 21
+const latestVersion = 22
 
 // TestMigrateToBaseline: when importing an old database, first migrate only to the baseline (without the tables added
 // after the baseline), then to the latest.
@@ -1023,5 +1023,38 @@ func TestUsageCallsMigration(t *testing.T) {
 		if err := insert(c[0], c[1]); err == nil {
 			t.Fatalf("calls %v with context %v should be refused", c[0], c[1])
 		}
+	}
+}
+
+// TestChromeAccessMigration: migration 22 adds the Agent's Chrome access, off for every Agent from before; it is 0 or 1.
+func TestChromeAccessMigration(t *testing.T) {
+	ctx := context.Background()
+	log := slog.New(slog.DiscardHandler)
+	d, err := db.Open(ctx, db.Options{Dir: t.TempDir(), Logger: log})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	if err := schema.MigrateTo(ctx, d, log, 21); err != nil {
+		t.Fatal(err)
+	}
+	st := store.New(d)
+	defaults, err := st.EnsureDefaults(ctx, "o", "p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent, err := oldAgent(ctx, d, defaults.Project.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := schema.Migrate(ctx, d, log); err != nil {
+		t.Fatal(err)
+	}
+	var chrome int
+	if err := d.QueryRow(ctx, `SELECT chrome_access FROM agents WHERE id = $1`, agent.ID).Scan(&chrome); err != nil || chrome != 0 {
+		t.Fatalf("an Agent from before has no Chrome access: %d %v", chrome, err)
+	}
+	if _, err := d.Exec(ctx, `UPDATE agents SET chrome_access = 2 WHERE id = $1`, agent.ID); err == nil {
+		t.Fatal("chrome_access is 0 or 1")
 	}
 }

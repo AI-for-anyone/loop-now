@@ -394,6 +394,14 @@ func (cd claudeDriver) start(ctx context.Context, spec startSpec) (started, erro
 	if !own {
 		args = append(args, "--tools", strings.Join(ClaudeCodeTools, ","))
 	}
+	// Claude in Chrome: --chrome adds its MCP server and browser tools (mcp__claude-in-chrome__*), which --tools does not
+	// limit and --strict-mcp-config does not block (measured on 2.1.333). Off is said explicitly, so the person's own
+	// settings (claudeInChromeDefaultEnabled) never turn it on behind the Agent's switch.
+	if chromeAccess(snap) {
+		args = append(args, "--chrome")
+	} else {
+		args = append(args, "--no-chrome")
+	}
 	sessionID, sessionArgs := claudeSessionArgs(spec)
 	args = append(args, sessionArgs...)
 	if err := checkWorkDir(snap, d); err != nil {
@@ -488,6 +496,11 @@ func (cd claudeDriver) attach(p *proc) {
 	}
 }
 
+// chromeAccess reports whether the Agent may use the person's Chrome: its switch is on and the runtime can.
+func chromeAccess(snap agentconfig.Snapshot) bool {
+	return snap.ChromeAccess && capabilities(snap).Chrome
+}
+
 // claudeModes are Claude Code's --permission-mode values for each permission mode.
 var claudeModes = map[string]string{executor.ModeSupervised: "manual", executor.ModeAcceptEdits: "acceptEdits", executor.ModeAuto: "auto",
 	executor.ModeFull: "bypassPermissions"}
@@ -523,6 +536,9 @@ func claudeToolRequest(t ccstream.ToolPermission) (kind, title, detail string) {
 	case "WebFetch":
 		return executor.PermissionTool, "Fetch " + in.URL, pretty
 	}
+	if strings.HasPrefix(t.ToolName, claudeChromeTools) {
+		return executor.PermissionTool, claudeChromeTitle(t, in.URL), pretty
+	}
 	title = name
 	switch {
 	case t.Description != "":
@@ -531,6 +547,29 @@ func claudeToolRequest(t ccstream.ToolPermission) (kind, title, detail string) {
 		title += ": " + firstLine(in.Description)
 	}
 	return executor.PermissionTool, title, pretty
+}
+
+// claudeChromeTools starts the names of the Claude in Chrome browser tools.
+const claudeChromeTools = "mcp__claude-in-chrome__"
+
+// claudeChromeAsk starts Claude Code's description of a browser action it asks about ("Allow Claude in Chrome to click
+// on example.com?", measured on 2.1.333); the rest says what the action does and on which site.
+const claudeChromeAsk = "Allow Claude in Chrome to "
+
+// claudeChromeTitle is how a browser action is named in the approval: "Chrome: " and the address a navigation opens,
+// else what the action does on which site, from Claude Code's description, else the tool's name.
+func claudeChromeTitle(t ccstream.ToolPermission, url string) string {
+	if t.ToolName == claudeChromeTools+"navigate" && url != "" {
+		return "Chrome: open " + firstLine(url)
+	}
+	if action, ok := strings.CutPrefix(firstLine(t.Description), claudeChromeAsk); ok && action != "" {
+		return "Chrome: " + strings.TrimSuffix(action, "?")
+	}
+	name := t.DisplayName
+	if name == "" {
+		name = strings.TrimPrefix(t.ToolName, claudeChromeTools)
+	}
+	return "Chrome: " + name
 }
 
 // claudeEdit is one replacement of an Edit or a MultiEdit.
