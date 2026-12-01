@@ -617,9 +617,8 @@ paths:
       - credentials
       operationId: getAgentCredentialSelections
       x-access: console-and-external
-      description: For a project Agent, returns the currently saved model provider, the saved records of other providers
-        and the allowed template CLIs. There is no provider filter; a platform Agent returns 422. Candidates are never
-        filtered by availability.
+      description: For a project Agent, returns the account choice of each template CLI it is allowed to use; a platform
+        Agent returns 422. Candidates are never filtered by availability.
       parameters:
       - name: agentId
         in: path
@@ -680,11 +679,9 @@ paths:
       - credentials
       operationId: putAgentCredentialSelection
       x-access: console-and-external
-      description: Updates exactly one item; accountId is required. For a provider, null restores automatic; an Agent
-        behind the migration barrier saves an override for that item and the barrier for other providers stays unchanged,
-        while other Agents have the item deleted. For a CLI, null only deletes that item; it does not delete the shared
-        account or add permissions. In database set mode, a write for that CLI returns 409
-        credential_selection_mode_conflict and leaves the old value unchanged.
+      description: Updates exactly one CLI's choice; accountId is required. null only deletes that choice (the CLI goes
+        back to automatic); it does not delete the shared account or add permissions. In database set mode, a write for
+        that CLI returns 409 credential_selection_mode_conflict and leaves the old value unchanged.
       parameters:
       - name: agentId
         in: path
