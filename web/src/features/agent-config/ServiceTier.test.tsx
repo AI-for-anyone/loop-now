@@ -4,9 +4,8 @@ import { expect, it } from 'vitest'
 import type { Schemas } from '@/api/client'
 import { keys } from '@/api/queries'
 import { apiUrl, errorBody, makeAgent } from '@/test/api'
-import { providers, renderConfig } from '@/test/config'
+import { codexProvider, providers, renderConfig } from '@/test/config'
 import { chooseModel } from '@/test/model-picker'
-import { codexProvider } from '@/test/model-auth'
 import { thinkingChoice, thinkingPicker } from '@/test/thinking'
 
 const catalog: Schemas['Model'][] = ['gpt-a', 'gpt-b'].map(id => ({ id, name: id, reasoning: true, contextWindow: 100, maxTokens: 100, input: ['text'], thinkingLevels: ['low', 'medium', 'high'], defaultThinkingLevel: 'medium' }))

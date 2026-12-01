@@ -1,6 +1,5 @@
 import type { Messages } from '..'
 import { plural } from '../format'
-import { formatTime } from './format'
 
 const models = (count: number) => `${count} ${plural('en-US', count, { one: 'model', other: 'models' })}`
 
@@ -60,6 +59,9 @@ export const config = {
     localConfig: {
       label: 'Use my own CLI configuration',
       off: "Off: Loop Now runs it with its own configuration, only the tools it needs, and none of your personal settings.",
+      offByRuntime: {
+        pi: 'Off: Pi still uses your own login, models and settings, but not your extensions, skills, prompt templates, themes or MCP servers.',
+      } as Record<string, string>,
       onIntro: 'On, it runs as it does in your terminal:',
       turnsOn: {
         'claude-code': [
@@ -69,6 +71,8 @@ export const config = {
           'This computer’s HOME and PATH, and your own git, gh and ssh logins',
         ],
         codex: ['Your ~/.codex configuration', 'This computer’s HOME and PATH, and your own git, gh and ssh logins'],
+        // Pi always uses its own login, models and settings; this adds the rest of its configuration.
+        pi: ['Your Pi extensions, skills, prompt templates and themes', 'Your MCP servers, and the project files you trusted', 'This computer’s HOME and PATH, and your own git, gh and ssh logins'],
       } as Record<string, string[]>,
       generic: ['What you set up for this CLI on this computer', 'This computer’s HOME and PATH, and your own git, gh and ssh logins'],
       alsoKept: 'Project accounts no longer apply to it; Loop Now still adds the Inbox and loopctl, so it can send and receive messages.',
@@ -84,60 +88,6 @@ export const config = {
       extension: 'Get the Claude in Chrome extension',
       fullAccess: 'In full mode, browser actions are allowed automatically too.',
       unsupported: (runtime: string) => `${runtime} can't use Chrome; only Claude Code can.`,
-    },
-  },
-  modelCredential: {
-    title: 'Model account credential',
-    deleteTitle: 'Delete the model account credential?',
-    deleteBody: 'Once deleted, the next dispatched message no longer uses it. Running tasks keep the account bound when they started.',
-  },
-  modelLogin: {
-    loading: 'Checking the model account and login status…',
-    unsupported: "Console login isn't available for this provider yet.",
-    setKey: 'Enter API key',
-    replaceKey: 'Replace API key',
-    keyRequired: 'Enter an API key',
-    methods: { api_key: 'API key', oauth: 'OAuth browser login', legacy: 'Legacy credential (check compatibility)' },
-    expiresAt: (value: string) => `Authorized until ${formatTime(value)}`,
-    errors: {
-      auth_failed: "Authorization didn't complete. Start the login again.",
-      auth_port_busy: 'The login callback port is in use, so this login did not complete.',
-      auth_timeout: 'This login has expired. Start it again.',
-      auth_unavailable: 'The auth service is unavailable right now. Try again later.',
-      configuration_changed: "The Agent's config changed, so this login wasn't saved. Check the config and start again.",
-      server_restarted: 'A server restart interrupted this login. Start it again.',
-      invalid_authorization_url: 'The authorization URL was invalid, so this login did not complete.',
-      helper_unavailable: 'The auth helper is unavailable right now. Try again later.',
-    },
-    login: 'Log in to Codex',
-    relogin: 'Log in again',
-    currentAccount: 'Saved account',
-    operation: 'This login',
-    provider: 'Provider',
-    method: 'Method',
-    account: 'Account',
-    loggedIn: 'Logged in',
-    openBrowser: 'Open authorization page',
-    cancel: 'Cancel login',
-    cancelling: 'Cancelling…',
-    retry: 'Start login again',
-    retained: 'The existing account is unchanged.',
-    blocked: 'The authorization page didn\'t open; the browser may have blocked it. Click "Open authorization page" to continue.',
-    state: {
-      opening: 'Starting login…',
-      waiting: 'Waiting for browser authorization',
-      success: 'Login succeeded',
-      failed: 'Login failed',
-      cancelled: 'Login cancelled',
-      expired: 'Login expired',
-    },
-    description: {
-      opening: 'Preparing authorization for this Agent. One moment.',
-      waiting: 'Finish logging in on the authorization page. Once the server saves it, the account status updates here.',
-      success: 'The server saved the login. The next dispatched message uses the new account; running tasks keep the account bound when they started.',
-      failed: "This login didn't complete. You can start it again.",
-      cancelled: 'This login was cancelled.',
-      expired: 'This login has expired. Start it again.',
     },
   },
   credentialStatus: {

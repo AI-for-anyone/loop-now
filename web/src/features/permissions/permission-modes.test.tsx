@@ -82,7 +82,6 @@ describe('The default for new Agents (Settings)', () => {
     const bodies: Schemas['PermissionSettings'][] = []
     server.use(
       ...baseHandlers([]),
-      http.get(apiUrl('/model-settings'), () => HttpResponse.json({ modelsJson: '{}', revision: 1 })),
       http.put(apiUrl('/permission-settings'), async ({ request }) => {
         const body = (await request.json()) as Schemas['PermissionSettings']
         bodies.push(body)

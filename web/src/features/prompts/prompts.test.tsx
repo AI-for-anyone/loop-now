@@ -91,7 +91,7 @@ describe('Agent prompt: formal CAS and a separate draft', () => {
     const agent = makeAgent({ scope: 'platform', projectId: null }); let inheritedReads = 0
     const backend = projectBackend({ agents: [agent] })
     server.use(http.get(apiUrl('/projects/:projectId/prompt'), () => { inheritedReads++; return HttpResponse.json({ prompt: 'Should not be read', promptVersion: 1 }) }),
-      http.get(apiUrl(`/agents/${agent.id}/model-auth`), () => HttpResponse.json({ credential: null, operation: null })), ...backend.handlers)
+      ...backend.handlers)
     renderRoutes(routes, `/platform/agents/${agent.id}/config`)
     await screen.findByLabelText('Agent prompt')
     expect(screen.queryByRole('region', { name: 'Project prompt (read-only)' })).toBeNull()

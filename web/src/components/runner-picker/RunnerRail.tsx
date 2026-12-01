@@ -29,8 +29,8 @@ interface RunnerRailProps {
   onLeave: () => void
 }
 
-// Inline status cue under a runtime's name: a green dot + muted version (or "Ready") for a ready CLI, a subtle "Built in" pill for the
-// bundled runtime (full explanation stays in aria-label), or a compact status pill for a CLI with a setup problem.
+// Inline status cue under a runtime's name: a green dot + muted version (or "Ready") for a ready CLI, or a compact status pill for a CLI
+// with a setup problem.
 export function RunnerState({ entry }: { entry: RailEntry }) {
   const copy = t.runtime.picker
   const { readiness, definition } = entry
@@ -52,13 +52,6 @@ export function RunnerState({ entry }: { entry: RailEntry }) {
   }
   if (readiness.state !== 'ready') {
     return <span className="text-[11.5px] leading-tight font-normal text-ink-500">{readiness.state === 'checking' ? copy.checking : copy.unknown}</span>
-  }
-  if (definition.capabilities.bundled) {
-    return (
-      <span className="rounded-stamp bg-surface-hover px-1.5 py-0.5 text-[11px] leading-none font-medium text-ink-500">
-        {copy.bundled}
-      </span>
-    )
   }
   return (
     <span className="inline-flex min-w-0 items-center gap-1 text-[11.5px] leading-tight font-normal text-ink-500">

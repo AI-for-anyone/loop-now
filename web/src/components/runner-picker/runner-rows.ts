@@ -3,12 +3,9 @@ import type { Schemas } from '@/api/client'
 type Provider = Schemas['ModelProvider']
 type Model = Schemas['Model']
 
-// The rows of the picker's model list. A runtime with one model provider (a CLI) lists its models directly; a runtime with several (the
-// bundled Pi) puts a provider row above each provider's models, and a provider shows its models only when expanded or when a search
-// finds some of them. When the catalog says which providers can be used now (ModelProvider.usable), a heading goes above each of the
-// two groups.
+// The rows of the picker's model list. A runtime with one model provider lists its models directly; a runtime with several (Pi) puts a
+// provider row above each provider's models, and a provider shows its models only when expanded or when a search finds some of them.
 export type Row =
-  | { kind: 'section'; key: string; usable: boolean }
   // matched: while searching, how many of the provider's models the search found.
   | { kind: 'provider'; key: string; provider: Provider; expanded: boolean; matched: number | null }
   | { kind: 'model'; key: string; provider: Provider; model: Model; grouped: boolean }
@@ -34,8 +31,7 @@ export interface RowsInput {
 export function buildRows({ providers, models, expanded, grouped, query, limit }: RowsInput): { rows: Row[]; hidden: number } {
   const terms = words(query)
   const rows: Row[] = []
-  const sectioned = grouped && providers.some((provider) => provider.usable !== null)
-  let shown = 0, hidden = 0, section: boolean | null = null
+  let shown = 0, hidden = 0
   for (const provider of providers) {
     const list = models.get(provider.id)
     const open = terms.length > 0 || expanded.has(provider.id)
@@ -43,11 +39,6 @@ export function buildRows({ providers, models, expanded, grouped, query, limit }
     if (grouped) {
       const show = terms.length === 0 || found.length > 0 || (list === undefined && matches(terms, haystack(provider)))
       if (!show) continue
-      const usable = provider.usable === true
-      if (sectioned && section !== usable) {
-        section = usable
-        rows.push({ kind: 'section', key: `s:${usable}`, usable })
-      }
       rows.push({ kind: 'provider', key: providerKey(provider.id), provider, expanded: open, matched: terms.length > 0 ? found.length : null })
       if (!open) continue
     }
@@ -63,10 +54,8 @@ export function buildRows({ providers, models, expanded, grouped, query, limit }
   return { rows, hidden }
 }
 
-// The order of the providers under a runtime: those the Agent can use now first (when the catalog says), then the rest; within a group
-// the one in use leads, then the catalog's order.
+// The order of the providers under a runtime: the one in use leads, then the catalog's order.
 export function orderProviders(providers: readonly Provider[], current: string | undefined): Provider[] {
-  const group = (provider: Provider) => (provider.usable === true ? 0 : 1)
-  const rank = (provider: Provider) => group(provider) * 2 + (provider.id === current ? 0 : 1)
+  const rank = (provider: Provider) => (provider.id === current ? 0 : 1)
   return providers.map((provider, index) => ({ provider, index })).sort((a, b) => rank(a.provider) - rank(b.provider) || a.index - b.index).map(({ provider }) => provider)
 }

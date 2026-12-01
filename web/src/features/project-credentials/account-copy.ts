@@ -8,7 +8,6 @@ export function accountSummary(account: Schemas['ProjectCredentialAccount']) {
   return t.credentials.accountCopy.summary(account.name, accountStatus[account.status], account.revision, account.updatedAt)
 }
 export function selectionDescription(selection: Schemas['CredentialSelection']) {
-  if (selection.mode === 'legacy_cleared') return t.credentials.accountCopy.legacyCleared
   const status: Record<Schemas['CredentialSelectionStatus'], string> = {
     resolved: selection.mode === 'explicit' ? t.credentials.accountCopy.resolvedExplicit : t.credentials.accountCopy.resolvedAutomatic,
     not_configured: t.credentials.accountCopy.notConfigured,

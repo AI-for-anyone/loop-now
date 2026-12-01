@@ -63,9 +63,9 @@ export function runtimeProblemText(runtime: Pick<RuntimeDefinition, 'id' | 'name
   return copy.problemsByRuntime[runtime.id]?.[problem] ?? copy.problems[problem](runtime.name)
 }
 
-// Whether a runtime can run an Agent on this computer right now, for the runner picker. A bundled runtime is always ready. One installed
-// on this computer is as GET /runtimes reports it: checking while that is being read, unknown when it cannot be read, and otherwise ready
-// or one of the problems above (an undeterminable login state counts as ready, as in runtimeProblem).
+// Whether a runtime can run an Agent on this computer right now, for the runner picker: as GET /runtimes reports it, checking while that
+// is being read, unknown when it cannot be read, and otherwise ready or one of the problems above (an undeterminable login state counts
+// as ready, as in runtimeProblem).
 export type RuntimeReadiness = { state: 'ready' } | { state: 'checking' } | { state: 'unknown' } | { state: 'problem'; problem: RuntimeProblem }
 
 export interface RuntimeStatusRead {
@@ -74,8 +74,7 @@ export interface RuntimeStatusRead {
   failed: boolean
 }
 
-export function runtimeReadiness(definition: RuntimeDefinition, read: RuntimeStatusRead): RuntimeReadiness {
-  if (definition.capabilities.bundled) return { state: 'ready' }
+export function runtimeReadiness(read: RuntimeStatusRead): RuntimeReadiness {
   if (read.status) {
     const problem = runtimeProblem(read.status)
     return problem ? { state: 'problem', problem } : { state: 'ready' }
@@ -90,11 +89,10 @@ export const statusOf = (statuses: readonly Schemas['RuntimeStatus'][] | undefin
 // the person, and a run that fails says why.
 export const canRun = (readiness: RuntimeReadiness) => readiness.state !== 'problem'
 
-// The order of the picker's runtime rail: runtimes installed on this computer first, those that can run on top, those with a problem
-// after them; bundled runtimes last. Within each group, the server's order.
+// The order of the picker's runtime rail: those that can run on top, those with a problem after them. Within each group, the server's
+// order.
 export function railOrder(definitions: readonly RuntimeDefinition[], readiness: (definition: RuntimeDefinition) => RuntimeReadiness): RuntimeDefinition[] {
   const rank = (definition: RuntimeDefinition) => {
-    if (definition.capabilities.bundled) return 3
     const state = readiness(definition).state
     return state === 'ready' ? 0 : state === 'problem' ? 2 : 1
   }

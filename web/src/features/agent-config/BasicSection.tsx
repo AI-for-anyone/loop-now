@@ -30,7 +30,7 @@ const sameModel = (a: ModelRef | null, b: ModelRef | null) => a?.provider === b?
 export function BasicSection({ agent, busy }: { agent: Schemas['Agent']; busy: boolean }) {
   const update = useUpdateAgent(agent.id)
   const client = useQueryClient()
-  const providers = useModelProviders(agent.id)
+  const providers = useModelProviders()
   const runtimes = useRuntimeLookup()
   const serverTier = agent.serviceTier === 'default' ? null : agent.serviceTier ?? null
   const [name, setName] = useState(agent.name)
@@ -85,8 +85,8 @@ export function BasicSection({ agent, busy }: { agent: Schemas['Agent']; busy: b
   const providerModels = useModels(model && providerListed ? model.provider : null)
   const chosenModel = model ? providerModels.data?.models.find((item) => item.id === model.modelId) : undefined
 
-  const bundled = activeRuntime?.capabilities.bundled ?? false
-  const summaryLead = bundled || !activeRuntime ? (model?.provider ?? activeRuntime?.name ?? '') : activeRuntime.name
+  // The default runtime (Pi) runs many providers, so the summary names the provider; any other runtime runs its own, named after it.
+  const summaryLead = !activeRuntime || activeRuntime.isDefault ? (model?.provider ?? activeRuntime?.name ?? '') : activeRuntime.name
   const modelDisplay = model ? (chosenModel ? t.config.basic.modelOption(chosenModel.name, chosenModel.id) : model.modelId) : ''
   const levels = choosableLevels(chosenModel)
   const thinkingSummary =
@@ -204,7 +204,6 @@ export function BasicSection({ agent, busy }: { agent: Schemas['Agent']; busy: b
                 <RunnerPicker
                   variant="popover"
                   labelledBy={runnerLabel}
-                  agentId={agent.id}
                   value={model}
                   thinkingLevel={thinkingLevel}
                   invalid={modelInvalid}
@@ -246,8 +245,8 @@ export function BasicSection({ agent, busy }: { agent: Schemas['Agent']; busy: b
         <FieldError message={thinkingError} />
       </div>
 
-      {/* The Codex speed for openai-codex, and how the chosen runtime differs from the bundled one (going by the model in the form, or the
-          Agent's current runtime when the catalog is unavailable). */}
+      {/* The Codex speed for openai-codex, and how the chosen runtime differs from Pi (going by the model in the form, or the Agent's
+          current runtime when the catalog is unavailable). */}
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(260px,100%),1fr))] items-start gap-3 empty:hidden">
         {model?.provider === 'openai-codex' && (
           <CodexServiceTierPicker value={serviceTier} onChange={setServiceTier} error={fieldMessages(update.error, (field) => field === 'serviceTier')} />

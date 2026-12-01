@@ -5,7 +5,6 @@ export type ConfigTab = (typeof CONFIG_TABS)[number]
 
 export const SECTION_KEYS = [
   'basic',
-  'model-credential',
   'permissions',
   'prompt',
   'work',
@@ -21,7 +20,7 @@ export const sectionTitleId = (key: SectionKey) => `config-${key}-title`
 export const tabPanelId = (tab: ConfigTab) => `config-panel-${tab}`
 
 export const TAB_SECTIONS: Record<ConfigTab, readonly SectionKey[]> = {
-  general: ['basic', 'model-credential', 'permissions'],
+  general: ['basic', 'permissions'],
   workspace: ['prompt', 'work', 'local-dirs'],
   tools: ['skills', 'clis'],
   danger: ['danger'],
@@ -29,7 +28,6 @@ export const TAB_SECTIONS: Record<ConfigTab, readonly SectionKey[]> = {
 
 export const SECTION_TAB: Record<SectionKey, ConfigTab> = {
   basic: 'general',
-  'model-credential': 'general',
   permissions: 'general',
   prompt: 'workspace',
   work: 'workspace',
@@ -39,16 +37,9 @@ export const SECTION_TAB: Record<SectionKey, ConfigTab> = {
   danger: 'danger',
 }
 
-// Legacy anchor aliases preserved for external deep links.
-const HASH_ALIASES: Record<string, SectionKey> = {
-  'config-model-account': 'model-credential',
-}
-
 export function resolveConfigHash(hash: string): { tab: ConfigTab; section: SectionKey } | null {
   const id = hash.startsWith('#') ? hash.slice(1) : hash
   if (!id) return null
-  const alias = HASH_ALIASES[id]
-  if (alias) return { tab: SECTION_TAB[alias], section: alias }
   const section = SECTION_KEYS.find((key) => sectionId(key) === id)
   if (!section) return null
   return { tab: SECTION_TAB[section], section }

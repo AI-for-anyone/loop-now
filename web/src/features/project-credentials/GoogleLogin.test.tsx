@@ -64,13 +64,13 @@ describe('Project Google CLI login, formal HTTP fixture', () => {
   it('gcloud in the same project offers both a personal login and a service account; the SA JSON is submitted only as the formal string field and the secret is cleared on success', async () => {
     const user = userEvent.setup(), writes: unknown[] = []; let accounts: Schemas['ProjectCredentialAccount'][] = []
     const synthetic = '{"type":"service_account","private_key":"fixture-only"}'
-    server.use(http.get(apiUrl('/model-providers'), () => HttpResponse.json({ piVersion: '1.1.0', catalogGeneratedAt: null, providers: [] })),
+    server.use(http.get(apiUrl('/model-providers'), () => HttpResponse.json({ providers: [] })),
       http.get(apiUrl('/cli-templates'), () => HttpResponse.json({ templates: [{ name: 'gcloud', version: '568.0.0', injection: 'files', fields: [{ name: 'serviceAccountJson', label: 'Service account JSON', type: 'secret', required: true, multiline: true }, { name: 'defaultProject', label: 'Default Google project', type: 'string', required: false }], warnings: [], install: { status: 'not_installed' } }] })),
       http.get(apiUrl('/projects/:projectId/cli-auth/operations'), () => HttpResponse.json({ operations: [] })),
       http.get(apiUrl('/projects/:projectId/credential-accounts'), () => HttpResponse.json({ projectId: defaultProject.id, credentialsRevision: 1, accounts })),
       http.get(apiUrl('/projects/:projectId/credential-account-impact'), () => HttpResponse.json({ projectId: defaultProject.id, credentialsRevision: 1, accountId: null, agents: [] })),
-      http.post(apiUrl('/projects/:projectId/credential-accounts'), async ({ request }) => { writes.push(await request.json()); accounts = [projectAccount({ name: 'Google SA', purpose: 'cli', provider: null, cli: 'gcloud', authMethod: 'service_account' })]; return HttpResponse.json(accounts[0], { status: 201 }) }))
-    const env = renderRoutes([{ path: '/', element: <DraftNavigationGuard><ProjectAccounts projectId={defaultProject.id} purpose="cli" /></DraftNavigationGuard> }], '/')
+      http.post(apiUrl('/projects/:projectId/credential-accounts'), async ({ request }) => { writes.push(await request.json()); accounts = [projectAccount({ name: 'Google SA', purpose: 'cli', cli: 'gcloud', authMethod: 'service_account' })]; return HttpResponse.json(accounts[0], { status: 201 }) }))
+    const env = renderRoutes([{ path: '/', element: <DraftNavigationGuard><ProjectAccounts projectId={defaultProject.id} /></DraftNavigationGuard> }], '/')
     await screen.findByRole('option', { name: 'gcloud' })
     await user.selectOptions(await screen.findByLabelText('Add CLI account · tool'), 'gcloud')
     expect(await screen.findByRole('button', { name: 'Log in to Google' })).toBeInTheDocument()
@@ -156,7 +156,7 @@ describe('Project Google CLI login, formal HTTP fixture', () => {
   })
 
   it('an active operation of another account does not take the current target or trigger a read', async () => {
-    const account = projectAccount({ purpose: 'cli', provider: null, cli: 'gcloud', authMethod: 'oauth' }); let detailReads = 0
+    const account = projectAccount({ purpose: 'cli', cli: 'gcloud', authMethod: 'oauth' }); let detailReads = 0
     server.use(http.get(apiUrl('/projects/:projectId/cli-auth/operations'), () => HttpResponse.json({ operations: [operation('pending', { targetAccountId: '10000000-0000-7000-8000-000000000099' })] })),
       http.get(apiUrl('/projects/:projectId/cli-auth/operations/:operationId'), () => { detailReads++; return HttpResponse.error() }))
     renderLogin(account)
@@ -179,7 +179,7 @@ describe('Project Google CLI login, formal HTTP fixture', () => {
   })
 
   it('a failed relogin keeps the original account and targets only the original account and revision; the raw provider error is not shown', async () => {
-    const user = userEvent.setup(); popup(); const account = projectAccount({ purpose: 'cli', provider: null, cli: 'gcloud', authMethod: 'oauth', status: 'logged_in' }), writes: Schemas['CLIAuthStart'][] = []
+    const user = userEvent.setup(); popup(); const account = projectAccount({ purpose: 'cli', cli: 'gcloud', authMethod: 'oauth', status: 'logged_in' }), writes: Schemas['CLIAuthStart'][] = []
     server.use(http.get(apiUrl('/projects/:projectId/cli-auth/operations'), () => HttpResponse.json({ operations: [] })),
       http.post(apiUrl('/projects/:projectId/cli-auth/operations'), async ({ request }) => { const body = await request.json() as Schemas['CLIAuthStart']; writes.push(body); return HttpResponse.json({ operation: operation('failed', { id: body.operationId, targetAccountId: account.id, targetRevision: account.revision, errorCode: 'account_mismatch', errorMessage: 'raw-provider-private-error' }), account }, { status: 202 }) }))
     renderLogin(account)

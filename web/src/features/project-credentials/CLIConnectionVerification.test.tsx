@@ -125,7 +125,7 @@ describe('Manual verification for five tools, formal HTTP fixture', () => {
       http.get(apiUrl(`/projects/${account.projectId}/credential-account-impact`), () => HttpResponse.json({ projectId: account.projectId, accountId: account.id, credentialsRevision: 1, agents: [] })),
       http.post(apiUrl(base), async ({ request }) => { const body = await request.json() as Schemas['CLIVerificationStart']; env.posts.push(body); const op = verificationOperation({ id: body.operationId, status: 'failed', phase: null, completedAt: '2026-10-16T10:01:00Z', result: { outcome: 'failed', verifiedAt: null, durationMs: 1, errorCode: 'tls_failed', httpStatus: null } }); env.set(op); return HttpResponse.json(op, { status: 202 }) }),
     )
-    renderWithQuery(<DirtyContext.Provider value={() => {}}><ProjectAccounts projectId={account.projectId} purpose="cli" /></DirtyContext.Provider>)
+    renderWithQuery(<DirtyContext.Provider value={() => {}}><ProjectAccounts projectId={account.projectId} /></DirtyContext.Provider>)
     await user.click(await screen.findByRole('button', { name: 'Verify' }))
     await readReady(); await user.click(screen.getByRole('button', { name: 'Replace credential' }))
     await user.type(screen.getByLabelText(/^Password/), 'synthetic-unsaved-password')
@@ -166,7 +166,7 @@ describe('Manual verification for five tools, formal HTTP fixture', () => {
       http.get(apiUrl('/cli-templates'), () => HttpResponse.json({ templates: [{ name: 'mysql', version: '8.4.9', fields: [{ name: 'password', label: 'Password', type: 'secret', required: true }], injection: 'files', install: { status: 'installed' }, warnings: [] }] })),
       http.get(apiUrl(`/projects/${account.projectId}/credential-accounts`), () => HttpResponse.json({ projectId: account.projectId, credentialsRevision: 1, accounts: [withTemplate] })),
     )
-    renderWithQuery(<DirtyContext.Provider value={() => {}}><ProjectAccounts projectId={account.projectId} purpose="cli" /></DirtyContext.Provider>)
+    renderWithQuery(<DirtyContext.Provider value={() => {}}><ProjectAccounts projectId={account.projectId} /></DirtyContext.Provider>)
     expect(await screen.findByText(/template status incompatible with the current template/)).toBeInTheDocument()
     expect(screen.queryByText(/template status incompatible ·/)).toBeNull()
   })

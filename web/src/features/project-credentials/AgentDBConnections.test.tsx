@@ -18,7 +18,7 @@ import { AccountImpact } from './ProjectAccounts'
 import { CliToolStatus } from '@/features/agent-config/CredentialStatus'
 
 const agent = makeAgent()
-const a = projectAccount({ purpose: 'cli', provider: null, cli: 'psql', name: 'Connection A', authMethod: null })
+const a = projectAccount({ purpose: 'cli', cli: 'psql', name: 'Connection A', authMethod: null })
 const b = projectAccount({ ...a, id: '10000000-0000-7000-8000-000000000002', name: 'Connection B' })
 function connections(overrides: Partial<Schemas['DBConnections']> = {}): Schemas['DBConnections'] {
   return { agentId: agent.id, projectId: defaultProject.id, cli: 'psql', configVersion: 1, credentialsRevision: 1, mode: 'explicit_set', accountIds: [], connections: [], status: 'not_configured', ...overrides }
@@ -133,7 +133,7 @@ it('platform psql keeps its private single slot and does not query project DB se
 
 it('formal impact marks set members as connection set and does not present them as automatic', async () => {
   server.use(http.get(apiUrl('/projects/:projectId/credential-account-impact'), () => HttpResponse.json({ projectId: defaultProject.id, accountId: a.id, credentialsRevision: 2, agents: [{ agentId: agent.id, name: 'Database assistant', mode: 'connection_set', configVersion: 1 }] })))
-  renderRoutes([{ path: '/', element: <AccountImpact projectId={defaultProject.id} purpose="cli" slot="psql" accountId={a.id} /> }], '/')
+  renderRoutes([{ path: '/', element: <AccountImpact projectId={defaultProject.id} cli="psql" accountId={a.id} /> }], '/')
   expect(await screen.findByText(/Database assistant \(connection set\)/)).toBeInTheDocument()
   expect(screen.queryByText(/Database assistant \(automatic\)/)).toBeNull()
   expect(screen.getByText(/After deletion, explicit choices or connection-set entries for it become invalid/)).toBeInTheDocument()

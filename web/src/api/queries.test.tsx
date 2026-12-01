@@ -8,7 +8,6 @@ import { server } from '@/test/server'
 import {
   keys,
   putCliCredential,
-  putModelCredential,
   upsertMessage,
   updateRunInMessages,
   useAgent,
@@ -78,24 +77,21 @@ describe('cache invalidation after changes', () => {
 })
 
 describe('credentials stay out of the query cache', () => {
-  it('after entering a model credential and a CLI credential, the cache holds no plain text', async () => {
+  it('after entering a CLI credential, the cache holds no plain text', async () => {
     const agent = makeAgent()
-    const meta = { status: 'set', updatedAt: '2026-10-12T00:00:00Z', fieldNames: [], envNames: ['ANTHROPIC_API_KEY'], filePaths: [], warnings: [] }
+    const meta = { status: 'set', updatedAt: '2026-10-12T00:00:00Z', fieldNames: [], envNames: ['GH_TOKEN'], filePaths: [], warnings: [] }
     server.use(
       http.get(apiUrl(`/agents/${agent.id}`), () => HttpResponse.json(agent)),
       http.get(agentsUrl, () => HttpResponse.json({ agents: [] })),
-      http.put(apiUrl(`/agents/${agent.id}/model-credential`), () => HttpResponse.json(meta)),
       http.put(apiUrl(`/agents/${agent.id}/clis/gh/credential`), () => HttpResponse.json(meta)),
     )
     const { result, client } = renderHookWithQuery(() => useAgent(agent.id))
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    await putModelCredential(agent.id, { provider: 'anthropic', key: 'sk-secret-model' })
     await putCliCredential(agent.id, 'gh', { token: 'ghp_secret_token' })
     const cache = JSON.stringify([
       client.getQueryCache().getAll().map((q) => q.state),
       client.getMutationCache().getAll().map((m) => m.state),
     ])
-    expect(cache).not.toContain('sk-secret-model')
     expect(cache).not.toContain('ghp_secret_token')
   })
 })

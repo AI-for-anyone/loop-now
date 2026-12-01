@@ -22,5 +22,5 @@ export function stateText(entry: RailEntry) {
   if (readiness.state === 'problem') return problemStamp(definition, readiness.problem)
   if (readiness.state === 'checking') return copy.checking
   if (readiness.state === 'unknown') return copy.unknown
-  return definition.capabilities.bundled ? `${copy.bundled}, ${copy.bundledNote}` : copy.ready
+  return copy.ready
 }

@@ -12,10 +12,9 @@ export const runtime = {
   status: {
     title: 'Agent runtimes',
     intro: {
-      bundled: (name: string) => `${name} ships with the platform.`,
       local: (name: string) => `${name} uses its installation and your login on this computer; the platform doesn't read or store its login.`,
-      installed: (name: string) => `${name} uses its installation on this computer.`,
       byRuntime: {
+        pi: "Pi uses the pi installed on this computer and its own login and settings (~/.pi); the platform doesn't read or store its login.",
         'claude-code': "Claude Code uses the claude installed on this computer and your login there; the platform doesn't read or store its login.",
         codex: "Codex uses the codex installed on this computer and your login there (a ChatGPT account or an API key); the platform doesn't read or store its login.",
         grok: "Grok uses the grok installed on this computer and your login there; the platform doesn't read or store its login.",
@@ -40,6 +39,11 @@ export const runtime = {
       logged_out: (name: string) => `${name} isn't logged in on this computer: log in to it in a terminal there.`,
     },
     problemsByRuntime: {
+      pi: {
+        not_found: "pi wasn't found on this computer: install Pi and make sure pi runs in a terminal.",
+        version_failed: 'Running pi --version failed: make sure pi runs normally in a terminal.',
+        logged_out: "Pi isn't logged in to any provider on this computer: run pi auth login followed by a provider, such as anthropic, in a terminal there.",
+      },
       'claude-code': {
         not_found: "claude wasn't found on this computer: install Claude Code and make sure claude runs in a terminal.",
         version_failed: 'Running claude --version failed: make sure claude runs normally in a terminal.',
@@ -72,8 +76,6 @@ export const runtime = {
     unknown: 'Status unknown',
     problem: { not_found: 'Not installed', version_failed: "Won't run", version_unsupported: 'Too old', unavailable: 'Unavailable', logged_out: 'Logged out' },
     addedNotFound: 'Not found',
-    bundled: 'Built in',
-    bundledNote: 'Uses an API key or another subscription',
     current: 'Current',
     search: 'Search models',
     searchGrouped: 'Search providers or models',
@@ -94,7 +96,6 @@ export const runtime = {
       detail: (runtime: string, where: string, provider: string, model: string, level: string | null) =>
         `Run by ${runtime} (${where}) · provider ${provider} · model ${model}${level ? ` · thinking ${level}` : ''}`,
       local: 'this computer',
-      bundled: 'built in',
       title: 'Runs on',
       hint: 'A choice is saved at once and applies from the next message',
       saving: 'Saving…',
@@ -124,14 +125,13 @@ export const runtime = {
       reinstall: 'Installing it again usually fixes this:',
       copy: 'Copy',
       copied: 'Copied',
+      placeholder: 'Replace the part in angle brackets, brackets included, with your own, such as the name of a provider.',
       docs: 'Setup guide from the vendor',
       recheck: 'Check again',
       rechecking: 'Checking…',
       locked: (name: string) => `${name} can't be chosen until it's set up.`,
       editCommand: 'Edit this command in Global settings',
     },
-    usable: { true: 'Ready to use', false: 'Needs an account or key first' },
-    managed: 'Runs with the model accounts or API keys the platform keeps.',
     addedNote: (name: string) => `${name} is an ACP command you added in Global settings; it uses its own settings and login on this computer.`,
   },
   commands: {
@@ -185,5 +185,4 @@ export const runtime = {
       platform: 'Platform',
     },
   },
-  account: (name: string) => `This Agent uses the ${name} on this computer and your login there. It needs no account on the platform, and the platform doesn't store login details.`,
 } satisfies Messages['runtime']

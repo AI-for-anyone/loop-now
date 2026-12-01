@@ -7,15 +7,12 @@ import { sleepProjections } from '@/features/sleep/projection'
 export const keys = {
   context: ['context'] as const,
   health: ['health'] as const,
-  // The provider catalog has no version number and no push updates: ['modelProviders'] is the common prefix of the global catalog and of
-  // each Agent's view of it, invalidated after models.json is saved.
+  // The provider catalog has no version number and no push updates: ['modelProviders'] is the common prefix of the catalog and of the
+  // catalog with every provider's models, invalidated together after the runtimes change.
   modelProviders: ['modelProviders'] as const,
-  agentModelProviders: (agentId: string) => ['modelProviders', 'agent', agentId] as const,
-  newAgentModelProviders: (scope: ScopeKey) => ['modelProviders', 'new', scope] as const,
   allModels: ['modelProviders', 'models'] as const,
   runtimes: ['runtimes'] as const,
   runtimeDefinitions: ['runtimeDefinitions'] as const,
-  modelSettings: ['modelSettings'] as const,
   models: (providerId: string) => ['models', providerId] as const,
   cliTemplates: ['cliTemplates'] as const,
   projects: ['projects'] as const,
@@ -100,25 +97,20 @@ export function useHealth() {
   })
 }
 
-// Who the catalog's usable flags are for: an Agent (its id), or a new Agent in a project or the platform (a scope key).
-export type CatalogFor = string | { newIn: ScopeKey }
-
-// With an Agent or a new Agent's scope, every provider reports whether it can run without entering an account or key first (usable).
-// Accounts can change elsewhere, so these are not cached for long and are re-read when a page opens and when the window regains focus.
-export function useModelProviders(subject?: CatalogFor, options?: { enabled?: boolean }) {
-  const query =
-    subject === undefined ? undefined : typeof subject === 'string' ? { agentId: subject } : subject.newIn === PLATFORM ? { scope: 'platform' as const } : { projectId: subject.newIn }
+// Every runtime's model providers, as its CLI on this computer lists them for its own login. A CLI is installed and logged in outside the
+// console (in a terminal), so the list is not cached for long: it is re-read when a page opens and when the window regains focus.
+export function useModelProviders(options?: { enabled?: boolean }) {
   return useQuery({
-    queryKey: subject === undefined ? keys.modelProviders : typeof subject === 'string' ? keys.agentModelProviders(subject) : keys.newAgentModelProviders(subject.newIn),
-    queryFn: () => call(api.GET('/model-providers', query ? { params: { query } } : {})),
-    staleTime: subject === undefined ? Infinity : 0,
+    queryKey: keys.modelProviders,
+    queryFn: () => call(api.GET('/model-providers')),
+    staleTime: 0,
     enabled: options?.enabled ?? true,
   })
 }
 
 // Every provider with its models in one read (include=models), for the runner picker's provider groups and its search across them; a
-// provider without a models list (a server that ignores include) maps to undefined. The catalog changes only with models.json
-// (invalidateModelCatalog), so it is read once.
+// provider without a models list (a server that ignores include) maps to undefined. It is read once and again after the runtimes change
+// (invalidateModelCatalog).
 export function useAllModels(enabled: boolean) {
   return useQuery({
     queryKey: keys.allModels,
@@ -129,7 +121,7 @@ export function useAllModels(enabled: boolean) {
   })
 }
 
-// Whether each runtime is available on this machine (whether a runtime that is not bundled is installed and logged in). Answering it
+// Whether each runtime is available on this machine (whether its CLI is installed and logged in). Answering it
 // runs the runtimes' CLIs on this machine; the server caches the result for 30 seconds, and likewise it is not re-read here within
 // 30 seconds; nothing is read while enabled is false (model selection only needs it when such a runtime is chosen).
 export function useRuntimes(enabled = true) {
@@ -143,16 +135,21 @@ export function useRuntimeDefinitions() {
   return useQuery({ queryKey: keys.runtimeDefinitions, queryFn: () => call(api.GET('/runtime-definitions')), staleTime: Infinity })
 }
 
-// Re-check without the server's cache (refresh=true) and put the result straight into the useRuntimes cache.
+// Re-check without the server's cache (refresh=true) and put the result straight into the useRuntimes cache. A CLI installed or logged in
+// since lists other providers and models, so the catalog is read again too.
 export function useRefreshRuntimes() {
   const client = useQueryClient()
   return useMutation<Schemas['RuntimeList'], ApiError, void>({
     mutationFn: () => call(api.GET('/runtimes', { params: { query: { refresh: true } } })),
-    onSuccess: (data) => client.setQueryData(keys.runtimes, data),
+    onSuccess: (data) => {
+      client.setQueryData(keys.runtimes, data)
+      void invalidateModelCatalog(client)
+    },
   })
 }
 
-// models.json changed the provider catalog: re-read the catalog and every provider's model list together.
+// The runtimes changed (re-checked, a local ACP command added, a provider refused): re-read the catalog and every provider's model list
+// together.
 export const invalidateModelCatalog = (client: QueryClient) =>
   Promise.all([client.invalidateQueries({ queryKey: keys.modelProviders }), client.invalidateQueries({ queryKey: ['models'] })])
 
@@ -174,31 +171,6 @@ export function useModelsOf(providerIds: readonly string[]) {
       staleTime: Infinity,
     })),
   })
-}
-
-const getModelSettings = () => call(api.GET('/model-settings'))
-
-export function useModelSettings() {
-  return useQuery({ queryKey: keys.modelSettings, queryFn: getModelSettings, staleTime: Infinity })
-}
-
-export function useSaveModelSettings() {
-  const client = useQueryClient()
-  const mutation = useMutation<Schemas['ModelSettings'], ApiError, Schemas['ModelSettingsPut']>({
-    mutationFn: (body) => call(api.PUT('/model-settings', { body })),
-    onSuccess: async (settings) => {
-      client.setQueryData(keys.modelSettings, settings)
-      await invalidateModelCatalog(client)
-    },
-  })
-  return {
-    ...mutation,
-    readLatest: async () => {
-      const latest = await getModelSettings()
-      client.setQueryData(keys.modelSettings, latest)
-      return latest
-    },
-  }
 }
 
 export function useCliTemplates() {
@@ -423,10 +395,6 @@ export function updateRunInMessages(client: QueryClient, agentId: string, run: S
 // Plaintext credentials do not go through TanStack Query's mutation cache (it keeps the call arguments); forms submit them directly
 // from local state.
 
-export function putModelCredential(agentId: string, body: Schemas['ModelCredentialInput']) {
-  return call(api.PUT('/agents/{agentId}/model-credential', { ...agentPath(agentId), body }))
-}
-
 export function putCliCredential(agentId: string, cli: string, fields: Record<string, string>) {
   return call(api.PUT('/agents/{agentId}/clis/{cli}/credential', { params: { path: { agentId, cli } }, body: { fields } }))
 }
@@ -521,7 +489,6 @@ export function useDeleteProject(projectId: string) {
     onSuccess: async () => {
       client.removeQueries({ queryKey: keys.scopeAgents(projectId) })
       client.removeQueries({ queryKey: ['project-credentials', projectId] })
-      client.removeQueries({ queryKey: ['project-model-auth', projectId] })
       await client.invalidateQueries({ queryKey: keys.projects })
     },
   })
@@ -552,10 +519,6 @@ export function useSetManager(projectId: string) {
 
 export function useClearManager(projectId: string) {
   return useManagerMutation(projectId, () => call(api.DELETE('/projects/{projectId}/manager', projectPath(projectId))))
-}
-
-export function useDeleteModelCredential(agentId: string) {
-  return useAgentMutation(agentId, () => call(api.DELETE('/agents/{agentId}/model-credential', agentPath(agentId))))
 }
 
 export function useAddCli(agentId: string) {

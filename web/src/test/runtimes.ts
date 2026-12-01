@@ -3,23 +3,24 @@ import { runtimeLookup } from '@/lib/runtime'
 
 const checkedAt = '2026-11-11T08:00:00Z'
 
-// Fixture for GET /runtimes: pi is always available; claude-code is installed and logged in by default, and tests override this as needed.
+// Fixture for GET /runtimes: pi and claude-code are installed and logged in by default, and tests override this as needed.
 export function runtimeStatus(id: Schemas['AgentRuntime'], overrides: Partial<Schemas['RuntimeStatus']> = {}): Schemas['RuntimeStatus'] {
   return id === 'pi'
-    ? { id, available: true, version: '1.1.0', binaryPath: null, unavailableReason: null, login: null, checkedAt, ...overrides }
+    ? { id, available: true, version: '1.5.2', binaryPath: '/usr/local/bin/pi', unavailableReason: null, login: { state: 'logged_in', authMethod: null, subscriptionType: null }, checkedAt, ...overrides }
     : { id, available: true, version: '2.1.0', binaryPath: '/usr/local/lib/node_modules/@anthropic-ai/claude-code/cli.js', unavailableReason: null, login: { state: 'logged_in', authMethod: 'claude.ai', subscriptionType: 'max' }, checkedAt, ...overrides }
 }
 
-export function runtimeList(claudeCode: Partial<Schemas['RuntimeStatus']> = {}): Schemas['RuntimeList'] {
-  return { runtimes: [runtimeStatus('pi'), runtimeStatus('claude-code', claudeCode)] }
+export function runtimeList(claudeCode: Partial<Schemas['RuntimeStatus']> = {}, pi: Partial<Schemas['RuntimeStatus']> = {}): Schemas['RuntimeList'] {
+  return { runtimes: [runtimeStatus('pi', pi), runtimeStatus('claude-code', claudeCode)] }
 }
 
-// Fixture for GET /runtime-definitions: the two runtimes as the server defines them.
+// Fixture for GET /runtime-definitions: the two runtimes as the server defines them. Pi is a CLI on this computer like Claude Code, with
+// its own login; it runs every model provider no other runtime lists (isDefault).
 export function runtimeDefinitions(): Schemas['RuntimeDefinitionList'] {
   return {
     runtimes: [
-      { id: 'pi', name: 'Pi', providers: [], isDefault: true, capabilities: { accounts: 'managed', realHome: false, nativeCommands: true, bundled: true, stopEndsBackgroundTasks: false, permissionModes: ['full'], permissionAsksByOwnRules: false, workingDirectory: false, localConfig: false, chrome: false }, minVersion: null, setup: null, acpCommandId: null },
-      { id: 'claude-code', name: 'Claude Code', providers: ['claude-code'], isDefault: false, capabilities: { accounts: 'local', realHome: true, nativeCommands: true, bundled: false, stopEndsBackgroundTasks: false, permissionModes: ['supervised', 'accept_edits', 'auto', 'full'], permissionAsksByOwnRules: false, workingDirectory: true, localConfig: true, chrome: true }, minVersion: null, setup: { install: 'curl -fsSL https://claude.ai/install.sh | bash', login: 'claude', docsUrl: 'https://docs.anthropic.com/en/docs/claude-code/setup' }, acpCommandId: null },
+      { id: 'pi', name: 'Pi', providers: [], isDefault: true, capabilities: { realHome: false, nativeCommands: true, stopEndsBackgroundTasks: false, permissionModes: ['full'], permissionAsksByOwnRules: false, workingDirectory: false, localConfig: true, chrome: false }, minVersion: '1.5.1', setup: { install: 'curl -fsSL https://pi.dev/install.sh | sh', login: 'pi auth login <provider>', docsUrl: 'https://pi.dev' }, acpCommandId: null },
+      { id: 'claude-code', name: 'Claude Code', providers: ['claude-code'], isDefault: false, capabilities: { realHome: true, nativeCommands: true, stopEndsBackgroundTasks: false, permissionModes: ['supervised', 'accept_edits', 'auto', 'full'], permissionAsksByOwnRules: false, workingDirectory: true, localConfig: true, chrome: true }, minVersion: null, setup: { install: 'curl -fsSL https://claude.ai/install.sh | bash', login: 'claude', docsUrl: 'https://docs.anthropic.com/en/docs/claude-code/setup' }, acpCommandId: null },
     ],
   }
 }
@@ -34,7 +35,7 @@ export const codexDefinition: Schemas['RuntimeDefinition'] = {
   name: 'Codex',
   providers: ['codex-cli'],
   isDefault: false,
-  capabilities: { accounts: 'local', realHome: false, nativeCommands: true, bundled: false, stopEndsBackgroundTasks: false, permissionModes: ['supervised', 'accept_edits', 'auto', 'full'], permissionAsksByOwnRules: false, workingDirectory: true, localConfig: true, chrome: false },
+  capabilities: { realHome: false, nativeCommands: true, stopEndsBackgroundTasks: false, permissionModes: ['supervised', 'accept_edits', 'auto', 'full'], permissionAsksByOwnRules: false, workingDirectory: true, localConfig: true, chrome: false },
   minVersion: '0.167.0',
   acpCommandId: null,
   setup: { install: 'npm install -g @openai/codex', login: 'codex login', docsUrl: 'https://developers.openai.com/codex/cli' },
@@ -57,7 +58,7 @@ const acp = (id: 'grok' | 'antigravity', name: string, binary: string, permissio
   name,
   providers: [`${id}-cli`],
   isDefault: false,
-  capabilities: { accounts: 'local', realHome: true, nativeCommands: true, bundled: false, stopEndsBackgroundTasks, permissionModes, permissionAsksByOwnRules: true, workingDirectory: true, localConfig: false, chrome: false },
+  capabilities: { realHome: true, nativeCommands: true, stopEndsBackgroundTasks, permissionModes, permissionAsksByOwnRules: true, workingDirectory: true, localConfig: false, chrome: false },
   minVersion: null,
   setup: { install: null, login: binary, docsUrl: null },
   acpCommandId: null,
@@ -81,7 +82,7 @@ export const acpCommandDefinition = (commandId = acpCommandId, name = 'Hermes'):
   name,
   providers: [`acp-${commandId}`],
   isDefault: false,
-  capabilities: { accounts: 'local', realHome: true, nativeCommands: true, bundled: false, stopEndsBackgroundTasks: false, permissionModes: ['supervised', 'full'], permissionAsksByOwnRules: true, workingDirectory: true, localConfig: false, chrome: false },
+  capabilities: { realHome: true, nativeCommands: true, stopEndsBackgroundTasks: false, permissionModes: ['supervised', 'full'], permissionAsksByOwnRules: true, workingDirectory: true, localConfig: false, chrome: false },
   minVersion: null,
   setup: null,
   acpCommandId: commandId,

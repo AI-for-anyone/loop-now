@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import type { Schemas } from '@/api/client'
-import { apiUrl, errorBody, makeAgent, makeRun } from '@/test/api'
+import { apiUrl, makeAgent, makeRun } from '@/test/api'
 import { renderConfig, withClaudeCode } from '@/test/config'
 import { chooseModel, chooseRunner, runnerTab } from '@/test/model-picker'
 import { runtimeList } from '@/test/runtimes'
@@ -113,43 +113,17 @@ describe('Choosing Claude Code', () => {
   })
 })
 
-describe('Claude Code needs no account', () => {
-  const account = 'This Agent uses the Claude Code on this computer and your login there. It needs no account on the platform, and the platform doesn\'t store login details.'
-
-  it('platform Agent: the model account section only has a note, with no login or entry button, and the login status is not read', async () => {
-    const agent = claudeAgent({ scope: 'platform', projectId: null })
+describe('No model account on the platform', () => {
+  it('neither a Pi nor a Claude Code Agent has a model account section, in either scope, and nothing reads a model login', async () => {
     let authReads = 0
-    await renderConfig({ agent, handlers: [catalog, http.get(apiUrl(`/agents/${agent.id}/model-auth`), () => { authReads += 1; return HttpResponse.json({ credential: null, operation: null }) })] })
-    const section = region('Model account credential')
-    expect(section).toHaveTextContent(account)
-    expect(within(section).queryAllByRole('button')).toEqual([])
-    expect(within(section).queryByText('Not set')).toBeNull()
-    expect(authReads).toBe(0)
-  })
-
-  it('project Agent: shows no Claude Code account source and no link to the project settings', async () => {
-    // The default account sources include a claude-code entry (with no candidate accounts), matching the server.
-    await renderConfig({ agent: claudeAgent(), handlers: [catalog] })
-    const section = region('Model account credential')
-    expect(section).toHaveTextContent(account)
-    expect(section).not.toHaveTextContent('Model accounts are managed by the project')
-    await waitFor(() => expect(within(section).queryByRole('status')).toBeNull())
-    expect(within(section).queryByRole('combobox')).toBeNull()
-    expect(within(section).queryByRole('link')).toBeNull()
-  })
-})
-
-describe('model account section when the runtime definitions cannot be read', () => {
-  const failing = http.get(apiUrl('/runtime-definitions'), () => HttpResponse.json(errorBody('internal_error', 'boom'), { status: 500 }))
-
-  it('says why instead of guessing whether the Agent needs an account, in both scopes', async () => {
-    for (const agent of [claudeAgent({ scope: 'platform', projectId: null }), claudeAgent()]) {
-      const view = await renderConfig({ agent, handlers: [catalog, failing] })
-      const section = await screen.findByRole('region', { name: 'Model account credential' })
-      await waitFor(() => expect(within(section).getByRole('alert')).toHaveTextContent('Internal server error'))
-      expect(section).not.toHaveTextContent(/needs no account|Model accounts are managed by the project/)
+    const modelAuth = http.get(apiUrl('/agents/:agentId/model-auth'), () => { authReads += 1; return HttpResponse.json({}) })
+    for (const agent of [makeAgent(), makeAgent({ scope: 'platform', projectId: null }), claudeAgent(), claudeAgent({ scope: 'platform', projectId: null })]) {
+      const view = await renderConfig({ agent, handlers: [catalog, modelAuth] })
+      expect(screen.queryByRole('region', { name: 'Model account credential' })).toBeNull()
+      expect(screen.queryByRole('button', { name: /API key/i })).toBeNull()
       view.unmount()
     }
+    expect(authReads).toBe(0)
   })
 })
 

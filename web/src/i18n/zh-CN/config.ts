@@ -1,5 +1,3 @@
-import { formatTime } from './format'
-
 export const config = {
   effectNotice: '修改从下一条派发的消息开始生效，进行中的回复不受影响。',
   effectShort: '下条消息生效',
@@ -56,6 +54,10 @@ export const config = {
     localConfig: {
       label: '用我本机的 CLI 配置',
       off: '关着：Loop Now 用自己准备的配置运行，只给它需要的工具，不读你的个人配置。',
+      // A runtime that reads some of the person's configuration even when this is off.
+      offByRuntime: {
+        pi: '关着：Pi 仍用你自己的登录、模型和设置，但不加载你的扩展、Skills、提示词模板、主题和 MCP 服务器。',
+      } as Record<string, string>,
       onIntro: '打开后，它像你在终端里一样运行：',
       turnsOn: {
         'claude-code': [
@@ -65,6 +67,8 @@ export const config = {
           '本机的 HOME 和 PATH，你自己的 git、gh、ssh 登录',
         ],
         codex: ['你的 ~/.codex 配置', '本机的 HOME 和 PATH，你自己的 git、gh、ssh 登录'],
+        // Pi always uses its own login, models and settings; this adds the rest of its configuration.
+        pi: ['你的 Pi 扩展、Skills、提示词模板和主题', '你的 MCP 服务器，以及你信任过的项目文件', '本机的 HOME 和 PATH，你自己的 git、gh、ssh 登录'],
       } as Record<string, string[]>,
       generic: ['你在这台电脑上为这个 CLI 做的配置', '本机的 HOME 和 PATH，你自己的 git、gh、ssh 登录'],
       alsoKept: '项目账号不再用于它；Loop Now 仍会加上收件箱和 loopctl，它照样能收发消息。',
@@ -80,53 +84,6 @@ export const config = {
       extension: '获取 Claude in Chrome 扩展',
       fullAccess: '完全放开时，浏览器操作也会自动允许。',
       unsupported: (runtime: string) => `${runtime} 不能用 Chrome，只有 Claude Code 可以。`,
-    },
-  },
-  modelCredential: {
-    title: '模型账号凭证',
-    deleteTitle: '删除模型账号凭证？',
-    deleteBody: '删除当前账号后，下一条派发的消息不再使用它。已有任务仍保留启动时绑定的账号。',
-  },
-  modelLogin: {
-    loading: '正在查询模型账号与登录状态…',
-    unsupported: '当前提供方暂未开放控制台认证。',
-    setKey: '录入 API Key',
-    replaceKey: '替换 API Key',
-    keyRequired: '请填写 API Key',
-    methods: { api_key: 'API Key', oauth: 'OAuth 浏览器登录', legacy: '旧凭证（需要核对兼容性）' },
-    expiresAt: (value: string) => `授权有效期至 ${formatTime(value)}`,
-    errors: {
-      auth_failed: '授权未完成，请重新发起登录。',
-      auth_port_busy: '登录回调端口已被占用，本次登录未完成。',
-      auth_timeout: '本次登录已超过有效时间，请重新发起。',
-      auth_unavailable: '认证服务暂时不可用，请稍后重试。',
-      configuration_changed: 'Agent 配置已变化，本次登录未保存。请核对配置后重新发起。',
-      server_restarted: '服务重启中断了本次登录，请重新发起。',
-      invalid_authorization_url: '授权地址无效，本次登录未完成。',
-      helper_unavailable: '认证组件暂时不可用，请稍后重试。',
-    },
-    login: '登录 Codex',
-    relogin: '重新登录',
-    currentAccount: '当前已保存账号',
-    operation: '本次登录',
-    provider: '提供方',
-    method: '认证方式',
-    account: '账号',
-    loggedIn: '已登录',
-    openBrowser: '打开授权页',
-    cancel: '取消登录',
-    cancelling: '正在取消…',
-    retry: '重新发起登录',
-    retained: '原有账号保持不变。',
-    blocked: '授权页未打开，可能被浏览器拦截。请点击“打开授权页”继续本次登录。',
-    state: { opening: '正在发起登录…', waiting: '等待浏览器授权', success: '本次登录成功', failed: '本次登录失败', cancelled: '本次登录已取消', expired: '本次登录已过期' },
-    description: {
-      opening: '正在为这个 Agent 准备授权，请稍候。',
-      waiting: '请在授权页完成登录。服务端保存成功后，这里会更新账号状态。',
-      success: '服务端已保存登录结果，下一条派发的消息开始使用新账号。已有任务仍使用启动时绑定的账号。',
-      failed: '这次登录没有完成，可以重新发起登录。',
-      cancelled: '这次登录已取消。',
-      expired: '这次登录已超过有效时间，请重新发起登录。',
     },
   },
   credentialStatus: {

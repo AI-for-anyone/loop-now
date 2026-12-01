@@ -97,7 +97,6 @@ export const projects = {
       open: '打开项目文件夹',
     },
     accounts: {
-      filterLabel: '账号分类',
       verify: '测试连接',
       hideVerify: '收起连接测试',
       relogin: '重新登录',

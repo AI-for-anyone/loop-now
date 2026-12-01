@@ -99,7 +99,6 @@ export const projects = {
       open: 'Open project folder',
     },
     accounts: {
-      filterLabel: 'Account category',
       verify: 'Verify',
       hideVerify: 'Hide verification',
       relogin: 'Re-login',
