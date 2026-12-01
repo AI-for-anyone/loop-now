@@ -175,7 +175,7 @@ paths:
       - credentials
       operationId: createProjectCredentialAccount
       x-access: console-and-external
-      description: Saves only an API key or a template CLI credential; names may repeat. Only the `credential` part is
+      description: Saves only a template CLI credential; names may repeat. Only the `credential` part is
         secret. Saving does not mean the remote side has verified it; after an unknown response, do not treat an account
         with the same name as success, and do not resend automatically.
       parameters:
@@ -1297,8 +1297,8 @@ paths:
       x-access: console
       summary: Choose who writes with AI
       description: |
-        selection null goes back to Automatic. A provider that no runtime with local accounts runs is refused (422,
-        field selection.provider). The model and thinking level are not checked against the live model list, which can
+        selection null goes back to Automatic. A provider that no runtime that writes runs (such as Pi's) is refused
+        (422, field selection.provider). The model and thinking level are not checked against the live model list, which can
         be out of date while a CLI is logged out; when writing, one that is not listed then falls back to Automatic.
       requestBody:
         required: true
