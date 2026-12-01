@@ -1,5 +1,5 @@
 import { MessageImages } from '@/features/images/MessageImages'
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { ErrorAlert } from '@/components/ErrorAlert'
 import type { Schemas } from '@/api/client'
 import { useAgentInboxMessage, useIdentityInboxMessage } from '@/api/inbox'
@@ -23,8 +23,13 @@ export type InboxOwner = { kind: 'agent'; agentId: string } | { kind: 'identity'
 // shows the other party.
 // layout: card renders separate cards (external identity inbox); row is one row on the sheet (the Agent's Inbox tab, redesign
 // general rule 9).
-export function ReadonlyMessage({ owner, message, layout = 'card' }: { owner: InboxOwner; message: Schemas['InboxMessageSummary']; layout?: 'card' | 'row' }) {
-  const [open, setOpen] = useState(false)
+// located: the message a link opened (the chat's "View message"): it starts open, scrolls into view and is tinted.
+export function ReadonlyMessage({ owner, message, layout = 'card', located = false }: { owner: InboxOwner; message: Schemas['InboxMessageSummary']; layout?: 'card' | 'row'; located?: boolean }) {
+  const [open, setOpen] = useState(located)
+  const row = useRef<HTMLLIElement>(null)
+  useEffect(() => {
+    if (located) row.current?.scrollIntoView?.({ block: 'center' })
+  }, [located])
   const bodyId = useId()
   const agentFull = useAgentInboxMessage(owner.kind === 'agent' ? owner.agentId : '', message.id, open && owner.kind === 'agent')
   const identityFull = useIdentityInboxMessage(owner.kind === 'identity' ? owner.identityId : '', message.id, open && owner.kind === 'identity')
@@ -61,7 +66,7 @@ export function ReadonlyMessage({ owner, message, layout = 'card' }: { owner: In
 
   if (layout === 'row') {
     return (
-      <li className="border-b border-hairline">
+      <li ref={row} data-located={located || undefined} className={cn('border-b border-hairline', located && 'bg-tint-yellow')}>
         <button
           type="button"
           aria-expanded={open}
@@ -114,7 +119,7 @@ export function ReadonlyMessage({ owner, message, layout = 'card' }: { owner: In
   }
 
   return (
-    <li className="rounded-card border border-hairline bg-surface-control shadow-surface">
+    <li ref={row} data-located={located || undefined} className={cn('rounded-card border border-hairline bg-surface-control shadow-surface', located && 'bg-tint-yellow')}>
       <button
         type="button"
         aria-expanded={open}

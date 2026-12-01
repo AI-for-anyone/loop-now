@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
@@ -14,12 +15,20 @@ import { ReadonlyMessage } from './ReadonlyMessage'
 // The Inbox tab of Agent details: a read-only view of the Inbox messages this Agent received, newest first, with counts embedded
 // directly inside the filter pills so they remain visible at every viewport width.
 // Read state changes live with the inbox event stream; the console never marks messages read or unread on the Agent's behalf.
+// ?message=<id> (the chat's "View message") opens that message; older pages load until it is found, at most a few.
 export function AgentInboxTab() {
   const { agent } = useAgentContext()
   const [unreadOnly, setUnreadOnly] = useState(false)
   const all = useAgentInbox(agent.id, false)
   const inbox = useAgentInbox(agent.id, unreadOnly)
   const messages = inbox.data?.pages.flatMap((page) => page.messages) ?? []
+  const target = useSearchParams()[0].get('message')
+  const found = target !== null && messages.some((message) => message.id === target)
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = all
+  const loadedPages = all.data?.pages.length ?? 0
+  useEffect(() => {
+    if (target !== null && !found && !unreadOnly && hasNextPage && !isFetchingNextPage && loadedPages < maxLocatePages) void fetchNextPage()
+  }, [target, found, unreadOnly, hasNextPage, isFetchingNextPage, loadedPages, fetchNextPage])
   const allMessages = all.data?.pages.flatMap((page) => page.messages) ?? []
   const more = all.hasNextPage ? '+' : ''
   const unreadCount = allMessages.filter((message) => message.readAt === null && message.cancelledAt === null).length
@@ -68,7 +77,7 @@ export function AgentInboxTab() {
         {messages.length > 0 && (
           <ul aria-label={t.agentInbox.list(agent.name)} className="flex flex-col">
             {messages.map((message) => (
-              <ReadonlyMessage key={message.id} layout="row" owner={{ kind: 'agent', agentId: agent.id }} message={message} />
+              <ReadonlyMessage key={message.id} layout="row" owner={{ kind: 'agent', agentId: agent.id }} message={message} located={message.id === target} />
             ))}
           </ul>
         )}
@@ -81,6 +90,9 @@ export function AgentInboxTab() {
     </div>
   )
 }
+
+// How many pages the tab reads, at most, looking for the message a link opened.
+const maxLocatePages = 10
 
 const pillClass =
   'h-[34px] min-h-0 border border-transparent px-3.5 font-medium text-ink-700 hover:bg-surface-hover data-[state=on]:border-hairline-strong data-[state=on]:bg-surface-active data-[state=on]:font-semibold data-[state=on]:text-ink'
