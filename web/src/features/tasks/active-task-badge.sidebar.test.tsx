@@ -12,7 +12,7 @@ import { projectBackend } from '@/test/projects'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
 import { baseHandlers, sidebar } from '@/test/shell'
-import { makeTaskDetail } from '@/test/tasks'
+import { makeTaskDetail, taskListHandler } from '@/test/tasks'
 
 const folderPath = `/p/${encodeURIComponent(defaultProject.name)}/folder`
 const tasksLink = (nav: HTMLElement = sidebar()) => within(nav).getByRole('link', { name: /^Tasks/ })
@@ -120,6 +120,15 @@ describe('in-progress count next to “Tasks” in the sidebar', () => {
         HttpResponse.json({ preparing: 0, running: 1, waiting: 3, blocked: 1 }),
       ),
       http.get(apiUrl(`/projects/${defaultProject.id}/tasks`), () => HttpResponse.json({ tasks: [], nextCursor: null })),
+      // The tasks pages count from the list itself: the same tasks the counts above describe.
+      taskListHandler(
+        (['running', 'waiting', 'waiting', 'waiting', 'blocked'] as const).map((status, index) => ({
+          ...makeTaskDetail(defaultProject.id, defaultProject.name).task,
+          id: `00000000-0000-7000-8000-00000000b00${index}`,
+          number: index + 1,
+          status,
+        })),
+      ),
       http.get(apiUrl('/inbox/pending'), () => HttpResponse.json(noPending)),
       http.get(apiUrl('/usage'), () => HttpResponse.json(usagePage([]))),
     )

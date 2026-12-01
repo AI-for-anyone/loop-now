@@ -1,4 +1,6 @@
+import { http, HttpResponse } from 'msw'
 import type { Schemas } from '@/api/client'
+import { apiUrl } from './api'
 export const taskId = '00000000-0000-7000-8000-000000000100'
 export const nodeId = '00000000-0000-7000-8000-000000000101'
 export const runId = '00000000-0000-7000-8000-000000000102'
@@ -11,7 +13,7 @@ export function makeTaskDetail(projectId: string, projectName = 'test-project'):
     sessionLost: false, newSession: false,
     id: nodeId, taskId, stepId: 'check', visit: 2, attempt: 1, agentId: '00000000-0000-7000-8000-000000000104',
     agentName: 'task-checker', runtimeId: '00000000-0000-7000-8000-000000000105', status: 'blocked',
-    inputs: { text: 'This input' }, inputVersions: [{ input: 'text', nodeRunId: oldNodeId }], output: { result: 'Result for checking only' }, edgeId: 'finish', reason: 'Something went wrong in this turn; check the result', question: null,
+    inputs: { text: 'This input' }, inputVersions: [{ input: 'text', nodeRunId: oldNodeId }], output: { result: 'Result for checking only' }, edgeId: 'finish', reason: 'Something went wrong in this turn; check the result', reasonCode: null, question: null,
     runIds: [runId], startedAt: taskTime, endedAt: taskTime,
   }
   return {
@@ -20,7 +22,7 @@ export function makeTaskDetail(projectId: string, projectName = 'test-project'):
       id: taskId, projectId, number: 12, title: 'General task acceptance', status: 'blocked',
       currentNodeRunId: nodeId, currentStepId: 'check', currentStepTitle: 'Quality check', currentAgentId: node.agentId,
       currentNodes: [{ nodeRunId: nodeId, stepId: 'check', stepTitle: 'Quality check', agentId: node.agentId, branch: null }],
-      reason: node.reason, createdAt: taskTime, updatedAt: taskTime, endedAt: null,
+      reason: node.reason, reasonCode: node.reasonCode, createdAt: taskTime, updatedAt: taskTime, endedAt: null,
       link: `/p/${encodeURIComponent(projectName)}/tasks/${taskId}`, version: 2, branch: null, workspaceMode: null,
     },
     request: { text: 'Original request' }, cleanup: 'none', workspace: null,
@@ -66,7 +68,7 @@ export function makeForkTaskDetail(projectId: string, projectName = 'test-projec
     id: forkPlanNodeId, taskId, stepId: 'plan', visit: 1, attempt: 1,
     agentId: forkLeadAgentId, agentName: 'lead', runtimeId: '00000000-0000-7000-8000-000000000221',
     status: 'completed', inputs: { goal: 'Ship feature' }, inputVersions: [], output: { contract: 'v1' },
-    edgeId: 'build', reason: null, question: null, runIds: ['00000000-0000-7000-8000-000000000231'],
+    edgeId: 'build', reason: null, reasonCode: null, question: null, runIds: ['00000000-0000-7000-8000-000000000231'],
     startedAt: '2026-10-14T08:00:00Z', endedAt: '2026-10-14T08:02:00Z',
   }
   const serverNode: Schemas['TaskNodeRun'] = {
@@ -74,7 +76,7 @@ export function makeForkTaskDetail(projectId: string, projectName = 'test-projec
     id: forkServerNodeId, taskId, stepId: 'server', visit: 1, attempt: 1,
     agentId: forkServerAgentId, agentName: 'backend-dev', runtimeId: '00000000-0000-7000-8000-000000000222',
     status: 'running', inputs: { contract: 'v1' }, inputVersions: [{ input: 'contract', nodeRunId: forkPlanNodeId }],
-    output: null, edgeId: null, reason: null, question: null, runIds: ['00000000-0000-7000-8000-000000000232'],
+    output: null, edgeId: null, reason: null, reasonCode: null, question: null, runIds: ['00000000-0000-7000-8000-000000000232'],
     startedAt: '2026-10-14T08:02:05Z', endedAt: null,
   }
   const webNode: Schemas['TaskNodeRun'] = {
@@ -82,7 +84,7 @@ export function makeForkTaskDetail(projectId: string, projectName = 'test-projec
     id: forkWebNodeId, taskId, stepId: 'web', visit: 1, attempt: 1,
     agentId: forkWebAgentId, agentName: 'frontend-dev', runtimeId: '00000000-0000-7000-8000-000000000223',
     status: 'running', inputs: { contract: 'v1' }, inputVersions: [{ input: 'contract', nodeRunId: forkPlanNodeId }],
-    output: null, edgeId: null, reason: null, question: null, runIds: ['00000000-0000-7000-8000-000000000233'],
+    output: null, edgeId: null, reason: null, reasonCode: null, question: null, runIds: ['00000000-0000-7000-8000-000000000233'],
     startedAt: '2026-10-14T08:02:06Z', endedAt: null,
   }
   const workspace = makeTaskWorkspace({
@@ -112,7 +114,7 @@ export function makeForkTaskDetail(projectId: string, projectName = 'test-projec
         { nodeRunId: forkServerNodeId, stepId: 'server', stepTitle: 'Server', agentId: forkServerAgentId, branch: 'server' },
         { nodeRunId: forkWebNodeId, stepId: 'web', stepTitle: 'Web', agentId: forkWebAgentId, branch: 'web' },
       ],
-      reason: null, createdAt: taskTime, updatedAt: '2026-10-14T08:02:06Z', endedAt: null,
+      reason: null, reasonCode: null, createdAt: taskTime, updatedAt: '2026-10-14T08:02:06Z', endedAt: null,
       link: `/p/${encodeURIComponent(projectName)}/tasks/${taskId}`, version: 4,
       branch: workspace.git!.branch, workspaceMode: 'git',
     },
@@ -140,4 +142,35 @@ export function makeForkTaskDetail(projectId: string, projectName = 'test-projec
     nodes: [planNode, serverNode, webNode],
     artifacts: [],
   }
+}
+
+// A GET /tasks handler over a set of tasks that filters, counts, orders and pages them as the server does, and records
+// each query it receives in seen. source may be a function, to change the tasks between reads.
+export function taskListHandler(source: Schemas['TaskSummary'][] | (() => Schemas['TaskSummary'][]), seen?: URLSearchParams[]) {
+  return http.get(apiUrl('/tasks'), ({ request }) => {
+    const params = new URL(request.url).searchParams
+    seen?.push(params)
+    const all = typeof source === 'function' ? source() : source
+    const projectId = params.get('projectId')
+    const agentId = params.get('agentId')
+    const q = (params.get('q') ?? '').trim().toLowerCase()
+    const number = /^#?(\d+)$/.exec(q)?.[1]
+    const statuses = params.getAll('status')
+    const matched = all.filter(
+      (task) =>
+        (!projectId || task.projectId === projectId) &&
+        (!agentId || task.currentAgentId === agentId || task.currentNodes.some((node) => node.agentId === agentId)) &&
+        (!q || task.title.toLowerCase().includes(q) || (task.branch ?? '').toLowerCase().includes(q) || (number !== undefined && task.number === Number(number))),
+    )
+    const counts: Schemas['TaskStatusCounts'] = { preparing: 0, running: 0, waiting: 0, blocked: 0, completed: 0, cancelled: 0 }
+    for (const task of matched) counts[task.status]++
+    const listed = statuses.length ? matched.filter((task) => statuses.includes(task.status)) : matched
+    const sort = params.get('sort') ?? 'updated'
+    const direction = params.get('order') === 'asc' ? 1 : -1
+    const key = (task: Schemas['TaskSummary']) => (sort === 'created' ? task.createdAt : sort === 'number' ? String(task.number).padStart(9, '0') : task.updatedAt)
+    listed.sort((a, b) => direction * (key(a).localeCompare(key(b)) || a.id.localeCompare(b.id)))
+    const page = Number(params.get('page') ?? 1)
+    const pageSize = Number(params.get('pageSize') ?? 50)
+    return HttpResponse.json({ tasks: listed.slice((page - 1) * pageSize, page * pageSize), page, pageSize, total: listed.length, counts })
+  })
 }
