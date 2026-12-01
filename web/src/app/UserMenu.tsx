@@ -37,7 +37,7 @@ const menuItemClass = (active: boolean) =>
 // Bottom-left account row and upward-opening menu (replaces ScopeSwitcher + Settings gear).
 // Shows the signed-in Loop Now account by name, else by email (masked on the row, which stays on screen; in full in the
 // opened menu), else as "Loop Now account" (never its id); when not signed in, this computer's name and "Not signed in",
-// paired with the live connection dot. Names and emails are shown isolated (<bdi>), as they may run right to left. Opens Settings, Phones and other devices, Appearance, Platform management
+// paired with the live connection dot. Names and emails are shown isolated (<bdi>), as they may run right to left. Opens Settings, Remote access, Appearance, Platform management
 // (Plugin market, Skills library, Stats, External identities), and a connection + server version footer.
 export function UserMenu({ onNavigate }: { onNavigate?: () => void }) {
   const navigate = useNavigate()

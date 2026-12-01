@@ -128,7 +128,7 @@ Tell the person these next steps; do them only if asked:
   installed and signed in by the person in their own terminal first.
 - **Agents on the bundled Pi** need a model account: add one in the project (API key or supported sign-in).
 - **First Agent:** create a project, add an Agent, pick who runs it (Pi or a CLI), give it a folder, and send a message.
-- **Phone access (optional):** **Settings › Phones and other devices** — sign in to a Loop Now account, turn on access,
+- **Phone access (optional):** **Settings › Remote access** — sign in to a Loop Now account, turn on access,
   and scan the pairing QR code with the phone.
 - **Import existing conversations (optional):** Claude Code and Codex conversations can be imported from the console.
 

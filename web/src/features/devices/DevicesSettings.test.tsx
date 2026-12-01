@@ -53,7 +53,7 @@ const offTunnel: Schemas['Tunnel'] = {
   cloudflared: null,
 }
 
-describe('Phones and other devices settings', () => {
+describe('Remote access settings', () => {
   it('shows this computer default name, renames it, surfaces validation errors, and resets back to the default', async () => {
     let computer: Schemas['Computer'] = {
       name: 'Office MacBook Pro',
@@ -557,7 +557,7 @@ describe('Phones and other devices settings', () => {
     focusManager.setFocused(false)
     focusManager.setFocused(true)
     try {
-      expect(await within(tunnelSection).findByText(/signed out by the relay/i)).toBeInTheDocument()
+      expect(await within(tunnelSection).findByText(/no longer signed in to Loop Now/i)).toBeInTheDocument()
       expect(within(tunnelSection).getByRole('switch', { name: 'Allow access from phones' })).toBeEnabled()
       expect(within(tunnelSection).getByRole('button', { name: 'Release address' })).toBeDisabled()
       expect(within(tunnelSection).getByText('Sign in above to release this address.')).toBeInTheDocument()
@@ -566,7 +566,7 @@ describe('Phones and other devices settings', () => {
     }
   })
 
-  it('toggles the local remote door, validates and saves a custom port, and shows failed listener errors', async () => {
+  it('toggles the port for other devices, validates and saves a custom port, and shows failed listener errors', async () => {
     let state: Schemas['RemoteAccess'] = { enabled: false, port: null, state: 'off', url: null, error: null }
     const puts: Schemas['RemoteAccessSettings'][] = []
     server.use(
@@ -590,8 +590,8 @@ describe('Phones and other devices settings', () => {
     const user = userEvent.setup()
     renderRoutes(routes, '/settings/devices')
 
-    const remoteSection = await screen.findByRole('region', { name: 'Local remote door' })
-    const toggle = await within(remoteSection).findByRole('switch', { name: 'Enable local remote door' })
+    const remoteSection = await screen.findByRole('region', { name: 'Port for other devices' })
+    const toggle = await within(remoteSection).findByRole('switch', { name: 'Open this port' })
     expect(toggle).toHaveAttribute('aria-checked', 'false')
     expect(screen.getByRole('button', { name: 'Add device' })).toBeDisabled()
 

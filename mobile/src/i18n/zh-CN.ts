@@ -58,7 +58,7 @@ export const zhCN: Messages = {
     emptyTitle: '还没有电脑',
     emptyIntro: '在电脑上完成以下几步，就可以在这里点开控制台：',
     emptyStep1: '1. 在电脑上安装并打开 Loop Now。',
-    emptyStep2: '2. 打开「设置 › 手机和其它设备」，用同一个 Loop Now 账号登录。',
+    emptyStep2: '2. 打开「设置 › 远程访问」，用同一个 Loop Now 账号登录。',
     emptyStep3: '3. 打开「允许从手机访问」。',
     refreshButton: '刷新',
     loading: '正在加载你的电脑…',

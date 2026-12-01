@@ -162,13 +162,13 @@ approved it.
 
 ### 3. From anywhere, on your phone
 
-Turn on **Global settings › Phones and other devices › Access from phones**, sign in to a Loop Now account, and your computer gets a
+Turn on **Global settings › Remote access › Access from phones**, sign in to a Loop Now account, and your computer gets a
 public address `https://<id>.loop-now.app` through a Cloudflare Tunnel. Scan the pairing QR code with your phone and you're in:
 chat, approve requests, follow tasks — live.
 
 - Only paired devices get in; each can be removed at once, and one unused for 30 days must pair again.
-- The console and your conversations go phone → Cloudflare → your computer. The relay at `relay.loop-now.app` only hands
-  out the tunnel and address; it never sees console traffic or device sessions.
+- The console and your conversations go phone → Cloudflare → your computer. The relay at `relay.loop-now.app` handles
+  the account, the tunnel and the address; it never sees console traffic or device sessions.
 - Your computer must keep Loop Now running. On this computer itself, the console needs no sign-in.
 
 <p align="center"><img src="docs/readme/phone.png" width="100%" alt="Pair a phone with a QR code, then approve an Agent's request from the phone"></p>
@@ -281,7 +281,7 @@ flowchart LR
 
 Loop Now is an early-stage personal edition: one person, one computer.
 
-- On this computer the console needs no sign-in; keep it on loopback. Other devices come in only through the remote door, as
+- On this computer the console needs no sign-in; keep it on loopback. Other devices come in only through Remote access, as
   paired devices.
 - Agents run local commands as your operating-system user. A task folder is not a security sandbox; choose permission modes
   and plugins you trust.
