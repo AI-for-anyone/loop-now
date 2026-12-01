@@ -1589,7 +1589,10 @@ export interface paths {
          *     The one exception is a video or audio file (a `video/*` or `audio/*` content type), served without the
          *     `Content-Security-Policy` header: the browser shows it in its own player, which runs nothing from the file, and a
          *     sandboxed player would ask for the file again with `Origin: null` and never play. `nosniff` and `no-referrer`
-         *     stay, and errors keep the sandbox whatever the file's extension.
+         *     stay, and errors keep the sandbox whatever the file's extension. Such a file is validated by a strong `ETag` only,
+         *     without `Last-Modified`: a browser that cached it sandboxed under an older version revalidates with a date, which
+         *     never matches (`If-Modified-Since` is ignored, a date `If-Range` serves the whole file), so it gets the file again
+         *     with the current headers instead of keeping the cached sandbox.
          */
         get: operations["getAgentFolderRawFile"];
         put?: never;
@@ -3764,7 +3767,10 @@ export interface paths {
          *     The one exception is a video or audio file (a `video/*` or `audio/*` content type), served without the
          *     `Content-Security-Policy` header: the browser shows it in its own player, which runs nothing from the file, and a
          *     sandboxed player would ask for the file again with `Origin: null` and never play. `nosniff` and `no-referrer`
-         *     stay, and errors keep the sandbox whatever the file's extension.
+         *     stay, and errors keep the sandbox whatever the file's extension. Such a file is validated by a strong `ETag` only,
+         *     without `Last-Modified`: a browser that cached it sandboxed under an older version revalidates with a date, which
+         *     never matches (`If-Modified-Since` is ignored, a date `If-Range` serves the whole file), so it gets the file again
+         *     with the current headers instead of keeping the cached sandbox.
          *
          *     Read only. 404 when the file or the folder does not exist, for example after the task ended and its folder was
          *     reclaimed.
