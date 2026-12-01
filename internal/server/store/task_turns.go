@@ -192,7 +192,7 @@ func (s *Store) ClaimTaskTurn(ctx context.Context, taskID, runtimeID uuid.UUID) 
 			node.Status = "running"
 		}
 		m.Record.View.Task.Status = "running"
-		m.Record.View.Task.Reason = nil
+		m.Record.View.Task.ClearReason()
 		turn, found = t, true
 		m.Changed()
 		if e = m.Emit("node.updated", map[string]any{"node": node}); e != nil {

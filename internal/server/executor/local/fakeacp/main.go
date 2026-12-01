@@ -4,7 +4,8 @@
 // under $FAKEACP_HOME/sessions once they have had a prompt. Loading an unknown session fails like Grok ("Path not
 // found.") or, for agy, succeeds empty, as the real ones do. FAKEACP_LOAD_SILENT=1 replays a session's history but
 // never answers session/load (as Grok sometimes does). $FAKEACP_HOME/.logged-out makes models report logged out and
-// prompts fail with auth_required. FAKEACP_ARGS_FILE gets one line per start (JSON: arguments and environment).
+// prompts fail with auth_required. $FAKEACP_HOME/.agy-models replaces the lines (id, tab, name) agy models lists.
+// FAKEACP_ARGS_FILE gets one line per start (JSON: arguments and environment).
 // With FAKEACP_NATIVE_HOME every new session also leaves the records the real CLI keeps under its HOME, even with no
 // prompt: agy .gemini/antigravity-cli/conversations/<id>.db (with -wal) and brain/<id>/, Grok
 // .grok/sessions/<escaped cwd>/<id>/; Grok also appends each prompt to .grok/sessions/<escaped cwd>/prompt_history.jsonl.
@@ -131,7 +132,11 @@ func main() {
 				fmt.Fprintln(os.Stderr, "Error: not logged in")
 				os.Exit(1)
 			}
-			fmt.Println("Fetching available models...\nfake-high\tFake (High)\nfake-low\tFake (Low)")
+			list := "fake-high\tFake (High)\nfake-low\tFake (Low)\n"
+			if b, err := os.ReadFile(filepath.Join(home(), ".agy-models")); err == nil {
+				list = string(b)
+			}
+			fmt.Print("Fetching available models...\n" + list)
 			return
 		}
 		if loggedOut() {

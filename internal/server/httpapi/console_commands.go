@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"errors"
 	"mime"
 	"net/http"
 	"strconv"
@@ -12,6 +13,7 @@ import (
 	"loop-now/internal/server/apitypes"
 	"loop-now/internal/server/apperr"
 	"loop-now/internal/server/conversation"
+	"loop-now/internal/server/modelcatalog"
 )
 
 func platformResult(command string) apitypes.ConsoleCommandResult {
@@ -48,6 +50,9 @@ func (s *Server) platformConsoleCommand(r *http.Request, agentID uuid.UUID, text
 			return out, true, err
 		}
 		thinking, err := s.Models.ResolveThinking(agent.ModelProvider, agent.ModelID, agent.ThinkingLevel)
+		if notListed := (*modelcatalog.NotListedError)(nil); errors.As(err, &notListed) {
+			return out, true, apperr.Conflict(apperr.CodeConsoleCommandFailed, notListed.Error())
+		}
 		if err != nil {
 			return out, true, err
 		}

@@ -603,6 +603,128 @@
   }
 }
 
+/* Mermaid diagrams in replies (MermaidBlock, and MermaidEnlarged over the window): a raised card whose header names the kind of
+   diagram, with the drawing on a faint dot grid. Mono keeps its neutral tokens; plate prints the card on paper with an ink border,
+   a hard ink shadow and a yellow tag. */
+@layer components {
+  .mermaid-card {
+    min-width: 0;
+    overflow: hidden;
+    border: 1px solid var(--hairline-strong);
+    border-radius: var(--skin-radius-card);
+    background-color: var(--paper-raised);
+    color: var(--ink);
+  }
+  .mermaid-card-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    padding: 6px 8px 6px 12px;
+    border-bottom: 1px solid var(--hairline);
+    background-color: var(--surface-subtle);
+    font-size: 12px;
+    line-height: 1.5;
+  }
+  .mermaid-card-tag {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid var(--hairline);
+    border-radius: var(--skin-radius-stamp);
+    background-color: var(--surface-control);
+    padding: 0 8px;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 20px;
+    color: var(--ink-700);
+  }
+  .mermaid-card-meta {
+    font-family: var(--skin-font-mono);
+    font-size: 12px;
+    color: var(--ink-500);
+  }
+  .mermaid-card-button {
+    display: inline-flex;
+    min-height: 26px;
+    cursor: pointer;
+    align-items: center;
+    gap: 5px;
+    border: 1px solid var(--hairline);
+    border-radius: 6px;
+    background-color: transparent;
+    padding: 2px 9px;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.4;
+    color: var(--ink-700);
+    transition: background-color 120ms ease, color 120ms ease;
+  }
+  .mermaid-card-button:hover {
+    background-color: var(--surface-hover);
+    color: var(--ink);
+  }
+  .mermaid-card-button:focus-visible {
+    box-shadow: var(--focus-ring);
+  }
+  .mermaid-card-canvas {
+    background-color: var(--paper-raised);
+    background-image: radial-gradient(color-mix(in srgb, var(--ink) 11%, transparent) 1px, transparent 1.2px);
+    background-size: 14px 14px;
+  }
+  .mermaid-card-status {
+    padding: 8px 14px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--ink-500);
+  }
+  /* The drawing: its wrapper sets the size (MermaidBlock never lets it grow past its natural width), the reply column's text settings
+     stop here, and it is the containing block for anything a diagram's styles would place fixed on the page. */
+  .mermaid-drawing {
+    contain: paint;
+    letter-spacing: normal;
+    word-spacing: normal;
+    overflow-wrap: normal;
+    word-break: normal;
+    text-transform: none;
+  }
+  .mermaid-drawing > svg {
+    display: block;
+    width: 100% !important;
+    height: auto !important;
+    max-width: none !important;
+  }
+  .mermaid-card.mermaid-enlarged {
+    box-shadow: var(--dialog-shadow);
+  }
+  :root[data-skin="plate"] .mermaid-card {
+    border: 1.5px solid var(--ink);
+    border-radius: 10px;
+    box-shadow: 3px 3px 0 var(--ink);
+  }
+  :root[data-skin="plate"] .mermaid-card.mermaid-enlarged {
+    border-radius: 14px;
+    box-shadow: var(--print-dialog);
+  }
+  :root[data-skin="plate"] .mermaid-card-head {
+    padding: 7px 10px 7px 12px;
+    border-bottom: 1.5px solid var(--ink);
+    background-color: var(--paper);
+  }
+  :root[data-skin="plate"] .mermaid-card-tag {
+    border: 1.5px solid var(--ink);
+    border-radius: 999px;
+    background-color: var(--riso-yellow);
+    padding: 0 9px;
+    font-weight: 800;
+    line-height: 18px;
+    letter-spacing: 0.04em;
+    color: var(--ink);
+  }
+  :root[data-skin="plate"] .mermaid-card-canvas {
+    background-image: radial-gradient(rgb(24 38 94 / 0.13) 1px, transparent 1.2px);
+  }
+}
+
 .hljs-emphasis {
   font-style: italic;
 }

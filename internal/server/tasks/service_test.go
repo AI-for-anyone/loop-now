@@ -180,6 +180,7 @@ func TestLoopCountsOnlySuccessfulTraversal(t *testing.T) {
 	if r.View.Task.Status != "blocked" || r.EdgeCounts[edge] != 1 || r.Current().Output == nil {
 		t.Fatal("loop cap did not block with saved result")
 	}
+	wantReason(t, r, taskmodel.ReasonExitNotAllowed)
 }
 func TestCancelTerminalAndLateSettlement(t *testing.T) {
 	s, id, p := fixture(t, false)
@@ -214,6 +215,7 @@ func TestRestartBlocksSubmittedNodeWithoutReplay(t *testing.T) {
 	if r.View.Task.Status != "blocked" || r.Current().Output == nil {
 		t.Fatal("restart lost submission or replayed")
 	}
+	wantReason(t, r, taskmodel.ReasonServerRestarted)
 	var n int
 	if e := s.Store.Pool.QueryRow(context.Background(), `SELECT count(*) FROM task_turns WHERE task_id=$1 AND status='interrupted'`, id).Scan(&n); e != nil || n != 1 {
 		t.Fatal(e, n)
@@ -223,7 +225,7 @@ func TestOpenQuestionRequiresPersistentClose(t *testing.T) {
 	s, id, _ := fixture(t, false)
 	ctx := context.Background()
 	_, e := s.Store.MutateTask(ctx, id, nil, func(m *store.TaskMutation) (any, error) {
-		block(m.Record, m.Record.Current(), "wait")
+		block(m.Record, m.Record.Current(), "", "wait")
 		m.Record.Current().Question = &taskmodel.Question{ID: uuid.New(), Status: "open", CanAnswer: true}
 		return nil, nil
 	})
@@ -366,7 +368,7 @@ func TestQuestionOneOpenWaitingAndLateAnswerDoesNotWakeNewAttempt(t *testing.T) 
 	if r.Current().Question.Status != "open" {
 		t.Fatal("ordinary message answered question")
 	}
-	if e := s.blockTask(ctx, id, uuid.Nil, "retry requested"); e != nil {
+	if e := s.blockTask(ctx, id, uuid.Nil, taskmodel.ReasonRunFailed, "retry requested"); e != nil {
 		t.Fatal(e)
 	}
 	closed := 0
@@ -401,7 +403,7 @@ func TestManagerHandoffAndStaleRetry(t *testing.T) {
 	if _, e = s.Store.SetProjectManager(ctx, r.View.Task.ProjectID, a.ID); e != nil {
 		t.Fatal(e)
 	}
-	if e = s.blockTask(ctx, id, uuid.Nil, "blocked"); e != nil {
+	if e = s.blockTask(ctx, id, uuid.Nil, taskmodel.ReasonRunFailed, "blocked"); e != nil {
 		t.Fatal(e)
 	}
 	nodeID := r.Current().ID
@@ -600,6 +602,7 @@ func TestMissingRequiredInputBlocksBeforeDispatch(t *testing.T) {
 	if r.View.Task.Status != "blocked" || r.Current().Reason == nil {
 		t.Fatal("missing input not blocked")
 	}
+	wantReason(t, r, taskmodel.ReasonInputsUnresolved)
 	var count int
 	if e = s.Store.Pool.QueryRow(ctx, `SELECT count(*) FROM task_turns WHERE task_id=$1`, id).Scan(&count); e != nil || count != 0 {
 		t.Fatal("missing input dispatched a turn", e, count)
@@ -610,7 +613,7 @@ func TestRetryPreservesQuestionAnsweredDuringClose(t *testing.T) {
 	s, id, _ := fixture(t, false)
 	ctx := context.Background()
 	_, e := s.Store.MutateTask(ctx, id, nil, func(m *store.TaskMutation) (any, error) {
-		block(m.Record, m.Record.Current(), "blocked")
+		block(m.Record, m.Record.Current(), "", "blocked")
 		m.Record.Current().Question = &taskmodel.Question{ID: uuid.New(), ThreadID: uuid.New(), MessageID: uuid.New(), Status: "open"}
 		return nil, nil
 	})

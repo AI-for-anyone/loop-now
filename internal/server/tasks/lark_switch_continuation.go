@@ -31,7 +31,7 @@ func newTaskLarkContinuation(record *taskmodel.Record, action, run uuid.UUID, re
 	next.ID = uuid.Must(uuid.NewV7())
 	next.Attempt++
 	next.Status = "queued"
-	next.Output, next.EdgeID, next.Reason, next.Question = nil, nil, nil, nil
+	next.Output, next.EdgeID, next.Reason, next.ReasonCode, next.Question = nil, nil, nil, nil, nil
 	next.Sleep, next.SleepRevision = nil, 0
 	next.StartedAt, next.EndedAt = nil, nil
 	next.RunIDs = []uuid.UUID{run}

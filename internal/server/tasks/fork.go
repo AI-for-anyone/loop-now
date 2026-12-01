@@ -191,7 +191,7 @@ func (s *Service) prepareBranch(ctx context.Context, id uuid.UUID, branch string
 		if r.View.Workspace.Mode == taskmodel.WorkspaceModeCopy {
 			what = "Could not copy the task's folder for the branch: "
 		}
-		return s.blockTask(ctx, id, n.ID, what+err.Error())
+		return s.blockTask(ctx, id, n.ID, taskmodel.ReasonWorkspaceFailed, what+err.Error())
 	}
 	_, err = s.Store.MutateTask(ctx, id, nil, func(m *store.TaskMutation) (any, error) {
 		f := m.Record.Fork
@@ -255,7 +255,7 @@ func (s *Service) join(ctx context.Context, id uuid.UUID) error {
 		m.Record.Fork = nil
 		m.Record.SetCurrent(*node)
 		m.Record.View.Task.Status = "running"
-		m.Record.View.Task.Reason = nil
+		m.Record.View.Task.ClearReason()
 		return nil, s.prepareNode(ctx, m, node, "", out.report)
 	})
 	return err

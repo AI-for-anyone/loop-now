@@ -26,7 +26,7 @@ func TestTaskNodeSessionLostContract(t *testing.T) {
 		node := func(extra map[string]any) map[string]any {
 			n := map[string]any{"id": uuid.NewString(), "taskId": uuid.NewString(), "stepId": "work", "visit": 1, "attempt": 1,
 				"agentId": uuid.NewString(), "agentName": "Worker", "runtimeId": uuid.NewString(), "status": "blocked", "inputs": map[string]any{},
-				"inputVersions": []any{}, "output": nil, "edgeId": nil, "reason": reason, "question": nil, "runIds": []any{},
+				"inputVersions": []any{}, "output": nil, "edgeId": nil, "reason": reason, "reasonCode": "session_lost", "question": nil, "runIds": []any{},
 				"startedAt": nil, "endedAt": nil, "branch": nil, "sleep": nil, "sleepRevision": 0, "sessionLost": true, "newSession": false}
 			for k, v := range extra {
 				if v == nil && (k == "sessionLost" || k == "newSession") {
@@ -38,7 +38,7 @@ func TestTaskNodeSessionLostContract(t *testing.T) {
 			return n
 		}
 		check(node(nil), true)
-		check(node(map[string]any{"sessionLost": false, "newSession": true, "status": "running", "reason": nil}), true)
+		check(node(map[string]any{"sessionLost": false, "newSession": true, "status": "running", "reason": nil, "reasonCode": nil}), true)
 		check(node(map[string]any{"sessionLost": nil}), false)
 		check(node(map[string]any{"newSession": nil}), false)
 		check(node(map[string]any{"sessionLost": "yes"}), false)

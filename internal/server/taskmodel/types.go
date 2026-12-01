@@ -11,9 +11,9 @@ import (
 	"loop-now/internal/server/workflow"
 )
 
-// Summary is the task object (TaskSummary in api/openapi.yaml). Number is the task's number within the project (shown
-// as #12 in the console): it starts at 1, is assigned by the storage layer on creation, and never changes or gets
-// reused.
+// Summary is the task object (TaskSummary in api/openapi.yaml). Number is the task's number (shown as #12 in the
+// console): the storage layer assigns it on creation from one counter for the whole instance, and it never changes or
+// gets reused. Tasks created before that counter (migration 23) keep the number their project's own counter gave them.
 type Summary struct {
 	ID               uuid.UUID  `json:"id"`
 	ProjectID        uuid.UUID  `json:"projectId"`
@@ -29,16 +29,45 @@ type Summary struct {
 	// with a node inside a fork. The Current* fields above name the current node when there is exactly one.
 	CurrentNodes []CurrentNode `json:"currentNodes"`
 	Reason       *string       `json:"reason"`
-	CreatedAt    time.Time     `json:"createdAt"`
-	UpdatedAt    time.Time     `json:"updatedAt"`
-	EndedAt      *time.Time    `json:"endedAt"`
-	Link         string        `json:"link"`
-	Version      int64         `json:"version"`
+	// ReasonCode names what happened when the platform wrote Reason (one of ReasonCodes); nil when there is no reason
+	// or it is an Agent's own words.
+	ReasonCode *string    `json:"reasonCode"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	UpdatedAt  time.Time  `json:"updatedAt"`
+	EndedAt    *time.Time `json:"endedAt"`
+	Link       string     `json:"link"`
+	Version    int64      `json:"version"`
 	// Branch is the branch of the task's workspace; nil for a task without one.
 	Branch *string `json:"branch"`
 	// WorkspaceMode is the mode of the task's workspace (Workspace.Mode); nil for a task without one.
 	WorkspaceMode *string `json:"workspaceMode"`
 }
+
+// Reason codes (TaskReasonCode in api/openapi.yaml) name what happened when the platform wrote a task's or a node's
+// reason, so the console can say it in the reader's language. The reason keeps the platform's English text, with the
+// details for codes whose text carries some. An Agent's own words (loopctl task fail) have no code.
+const (
+	ReasonServerRestarted              = "server_restarted"
+	ReasonStoppedByPerson              = "stopped_by_person"
+	ReasonSessionLost                  = "session_lost"
+	ReasonRunFailed                    = "run_failed"
+	ReasonTurnEndedWithoutResult       = "turn_ended_without_result"
+	ReasonResumedTurnWithoutSubmission = "resumed_turn_without_submission"
+	ReasonExitNotAllowed               = "exit_not_allowed"
+	ReasonVisitLimitReached            = "visit_limit_reached"
+	ReasonInputsUnresolved             = "inputs_unresolved"
+	ReasonPreparationFailed            = "preparation_failed"
+	ReasonWorkspaceFailed              = "workspace_failed"
+	ReasonPluginBlocked                = "plugin_blocked"
+)
+
+// ReasonCodes are every reason code, in the contract's order.
+var ReasonCodes = []string{ReasonServerRestarted, ReasonStoppedByPerson, ReasonSessionLost, ReasonRunFailed,
+	ReasonTurnEndedWithoutResult, ReasonResumedTurnWithoutSubmission, ReasonExitNotAllowed, ReasonVisitLimitReached,
+	ReasonInputsUnresolved, ReasonPreparationFailed, ReasonWorkspaceFailed, ReasonPluginBlocked}
+
+// ClearReason removes the task's reason and its code.
+func (t *Summary) ClearReason() { t.Reason, t.ReasonCode = nil, nil }
 
 // MarshalJSON writes currentNodes as a list, empty when there is no current node.
 func (t Summary) MarshalJSON() ([]byte, error) {
@@ -86,10 +115,13 @@ type NodeRun struct {
 	Output        map[string]any          `json:"output"`
 	EdgeID        *string                 `json:"edgeId"`
 	Reason        *string                 `json:"reason"`
-	Question      *Question               `json:"question"`
-	RunIDs        []uuid.UUID             `json:"runIds"`
-	StartedAt     *time.Time              `json:"startedAt"`
-	EndedAt       *time.Time              `json:"endedAt"`
+	// ReasonCode names what happened when the platform wrote Reason (one of ReasonCodes); nil when there is no reason
+	// or it is the Agent's own words.
+	ReasonCode *string     `json:"reasonCode"`
+	Question   *Question   `json:"question"`
+	RunIDs     []uuid.UUID `json:"runIds"`
+	StartedAt  *time.Time  `json:"startedAt"`
+	EndedAt    *time.Time  `json:"endedAt"`
 	// SessionLost is set when the node blocked because its step's CLI session was lost; a retry then starts the step
 	// in a new session.
 	SessionLost bool `json:"sessionLost"`
@@ -490,33 +522,36 @@ func (r *Record) syncCurrent() {
 }
 
 // SettleForkStatus sets the status of a task inside a fork from its current nodes, each a branch: running while any
-// branch has work to do (or none has a node yet), else waiting while any waits, else blocked with the reason of the
-// first blocked node. Outside a fork, and for a task that is preparing or has ended, it changes nothing.
+// branch has work to do (or none has a node yet), else waiting while any waits, else blocked with the reason (and its
+// code) of the first blocked node. Outside a fork, and for a task that is preparing or has ended, it changes nothing.
 func (r *Record) SettleForkStatus() {
 	if r.Fork == nil || r.Ended() || r.View.Task.Status == "preparing" {
 		return
 	}
 	run, wait := len(r.Active()) == 0, false
-	var reason *string
+	var blocked *NodeRun
 	for _, n := range r.Active() {
 		switch n.Status {
 		case "waiting":
 			wait = true
 		case "blocked":
-			if reason == nil {
-				reason = n.Reason
+			if blocked == nil {
+				blocked = n
 			}
 		default:
 			run = true
 		}
 	}
+	t := &r.View.Task
 	switch {
 	case run:
-		r.View.Task.Status, r.View.Task.Reason = "running", nil
+		t.Status = "running"
+		t.ClearReason()
 	case wait:
-		r.View.Task.Status, r.View.Task.Reason = "waiting", nil
+		t.Status = "waiting"
+		t.ClearReason()
 	default:
-		r.View.Task.Status, r.View.Task.Reason = "blocked", reason
+		t.Status, t.Reason, t.ReasonCode = "blocked", blocked.Reason, blocked.ReasonCode
 	}
 }
 
@@ -549,6 +584,71 @@ type MessagePage struct {
 type Page struct {
 	Tasks      []Summary `json:"tasks"`
 	NextCursor *string   `json:"nextCursor"`
+}
+
+// Sort orders of listTasks (GET /tasks in api/openapi.yaml).
+const (
+	SortUpdated = "updated"
+	SortCreated = "created"
+	SortNumber  = "number"
+)
+
+// ListQuery is what listTasks asks for (GET /tasks in api/openapi.yaml): every filter that is set must hold.
+type ListQuery struct {
+	// ProjectID keeps the tasks of one project; nil lists every project that is not deleted.
+	ProjectID *uuid.UUID
+	// Statuses keeps the tasks in one of them; empty keeps every status.
+	Statuses []string
+	// AgentID keeps the tasks with a current node of this Agent.
+	AgentID *uuid.UUID
+	// Search keeps the tasks whose title or branch contains it (ignoring ASCII case), or whose number it is (12 or #12).
+	Search string
+	// Sort is SortUpdated, SortCreated or SortNumber; Ascending turns the order around (newest or largest first by
+	// default). Equal numbers (older tasks of different projects) follow by creation time.
+	Sort      string
+	Ascending bool
+	// Page is numbered from 1, with PageSize tasks each.
+	Page, PageSize int
+}
+
+// ListPage is one numbered page of listTasks (TaskListPage in api/openapi.yaml).
+type ListPage struct {
+	Tasks    []Summary `json:"tasks"`
+	Page     int       `json:"page"`
+	PageSize int       `json:"pageSize"`
+	// Total counts the tasks that match every filter.
+	Total int64 `json:"total"`
+	// Counts counts them by status over every filter except the statuses.
+	Counts StatusCounts `json:"counts"`
+}
+
+// StatusCounts are tasks by status (TaskStatusCounts in api/openapi.yaml).
+type StatusCounts struct {
+	Preparing int64 `json:"preparing"`
+	Running   int64 `json:"running"`
+	Waiting   int64 `json:"waiting"`
+	Blocked   int64 `json:"blocked"`
+	Completed int64 `json:"completed"`
+	Cancelled int64 `json:"cancelled"`
+}
+
+// Of is the count of one status; 0 for a status it does not know.
+func (c StatusCounts) Of(status string) int64 {
+	switch status {
+	case "preparing":
+		return c.Preparing
+	case "running":
+		return c.Running
+	case "waiting":
+		return c.Waiting
+	case "blocked":
+		return c.Blocked
+	case "completed":
+		return c.Completed
+	case "cancelled":
+		return c.Cancelled
+	}
+	return 0
 }
 
 // Counts are the counts of the project's unfinished tasks by status (TaskCounts in api/openapi.yaml).

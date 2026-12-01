@@ -2,8 +2,8 @@ import type { components } from '@/api/schema.gen'
 import { formatDayClock, formatBytes, formatMonthDayClock } from './format'
 
 type S = components['schemas']
-// The failures of a runtime's CLI (runtime_*), worded with the runtime's name.
-type RuntimeErrorCode = Extract<S['RunErrorCode'], `runtime_${string}`>
+// The failures of a runtime's CLI (runtime_*) and of its model list (model_not_listed), worded with the runtime's name.
+type RuntimeErrorCode = Extract<S['RunErrorCode'], `runtime_${string}` | 'model_not_listed'>
 // A runtime's (Latin) name set off by spaces inside a Chinese sentence; "运行时" without spaces when the runtime isn't known. At the start
 // of a sentence there is no space before the name.
 const spaced = (name: string | null, inside = true) => (name ? `${inside ? ' ' : ''}${name} ` : '运行时')
@@ -81,6 +81,8 @@ export const chat = {
     runtime_start_failed: (name: string | null) => `${spaced(name, false)}没能启动`,
     runtime_exited: (name: string | null) => `${spaced(name, false)}进程在这一轮中意外退出`,
     runtime_error: (name: string | null) => `${spaced(name, false)}报告这一轮出错`,
+    // The runtime's CLI has not listed the Agent's model (or its thinking level) lately; the server's message names the model.
+    model_not_listed: (name: string | null) => `${spaced(name, false)}现在的模型清单里没有这个模型：稍后重试，或换一个模型`,
   } satisfies Record<RuntimeErrorCode, (name: string | null) => string>,
   tool: {
     started: '进行中',
@@ -189,7 +191,33 @@ export const chat = {
     reconnecting: '连接中断，正在重连…',
   },
   copyCode: '复制代码',
-  mermaid: { diagram: 'Mermaid 图表', streaming: '图表尚在生成，等待代码块完成', rendering: '正在绘制图表…', failed: '图表未能绘制，已保留源码' },
+  mermaid: {
+    kinds: {
+      flowchart: '流程图',
+      sequence: '时序图',
+      class: '类图',
+      state: '状态图',
+      er: '关系图',
+      gantt: '甘特图',
+      pie: '饼图',
+      mindmap: '思维导图',
+      timeline: '时间线',
+      other: '图表',
+    },
+    counts: (boxes: number, lines: number) => `${boxes} 个框 · ${lines} 条线`,
+    showSource: '看源码',
+    showDiagram: '看图',
+    copy: '复制',
+    enlarge: '放大',
+    zoomIn: '放大',
+    zoomOut: '缩小',
+    zoomLevel: '缩放比例',
+    fit: '适应窗口',
+    zoomHint: '滚轮或双指缩放，拖动移动',
+    streaming: '图表尚在生成，等待代码块完成',
+    rendering: '正在绘制图表…',
+    failed: '图表未能绘制，已保留源码',
+  },
   footnoteLabel: '脚注',
   footnoteBackLabel: (reference: number, rereference: number) =>
     rereference > 1 ? `返回引用 ${reference}-${rereference}` : `返回引用 ${reference}`,

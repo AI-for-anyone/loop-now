@@ -40,6 +40,7 @@ describe('the Chinese copy table', () => {
   })
 
   it('durations and counts use Chinese units', () => {
+    expect(t.chat.mermaid.counts(8, 9)).toBe('8 个框 · 9 条线')
     expect(t.sleep.slept(30_000)).toBe('睡了 30 秒')
     expect(t.sleep.slept(5 * 60_000)).toBe('睡了 5 分钟')
     expect(t.sleep.slept(90 * 60_000)).toBe('睡了 1 小时 30 分')

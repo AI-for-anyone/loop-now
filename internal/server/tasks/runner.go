@@ -51,7 +51,7 @@ func (s *Service) Start(ctx context.Context) error {
 			m.Changed()
 			// Every current node whose turn the restart ended is blocked: the one node, or each branch of a fork.
 			for _, id := range interrupted {
-				block(m.Record, m.Record.ActiveNode(id), "The node was running when the server restarted. Retry the current node or cancel the task.")
+				block(m.Record, m.Record.ActiveNode(id), taskmodel.ReasonServerRestarted, "The node was running when the server restarted. Retry the current node or cancel the task.")
 			}
 			for _, source := range sources {
 				if e = s.Store.RecordTaskConsoleEligibilityTx(ctx, m, source); e != nil {
@@ -247,7 +247,7 @@ func (s *Service) drive(ctx context.Context, id uuid.UUID, poke <-chan struct{})
 					if ctx.Err() != nil {
 						return ctx.Err()
 					}
-					return s.blockTask(ctx, id, uuid.Nil, "Could not prepare the task fork or its directories.")
+					return s.blockTask(ctx, id, uuid.Nil, taskmodel.ReasonPreparationFailed, "Could not prepare the task fork or its directories.")
 				}
 			}
 			created, e := s.prepareWorkspace(ctx, r)
@@ -259,7 +259,7 @@ func (s *Service) drive(ctx context.Context, id uuid.UUID, poke <-chan struct{})
 				if w := r.View.Workspace; w != nil && w.Mode == taskmodel.WorkspaceModeCopy {
 					what = "Could not copy the task's folder: "
 				}
-				return s.blockTask(ctx, id, uuid.Nil, what+e.Error())
+				return s.blockTask(ctx, id, uuid.Nil, taskmodel.ReasonWorkspaceFailed, what+e.Error())
 			}
 			_, e = s.Store.MutateTask(ctx, id, nil, func(m *store.TaskMutation) (any, error) {
 				if m.Record.Ended() || m.Record.View.Task.Status != "preparing" {
@@ -304,7 +304,7 @@ func (s *Service) runTurn(ctx context.Context, id, project uuid.UUID, n *taskmod
 			if reason == "" {
 				reason = "No reason given."
 			}
-			return false, s.blockTask(ctx, id, n.ID, "Plugin "+o.Plugin+" blocked the node from starting: "+reason)
+			return false, s.blockTask(ctx, id, n.ID, taskmodel.ReasonPluginBlocked, "Plugin "+o.Plugin+" blocked the node from starting: "+reason)
 		}
 	}
 	turn, found, e := s.Store.ClaimTaskTurn(ctx, id, n.RuntimeID)
@@ -361,9 +361,9 @@ func (s *Service) runTurn(ctx context.Context, id, project uuid.UUID, n *taskmod
 	return true, nil
 }
 
-// blockTask blocks the current node node (the one current node when uuid.Nil) with the reason, and the task with it
-// (inside a fork only that branch stops).
-func (s *Service) blockTask(ctx context.Context, id, node uuid.UUID, reason string) error {
+// blockTask blocks the current node node (the one current node when uuid.Nil) with the platform's reason and its code,
+// and the task with it (inside a fork only that branch stops).
+func (s *Service) blockTask(ctx context.Context, id, node uuid.UUID, code, reason string) error {
 	_, err := s.Store.MutateTask(ctx, id, nil, func(m *store.TaskMutation) (any, error) {
 		if m.Record.Ended() {
 			m.Unchanged()
@@ -373,7 +373,7 @@ func (s *Service) blockTask(ctx context.Context, id, node uuid.UUID, reason stri
 		if node != uuid.Nil {
 			n = m.Record.ActiveNode(node)
 		}
-		block(m.Record, n, reason)
+		block(m.Record, n, code, reason)
 		if e := s.queueNotice(ctx, m, n, "blocked"); e != nil {
 			return nil, e
 		}
@@ -391,8 +391,8 @@ func (s *Service) settleTx(ctx context.Context, m *store.TaskMutation, t store.T
 		m.Unchanged()
 		return nil, nil
 	}
-	blocked := func(reason string) (any, error) {
-		block(m.Record, n, reason)
+	blocked := func(code, reason string) (any, error) {
+		block(m.Record, n, code, reason)
 		if e := s.queueNotice(ctx, m, n, "blocked"); e != nil {
 			return nil, e
 		}
@@ -430,14 +430,14 @@ func (s *Service) settleTx(ctx context.Context, m *store.TaskMutation, t store.T
 		}
 		switch {
 		case stopped:
-			block(m.Record, n, "Stopped by a person.")
+			block(m.Record, n, taskmodel.ReasonStoppedByPerson, "Stopped by a person.")
 		case result.ErrorCode == executor.ErrSessionMissing:
 			// The runtime found the instance's session gone and marked it missing; only a retry, which starts the step
 			// in a new session, gets the step going again.
-			block(m.Record, n, sessionLostReason)
+			block(m.Record, n, taskmodel.ReasonSessionLost, sessionLostReason)
 			n.SessionLost = true
 		default:
-			block(m.Record, n, "The node run ended abnormally. Any submitted result is kept, but the task does not advance.")
+			block(m.Record, n, taskmodel.ReasonRunFailed, "The node run ended abnormally. Any submitted result is kept, but the task does not advance.")
 		}
 		var executed bool
 		if e := m.Tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM lifecycle_events WHERE task_turn_id=$1 AND type=$2)`, t.ID, store.EventRunRunning).Scan(&executed); e != nil {
@@ -459,7 +459,7 @@ func (s *Service) settleTx(ctx context.Context, m *store.TaskMutation, t store.T
 			return nil, e
 		}
 		if !valid {
-			return blocked("The resumed turn has no valid submission of its own. The existing output is kept, but the node does not advance.")
+			return blocked(taskmodel.ReasonResumedTurnWithoutSubmission, "The resumed turn has no valid submission of its own. The existing output is kept, but the node does not advance.")
 		}
 	}
 	if n.Output == nil {
@@ -479,12 +479,12 @@ func (s *Service) settleTx(ctx context.Context, m *store.TaskMutation, t store.T
 			m.Record.View.Task.Status = "waiting"
 			return nil, m.Emit("node.updated", map[string]any{"node": n})
 		}
-		return blocked("The node's turn ended without submitting a result or leaving an open question.")
+		return blocked(taskmodel.ReasonTurnEndedWithoutResult, "The node's turn ended without submitting a result or leaving an open question.")
 	}
 	def := m.Record.View.Workflow
 	exit, e := def.SelectExit(n.StepID, n.EdgeID, m.Record.EdgeCounts)
 	if e != nil {
-		return blocked(e.Error())
+		return blocked(taskmodel.ReasonExitNotAllowed, e.Error())
 	}
 	edge := exit.Edge
 	// A branch's edge into its join: the branch has arrived, and the join waits for the others.
@@ -499,7 +499,7 @@ func (s *Service) settleTx(ctx context.Context, m *store.TaskMutation, t store.T
 		added = 1
 	}
 	if added > 0 && len(m.Record.View.Nodes)+added > s.Options.MaxVisits {
-		return blocked("The task reached its limit of node visits.")
+		return blocked(taskmodel.ReasonVisitLimitReached, "The task reached its limit of node visits.")
 	}
 	if e = s.Store.InterruptTaskTurns(ctx, m, n.ID); e != nil {
 		return nil, e

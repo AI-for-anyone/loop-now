@@ -12,6 +12,7 @@ import (
 
 	"loop-now/internal/server/agentconfig"
 	"loop-now/internal/server/executor"
+	"loop-now/internal/server/modelcatalog"
 )
 
 // procBackground holds the background tasks of one runtime process: work its CLI started during a reply that outlives
@@ -312,7 +313,8 @@ func (e *Executor) RestartOnNextMessage(ctx context.Context, agentID uuid.UUID) 
 		return false, nil
 	}
 	snap, err := e.src.ExecutionSnapshot(ctx, agentID)
-	if unavailable := (*agentconfig.ModelUnavailableError)(nil); errors.Is(err, agentconfig.ErrCredentialUnavailable) || errors.As(err, &unavailable) {
+	unavailable, notListed := (*agentconfig.ModelUnavailableError)(nil), (*modelcatalog.NotListedError)(nil)
+	if errors.Is(err, agentconfig.ErrCredentialUnavailable) || errors.As(err, &unavailable) || errors.As(err, &notListed) {
 		return false, nil // the next message fails before it reaches the process
 	}
 	if err != nil {

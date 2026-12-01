@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
@@ -113,7 +114,7 @@ func TestBaselineShape(t *testing.T) {
 	}
 	var seqs string
 	if err := d.QueryRow(ctx, `SELECT group_concat(name || '=' || value, ',') FROM (SELECT * FROM sequences ORDER BY name)`).Scan(&seqs); err != nil ||
-		seqs != "conversation_messages.seq=0,runs.queue_seq=0,task_turns.queue_seq=0" {
+		seqs != "conversation_messages.seq=0,runs.queue_seq=0,task_records.number=0,task_turns.queue_seq=0" {
 		t.Errorf("sequences: %q %v", seqs, err)
 	}
 	// Migrating again does nothing.
@@ -130,7 +131,7 @@ func TestBaselineShape(t *testing.T) {
 }
 
 // latestVersion is the version of the last migration; update it when adding a migration.
-const latestVersion = 22
+const latestVersion = 24
 
 // TestMigrateToBaseline: when importing an old database, first migrate only to the baseline (without the tables added
 // after the baseline), then to the latest.
@@ -569,7 +570,7 @@ func TestTaskNumberMigration(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := schema.Migrate(ctx, d, log); err != nil {
+	if err := schema.MigrateTo(ctx, d, log, 11); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1056,5 +1057,217 @@ func TestChromeAccessMigration(t *testing.T) {
 	}
 	if _, err := d.Exec(ctx, `UPDATE agents SET chrome_access = 2 WHERE id = $1`, agent.ID); err == nil {
 		t.Fatal("chrome_access is 0 or 1")
+	}
+}
+
+// TestTaskNumberCounterMigration: migration 23 replaces the per-project counters with one counter for the instance
+// (sequences 'task_records.number'), set to the highest number any project ever gave: the counters remember deleted
+// tasks, and deleted projects count too. Existing numbers do not change. Rolling back gives every project a counter at
+// the instance's, so no project gives a number again.
+func TestTaskNumberCounterMigration(t *testing.T) {
+	cases := []struct {
+		name    string
+		live    int64 // the counter of the project whose tasks 3..live were deleted
+		deleted int64 // the counter of a deleted project
+		want    int64
+	}{
+		{"a project with deleted tasks is highest", 9, 6, 9},
+		{"a deleted project is highest", 4, 12, 12},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ctx := context.Background()
+			log := slog.New(slog.DiscardHandler)
+			d, err := db.Open(ctx, db.Options{Dir: t.TempDir(), Logger: log})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { d.Close() })
+			if err := schema.MigrateTo(ctx, d, log, 22); err != nil {
+				t.Fatal(err)
+			}
+			st := store.New(d)
+			defaults, err := st.EnsureDefaults(ctx, "o", "p")
+			if err != nil {
+				t.Fatal(err)
+			}
+			project := func(name string) uuid.UUID {
+				t.Helper()
+				p, err := st.CreateProject(ctx, defaults.Organization.ID, name)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return p.ID
+			}
+			trimmed, gone, empty := project("Trimmed"), project("Gone"), project("No tasks")
+			// Version 22 data is written directly in SQL: the default project has tasks 1..3, the trimmed project keeps
+			// tasks 1 and 2 of the c.live it gave, and the deleted project keeps task 1 of the c.deleted it gave.
+			numbers := map[uuid.UUID]int64{}
+			for _, task := range []struct {
+				project uuid.UUID
+				number  int64
+			}{{defaults.Project.ID, 1}, {defaults.Project.ID, 2}, {defaults.Project.ID, 3}, {trimmed, 1}, {trimmed, 2}, {gone, 1}} {
+				id := uuid.New()
+				doc := fmt.Sprintf(`{"view":{"task":{"id":%q,"number":%d,"status":"running","version":1}}}`, id, task.number)
+				if _, err := d.Exec(ctx, `INSERT INTO task_records(id,project_id,status,document,version) VALUES($1,$2,'running',$3,1)`, id, task.project, doc); err != nil {
+					t.Fatal(err)
+				}
+				numbers[id] = task.number
+			}
+			for _, q := range []struct {
+				sql  string
+				args []any
+			}{
+				{`UPDATE projects SET last_task_number=3 WHERE id=$1`, []any{defaults.Project.ID}},
+				{`UPDATE projects SET last_task_number=$2 WHERE id=$1`, []any{trimmed, c.live}},
+				{`UPDATE projects SET last_task_number=$2, deleted_at=now() WHERE id=$1`, []any{gone, c.deleted}},
+			} {
+				if _, err := d.Exec(ctx, q.sql, q.args...); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			if err := schema.Migrate(ctx, d, log); err != nil {
+				t.Fatal(err)
+			}
+			var counter int64
+			if err := d.QueryRow(ctx, `SELECT value FROM sequences WHERE name='task_records.number'`).Scan(&counter); err != nil || counter != c.want {
+				t.Fatalf("instance counter = %d, want %d: %v", counter, c.want, err)
+			}
+			if _, err := d.Exec(ctx, `SELECT last_task_number FROM projects`); err == nil {
+				t.Error("the per-project counters should be gone")
+			}
+			for id, n := range numbers {
+				var number int64
+				if err := d.QueryRow(ctx, `SELECT number FROM task_records WHERE id=$1`, id).Scan(&number); err != nil || number != n {
+					t.Errorf("task %s number = %d, want it unchanged at %d: %v", id, number, n, err)
+				}
+			}
+
+			if err := schema.MigrateDownTo(ctx, d, log, 22); err != nil {
+				t.Fatal(err)
+			}
+			for _, p := range []uuid.UUID{defaults.Project.ID, trimmed, gone, empty} {
+				var last int64
+				if err := d.QueryRow(ctx, `SELECT last_task_number FROM projects WHERE id=$1`, p).Scan(&last); err != nil || last != c.want {
+					t.Errorf("project %s last_task_number = %d after rolling back, want %d: %v", p, last, c.want, err)
+				}
+			}
+			var left int
+			if err := d.QueryRow(ctx, `SELECT count(*) FROM sequences WHERE name='task_records.number'`).Scan(&left); err != nil || left != 0 {
+				t.Errorf("the instance counter should be gone after rolling back: %d %v", left, err)
+			}
+		})
+	}
+}
+
+// v24 gives the reasons the platform wrote before reason codes the code their text tells (in English, or in the
+// Chinese the server wrote before), on the task and on each of its nodes; an Agent's own words, and texts that cannot be
+// told apart, stay without one, and nothing else in the document changes. Rolling back removes the codes.
+func TestTaskReasonCodeMigration(t *testing.T) {
+	ctx := context.Background()
+	log := slog.New(slog.DiscardHandler)
+	d, err := db.Open(ctx, db.Options{Dir: t.TempDir(), Logger: log})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	if err := schema.MigrateTo(ctx, d, log, 23); err != nil {
+		t.Fatal(err)
+	}
+	st := store.New(d)
+	defaults, err := st.EnsureDefaults(ctx, "o", "p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// check-english: zh (the Chinese reasons the server wrote before 2026-11-16 are matched as stored)
+	reasons := []struct{ text, code string }{
+		{"The node's turn ended without submitting a result or leaving an open question.", "turn_ended_without_result"},
+		{"节点轮次结束但未提交结果，也没有等待中的问题", "turn_ended_without_result"}, // check-english: zh (old stored text)
+		{"The resumed turn has no valid submission of its own. The existing output is kept, but the node does not advance.", "resumed_turn_without_submission"},
+		{"The task reached its limit of node visits.", "visit_limit_reached"},
+		{"任务节点访问次数达到上限", "visit_limit_reached"}, // check-english: zh (old stored text)
+		{"The node was running when the server restarted. Retry the current node or cancel the task.", "server_restarted"},
+		{"Stopped by a person.", "stopped_by_person"},
+		{"已被人停止", "stopped_by_person"}, // check-english: zh (old stored text)
+		{"This step's CLI session was lost: its session file, or the CLI's own record of the session, no longer exists. Retry starts the step in a new session.", "session_lost"},
+		{"The node run ended abnormally. Any submitted result is kept, but the task does not advance.", "run_failed"},
+		{"edgeId: This edge has reached its maxTraversals limit.", "exit_not_allowed"},
+		{"Could not prepare the task fork or its directories.", "preparation_failed"},
+		{"Could not create the task's worktree: fatal: a branch named 'task/x' already exists", "workspace_failed"},
+		{"Could not copy the task's folder for the branch: disk full", "workspace_failed"},
+		{"Plugin gate blocked the node from starting: needs human approval", "plugin_blocked"},
+		{"插件 gate 阻止节点开始：没有说明原因", "plugin_blocked"}, // check-english: zh (old stored text)
+		{"The deploy key is missing; a person has to add it.", ""},
+		{"Stopped by a person. Then I gave up.", ""},
+	}
+	ids := make([]uuid.UUID, len(reasons))
+	for i, r := range reasons {
+		ids[i] = uuid.New()
+		reason, _ := json.Marshal(r.text)
+		doc := fmt.Sprintf(`{"view":{"task":{"id":%q,"number":%d,"status":"blocked","version":1,"reason":%s},"nodes":[`+
+			`{"id":"a","status":"completed","reason":null},{"id":"b","status":"blocked","reason":%s,"output":{"x":1}},{"id":"c","status":"queued"}]}}`,
+			ids[i], i+1, reason, reason)
+		if _, err := d.Exec(ctx, `INSERT INTO task_records(id,project_id,status,document,version) VALUES($1,$2,'blocked',$3,1)`, ids[i], defaults.Project.ID, doc); err != nil {
+			t.Fatal(err)
+		}
+	}
+	plain := uuid.New()
+	plainDoc := fmt.Sprintf(`{"view":{"task":{"id":%q,"number":99,"status":"running","version":1,"reason":null},"nodes":[{"id":"a","status":"running"}]}}`, plain)
+	if _, err := d.Exec(ctx, `INSERT INTO task_records(id,project_id,status,document,version) VALUES($1,$2,'running',$3,1)`, plain, defaults.Project.ID, plainDoc); err != nil {
+		t.Fatal(err)
+	}
+	if err := schema.Migrate(ctx, d, log); err != nil {
+		t.Fatal(err)
+	}
+	for i, r := range reasons {
+		var raw string
+		if err := d.QueryRow(ctx, `SELECT document FROM task_records WHERE id=$1`, ids[i]).Scan(&raw); err != nil {
+			t.Fatal(err)
+		}
+		var doc struct {
+			View struct {
+				Task  map[string]any   `json:"task"`
+				Nodes []map[string]any `json:"nodes"`
+			} `json:"view"`
+		}
+		if err := json.Unmarshal([]byte(raw), &doc); err != nil {
+			t.Fatal(err)
+		}
+		want := any(r.code)
+		if r.code == "" {
+			want = nil
+		}
+		if got := doc.View.Task["reasonCode"]; got != want || doc.View.Task["reason"] != r.text {
+			t.Errorf("%q: task code %v, want %v (reason %v)", r.text, got, want, doc.View.Task["reason"])
+		}
+		if len(doc.View.Nodes) != 3 || doc.View.Nodes[0]["id"] != "a" || doc.View.Nodes[1]["id"] != "b" || doc.View.Nodes[2]["id"] != "c" {
+			t.Fatalf("%q: the nodes keep their order: %s", r.text, raw)
+		}
+		if got := doc.View.Nodes[1]["reasonCode"]; got != want || doc.View.Nodes[1]["reason"] != r.text || doc.View.Nodes[1]["output"].(map[string]any)["x"] != float64(1) {
+			t.Errorf("%q: node code %v, want %v: %s", r.text, got, want, raw)
+		}
+		for _, n := range []map[string]any{doc.View.Nodes[0], doc.View.Nodes[2]} {
+			if _, ok := n["reasonCode"]; ok {
+				t.Errorf("%q: a node without a platform reason gets no code: %s", r.text, raw)
+			}
+		}
+	}
+	var after string
+	if err := d.QueryRow(ctx, `SELECT document FROM task_records WHERE id=$1`, plain).Scan(&after); err != nil || after != plainDoc {
+		t.Errorf("a task without a reason is unchanged: %s %v", after, err)
+	}
+
+	if err := schema.MigrateDownTo(ctx, d, log, 23); err != nil {
+		t.Fatal(err)
+	}
+	var coded int
+	if err := d.QueryRow(ctx, `SELECT count(*) FROM task_records t WHERE json_type(t.document,'$.view.task.reasonCode') IS NOT NULL
+		OR EXISTS(SELECT 1 FROM json_each(t.document,'$.view.nodes') n WHERE json_type(n.value,'$.reasonCode') IS NOT NULL)`).Scan(&coded); err != nil || coded != 0 {
+		t.Errorf("rolling back leaves %d documents with codes: %v", coded, err)
+	}
+	var reason string
+	if err := d.QueryRow(ctx, `SELECT document->'$.view.nodes[1]'->>'reason' FROM task_records WHERE id=$1`, ids[0]).Scan(&reason); err != nil || reason != reasons[0].text {
+		t.Errorf("rolling back keeps the reasons: %q %v", reason, err)
 	}
 }
