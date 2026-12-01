@@ -130,7 +130,7 @@ func TestBaselineShape(t *testing.T) {
 }
 
 // latestVersion is the version of the last migration; update it when adding a migration.
-const latestVersion = 22
+const latestVersion = 23
 
 // TestMigrateToBaseline: when importing an old database, first migrate only to the baseline (without the tables added
 // after the baseline), then to the latest.
@@ -1056,5 +1056,39 @@ func TestChromeAccessMigration(t *testing.T) {
 	}
 	if _, err := d.Exec(ctx, `UPDATE agents SET chrome_access = 2 WHERE id = $1`, agent.ID); err == nil {
 		t.Fatal("chrome_access is 0 or 1")
+	}
+}
+
+// TestRestartVersionMigration: migration 23 adds the Agent's restart version, equal to its config version for every
+// Agent from before (each of their changes needed a restart then).
+func TestRestartVersionMigration(t *testing.T) {
+	ctx := context.Background()
+	log := slog.New(slog.DiscardHandler)
+	d, err := db.Open(ctx, db.Options{Dir: t.TempDir(), Logger: log})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	if err := schema.MigrateTo(ctx, d, log, 22); err != nil {
+		t.Fatal(err)
+	}
+	st := store.New(d)
+	defaults, err := st.EnsureDefaults(ctx, "o", "p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent, err := oldAgent(ctx, d, defaults.Project.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Exec(ctx, `UPDATE agents SET config_version = 7 WHERE id = $1`, agent.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := schema.Migrate(ctx, d, log); err != nil {
+		t.Fatal(err)
+	}
+	var restart int64
+	if err := d.QueryRow(ctx, `SELECT restart_version FROM agents WHERE id = $1`, agent.ID).Scan(&restart); err != nil || restart != 7 {
+		t.Fatalf("an Agent from before restarts at its config version: %d %v", restart, err)
 	}
 }
