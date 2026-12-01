@@ -23,7 +23,7 @@ hero:
       text: English
       link: /
     - theme: alt
-      text: v0.3.8
+      text: v0.3.9
       link: https://github.com/AI-for-anyone/loop-now/releases
 
 features:

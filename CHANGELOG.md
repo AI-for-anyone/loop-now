@@ -4,6 +4,138 @@
 
 User-facing changes in each version. The release pipeline takes the matching version's section as the GitHub Release notes (see `scripts/release/notes.sh`), followed by the Chinese section from CHANGELOG.zh-CN.md. A change does not edit this file: its notes are in its pull request description (see `.github/pull_request_template.md`), and `scripts/release/collect-pr-notes.sh` writes them into the version's section when a release is cut.
 
+## v0.3.9
+
+Pi is no longer bundled: install it yourself like the other CLIs (Pi 1.5.1 or newer on your login shell's PATH; Settings shows the install and login commands). Loop Now no longer keeps model keys or model accounts: the stored ones are removed on upgrade, while CLI credentials are kept. Claude Code Agents can work in your own Chrome (off by default), changing an Agent's model or thinking level no longer restarts its CLI, a model a CLI briefly leaves out of its list no longer fails the run, and the "/" menu lists each CLI's own commands and Skills. Task numbers come from one counter for the whole computer, and the task lists can be filtered, sorted and paged. The console gets a sidebar tree of every project with project home pages, an account menu that shows your name, **Remote access** (formerly Phones and other devices), Platform stamps for notices in the chat, long messages folded to their first lines, diagrams on a paper card, and videos and audio that play from file links. A first Android app in `mobile/` signs in with email, Google or GitHub, opens your computers, and gets phone notifications when an Agent needs you. Six database migrations (00021–00026; 00026 removes the stored model accounts).
+
+### Pi is installed separately, like the other CLIs (#176)
+
+- Loop Now no longer ships Pi. It looks for `pi` on your login shell's PATH (Pi 1.5.1 or newer), and Settings shows whether it is installed, its version, and the install and login commands (`curl -fsSL https://pi.dev/install.sh | sh`, `pi auth login <provider>`).
+- Pi runs with its own login, models and settings in `~/.pi`, and its model list comes from Pi itself. "Use local config" now applies to Pi too.
+- Loop Now no longer keeps model keys or accounts: the model account section, project model logins and the models.json page are gone. On upgrade the stored ones are removed (the server logs how many); CLI credentials are kept. Existing Pi Agents keep their conversations with the installed Pi.
+
+### Changing the model keeps the CLI running (#175)
+
+- Changing an Agent's model, thinking level or speed tier no longer restarts its CLI: the next message runs on the new choice right away, in the same process, and background commands keep running. The message box no longer warns that the next message restarts the CLI for such a change.
+- Claude Code, Codex, Antigravity and Pi switch in place; Grok does too, but this was not tried with a logged-in Grok. Going to a level with no thinking ("off") on Codex or Grok, and changing Pi's speed tier, still restart the CLI, as does any other setting.
+
+### Long messages you send fold to their first lines (#174)
+
+- A message of yours longer than 12 lines shows its first 8 lines with a fade and a "Show more (N lines)" button, in Agent chats, task step chats and the console Inbox; "Show less" folds it again and keeps your place.
+- The browser's find still reaches the folded text and opens the message on a match, and copying a selection that spans a folded message copies all of it.
+- A message you opened stays open while the page is open.
+
+### The "/" menu lists each CLI's own commands and Skills (#173)
+
+- The "/" menu has three groups: Loop Now commands, the commands of the Agent's CLI (Claude Code, Codex, Antigravity, Grok, Pi), and its Skills. Each row shows what the command takes, where it comes from (built-in, project, personal, plugin, MCP, Loop Now) and its description. The lists are read from the CLI and kept, so the menu works when no CLI is running.
+- A picked or typed CLI command or Skill goes to the CLI exactly as written, and the CLI runs it. Codex Skills are written `$name`. Commands that only make sense in the CLI's own screen, or that would change what Loop Now sets for the Agent, are left out.
+- `/compact` now also works on Claude Code (with token counts), and on Antigravity and Grok when they offer it.
+
+### A model a CLI briefly leaves out of its list no longer fails the run (#171)
+
+- When Codex, Grok or Antigravity leaves a model out of its list for a while (Codex answering without its online list, Google not offering a model for a minute), Loop Now keeps the model in its place in the model lists, and an Agent set to it still runs with its saved model and thinking level.
+- When a model really isn't known, the run fails with a clear reason naming the CLI and the model ("Codex does not list gpt-6.2-astra right now; try again shortly or choose another model") instead of "Internal server error".
+
+### Task lists you can filter, sort and page through (#172)
+
+- Both Tasks pages now show exact counts on every status tab (no more "67+"), with a new Cancelled tab, and can be filtered by project, responsible Agent (with avatar marks) and a search over title, number (`12` or `#12`) and branch, sorted by update, creation or number either way, and paged 50 at a time; the choice lives in the URL, so refresh, back/forward and shared links keep it.
+- Reasons the platform writes when a step blocks or a task stops now read as a short sentence in your language (the full text stays in the tooltip or the details); notes written by an Agent show as written.
+- New console API `GET /tasks` lists tasks of every project or one with these filters, the total and counts by status; task and node objects carry `reasonCode`.
+
+### Task numbers are unique across projects (#170)
+
+- New tasks, in any project, take the next number of one counter for the whole computer, so the all-projects task list no longer shows the same #3 twice for new tasks.
+- The counter continues after the highest number any project ever gave (deleted tasks included); existing tasks keep their numbers, and numbers are still never reused.
+
+### Diagrams in replies are printed on a paper card (#169)
+
+- A Mermaid diagram in a reply sits in its own card named by its kind (Flowchart, Sequence diagram, …), with box and line counts for flowcharts, and buttons to show the source in place, copy it, or enlarge it over the window (zoom with buttons, keys, wheel or pinch; drag to move).
+- In the Plate skin the drawing is printed on paper: white boxes with ink borders and a hard shadow, yellow databases and notes, a dot grid behind; other kinds (sequence, state, class, ER, gantt, pie, mind map, timeline) use the same palette.
+- Labels no longer break in the middle of an English word, and diagrams are drawn at their real size at 14px, never blown up to fill the column.
+
+### Videos and audio opened from a file link play (#168)
+
+- Clicking a video or audio file in a reply (an `.mp4`, `.mp3`, `.m4a` and the like) opens it in a new tab that plays, instead of a player stuck at 0:00. This also works in a browser that opened the file before the update, without clearing its cache.
+- Web pages, SVG images and other files an Agent made still open sandboxed, so they cannot act as the console.
+
+### Claude Code Agents can use your Chrome (#167)
+
+- A new switch in an Agent's settings, "Can use Chrome" (next to "Use my own CLI configuration"), lets a Claude Code Agent work in your own Chrome through the Claude in Chrome extension, in a tab group of its own. It is off by default, and only Claude Code offers it.
+- The Agent uses the sites you are signed in to, so it can act as you there. It needs Chrome open and the Claude in Chrome extension signed in to the same claude.ai account as Claude Code. When the extension can't be reached, the Agent says so in its reply.
+- Each browser action is asked about like any other tool ("Chrome: open …", "Chrome: click on …"). In Full access, browser actions are allowed automatically too.
+
+### The count next to Tasks includes tasks waiting for a reply (#166)
+
+- The number next to Tasks in the sidebar now counts every task in progress (preparing, running and waiting for a reply), the same number as the project home page and the task pages. Blocked tasks stay out of it.
+- Hovering it says how many are running and how many are waiting for a reply, for example "4 tasks in progress (1 running, 3 waiting for a reply)".
+
+### Platform notices in the chat no longer look like the Agent's reply (#165)
+
+- When an Inbox message starts a turn, wakes a sleeping Agent early, or a sleep ends on time, the chat shows a small "Platform" stamp centered between two replies, with one plain sentence such as "Message from dev woke leader early" or "Time's up: leader is back on it", and the time. Task steps show the same stamps.
+- "View message" on the stamp opens the original message in the Agent's Inbox tab, already expanded.
+
+### "Phones and other devices" is now called Remote access (#164)
+
+- The account menu item, the settings tab and every place that points to the page now say **Remote access** (Settings › Remote access); the address of the page stays the same.
+- The page explains itself in plain words: "Local remote door" is now **Port for other devices** (switch: Open this port), and "the relay" is now **the Loop Now cloud service**.
+- The phone app, README and docs use the new name; links to the old docs heading still work.
+
+### The account menu shows your name instead of an account ID (#163)
+
+- The account row at the bottom left shows the name of your Loop Now account, or its email (partly hidden, such as `al***@example.com`) when the account has no name, or "Loop Now account" when the relay reports neither; it no longer shows an ID such as `c73ac00f…eb8d`. The opened menu shows the name with the full email under it.
+- Settings › Phones and other devices shows who this computer is signed in as, and fetches the latest name and email from the relay when you open it; the computer also fetches them at sign-in and when it starts.
+
+### Phone notifications (#162)
+
+- A computer signed in to a Loop Now account can notify the account's phones when an Agent needs your approval, asks you a question, a task finishes or gets stuck, or a reply that took over a minute ends. Turn it on or off in Global settings › Phones and other devices › "Notify my phones".
+- Only who needs you and where is sent (the Agent, project, one short line and the place to open), never conversation text, commands or file contents. Notifications go through Google's push service.
+- The Android app asks for notification permission after sign-in, lets you choose which kinds you receive (Settings › Push notifications), and opens the right place on the right computer when you tap a notification, pairing first if that phone has not opened the computer yet. Signing out stops notifications.
+
+### Chat: no stray scrollbar in the message box (#161)
+
+- The chat message box no longer shows a grey scrollbar while its text fits. It used to appear on Retina screens and with page zoom when macOS shows scroll bars always or when a mouse is connected.
+- A long draft past the box's maximum height scrolls with a thin scrollbar in the skin's colours, kept clear of the box's rounded corner.
+
+### Phone overview layout and unified mobile app header (#160)
+
+- On phones, the Overview page now displays each Agent as a stacked card instead of a cramped 4-column table, keeping full Agent and model names readable and preventing project tags, status pills, and process lines from overlapping; the page header, KPI dividers, usage bars, anomalies, and pending items also stack cleanly on narrow screens while leaving desktop unchanged.
+- Inside the Loop Now mobile app, the app bar and the console header now read as a single chrome block without duplicate controls: the app bar keeps back, computer switcher, and reload (moving app settings off the computer screen to the computers list and switcher sheet), while the embedded console hides its duplicate computer switcher and wordmark and keeps the navigation drawer button and console settings gear.
+
+### Settings: notice and one-click button when access from phones is off after sign-in (#157)
+
+- In **Global settings › Phones and other devices**, signing in to a Loop Now account while **Allow access from phones** is off now shows a clear notice inside the account block explaining that this computer cannot be opened from `loop-now.app` or your phone until the switch is turned on, with a one-click **Turn on access from phones** button.
+- The notice is highlighted right after sign-in completes on the page and stays visible on later visits while signed in with the switch off, without turning the switch on automatically.
+- The sign-out helper text now states that signing out also turns off **Allow access from phones** and that the switch must be turned back on after signing in again.
+
+### Sidebar tree, project home, and bottom-left account menu (#150)
+
+- The left sidebar now shows every project and its Agents in one collapsible tree (with Platform Agents in their own group) instead of switching between projects one at a time, and top-level Overview and Tasks aggregate across all projects.
+- Clicking a project's name opens its Project Home page (`/p/<name>`) with `Overview · Tasks · Folder · Settings` header tabs; clicking the chevron only expands or collapses the project, and hovering reveals quick `+` (New Agent) and `⋯` actions.
+- The bottom-left scope switcher and Settings gear are replaced by an account menu with Settings (`⌘,`), Phones and other devices, Appearance, Platform management (Plugin market, Skills library, Stats, External identities), and the connection/version line.
+
+### Mobile app: sign in with Google and GitHub (#149)
+
+- Added "Continue with Google" and "Continue with GitHub" buttons above the email sign-in form in the Loop Now mobile app, matching loop-now.app across light and dark themes in English and Chinese.
+- Uses Clerk's native browser-based OAuth flow (Chrome Custom Tabs on Android / system auth session on iOS) returning through `loopnow://sso-callback`, supporting both existing accounts and new sign-ups.
+- Browser cancellation returns quietly to the sign-in screen; Clerk or invalid callback errors show a readable message without crashing.
+
+### Android mobile app (M1): sign in, view your computers, and open their consoles (#148)
+
+- Added the cross-platform Expo / React Native mobile app skeleton in `mobile/` (built and verified for Android first, package `app.loopnow.mobile`), signing in with a Loop Now account via email verification code.
+- Lists the computers on your account with online/offline status, last-seen timestamps, pull-to-refresh, foreground refresh, and 30-second refresh while visible, plus setup instructions when no computers are connected yet.
+- Opens an online computer's console inside a sandboxed WebView, reuses the saved device-session cookie on subsequent launches without re-pairing (automatically re-pairing if the host responds 401), keeps one WebView per opened computer with a header switcher and Android Back support, opens external links in the system browser, and clears all local session state and WebView cookies on sign-out.
+
+### Average context per reply counts each model call (#147)
+
+- The stats page's "Avg context per reply" and the "Context per reply" card now divide by the model calls actually made instead of by usage records, so Claude Code and Grok replies that make many calls no longer show millions of tokens per call. Token totals and the cost estimate are unchanged.
+- Agents whose runtime does not say how many model calls a reply made (Antigravity), and usage recorded before this version, stay out of the average and show "Not reported".
+- The context of a call now counts cache writes as well as cache reads.
+
+### K/M/B token units on the Chinese Stats page (#146)
+
+- The Chinese Stats page now formats token counts with compact `K` / `M` / `B` units (matching the English UI, e.g. `4.4B`, `2.9B`, `1M`, `558K`) across KPI cards, charts, bar-top labels, tooltips, wake spend lists, context rows, model totals, and the Agent health table, replacing large six-digit `万` figures like `439,305 万`.
+- Chart and context unit labels now show plain `token` instead of `万`, and the context reopen hint uses `120K` so the page never mixes `万` with `K`/`M`/`B`.
+
 ## v0.3.8
 
 Sign in at `https://loop-now.app` with your Loop Now account and open any of your computers without pairing; computers now have names, and the console header switches between them. A computer that is already signed in needs nothing after updating; one that was never signed in signs in once under **Global settings › Phones and other devices**. Signing out turns **Allow access from phones** off, so turn it back on after signing in again. Plugins now run only on the platform side: plugin model providers, their logins and per-Agent plugin grants are removed. Approval cards show file changes as a readable diff, task steps on Claude Code, Codex and other local CLIs take messages, a step whose CLI session was lost can be retried in a new session, and a failing task cleanup no longer fills the log. The console gets a warmer Plate sidebar, comfortable text at 100% and a two-column model picker, and the README is rewritten with an install guide an AI agent can follow. One database migration (00020, plugins on the platform side only).
