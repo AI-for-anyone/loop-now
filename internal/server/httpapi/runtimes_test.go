@@ -5,30 +5,47 @@ import (
 	"fmt"
 	"testing"
 
+	"loop-now/internal/server/acpcli"
 	"loop-now/internal/server/claudecli"
-
 	"loop-now/internal/server/runtimes"
 	"loop-now/internal/testutil/fakeclaudebin"
+	"loop-now/internal/testutil/fakepibin"
 )
 
-// GET /runtimes is console only: the status of pi and claude-code is returned per the contract; refresh must be a boolean.
+// GET /runtimes is console only: each runtime's status is returned per the contract, Pi probed like the other CLIs
+// (found, version, login from its model list) and not found when it is not on the login shell's PATH; refresh must be
+// a boolean.
 func TestListRuntimes(t *testing.T) {
 	e := newEnv(t)
 	home := t.TempDir()
-	e.api.Runtimes = &runtimes.Checker{PiVersion: func() string { return "1.4.0" }, ClaudeBin: fakeclaudebin.Path(t), RealHome: func() (string, error) { return home, nil },
+	piEnv := func(_ context.Context, foundIn string) []string {
+		return []string{"HOME=" + home, "PATH=/usr/bin:/bin:" + foundIn}
+	}
+	pi := fakepibin.Path(t)
+	e.api.Runtimes = &runtimes.Checker{PiBin: pi, PiEnv: piEnv, PiLogin: func() string { return acpcli.LoggedIn },
+		ClaudeBin: fakeclaudebin.Path(t), RealHome: func() (string, error) { return home, nil },
 		HelperEnv: func(_ context.Context, home string) []string {
 			return claudecli.Env(claudecli.EnvOptions{Home: home, User: "tester", Path: []string{"/usr/bin", "/bin"}})
 		}}
 	got := decode[struct {
 		Runtimes []runtimes.Status `json:"runtimes"`
 	}](t, e.expect(200, "GET", "/runtimes?refresh=true", nil))
-	if len(got.Runtimes) != 5 || got.Runtimes[1].ID != "claude-code" || !got.Runtimes[1].Available || got.Runtimes[1].Login.State != "logged_in" ||
+	if len(got.Runtimes) != 5 || got.Runtimes[0].ID != "pi" || !got.Runtimes[0].Available || *got.Runtimes[0].Version != "1.4.0" || *got.Runtimes[0].BinaryPath != pi ||
+		got.Runtimes[0].Login == nil || got.Runtimes[0].Login.State != "logged_in" ||
+		got.Runtimes[1].ID != "claude-code" || !got.Runtimes[1].Available || got.Runtimes[1].Login.State != "logged_in" ||
 		got.Runtimes[2].ID != "codex" || got.Runtimes[2].Available || *got.Runtimes[2].UnavailableReason != "not_found" ||
 		got.Runtimes[3].ID != "grok" || got.Runtimes[3].Available || *got.Runtimes[3].UnavailableReason != "not_found" ||
 		got.Runtimes[4].ID != "antigravity" || got.Runtimes[4].Available || *got.Runtimes[4].UnavailableReason != "not_found" {
 		t.Fatalf("runtimes: %+v", got)
 	}
 	e.expect(422, "GET", "/runtimes?refresh=maybe", nil, "X-Contract-Invalid-Request", "1")
+	e.api.Runtimes = &runtimes.Checker{UserPath: func(context.Context) []string { return []string{t.TempDir()} }, PiEnv: piEnv}
+	got = decode[struct {
+		Runtimes []runtimes.Status `json:"runtimes"`
+	}](t, e.expect(200, "GET", "/runtimes?refresh=true", nil))
+	if p := got.Runtimes[0]; p.ID != "pi" || p.Available || p.UnavailableReason == nil || *p.UnavailableReason != "not_found" || p.Login != nil {
+		t.Fatalf("pi not on the login shell's PATH: %+v", p)
+	}
 }
 
 // GET /runtime-definitions is console only and returns the registry per the contract, the default runtime first,
@@ -42,6 +59,7 @@ func TestListRuntimeDefinitions(t *testing.T) {
 			Providers    []string       `json:"providers"`
 			IsDefault    bool           `json:"isDefault"`
 			Capabilities map[string]any `json:"capabilities"`
+			MinVersion   *string        `json:"minVersion"`
 		} `json:"runtimes"`
 	}](t, e.expect(200, "GET", "/runtime-definitions", nil))
 	if len(got.Runtimes) != 5 || got.Runtimes[0].ID != "pi" ||
@@ -52,8 +70,8 @@ func TestListRuntimeDefinitions(t *testing.T) {
 		len(got.Runtimes[1].Providers) != 1 || got.Runtimes[1].Providers[0] != "claude-code" {
 		t.Fatalf("runtime definitions: %+v", got)
 	}
-	if caps := got.Runtimes[1].Capabilities; caps["accounts"] != "local" || caps["realHome"] != true || caps["bundled"] != false || caps["stopEndsBackgroundTasks"] != false ||
-		caps["workingDirectory"] != true || caps["localConfig"] != true || caps["permissionAsksByOwnRules"] != false || caps["chrome"] != true || len(caps) != 10 {
+	if caps := got.Runtimes[1].Capabilities; caps["realHome"] != true || caps["stopEndsBackgroundTasks"] != false ||
+		caps["workingDirectory"] != true || caps["localConfig"] != true || caps["permissionAsksByOwnRules"] != false || caps["chrome"] != true || len(caps) != 8 {
 		t.Fatalf("claude-code capabilities: %v", caps)
 	}
 	if caps := got.Runtimes[2].Capabilities; caps["chrome"] != false {
@@ -65,8 +83,20 @@ func TestListRuntimeDefinitions(t *testing.T) {
 	if caps := got.Runtimes[4].Capabilities; caps["permissionAsksByOwnRules"] != true {
 		t.Fatalf("Antigravity asks by its own permission rules: %v", caps)
 	}
-	if caps := got.Runtimes[0].Capabilities; caps["workingDirectory"] != false || caps["localConfig"] != false || fmt.Sprint(caps["permissionModes"]) != "[full]" {
-		t.Fatalf("Pi works in its own folder with Full access only: %v", caps)
+	// Every runtime uses its own CLI's login: no capability says where the accounts are or that a runtime is bundled.
+	for _, rt := range got.Runtimes {
+		if _, ok := rt.Capabilities["accounts"]; ok {
+			t.Fatalf("%s: accounts is gone: %v", rt.ID, rt.Capabilities)
+		}
+		if _, ok := rt.Capabilities["bundled"]; ok {
+			t.Fatalf("%s: bundled is gone: %v", rt.ID, rt.Capabilities)
+		}
+	}
+	if caps := got.Runtimes[0].Capabilities; caps["workingDirectory"] != false || caps["localConfig"] != true || fmt.Sprint(caps["permissionModes"]) != "[full]" {
+		t.Fatalf("Pi works in its own folder with Full access only, and can load the person's own Pi configuration: %v", caps)
+	}
+	if got.Runtimes[0].MinVersion == nil || *got.Runtimes[0].MinVersion != "1.4.0" {
+		t.Fatalf("Pi needs at least 1.4.0: %v", got.Runtimes[0].MinVersion)
 	}
 }
 

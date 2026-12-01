@@ -33,3 +33,32 @@ func TestUnknownEndpointDetails(t *testing.T) {
 		t.Fatalf("a missing resource carries no details: %+v", missing.Error)
 	}
 }
+
+// Loop Now keeps no model accounts, keys or models.json settings: their endpoints are gone and answer like any other
+// path the server does not have, even for an Agent and a project that exist.
+func TestRemovedModelEndpoints(t *testing.T) {
+	e := newEnv(t)
+	agent := e.platformAgent("No model keys")
+	console := e.console()
+	// The paths are not in the contract any more, so they are requested with a client that does not validate.
+	console.client = http.DefaultClient
+	a, p, op := "/agents/"+agent.ID.String(), "/projects/"+e.dc.Project.ID.String(), uuid.NewString()
+	for _, c := range []struct{ method, path string }{
+		{"GET", "/model-settings"}, {"PUT", "/model-settings"},
+		{"PUT", a + "/model-credential"}, {"DELETE", a + "/model-credential"},
+		{"GET", a + "/model-auth"}, {"POST", a + "/model-auth/operations"},
+		{"GET", a + "/model-auth/operations/" + op}, {"POST", a + "/model-auth/operations/" + op + "/cancel"},
+		{"GET", p + "/model-auth/operations"}, {"POST", p + "/model-auth/operations"},
+		{"GET", p + "/model-auth/operations/" + op}, {"POST", p + "/model-auth/operations/" + op + "/cancel"},
+	} {
+		var input any
+		if c.method != "GET" && c.method != "DELETE" {
+			input = map[string]any{"provider": "anthropic", "key": "synthetic-key"}
+		}
+		body := decode[apitypes.ErrorBody](t, console.expect(404, c.method, c.path, input))
+		details, _ := body.Error.Details.(map[string]any)
+		if body.Error.Code != "not_found" || details["reason"] != apitypes.NotFoundUnknownEndpoint {
+			t.Fatalf("%s %s: %+v", c.method, c.path, body.Error)
+		}
+	}
+}

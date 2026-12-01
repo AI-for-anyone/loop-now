@@ -7,7 +7,7 @@ import (
 	"loop-now/internal/server/modelcatalog"
 )
 
-// The model catalog has claude-code backed by the local CLI (runtime claude-code, no account needed); an Agent's
+// The model catalog has claude-code backed by the local CLI (runtime claude-code, with its own login); an Agent's
 // runtime is derived from the provider and read-only: both project and platform Agents can pick claude-code directly,
 // the thinking level can only take effort values, and the Codex speed cannot be set; when a Pi Agent moves to
 // claude-code its runtime switches with it and the session is reset (epoch plus one).
@@ -26,7 +26,7 @@ func TestClaudeCodeRuntimeAPI(t *testing.T) {
 			anthropic = &list.Providers[i]
 		}
 	}
-	if cc == nil || cc.Source != "local_cli" || cc.Runtime != "claude-code" || cc.Name == nil || *cc.Name != "Claude Code" || len(cc.AuthMethods) != 0 || cc.ModelCount != 4 {
+	if cc == nil || cc.Runtime != "claude-code" || cc.Name == nil || *cc.Name != "Claude Code" || cc.ModelCount != 4 {
 		t.Fatalf("claude-code provider: %+v", cc)
 	}
 	if anthropic == nil || anthropic.Runtime != "pi" {

@@ -33,9 +33,9 @@ import (
 	"loop-now/internal/server/httpapi"
 	"loop-now/internal/server/inbox"
 	"loop-now/internal/server/localmode"
-	"loop-now/internal/server/modelauth"
 	"loop-now/internal/server/modelcatalog"
 	"loop-now/internal/server/plugins"
+	"loop-now/internal/server/projectaccounts"
 	"loop-now/internal/server/runrecord"
 	"loop-now/internal/server/store"
 	"loop-now/internal/server/webui"
@@ -195,17 +195,8 @@ func newEnv(t *testing.T) *env {
 	cfg := &agentconfig.Service{Store: st, Models: models, Templates: tmpls, Releaser: ex, OrgID: dc.Organization.ID,
 		Limits: agentconfig.Limits{MaxUploadFile: limits.MaxUploadFile, MaxSkillArchive: limits.MaxSkillArchive, MaxSkillEntries: limits.MaxSkillEntries,
 			MaxCredential: limits.MaxCredential, Text: content.TextRules{Extensions: limits.TextEdit.Extensions, MaxBytes: limits.TextEdit.MaxBytes}}, Logger: log}
-	coordinator := modelauth.NewCoordinator(st, nil, modelauth.CoordinatorOptions{}, log)
-	modelAuth := modelauth.NewService(st, nil, coordinator, models, modelauth.ServiceOptions{}, log)
-	projectCredentials := modelauth.NewProjectService(modelAuth, tmpls, limits.MaxCredential)
-	cfg.ModelAuth = modelAuth
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		if err := modelAuth.Close(ctx); err != nil {
-			t.Error(err)
-		}
-	})
+	projectCredentials := projectaccounts.New(st, tmpls, limits.MaxCredential, log)
+	cfg.Accounts = projectCredentials
 	conv := conversation.New(st, co, ex, conversation.Options{InstanceID: uuid.Must(uuid.NewV7()), MaxMessage: limits.MaxMessage,
 		AbortPollInterval: time.Second, ReconcileInterval: time.Second}, log)
 	cfg.AgentChanged, cfg.AgentRemoved = conv.EmitAgentStatus, conv.EmitAgentStatus
@@ -216,7 +207,7 @@ func newEnv(t *testing.T) *env {
 	api := &httpapi.Server{
 		O: httpapi.Options{AllowedHosts: []string{"localhost", "127.0.0.1", "::1"}, ConsoleOrigins: []string{"http://localhost:5173"},
 			SSEKeepalive: 500 * time.Millisecond, Limits: limits, Defaults: dc},
-		Config: cfg, ModelAuth: modelAuth, ProjectCredentials: projectCredentials, Conv: conv, Models: models, Templates: tmpls, Installer: clitemplate.NewInstaller(t.TempDir(), time.Minute, nil),
+		Config: cfg, ProjectCredentials: projectCredentials, Conv: conv, Models: models, Templates: tmpls, Installer: clitemplate.NewInstaller(t.TempDir(), time.Minute, nil),
 		Store: st, Coord: co, Records: &runrecord.Service{Store: st}, Log: log,
 		Inbox: &inbox.Service{St: st, Co: co, Conv: conv, Log: log, O: inbox.Options{MaxMessage: limits.MaxInboxMessage, PreviewChars: 200,
 			PageDefault: 20, PageMax: 100, DefaultOrgID: dc.Organization.ID}},
@@ -537,12 +528,10 @@ func TestAllEndpoints(t *testing.T) {
 		t.Fatalf("unexpected credential metadata: %+v", cred)
 	}
 	e.expect(422, "PUT", privatePath+"/clis/jq/credential", map[string]any{"fields": map[string]string{"x": "y"}})
-	e.expect(200, "PUT", privatePath+"/model-credential", map[string]any{"provider": "anthropic", "key": "sk"})
 	detail := decode[apitypes.Agent](t, e.expect(200, "GET", privatePath, nil))
-	if detail.ModelCredential == nil || len(detail.Clis) != 2 || strings.Contains(string(e.expect(200, "GET", privatePath, nil)), "ghp_x") {
+	if len(detail.Clis) != 2 || strings.Contains(string(e.expect(200, "GET", privatePath, nil)), "ghp_x") {
 		t.Fatalf("wrong detail or plaintext leaked: %+v", detail)
 	}
-	e.expect(204, "DELETE", privatePath+"/model-credential", nil)
 	e.expect(204, "DELETE", privatePath+"/clis/gh/credential", nil)
 	e.expect(204, "DELETE", a+"/clis/jq", nil)
 

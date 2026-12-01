@@ -14,7 +14,6 @@ import (
 
 	"loop-now/internal/server/apitypes"
 	"loop-now/internal/server/coord"
-	"loop-now/internal/server/modelcredential"
 	"loop-now/internal/server/store"
 	"loop-now/internal/server/taskmodel"
 	"loop-now/internal/server/tasks"
@@ -157,17 +156,23 @@ func TestTaskSnapshotKeepsOldCredentialsAfterConfigRemoval(t *testing.T) {
 	if _, err := e.api.Config.AddCLI(ctx, agent, "gh"); err != nil {
 		t.Fatal(err)
 	}
-	e.sharedCredential(t, "cli", "gh", "Task shared CLI", "fixture-cli-before")
-	modelAccount := e.sharedCredential(t, "model", "anthropic", "Task shared model", "fixture-model-before")
+	account := e.sharedCredential(t, "gh", "Task shared CLI", "fixture-cli-before")
 	frozen := decode[taskmodel.Detail](t, manager.expect(201, "POST", "/tasks", map[string]any{"actionId": uuid.New(), "title": "Frozen config", "request": map[string]any{}, "workflow": d.Workflow}))
 	if frozen.Task.Number != 2 {
 		t.Fatalf("the second task in the project should have number 2: %d", frozen.Task.Number)
 	}
+	e.expect(200, "PUT", "/projects/"+e.dc.Project.ID.String()+"/credential-accounts/"+account.ID.String()+"/credential", map[string]any{"expectedRevision": account.Revision, "credential": map[string]any{"type": "cli", "fields": map[string]string{"token": "fixture-cli-after"}}})
+	src := &tasks.Source{Normal: e.api.Config, Store: e.st, WorkRoot: t.TempDir(), MaxSessionBytes: 4096, PauseNormal: func(context.Context, uuid.UUID) (func(), error) { return func() {}, nil }, FreezeNormal: func(context.Context, uuid.UUID) error { return nil }}
+	normal, err := src.ExecutionSnapshot(ctx, agent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(normal.CLIs) != 1 || normal.CLIPayloads["gh"].Env["GH_TOKEN"] != "fixture-cli-after" {
+		t.Fatal("normal did not follow the new credential")
+	}
 	if err := e.api.Config.RemoveCLI(ctx, agent, "gh"); err != nil {
 		t.Fatal(err)
 	}
-	e.expect(200, "PUT", "/projects/"+e.dc.Project.ID.String()+"/credential-accounts/"+modelAccount.ID.String()+"/credential", map[string]any{"expectedRevision": modelAccount.Revision, "credential": map[string]any{"type": "api_key", "key": "fixture-model-after"}})
-	src := &tasks.Source{Normal: e.api.Config, Store: e.st, ModelAuth: e.api.Config.ModelAuth.Coordinator, WorkRoot: t.TempDir(), MaxSessionBytes: 4096, PauseNormal: func(context.Context, uuid.UUID) (func(), error) { return func() {}, nil }, FreezeNormal: func(context.Context, uuid.UUID) error { return nil }}
 	instances, err := e.st.TaskInstances(ctx, frozen.Task.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -179,14 +184,13 @@ func TestTaskSnapshotKeepsOldCredentialsAfterConfigRemoval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(snap.CLIs) != 1 || snap.CLIs[0] != "gh" || snap.CLIPayloads["gh"].Env["GH_TOKEN"] != "fixture-cli-before" || !credentialHasKey(t, snap.ModelCredential, "fixture-model-before") {
+	if len(snap.CLIs) != 1 || snap.CLIs[0] != "gh" || snap.CLIPayloads["gh"].Env["GH_TOKEN"] != "fixture-cli-before" {
 		t.Fatal("task credentials followed new config")
 	}
-	normal, err := src.ExecutionSnapshot(ctx, agent)
-	if err != nil {
+	if normal, err = src.ExecutionSnapshot(ctx, agent); err != nil {
 		t.Fatal(err)
 	}
-	if len(normal.CLIs) != 0 || !credentialHasKey(t, normal.ModelCredential, "fixture-model-after") {
+	if len(normal.CLIs) != 0 {
 		t.Fatal("normal did not follow new config")
 	}
 }
@@ -387,11 +391,4 @@ func TestTaskRequestIDSurvivesAsyncDispatch(t *testing.T) {
 			t.Fatal("async reply lost request correlation", kind, id, err)
 		}
 	}
-}
-
-func credentialHasKey(t *testing.T, c modelcredential.Credential, key string) bool {
-	t.Helper()
-	b, e := c.AuthFile("anthropic")
-	defer clear(b)
-	return e == nil && bytes.Contains(b, []byte(key))
 }

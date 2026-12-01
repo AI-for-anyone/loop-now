@@ -39,7 +39,7 @@ func cleanStartFixture(t *testing.T, step map[string]any) (*env, *tasks.Source, 
 		t.Fatal(err)
 	}
 	calls := &atomic.Int32{}
-	src := &tasks.Source{Normal: e.api.Config, Store: e.st, ModelAuth: e.api.Config.ModelAuth.Coordinator, WorkRoot: t.TempDir(), MaxSessionBytes: 4096,
+	src := &tasks.Source{Normal: e.api.Config, Store: e.st, WorkRoot: t.TempDir(), MaxSessionBytes: 4096,
 		PauseNormal:  func(context.Context, uuid.UUID) (func(), error) { calls.Add(1); return func() {}, nil },
 		FreezeNormal: func(context.Context, uuid.UUID) error { calls.Add(1); return nil },
 		ForkBaseline: func(context.Context, string, uuid.UUID, string, int64) ([]byte, error) {
@@ -100,7 +100,7 @@ func TestCleanTaskPreparesWithoutPausingOrForking(t *testing.T) {
 	}
 	// The pause and fork callbacks are only needed for a fork.
 	e3, _, inst3, _ := cleanStartFixture(t, nil)
-	bare := &tasks.Source{Normal: e3.api.Config, Store: e3.st, ModelAuth: e3.api.Config.ModelAuth.Coordinator, WorkRoot: t.TempDir()}
+	bare := &tasks.Source{Normal: e3.api.Config, Store: e3.st, WorkRoot: t.TempDir()}
 	if err := bare.Prepare(context.Background(), inst3); err != nil {
 		t.Fatal("a clean step needs no fork preparer:", err)
 	}
