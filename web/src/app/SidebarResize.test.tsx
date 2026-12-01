@@ -283,7 +283,10 @@ describe('desktop sidebar resizing', () => {
     // User menu trigger allows its label to truncate without overflowing or squishing its icons.
     const accountButton = userMenuButton(nav)
     expect(accountButton).toHaveClass('min-w-0')
-    expect(within(accountButton).getByText('Test Mac')).toHaveClass('min-w-0', 'truncate')
+    // The name is isolated bidi text (<bdi>) inside the line that truncates.
+    const accountName = within(accountButton).getByText('Test Mac')
+    expect(accountName.tagName).toBe('BDI')
+    expect(accountName.parentElement).toHaveClass('min-w-0', 'truncate')
 
     // Agent row stays on one line: the name truncates while the compact right-side marks do not wrap.
     const row = await within(list).findByRole('link', { name: /loop-now-publicity-with-very-long-name/ })

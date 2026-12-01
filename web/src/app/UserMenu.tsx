@@ -7,6 +7,7 @@ import { useComputer, useRelayAccount } from '@/api/devices'
 import { useContextInfo } from '@/api/queries'
 import { NavIcon, type NavIconName } from '@/components/NavIcon'
 import { mac } from '@/features/chat/composer-style'
+import { accountIdentity, maskEmail } from '@/features/devices/account-identity'
 import { useRelayHostsContext } from '@/features/devices/relay-hosts-context'
 import { t } from '@/i18n'
 import { cn } from '@/lib/utils'
@@ -22,20 +23,6 @@ const platformMenuEntries: readonly { to: string; key: string; icon: NavIconName
   { to: '/identities', key: 'identities', icon: 'identities', label: text.items.identities },
 ]
 
-// Mask email addresses (al***@domain) and shorten long opaque account IDs while keeping short handles intact.
-function formatAccountLabel(raw: string): string {
-  const trimmed = raw.trim()
-  const at = trimmed.indexOf('@')
-  if (at > 0) {
-    const local = trimmed.slice(0, at)
-    const domain = trimmed.slice(at)
-    const prefix = local.slice(0, Math.min(2, local.length))
-    return `${prefix}***${domain}`
-  }
-  if (trimmed.length > 18) return `${trimmed.slice(0, 8)}…${trimmed.slice(-4)}`
-  return trimmed
-}
-
 function avatarInitial(name: string): string {
   const match = /[\p{L}\p{N}]/u.exec(name)
   return (match?.[0] ?? 'L').toUpperCase()
@@ -48,8 +35,9 @@ const menuItemClass = (active: boolean) =>
   )
 
 // Bottom-left account row and upward-opening menu (replaces ScopeSwitcher + Settings gear).
-// Shows the signed-in Loop Now account (masked) or, when not signed in, this computer's name and "Not signed in",
-// paired with the live connection dot. Opens Settings, Phones and other devices, Appearance, Platform management
+// Shows the signed-in Loop Now account by name, else by email (masked on the row, which stays on screen; in full in the
+// opened menu), else as "Loop Now account" (never its id); when not signed in, this computer's name and "Not signed in",
+// paired with the live connection dot. Names and emails are shown isolated (<bdi>), as they may run right to left. Opens Settings, Phones and other devices, Appearance, Platform management
 // (Plugin market, Skills library, Stats, External identities), and a connection + server version footer.
 export function UserMenu({ onNavigate }: { onNavigate?: () => void }) {
   const navigate = useNavigate()
@@ -66,20 +54,27 @@ export function UserMenu({ onNavigate }: { onNavigate?: () => void }) {
   const selfHost = hosts.find((host) => host.self)
   const computerName = computer.data?.name || selfHost?.name || selfHost?.hostname || t.devices.switcher.thisComputer
   const signedIn = isLocal && relayAccount.data?.signedIn === true
-  const rawAccountId = signedIn ? relayAccount.data?.accountId ?? null : null
+  const account = accountIdentity(signedIn ? relayAccount.data : null)
+  const accountFallback = t.devices.account.title
+  // The row stays on screen, so a bare email is masked there; the opened menu shows it in full.
   const primaryName = signedIn
-    ? rawAccountId
-      ? formatAccountLabel(rawAccountId)
-      : t.devices.account.title
+    ? (account.name ?? (account.email ? maskEmail(account.email) : accountFallback))
     : computerName
+  const headerName = signedIn ? (account.name ?? account.email ?? accountFallback) : computerName
   const secondaryLine = signedIn
     ? text.userMenu.signedInLine(connection.state === 'connected', connection.style.label)
     : isLocal
       ? text.userMenu.notSignedIn
       : connection.style.label
-  const headerSubline = signedIn ? text.userMenu.signedInHeader : isLocal ? text.userMenu.notSignedIn : connection.style.label
+  const headerSubline = signedIn
+    ? account.name && account.email
+      ? account.email
+      : text.userMenu.signedInHeader
+    : isLocal
+      ? text.userMenu.notSignedIn
+      : connection.style.label
 
-  const initial = avatarInitial(primaryName)
+  const initial = avatarInitial(headerName)
   const appearanceHint = supportsDark ? t.settings.appearance.modes[mode] : t.settings.appearance.skins[skin].name
   const formattedVersion = version ? (version.startsWith('v') ? version : `v${version}`) : null
   const connectionSummary =
@@ -117,8 +112,8 @@ export function UserMenu({ onNavigate }: { onNavigate?: () => void }) {
             />
           </span>
           <span className="flex min-w-0 flex-1 flex-col leading-tight">
-            <span title={rawAccountId ?? primaryName} className="min-w-0 truncate text-[14px] font-semibold text-sidebar-fg">
-              {primaryName}
+            <span title={primaryName} className="min-w-0 truncate text-[14px] font-semibold text-sidebar-fg">
+              <bdi>{primaryName}</bdi>
             </span>
             <span title={secondaryLine} className="min-w-0 truncate text-[12px] text-sidebar-muted">
               {secondaryLine}
@@ -145,10 +140,12 @@ export function UserMenu({ onNavigate }: { onNavigate?: () => void }) {
               {initial}
             </span>
             <div className="min-w-0 flex-1 leading-tight">
-              <p title={rawAccountId ?? primaryName} className="truncate text-[14.5px] font-semibold text-ink">
-                {primaryName}
+              <p title={headerName} className="truncate text-[14.5px] font-semibold text-ink">
+                <bdi>{headerName}</bdi>
               </p>
-              <p className="mt-0.5 truncate text-[12px] text-ink-500">{headerSubline}</p>
+              <p title={headerSubline} className="mt-0.5 truncate text-[12px] text-ink-500">
+                <bdi>{headerSubline}</bdi>
+              </p>
             </div>
           </div>
 

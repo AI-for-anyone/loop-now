@@ -20,6 +20,7 @@ describe('Phones and other devices settings in Chinese UI', () => {
           relayUrl: 'https://relay.loop-now.app',
           signedIn: true,
           accountId: 'user_zh_01',
+          account: { email: 'lin@example.com', name: '林小雨' },
           signedInAt: '2026-11-28T08:00:00Z',
           signIn: null,
           error: null,
@@ -83,6 +84,9 @@ describe('Phones and other devices settings in Chinese UI', () => {
     expect(await within(computerSection).findByLabelText('电脑名称')).toHaveValue('工作室 Mac')
     expect(within(computerSection).getByRole('button', { name: '恢复默认' })).toBeInTheDocument()
     expect(await screen.findByText('已登录')).toBeInTheDocument()
+    const identity = (await screen.findByText('当前账号')).closest('div')!
+    expect(within(identity).getByText('林小雨')).toBeInTheDocument()
+    expect(within(identity).getByText('lin@example.com')).toBeInTheDocument()
     const signOutButton = screen.getByRole('button', { name: '退出登录' })
     expect(signOutButton).toBeInTheDocument()
     expect(signOutButton).toHaveAccessibleDescription(/关闭“允许从手机访问”/)
@@ -129,6 +133,7 @@ describe('Phones and other devices settings in Chinese UI', () => {
           relayUrl: 'https://relay.loop-now.app',
           signedIn: true,
           accountId: 'user_zh_01',
+          account: null,
           signedInAt: '2026-11-28T08:00:00Z',
           signIn: null,
           error: null,
@@ -167,6 +172,7 @@ describe('Phones and other devices settings in Chinese UI', () => {
                 relayUrl: 'https://relay.loop-now.app',
                 signedIn: true,
                 accountId: 'user_zh_01',
+                account: null,
                 signedInAt: '2026-11-28T08:00:00Z',
                 signIn: null,
                 error: null,
@@ -175,6 +181,7 @@ describe('Phones and other devices settings in Chinese UI', () => {
                 relayUrl: 'https://relay.loop-now.app',
                 signedIn: false,
                 accountId: null,
+                account: null,
                 signedInAt: null,
                 signIn: null,
                 error: null,

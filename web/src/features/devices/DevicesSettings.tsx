@@ -20,6 +20,7 @@ import {
   useComputer,
   useDevices,
   useNotificationSettings,
+  useRefreshRelayAccount,
   useRelayAccount,
   useReleaseTunnelAddress,
   useRemoteAccess,
@@ -51,6 +52,7 @@ import { fieldError } from '@/lib/errors'
 import { useCopiedFlag } from '@/lib/use-copied-flag'
 import { useNow } from '@/lib/use-now'
 import { cn } from '@/lib/utils'
+import { accountIdentity } from './account-identity'
 import { AddDeviceDialog } from './AddDeviceDialog'
 import { isAllowedRelaySignInUrl, reserveRelaySignInWindow } from './relayWindow'
 
@@ -224,6 +226,17 @@ function RelayAccountSection({
   const startSignIn = useStartRelaySignIn()
   const cancelSignIn = useCancelRelaySignIn()
   const signOut = useSignOutRelayAccount()
+  const { mutate: refreshAccount } = useRefreshRelayAccount()
+  const identity = accountIdentity(account)
+
+  // Opening this page asks the relay again for the account's name and email (once per visit; best effort).
+  const refreshedRef = useRef(false)
+  const signedIn = account?.signedIn === true
+  useEffect(() => {
+    if (!signedIn || refreshedRef.current) return
+    refreshedRef.current = true
+    refreshAccount()
+  }, [signedIn, refreshAccount])
 
   const popupRef = useRef<ReturnType<typeof reserveRelaySignInWindow> | null>(null)
   const [popupBlocked, setPopupBlocked] = useState(false)
@@ -334,6 +347,17 @@ function RelayAccountSection({
             )}
 
             <dl className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-x-4 gap-y-2 text-[13.5px]">
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <dt className="text-ink-500">{copy.signedInAs}</dt>
+                <dd className="min-w-0 break-words text-ink" data-account-identity>
+                  <bdi className="font-semibold">{identity.name ?? identity.email ?? copy.title}</bdi>
+                  {identity.name && identity.email && (
+                    <span className="block text-ink-700">
+                      <bdi>{identity.email}</bdi>
+                    </span>
+                  )}
+                </dd>
+              </div>
               {account.accountId && (
                 <div className="flex flex-col gap-0.5">
                   <dt className="text-ink-500">{copy.accountId}</dt>

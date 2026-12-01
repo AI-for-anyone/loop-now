@@ -32,6 +32,7 @@ export const devices = {
     signIn: 'Sign in to Loop Now',
     startingSignIn: 'Opening sign-in page…',
     signedIn: 'Signed in',
+    signedInAs: 'Signed in as',
     accountId: 'Account ID',
     signedInAt: 'Signed in at',
     relayUrl: 'Relay',
