@@ -9,6 +9,7 @@ import (
 
 	"loop-now/internal/server/pluginhost"
 	"loop-now/internal/server/store"
+	"loop-now/internal/server/taskmodel"
 )
 
 type nodeHooks struct {
@@ -46,6 +47,7 @@ func TestNodeBeforeStartBlocksTask(t *testing.T) {
 	if r.View.Task.Status != "blocked" || r.View.Task.Reason == nil || !strings.Contains(*r.View.Task.Reason, "gate") || !strings.Contains(*r.View.Task.Reason, "needs human approval") {
 		t.Fatalf("the task should be blocked: %+v", r.View.Task)
 	}
+	wantReason(t, r, taskmodel.ReasonPluginBlocked)
 	if cur := r.Current(); cur == nil || cur.StartedAt != nil {
 		t.Fatal("the node should not start")
 	}

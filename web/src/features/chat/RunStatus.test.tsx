@@ -173,6 +173,7 @@ describe('outcome stamp of a reply', () => {
     ['runtime_start_failed', 'claude 2.1.0: exit status 1', "Failed: Claude Code couldn't start (claude 2.1.0: exit status 1)"],
     ['runtime_exited', 'signal: killed', 'Failed: The Claude Code process exited unexpectedly during this turn (signal: killed)'],
     ['runtime_error', 'usage limit reached', 'Failed: Claude Code reported an error for this turn (usage limit reached)'],
+    ['model_not_listed', 'Claude Code does not list opus-9 right now; try again shortly or choose another model.', "Failed: Claude Code doesn't list this model right now: try again shortly, or choose another model (Claude Code does not list opus-9 right now; try again shortly or choose another model.)"],
   ] as const)('a runtime failure %s names the runtime the turn was handed to, with the server\'s message', async (errorCode, errorMessage, text) => {
     renderWithQuery(<FailureNote run={makeRun({ status: 'failed', errorCode, errorMessage, selection: onClaudeCode })} />)
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(text))

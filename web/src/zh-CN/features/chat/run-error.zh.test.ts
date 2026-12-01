@@ -10,5 +10,7 @@ describe("a runtime's failures in Chinese", () => {
     expect(runErrorText('runtime_start_failed', null)).toBe('运行时没能启动')
     expect(runErrorText('runtime_exited', 'Codex')).toBe('Codex 进程在这一轮中意外退出')
     expect(runErrorText('runtime_error', null)).toBe('运行时报告这一轮出错')
+    expect(runErrorText('model_not_listed', 'Antigravity')).toBe('Antigravity 现在的模型清单里没有这个模型：稍后重试，或换一个模型')
+    expect(runErrorText('model_not_listed', null)).toBe('运行时现在的模型清单里没有这个模型：稍后重试，或换一个模型')
   })
 })

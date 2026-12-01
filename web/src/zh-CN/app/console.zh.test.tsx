@@ -10,7 +10,7 @@ import { makeSleep } from '@/test/sleep'
 import { FakeEventSource } from '@/test/fake-event-source'
 import { projectBackend } from '@/test/projects'
 import { emptyStatsFixture } from '@/test/stats-fixture'
-import { makeTaskDetail } from '@/test/tasks'
+import { makeTaskDetail, taskListHandler } from '@/test/tasks'
 import { renderChat } from '@/test/chat'
 import { renderConfig } from '@/test/config'
 import { makeAgentOverview, renderOverview } from '@/test/overview'
@@ -133,11 +133,12 @@ describe('Chinese console', () => {
   })
   it('tasks', async () => {
     const detail = makeTaskDetail(defaultProject.id, defaultProject.name)
-    detail.task = { ...detail.task, currentStepId: 'verify', currentStepTitle: '验证' }
+    detail.task = { ...detail.task, currentStepId: 'verify', currentStepTitle: '验证', reason: "The node's turn ended without submitting a result or leaving an open question.", reasonCode: 'turn_ended_without_result' }
     server.use(
       ...baseHandlers([]),
       http.get(projectsUrl, () => HttpResponse.json({ projects: [defaultProject] })),
       http.get(apiUrl(`/projects/${defaultProject.id}/tasks`), () => HttpResponse.json({ tasks: [detail.task], nextCursor: null })),
+      taskListHandler([detail.task]),
     )
     renderRoutes(routes, tasksPath(defaultProject.name))
     act(() => FakeEventSource.instances.forEach((es) => es.open()))
@@ -146,6 +147,10 @@ describe('Chinese console', () => {
     const list = screen.getByRole('list', { name: '任务' })
     expect(within(list).getByText('阻塞')).toBeVisible()
     expect(within(list).getByText('验证')).toHaveAttribute('title', 'verify')
+    // A reason the platform wrote reads as the Chinese short sentence; the status tabs include “已取消” (Cancelled).
+    expect(within(list).getByText('这一步结束时没交结果，也没留下问题')).toBeVisible()
+    expect(within(screen.getByRole('group', { name: '状态筛选' })).getAllByRole('button').map((button) => button.textContent)).toEqual(['全部1', '进行中0', '阻塞1', '已完成0', '已取消0'])
+    expect(screen.getByRole('navigation', { name: '翻页' })).toHaveTextContent('共 1 个')
     expect(currentSidebarLinks().map((link) => link.textContent)).toEqual(['test-project'])
   })
 

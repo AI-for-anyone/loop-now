@@ -29,3 +29,10 @@ func (s *Store) AdoptLevelModels(ctx context.Context, provider string, ids map[s
 	})
 	return moved, err
 }
+
+// AgentSetToModel reports whether an Agent (not deleted) is set to the model of provider.
+func (s *Store) AgentSetToModel(ctx context.Context, provider, modelID string) (bool, error) {
+	var set bool
+	err := s.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agents WHERE model_provider = $1 AND model_id = $2 AND deleted_at IS NULL)`, provider, modelID).Scan(&set)
+	return set, err
+}

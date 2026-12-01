@@ -21,7 +21,8 @@ export function useTaskLive(id: string, project: boolean) {
   useEffect(() => {
     let lastId = ''
     let stopped = false
-    const keys = project ? [taskKeys.project(id)] : [taskKeys.detail(id), taskKeys.messages(id), taskInboxKeys.records(id)]
+    // A project's task change re-reads its cursor list (the project home page) and the numbered task lists with their counts.
+    const keys = project ? [taskKeys.project(id), taskKeys.lists()] : [taskKeys.detail(id), taskKeys.messages(id), taskInboxKeys.records(id)]
     let dirty = false
     let refreshing = false
     let scheduled: ReturnType<typeof setTimeout> | undefined
@@ -93,4 +94,46 @@ export function useTaskLive(id: string, project: boolean) {
     return () => { stopped = true; if (scheduled) clearTimeout(scheduled); stop(); window.removeEventListener('focus', focus) }
   }, [client, id, project])
   return state
+}
+
+// Keeps the all-projects task list current: a task change in any of the projects (each project's task stream rides the
+// console's one live connection) re-reads the numbered lists and their counts, once per burst of events; so does a
+// (re)connection, which may have missed changes. Returns whether every stream is open.
+export function useTaskListLive(projectIds: readonly string[]) {
+  const client = useQueryClient()
+  const [open, setOpen] = useState<Record<string, ConnectionState>>({})
+  const ids = projectIds.join(',')
+  useEffect(() => {
+    if (!ids) return
+    let scheduled: ReturnType<typeof setTimeout> | undefined
+    const refresh = () => {
+      if (scheduled) return
+      scheduled = setTimeout(() => {
+        scheduled = undefined
+        void client.invalidateQueries({ queryKey: taskKeys.lists() })
+      }, 60)
+    }
+    const stops = ids.split(',').map((id) => {
+      let lastId = ''
+      return connectProjectTaskEvents(id, {
+        onEvent: (event: ProjectTaskEvent) => {
+          if (event.type !== 'snapshot' && !acceptTaskEvent(lastId, event.id)) return
+          lastId = event.id
+          if (event.type === 'task.updated') void client.invalidateQueries({ queryKey: taskKeys.counts(event.data.task.projectId) }, { cancelRefetch: false })
+          if (event.type !== 'snapshot') refresh()
+        },
+        onState: (next: ConnectionState) => {
+          setOpen((states) => ({ ...states, [id]: next }))
+          if (next === 'open') refresh()
+        },
+        onClosed: async () => true,
+      })
+    })
+    return () => {
+      if (scheduled) clearTimeout(scheduled)
+      for (const stop of stops) stop()
+    }
+  }, [client, ids])
+  const states = projectIds.map((id) => open[id] ?? 'connecting')
+  return states.every((state) => state === 'open') ? 'open' : states.some((state) => state === 'connecting') ? 'connecting' : 'reconnecting'
 }

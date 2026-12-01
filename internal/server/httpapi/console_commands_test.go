@@ -481,3 +481,17 @@ func TestAnomalyMarksFailedCompaction(t *testing.T) {
 		t.Fatalf("both anomalies should be listed: %+v", page.Items)
 	}
 }
+
+// /session for an Agent whose model the catalog does not list says so instead of failing as an internal error.
+func TestSessionCommandModelNotListed(t *testing.T) {
+	e := newEnv(t)
+	agent, path := e.newAgent("Session assistant")
+	if _, err := e.st.Pool.Exec(context.Background(), `UPDATE agents SET model_id = 'claude-gone' WHERE id = $1`, agent.ID); err != nil {
+		t.Fatal(err)
+	}
+	var eb apitypes.ErrorBody
+	if err := json.Unmarshal(e.expect(409, "POST", path+"/messages", map[string]any{"text": "/session"}), &eb); err != nil ||
+		eb.Error.Code != "console_command_failed" || eb.Error.Message != "Pi does not list anthropic/claude-gone right now; try again shortly or choose another model." {
+		t.Fatalf("error: %+v %v", eb, err)
+	}
+}

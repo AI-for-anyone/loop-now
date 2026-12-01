@@ -2,8 +2,8 @@ import type { components } from '@/api/schema.gen'
 import { formatDayClock, formatBytes, formatMonthDayClock } from './format'
 
 type S = components['schemas']
-// The failures of a runtime's CLI (runtime_*), worded with the runtime's name.
-type RuntimeErrorCode = Extract<S['RunErrorCode'], `runtime_${string}`>
+// The failures of a runtime's CLI (runtime_*) and of its model list (model_not_listed), worded with the runtime's name.
+type RuntimeErrorCode = Extract<S['RunErrorCode'], `runtime_${string}` | 'model_not_listed'>
 // A runtime's (Latin) name set off by spaces inside a Chinese sentence; "运行时" without spaces when the runtime isn't known. At the start
 // of a sentence there is no space before the name.
 const spaced = (name: string | null, inside = true) => (name ? `${inside ? ' ' : ''}${name} ` : '运行时')
@@ -76,6 +76,8 @@ export const chat = {
     runtime_start_failed: (name: string | null) => `${spaced(name, false)}没能启动`,
     runtime_exited: (name: string | null) => `${spaced(name, false)}进程在这一轮中意外退出`,
     runtime_error: (name: string | null) => `${spaced(name, false)}报告这一轮出错`,
+    // The runtime's CLI has not listed the Agent's model (or its thinking level) lately; the server's message names the model.
+    model_not_listed: (name: string | null) => `${spaced(name, false)}现在的模型清单里没有这个模型：稍后重试，或换一个模型`,
   } satisfies Record<RuntimeErrorCode, (name: string | null) => string>,
   tool: {
     started: '进行中',

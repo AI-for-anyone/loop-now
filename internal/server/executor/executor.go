@@ -40,6 +40,9 @@ const (
 	ErrInternal              = "internal_error"
 	ErrImageUnsupported      = "image_unsupported"
 	ErrPluginBlocked         = "plugin_blocked"
+	// ErrModelNotListed: the Agent's model (or its thinking level) is not in its runtime's model list; the CLI has not
+	// listed it lately.
+	ErrModelNotListed = "model_not_listed"
 	// The following are failures of runtimes other than Pi (Claude Code); Pi still uses pi_*.
 	ErrRuntimeUnavailable   = "runtime_unavailable"
 	ErrRuntimeLoginRequired = "runtime_login_required"

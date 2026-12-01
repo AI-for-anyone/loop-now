@@ -71,3 +71,30 @@ func TestAdoptLevelModels(t *testing.T) {
 		t.Fatalf("a second time moves nothing: %d %v", again, err)
 	}
 }
+
+// An Agent is set to a model while one that is not deleted has that provider and model id.
+func TestAgentSetToModel(t *testing.T) {
+	s := sqlitetest.NewStore(t)
+	ctx := context.Background()
+	defaults, err := s.EnsureDefaults(ctx, "o", "p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateAgent(ctx, store.ProjectScope(defaults.Project.ID), "codex", "codex-cli", "gpt-6.2-astra", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateAgent(ctx, store.ProjectScope(defaults.Project.ID), "gone", "codex-cli", "gpt-gone", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Pool.Exec(ctx, `UPDATE agents SET deleted_at = updated_at WHERE name = 'gone'`); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		provider, model string
+		want            bool
+	}{{"codex-cli", "gpt-6.2-astra", true}, {"codex-cli", "gpt-gone", false}, {"grok-cli", "gpt-6.2-astra", false}, {"codex-cli", "gpt-other", false}} {
+		if got, err := s.AgentSetToModel(ctx, c.provider, c.model); err != nil || got != c.want {
+			t.Errorf("%s/%s: %v %v", c.provider, c.model, got, err)
+		}
+	}
+}

@@ -87,7 +87,8 @@ func TestCodexModelsReadAgainWhenOld(t *testing.T) {
 }
 
 // A list read while Codex's login was rejected may be out of date: it is read again at the first read of the lists once
-// the login works, without waiting for the usual limit; after that, the usual limit applies again.
+// the login works, without waiting for the usual limit; after that, the usual limit applies again. (A model a newer
+// list leaves out is kept for a while, so the lists are checked for the models they add.)
 func TestCodexModelsReadAgainAfterARejectedLogin(t *testing.T) {
 	s, codexHome := codexModelsWorld(t, time.Hour, 100*time.Millisecond)
 	defer s.stop()
@@ -109,7 +110,7 @@ func TestCodexModelsReadAgainAfterARejectedLogin(t *testing.T) {
 	setCodexModels(t, codexHome, "gpt-newer")
 	for range 5 {
 		time.Sleep(100 * time.Millisecond)
-		if got := s.codexModels(); !slices.Equal(got, []string{"gpt-new"}) {
+		if got := s.codexModels(); slices.Contains(got, "gpt-newer") || !slices.Contains(got, "gpt-new") {
 			t.Fatalf("a fresh list waits for the usual limit: %v", got)
 		}
 	}

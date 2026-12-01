@@ -596,6 +596,7 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 	if cfg.CodexModelsRefresh > 0 {
 		// The model lists of the local CLIs (Codex, Grok, Antigravity) are read at startup, on the timer, when GET
 		// /runtimes?refresh=true asks, and in the background when the lists are read and one has grown old.
+		models.KeepModelsInUse(a.agentSetToModel)
 		reads := map[string]func(context.Context) bool{
 			agentruntime.Codex: func(ctx context.Context) bool { return a.readCodexModels(ctx, models) },
 		}
