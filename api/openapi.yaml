@@ -2288,9 +2288,11 @@ paths:
       summary: Read which Loop Now account this computer is signed in to
       description: |
         A Loop Now account (at the relay, relayUrl) gives this computer a tunnel address for phones (see GET /tunnel).
-        The relay reports only the account's id. signIn is the sign-in waiting for the browser, if any; error says why
-        the last sign-in did not finish. The host credential the relay issued is kept in the data folder, readable only
-        by the user the server runs as, and never shown or logged.
+        account is the account's email and name as the relay last reported them: at sign-in, at server start, and
+        when the console asks (POST /relay-account/refresh). signIn is the sign-in waiting for the browser, if any;
+        error says why the last sign-in did not finish. The host credential the relay issued is kept in the data
+        folder, readable only by the user the server runs as, and never shown or logged; the email and name are kept
+        with it and never logged.
       responses:
         "200":
           headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
@@ -2351,6 +2353,28 @@ paths:
         "204":
           headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
           description: Stopped
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /relay-account/refresh:
+    post:
+      tags: [devices]
+      operationId: refreshRelayAccount
+      x-access: local
+      summary: Ask the relay again for the signed-in account's email and name
+      description: |
+        For Settings › Phones and other devices: while signed in, the server asks the relay for the account's email
+        and name (GET /v1/account), keeps them and answers like GET /relay-account. Best effort: the relay is asked at
+        most once a minute (a sign-in and the server start count), waits a few seconds at most, and when it fails the
+        last known values stay. A credential the relay refuses signs this computer out, as anywhere else. Signed out,
+        nothing is asked.
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The account, refreshed when the relay answered
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RelayAccount" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
@@ -12254,14 +12278,21 @@ components:
 
     RelayAccount:
       type: object
-      required: [relayUrl, signedIn, accountId, signedInAt, signIn, error]
+      required: [relayUrl, signedIn, accountId, account, signedInAt, signIn, error]
       additionalProperties: false
       properties:
         relayUrl: { type: string, minLength: 1, description: "The relay this server signs in to, such as https://relay.loop-now.app" }
         signedIn: { type: boolean }
         accountId:
           type: [string, "null"]
-          description: The account's id at the relay while signed in (the relay reports no name or email yet); null otherwise
+          description: The account's id at the relay while signed in (an opaque id, not for display); null otherwise
+        account:
+          description: |
+            Who this computer is signed in as, for display, as the relay last reported it; null when signed out or when
+            the relay has not reported it (a relay without this data)
+          oneOf:
+            - { $ref: "#/components/schemas/RelayAccountProfile" }
+            - { type: "null" }
         signedInAt:
           type: [string, "null"]
           format: date-time
@@ -12276,6 +12307,23 @@ components:
           description: |
             Why the last sign-in did not finish (cancelled in the browser, timed out, or refused by the relay), in
             English; null after a sign-in succeeded and while a new one waits
+
+    RelayAccountProfile:
+      type: object
+      required: [email, name]
+      additionalProperties: false
+      description: |
+        The signed-in account's email and name, for display only. Show them as plain text, isolated from the text
+        around them (they may be written right to left); mask the email where it stays on screen.
+      properties:
+        email:
+          type: [string, "null"]
+          maxLength: 320
+          description: The account's primary email address; null when the relay does not know it
+        name:
+          type: [string, "null"]
+          maxLength: 128
+          description: The full name on the account (often from the Google or GitHub profile); null when it has none, as after an email-code sign-up
 
     RelaySignIn:
       type: object
