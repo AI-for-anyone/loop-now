@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	goruntime "runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -153,6 +154,11 @@ func (l *taskLarkAppLease) Seal(ctx context.Context) error { return l.gate.Seal(
 func (l *taskLarkAppLease) Release()                       { l.gate.Release() }
 
 func TestTaskLarkSwitchAppHTTPActualEmptyScopeManagers(t *testing.T) {
+	// The switch saves a recovery proof of the stopped runtimes (boot session id, process identity), which exists only
+	// on macOS (executor/local/runtime_recovery_darwin.go); elsewhere the switch is refused before it publishes.
+	if goruntime.GOOS != "darwin" {
+		t.Skip("the task Lark account switch needs the macOS runtime recovery proof")
+	}
 	s, in, before, provider := taskLarkSwitchAppReady(t)
 	ctx := context.Background()
 	input := taskmodel.TaskLarkSwitchInput{ActionID: in.ActionID, ExpectedNodeRunID: in.NodeRunID, ExpectedTaskVersion: in.ExpectedTaskVersion, ExpectedLarkBindingRevision: in.Capture.ExpectedBindingRevision, TargetAccountID: in.Capture.Target.AccountID, TargetVersionID: in.Capture.Target.VersionID, ExpectedAccountRevision: in.Capture.Target.AccountRevision}

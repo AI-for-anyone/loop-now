@@ -162,6 +162,12 @@ func TestTaskRestartBlocksSubmittedFakePiRoundWithoutReplay(t *testing.T) {
 		return d.Task.Status == "running" && s.a.Executor.Process(d.Nodes[0].RuntimeID).State == "busy"
 	})
 	node := running.Nodes[0]
+	// Pi writes its session file once the turn's first message is in; stopping before that leaves no session to record
+	// (a fast machine, such as Linux in CI, gets there first).
+	waitFor(t, "the step's session file", func() bool {
+		files, _ := filepath.Glob(filepath.Join(w.cfg.WorkRoot, "agents", node.RuntimeID.String(), "sessions", "*.jsonl"))
+		return len(files) > 0
+	})
 	if _, e = s.a.Tasks.Submit(ctx, auth.Principal{Kind: auth.KindAgent, ID: agent.ID, TaskID: created.Task.ID, RuntimeID: node.RuntimeID}, created.Task.ID, node.ID, taskmodel.SubmitInput{ActionID: uuid.New(), Output: map[string]any{}}); e != nil {
 		s.stop()
 		t.Fatal(e)

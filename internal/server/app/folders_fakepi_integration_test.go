@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -196,8 +197,10 @@ func TestTaskCopiesAgentFolderActualAppFakePi(t *testing.T) {
 	if err := json.Unmarshal(snapshot, &env); err != nil || env.SchemaVersion != 11 || sources != "[]" {
 		t.Fatalf("a new task should be snapshot v11 with no frozen sources: %d %s %v", env.SchemaVersion, sources, err)
 	}
-	if !strings.Contains(logs.String(), "copied the task working directory") || !strings.Contains(logs.String(), "clonefile") {
-		t.Fatalf("the copy method should be logged (APFS clone): %s", logs.String())
+	// The copy method is logged: an APFS clone on macOS, a plain copy elsewhere (such as Linux in CI).
+	if !strings.Contains(logs.String(), "copied the task working directory") || !strings.Contains(logs.String(), "method=") ||
+		(goruntime.GOOS == "darwin" && !strings.Contains(logs.String(), "clonefile")) {
+		t.Fatalf("the copy method should be logged (APFS clone on macOS): %s", logs.String())
 	}
 
 	// Once the task ended its folder is reclaimed: the content answers 404 and reading does not make the folder again.
