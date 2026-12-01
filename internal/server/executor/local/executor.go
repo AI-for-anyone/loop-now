@@ -325,6 +325,9 @@ func (e *Executor) Execute(ctx context.Context, req executor.Request, sink execu
 	if unavailable := (*agentconfig.ModelUnavailableError)(nil); errors.As(err, &unavailable) {
 		return failed(executor.ErrCredentialUnavailable, unavailable.Error(), 0), nil
 	}
+	if notListed := (*modelcatalog.NotListedError)(nil); errors.As(err, &notListed) {
+		return failed(executor.ErrModelNotListed, notListed.Error(), 0), nil
+	}
 	if err != nil {
 		return executor.Result{}, err
 	}

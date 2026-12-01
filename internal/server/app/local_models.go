@@ -40,7 +40,8 @@ func (a *App) localModelRefresher(ctx context.Context, r *localModelReader, ever
 
 // readCodexModels reads the models the local Codex lists once and puts them in the catalog; on failure (Codex not
 // installed, cannot list) the catalog keeps the list it had. It reports whether the list may be out of date: Codex
-// could not refresh it online (a rejected login, no network) and answered from its own cache.
+// could not refresh it online (a rejected login, no network) and answered without it, from its cache or the list built
+// into its binary.
 func (a *App) readCodexModels(ctx context.Context, models *modelcatalog.Registry) bool {
 	c, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
@@ -49,12 +50,41 @@ func (a *App) readCodexModels(ctx context.Context, models *modelcatalog.Registry
 		a.Log.Debug("could not read the models of the local Codex", "err", err)
 		return false
 	}
-	models.SetLocalProviders(agentruntime.Codex, []modelcatalog.Provider{modelcatalog.CodexProvider(list.Models)})
+	a.logListChange(agentruntime.Codex, models.SetLocalProviders(agentruntime.Codex, []modelcatalog.Provider{modelcatalog.CodexProvider(list.Models)}))
 	if list.Cached {
-		a.Log.Info("Codex could not refresh its model list online and answered from its cache; it is read again at the next chance",
+		a.Log.Info("Codex could not refresh its model list online and answered without the online list (from its cache or the list built into it); it is read again at the next chance",
 			"loginRejected", list.LoginRejected)
 	}
 	return list.Cached
+}
+
+// logListChange logs once what a local CLI's new model list changed: the models it left out (kept, and Agents set to
+// them still run), the ones it lists again, and the ones dropped after being left out for long.
+func (a *App) logListChange(runtime string, change modelcatalog.ListChange) {
+	if len(change.Gone) > 0 {
+		a.Log.Info("a local CLI's model list left out models it listed before; they are kept, and Agents set to them still run",
+			"runtime", runtime, "models", change.Gone)
+	}
+	if len(change.Back) > 0 {
+		a.Log.Info("a local CLI lists again models its list had left out", "runtime", runtime, "models", change.Back)
+	}
+	if len(change.Forgotten) > 0 {
+		a.Log.Info("dropped models a local CLI's list has left out for a day and no Agent is set to",
+			"runtime", runtime, "models", change.Forgotten, "after", modelcatalog.KeepUnlisted)
+	}
+}
+
+// agentSetToModel reports whether an Agent is set to the model (the catalog keeps such a model however long its CLI
+// leaves it out); when the database cannot say, it answers yes, so the model is kept until the next read.
+func (a *App) agentSetToModel(provider, modelID string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	set, err := a.Store.AgentSetToModel(ctx, provider, modelID)
+	if err != nil {
+		a.Log.Warn("could not read whether an Agent is set to a model a local CLI left out; it is kept for now", "provider", provider, "model", modelID, "err", err)
+		return true
+	}
+	return set
 }
 
 // acpProviders build the catalog of each ACP runtime from the models its CLI lists.
@@ -75,7 +105,7 @@ func (a *App) readACPModels(ctx context.Context, models *modelcatalog.Registry, 
 		return false
 	}
 	provider := acpProviders[runtime](list)
-	models.SetLocalProviders(runtime, []modelcatalog.Provider{provider})
+	a.logListChange(runtime, models.SetLocalProviders(runtime, []modelcatalog.Provider{provider}))
 	a.adoptLevelModels(ctx, provider.ID, list)
 	return false
 }
