@@ -1,5 +1,6 @@
 // Command fakepi is a test double that simulates the subset of the Pi CLI/RPC the platform uses (written from the Pi
-// 1.1.0 source; --version reports 1.4.0, the version the platform pins, by default).
+// 1.1.0 source; --version reports 1.4.0, the oldest version the platform supports, by default; FAKEPI_VERSION changes
+// it). get_available_models lists defaultModels, or the JSON array in the file FAKEPI_MODELS names (read at each call).
 // Reply behavior is controlled by '!' directives in the prompt text, see README.md.
 package main
 
@@ -90,7 +91,7 @@ func parseArgs(args []string) options {
 			}
 		case "--export":
 			o.export, _ = next(&i)
-		case "--no-approve", "--offline", "--no-skills":
+		case "--no-approve", "--offline", "--no-skills", "--no-extensions", "--no-mcp", "--no-prompt-templates", "--no-themes", "--no-context-files":
 			// accepted but not handled
 		default:
 			if strings.HasPrefix(a, "--") && !strings.Contains(a, "=") &&
@@ -497,6 +498,13 @@ func (s *server) handle(line []byte) {
 		s.ok(cmd.ID, "set_thinking_level", nil)
 	case "get_state":
 		s.ok(cmd.ID, "get_state", s.state())
+	case "get_available_models":
+		models, err := availableModels()
+		if err != nil {
+			s.fail(cmd.ID, cmd.Type, err.Error())
+			break
+		}
+		s.ok(cmd.ID, "get_available_models", map[string]any{"models": models})
 	case "get_commands":
 		answer := func() { s.ok(cmd.ID, "get_commands", map[string]any{"commands": s.commands()}) }
 		if os.Getenv("FAKEPI_COMMANDS_AT_EXIT") == "1" {
@@ -525,6 +533,36 @@ func (s *server) handle(line []byte) {
 	default:
 		s.fail(cmd.ID, cmd.Type, "Unknown command: "+cmd.Type)
 	}
+}
+
+// defaultModels are the models fakepi lists unless FAKEPI_MODELS says otherwise: Pi's Model objects, with the fields
+// the platform reads.
+var defaultModels = []map[string]any{
+	{"id": "claude-sonnet-4-5", "name": "Claude Sonnet 4.5", "provider": "anthropic", "api": "anthropic-messages", "reasoning": true,
+		"input": []string{"text", "image"}, "contextWindow": 200000, "maxTokens": 64000},
+	{"id": "claude-haiku-4-5", "name": "Claude Haiku 4.5", "provider": "anthropic", "api": "anthropic-messages", "reasoning": true,
+		"input": []string{"text", "image"}, "contextWindow": 200000, "maxTokens": 64000},
+	{"id": "gpt-6.1-sol", "name": "GPT-6.1 Sol", "provider": "openai-codex", "api": "openai-codex-responses", "reasoning": true,
+		"input": []string{"text", "image"}, "contextWindow": 500000, "maxTokens": 128000, "thinkingLevelMap": map[string]any{"minimal": nil, "xhigh": "xhigh"}},
+	{"id": "gpt-6.2-astra", "name": "GPT-6.2 Astra", "provider": "openai-codex", "api": "openai-codex-responses", "reasoning": true,
+		"input": []string{"text", "image"}, "contextWindow": 272000, "maxTokens": 128000, "thinkingLevelMap": map[string]any{"minimal": nil, "xhigh": "xhigh"}},
+}
+
+// availableModels is the answer of get_available_models.
+func availableModels() (any, error) {
+	path := os.Getenv("FAKEPI_MODELS")
+	if path == "" {
+		return defaultModels, nil
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var models []json.RawMessage
+	if err := json.Unmarshal(b, &models); err != nil {
+		return nil, err
+	}
+	return models, nil
 }
 
 func (s *server) state() map[string]any {
