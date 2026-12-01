@@ -348,6 +348,38 @@ func (s *server) request(id json.RawMessage, method string, raw json.RawMessage)
 		}
 		s.mu.Unlock()
 		s.result(id, map[string]any{})
+	case "skills/list":
+		// As codex 0.172 lists them: its own (scope system), the person's (user, one of them twice from two folders),
+		// a plugin's, a disabled one, and each Skill folder under the extra roots.
+		home := codexHome()
+		skills := []any{
+			map[string]any{"name": "imagegen", "description": "Generate images", "interface": map[string]any{"shortDescription": "Make images"},
+				"path": filepath.Join(home, "skills", ".system", "imagegen", "SKILL.md"), "scope": "system", "enabled": true, "pluginId": nil},
+			map[string]any{"name": "notes", "description": "Take notes", "path": filepath.Join(home, "skills", "notes", "SKILL.md"), "scope": "user", "enabled": true, "pluginId": nil},
+			map[string]any{"name": "notes", "description": "Take notes again", "path": filepath.Join(home, "other", "notes", "SKILL.md"), "scope": "user", "enabled": true, "pluginId": nil},
+			map[string]any{"name": "pdf:pdf", "description": "Read PDFs", "path": filepath.Join(home, "plugins", "pdf", "SKILL.md"), "scope": "user", "enabled": true, "pluginId": "pdf@openai"},
+			map[string]any{"name": "off", "description": "Disabled", "path": filepath.Join(home, "skills", "off", "SKILL.md"), "scope": "user", "enabled": false, "pluginId": nil},
+		}
+		s.mu.Lock()
+		roots := append([]string(nil), s.roots...)
+		s.mu.Unlock()
+		for _, root := range roots {
+			entries, _ := os.ReadDir(root)
+			for _, e := range entries {
+				if _, err := os.Stat(filepath.Join(root, e.Name(), "SKILL.md")); err == nil {
+					skills = append(skills, map[string]any{"name": e.Name(), "description": "An Agent skill", "path": filepath.Join(root, e.Name(), "SKILL.md"), "scope": "user", "enabled": true, "pluginId": nil})
+				}
+			}
+		}
+		var cwds []any
+		if c, ok := p["cwds"].([]any); ok {
+			cwds = c
+		}
+		var data []any
+		for _, c := range cwds {
+			data = append(data, map[string]any{"cwd": c, "skills": skills, "errors": []any{}})
+		}
+		s.result(id, map[string]any{"data": data})
 	case "turn/start":
 		s.mu.Lock()
 		t := s.threads[str("threadId")]
@@ -408,6 +440,7 @@ func efforts(levels ...string) []any {
 func (s *server) turn(t *thread, turnID string, p map[string]any, stop chan struct{}) {
 	tid := t.ID
 	text, images := "", 0
+	var skills []string
 	for _, in := range p["input"].([]any) {
 		m := in.(map[string]any)
 		switch m["type"] {
@@ -415,7 +448,12 @@ func (s *server) turn(t *thread, turnID string, p map[string]any, stop chan stru
 			text += m["text"].(string)
 		case "image":
 			images++
+		case "skill":
+			skills = append(skills, m["name"].(string)+"@"+m["path"].(string))
 		}
+	}
+	if len(skills) > 0 {
+		text += " [skills " + strings.Join(skills, ",") + "]"
 	}
 	prior := len(t.Turns)
 	t.Turns = append(t.Turns, savedTurn{ID: turnID, Text: text})
