@@ -11977,7 +11977,7 @@ components:
     RuntimeCapabilities:
       description: What a runtime can do. Thinking levels and image input are per model, in the model catalog.
       type: object
-      required: [accounts, realHome, nativeCommands, bundled, stopEndsBackgroundTasks, permissionModes, permissionAsksByOwnRules, workingDirectory, localConfig]
+      required: [accounts, realHome, nativeCommands, bundled, stopEndsBackgroundTasks, permissionModes, permissionAsksByOwnRules, workingDirectory, localConfig, chrome]
       additionalProperties: false
       properties:
         accounts:
@@ -12024,6 +12024,9 @@ components:
         localConfig:
           type: boolean
           description: It can run with the person's own CLI configuration (Agent.useLocalConfig), as Claude Code and Codex can.
+        chrome:
+          type: boolean
+          description: It can use the person's own Chrome through the Claude in Chrome extension (Agent.chromeAccess); only Claude Code can.
 
     RuntimeStatus:
       type: object
@@ -12799,6 +12802,9 @@ components:
         useLocalConfig:
           type: boolean
           description: See Agent.useLocalConfig. Omitting it on create is the same as false; omitting it on update keeps the current value.
+        chromeAccess:
+          type: boolean
+          description: See Agent.chromeAccess. Omitting it on create is the same as false; omitting it on update keeps the current value.
         permissionMode:
           $ref: "#/components/schemas/PermissionMode"
           description: >-
@@ -12865,6 +12871,9 @@ components:
         useLocalConfig:
           type: boolean
           description: See Agent.useLocalConfig. Omitting it on create is the same as false; omitting it on update keeps the current value.
+        chromeAccess:
+          type: boolean
+          description: See Agent.chromeAccess. Omitting it on create is the same as false; omitting it on update keeps the current value.
         permissionMode:
           $ref: "#/components/schemas/PermissionMode"
           description: >-
@@ -12876,7 +12885,7 @@ components:
 
     Agent:
       type: object
-      required: [id, scope, projectId, isManager, name, address, model, runtime, prompt, promptVersion, configVersion, busy, backgroundTaskCount, session, clis, modelCredential, workingDirectory, useLocalConfig, permissionMode, importedFrom, createdAt, updatedAt]
+      required: [id, scope, projectId, isManager, name, address, model, runtime, prompt, promptVersion, configVersion, busy, backgroundTaskCount, session, clis, modelCredential, workingDirectory, useLocalConfig, chromeAccess, permissionMode, importedFrom, createdAt, updatedAt]
       additionalProperties: false
       properties:
         id: { type: string, format: uuid }
@@ -12929,6 +12938,19 @@ components:
             ssh logins whatever the local-mode switches say, and no project accounts; Loop Now still adds loopctl and its
             system prompt. Codex loads ~/.codex as it always does. The permission mode
             is the control over risky actions.
+        chromeAccess:
+          type: boolean
+          description: |
+            The Agent may use the person's own Chrome through the Claude in Chrome extension (runtimes with
+            RuntimeCapabilities.chrome: Claude Code). It works in a tab group of its own, with the sites the person is
+            signed in to, so it can act as them there. It needs the extension installed and signed in to the same
+            claude.ai account as Claude Code, and Chrome open; when they are not, the browser tool call fails with the
+            extension's message and the Agent says so in its reply. Each browser action goes through the Agent's
+            permission mode like any other tool. Each Claude Code process has its own tab group, so after a restart the
+            Agent starts a new group and leaves the earlier tabs open. When false (the default), the browser is turned
+            off explicitly, also for an Agent with useLocalConfig whose own Claude Code settings would turn it on. A
+            change applies from the next message; tasks keep the value their Agent had when they started. Runtimes
+            without the capability ignore it.
         permissionMode:
           $ref: "#/components/schemas/PermissionMode"
         importedFrom:
