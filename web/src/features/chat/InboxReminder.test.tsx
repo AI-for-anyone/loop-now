@@ -43,10 +43,16 @@ it('a message that woke a sleep early says so in the sentence, with an alarm clo
   expect(note.querySelector('[title]')).toHaveAttribute('title', `128 KiB pushed\nSleep ${sleepId}`)
 })
 
-it('long names stay on one truncated line inside the pill', () => {
-  render(<InboxReminderLine at={at} agentName="leader" sender={agentParty(makeAgent({ name: 'a-very-long-agent-name-'.repeat(8) }))} />)
-  const sentence = screen.getByRole('note').querySelector('[data-stamp-sentence]')
+it('a long name shortens by itself, so the rest of the sentence stays; the sentence still keeps to one line', () => {
+  const name = 'a-very-long-agent-name-'.repeat(8)
+  render(<InboxReminderLine at={at} agentName="leader" sender={agentParty(makeAgent({ name }))} wakeSleepId="00000000-0000-7000-8000-000000005006" />)
+  const sentence = screen.getByRole('note').querySelector('[data-stamp-sentence]')!
   expect(sentence).toHaveClass('truncate', 'min-w-0')
+  const [sender, agent] = sentence.querySelectorAll('[data-stamp-name]')
+  expect(sender).toHaveTextContent(name)
+  expect(sender).toHaveClass('truncate', 'max-w-[12em]')
+  expect(agent).toHaveTextContent(/^leader$/u)
+  expect(sentence).toHaveTextContent(`Message from ${name} woke leader early`)
 })
 
 it('reads the exact historical message once across rerenders, without unread lookup or writes; View message opens it in the Inbox tab', async () => {
