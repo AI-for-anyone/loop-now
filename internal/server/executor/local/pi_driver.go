@@ -157,6 +157,20 @@ func (pd piDriver) ready(ctx context.Context, p *proc, _ startSpec) error {
 	return nil
 }
 
+// canSwitch: Pi switches the model of a live session (set_model) and takes the thinking level before every turn; the
+// service tier is the setting of an extension given at start, so a change of it restarts the process.
+func (piDriver) canSwitch(from *modelChoice, snap agentconfig.Snapshot) bool {
+	return sameValue(from.tier, snap.ServiceTier)
+}
+
+// switchModel switches Pi to the model of the same provider; the thinking level follows in beforeTurn.
+func (piDriver) switchModel(ctx context.Context, p *proc, from *modelChoice, snap agentconfig.Snapshot) error {
+	if from.model == snap.ModelID {
+		return nil
+	}
+	return piClient(p).SetModel(ctx, snap.Provider, snap.ModelID)
+}
+
 // beforeTurn applies this turn's thinking level.
 func (pd piDriver) beforeTurn(ctx context.Context, p *proc, snap agentconfig.Snapshot) error {
 	if snap.ThinkingLevel == nil {
@@ -293,9 +307,8 @@ func (o piObserver) Usage(u pirpc.Usage, inTurn bool) {
 	eu := executor.Usage{Kind: u.Kind, Provider: u.Provider, Model: u.Model, ResponseModel: u.ResponseModel, StopReason: u.StopReason,
 		Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite, Reasoning: u.Reasoning, DurationMs: u.DurationMs}
 	if u.Kind == pirpc.UsageCompaction && eu.Provider == "" {
-		// Pi's automatic compaction uses the session's current model; the platform sets the model at startup and does
-		// not switch it midway.
-		eu.Provider, eu.Model = o.p.provider, o.p.model
+		// Pi's automatic compaction uses the session's current model: the one the platform last chose for it.
+		eu.Provider, eu.Model = o.p.provider, o.p.choice.Load().model
 	}
 	if eu.Provider == "" || eu.Model == "" {
 		eu.Provider, eu.Model = "", ""

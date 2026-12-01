@@ -28,7 +28,8 @@ go build -o /tmp/fakepi ./internal/server/executor/local/fakepi
 
 ## 命令
 
-`get_state`、`get_commands`、`prompt`、`abort`、`clear_queue`、`get_session_stats`；其他命令返回 `success:false`。
+`get_state`、`set_model`、`get_commands`、`prompt`、`abort`、`clear_queue`、`get_session_stats`；其他命令返回 `success:false`。
+`set_model` 在提供方与启动时相同时把下一轮换成该模型，否则失败 `Model not found: <provider>/<model>`（与 Pi 相同）；`FAKEPI_REFUSE_SET_MODEL` 指向的文件存在时总是失败。
 `get_commands` 按启动参数列出命令：每个 `-e <文件>`（`builtin:` 除外）一条扩展命令，名字为文件名去掉扩展名；每个 `--skill <目录>` 一条 `skill:<目录名>`。
 与 Pi 一样，首字符为 `/` 且命令名是其中某条扩展命令的 prompt 由扩展直接处理：响应 `disposition: "handled"`，没有本轮事件。
 `get_session_stats` 按 Pi 1.1.0 的 `SessionStats` 结构返回本进程报告过的全部用量之和（含工具结果、压缩与缓存预热），`cost` 恒为 0。
@@ -54,6 +55,7 @@ prompt 文本中以 `!` 开头、以空白分隔的词。默认回复 `echo: <�
 | `!rejectprompt` | prompt 响应 `success:false`，error 为 `rejected` |
 | `!handled` | prompt 响应 `data: {"disposition":"handled"}`，不发出任何事件 |
 | `!nosession` | 本轮不写会话文件（模拟首轮在落盘前失败） |
+| `!model` | 回复 `model=<provider>/<model> thinking=<level>`：本轮用的模型和思考强度 |
 | `!usage=I,O[,CR[,CW[,R]]]` | 本轮每条已结束的助手消息带这份用量（输入、输出、缓存读、缓存写、推理）；默认全为 0 |
 | `!respmodel=<name>` | 助手消息带 `responseModel` |
 | `!toolusage=I,O[,CR[,CW]]` | 工具结果消息带这份用量 |

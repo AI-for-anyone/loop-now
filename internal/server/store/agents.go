@@ -27,11 +27,15 @@ type Agent struct {
 	Prompt        string
 	PromptVersion int64
 	ConfigVersion int64
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
-	OrgID         *uuid.UUID // organization of its project; empty for a platform Agent
-	OrgName       string     // organization and project names of its project, for the address; empty for a platform Agent
-	ProjectName   string
+	// RestartVersion is the config version of the last change that needs the Agent's runtime process restarted: a
+	// change of only the model, the thinking level or the service tier leaves it, since a live process can switch to
+	// those (see UpdateAgent).
+	RestartVersion int64
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+	OrgID          *uuid.UUID // organization of its project; empty for a platform Agent
+	OrgName        string     // organization and project names of its project, for the address; empty for a platform Agent
+	ProjectName    string
 	// WorkingDirectory is the folder the Agent works in; nil is its own workspace. UseLocalConfig: it loads the
 	// person's own CLI configuration. PermissionMode is how much it may do without asking (PermissionMode*).
 	WorkingDirectory *string
@@ -122,7 +126,7 @@ const activeRunStatuses = `('starting', 'running', 'aborting')`
 // the project's Manager, and the organization ID, organization name and project name of its project (empty for a
 // platform Agent).
 const agentColumns = `agents.id, agents.project_id, agents.name, agents.model_provider, agents.model_id, agents.prompt,
-	agents.config_version, agents.created_at, agents.updated_at, agents.prompt_version,
+	agents.config_version, agents.restart_version, agents.created_at, agents.updated_at, agents.prompt_version,
 	EXISTS (SELECT 1 FROM projects mp WHERE mp.manager_agent_id = agents.id),
 	(SELECT ap.organization_id FROM projects ap WHERE ap.id = agents.project_id),
 	coalesce((SELECT ao.name FROM projects ap JOIN organizations ao ON ao.id = ap.organization_id WHERE ap.id = agents.project_id), ''),
@@ -132,7 +136,7 @@ const agentColumns = `agents.id, agents.project_id, agents.name, agents.model_pr
 
 // agentFields are the scan destinations of agentColumns; call Agent.finish after the scan.
 func agentFields(a *Agent) []any {
-	return []any{&a.ID, &a.ProjectID, &a.Name, &a.ModelProvider, &a.ModelID, &a.Prompt, &a.ConfigVersion, &a.CreatedAt, &a.UpdatedAt, &a.PromptVersion,
+	return []any{&a.ID, &a.ProjectID, &a.Name, &a.ModelProvider, &a.ModelID, &a.Prompt, &a.ConfigVersion, &a.RestartVersion, &a.CreatedAt, &a.UpdatedAt, &a.PromptVersion,
 		&a.IsManager, &a.OrgID, &a.OrgName, &a.ProjectName, &a.ThinkingLevel, &a.ServiceTier,
 		&a.WorkingDirectory, &a.UseLocalConfig, &a.PermissionMode, &a.ChromeAccess,
 		&a.imported.cli, &a.imported.sessionID, &a.imported.path, &a.imported.capture, &a.imported.at}
@@ -283,7 +287,9 @@ type AgentPatch struct {
 	ChromeAccess        *bool
 }
 
-// UpdateAgent changes an Agent; any change other than the display name increments the config version.
+// UpdateAgent changes an Agent; any change other than the display name increments the config version. The restart
+// version moves with it unless only the model, the thinking level or the service tier changed: a live runtime process
+// can switch to those for its next turn instead of restarting.
 func (s *Store) UpdateAgent(ctx context.Context, id uuid.UUID, p AgentPatch) (Agent, error) {
 	var a Agent
 	err := s.inTx(ctx, func(tx *db.Tx) error {
@@ -303,19 +309,19 @@ func (s *Store) UpdateAgent(ctx context.Context, id uuid.UUID, p AgentPatch) (Ag
 			}
 		}
 		next := cur
-		bump := false
+		bump, restart := false, false
 		promptInc := 0
 		if p.Name != nil {
 			next.Name = *p.Name
 		}
 		if p.ModelProvider != nil && *p.ModelProvider != cur.ModelProvider {
-			next.ModelProvider, bump = *p.ModelProvider, true
+			next.ModelProvider, bump, restart = *p.ModelProvider, true, true
 		}
 		if p.ModelID != nil && *p.ModelID != cur.ModelID {
 			next.ModelID, bump = *p.ModelID, true
 		}
 		if p.Prompt != nil && *p.Prompt != cur.Prompt {
-			next.Prompt, bump = *p.Prompt, true
+			next.Prompt, bump, restart = *p.Prompt, true, true
 			promptInc = 1
 		}
 		if p.ThinkingLevelSet && !sameThinking(cur.ThinkingLevel, p.ThinkingLevel) {
@@ -325,16 +331,16 @@ func (s *Store) UpdateAgent(ctx context.Context, id uuid.UUID, p AgentPatch) (Ag
 			next.ServiceTier, bump = p.ServiceTier, true
 		}
 		if p.WorkingDirectorySet && !sameThinking(cur.WorkingDirectory, p.WorkingDirectory) {
-			next.WorkingDirectory, bump = p.WorkingDirectory, true
+			next.WorkingDirectory, bump, restart = p.WorkingDirectory, true, true
 		}
 		if p.UseLocalConfig != nil && *p.UseLocalConfig != cur.UseLocalConfig {
-			next.UseLocalConfig, bump = *p.UseLocalConfig, true
+			next.UseLocalConfig, bump, restart = *p.UseLocalConfig, true, true
 		}
 		if p.PermissionMode != nil && *p.PermissionMode != cur.PermissionMode {
-			next.PermissionMode, bump = *p.PermissionMode, true
+			next.PermissionMode, bump, restart = *p.PermissionMode, true, true
 		}
 		if p.ChromeAccess != nil && *p.ChromeAccess != cur.ChromeAccess {
-			next.ChromeAccess, bump = *p.ChromeAccess, true
+			next.ChromeAccess, bump, restart = *p.ChromeAccess, true, true
 		}
 		if p.Validate != nil {
 			if err := p.Validate(next); err != nil {
@@ -352,9 +358,10 @@ func (s *Store) UpdateAgent(ctx context.Context, id uuid.UUID, p AgentPatch) (Ag
 		}
 		a, err = scanAgent(tx.QueryRow(ctx, `UPDATE agents SET name = $2, model_provider = $3, model_id = $4, prompt = $5,
 				config_version = config_version + $6, prompt_version=prompt_version+$7, thinking_level=$8, service_tier=$9, updated_at = $10,
-				working_directory = $11, use_local_config = $12, permission_mode = $13, chrome_access = $14
+				working_directory = $11, use_local_config = $12, permission_mode = $13, chrome_access = $14,
+				restart_version = CASE WHEN $15 THEN config_version + $6 ELSE restart_version END
 			WHERE id = $1 RETURNING `+agentColumns, id, next.Name, next.ModelProvider, next.ModelID, next.Prompt, inc, promptInc, next.ThinkingLevel, next.ServiceTier, tx.Now(),
-			next.WorkingDirectory, next.UseLocalConfig, next.PermissionMode, next.ChromeAccess))
+			next.WorkingDirectory, next.UseLocalConfig, next.PermissionMode, next.ChromeAccess, restart))
 		return agentNameConflict(err, next.Name)
 	})
 	return a, err
@@ -434,9 +441,10 @@ func ensureIdle(ctx context.Context, tx *db.Tx, id uuid.UUID) error {
 	return nil
 }
 
-// bumpConfig increments the config version; the caller must already have locked the Agent with lockAgent.
+// bumpConfig increments the config version, as a change that needs the runtime process restarted (the restart version
+// moves with it); the caller must already have locked the Agent with lockAgent.
 func bumpConfig(ctx context.Context, tx *db.Tx, id uuid.UUID) error {
-	_, err := tx.Exec(ctx, `UPDATE agents SET config_version = config_version + 1, updated_at = $2 WHERE id = $1`, id, tx.Now())
+	_, err := tx.Exec(ctx, `UPDATE agents SET config_version = config_version + 1, restart_version = config_version + 1, updated_at = $2 WHERE id = $1`, id, tx.Now())
 	return err
 }
 

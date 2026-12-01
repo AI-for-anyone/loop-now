@@ -70,9 +70,27 @@ type acpFlavor struct {
 	// sessionModes are the agent's session modes (session/set_mode) for the permission modes, used when its session
 	// offers them.
 	sessionModes map[string]string
+	// liveModel is how the agent's live session switches to another model and effort between turns (see
+	// acpDriver.switchModel); acpNoLiveModel when it cannot.
+	liveModel acpLiveModel
 	// hiddenCommands are the commands the agent advertises that the "/" menu leaves out (see the flavor).
 	hiddenCommands []string
 }
+
+// acpLiveModel is how an ACP agent switches a live session to another model and effort.
+type acpLiveModel int
+
+const (
+	// acpNoLiveModel: it cannot; a change restarts the process (a local command, whose model is its own).
+	acpNoLiveModel acpLiveModel = iota
+	// acpSetModel: session/set_model with the id that carries the thinking level (Antigravity; measured on agy 1.5.20:
+	// its log says "Switching model in session" and the next prompt runs on it).
+	acpSetModel
+	// acpConfigOptions: session/set_config_option for the model and for reasoning_effort (Grok, as grok 2.0.5
+	// documents in its binary; not run against a logged-in Grok). It cannot drop the effort for a level that has none
+	// (off).
+	acpConfigOptions
+)
 
 // acpInputCache is whether an agent's input token count includes the cached part (cache reads and writes, which it
 // reports beside it).
@@ -97,8 +115,8 @@ func localCommandFlavor(rt agentruntime.Runtime) acpFlavor {
 }
 
 // grokFlavor: `grok agent --always-approve --model M --reasoning-effort E --plugin-dir D stdio`. Grok's cancel is not
-// relied on: a stop ends the process.
-var grokFlavor = acpFlavor{runtime: agentruntime.Grok, binary: "grok", login: "grok login", pluginSkills: true, killOnStop: true,
+// relied on: a stop ends the process. A change of model or effort is made in the live session.
+var grokFlavor = acpFlavor{runtime: agentruntime.Grok, binary: "grok", login: "grok login", pluginSkills: true, killOnStop: true, liveModel: acpConfigOptions,
 	args: func(snap agentconfig.Snapshot, d agentDirs) []string {
 		// Outside Full access Grok's own --permission-mode (before agent) decides what it asks about; without it Grok
 		// uses the mode the person configured (measured on 1.0.92).
@@ -131,8 +149,8 @@ var grokFlavor = acpFlavor{runtime: agentruntime.Grok, binary: "grok", login: "g
 var grokModes = map[string]string{executor.ModeSupervised: "default", executor.ModeAcceptEdits: "acceptEdits", executor.ModeAuto: "auto"}
 
 // antigravityFlavor: `agy acp --dangerously-skip-permissions`; the model is chosen in the session, by the id that carries
-// the thinking level (see acpSessionModel).
-var antigravityFlavor = acpFlavor{runtime: agentruntime.Antigravity, binary: "agy", login: "agy acp --login", modelInSession: true, emptyLoadIsMissing: true,
+// the thinking level (see acpSessionModel), when it opens and again for a change.
+var antigravityFlavor = acpFlavor{runtime: agentruntime.Antigravity, binary: "agy", login: "agy acp --login", modelInSession: true, emptyLoadIsMissing: true, liveModel: acpSetModel,
 	args: func(snap agentconfig.Snapshot, _ agentDirs) []string {
 		if permissionMode(snap) == executor.ModeFull {
 			return []string{"acp", "--dangerously-skip-permissions"}
@@ -240,11 +258,13 @@ func acpSessionModel(snap agentconfig.Snapshot) string {
 
 // acpEffort is the reasoning effort for the Agent's thinking level (the runtimes name them the same way); off or none
 // leaves the model's default.
-func acpEffort(snap agentconfig.Snapshot) string {
-	if snap.ThinkingLevel == nil || *snap.ThinkingLevel == "off" {
+func acpEffort(snap agentconfig.Snapshot) string { return acpLevelEffort(snap.ThinkingLevel) }
+
+func acpLevelEffort(level *string) string {
+	if level == nil || *level == "off" {
 		return ""
 	}
-	return *snap.ThinkingLevel
+	return *level
 }
 
 // acpDriver runs an Agent Client Protocol agent installed on the user's computer (Grok, Antigravity): an unmodified CLI
@@ -366,16 +386,51 @@ type acpInstructionsRecord struct {
 func (ad acpDriver) name() string    { return runtimeName(ad.f.runtime) }
 func (ad acpDriver) runtime() string { return ad.f.runtime }
 
-// identity: the model and effort are given when the process starts (Grok) or the session opens (Antigravity); a local
-// command restarts when the command changes.
-func (ad acpDriver) identity(snap agentconfig.Snapshot) string {
-	id := snap.ModelID + "\x00" + acpEffort(snap)
+// identity: a local command restarts when the command changes. The model and effort are given when the process starts
+// (Grok) or the session opens (Antigravity), and switched in the live session afterwards (see switchModel).
+func (ad acpDriver) identity(agentconfig.Snapshot) string {
 	if c := ad.f.command; c != nil {
 		b, _ := json.Marshal(c)
 		sum := sha256.Sum256(b)
-		id += "\x00" + hex.EncodeToString(sum[:])
+		return hex.EncodeToString(sum[:])
 	}
-	return id
+	return ""
+}
+
+// canSwitch: Antigravity switches model and level together; Grok switches either, but cannot drop the effort for a
+// level that has none (off), so that change restarts. Neither has a service tier; a local command switches nothing.
+func (ad acpDriver) canSwitch(from *modelChoice, snap agentconfig.Snapshot) bool {
+	switch ad.f.liveModel {
+	case acpSetModel:
+		return sameValue(from.tier, snap.ServiceTier)
+	case acpConfigOptions:
+		return sameValue(from.tier, snap.ServiceTier) && (acpEffort(snap) != "" || acpLevelEffort(from.thinking) == "")
+	}
+	return false
+}
+
+// switchModel switches the live session: Antigravity to the id agy lists for the model at the level, Grok to the model
+// and then, when it has one, the effort (again after a new model, which may reset it).
+func (ad acpDriver) switchModel(ctx context.Context, p *proc, from *modelChoice, snap agentconfig.Snapshot) error {
+	ap := acpOf(p)
+	if ap == nil {
+		return errors.New("not an ACP process")
+	}
+	switch ad.f.liveModel {
+	case acpSetModel:
+		return ap.SetModel(ctx, ap.sessionID, acpSessionModel(snap))
+	case acpConfigOptions:
+		if from.model != snap.ModelID {
+			if err := ap.SetConfigOption(ctx, ap.sessionID, "model", snap.ModelID); err != nil {
+				return err
+			}
+		}
+		if effort := acpEffort(snap); effort != "" && (effort != acpLevelEffort(from.thinking) || from.model != snap.ModelID) {
+			return ap.SetConfigOption(ctx, ap.sessionID, "reasoning_effort", effort)
+		}
+		return nil
+	}
+	return errors.New(ad.name() + " cannot switch its model in place")
 }
 
 // syncAssets puts the Skills (loopctl and the Agent's Skill copies) where the runtime finds them: Grok's plugin
@@ -680,7 +735,7 @@ type acpObserver struct {
 }
 
 func (o acpObserver) Usage(u acp.Usage) {
-	o.e.usage(o.p, o.f.usageRecord(u, o.p.provider, o.p.model), true)
+	o.e.usage(o.p, o.f.usageRecord(u, o.p.provider, o.p.choice.Load().model), true)
 }
 
 // TaskStarted lists a command the agent moved to the background, labelled with the command.

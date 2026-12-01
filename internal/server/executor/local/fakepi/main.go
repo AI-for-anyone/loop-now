@@ -475,6 +475,8 @@ func (s *server) handle(line []byte) {
 		Images             []json.RawMessage `json:"images"`
 		Level              string            `json:"level"`
 		CustomInstructions string            `json:"customInstructions"`
+		Provider           string            `json:"provider"`
+		ModelID            string            `json:"modelId"`
 	}
 	if err := json.Unmarshal(line, &cmd); err != nil {
 		s.fail(nil, "parse", "Failed to parse command: "+err.Error())
@@ -496,6 +498,18 @@ func (s *server) handle(line []byte) {
 		s.opts.thinking = cmd.Level
 		s.mu.Unlock()
 		s.ok(cmd.ID, "set_thinking_level", nil)
+	case "set_model":
+		// As Pi does, a model the provider does not have is refused; while the file FAKEPI_REFUSE_SET_MODEL names exists,
+		// every model is.
+		_, refuse := os.Stat(os.Getenv("FAKEPI_REFUSE_SET_MODEL"))
+		if os.Getenv("FAKEPI_REFUSE_SET_MODEL") != "" && refuse == nil || cmd.Provider != s.provider() || cmd.ModelID == "" {
+			s.fail(cmd.ID, "set_model", "Model not found: "+cmd.Provider+"/"+cmd.ModelID)
+			break
+		}
+		s.mu.Lock()
+		s.opts.model = cmd.ModelID
+		s.mu.Unlock()
+		s.ok(cmd.ID, "set_model", map[string]any{"id": cmd.ModelID, "provider": cmd.Provider, "api": "fakepi"})
 	case "get_state":
 		s.ok(cmd.ID, "get_state", s.state())
 	case "get_available_models":
@@ -883,6 +897,11 @@ func (s *server) runTurn(r *turnRun, msg string, d directives, images []json.Raw
 	if !aborted {
 		s.emit(map[string]any{"type": "message_start", "message": s.assistant(nil, "pending", "")})
 		reply := d.reply(msg)
+		if d.showModel {
+			s.mu.Lock()
+			reply = "model=" + s.provider() + "/" + s.modelID() + " thinking=" + s.opts.thinking
+			s.mu.Unlock()
+		}
 		if d.errorMsg != "" && !d.hasText {
 			reply = "" // on error with no text given, output no content
 		}
@@ -1061,6 +1080,7 @@ type directives struct {
 	warm         *usageSpec
 	warmAfter    *usageSpec
 	ask          string   // !ask: send an extension dialog (confirm, select, input) before replying and wait for the answer
+	showModel    bool     // !model: reply with the model and thinking level this turn runs with
 	found        bool     // whether any directive appeared
 	rest         []string // non-directive words
 }
@@ -1102,6 +1122,8 @@ func parseDirectives(msg string) directives {
 			d.handled = true
 		case tok == "!nosession":
 			d.noSession = true
+		case tok == "!model":
+			d.showModel = true
 		case key == "!ask" && hasVal:
 			d.ask = val
 		case key == "!usage" && hasVal:

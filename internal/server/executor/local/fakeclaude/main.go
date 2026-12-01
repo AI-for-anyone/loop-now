@@ -34,6 +34,7 @@
 //	                   after it has ended; Claude Code then replies by itself once more about it, 0.5 s after that turn
 //	                   (as claude 2.1.332 did with a watcher that failed at once).
 //	fake:wait <dur>    reply waited after <dur>
+//	fake:model         reply model=<the model this turn runs on> effort=<the effort it runs with, empty for the default>
 //	fake:ask <cmd>     ask the host to use the Bash tool on <cmd> (a can_use_tool control request, as with
 //	                   --permission-prompt-tool stdio, in claude 2.1.332's shape), then reply allowed, or denied:
 //	                   <message>; an interrupt while waiting cancels the request (control_cancel_request) and ends the
@@ -50,7 +51,10 @@
 // success with an empty result and num_turns 0); a message that came meanwhile is handled after it.
 //
 // The control request stop_task (request.task_id) stops a background task: it ends as stopped (killed), and Claude Code
-// replies by itself as after any end; every control request is answered with success.
+// replies by itself as after any end. set_model (request.model) switches the model of the next turn and answers it, as
+// claude 2.1.333 does ({"model": <full name>}); apply_flag_settings with settings.effortLevel switches the effort (null:
+// the model's default). FAKECLAUDE_REFUSE_SWITCH=1 refuses both (subtype error, as claude does for an unknown model).
+// Every other control request is answered with success.
 //
 // With --output-format json (print mode, one message read whole from stdin, one result printed) the first "fake:"
 // word anywhere in the message decides: fake:args, fake:env and fake:stdin (the message as read) reply as above;
@@ -233,6 +237,7 @@ func purge(args []string) {
 // flags are the startup arguments the fake claude cares about.
 type flags struct {
 	model, sessionID, resume string
+	effort                   string
 	fork                     bool
 	// promptTool is --permission-prompt-tool: with stdio, permission prompts come to the host as can_use_tool control
 	// requests; without it (as claude 2.1.332 does), a tool that needs approval is denied at once.
@@ -255,6 +260,8 @@ func parse(args []string) flags {
 		switch args[i] {
 		case "--model":
 			f.model = next()
+		case "--effort":
+			f.effort = next()
 		case "--session-id":
 			f.sessionID = next()
 		case "--resume", "-r":
@@ -395,8 +402,10 @@ type inbound struct {
 	Type      string `json:"type"`
 	RequestID string `json:"request_id"`
 	Request   struct {
-		Subtype string `json:"subtype"`
-		TaskID  string `json:"task_id"`
+		Subtype  string         `json:"subtype"`
+		TaskID   string         `json:"task_id"`
+		Model    string         `json:"model"`
+		Settings map[string]any `json:"settings"`
 	} `json:"request"`
 	Response struct {
 		RequestID string `json:"request_id"`
@@ -453,9 +462,23 @@ func run(args []string) {
 			}
 			switch in.Type {
 			case "control_request":
-				emit(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": in.RequestID, "response": map[string]any{}}})
-				if in.Request.Subtype == "stop_task" {
-					go endTask(in.Request.TaskID, false, sess, model)
+				switch sub := in.Request.Subtype; {
+				case (sub == "set_model" || sub == "apply_flag_settings") && os.Getenv("FAKECLAUDE_REFUSE_SWITCH") == "1":
+					emit(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "error", "request_id": in.RequestID,
+						"error": "Model '" + in.Request.Model + "' not found", "error_code": "not_found", "model": model}})
+				case sub == "set_model":
+					model = "claude-" + in.Request.Model + "-fake"
+					emit(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": in.RequestID, "response": map[string]any{"model": model}}})
+				case sub == "apply_flag_settings":
+					if v, ok := in.Request.Settings["effortLevel"]; ok {
+						f.effort, _ = v.(string)
+					}
+					emit(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": in.RequestID}})
+				default:
+					emit(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": in.RequestID, "response": map[string]any{}}})
+					if sub == "stop_task" {
+						go endTask(in.Request.TaskID, false, sess, model)
+					}
 				}
 			case "user":
 				if os.Getenv("FAKECLAUDE_NO_INIT") == "1" {
@@ -654,6 +677,8 @@ func turn(f flags, sess *session, model, text string, images, prior int, lines c
 		dur, _ := time.ParseDuration(arg)
 		time.Sleep(dur)
 		reply(model, "waited")
+	case "fake:model":
+		reply(model, "model="+model+" effort="+f.effort)
 	case "fake:usage2":
 		usage["claude-helper-fake"] = map[string]any{"inputTokens": 1, "outputTokens": 1, "cacheReadInputTokens": 0, "cacheCreationInputTokens": 0, "thinkingTokens": 7}
 		reply(model, "two models")

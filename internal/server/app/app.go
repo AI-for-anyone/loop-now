@@ -585,8 +585,8 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 	first, cancelFirst := context.WithTimeout(ctx, piFirstReadTimeout)
 	readers[agentruntime.Pi].refresh(first)
 	cancelFirst()
-	for runtime, r := range readers {
-		go a.localModelRefresher(baseCtx, r, cfg.CodexModelsRefresh, runtime == agentruntime.Pi)
+	for _, r := range readers {
+		go a.localModelRefresher(baseCtx, r, cfg.CodexModelsRefresh)
 	}
 	a.API.RefreshLocalModels = func(ctx context.Context) {
 		var wg sync.WaitGroup

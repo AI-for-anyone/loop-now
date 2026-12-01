@@ -156,7 +156,19 @@ func (f *fakeSource) MarkSessionMissing(_ context.Context, id uuid.UUID, _ *uuid
 
 func (f *fakeSource) DeletedAgentIDs(context.Context) ([]uuid.UUID, error) { return f.deleted, nil }
 
+// update changes the Agent's config as a change that needs the runtime process restarted: the config version and the
+// restart version move.
 func (f *fakeSource) update(id uuid.UUID, fn func(s *agentconfig.Snapshot)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	fn(f.snaps[id])
+	f.snaps[id].ConfigVersion++
+	f.snaps[id].RestartVersion = f.snaps[id].ConfigVersion
+}
+
+// updateModel changes only the model, the thinking level or the service tier, as the store does: the config version
+// moves and the restart version stays.
+func (f *fakeSource) updateModel(id uuid.UUID, fn func(s *agentconfig.Snapshot)) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	fn(f.snaps[id])
@@ -237,7 +249,7 @@ func newHarness(t *testing.T, mutate func(o *Options), tmplDir string) *harness 
 
 func (h *harness) agent(fn func(s *agentconfig.Snapshot)) uuid.UUID {
 	id := uuid.Must(uuid.NewV7())
-	s := &agentconfig.Snapshot{AgentID: id, ConfigVersion: 1, Provider: "anthropic", ModelID: "claude-x",
+	s := &agentconfig.Snapshot{AgentID: id, ConfigVersion: 1, RestartVersion: 1, Provider: "anthropic", ModelID: "claude-x",
 		CLIPayloads: map[string]clitemplate.Payload{}}
 	if fn != nil {
 		fn(s)
@@ -1049,9 +1061,7 @@ func TestAgentTokens(t *testing.T) {
 
 	// A config change restarts Pi: the old token is revoked and the new process gets a new token.
 	first := live[0]
-	h.src.mu.Lock()
-	h.src.snaps[id].ConfigVersion = 2
-	h.src.mu.Unlock()
+	h.src.update(id, func(s *agentconfig.Snapshot) { s.Prompt = "Be brief." })
 	h.exec(id, "once more")
 	live = tokens.live()
 	if len(live) != 1 || live[0] == first || readDump(t, dumpPath).Env["LOOPCTL_AGENT_TOKEN"] != live[0] {

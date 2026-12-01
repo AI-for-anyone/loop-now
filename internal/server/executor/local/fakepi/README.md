@@ -28,7 +28,8 @@ It accepts `--mode rpc`, `--no-approve`, `--offline`, `--no-skills`, `--skill <p
 
 ## Commands
 
-`get_state`, `get_commands`, `prompt`, `abort`, `clear_queue` and `get_session_stats`; other commands return `success:false`.
+`get_state`, `set_model`, `get_commands`, `prompt`, `abort`, `clear_queue` and `get_session_stats`; other commands return `success:false`.
+`set_model` switches the model for the next turn when the provider is the one Pi started with, and otherwise fails `Model not found: <provider>/<model>` (as Pi does); while the file `FAKEPI_REFUSE_SET_MODEL` names exists it always fails.
 `get_commands` lists commands from the startup arguments: one extension command per `-e <file>` (except `builtin:`), named after the file without its extension, and one `skill:<directory name>` per `--skill <directory>`.
 As in Pi, a prompt whose first character is `/` and whose command name is one of the extension commands is handled by the extension directly: the response has `disposition: "handled"` and the turn has no events.
 `get_session_stats` returns, in Pi 1.1.0's `SessionStats` shape, the sum of all usage this process has reported (including tool results, compaction and cache warming); `cost` is always 0.
@@ -54,6 +55,7 @@ Words in the prompt text that start with `!`, separated by whitespace. The defau
 | `!rejectprompt` | The prompt response is `success:false` with error `rejected` |
 | `!handled` | The prompt response is `data: {"disposition":"handled"}` and no events are emitted |
 | `!nosession` | Do not write the session file this turn (imitates a first turn that fails before it is saved) |
+| `!model` | Reply `model=<provider>/<model> thinking=<level>`: the model and thinking level this turn runs with |
 | `!usage=I,O[,CR[,CW[,R]]]` | Every finished assistant message this turn carries this usage (input, output, cache read, cache write, reasoning); all 0 by default |
 | `!respmodel=<name>` | Assistant messages carry `responseModel` |
 | `!toolusage=I,O[,CR[,CW]]` | Tool result messages carry this usage |

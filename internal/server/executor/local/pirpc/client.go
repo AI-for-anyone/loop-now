@@ -237,6 +237,23 @@ func (c *Client) SetThinkingLevel(ctx context.Context, level string) error {
 	return nil
 }
 
+// SetModel switches the session to another model of the provider for the next turn (set_model); Pi refuses a model its
+// registry does not have. The answer must name the model chosen.
+func (c *Client) SetModel(ctx context.Context, provider, modelID string) error {
+	data, err := c.Call(ctx, "set_model", map[string]any{"provider": provider, "modelId": modelID})
+	if err != nil {
+		return err
+	}
+	var m struct {
+		ID       string `json:"id"`
+		Provider string `json:"provider"`
+	}
+	if json.Unmarshal(data, &m) != nil || m.ID != modelID || m.Provider != provider {
+		return fmt.Errorf("pirpc: set_model answered with another model: %s", data)
+	}
+	return nil
+}
+
 // CompactResult is the change in context tokens from a manual compaction. EstimatedTokensAfter is Pi's estimate.
 // A non-empty Skipped means Pi did not compact (CompactTooSmall, CompactAlreadyDone, CompactCancelled); all token
 // counts are then 0.

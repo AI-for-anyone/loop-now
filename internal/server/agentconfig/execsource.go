@@ -35,10 +35,13 @@ type Snapshot struct {
 	TaskID               uuid.UUID
 	AgentID              uuid.UUID
 	ConfigVersion        int64
-	CredentialIdentity   string
-	Provider             string
-	ModelID              string
-	PromptLayers         *prompts.Layers
+	// RestartVersion is the config version of the last change that needs the runtime process restarted; a change of only
+	// the model, the thinking level or the service tier leaves it (a live process may switch to those in place).
+	RestartVersion     int64
+	CredentialIdentity string
+	Provider           string
+	ModelID            string
+	PromptLayers       *prompts.Layers
 	// ContextProjectID is the visible context layer: the project for a project Agent (including instances inside a
 	// task), nil (global) for a platform Agent.
 	ContextProjectID *uuid.UUID
@@ -131,7 +134,7 @@ func (s *Service) ExecutionSnapshot(ctx context.Context, agentID uuid.UUID) (Sna
 		return Snapshot{}, err
 	}
 	a := captured.Agent
-	snap := Snapshot{ContextProjectID: a.ProjectID, AgentID: a.ID, ConfigVersion: a.ConfigVersion, CredentialIdentity: captured.CredentialIdentity, Provider: a.ModelProvider, ModelID: a.ModelID, Prompt: a.Prompt, PromptLayers: prompts.Clone(captured.Prompts),
+	snap := Snapshot{ContextProjectID: a.ProjectID, AgentID: a.ID, ConfigVersion: a.ConfigVersion, RestartVersion: a.RestartVersion, CredentialIdentity: captured.CredentialIdentity, Provider: a.ModelProvider, ModelID: a.ModelID, Prompt: a.Prompt, PromptLayers: prompts.Clone(captured.Prompts),
 		CLIPayloads: map[string]clitemplate.Payload{}}
 	// A model its runtime's CLI does not list (not installed, not logged in to that provider, or left out for long) is
 	// a *modelcatalog.NotListedError.

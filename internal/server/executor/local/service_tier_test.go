@@ -44,9 +44,9 @@ func TestServiceTierExecutorRebuildsAndResumesFixedParameter(t *testing.T) {
 	if session == "" {
 		t.Fatal("missing session")
 	}
-	// Saving standard changes configVersion, replacing the old process while
-	// retaining the same runtime/session, rather than inheriting its old speed.
-	h.src.update(id, func(s *agentconfig.Snapshot) { standard := "default"; s.ServiceTier = &standard })
+	// Saving standard changes only the model choice, yet Pi takes the speed at start: the old process is replaced
+	// while the same runtime/session is retained, rather than inheriting its old speed.
+	h.src.updateModel(id, func(s *agentconfig.Snapshot) { standard := "default"; s.ServiceTier = &standard })
 	if result, _ := h.exec(id, "second"); result.Outcome != executor.OutcomeCompleted {
 		t.Fatal(result)
 	}

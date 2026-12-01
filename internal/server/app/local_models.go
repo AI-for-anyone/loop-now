@@ -25,10 +25,10 @@ func runtimeListsProvider(runtime, provider string) bool {
 // piFirstReadTimeout bounds the read of Pi's model list at startup, before anything is dispatched.
 const piFirstReadTimeout = 15 * time.Second
 
-// localModelRefresher reads a local CLI's model list once at startup (unless it was read already: readAlready), then
-// every interval until ctx ends (an interval of 0 reads it only once).
-func (a *App) localModelRefresher(ctx context.Context, r *localModelReader, every time.Duration, readAlready bool) {
-	if !readAlready {
+// localModelRefresher reads a local CLI's model list once at startup (unless it was read already), then every interval
+// until ctx ends (an interval of 0 reads it only once).
+func (a *App) localModelRefresher(ctx context.Context, r *localModelReader, every time.Duration) {
+	if !r.wasRead() {
 		r.refresh(ctx)
 	}
 	if every <= 0 {
@@ -188,6 +188,13 @@ func (r *localModelReader) refresh(ctx context.Context) {
 	r.running--
 	r.readAt, r.stale = r.now(), stale
 	r.mu.Unlock()
+}
+
+// wasRead reports whether the list was read at least once.
+func (r *localModelReader) wasRead() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return !r.readAt.IsZero()
 }
 
 // touch is called when the model lists are read: it starts a background read (under ctx) when one is due and none is
