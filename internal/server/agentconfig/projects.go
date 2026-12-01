@@ -40,17 +40,11 @@ func (s *Service) DeleteProject(ctx context.Context, id uuid.UUID) error {
 	if err != nil {
 		return err
 	}
-	if s.ModelAuth != nil {
-		if err := s.ModelAuth.CancelProjectLogins(ctx, id, nil); err != nil && s.Logger != nil {
-			s.Logger.Warn("project login resource cleanup timed out", "projectId", id, "code", "auth_cleanup_timeout")
-		}
-	}
 	if s.CancelProjectCLILogins != nil {
 		if e := s.CancelProjectCLILogins(ctx, id); e != nil && s.Logger != nil {
 			s.Logger.Warn("project CLI login resource cleanup timed out", "stage", "deleted_project_login_cleanup", "projectId", id.String())
 		}
 	}
-	s.cancelDeletedAgentLogins(ctx, ids)
 	for _, aid := range ids {
 		if s.Releaser != nil {
 			if err := s.Releaser.Release(ctx, aid); err != nil {

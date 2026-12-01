@@ -4,7 +4,6 @@ import { useAllModels, useModelProviders, useModelsOf, useRuntimes } from '@/api
 import { t } from '@/i18n'
 import { describeError } from '@/lib/errors'
 import { canRun, railOrder, runtimeReadiness, statusOf, useRuntimeLookup, type AgentRuntime, type RuntimeDefinition } from '@/lib/runtime'
-import type { ScopeKey } from '@/lib/scope'
 import { choosableLevels } from '@/lib/thinking'
 import { cn } from '@/lib/utils'
 import { ModelList } from './ModelList'
@@ -42,10 +41,6 @@ interface RunnerPickerProps {
   // A model was chosen. The thinking level goes with it: the current one when the new model has it, otherwise its default (null).
   onChoose: (choice: RunnerChoice) => void
   onThinkingChange: (level: ThinkingLevel | null) => void
-  // The Agent being edited: the catalog is read with it, so every provider says whether this Agent can use it now.
-  agentId?: string
-  // Creating an Agent in this project or the platform (a scope key): the catalog says which providers it could use right away.
-  newIn?: ScopeKey
   // inline: a field in a form (New Agent, Writing settings). popover: opened from the message box or Basics; the search box takes focus.
   variant?: 'inline' | 'popover'
   labelledBy?: string
@@ -60,10 +55,10 @@ const MODEL_LIMIT = 200
 // Two-column selector on desktop (vertical runtime list on the left, model search/tree + context strip + thinking-level bar on the
 // right), collapsing to a wrapping multi-row runtime header above the models on narrow screens so the rail never scrolls horizontally.
 // Runtimes, capabilities and status are read only through lib/runtime.ts.
-export function RunnerPicker({ value, thinkingLevel, onChoose, onThinkingChange, agentId, newIn, variant = 'inline', labelledBy, invalid, offers, lead }: RunnerPickerProps) {
+export function RunnerPicker({ value, thinkingLevel, onChoose, onThinkingChange, variant = 'inline', labelledBy, invalid, offers, lead }: RunnerPickerProps) {
   const lookup = useRuntimeLookup()
-  const catalog = useModelProviders(agentId ?? (newIn === undefined ? undefined : { newIn }))
-  const statuses = useRuntimes(lookup.all.some((definition) => !definition.capabilities.bundled))
+  const catalog = useModelProviders()
+  const statuses = useRuntimes()
   const panelId = useId(), tabBase = useId()
   const tabId = (id: AgentRuntime) => `${tabBase}-${id}`
   const searchRef = useRef<HTMLInputElement>(null)
@@ -77,7 +72,7 @@ export function RunnerPicker({ value, thinkingLevel, onChoose, onThinkingChange,
 
   const read = { checking: statuses.isLoading, failed: statuses.isError }
   const statusFor = (definition: RuntimeDefinition) => statusOf(statuses.data?.runtimes, definition)
-  const readinessOf = (definition: RuntimeDefinition) => runtimeReadiness(definition, { ...read, status: statusFor(definition) })
+  const readinessOf = (definition: RuntimeDefinition) => runtimeReadiness({ ...read, status: statusFor(definition) })
   const offered = offers ? lookup.all.filter(offers) : lookup.all
   const entries: RailEntry[] = railOrder(offered, readinessOf).map((definition) => ({
     definition,
@@ -134,7 +129,6 @@ export function RunnerPicker({ value, thinkingLevel, onChoose, onThinkingChange,
   // Only the failures of the providers listed here show in the list.
   const listedFailures = new Map([...failures].filter(([id]) => own.some((provider) => provider.id === id)))
   const { rows, hidden } = buildRows({ providers: own, models, expanded, grouped, query, limit: MODEL_LIMIT })
-  const pickable = rows.filter((row) => row.kind !== 'section')
 
   const chosen = value ? modelKey(value.provider, value.modelId) : null
   const chosenModel = value ? models.get(value.provider)?.find((model) => model.id === value.modelId) : undefined
@@ -144,7 +138,7 @@ export function RunnerPicker({ value, thinkingLevel, onChoose, onThinkingChange,
 
   // The keyboard's row: kept while it is still listed, otherwise the chosen model, otherwise the first row.
   const [active, setActive] = useState<string | null>(null)
-  const activeKey = pickable.some((row) => row.key === active) ? active : (pickable.find((row) => row.key === chosen)?.key ?? pickable[0]?.key ?? null)
+  const activeKey = rows.some((row) => row.key === active) ? active : (rows.find((row) => row.key === chosen)?.key ?? rows[0]?.key ?? null)
 
   const toggle = (providerId: string) =>
     setExpanded((current) => {
@@ -166,12 +160,9 @@ export function RunnerPicker({ value, thinkingLevel, onChoose, onThinkingChange,
   const showCurrent = value && catalog.data && (!valueProvider || (models.get(value.provider) !== undefined && !chosenModel))
   // The model in use stays named when the catalog or its provider's models cannot be read.
   const showInUse = value && (catalog.isError || failures.has(value.provider))
-  // A line at the foot of the model list on whose login the runtime runs: its own login on this computer (with the path that was found),
-  // or the accounts and keys the platform keeps.
+  // A line at the foot of the model list on whose login the runtime runs: its own login on this computer (with the path that was found).
   const browsedStatus = browsed ? statusFor(browsed.definition) : undefined
-  const colophon =
-    browsed &&
-    (browsed.definition.acpCommandId ? t.runtime.picker.addedNote(browsed.definition.name) : browsed.definition.capabilities.accounts === 'local' ? t.runtime.providerNote(browsed.definition.name) : t.runtime.picker.managed)
+  const colophon = browsed && (browsed.definition.acpCommandId ? t.runtime.picker.addedNote(browsed.definition.name) : t.runtime.providerNote(browsed.definition.name))
 
   const showColophon = Boolean(colophon && !(lead && leading) && !catalog.isError && !(browsed && readiness?.state === 'problem'))
   const hasContextStrip = Boolean(showColophon || showCurrent || showInUse)
@@ -190,7 +181,7 @@ export function RunnerPicker({ value, thinkingLevel, onChoose, onThinkingChange,
         variant === 'popover' && 'min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] sm:grid-rows-[minmax(0,1fr)]',
       )}
     >
-      {/* Left rail on desktop (wrapping rows on narrow screens): local CLIs first, bundled runtime last. */}
+      {/* Left rail on desktop (wrapping rows on narrow screens): runtimes that can run first, those with a problem after them. */}
       <div ref={railRef} className="flex min-h-0 min-w-0 flex-col border-b border-hairline bg-surface-subtle/60 sm:border-r sm:border-b-0">
         {lookup.error ? (
           <p className="px-3 py-2 text-[13px] font-medium text-red-text">{describeError(lookup.error)}</p>

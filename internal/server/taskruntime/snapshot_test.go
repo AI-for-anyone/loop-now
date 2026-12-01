@@ -12,7 +12,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"loop-now/internal/server/modelcredential"
 	"loop-now/internal/server/prompts"
 )
 
@@ -27,7 +26,7 @@ func fixture(t *testing.T) (Scope, uuid.UUID, CaptureInput) {
 	}
 	input := CaptureInput{
 		Configuration: Configuration{Prompts: &prompts.Layers{Format: prompts.FormatV1, AgentVersion: 1, AgentPrompt: "private prompt text"}, AgentID: a, ConfigVersion: 1, Provider: "example-provider", ModelID: "example-model", Prompt: "private prompt text", CLIs: []string{"lark-cli", "gh"}, Skills: []Skill{{Name: "review", Files: []File{{Path: "SKILL.md", Content: []byte("skill contents")}, {Path: "scripts/check.sh", Content: []byte("echo fixture")}}}}},
-		Credentials: Credentials{Model: map[string]string{"EXAMPLE_MODEL_KEY": secretSentinel}, CLI: map[string]CredentialPayload{
+		Credentials: Credentials{CLI: map[string]CredentialPayload{
 			"gh":       {Env: map[string]string{"GH_TOKEN": secretSentinel}},
 			"lark-cli": {Files: []File{{Path: ".config/example.json", Content: []byte(secretSentinel)}}},
 		}},
@@ -133,7 +132,6 @@ func TestImmutableCaptureAndReadCopies(t *testing.T) {
 	input.Configuration.Prompts.AgentPrompt = "changed"
 	input.Configuration.CLIs[0] = "other"
 	input.Configuration.Skills[0].Files[0].Content[0] = 'X'
-	input.Credentials.Model["EXAMPLE_MODEL_KEY"] = "changed"
 	input.Credentials.CLI["gh"].Env["GH_TOKEN"] = "changed"
 	input.Credentials.CLI["lark-cli"].Files[0].Content[0] = 'X'
 	read := s.Configuration()
@@ -141,7 +139,6 @@ func TestImmutableCaptureAndReadCopies(t *testing.T) {
 	read.CLIs[0] = "other"
 	read.Prompt = "changed"
 	creds, _ := s.Credentials()
-	creds.Model["EXAMPLE_MODEL_KEY"] = "changed"
 	creds.CLI["gh"].Env["GH_TOKEN"] = "changed"
 	creds.CLI["lark-cli"].Files[0].Content[0] = 'Y'
 	meta := s.Metadata()
@@ -157,7 +154,7 @@ func TestImmutableCaptureAndReadCopies(t *testing.T) {
 		t.Fatal(err)
 	}
 	newCreds, err := newSnap.Credentials()
-	if err != nil || newSnap.Configuration().Prompt != "changed" || newCreds.Model["EXAMPLE_MODEL_KEY"] != "changed" {
+	if err != nil || newSnap.Configuration().Prompt != "changed" || newCreds.CLI["gh"].Env["GH_TOKEN"] != "changed" {
 		t.Fatal("new capture ignored changed input")
 	}
 }
@@ -184,7 +181,7 @@ func TestEncodingStoresPlaintextAndSafeDiagnostics(t *testing.T) {
 		t.Fatal("roundtrip changed configuration")
 	}
 	creds, err := restored.Credentials()
-	if err != nil || creds.Model["EXAMPLE_MODEL_KEY"] != secretSentinel || string(creds.CLI["lark-cli"].Files[0].Content) != secretSentinel {
+	if err != nil || creds.CLI["gh"].Env["GH_TOKEN"] != secretSentinel || string(creds.CLI["lark-cli"].Files[0].Content) != secretSentinel {
 		t.Fatal("credentials not restored")
 	}
 	again, err := restored.Encode()
@@ -254,7 +251,11 @@ func TestDecodeRejectsInvalidData(t *testing.T) {
 		"sealed credentials": func(m map[string]any) {
 			m["credentials"] = map[string]any{"Alg": "A256GCM-envelope-v1", "KeyID": "local-x", "WrappedDEK": "AA==", "Nonce": "AA==", "Ciphertext": "AA=="}
 		},
-		"credential env type": func(m map[string]any) { m["credentials"].(map[string]any)["model"] = []string{"not-a-map"} },
+		"credential env type": func(m map[string]any) { m["credentials"].(map[string]any)["cli"] = []string{"not-a-map"} },
+		// Migration 26 removed the model binding, the model key and the models.json fragment from every snapshot.
+		"model key":   func(m map[string]any) { m["credentials"].(map[string]any)["model"] = map[string]string{} },
+		"model login": func(m map[string]any) { m["credentials"].(map[string]any)["modelAuth"] = map[string]string{} },
+		"models.json": func(m map[string]any) { m["configuration"].(map[string]any)["modelsJson"] = map[string]any{} },
 	}
 	for name, fn := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -294,9 +295,9 @@ func TestCaptureValidation(t *testing.T) {
 		},
 		"escape file":          func(i *CaptureInput) { i.Configuration.Skills[0].Files[0].Path = "../bad" },
 		"unallowed credential": func(i *CaptureInput) { i.Credentials.CLI["other"] = CredentialPayload{} },
-		"bad env name":         func(i *CaptureInput) { i.Credentials.Model["KEY=bad"] = "ignored" },
+		"bad env name":         func(i *CaptureInput) { i.Credentials.CLI["gh"].Env["KEY=bad"] = "ignored" },
 		"non utf8 prompt":      func(i *CaptureInput) { i.Configuration.Prompt = string([]byte{0xff}) },
-		"non utf8 credential":  func(i *CaptureInput) { i.Credentials.Model["EXAMPLE_MODEL_KEY"] = string([]byte{0xff}) },
+		"non utf8 credential":  func(i *CaptureInput) { i.Credentials.CLI["gh"].Env["GH_TOKEN"] = string([]byte{0xff}) },
 		"missing prompts":      func(i *CaptureInput) { i.Configuration.Prompts = nil },
 	}
 	for name, fn := range mutations {
@@ -333,7 +334,7 @@ func TestConcurrentReadIsolation(t *testing.T) {
 					t.Error("read failed")
 					return
 				}
-				c.Model["EXAMPLE_MODEL_KEY"] = "changed"
+				c.CLI["gh"].Env["GH_TOKEN"] = "changed"
 				c.CLI["lark-cli"].Files[0].Content[0] = 'X'
 				b, err := s.Encode()
 				if err != nil {
@@ -348,130 +349,24 @@ func TestConcurrentReadIsolation(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	if c, err := s.Credentials(); err != nil || c.Model["EXAMPLE_MODEL_KEY"] != secretSentinel || string(c.CLI["lark-cli"].Files[0].Content) != secretSentinel {
+	if c, err := s.Credentials(); err != nil || c.CLI["gh"].Env["GH_TOKEN"] != secretSentinel || string(c.CLI["lark-cli"].Files[0].Content) != secretSentinel {
 		t.Fatal("concurrent readers changed snapshot")
 	}
 }
 
 func TestInvalidPayloadReturnsNoPartialCredentials(t *testing.T) {
 	s := captureFixture(t)
-	// The model part is valid but the CLI part is not in the allow list; the model credentials read first must not be
-	// returned.
-	s.env.Credentials = &credentialsWire{Model: map[string]string{"EXAMPLE_MODEL_KEY": secretSentinel}, CLI: map[string]payloadWire{"unallowed": {}}}
+	// One CLI payload is valid but another is not in the allow list; the valid one must not be returned.
+	s.env.Credentials = &credentialsWire{CLI: map[string]payloadWire{"gh": {Env: map[string]string{"GH_TOKEN": secretSentinel}}, "unallowed": {}}}
 	c, err := s.Credentials()
-	if !errors.Is(err, ErrCredentials) || c.Model != nil || c.CLI != nil {
+	if !errors.Is(err, ErrCredentials) || c.CLI != nil {
 		t.Fatal("invalid payload returned partial credentials")
 	}
 	if strings.Contains(err.Error(), secretSentinel) {
 		t.Fatal("error exposes plaintext")
 	}
-	if !rejected(withCredentialsJSON(t, captureFixture(t), []byte(`{"model":{"EXAMPLE_MODEL_KEY":"x"},"cli":{"unallowed":{"env":{},"files":[]}}}`))) {
+	if !rejected(withCredentialsJSON(t, captureFixture(t), []byte(`{"cli":{"gh":{"env":{"GH_TOKEN":"x"},"files":[]},"unallowed":{"env":{},"files":[]}}}`))) {
 		t.Fatal("stored invalid payload accepted")
-	}
-}
-
-// A converted v1 payload keeps its original credential map; no current Agent
-// lookup or rewrite happens on read.
-func TestConvertedSourceVersion1PreservesCredentialMap(t *testing.T) {
-	scope, id, input := fixture(t)
-	cfg := cloneConfig(input.Configuration)
-	cfg.Prompts = nil
-	data := encodeEnvelope(t, envelope{SchemaVersion: frozenSourcesSchema, SourceVersion: 1, SnapshotID: id, Scope: scope.wire(), Configuration: cfg, Credentials: &credentialsWire{Model: input.Credentials.Model}})
-	restored, err := Decode(data)
-	if err != nil {
-		t.Fatal("converted v1 snapshot rejected", err)
-	}
-	credentials, err := restored.Credentials()
-	if err != nil || !reflect.DeepEqual(credentials.Model, input.Credentials.Model) {
-		t.Fatal("v1 credential map changed", err)
-	}
-	roundtrip, err := restored.Encode()
-	if err != nil || !bytes.Equal(data, roundtrip) {
-		t.Fatal("converted snapshot was rewritten", err)
-	}
-	ref := modelcredential.Binding{VersionID: uuid.New(), AgentID: scope.AgentID(), Provider: cfg.Provider}
-	restored.env.Credentials = &credentialsWire{ModelAuth: &ref}
-	if _, err := restored.Credentials(); !errors.Is(err, ErrCredentials) {
-		t.Fatal("source v1 accepted a model grant", err)
-	}
-}
-
-func TestSnapshotGrantBindingIsImmutableAndScoped(t *testing.T) {
-	scope, id, input := fixture(t)
-	ref := modelcredential.Binding{VersionID: uuid.New(), AgentID: scope.AgentID(), Provider: input.Configuration.Provider}
-	input.Credentials.Model = nil
-	input.Credentials.ModelAuth = &ref
-	snap, err := Capture(scope, id, input)
-	if err != nil {
-		t.Fatal(err)
-	}
-	original := ref
-	original.OwnerKind = "agent"
-	ref.VersionID = uuid.New()
-	credentials, err := snap.Credentials()
-	if err != nil || *credentials.ModelAuth != original {
-		t.Fatal("grant was rebound", err)
-	}
-	credentials.ModelAuth.VersionID = uuid.New()
-	data, _ := snap.Encode()
-	restored, err := Decode(data)
-	if err != nil {
-		t.Fatal(err)
-	}
-	credentials, err = restored.Credentials()
-	if err != nil || *credentials.ModelAuth != original {
-		t.Fatal("grant did not survive snapshot roundtrip", err)
-	}
-	for _, mutate := range []func(*modelcredential.Binding){
-		func(b *modelcredential.Binding) { b.AgentID = uuid.New() },
-		func(b *modelcredential.Binding) { b.Provider = "other" },
-	} {
-		bad := original
-		mutate(&bad)
-		input.Credentials.ModelAuth = &bad
-		if _, err := Capture(scope, uuid.New(), input); err == nil {
-			t.Fatal("cross identity grant accepted")
-		}
-		restored.env.Credentials = &credentialsWire{ModelAuth: &bad}
-		if _, err := restored.Credentials(); !errors.Is(err, ErrCredentials) {
-			t.Fatal("stored cross identity grant accepted")
-		}
-	}
-}
-
-func TestConvertedSourceVersion2PromptRules(t *testing.T) {
-	scope, id, input := fixture(t)
-	cfg := cloneConfig(input.Configuration)
-	cfg.Prompts = nil
-	ref := modelcredential.Binding{VersionID: uuid.New(), AgentID: scope.AgentID(), Provider: cfg.Provider}
-	data := encodeEnvelope(t, envelope{SchemaVersion: frozenSourcesSchema, SourceVersion: 2, SnapshotID: id, Scope: scope.wire(), Configuration: cfg, Credentials: &credentialsWire{ModelAuth: &ref, CLI: map[string]payloadWire{}}})
-	restored, err := Decode(data)
-	if err != nil {
-		t.Fatal(err)
-	}
-	creds, err := restored.Credentials()
-	if err != nil || creds.ModelAuth == nil || *creds.ModelAuth != ref {
-		t.Fatal("v2 grant binding changed", err)
-	}
-	got, err := restored.Encode()
-	if err != nil || !bytes.Equal(got, data) || restored.Configuration().Prompts != nil {
-		t.Fatal("v2 rewritten", err)
-	}
-	for _, source := range []int{3, 0} {
-		bad := mutateEncoding(t, restored, func(m map[string]any) {
-			if source == 0 {
-				delete(m, "sourceVersion")
-			} else {
-				m["sourceVersion"] = source
-			}
-		})
-		if _, err = Decode(bad); err == nil {
-			t.Fatalf("source %d accepted without explicit layers", source)
-		}
-	}
-	withPrompts := cloneConfig(input.Configuration)
-	if _, err = Decode(encodeEnvelope(t, envelope{SchemaVersion: frozenSourcesSchema, SourceVersion: 2, SnapshotID: id, Scope: scope.wire(), Configuration: withPrompts, Credentials: &credentialsWire{CLI: map[string]payloadWire{}}})); err == nil {
-		t.Fatal("source v2 accepted prompt layers")
 	}
 }
 
@@ -483,7 +378,7 @@ func TestConvertedLegacySourceVersionsRejectNewIdentityFields(t *testing.T) {
 			if version < 3 {
 				cfg.Prompts = nil
 			}
-			encoded := encodeEnvelope(t, envelope{SchemaVersion: frozenSourcesSchema, SourceVersion: version, SnapshotID: id, Scope: scope.wire(), Configuration: cfg, Credentials: &credentialsWire{Model: map[string]string{"SYNTHETIC_OLD_KEY": "old-value"}, CLI: map[string]payloadWire{}}})
+			encoded := encodeEnvelope(t, envelope{SchemaVersion: frozenSourcesSchema, SourceVersion: version, SnapshotID: id, Scope: scope.wire(), Configuration: cfg, Credentials: &credentialsWire{CLI: map[string]payloadWire{}}})
 			restored, err := Decode(encoded)
 			if err != nil {
 				t.Fatal(err)

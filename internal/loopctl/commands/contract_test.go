@@ -51,8 +51,6 @@ func adminSamples() map[string]clitest.Sample {
 		"DELETE /agents/{agentId}/clis/{cli}":                  none,
 		"PUT /agents/{agentId}/clis/{cli}/credential":          ok(credentialMeta()),
 		"DELETE /agents/{agentId}/clis/{cli}/credential":       none,
-		"PUT /agents/{agentId}/model-credential":               ok(credentialMeta()),
-		"DELETE /agents/{agentId}/model-credential":            none,
 		"GET /agents/{agentId}/skills":                         ok(map[string]any{"skills": []any{agentSkillSummary()}}),
 		"POST /agents/{agentId}/skills":                        created(agentSkill()),
 		"GET /agents/{agentId}/skills/{agentSkillId}":          ok(agentSkill()),

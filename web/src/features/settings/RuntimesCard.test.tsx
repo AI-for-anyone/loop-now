@@ -26,11 +26,13 @@ const claude = () => screen.findByRole('region', { name: 'Claude Code' })
 const notFound = { available: false, version: null, binaryPath: null, unavailableReason: 'not_found', login: null } as const
 
 describe('Agent runtimes in global settings', () => {
-  it('Pi shows its version; Claude Code shows version, path, login method and subscription, and check time, with no warning when available and logged in', async () => {
+  it('Pi and Claude Code each show version, path, login, and check time, with no warning when available and logged in', async () => {
     setup(runtimeList())
     const cc = await claude()
     const pi = screen.getByRole('region', { name: 'Pi' })
-    expect(pi).toHaveTextContent('PiVersion 1.1.0Available')
+    expect(pi).toHaveTextContent('PiVersion 1.5.2AvailableLogged in')
+    expect(pi).toHaveTextContent('Path/usr/local/bin/pi')
+    expect(within(pi).queryByRole('note')).toBeNull()
     expect(cc).toHaveTextContent('Claude CodeVersion 2.1.0AvailableLogged in')
     expect(cc).toHaveTextContent('Path/usr/local/lib/node_modules/@anthropic-ai/claude-code/cli.js')
     expect(cc).toHaveTextContent('Loginclaude.ai · max subscription')
@@ -78,6 +80,26 @@ describe('Agent runtimes in global settings', () => {
     expect(screen.getByRole('region', { name: 'Claude Code' })).toHaveTextContent('Logged in')
   })
 
+  it('Pi not installed or not logged in: its own words, naming pi and how it logs in to a provider', async () => {
+    setup(runtimeList({}, notFound))
+    const pi = await screen.findByRole('region', { name: 'Pi' })
+    expect(pi).toHaveTextContent(/^PiUnavailable/)
+    expect(within(pi).getByRole('note')).toHaveTextContent(/^pi wasn't found on this computer: install Pi and make sure pi runs in a terminal\.$/)
+  })
+
+  it('Pi logged out: a note to log it in to a provider with pi auth login', async () => {
+    setup(runtimeList({}, { login: { state: 'logged_out', authMethod: null, subscriptionType: null } }))
+    const pi = await screen.findByRole('region', { name: 'Pi' })
+    expect(pi).toHaveTextContent('AvailableLogged out')
+    expect(within(pi).getByRole('note')).toHaveTextContent("Pi isn't logged in to any provider on this computer: run pi auth login followed by a provider, such as anthropic, in a terminal there.")
+  })
+
+  it('Pi too old: says which version it needs and which one this computer has', async () => {
+    setup(runtimeList({}, { available: false, unavailableReason: 'version_unsupported', version: '1.2.0', login: null }))
+    const pi = await screen.findByRole('region', { name: 'Pi' })
+    await waitFor(() => expect(within(pi).getByRole('note')).toHaveTextContent('Pi on this computer is version 1.2.0; it needs 1.5.1 or later. Update it, then check again.'))
+  })
+
   it('Codex too old: says which version it needs and which one this computer has; its login method is named in words', async () => {
     server.use(http.get(apiUrl('/runtime-definitions'), () => HttpResponse.json(withCodex())))
     setup({ runtimes: [...runtimeList().runtimes, codexStatus({ available: false, unavailableReason: 'version_unsupported', version: '0.150.0', login: null })] })
@@ -121,10 +143,11 @@ const acme = (status: Partial<Schemas['RuntimeStatus']> = {}) => ({
 })
 
 describe('describing the runtimes from their definitions', () => {
-  it('one sentence per runtime in the order of the definitions: Pi as bundled, Claude Code in its own words', async () => {
+  it('one sentence per runtime in the order of the definitions: Pi and Claude Code in their own words, nothing built in', async () => {
     setup(runtimeList())
     await claude()
-    expect(screen.getByText(/ships with the platform/)).toHaveTextContent(/^Pi ships with the platform\. Claude Code uses the claude installed on this computer and your login there; the platform doesn't read or store its login\.$/)
+    expect(screen.getByText(/^Pi uses the pi installed/)).toHaveTextContent(/^Pi uses the pi installed on this computer and its own login and settings \(~\/\.pi\); the platform doesn't read or store its login\. Claude Code uses the claude installed on this computer and your login there; the platform doesn't read or store its login\.$/)
+    expect(screen.queryByText(/ships with the platform|built in/i)).toBeNull()
   })
 
   it('a runtime without wording of its own is described and warned about by its name and capabilities', async () => {
@@ -132,7 +155,7 @@ describe('describing the runtimes from their definitions', () => {
     server.use(http.get(apiUrl('/runtime-definitions'), () => HttpResponse.json({ runtimes: [...runtimeDefinitions().runtimes, extra.definition] })))
     setup({ runtimes: [...runtimeList().runtimes, extra.status] })
     const card = await screen.findByRole('region', { name: 'Acme CLI' })
-    expect(screen.getByText(/ships with the platform/)).toHaveTextContent(/ Acme CLI uses its installation and your login on this computer; the platform doesn't read or store its login\.$/)
+    expect(screen.getByText(/^Pi uses the pi installed/)).toHaveTextContent(/ Acme CLI uses its installation and your login on this computer; the platform doesn't read or store its login\.$/)
     expect(within(card).getByRole('note')).toHaveTextContent(/^Acme CLI wasn't found on this computer: install it and make sure it runs in a terminal\.$/)
   })
 

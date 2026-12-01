@@ -64,10 +64,8 @@ export function ModelList(props: ModelListProps) {
   const treeId = useId()
   const rowId = (key: string) => `${treeId}-${key.replace(/[^a-zA-Z0-9_-]/g, '_')}`
   const scrolled = useRef<string | null>(null)
-  // Headings are not stops for the keyboard.
-  const stops = rows.filter((row): row is Exclude<Row, { kind: 'section' }> => row.kind !== 'section')
-  const index = stops.findIndex((row) => row.key === active)
-  const current = index >= 0 ? stops[index] : undefined
+  const index = rows.findIndex((row) => row.key === active)
+  const current = index >= 0 ? rows[index] : undefined
 
   // Keep the keyboard's row in view when it moves (not when the mouse moves it).
   const keyboardMove = useRef(false)
@@ -113,7 +111,7 @@ export function ModelList(props: ModelListProps) {
   }, [searchRef])
 
   const go = (target: number) => {
-    const row = stops[Math.max(0, Math.min(stops.length - 1, target))]
+    const row = rows[Math.max(0, Math.min(rows.length - 1, target))]
     if (!row) return
     keyboardMove.current = true
     onActive(row.key)
@@ -150,10 +148,9 @@ export function ModelList(props: ModelListProps) {
 
   const copy = t.runtime.picker
   // Rows nest the way the tree does: each provider's models sit in a group under its row.
-  const blocks: { section?: Extract<Row, { kind: 'section' }>; header?: Extract<Row, { kind: 'provider' }>; models: Extract<Row, { kind: 'model' }>[] }[] = []
+  const blocks: { header?: Extract<Row, { kind: 'provider' }>; models: Extract<Row, { kind: 'model' }>[] }[] = []
   for (const row of rows) {
-    if (row.kind === 'section') blocks.push({ section: row, models: [] })
-    else if (row.kind === 'provider') blocks.push({ header: row, models: [] })
+    if (row.kind === 'provider') blocks.push({ header: row, models: [] })
     else if (blocks.length === 0 || !row.grouped) {
       if (blocks.length === 0 || blocks[blocks.length - 1].header) blocks.push({ models: [] })
       blocks[blocks.length - 1].models.push(row)
@@ -236,22 +233,6 @@ export function ModelList(props: ModelListProps) {
           className={cn('no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain py-1 pr-6 pl-1.5 sm:min-h-[150px]', listMaxHeightClass)}
         >
           {blocks.map((block, blockIndex) => {
-            if (block.section) {
-              return (
-                <li
-                  key={block.section.key}
-                  role="none"
-                  className={cn(
-                    'flex items-center gap-1.5 px-2 pb-1 text-[11.5px] font-semibold text-ink-500',
-                    blockIndex > 0 ? 'pt-2.5' : 'pt-0.5',
-                  )}
-                >
-                  {block.section.usable && <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-green" />}
-                  <span className="shrink-0">{copy.usable[String(block.section.usable) as 'true' | 'false']}</span>
-                  <span aria-hidden="true" className="h-0 flex-1 border-t border-hairline" />
-                </li>
-              )
-            }
             if (!block.header) return block.models.map(modelRow)
             const { provider, expanded, key, matched } = block.header
             return (

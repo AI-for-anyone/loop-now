@@ -6,10 +6,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/getkin/kin-openapi/openapi3"
-	"github.com/google/uuid"
 	"loop-now/internal/loopctl/clitest"
 	"loop-now/internal/server/taskmodel"
+
+	"github.com/getkin/kin-openapi/openapi3"
+	"github.com/google/uuid"
 )
 
 func questionExternal(t *testing.T, w *world, s *server) *loopctl {

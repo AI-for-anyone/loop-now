@@ -49,7 +49,7 @@ func AntigravityProvider(models []LocalModel) Provider {
 // default when known, otherwise medium, otherwise the lowest. Context window and maximum output are not listed by these
 // CLIs and stay 0.
 func LocalCLIProvider(id, name string, models []LocalModel) Provider {
-	p := Provider{ID: id, Name: name, Source: SourceLocalCLI, AuthMethods: []string{}, APIKeyEnvVars: []string{}, Models: []Model{}}
+	p := Provider{ID: id, Name: name, Models: []Model{}}
 	for _, m := range models {
 		if m.Hidden || m.ID == "" {
 			continue

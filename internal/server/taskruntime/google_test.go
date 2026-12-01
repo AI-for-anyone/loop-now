@@ -2,9 +2,10 @@ package taskruntime
 
 import (
 	"errors"
-	"github.com/google/uuid"
 	"loop-now/internal/server/clicredential"
 	"testing"
+
+	"github.com/google/uuid"
 )
 
 func TestGoogleBindingCaptureAndStoredValidation(t *testing.T) {

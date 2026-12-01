@@ -3,7 +3,6 @@ package app_test
 import (
 	"context"
 	"crypto/sha256"
-	"github.com/google/uuid"
 	"loop-now/internal/server/apitypes"
 	"loop-now/internal/server/auth"
 	cm "loop-now/internal/server/credentialmodel"
@@ -13,6 +12,8 @@ import (
 	"loop-now/internal/server/taskruntime"
 	"loop-now/internal/server/workflow"
 	"testing"
+
+	"github.com/google/uuid"
 )
 
 func captureLarkAppTask(t *testing.T, s *server, agent uuid.UUID) store.TaskInstance {
@@ -43,7 +44,6 @@ func TestLarkAppRealTaskCaptureRetainsBotAndUserVersions(t *testing.T) {
 	project := decode[apitypes.Context](t, s.must(200, "GET", "/context", nil)).Project.ID
 	base := "/projects/" + project.String() + "/cli-auth/operations"
 	accounts := "/projects/" + project.String() + "/credential-accounts"
-	s.must(201, "POST", accounts, map[string]any{"purpose": "model", "provider": "anthropic", "name": "offline model", "credential": map[string]string{"type": "api_key", "key": "synthetic-only-model"}})
 	bot := decode[cm.Account](t, s.must(201, "POST", accounts, map[string]any{"purpose": "cli", "cli": "lark-cli", "name": "old bot", "credential": map[string]any{"type": "cli", "fields": map[string]string{"appId": "app-fixture", "appSecret": "fixture-app-secret", "brand": "feishu"}}}))
 	path, agent := s.createAgent("Lark pinned task Agent")
 	s.must(200, "PUT", path+"/clis/lark-cli", nil)

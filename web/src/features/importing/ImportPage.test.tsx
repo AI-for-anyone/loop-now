@@ -337,7 +337,7 @@ describe('Where the import page opens from', () => {
   })
 
   it('Settings opens it any time', async () => {
-    server.use(...baseHandlers([]), http.get(apiUrl('/model-settings'), () => HttpResponse.json({ modelsJson: '{}', revision: 1 })))
+    server.use(...baseHandlers([]))
     renderRoutes(routes, '/settings')
     expect(await screen.findByRole('link', { name: 'Open the import page' })).toHaveAttribute('href', '/import')
   })

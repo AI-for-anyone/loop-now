@@ -30,7 +30,7 @@ func TestPlatformProjectDirectoryCLI(t *testing.T) {
 	e.block = true
 	before := e.dialCount()
 	e.run("project", "get", projectUUID).fails(t, "command_not_allowed", 2)
-	e.run("project", "model-account", "list", projectUUID).fails(t, "command_not_allowed", 2)
+	e.run("project", "cli-account", "list", projectUUID).fails(t, "command_not_allowed", 2)
 	if before != e.dialCount() {
 		t.Fatal("discovery widened management permissions")
 	}

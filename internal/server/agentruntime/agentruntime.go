@@ -1,6 +1,6 @@
-// Package agentruntime is the registry of Agent runtimes: which programs can run an Agent (the bundled Pi, and the Claude
-// Code, Codex, Grok and Antigravity installed on the user's computer), which model providers each one runs, and what each one can do. The runtime
-// is not stored separately; the model provider decides it.
+// Package agentruntime is the registry of Agent runtimes: which programs can run an Agent (the Pi, Claude Code, Codex,
+// Grok and Antigravity installed on the user's computer, each with its own login), which model providers each one runs,
+// and what each one can do. The runtime is not stored separately; the model provider decides it.
 //
 // Code outside this package and the executor's driver files asks the registry about a capability and never compares a
 // runtime id (a test enforces this), so adding a runtime means one registry entry and one driver.
@@ -29,8 +29,7 @@ const (
 const ClaudeCodeProvider = "claude-code"
 
 // CodexProvider is the model provider id of the Codex runtime: models come from the codex installed on the user's
-// computer, using its own login (the openai-codex provider is a different thing, run by Pi with an account the
-// platform keeps).
+// computer, using its own login (the openai-codex provider is a different thing: one of Pi's own providers).
 const CodexProvider = "codex-cli"
 
 // GrokProvider and AntigravityProvider are the model provider ids of the Grok and Antigravity runtimes: models come from
@@ -38,16 +37,6 @@ const CodexProvider = "codex-cli"
 const (
 	GrokProvider        = "grok-cli"
 	AntigravityProvider = "antigravity-cli"
-)
-
-// Accounts says whose login runs the model.
-type Accounts string
-
-const (
-	// AccountsManaged: the accounts and credentials the platform keeps for the project or the Agent.
-	AccountsManaged Accounts = "managed"
-	// AccountsLocal: the login of the runtime's own CLI on this computer, which the platform neither reads nor stores.
-	AccountsLocal Accounts = "local"
 )
 
 // Session commands: the platform commands that work on the runtime's session.
@@ -62,15 +51,13 @@ var SessionCommands = []string{CommandCompact, CommandExport, CommandResume}
 
 // Capabilities is what a runtime can do, one field per question the server or the console asks. The fields with a
 // JSON name are published in RuntimeCapabilities; the others are only read by the server. Thinking levels and image
-// input are per model, in the model catalog.
+// input are per model, in the model catalog. Every runtime runs its models with its own CLI's login on this computer,
+// which the platform neither reads nor stores.
 type Capabilities struct {
-	Accounts Accounts `json:"accounts"`
 	// RealHome: always runs with the user's real HOME (otherwise only when "Use local logins" is on).
 	RealHome bool `json:"realHome"`
 	// NativeCommands: reports its own commands and Skills for the "/" menu.
 	NativeCommands bool `json:"nativeCommands"`
-	// Bundled: ships with the platform; no install or login check on this computer.
-	Bundled bool `json:"bundled"`
 	// StopEndsBackgroundTasks: stopping a reply ends the runtime's process, and with it the background tasks its CLI
 	// started.
 	StopEndsBackgroundTasks bool `json:"stopEndsBackgroundTasks"`
@@ -203,7 +190,7 @@ func LocalCommandRuntimeID(id uuid.UUID) string { return LocalCommandPrefix + id
 // program's own login on this computer; it cannot copy a session for a task.
 func LocalCommandRuntime(id uuid.UUID, name string, cmd LocalCommand) Runtime {
 	rid := LocalCommandRuntimeID(id)
-	return Runtime{ID: rid, Name: name, Providers: []string{rid}, Capabilities: Capabilities{Accounts: AccountsLocal, RealHome: true, PermissionModes: []string{ModeSupervised, ModeFull},
+	return Runtime{ID: rid, Name: name, Providers: []string{rid}, Capabilities: Capabilities{RealHome: true, PermissionModes: []string{ModeSupervised, ModeFull},
 		PermissionAsksByOwnRules: true, WorkingDirectory: true, NativeCommands: true, SessionCommands: []string{CommandCompact}, CompactIfListed: true},
 		Command: &cmd, CommandID: id, TextGeneration: &TextGeneration{Rank: localCommandWriterRank}}
 }
@@ -247,6 +234,17 @@ func codexSetup(string) *Setup {
 	return &Setup{Install: &install, Login: &login, DocsURL: &docs}
 }
 
+// piSetup is Pi's installer and login, from its quickstart (the installer pins Pi's dependencies; npm install -g
+// @earendil-works/pi-coding-agent also works). pi auth login came in Pi 1.5.1, which is why that is the oldest supported.
+func piSetup(goos string) *Setup {
+	install := "curl -fsSL https://pi.dev/install.sh | sh"
+	if goos == "windows" {
+		install = `powershell -c "irm https://pi.dev/install.ps1 | iex"`
+	}
+	login, docs := "pi auth login <provider>", "https://pi.dev"
+	return &Setup{Install: &install, Login: &login, DocsURL: &docs}
+}
+
 // grokSetup and antigravitySetup give the commands that log in; the platform does not name an installer for them.
 func grokSetup(string) *Setup {
 	login := "grok login"
@@ -268,22 +266,28 @@ func claudeCodeSetup(goos string) *Setup {
 	return &Setup{Install: &install, Login: &login, DocsURL: &docs}
 }
 
-// IsDefault reports whether this is the runtime that runs every provider no other runtime lists.
+// IsDefault reports whether this is the runtime that runs every provider no other runtime lists: Pi, whose providers
+// are whatever the Pi on this computer has (built in, from its models.json or its extensions), so they cannot be listed
+// here.
 func (r Runtime) IsDefault() bool { return len(r.Providers) == 0 }
 
 // registry lists the runtimes, the default one first.
 var registry = []Runtime{
 	{
+		// Pi runs as `pi --mode rpc` with its own agent directory (PI_CODING_AGENT_DIR, ~/.pi/agent by default): its
+		// login, models and settings are the person's own. It reads AGENTS.md in the working directory itself.
 		ID:   Pi,
 		Name: "Pi",
-		Capabilities: Capabilities{Accounts: AccountsManaged, NativeCommands: true, Bundled: true,
-			SessionCommands: SessionCommands, TaskFork: true, ReadsEntryFile: true, PermissionModes: fullOnly(), CommandPrefix: "pi", ModelSwitch: true},
+		Capabilities: Capabilities{NativeCommands: true, SessionCommands: SessionCommands, TaskFork: true, ReadsEntryFile: true,
+			PermissionModes: fullOnly(), CommandPrefix: "pi", LocalConfig: true, ModelSwitch: true},
+		Setup:      piSetup,
+		MinVersion: "1.5.1",
 	},
 	{
 		ID:        ClaudeCode,
 		Name:      "Claude Code",
 		Providers: []string{ClaudeCodeProvider},
-		Capabilities: Capabilities{Accounts: AccountsLocal, RealHome: true, TaskFork: true, PermissionModes: allModes(), WorkingDirectory: true,
+		Capabilities: Capabilities{RealHome: true, TaskFork: true, PermissionModes: allModes(), WorkingDirectory: true,
 			LocalConfig: true, Chrome: true, NativeCommands: true, SessionCommands: []string{CommandCompact}, ModelSwitch: true},
 		Setup:          claudeCodeSetup,
 		TextGeneration: &TextGeneration{Rank: 1, Models: []string{"haiku"}},
@@ -294,7 +298,7 @@ var registry = []Runtime{
 		ID:        Codex,
 		Name:      "Codex",
 		Providers: []string{CodexProvider},
-		Capabilities: Capabilities{Accounts: AccountsLocal, SessionCommands: []string{CommandCompact}, TaskFork: true,
+		Capabilities: Capabilities{SessionCommands: []string{CommandCompact}, TaskFork: true,
 			ReadsEntryFile: true, PermissionModes: allModes(), WorkingDirectory: true, LocalConfig: true, NativeCommands: true, ModelSwitch: true},
 		Setup:          codexSetup,
 		MinVersion:     "0.167.0",
@@ -306,7 +310,7 @@ var registry = []Runtime{
 		ID:        Grok,
 		Name:      "Grok",
 		Providers: []string{GrokProvider},
-		Capabilities: Capabilities{Accounts: AccountsLocal, RealHome: true, StopEndsBackgroundTasks: true,
+		Capabilities: Capabilities{RealHome: true, StopEndsBackgroundTasks: true,
 			PermissionModes: allModes(), PermissionAsksByOwnRules: true, WorkingDirectory: true, NativeCommands: true,
 			SessionCommands: []string{CommandCompact}, CompactIfListed: true, ModelSwitch: true},
 		Setup:          grokSetup,
@@ -320,7 +324,7 @@ var registry = []Runtime{
 		ID:        Antigravity,
 		Name:      "Antigravity",
 		Providers: []string{AntigravityProvider},
-		Capabilities: Capabilities{Accounts: AccountsLocal, RealHome: true, StopEndsBackgroundTasks: true, PermissionModes: allModes(),
+		Capabilities: Capabilities{RealHome: true, StopEndsBackgroundTasks: true, PermissionModes: allModes(),
 			PermissionAsksByOwnRules: true, WorkingDirectory: true, NativeCommands: true, SessionCommands: []string{CommandCompact},
 			CompactIfListed: true, ModelSwitch: true},
 		Setup:          antigravitySetup,

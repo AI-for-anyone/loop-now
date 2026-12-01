@@ -139,9 +139,6 @@ func (claudeDriver) switchModel(ctx context.Context, p *proc, from *modelChoice,
 	return nil
 }
 
-// refresh: Claude Code has no model cache file written by the platform.
-func (claudeDriver) refresh(agentconfig.Snapshot, agentDirs) error { return nil }
-
 // syncAssets rebuilds the plugin directory the platform gives Claude Code (--plugin-dir: loopctl and the Agent's Skill
 // copies). Claude Code finds the Skills itself, so no directories are returned.
 func (cd claudeDriver) syncAssets(ctx context.Context, snap agentconfig.Snapshot, d agentDirs) ([]string, error) {
@@ -157,9 +154,6 @@ func (claudeDriver) clearAssets(d agentDirs) error {
 	}
 	return removeIfExists(d.claudeMCP)
 }
-
-// modelCredentials: Claude Code uses its own local login; the platform writes no model credentials and no models.json.
-func (claudeDriver) modelCredentials(agentconfig.Snapshot, agentDirs, string) error { return nil }
 
 // purge archives and removes the session records Claude Code keeps under ~/.claude for this workspace (purgeClaude).
 func (cd claudeDriver) purge(ctx context.Context, agentID uuid.UUID) { cd.e.purgeClaude(ctx, agentID) }

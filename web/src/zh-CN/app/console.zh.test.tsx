@@ -105,14 +105,14 @@ describe('Chinese console', () => {
     expect(within(tabs).getAllByRole('link').map((link) => link.textContent)).toEqual(['对话', '配置', '文件夹', '收件箱'])
     await user.click(screen.getByRole('button', { name: '更多' }))
     const menu = await screen.findByRole('dialog', { name: 'Agent 信息' })
-    expect(within(menu).getByText('Pi（内置）')).toBeInTheDocument()
+    expect(within(menu).getByText('Pi（本机）')).toBeInTheDocument()
     expect(within(menu).getByRole('button', { name: '复制地址' })).toBeInTheDocument()
     expect(within(menu).getByRole('link', { name: '返回项目 test-project' })).toBeInTheDocument()
   })
 
   it('Agent config sections', async () => {
     await renderConfig()
-    for (const name of ['基本信息', '模型账号凭证', 'Skills', '可用 CLI', '删除 Agent']) {
+    for (const name of ['基本信息', 'Skills', '可用 CLI', '删除 Agent']) {
       expect(screen.getByRole('region', { name })).toBeInTheDocument()
     }
   })

@@ -19,30 +19,27 @@ import (
 )
 
 var accountArg = cli.Arg{Name: "accountId", Description: "Stable project account UUID; display names can repeat and cannot be used to locate it"}
-var operationArg = cli.Arg{Name: "operationId", Description: "Project OAuth operation UUID, from login or login-list"}
+var operationArg = cli.Arg{Name: "operationId", Description: "Project CLI login operation UUID"}
 var credentialNamePattern = regexp.MustCompile(`^[a-z0-9._-]+$`)
 
 func credentialRevisionFlag(name string, required bool) cli.Flag {
 	return cli.Flag{Name: name, Type: cli.TypeInt, Min: intp(1), Required: required, Description: "Explicitly submit the expected revision you read; on conflict it does not read the new revision or override and retry automatically"}
 }
-func credentialLocatorFlag(purpose string, required bool) cli.Flag {
-	name, description := "provider", "Model provider ID, from model providers"
-	if purpose == "cli" {
-		name, description = "cli", "Name of a CLI with a declared template; saving an account adds no Agent permission"
-	}
-	return cli.Flag{Name: name, Type: cli.TypeString, Required: required, Description: description}
+func credentialLocatorFlag(required bool) cli.Flag {
+	return cli.Flag{Name: "cli", Type: cli.TypeString, Required: required, Description: "Name of a CLI with a declared template; saving an account adds no Agent permission"}
 }
 
 func addProjectCredentials(r *cli.Registry) {
-	for _, purpose := range []string{"model", "cli"} {
+	// The platform keeps no model accounts: every Agent runtime uses its own CLI's login.
+	for _, purpose := range []string{"cli"} {
 		group := purpose + "-account"
-		r.Group("project "+group, "Shared project accounts: secrets are entered only from a credential file/stdin; remote authentication is not verified")
+		r.Group("project "+group, "Shared project CLI accounts: secrets are entered only from a credential file/stdin; remote authentication is not verified")
 		for _, action := range []string{"list", "get", "create", "replace", "rename", "delete", "impact"} {
 			c := &cli.Command{Path: []string{"project", group, action}, Identities: externalOnly, Network: true, Args: []cli.Arg{projectArg}, Output: "ProjectCredentialAccount", Run: projectCredentialCommand(purpose, action)}
 			switch action {
 			case "list":
-				c.Summary = "List the project's live accounts, optionally filtered by the provider or CLI of the purpose; no remote probing"
-				c.Flags = []cli.Flag{credentialLocatorFlag(purpose, false)}
+				c.Summary = "List the project's live CLI accounts, optionally filtered by CLI; no remote probing"
+				c.Flags = []cli.Flag{credentialLocatorFlag(false)}
 				c.Retry = true
 				c.Output = "ProjectCredentialAccountList"
 			case "get":
@@ -51,12 +48,12 @@ func addProjectCredentials(r *cli.Registry) {
 				c.Retry = true
 			case "create":
 				c.Summary = "Add a project account; only saves the credential and does not claim remote authentication succeeded"
-				c.Flags = []cli.Flag{{Name: "name", Type: cli.TypeString, Required: true, Description: "Display label; can repeat and is not the account identity"}, credentialLocatorFlag(purpose, true), projectCredentialFileFlag(purpose)}
+				c.Flags = []cli.Flag{{Name: "name", Type: cli.TypeString, Required: true, Description: "Display label; can repeat and is not the account identity"}, credentialLocatorFlag(true), projectCredentialFileFlag()}
 				c.Stdin = true
 			case "replace":
-				c.Summary = "Replace a project account's secret entirely; existing tasks keep the old version; use login for an OAuth re-login"
+				c.Summary = "Replace a project account's secret entirely; existing tasks keep the old version"
 				c.Args = append(c.Args, accountArg)
-				c.Flags = []cli.Flag{credentialRevisionFlag("expected-revision", true), projectCredentialFileFlag(purpose)}
+				c.Flags = []cli.Flag{credentialRevisionFlag("expected-revision", true), projectCredentialFileFlag()}
 				c.Stdin = true
 				c.Destructive = true
 			case "rename":
@@ -70,22 +67,18 @@ func addProjectCredentials(r *cli.Registry) {
 				c.Destructive = true
 			case "impact":
 				c.Summary = "Read how the currently saved configuration affects its users, distinguishing explicit/automatic; excludes past tasks, and the read baseline does not guarantee later write results"
-				c.Flags = []cli.Flag{credentialLocatorFlag(purpose, true), {Name: "account-id", Type: cli.TypeString, Description: "Existing account UUID; when omitted, shows the effect of a new account on automatic users"}}
+				c.Flags = []cli.Flag{credentialLocatorFlag(true), {Name: "account-id", Type: cli.TypeString, Description: "Existing account UUID; when omitted, shows the effect of a new account on automatic users"}}
 				c.Retry = true
 				c.Output = "CredentialAccountImpact"
 			}
 			r.Add(c)
 		}
 	}
-	addProjectCredentialOAuth(r)
 	addCredentialSelection(r)
 }
 
-func projectCredentialFileFlag(purpose string) cli.Flag {
-	description := `Only a credential object {"type":"api_key","key":"..."}; metadata/version conditions/provider/the whole request are not accepted. - means stdin; secrets are not accepted as command-line values`
-	if purpose == "cli" {
-		description = `Only a credential object {"type":"cli","fields":{"template field":"string value"}}; a gcloud service account uses the JSON string of serviceAccountJson and an optional defaultProject, without authType/nested objects/host ADC; database fields follow cli-template list. metadata/version conditions/the whole request are not accepted. - means stdin`
-	}
+func projectCredentialFileFlag() cli.Flag {
+	description := `Only a credential object {"type":"cli","fields":{"template field":"string value"}}; a gcloud service account uses the JSON string of serviceAccountJson and an optional defaultProject, without authType/nested objects/host ADC; database fields follow cli-template list. metadata/version conditions/the whole request are not accepted. - means stdin`
 	return cli.Flag{Name: "from-file", Type: cli.TypePathOrStdin, Required: true, Description: description}
 }
 
@@ -98,12 +91,9 @@ func projectCredentialCommand(purpose, action string) cli.RunFunc {
 		if inv.Has("account-id") && !IsUUID(inv.String("account-id")) {
 			return nil, credentialUUIDError("account-id")
 		}
-		locator := "provider"
-		if purpose == "cli" {
-			locator = "cli"
-		}
+		locator := "cli"
 		if inv.Has(locator) && !credentialNamePattern.MatchString(inv.String(locator)) {
-			return nil, output.Errorf(output.CodeInvalidArgument, "The provider or CLI name may contain only lowercase letters, digits, . _ and -.")
+			return nil, output.Errorf(output.CodeInvalidArgument, "The CLI name may contain only lowercase letters, digits, . _ and -.")
 		}
 		if inv.Has("name") && strings.TrimSpace(inv.String("name")) == "" {
 			return nil, output.Errorf(output.CodeInvalidArgument, "The account name (--name) must not be blank.")
@@ -111,7 +101,7 @@ func projectCredentialCommand(purpose, action string) cli.RunFunc {
 		var secret json.RawMessage
 		if action == "create" || action == "replace" {
 			var err error
-			secret, err = projectCredentialFile(inv, purpose)
+			secret, err = projectCredentialFile(inv)
 			if err != nil {
 				return nil, err
 			}
@@ -151,93 +141,21 @@ func projectCredentialCommand(purpose, action string) cli.RunFunc {
 	}
 }
 
-func addProjectCredentialOAuth(r *cli.Registry) {
-	for _, action := range []string{"login", "login-list", "login-status", "login-cancel"} {
-		c := &cli.Command{Path: []string{"project", "model-account", action}, Identities: externalOnly, Network: true, Args: []cli.Arg{projectArg}, Output: "ProjectModelAuthState", Run: projectOAuthCommand(action)}
-		switch action {
-		case "login":
-			c.Summary = "Start a project Codex login; the browser step must be completed on the machine that can receive the server's local callback; no automatic authentication/pasting of the code/forwarding of the callback; when the response is unknown, check login-list and do not resend"
-			c.Flags = []cli.Flag{{Name: "provider", Type: cli.TypeEnum, Values: []string{"openai-codex"}, Required: true, Description: "Codex provider"}, {Name: "name", Type: cli.TypeString, Description: "Display label for the new account"}, {Name: "account-id", Type: cli.TypeString, Description: "UUID of the existing account to log in again; give it together with --expected-revision and --yes"}, credentialRevisionFlag("expected-revision", false), cli.YesFlag}
-			c.Constraints = []cli.Constraint{{Kind: cli.ExactlyOne, Flags: []string{"name", "account-id"}}, {Kind: cli.Together, Flags: []string{"account-id", "expected-revision"}}}
-		case "login-list":
-			c.Summary = "Discover the project's current active OAuth operations; without an account ID includes new logins and re-logins; the authorization URL is not persisted"
-			c.Flags = []cli.Flag{{Name: "provider", Type: cli.TypeEnum, Values: []string{"openai-codex"}, Required: true, Description: "Codex provider"}, {Name: "account-id", Type: cli.TypeString, Description: "Optional existing account UUID"}}
-			c.Retry = true
-			c.Output = "ProjectModelAuthOperationList"
-		case "login-status":
-			c.Summary = "Read a login operation; the short-lived authorization URL is visible only while the operation is active and is cleared in a final state"
-			c.Args = append(c.Args, operationArg)
-			c.Retry = true
-		case "login-cancel":
-			c.Summary = "Cancel a project login operation without deleting the saved account; a final state keeps its original result"
-			c.Args = append(c.Args, operationArg)
-			c.Destructive = true
-		}
-		r.Add(c)
-	}
-}
-func projectOAuthCommand(action string) cli.RunFunc {
-	return func(ctx context.Context, inv *cli.Invocation) (any, error) {
-		if len(inv.Args) > 1 && !IsUUID(inv.Args[1]) {
-			return nil, credentialUUIDError("operationId")
-		}
-		if inv.Has("account-id") && !IsUUID(inv.String("account-id")) {
-			return nil, credentialUUIDError("account-id")
-		}
-		if inv.Has("name") && strings.TrimSpace(inv.String("name")) == "" {
-			return nil, output.Errorf(output.CodeInvalidArgument, "The account name (--name) must not be blank.")
-		}
-		if action == "login" {
-			yes := inv.Bool("yes")
-			if inv.Has("account-id") && !yes {
-				return nil, output.Errorf(output.CodeConfirmationRequired, "Logging in again to replace an existing account needs confirmation with --yes. If the login fails, the existing version is kept.")
-			}
-		}
-		id, err := projectID(ctx, inv, inv.Args[0])
-		if err != nil {
-			return nil, err
-		}
-		path := []string{"projects", id, "model-auth", "operations"}
-		switch action {
-		case "login":
-			body := map[string]any{"provider": inv.String("provider")}
-			if inv.Has("account-id") {
-				body["accountId"] = inv.String("account-id")
-				body["expectedRevision"] = inv.Int("expected-revision")
-			} else {
-				body["name"] = inv.String("name")
-			}
-			return credentialSend(ctx, inv, http.MethodPost, body, path...)
-		case "login-list":
-			q := url.Values{"provider": {inv.String("provider")}}
-			if inv.Has("account-id") {
-				q.Set("accountId", inv.String("account-id"))
-			}
-			return get(ctx, inv, q, path...)
-		case "login-status":
-			return get(ctx, inv, nil, append(path, inv.Args[1])...)
-		default:
-			return credentialSend(ctx, inv, http.MethodPost, nil, append(path, inv.Args[1], "cancel")...)
-		}
-	}
-}
-
 func addCredentialSelection(r *cli.Registry) {
-	r.Group("agent credential-selection", "Read and make single selections of project accounts; adds no CLI permission and offers no global clear or disable")
+	r.Group("agent credential-selection", "Read and make single selections of project CLI accounts; adds no CLI permission and offers no global clear or disable")
 	for _, action := range []string{"get", "set", "clear"} {
 		c := &cli.Command{Path: []string{"agent", "credential-selection", action}, Identities: externalOnly, Network: true, Args: []cli.Arg{agentArg}, Output: "CredentialSelections", Run: credentialSelectionCommand(action)}
 		if action == "get" {
-			c.Summary = "Read the currently saved model providers and existing single selections; for database sets go by db-connections show; no remote probing"
+			c.Summary = "Read the Agent's CLIs and their existing single selections; for database sets go by db-connections show; no remote probing"
 			c.Retry = true
 		} else {
-			c.Summary = "Change only one provider/CLI single selection; returns 409 for a database explicit_set and does not convert the set; other items and permissions are kept; does not read the version or retry automatically"
-			c.Flags = []cli.Flag{credentialLocatorFlag("model", false), credentialLocatorFlag("cli", false), credentialRevisionFlag("expected-config-version", true)}
-			c.Constraints = []cli.Constraint{{Kind: cli.ExactlyOne, Flags: []string{"provider", "cli"}}}
+			c.Summary = "Change only one CLI's single selection; returns 409 for a database explicit_set and does not convert the set; other items and permissions are kept; does not read the version or retry automatically"
+			c.Flags = []cli.Flag{credentialLocatorFlag(true), credentialRevisionFlag("expected-config-version", true)}
 			if action == "set" {
 				c.Flags = append(c.Flags, cli.Flag{Name: "account-id", Type: cli.TypeString, Required: true, Description: "UUID of an account of the same purpose in this project"})
 			} else {
 				c.Destructive = true
-				c.Summary = "Restore automatic for that provider/CLI only; returns 409 for a database explicit_set and does not clear the set; the migration barrier writes a null override for that provider only, other providers stay legacy_cleared; no account is deleted"
+				c.Summary = "Restore automatic for that CLI only; returns 409 for a database explicit_set and does not clear the set; no account is deleted"
 			}
 		}
 		r.Add(c)
@@ -248,12 +166,9 @@ func credentialSelectionCommand(action string) cli.RunFunc {
 		if inv.Has("account-id") && !IsUUID(inv.String("account-id")) {
 			return nil, credentialUUIDError("account-id")
 		}
-		locator, purpose := "provider", "model"
-		if inv.Has("cli") {
-			locator, purpose = "cli", "cli"
-		}
+		locator, purpose := "cli", "cli"
 		if action != "get" && !credentialNamePattern.MatchString(inv.String(locator)) {
-			return nil, output.Errorf(output.CodeInvalidArgument, "The provider or CLI name may contain only lowercase letters, digits, . _ and -.")
+			return nil, output.Errorf(output.CodeInvalidArgument, "The CLI name may contain only lowercase letters, digits, . _ and -.")
 		}
 		id, err := agentID(ctx, inv, inv.Args[0])
 		if err != nil {
@@ -275,7 +190,7 @@ func credentialUUIDError(field string) error {
 
 // projectCredentialFile strictly validates the single credential object; decoder errors, unknown keys and input
 // values are never put into the error.
-func projectCredentialFile(inv *cli.Invocation, purpose string) (json.RawMessage, error) {
+func projectCredentialFile(inv *cli.Invocation) (json.RawMessage, error) {
 	b, err := readInput(inv, "from-file")
 	if err != nil {
 		return nil, err
@@ -294,26 +209,18 @@ func projectCredentialFile(inv *cli.Invocation, purpose string) (json.RawMessage
 	if json.Unmarshal(fields["type"], &kind) != nil {
 		return fail()
 	}
-	if purpose == "model" {
-		var key *string
-		if kind != "api_key" || json.Unmarshal(fields["key"], &key) != nil || key == nil || strings.TrimSpace(*key) == "" {
+	var values map[string]string
+	if kind != "cli" || json.Unmarshal(fields["fields"], &values) != nil || len(values) == 0 {
+		return fail()
+	}
+	// map[string]string accepts JSON null as empty string; reject null explicitly.
+	var raw map[string]json.RawMessage
+	_ = json.Unmarshal(fields["fields"], &raw)
+	for k, v := range values {
+		if k == "" || bytes.Equal(bytes.TrimSpace(raw[k]), []byte("null")) {
 			return fail()
 		}
-		inv.ProtectSecrets(*key)
-	} else {
-		var values map[string]string
-		if kind != "cli" || json.Unmarshal(fields["fields"], &values) != nil || len(values) == 0 {
-			return fail()
-		}
-		// map[string]string accepts JSON null as empty string; reject null explicitly.
-		var raw map[string]json.RawMessage
-		_ = json.Unmarshal(fields["fields"], &raw)
-		for k, v := range values {
-			if k == "" || bytes.Equal(bytes.TrimSpace(raw[k]), []byte("null")) {
-				return fail()
-			}
-			inv.ProtectSecrets(v)
-		}
+		inv.ProtectSecrets(v)
 	}
 	return json.RawMessage(b), nil
 }

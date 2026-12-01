@@ -27,9 +27,7 @@ import (
 	"loop-now/internal/server/executor"
 	"loop-now/internal/server/executor/local"
 	"loop-now/internal/server/folders"
-	"loop-now/internal/server/modelauth"
 	"loop-now/internal/server/modelcatalog"
-	"loop-now/internal/server/modelcredential"
 	"loop-now/internal/server/prompts"
 	"loop-now/internal/server/store"
 	"loop-now/internal/server/taskmodel"
@@ -42,9 +40,7 @@ import (
 
 // Source adapts task instances in front of the existing executor; regular Agents still go through the original Source.
 type Source struct {
-	ModelAuth *modelauth.Coordinator
-	// Models is the model catalog: a step frozen on a provider that is no longer in it (one a plugin registered before
-	// 2026-11-28) is told to choose another model before its credential is resolved; when nil, nothing is checked.
+	// Models is the model catalog; a step's model is frozen in its task, and its runtime's CLI decides whether it runs.
 	Models                     modelcatalog.Reader
 	Normal                     local.Source
 	Store                      *store.Store
@@ -110,9 +106,6 @@ func (s *Source) ExecutionSnapshot(ctx context.Context, id uuid.UUID) (agentconf
 		return agentconfig.Snapshot{}, errors.New("the task snapshot scope does not match")
 	}
 	cfg := snap.Configuration()
-	if err := agentconfig.UnavailableModel(s.Models, cfg.Provider, cfg.ModelID); err != nil {
-		return agentconfig.Snapshot{}, err
-	}
 	creds, err := snap.Credentials()
 	if err != nil {
 		return agentconfig.Snapshot{}, agentconfig.ErrCredentialUnavailable
@@ -132,25 +125,11 @@ func (s *Source) ExecutionSnapshot(ctx context.Context, id uuid.UUID) (agentconf
 			larkRevision = revision
 		}
 	}
-	var model modelcredential.Credential
-	if creds.ModelAuth != nil {
-		if s.ModelAuth == nil {
-			return agentconfig.Snapshot{}, agentconfig.ErrCredentialUnavailable
-		}
-		model, err = s.ModelAuth.Resolve(ctx, *creds.ModelAuth)
-	} else {
-		model, err = modelcredential.LegacySingleKey(cfg.Provider, creds.Model)
-	}
-	if err != nil {
-		return agentconfig.Snapshot{}, agentconfig.ErrCredentialUnavailable
-	}
-	out := agentconfig.Snapshot{LarkBinding: creds.LarkBinding, GoogleBinding: creds.GoogleBinding, ModelBinding: creds.ModelAuth, ModelCredential: model, ConfigurationAgentID: inst.AgentID, TaskID: inst.TaskID, AgentID: id, ConfigVersion: cfg.ConfigVersion, RestartVersion: cfg.ConfigVersion, CredentialIdentity: cfg.CredentialIdentity, Provider: cfg.Provider, ModelID: cfg.ModelID, Prompt: cfg.Prompt, PromptLayers: prompts.Clone(cfg.Prompts), CLIs: cfg.CLIs, ModelEnv: creds.Model, CLIPayloads: map[string]clitemplate.Payload{}, Skills: []agentconfig.SkillSnapshot{}, Sources: []store.FolderSource{}, Session: store.AgentSession{State: inst.SessionState, Epoch: 1}}
+	out := agentconfig.Snapshot{LarkBinding: creds.LarkBinding, GoogleBinding: creds.GoogleBinding, ConfigurationAgentID: inst.AgentID, TaskID: inst.TaskID, AgentID: id, ConfigVersion: cfg.ConfigVersion, RestartVersion: cfg.ConfigVersion, CredentialIdentity: cfg.CredentialIdentity, Provider: cfg.Provider, ModelID: cfg.ModelID, Prompt: cfg.Prompt, PromptLayers: prompts.Clone(cfg.Prompts), CLIs: cfg.CLIs, CLIPayloads: map[string]clitemplate.Payload{}, Skills: []agentconfig.SkillSnapshot{}, Sources: []store.FolderSource{}, Session: store.AgentSession{State: inst.SessionState, Epoch: 1}}
 	out.ThinkingLevel = cfg.ThinkingLevel
 	out.PermissionMode = cfg.PermissionMode
 	out.ChromeAccess = cfg.ChromeAccess
 	out.ServiceTier = cfg.ServiceTier
-	out.ModelsJSON = cfg.ModelsJSON
-	out.ModelConfigIdentity = modelcatalog.ConfigIdentity(cfg.ModelsJSON)
 	if larkRevision > 0 {
 		out.CredentialIdentity = fmt.Sprintf("%s;lark-overlay:%d:%s:%s", out.CredentialIdentity, larkRevision, out.LarkBinding.RuntimeVariantVersion, out.LarkBinding.VersionID)
 	}

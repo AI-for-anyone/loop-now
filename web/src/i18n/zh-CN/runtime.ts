@@ -5,11 +5,11 @@ type S = components['schemas']
 // An Agent's runtime (decided by the model provider). Names and capabilities come from GET /runtime-definitions (lib/runtime.ts); the
 // text here is built from a runtime's name and capabilities, except where a runtime has wording of its own, keyed by its id.
 export const runtime = {
-  // Badge in the sidebar and the Agent header, only for runtimes installed on this computer (not bundled); the badge text is the name.
+  // Badge in the sidebar and the Agent header; the badge text is the name.
   badgeTitle: (name: string) => `运行时：本机的 ${name}`,
   // The note on a runtime that uses the login on this computer (the runner picker's foot line).
   providerNote: (name: string) => `用本机安装的 ${name} 和你在本机的登录，平台不保存登录信息。`,
-  // How a runtime differs from the bundled Pi, item by item from its capabilities, when it is selected.
+  // How a runtime differs from Pi, item by item from its capabilities, when it is selected.
   differences: {
     title: (name: string) => `用 ${name} 运行时`,
     home: '用你本机的家目录和登录运行：它执行 gh、git 等命令时用的是你本人的登录。',
@@ -19,13 +19,11 @@ export const runtime = {
   // Runtime status in global settings (GET /runtimes); the problems also explain a runtime in the runner picker's setup panel.
   status: {
     title: 'Agent 运行时',
-    // One sentence per runtime, in the order of the definitions: the runtime's own sentence when it has one, otherwise by
-    // capabilities (bundled; installed here with the login here; installed here).
+    // One sentence per runtime, in the order of the definitions: the runtime's own sentence when it has one, otherwise local.
     intro: {
-      bundled: (name: string) => `${name} 随平台安装。`,
       local: (name: string) => `${name} 用本机的安装和你在本机的登录，平台不读取、不保存它的登录信息。`,
-      installed: (name: string) => `${name} 用本机的安装。`,
       byRuntime: {
+        pi: 'Pi 用本机安装的 pi 和它自己的登录与设置（~/.pi），平台不读取、不保存它的登录信息。',
         'claude-code': 'Claude Code 用本机安装的 claude 和你在本机的登录，平台不读取、不保存它的登录信息。',
         codex: 'Codex 用本机安装的 codex 和你在本机的登录（ChatGPT 账号或 API key），平台不读取、不保存它的登录信息。',
         grok: 'Grok 用本机安装的 grok 和你在本机的登录，平台不读取、不保存它的登录信息。',
@@ -52,6 +50,11 @@ export const runtime = {
       logged_out: (name: string) => `本机的 ${name} 没有登录：在本机终端里登录它。`,
     },
     problemsByRuntime: {
+      pi: {
+        not_found: '本机没找到 pi：装好 Pi，并确认在终端里能运行 pi。',
+        version_failed: '运行 pi --version 失败：确认在终端里能正常运行 pi。',
+        logged_out: '本机的 Pi 还没登录任何提供方：在本机终端运行 pi auth login，后面跟上提供方，比如 anthropic。',
+      },
       'claude-code': {
         not_found: '本机没找到 claude：装好 Claude Code，并确认在终端里能运行 claude。',
         version_failed: '运行 claude --version 失败：确认在终端里能正常运行 claude。',
@@ -90,8 +93,6 @@ export const runtime = {
     problem: { not_found: '没装', version_failed: '运行不了', version_unsupported: '版本太旧', unavailable: '用不了', logged_out: '没登录' },
     // The stamp of a command a person added whose program isn't found.
     addedNotFound: '找不到',
-    bundled: '内置',
-    bundledNote: '用 API key 或其他订阅',
     current: '当前',
     search: '搜索模型',
     searchGrouped: '搜索提供方或模型',
@@ -115,7 +116,6 @@ export const runtime = {
       detail: (runtime: string, where: string, provider: string, model: string, level: string | null) =>
         `由 ${runtime}（${where}）运行 · 提供方 ${provider} · 模型 ${model}${level ? ` · 思考等级 ${level}` : ''}`,
       local: '本机',
-      bundled: '内置',
       title: '谁来跑',
       hint: '选了立刻保存，从下一条消息起生效',
       saving: '正在保存…',
@@ -147,6 +147,8 @@ export const runtime = {
       reinstall: '重新装一次通常就好了：',
       copy: '复制',
       copied: '已复制',
+      // Under a command with a part in angle brackets (pi auth login <provider>).
+      placeholder: '把尖括号连同里面的字换成你自己的，比如提供方的名字。',
       docs: '官方的安装和登录说明',
       recheck: '再检查一次',
       rechecking: '正在检查…',
@@ -154,9 +156,6 @@ export const runtime = {
       // A local ACP command a person added: where to change it.
       editCommand: '在全局设置里修改这条命令',
     },
-    // Headings of the two provider groups when the catalog says which ones the Agent can use now.
-    usable: { true: '现在就能用', false: '要先加账号或 key' },
-    managed: '用平台保存的模型账号或 API key 运行。',
     // The foot line for a local ACP command a person added.
     addedNote: (name: string) => `${name} 是你在全局设置里添加的 ACP 命令，用它自己在本机的设置和登录。`,
   },
@@ -214,6 +213,4 @@ export const runtime = {
       platform: '平台',
     },
   },
-  // Model account section of an Agent whose runtime uses the login on this computer: it needs no account.
-  account: (name: string) => `这个 Agent 用本机的 ${name} 和你在本机的登录，不需要在平台配置账号，平台也不保存登录信息。`,
 } as const

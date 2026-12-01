@@ -1,9 +1,10 @@
 # syntax=docker/dockerfile:1
-# loop-now 服务端一体化镜像：Go 构建 + Node 24.21.0 运行时 + Pi 1.4.0 + 插件宿主。
+# loop-now 服务端一体化镜像：Go 构建 + Node 24.21.0 运行时 + 插件宿主；镜像里像一台电脑一样用 npm 装好 Pi（和别的 CLI
+# 一样从 PATH 上找，用它自己的登录和配置 ~/.pi），Loop Now 本身不带 Pi。
 
 ARG NODE_VERSION=24.21.0
 ARG GO_VERSION=1.27.0
-ARG PI_VERSION=1.4.0
+ARG PI_VERSION=1.7.0
 
 # ---- Node 精确版本基础层（官方镜像未必有 24.21.0 这个 tag，直接从 nodejs.org 取） ----
 FROM debian:bookworm-slim AS nodebase
@@ -74,7 +75,6 @@ ENV LOOP_NOW_LISTEN_ADDR=0.0.0.0:8780 \
     LOOP_NOW_WORK_ROOT=/var/lib/loop-now \
     LOOP_NOW_CONTEXT_DIR=/var/lib/loop-now/context \
     LOOP_NOW_LOOPCTL_DIST_DIR=/app/loopctl-dist \
-    LOOP_NOW_PI_BIN=/usr/local/bin/pi \
     LOOP_NOW_NODE_BIN=/usr/local/bin/node \
     LOOP_NOW_PLUGIN_HOST_ENTRY=/app/plugins/host/dist/main.js \
     LOOP_NOW_PLUGIN_OFFICIAL_DIR=/app/plugins/official

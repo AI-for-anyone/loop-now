@@ -132,7 +132,7 @@ func (s *Service) PutSettings(ctx context.Context, sel *Selection) (Settings, er
 	var saved *store.TextGenerationSelection
 	if sel != nil {
 		if rt := agentruntime.ForProvider(sel.Provider); rt.TextGeneration == nil || !slices.Contains(rt.Providers, sel.Provider) {
-			return Settings{}, apperr.Invalid("selection.provider", "Choose the model provider of a runtime that uses this computer's own login, such as Claude Code or Codex.")
+			return Settings{}, apperr.Invalid("selection.provider", "Choose the model provider of a runtime that writes texts, such as Claude Code or Codex; Pi does not write.")
 		}
 		if sel.ModelID == "" || utf8.RuneCountInString(sel.ModelID) > MaxModelID {
 			return Settings{}, apperr.Invalid("selection.modelId", fmt.Sprintf("Give a model id of 1 to %d characters.", MaxModelID))

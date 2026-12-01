@@ -5,8 +5,7 @@ import type { Schemas } from '@/api/client'
 import { apiUrl, context, errorBody, makeAgent } from '@/test/api'
 import { renderChat } from '@/test/chat'
 import { server } from '@/test/server'
-import { claudeCodeProvider, providers } from '@/test/config'
-import { codexProvider } from '@/test/model-auth'
+import { claudeCodeProvider, codexProvider, providers } from '@/test/config'
 
 const levels: Schemas['ThinkingLevel'][] = ['low', 'medium', 'high']
 const model = (id: string, name: string, thinking = levels): Schemas['Model'] => ({
@@ -75,12 +74,12 @@ describe('independent composer menus (Harness, Model, Thinking, Permissions)', (
     expect(svg.querySelector(':scope > rect')).toHaveAttribute('fill', 'var(--ink)')
   })
 
-  it('shortens vendor model names for bundled Pi while keeping full details in the title tooltip', async () => {
+  it('shortens vendor model names for Pi while keeping full details in the title tooltip', async () => {
     await setup(makeAgent({ model: { provider: 'anthropic', modelId: 'claude-sonnet-5-5' }, runtime: 'pi', thinkingLevel: 'high' }))
     await waitFor(() => expect(harnessBtn()).toHaveAccessibleName('Harness: Pi. Open to change'))
     expect(modelBtn()).toHaveAccessibleName('Model: Sonnet 5.5. Open to change')
     expect(thinkingBtn()).toHaveAccessibleName('Thinking: High. Open to change')
-    expect(modelBtn()).toHaveAttribute('title', 'Run by Pi (built in) · provider anthropic · model Claude Sonnet 5.5 (claude-sonnet-5-5) · thinking High')
+    expect(modelBtn()).toHaveAttribute('title', 'Run by Pi (this computer) · provider anthropic · model Claude Sonnet 5.5 (claude-sonnet-5-5) · thinking High')
   })
 
   it('enables or disables image attachment according to the active model capabilities', async () => {

@@ -7,41 +7,13 @@ import type { Schemas } from '@/api/client'
 import { credentialKeys, invalidateProjectCredentials, putSelection, readSelections, useCredentialSelections } from '@/api/project-credentials'
 import { ErrorAlert } from '@/components/ErrorAlert'
 import { WarningList } from '@/features/agent-config/CredentialStatus'
-import { Section } from '@/features/agent-config/Section'
 import { useScope } from '@/features/projects/scope-context'
-import { useRuntimeLookup } from '@/lib/runtime'
 import { projectSettingsPath } from '@/lib/scope'
 import { AccountSelectionField } from './AccountSelectionField'
 import { CredentialConflict } from './CredentialConflict'
 import { accountStatus, selectionDescription } from './account-copy'
 import { useCredentialDraft } from './useCredentialDraft'
 import { AgentDBConnections } from './AgentDBConnections'
-
-export function ProjectModelSelection({ agent }: { agent: Schemas['Agent'] }) {
-  const result = useCredentialSelections(agent.id)
-  const synchronized = useSelectionSynchronization(agent.id, agent.configVersion, result.data?.configVersion)
-  // Providers already opened stay mounted, so a remote model switch doesn't silently drop their separate drafts.
-  const [providers, setProviders] = useState([agent.model.provider])
-  const [known, setKnown] = useState<{ source: typeof result.data; values: Map<string, Schemas['CredentialSelection']> }>({ source: undefined, values: new Map() })
-  if (result.data !== known.source) { const values = new Map(known.values); for (const item of result.data?.selections ?? []) if (item.purpose === 'model' && item.provider) values.set(item.provider, item); setKnown({ source: result.data, values }) }
-  if (!providers.includes(agent.model.provider)) setProviders([...providers, agent.model.provider])
-  // A runtime with its own login on this computer (Claude Code) has no project account to choose: don't show where it takes an account
-  // from, just explain. Other providers opened earlier are kept as usual; a provider's accounts are shown once its runtime is known to
-  // use the platform's accounts.
-  const lookup = useRuntimeLookup()
-  const runtime = lookup.get(agent.runtime)
-  return <Section id="model-credential" title={t.credentials.agentSelection.title}>
-    {runtime && <p className="text-[13px] text-ink-700">{runtime.capabilities.accounts === 'local' ? t.runtime.account(runtime.name) : t.credentials.agentSelection.intro}</p>}
-    <ErrorAlert error={result.error ?? lookup.error} />
-    {!synchronized && result.data && <p role="status" className="text-[13px] font-medium">{t.credentials.agentSelection.modelOutOfSync}</p>}
-    {!result.data && !result.isError && <p role="status" className="text-[13px] text-ink-500">{t.credentials.agentSelection.loading}</p>}
-    {result.data && providers.map(provider => {
-      if (lookup.forProvider(provider)?.capabilities.accounts !== 'managed') return null
-      const selection = known.values.get(provider)
-      return selection ? <SelectionEditor key={provider} agentId={agent.id} data={result.data} selection={selection} current={provider === agent.model.provider} synchronized={synchronized} /> : null
-    })}
-  </Section>
-}
 
 export function ProjectCliSelection({ agentId, configVersion, cli, embedded = false }: { agentId: string; configVersion: number; cli: string; embedded?: boolean }) {
   if (cli === 'mysql' || cli === 'psql') return <AgentDBConnections agentId={agentId} configVersion={configVersion} cli={cli} embedded={embedded} />
@@ -67,9 +39,9 @@ function useSelectionSynchronization(agentId: string, agentVersion: number, sele
   return synchronized
 }
 
-function SelectionEditor({ agentId, data, selection, current = true, synchronized, embedded = false }: { agentId: string; data: Schemas['CredentialSelections']; selection: Schemas['CredentialSelection']; current?: boolean; synchronized: boolean; embedded?: boolean }) {
+function SelectionEditor({ agentId, data, selection, synchronized, embedded = false }: { agentId: string; data: Schemas['CredentialSelections']; selection: Schemas['CredentialSelection']; synchronized: boolean; embedded?: boolean }) {
   const scope = useScope(), client = useQueryClient()
-  const slot = selection.provider ?? selection.cli ?? ''
+  const slot = selection.cli ?? ''
   const [session, setSession] = useState(0)
   const [observed, setObserved] = useState(data.configVersion)
   const [editing, setEditing] = useState(false)
@@ -80,26 +52,25 @@ function SelectionEditor({ agentId, data, selection, current = true, synchronize
     if (!editing) setSession(v => v + 1)
   }
   if (scope.kind !== 'project') return null
-  return <SelectionForm key={session} id={`${agentId}:${selection.purpose}:${slot}`} agentId={agentId} projectId={data.projectId} configVersion={data.configVersion} selection={selection} current={current} synchronized={synchronized} embedded={embedded} settingsPath={projectSettingsPath(scope.project, 'credentials')} onDirty={setEditing} onSaved={async () => { setEditing(false); await invalidateProjectCredentials(client, data.projectId); setSession(v => v + 1) }} />
+  return <SelectionForm key={session} id={`${agentId}:${selection.purpose}:${slot}`} agentId={agentId} projectId={data.projectId} configVersion={data.configVersion} selection={selection} synchronized={synchronized} embedded={embedded} settingsPath={projectSettingsPath(scope.project, 'credentials')} onDirty={setEditing} onSaved={async () => { setEditing(false); await invalidateProjectCredentials(client, data.projectId); setSession(v => v + 1) }} />
 }
 
-function SelectionForm({ id, agentId, projectId, configVersion, selection, settingsPath, current, synchronized, embedded, onDirty, onSaved }: {
-  id: string; agentId: string; projectId: string; configVersion: number; selection: Schemas['CredentialSelection']; settingsPath: string; current: boolean; synchronized: boolean; embedded: boolean; onDirty: (dirty: boolean) => void; onSaved: () => void
+function SelectionForm({ id, agentId, projectId, configVersion, selection, settingsPath, synchronized, embedded, onDirty, onSaved }: {
+  id: string; agentId: string; projectId: string; configVersion: number; selection: Schemas['CredentialSelection']; settingsPath: string; synchronized: boolean; embedded: boolean; onDirty: (dirty: boolean) => void; onSaved: () => void
 }) {
   const client = useQueryClient(), [initial] = useState(selection)
-  const slot = initial.provider ?? initial.cli ?? ''
+  const slot = initial.cli ?? ''
   const currentId = selection.selectedAccountId ?? selection.resolvedAccountId
   const currentAccount = selection.candidates.find(account => account.id === currentId)
   const form = useCredentialDraft<string | null>({ id, initial: initial.selectedAccountId, revision: configVersion, summarize: selectionDescription(initial), readLatest: async () => {
     const latest = await readSelections(agentId)
-    const item = latest.selections.find(item => item.purpose === initial.purpose && (initial.purpose === 'model' ? item.provider === slot : item.cli === slot))
+    const item = latest.selections.find(item => item.purpose === initial.purpose && item.cli === slot)
     return { revision: latest.configVersion, summary: item ? selectionDescription(item) : t.credentials.agentSelection.configRemoved, deleted: !item }
   }, save: async (accountId, expectedConfigVersion) => {
-    const latest = await putSelection(agentId, initial.purpose === 'model' ? { purpose: 'model', provider: slot, accountId, expectedConfigVersion } : { purpose: 'cli', cli: slot, accountId, expectedConfigVersion })
+    const latest = await putSelection(agentId, { purpose: 'cli', cli: slot, accountId, expectedConfigVersion })
     client.setQueryData(credentialKeys.selections(agentId), latest)
   }, onSaved })
   return <div className="grid min-w-0 gap-2.5">
-    {!current && <p role="status" className="text-[13px] font-medium">{t.credentials.agentSelection.switched(slot)}</p>}
     <AccountSelectionField
       label={t.credentials.agentSelection.fieldLabel(slot)}
       description={selectionDescription(selection)}
@@ -107,7 +78,6 @@ function SelectionForm({ id, agentId, projectId, configVersion, selection, setti
       value={form.draft ?? ''}
       currentLabel={selection.mode === 'automatic' ? (selection.resolvedAccountId ? t.credentials.agentSelection.automaticCurrent(selection.candidates.find(account => account.id === selection.resolvedAccountId)?.name ?? selection.resolvedAccountId) : t.credentials.agentSelection.notChosen) : undefined}
       canRestore={selection.mode !== 'automatic'}
-      restoreLabel={selection.purpose === 'cli' ? t.credentials.agentSelection.restoreCliAutomatic : undefined}
       pending={form.pending}
       disabled={form.conflict || !synchronized}
       dirty={form.dirty}

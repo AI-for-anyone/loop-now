@@ -52,7 +52,7 @@ func TestTaskLarkSourceFenceAndFixedOverlay(t *testing.T) {
 	if _, retained := out.CLIPayloads["lark-cli"]; retained {
 		t.Fatal("overlay retained legacy bot secret payload")
 	}
-	if out.ModelEnv["OPENAI_API_KEY"] != "synthetic-key" || out.ModelID != "fixture" || out.AgentID != publisher.RuntimeID || out.TaskID != in.TaskID {
+	if out.ModelID != "fixture" || out.AgentID != publisher.RuntimeID || out.TaskID != in.TaskID {
 		t.Fatal("Source changed model or task runtime")
 	}
 	var after []byte

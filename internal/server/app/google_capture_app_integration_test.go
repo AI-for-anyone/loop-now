@@ -19,10 +19,10 @@ import (
 	"loop-now/internal/server/app"
 	"loop-now/internal/server/auth"
 	"loop-now/internal/server/clicredential"
-	"loop-now/internal/server/config"
 	cm "loop-now/internal/server/credentialmodel"
 	"loop-now/internal/server/taskmodel"
 	"loop-now/internal/server/workflow"
+	"loop-now/internal/testutil/fakepibin"
 
 	"github.com/google/uuid"
 )
@@ -131,25 +131,23 @@ func TestGoogleActualAppFixedGrantAndPrivateRuntime(t *testing.T) {
 		label := []string{"A", "B"}[n-1]
 		return clicredential.Google{Type: "authorized_user", Account: "fixture-" + label + "@example.invalid", ClientID: "fixture-client", ClientSecret: "fixture-client-secret", RefreshToken: "fixture-refresh-" + label, AccessToken: "fixture-access-" + label, ExpiresAt: time.Now().Add(4 * time.Hour).UnixMilli(), Scopes: []string{"https://www.googleapis.com/auth/cloud-platform"}}, nil
 	})
-	options := app.Options{CLILoginHelper: login, CLIRefresher: toolsGoogleRefresh(func(context.Context, clicredential.Google) (clicredential.Google, error) {
+	options := app.Options{PiBin: fakepibin.Path(t), CLILoginHelper: login, CLIRefresher: toolsGoogleRefresh(func(context.Context, clicredential.Google) (clicredential.Google, error) {
 		refreshes.Add(1)
 		return clicredential.Google{}, fmt.Errorf("unexpected refresh in captured-valid-grant fixture")
 	})}
-	s, root, dump := newToolsRuntimeApp(t, options, func(cfg *config.Config) {
-		// Each fakePi writes only its private process metadata to a unique file,
-		// so concurrent normal/task processes cannot overwrite one another's dump.
-		wrapper := filepath.Join(filepath.Dir(cfg.WorkRoot), "scope-fakepi")
-		quoted := "'" + strings.ReplaceAll(cfg.PiBin, "'", "'\\''") + "'"
-		script := "#!/bin/sh\nexport FAKEPI_DUMP=\"${FAKEPI_DUMP}.$$\"\nexec " + quoted + " \"$@\"\n"
-		if e := os.WriteFile(wrapper, []byte(script), 0700); e != nil {
-			t.Fatal(e)
-		}
-		cfg.PiBin = wrapper
-	})
+	// Each fakePi writes only its private process metadata to a unique file,
+	// so concurrent normal/task processes cannot overwrite one another's dump.
+	wrapper := filepath.Join(t.TempDir(), "scope-fakepi")
+	quoted := "'" + strings.ReplaceAll(fakepibin.Path(t), "'", "'\\''") + "'"
+	script := "#!/bin/sh\nexport FAKEPI_DUMP=\"${FAKEPI_DUMP}.$$\"\nexec " + quoted + " \"$@\"\n"
+	if e := os.WriteFile(wrapper, []byte(script), 0700); e != nil {
+		t.Fatal(e)
+	}
+	options.PiBin = wrapper
+	s, root, dump := newToolsRuntimeApp(t, options, nil)
 	a := s.a
 	ctx := context.Background()
 	path, agent := s.createAgent("Google pinned grant")
-	s.must(201, "POST", "/projects/"+agent.ProjectID.String()+"/credential-accounts", map[string]any{"purpose": "model", "provider": "anthropic", "name": "fixture-model", "credential": map[string]any{"type": "api_key", "key": "synthetic-only"}})
 	if _, e := a.Store.SetProjectManager(ctx, *agent.ProjectID, agent.ID); e != nil {
 		t.Fatal(e)
 	}

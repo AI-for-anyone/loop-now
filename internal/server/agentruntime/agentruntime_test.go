@@ -35,9 +35,6 @@ func TestRegistry(t *testing.T) {
 				t.Fatalf("%s: unknown session command %s", r.ID, c)
 			}
 		}
-		if r.Capabilities.Accounts != AccountsManaged && r.Capabilities.Accounts != AccountsLocal {
-			t.Fatalf("%s: accounts %q", r.ID, r.Capabilities.Accounts)
-		}
 	}
 	if defaults != 1 {
 		t.Fatalf("want exactly one default runtime, got %d", defaults)
@@ -65,12 +62,22 @@ func TestLookup(t *testing.T) {
 	}
 }
 
-// A runtime that is not bundled says how to install it and log in on each operating system; the bundled Pi needs
-// nothing.
+// Every built-in runtime says how to install it or log in on each operating system: Pi with its own installer (a
+// PowerShell one on Windows) and pi auth login, at least the version Loop Now was built against.
 func TestSetupCommands(t *testing.T) {
 	pi, _ := ByID(Pi)
-	if pi.SetupOn("darwin") != nil {
-		t.Fatal("the bundled Pi needs no setup")
+	if pi.MinVersion != "1.5.1" || ForProvider("anthropic").ID != Pi || !pi.IsDefault() {
+		t.Fatalf("Pi: %+v", pi)
+	}
+	for goos, install := range map[string]string{
+		"darwin":  "curl -fsSL https://pi.dev/install.sh | sh",
+		"linux":   "curl -fsSL https://pi.dev/install.sh | sh",
+		"windows": `powershell -c "irm https://pi.dev/install.ps1 | iex"`,
+	} {
+		s := pi.SetupOn(goos)
+		if s == nil || s.Install == nil || *s.Install != install || s.Login == nil || *s.Login != "pi auth login <provider>" || s.DocsURL == nil {
+			t.Fatalf("Pi on %s: %+v", goos, s)
+		}
 	}
 	cc, _ := ByID(ClaudeCode)
 	for goos, install := range map[string]string{
@@ -112,7 +119,7 @@ func TestLocalCommands(t *testing.T) {
 		t.Fatalf("listed last: %+v", last)
 	}
 	got, ok := ByID(rid)
-	if !ok || got.Command == nil || got.Command.Command != "my-agent" || got.Capabilities.Accounts != AccountsLocal || got.Capabilities.TaskFork {
+	if !ok || got.Command == nil || got.Command.Command != "my-agent" || !got.Capabilities.RealHome || got.Capabilities.TaskFork {
 		t.Fatalf("by id: %+v %v", got, ok)
 	}
 	if ForProvider(rid).ID != rid || !Known(rid) {
@@ -128,15 +135,15 @@ func TestLocalCommands(t *testing.T) {
 	}
 }
 
-// The runtimes whose accounts are local write texts with AI and the bundled Pi does not; Automatic tries Claude Code,
-// Codex, Antigravity and Grok, then the local ACP commands in their order, each with its small model.
+// Every runtime but Pi writes texts with AI; Automatic tries Claude Code, Codex, Antigravity and Grok, then the local
+// ACP commands in their order, each with its small model.
 func TestTextWriters(t *testing.T) {
 	a, b := uuid.New(), uuid.New()
 	SetLocalCommands([]Runtime{LocalCommandRuntime(a, "First", LocalCommand{Command: "first"}), LocalCommandRuntime(b, "Second", LocalCommand{Command: "second"})})
 	defer SetLocalCommands(nil)
 	for _, r := range All() {
-		if (r.TextGeneration != nil) != (r.Capabilities.Accounts == AccountsLocal) {
-			t.Errorf("%s: writes texts %v, accounts %s", r.ID, r.TextGeneration != nil, r.Capabilities.Accounts)
+		if (r.TextGeneration != nil) != (r.ID != Pi) {
+			t.Errorf("%s: writes texts %v", r.ID, r.TextGeneration != nil)
 		}
 	}
 	var order []string
@@ -170,10 +177,10 @@ func TestTextWriters(t *testing.T) {
 	}
 }
 
-// Every runtime but the bundled Pi can work in a folder the person picks; Claude Code and Codex can also load the
-// person's own CLI configuration. Every runtime offers Full access; Pi offers nothing else.
+// Every runtime but Pi can work in a folder the person picks; Pi, Claude Code and Codex can load the person's own CLI
+// configuration. Every runtime offers Full access; Pi offers nothing else.
 func TestWorkingFolderAndLocalConfigCapabilities(t *testing.T) {
-	want := map[string][2]bool{Pi: {false, false}, ClaudeCode: {true, true}, Codex: {true, true}, Grok: {true, false}, Antigravity: {true, false}}
+	want := map[string][2]bool{Pi: {false, true}, ClaudeCode: {true, true}, Codex: {true, true}, Grok: {true, false}, Antigravity: {true, false}}
 	for _, r := range All() {
 		w, ok := want[r.ID]
 		if !ok {

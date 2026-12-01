@@ -29,7 +29,7 @@ func agentListItem() map[string]any {
 func agentDetail() map[string]any {
 	return map[string]any{"id": agentUUID, "scope": "project", "projectId": projectUUID, "isManager": false, "address": agentAddress, "name": "dev", "model": modelRef, "runtime": "pi",
 		"prompt": "p", "promptVersion": 1, "configVersion": 1, "busy": false, "backgroundTaskCount": 0, "session": sessionInfo, "clis": []any{},
-		"modelCredential": nil, "workingDirectory": nil, "useLocalConfig": false, "chromeAccess": false, "permissionMode": "full", "importedFrom": nil, "createdAt": now, "updatedAt": now}
+		"workingDirectory": nil, "useLocalConfig": false, "chromeAccess": false, "permissionMode": "full", "importedFrom": nil, "createdAt": now, "updatedAt": now}
 }
 
 func credentialMeta() map[string]any {
@@ -114,8 +114,7 @@ func agentStatus() map[string]any {
 }
 
 func modelProviderList() map[string]any {
-	return map[string]any{"piVersion": "1.1.0", "catalogGeneratedAt": nil,
-		"providers": []any{map[string]any{"id": "anthropic", "name": nil, "source": "builtin", "runtime": "pi", "apiKeyEnvVars": []any{"ANTHROPIC_API_KEY"}, "authMethods": []any{"api_key"}, "modelCount": 1, "usable": nil}}}
+	return map[string]any{"providers": []any{map[string]any{"id": "anthropic", "name": nil, "runtime": "pi", "modelCount": 1}}}
 }
 
 func modelList() map[string]any {

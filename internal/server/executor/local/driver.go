@@ -2,6 +2,7 @@ package local
 
 import (
 	"context"
+	"errors"
 	"os"
 
 	"github.com/google/uuid"
@@ -11,7 +12,6 @@ import (
 	"loop-now/internal/server/executor"
 	"loop-now/internal/server/executor/local/runturn"
 	"loop-now/internal/server/messageimage"
-	"loop-now/internal/server/modelauth"
 )
 
 // runtimeProcess is one runtime process managed by the executor. The process table, idle timeout, stop, interrupt, pid
@@ -65,11 +65,6 @@ type driver interface {
 	// clearAssets removes what syncAssets wrote. The executor calls it for every runtime that is not running the Agent,
 	// so a switch of runtime leaves nothing of the old one behind.
 	clearAssets(d agentDirs) error
-	// modelCredentials writes what this runtime needs to reach its model; loginHome is the real HOME when the Agent
-	// runs with local logins, otherwise empty. Expected failures are *failure.
-	modelCredentials(snap agentconfig.Snapshot, d agentDirs, loginHome string) error
-	// refresh rewrites the runtime's own cache files before a live process is reused; expected failures are *failure.
-	refresh(snap agentconfig.Snapshot, d agentDirs) error
 	// start starts the process. spec holds the common environment, directories and session to continue that the
 	// executor prepared; on failure start releases what it created itself; expected failures are *failure.
 	start(ctx context.Context, spec startSpec) (started, error)
@@ -182,8 +177,7 @@ type startSpec struct {
 
 // started is the process a driver started, plus the resources that come with it.
 type started struct {
-	rt         runtimeProcess
-	authBridge *modelauth.RuntimeBridge
+	rt runtimeProcess
 }
 
 // drivers builds each runtime's driver, by runtime id. A test checks that every runtime in the registry has one.
@@ -198,6 +192,27 @@ var drivers = map[string]func(*Executor) driver{
 // driverFor returns the driver of the runtime that runs this config (decided by its model provider).
 func (e *Executor) driverFor(snap agentconfig.Snapshot) driver {
 	return e.driverByID(agentruntime.ForProvider(snap.Provider).ID)
+}
+
+// readinessChecker is a driver that can tell, without starting a process, why its CLI cannot run now: not found, too
+// old or logged out, as a *failure; nil when nothing is known to be wrong. A CLI that cannot run lists no models, so the
+// executor asks before it reports an Agent's model as not listed.
+type readinessChecker interface {
+	notReady(ctx context.Context) error
+}
+
+// runtimeNotReady is why the CLI of the runtime that runs provider cannot run now; nil when it can, or when its driver
+// cannot tell.
+func (e *Executor) runtimeNotReady(ctx context.Context, provider string) *failure {
+	c, ok := e.driverByID(agentruntime.ForProvider(provider).ID).(readinessChecker)
+	if !ok {
+		return nil
+	}
+	var f *failure
+	if err := c.notReady(ctx); errors.As(err, &f) {
+		return f
+	}
+	return nil
 }
 
 // driverByID returns the driver of the runtime whose id is id; nil when there is none.

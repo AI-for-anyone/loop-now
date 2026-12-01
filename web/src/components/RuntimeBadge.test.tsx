@@ -13,7 +13,7 @@ const codex = { ...runtimeDefinitions().runtimes[1], id: 'codex', name: 'Codex',
 const codexId = 'codex' as Schemas['AgentRuntime']
 
 describe('runtime badge and sidebar mark', () => {
-  it('mark a runtime installed on this computer with its name, not a bundled one, and nothing before the definitions are read', async () => {
+  it('mark a runtime other than the default one (Pi) with its name, and nothing before the definitions are read', async () => {
     server.use(http.get(apiUrl('/runtime-definitions'), () => HttpResponse.json({ runtimes: [...runtimeDefinitions().runtimes, codex] })))
     const { container } = renderWithQuery(<><RuntimeBadge runtime={codexId} /><RuntimeMark runtime={codexId} /><RuntimeBadge runtime="pi" /><RuntimeMark runtime="pi" /></>)
     expect(container).toBeEmptyDOMElement()

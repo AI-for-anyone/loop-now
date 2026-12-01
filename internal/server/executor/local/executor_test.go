@@ -24,7 +24,6 @@ import (
 	"loop-now/internal/server/clitemplate"
 	"loop-now/internal/server/content"
 	"loop-now/internal/server/executor"
-	"loop-now/internal/server/modelcredential"
 	"loop-now/internal/server/prompts"
 	"loop-now/internal/server/store"
 	"loop-now/internal/testutil/fakepibin"
@@ -234,6 +233,7 @@ func newHarness(t *testing.T, mutate func(o *Options), tmplDir string) *harness 
 	h := &harness{t: t, src: newFakeSource(), obs: &recObs{}, root: root, env: map[string]string{}}
 	o := Options{
 		WorkRoot: root, PiBin: fakepibin.Path(t), GitBin: git, ExecBasePath: "/usr/bin:/bin:/usr/sbin:/sbin",
+		RealHome:    func() (string, error) { return filepath.Join(root, "real-home"), nil },
 		Passthrough: []string{"FAKEPI_DUMP", "LANG"}, Getenv: func(k string) string { return h.env[k] }, Username: "tester",
 		MaxProcesses: 4, IdleTimeout: time.Minute, StartTimeout: 10 * time.Second, StopGrace: 2 * time.Second,
 		AbortTimeout: 5 * time.Second, CloneTimeout: 30 * time.Second, InstanceID: uuid.Must(uuid.NewV7()), Hostname: "test-host",
@@ -250,7 +250,7 @@ func newHarness(t *testing.T, mutate func(o *Options), tmplDir string) *harness 
 func (h *harness) agent(fn func(s *agentconfig.Snapshot)) uuid.UUID {
 	id := uuid.Must(uuid.NewV7())
 	s := &agentconfig.Snapshot{AgentID: id, ConfigVersion: 1, RestartVersion: 1, Provider: "anthropic", ModelID: "claude-x",
-		ModelEnv: map[string]string{}, CLIPayloads: map[string]clitemplate.Payload{}}
+		CLIPayloads: map[string]clitemplate.Payload{}}
 	if fn != nil {
 		fn(s)
 	}
@@ -329,24 +329,32 @@ func TestEnvAndArgs(t *testing.T) {
 	h.env["FAKEPI_DUMP"] = dumpPath
 	h.env["LANG"] = "zh_CN.UTF-8"
 	h.env["LOOP_NOW_MASTER_KEY"] = "server-secret"
+	h.env["ANTHROPIC_API_KEY"] = "sk-server"
 	ghDir := preinstall(t, h.root, "gh", "2.100.0", "gh")
 	preinstall(t, h.root, "lark-cli", "1.0.94", "lark-cli")
 	id := h.agent(func(s *agentconfig.Snapshot) {
 		s.Prompt = "You are an assistant"
-		s.ModelCredential, _ = modelcredential.APIKey("sk-test")
 		s.CLIs = []string{"gh", "jq"}
-		s.ModelEnv = map[string]string{"ANTHROPIC_API_KEY": "sk-test", "PATH": "/evil", "GITHUB_TOKEN": "leak", "GH_HOST": "evil.example", "HTTPS_PROXY": "http://127.0.0.1:7890"}
 		s.CLIPayloads["gh"] = clitemplate.Payload{Env: map[string]string{"GH_TOKEN": "ghp_test"}}
 	})
+	agentRoot := filepath.Join(h.root, "agents", id.String())
+	// A Pi directory an earlier version wrote for the Agent (model credentials) is removed when Pi starts.
+	if err := os.MkdirAll(filepath.Join(agentRoot, "pi"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(agentRoot, "pi", "auth.json"), []byte(`{"anthropic":{"type":"api_key","key":"old"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	res, _ := h.exec(id, "hello")
 	if res.Outcome != executor.OutcomeCompleted || !strings.Contains(res.Text, "hello") {
 		t.Fatalf("wrong execution result: %+v", res)
 	}
 	d := readDump(t, dumpPath)
-	agentRoot := filepath.Join(h.root, "agents", id.String())
 	want := map[string]string{
-		"HOME": filepath.Join(agentRoot, "home"), "TMPDIR": filepath.Join(agentRoot, "tmp"), "PI_CODING_AGENT_DIR": filepath.Join(agentRoot, "pi"),
-		"PI_OFFLINE": "1", "GH_TOKEN": "ghp_test", "LANG": "zh_CN.UTF-8", "USER": "tester",
+		"HOME": filepath.Join(agentRoot, "home"), "TMPDIR": filepath.Join(agentRoot, "tmp"),
+		// Pi's own login, models and settings: its agent directory in the person's real home.
+		"PI_CODING_AGENT_DIR": filepath.Join(h.root, "real-home", ".pi", "agent"),
+		"GH_TOKEN":            "ghp_test", "LANG": "zh_CN.UTF-8", "USER": "tester",
 	}
 	for k, v := range want {
 		if d.Env[k] != v {
@@ -354,44 +362,80 @@ func TestEnvAndArgs(t *testing.T) {
 		}
 	}
 	for k := range d.Env {
-		if strings.HasPrefix(k, "LOOP_NOW_") {
-			t.Errorf("server variable %s should not be passed to Pi", k)
+		if strings.HasPrefix(k, "LOOP_NOW_") || k == "PI_OFFLINE" || k == "ANTHROPIC_API_KEY" {
+			t.Errorf("variable %s should not be passed to Pi", k)
 		}
 	}
-	// Legacy snapshot data cannot inject model or proxy variables into the process.
-	for _, name := range []string{"ANTHROPIC_API_KEY", "GITHUB_TOKEN", "GH_HOST", "HTTPS_PROXY"} {
-		if _, exists := d.Env[name]; exists {
-			t.Errorf("model variable leaked: %s", name)
-		}
+	if _, err := os.Stat(filepath.Join(agentRoot, "pi")); !os.IsNotExist(err) {
+		t.Errorf("the old Pi directory of the Agent should be gone: %v", err)
 	}
-	authPath := filepath.Join(agentRoot, "pi", "auth.json")
-	data, err := os.ReadFile(authPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var auth map[string]map[string]string
-	if err := json.Unmarshal(data, &auth); err != nil || auth["anthropic"]["key"] != "sk-test" {
-		t.Fatal("private auth file missing credential", err)
-	}
-	for path, mode := range map[string]os.FileMode{authPath: 0600, filepath.Dir(authPath): 0700} {
-		stat, err := os.Stat(path)
-		if err != nil || stat.Mode().Perm() != mode {
-			t.Fatal("invalid private credential file permissions", err)
-		}
-	}
-	if !strings.HasPrefix(d.Env["PATH"], ghDir+":") || !strings.HasSuffix(d.Env["PATH"], "/usr/bin:/bin:/usr/sbin:/sbin") || strings.Contains(d.Env["PATH"], "lark-cli") {
+	// The run PATH: the CLI templates, the base part, then the directory pi was found in (for an npm install's node);
+	// no node of Loop Now's own.
+	piDir := filepath.Dir(fakepibin.Path(t))
+	if !strings.HasPrefix(d.Env["PATH"], ghDir+":") || !strings.HasSuffix(d.Env["PATH"], "/usr/bin:/bin:/usr/sbin:/sbin:"+piDir) || strings.Contains(d.Env["PATH"], "lark-cli") {
 		t.Errorf("wrong PATH order: %s", d.Env["PATH"])
 	}
 	if d.Cwd != filepath.Join(agentRoot, "workspace") && !strings.HasSuffix(d.Cwd, filepath.Join(id.String(), "workspace")) {
 		t.Errorf("wrong working directory: %s", d.Cwd)
 	}
-	for _, f := range []string{"--no-approve", "--offline", "--no-skills"} {
+	// Without the person's own configuration Pi loads none of their extensions, Skills, prompt templates, themes, MCP
+	// servers or project files; it is never offline.
+	for _, f := range []string{"--no-approve", "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-themes", "--no-mcp"} {
 		if !slices.Contains(d.Args, f) {
 			t.Errorf("missing argument %s: %v", f, d.Args)
 		}
 	}
-	if argValue(d.Args, "--provider") != "anthropic" || argValue(d.Args, "--model") != "claude-x" || argValue(d.Args, "--append-system-prompt") == "" || slices.Contains(d.Args, "--session") {
+	if slices.Contains(d.Args, "--offline") {
+		t.Errorf("Pi should not run offline: %v", d.Args)
+	}
+	if argValue(d.Args, "--provider") != "anthropic" || argValue(d.Args, "--model") != "claude-x" || argValue(d.Args, "--append-system-prompt") == "" || slices.Contains(d.Args, "--session") ||
+		argValue(d.Args, "--session-dir") != filepath.Join(agentRoot, "sessions") {
 		t.Errorf("wrong arguments: %v", d.Args)
+	}
+}
+
+// With the person's own configuration Pi loads their extensions, Skills, prompt templates, themes, MCP servers and the
+// project files they trusted, as in their terminal; the Agent's Skills still come with --skill.
+func TestPiLocalConfigArgs(t *testing.T) {
+	h := newHarness(t, nil, "")
+	dumpPath := filepath.Join(t.TempDir(), "dump.json")
+	h.env["FAKEPI_DUMP"] = dumpPath
+	id := h.agent(func(s *agentconfig.Snapshot) { s.UseLocalConfig = true })
+	if res, _ := h.exec(id, "hello"); res.Outcome != executor.OutcomeCompleted {
+		t.Fatalf("wrong execution result: %+v", res)
+	}
+	d := readDump(t, dumpPath)
+	for _, f := range []string{"--no-approve", "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-themes", "--no-mcp", "--offline"} {
+		if slices.Contains(d.Args, f) {
+			t.Errorf("unexpected argument %s with the person's own configuration: %v", f, d.Args)
+		}
+	}
+	if argValue(d.Args, "--skill") == "" {
+		t.Errorf("the Agent's Skills come with --skill: %v", d.Args)
+	}
+}
+
+// Without a pi on the login shell's PATH a turn fails as runtime_unavailable, saying how to set Pi up.
+func TestPiNotInstalled(t *testing.T) {
+	h := newHarness(t, func(o *Options) {
+		o.PiBin = ""
+		o.UserPath = func(context.Context) []string { return []string{t.TempDir()} }
+	}, "")
+	id := h.agent(nil)
+	res, _ := h.exec(id, "hello")
+	if res.Outcome != executor.OutcomeFailed || res.ErrorCode != executor.ErrRuntimeUnavailable || !strings.Contains(res.ErrorMessage, "Install Pi") {
+		t.Fatalf("pi not installed: %+v", res)
+	}
+}
+
+// A pi older than the oldest version Loop Now supports fails as runtime_unavailable, naming both versions.
+func TestPiTooOld(t *testing.T) {
+	h := newHarness(t, func(o *Options) { o.Passthrough = append(o.Passthrough, "FAKEPI_VERSION") }, "")
+	h.env["FAKEPI_VERSION"] = "1.3.0"
+	id := h.agent(nil)
+	res, _ := h.exec(id, "hello")
+	if res.Outcome != executor.OutcomeFailed || res.ErrorCode != executor.ErrRuntimeUnavailable || !strings.Contains(res.ErrorMessage, "1.3.0") || !strings.Contains(res.ErrorMessage, "1.5.1") {
+		t.Fatalf("pi too old: %+v", res)
 	}
 }
 
@@ -1000,7 +1044,8 @@ func TestAgentTokens(t *testing.T) {
 	h.env["FAKEPI_DUMP"] = dumpPath
 	h.env["LOOPCTL_URL"] = "https://evil.example"
 	id := h.agent(func(s *agentconfig.Snapshot) {
-		s.ModelEnv = map[string]string{"ANTHROPIC_API_KEY": "sk-test", "LOOPCTL_AGENT_TOKEN": "forged", "LOOPCTL_TOKEN": "forged"}
+		s.CLIs = []string{"forge"}
+		s.CLIPayloads["forge"] = clitemplate.Payload{Env: map[string]string{"LOOPCTL_AGENT_TOKEN": "forged", "LOOPCTL_TOKEN": "forged"}}
 	})
 	h.exec(id, "hello")
 	d := readDump(t, dumpPath)
@@ -1172,122 +1217,6 @@ func TestTaskProcessLogsUseConfigurationAgentAndRuntime(t *testing.T) {
 	}
 	if !seen["Pi process started"] || !seen["Pi process stopped"] {
 		t.Fatal("missing process logs", buf.String())
-	}
-}
-
-func TestAuthCacheDamageRepairsWithoutReplacingSessionOrReplayingTurn(t *testing.T) {
-	h := newHarness(t, nil, "")
-	id := h.agent(func(s *agentconfig.Snapshot) {
-		s.ModelCredential, _ = modelcredential.APIKey("synthetic-original-account")
-	})
-	first, _ := h.exec(id, "initial")
-	if first.Outcome != executor.OutcomeCompleted {
-		t.Fatal("initial turn failed")
-	}
-	pid := h.pid(id)
-	h.src.mu.Lock()
-	session := h.src.recorded[id]
-	h.src.mu.Unlock()
-	if session == "" {
-		t.Fatal("missing persisted session")
-	}
-	cache := filepath.Join(h.root, "agents", id.String(), "pi", "auth.json")
-	for _, damage := range []string{"truncate", "remove"} {
-		if damage == "truncate" {
-			if err := os.WriteFile(cache, []byte("{"), 0600); err != nil {
-				t.Fatal(err)
-			}
-		} else if err := os.Remove(cache); err != nil {
-			t.Fatal(err)
-		}
-		result, sink := h.exec(id, "explicit-next-"+damage)
-		if result.Outcome != executor.OutcomeCompleted || h.pid(id) != pid {
-			t.Fatal("cache repair replaced process or failed")
-		}
-		h.src.mu.Lock()
-		actualSession := h.src.recorded[id]
-		h.src.mu.Unlock()
-		if actualSession != session {
-			t.Fatal("cache repair replaced session")
-		}
-		var auth map[string]map[string]string
-		data, err := os.ReadFile(cache)
-		if err != nil || json.Unmarshal(data, &auth) != nil || auth["anthropic"]["key"] != "synthetic-original-account" {
-			t.Fatal("same-account cache was not rebuilt", err)
-		}
-		if sink.running != 1 {
-			t.Fatal("cache repair replayed execution")
-		}
-	}
-	data, err := os.ReadFile(session)
-	if err != nil {
-		t.Fatal(err)
-	}
-	counts := map[string]int{}
-	for _, line := range bytes.Split(data, []byte{'\n'}) {
-		var entry struct {
-			Message struct {
-				Role    string `json:"role"`
-				Content []struct {
-					Text string `json:"text"`
-				} `json:"content"`
-			} `json:"message"`
-		}
-		if json.Unmarshal(line, &entry) == nil && entry.Message.Role == "user" {
-			for _, content := range entry.Message.Content {
-				counts[content.Text]++
-			}
-		}
-	}
-	for _, message := range []string{"initial", "explicit-next-truncate", "explicit-next-remove"} {
-		if counts[message] != 1 {
-			t.Fatal("session replayed or lost a user turn")
-		}
-	}
-}
-
-func TestKnownLegacyAuthUsesOnlyControlledExtensionAndPrivateFile(t *testing.T) {
-	root := t.TempDir()
-	entry := filepath.Join(root, "legacy-anthropic.mjs")
-	if err := os.WriteFile(entry, []byte("export default ()=>{};"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	aiDir := filepath.Join(filepath.Dir(root), "pi-ai")
-	h := newHarness(t, func(o *Options) { o.LegacyAuthExtension = entry; o.PiPackageRoot = root; o.PiAIDir = aiDir }, "")
-	dumpPath := filepath.Join(root, "dump.json")
-	h.env["FAKEPI_DUMP"] = dumpPath
-	input := map[string]string{"ANTHROPIC_AUTH_TOKEN": "synthetic-A-bearer", "ANTHROPIC_OAUTH_TOKEN": "synthetic-A-oauth", "ANTHROPIC_API_KEY": "synthetic-A-key"}
-	id := h.agent(func(s *agentconfig.Snapshot) {
-		var err error
-		s.ModelCredential, err = modelcredential.LegacySingleKey("anthropic", input)
-		if err != nil {
-			t.Fatal(err)
-		}
-	})
-	result, _ := h.exec(id, "legacy fixture")
-	if result.Outcome != executor.OutcomeCompleted {
-		t.Fatal("legacy fixture did not execute")
-	}
-	dump := readDump(t, dumpPath)
-	if argValue(dump.Args, "-e") != entry || !slices.Contains(dump.Args, "--no-extensions") {
-		t.Fatal("legacy platform extension not explicitly selected")
-	}
-	for name := range input {
-		if _, ok := dump.Env[name]; ok {
-			t.Fatal("legacy secret entered process env")
-		}
-	}
-	if dump.Env["LOOP_NOW_PI_PACKAGE_ROOT"] != root || dump.Env["LOOP_NOW_PI_AI_DIR"] != aiDir {
-		t.Fatal("pinned installed source not selected")
-	}
-	data, err := os.ReadFile(filepath.Join(h.root, "agents", id.String(), "pi", "auth.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, value := range input {
-		if !bytes.Contains(data, []byte(value)) {
-			t.Fatal("legacy auth file silently dropped a value")
-		}
 	}
 }
 

@@ -18,11 +18,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"loop-now/internal/server/apitypes"
 	"loop-now/internal/server/clicredential"
 	"loop-now/internal/server/config"
 	"loop-now/internal/server/larkauth/larktest"
+
+	"github.com/google/uuid"
 )
 
 type nativeRefreshFixture struct {
@@ -134,24 +135,23 @@ func TestLarkActualAppTwoNativeConsumersTwoPGRefreshWaves(t *testing.T) {
 	w := githubAppWorld(t)
 	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'" }
 	wrapper := filepath.Join(t.TempDir(), "native-pages-fakepi")
-	script := "#!/bin/sh\nset -eu\nif [ \"${1-}\" = --version ]; then exec " + quote(w.cfg.PiBin) + " \"$@\"; fi\nlark-cli api GET /open-apis/im/v1/messages --params '{\"container_id_type\":\"chat\",\"container_id\":\"oc_synthetic\"}' --page-all --page-delay 50 --page-limit 3 --as user > native-output.json 2> native-error.txt\nexec " + quote(w.cfg.PiBin) + " \"$@\"\n"
+	script := "#!/bin/sh\nset -eu\nif [ \"${1-}\" = --version ]; then exec " + quote(w.piBin) + " \"$@\"; fi\nlark-cli api GET /open-apis/im/v1/messages --params '{\"container_id_type\":\"chat\",\"container_id\":\"oc_synthetic\"}' --page-all --page-delay 50 --page-limit 3 --as user > native-output.json 2> native-error.txt\nexec " + quote(w.piBin) + " \"$@\"\n"
 	if e := os.WriteFile(wrapper, []byte(script), 0700); e != nil {
 		t.Fatal(e)
 	}
-	w.cfg.PiBin = wrapper
+	w.piBin = wrapper
 	s := w.start(func(c *config.Config) { c.LarkUserBundleDir = bundle })
 	defer s.stop()
 	provider := larktest.New(t)
 	s.a.CLIAuth.Lark = provider.Client
 	s.a.CLIAuth.LarkCoordinator.Options.Now = func() time.Time { return time.UnixMilli(clock.Load()) }
 	s.a.CLIAuth.LarkCoordinator.Refresher = f
-	_, base, accounts, source := larkAppSource(t, s)
+	_, base, _, source := larkAppSource(t, s)
 	a := provider.Add("ou-shared-native", "Synthetic", nil, "")
 	a.Release()
 	op := uuid.New()
 	s.must(202, "POST", base, map[string]any{"operationId": op, "cli": "lark-cli", "authType": "lark_user", "sourceAccountId": source.ID, "expectedSourceRevision": source.Revision})
 	user := waitLarkApp(t, s, base, op, "succeeded").Account
-	s.must(201, "POST", accounts, map[string]any{"purpose": "model", "provider": "anthropic", "name": "synthetic shared native", "credential": map[string]string{"type": "api_key", "key": "synthetic-model"}})
 	paths := make([]string, 2)
 	for i := range paths {
 		path, agent := s.createAgent(fmt.Sprintf("native shared %d", i))

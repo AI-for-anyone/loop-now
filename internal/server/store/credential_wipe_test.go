@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"loop-now/internal/server/apperr"
+	"loop-now/internal/server/clicredential"
 	"loop-now/internal/server/clitemplate"
 	"loop-now/internal/server/dbcli"
-	"loop-now/internal/server/modelcredential"
 	"loop-now/internal/server/prompts"
 	"loop-now/internal/server/store"
 	"loop-now/internal/server/taskmodel"
@@ -58,15 +58,12 @@ func (f wipeFixture) agent(t *testing.T, name string) store.Agent {
 	return a
 }
 
-// account creates a project account whose versions hold the given secrets in
+// account creates a static CLI account whose versions hold the given secrets in
 // order; the last one is current. It returns the account and its version ids.
 func (f wipeFixture) account(t *testing.T, purpose, slot string, secrets ...[]byte) (uuid.UUID, []uuid.UUID) {
 	t.Helper()
 	ctx := context.Background()
 	write := func(secret []byte) store.ProjectCredentialWrite {
-		if purpose == "model" {
-			return store.ProjectCredentialWrite{AuthMethod: "api_key", Secret: secret}
-		}
 		return store.ProjectCredentialWrite{AuthMethod: "static", TemplateSource: "builtin", Meta: store.CredentialMeta{TemplateVersion: "1", EnvNames: []string{"SYNTHETIC"}}, Secret: secret}
 	}
 	r, err := f.s.CreateProjectCredential(ctx, f.project, purpose, slot, slot+"-"+uuid.NewString()[:8], write(secrets[0]))
@@ -81,6 +78,22 @@ func (f wipeFixture) account(t *testing.T, purpose, slot string, secrets ...[]by
 		versions = append(versions, *r.View.CurrentVersionID)
 	}
 	return r.View.ID, versions
+}
+
+// googleAccount creates a gcloud OAuth account whose single version holds a
+// refresh token; a task binds such a version (googleBinding) and never copies it.
+func (f wipeFixture) googleAccount(t *testing.T, refreshToken string) (uuid.UUID, uuid.UUID) {
+	t.Helper()
+	c := clicredential.Google{Type: "authorized_user", Account: "fixture@example.invalid", ClientID: "fixture", ClientSecret: "synthetic", RefreshToken: refreshToken, AccessToken: "synthetic-access", ExpiresAt: time.Now().Add(time.Hour).UnixMilli(), Scopes: []string{"fixture"}}
+	raw, err := c.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := f.s.CreateProjectCredential(context.Background(), f.project, "cli", "gcloud", "gcloud-"+uuid.NewString()[:8], store.ProjectCredentialWrite{AuthMethod: "oauth", AccountLabel: &c.Account, TemplateSource: "builtin", Meta: store.CredentialMeta{TemplateVersion: "1"}, Secret: raw})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r.View.ID, *r.View.CurrentVersionID
 }
 
 func ptr[T any](v T) *T { return &v }
@@ -102,9 +115,6 @@ func (f wipeFixture) task(t *testing.T, agent store.Agent, clis []string, creds 
 	t.Helper()
 	ctx := context.Background()
 	id, node, runtime := uuid.New(), uuid.New(), uuid.New()
-	if creds.Model == nil {
-		creds.Model = map[string]string{}
-	}
 	if creds.CLI == nil {
 		creds.CLI = map[string]taskruntime.CredentialPayload{}
 	}
@@ -151,19 +161,6 @@ func cliPayload(t *testing.T, env map[string]string) ([]byte, taskruntime.Creden
 	return b, taskruntime.CredentialPayload{Env: env, Files: []taskruntime.File{}}
 }
 
-func modelSecret(t *testing.T, key string) []byte {
-	t.Helper()
-	c, err := modelcredential.APIKey(key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, err := c.Encode()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return b
-}
-
 type snapshotRow struct {
 	raw []byte
 	sha string
@@ -206,7 +203,6 @@ func scalar(t *testing.T, s *store.Store, q string, args ...any) int {
 func secretBytes(t *testing.T, s *store.Store, marker string) int {
 	t.Helper()
 	return scalar(t, s, `SELECT (SELECT count(*) FROM project_cli_versions WHERE instr(secret, CAST($1 AS BLOB))>0)
-		+(SELECT count(*) FROM model_auth_versions WHERE instr(secret, CAST($1 AS BLOB))>0)
 		+(SELECT count(*) FROM task_instances WHERE instr(snapshot, CAST($1 AS BLOB))>0)`, marker)
 }
 
@@ -217,7 +213,7 @@ func pending(t *testing.T, s *store.Store, account uuid.UUID) bool {
 
 func versionRows(t *testing.T, s *store.Store, ids ...uuid.UUID) int {
 	t.Helper()
-	return scalar(t, s, `SELECT (SELECT count(*) FROM project_cli_versions WHERE id IN (SELECT value FROM json_each($1)))+(SELECT count(*) FROM model_auth_versions WHERE id IN (SELECT value FROM json_each($1)))`, ids)
+	return scalar(t, s, `SELECT count(*) FROM project_cli_versions WHERE id IN (SELECT value FROM json_each($1))`, ids)
 }
 
 // Deleting single accounts: versions no unfinished task uses are deleted in the
@@ -234,7 +230,7 @@ func TestDeleteAccountWipesNowAndDefersVersionsOfUnfinishedTasks(t *testing.T) {
 	ghB, ghBCopy := cliPayload(t, map[string]string{"GH_TOKEN": "synthetic-gh-ended"})
 	ghC, ghCCopy := cliPayload(t, map[string]string{"GH_TOKEN": "synthetic-gh-unfinished"})
 	gh, ghVersions := f.account(t, "cli", "gh", ghA, ghB, ghC)
-	model, modelVersions := f.account(t, "model", "openai", modelSecret(t, "synthetic-model-unfinished"))
+	google, googleVersion := f.googleAccount(t, "synthetic-google-unfinished")
 	keptLark, keptLarkCopy := cliPayload(t, map[string]string{"LARK_APP_SECRET": "synthetic-lark-kept"})
 	f.account(t, "cli", "lark-cli", keptLark)
 
@@ -252,20 +248,20 @@ func TestDeleteAccountWipesNowAndDefersVersionsOfUnfinishedTasks(t *testing.T) {
 	// File contents are base64 in both JSON documents.
 	dbMarkers := []string{base64.StdEncoding.EncodeToString(fields), base64.StdEncoding.EncodeToString(aggregated.Files[0].Content)}
 
-	modelBinding := &modelcredential.Binding{VersionID: modelVersions[0], AgentID: worker.ID, Provider: "openai", OwnerKind: "project", ProjectID: &project, AccountID: &model}
+	googleBinding := clicredential.Binding{VersionID: googleVersion, AgentID: worker.ID, ProjectID: project, AccountID: google, CLI: "gcloud"}
 	ended, endedRuntime := f.task(t, worker, []string{"gh", "lark-cli", "psql"}, taskruntime.Credentials{CLI: map[string]taskruntime.CredentialPayload{"gh": ghBCopy, "lark-cli": keptLarkCopy, "psql": dbCopy}})
 	endTask(t, f.s, ended)
-	first, firstRuntime := f.task(t, worker, []string{"gh"}, taskruntime.Credentials{ModelAuth: modelBinding, CLI: map[string]taskruntime.CredentialPayload{"gh": ghCCopy}})
+	first, firstRuntime := f.task(t, worker, []string{"gcloud", "gh"}, taskruntime.Credentials{GoogleBinding: &googleBinding, CLI: map[string]taskruntime.CredentialPayload{"gh": ghCCopy}})
 	second, secondRuntime := f.task(t, worker, []string{"gh"}, taskruntime.Credentials{CLI: map[string]taskruntime.CredentialPayload{"gh": ghCCopy}})
 	before := map[uuid.UUID]snapshotRow{endedRuntime: snapshotOf(t, f.s, endedRuntime), firstRuntime: snapshotOf(t, f.s, firstRuntime), secondRuntime: snapshotOf(t, f.s, secondRuntime)}
-	for _, marker := range append([]string{"synthetic-gh-unreferenced", "synthetic-gh-ended", "synthetic-gh-unfinished", "synthetic-model-unfinished", "synthetic-lark-kept"}, dbMarkers...) {
+	for _, marker := range append([]string{"synthetic-gh-unreferenced", "synthetic-gh-ended", "synthetic-gh-unfinished", "synthetic-google-unfinished", "synthetic-lark-kept"}, dbMarkers...) {
 		if secretBytes(t, f.s, marker) == 0 {
 			t.Fatal("fixture should hold", marker)
 		}
 	}
 
 	f.deleteAccount(t, gh)
-	f.deleteAccount(t, model)
+	f.deleteAccount(t, google)
 	f.deleteAccount(t, db)
 
 	// Wiped now: versions nothing unfinished uses, and ended copies from them.
@@ -294,21 +290,18 @@ func TestDeleteAccountWipesNowAndDefersVersionsOfUnfinishedTasks(t *testing.T) {
 		t.Fatal("snapshot identity must not change")
 	}
 
-	// Kept: the unfinished tasks still use the current gh copy and model binding.
+	// Kept: the unfinished tasks still use the current gh copy and Google binding.
 	stillUsable := func(s *store.Store) {
 		t.Helper()
-		if n := versionRows(t, s, ghVersions[2], modelVersions[0]); n != 2 {
+		if n := versionRows(t, s, ghVersions[2], googleVersion); n != 2 {
 			t.Fatal("versions in use must stay", n)
 		}
-		if !pending(t, s, gh) || !pending(t, s, model) {
+		if !pending(t, s, gh) || !pending(t, s, google) {
 			t.Fatal("pending wipes must be persisted")
 		}
-		if !s.ValidateModelAuthBinding(ctx, *modelBinding) {
-			t.Fatal("the unfinished task's model binding must stay valid")
-		}
-		v, err := s.GetModelAuthVersion(ctx, modelVersions[0])
-		if err != nil || !bytes.Contains(v.Secret, []byte("synthetic-model-unfinished")) {
-			t.Fatal("the bound model version must keep its secret", err)
+		grant, err := s.GetGoogleCLIGrant(ctx, googleBinding)
+		if err != nil || !bytes.Contains(grant.Secret, []byte("synthetic-google-unfinished")) {
+			t.Fatal("the unfinished task's Google binding must stay valid and keep its secret", err)
 		}
 		for _, runtime := range []uuid.UUID{firstRuntime, secondRuntime} {
 			row := snapshotOf(t, s, runtime)
@@ -331,13 +324,16 @@ func TestDeleteAccountWipesNowAndDefersVersionsOfUnfinishedTasks(t *testing.T) {
 	stillUsable(restarted)
 
 	// The first task ends: its own copy goes, but the second task still holds
-	// the gh version. The model version was only the first task's.
+	// the gh version. The Google version was only the first task's.
 	endTask(t, restarted, first)
 	if decodedCredentials(t, snapshotOf(t, restarted, firstRuntime).raw).CLI["gh"].Env != nil {
 		t.Fatal("the ended task's copy should be scrubbed at task end")
 	}
-	if n := versionRows(t, restarted, modelVersions[0]); n != 0 || pending(t, restarted, model) {
-		t.Fatal("the model version should be wiped once its last task ended", n)
+	if n := versionRows(t, restarted, googleVersion); n != 0 || pending(t, restarted, google) {
+		t.Fatal("the Google version should be wiped once its last task ended", n)
+	}
+	if _, err = restarted.GetGoogleCLIGrant(ctx, googleBinding); err == nil {
+		t.Fatal("the wiped Google version's grant should be gone")
 	}
 	if n := versionRows(t, restarted, ghVersions[2]); n != 1 || !pending(t, restarted, gh) {
 		t.Fatal("the gh version is still used by the second task", n)
@@ -349,7 +345,7 @@ func TestDeleteAccountWipesNowAndDefersVersionsOfUnfinishedTasks(t *testing.T) {
 	if err = restarted.SettleCredentialWipes(ctx); err != nil {
 		t.Fatal(err)
 	}
-	for _, marker := range []string{"synthetic-gh-unfinished", "synthetic-model-unfinished"} {
+	for _, marker := range []string{"synthetic-gh-unfinished", "synthetic-google-unfinished"} {
 		if n := secretBytes(t, restarted, marker); n != 0 {
 			t.Fatal("secret material remains after the last task ended", marker, n)
 		}
@@ -370,7 +366,7 @@ func TestDeleteAccountWipesNowAndDefersVersionsOfUnfinishedTasks(t *testing.T) {
 	if secretBytes(t, restarted, "synthetic-lark-kept") != 2 {
 		t.Fatal("the live Lark account's version and copy must stay")
 	}
-	for _, id := range []uuid.UUID{gh, model, db} {
+	for _, id := range []uuid.UUID{gh, google, db} {
 		r, err := restarted.GetProjectCredential(ctx, f.project, id)
 		if err != nil || r.View.DeletedAt == nil || r.View.Status != "deleted" || r.View.CurrentVersionID != nil {
 			t.Fatal("deleted account should read as deleted without a version", id, err)
@@ -488,8 +484,8 @@ func TestDeleteAgentScrubsEndedTaskSnapshots(t *testing.T) {
 		if row.sha != before[runtime].sha {
 			t.Fatal("snapshot identity must not change", runtime)
 		}
-		if c := decodedCredentials(t, row.raw); len(c.Model) != 0 || len(c.CLI) != 0 {
-			t.Fatal("scrubbed snapshot should carry no model or CLI credentials", runtime)
+		if c := decodedCredentials(t, row.raw); len(c.CLI) != 0 {
+			t.Fatal("scrubbed snapshot should carry no CLI credentials", runtime)
 		}
 	}
 	if !bytes.Equal(snapshotOf(t, f.s, otherRuntime).raw, before[otherRuntime].raw) {

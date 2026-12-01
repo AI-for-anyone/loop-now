@@ -99,7 +99,7 @@ func setInstanceSnapshot(t *testing.T, s *Service, id uuid.UUID, p auth.Principa
 	captured.Provider, captured.ModelID, captured.CLIs, captured.UseLocalConfig = cfg.Provider, cfg.ModelID, cfg.CLIs, cfg.UseLocalConfig
 	cfg = captured
 	snap, err := taskruntime.Capture(scope, p.RuntimeID, taskruntime.CaptureInput{Configuration: cfg,
-		Credentials: taskruntime.Credentials{Model: map[string]string{}, CLI: map[string]taskruntime.CredentialPayload{"gh": {Env: map[string]string{"GH_TOKEN": "t"}}}}})
+		Credentials: taskruntime.Credentials{CLI: map[string]taskruntime.CredentialPayload{"gh": {Env: map[string]string{"GH_TOKEN": "t"}}}}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -5,10 +5,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"loop-now/internal/server/apitypes"
 	cm "loop-now/internal/server/credentialmodel"
 	"loop-now/internal/server/larkauth/larktest"
+
+	"github.com/google/uuid"
 )
 
 func TestLarkAppDeleteRollbackPreservesWorkerThenCommittedDeleteDrains(t *testing.T) {

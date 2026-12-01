@@ -12,8 +12,8 @@ import { AcpCommandsSection } from './AcpCommands'
 const text = t.runtime.status
 const loginTone = { logged_in: 'success', logged_out: 'warning', unknown: 'neutral' } as const
 
-// Agent runtimes in global settings: a bundled runtime (Pi) is installed with the platform; for one installed on this computer (Claude
-// Code), check whether it exists, whether its version can be read, and whether it is logged in.
+// Agent runtimes in global settings: for each CLI installed on this computer (Pi, Claude Code, Codex, ...), check whether it exists,
+// whether its version can be read and is supported, and whether it is logged in.
 // The server caches for 30 seconds; “重新检查” (Check again) bypasses the cache. For the login, only the method and the
 // subscription type are given; the server doesn't return the email or the organization.
 // After the redesign this is the content of one numbered section on the global settings sheet: a row with the description and
@@ -48,11 +48,11 @@ export function RuntimesCard() {
   )
 }
 
-// One sentence per runtime: the runtime's own when the copy has one, otherwise by what it is.
+// One sentence per runtime: the runtime's own when the copy has one, otherwise that it uses its installation and login here.
 function introOf(definitions: readonly RuntimeDefinition[]): string {
   const intro = text.intro
   return definitions
-    .map(({ id, name, capabilities }) => intro.byRuntime[id] ?? (capabilities.bundled ? intro.bundled(name) : capabilities.accounts === 'local' ? intro.local(name) : intro.installed(name)))
+    .map(({ id, name }) => intro.byRuntime[id] ?? intro.local(name))
     .join(intro.separator)
 }
 

@@ -149,7 +149,7 @@ function LocalConfigField({ agent, runtime }: { agent: Schemas['Agent']; runtime
             <p className="text-[12.5px] font-semibold text-pink-text">{copy.localConfig.risk}</p>
           </>
         ) : (
-          <p className="text-[12.5px] text-ink-700">{copy.localConfig.off}</p>
+          <p className="text-[12.5px] text-ink-700">{(runtime && copy.localConfig.offByRuntime[runtime.id]) ?? copy.localConfig.off}</p>
         )}
       </div>
       <ErrorAlert error={update.error} />

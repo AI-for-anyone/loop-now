@@ -12,6 +12,7 @@ import (
 	"loop-now/internal/server/app"
 	"loop-now/internal/server/config"
 	"loop-now/internal/server/db"
+	"loop-now/internal/testutil/fakepibin"
 )
 
 func buildSecond(t *testing.T, cfg config.Config) error {
@@ -22,7 +23,7 @@ func buildSecond(t *testing.T, cfg config.Config) error {
 	}
 	defer ln.Close()
 	_, err = app.Build(context.Background(), &cfg, config.NewLogger(io.Discard, cfg.LogFormat, cfg.LogLevel),
-		app.Options{Listener: ln, HomeDirs: []string{"/nonexistent-home"}})
+		app.Options{PiBin: fakepibin.Path(t), Listener: ln, HomeDirs: []string{"/nonexistent-home"}})
 	return err
 }
 

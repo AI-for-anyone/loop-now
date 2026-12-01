@@ -8,28 +8,27 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"slices"
-	"strconv"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 
 	authhelper "loop-now/auth-helper"
 
 	"loop-now/internal/procgroup"
+	"loop-now/internal/server/acpcli"
 	"loop-now/internal/server/agentconfig"
 	"loop-now/internal/server/agentruntime"
 	"loop-now/internal/server/executor"
 	"loop-now/internal/server/executor/local/pirpc"
 	"loop-now/internal/server/executor/local/runturn"
-	"loop-now/internal/server/modelauth"
-	"loop-now/internal/server/preflight"
+	"loop-now/internal/server/picli"
 )
 
-// piDriver is the bundled Pi runtime: a long-running process in RPC mode, with model credentials provided through the
-// Agent's Pi directory (auth.json, models.json) and the auth refresh channel.
+// piDriver is the Pi runtime: the pi installed on the person's computer, found on the login shell's PATH, as a
+// long-running process in RPC mode. Pi uses its own login, models and settings (its agent directory, ~/.pi/agent by
+// default); the platform writes no model credentials and keeps the Agent's sessions in its own folder (--session-dir).
 type piDriver struct {
 	fileSessions
 	e *Executor
@@ -47,53 +46,70 @@ func piClient(p *proc) *pirpc.Client {
 	return c
 }
 
+// piMinVersion is the oldest Pi the platform supports.
+func piMinVersion() string {
+	rt, _ := agentruntime.ByID(agentruntime.Pi)
+	return rt.MinVersion
+}
+
 // piMCPFile is the mcp.json of plugin MCP servers that versions before 2026-11-28 wrote into the Agent's Pi
-// directory; it is removed when found.
+// directory; piOwnDir is that directory, where versions before Pi was installed separately also wrote the Agent's model
+// credentials (auth.json) and models.json. Both are removed when found.
 func piMCPFile(d agentDirs) string { return filepath.Join(d.pi, "mcp.json") }
 
-// syncAssets rebuilds the Agent's Skill copies and loopctl in its skills directory (passed with --skill at start).
+// syncAssets rebuilds the Agent's Skill copies and loopctl in its skills directory (passed with --skill at start), and
+// removes the Pi directory older versions kept for the Agent.
 func (pd piDriver) syncAssets(ctx context.Context, snap agentconfig.Snapshot, d agentDirs) ([]string, error) {
 	dirs, err := pd.e.syncSkills(ctx, snap, d.skills)
 	if err != nil {
 		return nil, err
 	}
-	return dirs, removeIfExists(piMCPFile(d))
+	return dirs, os.RemoveAll(d.pi)
 }
 
 func (piDriver) clearAssets(d agentDirs) error {
 	if err := os.RemoveAll(d.skills); err != nil {
 		return err
 	}
-	return removeIfExists(piMCPFile(d))
+	return os.RemoveAll(d.pi)
 }
 
-// modelCredentials writes Pi's model credentials into auth.json, then models.json.
-func (pd piDriver) modelCredentials(snap agentconfig.Snapshot, d agentDirs, _ string) error {
-	if err := seedModelAuth(snap, d); err != nil {
-		return fail(executor.ErrCredentialUnavailable, "Could not write the model credential cache.")
+func errPiNotFound() error {
+	return fail(executor.ErrRuntimeUnavailable, "Pi was not found on this computer: pi is not on the login shell's PATH. Install Pi on this computer and log in first.")
+}
+
+// notReady says why Pi cannot run now: not found, too old, or its last model list was empty (no provider logged in).
+func (pd piDriver) notReady(ctx context.Context) error {
+	found, err := pd.e.piBinary(ctx)
+	if err != nil {
+		return errPiNotFound()
 	}
-	if err := syncModelsJSON(snap, d); err != nil {
-		return fail(executor.ErrCredentialUnavailable, "Could not write the model configuration cache.")
+	if _, err := pd.e.piVersion(ctx, found); err != nil {
+		return err
+	}
+	if pd.e.PiLoginState() == acpcli.LoggedOut {
+		return fail(executor.ErrRuntimeLoginRequired, "Pi on this computer is not logged in to any model provider. Run pi auth login <provider> on this computer (for example pi auth login anthropic) and try again.")
 	}
 	return nil
 }
 
-// refresh rewrites Pi's model credentials and the models.json cache.
-func (piDriver) refresh(snap agentconfig.Snapshot, d agentDirs) error {
-	if err := seedModelAuth(snap, d); err != nil {
-		return fail(executor.ErrCredentialUnavailable, "Could not rebuild the model credential cache.")
-	}
-	if err := syncModelsJSON(snap, d); err != nil {
-		return fail(executor.ErrCredentialUnavailable, "Could not rebuild the model configuration cache.")
-	}
-	return nil
-}
-
-// start builds Pi's arguments (built-in extensions and the auth refresh channel) and starts it in RPC mode.
+// start finds pi, checks its version and starts it in RPC mode in the Agent's workspace, with Pi's own agent directory.
 func (pd piDriver) start(ctx context.Context, spec startSpec) (started, error) {
 	e, snap, d := pd.e, spec.snap, spec.d
-	env := spec.env
-	args := piArgs(d, snap, spec.prep.skillDirs, spec.sessionFile)
+	found, err := e.piBinary(ctx)
+	if err != nil {
+		return started{}, errPiNotFound()
+	}
+	agentDir := e.piAgentDir()
+	if agentDir == "" {
+		return started{}, fail(executor.ErrInternal, "Could not read the server user's home directory (Pi needs this computer's login).")
+	}
+	version, err := e.piVersion(ctx, found)
+	if err != nil {
+		return started{}, err
+	}
+	args := piArgs(d, snap, spec.prep.skillDirs, spec.sessionFile, localConfig(snap))
+	env := piEnv(spec.env, agentDir, found.Dir)
 	if snap.ServiceTier != nil {
 		resolved, tierErr := agentconfig.ResolveServiceTier(snap.Provider, snap.ServiceTier)
 		if tierErr != nil || resolved == nil || !authhelper.ValidateServiceTierEntry(e.o.CodexServiceTierExtension) {
@@ -102,66 +118,45 @@ func (pd piDriver) start(ctx context.Context, spec startSpec) (started, error) {
 		args = append(args, "-e", e.o.CodexServiceTierExtension)
 		env = append(env, "LOOP_NOW_CODEX_SERVICE_TIER="+*resolved)
 	}
-	var bridge *modelauth.RuntimeBridge
-	if snap.ModelCredential.Kind() == "oauth" {
-		if snap.ModelBinding == nil || !modelauth.ValidateEntry(e.o.AuthExtension) {
-			return started{}, fail(executor.ErrCredentialUnavailable, "The task authorization refresh channel is not configured.")
-		}
-		var err error
-		bridge, err = modelauth.NewRuntimeBridge(*snap.ModelBinding, e.o.AuthResolver, e.o.AuthIPCTimeout)
-		if err != nil {
-			return started{}, fail(executor.ErrCredentialUnavailable, "The task authorization refresh channel is not available.")
-		}
-		args = append(args, "-e", e.o.AuthExtension)
-		ipcTimeout := e.o.AuthIPCTimeout
-		if ipcTimeout <= 0 {
-			ipcTimeout = 30 * time.Second
-		}
-		env = append(slices.Clone(env), "LOOP_NOW_AUTH_REFRESH_TIMEOUT_MS="+strconv.FormatInt(max(int64(1), ipcTimeout.Milliseconds()), 10))
-	}
-	closeBridge := func() {
-		if bridge != nil {
-			bridge.Close()
-		}
-	}
-	if snap.ModelCredential.NeedsLegacyAnthropic() {
-		if snap.Provider != "anthropic" || !modelauth.ValidateEntry(e.o.LegacyAuthExtension) || !filepath.IsAbs(e.o.PiPackageRoot) || !filepath.IsAbs(e.o.PiAIDir) {
-			closeBridge()
-			return started{}, fail(executor.ErrCredentialUnavailable, "The legacy authentication adapter is not configured.")
-		}
-		args = append(args, "-e", e.o.LegacyAuthExtension)
-		env = append(slices.Clone(env), "LOOP_NOW_PI_PACKAGE_ROOT="+e.o.PiPackageRoot, "LOOP_NOW_PI_AI_DIR="+e.o.PiAIDir)
-	}
-	cmd := preflight.PiCommand(e.o.NodeBin, e.o.PiBin, args...)
-	if bridge != nil {
-		cmd.ExtraFiles = bridge.ChildFiles()
-	}
-	cmd.Env = env
 	// Pi works in the Agent's own folder, or in the task's worktree for a step of a task that has one (workDir); a
 	// worktree lives under Loop Now's own data, so the entry files Pi loads from it and its parents are the
 	// repository's.
 	if err := checkWorkDir(snap, d); err != nil {
-		closeBridge()
 		return started{}, err
 	}
+	cmd := exec.Command(found.Path, args...)
+	cmd.Env = env
 	cmd.Dir = workDir(snap, d)
 	procgroup.Configure(cmd)
 	if err := ctx.Err(); err != nil {
-		closeBridge()
 		return started{}, err
 	}
 	client, err := pirpc.Start(cmd)
 	if err != nil {
-		closeBridge()
-		return started{}, fail(executor.ErrPiStartFailed, "Could not start Pi: %v", err)
+		return started{}, fail(executor.ErrPiStartFailed, "Could not start Pi %s: %v", version, err)
 	}
 	if err := procgroup.Started(cmd); err != nil {
 		e.snapshotLog(snap).Warn("Pi process is not under group management; stopping can only end the process itself", "pid", client.Pid(), "err", err)
 	}
-	if bridge != nil {
-		bridge.ChildStarted()
+	return started{rt: client}, nil
+}
+
+// piEnv is the environment given to pi: the platform's common environment plus PI_CODING_AGENT_DIR pointing at Pi's own
+// agent directory (its login, models and settings), and the directory pi was found in at the end of PATH when it is not
+// on it already (a pi installed with npm starts with `#!/usr/bin/env node`, and its node is usually next to it).
+func piEnv(env []string, agentDir, foundIn string) []string {
+	out := make([]string, 0, len(env)+1)
+	for _, kv := range env {
+		k, v, _ := strings.Cut(kv, "=")
+		switch k {
+		case "PI_CODING_AGENT_DIR", "PI_OFFLINE":
+			continue
+		case "PATH":
+			kv = "PATH=" + strings.Join(picli.PathWith(filepath.SplitList(v), foundIn), string(os.PathListSeparator))
+		}
+		out = append(out, kv)
 	}
-	return started{rt: client, authBridge: bridge}, nil
+	return append(out, "PI_CODING_AGENT_DIR="+agentDir)
 }
 
 // attach hooks up the usage and event observers.

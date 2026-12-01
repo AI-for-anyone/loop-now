@@ -69,16 +69,17 @@ func TestInstallPublishesOnceAndOnlyVerifiesAfterwards(t *testing.T) {
 	if err := os.MkdirAll(other, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(other, "main.mjs"), []byte("other build"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(other, "cli_verify_guard.mjs"), []byte("other build"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	helper, extension, err := Install(parent)
+	dir, err := Install(parent)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if helper != filepath.Join(root, "main.mjs") || extension != filepath.Join(root, "runtime-refresh.mjs") {
-		t.Fatal("incorrect fixed entry paths")
+	if dir != root {
+		t.Fatal("incorrect asset directory")
 	}
+	helper := filepath.Join(dir, "cli_verify_guard.mjs")
 	checkAssets(t, root)
 	before, err := os.Stat(helper)
 	if err != nil {
@@ -88,7 +89,7 @@ func TestInstallPublishesOnceAndOnlyVerifiesAfterwards(t *testing.T) {
 	if err := os.WriteFile(sentinel, []byte("keep"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := Install(parent); err != nil {
+	if _, err := Install(parent); err != nil {
 		t.Fatal(err)
 	}
 	if after, err := os.Stat(helper); err != nil || !os.SameFile(before, after) {
@@ -98,7 +99,7 @@ func TestInstallPublishesOnceAndOnlyVerifiesAfterwards(t *testing.T) {
 	if data, err := os.ReadFile(sentinel); err != nil || string(data) != "keep" {
 		t.Fatal("unrelated file changed")
 	}
-	if data, err := os.ReadFile(filepath.Join(other, "main.mjs")); err != nil || string(data) != "other build" {
+	if data, err := os.ReadFile(filepath.Join(other, "cli_verify_guard.mjs")); err != nil || string(data) != "other build" {
 		t.Fatal("another build's assets changed")
 	}
 }
@@ -106,10 +107,11 @@ func TestInstallRejectsChangedOrMissingAssets(t *testing.T) {
 	for _, change := range []string{"content", "missing"} {
 		t.Run(change, func(t *testing.T) {
 			root := assetRoot(t)
-			helper, _, err := Install(filepath.Dir(root))
+			dir, err := Install(filepath.Dir(root))
 			if err != nil {
 				t.Fatal(err)
 			}
+			helper := filepath.Join(dir, "cli_verify_guard.mjs")
 			if change == "content" {
 				err = os.WriteFile(helper, []byte("changed"), 0600)
 			} else {
@@ -118,7 +120,7 @@ func TestInstallRejectsChangedOrMissingAssets(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, _, err := Install(filepath.Dir(root)); err == nil || !strings.Contains(err.Error(), "main.mjs") {
+			if _, err := Install(filepath.Dir(root)); err == nil || !strings.Contains(err.Error(), "cli_verify_guard.mjs") {
 				t.Fatalf("changed assets accepted: %v", err)
 			}
 			data, err := os.ReadFile(helper)
@@ -130,7 +132,7 @@ func TestInstallRejectsChangedOrMissingAssets(t *testing.T) {
 }
 func TestInstallRejectsSymlinksAndPublicDirectories(t *testing.T) {
 	for _, bad := range []string{"relative", "/", "/tmp/../other", "/tmp/bad\x00path"} {
-		if _, _, err := Install(bad); err == nil {
+		if _, err := Install(bad); err == nil {
 			t.Fatal("invalid root accepted")
 		}
 	}
@@ -174,16 +176,16 @@ func TestInstallRejectsSymlinksAndPublicDirectories(t *testing.T) {
 						t.Fatal(err)
 					}
 				} else if target == "asset" {
-					if err := os.Symlink(marker, filepath.Join(root, "main.mjs")); err != nil {
+					if err := os.Symlink(marker, filepath.Join(root, "cli_verify_guard.mjs")); err != nil {
 						t.Fatal(err)
 					}
 				} else {
-					if err := os.Mkdir(filepath.Join(root, "main.mjs"), 0700); err != nil {
+					if err := os.Mkdir(filepath.Join(root, "cli_verify_guard.mjs"), 0700); err != nil {
 						t.Fatal(err)
 					}
 				}
 			}
-			if _, _, err := Install(parent); err == nil {
+			if _, err := Install(parent); err == nil {
 				t.Fatal("unsafe install target accepted")
 			}
 			if data, err := os.ReadFile(marker); err != nil || string(data) != "keep" {
@@ -202,7 +204,7 @@ func TestInstallConcurrentIdenticalBinaryAssets(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if _, _, err := Install(filepath.Dir(root)); err != nil {
+			if _, err := Install(filepath.Dir(root)); err != nil {
 				t.Error(err)
 			}
 		}()

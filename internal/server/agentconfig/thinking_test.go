@@ -6,37 +6,27 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/google/uuid"
 	"loop-now/internal/server/agentconfig"
 	"loop-now/internal/server/auth"
-	cm "loop-now/internal/server/credentialmodel"
-	"loop-now/internal/server/modelauth"
 	"loop-now/internal/server/modelcatalog"
 	"loop-now/internal/server/taskmodel"
 	"loop-now/internal/server/taskruntime"
 	"loop-now/internal/server/tasks"
 	"loop-now/internal/server/workflow"
+
+	"github.com/google/uuid"
 )
 
 func TestThinkingNormalNextRoundAndTaskFrozenCapture(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	e.svc.Models = modelcatalog.New("1.4.0", nil, []modelcatalog.Provider{{ID: "anthropic", AuthMethods: []string{"api_key"}, Models: []modelcatalog.Model{{ID: "claude-x", Reasoning: true, ThinkingLevels: []string{"low", "medium", "high"}, DefaultThinkingLevel: "medium"}}}})
+	e.svc.Models = modelcatalog.New([]modelcatalog.Provider{{ID: "anthropic", Models: []modelcatalog.Model{{ID: "claude-x", Reasoning: true, ThinkingLevels: []string{"low", "medium", "high"}, DefaultThinkingLevel: "medium"}}}})
 	high := "high"
 	a, err := e.svc.CreateAgent(ctx, e.scope, "thinking", "anthropic", "claude-x", "", &high)
 	if err != nil {
 		t.Fatal(err)
 	}
-	co := modelauth.NewCoordinator(e.st, nil, modelauth.CoordinatorOptions{}, nil)
-	ma := modelauth.NewService(e.st, nil, co, e.svc.Models, modelauth.ServiceOptions{}, nil)
-	defer ma.Close(ctx)
-	e.svc.ModelAuth = ma
 	project := *a.ProjectID
-	provider := "anthropic"
-	ps := modelauth.NewProjectService(ma, e.svc.Templates, 4096)
-	if _, err = ps.Create(ctx, project, cm.Create{Purpose: "model", Provider: &provider, Name: "synthetic", Credential: cm.CredentialInput{Type: "api_key", Key: "synthetic-only"}}); err != nil {
-		t.Fatal(err)
-	}
 	before, err := e.svc.ExecutionSnapshot(ctx, a.ID)
 	if err != nil || before.ThinkingLevel == nil || *before.ThinkingLevel != "high" {
 		t.Fatal("normal capture", err)
@@ -79,7 +69,7 @@ func TestThinkingNormalNextRoundAndTaskFrozenCapture(t *testing.T) {
 	if _, err = e.st.Pool.Exec(ctx, `UPDATE task_instances SET prepared=true WHERE id=$1`, inst.ID); err != nil {
 		t.Fatal(err)
 	}
-	source := &tasks.Source{Store: e.st, ModelAuth: co}
+	source := &tasks.Source{Store: e.st}
 	frozen, err := source.ExecutionSnapshot(ctx, inst.ID)
 	if err != nil || frozen.ThinkingLevel == nil || *frozen.ThinkingLevel != "high" {
 		t.Fatal("task Source read current level", err)

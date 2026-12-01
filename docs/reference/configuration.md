@@ -13,8 +13,8 @@ All server options and defaults are defined in [`internal/server/config/config.g
 | `LOOP_NOW_PLUGIN_HOST_ENTRY` | Absolute path of the plugin host entry run with Node; unset means plugins' platform sides do not run |
 | `LOOP_NOW_PLUGIN_OFFICIAL_DIR` | Absolute path of the official plugins shipped with the platform (one directory per plugin); unset means no `builtin` install source |
 | `LOOP_NOW_PLUGIN_MARKET_URL` | `https` address of the official plugin market's `loop-now-market.json`; defaults to the official market index and can point elsewhere |
-| `LOOP_NOW_PI_MAX_PROCESSES` | `0` means unlimited; a positive value caps local Pi processes |
-| `LOOP_NOW_PI_IDLE_TIMEOUT` | Idle Pi process timeout; `10m` |
+| `LOOP_NOW_PI_MAX_PROCESSES` | `0` means unlimited; a positive value caps the Agents' runtime processes (every CLI, the name is historical) |
+| `LOOP_NOW_PI_IDLE_TIMEOUT` | Idle timeout of an Agent's runtime process (every CLI); `10m` |
 | `LOOP_NOW_CONSOLE_ORIGINS` | Cross-origin browser origins allowed to call the API, for the Vite dev server; local port 5173 by default, `none` allows none. The console the server serves itself is same-origin and needs no entry |
 | `LOOP_NOW_TEXT_EDIT_MAX` | Largest file the console previews (images included) or edits online in Agent and context folders; `20MiB`. Must not be greater than `LOOP_NOW_MAX_FOLDER_UPLOAD` (`1GiB`), the limit for one file written to these folders |
 | `LOOP_NOW_LARK_USER_BUNDLE_DIR` | Optional verified Lark user CLI bundle |
@@ -38,7 +38,6 @@ The database is SQLite: `data.db` holds platform state and credentials (in plain
 | Variable | Purpose |
 | --- | --- |
 | `LOOP_NOW_NODE_BIN` | Path of the Node binary used to run the plugin host |
-| `LOOP_NOW_PI_BIN` | Path of the Pi coding agent binary |
 | `LOOP_NOW_LOOPCTL_DIST_DIR` | Directory holding the matching-version `loopctl` distribution (a release bundle uses the one next to `loop-server`) |
 
 ## Release bundle and desktop shell
@@ -50,10 +49,9 @@ A release bundle (`scripts/release/build.sh`, or the `release` workflow) unpacks
 | `loop-server` | The server, with the console built in and served on its port at `/` |
 | `loopctl-dist/` | `loopctl` for every platform |
 | `plugins/host/main.js`, `plugins/official/` | Plugin host and official plugins |
-| `runtime/node/` | Node 24.21.0 with npm |
-| `runtime/pi/` | Pi coding agent 1.4.0 installed with that Node |
+| `runtime/node/` | Node 24.21.0 with npm, for the plugin host |
 
-When `LOOP_NOW_NODE_BIN`, `LOOP_NOW_PI_BIN`, `LOOP_NOW_LOOPCTL_DIST_DIR`, `LOOP_NOW_PLUGIN_HOST_ENTRY` or `LOOP_NOW_PLUGIN_OFFICIAL_DIR` is unset and the matching file sits next to `loop-server`, the server uses it, so the machine needs no Node or Pi of its own. The configured Node's directory comes first on the agents' `PATH`.
+When `LOOP_NOW_NODE_BIN`, `LOOP_NOW_LOOPCTL_DIST_DIR`, `LOOP_NOW_PLUGIN_HOST_ENTRY` or `LOOP_NOW_PLUGIN_OFFICIAL_DIR` is unset and the matching file sits next to `loop-server`, the server uses it, so the machine needs no Node of its own. No agent CLI is bundled: Claude Code, Codex, Pi, Antigravity and Grok are installed by the person and found on the login shell's `PATH`, and the agents run with that `PATH` like the person's terminal (the bundled Node is not put on it).
 
 | Variable | Purpose |
 | --- | --- |

@@ -14,8 +14,9 @@ import (
 	"loop-now/internal/testutil/fakecodexbin"
 )
 
-// codexModelsWorld starts the app on fake Codex whose home is codexHome, with the given ages for re-reading its models.
-func codexModelsWorld(t *testing.T, maxAge, staleAge time.Duration) (*server, string) {
+// codexModelsWorld starts the app on fake Codex whose home is codexHome, with the given ages for re-reading its models;
+// prepare, when given, sets up that home before the app starts (the app reads Codex's list as soon as it starts).
+func codexModelsWorld(t *testing.T, maxAge, staleAge time.Duration, prepare func(codexHome string)) (*server, string) {
 	w := newWorld(t)
 	realHome := t.TempDir()
 	codexHome := filepath.Join(realHome, ".codex")
@@ -23,6 +24,9 @@ func codexModelsWorld(t *testing.T, maxAge, staleAge time.Duration) (*server, st
 		t.Fatal(err)
 	}
 	setCodexModels(t, codexHome, "gpt-old")
+	if prepare != nil {
+		prepare(codexHome)
+	}
 	w.options = func(o *app.Options) {
 		o.CodexBin = fakecodexbin.Path(t)
 		o.RealHome = func() (string, error) { return realHome, nil }
@@ -75,7 +79,7 @@ func (s *server) waitCodexModel(id string) {
 // Reading the model list reads Codex's list again in the background once it is older than the limit: the read that
 // notices returns the list it has, a later one shows the new list.
 func TestCodexModelsReadAgainWhenOld(t *testing.T) {
-	s, codexHome := codexModelsWorld(t, 100*time.Millisecond, 0)
+	s, codexHome := codexModelsWorld(t, 100*time.Millisecond, 0, nil)
 	defer s.stop()
 	s.must(200, "GET", "/runtimes?refresh=true", nil)
 	if got := s.codexModels(); !slices.Equal(got, []string{"gpt-old"}) {
@@ -90,13 +94,15 @@ func TestCodexModelsReadAgainWhenOld(t *testing.T) {
 // the login works, without waiting for the usual limit; after that, the usual limit applies again. (A model a newer
 // list leaves out is kept for a while, so the lists are checked for the models they add.)
 func TestCodexModelsReadAgainAfterARejectedLogin(t *testing.T) {
-	s, codexHome := codexModelsWorld(t, time.Hour, 100*time.Millisecond)
+	var revoked string
+	s, codexHome := codexModelsWorld(t, time.Hour, 100*time.Millisecond, func(codexHome string) {
+		revoked = filepath.Join(codexHome, ".fakecodex-revoked")
+		if err := os.WriteFile(revoked, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		setCodexModels(t, codexHome, "gpt-cached")
+	})
 	defer s.stop()
-	revoked := filepath.Join(codexHome, ".fakecodex-revoked")
-	if err := os.WriteFile(revoked, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	setCodexModels(t, codexHome, "gpt-cached")
 	s.must(200, "GET", "/runtimes?refresh=true", nil)
 	if got := s.codexModels(); !slices.Equal(got, []string{"gpt-cached"}) {
 		t.Fatalf("the list Codex answered from its cache: %v", got)

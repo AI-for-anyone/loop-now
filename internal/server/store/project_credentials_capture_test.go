@@ -36,8 +36,8 @@ func TestProjectCredentialCaptureSerializesEffectiveChanges(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 			defer cancel()
 			id := e.agent(t, "capture under lock", "openai")
-			w := projectCoreWrite(t, e, "synthetic-capture-A")
-			account, err := e.s.CreateProjectCredential(ctx, e.project, "model", "openai", "Model A", w)
+			w := projectCLIWrite(t, "GH_TOKEN", "synthetic-capture-A")
+			account, err := e.s.CreateProjectCredential(ctx, e.project, "cli", "gh", "Account A", w)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -45,8 +45,8 @@ func TestProjectCredentialCaptureSerializesEffectiveChanges(t *testing.T) {
 				t.Fatal(err)
 			}
 			before, err := e.s.CaptureExecutionIdentity(ctx, id)
-			if err != nil {
-				t.Fatal(err)
+			if err != nil || capturedVersion(before, "gh") != *account.View.CurrentVersionID {
+				t.Fatal("capture did not resolve the gh account", err)
 			}
 			gate := &projectCaptureGate{entered: make(chan struct{}), release: make(chan struct{})}
 			e.s.Pool.SetQueryHook(gate.hook)
@@ -67,7 +67,7 @@ func TestProjectCredentialCaptureSerializesEffectiveChanges(t *testing.T) {
 			go func() {
 				switch mutation {
 				case "replace":
-					next := projectCoreWrite(t, e, "synthetic-capture-B")
+					next := projectCLIWrite(t, "GH_TOKEN", "synthetic-capture-B")
 					_, err := writer.MutateProjectCredential(ctx, e.project, account.View.ID, 1, nil, &next, false)
 					written <- err
 				case "permission":
@@ -92,7 +92,7 @@ func TestProjectCredentialCaptureSerializesEffectiveChanges(t *testing.T) {
 			if err = <-failure; err != nil {
 				t.Fatal(err)
 			}
-			if old.ModelAuth.VersionID != before.ModelAuth.VersionID || old.CredentialIdentity != before.CredentialIdentity || old.Agent.ConfigVersion != before.Agent.ConfigVersion || old.Prompts.AgentPrompt != before.Prompts.AgentPrompt || len(old.CLIs) != 1 {
+			if capturedVersion(old, "gh") != capturedVersion(before, "gh") || old.CredentialIdentity != before.CredentialIdentity || old.Agent.ConfigVersion != before.Agent.ConfigVersion || old.Prompts.AgentPrompt != before.Prompts.AgentPrompt || len(old.CLIs) != 1 {
 				t.Fatal("captured mixed effective version")
 			}
 			if err = <-written; err != nil {
@@ -104,11 +104,11 @@ func TestProjectCredentialCaptureSerializesEffectiveChanges(t *testing.T) {
 			}
 			switch mutation {
 			case "replace":
-				if next.ModelAuth.VersionID == old.ModelAuth.VersionID || next.CredentialIdentity == old.CredentialIdentity {
+				if capturedVersion(next, "gh") == capturedVersion(old, "gh") || next.CredentialIdentity == old.CredentialIdentity {
 					t.Fatal("next capture missed replacement")
 				}
 			case "permission":
-				if len(next.CLIs) != 0 || next.Agent.ConfigVersion <= old.Agent.ConfigVersion {
+				if len(next.CLIs) != 0 || len(next.CredentialRows) != 0 || next.Agent.ConfigVersion <= old.Agent.ConfigVersion {
 					t.Fatal("next capture missed permission removal")
 				}
 			case "prompt":

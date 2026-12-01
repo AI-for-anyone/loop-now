@@ -11,16 +11,21 @@ import { copyText } from '@/lib/clipboard'
 import { runtimeProblemText, type RuntimeDefinition, type RuntimeProblem } from '@/lib/runtime'
 import { runtimeSettingsPath } from '@/lib/scope'
 
-// The step to show for a problem, from the commands the server gives for its operating system (RuntimeDefinition.setup): log in when
-// logged out, otherwise install (again).
-function setupStep(runtime: RuntimeDefinition, problem: RuntimeProblem) {
+// The steps to show for a problem, from the commands the server gives for its operating system (RuntimeDefinition.setup): log in when
+// logged out; install and then log in when it is not installed; otherwise install (again).
+function setupSteps(runtime: RuntimeDefinition, problem: RuntimeProblem) {
   const copy = t.runtime.picker.setup
   const setup = runtime.setup
-  if (!setup) return null
-  if (problem === 'logged_out') return setup.login ? { label: copy.login, command: setup.login } : null
-  if (!setup.install) return null
-  return { label: problem === 'not_found' ? copy.install : problem === 'version_unsupported' ? copy.update : copy.reinstall, command: setup.install }
+  const login = setup?.login ? [{ label: copy.login, command: setup.login }] : []
+  if (!setup) return []
+  if (problem === 'logged_out') return login
+  if (!setup.install) return []
+  if (problem === 'not_found') return [{ label: copy.install, command: setup.install }, ...login]
+  return [{ label: problem === 'version_unsupported' ? copy.update : copy.reinstall, command: setup.install }]
 }
+
+// A part of a command the person fills in themselves, written in angle brackets (pi auth login <provider>).
+const PLACEHOLDER = /<[^<>\s]+>/
 
 // A runtime that cannot run on this computer: instead of its models, what is wrong, the command to run in a terminal (with a copy
 // button) and the vendor's setup page, and a way to check again once it is done. The picker runs nothing itself. version: the one found
@@ -29,8 +34,9 @@ export function RunnerSetup({ runtime, problem, version = null }: { runtime: Run
   const copy = t.runtime.picker.setup
   const refresh = useRefreshRuntimes()
   const scrollRef = useRef<HTMLDivElement>(null)
-  const [copied, setCopied] = useState(false)
-  const step = setupStep(runtime, problem)
+  // The command whose copy button was used last.
+  const [copied, setCopied] = useState<string | null>(null)
+  const steps = setupSteps(runtime, problem)
   const docs = runtime.setup?.docsUrl
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
@@ -43,8 +49,8 @@ export function RunnerSetup({ runtime, problem, version = null }: { runtime: Run
         ) : (
           <p className="text-[13.5px] leading-relaxed text-ink-700">{runtimeProblemText(runtime, problem, version)}</p>
         )}
-        {step && (
-          <div className="grid gap-1">
+        {steps.map((step) => (
+          <div key={step.command} className="grid gap-1">
             <p className="text-[11.5px] font-medium text-ink-500">{step.label}</p>
             <div className="flex min-w-0 items-center gap-2 rounded-input border border-hairline bg-code-bg py-1 pr-1.5 pl-2.5">
               <span aria-hidden="true" className="font-mono text-[12px] font-semibold text-ink-500">
@@ -55,14 +61,15 @@ export function RunnerSetup({ runtime, problem, version = null }: { runtime: Run
                 type="button"
                 size="xs"
                
-                onClick={() => void copyText(step.command).then(setCopied)}
+                onClick={() => void copyText(step.command).then((done) => setCopied(done ? step.command : null))}
               >
                 <CopyIcon aria-hidden="true" />
-                {copied ? copy.copied : copy.copy}
+                {copied === step.command ? copy.copied : copy.copy}
               </Button>
             </div>
+            {PLACEHOLDER.test(step.command) && <p className="text-[11.5px] text-ink-500">{copy.placeholder}</p>}
           </div>
-        )}
+        ))}
         {docs && (
           <a
             href={docs}

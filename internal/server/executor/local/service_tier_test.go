@@ -20,11 +20,11 @@ func TestServiceTierExecutorRebuildsAndResumesFixedParameter(t *testing.T) {
 	if err = os.Mkdir(private, 0700); err != nil {
 		t.Fatal(err)
 	}
-	_, entry, err := authhelper.Install(filepath.Join(private, "helper"))
+	dir, err := authhelper.Install(filepath.Join(private, "helper"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	entry = filepath.Join(filepath.Dir(entry), "codex-service-tier.mjs")
+	entry := filepath.Join(dir, "codex-service-tier.mjs")
 	h := newHarness(t, func(o *Options) { o.CodexServiceTierExtension = entry }, "")
 	dump := filepath.Join(root, "dump.json")
 	h.env["FAKEPI_DUMP"] = dump

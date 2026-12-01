@@ -39,30 +39,30 @@ var Digest = sync.OnceValue(func() string {
 	return hex.EncodeToString(h.Sum(nil))[:12]
 })
 
-// Install materializes the binary's fixed helper and platform extension assets
-// in <parent>/<Digest()>. parent must be an absolute canonical path inside the
+// Install materializes the binary's fixed helper assets (the Codex service tier
+// Pi extension, the CLI verification guard and the Google helpers) in
+// <parent>/<Digest()> and returns that directory. parent must be an absolute canonical path inside the
 // caller-owned work root. Existing ancestors are never chmod'd; the parent, its
 // own parent and the digest directory must be private (0700). Symlinks anywhere
 // in the directory path or asset targets are rejected. An existing digest
 // directory is only verified, never rewritten; a missing one is staged beside it
 // and published by a single rename, so it is complete whenever it exists.
 // Unrelated files and other digest directories are never touched.
-// Caller must not launch either entry if Install returns an error.
-func Install(parent string) (helperEntry, extensionEntry string, err error) {
+// Caller must not launch any asset if Install returns an error.
+func Install(parent string) (root string, err error) {
 	if !filepath.IsAbs(parent) || filepath.Clean(parent) != parent || parent == string(filepath.Separator) || strings.ContainsRune(parent, 0) {
-		return "", "", errors.New("auth helper install root must be an absolute canonical path")
+		return "", errors.New("auth helper install root must be an absolute canonical path")
 	}
 	directory, err := openAssetDirectory(parent)
 	if err != nil {
-		return "", "", err
+		return "", err
 	}
 	defer directory.Close()
 	name := Digest()
 	if err := installDigest(directory, name); err != nil {
-		return "", "", err
+		return "", err
 	}
-	root := filepath.Join(parent, name)
-	return filepath.Join(root, "main.mjs"), filepath.Join(root, "runtime-refresh.mjs"), nil
+	return filepath.Join(parent, name), nil
 }
 
 func installDigest(parent *os.Root, name string) error {

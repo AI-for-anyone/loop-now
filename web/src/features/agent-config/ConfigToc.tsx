@@ -4,7 +4,6 @@ import { sectionId, sectionTitleId, TAB_SECTIONS, type ConfigTab, type SectionKe
 
 const titles: Record<SectionKey, string> = {
   basic: t.config.basic.title,
-  'model-credential': t.config.modelCredential.title,
   permissions: t.permissions.title,
   prompt: t.prompts.sectionTitle,
   work: t.config.work.title,

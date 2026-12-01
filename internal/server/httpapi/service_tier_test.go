@@ -8,7 +8,7 @@ import (
 
 func TestCodexServiceTierHTTPPersistenceAndProviderValidation(t *testing.T) {
 	e := newEnv(t)
-	e.api.Config.Models = modelcatalog.New("1.4.0", nil, []modelcatalog.Provider{
+	e.api.Config.Models = modelcatalog.New([]modelcatalog.Provider{
 		{ID: "openai-codex", Models: []modelcatalog.Model{{ID: "fixture", Input: []string{"text"}}}},
 		{ID: "anthropic", Models: []modelcatalog.Model{{ID: "claude-x", Input: []string{"text"}}}},
 	})

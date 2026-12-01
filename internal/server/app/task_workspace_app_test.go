@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/google/uuid"
 	"loop-now/internal/server/apitypes"
 	"loop-now/internal/server/apperr"
 	"loop-now/internal/server/auth"
@@ -20,6 +19,8 @@ import (
 	"loop-now/internal/server/tasks/gitbin"
 	"loop-now/internal/server/tasks/gitworkspace"
 	"loop-now/internal/server/workflow"
+
+	"github.com/google/uuid"
 )
 
 // gitT runs the test's own git with a fixed identity.

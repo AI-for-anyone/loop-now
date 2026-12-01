@@ -126,7 +126,6 @@ export function makeAgent(overrides: Partial<Schemas['Agent']> = {}): Schemas['A
     importedFrom: null,
     session: { state: 'active', epoch: 1 },
     clis: [],
-    modelCredential: null,
     createdAt: now,
     updatedAt: now,
     ...overrides,

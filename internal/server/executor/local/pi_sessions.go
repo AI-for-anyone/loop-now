@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -22,7 +23,7 @@ import (
 	"loop-now/internal/execenv"
 	"loop-now/internal/procgroup"
 	"loop-now/internal/server/executor"
-	"loop-now/internal/server/preflight"
+	"loop-now/internal/server/picli"
 )
 
 // exportSession exports the Agent's managed Pi session. Only files in the sessions directory are accepted. JSONL reads
@@ -58,9 +59,10 @@ func (pd piDriver) exportSession(ctx context.Context, agentID uuid.UUID, session
 // exportTimeout is the longest `pi --export` may take.
 const exportTimeout = time.Minute
 
-// exportHTML runs `pi --offline --export <session file> <output>` to generate HTML: Pi only reads the session file,
-// writes the page and exits, without calling a model. It uses the Agent's own HOME, temp directory and Pi directory
-// (the same as the runtime), with only the base environment and no credential, plugin or CLI environment variables.
+// exportHTML runs `pi --offline --export <session file> <output>` with the pi on this computer to generate HTML: Pi
+// only reads the session file, writes the page and exits, without calling a model or going online (--offline). It
+// uses the Agent's own HOME and temp directory and Pi's own agent directory (the same as the runtime), with only the
+// base environment and no credential, plugin or CLI environment variables.
 // Unlike RPC's export_html, the page does not contain the current process's system prompt and tool definitions (that is
 // how Pi's --export works).
 func (e *Executor) exportHTML(ctx context.Context, d agentDirs, sessionFile string) ([]byte, error) {
@@ -71,8 +73,16 @@ func (e *Executor) exportHTML(ctx context.Context, d agentDirs, sessionFile stri
 	defer os.Remove(output)
 	ctx, cancel := context.WithTimeout(ctx, exportTimeout)
 	defer cancel()
-	cmd := preflight.PiCommand(e.o.NodeBin, e.o.PiBin, "--offline", "--export", sessionFile, output)
-	cmd.Env = e.exportEnv(d)
+	found, err := e.piBinary(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("pi is not installed on this computer: %w", err)
+	}
+	agentDir := e.piAgentDir()
+	if agentDir == "" {
+		return nil, errors.New("the real home directory cannot be read")
+	}
+	cmd := exec.Command(found.Path, "--offline", "--export", sessionFile, output)
+	cmd.Env = e.exportEnv(ctx, d, agentDir, found.Dir)
 	cmd.Dir = d.tmp
 	var stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = io.Discard, &limitedBuffer{b: &stderr, max: 4 << 10}
@@ -95,9 +105,10 @@ func (e *Executor) exportHTML(ctx context.Context, d agentDirs, sessionFile stri
 	return os.ReadFile(output)
 }
 
-// exportEnv is the environment of `pi --export`: passed-through variables, the base environment and the Agent's
-// directories.
-func (e *Executor) exportEnv(d agentDirs) []string {
+// exportEnv is the environment of `pi --export`: passed-through variables, the base environment, the Agent's
+// directories, Pi's own agent directory and the PATH Pi runs with (the base run PATH, the login shell's and the directory
+// pi was found in).
+func (e *Executor) exportEnv(ctx context.Context, d agentDirs, agentDir, foundIn string) []string {
 	vars := map[string]string{}
 	for _, name := range e.o.Passthrough {
 		if v := e.o.Getenv(name); v != "" && !executor.IsReservedEnv(name) && !e.modelSecretEnv(name) {
@@ -109,8 +120,13 @@ func (e *Executor) exportEnv(d agentDirs) []string {
 			vars[k] = v
 		}
 	}
-	for k, v := range map[string]string{"HOME": d.home, "TMPDIR": d.tmp, "PI_CODING_AGENT_DIR": d.pi, "PI_OFFLINE": "1",
-		"USER": e.o.Username, "LOGNAME": e.o.Username, "PATH": e.o.ExecBasePath} {
+	path := filepath.SplitList(e.o.ExecBasePath)
+	if e.o.UserPath != nil {
+		path = append(path, e.o.UserPath(ctx)...)
+	}
+	path = picli.PathWith(path, foundIn)
+	for k, v := range map[string]string{"HOME": d.home, "TMPDIR": d.tmp, "PI_CODING_AGENT_DIR": agentDir, "PI_OFFLINE": "1",
+		"USER": e.o.Username, "LOGNAME": e.o.Username, "PATH": strings.Join(path, string(os.PathListSeparator))} {
 		vars[k] = v
 	}
 	out := make([]string, 0, len(vars))

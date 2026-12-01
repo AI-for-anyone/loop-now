@@ -83,7 +83,7 @@ func TestConsoleStopIdleAndExportLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := h.e.dirs(id)
-	for _, want := range []string{"HOME=" + d.home, "PI_CODING_AGENT_DIR=" + d.pi, "PI_OFFLINE=1"} {
+	for _, want := range []string{"HOME=" + d.home, "PI_CODING_AGENT_DIR=" + h.e.piAgentDir(), "PI_OFFLINE=1"} {
 		if !strings.Contains(string(env), want) {
 			t.Fatalf("the pi --export environment is missing %s: %s", want, env)
 		}

@@ -1,7 +1,6 @@
 package commands
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -73,36 +72,6 @@ func addAgentParts(r *cli.Registry) {
 			return send(ctx, inv, http.MethodDelete, nil, "agents", id, "clis", inv.Args[1], "credential")
 		}),
 	})
-	r.Add(&cli.Command{
-		Path:       []string{"agent", "credential", "set-model"},
-		Summary:    "Platform Agents only: enter a model API key for a provider; for project Agents use project model-account. The file is {\"provider\":\"anthropic\",\"key\":\"...\",\"expectedConfigVersion\":1}; the version can be omitted. For authentication methods see authMethods in model providers; private platform OAuth is console only, and project OAuth uses project model-account login. The output is metadata only",
-		Identities: externalOnly,
-		Network:    true,
-		Stdin:      true,
-		Args:       []cli.Arg{agentArg},
-		Flags:      []cli.Flag{{Name: "from-file", Type: cli.TypePathOrStdin, Required: true, Description: "Model API key request JSON file; - means standard input. Only provider/key/optional expectedConfigVersion; environment variables and OAuth credentials are not accepted"}},
-		Output:     "CredentialMeta",
-		Run: withAgent(func(ctx context.Context, inv *cli.Invocation, id string) (any, error) {
-			m, err := modelCredentialFile(inv)
-			if err != nil {
-				return nil, err
-			}
-			return send(ctx, inv, http.MethodPut, m, "agents", id, "model-credential")
-		}),
-	})
-	r.Add(&cli.Command{
-		Path:        []string{"agent", "credential", "clear-model"},
-		Summary:     "Platform Agents only: clear the private model account; for project Agents use agent credential-selection clear; existing tasks keep the version they started with",
-		Identities:  externalOnly,
-		Network:     true,
-		Destructive: true,
-		Args:        []cli.Arg{agentArg},
-		Output:      "null",
-		Run: withAgent(func(ctx context.Context, inv *cli.Invocation, id string) (any, error) {
-			return send(ctx, inv, http.MethodDelete, nil, "agents", id, "model-credential")
-		}),
-	})
-
 	// Skill copies
 	r.Add(&cli.Command{
 		Path:       []string{"agent", "skill", "list"},
@@ -181,36 +150,6 @@ func addAgentParts(r *cli.Registry) {
 			return send(ctx, inv, http.MethodDelete, nil, "agents", id, "skills", inv.Args[1])
 		}),
 	})
-}
-
-// modelCredentialFile validates the formal API Key input without including secrets in errors.
-func modelCredentialFile(inv *cli.Invocation) (json.RawMessage, error) {
-	b, err := readInput(inv, "from-file")
-	if err != nil {
-		return nil, err
-	}
-	var in struct {
-		Provider              *string `json:"provider"`
-		Key                   *string `json:"key"`
-		ExpectedConfigVersion *int64  `json:"expectedConfigVersion"`
-	}
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.DisallowUnknownFields()
-	if !utf8.Valid(b) || dec.Decode(&in) != nil || dec.Decode(new(any)) != io.EOF || in.Provider == nil || in.Key == nil || *in.Key == "" || (in.ExpectedConfigVersion != nil && *in.ExpectedConfigVersion < 1) {
-		return nil, output.Errorf(output.CodeInvalidArgument, "The model credential file must contain the strings provider and key, and optionally a positive integer expectedConfigVersion. Environment variables and OAuth credentials are not accepted.")
-	}
-	// Explicit null is not an integer and is not part of the formal optional version field.
-	var fields map[string]json.RawMessage
-	_ = json.Unmarshal(b, &fields)
-	for name := range fields {
-		if name != "provider" && name != "key" && name != "expectedConfigVersion" {
-			return nil, output.Errorf(output.CodeInvalidArgument, "The model credential file accepts only the fields provider, key and expectedConfigVersion.")
-		}
-	}
-	if v, ok := fields["expectedConfigVersion"]; ok && bytes.Equal(bytes.TrimSpace(v), []byte("null")) {
-		return nil, output.Errorf(output.CodeInvalidArgument, "expectedConfigVersion must be a positive integer or be left out.")
-	}
-	return json.RawMessage(b), nil
 }
 
 // credentialFile reads a credential file: a JSON object whose values are strings. Error messages do not include the

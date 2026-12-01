@@ -60,7 +60,7 @@ func TestTaskWorkspaceIsCwdForEveryRuntime(t *testing.T) {
 	}
 }
 
-// The bundled Pi works in the worktree too, and the Agent's own entry file still reaches it: Pi reads AGENTS.md only
+// Pi works in the worktree too, and the Agent's own entry file still reaches it: Pi reads AGENTS.md only
 // from where it runs, so the platform puts the entry into the prompt.
 func TestTaskWorkspacePiStartsThereWithItsEntryFile(t *testing.T) {
 	dir := t.TempDir()

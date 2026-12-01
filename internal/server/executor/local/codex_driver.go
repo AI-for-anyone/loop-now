@@ -107,8 +107,6 @@ func (codexDriver) switchModel(_ context.Context, p *proc, _ *modelChoice, snap 
 	return nil
 }
 
-func (codexDriver) refresh(agentconfig.Snapshot, agentDirs) error { return nil }
-
 // syncAssets rebuilds the Skill directory the platform gives Codex (loopctl and the Agent's Skill copies); ready hands
 // it to Codex as an extra Skill root.
 func (cd codexDriver) syncAssets(ctx context.Context, snap agentconfig.Snapshot, d agentDirs) ([]string, error) {
@@ -117,9 +115,6 @@ func (cd codexDriver) syncAssets(ctx context.Context, snap agentconfig.Snapshot,
 }
 
 func (codexDriver) clearAssets(d agentDirs) error { return os.RemoveAll(d.codexSkills) }
-
-// modelCredentials: Codex uses its own local login; the platform writes no model credentials.
-func (codexDriver) modelCredentials(agentconfig.Snapshot, agentDirs, string) error { return nil }
 
 // sessionSaved: a thread id can only be checked by continuing it; ready reports a missing thread.
 func (codexDriver) sessionSaved(string) bool { return true }
@@ -192,12 +187,26 @@ func codexMinVersion() string {
 	return rt.MinVersion
 }
 
+func errCodexNotFound() error {
+	return fail(executor.ErrRuntimeUnavailable, "Codex was not found on this computer: codex is not on the login shell's PATH. Install Codex on this computer and log in first.")
+}
+
+// notReady says why Codex cannot run now: not found or too old.
+func (cd codexDriver) notReady(ctx context.Context) error {
+	bin, err := cd.e.codexBinary(ctx)
+	if err != nil {
+		return errCodexNotFound()
+	}
+	_, err = cd.e.codexVersion(ctx, bin)
+	return err
+}
+
 // start finds codex, checks its version and starts its app-server in the Agent's workspace.
 func (cd codexDriver) start(ctx context.Context, spec startSpec) (started, error) {
 	e, snap, d := cd.e, spec.snap, spec.d
 	bin, err := e.codexBinary(ctx)
 	if err != nil {
-		return started{}, fail(executor.ErrRuntimeUnavailable, "Codex was not found on this computer: codex is not on the login shell's PATH. Install Codex on this computer and log in first.")
+		return started{}, errCodexNotFound()
 	}
 	codexHome := e.codexHome()
 	if codexHome == "" {

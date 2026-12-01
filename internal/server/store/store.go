@@ -85,7 +85,6 @@ var uniqueTargets = map[string]struct {
 	"agents_name_platform":                  {"agents", []string{"name"}},
 	"cli_credential_import_operations_pkey": {"cli_credential_import_operations", []string{"id"}},
 	"external_identities_name_live":         {"external_identities", []string{"name"}},
-	"model_auth_operations_one_active":      {"model_auth_operations", []string{"agent_id"}},
 	"plugins_pkey":                          {"plugins", []string{"id"}},
 	"projects_name_live":                    {"projects", []string{"organization_id", "name"}},
 	"runs_one_active_per_agent":             {"runs", []string{"agent_id"}},

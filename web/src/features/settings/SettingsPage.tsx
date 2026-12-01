@@ -22,7 +22,6 @@ import { ContextFolderBody } from '@/features/folders/FolderSections'
 import { DevicesSettings } from '@/features/devices/DevicesSettings'
 import { AppearanceCard } from '@/features/settings/AppearanceCard'
 import { CliToolRow } from '@/features/settings/CliToolRow'
-import { ModelSettingsCard } from '@/features/settings/ModelSettingsCard'
 import { RuntimesCard } from '@/features/settings/RuntimesCard'
 import { WritingSettings } from '@/features/writing/WritingSettings'
 import { LOCAL_MODE_ANCHOR, LocalModeCard } from '@/features/local-mode/LocalModeCard'
@@ -37,7 +36,8 @@ const LEGACY_HASH_REDIRECT: Record<string, string> = {
   '#settings-folder': '/settings/workspace#settings-folder',
   '#settings-runtimes': '/settings/runtimes#settings-runtimes',
   '#settings-writing': '/settings/runtimes#settings-writing',
-  '#settings-models': '/settings/runtimes#settings-models',
+  // The models.json view is gone (Pi keeps its own configuration); its old links land on the Runtimes tab.
+  '#settings-models': '/settings/runtimes',
   '#settings-server': '/settings/server#settings-server',
   '#settings-clis': '/settings/server#settings-cli-templates',
   '#settings-cli-templates': '/settings/server#settings-cli-templates',
@@ -80,62 +80,17 @@ function LanguagePicker({ labelledBy }: { labelledBy: string }) {
 
 const installTone = (status: string) => (status === 'failed' ? 'danger' : status === 'installed' ? 'success' : 'neutral')
 
-// Runtimes & Models tab: inline segmented sub-view switch between Runtimes & Writing (standard scrollable PageBody)
-// and models.json (full-width, full-height editor filling the remaining viewport).
-function RuntimesAndModelsTab({ hash }: { hash: string }) {
-  const hashView: 'runtimes' | 'models' | null =
-    hash === '#settings-models' ? 'models' : hash === '#settings-runtimes' || hash === '#settings-writing' ? 'runtimes' : null
-  const [override, setOverride] = useState<{ hash: string; view: 'runtimes' | 'models' } | null>(null)
-  const view: 'runtimes' | 'models' = override && override.hash === hash ? override.view : (hashView ?? 'runtimes')
-  const [everOpenedModels, setEverOpenedModels] = useState(() => view === 'models')
-  const modelsMounted = everOpenedModels || view === 'models'
-
-  const switchView = (next: string) => {
-    if (next !== 'runtimes' && next !== 'models') return
-    if (view === 'models' || next === 'models') setEverOpenedModels(true)
-    setOverride({ hash, view: next })
-  }
-
+// Runtimes tab: the runtimes on this computer and who writes with AI.
+function RuntimesTab() {
   return (
-    <>
-      <div className="flex shrink-0 items-center border-b border-hairline px-4 py-2 sm:px-6">
-        <ToggleGroup
-          aria-label={t.settings.runtimesViews.label}
-          className={cn(segmentedClass, 'h-8')}
-          value={view}
-          onValueChange={switchView}
-        >
-          <ToggleGroupItem value="runtimes" className={segmentedItemClass}>
-            {t.settings.runtimesViews.runtimes}
-          </ToggleGroupItem>
-          <ToggleGroupItem value="models" className={segmentedItemClass}>
-            {t.settings.runtimesViews.models}
-          </ToggleGroupItem>
-        </ToggleGroup>
-      </div>
-      {view === 'runtimes' && (
-        <PageBody width="default" innerClassName="flex flex-col gap-6 pb-12">
-          <SheetSection id="settings-runtimes" titleId="settings-runtimes-title" index={0} title={t.runtime.status.title}>
-            <RuntimesCard />
-          </SheetSection>
-          <SheetSection id="settings-writing" titleId="settings-writing-title" index={1} title={t.settings.writing.title}>
-            <WritingSettings />
-          </SheetSection>
-        </PageBody>
-      )}
-      {modelsMounted && (
-        <div
-          hidden={view !== 'models'}
-          className={view === 'models' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}
-        >
-          <PageBody width="full" innerClassName="flex min-h-0 flex-1 flex-col px-4 py-4 sm:px-6">
-            <section id="settings-models" aria-label={t.settings.models.title} className="flex min-h-0 flex-1 flex-col">
-              <ModelSettingsCard fullHeight />
-            </section>
-          </PageBody>
-        </div>
-      )}
-    </>
+    <PageBody width="default" innerClassName="flex flex-col gap-6 pb-12">
+      <SheetSection id="settings-runtimes" titleId="settings-runtimes-title" index={0} title={t.runtime.status.title}>
+        <RuntimesCard />
+      </SheetSection>
+      <SheetSection id="settings-writing" titleId="settings-writing-title" index={1} title={t.settings.writing.title}>
+        <WritingSettings />
+      </SheetSection>
+    </PageBody>
   )
 }
 
@@ -188,8 +143,8 @@ function WorkspaceAndLocalModeTab({ hash }: { hash: string }) {
   )
 }
 
-// Global settings: 4 URL-backed SubNav tabs replacing the legacy 11-section scroll wall and 196px SectionToc stub.
-// DraftNavigationGuard wraps the outer shell so unsaved models.json edits warn before switching tabs or leaving.
+// Global settings: URL-backed SubNav tabs replacing the legacy 11-section scroll wall and 196px SectionToc stub.
+// DraftNavigationGuard wraps the outer shell so unsaved edits warn before switching tabs or leaving.
 export function SettingsPage() {
   const { tab: rawTab } = useParams<{ tab?: string }>()
   const { search, hash } = useLocation()
@@ -266,7 +221,7 @@ export function SettingsPage() {
               </SheetSection>
             </PageBody>
           )}
-          {activeTab === 'runtimes' && <RuntimesAndModelsTab hash={hash} />}
+          {activeTab === 'runtimes' && <RuntimesTab />}
           {activeTab === 'workspace' && <WorkspaceAndLocalModeTab hash={hash} />}
           {activeTab === 'devices' && <DevicesSettings />}
           {activeTab === 'server' && (

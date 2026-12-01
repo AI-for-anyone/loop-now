@@ -53,7 +53,7 @@ describe('ACP commands people added, in global settings', () => {
     expect(hermes).toHaveTextContent('Path/usr/local/bin/hermes')
     expect(hermes).toHaveTextContent("The version and the login can't be seen")
     expect(screen.getAllByRole('region').map((region) => region.getAttribute('aria-label'))).toEqual(['Pi', 'Claude Code', 'Hermes'])
-    expect(screen.getByText(/Pi ships with the platform/)).not.toHaveTextContent('Hermes')
+    expect(screen.getByText(/^Pi uses the pi installed/)).not.toHaveTextContent('Hermes')
   })
 
   it('a program not found says what to check', async () => {

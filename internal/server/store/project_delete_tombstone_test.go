@@ -11,7 +11,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"loop-now/internal/server/modelcredential"
 	"loop-now/internal/server/store"
 	"loop-now/internal/server/taskruntime"
 )
@@ -19,7 +18,7 @@ import (
 // Deleting a project whose ended task switched Lark accounts: the task's binding
 // is immutable and keeps referencing its CLI version, which stays as a tombstone
 // without secret; every other version is deleted, and the project's task
-// snapshots lose their plaintext model keys and CLI payloads. Before the fix the
+// snapshots lose their plaintext CLI payloads. Before the fix the
 // version delete hit the binding FK and the whole deletion rolled back.
 func TestDeleteProjectKeepsLarkBoundVersionAsTombstone(t *testing.T) {
 	s, in, next, turn := larkPublishFixture(t)
@@ -38,18 +37,14 @@ func TestDeleteProjectKeepsLarkBoundVersionAsTombstone(t *testing.T) {
 	project := r.View.Task.ProjectID
 	bound := in.Capture.Target.VersionID
 
-	// More project accounts: a model key with history, a static CLI, and a Lark
-	// account no task ever bound.
-	c, _ := modelcredential.APIKey("synthetic-model-secret")
-	plain, _ := c.Encode()
-	model, err := s.CreateProjectCredential(ctx, project, "model", "openai", "Model", store.ProjectCredentialWrite{AuthMethod: "api_key", Secret: plain})
+	// More project accounts: a static CLI with history, and a Lark account no
+	// task ever bound.
+	static := store.ProjectCredentialWrite{AuthMethod: "static", TemplateSource: "builtin", Meta: store.CredentialMeta{TemplateVersion: "1"}, Secret: []byte(`{"GH_TOKEN":"synthetic-cli-secret"}`)}
+	cli, err := s.CreateProjectCredential(ctx, project, "cli", "gh", "Static CLI", static)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.MutateProjectCredential(ctx, project, model.View.ID, model.View.Revision, nil, &store.ProjectCredentialWrite{AuthMethod: "api_key", Secret: plain}, false); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.CreateProjectCredential(ctx, project, "cli", "gh", "Static CLI", store.ProjectCredentialWrite{AuthMethod: "static", TemplateSource: "builtin", Meta: store.CredentialMeta{TemplateVersion: "1"}, Secret: []byte(`{"GH_TOKEN":"synthetic-cli-secret"}`)}); err != nil {
+	if _, err = s.MutateProjectCredential(ctx, project, cli.View.ID, cli.View.Revision, nil, &static, false); err != nil {
 		t.Fatal(err)
 	}
 	unbound := larkSwitchTargetWithScopes(t, s, project, time.Now().Add(time.Hour), []string{"offline_access"})
@@ -91,18 +86,17 @@ func TestDeleteProjectKeepsLarkBoundVersionAsTombstone(t *testing.T) {
 		}
 		return out
 	}
-	const secretVersions = `SELECT (SELECT count(*) FROM project_cli_versions v JOIN project_credential_accounts a ON a.id=v.account_id WHERE a.project_id=$1 AND octet_length(v.secret)>0)
-		+(SELECT count(*) FROM model_auth_versions v JOIN project_credential_accounts a ON a.id=v.project_account_id WHERE a.project_id=$1)`
-	if n := count(secretVersions, project); n != 5 {
-		t.Fatal("fixture should hold 2 Lark, 1 static CLI and 2 model versions with secrets", n)
+	const secretVersions = `SELECT count(*) FROM project_cli_versions v JOIN project_credential_accounts a ON a.id=v.account_id WHERE a.project_id=$1 AND octet_length(v.secret)>0`
+	if n := count(secretVersions, project); n != 4 {
+		t.Fatal("fixture should hold 2 Lark and 2 static CLI versions with secrets", n)
 	}
 	before := snapshots()
 	if len(before) != 2 {
 		t.Fatal("fixture should have two task instances", len(before))
 	}
 	for _, v := range before {
-		if !bytes.Contains(v[0], []byte("synthetic-key")) || !bytes.Contains(v[0], []byte("synthetic-secret")) {
-			t.Fatal("fixture snapshots should hold plaintext model key and Lark CLI payload")
+		if !bytes.Contains(v[0], []byte("synthetic-secret")) {
+			t.Fatal("fixture snapshots should hold the plaintext Lark CLI payload")
 		}
 	}
 
@@ -140,7 +134,7 @@ func TestDeleteProjectKeepsLarkBoundVersionAsTombstone(t *testing.T) {
 	}
 	after := snapshots()
 	for id, v := range after {
-		if bytes.Contains(v[0], []byte("synthetic-key")) || bytes.Contains(v[0], []byte("synthetic-secret")) {
+		if bytes.Contains(v[0], []byte("synthetic-secret")) {
 			t.Fatal("task snapshot still holds plaintext credentials", id)
 		}
 		if !bytes.Equal(v[1], before[id][1]) {
@@ -151,8 +145,8 @@ func TestDeleteProjectKeepsLarkBoundVersionAsTombstone(t *testing.T) {
 			t.Fatal("scrubbed snapshot should still decode", err)
 		}
 		creds, err := snap.Credentials()
-		if err != nil || len(creds.Model) != 0 || len(creds.CLI) != 0 {
-			t.Fatal("scrubbed snapshot should carry no model or CLI credentials", err, creds.Model, len(creds.CLI))
+		if err != nil || len(creds.CLI) != 0 {
+			t.Fatal("scrubbed snapshot should carry no CLI credentials", err, len(creds.CLI))
 		}
 	}
 }
@@ -181,8 +175,7 @@ func TestCredentialVersionReferencesAreHandledByPurge(t *testing.T) {
 	}
 	rows.Close()
 	want := []string{
-		"agent_model_auth -> model_auth_versions",               // deleted first by purgeAgentCredentials
-		"project_credential_accounts -> model_auth_versions",    // current pointer cleared first
+		"project_credential_accounts -> model_auth_versions",    // always NULL since migration 26; no model version is written
 		"project_credential_accounts -> project_cli_versions",   // current pointer cleared first
 		"task_lark_credential_bindings -> project_cli_versions", // immutable: version kept as tombstone
 	}

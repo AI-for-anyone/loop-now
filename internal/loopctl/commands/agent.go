@@ -12,7 +12,7 @@ import (
 func addCatalog(r *cli.Registry) {
 	r.Add(&cli.Command{
 		Path:       []string{"model", "providers"},
-		Summary:    "List the providers in the model catalog bundled with the pinned Pi version",
+		Summary:    "List the model providers of the runtimes, as their CLIs on this computer list them",
 		Identities: externalOnly,
 		Network:    true,
 		Retry:      true,

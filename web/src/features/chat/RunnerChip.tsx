@@ -105,14 +105,13 @@ export const RunnerChip = memo(function RunnerChip({ agent }: { agent: Schemas['
   const shownLevel = level ?? currentModel?.defaultThinkingLevel ?? null
   const levelText = shownLevel && (!currentModel || levels.length > 0) ? (t.config.basic.thinking.levels[shownLevel] ?? shownLevel) : null
 
-  const bundled = runtime?.capabilities.bundled ?? false
   const runtimeName = runtime?.name ?? agent.runtime
   const modelShort = shortModelName(currentModel ?? ref.modelId)
   const copy = t.runtime.picker.chip
   const menus = t.runtime.picker.menus
   const detail = copy.detail(
     runtimeName,
-    bundled ? copy.bundled : copy.local,
+    copy.local,
     ref.provider,
     currentModel ? t.config.basic.modelOption(currentModel.name, currentModel.id) : ref.modelId,
     levelText,
@@ -120,11 +119,11 @@ export const RunnerChip = memo(function RunnerChip({ agent }: { agent: Schemas['
 
   // Load catalog and runtime statuses once any Harness or Model menu is opened.
   const needsCatalog = openMenu === 'harness' || openMenu === 'model'
-  const catalog = useModelProviders(agent.id, { enabled: needsCatalog })
-  const statuses = useRuntimes(needsCatalog && lookup.all.some((definition) => !definition.capabilities.bundled))
+  const catalog = useModelProviders({ enabled: needsCatalog })
+  const statuses = useRuntimes(needsCatalog)
   const read = { checking: statuses.isLoading, failed: statuses.isError }
   const statusFor = (definition: RuntimeDefinition) => statusOf(statuses.data?.runtimes, definition)
-  const readinessOf = (definition: RuntimeDefinition) => runtimeReadiness(definition, { ...read, status: statusFor(definition) })
+  const readinessOf = (definition: RuntimeDefinition) => runtimeReadiness({ ...read, status: statusFor(definition) })
   const offered = lookup.all.filter((definition) => canRunAgent({ workingDirectory: agent.workingDirectory, permissionMode: mode }, definition))
   const harnessEntries = railOrder(offered, readinessOf).map((definition) => ({
     definition,
@@ -158,9 +157,8 @@ export const RunnerChip = memo(function RunnerChip({ agent }: { agent: Schemas['
   const reading = new Set([...(grouped && all.isLoading ? ownProviders.map((provider) => provider.id) : []), ...wanted.filter((_, index) => reads[index]?.isLoading)])
   const failures = new Map(wanted.flatMap((id, index) => (reads[index]?.isError && !modelMap.get(id) ? [[id, reads[index].error] as const] : [])))
   const { rows, hidden } = buildRows({ providers: ownProviders, models: modelMap, expanded, grouped, query, limit: MODEL_LIMIT })
-  const pickable = rows.filter((row) => row.kind !== 'section')
   const chosenKey = modelKey(ref.provider, ref.modelId)
-  const activeModelKey = pickable.some((row) => row.key === activeRow) ? activeRow : (pickable.find((row) => row.key === chosenKey)?.key ?? pickable[0]?.key ?? null)
+  const activeModelKey = rows.some((row) => row.key === activeRow) ? activeRow : (rows.find((row) => row.key === chosenKey)?.key ?? rows[0]?.key ?? null)
 
   const save = (body: Schemas['AgentUpdate'], closeOnSuccess: boolean) => {
     setDraft((current) => ({ ...current, ...body }))
@@ -328,18 +326,13 @@ export const RunnerChip = memo(function RunnerChip({ agent }: { agent: Schemas['
                     <RuntimeMark runtime={entry.definition} className="size-5 shrink-0" />
                     <span className="flex min-w-0 flex-1 items-center gap-1.5">
                       <span className="truncate">{entry.definition.name}</span>
-                      {entry.definition.capabilities.bundled && (
-                        <span className="shrink-0 rounded-full border border-hairline bg-surface-subtle px-1.5 py-px text-[10px] font-medium text-ink-500">
-                          {t.runtime.picker.bundled}
-                        </span>
-                      )}
-                      {entry.definition.acpCommandId && !entry.definition.capabilities.bundled && (
+                      {entry.definition.acpCommandId && (
                         <span className="shrink-0 rounded-full border border-hairline bg-surface-subtle px-1.5 py-px text-[10px] font-medium text-ink-500">
                           ACP
                         </span>
                       )}
                     </span>
-                    {!entry.definition.capabilities.bundled && entry.readiness.state === 'ready' && (
+                    {entry.readiness.state === 'ready' && (
                       <span className="inline-flex shrink-0 items-center gap-1 font-mono text-[10.5px] text-ink-500">
                         <span aria-hidden="true" className="size-1.5 rounded-full bg-green" />
                         {entry.version}

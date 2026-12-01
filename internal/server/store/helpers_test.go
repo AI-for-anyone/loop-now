@@ -19,7 +19,6 @@ import (
 
 	"loop-now/internal/server/clicredential"
 	"loop-now/internal/server/clitemplate"
-	"loop-now/internal/server/modelcredential"
 	"loop-now/internal/server/prompts"
 	"loop-now/internal/server/store"
 	"loop-now/internal/server/taskruntime"
@@ -102,17 +101,6 @@ func verificationSeed(t *testing.T, e projectMigrationEnv, project uuid.UUID, cl
 	return r.View.ID, *r.View.CurrentVersionID
 }
 
-func (e projectMigrationEnv) version(t *testing.T, agent uuid.UUID, provider string, generation int64) uuid.UUID {
-	t.Helper()
-	id := uuid.New()
-	credential, err := modelcredential.APIKey("fixture-private-value")
-	if err != nil {
-		t.Fatal(err)
-	}
-	plain, _ := credential.Encode()
-	insertCredentialRow(t, e.s, "model_auth_versions", []string{"id", "agent_id", "provider", "auth_method", "generation"}, []any{id, agent, provider, "api_key", generation}, plain)
-	return id
-}
 func (e projectMigrationEnv) legacy(t *testing.T, agent uuid.UUID, purpose string, env map[string]string) uuid.UUID {
 	t.Helper()
 	id := uuid.New()
@@ -137,15 +125,15 @@ func (e projectMigrationEnv) legacyTask(t *testing.T, agent uuid.UUID) {
 }
 
 // oldTask inserts a converted (schema 8, sourceVersion) task snapshot whose
-// credentials are plaintext, with its frozen snapshot identity.
-func (e projectMigrationEnv) oldTask(t *testing.T, agent uuid.UUID, version int, ended, retired bool, binding *modelcredential.Binding, env map[string]string) (uuid.UUID, uuid.UUID, []byte) {
+// credentials are plaintext (here none), with its frozen snapshot identity.
+func (e projectMigrationEnv) oldTask(t *testing.T, agent uuid.UUID, version int, ended, retired bool) (uuid.UUID, uuid.UUID, []byte) {
 	t.Helper()
 	runtime, task, snapshotID := uuid.New(), uuid.New(), uuid.New()
 	cfg := taskruntime.Configuration{AgentID: agent, ConfigVersion: 1, Provider: "openai", ModelID: "fixture", Prompt: "", CLIs: []string{}, Skills: []taskruntime.Skill{}}
 	if version >= 3 {
 		cfg.Prompts = &prompts.Layers{Format: prompts.FormatV1, ProjectID: &e.project, ProjectVersion: 1, AgentVersion: 1}
 	}
-	raw, err := json.Marshal(map[string]any{"schemaVersion": 8, "sourceVersion": version, "snapshotId": snapshotID, "scope": map[string]any{"agentId": agent, "taskId": task}, "configuration": cfg, "credentials": map[string]any{"modelAuth": binding, "model": env, "cli": map[string]any{}}})
+	raw, err := json.Marshal(map[string]any{"schemaVersion": 8, "sourceVersion": version, "snapshotId": snapshotID, "scope": map[string]any{"agentId": agent, "taskId": task}, "configuration": cfg, "credentials": map[string]any{"cli": map[string]any{}}})
 	if err != nil {
 		t.Fatal(err)
 	}

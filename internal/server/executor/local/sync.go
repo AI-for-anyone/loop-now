@@ -21,7 +21,6 @@ import (
 	"loop-now/internal/procgroup"
 	"loop-now/internal/server/agentconfig"
 	"loop-now/internal/server/executor"
-	"loop-now/internal/server/modelcredential"
 	"loop-now/internal/server/prompts"
 	"loop-now/internal/server/store"
 )
@@ -143,13 +142,10 @@ func (e *Executor) syncConfig(ctx context.Context, snap agentconfig.Snapshot, d 
 	} else if err := os.Remove(d.prompt); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	// 3. Model credentials are written by the runtime (for Pi, a separate cache; links an earlier version made to a
-	// plugin provider's subscription account are removed first); CLI credentials keep the template rules.
+	// 3. Links an earlier version made to a plugin provider's subscription account are removed; CLI credentials keep the
+	// template rules.
 	if err := clearProviderLinks(d); err != nil {
 		return fail(executor.ErrCredentialUnavailable, "Could not remove the old links of the subscription account: %v", err)
-	}
-	if err := drv.modelCredentials(snap, d, loginHome); err != nil {
-		return err
 	}
 	// CLI credential files are deleted first, then written.
 	if err := e.syncCredentialFiles(snap, d); err != nil {
@@ -523,39 +519,4 @@ func randHex() string {
 	var b [6]byte
 	_, _ = rand.Read(b[:])
 	return hex.EncodeToString(b[:])
-}
-
-func seedModelAuth(snap agentconfig.Snapshot, d agentDirs) error {
-	data := []byte("{}")
-	if snap.ModelCredential.Kind() != "" {
-		var e error
-		data, e = snap.ModelCredential.AuthFile(snap.Provider)
-		if e != nil {
-			return e
-		}
-	}
-	defer clear(data)
-	return modelcredential.WriteAuthFile(d.pi, data)
-}
-
-// syncModelsJSON writes only the Provider fragment captured for the current run; an empty config must delete the old
-// file.
-func syncModelsJSON(snap agentconfig.Snapshot, d agentDirs) error {
-	root, err := os.OpenRoot(d.pi)
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-	if len(snap.ModelsJSON) == 0 {
-		if err := root.Remove("models.json"); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		return nil
-	}
-	name := ".models-" + randHex() + ".tmp"
-	defer root.Remove(name)
-	if err := root.WriteFile(name, snap.ModelsJSON, 0o600); err != nil {
-		return err
-	}
-	return root.Rename(name, "models.json")
 }

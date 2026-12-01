@@ -24,7 +24,7 @@ func modelIDs(r *Registry, provider string) []string {
 
 // clockRegistry is a registry whose clock the test moves.
 func clockRegistry() (*Registry, *time.Time) {
-	r := NewRegistry(New("1.4.0", nil, nil))
+	r := NewRegistry(New(nil))
 	now := time.Date(2026, 12, 1, 3, 43, 0, 0, time.UTC)
 	r.now = func() time.Time { return now }
 	return r, &now
@@ -139,7 +139,6 @@ func TestRegistryKeepsModelsAcrossCatalogChanges(t *testing.T) {
 	r.SetLocalProviders(agentruntime.Codex, codexList(CodexModel{ID: "gpt-a"}))
 	r.SetLocalProviders(agentruntime.Antigravity, agy("gemini-4-hydrogen"))
 	r.SetLocalProviders(agentruntime.Codex, codexList(CodexModel{ID: "gpt-b"}))
-	r.Replace(New("1.4.0", nil, nil))
 	r.RuntimesChanged()
 	if got := modelIDs(r, agentruntime.AntigravityProvider); !slices.Equal(got, []string{"gemini-4-hydrogen", "gemini-4-neon"}) {
 		t.Fatalf("Antigravity: %v", got)

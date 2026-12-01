@@ -126,7 +126,7 @@ func TestGitHubLoginFormalContract(t *testing.T) {
 		check("CLIAuthOperation", google, false)
 	})
 	identity := map[string]any{"host": "github.com", "userId": "12345678901234567890", "login": "fixture-user", "grantedScopes": nil, "verifiedAt": now}
-	acct := map[string]any{"id": account, "projectId": project, "purpose": "cli", "provider": nil, "cli": "gh", "name": "Note", "accountLabel": "fixture-user", "revision": float64(2), "currentVersionId": version, "authMethod": "oauth", "status": "logged_in", "template": nil, "createdAt": now, "updatedAt": now, "deletedAt": nil, "githubIdentity": identity}
+	acct := map[string]any{"id": account, "projectId": project, "purpose": "cli", "cli": "gh", "name": "Note", "accountLabel": "fixture-user", "revision": float64(2), "currentVersionId": version, "authMethod": "oauth", "status": "logged_in", "template": nil, "createdAt": now, "updatedAt": now, "deletedAt": nil, "githubIdentity": identity}
 	t.Run("version_identity_and_pat_compatibility", func(t *testing.T) {
 		for _, scopes := range []any{nil, []any{}, []any{"repo", "read:org"}} {
 			v := clone(identity)

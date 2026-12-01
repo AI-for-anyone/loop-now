@@ -159,7 +159,7 @@ func TestStartupRejectsLoopctlMismatch(t *testing.T) {
 	cfg := w.cfg
 	cfg.LoopctlDistDir = t.TempDir() // no build output of the same version as the server
 	_, err := app.Build(context.Background(), &cfg, config.NewLogger(io.Discard, "text", cfg.LogLevel),
-		app.Options{HomeDirs: []string{"/nonexistent-home"}})
+		app.Options{PiBin: w.piBin, HomeDirs: []string{"/nonexistent-home"}})
 	if err == nil || !strings.Contains(err.Error(), buildinfo.Version()) {
 		t.Fatalf("startup should be refused without a loopctl build of the same version, naming the server version: %v", err)
 	}

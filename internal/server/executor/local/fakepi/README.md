@@ -6,7 +6,7 @@ A test double that imitates the part of the Pi CLI/RPC the platform uses (writte
 
 ```bash
 go build -o /tmp/fakepi ./internal/server/executor/local/fakepi
-/tmp/fakepi --version                      # prints $FAKEPI_VERSION, 1.4.0 by default (the version the platform pins)
+/tmp/fakepi --version                      # prints $FAKEPI_VERSION, 1.5.1 by default (the oldest version the platform supports)
 /tmp/fakepi --mode rpc --session-dir /tmp/s  # RPC mode, JSONL on stdin/stdout
 ```
 

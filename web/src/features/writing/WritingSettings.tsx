@@ -17,9 +17,9 @@ import { selectionName, writerName } from './writer-text'
 type Selection = Schemas['TextGenerationSelection']
 type Writer = Schemas['TextGenerationWriter']
 
-// Only CLIs that run with their own login on this computer write; the bundled Pi has no login of its own (its keys belong to a project or an
-// Agent).
-const writesHere = (definition: RuntimeDefinition) => definition.capabilities.accounts === 'local'
+// Every runtime writes except Pi (contract GET /text-generation-settings), the default runtime. The definitions say nothing else about
+// writing, so the default runtime is what is left out.
+const writesHere = (definition: RuntimeDefinition) => !definition.isDefault
 
 // Under "Automatic" in the rail: who that is now while it is in use, the rule while another one is chosen.
 function AutomaticState({ automatic, writer, lookup }: { automatic: boolean; writer: Writer | null; lookup: RuntimeLookup }) {

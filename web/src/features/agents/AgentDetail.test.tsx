@@ -8,7 +8,7 @@ import { keys } from '@/api/queries'
 import { agentsUrl, apiUrl, defaultAgentPath, defaultAgentsPath, errorBody, makeAgent, makeRun, makeStatus, platformAgentsUrl, toListItem } from '@/test/api'
 import { renderChat } from '@/test/chat'
 import { makeSleep } from '@/test/sleep'
-import { providers } from '@/test/config'
+import { ghTemplate, providers } from '@/test/config'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
 import { acpCommandDefinition, acpRuntimeId, runtimeDefinitions } from '@/test/runtimes'
@@ -17,18 +17,20 @@ import { baseHandlers } from '@/test/shell'
 const heading = (name: string) => screen.findByRole('heading', { level: 1, name })
 
 describe('Switching Agents', () => {
-  // A project Agent's model accounts are managed in the project; the dialog
-  // for entering an API Key directly exists only on platform Agents.
+  // A project Agent's CLI accounts are managed in the project; the dialog
+  // for entering a CLI credential directly exists only on platform Agents.
   it('going back to a cached Agent drops the previous Agent\'s credential dialog and never submits it to this Agent', async () => {
-    const a = makeAgent({ name: 'Agent A', scope: 'platform', projectId: null })
-    const b = makeAgent({ name: 'Agent B', scope: 'platform', projectId: null })
+    const gh = { name: 'gh', hasTemplate: true, credential: null }
+    const a = makeAgent({ name: 'Agent A', scope: 'platform', projectId: null, clis: [gh] })
+    const b = makeAgent({ name: 'Agent B', scope: 'platform', projectId: null, clis: [gh] })
     const configPath = (agent: Schemas['Agent']) => `/platform/agents/${agent.id}/config`
     const puts: string[] = []
     server.use(
-      http.put(apiUrl('/agents/:agentId/model-credential'), ({ params }) => {
+      http.put(apiUrl('/agents/:agentId/clis/:cli/credential'), ({ params }) => {
         puts.push(String(params.agentId))
         return HttpResponse.json(errorBody('internal_error'), { status: 500 })
       }),
+      http.get(apiUrl('/cli-templates'), () => HttpResponse.json({ templates: [ghTemplate] })),
       http.get(apiUrl('/model-providers'), () => HttpResponse.json(providers)),
       http.get(platformAgentsUrl, () => HttpResponse.json({ agents: [a, b].map((agent) => toListItem(agent)) })),
       http.get(agentsUrl, () => HttpResponse.json({ agents: [] })),
@@ -39,10 +41,11 @@ describe('Switching Agents', () => {
     await heading('Agent B')
     await act(() => router.navigate(configPath(a)))
     await heading('Agent A')
-    const section = await screen.findByRole('region', { name: 'Model account credential' })
-    await user.click(await within(section).findByRole('button', { name: 'Enter API key' }))
+    const row = await screen.findByRole('listitem', { name: 'gh' })
+    await user.click(within(row).getByRole('button', { expanded: false }))
+    await user.click(await within(row).findByRole('button', { name: 'Enter credential' }))
     const dialog = await screen.findByRole('dialog')
-    await user.type(within(dialog).getByLabelText('API Key'), 'sk-for-a')
+    await user.type(within(dialog).getByLabelText(/Access token/), 'sk-for-a')
 
     // Browser back (POP) to B, which was viewed earlier and is already in the cache.
     await act(() => router.navigate(-1))
@@ -322,7 +325,7 @@ describe('Header bar and tabs', () => {
 
     await user.click(within(header).getByRole('button', { name: 'More' }))
     const menu = await screen.findByRole('dialog', { name: 'Agent info' })
-    expect(within(menu).getByText('Pi (built in)')).toBeInTheDocument()
+    expect(within(menu).getByText('Pi (this computer)')).toBeInTheDocument()
     expect(within(menu).getByText('anthropic · claude-sonnet-5-5')).toBeInTheDocument()
     expect(within(menu).getByRole('link', { name: 'Back to Global' })).toHaveAttribute('href', '/')
   })

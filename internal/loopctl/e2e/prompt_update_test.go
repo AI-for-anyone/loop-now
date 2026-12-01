@@ -13,7 +13,7 @@ func TestAgentPromptCLIWithApp(t *testing.T) {
 	defer s.stop()
 	_, _, token := s.issueToken("", "prompt-cli", nil)
 	ext := newLoopctl(t, map[string]string{"LOOPCTL_URL": s.ext, "LOOPCTL_TOKEN": token, "LOOPCTL_CA_FILE": w.caFile})
-	provider, model := cliKeyProvider(t, ext)
+	provider, model := piModel(t, ext)
 	ext.stdin = "initial"
 	created := ext.run("agent", "create", "--project", "Default project", "--name", "Prompt check", "--provider", provider, "--model", model, "--prompt-file", "-").ok(t)
 	id := created["id"].(string)

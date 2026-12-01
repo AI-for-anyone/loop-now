@@ -139,19 +139,29 @@ describe('How an Agent works (config page)', () => {
     expect(within(permissions()).queryByText(/its own permission rules/)).toBeNull()
   })
 
-  it('on Pi the folder, the local configuration and Chrome are not offered, and only Full access is', async () => {
+  it('on Pi the folder and Chrome are not offered, the local configuration is, and only Full access is', async () => {
     const agent = makeAgent()
     await renderConfig({ agent })
     const section = work()
     expect(await within(section).findByText("Pi can't work in a chosen folder.")).toBeInTheDocument()
     expect(within(section).getByLabelText('Working folder')).toBeDisabled()
-    expect(within(section).getByRole('switch', { name: 'Use my own CLI configuration' })).toBeDisabled()
+    // Pi uses its own login, models and settings either way; the switch adds the rest of its configuration.
+    expect(within(section).getByRole('switch', { name: 'Use my own CLI configuration' })).toBeEnabled()
+    expect(within(section).getByText('Off: Pi still uses your own login, models and settings, but not your extensions, skills, prompt templates, themes or MCP servers.')).toBeInTheDocument()
     expect(within(section).getByRole('switch', { name: 'Can use Chrome' })).toBeDisabled()
     expect(within(section).getByText("Pi can't use Chrome; only Claude Code can.")).toBeInTheDocument()
     const perms = permissions()
     expect(within(perms).getByRole('radio', { name: 'Supervised' })).toBeDisabled()
     expect(within(perms).getByRole('radio', { name: 'Full access' })).toBeEnabled()
     expect(within(perms).getByText('Pi never asks for approval; it runs with full access only')).toBeInTheDocument()
+  })
+
+  it('a Pi Agent with its own configuration on says what of Pi\'s it loads', async () => {
+    await renderConfig({ agent: makeAgent({ useLocalConfig: true }) })
+    const section = work()
+    expect(within(section).getByRole('switch', { name: 'Use my own CLI configuration' })).toBeChecked()
+    expect(within(section).getByText('Your Pi extensions, skills, prompt templates and themes')).toBeInTheDocument()
+    expect(within(section).getByText('Your MCP servers, and the project files you trusted')).toBeInTheDocument()
   })
 })
 

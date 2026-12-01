@@ -50,7 +50,7 @@ export function CreateAgentDialog({ scope, onClose }: { scope: Scope; onClose: (
 
   const nameError = missing.name ?? agentNameError(create.error, scope.kind)
   const modelError = missing.model ?? fieldMessages(create.error, isModelField)
-  // How the chosen runtime differs from the bundled one, worth knowing the moment it is chosen.
+  // How the chosen runtime differs from Pi, worth knowing the moment it is chosen.
   const chosenRuntime = model ? runtimes.forProvider(model.provider) : undefined
   // The new Agent gets the default permission mode (Settings). A runtime that never asks (Pi) is created on Full access instead (no mode
   // is sent; the server decides), one without the default mode runs it as Supervised, and one that asks by its own rules lets some
@@ -78,7 +78,6 @@ export function CreateAgentDialog({ scope, onClose }: { scope: Scope; onClose: (
             <span id={runnerLabel} className="text-[14px] leading-snug font-semibold">{t.runtime.picker.label}</span>
             <RunnerPicker
               labelledBy={runnerLabel}
-              newIn={scopeKey(scope)}
               value={model}
               thinkingLevel={thinkingLevel}
               invalid={Boolean(modelError)}

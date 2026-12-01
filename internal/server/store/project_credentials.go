@@ -11,7 +11,6 @@ import (
 	"loop-now/internal/server/clicredential"
 	"loop-now/internal/server/clitemplate"
 	cm "loop-now/internal/server/credentialmodel"
-	"loop-now/internal/server/modelcredential"
 	"net/http"
 	"strings"
 
@@ -21,7 +20,6 @@ import (
 // ProjectCredentialRecord is an internal credential record, never an HTTP DTO.
 type ProjectCredentialRecord struct {
 	View           cm.Account
-	Model          *ModelAuthVersion
 	CLI            *CredentialRow
 	TemplateSource string
 }
@@ -76,36 +74,18 @@ func projectCredentialRequired(a Agent) error {
 	return e
 }
 
-const projectAccountColumns = `id,project_id,purpose,provider,cli_name,name,revision,coalesce(current_model_version_id,current_cli_version_id),created_at,updated_at,deleted_at`
+const projectAccountColumns = `id,project_id,purpose,cli_name,name,revision,current_cli_version_id,created_at,updated_at,deleted_at`
 
 func projectAccountTx(ctx context.Context, tx *db.Tx, project, id uuid.UUID, _ bool) (ProjectCredentialRecord, error) {
 	var r ProjectCredentialRecord
 	a := &r.View
-	err := tx.QueryRow(ctx, `SELECT `+projectAccountColumns+` FROM project_credential_accounts WHERE id=$1 AND project_id=$2`, id, project).Scan(&a.ID, &a.ProjectID, &a.Purpose, &a.Provider, &a.CLI, &a.Name, &a.Revision, &a.CurrentVersionID, &a.CreatedAt, &a.UpdatedAt, &a.DeletedAt)
+	err := tx.QueryRow(ctx, `SELECT `+projectAccountColumns+` FROM project_credential_accounts WHERE id=$1 AND project_id=$2`, id, project).Scan(&a.ID, &a.ProjectID, &a.Purpose, &a.CLI, &a.Name, &a.Revision, &a.CurrentVersionID, &a.CreatedAt, &a.UpdatedAt, &a.DeletedAt)
 	if err != nil {
 		return r, notFoundIfNoRows(err, "Project account")
 	}
 	a.Status = "unavailable"
 	if a.CurrentVersionID != nil {
-		if a.Purpose == PurposeModel {
-			v, e := scanModelAuthVersion(tx.QueryRow(ctx, `SELECT `+modelAuthVersionColumns+` FROM model_auth_versions WHERE id=$1 AND project_account_id=$2`, *a.CurrentVersionID, a.ID))
-			if e != nil {
-				return r, e
-			}
-			r.Model = &v
-			a.AuthMethod = &v.AuthMethod
-			a.AccountLabel = v.AccountLabel
-			a.Status = "saved"
-			if v.AuthMethod == "oauth" {
-				a.Status = "logged_in"
-			}
-			if v.RefreshState == "unavailable" {
-				a.Status = "requires_login"
-				if v.AuthMethod != "oauth" {
-					a.Status = "unavailable"
-				}
-			}
-		} else {
+		{
 			var c CredentialRow
 			c.Purpose = PurposeCLI
 			c.CLIName = *a.CLI
@@ -232,12 +212,7 @@ func insertProjectCredentialVersion(ctx context.Context, tx *db.Tx, account cm.A
 	}
 	id := uuid.Must(uuid.NewV7())
 	var err error
-	if account.Purpose == PurposeModel {
-		_, err = tx.Exec(ctx, `INSERT INTO model_auth_versions(id,project_account_id,provider,auth_method,account_label,secret)VALUES($1,$2,$3,$4,$5,$6)`, id, account.ID, *account.Provider, w.AuthMethod, w.AccountLabel, w.Secret)
-		if err == nil {
-			_, err = tx.Exec(ctx, `UPDATE project_credential_accounts SET current_model_version_id=$2 WHERE id=$1`, account.ID, id)
-		}
-	} else {
+	{
 		_, err = tx.Exec(ctx, `INSERT INTO project_cli_versions(id,account_id,cli_name,template_source,template_version,secret,field_names,env_names,file_paths)VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, id, account.ID, *account.CLI, w.TemplateSource, w.Meta.TemplateVersion, w.Secret, nonNilStrings(w.Meta.FieldNames), nonNilStrings(w.Meta.EnvNames), nonNilStrings(w.Meta.FilePaths))
 		if err == nil && account.CLI != nil && (*account.CLI == "gcloud" || *account.CLI == "gh" || *account.CLI == "lark-cli") && w.AuthMethod != "" {
 			_, err = tx.Exec(ctx, `UPDATE project_cli_versions SET auth_method=$2,account_label=$3 WHERE id=$1`, id, w.AuthMethod, w.AccountLabel)
@@ -270,18 +245,14 @@ func nonNilStrings(v []string) []string {
 }
 func insertProjectAccountTx(ctx context.Context, tx *db.Tx, project uuid.UUID, purpose, slot, name string, w ProjectCredentialWrite) (ProjectCredentialRecord, error) {
 	id := uuid.Must(uuid.NewV7())
-	var provider, cli *string
-	if purpose == PurposeModel {
-		provider = &slot
-	} else if purpose == PurposeCLI {
-		cli = &slot
-	} else {
-		return ProjectCredentialRecord{}, apperr.Invalid("purpose", "Must be model or cli.")
+	if purpose != PurposeCLI {
+		return ProjectCredentialRecord{}, apperr.Invalid("purpose", "Must be cli.")
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO project_credential_accounts(id,project_id,purpose,provider,cli_name,name)VALUES($1,$2,$3,$4,$5,$6)`, id, project, purpose, provider, cli, name); err != nil {
+	cli := &slot
+	if _, err := tx.Exec(ctx, `INSERT INTO project_credential_accounts(id,project_id,purpose,cli_name,name)VALUES($1,$2,$3,$4,$5)`, id, project, purpose, cli, name); err != nil {
 		return ProjectCredentialRecord{}, err
 	}
-	a := cm.Account{ID: id, ProjectID: project, Purpose: purpose, Provider: provider, CLI: cli}
+	a := cm.Account{ID: id, ProjectID: project, Purpose: purpose, CLI: cli}
 	if _, err := insertProjectCredentialVersion(ctx, tx, a, w); err != nil {
 		return ProjectCredentialRecord{}, err
 	}
@@ -338,9 +309,6 @@ func (s *Store) MutateProjectCredential(ctx context.Context, project, id uuid.UU
 			if _, e = tx.Exec(ctx, `UPDATE project_credential_accounts SET deleted_at=clock_timestamp() WHERE id=$1`, id); e != nil {
 				return e
 			}
-			if _, e = tx.Exec(ctx, `UPDATE project_model_auth_operations SET status='cancelled',authorization_url=NULL,user_code=NULL,verification_uri=NULL,device_expires_at=NULL,error_code=NULL,completed_at=clock_timestamp() WHERE target_account_id=$1 AND status IN('pending','awaiting_authorization')`, id); e != nil {
-				return e
-			}
 		}
 		if remove {
 			if _, e = tx.Exec(ctx, `UPDATE project_cli_auth_operations SET status='cancelled',authorization_url=NULL,user_code=NULL,error_code='auth_cancelled',completed_at=clock_timestamp() WHERE target_account_id=$1 AND status IN('pending','awaiting_authorization')`, id); e != nil {
@@ -380,12 +348,7 @@ func lockProjectCredentialAgent(ctx context.Context, tx *db.Tx, agent uuid.UUID,
 	return a, rev, notFoundIfNoRows(e, "Agent")
 }
 func resolveProjectCredentialTx(ctx context.Context, tx *db.Tx, a Agent, purpose, slot string) (cm.Selection, *ProjectCredentialRecord, error) {
-	out := cm.Selection{Purpose: purpose, Mode: "automatic", Status: "not_configured", Candidates: []cm.Account{}}
-	if purpose == PurposeModel {
-		out.Provider = &slot
-	} else {
-		out.CLI = &slot
-	}
+	out := cm.Selection{Purpose: purpose, CLI: &slot, Mode: "automatic", Status: "not_configured", Candidates: []cm.Account{}}
 	var selected *uuid.UUID
 	var mode string
 	err := tx.QueryRow(ctx, `SELECT account_id,mode FROM agent_credential_selections WHERE agent_id=$1 AND purpose=$2 AND slot_key=$3`, a.ID, purpose, slot).Scan(&selected, &mode)
@@ -414,21 +377,11 @@ func resolveProjectCredentialTx(ctx context.Context, tx *db.Tx, a Agent, purpose
 			out.Status = "account_deleted"
 			return out, nil, nil
 		}
-		if r.View.Purpose != purpose || (purpose == PurposeModel && (r.View.Provider == nil || *r.View.Provider != slot)) || (purpose == PurposeCLI && (r.View.CLI == nil || *r.View.CLI != slot)) {
+		if r.View.Purpose != purpose || r.View.CLI == nil || *r.View.CLI != slot {
 			out.Status = "scope_mismatch"
 			return out, nil, nil
 		}
 		return finishProjectResolution(out, r)
-	}
-	if !present && purpose == PurposeModel {
-		var cleared bool
-		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM agent_model_legacy_cleared WHERE agent_id=$1)`, a.ID).Scan(&cleared); err != nil {
-			return out, nil, err
-		}
-		if cleared {
-			out.Mode = "legacy_cleared"
-			return out, nil, nil
-		}
 	}
 	if len(records) > 1 {
 		out.Status = "selection_required"
@@ -465,15 +418,15 @@ func selectionResolutionError(a Agent, v cm.Selection) error {
 	for _, c := range v.Candidates {
 		ids = append(ids, c.ID)
 	}
-	result := &apperr.Error{Status: status, Code: code, Message: "The project account selection needs to be checked. It is not switched automatically.", Details: cm.ResolutionDetails{AgentID: a.ID, ProjectID: *a.ProjectID, Purpose: v.Purpose, Provider: v.Provider, CLI: v.CLI, AccountID: v.SelectedAccountID, CandidateAccountIDs: ids}}
+	result := &apperr.Error{Status: status, Code: code, Message: "The project account selection needs to be checked. It is not switched automatically.", Details: cm.ResolutionDetails{AgentID: a.ID, ProjectID: *a.ProjectID, Purpose: v.Purpose, CLI: v.CLI, AccountID: v.SelectedAccountID, CandidateAccountIDs: ids}}
 	if code == apperr.CodeCredentialScopeMismatch {
-		result.Fields = []apperr.FieldError{apperr.Field("accountId", "The account purpose does not match the provider or CLI.")}
+		result.Fields = []apperr.FieldError{apperr.Field("accountId", "The account is not for this CLI.")}
 	}
 	return result
 }
 func selectionsTx(ctx context.Context, tx *db.Tx, a Agent, rev int64) (cm.Selections, error) {
 	out := cm.Selections{AgentID: a.ID, ProjectID: *a.ProjectID, ConfigVersion: a.ConfigVersion, CredentialsRevision: rev, Selections: []cm.Selection{}}
-	rows, e := tx.Query(ctx, `SELECT purpose,slot_key FROM (SELECT 'model' purpose,$2 slot_key UNION SELECT purpose,slot_key FROM agent_credential_selections WHERE agent_id=$1 AND purpose='model' UNION SELECT 'cli',cli_name FROM agent_clis WHERE agent_id=$1) slots ORDER BY purpose,slot_key`, a.ID, a.ModelProvider)
+	rows, e := tx.Query(ctx, `SELECT 'cli',cli_name FROM agent_clis WHERE agent_id=$1 ORDER BY cli_name`, a.ID)
 	if e != nil {
 		return out, e
 	}
@@ -514,9 +467,7 @@ func (s *Store) PutCredentialSelection(ctx context.Context, agent uuid.UUID, in 
 			return e
 		}
 		var slot string
-		if in.Purpose == PurposeModel && in.Provider != nil && in.CLI == nil {
-			slot = *in.Provider
-		} else if in.Purpose == PurposeCLI && in.CLI != nil && in.Provider == nil {
+		if in.Purpose == PurposeCLI && in.CLI != nil {
 			slot = *in.CLI
 			var allowed bool
 			if e = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM agent_clis WHERE agent_id=$1 AND cli_name=$2)`, a.ID, slot).Scan(&allowed); e != nil {
@@ -526,7 +477,7 @@ func (s *Store) PutCredentialSelection(ctx context.Context, agent uuid.UUID, in 
 				return apperr.Invalid("cli", "The Agent does not allow this CLI.")
 			}
 		} else {
-			return apperr.Invalid("purpose", "The fields do not match the purpose. Give provider for model, or cli for cli.")
+			return apperr.Invalid("purpose", "A selection is for a CLI: purpose must be cli, with cli set.")
 		}
 		if in.Purpose == PurposeCLI && isDBCLI(slot) {
 			present, err := dbSetExistsTx(ctx, tx, a.ID, slot)
@@ -545,25 +496,15 @@ func (s *Store) PutCredentialSelection(ctx context.Context, agent uuid.UUID, in 
 			if r.View.DeletedAt != nil {
 				return projectAccountDeleted(*a.ProjectID, *in.AccountID)
 			}
-			if r.View.Purpose != in.Purpose || (r.View.Provider != nil && *r.View.Provider != slot) || (r.View.CLI != nil && *r.View.CLI != slot) {
-				v := cm.Selection{Purpose: in.Purpose, Provider: in.Provider, CLI: in.CLI, Status: "scope_mismatch", SelectedAccountID: in.AccountID}
+			if r.View.Purpose != in.Purpose || r.View.CLI == nil || *r.View.CLI != slot {
+				v := cm.Selection{Purpose: in.Purpose, CLI: in.CLI, Status: "scope_mismatch", SelectedAccountID: in.AccountID}
 				return selectionResolutionError(a, v)
 			}
 		}
-		mode := "explicit"
-		var cleared bool
-		if in.AccountID == nil && in.Purpose == PurposeModel {
-			if e = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM agent_model_legacy_cleared WHERE agent_id=$1)`, a.ID).Scan(&cleared); e != nil {
-				return e
-			}
-		}
-		if in.AccountID == nil && !cleared {
+		if in.AccountID == nil {
 			_, e = tx.Exec(ctx, `DELETE FROM agent_credential_selections WHERE agent_id=$1 AND purpose=$2 AND slot_key=$3`, a.ID, in.Purpose, slot)
 		} else {
-			if in.AccountID == nil {
-				mode = "automatic_override"
-			}
-			_, e = tx.Exec(ctx, `INSERT INTO agent_credential_selections(agent_id,project_id,purpose,slot_key,account_id,mode)VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(agent_id,purpose,slot_key)DO UPDATE SET account_id=excluded.account_id,mode=excluded.mode`, a.ID, *a.ProjectID, in.Purpose, slot, in.AccountID, mode)
+			_, e = tx.Exec(ctx, `INSERT INTO agent_credential_selections(agent_id,project_id,purpose,slot_key,account_id,mode)VALUES($1,$2,$3,$4,$5,'explicit') ON CONFLICT(agent_id,purpose,slot_key)DO UPDATE SET account_id=excluded.account_id,mode=excluded.mode`, a.ID, *a.ProjectID, in.Purpose, slot, in.AccountID)
 		}
 		if e != nil {
 			return e
@@ -590,8 +531,8 @@ func (s *Store) ProjectCredentialImpact(ctx context.Context, project uuid.UUID, 
 			if e != nil {
 				return e
 			}
-			if r.View.Purpose != purpose || (r.View.Provider != nil && *r.View.Provider != slot) || (r.View.CLI != nil && *r.View.CLI != slot) {
-				return apperr.Invalid("accountId", "The account does not match the purpose and provider or CLI.")
+			if r.View.Purpose != purpose || r.View.CLI == nil || *r.View.CLI != slot {
+				return apperr.Invalid("accountId", "The account does not match the purpose and CLI.")
 			}
 		}
 		rows, e := tx.Query(ctx, `SELECT `+agentColumns+` FROM agents WHERE project_id=$1 AND deleted_at IS NULL ORDER BY id`, project)
@@ -603,9 +544,6 @@ func (s *Store) ProjectCredentialImpact(ctx context.Context, project uuid.UUID, 
 			return e
 		}
 		for _, a := range agents {
-			if purpose == PurposeModel && a.ModelProvider != slot {
-				continue
-			}
 			if purpose == PurposeCLI {
 				var allowed bool
 				if e = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM agent_clis WHERE agent_id=$1 AND cli_name=$2)`, a.ID, slot).Scan(&allowed); e != nil {
@@ -649,40 +587,28 @@ func (s *Store) ProjectCredentialImpact(ctx context.Context, project uuid.UUID, 
 
 // captureProjectCredentialsTx is shared by normal and task capture, with the
 // caller already holding the project and Agent locks. Never opens a Store tx.
-func captureProjectCredentialsTx(ctx context.Context, tx *db.Tx, a Agent, clis []string) (*modelcredential.Binding, []CredentialRow, []cm.Selection, error) {
+func captureProjectCredentialsTx(ctx context.Context, tx *db.Tx, a Agent, clis []string) ([]CredentialRow, []cm.Selection, error) {
 	all := []cm.Selection{}
 	out := []CredentialRow{}
-	v, r, e := resolveProjectCredentialTx(ctx, tx, a, PurposeModel, a.ModelProvider)
-	if e != nil {
-		return nil, nil, nil, e
-	}
-	all = append(all, v)
-	if e = selectionResolutionError(a, v); e != nil {
-		return nil, nil, nil, e
-	}
-	var binding *modelcredential.Binding
-	if r != nil && r.Model != nil {
-		binding = &modelcredential.Binding{VersionID: r.Model.ID, AgentID: a.ID, Provider: a.ModelProvider, OwnerKind: "project", ProjectID: a.ProjectID, AccountID: &r.View.ID}
-	}
 	for _, cli := range clis {
 		if isDBCLI(cli) {
 			set, err := dbConnectionsTx(ctx, tx, a, cli, 0)
 			if err != nil {
-				return nil, nil, nil, err
+				return nil, nil, err
 			}
 			if set.Mode == "explicit_set" {
 				all = append(all, cm.Selection{Purpose: PurposeCLI, CLI: &cli, Mode: "explicit_set", Status: set.Status})
 				for _, item := range set.Connections {
 					selected := cm.Selection{Purpose: PurposeCLI, CLI: &cli, Mode: "explicit_set", SelectedAccountID: &item.AccountID, ResolvedAccountID: &item.AccountID, ResolvedVersionID: item.VersionID, Status: item.Status}
 					if err = selectionResolutionError(a, selected); err != nil {
-						return nil, nil, nil, err
+						return nil, nil, err
 					}
 					rec, err := projectAccountTx(ctx, tx, *a.ProjectID, item.AccountID, false)
 					if err != nil {
-						return nil, nil, nil, err
+						return nil, nil, err
 					}
 					if rec.CLI == nil {
-						return nil, nil, nil, apperr.Invalid("credentials", "The database credential is not available.")
+						return nil, nil, apperr.Invalid("credentials", "The database credential is not available.")
 					}
 					row := *rec.CLI
 					row.AgentID = a.ID
@@ -697,11 +623,11 @@ func captureProjectCredentialsTx(ctx context.Context, tx *db.Tx, a Agent, clis [
 
 		v, r, e := resolveProjectCredentialTx(ctx, tx, a, PurposeCLI, cli)
 		if e != nil {
-			return nil, nil, nil, e
+			return nil, nil, e
 		}
 		all = append(all, v)
 		if e = selectionResolutionError(a, v); e != nil {
-			return nil, nil, nil, e
+			return nil, nil, e
 		}
 		if r != nil && r.CLI != nil {
 			row := *r.CLI
@@ -709,7 +635,7 @@ func captureProjectCredentialsTx(ctx context.Context, tx *db.Tx, a Agent, clis [
 			if cli == "lark-cli" && r.View.AuthMethod != nil && *r.View.AuthMethod == "oauth" {
 				i := r.View.LarkIdentity
 				if i == nil || !i.Valid() {
-					return nil, nil, nil, apperr.Invalid("credentials", "The Lark user identity is not available.")
+					return nil, nil, apperr.Invalid("credentials", "The Lark user identity is not available.")
 				}
 				row.LarkBinding = &clicredential.LarkBinding{ProjectID: *a.ProjectID, AccountID: r.View.ID, VersionID: row.ID, AgentID: a.ID, Brand: i.Brand, AppID: i.AppID, OpenID: i.OpenID, RuntimeVariantVersion: clicredential.LarkUserVariant}
 			}
@@ -722,7 +648,7 @@ func captureProjectCredentialsTx(ctx context.Context, tx *db.Tx, a Agent, clis [
 			out = append(out, row)
 		}
 	}
-	return binding, out, all, nil
+	return out, all, nil
 }
 
 // Only effective identities, never project-wide counters or token generation.
@@ -758,37 +684,4 @@ func (s *Store) GetProjectCLIVersion(ctx context.Context, account, id uuid.UUID)
 	e := s.Pool.QueryRow(ctx, `SELECT id,cli_name,template_source,template_version,secret,field_names,env_names,file_paths,updated_at FROM project_cli_versions WHERE id=$1 AND account_id=$2`, id, account).Scan(&c.ID, &c.CLIName, &source, &c.TemplateVersion, &c.Secret, &c.FieldNames, &c.EnvNames, &c.FilePaths, &c.UpdatedAt)
 	c.TemplateSource = source
 	return c, source, notFoundIfNoRows(e, "CLI credential version")
-}
-
-func (s *Store) RequirePrivateAgentCredentials(ctx context.Context, id uuid.UUID) error {
-	a, e := s.GetAgent(ctx, id)
-	if e != nil {
-		return e
-	}
-	if a.ProjectID != nil {
-		return projectCredentialRequired(a)
-	}
-	return nil
-}
-
-// ProviderAccount identifies one project model account.
-type ProviderAccount struct {
-	ProjectID uuid.UUID
-	ID        uuid.UUID
-	Revision  int64
-}
-
-// PluginStateAccounts returns the live project model accounts whose current version is a plugin provider
-// subscription (a plugin_state credential); plugins no longer register model providers since 2026-11-28, so these
-// accounts are deleted at startup.
-func (s *Store) PluginStateAccounts(ctx context.Context) ([]ProviderAccount, error) {
-	rows, err := s.Pool.Query(ctx, `SELECT a.project_id,a.id,a.revision FROM project_credential_accounts a JOIN model_auth_versions v ON v.id=a.current_model_version_id
-		WHERE a.purpose='model' AND a.deleted_at IS NULL AND `+pluginStateSecret+` ORDER BY a.project_id,a.id`)
-	if err != nil {
-		return nil, err
-	}
-	return db.CollectRows(rows, func(r db.CollectableRow) (ProviderAccount, error) {
-		var a ProviderAccount
-		return a, r.Scan(&a.ProjectID, &a.ID, &a.Revision)
-	})
 }

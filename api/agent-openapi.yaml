@@ -2177,7 +2177,6 @@ components:
                 - $ref: "#/components/schemas/CredentialResolutionDetails"
                 - $ref: "#/components/schemas/CredentialAccountDeletedDetails"
                 - $ref: "#/components/schemas/ProjectCredentialRequiredDetails"
-                - $ref: "#/components/schemas/ProjectModelAuthInProgressDetails"
                 - $ref: "#/components/schemas/ProjectActiveTasksDetails"
                 - $ref: "#/components/schemas/QuestionClosedDetails"
                 - $ref: "#/components/schemas/AgentBusyDetails"
@@ -2545,14 +2544,12 @@ components:
           "run_not_active",
           "action_conflict",
           "task_not_idle",
-          "model_auth_busy",
           "credential_selection_required",
           "cli_auth_in_progress",
           "credential_selection_mode_conflict",
           "credential_account_deleted",
           "credential_scope_mismatch",
           "project_credential_required",
-          "model_auth_in_progress",
           "import_operation_conflict",
           "import_in_progress",
           "import_scan_expired",
@@ -4357,209 +4354,13 @@ components:
           type: string
           format: uuid
 
-    ModelAuthMethod:
-      type: string
-      enum:
-        - api_key
-        - oauth
 
-    ModelAuthErrorCode:
-      type: string
-      enum:
-        - auth_failed
-        - auth_port_busy
-        - auth_timeout
-        - auth_unavailable
-        - configuration_changed
-        - server_restarted
-        - invalid_authorization_url
-        - helper_unavailable
 
-    ModelAuthLoginInput:
-      type: object
-      additionalProperties: false
-      required:
-        - provider
-        - expectedConfigVersion
-      properties:
-        provider:
-          description: |
-            Must be the Agent's current model provider and openai-codex, the only provider with a subscription login.
-          type: string
-        expectedConfigVersion:
-          type: integer
-          minimum: 1
 
-    ModelAuthCancelInput:
-      type: object
-      additionalProperties: false
-      required: []
-      properties: {}
 
-    ModelAuthOperation:
-      type: object
-      additionalProperties: false
-      required:
-        - id
-        - agentId
-        - provider
-        - configVersion
-        - status
-        - startedAt
-        - expiresAt
-        - completedAt
-        - authorizationUrl
-        - errorCode
-        - errorMessage
-      properties:
-        id:
-          type: string
-          format: uuid
-        agentId:
-          type: string
-          format: uuid
-        provider:
-          description: openai-codex, the only provider with a subscription login.
-          type: string
-          minLength: 1
-          maxLength: 64
-        configVersion:
-          type: integer
-          minimum: 1
-        status:
-          type: string
-          enum:
-            - pending
-            - awaiting_authorization
-            - succeeded
-            - failed
-            - cancelled
-            - expired
-        startedAt:
-          type: string
-          format: date-time
-        expiresAt:
-          type: string
-          format: date-time
-        completedAt:
-          type:
-            - string
-            - 'null'
-          format: date-time
-        authorizationUrl:
-          type:
-            - string
-            - 'null'
-          format: uri
-          description: >-
-            Authorization URL that can be fetched repeatedly only for the currently active, console-only login
-            operation. It uses Codex's fixed HTTPS issuer/path and the query must not contain token/code. Cleared in a
-            final state; never stored in AgentDetail, logs, audit records or persistent browser storage.
-        errorCode:
-          description: A user cancellation gives status=cancelled with errorCode null.
-          oneOf:
-            - $ref: '#/components/schemas/ModelAuthErrorCode'
-            - type: 'null'
-        errorMessage:
-          type:
-            - string
-            - 'null'
-          description: Fixed, safe description; never echoes provider exceptions, authorization codes or tokens.
 
-    ModelAuthState:
-      type: object
-      additionalProperties: false
-      required:
-        - credential
-        - operation
-      properties:
-        credential:
-          oneOf:
-            - $ref: '#/components/schemas/CredentialMeta'
-            - type: 'null'
-        operation:
-          oneOf:
-            - $ref: '#/components/schemas/ModelAuthOperation'
-            - type: 'null'
 
-    ModelCredentialInput:
-      type: object
-      additionalProperties: false
-      required:
-        - provider
-        - key
-      properties:
-        provider:
-          type: string
-        key:
-          type: string
-          minLength: 1
-          writeOnly: true
-        expectedConfigVersion:
-          type: integer
-          minimum: 1
 
-    CredentialMeta:
-      type: object
-      required:
-        - status
-        - updatedAt
-        - fieldNames
-        - envNames
-        - filePaths
-        - warnings
-      additionalProperties: false
-      properties:
-        projectId: { type: [string, "null"], format: uuid, description: "The project it is shared from; omitted for platform-private history" }
-        accountId: { type: [string, "null"], format: uuid, description: "Stable project account ID; omitted for platform-private history" }
-        status:
-          type: string
-          enum:
-            - set
-            - unavailable
-            - needs_reentry
-        updatedAt:
-          type: string
-          format: date-time
-        fieldNames:
-          type: array
-          items:
-            type: string
-        envNames:
-          type: array
-          items:
-            type: string
-        filePaths:
-          type: array
-          items:
-            type: string
-        warnings:
-          type: array
-          items:
-            $ref: '#/components/schemas/Warning'
-        provider:
-          type:
-            - string
-            - 'null'
-        authMethod:
-          type:
-            - string
-            - 'null'
-          enum:
-            - api_key
-            - oauth
-            - legacy
-            - null
-        versionId:
-          type:
-            - string
-            - 'null'
-          format: uuid
-        accountLabel:
-          type:
-            - string
-            - 'null'
-          description: Non-secret account label that may be displayed; contains no token or authorization code.
 
     LocalizedText:
       description: >-
@@ -4584,107 +4385,17 @@ components:
         A plain string, not a closed list: besides the built-in runtimes below, each local ACP command a person added
         (AcpCommand) is a runtime of its own, whose id is acp- followed by the command's id (AcpCommand.runtime). Show an
         id the console does not know by the name GET /runtime-definitions gives it.
-        The runtime that executes the Agent: pi is the bundled Pi; claude-code is the unmodified Claude Code, codex the
+        The runtime that executes the Agent: pi is the unmodified Pi, claude-code the unmodified Claude Code, codex the
         unmodified Codex, grok the unmodified Grok CLI and antigravity the unmodified Antigravity CLI (agy) installed on
-        the user's computer (looked up on the login shell's PATH; Codex runs as `codex app-server`, Grok and
-        Antigravity speak the Agent Client Protocol), each using its own local login; the platform neither reads nor
-        stores their credentials. The runtime follows from the model provider and is not set separately: claude-code
-        when model.provider is claude-code, codex when it is codex-cli, grok when it is grok-cli, antigravity when it
-        is antigravity-cli, and pi otherwise (the openai-codex provider runs on Pi). Under Claude
-        Code and Codex there are no /pi: commands. A Codex Agent's conversation is kept in the user's own Codex home (it
+        the user's computer (looked up on the login shell's PATH; Pi runs as `pi --mode rpc`, Codex as `codex
+        app-server`, Grok and Antigravity speak the Agent Client Protocol), each using its own local login and
+        configuration (Pi's is its agent directory, ~/.pi/agent by default); the platform neither reads nor stores their
+        credentials. The runtime follows from the model provider and is not set separately: claude-code when
+        model.provider is claude-code, codex when it is codex-cli, grok when it is grok-cli, antigravity when it is
+        antigravity-cli, and pi otherwise (Pi's providers are whatever the Pi on this computer has, such as anthropic
+        and openai-codex). Under Claude Code and Codex there are no /pi: commands. A Codex Agent's conversation is kept in the user's own Codex home (it
         shows in the user's Codex history); deleting the Agent archives it there. Grok and Antigravity keep their
         sessions in their own data as well.
-
-    ModelProvider:
-      type: object
-      required:
-        - id
-        - name
-        - source
-        - runtime
-        - apiKeyEnvVars
-        - modelCount
-        - authMethods
-        - usable
-      additionalProperties: false
-      properties:
-        id:
-          type: string
-        name:
-          type: [string, "null"]
-          description: Display name given by the provider itself (the local CLI runtimes have one); null for the rest.
-        source:
-          type: string
-          enum: [builtin, config, local_cli]
-          description: |
-            builtin is the pure built-in catalog; config means the provider has a native models.json configuration or
-            override. Plugins register no model providers (they have only a platform side since 2026-11-28); an Agent
-            whose provider came from a plugin keeps it in its configuration, but the provider is no longer in this list
-            and its runs fail with credential_unavailable until another model is chosen.
-            local_cli is a model provided by a CLI installed on the user's computer (claude-code: the local Claude Code;
-            codex-cli: the local Codex); it uses the CLI's own local login, needs no account, and the platform stores no
-            token; both project Agents and platform Agents can choose it. For claude-code the model ids are Claude Code
-            aliases (fable, opus, sonnet, haiku); for codex-cli they are the models the local Codex lists for its login
-            (none when Codex is not installed or cannot list them). The thinking level is the CLI's reasoning effort
-            (low to max). Whether it is installed and logged in on this computer is shown by GET /runtimes; it can be
-            chosen even when not installed, and runs then fail with runtime_*.
-        runtime:
-          $ref: "#/components/schemas/AgentRuntime"
-          description: The runtime that executes Agents that choose this provider.
-        apiKeyEnvVars:
-          description: Diagnostic metadata kept for compatibility with legacy environment credentials; not a field for entering model credentials.
-          type: array
-          items:
-            type: string
-          deprecated: true
-        modelCount:
-          type: integer
-          minimum: 0
-        authMethods:
-          type: array
-          items:
-            $ref: '#/components/schemas/ModelAuthMethod'
-          uniqueItems: true
-          description: Explicit authentication methods the platform supports; OAuth login is console only and supports only openai-codex.
-        usable:
-          type: [boolean, "null"]
-          description: |
-            Whether the Agent (or a new Agent in the project, or a new platform Agent) can run this provider right now
-            without entering an account, key or login first; null when the query has none of agentId, projectId and
-            scope.
-            true: the provider needs nothing (authMethods is empty), or the platform keeps a usable one: for a project
-            Agent or a project, at least one project model account for this provider (when there are several, a run
-            may still ask which one to use); for a platform Agent, its own model key or login for this provider, or an
-            older single key with one of its environment variables. A new platform Agent has none yet, so only
-            providers that need nothing are true.
-            A provider whose runtime uses its own local login (RuntimeCapabilities.accounts is local, such as
-            claude-code) is always true: the platform keeps no account for it, and whether that runtime is installed
-            and logged in on this computer is GET /runtimes.
-        models:
-          description: Present only with include=models; the same list as GET /model-providers/{providerId}/models
-          type: array
-          items: { $ref: "#/components/schemas/Model" }
-
-    Model:
-      type: object
-      required: [id, name, reasoning, contextWindow, maxTokens, input]
-      additionalProperties: false
-      properties:
-        id: { type: string }
-        name: { type: string }
-        reasoning: { type: boolean }
-        thinkingLevels:
-          description: The levels actually available for this specific model, as computed by the pinned Pi; absent means an older server that does not provide this capability.
-          type: array
-          items: { $ref: "#/components/schemas/ThinkingLevel" }
-        defaultThinkingLevel:
-          description: The result of the pinned Pi's official clampThinkingLevel(model, medium); does not read the session or the host settings.
-          $ref: "#/components/schemas/ThinkingLevel"
-        contextWindow: { type: integer }
-        maxTokens: { type: integer }
-        input:
-          type: array
-          items: { type: string }
 
     Warning:
       type: object
@@ -4728,7 +4439,6 @@ components:
       - agentId
       - projectId
       - purpose
-      - provider
       - cli
       - accountId
       - candidateAccountIds
@@ -4741,10 +4451,6 @@ components:
           format: uuid
         purpose:
           "$ref": "#/components/schemas/ProjectCredentialPurpose"
-        provider:
-          anyOf:
-          - type: string
-          - type: 'null'
         cli:
           anyOf:
           - type: string
@@ -4785,19 +4491,6 @@ components:
         projectId:
           type: string
           format: uuid
-    ProjectModelAuthInProgressDetails:
-      type: object
-      additionalProperties: false
-      required:
-      - projectId
-      - operationId
-      properties:
-        projectId:
-          type: string
-          format: uuid
-        operationId:
-          type: string
-          format: uuid
     ProjectActiveTasksDetails:
       type: object
       additionalProperties: false
@@ -4826,8 +4519,8 @@ components:
 
     ProjectCredentialPurpose:
       type: string
+      description: What the account is for; only cli (the template CLIs). The platform keeps no model accounts since Pi uses its own login.
       enum:
-      - model
       - cli
 
     DBConnectionCLI:
@@ -7013,7 +6706,6 @@ components:
           "id",
           "projectId",
           "purpose",
-          "provider",
           "cli",
           "name",
           "accountLabel",
@@ -7119,16 +6811,6 @@ components:
           "purpose": {
             "$ref": "#/components/schemas/ProjectCredentialPurpose"
           },
-          "provider": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "cli": {
             "anyOf": [
               {
@@ -7175,7 +6857,6 @@ components:
               {
                 "type": "string",
                 "enum": [
-                  "api_key",
                   "oauth",
                   "service_account"
                 ]
@@ -9580,7 +9261,7 @@ components:
         merged_into_interrupt, no_pending_messages and merged_into_reply.
       type: [string, "null"]
       enum: [user_interrupt, user_stopped, server_restart, sleep_superseded, sleep_invalidated, user_cancelled, merged_into_interrupt, no_pending_messages, merged_into_reply, null]
-    RunErrorCode: {"description":"- credential_unavailable: the credential is unavailable (it must be entered again, or it has become invalid)\n- cli_install_failed: installing the CLI failed\n- workspace_sync_failed: syncing the workspace failed (such as a failed clone)\n- session_missing: the session is missing (its file, or for Codex its thread, no longer exists)\n- pi_start_failed: Pi failed to start or timed out while starting\n- pi_exited: the Pi process exited unexpectedly\n- pi_error: Pi reported that this turn ended with an error\n- internal_error: internal server error (such as the database being temporarily unavailable); this reply could not run\n- plugin_blocked: a plugin rejected this turn's operation, or the run conditions changed\n- image_unsupported: the model actually used for this turn does not support images; the turn neither sent the images nor switched models\n- runtime_unavailable: the runtime's CLI (Claude Code, Codex) is not available on this computer (not on the login shell's PATH, its version cannot be read, or it is older than the runtime's minVersion)\n- runtime_login_required: the runtime's CLI on this computer is not logged in, or its login was revoked; the user must log in on this computer and try again\n- runtime_start_failed: the runtime's CLI exited before the first turn started, or timed out while starting (the message includes the version and the tail of the error output)\n- runtime_exited: the runtime's CLI process exited unexpectedly during this turn\n- runtime_error: the runtime's CLI reported that this turn ended with an error (such as the usage limit being used up)\n- model_not_listed: the turn did not start because the Agent's model, or its thinking level, is not in its runtime's model list: the runtime's CLI (such as Codex or Antigravity) does not list it now and has not listed it lately. A model the CLI listed before and leaves out for a while is kept and still runs. The message names the runtime and the model; try again shortly or choose another model\n","type":"string","enum":["credential_unavailable","cli_install_failed","workspace_sync_failed","session_missing","pi_start_failed","pi_exited","pi_error","internal_error","plugin_blocked","image_unsupported","runtime_unavailable","runtime_login_required","runtime_start_failed","runtime_exited","runtime_error","model_not_listed"]}
+    RunErrorCode: {"description":"- credential_unavailable: the credential is unavailable (it must be entered again, or it has become invalid)\n- cli_install_failed: installing the CLI failed\n- workspace_sync_failed: syncing the workspace failed (such as a failed clone)\n- session_missing: the session is missing (its file, or for Codex its thread, no longer exists)\n- pi_start_failed: Pi failed to start or timed out while starting\n- pi_exited: the Pi process exited unexpectedly\n- pi_error: Pi reported that this turn ended with an error\n- internal_error: internal server error (such as the database being temporarily unavailable); this reply could not run\n- plugin_blocked: a plugin rejected this turn's operation, or the run conditions changed\n- image_unsupported: the model actually used for this turn does not support images; the turn neither sent the images nor switched models\n- runtime_unavailable: the runtime's CLI (Pi, Claude Code, Codex, Grok, Antigravity) is not available on this computer (not on the login shell's PATH, its version cannot be read, or it is older than the runtime's minVersion)\n- runtime_login_required: the runtime's CLI on this computer is not logged in, or its login was revoked; the user must log in on this computer and try again\n- runtime_start_failed: the runtime's CLI exited before the first turn started, or timed out while starting (the message includes the version and the tail of the error output)\n- runtime_exited: the runtime's CLI process exited unexpectedly during this turn\n- runtime_error: the runtime's CLI reported that this turn ended with an error (such as the usage limit being used up)\n- model_not_listed: the turn did not start because the Agent's model, or its thinking level, is not in its runtime's model list: the runtime's CLI (such as Pi, Codex or Antigravity) does not list it now and has not listed it lately. A model the CLI listed before and leaves out for a while is kept and still runs. The message names the runtime and the model; try again shortly or choose another model\n","type":"string","enum":["credential_unavailable","cli_install_failed","workspace_sync_failed","session_missing","pi_start_failed","pi_exited","pi_error","internal_error","plugin_blocked","image_unsupported","runtime_unavailable","runtime_login_required","runtime_start_failed","runtime_exited","runtime_error","model_not_listed"]}
     RunStatus:
       type: string
       enum: [queued, starting, running, aborting, completed, failed, interrupted]

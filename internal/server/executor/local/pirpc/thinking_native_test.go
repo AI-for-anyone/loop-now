@@ -11,22 +11,16 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"loop-now/internal/server/preflight"
 )
 
 // Real installed Pi 1.4 RPC, builtin model capabilities and synthetic session;
 // no Prompt/model request, credentials, user HOME or network is used.
 func TestInstalledPi14ThinkingResumeDefaultAndClampVerification(t *testing.T) {
-	if _, err := exec.LookPath("pi"); err != nil {
-		t.Skip("pi is not installed on this machine")
-	}
+	r := installedPi(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
 	root := t.TempDir()
-	r, e := preflight.Resolve(ctx, preflight.Options{PiBin: "pi", PiVersion: "1.4.0", NodeBin: "node", WorkRoot: filepath.Join(root, "work"), HomeDirs: []string{"/nonexistent"}})
-	if e != nil {
-		t.Fatal(e)
-	}
+	var e error
 	preload := filepath.Join(root, "deny.mjs")
 	if e = os.WriteFile(preload, []byte(`import net from 'node:net';import tls from 'node:tls';import dgram from 'node:dgram';import {writeFileSync} from 'node:fs';let denied=0;const reject=()=>{denied++;throw Error('network denied by thinking fixture')};net.Socket.prototype.connect=reject;tls.connect=reject;dgram.createSocket=reject;globalThis.fetch=reject;process.on('exit',()=>writeFileSync(process.env.THINKING_NETWORK_REPORT,JSON.stringify({denied})));`), 0600); e != nil {
 		t.Fatal(e)
@@ -49,9 +43,9 @@ func TestInstalledPi14ThinkingResumeDefaultAndClampVerification(t *testing.T) {
 	start := func(label string, extra ...string) (*Client, func()) {
 		t.Helper()
 		network := filepath.Join(root, label+"-network.json")
-		args := []string{"--import", preload, filepath.Join(r.PiPackageDir, "dist/bundle/cli.js"), "--mode", "rpc", "--offline", "--session", session, "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-themes", "--provider", "openai-codex", "--model", "gpt-6.1-sol"}
+		args := []string{"--import", preload, r.CLI, "--mode", "rpc", "--offline", "--session", session, "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-themes", "--provider", "openai-codex", "--model", "gpt-6.1-sol"}
 		args = append(args, extra...)
-		cmd := exec.CommandContext(ctx, r.NodeBin, args...)
+		cmd := exec.CommandContext(ctx, r.Node, args...)
 		cmd.Dir = root
 		cmd.Env = []string{"HOME=" + root, "PATH=/usr/bin:/bin", "PI_CODING_AGENT_DIR=" + filepath.Join(root, "agent"), "PI_OFFLINE=1", "PI_TELEMETRY=0", "THINKING_NETWORK_REPORT=" + network}
 		client, e := Start(cmd)

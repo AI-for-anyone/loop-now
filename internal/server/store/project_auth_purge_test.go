@@ -1,175 +1,178 @@
 package store_test
 
 import (
+	"context"
+	"fmt"
+	"testing"
+	"time"
+
 	"github.com/google/uuid"
 	"loop-now/internal/server/apperr"
 	cm "loop-now/internal/server/credentialmodel"
 	"loop-now/internal/server/store"
-	"testing"
-	"time"
+	"loop-now/internal/testutil/sqlitetest"
 )
 
 type projectAuthFixture struct {
+	s                  *store.Store
+	ctx                context.Context
+	env                projectMigrationEnv
 	project            store.Project
-	agents             []*modelAuthEnv
-	pending, completed []cm.Operation
+	outside            store.ProjectCredentialRecord
+	agents             []store.Agent
+	pending, completed []cm.CLIAuthOperation
 	accounts           []uuid.UUID
 }
 
-func seedProjectAuth(t *testing.T, base *modelAuthEnv) projectAuthFixture {
+// seedProjectAuth makes a project with two Agents, each with its own GitHub account logged in twice (two versions)
+// and a third login waiting for the person; one more account lives in another project.
+func seedProjectAuth(t *testing.T) projectAuthFixture {
 	t.Helper()
-	dc, err := base.s.EnsureDefaults(base.ctx, "Default organization", "Default project")
+	s := sqlitetest.NewStore(t)
+	ctx := context.Background()
+	dc, err := s.EnsureDefaults(ctx, "Default organization", "Default project")
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := base.s.CreateProject(base.ctx, dc.Organization.ID, "Auth purge project")
+	p, err := s.CreateProject(ctx, dc.Organization.ID, "Auth purge project")
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := projectAuthFixture{project: p}
-	for _, name := range []string{"Account one", "Account two"} {
-		a, err := base.s.CreateAgent(base.ctx, store.ProjectScope(p.ID), name, "openai-codex", "fixture", "")
+	f := projectAuthFixture{s: s, ctx: ctx, env: projectMigrationEnv{s, nil, p.ID}, project: p}
+	f.outside, err = s.CreateProjectCredential(ctx, dc.Project.ID, "cli", "gh", "Outside", projectCLIWrite(t, "GH_TOKEN", "synthetic-outside"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, name := range []string{"Account one", "Account two"} {
+		a, err := s.CreateAgent(ctx, store.ProjectScope(p.ID), name, "openai", "fixture", "")
 		if err != nil {
 			t.Fatal(err)
 		}
-		e := &modelAuthEnv{t, base.s, base.ctx, a}
-		account, err := e.s.CreateProjectCredential(e.ctx, p.ID, "model", "openai-codex", name, store.ProjectCredentialWrite{AuthMethod: "oauth", Secret: e.seal("synthetic-account-A")})
-		if err != nil {
+		if err = s.AddAgentCLI(ctx, a.ID, "gh"); err != nil {
 			t.Fatal(err)
 		}
-		revision := int64(1)
-		first, _, err := e.s.NewProjectModelAuthOperation(e.ctx, p.ID, cm.LoginStart{Provider: "openai-codex", AccountID: &account.View.ID, ExpectedRevision: &revision}, time.Now().Add(time.Minute))
-		if err != nil {
-			t.Fatal(err)
+		user, login := fmt.Sprint(101+i), fmt.Sprintf("user-%d", i+1)
+		code := func(n int) string { return fmt.Sprintf("ABCD-%d%03d", i+1, n) }
+		authorize := func(op cm.CLIAuthOperation, n int) cm.CLIAuthOperation {
+			t.Helper()
+			op, err := s.SetProjectGitHubAuthorization(ctx, p.ID, op.ID, "https://github.com/login/device", code(n), op.ExpiresAt)
+			if err != nil || op.Status != "awaiting_authorization" {
+				t.Fatal("authorization not published", err)
+			}
+			return op
 		}
-		ended, v, err := e.s.CompleteProjectModelAuthOperation(e.ctx, p.ID, first.ID, store.ProjectCredentialWrite{AuthMethod: "oauth", Secret: e.seal("synthetic-account-B")})
-		if err != nil || v == nil {
-			t.Fatal(err)
+		first := authorize(githubOperation(t, f.env, nil, time.Now().Add(time.Minute)), 1)
+		_, account, err := s.CompleteProjectCLIAuthOperation(ctx, p.ID, first.ID, githubWrite(f.env, user, login, "synthetic-account-A", nil))
+		if err != nil || account == nil {
+			t.Fatal("first login", err)
 		}
-		if err = e.s.AddAgentCLI(e.ctx, a.ID, "gh"); err != nil {
-			t.Fatal(err)
+		second := authorize(githubOperation(t, f.env, &account.View, time.Now().Add(time.Minute)), 2)
+		ended, account, err := s.CompleteProjectCLIAuthOperation(ctx, p.ID, second.ID, githubWrite(f.env, user, login, "synthetic-account-B", nil))
+		if err != nil || account == nil || ended.Status != "succeeded" {
+			t.Fatal("second login", err)
 		}
-		if _, err = e.s.CreateProjectCredential(e.ctx, p.ID, "cli", "gh", name, store.ProjectCredentialWrite{TemplateSource: "builtin", Meta: store.CredentialMeta{TemplateVersion: "1"}, Secret: e.seal("synthetic-cli")}); err != nil {
-			t.Fatal(err)
-		}
-		revision = 2
-		pending, _, err := e.s.NewProjectModelAuthOperation(e.ctx, p.ID, cm.LoginStart{Provider: "openai-codex", AccountID: &account.View.ID, ExpectedRevision: &revision}, time.Now().Add(time.Minute))
-		if err != nil {
-			t.Fatal(err)
-		}
-		pending, err = e.s.SetProjectModelAuthURL(e.ctx, p.ID, pending.ID, "https://example.invalid/offline-authorize")
-		if err != nil {
-			t.Fatal(err)
-		}
+		pending := authorize(githubOperation(t, f.env, &account.View, time.Now().Add(time.Minute)), 3)
 		f.accounts = append(f.accounts, account.View.ID)
-		f.agents = append(f.agents, e)
+		f.agents = append(f.agents, a)
 		f.pending = append(f.pending, pending)
 		f.completed = append(f.completed, ended)
 	}
-	if _, err = base.s.SetProjectManager(base.ctx, p.ID, f.agents[0].agent.ID); err != nil {
+	if _, err = s.SetProjectManager(ctx, p.ID, f.agents[0].ID); err != nil {
 		t.Fatal(err)
 	}
 	return f
 }
+
 func assertProjectAuthRetained(t *testing.T, f projectAuthFixture) {
 	t.Helper()
-	for i, e := range f.agents {
-		if projectVersionCount(t, e, f.accounts[i]) != 2 {
+	for i, a := range f.agents {
+		if projectVersionCount(t, f, f.accounts[i]) != 2 {
 			t.Fatal("refused/rolled-back deletion changed versions")
 		}
-		if r, err := e.s.GetProjectCredential(e.ctx, f.project.ID, f.accounts[i]); err != nil || r.View.CurrentVersionID == nil {
+		if r, err := f.s.GetProjectCredential(f.ctx, f.project.ID, f.accounts[i]); err != nil || r.View.CurrentVersionID == nil || r.View.DeletedAt != nil {
 			t.Fatal("pointer changed", err)
 		}
-		op, err := e.s.GetProjectModelAuthOperation(e.ctx, f.project.ID, f.pending[i].ID)
-		if err != nil || op.Status != "awaiting_authorization" || op.AuthorizationURL == nil || op.CompletedAt != nil {
+		op, err := f.s.GetProjectCLIAuthOperation(f.ctx, f.project.ID, f.pending[i].ID)
+		if err != nil || op.Status != "awaiting_authorization" || op.AuthorizationURL == nil || op.UserCode == nil || op.CompletedAt != nil {
 			t.Fatal("operation changed before commit", err)
 		}
-		var cliVersions int
-		if err := e.s.Pool.QueryRow(e.ctx, `SELECT count(*) FROM project_cli_versions v JOIN project_credential_accounts a ON a.id=v.account_id WHERE a.project_id=$1`, f.project.ID).Scan(&cliVersions); err != nil || cliVersions != 2 {
-			t.Fatal("shared CLI versions changed", err)
-		}
-		if _, err = e.s.GetAgent(e.ctx, e.agent.ID); err != nil {
+		if _, err = f.s.GetAgent(f.ctx, a.ID); err != nil {
 			t.Fatal("Agent was soft-deleted", err)
 		}
 	}
 }
+
 func TestProjectAuthPurge(t *testing.T) {
 	t.Run("multi-agent-all-account-versions-and-late-complete", func(t *testing.T) {
-		base := newModelAuthEnv(t)
-		outside := base.key("outside-account-retained")
-		f := seedProjectAuth(t, base)
-		ids, err := base.s.DeleteProject(base.ctx, f.project.ID)
+		f := seedProjectAuth(t)
+		ids, err := f.s.DeleteProject(f.ctx, f.project.ID)
 		if err != nil || len(ids) != 2 {
 			t.Fatal(err)
 		}
-		for i, e := range f.agents {
-			if projectVersionCount(t, e, f.accounts[i]) != 0 {
+		for i, a := range f.agents {
+			if projectVersionCount(t, f, f.accounts[i]) != 0 {
 				t.Fatal("project retained account credential")
 			}
 			var hasPointer bool
-			if err := e.s.Pool.QueryRow(e.ctx, `SELECT current_model_version_id IS NOT NULL FROM project_credential_accounts WHERE id=$1`, f.accounts[i]).Scan(&hasPointer); err != nil || hasPointer {
+			if err := f.s.Pool.QueryRow(f.ctx, `SELECT current_cli_version_id IS NOT NULL FROM project_credential_accounts WHERE id=$1`, f.accounts[i]).Scan(&hasPointer); err != nil || hasPointer {
 				t.Fatal("project retained pointer", err)
 			}
-			credentials, err := e.s.ListCredentials(e.ctx, e.agent.ID)
+			credentials, err := f.s.ListCredentials(f.ctx, a.ID)
 			if err != nil || len(credentials) != 0 {
 				t.Fatal("project retained legacy credentials", err)
 			}
 			op := f.pending[i]
-			err = e.s.Pool.QueryRow(e.ctx, `SELECT status,authorization_url,error_code,completed_at FROM project_model_auth_operations WHERE id=$1`, op.ID).Scan(&op.Status, &op.AuthorizationURL, &op.ErrorCode, &op.CompletedAt)
-			if err != nil || op.Status != "cancelled" || op.AuthorizationURL != nil || op.ErrorCode != nil || op.CompletedAt == nil {
+			err = f.s.Pool.QueryRow(f.ctx, `SELECT status,authorization_url,user_code,completed_at FROM project_cli_auth_operations WHERE id=$1`, op.ID).Scan(&op.Status, &op.AuthorizationURL, &op.UserCode, &op.CompletedAt)
+			if err != nil || op.Status != "cancelled" || op.AuthorizationURL != nil || op.UserCode != nil || op.CompletedAt == nil {
 				t.Fatal("project retained active authorization", err)
 			}
-			late, v, err := e.s.CompleteProjectModelAuthOperation(e.ctx, f.project.ID, op.ID, store.ProjectCredentialWrite{AuthMethod: "oauth", Secret: e.seal("late")})
-			if err != nil || v != nil || late.Status != "cancelled" || projectVersionCount(t, e, f.accounts[i]) != 0 {
+			late, v, err := f.s.CompleteProjectCLIAuthOperation(f.ctx, f.project.ID, op.ID, githubWrite(f.env, fmt.Sprint(101+i), fmt.Sprintf("user-%d", i+1), "late", nil))
+			if err != nil || v != nil || late.Status != "cancelled" || projectVersionCount(t, f, f.accounts[i]) != 0 {
 				t.Fatal("late completion saved/resurrected deleted account", err)
 			}
 			ended := f.completed[i]
-			err = e.s.Pool.QueryRow(e.ctx, `SELECT status FROM project_model_auth_operations WHERE id=$1`, ended.ID).Scan(&ended.Status)
+			err = f.s.Pool.QueryRow(f.ctx, `SELECT status FROM project_cli_auth_operations WHERE id=$1`, ended.ID).Scan(&ended.Status)
 			if err != nil || ended.Status != "succeeded" {
 				t.Fatal("terminal operation history changed", err)
 			}
 		}
-		base.current(outside.ID)
-		if base.countVersions() != 1 {
-			t.Fatal("outside Agent account purged")
+		if _, _, err = f.s.GetProjectCLIVersion(f.ctx, f.outside.View.ID, *f.outside.View.CurrentVersionID); err != nil {
+			t.Fatal("outside project account purged", err)
 		}
 	})
 	t.Run("last-project-write-failure-rolls-back-every-purge", func(t *testing.T) {
-		base := newModelAuthEnv(t)
-		f := seedProjectAuth(t, base)
-		if _, err := base.s.Pool.Exec(base.ctx, `CREATE TRIGGER reject_auth_project_delete BEFORE UPDATE ON projects WHEN NEW.deleted_at IS NOT NULL
+		f := seedProjectAuth(t)
+		if _, err := f.s.Pool.Exec(f.ctx, `CREATE TRIGGER reject_auth_project_delete BEFORE UPDATE ON projects WHEN NEW.deleted_at IS NOT NULL
 			BEGIN SELECT RAISE(ABORT, 'synthetic project deletion failure'); END`); err != nil {
 			t.Fatal(err)
 		}
-		ids, err := base.s.DeleteProject(base.ctx, f.project.ID)
+		ids, err := f.s.DeleteProject(f.ctx, f.project.ID)
 		if err == nil || ids != nil {
 			t.Fatal("failed transaction returned cleanup IDs")
 		}
 		assertProjectAuthRetained(t, f)
-		p, err := base.s.GetProject(base.ctx, f.project.ID)
-		if err != nil || p.ManagerAgentID == nil || *p.ManagerAgentID != f.agents[0].agent.ID {
+		p, err := f.s.GetProject(f.ctx, f.project.ID)
+		if err != nil || p.ManagerAgentID == nil || *p.ManagerAgentID != f.agents[0].ID {
 			t.Fatal("manager/project update partially committed", err)
 		}
 	})
 	t.Run("unfinished-task-refusal-preserves-authorization", func(t *testing.T) {
-		base := newModelAuthEnv(t)
-		f := seedProjectAuth(t, base)
-		if _, err := base.s.Pool.Exec(base.ctx, `INSERT INTO task_records(id,project_id,status,document,version)VALUES($1,$2,'preparing','{"view":{"task":{"status":"preparing","version":1,"number":1}}}',1)`, uuid.New(), f.project.ID); err != nil {
+		f := seedProjectAuth(t)
+		if _, err := f.s.Pool.Exec(f.ctx, `INSERT INTO task_records(id,project_id,status,document,version)VALUES($1,$2,'preparing','{"view":{"task":{"status":"preparing","version":1,"number":1}}}',1)`, uuid.New(), f.project.ID); err != nil {
 			t.Fatal(err)
 		}
-		_, err := base.s.DeleteProject(base.ctx, f.project.ID)
+		_, err := f.s.DeleteProject(f.ctx, f.project.ID)
 		if !apperr.Is(err, apperr.CodeTaskNotIdle) {
 			t.Fatal("unfinished task no longer protects project", err)
 		}
 		assertProjectAuthRetained(t, f)
 	})
 	t.Run("busy-agent-refusal-preserves-authorization", func(t *testing.T) {
-		base := newModelAuthEnv(t)
-		f := seedProjectAuth(t, base)
-		if _, _, err := base.s.InsertMessageAndRun(base.ctx, store.NewRun{AgentID: f.agents[0].agent.ID, RunID: uuid.New(), Text: "queued", Start: false, WhenBusy: "queue", InstanceID: uuid.New()}); err != nil {
+		f := seedProjectAuth(t)
+		if _, _, err := f.s.InsertMessageAndRun(f.ctx, store.NewRun{AgentID: f.agents[0].ID, RunID: uuid.New(), Text: "queued", Start: false, WhenBusy: "queue", InstanceID: uuid.New()}); err != nil {
 			t.Fatal(err)
 		}
-		_, err := base.s.DeleteProject(base.ctx, f.project.ID)
+		_, err := f.s.DeleteProject(f.ctx, f.project.ID)
 		if !apperr.Is(err, apperr.CodeAgentNotIdle) {
 			t.Fatal("busy Agent no longer protects project", err)
 		}
@@ -177,10 +180,10 @@ func TestProjectAuthPurge(t *testing.T) {
 	})
 }
 
-func projectVersionCount(t *testing.T, e *modelAuthEnv, account uuid.UUID) int {
+func projectVersionCount(t *testing.T, f projectAuthFixture, account uuid.UUID) int {
 	t.Helper()
 	var n int
-	if err := e.s.Pool.QueryRow(e.ctx, `SELECT count(*) FROM model_auth_versions WHERE project_account_id=$1`, account).Scan(&n); err != nil {
+	if err := f.s.Pool.QueryRow(f.ctx, `SELECT count(*) FROM project_cli_versions WHERE account_id=$1`, account).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	return n

@@ -27,7 +27,7 @@ func larkSwitchSnapshot(t *testing.T, task, agent uuid.UUID, permitted bool) []b
 	}
 	snap, err := taskruntime.Capture(scope, uuid.New(), taskruntime.CaptureInput{
 		Configuration: taskruntime.Configuration{AgentID: agent, ConfigVersion: 1, CredentialIdentity: "frozen-original", Provider: "openai", ModelID: "fixture", CLIs: clis, Prompts: &prompts.Layers{Format: prompts.FormatV1, AgentVersion: 1}},
-		Credentials:   taskruntime.Credentials{Model: map[string]string{"OPENAI_API_KEY": "synthetic-key"}, CLI: payloads},
+		Credentials:   taskruntime.Credentials{CLI: payloads},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -50,7 +50,7 @@ func TestTaskLarkCaptureOriginalScopeAndPermission(t *testing.T) {
 	member := store.TaskLarkFenceMember{AgentID: agent, RuntimeID: turn.RuntimeID, Role: "publisher"}
 	var badCredentials map[string]any
 	json.Unmarshal(larkSwitchSnapshot(t, task, agent, true), &badCredentials)
-	badCredentials["credentials"].(map[string]any)["model"] = map[string]any{"1-invalid": "synthetic"}
+	badCredentials["credentials"].(map[string]any)["cli"].(map[string]any)["lark-cli"].(map[string]any)["env"] = map[string]any{"1-invalid": "synthetic"}
 	tampered, _ := json.Marshal(badCredentials)
 	for _, tc := range []struct {
 		name string

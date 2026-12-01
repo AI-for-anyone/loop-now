@@ -1,7 +1,7 @@
 name: release
 
-# Release build: each platform runs scripts/release/build.sh on a machine of that architecture (Pi's dependencies
-# must be installed on the target architecture), starts the result once, then uploads the archive and its checksum as
+# Release build: each platform runs scripts/release/build.sh on a machine of that architecture (so the smoke test can
+# start the result), starts the result once, then uploads the archive and its checksum as
 # artifacts. macOS arm64 also wraps the server release in the desktop shell and produces a DMG plus the zip used for
 # updates, ad-hoc signed only and never notarized; the Windows x64 desktop app (NSIS, unsigned) waits for the server's
 # Windows package, see desktop-win. Finally all artifacts are collected into SHA256SUMS; pushing a v* tag creates a

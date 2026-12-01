@@ -9,7 +9,7 @@ import { LarkAccountDetails } from './LarkAccountDetails'
 
 const copy = t.credentials.lark
 
-const app = projectAccount({ purpose: 'cli', provider: null, cli: 'lark-cli', authMethod: null, name: 'Original app' })
+const app = projectAccount({ purpose: 'cli', cli: 'lark-cli', authMethod: null, name: 'Original app' })
 const props = (): LarkUserLoginProps => ({ projectId: app.projectId, available: true, sources: [app], onStart: vi.fn().mockResolvedValue(undefined), onRecover: vi.fn().mockResolvedValue(undefined) })
 describe('Lark login presentation, injected actions only', () => {
   it('one application still requires explicit selection, pins its revision, never asks for secrets', async () => {

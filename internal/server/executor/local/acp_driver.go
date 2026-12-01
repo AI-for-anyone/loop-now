@@ -433,8 +433,6 @@ func (ad acpDriver) switchModel(ctx context.Context, p *proc, from *modelChoice,
 	return errors.New(ad.name() + " cannot switch its model in place")
 }
 
-func (acpDriver) refresh(agentconfig.Snapshot, agentDirs) error { return nil }
-
 // syncAssets puts the Skills (loopctl and the Agent's Skill copies) where the runtime finds them: Grok's plugin
 // directory, or a Skill directory the platform prompt lists for Antigravity.
 func (ad acpDriver) syncAssets(ctx context.Context, snap agentconfig.Snapshot, d agentDirs) ([]string, error) {
@@ -453,9 +451,6 @@ func (acpDriver) clearAssets(d agentDirs) error {
 	}
 	return os.RemoveAll(d.acpSkills)
 }
-
-// modelCredentials: the runtime uses its own local login; the platform writes no model credentials.
-func (acpDriver) modelCredentials(agentconfig.Snapshot, agentDirs, string) error { return nil }
 
 // sessionSaved: a session id can only be checked by loading it; ready reports a missing session.
 func (acpDriver) sessionSaved(string) bool { return true }
@@ -531,12 +526,34 @@ func (ad acpDriver) acpVersion(ctx context.Context, bin string) (string, error) 
 	return version, nil
 }
 
+func (ad acpDriver) errNotFound() error {
+	return fail(executor.ErrRuntimeUnavailable, "%s was not found on this computer: %s is not on the login shell's PATH. Install it on this computer and log in first.", ad.name(), ad.f.binary)
+}
+
+// notReady says why the CLI cannot run now: not found, too old (a runtime of the registry), or its last model list or
+// turn found it logged out.
+func (ad acpDriver) notReady(ctx context.Context) error {
+	bin, err := ad.e.acpBinary(ctx, ad.f)
+	if err != nil {
+		return ad.errNotFound()
+	}
+	if ad.f.command == nil {
+		if _, err := ad.acpVersion(ctx, bin); err != nil {
+			return err
+		}
+	}
+	if ad.e.ACPLoginState(ad.f.runtime) == acpcli.LoggedOut {
+		return fail(executor.ErrRuntimeLoginRequired, "%s", ad.loginMessage())
+	}
+	return nil
+}
+
 // start finds the CLI, checks its version and starts the agent in the Agent's workspace.
 func (ad acpDriver) start(ctx context.Context, spec startSpec) (started, error) {
 	e, snap, d := ad.e, spec.snap, spec.d
 	bin, err := e.acpBinary(ctx, ad.f)
 	if err != nil {
-		return started{}, fail(executor.ErrRuntimeUnavailable, "%s was not found on this computer: %s is not on the login shell's PATH. Install it on this computer and log in first.", ad.name(), ad.f.binary)
+		return started{}, ad.errNotFound()
 	}
 	if home, err := e.o.RealHome(); err != nil || !filepath.IsAbs(home) {
 		return started{}, fail(executor.ErrInternal, "Could not read the server user's home directory (%s needs this computer's login).", ad.name())

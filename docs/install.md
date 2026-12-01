@@ -4,8 +4,8 @@ You are an AI coding agent (Claude Code, Codex, Cursor, …) asked to install Lo
 Follow these steps in order. Work in the person's terminal, show each command before you run it, and stop to ask the
 person whenever a step below says **ask**.
 
-Loop Now is a local multi-agent workspace: one server on this computer runs Agents (on its bundled Pi or on CLIs the
-person already uses, such as Claude Code or Codex) and serves a web console. Repository:
+Loop Now is a local multi-agent workspace: one server on this computer runs Agents (on CLIs the person already uses,
+such as Claude Code, Codex or Pi) and serves a web console. Repository:
 https://github.com/AI-for-anyone/loop-now. Releases: https://github.com/AI-for-anyone/loop-now/releases/latest.
 
 ## Rules
@@ -117,16 +117,18 @@ Note the version (`tag_name`, for example `v0.3.7`; the files use it without the
    curl -fsS http://127.0.0.1:8780/api/v1/health
    ```
 
-   Then open http://127.0.0.1:8780/ in the browser. The bundle carries its own Node and Pi; nothing else is needed.
+   Then open http://127.0.0.1:8780/ in the browser. The bundle carries its own Node; the agent CLIs are installed
+   separately (below).
 
 ## 3. After it runs
 
 Tell the person these next steps; do them only if asked:
 
-- **Agents on CLIs they already use.** Loop Now can run an Agent on Claude Code, Codex, Antigravity or Grok installed on this
-  computer, with the person's own login. **Global settings › Agent runtimes** shows which ones it found. A CLI must be
-  installed and signed in by the person in their own terminal first.
-- **Agents on the bundled Pi** need a model account: add one in the project (API key or supported sign-in).
+- **Agents on CLIs they already use.** Loop Now runs an Agent on Claude Code, Codex, Pi, Antigravity or Grok installed on
+  this computer, with the person's own login and configuration. **Global settings › Agent runtimes** shows which ones it
+  found and how to install the others. A CLI must be installed and signed in by the person in their own terminal first
+  (Pi: `curl -fsSL https://pi.dev/install.sh | sh`, then `pi auth login <provider>`, or `/login` inside `pi`; its models
+  are the ones Pi lists for its logins).
 - **First Agent:** create a project, add an Agent, pick who runs it (Pi or a CLI), give it a folder, and send a message.
 - **Phone access (optional):** **Settings › Remote access** — sign in to a Loop Now account, turn on access,
   and scan the pairing QR code with the phone.

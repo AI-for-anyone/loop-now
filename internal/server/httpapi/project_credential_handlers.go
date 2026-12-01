@@ -3,15 +3,12 @@ package httpapi
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"github.com/google/uuid"
 	"io"
 	"loop-now/internal/server/apperr"
 	cm "loop-now/internal/server/credentialmodel"
-	"loop-now/internal/server/modelauth"
 	"net/http"
 	"strconv"
-	"strings"
 )
 
 func (s *Server) projectCredentialReady(w http.ResponseWriter, r *http.Request) bool {
@@ -38,6 +35,14 @@ func (s *Server) readProjectCredentialJSON(w http.ResponseWriter, r *http.Reques
 	}
 	return nil
 }
+func projectOperationIDs(r *http.Request) (uuid.UUID, uuid.UUID, error) {
+	project, e := pathUUID(r, "projectId")
+	if e != nil {
+		return uuid.Nil, uuid.Nil, e
+	}
+	id, e := pathUUID(r, "operationId")
+	return project, id, e
+}
 func projectAccountIDs(r *http.Request) (uuid.UUID, uuid.UUID, error) {
 	project, e := pathUUID(r, "projectId")
 	if e != nil {
@@ -49,27 +54,24 @@ func projectAccountIDs(r *http.Request) (uuid.UUID, uuid.UUID, error) {
 func credentialQuery(r *http.Request, impact bool) (string, string, error) {
 	q := r.URL.Query()
 	for key, values := range q {
-		if key != "purpose" && key != "provider" && key != "cli" && !(impact && key == "accountId") {
-			return "", "", apperr.Invalid("query", "Unsupported query parameter. Use purpose, provider or cli, and accountId where this endpoint supports it.")
+		if key != "purpose" && key != "cli" && !(impact && key == "accountId") {
+			return "", "", apperr.Invalid("query", "Unsupported query parameter. Use purpose and cli, and accountId where this endpoint supports it.")
 		}
 		if len(values) != 1 || values[0] == "" {
 			return "", "", apperr.Invalid("query", "Each query parameter must appear once, with a non-empty value.")
 		}
 	}
-	purpose, provider, cli := q.Get("purpose"), q.Get("provider"), q.Get("cli")
+	purpose, cli := q.Get("purpose"), q.Get("cli")
 	if purpose == "" {
-		if impact || provider != "" || cli != "" {
-			return "", "", apperr.Invalid("purpose", "Required here. Must be model or cli.")
+		if impact || cli != "" {
+			return "", "", apperr.Invalid("purpose", "Required here. Must be cli.")
 		}
 		return "", "", nil
 	}
-	if purpose == "model" && cli == "" && (!impact || provider != "") {
-		return purpose, provider, nil
-	}
-	if purpose == "cli" && provider == "" && (!impact || cli != "") {
+	if purpose == "cli" && (!impact || cli != "") {
 		return purpose, cli, nil
 	}
-	return "", "", apperr.Invalid("purpose", "Does not match the filter. Use purpose=model with provider, or purpose=cli with cli.")
+	return "", "", apperr.Invalid("purpose", "Does not match the filter. Use purpose=cli with cli (the platform keeps no model accounts).")
 }
 func (s *Server) listProjectCredentialAccounts(w http.ResponseWriter, r *http.Request) {
 	id, e := pathUUID(r, "projectId")
@@ -103,7 +105,7 @@ func (s *Server) createProjectCredentialAccount(w http.ResponseWriter, r *http.R
 		s.fail(w, r, e)
 		return
 	}
-	defer func() { in.Credential.Key = ""; clear(in.Credential.Fields) }()
+	defer clear(in.Credential.Fields)
 	if !s.projectCredentialReady(w, r) {
 		return
 	}
@@ -162,7 +164,7 @@ func (s *Server) replaceProjectCredentialAccount(w http.ResponseWriter, r *http.
 		s.fail(w, r, e)
 		return
 	}
-	defer func() { in.Credential.Key = ""; clear(in.Credential.Fields) }()
+	defer clear(in.Credential.Fields)
 	if !s.projectCredentialReady(w, r) {
 		return
 	}
@@ -260,109 +262,6 @@ func (s *Server) putAgentCredentialSelection(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	out, e := s.ProjectCredentials.Select(r.Context(), id, in)
-	if e != nil {
-		s.fail(w, r, e)
-		return
-	}
-	writeJSON(w, 200, out)
-}
-func (s *Server) listProjectModelAuthOperations(w http.ResponseWriter, r *http.Request) {
-	project, e := pathUUID(r, "projectId")
-	if e != nil {
-		s.fail(w, r, e)
-		return
-	}
-	// provider is optional; without it all logins in progress are listed (Codex and plugin providers), each with provider.
-	provider := r.URL.Query().Get("provider")
-	var account *uuid.UUID
-	if raw := r.URL.Query().Get("accountId"); raw != "" {
-		id, e := uuid.Parse(raw)
-		if e != nil || id == uuid.Nil {
-			s.fail(w, r, apperr.Invalid("accountId", "Must be a valid non-zero UUID."))
-			return
-		}
-		account = &id
-	}
-	if !s.projectCredentialReady(w, r) {
-		return
-	}
-	out, e := s.ProjectCredentials.ListLogins(r.Context(), project, provider, account)
-	if e != nil {
-		s.fail(w, r, e)
-		return
-	}
-	writeJSON(w, 200, out)
-}
-func (s *Server) startProjectModelAuthLogin(w http.ResponseWriter, r *http.Request) {
-	project, e := pathUUID(r, "projectId")
-	if e != nil {
-		s.fail(w, r, e)
-		return
-	}
-	var in cm.LoginStart
-	if e = s.readProjectCredentialJSON(w, r, &in); e != nil {
-		s.fail(w, r, e)
-		return
-	}
-	if !s.projectCredentialReady(w, r) {
-		return
-	}
-	out, e := s.ProjectCredentials.Start(r.Context(), project, in)
-	if e != nil {
-		if errors.Is(e, modelauth.ErrHelperUnavailable) {
-			e = &apperr.Error{Status: 503, Code: apperr.CodeInternal, Message: "The login helper is not available right now. Try again later."}
-		}
-		s.fail(w, r, e)
-		return
-	}
-	writeJSON(w, 202, out)
-}
-
-func projectOperationIDs(r *http.Request) (uuid.UUID, uuid.UUID, error) {
-	project, e := pathUUID(r, "projectId")
-	if e != nil {
-		return uuid.Nil, uuid.Nil, e
-	}
-	id, e := pathUUID(r, "operationId")
-	return project, id, e
-}
-func (s *Server) getProjectModelAuthLogin(w http.ResponseWriter, r *http.Request) {
-	project, id, e := projectOperationIDs(r)
-	if e != nil {
-		s.fail(w, r, e)
-		return
-	}
-	if !s.projectCredentialReady(w, r) {
-		return
-	}
-	out, e := s.ProjectCredentials.GetLogin(r.Context(), project, id)
-	if e != nil {
-		s.fail(w, r, e)
-		return
-	}
-	writeJSON(w, 200, out)
-}
-func (s *Server) cancelProjectModelAuthLogin(w http.ResponseWriter, r *http.Request) {
-	project, id, e := projectOperationIDs(r)
-	if e != nil {
-		s.fail(w, r, e)
-		return
-	}
-	body, e := readBody(w, r, 1024)
-	if e != nil {
-		s.fail(w, r, e)
-		return
-	}
-	if strings.TrimSpace(string(body)) != "" {
-		clear(body)
-		s.fail(w, r, apperr.Invalid("body", "Cancelling a login does not take a request body."))
-		return
-	}
-	clear(body)
-	if !s.projectCredentialReady(w, r) {
-		return
-	}
-	out, e := s.ProjectCredentials.CancelLogin(r.Context(), project, id)
 	if e != nil {
 		s.fail(w, r, e)
 		return

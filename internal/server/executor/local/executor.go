@@ -23,7 +23,6 @@ import (
 	"loop-now/internal/server/clitemplate"
 	"loop-now/internal/server/executor"
 	"loop-now/internal/server/executor/local/runturn"
-	"loop-now/internal/server/modelauth"
 	"loop-now/internal/server/modelcatalog"
 	"loop-now/internal/server/pluginhost"
 	"loop-now/internal/server/store"
@@ -53,29 +52,23 @@ type Options struct {
 	LarkFactory               func(context.Context, LarkRuntimeRequest) (LarkRuntime, error)
 	GoogleResolver            cliauth.GrantResolver
 	GoogleRuntimeEntry        string
-	AuthResolver              modelauth.RuntimeResolver
-	AuthExtension             string
 	CodexServiceTierExtension string
-	LegacyAuthExtension       string
-	PiPackageRoot             string
-	PiAIDir                   string // pi-ai directory resolved by the preflight check (inside pi-coding-agent or next to it)
-	AuthIPCTimeout            time.Duration
 	WorkRoot                  string
-	PiBin                     string
-	NodeBin                   string // used to run PiBin when it is a .js file (packaged layout); empty means find node on PATH
-	GitBin                    string
-	ExecBasePath              string
-	Passthrough               []string
-	Getenv                    func(string) string
-	Username                  string
-	MaxProcesses              int
-	IdleTimeout               time.Duration
-	StartTimeout              time.Duration
-	StopGrace                 time.Duration
-	AbortTimeout              time.Duration
-	CloneTimeout              time.Duration
-	InstanceID                uuid.UUID
-	Hostname                  string
+	// PiBin is the pi executable (tests); empty means look it up on the PATH of the user's login shell (UserPath).
+	PiBin        string
+	GitBin       string
+	ExecBasePath string
+	Passthrough  []string
+	Getenv       func(string) string
+	Username     string
+	MaxProcesses int
+	IdleTimeout  time.Duration
+	StartTimeout time.Duration
+	StopGrace    time.Duration
+	AbortTimeout time.Duration
+	CloneTimeout time.Duration
+	InstanceID   uuid.UUID
+	Hostname     string
 	// StderrTailBytes is how much of the end of Pi's stderr goes into error messages and run records; 0 means 1000.
 	StderrTailBytes int
 	// SessionCheckInterval is how often, while a turn runs, the executor asks whether the runtime has saved the session
@@ -129,8 +122,9 @@ type TokenIssuer interface {
 
 // Executor is the local executor.
 type Executor struct {
-	sessionCache sync.Map // session file path -> sessionMeta (for the /resume list)
-	acpLogins    sync.Map // ACP runtime id -> its last login conclusion (acpcli.LoggedIn, LoggedOut or Unknown)
+	sessionCache sync.Map     // session file path -> sessionMeta (for the /resume list)
+	acpLogins    sync.Map     // ACP runtime id -> its last login conclusion (acpcli.LoggedIn, LoggedOut or Unknown)
+	piLogin      atomic.Value // Pi's last login conclusion (acpcli.LoggedIn or LoggedOut), a string
 	o            Options
 	src          Source
 	tmpl         *clitemplate.Catalog
@@ -156,24 +150,22 @@ type Executor struct {
 }
 
 type proc struct {
-	recoveryIdentity    *RuntimeProcessIdentity // immutable kernel identity captured at launch
-	larkRuntime         *larkResource
-	larkBinding         *clicredential.LarkBinding
-	googleBridge        *cliauth.Broker
-	authBridge          *modelauth.RuntimeBridge
-	log                 *slog.Logger
-	agentID             uuid.UUID
-	rt                  runtimeProcess // runtime process; the driver knows its concrete type, everything else uses only this
-	drv                 driver
-	runtimeIdentity     string      // runtime name plus its own fingerprint; a change means restart
-	sessionStale        atomic.Bool // runtime switched: do not record its session file back any more
-	sessionUntracked    atomic.Bool // runtime's session record not found: not a save failure; next start opens a new session
-	restartVersion      int64       // the config's restart version at start (see agentconfig.Snapshot.RestartVersion)
-	promptIdentity      string
-	localIdentity       string // fingerprint of local mode (directory and PATH switches); a change means restart with the new config
-	credentialIdentity  string
-	modelConfigIdentity string
-	provider            string // the model provider: a change of it restarts the process
+	recoveryIdentity   *RuntimeProcessIdentity // immutable kernel identity captured at launch
+	larkRuntime        *larkResource
+	larkBinding        *clicredential.LarkBinding
+	googleBridge       *cliauth.Broker
+	log                *slog.Logger
+	agentID            uuid.UUID
+	rt                 runtimeProcess // runtime process; the driver knows its concrete type, everything else uses only this
+	drv                driver
+	runtimeIdentity    string      // runtime name plus its own fingerprint; a change means restart
+	sessionStale       atomic.Bool // runtime switched: do not record its session file back any more
+	sessionUntracked   atomic.Bool // runtime's session record not found: not a save failure; next start opens a new session
+	restartVersion     int64       // the config's restart version at start (see agentconfig.Snapshot.RestartVersion)
+	promptIdentity     string
+	localIdentity      string // fingerprint of local mode (directory and PATH switches); a change means restart with the new config
+	credentialIdentity string
+	provider           string // the model provider: a change of it restarts the process
 	// choice is the model, thinking level and service tier its turns run on; it changes when the process switches to
 	// another in place (see modelSwitcher). Read from any goroutine.
 	choice      atomic.Pointer[modelChoice]
@@ -355,10 +347,10 @@ func (e *Executor) Execute(ctx context.Context, req executor.Request, sink execu
 	if errors.Is(err, agentconfig.ErrCredentialUnavailable) {
 		return failed(executor.ErrCredentialUnavailable, "Some of this Agent's credentials are unavailable or need to be entered again. Enter them again and try again.", 0), nil
 	}
-	if unavailable := (*agentconfig.ModelUnavailableError)(nil); errors.As(err, &unavailable) {
-		return failed(executor.ErrCredentialUnavailable, unavailable.Error(), 0), nil
-	}
 	if notListed := (*modelcatalog.NotListedError)(nil); errors.As(err, &notListed) {
+		if f := e.runtimeNotReady(runCtx, notListed.Provider); f != nil {
+			return failed(f.code, f.msg, 0), nil
+		}
 		return failed(executor.ErrModelNotListed, notListed.Error(), 0), nil
 	}
 	if err != nil {
@@ -589,10 +581,6 @@ func (e *Executor) acquire(ctx context.Context, r *run, snap agentconfig.Snapsho
 					e.turnFinished(p)
 					return nil, fail(executor.ErrCredentialUnavailable, "Could not rebuild the CLI credential cache.")
 				}
-				if err := p.drv.refresh(snap, p.dirs); err != nil {
-					e.turnFinished(p)
-					return nil, err
-				}
 				if how == reuseSwitch {
 					if err := e.switchModel(ctx, p, snap); err != nil {
 						// The process may be halfway between two choices: it ends, and a new one starts with the new
@@ -705,7 +693,7 @@ const (
 // worktree), and it must run on snap's model choice already or be able to switch to it in place.
 func (e *Executor) reuseOf(p *proc, snap agentconfig.Snapshot) reuse {
 	if p.cwd != workDir(snap, p.dirs) || p.runtimeIdentity != runtimeIdentity(e.driverFor(snap), snap) || p.restartVersion != snap.RestartVersion ||
-		p.provider != snap.Provider || p.credentialIdentity != snap.CredentialIdentity || p.modelConfigIdentity != snap.ModelConfigIdentity ||
+		p.provider != snap.Provider || p.credentialIdentity != snap.CredentialIdentity ||
 		p.promptIdentity != promptIdentity(snap) || p.localIdentity != snap.Local.Identity() || !sameLarkBinding(p.larkBinding, snap.LarkBinding) || !alive(p) {
 		return reuseNone
 	}
@@ -860,8 +848,8 @@ func (e *Executor) launch(ctx context.Context, snap agentconfig.Snapshot, sink e
 		return nil, err
 	}
 	client := st.rt
-	p := &proc{larkRuntime: lark, googleBridge: googleBridge, authBridge: st.authBridge, log: e.snapshotLog(snap), agentID: snap.AgentID, rt: client, drv: drv, runtimeIdentity: runtimeIdentity(drv, snap),
-		restartVersion: snap.RestartVersion, promptIdentity: promptIdentity(snap), localIdentity: snap.Local.Identity(), credentialIdentity: snap.CredentialIdentity, modelConfigIdentity: snap.ModelConfigIdentity, provider: snap.Provider,
+	p := &proc{larkRuntime: lark, googleBridge: googleBridge, log: e.snapshotLog(snap), agentID: snap.AgentID, rt: client, drv: drv, runtimeIdentity: runtimeIdentity(drv, snap),
+		restartVersion: snap.RestartVersion, promptIdentity: promptIdentity(snap), localIdentity: snap.Local.Identity(), credentialIdentity: snap.CredentialIdentity, provider: snap.Provider,
 		startedAt: begin, dirs: d, cwd: workDir(snap, d), mode: permissionMode(snap), ownConfig: localConfig(snap), chrome: chromeAccess(snap), lastUsed: time.Now(), recorded: snap.Session.SessionFile, tokenID: tokenID, stopDone: make(chan struct{}),
 		task: snap.TaskID != uuid.Nil}
 	p.choice.Store(choiceOf(snap))
@@ -1125,9 +1113,6 @@ func (e *Executor) stop(p *proc, why stopCause) {
 					p.stopErr = ErrRuntimeStopUnconfirmed
 				}
 			}()
-		}
-		if p.authBridge != nil {
-			defer p.authBridge.Close()
 		}
 		begin := time.Now() // the stop event is recorded at the time stopping began, not after the process ended
 		// The background tasks end with the process: record why first, so it is their end even if the runtime reports

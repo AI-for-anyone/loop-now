@@ -7,14 +7,13 @@ import { selectClass } from '@/lib/field'
 
 // A presentation-only input. The status explanation is supplied by the caller from the authoritative resolution result; it is not
 // re-resolved here from candidate availability.
-export function AccountSelectionField({ label, description, options, value, currentLabel, canRestore, restoreLabel = t.credentials.selectionField.restoreAutomatic, disabled, pending, dirty, embedded = false, settingsPath, onChange, onSave, onRestore }: {
+export function AccountSelectionField({ label, description, options, value, currentLabel, canRestore, disabled, pending, dirty, embedded = false, settingsPath, onChange, onSave, onRestore }: {
   label: string
   description: string
   options: { value: string; label: string }[]
   value: string
   currentLabel?: string
   canRestore: boolean
-  restoreLabel?: string
   disabled?: boolean
   pending?: boolean
   dirty?: boolean
@@ -44,7 +43,7 @@ export function AccountSelectionField({ label, description, options, value, curr
       </select>
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" size="sm" disabled={disabled || pending || !dirty || !value} onClick={onSave}>{pending ? t.credentials.selectionField.saving : t.credentials.selectionField.save}</Button>
-        {canRestore && <Button type="button" size="sm" variant="secondary" disabled={disabled || pending} onClick={onRestore}>{restoreLabel}</Button>}
+        {canRestore && <Button type="button" size="sm" variant="secondary" disabled={disabled || pending} onClick={onRestore}>{t.credentials.selectionField.restoreAutomatic}</Button>}
         <Link to={settingsPath} className="inline-flex min-h-8 items-center text-[12.5px] font-medium underline underline-offset-4">{t.credentials.selectionField.manageInSettings}</Link>
       </div>
     </div>

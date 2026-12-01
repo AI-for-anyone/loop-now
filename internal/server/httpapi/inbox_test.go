@@ -614,7 +614,7 @@ func TestExternalAccess(t *testing.T) {
 	if w := decode[apitypes.Whoami](t, e.expect(200, "GET", "/whoami", nil)); w.Kind != "console" || strOf(w.Address) != "@console" {
 		t.Fatalf("console's whoami: %+v", w)
 	}
-	ext.expect(409, "PUT", a+"/model-credential", map[string]any{"provider": "anthropic", "key": "sk-audit-secret-value"})
+	ext.expectError(409, "project_credential_required", "PUT", a+"/clis/gh/credential", map[string]any{"fields": map[string]string{"token": "sk-audit-secret-value"}})
 	_, body, hdr := ext.do("PATCH", a, map[string]any{"prompt": "changed externally", "expectedPromptVersion": 1})
 	if got := decode[apitypes.Agent](t, body); got.Prompt != "changed externally" {
 		t.Fatalf("external identity changes the Agent config: %s", body)
@@ -695,7 +695,7 @@ func TestExternalAccess(t *testing.T) {
 	for rows.Next() {
 		var line string
 		_ = rows.Scan(&line)
-		for _, secret := range []string{tok, second.Secret, "changed externally", "sk-audit-secret-value", "ANTHROPIC_API_KEY", "lne_", "lna_"} {
+		for _, secret := range []string{tok, second.Secret, "changed externally", "sk-audit-secret-value", "GH_TOKEN", "lne_", "lna_"} {
 			if strings.Contains(line, secret) {
 				t.Fatalf("the audit should contain no tokens or request bodies: %s", line)
 			}

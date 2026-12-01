@@ -124,7 +124,7 @@ func TestExternalIdentity(t *testing.T) {
 		return d
 	}
 
-	provider, model := cliKeyProvider(t, ext)
+	provider, model := piModel(t, ext)
 	ext.run("agent", "list").fails(t, "missing_argument", 2)
 	ext.stdin = "You are an assistant created externally"
 	created := write("agent", "create", "--project", "Default project", "--name", "外部助手", "--provider", provider, "--model", model, "--prompt-file", "-") // check-english: zh (non-ASCII Agent name end to end: create, address lookup, Inbox send)
@@ -142,16 +142,16 @@ func TestExternalIdentity(t *testing.T) {
 		t.Fatalf("%v", d)
 	}
 
-	// Project accounts are write-only; the only account is picked up automatically by the project Agent.
-	ext.stdin = `{"type":"api_key","key":"model-secret-value"}`
-	cred := ext.run("project", "model-account", "create", "Default project", "--provider", provider, "--name", "External assistant account", "--from-file", "-")
+	// Project CLI accounts are write-only: the secret never comes back in the output or the Agent details.
+	ext.stdin = `{"type":"cli","fields":{"token":"cli-secret-value"}}`
+	cred := ext.run("project", "cli-account", "create", "Default project", "--cli", "gh", "--name", "External assistant account", "--from-file", "-")
 	ext.stdin = ""
-	if cred.Code != 0 || strings.Contains(cred.Stdout, "model-secret-value") {
+	if cred.Code != 0 || strings.Contains(cred.Stdout, "cli-secret-value") {
 		t.Fatalf("%s", cred.Stdout)
 	}
 	writes = append(writes, cred.Meta.RequestID)
 	detail := ext.run("agent", "get", agentID)
-	if detail.Code != 0 || strings.Contains(detail.Stdout, "model-secret-value") || !strings.Contains(detail.Stdout, provider) {
+	if detail.Code != 0 || strings.Contains(detail.Stdout, "cli-secret-value") || !strings.Contains(detail.Stdout, provider) {
 		t.Fatalf("Agent details should contain only credential metadata: %s", detail.Stdout)
 	}
 
@@ -220,7 +220,7 @@ func TestExternalIdentity(t *testing.T) {
 		}
 	}
 	var leaked int
-	s.a.Store.Pool.QueryRow(context.Background(), `SELECT count(*) FROM audit_log WHERE audit_log LIKE '%' || $1 || '%' OR audit_log LIKE '%model-secret-value%'`,
+	s.a.Store.Pool.QueryRow(context.Background(), `SELECT count(*) FROM audit_log WHERE audit_log LIKE '%' || $1 || '%' OR audit_log LIKE '%cli-secret-value%'`,
 		secret[strings.LastIndex(secret, "_")+1:]).Scan(&leaked)
 	if leaked != 0 {
 		t.Errorf("audit records contain a token or credential")

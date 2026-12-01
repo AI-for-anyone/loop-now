@@ -115,23 +115,15 @@ func (h Health) Redacted() RedactedHealth {
 
 // ModelProviderList mirrors the ModelProviderList schema.
 type ModelProviderList struct {
-	PiVersion          string          `json:"piVersion"`
-	CatalogGeneratedAt *time.Time      `json:"catalogGeneratedAt"`
-	Providers          []ModelProvider `json:"providers"`
+	Providers []ModelProvider `json:"providers"`
 }
 
 // ModelProvider mirrors the ModelProvider schema.
 type ModelProvider struct {
-	ID            string   `json:"id"`
-	Name          *string  `json:"name"`
-	Source        string   `json:"source"`
-	Runtime       string   `json:"runtime"`
-	APIKeyEnvVars []string `json:"apiKeyEnvVars"`
-	AuthMethods   []string `json:"authMethods"`
-	ModelCount    int      `json:"modelCount"`
-	// Usable says whether the Agent, project or new platform Agent named in the query can run the provider without
-	// entering an account first; null when the query names none.
-	Usable *bool `json:"usable"`
+	ID         string  `json:"id"`
+	Name       *string `json:"name"`
+	Runtime    string  `json:"runtime"`
+	ModelCount int     `json:"modelCount"`
 	// Models is set only with include=models.
 	Models []Model `json:"models,omitempty"`
 }
@@ -216,33 +208,29 @@ type Agent struct {
 	ConfigVersion int64      `json:"configVersion"`
 	Busy          bool       `json:"busy"`
 	// BackgroundTaskCount is how many background tasks run on the Agent's runtime process.
-	BackgroundTaskCount int             `json:"backgroundTaskCount"`
-	Session             SessionInfo     `json:"session"`
-	Clis                []AgentCli      `json:"clis"`
-	ModelCredential     *CredentialMeta `json:"modelCredential"`
-	WorkingDirectory    *string         `json:"workingDirectory"`
-	UseLocalConfig      bool            `json:"useLocalConfig"`
-	ChromeAccess        bool            `json:"chromeAccess"`
-	PermissionMode      string          `json:"permissionMode"`
-	ImportedFrom        *ImportedFrom   `json:"importedFrom"`
-	CreatedAt           time.Time       `json:"createdAt"`
-	UpdatedAt           time.Time       `json:"updatedAt"`
+	BackgroundTaskCount int           `json:"backgroundTaskCount"`
+	Session             SessionInfo   `json:"session"`
+	Clis                []AgentCli    `json:"clis"`
+	WorkingDirectory    *string       `json:"workingDirectory"`
+	UseLocalConfig      bool          `json:"useLocalConfig"`
+	ChromeAccess        bool          `json:"chromeAccess"`
+	PermissionMode      string        `json:"permissionMode"`
+	ImportedFrom        *ImportedFrom `json:"importedFrom"`
+	CreatedAt           time.Time     `json:"createdAt"`
+	UpdatedAt           time.Time     `json:"updatedAt"`
 }
 
 // CredentialMeta mirrors the CredentialMeta schema.
 type CredentialMeta struct {
-	ProjectID    *uuid.UUID            `json:"projectId,omitempty"`
-	AccountID    *uuid.UUID            `json:"accountId,omitempty"`
-	Provider     *string               `json:"provider,omitempty"`
-	AuthMethod   *string               `json:"authMethod,omitempty"`
-	VersionID    *uuid.UUID            `json:"versionId,omitempty"`
-	AccountLabel *string               `json:"accountLabel,omitempty"`
-	Status       string                `json:"status"`
-	UpdatedAt    string                `json:"updatedAt"`
-	FieldNames   []string              `json:"fieldNames"`
-	EnvNames     []string              `json:"envNames"`
-	FilePaths    []string              `json:"filePaths"`
-	Warnings     []clitemplate.Warning `json:"warnings"`
+	ProjectID  *uuid.UUID            `json:"projectId,omitempty"`
+	AccountID  *uuid.UUID            `json:"accountId,omitempty"`
+	VersionID  *uuid.UUID            `json:"versionId,omitempty"`
+	Status     string                `json:"status"`
+	UpdatedAt  string                `json:"updatedAt"`
+	FieldNames []string              `json:"fieldNames"`
+	EnvNames   []string              `json:"envNames"`
+	FilePaths  []string              `json:"filePaths"`
+	Warnings   []clitemplate.Warning `json:"warnings"`
 }
 
 // AgentCli mirrors the AgentCli schema.
@@ -340,7 +328,7 @@ func FromAgentDetail(d agentconfig.AgentDetail) Agent {
 	out := Agent{ID: d.Agent.ID, Scope: ScopeOf(d.Agent.ProjectID), ProjectID: d.Agent.ProjectID, IsManager: d.Agent.IsManager, Name: d.Agent.Name, Address: AgentAddress(d.Agent), Model: ModelRef{d.Agent.ModelProvider, d.Agent.ModelID}, Runtime: agentruntime.ForProvider(d.Agent.ModelProvider).ID,
 		Prompt: d.Agent.Prompt, PromptVersion: d.Agent.PromptVersion, ConfigVersion: d.Agent.ConfigVersion, Busy: d.Busy, BackgroundTaskCount: d.BackgroundTasks, ThinkingLevel: d.Agent.ThinkingLevel, ServiceTier: d.Agent.ServiceTier,
 		Session: SessionInfo{State: d.Session.State, Epoch: d.Session.Epoch}, Clis: []AgentCli{},
-		ModelCredential: FromCredential(d.ModelCredential), CreatedAt: d.Agent.CreatedAt, UpdatedAt: d.Agent.UpdatedAt,
+		CreatedAt: d.Agent.CreatedAt, UpdatedAt: d.Agent.UpdatedAt,
 		WorkingDirectory: d.Agent.WorkingDirectory, UseLocalConfig: d.Agent.UseLocalConfig, PermissionMode: d.Agent.PermissionMode,
 		ChromeAccess: d.Agent.ChromeAccess}
 	if f := d.Agent.ImportedFrom; f != nil {
@@ -362,7 +350,7 @@ func FromCredential(v *agentconfig.CredentialView) *CredentialMeta {
 	if v == nil {
 		return nil
 	}
-	return &CredentialMeta{ProjectID: v.ProjectID, AccountID: v.AccountID, Provider: v.Provider, AuthMethod: v.AuthMethod, VersionID: v.VersionID, AccountLabel: v.AccountLabel, Status: v.Status, UpdatedAt: v.UpdatedAt, FieldNames: v.FieldNames, EnvNames: v.EnvNames, FilePaths: v.FilePaths, Warnings: v.Warnings}
+	return &CredentialMeta{ProjectID: v.ProjectID, AccountID: v.AccountID, VersionID: v.VersionID, Status: v.Status, UpdatedAt: v.UpdatedAt, FieldNames: v.FieldNames, EnvNames: v.EnvNames, FilePaths: v.FilePaths, Warnings: v.Warnings}
 }
 
 func skillFiles(files []store.SkillFile) []SkillFile {

@@ -22,7 +22,7 @@ func TestGoogleSACLIWithApp(t *testing.T) {
 	_, _, token := s.issueToken("", "google-sa-cli", nil)
 	ext := newLoopctl(t, map[string]string{"LOOPCTL_URL": s.ext, "LOOPCTL_TOKEN": token, "LOOPCTL_CA_FILE": w.caFile})
 	project := s.defaultProject()
-	provider, model := cliKeyProvider(t, ext)
+	provider, model := piModel(t, ext)
 	agent := ext.run("agent", "create", "--project", project, "--name", "SA CLI", "--provider", provider, "--model", model).ok(t)["id"].(string)
 	version := func() string { return fmt.Sprintf("%.0f", ext.run("agent", "get", agent).ok(t)["configVersion"]) }
 	selection := func() map[string]any {
@@ -71,8 +71,8 @@ func TestGoogleSACLIWithApp(t *testing.T) {
 	if len(accounts) != 2 {
 		t.Fatal("gcloud account filter lost accounts")
 	}
-	if len(ext.run("project", "model-account", "list", project, "--provider", provider).ok(t)["accounts"].([]any)) != 0 {
-		t.Fatal("CLI accounts leaked into model purpose")
+	if len(ext.run("project", "cli-account", "list", project, "--cli", "gh").ok(t)["accounts"].([]any)) != 0 {
+		t.Fatal("gcloud accounts leaked into another CLI")
 	}
 	ext.run("agent", "credential-selection", "set", agent, "--cli", "gcloud", "--account-id", idA, "--expected-config-version", version()).fails(t, "validation_failed", 9)
 	ext.run("agent", "cli", "add", agent, "gcloud").ok(t)

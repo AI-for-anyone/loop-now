@@ -8,7 +8,6 @@ import (
 
 	"github.com/google/uuid"
 	"loop-now/internal/server/apperr"
-	"loop-now/internal/server/modelcredential"
 	"loop-now/internal/server/prompts"
 	"loop-now/internal/server/taskruntime"
 
@@ -16,12 +15,10 @@ import (
 )
 
 type TaskCapture struct {
-	ModelAuthManaged bool
-	ModelAuth        *modelcredential.Binding
-	Agent            Agent
-	Configuration    taskruntime.Configuration
-	CredentialRows   []CredentialRow
-	Sources          []TaskFrozenSource
+	Agent          Agent
+	Configuration  taskruntime.Configuration
+	CredentialRows []CredentialRow
+	Sources        []TaskFrozenSource
 }
 
 // CaptureTaskAgent locks the Agent in the caller's create transaction; config changes lock the Agent as well, so this
@@ -71,9 +68,8 @@ func (s *Store) CaptureTaskAgent(ctx context.Context, tx *db.Tx, agentID, runtim
 	if err != nil {
 		return out, err
 	}
-	out.ModelAuthManaged = true
 	var resolved []cm.Selection
-	out.ModelAuth, out.CredentialRows, resolved, err = captureProjectCredentialsTx(ctx, tx, out.Agent, out.Configuration.CLIs)
+	out.CredentialRows, resolved, err = captureProjectCredentialsTx(ctx, tx, out.Agent, out.Configuration.CLIs)
 	if err != nil {
 		return out, err
 	}

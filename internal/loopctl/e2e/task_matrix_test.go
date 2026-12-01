@@ -10,9 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"loop-now/internal/server/taskmodel"
 	"loop-now/internal/server/workflow"
+
+	"github.com/google/uuid"
 )
 
 func taskTextRequest(agent, description string) taskmodel.CreateInput {

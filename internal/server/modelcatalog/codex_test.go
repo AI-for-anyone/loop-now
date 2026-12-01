@@ -10,9 +10,9 @@ import (
 // The codex-cli provider has no models until the local Codex was asked; then it has the models Codex lists, without
 // hidden ones, with the reasoning efforts the platform knows as thinking levels.
 func TestCodexModels(t *testing.T) {
-	r := NewRegistry(New("1.4.0", nil, nil))
+	r := NewRegistry(New(nil))
 	p, ok := r.Provider(agentruntime.CodexProvider)
-	if !ok || len(p.Models) != 0 || p.Source != SourceLocalCLI || p.Name != "Codex" || len(p.AuthMethods) != 0 {
+	if !ok || len(p.Models) != 0 || p.Name != "Codex" {
 		t.Fatalf("before Codex was asked: %+v", p)
 	}
 	r.SetLocalProviders(agentruntime.Codex, []Provider{CodexProvider([]CodexModel{
@@ -38,8 +38,8 @@ func TestCodexModels(t *testing.T) {
 	if level, err := r.ResolveThinking(agentruntime.CodexProvider, "gpt-test", nil); err != nil || level != "medium" {
 		t.Fatalf("default level: %q %v", level, err)
 	}
-	r.Replace(New("1.4.0", nil, nil))
+	r.RuntimesChanged()
 	if p, _ := r.Provider(agentruntime.CodexProvider); len(p.Models) != 2 {
-		t.Fatal("replacing the Pi catalog keeps the models Codex listed")
+		t.Fatal("a change of runtimes keeps the models Codex listed")
 	}
 }

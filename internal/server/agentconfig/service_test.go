@@ -53,8 +53,8 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	rel := &fakeReleaser{}
-	models := modelcatalog.New("1.1.0", nil, []modelcatalog.Provider{
-		{ID: "anthropic", AuthMethods: []string{"api_key"}, APIKeyEnvVars: []string{"ANTHROPIC_API_KEY"}, Models: []modelcatalog.Model{{ID: "claude-x", Name: "Claude X"}, {ID: "claude-y", Name: "Claude Y"}}},
+	models := modelcatalog.New([]modelcatalog.Provider{
+		{ID: "anthropic", Models: []modelcatalog.Model{{ID: "claude-x", Name: "Claude X"}, {ID: "claude-y", Name: "Claude Y"}}},
 	})
 	svc := &agentconfig.Service{
 		Store: st, Models: models, Templates: tmpls, Releaser: rel, OrgID: dc.Organization.ID,
@@ -304,24 +304,6 @@ func TestCLIsAndCredentials(t *testing.T) {
 	if err != nil || cred.Status != "set" || cred.EnvNames[0] != "GH_TOKEN" {
 		t.Fatalf("entering the gh credential failed: %+v %v", cred, err)
 	}
-	if _, err := e.svc.PutModelCredential(ctx, a.ID, map[string]string{"ANTHROPIC_API_KEY": "sk-ant-secret"}); err != nil {
-		t.Fatal(err)
-	}
-	_, err = e.svc.PutModelCredential(ctx, a.ID, map[string]string{"1BAD": "x"})
-	wantCode(t, err, apperr.CodeValidationFailed)
-	// Variables read by CLI templates cannot be used as model account credentials, and the field-level error points to
-	// env.<variable name>; generic variables such as proxies are allowed as usual.
-	for _, name := range []string{"GITHUB_TOKEN", "GH_HOST", "LARKSUITE_CLI_APP_SECRET", "LARK_CHANNEL"} {
-		_, err = e.svc.PutModelCredential(ctx, b.ID, map[string]string{"ANTHROPIC_API_KEY": "k", name: "x"})
-		ae, _ := apperr.As(err)
-		if ae == nil || ae.Code != apperr.CodeValidationFailed || len(ae.Fields) != 1 || ae.Fields[0].Field != "env."+name {
-			t.Errorf("%s should be rejected as env.%s: %+v", name, name, ae)
-		}
-	}
-	if _, err := e.svc.PutModelCredential(ctx, b.ID, map[string]string{"ANTHROPIC_API_KEY": "k", "HTTPS_PROXY": "http://127.0.0.1:7890"}); err != nil {
-		t.Fatalf("proxy variables should be allowed: %v", err)
-	}
-
 	// The credential is stored as plaintext in the secret column.
 	var stored bool
 	_ = e.st.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agent_credentials WHERE agent_id = $1 AND cli_name = 'gh' AND instr(secret, CAST('ghp_example' AS BLOB)) > 0)`, a.ID).Scan(&stored)
@@ -331,7 +313,7 @@ func TestCLIsAndCredentials(t *testing.T) {
 
 	// The detail returns only metadata.
 	d, err := e.svc.GetAgentDetail(ctx, a.ID)
-	if err != nil || len(d.CLIs) != 2 || d.ModelCredential == nil || d.ModelCredential.EnvNames[0] != "ANTHROPIC_API_KEY" {
+	if err != nil || len(d.CLIs) != 2 || d.CLIs[0].Credential == nil || d.CLIs[0].Credential.EnvNames[0] != "GH_TOKEN" {
 		t.Fatalf("unexpected detail: %+v %v", d, err)
 	}
 	// Removing a CLI also deletes its credential.
@@ -339,7 +321,7 @@ func TestCLIsAndCredentials(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows, _ := e.st.ListCredentials(ctx, a.ID)
-	if len(rows) != 1 || rows[0].Purpose != store.PurposeModel {
+	if len(rows) != 0 {
 		t.Fatalf("removing a CLI should delete its credential: %+v", rows)
 	}
 }

@@ -24,11 +24,9 @@ function setup(init: Parameters<typeof textGenerationBackend>[0] = {}) {
     http.get(apiUrl('/runtimes'), () => HttpResponse.json(runtimeList())),
     http.get(apiUrl('/model-providers'), () =>
       HttpResponse.json({
-        piVersion: '1.4.0',
-        catalogGeneratedAt: null,
         providers: [
-          { id: 'anthropic', name: null, source: 'builtin', runtime: 'pi', usable: null, apiKeyEnvVars: [], modelCount: 1, authMethods: ['api_key'] },
-          { id: 'claude-code', name: null, source: 'local_cli', runtime: 'claude-code', usable: null, apiKeyEnvVars: [], modelCount: 2, authMethods: [] },
+          { id: 'anthropic', name: null, runtime: 'pi', modelCount: 1 },
+          { id: 'claude-code', name: null, runtime: 'claude-code', modelCount: 2 },
         ],
       }),
     ),
@@ -40,7 +38,7 @@ function setup(init: Parameters<typeof textGenerationBackend>[0] = {}) {
 const panel = () => screen.getByRole('tabpanel')
 
 describe('Who writes with AI, in global settings', () => {
-  it('Automatic comes first and is in use, naming who writes now; only CLIs with their own login are offered, not the bundled Pi', async () => {
+  it('Automatic comes first and is in use, naming who writes now; the CLIs that write are offered, not Pi', async () => {
     setup()
     expect(await screen.findByText('When you click "Write with AI" beside a prompt, the CLI chosen here writes it with its own login on this computer. No Agent is created.')).toBeInTheDocument()
     const automatic = await runnerTab(document.body, 'Automatic')

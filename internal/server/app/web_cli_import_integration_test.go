@@ -103,7 +103,7 @@ func TestWebCLIImportIntegration(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	a, e := app.Build(context.Background(), &w.cfg, config.NewLogger(io.Discard, "json", 0), app.Options{Listener: ln, HomeDirs: []string{"/nonexistent-home"}, CLIImportReaderFactory: factory})
+	a, e := app.Build(context.Background(), &w.cfg, config.NewLogger(io.Discard, "json", 0), app.Options{PiBin: w.piBin, Listener: ln, HomeDirs: []string{"/nonexistent-home"}, CLIImportReaderFactory: factory})
 	if e != nil {
 		ln.Close()
 		t.Fatal("isolated App build failed", e)

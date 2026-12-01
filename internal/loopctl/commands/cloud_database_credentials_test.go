@@ -22,7 +22,7 @@ func TestCloudDatabaseCredentialEnvelope(t *testing.T) {
 			if name == "gcloud" {
 				fields = map[string]string{"serviceAccountJson": "{\n\"type\":\"service_account\",\"private_key\":\"synthetic-only-not-valid-key\"\n}", "defaultProject": "synthetic-gcp-target"}
 			}
-			a := projectAccount("cli")
+			a := projectAccount()
 			a["cli"] = name
 			if name == "gcloud" {
 				a["authMethod"] = "service_account"

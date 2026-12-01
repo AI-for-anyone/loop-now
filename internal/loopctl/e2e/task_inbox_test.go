@@ -5,8 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/google/uuid"
 	"loop-now/internal/server/taskmodel"
+
+	"github.com/google/uuid"
 )
 
 func TestTaskCLIInboxAddressIsolationAndEndedForward(t *testing.T) {

@@ -3,14 +3,9 @@ package e2e_test
 import (
 	"context"
 	"encoding/json"
-	"loop-now/internal/server/config"
-	"loop-now/internal/server/preflight"
 	"loop-now/internal/server/store"
-	"loop-now/internal/testutil/fakepibin"
-	"loop-now/internal/testutil/loopctlfake"
 	"net"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -19,7 +14,7 @@ import (
 )
 
 func TestPlatformProjectDirectoryWithApp(t *testing.T) {
-	w := newPlatformDirectoryWorld(t, true)
+	w := newWorld(t, true)
 	s := w.start(nil)
 	defer func() {
 		s.stop()
@@ -41,12 +36,9 @@ func TestPlatformProjectDirectoryWithApp(t *testing.T) {
 	ctx := context.Background()
 	_, _, externalToken := s.issueToken("", "directory-fixture", nil)
 	ext := newLoopctl(t, map[string]string{"LOOPCTL_URL": s.ext, "LOOPCTL_TOKEN": externalToken, "LOOPCTL_CA_FILE": w.caFile})
-	provider, model := cliKeyProvider(t, ext)
+	provider, model := piModel(t, ext)
 	platform := ext.run("agent", "create", "--platform", "--name", "Directory collaborator", "--provider", provider, "--model", model).ok(t)
 	platformID := platform["id"].(string)
-	ext.stdin = `{"provider":"` + provider + `","key":"synthetic-platform-directory","expectedConfigVersion":1}`
-	ext.run("agent", "credential", "set-model", platformID, "--from-file", "-").ok(t)
-	ext.stdin = ""
 	orgID := uuid.New()
 	if _, err := s.a.Store.Pool.Exec(ctx, `INSERT INTO organizations(id,name) VALUES($1,'Other org')`, orgID); err != nil {
 		t.Fatal(err)
@@ -62,8 +54,8 @@ func TestPlatformProjectDirectoryWithApp(t *testing.T) {
 	if _, err = s.a.Store.SetProjectManager(ctx, project.ID, manager.ID); err != nil {
 		t.Fatal(err)
 	}
-	ext.stdin = `{"type":"api_key","key":"synthetic-project-directory"}`
-	ext.run("project", "model-account", "create", project.ID.String(), "--provider", provider, "--name", "Isolated synthetic account", "--from-file", "-").ok(t)
+	ext.stdin = `{"type":"cli","fields":{"token":"synthetic-project-directory"}}`
+	ext.run("project", "cli-account", "create", project.ID.String(), "--cli", "gh", "--name", "Isolated synthetic account", "--from-file", "-").ok(t)
 	ext.stdin = ""
 	// A real fakePi process obtains its token through the production executor.
 	s.console(201, "POST", "/inbox/messages", map[string]any{"to": platformID, "text": "Start the directory check"})
@@ -147,34 +139,4 @@ func TestPlatformProjectDirectoryWithApp(t *testing.T) {
 		t.Fatal("unexpected Inbox mutation count")
 	}
 	t.Log("real process tokens; cross-org directory/Inbox/read/reply, old-address rejection, revocation passed; synthetic TEST only")
-}
-
-func newPlatformDirectoryWorld(t *testing.T, external bool) *world {
-	t.Helper()
-	real, err := preflight.Resolve(context.Background(), preflight.Options{PiBin: "pi", PiVersion: "1.4.0", NodeBin: "node",
-		WorkRoot: filepath.Join(t.TempDir(), "probe"), HomeDirs: []string{"/nonexistent-home"}})
-	if err != nil {
-		t.Skipf("no usable Pi 1.4.0 on this machine: %v", err)
-	}
-	dump := filepath.Join(t.TempDir(), "dump.json")
-	t.Setenv("FAKEPI_DUMP", dump)
-	w := &world{t: t, dump: dump, external: external, cfg: config.Config{
-		TaskMaxSteps: 100, TaskMaxEdges: 300, TaskMaxVisits: 1000, TaskMaxRequest: 1 << 20, TaskMaxArtifact: 20 << 20, TaskMaxSession: 100 << 20, TaskReconcileInterval: 100 * time.Millisecond, TaskEventPoll: 10 * time.Millisecond, TaskRecordTimeout: time.Second,
-		DataDir:    t.TempDir(),
-		ListenAddr: "127.0.0.1:0", AllowedHosts: []string{"localhost", "127.0.0.1", "::1"}, ConsoleOrigins: []string{"http://localhost:5173"},
-		WorkRoot: filepath.Join(t.TempDir(), "work"), DefaultOrgName: "Default org", DefaultProjectName: "Default project",
-		PiBin: fakepibin.Path(t), PiVersion: "1.4.0", PiMaxProcesses: 2, PiIdleTimeout: time.Minute, PiStartTimeout: 10 * time.Second,
-		PiStopGrace: 2 * time.Second, AbortTimeout: 3 * time.Second, GitCloneTimeout: 30 * time.Second, CLIInstallTimeout: time.Minute,
-		NodeBin: "node", PiAIDir: real.PiAIDir, ReconcileInterval: 500 * time.Millisecond,
-		SSEKeepalive: time.Second, EventStreamMaxLen: 1000, ShutdownTimeout: 10 * time.Second,
-		MaxUploadFile: 1 << 20, MaxSkillArchive: 1 << 20, MaxSkillEntries: 50, MaxCredential: 4096, MaxMessage: 1 << 16,
-		TextEditExtensions: []string{".md"}, TextEditMax: 1 << 16, MaxInboxMessage: 1 << 16, InboxPreviewChars: 200, InboxPageMax: 100,
-		LoopctlDistDir: loopctlfake.Dir(t), ExecEnvPassthrough: []string{"FAKEPI_DUMP"},
-	}}
-	if external {
-		cert, key, ca := selfSigned(t)
-		w.cfg.ExternalListenAddr, w.cfg.ExternalTLSCert, w.cfg.ExternalTLSKey = "127.0.0.1:0", cert, key
-		w.caFile = ca
-	}
-	return w
 }

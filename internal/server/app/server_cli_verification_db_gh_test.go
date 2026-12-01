@@ -15,7 +15,6 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
-	"github.com/google/uuid"
 	"io"
 	"loop-now/internal/server/app"
 	"loop-now/internal/server/cliverify"
@@ -36,6 +35,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 type verifyWireProof struct {
@@ -347,7 +348,7 @@ func TestCLIVerificationDatabaseGitHubActualNativeApp(t *testing.T) {
 	}
 	repo := testenv.RepoRoot()
 	w := newWorld(t)
-	w.cfg.NodeBin = "/Users/ljl/.local/node-v24.21.0/bin/node"
+	w.cfg.NodeBin = pinnedNode()
 	w.cfg.CLIInstallTimeout = 5 * time.Minute
 	w.cfg.CLIProbeTimeout = 10 * time.Second
 	w.cfg.AuthRecordTimeout = 2 * time.Second
@@ -435,7 +436,7 @@ func TestCLIVerificationDatabaseGitHubActualNativeApp(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	a, e := app.Build(context.Background(), &w.cfg, config.NewLogger(io.Discard, "json", w.cfg.LogLevel), app.Options{Listener: ln, HomeDirs: []string{"/nonexistent-home"}, CLIHTTPClient: &http.Client{Transport: files}, CLIVerificationCommand: factory})
+	a, e := app.Build(context.Background(), &w.cfg, config.NewLogger(io.Discard, "json", w.cfg.LogLevel), app.Options{PiBin: w.piBin, Listener: ln, HomeDirs: []string{"/nonexistent-home"}, CLIHTTPClient: &http.Client{Transport: files}, CLIVerificationCommand: factory})
 	if e != nil {
 		t.Fatal(e)
 	}

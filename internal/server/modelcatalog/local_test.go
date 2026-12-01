@@ -8,7 +8,7 @@ import (
 )
 
 // The providers a runtime lists in the registry are exactly the ones its local source brings, and only runtimes that
-// list providers have a source.
+// list providers have a source (Pi lists none: its providers are the ones its CLI lists).
 func TestLocalSourcesMatchRegistry(t *testing.T) {
 	for _, rt := range agentruntime.All() {
 		source := localSources[rt.ID]
@@ -21,9 +21,6 @@ func TestLocalSourcesMatchRegistry(t *testing.T) {
 		var got []string
 		for _, p := range source() {
 			got = append(got, p.ID)
-			if p.Source != SourceLocalCLI {
-				t.Errorf("%s: provider %s has source %q", rt.ID, p.ID, p.Source)
-			}
 		}
 		if !slices.Equal(got, rt.Providers) {
 			t.Fatalf("%s: the source brings %v, the registry lists %v", rt.ID, got, rt.Providers)

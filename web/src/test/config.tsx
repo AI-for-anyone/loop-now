@@ -9,20 +9,21 @@ import { emptySelections } from './project-credentials'
 import { renderRoutes } from './render'
 import { server } from './server'
 
+// Pi's providers, as the Pi on this computer lists them.
 export const providers: Schemas['ModelProviderList'] = {
-  piVersion: '1.1.0',
-  catalogGeneratedAt: null,
   providers: [
-    { id: 'anthropic', name: null, usable: null, source: 'builtin', runtime: 'pi', apiKeyEnvVars: ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_OAUTH_TOKEN', 'ANTHROPIC_API_KEY'], modelCount: 2, authMethods: ['api_key'] },
-    { id: 'openai', name: null, usable: null, source: 'builtin', runtime: 'pi', apiKeyEnvVars: ['OPENAI_API_KEY'], modelCount: 1, authMethods: ['api_key'] },
+    { id: 'anthropic', name: null, runtime: 'pi', modelCount: 2 },
+    { id: 'openai', name: null, runtime: 'pi', modelCount: 1 },
   ],
 }
 
 const model = (id: string, name: string): Schemas['Model'] => ({ id, name, reasoning: false, contextWindow: 1, maxTokens: 1, input: ['text'] })
 
-// Local Claude Code (contract ModelProvider source=local_cli): uses its own login on
-// this machine, no account; models are aliases, thinking levels low to max, no off.
-export const claudeCodeProvider: Schemas['ModelProvider'] = { id: 'claude-code', name: 'Claude Code', source: 'local_cli', runtime: 'claude-code', usable: null, apiKeyEnvVars: [], modelCount: 2, authMethods: [] }
+// Pi's ChatGPT subscription provider, which has fast service tiers (features/agent-config/service-tier.ts).
+export const codexProvider: Schemas['ModelProvider'] = { id: 'openai-codex', name: null, runtime: 'pi', modelCount: 1 }
+
+// Local Claude Code: uses its own login on this machine; models are aliases, thinking levels low to max, no off.
+export const claudeCodeProvider: Schemas['ModelProvider'] = { id: 'claude-code', name: 'Claude Code', runtime: 'claude-code', modelCount: 2 }
 const claudeCodeModel = (id: string, name: string): Schemas['Model'] => ({ ...model(id, name), reasoning: true, thinkingLevels: ['low', 'medium', 'high', 'xhigh', 'max'], defaultThinkingLevel: 'medium' })
 export const withClaudeCode: Schemas['ModelProviderList'] = { ...providers, providers: [...providers.providers, claudeCodeProvider] }
 
@@ -30,7 +31,6 @@ export const catalogHandlers = [
   http.get(apiUrl('/model-providers/claude-code/models'), () =>
     HttpResponse.json({ providerId: 'claude-code', models: [claudeCodeModel('sonnet', 'Claude Sonnet (latest)'), claudeCodeModel('opus', 'Claude Opus (latest)')] }),
   ),
-  http.get(apiUrl('/model-settings'), () => HttpResponse.json({ modelsJson: '{"providers":{}}', revision: 1 })),
   http.get(apiUrl('/model-providers'), () => HttpResponse.json(providers)),
   http.get(apiUrl('/model-providers/anthropic/models'), () =>
     HttpResponse.json({ providerId: 'anthropic', models: [model('claude-sonnet-5-5', 'Claude Sonnet 5.5'), model('claude-haiku-5-5', 'Claude Haiku 5.5')] }),
@@ -83,7 +83,6 @@ export async function renderConfig(setup: ConfigSetup = {}) {
     http.get(platformAgentsUrl, () => HttpResponse.json({ agents: agent.scope === 'platform' ? [toListItem(agent)] : [] })),
     http.get(apiUrl(`/agents/${agent.id}/credential-selections`), () => HttpResponse.json(emptySelections(agent))),
     http.get(apiUrl(`/agents/${agent.id}`), () => HttpResponse.json(agent)),
-    http.get(apiUrl(`/agents/${agent.id}/model-auth`), () => HttpResponse.json({ credential: agent.modelCredential, operation: null })),
     http.get(apiUrl(`/agents/${agent.id}/status`), () => HttpResponse.json(makeStatus(agent.id, setup.status))),
     http.get(apiUrl(`/agents/${agent.id}/skills`), () => HttpResponse.json({ skills: setup.agentSkills ?? [] })),
     http.get(apiUrl(`/agents/${agent.id}/messages`), () => HttpResponse.json(makeMessagePage([]))),

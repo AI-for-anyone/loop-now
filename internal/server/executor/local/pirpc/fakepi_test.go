@@ -333,8 +333,8 @@ func TestFakeDumpAndVersion(t *testing.T) {
 	}
 
 	out, err := exec.Command(fakepiBin, "--version").Output()
-	if err != nil || strings.TrimSpace(string(out)) != "1.4.0" {
-		t.Fatalf("the default version should be 1.4.0: %q %v", out, err)
+	if err != nil || strings.TrimSpace(string(out)) != "1.5.1" {
+		t.Fatalf("the default version should be 1.5.1: %q %v", out, err)
 	}
 	cmd := exec.Command(fakepiBin, "--version")
 	cmd.Env = []string{"FAKEPI_VERSION=9.9.9"}

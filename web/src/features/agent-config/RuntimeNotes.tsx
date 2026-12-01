@@ -1,11 +1,10 @@
 import { t } from '@/i18n'
 import type { RuntimeDefinition } from '@/lib/runtime'
 import { cn } from '@/lib/utils'
-import { Section } from './Section'
 
-// When a runtime other than the bundled Pi is chosen, state plainly how it differs from a Pi Agent, one short point per capability it
-// lacks or adds: it always runs with your real home directory and logins (and, like Pi, runs commands without asking); it lists no
-// commands of its own in the / menu. Nothing is shown for a runtime without differences, or before the definitions are read.
+// When a runtime other than Pi is chosen, state plainly how it differs from a Pi Agent, one short point per capability it lacks or adds:
+// it always runs with your real home directory and logins (and, like Pi, runs commands without asking); it lists no commands of its own
+// in the / menu. Nothing is shown for a runtime without differences, or before the definitions are read.
 // brief: on creation, list only the points worth knowing the moment it is chosen (the home directory and logins, and running commands
 // without confirmation); the / menu is left to the config page.
 export function RuntimeDifferences({ runtime, className, brief = false }: { runtime: RuntimeDefinition | undefined; className?: string; brief?: boolean }) {
@@ -25,15 +24,5 @@ export function RuntimeDifferences({ runtime, className, brief = false }: { runt
         {items.map((item) => <li key={item}>{item}</li>)}
       </ul>
     </section>
-  )
-}
-
-// The model account section for a platform Agent whose runtime uses its own login on this computer (Claude Code): there is no account
-// to log in to or enter.
-export function LocalAccountSection({ runtime }: { runtime: RuntimeDefinition }) {
-  return (
-    <Section id="model-credential" title={t.config.modelCredential.title}>
-      <p className="text-[13.5px]">{t.runtime.account(runtime.name)}</p>
-    </Section>
   )
 }

@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -9,22 +10,29 @@ import (
 
 	"github.com/google/uuid"
 	"loop-now/internal/server/apperr"
+	"loop-now/internal/server/clitemplate"
 	cm "loop-now/internal/server/credentialmodel"
-	"loop-now/internal/server/modelcredential"
 	"loop-now/internal/server/store"
 )
 
-func projectCoreWrite(t *testing.T, e projectMigrationEnv, key string) store.ProjectCredentialWrite {
+// projectCLIWrite is a static CLI credential whose payload sets env to value.
+func projectCLIWrite(t *testing.T, env, value string) store.ProjectCredentialWrite {
 	t.Helper()
-	c, err := modelcredential.APIKey(key)
+	plain, err := json.Marshal(clitemplate.Payload{Env: map[string]string{env: value}, Files: []clitemplate.PayloadFile{}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	plain, err := c.Encode()
-	if err != nil {
-		t.Fatal(err)
+	return store.ProjectCredentialWrite{AuthMethod: "static", TemplateSource: "builtin", Meta: store.CredentialMeta{TemplateVersion: "1", FieldNames: []string{"token"}, EnvNames: []string{env}}, Secret: plain}
+}
+
+// capturedVersion is the project CLI version the capture resolved for cli (uuid.Nil when none).
+func capturedVersion(c store.ExecutionIdentity, cli string) uuid.UUID {
+	for _, r := range c.CredentialRows {
+		if r.CLIName == cli {
+			return r.ID
+		}
 	}
-	return store.ProjectCredentialWrite{AuthMethod: "api_key", Secret: plain}
+	return uuid.Nil
 }
 
 func TestProjectCredentialCASAndPinnedIdentity(t *testing.T) {
@@ -35,18 +43,23 @@ func TestProjectCredentialCASAndPinnedIdentity(t *testing.T) {
 	}
 	a := e.agent(t, "user", "openai")
 	b := e.agent(t, "co-user", "openai")
-	write := projectCoreWrite(t, e, "synthetic-A")
-	acct, err := e.s.CreateProjectCredential(ctx, e.project, "model", "openai", "Same label", write)
+	for _, id := range []uuid.UUID{a, b} {
+		if err := e.s.AddAgentCLI(ctx, id, "gh"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := projectCLIWrite(t, "GH_TOKEN", "synthetic-A")
+	acct, err := e.s.CreateProjectCredential(ctx, e.project, "cli", "gh", "Same label", write)
 	if err != nil {
 		t.Fatal(err)
 	}
 	original := *acct.View.CurrentVersionID
 	// Valid terminal v1 history keeps the old source configuration;
 	// current-impact projection must ignore it after that Agent is deleted.
-	e.oldTask(t, a, 1, true, true, nil, map[string]string{"OPENAI_API_KEY": "synthetic-A"})
+	e.oldTask(t, a, 1, true, true)
 	snapshot, err := e.s.CaptureExecutionIdentity(ctx, a)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || capturedVersion(snapshot, "gh") != original {
+		t.Fatal("capture did not resolve the only gh account", err)
 	}
 	rename := "New label"
 	named, err := e.s.MutateProjectCredential(ctx, e.project, acct.View.ID, 1, &rename, nil, false)
@@ -58,45 +71,44 @@ func TestProjectCredentialCASAndPinnedIdentity(t *testing.T) {
 		t.Fatal("rename changed effective identity", err)
 	}
 	var versionsBefore, versionsAfter int
-	if err = e.s.Pool.QueryRow(ctx, `SELECT count(*) FROM model_auth_versions`).Scan(&versionsBefore); err != nil {
+	if err = e.s.Pool.QueryRow(ctx, `SELECT count(*) FROM project_cli_versions`).Scan(&versionsBefore); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = e.s.MutateProjectCredential(ctx, e.project, acct.View.ID, 1, nil, &write, false); !apperr.Is(err, apperr.CodePreconditionFailed) {
 		t.Fatal("stale account CAS accepted", err)
 	}
-	if err = e.s.Pool.QueryRow(ctx, `SELECT count(*) FROM model_auth_versions`).Scan(&versionsAfter); err != nil || versionsAfter != versionsBefore {
+	if err = e.s.Pool.QueryRow(ctx, `SELECT count(*) FROM project_cli_versions`).Scan(&versionsAfter); err != nil || versionsAfter != versionsBefore {
 		t.Fatal("stale account CAS wrote a version", err)
 	}
-	other, err := e.s.CreateProjectCredential(ctx, e.project, "model", "anthropic", "Unrelated", write)
-	if err != nil {
+	// An account of a CLI the Agent does not use.
+	if _, err = e.s.CreateProjectCredential(ctx, e.project, "cli", "gcloud", "Unrelated", projectCLIWrite(t, "CLOUDSDK_AUTH_ACCESS_TOKEN", "synthetic-unrelated")); err != nil {
 		t.Fatal(err)
 	}
 	after, err = e.s.CaptureExecutionIdentity(ctx, a)
 	if err != nil || snapshot.CredentialIdentity != after.CredentialIdentity {
 		t.Fatal("unrelated account changed identity", err)
 	}
-	mustExec(t, e.s, `UPDATE model_auth_versions SET generation=generation+1 WHERE id=$1`, original)
-	after, err = e.s.CaptureExecutionIdentity(ctx, a)
-	if err != nil || snapshot.CredentialIdentity != after.CredentialIdentity {
-		t.Fatal("generation changed effective identity", err)
-	}
-	next := projectCoreWrite(t, e, "synthetic-B")
+	next := projectCLIWrite(t, "GH_TOKEN", "synthetic-B")
 	replaced, err := e.s.MutateProjectCredential(ctx, e.project, acct.View.ID, named.View.Revision, nil, &next, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	after, err = e.s.CaptureExecutionIdentity(ctx, a)
-	if err != nil || after.ModelAuth.VersionID == original || after.CredentialIdentity == snapshot.CredentialIdentity {
+	if err != nil || capturedVersion(after, "gh") == original || capturedVersion(after, "gh") != *replaced.View.CurrentVersionID || after.CredentialIdentity == snapshot.CredentialIdentity {
 		t.Fatal("replacement identity not observed", err)
 	}
-	if snapshot.ModelAuth.VersionID != original || !e.s.ValidateModelAuthBinding(ctx, *snapshot.ModelAuth) {
-		t.Fatal("old captured binding changed")
+	if capturedVersion(snapshot, "gh") != original {
+		t.Fatal("old captured version changed")
+	}
+	if _, _, err = e.s.GetProjectCLIVersion(ctx, acct.View.ID, original); err != nil {
+		t.Fatal("replacement dropped the earlier version", err)
 	}
 	// Two concurrent single-item updates with one expected version admit one commit.
 	state, err := e.s.GetCredentialSelections(ctx, a)
 	if err != nil {
 		t.Fatal(err)
 	}
+	gh := "gh"
 	var win, stale atomic.Int32
 	var wg sync.WaitGroup
 	start := make(chan struct{})
@@ -105,7 +117,7 @@ func TestProjectCredentialCASAndPinnedIdentity(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			_, err := e.s.PutCredentialSelection(ctx, a, cm.SelectionPut{Purpose: "model", Provider: replaced.View.Provider, AccountID: &replaced.View.ID, ExpectedConfigVersion: state.ConfigVersion})
+			_, err := e.s.PutCredentialSelection(ctx, a, cm.SelectionPut{Purpose: "cli", CLI: &gh, AccountID: &replaced.View.ID, ExpectedConfigVersion: state.ConfigVersion})
 			if err == nil {
 				win.Add(1)
 			} else if apperr.Is(err, apperr.CodePreconditionFailed) {
@@ -120,44 +132,14 @@ func TestProjectCredentialCASAndPinnedIdentity(t *testing.T) {
 	if win.Load() != 1 || stale.Load() != 1 {
 		t.Fatal("CAS did not serialize choice")
 	}
-	// A second consumer may use the same immutable grant; cross-project cannot.
-	bound := snapshot.ModelAuth.Clone()
-	bound.AgentID = b
-	if !e.s.ValidateModelAuthBinding(ctx, bound) {
-		t.Fatal("shared consumer rejected")
-	}
-	var org uuid.UUID
-	mustQuery := e.s.Pool.QueryRow(ctx, `SELECT organization_id FROM projects WHERE id=$1`, e.project)
-	if err = mustQuery.Scan(&org); err != nil {
-		t.Fatal(err)
-	}
-	p, err := e.s.CreateProject(ctx, org, "Other owner")
-	if err != nil {
-		t.Fatal(err)
-	}
-	outsider, err := e.s.CreateAgent(ctx, store.ProjectScope(p.ID), "outside consumer", "openai", "fixture", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	bound.AgentID = outsider.ID
-	if e.s.ValidateModelAuthBinding(ctx, bound) {
-		t.Fatal("cross-project binding accepted")
-	}
-	bad := snapshot.ModelAuth.Clone()
-	bad.AccountID = &other.View.ID
-	if e.s.ValidateModelAuthBinding(ctx, bad) {
-		t.Fatal("wrong account/provider accepted")
-	}
-	// Deleting one source consumer retains shared versions for the live consumer.
+	// Deleting one consumer Agent keeps the shared account's versions for the live consumer.
 	if err = e.s.SoftDeleteAgent(ctx, a); err != nil {
 		t.Fatal(err)
 	}
-	bound = snapshot.ModelAuth.Clone()
-	bound.AgentID = b
-	if !e.s.ValidateModelAuthBinding(ctx, bound) {
-		t.Fatal("source Agent delete erased shared grant")
+	if shared, err := e.s.CaptureExecutionIdentity(ctx, b); err != nil || capturedVersion(shared, "gh") != *replaced.View.CurrentVersionID {
+		t.Fatal("source Agent delete changed the live consumer's account", err)
 	}
-	if _, err = e.s.GetModelAuthVersion(ctx, original); err != nil {
+	if _, _, err = e.s.GetProjectCLIVersion(ctx, acct.View.ID, original); err != nil {
 		t.Fatal("shared history GC", err)
 	}
 	// Deleting the account wipes every version no unfinished task uses; an
@@ -165,13 +147,15 @@ func TestProjectCredentialCASAndPinnedIdentity(t *testing.T) {
 	if _, err = e.s.MutateProjectCredential(ctx, e.project, acct.View.ID, replaced.View.Revision, nil, nil, true); err != nil {
 		t.Fatal(err)
 	}
-	if e.s.ValidateModelAuthBinding(ctx, bound) {
-		t.Fatal("deleted account's unused version still resolves")
+	for _, v := range []uuid.UUID{original, *replaced.View.CurrentVersionID} {
+		if _, _, err = e.s.GetProjectCLIVersion(ctx, acct.View.ID, v); err == nil {
+			t.Fatal("deleted account's unused version kept its secret")
+		}
 	}
-	if _, err = e.s.GetModelAuthVersion(ctx, original); err == nil {
-		t.Fatal("deleted account's unused version kept its secret")
+	if gone, err := e.s.CaptureExecutionIdentity(ctx, b); err != nil || capturedVersion(gone, "gh") != uuid.Nil {
+		t.Fatal("deleted account still resolves for the live consumer", err)
 	}
-	impact, err := e.s.ProjectCredentialImpact(ctx, e.project, "model", "openai", &acct.View.ID)
+	impact, err := e.s.ProjectCredentialImpact(ctx, e.project, "cli", "gh", &acct.View.ID)
 	if err != nil || len(impact.Agents) != 0 {
 		t.Fatal("historical task or deleted Agent counted as current consumer", err)
 	}
@@ -184,34 +168,51 @@ func TestProjectCredentialSelectionRejectsWithoutMutation(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := e.agent(t, "selector", "openai")
-	w := projectCoreWrite(t, e, "fixture")
-	one, err := e.s.CreateProjectCredential(ctx, e.project, "model", "openai", "Duplicate name", w)
+	if err := e.s.AddAgentCLI(ctx, a, "gh"); err != nil {
+		t.Fatal(err)
+	}
+	before, err := e.s.GetAgent(ctx, a)
 	if err != nil {
 		t.Fatal(err)
 	}
-	two, err := e.s.CreateProjectCredential(ctx, e.project, "model", "openai", "Duplicate name", w)
+	w := projectCLIWrite(t, "GH_TOKEN", "fixture")
+	one, err := e.s.CreateProjectCredential(ctx, e.project, "cli", "gh", "Duplicate name", w)
 	if err != nil {
 		t.Fatal(err)
 	}
-	mustExec(t, e.s, `UPDATE model_auth_versions SET refresh_state='unavailable' WHERE id=$1`, *two.View.CurrentVersionID)
+	two, err := e.s.CreateProjectCredential(ctx, e.project, "cli", "gh", "Duplicate name", w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := e.s.CreateProjectCredential(ctx, e.project, "cli", "gcloud", "Other CLI", projectCLIWrite(t, "CLOUDSDK_AUTH_ACCESS_TOKEN", "fixture"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// An account without a current version is unavailable, but still a candidate.
+	mustExec(t, e.s, `UPDATE project_credential_accounts SET current_cli_version_id=NULL WHERE id=$1`, two.View.ID)
 	state, err := e.s.GetCredentialSelections(ctx, a)
-	if err != nil || len(state.Selections[0].Candidates) != 2 || state.Selections[0].Status != "selection_required" {
+	if err != nil || len(state.Selections) != 1 || len(state.Selections[0].Candidates) != 2 || state.Selections[0].Status != "selection_required" {
 		t.Fatal("unavailable candidate removed from cardinality", err)
 	}
-	cli := "gh"
-	if _, err = e.s.PutCredentialSelection(ctx, a, cm.SelectionPut{Purpose: "cli", CLI: &cli, AccountID: &one.View.ID, ExpectedConfigVersion: 1}); !apperr.Is(err, apperr.CodeValidationFailed) {
+	if state.Selections[0].Candidates[1].Status != "unavailable" {
+		t.Fatal("fixture candidate should be unavailable", state.Selections[0].Candidates[1].Status)
+	}
+	gcloud, gh := "gcloud", "gh"
+	if _, err = e.s.PutCredentialSelection(ctx, a, cm.SelectionPut{Purpose: "cli", CLI: &gcloud, AccountID: &other.View.ID, ExpectedConfigVersion: before.ConfigVersion}); !apperr.Is(err, apperr.CodeValidationFailed) {
 		t.Fatal("permission bypass", err)
 	}
-	provider := "anthropic"
-	if _, err = e.s.PutCredentialSelection(ctx, a, cm.SelectionPut{Purpose: "model", Provider: &provider, AccountID: &one.View.ID, ExpectedConfigVersion: 1}); !apperr.Is(err, apperr.CodeCredentialScopeMismatch) {
-		t.Fatal("provider mismatch", err)
+	if _, err = e.s.PutCredentialSelection(ctx, a, cm.SelectionPut{Purpose: "cli", CLI: &gh, AccountID: &other.View.ID, ExpectedConfigVersion: before.ConfigVersion}); !apperr.Is(err, apperr.CodeCredentialScopeMismatch) {
+		t.Fatal("CLI mismatch", err)
+	}
+	if _, err = e.s.PutCredentialSelection(ctx, a, cm.SelectionPut{Purpose: "model", CLI: &gh, AccountID: &one.View.ID, ExpectedConfigVersion: before.ConfigVersion}); !apperr.Is(err, apperr.CodeValidationFailed) {
+		t.Fatal("a selection for another purpose than cli accepted", err)
 	}
 	agent, err := e.s.GetAgent(ctx, a)
-	if err != nil || agent.ConfigVersion != 1 {
+	if err != nil || agent.ConfigVersion != before.ConfigVersion {
 		t.Fatal("rejected choice changed config", err)
 	}
 	snapshot, err := e.s.CaptureExecutionIdentity(ctx, a)
-	if !apperr.Is(err, apperr.CodeCredentialSelectionRequired) || snapshot.ModelAuth != nil {
+	if !apperr.Is(err, apperr.CodeCredentialSelectionRequired) || len(snapshot.CredentialRows) != 0 {
 		t.Fatal("ambiguous capture used fallback", err)
 	}
 	var choices int

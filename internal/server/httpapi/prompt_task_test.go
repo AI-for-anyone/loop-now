@@ -42,10 +42,11 @@ func TestTaskPromptSingleProjectVersionAndFrozenRestore(t *testing.T) {
 	e := newEnv(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	account := e.sharedCredential(t, "model", "anthropic", "Task shared model", "synthetic-fixture")
+	e.sharedCredential(t, "gh", "Task shared CLI", "synthetic-fixture")
 	ids := []uuid.UUID{}
 	for _, name := range []string{"Manager", "Worker"} {
 		a := decode[apitypes.Agent](t, e.expect(201, "POST", e.agents(), map[string]any{"name": name, "model": map[string]string{"provider": "anthropic", "modelId": "claude-x"}, "prompt": name + "-old"}))
+		e.expect(200, "PUT", "/agents/"+a.ID.String()+"/clis/gh", nil)
 		ids = append(ids, a.ID)
 	}
 	if _, err := e.st.SetProjectManager(ctx, e.dc.Project.ID, ids[0]); err != nil {
@@ -121,7 +122,7 @@ func TestTaskPromptSingleProjectVersionAndFrozenRestore(t *testing.T) {
 			t.Fatal("multi-Agent task did not capture one project credential revision")
 		}
 		creds, err := snap.Credentials()
-		if err != nil || creds.ModelAuth == nil || creds.ModelAuth.VersionID != *account.CurrentVersionID || creds.ModelAuth.ProjectID == nil || *creds.ModelAuth.ProjectID != e.dc.Project.ID {
+		if err != nil || creds.CLI["gh"].Env["GH_TOKEN"] != "synthetic-fixture" {
 			t.Fatal("task credential capture mismatch", err)
 		}
 		layers := snap.Configuration().Prompts
@@ -177,7 +178,7 @@ func TestTaskPromptSingleProjectVersionAndFrozenRestore(t *testing.T) {
 	if _, err = e.st.Pool.Exec(ctx, `UPDATE task_instances SET prepared=true WHERE task_id=$1`, detail.Task.ID); err != nil {
 		t.Fatal(err)
 	}
-	source := &tasks.Source{Store: e.st, ModelAuth: e.api.Config.ModelAuth.Coordinator}
+	source := &tasks.Source{Store: e.st}
 	for id, original := range snapshots {
 		for i := 0; i < 3; i++ {
 			captured, err := source.ExecutionSnapshot(ctx, id)

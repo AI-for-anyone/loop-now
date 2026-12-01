@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"github.com/google/uuid"
 	"io"
 	"loop-now/internal/server/apitypes"
 	cm "loop-now/internal/server/credentialmodel"
@@ -14,6 +13,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 func larkAppSource(t *testing.T, s *server) (uuid.UUID, string, string, cm.Account) {

@@ -3,9 +3,10 @@ package taskruntime
 import (
 	"encoding/json"
 	"errors"
-	"github.com/google/uuid"
 	"loop-now/internal/server/clicredential"
 	"testing"
+
+	"github.com/google/uuid"
 )
 
 func TestLarkFixedBindingCaptureAndStoredValidation(t *testing.T) {

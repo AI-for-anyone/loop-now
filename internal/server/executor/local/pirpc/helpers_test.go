@@ -191,3 +191,30 @@ func recvPrompt(t *testing.T, ch <-chan promptOut) promptOut {
 		return promptOut{}
 	}
 }
+
+// realPi is the Pi a native test runs: the cli.js of an npm install of Pi and the node that runs it.
+type realPi struct{ Node, CLI string }
+
+// PackageDir is the root of the Pi package (cli.js is dist/bundle/cli.js in it).
+func (p realPi) PackageDir() string { return filepath.Dir(filepath.Dir(filepath.Dir(p.CLI))) }
+
+// installedPi returns the Pi named by LOOP_NOW_TEST_PI (a pi executable from an npm install, such as
+// /opt/homebrew/bin/pi); the native tests run against a real Pi only when it is set, and are skipped otherwise.
+func installedPi(t *testing.T) realPi {
+	t.Helper()
+	bin := os.Getenv("LOOP_NOW_TEST_PI")
+	if bin == "" {
+		t.Skip("set LOOP_NOW_TEST_PI to a pi from an npm install to run this test against a real Pi")
+	}
+	cli, err := filepath.EvalSymlinks(bin)
+	if err != nil || filepath.Ext(cli) != ".js" {
+		t.Fatalf("LOOP_NOW_TEST_PI must name a pi from an npm install (a cli.js): %s %v", cli, err)
+	}
+	node := filepath.Join(filepath.Dir(bin), "node")
+	if _, err := os.Stat(node); err != nil {
+		if node, err = exec.LookPath("node"); err != nil {
+			t.Skip("no node next to pi or on PATH")
+		}
+	}
+	return realPi{Node: node, CLI: cli}
+}

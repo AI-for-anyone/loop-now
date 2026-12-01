@@ -72,7 +72,7 @@ describe('GitHub project login, formal HTTP fixture', () => {
   })
 
   it.each(['failed', 'cancelled', 'expired'] as const)('PAT account relogin %s keeps the old note and revision, does not guess the old identity, and submits no name', async terminal => {
-    const user = userEvent.setup(), account = projectAccount({ purpose: 'cli', provider: null, cli: 'gh', authMethod: null, githubIdentity: null }), writes: Schemas['CLIAuthStart'][] = []; listEmpty()
+    const user = userEvent.setup(), account = projectAccount({ purpose: 'cli', cli: 'gh', authMethod: null, githubIdentity: null }), writes: Schemas['CLIAuthStart'][] = []; listEmpty()
     server.use(http.post<{ projectId: string }, Schemas['CLIAuthStart']>(apiUrl('/projects/:projectId/cli-auth/operations'), async ({ request }) => { const body: Schemas['CLIAuthStart'] = await request.json(); writes.push(body); return HttpResponse.json({ operation: githubOperation(terminal, body.operationId, { targetAccountId: account.id, targetRevision: account.revision }), account }, { status: 202 }) }),
       http.get(apiUrl('/projects/:projectId/cli-auth/operations/:operationId'), ({ params }) => HttpResponse.json({ operation: githubOperation(terminal, String(params.operationId), { targetAccountId: account.id, targetRevision: account.revision }), account })))
     renderLogin(account); await waitFor(() => expect(screen.getByRole('button', { name: copy.relogin })).toBeEnabled()); await user.click(screen.getByRole('button', { name: copy.relogin }))
@@ -110,13 +110,13 @@ function accountsHandlers(accounts: () => Schemas['ProjectCredentialAccount'][])
     http.get(apiUrl('/projects/:projectId/credential-account-impact'), () => HttpResponse.json({ projectId: defaultProject.id, credentialsRevision: 2, accountId: null, agents: [] })),
     http.get(apiUrl('/projects/:projectId/cli-auth/operations'), () => HttpResponse.json({ operations: [] })))
 }
-function renderAccounts() { return renderRoutes([{ path: '/', element: <DraftNavigationGuard><ProjectAccounts projectId={defaultProject.id} purpose="cli" /></DraftNavigationGuard> }], '/') }
+function renderAccounts() { return renderRoutes([{ path: '/', element: <DraftNavigationGuard><ProjectAccounts projectId={defaultProject.id} /></DraftNavigationGuard> }], '/') }
 
 describe('GitHub accounts page and the existing PAT form', () => {
   it('the default login has no name; PAT is the alternative, its secret is masked, cleared on success and kept out of caches', async () => {
     const user = userEvent.setup(), writes: unknown[] = []; let accounts: Schemas['ProjectCredentialAccount'][] = []
     accountsHandlers(() => accounts)
-    server.use(http.post(apiUrl('/projects/:projectId/credential-accounts'), async ({ request }) => { writes.push(await request.json()); accounts = [projectAccount({ purpose: 'cli', provider: null, cli: 'gh', authMethod: null })]; return HttpResponse.json(accounts[0], { status: 201 }) }))
+    server.use(http.post(apiUrl('/projects/:projectId/credential-accounts'), async ({ request }) => { writes.push(await request.json()); accounts = [projectAccount({ purpose: 'cli', cli: 'gh', authMethod: null })]; return HttpResponse.json(accounts[0], { status: 201 }) }))
     const env = renderAccounts(); await screen.findByRole('option', { name: 'gh' }); await user.selectOptions(screen.getByLabelText('Add CLI account · tool'), 'gh')
     expect(await screen.findByRole('button', { name: copy.login })).toBeEnabled(); expect(screen.queryByLabelText('Account name')).toBeNull()
     expect(screen.getByRole('link', { name: copy.patHelp })).toHaveAttribute('rel', 'noopener noreferrer')
@@ -146,7 +146,7 @@ describe('GitHub accounts page and the existing PAT form', () => {
     const env = renderAccounts(); const row = (await screen.findByRole('heading', { name: 'Kept note' })).closest('li')!
     expect(await screen.findAllByRole('button', { name: 'Re-login' })).toHaveLength(2)
     await user.click(within(row).getByRole('button', { name: 'Rename' })); await user.clear(screen.getByLabelText('Account name')); await user.type(screen.getByLabelText('Account name'), 'Local note draft'); await user.click(screen.getByRole('button', { name: 'Save' })); await waitFor(() => expect(puts).toBe(1)); expect(screen.getByLabelText('Account name')).toHaveValue('Local note draft')
-    accounts = [projectAccount({ purpose: 'cli', provider: null, cli: 'gh', authMethod: null, githubIdentity: null, revision: 3 })]; await act(() => env.client.invalidateQueries({ queryKey: credentialKeys.project(defaultProject.id) }))
+    accounts = [projectAccount({ purpose: 'cli', cli: 'gh', authMethod: null, githubIdentity: null, revision: 3 })]; await act(() => env.client.invalidateQueries({ queryKey: credentialKeys.project(defaultProject.id) }))
     expect(await screen.findByText(copy.identityMissing)).toBeInTheDocument(); expect(screen.queryAllByText('@verified-new-user')).toHaveLength(0); expect(screen.getByLabelText('Account name')).toHaveValue('Local note draft')
   })
 })
@@ -177,6 +177,6 @@ describe('GitHub entry safety and reply ownership', () => {
 it('refreshing the accounts page with the original ID restores the gh block directly and only GETs that ID, including its terminal state', async () => {
   accountsHandlers(() => []); let posts = 0, reads = 0
   server.use(http.get(apiUrl('/projects/:projectId/cli-auth/operations/:operationId'), ({ params }) => { reads++; expect(params.operationId).toBe(id); return HttpResponse.json({ operation: githubOperation('expired'), account: null }) }), http.post(apiUrl('/projects/:projectId/cli-auth/operations'), () => { posts++; return HttpResponse.error() }))
-  renderRoutes([{ path: '/', element: <DraftNavigationGuard><ProjectAccounts projectId={defaultProject.id} purpose="cli" /></DraftNavigationGuard> }], `/?${githubLocatorKey(defaultProject.id)}=${id}`)
+  renderRoutes([{ path: '/', element: <DraftNavigationGuard><ProjectAccounts projectId={defaultProject.id} /></DraftNavigationGuard> }], `/?${githubLocatorKey(defaultProject.id)}=${id}`)
   await screen.findByText(copy.expired); expect(screen.getByLabelText('Add CLI account · tool')).toHaveValue('gh'); expect(reads).toBe(1); expect(posts).toBe(0)
 })

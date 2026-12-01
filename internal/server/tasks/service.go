@@ -226,12 +226,10 @@ func (s *Service) Create(ctx context.Context, p auth.Principal, in taskmodel.Cre
 			if e != nil {
 				return taskmodel.Record{}, nil, e
 			}
-			models := s.Config.Models.Snapshot()
-			level, e := models.ResolveThinking(capture.Agent.ModelProvider, capture.Agent.ModelID, capture.Agent.ThinkingLevel)
+			level, e := s.Config.Models.Snapshot().ResolveThinking(capture.Agent.ModelProvider, capture.Agent.ModelID, capture.Agent.ThinkingLevel)
 			if e != nil {
 				return taskmodel.Record{}, nil, apperr.Invalid("thinkingLevel", e.Error())
 			}
-			capture.Configuration.ModelsJSON, _ = models.ModelsJSONFor(capture.Agent.ModelProvider)
 			capture.Configuration.ThinkingLevel = &level
 			capture.Configuration.ServiceTier, e = agentconfig.ResolveServiceTier(capture.Agent.ModelProvider, capture.Agent.ServiceTier)
 			if e != nil {
@@ -240,12 +238,9 @@ func (s *Service) Create(ctx context.Context, p auth.Principal, in taskmodel.Cre
 			if capture.Agent.ProjectID == nil || *capture.Agent.ProjectID != *a.ProjectID {
 				return taskmodel.Record{}, nil, apperr.Invalid("workflow.steps.agentId", "Must be an Agent in this project.")
 			}
-			creds := taskruntime.Credentials{ModelAuth: capture.ModelAuth, Model: map[string]string{}, CLI: map[string]taskruntime.CredentialPayload{}}
+			creds := taskruntime.Credentials{CLI: map[string]taskruntime.CredentialPayload{}}
 			dbEntries := map[string][]clitemplate.DatabaseEntry{}
 			for _, row := range capture.CredentialRows {
-				if capture.ModelAuthManaged && row.Purpose == store.PurposeModel {
-					continue
-				}
 				if row.LarkBinding != nil {
 					if !row.LarkBinding.Valid() || row.LarkBinding.AgentID != aid || row.LarkBinding.ProjectID != project.ID {
 						return taskmodel.Record{}, nil, apperr.Invalid("credentials", "The Lark authorization binding is invalid.")
@@ -269,33 +264,26 @@ func (s *Service) Create(ctx context.Context, p auth.Principal, in taskmodel.Cre
 					creds.GoogleBinding = &binding
 					continue
 				}
-				if row.Purpose == store.PurposeCLI {
-					template, ok := s.Config.Templates.Get(row.CLIName)
-					if !ok || row.TemplateSource != "builtin" || template.CredentialFormat() != row.TemplateVersion {
-						return taskmodel.Record{}, nil, apperr.Invalid("credentials", "The CLI credential template is not available. Enter the credential again.")
-					}
+				template, ok := s.Config.Templates.Get(row.CLIName)
+				if !ok || row.TemplateSource != "builtin" || template.CredentialFormat() != row.TemplateVersion {
+					return taskmodel.Record{}, nil, apperr.Invalid("credentials", "The CLI credential template is not available. Enter the credential again.")
 				}
 				var payload clitemplate.Payload
 				if e := json.Unmarshal(row.Secret, &payload); e != nil {
 					return taskmodel.Record{}, nil, apperr.Invalid("credentials", "A credential is not available.")
 				}
-				if row.Purpose == store.PurposeModel {
-					creds.Model = payload.Env
+				files := []taskruntime.File{}
+				for _, f := range payload.Files {
+					files = append(files, taskruntime.File{Path: f.Path, Content: f.Content})
+				}
+				if row.CLIName == "psql" || row.CLIName == "mysql" {
+					if row.DBConnection == nil || row.DBConnection.VersionID == nil {
+						return taskmodel.Record{}, nil, apperr.Invalid("credentials", "The captured database identity is missing.")
+					}
+					item := dbcli.Connection{ProjectID: capture.Agent.ProjectID, AccountID: row.DBConnection.AccountID, Name: row.DBConnection.Name, VersionID: *row.DBConnection.VersionID}
+					dbEntries[row.CLIName] = append(dbEntries[row.CLIName], clitemplate.DatabaseEntry{Connection: item, Payload: payload})
 				} else {
-					files := []taskruntime.File{}
-					for _, f := range payload.Files {
-						files = append(files, taskruntime.File{Path: f.Path, Content: f.Content})
-					}
-					if row.CLIName == "psql" || row.CLIName == "mysql" {
-						if row.DBConnection == nil || row.DBConnection.VersionID == nil {
-							return taskmodel.Record{}, nil, apperr.Invalid("credentials", "The captured database identity is missing.")
-						}
-						item := dbcli.Connection{ProjectID: capture.Agent.ProjectID, AccountID: row.DBConnection.AccountID, Name: row.DBConnection.Name, VersionID: *row.DBConnection.VersionID}
-						dbEntries[row.CLIName] = append(dbEntries[row.CLIName], clitemplate.DatabaseEntry{Connection: item, Payload: payload})
-					} else {
-						creds.CLI[row.CLIName] = taskruntime.CredentialPayload{Env: payload.Env, Files: files}
-					}
-
+					creds.CLI[row.CLIName] = taskruntime.CredentialPayload{Env: payload.Env, Files: files}
 				}
 			}
 			for _, cli := range capture.Configuration.CLIs {

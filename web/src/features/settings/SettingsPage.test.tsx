@@ -1,39 +1,10 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { routes } from '@/app/routes'
-import { apiUrl } from '@/test/api'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
-import { baseHandlers, sidebar } from '@/test/shell'
-
-describe('Draft navigation on the global settings page', () => {
-  it('model settings can be edited once loaded, and leaving or switching tabs with unsaved changes asks for confirmation', async () => {
-    server.use(
-      http.get(apiUrl('/model-settings'), () => HttpResponse.json({ modelsJson: '{"providers":{}}', revision: 1 })),
-      ...baseHandlers([]),
-    )
-    const user = userEvent.setup()
-    const { router } = renderRoutes(routes, '/settings/runtimes#settings-models')
-    const editor = await screen.findByLabelText('models.json')
-    await user.keyboard('{Control>}{End}{/Control}')
-    await user.type(editor, ' ')
-
-    // Switching SubNav tabs while dirty triggers the navigation guard.
-    await user.click(screen.getByRole('link', { name: 'Workspace & Local Mode' }))
-    const tabDialog = await screen.findByRole('alertdialog')
-    await user.click(within(tabDialog).getByRole('button', { name: 'Cancel' }))
-    expect(router.state.location.pathname).toBe('/settings/runtimes')
-
-    // Leaving Global settings while dirty also triggers the navigation guard.
-    await user.click(within(sidebar()).getByRole('link', { name: 'Overview' }))
-    expect(await screen.findByRole('alertdialog')).toBeInTheDocument()
-    expect(router.state.location.pathname).toBe('/settings/runtimes')
-    expect(editor.textContent?.trim()).toBe('{"providers":{}}')
-    expect(editor.textContent).not.toBe('{"providers":{}}')
-  })
-})
+import { baseHandlers } from '@/test/shell'
 
 describe('Global settings tabs and routing', () => {
   const region = (name: string) => screen.getByRole('region', { name })
@@ -54,7 +25,7 @@ describe('Global settings tabs and routing', () => {
     const nav = screen.getByRole('navigation', { name: 'Global settings sections' })
     expect(within(nav).getAllByRole('link').map((link) => link.textContent)).toEqual([
       'General & Appearance',
-      'Runtimes & Models',
+      'Runtimes',
       'Workspace & Local Mode',
       'Remote access',
       'Server & Diagnostics',
@@ -66,7 +37,8 @@ describe('Global settings tabs and routing', () => {
     ['/settings#settings-folder', '/settings/workspace', '#settings-folder'],
     ['/settings#settings-runtimes', '/settings/runtimes', '#settings-runtimes'],
     ['/settings#settings-writing', '/settings/runtimes', '#settings-writing'],
-    ['/settings#settings-models', '/settings/runtimes', '#settings-models'],
+    // The models.json view is gone; its old link lands on the Runtimes tab.
+    ['/settings#settings-models', '/settings/runtimes', ''],
     ['/settings#settings-server', '/settings/server', '#settings-server'],
     ['/settings#settings-clis', '/settings/server', '#settings-cli-templates'],
   ])('redirects legacy hash %s to %s%s', async (from, expectedPath, expectedHash) => {
@@ -113,22 +85,20 @@ describe('Global settings tabs and routing', () => {
     expect(folder).not.toHaveClass('shadow-print-rest')
   })
 
-  it('Runtimes & Models renders runtime cards and switches to full-height models.json editor', async () => {
-    server.use(http.get(apiUrl('/model-settings'), () => HttpResponse.json({ modelsJson: '{"providers":{}}', revision: 1 })))
-    const user = userEvent.setup()
+  it('Runtimes renders the runtime cards, Pi among them, and who writes with AI; there is no models.json view', async () => {
     await open('/settings/runtimes')
     const card = await within(region('Agent runtimes')).findByRole('region', { name: 'Claude Code' })
     expect(card).toHaveClass('border', 'border-hairline-strong', 'bg-surface-control', 'shadow-surface')
     expect(within(card).getByText('Claude Code')).toHaveClass('font-display-cn')
-
-    const viewSwitch = screen.getByRole('radiogroup', { name: 'Runtimes & Models view' })
-    await user.click(within(viewSwitch).getByRole('radio', { name: 'models.json' }))
-    expect(await screen.findByLabelText('models.json')).toBeInTheDocument()
+    expect(within(region('Agent runtimes')).getByRole('region', { name: 'Pi' })).toBeInTheDocument()
+    expect(region('Writing with AI')).toBeInTheDocument()
+    expect(screen.queryByRole('radiogroup', { name: /view/ })).toBeNull()
+    expect(screen.queryByText('models.json')).toBeNull()
   })
 
   it('Server & Diagnostics shows the relocated read-only note, server details, and CLI templates', async () => {
     await open('/settings/server')
-    const note = screen.getByText('Model settings, local mode and folders can be edited here; server environment configuration remains read-only.').closest('[role="note"]')!
+    const note = screen.getByText('Local mode and folders can be edited here; server environment configuration remains read-only.').closest('[role="note"]')!
     expect(note).toHaveClass('rounded-card', 'border')
     const serverSection = region('Server')
     for (const label of ['Default organization', 'Default project', 'API address', 'Version', 'Connection']) {

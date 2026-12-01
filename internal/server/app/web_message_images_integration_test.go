@@ -26,7 +26,6 @@ func TestWebMessageImagesIntegration(t *testing.T) {
 	defer s.stop()
 	ctx := context.Background()
 	project := s.a.API.O.Defaults.Project
-	s.must(201, "POST", "/projects/"+project.ID.String()+"/credential-accounts", map[string]any{"purpose": "model", "provider": "anthropic", "name": "offline image browser", "credential": map[string]string{"type": "api_key", "key": "synthetic-browser-only"}})
 	_, agent := s.createAgent("BrowserImages")
 	d, p := sleepTask(t, s, " !error=synthetic_initial_failure")
 	taskWait(t, s, d.Task.ID, func(v taskmodel.Detail) bool { return v.Task.Status == "blocked" })

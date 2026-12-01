@@ -57,7 +57,7 @@ function AgentHeaderMenu({ agent, scope, className }: { agent: Schemas['Agent'];
   // separate model line would say nothing useful; its name is already on the Runtime line.
   const isAddedCommand = Boolean(definition?.acpCommandId || providerRuntime?.acpCommandId)
   const runtimeText = definition
-    ? t.agents.menu.runtimeValue(definition.name, definition.capabilities.bundled ? t.runtime.picker.chip.bundled : t.runtime.picker.chip.local)
+    ? t.agents.menu.runtimeValue(definition.name, t.runtime.picker.chip.local)
     : runtimes.name(agent.runtime)
   const backTarget = scope.kind === 'project' ? projectBase(scope.project.name) : '/'
   const backLabel = scope.kind === 'project' ? t.agents.menu.backToProject(scope.project.name) : t.agents.menu.backToGlobal

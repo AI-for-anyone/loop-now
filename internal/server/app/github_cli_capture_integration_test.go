@@ -18,7 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"loop-now/internal/server/apitypes"
 	"loop-now/internal/server/auth"
 	"loop-now/internal/server/clitemplate"
@@ -29,6 +28,8 @@ import (
 	"loop-now/internal/server/taskruntime"
 	"loop-now/internal/server/workflow"
 	"loop-now/internal/testutil/testenv"
+
+	"github.com/google/uuid"
 )
 
 // A test-only child proves the sandbox allows exactly one owned Unix socket.
@@ -225,9 +226,7 @@ func TestGitHubAppTaskFixedCaptureFakePiAndNative(t *testing.T) {
 		t.Fatal(err)
 	}
 	project := decode[apitypes.Context](t, s.must(200, "GET", "/context", nil)).Project.ID
-	accounts := "/projects/" + project.String() + "/credential-accounts"
 	base := "/projects/" + project.String() + "/cli-auth/operations"
-	s.must(201, "POST", accounts, map[string]any{"purpose": "model", "provider": "anthropic", "name": "synthetic", "credential": map[string]string{"type": "api_key", "key": "synthetic-model"}})
 	path, agent := s.createAgent("captured GitHub")
 	s.must(200, "PUT", path+"/clis/gh", nil)
 	s.must(200, "PUT", "/projects/"+project.String()+"/manager", map[string]any{"agentId": agent.ID})

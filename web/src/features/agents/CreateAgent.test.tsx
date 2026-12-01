@@ -5,13 +5,12 @@ import { describe, expect, it } from 'vitest'
 import { routes } from '@/app/routes'
 import type { Schemas } from '@/api/client'
 import { agentsUrl, apiUrl, context, defaultAgentsPath, defaultProject, errorBody, makeAgent, makeStatus, toListItem } from '@/test/api'
-import { claudeCodeProvider, providers, catalogHandlers, withClaudeCode } from '@/test/config'
+import { claudeCodeProvider, codexProvider, providers, catalogHandlers, withClaudeCode } from '@/test/config'
 import { acpDefaultModel, acpStatus, runtimeList, withAllRuntimes } from '@/test/runtimes'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
 import { textGenerationBackend } from '@/test/text-generation'
 import { sidebar } from '@/test/shell'
-import { codexProvider } from '@/test/model-auth'
 import { chooseModel, chooseRunner, findRunnerPicker, openProvider } from '@/test/model-picker'
 import { chooseThinking, thinkingChoice, thinkingOptions } from '@/test/thinking'
 
@@ -157,8 +156,10 @@ describe('Creating an Agent', () => {
     const { user } = setup(body => { created = body; return HttpResponse.json(makeAgent({ name: body.name, model: body.model, runtime: 'claude-code' }), { status: 201 }) })
     server.use(http.get(apiUrl('/model-providers'), () => HttpResponse.json(withClaudeCode)))
     const dialog = await fill(user, 'Local assistant', false)
-    // Found on this computer and ready, Claude Code is the first runtime and the one looked at to begin with.
-    expect(within(await findRunnerPicker(dialog)).getAllByRole('tab')[0]).toHaveAccessibleName('Claude Code, Ready')
+    // Pi and Claude Code are both found on this computer and ready: the rail keeps the server's order, Pi first.
+    const picker = await findRunnerPicker(dialog)
+    await waitFor(() => expect(within(picker).getAllByRole('tab').map((tab) => tab.getAttribute('aria-label'))).toEqual(['Pi, Ready', 'Claude Code, Ready']))
+    await chooseRunner(user, dialog, 'Claude Code')
     expect(await within(dialog).findByText('Uses the Claude Code installed on this computer and your login there. The platform doesn\'t store login details.')).toBeInTheDocument()
     await chooseModel(user, dialog, 'sonnet')
     // The two points you need to know the moment you choose it; /pi: commands are explained only on the Config page.

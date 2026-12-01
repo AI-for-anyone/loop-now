@@ -31,7 +31,6 @@ function renderConfigAt(path: string, agent = makeAgent()) {
   server.use(
     ...baseHandlers([agent]),
     http.get(apiUrl(`/agents/${agent.id}/credential-selections`), () => HttpResponse.json(emptySelections(agent))),
-    http.get(apiUrl(`/agents/${agent.id}/model-auth`), () => HttpResponse.json({ credential: agent.modelCredential, operation: null })),
     http.get(apiUrl(`/agents/${agent.id}/skills`), () => HttpResponse.json({ skills: [] })),
     http.get(apiUrl('/skills'), () => HttpResponse.json({ skills: [] })),
     http.get(apiUrl('/cli-templates'), () => HttpResponse.json({ templates: [ghTemplate, larkTemplate] })),
@@ -123,7 +122,7 @@ describe('Sub-tab navigation and deep links', () => {
     expect(router.state.location.pathname).toMatch(/\/config$/)
   })
 
-  it('resolves legacy #config-* hashes (such as #config-prompt from StatsPage and #config-model-account) to their owning tab and focuses the section title', async () => {
+  it('resolves legacy #config-* hashes (such as #config-prompt from StatsPage) to their owning tab and focuses the section title', async () => {
     const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
     try {
       const agent = makeAgent()
@@ -143,11 +142,11 @@ describe('Sub-tab navigation and deep links', () => {
       expect(within(region('Available CLIs')).getByRole('heading', { level: 2, name: 'Available CLIs' })).toHaveFocus()
       second.unmount()
 
+      // The model account section is gone (every runtime uses its own CLI's login); its old anchors open the default tab.
       const third = renderConfigAt(`${defaultAgentPath(agent.id, 'config')}#config-model-account`, agent)
       await screen.findByRole('tablist', { name: 'Configuration tabs' })
       expect(screen.getByRole('tab', { name: 'General & Model' })).toHaveAttribute('aria-selected', 'true')
-      expect(tabPanel('general')).not.toHaveClass('hidden')
-      expect(within(region('Model account credential')).getByRole('heading', { level: 2, name: 'Model account credential' })).toHaveFocus()
+      expect(screen.queryByRole('region', { name: 'Model account credential' })).toBeNull()
       third.unmount()
     } finally {
       scroll.mockRestore()
@@ -181,14 +180,13 @@ describe('Sub-tab navigation and deep links', () => {
       const ruler = screen.getByRole('navigation', { name: 'Contents' })
       expect(within(ruler).getAllByRole('button').map((btn) => btn.getAttribute('aria-label'))).toEqual([
         'Basics',
-        'Model account credential',
         'Permissions',
       ])
       act(() => FakeIntersectionObserver.trigger(region('Permissions'), true))
       expect(within(ruler).getByRole('button', { name: 'Permissions' })).toHaveAttribute('aria-current', 'true')
-      await user.click(within(ruler).getByRole('button', { name: 'Model account credential' }))
-      expect(within(region('Model account credential')).getByRole('heading', { level: 2, name: 'Model account credential' })).toHaveFocus()
-      expect(scroll.mock.contexts).toContain(region('Model account credential'))
+      await user.click(within(ruler).getByRole('button', { name: 'Basics' }))
+      expect(within(region('Basics')).getByRole('heading', { level: 2, name: 'Basics' })).toHaveFocus()
+      expect(scroll.mock.contexts).toContain(region('Basics'))
     } finally {
       scroll.mockRestore()
     }

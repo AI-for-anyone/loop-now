@@ -18,7 +18,7 @@ type Provider = Schemas['ModelProvider']
 type Model = Schemas['Model']
 
 const model = (id: string, name: string, levels: Schemas['ThinkingLevel'][] = ['minimal', 'low', 'medium', 'high']): Model => ({ id, name, reasoning: levels.length > 0, thinkingLevels: levels, defaultThinkingLevel: levels.length ? 'medium' : undefined, contextWindow: 200000, maxTokens: 64000, input: ['text'] })
-const provider = (id: string, overrides: Partial<Provider> = {}): Provider => ({ id, name: null, source: 'builtin', runtime: 'pi', usable: null, apiKeyEnvVars: [], modelCount: 2, authMethods: ['api_key'], ...overrides })
+const provider = (id: string, overrides: Partial<Provider> = {}): Provider => ({ id, name: null, runtime: 'pi', modelCount: 2, ...overrides })
 const claudeLevels: Schemas['ThinkingLevel'][] = ['low', 'medium', 'high', 'xhigh', 'max']
 
 const catalog: Record<string, Model[]> = {
@@ -27,7 +27,7 @@ const catalog: Record<string, Model[]> = {
   openrouter: [model('openai/gpt-5', 'OpenAI: GPT-5'), model('anthropic/claude-sonnet-4.5', 'Anthropic: Claude Sonnet 4.5')],
 }
 
-// The catalog as the server gives it: usable when asked for an Agent or a new Agent (anthropic has a key), models with include=models.
+// The catalog as the server gives it: Pi's providers are whatever the Pi on this computer has; models with include=models.
 function useCatalog(statuses: Schemas['RuntimeList'] = runtimeList(), extra: Provider[] = []) {
   const asked: URLSearchParams[] = []
   server.use(
@@ -35,20 +35,18 @@ function useCatalog(statuses: Schemas['RuntimeList'] = runtimeList(), extra: Pro
     http.get(apiUrl('/model-providers'), ({ request }) => {
       const query = new URL(request.url).searchParams
       asked.push(query)
-      const forSomeone = query.has('agentId') || query.has('projectId') || query.has('scope')
-      const list = [provider('anthropic'), provider('openrouter'), provider('claude-code', { source: 'local_cli', runtime: 'claude-code', authMethods: [] }), ...extra].map((p) => ({
+      const list = [provider('anthropic'), provider('openrouter'), provider('claude-code', { runtime: 'claude-code' }), ...extra].map((p) => ({
         ...p,
-        usable: forSomeone ? p.id === 'anthropic' || p.id === 'claude-code' : null,
         ...(query.get('include') === 'models' ? { models: catalog[p.id] } : {}),
       }))
-      return HttpResponse.json({ piVersion: '1.4.0', catalogGeneratedAt: null, providers: list })
+      return HttpResponse.json({ providers: list })
     }),
     http.get(apiUrl('/model-providers/:providerId/models'), ({ params }) => HttpResponse.json({ providerId: String(params.providerId), models: catalog[String(params.providerId)] ?? [] })),
   )
   return asked
 }
 
-function Picker({ initial = null, level = null, onChoose = () => {}, agentId, newIn, offers, lead }: { initial?: Schemas['ModelRef'] | null; level?: Schemas['ThinkingLevel'] | null; onChoose?: (choice: RunnerChoice) => void; agentId?: string; newIn?: string; offers?: (definition: Schemas['RuntimeDefinition']) => boolean; lead?: (choose: () => void) => RunnerLead }) {
+function Picker({ initial = null, level = null, onChoose = () => {}, offers, lead }: { initial?: Schemas['ModelRef'] | null; level?: Schemas['ThinkingLevel'] | null; onChoose?: (choice: RunnerChoice) => void; offers?: (definition: Schemas['RuntimeDefinition']) => boolean; lead?: (choose: () => void) => RunnerLead }) {
   const [value, setValue] = useState(initial)
   const [thinking, setThinking] = useState(level)
   return (
@@ -56,8 +54,6 @@ function Picker({ initial = null, level = null, onChoose = () => {}, agentId, ne
       <RunnerPicker
         value={value}
         thinkingLevel={thinking}
-        agentId={agentId}
-        newIn={newIn}
         offers={offers}
         lead={lead?.(() => {
           setValue(null)
@@ -78,14 +74,57 @@ function Picker({ initial = null, level = null, onChoose = () => {}, agentId, ne
 const shown = () => screen.getByTestId('value').textContent
 
 describe('runner picker', () => {
-  it('lists the CLIs found on this computer first and the bundled runtime last, each with its state', async () => {
+  it('lists every runtime as a CLI on this computer, in the server order, each with its state and version', async () => {
     useCatalog()
     renderWithQuery(<Picker />)
     const rail = await screen.findByRole('tablist', { name: 'Runtimes' })
-    expect((await within(rail).findAllByRole('tab')).map((tab) => tab.getAttribute('aria-label'))).toEqual(['Claude Code, Ready', 'Pi, Built in, Uses an API key or another subscription'])
-    // With nothing chosen yet, the first runtime is looked at and its models are listed directly.
-    expect(await runnerTab(document.body, 'Claude Code')).toHaveAttribute('aria-selected', 'true')
+    await vi.waitFor(() => expect(within(rail).getAllByRole('tab').map((tab) => tab.getAttribute('aria-label'))).toEqual(['Pi, Ready', 'Claude Code, Ready']))
+    expect(await runnerTab(document.body, 'Pi')).toHaveTextContent('1.5.2')
+    expect(screen.queryByText('Built in')).toBeNull()
+    // With nothing chosen yet, the first runtime is looked at: Pi lists its providers; one runtime with one provider lists its models.
+    expect(await runnerTab(document.body, 'Pi')).toHaveAttribute('aria-selected', 'true')
+    expect(await screen.findByRole('treeitem', { name: 'anthropic' })).toBeInTheDocument()
+    await chooseRunner(userEvent.setup(), document.body, 'Claude Code')
     expect(await modelOptions(document.body)).toEqual(['Claude Opus (latest) (opus)', 'Claude Haiku (latest) (haiku)'])
+    // Its foot line says whose login it runs on, as for any CLI.
+    expect(await screen.findByText("Uses the Claude Code installed on this computer and your login there. The platform doesn't store login details.")).toBeInTheDocument()
+  })
+
+  it('Pi not installed: it is marked so, and shows the command that installs it, then the one that logs it in', async () => {
+    useCatalog(runtimeList({}, { available: false, unavailableReason: 'not_found', login: null, version: null, binaryPath: null }))
+    const user = userEvent.setup()
+    renderWithQuery(<Picker />)
+    const tab = await runnerTab(document.body, 'Pi')
+    await vi.waitFor(() => expect(tab).toHaveAccessibleName('Pi, Not installed'))
+    // A runtime that cannot run goes after those that can.
+    expect(within(screen.getByRole('tablist')).getAllByRole('tab').at(-1)).toBe(tab)
+    await user.click(tab)
+    const panel = screen.getByRole('tabpanel')
+    expect(within(panel).getByRole('heading', { name: 'Set up Pi first' })).toBeInTheDocument()
+    expect(within(panel).getByText("pi wasn't found on this computer: install Pi and make sure pi runs in a terminal.")).toBeInTheDocument()
+    expect(within(panel).getByText('Install it: run this in a terminal on this computer')).toBeInTheDocument()
+    expect(within(panel).getByText('curl -fsSL https://pi.dev/install.sh | sh')).toBeInTheDocument()
+    expect(within(panel).getByText('Log in: run this in a terminal on this computer and follow the prompts')).toBeInTheDocument()
+    expect(within(panel).getByText('pi auth login <provider>')).toBeInTheDocument()
+    // The part in angle brackets is the person's to fill in.
+    expect(within(panel).getByText(/Replace the part in angle brackets/)).toBeInTheDocument()
+    expect(within(panel).getByRole('link', { name: 'Setup guide from the vendor' })).toHaveAttribute('href', 'https://pi.dev')
+    expect(within(panel).queryByRole('tree')).toBeNull()
+    // Each command has its own copy button.
+    expect(within(panel).getAllByRole('button', { name: 'Copy' })).toHaveLength(2)
+  })
+
+  it('Pi too old says which version it needs and offers its installer to update it', async () => {
+    useCatalog(runtimeList({}, { available: false, unavailableReason: 'version_unsupported', version: '1.2.0', login: null }))
+    const user = userEvent.setup()
+    renderWithQuery(<Picker />)
+    const tab = await runnerTab(document.body, 'Pi')
+    await vi.waitFor(() => expect(tab).toHaveAccessibleName('Pi, Too old'))
+    await user.click(tab)
+    const panel = screen.getByRole('tabpanel')
+    expect(within(panel).getByText('Pi on this computer is version 1.2.0; it needs 1.5.1 or later. Update it, then check again.')).toBeInTheDocument()
+    expect(within(panel).getByText('curl -fsSL https://pi.dev/install.sh | sh')).toBeInTheDocument()
+    expect(within(panel).queryByText('pi auth login <provider>')).toBeNull()
   })
 
   it('a CLI that is not installed moves down, shows the install command, and offers no models to choose', async () => {
@@ -94,11 +133,13 @@ describe('runner picker', () => {
     await screen.findByText('Claude Sonnet 4.5')
     const tab = await runnerTab(document.body, 'Claude Code')
     expect(tab).toHaveAccessibleName('Claude Code, Not installed')
-    expect(within(screen.getByRole('tablist')).getAllByRole('tab')[0]).toBe(tab)
+    expect(within(screen.getByRole('tablist')).getAllByRole('tab').at(-1)).toBe(tab)
     await userEvent.click(tab)
     const panel = screen.getByRole('tabpanel')
     expect(within(panel).getByRole('heading', { name: 'Set up Claude Code first' })).toBeInTheDocument()
     expect(within(panel).getByText('curl -fsSL https://claude.ai/install.sh | bash')).toBeInTheDocument()
+    // After installing, it is logged in.
+    expect(within(panel).getByText('claude')).toBeInTheDocument()
     expect(within(panel).getByRole('link', { name: 'Setup guide from the vendor' })).toHaveAttribute('href', 'https://docs.anthropic.com/en/docs/claude-code/setup')
     expect(within(panel).queryByRole('tree')).toBeNull()
     expect(shown()).toBe('anthropic/claude-sonnet-4-5 default')
@@ -146,7 +187,7 @@ describe('runner picker', () => {
     useCatalog()
     const onChoose = vi.fn()
     const user = userEvent.setup()
-    renderWithQuery(<Picker initial={{ provider: 'anthropic', modelId: 'claude-sonnet-4-5' }} level="high" onChoose={onChoose} agentId="agent-1" />)
+    renderWithQuery(<Picker initial={{ provider: 'anthropic', modelId: 'claude-sonnet-4-5' }} level="high" onChoose={onChoose} />)
     await chooseModel(user, document.body, 'haiku', { runtime: 'Claude Code' })
     expect(onChoose).toHaveBeenLastCalledWith({ model: { provider: 'claude-code', modelId: 'haiku' }, thinkingLevel: 'high' })
     // The rail now marks Claude Code as the one in use.
@@ -164,33 +205,23 @@ describe('runner picker', () => {
     expect(onChoose).toHaveBeenLastCalledWith({ model: { provider: 'anthropic', modelId: 'claude-haiku-4-5' }, thinkingLevel: null })
   })
 
-  it('under Pi the providers the Agent can use now come first, under their own heading', async () => {
+  it('under Pi the providers are those the catalog lists for it: the one in use leads, the rest in catalog order, with no headings', async () => {
     const asked = useCatalog()
-    renderWithQuery(<Picker initial={{ provider: 'openrouter', modelId: 'openai/gpt-5' }} agentId="agent-1" />)
+    renderWithQuery(<Picker initial={{ provider: 'openrouter', modelId: 'openai/gpt-5' }} />)
     const tree = await screen.findByRole('tree')
-    await within(tree).findByText('Ready to use')
+    await within(tree).findByText('OpenAI: GPT-5')
     const providers = within(tree).getAllByRole('treeitem').filter((row) => row.hasAttribute('aria-expanded'))
-    expect(providers.map((row) => row.getAttribute('aria-label')?.split(',')[0])).toEqual(['anthropic', 'openrouter'])
-    expect(within(tree).getByText('Needs an account or key first')).toBeInTheDocument()
+    expect(providers.map((row) => row.getAttribute('aria-label')?.split(',')[0])).toEqual(['openrouter', 'anthropic'])
     // The provider in use is open; the others are closed until opened.
-    expect(providers.map((row) => row.getAttribute('aria-expanded'))).toEqual(['false', 'true'])
-    expect(asked.some((query) => query.get('agentId') === 'agent-1')).toBe(true)
-  })
-
-  it('a new Agent asks the catalog for its project or the platform', async () => {
-    const asked = useCatalog()
-    const { unmount } = renderWithQuery(<Picker newIn="project-1" />)
-    await screen.findAllByRole('tab')
-    await vi.waitFor(() => expect(asked.some((query) => query.get('projectId') === 'project-1')).toBe(true))
-    unmount()
-    renderWithQuery(<Picker newIn="platform" />)
-    await vi.waitFor(() => expect(asked.some((query) => query.get('scope') === 'platform')).toBe(true))
+    expect(providers.map((row) => row.getAttribute('aria-expanded'))).toEqual(['true', 'false'])
+    // The catalog is the same for everyone: it is read with no Agent, project or scope.
+    expect(asked.every((query) => !query.has('agentId') && !query.has('projectId') && !query.has('scope'))).toBe(true)
   })
 
   it('a search looks through every provider of Pi at once', async () => {
     useCatalog()
     const user = userEvent.setup()
-    renderWithQuery(<Picker initial={{ provider: 'anthropic', modelId: 'claude-haiku-4-5' }} agentId="agent-1" />)
+    renderWithQuery(<Picker initial={{ provider: 'anthropic', modelId: 'claude-haiku-4-5' }} />)
     await screen.findByText('Claude Haiku 4.5')
     await user.type(modelSearch(document.body), 'sonnet 4.5')
     expect(await modelOptions(document.body)).toEqual(['Claude Sonnet 4.5 (claude-sonnet-4-5)', 'Anthropic: Claude Sonnet 4.5 (anthropic/claude-sonnet-4.5)'])
@@ -289,7 +320,7 @@ describe('runner picker', () => {
   it('a local ACP command a person added is a runtime of its own: its mark is its initial, its one model has no level, and choosing it drops the level', async () => {
     const definitions = runtimeDefinitions()
     server.use(http.get(apiUrl('/runtime-definitions'), () => HttpResponse.json({ runtimes: [...definitions.runtimes, acpCommandDefinition()] })))
-    useCatalog({ runtimes: [...runtimeList().runtimes, acpCommandStatus()] }, [provider(acpRuntimeId, { source: 'local_cli', runtime: acpRuntimeId, authMethods: [], modelCount: 1 })])
+    useCatalog({ runtimes: [...runtimeList().runtimes, acpCommandStatus()] }, [provider(acpRuntimeId, { runtime: acpRuntimeId, modelCount: 1 })])
     catalog[acpRuntimeId] = [acpDefaultModel]
     const user = userEvent.setup()
     renderWithQuery(<Picker initial={{ provider: 'anthropic', modelId: 'claude-sonnet-4-5' }} level="off" />)
@@ -309,7 +340,7 @@ describe('runner picker', () => {
       http.get(apiUrl('/acp-commands'), () => HttpResponse.json({ commands: [acpCommand()] })),
     )
     const found = acpCommandStatus('9b8f0c1d-2e3a-4b5c-8d6e-7f8091a2b3c4')
-    useCatalog({ runtimes: [...runtimeList().runtimes, acpCommandStatus(undefined, { available: false, binaryPath: null, unavailableReason: 'not_found', login: null }), found] }, [provider(found.id, { source: 'local_cli', runtime: found.id, authMethods: [], modelCount: 1 })])
+    useCatalog({ runtimes: [...runtimeList().runtimes, acpCommandStatus(undefined, { available: false, binaryPath: null, unavailableReason: 'not_found', login: null }), found] }, [provider(found.id, { runtime: found.id, modelCount: 1 })])
     const user = userEvent.setup()
     renderWithQuery(<Picker />)
     // Its stamp says the program can't be found, not that something isn't installed.
@@ -332,7 +363,8 @@ describe('runner picker', () => {
     expect(shown()).toBe('claude-code/haiku xhigh')
   })
   describe('a first entry that is not a runtime, and only some runtimes (who writes with AI)', () => {
-    const local = (definition: Schemas['RuntimeDefinition']) => definition.capabilities.accounts === 'local'
+    // Every runtime but the default one (Pi), as for who writes with AI.
+    const local = (definition: Schemas['RuntimeDefinition']) => !definition.isDefault
     const automatic = (choose: () => void): RunnerLead => ({
       name: 'Automatic',
       mark: <span>A</span>,
@@ -402,15 +434,14 @@ describe('runner picker', () => {
   describe('runtime mark skin rendering', () => {
     it('renders unified ink-framed runtime logos across mono and plate themes', () => {
       const definitions = runtimeDefinitions().runtimes
-      const bundled = definitions.find((item) => item.capabilities.bundled)!
-      const localCli = definitions.find((item) => !item.capabilities.bundled)!
+      const [pi, claude] = definitions
       try {
         for (const skin of ['mono', 'plate'] as const) {
           setSkin(skin)
           const view = renderWithQuery(
             <>
-              <RuntimeMark runtime={bundled} />
-              <RuntimeMark runtime={localCli} />
+              <RuntimeMark runtime={pi} />
+              <RuntimeMark runtime={claude} />
             </>,
           )
           expect(view.container.innerHTML).not.toContain('mix-blend-mode: multiply')

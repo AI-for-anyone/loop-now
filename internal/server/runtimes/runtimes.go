@@ -1,7 +1,8 @@
-// Package runtimes reports whether the Agent runtimes are available on this machine (GET /runtimes): the bundled Pi is
-// always available; for a CLI runtime (Claude Code, Codex) it checks whether the CLI is on the login shell's PATH,
-// whether its version can be read and is supported, and the login state as answered by the CLI itself (the platform
-// does not read its credentials, it only takes whether it is logged in, the login method and the subscription type).
+// Package runtimes reports whether the Agent runtimes are available on this machine (GET /runtimes): for each CLI runtime
+// (Pi, Claude Code, Codex, Grok, Antigravity, the local ACP commands) it checks whether the CLI is on the login shell's
+// PATH, whether its version can be read and is supported, and the login state as answered by the CLI itself (the
+// platform does not read its credentials, it only takes whether it is logged in, the login method and the subscription
+// type).
 package runtimes
 
 import (
@@ -47,17 +48,15 @@ type Status struct {
 	CheckedAt         time.Time `json:"checkedAt"`
 }
 
-// Login is the login state reported by Claude Code itself; it has no email, organization or similar details.
+// Login is the login state reported by the CLI itself; it has no email, organization or similar details.
 type Login struct {
 	State            string  `json:"state"`
 	AuthMethod       *string `json:"authMethod"`
 	SubscriptionType *string `json:"subscriptionType"`
 }
 
-// Checker checks each runtime. The zero value is not usable: PiVersion must be set; when UserPath or RealHome is nil,
-// Claude Code is reported as not found.
+// Checker checks each runtime. When UserPath or RealHome is nil, Claude Code is reported as not found.
 type Checker struct {
-	PiVersion    func() string
 	UserPath     func(context.Context) []string
 	RealHome     func() (string, error)
 	ExecBasePath string
@@ -75,6 +74,13 @@ type Checker struct {
 	// not found. GrokBin and AntigravityBin are their executables (for tests); when empty they are looked up in UserPath.
 	ACPEnv                  func(ctx context.Context) []string
 	GrokBin, AntigravityBin string
+	// PiEnv is the environment for running pi's own short commands, given the directory of the login shell's PATH pi
+	// was found in; nil, or a nil result, reports Pi as not found. PiBin is the pi executable (for tests); when empty it
+	// is looked up in UserPath. PiLogin gives the last login conclusion the read of Pi's model list kept (acpcli.LoggedIn
+	// or LoggedOut; empty when there is none yet).
+	PiEnv   func(ctx context.Context, foundIn string) []string
+	PiBin   string
+	PiLogin func() string
 	// ACPLogin gives the last login conclusion for Grok or Antigravity (acpcli.LoggedIn, LoggedOut or Unknown; empty when
 	// there is none yet), which the background read of their model lists keeps; the status then runs no command that
 	// goes online. Nil runs grok models or agy models in the check.
@@ -154,10 +160,7 @@ func (c *Checker) check(ctx context.Context) []Status {
 	for i, rt := range all {
 		var run func(context.Context) Status
 		switch probe, ok := probes[rt.ID]; {
-		case rt.Capabilities.Bundled && bundledVersions[rt.ID] != nil:
-			version := bundledVersions[rt.ID](c)
-			run = func(context.Context) Status { return c.bundled(rt.ID, version, at) }
-		case ok && !rt.Capabilities.Bundled:
+		case ok:
 			run = func(ctx context.Context) Status { return probe(c, ctx, at) }
 		case rt.Command != nil:
 			run = func(ctx context.Context) Status { return c.localCommand(ctx, at, rt) }
@@ -181,30 +184,13 @@ func (c *Checker) check(ctx context.Context) []Status {
 	return out
 }
 
-// bundledVersions reads the version of each bundled runtime; a bundled runtime is always available.
-var bundledVersions = map[string]func(*Checker) string{
-	agentruntime.Pi: func(c *Checker) string {
-		if c.PiVersion == nil {
-			return ""
-		}
-		return c.PiVersion()
-	},
-}
-
-// probes check each runtime that is not bundled: whether it is installed, its version and its login.
+// probes check each built-in runtime: whether it is installed, its version and its login.
 var probes = map[string]func(*Checker, context.Context, time.Time) Status{
+	agentruntime.Pi:         (*Checker).pi,
 	agentruntime.ClaudeCode: (*Checker).claude,
 	agentruntime.Codex:      (*Checker).codex,
 	agentruntime.Grok:       func(c *Checker, ctx context.Context, at time.Time) Status { return c.acp(ctx, at, agentruntime.Grok) },
 	agentruntime.Antigravity: func(c *Checker, ctx context.Context, at time.Time) Status {
 		return c.acp(ctx, at, agentruntime.Antigravity)
 	},
-}
-
-func (c *Checker) bundled(id, version string, at time.Time) Status {
-	s := Status{ID: id, Available: true, CheckedAt: at}
-	if version != "" {
-		s.Version = &version
-	}
-	return s
 }

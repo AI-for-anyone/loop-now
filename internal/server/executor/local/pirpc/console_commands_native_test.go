@@ -13,23 +13,17 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"loop-now/internal/server/preflight"
 )
 
 // Real installed Pi 1.4 `pi --offline --export <session> <out>` (what the platform's /export html runs) on a synthetic
 // session. Pi embeds the session as base64 JSON in <script id="session-data">. No model request, credentials,
 // user HOME or network is used.
 func TestInstalledPi14ExportFile(t *testing.T) {
-	if _, err := exec.LookPath("pi"); err != nil {
-		t.Skip("pi is not installed on this machine")
-	}
+	r := installedPi(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
 	root := t.TempDir()
-	r, err := preflight.Resolve(ctx, preflight.Options{PiBin: "pi", PiVersion: "1.4.0", NodeBin: "node", WorkRoot: filepath.Join(root, "work"), HomeDirs: []string{"/nonexistent"}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	var err error
 	preload := filepath.Join(root, "deny.mjs")
 	const networkGuard = `import net from 'node:net';import tls from 'node:tls';import dgram from 'node:dgram';import {writeFileSync} from 'node:fs';let denied=0;const reject=()=>{denied++;throw Error('network denied by export fixture')};net.Socket.prototype.connect=reject;tls.connect=reject;dgram.createSocket=reject;globalThis.fetch=reject;process.on('exit',()=>writeFileSync(process.env.EXPORT_NETWORK_REPORT,JSON.stringify({denied})));`
 	if err = os.WriteFile(preload, []byte(networkGuard), 0600); err != nil {
@@ -50,7 +44,7 @@ func TestInstalledPi14ExportFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	network, output := filepath.Join(root, "network.json"), filepath.Join(root, "export.html")
-	cmd := exec.CommandContext(ctx, r.NodeBin, "--import", preload, filepath.Join(r.PiPackageDir, "dist/bundle/cli.js"), "--offline", "--export", session, output)
+	cmd := exec.CommandContext(ctx, r.Node, "--import", preload, r.CLI, "--offline", "--export", session, output)
 	cmd.Dir = root
 	cmd.Env = []string{"HOME=" + root, "PATH=/usr/bin:/bin", "PI_CODING_AGENT_DIR=" + filepath.Join(root, "agent"), "PI_OFFLINE=1", "PI_TELEMETRY=0", "EXPORT_NETWORK_REPORT=" + network}
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -77,9 +71,7 @@ func TestInstalledPi14ExportFile(t *testing.T) {
 // ("Nothing to compact") and one whose last entry is a compaction ("Already compacted"). Both are normal skipped
 // outcomes, not errors. No model request, credentials, user HOME or network is used.
 func TestInstalledPi14CompactSkips(t *testing.T) {
-	if _, err := exec.LookPath("pi"); err != nil {
-		t.Skip("pi is not installed on this machine")
-	}
+	r := installedPi(t)
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	user := map[string]any{"type": "message", "id": "user-entry", "parentId": nil, "timestamp": now,
 		"message": map[string]any{"role": "user", "content": []any{map[string]any{"type": "text", "text": "hello"}}, "timestamp": time.Now().UnixMilli()}}
@@ -100,10 +92,7 @@ func TestInstalledPi14CompactSkips(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 			defer cancel()
 			root := t.TempDir()
-			r, err := preflight.Resolve(ctx, preflight.Options{PiBin: "pi", PiVersion: "1.4.0", NodeBin: "node", WorkRoot: filepath.Join(root, "work"), HomeDirs: []string{"/nonexistent"}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			var err error
 			preload := filepath.Join(root, "deny.mjs")
 			const networkGuard = `import net from 'node:net';import tls from 'node:tls';import dgram from 'node:dgram';const reject=()=>{throw Error('network denied by compact fixture')};net.Socket.prototype.connect=reject;tls.connect=reject;dgram.createSocket=reject;globalThis.fetch=reject;`
 			if err = os.WriteFile(preload, []byte(networkGuard), 0600); err != nil {
@@ -119,8 +108,8 @@ func TestInstalledPi14CompactSkips(t *testing.T) {
 			if err = os.WriteFile(session, raw, 0600); err != nil {
 				t.Fatal(err)
 			}
-			args := []string{"--import", preload, filepath.Join(r.PiPackageDir, "dist/bundle/cli.js"), "--mode", "rpc", "--offline", "--session", session, "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-themes", "--provider", "openai-codex", "--model", "gpt-6.1-sol"}
-			cmd := exec.CommandContext(ctx, r.NodeBin, args...)
+			args := []string{"--import", preload, r.CLI, "--mode", "rpc", "--offline", "--session", session, "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-themes", "--provider", "openai-codex", "--model", "gpt-6.1-sol"}
+			cmd := exec.CommandContext(ctx, r.Node, args...)
 			cmd.Dir = root
 			cmd.Env = []string{"HOME=" + root, "PATH=/usr/bin:/bin", "PI_CODING_AGENT_DIR=" + filepath.Join(root, "agent"), "PI_OFFLINE=1", "PI_TELEMETRY=0"}
 			client, err := Start(cmd)

@@ -20,7 +20,7 @@ export function LoginFeedback({ view, hasAccount = false, blocked = false, cance
 }) {
   const waiting = view === 'opening' || view === 'waiting'
   const failed = view === 'failed' || view === 'expired'
-  const copy = t.config.modelLogin
+  const copy = t.credentials.login
   return (
     <Alert variant={failed ? 'error' : 'info'} role={failed ? 'alert' : 'status'} aria-live={failed ? 'assertive' : 'polite'} aria-atomic="true" className="min-w-0">
       <AlertTitle>{copy.state[view]}</AlertTitle>

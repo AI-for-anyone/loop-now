@@ -2,21 +2,15 @@ import { useEffect, useRef } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router'
 import { SubNav } from '@/components/IndexTabs'
 import { PageBody } from '@/components/Sheet'
-import type { Schemas } from '@/api/client'
 import { useAgentStatus } from '@/api/queries'
 import { config } from '@/config'
 import { useAgentContext } from '@/features/agents/agent-context'
 import { t } from '@/i18n'
-import { ErrorAlert } from '@/components/ErrorAlert'
-import { useRuntimeLookup } from '@/lib/runtime'
 import { cn } from '@/lib/utils'
 import { BasicSection } from './BasicSection'
 import { ClisSection } from './ClisSection'
 import { tabRulerSections } from './ConfigToc'
 import { DangerZone } from './DangerZone'
-import { ModelCredentialSection } from './ModelCredentialSection'
-import { LocalAccountSection } from './RuntimeNotes'
-import { Section } from './Section'
 import { parseConfigTab, resolveConfigHash, sectionId, sectionTitleId, tabPanelId, type ConfigTab } from './sections'
 import { SkillsSection } from './SkillsSection'
 import { PermissionsSection, WorkSection } from './WorkSection'
@@ -25,7 +19,6 @@ import { AgentLocalDirectoriesSection } from '@/features/local-mode/LocalDirecto
 import { DraftNavigationGuard } from '@/features/prompts/DraftNavigationGuard'
 import { PagePluginActions } from '@/features/plugins/PluginActions'
 import { useScope } from '@/features/projects/scope-context'
-import { ProjectModelSelection } from '@/features/project-credentials/AgentAccountSelection'
 
 export function ConfigPage() {
   const { agent } = useAgentContext()
@@ -113,7 +106,6 @@ export function ConfigPage() {
             {/* All four tab panels stay mounted (hidden via CSS when inactive) so unsaved edits survive tab switches and DraftNavigationGuard guards route exits. */}
             <div role="tabpanel" id={tabPanelId('general')} data-tab-panel="general" data-state={activeTab === 'general' ? 'active' : 'inactive'} className={panelClass('general')}>
               <BasicSection key={agent.id} agent={agent} busy={busy} />
-              {agent.scope === 'project' ? <ProjectModelSelection key={`model-selection:${agent.id}`} agent={agent} /> : <PlatformModelAccount agent={agent} />}
               <PermissionsSection key={`permissions:${agent.id}`} agent={agent} />
             </div>
             <div role="tabpanel" id={tabPanelId('workspace')} data-tab-panel="workspace" data-state={activeTab === 'workspace' ? 'active' : 'inactive'} className={panelClass('workspace')}>
@@ -133,13 +125,4 @@ export function ConfigPage() {
       </div>
     </DraftNavigationGuard>
   )
-}
-
-// The model account section of a platform Agent: a runtime with its own login on this computer needs no account; the others log in to
-// their model provider here. Shown once the runtime definitions are read; if they cannot be read, the section says why.
-function PlatformModelAccount({ agent }: { agent: Schemas['Agent'] }) {
-  const lookup = useRuntimeLookup()
-  const runtime = lookup.get(agent.runtime)
-  if (!runtime) return lookup.error ? <Section id="model-credential" title={t.config.modelCredential.title}><ErrorAlert error={lookup.error} /></Section> : null
-  return runtime.capabilities.accounts === 'local' ? <LocalAccountSection runtime={runtime} /> : <ModelCredentialSection key={`${agent.id}:${agent.model.provider}`} agent={agent} />
 }

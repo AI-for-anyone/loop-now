@@ -84,9 +84,10 @@ func TestBaselineShape(t *testing.T) {
 	// The baseline has 90 tables (the 87 tables from PG plus sequences and the two plugin event capture tables),
 	// migration 2 adds the 3 tables for local mode, migration 13 the local ACP commands, and migration 15 who writes
 	// with AI, migration 16 background tasks, migration 18 permission settings and requests, migration 19 the remote
-	// door setting and device sessions; migration 20 drops the plugin grants and the extension dialogs.
-	if len(ts) != 98 {
-		t.Errorf("%d tables in total, want 98", len(ts))
+	// door setting and device sessions; migration 20 drops the plugin grants and the extension dialogs; migration 26
+	// drops the six model account tables and adds model_accounts_retired.
+	if len(ts) != 93 {
+		t.Errorf("%d tables in total, want 93", len(ts))
 	}
 	for _, name := range eventsTables {
 		var n int
@@ -131,7 +132,7 @@ func TestBaselineShape(t *testing.T) {
 }
 
 // latestVersion is the version of the last migration; update it when adding a migration.
-const latestVersion = 25
+const latestVersion = 26
 
 // TestMigrateToBaseline: when importing an old database, first migrate only to the baseline (without the tables added
 // after the baseline), then to the latest.
@@ -924,7 +925,8 @@ func TestPluginsPlatformOnlyMigration(t *testing.T) {
 	insertDummy(t, raw, "project_model_auth_operations", map[string]any{"id": uuid.NewString(), "project_id": project, "provider": "grok-cli", "status": "failed", "error_code": "extension_load_failed", "completed_at": 1})
 	insertDummy(t, raw, "model_auth_operations", map[string]any{"id": uuid.NewString(), "agent_id": agent, "provider": "openai-codex", "status": "failed", "error_code": "auth_timeout", "completed_at": 1})
 
-	if err := schema.Migrate(ctx, d, log); err != nil {
+	// Only up to 20: migration 26 drops the login operation tables.
+	if err := schema.MigrateTo(ctx, d, log, 20); err != nil {
 		t.Fatal(err)
 	}
 	for _, table := range []string{"agent_plugin_grants", "extension_dialogs"} {

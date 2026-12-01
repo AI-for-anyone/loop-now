@@ -3,13 +3,14 @@ package app_test
 import (
 	"context"
 	"encoding/json"
-	"github.com/google/uuid"
 	"loop-now/internal/server/apitypes"
 	cm "loop-now/internal/server/credentialmodel"
 	"loop-now/internal/server/larkauth/larktest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 func waitLarkApp(t *testing.T, s *server, base string, id uuid.UUID, want string) cm.CLIAuthState {
@@ -36,7 +37,6 @@ func TestLarkAppOfficialProtocolSourceAndNormalCapture(t *testing.T) {
 	project := decode[apitypes.Context](t, s.must(200, "GET", "/context", nil)).Project.ID
 	base := "/projects/" + project.String() + "/cli-auth/operations"
 	accounts := "/projects/" + project.String() + "/credential-accounts"
-	s.must(201, "POST", accounts, map[string]any{"purpose": "model", "provider": "anthropic", "name": "offline model", "credential": map[string]string{"type": "api_key", "key": "synthetic-lark-model"}})
 	source := decode[cm.Account](t, s.must(201, "POST", accounts, map[string]any{"purpose": "cli", "cli": "lark-cli", "name": "original bot app", "credential": map[string]any{"type": "cli", "fields": map[string]string{"appId": "app-fixture", "appSecret": "fixture-app-secret", "brand": "feishu"}}}))
 	if source.Status != "saved" || source.LarkIdentity != nil || source.LarkApplication == nil || source.LarkApplication.AppID != "app-fixture" {
 		t.Fatal("safe bot/source projection invalid")

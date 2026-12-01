@@ -5,9 +5,7 @@ import (
 	"os"
 
 	"github.com/google/uuid"
-	"loop-now/internal/server/agentruntime"
 	"loop-now/internal/server/apperr"
-	"loop-now/internal/server/modelcredential"
 	"loop-now/internal/server/taskmodel"
 	"loop-now/internal/server/taskruntime"
 
@@ -117,49 +115,8 @@ func (s *Store) TaskConsoleGuardTx(ctx context.Context, m *TaskMutation, target 
 	if cfg.Provider == "" || cfg.ModelID == "" {
 		return "chat_unavailable", nil
 	}
-	creds, e := snap.Credentials()
-	if e != nil {
+	if _, e := snap.Credentials(); e != nil {
 		return "chat_unavailable", nil
-	}
-	if b := creds.ModelAuth; b != nil {
-		if b.AgentID != target.AgentID || b.Provider != cfg.Provider {
-			return "chat_unavailable", nil
-		}
-		v, e := scanModelAuthVersion(m.Tx.QueryRow(ctx, `SELECT `+modelAuthVersionColumns+` FROM model_auth_versions WHERE id=$1`, b.VersionID))
-		if e == db.ErrNoRows {
-			return "chat_unavailable", nil
-		}
-		if e != nil {
-			return "", e
-		}
-		if v.Provider != b.Provider || v.RefreshState == "unavailable" {
-			return "chat_unavailable", nil
-		}
-		ownerOK := false
-		if b.OwnerKind == "project" {
-			ownerOK = b.ProjectID != nil && *b.ProjectID == m.Record.View.Task.ProjectID && b.AccountID != nil && v.ProjectAccountID != nil && *b.AccountID == *v.ProjectAccountID
-		} else if b.OwnerKind == "" {
-			ownerOK = v.ProjectAccountID == nil && v.AgentID == b.AgentID
-			if !ownerOK {
-				if e := m.Tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM project_model_legacy_bindings WHERE version_id=$1 AND source_agent_id=$2 AND provider=$3 AND project_id=$4 AND account_id=$5)`, v.ID, b.AgentID, b.Provider, m.Record.View.Task.ProjectID, v.ProjectAccountID).Scan(&ownerOK); e != nil {
-					return "", e
-				}
-			}
-		}
-		if !ownerOK {
-			return "chat_unavailable", nil
-		}
-		credential, e := modelcredential.Decode(v.Secret)
-		if e != nil || credential.AuthMethod() != v.AuthMethod {
-			return "chat_unavailable", nil
-		}
-	} else if agentruntime.ForProvider(cfg.Provider).Capabilities.Accounts != agentruntime.AccountsLocal {
-		// A runtime on its own CLI's login on this computer (accounts = local, such as Claude Code) captured no model
-		// key, and its run needs none; only the other runtimes need the captured one.
-		credential, e := modelcredential.LegacySingleKey(cfg.Provider, creds.Model)
-		if e != nil || credential.Kind() == "" {
-			return "chat_unavailable", nil
-		}
 	}
 	return "", nil
 }

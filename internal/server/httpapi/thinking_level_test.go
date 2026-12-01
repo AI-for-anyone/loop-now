@@ -10,7 +10,7 @@ import (
 
 func TestAgentThinkingLevelHTTPPersistenceAndModelValidation(t *testing.T) {
 	e := newEnv(t)
-	models := modelcatalog.New("1.4.0", nil, []modelcatalog.Provider{{ID: "anthropic", Models: []modelcatalog.Model{
+	models := modelcatalog.New([]modelcatalog.Provider{{ID: "anthropic", Models: []modelcatalog.Model{
 		{ID: "claude-x", Reasoning: true, ThinkingLevels: []string{"low", "medium", "high"}, DefaultThinkingLevel: "medium"},
 		{ID: "plain", ThinkingLevels: []string{"off"}, DefaultThinkingLevel: "off"},
 	}}})

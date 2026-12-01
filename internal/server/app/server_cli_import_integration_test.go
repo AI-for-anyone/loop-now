@@ -20,7 +20,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"loop-now/internal/server/app"
 	"loop-now/internal/server/auth"
 	"loop-now/internal/server/cliimport"
@@ -31,6 +30,8 @@ import (
 	"loop-now/internal/server/taskmodel"
 	"loop-now/internal/server/taskruntime"
 	"loop-now/internal/server/workflow"
+
+	"github.com/google/uuid"
 )
 
 func TestCLIImportActualAppExplicitScanAtomicSaveReplayAndRecovery(t *testing.T) {
@@ -60,7 +61,7 @@ func TestCLIImportActualAppExplicitScanAtomicSaveReplayAndRecovery(t *testing.T)
 		if e != nil {
 			t.Fatal(e)
 		}
-		a, e := app.Build(context.Background(), &w.cfg, config.NewLogger(io.Discard, "json", 0), app.Options{Listener: ln, HomeDirs: []string{"/nonexistent-home"}, CLIImportReaderFactory: factory})
+		a, e := app.Build(context.Background(), &w.cfg, config.NewLogger(io.Discard, "json", 0), app.Options{PiBin: w.piBin, Listener: ln, HomeDirs: []string{"/nonexistent-home"}, CLIImportReaderFactory: factory})
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -205,7 +206,7 @@ func startCLIImportWorld(t *testing.T, w *world, factory func(context.Context) (
 	if e != nil {
 		t.Fatal(e)
 	}
-	a, e := app.Build(context.Background(), &w.cfg, config.NewLogger(io.Discard, "json", 0), app.Options{Listener: ln, HomeDirs: []string{"/nonexistent-home"}, CLIImportReaderFactory: factory})
+	a, e := app.Build(context.Background(), &w.cfg, config.NewLogger(io.Discard, "json", 0), app.Options{PiBin: w.piBin, Listener: ln, HomeDirs: []string{"/nonexistent-home"}, CLIImportReaderFactory: factory})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -458,7 +459,6 @@ func TestCLIImportActualAppSecondAccountKeepsCapturedTaskAndPrivate(t *testing.T
 	}
 	_, agent := s.createAgent("captured import owner")
 	project := *agent.ProjectID
-	s.must(201, "POST", "/projects/"+project.String()+"/credential-accounts", map[string]any{"purpose": "model", "provider": "anthropic", "name": "synthetic model", "credential": map[string]any{"type": "api_key", "key": "synthetic-model-key"}})
 	s.must(201, "POST", "/projects/"+project.String()+"/credential-accounts", map[string]any{"purpose": "cli", "cli": "gh", "name": "original A", "credential": map[string]any{"type": "cli", "fields": map[string]string{"token": "synthetic-task-A"}}})
 	if e := s.a.Store.AddAgentCLI(ctx, agent.ID, "gh"); e != nil {
 		t.Fatal(e)

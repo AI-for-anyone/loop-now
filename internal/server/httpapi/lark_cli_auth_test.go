@@ -1,6 +1,7 @@
 package httpapi_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"log/slog"
@@ -9,17 +10,36 @@ import (
 	"loop-now/internal/server/larkauth/larktest"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 )
 
+// logBuffer collects what a logger writes, safe to read while the service still logs.
+type logBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *logBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *logBuffer) Snapshot() []byte {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return append([]byte(nil), l.b.Bytes()...)
+}
+
 // Actual router, validators, worker, cipher store and loopback provider.
 func TestLarkLoginHTTPPermissionsPresenceAndSafeProjection(t *testing.T) {
 	e := newEnv(t)
 	p := larktest.New(t)
-	logs := &safetyLogs{}
+	logs := &logBuffer{}
 	s := cliauth.NewService(e.st, nil, nil, cliauth.ServiceOptions{LoginTimeout: 10 * time.Second, RecordTimeout: time.Second}, slog.New(slog.NewJSONHandler(logs, nil)))
 	s.Lark, s.Account = p.Client, e.api.ProjectCredentials.Get
 	e.api.CLIAuth = s

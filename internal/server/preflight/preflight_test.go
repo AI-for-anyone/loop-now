@@ -44,26 +44,8 @@ func TestPrepareWorkRootRejectsAncestorContextFile(t *testing.T) {
 	}
 }
 
-func TestPiVersionMismatch(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the fake pi is a sh script")
-	}
-	dir := t.TempDir()
-	fake := filepath.Join(dir, "pi")
-	if err := os.WriteFile(fake, []byte("#!/bin/sh\necho 1.2.0\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	err := checkPiVersion(context.Background(), "", fake, "1.1.0", "/usr/bin:/bin")
-	if err == nil || !strings.Contains(err.Error(), "1.1.0") || !strings.Contains(err.Error(), "1.2.0") {
-		t.Fatalf("should report the expected and the actual version: %v", err)
-	}
-	if err := checkPiVersion(context.Background(), "", fake, "1.2.0", "/usr/bin:/bin"); err != nil {
-		t.Fatalf("should pass when the versions match: %v", err)
-	}
-}
-
 func TestDeriveExecBasePathOrder(t *testing.T) {
-	p := DeriveExecBasePath(filepath.Join(SystemDirs[0], "true"), filepath.Join(SystemDirs[0], "git"))
+	p := DeriveExecBasePath(filepath.Join(SystemDirs[0], "git"))
 	parts := strings.Split(p, string(os.PathListSeparator))
 	if parts[len(parts)-1] != SystemDirs[len(SystemDirs)-1] {
 		t.Fatalf("system directories should come last: %s", p)
@@ -76,9 +58,9 @@ func TestDeriveExecBasePathOrder(t *testing.T) {
 	}
 }
 
-// TestDeriveExecBasePathNodeFirst checks that node's directory comes first, so another node installed on the host does
-// not shadow the configured one.
-func TestDeriveExecBasePathNodeFirst(t *testing.T) {
+// The Agents' base PATH has no node directory of Loop Now's own: Agents use the node on the person's PATH. Loop Now's
+// own Node work puts its node's directory first, so another node installed on the host does not shadow it.
+func TestToolPathNodeFirst(t *testing.T) {
 	dir := t.TempDir()
 	node := filepath.Join(dir, "node")
 	if err := os.WriteFile(node, []byte("#!/bin/sh\n"), 0o755); err != nil {
@@ -88,26 +70,36 @@ func TestDeriveExecBasePathNodeFirst(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p := DeriveExecBasePath(node, filepath.Join(SystemDirs[0], "git")); !strings.HasPrefix(p, real+string(os.PathListSeparator)) {
-		t.Fatalf("node's directory should come first: %s", p)
+	base := DeriveExecBasePath(filepath.Join(SystemDirs[0], "git"))
+	if strings.Contains(base, real) {
+		t.Fatalf("the Agents' base PATH must not hold the node directory: %s", base)
+	}
+	if p := ToolPath(node, base); p != real+string(os.PathListSeparator)+base {
+		t.Fatalf("node's directory should come first in the tool PATH: %s", p)
+	}
+	if p := ToolPath(filepath.Join(SystemDirs[0], "node"), base); p != base {
+		t.Fatalf("a node in a system directory adds nothing: %s", p)
 	}
 }
 
-func TestResolveWithLocalPi(t *testing.T) {
-	if _, err := lookPath("pi"); err != nil {
-		t.Skip("pi is not installed on this machine")
+// Startup needs node, git and a work root; no Pi.
+func TestResolveWithoutPi(t *testing.T) {
+	if _, err := lookPath("git"); err != nil {
+		t.Skip("git is not installed on this machine")
 	}
-	r, err := Resolve(context.Background(), Options{
-		PiBin: "pi", PiVersion: "1.4.0", NodeBin: "node",
-		WorkRoot: filepath.Join(t.TempDir(), "root"), HomeDirs: []string{"/nonexistent-home"},
-	})
+	dir := t.TempDir()
+	node := filepath.Join(dir, "node")
+	if err := os.WriteFile(node, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r, err := Resolve(context.Background(), Options{NodeBin: node, WorkRoot: filepath.Join(t.TempDir(), "root"), HomeDirs: []string{"/nonexistent-home"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(r.PiAIDir, "dist", "providers", "all.js")); err != nil {
-		t.Fatalf("wrong derived pi-ai directory: %s", r.PiAIDir)
+	if r.NodeBin != node || !strings.HasSuffix(r.ToolPath, r.ExecBasePath) || strings.Contains(r.ExecBasePath, dir) {
+		t.Fatalf("resolved %+v", r)
 	}
-	if !strings.HasSuffix(r.ExecBasePath, "/usr/bin:/bin:/usr/sbin:/sbin") {
+	if runtime.GOOS != "windows" && !strings.HasSuffix(r.ExecBasePath, "/usr/bin:/bin:/usr/sbin:/sbin") {
 		t.Fatalf("wrong exec PATH: %s", r.ExecBasePath)
 	}
 }

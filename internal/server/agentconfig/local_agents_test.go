@@ -20,8 +20,8 @@ import (
 func localAgentsEnv(t *testing.T) *env {
 	t.Helper()
 	e := newEnv(t)
-	e.svc.Models = modelcatalog.New("1.1.0", nil, []modelcatalog.Provider{
-		{ID: "anthropic", AuthMethods: []string{"api_key"}, APIKeyEnvVars: []string{"ANTHROPIC_API_KEY"}, Models: []modelcatalog.Model{{ID: "claude-x", Name: "Claude X"}}},
+	e.svc.Models = modelcatalog.New([]modelcatalog.Provider{
+		{ID: "anthropic", Models: []modelcatalog.Model{{ID: "claude-x", Name: "Claude X"}}},
 		modelcatalog.ClaudeCodeProvider(),
 		modelcatalog.CodexProvider([]modelcatalog.CodexModel{{ID: "gpt-6", Name: "GPT-6"}}),
 	})
@@ -176,5 +176,12 @@ func TestDefaultModeOnlyWhereOffered(t *testing.T) {
 	if _, err := e.svc.CreateAgentWithSettings(ctx, e.scope, "pi-asked", "anthropic", "claude-x", "", nil, nil,
 		agentconfig.AgentSettings{PermissionMode: strPtr("supervised")}); fieldOf(t, err) != "permissionMode" {
 		t.Fatalf("Pi with Supervised asked for: %v", err)
+	}
+}
+
+func switchModel(t *testing.T, e *env, id store.Agent, provider, model string) {
+	t.Helper()
+	if _, err := e.svc.UpdateAgent(context.Background(), id.ID, agentconfig.AgentPatch{Provider: &provider, ModelID: &model}); err != nil {
+		t.Fatalf("switch to %s: %v", provider, err)
 	}
 }

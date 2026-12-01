@@ -25,7 +25,7 @@ type agentDirs struct {
 	root      string // <WORK_ROOT>/agents/<id>
 	home      string // separate HOME; deleted as a whole when the Agent is deleted
 	tmp       string // TMPDIR
-	pi        string // PI_CODING_AGENT_DIR
+	pi        string // the Pi directory of versions before Pi was installed separately (credentials, models.json); removed
 	sessions  string // --session-dir
 	skills    string // rebuilt from the config on every start
 	prompt    string // --append-system-prompt file
@@ -66,7 +66,7 @@ func (e *Executor) dirs(agentID uuid.UUID) agentDirs {
 }
 
 func (d agentDirs) ensure() error {
-	for _, dir := range []string{d.root, d.home, d.tmp, d.pi, d.sessions, d.workspace} {
+	for _, dir := range []string{d.root, d.home, d.tmp, d.sessions, d.workspace} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return err
 		}
@@ -139,8 +139,6 @@ func (e *Executor) buildEnv(d agentDirs, snap agentconfig.Snapshot, cliBinDirs, 
 	}
 	set("HOME", home)
 	set("TMPDIR", d.tmp)
-	set("PI_CODING_AGENT_DIR", d.pi)
-	set("PI_OFFLINE", "1")
 	set("GIT_TERMINAL_PROMPT", "0")
 	set("USER", e.o.Username)
 	set("LOGNAME", e.o.Username)
@@ -257,9 +255,15 @@ func removeIfExists(path string) error {
 	return nil
 }
 
-// piArgs returns the arguments for starting Pi.
-func piArgs(d agentDirs, snap agentconfig.Snapshot, skillDirs []string, sessionFile string) []string {
-	args := []string{"--mode", "rpc", "--no-approve", "--offline", "--no-skills", "--no-extensions"}
+// piArgs returns the arguments for starting Pi. Pi always uses its own login, models and settings. With the person's
+// own configuration (own) it also loads their extensions, Skills, prompt templates, themes, MCP servers and the
+// project files they trusted, as in their terminal; without it none of those load (Pi's own settings.json still applies,
+// as Pi has no switch for it). The Agent's Skills come with --skill either way.
+func piArgs(d agentDirs, snap agentconfig.Snapshot, skillDirs []string, sessionFile string, own bool) []string {
+	args := []string{"--mode", "rpc"}
+	if !own {
+		args = append(args, "--no-approve", "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-themes", "--no-mcp")
+	}
 	for _, s := range skillDirs {
 		args = append(args, "--skill", s)
 	}
@@ -286,13 +290,6 @@ func (e *Executor) modelSecretEnv(name string) bool {
 	}
 	if _, reserved := e.tmpl.ReservedEnvBy(name); reserved {
 		return true
-	}
-	if e.o.Models != nil {
-		for _, provider := range e.o.Models.Snapshot().Providers {
-			if slices.Contains(provider.APIKeyEnvVars, name) {
-				return true
-			}
-		}
 	}
 	return strings.Contains(name, "API_KEY") || strings.Contains(name, "ACCESS_TOKEN") || strings.Contains(name, "REFRESH_TOKEN") || name == "ANTHROPIC_AUTH_TOKEN" || name == "ANTHROPIC_OAUTH_TOKEN"
 }

@@ -27,11 +27,7 @@ func purgeAgentCredentials(ctx context.Context, tx *db.Tx, ids []uuid.UUID) erro
 	for _, query := range []string{
 		`DELETE FROM agent_db_connection_sets WHERE agent_id IN (SELECT value FROM json_each($1))`,
 		`DELETE FROM agent_credential_selections WHERE agent_id IN (SELECT value FROM json_each($1))`,
-		`DELETE FROM agent_model_legacy_cleared WHERE agent_id IN (SELECT value FROM json_each($1))`,
 		`DELETE FROM agent_credentials WHERE agent_id IN (SELECT value FROM json_each($1))`,
-		`UPDATE model_auth_operations SET status='cancelled',authorization_url=NULL,error_code=NULL,completed_at=now() WHERE agent_id IN (SELECT value FROM json_each($1)) AND status IN ('pending','awaiting_authorization')`,
-		`DELETE FROM agent_model_auth WHERE agent_id IN (SELECT value FROM json_each($1))`,
-		`DELETE FROM model_auth_versions WHERE agent_id IN (SELECT value FROM json_each($1))`,
 	} {
 		if _, err := tx.Exec(ctx, query, ids); err != nil {
 			return err
@@ -43,7 +39,7 @@ func purgeAgentCredentials(ctx context.Context, tx *db.Tx, ids []uuid.UUID) erro
 // Called after project/Agent locks and deletion guards, inside the same Tx.
 // Keep operation/account metadata; clear every project-owned secret and pointer.
 // No task of the project is unfinished, so every version is wiped and every
-// task snapshot of the project loses its plaintext model keys and CLI payloads.
+// task snapshot of the project loses its plaintext CLI payloads.
 func purgeProjectCredentials(ctx context.Context, tx *db.Tx, project uuid.UUID) error {
 	rows, e := tx.Query(ctx, `SELECT id FROM project_credential_accounts WHERE project_id=$1 ORDER BY id`, project)
 	if e != nil {
@@ -58,7 +54,6 @@ func purgeProjectCredentials(ctx context.Context, tx *db.Tx, project uuid.UUID) 
 	}
 	for _, q := range []string{
 		`UPDATE project_cli_auth_operations SET status='cancelled',authorization_url=NULL,user_code=NULL,error_code='auth_cancelled',completed_at=clock_timestamp() WHERE project_id=$1 AND status IN('pending','awaiting_authorization')`,
-		`UPDATE project_model_auth_operations SET status='cancelled',authorization_url=NULL,user_code=NULL,verification_uri=NULL,device_expires_at=NULL,error_code=NULL,completed_at=clock_timestamp() WHERE project_id=$1 AND status IN('pending','awaiting_authorization')`,
 		`UPDATE project_credential_accounts SET deleted_at=coalesce(deleted_at,clock_timestamp()),updated_at=clock_timestamp(),revision=revision+1 WHERE project_id=$1`,
 		`DELETE FROM project_credential_legacy_rows WHERE project_id=$1`,
 		`DELETE FROM credential_pending_wipes WHERE project_id=$1`,
@@ -146,7 +141,7 @@ func (s *Store) SettleCredentialWipes(ctx context.Context) error {
 
 // settleDeletedAccountTx wipes what it can of a deleted account. Versions an
 // unfinished task still uses keep their secret: one its snapshot binds
-// (model, Google or Lark), one its Lark task binding names, or one whose
+// (Google or Lark), one its Lark task binding names, or one whose
 // payload its snapshot copied. Ended snapshots lose the copies taken from the
 // account; unfinished ones keep them until their task ends. The pending row
 // exists exactly while something is kept.
@@ -161,8 +156,7 @@ func settleDeletedAccountTx(ctx context.Context, tx *db.Tx, project, account uui
 	}
 	// Versions still holding secret material, with the payload a task could copy.
 	payloads := map[uuid.UUID]*clitemplate.Payload{}
-	rows, e := tx.Query(ctx, `SELECT id,secret,auth_method FROM project_cli_versions WHERE account_id=$1 AND (`+versionHoldsSecret+`)
-		UNION ALL SELECT id,NULL,NULL FROM model_auth_versions WHERE project_account_id=$1`, account)
+	rows, e := tx.Query(ctx, `SELECT id,secret,auth_method FROM project_cli_versions WHERE account_id=$1 AND (`+versionHoldsSecret+`)`, account)
 	if e != nil {
 		return e
 	}
@@ -195,7 +189,7 @@ func settleDeletedAccountTx(ctx context.Context, tx *db.Tx, project, account uui
 	// The snapshot is the bytes of JSON text (a BLOB); cast it to text first, then read it as JSON.
 	rows, e = tx.Query(ctx, `SELECT DISTINCT v FROM (
 			SELECT json_extract(CAST(i.snapshot AS TEXT), '$.credentials.' || k.value || '.versionId') v FROM task_instances i JOIN task_records r ON r.id=i.task_id
-			CROSS JOIN json_each('["modelAuth","googleBinding","larkBinding"]') k
+			CROSS JOIN json_each('["googleBinding","larkBinding"]') k
 			WHERE r.project_id=$1 AND r.ended_at IS NULL
 			UNION ALL SELECT b.version_id FROM task_lark_credential_bindings b JOIN task_records r ON r.id=b.task_id WHERE r.project_id=$1 AND r.ended_at IS NULL
 		) u WHERE v IN (SELECT value FROM json_each($2))`, project, versions)
@@ -342,7 +336,6 @@ func wipeVersionsTx(ctx context.Context, tx *db.Tx, accounts, keep []uuid.UUID) 
 		keep = []uuid.UUID{}
 	}
 	for _, q := range []string{
-		`UPDATE project_credential_accounts SET current_model_version_id=NULL WHERE id IN (SELECT value FROM json_each($1)) AND current_model_version_id NOT IN (SELECT value FROM json_each($2))`,
 		`UPDATE project_credential_accounts SET current_cli_version_id=NULL WHERE id IN (SELECT value FROM json_each($1)) AND current_cli_version_id NOT IN (SELECT value FROM json_each($2))`,
 		`DELETE FROM google_cli_grants WHERE account_id IN (SELECT value FROM json_each($1)) AND version_id NOT IN (SELECT value FROM json_each($2))`,
 		`DELETE FROM github_cli_identities WHERE account_id IN (SELECT value FROM json_each($1)) AND version_id NOT IN (SELECT value FROM json_each($2))`,
@@ -351,7 +344,6 @@ func wipeVersionsTx(ctx context.Context, tx *db.Tx, accounts, keep []uuid.UUID) 
 			AND NOT EXISTS(SELECT 1 FROM task_lark_credential_bindings b WHERE b.version_id=v.id AND b.account_id=v.account_id)`,
 		`UPDATE project_cli_versions SET secret=X'',field_names='[]',env_names='[]',file_paths='[]',updated_at=clock_timestamp()
 			WHERE account_id IN (SELECT value FROM json_each($1)) AND id NOT IN (SELECT value FROM json_each($2)) AND (` + versionHoldsSecret + `)`,
-		`DELETE FROM model_auth_versions WHERE project_account_id IN (SELECT value FROM json_each($1)) AND id NOT IN (SELECT value FROM json_each($2))`,
 	} {
 		if _, e := tx.Exec(ctx, q, accounts, keep); e != nil {
 			return e
@@ -361,8 +353,8 @@ func wipeVersionsTx(ctx context.Context, tx *db.Tx, accounts, keep []uuid.UUID) 
 }
 
 // scrubSnapshotsTx drops plaintext credential copies from task snapshots:
-// with cli nil, credentials.model and every credentials.cli entry; otherwise
-// only the named credentials.cli entries. Bindings carry ids only and stay.
+// with cli nil, every credentials.cli entry; otherwise only the named
+// credentials.cli entries. Bindings carry ids only and stay.
 // snapshot_sha is the frozen capture identity and does not change; the
 // snapshot still decodes, its credentials just empty.
 func scrubSnapshotsTx(ctx context.Context, tx *db.Tx, instances []uuid.UUID, cli []string) error {
@@ -371,7 +363,7 @@ func scrubSnapshotsTx(ctx context.Context, tx *db.Tx, instances []uuid.UUID, cli
 	}
 	// The snapshot is the bytes of JSON text (a BLOB): cast it to text, edit it, then store it back as bytes. A
 	// snapshot without a credentials object is left alone (the same as jsonb_set).
-	set, args := `json_set(CAST(snapshot AS TEXT),'$.credentials.model',json('{}'),'$.credentials.cli',json('{}'))`, []any{instances}
+	set, args := `json_set(CAST(snapshot AS TEXT),'$.credentials.cli',json('{}'))`, []any{instances}
 	if cli != nil {
 		paths := make([]string, len(cli))
 		for i, name := range cli {

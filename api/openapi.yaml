@@ -102,8 +102,8 @@ paths:
       - credentials
       operationId: listProjectCredentialAccounts
       x-access: console-and-external
-      description: Lists only live, selectable accounts and does not probe the provider. `provider` may only be used with
-        purpose=model, and `cli` only with purpose=cli. Not paginated; stable order by createdAt, id.
+      description: Lists only live, selectable accounts (CLI accounts; the platform keeps no model accounts) and does not
+        probe them. Not paginated; stable order by createdAt, id.
       parameters:
       - name: projectId
         in: path
@@ -116,12 +116,6 @@ paths:
         required: false
         schema:
           "$ref": "#/components/schemas/ProjectCredentialPurpose"
-      - name: provider
-        in: query
-        required: false
-        schema:
-          type: string
-          minLength: 1
       - name: cli
         in: query
         required: false
@@ -181,7 +175,7 @@ paths:
       - credentials
       operationId: createProjectCredentialAccount
       x-access: console-and-external
-      description: Saves only an API key or a template CLI credential; names may repeat. Only the `credential` part is
+      description: Saves only a template CLI credential; names may repeat. Only the `credential` part is
         secret. Saving does not mean the remote side has verified it; after an unknown response, do not treat an account
         with the same name as success, and do not resend automatically.
       parameters:
@@ -543,9 +537,8 @@ paths:
       - credentials
       operationId: getProjectCredentialAccountImpact
       x-access: console-and-external
-      description: The explicit/automatic Agents, consistent with the current config. For model, only the currently saved
-        provider counts; for cli, the Agent must have permission for the CLI. Without accountId it gives the impact of
-        adding a second account. Historical tasks and legacy_cleared are not included.
+      description: The explicit/automatic Agents, consistent with the current config; the Agent must have permission for the
+        CLI. Without accountId it gives the impact of adding a second account. Historical tasks are not included.
       parameters:
       - name: projectId
         in: path
@@ -558,12 +551,6 @@ paths:
         required: true
         schema:
           "$ref": "#/components/schemas/ProjectCredentialPurpose"
-      - name: provider
-        in: query
-        required: false
-        schema:
-          type: string
-          minLength: 1
       - name: cli
         in: query
         required: false
@@ -630,9 +617,8 @@ paths:
       - credentials
       operationId: getAgentCredentialSelections
       x-access: console-and-external
-      description: For a project Agent, returns the currently saved model provider, the saved records of other providers
-        and the allowed template CLIs. There is no provider filter; a platform Agent returns 422. Candidates are never
-        filtered by availability.
+      description: For a project Agent, returns the account choice of each template CLI it is allowed to use; a platform
+        Agent returns 422. Candidates are never filtered by availability.
       parameters:
       - name: agentId
         in: path
@@ -693,11 +679,9 @@ paths:
       - credentials
       operationId: putAgentCredentialSelection
       x-access: console-and-external
-      description: Updates exactly one item; accountId is required. For a provider, null restores automatic; an Agent
-        behind the migration barrier saves an override for that item and the barrier for other providers stays unchanged,
-        while other Agents have the item deleted. For a CLI, null only deletes that item; it does not delete the shared
-        account or add permissions. In database set mode, a write for that CLI returns 409
-        credential_selection_mode_conflict and leaves the old value unchanged.
+      description: Updates exactly one CLI's choice; accountId is required. null only deletes that choice (the CLI goes
+        back to automatic); it does not delete the shared account or add permissions. In database set mode, a write for
+        that CLI returns 409 credential_selection_mode_conflict and leaves the old value unchanged.
       parameters:
       - name: agentId
         in: path
@@ -759,622 +743,9 @@ paths:
           application/json:
             schema:
               "$ref": "#/components/schemas/CredentialSelectionPut"
-  "/projects/{projectId}/model-auth/operations":
-    get:
-      tags:
-      - credentials
-      operationId: listProjectModelAuthOperations
-      x-access: console-and-external
-      description: Active operations only. Without accountId, both new logins and re-logins are included, so the page can
-        recover when it has no account ID or the start response was unknown. The authorization URL appears only in the
-        active operation view; it must never be logged, put in ordinary metadata or persisted. When provider is omitted,
-        all are listed, each with its provider.
-      parameters:
-      - name: projectId
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
-      - name: provider
-        in: query
-        required: false
-        schema:
-          type: string
-          minLength: 1
-      - name: accountId
-        in: query
-        required: false
-        schema:
-          type: string
-          format: uuid
-      responses:
-        '200':
-          description: Success
-          headers:
-            Loop-Now-Request-Id:
-              "$ref": "#/components/headers/RequestId"
-            Loop-Now-Version:
-              "$ref": "#/components/headers/Version"
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ProjectModelAuthOperationList"
-        '401':
-          "$ref": "#/components/responses/Unauthenticated"
-        '403':
-          "$ref": "#/components/responses/Forbidden"
-        '404':
-          "$ref": "#/components/responses/NotFound"
-        '409':
-          "$ref": "#/components/responses/Conflict"
-        '412':
-          "$ref": "#/components/responses/PreconditionFailed"
-        '413':
-          "$ref": "#/components/responses/PayloadTooLarge"
-        '422':
-          "$ref": "#/components/responses/ValidationFailed"
-        '500':
-          description: Server error or component temporarily unavailable; fixed safe message
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-          headers:
-            Loop-Now-Request-Id:
-              "$ref": "#/components/headers/RequestId"
-            Loop-Now-Version:
-              "$ref": "#/components/headers/Version"
-        '503':
-          description: Server error or component temporarily unavailable; fixed safe message
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-          headers:
-            Loop-Now-Request-Id:
-              "$ref": "#/components/headers/RequestId"
-            Loop-Now-Version:
-              "$ref": "#/components/headers/Version"
-    post:
-      tags:
-      - credentials
-      operationId: startProjectModelAuthLogin
-      x-access: console-and-external
-      description: A new login (name) and a re-login (accountId + expectedRevision) are mutually exclusive. The same input
-        while the operation is active returns the original operation; different input returns 409. For now only the local
-        browser with the callback to the server's localhost port 1455 is supported, with no remote forwarding or manual
-        code entry; the older platform OAuth stays console-only.
-      parameters:
-      - name: projectId
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
-      responses:
-        '202':
-          description: Success
-          headers:
-            Loop-Now-Request-Id:
-              "$ref": "#/components/headers/RequestId"
-            Loop-Now-Version:
-              "$ref": "#/components/headers/Version"
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ProjectModelAuthState"
-        '401':
-          "$ref": "#/components/responses/Unauthenticated"
-        '403':
-          "$ref": "#/components/responses/Forbidden"
-        '404':
-          "$ref": "#/components/responses/NotFound"
-        '409':
-          "$ref": "#/components/responses/Conflict"
-        '412':
-          "$ref": "#/components/responses/PreconditionFailed"
-        '413':
-          "$ref": "#/components/responses/PayloadTooLarge"
-        '422':
-          "$ref": "#/components/responses/ValidationFailed"
-        '500':
-          description: Server error or component temporarily unavailable; fixed safe message
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-          headers:
-            Loop-Now-Request-Id:
-              "$ref": "#/components/headers/RequestId"
-            Loop-Now-Version:
-              "$ref": "#/components/headers/Version"
-        '503':
-          description: Server error or component temporarily unavailable; fixed safe message
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-          headers:
-            Loop-Now-Request-Id:
-              "$ref": "#/components/headers/RequestId"
-            Loop-Now-Version:
-              "$ref": "#/components/headers/Version"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              "$ref": "#/components/schemas/ProjectModelAuthStart"
-  "/projects/{projectId}/model-auth/operations/{operationId}":
-    get:
-      tags:
-      - credentials
-      operationId: getProjectModelAuthLogin
-      x-access: console-and-external
-      description: A succeeded account view never appears before the success is committed; in a final state
-        authorizationUrl is always null.
-      parameters:
-      - name: projectId
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
-      - name: operationId
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
-      responses:
-        '200':
-          description: Success
-          headers:
-            Loop-Now-Request-Id:
-              "$ref": "#/components/headers/RequestId"
-            Loop-Now-Version:
-              "$ref": "#/components/headers/Version"
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ProjectModelAuthState"
-        '401':
-          "$ref": "#/components/responses/Unauthenticated"
-        '403':
-          "$ref": "#/components/responses/Forbidden"
-        '404':
-          "$ref": "#/components/responses/NotFound"
-        '409':
-          "$ref": "#/components/responses/Conflict"
-        '412':
-          "$ref": "#/components/responses/PreconditionFailed"
-        '413':
-          "$ref": "#/components/responses/PayloadTooLarge"
-        '422':
-          "$ref": "#/components/responses/ValidationFailed"
-        '500':
-          description: Server error or component temporarily unavailable; fixed safe message
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-          headers:
-            Loop-Now-Request-Id:
-              "$ref": "#/components/headers/RequestId"
-            Loop-Now-Version:
-              "$ref": "#/components/headers/Version"
-        '503':
-          description: Server error or component temporarily unavailable; fixed safe message
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-          headers:
-            Loop-Now-Request-Id:
-              "$ref": "#/components/headers/RequestId"
-            Loop-Now-Version:
-              "$ref": "#/components/headers/Version"
-  "/projects/{projectId}/model-auth/operations/{operationId}/cancel":
-    post:
-      tags:
-      - credentials
-      operationId: cancelProjectModelAuthLogin
-      x-access: console-and-external
-      description: No request body. In a final state the call is idempotent and returns the original state; a late helper
-        result must not seal or revive the operation.
-      parameters:
-      - name: projectId
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
-      - name: operationId
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
-      responses:
-        '200':
-          description: Success
-          headers:
-            Loop-Now-Request-Id:
-              "$ref": "#/components/headers/RequestId"
-            Loop-Now-Version:
-              "$ref": "#/components/headers/Version"
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ProjectModelAuthState"
-        '401':
-          "$ref": "#/components/responses/Unauthenticated"
-        '403':
-          "$ref": "#/components/responses/Forbidden"
-        '404':
-          "$ref": "#/components/responses/NotFound"
-        '409':
-          "$ref": "#/components/responses/Conflict"
-        '412':
-          "$ref": "#/components/responses/PreconditionFailed"
-        '413':
-          "$ref": "#/components/responses/PayloadTooLarge"
-        '422':
-          "$ref": "#/components/responses/ValidationFailed"
-        '500':
-          description: Server error or component temporarily unavailable; fixed safe message
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-          headers:
-            Loop-Now-Request-Id:
-              "$ref": "#/components/headers/RequestId"
-            Loop-Now-Version:
-              "$ref": "#/components/headers/Version"
-        '503':
-          description: Server error or component temporarily unavailable; fixed safe message
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-          headers:
-            Loop-Now-Request-Id:
-              "$ref": "#/components/headers/RequestId"
-            Loop-Now-Version:
-              "$ref": "#/components/headers/Version"
-  /agents/{agentId}/model-auth:
-    get:
-      tags:
-        - credentials
-      operationId: getModelAuthState
-      x-access: console
-      parameters:
-        - name: agentId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-      responses:
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '200':
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ModelAuthState'
-        '400':
-          description: Invalid request
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '403':
-          description: Console only
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '404':
-          description: Agent or operation not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '409':
-          description: A login operation already exists
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '412':
-          description: Config version changed
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '413':
-          description: Request too large
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '422':
-          description: Field validation failed
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '500':
-          description: Internal error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '503':
-          description: Auth component not wired up or unavailable
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
 
-  /agents/{agentId}/model-auth/operations:
-    post:
-      tags:
-        - credentials
-      operationId: startModelAuthLogin
-      x-access: console
-      description: |
-        A platform Agent logs in to a subscription account in its own model credential; provider must be the Agent's current
-        model provider and openai-codex, the only provider with a subscription login (422 otherwise). Project Agents use
-        project model accounts (/projects/{projectId}/model-auth/operations).
-      parameters:
-        - name: agentId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ModelAuthLoginInput'
-      responses:
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '200':
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ModelAuthOperation'
-        '400':
-          description: Invalid request
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '403':
-          description: Console only
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '404':
-          description: Agent or operation not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '409':
-          description: A login operation already exists
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '412':
-          description: Config version changed
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '413':
-          description: Request too large
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '422':
-          description: Field validation failed
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '500':
-          description: Internal error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '503':
-          description: Auth component not wired up or unavailable
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
 
-  /agents/{agentId}/model-auth/operations/{operationId}:
-    get:
-      tags:
-        - credentials
-      operationId: getModelAuthLogin
-      x-access: console
-      parameters:
-        - name: agentId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-        - name: operationId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-      responses:
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '200':
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ModelAuthOperation'
-        '400':
-          description: Invalid request
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '403':
-          description: Console only
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '404':
-          description: Agent or operation not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '409':
-          description: A login operation already exists
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '412':
-          description: Config version changed
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '413':
-          description: Request too large
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '422':
-          description: Field validation failed
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '500':
-          description: Internal error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '503':
-          description: Auth component not wired up or unavailable
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
 
-  /agents/{agentId}/model-auth/operations/{operationId}/cancel:
-    post:
-      tags:
-        - credentials
-      operationId: cancelModelAuthLogin
-      x-access: console
-      parameters:
-        - name: agentId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-        - name: operationId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ModelAuthCancelInput'
-      responses:
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '200':
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ModelAuthOperation'
-        '400':
-          description: Invalid request
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '403':
-          description: Console only
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '404':
-          description: Agent or operation not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '409':
-          description: A login operation already exists
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '412':
-          description: Config version changed
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '413':
-          description: Request too large
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '422':
-          description: Field validation failed
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '500':
-          description: Internal error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '503':
-          description: Auth component not wired up or unavailable
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
 
 
   /context:
@@ -1441,29 +812,15 @@ paths:
       tags: [models]
       operationId: listModelProviders
       x-access: console-and-external
-      summary: Provider catalog of the pinned Pi version after merging the native models.json, plus the providers of local CLIs
+      summary: The model providers of the runtimes, as their CLIs on this computer list them
       description: |
-        The catalog changes after models.json is saved and when the local CLIs list other models (there is no version
-        number or push event; the console reads it again after these operations).
-        With agentId, projectId or scope=platform, every provider gives `usable` (see ModelProvider.usable); at most one
-        of the three may be given (422 otherwise). Read it again after accounts, keys or logins change.
+        Each runtime's providers and models, read from its CLI on this computer for its own login: Claude Code's fixed
+        aliases; the providers and models the Pi, Codex, Grok and Antigravity installed here list (re-read in the
+        background; a model a CLI listed before and leaves out for a while is kept, see RunErrorCode model_not_listed);
+        one default model for each local ACP command. A runtime that is not installed, or not logged in, lists none.
+        There is no version number or push event; the console reads it again after the runtimes change.
         With include=models, every provider also carries its models, so a picker can search all models at once.
       parameters:
-        - name: agentId
-          in: query
-          required: false
-          description: Marks for every provider whether this Agent has an account or key for it; returns 404 if the Agent does not exist
-          schema: { type: string, format: uuid }
-        - name: projectId
-          in: query
-          required: false
-          description: For a new Agent in this project (no Agent yet), whether the project has an account for each provider; returns 404 if the project does not exist
-          schema: { type: string, format: uuid }
-        - name: scope
-          in: query
-          required: false
-          description: platform asks the same for a new platform Agent (no Agent yet), which has no keys or logins of its own until they are entered
-          schema: { type: string, enum: [platform] }
         - name: include
           in: query
           required: false
@@ -1478,46 +835,8 @@ paths:
               schema: { $ref: "#/components/schemas/ModelProviderList" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
-        "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
 
-  /model-settings:
-    get:
-      tags: [models]
-      operationId: getModelSettings
-      x-access: console
-      summary: Read the global native models.json document
-      responses:
-        "200":
-          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
-          description: Current document and revision
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/ModelSettings" }
-        "401": { $ref: "#/components/responses/Unauthenticated" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-    put:
-      tags: [models]
-      operationId: putModelSettings
-      x-access: console
-      summary: Validate the native models.json with the pinned Pi version and save it
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/ModelSettingsPut" }
-      responses:
-        "200":
-          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
-          description: Saved document and revision
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/ModelSettings" }
-        "401": { $ref: "#/components/responses/Unauthenticated" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "412": { $ref: "#/components/responses/PreconditionFailed" }
-        "413": { $ref: "#/components/responses/PayloadTooLarge" }
-        "422": { $ref: "#/components/responses/ValidationFailed" }
 
   /local-mode-settings:
     get:
@@ -1534,14 +853,16 @@ paths:
           the "Folders and context" section of the Pi system prompt; when off, the lists are still saved but given to no Agent.
         - git: "Use local git identity". "Pull from Git" uses the server process user's real HOME, SSH_AUTH_SOCK and the local
           credential helper; the Agent's gh credential is still used only for github.com.
-        - cli: "Use local CLIs". Appends the user's PATH after the execution PATH (the bundled Node, loopctl and the CLI
-          template directories still come first); does not change HOME or login state.
+        - cli: "Use local CLIs". Appends the user's PATH after the execution PATH (loopctl and the CLI template directories
+          still come first); does not change HOME or login state. The runtime's own CLI is always found on the login
+          shell's PATH, and a Pi installed with npm also gets the directory it was found in (for its node).
         - logins: "Use local logins". HOME of Pi and its child processes (plus USERPROFILE, APPDATA and LOCALAPPDATA on
           Windows) becomes the server process user's real one,
           so the existing logins of the local tools can be used directly; a CLI with an account configured for the Agent in
           Loop Now still uses the configured account (pointed back to the Agent directory through each tool's own config
           directory variable),
-          and Pi's sessions and config, Loop Now's credential files and plugin data never land in the user's directory.
+          and the Agents' Pi sessions, Loop Now's credential files and plugin data never land in the user's directory (Pi's
+          own login, models and settings are always the person's own, in Pi's agent directory).
           Independent of cli: with only logins on, only commands already in the execution PATH can use the local logins.
         Changes to directories, cli and logins take effect the next time Pi starts (the next dispatch that detects a change
         restarts it without interrupting a reply in progress; the same goes for instances inside tasks); git takes effect
@@ -1583,11 +904,12 @@ paths:
       x-access: console
       summary: Whether each Agent runtime is available on this computer
       description: |
-        pi is the bundled Pi and is always available. The other runtimes are CLIs installed on the user's computer
-        (claude-code: claude; codex: codex): the CLI is looked up in the PATH of the server user's login shell and its
-        --version is run; a version older than RuntimeDefinition.minVersion is reported as version_unsupported. The login
-        state is answered by the CLI itself (claude auth status, codex login status; the platform neither reads nor stores
-        its credentials), and only whether it is logged in, the login method and the subscription type are given; email
+        Every runtime is a CLI installed on the user's computer (pi: pi; claude-code: claude; codex: codex; grok: grok;
+        antigravity: agy; a local ACP command: its command): the CLI is looked up in the PATH of the server user's login
+        shell and its --version is run; a version older than RuntimeDefinition.minVersion is reported as
+        version_unsupported. The login state is answered by the CLI itself (claude auth status, codex login status; for
+        pi, grok and agy, whether the last read of their model list found models; the platform neither reads nor stores
+        their credentials), and only whether it is logged in, the login method and the subscription type are given; email
         and organization are not returned. A CLI can report a login that its service has since revoked; runs then fail
         with runtime_login_required.
         When the login state cannot be determined, state is unknown, and errors are then reported as they are only when a run
@@ -1601,7 +923,7 @@ paths:
       responses:
         "200":
           headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
-          description: Status of each runtime, pi first
+          description: Status of each runtime, in the order of GET /runtime-definitions
           content:
             application/json:
               schema: { $ref: "#/components/schemas/RuntimeList" }
@@ -1616,14 +938,14 @@ paths:
       x-access: console
       summary: What each Agent runtime is, without checking this computer
       description: |
-        The fixed definition of each runtime: its name, the model providers it runs, which runtime is the default, and
-        what it can do. Reading it starts no process and checks nothing on this computer, so it answers at once; whether
+        The fixed definition of each runtime: its name, the model providers it runs, which runtime runs the providers no
+        other runtime lists (pi), and what it can do. Reading it starts no process and checks nothing on this computer, so it answers at once; whether
         a runtime is installed and logged in is GET /runtimes. The list changes when the server is upgraded and when a
         local ACP command is added or removed (POST and DELETE /acp-commands).
       responses:
         "200":
           headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
-          description: Each runtime, pi first
+          description: Each runtime, pi first, then the other built-in runtimes, then the local ACP commands
           content:
             application/json:
               schema: { $ref: "#/components/schemas/RuntimeDefinitionList" }
@@ -1948,8 +1270,8 @@ paths:
       summary: Who writes with AI ("Write with AI"), and who would write right now
       description: |
         "Write with AI" drafts a Prompt (POST /prompt-drafts) with one short run of a CLI installed on this computer,
-        using that CLI's own login; no Agent is created. Only runtimes whose accounts are local
-        (RuntimeCapabilities.accounts) write; the bundled Pi does not.
+        using that CLI's own login; no Agent is created. Claude Code, Codex, Antigravity, Grok and the local ACP commands
+        write; Pi does not.
         selection is the runtime model a person chose; null is Automatic: the first ready runtime in the order Claude
         Code, Codex, Antigravity, Grok, then the local ACP commands in the order they were added, with a small model from
         its live model list: Claude Code a Haiku model, Codex a Luna model (else a -mini model) at the low thinking
@@ -1975,8 +1297,8 @@ paths:
       x-access: console
       summary: Choose who writes with AI
       description: |
-        selection null goes back to Automatic. A provider that no runtime with local accounts runs is refused (422,
-        field selection.provider). The model and thinking level are not checked against the live model list, which can
+        selection null goes back to Automatic. A provider that no runtime that writes runs (such as Pi's) is refused
+        (422, field selection.provider). The model and thinking level are not checked against the live model list, which can
         be out of date while a CLI is logged out; when writing, one that is not listed then falls back to Automatic.
       requestBody:
         required: true
@@ -3944,85 +3266,6 @@ paths:
           "$ref": "#/components/responses/NotFound"
         '422':
           "$ref": "#/components/responses/ValidationFailed"
-        '409':
-          "$ref": "#/components/responses/Conflict"
-      description: " A project Agent returns 409 `project_credential_required` and the shared account is not modified; a platform Agent keeps the private (per-Agent) behavior."
-  "/agents/{agentId}/model-credential":
-    parameters:
-    - "$ref": "#/components/parameters/AgentId"
-    put:
-      tags:
-      - credentials
-      operationId: putModelCredential
-      x-access: console-and-external
-      summary: Enter or overwrite the model account credential (environment variables)
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              "$ref": "#/components/schemas/ModelCredentialInput"
-      responses:
-        '503':
-          description: Authentication component unavailable
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-        '412':
-          "$ref": "#/components/responses/PreconditionFailed"
-        '200':
-          headers:
-            Loop-Now-Request-Id:
-              "$ref": "#/components/headers/RequestId"
-            Loop-Now-Version:
-              "$ref": "#/components/headers/Version"
-          description: Credential metadata
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/CredentialMeta"
-        '401':
-          "$ref": "#/components/responses/Unauthenticated"
-        '403':
-          "$ref": "#/components/responses/Forbidden"
-        '404':
-          "$ref": "#/components/responses/NotFound"
-        '413':
-          "$ref": "#/components/responses/PayloadTooLarge"
-        '422':
-          "$ref": "#/components/responses/ValidationFailed"
-        '409':
-          "$ref": "#/components/responses/Conflict"
-      description: " A project Agent returns 409 `project_credential_required` and the shared account is not modified; a platform Agent keeps the private (per-Agent) behavior."
-    delete:
-      tags:
-      - credentials
-      operationId: deleteModelCredential
-      x-access: console-and-external
-      summary: Delete the model account credential
-      responses:
-        '503':
-          description: Authentication component unavailable
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-        '412':
-          "$ref": "#/components/responses/PreconditionFailed"
-        '204':
-          description: Deleted
-          headers:
-            Loop-Now-Request-Id:
-              "$ref": "#/components/headers/RequestId"
-            Loop-Now-Version:
-              "$ref": "#/components/headers/Version"
-        '401':
-          "$ref": "#/components/responses/Unauthenticated"
-        '403':
-          "$ref": "#/components/responses/Forbidden"
-        '404':
-          "$ref": "#/components/responses/NotFound"
         '409':
           "$ref": "#/components/responses/Conflict"
       description: " A project Agent returns 409 `project_credential_required` and the shared account is not modified; a platform Agent keeps the private (per-Agent) behavior."
@@ -11590,7 +10833,6 @@ components:
                 - $ref: "#/components/schemas/CredentialResolutionDetails"
                 - $ref: "#/components/schemas/CredentialAccountDeletedDetails"
                 - $ref: "#/components/schemas/ProjectCredentialRequiredDetails"
-                - $ref: "#/components/schemas/ProjectModelAuthInProgressDetails"
                 - $ref: "#/components/schemas/ProjectActiveTasksDetails"
                 - $ref: "#/components/schemas/QuestionClosedDetails"
                 - $ref: "#/components/schemas/AgentBusyDetails"
@@ -11679,14 +10921,12 @@ components:
           "run_not_active",
           "action_conflict",
           "task_not_idle",
-          "model_auth_busy",
           "credential_selection_required",
           "cli_auth_in_progress",
           "credential_selection_mode_conflict",
           "credential_account_deleted",
           "credential_scope_mismatch",
           "project_credential_required",
-          "model_auth_in_progress",
           "import_operation_conflict",
           "import_in_progress",
           "import_scan_expired",
@@ -11720,7 +10960,7 @@ components:
         "type": "string"
       }
 
-    RunErrorCode: {"description":"- credential_unavailable: the credential is unavailable (it must be entered again, or it has become invalid)\n- cli_install_failed: installing the CLI failed\n- workspace_sync_failed: syncing the workspace failed (such as a failed clone)\n- session_missing: the session is missing (its file, or for Codex its thread, no longer exists)\n- pi_start_failed: Pi failed to start or timed out while starting\n- pi_exited: the Pi process exited unexpectedly\n- pi_error: Pi reported that this turn ended with an error\n- internal_error: internal server error (such as the database being temporarily unavailable); this reply could not run\n- plugin_blocked: a plugin rejected this turn's operation, or the run conditions changed\n- image_unsupported: the model actually used for this turn does not support images; the turn neither sent the images nor switched models\n- runtime_unavailable: the runtime's CLI (Claude Code, Codex) is not available on this computer (not on the login shell's PATH, its version cannot be read, or it is older than the runtime's minVersion)\n- runtime_login_required: the runtime's CLI on this computer is not logged in, or its login was revoked; the user must log in on this computer and try again\n- runtime_start_failed: the runtime's CLI exited before the first turn started, or timed out while starting (the message includes the version and the tail of the error output)\n- runtime_exited: the runtime's CLI process exited unexpectedly during this turn\n- runtime_error: the runtime's CLI reported that this turn ended with an error (such as the usage limit being used up)\n- model_not_listed: the turn did not start because the Agent's model, or its thinking level, is not in its runtime's model list: the runtime's CLI (such as Codex or Antigravity) does not list it now and has not listed it lately. A model the CLI listed before and leaves out for a while is kept and still runs. The message names the runtime and the model; try again shortly or choose another model\n","type":"string","enum":["credential_unavailable","cli_install_failed","workspace_sync_failed","session_missing","pi_start_failed","pi_exited","pi_error","internal_error","plugin_blocked","image_unsupported","runtime_unavailable","runtime_login_required","runtime_start_failed","runtime_exited","runtime_error","model_not_listed"]}
+    RunErrorCode: {"description":"- credential_unavailable: the credential is unavailable (it must be entered again, or it has become invalid)\n- cli_install_failed: installing the CLI failed\n- workspace_sync_failed: syncing the workspace failed (such as a failed clone)\n- session_missing: the session is missing (its file, or for Codex its thread, no longer exists)\n- pi_start_failed: Pi failed to start or timed out while starting\n- pi_exited: the Pi process exited unexpectedly\n- pi_error: Pi reported that this turn ended with an error\n- internal_error: internal server error (such as the database being temporarily unavailable); this reply could not run\n- plugin_blocked: a plugin rejected this turn's operation, or the run conditions changed\n- image_unsupported: the model actually used for this turn does not support images; the turn neither sent the images nor switched models\n- runtime_unavailable: the runtime's CLI (Pi, Claude Code, Codex, Grok, Antigravity) is not available on this computer (not on the login shell's PATH, its version cannot be read, or it is older than the runtime's minVersion)\n- runtime_login_required: the runtime's CLI on this computer is not logged in, or its login was revoked; the user must log in on this computer and try again\n- runtime_start_failed: the runtime's CLI exited before the first turn started, or timed out while starting (the message includes the version and the tail of the error output)\n- runtime_exited: the runtime's CLI process exited unexpectedly during this turn\n- runtime_error: the runtime's CLI reported that this turn ended with an error (such as the usage limit being used up)\n- model_not_listed: the turn did not start because the Agent's model, or its thinking level, is not in its runtime's model list: the runtime's CLI (such as Pi, Codex or Antigravity) does not list it now and has not listed it lately. A model the CLI listed before and leaves out for a while is kept and still runs. The message names the runtime and the model; try again shortly or choose another model\n","type":"string","enum":["credential_unavailable","cli_install_failed","workspace_sync_failed","session_missing","pi_start_failed","pi_exited","pi_error","internal_error","plugin_blocked","image_unsupported","runtime_unavailable","runtime_login_required","runtime_start_failed","runtime_exited","runtime_error","model_not_listed"]}
     FieldError:
       type: object
       required: [field, message]
@@ -11823,34 +11063,13 @@ components:
           type: boolean
           description: Either WAL exceeds the warning threshold (256 MiB), usually because a long-running read transaction is blocking checkpoints
 
-    ModelSettings:
-      type: object
-      required: [modelsJson, revision]
-      additionalProperties: false
-      properties:
-        modelsJson:
-          type: string
-          description: Pi's native models.json text; API keys are still managed by project or Agent accounts.
-        revision: { type: integer, format: int64, minimum: 1 }
-        loadError:
-          type: string
-          description: Warning when the saved configuration fails the current Pi validation; the live catalog has then fallen back to the built-in configuration.
 
-    ModelSettingsPut:
-      type: object
-      required: [modelsJson, expectedRevision]
-      additionalProperties: false
-      properties:
-        modelsJson: { type: string }
-        expectedRevision: { type: integer, format: int64, minimum: 1 }
 
     ModelProviderList:
       type: object
-      required: [piVersion, catalogGeneratedAt, providers]
+      required: [providers]
       additionalProperties: false
       properties:
-        piVersion: { type: string }
-        catalogGeneratedAt: { type: [string, "null"], format: date-time }
         providers:
           type: array
           items: { $ref: "#/components/schemas/ModelProvider" }
@@ -11860,66 +11079,31 @@ components:
       required:
         - id
         - name
-        - source
         - runtime
-        - apiKeyEnvVars
         - modelCount
-        - authMethods
-        - usable
       additionalProperties: false
       properties:
         id:
           type: string
+          description: |
+            The provider's id. For pi it is the id the Pi on this computer gives the provider (anthropic, openai-codex,
+            or one from its own models.json or extensions); for the other runtimes it is the runtime's own provider
+            (claude-code, codex-cli, grok-cli, antigravity-cli, or acp- followed by a local ACP command's id).
         name:
           type: [string, "null"]
-          description: Display name given by the provider itself (the local CLI runtimes have one); null for the rest.
-        source:
-          type: string
-          enum: [builtin, config, local_cli]
-          description: |
-            builtin is the pure built-in catalog; config means the provider has a native models.json configuration or
-            override. Plugins register no model providers (they have only a platform side since 2026-11-28); an Agent
-            whose provider came from a plugin keeps it in its configuration, but the provider is no longer in this list
-            and its runs fail with credential_unavailable until another model is chosen.
-            local_cli is a model provided by a CLI installed on the user's computer (claude-code: the local Claude Code;
-            codex-cli: the local Codex); it uses the CLI's own local login, needs no account, and the platform stores no
-            token; both project Agents and platform Agents can choose it. For claude-code the model ids are Claude Code
-            aliases (fable, opus, sonnet, haiku); for codex-cli they are the models the local Codex lists for its login
-            (none when Codex is not installed or cannot list them). The thinking level is the CLI's reasoning effort
-            (low to max). Whether it is installed and logged in on this computer is shown by GET /runtimes; it can be
-            chosen even when not installed, and runs then fail with runtime_*.
+          description: Display name given by the provider itself (the CLI runtimes other than pi have one); null for the rest.
         runtime:
           $ref: "#/components/schemas/AgentRuntime"
-          description: The runtime that executes Agents that choose this provider.
-        apiKeyEnvVars:
-          description: Diagnostic metadata kept for compatibility with legacy environment credentials; not a field for entering model credentials.
-          type: array
-          items:
-            type: string
-          deprecated: true
+          description: |
+            The runtime that executes Agents that choose this provider. Every runtime uses its own CLI's login on this
+            computer; the platform keeps no model accounts or keys. For claude-code the model ids are Claude Code
+            aliases (fable, opus, sonnet, haiku); for the other runtimes they are the models their CLI lists for its login
+            (none when it is not installed or cannot list them). Whether a runtime is installed and logged in is
+            GET /runtimes; a provider can be chosen even when its runtime is not installed, and runs then fail with
+            runtime_*.
         modelCount:
           type: integer
           minimum: 0
-        authMethods:
-          type: array
-          items:
-            $ref: '#/components/schemas/ModelAuthMethod'
-          uniqueItems: true
-          description: Explicit authentication methods the platform supports; OAuth login is console only and supports only openai-codex.
-        usable:
-          type: [boolean, "null"]
-          description: |
-            Whether the Agent (or a new Agent in the project, or a new platform Agent) can run this provider right now
-            without entering an account, key or login first; null when the query has none of agentId, projectId and
-            scope.
-            true: the provider needs nothing (authMethods is empty), or the platform keeps a usable one: for a project
-            Agent or a project, at least one project model account for this provider (when there are several, a run
-            may still ask which one to use); for a platform Agent, its own model key or login for this provider, or an
-            older single key with one of its environment variables. A new platform Agent has none yet, so only
-            providers that need nothing are true.
-            A provider whose runtime uses its own local login (RuntimeCapabilities.accounts is local, such as
-            claude-code) is always true: the platform keeps no account for it, and whether that runtime is installed
-            and logged in on this computer is GET /runtimes.
         models:
           description: Present only with include=models; the same list as GET /model-providers/{providerId}/models
           type: array
@@ -11932,14 +11116,15 @@ components:
         A plain string, not a closed list: besides the built-in runtimes below, each local ACP command a person added
         (AcpCommand) is a runtime of its own, whose id is acp- followed by the command's id (AcpCommand.runtime). Show an
         id the console does not know by the name GET /runtime-definitions gives it.
-        The runtime that executes the Agent: pi is the bundled Pi; claude-code is the unmodified Claude Code, codex the
+        The runtime that executes the Agent: pi is the unmodified Pi, claude-code the unmodified Claude Code, codex the
         unmodified Codex, grok the unmodified Grok CLI and antigravity the unmodified Antigravity CLI (agy) installed on
-        the user's computer (looked up on the login shell's PATH; Codex runs as `codex app-server`, Grok and
-        Antigravity speak the Agent Client Protocol), each using its own local login; the platform neither reads nor
-        stores their credentials. The runtime follows from the model provider and is not set separately: claude-code
-        when model.provider is claude-code, codex when it is codex-cli, grok when it is grok-cli, antigravity when it
-        is antigravity-cli, and pi otherwise (the openai-codex provider runs on Pi). Under Claude
-        Code and Codex there are no /pi: commands. A Codex Agent's conversation is kept in the user's own Codex home (it
+        the user's computer (looked up on the login shell's PATH; Pi runs as `pi --mode rpc`, Codex as `codex
+        app-server`, Grok and Antigravity speak the Agent Client Protocol), each using its own local login and
+        configuration (Pi's is its agent directory, ~/.pi/agent by default); the platform neither reads nor stores their
+        credentials. The runtime follows from the model provider and is not set separately: claude-code when
+        model.provider is claude-code, codex when it is codex-cli, grok when it is grok-cli, antigravity when it is
+        antigravity-cli, and pi otherwise (Pi's providers are whatever the Pi on this computer has, such as anthropic
+        and openai-codex). Under Claude Code and Codex there are no /pi: commands. A Codex Agent's conversation is kept in the user's own Codex home (it
         shows in the user's Codex history); deleting the Agent archives it there. Grok and Antigravity keep their
         sessions in their own data as well.
 
@@ -12046,19 +11231,20 @@ components:
           items: { type: string }
           uniqueItems: true
           description: |
-            The model providers this runtime runs (ModelProvider.id). Empty for the default runtime, which runs every
-            provider that no other runtime lists.
+            The model providers this runtime runs (ModelProvider.id). Empty for pi, the default runtime, whose providers
+            are whatever the Pi on this computer has (GET /model-providers lists them with runtime pi).
         isDefault:
           type: boolean
-          description: True for exactly one runtime, the one that runs every model provider no other runtime lists
+          description: True for exactly one runtime, pi, which runs every model provider no other runtime lists
         capabilities: { $ref: "#/components/schemas/RuntimeCapabilities" }
         minVersion:
           type: [string, "null"]
           description: |
             The oldest version of the runtime's CLI the platform supports (the version it was tested with); GET /runtimes
-            reports an older one as version_unsupported. null when there is no minimum (the bundled Pi, Claude Code).
+            reports an older one as version_unsupported. null when there is no minimum (Claude Code, the local ACP
+            commands).
         setup:
-          description: How a person sets this runtime up on this computer when GET /runtimes says it is not ready; null for a runtime that needs no setup (the bundled Pi)
+          description: How a person sets this runtime up on this computer when GET /runtimes says it is not ready; null for a runtime the platform has no setup commands for (the local ACP commands)
           oneOf:
             - $ref: "#/components/schemas/RuntimeSetup"
             - type: "null"
@@ -12076,7 +11262,7 @@ components:
           description: The command that installs the runtime's CLI (for example on Windows a PowerShell command); null when there is none to show
         login:
           type: [string, "null"]
-          description: The command that logs the CLI in; null when it needs no login
+          description: The command that logs the CLI in, with a placeholder in angle brackets where the person fills in something (pi auth login <provider>); null when there is none to show
         docsUrl:
           type: [string, "null"]
           format: uri
@@ -12085,16 +11271,9 @@ components:
     RuntimeCapabilities:
       description: What a runtime can do. Thinking levels and image input are per model, in the model catalog.
       type: object
-      required: [accounts, realHome, nativeCommands, bundled, stopEndsBackgroundTasks, permissionModes, permissionAsksByOwnRules, workingDirectory, localConfig, chrome]
+      required: [realHome, nativeCommands, stopEndsBackgroundTasks, permissionModes, permissionAsksByOwnRules, workingDirectory, localConfig, chrome]
       additionalProperties: false
       properties:
-        accounts:
-          type: string
-          enum: [managed, local]
-          description: |
-            Whose login runs the model. managed: the accounts and credentials the platform keeps for the project or the
-            Agent. local: the login of the runtime's own CLI on this computer, which the platform neither reads nor
-            stores.
         realHome:
           type: boolean
           description: |
@@ -12103,9 +11282,6 @@ components:
         nativeCommands:
           type: boolean
           description: Reports its own commands and Skills; GET /agents/{agentId}/commands then includes them besides Loop Now's.
-        bundled:
-          type: boolean
-          description: Ships with the platform and needs no install or login on this computer; GET /runtimes always reports it as available.
         stopEndsBackgroundTasks:
           type: boolean
           description: |
@@ -12131,7 +11307,10 @@ components:
           description: It can work in an Agent's own folder on this computer (Agent.workingDirectory); Pi cannot, so an Agent with a working folder cannot use Pi.
         localConfig:
           type: boolean
-          description: It can run with the person's own CLI configuration (Agent.useLocalConfig), as Claude Code and Codex can.
+          description: |
+            It can run with the person's own CLI configuration (Agent.useLocalConfig), as Claude Code, Codex and Pi can.
+            Pi always uses its own login, models and settings; with useLocalConfig it also loads the person's
+            extensions, Skills, prompt templates, themes, MCP servers and the project files they trusted.
         chrome:
           type: boolean
           description: It can use the person's own Chrome through the Claude in Chrome extension (Agent.chromeAccess); only Claude Code can.
@@ -12147,10 +11326,10 @@ components:
           description: For a CLI runtime, true when the CLI was found and its version could be read and is supported (see login for whether it is logged in)
         version:
           type: [string, "null"]
-          description: For pi, the version of the bundled Pi; for a CLI runtime, the version number from its --version
+          description: The version number from the CLI's --version
         binaryPath:
           type: [string, "null"]
-          description: The real path of the CLI after resolving symlinks; null for pi and when the CLI was not found
+          description: The real path of the CLI after resolving symlinks; null when the CLI was not found
         unavailableReason:
           type: [string, "null"]
           enum: [not_found, version_failed, version_unsupported, null]
@@ -12158,7 +11337,7 @@ components:
             not_found means the CLI is not on the login shell's PATH; version_failed means running its --version failed;
             version_unsupported means it is older than RuntimeDefinition.minVersion (version still says which it is)
         login:
-          description: Present only for a CLI runtime whose CLI was found and is supported; null for pi and otherwise
+          description: Present only when the CLI was found and is supported; null otherwise
           oneOf:
             - $ref: "#/components/schemas/RuntimeLogin"
             - type: "null"
@@ -12172,7 +11351,10 @@ components:
         state:
           type: string
           enum: [logged_in, logged_out, unknown]
-          description: From the CLI's own check (claude auth status, codex login status); unknown when it cannot run or its output is not recognized
+          description: |
+            From the CLI's own check (claude auth status, codex login status), or for pi, grok and agy from the last read of
+            their model list (pi: logged_in when it lists at least one model, logged_out when it lists none); unknown when
+            it cannot run, its output is not recognized, or the list was not read yet
         authMethod:
           type: [string, "null"]
           description: Login method, such as claude.ai (Claude Code) or chatgpt and api_key (Codex)
@@ -12189,7 +11371,7 @@ components:
         provider:
           type: string
           minLength: 1
-          description: The model provider (ModelProvider.id) of a runtime whose accounts are local, such as claude-code or codex-cli
+          description: The model provider (ModelProvider.id) of a runtime that writes texts, such as claude-code or codex-cli
         modelId: { type: string, minLength: 1, maxLength: 256 }
         thinkingLevel:
           description: The thinking level; null or left out uses the model's default
@@ -12643,11 +11825,11 @@ components:
         name: { type: string }
         reasoning: { type: boolean }
         thinkingLevels:
-          description: The levels actually available for this specific model, as computed by the pinned Pi; absent means an older server that does not provide this capability.
+          description: The levels actually available for this specific model, as its runtime's CLI offers them (for Pi, as Pi computes them for the model); absent means an older server that does not provide this capability.
           type: array
           items: { $ref: "#/components/schemas/ThinkingLevel" }
         defaultThinkingLevel:
-          description: The result of the pinned Pi's official clampThinkingLevel(model, medium); does not read the session or the host settings.
+          description: The level the model runs at when none is chosen (for Pi, Pi's clampThinkingLevel(model, medium); for the other CLIs their default effort, else medium); does not read the session or the host settings.
           $ref: "#/components/schemas/ThinkingLevel"
         contextWindow: { type: integer }
         maxTokens: { type: integer }
@@ -12993,7 +12175,7 @@ components:
 
     Agent:
       type: object
-      required: [id, scope, projectId, isManager, name, address, model, runtime, prompt, promptVersion, configVersion, busy, backgroundTaskCount, session, clis, modelCredential, workingDirectory, useLocalConfig, chromeAccess, permissionMode, importedFrom, createdAt, updatedAt]
+      required: [id, scope, projectId, isManager, name, address, model, runtime, prompt, promptVersion, configVersion, busy, backgroundTaskCount, session, clis, workingDirectory, useLocalConfig, chromeAccess, permissionMode, importedFrom, createdAt, updatedAt]
       additionalProperties: false
       properties:
         id: { type: string, format: uuid }
@@ -13077,10 +12259,6 @@ components:
         clis:
           type: array
           items: { $ref: "#/components/schemas/AgentCli" }
-        modelCredential:
-          oneOf:
-            - $ref: "#/components/schemas/CredentialMeta"
-            - type: "null"
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
 
@@ -13349,29 +12527,11 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Warning'
-        provider:
-          type:
-            - string
-            - 'null'
-        authMethod:
-          type:
-            - string
-            - 'null'
-          enum:
-            - api_key
-            - oauth
-            - legacy
-            - null
         versionId:
           type:
             - string
             - 'null'
           format: uuid
-        accountLabel:
-          type:
-            - string
-            - 'null'
-          description: Non-secret account label that may be displayed; contains no token or authorization code.
 
     AgentCli:
       type: object
@@ -13394,22 +12554,6 @@ components:
           type: object
           additionalProperties: { type: string }
 
-    ModelCredentialInput:
-      type: object
-      additionalProperties: false
-      required:
-        - provider
-        - key
-      properties:
-        provider:
-          type: string
-        key:
-          type: string
-          minLength: 1
-          writeOnly: true
-        expectedConfigVersion:
-          type: integer
-          minimum: 1
 
     SkillFile:
       type: object
@@ -17738,135 +16882,16 @@ components:
           type: string
           format: uuid
 
-    ModelAuthMethod:
-      type: string
-      enum:
-        - api_key
-        - oauth
 
-    ModelAuthErrorCode:
-      type: string
-      enum:
-        - auth_failed
-        - auth_port_busy
-        - auth_timeout
-        - auth_unavailable
-        - configuration_changed
-        - server_restarted
-        - invalid_authorization_url
-        - helper_unavailable
 
-    ModelAuthLoginInput:
-      type: object
-      additionalProperties: false
-      required:
-        - provider
-        - expectedConfigVersion
-      properties:
-        provider:
-          description: |
-            Must be the Agent's current model provider and openai-codex, the only provider with a subscription login.
-          type: string
-        expectedConfigVersion:
-          type: integer
-          minimum: 1
 
-    ModelAuthCancelInput:
-      type: object
-      additionalProperties: false
-      required: []
-      properties: {}
 
-    ModelAuthOperation:
-      type: object
-      additionalProperties: false
-      required:
-        - id
-        - agentId
-        - provider
-        - configVersion
-        - status
-        - startedAt
-        - expiresAt
-        - completedAt
-        - authorizationUrl
-        - errorCode
-        - errorMessage
-      properties:
-        id:
-          type: string
-          format: uuid
-        agentId:
-          type: string
-          format: uuid
-        provider:
-          description: openai-codex, the only provider with a subscription login.
-          type: string
-          minLength: 1
-          maxLength: 64
-        configVersion:
-          type: integer
-          minimum: 1
-        status:
-          type: string
-          enum:
-            - pending
-            - awaiting_authorization
-            - succeeded
-            - failed
-            - cancelled
-            - expired
-        startedAt:
-          type: string
-          format: date-time
-        expiresAt:
-          type: string
-          format: date-time
-        completedAt:
-          type:
-            - string
-            - 'null'
-          format: date-time
-        authorizationUrl:
-          type:
-            - string
-            - 'null'
-          format: uri
-          description: >-
-            Authorization URL that can be fetched repeatedly only for the currently active, console-only login
-            operation. It uses Codex's fixed HTTPS issuer/path and the query must not contain token/code. Cleared in a
-            final state; never stored in AgentDetail, logs, audit records or persistent browser storage.
-        errorCode:
-          description: A user cancellation gives status=cancelled with errorCode null.
-          oneOf:
-            - $ref: '#/components/schemas/ModelAuthErrorCode'
-            - type: 'null'
-        errorMessage:
-          type:
-            - string
-            - 'null'
-          description: Fixed, safe description; never echoes provider exceptions, authorization codes or tokens.
 
-    ModelAuthState:
-      type: object
-      additionalProperties: false
-      required:
-        - credential
-        - operation
-      properties:
-        credential:
-          oneOf:
-            - $ref: '#/components/schemas/CredentialMeta'
-            - type: 'null'
-        operation:
-          oneOf:
-            - $ref: '#/components/schemas/ModelAuthOperation'
-            - type: 'null'
 
     ProjectCredentialPurpose:
       type: string
+      description: What the account is for; only cli (the template CLIs). The platform keeps no model accounts since Pi uses its own login.
       enum:
-      - model
       - cli
     ProjectCredentialStatus:
       type: string
@@ -18053,7 +17078,6 @@ components:
           "id",
           "projectId",
           "purpose",
-          "provider",
           "cli",
           "name",
           "accountLabel",
@@ -18159,16 +17183,6 @@ components:
           "purpose": {
             "$ref": "#/components/schemas/ProjectCredentialPurpose"
           },
-          "provider": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "cli": {
             "anyOf": [
               {
@@ -18215,7 +17229,6 @@ components:
               {
                 "type": "string",
                 "enum": [
-                  "api_key",
                   "oauth",
                   "service_account"
                 ]
@@ -18299,20 +17312,6 @@ components:
           type: array
           items:
             "$ref": "#/components/schemas/ProjectCredentialAccount"
-    ProjectModelKeyCredential:
-      type: object
-      additionalProperties: false
-      required:
-      - type
-      - key
-      properties:
-        type:
-          type: string
-          enum:
-          - api_key
-        key:
-          type: string
-          minLength: 1
     ProjectCliCredential:
       type: object
       additionalProperties: false
@@ -18330,37 +17329,9 @@ components:
             type: string
           minProperties: 1
     ProjectCredentialInput:
-      oneOf:
-      - "$ref": "#/components/schemas/ProjectModelKeyCredential"
-      - "$ref": "#/components/schemas/ProjectCliCredential"
-      discriminator:
-        propertyName: type
-        mapping:
-          api_key: "#/components/schemas/ProjectModelKeyCredential"
-          cli: "#/components/schemas/ProjectCliCredential"
+      "$ref": "#/components/schemas/ProjectCliCredential"
     ProjectCredentialCreate:
       oneOf:
-      - type: object
-        additionalProperties: false
-        required:
-        - purpose
-        - provider
-        - name
-        - credential
-        properties:
-          purpose:
-            type: string
-            enum:
-            - model
-          provider:
-            type: string
-            minLength: 1
-          name:
-            type: string
-            minLength: 1
-            maxLength: 200
-          credential:
-            "$ref": "#/components/schemas/ProjectModelKeyCredential"
       - type: object
         additionalProperties: false
         required:
@@ -18416,7 +17387,6 @@ components:
         additionalProperties: false
         required:
         - purpose
-        - provider
         - cli
         - mode
         - selectedAccountId
@@ -18427,10 +17397,6 @@ components:
         properties:
           purpose:
             "$ref": "#/components/schemas/ProjectCredentialPurpose"
-          provider:
-            anyOf:
-            - type: string
-            - type: 'null'
           cli:
             anyOf:
             - type: string
@@ -18461,7 +17427,6 @@ components:
         additionalProperties: false
         required:
         - purpose
-        - provider
         - cli
         - mode
         - selectedAccountId
@@ -18472,10 +17437,6 @@ components:
         properties:
           purpose:
             "$ref": "#/components/schemas/ProjectCredentialPurpose"
-          provider:
-            anyOf:
-            - type: string
-            - type: 'null'
           cli:
             anyOf:
             - type: string
@@ -18499,47 +17460,6 @@ components:
             - type: 'null'
           status:
             "$ref": "#/components/schemas/CredentialSelectionStatus"
-          candidates:
-            type: array
-            items:
-              "$ref": "#/components/schemas/ProjectCredentialAccount"
-      - type: object
-        additionalProperties: false
-        required:
-        - purpose
-        - provider
-        - cli
-        - mode
-        - selectedAccountId
-        - resolvedAccountId
-        - resolvedVersionId
-        - status
-        - candidates
-        properties:
-          purpose:
-            "$ref": "#/components/schemas/ProjectCredentialPurpose"
-          provider:
-            anyOf:
-            - type: string
-            - type: 'null'
-          cli:
-            anyOf:
-            - type: string
-            - type: 'null'
-          mode:
-            type: string
-            enum:
-            - legacy_cleared
-          selectedAccountId:
-            type: 'null'
-          resolvedAccountId:
-            type: 'null'
-          resolvedVersionId:
-            type: 'null'
-          status:
-            type: string
-            enum:
-            - not_configured
           candidates:
             type: array
             items:
@@ -18574,30 +17494,6 @@ components:
             "$ref": "#/components/schemas/CredentialSelection"
     CredentialSelectionPut:
       oneOf:
-      - type: object
-        additionalProperties: false
-        required:
-        - purpose
-        - provider
-        - accountId
-        - expectedConfigVersion
-        properties:
-          purpose:
-            type: string
-            enum:
-            - model
-          provider:
-            type: string
-            minLength: 1
-          accountId:
-            anyOf:
-            - type: string
-              format: uuid
-            - type: 'null'
-          expectedConfigVersion:
-            type: integer
-            format: int64
-            minimum: 1
       - type: object
         additionalProperties: false
         required:
@@ -18681,149 +17577,7 @@ components:
           type: array
           items:
             "$ref": "#/components/schemas/CredentialImpactAgent"
-    ProjectModelAuthStart:
-      oneOf:
-      - type: object
-        additionalProperties: false
-        required:
-        - provider
-        - name
-        properties:
-          provider:
-            "$ref": "#/components/schemas/ProjectModelLoginProvider"
-          name:
-            type: string
-            minLength: 1
-            maxLength: 200
-      - type: object
-        additionalProperties: false
-        required:
-        - provider
-        - accountId
-        - expectedRevision
-        properties:
-          provider:
-            "$ref": "#/components/schemas/ProjectModelLoginProvider"
-          accountId:
-            type: string
-            format: uuid
-          expectedRevision:
-            type: integer
-            format: int64
-            minimum: 1
-    ProjectModelLoginProvider:
-      description: |
-        openai-codex, the only provider with a subscription login; any other provider returns 422. A user
-        cancellation gives status=cancelled with errorCode null.
-      type: string
-      minLength: 1
-      maxLength: 64
-    ProjectModelAuthOperation:
-      type: object
-      additionalProperties: false
-      required:
-      - id
-      - projectId
-      - provider
-      - targetAccountId
-      - targetRevision
-      - name
-      - status
-      - accountId
-      - startedAt
-      - expiresAt
-      - completedAt
-      - authorizationUrl
-      - errorCode
-      - errorMessage
-      properties:
-        id:
-          type: string
-          format: uuid
-        projectId:
-          type: string
-          format: uuid
-        provider:
-          "$ref": "#/components/schemas/ProjectModelLoginProvider"
-        targetAccountId:
-          anyOf:
-          - type: string
-            format: uuid
-          - type: 'null'
-        targetRevision:
-          anyOf:
-          - type: integer
-            format: int64
-            minimum: 1
-          - type: 'null'
-        name:
-          anyOf:
-          - type: string
-          - type: 'null'
-        status:
-          type: string
-          enum:
-          - pending
-          - awaiting_authorization
-          - succeeded
-          - failed
-          - cancelled
-          - expired
-        accountId:
-          anyOf:
-          - type: string
-            format: uuid
-          - type: 'null'
-        startedAt:
-          type: string
-          format: date-time
-        expiresAt:
-          type: string
-          format: date-time
-        completedAt:
-          anyOf:
-          - type: string
-            format: date-time
-          - type: 'null'
-        authorizationUrl:
-          description: Always https://auth.openai.com/oauth/authorize?… (Codex). The console shows the target host name.
-          anyOf:
-          - type: string
-            format: uri
-            pattern: "^https://"
-          - type: 'null'
-        errorCode:
-          anyOf:
-          - type: string
-          - type: 'null'
-        errorMessage:
-          anyOf:
-          - type: string
-          - type: 'null'
-    ProjectModelAuthState:
-      type: object
-      additionalProperties: false
-      required:
-      - operation
-      - account
-      properties:
-        operation:
-          "$ref": "#/components/schemas/ProjectModelAuthOperation"
-        account:
-          anyOf:
-          - "$ref": "#/components/schemas/ProjectCredentialAccount"
-          - type: 'null'
 
-    ProjectModelAuthOperationList:
-      type: object
-      additionalProperties: false
-      required:
-      - operations
-      properties:
-        operations:
-          type: array
-          items:
-            "$ref": "#/components/schemas/ProjectModelAuthOperation"
     CredentialPreconditionDetails:
       type: object
       additionalProperties: false
@@ -18856,7 +17610,6 @@ components:
       - agentId
       - projectId
       - purpose
-      - provider
       - cli
       - accountId
       - candidateAccountIds
@@ -18869,10 +17622,6 @@ components:
           format: uuid
         purpose:
           "$ref": "#/components/schemas/ProjectCredentialPurpose"
-        provider:
-          anyOf:
-          - type: string
-          - type: 'null'
         cli:
           anyOf:
           - type: string
@@ -18911,19 +17660,6 @@ components:
           type: string
           format: uuid
         projectId:
-          type: string
-          format: uuid
-    ProjectModelAuthInProgressDetails:
-      type: object
-      additionalProperties: false
-      required:
-      - projectId
-      - operationId
-      properties:
-        projectId:
-          type: string
-          format: uuid
-        operationId:
           type: string
           format: uuid
     ProjectActiveTasksDetails:

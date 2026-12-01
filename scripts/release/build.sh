@@ -4,20 +4,21 @@
 #   loop-server               the server, with the console embedded
 #   loopctl-dist/<version>/   loopctl for every platform, with its SHA256SUMS and manifest.json
 #   plugins/host/main.js      the plugin host; plugins/official/ holds the official plugins
-#   runtime/node/             the official Node (with npm); runtime/pi/ is the Pi installed with it
+#   runtime/node/             the official Node (with npm), for Loop Now's own work: the plugin host, plugin npm and
+#                             CLI verification. No Agent runtime is bundled: Pi, Claude Code, Codex and the others are
+#                             CLIs the person installs.
 # Unless configured otherwise, loop-server uses these bundled files (see Bundled* in internal/server/config), so it
 # runs as soon as the archive is unpacked.
 #
 #   scripts/release/build.sh [--only <os>/<arch>] [--smoke] <version> <output directory>
 #
-# Pi's dependencies must be installed on the target architecture, so only this machine's platform is built; --only
-# confirms that the target is this machine. --smoke starts the result once.
+# --only builds for another platform than this machine's (Go cross-compiles; the Node of that platform is downloaded);
+# --smoke starts the result once, so it needs the target to be this machine.
 # Needs: Go, Node 24.21.0 (to build the console and the plugin host), git, curl, and network access (to download Node
-# and install the dependencies and Pi).
+# and install the dependencies).
 set -euo pipefail
 
 NODE_VERSION=24.21.0
-PI_VERSION=1.4.0
 
 only="" smoke=0
 while [ $# -gt 0 ]; do
@@ -43,7 +44,7 @@ sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -
 
 host="$(go env GOHOSTOS)/$(go env GOHOSTARCH)"
 target="${only:-$host}"
-[ "$target" = "$host" ] || fail "Only this machine's platform ${host} can be built (Pi's dependencies must be installed on the target architecture); got --only $target."
+[ "$smoke" = 0 ] || [ "$target" = "$host" ] || fail "--smoke starts the result, so the target must be this machine's platform ${host}; got --only $target."
 goos="${target%/*}" goarch="${target#*/}"
 case "$goarch" in amd64) nodearch=x64 ;; arm64) nodearch=arm64 ;; *) fail "Unsupported architecture $goarch." ;; esac
 [ "$(node --version)" = "v$NODE_VERSION" ] || fail "Building the console needs Node ${NODE_VERSION}; found $(node --version)."
@@ -88,18 +89,11 @@ want="$(awk -v f="$node_tar" '$2 == f {print $1}' "$cache/SHASUMS256-$NODE_VERSI
 mkdir -p "$bundle/runtime/node"
 tar -xzf "$cache/$node_tar" -C "$bundle/runtime/node" --strip-components=1
 
-step "Bundle Pi ${PI_VERSION} (installed with the bundled Node and npm)"
-PATH="$bundle/runtime/node/bin:$PATH" npm install --prefix "$bundle/runtime/pi" --omit=dev --no-audit --no-fund \
-	"@earendil-works/pi-coding-agent@$PI_VERSION" >&2
-pi="$bundle/runtime/pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js"
-got="$(PATH="$bundle/runtime/node/bin:/usr/bin:/bin" PI_OFFLINE=1 PI_SKIP_VERSION_CHECK=1 HOME="$cache" "$pi" --version)"
-[ "$got" = "$PI_VERSION" ] || fail "The bundled Pi is version ${got}; expected $PI_VERSION."
-
 if [ "$smoke" = 1 ]; then
 	step "Start the release directory once"
 	tmp="$(mktemp -d /tmp/loop-now-smoke.XXXXXX)"
 	# Only the data directory, the work root (must be outside HOME), the ready file and a random port are given; Node,
-	# Pi, loopctl and the plugin host all come from the bundle.
+	# loopctl and the plugin host all come from the bundle. No Pi is needed to start.
 	run() {
 		exec env -i HOME="$tmp/home" PATH=/usr/bin:/bin LOOP_NOW_DATA_DIR="$tmp/data" LOOP_NOW_WORK_ROOT="$tmp/work" \
 			LOOP_NOW_LISTEN_ADDR=127.0.0.1:0 LOOP_NOW_READY_FILE="$1" LOOP_NOW_CONSOLE_ORIGINS=none "$bundle/loop-server"
@@ -114,24 +108,9 @@ if [ "$smoke" = 1 ]; then
 	url="$(sed -E 's/.*"url":"([^"]+)".*/\1/' "$tmp/ready.json")"
 	curl -fsS "$url/healthz" | grep -q '"ok":true' || fail "The health check failed."
 	curl -fsS "$url/" | grep -qi '<!doctype html' || fail "The embedded console is not served."
-	curl -fsS "$url/api/v1/model-providers" | grep -q "\"piVersion\":\"$PI_VERSION\"" || fail "The model catalog is not from the bundled Pi $PI_VERSION."
-	# The login helper and the legacy Anthropic extension (the copies the server just installed into the work root)
-	# load the bundled Pi's providers with the bundled Node; pi-ai is located by the server's preflight rule: inside
-	# pi-coding-agent, otherwise next to it (npm --prefix hoists it).
-	assets="$(find "$tmp/work/platform/auth-helper" -mindepth 1 -maxdepth 1 -type d ! -name '.*')"
-	pkg="$bundle/runtime/pi/node_modules/@earendil-works/pi-coding-agent"
-	ai="$pkg/node_modules/@earendil-works/pi-ai"
-	[ -d "$ai" ] || ai="$(dirname "$pkg")/pi-ai"
-	env -i PATH=/usr/bin:/bin LOOP_NOW_AUTH_PI_VERSION="$PI_VERSION" LOOP_NOW_PI_PACKAGE_ROOT="$pkg" LOOP_NOW_PI_AI_DIR="$ai" \
-		"$bundle/runtime/node/bin/node" --input-type=module -e '
-import { pathToFileURL } from "node:url";
-const [assets, pkg, ai] = process.argv.slice(1);
-const { loadPiProvider } = await import(pathToFileURL(assets + "/pi-provider.mjs").href);
-await loadPiProvider(pkg, ai);
-let registered;
-await (await import(pathToFileURL(assets + "/legacy-anthropic.mjs").href)).default({ registerProvider: p => { registered = p; } });
-if (registered?.id !== "anthropic") throw new Error("anthropic provider not registered");
-' "$assets" "$pkg" "$ai" || fail "The login helper cannot load the bundled Pi's providers."
+	# Pi is checked like the other CLIs, on the login shell's PATH (found or not, it is listed).
+	curl -fsS "$url/api/v1/runtimes" | grep -q '"id":"pi"' || fail "The runtimes do not list Pi."
+	[ ! -e "$bundle/runtime/pi" ] || fail "The release directory must not bundle Pi."
 	set +e
 	(run "$tmp/ready2.json") 2>/dev/null
 	code=$?

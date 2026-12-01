@@ -12,7 +12,7 @@ import '../index.css'
 
 const projectId = '00000000-0000-7000-8000-000000000001'
 const app: Schemas['ProjectCredentialAccount'] = {
-  id: '10000000-0000-7000-8000-000000000001', projectId, purpose: 'cli', cli: 'lark-cli', provider: null, githubIdentity: null,
+  id: '10000000-0000-7000-8000-000000000001', projectId, purpose: 'cli', cli: 'lark-cli', githubIdentity: null,
   name: 'QA app · synthetic data', accountLabel: null, revision: 1, currentVersionId: '20000000-0000-7000-8000-000000000001',
   authMethod: null, status: 'saved', template: null, createdAt: '2026-10-20T00:00:00Z', updatedAt: '2026-10-20T00:00:00Z', deletedAt: null,
 }

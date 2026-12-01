@@ -5,8 +5,9 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/google/uuid"
 	"loop-now/internal/server/toolcommand"
+
+	"github.com/google/uuid"
 )
 
 // Every runtime's shell tool has its command recorded, whatever the runtime calls the tool.
