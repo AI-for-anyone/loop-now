@@ -46,7 +46,7 @@ describe('Chinese console', () => {
     expect(screen.getByRole('separator', { name: '调整侧边栏宽度' })).toBeInTheDocument()
     await user.click(accountBtn)
     const menu = await screen.findByRole('menu')
-    for (const label of ['设置', '手机和其它设备', '外观', '插件市场', 'Skills 库', '统计', '外部身份']) {
+    for (const label of ['设置', '远程访问', '外观', '插件市场', 'Skills 库', '统计', '外部身份']) {
       expect(within(menu).getByRole('menuitem', { name: new RegExp(label) })).toBeInTheDocument()
     }
   })

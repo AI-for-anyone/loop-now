@@ -56,7 +56,7 @@ describe('Global settings tabs and routing', () => {
       'General & Appearance',
       'Runtimes & Models',
       'Workspace & Local Mode',
-      'Phones and other devices',
+      'Remote access',
       'Server & Diagnostics',
     ])
   })

@@ -214,7 +214,7 @@ export const enUS: Messages = {
     emptyTitle: 'No computers yet',
     emptyIntro: 'Connect a computer to open its Loop Now console here:',
     emptyStep1: '1. Install and open Loop Now on your computer.',
-    emptyStep2: '2. Open Settings › Phones and other devices and sign in with this Loop Now account.',
+    emptyStep2: '2. Open Settings › Remote access and sign in with this Loop Now account.',
     emptyStep3: '3. Turn on "Allow access from phones".',
     refreshButton: 'Refresh',
     loading: 'Loading your computers...',
