@@ -89,3 +89,18 @@ func TestVisitLimitHasACode(t *testing.T) {
 	}
 	wantReason(t, current(t, s, id), taskmodel.ReasonVisitLimitReached)
 }
+
+// A run a person stopped, with nothing queued after it, blocks with stopped_by_person.
+func TestStoppedRunHasACode(t *testing.T) {
+	s, id, p := fixture(t, false)
+	ctx := context.Background()
+	v := turn(t, s, id)
+	// What stopping the run records (store.StopTaskNodeRunTx): an abort request marked as a person's stop.
+	if _, e := s.Store.Pool.Exec(ctx, `INSERT INTO lifecycle_events(id,agent_id,type,data,task_turn_id) VALUES($1,$2,'run.abort_requested','{"stop":true}',$3)`, uuid.New(), p.ID, v.ID); e != nil {
+		t.Fatal(e)
+	}
+	if e := s.settle(ctx, v, executor.Result{Outcome: executor.OutcomeInterrupted}); e != nil {
+		t.Fatal(e)
+	}
+	wantReason(t, current(t, s, id), taskmodel.ReasonStoppedByPerson)
+}
