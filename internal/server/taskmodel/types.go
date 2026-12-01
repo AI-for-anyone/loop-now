@@ -586,6 +586,71 @@ type Page struct {
 	NextCursor *string   `json:"nextCursor"`
 }
 
+// Sort orders of listTasks (GET /tasks in api/openapi.yaml).
+const (
+	SortUpdated = "updated"
+	SortCreated = "created"
+	SortNumber  = "number"
+)
+
+// ListQuery is what listTasks asks for (GET /tasks in api/openapi.yaml): every filter that is set must hold.
+type ListQuery struct {
+	// ProjectID keeps the tasks of one project; nil lists every project that is not deleted.
+	ProjectID *uuid.UUID
+	// Statuses keeps the tasks in one of them; empty keeps every status.
+	Statuses []string
+	// AgentID keeps the tasks with a current node of this Agent.
+	AgentID *uuid.UUID
+	// Search keeps the tasks whose title or branch contains it (ignoring ASCII case), or whose number it is (12 or #12).
+	Search string
+	// Sort is SortUpdated, SortCreated or SortNumber; Ascending turns the order around (newest or largest first by
+	// default).
+	Sort      string
+	Ascending bool
+	// Page is numbered from 1, with PageSize tasks each.
+	Page, PageSize int
+}
+
+// ListPage is one numbered page of listTasks (TaskListPage in api/openapi.yaml).
+type ListPage struct {
+	Tasks    []Summary `json:"tasks"`
+	Page     int       `json:"page"`
+	PageSize int       `json:"pageSize"`
+	// Total counts the tasks that match every filter.
+	Total int64 `json:"total"`
+	// Counts counts them by status over every filter except the statuses.
+	Counts StatusCounts `json:"counts"`
+}
+
+// StatusCounts are tasks by status (TaskStatusCounts in api/openapi.yaml).
+type StatusCounts struct {
+	Preparing int64 `json:"preparing"`
+	Running   int64 `json:"running"`
+	Waiting   int64 `json:"waiting"`
+	Blocked   int64 `json:"blocked"`
+	Completed int64 `json:"completed"`
+	Cancelled int64 `json:"cancelled"`
+}
+
+// Of is the count of one status; 0 for a status it does not know.
+func (c StatusCounts) Of(status string) int64 {
+	switch status {
+	case "preparing":
+		return c.Preparing
+	case "running":
+		return c.Running
+	case "waiting":
+		return c.Waiting
+	case "blocked":
+		return c.Blocked
+	case "completed":
+		return c.Completed
+	case "cancelled":
+		return c.Cancelled
+	}
+	return 0
+}
+
 // Counts are the counts of the project's unfinished tasks by status (TaskCounts in api/openapi.yaml).
 type Counts struct {
 	Preparing int64 `json:"preparing"`
