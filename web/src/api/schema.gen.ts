@@ -1585,6 +1585,11 @@ export interface paths {
          *     `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. Requests with an `Origin` header that is not
          *     the console's are refused here too, so module scripts, `fetch` and web fonts of such a page do not load; classic
          *     scripts, style sheets, images, media and links to other files do.
+         *
+         *     The one exception is a video or audio file (a `video/*` or `audio/*` content type), served without the
+         *     `Content-Security-Policy` header: the browser shows it in its own player, which runs nothing from the file, and a
+         *     sandboxed player would ask for the file again with `Origin: null` and never play. `nosniff` and `no-referrer`
+         *     stay, and errors keep the sandbox whatever the file's extension.
          */
         get: operations["getAgentFolderRawFile"];
         put?: never;
@@ -3755,6 +3760,11 @@ export interface paths {
          *     `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. Requests with an `Origin` header that is not
          *     the console's are refused here too, so module scripts, `fetch` and web fonts of such a page do not load; classic
          *     scripts, style sheets, images, media and links to other files do.
+         *
+         *     The one exception is a video or audio file (a `video/*` or `audio/*` content type), served without the
+         *     `Content-Security-Policy` header: the browser shows it in its own player, which runs nothing from the file, and a
+         *     sandboxed player would ask for the file again with `Origin: null` and never play. `nosniff` and `no-referrer`
+         *     stay, and errors keep the sandbox whatever the file's extension.
          *
          *     Read only. 404 when the file or the folder does not exist, for example after the task ended and its folder was
          *     reclaimed.
@@ -10495,7 +10505,7 @@ export interface components {
         RequestId: string;
         /** @description Server version (from the version package shared with loopctl), which loopctl compares against its own; for cross-origin access it is listed in `Access-Control-Expose-Headers` together with `Loop-Now-Request-Id` and `ETag` */
         Version: string;
-        /** @description Runs the file as a sandboxed page with an opaque origin, never as the console */
+        /** @description Runs the file as a sandboxed page with an opaque origin, never as the console; absent only on a video or audio file, which the browser plays in its own player */
         RawFileSandbox: "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads";
         /** @description The browser uses the declared content type and never guesses another one from the bytes */
         RawFileNoSniff: "nosniff";
