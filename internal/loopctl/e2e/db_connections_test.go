@@ -20,7 +20,7 @@ func TestDBConnectionsCLIWithApp(t *testing.T) {
 	_, _, token := s.issueToken("", "db-connections-cli", nil)
 	ext := newLoopctl(t, map[string]string{"LOOPCTL_URL": s.ext, "LOOPCTL_TOKEN": token, "LOOPCTL_CA_FILE": w.caFile})
 	project := s.defaultProject()
-	provider, model := cliKeyProvider(t, ext)
+	provider, model := piModel(t, ext)
 	agent := ext.run("agent", "create", "--project", project, "--name", "DB connections CLI", "--provider", provider, "--model", model).ok(t)["id"].(string)
 	for _, name := range []string{"psql", "mysql"} {
 		t.Run(name, func(t *testing.T) {

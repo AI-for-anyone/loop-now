@@ -195,14 +195,8 @@ func sampleFlag(t *testing.T, c *cli.Command, f cli.Flag) string {
 	}
 	switch f.Name {
 	case "from-file":
-		if strings.HasPrefix(c.Name(), "project model-account ") {
-			return writeFile(t, "credential.json", `{"type":"api_key","key":"synthetic-key-only"}`)
-		}
 		if strings.HasPrefix(c.Name(), "project cli-account ") {
 			return writeFile(t, "credential.json", `{"type":"cli","fields":{"token":"synthetic-token-only"}}`)
-		}
-		if c.Name() == "agent credential set-model" {
-			return jsonFile(t, map[string]any{"provider": "anthropic", "key": "fake-key"})
 		}
 		if c.Name() == "task create" {
 			return jsonFile(t, taskCreateInput())
@@ -531,7 +525,7 @@ func TestNoForbiddenCommands(t *testing.T) {
 			// its Manager, plus writing shared accounts/OAuth.
 			credentialPath := strings.TrimPrefix(path, "/api/v1/projects/"+sampleArg("project"))
 			governance := path == "/api/v1/projects" || credentialPath == "" || credentialPath == "/manager"
-			credentialWrite := credentialPath == "/credential-accounts" || credentialPath == "/credential-accounts/"+sampleArg("accountId") || credentialPath == "/credential-accounts/"+sampleArg("accountId")+"/credential" || credentialPath == "/model-auth/operations" || credentialPath == "/model-auth/operations/"+sampleArg("operationId")+"/cancel"
+			credentialWrite := credentialPath == "/credential-accounts" || credentialPath == "/credential-accounts/"+sampleArg("accountId") || credentialPath == "/credential-accounts/"+sampleArg("accountId")+"/credential"
 			credentialWrite = credentialWrite || credentialPath == "/cli-auth/operations" || credentialPath == "/cli-auth/operations/"+sampleArg("operationId")+"/cancel"
 			if strings.Contains(path, "/projects") && r.method != http.MethodGet && !strings.HasSuffix(path, "/agents") && !credentialWrite && !governance {
 				t.Errorf("%s calls a console-only project endpoint %s %s", c.Name(), r.method, path)

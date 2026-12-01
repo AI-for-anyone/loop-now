@@ -488,33 +488,6 @@
       "output": "null"
     },
     {
-      "path": "agent credential clear-model",
-      "summary": "Platform Agents only: clear the private model account; for project Agents use agent credential-selection clear; existing tasks keep the version they started with",
-      "identities": [
-        "external"
-      ],
-      "network": true,
-      "args": [
-        {
-          "name": "agent",
-          "description": "The Agent's ID, or its address: organization/project/Agent, or project/Agent within the same organization; for an Agent held by the platform, just its name"
-        }
-      ],
-      "flags": [
-        {
-          "name": "yes",
-          "type": "bool",
-          "required": false,
-          "repeatable": false,
-          "description": "Confirm a deletion or overwrite; without it no request is sent"
-        }
-      ],
-      "destructive": true,
-      "stdin": false,
-      "retry": false,
-      "output": "null"
-    },
-    {
       "path": "agent credential set-cli",
       "summary": "Platform Agents only: enter or overwrite private credentials according to the CLI template; for project Agents use project cli-account. Keys in the file are the template field names (see cli-template list). The output is metadata only",
       "identities": [
@@ -546,35 +519,8 @@
       "output": "CredentialMeta"
     },
     {
-      "path": "agent credential set-model",
-      "summary": "Platform Agents only: enter a model API key for a provider; for project Agents use project model-account. The file is {\"provider\":\"anthropic\",\"key\":\"...\",\"expectedConfigVersion\":1}; the version can be omitted. For authentication methods see authMethods in model providers; private platform OAuth is console only, and project OAuth uses project model-account login. The output is metadata only",
-      "identities": [
-        "external"
-      ],
-      "network": true,
-      "args": [
-        {
-          "name": "agent",
-          "description": "The Agent's ID, or its address: organization/project/Agent, or project/Agent within the same organization; for an Agent held by the platform, just its name"
-        }
-      ],
-      "flags": [
-        {
-          "name": "from-file",
-          "type": "path-or-stdin",
-          "required": true,
-          "repeatable": false,
-          "description": "Model API key request JSON file; - means standard input. Only provider/key/optional expectedConfigVersion; environment variables and OAuth credentials are not accepted"
-        }
-      ],
-      "destructive": false,
-      "stdin": true,
-      "retry": false,
-      "output": "CredentialMeta"
-    },
-    {
       "path": "agent credential-selection clear",
-      "summary": "Restore automatic for that provider/CLI only; returns 409 for a database explicit_set and does not clear the set; the migration barrier writes a null override for that provider only, other providers stay legacy_cleared; no account is deleted",
+      "summary": "Restore automatic for that CLI only; returns 409 for a database explicit_set and does not clear the set; no account is deleted",
       "identities": [
         "external"
       ],
@@ -586,17 +532,10 @@
         }
       ],
       "flags": [
-        {
-          "name": "provider",
-          "type": "string",
-          "required": false,
-          "repeatable": false,
-          "description": "Model provider ID, from model providers"
-        },
         {
           "name": "cli",
           "type": "string",
-          "required": false,
+          "required": true,
           "repeatable": false,
           "description": "Name of a CLI with a declared template; saving an account adds no Agent permission"
         },
@@ -616,15 +555,6 @@
           "description": "Confirm a deletion or overwrite; without it no request is sent"
         }
       ],
-      "constraints": [
-        {
-          "kind": "exactlyOne",
-          "flags": [
-            "provider",
-            "cli"
-          ]
-        }
-      ],
       "destructive": true,
       "stdin": false,
       "retry": false,
@@ -632,7 +562,7 @@
     },
     {
       "path": "agent credential-selection get",
-      "summary": "Read the currently saved model providers and existing single selections; for database sets go by db-connections show; no remote probing",
+      "summary": "Read the Agent's CLIs and their existing single selections; for database sets go by db-connections show; no remote probing",
       "identities": [
         "external"
       ],
@@ -651,7 +581,7 @@
     },
     {
       "path": "agent credential-selection set",
-      "summary": "Change only one provider/CLI single selection; returns 409 for a database explicit_set and does not convert the set; other items and permissions are kept; does not read the version or retry automatically",
+      "summary": "Change only one CLI's single selection; returns 409 for a database explicit_set and does not convert the set; other items and permissions are kept; does not read the version or retry automatically",
       "identities": [
         "external"
       ],
@@ -664,16 +594,9 @@
       ],
       "flags": [
         {
-          "name": "provider",
-          "type": "string",
-          "required": false,
-          "repeatable": false,
-          "description": "Model provider ID, from model providers"
-        },
-        {
           "name": "cli",
           "type": "string",
-          "required": false,
+          "required": true,
           "repeatable": false,
           "description": "Name of a CLI with a declared template; saving an account adds no Agent permission"
         },
@@ -691,15 +614,6 @@
           "required": true,
           "repeatable": false,
           "description": "UUID of an account of the same purpose in this project"
-        }
-      ],
-      "constraints": [
-        {
-          "kind": "exactlyOne",
-          "flags": [
-            "provider",
-            "cli"
-          ]
         }
       ],
       "destructive": false,
@@ -2279,7 +2193,7 @@
     },
     {
       "path": "project cli-account list",
-      "summary": "List the project's live accounts, optionally filtered by the provider or CLI of the purpose; no remote probing",
+      "summary": "List the project's live CLI accounts, optionally filtered by CLI; no remote probing",
       "identities": [
         "external"
       ],
@@ -2400,7 +2314,7 @@
         },
         {
           "name": "operationId",
-          "description": "Project OAuth operation UUID, from login or login-list"
+          "description": "Project CLI login operation UUID"
         }
       ],
       "flags": [
@@ -2458,7 +2372,7 @@
         },
         {
           "name": "operationId",
-          "description": "Project OAuth operation UUID, from login or login-list"
+          "description": "Project CLI login operation UUID"
         }
       ],
       "flags": [],
@@ -2508,7 +2422,7 @@
     },
     {
       "path": "project cli-account replace",
-      "summary": "Replace a project account's secret entirely; existing tasks keep the old version; use login for an OAuth re-login",
+      "summary": "Replace a project account's secret entirely; existing tasks keep the old version",
       "identities": [
         "external"
       ],
@@ -2673,421 +2587,6 @@
       "stdin": false,
       "retry": false,
       "output": "Project"
-    },
-    {
-      "path": "project model-account create",
-      "summary": "Add a project account; only saves the credential and does not claim remote authentication succeeded",
-      "identities": [
-        "external"
-      ],
-      "network": true,
-      "args": [
-        {
-          "name": "project",
-          "description": "Project name or project ID, from project list"
-        }
-      ],
-      "flags": [
-        {
-          "name": "name",
-          "type": "string",
-          "required": true,
-          "repeatable": false,
-          "description": "Display label; can repeat and is not the account identity"
-        },
-        {
-          "name": "provider",
-          "type": "string",
-          "required": true,
-          "repeatable": false,
-          "description": "Model provider ID, from model providers"
-        },
-        {
-          "name": "from-file",
-          "type": "path-or-stdin",
-          "required": true,
-          "repeatable": false,
-          "description": "Only a credential object {\"type\":\"api_key\",\"key\":\"...\"}; metadata/version conditions/provider/the whole request are not accepted. - means stdin; secrets are not accepted as command-line values"
-        }
-      ],
-      "destructive": false,
-      "stdin": true,
-      "retry": false,
-      "output": "ProjectCredentialAccount"
-    },
-    {
-      "path": "project model-account delete",
-      "summary": "Delete a shared account and block new use; explicit selections do not fall back to other accounts, and existing tasks keep the old version",
-      "identities": [
-        "external"
-      ],
-      "network": true,
-      "args": [
-        {
-          "name": "project",
-          "description": "Project name or project ID, from project list"
-        },
-        {
-          "name": "accountId",
-          "description": "Stable project account UUID; display names can repeat and cannot be used to locate it"
-        }
-      ],
-      "flags": [
-        {
-          "name": "expected-revision",
-          "type": "int",
-          "required": true,
-          "repeatable": false,
-          "min": 1,
-          "description": "Explicitly submit the expected revision you read; on conflict it does not read the new revision or override and retry automatically"
-        },
-        {
-          "name": "yes",
-          "type": "bool",
-          "required": false,
-          "repeatable": false,
-          "description": "Confirm a deletion or overwrite; without it no request is sent"
-        }
-      ],
-      "destructive": true,
-      "stdin": false,
-      "retry": false,
-      "output": "ProjectCredentialAccount"
-    },
-    {
-      "path": "project model-account get",
-      "summary": "Read the safe account status by stable UUID; a deleted account may return a tombstone",
-      "identities": [
-        "external"
-      ],
-      "network": true,
-      "args": [
-        {
-          "name": "project",
-          "description": "Project name or project ID, from project list"
-        },
-        {
-          "name": "accountId",
-          "description": "Stable project account UUID; display names can repeat and cannot be used to locate it"
-        }
-      ],
-      "flags": [],
-      "destructive": false,
-      "stdin": false,
-      "retry": true,
-      "output": "ProjectCredentialAccount"
-    },
-    {
-      "path": "project model-account impact",
-      "summary": "Read how the currently saved configuration affects its users, distinguishing explicit/automatic; excludes past tasks, and the read baseline does not guarantee later write results",
-      "identities": [
-        "external"
-      ],
-      "network": true,
-      "args": [
-        {
-          "name": "project",
-          "description": "Project name or project ID, from project list"
-        }
-      ],
-      "flags": [
-        {
-          "name": "provider",
-          "type": "string",
-          "required": true,
-          "repeatable": false,
-          "description": "Model provider ID, from model providers"
-        },
-        {
-          "name": "account-id",
-          "type": "string",
-          "required": false,
-          "repeatable": false,
-          "description": "Existing account UUID; when omitted, shows the effect of a new account on automatic users"
-        }
-      ],
-      "destructive": false,
-      "stdin": false,
-      "retry": true,
-      "output": "CredentialAccountImpact"
-    },
-    {
-      "path": "project model-account list",
-      "summary": "List the project's live accounts, optionally filtered by the provider or CLI of the purpose; no remote probing",
-      "identities": [
-        "external"
-      ],
-      "network": true,
-      "args": [
-        {
-          "name": "project",
-          "description": "Project name or project ID, from project list"
-        }
-      ],
-      "flags": [
-        {
-          "name": "provider",
-          "type": "string",
-          "required": false,
-          "repeatable": false,
-          "description": "Model provider ID, from model providers"
-        }
-      ],
-      "destructive": false,
-      "stdin": false,
-      "retry": true,
-      "output": "ProjectCredentialAccountList"
-    },
-    {
-      "path": "project model-account login",
-      "summary": "Start a project Codex login; the browser step must be completed on the machine that can receive the server's local callback; no automatic authentication/pasting of the code/forwarding of the callback; when the response is unknown, check login-list and do not resend",
-      "identities": [
-        "external"
-      ],
-      "network": true,
-      "args": [
-        {
-          "name": "project",
-          "description": "Project name or project ID, from project list"
-        }
-      ],
-      "flags": [
-        {
-          "name": "provider",
-          "type": "enum",
-          "required": true,
-          "repeatable": false,
-          "values": [
-            "openai-codex"
-          ],
-          "description": "Codex provider"
-        },
-        {
-          "name": "name",
-          "type": "string",
-          "required": false,
-          "repeatable": false,
-          "description": "Display label for the new account"
-        },
-        {
-          "name": "account-id",
-          "type": "string",
-          "required": false,
-          "repeatable": false,
-          "description": "UUID of the existing account to log in again; give it together with --expected-revision and --yes"
-        },
-        {
-          "name": "expected-revision",
-          "type": "int",
-          "required": false,
-          "repeatable": false,
-          "min": 1,
-          "description": "Explicitly submit the expected revision you read; on conflict it does not read the new revision or override and retry automatically"
-        },
-        {
-          "name": "yes",
-          "type": "bool",
-          "required": false,
-          "repeatable": false,
-          "description": "Confirm a deletion or overwrite; without it no request is sent"
-        }
-      ],
-      "constraints": [
-        {
-          "kind": "exactlyOne",
-          "flags": [
-            "name",
-            "account-id"
-          ]
-        },
-        {
-          "kind": "together",
-          "flags": [
-            "account-id",
-            "expected-revision"
-          ]
-        }
-      ],
-      "destructive": false,
-      "stdin": false,
-      "retry": false,
-      "output": "ProjectModelAuthState"
-    },
-    {
-      "path": "project model-account login-cancel",
-      "summary": "Cancel a project login operation without deleting the saved account; a final state keeps its original result",
-      "identities": [
-        "external"
-      ],
-      "network": true,
-      "args": [
-        {
-          "name": "project",
-          "description": "Project name or project ID, from project list"
-        },
-        {
-          "name": "operationId",
-          "description": "Project OAuth operation UUID, from login or login-list"
-        }
-      ],
-      "flags": [
-        {
-          "name": "yes",
-          "type": "bool",
-          "required": false,
-          "repeatable": false,
-          "description": "Confirm a deletion or overwrite; without it no request is sent"
-        }
-      ],
-      "destructive": true,
-      "stdin": false,
-      "retry": false,
-      "output": "ProjectModelAuthState"
-    },
-    {
-      "path": "project model-account login-list",
-      "summary": "Discover the project's current active OAuth operations; without an account ID includes new logins and re-logins; the authorization URL is not persisted",
-      "identities": [
-        "external"
-      ],
-      "network": true,
-      "args": [
-        {
-          "name": "project",
-          "description": "Project name or project ID, from project list"
-        }
-      ],
-      "flags": [
-        {
-          "name": "provider",
-          "type": "enum",
-          "required": true,
-          "repeatable": false,
-          "values": [
-            "openai-codex"
-          ],
-          "description": "Codex provider"
-        },
-        {
-          "name": "account-id",
-          "type": "string",
-          "required": false,
-          "repeatable": false,
-          "description": "Optional existing account UUID"
-        }
-      ],
-      "destructive": false,
-      "stdin": false,
-      "retry": true,
-      "output": "ProjectModelAuthOperationList"
-    },
-    {
-      "path": "project model-account login-status",
-      "summary": "Read a login operation; the short-lived authorization URL is visible only while the operation is active and is cleared in a final state",
-      "identities": [
-        "external"
-      ],
-      "network": true,
-      "args": [
-        {
-          "name": "project",
-          "description": "Project name or project ID, from project list"
-        },
-        {
-          "name": "operationId",
-          "description": "Project OAuth operation UUID, from login or login-list"
-        }
-      ],
-      "flags": [],
-      "destructive": false,
-      "stdin": false,
-      "retry": true,
-      "output": "ProjectModelAuthState"
-    },
-    {
-      "path": "project model-account rename",
-      "summary": "Change the display label, keeping the account ID and credential version",
-      "identities": [
-        "external"
-      ],
-      "network": true,
-      "args": [
-        {
-          "name": "project",
-          "description": "Project name or project ID, from project list"
-        },
-        {
-          "name": "accountId",
-          "description": "Stable project account UUID; display names can repeat and cannot be used to locate it"
-        }
-      ],
-      "flags": [
-        {
-          "name": "name",
-          "type": "string",
-          "required": true,
-          "repeatable": false,
-          "description": "New display label"
-        },
-        {
-          "name": "expected-revision",
-          "type": "int",
-          "required": true,
-          "repeatable": false,
-          "min": 1,
-          "description": "Explicitly submit the expected revision you read; on conflict it does not read the new revision or override and retry automatically"
-        }
-      ],
-      "destructive": false,
-      "stdin": false,
-      "retry": false,
-      "output": "ProjectCredentialAccount"
-    },
-    {
-      "path": "project model-account replace",
-      "summary": "Replace a project account's secret entirely; existing tasks keep the old version; use login for an OAuth re-login",
-      "identities": [
-        "external"
-      ],
-      "network": true,
-      "args": [
-        {
-          "name": "project",
-          "description": "Project name or project ID, from project list"
-        },
-        {
-          "name": "accountId",
-          "description": "Stable project account UUID; display names can repeat and cannot be used to locate it"
-        }
-      ],
-      "flags": [
-        {
-          "name": "expected-revision",
-          "type": "int",
-          "required": true,
-          "repeatable": false,
-          "min": 1,
-          "description": "Explicitly submit the expected revision you read; on conflict it does not read the new revision or override and retry automatically"
-        },
-        {
-          "name": "from-file",
-          "type": "path-or-stdin",
-          "required": true,
-          "repeatable": false,
-          "description": "Only a credential object {\"type\":\"api_key\",\"key\":\"...\"}; metadata/version conditions/provider/the whole request are not accepted. - means stdin; secrets are not accepted as command-line values"
-        },
-        {
-          "name": "yes",
-          "type": "bool",
-          "required": false,
-          "repeatable": false,
-          "description": "Confirm a deletion or overwrite; without it no request is sent"
-        }
-      ],
-      "destructive": true,
-      "stdin": true,
-      "retry": false,
-      "output": "ProjectCredentialAccount"
     },
     {
       "path": "project rename",

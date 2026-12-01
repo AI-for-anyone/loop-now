@@ -6,6 +6,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/json"
@@ -27,7 +28,6 @@ import (
 	"loop-now/internal/loopctl/output"
 	"loop-now/internal/server/app"
 	"loop-now/internal/server/config"
-	"loop-now/internal/server/preflight"
 	"loop-now/internal/testutil/fakepibin"
 	"loop-now/internal/testutil/loopctlfake"
 )
@@ -37,6 +37,7 @@ import (
 type world struct {
 	t          *testing.T
 	cfg        config.Config
+	piBin      string // the pi the server finds (fakepi): Pi is a CLI on the person's computer, found like the others
 	dump       string // FAKEPI_DUMP: the environment written when Pi starts
 	caFile     string
 	addr       string // loopback listen address, kept across restarts
@@ -45,25 +46,20 @@ type world struct {
 	appOptions func(*app.Options) // isolated dependency injection only
 }
 
-// newWorld prepares the config the same way the server's app tests do; it skips when this machine does not have Pi
-// 1.4.0 (needed to read the model catalog).
+// newWorld prepares the config the same way the server's app tests do. The server finds fakepi as the pi on this
+// computer (app.Options.PiBin) and reads its model list at startup, so no real Pi is needed.
 func newWorld(t *testing.T, external bool) *world {
 	t.Helper()
-	real, err := preflight.Resolve(context.Background(), preflight.Options{PiBin: "pi", PiVersion: "1.4.0", NodeBin: "node",
-		WorkRoot: filepath.Join(t.TempDir(), "probe"), HomeDirs: []string{"/nonexistent-home"}})
-	if err != nil {
-		t.Skipf("no usable Pi 1.4.0 on this machine: %v", err)
-	}
 	dump := filepath.Join(t.TempDir(), "dump.json")
 	t.Setenv("FAKEPI_DUMP", dump)
-	w := &world{t: t, dump: dump, external: external, cfg: config.Config{
+	w := &world{t: t, piBin: fakepibin.Path(t), dump: dump, external: external, cfg: config.Config{
 		TaskMaxSteps: 100, TaskMaxEdges: 300, TaskMaxVisits: 1000, TaskMaxRequest: 1 << 20, TaskMaxArtifact: 20 << 20, TaskMaxSession: 100 << 20, TaskReconcileInterval: 100 * time.Millisecond, TaskEventPoll: 10 * time.Millisecond, TaskRecordTimeout: time.Second,
 		DataDir:    t.TempDir(),
 		ListenAddr: "127.0.0.1:0", AllowedHosts: []string{"localhost", "127.0.0.1", "::1"}, ConsoleOrigins: []string{"http://localhost:5173"},
 		WorkRoot: filepath.Join(t.TempDir(), "work"), DefaultOrgName: "Default org", DefaultProjectName: "Default project",
-		PiBin: fakepibin.Path(t), PiVersion: "1.4.0", PiMaxProcesses: 2, PiIdleTimeout: time.Minute, PiStartTimeout: 10 * time.Second,
+		PiMaxProcesses: 2, PiIdleTimeout: time.Minute, PiStartTimeout: 10 * time.Second,
 		PiStopGrace: 2 * time.Second, AbortTimeout: 3 * time.Second, GitCloneTimeout: 30 * time.Second, CLIInstallTimeout: time.Minute,
-		NodeBin: "node", PiAIDir: real.PiAIDir, ReconcileInterval: 500 * time.Millisecond,
+		NodeBin: "node", ReconcileInterval: 500 * time.Millisecond,
 		SSEKeepalive: time.Second, EventStreamMaxLen: 1000, ShutdownTimeout: 10 * time.Second,
 		MaxUploadFile: 1 << 20, MaxSkillArchive: 1 << 20, MaxSkillEntries: 50, MaxCredential: 4096, MaxMessage: 1 << 16,
 		TextEditExtensions: []string{".md"}, TextEditMax: 1 << 16, MaxInboxMessage: 1 << 16, InboxPreviewChars: 200, InboxPageMax: 100,
@@ -108,7 +104,7 @@ func (w *world) start(mutate func(c *config.Config)) *server {
 		w.t.Fatalf("listen on %s: %v", addr, err)
 		return nil
 	}
-	o := app.Options{PiBin: fakepibin.Path(t), Listener: listen(w.addr), HomeDirs: []string{"/nonexistent-home"}}
+	o := app.Options{PiBin: w.piBin, Listener: listen(w.addr), HomeDirs: []string{"/nonexistent-home"}}
 	if w.external {
 		o.ExternalListener = listen(w.extAddr)
 	}
@@ -126,7 +122,21 @@ func (w *world) start(mutate func(c *config.Config)) *server {
 		w.extAddr = a.ExternalAddr()
 		s.ext = "https://" + a.ExternalAddr()
 	}
+	s.waitPiModels()
 	return s
+}
+
+// waitPiModels waits (a few seconds at most) until the model list Pi gives at startup is in the catalog: the server
+// reads it in the background, and Agents on Pi can only be created on a model Pi lists.
+func (s *server) waitPiModels() {
+	s.t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		for _, p := range s.console(200, "GET", "/model-providers", nil)["providers"].([]any) {
+			if p.(map[string]any)["runtime"] == "pi" {
+				return
+			}
+		}
+	}
 }
 
 func (s *server) stop() {
@@ -191,10 +201,25 @@ func (s *server) createAgent(name string) string {
 	return ag["id"].(string)
 }
 
+// firstModel returns the anthropic provider and the first model the Pi on this computer (fakepi) lists for it.
 func (s *server) firstModel() (string, string) {
-	provider := s.console(200, "GET", "/model-providers", nil)["providers"].([]any)[0].(map[string]any)["id"].(string)
-	model := s.console(200, "GET", "/model-providers/"+provider+"/models", nil)["models"].([]any)[0].(map[string]any)["id"].(string)
-	return provider, model
+	s.t.Helper()
+	models := s.console(200, "GET", "/model-providers/anthropic/models", nil)["models"].([]any)
+	if len(models) == 0 {
+		s.t.Fatal("the Pi on this computer (fakepi) lists no anthropic models")
+	}
+	return "anthropic", models[0].(map[string]any)["id"].(string)
+}
+
+// piModel is firstModel read through loopctl: the anthropic provider and the first model fakepi lists for it. Agents
+// on it need no model account; Pi uses its own login.
+func piModel(t *testing.T, cli *loopctl) (string, string) {
+	t.Helper()
+	models := cli.run("model", "list", "anthropic").ok(t)["models"].([]any)
+	if len(models) == 0 {
+		t.Fatal("the Pi on this computer (fakepi) lists no anthropic models")
+	}
+	return "anthropic", models[0].(map[string]any)["id"].(string)
 }
 
 // agentEnv reads the environment fakepi wrote when it started and extracts the Agent address and token the server
@@ -311,4 +336,51 @@ func (s *server) issueToken(identityID, name string, body any) (string, string, 
 	}
 	issued := s.console(201, "POST", "/external-identities/"+identityID+"/tokens", body)
 	return identityID, issued["token"].(map[string]any)["id"].(string), issued["secret"].(string)
+}
+
+// credentialTLSClient is an HTTP client that trusts the test CA of the external port.
+func credentialTLSClient(t *testing.T, w *world) *http.Client {
+	t.Helper()
+	pem, err := os.ReadFile(w.caFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(pem) {
+		t.Fatal("invalid test CA")
+	}
+	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}}
+	t.Cleanup(transport.CloseIdleConnections)
+	return &http.Client{Transport: transport, Timeout: 5 * time.Second}
+}
+
+// credentialAppRequest sends one request with a bearer token to the actual App, asserts the status and returns the
+// decoded JSON body.
+func credentialAppRequest(t *testing.T, client *http.Client, url, token, method, body string, status int) map[string]any {
+	t.Helper()
+	req, err := http.NewRequest(method, url, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != status {
+		t.Fatalf("actual App %s expected %d got %d", method, status, resp.StatusCode)
+	}
+	var result map[string]any
+	if err := json.Unmarshal(data, &result); err != nil {
+		t.Fatal(err)
+	}
+	return result
 }

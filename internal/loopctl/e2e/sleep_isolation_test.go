@@ -67,10 +67,10 @@ func TestSleepCLIRealAppScopeIsolation(t *testing.T) {
 		t.Fatal("unexpected timer", timers, err)
 	}
 	sleepNativeTurns(t, waitCLISessionPath(t, w, uuid.MustParse(worker)), 1)
-	// The two task sessions each inherit the 1 user turn the regular session already had; the turns actually added
-	// are 2 and 1 respectively.
-	sleepNativeTurns(t, waitCLISessionPath(t, w, *receipts[0].Sleep.RuntimeID), 3)
-	sleepNativeTurns(t, waitCLISessionPath(t, w, *receipts[1].Sleep.RuntimeID), 2)
+	// Task steps start from a clean conversation (they do not fork the regular session), so the two task sessions hold
+	// only their own turns: 2 (the task turn and the woken one) and 1.
+	sleepNativeTurns(t, waitCLISessionPath(t, w, *receipts[0].Sleep.RuntimeID), 2)
+	sleepNativeTurns(t, waitCLISessionPath(t, w, *receipts[1].Sleep.RuntimeID), 1)
 	for i, id := range ids {
 		cancelCLITask(t, s, manager, id)
 		clients[i].run("sleep", "status").fails(t, "unauthenticated", 5)

@@ -207,8 +207,6 @@ func TestCliAndCredentials(t *testing.T) {
 	s.On("DELETE /agents/{agentId}/clis/{cli}", clitest.Sample{Status: 204})
 	s.On("PUT /agents/{agentId}/clis/{cli}/credential", clitest.Sample{Status: 200, Body: credentialMeta()})
 	s.On("DELETE /agents/{agentId}/clis/{cli}/credential", clitest.Sample{Status: 204})
-	s.On("PUT /agents/{agentId}/model-credential", clitest.Sample{Status: 200, Body: credentialMeta()})
-	s.On("DELETE /agents/{agentId}/model-credential", clitest.Sample{Status: 204})
 
 	e.run("agent", "cli", "add", agentUUID, "gh").ok(t)
 	e.run("agent", "cli", "remove", agentUUID, "gh", "--yes").ok(t)
@@ -225,12 +223,7 @@ func TestCliAndCredentials(t *testing.T) {
 	if strings.Contains(r.Stdout, ghSecret) {
 		t.Fatal("the output contains the credential value")
 	}
-	e.run("agent", "credential", "set-model", agentUUID, "--from-file", writeFile(t, "model.json", `{"provider":"anthropic","key":"sk-MODEL"}`)).ok(t)
-	if b := lastBody(t, s); !reflect.DeepEqual(b, map[string]any{"provider": "anthropic", "key": "sk-MODEL"}) {
-		t.Fatalf("%v", b)
-	}
 	e.run("agent", "credential", "clear-cli", agentUUID, "gh", "--yes").ok(t)
-	e.run("agent", "credential", "clear-model", agentUUID, "--yes").ok(t)
 
 	n := len(s.Requests())
 	e.stdin = `{"token": SECRET-NOT-JSON`

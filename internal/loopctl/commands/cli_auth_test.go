@@ -24,7 +24,7 @@ func cliAuthState(status string) map[string]any {
 		op["completedAt"] = "2026-10-15T00:01:00Z"
 		if status == "succeeded" {
 			op["accountId"] = credentialAccountID
-			a := projectAccount("cli")
+			a := projectAccount()
 			a["cli"], a["authMethod"] = "gcloud", "oauth"
 			account = a
 		} else if status == "failed" {

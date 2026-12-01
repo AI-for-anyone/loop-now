@@ -15,13 +15,13 @@ import (
 
 func TestProjectCredentialInvalidInputZeroDial(t *testing.T) {
 	inputs := []string{
-		``, `null`, `[]`, `{}`, `{"type":"api_key"}`, `{"type":"api_key","key":null}`, `{"type":"api_key","key":1}`,
-		`{"type":"api_key","key":" "}`, `{"type":"api_key","key":"sentinel","metadata":{}}`,
-		`{"type":"api_key","key":"sentinel","expectedRevision":1}`, `{"type":"api_key","key":"sentinel","provider":"anthropic"}`,
-		`{"credential":{"type":"api_key","key":"sentinel"}}`, `{"type":"api_key","key":"sentinel","key":"other"}`,
-		`{"type":"api_key","type":"api_key","key":"sentinel"}`, `{"type":"api_key","key":"sentinel"} {}`,
-		`{"type":"oauth","access":"sentinel","refresh":"sentinel"}`, `{"type":"cli","fields":{"token":"sentinel"}}`,
-		"{\"type\":\"api_key\",\"key\":\"\xffsentinel\"}",
+		``, `null`, `[]`, `{}`, `{"type":"cli"}`, `{"type":"cli","fields":{"":"sentinel"}}`, `{"type":"cli","fields":{"token":{"value":"sentinel"}}}`,
+		`{"type":"cli","fields":{"token":"sentinel"},"metadata":{}}`,
+		`{"type":"cli","fields":{"token":"sentinel"},"expectedRevision":1}`, `{"type":"cli","fields":{"token":"sentinel"},"cli":"gh"}`,
+		`{"credential":{"type":"cli","fields":{"token":"sentinel"}}}`, `{"type":"cli","type":"cli","fields":{"token":"sentinel"}}`,
+		`{"type":"cli","fields":{"token":"sentinel"}} {}`,
+		`{"type":"oauth","access":"sentinel","refresh":"sentinel"}`, `{"type":"api_key","key":"sentinel"}`,
+		"{\"type\":\"cli\",\"fields\":{\"token\":\"\xffsentinel\"}}",
 	}
 	for i, input := range inputs {
 		t.Run(string(rune('A'+i)), func(t *testing.T) {
@@ -32,7 +32,7 @@ func TestProjectCredentialInvalidInputZeroDial(t *testing.T) {
 			e.vars[conn.EnvCAFile] = rec.caFile(t)
 			e.block = true
 			e.stdin = input
-			r := e.run("project", "model-account", "create", "named-project", "--provider", "anthropic", "--name", "label", "--from-file", "-")
+			r := e.run("project", "cli-account", "create", "named-project", "--cli", "gh", "--name", "label", "--from-file", "-")
 			r.fails(t, output.CodeInvalidArgument, 2)
 			if e.dialCount() != 0 || strings.Contains(r.Stdout, "sentinel") {
 				t.Fatal("invalid input dialed or leaked secret")
@@ -50,16 +50,14 @@ func TestProjectCredentialInvalidInputZeroDial(t *testing.T) {
 }
 func TestProjectCredentialParameters(t *testing.T) {
 	for _, args := range [][]string{
-		{"project", "model-account", "get", "named-project", "display name"},
-		{"project", "model-account", "rename", "named-project", credentialAccountID, "--name", "label", "--expected-revision", "0"},
-		{"project", "model-account", "delete", "named-project", credentialAccountID, "--expected-revision", "9223372036854775808", "--yes"},
-		{"project", "model-account", "create", "named-project", "--provider", "anthropic", "--name", "label", "--key", "sentinel", "--from-file", "-"},
-		{"project", "model-account", "login", "named-project", "--provider", "openai-codex", "--name", "label", "--account-id", credentialAccountID, "--expected-revision", "1"},
-		{"project", "model-account", "login", "named-project", "--provider", "openai-codex", "--account-id", credentialAccountID},
-		{"project", "model-account", "login", "named-project", "--provider", "openai-codex", "--account-id", credentialAccountID, "--expected-revision", "1"},
+		{"project", "cli-account", "get", "named-project", "display name"},
+		{"project", "cli-account", "rename", "named-project", credentialAccountID, "--name", "label", "--expected-revision", "0"},
+		{"project", "cli-account", "delete", "named-project", credentialAccountID, "--expected-revision", "9223372036854775808", "--yes"},
+		{"project", "cli-account", "create", "named-project", "--cli", "gh", "--name", "label", "--key", "sentinel", "--from-file", "-"},
+		{"project", "cli-account", "create", "named-project", "--cli", "GH CLI", "--name", "label", "--from-file", "-"},
 		{"agent", "credential-selection", "set", "named-agent", "--provider", "anthropic", "--cli", "gh", "--account-id", credentialAccountID, "--expected-config-version", "1"},
-		{"agent", "credential-selection", "set", "named-agent", "--provider", "anthropic", "--account-id", "display label", "--expected-config-version", "1"},
-		{"agent", "credential-selection", "clear", "named-agent", "--provider", "anthropic", "--expected-config-version", "1"},
+		{"agent", "credential-selection", "set", "named-agent", "--cli", "gh", "--account-id", "display label", "--expected-config-version", "1"},
+		{"agent", "credential-selection", "clear", "named-agent", "--cli", "gh", "--expected-config-version", "1"},
 		{"agent", "credential-selection", "clear", "named-agent", "--expected-config-version", "1", "--yes"},
 	} {
 		s, e := credentialStub(t)
@@ -95,9 +93,9 @@ func TestProjectCredentialSecretOutputProtection(t *testing.T) {
 			e.vars[conn.EnvURL] = srv.URL
 			e.vars[conn.EnvToken] = extToken
 			e.vars[conn.EnvCAFile] = writeFile(t, "ca.pem", string(pemCert(srv)))
-			raw, _ := json.Marshal(map[string]any{"type": "api_key", "key": secret})
+			raw, _ := json.Marshal(map[string]any{"type": "cli", "fields": map[string]any{"token": secret}})
 			e.stdin = string(raw)
-			r := e.run("project", "model-account", "create", credentialProjectID, "--provider", "anthropic", "--name", "label", "--from-file", "-")
+			r := e.run("project", "cli-account", "create", credentialProjectID, "--cli", "gh", "--name", "label", "--from-file", "-")
 			if status == 200 {
 				r.ok(t)
 			} else if r.Env.Error == nil {
@@ -130,8 +128,8 @@ func TestProjectCredentialUnknownWriteNotRetried(t *testing.T) {
 	e.vars[conn.EnvToken] = extToken
 	e.vars[conn.EnvCAFile] = writeFile(t, "ca.pem", string(pemCert(srv)))
 	e.vars[conn.EnvRetryMax] = "3"
-	e.stdin = `{"type":"api_key","key":"synthetic-key"}`
-	r := e.run("project", "model-account", "create", credentialProjectID, "--provider", "anthropic", "--name", "duplicate allowed", "--from-file", "-")
+	e.stdin = `{"type":"cli","fields":{"token":"synthetic-key"}}`
+	r := e.run("project", "cli-account", "create", credentialProjectID, "--cli", "gh", "--name", "duplicate allowed", "--from-file", "-")
 	if r.Code == 0 || count.Load() != 1 {
 		t.Fatalf("unknown POST: calls=%d %s", count.Load(), r.Stdout)
 	}
