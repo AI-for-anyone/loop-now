@@ -108,12 +108,14 @@ func (s *Service) CreateAgent(ctx context.Context, scope store.Scope, name, prov
 	return s.CreateAgentWithSettings(ctx, scope, name, provider, modelID, prompt, level, tier, AgentSettings{})
 }
 
-// AgentSettings are an Agent's working folder, whether it loads the person's own CLI configuration, and its permission
-// mode; nil fields keep the defaults (no working folder, not loaded, the default mode).
+// AgentSettings are an Agent's working folder, whether it loads the person's own CLI configuration, its permission
+// mode, and whether it may use the person's Chrome; nil fields keep the defaults (no working folder, not loaded, the
+// default mode, no Chrome).
 type AgentSettings struct {
 	WorkingDirectory *string
 	UseLocalConfig   *bool
 	PermissionMode   *string
+	ChromeAccess     *bool
 }
 
 // CreateAgentWithSettings is CreateAgent with the Agent's working folder, configuration and permission mode.
@@ -128,6 +130,9 @@ func (s *Service) CreateAgentWithSettings(ctx context.Context, scope store.Scope
 	stored := store.AgentSettings{WorkingDirectory: settings.WorkingDirectory, PermissionMode: mode}
 	if settings.UseLocalConfig != nil {
 		stored.UseLocalConfig = *settings.UseLocalConfig
+	}
+	if settings.ChromeAccess != nil {
+		stored.ChromeAccess = *settings.ChromeAccess
 	}
 	if err := validateSettings(provider, stored.WorkingDirectory, mode); err != nil {
 		return store.Agent{}, err
@@ -164,6 +169,7 @@ type AgentPatch struct {
 	WorkingDirectorySet bool
 	UseLocalConfig      *bool
 	PermissionMode      *string
+	ChromeAccess        *bool
 }
 
 // UpdateAgent changes an Agent.
@@ -185,7 +191,8 @@ func (s *Service) UpdateAgent(ctx context.Context, id uuid.UUID, p AgentPatch) (
 		return store.Agent{}, apperr.Invalid("permissionMode", "Must be supervised, accept_edits, auto or full.")
 	}
 	patch := store.AgentPatch{Name: p.Name, ModelProvider: p.Provider, ModelID: p.ModelID, Prompt: p.Prompt, ExpectedPromptVersion: p.ExpectedPromptVersion, ThinkingLevel: p.ThinkingLevel, ThinkingLevelSet: p.ThinkingLevelSet, ServiceTier: p.ServiceTier, ServiceTierSet: p.ServiceTierSet,
-		WorkingDirectory: p.WorkingDirectory, WorkingDirectorySet: p.WorkingDirectorySet, UseLocalConfig: p.UseLocalConfig, PermissionMode: p.PermissionMode}
+		WorkingDirectory: p.WorkingDirectory, WorkingDirectorySet: p.WorkingDirectorySet, UseLocalConfig: p.UseLocalConfig, PermissionMode: p.PermissionMode,
+		ChromeAccess: p.ChromeAccess}
 	if p.Provider != nil || p.ThinkingLevelSet || p.ServiceTierSet || p.WorkingDirectorySet || p.PermissionMode != nil {
 		patch.Validate = func(a store.Agent) error {
 			if err := validateSettings(a.ModelProvider, a.WorkingDirectory, a.PermissionMode); err != nil {

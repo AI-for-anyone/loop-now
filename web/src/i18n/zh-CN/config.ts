@@ -71,6 +71,16 @@ export const config = {
       risk: '它能做的事和你在终端里一样多，靠下面的批准模式把关。',
       unsupported: (runtime: string) => `${runtime} 没有可用的本机配置。`,
     },
+    chrome: {
+      label: '可以使用 Chrome',
+      on: '打开着：它在你自己的 Chrome 里干活，用一个自己的标签组。',
+      off: '关着：它没有浏览器。',
+      risk: '在你的 Chrome 里，它带着你登录过的网站，能以你的身份操作这些网站。',
+      needs: '需要 Chrome 开着，并装好 Claude in Chrome 扩展，扩展登录的 claude.ai 账号要和 Claude Code 的一样。每个浏览器动作都按它的批准模式来。',
+      extension: '获取 Claude in Chrome 扩展',
+      fullAccess: '完全放开时，浏览器操作也会自动允许。',
+      unsupported: (runtime: string) => `${runtime} 不能用 Chrome，只有 Claude Code 可以。`,
+    },
   },
   modelCredential: {
     title: '模型账号凭证',

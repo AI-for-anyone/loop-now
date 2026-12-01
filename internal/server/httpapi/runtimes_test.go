@@ -53,8 +53,11 @@ func TestListRuntimeDefinitions(t *testing.T) {
 		t.Fatalf("runtime definitions: %+v", got)
 	}
 	if caps := got.Runtimes[1].Capabilities; caps["accounts"] != "local" || caps["realHome"] != true || caps["bundled"] != false || caps["stopEndsBackgroundTasks"] != false ||
-		caps["workingDirectory"] != true || caps["localConfig"] != true || caps["permissionAsksByOwnRules"] != false || len(caps) != 9 {
+		caps["workingDirectory"] != true || caps["localConfig"] != true || caps["permissionAsksByOwnRules"] != false || caps["chrome"] != true || len(caps) != 10 {
 		t.Fatalf("claude-code capabilities: %v", caps)
+	}
+	if caps := got.Runtimes[2].Capabilities; caps["chrome"] != false {
+		t.Fatalf("only Claude Code can use Chrome: %v", caps)
 	}
 	if caps := got.Runtimes[3].Capabilities; caps["stopEndsBackgroundTasks"] != true {
 		t.Fatalf("stopping a Grok reply ends its process and its background tasks: %v", caps)

@@ -29,7 +29,7 @@ func agentListItem() map[string]any {
 func agentDetail() map[string]any {
 	return map[string]any{"id": agentUUID, "scope": "project", "projectId": projectUUID, "isManager": false, "address": agentAddress, "name": "dev", "model": modelRef, "runtime": "pi",
 		"prompt": "p", "promptVersion": 1, "configVersion": 1, "busy": false, "backgroundTaskCount": 0, "session": sessionInfo, "clis": []any{},
-		"modelCredential": nil, "workingDirectory": nil, "useLocalConfig": false, "permissionMode": "full", "importedFrom": nil, "createdAt": now, "updatedAt": now}
+		"modelCredential": nil, "workingDirectory": nil, "useLocalConfig": false, "chromeAccess": false, "permissionMode": "full", "importedFrom": nil, "createdAt": now, "updatedAt": now}
 }
 
 func credentialMeta() map[string]any {

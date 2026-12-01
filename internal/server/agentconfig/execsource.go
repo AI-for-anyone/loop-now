@@ -97,6 +97,9 @@ type Snapshot struct {
 	// UseLocalConfig: the runtime loads the person's own CLI configuration, as in their terminal (runtimes with the
 	// localConfig capability).
 	UseLocalConfig bool
+	// ChromeAccess: the Agent may use the person's own Chrome (runtimes with the chrome capability); a task instance's
+	// is the one its Agent had when the task started.
+	ChromeAccess bool
 	// PermissionMode is the Agent's permission mode (a task instance's: the one its Agent had when the task started);
 	// empty is full (task snapshots from before modes). A mode the runtime lacks runs as supervised.
 	PermissionMode string
@@ -189,6 +192,7 @@ func (s *Service) ExecutionSnapshot(ctx context.Context, agentID uuid.UUID) (Sna
 	}
 	snap.UseLocalConfig = a.UseLocalConfig
 	snap.PermissionMode = a.PermissionMode
+	snap.ChromeAccess = a.ChromeAccess
 	// The person's own configuration: this computer's logins and PATH, and no project accounts.
 	ownConfig := a.UseLocalConfig && rt.Capabilities.LocalConfig
 	// An imported Agent's first turn continues the copy taken at import, on the runtime of the conversation.

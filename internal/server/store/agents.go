@@ -37,6 +37,8 @@ type Agent struct {
 	WorkingDirectory *string
 	UseLocalConfig   bool
 	PermissionMode   string
+	// ChromeAccess: it may use the person's own Chrome (runtimes with the chrome capability).
+	ChromeAccess bool
 	// ImportedFrom is the conversation the Agent was imported from; nil for other Agents.
 	ImportedFrom *ImportedFrom
 
@@ -125,14 +127,14 @@ const agentColumns = `agents.id, agents.project_id, agents.name, agents.model_pr
 	(SELECT ap.organization_id FROM projects ap WHERE ap.id = agents.project_id),
 	coalesce((SELECT ao.name FROM projects ap JOIN organizations ao ON ao.id = ap.organization_id WHERE ap.id = agents.project_id), ''),
 	coalesce((SELECT ap.name FROM projects ap WHERE ap.id = agents.project_id), ''), agents.thinking_level, agents.service_tier,
-	agents.working_directory, agents.use_local_config, agents.permission_mode,
+	agents.working_directory, agents.use_local_config, agents.permission_mode, agents.chrome_access,
 	agents.imported_cli, agents.imported_session_id, agents.imported_path, agents.imported_capture, agents.imported_at`
 
 // agentFields are the scan destinations of agentColumns; call Agent.finish after the scan.
 func agentFields(a *Agent) []any {
 	return []any{&a.ID, &a.ProjectID, &a.Name, &a.ModelProvider, &a.ModelID, &a.Prompt, &a.ConfigVersion, &a.CreatedAt, &a.UpdatedAt, &a.PromptVersion,
 		&a.IsManager, &a.OrgID, &a.OrgName, &a.ProjectName, &a.ThinkingLevel, &a.ServiceTier,
-		&a.WorkingDirectory, &a.UseLocalConfig, &a.PermissionMode,
+		&a.WorkingDirectory, &a.UseLocalConfig, &a.PermissionMode, &a.ChromeAccess,
 		&a.imported.cli, &a.imported.sessionID, &a.imported.path, &a.imported.capture, &a.imported.at}
 }
 
@@ -164,12 +166,13 @@ func (s *Store) CreateAgent(ctx context.Context, scope Scope, name, provider, mo
 	return s.CreateAgentWithSettings(ctx, scope, name, provider, modelID, prompt, level, tier, AgentSettings{})
 }
 
-// AgentSettings are where an Agent works, whether it loads the person's own CLI configuration, and its permission mode
-// (empty: full).
+// AgentSettings are where an Agent works, whether it loads the person's own CLI configuration, its permission mode
+// (empty: full), and whether it may use the person's Chrome.
 type AgentSettings struct {
 	WorkingDirectory *string
 	UseLocalConfig   bool
 	PermissionMode   string
+	ChromeAccess     bool
 }
 
 // CreateAgentWithSettings is CreateAgent with the Agent's working folder, configuration and permission mode.
@@ -187,9 +190,10 @@ func (s *Store) CreateAgentWithSettings(ctx context.Context, scope Scope, name, 
 		}
 		var err error
 		a, err = scanAgent(tx.QueryRow(ctx, `INSERT INTO agents (id, project_id, name, model_provider, model_id, prompt, thinking_level, service_tier,
-				working_directory, use_local_config, permission_mode)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING `+agentColumns,
-			uuid.Must(uuid.NewV7()), scope.projectArg(), name, provider, modelID, prompt, level, tier, settings.WorkingDirectory, settings.UseLocalConfig, mode))
+				working_directory, use_local_config, permission_mode, chrome_access)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING `+agentColumns,
+			uuid.Must(uuid.NewV7()), scope.projectArg(), name, provider, modelID, prompt, level, tier, settings.WorkingDirectory, settings.UseLocalConfig, mode,
+			settings.ChromeAccess))
 		if err != nil {
 			return agentNameConflict(err, name)
 		}
@@ -276,6 +280,7 @@ type AgentPatch struct {
 	WorkingDirectorySet bool
 	UseLocalConfig      *bool
 	PermissionMode      *string
+	ChromeAccess        *bool
 }
 
 // UpdateAgent changes an Agent; any change other than the display name increments the config version.
@@ -328,6 +333,9 @@ func (s *Store) UpdateAgent(ctx context.Context, id uuid.UUID, p AgentPatch) (Ag
 		if p.PermissionMode != nil && *p.PermissionMode != cur.PermissionMode {
 			next.PermissionMode, bump = *p.PermissionMode, true
 		}
+		if p.ChromeAccess != nil && *p.ChromeAccess != cur.ChromeAccess {
+			next.ChromeAccess, bump = *p.ChromeAccess, true
+		}
 		if p.Validate != nil {
 			if err := p.Validate(next); err != nil {
 				return err
@@ -344,9 +352,9 @@ func (s *Store) UpdateAgent(ctx context.Context, id uuid.UUID, p AgentPatch) (Ag
 		}
 		a, err = scanAgent(tx.QueryRow(ctx, `UPDATE agents SET name = $2, model_provider = $3, model_id = $4, prompt = $5,
 				config_version = config_version + $6, prompt_version=prompt_version+$7, thinking_level=$8, service_tier=$9, updated_at = $10,
-				working_directory = $11, use_local_config = $12, permission_mode = $13
+				working_directory = $11, use_local_config = $12, permission_mode = $13, chrome_access = $14
 			WHERE id = $1 RETURNING `+agentColumns, id, next.Name, next.ModelProvider, next.ModelID, next.Prompt, inc, promptInc, next.ThinkingLevel, next.ServiceTier, tx.Now(),
-			next.WorkingDirectory, next.UseLocalConfig, next.PermissionMode))
+			next.WorkingDirectory, next.UseLocalConfig, next.PermissionMode, next.ChromeAccess))
 		return agentNameConflict(err, next.Name)
 	})
 	return a, err

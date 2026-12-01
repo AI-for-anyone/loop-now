@@ -222,6 +222,7 @@ type Agent struct {
 	ModelCredential     *CredentialMeta `json:"modelCredential"`
 	WorkingDirectory    *string         `json:"workingDirectory"`
 	UseLocalConfig      bool            `json:"useLocalConfig"`
+	ChromeAccess        bool            `json:"chromeAccess"`
 	PermissionMode      string          `json:"permissionMode"`
 	ImportedFrom        *ImportedFrom   `json:"importedFrom"`
 	CreatedAt           time.Time       `json:"createdAt"`
@@ -340,7 +341,8 @@ func FromAgentDetail(d agentconfig.AgentDetail) Agent {
 		Prompt: d.Agent.Prompt, PromptVersion: d.Agent.PromptVersion, ConfigVersion: d.Agent.ConfigVersion, Busy: d.Busy, BackgroundTaskCount: d.BackgroundTasks, ThinkingLevel: d.Agent.ThinkingLevel, ServiceTier: d.Agent.ServiceTier,
 		Session: SessionInfo{State: d.Session.State, Epoch: d.Session.Epoch}, Clis: []AgentCli{},
 		ModelCredential: FromCredential(d.ModelCredential), CreatedAt: d.Agent.CreatedAt, UpdatedAt: d.Agent.UpdatedAt,
-		WorkingDirectory: d.Agent.WorkingDirectory, UseLocalConfig: d.Agent.UseLocalConfig, PermissionMode: d.Agent.PermissionMode}
+		WorkingDirectory: d.Agent.WorkingDirectory, UseLocalConfig: d.Agent.UseLocalConfig, PermissionMode: d.Agent.PermissionMode,
+		ChromeAccess: d.Agent.ChromeAccess}
 	if f := d.Agent.ImportedFrom; f != nil {
 		out.ImportedFrom = &ImportedFrom{CLI: f.CLI, SessionID: f.SessionID, Path: f.Path, ImportedAt: f.ImportedAt}
 	}

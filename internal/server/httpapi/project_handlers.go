@@ -190,10 +190,12 @@ func (s *Server) createAgentIn(w http.ResponseWriter, r *http.Request, scope sto
 		ServiceTier   json.RawMessage `json:"serviceTier"`
 		Model         *modelInput     `json:"model"`
 		Prompt        string          `json:"prompt"`
-		// The working folder, the person's own configuration and the permission mode; omitted: none, off, the default.
+		// The working folder, the person's own configuration, the permission mode and Chrome; omitted: none, off, the
+		// default, off.
 		WorkingDirectory *string `json:"workingDirectory"`
 		UseLocalConfig   *bool   `json:"useLocalConfig"`
 		PermissionMode   *string `json:"permissionMode"`
+		ChromeAccess     *bool   `json:"chromeAccess"`
 	}
 	if err := readJSON(w, r, jsonLimit, &in); err != nil {
 		s.fail(w, r, err)
@@ -217,7 +219,8 @@ func (s *Server) createAgentIn(w http.ResponseWriter, r *http.Request, scope sto
 		}
 	}
 	a, err := s.Config.CreateAgentWithSettings(r.Context(), scope, in.Name, in.Model.Provider, in.Model.ModelID, in.Prompt, thinking, tier,
-		agentconfig.AgentSettings{WorkingDirectory: in.WorkingDirectory, UseLocalConfig: in.UseLocalConfig, PermissionMode: in.PermissionMode})
+		agentconfig.AgentSettings{WorkingDirectory: in.WorkingDirectory, UseLocalConfig: in.UseLocalConfig, PermissionMode: in.PermissionMode,
+			ChromeAccess: in.ChromeAccess})
 	if err != nil {
 		s.fail(w, r, err)
 		return
