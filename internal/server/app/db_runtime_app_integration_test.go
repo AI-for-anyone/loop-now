@@ -122,7 +122,7 @@ func TestDatabaseActualAppCapturedScopeAndCacheRebuild(t *testing.T) {
 	var e error
 	ctx := context.Background()
 	path, agent := s.createAgent("database runtime snapshot")
-	// Only synthetic model key; all actual execution is fakePi with network-free output.
+	// All actual execution is fakePi with network-free output.
 	if e = a.Store.AddAgentCLI(ctx, agent.ID, "mysql"); e != nil {
 		t.Fatal(e)
 	}
