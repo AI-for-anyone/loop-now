@@ -36,7 +36,6 @@ describe('the Chinese copy table', () => {
     expect(t.chat.tooLong(65536)).toBe('消息超过上限（64.0 KiB）')
     expect(t.timeline.toggle('9.4 s', '1,234')).toBe('运行记录 · 9.4 s · 1,234 token')
     expect(t.chat.longMessage.more(212)).toBe('展开（共 212 行）')
-    expect(t.chat.longMessage.more(null)).toBe('展开')
     expect(t.chat.longMessage.less).toBe('收起')
   })
 

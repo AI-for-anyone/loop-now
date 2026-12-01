@@ -12,13 +12,13 @@ describe('User bubble', () => {
   })
 })
 
-// jsdom has no layout: the tests give the text and the whole content (text and images) their rendered heights, in lines of
-// the bubble's line height (16px × 1.7), and trigger size changes themselves.
+// jsdom has no layout: the tests give the text its rendered height in lines of the bubble's line height (16px × 1.7), and a range
+// of the text its bottom by the lines it spans (one per line break, a trailing break staying on its line, as in Chrome), and
+// trigger size changes themselves.
 const LINE = 27.2
-const layout = { text: 0, content: 0 }
-function lines(text: number, images = 0) {
+const layout = { text: 0 }
+function lines(text: number) {
   layout.text = text * LINE
-  layout.content = text * LINE + images
 }
 
 class FakeResizeObserver {
@@ -46,9 +46,11 @@ beforeEach(() => {
   FakeResizeObserver.instances = []
   vi.stubGlobal('ResizeObserver', FakeResizeObserver)
   vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
-    if (this.hasAttribute('data-fold-text')) return layout.text
-    if (this.hasAttribute('data-fold-content')) return layout.content
-    return 0
+    return this.hasAttribute('data-fold-text') ? layout.text : 0
+  })
+  vi.spyOn(Range.prototype, 'getBoundingClientRect').mockImplementation(function (this: Range) {
+    const spanned = this.toString().replace(/\n$/u, '').split('\n').length
+    return new DOMRect(0, 0, 100, spanned * LINE - 3)
   })
 })
 
@@ -59,17 +61,20 @@ afterEach(() => {
 
 const logOf = (count: number) => Array.from({ length: count }, (_, i) => `#${i + 1} Pulling fs layer`).join('\n')
 const bubbleOf = (text: string) => screen.getByText((_, element) => element?.hasAttribute('data-user-bubble') === true && element.textContent === text)
+const rest = () => document.querySelector<HTMLElement>('[data-fold-rest]')!
+const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
 
 describe('Long user message fold', () => {
   it('a short message is shown whole, with no button', () => {
     lines(3)
     render(<UserChatBubble foldKey="short" text={logOf(3)} time="09:14" />)
     expect(screen.queryByRole('button')).toBeNull()
-    expect(document.querySelector('[data-fold-region]')).not.toHaveStyle({ maxHeight: `${8 * LINE}px` })
+    expect(rest()).not.toHaveAttribute('hidden')
+    expect(rest()).toBeEmptyDOMElement()
     expect(document.querySelector('[data-fold-fade]')).toBeNull()
   })
 
-  it('a message taller than 12 lines shows its first 8 lines with a fade, and a button naming all its lines', () => {
+  it('a message taller than 12 lines shows its first 8 lines with a fade; the rest is hidden until found, and the button names all its lines', () => {
     lines(300)
     const text = logOf(300)
     render(<UserChatBubble foldKey="log" text={text} time="09:14" />)
@@ -78,11 +83,14 @@ describe('Long user message fold', () => {
     const region = document.getElementById(button.getAttribute('aria-controls')!)
     expect(region).toHaveAttribute('data-fold-region')
     expect(region).toHaveStyle({ maxHeight: `${8 * LINE}px` })
-    expect(region).toHaveClass('overflow-hidden')
+    // The text is cut where line 9 starts; the part after it is in the page, hidden until the browser's find reaches it.
+    expect(rest()).toHaveAttribute('hidden', 'until-found')
+    expect(rest()).toHaveClass('block')
+    expect(rest().textContent!.startsWith('#9 Pulling fs layer')).toBe(true)
+    expect(rest().previousSibling?.textContent).toBe(`${logOf(8)}\n`)
     expect(document.querySelector('[data-fold-fade]')).toHaveAttribute('aria-hidden', 'true')
-    // The whole text stays in the page (copy, selection, find, screen readers); the button's words are not part of it.
+    // The button's words are not part of the message text.
     expect(bubbleOf(text)).toBeInTheDocument()
-    expect(region).toHaveTextContent('#300 Pulling fs layer')
   })
 
   it.each([9, 11, 12])('a message just over the 8 lines shown (%i lines) is not folded', (count) => {
@@ -110,12 +118,53 @@ describe('Long user message fold', () => {
     const less = screen.getByRole('button', { name: 'Show less' })
     expect(less).toHaveAttribute('aria-expanded', 'true')
     const region = document.getElementById(less.getAttribute('aria-controls')!)
-    expect(region).not.toHaveClass('overflow-hidden')
     expect(region).not.toHaveStyle({ maxHeight: `${8 * LINE}px` })
+    expect(rest()).not.toHaveAttribute('hidden')
+    expect(rest()).not.toHaveClass('block')
     expect(document.querySelector('[data-fold-fade]')).toBeNull()
     fireEvent.click(less)
     expect(screen.getByRole('button', { name: 'Show more (300 lines)' })).toHaveAttribute('aria-expanded', 'false')
-    expect(region).toHaveStyle({ maxHeight: `${8 * LINE}px` })
+    expect(rest()).toHaveAttribute('hidden', 'until-found')
+  })
+
+  it('opens when the browser finds a match in the hidden part (beforematch)', () => {
+    lines(300)
+    render(<UserChatBubble foldKey="find" text={logOf(300)} time="09:14" />)
+    act(() => {
+      rest().dispatchEvent(new Event('beforematch'))
+    })
+    expect(screen.getByRole('button', { name: 'Show less' })).toHaveAttribute('aria-expanded', 'true')
+    expect(rest()).not.toHaveAttribute('hidden')
+  })
+
+  it('a copied selection takes the hidden part too: it is laid out again for the copy and folds back in the next frame', async () => {
+    lines(300)
+    render(<UserChatBubble foldKey="copy" text={logOf(300)} time="09:14" />)
+    const range = document.createRange()
+    range.selectNodeContents(document.querySelector('[data-user-bubble]')!)
+    document.getSelection()!.removeAllRanges()
+    document.getSelection()!.addRange(range)
+    document.dispatchEvent(new Event('copy', { bubbles: true }))
+    expect(rest()).not.toHaveAttribute('hidden')
+    expect(rest().style.display).toBe('inline')
+    await nextFrame()
+    expect(rest()).toHaveAttribute('hidden', 'until-found')
+    expect(rest().style.display).toBe('')
+    document.getSelection()!.removeAllRanges()
+  })
+
+  it('a copied selection that does not reach the hidden part leaves it folded', () => {
+    lines(300)
+    render(<UserChatBubble foldKey="copy-head" text={logOf(300)} time="09:14" />)
+    const head = rest().previousSibling!
+    const range = document.createRange()
+    range.setStart(head, 0)
+    range.setEnd(head, 5)
+    document.getSelection()!.removeAllRanges()
+    document.getSelection()!.addRange(range)
+    document.dispatchEvent(new Event('copy', { bubbles: true }))
+    expect(rest()).toHaveAttribute('hidden', 'until-found')
+    document.getSelection()!.removeAllRanges()
   })
 
   it('an opened message stays open across re-renders and when its bubble is mounted again while the page lives', () => {
@@ -145,19 +194,17 @@ describe('Long user message fold', () => {
     expect(screen.queryByRole('button')).toBeNull()
   })
 
-  it('opens when the browser scrolls the folded text to show a find match there', () => {
+  it('images do not decide the fold; when the text folds, the images after it fold with it', () => {
+    lines(2)
+    const { unmount } = render(<UserChatBubble foldKey="images-short" text="Here are the screenshots" time="09:14" images={<ul aria-label="Images" />} />)
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(screen.getByRole('list', { name: 'Images' })).toBeVisible()
+    unmount()
     lines(300)
-    render(<UserChatBubble foldKey="find" text={logOf(300)} time="09:14" />)
-    const region = document.querySelector<HTMLElement>('[data-fold-region]')!
-    region.scrollTop = 400
-    fireEvent.scroll(region)
-    expect(screen.getByRole('button', { name: 'Show less' })).toHaveAttribute('aria-expanded', 'true')
-  })
-
-  it('images that make a short message tall fold it, without a line count', () => {
-    lines(2, 500)
-    render(<UserChatBubble foldKey="images" text="Here are the screenshots" time="09:14" images={<ul aria-label="Images" />} />)
-    expect(screen.getByRole('button', { name: 'Show more' })).toBeInTheDocument()
+    render(<UserChatBubble foldKey="images-long" text={logOf(300)} time="09:14" images={<ul aria-label="Images" />} />)
+    expect(document.querySelector('[data-fold-images]')).toHaveAttribute('hidden')
+    fireEvent.click(screen.getByRole('button', { name: 'Show more (300 lines)' }))
+    expect(document.querySelector('[data-fold-images]')).not.toHaveAttribute('hidden')
   })
 
   it('takes the interrupt fill for its fade', () => {

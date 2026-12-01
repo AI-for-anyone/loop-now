@@ -37,9 +37,9 @@ export const chat = {
   agent: 'Agent',
   queuedTag: '排队中',
   interruptTag: '打断',
-  // A long message of the person, folded to its first lines; lines is the text's rendered lines (null when images make it long).
+  // A long message of the person, folded to its first lines; lines is the text's rendered lines.
   longMessage: {
-    more: (lines: number | null) => (lines === null ? '展开' : `展开（共 ${lines} 行）`),
+    more: (lines: number) => `展开（共 ${lines} 行）`,
     less: '收起',
   },
   status: {

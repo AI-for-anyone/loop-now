@@ -329,13 +329,14 @@ export function MessageList({
     return () => observer.disconnect()
   }, [])
 
-  // The person opened or closed a long message: unless the view is still at the newest content, stop following it, so the reader
-  // stays at the message instead of being taken to the bottom.
-  const onFoldToggle = useCallback(() => {
+  // A long message opened or closed. Opened, the person is reading it, or the browser's find is about to scroll to a match in it: stop
+  // following the newest content, even when the browser's scroll anchoring kept the view at the bottom while the text grew above it.
+  // Closed, keep following when the view is still at the newest content.
+  const onFoldToggle = useCallback((opened: boolean) => {
     const el = container.current
     if (!el) return
     pendingRestore.current = null
-    if (el.scrollHeight - el.scrollTop - el.clientHeight < 80) return
+    if (!opened && el.scrollHeight - el.scrollTop - el.clientHeight < 80) return
     stickToBottom.current = false
     setScrolledUp(true)
     if (targetRunId === null) setChatScrollTop(agent.id, el.scrollTop)

@@ -11,9 +11,9 @@ import { useLongMessageFold } from './long-message-fold'
 // wakeSleepId: this message woke a sleep early; the name line is marked "Woke early".
 // A long message is folded to its first lines (long-message-fold.ts); foldKey (the message id) keeps it open once the person opened it.
 export function UserChatBubble({ text, time, interrupted = false, wakeSleepId, images, foldKey }: { images?: ReactNode; text: string; time: string; interrupted?: boolean; wakeSleepId?: string | null; wide?: boolean; foldKey?: string }) {
-  const { fold, open, toggle, onRegionScroll, regionId, rootRef, textRef, contentRef } = useLongMessageFold(foldKey)
+  const { fold, open, toggle, regionId, rootRef, bubbleRef, textRef, restRef } = useLongMessageFold(text, foldKey)
   const folded = fold !== null && !open
-  const label = open ? t.chat.longMessage.less : t.chat.longMessage.more(fold?.lines ?? null)
+  const label = open ? t.chat.longMessage.less : t.chat.longMessage.more(fold?.lines ?? 0)
   return (
     <div ref={rootRef} className="flex flex-col items-end gap-1">
       <span className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-ink-500">
@@ -22,7 +22,9 @@ export function UserChatBubble({ text, time, interrupted = false, wakeSleepId, i
         {wakeSleepId && <EarlyWake sleepId={wakeSleepId} />}
       </span>
       <div
+        ref={bubbleRef}
         data-user-bubble
+        style={folded ? { minWidth: fold.width } : undefined}
         className={cn(
           'max-w-[82%] rounded-2xl px-4 py-2.5 text-[16px] leading-[1.7] font-normal whitespace-pre-wrap [overflow-wrap:anywhere]',
           interrupted
@@ -31,18 +33,16 @@ export function UserChatBubble({ text, time, interrupted = false, wakeSleepId, i
         )}
       >
         <div className="relative">
-          {/* The whole text stays in the page while folded: selecting and copying it, the browser's find and screen readers get all of it. */}
-          <div
-            id={regionId}
-            data-fold-region
-            onScroll={onRegionScroll}
-            className={cn(folded && 'overflow-hidden')}
-            style={folded ? { maxHeight: fold.height } : undefined}
-          >
-            <div ref={contentRef} data-fold-content>
-              <div ref={textRef} data-fold-text>
-                {text}
-              </div>
+          {/* Folded, the text after the 8th line is hidden until found (long-message-fold.ts): the browser's find opens it, and a copied
+              selection still takes it. The clip only guards the 8 lines while the column is resized. */}
+          <div id={regionId} data-fold-region className={cn(folded && 'overflow-clip')} style={folded ? { maxHeight: fold.height } : undefined}>
+            <div ref={textRef} data-fold-text>
+              {fold ? text.slice(0, fold.split) : text}
+              <span ref={restRef} data-fold-rest={folded ? 'folded' : 'open'} className={cn(folded && 'block')}>
+                {fold ? text.slice(fold.split) : ''}
+              </span>
+            </div>
+            <div data-fold-images hidden={folded}>
               {images}
             </div>
           </div>

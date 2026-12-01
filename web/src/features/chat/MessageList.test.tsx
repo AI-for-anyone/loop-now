@@ -265,6 +265,23 @@ describe('a long message of the person', () => {
     expect(screen.getByRole('button', { name: 'Back to latest' })).toBeInTheDocument()
   })
 
+  it("opened by the browser's find while the scroll anchoring kept the view at the bottom, it stops following, so find can scroll to the match", () => {
+    clampScrollTop()
+    render(<List {...props} pages={pageOf(turnOf(longText, '2026-10-12T08:00:00Z'))} onLoadOlder={() => {}} />)
+    const log = screen.getByRole('log')
+    expect(log.scrollTop).toBe(500)
+    // The text above the view grows by 8000 and the browser keeps the view on the content below it, still at the bottom.
+    metrics.scrollHeight = 9000
+    log.scrollTop = 8500
+    act(() => {
+      document.querySelector('[data-fold-rest]')!.dispatchEvent(new Event('beforematch'))
+    })
+    metrics.scrollHeight = 9300
+    act(() => FakeResizeObserver.resize(log.firstElementChild!))
+    expect(log.scrollTop).toBe(8500)
+    expect(screen.getByRole('button', { name: 'Show less' })).toHaveAttribute('aria-expanded', 'true')
+  })
+
   it('stays open when new turns arrive, and the new long message is folded', () => {
     const first = turnOf(longText, '2026-10-12T08:00:00Z')
     const { rerender } = render(<List {...props} pages={pageOf(first)} onLoadOlder={() => {}} />)
