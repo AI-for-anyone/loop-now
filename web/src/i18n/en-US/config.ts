@@ -79,7 +79,7 @@ export const config = {
       label: 'Can use Chrome',
       on: 'On: it works in your own Chrome, in a tab group of its own.',
       off: 'Off: it has no browser.',
-      risk: 'There it has the sites you are signed in to, so it can act as you on them.',
+      risk: 'In your Chrome it has the sites you are signed in to, so it can act as you on them.',
       needs: 'It needs Chrome open and the Claude in Chrome extension, signed in to the same claude.ai account as Claude Code. Each browser action follows its permission mode.',
       extension: 'Get the Claude in Chrome extension',
       fullAccess: 'In full mode, browser actions are allowed automatically too.',

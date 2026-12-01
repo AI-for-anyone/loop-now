@@ -80,7 +80,7 @@ describe('How an Agent works (config page)', () => {
     await user.click(chrome)
     await waitFor(() => expect(api.bodies).toEqual([{ chromeAccess: true }]))
     expect(await within(section).findByText('On: it works in your own Chrome, in a tab group of its own.')).toBeInTheDocument()
-    expect(within(section).getByText('There it has the sites you are signed in to, so it can act as you on them.')).toBeInTheDocument()
+    expect(within(section).getByText('In your Chrome it has the sites you are signed in to, so it can act as you on them.')).toBeInTheDocument()
     expect(within(section).getByRole('switch', { name: 'Can use Chrome' })).toBeChecked()
   })
 
