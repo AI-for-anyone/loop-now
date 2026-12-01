@@ -164,7 +164,7 @@ type Client struct {
 	callIDs  map[string]bool
 	init     *Init
 	last     ResultInfo
-	controls map[string]chan bool // request_id of an interrupt control message -> whether it succeeded
+	controls map[string]chan controlAnswer // request_id of a control request the platform sent -> its answer
 	// permit answers can_use_tool requests; asking cancels each request still waiting for its answer, by request_id.
 	permit  PermissionFunc
 	asking  map[string]context.CancelCauseFunc
@@ -210,7 +210,7 @@ func Start(cmd *exec.Cmd, o Options) (*Client, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	c := &Client{o: o, stdin: stdin, process: cmd.Process, pid: cmd.Process.Pid, stderr: ring, controls: map[string]chan bool{}, done: make(chan struct{}),
+	c := &Client{o: o, stdin: stdin, process: cmd.Process, pid: cmd.Process.Pid, stderr: ring, controls: map[string]chan controlAnswer{}, done: make(chan struct{}),
 		commands: map[string]string{}, tasks: map[string]bool{}, foreground: map[string]Task{}, ended: map[string]bool{}, staleSeen: map[string]bool{},
 		calls: map[string]*modelCalls{}, callIDs: map[string]bool{}}
 	readerDone := make(chan struct{})
@@ -266,11 +266,47 @@ func (c *Client) SetSelfTurns(f func() runturn.SelfTurn) {
 	c.mu.Unlock()
 }
 
+// controlAnswer is Claude Code's answer to a control request the platform sent.
+type controlAnswer struct {
+	ok  bool
+	err string // the error it gave when it refused
+}
+
 // StopTask asks Claude Code to stop a background task (control request stop_task) and waits for its answer; the end
 // is reported to the observer as Claude Code gives it.
 func (c *Client) StopTask(ctx context.Context, taskID string) error {
-	id := "loop-now-stop-task-" + strconv.FormatUint(c.nextID.Add(1), 10)
-	ack := make(chan bool, 1)
+	if err := c.control(ctx, "stop-task", map[string]any{"subtype": "stop_task", "task_id": taskID}); err != nil {
+		if errors.Is(err, errRefused) {
+			return fmt.Errorf("ccstream: Claude Code refused to stop task %s", taskID)
+		}
+		return err
+	}
+	return nil
+}
+
+// SetModel switches the model of the session's next turns (control request set_model, as the Agent SDK's setModel
+// sends it; measured on claude 2.1.333). An unknown model is refused.
+func (c *Client) SetModel(ctx context.Context, model string) error {
+	return c.control(ctx, "set-model", map[string]any{"subtype": "set_model", "model": model})
+}
+
+// SetEffort switches the effort of the session's next turns (control request apply_flag_settings with effortLevel, which
+// overrides --effort; measured on claude 2.1.333); empty goes back to the model's default.
+func (c *Client) SetEffort(ctx context.Context, effort string) error {
+	var level any
+	if effort != "" {
+		level = effort
+	}
+	return c.control(ctx, "set-effort", map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"effortLevel": level}})
+}
+
+// errRefused is the error of a control request Claude Code answered with an error.
+var errRefused = errors.New("ccstream: Claude Code refused the request")
+
+// control sends one control request and waits for its answer; a refusal is errRefused with Claude Code's reason.
+func (c *Client) control(ctx context.Context, name string, request map[string]any) error {
+	id := "loop-now-" + name + "-" + strconv.FormatUint(c.nextID.Add(1), 10)
+	ack := make(chan controlAnswer, 1)
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
@@ -283,17 +319,17 @@ func (c *Client) StopTask(ctx context.Context, taskID string) error {
 		delete(c.controls, id)
 		c.mu.Unlock()
 	}()
-	b, _ := json.Marshal(map[string]any{"type": "control_request", "request_id": id, "request": map[string]any{"subtype": "stop_task", "task_id": taskID}})
+	b, _ := json.Marshal(map[string]any{"type": "control_request", "request_id": id, "request": request})
 	if err := c.write(b); err != nil {
 		return err
 	}
 	select {
-	case ok, open := <-ack:
+	case a, open := <-ack:
 		if !open {
 			return runturn.ErrExited
 		}
-		if !ok {
-			return fmt.Errorf("ccstream: Claude Code refused to stop task %s", taskID)
+		if !a.ok {
+			return fmt.Errorf("%w: %s", errRefused, a.err)
 		}
 		return nil
 	case <-ctx.Done():
@@ -461,7 +497,7 @@ func (c *Client) Abort(ctx context.Context) error {
 		return nil
 	}
 	id := "loop-now-interrupt-" + strconv.FormatUint(c.nextID.Add(1), 10)
-	ack := make(chan bool, 1)
+	ack := make(chan controlAnswer, 1)
 	c.controls[id] = ack
 	c.mu.Unlock()
 	defer func() {
@@ -475,7 +511,8 @@ func (c *Client) Abort(ctx context.Context) error {
 		timer := time.NewTimer(c.o.InterruptGrace)
 		defer timer.Stop()
 		select {
-		case ok = <-ack:
+		case a := <-ack:
+			ok = a.ok
 		case <-timer.C:
 		case <-ctx.Done():
 		case <-c.done:
@@ -577,7 +614,7 @@ func (c *Client) shutdown(exitErr error) func() {
 	t := c.turn
 	c.turn = nil
 	started := c.init != nil
-	var pending []chan bool
+	var pending []chan controlAnswer
 	for id, ch := range c.controls {
 		delete(c.controls, id)
 		pending = append(pending, ch)

@@ -455,6 +455,7 @@ func (c *Client) handleLine(line []byte) {
 		var r struct {
 			Subtype   string `json:"subtype"`
 			RequestID string `json:"request_id"`
+			Error     string `json:"error"`
 		}
 		if json.Unmarshal(m.Response, &r) != nil {
 			return
@@ -462,7 +463,7 @@ func (c *Client) handleLine(line []byte) {
 		c.mu.Lock()
 		if ch, ok := c.controls[r.RequestID]; ok {
 			delete(c.controls, r.RequestID)
-			ch <- r.Subtype == "success"
+			ch <- controlAnswer{ok: r.Subtype == "success", err: r.Error}
 		}
 		c.mu.Unlock()
 	case "result":
