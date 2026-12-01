@@ -86,6 +86,9 @@ type Capabilities struct {
 	TaskFork bool `json:"-"`
 	// ReadsEntryFile: reads AGENTS.md in the working directory by itself.
 	ReadsEntryFile bool `json:"-"`
+	// ModelSwitch: a live process switches to another model or thinking level of its runtime between turns, without a
+	// restart (the next turn runs on it; its background work goes on). What a runtime cannot switch still restarts it.
+	ModelSwitch bool `json:"-"`
 	// PermissionModes are the permission modes the runtime offers (Agent.permissionMode values); always at least full.
 	PermissionModes []string `json:"permissionModes"`
 	// PermissionAsksByOwnRules: in the modes other than full, the runtime decides by its own permission rules and
@@ -274,14 +277,14 @@ var registry = []Runtime{
 		ID:   Pi,
 		Name: "Pi",
 		Capabilities: Capabilities{Accounts: AccountsManaged, NativeCommands: true, Bundled: true,
-			SessionCommands: SessionCommands, TaskFork: true, ReadsEntryFile: true, PermissionModes: fullOnly(), CommandPrefix: "pi"},
+			SessionCommands: SessionCommands, TaskFork: true, ReadsEntryFile: true, PermissionModes: fullOnly(), CommandPrefix: "pi", ModelSwitch: true},
 	},
 	{
 		ID:        ClaudeCode,
 		Name:      "Claude Code",
 		Providers: []string{ClaudeCodeProvider},
 		Capabilities: Capabilities{Accounts: AccountsLocal, RealHome: true, TaskFork: true, PermissionModes: allModes(), WorkingDirectory: true,
-			LocalConfig: true, Chrome: true, NativeCommands: true, SessionCommands: []string{CommandCompact}},
+			LocalConfig: true, Chrome: true, NativeCommands: true, SessionCommands: []string{CommandCompact}, ModelSwitch: true},
 		Setup:          claudeCodeSetup,
 		TextGeneration: &TextGeneration{Rank: 1, Models: []string{"haiku"}},
 	},
@@ -292,20 +295,20 @@ var registry = []Runtime{
 		Name:      "Codex",
 		Providers: []string{CodexProvider},
 		Capabilities: Capabilities{Accounts: AccountsLocal, SessionCommands: []string{CommandCompact}, TaskFork: true,
-			ReadsEntryFile: true, PermissionModes: allModes(), WorkingDirectory: true, LocalConfig: true, NativeCommands: true},
+			ReadsEntryFile: true, PermissionModes: allModes(), WorkingDirectory: true, LocalConfig: true, NativeCommands: true, ModelSwitch: true},
 		Setup:          codexSetup,
 		MinVersion:     "0.167.0",
 		TextGeneration: &TextGeneration{Rank: 2, Models: []string{"luna", "-mini"}, Level: "low"},
 	},
 	{
 		// Grok runs as `grok agent ... stdio`, an Agent Client Protocol agent, with this computer's login (kept under the
-		// real HOME). The model and reasoning effort are given when it starts.
+		// real HOME). The model and reasoning effort are given when it starts, and switched in its live session afterwards.
 		ID:        Grok,
 		Name:      "Grok",
 		Providers: []string{GrokProvider},
 		Capabilities: Capabilities{Accounts: AccountsLocal, RealHome: true, StopEndsBackgroundTasks: true,
 			PermissionModes: allModes(), PermissionAsksByOwnRules: true, WorkingDirectory: true, NativeCommands: true,
-			SessionCommands: []string{CommandCompact}, CompactIfListed: true},
+			SessionCommands: []string{CommandCompact}, CompactIfListed: true, ModelSwitch: true},
 		Setup:          grokSetup,
 		MinVersion:     "1.0.88",
 		TextGeneration: &TextGeneration{Rank: 4},
@@ -319,7 +322,7 @@ var registry = []Runtime{
 		Providers: []string{AntigravityProvider},
 		Capabilities: Capabilities{Accounts: AccountsLocal, RealHome: true, StopEndsBackgroundTasks: true, PermissionModes: allModes(),
 			PermissionAsksByOwnRules: true, WorkingDirectory: true, NativeCommands: true, SessionCommands: []string{CommandCompact},
-			CompactIfListed: true},
+			CompactIfListed: true, ModelSwitch: true},
 		Setup:          antigravitySetup,
 		MinVersion:     "1.5.14",
 		TextGeneration: &TextGeneration{Rank: 3, Models: []string{"gemini-4-neon", "flash"}, Level: LowestLevel},

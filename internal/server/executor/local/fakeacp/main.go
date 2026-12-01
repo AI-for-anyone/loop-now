@@ -14,9 +14,11 @@
 // The first "fake:" word of a prompt decides the reply:
 //
 //	fake:history      reply history=<earlier prompts in this session>
-//	fake:config       reply with the session's settings (JSON: cwd, MCP server names, model, start arguments, mode set
-//	                  with session/set_mode); a new agy session offers the modes default, accept-edits, auto and plan,
-//	                  a Grok one none
+//	fake:config       reply with the session's settings (JSON: cwd, MCP server names, model, effort, start arguments,
+//	                  mode set with session/set_mode); a new agy session offers the modes default, accept-edits, auto
+//	                  and plan, a Grok one none. Grok's model and effort are the ones it started with (--model,
+//	                  --reasoning-effort) until session/set_config_option changes them; agy's model is the one
+//	                  session/set_model chose.
 //	fake:env          reply with the environment variables the platform cares about (JSON)
 //	fake:images       reply images=<number of images>
 //	fake:tool <cmd>   run one execute tool call, then reply ran
@@ -61,6 +63,12 @@
 // Grok in the result's _meta.usage and in a _x.ai/session_notification turn_completed before it. Grok announces each
 // prompt it runs with _x.ai/queue/changed (runningPromptId, its prompt id prompt-<n>, also in the result's _meta) and
 // its end with runningPromptId null; FAKEACP_LATE_QUEUE=1 announces a client's prompt once more after its answer.
+//
+// session/set_config_option (configId model or reasoning_effort, value {"value": <id>} as Grok 2.0.5 documents it, or a
+// plain id) changes the session's model or effort and answers with the complete option list, as Grok does.
+// While the file FAKEACP_REFUSE_SWITCH names exists, session/set_model and session/set_config_option are refused once
+// the process has run a prompt; while the file FAKEACP_IGNORE_SWITCH names exists, they are answered without changing
+// anything.
 package main
 
 import (
@@ -170,7 +178,50 @@ type session struct {
 	Prompts []string `json:"prompts"`
 	MCP     []string `json:"-"`
 	Model   string   `json:"-"`
+	Effort  string   `json:"-"`
 	Mode    string   `json:"-"`
+}
+
+// startArg is the value of a start argument (as --model M); empty when it was not given.
+func (s *server) startArg(flag string) string {
+	if i := slices.Index(s.args, flag); i >= 0 && i+1 < len(s.args) {
+		return s.args[i+1]
+	}
+	return ""
+}
+
+// started gives a Grok session the model and effort the process started with.
+func (s *server) started(ss *session) {
+	if flavor() != "agy" {
+		ss.Model, ss.Effort = s.startArg("--model"), s.startArg("--reasoning-effort")
+	}
+}
+
+// configOptions is the complete option list of a Grok session, as session/set_config_option answers it.
+func configOptions(ss *session) []any {
+	return []any{
+		map[string]any{"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": ss.Model,
+			"options": []any{map[string]any{"value": "fake-1", "name": "Fake 1"}, map[string]any{"value": "fake-2", "name": "Fake 2"}}},
+		map[string]any{"id": "reasoning_effort", "name": "Reasoning effort", "category": "thought_level", "type": "select", "currentValue": ss.Effort,
+			"options": []any{map[string]any{"value": "low", "name": "Low"}, map[string]any{"value": "high", "name": "High"}}},
+	}
+}
+
+// refuseSwitch reports whether a switch of model or effort is refused (FAKEACP_REFUSE_SWITCH, once a prompt has run).
+func (s *server) refuseSwitch() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.prompted && flagFile("FAKEACP_REFUSE_SWITCH")
+}
+
+// flagFile reports whether the file the environment variable names exists.
+func flagFile(name string) bool {
+	p := os.Getenv(name)
+	if p == "" {
+		return false
+	}
+	_, err := os.Stat(p)
+	return err == nil
 }
 
 func sessionPath(id string) string { return filepath.Join(home(), "sessions", id+".json") }
@@ -202,6 +253,8 @@ type server struct {
 	// client's or Grok's own) runs.
 	tasks map[string]*grokTask
 	turns map[string]*sync.Mutex
+	// prompted is set once the process has run a prompt.
+	prompted bool
 }
 
 type grokTask struct {
@@ -492,6 +545,7 @@ func (s *server) request(id json.RawMessage, method string, p map[string]any) {
 		s.result(id, res)
 	case "session/new":
 		ss := &session{ID: newID(), Cwd: str("cwd"), MCP: mcpNames()}
+		s.started(ss)
 		s.mu.Lock()
 		s.sessions[ss.ID] = ss
 		s.mu.Unlock()
@@ -509,6 +563,7 @@ func (s *server) request(id json.RawMessage, method string, p map[string]any) {
 		if err == nil {
 			json.Unmarshal(b, ss)
 			ss.Cwd, ss.MCP = str("cwd"), mcpNames()
+			s.started(ss)
 			for _, prompt := range ss.Prompts {
 				s.update(sid, map[string]any{"sessionUpdate": "user_message_chunk", "content": map[string]any{"type": "text", "text": prompt}})
 				s.update(sid, map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "earlier answer"}})
@@ -530,12 +585,43 @@ func (s *server) request(id json.RawMessage, method string, p map[string]any) {
 		s.mu.Unlock()
 		s.result(id, map[string]any{})
 	case "session/set_model":
+		if s.refuseSwitch() {
+			s.fail(id, -32602, "Invalid params", map[string]any{"modelId": str("modelId")})
+			return
+		}
 		s.mu.Lock()
-		if ss := s.sessions[str("sessionId")]; ss != nil {
+		if ss := s.sessions[str("sessionId")]; ss != nil && !flagFile("FAKEACP_IGNORE_SWITCH") {
 			ss.Model = str("modelId")
 		}
 		s.mu.Unlock()
 		s.result(id, map[string]any{})
+	case "session/set_config_option":
+		if s.refuseSwitch() {
+			s.fail(id, -32602, "Invalid params", map[string]any{"configId": str("configId")})
+			return
+		}
+		value, _ := p["value"].(string)
+		if v, ok := p["value"].(map[string]any); ok {
+			value, _ = v["value"].(string)
+		}
+		s.mu.Lock()
+		ss := s.sessions[str("sessionId")]
+		if ss == nil {
+			s.mu.Unlock()
+			s.fail(id, -32602, "unknown session", nil)
+			return
+		}
+		if !flagFile("FAKEACP_IGNORE_SWITCH") {
+			switch str("configId") {
+			case "model":
+				ss.Model = value
+			case "reasoning_effort":
+				ss.Effort = value
+			}
+		}
+		opts := configOptions(ss)
+		s.mu.Unlock()
+		s.result(id, map[string]any{"configOptions": opts})
 	case "_x.ai/task/kill":
 		sid, task := str("sessionId"), str("taskId")
 		s.mu.Lock()
@@ -552,6 +638,7 @@ func (s *server) request(id json.RawMessage, method string, p map[string]any) {
 		s.result(id, map[string]any{"result": map[string]any{"task_id": task, "outcome": outcome}, "error": nil})
 	case "session/prompt":
 		s.mu.Lock()
+		s.prompted = true
 		ss := s.sessions[str("sessionId")]
 		cancel := make(chan struct{})
 		if ss != nil {
@@ -629,7 +716,9 @@ func (s *server) prompt(id json.RawMessage, ss *session, p map[string]any, cance
 	case "fake:history":
 		reply(fmt.Sprintf("history=%d", prior))
 	case "fake:config":
-		b, _ := json.Marshal(map[string]any{"cwd": ss.Cwd, "mcp": ss.MCP, "model": ss.Model, "args": s.args, "mode": ss.Mode})
+		s.mu.Lock()
+		b, _ := json.Marshal(map[string]any{"cwd": ss.Cwd, "mcp": ss.MCP, "model": ss.Model, "effort": ss.Effort, "args": s.args, "mode": ss.Mode})
+		s.mu.Unlock()
 		reply(string(b))
 	case "fake:env":
 		env := map[string]string{}

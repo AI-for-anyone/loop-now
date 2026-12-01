@@ -329,6 +329,36 @@ func (c *Client) Commands(ctx context.Context) ([]Command, error) {
 	return out.Commands, nil
 }
 
+// SetModel switches the model of the session's next turns (control request set_model, as the Agent SDK's setModel
+// sends it; measured on claude 2.1.333). An unknown model is refused.
+func (c *Client) SetModel(ctx context.Context, model string) error {
+	r, err := c.control(ctx, "loop-now-set-model-", map[string]any{"subtype": "set_model", "model": model})
+	if err != nil {
+		return err
+	}
+	if !r.ok {
+		return fmt.Errorf("ccstream: Claude Code refused set_model %s: %s", model, r.err)
+	}
+	return nil
+}
+
+// SetEffort switches the effort of the session's next turns (control request apply_flag_settings with effortLevel, which
+// overrides --effort; measured on claude 2.1.333); empty goes back to the model's default.
+func (c *Client) SetEffort(ctx context.Context, effort string) error {
+	var level any
+	if effort != "" {
+		level = effort
+	}
+	r, err := c.control(ctx, "loop-now-set-effort-", map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"effortLevel": level}})
+	if err != nil {
+		return err
+	}
+	if !r.ok {
+		return fmt.Errorf("ccstream: Claude Code refused effort %q: %s", effort, r.err)
+	}
+	return nil
+}
+
 // control sends a control request and waits for Claude Code's answer; runturn.ErrExited when the process ends first.
 func (c *Client) control(ctx context.Context, prefix string, request map[string]any) (controlReply, error) {
 	id := prefix + strconv.FormatUint(c.nextID.Add(1), 10)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -183,6 +184,37 @@ func (c *Client) LoadSession(ctx context.Context, sessionID, cwd string, mcp []M
 // SetModel chooses the session's model (session/set_model).
 func (c *Client) SetModel(ctx context.Context, sessionID, modelID string) error {
 	return c.Call(ctx, "session/set_model", map[string]any{"sessionId": sessionID, "modelId": modelID}, nil)
+}
+
+// SetConfigOption changes one of the session's config options (session/set_config_option) to the option value id, in
+// the shape Grok 2.0.5 documents ({"value": <id>}), and checks the complete option list the agent answers with: the
+// option must now have that value. An agent that drops the change (Grok drops an effort the model does not take) or
+// answers otherwise fails it.
+func (c *Client) SetConfigOption(ctx context.Context, sessionID, configID, value string) error {
+	var res struct {
+		ConfigOptions []struct {
+			ID           string          `json:"id"`
+			CurrentValue json.RawMessage `json:"currentValue"`
+		} `json:"configOptions"`
+	}
+	params := map[string]any{"sessionId": sessionID, "configId": configID, "value": map[string]any{"value": value}}
+	if err := c.Call(ctx, "session/set_config_option", params, &res); err != nil {
+		return err
+	}
+	for _, o := range res.ConfigOptions {
+		if o.ID != configID {
+			continue
+		}
+		var plain string
+		var typed struct {
+			Value string `json:"value"`
+		}
+		if json.Unmarshal(o.CurrentValue, &plain) == nil && plain == value || json.Unmarshal(o.CurrentValue, &typed) == nil && typed.Value == value {
+			return nil
+		}
+		return fmt.Errorf("acp: the agent kept %s at %s instead of %s", configID, o.CurrentValue, value)
+	}
+	return fmt.Errorf("acp: the agent's options after the change do not list %s", configID)
 }
 
 // turn is a prompt in progress, and with Background the time after it while the agent goes on with work it reports

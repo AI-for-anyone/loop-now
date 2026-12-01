@@ -168,36 +168,38 @@ type proc struct {
 	runtimeIdentity     string      // runtime name plus its own fingerprint; a change means restart
 	sessionStale        atomic.Bool // runtime switched: do not record its session file back any more
 	sessionUntracked    atomic.Bool // runtime's session record not found: not a save failure; next start opens a new session
-	version             int64
+	restartVersion      int64       // the config's restart version at start (see agentconfig.Snapshot.RestartVersion)
 	promptIdentity      string
 	localIdentity       string // fingerprint of local mode (directory and PATH switches); a change means restart with the new config
 	credentialIdentity  string
 	modelConfigIdentity string
-	provider            string // provider and model at startup, used for compaction usage
-	model               string
-	startedAt           time.Time
-	sessionFile         string // session file path reported by Pi
-	sessMu              sync.Mutex
-	recorded            string // session file path already written to the database (guarded by sessMu)
-	busy                bool
-	lastUsed            time.Time
-	idleTimer           *time.Timer
-	dirs                agentDirs
-	cwd                 string // where the CLI works (workDir)
-	mode                string // the permission mode the runtime runs in (permissionMode)
-	ownConfig           bool   // the runtime loads the person's own CLI configuration (localConfig)
-	chrome              bool   // the Agent may use the person's Chrome (chromeAccess)
-	stopOnce            sync.Once
-	exitOnce            sync.Once
-	stopping            atomic.Bool               // stopped on purpose by the platform; the exit is not unexpected
-	curRun              atomic.Pointer[uuid.UUID] // the run currently replying on this process
-	exitRun             atomic.Pointer[uuid.UUID] // the run during which the process exited (set before curRun is cleared)
-	tokenID             uuid.UUID                 // Agent token issued for this process; zero value when none was issued
-	revokeOnce          sync.Once
-	revokeErr           error
-	stopDone            chan struct{}
-	stopErr             error
-	bg                  procBackground // the background tasks its CLI started
+	provider            string // the model provider: a change of it restarts the process
+	// choice is the model, thinking level and service tier its turns run on; it changes when the process switches to
+	// another in place (see modelSwitcher). Read from any goroutine.
+	choice      atomic.Pointer[modelChoice]
+	startedAt   time.Time
+	sessionFile string // session file path reported by Pi
+	sessMu      sync.Mutex
+	recorded    string // session file path already written to the database (guarded by sessMu)
+	busy        bool
+	lastUsed    time.Time
+	idleTimer   *time.Timer
+	dirs        agentDirs
+	cwd         string // where the CLI works (workDir)
+	mode        string // the permission mode the runtime runs in (permissionMode)
+	ownConfig   bool   // the runtime loads the person's own CLI configuration (localConfig)
+	chrome      bool   // the Agent may use the person's Chrome (chromeAccess)
+	stopOnce    sync.Once
+	exitOnce    sync.Once
+	stopping    atomic.Bool               // stopped on purpose by the platform; the exit is not unexpected
+	curRun      atomic.Pointer[uuid.UUID] // the run currently replying on this process
+	exitRun     atomic.Pointer[uuid.UUID] // the run during which the process exited (set before curRun is cleared)
+	tokenID     uuid.UUID                 // Agent token issued for this process; zero value when none was issued
+	revokeOnce  sync.Once
+	revokeErr   error
+	stopDone    chan struct{}
+	stopErr     error
+	bg          procBackground // the background tasks its CLI started
 	// commandsRead is closed once the reading and saving of its command list has ended (nil when its runtime has
 	// none): stopping waits for it, so nothing writes in the Agent's folder for a process that has stopped.
 	commandsRead chan struct{}
@@ -210,9 +212,36 @@ type proc struct {
 	replyStopping atomic.Bool
 	// selfTurn is the reply its CLI is giving by itself, if any (guarded by Executor.mu).
 	selfTurn *followUp
-	// task: it runs a task instance; thinking is the thinking level it started with.
-	task     bool
+	// task: it runs a task instance.
+	task bool
+}
+
+// modelChoice is what a process runs its turns on: the model, the thinking level and the service tier, and the config
+// version they were chosen in.
+type modelChoice struct {
+	model    string
 	thinking *string
+	tier     *string
+	version  int64
+}
+
+func choiceOf(snap agentconfig.Snapshot) *modelChoice {
+	return &modelChoice{model: snap.ModelID, thinking: snap.ThinkingLevel, tier: snap.ServiceTier, version: snap.ConfigVersion}
+}
+
+// same reports whether the choice is snap's model, thinking level and service tier.
+func (c *modelChoice) same(snap agentconfig.Snapshot) bool {
+	return c.model == snap.ModelID && sameValue(c.thinking, snap.ThinkingLevel) && sameValue(c.tier, snap.ServiceTier)
+}
+
+func sameValue(a, b *string) bool { return a == nil && b == nil || a != nil && b != nil && *a == *b }
+
+// value is *s, or empty when s is nil.
+func value(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }
 
 type run struct {
@@ -541,15 +570,16 @@ func (a sinkAdapter) BackgroundWaitTimedOut(limit time.Duration) {
 	}
 }
 
-// acquire returns a process usable for the Agent: it reuses a live process with the same config version, or else starts
-// a new one within the slot limit.
+// acquire returns a process usable for the Agent: it reuses the live process when nothing that needs a restart changed
+// (switching it to another model, thinking level or service tier in place when its driver can), or else starts a new
+// one within the slot limit.
 func (e *Executor) acquire(ctx context.Context, r *run, snap agentconfig.Snapshot, sink executor.Sink) (*proc, error) {
 	waitingReported := false
 	startReason := "no_process"
 	for {
 		e.mu.Lock()
 		if p := e.procs[snap.AgentID]; p != nil {
-			if e.reusable(p, snap) {
+			if how := e.reuseOf(p, snap); how != reuseNone {
 				p.busy = true
 				if p.idleTimer != nil {
 					p.idleTimer.Stop()
@@ -562,6 +592,29 @@ func (e *Executor) acquire(ctx context.Context, r *run, snap agentconfig.Snapsho
 				if err := p.drv.refresh(snap, p.dirs); err != nil {
 					e.turnFinished(p)
 					return nil, err
+				}
+				if how == reuseSwitch {
+					if err := e.switchModel(ctx, p, snap); err != nil {
+						// The process may be halfway between two choices: it ends, and a new one starts with the new
+						// choice (an interrupted message does not start one).
+						e.mu.Lock()
+						if e.procs[snap.AgentID] == p {
+							delete(e.procs, snap.AgentID)
+						}
+						e.mu.Unlock()
+						if ctx.Err() == nil {
+							p.log.Warn("could not switch "+p.drv.name()+" to the new model in place; restarting the process", "model", snap.ModelID,
+								"thinkingLevel", value(snap.ThinkingLevel), "serviceTier", value(snap.ServiceTier), "err", err)
+						}
+						e.stop(p, stopCause{reason: stopConfigChanged, runID: &r.id})
+						if ctx.Err() != nil {
+							return nil, ctx.Err()
+						}
+						startReason = stopConfigChanged
+						continue
+					}
+				} else {
+					p.choice.Store(choiceOf(snap))
 				}
 				e.event(snap.AgentID, &r.id, store.EventPiReused, map[string]any{"pid": p.rt.Pid(), "startedAt": p.startedAt, "runtime": p.drv.runtime()})
 				e.obs.ProcessChanged(snap.AgentID)
@@ -638,12 +691,46 @@ func (e *Executor) acquire(ctx context.Context, r *run, snap agentconfig.Snapsho
 	return p, nil
 }
 
-// reusable reports whether the live process p can take a message with the config snap: nothing that needs a restart
-// changed since it started, the folder it works in included (a task instance moving to a parallel branch's worktree).
-func (e *Executor) reusable(p *proc, snap agentconfig.Snapshot) bool {
-	return p.cwd == workDir(snap, p.dirs) && p.runtimeIdentity == runtimeIdentity(e.driverFor(snap), snap) && p.version == snap.ConfigVersion && p.credentialIdentity == snap.CredentialIdentity &&
-		p.modelConfigIdentity == snap.ModelConfigIdentity && p.promptIdentity == promptIdentity(snap) && p.localIdentity == snap.Local.Identity() &&
-		sameLarkBinding(p.larkBinding, snap.LarkBinding) && alive(p)
+// reuse is how a live process can take a message with a config.
+type reuse int
+
+const (
+	reuseNone   reuse = iota // something that needs a restart changed
+	reuseAsIs                // nothing changed
+	reuseSwitch              // only the model, thinking level or service tier changed, and the driver switches to them in place
+)
+
+// reuseOf decides how the live process p can take a message with the config snap: nothing that needs a restart may
+// have changed since it started, the folder it works in included (a task instance moving to a parallel branch's
+// worktree), and it must run on snap's model choice already or be able to switch to it in place.
+func (e *Executor) reuseOf(p *proc, snap agentconfig.Snapshot) reuse {
+	if p.cwd != workDir(snap, p.dirs) || p.runtimeIdentity != runtimeIdentity(e.driverFor(snap), snap) || p.restartVersion != snap.RestartVersion ||
+		p.provider != snap.Provider || p.credentialIdentity != snap.CredentialIdentity || p.modelConfigIdentity != snap.ModelConfigIdentity ||
+		p.promptIdentity != promptIdentity(snap) || p.localIdentity != snap.Local.Identity() || !sameLarkBinding(p.larkBinding, snap.LarkBinding) || !alive(p) {
+		return reuseNone
+	}
+	from := p.choice.Load()
+	if from.same(snap) {
+		return reuseAsIs
+	}
+	if sw, ok := p.drv.(modelSwitcher); ok && sw.canSwitch(from, snap) {
+		return reuseSwitch
+	}
+	return reuseNone
+}
+
+// switchModel switches the live process p to snap's model, thinking level and service tier for its next turn.
+func (e *Executor) switchModel(ctx context.Context, p *proc, snap agentconfig.Snapshot) error {
+	from := p.choice.Load()
+	ctx, cancel := context.WithTimeout(ctx, e.o.StartTimeout)
+	defer cancel()
+	if err := p.drv.(modelSwitcher).switchModel(ctx, p, from, snap); err != nil {
+		return err
+	}
+	p.choice.Store(choiceOf(snap))
+	p.log.Info(p.drv.name()+" switched its model, thinking level or service tier in place", "pid", p.rt.Pid(), "model", snap.ModelID,
+		"thinkingLevel", value(snap.ThinkingLevel), "serviceTier", value(snap.ServiceTier), "from", from.model, "fromThinkingLevel", value(from.thinking))
+	return nil
 }
 
 func alive(p *proc) bool {
@@ -774,9 +861,10 @@ func (e *Executor) launch(ctx context.Context, snap agentconfig.Snapshot, sink e
 	}
 	client := st.rt
 	p := &proc{larkRuntime: lark, googleBridge: googleBridge, authBridge: st.authBridge, log: e.snapshotLog(snap), agentID: snap.AgentID, rt: client, drv: drv, runtimeIdentity: runtimeIdentity(drv, snap),
-		version: snap.ConfigVersion, promptIdentity: promptIdentity(snap), localIdentity: snap.Local.Identity(), credentialIdentity: snap.CredentialIdentity, modelConfigIdentity: snap.ModelConfigIdentity, provider: snap.Provider, model: snap.ModelID,
+		restartVersion: snap.RestartVersion, promptIdentity: promptIdentity(snap), localIdentity: snap.Local.Identity(), credentialIdentity: snap.CredentialIdentity, modelConfigIdentity: snap.ModelConfigIdentity, provider: snap.Provider,
 		startedAt: begin, dirs: d, cwd: workDir(snap, d), mode: permissionMode(snap), ownConfig: localConfig(snap), chrome: chromeAccess(snap), lastUsed: time.Now(), recorded: snap.Session.SessionFile, tokenID: tokenID, stopDone: make(chan struct{}),
-		task: snap.TaskID != uuid.Nil, thinking: snap.ThinkingLevel}
+		task: snap.TaskID != uuid.Nil}
+	p.choice.Store(choiceOf(snap))
 	if identity, identityErr := readRecoveryProcess(client.Pid()); identityErr == nil && validRecoveryProcess(&identity) {
 		p.recoveryIdentity = &identity
 	}

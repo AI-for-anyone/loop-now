@@ -305,8 +305,9 @@ func (p *proc) bgStopReason(id string) string {
 	return p.bg.stopReasons[id]
 }
 
-// RestartOnNextMessage reports whether the Agent's next message restarts its runtime process: its settings changed
-// since the process started. With no process there is nothing to restart.
+// RestartOnNextMessage reports whether the Agent's next message restarts its runtime process: settings that need a
+// restart changed since the process started (a model, thinking level or service tier it switches to in place do not).
+// With no process there is nothing to restart.
 func (e *Executor) RestartOnNextMessage(ctx context.Context, agentID uuid.UUID) (bool, error) {
 	p := e.liveProc(agentID)
 	if p == nil {
@@ -320,7 +321,7 @@ func (e *Executor) RestartOnNextMessage(ctx context.Context, agentID uuid.UUID) 
 	if err != nil {
 		return false, err
 	}
-	return !e.reusable(p, snap), nil
+	return e.reuseOf(p, snap) == reuseNone, nil
 }
 
 // bgBusyLocked reports whether the process has background work going on: tasks running (they would end with it) or a

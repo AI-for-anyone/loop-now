@@ -49,14 +49,15 @@ type retiringProcess interface {
 // sources, local mode) are handled by the executor in one place.
 //
 // Besides these methods a driver may implement the optional interfaces below (taskForker, compactor, sessionExporter,
-// sessionLister, nativeCommander, purger). The registry's capabilities must say yes exactly when the driver implements
-// the matching one; a test checks this.
+// sessionLister, nativeCommander, modelSwitcher, purger). The registry's capabilities must say yes exactly when the
+// driver implements the matching one; a test checks this.
 type driver interface {
 	// runtime is the runtime's id in the registry (recorded in process events); name is its product name in logs.
 	runtime() string
 	name() string
 	// identity is the runtime's own process fingerprint: when it differs from the live process's, restart with the new
-	// config.
+	// config. The model, thinking level and service tier are not part of it: the executor compares them itself and
+	// restarts for them unless the driver switches to them in place (modelSwitcher).
 	identity(snap agentconfig.Snapshot) string
 	// syncAssets puts the Agent's Skills (its own copies and the built-in loopctl) where this runtime reads them, and
 	// returns the Skill directories to pass when starting (none when the runtime finds them by itself).
@@ -137,6 +138,18 @@ type sessionLister interface {
 // sense in the CLI's own screen.
 type nativeCommander interface {
 	commands(ctx context.Context, p *proc) ([]executor.RuntimeCommand, error)
+}
+
+// modelSwitcher is a driver whose live process can move to another model, thinking level or service tier of the same
+// provider between turns instead of restarting (capability modelSwitch): the next turn runs on it, the session and the
+// background work go on. The executor asks only when nothing else that needs a restart changed.
+type modelSwitcher interface {
+	// canSwitch reports whether the process can go from the choice it runs on to snap's in place; what it cannot do
+	// restarts the process as before.
+	canSwitch(from *modelChoice, snap agentconfig.Snapshot) bool
+	// switchModel makes the process run its next turn on snap's choice; on an error the executor ends the process and
+	// starts a new one with it, so the message still goes through. Errors need not be *failure.
+	switchModel(ctx context.Context, p *proc, from *modelChoice, snap agentconfig.Snapshot) error
 }
 
 // sessionKeeper is a driver whose sessions the runtime keeps itself, outside the platform's directories (a Codex thread
