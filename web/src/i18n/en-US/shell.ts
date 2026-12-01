@@ -21,7 +21,10 @@ export const shell = {
     identities: 'External identities',
     settings: 'Global settings',
   },
-  runningTasks: (count: number) => `${count} ${plural('en-US', count, { one: 'task', other: 'tasks' })} running`,
+  activeTasks: (count: number, running: number, waiting: number) => {
+    const parts = [running > 0 ? `${running} running` : '', waiting > 0 ? `${waiting} waiting for a reply` : ''].filter(Boolean)
+    return `${count} ${plural('en-US', count, { one: 'task', other: 'tasks' })} in progress${parts.length > 0 ? ` (${parts.join(', ')})` : ''}`
+  },
   groups: {
     agents: 'Agents',
     projects: 'Projects',

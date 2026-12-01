@@ -19,8 +19,12 @@ export const shell = {
     identities: '外部身份',
     settings: '全局设置',
   },
-  // Running count next to Tasks: the number of running tasks across all projects.
-  runningTasks: (count: number) => `${count} 个任务正在运行`,
+  // In-progress count next to Tasks: tasks preparing, running or waiting for a reply across all projects; running includes
+  // preparing, and a part that is zero is left out.
+  activeTasks: (count: number, running: number, waiting: number) => {
+    const parts = [running > 0 ? `${running} 个执行中` : '', waiting > 0 ? `${waiting} 个等待回复` : ''].filter(Boolean)
+    return `${count} 个任务进行中${parts.length > 0 ? `（${parts.join('，')}）` : ''}`
+  },
   groups: {
     agents: 'Agent',
     projects: '项目',

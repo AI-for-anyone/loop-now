@@ -5,7 +5,7 @@ import { reachability, type Schemas } from '@/api/client'
 import { pendingTotal, useInboxPending } from '@/api/console-inbox'
 import { useProjectLocalDirectories } from '@/api/local-mode'
 import { useAgents, useUsage } from '@/api/queries'
-import { tasksPath, useProjectTaskCounts, useProjectTasks } from '@/api/tasks'
+import { activeTaskCount, tasksPath, useProjectTaskCounts, useProjectTasks } from '@/api/tasks'
 import { useSidebarControl } from '@/app/sidebar-context'
 import { AgentAvatar } from '@/components/AgentAvatar'
 import { ErrorAlert } from '@/components/ErrorAlert'
@@ -119,8 +119,8 @@ function ProjectHomeView({ project }: { project: Schemas['Project'] }) {
     )
   }, [agents, pendingByAgent])
 
-  const activeTaskCount = taskCountsQuery.data
-    ? taskCountsQuery.data.preparing + taskCountsQuery.data.running + taskCountsQuery.data.waiting
+  const activeCount = taskCountsQuery.data
+    ? activeTaskCount(taskCountsQuery.data)
     : activeTasks.filter((task) => task.status !== 'blocked').length
   const blockedTaskCount = taskCountsQuery.data?.blocked ?? 0
   const todayTokens = todayUsageQuery.data ? sumUsage(todayUsageQuery.data.rows).total : undefined
@@ -207,10 +207,10 @@ function ProjectHomeView({ project }: { project: Schemas['Project'] }) {
               <span
                 className={cn(
                   'mt-1.5 font-display-latin text-[26px] leading-none font-bold tabular-nums',
-                  activeTaskCount > 0 ? 'text-riso-blue' : 'text-ink',
+                  activeCount > 0 ? 'text-riso-blue' : 'text-ink',
                 )}
               >
-                {activeTaskCount}
+                {activeCount}
               </span>
             </Link>
 

@@ -4,7 +4,7 @@ import { useSearchParams } from 'react-router'
 import { api, call, type Schemas } from '@/api/client'
 import { useInboxPending } from '@/api/console-inbox'
 import { keys, useProjects } from '@/api/queries'
-import { fetchProjectTasksPage, taskKeys, useAllProjectTaskCounts } from '@/api/tasks'
+import { activeTaskCount, fetchProjectTasksPage, taskKeys, useAllProjectTaskCounts } from '@/api/tasks'
 import { ErrorAlert } from '@/components/ErrorAlert'
 import { PageFrame, PageHeader } from '@/components/PageHeader'
 import { SelectChevron } from '@/components/SelectChevron'
@@ -152,10 +152,7 @@ export function AllTasksPage() {
   const counted = (value: number | undefined, which: TaskFilter) => (value === undefined ? loaded(which) : String(value))
   const amount: Record<TaskFilter, string> = {
     all: loaded('all'),
-    active: counted(
-      counts.total && counts.total.preparing + counts.total.running + counts.total.waiting,
-      'active',
-    ),
+    active: counted(counts.total && activeTaskCount(counts.total), 'active'),
     blocked: counted(counts.total?.blocked, 'blocked'),
     completed: loaded('completed'),
   }
