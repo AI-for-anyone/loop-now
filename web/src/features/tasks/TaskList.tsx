@@ -180,7 +180,8 @@ function AgentMenu({ value, agents, onChange }: { value: string; agents: AgentOp
 }
 
 // The search box: filters as you type (after a short pause), Esc clears it; it follows the URL when that changes from
-// outside (back/forward, Clear filters).
+// outside (back/forward, Clear filters), but not when the URL only catches up with what it sent, so letters typed
+// meanwhile stay.
 function TaskSearch({ value, onChange }: { value: string; onChange: (q: string, replace: boolean) => void }) {
   const [text, setText] = useState(value)
   const [seen, setSeen] = useState(value)
@@ -189,7 +190,9 @@ function TaskSearch({ value, onChange }: { value: string; onChange: (q: string, 
     setText(value)
   }
   const send = useEffectEvent((q: string) => {
-    if (q !== value) onChange(q, true)
+    if (q === value) return
+    setSeen(q)
+    onChange(q, true)
   })
   useEffect(() => {
     const timer = setTimeout(() => send(text), 250)
@@ -197,6 +200,7 @@ function TaskSearch({ value, onChange }: { value: string; onChange: (q: string, 
   }, [text])
   const clear = () => {
     setText('')
+    setSeen('')
     if (value !== '') onChange('', false)
   }
   return (
