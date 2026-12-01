@@ -121,6 +121,7 @@ export function makeAgent(overrides: Partial<Schemas['Agent']> = {}): Schemas['A
     backgroundTaskCount: 0,
     workingDirectory: null,
     useLocalConfig: false,
+    chromeAccess: false,
     permissionMode: 'full',
     importedFrom: null,
     session: { state: 'active', epoch: 1 },

@@ -4904,6 +4904,8 @@ export interface components {
             workingDirectory: boolean;
             /** @description It can run with the person's own CLI configuration (Agent.useLocalConfig), as Claude Code and Codex can. */
             localConfig: boolean;
+            /** @description It can use the person's own Chrome through the Claude in Chrome extension (Agent.chromeAccess); only Claude Code can. */
+            chrome: boolean;
         };
         RuntimeStatus: {
             id: components["schemas"]["AgentRuntime"];
@@ -5422,6 +5424,8 @@ export interface components {
             workingDirectory?: string | null;
             /** @description See Agent.useLocalConfig. Omitting it on create is the same as false; omitting it on update keeps the current value. */
             useLocalConfig?: boolean;
+            /** @description See Agent.chromeAccess. Omitting it on create is the same as false; omitting it on update keeps the current value. */
+            chromeAccess?: boolean;
             /** @description Omitting it on create takes the default (GET /permission-settings) where the model's runtime offers that mode, else supervised where the runtime can ask, else full; so an Agent created on Pi without a mode gets full whatever the default is. Omitting it on update keeps the current value. An explicit mode other than full with a Pi model is 422 (on create, on update, and with a switch to Pi), and so is a switch to Pi of an Agent whose mode is not full. A change applies from the next message. */
             permissionMode?: components["schemas"]["PermissionMode"];
         };
@@ -5464,6 +5468,8 @@ export interface components {
             workingDirectory?: string | null;
             /** @description See Agent.useLocalConfig. Omitting it on create is the same as false; omitting it on update keeps the current value. */
             useLocalConfig?: boolean;
+            /** @description See Agent.chromeAccess. Omitting it on create is the same as false; omitting it on update keeps the current value. */
+            chromeAccess?: boolean;
             /** @description Omitting it on create takes the default (GET /permission-settings) where the model's runtime offers that mode, else supervised where the runtime can ask, else full; so an Agent created on Pi without a mode gets full whatever the default is. Omitting it on update keeps the current value. An explicit mode other than full with a Pi model is 422 (on create, on update, and with a switch to Pi), and so is a switch to Pi of an Agent whose mode is not full. A change applies from the next message. */
             permissionMode?: components["schemas"]["PermissionMode"];
         };
@@ -5513,6 +5519,19 @@ export interface components {
              *     is the control over risky actions.
              */
             useLocalConfig: boolean;
+            /**
+             * @description The Agent may use the person's own Chrome through the Claude in Chrome extension (runtimes with
+             *     RuntimeCapabilities.chrome: Claude Code). It works in a tab group of its own, with the sites the person is
+             *     signed in to, so it can act as them there. It needs the extension installed and signed in to the same
+             *     claude.ai account as Claude Code, and Chrome open; when they are not, the browser tool call fails with the
+             *     extension's message and the Agent says so in its reply. Each browser action goes through the Agent's
+             *     permission mode like any other tool. Each Claude Code process has its own tab group, so after a restart the
+             *     Agent starts a new group and leaves the earlier tabs open. When false (the default), the browser is turned
+             *     off explicitly, also for an Agent with useLocalConfig whose own Claude Code settings would turn it on. A
+             *     change applies from the next message; tasks keep the value their Agent had when they started. Runtimes
+             *     without the capability ignore it.
+             */
+            chromeAccess: boolean;
             permissionMode: components["schemas"]["PermissionMode"];
             /** @description The conversation the Agent was imported from; null for Agents made otherwise. Read only. */
             importedFrom: components["schemas"]["ImportedFrom"] | null;

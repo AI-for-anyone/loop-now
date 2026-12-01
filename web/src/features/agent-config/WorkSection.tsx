@@ -1,5 +1,5 @@
 import { useId, useState, type FormEvent } from 'react'
-import { CheckIcon, FolderOpenIcon } from 'lucide-react'
+import { CheckIcon, ExternalLinkIcon, FolderOpenIcon } from 'lucide-react'
 import type { Schemas } from '@/api/client'
 import { useUpdateAgent } from '@/api/queries'
 import { ErrorAlert, FieldError } from '@/components/ErrorAlert'
@@ -156,6 +156,67 @@ function LocalConfigField({ agent, runtime }: { agent: Schemas['Agent']; runtime
   )
 }
 
+// The page of the Claude in Chrome extension, the one Claude Code itself links to.
+const chromeExtensionUrl = 'https://claude.ai/chrome'
+
+// "Can use Chrome": the Agent works in the person's own Chrome through the Claude in Chrome extension. Saved as soon as
+// it is switched; only runtimes with the chrome capability offer it, and the risk (the person's signed-in sites) and what
+// it needs are said in plain words.
+function ChromeField({ agent, runtime }: { agent: Schemas['Agent']; runtime: RuntimeDefinition | undefined }) {
+  const update = useUpdateAgent(agent.id)
+  const id = useId()
+  const [saved, setSaved] = useState(false)
+  const unsupported = runtime !== undefined && !runtime.capabilities.chrome
+  const on = agent.chromeAccess && !unsupported
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center gap-3">
+        <Switch
+          id={id}
+          checked={on}
+          disabled={unsupported || update.isPending}
+          aria-describedby={`${id}-state`}
+          onCheckedChange={(next) => {
+            setSaved(false)
+            update.mutate({ chromeAccess: next }, { onSuccess: () => setSaved(true) })
+          }}
+        />
+        <Label htmlFor={id} className="text-[13.5px] font-semibold">
+          {copy.chrome.label}
+        </Label>
+        <Saved show={saved} />
+      </div>
+      <div
+        id={`${id}-state`}
+        className={cn(
+          'flex flex-col gap-1.5 rounded-ticket border px-3.5 py-2.5',
+          on ? 'border-hairline-strong bg-tint-yellow' : 'border-hairline bg-surface-subtle',
+        )}
+      >
+        {unsupported && runtime ? (
+          <p className="text-[12.5px] font-medium text-ink-700">{copy.chrome.unsupported(runtime.name)}</p>
+        ) : (
+          <>
+            <p className={cn('text-[13px]', on && 'font-semibold')}>{on ? copy.chrome.on : copy.chrome.off}</p>
+            <p className={cn('text-[12.5px]', on ? 'font-semibold text-pink-text' : 'text-ink-700')}>{copy.chrome.risk}</p>
+            <p className="text-[12.5px] text-ink-700">{copy.chrome.needs}</p>
+            <a
+              className="inline-flex w-fit items-center gap-1 text-[12.5px] font-medium text-ink underline"
+              href={chromeExtensionUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {copy.chrome.extension}
+              <ExternalLinkIcon aria-hidden="true" className="size-3.5" strokeWidth={2.2} />
+            </a>
+          </>
+        )}
+      </div>
+      <ErrorAlert error={update.error} />
+    </div>
+  )
+}
+
 // Compact permission mode section placed in the General & Model tab, saving immediately on selection.
 export function PermissionsSection({ agent }: { agent: Schemas['Agent'] }) {
   const runtime = useRuntimeLookup().get(agent.runtime)
@@ -179,7 +240,7 @@ export function PermissionsSection({ agent }: { agent: Schemas['Agent'] }) {
   )
 }
 
-// Workspace runtime behavior in the Prompt & Workspace tab: working folder and personal CLI configuration.
+// Workspace runtime behavior in the Prompt & Workspace tab: working folder, personal CLI configuration and Chrome.
 export function WorkSection({ agent }: { agent: Schemas['Agent'] }) {
   const runtime = useRuntimeLookup().get(agent.runtime)
   return (
@@ -193,6 +254,7 @@ export function WorkSection({ agent }: { agent: Schemas['Agent'] }) {
         )}
         <FolderField agent={agent} runtime={runtime} />
         <LocalConfigField agent={agent} runtime={runtime} />
+        <ChromeField agent={agent} runtime={runtime} />
       </div>
     </Section>
   )
