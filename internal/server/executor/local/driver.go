@@ -2,6 +2,7 @@ package local
 
 import (
 	"context"
+	"errors"
 	"os"
 
 	"github.com/google/uuid"
@@ -191,6 +192,27 @@ var drivers = map[string]func(*Executor) driver{
 // driverFor returns the driver of the runtime that runs this config (decided by its model provider).
 func (e *Executor) driverFor(snap agentconfig.Snapshot) driver {
 	return e.driverByID(agentruntime.ForProvider(snap.Provider).ID)
+}
+
+// readinessChecker is a driver that can tell, without starting a process, why its CLI cannot run now: not found, too
+// old or logged out, as a *failure; nil when nothing is known to be wrong. A CLI that cannot run lists no models, so the
+// executor asks before it reports an Agent's model as not listed.
+type readinessChecker interface {
+	notReady(ctx context.Context) error
+}
+
+// runtimeNotReady is why the CLI of the runtime that runs provider cannot run now; nil when it can, or when its driver
+// cannot tell.
+func (e *Executor) runtimeNotReady(ctx context.Context, provider string) *failure {
+	c, ok := e.driverByID(agentruntime.ForProvider(provider).ID).(readinessChecker)
+	if !ok {
+		return nil
+	}
+	var f *failure
+	if err := c.notReady(ctx); errors.As(err, &f) {
+		return f
+	}
+	return nil
 }
 
 // driverByID returns the driver of the runtime whose id is id; nil when there is none.

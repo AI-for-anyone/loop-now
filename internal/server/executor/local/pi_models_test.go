@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"loop-now/internal/server/acpcli"
+	"loop-now/internal/server/executor"
+	"loop-now/internal/server/modelcatalog"
 )
 
 // Pi's models come from the pi on this computer (RPC get_available_models), with the thinking levels Pi offers; a list
@@ -82,5 +84,88 @@ func TestRemoveRetiredPiDirs(t *testing.T) {
 		if _, err := os.Stat(k); err != nil {
 			t.Fatalf("%s should stay: %v", k, err)
 		}
+	}
+}
+
+// When Pi cannot run, its list has no models (or was never read), so an Agent's model is not listed; the turn says why
+// Pi cannot run (not found, too old, not logged in) instead of asking for another model. With Pi ready, a model Pi does
+// not list is still model_not_listed.
+func TestPiNotReadyNamesTheReasonInsteadOfNotListed(t *testing.T) {
+	notListed := &modelcatalog.NotListedError{Provider: "anthropic", ModelID: "claude-sonnet-4-5"}
+	run := func(h *harness) executor.Result {
+		t.Helper()
+		id := h.agent(nil)
+		h.src.mu.Lock()
+		h.src.snapshotErr = notListed
+		h.src.mu.Unlock()
+		res, _ := h.exec(id, "hello")
+		if h.pid(id) != 0 {
+			t.Fatal("Pi should not start")
+		}
+		return res
+	}
+	missing := newHarness(t, func(o *Options) {
+		o.PiBin = ""
+		o.UserPath = func(context.Context) []string { return []string{t.TempDir()} }
+	}, "")
+	if res := run(missing); res.ErrorCode != executor.ErrRuntimeUnavailable || !strings.Contains(res.ErrorMessage, "Install Pi") {
+		t.Fatalf("pi not installed: %+v", res)
+	}
+	old := newHarness(t, func(o *Options) { o.Passthrough = append(o.Passthrough, "FAKEPI_VERSION") }, "")
+	old.env["FAKEPI_VERSION"] = "1.4.0"
+	if res := run(old); res.ErrorCode != executor.ErrRuntimeUnavailable || !strings.Contains(res.ErrorMessage, "1.4.0") || !strings.Contains(res.ErrorMessage, "1.5.1") {
+		t.Fatalf("pi too old: %+v", res)
+	}
+	loggedOut := newHarness(t, func(o *Options) { o.Passthrough = append(o.Passthrough, "FAKEPI_MODELS") }, "")
+	empty := filepath.Join(t.TempDir(), "models.json")
+	if err := os.WriteFile(empty, []byte(`[]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	loggedOut.env["FAKEPI_MODELS"] = empty
+	if _, err := loggedOut.e.PiModels(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if res := run(loggedOut); res.ErrorCode != executor.ErrRuntimeLoginRequired || !strings.Contains(res.ErrorMessage, "pi auth login") {
+		t.Fatalf("pi logged out: %+v", res)
+	}
+	ready := newHarness(t, nil, "")
+	if _, err := ready.e.PiModels(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if res := run(ready); res.ErrorCode != executor.ErrModelNotListed || res.ErrorMessage != notListed.Error() {
+		t.Fatalf("pi ready, model not listed: %+v", res)
+	}
+}
+
+// Codex and Grok are asked the same way: a CLI that is not on the login shell's PATH, or (Grok) whose last list or turn
+// found it logged out, is named as the reason instead of the model.
+func TestCLINotReadyNamesTheReasonInsteadOfNotListed(t *testing.T) {
+	h := newHarness(t, func(o *Options) {
+		o.CodexBin, o.GrokBin = "", ""
+		o.UserPath = func(context.Context) []string { return []string{t.TempDir()} }
+	}, "")
+	exec := func(provider string) executor.Result {
+		t.Helper()
+		id := h.agent(nil)
+		h.src.mu.Lock()
+		h.src.snapshotErr = &modelcatalog.NotListedError{Provider: provider, ModelID: "m"}
+		h.src.mu.Unlock()
+		res, _ := h.exec(id, "hello")
+		return res
+	}
+	if res := exec("codex-cli"); res.ErrorCode != executor.ErrRuntimeUnavailable || !strings.Contains(res.ErrorMessage, "Install Codex") {
+		t.Fatalf("codex not installed: %+v", res)
+	}
+	if res := exec("grok-cli"); res.ErrorCode != executor.ErrRuntimeUnavailable || !strings.Contains(res.ErrorMessage, "Grok was not found") {
+		t.Fatalf("grok not installed: %+v", res)
+	}
+	grok := filepath.Join(t.TempDir(), "grok")
+	if err := os.WriteFile(grok, []byte("#!/bin/sh\necho 'grok 99.0.0'\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	h.e.o.GrokBin = grok
+	h.e.noteACPLogin("grok", acpcli.LoggedOut)
+	if res := exec("grok-cli"); res.ErrorCode != executor.ErrRuntimeLoginRequired || !strings.Contains(res.ErrorMessage, "grok login") {
+		t.Fatalf("grok logged out: %+v", res)
 	}
 }

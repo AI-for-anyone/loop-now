@@ -17,6 +17,7 @@ import (
 	authhelper "loop-now/auth-helper"
 
 	"loop-now/internal/procgroup"
+	"loop-now/internal/server/acpcli"
 	"loop-now/internal/server/agentconfig"
 	"loop-now/internal/server/agentruntime"
 	"loop-now/internal/server/executor"
@@ -73,12 +74,31 @@ func (piDriver) clearAssets(d agentDirs) error {
 	return os.RemoveAll(d.pi)
 }
 
+func errPiNotFound() error {
+	return fail(executor.ErrRuntimeUnavailable, "Pi was not found on this computer: pi is not on the login shell's PATH. Install Pi on this computer and log in first.")
+}
+
+// notReady says why Pi cannot run now: not found, too old, or its last model list was empty (no provider logged in).
+func (pd piDriver) notReady(ctx context.Context) error {
+	found, err := pd.e.piBinary(ctx)
+	if err != nil {
+		return errPiNotFound()
+	}
+	if _, err := pd.e.piVersion(ctx, found); err != nil {
+		return err
+	}
+	if pd.e.PiLoginState() == acpcli.LoggedOut {
+		return fail(executor.ErrRuntimeLoginRequired, "Pi on this computer is not logged in to any model provider. Run pi auth login <provider> on this computer (for example pi auth login anthropic) and try again.")
+	}
+	return nil
+}
+
 // start finds pi, checks its version and starts it in RPC mode in the Agent's workspace, with Pi's own agent directory.
 func (pd piDriver) start(ctx context.Context, spec startSpec) (started, error) {
 	e, snap, d := pd.e, spec.snap, spec.d
 	found, err := e.piBinary(ctx)
 	if err != nil {
-		return started{}, fail(executor.ErrRuntimeUnavailable, "Pi was not found on this computer: pi is not on the login shell's PATH. Install Pi on this computer and log in first.")
+		return started{}, errPiNotFound()
 	}
 	agentDir := e.piAgentDir()
 	if agentDir == "" {

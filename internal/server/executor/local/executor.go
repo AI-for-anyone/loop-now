@@ -348,6 +348,9 @@ func (e *Executor) Execute(ctx context.Context, req executor.Request, sink execu
 		return failed(executor.ErrCredentialUnavailable, "Some of this Agent's credentials are unavailable or need to be entered again. Enter them again and try again.", 0), nil
 	}
 	if notListed := (*modelcatalog.NotListedError)(nil); errors.As(err, &notListed) {
+		if f := e.runtimeNotReady(runCtx, notListed.Provider); f != nil {
+			return failed(f.code, f.msg, 0), nil
+		}
 		return failed(executor.ErrModelNotListed, notListed.Error(), 0), nil
 	}
 	if err != nil {

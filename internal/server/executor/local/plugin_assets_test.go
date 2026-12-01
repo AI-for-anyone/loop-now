@@ -13,6 +13,7 @@ import (
 	"loop-now/internal/server/executor"
 	"loop-now/internal/server/modelcatalog"
 	"loop-now/internal/server/pluginhost"
+	"loop-now/internal/testutil/fakeacpbin"
 )
 
 // Nothing from plugins reaches Pi (plugins have only a platform side since 2026-11-28): Pi starts with only the
@@ -173,11 +174,15 @@ func TestNotListedProviderRunAsksForAnotherModel(t *testing.T) {
 	}
 }
 
-// An Agent whose model its runtime's CLI has not listed lately fails its turn with model_not_listed and a message that
-// names the runtime and the model, and the runtime does not start; a live process is not counted as restarting with the
-// next message, which fails first.
+// An Agent whose model its runtime's CLI (installed here) has not listed lately fails its turn with model_not_listed and
+// a message that names the runtime and the model, and the runtime does not start; a live process is not counted as
+// restarting with the next message, which fails first.
 func TestModelNotListedRunNamesTheRuntimeAndModel(t *testing.T) {
-	h := newHarness(t, nil, "")
+	h := newHarness(t, func(o *Options) {
+		o.AntigravityBin = fakeacpbin.Path(t)
+		o.Passthrough = append(o.Passthrough, "FAKEACP_FLAVOR")
+	}, "")
+	h.env["FAKEACP_FLAVOR"] = "agy"
 	id := h.agent(nil)
 	if res, _ := h.exec(id, "hi"); res.Outcome != executor.OutcomeCompleted {
 		t.Fatalf("first turn: %+v", res)

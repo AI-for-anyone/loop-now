@@ -187,12 +187,26 @@ func codexMinVersion() string {
 	return rt.MinVersion
 }
 
+func errCodexNotFound() error {
+	return fail(executor.ErrRuntimeUnavailable, "Codex was not found on this computer: codex is not on the login shell's PATH. Install Codex on this computer and log in first.")
+}
+
+// notReady says why Codex cannot run now: not found or too old.
+func (cd codexDriver) notReady(ctx context.Context) error {
+	bin, err := cd.e.codexBinary(ctx)
+	if err != nil {
+		return errCodexNotFound()
+	}
+	_, err = cd.e.codexVersion(ctx, bin)
+	return err
+}
+
 // start finds codex, checks its version and starts its app-server in the Agent's workspace.
 func (cd codexDriver) start(ctx context.Context, spec startSpec) (started, error) {
 	e, snap, d := cd.e, spec.snap, spec.d
 	bin, err := e.codexBinary(ctx)
 	if err != nil {
-		return started{}, fail(executor.ErrRuntimeUnavailable, "Codex was not found on this computer: codex is not on the login shell's PATH. Install Codex on this computer and log in first.")
+		return started{}, errCodexNotFound()
 	}
 	codexHome := e.codexHome()
 	if codexHome == "" {
