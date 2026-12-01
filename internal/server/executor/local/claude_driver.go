@@ -378,10 +378,15 @@ func (cd claudeDriver) start(ctx context.Context, spec startSpec) (started, erro
 		args = append(args, "--settings", string(b))
 	}
 	mode := claudeModes[permissionMode(snap)]
-	if mode == "bypassPermissions" {
+	switch {
+	case mode == "bypassPermissions" && chromeAccess(snap):
+		// Claude Code still asks about browser actions in bypassPermissions (measured on 2.1.333): the prompts come to
+		// Loop Now, which answers them itself without asking the person (claudeFullAccessAnswer).
+		args = append(args, "--permission-mode", mode, "--permission-prompts", "host", "--permission-prompt-tool", "stdio")
+	case mode == "bypassPermissions":
 		// Nothing asks: anything that would still prompt is denied.
 		args = append(args, "--permission-mode", mode, "--permission-prompts", "none")
-	} else {
+	default:
 		// Prompts come to Loop Now as can_use_tool control requests; without --permission-prompt-tool stdio claude
 		// denies what needs approval instead of asking (measured on 2.1.332).
 		args = append(args, "--permission-mode", mode, "--permission-prompts", "host", "--permission-prompt-tool", "stdio")
@@ -393,6 +398,14 @@ func (cd claudeDriver) start(ctx context.Context, spec startSpec) (started, erro
 	args = append(args, "--plugin-dir", d.claudePlugin)
 	if !own {
 		args = append(args, "--tools", strings.Join(ClaudeCodeTools, ","))
+	}
+	// Claude in Chrome: --chrome adds its MCP server and browser tools (mcp__claude-in-chrome__*), which --tools does not
+	// limit and --strict-mcp-config does not block (measured on 2.1.333). Off is said explicitly, so the person's own
+	// settings (claudeInChromeDefaultEnabled) never turn it on behind the Agent's switch.
+	if chromeAccess(snap) {
+		args = append(args, "--chrome")
+	} else {
+		args = append(args, "--no-chrome")
 	}
 	sessionID, sessionArgs := claudeSessionArgs(spec)
 	args = append(args, sessionArgs...)
@@ -471,7 +484,11 @@ func (cd claudeDriver) attach(p *proc) {
 	if cp := claudeOf(p); cp != nil {
 		cp.SetObserver(claudeObserver{e: cd.e, p: p})
 		cp.SetSelfTurns(func() runturn.SelfTurn { return cd.e.selfTurnBegan(p, "") })
-		if p.mode != executor.ModeFull {
+		if p.mode == executor.ModeFull && p.chrome {
+			cp.SetPermissions(func(_ context.Context, t ccstream.ToolPermission) ccstream.ToolDecision {
+				return claudeFullAccessAnswer(p, t)
+			})
+		} else if p.mode != executor.ModeFull {
 			cp.SetPermissions(func(ctx context.Context, t ccstream.ToolPermission) ccstream.ToolDecision {
 				kind, title, detail := claudeToolRequest(t)
 				a := cd.e.askPermission(ctx, p, kind, title, detail)
@@ -486,6 +503,18 @@ func (cd claudeDriver) attach(p *proc) {
 			})
 		}
 	}
+}
+
+// claudeFullAccessAnswer answers, without asking anyone, what Claude Code asks about in Full access with Chrome (the
+// person chose this on 2026-12-01): a Claude in Chrome action is allowed, as Full access allows every other tool, and
+// shows in the run record as its tool call; anything else is refused, as --permission-prompts none refuses it.
+func claudeFullAccessAnswer(p *proc, t ccstream.ToolPermission) ccstream.ToolDecision {
+	if strings.HasPrefix(t.ToolName, claudeChromeTools) {
+		_, title, _ := claudeToolRequest(t)
+		p.log.Info("allowed a browser action in Full access", "tool", t.ToolName, "title", title)
+		return ccstream.ToolDecision{Allow: true}
+	}
+	return ccstream.ToolDecision{Message: "Not allowed: in Full access nobody is asked, so an action that needs approval is refused."}
 }
 
 // claudeModes are Claude Code's --permission-mode values for each permission mode.
@@ -523,6 +552,9 @@ func claudeToolRequest(t ccstream.ToolPermission) (kind, title, detail string) {
 	case "WebFetch":
 		return executor.PermissionTool, "Fetch " + in.URL, pretty
 	}
+	if strings.HasPrefix(t.ToolName, claudeChromeTools) {
+		return executor.PermissionTool, claudeChromeTitle(t, in.URL), pretty
+	}
 	title = name
 	switch {
 	case t.Description != "":
@@ -531,6 +563,29 @@ func claudeToolRequest(t ccstream.ToolPermission) (kind, title, detail string) {
 		title += ": " + firstLine(in.Description)
 	}
 	return executor.PermissionTool, title, pretty
+}
+
+// claudeChromeTools starts the names of the Claude in Chrome browser tools.
+const claudeChromeTools = "mcp__claude-in-chrome__"
+
+// claudeChromeAsk starts Claude Code's description of a browser action it asks about ("Allow Claude in Chrome to click
+// on example.com?", measured on 2.1.333); the rest says what the action does and on which site.
+const claudeChromeAsk = "Allow Claude in Chrome to "
+
+// claudeChromeTitle is how a browser action is named in the approval: "Chrome: " and the address a navigation opens,
+// else what the action does on which site, from Claude Code's description, else the tool's name.
+func claudeChromeTitle(t ccstream.ToolPermission, url string) string {
+	if t.ToolName == claudeChromeTools+"navigate" && url != "" {
+		return "Chrome: open " + firstLine(url)
+	}
+	if action, ok := strings.CutPrefix(firstLine(t.Description), claudeChromeAsk); ok && action != "" {
+		return "Chrome: " + strings.TrimSuffix(action, "?")
+	}
+	name := t.DisplayName
+	if name == "" {
+		name = strings.TrimPrefix(t.ToolName, claudeChromeTools)
+	}
+	return "Chrome: " + name
 }
 
 // claudeEdit is one replacement of an Edit or a MultiEdit.

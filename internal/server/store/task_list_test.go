@@ -272,7 +272,8 @@ func TestListTaskPageSorts(t *testing.T) {
 		{taskmodel.SortUpdated, true, []string{"x1", "y1", "x3", "x2"}},
 		{taskmodel.SortCreated, false, []string{"y1", "x2", "x3", "x1"}},
 		{taskmodel.SortCreated, true, []string{"x1", "x3", "x2", "y1"}},
-		// Numbers are per project: x1 and y1 are both #1, x2 #2 and x3 #3; equal numbers follow by creation time.
+		// As older tasks of different projects can, x1 and y1 are both #1 (x2 #2, x3 #3); equal numbers follow by
+		// creation time.
 		{taskmodel.SortNumber, false, []string{"x3", "x2", "y1", "x1"}},
 		{taskmodel.SortNumber, true, []string{"x1", "y1", "x2", "x3"}},
 	}

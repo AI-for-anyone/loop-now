@@ -33,7 +33,7 @@ func TestNewEmptyDBIsolatedAndDetectsNestedWrites(t *testing.T) {
 func TestNewDBMigrated(t *testing.T) {
 	d := sqlitetest.NewDB(t)
 	var n int
-	if err := d.QueryRow(context.Background(), `SELECT count(*) FROM sequences`).Scan(&n); err != nil || n != 3 {
-		t.Fatalf("sequences should have 3 rows after migration: %d %v", n, err)
+	if err := d.QueryRow(context.Background(), `SELECT count(*) FROM sequences`).Scan(&n); err != nil || n != 4 {
+		t.Fatalf("sequences should have 4 rows after migration: %d %v", n, err)
 	}
 }

@@ -115,7 +115,8 @@ func (s *Store) ListTaskPage(ctx context.Context, org uuid.UUID, q taskmodel.Lis
 	case taskmodel.SortCreated:
 		order = "t.created_at" + dir + ",t.id" + dir
 	case taskmodel.SortNumber:
-		// Numbers are per project: equal numbers of different projects follow by creation time.
+		// Tasks of different projects numbered before numbers became instance-wide may share one: equal numbers
+		// follow by creation time.
 		order = "t.number" + dir + ",t.created_at" + dir + ",t.id" + dir
 	default:
 		order = "t.updated_at" + dir + ",t.id" + dir

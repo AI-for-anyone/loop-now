@@ -207,6 +207,19 @@ func TestPermissionAsksByOwnRules(t *testing.T) {
 	}
 }
 
+// Only Claude Code can use the person's Chrome (Claude in Chrome); a local ACP command cannot.
+func TestChromeCapability(t *testing.T) {
+	want := map[string]bool{Pi: false, ClaudeCode: true, Codex: false, Grok: false, Antigravity: false}
+	for _, r := range All() {
+		if w, ok := want[r.ID]; ok && r.Capabilities.Chrome != w {
+			t.Errorf("%s: chrome %v, want %v", r.ID, r.Capabilities.Chrome, w)
+		}
+	}
+	if cmd := LocalCommandRuntime(uuid.New(), "Mine", LocalCommand{Command: "/bin/true"}); cmd.Capabilities.Chrome {
+		t.Error("a local ACP command cannot use Chrome")
+	}
+}
+
 // The permission modes each runtime offers: Claude Code, Codex, Grok and Antigravity all four, a local ACP command
 // Supervised and Full access, Pi Full access only.
 func TestPermissionModesPerRuntime(t *testing.T) {

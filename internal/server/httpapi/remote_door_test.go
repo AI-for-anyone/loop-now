@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -274,6 +276,13 @@ func TestRemoteDoorPairing(t *testing.T) {
 	created := decode[apitypes.Agent](t, ph.expect(201, "POST", r.agents(), map[string]any{"name": "from-phone", "model": map[string]string{"provider": "anthropic", "modelId": "claude-x"}}))
 	if _, _, h := ph.do("GET", "/agents/"+created.ID.String()+"/folder/raw/page.html", nil); h.Get("Content-Security-Policy") != httpapi.RawFileSandbox {
 		t.Fatalf("raw file views keep their sandbox at the remote door: %v", h)
+	}
+	loc := decode[apitypes.FolderLocation](t, ph.expect(200, "GET", "/agents/"+created.ID.String()+"/folder", nil))
+	if err := os.WriteFile(filepath.Join(loc.Path, "clip.mp4"), []byte("\x00\x00\x00\x18ftypmp42"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, part, h := ph.do("GET", "/agents/"+created.ID.String()+"/folder/raw/clip.mp4", nil, "Range", "bytes=0-"); code != 206 || len(part) != 12 || h.Get("Content-Type") != "video/mp4" || h.Values("Content-Security-Policy") != nil {
+		t.Fatalf("a video plays at the remote door too, without the sandbox: %d %v", code, h)
 	}
 	if b := ph.expect(409, "POST", "/path-picks", map[string]any{"kind": "directory"}); errorCode(t, b) != "path_picker_unavailable" {
 		t.Fatalf("the path dialog would open on the computer, not the phone: %s", b)

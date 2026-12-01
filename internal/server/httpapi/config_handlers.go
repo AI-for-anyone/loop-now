@@ -240,6 +240,7 @@ func (s *Server) updateAgent(w http.ResponseWriter, r *http.Request) {
 		WorkingDirectory json.RawMessage `json:"workingDirectory"`
 		UseLocalConfig   *bool           `json:"useLocalConfig"`
 		PermissionMode   *string         `json:"permissionMode"`
+		ChromeAccess     *bool           `json:"chromeAccess"`
 	}
 	if err := readJSON(w, r, jsonLimit, &in); err != nil {
 		s.fail(w, r, err)
@@ -280,7 +281,7 @@ func (s *Server) updateAgent(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	p.UseLocalConfig, p.PermissionMode = in.UseLocalConfig, in.PermissionMode
+	p.UseLocalConfig, p.PermissionMode, p.ChromeAccess = in.UseLocalConfig, in.PermissionMode, in.ChromeAccess
 	if _, err := s.Config.UpdateAgent(r.Context(), id, p); err != nil {
 		s.fail(w, r, err)
 		return

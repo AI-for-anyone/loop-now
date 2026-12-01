@@ -66,6 +66,9 @@ type Configuration struct {
 	// UseLocalConfig is the Agent's "use my CLI configuration" when the task started; it applies only to steps of a
 	// task with a worktree. False in tasks from before workspaces.
 	UseLocalConfig bool `json:"useLocalConfig,omitempty"`
+	// ChromeAccess is the Agent's "can use Chrome" when the task started; it applies to every step. False in tasks from
+	// before it.
+	ChromeAccess bool `json:"chromeAccess,omitempty"`
 }
 
 // CredentialPayload is only for explicit reads by the internal run; it must not be serialized by default or printed in

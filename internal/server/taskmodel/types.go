@@ -11,9 +11,9 @@ import (
 	"loop-now/internal/server/workflow"
 )
 
-// Summary is the task object (TaskSummary in api/openapi.yaml). Number is the task's number within the project (shown
-// as #12 in the console): it starts at 1, is assigned by the storage layer on creation, and never changes or gets
-// reused.
+// Summary is the task object (TaskSummary in api/openapi.yaml). Number is the task's number (shown as #12 in the
+// console): the storage layer assigns it on creation from one counter for the whole instance, and it never changes or
+// gets reused. Tasks created before that counter (migration 23) keep the number their project's own counter gave them.
 type Summary struct {
 	ID               uuid.UUID  `json:"id"`
 	ProjectID        uuid.UUID  `json:"projectId"`
@@ -604,7 +604,7 @@ type ListQuery struct {
 	// Search keeps the tasks whose title or branch contains it (ignoring ASCII case), or whose number it is (12 or #12).
 	Search string
 	// Sort is SortUpdated, SortCreated or SortNumber; Ascending turns the order around (newest or largest first by
-	// default).
+	// default). Equal numbers (older tasks of different projects) follow by creation time.
 	Sort      string
 	Ascending bool
 	// Page is numbered from 1, with PageSize tasks each.

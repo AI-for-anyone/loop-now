@@ -89,6 +89,8 @@ type Capabilities struct {
 	WorkingDirectory bool `json:"workingDirectory"`
 	// LocalConfig: can load the person's own CLI configuration, as in their terminal (Agent.useLocalConfig).
 	LocalConfig bool `json:"localConfig"`
+	// Chrome: can use the person's own Chrome through the Claude in Chrome extension (Agent.chromeAccess).
+	Chrome bool `json:"chrome"`
 }
 
 // Permission modes, from asking the most to asking nothing.
@@ -273,7 +275,7 @@ var registry = []Runtime{
 		Name:      "Claude Code",
 		Providers: []string{ClaudeCodeProvider},
 		Capabilities: Capabilities{Accounts: AccountsLocal, RealHome: true, TaskFork: true, PermissionModes: allModes(), WorkingDirectory: true,
-			LocalConfig: true},
+			LocalConfig: true, Chrome: true},
 		Setup:          claudeCodeSetup,
 		TextGeneration: &TextGeneration{Rank: 1, Models: []string{"haiku"}},
 	},

@@ -31,6 +31,11 @@ func localConfig(snap agentconfig.Snapshot) bool {
 	return snap.UseLocalConfig && (snap.TaskID == uuid.Nil || snap.TaskWorkspace != "") && capabilities(snap).LocalConfig
 }
 
+// chromeAccess reports whether the Agent may use the person's Chrome: its switch is on and the runtime can.
+func chromeAccess(snap agentconfig.Snapshot) bool {
+	return snap.ChromeAccess && capabilities(snap).Chrome
+}
+
 // checkWorkDir fails a start whose working folder is not a folder on this computer any more.
 func checkWorkDir(snap agentconfig.Snapshot, d agentDirs) error {
 	dir := workDir(snap, d)

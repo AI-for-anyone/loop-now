@@ -67,6 +67,34 @@ describe('How an Agent works (config page)', () => {
     await waitFor(() => expect(api.bodies).toEqual([{ useLocalConfig: true }]))
   })
 
+  it('“Can use Chrome” is off by default, saves at once, and says what it risks and needs', async () => {
+    const agent = claude()
+    const api = patches(agent)
+    const { user } = await renderConfig({ agent, handlers: api.handlers })
+    const section = work()
+    const chrome = within(section).getByRole('switch', { name: 'Can use Chrome' })
+    expect(chrome).not.toBeChecked()
+    expect(within(section).getByText('Off: it has no browser.')).toBeInTheDocument()
+    expect(within(section).getByText(/signed in to the same claude.ai account as Claude Code/)).toBeInTheDocument()
+    expect(within(section).getByRole('link', { name: 'Get the Claude in Chrome extension' })).toHaveAttribute('href', 'https://claude.ai/chrome')
+    await user.click(chrome)
+    await waitFor(() => expect(api.bodies).toEqual([{ chromeAccess: true }]))
+    expect(await within(section).findByText('On: it works in your own Chrome, in a tab group of its own.')).toBeInTheDocument()
+    expect(within(section).getByText('In your Chrome it has the sites you are signed in to, so it can act as you on them.')).toBeInTheDocument()
+    expect(within(section).getByRole('switch', { name: 'Can use Chrome' })).toBeChecked()
+  })
+
+  it('“Can use Chrome” says that in full mode browser actions are allowed automatically too', async () => {
+    await renderConfig({ agent: claude({ chromeAccess: true }) })
+    expect(within(work()).getByText('In full mode, browser actions are allowed automatically too.')).toBeInTheDocument()
+  })
+
+  it('in a mode that asks, “Can use Chrome” says nothing about allowing automatically', async () => {
+    await renderConfig({ agent: claude({ chromeAccess: true, permissionMode: 'supervised' }) })
+    expect(within(work()).getByRole('switch', { name: 'Can use Chrome' })).toBeChecked()
+    expect(within(work()).queryByText(/allowed automatically/)).toBeNull()
+  })
+
   it('an imported Agent says where it came from, and with its own configuration lists what that turns on', async () => {
     const agent = claude({ useLocalConfig: true, importedFrom: { cli: 'claude', sessionId: 's1', path: '/Users/me/.claude/projects/app/s1.jsonl', importedAt: '2026-11-25T08:00:00Z' } })
     await renderConfig({ agent })
@@ -111,13 +139,15 @@ describe('How an Agent works (config page)', () => {
     expect(within(permissions()).queryByText(/its own permission rules/)).toBeNull()
   })
 
-  it('on Pi the folder and the local configuration are not offered, and only Full access is', async () => {
+  it('on Pi the folder, the local configuration and Chrome are not offered, and only Full access is', async () => {
     const agent = makeAgent()
     await renderConfig({ agent })
     const section = work()
     expect(await within(section).findByText("Pi can't work in a chosen folder.")).toBeInTheDocument()
     expect(within(section).getByLabelText('Working folder')).toBeDisabled()
     expect(within(section).getByRole('switch', { name: 'Use my own CLI configuration' })).toBeDisabled()
+    expect(within(section).getByRole('switch', { name: 'Can use Chrome' })).toBeDisabled()
+    expect(within(section).getByText("Pi can't use Chrome; only Claude Code can.")).toBeInTheDocument()
     const perms = permissions()
     expect(within(perms).getByRole('radio', { name: 'Supervised' })).toBeDisabled()
     expect(within(perms).getByRole('radio', { name: 'Full access' })).toBeEnabled()

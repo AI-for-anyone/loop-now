@@ -1585,6 +1585,14 @@ export interface paths {
          *     `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. Requests with an `Origin` header that is not
          *     the console's are refused here too, so module scripts, `fetch` and web fonts of such a page do not load; classic
          *     scripts, style sheets, images, media and links to other files do.
+         *
+         *     The one exception is a video or audio file (a `video/*` or `audio/*` content type), served without the
+         *     `Content-Security-Policy` header: the browser shows it in its own player, which runs nothing from the file, and a
+         *     sandboxed player would ask for the file again with `Origin: null` and never play. `nosniff` and `no-referrer`
+         *     stay, and errors keep the sandbox whatever the file's extension. Such a file is validated by a strong `ETag` only,
+         *     without `Last-Modified`: a browser that cached it sandboxed under an older version revalidates with a date, which
+         *     never matches (`If-Modified-Since` is ignored, a date `If-Range` serves the whole file), so it gets the file again
+         *     with the current headers instead of keeping the cached sandbox.
          */
         get: operations["getAgentFolderRawFile"];
         put?: never;
@@ -3636,7 +3644,8 @@ export interface paths {
          *     `#12` also matches task number 12).
          *
          *     `sort` orders by the time of the last change (`updated`, the default), the creation time (`created`) or the
-         *     task number (`number`; numbers are per project, so across projects equal numbers follow by creation time);
+         *     task number (`number`; tasks of different projects numbered before numbers became instance-wide may share one,
+         *     and equal numbers follow by creation time);
          *     `order` is `desc` (the default) or `asc`, and ties follow by the task id in the same direction, so the order is
          *     stable from page to page.
          *
@@ -3793,6 +3802,14 @@ export interface paths {
          *     `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. Requests with an `Origin` header that is not
          *     the console's are refused here too, so module scripts, `fetch` and web fonts of such a page do not load; classic
          *     scripts, style sheets, images, media and links to other files do.
+         *
+         *     The one exception is a video or audio file (a `video/*` or `audio/*` content type), served without the
+         *     `Content-Security-Policy` header: the browser shows it in its own player, which runs nothing from the file, and a
+         *     sandboxed player would ask for the file again with `Origin: null` and never play. `nosniff` and `no-referrer`
+         *     stay, and errors keep the sandbox whatever the file's extension. Such a file is validated by a strong `ETag` only,
+         *     without `Last-Modified`: a browser that cached it sandboxed under an older version revalidates with a date, which
+         *     never matches (`If-Modified-Since` is ignored, a date `If-Range` serves the whole file), so it gets the file again
+         *     with the current headers instead of keeping the cached sandbox.
          *
          *     Read only. 404 when the file or the folder does not exist, for example after the task ended and its folder was
          *     reclaimed.
@@ -4942,6 +4959,8 @@ export interface components {
             workingDirectory: boolean;
             /** @description It can run with the person's own CLI configuration (Agent.useLocalConfig), as Claude Code and Codex can. */
             localConfig: boolean;
+            /** @description It can use the person's own Chrome through the Claude in Chrome extension (Agent.chromeAccess); only Claude Code can. */
+            chrome: boolean;
         };
         RuntimeStatus: {
             id: components["schemas"]["AgentRuntime"];
@@ -5460,6 +5479,8 @@ export interface components {
             workingDirectory?: string | null;
             /** @description See Agent.useLocalConfig. Omitting it on create is the same as false; omitting it on update keeps the current value. */
             useLocalConfig?: boolean;
+            /** @description See Agent.chromeAccess. Omitting it on create is the same as false; omitting it on update keeps the current value. */
+            chromeAccess?: boolean;
             /** @description Omitting it on create takes the default (GET /permission-settings) where the model's runtime offers that mode, else supervised where the runtime can ask, else full; so an Agent created on Pi without a mode gets full whatever the default is. Omitting it on update keeps the current value. An explicit mode other than full with a Pi model is 422 (on create, on update, and with a switch to Pi), and so is a switch to Pi of an Agent whose mode is not full. A change applies from the next message. */
             permissionMode?: components["schemas"]["PermissionMode"];
         };
@@ -5502,6 +5523,8 @@ export interface components {
             workingDirectory?: string | null;
             /** @description See Agent.useLocalConfig. Omitting it on create is the same as false; omitting it on update keeps the current value. */
             useLocalConfig?: boolean;
+            /** @description See Agent.chromeAccess. Omitting it on create is the same as false; omitting it on update keeps the current value. */
+            chromeAccess?: boolean;
             /** @description Omitting it on create takes the default (GET /permission-settings) where the model's runtime offers that mode, else supervised where the runtime can ask, else full; so an Agent created on Pi without a mode gets full whatever the default is. Omitting it on update keeps the current value. An explicit mode other than full with a Pi model is 422 (on create, on update, and with a switch to Pi), and so is a switch to Pi of an Agent whose mode is not full. A change applies from the next message. */
             permissionMode?: components["schemas"]["PermissionMode"];
         };
@@ -5551,6 +5574,21 @@ export interface components {
              *     is the control over risky actions.
              */
             useLocalConfig: boolean;
+            /**
+             * @description The Agent may use the person's own Chrome through the Claude in Chrome extension (runtimes with
+             *     RuntimeCapabilities.chrome: Claude Code). It works in a tab group of its own, with the sites the person is
+             *     signed in to, so it can act as them there. It needs the extension installed and signed in to the same
+             *     claude.ai account as Claude Code, and Chrome open; when they are not, the browser tool call fails with the
+             *     extension's message and the Agent says so in its reply. In supervised, accept_edits and auto each browser
+             *     action is asked about like any other tool (a PermissionRequest titled "Chrome: …"); in full Loop Now allows
+             *     browser actions itself without asking (Claude Code asks about them even in its own bypass mode) and they show
+             *     in the run record as their tool calls. Each Claude Code process has its own tab group, so after a restart the
+             *     Agent starts a new group and leaves the earlier tabs open. When false (the default), the browser is turned
+             *     off explicitly, also for an Agent with useLocalConfig whose own Claude Code settings would turn it on. A
+             *     change applies from the next message; tasks keep the value their Agent had when they started. Runtimes
+             *     without the capability ignore it.
+             */
+            chromeAccess: boolean;
             permissionMode: components["schemas"]["PermissionMode"];
             /** @description The conversation the Agent was imported from; null for Agents made otherwise. Read only. */
             importedFrom: components["schemas"]["ImportedFrom"] | null;
@@ -7959,7 +7997,7 @@ export interface components {
             id: string;
             /** Format: uuid */
             projectId: string;
-            /** @description The task's number within its project (shown in the console as #12): starts at 1 in each project, assigned at creation, and never changes or gets reused (not even after the task is deleted). */
+            /** @description The task's number (shown in the console as #12), assigned at creation; it never changes or gets reused, not even after the task is deleted. Tasks take the next number of one counter shared by every project of this Loop Now instance, so their numbers are unique across projects. Tasks created before that counter keep the number their project gave them, counted from 1 in each project, so two such tasks of different projects can share a number. */
             number: number;
             title: string;
             status: components["schemas"]["TaskStatus"];
@@ -10578,7 +10616,7 @@ export interface components {
         RequestId: string;
         /** @description Server version (from the version package shared with loopctl), which loopctl compares against its own; for cross-origin access it is listed in `Access-Control-Expose-Headers` together with `Loop-Now-Request-Id` and `ETag` */
         Version: string;
-        /** @description Runs the file as a sandboxed page with an opaque origin, never as the console */
+        /** @description Runs the file as a sandboxed page with an opaque origin, never as the console; absent only on a video or audio file, which the browser plays in its own player */
         RawFileSandbox: "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads";
         /** @description The browser uses the declared content type and never guesses another one from the bytes */
         RawFileNoSniff: "nosniff";
