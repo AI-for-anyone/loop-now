@@ -168,6 +168,7 @@ export const stats = {
       runtime_start_failed: "A runtime couldn't start",
       runtime_exited: 'A runtime exited unexpectedly',
       runtime_error: 'A runtime reported an error',
+      model_not_listed: "A runtime's model list didn't have the Agent's model",
       sleep_superseded: 'Scheduled wake taken over by new work',
       sleep_invalidated: 'Scheduled wake no longer valid',
       task_conflict: "The node or its conditions changed, so the message didn't run",

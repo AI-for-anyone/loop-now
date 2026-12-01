@@ -64,6 +64,7 @@ export const chat = {
     runtime_start_failed: (name: string | null) => `${name ?? 'The runtime'} couldn't start`,
     runtime_exited: (name: string | null) => `The ${name ?? 'runtime'} process exited unexpectedly during this turn`,
     runtime_error: (name: string | null) => `${name ?? 'The runtime'} reported an error for this turn`,
+    model_not_listed: (name: string | null) => `${name ?? 'The runtime'} doesn't list this model right now: try again shortly, or choose another model`,
   },
   tool: {
     started: 'Running',
