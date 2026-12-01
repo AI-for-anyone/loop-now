@@ -1036,7 +1036,7 @@ export interface paths {
         put?: never;
         /**
          * Ask the relay again for the signed-in account's email and name
-         * @description For Settings › Phones and other devices: while signed in, the server asks the relay for the account's email
+         * @description For Settings › Remote access: while signed in, the server asks the relay for the account's email
          *     and name (GET /v1/account), keeps them and answers like GET /relay-account. Best effort: the relay is asked at
          *     most once a minute (a sign-in and the server start count), waits a few seconds at most, and when it fails the
          *     last known values stay. A credential the relay refuses signs this computer out, as anywhere else. Signed out,
