@@ -4340,7 +4340,9 @@ paths:
         `/session`, `/new`, `/compact [instructions]`, `/reload`, `/copy`, `/export [html|jsonl]` and
         `/resume [full ID]`; if none matches, it goes to the plugin `console.command`. `/compact`, `/export` and
         `/resume` work only where the Agent's runtime supports them (GET /agents/{agentId}/commands says which: Pi all
-        three, Codex `/compact`, Claude Code none); otherwise they return 409 `console_command_failed` and create no run. When the Agent is not idle (a reply in progress, queued messages, or the runtime doing other
+        three, Codex `/compact`, Claude Code none); otherwise they return 409 `console_command_failed` and create no run. `/session`
+        returns 409 `console_command_failed` when the Agent's model, or its thinking level, is not in its runtime's model list
+        (the message names the runtime and the model; see RunErrorCode model_not_listed). When the Agent is not idle (a reply in progress, queued messages, or the runtime doing other
         maintenance such as a task fork), these platform commands always return 409 `agent_not_idle` without details,
         never `agent_busy` (which is for ordinary messages, to "choose interrupt or queue"): `/new`, `/reload`,
         `/compact`, `/resume` (both listing and resuming). `/session` and `/copy` are read-only and work as usual while
