@@ -73,4 +73,4 @@ features:
 
 本项目面向**本地单实例**：控制台没有登录功能，应通过本机回环地址访问；凭证以明文保存在本地数据库中，请保护好数据目录与备份。使用模型或工具供应商时，相关数据仍会发送给对应服务。
 
-平台运行在你的电脑上，以 [Pi](https://github.com/earendil-works/pi) 为执行引擎。使用哪些模型、账号、代码仓库和工具，由你为各个 Agent 配置。
+平台运行在你的电脑上，Agent 用你电脑上装好的 CLI 来跑（Claude Code、Codex、[Pi](https://pi.dev)、Antigravity、Grok），各用各自的登录。用哪个 CLI、哪个模型、哪些代码仓库和工具，由你为各个 Agent 配置。

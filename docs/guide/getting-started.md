@@ -8,7 +8,7 @@ Loop Now targets a single local server. The console has no login and is intended
 
 ## Desktop app (macOS Apple Silicon)
 
-One DMG carries the server, the console, Node and Pi; nothing else is required.
+One DMG carries the server, the console and Node; install the agent CLIs you want to use (Claude Code, Codex, Pi…) as you would for your terminal.
 
 1. Download `loop-now-desktop-<version>-mac-arm64.dmg` from [Releases](https://github.com/AI-for-anyone/loop-now/releases/latest), open it and drag Loop Now into Applications.
 2. First launch: the package is not yet notarized by Apple, so macOS says it cannot verify the developer. Open System Settings › Privacy & Security, find the Security section and click "Open Anyway"; the prompt does not return.
@@ -18,7 +18,7 @@ Where the data lives: the database and daily backups are in `~/Library/Applicati
 
 Updating: quit Loop Now, replace the app in Applications with the new DMG's copy and open it again; data is kept. "Check for updates" in the menu bar announces new versions and opens the download page; automatic installation arrives once the app is signed and notarized.
 
-Agents in the desktop app run on the bundled Pi 1.4.0 and Node 24.21; model accounts, CLI accounts and plugins are configured in the console exactly as in a source installation. The external TLS port used by external identities and `loopctl` is opened automatically on this computer only (127.0.0.1; the port is chosen by the system the first time and kept afterwards), with a self-signed certificate the server maintains itself. Menu bar icon › "External Identity Connection…" shows the address, the certificate location and the command that stores a token in `loopctl` (`loopctl config set default --server https://127.0.0.1:<port> --ca-file "<certificate>" --token-stdin`), with a copy button; tokens are issued under "External Identities" in the console. Connections from other machines are not accepted yet.
+Agents in the desktop app run on the CLIs installed on this computer (Claude Code, Codex, Pi, Antigravity, Grok), each with its own login; CLI accounts and plugins are configured in the console exactly as in a source installation. The external TLS port used by external identities and `loopctl` is opened automatically on this computer only (127.0.0.1; the port is chosen by the system the first time and kept afterwards), with a self-signed certificate the server maintains itself. Menu bar icon › "External Identity Connection…" shows the address, the certificate location and the command that stores a token in `loopctl` (`loopctl config set default --server https://127.0.0.1:<port> --ca-file "<certificate>" --token-stdin`), with a copy button; tokens are issued under "External Identities" in the console. Connections from other machines are not accepted yet.
 
 ### Moving over from a source installation {#moving-to-the-desktop-app}
 
@@ -57,7 +57,7 @@ Continue with [Give your first agent a job](#give-your-first-agent-a-job).
 
 ## Server release bundle (Linux / macOS)
 
-Each release also carries a server bundle per platform, `loop-now-<version>-<platform>.tar.gz` for `darwin-arm64`, `darwin-amd64`, `linux-amd64` and `linux-arm64`. It holds `loop-server` with the console built in, `loopctl`, the plugin host, the official plugins, and its own Node 24.21.0 and Pi 1.4.0, so the machine needs only Git.
+Each release also carries a server bundle per platform, `loop-now-<version>-<platform>.tar.gz` for `darwin-arm64`, `darwin-amd64`, `linux-amd64` and `linux-arm64`. It holds `loop-server` with the console built in, `loopctl`, the plugin host, the official plugins and its own Node 24.21.0, so the machine needs Git and the agent CLIs you want to use.
 
 1. Download your platform's bundle and `SHA256SUMS` from [Releases](https://github.com/AI-for-anyone/loop-now/releases/latest), then check the download:
 
@@ -83,7 +83,7 @@ Each release also carries a server bundle per platform, `loop-now-<version>-<pla
 
 4. Open **[http://127.0.0.1:8780/](http://127.0.0.1:8780/)**. The console is served at the root of the server's port; there is no separate console process.
 
-The bundled Node and Pi are used automatically, so there is nothing else to install; variables such as `LOOP_NOW_NODE_BIN` still take precedence when set. Credentials are stored in plaintext in the data directory; protect it and its backups. To update, stop the server, unpack the new bundle and start its `loop-server` with the same `LOOP_NOW_DATA_DIR` and `LOOP_NOW_WORK_ROOT`, then delete the old directory.
+The bundled Node is used automatically; `LOOP_NOW_NODE_BIN` still takes precedence when set. The agent CLIs are found on your login shell's `PATH`. Credentials are stored in plaintext in the data directory; protect it and its backups. To update, stop the server, unpack the new bundle and start its `loop-server` with the same `LOOP_NOW_DATA_DIR` and `LOOP_NOW_WORK_ROOT`, then delete the old directory.
 
 Continue with [Give your first agent a job](#give-your-first-agent-a-job).
 
@@ -92,20 +92,21 @@ Continue with [Give your first agent a job](#give-your-first-agent-a-job).
 
 ### 1. Prepare dependencies
 
-A source installation runs **one binary** (`loop-server`) on **Node.js 24** (Pi and the plugin host run on it) with **one data directory** (`~/.loop_now` by default). There is no separate database or cache to install. Building it needs:
+A source installation runs **one binary** (`loop-server`) on **Node.js 24** (the plugin host runs on it) with **one data directory** (`~/.loop_now` by default). There is no separate database or cache to install. Building it needs:
 
 | Dependency | Repository baseline |
 | --- | --- |
 | Go | 1.27 or later |
 | Node.js / npm | **24.21.0 / 11.19.0**; Web scripts check these exact versions |
-| Pi coding agent | **1.4.0** |
+| Agent CLIs | At least one of Claude Code, Codex, Pi (1.4.0 or later), Antigravity, Grok, installed and signed in on your own |
 | Other tools | Git |
 
 With the required Node and npm active:
 
 ```sh
-npm install -g @earendil-works/pi-coding-agent@1.4.0
-pi --version
+# for example Pi, with its own installer; then sign in to a model provider
+curl -fsSL https://pi.dev/install.sh | sh
+pi auth login <provider>
 
 git clone --depth 1 --branch main https://github.com/AI-for-anyone/loop-now.git
 cd loop-now
@@ -117,14 +118,13 @@ Run the following from the repository root:
 
 ```sh
 export LOOP_NOW_NODE_BIN="$(command -v node)"
-export LOOP_NOW_PI_BIN="$(command -v pi)"
 ```
 
 ::: danger Plaintext credentials
 The server keeps its database and daily backups in the data directory, `~/.loop_now` of the server user by default (`LOOP_NOW_DATA_DIR` changes it), and creates the database on first start. Credentials are stored in plaintext in that database; protect the data directory and its backups. The server reads process environment variables; it does not automatically load an `.env` file.
 :::
 
-Choose a persistent working directory **outside your home directory**, with no `AGENTS.md` or `CLAUDE.md` in its ancestor directories. This prevents Pi from inheriting unrelated host instructions. For a fresh installation, the default is `/Users/Shared/loop-now` on macOS or `/var/lib/loop-now` on Linux:
+Choose a persistent working directory **outside your home directory**, with no `AGENTS.md` or `CLAUDE.md` in its ancestor directories. This prevents the agents from inheriting unrelated host instructions. For a fresh installation, the default is `/Users/Shared/loop-now` on macOS or `/var/lib/loop-now` on Linux:
 
 ::: code-group
 ```sh [macOS]
@@ -190,8 +190,8 @@ Open **[http://localhost:5173](http://localhost:5173)**. The default API address
 
 ## Give your first agent a job
 
-1. Open a project and add a model account using a supported login or API key.
-2. Create an Agent, select its model and account, and add instructions or Skills.
+1. Check **Global settings › Agent runtimes**: it shows the CLIs Loop Now found and how to install or sign in to the others.
+2. Create an Agent, pick who runs it and its model, and add instructions or Skills.
 3. Add any repositories or files it needs. Enable plugins and grant tool access explicitly.
 4. Start a conversation. For images, choose a model that supports image input.
 5. When you want collaboration, add specialist agents and designate a project Manager.

@@ -47,7 +47,7 @@ A task that works on code can carry a **workspace**: the Manager names a git rep
 
 ## Accounts and permissions
 
-The project stores **model and CLI accounts** centrally; agents take them according to permission and selection rules. Connecting a provider account is an explicit action with a verification step, and tool integrations are granted per agent.
+The project stores **CLI accounts** (gh, gcloud, lark-cli, database connections…) centrally; agents take them according to permission and selection rules. Connecting an account is an explicit action with a verification step, and tool integrations are granted per agent. Models need no account in Loop Now: each runtime's CLI uses its own login.
 
 The personal edition has **no master key**: credentials are stored in plaintext in the local database. Protect the data directory and its backups, and treat the console's loopback-only, login-less design accordingly.
 

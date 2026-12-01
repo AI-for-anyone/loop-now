@@ -8,7 +8,7 @@ Loop Now 面向本地单实例。控制台没有登录功能，应通过本机�
 
 ## 桌面版（macOS Apple Silicon） {#desktop-app-macos-apple-silicon}
 
-一个 DMG 里带着服务端、控制台、Node 和 Pi，不需要另装任何东西。
+一个 DMG 里带着服务端、控制台和 Node；想用哪些 Agent CLI（Claude Code、Codex、Pi……），就像平时在终端里用那样自己装上。
 
 1. 从 [Releases](https://github.com/AI-for-anyone/loop-now/releases/latest) 下载 `loop-now-desktop-<版本>-mac-arm64.dmg`，打开后把 Loop Now 拖进"应用程序"。
 2. 第一次打开：安装包目前没有 Apple 公证，macOS 会提示无法验证开发者。到"系统设置 › 隐私与安全性"，在"安全性"一栏点"仍要打开"，之后不再提示。
@@ -18,7 +18,7 @@ Loop Now 面向本地单实例。控制台没有登录功能，应通过本机�
 
 更新：退出 Loop Now，用新的 DMG 替换"应用程序"里的 app，再打开，数据保留。菜单栏的"检查更新"会提示新版本并打开下载页；签名公证完成后才会改为自动安装。
 
-桌面版里的 Agent 用随包的 Pi 1.4.0 和 Node 24.21；模型账号、CLI 账号、插件都在控制台里配置，和源码安装相同。外部身份和 `loopctl` 用的对外 TLS 端口桌面版会自动开在本机（127.0.0.1，端口第一次由系统选、之后沿用），证书是服务端自己维护的自签证书。菜单栏图标 › "外部身份连接方式…" 显示地址、证书位置和把令牌配进 `loopctl` 的命令（`loopctl config set default --server https://127.0.0.1:<端口> --ca-file "<证书>" --token-stdin`），可以一键复制；令牌在控制台的"外部身份"里签发。目前只接受本机的连接。
+桌面版里的 Agent 用这台电脑上装好的 CLI 来跑（Claude Code、Codex、Pi、Antigravity、Grok），各用各自的登录；CLI 账号、插件都在控制台里配置，和源码安装相同。外部身份和 `loopctl` 用的对外 TLS 端口桌面版会自动开在本机（127.0.0.1，端口第一次由系统选、之后沿用），证书是服务端自己维护的自签证书。菜单栏图标 › "外部身份连接方式…" 显示地址、证书位置和把令牌配进 `loopctl` 的命令（`loopctl config set default --server https://127.0.0.1:<端口> --ca-file "<证书>" --token-stdin`），可以一键复制；令牌在控制台的"外部身份"里签发。目前只接受本机的连接。
 
 ### 从源码安装迁移到桌面版 {#moving-to-the-desktop-app}
 
@@ -57,7 +57,7 @@ Loop Now 面向本地单实例。控制台没有登录功能，应通过本机�
 
 ## 服务端发行包（Linux / macOS） {#server-release-bundle-linux-macos}
 
-每个版本在 Releases 里还有各平台的服务端发行包 `loop-now-<版本>-<平台>.tar.gz`，平台有 `darwin-arm64`、`darwin-amd64`、`linux-amd64`、`linux-arm64`。包里有内嵌控制台的 `loop-server`、`loopctl`、插件宿主、官方插件，以及随包的 Node 24.21.0 和 Pi 1.4.0，机器上只需要有 Git。
+每个版本在 Releases 里还有各平台的服务端发行包 `loop-now-<版本>-<平台>.tar.gz`，平台有 `darwin-arm64`、`darwin-amd64`、`linux-amd64`、`linux-arm64`。包里有内嵌控制台的 `loop-server`、`loopctl`、插件宿主、官方插件，以及随包的 Node 24.21.0，机器上要有 Git 和你想用的 Agent CLI。
 
 1. 从 [Releases](https://github.com/AI-for-anyone/loop-now/releases/latest) 下载对应平台的包和 `SHA256SUMS`，校验下载：
 
@@ -83,7 +83,7 @@ Loop Now 面向本地单实例。控制台没有登录功能，应通过本机�
 
 4. 打开 **[http://127.0.0.1:8780/](http://127.0.0.1:8780/)**。控制台就在服务端口的根路径，不需要另起控制台。
 
-随包的 Node 和 Pi 会自动使用，不用另装；设置了 `LOOP_NOW_NODE_BIN` 等变量时仍以变量为准。凭证以明文保存在数据目录里，请保护好数据目录和备份。升级时停掉服务端，解开新版本的包，用同样的 `LOOP_NOW_DATA_DIR` 和 `LOOP_NOW_WORK_ROOT` 启动新目录里的 `loop-server`，然后删掉旧目录。
+随包的 Node 会自动使用；设置了 `LOOP_NOW_NODE_BIN` 时仍以变量为准。Agent CLI 从你登录 shell 的 `PATH` 上找。凭证以明文保存在数据目录里，请保护好数据目录和备份。升级时停掉服务端，解开新版本的包，用同样的 `LOOP_NOW_DATA_DIR` 和 `LOOP_NOW_WORK_ROOT` 启动新目录里的 `loop-server`，然后删掉旧目录。
 
 接下来看[给第一个 Agent 派活](#give-your-first-agent-a-job)。
 
@@ -92,20 +92,21 @@ Loop Now 面向本地单实例。控制台没有登录功能，应通过本机�
 
 ### 1. 准备依赖
 
-源码安装运行**一个二进制**（`loop-server`），跑在 **Node.js 24** 上（Pi 和插件宿主也用它），使用**一个数据目录**（默认 `~/.loop_now`），不需要另装数据库或缓存。构建需要：
+源码安装运行**一个二进制**（`loop-server`），跑在 **Node.js 24** 上（插件宿主用它），使用**一个数据目录**（默认 `~/.loop_now`），不需要另装数据库或缓存。构建需要：
 
 | 依赖 | 仓库基线版本 |
 | --- | --- |
 | Go | 1.27 或更高 |
 | Node.js / npm | **24.21.0 / 11.19.0**；Web 脚本会校验这两个精确版本 |
-| Pi 编码 Agent | **1.4.0** |
+| Agent CLI | Claude Code、Codex、Pi（1.4.0 及以上）、Antigravity、Grok 至少一个，自己装好并登录 |
 | 其他 | Git |
 
 激活符合要求的 Node 与 npm 后：
 
 ```sh
-npm install -g @earendil-works/pi-coding-agent@1.4.0
-pi --version
+# 比如 Pi，用它自己的安装脚本装好，再登录一个模型提供方
+curl -fsSL https://pi.dev/install.sh | sh
+pi auth login <provider>
 
 git clone --depth 1 --branch main https://github.com/AI-for-anyone/loop-now.git
 cd loop-now
@@ -117,14 +118,13 @@ cd loop-now
 
 ```sh
 export LOOP_NOW_NODE_BIN="$(command -v node)"
-export LOOP_NOW_PI_BIN="$(command -v pi)"
 ```
 
 ::: danger 明文凭证
 服务端把数据库和每日备份放在数据目录里，默认是服务端用户的 `~/.loop_now`（用 `LOOP_NOW_DATA_DIR` 修改），首次启动时自动建库。凭证以明文保存在这个数据库中，请保护好数据目录与备份。服务端读取进程环境变量，不会自动加载 `.env` 文件。
 :::
 
-选择一个**家目录之外**的持久工作目录，且其祖先目录中没有 `AGENTS.md` 或 `CLAUDE.md`，避免 Pi 继承无关的主机指令。全新安装的默认值是 macOS 的 `/Users/Shared/loop-now` 或 Linux 的 `/var/lib/loop-now`：
+选择一个**家目录之外**的持久工作目录，且其祖先目录中没有 `AGENTS.md` 或 `CLAUDE.md`，避免 Agent 继承无关的主机指令。全新安装的默认值是 macOS 的 `/Users/Shared/loop-now` 或 Linux 的 `/var/lib/loop-now`：
 
 ::: code-group
 ```sh [macOS]
@@ -190,8 +190,8 @@ export LOOP_NOW_WEB_NODE_BIN="$(dirname "$(command -v node)")"
 
 ## 给第一个 Agent 派活 {#give-your-first-agent-a-job}
 
-1. 打开一个项目，用支持的登录方式或 API Key 添加一个模型账号。
-2. 创建 Agent，选择它的模型与账号，并添加指令或 Skills。
+1. 看一下 **全局设置 › Agent 运行时**：这里列出 Loop Now 找到的 CLI，以及其它 CLI 怎么安装、怎么登录。
+2. 创建 Agent，选好谁来跑和用哪个模型，并添加指令或 Skills。
 3. 添加它需要的仓库或文件。启用插件并显式授予工具权限。
 4. 开始对话。如需发送图片，选择支持图片输入的模型。
 5. 想要协作时，添加专业 Agent 并指定项目的 Manager。

@@ -32,17 +32,18 @@
 # Loop Now
 
 Loop Now 是一个跑在本机、开源的工作台，让你的编程 Agent 组成一个团队一起干活。每个 Agent 有自己的文件夹、对话和工具；
-Manager 把活拆成任务，一步一步做，也可以几步同时做，中间的审查和返工你都看得见。Agent 用你已经在用的 CLI、用你自己的登录来跑，
-也可以用自带的 Pi 加上你的 API Key。东西都留在你的电脑上，手机也能接着用。
+Manager 把活拆成任务，一步一步做，也可以几步同时做，中间的审查和返工你都看得见。Agent 用你已经在用的 CLI（Claude Code、
+Codex、Pi 等）、用你自己的登录来跑。东西都留在你的电脑上，手机也能接着用。
 
-- 🤝 **用你已经付过钱的 Agent。** Claude Code、Codex、Antigravity、Grok、任何 ACP 命令，或者自带的 Pi。
+- 🤝 **用你已经付过钱的 Agent。** Claude Code、Codex、Pi、Antigravity、Grok、任何 ACP 命令。
 - 🧭 **看得见的任务。** Manager 写好流程，每一步都在自己的 git worktree 里做，最后提 PR。
 - 📱 **在哪都能用。** 手机扫码配对，你的电脑会有自己的地址 `https://<编号>.loop-now.app`。
 - 🧩 **能扩展。** 插件接进平台本身：事件、审批、账号、通知，打成一个有版本的包。
 
 ### 下载桌面版
 
-适用于 Apple 芯片的 Mac。一个 DMG 里装着服务端、控制台、Node 和 Pi，别的都不用装。
+适用于 Apple 芯片的 Mac。一个 DMG 里装着服务端和控制台；想用哪些 Agent CLI（Claude Code、Codex、Pi……），就像平时在终端里用
+那样自己装上。
 
 **[下载最新版 Loop Now for Mac →](https://github.com/AI-for-anyone/loop-now/releases/latest)**（`loop-now-desktop-<版本>-mac-arm64.dmg`）
 
@@ -76,7 +77,7 @@ LOOP_NOW_WORK_ROOT=/var/lib/loop-now ./loop-server
 # 然后打开 http://127.0.0.1:8780/
 ```
 
-发行包自带 Node 和 Pi，机器上只要有 Git。详细说明见 [安装和技术文档](#文档)。
+发行包自带 Node，机器上要有 Git 和你想用的 Agent CLI。详细说明见 [安装和技术文档](#文档)。
 
 <a id="能拿它做什么"></a>
 
@@ -129,9 +130,8 @@ LOOP_NOW_WORK_ROOT=/var/lib/loop-now ./loop-server
 
 | 跑在哪 | 怎么跑 |
 | --- | --- |
-| **Claude Code、Codex** | 用你电脑上装好的 CLI，用你自己的登录和订阅。Loop Now 不读、也不存你的登录信息。 |
+| **Claude Code、Codex、Pi** | 用你电脑上装好的 CLI，用你自己的登录、订阅和配置（Pi 的提供方和模型就是你的 Pi 里有的那些）。Loop Now 不读、也不存你的登录信息。 |
 | **Antigravity、Grok、任何 ACP 命令** | 通过 Agent Client Protocol，用这个 CLI 自己的登录。 |
-| **Pi**（自带） | Loop Now 自带的引擎，用你在项目里加的模型账号和 API Key。 |
 
 <p align="center"><img src="docs/readme/runtimes.png" width="100%" alt="输入框里的运行方选择，刚从 Claude Code 交接给 Codex"></p>
 
@@ -206,7 +206,7 @@ Manager Agent 把一个请求变成一个**任务**：由若干步骤组成的�
 ### 服务端发行包（macOS、Linux）
 
 每个版本都有 `loop-now-<版本>-<平台>.tar.gz`，平台有 `darwin-arm64`、`darwin-amd64`、`linux-amd64`、`linux-arm64`。
-包里有 `loop-server`（内置控制台）、`loopctl`、插件宿主、官方插件、Node 24.21 和 Pi 1.4.0。
+包里有 `loop-server`（内置控制台）、`loopctl`、插件宿主、官方插件和 Node 24.21。
 
 ```sh
 # 核对下载的文件（Linux：sha256sum -c --ignore-missing SHA256SUMS）
@@ -232,7 +232,7 @@ docker compose up --build -d      # 控制台在 http://localhost:5173
 
 ### 从源码运行
 
-需要 Go 1.27+、Node.js 24.21.0 / npm 11.19.0、Pi 1.4.0、Git。先构建服务端和配套的 `loopctl`，再起控制台：
+需要 Go 1.27+、Node.js 24.21.0 / npm 11.19.0、Git，以及你想用的 Agent CLI。先构建服务端和配套的 `loopctl`，再起控制台：
 
 ```sh
 git clone --depth 1 https://github.com/AI-for-anyone/loop-now.git && cd loop-now
@@ -244,7 +244,7 @@ LOOP_NOW_LOOPCTL_DIST_DIR="$PWD/.local-build/loopctl-dist" bin/loop-server
 cd web && ./bin/npm24 ci && ./bin/npm24 run dev
 ```
 
-工作根目录、Pi、模型和所有环境变量，见 [快速开始](https://ai-for-anyone.github.io/loop-now/zh/guide/getting-started)。
+工作根目录、Agent CLI 和所有环境变量，见 [快速开始](https://ai-for-anyone.github.io/loop-now/zh/guide/getting-started)。
 
 ### 整体结构
 
@@ -284,7 +284,7 @@ Loop Now 是用 Loop Now 开发的：大多数改动由它自己的 Agent 规划
 
 ### 许可证
 
-Loop Now 使用 [Apache-2.0](LICENSE) 许可证。自带的第三方组件（例如 Node.js 和 Pi）沿用它们各自的许可证。
+Loop Now 使用 [Apache-2.0](LICENSE) 许可证。自带的第三方组件（例如 Node.js）沿用它们各自的许可证。
 
 ## Star History
 

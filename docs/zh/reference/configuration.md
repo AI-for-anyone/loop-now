@@ -13,8 +13,8 @@
 | `LOOP_NOW_PLUGIN_HOST_ENTRY` | 插件宿主入口的绝对路径，由 Node 运行；不设置则插件的平台侧不运行 |
 | `LOOP_NOW_PLUGIN_OFFICIAL_DIR` | 随平台发布的官方插件目录（每个插件一个目录）；不设置则没有 `builtin` 安装来源 |
 | `LOOP_NOW_PLUGIN_MARKET_URL` | 官方插件市场 `loop-now-market.json` 的 `https` 地址；默认为官方市场索引，可指向其他地址 |
-| `LOOP_NOW_PI_MAX_PROCESSES` | `0` 表示不限；正数限制本地 Pi 进程数量 |
-| `LOOP_NOW_PI_IDLE_TIMEOUT` | Pi 进程空闲回收超时；`10m` |
+| `LOOP_NOW_PI_MAX_PROCESSES` | `0` 表示不限；正数限制 Agent 运行时进程的数量（所有 CLI，名字是历史沿用） |
+| `LOOP_NOW_PI_IDLE_TIMEOUT` | Agent 运行时进程（所有 CLI）空闲回收超时；`10m` |
 | `LOOP_NOW_CONSOLE_ORIGINS` | 允许跨源调用 API 的浏览器来源（Vite 开发服务器）；默认本地 5173 端口，`none` 表示一个都不允许。服务端自己提供的控制台是同源，不需要列出 |
 | `LOOP_NOW_TEXT_EDIT_MAX` | 控制台在 Agent 文件夹和上下文文件夹里能预览（包括图片）或在线编辑的最大文件；默认 `20MiB`。不能大于 `LOOP_NOW_MAX_FOLDER_UPLOAD`（默认 `1GiB`，写入这些文件夹的单个文件上限） |
 | `LOOP_NOW_LARK_USER_BUNDLE_DIR` | 可选的已验证飞书用户 CLI 包 |
@@ -38,7 +38,6 @@
 | 变量 | 用途 |
 | --- | --- |
 | `LOOP_NOW_NODE_BIN` | 用于运行插件宿主的 Node 二进制路径 |
-| `LOOP_NOW_PI_BIN` | Pi 编码 Agent 二进制路径 |
 | `LOOP_NOW_LOOPCTL_DIST_DIR` | 存放配套版本 `loopctl` 发行包的目录（发行包里默认取 `loop-server` 旁边的） |
 
 ## 发行包与桌面壳
@@ -50,10 +49,9 @@
 | `loop-server` | 内嵌控制台的服务端，在自己的端口上于 `/` 提供控制台 |
 | `loopctl-dist/` | 各平台的 `loopctl` |
 | `plugins/host/main.js`、`plugins/official/` | 插件宿主与官方插件 |
-| `runtime/node/` | Node 24.21.0（带 npm） |
-| `runtime/pi/` | 用这个 Node 安装的 Pi 编码 Agent 1.4.0 |
+| `runtime/node/` | Node 24.21.0（带 npm），给插件宿主用 |
 
-`LOOP_NOW_NODE_BIN`、`LOOP_NOW_PI_BIN`、`LOOP_NOW_LOOPCTL_DIST_DIR`、`LOOP_NOW_PLUGIN_HOST_ENTRY`、`LOOP_NOW_PLUGIN_OFFICIAL_DIR` 没有设置、而 `loop-server` 旁边有对应文件时就用它们，机器上不必另装 Node 和 Pi。配置的 Node 所在目录排在 Agent 的 `PATH` 最前。
+`LOOP_NOW_NODE_BIN`、`LOOP_NOW_LOOPCTL_DIST_DIR`、`LOOP_NOW_PLUGIN_HOST_ENTRY`、`LOOP_NOW_PLUGIN_OFFICIAL_DIR` 没有设置、而 `loop-server` 旁边有对应文件时就用它们，机器上不必另装 Node。发行包不带任何 Agent CLI：Claude Code、Codex、Pi、Antigravity、Grok 由使用者自己安装，服务端到登录 shell 的 `PATH` 上找；Agent 也用这个 `PATH` 跑，和使用者的终端一样（随包的 Node 不放进去）。
 
 | 变量 | 用途 |
 | --- | --- |
