@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"loop-now/internal/server/apitypes"
 )
@@ -147,6 +148,59 @@ func TestFolderRawFile(t *testing.T) {
 		t.Fatalf("media Range 8-11: %d %q %v", code, part, h)
 	}
 	checkMediaHeaders(t, "media range 8-11", h)
+
+	// A browser that opened a video under an older version cached it with the sandbox and a Last-Modified date. A 304,
+	// or a 206 to its If-Range, would keep those cached headers, so the video would stay sandboxed and never play.
+	// Video and audio are validated by ETag only: a date never matches, and the browser gets the whole file again with
+	// the current headers.
+	clip, err := os.Stat(filepath.Join(loc.Path, "media", "clip.mp4"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cachedDate := clip.ModTime().UTC().Format(http.TimeFormat)
+	code, part, h = e.do("GET", base+"/raw/media%2Fclip.mp4", nil, "If-Modified-Since", cachedDate)
+	if code != 200 || len(part) != 23 || h.Get("Content-Type") != "video/mp4" {
+		t.Fatalf("old cache entry, If-Modified-Since: want the whole file again, got %d %q %v", code, part, h)
+	}
+	checkMediaHeaders(t, "media If-Modified-Since", h)
+	code, part, h = e.do("GET", base+"/raw/media%2Fclip.mp4", nil, "Range", "bytes=2-2", "If-Range", cachedDate)
+	if code != 200 || len(part) != 23 || h.Get("Content-Range") != "" {
+		t.Fatalf("old cache entry, Range with a date If-Range: want the whole file again, got %d %q %v", code, part, h)
+	}
+	checkMediaHeaders(t, "media date If-Range", h)
+	etag := h.Get("ETag")
+	if !strings.HasPrefix(etag, `"`) || h.Get("Last-Modified") != "" {
+		t.Fatalf("media is validated by a strong ETag, without Last-Modified: %v", h)
+	}
+	code, _, h = e.do("GET", base+"/raw/media%2Fclip.mp4", nil, "If-None-Match", etag)
+	if code != 304 || h.Get("ETag") != etag {
+		t.Fatalf("If-None-Match with the current ETag: %d %v", code, h)
+	}
+	checkMediaHeaders(t, "media 304", h)
+	code, part, h = e.do("GET", base+"/raw/media%2Fclip.mp4", nil, "Range", "bytes=8-11", "If-Range", etag)
+	if code != 206 || string(part) != "mp42" {
+		t.Fatalf("Range with the current ETag as If-Range: %d %q %v", code, part, h)
+	}
+	checkMediaHeaders(t, "media ETag If-Range", h)
+	write("media/clip.mp4", "\x00\x00\x00\x18ftypmp42changed-bytes!")
+	if err := os.Chtimes(filepath.Join(loc.Path, "media", "clip.mp4"), clip.ModTime(), clip.ModTime().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if code, part, h = e.do("GET", base+"/raw/media%2Fclip.mp4", nil, "If-None-Match", etag); code != 200 || len(part) != 26 || h.Get("ETag") == etag {
+		t.Fatalf("a changed file gets a new ETag: %d %q %v", code, part, h)
+	}
+	write("media/clip.mp4", "\x00\x00\x00\x18ftypmp42video-bytes")
+	// Other files keep Last-Modified dates; they were sandboxed before and still are, so a cached copy stays right.
+	style, err := os.Stat(filepath.Join(loc.Path, "site", "style.css"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, _, h = e.do("GET", base+"/raw/site%2Fstyle.css", nil, "If-Modified-Since", style.ModTime().UTC().Format(http.TimeFormat))
+	if code != 304 {
+		t.Fatalf("a page keeps date validation: %d %v", code, h)
+	}
+	checkRawHeaders(t, "page 304", h)
+
 	// Errors stay sandboxed whatever the extension: only a video or audio file actually served drops the sandbox.
 	code, _, h = e.do("GET", base+"/raw/media%2Fmissing.mp4", nil)
 	if code != 404 {

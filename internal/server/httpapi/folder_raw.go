@@ -1,10 +1,12 @@
 package httpapi
 
 import (
+	"fmt"
 	"mime"
 	"net/http"
 	"path"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"loop-now/internal/server/apperr"
@@ -119,11 +121,18 @@ func (s *Server) rawFolderFile(of folderOf) http.HandlerFunc {
 		n, _ := file.ReadAt(head, 0)
 		contentType := rawContentType(name, head[:n])
 		w.Header().Set("Content-Type", contentType)
-		if playsInPlayer(contentType) {
-			w.Header().Del("Content-Security-Policy")
-		}
 		// The file may change while its tab is open; reloading shows the current content.
 		w.Header().Set("Cache-Control", "no-cache")
-		http.ServeContent(w, r, "", info.ModTime(), file)
+		modTime := info.ModTime()
+		if playsInPlayer(contentType) {
+			w.Header().Del("Content-Security-Policy")
+			// Earlier versions served video and audio sandboxed, with a Last-Modified date, and a browser keeps the
+			// cached headers when a revalidation answers 304 (or 206 to its If-Range), sandbox included. So these are
+			// validated by ETag only: without a date, ServeContent ignores If-Modified-Since and answers a date
+			// If-Range with the whole file, and such a cached copy is replaced.
+			w.Header().Set("ETag", fmt.Sprintf(`"%x-%x"`, modTime.UnixNano(), info.Size()))
+			modTime = time.Time{}
+		}
+		http.ServeContent(w, r, "", modTime, file)
 	}
 }
