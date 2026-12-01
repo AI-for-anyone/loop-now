@@ -237,6 +237,44 @@ describe('conversation area scrolling', () => {
   })
 })
 
+// A long message of the person is folded (see chat-bubble.test.tsx); jsdom has no layout, so every message's text and content
+// are given the height of 300 lines here.
+describe('a long message of the person', () => {
+  const longText = Array.from({ length: 300 }, (_, i) => `#${i + 1} Pulling fs layer`).join('\n')
+  const pageOf = (messages: Schemas['Message'][]): MessagePages => ({ pages: [makeMessagePage(messages, { hasMore: true })], pageParams: [null] })
+  const turnOf = (text: string, startedAt: string) => {
+    const run = makeRun({ startedAt })
+    return [makeMessage({ text, run }), makeMessage({ role: 'assistant', text: `Answer to ${text.slice(0, 10)}`, run })]
+  }
+  beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute('data-fold-text') || this.hasAttribute('data-fold-content') ? 300 * 27.2 : 0
+    })
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  it('opening it at the bottom keeps the place instead of following the grown content to the bottom', () => {
+    clampScrollTop()
+    render(<List {...props} pages={pageOf(turnOf(longText, '2026-10-12T08:00:00Z'))} onLoadOlder={() => {}} />)
+    const log = screen.getByRole('log')
+    expect(log.scrollTop).toBe(500)
+    metrics.scrollHeight = 9000
+    fireEvent.click(screen.getByRole('button', { name: 'Show more (300 lines)' }))
+    act(() => FakeResizeObserver.resize(log.firstElementChild!))
+    expect(log.scrollTop).toBe(500)
+    expect(screen.getByRole('button', { name: 'Back to latest' })).toBeInTheDocument()
+  })
+
+  it('stays open when new turns arrive, and the new long message is folded', () => {
+    const first = turnOf(longText, '2026-10-12T08:00:00Z')
+    const { rerender } = render(<List {...props} pages={pageOf(first)} onLoadOlder={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Show more (300 lines)' }))
+    rerender(<List {...props} pages={pageOf([...first, ...turnOf(`${longText}\nagain`, '2026-10-12T08:00:05Z')])} onLoadOlder={() => {}} />)
+    expect(screen.getByRole('button', { name: 'Show less' })).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('button', { name: 'Show more (300 lines)' })).toHaveAttribute('aria-expanded', 'false')
+  })
+})
+
 describe('how replies show', () => {
   it('while replying shows the output cursor and static status text; after it ends the cursor is gone', () => {
     const run = makeRun({ status: 'running', endedAt: null })
@@ -368,10 +406,10 @@ describe('how replies show', () => {
     // none before an interrupting message whose previous turn ended normally.
     const dividers = screen.getAllByRole('separator', { name: 'Interrupted; handling this first' })
     expect(dividers).toHaveLength(1)
-    const bubble = screen.getByText('Run lint first')
+    const bubble = screen.getByText('Run lint first').closest('[data-user-bubble]')!
     expect(dividers[0].compareDocumentPosition(bubble) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(bubble).toHaveClass('bg-tint-pink-2')
-    expect(screen.getByText('Run the tests')).toHaveClass('bg-surface-hover')
+    expect(screen.getByText('Run the tests').closest('[data-user-bubble]')).toHaveClass('bg-surface-hover')
   })
 
   // A runtime may never report a tool's end (Antigravity moves a long command to the background and its end arrives after the turn). The

@@ -27,6 +27,11 @@ export const chat = {
   agent: 'Agent',
   queuedTag: 'Queued',
   interruptTag: 'Interrupt',
+  // A long message of the person, folded to its first lines; lines is the text's rendered lines (null when images make it long).
+  longMessage: {
+    more: (lines: number | null) => (lines === null ? 'Show more' : `Show more (${lines} ${plural('en-US', lines, { one: 'line', other: 'lines' })})`),
+    less: 'Show less',
+  },
   status: {
     waiting_slot: 'Waiting for a run slot',
     preparing: 'Preparing the environment',

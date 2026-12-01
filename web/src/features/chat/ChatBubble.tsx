@@ -1,31 +1,68 @@
 import type { ReactNode } from 'react'
-import { AlarmClockIcon, MailIcon } from 'lucide-react'
+import { AlarmClockIcon, ChevronDownIcon, ChevronUpIcon, MailIcon } from 'lucide-react'
 import { AgentAvatar } from '@/components/AgentAvatar'
 import { t } from '@/i18n'
 import { cn } from '@/lib/utils'
+import { useLongMessageFold } from './long-message-fold'
 
 // Presentation only: task adapters never invent a normal Message/Run or query
 // the normal Agent's runtime to share these visual components.
 // A message sent as an interrupt: tinted fill with an accent border, and a small "Interrupt" tag on the name line.
 // wakeSleepId: this message woke a sleep early; the name line is marked "Woke early".
-export function UserChatBubble({ text, time, interrupted = false, wakeSleepId, images }: { images?: ReactNode; text: string; time: string; interrupted?: boolean; wakeSleepId?: string | null; wide?: boolean }) {
+// A long message is folded to its first lines (long-message-fold.ts); foldKey (the message id) keeps it open once the person opened it.
+export function UserChatBubble({ text, time, interrupted = false, wakeSleepId, images, foldKey }: { images?: ReactNode; text: string; time: string; interrupted?: boolean; wakeSleepId?: string | null; wide?: boolean; foldKey?: string }) {
+  const { fold, open, toggle, onRegionScroll, regionId, rootRef, textRef, contentRef } = useLongMessageFold(foldKey)
+  const folded = fold !== null && !open
+  const label = open ? t.chat.longMessage.less : t.chat.longMessage.more(fold?.lines ?? null)
   return (
-    <div className="flex flex-col items-end gap-1">
+    <div ref={rootRef} className="flex flex-col items-end gap-1">
       <span className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-ink-500">
         <span>{t.chat.you}</span> {t.chat.metaSeparator} {time}
         {interrupted && <span className="text-[12px] font-semibold text-pink-text">{t.chat.interruptTag}</span>}
         {wakeSleepId && <EarlyWake sleepId={wakeSleepId} />}
       </span>
       <div
+        data-user-bubble
         className={cn(
           'max-w-[82%] rounded-2xl px-4 py-2.5 text-[16px] leading-[1.7] font-normal whitespace-pre-wrap [overflow-wrap:anywhere]',
           interrupted
-            ? 'border border-pink-text/40 bg-tint-pink-2'
-            : 'border border-hairline bg-surface-hover',
+            ? 'border border-pink-text/40 bg-tint-pink-2 [--fold-bg:var(--tint-pink-2)]'
+            : 'border border-hairline bg-surface-hover [--fold-bg:var(--surface-hover)]',
         )}
       >
-        {text}
-        {images}
+        <div className="relative">
+          {/* The whole text stays in the page while folded: selecting and copying it, the browser's find and screen readers get all of it. */}
+          <div
+            id={regionId}
+            data-fold-region
+            onScroll={onRegionScroll}
+            className={cn(folded && 'overflow-hidden')}
+            style={folded ? { maxHeight: fold.height } : undefined}
+          >
+            <div ref={contentRef} data-fold-content>
+              <div ref={textRef} data-fold-text>
+                {text}
+              </div>
+              {images}
+            </div>
+          </div>
+          {folded && <div data-fold-fade aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-linear-to-b from-transparent to-(--fold-bg)" />}
+        </div>
+        {fold && (
+          // The words are drawn from data-label, not written into the button: they are not part of the message, so copying the bubble
+          // and the task chat's watch on message text (NodeRecordPanel) see only the message. aria-label names the button.
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls={regionId}
+            aria-label={label}
+            data-label={label}
+            onClick={toggle}
+            className="mt-1 -ml-1 inline-flex cursor-pointer items-center gap-1 rounded-md px-1 text-[13px] leading-6 font-semibold whitespace-nowrap text-ink-500 outline-none after:content-[attr(data-label)] hover:text-ink focus-visible:shadow-focus"
+          >
+            {open ? <ChevronUpIcon aria-hidden="true" className="size-3.5" strokeWidth={2.4} /> : <ChevronDownIcon aria-hidden="true" className="size-3.5" strokeWidth={2.4} />}
+          </button>
+        )}
       </div>
     </div>
   )

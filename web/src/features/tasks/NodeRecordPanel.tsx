@@ -41,6 +41,7 @@ import { TaskBadge } from './TaskBadge'
 import { TaskInboxMessageBubble } from './TaskInboxMessageBubble'
 import { TaskLarkSwitchController } from './TaskLarkSwitchController'
 import { TaskMessageBubble } from './TaskMessageBubble'
+import { FoldToggleContext } from '@/features/chat/long-message-fold'
 import { currentNodesOf, isCurrentNode, stepNumber } from './workflow-steps'
 
 const inboxCopy = t.taskInbox
@@ -485,20 +486,23 @@ export function NodeRecordPanel({
             className="relative h-full min-w-0 overflow-y-auto overscroll-contain px-4 pt-3 pb-3 outline-none focus-visible:shadow-focus sm:px-6"
             data-conversation-scroll
           >
-            <div data-node-messages className="mx-auto w-full max-w-[960px]">
-              {records.map((record) => (
-                <MessageSegment
-                  key={record.id}
-                  detail={detail}
-                  node={record}
-                  maxImageBytes={context.data?.limits.textEdit.maxBytes ?? DEFAULT_IMAGE_PREVIEW_MAX_BYTES}
-                  requests={record.id === node.id ? permissionRequests : []}
-                  suppressInboxError={current && record.id === node.id}
-                  onMaterials={() => showMaterials(record.id)}
-                  onReply={current && record.id === node.id ? (message) => setReplying({ nodeRunId: node.id, messageId: message.id }) : undefined}
-                />
-              ))}
-            </div>
+            {/* Opening or closing a long message changes the content under the reader: read again where they are, as on scroll. */}
+            <FoldToggleContext value={capture}>
+              <div data-node-messages className="mx-auto w-full max-w-[960px]">
+                {records.map((record) => (
+                  <MessageSegment
+                    key={record.id}
+                    detail={detail}
+                    node={record}
+                    maxImageBytes={context.data?.limits.textEdit.maxBytes ?? DEFAULT_IMAGE_PREVIEW_MAX_BYTES}
+                    requests={record.id === node.id ? permissionRequests : []}
+                    suppressInboxError={current && record.id === node.id}
+                    onMaterials={() => showMaterials(record.id)}
+                    onReply={current && record.id === node.id ? (message) => setReplying({ nodeRunId: node.id, messageId: message.id }) : undefined}
+                  />
+                ))}
+              </div>
+            </FoldToggleContext>
           </div>
           <ScrollRuler targetRef={conversation} label={t.tasks.conversation} />
         </div>
