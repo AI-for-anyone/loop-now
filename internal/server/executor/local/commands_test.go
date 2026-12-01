@@ -2,8 +2,13 @@ package local
 
 import (
 	"context"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 
 	"loop-now/internal/server/agentconfig"
 	"loop-now/internal/server/executor"
@@ -26,7 +31,7 @@ func TestPiCommandsCachedAndHandled(t *testing.T) {
 	if res, _ := h.exec(id, "hi"); res.Outcome != executor.OutcomeCompleted || res.CommandHandled {
 		t.Fatalf("plain message: %+v", res)
 	}
-	var cached *executor.PiCommands
+	var cached *executor.RuntimeCommands
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		if c, err := h.e.Commands(id); err == nil && c != nil {
 			cached = c
@@ -36,7 +41,7 @@ func TestPiCommandsCachedAndHandled(t *testing.T) {
 	if cached == nil || cached.CapturedAt.IsZero() {
 		t.Fatalf("command list: %+v", cached)
 	}
-	byName := map[string]executor.PiCommand{}
+	byName := map[string]executor.RuntimeCommand{}
 	for _, c := range cached.Commands {
 		byName[c.Name] = c
 		if c.Source == "extension" {
@@ -46,8 +51,8 @@ func TestPiCommandsCachedAndHandled(t *testing.T) {
 	if _, ok := byName["skill:loopctl"]; !ok {
 		t.Fatalf("the platform's own skill should be listed too: %+v", cached.Commands)
 	}
-	if skill := byName["skill:review"]; skill.Name != "skill:review" || skill.Source != "skill" {
-		t.Fatalf("skill command: %+v", skill)
+	if skill := byName["skill:review"]; skill.Name != "skill:review" || skill.Source != "skill" || !skill.Skill || skill.Origin != originLoopNow || cached.Runtime != "pi" {
+		t.Fatalf("skill command: %+v (%s)", skill, cached.Runtime)
 	}
 	if res, _ := h.exec(id, "!handled"); res.Outcome != executor.OutcomeCompleted || !res.CommandHandled || res.Text != "" {
 		t.Fatalf("a command Pi handles itself: %+v", res)
@@ -74,5 +79,98 @@ func TestPiCommandsSavedBeforeStopReturns(t *testing.T) {
 	}
 	if c, err := h.e.Commands(id); err != nil || c == nil {
 		t.Fatalf("the list Pi gave as it stopped is saved before Shutdown returns: %+v %v", c, err)
+	}
+}
+
+// waitCommands waits for the list the Agent's CLI reports after it starts.
+func waitCommands(t *testing.T, e *Executor, id uuid.UUID, ready func(*executor.RuntimeCommands) bool) *executor.RuntimeCommands {
+	t.Helper()
+	var last *executor.RuntimeCommands
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		c, err := e.Commands(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if last = c; c != nil && (ready == nil || ready(c)) {
+			return c
+		}
+	}
+	t.Fatalf("command list: %+v", last)
+	return nil
+}
+
+// A list saved before the runtime was recorded is Pi's: its Skill commands are Skills.
+func TestCommandsOldPiFile(t *testing.T) {
+	h := newHarness(t, nil, "")
+	id := h.agent(nil)
+	if err := os.MkdirAll(h.e.dirs(id).root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	old := `{"capturedAt":"2026-11-01T00:00:00Z","commands":[{"name":"skill:review","description":null,"source":"skill","path":"/x"},{"name":"tidy","description":"Tidy","source":"extension","path":"/y"}]}`
+	if err := os.WriteFile(filepath.Join(h.e.dirs(id).root, commandsFile), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := h.e.Commands(id)
+	if err != nil || c == nil || c.Runtime != "pi" || len(c.Commands) != 2 || !c.Commands[0].Skill || c.Commands[1].Skill {
+		t.Fatalf("old Pi list: %+v %v", c, err)
+	}
+}
+
+// A reported list keeps what a menu can show: names without spaces, the first of each invocation, descriptions and
+// hints cut to their limits.
+func TestCleanCommands(t *testing.T) {
+	long := strings.Repeat("é", maxCommandDescription+5)
+	empty := "  "
+	got := cleanCommands([]executor.RuntimeCommand{
+		{Name: "a", Description: &long, Hint: " <x> "},
+		{Name: "a"},
+		{Name: "a", Dollar: true},
+		{Name: "has space"},
+		{Name: ""},
+		{Name: "b", Description: &empty},
+	})
+	if len(got) != 3 || got[0].Name != "a" || got[1].Invocation() != "$a" || got[2].Name != "b" || got[2].Description != nil {
+		t.Fatalf("cleaned: %+v", got)
+	}
+	if n := len([]rune(*got[0].Description)); n != maxCommandDescription || got[0].Hint != "<x>" {
+		t.Fatalf("limits: %d %q", n, got[0].Hint)
+	}
+}
+
+// Claude Code's list comes from initialize (descriptions, argument hints) and the first init (which are Skills, which
+// only work in its own screen): the platform's plugin Skills are Loop Now's, a project command says so, and the commands
+// left out of the menu are not listed. A command sent as such reaches Claude Code exactly as typed.
+func TestClaudeCommandsListed(t *testing.T) {
+	h := newClaudeHarness(t, nil)
+	id := h.claudeAgent(nil)
+	if res, _ := h.exec(id, "hi"); res.Outcome != executor.OutcomeCompleted {
+		t.Fatalf("reply: %+v", res)
+	}
+	c := waitCommands(t, h.e, id, nil)
+	if c.Runtime != "claude-code" {
+		t.Fatalf("runtime: %s", c.Runtime)
+	}
+	byName := map[string]executor.RuntimeCommand{}
+	for _, cmd := range c.Commands {
+		byName[cmd.Name] = cmd
+	}
+	for _, hidden := range []string{"clear", "model", "color"} {
+		if _, ok := byName[hidden]; ok {
+			t.Errorf("%s should be left out: %+v", hidden, c.Commands)
+		}
+	}
+	if cmd := byName["compact"]; cmd.Origin != originBuiltin || cmd.Hint != "<optional custom summarization instructions>" || cmd.Skill {
+		t.Fatalf("compact: %+v", cmd)
+	}
+	if cmd := byName["probe-cmd"]; cmd.Origin != originProject || cmd.Hint != "<file>" || cmd.Description == nil || *cmd.Description != "Probe project command" || cmd.Skill {
+		t.Fatalf("project command: %+v", cmd)
+	}
+	if cmd := byName["loop-now:loopctl"]; !cmd.Skill || cmd.Origin != originLoopNow || cmd.Description == nil || *cmd.Description != "A skill" || cmd.Dollar {
+		t.Fatalf("the platform's Skill: %+v", cmd)
+	}
+	cmd := byName["probe-cmd"]
+	res, err := h.e.Execute(context.Background(), executor.Request{AgentID: id, RunID: uuid.Must(uuid.NewV7()), Message: "/probe-cmd a.go", Command: &cmd}, newSink())
+	if err != nil || res.Outcome != executor.OutcomeCompleted || res.Text != "echo: /probe-cmd a.go" {
+		t.Fatalf("command: %+v %v", res, err)
 	}
 }

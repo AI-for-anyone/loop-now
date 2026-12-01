@@ -30,6 +30,10 @@ func TestCapabilitiesMatchDrivers(t *testing.T) {
 		if ends := isACP && (acp.f.killOnStop || acp.f.background != nil); rt.Capabilities.StopEndsBackgroundTasks != ends {
 			t.Errorf("%s: stopEndsBackgroundTasks is %v, but a stop ends them: %v", rt.ID, rt.Capabilities.StopEndsBackgroundTasks, ends)
 		}
+		// An ACP agent compacts with the /compact it advertises, so only when it does.
+		if rt.Capabilities.CompactIfListed != isACP {
+			t.Errorf("%s: compactIfListed is %v, but it is an ACP agent: %v", rt.ID, rt.Capabilities.CompactIfListed, isACP)
+		}
 		if (rt.TextGeneration != nil) != writes {
 			t.Errorf("%s: writes texts in the registry %v, the driver implements it: %v", rt.ID, rt.TextGeneration != nil, writes)
 		}

@@ -49,7 +49,13 @@
 //	fake:noack        the same, but ignore session/cancel
 //	fake:refusal      stop with refusal
 //	fake:exit         stream a little text, then exit with code 3
+//	fake:commands <names>
+//	                  advertise these commands instead (available_commands_update), then reply listed
 //	anything else     reply echo: <text>
+//
+// Commands: an opened or loaded session advertises its commands right after the answer (available_commands_update), as
+// both CLIs do: agy compact, goal, plan and the Skill $helper; Grok compact, always-approve (input on|off) and context,
+// which it also lists in initialize's _meta.availableCommands. FAKEACP_NO_COMMANDS=1 advertises none.
 //
 // A prompt that ends normally (end_turn) reports its token usage as the CLI it plays does: agy in the result's usage,
 // Grok in the result's _meta.usage and in a _x.ai/session_notification turn_completed before it. Grok announces each
@@ -481,7 +487,7 @@ func (s *server) request(id json.RawMessage, method string, p map[string]any) {
 	case "initialize":
 		res := map[string]any{"protocolVersion": 1, "agentCapabilities": map[string]any{"loadSession": true, "promptCapabilities": map[string]any{"image": true}}}
 		if flavor() != "agy" {
-			res["_meta"] = map[string]any{"agentVersion": "1.0.88", "modelState": models()}
+			res["_meta"] = map[string]any{"agentVersion": "1.0.88", "modelState": models(), "availableCommands": fakeCommands()}
 		}
 		s.result(id, res)
 	case "session/new":
@@ -491,6 +497,7 @@ func (s *server) request(id json.RawMessage, method string, p map[string]any) {
 		s.mu.Unlock()
 		nativeRecord(ss)
 		s.result(id, map[string]any{"sessionId": ss.ID, "models": models(), "modes": sessionModes()})
+		s.advertise(ss.ID, fakeCommands())
 	case "session/load":
 		sid := str("sessionId")
 		b, err := os.ReadFile(sessionPath(sid))
@@ -514,6 +521,7 @@ func (s *server) request(id json.RawMessage, method string, p map[string]any) {
 			return
 		}
 		s.result(id, map[string]any{"models": models()})
+		s.advertise(sid, fakeCommands())
 	case "session/set_mode":
 		s.mu.Lock()
 		if ss := s.sessions[str("sessionId")]; ss != nil {
@@ -720,6 +728,13 @@ func (s *server) prompt(id json.RawMessage, ss *session, p map[string]any, cance
 	case "fake:refusal":
 		stop("refusal")
 		return
+	case "fake:commands":
+		var list []any
+		for _, name := range strings.Fields(arg) {
+			list = append(list, map[string]any{"name": name, "description": "The " + name + " command"})
+		}
+		s.advertise(ss.ID, list)
+		reply("listed")
 	case "fake:exit":
 		reply("partial")
 		time.Sleep(50 * time.Millisecond)
@@ -797,4 +812,32 @@ func sessionModes() any {
 		modes = append(modes, map[string]any{"id": id, "name": id})
 	}
 	return map[string]any{"currentModeId": "default", "availableModes": modes}
+}
+
+// fakeCommands are the commands the flavor advertises (none with FAKEACP_NO_COMMANDS=1).
+func fakeCommands() []any {
+	if os.Getenv("FAKEACP_NO_COMMANDS") == "1" {
+		return []any{}
+	}
+	if flavor() == "agy" {
+		return []any{
+			map[string]any{"name": "goal", "description": "Run until the specified goal is completely finished."},
+			map[string]any{"name": "compact", "description": "Compact the conversation now."},
+			map[string]any{"name": "plan", "description": "Plan carefully before executing a task."},
+			map[string]any{"name": "$helper", "description": "A helper skill."},
+		}
+	}
+	return []any{
+		map[string]any{"name": "compact", "description": "Compress conversation history to save context window", "input": nil},
+		map[string]any{"name": "always-approve", "description": "Toggle always-approve mode", "input": map[string]any{"hint": "on|off"}},
+		map[string]any{"name": "context", "description": "Show context window usage and session stats", "input": nil},
+	}
+}
+
+// advertise sends the session's commands (available_commands_update).
+func (s *server) advertise(sessionID string, commands []any) {
+	if commands == nil {
+		commands = []any{}
+	}
+	s.update(sessionID, map[string]any{"sessionUpdate": "available_commands_update", "availableCommands": commands})
 }

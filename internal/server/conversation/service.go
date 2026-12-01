@@ -521,8 +521,8 @@ func beforeInterrupt(runID uuid.UUID) {
 }
 
 // execute calls the executor to process one run, periodically checking the database for the interrupt flag (in case the
-// interrupt notification is lost). execute returns the result of the run and the command name handed to Pi (from a
-// /pi:<name> message on the conversation page; empty when it is not a command).
+// interrupt notification is lost). execute returns the result of the run and the name of the CLI command the message
+// ran (see cliCommand; empty when it is not a command).
 func (s *Service) execute(ctx context.Context, agentID uuid.UUID, run store.Run, owner string) (executor.Result, string) {
 	attrs := []any{"runId", run.ID, "agentId", agentID, "whenBusy", run.WhenBusy}
 	if run.StartedAt != nil {
@@ -575,11 +575,15 @@ func (s *Service) execute(ctx context.Context, agentID uuid.UUID, run store.Run,
 	if run.WakeSleepID != nil && run.Origin != "sleep_wake" {
 		prompt = "Platform notice: your sleep was ended by new work (sleepId=" + run.WakeSleepID.String() + ").\n" + prompt
 	}
-	// Pi command from the conversation page: /pi:<name> is rewritten verbatim to /<name> and sent to Pi, without the
-	// run ID and platform notices (Pi only recognizes commands whose first character is /).
-	command, piMessage := "", ""
+	// A command or Skill of the Agent's CLI typed on the conversation page goes to the CLI as written, first thing,
+	// without the run ID and platform notices (a CLI only runs a command whose first character is its own); Pi's
+	// /pi:<name> becomes /<name>.
+	var cliCmd *executor.RuntimeCommand
+	command, cliMessage := "", ""
 	if run.Origin == "console" {
-		command, piMessage = PiCommand(msg.Text)
+		if cliCmd, cliMessage = s.cliCommand(ctx, agentID, msg.Text); cliCmd != nil {
+			command = cliCmd.Name
+		}
 	}
 	images, imageErr := s.st.ImageContents(ctx, msg.Images)
 	if imageErr != nil {
@@ -594,10 +598,10 @@ func (s *Service) execute(ctx context.Context, agentID uuid.UUID, run store.Run,
 		message = executor.RunIDLine(run.ID) + prompt
 	}
 	if command != "" {
-		message = piMessage
+		message = cliMessage
 	}
 	// After a change of runtime, or when the runtime's own session was lost, the runtime gets the saved conversation
-	// with this message, in a block between the run ID line and the message. A Pi command or a manual compaction goes
+	// with this message, in a block between the run ID line and the message. A CLI command or a manual compaction goes
 	// to the runtime as it is, without it; the handoff then waits for the next message.
 	send := func() (executor.Result, error) {
 		message := message
@@ -610,7 +614,7 @@ func (s *Service) execute(ctx context.Context, agentID uuid.UUID, run store.Run,
 			}
 		}
 		return s.ex.Execute(ctx, executor.Request{Images: images, AgentID: agentID, RunID: run.ID, Message: message,
-			Origin: run.Origin, MessageID: trigger}, sink)
+			Origin: run.Origin, MessageID: trigger, Command: cliCmd}, sink)
 	}
 	res, err := send()
 	// A session the runtime can no longer continue does not stop the conversation: the store has turned it into a new
@@ -1255,11 +1259,12 @@ func (s *Service) ResetSession(ctx context.Context, agentID uuid.UUID) (apitypes
 	return s.sessionChanged(ctx, agentID, sess), nil // Inbox messages received while the session was lost got no reminder; add it after reopening
 }
 
-// PiCommand recognizes a Pi command from the conversation page: when the text starts with /pi:<name> (name non-empty,
-// without whitespace) it returns the command name and /<name><rest of the original text> to send to Pi; otherwise both
-// are empty. Only the leading prefix is rewritten; arguments are kept as they are.
-func PiCommand(text string) (name, message string) {
-	rest, ok := strings.CutPrefix(text, "/pi:")
+// PrefixedCommand recognizes a command typed with a runtime's command prefix (Pi's /pi:<name>): when the text starts
+// with /<prefix>:<name> (name non-empty, without whitespace) it returns the command name and /<name><rest of the
+// original text> to send; otherwise both are empty. Only the leading prefix is rewritten; arguments are kept as they
+// are.
+func PrefixedCommand(text, prefix string) (name, message string) {
+	rest, ok := strings.CutPrefix(text, "/"+prefix+":")
 	if !ok {
 		return "", ""
 	}

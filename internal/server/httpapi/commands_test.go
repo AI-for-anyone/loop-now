@@ -21,10 +21,11 @@ type commandList struct {
 	CapturedAt *time.Time `json:"capturedAt"`
 	Commands   []struct {
 		Name              string          `json:"name"`
-		Source            string          `json:"source"`
-		PiSource          string          `json:"piSource"`
+		Group             string          `json:"group"`
+		Invocation        string          `json:"invocation"`
+		ArgumentHint      *string         `json:"argumentHint"`
+		Origin            *string         `json:"origin"`
 		Description       json.RawMessage `json:"description"`
-		Usage             *string         `json:"usage"`
 		Available         bool            `json:"available"`
 		UnavailableReason *string         `json:"unavailableReason"`
 	} `json:"commands"`
@@ -34,7 +35,7 @@ type commandList struct {
 func platformAvailability(l commandList) []string {
 	var out []string
 	for _, c := range l.Commands {
-		if c.Source != "platform" {
+		if c.Group != "platform" {
 			continue
 		}
 		if c.Available {
@@ -46,7 +47,7 @@ func platformAvailability(l commandList) []string {
 	return out
 }
 
-// The platform's built-in commands come first, marked as usable right now or not by runtime and session state.
+// Loop Now's own commands come first, marked as usable right now or not by runtime and session state.
 func TestListAgentCommandsPlatform(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
@@ -59,11 +60,14 @@ func TestListAgentCommandsPlatform(t *testing.T) {
 	if got := strings.Join(platformAvailability(l), " "); got != "session new compact:session_none reload copy export:session_none resume" {
 		t.Fatalf("no session yet: %s", got)
 	}
-	if c := l.Commands[2]; c.Usage == nil || *c.Usage != "/compact [instructions]" || c.PiSource != "" {
+	if c := l.Commands[2]; c.ArgumentHint == nil || *c.ArgumentHint != "[instructions]" || c.Invocation != "/compact" || c.Origin == nil || *c.Origin != "loop_now" {
 		t.Fatalf("platform command fields: %+v", c)
 	}
+	if c := l.Commands[0]; c.ArgumentHint != nil {
+		t.Fatalf("/session takes nothing: %+v", c)
+	}
 	// Every platform command has both a Chinese and an English description, and the placeholder words in brackets in
-	// the usage appear in both descriptions.
+	// the argument hint appear in both descriptions.
 	for _, c := range l.Commands {
 		var desc struct {
 			Zh string `json:"zh-CN"`
@@ -72,16 +76,19 @@ func TestListAgentCommandsPlatform(t *testing.T) {
 		if err := json.Unmarshal(c.Description, &desc); err != nil || desc.Zh == "" || desc.En == "" {
 			t.Fatalf("%s should have Chinese and English descriptions: %s %v", c.Name, c.Description, err)
 		}
-		for _, m := range regexp.MustCompile(`\[([^\]]+)\]`).FindAllStringSubmatch(*c.Usage, -1) {
+		if c.ArgumentHint == nil {
+			continue
+		}
+		for _, m := range regexp.MustCompile(`\[([^\]]+)\]`).FindAllStringSubmatch(*c.ArgumentHint, -1) {
 			for _, word := range strings.Split(m[1], "|") {
 				if !strings.Contains(desc.Zh, word) || !strings.Contains(desc.En, word) {
-					t.Fatalf("the descriptions of %s do not mention %s from the usage: %+v", c.Name, word, desc)
+					t.Fatalf("the descriptions of %s do not mention %s from the hint: %+v", c.Name, word, desc)
 				}
 			}
 		}
 	}
-	if c := l.Commands[6]; *c.Usage != "/resume [session-id]" {
-		t.Fatalf("usage of /resume: %s", *c.Usage)
+	if c := l.Commands[6]; *c.ArgumentHint != "[session-id]" {
+		t.Fatalf("hint of /resume: %s", *c.ArgumentHint)
 	}
 	if err := e.st.RecordSessionFile(ctx, agent.ID, "/managed/s.jsonl"); err != nil {
 		t.Fatal(err)
@@ -99,62 +106,90 @@ func TestListAgentCommandsPlatform(t *testing.T) {
 	reg := modelcatalog.NewRegistry(e.api.Models.Snapshot())
 	e.api.Models, e.api.Config.Models = reg, reg
 	e.expect(200, "PATCH", path, map[string]any{"model": map[string]string{"provider": "claude-code", "modelId": "sonnet"}})
-	if got := strings.Join(platformAvailability(get()), " "); got != "session new compact:runtime_unsupported reload copy export:runtime_unsupported resume:runtime_unsupported" {
+	if got := strings.Join(platformAvailability(get()), " "); got != "session new compact:session_none reload copy export:runtime_unsupported resume:runtime_unsupported" {
 		t.Fatalf("Claude Code: %s", got)
 	}
 	// After switching to Claude Code, the commands cached from the earlier Pi start are no longer listed, capturedAt is
 	// null, and runtime states that it is not Pi.
-	e.api.PiCommands = func(uuid.UUID) (*executor.PiCommands, error) {
-		return &executor.PiCommands{CapturedAt: time.Now().UTC(), Commands: []executor.PiCommand{{Name: "stale", Source: "extension"}}}, nil
-	}
+	e.ex.list(agent.ID, "pi", executor.RuntimeCommand{Name: "stale", Source: "extension"})
 	if l := get(); l.Runtime != "claude-code" || l.CapturedAt != nil || len(l.Commands) != 7 {
 		t.Fatalf("Claude Code should not list Pi commands: %+v", l)
 	}
 }
 
-// GET /agents/{id}/commands: only platform commands while no Pi commands have been read; once read, the Pi commands
-// follow, with no plugin attached (plugins no longer give Pi anything since 2026-11-28).
+// GET /agents/{id}/commands: only Loop Now's commands while the CLI has reported none; once it has, its commands and
+// Skills follow in their groups, with their hints and origins, without the ones Loop Now's own names take.
 func TestListAgentCommands(t *testing.T) {
 	e := newEnv(t)
-	ctx := context.Background()
 	agent := decode[apitypes.Agent](t, e.expect(201, "POST", e.agents(), map[string]any{"name": "Assistant", "model": map[string]string{"provider": "anthropic", "modelId": "claude-x"}}))
 	path := "/agents/" + agent.ID.String() + "/commands"
-	type list = commandList
 	const platform = 7
-	if l := decode[list](t, e.expect(200, "GET", path, nil)); l.CapturedAt != nil || len(l.Commands) != platform {
-		t.Fatalf("without PiCommands only platform commands are listed: %+v", l)
-	}
-	cached := map[uuid.UUID]*executor.PiCommands{}
-	e.api.PiCommands = func(id uuid.UUID) (*executor.PiCommands, error) { return cached[id], nil }
-	if l := decode[list](t, e.expect(200, "GET", path, nil)); l.CapturedAt != nil || len(l.Commands) != platform {
+	if l := decode[commandList](t, e.expect(200, "GET", path, nil)); l.CapturedAt != nil || len(l.Commands) != platform {
 		t.Fatalf("never started: %+v", l)
 	}
-	if err := e.st.InstallPlugin(ctx, store.Plugin{ID: "grokish", DisplayName: "Grokish", Source: json.RawMessage(`{"kind":"local","location":"/opt/grokish"}`), Version: "0.1.0",
-		Manifest: json.RawMessage(`{"id":"grokish","name":"pi-grokish","version":"0.1.0","displayName":"Grokish"}`), InstallDir: "/opt/grokish"}, "d"); err != nil {
-		t.Fatal(err)
-	}
 	desc := "Manage accounts"
-	cached[agent.ID] = &executor.PiCommands{CapturedAt: time.Now().UTC(), Commands: []executor.PiCommand{
-		{Name: "grok-cli-accounts", Description: &desc, Source: "extension", Path: "/opt/grokish/src/index.ts"},
-		{Name: "skill:loopctl", Source: "skill", Path: "/work/agents/x/skills/loopctl"},
-		{Name: "near-miss", Source: "extension", Path: "/opt/grokish-other/index.ts"},
-	}}
-	all := decode[list](t, e.expect(200, "GET", path, nil))
-	if all.CapturedAt == nil || len(all.Commands) != platform+3 {
+	e.ex.list(agent.ID, "pi",
+		executor.RuntimeCommand{Name: "grok-cli-accounts", Description: &desc, Source: "extension", Path: "/opt/grokish/src/index.ts"},
+		executor.RuntimeCommand{Name: "skill:loopctl", Source: "skill", Skill: true, Origin: "loop_now", Path: "/work/agents/x/skills/loopctl"},
+		executor.RuntimeCommand{Name: "export", Source: "extension"},
+	)
+	all := decode[commandList](t, e.expect(200, "GET", path, nil))
+	if all.CapturedAt == nil || len(all.Commands) != platform+2 {
 		t.Fatalf("commands: %+v", all)
 	}
-	l := all
-	l.Commands = all.Commands[platform:]
-	c := l.Commands[0]
-	if c.Name != "grok-cli-accounts" || c.Source != "pi" || c.PiSource != "extension" || string(c.Description) != `"Manage accounts"` ||
-		!c.Available || c.Usage != nil || c.UnavailableReason != nil {
+	c := all.Commands[platform]
+	if c.Name != "grok-cli-accounts" || c.Group != "runtime" || c.Invocation != "/grok-cli-accounts" || string(c.Description) != `"Manage accounts"` ||
+		!c.Available || c.ArgumentHint != nil || c.Origin != nil || c.UnavailableReason != nil {
 		t.Fatalf("Pi command: %+v", c)
 	}
+	if c := all.Commands[platform+1]; c.Group != "skill" || c.Invocation != "/skill:loopctl" || *c.Origin != "loop_now" || string(c.Description) != "null" {
+		t.Fatalf("Pi Skill: %+v", c)
+	}
 	raw := string(e.expect(200, "GET", path, nil))
-	if strings.Contains(raw, "pluginId") || strings.Contains(raw, "pluginDisplayName") {
+	if strings.Contains(raw, "pluginId") || strings.Contains(raw, "piSource") {
 		t.Fatalf("commands carry no plugin: %s", raw)
 	}
 	e.expect(404, "GET", "/agents/"+uuid.NewString()+"/commands", nil)
+}
+
+// Codex's Skills are taken with a dollar sign; an ACP agent's /compact is Loop Now's /compact, usable once it is
+// advertised, and refused before.
+func TestListAgentCommandsCLIs(t *testing.T) {
+	e := newEnv(t)
+	agent, path := e.newAgent("CLI commands")
+	ctx := context.Background()
+	switchTo := func(provider, model string) {
+		if _, err := e.st.UpdateAgent(ctx, agent.ID, store.AgentPatch{ModelProvider: &provider, ModelID: &model}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	switchTo("codex-cli", "gpt-5.5")
+	e.ex.list(agent.ID, "codex", executor.RuntimeCommand{Name: "imagegen", Skill: true, Dollar: true, Origin: "builtin", Path: "/s/SKILL.md"})
+	l := decode[commandList](t, e.expect(200, "GET", path+"/commands", nil))
+	if c := l.Commands[len(l.Commands)-1]; c.Group != "skill" || c.Invocation != "$imagegen" || c.Name != "imagegen" || *c.Origin != "builtin" {
+		t.Fatalf("Codex Skill: %+v", c)
+	}
+	switchTo("antigravity-cli", "gemini-4-neon")
+	if err := e.st.RecordSessionFile(ctx, agent.ID, "agy-session"); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(platformAvailability(decode[commandList](t, e.expect(200, "GET", path+"/commands", nil))), " "); !strings.Contains(got, "compact:runtime_unsupported") {
+		t.Fatalf("nothing advertised: %s", got)
+	}
+	e.expect(409, "POST", path+"/messages", map[string]any{"text": "/compact", "whenBusy": "queue"})
+	hint := "on|off"
+	e.ex.list(agent.ID, "antigravity", executor.RuntimeCommand{Name: "compact"}, executor.RuntimeCommand{Name: "goal", Hint: hint}, executor.RuntimeCommand{Name: "helper", Skill: true, Dollar: true})
+	l = decode[commandList](t, e.expect(200, "GET", path+"/commands", nil))
+	if got := strings.Join(platformAvailability(l), " "); !strings.Contains(got, "compact reload") {
+		t.Fatalf("advertised: %s", got)
+	}
+	var cli []string
+	for _, c := range l.Commands[7:] {
+		cli = append(cli, c.Group+":"+c.Invocation)
+	}
+	if strings.Join(cli, " ") != "runtime:/goal skill:$helper" {
+		t.Fatalf("ACP commands: %v", cli)
+	}
 }
 
 // Changing the model switched the runtime: the Agent's event stream has session.updated, and the console reloads the

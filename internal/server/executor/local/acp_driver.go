@@ -70,6 +70,8 @@ type acpFlavor struct {
 	// sessionModes are the agent's session modes (session/set_mode) for the permission modes, used when its session
 	// offers them.
 	sessionModes map[string]string
+	// hiddenCommands are the commands the agent advertises that the "/" menu leaves out (see the flavor).
+	hiddenCommands []string
 }
 
 // acpInputCache is whether an agent's input token count includes the cached part (cache reads and writes, which it
@@ -120,7 +122,10 @@ var grokFlavor = acpFlavor{runtime: agentruntime.Grok, binary: "grok", login: "g
 		return append(args, "stdio")
 	},
 	forget:     forgetGrokSession,
-	inputCache: cacheInside}
+	inputCache: cacheInside,
+	// always-approve (measured on 2.0.5) turns asking off inside Grok: the Agent's permission mode in Loop Now decides
+	// that.
+	hiddenCommands: []string{"always-approve"}}
 
 // grokModes are Grok's --permission-mode values for the modes other than Full access.
 var grokModes = map[string]string{executor.ModeSupervised: "default", executor.ModeAcceptEdits: "acceptEdits", executor.ModeAuto: "auto"}
@@ -266,6 +271,42 @@ type acpProcess struct {
 	handoff     *executor.TaskStartHandoff
 	handoffSent bool
 	exiting     atomic.Bool
+	// advertised are the commands the agent last advertised; advertisedSeen is closed once it has advertised any.
+	advertisedMu   sync.Mutex
+	advertised     []acp.Command
+	advertisedSeen chan struct{}
+}
+
+// advertise keeps the commands the agent advertised.
+func (ap *acpProcess) advertise(commands []acp.Command) {
+	ap.advertisedMu.Lock()
+	defer ap.advertisedMu.Unlock()
+	first := ap.advertised == nil
+	ap.advertised = slices.Clone(commands)
+	if ap.advertised == nil {
+		ap.advertised = []acp.Command{}
+	}
+	if first {
+		close(ap.advertisedSeen)
+	}
+}
+
+// advertisedCommands returns the commands the agent last advertised (nil when it has not).
+func (ap *acpProcess) advertisedCommands() []acp.Command {
+	ap.advertisedMu.Lock()
+	defer ap.advertisedMu.Unlock()
+	return slices.Clone(ap.advertised)
+}
+
+// PromptCommand sends a command the agent advertised as typed: the platform prompt block and a task's handoff are not
+// put in front of it, and wait for the next message.
+func (ap *acpProcess) PromptCommand(ctx context.Context, _ executor.RuntimeCommand, text string, sink runturn.Sink, images ...messageimage.Content) (runturn.Result, error) {
+	r, err := ap.Client.Prompt(ctx, ap.sessionID, text, sink, images...)
+	if err != nil || (r.Outcome == runturn.OutcomeFailed && r.Text == "") {
+		return r, err
+	}
+	ap.started.Store(true)
+	return r, nil
 }
 
 func acpOf(p *proc) *acpProcess {
@@ -474,7 +515,7 @@ func (ad acpDriver) start(ctx context.Context, spec startSpec) (started, error) 
 	if err := procgroup.Started(cmd); err != nil {
 		e.snapshotLog(snap).Warn(ad.name()+" process is not under group management; stopping can only end the process itself", "pid", client.Pid(), "err", err)
 	}
-	return started{rt: &acpProcess{Client: client, f: ad.f, binary: bin, version: version, instructionsFile: d.acpInstructions}}, nil
+	return started{rt: &acpProcess{Client: client, f: ad.f, binary: bin, version: version, instructionsFile: d.acpInstructions, advertisedSeen: make(chan struct{})}}, nil
 }
 
 // acpEnv is the environment given to the agent: the platform's common environment without Pi's directory variables and
@@ -495,6 +536,11 @@ func acpEnv(env []string) []string {
 func (ad acpDriver) attach(p *proc) {
 	if ap := acpOf(p); ap != nil {
 		ap.SetObserver(acpObserver{e: ad.e, p: p, f: ad.f})
+		// The agent advertises its commands when the session opens and each time they change: each list is saved.
+		ap.SetCommands(func(_ string, commands []acp.Command) {
+			ap.advertise(commands)
+			ad.e.storeCommands(p, ad.runtimeCommands(commands))
+		})
 		ap.SetSelfTurns(func(about string) runturn.SelfTurn { return ad.e.selfTurnBegan(p, about) })
 		if p.mode != executor.ModeFull {
 			ap.SetPermissions(func(ctx context.Context, r acp.PermissionRequest) bool {
@@ -709,6 +755,15 @@ func (ad acpDriver) ready(ctx context.Context, p *proc, spec startSpec) error {
 	agent, err := ap.Initialize(ctx, acpClientName, "1")
 	if err != nil {
 		return ad.startFailure(p, err)
+	}
+	// Grok lists its commands in initialize (_meta.availableCommands) as well; the session's own list replaces them.
+	var meta struct {
+		AvailableCommands json.RawMessage `json:"availableCommands"`
+	}
+	if json.Unmarshal(agent.Meta, &meta) == nil && meta.AvailableCommands != nil {
+		if commands := acp.ParseCommands(meta.AvailableCommands); commands != nil {
+			ap.advertise(commands)
+		}
 	}
 	var mcp []acp.MCPServer // the platform hands the session no MCP servers
 	var modes []string      // the session modes the agent offers
@@ -1171,4 +1226,75 @@ func (s *textSink) result() (text, tool string, over bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.text.String(), s.tool, s.over
+}
+
+// acpCommandsWait is how long the list read after a start waits for the agent's first advertisement (it comes as the
+// session opens, if at all).
+const acpCommandsWait = 5 * time.Second
+
+// commands returns the commands the agent advertised (waiting a little for the first list): names that start with $
+// are its Skills.
+func (ad acpDriver) commands(ctx context.Context, p *proc) ([]executor.RuntimeCommand, error) {
+	ap := acpOf(p)
+	if ap == nil {
+		return nil, errors.New("not an ACP process")
+	}
+	select {
+	case <-ap.advertisedSeen:
+	case <-time.After(acpCommandsWait):
+	case <-ctx.Done():
+	}
+	return ad.runtimeCommands(ap.advertisedCommands()), nil
+}
+
+// runtimeCommands are the menu's entries for what the agent advertised.
+func (ad acpDriver) runtimeCommands(commands []acp.Command) []executor.RuntimeCommand {
+	out := []executor.RuntimeCommand{}
+	for _, c := range commands {
+		if slices.Contains(ad.f.hiddenCommands, c.Name) {
+			continue
+		}
+		cmd := executor.RuntimeCommand{Name: c.Name, Hint: c.Hint}
+		if name, ok := strings.CutPrefix(c.Name, "$"); ok {
+			cmd.Name, cmd.Skill, cmd.Dollar = name, true, true
+		}
+		if c.Description != "" {
+			d := c.Description
+			cmd.Description = &d
+		}
+		out = append(out, cmd)
+	}
+	return out
+}
+
+// acpCompactCommand is the command an agent advertises to compact its session.
+const acpCompactCommand = "compact"
+
+// compact sends the agent its own /compact (with the instructions after it), when it advertised one; the agent reports
+// no token counts.
+func (ad acpDriver) compact(ctx context.Context, p *proc, instructions string) (executor.CompactionResult, error) {
+	ap := acpOf(p)
+	if ap == nil {
+		return executor.CompactionResult{}, fail(executor.ErrInternal, "Not an ACP process.")
+	}
+	if !slices.ContainsFunc(ap.advertisedCommands(), func(c acp.Command) bool { return c.Name == acpCompactCommand }) {
+		return executor.CompactionResult{}, fail(executor.ErrRuntimeError, "%s does not offer /compact, so the conversation cannot be compacted.", ad.name())
+	}
+	text := "/" + acpCompactCommand
+	if instructions = strings.TrimSpace(instructions); instructions != "" {
+		text += " " + instructions
+	}
+	r, err := ap.Client.Prompt(ctx, ap.sessionID, text, nil)
+	if err != nil {
+		return executor.CompactionResult{}, err
+	}
+	switch r.Outcome {
+	case runturn.OutcomeCompleted, runturn.OutcomeAborted:
+		ap.started.Store(true)
+		return executor.CompactionResult{NoCounts: true}, nil
+	}
+	if r.ErrorCode == executor.ErrRuntimeExited {
+		return executor.CompactionResult{}, runturn.ErrExited
+	}
+	return executor.CompactionResult{}, fail(r.ErrorCode, "%s", r.ErrorMessage)
 }

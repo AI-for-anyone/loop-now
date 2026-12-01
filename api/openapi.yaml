@@ -4340,21 +4340,25 @@ paths:
         `/session`, `/new`, `/compact [instructions]`, `/reload`, `/copy`, `/export [html|jsonl]` and
         `/resume [full ID]`; if none matches, it goes to the plugin `console.command`. `/compact`, `/export` and
         `/resume` work only where the Agent's runtime supports them (GET /agents/{agentId}/commands says which: Pi all
-        three, Codex `/compact`, Claude Code none); otherwise they return 409 `console_command_failed` and create no run. `/session`
-        returns 409 `console_command_failed` when the Agent's model, or its thinking level, is not in its runtime's model list
-        (the message names the runtime and the model; see RunErrorCode model_not_listed). When the Agent is not idle (a reply in progress, queued messages, or the runtime doing other
+        three; Codex, Claude Code, and an ACP CLI that lists its own `/compact`, only `/compact`); otherwise they return
+        409 `console_command_failed` and create no run. `/session` returns 409 `console_command_failed` when the Agent's
+        model, or its thinking level, is not in its runtime's model list (the message names the runtime and the model;
+        see RunErrorCode model_not_listed). When the Agent is not idle (a reply in progress, queued messages, or the runtime doing other
         maintenance such as a task fork), these platform commands always return 409 `agent_not_idle` without details,
         never `agent_busy` (which is for ordinary messages, to "choose interrupt or queue"): `/new`, `/reload`,
         `/compact`, `/resume` (both listing and resuming). `/session` and `/copy` are read-only and work as usual while
         busy; `/export` itself only returns the format, and busy/idle is checked at download time (GET
         /agents/{agentId}/session/export), also as `agent_not_idle`. A claimed command is not saved as an ordinary
         message and returns 200 ConsoleCommandResult; other messages go through the modify Hook
-        `message.before_enqueue`, where plugins can rewrite the text. A message starting with `/pi:<name>` is a command
-        for Pi (plugins/SPEC.md §14): plugins cannot claim it, it is saved and displayed as written, and at run time Pi
-        receives `/<name>` plus the rest of the original text, without the run ID or platform notices; attached images
-        are passed to Pi as usual (Pi does not use images when running extension commands; skill commands and prompt
-        templates are expanded and go to the model with the images). See the run's `piCommand` for the result. For the
-        available commands, see `GET /agents/{agentId}/commands`. Messages of task nodes do not get this rewrite.
+        `message.before_enqueue`, where plugins can rewrite the text.
+        A message whose first word is the `invocation` of one of the CLI's own commands or Skills in
+        `GET /agents/{agentId}/commands` (group `runtime` or `skill`, for example `/review`, `/my-skill` or Codex's
+        `$my-skill`) is a command for the CLI: it is saved, queued and displayed like any message, and at run time the
+        CLI receives the text exactly as written, first thing, without the run ID line, a carried-over conversation or
+        the platform's instructions (they go with the next ordinary message); the run still has its own id. A Pi Agent
+        also takes `/pi:<name>` (plugins/SPEC.md §14): Pi receives `/<name>` plus the rest of the original text, and
+        plugins cannot claim it. Attached images are passed on as usual. See the run's `piCommand` for the command
+        name. Messages of task nodes are never treated as commands.
       requestBody:
         required: true
         content:
@@ -5679,17 +5683,22 @@ paths:
       tags: [conversation]
       operationId: listAgentCommands
       x-access: console
-      summary: Commands for the "/" menu on the conversation page (built-in platform commands and Pi commands)
+      summary: Commands for the "/" menu on the conversation page, in three groups (Loop Now's, the CLI's own, Skills)
       description: |
-        First come the built-in platform commands (`source` is `platform`, in the fixed order session, new, compact,
-        reload, copy, export, resume), each marked with whether it can be used right now given the Agent's runtime and
-        session state (`available`, `unavailableReason`). Conditions that change at any moment, such as the Agent being
-        busy, are not checked here; sending still returns 409 as usual. The console displays and completes them as
-        `/<name>`; see `usage` for how to use them.
-        Then come the extension commands, prompt templates and Skill commands read when the Agent last started Pi (Pi
-        RPC `get_commands`; plugins/SPEC.md §14). The platform does not start Pi just to list commands: if Pi has never
-        started, `capturedAt` is null and there are no Pi commands; after the Agent's Skills change, the list updates
-        only at Pi's next start. The console displays and completes them as `/pi:<name>`.
+        First come Loop Now's own commands (group `platform`, in the fixed order session, new, compact, reload, copy,
+        export, resume), each marked with whether it can be used right now given the Agent's runtime and session state
+        (`available`, `unavailableReason`). Conditions that change at any moment, such as the Agent being busy, are not
+        checked here; sending still returns 409 as usual.
+        Then come the commands (group `runtime`) and Skills (group `skill`) the Agent's CLI reported the last time it
+        ran for this Agent: Claude Code's list when it starts, the list an ACP CLI (Grok, Antigravity, a local command)
+        sends when it starts and every time it changes, Codex's Skills (`skills/list`) when it starts, Pi's
+        `get_commands` when it starts. The platform never starts a CLI just to list them: with no list yet
+        `capturedAt` is null and these groups are empty, and with no process the last list is shown. The list
+        depends on the Agent's folder and on whether its local configuration is on, and is read again at the CLI's
+        next start. A CLI command with the same name as one of Loop Now's is left out (Loop Now's wins; `/compact`
+        is Loop Now's and works per runtime), and so are commands that only make sense in the CLI's own screen.
+        The list belongs to the runtime that reported it: after the Agent changes runtime it is empty until the new
+        one starts.
         `console.command`, which plugins claim on the platform side, is a claim Hook with no command names to list,
         so it is not listed here.
       parameters:
@@ -12093,7 +12102,7 @@ components:
             is on.
         nativeCommands:
           type: boolean
-          description: Lists its own slash commands; GET /agents/{agentId}/commands then includes them besides the platform's.
+          description: Reports its own commands and Skills; GET /agents/{agentId}/commands then includes them besides Loop Now's.
         bundled:
           type: boolean
           description: Ships with the platform and needs no install or login on this computer; GET /runtimes always reports it as available.
@@ -13936,19 +13945,19 @@ components:
           format: uuid
         piCommand:
           description: |
-            The command handed to Pi in this turn (plugins/SPEC.md §14): when a message on the conversation page starts
-            with `/pi:<name>`, the server sends `/<name>` to Pi (the rest unchanged); the message itself is stored and
-            shown as written. handled true means Pi handled the command itself (an extension command) without passing it
-            to the model: the turn ends as completed with no assistant reply (the assistant message text is empty and
-            the UI can show "Command ran; no reply"; notifications and statuses from the command are recorded as run
-            events as usual). false means the command expanded into an ordinary prompt (a Skill command or a prompt
-            template), or Pi did not recognize the command and passed it to the model as plain text. Runs that are not
-            commands omit this field.
+            The command of the Agent's CLI this turn ran (see sendMessage): a message on the conversation page that
+            starts with one of the CLI's commands or Skills (or `/pi:<name>` for Pi) is sent to the CLI as typed, and
+            the message itself is stored and shown as written. handled true means the CLI handled the command itself
+            without passing it to the model and gave no text (only Pi says so, for an extension command): the turn ends
+            as completed with no assistant reply (the assistant message text is empty and the UI can show "Command ran;
+            no reply"; notifications and statuses from the command are recorded as run events as usual). false means
+            the command expanded into an ordinary prompt (a Skill, a prompt template, a command the CLI runs with the
+            model) or the CLI answered it with text, which is the reply. Runs that are not commands omit this field.
           type: object
           required: [name, handled, notices, truncated]
           additionalProperties: false
           properties:
-            name: { description: 'Command name without the leading "/" (for a Skill command, skill:<name>)', type: string }
+            name: { description: 'Command name without its leading "/" or "$" (for a Pi Skill command, skill:<name>)', type: string }
             handled: { type: boolean }
             notices:
               description: |
@@ -22975,49 +22984,68 @@ components:
       additionalProperties: false
       properties:
         runtime:
-          description: The Agent's current runtime. Only pi has Pi commands; other runtimes (claude-code, codex) list no Pi commands, and capturedAt is always null
+          description: The Agent's current runtime; the groups `runtime` and `skill` hold what this runtime reported
           $ref: "#/components/schemas/AgentRuntime"
         capturedAt:
-          description: When the Pi commands were read (at Pi startup). null while runtime is pi means Pi has not started yet; always null when runtime is not pi
+          description: When the runtime's own commands and Skills were last read; null when this runtime has not reported a list for the Agent yet
           type: [string, "null"]
           format: date-time
         commands: { type: array, items: { $ref: "#/components/schemas/AgentCommand" } }
 
     AgentCommand:
       type: object
-      required: [name, source, piSource, description, usage, available, unavailableReason]
+      required: [name, group, invocation, argumentHint, origin, description, available, unavailableReason]
       additionalProperties: false
       properties:
-        name: { description: 'Command name without "/"; Skill commands are named skill:<name>', type: string }
-        source: { description: "platform is a built-in platform command (sent as /<name>); pi is handed to Pi to run (sent as /pi:<name>)", type: string, enum: [platform, pi] }
-        piSource: { description: "Source reported by Pi (verbatim): extension for an extension command, prompt for a prompt template, skill for a Skill command; an empty string for platform commands", type: string }
+        name: { description: 'Command or Skill name without its leading "/" or "$"', type: string }
+        group:
+          description: |
+            platform: Loop Now's own command, run by the platform. runtime: a command of the Agent's CLI, sent to the
+            CLI as typed. skill: a Skill of the Agent's CLI, sent to the CLI as typed
+          type: string
+          enum: [platform, runtime, skill]
+        invocation:
+          description: |
+            How a message starts to run it, as the console writes it into the box: `/<name>`, or `$<name>` for a Skill
+            the CLI takes with a dollar sign (Codex, an ACP CLI that lists it so). Arguments follow after a space
+          type: string
+        argumentHint:
+          description: |
+            What the command takes after its name, as the CLI (or Loop Now) describes it, for example `[instructions]`,
+            `<file>` or `on|off`; square brackets mark optional arguments. null when it takes none or the CLI does not say
+          type: [string, "null"]
+        origin:
+          description: |
+            Where it comes from, when known: loop_now (Loop Now's own commands and the Skills the platform gives the
+            Agent), builtin (part of the CLI), project (the working folder's own, such as .claude/commands), user (the
+            person's own, such as ~/.claude/skills), plugin (a plugin of the CLI), mcp (an MCP server's prompt). null
+            when the CLI does not say
+          type: [string, "null"]
+          enum: [loop_now, builtin, project, user, plugin, mcp, null]
         description:
           description: |
-            Command description, shown as plain text. For Pi commands it is the extension's original text (a string);
-            for platform commands it is a Chinese and an English description (a LocalizedText object keyed by zh-CN and
-            en-US), and the console picks the current language. Placeholders from the usage (instructions, html|jsonl,
-            session-id) are written the same way in the description. null when there is no description
+            Description, shown as plain text. For the CLI's commands and Skills it is the CLI's original text (a
+            string); for Loop Now's commands it is a Chinese and an English description (a LocalizedText object keyed
+            by zh-CN and en-US), and the console picks the current language. null when there is no description
           oneOf:
             - $ref: "#/components/schemas/LocalizedText"
             - type: "null"
-        usage:
-          description: "Usage of a platform command; arguments in square brackets are optional: `/compact [instructions]`, `/export [html|jsonl]`, `/resume [session-id]` (the full session ID). null for Pi commands"
-          type: [string, "null"]
         available:
           description: |
-            Whether it can be used right now. Platform commands depend only on the Agent's runtime
-            (AgentCommandList.runtime) and session state (SessionState); see unavailableReason for the rules. Whether
-            the Agent is busy is not judged here; sending then returns 409. Every change of either is pushed as
-            session.updated on the Agent's event stream (GET /agents/{agentId}/events): reopen, resume, session file
-            lost, the session going from none to active after the first reply, and a model change that switches the
-            runtime (the session is reopened with it). After session.updated, just read this endpoint again.
-            Always true for Pi commands.
+            Whether it can be used right now. Loop Now's commands depend only on the Agent's runtime
+            (AgentCommandList.runtime), the list its CLI reported, and session state (SessionState); see
+            unavailableReason for the rules. Whether the Agent is busy is not judged here; sending then returns 409.
+            Every change of the session is pushed as session.updated on the Agent's event stream (GET
+            /agents/{agentId}/events): reopen, resume, session file lost, the session going from none to active after
+            the first reply, and a model change that switches the runtime (the session is reopened with it). After
+            session.updated, just read this endpoint again. Always true for the CLI's commands and Skills.
           type: boolean
         unavailableReason:
           description: |
-            Why it cannot be used: runtime_unsupported, the runtime does not support it (Claude Code Agents have no Pi
-            session, so no /compact, /export or /resume); session_none, there is no session yet (/compact, /export);
-            session_missing, the session file is lost (/compact, /export; run /new or /resume first). null when usable
+            Why it cannot be used: runtime_unsupported, the runtime does not support it (for example /export and
+            /resume outside Pi, or /compact on an ACP CLI that does not list its own /compact); session_none, there is
+            no session yet (/compact, /export); session_missing, the session file is lost (/compact, /export; run /new
+            or /resume first). null when usable
           type: [string, "null"]
           enum: [runtime_unsupported, session_none, session_missing, null]
 
@@ -23345,8 +23373,8 @@ components:
           description: too_small, the session has too little content to need compaction; already_compacted, nothing new since the last compaction; cancelled_by_extension, an extension cancelled this compaction. null when outcome is not skipped
           type: [string, "null"]
           enum: [too_small, already_compacted, cancelled_by_extension, null]
-        tokensBefore: { type: [integer, "null"], format: int64, minimum: 0, description: "Context tokens before compaction; set only when compacted by a runtime that reports it (Pi; Codex reports no counts)" }
-        estimatedTokensAfter: { type: [integer, "null"], format: int64, minimum: 0, description: "Context tokens after compaction as estimated by the runtime; set only when compacted by a runtime that reports it (Pi; Codex reports no counts)" }
+        tokensBefore: { type: [integer, "null"], format: int64, minimum: 0, description: "Context tokens before compaction; set only when compacted by a runtime that reports it (Pi, Claude Code; Codex and ACP CLIs report no counts)" }
+        estimatedTokensAfter: { type: [integer, "null"], format: int64, minimum: 0, description: "Context tokens after compaction as estimated by the runtime; set only when compacted by a runtime that reports it (Pi, Claude Code; Codex and ACP CLIs report no counts)" }
 
     ConsoleResumeSession:
       type: object

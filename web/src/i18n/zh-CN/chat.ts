@@ -112,9 +112,15 @@ export const chat = {
     menuLabel: '命令',
     loading: '正在读取命令…',
     failed: (reason: string) => `读不到命令列表：${reason}`,
-    notCaptured: 'Agent 运行一次后才有命令列表。',
+    notCaptured: 'Agent 运行一次后才有 CLI 自己的命令和技能。',
     noMatch: '没有匹配的命令。',
-    noPi: (runtime: string) => `没有匹配的命令。这个 Agent 用 ${runtime} 运行，没有 Pi 命令。`,
+    noNative: (runtime: string) => `没有匹配的命令。${runtime} 不报自己的命令。`,
+    // The three groups of the menu: Loop Now's own commands, the commands of the Agent's CLI (named), its Skills.
+    groups: { platform: 'Loop Now 命令', runtime: (cli: string) => `${cli} 命令`, skill: '技能' },
+    // Where a command comes from (AgentCommand.origin), in the small label of its row.
+    origins: { loop_now: 'Loop Now', builtin: '内置', project: '项目', user: '个人', plugin: '插件', mcp: 'MCP' } satisfies Record<NonNullable<S['AgentCommand']['origin']>, string>,
+    // The CLI's name when the runtime is not known.
+    cli: 'CLI',
     // Grayed-out commands below the menu: unavailable right now, each with its reason.
     unavailable: {
       title: '现在不能用',
@@ -122,7 +128,6 @@ export const chat = {
       runtimeUnsupported: (runtime: string) => `这个 Agent 用 ${runtime} 运行，不支持这条命令`,
       reasons: { runtime_unsupported: '这个 Agent 的运行时不支持这条命令', session_none: '还没有会话，先发一条消息', session_missing: '会话找不到了，先 /new 或 /resume' },
     },
-    source: { extension: '扩展命令', prompt: '提示模板', skill: '技能' } as Record<string, string>,
     keys: '↑↓ 选择 · Enter 或 Tab 补全 · Esc 关闭',
     platform: '平台命令',
     noReply: '命令已执行',

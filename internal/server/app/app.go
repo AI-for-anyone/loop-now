@@ -553,7 +553,6 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 		Tasks: a.Tasks, Records: &runrecord.Service{Store: a.Store}, Inbox: inboxSvc, Folders: a.Folders, LocalMode: a.LocalMode, Log: log,
 		Runtimes: &runtimes.Checker{PiVersion: func() string { return models.Snapshot().PiVersion }, UserPath: a.UserPath.Dirs, RealHome: realHome, ExecBasePath: res.ExecBasePath, HelperEnv: a.Executor.ClaudeHelperEnv,
 			CodexEnv: a.Executor.CodexHelperEnv, CodexBin: o.CodexBin, ACPEnv: a.Executor.ACPHelperEnv, GrokBin: o.GrokBin, AntigravityBin: o.AntigravityBin},
-		PiCommands: a.Executor.Commands,
 	}
 	// Writing with AI uses the local CLIs' own logins, their status (with its cache) and their live model lists, which
 	// are read again in the background when they have grown old, as on GET /runtimes.

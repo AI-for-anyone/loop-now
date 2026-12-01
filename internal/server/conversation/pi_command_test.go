@@ -6,7 +6,7 @@ import (
 	"loop-now/internal/server/conversation"
 )
 
-func TestPiCommandParse(t *testing.T) {
+func TestPrefixedCommandParse(t *testing.T) {
 	for _, c := range []struct{ in, name, msg string }{
 		{"/pi:grok-cli-accounts gui", "grok-cli-accounts", "/grok-cli-accounts gui"},
 		{"/pi:skill:review take a look\nsecond line", "skill:review", "/skill:review take a look\nsecond line"},
@@ -17,7 +17,7 @@ func TestPiCommandParse(t *testing.T) {
 		{" /pi:usage", "", ""},
 		{"Hello /pi:usage", "", ""},
 	} {
-		name, msg := conversation.PiCommand(c.in)
+		name, msg := conversation.PrefixedCommand(c.in, "pi")
 		if name != c.name || msg != c.msg {
 			t.Errorf("%q → %q %q, want %q %q", c.in, name, msg, c.name, c.msg)
 		}

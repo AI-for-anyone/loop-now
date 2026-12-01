@@ -9628,8 +9628,8 @@ components:
           description: too_small, the session has too little content to need compaction; already_compacted, nothing new since the last compaction; cancelled_by_extension, an extension cancelled this compaction. null when outcome is not skipped
           type: [string, "null"]
           enum: [too_small, already_compacted, cancelled_by_extension, null]
-        tokensBefore: { type: [integer, "null"], format: int64, minimum: 0, description: "Context tokens before compaction; set only when compacted by a runtime that reports it (Pi; Codex reports no counts)" }
-        estimatedTokensAfter: { type: [integer, "null"], format: int64, minimum: 0, description: "Context tokens after compaction as estimated by the runtime; set only when compacted by a runtime that reports it (Pi; Codex reports no counts)" }
+        tokensBefore: { type: [integer, "null"], format: int64, minimum: 0, description: "Context tokens before compaction; set only when compacted by a runtime that reports it (Pi, Claude Code; Codex and ACP CLIs report no counts)" }
+        estimatedTokensAfter: { type: [integer, "null"], format: int64, minimum: 0, description: "Context tokens after compaction as estimated by the runtime; set only when compacted by a runtime that reports it (Pi, Claude Code; Codex and ACP CLIs report no counts)" }
 
     Run:
       type: object
@@ -9642,19 +9642,19 @@ components:
           format: uuid
         piCommand:
           description: |
-            The command handed to Pi in this turn (plugins/SPEC.md §14): when a message on the conversation page starts
-            with `/pi:<name>`, the server sends `/<name>` to Pi (the rest unchanged); the message itself is stored and
-            shown as written. handled true means Pi handled the command itself (an extension command) without passing it
-            to the model: the turn ends as completed with no assistant reply (the assistant message text is empty and
-            the UI can show "Command ran; no reply"; notifications and statuses from the command are recorded as run
-            events as usual). false means the command expanded into an ordinary prompt (a Skill command or a prompt
-            template), or Pi did not recognize the command and passed it to the model as plain text. Runs that are not
-            commands omit this field.
+            The command of the Agent's CLI this turn ran (see sendMessage): a message on the conversation page that
+            starts with one of the CLI's commands or Skills (or `/pi:<name>` for Pi) is sent to the CLI as typed, and
+            the message itself is stored and shown as written. handled true means the CLI handled the command itself
+            without passing it to the model and gave no text (only Pi says so, for an extension command): the turn ends
+            as completed with no assistant reply (the assistant message text is empty and the UI can show "Command ran;
+            no reply"; notifications and statuses from the command are recorded as run events as usual). false means
+            the command expanded into an ordinary prompt (a Skill, a prompt template, a command the CLI runs with the
+            model) or the CLI answered it with text, which is the reply. Runs that are not commands omit this field.
           type: object
           required: [name, handled, notices, truncated]
           additionalProperties: false
           properties:
-            name: { description: 'Command name without the leading "/" (for a Skill command, skill:<name>)', type: string }
+            name: { description: 'Command name without its leading "/" or "$" (for a Pi Skill command, skill:<name>)', type: string }
             handled: { type: boolean }
             notices:
               description: |
