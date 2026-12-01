@@ -66,7 +66,7 @@ func (s *Server) createDevicePairing(w http.ResponseWriter, r *http.Request) {
 	}
 	st := s.RemoteAccess.State()
 	if st.State != remoteaccess.StateListening || st.URL == nil {
-		s.fail(w, r, remoteAccessOff("Turn on access from phones and other devices first."))
+		s.fail(w, r, remoteAccessOff("Turn on access from phones in Remote access first."))
 		return
 	}
 	p, err := s.Devices.NewPairing()
