@@ -16,7 +16,7 @@ import { mac } from '@/features/chat/composer-style'
 import { PendingBadge } from '@/features/console-inbox/PendingBadge'
 import { hasInsetTitleBar } from '@/features/desktop/desktop'
 import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
-import { RunningTaskBadge } from '@/features/tasks/RunningTaskBadge'
+import { ActiveTaskBadge } from '@/features/tasks/ActiveTaskBadge'
 import { t } from '@/i18n'
 import { isUnreachable } from '@/lib/errors'
 import { navAddClass, navGroupClass, navRowClass } from '@/lib/nav-row'
@@ -380,7 +380,7 @@ export function Sidebar({
     }
   }, [activeTargetKey, persistedExpanded, activeProjectAgentsCount, platformAgentsCount])
 
-  // Global Inbox pending counts & running task counts across all projects.
+  // Global Inbox pending counts & in-progress task counts across all projects.
   const pending = useInboxPending().data
   const overviewCounts = pending && { questions: pending.questions.length, unread: pending.unread.length }
   const allTaskPending = pending && sumPending(pending.byTask)
@@ -556,7 +556,7 @@ export function Sidebar({
           onClick={onClose}
           badge={
             <span className="flex shrink-0 items-center gap-1.5 empty:hidden">
-              <RunningTaskBadge count={allTaskCounts.running} />
+              <ActiveTaskBadge counts={allTaskCounts.soFar} />
               <PendingBadge sticker counts={allTaskPending} />
             </span>
           }

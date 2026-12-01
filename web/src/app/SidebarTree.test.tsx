@@ -77,7 +77,7 @@ describe('Codex-style sidebar tree', () => {
     const tasksLink = within(nav).getByRole('link', { name: /^Tasks/ })
     expect(tasksLink).toHaveAttribute('href', '/tasks')
     await waitFor(() => {
-      expect(tasksLink).toHaveTextContent('3 tasks running')
+      expect(tasksLink).toHaveTextContent('3 tasks in progress (3 running)')
       expect(tasksLink).toHaveTextContent('1')
     })
 

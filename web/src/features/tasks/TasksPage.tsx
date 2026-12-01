@@ -4,7 +4,7 @@ import { Link } from 'react-router'
 import type { Schemas } from '@/api/client'
 import { useInboxPending } from '@/api/console-inbox'
 import { useAgents } from '@/api/queries'
-import { tasksPath, useProjectTaskCounts, useProjectTasks } from '@/api/tasks'
+import { activeTaskCount, tasksPath, useProjectTaskCounts, useProjectTasks } from '@/api/tasks'
 import { AgentAvatar } from '@/components/AgentAvatar'
 import { ErrorAlert } from '@/components/ErrorAlert'
 import { LiveDot, PageFrame, PageHeader } from '@/components/PageHeader'
@@ -50,7 +50,7 @@ function ProjectTasks({ project }: { project: Schemas['Project'] }) {
   const counted = (value: number | undefined, which: TaskFilter) => (value === undefined ? loaded(which) : String(value))
   const amount: Record<TaskFilter, string> = {
     all: loaded('all'),
-    active: counted(counts.data && counts.data.preparing + counts.data.running + counts.data.waiting, 'active'),
+    active: counted(counts.data && activeTaskCount(counts.data), 'active'),
     blocked: counted(counts.data?.blocked, 'blocked'),
     completed: loaded('completed'),
   }

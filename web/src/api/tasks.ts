@@ -29,7 +29,13 @@ export function useProjectTasks(projectId: string) {
     getNextPageParam: (page: Schemas['TaskPage']) => page.nextCursor ?? undefined,
   })
 }
-// Counts of the project's unfinished tasks by state, for the running count next to “任务” (Tasks) in the sidebar. There is no push for it:
+// Tasks in progress: preparing, running and waiting for a reply. Blocked tasks are left out and counted apart: the project home page
+// and the tasks pages show them in red as needing a person. The sidebar count next to Tasks, the project home page, the project tasks
+// page and the all-tasks page all count with this, so they cannot disagree.
+export function activeTaskCount(counts: Schemas['TaskCounts']) {
+  return counts.preparing + counts.running + counts.waiting
+}
+// Counts of the project's unfinished tasks by state, for the in-progress count next to Tasks in the sidebar. There is no push for it:
 // it is re-read at the Agent list's interval and when the window regains focus; an open task list or task detail page re-reads it as
 // soon as it receives a task change (see useTaskLive).
 export function useProjectTaskCounts(projectId: string | undefined) {
@@ -71,8 +77,10 @@ export function useAllProjectTaskCounts(projectIds: readonly string[]) {
   })
   return {
     byProject,
+    // Sums once every project's counts are read.
     total: allLoaded ? total : undefined,
-    running: anyLoaded ? total.running : undefined,
+    // Sums over the projects read so far, for the sidebar count, which shows as soon as one project's counts arrive.
+    soFar: anyLoaded ? total : undefined,
     isPending: results.some((result) => result.isPending),
   }
 }
