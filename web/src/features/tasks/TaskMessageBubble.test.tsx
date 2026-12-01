@@ -1,5 +1,5 @@
 import { screen } from '@testing-library/react'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { http, HttpResponse } from 'msw'
 import { apiUrl } from '@/test/api'
 import { renderWithQuery } from '@/test/render'
@@ -68,4 +68,17 @@ it.each([
 ])('with %s the server text is the fallback, in English for current turns', (_, errorCode, errorMessage) => {
   renderWithQuery(<TaskMessageBubble message={{ ...makeTaskMessage(), role: 'assistant', status: 'failed', errorCode, errorMessage }} agent={agent} />)
   expect(screen.getByText(`Run error · ${errorMessage}`)).toBeInTheDocument()
+})
+it('a long message of the person in a task step folds like in Agent chat', () => {
+  // jsdom has no layout: the message's text is given the height of 300 lines (16px × 1.7 each).
+  const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+    return this.hasAttribute('data-fold-text') || this.hasAttribute('data-fold-content') ? 300 * 27.2 : 0
+  })
+  try {
+    const text = Array.from({ length: 300 }, (_, i) => `#${i + 1} Verifying Checksum`).join('\n')
+    renderWithQuery(<TaskMessageBubble message={{ ...makeTaskMessage(), role: 'user', origin: 'console_node', text }} agent={agent} />)
+    expect(screen.getByRole('button', { name: 'Show more (300 lines)' })).toHaveAttribute('aria-expanded', 'false')
+  } finally {
+    height.mockRestore()
+  }
 })

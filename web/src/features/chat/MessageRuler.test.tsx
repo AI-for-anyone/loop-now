@@ -409,7 +409,7 @@ describe('centered conversation stream', () => {
 
   it('caps user bubbles at 82% inside the centered column', () => {
     render(<List pages={pagesOf(texts(2))} turnsBefore={0} turnsTotal={2} />)
-    expect(screen.getByText('Question 1')).toHaveClass('max-w-[82%]')
+    expect(screen.getByText('Question 1').closest('[data-user-bubble]')).toHaveClass('max-w-[82%]')
   })
 
   it('aligns inserted flow items directly with the centered conversation column without a left gutter shift', () => {

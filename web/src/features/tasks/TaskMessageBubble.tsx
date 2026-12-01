@@ -23,7 +23,7 @@ export function TaskMessageBubble({ message, agent, taskId, nodeRunId, runtimeId
     if (message.origin === 'sleep_wake') return <SleepWakeStamp text={message.text} at={message.createdAt} agentName={agent.name} sleepId={message.wakeSleepId} />
     if (message.origin === 'inbox_reminder') return <InboxReminderLine at={message.createdAt} agentName={agent.name} wakeSleepId={message.wakeSleepId} note={message.text} />
     if (message.origin === 'task_node') return <PlatformChatReminder text={message.text} label={t.tasks.user} wakeSleepId={message.wakeSleepId} />
-    return <UserChatBubble text={message.text} time={t.chat.time(message.createdAt)} wakeSleepId={message.wakeSleepId} />
+    return <UserChatBubble foldKey={message.id} text={message.text} time={t.chat.time(message.createdAt)} wakeSleepId={message.wakeSleepId} />
   }
   return <AgentChatReply agent={agent} metadata={<><Badge tone="info">{copy.workOutput}</Badge><time dateTime={message.createdAt}>{t.chat.time(message.createdAt)}</time>{message.status !== 'completed' && <Badge tone={message.status === 'failed' ? 'danger' : message.status === 'interrupted' ? 'interrupted' : 'busy'} role="status">{stopped ? t.chat.status.user_stopped : t.tasks.messageStatuses[message.status]}</Badge>}</>}>
     <Markdown text={message.text} cursor={message.status === 'running'} folder={folder} />

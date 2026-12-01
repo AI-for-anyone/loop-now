@@ -42,7 +42,7 @@ export function TaskInboxMessageBubble({
   const reference = <p className="text-xs [overflow-wrap:anywhere]">{copy.original} · {message.id}{message.inReplyTo && <> · {copy.inReplyTo} · {message.inReplyTo}</>}</p>
   return <div className="flex min-w-0 flex-col gap-2" data-inbox-message-id={message.id}>
     {message.from.kind === 'console' ? <>
-      <UserChatBubble images={<MessageImages images={message.images} />} text={message.text} time={t.chat.time(message.createdAt)} interrupted={message.whenBusy === 'interrupt'} />
+      <UserChatBubble foldKey={message.id} images={<MessageImages images={message.images} />} text={message.text} time={t.chat.time(message.createdAt)} interrupted={message.whenBusy === 'interrupt'} />
       <div className="flex flex-wrap justify-end gap-2 text-xs">{source}{message.cancelledAt ? <Badge>{t.inbox.cancelled}</Badge> : <Badge tone={message.readAt ? 'success' : 'warning'}>{message.readAt ? copy.read : copy.unread}</Badge>}</div>
     </> : message.from.kind === 'agent' ? <AgentChatReply agent={{ id: message.from.id ?? message.from.address ?? message.from.name, name: sender.title }} metadata={<><time dateTime={message.createdAt}>{t.chat.time(message.createdAt)}</time>{source}{sender.deleted && <Badge>{sender.deleted}</Badge>}</>}><Markdown text={message.text} folder={replyFolder} /><MessageImages images={message.images} /></AgentChatReply>
       : <><PlatformChatReminder text={message.text} label={sender.title} />{source}<MessageImages images={message.images} /></>}
