@@ -25,6 +25,7 @@ const signedOutAccount: Schemas['RelayAccount'] = {
   relayUrl: 'https://relay.loop-now.app',
   signedIn: false,
   accountId: null,
+  account: null,
   signedInAt: null,
   signIn: null,
   error: null,
@@ -34,6 +35,7 @@ const signedInAccount: Schemas['RelayAccount'] = {
   relayUrl: 'https://relay.loop-now.app',
   signedIn: true,
   accountId: 'user_2abc123',
+  account: null,
   signedInAt: '2026-11-28T10:00:00Z',
   signIn: null,
   error: null,
@@ -229,6 +231,72 @@ describe('Phones and other devices settings', () => {
     expect(await within(accountSection).findByRole('button', { name: 'Sign in to Loop Now' })).toBeInTheDocument()
     expect(within(accountSection).queryByRole('button', { name: 'Turn on access from phones' })).toBeNull()
     expect(within(tunnelSection).getByRole('switch', { name: 'Allow access from phones' })).toBeDisabled()
+  })
+
+  it('shows who is signed in (name and email, else email, else "Loop Now account") and asks the relay again once per visit', async () => {
+    let account: Schemas['RelayAccount'] = { ...signedInAccount, account: { email: 'alice@example.com', name: null } }
+    let refreshes = 0
+    server.use(
+      http.get(apiUrl('/relay-account'), () => HttpResponse.json(account)),
+      http.post(apiUrl('/relay-account/refresh'), () => {
+        refreshes += 1
+        account = { ...account, account: { email: 'alice@example.com', name: 'Alice Liddell' } }
+        return HttpResponse.json(account)
+      }),
+      ...baseHandlers([]),
+    )
+
+    let view = renderRoutes(routes, '/settings/devices')
+    let section = await screen.findByRole('region', { name: 'Loop Now account' })
+    // The visit's refresh brings the name the person added to the account.
+    const identity = await within(section).findByText('Alice Liddell')
+    expect(identity.tagName).toBe('BDI')
+    const row = identity.closest('div')!
+    expect(within(row).getByText('Signed in as')).toBeInTheDocument()
+    expect(within(row).getByText('alice@example.com').tagName).toBe('BDI')
+    expect(refreshes).toBe(1)
+    focusManager.setFocused(false)
+    focusManager.setFocused(true)
+    focusManager.setFocused(undefined)
+    await waitFor(() => expect(within(section).getByText('Alice Liddell')).toBeInTheDocument())
+    expect(refreshes).toBe(1)
+    view.unmount()
+
+    // Email only: the full email (Settings is not always on screen).
+    account = { ...signedInAccount, account: { email: 'bob@example.com', name: null } }
+    server.use(http.post(apiUrl('/relay-account/refresh'), () => HttpResponse.json(account)))
+    view = renderRoutes(routes, '/settings/devices')
+    section = await screen.findByRole('region', { name: 'Loop Now account' })
+    const emailOnly = (await within(section).findByText('Signed in as')).closest('div')!
+    expect(within(emailOnly).getByText('bob@example.com').tagName).toBe('BDI')
+    view.unmount()
+
+    // Neither, or a relay that never reported them: "Loop Now account".
+    for (const profile of [{ email: null, name: null }, null]) {
+      account = { ...signedInAccount, account: profile }
+      view = renderRoutes(routes, '/settings/devices')
+      section = await screen.findByRole('region', { name: 'Loop Now account' })
+      const neither = (await within(section).findByText('Signed in as')).closest('div')!
+      expect(within(neither).getByText('Loop Now account')).toBeInTheDocument()
+      view.unmount()
+    }
+  })
+
+  it('does not ask the relay for the account while signed out', async () => {
+    let refreshes = 0
+    server.use(
+      http.get(apiUrl('/relay-account'), () => HttpResponse.json(signedOutAccount)),
+      http.post(apiUrl('/relay-account/refresh'), () => {
+        refreshes += 1
+        return HttpResponse.json(signedOutAccount)
+      }),
+      ...baseHandlers([]),
+    )
+    renderRoutes(routes, '/settings/devices')
+    const section = await screen.findByRole('region', { name: 'Loop Now account' })
+    expect(await within(section).findByRole('button', { name: 'Sign in to Loop Now' })).toBeInTheDocument()
+    expect(within(section).queryByText('Signed in as')).toBeNull()
+    expect(refreshes).toBe(0)
   })
 
   it('shows a persistent notice on later visits when signed in with access from phones off, turns it on via PUT /tunnel, surfaces errors, and hides once on', async () => {

@@ -206,6 +206,7 @@ func (s *Server) Routes() []Route {
 		{"GET", "/device-pairings/{pairingId}", "getDevicePairing", LocalOnly, s.getDevicePairing},
 		{"GET", "/relay-account", "getRelayAccount", LocalOnly, s.getRelayAccount},
 		{"DELETE", "/relay-account", "signOutRelayAccount", LocalOnly, s.signOutRelayAccount},
+		{"POST", "/relay-account/refresh", "refreshRelayAccount", LocalOnly, s.refreshRelayAccount},
 		{"POST", "/relay-account/sign-in", "startRelaySignIn", LocalOnly, s.startRelaySignIn},
 		{"DELETE", "/relay-account/sign-in", "cancelRelaySignIn", LocalOnly, s.cancelRelaySignIn},
 		{"GET", "/tunnel", "getTunnel", LocalOnly, s.getTunnel},

@@ -78,11 +78,15 @@ export const server = setupServer(
       relayUrl: 'https://relay.loop-now.app',
       signedIn: false,
       accountId: null,
+      account: null,
       signedInAt: null,
       signIn: null,
       error: null,
     }),
   ),
+  // Settings asks the relay again for the account's name and email: it answers whatever GET /relay-account answers
+  // (tests override that one).
+  http.post(apiUrl('/relay-account/refresh'), async () => HttpResponse.json(await (await fetch(apiUrl('/relay-account'))).json())),
   http.get(apiUrl('/tunnel'), () =>
     HttpResponse.json({
       enabled: false,

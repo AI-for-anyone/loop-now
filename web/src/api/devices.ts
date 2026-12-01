@@ -112,6 +112,24 @@ export function useRelayAccount(enabled = true) {
   })
 }
 
+// Asks the server to read the signed-in account's name and email from the relay again (the server limits it to once a
+// minute and keeps the last values when the relay fails). The relay may have signed this computer out meanwhile.
+export function useRefreshRelayAccount() {
+  const client = useQueryClient()
+  return useMutation<Schemas['RelayAccount'], ApiError, void>({
+    mutationFn: () => call(api.POST('/relay-account/refresh')),
+    onSuccess: (account) => {
+      const before = client.getQueryData<Schemas['RelayAccount']>(deviceKeys.relayAccount)
+      client.setQueryData(deviceKeys.relayAccount, account)
+      if (before?.signedIn && !account.signedIn) {
+        void client.invalidateQueries({ queryKey: deviceKeys.tunnel })
+        void client.invalidateQueries({ queryKey: deviceKeys.relayHosts })
+        void client.invalidateQueries({ queryKey: deviceKeys.relayOpenLink })
+      }
+    },
+  })
+}
+
 export function useStartRelaySignIn() {
   const client = useQueryClient()
   return useMutation<Schemas['RelaySignIn'], ApiError, void>({

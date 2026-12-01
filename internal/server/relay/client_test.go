@@ -194,3 +194,24 @@ func TestSendEventToTheHostsAccount(t *testing.T) {
 		t.Fatalf("another account's host: %v", err)
 	}
 }
+
+func TestGetAccount(t *testing.T) {
+	fake, c, cred := signedInClient(t)
+	ctx := context.Background()
+	got, err := c.GetAccount(ctx, cred)
+	if err != nil || got.ID != "acct-1" || got.Email != nil || got.Name != nil {
+		t.Fatalf("an account without email and name: %+v %v", got, err)
+	}
+	fake.SetAccount("acct-1", ptr("alice@example.com"), ptr("Alice Liddell"))
+	got, err = c.GetAccount(ctx, cred)
+	if err != nil || got.ID != "acct-1" || deref(got.Email) != "alice@example.com" || deref(got.Name) != "Alice Liddell" {
+		t.Fatalf("an account with both: %+v %v", got, err)
+	}
+	if _, err := c.GetAccount(ctx, "lnh_not-a-credential"); relay.Code(err) != relay.CodeUnauthorized {
+		t.Fatalf("a refused credential: %v", err)
+	}
+	fake.NoAccountData = true
+	if _, err := c.GetAccount(ctx, cred); relay.Code(err) != relay.CodeNotFound {
+		t.Fatalf("a relay without GET /v1/account: %v", err)
+	}
+}

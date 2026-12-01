@@ -973,9 +973,11 @@ export interface paths {
         /**
          * Read which Loop Now account this computer is signed in to
          * @description A Loop Now account (at the relay, relayUrl) gives this computer a tunnel address for phones (see GET /tunnel).
-         *     The relay reports only the account's id. signIn is the sign-in waiting for the browser, if any; error says why
-         *     the last sign-in did not finish. The host credential the relay issued is kept in the data folder, readable only
-         *     by the user the server runs as, and never shown or logged.
+         *     account is the account's email and name as the relay last reported them: at sign-in, at server start, and
+         *     when the console asks (POST /relay-account/refresh). signIn is the sign-in waiting for the browser, if any;
+         *     error says why the last sign-in did not finish. The host credential the relay issued is kept in the data
+         *     folder, readable only by the user the server runs as, and never shown or logged; the email and name are kept
+         *     with it and never logged.
          */
         get: operations["getRelayAccount"];
         put?: never;
@@ -1018,6 +1020,30 @@ export interface paths {
          * @description Closes the sign-in's loopback listener; a browser that returns later finds nothing. Does nothing when no sign-in waits.
          */
         delete: operations["cancelRelaySignIn"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/relay-account/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask the relay again for the signed-in account's email and name
+         * @description For Settings › Phones and other devices: while signed in, the server asks the relay for the account's email
+         *     and name (GET /v1/account), keeps them and answers like GET /relay-account. Best effort: the relay is asked at
+         *     most once a minute (a sign-in and the server start count), waits a few seconds at most, and when it fails the
+         *     last known values stay. A credential the relay refuses signs this computer out, as anywhere else. Signed out,
+         *     nothing is asked.
+         */
+        post: operations["refreshRelayAccount"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -5055,8 +5081,13 @@ export interface components {
             /** @description The relay this server signs in to, such as https://relay.loop-now.app */
             relayUrl: string;
             signedIn: boolean;
-            /** @description The account's id at the relay while signed in (the relay reports no name or email yet); null otherwise */
+            /** @description The account's id at the relay while signed in (an opaque id, not for display); null otherwise */
             accountId: string | null;
+            /**
+             * @description Who this computer is signed in as, for display, as the relay last reported it; null when signed out or when
+             *     the relay has not reported it (a relay without this data)
+             */
+            account: components["schemas"]["RelayAccountProfile"] | null;
             /**
              * Format: date-time
              * @description When this computer signed in; null when signed out
@@ -5069,6 +5100,16 @@ export interface components {
              *     English; null after a sign-in succeeded and while a new one waits
              */
             error: string | null;
+        };
+        /**
+         * @description The signed-in account's email and name, for display only. Show them as plain text, isolated from the text
+         *     around them (they may be written right to left); mask the email where it stays on screen.
+         */
+        RelayAccountProfile: {
+            /** @description The account's primary email address; null when the relay does not know it */
+            email: string | null;
+            /** @description The full name on the account (often from the Google or GitHub profile); null when it has none, as after an email-code sign-up */
+            name: string | null;
         };
         RelaySignIn: {
             /** @description The relay's sign-in page (…/connect?redirect_uri=…), to open in the system browser */
@@ -13023,6 +13064,30 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    refreshRelayAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The account, refreshed when the relay answered */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RelayAccount"];
+                };
             };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];

@@ -36,6 +36,7 @@ export const devices = {
     signIn: '登录 Loop Now 账号',
     startingSignIn: '正在打开登录页面…',
     signedIn: '已登录',
+    signedInAs: '当前账号',
     accountId: '账号 ID',
     signedInAt: '登录时间',
     relayUrl: '中继服务',

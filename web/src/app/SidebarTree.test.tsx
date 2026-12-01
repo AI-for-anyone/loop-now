@@ -246,7 +246,8 @@ describe('Codex-style sidebar tree', () => {
         HttpResponse.json({
           relayUrl: 'https://relay.loop-now.app',
           signedIn: true,
-          accountId: 'alice@example.com',
+          accountId: 'c73ac00f-1d2e-4f5a-8b9c-0d1e2f3a4b5c',
+          account: { email: 'alice@example.com', name: null },
           signedInAt: '2026-11-29T10:00:00Z',
           signIn: null,
           error: null,
@@ -264,12 +265,16 @@ describe('Codex-style sidebar tree', () => {
     const { router, unmount } = renderRoutes(routes, '/')
     const nav = sidebar()
 
-    // Signed-in account displays masked email.
+    // Without a name, the row shows the email masked (it stays on screen), never the account id.
     const accountTrigger = await within(nav).findByRole('button', { name: /al\*\*\*@example\.com/ })
     expect(accountTrigger).toHaveTextContent('Loop Now account · Local online')
+    expect(accountTrigger).not.toHaveTextContent('c73ac00f')
+    expect(accountTrigger).toHaveTextContent(/^A/)
 
     await user.click(accountTrigger)
     const menu = await screen.findByRole('menu')
+    // The opened menu shows the full email.
+    expect(within(menu).getByText('alice@example.com')).toBeInTheDocument()
     expect(within(menu).getByText('Signed in to Loop Now account')).toBeInTheDocument()
     expect(within(menu).getByRole('menuitem', { name: /Settings/ })).toBeInTheDocument()
     expect(within(menu).getByRole('menuitem', { name: 'Phones and other devices' })).toBeInTheDocument()
@@ -299,6 +304,7 @@ describe('Codex-style sidebar tree', () => {
           relayUrl: 'https://relay.loop-now.app',
           signedIn: false,
           accountId: null,
+          account: null,
           signedInAt: null,
           signIn: null,
           error: null,
@@ -310,6 +316,67 @@ describe('Codex-style sidebar tree', () => {
     expect(signedOutTrigger).toHaveTextContent('Not signed in')
     await user.click(signedOutTrigger)
     expect(within(await screen.findByRole('menu')).getByText('Not signed in')).toBeInTheDocument()
+  })
+
+  it('the user row shows the account name first, then the masked email, then "Loop Now account", never the id, isolated as bidi text', async () => {
+    setupTree()
+    let profile: { email: string | null; name: string | null } | null = { email: 'alice@example.com', name: 'Alice Liddell' }
+    server.use(
+      http.get(apiUrl('/relay-account'), () =>
+        HttpResponse.json({
+          relayUrl: 'https://relay.loop-now.app',
+          signedIn: true,
+          accountId: 'c73ac00f-1d2e-4f5a-8b9c-0d1e2f3a4b5c',
+          account: profile,
+          signedInAt: '2026-11-29T10:00:00Z',
+          signIn: null,
+          error: null,
+        }),
+      ),
+    )
+    const user = userEvent.setup()
+
+    // Name and email: the row shows the name; the menu shows the name with the full email under it.
+    let view = renderRoutes(routes, '/')
+    let trigger = await within(sidebar()).findByRole('button', { name: /Alice Liddell/ })
+    expect(trigger).not.toHaveTextContent('alice')
+    expect(trigger).not.toHaveTextContent('c73ac00f')
+    expect(within(trigger).getByText('Alice Liddell').tagName).toBe('BDI')
+    await user.click(trigger)
+    let menu = await screen.findByRole('menu')
+    expect(within(menu).getByText('Alice Liddell').tagName).toBe('BDI')
+    expect(within(menu).getByText('alice@example.com').tagName).toBe('BDI')
+    expect(within(menu).queryByText(/c73ac00f/)).toBeNull()
+    await user.keyboard('{Escape}')
+    view.unmount()
+
+    // A right-to-left name stays isolated from the text around it.
+    profile = { email: null, name: 'מרים כהן' } // check-english: zh (a right-to-left name tests the bidi isolation)
+    view = renderRoutes(routes, '/')
+    trigger = await within(sidebar()).findByRole('button', { name: /מרים כהן/ }) // check-english: zh (as above)
+    expect(within(trigger).getByText('מרים כהן').tagName).toBe('BDI') // check-english: zh (as above)
+    await user.click(trigger)
+    menu = await screen.findByRole('menu')
+    expect(within(menu).getByText('Signed in to Loop Now account')).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    view.unmount()
+
+    // Neither: "Loop Now account", with the initial L.
+    profile = { email: null, name: null }
+    view = renderRoutes(routes, '/')
+    trigger = await within(sidebar()).findByRole('button', { name: 'Account and settings: Loop Now account' })
+    expect(trigger).toHaveTextContent(/^LLoop Now account/)
+    expect(trigger).not.toHaveTextContent('c73ac00f')
+    view.unmount()
+
+    // A relay that never reported the account: the same.
+    profile = null
+    renderRoutes(routes, '/')
+    trigger = await within(sidebar()).findByRole('button', { name: 'Account and settings: Loop Now account' })
+    await user.click(trigger)
+    menu = await screen.findByRole('menu')
+    expect(within(menu).getAllByText('Loop Now account').length).toBeGreaterThan(0)
+    expect(within(menu).queryByText(/c73ac00f/)).toBeNull()
   })
 
   it('on the remote door, neither the user row nor the opened account menu header claims Not signed in', async () => {

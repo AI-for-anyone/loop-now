@@ -44,6 +44,9 @@ type Fake struct {
 	URL string
 	// HostLimit is the cap of hosts per account (3 by default).
 	HostLimit int
+	// NoAccountData plays a relay from before the account object: the code exchange answers without account and
+	// GET /v1/account is 404.
+	NoAccountData bool
 
 	srv *httptest.Server
 	mu  sync.Mutex
@@ -57,7 +60,13 @@ type Fake struct {
 	revoked []string
 	events  []Event
 	down    bool
+	// profiles is what the relay knows about each account (SetAccount); an account without one has null email and
+	// name.
+	profiles map[string]Profile
 }
+
+// Profile is the email and name the relay reports for an account; nil is null.
+type Profile struct{ Email, Name *string }
 
 // Event is an event a host sent (POST /v1/hosts/{id}/events): the host it was sent for, the body as sent and the
 // status the fake answered.
@@ -75,7 +84,8 @@ type failure struct {
 
 // New starts a fake relay, closed when the test ends.
 func New(t testing.TB) *Fake {
-	f := &Fake{HostLimit: 3, codes: map[string]*code{}, creds: map[string]string{}, hosts: map[string]*Host{}, fail: map[string][]failure{}}
+	f := &Fake{HostLimit: 3, codes: map[string]*code{}, creds: map[string]string{}, hosts: map[string]*Host{}, fail: map[string][]failure{},
+		profiles: map[string]Profile{}}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	f.URL = f.srv.URL
 	t.Cleanup(f.srv.Close)
@@ -221,6 +231,20 @@ func (f *Fake) Hosts() []Host {
 	return out
 }
 
+// SetAccount sets the email and name the relay reports for account (in the code exchange and GET /v1/account), as an
+// approval on /connect copies them from the person's profile.
+func (f *Fake) SetAccount(account string, email, name *string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.profiles[account] = Profile{Email: email, Name: name}
+}
+
+// accountJSONLocked is the contract's account object of account.
+func (f *Fake) accountJSONLocked(account string) map[string]any {
+	p := f.profiles[account]
+	return map[string]any{"id": account, "email": p.Email, "name": p.Name}
+}
+
 // SetOnline sets what GET /v1/hosts reports as the host's online.
 func (f *Fake) SetOnline(hostID string, online bool) {
 	f.mu.Lock()
@@ -313,6 +337,15 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 		f.revoked = append(f.revoked, credential)
 		f.mu.Unlock()
 		w.WriteHeader(http.StatusNoContent)
+	case "GET /v1/account":
+		if f.NoAccountData {
+			writeError(w, http.StatusNotFound, "not_found", "No such path.")
+			return
+		}
+		f.mu.Lock()
+		body := map[string]any{"account": f.accountJSONLocked(account)}
+		f.mu.Unlock()
+		writeJSON(w, http.StatusOK, body)
 	case "GET /v1/hosts":
 		f.list(w, account)
 	case "POST /v1/hosts":
@@ -380,7 +413,11 @@ func (f *Fake) token(w http.ResponseWriter, r *http.Request) {
 	c.used = true
 	c.credential = "lnh_" + random()
 	f.creds[c.credential] = c.account
-	writeJSON(w, http.StatusOK, map[string]string{"credential": c.credential, "credentialId": "cred-" + c.account, "accountId": c.account, "tokenType": "Bearer"})
+	body := map[string]any{"credential": c.credential, "credentialId": "cred-" + c.account, "accountId": c.account, "tokenType": "Bearer"}
+	if !f.NoAccountData {
+		body["account"] = f.accountJSONLocked(c.account)
+	}
+	writeJSON(w, http.StatusOK, body)
 }
 
 func (f *Fake) register(w http.ResponseWriter, r *http.Request, account string) {
