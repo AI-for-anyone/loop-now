@@ -11,9 +11,9 @@ import (
 	"loop-now/internal/server/workflow"
 )
 
-// Summary is the task object (TaskSummary in api/openapi.yaml). Number is the task's number within the project (shown
-// as #12 in the console): it starts at 1, is assigned by the storage layer on creation, and never changes or gets
-// reused.
+// Summary is the task object (TaskSummary in api/openapi.yaml). Number is the task's number (shown as #12 in the
+// console): the storage layer assigns it on creation from one counter for the whole instance, and it never changes or
+// gets reused. Tasks created before that counter (migration 23) keep the number their project's own counter gave them.
 type Summary struct {
 	ID               uuid.UUID  `json:"id"`
 	ProjectID        uuid.UUID  `json:"projectId"`

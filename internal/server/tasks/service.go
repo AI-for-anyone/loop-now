@@ -331,9 +331,11 @@ func (s *Service) Create(ctx context.Context, p auth.Principal, in taskmodel.Cre
 		if in.Workspace != nil {
 			// The generated branch carries the task's number. Write transactions are serialized, so the next number
 			// read here is the one the store assigns; the store checks that it is.
-			if e := tx.QueryRow(ctx, `SELECT last_task_number+1 FROM projects WHERE id=$1`, *a.ProjectID).Scan(&r.View.Task.Number); e != nil {
+			number, e := store.NextTaskNumber(ctx, tx)
+			if e != nil {
 				return taskmodel.Record{}, nil, e
 			}
+			r.View.Task.Number = number
 			r.View.Workspace = s.newWorkspace(workspace, id, r.View.Task.Number, in.Title)
 			mode := r.View.Workspace.Mode
 			r.View.Task.WorkspaceMode = &mode
