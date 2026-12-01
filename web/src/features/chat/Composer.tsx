@@ -90,7 +90,7 @@ const encoder = new TextEncoder()
 type CommandList = Schemas['AgentCommandList']
 
 // Names of the built-in platform commands listed by the server; null while the list hasn't been fetched yet.
-const platformNames = (list: CommandList | undefined) => (list ? new Set(list.commands.filter((command) => command.source === 'platform').map((command) => command.name)) : null)
+const platformNames = (list: CommandList | undefined) => (list ? new Set(list.commands.filter((command) => command.group === 'platform').map((command) => command.name)) : null)
 
 const COMPOSER_MAX_HEIGHT = 160
 const COMPOSER_MIN_CAP_HEIGHT = 88
@@ -167,8 +167,8 @@ export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBy
   const listed = commands.data?.commands ?? []
   const inputDisabled = disabled
   const submitDisabled = disabled
-  // "/" text with images is an ordinary message, so platform commands aren't suggested.
-  const pool = images.length > 0 ? listed.filter((command) => command.source !== 'platform') : listed
+  // "/" text with images is an ordinary message, so Loop Now's commands aren't suggested.
+  const pool = images.length > 0 ? listed.filter((command) => command.group !== 'platform') : listed
   const matched = matchCommands(pool, token ?? '/')
   const selectable = matched.filter((command) => command.available)
   const blocked = matched.filter((command) => !command.available)
@@ -180,7 +180,7 @@ export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBy
       : !commands.data || !listRuntime
         ? t.chat.commands.loading
         : !listRuntime.capabilities.nativeCommands
-          ? t.chat.commands.noPi(listRuntime.name)
+          ? t.chat.commands.noNative(listRuntime.name)
           : commands.data.capturedAt === null
             ? t.chat.commands.notCaptured
             : t.chat.commands.noMatch
@@ -192,10 +192,10 @@ export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBy
   const optionId = (index: number) => `${listId}-${index}`
   const pendingCaret = useRef<number | null>(null)
   const choose = (command: Command) => {
-    const next = command.source === 'platform'
+    const next = command.group === 'platform'
       ? { text: `/${command.name}${text.match(/\s[\s\S]*$/)?.[0] ?? ''}`, caret: command.name.length + 1 }
       : applyCommand(text, command)
-    if (command.source === 'platform') setDismissed(`/${command.name}`)
+    if (command.group === 'platform') setDismissed(`/${command.name}`)
     pendingCaret.current = next.caret
     setText(next.text)
     setCaret(next.caret)

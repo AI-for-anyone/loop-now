@@ -5,21 +5,22 @@ import { describe, expect, it } from 'vitest'
 import type { Schemas } from '@/api/client'
 import { apiUrl, errorBody, makeMessage, makeRun } from '@/test/api'
 import { renderWithQuery } from '@/test/render'
-import { claudeCodeList, commandList, piCommand, platformCommands } from '@/test/commands'
+import { claudeCodeList, cliCommand, cliSkill, commandList, platformCommands } from '@/test/commands'
 import { runtimeDefinitions } from '@/test/runtimes'
 import { server } from '@/test/server'
 import { Composer } from './Composer'
 import { applyCommand, commandText, matchCommands, slashToken } from './slash-commands'
 
-const command = piCommand
+const command = cliCommand
+// A Claude Code Agent whose CLI has run: its commands (one with an argument hint) and Skills follow Loop Now's.
 const list: Schemas['AgentCommandList'] = {
-  runtime: 'pi',
+  runtime: 'claude-code',
   capturedAt: '2026-11-10T08:00:00Z',
   commands: [
     ...platformCommands(),
-    command('review', { description: 'Review the current changes' }),
-    command('skill:loopctl', { piSource: 'skill', description: 'Manage Agents <b>and tasks</b> with loopctl' }),
-    command('summarize', { piSource: 'prompt', description: 'Write the conversation up as a summary' }),
+    command('review', { description: 'Review the current changes', argumentHint: '[target]', origin: 'builtin' }),
+    cliSkill('loop-now:loopctl', { description: 'Manage Agents <b>and tasks</b> with loopctl', origin: 'loop_now' }),
+    command('summarize', { description: 'Write the conversation up as a summary', origin: 'project' }),
   ],
 }
 
@@ -44,18 +45,22 @@ const options = () => within(screen.getByRole('listbox', { name: 'Commands' })).
 const labels = () => options().map((option) => option.querySelector('code')?.textContent)
 
 describe('the "/" command menu of the input box', () => {
-  it('reads the command list only once "/" is typed; each row is /pi:<name>, source and description (the extension text shown as plain text); the input points at the selected item', async () => {
+  it('reads the command list only once "/" is typed; three groups under their headers, each row the command, its hint, where it comes from and its description; the input points at the selected item', async () => {
     const { user, input, reads } = setup()
     await user.type(input, 'Hello')
     expect(screen.queryByRole('listbox')).toBeNull()
     expect(reads()).toBe(0)
     await user.clear(input)
     await user.type(input, '/')
-    await waitFor(() => expect(labels()).toEqual(['/session', '/new', '/compact [instructions]', '/reload', '/copy', '/export [html|jsonl]', '/resume [session-id]', '/pi:review', '/pi:skill:loopctl', '/pi:summarize']))
+    await waitFor(() => expect(labels()).toEqual(['/session', '/new', '/compact', '/reload', '/copy', '/export', '/resume', '/review', '/summarize', '/loop-now:loopctl']))
     expect(reads()).toBe(1)
-    expect(options()[7]).toHaveTextContent('/pi:reviewExtension commandReview the current changes')
-    expect(options()[8]).toHaveTextContent('/pi:skill:loopctlSkillManage Agents <b>and tasks</b> with loopctl')
-    expect(options()[9]).toHaveTextContent('/pi:summarizePrompt templateWrite the conversation up as a summary')
+    const listbox = screen.getByRole('listbox', { name: 'Commands' })
+    expect(within(listbox).getAllByRole('group').map((group) => group.getAttribute('aria-label'))).toEqual(['Loop Now commands', 'Claude Code commands', 'Skills'])
+    expect(within(within(listbox).getByRole('group', { name: 'Skills' })).getAllByRole('option')).toHaveLength(1)
+    expect(options()[2]).toHaveTextContent('/compact[instructions]Loop NowCompact the current context')
+    expect(options()[7]).toHaveTextContent('/review[target]Built-inReview the current changes')
+    expect(options()[8]).toHaveTextContent('/summarizeProjectWrite the conversation up as a summary')
+    expect(options()[9]).toHaveTextContent('/loop-now:loopctlLoop NowManage Agents <b>and tasks</b> with loopctl')
     expect(options()[0]).toHaveAttribute('aria-selected', 'true')
     expect(input).toHaveAttribute('aria-activedescendant', options()[0].id)
     expect(input).toHaveAttribute('aria-controls', screen.getByRole('listbox').id)
@@ -63,7 +68,7 @@ describe('the "/" command menu of the input box', () => {
   })
 
   // "Printed sheet" redesign: the menu is a small sheet, the selected item is yellow, and the source is written in a small label.
-  it('the menu is a small sheet; the selected item is yellow; the source is in a label: platform commands white on navy, Pi commands on light blue', async () => {
+  it('the menu is a small sheet; the selected item is yellow; the source is in a label: Loop Now white on navy, the CLI\'s on light paper', async () => {
     const { user, input } = setup()
     await user.type(input, '/')
     await waitFor(() => expect(options()).toHaveLength(10))
@@ -77,56 +82,75 @@ describe('the "/" command menu of the input box', () => {
     )
     for (const option of options()) expect(option).toHaveClass('aria-selected:bg-surface-active')
     expect(options()[0]).not.toHaveClass('aria-selected:bg-tint-blue')
-    expect(within(options()[0]).getByText('Platform command')).toHaveClass('rounded-full', 'bg-cta-bg', 'text-cta-fg')
-    expect(within(options()[7]).getByText('Extension command')).toHaveClass('rounded-stamp', 'bg-surface-subtle', 'text-ink-700')
+    expect(within(options()[0]).getByText('Loop Now')).toHaveClass('rounded-full', 'bg-cta-bg', 'text-cta-fg')
+    expect(within(options()[7]).getByText('Built-in')).toHaveClass('rounded-stamp', 'bg-surface-subtle', 'text-ink-700')
+    expect(options()[7].querySelector('[data-command-hint]')).toHaveClass('font-mono', 'text-ink-500')
     // A hairline divider separates the key hints at the bottom from the list.
     expect(panel.lastElementChild).toHaveClass('border-t', 'border-hairline')
   })
 
-  it('filters by the first word: those starting with the /pi: form first, then command names starting with it without pi:, then names or descriptions containing it', async () => {
+  it('filters across the groups by the first word: the group with the best match first, within a group those starting with it, then names starting with it, then names or descriptions containing it', async () => {
     const { user, input } = setup()
-    await user.type(input, '/pi:s')
-    await waitFor(() => expect(labels()).toEqual(['/pi:skill:loopctl', '/pi:summarize']))
+    await user.type(input, '/sum')
+    await waitFor(() => expect(labels()).toEqual(['/summarize', '/resume']))
+    expect(within(screen.getByRole('listbox')).getAllByRole('group').map((group) => group.getAttribute('aria-label'))).toEqual(['Claude Code commands', 'Loop Now commands'])
+    await user.clear(input)
+    await user.type(input, '/conversation')
+    await waitFor(() => expect(labels()).toEqual(['/summarize']))
     await user.clear(input)
     await user.type(input, '/rev')
-    await waitFor(() => expect(labels()).toEqual(['/pi:review']))
+    await waitFor(() => expect(labels()).toEqual(['/review']))
     await user.clear(input)
-    await user.type(input, '/summary')
-    await waitFor(() => expect(labels()).toEqual(['/pi:summarize']))
+    await user.type(input, '/loop')
+    await waitFor(() => expect(labels()).toEqual(['/loop-now:loopctl']))
     await user.clear(input)
     await user.type(input, '/nothing')
     expect(await screen.findByRole('status')).toHaveTextContent('No matching commands.')
   })
 
-  it('arrow keys move, Enter fills in "/pi:<name> " without sending; then type arguments and Enter sends the text as usual', async () => {
+  it('arrow keys move, Enter fills in the command and a space without sending; then type arguments and Enter sends the text as typed', async () => {
     const { user, input, sent } = setup()
-    await user.type(input, '/pi:')
-    await waitFor(() => expect(options()).toHaveLength(3))
-    await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{ArrowUp}')
-    expect(options()[1]).toHaveAttribute('aria-selected', 'true')
+    await user.type(input, '/loop')
+    await waitFor(() => expect(options()).toHaveLength(1))
     await user.keyboard('{Enter}')
-    expect(input).toHaveValue('/pi:skill:loopctl ')
+    expect(input).toHaveValue('/loop-now:loopctl ')
     expect(screen.queryByRole('listbox')).toBeNull()
     expect(sent).toEqual([])
     await user.type(input, 'list tasks')
     await user.keyboard('{Enter}')
-    await waitFor(() => expect(sent).toEqual([{ text: '/pi:skill:loopctl list tasks' }]))
+    await waitFor(() => expect(sent).toEqual([{ text: '/loop-now:loopctl list tasks' }]))
   })
 
   it('Tab and click fill in the same way; with arguments already typed only the first word is replaced', async () => {
     const { user, input } = setup()
-    await user.type(input, '/pi:sum')
+    await user.type(input, '/summ')
     await waitFor(() => expect(options()).toHaveLength(1))
     await user.keyboard('{Tab}')
-    expect(input).toHaveValue('/pi:summarize ')
+    expect(input).toHaveValue('/summarize ')
     await user.clear(input)
     await user.type(input, '/rev second part')
     expect(screen.queryByRole('listbox')).toBeNull()
     await user.keyboard('{Home}{ArrowRight}{ArrowRight}')
-    await waitFor(() => expect(labels()).toEqual(['/pi:review']))
+    await waitFor(() => expect(labels()).toEqual(['/review']))
     await user.click(options()[0])
-    expect(input).toHaveValue('/pi:review second part')
+    expect(input).toHaveValue('/review second part')
     expect(input).toHaveFocus()
+  })
+
+  it('a Skill the CLI takes with a dollar sign is written $<name>; "$" opens the menu too, and "/" finds it by name', async () => {
+    const codex = commandList([...platformCommands(), cliSkill('imagegen', { description: 'Make images', origin: 'builtin' }, true)], { runtime: 'codex', capturedAt: '2026-11-10T08:00:00Z' })
+    const { user, input, sent } = setup(() => HttpResponse.json(codex))
+    await user.type(input, '/imagegen')
+    await waitFor(() => expect(labels()).toEqual(['$imagegen']))
+    expect(within(screen.getByRole('listbox')).getByRole('group', { name: 'Skills' })).toBeInTheDocument()
+    await user.keyboard('{Enter}')
+    expect(input).toHaveValue('$imagegen ')
+    await user.clear(input)
+    await user.type(input, '$ima')
+    await waitFor(() => expect(labels()).toEqual(['$imagegen']))
+    await user.keyboard('{Enter}')
+    await user.type(input, 'a cat{Enter}')
+    await waitFor(() => expect(sent).toEqual([{ text: '$imagegen a cat' }]))
   })
 
   it('Esc closes the menu and Enter sends the text as typed; changing the first word opens it again', async () => {
@@ -136,35 +160,28 @@ describe('the "/" command menu of the input box', () => {
     await user.keyboard('{Escape}')
     expect(screen.queryByRole('listbox')).toBeNull()
     await user.type(input, 'i')
-    await waitFor(() => expect(labels()).toEqual(['/pi:review']))
+    await waitFor(() => expect(labels()).toEqual(['/review']))
     await user.keyboard('{Escape}{Enter}')
     await waitFor(() => expect(sent).toEqual([{ text: '/revi' }]))
   })
 
-  it('the Agent has never run (capturedAt is null): says the list appears after one run, Enter sends as usual', async () => {
+  it('the Agent has never run (capturedAt is null): says the CLI\'s list appears after one run, Enter sends as usual', async () => {
     const { user, input, sent } = setup(() => HttpResponse.json(commandList()))
     await user.type(input, '/foo')
-    expect(await screen.findByRole('status')).toHaveTextContent('The command list appears after the Agent has run once.')
+    expect(await screen.findByRole('status')).toHaveTextContent("The CLI's own commands and Skills appear after the Agent has run once.")
     expect(screen.queryByRole('listbox')).toBeNull()
     await user.keyboard('{Enter}')
     await waitFor(() => expect(sent).toEqual([{ text: '/foo' }]))
   })
 
-  it('an Agent without Pi (runtime is not pi): with no match it says the Agent has no Pi commands, not “after it has run once”', async () => {
-    const { user, input } = setup(() => HttpResponse.json(commandList(platformCommands(), { runtime: 'claude-code' })))
-    await user.type(input, '/review')
-    expect(await screen.findByRole('status')).toHaveTextContent('No matching commands. This Agent runs on Claude Code and has no Pi commands.')
-    expect(screen.getByRole('status')).not.toHaveTextContent('after the Agent has run once')
-  })
-
   it.each([
-    ['lists commands of its own but the Agent has never run', 'own-commands', /^The command list appears after the Agent has run once\.$/],
-    ['lists no commands of its own', 'no-commands', /^No matching commands\. This Agent runs on No Commands and has no Pi commands\.$/],
+    ['lists commands of its own but the Agent has never run', 'own-commands', /^The CLI's own commands and Skills appear after the Agent has run once\.$/],
+    ['lists no commands of its own', 'no-commands', /^No matching commands\. No Commands does not list commands of its own\.$/],
   ])('with no match, what is said follows whether the runtime %s, not which runtime it is', async (_, runtime, said) => {
     // Two runtimes the contract does not have: one that lists its own commands, one that does not.
     const [pi, claudeCode] = runtimeDefinitions().runtimes
     const own = { ...pi, id: 'own-commands', name: 'Own Commands', isDefault: false } as unknown as Schemas['RuntimeDefinition']
-    const none = { ...claudeCode, id: 'no-commands', name: 'No Commands' } as unknown as Schemas['RuntimeDefinition']
+    const none = { ...claudeCode, id: 'no-commands', name: 'No Commands', capabilities: { ...claudeCode.capabilities, nativeCommands: false } } as unknown as Schemas['RuntimeDefinition']
     server.use(http.get(apiUrl('/runtime-definitions'), () => HttpResponse.json({ runtimes: [pi, claudeCode, own, none] })))
     const { user, input } = setup(() => HttpResponse.json(commandList(platformCommands(), { runtime: runtime as Schemas['AgentRuntime'] })))
     await user.type(input, '/zzz')
@@ -178,7 +195,7 @@ describe('the "/" command menu of the input box', () => {
     expect(await screen.findByRole('status')).toHaveTextContent("Couldn't load the command list: Internal server error")
   })
 
-  it('a Pi Agent whose commands were read but nothing matches: only says nothing matches', async () => {
+  it('an Agent whose CLI commands were read but nothing matches: only says nothing matches', async () => {
     const { user, input } = setup()
     await user.type(input, '/zzz')
     expect(await screen.findByRole('status')).toHaveTextContent(/^No matching commands\.$/)
@@ -186,49 +203,50 @@ describe('the "/" command menu of the input box', () => {
 
   it('when the command list cannot be read it says why and does not block sending', async () => {
     const { user, input, sent } = setup(() => HttpResponse.json(errorBody('internal_error', 'boom'), { status: 500 }))
-    await user.type(input, '/pi:review')
+    await user.type(input, '/review')
     expect(await screen.findByRole('status')).toHaveTextContent(/^Couldn't load the command list: Internal server error/)
     await user.keyboard('{Enter}')
-    await waitFor(() => expect(sent).toEqual([{ text: '/pi:review' }]))
+    await waitFor(() => expect(sent).toEqual([{ text: '/review' }]))
   })
 
-  it('a Claude Code Agent: no /pi: commands; usable platform commands are suggested as usual, /compact, /export and /resume are listed under “Not available now” with the reason', async () => {
+  it('a Claude Code Agent whose CLI has not run: usable Loop Now commands as usual; /compact, /export and /resume under “Not available now” with their reasons', async () => {
     const { user, input, sent } = setup(() => HttpResponse.json(claudeCodeList()))
     await user.type(input, '/')
     await waitFor(() => expect(labels()).toEqual(['/session', '/new', '/reload', '/copy']))
     const blocked = screen.getByRole('group', { name: 'Not available now' })
-    expect([...blocked.querySelectorAll('code')].map((code) => code.textContent)).toEqual(['/compact [instructions]', '/export [html|jsonl]', '/resume [session-id]'])
-    expect(within(blocked).getAllByText("This Agent runs on Claude Code, which doesn't support this command")).toHaveLength(3)
+    expect([...blocked.querySelectorAll('code')].map((code) => code.textContent)).toEqual(['/compact', '/export', '/resume'])
+    expect(within(blocked).getByText('No session yet. Send a message first')).toBeInTheDocument()
+    expect(within(blocked).getAllByText("This Agent runs on Claude Code, which doesn't support this command")).toHaveLength(2)
     expect(within(blocked).queryByRole('option')).toBeNull()
-    // When no command matches, it only says so; it does not say “The command list appears after the Agent has run once”,
-    // because this Agent has no Pi and would not get a list by running either.
     await user.clear(input)
     await user.type(input, '/review')
-    expect(await screen.findByRole('status')).toHaveTextContent('No matching commands.')
+    expect(await screen.findByRole('status')).toHaveTextContent("The CLI's own commands and Skills appear after the Agent has run once.")
     expect(screen.queryByRole('listbox')).toBeNull()
     await user.keyboard('{Enter}')
     await waitFor(() => expect(sent).toEqual([{ text: '/review' }]))
   })
 
-  it('platform command descriptions use the server\'s Chinese and English text, picked by UI language; filtering uses that text too', async () => {
+  it('Loop Now command descriptions use the server\'s Chinese and English text, picked by UI language; filtering uses that text too', async () => {
     const [session] = platformCommands()
-    const ping = { ...session, name: 'ping', usage: '/ping [host]', description: { 'zh-CN': '测一下网络', 'en-US': 'Check the network' } } // check-english: zh (LocalizedText: the Chinese entry is part of the data)
+    const ping = { ...session, name: 'ping', invocation: '/ping', argumentHint: '[host]', description: { 'zh-CN': '测一下网络', 'en-US': 'Check the network' } } // check-english: zh (LocalizedText: the Chinese entry is part of the data)
     const { user, input } = setup(() => HttpResponse.json(commandList([session, ping])))
     await user.type(input, '/network')
-    await waitFor(() => expect(labels()).toEqual(['/ping [host]']))
-    expect(options()[0]).toHaveTextContent('/ping [host]Platform commandCheck the network')
+    await waitFor(() => expect(labels()).toEqual(['/ping']))
+    expect(options()[0]).toHaveTextContent('/ping[host]Loop NowCheck the network')
     expect(options()[0]).not.toHaveTextContent('测一下网络') // check-english: zh (the zh-CN half of the two-language description must not show)
   })
 
-  it('built-in commands follow only the server\'s list: unlisted ones are not shown, extra ones are shown as is (no description, none written)', async () => {
+  it('commands follow only the server\'s list: unlisted ones are not shown, extra ones are shown as is (no description, none written)', async () => {
     const [session] = platformCommands()
-    const ping = { ...session, name: 'ping', usage: '/ping [host]', description: null }
-    const { user, input } = setup(() => HttpResponse.json(commandList([session, ping])))
+    const ping = { ...session, name: 'ping', invocation: '/ping', argumentHint: '[host]', description: null }
+    const { user, input } = setup(() => HttpResponse.json(commandList([session, ping, command('plain')])))
     await user.type(input, '/')
-    await waitFor(() => expect(labels()).toEqual(['/session', '/ping [host]']))
-    expect(options()[0]).toHaveTextContent('/sessionPlatform commandShow the current session, model, and process')
-    // When the server gives no description (null), none is shown, and the console does not fill one in with its own text.
-    expect(options()[1]).toHaveTextContent(/^\/ping \[host\]Platform command$/)
+    await waitFor(() => expect(labels()).toEqual(['/session', '/ping', '/plain']))
+    expect(options()[0]).toHaveTextContent('/sessionLoop NowShow the current session, model, and process')
+    // When the server gives no description (null), none is shown, and the console does not fill one in with its own text; a CLI
+    // command whose origin is not known has no label.
+    expect(options()[1]).toHaveTextContent(/^\/ping\[host\]Loop Now$/)
+    expect(options()[2]).toHaveTextContent(/^\/plain$/)
     await user.keyboard('{ArrowDown}{Enter}')
     expect(input).toHaveValue('/ping')
   })
@@ -237,13 +255,13 @@ describe('the "/" command menu of the input box', () => {
     const commands = platformCommands({ compact: { available: false, unavailableReason: 'session_none' }, export: { available: false, unavailableReason: 'session_missing' } })
     const { user, input } = setup(() => HttpResponse.json(commandList(commands)))
     await user.type(input, '/')
-    await waitFor(() => expect(labels()).toEqual(['/session', '/new', '/reload', '/copy', '/resume [session-id]']))
+    await waitFor(() => expect(labels()).toEqual(['/session', '/new', '/reload', '/copy', '/resume']))
     const blocked = screen.getByRole('group', { name: 'Not available now' })
-    expect(blocked).toHaveTextContent('/compact [instructions]Platform commandNo session yet. Send a message first')
-    expect(blocked).toHaveTextContent("/export [html|jsonl]Platform commandThe session can't be found. Run /new or /resume first")
+    expect(blocked).toHaveTextContent('/compact[instructions]Loop NowNo session yet. Send a message first')
+    expect(blocked).toHaveTextContent("/export[html|jsonl]Loop NowThe session can't be found. Run /new or /resume first")
     for (const item of blocked.querySelectorAll('li')) expect(item).toHaveClass('text-ink-500')
     // Clicking an unavailable command does not fill it into the input.
-    await user.click(within(blocked).getByText('/compact [instructions]'))
+    await user.click(within(blocked).getByText('/compact'))
     expect(input).toHaveValue('/')
     await user.keyboard('{ArrowDown}{ArrowDown}')
     expect(options()[2]).toHaveAttribute('aria-selected', 'true')
@@ -252,51 +270,52 @@ describe('the "/" command menu of the input box', () => {
     await user.clear(input)
     await user.type(input, '/comp')
     await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull())
-    expect(screen.getByRole('group', { name: 'Not available now' })).toHaveTextContent('/compact [instructions]')
+    expect(screen.getByRole('group', { name: 'Not available now' })).toHaveTextContent('/compact')
     expect(input).not.toHaveAttribute('aria-activedescendant')    // No command can be chosen: the footer no longer says “↑↓ to choose · Enter or Tab to fill in” and instead tells the person that Enter sends the text as typed; screen readers read it too.
     expect(screen.queryByText('↑↓ to choose · Enter or Tab to fill in · Esc to close')).toBeNull()
     expect(screen.getByRole('status')).toHaveTextContent('None of the matching commands can be used now; Enter sends the text as typed')
   })
 
-  it('only a leading "/" counts: no menu with a space before it, when not at the start, or when the caret leaves the first word', async () => {
+  it('only a leading "/" or "$" counts: no menu with a space before it, when not at the start, or when the caret leaves the first word', async () => {
     const { user, input } = setup()
-    await user.type(input, ' /pi:review')
+    await user.type(input, ' /review')
     expect(screen.queryByRole('listbox')).toBeNull()
     await user.clear(input)
-    await user.type(input, 'see /pi:review')
+    await user.type(input, 'see /review')
     expect(screen.queryByRole('listbox')).toBeNull()
     await user.clear(input)
-    await user.type(input, '/pi:review src')
+    await user.type(input, '/review src')
     expect(screen.queryByRole('listbox')).toBeNull()
     expect(screen.queryByRole('status')).toBeNull()
   })
 })
 
 describe('completion rules', () => {
-  it('slashToken: the leading "/" word, with the caret inside it or right after it', () => {
-    expect(slashToken('/pi:re', 6)).toBe('/pi:re')
-    expect(slashToken('/pi:re arg', 3)).toBe('/pi:re')
-    expect(slashToken('/pi:re arg', 7)).toBeNull()
-    expect(slashToken(' /pi', 4)).toBeNull()
+  it('slashToken: the leading "/" or "$" word, with the caret inside it or right after it', () => {
+    expect(slashToken('/re', 3)).toBe('/re')
+    expect(slashToken('/re arg', 2)).toBe('/re')
+    expect(slashToken('/re arg', 4)).toBeNull()
+    expect(slashToken('$img', 4)).toBe('$img')
+    expect(slashToken(' /re', 4)).toBeNull()
     expect(slashToken('', 0)).toBeNull()
   })
 
-  it('applyCommand: replaces the first word, keeps the whitespace and text after it; adds a space when no whitespace follows', () => {
-    expect(applyCommand('/re', command('review'))).toEqual({ text: '/pi:review ', caret: 11 })
-    expect(applyCommand('/re\nsecond line', command('review'))).toEqual({ text: '/pi:review\nsecond line', caret: 11 })
+  it('applyCommand: replaces the first word with the invocation, keeps the whitespace and text after it; adds a space when no whitespace follows', () => {
+    expect(applyCommand('/re', command('review'))).toEqual({ text: '/review ', caret: 8 })
+    expect(applyCommand('/re\nsecond line', command('review'))).toEqual({ text: '/review\nsecond line', caret: 8 })
+    expect(applyCommand('/im', cliSkill('imagegen', {}, true))).toEqual({ text: '$imagegen ', caret: 10 })
   })
 
-  it('commandText: Pi commands are written /pi:<name>; other sources (such as platform commands) /<name>, and completion and filtering follow', () => {
-    expect(commandText(command('skill:loopctl'))).toBe('/pi:skill:loopctl')
-    // Platform commands are merged in the frontend with the Pi commands returned by the server.
-    const platform = { ...command('session'), source: 'platform' as const, usage: '/session' }
-    expect(commandText(platform)).toBe('/session')
-    expect(applyCommand('/se', platform)).toEqual({ text: '/session ', caret: 9 })
-    expect(matchCommands([command('session'), platform], '/se')).toEqual([platform, command('session')])
+  it('commandText is the invocation the server gives; the groups keep their order whatever the rank', () => {
+    expect(commandText(cliSkill('imagegen', {}, true))).toBe('$imagegen')
+    const skill = cliSkill('session-notes')
+    const platform = platformCommands()[0]
+    expect(matchCommands([skill, command('sessions'), platform], '/se')).toEqual([platform, command('sessions'), skill])
   })
 
   it('matchCommands: case-insensitive, keeps the original order within a tier', () => {
-    expect(matchCommands(list.commands, '/PI:').map((item) => item.name)).toEqual(['review', 'skill:loopctl', 'summarize'])
-    expect(matchCommands(list.commands, '/loop').map((item) => item.name)).toEqual(['skill:loopctl'])
+    expect(matchCommands(list.commands, '/REV').map((item) => item.name)).toEqual(['review'])
+    expect(matchCommands(list.commands, '/RE').slice(0, 2).map((item) => item.name)).toEqual(['reload', 'resume'])
+    expect(matchCommands(list.commands, '/loop').map((item) => item.name)).toEqual(['loop-now:loopctl'])
   })
 })

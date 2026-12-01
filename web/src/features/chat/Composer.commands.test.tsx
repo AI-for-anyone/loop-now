@@ -194,9 +194,10 @@ it('typing / shows all built-in commands; after filtering, the keyboard fills on
   await userEvent.type(box, '/')
   expect(screen.getByRole('listbox', { name: 'Commands' })).toBeInTheDocument()
   expect(screen.getAllByRole('option')).toHaveLength(7)
-  for (const usage of ['/session', '/new', '/compact [instructions]', '/reload', '/copy', '/export [html|jsonl]', '/resume [session-id]']) {
-    expect(screen.getByText(usage)).toBeInTheDocument()
+  for (const name of ['/session', '/new', '/compact', '/reload', '/copy', '/export', '/resume']) {
+    expect(screen.getByText(name)).toBeInTheDocument()
   }
+  for (const hint of ['[instructions]', '[html|jsonl]', '[session-id]']) expect(screen.getByText(hint)).toBeInTheDocument()
   await userEvent.type(box, 're')
   // In English “re” also matches the descriptions of /session, /compact, /copy and /export (“current”, “reply”); the two name
   // matches come first.

@@ -4,17 +4,17 @@ import { cn } from '@/lib/utils'
 import { Section } from './Section'
 
 // When a runtime other than the bundled Pi is chosen, state plainly how it differs from a Pi Agent, one short point per capability it
-// lacks or adds: it always runs with your real home directory and logins (and, like Pi, runs commands without asking); it has no /pi:
-// commands. Nothing is shown for a runtime without differences, or before the definitions are read.
+// lacks or adds: it always runs with your real home directory and logins (and, like Pi, runs commands without asking); it lists no
+// commands of its own in the / menu. Nothing is shown for a runtime without differences, or before the definitions are read.
 // brief: on creation, list only the points worth knowing the moment it is chosen (the home directory and logins, and running commands
-// without confirmation); /pi: commands are left to the config page.
+// without confirmation); the / menu is left to the config page.
 export function RuntimeDifferences({ runtime, className, brief = false }: { runtime: RuntimeDefinition | undefined; className?: string; brief?: boolean }) {
   if (!runtime) return null
   const copy = t.runtime.differences
   const { realHome, nativeCommands } = runtime.capabilities
   const items = [
     ...(realHome ? [copy.home, copy.commands] : []),
-    ...(!brief && !nativeCommands ? [copy.piCommands] : []),
+    ...(!brief && !nativeCommands ? [copy.noCommands] : []),
   ]
   if (items.length === 0) return null
   const title = copy.title(runtime.name)
