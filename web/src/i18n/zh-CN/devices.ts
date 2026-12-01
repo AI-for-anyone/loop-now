@@ -32,7 +32,7 @@ export const devices = {
   },
   account: {
     title: 'Loop Now 账号',
-    intro: '登录 Loop Now 账号后，这台电脑会得到一个自己的公网地址（https://<编号>.loop-now.app），手机在哪都能连回来。Loop Now 云端服务只负责分配地址，你在控制台里的内容和设备的登录都不经过它。',
+    intro: '登录 Loop Now 账号后，这台电脑会得到一个自己的公网地址（https://<编号>.loop-now.app），手机在哪都能连回来。Loop Now 云端服务负责账号和地址；你在控制台里的内容和设备的登录都不经过它。',
     signIn: '登录 Loop Now 账号',
     startingSignIn: '正在打开登录页面…',
     signedIn: '已登录',
@@ -67,7 +67,7 @@ export const devices = {
     title: '从手机访问',
     intro: '打开后，这台电脑会通过 Cloudflare 的通道拿到自己的公网地址，手机在哪都能打开它，配对二维码也会用这个地址。这台电脑要一直开着 Loop Now（桌面版关掉窗口后仍在后台运行，退出应用就连不上了）。',
     switchLabel: '允许从手机访问',
-    switchDescription: '打开后会打开下方供其它设备连接的端口、登记这台电脑并运行 cloudflared；关闭后手机就连不上了，已分配的地址会保留。',
+    switchDescription: '打开后会开启下方供其它设备连接的端口、登记这台电脑并运行 cloudflared；关闭后手机就连不上了，已分配的地址会保留。',
     signInFirst: '请先在上方登录 Loop Now 账号，再打开“允许从手机访问”。',
     on: '开',
     off: '关',

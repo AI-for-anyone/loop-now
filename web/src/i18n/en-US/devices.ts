@@ -28,7 +28,7 @@ export const devices = {
   },
   account: {
     title: 'Loop Now account',
-    intro: 'Sign in to a Loop Now account to give this computer its own public address (https://<id>.loop-now.app), so your phone can reach it anywhere. The Loop Now cloud service only hands out the address; your console traffic and device sign-ins never pass through it.',
+    intro: 'Sign in to a Loop Now account to give this computer its own public address (https://<id>.loop-now.app), so your phone can reach it anywhere. The Loop Now cloud service handles the account and the address; your console traffic and device sign-ins never pass through it.',
     signIn: 'Sign in to Loop Now',
     startingSignIn: 'Opening sign-in page…',
     signedIn: 'Signed in',
