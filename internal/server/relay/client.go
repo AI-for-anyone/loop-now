@@ -104,6 +104,16 @@ type Token struct {
 	CredentialID string `json:"credentialId"`
 	AccountID    string `json:"accountId"`
 	TokenType    string `json:"tokenType"`
+	// Account is who signed in, as of this sign-in; nil from a relay that does not send it.
+	Account *AccountInfo `json:"account"`
+}
+
+// AccountInfo is the relay's account object: who a host is signed in as. Email and Name are for display only and nil
+// when the relay does not know them; they are personal data, never logged.
+type AccountInfo struct {
+	ID    string  `json:"id"`
+	Email *string `json:"email"`
+	Name  *string `json:"name"`
 }
 
 // ExchangeCode trades a sign-in code for the host credential (POST /v1/auth/token).
@@ -119,6 +129,20 @@ func (c *Client) ExchangeCode(ctx context.Context, code, codeVerifier, redirectU
 		return Token{}, &Error{Status: http.StatusOK, Message: "the answer carries no credential"}
 	}
 	return out, nil
+}
+
+// GetAccount reads who the credential is signed in as (GET /v1/account).
+func (c *Client) GetAccount(ctx context.Context, credential string) (AccountInfo, error) {
+	var out struct {
+		Account *AccountInfo `json:"account"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/v1/account", credential, nil, &out); err != nil {
+		return AccountInfo{}, err
+	}
+	if out.Account == nil || out.Account.ID == "" {
+		return AccountInfo{}, &Error{Status: http.StatusOK, Message: "the answer carries no account"}
+	}
+	return *out.Account, nil
 }
 
 // Revoke signs out: the relay revokes the presented credential (POST /v1/auth/revoke).

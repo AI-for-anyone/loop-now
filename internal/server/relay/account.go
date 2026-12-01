@@ -60,6 +60,16 @@ type File struct {
 	Name string `json:"name,omitempty"`
 	// Notify is the person's switch "Notify my phones"; nil means DefaultNotify.
 	Notify *NotificationSettings `json:"notify,omitempty"`
+	// Profile is the signed-in account's email and name as the relay last reported them; nil before it did. Personal
+	// data: never log it.
+	Profile *Profile `json:"account,omitempty"`
+}
+
+// Profile mirrors the RelayAccountProfile schema: who this computer is signed in as, for display only. Nil fields are
+// not known to the relay. Personal data: never log it.
+type Profile struct {
+	Email *string `json:"email"`
+	Name  *string `json:"name"`
 }
 
 // Status mirrors the RelayAccount schema.
@@ -67,6 +77,7 @@ type Status struct {
 	RelayURL   string     `json:"relayUrl"`
 	SignedIn   bool       `json:"signedIn"`
 	AccountID  *string    `json:"accountId"`
+	Account    *Profile   `json:"account"`
 	SignedInAt *time.Time `json:"signedInAt"`
 	SignIn     *SignIn    `json:"signIn"`
 	Error      *string    `json:"error"`
@@ -97,6 +108,8 @@ type Account struct {
 	pending *pendingSignIn
 	lastErr string
 	closed  bool
+	// profileAt is when the relay last told (a sign-in) or was asked for (RefreshProfile) the account's email and name.
+	profileAt time.Time
 }
 
 type pendingSignIn struct {
@@ -196,6 +209,10 @@ func (a *Account) Status() Status {
 	if s.SignedIn {
 		id := a.file.AccountID
 		s.AccountID, s.SignedInAt = &id, a.file.SignedInAt
+		if p := a.file.Profile; p != nil {
+			profile := *p
+			s.Account = &profile
+		}
 	}
 	if p := a.pending; p != nil && !p.done {
 		in := p.SignIn
@@ -478,8 +495,13 @@ func (a *Account) callback(p *pendingSignIn, w http.ResponseWriter, r *http.Requ
 	if err == nil && a.file.Credential == "" {
 		now := a.now().UTC()
 		a.file.RelayURL, a.file.Credential, a.file.CredentialID, a.file.AccountID, a.file.SignedInAt = a.Client.BaseURL, tok.Credential, tok.CredentialID, tok.AccountID, &now
+		a.file.Profile = nil
+		if tok.Account != nil {
+			a.file.Profile = a.profileOf(*tok.Account, tok.AccountID)
+		}
+		a.profileAt = now
 		if err = a.saveLocked(); err != nil {
-			a.file.Credential, a.file.CredentialID, a.file.AccountID, a.file.SignedInAt = "", "", "", nil
+			a.file.Credential, a.file.CredentialID, a.file.AccountID, a.file.Profile, a.file.SignedInAt = "", "", "", nil, nil
 			err = fmt.Errorf("could not keep the credential in the data folder: %w", err)
 		}
 	}
@@ -519,13 +541,103 @@ func (a *Account) Forget(credential string) {
 // dropCredentialLocked deletes the credential; turnOff also turns the switch "access from phones" off (signing out
 // does; a credential the relay refused keeps it on, so the tunnel comes back after signing in again).
 func (a *Account) dropCredentialLocked(turnOff bool) {
-	a.file.Credential, a.file.CredentialID, a.file.AccountID, a.file.SignedInAt = "", "", "", nil
+	a.file.Credential, a.file.CredentialID, a.file.AccountID, a.file.Profile, a.file.SignedInAt = "", "", "", nil, nil
 	if turnOff {
 		a.file.TunnelEnabled = false
 	}
 	if err := a.saveLocked(); err != nil {
 		a.log().Error("could not delete the credential from the data folder", "path", a.Path, "err", err)
 	}
+}
+
+// ProfileRefreshEvery is how often at most RefreshProfile asks the relay; a sign-in counts as an answer.
+const ProfileRefreshEvery = time.Minute
+
+// RefreshProfile asks the relay for the signed-in account's email and name (GET /v1/account) and keeps them with the
+// credential, at most once every ProfileRefreshEvery. Best effort: when the relay fails, or is one that does not know
+// the account object (404), the last values stay; a credential the relay refuses signs this computer out, as anywhere
+// else. Signed out, nothing is asked.
+func (a *Account) RefreshProfile(ctx context.Context) {
+	a.mu.Lock()
+	cred, accountID, now := a.file.Credential, a.file.AccountID, a.now()
+	if cred == "" || a.closed || !a.profileAt.IsZero() && now.Sub(a.profileAt) < ProfileRefreshEvery {
+		a.mu.Unlock()
+		return
+	}
+	a.profileAt = now
+	a.mu.Unlock()
+
+	info, err := a.Client.GetAccount(ctx, cred)
+	if err != nil {
+		var e *Error
+		switch {
+		case Code(err) == CodeUnauthorized:
+			a.Forget(cred)
+		case errors.As(err, &e) && e.Status == http.StatusNotFound:
+			a.log().Debug("the relay does not report the account's email and name")
+		case ctx.Err() != nil:
+		default:
+			a.log().Warn("could not read the Loop Now account's email and name from the relay; keeping the last ones", "err", err)
+		}
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.file.Credential != cred {
+		return // signed out, or in again, meanwhile
+	}
+	p := a.profileOf(info, accountID)
+	if p == nil || sameProfile(a.file.Profile, p) {
+		return
+	}
+	a.file.Profile = p
+	if err := a.saveLocked(); err != nil {
+		a.log().Warn("could not keep the account's email and name in the data folder", "path", a.Path, "err", err)
+	}
+}
+
+// Limits of the account object (the contract's "Account").
+const (
+	MaxEmailLength       = 320
+	MaxAccountNameLength = 128
+)
+
+// profileOf takes what the relay said about accountID; nil when it spoke about another account. A value that breaks
+// the contract's rules is not shown (nil), and the rest still is.
+func (a *Account) profileOf(info AccountInfo, accountID string) *Profile {
+	if info.ID != accountID {
+		a.log().Warn("the relay described another account than the one signed in; not shown")
+		return nil
+	}
+	email := displayValue(info.Email, MaxEmailLength, refusedInEmail)
+	name := displayValue(info.Name, MaxAccountNameLength, refusedInName)
+	if info.Email != nil && email == nil || info.Name != nil && name == nil {
+		a.log().Warn("the relay sent an account email or name that breaks the contract; not shown")
+	}
+	return &Profile{Email: email, Name: name}
+}
+
+// displayValue trims v; nil when it is blank, longer than max characters, not UTF-8, or has a character refused says.
+func displayValue(v *string, max int, refused func(rune) bool) *string {
+	if v == nil {
+		return nil
+	}
+	s := strings.TrimSpace(*v)
+	if s == "" || !utf8.ValidString(s) || utf8.RuneCountInString(s) > max || strings.IndexFunc(s, refused) >= 0 {
+		return nil
+	}
+	return &s
+}
+
+// refusedInEmail reports the characters the relay never sends in an email: white space, control characters,
+// zero-width characters and direction marks, text-direction controls, invisible operators and the byte order mark.
+func refusedInEmail(r rune) bool {
+	return unicode.IsSpace(r) || refusedInName(r) || r >= 0x200B && r <= 0x200F || r >= 0x2060 && r <= 0x2065 || r == 0xFEFF
+}
+
+func sameProfile(a, b *Profile) bool {
+	same := func(x, y *string) bool { return x == nil && y == nil || x != nil && y != nil && *x == *y }
+	return a != nil && b != nil && same(a.Email, b.Email) && same(a.Name, b.Name)
 }
 
 // SignOut asks the relay to revoke the credential and deletes it, even when the relay cannot be reached; it also
