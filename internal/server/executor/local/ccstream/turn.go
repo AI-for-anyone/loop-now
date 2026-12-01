@@ -23,12 +23,17 @@ type wireLine struct {
 	Response        json.RawMessage `json:"response"`
 
 	// system/init
-	SessionID  string      `json:"session_id"`
-	Model      string      `json:"model"`
-	Version    string      `json:"claude_code_version"`
-	Tools      []string    `json:"tools"`
-	Skills     []string    `json:"skills"`
-	MCPServers []MCPServer `json:"mcp_servers"`
+	SessionID        string      `json:"session_id"`
+	Model            string      `json:"model"`
+	Version          string      `json:"claude_code_version"`
+	Tools            []string    `json:"tools"`
+	Skills           []string    `json:"skills"`
+	SlashCommands    []string    `json:"slash_commands"`
+	TerminalCommands []string    `json:"terminal_slash_commands"`
+	MCPServers       []MCPServer `json:"mcp_servers"`
+
+	// system/compact_boundary
+	CompactMetadata *Compaction `json:"compact_metadata"`
 
 	// result
 	IsError        bool                      `json:"is_error"`
@@ -353,10 +358,23 @@ func (c *Client) handleLine(line []byte) {
 	c.mu.Unlock()
 	switch m.Type {
 	case "system":
-		if m.Subtype == "init" {
+		switch m.Subtype {
+		case "init":
 			c.mu.Lock()
-			c.init = &Init{SessionID: m.SessionID, Model: m.Model, Version: m.Version, Tools: m.Tools, Skills: m.Skills, MCPServers: m.MCPServers}
+			first := c.init == nil
+			c.init = &Init{SessionID: m.SessionID, Model: m.Model, Version: m.Version, Tools: m.Tools, Skills: m.Skills,
+				SlashCommands: m.SlashCommands, TerminalCommands: m.TerminalCommands, MCPServers: m.MCPServers}
 			c.mu.Unlock()
+			if first {
+				close(c.initSeen)
+			}
+		case "compact_boundary":
+			if m.CompactMetadata != nil {
+				c.mu.Lock()
+				cm := *m.CompactMetadata
+				c.compaction = &cm
+				c.mu.Unlock()
+			}
 		}
 		c.background(m, obs)
 	case "stream_event":
@@ -453,8 +471,10 @@ func (c *Client) handleLine(line []byte) {
 		}
 	case "control_response":
 		var r struct {
-			Subtype   string `json:"subtype"`
-			RequestID string `json:"request_id"`
+			Subtype   string          `json:"subtype"`
+			RequestID string          `json:"request_id"`
+			Response  json.RawMessage `json:"response"`
+			Error     string          `json:"error"`
 		}
 		if json.Unmarshal(m.Response, &r) != nil {
 			return
@@ -462,7 +482,7 @@ func (c *Client) handleLine(line []byte) {
 		c.mu.Lock()
 		if ch, ok := c.controls[r.RequestID]; ok {
 			delete(c.controls, r.RequestID)
-			ch <- r.Subtype == "success"
+			ch <- controlReply{ok: r.Subtype == "success", response: r.Response, err: r.Error}
 		}
 		c.mu.Unlock()
 	case "result":

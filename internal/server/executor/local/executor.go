@@ -201,6 +201,10 @@ type proc struct {
 	// commandsRead is closed once the reading and saving of its command list has ended (nil when its runtime has
 	// none): stopping waits for it, so nothing writes in the Agent's folder for a process that has stopped.
 	commandsRead chan struct{}
+	// commandsMu guards writing its command list; commandsClosed is set once it has stopped, after which a list its CLI
+	// still reports (an ACP agent's update) is not written.
+	commandsMu     sync.Mutex
+	commandsClosed bool
 	// replyStopping: a reply on it is being stopped; if the process ends meanwhile, its background tasks were stopped
 	// with the reply.
 	replyStopping atomic.Bool
@@ -329,7 +333,7 @@ func (e *Executor) Execute(ctx context.Context, req executor.Request, sink execu
 		return executor.Result{}, err
 	}
 	if _, ok := e.driverFor(snap).(compactor); req.Origin == executor.OriginConsoleCompact && !ok {
-		return failed(executor.ErrRuntimeError, "The current runtime does not support Pi manual compaction.", snap.ConfigVersion), nil
+		return failed(executor.ErrRuntimeError, "The current runtime cannot compact the conversation.", snap.ConfigVersion), nil
 	}
 	if blocked, reason, err := e.beforeRun(runCtx, snap, req); err != nil {
 		return executor.Result{}, err
@@ -402,7 +406,12 @@ func (e *Executor) Execute(ctx context.Context, req executor.Request, sink execu
 	before := e.absorbFollowUps(ctx, p, runID, adapter)
 	e.bgTakeEnded(p)
 	stopWatch := e.watchSession(p)
-	tr, err := p.rt.Prompt(ctx, req.Message, adapter, req.Images...)
+	var tr runturn.Result
+	if cp, ok := p.rt.(commandPrompter); ok && req.Command != nil {
+		tr, err = cp.PromptCommand(ctx, *req.Command, req.Message, adapter, req.Images...)
+	} else {
+		tr, err = p.rt.Prompt(ctx, req.Message, adapter, req.Images...)
+	}
 	stopWatch()
 	if before != "" && err == nil {
 		tr.Text = before + "\n\n" + tr.Text
@@ -1060,6 +1069,9 @@ func (e *Executor) stop(p *proc, why stopCause) {
 			default: // it did not end: the read gives up at its own timeout
 			}
 		}
+		p.commandsMu.Lock()
+		p.commandsClosed = true
+		p.commandsMu.Unlock()
 		e.removeProcPidFile(p)
 		e.endFollowUps(p)
 		if why.reason != "" {

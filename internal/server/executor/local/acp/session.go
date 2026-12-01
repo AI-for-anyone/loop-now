@@ -356,6 +356,47 @@ type sessionUpdate struct {
 	RawInput, RawOutput json.RawMessage
 	// Locations are the paths of the files a tool call works on.
 	Locations []string
+	// Commands are the commands an available_commands_update advertises.
+	Commands []Command
+}
+
+// Command is a command an agent advertises (available_commands_update, or Grok's initialize _meta.availableCommands):
+// its name without "/", its description and the hint for its input (empty when it takes none).
+type Command struct {
+	Name, Description, Hint string
+}
+
+// ParseCommands reads a list of AvailableCommand; entries without a name are left out.
+func ParseCommands(raw json.RawMessage) []Command {
+	var list []struct {
+		Name        string `json:"name"`
+		Description string `json:"description"`
+		Input       *struct {
+			Hint string `json:"hint"`
+		} `json:"input"`
+	}
+	if json.Unmarshal(raw, &list) != nil {
+		return nil
+	}
+	out := []Command{}
+	for _, c := range list {
+		if c.Name == "" {
+			continue
+		}
+		cmd := Command{Name: c.Name, Description: c.Description}
+		if c.Input != nil {
+			cmd.Hint = c.Input.Hint
+		}
+		out = append(out, cmd)
+	}
+	return out
+}
+
+// SetCommands sets who hears the commands the agent advertises, each time it does (also while a session loads).
+func (c *Client) SetCommands(fn func(sessionID string, commands []Command)) {
+	c.mu.Lock()
+	c.commands = fn
+	c.mu.Unlock()
 }
 
 // parseUpdate reads a session/update notification field by field: a field of an unexpected type or shape (a tool
@@ -387,6 +428,8 @@ func parseUpdate(params json.RawMessage) (sessionUpdate, bool) {
 		}
 	}
 	switch u.Kind {
+	case "available_commands_update":
+		u.Commands = ParseCommands(p.Update["availableCommands"])
 	case "agent_message_chunk", "agent_thought_chunk", "user_message_chunk":
 		var block map[string]json.RawMessage
 		if json.Unmarshal(p.Update["content"], &block) == nil && str(block["type"]) == "text" {
@@ -399,6 +442,15 @@ func parseUpdate(params json.RawMessage) (sessionUpdate, bool) {
 func (c *Client) update(params json.RawMessage) {
 	u, ok := parseUpdate(params)
 	if !ok {
+		return
+	}
+	if u.Kind == "available_commands_update" {
+		c.mu.Lock()
+		fn := c.commands
+		c.mu.Unlock()
+		if fn != nil && u.Commands != nil {
+			fn(u.SessionID, u.Commands)
+		}
 		return
 	}
 	c.mu.Lock()

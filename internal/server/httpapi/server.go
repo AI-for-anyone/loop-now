@@ -27,7 +27,6 @@ import (
 	"loop-now/internal/server/convimport"
 	"loop-now/internal/server/coord"
 	"loop-now/internal/server/devices"
-	"loop-now/internal/server/executor"
 	"loop-now/internal/server/folders"
 	"loop-now/internal/server/inbox"
 	"loop-now/internal/server/localmode"
@@ -109,9 +108,6 @@ type Server struct {
 	Permissions *permissions.Service
 	Tasks       *tasks.Service
 	Log         *slog.Logger
-	// PiCommands returns the command list Pi reported the last time the Agent started it (nil if Pi has never been
-	// started); when PiCommands is nil the command list is always empty.
-	PiCommands func(uuid.UUID) (*executor.PiCommands, error)
 }
 
 // Access is the set of identities a route allows; the zero value is console only, so new routes are not externally open

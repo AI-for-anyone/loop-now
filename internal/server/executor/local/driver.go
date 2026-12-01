@@ -28,6 +28,13 @@ type runtimeProcess interface {
 	Prompt(ctx context.Context, text string, sink runturn.Sink, images ...messageimage.Content) (runturn.Result, error)
 }
 
+// commandPrompter is a runtime process that sends a command or Skill of its CLI (executor.Request.Command) differently
+// from a message: without what it puts in front of messages (an ACP agent's platform prompt and task handoff), or with
+// the Skill it names (Codex). A process without it sends the text with Prompt, which puts nothing in front of it.
+type commandPrompter interface {
+	PromptCommand(ctx context.Context, cmd executor.RuntimeCommand, text string, sink runturn.Sink, images ...messageimage.Content) (runturn.Result, error)
+}
+
 // retiringProcess is a runtime process that cannot take another message after a turn was interrupted (Claude Code
 // exits after SIGINT). Once Exiting reports true, the executor removes it from the process table and the next message
 // continues the session in a new process.
@@ -124,10 +131,12 @@ type sessionLister interface {
 	resolveSession(ctx context.Context, agentID uuid.UUID, sessionID, currentFile string) (*executor.ManagedSession, error)
 }
 
-// nativeCommander is a driver that lists the runtime's own slash commands (capability nativeCommands). The executor
-// asks once after each start and keeps the list in the Agent directory.
+// nativeCommander is a driver that lists the runtime's own commands and Skills (capability nativeCommands). The
+// executor asks once after each start (ctx ends when the process does) and keeps the list in the Agent directory; a
+// driver whose CLI reports changes later saves each with storeCommands. The list leaves out the commands that only make
+// sense in the CLI's own screen.
 type nativeCommander interface {
-	commands(ctx context.Context, p *proc) ([]executor.PiCommand, error)
+	commands(ctx context.Context, p *proc) ([]executor.RuntimeCommand, error)
 }
 
 // sessionKeeper is a driver whose sessions the runtime keeps itself, outside the platform's directories (a Codex thread

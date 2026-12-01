@@ -117,6 +117,8 @@ type Client struct {
 	ours []string
 	// answered are the sessions whose prompt the agent has begun to answer (it has the session saved by then).
 	answered map[string]bool
+	// commands hears the commands the agent advertises.
+	commands func(sessionID string, commands []Command)
 
 	done    chan struct{}
 	exitErr error

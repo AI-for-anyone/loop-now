@@ -446,7 +446,11 @@ func run(args []string) {
 			}
 			switch in.Type {
 			case "control_request":
-				emit(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": in.RequestID, "response": map[string]any{}}})
+				answer := map[string]any{}
+				if in.Request.Subtype == "initialize" {
+					answer = map[string]any{"commands": fakeCommands(f)}
+				}
+				emit(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": in.RequestID, "response": answer}})
 				if in.Request.Subtype == "stop_task" {
 					go endTask(in.Request.TaskID, false, sess, model)
 				}
@@ -492,8 +496,26 @@ func turn(f flags, sess *session, model, text string, images, prior int, lines c
 	for _, name := range f.mcp {
 		servers = append(servers, map[string]string{"name": name, "status": "connected"})
 	}
+	var names []string
+	for _, c := range fakeCommands(f) {
+		names = append(names, c["name"].(string))
+	}
 	emit(map[string]any{"type": "system", "subtype": "init", "session_id": sess.id, "model": model, "claude_code_version": version(),
-		"tools": f.tools, "skills": f.skills, "mcp_servers": servers, "permissionMode": "bypassPermissions", "apiKeySource": "none"})
+		"tools": f.tools, "skills": f.skills, "slash_commands": names, "terminal_slash_commands": []string{"color"}, "mcp_servers": servers,
+		"permissionMode": "bypassPermissions", "apiKeySource": "none"})
+	if text == "/compact" || strings.HasPrefix(text, "/compact ") {
+		// As claude 2.1.333 compacts: a status, the boundary with the context before and after, a new init, the summary
+		// as a user message, and a result with no text.
+		emit(map[string]any{"type": "system", "subtype": "status", "status": "compacting", "session_id": sess.id})
+		emit(map[string]any{"type": "system", "subtype": "status", "status": nil, "compact_result": "success", "session_id": sess.id})
+		emit(map[string]any{"type": "system", "subtype": "init", "session_id": sess.id, "model": model, "claude_code_version": version(), "tools": f.tools, "skills": f.skills, "mcp_servers": servers})
+		emit(map[string]any{"type": "system", "subtype": "compact_boundary", "session_id": sess.id,
+			"compact_metadata": map[string]any{"trigger": "manual", "pre_tokens": 9000, "post_tokens": 1200}})
+		emit(map[string]any{"type": "user", "parent_tool_use_id": nil, "message": map[string]any{"role": "user", "content": "Summary: " + strings.TrimSpace(strings.TrimPrefix(text, "/compact"))}})
+		emit(map[string]any{"type": "user", "parent_tool_use_id": nil, "message": map[string]any{"role": "user", "content": "<local-command-stdout>Compacted </local-command-stdout>"}})
+		result(map[string]any{"subtype": "success", "is_error": false, "result": "", "num_turns": 0, "terminal_reason": "completed"}, map[string]any{})
+		return
+	}
 	emit(map[string]any{"type": "system", "subtype": "status", "status": "requesting", "session_id": sess.id})
 	emit(map[string]any{"type": "some_future_type", "payload": "ignored"})
 	cmd, arg, _ := strings.Cut(text, " ")
@@ -822,4 +844,26 @@ func ownTurn(sess *session, model string) {
 	}
 	result(map[string]any{"subtype": "success", "is_error": false, "result": "background done", "terminal_reason": "completed"},
 		map[string]any{model: map[string]any{"inputTokens": 7, "outputTokens": 3, "cacheReadInputTokens": 0, "cacheCreationInputTokens": 0, "thinkingTokens": 0}})
+}
+
+// fakeCommands is the command list the fake answers initialize with, in the shape claude 2.1.333 gives: a few of its own
+// (compact, context, clear with its aliases, model, color, which init calls terminal only), a project command, and its
+// Skills (a plugin's described as "(<plugin>) ...").
+func fakeCommands(f flags) []map[string]any {
+	out := []map[string]any{
+		{"name": "compact", "description": "Free up context by summarizing the conversation so far", "argumentHint": "<optional custom summarization instructions>", "builtin": true},
+		{"name": "context", "description": "Show current context usage", "argumentHint": "", "builtin": true},
+		{"name": "clear", "description": "Start a new session with empty context", "argumentHint": "[name]", "aliases": []string{"reset", "new"}, "builtin": true},
+		{"name": "model", "description": "Set the AI model for Claude Code", "argumentHint": "<model>", "builtin": true},
+		{"name": "color", "description": "Set the prompt bar color for this session", "argumentHint": "[red|blue]", "builtin": true},
+		{"name": "probe-cmd", "description": "Probe project command (project)", "argumentHint": "<file>"},
+	}
+	for _, sk := range f.skills {
+		desc := "A skill"
+		if plugin, _, ok := strings.Cut(sk, ":"); ok {
+			desc = "(" + plugin + ") A skill"
+		}
+		out = append(out, map[string]any{"name": sk, "description": desc, "argumentHint": ""})
+	}
+	return out
 }

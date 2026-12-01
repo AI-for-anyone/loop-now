@@ -100,14 +100,42 @@ type Usage struct {
 	Context    *int64
 }
 
-// Init holds the fields of the process's system/init report that the platform cares about.
+// Init holds the fields of the process's system/init report that the platform cares about. SlashCommands are the
+// names of every command and Skill, Skills those of the Skills, TerminalCommands those that only work in Claude Code's
+// own terminal screen.
 type Init struct {
-	SessionID  string
-	Model      string
-	Version    string
-	Tools      []string
-	Skills     []string
-	MCPServers []MCPServer
+	SessionID        string
+	Model            string
+	Version          string
+	Tools            []string
+	Skills           []string
+	SlashCommands    []string
+	TerminalCommands []string
+	MCPServers       []MCPServer
+}
+
+// Command is one command or Skill in Claude Code's answer to initialize: its name, description, argument hint and
+// aliases, and whether it is part of Claude Code itself.
+type Command struct {
+	Name         string   `json:"name"`
+	Description  string   `json:"description"`
+	ArgumentHint string   `json:"argumentHint"`
+	Aliases      []string `json:"aliases"`
+	Builtin      bool     `json:"builtin"`
+}
+
+// Compaction is what Claude Code says of a compaction it did (system/compact_boundary): the context before and after.
+type Compaction struct {
+	Trigger    string `json:"trigger"`
+	PreTokens  int64  `json:"pre_tokens"`
+	PostTokens *int64 `json:"post_tokens"`
+}
+
+// controlReply is Claude Code's answer to a control request: success with its response, or the error it gave.
+type controlReply struct {
+	ok       bool
+	response json.RawMessage
+	err      string
 }
 
 // MCPServer is the state of one MCP server in init.
@@ -163,8 +191,11 @@ type Client struct {
 	calls    map[string]*modelCalls
 	callIDs  map[string]bool
 	init     *Init
+	initSeen chan struct{} // closed once the first init has come
 	last     ResultInfo
-	controls map[string]chan bool // request_id of an interrupt control message -> whether it succeeded
+	controls map[string]chan controlReply // request_id of a control request the client sent -> Claude Code's answer
+	// compaction is the latest compaction Claude Code reported (see TakeCompaction).
+	compaction *Compaction
 	// permit answers can_use_tool requests; asking cancels each request still waiting for its answer, by request_id.
 	permit  PermissionFunc
 	asking  map[string]context.CancelCauseFunc
@@ -210,7 +241,7 @@ func Start(cmd *exec.Cmd, o Options) (*Client, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	c := &Client{o: o, stdin: stdin, process: cmd.Process, pid: cmd.Process.Pid, stderr: ring, controls: map[string]chan bool{}, done: make(chan struct{}),
+	c := &Client{o: o, stdin: stdin, process: cmd.Process, pid: cmd.Process.Pid, stderr: ring, controls: map[string]chan controlReply{}, done: make(chan struct{}), initSeen: make(chan struct{}),
 		commands: map[string]string{}, tasks: map[string]bool{}, foreground: map[string]Task{}, ended: map[string]bool{}, staleSeen: map[string]bool{},
 		calls: map[string]*modelCalls{}, callIDs: map[string]bool{}}
 	readerDone := make(chan struct{})
@@ -269,12 +300,43 @@ func (c *Client) SetSelfTurns(f func() runturn.SelfTurn) {
 // StopTask asks Claude Code to stop a background task (control request stop_task) and waits for its answer; the end
 // is reported to the observer as Claude Code gives it.
 func (c *Client) StopTask(ctx context.Context, taskID string) error {
-	id := "loop-now-stop-task-" + strconv.FormatUint(c.nextID.Add(1), 10)
-	ack := make(chan bool, 1)
+	r, err := c.control(ctx, "loop-now-stop-task-", map[string]any{"subtype": "stop_task", "task_id": taskID})
+	if err != nil {
+		return err
+	}
+	if !r.ok {
+		return fmt.Errorf("ccstream: Claude Code refused to stop task %s", taskID)
+	}
+	return nil
+}
+
+// Commands asks Claude Code for its commands and Skills (control request initialize, which also answers after the
+// first turn began). It needs no model call.
+func (c *Client) Commands(ctx context.Context) ([]Command, error) {
+	r, err := c.control(ctx, "loop-now-initialize-", map[string]any{"subtype": "initialize"})
+	if err != nil {
+		return nil, err
+	}
+	if !r.ok {
+		return nil, fmt.Errorf("ccstream: Claude Code refused initialize: %s", r.err)
+	}
+	var out struct {
+		Commands []Command `json:"commands"`
+	}
+	if err := json.Unmarshal(r.response, &out); err != nil {
+		return nil, fmt.Errorf("ccstream: parse the answer to initialize: %w", err)
+	}
+	return out.Commands, nil
+}
+
+// control sends a control request and waits for Claude Code's answer; runturn.ErrExited when the process ends first.
+func (c *Client) control(ctx context.Context, prefix string, request map[string]any) (controlReply, error) {
+	id := prefix + strconv.FormatUint(c.nextID.Add(1), 10)
+	ack := make(chan controlReply, 1)
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
-		return runturn.ErrExited
+		return controlReply{}, runturn.ErrExited
 	}
 	c.controls[id] = ack
 	c.mu.Unlock()
@@ -283,24 +345,33 @@ func (c *Client) StopTask(ctx context.Context, taskID string) error {
 		delete(c.controls, id)
 		c.mu.Unlock()
 	}()
-	b, _ := json.Marshal(map[string]any{"type": "control_request", "request_id": id, "request": map[string]any{"subtype": "stop_task", "task_id": taskID}})
+	b, _ := json.Marshal(map[string]any{"type": "control_request", "request_id": id, "request": request})
 	if err := c.write(b); err != nil {
-		return err
+		return controlReply{}, err
 	}
 	select {
-	case ok, open := <-ack:
+	case r, open := <-ack:
 		if !open {
-			return runturn.ErrExited
+			return controlReply{}, runturn.ErrExited
 		}
-		if !ok {
-			return fmt.Errorf("ccstream: Claude Code refused to stop task %s", taskID)
-		}
-		return nil
+		return r, nil
 	case <-ctx.Done():
-		return ctx.Err()
+		return controlReply{}, ctx.Err()
 	case <-c.done:
-		return runturn.ErrExited
+		return controlReply{}, runturn.ErrExited
 	}
+}
+
+// InitSeen is closed once Claude Code has sent its first init (at the start of the first turn).
+func (c *Client) InitSeen() <-chan struct{} { return c.initSeen }
+
+// TakeCompaction returns the compaction Claude Code reported since the last call, and forgets it; nil when none.
+func (c *Client) TakeCompaction() *Compaction {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := c.compaction
+	c.compaction = nil
+	return out
 }
 
 // Init returns the latest system/init; nil when none has been received yet.
@@ -461,7 +532,7 @@ func (c *Client) Abort(ctx context.Context) error {
 		return nil
 	}
 	id := "loop-now-interrupt-" + strconv.FormatUint(c.nextID.Add(1), 10)
-	ack := make(chan bool, 1)
+	ack := make(chan controlReply, 1)
 	c.controls[id] = ack
 	c.mu.Unlock()
 	defer func() {
@@ -475,7 +546,8 @@ func (c *Client) Abort(ctx context.Context) error {
 		timer := time.NewTimer(c.o.InterruptGrace)
 		defer timer.Stop()
 		select {
-		case ok = <-ack:
+		case r := <-ack:
+			ok = r.ok
 		case <-timer.C:
 		case <-ctx.Done():
 		case <-c.done:
@@ -577,7 +649,7 @@ func (c *Client) shutdown(exitErr error) func() {
 	t := c.turn
 	c.turn = nil
 	started := c.init != nil
-	var pending []chan bool
+	var pending []chan controlReply
 	for id, ch := range c.controls {
 		delete(c.controls, id)
 		pending = append(pending, ch)
