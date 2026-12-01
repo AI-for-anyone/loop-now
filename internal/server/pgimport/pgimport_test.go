@@ -49,7 +49,9 @@ func seed(t *testing.T, pool *pgxpool.Pool) fixture {
 	exec(t, pool, `INSERT INTO plugins(id,display_name,source,version,manifest,install_dir,status) VALUES('watcher','Watcher','{}','1.0.0','{"events": ["agent.created"]}','/nonexistent','installed')`)
 	exec(t, pool, `INSERT INTO project_plugins(project_id,plugin_id,enabled) VALUES($1,'watcher',true)`, f.project)
 	exec(t, pool, `INSERT INTO agents(id,project_id,name,model_provider,model_id,created_at) VALUES($1,$2,'Alpha','anthropic','m',$3)`, f.agent, f.project, f.at)
-	exec(t, pool, `INSERT INTO agent_credentials(id,agent_id,purpose,secret,field_names) VALUES($1,$2,'model',$3,ARRAY['KEY','引号"与,逗号'])`, f.credential, f.agent, f.secret) // check-english: zh (non-ASCII text survives the PostgreSQL to SQLite conversion)
+	// A CLI credential: model keys are retired by a later migration (00026) once the import is done.
+	exec(t, pool, `INSERT INTO agent_clis(agent_id,cli_name) VALUES($1,'gh')`, f.agent)
+	exec(t, pool, `INSERT INTO agent_credentials(id,agent_id,purpose,cli_name,template_source,secret,field_names) VALUES($1,$2,'cli','gh','builtin',$3,ARRAY['KEY','引号"与,逗号'])`, f.credential, f.agent, f.secret) // check-english: zh (non-ASCII text survives the PostgreSQL to SQLite conversion)
 	exec(t, pool, `INSERT INTO lifecycle_events(id,at,agent_id,type,data) VALUES($1,$2,$3,'pi.started','{"b": [1, true], "a": "text"}')`, f.event, f.at, f.agent)
 	exec(t, pool, `SELECT setval(pg_get_serial_sequence('runs','queue_seq'), 41)`)
 	// Tasks in the source have no numbers: after the import they are filled in per project by creation time (by id on
@@ -137,13 +139,14 @@ func TestImportConvertsValuesAndKeepsInvariants(t *testing.T) {
 		t.Fatalf("sequences: %v", seqs)
 	}
 	var settings, models, changes, lifecycleChanges, pgEvents, events int64
-	if err := st.Pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM plugin_settings),(SELECT count(*) FROM model_settings),(SELECT count(*) FROM plugin_changes),(SELECT count(*) FROM ev.plugin_lifecycle_changes),(SELECT count(*) FROM plugin_events)`).Scan(&settings, &models, &changes, &lifecycleChanges, &events); err != nil {
+	if err := st.Pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM plugin_settings),(SELECT count(*) FROM sqlite_schema WHERE name='model_settings'),(SELECT count(*) FROM plugin_changes),(SELECT count(*) FROM ev.plugin_lifecycle_changes),(SELECT count(*) FROM plugin_events)`).Scan(&settings, &models, &changes, &lifecycleChanges, &events); err != nil {
 		t.Fatal(err)
 	}
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM plugin_events`).Scan(&pgEvents); err != nil {
 		t.Fatal(err)
 	}
-	if settings != 1 || models != 1 || changes != 0 || lifecycleChanges != 0 || pgEvents == 0 || events != pgEvents {
+	// The models.json setting was imported and then retired with its table by migration 00026.
+	if settings != 1 || models != 0 || changes != 0 || lifecycleChanges != 0 || pgEvents == 0 || events != pgEvents {
 		t.Fatalf("unexpected singletons/plugin changes: %d %d %d %d %d/%d", settings, models, changes, lifecycleChanges, events, pgEvents)
 	}
 	// After the import the post-baseline migrations run: tasks got their numbers per project, as they did before the
