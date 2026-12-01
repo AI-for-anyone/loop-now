@@ -82,7 +82,7 @@ func codexLevelEffort(level *string) string {
 }
 
 // canSwitch: the model and effort go with every turn. A turn with no effort leaves the one an earlier turn gave in
-// place, so going from an effort to the model's default restarts the process; Codex has no service tier.
+// place, so going from an effort to a level that has none (off) restarts the process; Codex has no service tier.
 func (codexDriver) canSwitch(from *modelChoice, snap agentconfig.Snapshot) bool {
 	return sameValue(from.tier, snap.ServiceTier) && (codexEffort(snap) != "" || codexLevelEffort(from.thinking) == "")
 }

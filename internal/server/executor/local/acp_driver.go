@@ -85,7 +85,8 @@ const (
 	// its log says "Switching model in session" and the next prompt runs on it).
 	acpSetModel
 	// acpConfigOptions: session/set_config_option for the model and for reasoning_effort (Grok, as grok 2.0.5
-	// documents in its binary; not run against a logged-in Grok). It has no way back to the model's default effort.
+	// documents in its binary; not run against a logged-in Grok). It cannot drop the effort for a level that has none
+	// (off).
 	acpConfigOptions
 )
 
@@ -355,8 +356,8 @@ func (ad acpDriver) identity(agentconfig.Snapshot) string {
 	return ""
 }
 
-// canSwitch: Antigravity switches model and level together; Grok switches either, but cannot go back from an effort to
-// the model's default. Neither has a service tier; a local command switches nothing.
+// canSwitch: Antigravity switches model and level together; Grok switches either, but cannot drop the effort for a
+// level that has none (off), so that change restarts. Neither has a service tier; a local command switches nothing.
 func (ad acpDriver) canSwitch(from *modelChoice, snap agentconfig.Snapshot) bool {
 	switch ad.f.liveModel {
 	case acpSetModel:
