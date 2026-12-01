@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react'
 import { AlarmClockIcon, MailIcon } from 'lucide-react'
 import { AgentAvatar } from '@/components/AgentAvatar'
-import { sleepWakeNote } from '@/features/sleep/wake-text'
 import { t } from '@/i18n'
 import { cn } from '@/lib/utils'
 
@@ -32,38 +31,19 @@ export function UserChatBubble({ text, time, interrupted = false, wakeSleepId, i
   )
 }
 
-export function PlatformChatReminder({ text, at, wakeSleepId, label }: { text: string; at: string; wakeSleepId?: string | null; label?: ReactNode }) {
+// A message from the platform with content of its own (a task step's message, a message from a sender that isn't an Agent or
+// the console): a centered card, labelled with where it came from. Reminders without content of their own are PlatformStamp.
+export function PlatformChatReminder({ text, wakeSleepId, label }: { text: string; wakeSleepId?: string | null; label: ReactNode }) {
   return (
     <div role="note" className="riso-tilt max-w-[600px] self-center rounded-card px-5 py-3.5 [--tilt-bg:var(--surface-subtle)] [--tilt-shadow:0_0_0_1px_var(--hairline)]">
       <span className="flex gap-2.5 text-[15.5px] leading-[1.75]">
         <MailIcon aria-hidden="true" className="mt-1 size-4 shrink-0" strokeWidth={2.2} />
         <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
-          <span className="mr-3 font-semibold">{label ?? t.chat.platformReminderAt(at)}</span>
+          <span className="mr-3 font-semibold">{label}</span>
           {text}
           {wakeSleepId && <span className="mt-2 block"><EarlyWake sleepId={wakeSleepId} /></span>}
         </span>
       </span>
-    </div>
-  )
-}
-
-// A sleep that woke on schedule: one line of faint meta info, not a message. In order: an alarm clock,
-// "Woke up on schedule", the time, how long it slept (when known) and the Agent's note.
-// The note is truncated to one line (at phone width it starts a new line, aligned with the text); the full note and the sleep ID are
-// in the hover tooltip. The instruction the platform wrote for the model is not shown.
-export function SleepWakeLine({ text, at, sleepId, slept }: { text: string; at: string; sleepId?: string | null; slept?: number }) {
-  const parsed = sleepWakeNote(text)
-  const note = parsed?.note
-  const tip = [parsed ? note : text, sleepId && t.sleep.idTip(sleepId)].filter(Boolean).join('\n')
-  const dot = <span aria-hidden="true" className="shrink-0">{t.chat.metaSeparator}</span>
-  return (
-    <div role="note" data-sleep-wake title={tip || undefined} className="flex min-w-0 items-center gap-x-1.5 text-xs leading-5 text-ink-500 max-sm:flex-wrap">
-      <AlarmClockIcon aria-hidden="true" className="size-3.5 shrink-0" strokeWidth={2.2} />
-      <span className="shrink-0 font-bold">{t.sleep.woke}</span>
-      {dot}
-      <time dateTime={at} className="shrink-0">{t.chat.time(at)}</time>
-      {slept !== undefined && <>{dot}<span className="shrink-0">{t.sleep.slept(slept)}</span></>}
-      {note && <><span aria-hidden="true" className="shrink-0 max-sm:hidden">{t.chat.metaSeparator}</span><span className="min-w-0 truncate max-sm:basis-full max-sm:pl-5">{note}</span></>}
     </div>
   )
 }

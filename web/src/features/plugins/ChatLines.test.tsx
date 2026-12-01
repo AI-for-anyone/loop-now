@@ -44,10 +44,13 @@ describe('Senders from a plugin channel', () => {
     expect(partyDisplay(pluginParty({ deleted: true, name: 'Uninstalled plugin' }))).toEqual({ title: 'Plugin · lark-notify', deleted: 'Uninstalled', address: 'plugin:lark-notify/lark' })
   })
 
-  it('the platform reminder line shows a small tag and does not treat it as an external identity', () => {
-    render(<InboxReminderLine at="2026-10-27T04:41:00Z" sender={pluginParty()} preview="Someone @-mentioned you in a Lark group" />)
-    const note = screen.getByRole('note')
-    expect(within(note).getByText('Plugin · Lark notifications').parentElement).toHaveAttribute('title', 'plugin:lark-notify/lark')
-    expect(note).not.toHaveTextContent('From')
+  it('the platform stamp keeps the small plugin tag in its sentence and does not treat it as an external identity', () => {
+    render(<InboxReminderLine at="2026-10-27T04:41:00Z" agentName="leader" sender={pluginParty()} preview="Someone @-mentioned you in a Lark group" />)
+    const note = screen.getByRole('note', { name: 'Message from Plugin · Lark notifications' })
+    const chip = within(note).getByText('Plugin · Lark notifications').parentElement!
+    expect(chip).toHaveAttribute('title', 'plugin:lark-notify/lark')
+    expect(note.querySelector('[data-stamp-sentence]')).toHaveTextContent(/^Message from Plugin · Lark notifications$/u)
+    expect(note.querySelector('[data-stamp-sentence]')?.contains(chip)).toBe(true)
+    expect(note).not.toHaveTextContent('Lark group')
   })
 })

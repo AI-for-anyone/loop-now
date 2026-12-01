@@ -3,7 +3,9 @@ import { PermissionRequestCard } from '@/features/permissions/PermissionRequestC
 import { useRuntimeLookup } from '@/lib/runtime'
 import { turnErrorText } from './turn-error'
 import type { Schemas } from '@/api/client'
-import { UserChatBubble, AgentChatReply, PlatformChatReminder, SleepWakeLine } from '@/features/chat/ChatBubble'
+import { UserChatBubble, AgentChatReply, PlatformChatReminder } from '@/features/chat/ChatBubble'
+import { InboxReminderLine } from '@/features/chat/InboxReminder'
+import { SleepWakeStamp } from '@/features/chat/PlatformStamp'
 import type { ReplyFolderContext } from '@/features/chat/local-images'
 import { Markdown } from '@/features/chat/Markdown'
 import { Badge } from '@/components/ui/badge'
@@ -16,8 +18,11 @@ export function TaskMessageBubble({ message, agent, taskId, nodeRunId, runtimeId
   // A turn stopped by a person is labelled “已停止” (Stopped), not shown as an error.
   const stopped = message.status === 'interrupted' && message.errorCode === 'user_stopped'
   if (message.role === 'user') {
-    if (message.origin === 'sleep_wake') return <SleepWakeLine text={message.text} at={message.createdAt} sleepId={message.wakeSleepId} />
-    if (message.origin !== 'console_node') return <PlatformChatReminder text={message.text} at={message.createdAt} label={message.origin === 'task_node' ? t.tasks.user : undefined} wakeSleepId={message.wakeSleepId} />
+    // Platform reminders are the same stamps as in normal chat. A task turn doesn't name the Inbox message that started it, so the
+    // sentence names no sender and there is nothing to open; the instruction the platform wrote is the tooltip.
+    if (message.origin === 'sleep_wake') return <SleepWakeStamp text={message.text} at={message.createdAt} agentName={agent.name} sleepId={message.wakeSleepId} />
+    if (message.origin === 'inbox_reminder') return <InboxReminderLine at={message.createdAt} agentName={agent.name} wakeSleepId={message.wakeSleepId} note={message.text} />
+    if (message.origin === 'task_node') return <PlatformChatReminder text={message.text} label={t.tasks.user} wakeSleepId={message.wakeSleepId} />
     return <UserChatBubble text={message.text} time={t.chat.time(message.createdAt)} wakeSleepId={message.wakeSleepId} />
   }
   return <AgentChatReply agent={agent} metadata={<><Badge tone="info">{copy.workOutput}</Badge><time dateTime={message.createdAt}>{t.chat.time(message.createdAt)}</time>{message.status !== 'completed' && <Badge tone={message.status === 'failed' ? 'danger' : message.status === 'interrupted' ? 'interrupted' : 'busy'} role="status">{stopped ? t.chat.status.user_stopped : t.tasks.messageStatuses[message.status]}</Badge>}</>}>

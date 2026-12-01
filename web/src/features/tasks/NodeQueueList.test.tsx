@@ -193,9 +193,12 @@ it('the node conversation hides turns voided while queued (user rows and empty r
     message('55000000-0000-7000-8000-000000000003', 'user', 'reminder that ended for another reason', runI, 4),
     message('55000000-0000-7000-8000-000000000005', 'assistant', 'stopped halfway', runI, 5, { origin: 'task_node', errorCode: 'user_stopped' }),
   ] })
-  await screen.findByText('reminder that ended for another reason')
-  expect(screen.queryByText('reminder text merged into an interrupt')).toBeNull()
-  expect(screen.queryByText('cancelled reminder text')).toBeNull()
+  // A platform reminder shows as a stamp with its text only in the tooltip, so rows are found by message ID.
+  const row = (id: string) => document.querySelector<HTMLElement>(`[data-message-id="task:${id}"]`)
+  await waitFor(() => expect(row('55000000-0000-7000-8000-000000000003')).not.toBeNull())
+  expect(within(row('55000000-0000-7000-8000-000000000003')!).getByRole('note').querySelector('[title]')).toHaveAttribute('title', 'reminder that ended for another reason')
+  expect(row('55000000-0000-7000-8000-000000000001')).toBeNull()
+  expect(row('55000000-0000-7000-8000-000000000004')).toBeNull()
   expect(document.querySelector('[data-message-id="task:55000000-0000-7000-8000-000000000002"]')).toBeNull()
   const stopped = document.querySelector<HTMLElement>('[data-message-id="task:55000000-0000-7000-8000-000000000005"]')!
   expect(within(stopped).getByText('Stopped')).toBeInTheDocument()
@@ -227,11 +230,12 @@ it('queued node turns (a platform reminder and an empty reply) are not in the co
   setup({ queue: () => queueOf(m1), messages: [work, prompt, reply] })
   await screen.findByText('Adjusting the ledger')
   const row = (id: string) => document.querySelector(`[data-conversation-scroll] [data-message-id="task:${id}"]`)
-  expect(screen.queryByText('Platform reminder')).toBeNull()
+  expect(row(prompt.id)).toBeNull()
   expect(row(reply.id)).toBeNull()
-  // The turn starts: it is updated to running by ID and enters the conversation stream.
+  // The turn starts: it is updated to running by ID and enters the conversation stream, as a platform stamp.
   act(() => stream().emit('message.created', { ...prompt, status: 'running' }, '41'))
-  expect(await screen.findByText('Platform reminder')).toBeInTheDocument()
+  await waitFor(() => expect(row(prompt.id)).not.toBeNull())
+  expect(within(row(prompt.id) as HTMLElement).getByRole('note', { name: 'New Inbox message' })).toBeInTheDocument()
 })
 
 it('rereads the queue list once after a snapshot (first or after reconnecting); events received after the read started are not overwritten by the old read', async () => {

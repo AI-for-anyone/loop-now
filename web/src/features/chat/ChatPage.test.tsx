@@ -475,7 +475,7 @@ it('a final sleep state only reloads the original history and makes up no messag
   messages = [timer]
   await emit('sleep.updated', { scopeKind: 'normal', agentId: agent.id, taskId: null, runtimeId: null, nodeRunId: null, taskVersion: null, sleepRevision: 3, sleep: null, endedSleepId: sleepId })
   await waitFor(() => expect(calls).toBeGreaterThan(before))
-  expect(await screen.findByRole('note')).toHaveTextContent('Woke up on schedule')
+  expect(await screen.findByRole('note')).toHaveAccessibleName(`Time's up: ${agent.name} is back on it`)
   expect(screen.getByRole('note')).not.toHaveTextContent('Original timer reminder from the server')
-  expect(screen.getByRole('note')).toHaveAttribute('title', `Original timer reminder from the server\nSleep ${sleepId}`)
+  expect(screen.getByRole('note').querySelector('[title]')).toHaveAttribute('title', `Original timer reminder from the server\nSleep ${sleepId}`)
 })

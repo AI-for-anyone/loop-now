@@ -590,7 +590,9 @@ it('a plain console_node message shows You, platform init and reminder sources s
   const consoleRow = (await screen.findByText('plain console message')).closest('li')!
   expect(within(consoleRow).getByText('You')).toBeVisible(); expect(within(consoleRow).queryByText('Platform')).not.toBeInTheDocument()
   expect(within(screen.getByText('platform init message').closest('li')!).getByText('Platform')).toBeVisible()
-  expect(within(screen.getByText('Inbox reminder message').closest('li')!).getByText(/Platform reminder/)).toBeVisible()
+  const reminder = screen.getByRole('note', { name: 'New Inbox message' })
+  expect(within(reminder).getByText('Platform')).toBeVisible(); expect(within(reminder).queryByText('You')).toBeNull()
+  expect(reminder.querySelector('[title]')).toHaveAttribute('title', 'Inbox reminder message')
 })
 
 // "Printed sheet" redesign, step 3: the task list sits on the sheet, the status

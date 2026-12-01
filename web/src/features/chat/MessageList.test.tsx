@@ -443,7 +443,7 @@ describe('how replies show', () => {
     expect(session.compareDocumentPosition(screen.getByText('Question after the new session')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
-  it('a turn woken by the Inbox: the sender is marked as a platform reminder, distinct from messages the operator sent, followed by the reply', () => {
+  it('a turn woken by the Inbox: a centered platform stamp between the turns, outside the reply, not a message the operator sent', () => {
     const run = makeRun()
     const reminder = makeMessage({ origin: 'inbox_reminder', text: 'You have 2 unread Inbox messages. Run loopctl inbox list --unread to see them.', run })
     render(
@@ -453,16 +453,17 @@ describe('how replies show', () => {
         onLoadOlder={() => {}}
       />,
     )
-    const note = screen.getByRole('note')
-    expect(note).toHaveTextContent(/^Platform reminder.+Received an Inbox message/)
-    expect(note).not.toHaveTextContent('loopctl')
-    expect(note).not.toHaveTextContent('You have 2 unread')
+    const note = screen.getByRole('note', { name: 'New Inbox message' })
+    expect(note).toHaveTextContent(/^PlatformNew Inbox message/u)
+    expect(note).not.toHaveTextContent(/loopctl|You have 2 unread/u)
+    expect(note.closest('article')).toBeNull()
+    expect(screen.getByRole('article').contains(note)).toBe(false)
     expect(screen.queryByText(/^You\s*·/)).toBeNull()
-    expect(screen.getByText('I will take a look')).toBeInTheDocument()
+    expect(note.compareDocumentPosition(screen.getByText('I will take a look')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 })
 
-it('sleep_wake is one faint wake line: time, how long it slept and the note; the platform instruction and the sleep ID are not in the text; a message that woke it early only gets a small marker', () => {
+it('sleep_wake is the same platform stamp: time is up, the Agent is back on it, how long it slept; the note and sleep ID only in the tooltip; a message that woke it early only gets a small marker', () => {
   const timer = '00000000-0000-7000-8000-000000005001', early = '00000000-0000-7000-8000-000000005002'
   const source = makeRun({ endedAt: '2026-10-26T08:00:00Z' }), wake = makeRun({ wakeSleepId: timer, endedAt: '2026-10-26T08:05:20Z' }), consoleRun = makeRun({ wakeSleepId: early })
   const pages: MessagePages = { pages: [makeMessagePage([
@@ -473,11 +474,13 @@ it('sleep_wake is one faint wake line: time, how long it slept and the note; the
     makeMessage({ origin: 'console', text: 'A real console message', run: consoleRun, createdAt: '2026-10-26T08:06:00Z' }),
   ])], pageParams: [null] }
   render(<List {...props} pages={pages} onLoadOlder={() => {}} />)
-  const line = screen.getByRole('note')
-  expect(line).toHaveTextContent(/^Woke up on schedule·.+·Slept 5 min·check CI status for the budget fixture then report$/u)
-  expect(line).not.toHaveTextContent(/Platform notice|sleepId|5001/u)
-  expect(line).toHaveAttribute('title', `check CI status for the budget fixture then report\nSleep ${timer}`)
-  expect(line.className).not.toMatch(/riso-tilt|riso-yellow/)
+  const note = screen.getByRole('note', { name: `Time's up: ${agent.name} is back on it` })
+  expect(note).toHaveAttribute('data-platform-stamp', 'wake')
+  expect(note).toHaveTextContent(new RegExp(`^PlatformTime's up: ${agent.name} is back on it.+Slept 5 min$`, 'u'))
+  expect(note).not.toHaveTextContent(/Platform notice|sleepId|5001|check CI status/u)
+  expect(note.querySelector('[title]')).toHaveAttribute('title', `check CI status for the budget fixture then report\nSleep ${timer}`)
+  expect(note.querySelector('svg')).toHaveClass('lucide-alarm-clock')
+  expect(note.closest('article')).toBeNull()
   expect(screen.getByText('A real console message')).toBeVisible()
   expect(screen.getByText('Woke early').closest('[data-early-wake]')).toHaveAttribute('title', `Sleep ${early}`)
   expect(screen.queryByText(/Wake ref/u)).toBeNull()
@@ -490,7 +493,7 @@ it('does not say how long it slept when the previous turn is not the one that ju
     makeMessage({ role: 'assistant', text: 'Continued', run: wake }),
   ])], pageParams: [null] }
   render(<List {...props} pages={pages} onLoadOlder={() => {}} />)
-  const line = screen.getByRole('note')
-  expect(line).toHaveTextContent(/^Woke up on schedule·[^·]+$/u)
-  expect(line).toHaveAttribute('title', 'Raw timer reminder\nSleep sleep-timer')
+  const note = screen.getByRole('note')
+  expect(note).not.toHaveTextContent(/Slept|Raw timer/u)
+  expect(note.querySelector('[title]')).toHaveAttribute('title', 'Raw timer reminder\nSleep sleep-timer')
 })

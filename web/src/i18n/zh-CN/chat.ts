@@ -165,9 +165,19 @@ export const chat = {
     running: '正在压缩…',
   },
 
-  // The turn woken by the Inbox: the sender is shown as a platform reminder.
-  platformReminderAt: (time: string) => `平台提醒 · ${formatDayClock(time)}`,
-  inboxReminder: { title: '平台提醒', from: (name: string) => `来自 ${name}`, deleted: (label: string) => `（${label}）`, received: '收到 Inbox 消息' },
+  // The turn woken by the Inbox, as the ruler labels it; deleted marks a sender that no longer exists.
+  inboxReminder: { title: '平台提醒', deleted: (label: string) => `（${label}）`, received: '收到 Inbox 消息' },
+  // The stamp between two turns for what the platform did: a "平台" (Platform) tag and one plain sentence, without internal words.
+  platformNote: {
+    tag: '平台',
+    message: (from: string) => `${from} 发来消息`,
+    messageWoke: (from: string, agent: string) => `${from} 发来消息，提前叫醒了 ${agent}`,
+    newMessage: '收到新消息',
+    newMessageWoke: (agent: string) => `新消息提前叫醒了 ${agent}`,
+    timeUp: (agent: string) => `到点了，${agent} 醒来继续`,
+    viewMessage: '看消息',
+    at: (time: string) => formatDayClock(time),
+  },
   connection: {
     connecting: '正在连接…',
     open: '实时连接正常',

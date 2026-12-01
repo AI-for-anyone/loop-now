@@ -148,8 +148,17 @@ export const chat = {
     running: 'Compacting…',
   },
 
-  platformReminderAt: (time: string) => `Platform reminder · ${formatDayClock(time)}`,
-  inboxReminder: { title: 'Platform reminder', from: (name: string) => `From ${name}`, deleted: (label: string) => ` (${label})`, received: 'Received an Inbox message' },
+  inboxReminder: { title: 'Platform reminder', deleted: (label: string) => ` (${label})`, received: 'Received an Inbox message' },
+  platformNote: {
+    tag: 'Platform',
+    message: (from: string) => `Message from ${from}`,
+    messageWoke: (from: string, agent: string) => `Message from ${from} woke ${agent} early`,
+    newMessage: 'New Inbox message',
+    newMessageWoke: (agent: string) => `A new message woke ${agent} early`,
+    timeUp: (agent: string) => `Time's up: ${agent} is back on it`,
+    viewMessage: 'View message',
+    at: (time: string) => formatDayClock(time),
+  },
   connection: {
     connecting: 'Connecting…',
     open: 'Live',
