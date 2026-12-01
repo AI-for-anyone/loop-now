@@ -67,6 +67,7 @@ func TestRetryAfterLostSessionStartsANewSession(t *testing.T) {
 		!strings.Contains(*blocked.Reason, "session was lost") || !strings.Contains(*blocked.Reason, "new session") {
 		t.Fatalf("the blocked node says its session was lost and that a retry starts a new one: lost=%v reason=%v", blocked.SessionLost, blocked.Reason)
 	}
+	wantReason(t, current(t, s, id), taskmodel.ReasonSessionLost)
 	if r := current(t, s, id); r.View.Task.Reason == nil || *r.View.Task.Reason != *blocked.Reason {
 		t.Fatalf("the task carries the node's reason: %v", r.View.Task.Reason)
 	}
@@ -125,6 +126,7 @@ func TestRetryKeepsAWorkingSession(t *testing.T) {
 	if blocked.SessionLost || blocked.NewSession || blocked.Reason == nil || strings.Contains(*blocked.Reason, "session") {
 		t.Fatalf("an ordinary failure says nothing about the session: lost=%v reason=%v", blocked.SessionLost, blocked.Reason)
 	}
+	wantReason(t, current(t, s, id), taskmodel.ReasonRunFailed)
 	if _, err := s.Retry(ctx, auth.Console(), id, taskmodel.RetryInput{ActionID: uuid.New(), ExpectedNodeRunID: blocked.ID}); err != nil {
 		t.Fatal(err)
 	}

@@ -1,12 +1,10 @@
-import { useState } from 'react'
 import { FolderIcon, GitForkIcon } from 'lucide-react'
 import { Link } from 'react-router'
 import type { Schemas } from '@/api/client'
 import { useInboxPending } from '@/api/console-inbox'
 import { useAgents } from '@/api/queries'
-import { activeTaskCount, tasksPath, useProjectTaskCounts, useProjectTasks } from '@/api/tasks'
+import { tasksPath } from '@/api/tasks'
 import { AgentAvatar } from '@/components/AgentAvatar'
-import { ErrorAlert } from '@/components/ErrorAlert'
 import { LiveDot, PageFrame, PageHeader } from '@/components/PageHeader'
 import { PageBody, Sheet } from '@/components/Sheet'
 import { Button } from '@/components/ui/button'
@@ -15,11 +13,13 @@ import { ProjectTabs } from '@/features/projects/ProjectTabs'
 import { useScope } from '@/features/projects/scope-context'
 import { t } from '@/i18n'
 import { projectBase } from '@/lib/scope'
-import { segmentedClass } from '@/lib/segmented'
 import { cn } from '@/lib/utils'
 import { TaskBadge } from './TaskBadge'
+import { TaskListBody, TaskListToolbar, TaskProgress } from './TaskList'
 import { branchParts } from './branch-name'
-import { inTaskFilter, TASK_FILTERS, TASK_GRID, type TaskFilter } from './task-filters'
+import { TASK_GRID } from './task-filters'
+import { reasonText } from './task-reason'
+import { useTaskListView } from './useTaskListView'
 import { useTaskLive } from './useTaskLive'
 import { currentNodesOf } from './workflow-steps'
 
@@ -31,32 +31,19 @@ export function TasksPage() {
   return <ProjectTasks project={scope.project} />
 }
 
-// Project tasks: compact single-row PageHeader with inline KPI summary counts and live status, a 40px segmented status filter toolbar,
-// and a full-width CSS Grid table inside PageBody (with ScrollRuler). The list API can't filter by status, so filters apply to loaded
-// tasks; active and blocked counts come from the unfinished-tasks counts API while completed and all reflect loaded tasks with "+" when
-// more pages exist.
+// Project tasks: compact single-row PageHeader with the progress and live status, the list bar (status tabs with exact
+// counts, responsible Agent, search, order; all kept in the URL), and a full-width CSS Grid table with page numbers
+// inside PageBody. A task change in the project re-reads the page and its counts.
 function ProjectTasks({ project }: { project: Schemas['Project'] }) {
-  const tasks = useProjectTasks(project.id)
-  const counts = useProjectTaskCounts(project.id)
+  const view = useTaskListView(project, undefined)
   const agents = useAgents(project.id)
   const connection = useTaskLive(project.id, true)
-  const [filter, setFilter] = useState<TaskFilter>('all')
-  const rows = [...new Map(tasks.data?.pages.flatMap((p) => p.tasks).map((task) => [task.id, task])).values()]
   // Pending for you: questions and new messages the task's instances sent to @console.
   const pending = useInboxPending()
   const pendingByTask = new Map((pending.data?.byTask ?? []).map((row) => [row.taskId, row]))
-  const more = tasks.hasNextPage ? '+' : ''
-  const loaded = (which: TaskFilter) => `${rows.filter((task) => inTaskFilter(which, task)).length}${more}`
-  const counted = (value: number | undefined, which: TaskFilter) => (value === undefined ? loaded(which) : String(value))
-  const amount: Record<TaskFilter, string> = {
-    all: loaded('all'),
-    active: counted(counts.data && activeTaskCount(counts.data), 'active'),
-    blocked: counted(counts.data?.blocked, 'blocked'),
-    completed: loaded('completed'),
-  }
-  const shown = rows.filter((task) => inTaskFilter(filter, task))
+  const agentOptions = (agents.data?.agents ?? []).map((agent) => ({ id: agent.id, name: agent.name }))
   const agentName = (id: string) => agents.data?.agents.find((agent) => agent.id === id)?.name ?? id
-  const blockedCount = Number.parseInt(amount.blocked, 10)
+  const counts = view.query.data?.counts
 
   return (
     <PageFrame>
@@ -65,101 +52,28 @@ function ProjectTasks({ project }: { project: Schemas['Project'] }) {
         title={t.tasks.title}
         actions={<ProjectTabs project={project} />}
       >
-        {tasks.isSuccess && (
-          <div data-tasks-summary aria-label={t.tasks.progress.title} className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-ink-500">
-            <span className="inline-flex items-baseline gap-1">
-              <span className="font-mono font-semibold text-ink tabular-nums">{amount.active}</span>
-              <span>{t.tasks.progress.active}</span>
-            </span>
-            <span aria-hidden="true" className="text-ink-500/50">·</span>
-            <span className="inline-flex items-baseline gap-1">
-              <span className={cn('font-mono font-semibold tabular-nums', blockedCount > 0 ? 'text-red-text' : 'text-ink-700')}>
-                {amount.blocked}
-              </span>
-              <span>{t.tasks.progress.blocked}</span>
-            </span>
-            <span aria-hidden="true" className="text-ink-500/50">·</span>
-            <span className="inline-flex items-baseline gap-1">
-              <span className="font-mono font-semibold text-green-text tabular-nums">{amount.completed}</span>
-              <span>{t.tasks.progress.completed}</span>
-            </span>
-          </div>
-        )}
+        {counts && <TaskProgress counts={counts} />}
         <LiveDot state={connection === 'open' ? 'open' : connection === 'connecting' ? 'connecting' : 'reconnecting'} label={t.tasks.updating} />
       </PageHeader>
-      <div className="flex min-h-10 shrink-0 items-center gap-3 overflow-x-auto border-b border-hairline bg-surface-canvas px-4 py-1.5 no-scrollbar sm:px-6">
-        <div
-          role="group"
-          aria-label={t.tasks.filters.label}
-          className={cn(
-            segmentedClass,
-            'inline-flex h-8 shrink-0 items-center gap-0.5 rounded-input border-hairline bg-surface-subtle p-0.5',
-          )}
-        >
-          {TASK_FILTERS.map((item) => {
-            const active = item === filter
-            return (
-              <button
-                key={item}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setFilter(item)}
-                className={cn(
-                  'inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-[calc(var(--skin-radius-input)-2px)] px-2.5 text-[12.5px] whitespace-nowrap transition-colors outline-none focus-visible:shadow-focus',
-                  active
-                    ? 'bg-surface-control font-semibold text-ink shadow-surface'
-                    : 'font-medium text-ink-500 hover:text-ink',
-                )}
-              >
-                {t.tasks.filters[item]}
-                <span className={cn('font-mono text-[11px] tabular-nums', active ? 'text-ink-700' : 'text-ink-500')}>
-                  {amount[item]}
-                </span>
-              </button>
-            )
-          })}
-        </div>
-      </div>
+      <TaskListToolbar view={view} agents={agentOptions} />
       <Sheet className="flex-1">
         <PageBody width="wide" innerClassName="pb-12">
-          <ErrorAlert error={tasks.error} />
-          {tasks.isPending && <p className="text-[13.5px] text-ink-500">{t.tasks.loading}</p>}
-          {tasks.isSuccess && rows.length === 0 && (
-            <section className="flex flex-col items-start gap-3 py-8">
-              <p className="text-[13px] text-ink-500">{t.tasks.intro}</p>
-              <p className="text-[14.5px] font-medium text-ink">{t.tasks.empty}</p>
-              <Button asChild variant="secondary" size="sm">
-                <Link to={project.managerAgentId ? `/p/${encodeURIComponent(project.name)}/agents/${project.managerAgentId}/chat` : `/p/${encodeURIComponent(project.name)}/settings`}>
-                  {project.managerAgentId ? t.tasks.manager : t.tasks.settings}
-                </Link>
-              </Button>
-            </section>
-          )}
-          {rows.length > 0 && shown.length === 0 && (
-            <section role="status" className="flex flex-col items-start gap-3 rounded-card border border-hairline bg-surface-subtle/50 px-5 py-6">
-              <p className="text-[13.5px] text-ink-700">{t.tasks.filteredEmpty}</p>
-              <div className="flex flex-wrap items-center gap-2">
-                <Button type="button" variant="secondary" size="xs" onClick={() => setFilter('all')}>
-                  {t.tasks.showAll}
+          <TaskListBody
+            view={view}
+            empty={
+              <section className="flex flex-col items-start gap-3 py-8">
+                <p className="text-[13px] text-ink-500">{t.tasks.intro}</p>
+                <p className="text-[14.5px] font-medium text-ink">{t.tasks.empty}</p>
+                <Button asChild variant="secondary" size="sm">
+                  <Link to={project.managerAgentId ? `/p/${encodeURIComponent(project.name)}/agents/${project.managerAgentId}/chat` : `/p/${encodeURIComponent(project.name)}/settings`}>
+                    {project.managerAgentId ? t.tasks.manager : t.tasks.settings}
+                  </Link>
                 </Button>
-                {tasks.hasNextPage && (
-                  <Button type="button" variant="ghost" size="xs" disabled={tasks.isFetchingNextPage} onClick={() => void tasks.fetchNextPage()}>
-                    {t.tasks.more}
-                  </Button>
-                )}
-              </div>
-            </section>
-          )}
-          {shown.length > 0 && (
-            <>
-              {/* Decorative column header; each row carries screen-reader labels for its fields. */}
-              <div
-                aria-hidden="true"
-                className={cn(
-                  'hidden border-b border-hairline px-2 pb-2 text-[11.5px] font-medium text-ink-500',
-                  TASK_GRID,
-                )}
-              >
+              </section>
+            }
+            header={
+              // Decorative column header; each row carries screen-reader labels for its fields.
+              <div aria-hidden="true" className={cn('hidden border-b border-hairline px-2 pb-2 text-[11.5px] font-medium text-ink-500', TASK_GRID)}>
                 <span>{t.tasks.number}</span>
                 <span>{t.tasks.task}</span>
                 <span>{t.tasks.state}</span>
@@ -167,18 +81,15 @@ function ProjectTasks({ project }: { project: Schemas['Project'] }) {
                 <span>{t.tasks.responsible}</span>
                 <span className="text-right">{t.tasks.updated}</span>
               </div>
+            }
+            rows={(tasks) => (
               <ul aria-label={t.tasks.title} className="flex flex-col">
-                {shown.map((task) => (
+                {tasks.map((task) => (
                   <TaskRow key={task.id} task={task} projectName={project.name} agentName={agentName} pending={pendingByTask.get(task.id)} />
                 ))}
               </ul>
-            </>
-          )}
-          {shown.length > 0 && tasks.hasNextPage && (
-            <Button className="mt-4" variant="secondary" size="sm" disabled={tasks.isFetchingNextPage} onClick={() => void tasks.fetchNextPage()}>
-              {t.tasks.more}
-            </Button>
-          )}
+            )}
+          />
         </PageBody>
       </Sheet>
     </PageFrame>
@@ -253,7 +164,7 @@ export function TaskRow({
           </span>
           {task.reason && (
             <span title={task.reason} className={cn('truncate text-[12px]', task.status === 'blocked' ? 'text-red-text' : 'text-ink-500')}>
-              {task.reason}
+              {reasonText(task)}
             </span>
           )}
         </span>

@@ -38,6 +38,7 @@ import { NodeQueueList } from './NodeQueueList'
 import { StepPrompt, WithConversationBadge } from './StepPrompt'
 import { TaskActions } from './TaskActions'
 import { TaskBadge } from './TaskBadge'
+import { reasonText } from './task-reason'
 import { TaskInboxMessageBubble } from './TaskInboxMessageBubble'
 import { TaskLarkSwitchController } from './TaskLarkSwitchController'
 import { TaskMessageBubble } from './TaskMessageBubble'
@@ -252,7 +253,9 @@ export function NodeRecordPanel({
   const step = detail.workflow.steps[stepIndex]
   const stepTitle = step?.title || node.stepId
   const number = stepNumber(stepIndex)
-  const [reasonHead, ...reasonRest] = (statusReason ?? '').split('\n')
+  // A reason the platform wrote leads with its short sentence; the platform's own text stays in the details.
+  const codedReason = node.reason ? reasonText(node) : null
+  const [reasonHead, ...reasonRest] = (codedReason && codedReason !== node.reason ? codedReason : (statusReason ?? '')).split('\n')
 
   // Node materials: the visit being viewed comes first, the rest newest to oldest; only expanded ones (viewed by default) are open.
   const materialRecords = [...records.filter((r) => r.id === node.id), ...records.filter((r) => r.id !== node.id).reverse()]
@@ -728,7 +731,11 @@ function MaterialRecord({
             {t.tasks.page.backToConversation}
           </button>
         </div>
-        {record.reason && record.status !== 'blocked' && <p className="text-[13.5px] [overflow-wrap:anywhere]">{record.reason}</p>}
+        {record.reason && record.status !== 'blocked' && (
+          <p title={record.reason} className="text-[13.5px] [overflow-wrap:anywhere]">
+            {reasonText(record)}
+          </p>
+        )}
         <div className="grid min-w-0 gap-x-7 gap-y-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           <section className="min-w-0">
             <h3 className="mb-2 inline-block text-[14px] leading-snug font-semibold">

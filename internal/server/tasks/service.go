@@ -379,14 +379,19 @@ func successful(r *taskmodel.Record) []workflow.SuccessfulResult {
 	return out
 }
 
-// block blocks node n and the task. Inside a fork only the branch of n stops: saving the task settles its status from
-// its branches (taskmodel.Record.SettleForkStatus).
-func block(r *taskmodel.Record, n *taskmodel.NodeRun, reason string) {
+// block blocks node n and the task with the reason. code names what happened when the platform writes the reason
+// (taskmodel.ReasonCodes); it is empty for an Agent's own words. Inside a fork only the branch of n stops: saving the
+// task settles its status from its branches (taskmodel.Record.SettleForkStatus).
+func block(r *taskmodel.Record, n *taskmodel.NodeRun, code, reason string) {
+	var c *string
+	if code != "" {
+		c = &code
+	}
 	r.View.Task.Status = "blocked"
-	r.View.Task.Reason = &reason
+	r.View.Task.Reason, r.View.Task.ReasonCode = &reason, c
 	if n != nil {
 		n.Status = "blocked"
-		n.Reason = &reason
+		n.Reason, n.ReasonCode = &reason, c
 	}
 }
 
@@ -522,7 +527,7 @@ func (s *Service) Fail(ctx context.Context, p auth.Principal, id, nodeID uuid.UU
 		if err := s.Store.CheckTaskLarkRunTx(ctx, m, nodeID, n.RuntimeID, runID); err != nil {
 			return nil, err
 		}
-		block(m.Record, n, in.Reason)
+		block(m.Record, n, "", in.Reason)
 		if err := s.queueNotice(ctx, m, n, "blocked"); err != nil {
 			return nil, err
 		}
@@ -588,7 +593,7 @@ func (s *Service) Retry(ctx context.Context, p auth.Principal, id uuid.UUID, in 
 		}
 		m.Record.View.Nodes = append(m.Record.View.Nodes, node)
 		m.Record.ReplaceCurrent(old.ID, node)
-		m.Record.View.Task.Reason = nil
+		m.Record.View.Task.ClearReason()
 		m.Record.View.Task.Status = "running"
 		if f := m.Record.Fork; f != nil && node.Branch != nil {
 			if b := f.BranchRun(*node.Branch); b != nil && b.State == taskmodel.BranchStarting {
@@ -676,7 +681,7 @@ func (s *Service) prepareNode(ctx context.Context, m *store.TaskMutation, n *tas
 	step, _ := m.Record.View.Workflow.Step(n.StepID)
 	inputs, versions, err := workflow.ResolveInputs(step, m.Record.View.Request, successful(m.Record))
 	if err != nil {
-		block(m.Record, n, err.Error())
+		block(m.Record, n, taskmodel.ReasonInputsUnresolved, err.Error())
 		if e := s.queueNotice(ctx, m, n, "blocked"); e != nil {
 			return e
 		}

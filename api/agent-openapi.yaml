@@ -2774,6 +2774,39 @@ components:
         - blocked
         - completed
         - cancelled
+    TaskReasonCode:
+      description: |
+        What happened, when the platform wrote a task's or a node's reason; the reason keeps the platform's English
+        text, with the details for codes whose text carries some.
+        - `server_restarted`: the node was running when the server restarted.
+        - `stopped_by_person`: a person stopped the node's run.
+        - `session_lost`: the step's CLI session was lost (see TaskNodeRun.sessionLost).
+        - `run_failed`: the node's run ended abnormally.
+        - `turn_ended_without_result`: the node's turn ended without submitting a result or leaving an open question.
+        - `resumed_turn_without_submission`: a resumed turn had no valid submission of its own.
+        - `exit_not_allowed`: the submitted edge or fork cannot be taken (for example, it reached its maxTraversals);
+          the reason says why.
+        - `visit_limit_reached`: the task reached its limit of node visits.
+        - `inputs_unresolved`: the step's inputs could not be filled from the request and earlier results; the reason
+          says why.
+        - `preparation_failed`: the task's fork or directories could not be prepared.
+        - `workspace_failed`: the task's or a branch's worktree or folder copy could not be made; the reason carries the
+          error.
+        - `plugin_blocked`: a plugin stopped the node from starting; the reason names the plugin and carries its words.
+      type: string
+      enum:
+        - server_restarted
+        - stopped_by_person
+        - session_lost
+        - run_failed
+        - turn_ended_without_result
+        - resumed_turn_without_submission
+        - exit_not_allowed
+        - visit_limit_reached
+        - inputs_unresolved
+        - preparation_failed
+        - workspace_failed
+        - plugin_blocked
     TaskNodeStatus:
       type: string
       enum:
@@ -2981,6 +3014,7 @@ components:
         - currentAgentId
         - currentNodes
         - reason
+        - reasonCode
         - createdAt
         - updatedAt
         - endedAt
@@ -3031,6 +3065,11 @@ components:
           type:
             - string
             - 'null'
+        reasonCode:
+          description: "What happened when the platform wrote reason (TaskReasonCode), so the console can say it in the reader's language; null when there is no reason or it is an Agent's own words (loopctl task fail). A code the console does not know means: show reason as written."
+          oneOf:
+            - $ref: '#/components/schemas/TaskReasonCode'
+            - type: 'null'
         createdAt:
           type: string
           format: date-time
@@ -3107,6 +3146,7 @@ components:
         - output
         - edgeId
         - reason
+        - reasonCode
         - question
         - runIds
         - startedAt
@@ -3166,6 +3206,11 @@ components:
           type:
             - string
             - 'null'
+        reasonCode:
+          description: "What happened when the platform wrote reason (TaskReasonCode); null when there is no reason or it is the Agent's own words (loopctl task fail)."
+          oneOf:
+            - $ref: '#/components/schemas/TaskReasonCode'
+            - type: 'null'
         question:
           oneOf:
             - $ref: '#/components/schemas/TaskQuestionRef'
