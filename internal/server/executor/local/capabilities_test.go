@@ -24,7 +24,12 @@ func TestCapabilitiesMatchDrivers(t *testing.T) {
 		_, lists := drv.(sessionLister)
 		_, commands := drv.(nativeCommander)
 		_, writes := drv.(textWriter)
+		_, switches := drv.(modelSwitcher)
 		acp, isACP := drv.(acpDriver)
+		if isACP {
+			// One driver serves every ACP runtime: its flavor says whether the live session switches.
+			switches = acp.f.liveModel != acpNoLiveModel
+		}
 		// A stop ends the background tasks when it ends the process (Grok), or when its session/cancel ends the session's
 		// background commands (Antigravity).
 		if ends := isACP && (acp.f.killOnStop || acp.f.background != nil); rt.Capabilities.StopEndsBackgroundTasks != ends {
@@ -40,6 +45,7 @@ func TestCapabilitiesMatchDrivers(t *testing.T) {
 			"sessionCommands export":  {caps.HasSessionCommand(agentruntime.CommandExport), exports},
 			"sessionCommands resume":  {caps.HasSessionCommand(agentruntime.CommandResume), lists},
 			"nativeCommands":          {caps.NativeCommands, commands},
+			"modelSwitch":             {caps.ModelSwitch, switches},
 		} {
 			if pair[0] != pair[1] {
 				t.Errorf("%s: capability %s is %v but the driver implements it: %v", rt.ID, name, pair[0], pair[1])

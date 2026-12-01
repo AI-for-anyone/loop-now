@@ -104,7 +104,7 @@ func TestRestartForConfigChangeStopsTasks(t *testing.T) {
 	if restart, err := h.e.RestartOnNextMessage(context.Background(), id); err != nil || restart {
 		t.Fatalf("same settings: %v %v", restart, err)
 	}
-	h.src.update(id, func(s *agentconfig.Snapshot) { s.ModelID = "claude-y" })
+	h.src.update(id, func(s *agentconfig.Snapshot) { s.Prompt = "Be brief." })
 	if restart, err := h.e.RestartOnNextMessage(context.Background(), id); err != nil || !restart {
 		t.Fatalf("new settings restart the process: %v %v", restart, err)
 	}

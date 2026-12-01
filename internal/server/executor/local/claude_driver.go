@@ -99,17 +99,44 @@ func (claudeDriver) name() string { return runtimeName(agentruntime.ClaudeCode) 
 
 func (claudeDriver) runtime() string { return agentruntime.ClaudeCode }
 
-// identity is the model and effort: both can only be given at startup, so a change means restart (--resume continues
-// the session).
-func (claudeDriver) identity(snap agentconfig.Snapshot) string {
-	return snap.ModelID + "|" + claudeEffort(snap)
-}
+// identity: the model and effort are given at startup (--model, --effort) and switched in place afterwards (see
+// switchModel); nothing else of Claude Code's own needs a restart beyond what the executor compares.
+func (claudeDriver) identity(agentconfig.Snapshot) string { return "" }
 
-func claudeEffort(snap agentconfig.Snapshot) string {
-	if snap.ThinkingLevel != nil && claudeEfforts[*snap.ThinkingLevel] {
-		return *snap.ThinkingLevel
+func claudeEffort(snap agentconfig.Snapshot) string { return claudeLevelEffort(snap.ThinkingLevel) }
+
+// claudeLevelEffort is the --effort for a thinking level; empty (the model's default) for a level Claude Code has no
+// effort for.
+func claudeLevelEffort(level *string) string {
+	if level != nil && claudeEfforts[*level] {
+		return *level
 	}
 	return ""
+}
+
+// canSwitch: Claude Code switches the model and the effort of a live process; it has no service tier.
+func (claudeDriver) canSwitch(from *modelChoice, snap agentconfig.Snapshot) bool {
+	return sameValue(from.tier, snap.ServiceTier)
+}
+
+// switchModel switches the live process to the model (control request set_model) and the effort (apply_flag_settings
+// with effortLevel; none goes back to the model's default), as the Agent SDK does (measured on claude 2.1.333: the next
+// turn's init and assistant messages name the new model, get_settings reports the new effort). A claude that refuses
+// either is restarted with them by the executor.
+func (claudeDriver) switchModel(ctx context.Context, p *proc, from *modelChoice, snap agentconfig.Snapshot) error {
+	cp := claudeOf(p)
+	if cp == nil {
+		return errors.New("not a Claude Code process")
+	}
+	if from.model != snap.ModelID {
+		if err := cp.SetModel(ctx, snap.ModelID); err != nil {
+			return err
+		}
+	}
+	if effort := claudeEffort(snap); effort != claudeLevelEffort(from.thinking) {
+		return cp.SetEffort(ctx, effort)
+	}
+	return nil
 }
 
 // refresh: Claude Code has no model cache file written by the platform.

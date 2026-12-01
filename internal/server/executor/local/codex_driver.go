@@ -72,11 +72,29 @@ func (codexDriver) identity(agentconfig.Snapshot) string { return "" }
 
 // codexEffort is the reasoning effort for the Agent's thinking level: the level itself when Codex names it the same
 // way; off leaves the model's default.
-func codexEffort(snap agentconfig.Snapshot) string {
-	if snap.ThinkingLevel == nil || *snap.ThinkingLevel == "off" {
+func codexEffort(snap agentconfig.Snapshot) string { return codexLevelEffort(snap.ThinkingLevel) }
+
+func codexLevelEffort(level *string) string {
+	if level == nil || *level == "off" {
 		return ""
 	}
-	return *snap.ThinkingLevel
+	return *level
+}
+
+// canSwitch: the model and effort go with every turn. A turn with no effort leaves the one an earlier turn gave in
+// place, so going from an effort to the model's default restarts the process; Codex has no service tier.
+func (codexDriver) canSwitch(from *modelChoice, snap agentconfig.Snapshot) bool {
+	return sameValue(from.tier, snap.ServiceTier) && (codexEffort(snap) != "" || codexLevelEffort(from.thinking) == "")
+}
+
+// switchModel sends the new model and effort with the next turn and the ones after it.
+func (codexDriver) switchModel(_ context.Context, p *proc, _ *modelChoice, snap agentconfig.Snapshot) error {
+	cp := codexOf(p)
+	if cp == nil {
+		return errors.New("not a Codex process")
+	}
+	cp.model, cp.effort = snap.ModelID, codexEffort(snap)
+	return nil
 }
 
 func (codexDriver) refresh(agentconfig.Snapshot, agentDirs) error { return nil }
@@ -217,7 +235,7 @@ func codexEnv(env []string, codexHome string) []string {
 // attach hooks up usage and rate limit events.
 func (cd codexDriver) attach(p *proc) {
 	if cp := codexOf(p); cp != nil {
-		cp.SetObserver(codexObserver{e: cd.e, p: p, model: cp.model})
+		cp.SetObserver(codexObserver{e: cd.e, p: p})
 		if p.mode != executor.ModeFull {
 			cp.SetApprovals(func(ctx context.Context, a codexapp.Approval) bool {
 				return cd.e.askPermission(ctx, p, a.Kind, a.Title, a.Detail).Approved
@@ -512,9 +530,8 @@ func (e *Executor) CodexModels(ctx context.Context) (CodexModelList, error) {
 
 // codexObserver passes usage per model call and rate limits to the executor's observer.
 type codexObserver struct {
-	e     *Executor
-	p     *proc
-	model string
+	e *Executor
+	p *proc
 }
 
 func (o codexObserver) runID(inTurn bool) *uuid.UUID {
@@ -524,10 +541,12 @@ func (o codexObserver) runID(inTurn bool) *uuid.UUID {
 	return o.p.curRun.Load()
 }
 
-// Usage records one model call: Codex's input count includes the cached part, which is recorded as cache reads.
+// Usage records one model call, under the model the process runs its turns on: Codex's input count includes the
+// cached part, which is recorded as cache reads.
 func (o codexObserver) Usage(u codexapp.Usage, inTurn bool) {
 	reasoning := u.Reasoning
-	o.e.obs.Usage(o.p.agentID, o.runID(inTurn), executor.Usage{Kind: "assistant", Provider: agentruntime.CodexProvider, Model: o.model, ResponseModel: o.model,
+	model := o.p.choice.Load().model
+	o.e.obs.Usage(o.p.agentID, o.runID(inTurn), executor.Usage{Kind: "assistant", Provider: agentruntime.CodexProvider, Model: model, ResponseModel: model,
 		Input: max(u.Input-u.CachedInput, 0), Output: u.Output, CacheRead: u.CachedInput, Reasoning: &reasoning}.WithCalls(1))
 }
 

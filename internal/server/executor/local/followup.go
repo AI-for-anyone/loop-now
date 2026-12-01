@@ -173,8 +173,9 @@ func (f *followUp) take(runID uuid.UUID, sink runturn.Sink) {
 // A task instance gets no runs of that kind: its turn waits for its background work, and a reply after that wait is
 // not recorded.
 func (e *Executor) selfTurnBegan(p *proc, about string) runturn.SelfTurn {
+	c := p.choice.Load()
 	f := &followUp{e: e, agentID: p.agentID, runID: uuid.Must(uuid.NewV7()), triggers: e.bgTakeEnded(p), about: about, done: make(chan struct{}),
-		sel: executor.Selection{Runtime: p.drv.runtime(), Provider: p.provider, ModelID: p.model, ThinkingLevel: p.thinking}, version: p.version}
+		sel: executor.Selection{Runtime: p.drv.runtime(), Provider: p.provider, ModelID: c.model, ThinkingLevel: c.thinking}, version: c.version}
 	host := e.followUps.Load()
 	e.mu.Lock()
 	p.selfTurn = f
