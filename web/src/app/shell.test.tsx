@@ -48,7 +48,7 @@ describe('sidebar and page structure', () => {
     // Platform management and Settings live inside the bottom-left account menu.
     await user.click(userMenuButton())
     const menu = await screen.findByRole('menu')
-    for (const label of ['Settings', 'Phones and other devices', 'Plugin market', 'Skills library', 'Stats', 'External identities']) {
+    for (const label of ['Settings', 'Remote access', 'Plugin market', 'Skills library', 'Stats', 'External identities']) {
       expect(within(menu).getByRole('menuitem', { name: new RegExp(label) })).toBeInTheDocument()
     }
   })

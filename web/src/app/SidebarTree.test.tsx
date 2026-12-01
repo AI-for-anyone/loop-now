@@ -239,7 +239,7 @@ describe('Codex-style sidebar tree', () => {
     expect(emptyMsg).toHaveAttribute('role', 'status')
   })
 
-  it('bottom-left user row shows signed-in account or computer name + Not signed in, and opens upward menu with Settings, Devices, Appearance, Platform links, and Escape focus return', async () => {
+  it('bottom-left user row shows signed-in account or computer name + Not signed in, and opens upward menu with Settings, Remote access, Appearance, Platform links, and Escape focus return', async () => {
     setupTree()
     server.use(
       http.get(apiUrl('/relay-account'), () =>
@@ -277,7 +277,7 @@ describe('Codex-style sidebar tree', () => {
     expect(within(menu).getByText('alice@example.com')).toBeInTheDocument()
     expect(within(menu).getByText('Signed in to Loop Now account')).toBeInTheDocument()
     expect(within(menu).getByRole('menuitem', { name: /Settings/ })).toBeInTheDocument()
-    expect(within(menu).getByRole('menuitem', { name: 'Phones and other devices' })).toBeInTheDocument()
+    expect(within(menu).getByRole('menuitem', { name: 'Remote access' })).toBeInTheDocument()
     expect(within(menu).getByRole('menuitem', { name: /Appearance/ })).toBeInTheDocument()
     expect(within(menu).getByRole('menuitem', { name: 'Plugin market' })).toBeInTheDocument()
     expect(within(menu).getByRole('menuitem', { name: 'Skills library' })).toBeInTheDocument()

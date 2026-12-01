@@ -832,8 +832,8 @@ function DeviceRow({
   )
 }
 
-// Global settings -> Phones and other devices: manages the Loop Now relay account, Cloudflare tunnel ("Allow access from phones"),
-// paired devices with QR pairing, and the underlying local remote-door listener.
+// Global settings -> Remote access: manages the Loop Now relay account, Cloudflare tunnel ("Allow access from phones"),
+// paired devices with QR pairing, and the underlying remote-door listener ("Port for other devices").
 // On the remote door itself (Context.door !== 'local'), management endpoints are local-only, so this view shows a plain notice instead
 // of calling them.
 export function DevicesSettings() {
