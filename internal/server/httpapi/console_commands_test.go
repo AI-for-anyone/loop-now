@@ -366,7 +366,7 @@ func TestPlatformConsoleMaintenanceErrorsAreConflicts(t *testing.T) {
 	}
 }
 
-// Claude Code Agents support /session, /new, /reload and /copy; /compact, /export and /resume only apply to Pi
+// Claude Code Agents support /session, /new, /reload, /copy and /compact; /export and /resume only apply to Pi
 // sessions, and are rejected directly with 409 console_command_failed, without creating a run.
 func TestClaudeCodeConsoleCommandSupport(t *testing.T) {
 	e := newEnv(t)
@@ -377,7 +377,7 @@ func TestClaudeCodeConsoleCommandSupport(t *testing.T) {
 	if err := e.st.RecordSessionFile(context.Background(), agent.ID, "/managed/claude-session"); err != nil {
 		t.Fatal(err)
 	}
-	for _, command := range []string{"/compact", "/compact keep the decisions", "/export", "/export jsonl", "/resume", "/resume some-id"} {
+	for _, command := range []string{"/export", "/export jsonl", "/resume", "/resume some-id"} {
 		body := decode[apitypes.ErrorBody](t, e.expect(409, "POST", path+"/messages", map[string]any{"text": command}))
 		if body.Error.Code != "console_command_failed" || !strings.Contains(body.Error.Message, "Claude Code") {
 			t.Fatalf("%s should be rejected with console_command_failed naming the runtime: %+v", command, body.Error)
@@ -387,6 +387,10 @@ func TestClaudeCodeConsoleCommandSupport(t *testing.T) {
 	var runs int
 	if err := e.st.Pool.QueryRow(context.Background(), `SELECT count(*) FROM runs WHERE agent_id = $1`, agent.ID).Scan(&runs); err != nil || runs != 0 {
 		t.Fatalf("unsupported commands should not create runs: %d %v", runs, err)
+	}
+	// Claude Code compacts with its own /compact.
+	if got := consoleCommand(t, e, path, "/compact keep the decisions"); got.CompactRun == nil || got.CompactRun.Compaction == nil || got.CompactRun.Compaction.Instructions != "keep the decisions" {
+		t.Fatalf("/compact: %+v", got)
 	}
 	if got := consoleCommand(t, e, path, "/session"); got.Session == nil {
 		t.Fatalf("/session: %+v", got)

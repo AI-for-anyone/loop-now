@@ -420,9 +420,16 @@ func run(args []string) {
 		sc.Buffer(make([]byte, 0, 64<<10), 64<<20)
 		for sc.Scan() {
 			var in inbound
-			if json.Unmarshal(sc.Bytes(), &in) == nil {
-				lines <- in
+			if json.Unmarshal(sc.Bytes(), &in) != nil {
+				continue
 			}
+			// claude answers initialize at once, also while a turn runs (measured on 2.1.333).
+			if in.Type == "control_request" && in.Request.Subtype == "initialize" {
+				emit(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": in.RequestID,
+					"response": map[string]any{"commands": fakeCommands(f)}}})
+				continue
+			}
+			lines <- in
 		}
 		close(lines)
 	}()
@@ -446,11 +453,7 @@ func run(args []string) {
 			}
 			switch in.Type {
 			case "control_request":
-				answer := map[string]any{}
-				if in.Request.Subtype == "initialize" {
-					answer = map[string]any{"commands": fakeCommands(f)}
-				}
-				emit(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": in.RequestID, "response": answer}})
+				emit(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": in.RequestID, "response": map[string]any{}}})
 				if in.Request.Subtype == "stop_task" {
 					go endTask(in.Request.TaskID, false, sess, model)
 				}
@@ -619,7 +622,7 @@ func turn(f flags, sess *session, model, text string, images, prior int, lines c
 			case <-tick.C:
 				stream(nil, map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": "text_delta", "text": "."}})
 			case in := <-lines:
-				if in.Type == "control_request" && cmd == "fake:slow" {
+				if in.Type == "control_request" && in.Request.Subtype == "interrupt" && cmd == "fake:slow" {
 					emit(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": in.RequestID, "response": map[string]any{"still_queued": []any{}}}})
 					emit(map[string]any{"type": "user", "parent_tool_use_id": nil, "message": map[string]any{"role": "user", "content": []any{map[string]any{"type": "text", "text": "[Request interrupted by user]"}}}})
 					result(map[string]any{"subtype": "error_during_execution", "is_error": true, "result": nil, "terminal_reason": "aborted_streaming", "errors": []string{"[ede_diagnostic] interrupted"}}, map[string]any{})
