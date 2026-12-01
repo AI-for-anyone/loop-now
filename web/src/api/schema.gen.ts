@@ -7961,7 +7961,7 @@ export interface components {
             id: string;
             /** Format: uuid */
             projectId: string;
-            /** @description The task's number within its project (shown in the console as #12): starts at 1 in each project, assigned at creation, and never changes or gets reused (not even after the task is deleted). */
+            /** @description The task's number (shown in the console as #12), assigned at creation; it never changes or gets reused, not even after the task is deleted. Tasks take the next number of one counter shared by every project of this Loop Now instance, so their numbers are unique across projects. Tasks created before that counter keep the number their project gave them, counted from 1 in each project, so two such tasks of different projects can share a number. */
             number: number;
             title: string;
             status: components["schemas"]["TaskStatus"];

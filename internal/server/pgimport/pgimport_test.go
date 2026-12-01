@@ -120,8 +120,9 @@ func TestImportConvertsValuesAndKeepsInvariants(t *testing.T) {
 	if err := json.Unmarshal([]byte(data), &decoded); err != nil || !reflect.DeepEqual(decoded, map[string]any{"a": "text", "b": []any{1.0, true}}) {
 		t.Fatalf("wrong jsonb conversion: %s", data)
 	}
-	// Sequences continue from where the source left off; the singleton settings hold only the source's row; the import
-	// itself produces no plugin changes.
+	// Sequences continue from where the source left off, and the task number counter (added after the baseline) from
+	// the largest number the projects gave; the singleton settings hold only the source's row; the import itself
+	// produces no plugin changes.
 	seqs := map[string]int64{}
 	rows, err := st.Pool.Query(ctx, `SELECT name, value FROM sequences`)
 	if err != nil {
@@ -132,7 +133,7 @@ func TestImportConvertsValuesAndKeepsInvariants(t *testing.T) {
 	if _, err := db.ForEachRow(rows, []any{&name, &value}, func() error { seqs[name] = value; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	if want := map[string]int64{"runs.queue_seq": 41, "task_turns.queue_seq": 0, "conversation_messages.seq": 0}; !reflect.DeepEqual(seqs, want) {
+	if want := map[string]int64{"runs.queue_seq": 41, "task_turns.queue_seq": 0, "conversation_messages.seq": 0, "task_records.number": 3}; !reflect.DeepEqual(seqs, want) {
 		t.Fatalf("sequences: %v", seqs)
 	}
 	var settings, models, changes, lifecycleChanges, pgEvents, events int64
@@ -145,18 +146,12 @@ func TestImportConvertsValuesAndKeepsInvariants(t *testing.T) {
 	if settings != 1 || models != 1 || changes != 0 || lifecycleChanges != 0 || pgEvents == 0 || events != pgEvents {
 		t.Fatalf("unexpected singletons/plugin changes: %d %d %d %d %d/%d", settings, models, changes, lifecycleChanges, events, pgEvents)
 	}
-	// After the import the post-baseline migrations run: tasks got their numbers per project, and the project counter
-	// continues from the largest number.
+	// After the import the post-baseline migrations run: tasks got their numbers per project, as they did before the
+	// instance counter, which continues from the largest number (checked with the sequences above).
 	for id, want := range f.taskNumbers {
 		var number int64
 		if err := st.Pool.QueryRow(ctx, `SELECT number FROM task_records WHERE id=$1`, id).Scan(&number); err != nil || number != want {
 			t.Errorf("task %s number = %d, want %d: %v", id, number, want, err)
-		}
-	}
-	for project, want := range map[uuid.UUID]int64{f.project: 3, f.other: 1} {
-		var last int64
-		if err := st.Pool.QueryRow(ctx, `SELECT last_task_number FROM projects WHERE id=$1`, project).Scan(&last); err != nil || last != want {
-			t.Errorf("project %s last_task_number = %d, want %d: %v", project, last, want, err)
 		}
 	}
 	page, err := st.ListTasks(ctx, f.project, "", 10)
