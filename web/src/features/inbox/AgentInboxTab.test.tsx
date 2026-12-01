@@ -202,3 +202,48 @@ describe('The inbox on the sheet', () => {
     await waitFor(() => expect(all.querySelector('[data-count="all"]')).toHaveTextContent(/^2$/))
   })
 })
+
+describe('Opening one message from the chat (?message=)', () => {
+  // Older pages are served by cursor, so the message the chat's platform stamp links to may be past the first page.
+  async function renderPaged(pages: Schemas['InboxMessage'][][], target: string) {
+    const listed: (string | null)[] = []
+    server.use(
+      http.get(apiUrl(`/agents/${agent.id}/inbox`), ({ request }) => {
+        const cursor = new URL(request.url).searchParams.get('cursor')
+        listed.push(cursor)
+        const index = cursor === null ? 0 : Number(cursor)
+        return HttpResponse.json({ messages: pages[index].map(summaryOf), nextCursor: index + 1 < pages.length ? String(index + 1) : null })
+      }),
+      http.get(apiUrl(`/agents/${agent.id}/inbox/:messageId`), ({ params }) => HttpResponse.json(pages.flat().find((m) => m.id === params.messageId))),
+      ...baseHandlers([agent, tester]),
+    )
+    renderRoutes(routes, `${defaultAgentsPath}/${agent.id}/inbox?message=${target}`)
+    const list = within(await screen.findByRole('list', { name: 'Messages received by Code review assistant' }))
+    return { list, listed }
+  }
+
+  it('opens that message in the list and marks it; the others stay closed', async () => {
+    const [first, second] = received()
+    const { list } = await renderPaged([[second, first]], first.id)
+    const row = list.getByRole('button', { name: /Testing assistant/ })
+    expect(row).toHaveAttribute('aria-expanded', 'true')
+    expect(row.closest('li')).toHaveAttribute('data-located', 'true')
+    expect(await screen.findByText('I added two tests for the naming package, give them a run.', { selector: 'p' })).toBeInTheDocument()
+    expect(list.getByRole('button', { name: /Console/ })).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('loads older pages until it finds the message', async () => {
+    const [first, second] = received()
+    const { list, listed } = await renderPaged([[second], [first]], first.id)
+    await waitFor(() => expect(list.getByRole('button', { name: /Testing assistant/ })).toHaveAttribute('aria-expanded', 'true'))
+    expect(listed).toEqual([null, '1'])
+  })
+
+  it('stops when the message is not in the inbox', async () => {
+    const [first, second] = received()
+    const { list, listed } = await renderPaged([[second], [first]], '00000000-0000-7000-a000-ffffffffffff')
+    await waitFor(() => expect(list.getAllByRole('listitem')).toHaveLength(2))
+    expect(listed).toEqual([null, '1'])
+    for (const row of list.getAllByRole('button')) expect(row).toHaveAttribute('aria-expanded', 'false')
+  })
+})

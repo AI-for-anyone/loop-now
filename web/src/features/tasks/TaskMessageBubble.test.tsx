@@ -13,14 +13,35 @@ const sleepId = '00000000-0000-7000-8000-000000005101'
 // The old Chinese wake sentence and old Chinese errorMessage cases are in src/zh-CN/features/tasks/TaskMessageBubble.zh.test.tsx.
 it.each([
   ['English (current)', `Platform notice: your sleep is due; continue in the original conversation. sleepId=${sleepId}; note: wait for the review bot`],
-])('task node sleep_wake is the same one-line wake note: no sticky card, instruction text or sleep ID inline — %s', (_, text) => {
+])('task node sleep_wake is the same platform stamp: no sticky card, instruction text or sleep ID inline — %s', (_, text) => {
   const message = { ...makeTaskMessage(), role: 'user' as const, origin: 'sleep_wake' as const, wakeSleepId: sleepId, text }
   renderWithQuery(<TaskMessageBubble message={message} agent={agent} />)
-  const line = screen.getByRole('note')
-  expect(line).toHaveTextContent(/^Woke up on schedule·.+·wait for the review bot$/u)
-  expect(line).not.toHaveTextContent(/Platform notice|5101/u)
-  expect(line).toHaveAttribute('title', `wait for the review bot\nSleep ${sleepId}`)
-  expect(line.className).not.toMatch(/riso-tilt|riso-yellow/)
+  const note = screen.getByRole('note', { name: "Time's up: task-checker is back on it" })
+  expect(note).toHaveAttribute('data-platform-stamp', 'wake')
+  expect(note).not.toHaveTextContent(/Platform notice|5101|review bot/u)
+  expect(note.querySelector('[title]')).toHaveAttribute('title', `wait for the review bot\nSleep ${sleepId}`)
+  expect(note.className).not.toMatch(/riso-tilt/)
+})
+it('a task inbox reminder is the platform stamp: the platform instruction is only the tooltip, and there is no link', () => {
+  const text = 'You have new Inbox messages. Use loopctl to list the summaries first, then read them one by one.'
+  renderWithQuery(<TaskMessageBubble message={{ ...makeTaskMessage(), role: 'user', origin: 'inbox_reminder', text }} agent={agent} />)
+  const note = screen.getByRole('note', { name: 'New Inbox message' })
+  expect(note).toHaveAttribute('data-platform-stamp', 'message')
+  expect(note).not.toHaveTextContent('loopctl')
+  expect(note.querySelector('[title]')).toHaveAttribute('title', text)
+  expect(note.querySelector('a')).toBeNull()
+  expect(note.closest('article')).toBeNull()
+})
+it('a task inbox reminder that woke the node early says so plainly', () => {
+  renderWithQuery(<TaskMessageBubble message={{ ...makeTaskMessage(), role: 'user', origin: 'inbox_reminder', text: 'You have new Inbox messages.', wakeSleepId: sleepId }} agent={agent} />)
+  const note = screen.getByRole('note', { name: 'A new message woke task-checker early' })
+  expect(note).toHaveAttribute('data-platform-stamp', 'message-woke')
+  expect(note).not.toHaveTextContent(/sleep|5101/iu)
+})
+it('the step message from the task (task_node) keeps its Platform card', () => {
+  renderWithQuery(<TaskMessageBubble message={{ ...makeTaskMessage(), role: 'user', origin: 'task_node', text: 'Implement the plan' }} agent={agent} />)
+  expect(screen.getByRole('note')).toHaveTextContent(/^Platform\s*Implement the plan$/u)
+  expect(screen.getByRole('note')).not.toHaveAttribute('data-platform-stamp')
 })
 it('a console message that woke the node early carries only a small tag', () => {
   renderWithQuery(<TaskMessageBubble message={{ ...makeTaskMessage(), role: 'user', origin: 'console_node', text: 'look at this first', wakeSleepId: sleepId }} agent={agent} />)
