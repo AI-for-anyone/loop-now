@@ -4,10 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
+	"net/url"
+	"slices"
 	"strconv"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"loop-now/internal/server/agentruntime"
@@ -217,6 +221,93 @@ func (s *Server) listProjectTasks(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, page)
 }
+
+// listTasks lists the tasks of every project or one, filtered, sorted and in numbered pages (GET /tasks).
+func (s *Server) listTasks(w http.ResponseWriter, r *http.Request) {
+	if !s.taskReady(w, r) {
+		return
+	}
+	q, e := taskListQuery(r.URL.Query())
+	if e != nil {
+		s.fail(w, r, e)
+		return
+	}
+	page, e := s.Store.ListTaskPage(r.Context(), s.Config.OrgID, q)
+	if e != nil {
+		s.fail(w, r, e)
+		return
+	}
+	writeJSON(w, 200, page)
+}
+
+// taskListQuery reads the query of listTasks; an empty value counts as not given.
+func taskListQuery(v url.Values) (taskmodel.ListQuery, error) {
+	q := taskmodel.ListQuery{Sort: taskmodel.SortUpdated, Page: 1, PageSize: 50}
+	id := func(name string) (*uuid.UUID, error) {
+		raw := v.Get(name)
+		if raw == "" {
+			return nil, nil
+		}
+		parsed, err := uuid.Parse(raw)
+		if err != nil {
+			return nil, apperr.Invalid(name, "Must be a UUID.")
+		}
+		return &parsed, nil
+	}
+	number := func(name string, low, high int, into *int) error {
+		raw := v.Get(name)
+		if raw == "" {
+			return nil
+		}
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < low || n > high {
+			return apperr.Invalid(name, fmt.Sprintf("Must be an integer between %d and %d.", low, high))
+		}
+		*into = n
+		return nil
+	}
+	var err error
+	if q.ProjectID, err = id("projectId"); err != nil {
+		return q, err
+	}
+	if q.AgentID, err = id("agentId"); err != nil {
+		return q, err
+	}
+	for _, status := range v["status"] {
+		switch status {
+		case "":
+		case "preparing", "running", "waiting", "blocked", "completed", "cancelled":
+			if !slices.Contains(q.Statuses, status) {
+				q.Statuses = append(q.Statuses, status)
+			}
+		default:
+			return q, apperr.Invalid("status", "Must be one of preparing, running, waiting, blocked, completed and cancelled.")
+		}
+	}
+	q.Search = v.Get("q")
+	if utf8.RuneCountInString(q.Search) > 200 {
+		return q, apperr.Invalid("q", "Must be at most 200 characters.")
+	}
+	switch sort := v.Get("sort"); sort {
+	case "":
+	case taskmodel.SortUpdated, taskmodel.SortCreated, taskmodel.SortNumber:
+		q.Sort = sort
+	default:
+		return q, apperr.Invalid("sort", "Must be updated, created or number.")
+	}
+	switch order := v.Get("order"); order {
+	case "", "desc":
+	case "asc":
+		q.Ascending = true
+	default:
+		return q, apperr.Invalid("order", "Must be desc or asc.")
+	}
+	if err = number("page", 1, 100000, &q.Page); err != nil {
+		return q, err
+	}
+	return q, number("pageSize", 1, 100, &q.PageSize)
+}
+
 func (s *Server) countProjectTasks(w http.ResponseWriter, r *http.Request) {
 	if !s.taskReady(w, r) {
 		return

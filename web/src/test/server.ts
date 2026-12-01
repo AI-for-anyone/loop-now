@@ -26,6 +26,12 @@ export const server = setupServer(
   // No local ACP command added.
   http.get(apiUrl('/acp-commands'), () => HttpResponse.json({ commands: [] })),
   http.get(apiUrl('/projects/:projectId/cli-auth/operations'), () => HttpResponse.json({ operations: [] })),
+  // The numbered task list: no tasks by default; tests with tasks register taskListHandler (test/tasks).
+  http.get(apiUrl('/tasks'), ({ request }) => {
+    const params = new URL(request.url).searchParams
+    return HttpResponse.json({ tasks: [], page: Number(params.get('page') ?? 1), pageSize: Number(params.get('pageSize') ?? 50), total: 0,
+      counts: { preparing: 0, running: 0, waiting: 0, blocked: 0, completed: 0, cancelled: 0 } })
+  }),
   // Unrelated historical fixtures do not exercise node Inbox or task timeline.
   // New feature tests override these; no fake normal Run is manufactured.
   http.get(apiUrl('/tasks/:taskId/nodes/:nodeRunId/inbox-messages'), () => HttpResponse.json({ items: [], nextCursor: null })),

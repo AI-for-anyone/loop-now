@@ -11,7 +11,7 @@ import { baseHandlers } from '@/test/shell'
 import { server } from '@/test/server'
 import { FakeEventSource } from '@/test/fake-event-source'
 import { makeSleep } from '@/test/sleep'
-import { forkPlanNodeId, forkServerNodeId, forkWebNodeId, makeForkTaskDetail, makeTaskDetail, makeTaskMessage, makeTaskWorkspace, nodeId, oldNodeId, taskId } from '@/test/tasks'
+import { forkPlanNodeId, forkServerNodeId, forkWebNodeId, makeForkTaskDetail, makeTaskDetail, makeTaskMessage, makeTaskWorkspace, nodeId, oldNodeId, taskId, taskListHandler } from '@/test/tasks'
 import { taskKeys, tasksPath, useTaskMessages } from '@/api/tasks'
 import type { Schemas } from '@/api/client'
 import { acceptTaskEvent } from './useTaskLive'
@@ -25,6 +25,7 @@ function setup(initial?: Schemas['TaskDetail']) {
   const calls: { node: string; cursor: string | null }[] = []
   server.use(...baseHandlers([]), http.get(projectsUrl, () => HttpResponse.json({ projects: [defaultProject] })),
     http.get(apiUrl(`/projects/${defaultProject.id}/tasks`), () => HttpResponse.json({ tasks: [detail.task], nextCursor: null })),
+    taskListHandler(() => [detail.task]),
     http.get(apiUrl(`/tasks/${taskId}/nodes/:node/message-capability`), ({ params }) => HttpResponse.json({ taskId, nodeRunId: String(params.node), agentId: detail.nodes[1].agentId, runtimeId: detail.nodes[1].runtimeId, canSend: false, reason: 'The task instance is unavailable right now', handlingHint: 'Check the current state' })),
     http.get(apiUrl(`/tasks/${taskId}`), () => HttpResponse.json(detail)),
     http.get(apiUrl(`/tasks/${taskId}/nodes/:node/messages`), ({ params, request }) => {
@@ -83,7 +84,7 @@ describe('project tasks', () => {
     expect(screen.queryByRole('button', { name: 'Retry current node' })).not.toBeInTheDocument()
   })
   it('an empty list has no create-task action', async () => {
-    setup(); server.use(http.get(apiUrl(`/projects/${defaultProject.id}/tasks`), () => HttpResponse.json({ tasks: [], nextCursor: null })))
+    setup(); server.use(taskListHandler([]))
     renderRoutes(routes, tasksPath(defaultProject.name)); expect(await screen.findByText(/No tasks yet/)).toBeVisible()
     expect(screen.queryByRole('button', { name: /New task/ })).not.toBeInTheDocument()
   })
@@ -208,6 +209,17 @@ describe('control actions', () => {
     expect(within(dialog).getByText(/Reuses this task's copy, session, and startup config/)).toBeVisible()
     expect(within(dialog).getByRole('button', { name: 'Retry current node' })).toBeVisible()
   })
+  it('a node the platform blocked leads with the short sentence for its reason code and keeps the platform text in the details', async () => {
+    const detail = makeTaskDetail(defaultProject.id, defaultProject.name)
+    const reason = "The node's turn ended without submitting a result or leaving an open question."
+    detail.nodes[1] = { ...detail.nodes[1], reason, reasonCode: 'turn_ended_without_result' }
+    detail.task = { ...detail.task, reason, reasonCode: 'turn_ended_without_result' }
+    setup(detail); renderRoutes(routes, detailPath())
+    const head = await screen.findByText('This step ended without a result or an open question', { selector: 'strong' })
+    const note = head.parentElement!
+    expect(within(note).getByText(reason, { selector: 'details p' })).toBeInTheDocument()
+    expect(within(note).queryByText(reason, { selector: 'strong' })).not.toBeInTheDocument()
+  })
   it('a node blocked with a lost session explains why, says retry starts a new session in both the node and dialog, and marks the retried node', async () => {
     const detail = makeTaskDetail(defaultProject.id, defaultProject.name)
     detail.nodes[1] = {
@@ -304,7 +316,7 @@ it('paged node messages update by the same ID, and messages of other nodes are n
 })
 it('project task events discover new tasks, and the list is fetched again after reconnecting', async () => {
   const env = setup(); let summaries = [env.detail.task]
-  server.use(http.get(apiUrl(`/projects/${defaultProject.id}/tasks`), () => HttpResponse.json({ tasks: summaries, nextCursor: null })))
+  server.use(taskListHandler(() => summaries))
   renderRoutes(routes, tasksPath(defaultProject.name)); await screen.findByRole('link', { name: 'General task acceptance' })
   const stream = FakeEventSource.instances.find((s) => s.url.endsWith(`/projects/${defaultProject.id}/tasks/events`))!
   act(() => stream.open()); summaries = [...summaries, { ...env.detail.task, id: oldNodeId, title: 'Task created by the Manager' }]
@@ -599,19 +611,18 @@ it('a plain console_node message shows You, platform init and reminder sources s
 // filters are index tabs along the sheet's top edge, and the progress is in the stub.
 describe('task list on the sheet', () => {
   const summaryOf = (detail: Schemas['TaskDetail'], overrides: Partial<Schemas['TaskSummary']>): Schemas['TaskSummary'] => ({ ...detail.task, ...overrides })
-  async function renderList(counts = { preparing: 0, running: 1, waiting: 1, blocked: 1 }, nextCursor: string | null = null) {
+  async function renderList() {
     const env = setup()
     const base = env.detail
     const tasks = [
-      summaryOf(base, { id: '00000000-0000-7000-8000-00000000a001', number: 12, title: 'Sort user feedback for this week', status: 'running', reason: null, currentStepId: 'triage', currentStepTitle: 'Triage' }),
-      summaryOf(base, { id: '00000000-0000-7000-8000-00000000a002', number: 11, title: 'Export timeout fix plan', status: 'blocked', reason: 'Continues once you confirm the timeout limit', currentStepId: 'review', currentStepTitle: 'Review' }),
-      summaryOf(base, { id: '00000000-0000-7000-8000-00000000a003', number: 10, title: 'Weekly report draft', status: 'completed', reason: null, currentStepId: 'publish', currentStepTitle: 'Publish' }),
-      summaryOf(base, { id: '00000000-0000-7000-8000-00000000a004', number: 9, title: 'Task waiting for a user answer', status: 'waiting', reason: 'Waiting for an answer', currentStepId: null, currentStepTitle: null }),
-      summaryOf(base, { id: '00000000-0000-7000-8000-00000000a005', number: 8, title: 'Cancelled task', status: 'cancelled', reason: null, currentStepId: null, currentStepTitle: null }),
+      summaryOf(base, { id: '00000000-0000-7000-8000-00000000a001', number: 12, title: 'Sort user feedback for this week', status: 'running', reason: null, currentStepId: 'triage', currentStepTitle: 'Triage', updatedAt: '2026-10-14T08:05:00Z' }),
+      summaryOf(base, { id: '00000000-0000-7000-8000-00000000a002', number: 11, title: 'Export timeout fix plan', status: 'blocked', reason: 'Continues once you confirm the timeout limit', currentStepId: 'review', currentStepTitle: 'Review', updatedAt: '2026-10-14T08:04:00Z' }),
+      summaryOf(base, { id: '00000000-0000-7000-8000-00000000a003', number: 10, title: 'Weekly report draft', status: 'completed', reason: null, currentStepId: 'publish', currentStepTitle: 'Publish', updatedAt: '2026-10-14T08:03:00Z' }),
+      summaryOf(base, { id: '00000000-0000-7000-8000-00000000a004', number: 9, title: 'Task waiting for a user answer', status: 'waiting', reason: 'Waiting for an answer', currentStepId: null, currentStepTitle: null, updatedAt: '2026-10-14T08:02:00Z' }),
+      summaryOf(base, { id: '00000000-0000-7000-8000-00000000a005', number: 8, title: 'Cancelled task', status: 'cancelled', reason: null, currentStepId: null, currentStepTitle: null, updatedAt: '2026-10-14T08:01:00Z' }),
     ]
     server.use(
-      http.get(apiUrl(`/projects/${defaultProject.id}/tasks`), () => HttpResponse.json({ tasks, nextCursor })),
-      http.get(apiUrl(`/projects/${defaultProject.id}/tasks/counts`), () => HttpResponse.json(counts)),
+      taskListHandler(tasks),
       http.get(agentsUrl, () => HttpResponse.json({ agents: [toListItem(makeAgent({ id: base.task.currentAgentId!, name: 'task-checker' }))] })),
     )
     renderRoutes(routes, tasksPath(defaultProject.name))
@@ -637,27 +648,27 @@ describe('task list on the sheet', () => {
     expect(screen.queryByRole('complementary', { name: 'Progress' })).not.toBeInTheDocument()
   })
 
-  it('status filters use segmented pills in a compact toolbar with counts and filter only the tasks read so far', async () => {
+  it('status tabs are segmented pills in a compact toolbar with the exact counts from the server, and each reads its tasks', async () => {
     const { list, user } = await renderList()
     const buttons = within(tabs()).getAllByRole('button')
-    // In progress and Blocked use the server's counts (unfinished tasks); Completed and All count the tasks read so far.
-    expect(buttons.map((button) => button.textContent)).toEqual(['All5', 'In progress2', 'Blocked1', 'Completed1'])
+    expect(buttons.map((button) => button.textContent)).toEqual(['All5', 'In progress2', 'Blocked1', 'Completed1', 'Cancelled1'])
     expect(buttons[0]).toHaveAttribute('aria-pressed', 'true')
     expect(buttons[0]).toHaveClass('h-7', 'bg-surface-control', 'font-semibold')
     expect(buttons[1]).toHaveClass('h-7', 'text-ink-500')
     expect(within(list).getAllByRole('listitem')).toHaveLength(5)
+    const titles = () => within(screen.getByRole('list', { name: 'Tasks' })).getAllByRole('link').map((link) => link.textContent)
     await user.click(buttons[1])
-    expect(buttons[1]).toHaveAttribute('aria-pressed', 'true')
-    expect(within(list).getAllByRole('link').map((link) => link.textContent)).toEqual(['Sort user feedback for this week', 'Task waiting for a user answer'])
-    await user.click(buttons[2])
-    expect(within(list).getAllByRole('link').map((link) => link.textContent)).toEqual(['Export timeout fix plan'])
-    await user.click(buttons[3])
-    expect(within(list).getAllByRole('link').map((link) => link.textContent)).toEqual(['Weekly report draft'])
-  })
-
-  it('while more pages are unread, the counts based on the tasks read so far get a “+”', async () => {
-    await renderList(undefined, 'next')
-    await waitFor(() => expect(within(tabs()).getAllByRole('button').map((button) => button.textContent)).toEqual(['All5+', 'In progress2', 'Blocked1', 'Completed1+']))
+    expect(within(tabs()).getAllByRole('button')[1]).toHaveAttribute('aria-pressed', 'true')
+    await waitFor(() => expect(titles()).toEqual(['Sort user feedback for this week', 'Task waiting for a user answer']))
+    await user.click(within(tabs()).getAllByRole('button')[2])
+    await waitFor(() => expect(titles()).toEqual(['Export timeout fix plan']))
+    await user.click(within(tabs()).getAllByRole('button')[3])
+    await waitFor(() => expect(titles()).toEqual(['Weekly report draft']))
+    await user.click(within(tabs()).getAllByRole('button')[4])
+    await waitFor(() => expect(titles()).toEqual(['Cancelled task']))
+    // The counts stay exact whatever the tab.
+    expect(within(tabs()).getAllByRole('button').map((button) => button.textContent)).toEqual(['All5', 'In progress2', 'Blocked1', 'Completed1', 'Cancelled1'])
+    expect(list).toBeInTheDocument()
   })
 
   it('one row per task: a title with a truncated reason tooltip, status pill, current step title with id in the tooltip, responsible Agent, and update time in monospace', async () => {
@@ -697,22 +708,6 @@ describe('task list on the sheet', () => {
     expect(number).toHaveClass('font-mono', 'text-[12px]', 'font-medium', 'text-ink-500')
     expect(within(number as HTMLElement).getByText('No.')).toHaveClass('sr-only')
     expect(within(list).getAllByRole('listitem').map((row) => row.firstElementChild!.firstElementChild!.textContent)).toEqual(['No.#12', 'No.#11', 'No.#10', 'No.#9', 'No.#8'])
-  })
-
-  it('shows an explicit filtered-empty state with Show all and Load more actions when no loaded task matches the filter', async () => {
-    const env = setup()
-    server.use(
-      http.get(apiUrl(`/projects/${defaultProject.id}/tasks`), () => HttpResponse.json({ tasks: [env.detail.task], nextCursor: 'next-page' })),
-      http.get(apiUrl(`/projects/${defaultProject.id}/tasks/counts`), () => HttpResponse.json({ preparing: 0, running: 0, waiting: 0, blocked: 1 })),
-    )
-    renderRoutes(routes, tasksPath(defaultProject.name))
-    await screen.findByRole('list', { name: 'Tasks' })
-    const user = userEvent.setup()
-    await user.click(within(tabs()).getByRole('button', { name: /Completed/ }))
-    expect(screen.getByText('No tasks match this status filter.')).toBeVisible()
-    expect(screen.getByRole('button', { name: 'Load more' })).toBeVisible()
-    await user.click(screen.getByRole('button', { name: 'Show all' }))
-    expect(await screen.findByRole('link', { name: env.detail.task.title })).toBeVisible()
   })
 
   it('deduplicates sleep display into a single compact strip in TaskDetail without repeating SleepUntil inside NodeRecordPanel', async () => {

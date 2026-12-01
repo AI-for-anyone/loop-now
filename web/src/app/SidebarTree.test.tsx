@@ -10,7 +10,7 @@ import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
 import { sidebar } from '@/test/shell'
 import { emptyStatsFixture } from '@/test/stats-fixture'
-import { makeTaskDetail } from '@/test/tasks'
+import { makeTaskDetail, taskListHandler } from '@/test/tasks'
 import { SIDEBAR_EXPANDED_PROJECTS_KEY } from './sidebar-tree-state'
 
 function setupTree() {
@@ -426,6 +426,7 @@ describe('Codex-style sidebar tree', () => {
     const detail = makeTaskDetail(loopNow.id, loopNow.name)
     server.use(
       http.get(apiUrl(`/projects/${loopNow.id}/tasks`), () => HttpResponse.json({ tasks: [detail.task], nextCursor: null })),
+      taskListHandler([detail.task]),
       http.get(apiUrl(`/projects/${loopNow.id}/agents`), () => HttpResponse.json({ agents: [toListItem(webAgent)] })),
     )
 

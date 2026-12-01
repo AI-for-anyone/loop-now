@@ -15,6 +15,8 @@ import (
 	"slices"
 	"sort"
 	"time"
+
+	"loop-now/internal/server/agentruntime"
 )
 
 //go:embed catalog.mjs
@@ -198,6 +200,27 @@ func ConfigIdentity(data []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// NotListedError means the catalog has no model ModelID of Provider, or (Level set) has it without thinking level
+// Level. For a runtime whose CLI lists its models (Codex, Antigravity), the CLI has not listed it lately: a model it
+// listed before and leaves out for a while is kept (see Registry.SetLocalProviders).
+type NotListedError struct{ Provider, ModelID, Level string }
+
+// Error names the runtime and the model as a person picks them: the CLI's own model id, or the provider and the model
+// for a runtime that runs many providers (Pi).
+func (e *NotListedError) Error() string {
+	rt := agentruntime.ForProvider(e.Provider)
+	model := e.ModelID
+	if !slices.Contains(rt.Providers, e.Provider) {
+		model = e.Provider + "/" + e.ModelID
+	}
+	if e.Level != "" {
+		return fmt.Sprintf("%s does not list thinking level %s for %s right now; try again shortly or choose another level.", rt.Name, e.Level, model)
+	}
+	return fmt.Sprintf("%s does not list %s right now; try again shortly or choose another model.", rt.Name, model)
+}
+
+// ResolveThinking returns the thinking level a model runs at: selected, else the model's default. A model the catalog
+// does not have, or a level it does not have, is a *NotListedError.
 func (c *Catalog) ResolveThinking(provider, modelID string, selected *string) (string, error) {
 	if c == nil {
 		return "", fmt.Errorf("the model catalog is not configured")
@@ -212,11 +235,14 @@ func (c *Catalog) ResolveThinking(provider, modelID string, selected *string) (s
 				if level != "" && slices.Contains(m.ThinkingLevels, level) {
 					return level, nil
 				}
-				return "", fmt.Errorf("model %s/%s does not support this thinking level", provider, modelID)
+				if level == "" {
+					level = "(none)"
+				}
+				return "", &NotListedError{Provider: provider, ModelID: modelID, Level: level}
 			}
 		}
 	}
-	return "", fmt.Errorf("the model catalog has no model %s/%s", provider, modelID)
+	return "", &NotListedError{Provider: provider, ModelID: modelID}
 }
 
 // Provider looks up a provider by ID.

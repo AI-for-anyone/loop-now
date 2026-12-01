@@ -493,7 +493,8 @@ func (e *Executor) withCodexApp(ctx context.Context, fn func(*codexapp.Client) e
 // CodexModelList is what the codex on this computer lists for its login.
 type CodexModelList struct {
 	Models []modelcatalog.CodexModel
-	// Cached means Codex could not refresh its list online and answered from its own cache, which may be out of date;
+	// Cached means Codex could not refresh its list online and answered without it, from its cache or the list built
+	// into its binary (when another Codex version wrote the cache last), either of which may be out of date;
 	// LoginRejected means that refresh was rejected because the login is no longer valid (HTTP 401, as for a revoked
 	// login). The protocol does not say either: both are read from Codex's log, whose line codex 0.167.0 writes as
 	// "failed to refresh available models: unexpected status 401 Unauthorized ...".

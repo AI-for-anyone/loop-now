@@ -343,11 +343,11 @@ func (s *Store) CreateTask(ctx context.Context, projectID, managerID uuid.UUID, 
 		if r.View.Task.Status != "preparing" || r.View.Task.Version != 1 {
 			return apperr.Invalid("task", "The initial task state is invalid.")
 		}
-		// The number is the next value of the project counter: write transactions are serialized, so concurrent
-		// creations in the same project never get the same number; if the creation fails and rolls back, the counter
+		// The number is the next value of the instance counter: write transactions are serialized, so concurrent
+		// creations in any projects never get the same number; if the creation fails and rolls back, the counter
 		// rolls back with it.
 		predicted := r.View.Task.Number
-		if err = tx.QueryRow(ctx, `UPDATE projects SET last_task_number=last_task_number+1 WHERE id=$1 RETURNING last_task_number`, projectID).Scan(&r.View.Task.Number); err != nil {
+		if r.View.Task.Number, err = tx.NextSeq(ctx, taskNumberSequence); err != nil {
 			return err
 		}
 		if r.View.Workspace != nil && predicted != r.View.Task.Number {
@@ -388,6 +388,18 @@ func (s *Store) CreateTask(ctx context.Context, projectID, managerID uuid.UUID, 
 		s.TaskCommitted()
 	}
 	return out, err
+}
+
+// taskNumberSequence is the counter task numbers come from: one for the whole instance, shared by every project
+// (before migration 23 each project had its own, so older tasks of different projects may share a number).
+const taskNumberSequence = "task_records.number"
+
+// NextTaskNumber reads the number the next created task will get, without taking it. Write transactions are
+// serialized, so inside one it is the number CreateTask assigns.
+func NextTaskNumber(ctx context.Context, tx *db.Tx) (int64, error) {
+	var n int64
+	err := tx.QueryRow(ctx, `SELECT value+1 FROM sequences WHERE name=$1`, taskNumberSequence).Scan(&n)
+	return n, err
 }
 
 func taskLink(project string, id uuid.UUID) string {

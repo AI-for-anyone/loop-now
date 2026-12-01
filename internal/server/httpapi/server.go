@@ -298,6 +298,7 @@ func (s *Server) Routes() []Route {
 		{"POST", "/tasks/{taskId}/workspace/remove", "removeTaskWorkspace", ConsoleOnly, s.removeTaskWorkspace},
 		{"GET", "/tasks/{taskId}/artifacts/{artifactId}", "downloadTaskArtifact", ConsoleOnly, s.downloadTaskArtifact},
 
+		{"GET", "/tasks", "listTasks", ConsoleOnly, s.listTasks},
 		{"GET", "/projects/{projectId}/tasks", "listProjectTasks", ConsoleOnly, s.listProjectTasks},
 		{"GET", "/projects/{projectId}/tasks/counts", "countProjectTasks", ConsoleOnly, s.countProjectTasks},
 		{"GET", "/projects/{projectId}/tasks/events", "streamProjectTaskEvents", ConsoleOnly, s.streamProjectTaskEvents},

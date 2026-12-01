@@ -1,11 +1,18 @@
 import { useSyncExternalStore } from 'react'
 import { taskMessageProjection, taskMessageRows } from '@/features/tasks/message-projection'
-import { type InfiniteData, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { type InfiniteData, keepPreviousData, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, call, type Schemas } from './client'
+import type { paths } from './schema.gen'
 import { sleepProjections } from '@/features/sleep/projection'
 import { config } from '@/config'
 
+// The query of listTasks (GET /tasks): filters, order and page.
+export type TaskListQuery = NonNullable<paths['/tasks']['get']['parameters']['query']>
+
 export const taskKeys = {
+  // Every numbered task list (both tasks pages); one entry per query.
+  lists: () => ['taskList'] as const,
+  list: (query: TaskListQuery) => ['taskList', query] as const,
   project: (id: string) => ['projectTasks', id] as const,
   projectPage: (id: string) => ['projectTasks', id, 'first'] as const,
   counts: (projectId: string) => ['projectTaskCounts', projectId] as const,
@@ -20,6 +27,18 @@ export function fetchProjectTasksPage(projectId: string, cursor?: string | null,
       params: { path: { projectId }, query: { limit: 20, ...(cursor ? { cursor } : {}) } },
     }),
   )
+}
+// One numbered page of tasks with the total and the counts by status (GET /tasks). While the next page or filter loads,
+// the page shown stays (isPlaceholderData) instead of blanking the table. Task events re-read it (useTaskLive,
+// useTaskListLive); it is also re-read when the window regains focus.
+export function useTaskList(query: TaskListQuery, enabled = true) {
+  return useQuery({
+    queryKey: taskKeys.list(query),
+    queryFn: ({ signal }) => call(api.GET('/tasks', { signal, params: { query } })),
+    placeholderData: keepPreviousData,
+    refetchOnWindowFocus: true,
+    enabled,
+  })
 }
 export function useProjectTasks(projectId: string) {
   return useInfiniteQuery({
@@ -136,6 +155,7 @@ export function useTaskAction(taskId: string, projectId: string) {
     },
     onSettled: () => {
       void client.invalidateQueries({ queryKey: taskKeys.project(projectId) })
+      void client.invalidateQueries({ queryKey: taskKeys.lists() })
       void client.invalidateQueries({ queryKey: taskKeys.counts(projectId) })
       void client.invalidateQueries({ queryKey: taskKeys.detail(taskId) })
       void client.invalidateQueries({ queryKey: ['inboxThread'] })
@@ -157,6 +177,7 @@ export function useRemoveTaskWorkspace(taskId: string, projectId: string) {
     onSettled: () => {
       void client.invalidateQueries({ queryKey: taskKeys.detail(taskId) })
       void client.invalidateQueries({ queryKey: taskKeys.project(projectId) })
+      void client.invalidateQueries({ queryKey: taskKeys.lists() })
     },
   })
 }

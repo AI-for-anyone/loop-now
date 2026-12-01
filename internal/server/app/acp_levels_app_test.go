@@ -80,3 +80,60 @@ func TestAntigravityLevelsAndRecordedIDs(t *testing.T) {
 		t.Fatalf("another level: %+v", r[len(r)-1])
 	}
 }
+
+// Antigravity's list leaving out the model an Agent is set to (Google not offering it for a minute) keeps the model
+// with its thinking levels: the pickers still show it, and the Agent still runs by agy's id for its level. Listed
+// again, the model is agy's own entry.
+func TestAntigravityModelLeftOutStillRuns(t *testing.T) {
+	w := newWorld(t)
+	realHome := t.TempDir()
+	agy := fakeAgy(t)
+	w.options = func(o *app.Options) {
+		o.AntigravityBin = agy
+		o.RealHome = func() (string, error) { return realHome, nil }
+	}
+	setAgyModels := func(lines string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Join(realHome, ".fakeacp"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(realHome, ".fakeacp", ".agy-models"), []byte(lines), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setAgyModels("gemini-4-neon-high\tGemini 4 Neon (High)\ngemini-4-neon-xhigh\tGemini 4 Neon (XHigh)\ngemini-4-hydrogen-high\tGemini 4 Hydrogen (High)\n")
+	s := w.start(func(c *config.Config) { c.CodexModelsRefresh = time.Hour })
+	defer s.stop()
+	s.must(200, "GET", "/runtimes?refresh=true", nil)
+	path, _ := s.createAgent("agy Agent")
+	s.must(200, "PATCH", path, map[string]any{"model": map[string]string{"provider": "antigravity-cli", "modelId": "gemini-4-neon"}, "thinkingLevel": "xhigh"})
+
+	setAgyModels("gemini-4-hydrogen-high\tGemini 4 Hydrogen (High)\n")
+	s.must(200, "GET", "/runtimes?refresh=true", nil)
+	levels := map[string][]string{}
+	for _, m := range decode[apitypes.ModelList](t, s.must(200, "GET", "/model-providers/antigravity-cli/models", nil)).Models {
+		levels[m.ID] = m.ThinkingLevels
+	}
+	if len(levels) != 2 || !slices.Equal(levels["gemini-4-neon"], []string{"high", "xhigh"}) {
+		t.Fatalf("the model left out is kept with its levels: %v", levels)
+	}
+	s.must(202, "POST", path+"/messages", map[string]any{"text": "fake:config"})
+	s.waitIdle(path)
+	r := s.replies(path)
+	var cfg struct {
+		Model string `json:"model"`
+	}
+	if len(r) == 0 || r[len(r)-1].Run.Status != "completed" || json.Unmarshal([]byte(r[len(r)-1].Text), &cfg) != nil || cfg.Model != "gemini-4-neon-xhigh" {
+		t.Fatalf("it runs by agy's id for the saved level: %+v", r)
+	}
+
+	setAgyModels("gemini-4-neon-high\tGemini 4 Neon (High)\ngemini-4-hydrogen-high\tGemini 4 Hydrogen (High)\n")
+	s.must(200, "GET", "/runtimes?refresh=true", nil)
+	levels = map[string][]string{}
+	for _, m := range decode[apitypes.ModelList](t, s.must(200, "GET", "/model-providers/antigravity-cli/models", nil)).Models {
+		levels[m.ID] = m.ThinkingLevels
+	}
+	if !slices.Equal(levels["gemini-4-neon"], []string{"high"}) {
+		t.Fatalf("listed again, the model has agy's levels: %v", levels)
+	}
+}

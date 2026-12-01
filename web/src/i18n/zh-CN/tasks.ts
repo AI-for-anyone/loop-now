@@ -89,12 +89,40 @@ export const tasks = {
   question: '待回答问题', questionState: { open: '待回答', answered: '已回答', expired: '已到期', closed: '已关闭', cancelled: '已取消' }, answer: '前往回答', cannotAnswer: '当前身份不能回答这个问题。',
   targetQuestion: '正在回复指定原问题', targetUnavailable: '指定原问题无法确认可答，请返回任务检查最新状态。',
   targetTerminal: (state: string) => `原问题${state}，不能继续回答。`,
-  // Status filter along the top edge of the task list sheet (filters only the tasks loaded so far) and
-  // the progress in the stub. “进行中” (In progress) covers preparing, running and waiting for reply.
+  // Status tabs along the top edge of the task list sheet, with exact counts for the other filters, and the progress in
+  // the header. “进行中” (In progress) covers preparing, running and waiting for reply.
   updated: '更新', updatedAt: (time: string) => formatDayClock(time),
-  filters: { label: '状态筛选', all: '全部', active: '进行中', blocked: '阻塞', completed: '已完成' },
-  filteredEmpty: '当前筛选下没有匹配的任务。',
-  showAll: '显示全部',
+  filters: { label: '状态筛选', all: '全部', active: '进行中', blocked: '阻塞', completed: '已完成', cancelled: '已取消' },
+  // The task list's other filters, its order and its pages (both tasks pages).
+  list: {
+    agentFilter: '负责 Agent', allAgents: '全部 Agent',
+    search: '搜索任务', searchPlaceholder: '标题、编号、分支', clearSearch: '清空搜索',
+    sort: '排序',
+    sorts: {
+      'updated-desc': '最近更新', 'updated-asc': '最早更新', 'created-desc': '最新创建', 'created-asc': '最早创建',
+      'number-desc': '编号从大到小', 'number-asc': '编号从小到大',
+    },
+    noMatch: '没有符合筛选的任务。', clearFilters: '清除筛选',
+    pages: '翻页', previous: '上一页', next: '下一页',
+    page: (page: number) => `第 ${page} 页`,
+    pageOf: (page: number, pages: number) => `第 ${page} / ${pages} 页`,
+    total: (total: number) => `共 ${total} 个`,
+  },
+  // What happened, for a reason the platform wrote (TaskReasonCode); the platform's own text stays in the details.
+  reasons: {
+    server_restarted: '服务重启时这一步正在跑，要重试或取消',
+    stopped_by_person: '有人停下了这一步',
+    session_lost: '这一步的 CLI 会话丢了，重试会开新会话',
+    run_failed: '这一步运行出错停下了，已交的结果还在',
+    turn_ended_without_result: '这一步结束时没交结果，也没留下问题',
+    resumed_turn_without_submission: '接着跑的这一轮没有自己交结果',
+    exit_not_allowed: '这一步选的去向走不通',
+    visit_limit_reached: '任务走的步数到上限了',
+    inputs_unresolved: '这一步要的输入没凑齐',
+    preparation_failed: '任务的目录没准备好',
+    workspace_failed: '任务的工作区没建成',
+    plugin_blocked: '插件拦下了这一步',
+  } satisfies Record<S['TaskReasonCode'], string>,
   progress: { title: '进度', active: '进行中', blocked: '阻塞', completed: '已完成' },
   loading: '加载任务中…', updating: '实时更新中', reconnecting: '连接中断，正在重连…',
   // Task-turn error codes set by the task coordinator, or run error codes whose task-step wording differs from regular chat.

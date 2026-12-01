@@ -174,6 +174,7 @@ export const stats = {
       runtime_start_failed: '运行时没能启动',
       runtime_exited: '运行时进程意外退出',
       runtime_error: '运行时报错',
+      model_not_listed: '运行时的模型清单里没有 Agent 的模型',
       sleep_superseded: 'sleep 到期安排被新工作承接',
       sleep_invalidated: 'sleep 到期安排已失效',
       task_conflict: '节点或执行条件已变化，消息没有执行',

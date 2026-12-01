@@ -3,11 +3,11 @@ import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { routes } from '@/app/routes'
 import { tasksPath } from '@/api/tasks'
-import { apiUrl, defaultProject, makeAgent, projectsUrl } from '@/test/api'
+import { defaultProject, makeAgent, projectsUrl } from '@/test/api'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
 import { baseHandlers } from '@/test/shell'
-import { forkServerAgentId, forkWebAgentId, makeForkTaskDetail, makeTaskDetail } from '@/test/tasks'
+import { forkServerAgentId, forkWebAgentId, makeForkTaskDetail, makeTaskDetail, taskListHandler } from '@/test/tasks'
 import { branchParts } from './branch-name'
 
 const long = 'task/15-truncate-long-branch-names-in-the-middle-so-both-ends'
@@ -34,7 +34,7 @@ function list() {
   server.use(
     ...baseHandlers(agents),
     http.get(projectsUrl, () => HttpResponse.json({ projects: [defaultProject] })),
-    http.get(apiUrl(`/projects/${defaultProject.id}/tasks`), () => HttpResponse.json({ tasks, nextCursor: null })),
+    taskListHandler(tasks),
   )
   renderRoutes(routes, tasksPath(defaultProject.name))
 }
