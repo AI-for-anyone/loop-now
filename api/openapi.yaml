@@ -12945,8 +12945,10 @@ components:
             RuntimeCapabilities.chrome: Claude Code). It works in a tab group of its own, with the sites the person is
             signed in to, so it can act as them there. It needs the extension installed and signed in to the same
             claude.ai account as Claude Code, and Chrome open; when they are not, the browser tool call fails with the
-            extension's message and the Agent says so in its reply. Each browser action goes through the Agent's
-            permission mode like any other tool. Each Claude Code process has its own tab group, so after a restart the
+            extension's message and the Agent says so in its reply. In supervised, accept_edits and auto each browser
+            action is asked about like any other tool (a PermissionRequest titled "Chrome: …"); in full Loop Now allows
+            browser actions itself without asking (Claude Code asks about them even in its own bypass mode) and they show
+            in the run record as their tool calls. Each Claude Code process has its own tab group, so after a restart the
             Agent starts a new group and leaves the earlier tabs open. When false (the default), the browser is turned
             off explicitly, also for an Agent with useLocalConfig whose own Claude Code settings would turn it on. A
             change applies from the next message; tasks keep the value their Agent had when they started. Runtimes
