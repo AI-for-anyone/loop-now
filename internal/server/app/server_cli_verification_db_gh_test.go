@@ -348,7 +348,7 @@ func TestCLIVerificationDatabaseGitHubActualNativeApp(t *testing.T) {
 	}
 	repo := testenv.RepoRoot()
 	w := newWorld(t)
-	w.cfg.NodeBin = "/Users/ljl/.local/node-v24.21.0/bin/node"
+	w.cfg.NodeBin = pinnedNode()
 	w.cfg.CLIInstallTimeout = 5 * time.Minute
 	w.cfg.CLIProbeTimeout = 10 * time.Second
 	w.cfg.AuthRecordTimeout = 2 * time.Second

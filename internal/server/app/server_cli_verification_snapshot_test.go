@@ -30,7 +30,7 @@ import (
 
 func TestCLIVerificationDoesNotRetrofitTaskOrPrivatePAT(t *testing.T) {
 	w := newWorld(t)
-	w.cfg.NodeBin = "/Users/ljl/.local/node-v24.21.0/bin/node"
+	w.cfg.NodeBin = pinnedNode()
 	w.cfg.CLIProbeTimeout = time.Second
 	w.cfg.AuthRecordTimeout = time.Second
 	bin := filepath.Join(w.cfg.WorkRoot, "tools/gh/2.100.0/bin")

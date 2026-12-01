@@ -118,7 +118,7 @@ func TestGitHubActualAppSIGKILLCommitBoundary(t *testing.T) {
 	for _, phase := range []string{"before_commit", "after_commit_before_response"} {
 		t.Run(phase, func(t *testing.T) {
 			w := githubAppWorld(t)
-			w.cfg.NodeBin = "/Users/ljl/.local/node-v24.21.0/bin/node"
+			w.cfg.NodeBin = pinnedNode()
 			w.cfg.AuthLoginTimeout = time.Minute
 			w.cfg.AuthRecordTimeout = 30 * time.Second
 			seed := w.start(nil)

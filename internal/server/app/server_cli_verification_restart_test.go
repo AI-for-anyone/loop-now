@@ -69,7 +69,7 @@ func TestCLIVerificationAppCrashChild(t *testing.T) {
 }
 func TestCLIVerificationActualAppSIGKILLRecovery(t *testing.T) {
 	w := newWorld(t)
-	w.cfg.NodeBin = "/Users/ljl/.local/node-v24.21.0/bin/node"
+	w.cfg.NodeBin = pinnedNode()
 	w.cfg.CLIProbeTimeout = time.Minute
 	w.cfg.AuthRecordTimeout = time.Second
 	w.cfg.CLIInstallTimeout = time.Second

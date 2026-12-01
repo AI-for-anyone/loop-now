@@ -473,3 +473,15 @@ func ptrStr(p *string) string {
 	}
 	return *p
 }
+
+// pinnedNode is the Node 24.21.0 these tests were reviewed with when it is installed at its usual place on this
+// computer, otherwise the node on PATH (CI installs Node 24.21.0 on PATH).
+func pinnedNode() string {
+	if home, err := os.UserHomeDir(); err == nil {
+		p := filepath.Join(home, ".local/node-v24.21.0/bin/node")
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	return testNode()
+}
