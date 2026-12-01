@@ -66,7 +66,7 @@ func TestLookup(t *testing.T) {
 // PowerShell one on Windows) and pi auth login, at least the version Loop Now was built against.
 func TestSetupCommands(t *testing.T) {
 	pi, _ := ByID(Pi)
-	if pi.MinVersion != "1.4.0" || ForProvider("anthropic").ID != Pi || !pi.IsDefault() {
+	if pi.MinVersion != "1.5.1" || ForProvider("anthropic").ID != Pi || !pi.IsDefault() {
 		t.Fatalf("Pi: %+v", pi)
 	}
 	for goos, install := range map[string]string{

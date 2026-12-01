@@ -98,7 +98,7 @@ Loop Now 面向本地单实例。控制台没有登录功能，应通过本机�
 | --- | --- |
 | Go | 1.27 或更高 |
 | Node.js / npm | **24.21.0 / 11.19.0**；Web 脚本会校验这两个精确版本 |
-| Agent CLI | Claude Code、Codex、Pi（1.4.0 及以上）、Antigravity、Grok 至少一个，自己装好并登录 |
+| Agent CLI | Claude Code、Codex、Pi（1.5.1 及以上）、Antigravity、Grok 至少一个，自己装好并登录 |
 | 其他 | Git |
 
 激活符合要求的 Node 与 npm 后：

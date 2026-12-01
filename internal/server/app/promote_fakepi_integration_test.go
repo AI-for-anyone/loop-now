@@ -28,7 +28,7 @@ import (
 func promoteWorld(t *testing.T) *world {
 	t.Helper()
 	wrapper := filepath.Join(t.TempDir(), "pi")
-	if err := os.WriteFile(wrapper, []byte("#!/bin/sh\nif [ \"$1\" = --version ] || [ \"$1\" = -v ]; then echo 1.4.0; exit 0; fi\nexec "+fakepibin.Path(t)+" \"$@\"\n"), 0o755); err != nil {
+	if err := os.WriteFile(wrapper, []byte("#!/bin/sh\nif [ \"$1\" = --version ] || [ \"$1\" = -v ]; then echo 1.5.1; exit 0; fi\nexec "+fakepibin.Path(t)+" \"$@\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return &world{t: t, piBin: wrapper, cfg: config.Config{

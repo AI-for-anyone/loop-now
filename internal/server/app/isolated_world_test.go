@@ -21,7 +21,7 @@ func isolatedWorld(t *testing.T) *world {
 	}
 	fake := fakepibin.Path(t)
 	wrapper := filepath.Join(t.TempDir(), "pi")
-	script := "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 1.4.0; exit 0; fi\nexec " + fake + " \"$@\"\n"
+	script := "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 1.5.1; exit 0; fi\nexec " + fake + " \"$@\"\n"
 	if e := os.WriteFile(wrapper, []byte(script), 0700); e != nil {
 		t.Fatal(e)
 	}

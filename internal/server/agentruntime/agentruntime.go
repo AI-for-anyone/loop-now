@@ -235,7 +235,7 @@ func codexSetup(string) *Setup {
 }
 
 // piSetup is Pi's installer and login, from its quickstart (the installer pins Pi's dependencies; npm install -g
-// @earendil-works/pi-coding-agent also works). pi auth login needs Pi 1.5.1 or newer, which the installer gives.
+// @earendil-works/pi-coding-agent also works). pi auth login came in Pi 1.5.1, which is why that is the oldest supported.
 func piSetup(goos string) *Setup {
 	install := "curl -fsSL https://pi.dev/install.sh | sh"
 	if goos == "windows" {
@@ -281,7 +281,7 @@ var registry = []Runtime{
 		Capabilities: Capabilities{NativeCommands: true, SessionCommands: SessionCommands, TaskFork: true, ReadsEntryFile: true,
 			PermissionModes: fullOnly(), CommandPrefix: "pi", LocalConfig: true, ModelSwitch: true},
 		Setup:      piSetup,
-		MinVersion: "1.4.0",
+		MinVersion: "1.5.1",
 	},
 	{
 		ID:        ClaudeCode,

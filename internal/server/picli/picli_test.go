@@ -75,7 +75,7 @@ func TestVersion(t *testing.T) {
 	bin := fakepibin.Path(t)
 	env := picli.Env(picli.EnvOptions{Home: t.TempDir(), AgentDir: t.TempDir(), Path: []string{"/usr/bin", "/bin"}})
 	v, err := picli.Version(context.Background(), bin, env)
-	if err != nil || !picli.AtLeast(v, "1.4.0") {
+	if err != nil || !picli.AtLeast(v, "1.5.1") {
 		t.Fatalf("version %q %v", v, err)
 	}
 	if picli.AtLeast("1.3.9", "1.4.0") || !picli.AtLeast("1.7.0", "1.4.0") || !picli.AtLeast("1.10.0", "1.4.0") {

@@ -434,7 +434,7 @@ func TestPiTooOld(t *testing.T) {
 	h.env["FAKEPI_VERSION"] = "1.3.0"
 	id := h.agent(nil)
 	res, _ := h.exec(id, "hello")
-	if res.Outcome != executor.OutcomeFailed || res.ErrorCode != executor.ErrRuntimeUnavailable || !strings.Contains(res.ErrorMessage, "1.3.0") || !strings.Contains(res.ErrorMessage, "1.4.0") {
+	if res.Outcome != executor.OutcomeFailed || res.ErrorCode != executor.ErrRuntimeUnavailable || !strings.Contains(res.ErrorMessage, "1.3.0") || !strings.Contains(res.ErrorMessage, "1.5.1") {
 		t.Fatalf("pi too old: %+v", res)
 	}
 }

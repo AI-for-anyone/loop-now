@@ -29,7 +29,7 @@ func TestPiStatus(t *testing.T) {
 	login := ""
 	c := &runtimes.Checker{PiBin: bin, PiEnv: env, PiLogin: func() string { return login }}
 	pi := c.List(context.Background(), true)[0]
-	if pi.ID != "pi" || !pi.Available || *pi.Version != "1.4.0" || *pi.BinaryPath != bin || pi.Login == nil || pi.Login.State != "unknown" || pi.UnavailableReason != nil {
+	if pi.ID != "pi" || !pi.Available || *pi.Version != "1.5.1" || *pi.BinaryPath != bin || pi.Login == nil || pi.Login.State != "unknown" || pi.UnavailableReason != nil {
 		t.Fatalf("pi: %+v %+v", pi, pi.Login)
 	}
 	login = acpcli.LoggedIn

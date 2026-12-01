@@ -4,7 +4,7 @@
 
 ARG NODE_VERSION=24.21.0
 ARG GO_VERSION=1.27.0
-ARG PI_VERSION=1.4.0
+ARG PI_VERSION=1.7.0
 
 # ---- Node 精确版本基础层（官方镜像未必有 24.21.0 这个 tag，直接从 nodejs.org 取） ----
 FROM debian:bookworm-slim AS nodebase

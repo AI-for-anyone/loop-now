@@ -6,7 +6,7 @@
 
 ```bash
 go build -o /tmp/fakepi ./internal/server/executor/local/fakepi
-/tmp/fakepi --version                      # 输出 $FAKEPI_VERSION，默认 1.4.0（平台钉的版本）
+/tmp/fakepi --version                      # 输出 $FAKEPI_VERSION，默认 1.5.1（平台支持的最低版本）
 /tmp/fakepi --mode rpc --session-dir /tmp/s  # RPC 模式，stdin/stdout 为 JSONL
 ```
 

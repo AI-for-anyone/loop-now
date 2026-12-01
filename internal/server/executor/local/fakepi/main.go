@@ -1,5 +1,5 @@
 // Command fakepi is a test double that simulates the subset of the Pi CLI/RPC the platform uses (written from the Pi
-// 1.1.0 source; --version reports 1.4.0, the oldest version the platform supports, by default; FAKEPI_VERSION changes
+// 1.1.0 source; --version reports 1.5.1, the oldest version the platform supports, by default; FAKEPI_VERSION changes
 // it). get_available_models lists defaultModels, or the JSON array in the file FAKEPI_MODELS names (read at each call).
 // Reply behavior is controlled by '!' directives in the prompt text, see README.md.
 package main
@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-const defaultVersion = "1.4.0"
+const defaultVersion = "1.5.1"
 
 // neutral is the neutral mode used when FAKEPI_NEUTRAL=1 (for screenshots): replies do not carry the
 // “本轮运行ID” ("Run ID for this turn") line the platform adds and do not echo directive words.

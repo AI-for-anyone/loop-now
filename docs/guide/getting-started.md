@@ -98,7 +98,7 @@ A source installation runs **one binary** (`loop-server`) on **Node.js 24** (the
 | --- | --- |
 | Go | 1.27 or later |
 | Node.js / npm | **24.21.0 / 11.19.0**; Web scripts check these exact versions |
-| Agent CLIs | At least one of Claude Code, Codex, Pi (1.4.0 or later), Antigravity, Grok, installed and signed in on your own |
+| Agent CLIs | At least one of Claude Code, Codex, Pi (1.5.1 or later), Antigravity, Grok, installed and signed in on your own |
 | Other tools | Git |
 
 With the required Node and npm active:

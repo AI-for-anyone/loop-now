@@ -30,7 +30,7 @@ func TestListRuntimes(t *testing.T) {
 	got := decode[struct {
 		Runtimes []runtimes.Status `json:"runtimes"`
 	}](t, e.expect(200, "GET", "/runtimes?refresh=true", nil))
-	if len(got.Runtimes) != 5 || got.Runtimes[0].ID != "pi" || !got.Runtimes[0].Available || *got.Runtimes[0].Version != "1.4.0" || *got.Runtimes[0].BinaryPath != pi ||
+	if len(got.Runtimes) != 5 || got.Runtimes[0].ID != "pi" || !got.Runtimes[0].Available || *got.Runtimes[0].Version != "1.5.1" || *got.Runtimes[0].BinaryPath != pi ||
 		got.Runtimes[0].Login == nil || got.Runtimes[0].Login.State != "logged_in" ||
 		got.Runtimes[1].ID != "claude-code" || !got.Runtimes[1].Available || got.Runtimes[1].Login.State != "logged_in" ||
 		got.Runtimes[2].ID != "codex" || got.Runtimes[2].Available || *got.Runtimes[2].UnavailableReason != "not_found" ||
@@ -95,8 +95,8 @@ func TestListRuntimeDefinitions(t *testing.T) {
 	if caps := got.Runtimes[0].Capabilities; caps["workingDirectory"] != false || caps["localConfig"] != true || fmt.Sprint(caps["permissionModes"]) != "[full]" {
 		t.Fatalf("Pi works in its own folder with Full access only, and can load the person's own Pi configuration: %v", caps)
 	}
-	if got.Runtimes[0].MinVersion == nil || *got.Runtimes[0].MinVersion != "1.4.0" {
-		t.Fatalf("Pi needs at least 1.4.0: %v", got.Runtimes[0].MinVersion)
+	if got.Runtimes[0].MinVersion == nil || *got.Runtimes[0].MinVersion != "1.5.1" {
+		t.Fatalf("Pi needs at least 1.5.1: %v", got.Runtimes[0].MinVersion)
 	}
 }
 
