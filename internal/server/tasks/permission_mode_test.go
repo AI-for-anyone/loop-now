@@ -43,7 +43,7 @@ func TestTaskInstanceUsesAgentModeAtStart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snap, err := taskruntime.Capture(scope, p.RuntimeID, taskruntime.CaptureInput{Configuration: captured, Credentials: taskruntime.Credentials{Model: map[string]string{}, CLI: map[string]taskruntime.CredentialPayload{}}})
+	snap, err := taskruntime.Capture(scope, p.RuntimeID, taskruntime.CaptureInput{Configuration: captured, Credentials: taskruntime.Credentials{CLI: map[string]taskruntime.CredentialPayload{}}})
 	if err != nil {
 		t.Fatal(err)
 	}
