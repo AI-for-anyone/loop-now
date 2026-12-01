@@ -3620,6 +3620,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tasks of every project or of one, filtered, sorted and in numbered pages
+         * @description Lists the tasks of every project that is not deleted, or of one project (`projectId`). The filters are optional
+         *     and combine (all must hold): `projectId`, `status` (repeat it for several statuses; a task matches any of them),
+         *     `agentId` (a task one of whose current nodes belongs to this Agent; an ended task keeps the current nodes it
+         *     ended with) and `q` (the title or the workspace branch contains it, ignoring case for ASCII letters; `12` or
+         *     `#12` also matches task number 12).
+         *
+         *     `sort` orders by the time of the last change (`updated`, the default), the creation time (`created`) or the
+         *     task number (`number`; numbers are per project, so across projects equal numbers follow by creation time);
+         *     `order` is `desc` (the default) or `asc`, and ties follow by the task id in the same direction, so the order is
+         *     stable from page to page.
+         *
+         *     Pages are numbered from 1 with `pageSize` tasks each (default 50, at most 100). A page past the end returns no
+         *     tasks with the real `total`, not an error. `total` counts the tasks that match every filter; `counts` counts
+         *     them by status over every filter except `status`, so status tabs can show exact numbers for the chosen project,
+         *     Agent and search.
+         *
+         *     Read-only. Plugin tokens cannot call it (`tasks.read` is granted per project: plugins list a project's tasks
+         *     with `GET /projects/{projectId}/tasks`). Returns 404 `not_found` when `projectId` names a project that does not
+         *     exist or has been deleted; an `agentId` without tasks just matches none.
+         */
+        get: operations["listTasks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tasks/{taskId}": {
         parameters: {
             query?: never;
@@ -7935,6 +7973,8 @@ export interface components {
             /** @description Every current node of the task, in the order they became current: the one step outside a fork; inside a fork, one per branch whose step is running, waiting or blocked (a branch that has arrived at the join, or has not started yet, has none). currentNodeRunId, currentStepId, currentStepTitle and currentAgentId name the current node when there is exactly one and are null when there are several. Empty for a moment while a fork's branches start or a join merges them; kept as they were when the task ended. */
             currentNodes: components["schemas"]["TaskCurrentNode"][];
             reason: string | null;
+            /** @description What happened when the platform wrote reason (TaskReasonCode), so the console can say it in the reader's language; null when there is no reason or it is an Agent's own words (loopctl task fail). A code the console does not know means: show reason as written. */
+            reasonCode: components["schemas"]["TaskReasonCode"] | null;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -7990,6 +8030,8 @@ export interface components {
             } | null;
             edgeId: string | null;
             reason: string | null;
+            /** @description What happened when the platform wrote reason (TaskReasonCode); null when there is no reason or it is the Agent's own words (loopctl task fail). */
+            reasonCode: components["schemas"]["TaskReasonCode"] | null;
             question: components["schemas"]["TaskQuestionRef"] | null;
             runIds: string[];
             /** Format: date-time */
@@ -8211,6 +8253,47 @@ export interface components {
             tasks: components["schemas"]["TaskSummary"][];
             nextCursor: string | null;
         };
+        /** @description One numbered page of the tasks listTasks matched. */
+        TaskListPage: {
+            tasks: components["schemas"]["TaskSummary"][];
+            /** @description The page number asked for */
+            page: number;
+            /** @description Tasks per page */
+            pageSize: number;
+            /** @description Tasks that match every filter, on every page */
+            total: number;
+            counts: components["schemas"]["TaskStatusCounts"];
+        };
+        /** @description Tasks by status that match every filter of listTasks except status. */
+        TaskStatusCounts: {
+            preparing: number;
+            running: number;
+            waiting: number;
+            blocked: number;
+            completed: number;
+            cancelled: number;
+        };
+        /**
+         * @description What happened, when the platform wrote a task's or a node's reason; the reason keeps the platform's English
+         *     text, with the details for codes whose text carries some.
+         *     - `server_restarted`: the node was running when the server restarted.
+         *     - `stopped_by_person`: a person stopped the node's run.
+         *     - `session_lost`: the step's CLI session was lost (see TaskNodeRun.sessionLost).
+         *     - `run_failed`: the node's run ended abnormally.
+         *     - `turn_ended_without_result`: the node's turn ended without submitting a result or leaving an open question.
+         *     - `resumed_turn_without_submission`: a resumed turn had no valid submission of its own.
+         *     - `exit_not_allowed`: the submitted edge or fork cannot be taken (for example, it reached its maxTraversals);
+         *       the reason says why.
+         *     - `visit_limit_reached`: the task reached its limit of node visits.
+         *     - `inputs_unresolved`: the step's inputs could not be filled from the request and earlier results; the reason
+         *       says why.
+         *     - `preparation_failed`: the task's fork or directories could not be prepared.
+         *     - `workspace_failed`: the task's or a branch's worktree or folder copy could not be made; the reason carries the
+         *       error.
+         *     - `plugin_blocked`: a plugin stopped the node from starting; the reason names the plugin and carries its words.
+         * @enum {string}
+         */
+        TaskReasonCode: "server_restarted" | "stopped_by_person" | "session_lost" | "run_failed" | "turn_ended_without_result" | "resumed_turn_without_submission" | "exit_not_allowed" | "visit_limit_reached" | "inputs_unresolved" | "preparation_failed" | "workspace_failed" | "plugin_blocked";
         /** @description message.created is a full-content upsert by id. Enqueueing, incremental text updates, status changes and the final state are all sent with the same id; the runId/nodeRunId it belongs to never changes. Clients update by id and do not append duplicate bubbles. */
         TaskMessage: {
             /**
@@ -17570,6 +17653,45 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    listTasks: {
+        parameters: {
+            query?: {
+                /** @description Only the tasks of this project */
+                projectId?: string;
+                /** @description Only tasks in one of these statuses; repeated values count once */
+                status?: components["schemas"]["TaskStatus"][];
+                /** @description Only tasks with a current node of this Agent */
+                agentId?: string;
+                /** @description Text the title or the branch contains, or a task number (`12` or `#12`); blank matches every task */
+                q?: string;
+                sort?: "updated" | "created" | "number";
+                order?: "desc" | "asc";
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the matching tasks, with their total and counts by status */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskListPage"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationFailed"];
         };
     };
     getTask: {

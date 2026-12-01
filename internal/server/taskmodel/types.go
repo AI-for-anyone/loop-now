@@ -29,16 +29,45 @@ type Summary struct {
 	// with a node inside a fork. The Current* fields above name the current node when there is exactly one.
 	CurrentNodes []CurrentNode `json:"currentNodes"`
 	Reason       *string       `json:"reason"`
-	CreatedAt    time.Time     `json:"createdAt"`
-	UpdatedAt    time.Time     `json:"updatedAt"`
-	EndedAt      *time.Time    `json:"endedAt"`
-	Link         string        `json:"link"`
-	Version      int64         `json:"version"`
+	// ReasonCode names what happened when the platform wrote Reason (one of ReasonCodes); nil when there is no reason
+	// or it is an Agent's own words.
+	ReasonCode *string    `json:"reasonCode"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	UpdatedAt  time.Time  `json:"updatedAt"`
+	EndedAt    *time.Time `json:"endedAt"`
+	Link       string     `json:"link"`
+	Version    int64      `json:"version"`
 	// Branch is the branch of the task's workspace; nil for a task without one.
 	Branch *string `json:"branch"`
 	// WorkspaceMode is the mode of the task's workspace (Workspace.Mode); nil for a task without one.
 	WorkspaceMode *string `json:"workspaceMode"`
 }
+
+// Reason codes (TaskReasonCode in api/openapi.yaml) name what happened when the platform wrote a task's or a node's
+// reason, so the console can say it in the reader's language. The reason keeps the platform's English text, with the
+// details for codes whose text carries some. An Agent's own words (loopctl task fail) have no code.
+const (
+	ReasonServerRestarted              = "server_restarted"
+	ReasonStoppedByPerson              = "stopped_by_person"
+	ReasonSessionLost                  = "session_lost"
+	ReasonRunFailed                    = "run_failed"
+	ReasonTurnEndedWithoutResult       = "turn_ended_without_result"
+	ReasonResumedTurnWithoutSubmission = "resumed_turn_without_submission"
+	ReasonExitNotAllowed               = "exit_not_allowed"
+	ReasonVisitLimitReached            = "visit_limit_reached"
+	ReasonInputsUnresolved             = "inputs_unresolved"
+	ReasonPreparationFailed            = "preparation_failed"
+	ReasonWorkspaceFailed              = "workspace_failed"
+	ReasonPluginBlocked                = "plugin_blocked"
+)
+
+// ReasonCodes are every reason code, in the contract's order.
+var ReasonCodes = []string{ReasonServerRestarted, ReasonStoppedByPerson, ReasonSessionLost, ReasonRunFailed,
+	ReasonTurnEndedWithoutResult, ReasonResumedTurnWithoutSubmission, ReasonExitNotAllowed, ReasonVisitLimitReached,
+	ReasonInputsUnresolved, ReasonPreparationFailed, ReasonWorkspaceFailed, ReasonPluginBlocked}
+
+// ClearReason removes the task's reason and its code.
+func (t *Summary) ClearReason() { t.Reason, t.ReasonCode = nil, nil }
 
 // MarshalJSON writes currentNodes as a list, empty when there is no current node.
 func (t Summary) MarshalJSON() ([]byte, error) {
@@ -86,10 +115,13 @@ type NodeRun struct {
 	Output        map[string]any          `json:"output"`
 	EdgeID        *string                 `json:"edgeId"`
 	Reason        *string                 `json:"reason"`
-	Question      *Question               `json:"question"`
-	RunIDs        []uuid.UUID             `json:"runIds"`
-	StartedAt     *time.Time              `json:"startedAt"`
-	EndedAt       *time.Time              `json:"endedAt"`
+	// ReasonCode names what happened when the platform wrote Reason (one of ReasonCodes); nil when there is no reason
+	// or it is the Agent's own words.
+	ReasonCode *string     `json:"reasonCode"`
+	Question   *Question   `json:"question"`
+	RunIDs     []uuid.UUID `json:"runIds"`
+	StartedAt  *time.Time  `json:"startedAt"`
+	EndedAt    *time.Time  `json:"endedAt"`
 	// SessionLost is set when the node blocked because its step's CLI session was lost; a retry then starts the step
 	// in a new session.
 	SessionLost bool `json:"sessionLost"`
@@ -490,33 +522,36 @@ func (r *Record) syncCurrent() {
 }
 
 // SettleForkStatus sets the status of a task inside a fork from its current nodes, each a branch: running while any
-// branch has work to do (or none has a node yet), else waiting while any waits, else blocked with the reason of the
-// first blocked node. Outside a fork, and for a task that is preparing or has ended, it changes nothing.
+// branch has work to do (or none has a node yet), else waiting while any waits, else blocked with the reason (and its
+// code) of the first blocked node. Outside a fork, and for a task that is preparing or has ended, it changes nothing.
 func (r *Record) SettleForkStatus() {
 	if r.Fork == nil || r.Ended() || r.View.Task.Status == "preparing" {
 		return
 	}
 	run, wait := len(r.Active()) == 0, false
-	var reason *string
+	var blocked *NodeRun
 	for _, n := range r.Active() {
 		switch n.Status {
 		case "waiting":
 			wait = true
 		case "blocked":
-			if reason == nil {
-				reason = n.Reason
+			if blocked == nil {
+				blocked = n
 			}
 		default:
 			run = true
 		}
 	}
+	t := &r.View.Task
 	switch {
 	case run:
-		r.View.Task.Status, r.View.Task.Reason = "running", nil
+		t.Status = "running"
+		t.ClearReason()
 	case wait:
-		r.View.Task.Status, r.View.Task.Reason = "waiting", nil
+		t.Status = "waiting"
+		t.ClearReason()
 	default:
-		r.View.Task.Status, r.View.Task.Reason = "blocked", reason
+		t.Status, t.Reason, t.ReasonCode = "blocked", blocked.Reason, blocked.ReasonCode
 	}
 }
 
