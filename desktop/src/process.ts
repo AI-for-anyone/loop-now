@@ -5,8 +5,8 @@ import { current, type PlatformId } from './platform'
 // Platform-specific operations on the server process: find out what a pid is running and when it started, and stop it (gracefully or by force).
 // macOS/Linux: SIGTERM lets the server wind down by itself (it stops all Agents); on timeout, SIGKILL the whole process group.
 // Windows: there is no SIGTERM (on Windows, Go only recognizes the console's Ctrl+C/Ctrl+Break events, which Node cannot send; child.kill() is
-// TerminateProcess, which kills only the server itself and leaves Pi and the plugin host orphaned). The shell starts the server with
-// LOOP_NOW_STOP_ON_STDIN_CLOSE=1 and holds on to its stdin; to stop it, the shell closes stdin.
+// TerminateProcess, which kills only the server itself and leaves the Agents' CLI processes and the plugin host orphaned). The shell starts
+// the server with LOOP_NOW_STOP_ON_STDIN_CLOSE=1 and holds on to its stdin; to stop it, the shell closes stdin.
 // The server reads EOF and goes through the same graceful shutdown as on SIGTERM (LOOP_NOW_SHUTDOWN_TIMEOUT defaults to 15 seconds); on
 // timeout, taskkill /T /F forcibly ends it together with its child processes.
 // An orphan left over from last time has no stdin to close, so taskkill is the only option.
