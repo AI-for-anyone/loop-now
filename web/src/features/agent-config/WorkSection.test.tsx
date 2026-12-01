@@ -84,6 +84,17 @@ describe('How an Agent works (config page)', () => {
     expect(within(section).getByRole('switch', { name: 'Can use Chrome' })).toBeChecked()
   })
 
+  it('“Can use Chrome” says that in full mode browser actions are allowed automatically too', async () => {
+    await renderConfig({ agent: claude({ chromeAccess: true }) })
+    expect(within(work()).getByText('In full mode, browser actions are allowed automatically too.')).toBeInTheDocument()
+  })
+
+  it('in a mode that asks, “Can use Chrome” says nothing about allowing automatically', async () => {
+    await renderConfig({ agent: claude({ chromeAccess: true, permissionMode: 'supervised' }) })
+    expect(within(work()).getByRole('switch', { name: 'Can use Chrome' })).toBeChecked()
+    expect(within(work()).queryByText(/allowed automatically/)).toBeNull()
+  })
+
   it('an imported Agent says where it came from, and with its own configuration lists what that turns on', async () => {
     const agent = claude({ useLocalConfig: true, importedFrom: { cli: 'claude', sessionId: 's1', path: '/Users/me/.claude/projects/app/s1.jsonl', importedAt: '2026-11-25T08:00:00Z' } })
     await renderConfig({ agent })

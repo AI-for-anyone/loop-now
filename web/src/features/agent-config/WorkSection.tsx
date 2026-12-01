@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { PathPicker } from '@/features/desktop/PathPicker'
 import { PermissionModePicker } from '@/features/permissions/PermissionModePicker'
+import { effectiveMode } from '@/lib/permissions'
 import { useDirtyForm } from '@/features/prompts/draft-navigation'
 import { t } from '@/i18n'
 import { fieldMessages } from '@/lib/errors'
@@ -161,13 +162,14 @@ const chromeExtensionUrl = 'https://claude.ai/chrome'
 
 // "Can use Chrome": the Agent works in the person's own Chrome through the Claude in Chrome extension. Saved as soon as
 // it is switched; only runtimes with the chrome capability offer it, and the risk (the person's signed-in sites) and what
-// it needs are said in plain words.
+// it needs are said in plain words. In Full access the browser actions are allowed without asking, as everything else is.
 function ChromeField({ agent, runtime }: { agent: Schemas['Agent']; runtime: RuntimeDefinition | undefined }) {
   const update = useUpdateAgent(agent.id)
   const id = useId()
   const [saved, setSaved] = useState(false)
   const unsupported = runtime !== undefined && !runtime.capabilities.chrome
   const on = agent.chromeAccess && !unsupported
+  const fullAccess = effectiveMode(agent.permissionMode, runtime) === 'full'
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center gap-3">
@@ -200,6 +202,7 @@ function ChromeField({ agent, runtime }: { agent: Schemas['Agent']; runtime: Run
             <p className={cn('text-[13px]', on && 'font-semibold')}>{on ? copy.chrome.on : copy.chrome.off}</p>
             <p className={cn('text-[12.5px]', on ? 'font-semibold text-pink-text' : 'text-ink-700')}>{copy.chrome.risk}</p>
             <p className="text-[12.5px] text-ink-700">{copy.chrome.needs}</p>
+            {fullAccess && <p className="text-[12.5px] font-semibold text-ink-700">{copy.chrome.fullAccess}</p>}
             <a
               className="inline-flex w-fit items-center gap-1 text-[12.5px] font-medium text-ink underline"
               href={chromeExtensionUrl}
