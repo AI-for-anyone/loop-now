@@ -55,8 +55,6 @@ const (
 	EnvDefaultOrgName        = "LOOP_NOW_DEFAULT_ORG_NAME"
 	EnvDefaultProjectName    = "LOOP_NOW_DEFAULT_PROJECT_NAME"
 
-	EnvPiBin               = "LOOP_NOW_PI_BIN"
-	EnvPiVersion           = "LOOP_NOW_PI_VERSION"
 	EnvPiMaxProcesses      = "LOOP_NOW_PI_MAX_PROCESSES"
 	EnvPiIdleTimeout       = "LOOP_NOW_PI_IDLE_TIMEOUT"
 	EnvPiStartTimeout      = "LOOP_NOW_PI_START_TIMEOUT"
@@ -74,7 +72,6 @@ const (
 	EnvPluginHostEntry     = "LOOP_NOW_PLUGIN_HOST_ENTRY"
 	EnvPluginOfficialDir   = "LOOP_NOW_PLUGIN_OFFICIAL_DIR"
 	EnvPluginMarketURL     = "LOOP_NOW_PLUGIN_MARKET_URL"
-	EnvPiAIDir             = "LOOP_NOW_PI_AI_DIR"
 	// EnvRelayURL is the Loop Now relay this server signs in to for its tunnel (https; http only on a loopback host,
 	// for a relay in local development).
 	EnvRelayURL = "LOOP_NOW_RELAY_URL"
@@ -174,8 +171,6 @@ type Config struct {
 	DefaultOrgName     string
 	DefaultProjectName string
 
-	PiBin               string
-	PiVersion           string
 	PiMaxProcesses      int
 	PiIdleTimeout       time.Duration
 	PiStartTimeout      time.Duration
@@ -190,7 +185,6 @@ type Config struct {
 	ExecBasePath        string // empty: derived during the startup checks
 	ExecEnvPassthrough  []string
 	NodeBin             string
-	PiAIDir             string // empty: derived during the startup checks
 	// PluginHostEntry is the plugin host's entry file (run by node); when empty, the platform side of plugins does not
 	// run.
 	PluginHostEntry string
@@ -264,10 +258,10 @@ func DefaultWorkRoot() string { return defaultWorkRoot() }
 // scripts/release/build.sh). When the matching setting is unset and the file exists, it is used by default, so an
 // unpacked release bundle needs no extra configuration; environment variables still take precedence.
 // The Windows bundle has loop-server.exe, loopctl.exe and runtime/node/node.exe, with the other relative paths the
-// same; the Pi entry is cli.js, run by the bundled node.
+// same. The bundled node is for Loop Now's own work (the plugin host, plugin npm, CLI verification); Agent runtimes,
+// Pi among them, are CLIs the person installs.
 const (
 	BundledNode           = bundledNode
-	BundledPi             = "runtime/pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js"
 	BundledLoopctlDist    = "loopctl-dist"
 	BundledPluginHost     = "plugins/host/main.js"
 	BundledPluginOfficial = "plugins/official"
@@ -335,8 +329,6 @@ func Load(getenv func(string) string) (*Config, error) {
 		DefaultOrgName:     p.str(EnvDefaultOrgName, "default"),
 		DefaultProjectName: p.str(EnvDefaultProjectName, "default"),
 
-		PiBin:               p.str(EnvPiBin, bundled(BundledPi, "pi")),
-		PiVersion:           p.str(EnvPiVersion, "1.4.0"),
 		PiMaxProcesses:      p.integer(EnvPiMaxProcesses, 0),
 		PiIdleTimeout:       p.duration(EnvPiIdleTimeout, "10m"),
 		PiStartTimeout:      p.duration(EnvPiStartTimeout, "60s"),
@@ -351,7 +343,6 @@ func Load(getenv func(string) string) (*Config, error) {
 		ExecBasePath:        p.str(EnvExecBasePath, ""),
 		ExecEnvPassthrough:  p.list(EnvExecEnvPassthrough, "LANG,LC_ALL,TZ"),
 		NodeBin:             p.str(EnvNodeBin, bundled(BundledNode, "node")),
-		PiAIDir:             p.str(EnvPiAIDir, ""),
 
 		ReconcileInterval: p.duration(EnvReconcileInterval, "5s"),
 		SSEKeepalive:      p.duration(EnvSSEKeepalive, "15s"),
@@ -499,8 +490,6 @@ func (c *Config) LogValue() slog.Value {
 		slog.String("pluginMarketURL", c.PluginMarketURL),
 		slog.String("relayURL", c.RelayURL),
 		slog.String("cloudflaredPath", c.CloudflaredPath),
-		slog.String("piBin", c.PiBin),
-		slog.String("piVersion", c.PiVersion),
 		slog.Int("piMaxProcesses", c.PiMaxProcesses),
 		slog.Duration("piIdleTimeout", c.PiIdleTimeout),
 		slog.Duration("piStartTimeout", c.PiStartTimeout),
@@ -516,7 +505,6 @@ func (c *Config) LogValue() slog.Value {
 		slog.String("execBasePath", c.ExecBasePath),
 		slog.Any("execEnvPassthrough", c.ExecEnvPassthrough),
 		slog.String("nodeBin", c.NodeBin),
-		slog.String("piAIDir", c.PiAIDir),
 		slog.Duration("reconcileInterval", c.ReconcileInterval),
 		slog.Duration("sseKeepalive", c.SSEKeepalive),
 		slog.Int64("eventStreamMaxLen", c.EventStreamMaxLen),

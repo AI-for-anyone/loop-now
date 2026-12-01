@@ -17,7 +17,6 @@ const (
 	CodeCredentialAccountDeleted        = "credential_account_deleted"
 	CodeCredentialScopeMismatch         = "credential_scope_mismatch"
 	CodeProjectCredentialRequired       = "project_credential_required"
-	CodeProjectModelAuthInProgress      = "model_auth_in_progress"
 	CodeSleepConflict                   = "sleep_conflict"
 	CodeNotFound                        = "not_found"
 	CodeTaskConflict                    = "task_conflict"

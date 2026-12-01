@@ -32,11 +32,11 @@ func taskConsoleStore(t *testing.T) *store.Store {
 
 func taskConsoleRecord(t *testing.T, s *store.Store) (uuid.UUID, uuid.UUID, uuid.UUID, store.TaskTurn) {
 	t.Helper()
-	return taskConsoleRecordWith(t, s, "openai", map[string]string{"OPENAI_API_KEY": "synthetic-model-key"})
+	return taskConsoleRecordWith(t, s, "openai")
 }
 
-// taskConsoleRecordWith is taskConsoleRecord for an Agent whose task captured provider and the model environment model.
-func taskConsoleRecordWith(t *testing.T, s *store.Store, provider string, model map[string]string) (uuid.UUID, uuid.UUID, uuid.UUID, store.TaskTurn) {
+// taskConsoleRecordWith is taskConsoleRecord for an Agent whose task captured provider.
+func taskConsoleRecordWith(t *testing.T, s *store.Store, provider string) (uuid.UUID, uuid.UUID, uuid.UUID, store.TaskTurn) {
 	t.Helper()
 	ctx := context.Background()
 	d, err := s.EnsureDefaults(ctx, "org", "project")
@@ -53,7 +53,7 @@ func taskConsoleRecordWith(t *testing.T, s *store.Store, provider string, model 
 	id, node, runtime := uuid.New(), uuid.New(), uuid.New()
 	now := time.Now().UTC()
 	scope, _ := taskruntime.TaskScope(a.ID, id)
-	snap, err := taskruntime.Capture(scope, uuid.New(), taskruntime.CaptureInput{Configuration: taskruntime.Configuration{AgentID: a.ID, ConfigVersion: 1, Provider: provider, ModelID: "fixture", Prompts: &prompts.Layers{Format: prompts.FormatV1, AgentVersion: 1}, Skills: []taskruntime.Skill{}, CLIs: []string{}}, Credentials: taskruntime.Credentials{Model: model, CLI: map[string]taskruntime.CredentialPayload{}}})
+	snap, err := taskruntime.Capture(scope, uuid.New(), taskruntime.CaptureInput{Configuration: taskruntime.Configuration{AgentID: a.ID, ConfigVersion: 1, Provider: provider, ModelID: "fixture", Prompts: &prompts.Layers{Format: prompts.FormatV1, AgentVersion: 1}, Skills: []taskruntime.Skill{}, CLIs: []string{}}, Credentials: taskruntime.Credentials{CLI: map[string]taskruntime.CredentialPayload{}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,27 +244,26 @@ func taskConsoleGuard(t *testing.T, s *store.Store, target store.TaskConsoleLine
 	return reason
 }
 
-// A task step of an Agent on a CLI that uses its own login on this computer (Claude Code, Codex, a local ACP command)
-// captured no model credential, and its node still takes console messages. Every other check still applies to it, and
-// a Pi Agent without its captured model credential still cannot be messaged.
-func TestTaskConsoleGuardLocalAccountsNeedNoCapturedModelCredential(t *testing.T) {
+// Every runtime uses its own CLI's login on this computer (Claude Code, Codex, Pi, a local ACP command): a task step
+// captures no model credential, and its node still takes console messages. Every other check still applies to it.
+func TestTaskConsoleGuardNeedsNoCapturedModelCredential(t *testing.T) {
 	acp := uuid.New()
 	agentruntime.SetLocalCommands([]agentruntime.Runtime{agentruntime.LocalCommandRuntime(acp, "Mine", agentruntime.LocalCommand{Command: "mine"})})
 	t.Cleanup(func() { agentruntime.SetLocalCommands(nil) })
 	ctx := context.Background()
-	for _, provider := range []string{agentruntime.ClaudeCodeProvider, agentruntime.CodexProvider, agentruntime.LocalCommandRuntimeID(acp)} {
+	for _, provider := range []string{agentruntime.ClaudeCodeProvider, agentruntime.CodexProvider, "openai", agentruntime.LocalCommandRuntimeID(acp)} {
 		t.Run(provider, func(t *testing.T) {
 			s := taskConsoleStore(t)
-			id, node, agent, turn := taskConsoleRecordWith(t, s, provider, map[string]string{})
+			id, node, agent, turn := taskConsoleRecordWith(t, s, provider)
 			target := store.TaskConsoleLineage{TaskID: id, NodeRunID: node, AgentID: agent, RuntimeID: turn.RuntimeID}
 			if reason := taskConsoleGuard(t, s, target, nil); reason != "" {
-				t.Fatalf("running node of a local-login Agent: reason %q, want available", reason)
+				t.Fatalf("running node: reason %q, want available", reason)
 			}
 			svc := tasks.New(s, nil, nil, tasks.Options{}, quietLogger())
 			t.Cleanup(func() { _ = svc.Stop(ctx) })
 			capability, err := svc.ConsoleMessageCapability(ctx, auth.Principal{Kind: auth.KindConsole}, id, node)
 			if err != nil || !capability.CanSend || capability.Reason != nil {
-				t.Fatal("console capability of a local-login Agent's running node", capability, err)
+				t.Fatal("console capability of a running node", capability, err)
 			}
 
 			other := target
@@ -297,14 +296,6 @@ func TestTaskConsoleGuardLocalAccountsNeedNoCapturedModelCredential(t *testing.T
 			}
 		})
 	}
-	t.Run("pi without its captured model credential", func(t *testing.T) {
-		s := taskConsoleStore(t)
-		id, node, agent, turn := taskConsoleRecordWith(t, s, "openai", map[string]string{})
-		target := store.TaskConsoleLineage{TaskID: id, NodeRunID: node, AgentID: agent, RuntimeID: turn.RuntimeID}
-		if reason := taskConsoleGuard(t, s, target, nil); reason != "chat_unavailable" {
-			t.Fatalf("Pi Agent without a model credential: reason %q, want chat_unavailable", reason)
-		}
-	})
 }
 
 func TestTaskConsoleServiceAtomicIdempotenceAndGuard(t *testing.T) {

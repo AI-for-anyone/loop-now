@@ -15,22 +15,16 @@ import (
 	"time"
 
 	"loop-now/internal/server/messageimage"
-	"loop-now/internal/server/preflight"
 )
 
 // Installed Pi 1.4, in-process synthetic provider, every socket/fetch denied.
 // This proves visual RPC/model/session plumbing, not real-provider image reasoning.
 func TestInstalledPiImagesReachModelAndPersist(t *testing.T) {
-	if _, err := exec.LookPath("pi"); err != nil {
-		t.Skip("pi is not installed on this machine")
-	}
+	r := installedPi(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
 	root := t.TempDir()
-	r, e := preflight.Resolve(ctx, preflight.Options{PiBin: "pi", PiVersion: "1.4.0", NodeBin: "node", WorkRoot: filepath.Join(root, "work"), HomeDirs: []string{"/nonexistent"}})
-	if e != nil {
-		t.Fatal(e)
-	}
+	var e error
 	preload := filepath.Join(root, "deny.mjs")
 	if e = os.WriteFile(preload, []byte(`import net from 'node:net';import tls from 'node:tls';import dgram from 'node:dgram';import {writeFileSync} from 'node:fs';let denied=0;const reject=()=>{denied++;throw Error('network denied by image fixture')};net.Socket.prototype.connect=reject;tls.connect=reject;dgram.createSocket=reject;globalThis.fetch=reject;process.on('exit',()=>writeFileSync(process.env.IMAGE_NETWORK_REPORT,JSON.stringify({denied})));`), 0600); e != nil {
 		t.Fatal(e)
@@ -43,9 +37,9 @@ func TestInstalledPiImagesReachModelAndPersist(t *testing.T) {
 	session := filepath.Join(root, "session.jsonl")
 	report := filepath.Join(root, "model.json")
 	network := filepath.Join(root, "network.json")
-	cmd := exec.Command(r.NodeBin, "--import", preload, filepath.Join(r.PiPackageDir, "dist/bundle/cli.js"), "--mode", "rpc", "--session", session, "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-themes", "--extension", provider, "--provider", "image-offline", "--model", "fixture")
+	cmd := exec.Command(r.Node, "--import", preload, r.CLI, "--mode", "rpc", "--session", session, "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-themes", "--extension", provider, "--provider", "image-offline", "--model", "fixture")
 	cmd.Dir = root
-	cmd.Env = []string{"HOME=" + root, "PATH=/usr/bin:/bin", "PI_CODING_AGENT_DIR=" + filepath.Join(root, "agent"), "PI_OFFLINE=1", "PI_TELEMETRY=0", "IMAGE_PI_ROOT=" + r.PiPackageDir, "IMAGE_MODEL_REPORT=" + report, "IMAGE_NETWORK_REPORT=" + network}
+	cmd.Env = []string{"HOME=" + root, "PATH=/usr/bin:/bin", "PI_CODING_AGENT_DIR=" + filepath.Join(root, "agent"), "PI_OFFLINE=1", "PI_TELEMETRY=0", "IMAGE_PI_ROOT=" + r.PackageDir(), "IMAGE_MODEL_REPORT=" + report, "IMAGE_NETWORK_REPORT=" + network}
 	p, e := Start(cmd)
 	if e != nil {
 		t.Fatal(e)

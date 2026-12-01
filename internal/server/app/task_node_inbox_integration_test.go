@@ -18,7 +18,6 @@ import (
 	"loop-now/internal/server/config"
 	"loop-now/internal/server/contracttest"
 	"loop-now/internal/server/inbox"
-	"loop-now/internal/server/preflight"
 	"loop-now/internal/server/sleepmodel"
 	"loop-now/internal/server/taskmodel"
 	"loop-now/internal/testutil/fakepibin"
@@ -33,17 +32,11 @@ import (
 // sessions' old namespaces. No provider, real Pi execution or shared listeners.
 func taskNodeInboxWorld(t *testing.T) *world {
 	t.Helper()
-	requirePi(t)
-	ctx := context.Background()
-	real, e := preflight.Resolve(ctx, preflight.Options{PiBin: "pi", PiVersion: "1.4.0", NodeBin: "node", WorkRoot: filepath.Join(t.TempDir(), "probe"), HomeDirs: []string{"/nonexistent-home"}})
-	if e != nil {
-		t.Fatal("offline catalog preflight unavailable", e)
-	}
-	w := &world{t: t, piAIDir: real.PiAIDir, cfg: config.Config{
+	w := &world{t: t, piBin: fakepibin.Path(t), cfg: config.Config{
 		DataDir:    t.TempDir(),
 		ListenAddr: "127.0.0.1:0", AllowedHosts: []string{"localhost", "127.0.0.1", "::1"}, ConsoleOrigins: []string{"http://localhost:5173"}, DefaultOrgName: "Default org", DefaultProjectName: "Default project",
-		WorkRoot: filepath.Join(t.TempDir(), "work"), PiBin: fakepibin.Path(t), PiVersion: "1.4.0", PiMaxProcesses: 2, PiIdleTimeout: time.Minute, PiStartTimeout: 10 * time.Second, PiStopGrace: 2 * time.Second, AbortTimeout: 3 * time.Second, GitCloneTimeout: 30 * time.Second, CLIInstallTimeout: time.Minute,
-		NodeBin: "node", PiAIDir: real.PiAIDir, ReconcileInterval: 100 * time.Millisecond, SSEKeepalive: time.Second, EventStreamMaxLen: 1000, ShutdownTimeout: 10 * time.Second,
+		WorkRoot: filepath.Join(t.TempDir(), "work"), PiMaxProcesses: 2, PiIdleTimeout: time.Minute, PiStartTimeout: 10 * time.Second, PiStopGrace: 2 * time.Second, AbortTimeout: 3 * time.Second, GitCloneTimeout: 30 * time.Second, CLIInstallTimeout: time.Minute,
+		NodeBin: "node", ReconcileInterval: 100 * time.Millisecond, SSEKeepalive: time.Second, EventStreamMaxLen: 1000, ShutdownTimeout: 10 * time.Second,
 		TaskMaxSteps: 100, TaskMaxEdges: 300, TaskMaxVisits: 1000, TaskMaxRequest: 1 << 20, TaskMaxArtifact: 20 << 20, TaskMaxSession: 100 << 20, TaskReconcileInterval: 50 * time.Millisecond, TaskEventPoll: 10 * time.Millisecond, TaskRecordTimeout: time.Second, SleepScanInterval: 50 * time.Millisecond, SleepScanBatch: 100,
 		MaxUploadFile: 1 << 20, MaxSkillArchive: 1 << 20, MaxSkillEntries: 50, MaxCredential: 4096, MaxMessage: 1 << 16, MaxInboxMessage: 1 << 16, InboxPreviewChars: 200, InboxPageMax: 100, TextEditExtensions: []string{".md"}, TextEditMax: 1 << 16, LoopctlDistDir: loopctlfake.Dir(t),
 	}}
@@ -81,8 +74,7 @@ func TestTaskNodeInboxAppActualCLIAndSSE(t *testing.T) {
 	w.cfg.ExecEnvPassthrough = []string{"FAKEPI_DUMP"}
 	s := w.start(nil)
 	defer s.stop()
-	dc := decode[apitypes.Context](t, s.must(200, "GET", "/context", nil))
-	s.must(201, "POST", "/projects/"+dc.Project.ID.String()+"/credential-accounts", map[string]any{"purpose": "model", "provider": "anthropic", "name": "synthetic offline", "credential": map[string]string{"type": "api_key", "key": "synthetic-key"}})
+	_ = decode[apitypes.Context](t, s.must(200, "GET", "/context", nil))
 	d, p := sleepTask(t, s, " !sleep=1h !tool=bash !text=WORKING_STREAM")
 	active := sleepWaitTurn(t, s, p.RuntimeID, uuid.Nil)
 	node := d.Nodes[0]
@@ -306,8 +298,7 @@ func TestTaskNodeInboxAppBlockedRecoveryAndSleep(t *testing.T) {
 			s.stop()
 		}
 	}()
-	dc := decode[apitypes.Context](t, s.must(200, "GET", "/context", nil))
-	s.must(201, "POST", "/projects/"+dc.Project.ID.String()+"/credential-accounts", map[string]any{"purpose": "model", "provider": "anthropic", "name": "synthetic offline", "credential": map[string]string{"type": "api_key", "key": "synthetic-key"}})
+	_ = decode[apitypes.Context](t, s.must(200, "GET", "/context", nil))
 	d, p := sleepTask(t, s, " !sleep=300ms !error=original_fixture_failure")
 	blocked := taskWait(t, s, d.Task.ID, func(v taskmodel.Detail) bool { return v.Task.Status == "blocked" })
 	n := blocked.Nodes[0]

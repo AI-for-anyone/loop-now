@@ -9,12 +9,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"loop-now/internal/server/apitypes"
 	"loop-now/internal/server/apperr"
 	"loop-now/internal/server/auth"
 	"loop-now/internal/server/taskmodel"
 	"loop-now/internal/server/workflow"
+
+	"github.com/google/uuid"
 )
 
 func taskWait(t *testing.T, s *server, id uuid.UUID, fn func(taskmodel.Detail) bool) taskmodel.Detail {

@@ -18,9 +18,12 @@ import (
 	"loop-now/internal/server/apperr"
 	"loop-now/internal/server/cliimport/source"
 	"loop-now/internal/server/clitemplate"
-	"loop-now/internal/server/modelcredential"
 	"loop-now/internal/server/store"
 )
+
+// defaultMaxCredential is the size limit of one imported credential when none is configured (the same as a project
+// account's).
+const defaultMaxCredential = 64 << 10
 
 type Reader interface {
 	Discover(context.Context) ([]source.Candidate, error)
@@ -86,7 +89,7 @@ func NewService(st *store.Store, catalog *clitemplate.Catalog, o Options) (*Serv
 		o.ScanTTL = 10 * time.Minute
 	}
 	if o.MaxCredential <= 0 {
-		o.MaxCredential = modelcredential.MaxBytes
+		o.MaxCredential = defaultMaxCredential
 	}
 	if o.OperationTimeout <= 0 {
 		o.OperationTimeout = 2 * time.Minute

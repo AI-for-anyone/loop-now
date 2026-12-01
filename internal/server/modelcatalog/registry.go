@@ -11,9 +11,9 @@ import (
 // set to it (see Registry.SetLocalProviders).
 const KeepUnlisted = 24 * time.Hour
 
-// Registry atomically publishes complete catalog snapshots; saving the config never exposes a half-merged catalog.
-// Published catalog = Pi catalog (built-in plus models.json, given by Replace) + the providers of local CLIs (Claude
-// Code's fixed, Codex's as the local Codex lists them, given by SetLocalProviders).
+// Registry atomically publishes complete catalog snapshots. Published catalog = the providers the runtimes bring (Claude
+// Code's fixed, Pi's, Codex's, Grok's and Antigravity's as their CLIs on this computer list them, given by
+// SetLocalProviders) + the fixed providers it was made with (tests).
 type Registry struct {
 	current atomic.Pointer[Catalog]
 	mu      sync.Mutex
@@ -26,7 +26,11 @@ type Registry struct {
 	inUse    func(provider, modelID string) bool
 }
 
+// NewRegistry makes a registry with the runtimes' providers and the fixed providers of initial (nil: none).
 func NewRegistry(initial *Catalog) *Registry {
+	if initial == nil {
+		initial = New(nil)
+	}
 	r := &Registry{base: initial, local: map[string][]Provider{}, unlisted: map[string]map[string]time.Time{}, now: time.Now}
 	r.current.Store(withLocal(initial, nil))
 	return r
@@ -52,15 +56,22 @@ func (r *Registry) KeepModelsInUse(inUse func(provider, modelID string) bool) {
 // answering without its online list, Google not offering a model to Antigravity for a minute), so a model it listed
 // before and leaves out now is kept, in its place and as it was listed, until the CLI lists it again, or until it was
 // left out for KeepUnlisted and no Agent is set to it. Runs of an Agent set to a kept model go ahead with its saved id
-// and level, and the CLI decides.
+// and level, and the CLI decides. A provider the CLI listed before and leaves out whole (Pi, logged out of one of its
+// providers) keeps its models the same way, after the listed ones.
 func (r *Registry) SetLocalProviders(runtime string, providers []Provider) ListChange {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	providers = slices.Clone(providers)
+	for _, b := range r.local[runtime] {
+		if !slices.ContainsFunc(providers, func(p Provider) bool { return p.ID == b.ID }) {
+			providers = append(providers, Provider{ID: b.ID, Name: b.Name})
+		}
+	}
 	var change ListChange
 	for i := range providers {
 		providers[i] = r.keepUnlisted(r.local[runtime], providers[i], &change)
 	}
+	providers = slices.DeleteFunc(providers, func(p Provider) bool { return len(p.Models) == 0 && !slices.Contains(localIDs(runtime), p.ID) })
 	slices.Sort(change.Gone)
 	slices.Sort(change.Back)
 	slices.Sort(change.Forgotten)
@@ -127,14 +138,6 @@ func (r *Registry) RuntimesChanged() {
 	r.current.Store(withLocal(r.base, r.local))
 }
 
-// Replace replaces the Pi catalog part; the providers of local CLIs are kept.
-func (r *Registry) Replace(c *Catalog) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.base = c
-	r.current.Store(withLocal(c, r.local))
-}
-
 func (r *Registry) Provider(id string) (*Provider, bool) {
 	return r.Snapshot().Provider(id)
 }
@@ -146,7 +149,4 @@ func (r *Registry) ResolveThinking(provider, model string, selected *string) (st
 }
 func (r *Registry) SupportsImages(provider, model string) bool {
 	return r.Snapshot().SupportsImages(provider, model)
-}
-func (r *Registry) ModelsJSONFor(provider string) ([]byte, string) {
-	return r.Snapshot().ModelsJSONFor(provider)
 }

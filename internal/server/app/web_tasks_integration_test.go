@@ -63,16 +63,14 @@ func TestWebTasksIntegration(t *testing.T) {
 	})
 
 	w = newWorld(t)
-	helper := &taskAuthOffline{}
-	helper.account.Store("web-tasks-offline-unused")
-	s := w.startOfflineAuth(helper)
+	w.cfg.PiMaxProcesses = 4
+	s := w.start(nil)
 	addr = s.a.Addr()
 	t.Cleanup(s.stop)
 	ctx := context.Background()
 	path, agent := s.createAgent("Web task isolation Manager")
 	dc := decode[apitypes.Context](t, s.must(200, "GET", "/context", nil))
 	s.must(200, "PUT", "/projects/"+dc.Project.ID.String()+"/manager", map[string]any{"agentId": agent.ID})
-	s.must(200, "PUT", path+"/model-credential", map[string]any{"provider": "anthropic", "key": "synthetic-web-tasks-only"})
 	s.must(202, "POST", path+"/messages", map[string]any{"text": "offline fakepi normal baseline"})
 	s.waitIdle(path)
 	normal, e := s.a.Store.GetAgentSession(ctx, agent.ID)
@@ -155,9 +153,5 @@ func TestWebTasksIntegration(t *testing.T) {
 	audit["taskDirectoriesRemoved"] = true
 	audit["taskArchivesRetained"] = true
 	audit["normalSessionUnchanged"] = true
-	audit["offlineRefreshes"] = helper.refreshes.Load()
 	audit["passed"] = !t.Failed()
-	if helper.refreshes.Load() != 0 {
-		t.Fatal("unexpected auth refresh")
-	}
 }

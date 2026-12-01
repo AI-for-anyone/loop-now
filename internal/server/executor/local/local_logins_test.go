@@ -138,14 +138,14 @@ func TestLoginsEnvShimsAndPrompt(t *testing.T) {
 	dirs := h.e.dirs(id)
 	for k, v := range map[string]string{
 		"HOME": realHome, "SSH_AUTH_SOCK": "/tmp/ssh-agent.sock", "XDG_CONFIG_HOME": filepath.Join(realHome, ".xdg-config"),
-		"TMPDIR": dirs.tmp, "PI_CODING_AGENT_DIR": dirs.pi, "GH_TOKEN": "synthetic-gh", "GIT_TERMINAL_PROMPT": "0",
+		"TMPDIR": dirs.tmp, "PI_CODING_AGENT_DIR": filepath.Join(realHome, ".pi", "agent"), "GH_TOKEN": "synthetic-gh", "GIT_TERMINAL_PROMPT": "0",
 	} {
 		if d.Env[k] != v {
 			t.Errorf("%s = %q, want %q", k, d.Env[k], v)
 		}
 	}
 	shims := filepath.Join(dirs.root, cliShimDir)
-	if path := d.Env["PATH"]; path != strings.Join([]string{shims, base, userBin}, string(os.PathListSeparator)) {
+	if path := d.Env["PATH"]; path != strings.Join([]string{shims, base, userBin, filepath.Dir(h.e.o.PiBin)}, string(os.PathListSeparator)) {
 		t.Fatalf("PATH should be the shim directory, the run PATH, the user's PATH (no template directories directly any more): %s", path)
 	}
 	// gh with a configured account resolves to the shim; the shim runs the original gh with the Agent's separate HOME
@@ -186,7 +186,7 @@ func TestLoginsEnvShimsAndPrompt(t *testing.T) {
 	if d.Env["HOME"] != dirs.home || d.Env["SSH_AUTH_SOCK"] != "" || d.Env["XDG_CONFIG_HOME"] != "" || strings.Contains(d.SystemPrompt, "Local logins") {
 		t.Fatalf("should be restored once turned off: HOME=%s SSH=%s XDG=%s", d.Env["HOME"], d.Env["SSH_AUTH_SOCK"], d.Env["XDG_CONFIG_HOME"])
 	}
-	if path := d.Env["PATH"]; path != strings.Join([]string{ghDir, base, userBin}, string(os.PathListSeparator)) {
+	if path := d.Env["PATH"]; path != strings.Join([]string{ghDir, base, userBin, filepath.Dir(h.e.o.PiBin)}, string(os.PathListSeparator)) {
 		t.Fatalf("PATH should go back to the template directories once turned off: %s", path)
 	}
 	if _, err := os.Stat(shims); !os.IsNotExist(err) {
@@ -220,7 +220,7 @@ func TestLoginsDoNotShimUnconfiguredCLI(t *testing.T) {
 		t.Fatal(res)
 	}
 	d := readDump(t, dumpPath)
-	if path := d.Env["PATH"]; path != base+string(os.PathListSeparator)+userBin {
+	if path := d.Env["PATH"]; path != strings.Join([]string{base, userBin, filepath.Dir(h.e.o.PiBin)}, string(os.PathListSeparator)) {
 		t.Fatalf("without managed CLIs PATH should be only the run PATH and the user's PATH, with no shim or template directories: %s", path)
 	}
 	if gh := lookPath(d.Env["PATH"], "gh"); gh != filepath.Join(userBin, "gh") || d.Env["HOME"] != realHome {
@@ -312,7 +312,7 @@ func TestLoginsBuildEnv(t *testing.T) {
 	if off["HOME"] != d.home || off["SSH_AUTH_SOCK"] != "" || off["XDG_CACHE_HOME"] != "" {
 		t.Fatalf("switch off: %v", off)
 	}
-	if on["HOME"] != real || on["SSH_AUTH_SOCK"] != "/tmp/agent.sock" || on["XDG_CACHE_HOME"] != env["XDG_CACHE_HOME"] || on["TMPDIR"] != d.tmp || on["PI_CODING_AGENT_DIR"] != d.pi {
+	if on["HOME"] != real || on["SSH_AUTH_SOCK"] != "/tmp/agent.sock" || on["XDG_CACHE_HOME"] != env["XDG_CACHE_HOME"] || on["TMPDIR"] != d.tmp || on["PI_CODING_AGENT_DIR"] != "" {
 		t.Fatalf("switch on: %v", on)
 	}
 	changed := []string{"HOME", "SSH_AUTH_SOCK", "XDG_CACHE_HOME"}

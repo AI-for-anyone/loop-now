@@ -24,7 +24,6 @@ func TestProjectCLIAccountSavedState(t *testing.T) {
 	ctx := context.Background()
 	dc := decode[apitypes.Context](t, s.must(200, "GET", "/context", nil))
 	base := "/projects/" + dc.Project.ID.String() + "/credential-accounts"
-	s.must(201, "POST", base, map[string]any{"purpose": "model", "provider": "anthropic", "name": "synthetic model", "credential": map[string]any{"type": "api_key", "key": "synthetic-model"}})
 
 	checkRead := func(t *testing.T, account cm.Account, want string) {
 		t.Helper()

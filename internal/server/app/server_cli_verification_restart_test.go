@@ -31,6 +31,8 @@ import (
 type verificationAppCrashConfig struct {
 	Config                config.Config
 	APIReady, NativeReady string
+	// PiBin is the fakepi the parent built (the child has no Go toolchain on its PATH).
+	PiBin string
 }
 
 func TestCLIVerificationAppCrashChild(t *testing.T) {
@@ -54,7 +56,7 @@ func TestCLIVerificationAppCrashChild(t *testing.T) {
 	if e != nil {
 		os.Exit(42)
 	}
-	a, e := app.Build(context.Background(), &input.Config, config.NewLogger(io.Discard, "json", 0), app.Options{Listener: ln, HomeDirs: []string{"/nonexistent-home"}, CLIVerificationCommand: factory})
+	a, e := app.Build(context.Background(), &input.Config, config.NewLogger(io.Discard, "json", 0), app.Options{PiBin: input.PiBin, Listener: ln, HomeDirs: []string{"/nonexistent-home"}, CLIVerificationCommand: factory})
 	if e != nil {
 		os.Exit(43)
 	}
@@ -101,7 +103,7 @@ func TestCLIVerificationActualAppSIGKILLRecovery(t *testing.T) {
 		t.Fatal(e)
 	}
 	control := t.TempDir()
-	input := verificationAppCrashConfig{Config: w.cfg, APIReady: filepath.Join(control, "api.json"), NativeReady: filepath.Join(control, "native.json")}
+	input := verificationAppCrashConfig{Config: w.cfg, APIReady: filepath.Join(control, "api.json"), NativeReady: filepath.Join(control, "native.json"), PiBin: w.piBin}
 	read, write, e := os.Pipe()
 	if e != nil {
 		t.Fatal(e)
@@ -189,7 +191,7 @@ func TestCLIVerificationActualAppSIGKILLRecovery(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	a, e := app.Build(ctx, &w.cfg, config.NewLogger(io.Discard, "json", 0), app.Options{Listener: ln, HomeDirs: []string{"/nonexistent-home"}, CLIVerificationCommand: func(context.Context, verifyservice.CommandSpec) (*exec.Cmd, error) {
+	a, e := app.Build(ctx, &w.cfg, config.NewLogger(io.Discard, "json", 0), app.Options{PiBin: w.piBin, Listener: ln, HomeDirs: []string{"/nonexistent-home"}, CLIVerificationCommand: func(context.Context, verifyservice.CommandSpec) (*exec.Cmd, error) {
 		commands.Add(1)
 		return nil, io.EOF
 	}})

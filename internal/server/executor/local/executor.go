@@ -23,7 +23,6 @@ import (
 	"loop-now/internal/server/clitemplate"
 	"loop-now/internal/server/executor"
 	"loop-now/internal/server/executor/local/runturn"
-	"loop-now/internal/server/modelauth"
 	"loop-now/internal/server/modelcatalog"
 	"loop-now/internal/server/pluginhost"
 	"loop-now/internal/server/store"
@@ -53,29 +52,23 @@ type Options struct {
 	LarkFactory               func(context.Context, LarkRuntimeRequest) (LarkRuntime, error)
 	GoogleResolver            cliauth.GrantResolver
 	GoogleRuntimeEntry        string
-	AuthResolver              modelauth.RuntimeResolver
-	AuthExtension             string
 	CodexServiceTierExtension string
-	LegacyAuthExtension       string
-	PiPackageRoot             string
-	PiAIDir                   string // pi-ai directory resolved by the preflight check (inside pi-coding-agent or next to it)
-	AuthIPCTimeout            time.Duration
 	WorkRoot                  string
-	PiBin                     string
-	NodeBin                   string // used to run PiBin when it is a .js file (packaged layout); empty means find node on PATH
-	GitBin                    string
-	ExecBasePath              string
-	Passthrough               []string
-	Getenv                    func(string) string
-	Username                  string
-	MaxProcesses              int
-	IdleTimeout               time.Duration
-	StartTimeout              time.Duration
-	StopGrace                 time.Duration
-	AbortTimeout              time.Duration
-	CloneTimeout              time.Duration
-	InstanceID                uuid.UUID
-	Hostname                  string
+	// PiBin is the pi executable (tests); empty means look it up on the PATH of the user's login shell (UserPath).
+	PiBin        string
+	GitBin       string
+	ExecBasePath string
+	Passthrough  []string
+	Getenv       func(string) string
+	Username     string
+	MaxProcesses int
+	IdleTimeout  time.Duration
+	StartTimeout time.Duration
+	StopGrace    time.Duration
+	AbortTimeout time.Duration
+	CloneTimeout time.Duration
+	InstanceID   uuid.UUID
+	Hostname     string
 	// StderrTailBytes is how much of the end of Pi's stderr goes into error messages and run records; 0 means 1000.
 	StderrTailBytes int
 	// SessionCheckInterval is how often, while a turn runs, the executor asks whether the runtime has saved the session
@@ -129,8 +122,9 @@ type TokenIssuer interface {
 
 // Executor is the local executor.
 type Executor struct {
-	sessionCache sync.Map // session file path -> sessionMeta (for the /resume list)
-	acpLogins    sync.Map // ACP runtime id -> its last login conclusion (acpcli.LoggedIn, LoggedOut or Unknown)
+	sessionCache sync.Map     // session file path -> sessionMeta (for the /resume list)
+	acpLogins    sync.Map     // ACP runtime id -> its last login conclusion (acpcli.LoggedIn, LoggedOut or Unknown)
+	piLogin      atomic.Value // Pi's last login conclusion (acpcli.LoggedIn or LoggedOut), a string
 	o            Options
 	src          Source
 	tmpl         *clitemplate.Catalog
@@ -156,48 +150,46 @@ type Executor struct {
 }
 
 type proc struct {
-	recoveryIdentity    *RuntimeProcessIdentity // immutable kernel identity captured at launch
-	larkRuntime         *larkResource
-	larkBinding         *clicredential.LarkBinding
-	googleBridge        *cliauth.Broker
-	authBridge          *modelauth.RuntimeBridge
-	log                 *slog.Logger
-	agentID             uuid.UUID
-	rt                  runtimeProcess // runtime process; the driver knows its concrete type, everything else uses only this
-	drv                 driver
-	runtimeIdentity     string      // runtime name plus its own fingerprint; a change means restart
-	sessionStale        atomic.Bool // runtime switched: do not record its session file back any more
-	sessionUntracked    atomic.Bool // runtime's session record not found: not a save failure; next start opens a new session
-	version             int64
-	promptIdentity      string
-	localIdentity       string // fingerprint of local mode (directory and PATH switches); a change means restart with the new config
-	credentialIdentity  string
-	modelConfigIdentity string
-	provider            string // provider and model at startup, used for compaction usage
-	model               string
-	startedAt           time.Time
-	sessionFile         string // session file path reported by Pi
-	sessMu              sync.Mutex
-	recorded            string // session file path already written to the database (guarded by sessMu)
-	busy                bool
-	lastUsed            time.Time
-	idleTimer           *time.Timer
-	dirs                agentDirs
-	cwd                 string // where the CLI works (workDir)
-	mode                string // the permission mode the runtime runs in (permissionMode)
-	ownConfig           bool   // the runtime loads the person's own CLI configuration (localConfig)
-	chrome              bool   // the Agent may use the person's Chrome (chromeAccess)
-	stopOnce            sync.Once
-	exitOnce            sync.Once
-	stopping            atomic.Bool               // stopped on purpose by the platform; the exit is not unexpected
-	curRun              atomic.Pointer[uuid.UUID] // the run currently replying on this process
-	exitRun             atomic.Pointer[uuid.UUID] // the run during which the process exited (set before curRun is cleared)
-	tokenID             uuid.UUID                 // Agent token issued for this process; zero value when none was issued
-	revokeOnce          sync.Once
-	revokeErr           error
-	stopDone            chan struct{}
-	stopErr             error
-	bg                  procBackground // the background tasks its CLI started
+	recoveryIdentity   *RuntimeProcessIdentity // immutable kernel identity captured at launch
+	larkRuntime        *larkResource
+	larkBinding        *clicredential.LarkBinding
+	googleBridge       *cliauth.Broker
+	log                *slog.Logger
+	agentID            uuid.UUID
+	rt                 runtimeProcess // runtime process; the driver knows its concrete type, everything else uses only this
+	drv                driver
+	runtimeIdentity    string      // runtime name plus its own fingerprint; a change means restart
+	sessionStale       atomic.Bool // runtime switched: do not record its session file back any more
+	sessionUntracked   atomic.Bool // runtime's session record not found: not a save failure; next start opens a new session
+	version            int64
+	promptIdentity     string
+	localIdentity      string // fingerprint of local mode (directory and PATH switches); a change means restart with the new config
+	credentialIdentity string
+	provider           string // provider and model at startup, used for compaction usage
+	model              string
+	startedAt          time.Time
+	sessionFile        string // session file path reported by Pi
+	sessMu             sync.Mutex
+	recorded           string // session file path already written to the database (guarded by sessMu)
+	busy               bool
+	lastUsed           time.Time
+	idleTimer          *time.Timer
+	dirs               agentDirs
+	cwd                string // where the CLI works (workDir)
+	mode               string // the permission mode the runtime runs in (permissionMode)
+	ownConfig          bool   // the runtime loads the person's own CLI configuration (localConfig)
+	chrome             bool   // the Agent may use the person's Chrome (chromeAccess)
+	stopOnce           sync.Once
+	exitOnce           sync.Once
+	stopping           atomic.Bool               // stopped on purpose by the platform; the exit is not unexpected
+	curRun             atomic.Pointer[uuid.UUID] // the run currently replying on this process
+	exitRun            atomic.Pointer[uuid.UUID] // the run during which the process exited (set before curRun is cleared)
+	tokenID            uuid.UUID                 // Agent token issued for this process; zero value when none was issued
+	revokeOnce         sync.Once
+	revokeErr          error
+	stopDone           chan struct{}
+	stopErr            error
+	bg                 procBackground // the background tasks its CLI started
 	// commandsRead is closed once the reading and saving of its command list has ended (nil when its runtime has
 	// none): stopping waits for it, so nothing writes in the Agent's folder for a process that has stopped.
 	commandsRead chan struct{}
@@ -325,9 +317,6 @@ func (e *Executor) Execute(ctx context.Context, req executor.Request, sink execu
 	snap, err := e.src.ExecutionSnapshot(runCtx, req.AgentID)
 	if errors.Is(err, agentconfig.ErrCredentialUnavailable) {
 		return failed(executor.ErrCredentialUnavailable, "Some of this Agent's credentials are unavailable or need to be entered again. Enter them again and try again.", 0), nil
-	}
-	if unavailable := (*agentconfig.ModelUnavailableError)(nil); errors.As(err, &unavailable) {
-		return failed(executor.ErrCredentialUnavailable, unavailable.Error(), 0), nil
 	}
 	if notListed := (*modelcatalog.NotListedError)(nil); errors.As(err, &notListed) {
 		return failed(executor.ErrModelNotListed, notListed.Error(), 0), nil
@@ -559,10 +548,6 @@ func (e *Executor) acquire(ctx context.Context, r *run, snap agentconfig.Snapsho
 					e.turnFinished(p)
 					return nil, fail(executor.ErrCredentialUnavailable, "Could not rebuild the CLI credential cache.")
 				}
-				if err := p.drv.refresh(snap, p.dirs); err != nil {
-					e.turnFinished(p)
-					return nil, err
-				}
 				e.event(snap.AgentID, &r.id, store.EventPiReused, map[string]any{"pid": p.rt.Pid(), "startedAt": p.startedAt, "runtime": p.drv.runtime()})
 				e.obs.ProcessChanged(snap.AgentID)
 				return p, nil
@@ -642,7 +627,7 @@ func (e *Executor) acquire(ctx context.Context, r *run, snap agentconfig.Snapsho
 // changed since it started, the folder it works in included (a task instance moving to a parallel branch's worktree).
 func (e *Executor) reusable(p *proc, snap agentconfig.Snapshot) bool {
 	return p.cwd == workDir(snap, p.dirs) && p.runtimeIdentity == runtimeIdentity(e.driverFor(snap), snap) && p.version == snap.ConfigVersion && p.credentialIdentity == snap.CredentialIdentity &&
-		p.modelConfigIdentity == snap.ModelConfigIdentity && p.promptIdentity == promptIdentity(snap) && p.localIdentity == snap.Local.Identity() &&
+		p.promptIdentity == promptIdentity(snap) && p.localIdentity == snap.Local.Identity() &&
 		sameLarkBinding(p.larkBinding, snap.LarkBinding) && alive(p)
 }
 
@@ -773,8 +758,8 @@ func (e *Executor) launch(ctx context.Context, snap agentconfig.Snapshot, sink e
 		return nil, err
 	}
 	client := st.rt
-	p := &proc{larkRuntime: lark, googleBridge: googleBridge, authBridge: st.authBridge, log: e.snapshotLog(snap), agentID: snap.AgentID, rt: client, drv: drv, runtimeIdentity: runtimeIdentity(drv, snap),
-		version: snap.ConfigVersion, promptIdentity: promptIdentity(snap), localIdentity: snap.Local.Identity(), credentialIdentity: snap.CredentialIdentity, modelConfigIdentity: snap.ModelConfigIdentity, provider: snap.Provider, model: snap.ModelID,
+	p := &proc{larkRuntime: lark, googleBridge: googleBridge, log: e.snapshotLog(snap), agentID: snap.AgentID, rt: client, drv: drv, runtimeIdentity: runtimeIdentity(drv, snap),
+		version: snap.ConfigVersion, promptIdentity: promptIdentity(snap), localIdentity: snap.Local.Identity(), credentialIdentity: snap.CredentialIdentity, provider: snap.Provider, model: snap.ModelID,
 		startedAt: begin, dirs: d, cwd: workDir(snap, d), mode: permissionMode(snap), ownConfig: localConfig(snap), chrome: chromeAccess(snap), lastUsed: time.Now(), recorded: snap.Session.SessionFile, tokenID: tokenID, stopDone: make(chan struct{}),
 		task: snap.TaskID != uuid.Nil, thinking: snap.ThinkingLevel}
 	if identity, identityErr := readRecoveryProcess(client.Pid()); identityErr == nil && validRecoveryProcess(&identity) {
@@ -1037,9 +1022,6 @@ func (e *Executor) stop(p *proc, why stopCause) {
 					p.stopErr = ErrRuntimeStopUnconfirmed
 				}
 			}()
-		}
-		if p.authBridge != nil {
-			defer p.authBridge.Close()
 		}
 		begin := time.Now() // the stop event is recorded at the time stopping began, not after the process ended
 		// The background tasks end with the process: record why first, so it is their end even if the runtime reports

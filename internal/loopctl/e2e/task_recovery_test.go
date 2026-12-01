@@ -5,9 +5,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"loop-now/internal/loopctl/conn"
 	"loop-now/internal/server/taskmodel"
+
+	"github.com/google/uuid"
 )
 
 func injectedTaskClient(t *testing.T, w *world, taskID, runtimeID string) *loopctl {

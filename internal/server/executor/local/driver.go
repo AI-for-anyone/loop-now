@@ -11,7 +11,6 @@ import (
 	"loop-now/internal/server/executor"
 	"loop-now/internal/server/executor/local/runturn"
 	"loop-now/internal/server/messageimage"
-	"loop-now/internal/server/modelauth"
 )
 
 // runtimeProcess is one runtime process managed by the executor. The process table, idle timeout, stop, interrupt, pid
@@ -64,11 +63,6 @@ type driver interface {
 	// clearAssets removes what syncAssets wrote. The executor calls it for every runtime that is not running the Agent,
 	// so a switch of runtime leaves nothing of the old one behind.
 	clearAssets(d agentDirs) error
-	// modelCredentials writes what this runtime needs to reach its model; loginHome is the real HOME when the Agent
-	// runs with local logins, otherwise empty. Expected failures are *failure.
-	modelCredentials(snap agentconfig.Snapshot, d agentDirs, loginHome string) error
-	// refresh rewrites the runtime's own cache files before a live process is reused; expected failures are *failure.
-	refresh(snap agentconfig.Snapshot, d agentDirs) error
 	// start starts the process. spec holds the common environment, directories and session to continue that the
 	// executor prepared; on failure start releases what it created itself; expected failures are *failure.
 	start(ctx context.Context, spec startSpec) (started, error)
@@ -169,8 +163,7 @@ type startSpec struct {
 
 // started is the process a driver started, plus the resources that come with it.
 type started struct {
-	rt         runtimeProcess
-	authBridge *modelauth.RuntimeBridge
+	rt runtimeProcess
 }
 
 // drivers builds each runtime's driver, by runtime id. A test checks that every runtime in the registry has one.

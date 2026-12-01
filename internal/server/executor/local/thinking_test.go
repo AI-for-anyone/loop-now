@@ -8,9 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"loop-now/internal/server/agentconfig"
 	"loop-now/internal/server/executor"
+
+	"github.com/google/uuid"
 )
 
 func TestThinkingLevelLaunchReuseAndDefaultReset(t *testing.T) {
@@ -43,7 +44,7 @@ func TestThinkingLevelLaunchReuseAndDefaultReset(t *testing.T) {
 		t.Fatal("default reset retained old explicit level", state, e)
 	}
 	// The CLI launch also carries the effective level explicitly on resume.
-	args := piArgs(h.e.dirs(id), agentconfig.Snapshot{ThinkingLevel: &medium}, nil, "existing-session")
+	args := piArgs(h.e.dirs(id), agentconfig.Snapshot{ThinkingLevel: &medium}, nil, "existing-session", false)
 	if argValue(args, "--thinking") != "medium" || argValue(args, "--session") != "existing-session" {
 		t.Fatal("resume omitted explicit default", args)
 	}

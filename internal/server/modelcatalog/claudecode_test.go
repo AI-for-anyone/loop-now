@@ -8,16 +8,16 @@ import (
 )
 
 // The published catalog always has the local CLI claude-code: its models are Claude Code aliases, its thinking levels
-// are the effort values (no off), medium when none is chosen, and images are supported; its id is reserved: a custom
-// provider with the same id in models.json is not published.
+// are the effort values (no off), medium when none is chosen, and images are supported; its id is reserved: a provider
+// with the same id from elsewhere is not published.
 func TestClaudeCodeProviderIsPublished(t *testing.T) {
-	base := modelcatalog.New("1.4.0", nil, []modelcatalog.Provider{
+	base := modelcatalog.New([]modelcatalog.Provider{
 		{ID: "anthropic", Models: []modelcatalog.Model{{ID: "claude-x", Name: "X"}}},
-		{ID: agentruntime.ClaudeCodeProvider, Source: "config", Models: []modelcatalog.Model{{ID: "custom", Name: "Custom"}}},
+		{ID: agentruntime.ClaudeCodeProvider, Models: []modelcatalog.Model{{ID: "custom", Name: "Custom"}}},
 	})
 	reg := modelcatalog.NewRegistry(base)
 	p, ok := reg.Provider(agentruntime.ClaudeCodeProvider)
-	if !ok || p.Source != modelcatalog.SourceLocalCLI || p.Name != "Claude Code" || len(p.AuthMethods) != 0 {
+	if !ok || p.Name != "Claude Code" {
 		t.Fatalf("claude-code provider: %+v %v", p, ok)
 	}
 	for _, id := range []string{"fable", "opus", "sonnet", "haiku"} {

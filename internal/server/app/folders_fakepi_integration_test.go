@@ -61,7 +61,6 @@ func TestFolderContextInjectionActualAppFakePi(t *testing.T) {
 	s := w.start(nil)
 	defer s.stop()
 	project := decode[apitypes.Context](t, s.must(200, "GET", "/context", nil)).Project.ID
-	s.must(201, "POST", "/projects/"+project.String()+"/credential-accounts", map[string]any{"purpose": "model", "provider": "anthropic", "name": "synthetic", "credential": map[string]string{"type": "api_key", "key": "synthetic-key"}})
 	path, agent := s.createAgent("Ctx")
 	s.must(200, "PUT", "/projects/"+project.String()+"/context-folder/content?path=AGENTS.md", []byte("Project conventions v1"))
 	s.must(200, "PUT", path+"/folder/content?path=AGENTS.md", []byte("My own notes"))
@@ -115,7 +114,6 @@ func TestFolderContextInjectionActualAppFakePi(t *testing.T) {
 
 	// Platform Agent: the global context folder; it cannot see the project's.
 	ppath, _ := s.createPlatformAgent("PlatformCtx")
-	s.must(200, "PUT", ppath+"/model-credential", map[string]any{"provider": "anthropic", "key": "sk-test"})
 	s.must(200, "PUT", "/context-folder/content?path=AGENTS.md", []byte("Global conventions"))
 	s.must(202, "POST", ppath+"/messages", map[string]any{"text": "!text=ok"})
 	s.waitIdle(ppath)
@@ -138,7 +136,6 @@ func TestTaskCopiesAgentFolderActualAppFakePi(t *testing.T) {
 	defer s.stop()
 	ctx := context.Background()
 	project := decode[apitypes.Context](t, s.must(200, "GET", "/context", nil)).Project.ID
-	s.must(201, "POST", "/projects/"+project.String()+"/credential-accounts", map[string]any{"purpose": "model", "provider": "anthropic", "name": "synthetic", "credential": map[string]string{"type": "api_key", "key": "synthetic-key"}})
 	_, manager := s.createAgent("Manager")
 	wpath, worker := s.createAgent("Worker")
 	s.must(200, "PUT", "/projects/"+project.String()+"/manager", map[string]any{"agentId": manager.ID})

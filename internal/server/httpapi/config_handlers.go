@@ -16,10 +16,7 @@ import (
 	"loop-now/internal/server/apperr"
 	"loop-now/internal/server/auth"
 	"loop-now/internal/server/db"
-	"loop-now/internal/server/modelauth"
 	"loop-now/internal/server/modelcatalog"
-	"loop-now/internal/server/modelcredential"
-	"loop-now/internal/server/store"
 )
 
 // ---- Context, health, catalog ----
@@ -58,15 +55,13 @@ func (s *Server) getHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, status, h)
 }
 
-// listModelProviders lists the model catalog; with agentId, projectId or scope, each provider says whether runs can use
-// it without entering an account, key or login first.
+// listModelProviders lists the model catalog: the providers and models of each runtime, as its CLI lists them.
 func (s *Server) listModelProviders(w http.ResponseWriter, r *http.Request) {
 	if s.ModelListRead != nil {
 		s.ModelListRead("")
 	}
-	query := r.URL.Query()
 	includeModels := false
-	switch query.Get("include") {
+	switch r.URL.Query().Get("include") {
 	case "":
 	case "models":
 		includeModels = true
@@ -74,93 +69,20 @@ func (s *Server) listModelProviders(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, apperr.Invalid("include", "Must be models."))
 		return
 	}
-	given := 0
-	for _, name := range []string{"agentId", "projectId", "scope"} {
-		if query.Get(name) != "" {
-			given++
-		}
-	}
-	if given > 1 {
-		s.fail(w, r, apperr.Invalid("agentId", "Give at most one of agentId, projectId and scope."))
-		return
-	}
-	// access is what the named Agent, project or new platform Agent has for running providers; nil when the query
-	// names none, and usable is then null.
-	var access *store.ModelAccess
-	if raw := query.Get("agentId"); raw != "" {
-		id, err := uuid.Parse(raw)
-		if err != nil || id == uuid.Nil {
-			s.fail(w, r, apperr.Invalid("agentId", "Must be a valid non-zero UUID."))
-			return
-		}
-		if _, err := s.Store.GetAgent(r.Context(), id); err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		a, err := s.Store.AgentModelAccess(r.Context(), id)
-		if err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		access = &a
-	}
-	if raw := query.Get("projectId"); raw != "" {
-		id, err := uuid.Parse(raw)
-		if err != nil || id == uuid.Nil {
-			s.fail(w, r, apperr.Invalid("projectId", "Must be a valid non-zero UUID."))
-			return
-		}
-		a, err := s.Store.ProjectModelAccess(r.Context(), id)
-		if err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		access = &a
-	}
-	if raw := query.Get("scope"); raw != "" {
-		if raw != "platform" {
-			s.fail(w, r, apperr.Invalid("scope", "Must be platform."))
-			return
-		}
-		access = &store.ModelAccess{} // a new platform Agent has no keys or logins of its own yet
-	}
 	models := s.Models.Snapshot()
-	out := apitypes.ModelProviderList{PiVersion: models.PiVersion, CatalogGeneratedAt: models.GeneratedAt, Providers: []apitypes.ModelProvider{}}
+	out := apitypes.ModelProviderList{Providers: []apitypes.ModelProvider{}}
 	for _, p := range models.Providers {
 		var name *string
 		if p.Name != "" {
 			name = &p.Name
 		}
-		v := apitypes.ModelProvider{ID: p.ID, Name: name, Source: p.Source, Runtime: agentruntime.ForProvider(p.ID).ID, APIKeyEnvVars: p.APIKeyEnvVars, AuthMethods: p.AuthMethods, ModelCount: len(p.Models)}
-		if access != nil {
-			usable := providerUsable(p, *access)
-			v.Usable = &usable
-		}
+		v := apitypes.ModelProvider{ID: p.ID, Name: name, Runtime: agentruntime.ForProvider(p.ID).ID, ModelCount: len(p.Models)}
 		if includeModels {
 			v.Models = modelsOf(p)
 		}
 		out.Providers = append(out.Providers, v)
 	}
 	writeJSON(w, http.StatusOK, out)
-}
-
-// providerUsable reports whether runs can use the provider without entering an account, key or login first
-// (ModelProvider.usable): always for a runtime that uses its own local login, and for a provider that needs nothing;
-// otherwise when the platform keeps an account or key for it, including a platform Agent's older single key that runs
-// would read for this provider.
-func providerUsable(p modelcatalog.Provider, access store.ModelAccess) bool {
-	switch {
-	case agentruntime.ForProvider(p.ID).Capabilities.Accounts == agentruntime.AccountsLocal, len(p.AuthMethods) == 0, access.Providers[p.ID]:
-		return true
-	case len(access.LegacyEnv) == 0:
-		return false
-	}
-	env := map[string]string{}
-	for _, name := range access.LegacyEnv {
-		env[name] = "set" // only the names decide whether the key applies to this provider
-	}
-	cred, err := modelcredential.LegacySingleKey(p.ID, env)
-	return err == nil && cred.Kind() != ""
 }
 
 // modelsOf lists a provider's models as the API shows them.
@@ -354,47 +276,6 @@ func (s *Server) deleteCliCredential(w http.ResponseWriter, r *http.Request) {
 	id, err := pathUUID(r, "agentId")
 	if err == nil {
 		err = s.Config.DeleteCLICredential(r.Context(), id, r.PathValue("cli"))
-	}
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
-}
-
-func (s *Server) putModelCredential(w http.ResponseWriter, r *http.Request) {
-	id, err := pathUUID(r, "agentId")
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	var in modelauth.KeyInput
-	if err := readJSON(w, r, s.O.Limits.MaxCredential*2, &in); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	writer, ok := s.ModelAuth.(modelauth.KeyController)
-	if !ok {
-		writeError(w, &apperr.Error{Status: 503, Code: apperr.CodeInternal, Message: "The model login component is not set up on this server."})
-		return
-	}
-	v, err := writer.PutKey(r.Context(), id, in)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, v)
-}
-
-func (s *Server) deleteModelCredential(w http.ResponseWriter, r *http.Request) {
-	id, err := pathUUID(r, "agentId")
-	if err == nil {
-		writer, ok := s.ModelAuth.(modelauth.KeyController)
-		if !ok {
-			writeError(w, &apperr.Error{Status: 503, Code: apperr.CodeInternal, Message: "The model login component is not set up on this server."})
-			return
-		}
-		err = writer.Clear(r.Context(), id)
 	}
 	if err != nil {
 		s.fail(w, r, err)

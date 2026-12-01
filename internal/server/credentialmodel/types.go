@@ -24,7 +24,6 @@ type Account struct {
 	ID               uuid.UUID        `json:"id"`
 	ProjectID        uuid.UUID        `json:"projectId"`
 	Purpose          string           `json:"purpose"`
-	Provider         *string          `json:"provider"`
 	CLI              *string          `json:"cli"`
 	Name             string           `json:"name"`
 	AccountLabel     *string          `json:"accountLabel"`
@@ -47,7 +46,6 @@ type AccountList struct {
 }
 type Selection struct {
 	Purpose           string     `json:"purpose"`
-	Provider          *string    `json:"provider"`
 	CLI               *string    `json:"cli"`
 	Mode              string     `json:"mode"`
 	SelectedAccountID *uuid.UUID `json:"selectedAccountId"`
@@ -79,7 +77,6 @@ type Impact struct {
 }
 type CredentialInput struct {
 	Type   string
-	Key    string
 	Fields map[string]string
 }
 
@@ -104,15 +101,6 @@ func (c *CredentialInput) UnmarshalJSON(data []byte) error {
 		return errors.New("invalid credential format")
 	}
 	switch kind.Type {
-	case "api_key":
-		var v struct {
-			Type string  `json:"type"`
-			Key  *string `json:"key"`
-		}
-		if strict(data, &v) != nil || v.Key == nil || *v.Key == "" {
-			return errors.New("invalid credential API key fields")
-		}
-		*c = CredentialInput{Type: v.Type, Key: *v.Key}
 	case "cli":
 		var v struct {
 			Type   string             `json:"type"`
@@ -137,7 +125,6 @@ func (c *CredentialInput) UnmarshalJSON(data []byte) error {
 
 type Create struct {
 	Purpose    string          `json:"purpose"`
-	Provider   *string         `json:"provider,omitempty"`
 	CLI        *string         `json:"cli,omitempty"`
 	Name       string          `json:"name"`
 	Credential CredentialInput `json:"credential"`
@@ -152,7 +139,6 @@ type Replace struct {
 }
 type SelectionPut struct {
 	Purpose               string     `json:"purpose"`
-	Provider              *string    `json:"provider,omitempty"`
 	CLI                   *string    `json:"cli,omitempty"`
 	AccountID             *uuid.UUID `json:"accountId"`
 	ExpectedConfigVersion int64      `json:"expectedConfigVersion"`
@@ -171,7 +157,7 @@ func (s *SelectionPut) UnmarshalJSON(data []byte) error {
 	if _, ok := fields["accountId"]; !ok {
 		return errors.New("accountId must be given explicitly")
 	}
-	for _, key := range []string{"purpose", "provider", "cli", "expectedConfigVersion"} {
+	for _, key := range []string{"purpose", "cli", "expectedConfigVersion"} {
 		if raw, ok := fields[key]; ok && bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 			return fmt.Errorf("%s must not be null", key)
 		}
@@ -183,36 +169,6 @@ func (s *SelectionPut) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-type LoginStart struct {
-	Provider         string     `json:"provider"`
-	Name             *string    `json:"name,omitempty"`
-	AccountID        *uuid.UUID `json:"accountId,omitempty"`
-	ExpectedRevision *int64     `json:"expectedRevision,omitempty"`
-}
-type Operation struct {
-	ID               uuid.UUID  `json:"id"`
-	ProjectID        uuid.UUID  `json:"projectId"`
-	Provider         string     `json:"provider"`
-	TargetAccountID  *uuid.UUID `json:"targetAccountId"`
-	TargetRevision   *int64     `json:"targetRevision"`
-	Name             *string    `json:"name"`
-	Status           string     `json:"status"`
-	AccountID        *uuid.UUID `json:"accountId"`
-	StartedAt        time.Time  `json:"startedAt"`
-	ExpiresAt        time.Time  `json:"expiresAt"`
-	CompletedAt      *time.Time `json:"completedAt"`
-	AuthorizationURL *string    `json:"authorizationUrl"`
-	ErrorCode        *string    `json:"errorCode"`
-	ErrorMessage     *string    `json:"errorMessage"`
-}
-
-type LoginState struct {
-	Operation Operation `json:"operation"`
-	Account   *Account  `json:"account"`
-}
-type Operations struct {
-	Operations []Operation `json:"operations"`
-}
 type PreconditionDetails struct {
 	ResourceKind    string    `json:"resourceKind"`
 	ResourceID      uuid.UUID `json:"resourceId"`
@@ -223,7 +179,6 @@ type ResolutionDetails struct {
 	AgentID             uuid.UUID   `json:"agentId"`
 	ProjectID           uuid.UUID   `json:"projectId"`
 	Purpose             string      `json:"purpose"`
-	Provider            *string     `json:"provider"`
 	CLI                 *string     `json:"cli"`
 	AccountID           *uuid.UUID  `json:"accountId"`
 	CandidateAccountIDs []uuid.UUID `json:"candidateAccountIds"`
@@ -235,37 +190,6 @@ func (c *Create) UnmarshalJSON(data []byte) error {
 	if strict(data, &v) != nil {
 		return errors.New("invalid account request fields or format")
 	}
-	var fields map[string]json.RawMessage
-	if json.Unmarshal(data, &fields) != nil {
-		return errors.New("invalid account request format")
-	}
-	if v.Purpose == "model" {
-		if _, ok := fields["cli"]; ok {
-			return errors.New("a model account must not have a cli field")
-		}
-	} else if v.Purpose == "cli" {
-		if _, ok := fields["provider"]; ok {
-			return errors.New("a CLI account must not have a provider field")
-		}
-	}
 	*c = Create(v)
-	return nil
-}
-func (l *LoginStart) UnmarshalJSON(data []byte) error {
-	type plain LoginStart
-	var v plain
-	if strict(data, &v) != nil {
-		return errors.New("invalid login request fields or format")
-	}
-	var fields map[string]json.RawMessage
-	if json.Unmarshal(data, &fields) != nil {
-		return errors.New("invalid login request format")
-	}
-	for _, raw := range fields {
-		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-			return errors.New("login input fields must not be null")
-		}
-	}
-	*l = LoginStart(v)
 	return nil
 }

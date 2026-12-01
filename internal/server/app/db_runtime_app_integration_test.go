@@ -25,7 +25,6 @@ import (
 	"loop-now/internal/server/auth"
 	"loop-now/internal/server/config"
 	"loop-now/internal/server/dbcli"
-	"loop-now/internal/server/preflight"
 	"loop-now/internal/server/taskmodel"
 	"loop-now/internal/server/workflow"
 	"loop-now/internal/testutil/fakepibin"
@@ -70,11 +69,11 @@ func newToolsRuntimeApp(t *testing.T, options app.Options, customize func(*confi
 	root := t.TempDir()
 	dump := filepath.Join(root, "private-dump.json")
 	t.Setenv("FAKEPI_DUMP", dump)
-	probe, e := preflight.Resolve(ctx, preflight.Options{PiBin: "pi", PiVersion: "1.4.0", NodeBin: "node", WorkRoot: filepath.Join(root, "probe"), HomeDirs: []string{"/nonexistent-home"}})
+	node, e := exec.LookPath("node")
 	if e != nil {
-		t.Fatal("fixed local catalog prerequisite unavailable")
+		t.Skip("node is not on PATH")
 	}
-	values := map[string]string{config.EnvDataDir: filepath.Join(root, "data"), config.EnvListenAddr: "127.0.0.1:0", config.EnvWorkRoot: filepath.Join(root, "work"), config.EnvPiBin: fakepibin.Path(t), config.EnvPiAIDir: probe.PiAIDir, config.EnvNodeBin: probe.NodeBin, config.EnvLoopctlDistDir: loopctlfake.Dir(t), config.EnvExecEnvPassthrough: "FAKEPI_DUMP", config.EnvPiStartTimeout: "10s", config.EnvPiStopGrace: "1s", config.EnvCLIInstallTimeout: "1m"}
+	values := map[string]string{config.EnvDataDir: filepath.Join(root, "data"), config.EnvListenAddr: "127.0.0.1:0", config.EnvWorkRoot: filepath.Join(root, "work"), config.EnvNodeBin: node, config.EnvLoopctlDistDir: loopctlfake.Dir(t), config.EnvExecEnvPassthrough: "FAKEPI_DUMP", config.EnvPiStartTimeout: "10s", config.EnvPiStopGrace: "1s", config.EnvCLIInstallTimeout: "1m"}
 	cfg, e := config.Load(func(k string) string { return values[k] })
 	if e != nil {
 		t.Fatal("isolated config invalid")
@@ -104,6 +103,9 @@ func newToolsRuntimeApp(t *testing.T, options app.Options, customize func(*confi
 	options.Listener = ln
 	options.HomeDirs = []string{"/nonexistent-home"}
 	options.CLIHTTPClient = client
+	if options.PiBin == "" {
+		options.PiBin = fakepibin.Path(t)
+	}
 	a, e := app.Build(ctx, cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), options)
 	if e != nil {
 		t.Fatal("actual isolated App build failed", e)
@@ -115,13 +117,12 @@ func newToolsRuntimeApp(t *testing.T, options app.Options, customize func(*confi
 }
 
 func TestDatabaseActualAppCapturedScopeAndCacheRebuild(t *testing.T) {
-	s, root, dump := newToolsRuntimeApp(t, app.Options{}, nil)
+	s, root, dump := newToolsRuntimeApp(t, app.Options{PiBin: fakepibin.Path(t)}, nil)
 	a := s.a
 	var e error
 	ctx := context.Background()
 	path, agent := s.createAgent("database runtime snapshot")
 	// Only synthetic model key; all actual execution is fakePi with network-free output.
-	s.must(201, "POST", "/projects/"+agent.ProjectID.String()+"/credential-accounts", map[string]any{"purpose": "model", "provider": "anthropic", "name": "fixture-model", "credential": map[string]any{"type": "api_key", "key": "synthetic-only"}})
 	if e = a.Store.AddAgentCLI(ctx, agent.ID, "mysql"); e != nil {
 		t.Fatal(e)
 	}

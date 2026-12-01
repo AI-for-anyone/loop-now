@@ -18,7 +18,6 @@ import (
 	"loop-now/internal/server/apitypes"
 	"loop-now/internal/server/app"
 	"loop-now/internal/server/config"
-	"loop-now/internal/server/preflight"
 	"loop-now/internal/testutil/fakepibin"
 	"loop-now/internal/testutil/loopctlfake"
 )
@@ -26,34 +25,41 @@ import (
 // world is a set of external state that can be shared across several server instances: database schema, Redis prefix,
 // work root directory.
 type world struct {
-	t       *testing.T
-	cfg     config.Config
-	piAIDir string
-	logTo   io.Writer // logs are discarded when nil
+	t   *testing.T
+	cfg config.Config
+	// piBin is the pi the server finds (fakepi by default): Pi is a CLI on the person's computer, found like the others.
+	piBin string
+	logTo io.Writer // logs are discarded when nil
 	// options changes the app's test options before each start.
 	options func(o *app.Options)
 }
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	real, err := preflight.Resolve(context.Background(), preflight.Options{PiBin: "pi", PiVersion: "1.4.0", NodeBin: "node",
-		WorkRoot: filepath.Join(t.TempDir(), "probe"), HomeDirs: []string{"/nonexistent-home"}})
-	if err != nil {
-		t.Skipf("no usable Pi 1.4.0 on this machine (needed to read the model catalog): %v", err)
-	}
-	return &world{t: t, piAIDir: real.PiAIDir, cfg: config.Config{
+	return &world{t: t, piBin: fakepibin.Path(t), cfg: config.Config{
 		TaskMaxSteps: 100, TaskMaxEdges: 300, TaskMaxVisits: 1000, TaskMaxRequest: 1 << 20, TaskMaxArtifact: 20 << 20, TaskMaxSession: 100 << 20, TaskReconcileInterval: 100 * time.Millisecond, TaskEventPoll: 10 * time.Millisecond, TaskRecordTimeout: time.Second,
 		DataDir:    t.TempDir(),
 		ListenAddr: "127.0.0.1:0", AllowedHosts: []string{"localhost", "127.0.0.1", "::1"}, ConsoleOrigins: []string{"http://localhost:5173"},
 		WorkRoot: filepath.Join(t.TempDir(), "work"), DefaultOrgName: "Default org", DefaultProjectName: "Default project",
-		PiBin: fakepibin.Path(t), PiVersion: "1.4.0", PiMaxProcesses: 2, PiIdleTimeout: time.Minute, PiStartTimeout: 10 * time.Second,
+		PiMaxProcesses: 2, PiIdleTimeout: time.Minute, PiStartTimeout: 10 * time.Second,
 		PiStopGrace: 2 * time.Second, AbortTimeout: 3 * time.Second, GitCloneTimeout: 30 * time.Second, CLIInstallTimeout: time.Minute,
-		NodeBin: "node", PiAIDir: real.PiAIDir, ReconcileInterval: 500 * time.Millisecond,
+		NodeBin: testNode(), ReconcileInterval: 500 * time.Millisecond,
 		SSEKeepalive: time.Second, EventStreamMaxLen: 1000, ShutdownTimeout: 10 * time.Second,
 		MaxUploadFile: 1 << 20, MaxSkillArchive: 1 << 20, MaxSkillEntries: 50, MaxCredential: 4096, MaxMessage: 1 << 16,
 		TextEditExtensions: []string{".md"}, TextEditMax: 1 << 16, MaxInboxMessage: 1 << 16, InboxPreviewChars: 200, InboxPageMax: 100,
 		LoopctlDistDir: loopctlfake.Dir(t),
 	}}
+}
+
+// testNode is the node on PATH as an absolute path (a child process started with a short PATH still finds it), or "node"
+// when there is none.
+func testNode() string {
+	if p, err := exec.LookPath("node"); err == nil {
+		if abs, err := filepath.Abs(p); err == nil {
+			return abs
+		}
+	}
+	return "node"
 }
 
 type server struct {
@@ -76,7 +82,7 @@ func (w *world) start(mutate func(c *config.Config)) *server {
 	if logTo == nil {
 		logTo = io.Discard
 	}
-	opts := app.Options{Listener: ln, HomeDirs: []string{"/nonexistent-home"}}
+	opts := app.Options{Listener: ln, HomeDirs: []string{"/nonexistent-home"}, PiBin: w.piBin}
 	if w.options != nil {
 		w.options(&opts)
 	}
@@ -85,7 +91,25 @@ func (w *world) start(mutate func(c *config.Config)) *server {
 		w.t.Fatalf("failed to start the server: %v", err)
 	}
 	go func() { _ = a.Serve() }()
-	return &server{t: w.t, a: a, url: "http://" + a.Addr() + "/api/v1"}
+	s := &server{t: w.t, a: a, url: "http://" + a.Addr() + "/api/v1"}
+	s.waitPiModels()
+	return s
+}
+
+// waitPiModels waits (a few seconds at most) until the model list Pi gives at startup is in the catalog: the server
+// reads it in the background, and Agents on Pi can only be created on a model Pi lists.
+func (s *server) waitPiModels() {
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if status, out := s.call("GET", "/model-providers", nil); status == 200 {
+			for _, p := range decode[apitypes.ModelProviderList](s.t, out).Providers {
+				if p.Runtime == "pi" {
+					return
+				}
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 }
 
 func (s *server) stop() {
@@ -141,6 +165,7 @@ func decode[T any](t *testing.T, b []byte) T {
 
 func (s *server) createAgent(name string) (string, apitypes.Agent) {
 	s.t.Helper()
+	s.waitPiModels()
 	providers := decode[apitypes.ModelProviderList](s.t, s.must(200, "GET", "/model-providers", nil))
 	provider := ""
 	for _, p := range providers.Providers {
@@ -150,7 +175,7 @@ func (s *server) createAgent(name string) (string, apitypes.Agent) {
 		}
 	}
 	if provider == "" {
-		s.t.Fatal("installed Pi fixture requires Anthropic catalog metadata")
+		s.t.Fatal("the Pi on this computer (fakepi) lists no anthropic models")
 	}
 	models := decode[apitypes.ModelList](s.t, s.must(200, "GET", "/model-providers/"+provider+"/models", nil))
 	ctx := decode[apitypes.Context](s.t, s.must(200, "GET", "/context", nil))
@@ -219,7 +244,6 @@ func TestEndToEndWithFakePi(t *testing.T) {
 	s.must(201, "POST", a+"/skills", map[string]any{"templateId": tmpl.ID})
 	s.must(200, "PUT", a+"/folder/content?path=docs/guide/a.md", []byte("reference material"))
 	s.must(200, "PUT", a+"/clis/jq", nil)
-	s.must(200, "PUT", a+"/model-credential", map[string]any{"provider": "anthropic", "key": "sk-test"})
 
 	s.must(202, "POST", a+"/messages", map[string]any{"text": "hello"})
 	st := s.waitIdle(a)
@@ -424,6 +448,7 @@ func TestProjectsWithFakePi(t *testing.T) {
 
 func (s *server) createPlatformAgent(name string) (string, apitypes.Agent) {
 	s.t.Helper()
+	s.waitPiModels()
 	providers := decode[apitypes.ModelProviderList](s.t, s.must(200, "GET", "/model-providers", nil))
 	provider := ""
 	for _, p := range providers.Providers {
@@ -433,7 +458,7 @@ func (s *server) createPlatformAgent(name string) (string, apitypes.Agent) {
 		}
 	}
 	if provider == "" {
-		s.t.Fatal("installed Pi fixture requires Anthropic catalog metadata")
+		s.t.Fatal("the Pi on this computer (fakepi) lists no anthropic models")
 	}
 	models := decode[apitypes.ModelList](s.t, s.must(200, "GET", "/model-providers/"+provider+"/models", nil))
 

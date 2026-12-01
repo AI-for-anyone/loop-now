@@ -313,8 +313,8 @@ func (e *Executor) RestartOnNextMessage(ctx context.Context, agentID uuid.UUID) 
 		return false, nil
 	}
 	snap, err := e.src.ExecutionSnapshot(ctx, agentID)
-	unavailable, notListed := (*agentconfig.ModelUnavailableError)(nil), (*modelcatalog.NotListedError)(nil)
-	if errors.Is(err, agentconfig.ErrCredentialUnavailable) || errors.As(err, &unavailable) || errors.As(err, &notListed) {
+	notListed := (*modelcatalog.NotListedError)(nil)
+	if errors.Is(err, agentconfig.ErrCredentialUnavailable) || errors.As(err, &notListed) {
 		return false, nil // the next message fails before it reaches the process
 	}
 	if err != nil {

@@ -10,7 +10,6 @@ import (
 
 	"loop-now/internal/server/clicredential"
 	"loop-now/internal/server/dbcli"
-	"loop-now/internal/server/modelcredential"
 )
 
 // projectFixture binds the fixture to a project so Google, Lark and database
@@ -34,38 +33,6 @@ func storedWith(t *testing.T, scope Scope, id uuid.UUID, cfg Configuration, sour
 		schema = frozenSourcesSchema
 	}
 	return Decode(encodeEnvelope(t, envelope{SchemaVersion: schema, SourceVersion: source, SnapshotID: id, Scope: scope.wire(), Configuration: cloneConfig(cfg), Credentials: new(toWire(creds))}))
-}
-
-func TestSourceVersionModelAuthOwnerKind(t *testing.T) {
-	scope, id, input := fixture(t)
-	legacy := modelcredential.Binding{VersionID: uuid.New(), AgentID: scope.AgentID(), Provider: input.Configuration.Provider}
-	owned := legacy
-	owned.OwnerKind = "agent"
-	cases := []struct {
-		source  int
-		binding modelcredential.Binding
-		ok      bool
-	}{
-		{3, legacy, true}, {3, owned, false},
-		{4, legacy, false}, {4, owned, true},
-		{0, legacy, false}, {0, owned, true},
-	}
-	for _, c := range cases {
-		t.Run(fmt.Sprintf("source%d/%q", c.source, c.binding.OwnerKind), func(t *testing.T) {
-			b := c.binding
-			snap, err := storedWith(t, scope, id, input.Configuration, c.source, Credentials{ModelAuth: &b, CLI: map[string]CredentialPayload{}})
-			if err != nil {
-				t.Fatal(err)
-			}
-			got, err := snap.Credentials()
-			if c.ok && (err != nil || got.ModelAuth == nil || *got.ModelAuth != b) {
-				t.Fatal("valid binding rejected", err)
-			}
-			if !c.ok && !errors.Is(err, ErrCredentials) {
-				t.Fatal("invalid owner shape accepted", err)
-			}
-		})
-	}
 }
 
 func TestSourceVersionGatesGoogleAndLarkBindings(t *testing.T) {

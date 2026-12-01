@@ -67,19 +67,15 @@ func TestWebTaskQuestionsIntegration(t *testing.T) {
 	})
 
 	w = newWorld(t)
-	helper := &taskAuthOffline{}
-	helper.account.Store("web-question-unused")
-	s := w.startOfflineAuth(helper)
+	w.cfg.PiMaxProcesses = 4
+	s := w.start(nil)
 	addr = s.a.Addr()
 	t.Cleanup(s.stop)
 	ctx := context.Background()
-	managerPath, manager := s.createAgent("question integration Manager")
+	_, manager := s.createAgent("question integration Manager")
 	workerPath, worker := s.createAgent("question integration Worker")
 	dc := decode[apitypes.Context](t, s.must(200, "GET", "/context", nil))
 	s.must(200, "PUT", "/projects/"+dc.Project.ID.String()+"/manager", map[string]any{"agentId": manager.ID})
-	for _, path := range []string{managerPath, workerPath} {
-		s.must(200, "PUT", path+"/model-credential", map[string]any{"provider": "anthropic", "key": "synthetic-question-offline"})
-	}
 	s.must(202, "POST", workerPath+"/messages", map[string]any{"text": "web question independent worker baseline"})
 	s.waitIdle(workerPath)
 	normal, e := s.a.Store.GetAgentSession(ctx, worker.ID)
@@ -237,6 +233,5 @@ func TestWebTaskQuestionsIntegration(t *testing.T) {
 	audit["retryTaskClosedQuestions"] = closedCount
 	audit["lateRepliesDidNotReviveTask"] = true
 	audit["independentWorkerNormalSessionUnchanged"] = true
-	audit["offlineRefreshes"] = helper.refreshes.Load()
 	audit["passed"] = !t.Failed()
 }

@@ -11,8 +11,9 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/google/uuid"
 	"loop-now/internal/server/store"
+
+	"github.com/google/uuid"
 )
 
 func TestLarkPendingHandoffsProtectUnknownEvidence(t *testing.T) {

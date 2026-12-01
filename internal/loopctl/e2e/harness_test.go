@@ -108,7 +108,7 @@ func (w *world) start(mutate func(c *config.Config)) *server {
 		w.t.Fatalf("listen on %s: %v", addr, err)
 		return nil
 	}
-	o := app.Options{Listener: listen(w.addr), HomeDirs: []string{"/nonexistent-home"}}
+	o := app.Options{PiBin: fakepibin.Path(t), Listener: listen(w.addr), HomeDirs: []string{"/nonexistent-home"}}
 	if w.external {
 		o.ExternalListener = listen(w.extAddr)
 	}

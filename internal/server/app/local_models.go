@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"slices"
 	"sync"
 	"time"
 
@@ -17,15 +16,24 @@ const (
 	localModelsStaleAge = 10 * time.Second
 )
 
-// runtimeListsProvider reports whether provider is one whose models the runtime's local CLI lists.
+// runtimeListsProvider reports whether provider is one whose models the runtime's local CLI lists (for Pi, every provider
+// no other runtime lists).
 func runtimeListsProvider(runtime, provider string) bool {
-	rt, ok := agentruntime.ByID(runtime)
-	return ok && slices.Contains(rt.Providers, provider)
+	return agentruntime.ForProvider(provider).ID == runtime
 }
 
-// localModelRefresher reads a local CLI's model list once at startup, then every interval until ctx ends.
-func (a *App) localModelRefresher(ctx context.Context, r *localModelReader, every time.Duration) {
-	r.refresh(ctx)
+// piFirstReadTimeout bounds the read of Pi's model list at startup, before anything is dispatched.
+const piFirstReadTimeout = 15 * time.Second
+
+// localModelRefresher reads a local CLI's model list once at startup (unless it was read already: readAlready), then
+// every interval until ctx ends (an interval of 0 reads it only once).
+func (a *App) localModelRefresher(ctx context.Context, r *localModelReader, every time.Duration, readAlready bool) {
+	if !readAlready {
+		r.refresh(ctx)
+	}
+	if every <= 0 {
+		return
+	}
 	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
@@ -56,6 +64,21 @@ func (a *App) readCodexModels(ctx context.Context, models *modelcatalog.Registry
 			"loginRejected", list.LoginRejected)
 	}
 	return list.Cached
+}
+
+// readPiModels reads the models the local Pi lists for its own login once and puts them in the catalog, one provider per
+// Pi provider; on failure (Pi not installed, too old, cannot list) the catalog keeps the list it had. Pi does not say
+// whether its list may be out of date.
+func (a *App) readPiModels(ctx context.Context, models *modelcatalog.Registry) bool {
+	c, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	list, err := a.Executor.PiModels(c)
+	if err != nil {
+		a.Log.Debug("could not read the models of the local Pi", "err", err)
+		return false
+	}
+	a.logListChange(agentruntime.Pi, models.SetLocalProviders(agentruntime.Pi, modelcatalog.PiProviders(list)))
+	return false
 }
 
 // logListChange logs once what a local CLI's new model list changed: the models it left out (kept, and Agents set to

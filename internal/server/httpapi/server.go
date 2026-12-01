@@ -30,13 +30,12 @@ import (
 	"loop-now/internal/server/folders"
 	"loop-now/internal/server/inbox"
 	"loop-now/internal/server/localmode"
-	"loop-now/internal/server/modelauth"
 	"loop-now/internal/server/modelcatalog"
-	"loop-now/internal/server/modelconfig"
 	"loop-now/internal/server/pathpicker"
 	"loop-now/internal/server/permissions"
 	"loop-now/internal/server/pluginhost"
 	"loop-now/internal/server/plugins"
+	"loop-now/internal/server/projectaccounts"
 	"loop-now/internal/server/relay"
 	"loop-now/internal/server/reqid"
 	"loop-now/internal/server/runrecord"
@@ -75,9 +74,7 @@ type Server struct {
 	CLIImport          CLIImportController
 	CLIVerification    cliverify.Controller
 	CLIAuth            *cliauth.Service
-	ProjectCredentials *modelauth.ProjectService
-	ModelAuth          modelauth.Controller
-	ModelSettings      *modelconfig.Service
+	ProjectCredentials *projectaccounts.Service
 	O                  Options
 	Config             *agentconfig.Service
 	Conv               *conversation.Service
@@ -258,16 +255,8 @@ func (s *Server) Routes() []Route {
 		{"GET", "/projects/{projectId}/cli-auth/operations", "listProjectCLIAuthOperations", ConsoleAndExternal, s.listProjectCLIAuthOperations},
 		{"GET", "/projects/{projectId}/cli-auth/operations/{operationId}", "getProjectCLIAuthOperation", ConsoleAndExternal, s.getProjectCLIAuthOperation},
 		{"POST", "/projects/{projectId}/cli-auth/operations/{operationId}/cancel", "cancelProjectCLIAuthOperation", ConsoleAndExternal, s.cancelProjectCLIAuthOperation},
-		{"GET", "/projects/{projectId}/model-auth/operations", "listProjectModelAuthOperations", ConsoleAndExternal, s.listProjectModelAuthOperations},
-		{"POST", "/projects/{projectId}/model-auth/operations", "startProjectModelAuthLogin", ConsoleAndExternal, s.startProjectModelAuthLogin},
-		{"GET", "/projects/{projectId}/model-auth/operations/{operationId}", "getProjectModelAuthLogin", ConsoleAndExternal, s.getProjectModelAuthLogin},
-		{"POST", "/projects/{projectId}/model-auth/operations/{operationId}/cancel", "cancelProjectModelAuthLogin", ConsoleAndExternal, s.cancelProjectModelAuthLogin},
 		{"GET", "/projects/{projectId}/prompt", "getProjectPrompt", ConsoleOnly, s.getProjectPrompt},
 		{"PUT", "/projects/{projectId}/prompt", "putProjectPrompt", ConsoleOnly, s.putProjectPrompt},
-		{"GET", "/agents/{agentId}/model-auth", "getModelAuthState", ConsoleOnly, s.getModelAuthState},
-		{"POST", "/agents/{agentId}/model-auth/operations", "startModelAuthLogin", ConsoleOnly, s.startModelAuthLogin},
-		{"GET", "/agents/{agentId}/model-auth/operations/{operationId}", "getModelAuthLogin", ConsoleOnly, s.getModelAuthLogin},
-		{"POST", "/agents/{agentId}/model-auth/operations/{operationId}/cancel", "cancelModelAuthLogin", ConsoleOnly, s.cancelModelAuthLogin},
 		{"GET", "/tasks/{taskId}", "getTask", ConsoleOnly, s.getTask},
 		{"GET", "/tasks/{taskId}/nodes/{nodeRunId}", "getTaskNodeRun", ConsoleOnly, s.getTaskNode},
 		{"GET", "/tasks/{taskId}/nodes/{nodeRunId}/messages", "listTaskNodeMessages", ConsoleOnly, s.listTaskNodeMessages},
@@ -303,8 +292,6 @@ func (s *Server) Routes() []Route {
 		{"GET", "/context", "getContext", ConsoleAndExternal, s.getContext},
 		{"GET", "/health", "getHealth", ConsoleAndExternal, s.getHealth},
 		{"GET", "/model-providers", "listModelProviders", ConsoleAndExternal, s.listModelProviders},
-		{"GET", "/model-settings", "getModelSettings", ConsoleOnly, s.getModelSettings},
-		{"PUT", "/model-settings", "putModelSettings", ConsoleOnly, s.putModelSettings},
 		{"GET", "/model-providers/{providerId}/models", "listModels", ConsoleAndExternal, s.listModels},
 		{"GET", "/cli-templates", "listCliTemplates", ConsoleAndExternal, s.listCliTemplates},
 		{"GET", "/projects", "listProjects", ConsoleAndExternal, s.listProjects},
@@ -348,8 +335,6 @@ func (s *Server) Routes() []Route {
 		{"DELETE", "/agents/{agentId}/clis/{cli}", "removeAgentCli", ConsoleAndExternal, s.removeAgentCli},
 		{"PUT", "/agents/{agentId}/clis/{cli}/credential", "putCliCredential", ConsoleAndExternal, s.putCliCredential},
 		{"DELETE", "/agents/{agentId}/clis/{cli}/credential", "deleteCliCredential", ConsoleAndExternal, s.deleteCliCredential},
-		{"PUT", "/agents/{agentId}/model-credential", "putModelCredential", ConsoleAndExternal, s.putModelCredential},
-		{"DELETE", "/agents/{agentId}/model-credential", "deleteModelCredential", ConsoleAndExternal, s.deleteModelCredential},
 		{"GET", "/skills", "listSkillTemplates", ConsoleAndExternal, s.listSkillTemplates},
 		{"POST", "/skills", "createSkillTemplate", ConsoleAndExternal, s.createSkillTemplate},
 		{"GET", "/skills/{skillId}", "getSkillTemplate", ConsoleAndExternal, s.getSkillTemplate},

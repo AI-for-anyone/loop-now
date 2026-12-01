@@ -74,7 +74,6 @@ func TestWebTaskNodeInboxChatIntegration(t *testing.T) {
 	t.Cleanup(s.stop)
 	t.Log("WEB_TASK_INBOX_APP_READY: compiled actual app.Build started; public App editor freeze released")
 	dc := decode[apitypes.Context](t, s.must(200, "GET", "/context", nil))
-	s.must(201, "POST", "/projects/"+dc.Project.ID.String()+"/credential-accounts", map[string]any{"purpose": "model", "provider": "anthropic", "name": "synthetic Web Inbox model", "credential": map[string]string{"type": "api_key", "key": "synthetic-not-a-provider-key"}})
 	d, p := sleepTask(t, s, " !sleep=1h !tool=bash !usage=1,2 !text=WEB_INBOX_WORK_OUTPUT")
 	active := sleepWaitTurn(t, s, p.RuntimeID, uuid.Nil)
 	node := d.Nodes[0]

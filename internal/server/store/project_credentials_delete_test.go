@@ -6,8 +6,6 @@ import (
 	"testing"
 	"time"
 
-	cm "loop-now/internal/server/credentialmodel"
-	"loop-now/internal/server/modelcredential"
 	"loop-now/internal/server/store"
 
 	"github.com/google/uuid"
@@ -37,75 +35,47 @@ func TestProjectCredentialDeletionPurgesWholeOwnerAtomically(t *testing.T) {
 				}
 				agent = a.ID
 			}
-			c, _ := modelcredential.APIKey("synthetic-delete-key")
-			plain, _ := c.Encode()
-			defer clear(plain)
-			write := store.ProjectCredentialWrite{AuthMethod: "api_key", Secret: plain}
-			create := func(project uuid.UUID, purpose, slot, name string) store.ProjectCredentialRecord {
-				w := write
-				if purpose == "cli" {
-					w.AuthMethod = "static"
-					w.TemplateSource = "builtin"
-					w.Meta = store.CredentialMeta{TemplateVersion: "1"}
-				}
-				r, err := e.s.CreateProjectCredential(ctx, project, purpose, slot, name, w)
+			write := projectCLIWrite(t, "GH_TOKEN", "synthetic-delete-key")
+			defer clear(write.Secret)
+			create := func(project uuid.UUID, name string) store.ProjectCredentialRecord {
+				r, err := e.s.CreateProjectCredential(ctx, project, "cli", "gh", name, write)
 				if err != nil {
 					t.Fatal(err)
 				}
 				return r
 			}
-			model := create(p.ID, "model", "openai", "Current and history")
-			old := *model.View.CurrentVersionID
-			if _, err = e.s.MutateProjectCredential(ctx, p.ID, model.View.ID, 1, nil, &write, false); err != nil {
+			current := create(p.ID, "Current and history")
+			if _, err = e.s.MutateProjectCredential(ctx, p.ID, current.View.ID, 1, nil, &write, false); err != nil {
 				t.Fatal(err)
 			}
 			// Accounts deleted before account deletion wiped their versions still
 			// hold secrets; the project purge must cover them too.
-			removed := create(p.ID, "model", "openai", "Deleted model")
+			removed := create(p.ID, "Deleted earlier")
 			mustExec(t, e.s, `UPDATE project_credential_accounts SET deleted_at=now() WHERE id=$1`, removed.View.ID)
-			cli := create(p.ID, "cli", "gh", "Deleted CLI")
-			cw := write
-			cw.AuthMethod = "static"
-			cw.TemplateSource = "builtin"
-			cw.Meta = store.CredentialMeta{TemplateVersion: "1"}
-			cli, err = e.s.MutateProjectCredential(ctx, p.ID, cli.View.ID, 1, nil, &cw, false)
+			cli := create(p.ID, "Deleted with history")
+			cli, err = e.s.MutateProjectCredential(ctx, p.ID, cli.View.ID, 1, nil, &write, false)
 			if err != nil {
 				t.Fatal(err)
 			}
 			mustExec(t, e.s, `UPDATE project_credential_accounts SET deleted_at=now() WHERE id=$1`, cli.View.ID)
-			other := create(e.project, "model", "openai", "Other project")
-			otherCLI := create(e.project, "cli", "gh", "Other project CLI")
-			platform, err := e.s.CreateAgent(ctx, store.PlatformScope(), "Private platform", "openai", "fixture", "")
-			if err != nil {
+			otherCLI := create(e.project, "Other project CLI")
+			// A GitHub login waiting for the person: the purge cancels it, and a late result saves nothing.
+			env := projectMigrationEnv{e.s, e.templates, p.ID}
+			op := githubOperation(t, env, nil, time.Now().Add(time.Minute))
+			if _, err = e.s.SetProjectGitHubAuthorization(ctx, p.ID, op.ID, "https://github.com/login/device", "ABCD-1234", op.ExpiresAt); err != nil {
 				t.Fatal(err)
-			}
-			private := e.version(t, platform.ID, "openai", 1)
-			name := "Login to cancel"
-			op, _, err := e.s.NewProjectModelAuthOperation(ctx, p.ID, cm.LoginStart{Provider: "openai-codex", Name: &name}, time.Now().Add(time.Minute))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err = e.s.SetProjectModelAuthURL(ctx, p.ID, op.ID, "https://auth.openai.com/oauth/authorize?state=fixture&code_challenge=fixture"); err != nil {
-				t.Fatal(err)
-			}
-			// An already claimed original generation must not recreate deleted secrets.
-			attempt := uuid.New()
-			if ok, err := e.s.ClaimModelAuthRefresh(ctx, old, 1, attempt); err != nil || !ok {
-				t.Fatal("refresh claim", err)
 			}
 			if withAgent {
 				// Shadowed legacy credentials are a separate project-owned inventory.
-				mustExec(t, e.s, `INSERT INTO project_credential_legacy_rows(id,project_id,source_agent_id,secret,field_names,env_names,file_paths,updated_at)VALUES($1,$2,$3,$4,'[]','[]','[]',now())`, uuid.New(), p.ID, agent, plain)
+				mustExec(t, e.s, `INSERT INTO project_credential_legacy_rows(id,project_id,source_agent_id,secret,field_names,env_names,file_paths,updated_at)VALUES($1,$2,$3,$4,'[]','[]','[]',now())`, uuid.New(), p.ID, agent, write.Secret)
 			}
 			counts := func() []int {
-				out := make([]int, 7)
+				out := make([]int, 5)
 				queries := []string{
-					`SELECT count(*) FROM model_auth_versions v JOIN project_credential_accounts a ON a.id=v.project_account_id WHERE a.project_id=$1 AND octet_length(v.secret)>0`,
 					`SELECT count(*) FROM project_cli_versions v JOIN project_credential_accounts a ON a.id=v.account_id WHERE a.project_id=$1 AND octet_length(v.secret)>0`,
 					`SELECT count(*) FROM project_credential_legacy_rows WHERE project_id=$1 AND octet_length(secret)>0`,
-					`SELECT count(*) FROM project_credential_accounts WHERE project_id=$1 AND (current_model_version_id IS NOT NULL OR current_cli_version_id IS NOT NULL)`,
-					`SELECT count(*) FROM project_model_auth_operations WHERE project_id=$1 AND (status IN('pending','awaiting_authorization') OR authorization_url IS NOT NULL)`,
-					`SELECT count(*) FROM model_auth_versions v JOIN project_credential_accounts a ON a.id=v.project_account_id WHERE a.project_id=$1`,
+					`SELECT count(*) FROM project_credential_accounts WHERE project_id=$1 AND current_cli_version_id IS NOT NULL`,
+					`SELECT count(*) FROM project_cli_auth_operations WHERE project_id=$1 AND (status IN('pending','awaiting_authorization') OR authorization_url IS NOT NULL OR user_code IS NOT NULL)`,
 					`SELECT count(*) FROM project_cli_versions v JOIN project_credential_accounts a ON a.id=v.account_id WHERE a.project_id=$1`,
 				}
 				for i, q := range queries {
@@ -116,7 +86,7 @@ func TestProjectCredentialDeletionPurgesWholeOwnerAtomically(t *testing.T) {
 				return out
 			}
 			before := counts()
-			if before[0] != 3 || before[1] != 2 || before[4] != 1 {
+			if before[0] != 5 || before[3] != 1 {
 				t.Fatal("incomplete deletion fixture", before)
 			}
 			// Failure at the last project write rolls back all prior purges and URL changes.
@@ -143,22 +113,11 @@ func TestProjectCredentialDeletionPurgesWholeOwnerAtomically(t *testing.T) {
 					t.Fatal("project deletion retained secrets/pointers/active URL", counts())
 				}
 			}
-			for _, id := range []uuid.UUID{*other.View.CurrentVersionID, private} {
-				if _, err = e.s.GetModelAuthVersion(ctx, id); err != nil {
-					t.Fatal("deleted another owner", err)
-				}
-			}
 			if _, _, err = e.s.GetProjectCLIVersion(ctx, otherCLI.View.ID, *otherCLI.View.CurrentVersionID); err != nil {
 				t.Fatal("deleted other CLI owner", err)
 			}
-			if ok, err := e.s.CommitModelAuthRefresh(ctx, old, attempt, write.Secret); err != nil || ok {
-				t.Fatal("late refresh revived deleted secret", err)
-			}
-			if err = e.s.FailModelAuthRefresh(ctx, old, attempt, "refresh_uncertain"); err != nil {
-				t.Fatal(err)
-			}
-			terminal, saved, err := e.s.CompleteProjectModelAuthOperation(ctx, p.ID, op.ID, write)
-			if err != nil || saved != nil || terminal.Status != "cancelled" || terminal.AuthorizationURL != nil || counts()[5] != 0 {
+			terminal, saved, err := e.s.CompleteProjectCLIAuthOperation(ctx, p.ID, op.ID, githubWrite(env, "1", "alice", "synthetic-late", nil))
+			if err != nil || saved != nil || terminal.Status != "cancelled" || terminal.AuthorizationURL != nil || terminal.UserCode != nil || counts()[4] != 0 {
 				t.Fatal("late login saved/revived deleted project", err)
 			}
 			var tombstones int

@@ -18,7 +18,7 @@ func ClaudeCodeProvider() Provider {
 		return Model{ID: id, Name: name, Reasoning: true, ThinkingLevels: slices.Clone(claudeCodeEfforts), DefaultThinkingLevel: "medium",
 			ContextWindow: 1000000, MaxTokens: 128000, Input: []string{"text", "image"}}
 	}
-	return Provider{ID: agentruntime.ClaudeCodeProvider, Name: "Claude Code", Source: SourceLocalCLI, AuthMethods: []string{}, APIKeyEnvVars: []string{},
+	return Provider{ID: agentruntime.ClaudeCodeProvider, Name: "Claude Code",
 		Models: []Model{
 			model("fable", "Claude Fable (latest)"),
 			model("opus", "Claude Opus (latest)"),

@@ -79,7 +79,7 @@ module.exports = {
     // behavior), and the shell stops the server.
     artifactName: 'loop-now-desktop-${version}-${os}-${arch}.${ext}',
   },
-  // The shell uses Electron only to run its own main process; the server, Pi and the plugin host use the bundled official Node, so Electron
+  // The shell uses Electron only to run its own main process; the server's own Node work (the plugin host) uses the bundled official Node, so Electron
   // is never needed as Node.
   electronFuses: {
     runAsNode: false,

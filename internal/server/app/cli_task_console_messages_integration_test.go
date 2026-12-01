@@ -28,8 +28,6 @@ func taskConsoleApp(t *testing.T) (*world, *server) {
 	w.cfg.SleepScanBatch = 100
 	w.cfg.PiIdleTimeout = 100 * time.Millisecond
 	s := w.start(nil)
-	c := decode[apitypes.Context](t, s.must(200, "GET", "/context", nil))
-	s.must(201, "POST", "/projects/"+c.Project.ID.String()+"/credential-accounts", map[string]any{"purpose": "model", "provider": "anthropic", "name": "strict-node synthetic model account", "credential": map[string]string{"type": "api_key", "key": "synthetic-task-console-key"}})
 	t.Logf("strict App dataDir=%s console=%s", w.cfg.DataDir, s.url)
 	return w, s
 }

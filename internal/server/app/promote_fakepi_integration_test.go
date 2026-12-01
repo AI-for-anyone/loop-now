@@ -15,7 +15,6 @@ import (
 	"loop-now/internal/server/apitypes"
 	"loop-now/internal/server/auth"
 	"loop-now/internal/server/config"
-	"loop-now/internal/server/preflight"
 	"loop-now/internal/server/taskmodel"
 	"loop-now/internal/server/workflow"
 	"loop-now/internal/testutil/fakepibin"
@@ -28,23 +27,18 @@ import (
 // fakePi wrapped to report that version. Real App, TEST PG/Redis and fakePi.
 func promoteWorld(t *testing.T) *world {
 	t.Helper()
-	real, err := preflight.Resolve(context.Background(), preflight.Options{PiBin: "pi", PiVersion: "1.4.0", NodeBin: "node",
-		WorkRoot: filepath.Join(t.TempDir(), "probe"), HomeDirs: []string{"/nonexistent-home"}})
-	if err != nil {
-		t.Skipf("no usable Pi 1.4.0 on this machine (needed to read the model catalog): %v", err)
-	}
 	wrapper := filepath.Join(t.TempDir(), "pi")
-	if err = os.WriteFile(wrapper, []byte("#!/bin/sh\nif [ \"$1\" = --version ] || [ \"$1\" = -v ]; then echo 1.4.0; exit 0; fi\nexec "+fakepibin.Path(t)+" \"$@\"\n"), 0o755); err != nil {
+	if err := os.WriteFile(wrapper, []byte("#!/bin/sh\nif [ \"$1\" = --version ] || [ \"$1\" = -v ]; then echo 1.4.0; exit 0; fi\nexec "+fakepibin.Path(t)+" \"$@\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	return &world{t: t, piAIDir: real.PiAIDir, cfg: config.Config{
+	return &world{t: t, piBin: wrapper, cfg: config.Config{
 		TaskMaxSteps: 100, TaskMaxEdges: 300, TaskMaxVisits: 1000, TaskMaxRequest: 1 << 20, TaskMaxArtifact: 20 << 20, TaskMaxSession: 100 << 20, TaskReconcileInterval: 50 * time.Millisecond, TaskEventPoll: 10 * time.Millisecond, TaskRecordTimeout: time.Second,
 		DataDir:    t.TempDir(),
 		ListenAddr: "127.0.0.1:0", AllowedHosts: []string{"localhost", "127.0.0.1", "::1"}, ConsoleOrigins: []string{"http://localhost:5173"},
 		WorkRoot: filepath.Join(t.TempDir(), "work"), DefaultOrgName: "Default org", DefaultProjectName: "Default project",
-		PiBin: wrapper, PiVersion: "1.4.0", PiMaxProcesses: 2, PiIdleTimeout: time.Minute, PiStartTimeout: 10 * time.Second,
+		PiMaxProcesses: 2, PiIdleTimeout: time.Minute, PiStartTimeout: 10 * time.Second,
 		PiStopGrace: 2 * time.Second, AbortTimeout: 2 * time.Second, GitCloneTimeout: 30 * time.Second, CLIInstallTimeout: time.Minute,
-		NodeBin: "node", PiAIDir: real.PiAIDir, ReconcileInterval: 500 * time.Millisecond,
+		NodeBin: "node", ReconcileInterval: 500 * time.Millisecond,
 		SSEKeepalive: time.Second, EventStreamMaxLen: 1000, ShutdownTimeout: 10 * time.Second,
 		MaxUploadFile: 1 << 20, MaxSkillArchive: 1 << 20, MaxSkillEntries: 50, MaxCredential: 4096, MaxMessage: 1 << 16,
 		TextEditExtensions: []string{".md"}, TextEditMax: 1 << 16, MaxInboxMessage: 1 << 16, InboxPreviewChars: 200, InboxPageMax: 100,
@@ -99,8 +93,7 @@ func TestPromoteToInterruptActualAppFakePi(t *testing.T) {
 	s := w.start(nil)
 	defer s.stop()
 	ctx := context.Background()
-	project := decode[apitypes.Context](t, s.must(200, "GET", "/context", nil)).Project.ID
-	s.must(201, "POST", "/projects/"+project.String()+"/credential-accounts", map[string]any{"purpose": "model", "provider": "anthropic", "name": "synthetic", "credential": map[string]string{"type": "api_key", "key": "synthetic-key"}})
+	_ = decode[apitypes.Context](t, s.must(200, "GET", "/context", nil)).Project.ID
 	path, agent := s.createAgent("Promoter")
 	send := func(text, whenBusy string) apitypes.Run {
 		body := map[string]any{"text": text}
@@ -174,7 +167,6 @@ func TestPromoteTaskNodeInboxActualAppFakePi(t *testing.T) {
 	defer s.stop()
 	ctx := context.Background()
 	project := decode[apitypes.Context](t, s.must(200, "GET", "/context", nil)).Project.ID
-	s.must(201, "POST", "/projects/"+project.String()+"/credential-accounts", map[string]any{"purpose": "model", "provider": "anthropic", "name": "synthetic", "credential": map[string]string{"type": "api_key", "key": "synthetic-key"}})
 	_, manager := s.createAgent("Manager")
 	_, worker := s.createAgent("Worker")
 	s.must(200, "PUT", "/projects/"+project.String()+"/manager", map[string]any{"agentId": manager.ID})

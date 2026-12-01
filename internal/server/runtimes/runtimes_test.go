@@ -9,15 +9,58 @@ import (
 	"testing"
 	"time"
 
+	"loop-now/internal/server/acpcli"
 	"loop-now/internal/server/agentruntime"
 	"loop-now/internal/server/claudecli"
 	"loop-now/internal/server/codexcli"
 	"loop-now/internal/server/runtimes"
 	"loop-now/internal/testutil/fakeclaudebin"
 	"loop-now/internal/testutil/fakecodexbin"
+	"loop-now/internal/testutil/fakepibin"
 )
 
-// TestChecker: pi is always available; claude-code reports claude's path, version and login state (only whether it is
+// Pi: found on the login shell's PATH like the other CLIs, its version from pi --version (older than the minimum is
+// version_unsupported), and its login from the last read of its model list (unknown before one).
+func TestPiStatus(t *testing.T) {
+	bin := fakepibin.Path(t)
+	env := func(_ context.Context, foundIn string) []string {
+		return []string{"HOME=" + t.TempDir(), "PATH=/usr/bin:/bin:" + foundIn}
+	}
+	login := ""
+	c := &runtimes.Checker{PiBin: bin, PiEnv: env, PiLogin: func() string { return login }}
+	pi := c.List(context.Background(), true)[0]
+	if pi.ID != "pi" || !pi.Available || *pi.Version != "1.4.0" || *pi.BinaryPath != bin || pi.Login == nil || pi.Login.State != "unknown" || pi.UnavailableReason != nil {
+		t.Fatalf("pi: %+v %+v", pi, pi.Login)
+	}
+	login = acpcli.LoggedIn
+	if got := c.List(context.Background(), true)[0].Login.State; got != "logged_in" {
+		t.Fatalf("logged in: %s", got)
+	}
+	login = acpcli.LoggedOut
+	if got := c.List(context.Background(), true)[0].Login.State; got != "logged_out" {
+		t.Fatalf("logged out: %s", got)
+	}
+	old := &runtimes.Checker{PiBin: bin, PiEnv: func(ctx context.Context, foundIn string) []string {
+		return append(env(ctx, foundIn), "FAKEPI_VERSION=1.3.0")
+	}}
+	if pi := old.List(context.Background(), true)[0]; pi.Available || *pi.UnavailableReason != "version_unsupported" || *pi.Version != "1.3.0" || pi.Login != nil {
+		t.Fatalf("old pi: %+v", pi)
+	}
+	dir := t.TempDir()
+	if err := os.Symlink(bin, filepath.Join(dir, "pi")); err != nil {
+		t.Fatal(err)
+	}
+	found := &runtimes.Checker{UserPath: func(context.Context) []string { return []string{t.TempDir(), dir} }, PiEnv: env}
+	if pi := found.List(context.Background(), true)[0]; !pi.Available || pi.BinaryPath == nil {
+		t.Fatalf("pi on the login shell's PATH: %+v", pi)
+	}
+	missing := &runtimes.Checker{UserPath: func(context.Context) []string { return []string{t.TempDir()} }, PiEnv: env}
+	if pi := missing.List(context.Background(), true)[0]; pi.Available || *pi.UnavailableReason != "not_found" || pi.BinaryPath != nil {
+		t.Fatalf("pi not found: %+v", pi)
+	}
+}
+
+// TestChecker: pi is not found without a pi on the login shell's PATH; claude-code reports claude's path, version and login state (only whether it is
 // logged in, the method and the subscription type, no email or organization); results are cached and refresh checks
 // again; when claude cannot be found, the reason is not_found and login is null.
 func TestChecker(t *testing.T) {
@@ -26,10 +69,10 @@ func TestChecker(t *testing.T) {
 	helperEnv := func(_ context.Context, home string) []string {
 		return claudecli.Env(claudecli.EnvOptions{Home: home, User: "tester", Path: []string{"/usr/bin", "/bin"}})
 	}
-	c := &runtimes.Checker{PiVersion: func() string { return "1.4.0" }, ClaudeBin: fakeclaudebin.Path(t), RealHome: func() (string, error) { return home, nil },
+	c := &runtimes.Checker{ClaudeBin: fakeclaudebin.Path(t), RealHome: func() (string, error) { return home, nil },
 		ExecBasePath: "/usr/bin:/bin", HelperEnv: helperEnv, Now: func() time.Time { return now }}
 	list := c.List(context.Background(), false)
-	if len(list) != len(agentruntime.All()) || list[0].ID != "pi" || !list[0].Available || *list[0].Version != "1.4.0" || list[0].Login != nil {
+	if len(list) != len(agentruntime.All()) || list[0].ID != "pi" || list[0].Available || *list[0].UnavailableReason != "not_found" || list[0].Login != nil {
 		t.Fatalf("pi: %+v", list)
 	}
 	cc := list[1]
@@ -52,11 +95,11 @@ func TestChecker(t *testing.T) {
 	}
 	// When the helper environment has no USER, claude answers not logged in (exiting with 1): that is logged_out, not
 	// unknown.
-	noUser := &runtimes.Checker{PiVersion: func() string { return "1.4.0" }, ClaudeBin: c.ClaudeBin, RealHome: func() (string, error) { return t.TempDir(), nil }, ExecBasePath: "/usr/bin:/bin"}
+	noUser := &runtimes.Checker{ClaudeBin: c.ClaudeBin, RealHome: func() (string, error) { return t.TempDir(), nil }, ExecBasePath: "/usr/bin:/bin"}
 	if got := noUser.List(context.Background(), true)[1].Login; got == nil || got.State != "logged_out" {
 		t.Fatalf("not logged in should be logged_out: %+v", got)
 	}
-	missing := &runtimes.Checker{PiVersion: func() string { return "1.4.0" }, UserPath: func(context.Context) []string { return []string{t.TempDir()} },
+	missing := &runtimes.Checker{UserPath: func(context.Context) []string { return []string{t.TempDir()} },
 		RealHome: func() (string, error) { return home, nil }}
 	if cc := missing.List(context.Background(), true)[1]; cc.Available || cc.UnavailableReason == nil || *cc.UnavailableReason != "not_found" || cc.Login != nil || cc.BinaryPath != nil {
 		t.Fatalf("claude not found: %+v", cc)
@@ -70,7 +113,7 @@ func TestCodexStatus(t *testing.T) {
 	env := func(context.Context) []string {
 		return codexcli.Env(codexcli.EnvOptions{Home: t.TempDir(), CodexHome: codexHome, Path: []string{"/usr/bin", "/bin"}})
 	}
-	c := &runtimes.Checker{PiVersion: func() string { return "1.4.0" }, CodexBin: fakecodexbin.Path(t), CodexEnv: env,
+	c := &runtimes.Checker{CodexBin: fakecodexbin.Path(t), CodexEnv: env,
 		RealHome: func() (string, error) { return t.TempDir(), nil }}
 	cx := c.List(context.Background(), true)[2]
 	if cx.ID != "codex" || !cx.Available || *cx.Version != "0.167.0" || *cx.BinaryPath != c.CodexBin || cx.UnavailableReason != nil ||
@@ -81,13 +124,13 @@ func TestCodexStatus(t *testing.T) {
 	if got := c.List(context.Background(), true)[2].Login; got.State != "logged_out" || got.AuthMethod != nil {
 		t.Fatalf("logged out: %+v", got)
 	}
-	old := &runtimes.Checker{PiVersion: func() string { return "1.4.0" }, CodexBin: c.CodexBin, RealHome: c.RealHome, CodexEnv: func(ctx context.Context) []string {
+	old := &runtimes.Checker{CodexBin: c.CodexBin, RealHome: c.RealHome, CodexEnv: func(ctx context.Context) []string {
 		return append(env(ctx), "FAKECODEX_VERSION=0.150.0")
 	}}
 	if cx := old.List(context.Background(), true)[2]; cx.Available || cx.UnavailableReason == nil || *cx.UnavailableReason != "version_unsupported" || *cx.Version != "0.150.0" || cx.Login != nil {
 		t.Fatalf("too old: %+v", cx)
 	}
-	missing := &runtimes.Checker{PiVersion: func() string { return "1.4.0" }, UserPath: func(context.Context) []string { return []string{t.TempDir()} },
+	missing := &runtimes.Checker{UserPath: func(context.Context) []string { return []string{t.TempDir()} },
 		RealHome: c.RealHome, CodexEnv: env}
 	if cx := missing.List(context.Background(), true)[2]; cx.Available || *cx.UnavailableReason != "not_found" || cx.BinaryPath != nil || cx.Login != nil {
 		t.Fatalf("not found: %+v", cx)

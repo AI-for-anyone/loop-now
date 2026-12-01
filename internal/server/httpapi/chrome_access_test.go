@@ -11,7 +11,7 @@ import (
 // keeps it, and a change bumps the config version (Claude Code restarts with the new flag at the next message).
 func TestAgentChromeAccess(t *testing.T) {
 	e := newEnv(t)
-	e.api.Config.Models = modelcatalog.New("1", nil, []modelcatalog.Provider{modelcatalog.ClaudeCodeProvider()})
+	e.api.Config.Models = modelcatalog.New([]modelcatalog.Provider{modelcatalog.ClaudeCodeProvider()})
 	claude := map[string]any{"provider": "claude-code", "modelId": "opus"}
 	plain := decode[apitypes.Agent](t, e.expect(201, "POST", e.agents(), map[string]any{"name": "plain", "model": claude}))
 	if plain.ChromeAccess {

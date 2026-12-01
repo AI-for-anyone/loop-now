@@ -12,36 +12,29 @@ import (
 	"time"
 
 	authhelper "loop-now/auth-helper"
-	"loop-now/internal/server/preflight"
 )
 
 // Uses installed Pi 1.4 and its actual Codex request builder. The only fetch is
 // intercepted in-process and returns a deterministic 400: no provider call,
 // OAuth, credentials from HOME or real model inference is involved.
 func TestInstalledPi14CodexServiceTierRequests(t *testing.T) {
-	if _, err := exec.LookPath("pi"); err != nil {
-		t.Skip("pi is not installed on this machine")
-	}
+	r := installedPi(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 	defer cancel()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := preflight.Resolve(ctx, preflight.Options{PiBin: "pi", PiVersion: "1.4.0", NodeBin: "node", WorkRoot: filepath.Join(root, "work"), HomeDirs: []string{"/nonexistent"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Log("Pi", r.PiPackageDir, "Node", r.NodeBin)
+	t.Log("Pi", r.CLI, "Node", r.Node)
 	private := filepath.Join(root, "private")
 	if err = os.Mkdir(private, 0700); err != nil {
 		t.Fatal(err)
 	}
-	_, entry, err := authhelper.Install(filepath.Join(private, "helper"))
+	dir, err := authhelper.Install(filepath.Join(private, "helper"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	extension := filepath.Join(filepath.Dir(entry), "codex-service-tier.mjs")
+	extension := filepath.Join(dir, "codex-service-tier.mjs")
 	preload := filepath.Join(root, "network-fixture.mjs")
 	script := `import {zstdDecompressSync} from 'node:zlib';import net from 'node:net';import tls from 'node:tls';import dgram from 'node:dgram';import{appendFileSync,writeFileSync}from'node:fs';let denied=0,captured=0;const deny=()=>{denied++;if(denied===1)process.stderr.write(new Error('fixture socket blocked').stack+'\n');throw Error('socket forbidden by service-tier fixture')};net.Socket.prototype.connect=deny;tls.connect=deny;dgram.createSocket=deny;globalThis.WebSocket=class{constructor(){throw Error('fixture disables WebSocket before dialing')}};globalThis.__tierFixtureFetch=async(input,init)=>{const u=String(input);if(!(u.startsWith('https://chatgpt.com/backend-api/')||u.startsWith('https://api.openai.com/v1/')))deny();const encoding=new Headers(init.headers).get('content-encoding');const raw=encoding==='zstd'?zstdDecompressSync(init.body).toString():typeof init.body==='string'?init.body:Buffer.from(init.body).toString();const body=JSON.parse(raw);appendFileSync(process.env.TIER_REPORT,JSON.stringify({serviceTier:body.service_tier??null,model:body.model})+'\n');captured++;return new Response(JSON.stringify({error:{message:'fixture unsupported tier: no downgrade permitted',type:'invalid_request_error'}}),{status:400,headers:{'content-type':'application/json'}})};process.on('exit',()=>writeFileSync(process.env.TIER_NETWORK,JSON.stringify({denied,captured})));`
 	if err = os.WriteFile(preload, []byte(script), 0600); err != nil {
@@ -72,11 +65,11 @@ func TestInstalledPi14CodexServiceTierRequests(t *testing.T) {
 			if tier == "noncodex" {
 				provider, model = "openai", "gpt-4o"
 			}
-			args := []string{"--import", preload, filepath.Join(r.PiPackageDir, "dist/bundle/cli.js"), "--mode", "rpc", "--offline", "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-themes", "--provider", provider, "--model", model, "--session", session, "-e", transport}
+			args := []string{"--import", preload, r.CLI, "--mode", "rpc", "--offline", "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-themes", "--provider", provider, "--model", model, "--session", session, "-e", transport}
 			if tier != "legacy" && tier != "noncodex" {
 				args = append(args, "-e", extension)
 			}
-			cmd := exec.Command(r.NodeBin, args...)
+			cmd := exec.Command(r.Node, args...)
 			cmd.Dir = root
 			cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "PI_CODING_AGENT_DIR=" + home, "PI_TELEMETRY=0", "PI_OFFLINE=1", "TIER_REPORT=" + report, "TIER_NETWORK=" + network}
 			if tier != "legacy" && tier != "noncodex" {

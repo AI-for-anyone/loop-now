@@ -1,19 +1,29 @@
 package modelcatalog
 
-import "loop-now/internal/server/agentruntime"
+import (
+	"slices"
 
-// SourceLocalCLI marks models provided by a CLI installed on the user's computer: they are run by the matching runtime,
-// use the CLI's own login, and need no account.
-const SourceLocalCLI = "local_cli"
+	"loop-now/internal/server/agentruntime"
+)
 
 // localSources are the model providers a runtime brings itself, by runtime id, as they are before the CLI was asked:
-// Claude Code's are fixed; Codex's, Grok's and Antigravity's are empty until Registry.SetLocalProviders gives the models
-// the local CLI lists.
+// Claude Code's are fixed; Codex's, Grok's and Antigravity's are empty, and Pi has none, until Registry.SetLocalProviders
+// gives the models the local CLI lists.
 var localSources = map[string]func() []Provider{
 	agentruntime.ClaudeCode:  func() []Provider { return []Provider{ClaudeCodeProvider()} },
 	agentruntime.Codex:       func() []Provider { return []Provider{CodexProvider(nil)} },
 	agentruntime.Grok:        func() []Provider { return []Provider{GrokProvider(nil)} },
 	agentruntime.Antigravity: func() []Provider { return []Provider{AntigravityProvider(nil)} },
+}
+
+// localIDs are the ids of the providers the runtime always has (its registry entry's); none for Pi, whose providers are
+// the ones its CLI lists.
+func localIDs(runtime string) []string {
+	rt, ok := agentruntime.ByID(runtime)
+	if !ok {
+		return nil
+	}
+	return rt.Providers
 }
 
 // LocalCommandDefaultModel is the one model of a local ACP command's provider: whatever model the program uses by
@@ -27,15 +37,21 @@ func LocalCommandProvider(rt agentruntime.Runtime) Provider {
 }
 
 // withLocal returns base plus the providers the runtimes bring themselves (in registry order): the ones a runtime's
-// CLI listed (listed, by runtime id) or else its local source. The ids of those providers are reserved: providers in
-// base with the same id (custom ones from models.json) are not published.
+// CLI listed (listed, by runtime id) or else its local source. The ids of the providers a runtime other than the
+// default one (Pi) runs are reserved: a provider Pi lists under such an id (a custom one from its models.json), and one
+// in base with the id of any provider a runtime brings, are not published.
 func withLocal(base *Catalog, listed map[string][]Provider) *Catalog {
-	if base == nil {
-		return nil
+	reserved := map[string]bool{}
+	for _, rt := range agentruntime.All() {
+		for _, id := range rt.Providers {
+			reserved[id] = true
+		}
 	}
 	var local []Provider
 	for _, rt := range agentruntime.All() {
 		switch providers, ok := listed[rt.ID]; {
+		case ok && rt.IsDefault():
+			local = append(local, slices.DeleteFunc(slices.Clone(providers), func(p Provider) bool { return reserved[p.ID] })...)
 		case ok:
 			local = append(local, providers...)
 		case rt.Command != nil:
@@ -44,17 +60,16 @@ func withLocal(base *Catalog, listed map[string][]Provider) *Catalog {
 			local = append(local, localSources[rt.ID]()...)
 		}
 	}
-	reserved := map[string]bool{}
 	for _, p := range local {
 		reserved[p.ID] = true
 	}
-	providers := make([]Provider, 0, len(base.Providers)+len(local))
-	for _, p := range base.Providers {
-		if !reserved[p.ID] {
-			providers = append(providers, p)
+	providers := make([]Provider, 0, len(local))
+	if base != nil {
+		for _, p := range base.Providers {
+			if !reserved[p.ID] {
+				providers = append(providers, p)
+			}
 		}
 	}
-	c := New(base.PiVersion, base.GeneratedAt, append(providers, local...))
-	c.Revision, c.providerConfig = base.Revision, base.providerConfig
-	return c
+	return New(append(providers, local...))
 }

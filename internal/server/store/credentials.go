@@ -12,11 +12,9 @@ import (
 	"loop-now/internal/server/db"
 )
 
-// Credential purposes.
-const (
-	PurposeModel = "model"
-	PurposeCLI   = "cli"
-)
+// PurposeCLI is the purpose of every credential the platform keeps: a template CLI's (the platform keeps no model keys;
+// each Agent runtime uses its own CLI's login).
+const PurposeCLI = "cli"
 
 // CredentialRow is one credential (plaintext) with its metadata.
 type CredentialRow struct {
@@ -106,9 +104,9 @@ func scanCredential(row db.Scanner) (CredentialRow, error) {
 	return c, err
 }
 
-// ListCredentials returns all of the Agent's credentials (content and metadata).
+// ListCredentials returns all of the Agent's CLI credentials (content and metadata).
 func (s *Store) ListCredentials(ctx context.Context, agentID uuid.UUID) ([]CredentialRow, error) {
-	rows, err := s.Pool.Query(ctx, `SELECT `+credentialColumns+` FROM agent_credentials WHERE agent_id = $1 ORDER BY purpose, cli_name`, agentID)
+	rows, err := s.Pool.Query(ctx, `SELECT `+credentialColumns+` FROM agent_credentials WHERE agent_id = $1 AND purpose = 'cli' ORDER BY cli_name`, agentID)
 	if err != nil {
 		return nil, err
 	}

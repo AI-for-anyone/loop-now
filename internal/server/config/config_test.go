@@ -76,9 +76,6 @@ func TestLoadDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if c.PiVersion != "1.4.0" {
-		t.Fatalf("Pi baseline = %q", c.PiVersion)
-	}
 	if c.ListenAddr != "127.0.0.1:8780" {
 		t.Errorf("ListenAddr = %q", c.ListenAddr)
 	}
@@ -457,10 +454,10 @@ func TestBundledDefaults(t *testing.T) {
 		t.Fatalf("should require configuration without loopctl-dist: %v", err)
 	}
 	c, err := Load(envOf(requiredEnv()))
-	if err != nil || c.NodeBin != "node" || c.PiBin != "pi" || c.PluginHostEntry != "" || c.PluginOfficialDir != "" {
+	if err != nil || c.NodeBin != "node" || c.PluginHostEntry != "" || c.PluginOfficialDir != "" {
 		t.Fatalf("should keep the original defaults without bundled files: %v %+v", err, c)
 	}
-	for _, rel := range []string{BundledNode, BundledPi, BundledPluginHost} {
+	for _, rel := range []string{BundledNode, BundledPluginHost} {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, rel)), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -476,7 +473,7 @@ func TestBundledDefaults(t *testing.T) {
 	if c, err = Load(envOf(map[string]string{})); err != nil {
 		t.Fatal(err)
 	}
-	for got, want := range map[string]string{c.NodeBin: BundledNode, c.PiBin: BundledPi, c.LoopctlDistDir: BundledLoopctlDist, c.PluginHostEntry: BundledPluginHost, c.PluginOfficialDir: BundledPluginOfficial} {
+	for got, want := range map[string]string{c.NodeBin: BundledNode, c.LoopctlDistDir: BundledLoopctlDist, c.PluginHostEntry: BundledPluginHost, c.PluginOfficialDir: BundledPluginOfficial} {
 		if got != filepath.Join(dir, want) {
 			t.Errorf("should pick up the bundled %s: %q", want, got)
 		}

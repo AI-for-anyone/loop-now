@@ -3,13 +3,14 @@ package app_test
 import (
 	"context"
 	"encoding/json"
-	"github.com/google/uuid"
 	"loop-now/internal/server/apitypes"
 	"loop-now/internal/server/auth"
 	"loop-now/internal/server/inbox"
 	"loop-now/internal/server/taskmodel"
 	"loop-now/internal/server/workflow"
 	"testing"
+
+	"github.com/google/uuid"
 )
 
 // Real App wiring + PG/Redis + fakePi RPC. No callback substitutes or providers.

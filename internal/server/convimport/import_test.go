@@ -25,7 +25,7 @@ import (
 func importEnv(t *testing.T, f *fixture) (*Service, *store.Store) {
 	t.Helper()
 	s, st := newService(t, f)
-	s.Models = modelcatalog.New("1", nil, []modelcatalog.Provider{modelcatalog.ClaudeCodeProvider(),
+	s.Models = modelcatalog.New([]modelcatalog.Provider{modelcatalog.ClaudeCodeProvider(),
 		modelcatalog.CodexProvider([]modelcatalog.CodexModel{{ID: "gpt-6-luna", Name: "Luna"}, {ID: "gpt-6", Name: "GPT-6"}})})
 	s.WorkRoot = t.TempDir()
 	s.OrgID = f.org

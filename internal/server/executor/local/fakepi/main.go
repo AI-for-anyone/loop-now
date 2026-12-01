@@ -546,6 +546,8 @@ var defaultModels = []map[string]any{
 		"input": []string{"text", "image"}, "contextWindow": 500000, "maxTokens": 128000, "thinkingLevelMap": map[string]any{"minimal": nil, "xhigh": "xhigh"}},
 	{"id": "gpt-6.2-astra", "name": "GPT-6.2 Astra", "provider": "openai-codex", "api": "openai-codex-responses", "reasoning": true,
 		"input": []string{"text", "image"}, "contextWindow": 272000, "maxTokens": 128000, "thinkingLevelMap": map[string]any{"minimal": nil, "xhigh": "xhigh"}},
+	{"id": "text-only-1", "name": "Text Only 1", "provider": "local-text", "api": "openai-completions", "reasoning": false,
+		"input": []string{"text"}, "contextWindow": 32000, "maxTokens": 4096},
 }
 
 // availableModels is the answer of get_available_models.

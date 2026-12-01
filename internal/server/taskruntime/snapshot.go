@@ -15,21 +15,20 @@ import (
 
 	"loop-now/internal/server/clicredential"
 	"loop-now/internal/server/dbcli"
-	"loop-now/internal/server/modelcredential"
 	"loop-now/internal/server/prompts"
 )
 
 // schemaVersion 8 stores credentials as a plaintext object. Snapshots converted
 // from schemas 1–7 keep that schema in sourceVersion; its validation rules stay.
-// Schema 9 copies the base Agent folder. Schema 10 additionally freezes the
-// selected Provider's native models.json fragment. Schema 11 starts task
-// instances from a clean conversation. Schemas 8 to 10 stay readable.
+// Schema 9 copies the base Agent folder. Schema 10 froze the selected Provider's
+// models.json fragment, which went with the model accounts (migration 26 removed
+// it, the model binding and the model key from every snapshot). Schema 11 starts
+// task instances from a clean conversation. Schemas 8 to 10 stay readable.
 const schemaVersion = 11
 
 // frozenSourcesSchema is the last schema whose tasks sync frozen folder sources.
 const frozenSourcesSchema = 8
 const copiedAgentFolderSchema = 9
-const modelsJSONSchema = 10
 const cleanStartSchema = 11
 
 // latestSemantics are the rules of schema 7, applied to every new capture.
@@ -51,7 +50,6 @@ type Configuration struct {
 	// New captures store the concrete resolved level. Absent legacy fields stay absent.
 	ThinkingLevel       *string         `json:"thinkingLevel,omitempty"`
 	CredentialIdentity  string          `json:"credentialIdentity,omitempty"`
-	ModelsJSON          json.RawMessage `json:"modelsJson,omitempty"`
 	CredentialsRevision int64           `json:"credentialsRevision,omitempty"`
 	Prompts             *prompts.Layers `json:"prompts,omitempty"`
 	AgentID             uuid.UUID       `json:"agentId"`
@@ -81,8 +79,6 @@ type CredentialPayload struct {
 type Credentials struct {
 	LarkBinding   *clicredential.LarkBinding
 	GoogleBinding *clicredential.Binding
-	ModelAuth     *modelcredential.Binding
-	Model         map[string]string
 	CLI           map[string]CredentialPayload
 }
 
@@ -128,8 +124,6 @@ type payloadWire struct {
 type credentialsWire struct {
 	LarkBinding   *clicredential.LarkBinding `json:"larkBinding,omitempty"`
 	GoogleBinding *clicredential.Binding     `json:"googleBinding,omitempty"`
-	ModelAuth     *modelcredential.Binding   `json:"modelAuth,omitempty"`
-	Model         map[string]string          `json:"model"`
 	CLI           map[string]payloadWire     `json:"cli"`
 }
 
@@ -138,9 +132,6 @@ func Capture(scope Scope, snapshotID uuid.UUID, input CaptureInput) (*Snapshot, 
 		return nil, ErrInvalidInput
 	}
 	cfg := cloneConfig(input.Configuration)
-	if b := input.Credentials.ModelAuth; b != nil && (!b.Valid() || b.AgentID != scope.AgentID() || b.Provider != cfg.Provider || (b.OwnerKind == "project" && (cfg.Prompts == nil || cfg.Prompts.ProjectID == nil || *cfg.Prompts.ProjectID != *b.ProjectID))) {
-		return nil, ErrInvalidInput
-	}
 	if err := validateConfig(cfg, scope); err != nil {
 		return nil, err
 	}
@@ -148,9 +139,6 @@ func Capture(scope Scope, snapshotID uuid.UUID, input CaptureInput) (*Snapshot, 
 		return nil, ErrInvalidInput
 	}
 	creds := cloneCredentials(input.Credentials)
-	if creds.ModelAuth != nil && creds.ModelAuth.OwnerKind == "" {
-		creds.ModelAuth.OwnerKind = "agent"
-	}
 	if err := validateCredentials(creds, cfg.CLIs); err != nil {
 		return nil, err
 	}
@@ -193,20 +181,6 @@ func (s *Snapshot) Credentials() (Credentials, error) {
 	}
 	version := s.env.semantics()
 	c := cloneCredentials(fromWire(*s.env.Credentials))
-	if b := c.ModelAuth; b != nil && (version == 1 || !b.Valid() || b.AgentID != s.Scope().AgentID() || b.Provider != s.env.Configuration.Provider) {
-		return Credentials{}, ErrCredentials
-	}
-	if c.ModelAuth != nil {
-		if version < 4 && (c.ModelAuth.OwnerKind != "" || c.ModelAuth.ProjectID != nil || c.ModelAuth.AccountID != nil) {
-			return Credentials{}, ErrCredentials
-		}
-		if version >= 4 && c.ModelAuth.OwnerKind == "" {
-			return Credentials{}, ErrCredentials
-		}
-		if c.ModelAuth.OwnerKind == "project" && (s.env.Configuration.Prompts == nil || s.env.Configuration.Prompts.ProjectID == nil || *s.env.Configuration.Prompts.ProjectID != *c.ModelAuth.ProjectID) {
-			return Credentials{}, ErrCredentials
-		}
-	}
 	if validateCredentials(c, s.env.Configuration.CLIs) != nil {
 		return Credentials{}, ErrCredentials
 	}
@@ -281,9 +255,6 @@ func validateEnvelope(e envelope) error {
 	if !supportedSchema(e.SchemaVersion) || e.SchemaVersion >= copiedAgentFolderSchema && e.SourceVersion != 0 || e.SourceVersion < 0 || e.SourceVersion > latestSemantics || e.SnapshotID == uuid.Nil || e.Credentials == nil || !scope.Valid() || !scope.IsTask() {
 		return ErrInvalidEncoding
 	}
-	if e.SchemaVersion < modelsJSONSchema && len(e.Configuration.ModelsJSON) > 0 {
-		return ErrInvalidEncoding
-	}
 	version := e.semantics()
 	if version < 4 && (e.Configuration.CredentialIdentity != "" || e.Configuration.CredentialsRevision != 0) {
 		return ErrInvalidEncoding
@@ -301,14 +272,6 @@ func validateEnvelope(e envelope) error {
 func validateConfig(c Configuration, s Scope) error {
 	if c.AgentID != s.AgentID() || c.ConfigVersion < 1 || strings.TrimSpace(c.Provider) == "" || strings.TrimSpace(c.ModelID) == "" || !utf8.ValidString(c.Provider) || !utf8.ValidString(c.ModelID) || !utf8.ValidString(c.Prompt) {
 		return ErrInvalidInput
-	}
-	if len(c.ModelsJSON) > 0 {
-		var fragment struct {
-			Providers map[string]json.RawMessage `json:"providers"`
-		}
-		if strictJSON(c.ModelsJSON, &fragment) != nil || len(fragment.Providers) != 1 || fragment.Providers[c.Provider] == nil {
-			return ErrInvalidInput
-		}
 	}
 	seen := map[string]bool{}
 	for _, name := range c.CLIs {
@@ -353,12 +316,6 @@ func validateCredentials(c Credentials, clis []string) error {
 		if !slices.Contains(clis, name) || !validFiles(p.Files) || !validEnv(p.Env) {
 			return ErrInvalidInput
 		}
-	}
-	if c.ModelAuth != nil && (!c.ModelAuth.Valid() || len(c.Model) > 0) {
-		return ErrInvalidInput
-	}
-	if !validEnv(c.Model) {
-		return ErrInvalidInput
 	}
 	return nil
 }
@@ -420,7 +377,6 @@ func cloneConfig(c Configuration) Configuration {
 		level := *c.ThinkingLevel
 		c.ThinkingLevel = &level
 	}
-	c.ModelsJSON = slices.Clone(c.ModelsJSON)
 	c.Prompts = prompts.Clone(c.Prompts)
 	c.CLIs = slices.Clone(c.CLIs)
 	slices.Sort(c.CLIs)
@@ -432,21 +388,21 @@ func cloneConfig(c Configuration) Configuration {
 	return c
 }
 func cloneCredentials(c Credentials) Credentials {
-	out := Credentials{LarkBinding: cloneLarkBinding(c.LarkBinding), GoogleBinding: cloneGoogleBinding(c.GoogleBinding), ModelAuth: cloneBinding(c.ModelAuth), Model: maps.Clone(c.Model), CLI: map[string]CredentialPayload{}}
+	out := Credentials{LarkBinding: cloneLarkBinding(c.LarkBinding), GoogleBinding: cloneGoogleBinding(c.GoogleBinding), CLI: map[string]CredentialPayload{}}
 	for k, p := range c.CLI {
 		out.CLI[k] = CredentialPayload{maps.Clone(p.Env), cloneFiles(p.Files)}
 	}
 	return out
 }
 func toWire(c Credentials) credentialsWire {
-	w := credentialsWire{LarkBinding: cloneLarkBinding(c.LarkBinding), GoogleBinding: cloneGoogleBinding(c.GoogleBinding), ModelAuth: cloneBinding(c.ModelAuth), Model: maps.Clone(c.Model), CLI: map[string]payloadWire{}}
+	w := credentialsWire{LarkBinding: cloneLarkBinding(c.LarkBinding), GoogleBinding: cloneGoogleBinding(c.GoogleBinding), CLI: map[string]payloadWire{}}
 	for k, p := range c.CLI {
 		w.CLI[k] = payloadWire{maps.Clone(p.Env), cloneFiles(p.Files)}
 	}
 	return w
 }
 func fromWire(w credentialsWire) Credentials {
-	c := Credentials{LarkBinding: cloneLarkBinding(w.LarkBinding), GoogleBinding: cloneGoogleBinding(w.GoogleBinding), ModelAuth: cloneBinding(w.ModelAuth), Model: w.Model, CLI: map[string]CredentialPayload{}}
+	c := Credentials{LarkBinding: cloneLarkBinding(w.LarkBinding), GoogleBinding: cloneGoogleBinding(w.GoogleBinding), CLI: map[string]CredentialPayload{}}
 	for k, p := range w.CLI {
 		c.CLI[k] = CredentialPayload{p.Env, p.Files}
 	}
@@ -468,14 +424,6 @@ func (CredentialPayload) Format(f fmt.State, _ rune) {
 }
 func (CaptureInput) Format(f fmt.State, _ rune) {
 	io.WriteString(f, "taskruntime.CaptureInput<redacted>")
-}
-
-func cloneBinding(b *modelcredential.Binding) *modelcredential.Binding {
-	if b == nil {
-		return nil
-	}
-	copy := b.Clone()
-	return &copy
 }
 
 // Schema5 validates the entire static connection set and its owner.

@@ -60,13 +60,13 @@ func TestTaskStepOnGoneProvider(t *testing.T) {
 	if _, err := svc.Store.Pool.Exec(ctx, `UPDATE task_instances SET snapshot=$2 WHERE id=$1`, p.RuntimeID, data); err != nil {
 		t.Fatal(err)
 	}
-	without := modelcatalog.New("1.4.0", nil, []modelcatalog.Provider{{ID: "anthropic", AuthMethods: []string{"api_key"}}})
+	without := modelcatalog.New([]modelcatalog.Provider{{ID: "anthropic", AuthMethods: []string{"api_key"}}})
 	_, err = (&Source{Store: svc.Store, Models: without}).ExecutionSnapshot(ctx, p.RuntimeID)
 	var unavailable *agentconfig.ModelUnavailableError
 	if !errors.As(err, &unavailable) || unavailable.Provider != provider || unavailable.ModelID != model {
 		t.Fatalf("a gone provider should ask for another model: %v", err)
 	}
-	with := modelcatalog.New("1.4.0", nil, []modelcatalog.Provider{{ID: provider, AuthMethods: []string{"oauth"}, Models: []modelcatalog.Model{{ID: model, Name: "Grok 4"}}}})
+	with := modelcatalog.New([]modelcatalog.Provider{{ID: provider, Models: []modelcatalog.Model{{ID: model, Name: "Grok 4"}}}})
 	if _, err = (&Source{Store: svc.Store, Models: with}).ExecutionSnapshot(ctx, p.RuntimeID); errors.As(err, &unavailable) || !errors.Is(err, agentconfig.ErrCredentialUnavailable) {
 		t.Fatalf("with the provider in the catalog the frozen credential is resolved (and here missing): %v", err)
 	}

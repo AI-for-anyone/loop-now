@@ -78,7 +78,6 @@ func TestWebTaskConsoleMessagesIntegration(t *testing.T) {
 	_ = managerPath
 	dc := decode[apitypes.Context](t, s.must(200, "GET", "/context", nil))
 	s.must(200, "PUT", "/projects/"+dc.Project.ID.String()+"/manager", map[string]any{"agentId": manager.ID})
-	s.must(201, "POST", "/projects/"+dc.Project.ID.String()+"/credential-accounts", map[string]any{"purpose": "model", "provider": "anthropic", "name": "web-strict-synthetic-model", "credential": map[string]any{"type": "api_key", "key": "synthetic-web-strict-only"}})
 	s.must(202, "POST", workerPath+"/messages", map[string]any{"text": "!text=web-strict-normal-baseline"})
 	s.waitIdle(workerPath)
 	normal, err := s.a.Store.GetAgentSession(ctx, worker.ID)

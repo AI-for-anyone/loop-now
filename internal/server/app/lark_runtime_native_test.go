@@ -9,7 +9,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/google/uuid"
 	"io"
 	"loop-now/internal/server/apitypes"
 	"loop-now/internal/server/auth"
@@ -30,6 +29,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 
 	"loop-now/internal/server/config"
 )
@@ -214,11 +215,11 @@ func TestLarkNativeAppCapturedAThenNextRoundB(t *testing.T) {
 	// Its output stays in the isolated workspace and never corrupts RPC stdout.
 	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'" }
 	wrapper := filepath.Join(t.TempDir(), "native-before-fakepi")
-	script := "#!/bin/sh\nset -eu\nif [ \"${1-}\" = --version ]; then exec " + quote(w.cfg.PiBin) + " \"$@\"; fi\nif [ -n \"${LOOP_NOW_LARK_EXEC_URL-}\" ]; then\nlark-cli api GET /open-apis/im/v1/messages --params '{\"container_id_type\":\"chat\",\"container_id\":\"oc_synthetic\"}' --page-all --page-delay 50 --page-limit 2 --as user > native-output.json 2> native-error.txt\nfi\nexec " + quote(w.cfg.PiBin) + " \"$@\"\n"
+	script := "#!/bin/sh\nset -eu\nif [ \"${1-}\" = --version ]; then exec " + quote(w.piBin) + " \"$@\"; fi\nif [ -n \"${LOOP_NOW_LARK_EXEC_URL-}\" ]; then\nlark-cli api GET /open-apis/im/v1/messages --params '{\"container_id_type\":\"chat\",\"container_id\":\"oc_synthetic\"}' --page-all --page-delay 50 --page-limit 2 --as user > native-output.json 2> native-error.txt\nfi\nexec " + quote(w.piBin) + " \"$@\"\n"
 	if e := os.WriteFile(wrapper, []byte(script), 0700); e != nil {
 		t.Fatal(e)
 	}
-	w.cfg.PiBin = wrapper
+	w.piBin = wrapper
 	w.cfg.PiIdleTimeout = 100 * time.Millisecond
 	s := w.start(func(c *config.Config) { c.LarkUserBundleDir = bundle })
 	defer func() { s.stop() }()
@@ -233,7 +234,6 @@ func TestLarkNativeAppCapturedAThenNextRoundB(t *testing.T) {
 		s.must(202, "POST", base, map[string]any{"operationId": op, "cli": "lark-cli", "authType": "lark_user", "sourceAccountId": source.ID, "expectedSourceRevision": source.Revision})
 		users[i] = *waitLarkApp(t, s, base, op, "succeeded").Account
 	}
-	s.must(201, "POST", accounts, map[string]any{"purpose": "model", "provider": "anthropic", "name": "native fixture model", "credential": map[string]string{"type": "api_key", "key": "synthetic-native-model"}})
 	path, agent := s.createAgent("native scoped")
 	s.must(200, "PUT", path+"/clis/lark-cli", nil)
 	selectUser := func(account uuid.UUID) {

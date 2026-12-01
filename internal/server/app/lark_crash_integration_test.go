@@ -37,7 +37,7 @@ func TestLarkPendingCrashAppChild(t *testing.T) {
 	if e != nil {
 		os.Exit(62)
 	}
-	a, e := app.Build(context.Background(), &in.Config, config.NewLogger(io.Discard, "json", 0), app.Options{Listener: listener, HomeDirs: []string{"/nonexistent-home"}, LarkLoginHelper: p.Client})
+	a, e := app.Build(context.Background(), &in.Config, config.NewLogger(io.Discard, "json", 0), app.Options{PiBin: in.PiBin, Listener: listener, HomeDirs: []string{"/nonexistent-home"}, LarkLoginHelper: p.Client})
 	if e != nil {
 		os.Exit(63)
 	}
@@ -64,7 +64,7 @@ func TestLarkActualAppSIGKILLPendingFlowIsNotResumed(t *testing.T) {
 	}
 	original := sha256.Sum256(row.Secret)
 	seed.stop()
-	input := githubCrashInput{Config: w.cfg, Ready: filepath.Join(t.TempDir(), "ready.json")}
+	input := githubCrashInput{Config: w.cfg, Ready: filepath.Join(t.TempDir(), "ready.json"), PiBin: w.piBin}
 	r, wr, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)

@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"loop-now/internal/server/apitypes"
 	"loop-now/internal/server/app"
 	"loop-now/internal/server/auth"
@@ -18,6 +17,8 @@ import (
 	"loop-now/internal/server/taskmodel"
 	"loop-now/internal/server/workflow"
 	"loop-now/internal/testutil/fakecodexbin"
+
+	"github.com/google/uuid"
 )
 
 // A task step run by a Codex Agent ends and its cleanup succeeds: Codex keeps the instance's session (a thread) itself,

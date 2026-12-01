@@ -10,24 +10,26 @@ import (
 
 	"github.com/google/uuid"
 
-	"loop-now/internal/server/agentconfig"
 	"loop-now/internal/server/executor"
 	"loop-now/internal/server/modelcatalog"
-	"loop-now/internal/server/modelcredential"
 	"loop-now/internal/server/pluginhost"
 )
 
 // Nothing from plugins reaches Pi (plugins have only a platform side since 2026-11-28): Pi starts with only the
 // platform's own arguments, PATH and variables, and what an earlier version left in the Agent directory is removed
 // first: the plugin MCP servers' mcp.json and claude-mcp.json, and the recorded links to a plugin provider's
-// subscription account (only the links; what they point to is not touched), so auth.json is written as a file again.
+// subscription account (only the links; what they point to is not touched), and the whole Pi directory older versions
+// kept for the Agent.
 func TestNoPluginAssetsReachPi(t *testing.T) {
 	h := newHarness(t, nil, "")
 	dumpPath := filepath.Join(t.TempDir(), "dump.json")
 	h.env["FAKEPI_DUMP"] = dumpPath
-	id := h.agent(func(s *agentconfig.Snapshot) { s.ModelCredential, _ = modelcredential.APIKey("sk-test") })
+	id := h.agent(nil)
 	d := h.e.dirs(id)
 	if err := d.ensure(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(d.pi, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	old := `{"mcpServers":{"playwright-browser":{"command":"node","args":["/p/playwright/mcp/launch.mjs"]}}}`
@@ -70,7 +72,7 @@ func TestNoPluginAssetsReachPi(t *testing.T) {
 	if skills := argValues(got.Args, "--skill"); len(skills) != 1 || filepath.Dir(skills[0]) != d.skills {
 		t.Fatalf("only the platform's own Skill directory: %v", got.Args)
 	}
-	if got.Env["PATH"] != "/usr/bin:/bin:/usr/sbin:/sbin" {
+	if got.Env["PATH"] != "/usr/bin:/bin:/usr/sbin:/sbin:"+filepath.Dir(h.e.o.PiBin) {
 		t.Fatalf("PATH: %q", got.Env["PATH"])
 	}
 	for k := range got.Env {
@@ -78,13 +80,10 @@ func TestNoPluginAssetsReachPi(t *testing.T) {
 			t.Fatalf("plugin variable %s reached Pi", k)
 		}
 	}
-	for _, f := range []string{piMCPFile(d), d.claudeMCP, filepath.Join(d.root, providerLinksFile), links[1]} {
+	for _, f := range []string{piMCPFile(d), d.claudeMCP, filepath.Join(d.root, providerLinksFile), links[0], links[1], d.pi} {
 		if _, err := os.Lstat(f); !os.IsNotExist(err) {
 			t.Fatalf("%s should be removed: %v", f, err)
 		}
-	}
-	if info, err := os.Lstat(links[0]); err != nil || !info.Mode().IsRegular() {
-		t.Fatalf("auth.json should be a file again: %v %v", info, err)
 	}
 	if b, err := os.ReadFile(filepath.Join(state, "auth.json")); err != nil || string(b) != `{"grok-cli":{}}` {
 		t.Fatalf("what the link pointed to should not be touched: %s %v", b, err)
@@ -146,17 +145,17 @@ func TestExtensionDialogIsCancelled(t *testing.T) {
 	}
 }
 
-// An Agent whose model provider left the model catalog (one a plugin registered before 2026-11-28) fails its turn with
-// credential_unavailable and a message that asks for another model, and Pi does not start; a live process is not
-// counted as restarting with the next message, which fails first.
-func TestGoneProviderRunAsksForAnotherModel(t *testing.T) {
+// An Agent whose model provider no runtime's CLI lists (one a plugin registered before 2026-11-28, or one the Pi on this
+// computer does not have) fails its turn with model_not_listed and a message that names Pi and asks for another model,
+// and Pi does not start; a live process is not counted as restarting with the next message, which fails first.
+func TestNotListedProviderRunAsksForAnotherModel(t *testing.T) {
 	h := newHarness(t, nil, "")
 	id := h.agent(nil)
 	if res, _ := h.exec(id, "hi"); res.Outcome != executor.OutcomeCompleted {
 		t.Fatalf("first turn: %+v", res)
 	}
 	h.src.mu.Lock()
-	h.src.snapshotErr = &agentconfig.ModelUnavailableError{Provider: "grok-cli", ModelID: "grok-4"}
+	h.src.snapshotErr = &modelcatalog.NotListedError{Provider: "pi-grok-cli", ModelID: "grok-4"}
 	h.src.mu.Unlock()
 	if restart, err := h.e.RestartOnNextMessage(context.Background(), id); err != nil || restart {
 		t.Fatalf("the next message fails before it reaches the process, so it does not restart it: %v %v", restart, err)
@@ -165,8 +164,8 @@ func TestGoneProviderRunAsksForAnotherModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	res, _ := h.exec(id, "hi")
-	if res.Outcome != executor.OutcomeFailed || res.ErrorCode != executor.ErrCredentialUnavailable ||
-		res.ErrorMessage != "This Agent's model provider grok-cli is not in the model catalog, so grok-cli/grok-4 cannot run. Choose another model for the Agent and try again." {
+	if res.Outcome != executor.OutcomeFailed || res.ErrorCode != executor.ErrModelNotListed ||
+		res.ErrorMessage != "Pi does not list pi-grok-cli/grok-4 right now; try again shortly or choose another model." {
 		t.Fatalf("result: %+v", res)
 	}
 	if h.pid(id) != 0 {

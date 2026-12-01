@@ -15,14 +15,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/getkin/kin-openapi/openapi3"
-	"github.com/google/uuid"
 	"loop-now/internal/server/apitypes"
 	"loop-now/internal/server/auth"
 	"loop-now/internal/server/contracttest"
 	"loop-now/internal/server/messageimage"
 	"loop-now/internal/server/store"
 	"loop-now/internal/server/taskmodel"
+
+	"github.com/getkin/kin-openapi/openapi3"
+	"github.com/google/uuid"
 )
 
 func imageFixture(t *testing.T) []byte {
@@ -79,8 +80,7 @@ func TestMessageImagesAppPersistenceQueueAndTaskInbox(t *testing.T) {
 	s := w.start(nil)
 	defer s.stop()
 	ctx := context.Background()
-	project := s.a.API.O.Defaults.Project.ID.String()
-	s.must(201, "POST", "/projects/"+project+"/credential-accounts", map[string]any{"purpose": "model", "provider": "anthropic", "name": "offline image fixture", "credential": map[string]string{"type": "api_key", "key": "synthetic-image-only"}})
+	_ = s.a.API.O.Defaults.Project.ID.String()
 	path, a := s.createAgent("ImageAgent")
 	other, _ := s.createAgent("OtherImageAgent")
 	data := imageFixture(t)
@@ -225,7 +225,6 @@ func TestMessageImagesTaskQueueBatchRetainsScope(t *testing.T) {
 	s := w.start(nil)
 	defer s.stop()
 	ctx := context.Background()
-	s.must(201, "POST", "/projects/"+s.a.API.O.Defaults.Project.ID.String()+"/credential-accounts", map[string]any{"purpose": "model", "provider": "anthropic", "name": "queue image fixture", "credential": map[string]string{"type": "api_key", "key": "synthetic-only"}})
 	d, p := sleepTask(t, s, " !sleep=50ms !error=blocked_visual_queue")
 	taskWait(t, s, d.Task.ID, func(v taskmodel.Detail) bool { return v.Task.Status == "blocked" })
 	n := d.Nodes[0]
@@ -295,28 +294,13 @@ func TestMessageImagesUnsupportedModelAndQueuedConfigChange(t *testing.T) {
 	var provider, model string
 	for _, p := range s.a.API.Models.Snapshot().Providers {
 		for _, m := range p.Models {
-			if !s.a.API.Models.SupportsImages(p.ID, m.ID) {
-				for _, method := range p.AuthMethods {
-					if method == "api_key" {
-						provider, model = p.ID, m.ID
-						break
-					}
-				}
+			if provider == "" && !s.a.API.Models.SupportsImages(p.ID, m.ID) {
+				provider, model = p.ID, m.ID
 			}
-			if provider != "" {
-				break
-			}
-		}
-		if provider != "" {
-			break
 		}
 	}
 	if provider == "" {
-		t.Fatal("installed catalog lacks text-only api-key fixture model")
-	}
-	project := s.a.API.O.Defaults.Project.ID.String()
-	for _, pr := range []string{"anthropic", provider} {
-		s.must(201, "POST", "/projects/"+project+"/credential-accounts", map[string]any{"purpose": "model", "provider": pr, "name": "offline " + pr, "credential": map[string]string{"type": "api_key", "key": "synthetic-only"}})
+		t.Fatal("the Pi on this computer (fakepi) lists no text-only model")
 	}
 	path, a := s.createAgent("QueuedModelImages")
 	data := imageFixture(t)
@@ -351,7 +335,6 @@ func TestMessageImagesQueuedRestart(t *testing.T) {
 		}
 	}()
 	ctx := context.Background()
-	s.must(201, "POST", "/projects/"+s.a.API.O.Defaults.Project.ID.String()+"/credential-accounts", map[string]any{"purpose": "model", "provider": "anthropic", "name": "restart image fixture", "credential": map[string]string{"type": "api_key", "key": "synthetic-only"}})
 	path, a := s.createAgent("RestartImages")
 	data := imageFixture(t)
 	s.must(202, "POST", path+"/messages", map[string]any{"text": " !sleep=1h !text=interrupted_by_server_restart"})

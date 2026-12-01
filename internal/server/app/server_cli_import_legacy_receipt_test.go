@@ -12,12 +12,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"loop-now/internal/server/app"
 	"loop-now/internal/server/cliimport"
 	"loop-now/internal/server/cliimport/source"
 	"loop-now/internal/server/clitemplate"
 	"loop-now/internal/server/config"
+
+	"github.com/google/uuid"
 )
 
 // Receipts written under the removed master-key HMAC stay as history. They
@@ -41,7 +42,7 @@ func TestCLIImportLegacyReceiptRetainedButNeverMatched(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	a, e := app.Build(context.Background(), &w.cfg, config.NewLogger(io.Discard, "json", 0), app.Options{Listener: ln, HomeDirs: []string{"/nonexistent-home"}, CLIImportReaderFactory: func(context.Context) (cliimport.Reader, error) { return source.New(home, catalog) }})
+	a, e := app.Build(context.Background(), &w.cfg, config.NewLogger(io.Discard, "json", 0), app.Options{PiBin: w.piBin, Listener: ln, HomeDirs: []string{"/nonexistent-home"}, CLIImportReaderFactory: func(context.Context) (cliimport.Reader, error) { return source.New(home, catalog) }})
 	if e != nil {
 		t.Fatal(e)
 	}

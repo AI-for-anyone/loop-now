@@ -71,7 +71,7 @@ func TestConversationImportEndpoints(t *testing.T) {
 	writeClaudeSession(t, projects, id, cwd, "hello there")
 	e.api.ConvImport = &convimport.Service{Store: e.st, ClaudeProjects: func(context.Context) string { return projects },
 		CodexHome: func() string { return filepath.Join(home, ".codex") }, WorkRoot: t.TempDir(), OrgID: e.dc.Organization.ID,
-		Models: modelcatalog.New("1", nil, []modelcatalog.Provider{modelcatalog.ClaudeCodeProvider()})}
+		Models: modelcatalog.New([]modelcatalog.Provider{modelcatalog.ClaudeCodeProvider()})}
 	started := decode[apitypes.ConversationScan](t, e.expect(202, "POST", "/conversation-scans", map[string]any{}))
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		if decode[apitypes.ConversationScan](t, e.expect(200, "GET", "/conversation-scans/"+started.OperationID, nil)).State != "running" {
@@ -104,8 +104,8 @@ func TestConversationImportEndpoints(t *testing.T) {
 // working folder nor a mode other than Full access, and an Agent with a working folder cannot move to Pi.
 func TestAgentWorkingFolderSettings(t *testing.T) {
 	e := newEnv(t)
-	e.api.Config.Models = modelcatalog.New("1", nil, []modelcatalog.Provider{
-		{ID: "anthropic", APIKeyEnvVars: []string{"ANTHROPIC_API_KEY"}, Models: []modelcatalog.Model{{ID: "claude-x", Name: "Claude X", Input: []string{"text"}}}},
+	e.api.Config.Models = modelcatalog.New([]modelcatalog.Provider{
+		{ID: "anthropic", Models: []modelcatalog.Model{{ID: "claude-x", Name: "Claude X", Input: []string{"text"}}}},
 		modelcatalog.ClaudeCodeProvider()})
 	dir := t.TempDir()
 	e.expect(422, "POST", e.agents(), map[string]any{"name": "pi", "model": map[string]any{"provider": "anthropic", "modelId": "claude-x"}, "workingDirectory": dir})

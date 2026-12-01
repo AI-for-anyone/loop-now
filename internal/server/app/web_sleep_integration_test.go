@@ -83,19 +83,15 @@ func TestWebSleepIntegration(t *testing.T) {
 	w.cfg.SleepScanInterval = 50 * time.Millisecond
 	t.Setenv("FAKEPI_PROMPT_DELAY", "1200ms")
 	w.cfg.ExecEnvPassthrough = []string{"FAKEPI_PROMPT_DELAY"}
-	helper := &taskAuthOffline{}
-	helper.account.Store("unused-offline-sleep")
-	s := w.startOfflineAuth(helper)
+	w.cfg.PiMaxProcesses = 4
+	s := w.start(nil)
 	addr = s.a.Addr()
 	t.Cleanup(s.stop)
 	ctx := context.Background()
-	managerPath, manager := s.createAgent("SleepManager")
+	_, manager := s.createAgent("SleepManager")
 	workerPath, worker := s.createAgent("SleepWorker")
 	dc := decode[apitypes.Context](t, s.must(200, "GET", "/context", nil))
 	s.must(200, "PUT", "/projects/"+dc.Project.ID.String()+"/manager", map[string]any{"agentId": manager.ID})
-	for _, path := range []string{managerPath, workerPath} {
-		s.must(200, "PUT", path+"/model-credential", map[string]any{"provider": "anthropic", "key": "synthetic-offline-sleep"})
-	}
 	normalSleep := func() sleepmodel.Record {
 		s.waitIdle(workerPath)
 		s.must(202, "POST", workerPath+"/messages", map[string]any{"text": " !sleep=800ms !text=normal-sleep-source"})
@@ -265,7 +261,6 @@ func TestWebSleepIntegration(t *testing.T) {
 	audit["timerRuns"] = timers
 	audit["initialSleepEndedByQueuedWork"] = true
 	audit["blockedOrdinaryNodeUnchanged"] = true
-	audit["offlineRefreshes"] = helper.refreshes.Load()
 	audit["passed"] = !t.Failed()
 }
 
@@ -333,19 +328,15 @@ func TestWebSleepReconnectIntegration(t *testing.T) {
 	w.cfg.SleepScanInterval = 50 * time.Millisecond
 	t.Setenv("FAKEPI_PROMPT_DELAY", "1200ms")
 	w.cfg.ExecEnvPassthrough = []string{"FAKEPI_PROMPT_DELAY"}
-	helper := &taskAuthOffline{}
-	helper.account.Store("unused-reconnect-offline")
-	s := w.startOfflineAuth(helper)
+	w.cfg.PiMaxProcesses = 4
+	s := w.start(nil)
 	addr = s.a.Addr()
 	t.Cleanup(s.stop)
 	ctx := context.Background()
-	managerPath, manager := s.createAgent("ReconnectManager")
+	_, manager := s.createAgent("ReconnectManager")
 	workerPath, worker := s.createAgent("ReconnectWorker")
 	dc := decode[apitypes.Context](t, s.must(200, "GET", "/context", nil))
 	s.must(200, "PUT", "/projects/"+dc.Project.ID.String()+"/manager", map[string]any{"agentId": manager.ID})
-	for _, path := range []string{managerPath, workerPath} {
-		s.must(200, "PUT", path+"/model-credential", map[string]any{"provider": "anthropic", "key": "synthetic-reconnect-only"})
-	}
 	normalSleep := func(text string) sleepmodel.Record {
 		s.must(202, "POST", workerPath+"/messages", map[string]any{"text": text})
 		run := s.waitRunning(workerPath)

@@ -46,14 +46,13 @@ import (
 	"loop-now/internal/server/localmode"
 	"loop-now/internal/server/loopctldist"
 	"loop-now/internal/server/maintenance"
-	"loop-now/internal/server/modelauth"
 	"loop-now/internal/server/modelcatalog"
-	"loop-now/internal/server/modelconfig"
 	"loop-now/internal/server/pathpicker"
 	"loop-now/internal/server/permissions"
 	"loop-now/internal/server/pluginhost"
 	"loop-now/internal/server/plugins"
 	"loop-now/internal/server/preflight"
+	"loop-now/internal/server/projectaccounts"
 	"loop-now/internal/server/push"
 	"loop-now/internal/server/relay"
 	"loop-now/internal/server/remoteaccess"
@@ -77,8 +76,6 @@ type App struct {
 	CLIVerification *cliverifyservice.Service
 	Installer       *clitemplate.Installer
 	CLIAuth         *cliauth.Service
-	ModelAuth       *modelauth.Service
-	ModelSettings   *modelconfig.Service
 	Cfg             *config.Config
 	InstanceID      uuid.UUID
 	Log             *slog.Logger
@@ -139,8 +136,6 @@ type Options struct {
 	// LarkHTTPTransport is constructor-only isolation for loopback integration tests.
 	// Nil preserves the production fixed HTTPS transport; never configured via env/API.
 	LarkHTTPTransport http.RoundTripper
-	AuthLoginHelper   modelauth.LoginHelper
-	AuthRefresher     modelauth.Refresher
 	// Listener, when non-nil, is used as is (for tests); otherwise the server listens on the configured listen address.
 	Listener net.Listener
 	// ExternalListener, when non-nil, is the listener for the external port (for tests; TLS is still enabled with the
@@ -148,9 +143,9 @@ type Options struct {
 	ExternalListener net.Listener
 	// HomeDirs overrides the home directories used when validating the work root directory (for tests).
 	HomeDirs []string
-	// CodexBin is the codex executable (for tests); empty means look it up on the user's PATH. GrokBin and
-	// AntigravityBin are the same for grok and agy.
-	CodexBin, GrokBin, AntigravityBin string
+	// CodexBin is the codex executable (for tests); empty means look it up on the user's PATH. PiBin, GrokBin and
+	// AntigravityBin are the same for pi, grok and agy.
+	CodexBin, PiBin, GrokBin, AntigravityBin string
 	// RealHome replaces the real home directory of the user running the server, where local CLI logins are read (for
 	// tests); nil means os.UserHomeDir.
 	RealHome func() (string, error)
@@ -200,10 +195,7 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 		}
 		return a, err
 	}
-	res, err := preflight.Resolve(ctx, preflight.Options{
-		PiBin: cfg.PiBin, PiVersion: cfg.PiVersion, PiAIDir: cfg.PiAIDir, NodeBin: cfg.NodeBin,
-		ExecBasePath: cfg.ExecBasePath, WorkRoot: cfg.WorkRoot, HomeDirs: o.HomeDirs,
-	})
+	res, err := preflight.Resolve(ctx, preflight.Options{NodeBin: cfg.NodeBin, ExecBasePath: cfg.ExecBasePath, WorkRoot: cfg.WorkRoot, HomeDirs: o.HomeDirs})
 	if err != nil {
 		return a, err
 	}
@@ -216,7 +208,7 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 		}
 		return a, err
 	}
-	log.Info("startup checks passed", "piBin", res.PiBin, "piAIDir", res.PiAIDir, "workRoot", res.WorkRoot, "execBasePath", res.ExecBasePath)
+	log.Info("startup checks passed", "nodeBin", res.NodeBin, "workRoot", res.WorkRoot, "execBasePath", res.ExecBasePath)
 	if a.Store, err = store.Open(ctx, db.Options{Dir: dbDir, Logger: log}); err != nil {
 		return a, err
 	}
@@ -256,17 +248,8 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 		extTLS = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{cert}}
 	}
 
-	packageRoot := res.PiPackageDir
-	if packageRoot == "" {
-		packageRoot = filepath.Dir(filepath.Dir(filepath.Dir(res.PiAIDir)))
-	}
-	modelOptions := modelcatalog.Options{NodeBin: res.NodeBin, PiAIDir: res.PiAIDir, PiPackageDir: packageRoot, PiVersion: cfg.PiVersion, Path: res.ExecBasePath}
-	builtinModels, err := modelcatalog.Load(ctx, modelOptions)
-	if err != nil {
-		return a, err
-	}
-	models := modelcatalog.NewRegistry(builtinModels)
-	log.Info("loaded the Pi model catalog", "providers", len(builtinModels.Providers))
+	// The model catalog: each runtime's models, as its CLI on this computer lists them (read in the background below).
+	models := modelcatalog.NewRegistry(nil)
 
 	templates, err := clitemplate.Load(cfg.CLITemplateDir)
 	if err != nil {
@@ -274,14 +257,6 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 	}
 	if err = a.Store.Migrate(ctx, log); err != nil {
 		return a, err
-	}
-	a.ModelSettings = &modelconfig.Service{Store: a.Store, Models: models, Options: modelOptions}
-	settings, reloadErr := a.ModelSettings.Reload(ctx)
-	if reloadErr != nil {
-		return a, fmt.Errorf("read the custom model config: %w", reloadErr)
-	}
-	if settings.LoadError != "" {
-		log.Warn("custom model configuration is invalid; fell back to the built-in catalog", "error", settings.LoadError)
 	}
 	defaults, err := a.Store.EnsureDefaults(ctx, cfg.DefaultOrgName, cfg.DefaultProjectName)
 	if err != nil {
@@ -325,39 +300,25 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 		a.UserPath.Start()
 	}
 
-	// The login helper and platform extensions are installed content-addressed under platform/auth-helper/<digest>/:
-	// files from different builds never overwrite each other.
+	// The helper assets (the Codex service tier Pi extension, the CLI verification guard, the Google helpers) are
+	// installed content-addressed under platform/auth-helper/<digest>/: files from different builds never overwrite
+	// each other.
 	platformDir := filepath.Join(res.WorkRoot, "platform")
 	if err = os.MkdirAll(platformDir, 0700); err != nil {
 		return a, err
 	}
-	helperEntry, authExtension, err := authhelper.Install(filepath.Join(platformDir, "auth-helper"))
+	authRoot, err := authhelper.Install(filepath.Join(platformDir, "auth-helper"))
 	if err != nil {
 		return a, err
-	}
-	authRoot := filepath.Dir(helperEntry)
-	helper := &modelauth.Helper{Options: modelauth.HelperOptions{NodeBin: res.NodeBin, Entry: helperEntry, WorkRoot: platformDir, BasePath: res.ExecBasePath, PiPackageRoot: packageRoot, PiAIDir: res.PiAIDir, PiVersion: cfg.PiVersion, Timeout: cfg.AuthLoginTimeout, StopGrace: cfg.PiStopGrace}}
-	var login modelauth.LoginHelper = helper
-	var refresher modelauth.Refresher = helper
-	if o.AuthLoginHelper != nil {
-		login = o.AuthLoginHelper
-	}
-	if o.AuthRefresher != nil {
-		refresher = o.AuthRefresher
 	}
 	helperStopGrace := cfg.PiStopGrace
 	if helperStopGrace <= 0 {
 		helperStopGrace = 2 * time.Second
 	}
-	authCoordinator := modelauth.NewCoordinator(a.Store, refresher, modelauth.CoordinatorOptions{RefreshTimeout: cfg.AuthRefreshTimeout, RecordTimeout: cfg.AuthRecordTimeout, WaitTimeout: cfg.AuthIPCTimeout, RefreshDrainTimeout: helperStopGrace + 5*time.Second}, log)
-	a.ModelAuth = modelauth.NewService(a.Store, login, authCoordinator, models, modelauth.ServiceOptions{LoginTimeout: cfg.AuthLoginTimeout, RecordTimeout: cfg.AuthRecordTimeout, MaxCredential: cfg.MaxCredential}, log)
-	if err = a.Store.RecoverModelAuth(ctx); err != nil {
-		return a, err
-	}
 	if err = a.Store.SettleCredentialWipes(ctx); err != nil {
 		return a, err
 	}
-	projectCredentials := modelauth.NewProjectService(a.ModelAuth, templates, cfg.MaxCredential)
+	projectCredentials := projectaccounts.New(a.Store, templates, cfg.MaxCredential, log)
 	googleHelper := &cliauth.ProcessHelper{Options: cliauth.HelperOptions{WorkRoot: platformDir, StopGrace: cfg.PiStopGrace, Runtime: func(ctx context.Context) (cliauth.HelperRuntime, error) {
 		template, ok := templates.Get("gcloud")
 		if !ok {
@@ -406,8 +367,8 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 		return a, err
 	}
 
-	a.Config.ModelAuth = a.ModelAuth
-	a.ModelAuth.Changed = func(id uuid.UUID) {
+	a.Config.Accounts = projectCredentials
+	projectCredentials.Changed = func(id uuid.UUID) {
 		if a.Config.AgentChanged != nil {
 			a.Config.AgentChanged(id)
 		}
@@ -417,7 +378,7 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 	if u, err := user.Current(); err == nil {
 		username = u.Username
 	}
-	taskSource := &tasks.Source{ModelAuth: authCoordinator, Models: models, Normal: a.Config, Store: a.Store, WorkRoot: res.WorkRoot, GitBin: res.GitBin, Git: gitbin.New(res.GitBin, func(ctx context.Context) []string {
+	taskSource := &tasks.Source{Models: models, Normal: a.Config, Store: a.Store, WorkRoot: res.WorkRoot, GitBin: res.GitBin, Git: gitbin.New(res.GitBin, func(ctx context.Context) []string {
 		// The user's own PATH first, as their terminal sees it, then the server's.
 		return append(a.UserPath.Dirs(ctx), filepath.SplitList(os.Getenv("PATH"))...)
 	}), BasePath: res.ExecBasePath, MaxSessionBytes: cfg.TaskMaxSession, CloneTimeout: cfg.GitCloneTimeout, Templates: templates, Installer: installer}
@@ -442,8 +403,8 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 		return a, fmt.Errorf("cancel left-over permission requests: %w", err)
 	}
 	a.Executor = local.New(local.Options{Models: models, Hooks: appHooks{a}, Permissions: permissionSvc, LarkFactory: larkFactory, GoogleResolver: googleCoordinator, GoogleRuntimeEntry: filepath.Join(authRoot, "google_runtime.py"),
-		AuthResolver: authCoordinator, AuthExtension: authExtension, LegacyAuthExtension: filepath.Join(filepath.Dir(authExtension), "legacy-anthropic.mjs"), CodexServiceTierExtension: filepath.Join(filepath.Dir(authExtension), "codex-service-tier.mjs"), PiPackageRoot: packageRoot, PiAIDir: res.PiAIDir, AuthIPCTimeout: cfg.AuthIPCTimeout,
-		WorkRoot: res.WorkRoot, PiBin: res.PiBin, NodeBin: res.NodeBin, GitBin: res.GitBin, ExecBasePath: res.ExecBasePath, Passthrough: cfg.ExecEnvPassthrough,
+		CodexServiceTierExtension: filepath.Join(authRoot, "codex-service-tier.mjs"),
+		WorkRoot:                  res.WorkRoot, PiBin: o.PiBin, GitBin: res.GitBin, ExecBasePath: res.ExecBasePath, Passthrough: cfg.ExecEnvPassthrough,
 		Username: username, MaxProcesses: cfg.PiMaxProcesses, IdleTimeout: cfg.PiIdleTimeout, StartTimeout: cfg.PiStartTimeout,
 		StopGrace: cfg.PiStopGrace, AbortTimeout: cfg.AbortTimeout, ACPBackgroundWait: cfg.ACPBackgroundWait, CloneTimeout: cfg.GitCloneTimeout, InstanceID: a.InstanceID, Hostname: host,
 		StderrTailBytes: cfg.PiStderrTailBytes, Observer: taskObserver,
@@ -477,7 +438,7 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 	if err = tasks.ReconcileBackgroundTasks(ctx, a.Store, time.Now()); err != nil {
 		return a, err
 	}
-	if err = a.retirePluginProviders(ctx, projectCredentials, platformDir); err != nil {
+	if err = a.retireModelAccounts(ctx, platformDir); err != nil {
 		return a, err
 	}
 	if err = a.recoverPendingLarkSwitches(ctx, pendingLark, larkRuntime, cfg.TaskRecordTimeout); err != nil {
@@ -542,7 +503,7 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 	} else {
 		log.Info("no console files on the server; serving the API only (use vite in development, or set " + config.EnvWebDir + ")")
 	}
-	a.API = &httpapi.Server{Hooks: appHooks{a}, CLIImport: a.CLIImport, CLIVerification: a.CLIVerification, CLIAuth: a.CLIAuth, ModelAuth: a.ModelAuth, ModelSettings: a.ModelSettings, ProjectCredentials: projectCredentials,
+	a.API = &httpapi.Server{Hooks: appHooks{a}, CLIImport: a.CLIImport, CLIVerification: a.CLIVerification, CLIAuth: a.CLIAuth, ProjectCredentials: projectCredentials,
 		O: httpapi.Options{
 			AllowedHosts: cfg.AllowedHosts, ConsoleOrigins: cfg.ConsoleOrigins, Console: webui.Handler(console), SSEKeepalive: cfg.SSEKeepalive, TaskEventPoll: cfg.TaskEventPoll, Defaults: defaults,
 			Limits: apitypes.Limits{MaxMessageImages: cfg.MaxMessageImages, MaxMessageImageBytes: cfg.MaxMessageImageBytes, MaxMessageImagePixels: cfg.MaxMessageImagePixels, MaxUploadFile: cfg.MaxUploadFile, MaxFolderUpload: maxFolderUpload, MaxMessage: cfg.MaxMessage, MaxInboxMessage: cfg.MaxInboxMessage, MaxSkillArchive: cfg.MaxSkillArchive,
@@ -551,8 +512,9 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 		},
 		Config: a.Config, Conv: a.Conv, Models: models, Templates: templates, Installer: installer, Store: a.Store, Coord: a.Coord,
 		Tasks: a.Tasks, Records: &runrecord.Service{Store: a.Store}, Inbox: inboxSvc, Folders: a.Folders, LocalMode: a.LocalMode, Log: log,
-		Runtimes: &runtimes.Checker{PiVersion: func() string { return models.Snapshot().PiVersion }, UserPath: a.UserPath.Dirs, RealHome: realHome, ExecBasePath: res.ExecBasePath, HelperEnv: a.Executor.ClaudeHelperEnv,
-			CodexEnv: a.Executor.CodexHelperEnv, CodexBin: o.CodexBin, ACPEnv: a.Executor.ACPHelperEnv, GrokBin: o.GrokBin, AntigravityBin: o.AntigravityBin},
+		Runtimes: &runtimes.Checker{UserPath: a.UserPath.Dirs, RealHome: realHome, ExecBasePath: res.ExecBasePath, HelperEnv: a.Executor.ClaudeHelperEnv,
+			CodexEnv: a.Executor.CodexHelperEnv, CodexBin: o.CodexBin, ACPEnv: a.Executor.ACPHelperEnv, GrokBin: o.GrokBin, AntigravityBin: o.AntigravityBin,
+			PiEnv: a.Executor.PiHelperEnv, PiBin: o.PiBin, PiLogin: a.Executor.PiLoginState},
 	}
 	// Writing with AI uses the local CLIs' own logins, their status (with its cache) and their live model lists, which
 	// are read again in the background when they have grown old, as on GET /runtimes.
@@ -593,44 +555,54 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 	}
 	baseCtx, baseCancel := context.WithCancel(context.Background())
 	a.baseCancel = baseCancel
+	// The model lists of the local CLIs are read at startup, on the timer, when GET /runtimes?refresh=true asks, and in
+	// the background when the lists are read and one has grown old. Pi's is always read (its Agents have no other
+	// list); with CodexModelsRefresh 0 (tests) Codex's, Grok's and Antigravity's are not, and Pi's only once at startup.
+	models.KeepModelsInUse(a.agentSetToModel)
+	reads := map[string]func(context.Context) bool{
+		agentruntime.Pi: func(ctx context.Context) bool { return a.readPiModels(ctx, models) },
+	}
 	if cfg.CodexModelsRefresh > 0 {
-		// The model lists of the local CLIs (Codex, Grok, Antigravity) are read at startup, on the timer, when GET
-		// /runtimes?refresh=true asks, and in the background when the lists are read and one has grown old.
-		models.KeepModelsInUse(a.agentSetToModel)
-		reads := map[string]func(context.Context) bool{
-			agentruntime.Codex: func(ctx context.Context) bool { return a.readCodexModels(ctx, models) },
-		}
+		reads[agentruntime.Codex] = func(ctx context.Context) bool { return a.readCodexModels(ctx, models) }
 		for runtime := range acpProviders {
 			reads[runtime] = func(ctx context.Context) bool { return a.readACPModels(ctx, models, runtime) }
 		}
-		readers := map[string]*localModelReader{}
-		for runtime, read := range reads {
-			r := &localModelReader{maxAge: o.CodexModelsMaxAge, staleAge: o.CodexModelsStaleAge, now: time.Now, read: read}
-			if r.maxAge <= 0 {
-				r.maxAge = localModelsMaxAge
-			}
-			if r.staleAge <= 0 {
-				r.staleAge = localModelsStaleAge
-			}
-			readers[runtime] = r
-			go a.localModelRefresher(baseCtx, r, cfg.CodexModelsRefresh)
+	}
+	readers := map[string]*localModelReader{}
+	for runtime, read := range reads {
+		r := &localModelReader{maxAge: o.CodexModelsMaxAge, staleAge: o.CodexModelsStaleAge, now: time.Now, read: read}
+		if r.maxAge <= 0 {
+			r.maxAge = localModelsMaxAge
 		}
-		a.API.RefreshLocalModels = func(ctx context.Context) {
-			var wg sync.WaitGroup
-			for _, r := range readers {
-				wg.Go(func() { r.refresh(ctx) })
-			}
-			wg.Wait()
+		if r.staleAge <= 0 {
+			r.staleAge = localModelsStaleAge
 		}
-		// The runtime status reads Grok's and Antigravity's login from these reads instead of going online itself.
-		if a.API.Runtimes != nil {
-			a.API.Runtimes.ACPLogin = a.Executor.ACPLoginState
+		readers[runtime] = r
+	}
+	// Pi's list is read once before anything is dispatched (a few seconds at most): the messages a restart left queued
+	// for Agents on Pi run right away, and without the list their models would not be found. A Pi that is not
+	// installed answers at once; one that takes longer is read on in the background.
+	first, cancelFirst := context.WithTimeout(ctx, piFirstReadTimeout)
+	readers[agentruntime.Pi].refresh(first)
+	cancelFirst()
+	for runtime, r := range readers {
+		go a.localModelRefresher(baseCtx, r, cfg.CodexModelsRefresh, runtime == agentruntime.Pi)
+	}
+	a.API.RefreshLocalModels = func(ctx context.Context) {
+		var wg sync.WaitGroup
+		for _, r := range readers {
+			wg.Go(func() { r.refresh(ctx) })
 		}
-		a.API.ModelListRead = func(provider string) {
-			for runtime, r := range readers {
-				if provider == "" || runtimeListsProvider(runtime, provider) {
-					r.touch(baseCtx)
-				}
+		wg.Wait()
+	}
+	// The runtime status reads Grok's and Antigravity's login from these reads instead of going online itself.
+	if a.API.Runtimes != nil && cfg.CodexModelsRefresh > 0 {
+		a.API.Runtimes.ACPLogin = a.Executor.ACPLoginState
+	}
+	a.API.ModelListRead = func(provider string) {
+		for runtime, r := range readers {
+			if provider == "" || runtimeListsProvider(runtime, provider) {
+				r.touch(baseCtx)
 			}
 		}
 	}
@@ -799,9 +771,6 @@ func (a *App) Shutdown(ctx context.Context) error {
 	if a.Executor != nil {
 		errs = append(errs, a.Executor.Shutdown(ctx))
 	}
-	if a.ModelAuth != nil {
-		errs = append(errs, a.ModelAuth.Close(ctx))
-	}
 	if a.readyWritten {
 		_ = os.Remove(a.Cfg.ReadyFile)
 	}
@@ -859,31 +828,19 @@ func (h appHooks) Hook(ctx context.Context, kind pluginhost.Kind, event map[stri
 	return h.a.Plugins.Hook(ctx, kind, event, project)
 }
 
-// retirePluginProviders ends what plugin-registered model providers left behind: plugins no longer register model
-// providers since 2026-11-28 (plugins/SPEC.md §0), so their subscription logins can never run again. A project model
-// account whose current version is such a login is deleted like a normal account deletion (an Agent that chose it sees
-// that its account was deleted, and its model provider is no longer in the catalog), a platform Agent's own such login
-// is cleared like "clear credential", and the state directories under <work root>/platform/provider-states/ (with the
-// temporary folders of logins that never finished) are deleted. Once done there is nothing left to find, so later
-// starts do nothing.
-func (a *App) retirePluginProviders(ctx context.Context, accounts *modelauth.ProjectService, platformDir string) error {
-	list, err := a.Store.PluginStateAccounts(ctx)
+// retireModelAccounts finishes what migration 26 started when Pi became a CLI the person installs, with its own login and
+// configuration: it logs once how many model accounts, model keys and logins and how much models.json text the
+// migration removed, and deletes the files they left: each Agent's old Pi directory (with the model credentials written
+// for it), and the state folders of the plugin providers' subscription logins under <work root>/platform/ (gone since
+// 2026-11-28). Once done there is nothing left to find, so later starts do nothing.
+func (a *App) retireModelAccounts(ctx context.Context, platformDir string) error {
+	retired, ok, err := a.Store.TakeRetiredModelAccounts(ctx)
 	if err != nil {
 		return err
 	}
-	for _, acc := range list {
-		if _, err := accounts.Delete(ctx, acc.ProjectID, acc.ID, acc.Revision); err != nil {
-			return fmt.Errorf("delete the plugin provider account %s: %w", acc.ID, err)
-		}
-	}
-	cleared, err := a.Store.ClearPluginStateLogins(ctx)
+	piDirs, err := a.Executor.RemoveRetiredPiDirs()
 	if err != nil {
-		return err
-	}
-	if a.ModelAuth != nil && a.ModelAuth.Changed != nil {
-		for _, id := range cleared {
-			a.ModelAuth.Changed(id)
-		}
+		return fmt.Errorf("delete the old Pi directories of the Agents: %w", err)
 	}
 	dirs, _ := filepath.Glob(filepath.Join(platformDir, "provider-login-*"))
 	dirs = append(dirs, filepath.Join(platformDir, "provider-states"))
@@ -897,8 +854,12 @@ func (a *App) retirePluginProviders(ctx context.Context, accounts *modelauth.Pro
 		}
 		removed++
 	}
-	if len(list) > 0 || len(cleared) > 0 || removed > 0 {
-		a.Log.Info("removed the subscription logins of plugin model providers, which plugins no longer register", "accounts", len(list), "platformAgents", len(cleared), "folders", removed)
+	if ok {
+		a.Log.Info("removed the model accounts and keys Loop Now kept: Pi now uses its own login and configuration, like the other CLIs",
+			"projectAccounts", retired.ProjectAccounts, "agentKeys", retired.AgentKeys, "agentLogins", retired.AgentLogins,
+			"modelsJson", retired.ModelsJSON, "agentPiFolders", piDirs, "providerStateFolders", removed)
+	} else if piDirs > 0 || removed > 0 {
+		a.Log.Info("deleted the old Pi folders of Agents and plugin provider state", "agentPiFolders", piDirs, "providerStateFolders", removed)
 	}
 	return nil
 }
@@ -922,7 +883,7 @@ func (a *App) assemblePlugins(cfg *config.Config, res *preflight.Resolved, log *
 		log.Info("no plugin host entry point configured; plugin platform sides do not run", "env", config.EnvPluginHostEntry)
 		return nil
 	}
-	env := append(execenv.Base(root, ""), "PATH="+res.ExecBasePath, "HOME="+root, "LANG=C.UTF-8", "LOOP_NOW_PLUGINS_ROOT="+root, "LOOP_NOW_API_URL="+a.Plugins.APIURL)
+	env := append(execenv.Base(root, ""), "PATH="+res.ToolPath, "HOME="+root, "LANG=C.UTF-8", "LOOP_NOW_PLUGINS_ROOT="+root, "LOOP_NOW_API_URL="+a.Plugins.APIURL)
 	if tz := os.Getenv("TZ"); tz != "" {
 		env = append(env, "TZ="+tz)
 	}
@@ -977,23 +938,6 @@ func (a *App) closeResources() {
 		cancel()
 	}
 
-	if a.ModelAuth != nil {
-		// Use effective component budgets, including defaults for isolated App
-		// fixtures. A failed commit can consume its record budget before a fresh
-		// bounded context records the uncertain terminal state.
-		refreshBudget := 15 * time.Second
-		if a.ModelAuth.Coordinator != nil {
-			refreshBudget = a.ModelAuth.Coordinator.Options.RefreshTimeout
-		}
-		drainBudget := 7 * time.Second
-		if a.ModelAuth.Coordinator != nil {
-			drainBudget = a.ModelAuth.Coordinator.Options.RefreshDrainTimeout
-		}
-		budget := refreshBudget + 2*a.ModelAuth.Options.RecordTimeout + drainBudget + 2*time.Second
-		ctx, cancel := context.WithTimeout(context.Background(), budget)
-		_ = a.ModelAuth.Close(ctx)
-		cancel()
-	}
 	if a.Tasks != nil {
 		timeout := a.Cfg.ShutdownTimeout
 		if timeout <= 0 {

@@ -57,7 +57,7 @@ func TestLocalModePromptPathAndRestart(t *testing.T) {
 	if !strings.Contains(d.SystemPrompt, "full read and write access") || !strings.Contains(d.SystemPrompt, "never reclaimed") {
 		t.Fatalf("should state the read and write access truthfully:\n%s", d.SystemPrompt)
 	}
-	if path := d.Env["PATH"]; !strings.HasSuffix(path, basePath+sep+userBin) || countDir(path, baseA) != 1 {
+	if path := d.Env["PATH"]; !strings.HasSuffix(path, basePath+sep+userBin+sep+filepath.Dir(h.e.o.PiBin)) || countDir(path, baseA) != 1 {
 		t.Fatalf("the user's PATH should come last without duplicates: %s", path)
 	}
 	pid := h.pid(id)
@@ -92,7 +92,7 @@ func TestLocalModePromptPathAndRestart(t *testing.T) {
 	if res, _ := h.exec(id, "fourth"); res.Outcome != executor.OutcomeCompleted || h.pid(id) == pid {
 		t.Fatal("a change to the PATH switch should restart Pi")
 	}
-	if d = readDump(t, dumpPath); strings.Contains(d.Env["PATH"], userBin) || !strings.HasSuffix(d.Env["PATH"], basePath) {
+	if d = readDump(t, dumpPath); strings.Contains(d.Env["PATH"], userBin) || !strings.HasSuffix(d.Env["PATH"], basePath+sep+filepath.Dir(h.e.o.PiBin)) {
 		t.Fatalf("PATH should not include the user's directories once turned off: %s", d.Env["PATH"])
 	}
 }

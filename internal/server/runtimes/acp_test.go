@@ -53,7 +53,7 @@ func TestACPStatus(t *testing.T) {
 	env := func(context.Context) []string {
 		return acpcli.Env(acpcli.EnvOptions{Home: home, Path: []string{"/usr/bin", "/bin"}})
 	}
-	c := &runtimes.Checker{PiVersion: func() string { return "1.4.0" }, ACPEnv: env, GrokBin: copyAs(t, "grok"), AntigravityBin: copyAs(t, "agy"),
+	c := &runtimes.Checker{ACPEnv: env, GrokBin: copyAs(t, "grok"), AntigravityBin: copyAs(t, "agy"),
 		RealHome: func() (string, error) { return t.TempDir(), nil }}
 	list := c.List(context.Background(), true)
 	for id, version := range map[string]string{"grok": "1.0.88", "antigravity": "1.5.14"} {
@@ -74,7 +74,7 @@ func TestACPStatus(t *testing.T) {
 			t.Fatalf("%s logged out: %+v", id, s.Login)
 		}
 	}
-	missing := &runtimes.Checker{PiVersion: func() string { return "1.4.0" }, UserPath: func(context.Context) []string { return []string{t.TempDir()} }, ACPEnv: env}
+	missing := &runtimes.Checker{UserPath: func(context.Context) []string { return []string{t.TempDir()} }, ACPEnv: env}
 	for _, id := range []string{"grok", "antigravity"} {
 		if s := statusOf(t, missing.List(context.Background(), true), id); s.Available || s.UnavailableReason == nil || *s.UnavailableReason != "not_found" {
 			t.Fatalf("%s not found: %+v", id, s)
@@ -91,7 +91,7 @@ func TestLocalCommandStatus(t *testing.T) {
 		agentruntime.LocalCommandRuntime(missing, "Missing", agentruntime.LocalCommand{Command: "no-such-agent"}),
 	})
 	t.Cleanup(func() { agentruntime.SetLocalCommands(nil) })
-	c := &runtimes.Checker{PiVersion: func() string { return "1.4.0" }, UserPath: func(context.Context) []string { return []string{t.TempDir()} }}
+	c := &runtimes.Checker{UserPath: func(context.Context) []string { return []string{t.TempDir()} }}
 	list := c.List(context.Background(), true)
 	if s := statusOf(t, list, agentruntime.LocalCommandRuntimeID(found)); !s.Available || s.BinaryPath == nil || *s.BinaryPath != bin || s.Version != nil || s.Login == nil || s.Login.State != "unknown" {
 		t.Fatalf("found: %+v", s)
@@ -105,7 +105,7 @@ func TestLocalCommandStatus(t *testing.T) {
 // of both comes from login (nil runs their models command).
 func acpChecker(t *testing.T, login func(string) string, extra ...string) *runtimes.Checker {
 	home := t.TempDir()
-	return &runtimes.Checker{PiVersion: func() string { return "1.4.0" }, GrokBin: copyAs(t, "grok"), AntigravityBin: copyAs(t, "agy"), ACPLogin: login,
+	return &runtimes.Checker{GrokBin: copyAs(t, "grok"), AntigravityBin: copyAs(t, "agy"), ACPLogin: login,
 		RealHome: func() (string, error) { return t.TempDir(), nil },
 		ACPEnv: func(context.Context) []string {
 			return append(acpcli.Env(acpcli.EnvOptions{Home: home, Path: []string{"/usr/bin", "/bin"}}), extra...)

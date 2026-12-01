@@ -9,10 +9,11 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/google/uuid"
 	"loop-now/internal/server/auth"
 	"loop-now/internal/server/cliimport"
 	"loop-now/internal/server/cliimport/source"
+
+	"github.com/google/uuid"
 )
 
 // Actual App permissions are separate from the early DTO-controller contract

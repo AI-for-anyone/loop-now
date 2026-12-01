@@ -14,8 +14,6 @@ import (
 	"loop-now/internal/server/clicredential"
 	"loop-now/internal/server/clitemplate"
 	"loop-now/internal/server/dbcli"
-	"loop-now/internal/server/modelcatalog"
-	"loop-now/internal/server/modelcredential"
 	"loop-now/internal/server/prompts"
 	"loop-now/internal/server/store"
 )
@@ -24,45 +22,20 @@ import (
 // again or has expired).
 var ErrCredentialUnavailable = errors.New("credentials are unavailable")
 
-// ModelUnavailableError means the Agent's model provider is not in the model catalog (any more): for example one that a
-// plugin registered before plugins lost their Agent side on 2026-11-28. The Agent needs another model.
-type ModelUnavailableError struct{ Provider, ModelID string }
-
-func (e *ModelUnavailableError) Error() string {
-	return "This Agent's model provider " + e.Provider + " is not in the model catalog, so " + e.Provider + "/" + e.ModelID + " cannot run. Choose another model for the Agent and try again."
-}
-
-// UnavailableModel returns a *ModelUnavailableError when the model catalog has no provider for the Agent's model;
-// nil otherwise, and when there is no catalog. Runs check it before their credentials: an account that went with the
-// provider cannot be entered again, so the Agent is told to choose another model rather than to re-enter it.
-func UnavailableModel(models modelcatalog.Reader, provider, modelID string) error {
-	if models == nil || models.Snapshot() == nil {
-		return nil
-	}
-	if _, ok := models.Provider(provider); !ok {
-		return &ModelUnavailableError{Provider: provider, ModelID: modelID}
-	}
-	return nil
-}
-
 // Snapshot is the config snapshot the executor needs to start Pi, including credential contents. It is used only in
 // memory.
 type Snapshot struct {
 	// Resolved level for this round. Nil is reserved for legacy task snapshots.
-	ThinkingLevel   *string
-	ServiceTier     *string
-	LarkBinding     *clicredential.LarkBinding
-	GoogleBinding   *clicredential.Binding
-	ModelCredential modelcredential.Credential
-	ModelBinding    *modelcredential.Binding
+	ThinkingLevel *string
+	ServiceTier   *string
+	LarkBinding   *clicredential.LarkBinding
+	GoogleBinding *clicredential.Binding
 	// ConfigurationAgentID and TaskID are internal log attribution for task runtimes.
 	ConfigurationAgentID uuid.UUID
 	TaskID               uuid.UUID
 	AgentID              uuid.UUID
 	ConfigVersion        int64
 	CredentialIdentity   string
-	ModelConfigIdentity  string
-	ModelsJSON           []byte
 	Provider             string
 	ModelID              string
 	PromptLayers         *prompts.Layers
@@ -73,7 +46,6 @@ type Snapshot struct {
 	Skills           []SkillSnapshot
 	Sources          []store.FolderSource
 	CLIs             []string
-	ModelEnv         map[string]string
 	CLIPayloads      map[string]clitemplate.Payload
 	Session          store.AgentSession
 	// ForkSessionFile is used only on the first start of a task instance, or of an Agent imported from a conversation
@@ -152,12 +124,6 @@ type SkillSnapshot struct {
 func (s *Service) ExecutionSnapshot(ctx context.Context, agentID uuid.UUID) (Snapshot, error) {
 	captured, err := s.Store.CaptureExecutionIdentity(ctx, agentID)
 	if err != nil {
-		// An account picked for a provider that is gone (deleted with it) fails the capture; say the model is gone.
-		if a, e := s.Store.GetAgent(ctx, agentID); e == nil {
-			if unavailable := UnavailableModel(s.Models, a.ModelProvider, a.ModelID); unavailable != nil {
-				return Snapshot{}, unavailable
-			}
-		}
 		var failure *apperr.Error
 		if errors.As(err, &failure) && (failure.Code == apperr.CodeCredentialSelectionRequired || failure.Code == apperr.CodeCredentialAccountDeleted || failure.Code == apperr.CodeCredentialScopeMismatch || failure.Code == apperr.CodeValidationFailed && len(failure.Fields) == 1 && failure.Fields[0].Field == "credentials") {
 			return Snapshot{}, ErrCredentialUnavailable
@@ -166,16 +132,13 @@ func (s *Service) ExecutionSnapshot(ctx context.Context, agentID uuid.UUID) (Sna
 	}
 	a := captured.Agent
 	snap := Snapshot{ContextProjectID: a.ProjectID, AgentID: a.ID, ConfigVersion: a.ConfigVersion, CredentialIdentity: captured.CredentialIdentity, Provider: a.ModelProvider, ModelID: a.ModelID, Prompt: a.Prompt, PromptLayers: prompts.Clone(captured.Prompts),
-		ModelEnv: map[string]string{}, CLIPayloads: map[string]clitemplate.Payload{}}
-	if err := UnavailableModel(s.Models, a.ModelProvider, a.ModelID); err != nil {
-		return Snapshot{}, err
-	}
-	models := s.Models.Snapshot()
-	level, err := models.ResolveThinking(a.ModelProvider, a.ModelID, a.ThinkingLevel)
+		CLIPayloads: map[string]clitemplate.Payload{}}
+	// A model its runtime's CLI does not list (not installed, not logged in to that provider, or left out for long) is
+	// a *modelcatalog.NotListedError.
+	level, err := s.Models.Snapshot().ResolveThinking(a.ModelProvider, a.ModelID, a.ThinkingLevel)
 	if err != nil {
 		return Snapshot{}, err
 	}
-	snap.ModelsJSON, snap.ModelConfigIdentity = models.ModelsJSONFor(a.ModelProvider)
 	snap.ThinkingLevel = &level
 	snap.ServiceTier, err = ResolveServiceTier(a.ModelProvider, a.ServiceTier)
 	if err != nil {
@@ -218,26 +181,10 @@ func (s *Service) ExecutionSnapshot(ctx context.Context, agentID uuid.UUID) (Sna
 	if ownConfig {
 		snap.CLIs = nil
 	}
-	managed := captured.ModelAuthManaged
-	if managed {
-		snap.ModelBinding = captured.ModelAuth
-		if snap.ModelBinding != nil {
-			if s.ModelAuth == nil || s.ModelAuth.Coordinator == nil {
-				return Snapshot{}, ErrCredentialUnavailable
-			}
-			snap.ModelCredential, err = s.ModelAuth.Coordinator.Resolve(ctx, *snap.ModelBinding)
-			if err != nil {
-				return Snapshot{}, ErrCredentialUnavailable
-			}
-		}
-	}
 	rows := captured.CredentialRows
 	dbEntries := map[string][]clitemplate.DatabaseEntry{}
 	for _, r := range rows {
-		if managed && r.Purpose == store.PurposeModel {
-			continue
-		}
-		if ownConfig && r.Purpose != store.PurposeModel {
+		if ownConfig {
 			continue // project accounts do not apply to an Agent using the person's own configuration
 		}
 		if r.LarkBinding != nil {
@@ -270,22 +217,18 @@ func (s *Service) ExecutionSnapshot(ctx context.Context, agentID uuid.UUID) (Sna
 		if err := json.Unmarshal(r.Secret, &p); err != nil {
 			return Snapshot{}, ErrCredentialUnavailable
 		}
-		if r.Purpose == store.PurposeModel {
-			snap.ModelEnv = p.Env
-		} else {
-			if r.CLIName == "psql" || r.CLIName == "mysql" {
-				item := dbcli.Connection{ProjectID: captured.Agent.ProjectID, AccountID: r.ID, VersionID: r.ID, Name: r.CLIName}
-				if r.DBConnection != nil {
-					item.AccountID = r.DBConnection.AccountID
-					item.Name = r.DBConnection.Name
-					if r.DBConnection.VersionID != nil {
-						item.VersionID = *r.DBConnection.VersionID
-					}
+		if r.CLIName == "psql" || r.CLIName == "mysql" {
+			item := dbcli.Connection{ProjectID: captured.Agent.ProjectID, AccountID: r.ID, VersionID: r.ID, Name: r.CLIName}
+			if r.DBConnection != nil {
+				item.AccountID = r.DBConnection.AccountID
+				item.Name = r.DBConnection.Name
+				if r.DBConnection.VersionID != nil {
+					item.VersionID = *r.DBConnection.VersionID
 				}
-				dbEntries[r.CLIName] = append(dbEntries[r.CLIName], clitemplate.DatabaseEntry{Connection: item, Payload: p})
-			} else {
-				snap.CLIPayloads[r.CLIName] = p
 			}
+			dbEntries[r.CLIName] = append(dbEntries[r.CLIName], clitemplate.DatabaseEntry{Connection: item, Payload: p})
+		} else {
+			snap.CLIPayloads[r.CLIName] = p
 		}
 	}
 	for _, cli := range snap.CLIs {
@@ -295,12 +238,6 @@ func (s *Service) ExecutionSnapshot(ctx context.Context, agentID uuid.UUID) (Sna
 				return Snapshot{}, ErrCredentialUnavailable
 			}
 			snap.CLIPayloads[cli] = p
-		}
-	}
-	if !managed {
-		snap.ModelCredential, err = modelcredential.LegacySingleKey(snap.Provider, snap.ModelEnv)
-		if err != nil {
-			return Snapshot{}, ErrCredentialUnavailable
 		}
 	}
 	if s.LocalAccess != nil {

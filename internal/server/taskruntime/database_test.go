@@ -3,10 +3,11 @@ package taskruntime
 import (
 	"encoding/json"
 	"errors"
-	"github.com/google/uuid"
 	"loop-now/internal/server/dbcli"
 	"reflect"
 	"testing"
+
+	"github.com/google/uuid"
 )
 
 func TestDatabaseConnectionSetBindingAndConvertedPayloads(t *testing.T) {

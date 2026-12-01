@@ -31,6 +31,8 @@ import (
 type githubCrashInput struct {
 	Config                config.Config
 	Ready, Barrier, Phase string
+	// PiBin is the fakepi the parent built (the child has no Go toolchain on its PATH).
+	PiBin string
 }
 
 // githubCrashBeforeCommit holds the verified device/identity result before the
@@ -69,7 +71,7 @@ func TestGitHubCrashAppChild(t *testing.T) {
 	if err != nil {
 		os.Exit(52)
 	}
-	a, err := app.Build(context.Background(), &in.Config, config.NewLogger(io.Discard, "json", 0), app.Options{Listener: listener, HomeDirs: []string{"/nonexistent-home"}})
+	a, err := app.Build(context.Background(), &in.Config, config.NewLogger(io.Discard, "json", 0), app.Options{PiBin: in.PiBin, Listener: listener, HomeDirs: []string{"/nonexistent-home"}})
 	if err != nil {
 		os.Exit(53)
 	}
@@ -135,7 +137,7 @@ func TestGitHubActualAppSIGKILLCommitBoundary(t *testing.T) {
 			}
 			defer observer.Close()
 			dir := t.TempDir()
-			input := githubCrashInput{Config: w.cfg, Ready: filepath.Join(dir, "api.json"), Barrier: filepath.Join(dir, "barrier.json"), Phase: phase}
+			input := githubCrashInput{Config: w.cfg, Ready: filepath.Join(dir, "api.json"), Barrier: filepath.Join(dir, "barrier.json"), Phase: phase, PiBin: w.piBin}
 			read, write, e := os.Pipe()
 			if e != nil {
 				t.Fatal(e)

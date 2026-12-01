@@ -60,7 +60,6 @@ func taskLarkSwitchAppReady(t *testing.T) (*server, store.TaskLarkFenceReservati
 	project := decode[apitypes.Context](t, s.must(200, "GET", "/context", nil)).Project.ID
 	accounts := "/projects/" + project.String() + "/credential-accounts"
 	base := "/projects/" + project.String() + "/cli-auth/operations"
-	s.must(201, "POST", accounts, map[string]any{"purpose": "model", "provider": "anthropic", "name": "offline model", "credential": map[string]string{"type": "api_key", "key": "synthetic-model"}})
 	bot := decode[cm.Account](t, s.must(201, "POST", accounts, map[string]any{"purpose": "cli", "cli": "lark-cli", "name": "original bot", "credential": map[string]any{"type": "cli", "fields": map[string]string{"appId": "app-fixture", "appSecret": "fixture-app-secret", "brand": "feishu"}}}))
 	path, publisher := s.createAgent("SwitchPublisher")
 	s.must(200, "PUT", path+"/clis/lark-cli", nil)
@@ -379,11 +378,11 @@ func taskLarkActualNativeScope(t *testing.T, unknownC bool) {
 	world := taskNodeInboxWorld(t)
 	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'" }
 	wrapper := filepath.Join(t.TempDir(), "switch-native-before-fakepi")
-	script := "#!/bin/sh\nset -eu\nif [ \"${1-}\" = --version ]; then exec " + quote(world.cfg.PiBin) + " \"$@\"; fi\nif [ -n \"${LOOP_NOW_LARK_EXEC_URL-}\" ]; then\nlark-cli api GET /open-apis/im/v1/messages --params '{\"container_id_type\":\"chat\",\"container_id\":\"oc_synthetic\"}' --as user > switch-native-output.json 2> switch-native-error.txt\nfi\nexec " + quote(world.cfg.PiBin) + " \"$@\"\n"
+	script := "#!/bin/sh\nset -eu\nif [ \"${1-}\" = --version ]; then exec " + quote(world.piBin) + " \"$@\"; fi\nif [ -n \"${LOOP_NOW_LARK_EXEC_URL-}\" ]; then\nlark-cli api GET /open-apis/im/v1/messages --params '{\"container_id_type\":\"chat\",\"container_id\":\"oc_synthetic\"}' --as user > switch-native-output.json 2> switch-native-error.txt\nfi\nexec " + quote(world.piBin) + " \"$@\"\n"
 	if e := os.WriteFile(wrapper, []byte(script), 0700); e != nil {
 		t.Fatal(e)
 	}
-	world.cfg.PiBin = wrapper
+	world.piBin = wrapper
 	world.cfg.PiIdleTimeout = time.Minute
 	// Constructor-only injection, with no global transport or caller-controlled
 	// runtime setter. Only this App can reach the owned upstream fixture.
@@ -393,7 +392,7 @@ func taskLarkActualNativeScope(t *testing.T, unknownC bool) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	instanceApp, e := app.Build(ctx, &cfg, config.NewLogger(io.Discard, cfg.LogFormat, cfg.LogLevel), app.Options{Listener: listener, HomeDirs: []string{"/nonexistent-home"}, LarkHTTPTransport: transport})
+	instanceApp, e := app.Build(ctx, &cfg, config.NewLogger(io.Discard, cfg.LogFormat, cfg.LogLevel), app.Options{PiBin: world.piBin, Listener: listener, HomeDirs: []string{"/nonexistent-home"}, LarkHTTPTransport: transport})
 	if e != nil {
 		listener.Close()
 		t.Fatal(e)
@@ -403,7 +402,7 @@ func taskLarkActualNativeScope(t *testing.T, unknownC bool) {
 	defer server.stop()
 	provider := larktest.New(t)
 	server.a.CLIAuth.Lark = provider.Client
-	project, base, accounts, source := larkAppSource(t, server)
+	project, base, _, source := larkAppSource(t, server)
 	users := make([]cm.Account, 2)
 	for i := range users {
 		attempt := provider.Add("ou-switch-native", "Offline", nil, "")
@@ -412,7 +411,6 @@ func taskLarkActualNativeScope(t *testing.T, unknownC bool) {
 		server.must(202, "POST", base, map[string]any{"operationId": op, "cli": "lark-cli", "authType": "lark_user", "sourceAccountId": source.ID, "expectedSourceRevision": source.Revision})
 		users[i] = *waitLarkApp(t, server, base, op, "succeeded").Account
 	}
-	server.must(201, "POST", accounts, map[string]any{"purpose": "model", "provider": "anthropic", "name": "switch native fixture", "credential": map[string]string{"type": "api_key", "key": "synthetic-native-model"}})
 	_, manager := server.createAgent("NativeSwitchManager")
 	server.must(200, "PUT", "/projects/"+project.String()+"/manager", map[string]any{"agentId": manager.ID})
 	agents := make([]apitypes.Agent, 2)

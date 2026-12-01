@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"github.com/google/uuid"
 	"io"
 	"loop-now/internal/server/app"
 	"loop-now/internal/server/auth"
@@ -25,6 +24,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 func TestCLIVerificationDoesNotRetrofitTaskOrPrivatePAT(t *testing.T) {
@@ -58,7 +59,7 @@ func TestCLIVerificationDoesNotRetrofitTaskOrPrivatePAT(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	a, e := app.Build(context.Background(), &w.cfg, config.NewLogger(io.Discard, "json", 0), app.Options{Listener: ln, HomeDirs: []string{"/nonexistent-home"}, CLIVerificationCommand: factory})
+	a, e := app.Build(context.Background(), &w.cfg, config.NewLogger(io.Discard, "json", 0), app.Options{PiBin: w.piBin, Listener: ln, HomeDirs: []string{"/nonexistent-home"}, CLIVerificationCommand: factory})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -72,7 +73,6 @@ func TestCLIVerificationDoesNotRetrofitTaskOrPrivatePAT(t *testing.T) {
 		t.Fatal(e)
 	}
 	_, agent := s.createAgent("snapshot owner")
-	s.must(201, "POST", "/projects/"+agent.ProjectID.String()+"/credential-accounts", map[string]any{"purpose": "model", "provider": "anthropic", "name": "synthetic model", "credential": map[string]any{"type": "api_key", "key": "synthetic-model-key"}})
 	if e = a.Store.AddAgentCLI(ctx, agent.ID, "gh"); e != nil {
 		t.Fatal(e)
 	}

@@ -14,10 +14,9 @@ import (
 	"loop-now/internal/server/apperr"
 	"loop-now/internal/server/clitemplate"
 	"loop-now/internal/server/content"
-	"loop-now/internal/server/executor"
-	"loop-now/internal/server/modelauth"
 	"loop-now/internal/server/modelcatalog"
 	"loop-now/internal/server/naming"
+	"loop-now/internal/server/projectaccounts"
 	"loop-now/internal/server/store"
 )
 
@@ -38,7 +37,7 @@ type Limits struct {
 // Service is the business layer for Agent configuration.
 type Service struct {
 	CancelProjectCLILogins func(context.Context, uuid.UUID) error
-	ModelAuth              *modelauth.Service
+	Accounts               *projectaccounts.Service
 	Store                  *store.Store
 	Models                 modelcatalog.Reader
 	Templates              *clitemplate.Catalog
@@ -56,10 +55,7 @@ type Service struct {
 	LocalAccess func(context.Context, uuid.UUID) (LocalAccess, error)
 }
 
-var (
-	cliNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
-	envNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-)
+var cliNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 
 // ---- Agent ----
 
@@ -223,7 +219,6 @@ func (s *Service) DeleteAgent(ctx context.Context, id uuid.UUID) error {
 	if err := s.Store.SoftDeleteAgent(ctx, id); err != nil {
 		return err
 	}
-	s.cancelDeletedAgentLogins(ctx, []uuid.UUID{id})
 	if s.Releaser != nil {
 		if err := s.Releaser.Release(ctx, id); err != nil {
 			s.Logger.Error("failed to release the run resources of a deleted Agent", "agentId", id, "err", err)
@@ -242,7 +237,6 @@ type AgentDetail struct {
 	BackgroundTasks int // how many background tasks run on the Agent's runtime process
 	Session         store.AgentSession
 	CLIs            []CLIView
-	ModelCredential *CredentialView
 }
 
 // CLIView is the display information of an available CLI.
@@ -254,16 +248,15 @@ type CLIView struct {
 
 // CredentialView is credential metadata, without plaintext.
 type CredentialView struct {
-	ProjectID, AccountID               *uuid.UUID
-	Provider, AuthMethod, AccountLabel *string
-	VersionID                          *uuid.UUID
-	Status                             string // set / unavailable / needs_reentry
-	UpdatedAt                          string
-	FieldNames                         []string
-	EnvNames                           []string
-	FilePaths                          []string
-	Warnings                           []clitemplate.Warning
-	row                                store.CredentialRow
+	ProjectID, AccountID *uuid.UUID
+	VersionID            *uuid.UUID
+	Status               string // set / unavailable / needs_reentry
+	UpdatedAt            string
+	FieldNames           []string
+	EnvNames             []string
+	FilePaths            []string
+	Warnings             []clitemplate.Warning
+	row                  store.CredentialRow
 }
 
 // GetAgentDetail returns the detail of an Agent.
@@ -282,41 +275,35 @@ func (s *Service) GetAgentDetail(ctx context.Context, id uuid.UUID) (AgentDetail
 	if d.BackgroundTasks, err = s.Store.BackgroundTaskCount(ctx, id); err != nil {
 		return d, err
 	}
-	d.CLIs, d.ModelCredential, err = s.credentialViews(ctx, id)
+	d.CLIs, err = s.credentialViews(ctx, id)
 	return d, err
 }
 
-func (s *Service) credentialViews(ctx context.Context, agentID uuid.UUID) ([]CLIView, *CredentialView, error) {
+func (s *Service) credentialViews(ctx context.Context, agentID uuid.UUID) ([]CLIView, error) {
 	names, err := s.Store.ListAgentCLIs(ctx, agentID)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	rows, err := s.Store.ListCredentials(ctx, agentID)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	byCLI := map[string]*CredentialView{}
-	var model *CredentialView
 	for _, r := range rows {
-		v := s.view(r)
-		if r.Purpose == store.PurposeModel {
-			model = v
-		} else {
-			byCLI[r.CLIName] = v
-		}
+		byCLI[r.CLIName] = s.view(r)
 	}
 	clis := make([]CLIView, 0, len(names))
 	for _, n := range names {
 		_, has := s.Templates.Get(n)
-		if has && s.ModelAuth != nil && s.ModelAuth.Project != nil {
+		if has && s.Accounts != nil {
 			a, e := s.Store.GetAgent(ctx, agentID)
 			if e != nil {
-				return nil, nil, e
+				return nil, e
 			}
 			if a.ProjectID != nil {
-				meta, e := s.ModelAuth.Project.CurrentCLIMetadata(ctx, agentID, n)
+				meta, e := s.Accounts.CurrentCLIMetadata(ctx, agentID, n)
 				if e != nil {
-					return nil, nil, e
+					return nil, e
 				}
 				byCLI[n] = nil
 				if meta != nil {
@@ -326,17 +313,7 @@ func (s *Service) credentialViews(ctx context.Context, agentID uuid.UUID) ([]CLI
 		}
 		clis = append(clis, CLIView{Name: n, HasTemplate: has, Credential: byCLI[n]})
 	}
-	if s.ModelAuth != nil {
-		meta, e := s.ModelAuth.Metadata(ctx, agentID)
-		if e != nil {
-			return nil, nil, e
-		}
-		model = nil
-		if meta != nil {
-			model = &CredentialView{ProjectID: meta.ProjectID, AccountID: meta.AccountID, Status: meta.Status, UpdatedAt: meta.UpdatedAt, FieldNames: meta.FieldNames, EnvNames: meta.EnvNames, FilePaths: meta.FilePaths, Warnings: meta.Warnings, Provider: meta.Provider, AuthMethod: meta.AuthMethod, AccountLabel: meta.AccountLabel, VersionID: meta.VersionID}
-		}
-	}
-	return clis, model, nil
+	return clis, nil
 }
 
 func (s *Service) view(r store.CredentialRow) *CredentialView {
@@ -386,7 +363,7 @@ func (s *Service) AddCLI(ctx context.Context, agentID uuid.UUID, name string) (C
 	if err := s.Store.AddAgentCLI(ctx, agentID, name); err != nil {
 		return CLIView{}, err
 	}
-	clis, _, err := s.credentialViews(ctx, agentID)
+	clis, err := s.credentialViews(ctx, agentID)
 	if err != nil {
 		return CLIView{}, err
 	}
@@ -423,31 +400,6 @@ func (s *Service) PutCLICredential(ctx context.Context, agentID uuid.UUID, cli s
 	return s.putCredential(ctx, agentID, store.PurposeCLI, cli, payload, meta)
 }
 
-// PutModelCredential saves a model account credential (environment variables).
-func (s *Service) PutModelCredential(ctx context.Context, agentID uuid.UUID, env map[string]string) (*CredentialView, error) {
-	if len(env) == 0 {
-		return nil, apperr.Invalid("env", "At least one environment variable is required.")
-	}
-	var errs []apperr.FieldError
-	for k, v := range env {
-		if !envNamePattern.MatchString(k) {
-			errs = append(errs, apperr.Field("env."+k, "Must be a valid environment variable name (letters, digits and underscores, not starting with a digit)."))
-		} else if executor.IsReservedEnv(k) {
-			errs = append(errs, apperr.Field("env."+k, k+" is controlled by the executor and cannot be a credential."))
-		} else if tmpl, ok := s.Templates.ReservedEnvBy(k); ok {
-			errs = append(errs, apperr.Field("env."+k, k+" is read by the CLI "+tmpl+" and cannot be a model account credential."))
-		} else if v == "" {
-			errs = append(errs, apperr.Field("env."+k, "The value must not be empty."))
-		}
-	}
-	if len(errs) > 0 {
-		return nil, apperr.Validation(errs...)
-	}
-	payload := clitemplate.Payload{Env: env, Files: []clitemplate.PayloadFile{}}
-	meta := store.CredentialMeta{EnvNames: payload.EnvNames()}
-	return s.putCredential(ctx, agentID, store.PurposeModel, "", payload, meta)
-}
-
 func (s *Service) putCredential(ctx context.Context, agentID uuid.UUID, purpose, cli string, payload clitemplate.Payload, meta store.CredentialMeta) (*CredentialView, error) {
 	plain, err := json.Marshal(payload)
 	if err != nil {
@@ -470,9 +422,4 @@ func (s *Service) DeleteCLICredential(ctx context.Context, agentID uuid.UUID, cl
 		return err
 	}
 	return s.Store.DeleteCredential(ctx, agentID, store.PurposeCLI, cli)
-}
-
-// DeleteModelCredential deletes the model account credential.
-func (s *Service) DeleteModelCredential(ctx context.Context, agentID uuid.UUID) error {
-	return s.Store.DeleteCredential(ctx, agentID, store.PurposeModel, "")
 }

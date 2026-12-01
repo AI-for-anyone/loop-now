@@ -14,12 +14,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"loop-now/internal/server/agentconfig"
 	"loop-now/internal/server/clicredential"
 	"loop-now/internal/server/clitemplate"
 	"loop-now/internal/server/executor"
 	"loop-now/internal/server/larksidecar"
+
+	"github.com/google/uuid"
 )
 
 type localLarkWorld struct {

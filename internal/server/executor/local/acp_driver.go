@@ -378,8 +378,6 @@ func (ad acpDriver) identity(snap agentconfig.Snapshot) string {
 	return id
 }
 
-func (acpDriver) refresh(agentconfig.Snapshot, agentDirs) error { return nil }
-
 // syncAssets puts the Skills (loopctl and the Agent's Skill copies) where the runtime finds them: Grok's plugin
 // directory, or a Skill directory the platform prompt lists for Antigravity.
 func (ad acpDriver) syncAssets(ctx context.Context, snap agentconfig.Snapshot, d agentDirs) ([]string, error) {
@@ -398,9 +396,6 @@ func (acpDriver) clearAssets(d agentDirs) error {
 	}
 	return os.RemoveAll(d.acpSkills)
 }
-
-// modelCredentials: the runtime uses its own local login; the platform writes no model credentials.
-func (acpDriver) modelCredentials(agentconfig.Snapshot, agentDirs, string) error { return nil }
 
 // sessionSaved: a session id can only be checked by loading it; ready reports a missing session.
 func (acpDriver) sessionSaved(string) bool { return true }

@@ -31,9 +31,9 @@ func (e *env) usable(query string) map[string]bool {
 func TestModelProvidersUsable(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	catalog := modelcatalog.New("1.1.0", nil, []modelcatalog.Provider{
-		{ID: "anthropic", APIKeyEnvVars: []string{"ANTHROPIC_API_KEY"}, Models: []modelcatalog.Model{{ID: "claude-x", Name: "Claude X", Input: []string{"text"}}}},
-		{ID: "openai", APIKeyEnvVars: []string{"OPENAI_API_KEY"}, Models: []modelcatalog.Model{{ID: "gpt-x", Name: "GPT X", Input: []string{"text"}}}},
+	catalog := modelcatalog.New([]modelcatalog.Provider{
+		{ID: "anthropic", Models: []modelcatalog.Model{{ID: "claude-x", Name: "Claude X", Input: []string{"text"}}}},
+		{ID: "openai", Models: []modelcatalog.Model{{ID: "gpt-x", Name: "GPT X", Input: []string{"text"}}}},
 		{ID: "local-free", Models: []modelcatalog.Model{{ID: "free", Name: "Free", Input: []string{"text"}}}},
 		modelcatalog.ClaudeCodeProvider(),
 	})

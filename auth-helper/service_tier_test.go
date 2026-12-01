@@ -15,11 +15,11 @@ func TestServiceTierEntryMustMatchEmbeddedAdapter(t *testing.T) {
 	if err = os.Mkdir(parent, 0700); err != nil {
 		t.Fatal(err)
 	}
-	_, extension, err := Install(filepath.Join(parent, "helpers"))
+	dir, err := Install(filepath.Join(parent, "helpers"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	entry := filepath.Join(filepath.Dir(extension), "codex-service-tier.mjs")
+	entry := filepath.Join(dir, "codex-service-tier.mjs")
 	if !ValidateServiceTierEntry(entry) {
 		t.Fatal("installed adapter rejected")
 	}

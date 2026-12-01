@@ -65,8 +65,7 @@ func TestQueueActualAppFakePi(t *testing.T) {
 	s := w.start(nil)
 	defer s.stop()
 	ctx := context.Background()
-	project := decode[apitypes.Context](t, s.must(200, "GET", "/context", nil)).Project.ID
-	s.must(201, "POST", "/projects/"+project.String()+"/credential-accounts", map[string]any{"purpose": "model", "provider": "anthropic", "name": "synthetic", "credential": map[string]string{"type": "api_key", "key": "synthetic-key"}})
+	_ = decode[apitypes.Context](t, s.must(200, "GET", "/context", nil)).Project.ID
 	path, receiver := s.createAgent("Receiver")
 	_, sender := s.createAgent("Sender")
 	send := func(text, whenBusy string) apitypes.Run {
@@ -218,7 +217,6 @@ func TestQueueNodeStopActualAppFakePi(t *testing.T) {
 	defer s.stop()
 	ctx := context.Background()
 	project := decode[apitypes.Context](t, s.must(200, "GET", "/context", nil)).Project.ID
-	s.must(201, "POST", "/projects/"+project.String()+"/credential-accounts", map[string]any{"purpose": "model", "provider": "anthropic", "name": "synthetic", "credential": map[string]string{"type": "api_key", "key": "synthetic-key"}})
 	_, manager := s.createAgent("Manager")
 	s.must(200, "PUT", "/projects/"+project.String()+"/manager", map[string]any{"agentId": manager.ID})
 	start := func(name string) (taskmodel.Detail, apitypes.Agent, uuid.UUID) {

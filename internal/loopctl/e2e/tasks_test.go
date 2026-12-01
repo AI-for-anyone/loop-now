@@ -8,10 +8,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"loop-now/internal/server/auth"
 	"loop-now/internal/server/taskmodel"
 	"loop-now/internal/server/workflow"
+
+	"github.com/google/uuid"
 )
 
 // testTaskClient issues a manual test token in the isolated test schema. It is not evidence of Pi running the CLI

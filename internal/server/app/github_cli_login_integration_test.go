@@ -62,7 +62,6 @@ func TestGitHubAppManagementCaptureAndRecovery(t *testing.T) {
 	project := decode[apitypes.Context](t, s.must(200, "GET", "/context", nil)).Project.ID
 	base := "/projects/" + project.String() + "/cli-auth/operations"
 	accounts := "/projects/" + project.String() + "/credential-accounts"
-	s.must(201, "POST", accounts, map[string]any{"purpose": "model", "provider": "anthropic", "name": "synthetic model", "credential": map[string]string{"type": "api_key", "key": "synthetic-github-model"}})
 	path, allowed := s.createAgent("GitHub allowed")
 	_, denied := s.createAgent("GitHub not allowed")
 	s.must(200, "PUT", path+"/clis/gh", nil)

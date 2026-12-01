@@ -89,8 +89,6 @@ func codexEffort(snap agentconfig.Snapshot) string {
 	return *snap.ThinkingLevel
 }
 
-func (codexDriver) refresh(agentconfig.Snapshot, agentDirs) error { return nil }
-
 // syncAssets rebuilds the Skill directory the platform gives Codex (loopctl and the Agent's Skill copies); ready hands
 // it to Codex as an extra Skill root.
 func (cd codexDriver) syncAssets(ctx context.Context, snap agentconfig.Snapshot, d agentDirs) ([]string, error) {
@@ -99,9 +97,6 @@ func (cd codexDriver) syncAssets(ctx context.Context, snap agentconfig.Snapshot,
 }
 
 func (codexDriver) clearAssets(d agentDirs) error { return os.RemoveAll(d.codexSkills) }
-
-// modelCredentials: Codex uses its own local login; the platform writes no model credentials.
-func (codexDriver) modelCredentials(agentconfig.Snapshot, agentDirs, string) error { return nil }
 
 // sessionSaved: a thread id can only be checked by continuing it; ready reports a missing thread.
 func (codexDriver) sessionSaved(string) bool { return true }
