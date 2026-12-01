@@ -716,7 +716,7 @@ func (e *Executor) switchModel(ctx context.Context, p *proc, snap agentconfig.Sn
 		return err
 	}
 	p.choice.Store(choiceOf(snap))
-	p.log.Info(p.drv.name()+" switched to the new model in place", "pid", p.rt.Pid(), "model", snap.ModelID,
+	p.log.Info(p.drv.name()+" switched its model, thinking level or service tier in place", "pid", p.rt.Pid(), "model", snap.ModelID,
 		"thinkingLevel", value(snap.ThinkingLevel), "serviceTier", value(snap.ServiceTier), "from", from.model, "fromThinkingLevel", value(from.thinking))
 	return nil
 }
