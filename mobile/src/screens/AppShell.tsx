@@ -27,6 +27,7 @@ import {
   extractValidPushToken,
   getSupportedPushPlatform,
   normalizePermissionState,
+  PushRegistrationError,
   syncPushRegistration,
   unregisterCurrentPushToken,
   type NotificationPermissionState,
@@ -343,8 +344,19 @@ function SignedInShell({
         return result
       } catch (cause) {
         if (!mountedRef.current || seq !== pushSyncSeqRef.current || signingOutRef.current) return
-        if (cause instanceof RelayApiError && cause.code === 'unauthorized') return
-        if (opts.surfaceError) {
+        let relayError = cause
+        if (cause instanceof PushRegistrationError) {
+          // The system answer stands even though the relay call failed.
+          setNotificationPermission(cause.permission)
+          permissionRef.current = cause.permission
+          relayError = cause.relayError
+        }
+        if (relayError instanceof RelayApiError && relayError.code === 'unauthorized') return
+        if (Platform.OS === 'ios' && relayError instanceof RelayApiError && relayError.status === 400) {
+          // A relay without iOS support refuses APNs tokens. Say so even after a background sync: it
+          // lasts until the relay is updated, and the next sync then registers on its own.
+          setNotificationError(messagesRef.current.settings.notificationsIosNotReady)
+        } else if (opts.surfaceError) {
           setNotificationError(messagesRef.current.settings.notificationsSyncError)
         }
         return undefined

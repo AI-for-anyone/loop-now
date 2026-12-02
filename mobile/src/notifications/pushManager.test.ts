@@ -383,7 +383,7 @@ describe('pushManager', () => {
     )
   })
 
-  it('keeps no registered token when the relay refuses iOS tokens', async () => {
+  it('keeps the system answer but no registered token when the relay refuses iOS tokens', async () => {
     const store = createNotificationPreferencesStore(createMemoryStorage())
     const relay = makeRelayMock()
     relay.registerPushToken.mockRejectedValueOnce(
@@ -402,7 +402,11 @@ describe('pushManager', () => {
         store,
         runtime,
       }),
-    ).rejects.toMatchObject({ status: 400, code: 'invalid_request' })
+    ).rejects.toMatchObject({
+      name: 'PushRegistrationError',
+      permission: 'granted',
+      relayError: { status: 400, code: 'invalid_request' },
+    })
     expect(await store.getLastRegisteredToken('user_1')).toBeNull()
   })
 

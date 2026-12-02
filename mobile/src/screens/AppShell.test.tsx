@@ -521,6 +521,57 @@ describe('AppShell', () => {
     expect(getByTestId('settings-kind-reply_finished')).toBeEnabled()
   })
 
+  it('registers the APNs token on iOS and explains when the relay cannot send to iPhones yet', async () => {
+    Object.defineProperty(Platform, 'OS', { value: 'ios', configurable: true })
+    const apnsToken = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90'
+    notificationsMock.getPermissionsAsync.mockResolvedValue({
+      granted: false,
+      canAskAgain: true,
+      status: 'undetermined',
+    })
+    notificationsMock.getDevicePushTokenAsync.mockResolvedValue({ type: 'ios', data: apnsToken })
+    const fetchSpy = globalThis.fetch as jest.Mock
+    const answer = fetchSpy.getMockImplementation() as (
+      input: RequestInfo | URL,
+      init?: RequestInit,
+    ) => Promise<Response>
+    fetchSpy.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/v1/app/push-tokens') && init?.method === 'POST') {
+        return jsonRes(400, {
+          error: { code: 'invalid_request', message: 'platform must be "android".' },
+        })
+      }
+      return answer(input, init)
+    })
+
+    const { getByTestId, getByText, queryByTestId } = await render(<AppShell />)
+    await waitFor(() => expect(getByText('Studio Mac')).toBeTruthy())
+    await waitFor(() => expect(getByTestId('notification-permission-prompt')).toBeTruthy())
+
+    notificationsMock.getPermissionsAsync.mockResolvedValue({
+      granted: true,
+      canAskAgain: true,
+      status: 'granted',
+    })
+    await fireEvent.press(getByTestId('notification-prompt-allow'))
+    await waitFor(() => expect(queryByTestId('notification-permission-prompt')).toBeNull())
+
+    const postCalls = fetchSpy.mock.calls.filter(
+      ([u, init]: [string, RequestInit]) =>
+        u.endsWith('/v1/app/push-tokens') && init?.method === 'POST',
+    )
+    expect(postCalls).toHaveLength(1)
+    const body = JSON.parse(String(postCalls[0][1].body)) as Record<string, unknown>
+    expect(body).toMatchObject({ platform: 'ios', token: apnsToken })
+    expect(['sandbox', 'production']).toContain(body.environment)
+
+    await fireEvent.press(getByTestId('open-settings-button'))
+    expect(getByTestId('settings-notifications-error')).toHaveTextContent(
+      "The relay can't send notifications to iPhones yet. They start on their own once it is updated.",
+    )
+    expect(getByTestId('settings-notifications-toggle')).toBeEnabled()
+  })
+
   it('unregisters push token and deletes FCM token BEFORE signing out of Clerk', async () => {
     notificationsMock.getPermissionsAsync.mockResolvedValue({
       granted: true,

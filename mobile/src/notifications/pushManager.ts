@@ -63,6 +63,21 @@ export function extractValidPushToken(raw: unknown): string | null {
   return trimmed
 }
 
+// The relay refused or missed the token after the system permission was settled. Carries that
+// answer, so the app can stop asking once the person allowed notifications even though the relay
+// call failed.
+export class PushRegistrationError extends Error {
+  readonly permission: NotificationPermissionState
+  readonly relayError: unknown
+
+  constructor(permission: NotificationPermissionState, relayError: unknown) {
+    super(relayError instanceof Error ? relayError.message : 'Push token registration failed.')
+    this.name = 'PushRegistrationError'
+    this.permission = permission
+    this.relayError = relayError
+  }
+}
+
 export interface SyncPushRegistrationParams {
   userId: string
   prefs: NotificationPreferences
@@ -135,15 +150,19 @@ export async function syncPushRegistration(
   const kinds = enabledKindsFromPreferences(params.prefs)
   const environment =
     platform === 'ios' ? await (runtime.getPushEnvironmentAsync ?? resolveApnsEnvironment)() : undefined
-  await params.relay.registerPushToken({
-    platform,
-    token,
-    ...(environment ? { environment } : {}),
-    deviceName: params.deviceName,
-    appVersion: params.appVersion,
-    locale: params.locale,
-    kinds,
-  })
+  try {
+    await params.relay.registerPushToken({
+      platform,
+      token,
+      ...(environment ? { environment } : {}),
+      deviceName: params.deviceName,
+      appVersion: params.appVersion,
+      locale: params.locale,
+      kinds,
+    })
+  } catch (cause) {
+    throw new PushRegistrationError(permission, cause)
+  }
   await params.store.setLastRegisteredToken(params.userId, token)
   return { permission, registered: true, token }
 }
