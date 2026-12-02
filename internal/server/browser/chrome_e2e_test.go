@@ -57,8 +57,10 @@ func startChrome(t *testing.T, bin, profile string, extra ...string) *chromePipe
 	if err != nil {
 		t.Fatal(err)
 	}
+	// --use-mock-keychain and --password-store=basic: a test's Chrome never reaches the macOS keychain (it would ask
+	// the person about a keychain it cannot find); --mute-audio: it makes no sound.
 	args := []string{"--remote-debugging-pipe", "--enable-unsafe-extension-debugging", "--user-data-dir=" + profile,
-		"--no-first-run", "--no-default-browser-check", "--mute-audio", "--window-size=1200,900"}
+		"--no-first-run", "--no-default-browser-check", "--mute-audio", "--use-mock-keychain", "--password-store=basic", "--window-size=1200,900"}
 	if len(extra) == 0 {
 		extra = []string{"--headless=new"}
 	}
