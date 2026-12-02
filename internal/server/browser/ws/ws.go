@@ -81,13 +81,11 @@ func Upgrade(w http.ResponseWriter, r *http.Request, max int64) (*Conn, error) {
 		http.Error(w, "A WebSocket handshake (version 13) is expected here.", http.StatusBadRequest)
 		return nil, errors.New("ws: not a WebSocket handshake")
 	}
-	hj, ok := w.(http.Hijacker)
-	if !ok {
-		http.Error(w, "The connection cannot be taken over.", http.StatusInternalServerError)
-		return nil, errors.New("ws: response cannot be hijacked")
-	}
-	nc, rw, err := hj.Hijack()
+	// Through http.ResponseController, so middleware that wraps the writer (and has Unwrap) does not hide the
+	// connection.
+	nc, rw, err := http.NewResponseController(w).Hijack()
 	if err != nil {
+		http.Error(w, "The connection cannot be taken over.", http.StatusInternalServerError)
 		return nil, err
 	}
 	_ = nc.SetDeadline(time.Time{})

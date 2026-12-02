@@ -26,6 +26,7 @@ import (
 	"loop-now/internal/server/agentruntime"
 	"loop-now/internal/server/apitypes"
 	"loop-now/internal/server/auth"
+	"loop-now/internal/server/browser"
 	"loop-now/internal/server/cliauth"
 	"loop-now/internal/server/cliimport"
 	"loop-now/internal/server/clitemplate"
@@ -93,6 +94,8 @@ type App struct {
 	Folders     *folders.Service
 	Config      *agentconfig.Service
 	API         *httpapi.Server
+	// Browser is the bridge to Loop Now's Chrome extension (Agents' browser tools).
+	Browser *browser.Service
 	// LocalMode holds the personal edition's "local mode" switches and list of local directories; UserPath resolves and
 	// caches the user's PATH.
 	LocalMode *localmode.Service
@@ -410,7 +413,21 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 		StderrTailBytes: cfg.PiStderrTailBytes, Observer: taskObserver,
 		Tokens: agentTokens{st: a.Store, instance: a.InstanceID}, AgentURL: agentURL(a.listener.Addr()), LoopctlBinDir: loopctlBin, ContextDir: contextDir, UserPath: a.UserPath.Dirs,
 		CodexBin: o.CodexBin, GrokBin: o.GrokBin, AntigravityBin: o.AntigravityBin, RealHome: o.RealHome,
+		BrowserRelease: func(id uuid.UUID) {
+			if a.Browser != nil {
+				a.Browser.Release(id)
+			}
+		},
 	}, taskSource, templates, installer, log)
+	// The browser bridge: the extension the person loads is a copy in the data folder, with this server's address and
+	// key; browser tools ask through the same permission requests as other tools.
+	extFolder, extErr := browser.PrepareFolder(cfg.BrowserExtensionDir, filepath.Join(cfg.DataDir, "browser-extension"),
+		strings.TrimSuffix(agentURL(a.listener.Addr()), "/agent/v1"))
+	if extErr != nil {
+		log.Warn("the browser extension is not available", "err", extErr)
+	}
+	a.Browser = &browser.Service{Store: a.Store, Callers: a.Executor, Asker: permissionSvc, Log: log.With("component", "browser"),
+		Folder: extFolder.Path, Key: extFolder.Key, Bundled: extFolder.Version, Reveal: browser.RevealInFileManager}
 	a.Config.Releaser = a.Executor
 	taskSource.ForkBaseline = a.Executor.ForkBaseline
 	taskSource.ClaudeProjects = a.Executor.ClaudeProjectsDir
@@ -528,6 +545,7 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 	// The console in a browser asks the server for this computer's own dialog to choose a path (the desktop app has its
 	// own); it works on macOS in a logged-in desktop session.
 	a.API.PathPicker = &pathpicker.Picker{Log: log}
+	a.API.Browser = a.Browser
 	// Importing conversations reads only Claude Code's and Codex's conversation records on this computer.
 	a.API.ConvImport = &convimport.Service{Store: a.Store, ClaudeProjects: a.Executor.ClaudeProjectsDir, CodexHome: a.Executor.CodexHome,
 		Models: models, WorkRoot: res.WorkRoot, OrgID: defaults.Organization.ID, AgentCreated: a.Conv.EmitAgentStatus, DefaultMode: a.Store.PermissionDefaultMode,
