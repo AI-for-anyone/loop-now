@@ -17,6 +17,14 @@ export interface OpenHostResponse {
 
 export type PushPlatform = 'android' | 'ios'
 
+// Which APNs gateway an iOS token belongs to: development and simulator builds use the sandbox,
+// TestFlight and App Store builds use production.
+export type PushEnvironment = 'sandbox' | 'production'
+
+export function isPushEnvironment(raw: unknown): raw is PushEnvironment {
+  return raw === 'sandbox' || raw === 'production'
+}
+
 export type PushEventKind =
   | 'approval_requested'
   | 'question_asked'
@@ -48,6 +56,8 @@ export function isPushEventKind(raw: unknown): raw is PushEventKind {
 export interface RegisterPushTokenRequest {
   platform: PushPlatform
   token: string
+  // iOS only; ignored for Android tokens.
+  environment?: PushEnvironment | null
   deviceName?: string | null
   appVersion?: string | null
   locale?: string | null
@@ -56,6 +66,7 @@ export interface RegisterPushTokenRequest {
 
 export interface RegisteredPushToken {
   platform: PushPlatform
+  environment: PushEnvironment | null
   deviceName: string | null
   appVersion: string | null
   locale: string
