@@ -260,7 +260,10 @@ const otherLang = computed(() => (zh.value ? 'en' : 'zh-CN'))
         </nav>
       </div>
       <div class="lnh-footer-bot">
-        <span>{{ t.footer.license }}</span>
+        <span class="lnh-footer-legal">
+          <span>{{ t.footer.license }}</span>
+          <a :href="local('/privacy')">{{ t.footer.privacy }}</a>
+        </span>
         <a :href="links.repo">github.com/AI-for-anyone/loop-now</a>
       </div>
     </footer>

@@ -95,6 +95,7 @@ export interface HomeCopy {
     issues: string
     contributing: string
     other: string
+    privacy: string
     license: string
   }
 }
@@ -254,6 +255,7 @@ export const homeCopy: Record<HomeLocale, HomeCopy> = {
       issues: 'Issues',
       contributing: 'Contributing',
       other: '中文',
+      privacy: 'Privacy',
       license: 'Apache 2.0 · Loop Now contributors'
     }
   },
@@ -398,6 +400,7 @@ export const homeCopy: Record<HomeLocale, HomeCopy> = {
       issues: '提问题',
       contributing: '参与贡献',
       other: 'English',
+      privacy: '隐私说明',
       license: 'Apache 2.0 · Loop Now contributors'
     }
   }

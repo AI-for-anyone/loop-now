@@ -232,7 +232,7 @@ export default defineConfig({
         outline: { level: [2, 3] },
         docFooter: { prev: 'Previous page', next: 'Next page' },
         footer: {
-          message: 'Released under the Apache-2.0 License.',
+          message: `Released under the Apache-2.0 License. · <a href="${base}privacy">Privacy</a>`,
           copyright: 'Copyright © AI-for-anyone'
         }
       }
@@ -297,7 +297,7 @@ export default defineConfig({
         outline: { level: [2, 3] },
         docFooter: { prev: '上一页', next: '下一页' },
         footer: {
-          message: '基于 Apache-2.0 许可证发布。',
+          message: `基于 Apache-2.0 许可证发布。 · <a href="${base}zh/privacy">隐私说明</a>`,
           copyright: 'Copyright © AI-for-anyone'
         }
       }
