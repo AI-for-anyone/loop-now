@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from 'react'
-import { CopyIcon, FolderOpenIcon, LoaderCircleIcon, OctagonXIcon, XIcon } from 'lucide-react'
+import { CopyIcon, FolderOpenIcon, LoaderCircleIcon, OctagonXIcon, Undo2Icon, XIcon } from 'lucide-react'
 import type { Schemas } from '@/api/client'
 import { serverVersionStore } from '@/api/client'
-import { useBrowser, useCloseBrowserTab, useRevealBrowserExtensionFolder, useRevokeBrowserSiteGrant, useStopBrowser } from '@/api/browser'
+import { useBrowser, useCloseBrowserTab, useRevealBrowserExtensionFolder, useRevokeBrowserSiteGrant, useStopBrowser, useTakeBackBrowserTab } from '@/api/browser'
 import { useServerPathPicker } from '@/api/path-picker'
 import { ErrorAlert } from '@/components/ErrorAlert'
 import { RuntimeBadge } from '@/components/RuntimeBadge'
@@ -141,8 +141,11 @@ const ownerName = (tab: Schemas['BrowserTab']) => (tab.taskNumber !== null ? cop
 
 type StopMutation = ReturnType<typeof useStopBrowser>
 
+// The tabs of the Loop Now group: the ones an Agent opened are closed from here; one the person handed over is taken back instead (it
+// stays open).
 function TabsTable({ state, stop }: { state: Schemas['BrowserState']; stop: StopMutation }) {
   const close = useCloseBrowserTab()
+  const takeBack = useTakeBackBrowserTab()
   return (
     <div className="flex flex-col gap-3">
       {!state.extension.connected && state.tabs.length > 0 && <p className="text-[13px] text-ink-700">{copy.tabs.lastKnown}</p>}
@@ -170,7 +173,14 @@ function TabsTable({ state, stop }: { state: Schemas['BrowserState']; stop: Stop
             <tbody>
               {state.tabs.map((tab) => (
                 <tr key={tab.tabId} className="border-b border-dashed border-hairline" data-browser-tab={tab.tabId}>
-                  <td className="py-2 pr-3 align-top font-medium">{ownerName(tab)}</td>
+                  <td className="py-2 pr-3 align-top font-medium">
+                    {ownerName(tab)}
+                    {tab.handedOver && (
+                      <Badge tone="info" className="ml-2 align-middle" data-handed-over>
+                        {copy.tabs.handed}
+                      </Badge>
+                    )}
+                  </td>
                   <td className="max-w-[320px] py-2 pr-3 align-top">
                     <span className="block truncate" title={tab.url}>
                       {tab.title || tab.url}
@@ -180,17 +190,31 @@ function TabsTable({ state, stop }: { state: Schemas['BrowserState']; stop: Stop
                     <time dateTime={tab.openedAt}>{t.common.time(tab.openedAt)}</time>
                   </td>
                   <td className="py-1.5 text-right align-top">
-                    <Button
-                      type="button"
-                      size="xs"
-                      variant="ghost"
-                      disabled={close.isPending || !state.extension.connected}
-                      aria-label={copy.tabs.closeTab(tab.title || tab.url)}
-                      onClick={() => close.mutate(tab.tabId)}
-                    >
-                      <XIcon aria-hidden="true" />
-                      {copy.tabs.close}
-                    </Button>
+                    {tab.handedOver ? (
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="ghost"
+                        disabled={takeBack.isPending || !state.extension.connected}
+                        aria-label={copy.tabs.takeBackTab(tab.title || tab.url)}
+                        onClick={() => takeBack.mutate(tab.tabId)}
+                      >
+                        <Undo2Icon aria-hidden="true" />
+                        {copy.tabs.takeBack}
+                      </Button>
+                    ) : (
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="ghost"
+                        disabled={close.isPending || !state.extension.connected}
+                        aria-label={copy.tabs.closeTab(tab.title || tab.url)}
+                        onClick={() => close.mutate(tab.tabId)}
+                      >
+                        <XIcon aria-hidden="true" />
+                        {copy.tabs.close}
+                      </Button>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -199,7 +223,7 @@ function TabsTable({ state, stop }: { state: Schemas['BrowserState']; stop: Stop
         </div>
       )}
       <p className="text-[12.5px] text-ink-700">{copy.tabs.stopHint}</p>
-      <ErrorAlert error={close.error ?? stop.error} />
+      <ErrorAlert error={close.error ?? takeBack.error ?? stop.error} />
     </div>
   )
 }

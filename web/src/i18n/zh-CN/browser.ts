@@ -1,6 +1,6 @@
 // Settings › Browser: Loop Now's Chrome extension, the Agents that may use Chrome, their tabs and the sites allowed.
 export const browser = {
-  intro: '装上 Loop Now 的 Chrome 扩展后，打开了“可以使用 Chrome”的 Agent 就能在你的 Chrome 里干活，所有标签放在一个“Loop Now”组里，不碰你自己的标签。',
+  intro: '装上 Loop Now 的 Chrome 扩展后，打开了“可以使用 Chrome”的 Agent 就能在你的 Chrome 里干活，所有标签放在一个“Loop Now”组里；除非你在扩展里把某个标签交给它，否则不碰你自己的标签。',
   extension: {
     title: 'Chrome 扩展',
     connected: '已连接',
@@ -24,7 +24,7 @@ export const browser = {
     step3: '点“加载已解压的扩展程序”，选这个文件夹：',
     reveal: '在访达中显示',
     revealOther: '在文件夹中显示',
-    after: '装好后，Chrome 工具栏上的 LN 图标显示连接状态和 Agent 开着的标签。',
+    after: '装好后，Chrome 工具栏上的 LN 图标显示连接状态和 Agent 开着的标签，也能把当前标签交给某个 Agent。',
   },
   agents: {
     title: (count: number) => `能用浏览器的 Agent · ${count}`,
@@ -35,13 +35,16 @@ export const browser = {
     title: (count: number) => `现在开着的标签 · ${count}`,
     stopAll: '全部停下',
     stopping: '正在停下…',
-    stopHint: '关掉“Loop Now”组里所有 Agent 的标签，正在做和在等你批准的浏览器动作也停下。',
+    stopHint: '关掉“Loop Now”组里 Agent 自己开的标签，你交给它们的标签还给你（不关），正在做和在等你批准的浏览器动作也停下。',
     agent: 'Agent',
     page: '页面',
     openedAt: '打开于',
     action: '操作',
     close: '关闭',
     closeTab: (title: string) => `关闭标签：${title}`,
+    handed: '你交给的',
+    takeBack: '收回',
+    takeBackTab: (title: string) => `收回标签：${title}`,
     task: (agent: string, task: number) => `${agent} · 任务 #${task}`,
     none: '现在没有 Agent 开着的标签。',
     lastKnown: '扩展没连上，下面是它最后报告的标签。',

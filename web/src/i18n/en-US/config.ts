@@ -82,13 +82,13 @@ export const config = {
     },
     chrome: {
       label: 'Can use Chrome',
-      on: 'On: it works in your own Chrome; its tabs sit in the shared “Loop Now” tab group, and it can use only the tabs it opened.',
+      on: 'On: it works in your own Chrome; its tabs sit in the shared “Loop Now” tab group, and it can use only the tabs it opened or you hand to it.',
       off: 'Off: it has no browser.',
       risk: 'In your Chrome it has the sites you are signed in to, so it can act as you on them.',
       needs: 'It needs Chrome open with Loop Now’s Chrome extension. It asks you before opening a page, clicking, typing, pressing keys or closing a tab; reading and screenshots never ask, and an approval can allow a whole site.',
       extension: 'Install the extension in Settings › Browser',
       fullAccess: 'In full mode, browser actions are not asked about.',
-      unsupported: (runtime: string) => `${runtime} can't use Chrome yet; for now only Claude Code and Codex can.`,
+      unsupported: (runtime: string) => `${runtime} can't use Chrome.`,
     },
   },
   credentialStatus: {
