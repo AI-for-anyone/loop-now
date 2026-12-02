@@ -397,6 +397,14 @@ func TestPiBrowserTools(t *testing.T) {
 	if slices.Contains(d.Args, entry) || d.Env["LOOP_NOW_BROWSER_TOOLS"] != "" || d.Env["LOOP_NOW_BROWSER_MCP"] != "" {
 		t.Fatalf("an Agent without Chrome has the browser: %v %v", d.Args, d.Env)
 	}
+	// Outside Full access the permission gate loads too, before the browser tools (it lets them through: the server
+	// asks about them).
+	gate := filepath.Join(filepath.Dir(entry), "pi-permission-gate.mjs")
+	h.e.o.PiPermissionGateExtension = gate
+	d = launch(func(s *agentconfig.Snapshot) { s.ChromeAccess, s.PermissionMode = true, "supervised" })
+	if g, b := slices.Index(d.Args, gate), slices.Index(d.Args, entry); g < 1 || b < 1 || g > b || d.Env["LOOP_NOW_PERMISSION_MODE"] != "supervised" {
+		t.Fatalf("gate and browser tools: %v", d.Args)
+	}
 
 	for name, ext := range map[string]string{"missing": "", "changed": filepath.Join(t.TempDir(), "pi-browser-tools.mjs")} {
 		if ext != "" {
