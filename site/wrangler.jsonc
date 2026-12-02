@@ -6,10 +6,19 @@
   // It has no address of its own here: the cutover to https://loop-now.app (moving the apex custom domain from the relay
   // Worker to this one) is a separate step, run by loop-now-backend with the person's go-ahead. That step adds
   //   "routes": [{ "pattern": "loop-now.app", "custom_domain": true }]
-  // here. Deploying, from the repository root, after `npm ci` in docs/ and site/:
-  //   npm run build --prefix docs && npm run deploy --prefix site
-  // No key is kept in the repository: wrangler reads CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID from the
-  // environment (or Cloudflare's own build runs it).
+  // here.
+  //
+  // Deployed by Cloudflare Workers Builds, connected to the GitHub repository AI-for-anyone/loop-now (no key in the
+  // repository or in GitHub), with these build settings:
+  //   Root directory      site   (Workers Builds installs this folder's dependencies from its package-lock.json)
+  //   Build command       npm ci --prefix ../docs && npm run build --prefix ../docs
+  //   Deploy command      npm run deploy
+  //   Production branch   main; builds for other branches off
+  //   Build watch paths   include docs/*, site/*, web/src/styles/fonts.css, web/src/assets/fonts/* (the home page uses
+  //                       the console's fonts); exclude nothing
+  //   Node.js             24.21.0, from site/.node-version (as in CI)
+  // By hand, from the repository root, after `npm ci` in docs/ and site/, with CLOUDFLARE_API_TOKEN and
+  // CLOUDFLARE_ACCOUNT_ID in the environment: npm run build --prefix docs && npm run deploy --prefix site
   "name": "loop-now-site",
   "main": "src/index.ts",
   "compatibility_date": "2026-11-01",

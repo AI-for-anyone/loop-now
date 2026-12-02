@@ -28,8 +28,8 @@ export function inlineScriptHashes(html: string): string[] {
 
 /**
  * The Content-Security-Policy of the site: everything from the site itself, the build's inline scripts by hash.
- * Styles allow inline: the code highlighting writes style attributes into the pages and Mermaid writes <style> into
- * its diagrams. img-src allows data: for the icons the theme's CSS carries inline.
+ * Styles allow inline: the code highlighting writes style attributes into the pages (and Mermaid writes <style> into
+ * the diagrams it draws). img-src allows data: for the icons the theme's CSS carries inline.
  */
 export function contentSecurityPolicy(scriptHashes: Iterable<string>): string {
   const scripts = [...new Set(scriptHashes)].sort().map((hash) => `'sha256-${hash}'`)
