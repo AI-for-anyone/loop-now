@@ -8,7 +8,7 @@
 LOOP_NOW_DESKTOP_SERVER=<发行包>/loop-server ../web/bin/npm24 run dev -- --profile=<名字或 HOME 之外的临时目录>
 ```
 
-打包（macOS arm64 的 DMG 与更新用的 zip，ad-hoc 签名；Windows x64 的 NSIS 安装包，不签名；产物在 `../.local-build/desktop/`）：
+打包（macOS arm64 的 DMG 与更新用的 zip：设了 `LOOP_NOW_CODESIGN_IDENTITY` 时用 Developer ID 签名并公证（release.yml 有签名 secrets 时这样做，见 `electron-builder.config.js` 与 `scripts/notarize.js`），没设时 ad-hoc 签名；Windows x64 的 NSIS 安装包，不签名；产物在 `../.local-build/desktop/`）：
 
 ```sh
 LOOP_NOW_DESKTOP_BUNDLE=<发行包的平台目录> ../web/bin/npm24 run dist:mac

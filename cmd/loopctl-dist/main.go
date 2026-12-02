@@ -1,10 +1,12 @@
 // loopctl-dist cross-compiles loopctl for the platforms in Platforms (arm64 and amd64 on macOS and Linux, and amd64
 // on Windows), and generates SHA256SUMS and manifest.json.
 //
-//	go run ./cmd/loopctl-dist -version <version> -out <dir>
+//	go run ./cmd/loopctl-dist -version <version> -out <dir> [-codesign <identity>]
 //
 // The output is written to <dir>/<version>/. The server is built with the same version number and reads the
-// manifest.json there.
+// manifest.json there. With -codesign (macOS only), the macOS binaries are signed with that identity, the hardened
+// runtime and a secure timestamp before their digests go into the manifest: a notarized app may contain only code
+// signed with a Developer ID, and the server checks these files against the manifest, so they cannot be signed later.
 package main
 
 import (
@@ -21,6 +23,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 )
@@ -53,6 +56,7 @@ var versionPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$`)
 func main() {
 	version := flag.String("version", "", "Version number; defaults to the output of git describe --tags --always --dirty")
 	out := flag.String("out", "", "Output directory; the artifacts are written to <out>/<version>/")
+	identity := flag.String("codesign", "", "Sign the macOS binaries with this identity (a Developer ID Application certificate's SHA-1 or name; - signs ad-hoc); macOS only")
 	flag.Parse()
 	if *out == "" {
 		fmt.Fprintln(os.Stderr, "loopctl-dist: -out is required.")
@@ -70,7 +74,7 @@ func main() {
 		}
 		*version = strings.TrimSpace(string(b))
 	}
-	m, dir, err := Build(ctx, root, *version, *out)
+	m, dir, err := Build(ctx, root, *version, *out, *identity)
 	if err != nil {
 		fail(err)
 	}
@@ -94,11 +98,14 @@ func moduleRoot(ctx context.Context) (string, error) {
 	return filepath.Dir(mod), nil
 }
 
-// Build builds all platforms, writes the binaries, SHA256SUMS and manifest.json, and returns the manifest and the
-// output directory.
-func Build(ctx context.Context, root, version, out string) (*Manifest, string, error) {
+// Build builds all platforms, signs the macOS binaries when identity is not empty, writes the binaries, SHA256SUMS
+// and manifest.json, and returns the manifest and the output directory.
+func Build(ctx context.Context, root, version, out, identity string) (*Manifest, string, error) {
 	if !versionPattern.MatchString(version) {
 		return nil, "", fmt.Errorf("version %q may contain only letters, digits and . _ + -", version)
+	}
+	if identity != "" && runtime.GOOS != "darwin" {
+		return nil, "", errors.New("signing the macOS binaries needs codesign, which runs only on macOS")
 	}
 	dir := filepath.Join(out, version)
 	if entries, err := os.ReadDir(dir); err == nil && len(entries) > 0 {
@@ -125,6 +132,11 @@ func Build(ctx context.Context, root, version, out string) (*Manifest, string, e
 		if b, err := cmd.CombinedOutput(); err != nil {
 			return nil, "", fmt.Errorf("build %s/%s: %v\n%s", p.OS, p.Arch, err, b)
 		}
+		if identity != "" && p.OS == "darwin" {
+			if err := codesign(ctx, identity, filepath.Join(dir, file)); err != nil {
+				return nil, "", err
+			}
+		}
 		size, sum, err := digest(filepath.Join(dir, file))
 		if err != nil {
 			return nil, "", err
@@ -144,6 +156,20 @@ func Build(ctx context.Context, root, version, out string) (*Manifest, string, e
 		return nil, "", err
 	}
 	return m, dir, nil
+}
+
+// codesign signs a macOS binary in place with the hardened runtime and a secure timestamp. The ad-hoc identity "-"
+// gets no timestamp (the timestamp service only stamps certificate signatures).
+func codesign(ctx context.Context, identity, path string) error {
+	timestamp := "--timestamp"
+	if identity == "-" {
+		timestamp = "--timestamp=none"
+	}
+	cmd := exec.CommandContext(ctx, "codesign", "--force", "--sign", identity, "--options", "runtime", timestamp, path)
+	if b, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("codesign %s: %v\n%s", filepath.Base(path), err, b)
+	}
+	return nil
 }
 
 func digest(path string) (int64, string, error) {

@@ -25,7 +25,7 @@ func build(t *testing.T, version string) (*Manifest, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, dir, err := Build(context.Background(), root, version, t.TempDir())
+	m, dir, err := Build(context.Background(), root, version, t.TempDir(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,14 +105,14 @@ func TestReproducible(t *testing.T) {
 func TestRejectsBadInput(t *testing.T) {
 	root, _ := moduleRoot(context.Background())
 	for _, v := range []string{"", "../x", "a b", "-x"} {
-		if _, _, err := Build(context.Background(), root, v, t.TempDir()); err == nil {
+		if _, _, err := Build(context.Background(), root, v, t.TempDir(), ""); err == nil {
 			t.Errorf("version %q should be rejected", v)
 		}
 	}
 	out := t.TempDir()
 	os.MkdirAll(filepath.Join(out, "1.0.0"), 0o755)
 	os.WriteFile(filepath.Join(out, "1.0.0", "old"), []byte("x"), 0o644)
-	if _, _, err := Build(context.Background(), root, "1.0.0", out); err == nil {
+	if _, _, err := Build(context.Background(), root, "1.0.0", out, ""); err == nil {
 		t.Error("should refuse a non-empty output directory")
 	}
 }
@@ -130,7 +130,7 @@ func TestServerAcceptsArtifacts(t *testing.T) {
 	}
 	out := t.TempDir()
 	const version = "0.0.0-server-check"
-	if _, _, err := Build(context.Background(), root, version, out); err != nil {
+	if _, _, err := Build(context.Background(), root, version, out, ""); err != nil {
 		t.Fatal(err)
 	}
 	d, err := loopctldist.Load(out, version)
@@ -172,5 +172,60 @@ func TestServerAcceptsArtifacts(t *testing.T) {
 	}
 	if resp, _ := http.Get(srv.URL + "/downloads/loopctl/../go.mod"); resp == nil || resp.StatusCode == 200 {
 		t.Error("files outside the manifest should not be downloadable")
+	}
+}
+
+// With a signing identity the macOS binaries are signed (hardened runtime) before their digests are taken, so the
+// manifest describes the signed files and the server accepts them; the other platforms stay as the linker wrote them.
+// The ad-hoc identity "-" stands in for the Developer ID identity of a release build.
+func TestBuildSignsMacBinariesBeforeTheManifest(t *testing.T) {
+	if testing.Short() {
+		t.Skip("cross-compiling for 4 platforms is slow")
+	}
+	if runtime.GOOS != "darwin" {
+		t.Skip("codesign runs only on macOS")
+	}
+	root, err := moduleRoot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := t.TempDir()
+	const version = "0.0.0-signed"
+	m, dir, err := Build(context.Background(), root, version, out, "-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range m.Artifacts {
+		path := filepath.Join(dir, a.File)
+		info, _ := exec.Command("codesign", "--display", "--verbose=2", path).CombinedOutput()
+		if signed := strings.Contains(string(info), "(adhoc,runtime)"); signed != (a.OS == "darwin") {
+			t.Errorf("%s: signed with the hardened runtime = %v, want %v\n%s", a.File, signed, a.OS == "darwin", info)
+		}
+		if a.OS == "darwin" {
+			if b, err := exec.Command("codesign", "--verify", "--strict", path).CombinedOutput(); err != nil {
+				t.Errorf("%s: codesign --verify: %v\n%s", a.File, err, b)
+			}
+		}
+	}
+	if _, err := loopctldist.Load(out, version); err != nil {
+		t.Fatalf("server rejected the signed build: %v", err)
+	}
+}
+
+// Signing needs codesign, which exists only on macOS: elsewhere the build stops before compiling anything.
+func TestSigningNeedsMac(t *testing.T) {
+	if runtime.GOOS == "darwin" {
+		t.Skip("this machine can sign")
+	}
+	root, err := moduleRoot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := t.TempDir()
+	if _, _, err := Build(context.Background(), root, "1.0.0", out, "-"); err == nil || !strings.Contains(err.Error(), "macOS") {
+		t.Fatalf("got %v, want an error that signing needs macOS", err)
+	}
+	if entries, _ := os.ReadDir(out); len(entries) != 0 {
+		t.Errorf("nothing should be written, found %d entries", len(entries))
 	}
 }
