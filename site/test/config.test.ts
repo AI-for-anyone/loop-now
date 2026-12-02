@@ -13,11 +13,11 @@ describe('wrangler.jsonc', () => {
     expect(config.main).toBe('src/index.ts')
   })
 
-  it('sends no telemetry and has no address of its own until the cutover adds loop-now.app', () => {
+  it('sends no telemetry and answers only at loop-now.app, its custom domain', () => {
     expect(config.send_metrics).toBe(false)
     expect(config.workers_dev).toBe(false)
     expect(config.preview_urls).toBe(false)
-    expect(config.routes).toBeUndefined()
+    expect(config.routes).toEqual([{ pattern: 'loop-now.app', custom_domain: true }])
     expect(config.route).toBeUndefined()
   })
 
