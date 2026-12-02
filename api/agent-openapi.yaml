@@ -25,6 +25,7 @@ tags:
   - name: inbox
   - name: sleep
   - name: conversation
+  - name: browser
 
 paths:
   /agents/status:
@@ -58,6 +59,37 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/ValidationFailed' }
+  /browser/actions:
+    post:
+      tags: [browser]
+      operationId: runBrowserAction
+      x-agent-only: true
+      summary: Runs one browser tool in the person's Chrome for the calling instance (what loopctl's browser MCP server calls)
+      description: |
+        Only for an Agent whose chromeAccess is on and whose runtime can use Chrome (403 otherwise); the instance (the
+        Agent's chat, or one task step instance) is the token's. It acts only on tabs this instance opened, in the
+        "Loop Now" tab group. Acting tools (tabs_create, navigate to another site, click, type, press_key, tabs_close)
+        are asked about first with a PermissionRequest (browser set) in every mode but full, unless the Agent is allowed
+        on the site; the request waits for the answer with no time limit and is cancelled when the call is closed.
+        Reading tools never ask. Whatever happens in the browser - the extension not connected, a tab that is not the
+        instance's, a refusal, an element that is gone - is a 200 result with isError, which the Agent reads; 422 only
+        when the tool or its input is not one of the browser tools'.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BrowserActionRequest" }
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The tool's result, for the model
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BrowserActionResult" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
   /sleep:
     get:
       tags: [sleep]
@@ -2506,6 +2538,7 @@ components:
 - text_generation_failed: the CLI writing with AI failed, tried to use a tool, ran over its time or returned nothing; the message carries its reason (502)
 - path_picker_unavailable: this computer cannot show its own dialog to choose a path (not macOS, no logged-in desktop session, or the dialog failed to open); the message says why (409)
 - path_picker_busy: a dialog to choose a path is already open (409)
+- browser_not_connected: Loop Now's browser extension is not connected to this server (Chrome is closed, or the extension is not loaded or is off) (409)
 - remote_access_off: a pairing code needs the remote door to be listening (409)
 - pairing_code_invalid: the pairing code is wrong, has expired or was already used (403)
 - rate_limited: too many attempts; try again in a minute (429)
@@ -2569,6 +2602,7 @@ components:
           "text_generation_failed",
           "path_picker_unavailable",
           "path_picker_busy",
+          "browser_not_connected",
           "remote_access_off",
           "pairing_code_invalid",
           "rate_limited",
@@ -9101,6 +9135,39 @@ components:
       type: string
       enum: [supervised, accept_edits, auto, full]
 
+    BrowserActionRequest:
+      type: object
+      required: [tool, input]
+      additionalProperties: false
+      properties:
+        tool:
+          type: string
+          enum: [tabs_list, tabs_create, navigate, read_page, get_page_text, find, screenshot, click, type, press_key, scroll, tabs_close, wait]
+          description: The browser tool, as loopctl's MCP server lists it (its input schema is there)
+        input: { type: object, description: "The tool's arguments" }
+
+    BrowserActionResult:
+      type: object
+      required: [content, isError]
+      additionalProperties: false
+      properties:
+        content:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/BrowserActionContent" }
+        isError: { type: boolean, description: "The tool did not do what was asked; the text says why" }
+
+    BrowserActionContent:
+      description: One part of a result, as MCP tool results have them - text, or an image (a screenshot)
+      type: object
+      required: [type]
+      additionalProperties: false
+      properties:
+        type: { type: string, enum: [text, image] }
+        text: { type: string, description: "For text" }
+        data: { type: string, contentEncoding: base64, description: "For image, the image's bytes" }
+        mimeType: { type: string, description: "For image, such as image/jpeg" }
+
     PermissionRequest:
       description: |
         Something an Agent's runtime asked to do in a mode other than full, waiting for a person. It is shown in the
@@ -9108,7 +9175,7 @@ components:
         answer counts. Stopping the reply, the reply ending otherwise or the runtime's process exiting cancels the
         requests still pending (the runtime is told no).
       type: object
-      required: [id, agentId, runId, taskId, nodeRunId, runtime, kind, title, detail, createdAt, state, answeredAt, reason]
+      required: [id, agentId, runId, taskId, nodeRunId, runtime, kind, title, detail, createdAt, state, answeredAt, reason, browser]
       additionalProperties: false
       properties:
         id: { type: string, format: uuid }
@@ -9142,6 +9209,28 @@ components:
         reason:
           type: [string, "null"]
           description: On a rejected request, what the person typed, which the runtime was given; on a cancelled one, why (reply_stopped, reply_ended, process_exited); null otherwise
+        browser:
+          description: For a browser action (Loop Now's browser tools), what it does and on which site; it can then also be answered with approve_site. null for anything else.
+          anyOf:
+            - $ref: "#/components/schemas/PermissionBrowserAction"
+            - type: "null"
+
+    PermissionBrowserAction:
+      description: |
+        A browser action an Agent asks to take in the person's Chrome with Loop Now's browser tools. Reading (listing
+        its tabs, reading a page, finding text, scrolling, screenshots, waiting) is never asked about; opening a page,
+        going to another site, clicking, typing, pressing keys and closing a tab are, in every mode but full, unless the
+        person allowed the Agent on that site.
+      type: object
+      required: [action, target, site, pageTitle]
+      additionalProperties: false
+      properties:
+        action: { type: string, enum: [open, navigate, click, type, press_key, close] }
+        target:
+          type: [string, "null"]
+          description: What it acts on, as the page names it - the address (open, navigate), the element (click, type), the keys (press_key); null when there is nothing to name
+        site: { type: string, description: "The site it acts on (see BrowserSiteGrant.site); approve_site remembers it" }
+        pageTitle: { type: [string, "null"], description: "The title of the tab it acts on; null when it opens a new tab" }
 
     PermissionRequestAnsweredDetails:
       description: Details for permission_request_answered, the request as it was answered
