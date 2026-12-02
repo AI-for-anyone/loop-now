@@ -33,9 +33,9 @@ Loop Now is open source (Apache 2.0): https://github.com/AI-for-anyone/loop-now
 
 - Category: Developer Tools
 - Language: English (the extension also has Chinese (Simplified), in `listing.zh_CN.md`)
-- Official URL / homepage: https://ai-for-anyone.github.io/loop-now/ (https://loop-now.app/ once the website moves there)
+- Official URL / homepage: https://loop-now.app/
 - Support URL: https://github.com/AI-for-anyone/loop-now/issues
-- Privacy policy: https://ai-for-anyone.github.io/loop-now/privacy (https://loop-now.app/privacy once the website moves)
+- Privacy policy: https://loop-now.app/privacy
 
 ## Graphics
 

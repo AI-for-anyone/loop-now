@@ -67,8 +67,7 @@ computer, which the person installed and runs. Answers:
 - I do not sell or transfer user data to third parties, outside of the approved use cases: certified.
 - I do not use or transfer user data for purposes that are unrelated to my item's single purpose: certified.
 - I do not use or transfer user data to determine creditworthiness or for lending purposes: certified.
-- Privacy policy URL: https://ai-for-anyone.github.io/loop-now/privacy (https://loop-now.app/privacy once the website
-  moves there).
+- Privacy policy URL: https://loop-now.app/privacy
 
 ## Distribution
 

@@ -38,7 +38,7 @@ zip 是去掉开发副本专有东西的 `dist/`：manifest 里的 `key` 和 `lo
 
 - 扩展不往电脑外发任何东西，只和同一台电脑上的 Loop Now（`127.0.0.1`）说话。
 - 数据类别一项都不勾；三项承诺（不卖给第三方、不用于单一用途以外、不用于信用评估）都勾上。
-- 隐私政策网址：https://ai-for-anyone.github.io/loop-now/privacy（官网搬到 loop-now.app 后改成 https://loop-now.app/privacy）。
+- 隐私政策网址：https://loop-now.app/privacy。
 
 ## 发布范围
 

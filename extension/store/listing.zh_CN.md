@@ -33,7 +33,7 @@ Loop Now 开源（Apache 2.0）：https://github.com/AI-for-anyone/loop-now
 ## Links
 
 - Privacy policy (Chinese page, for reference; the dashboard takes one URL, the English one):
-  https://ai-for-anyone.github.io/loop-now/zh/privacy
+  https://loop-now.app/zh/privacy
 
 ## Graphics
 
