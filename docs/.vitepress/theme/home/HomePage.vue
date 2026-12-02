@@ -3,7 +3,7 @@
 // docs/index.md and docs/zh/index.md render it with `layout: false`, so the docs theme's nav and footer stay out.
 import { computed } from 'vue'
 import { withBase } from 'vitepress'
-import { links } from '../../site'
+import { siteFor, type SiteTarget } from '../../site'
 import { homeCopy, type HomeLocale } from './copy'
 import HomeIcon from './HomeIcon.vue'
 import HomeShot from './HomeShot.vue'
@@ -14,6 +14,10 @@ import './home.css'
 
 // The newest release tag, read from git when the site is built (config.ts); null when the build has no tags.
 declare const __LOOP_NOW_RELEASE__: string | null
+// Which site the build is for (config.ts, site.ts): its links differ.
+declare const __LOOP_NOW_SITE__: SiteTarget
+
+const { links } = siteFor(__LOOP_NOW_SITE__)
 
 const props = defineProps<{ locale: HomeLocale }>()
 const t = computed(() => homeCopy[props.locale])
@@ -41,7 +45,9 @@ const otherLang = computed(() => (zh.value ? 'en' : 'zh-CN'))
         <a class="lnh-nav-link lnh-wide" :href="links.releases">{{ t.nav.changelog }}</a>
         <a class="lnh-nav-link" :href="otherHome" :hreflang="otherLang" :lang="otherLang" :aria-label="t.nav.otherLabel">{{ t.nav.other }}</a>
         <a class="lnh-pill" :href="links.repo"><HomeIcon name="star" /> {{ t.nav.github }}</a>
-        <a class="lnh-nav-link lnh-wide" :href="links.computers">{{ t.nav.computers }} <span aria-hidden="true">→</span></a>
+        <!-- target="_self": on Cloudflare /computers is the relay's page on the same origin, so the site's router must
+             not open it as one of its own pages. -->
+        <a class="lnh-nav-link lnh-wide" :href="links.computers" target="_self">{{ t.nav.computers }} <span aria-hidden="true">→</span></a>
       </nav>
 
       <div class="lnh-hero-grid">
@@ -242,7 +248,7 @@ const otherLang = computed(() => (zh.value ? 'en' : 'zh-CN'))
           <a :href="links.latestRelease">{{ t.footer.download }}</a>
           <a :href="links.releases">{{ t.footer.changelog }}</a>
           <a href="#phone">{{ t.footer.phone }}</a>
-          <a :href="links.computers">{{ t.footer.computers }}</a>
+          <a :href="links.computers" target="_self">{{ t.footer.computers }}</a>
         </nav>
         <nav :aria-label="t.footer.docs">
           <h2>{{ t.footer.docs }}</h2>

@@ -1,23 +1,45 @@
-// Where the site is served and the addresses it links to, shared by the config (head tags, sitemap, robots.txt) and the
-// home page. The site lives on GitHub Pages under /loop-now/ for now; moving it to its own domain means changing
-// siteOrigin and base here, nothing else.
-export const base = '/loop-now/'
-export const siteOrigin = 'https://ai-for-anyone.github.io'
-/** The site's absolute address, ending with "/". */
-export const siteUrl = `${siteOrigin}${base}`
+// Where the site is served and the addresses it links to, shared by the config (head tags, sitemap, robots.txt, the
+// Cloudflare headers) and the home page. The same pages build for two places, chosen with LOOP_NOW_SITE:
+// - cloudflare (the default): the website at https://loop-now.app, served by the site Worker (site/), where the
+//   relay's "My computers" page is on the same origin at /computers;
+// - github-pages: the preview at https://ai-for-anyone.github.io/loop-now/ that .github/workflows/pages.yml publishes
+//   until the website moves to Cloudflare. Its links work before that move: "My computers" is the relay's page at
+//   https://loop-now.app/.
+
+export type SiteTarget = 'cloudflare' | 'github-pages'
+
+/** The build target named by LOOP_NOW_SITE; unset or empty means cloudflare. */
+export function siteTarget(value: string | undefined): SiteTarget {
+  if (!value || value === 'cloudflare') return 'cloudflare'
+  if (value === 'github-pages') return value
+  throw new Error(`LOOP_NOW_SITE must be cloudflare or github-pages, not ${JSON.stringify(value)}`)
+}
 
 const repo = 'https://github.com/AI-for-anyone/loop-now'
 
-export const links = {
-  repo,
-  releases: `${repo}/releases`,
-  latestRelease: `${repo}/releases/latest`,
-  issues: `${repo}/issues`,
-  newIssue: `${repo}/issues/new`,
-  // The install guide written for agents, as GitHub shows it; the website prompt points here until the site has its
-  // own domain, where buildEnd also publishes it as /install.md.
-  installGuide: `${repo}/blob/main/docs/install.md`,
-  market: 'https://github.com/AI-for-anyone/loop-now-market',
-  // The relay's page that lists a signed-in person's computers.
-  computers: 'https://loop-now.app/'
-} as const
+export function siteFor(target: SiteTarget) {
+  const cloudflare = target === 'cloudflare'
+  const base = cloudflare ? '/' : '/loop-now/'
+  const origin = cloudflare ? 'https://loop-now.app' : 'https://ai-for-anyone.github.io'
+  /** The site's absolute address, ending with "/". */
+  const url = `${origin}${base}`
+  return {
+    target,
+    base,
+    origin,
+    url,
+    links: {
+      repo,
+      releases: `${repo}/releases`,
+      latestRelease: `${repo}/releases/latest`,
+      issues: `${repo}/issues`,
+      newIssue: `${repo}/issues/new`,
+      // The install guide written for agents, published as plain text beside the pages (buildEnd in config.ts).
+      installGuide: `${url}install.md`,
+      market: 'https://github.com/AI-for-anyone/loop-now-market',
+      // The relay's page that lists a signed-in person's computers: on the same origin on Cloudflare (the site Worker
+      // hands it to the relay); the relay's own address for the GitHub Pages preview.
+      computers: cloudflare ? '/computers' : 'https://loop-now.app/'
+    }
+  } as const
+}
