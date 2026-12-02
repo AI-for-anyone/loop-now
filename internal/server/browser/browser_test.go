@@ -598,9 +598,244 @@ func TestStateListsTheAgentsThatCanUseChrome(t *testing.T) {
 	for _, a := range st.Agents {
 		names = append(names, a.Name+"/"+a.Runtime)
 	}
-	if strings.Join(names, ",") != "helper/codex,leader/claude-code" {
+	if strings.Join(names, ",") != "grok-one/grok,helper/codex,leader/claude-code" {
 		t.Fatalf("agents: %v", names)
 	}
+}
+
+// The extension's popup lists the Agents the person can hand a tab to: those whose Chrome switch is on, with their
+// project and runtime.
+func TestThePopupListsTheAgentsToHandATabTo(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	dc, _ := e.st.EnsureDefaults(ctx, "Org", "Project")
+	if _, err := e.st.CreateAgent(ctx, store.ProjectScope(dc.Project.ID), "plain", "claude-code", "m", ""); err != nil {
+		t.Fatal(err)
+	}
+	x := e.connect(browsertest.Options{})
+	a, err := x.Request("agents", map[string]any{})
+	if err != nil || a.Error != "" {
+		t.Fatalf("%+v %v", a, err)
+	}
+	var got struct {
+		Agents []struct {
+			AgentID uuid.UUID `json:"agentId"`
+			Name    string    `json:"name"`
+			Project string    `json:"project"`
+			Runtime string    `json:"runtime"`
+		} `json:"agents"`
+	}
+	if err := json.Unmarshal(a.Result, &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Agents) != 2 || got.Agents[0].Name != "helper" || got.Agents[0].Runtime != "Codex" || got.Agents[0].Project != "Project" ||
+		got.Agents[1].AgentID != e.a || got.Agents[1].Runtime != "Claude Code" {
+		t.Fatalf("agents: %+v", got.Agents)
+	}
+	if a, _ := x.Request("nonsense", nil); !strings.Contains(a.Error, "does not know") {
+		t.Fatalf("unknown request: %+v", a)
+	}
+}
+
+// The person hands one of their own tabs to an Agent from the popup: it becomes the Agent chat's, which can then read
+// and act on it like its own; no other Agent can. Taking it back (from the console or the popup) gives it back: the
+// tab stays open, the Agent no longer has it, and an action on it in progress ends.
+func TestHandATabOverAndTakeItBack(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	x := e.connect(browsertest.Options{})
+	a, err := x.HandOver(55, e.a.String(), "https://mail.example/inbox", "Inbox")
+	if err != nil || a.Error != "" {
+		t.Fatalf("hand over: %+v %v", a, err)
+	}
+	var label struct {
+		Owner string `json:"owner"`
+		Label struct {
+			Agent string `json:"agent"`
+		} `json:"label"`
+	}
+	if json.Unmarshal(a.Result, &label); label.Owner != e.a.String() || label.Label.Agent != "leader" {
+		t.Fatalf("answer: %s", a.Result)
+	}
+	st, _ := e.svc.State(ctx)
+	if len(st.Tabs) != 1 || st.Tabs[0].TabID != 55 || !st.Tabs[0].HandedOver || st.Tabs[0].AgentID != e.a || st.Tabs[0].Title != "Inbox" {
+		t.Fatalf("state: %+v", st.Tabs)
+	}
+	if got := text(e.run(e.a, "tabs_list", `{}`)); !strings.Contains(got, "tabId 55") || !strings.Contains(got, "handed it to you") {
+		t.Fatalf("tabs_list: %s", got)
+	}
+	if got := text(e.run(e.a, "read_page", `{"tabId":55}`)); got != "read_page of https://mail.example/inbox" {
+		t.Fatalf("read: %q", got)
+	}
+	if res := e.run(e.b, "read_page", `{"tabId":55}`); !res.IsError {
+		t.Fatalf("another Agent read it: %+v", res)
+	}
+
+	// What cannot be handed over.
+	off, err := e.st.CreateAgent(ctx, store.ProjectScope(*mustProject(t, e)), "plain", "claude-code", "m", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		tab        int
+		agent, url string
+		want       string
+	}{
+		{55, e.b.String(), "https://mail.example/inbox", "already"},
+		{56, off.ID.String(), "https://example.com/", "cannot use Chrome"},
+		{56, uuid.New().String(), "https://example.com/", "cannot use Chrome"},
+		{56, e.a.String(), "chrome://settings", "web pages"},
+	} {
+		if a, err := x.HandOver(c.tab, c.agent, c.url, "x"); err != nil || !strings.Contains(a.Error, c.want) {
+			t.Fatalf("%+v: %+v %v", c, a, err)
+		}
+	}
+
+	// Taking it back from the console ends an action in progress on it.
+	release := x.Hold("click")
+	defer release()
+	done := make(chan apitypes.BrowserActionResult, 1)
+	e.callers[e.a] = browser.Caller{Mode: executor.ModeFull, Runtime: "claude-code", RunID: e.callers[e.a].RunID, Chrome: true}
+	go func() { done <- e.run(e.a, "click", `{"tabId":55,"x":1,"y":1}`) }()
+	waitFor(t, func() bool {
+		for _, c := range x.Calls() {
+			if c.Method == "click" {
+				return true
+			}
+		}
+		return false
+	})
+	if err := e.svc.TakeBack(ctx, 55); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case res := <-done:
+		if !res.IsError || !strings.Contains(text(res), "took the tab back") {
+			t.Fatalf("the action in progress: %+v", res)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the action in progress did not end")
+	}
+	if r := x.Released(); len(r) != 1 || r[0] != 55 {
+		t.Fatalf("released: %v", r)
+	}
+	if st, _ := e.svc.State(ctx); len(st.Tabs) != 0 {
+		t.Fatalf("still the Agent's: %+v", st.Tabs)
+	}
+	if res := e.run(e.a, "read_page", `{"tabId":55}`); !res.IsError {
+		t.Fatalf("the Agent still reads it: %+v", res)
+	}
+	// Only a handed tab is taken back; the Agent's own tab is closed instead.
+	own := e.open(e.a, "https://example.com/own")
+	if err := e.svc.TakeBack(ctx, own); !apperr.Is(err, apperr.CodeNotFound) {
+		t.Fatalf("own tab: %v", err)
+	}
+	if err := e.svc.TakeBack(ctx, 999); !apperr.Is(err, apperr.CodeNotFound) {
+		t.Fatalf("unknown tab: %v", err)
+	}
+	// From the popup: the extension gives it back and says the tabs changed.
+	if a, err := x.HandOver(57, e.a.String(), "https://docs.example/", "Docs"); err != nil || a.Error != "" {
+		t.Fatalf("%+v %v", a, err)
+	}
+	if err := x.TakeBackByHand(57); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { st, _ := e.svc.State(ctx); return len(st.Tabs) == 1 && st.Tabs[0].TabID == own })
+	x.Close()
+	e.waitConnected(false)
+	if err := e.svc.TakeBack(ctx, own); !apperr.Is(err, apperr.CodeNotFound) {
+		t.Fatalf("disconnected, own: %v", err)
+	}
+}
+
+// A tab the person handed over is theirs: the Agent closing it, Stop all and the Agent's deletion give it back (it
+// stays open) instead of closing it; tabs the Agent opened close as before. Closing it from the console closes it.
+func TestAHandedTabIsGivenBackNotClosed(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	x := e.connect(browsertest.Options{})
+	hand := func(id int) {
+		t.Helper()
+		if a, err := x.HandOver(id, e.a.String(), "https://mail.example/", "Mail"); err != nil || a.Error != "" {
+			t.Fatalf("%+v %v", a, err)
+		}
+	}
+	hand(60)
+	res := e.run(e.a, "tabs_close", `{"tabId":60}`)
+	if res.IsError || !strings.Contains(text(res), "gave tab 60 back") || e.ask.count() != 0 {
+		t.Fatalf("tabs_close of a handed tab: %+v, %d asked", res, e.ask.count())
+	}
+	if r := x.Released(); len(r) != 1 || r[0] != 60 {
+		t.Fatalf("released: %v", r)
+	}
+	for _, c := range x.Calls() {
+		if c.Method == "tabs_close" {
+			t.Fatal("a handed tab was closed")
+		}
+	}
+
+	hand(61)
+	own := e.open(e.a, "https://example.com/own")
+	if err := e.svc.Stop(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if r := x.Released(); len(r) != 2 || r[1] != 61 || len(x.Tabs()) != 0 {
+		t.Fatalf("stop all: released %v, left %v", r, x.Tabs())
+	}
+
+	hand(62)
+	own = e.open(e.a, "https://example.com/own2")
+	e.svc.Release(e.a)
+	waitFor(t, func() bool { return len(x.Tabs()) == 0 })
+	if r := x.Released(); len(r) != 3 || r[2] != 62 {
+		t.Fatalf("release: %v", r)
+	}
+	var closed []int
+	for _, c := range x.Calls() {
+		if c.Method == "close_tabs" {
+			for _, id := range c.Params["tabIds"].([]any) {
+				closed = append(closed, int(id.(float64)))
+			}
+		}
+	}
+	if len(closed) != 1 || closed[0] != own {
+		t.Fatalf("closed: %v", closed)
+	}
+
+	hand(63)
+	if err := e.svc.CloseTab(ctx, 63); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := x.Tabs()[63]; ok || len(x.Released()) != 3 {
+		t.Fatalf("the console's close: %v %v", x.Tabs(), x.Released())
+	}
+}
+
+// A reconnecting extension keeps a handed tab of a live owner as handed, and gives back (not closes) one whose owner
+// is gone.
+func TestAReconnectGivesBackHandedTabsOfOwnersThatAreGone(t *testing.T) {
+	e := newEnv(t)
+	x := e.connect(browsertest.Options{Tabs: []browsertest.Tab{
+		{TabID: 8, URL: "https://mail.example/", Title: "Mail", Owner: e.a.String(), Handed: true},
+		{TabID: 9, URL: "https://bank.example/", Title: "Bank", Owner: uuid.New().String(), Handed: true},
+		{TabID: 10, URL: "https://example.com/", Title: "Gone", Owner: uuid.New().String()},
+	}})
+	if len(x.Welcome.Release) != 1 || x.Welcome.Release[0] != 9 || len(x.Welcome.Close) != 1 || x.Welcome.Close[0] != 10 {
+		t.Fatalf("welcome: %+v", x.Welcome)
+	}
+	st, _ := e.svc.State(context.Background())
+	if len(st.Tabs) != 1 || st.Tabs[0].TabID != 8 || !st.Tabs[0].HandedOver {
+		t.Fatalf("tabs: %+v", st.Tabs)
+	}
+}
+
+func mustProject(t *testing.T, e *env) *uuid.UUID {
+	t.Helper()
+	dc, err := e.st.EnsureDefaults(context.Background(), "Org", "Project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &dc.Project.ID
 }
 
 func waitFor(t *testing.T, ok func() bool) {

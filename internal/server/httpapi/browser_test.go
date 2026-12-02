@@ -80,9 +80,23 @@ func TestBrowserConsoleEndpoints(t *testing.T) {
 		t.Fatalf("tabs: %+v", st)
 	}
 	e.expect(404, "DELETE", "/browser/tabs/99999", nil)
+	e.expect(404, "POST", "/browser/tabs/"+strconv.Itoa(st.Tabs[0].TabID)+"/take-back", nil)
 	e.expect(204, "DELETE", "/browser/tabs/"+strconv.Itoa(st.Tabs[0].TabID), nil)
 	if len(x.Tabs()) != 0 {
 		t.Fatalf("not closed: %+v", x.Tabs())
+	}
+	// A tab the person handed over is taken back: still open, no Agent's.
+	if a, err := x.HandOver(77, agent.ID.String(), "https://mail.example/", "Mail"); err != nil || a.Error != "" {
+		t.Fatalf("hand over: %+v %v", a, err)
+	}
+	st = decode[apitypes.BrowserState](t, e.expect(200, "GET", "/browser", nil))
+	if len(st.Tabs) != 1 || st.Tabs[0].TabID != 77 || !st.Tabs[0].HandedOver {
+		t.Fatalf("handed: %+v", st.Tabs)
+	}
+	e.expect(204, "POST", "/browser/tabs/77/take-back", nil)
+	e.expect(404, "POST", "/browser/tabs/77/take-back", nil)
+	if r := x.Released(); len(r) != 1 || r[0] != 77 {
+		t.Fatalf("released: %v", r)
 	}
 	if _, err := svc.Run(ctx, browser.Who{Instance: agent.ID, Agent: agent.ID}, "tabs_create", []byte(`{"url":"https://example.org/"}`)); err != nil {
 		t.Fatal(err)
