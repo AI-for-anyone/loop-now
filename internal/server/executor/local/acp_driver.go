@@ -1349,11 +1349,18 @@ func (ad acpDriver) runtimeCommands(commands []acp.Command) []executor.RuntimeCo
 const acpCompactCommand = "compact"
 
 // compact sends the agent its own /compact (with the instructions after it), when it advertised one; the agent reports
-// no token counts.
+// no token counts. In a process that has just started it waits a little for the first advertisement, which comes as
+// the session opens.
 func (ad acpDriver) compact(ctx context.Context, p *proc, instructions string) (executor.CompactionResult, error) {
 	ap := acpOf(p)
 	if ap == nil {
 		return executor.CompactionResult{}, fail(executor.ErrInternal, "Not an ACP process.")
+	}
+	select {
+	case <-ap.advertisedSeen:
+	case <-time.After(acpCommandsWait):
+	case <-ctx.Done():
+		return executor.CompactionResult{}, ctx.Err()
 	}
 	if !slices.ContainsFunc(ap.advertisedCommands(), func(c acp.Command) bool { return c.Name == acpCompactCommand }) {
 		return executor.CompactionResult{}, fail(executor.ErrRuntimeError, "%s does not offer /compact, so the conversation cannot be compacted.", ad.name())

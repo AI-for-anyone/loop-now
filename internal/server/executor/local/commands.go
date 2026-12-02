@@ -39,6 +39,13 @@ func (e *Executor) compact(ctx context.Context, p *proc, r *run, req executor.Re
 	if errors.Is(err, runturn.ErrExited) {
 		e.discard(p, &runID)
 	}
+	// A compaction can be the first thing a process does: the session it continued is recorded as a turn's would be
+	// (afterTurn does that for a turn).
+	if ref := p.drv.savedSession(p); err == nil && ref != "" {
+		p.sessMu.Lock()
+		p.sessionFile = ref
+		p.sessMu.Unlock()
+	}
 	sessionErr := e.turnFinished(p)
 	res := executor.Result{ConfigVersion: snap.ConfigVersion}
 	if r.interrupted.Load() {
