@@ -100,7 +100,16 @@ describe('Settings › Browser', () => {
     await open()
     expect(await screen.findByText('Not connected')).toBeInTheDocument()
     expect(screen.getByText(/The extension is not connected: Chrome is closed/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Stop all' })).toBeDisabled()
+    // An action waiting for an approval has no tab yet; Stop all still ends it.
+    expect(screen.getByRole('button', { name: 'Stop all' })).toBeEnabled()
+  })
+
+  it('Stop all works with no tab open, for an action still waiting for its approval', async () => {
+    const calls = browserApi({ ...connected, tabs: [] })
+    const { user } = await open()
+    expect(await screen.findByText('No Agent tabs are open.')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Stop all' }))
+    await waitFor(() => expect(calls).toEqual(['stop']))
   })
 
   it('an older extension in Chrome asks for a reload', async () => {

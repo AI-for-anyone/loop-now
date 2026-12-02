@@ -56,8 +56,7 @@ function render(s: PopupState): void {
     row.append(title, owner, close)
     list.append(row)
   }
-  const stop = document.getElementById('stop') as HTMLButtonElement
-  stop.disabled = s.tabs.length === 0
+  // "Stop all" stays available with no tab: an action waiting for an approval has none yet, and stopping ends it too.
   const open = document.getElementById('open') as HTMLButtonElement
   open.disabled = !s.server
   open.onclick = () => void chrome.tabs.create({ url: `${s.server}/settings/browser` }).then(() => window.close())

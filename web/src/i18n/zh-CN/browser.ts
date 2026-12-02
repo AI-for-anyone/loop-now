@@ -35,7 +35,7 @@ export const browser = {
     title: (count: number) => `现在开着的标签 · ${count}`,
     stopAll: '全部停下',
     stopping: '正在停下…',
-    stopHint: '关掉“Loop Now”组里所有 Agent 的标签，正在做的浏览器动作也停下。',
+    stopHint: '关掉“Loop Now”组里所有 Agent 的标签，正在做和在等你批准的浏览器动作也停下。',
     agent: 'Agent',
     page: '页面',
     openedAt: '打开于',

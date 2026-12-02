@@ -204,9 +204,10 @@ function TabsTable({ state, stop }: { state: Schemas['BrowserState']; stop: Stop
   )
 }
 
-function StopAll({ state, stop }: { state: Schemas['BrowserState']; stop: StopMutation }) {
+// Always there: an action waiting for an approval has no tab yet, and stopping ends it too.
+function StopAll({ stop }: { stop: StopMutation }) {
   return (
-    <Button type="button" size="sm" variant="destructive" disabled={stop.isPending || state.tabs.length === 0} onClick={() => stop.mutate()}>
+    <Button type="button" size="sm" variant="destructive" disabled={stop.isPending} onClick={() => stop.mutate()}>
       {stop.isPending ? <LoaderCircleIcon aria-hidden="true" className="riso-spin motion-reduce:animate-none" /> : <OctagonXIcon aria-hidden="true" />}
       {stop.isPending ? copy.tabs.stopping : copy.tabs.stopAll}
     </Button>
@@ -272,7 +273,7 @@ export function BrowserSettings() {
           <SheetSection id="browser-agents" titleId="browser-agents-title" index={2} title={copy.agents.title(state.agents.length)}>
             <AgentsList agents={state.agents} />
           </SheetSection>
-          <SheetSection id="browser-tabs" titleId="browser-tabs-title" index={3} title={copy.tabs.title(state.tabs.length)} actions={<StopAll state={state} stop={stop} />}>
+          <SheetSection id="browser-tabs" titleId="browser-tabs-title" index={3} title={copy.tabs.title(state.tabs.length)} actions={<StopAll stop={stop} />}>
             <TabsTable state={state} stop={stop} />
           </SheetSection>
           <SheetSection id="browser-grants" titleId="browser-grants-title" index={4} title={copy.grants.title(state.siteGrants.length)}>

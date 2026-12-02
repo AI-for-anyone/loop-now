@@ -37,7 +37,7 @@ export const browser: Messages['browser'] = {
     title: (count: number) => `Open tabs · ${count}`,
     stopAll: 'Stop all',
     stopping: 'Stopping…',
-    stopHint: 'Closes every Agent tab in the “Loop Now” group and stops browser actions in progress.',
+    stopHint: 'Closes every Agent tab in the “Loop Now” group and stops browser actions in progress or waiting for your approval.',
     agent: 'Agent',
     page: 'Page',
     openedAt: 'Opened',
