@@ -177,10 +177,10 @@ func TestTextWriters(t *testing.T) {
 	}
 }
 
-// Every runtime but Pi can work in a folder the person picks; Pi, Claude Code and Codex can load the person's own CLI
-// configuration. Every runtime offers Full access; Pi offers nothing else.
+// Every runtime, Pi included, can work in a folder the person picks; Pi, Claude Code and Codex can load the person's
+// own CLI configuration. Every runtime offers Full access; Pi offers nothing else.
 func TestWorkingFolderAndLocalConfigCapabilities(t *testing.T) {
-	want := map[string][2]bool{Pi: {false, true}, ClaudeCode: {true, true}, Codex: {true, true}, Grok: {true, false}, Antigravity: {true, false}}
+	want := map[string][2]bool{Pi: {true, true}, ClaudeCode: {true, true}, Codex: {true, true}, Grok: {true, false}, Antigravity: {true, false}}
 	for _, r := range All() {
 		w, ok := want[r.ID]
 		if !ok {

@@ -258,8 +258,9 @@ func removeIfExists(path string) error {
 // piArgs returns the arguments for starting Pi. Pi always uses its own login, models and settings. With the person's
 // own configuration (own) it also loads their extensions, Skills, prompt templates, themes, MCP servers and the
 // project files they trusted, as in their terminal; without it none of those load (Pi's own settings.json still applies,
-// as Pi has no switch for it). The Agent's Skills come with --skill either way.
-func piArgs(d agentDirs, snap agentconfig.Snapshot, skillDirs []string, sessionFile string, own bool) []string {
+// as Pi has no switch for it). The Agent's Skills come with --skill either way. It resumes sessionFile, else starts
+// from a copy of forkFile, else starts a new session.
+func piArgs(d agentDirs, snap agentconfig.Snapshot, skillDirs []string, sessionFile, forkFile string, own bool) []string {
 	args := []string{"--mode", "rpc"}
 	if !own {
 		args = append(args, "--no-approve", "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-themes", "--no-mcp")
@@ -278,8 +279,8 @@ func piArgs(d agentDirs, snap agentconfig.Snapshot, skillDirs []string, sessionF
 	}
 	if sessionFile != "" {
 		args = append(args, "--session", sessionFile)
-	} else if snap.ForkSessionFile != "" {
-		args = append(args, "--fork", snap.ForkSessionFile)
+	} else if forkFile != "" {
+		args = append(args, "--fork", forkFile)
 	}
 	return args
 }

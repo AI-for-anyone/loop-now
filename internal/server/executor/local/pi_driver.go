@@ -1,6 +1,7 @@
 package local
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -93,7 +94,8 @@ func (pd piDriver) notReady(ctx context.Context) error {
 	return nil
 }
 
-// start finds pi, checks its version and starts it in RPC mode in the Agent's workspace, with Pi's own agent directory.
+// start finds pi, checks its version and starts it in RPC mode in the Agent's working folder (workDir), with Pi's own
+// agent directory.
 func (pd piDriver) start(ctx context.Context, spec startSpec) (started, error) {
 	e, snap, d := pd.e, spec.snap, spec.d
 	found, err := e.piBinary(ctx)
@@ -108,7 +110,21 @@ func (pd piDriver) start(ctx context.Context, spec startSpec) (started, error) {
 	if err != nil {
 		return started{}, err
 	}
-	args := piArgs(d, snap, spec.prep.skillDirs, spec.sessionFile, localConfig(snap))
+	// Pi works in the Agent's own folder, the folder the person picked, or the task's worktree for a step of a task that
+	// has one (workDir). It resumes a session in the folder the session was started in, whatever folder it is started
+	// in (Pi 1.7.0), and refuses one whose folder is gone: a conversation started elsewhere (before the working folder
+	// changed, or in another branch's worktree) is forked into this folder instead, and the fork is the session from
+	// then on.
+	if err := checkWorkDir(snap, d); err != nil {
+		return started{}, err
+	}
+	cwd := workDir(snap, d)
+	resume, fork := spec.sessionFile, snap.ForkSessionFile
+	if resume != "" && !piSessionIn(resume, cwd) {
+		e.snapshotLog(snap).Info("Pi session started in another folder; forking it into the working folder", "session", resume, "cwd", cwd)
+		resume, fork = "", resume
+	}
+	args := piArgs(d, snap, spec.prep.skillDirs, resume, fork, localConfig(snap))
 	env := piEnv(spec.env, agentDir, found.Dir)
 	if snap.ServiceTier != nil {
 		resolved, tierErr := agentconfig.ResolveServiceTier(snap.Provider, snap.ServiceTier)
@@ -118,15 +134,9 @@ func (pd piDriver) start(ctx context.Context, spec startSpec) (started, error) {
 		args = append(args, "-e", e.o.CodexServiceTierExtension)
 		env = append(env, "LOOP_NOW_CODEX_SERVICE_TIER="+*resolved)
 	}
-	// Pi works in the Agent's own folder, or in the task's worktree for a step of a task that has one (workDir); a
-	// worktree lives under Loop Now's own data, so the entry files Pi loads from it and its parents are the
-	// repository's.
-	if err := checkWorkDir(snap, d); err != nil {
-		return started{}, err
-	}
 	cmd := exec.Command(found.Path, args...)
 	cmd.Env = env
-	cmd.Dir = workDir(snap, d)
+	cmd.Dir = cwd
 	procgroup.Configure(cmd)
 	if err := ctx.Err(); err != nil {
 		return started{}, err
@@ -139,6 +149,39 @@ func (pd piDriver) start(ctx context.Context, spec startSpec) (started, error) {
 		e.snapshotLog(snap).Warn("Pi process is not under group management; stopping can only end the process itself", "pid", client.Pid(), "err", err)
 	}
 	return started{rt: client}, nil
+}
+
+// piSessionHeaderLimit bounds how much of a session file is read to find its header line.
+const piSessionHeaderLimit = 1 << 20
+
+// piSessionIn reports whether the Pi session file was started in the folder dir (the cwd of its header line, compared
+// after resolving symlinks). A header that cannot be read says nothing, so the session is resumed as it is.
+func piSessionIn(file, dir string) bool {
+	f, err := os.Open(file)
+	if err != nil {
+		return true
+	}
+	defer f.Close()
+	line, err := bufio.NewReader(io.LimitReader(f, piSessionHeaderLimit)).ReadBytes('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return true
+	}
+	var header struct {
+		Type string `json:"type"`
+		Cwd  string `json:"cwd"`
+	}
+	if json.Unmarshal(bytes.TrimSpace(line), &header) != nil || header.Type != "session" || header.Cwd == "" {
+		return true
+	}
+	if filepath.Clean(header.Cwd) == filepath.Clean(dir) {
+		return true
+	}
+	was, err := filepath.EvalSymlinks(header.Cwd)
+	if err != nil {
+		return false // the folder is gone: Pi would refuse the session
+	}
+	now, err := filepath.EvalSymlinks(dir)
+	return err == nil && was == now
 }
 
 // piEnv is the environment given to pi: the platform's common environment plus PI_CODING_AGENT_DIR pointing at Pi's own

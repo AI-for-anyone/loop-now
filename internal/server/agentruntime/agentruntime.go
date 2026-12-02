@@ -275,11 +275,12 @@ func (r Runtime) IsDefault() bool { return len(r.Providers) == 0 }
 var registry = []Runtime{
 	{
 		// Pi runs as `pi --mode rpc` with its own agent directory (PI_CODING_AGENT_DIR, ~/.pi/agent by default): its
-		// login, models and settings are the person's own. It reads AGENTS.md in the working directory itself.
+		// login, models and settings are the person's own. It reads AGENTS.md in the working directory itself, and
+		// works in a folder the person picks as the other runtimes do.
 		ID:   Pi,
 		Name: "Pi",
 		Capabilities: Capabilities{NativeCommands: true, SessionCommands: SessionCommands, TaskFork: true, ReadsEntryFile: true,
-			PermissionModes: fullOnly(), CommandPrefix: "pi", LocalConfig: true, ModelSwitch: true},
+			PermissionModes: fullOnly(), CommandPrefix: "pi", WorkingDirectory: true, LocalConfig: true, ModelSwitch: true},
 		Setup:      piSetup,
 		MinVersion: "1.5.1",
 	},
