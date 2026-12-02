@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds the iOS app for TestFlight and uploads it: archives the Release configuration for devices, exports an
 # App Store Connect IPA and uploads it with Apple's altool. The archive is not signed: development signing needs
-# a registered device, and the export signs everything for distribution anyway. At the export Xcode automatic
+# a registered device, and the export signs everything for distribution anyway (the archived app only gets an
+# ad-hoc signature that carries its entitlements). At the export Xcode automatic
 # signing makes or reuses the distribution certificate (cloud-managed) and the App Store profile through the Apple
 # ID signed in to Xcode (Settings > Accounts): App Store Connect does not let App Manager API keys use
 # cloud-managed distribution certificates. The App Store Connect API key is used for the build number and the
@@ -96,6 +97,13 @@ if [[ -z "$TEAM_ID" ]]; then
   echo "error: no DEVELOPMENT_TEAM in the generated Xcode project; set ios.appleTeamId in app.config.ts" >&2
   exit 1
 fi
+# The app's entitlements file (aps-environment and the like), as prebuild wrote it.
+ENTITLEMENTS_REL="$(grep -m 1 -Eo 'CODE_SIGN_ENTITLEMENTS = [^;]+;' "$MOBILE_DIR/ios/$SCHEME.xcodeproj/project.pbxproj" | sed -E 's/.* = "?([^";]+)"?;/\1/' || true)"
+ENTITLEMENTS_FILE="$MOBILE_DIR/ios/$ENTITLEMENTS_REL"
+if [[ -z "$ENTITLEMENTS_REL" || ! -f "$ENTITLEMENTS_FILE" ]]; then
+  echo "error: no entitlements file in the generated Xcode project (CODE_SIGN_ENTITLEMENTS)" >&2
+  exit 1
+fi
 
 # Runs xcodebuild with its long output in a log file; shows the end of the log when it fails.
 run_logged() {
@@ -119,6 +127,26 @@ run_logged "$OUTPUT_DIR/archive.log" "$SCRIPT_DIR/with-clerk-env.sh" xcodebuild 
   -archivePath "$ARCHIVE_PATH" \
   CODE_SIGNING_ALLOWED=NO \
   archive
+
+# The export keeps the entitlements it finds in the app's signature (switching aps-environment to production) and
+# an unsigned app has none, so the archived app gets an ad-hoc signature (no Apple identity) that carries the
+# entitlements file. Its frameworks are signed first, without entitlements. The export replaces all of it.
+ARCHIVED_APP="$(find "$ARCHIVE_PATH/Products/Applications" -maxdepth 1 -name '*.app' | head -n 1)"
+if [[ -z "$ARCHIVED_APP" ]]; then
+  echo "error: no .app in $ARCHIVE_PATH" >&2
+  exit 1
+fi
+if [[ -d "$ARCHIVED_APP/PlugIns" ]]; then
+  echo "error: the app has extensions (PlugIns); this script does not sign their entitlements yet" >&2
+  exit 1
+fi
+if [[ -d "$ARCHIVED_APP/Frameworks" ]]; then
+  for nested in "$ARCHIVED_APP"/Frameworks/*.framework "$ARCHIVED_APP"/Frameworks/*.dylib; do
+    [[ -e "$nested" ]] || continue
+    codesign --force --sign - --timestamp=none "$nested"
+  done
+fi
+codesign --force --sign - --timestamp=none --entitlements "$ENTITLEMENTS_FILE" "$ARCHIVED_APP"
 
 EXPORT_OPTIONS="$OUTPUT_DIR/ExportOptions.plist"
 cat >"$EXPORT_OPTIONS" <<PLIST

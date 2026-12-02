@@ -131,7 +131,7 @@ npm run ios:testflight -- --no-upload  # build and check only
 
 1. Takes the build number (`CFBundleVersion`) from `IOS_BUILD_NUMBER`, or asks App Store Connect for the highest uploaded build of the app and adds one (`1` for the first). The version (`CFBundleShortVersionString`) is `version` in [`app.config.ts`](app.config.ts).
 2. Runs `expo prebuild --platform ios --clean` with that build number (`LOOP_NOW_IOS_BUILD_NUMBER`).
-3. Archives the Release configuration for devices without signing it: development signing would need a device registered on the team, and the export signs everything for distribution anyway.
+3. Archives the Release configuration for devices without signing it: development signing would need a device registered on the team, and the export signs everything for distribution anyway. The archived app then gets an ad-hoc signature (no Apple identity) carrying its entitlements file, because the export keeps only the entitlements it finds in the app's signature.
 4. Exports an IPA for App Store Connect (`method` `app-store-connect`, team `ios.appleTeamId`) with Xcode automatic signing (`-allowProvisioningUpdates`, through the Apple ID in Xcode): Xcode makes or reuses the distribution certificate and the App Store profile, and the distribution signature sets `aps-environment` to `production`.
 5. Checks the IPA: the build number, `aps-environment` `production`, `ITSAppUsesNonExemptEncryption` `false`.
 6. Uploads it with `altool --upload-package` (skipped with `--no-upload`).
