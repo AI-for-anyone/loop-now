@@ -139,12 +139,18 @@ describe('How an Agent works (config page)', () => {
     expect(within(permissions()).queryByText(/its own permission rules/)).toBeNull()
   })
 
-  it('on Pi the folder and Chrome are not offered, the local configuration is, and only Full access is', async () => {
+  it('on Pi the folder and the local configuration are offered, Chrome is not, and only Full access is', async () => {
     const agent = makeAgent()
-    await renderConfig({ agent })
+    const api = patches(agent)
+    const { user } = await renderConfig({ agent, handlers: api.handlers })
     const section = work()
-    expect(await within(section).findByText("Pi can't work in a chosen folder.")).toBeInTheDocument()
-    expect(within(section).getByLabelText('Working folder')).toBeDisabled()
+    const folder = within(section).getByLabelText('Working folder')
+    expect(folder).toBeEnabled()
+    await user.type(folder, '/Users/me/code/app')
+    // Nothing says Pi cannot work there any more.
+    expect(within(section).queryByText(/Pi can't work in a chosen folder/)).toBeNull()
+    await user.click(within(section).getByRole('button', { name: 'Save folder' }))
+    await waitFor(() => expect(api.bodies).toEqual([{ workingDirectory: '/Users/me/code/app' }]))
     // Pi uses its own login, models and settings either way; the switch adds the rest of its configuration.
     expect(within(section).getByRole('switch', { name: 'Use my own CLI configuration' })).toBeEnabled()
     expect(within(section).getByText('Off: Pi still uses your own login, models and settings, but not your extensions, skills, prompt templates, themes or MCP servers.')).toBeInTheDocument()
@@ -154,6 +160,20 @@ describe('How an Agent works (config page)', () => {
     expect(within(perms).getByRole('radio', { name: 'Supervised' })).toBeDisabled()
     expect(within(perms).getByRole('radio', { name: 'Full access' })).toBeEnabled()
     expect(within(perms).getByText('Pi never asks for approval; it runs with full access only')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['Grok', makeAgent({ model: { provider: 'grok-cli', modelId: 'grok-4' }, runtime: 'grok' })],
+    ['Antigravity', makeAgent({ model: { provider: 'antigravity-cli', modelId: 'gemini-4-neon' }, runtime: 'antigravity' })],
+    ['Hermes', makeAgent({ model: { provider: acpRuntimeId, modelId: 'default' }, runtime: acpRuntimeId })],
+  ])('on %s, which always runs with your own login and settings, the switch is on and locked and says so', async (name, agent) => {
+    await renderConfig({ agent, handlers: [http.get(apiUrl('/runtime-definitions'), () => HttpResponse.json({ runtimes: [...withAllRuntimes().runtimes, acpCommandDefinition()] }))] })
+    const section = work()
+    const local = within(section).getByRole('switch', { name: 'Use my own CLI configuration' })
+    expect(await within(section).findByText(`${name} always runs with your own login and settings on this computer; this switch does not change it.`)).toBeInTheDocument()
+    expect(local).toBeChecked()
+    expect(local).toBeDisabled()
+    expect(within(section).queryByText(/no configuration of its own/)).toBeNull()
   })
 
   it('a Pi Agent with its own configuration on says what of Pi\'s it loads', async () => {
@@ -181,10 +201,10 @@ describe('The permission rules', () => {
     expect(asksByOwnRules('supervised', undefined)).toBe(false)
   })
 
-  it('an Agent with its own folder, or asking before it acts, cannot run on a runtime that cannot do that', () => {
+  it('an Agent asking before it acts cannot run on a runtime that cannot ask; a folder is fine everywhere', () => {
     const pi = withAllRuntimes().runtimes[0]
     expect(canRunAgent({ workingDirectory: null, permissionMode: 'full' }, pi)).toBe(true)
-    expect(canRunAgent({ workingDirectory: '/code/app', permissionMode: 'full' }, pi)).toBe(false)
+    expect(canRunAgent({ workingDirectory: '/code/app', permissionMode: 'full' }, pi)).toBe(true)
     expect(canRunAgent({ workingDirectory: null, permissionMode: 'supervised' }, pi)).toBe(false)
     expect(canRunAgent({ workingDirectory: '/code/app', permissionMode: 'accept_edits' }, grokDefinition)).toBe(true)
   })

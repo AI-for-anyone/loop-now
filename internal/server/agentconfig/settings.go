@@ -43,7 +43,7 @@ func (s *Service) modeFor(ctx context.Context, provider string, asked *string) (
 
 // validateSettings checks an Agent's working folder and permission mode against its runtime: the folder must be an
 // existing folder given as an absolute path, on a runtime that can work in a folder the person picks; a mode other than
-// Full access needs a runtime that can ask (a mode it lacks then works as Supervised). Pi can do neither.
+// Full access needs a runtime that can ask (a mode it lacks then works as Supervised), which Pi cannot.
 func validateSettings(provider string, workingDirectory *string, mode string) error {
 	rt := agentruntime.ForProvider(provider)
 	if workingDirectory != nil {

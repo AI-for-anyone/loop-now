@@ -41,15 +41,16 @@ func fieldOf(t *testing.T, err error) string {
 	return ae.Fields[0].Field
 }
 
-// Pi cannot work in a folder the person picks and runs with Full access only: an Agent cannot be created on Pi with a
-// working folder or another mode, and an Agent with either cannot move to Pi. Other runtimes take a working folder.
-func TestPiRefusedForLocalAgents(t *testing.T) {
+// Pi works in a folder the person picks, as every runtime does, and runs with Full access only: an Agent can be created
+// on Pi with a working folder and keeps it when it moves to Pi or back, but an Agent cannot be on Pi with another mode.
+func TestPiTakesAWorkingFolderButOnlyFullAccess(t *testing.T) {
 	e := localAgentsEnv(t)
 	ctx := context.Background()
 	dir := t.TempDir()
-	if _, err := e.svc.CreateAgentWithSettings(ctx, e.scope, "pi-folder", "anthropic", "claude-x", "", nil, nil,
-		agentconfig.AgentSettings{WorkingDirectory: &dir}); fieldOf(t, err) != "workingDirectory" {
-		t.Fatalf("Pi with a working folder: %v", err)
+	pi, err := e.svc.CreateAgentWithSettings(ctx, e.scope, "pi-folder", "anthropic", "claude-x", "", nil, nil,
+		agentconfig.AgentSettings{WorkingDirectory: &dir})
+	if err != nil || pi.WorkingDirectory == nil || *pi.WorkingDirectory != dir || pi.PermissionMode != "full" {
+		t.Fatalf("Pi with a working folder: %+v %v", pi, err)
 	}
 	if _, err := e.svc.CreateAgentWithSettings(ctx, e.scope, "pi-mode", "anthropic", "claude-x", "", nil, nil,
 		agentconfig.AgentSettings{PermissionMode: strPtr("supervised")}); fieldOf(t, err) != "permissionMode" {
@@ -60,15 +61,21 @@ func TestPiRefusedForLocalAgents(t *testing.T) {
 	if err != nil || a.WorkingDirectory == nil || *a.WorkingDirectory != dir || !a.UseLocalConfig || a.PermissionMode != "full" {
 		t.Fatalf("Claude Code with a working folder: %+v %v", a, err)
 	}
-	if _, err := e.svc.UpdateAgent(ctx, a.ID, agentconfig.AgentPatch{Provider: strPtr("anthropic"), ModelID: strPtr("claude-x")}); fieldOf(t, err) != "workingDirectory" {
-		t.Fatalf("moving to Pi with a working folder: %v", err)
+	moved, err := e.svc.UpdateAgent(ctx, a.ID, agentconfig.AgentPatch{Provider: strPtr("anthropic"), ModelID: strPtr("claude-x")})
+	if err != nil || moved.WorkingDirectory == nil || *moved.WorkingDirectory != dir || moved.ModelProvider != "anthropic" {
+		t.Fatalf("moving to Pi keeps the working folder: %+v %v", moved, err)
 	}
-	cleared, err := e.svc.UpdateAgent(ctx, a.ID, agentconfig.AgentPatch{WorkingDirectorySet: true, Provider: strPtr("anthropic"), ModelID: strPtr("claude-x")})
-	if err != nil || cleared.WorkingDirectory != nil || cleared.ModelProvider != "anthropic" {
-		t.Fatalf("clearing the folder while moving to Pi: %+v %v", cleared, err)
+	other := t.TempDir()
+	changed, err := e.svc.UpdateAgent(ctx, a.ID, agentconfig.AgentPatch{WorkingDirectory: &other, WorkingDirectorySet: true})
+	if err != nil || changed.WorkingDirectory == nil || *changed.WorkingDirectory != other {
+		t.Fatalf("another working folder on Pi: %+v %v", changed, err)
 	}
-	if _, err := e.svc.UpdateAgent(ctx, a.ID, agentconfig.AgentPatch{WorkingDirectory: &dir, WorkingDirectorySet: true}); fieldOf(t, err) != "workingDirectory" {
-		t.Fatalf("a working folder on Pi: %v", err)
+	if _, err := e.svc.UpdateAgent(ctx, a.ID, agentconfig.AgentPatch{PermissionMode: strPtr("supervised")}); fieldOf(t, err) != "permissionMode" {
+		t.Fatalf("Supervised on Pi: %v", err)
+	}
+	cleared, err := e.svc.UpdateAgent(ctx, a.ID, agentconfig.AgentPatch{WorkingDirectorySet: true})
+	if err != nil || cleared.WorkingDirectory != nil {
+		t.Fatalf("clearing the folder on Pi: %+v %v", cleared, err)
 	}
 	plain := e.agent(t)
 	if plain.WorkingDirectory != nil || plain.UseLocalConfig || plain.PermissionMode != "full" {

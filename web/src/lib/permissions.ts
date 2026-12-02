@@ -18,8 +18,8 @@ export function asksByOwnRules(mode: Mode, runtime: Definition | undefined): boo
   return runtime !== undefined && runtime.capabilities.permissionAsksByOwnRules && effectiveMode(mode, runtime) !== 'full'
 }
 
-// Whether a runtime can run an Agent as it is set up: not one that cannot work in the Agent's own folder, and not one that would have to
-// drop its permission mode to Full access (a runtime with no Supervised, such as Pi, runs only on Full access).
+// Whether a runtime can run an Agent as it is set up: not one that cannot work in the folder the Agent was given (every runtime today can),
+// and not one that would have to drop its permission mode to Full access (a runtime with no Supervised, such as Pi, runs only on Full access).
 export function canRunAgent(agent: Pick<Schemas['Agent'], 'workingDirectory' | 'permissionMode'>, runtime: Definition): boolean {
   if (agent.workingDirectory && !runtime.capabilities.workingDirectory) return false
   return agent.permissionMode === 'full' || runtime.capabilities.permissionModes.includes('supervised')

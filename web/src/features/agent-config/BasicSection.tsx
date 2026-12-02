@@ -213,7 +213,7 @@ export function BasicSection({ agent, busy }: { agent: Schemas['Agent']; busy: b
                     setThinkingLevel(choice.thinkingLevel)
                   }}
                   onThinkingChange={setThinkingLevel}
-                  // An Agent with its own folder, or asking before it acts, cannot move to a runtime that cannot do that (Pi).
+                  // An Agent asking before it acts cannot move to a runtime that cannot ask (Pi), nor one with its own folder to a runtime that cannot work in it.
                   offers={(definition) => canRunAgent(agent, definition)}
                 />
               </div>

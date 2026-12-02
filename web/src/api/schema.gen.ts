@@ -4759,12 +4759,14 @@ export interface components {
              *     every action the mode does not allow, and for Pi, which has only full.
              */
             permissionAsksByOwnRules: boolean;
-            /** @description It can work in an Agent's own folder on this computer (Agent.workingDirectory); Pi cannot, so an Agent with a working folder cannot use Pi. */
+            /** @description It can work in a folder on this computer the person picks (Agent.workingDirectory); every runtime can. */
             workingDirectory: boolean;
             /**
              * @description It can run with the person's own CLI configuration (Agent.useLocalConfig), as Claude Code, Codex and Pi can.
              *     Pi always uses its own login, models and settings; with useLocalConfig it also loads the person's
-             *     extensions, Skills, prompt templates, themes, MCP servers and the project files they trusted.
+             *     extensions, Skills, prompt templates, themes, MCP servers and the project files they trusted. A runtime with
+             *     realHome and without localConfig (Grok, Antigravity, the local ACP commands) always runs with the person's
+             *     own login and settings, so useLocalConfig changes nothing for it.
              */
             localConfig: boolean;
             /** @description It can use the person's own Chrome through the Claude in Chrome extension (Agent.chromeAccess); only Claude Code can. */
@@ -5285,7 +5287,7 @@ export interface components {
             /** @description null means the current model's official clamp(medium) default. Omitting it on create is the same as null, omitting it on update keeps the current value, and an explicit level must be supported by the model. For regular (non-task) runs it takes effect from the next turn; new tasks capture the resolved value, and existing tasks are not rewritten. */
             thinkingLevel?: components["schemas"]["ThinkingLevel"] | null;
             prompt?: string;
-            /** @description See Agent.workingDirectory. Omitting it on create is the same as null; omitting it on update keeps the current value. Not allowed with a Pi model (422), including a switch to Pi of an Agent that has one. */
+            /** @description See Agent.workingDirectory. Omitting it on create is the same as null; omitting it on update keeps the current value. Not allowed (422) on a runtime without RuntimeCapabilities.workingDirectory, including a switch to one of an Agent that has a folder. */
             workingDirectory?: string | null;
             /** @description See Agent.useLocalConfig. Omitting it on create is the same as false; omitting it on update keeps the current value. */
             useLocalConfig?: boolean;
@@ -5313,8 +5315,8 @@ export interface components {
          *     message that failed to start there, for example because it is not installed or not logged in, does not count),
          *     the earlier session simply continues and nothing is handed over. A change of provider or model within one runtime
          *     keeps that runtime's session. Records from before this behaviour show a session reset with reason
-         *     runtime_changed at each change of runtime. An Agent with a working folder or a permission mode other than full
-         *     cannot move to Pi (422).
+         *     runtime_changed at each change of runtime. An Agent with a permission mode other than full cannot move to Pi
+         *     (422); a working folder moves with it, as every runtime can work in one.
          */
         AgentUpdate: {
             name?: components["schemas"]["EntityName"];
@@ -5329,7 +5331,7 @@ export interface components {
              * @description Required when prompt is present (including empty text and unchanged text); independent of configVersion, and a stale value returns 412.
              */
             expectedPromptVersion?: number;
-            /** @description See Agent.workingDirectory. Omitting it on create is the same as null; omitting it on update keeps the current value. Not allowed with a Pi model (422), including a switch to Pi of an Agent that has one. */
+            /** @description See Agent.workingDirectory. Omitting it on create is the same as null; omitting it on update keeps the current value. Not allowed (422) on a runtime without RuntimeCapabilities.workingDirectory, including a switch to one of an Agent that has a folder. */
             workingDirectory?: string | null;
             /** @description See Agent.useLocalConfig. Omitting it on create is the same as false; omitting it on update keeps the current value. */
             useLocalConfig?: boolean;
@@ -5372,11 +5374,11 @@ export interface components {
             /**
              * @description The folder on this computer the Agent works in (an absolute path to an existing folder), for example the folder
              *     of a conversation it was imported from; null means its own workspace. Task steps still run in a copy of the
-             *     Agent's own workspace, and the Folder tab shows that workspace. Pi cannot use a working folder.
+             *     Agent's own workspace, and the Folder tab shows that workspace.
              */
             workingDirectory: string | null;
             /**
-             * @description Run with the person's own CLI configuration, as in a terminal (Claude Code and Codex; RuntimeCapabilities.localConfig).
+             * @description Run with the person's own CLI configuration, as in a terminal (Claude Code, Codex and Pi; RuntimeCapabilities.localConfig).
              *     For Claude Code: the person's settings, CLAUDE.md, skills, plugins and MCP servers, all of Claude Code's tools,
              *     its auto memory and built-in skills, the real HOME and the login shell's PATH with the person's own git, gh and
              *     ssh logins whatever the local-mode switches say, and no project accounts; Loop Now still adds loopctl and its

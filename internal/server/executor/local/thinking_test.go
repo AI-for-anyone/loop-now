@@ -44,7 +44,7 @@ func TestThinkingLevelLaunchReuseAndDefaultReset(t *testing.T) {
 		t.Fatal("default reset retained old explicit level", state, e)
 	}
 	// The CLI launch also carries the effective level explicitly on resume.
-	args := piArgs(h.e.dirs(id), agentconfig.Snapshot{ThinkingLevel: &medium}, nil, "existing-session", false)
+	args := piArgs(h.e.dirs(id), agentconfig.Snapshot{ThinkingLevel: &medium}, nil, "existing-session", "", false)
 	if argValue(args, "--thinking") != "medium" || argValue(args, "--session") != "existing-session" {
 		t.Fatal("resume omitted explicit default", args)
 	}

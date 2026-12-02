@@ -22,7 +22,9 @@ It accepts `--mode rpc`, `--no-approve`, `--offline`, `--no-skills`, `--skill <p
   Without it the behaviour is unchanged. The server passes only allowlisted variables to Pi, so when Pi is started through the server, also add it to
   `LOOP_NOW_EXEC_ENV_PASSTHROUGH` (for example `LANG,LC_ALL,TZ,FAKEPI_NEUTRAL`).
 - `--session <file>`: when the file does not exist, writes an error to stderr and exits with 1 (note: the real Pi 1.1.0 creates a new session at that path
-  for a path-style `--session` and does not fail).
+  for a path-style `--session` and does not fail). As in Pi 1.7.0, the session works in the folder its header's `cwd` names, not in the folder
+  fakepi was started in, and when that folder is gone fakepi writes Pi's error and exits with 1; `--fork <file>` copies the session into a new one
+  that works in the folder fakepi was started in.
 - Without `--session`, the session file is `<session-dir>/<timestamp>_<id>.jsonl`, created when the first prompt arrives;
   the first line is the session header, then each user, assistant and tool result message is appended as a line.
 
@@ -56,6 +58,7 @@ Words in the prompt text that start with `!`, separated by whitespace. The defau
 | `!handled` | The prompt response is `data: {"disposition":"handled"}` and no events are emitted |
 | `!nosession` | Do not write the session file this turn (imitates a first turn that fails before it is saved) |
 | `!model` | Reply `model=<provider>/<model> thinking=<level>`: the model and thinking level this turn runs with |
+| `!cwd` | Reply `cwd=<folder>`: the folder the session works in |
 | `!usage=I,O[,CR[,CW[,R]]]` | Every finished assistant message this turn carries this usage (input, output, cache read, cache write, reasoning); all 0 by default |
 | `!respmodel=<name>` | Assistant messages carry `responseModel` |
 | `!toolusage=I,O[,CR[,CW]]` | Tool result messages carry this usage |

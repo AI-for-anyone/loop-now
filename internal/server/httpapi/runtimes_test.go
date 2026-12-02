@@ -92,8 +92,8 @@ func TestListRuntimeDefinitions(t *testing.T) {
 			t.Fatalf("%s: bundled is gone: %v", rt.ID, rt.Capabilities)
 		}
 	}
-	if caps := got.Runtimes[0].Capabilities; caps["workingDirectory"] != false || caps["localConfig"] != true || fmt.Sprint(caps["permissionModes"]) != "[full]" {
-		t.Fatalf("Pi works in its own folder with Full access only, and can load the person's own Pi configuration: %v", caps)
+	if caps := got.Runtimes[0].Capabilities; caps["workingDirectory"] != true || caps["localConfig"] != true || fmt.Sprint(caps["permissionModes"]) != "[full]" {
+		t.Fatalf("Pi works in a folder the person picks with Full access only, and can load the person's own Pi configuration: %v", caps)
 	}
 	if got.Runtimes[0].MinVersion == nil || *got.Runtimes[0].MinVersion != "1.5.1" {
 		t.Fatalf("Pi needs at least 1.5.1: %v", got.Runtimes[0].MinVersion)
