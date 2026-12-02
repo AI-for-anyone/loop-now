@@ -1,7 +1,7 @@
 // Loop Now desktop shell: launches and supervises loop-server, the window loads the console it serves on the same port, and the menu bar
 // icon shows the state.
 // The shell is only a shell; it contains no business logic.
-import { app, clipboard, dialog, ipcMain, nativeTheme, powerMonitor, session, shell, type BrowserWindow } from 'electron'
+import { app, autoUpdater as squirrel, clipboard, dialog, ipcMain, nativeTheme, powerMonitor, session, shell, type BrowserWindow } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import { mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -38,7 +38,7 @@ import { readyTimeoutMs, ServerProcess, type ServerState, type StartFailure } fr
 import { SettingsFile } from './settings'
 import { errorText, strings } from './strings'
 import { StatusTray } from './tray'
-import { releasePage, UpdateChecker } from './updates'
+import { installMode, readSignature, readWork, releasePage, UpdateChecker, updatePrompt, type UpdateStatus } from './updates'
 import { MainWindow, type StatusView } from './window'
 
 // The profile has to be settled before the app is ready: userData decides where settings, browser storage and the single-instance lock live.
@@ -59,6 +59,10 @@ if (requested !== undefined) {
     profileError = err as Error
   }
 }
+
+// The console asks for the update state and gets every change (see preload.ts), and asks for "Restart and Update".
+const updateStatusChannel = 'loop-now:update-status'
+const updateInstallChannel = 'loop-now:update-install'
 
 // Background start (--hidden): only the menu bar icon appears, with no window and no Dock icon; the window shows only once the user opens it
 // from the menu bar or the Dock, or opens the app again.
@@ -148,11 +152,72 @@ function run(): void {
   })
   let tray: StatusTray | undefined
   const badge = new Badge(() => window.browserWindow)
-  const updates = new UpdateChecker(autoUpdater, note)
-  updates.on('available', (version) => {
-    note(`New version available: ${version}`)
-    tray?.update(server.state, server.url, server.externalUrl)
-  })
+  // Created once the app is ready and packaged (startUpdates); undefined in development.
+  let updates: UpdateChecker | undefined
+  const updateStatus = (): UpdateStatus => updates?.status ?? { state: 'none' }
+
+  // Decides whether this build updates itself (a packaged macOS release signed with a Developer ID, see installMode) and starts checking.
+  async function startUpdates(): Promise<void> {
+    // On macOS the executable is <bundle>/Contents/MacOS/<name>.
+    const signature = platform === 'darwin' ? await readSignature(resolve(process.execPath, '..', '..', '..')) : undefined
+    const decided = installMode({ platform, packaged: app.isPackaged, version: app.getVersion(), signature })
+    note(decided.mode === 'auto' ? 'Updates: downloaded in the background, installed on restart or quit' : `Updates: notice only (${decided.reason})`)
+    const checker = new UpdateChecker(autoUpdater, note, { mode: decided.mode, current: app.getVersion(), native: decided.mode === 'auto' ? squirrel : undefined })
+    checker.on('change', (status) => {
+      note(status.state === 'none' ? 'No new version' : `New version ${status.version}: ${status.state}`)
+      tray?.update(server.state, server.url, server.externalUrl)
+      window.send(updateStatusChannel, status)
+    })
+    checker.on('installFailed', (version, err) => void installFailed(version, err))
+    updates = checker
+    checker.start()
+  }
+
+  // "重启并更新" (Restart and Update), from the menu bar or the console: say how many Agents and task steps the restart interrupts and ask
+  // first (only when some are working), then stop the server and let Squirrel.Mac swap the new version in and open it. The app never does
+  // this by itself; otherwise the downloaded version installs at the next quit.
+  async function restartAndUpdate(): Promise<'restarting' | 'cancelled' | 'unavailable'> {
+    const status = updateStatus()
+    if (status.state !== 'downloaded' || !updates || confirming || quitting) return 'unavailable'
+    confirming = true
+    try {
+      const serving = (server.state === 'running' || server.state === 'degraded') && server.url !== undefined
+      const work = serving ? ((await readWork(server.url!)) ?? 'unknown') : server.alive ? 'unknown' : 'idle'
+      const ask = updatePrompt(work, status.version, strings())
+      if (ask) {
+        app.focus({ steal: true })
+        const { response } = await dialog.showMessageBox({ type: 'question', message: ask.message, detail: ask.detail, buttons: ask.buttons, defaultId: 0, cancelId: 1 })
+        if (response !== 0) return 'cancelled'
+      }
+      if (updateStatus().state !== 'downloaded') return 'unavailable'
+      note(`Restarting to install version ${status.version}`)
+      quitting = true
+      await server.stop()
+      if (updates.install()) return 'restarting'
+      quitting = false
+      void server.start()
+      return 'unavailable'
+    } finally {
+      confirming = false
+    }
+  }
+
+  // Squirrel.Mac could not install the version after the person asked: keep running the current version and point to the download page.
+  async function installFailed(version: string, err: Error): Promise<void> {
+    quitting = false
+    if (!server.alive) void server.start()
+    const s = strings().update
+    app.focus({ steal: true })
+    const { response } = await dialog.showMessageBox({
+      type: 'warning',
+      message: s.failedTitle(version),
+      detail: s.failedDetail(err.message),
+      buttons: [s.download, s.close],
+      defaultId: 0,
+      cancelId: 1,
+    })
+    if (response === 0) void shell.openExternal(releasePage(version))
+  }
 
   const startingView = (): StatusView => ({ title: strings().page.startingTitle, body: strings().page.startingBody, busy: true })
   const failureView = (title: string, body: string): StatusView => {
@@ -302,11 +367,12 @@ function run(): void {
     try {
       if (confirm && server.alive) {
         const s = strings().quit
+        const update = updateStatus()
         app.focus({ steal: true })
         const { response } = await dialog.showMessageBox({
           type: 'question',
           message: s.message,
-          detail: s.detail,
+          detail: update.state === 'downloaded' ? `${s.detail}\n\n${s.update(update.version)}` : s.detail,
           buttons: [s.confirm, s.cancel],
           defaultId: 0,
           cancelId: 1,
@@ -365,6 +431,8 @@ function run(): void {
         note,
       }),
     )
+    ipcMain.handle(updateStatusChannel, (event) => (window.trusts(event) ? updateStatus() : { state: 'none' }))
+    ipcMain.handle(updateInstallChannel, (event) => (window.trusts(event) ? restartAndUpdate() : 'unavailable'))
     ipcMain.on('loop-now:appearance', (event, raw) => {
       if (!window.trusts(event)) return
       const appearance = parseAppearance(raw)
@@ -388,7 +456,11 @@ function run(): void {
     }) as () => void)
     tray = new StatusTray(
       {
-        update: () => updates.available && void shell.openExternal(releasePage(updates.available)),
+        update: () => {
+          const status = updateStatus()
+          if (status.state !== 'none') void shell.openExternal(releasePage(status.version))
+        },
+        install: () => void restartAndUpdate(),
         open: () => window.show(),
         browser: () => server.url && void shell.openExternal(server.url),
         logs: () => void shell.openPath(logDir),
@@ -398,12 +470,12 @@ function run(): void {
         quit: () => void quit(true),
       },
       profile,
-      () => updates.available,
+      updateStatus,
       platform,
       cliLocation.available,
     )
     tray.update(server.state, server.url, server.externalUrl)
-    if (app.isPackaged) updates.start()
+    if (app.isPackaged) void startUpdates()
     const view = blocked()
     if (view) {
       window.showStatus(view)

@@ -15,6 +15,15 @@ contextBridge.exposeInMainWorld('loopNowDesktop', {
   // Checks whether loopctl is installed for this user's terminal and installs it on demand (see cli.ts).
   cliStatus: () => ipcRenderer.invoke('loop-now:cli-status'),
   installCli: () => ipcRenderer.invoke('loop-now:cli-install'),
+  // A new version of the app: what the shell knows about it, every change, and "Restart and Update" (see updates.ts; the main process asks
+  // the person first when Agents are working).
+  updateStatus: () => ipcRenderer.invoke('loop-now:update-status'),
+  onUpdateStatus: (listener: (status: unknown) => void) => {
+    const handler = (_event: IpcRendererEvent, status: unknown) => listener(status)
+    ipcRenderer.on('loop-now:update-status', handler)
+    return () => void ipcRenderer.removeListener('loop-now:update-status', handler)
+  },
+  installUpdate: () => ipcRenderer.invoke('loop-now:update-install'),
   onNavigate: (listener: (path: string) => void) => {
     const handler = (_event: IpcRendererEvent, path: string) => listener(path)
     ipcRenderer.on('loop-now:navigate', handler)

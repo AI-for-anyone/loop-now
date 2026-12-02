@@ -4,8 +4,9 @@ import { current, trayIcon, type PlatformId } from './platform'
 import { defaultProfile, overridableDirs, type Profile } from './profile'
 import type { ServerState } from './server'
 import { strings, type Strings } from './strings'
+import type { UpdateStatus } from './updates'
 
-export type TrayAction = 'update' | 'open' | 'browser' | 'logs' | 'cli' | 'external' | 'restart' | 'quit'
+export type TrayAction = 'update' | 'install' | 'open' | 'browser' | 'logs' | 'cli' | 'external' | 'restart' | 'quit'
 export type TrayItem = { label: string; enabled: boolean; action?: TrayAction } | 'separator'
 
 const serving = (state: ServerState, url: string | undefined): url is string => (state === 'running' || state === 'degraded') && url !== undefined
@@ -22,8 +23,26 @@ const profileName = (profile: Profile | undefined, s: Strings) => (profile === u
 const profileLine = (profile: Profile | undefined, s: Strings) =>
   [s.tray.profile(profileName(profile, s)), ...overridableDirs.flatMap((key) => (profile?.overrides[key] ? [s.tray.dirs[key](profile[key])] : []))].join(' · ')
 
-// The menu bar icon's menu: the first two lines are the state and the current profile (disabled); when there is a new version, an item
-// leading to the download page follows; below that come Open Window, Open in Browser, logs, Install Command Line Tool (only in the packaged
+// The lines about a new version: the download page; or, when the version downloads by itself, that it is downloading, then that it is
+// downloaded with "Restart and Update" below.
+function updateItems(update: UpdateStatus | undefined, s: Strings): TrayItem[] {
+  switch (update?.state) {
+    case 'available':
+      return [{ label: s.tray.update(update.version), enabled: true, action: 'update' }]
+    case 'downloading':
+      return [{ label: s.tray.downloading(update.version), enabled: false }]
+    case 'downloaded':
+      return [
+        { label: s.tray.downloaded(update.version), enabled: false },
+        { label: s.tray.install, enabled: true, action: 'install' },
+      ]
+    default:
+      return []
+  }
+}
+
+// The menu bar icon's menu: the first two lines are the state and the current profile (disabled); when there is a new version, the lines
+// about it follow (updateItems); below that come Open Window, Open in Browser, logs, Install Command Line Tool (only in the packaged
 // app), External Identity Connection (enabled when the server is ready and the external TLS port is open), Restart and Quit.
 export function trayItems(
   state: ServerState,
@@ -31,13 +50,13 @@ export function trayItems(
   profile: Profile | undefined,
   s: Strings,
   packaged = true,
-  update?: string,
+  update?: UpdateStatus,
   externalUrl?: string,
 ): TrayItem[] {
   return [
     { label: trayStatus(state, url, s), enabled: false },
     { label: profileLine(profile, s), enabled: false },
-    ...(update ? [{ label: s.tray.update(update), enabled: true, action: 'update' as const }] : []),
+    ...updateItems(update, s),
     'separator',
     { label: s.tray.open, enabled: true, action: 'open' },
     { label: s.tray.browser, enabled: serving(state, url), action: 'browser' },
@@ -57,8 +76,8 @@ export class StatusTray {
   constructor(
     private readonly actions: Record<TrayAction, () => void>,
     private readonly profile: Profile | undefined,
-    // The new version number found by the update check; undefined when there is none.
-    private readonly newVersion: () => string | undefined,
+    // What the update check found; undefined before it has run.
+    private readonly newVersion: () => UpdateStatus | undefined,
     platform: PlatformId = current,
     private readonly cliAvailable: boolean = app.isPackaged,
   ) {
