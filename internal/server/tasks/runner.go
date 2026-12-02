@@ -187,6 +187,15 @@ func (s *Service) reconcile() {
 	}
 	for _, t := range tasks {
 		id := t.ID
+		if t.Ended {
+			// An ended task has no Inbox work: ending it interrupts its queued turns in the same transaction, and
+			// messages, console turns and sleeps refuse it from then on. Kicking its instances every interval only
+			// opened write transactions that decoded the whole task, which made the server's CPU grow with history.
+			if s.needsDrive(t) {
+				s.Kick(id)
+			}
+			continue
+		}
 		if err := s.ReconcileTaskLarkInbox(s.ctx, id); err != nil && s.Log != nil {
 			s.Log.Warn("failed to reconcile Inbox messages deferred by a task credential handoff", "task_id", id, "code", "task_lark_inbox_reconcile_failed")
 		}
