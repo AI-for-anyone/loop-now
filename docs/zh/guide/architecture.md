@@ -3,7 +3,7 @@
 Loop Now 是**一个本地安装**：一个 Go 服务端、一个 React 控制台、本地数据目录里的 SQLite 数据库、按 Agent 划分的运行时进程（电脑上装好的 CLI：Claude Code、Codex、Pi、Antigravity、Grok），以及一个共享的 Node 插件宿主。下图的组件构成一个完整的工作系统，并不代表可独立扩展的服务。
 
 ```mermaid
-flowchart LR
+flowchart TB
     UI[Web 控制台] <-->|HTTP 与 SSE| Server[Go 服务端]
     Server <--> DB[(SQLite)]
     Server -->|RPC、stream-json、ACP| Pi[Agent CLI 进程]

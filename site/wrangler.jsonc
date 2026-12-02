@@ -3,10 +3,9 @@
   // The Loop Now website: the VitePress build of docs/ (built for Cloudflare, the default of `npm run build` in docs/)
   // as static assets, plus a small router (src/index.ts) that hands the relay's pages for people to the relay Worker.
   //
-  // It has no address of its own here: the cutover to https://loop-now.app (moving the apex custom domain from the relay
-  // Worker to this one) is a separate step, run by loop-now-backend with the person's go-ahead. That step adds
-  //   "routes": [{ "pattern": "loop-now.app", "custom_domain": true }]
-  // here.
+  // It answers at https://loop-now.app, the apex custom domain (moved from the relay Worker, which keeps its own pages
+  // for people here through the RELAY binding below). A custom domain belongs to one Worker: the relay's configuration
+  // no longer names loop-now.app.
   //
   // Deployed by Cloudflare Workers Builds, connected to the GitHub repository AI-for-anyone/loop-now (no key in the
   // repository or in GitHub), with these build settings:
@@ -27,6 +26,7 @@
   "send_metrics": false,
   "workers_dev": false,
   "preview_urls": false,
+  "routes": [{ "pattern": "loop-now.app", "custom_domain": true }],
   "assets": {
     "directory": "../docs/.vitepress/dist",
     "binding": "ASSETS",

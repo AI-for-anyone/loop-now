@@ -13,6 +13,7 @@
 </p>
 
 <p align="center">
+  <a href="https://loop-now.app/zh/">官网</a> ·
   <a href="#快速开始">安装</a> ·
   <a href="#让-agent-帮你装">让 Agent 帮你装</a> ·
   <a href="#能拿它做什么">用法</a> ·
@@ -183,17 +184,17 @@ Manager Agent 把一个请求变成一个**任务**：由若干步骤组成的�
 
 装一次，按项目启用。官方插件里有一个 webhook，把收件箱的事件 POST 到你的地址。给 Agent 用的工具来自 Skills 库和各个 CLI
 自己的配置，不来自插件。
-看 [插件指南](https://ai-for-anyone.github.io/loop-now/zh/plugins/) 和 [插件规范](plugins/SPEC.md)。
+看 [插件指南](https://loop-now.app/zh/plugins/) 和 [插件规范](plugins/SPEC.md)。
 
 <a id="文档"></a>
 
 ## 🛠 安装和技术文档
 
-完整文档：**[ai-for-anyone.github.io/loop-now/zh](https://ai-for-anyone.github.io/loop-now/zh/)**——
-[快速开始](https://ai-for-anyone.github.io/loop-now/zh/guide/getting-started)、
-[核心概念](https://ai-for-anyone.github.io/loop-now/zh/guide/concepts)、
-[架构](https://ai-for-anyone.github.io/loop-now/zh/guide/architecture)、
-[配置](https://ai-for-anyone.github.io/loop-now/zh/reference/configuration)。
+完整文档：**[loop-now.app/zh](https://loop-now.app/zh/)**——
+[快速开始](https://loop-now.app/zh/guide/getting-started)、
+[核心概念](https://loop-now.app/zh/guide/concepts)、
+[架构](https://loop-now.app/zh/guide/architecture)、
+[配置](https://loop-now.app/zh/reference/configuration)。
 
 ### 桌面版
 
@@ -247,7 +248,7 @@ LOOP_NOW_LOOPCTL_DIST_DIR="$PWD/.local-build/loopctl-dist" bin/loop-server
 cd web && ./bin/npm24 ci && ./bin/npm24 run dev
 ```
 
-工作根目录、Agent CLI 和所有环境变量，见 [快速开始](https://ai-for-anyone.github.io/loop-now/zh/guide/getting-started)。
+工作根目录、Agent CLI 和所有环境变量，见 [快速开始](https://loop-now.app/zh/guide/getting-started)。
 
 ### 整体结构
 
@@ -282,7 +283,7 @@ Loop Now 现在是早期的个人版：一个人，一台电脑。
 ## 🤝 参与贡献
 
 欢迎提 Issue 和 PR。先读 [AGENTS.md](AGENTS.zh-CN.md) 里的工作约定（英文优先、接口以 `api/*.yaml` 为准、改动说明写在 PR 描述里），
-以及 [贡献指南](https://ai-for-anyone.github.io/loop-now/reference/contributing)。
+以及 [贡献指南](https://loop-now.app/reference/contributing)。
 Loop Now 是用 Loop Now 开发的：大多数改动由它自己的 Agent 规划、实现、验证并合并。
 
 ### 许可证
