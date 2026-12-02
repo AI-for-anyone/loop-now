@@ -13,7 +13,10 @@ import { useAuth, useUser } from '@clerk/expo'
 import { SignInScreen } from '../auth/SignInScreen'
 import { getAppVersion, getRelayAllowedOrigins, getRelayBaseUrl } from '../config/env'
 import { useI18n } from '../i18n'
-import { ensureAndroidNotificationChannels } from '../notifications/channels'
+import {
+  ensureAndroidNotificationChannels,
+  ensureIosNotificationCategories,
+} from '../notifications/channels'
 import { NotificationBanner } from '../notifications/NotificationBanner'
 import { openSystemNotificationSettings } from '../notifications/openSystemSettings'
 import {
@@ -443,9 +446,10 @@ function SignedInShell({
     return () => onRegisterUnregisterPush(null)
   }, [notificationStore, onRegisterUnregisterPush, relay, userId])
 
-  // Create/update localized Android notification channels on start and language change.
+  // Create/update localized Android notification channels (iOS categories) on start and language change.
   useEffect(() => {
     void ensureAndroidNotificationChannels(t.notifications.channels).catch(() => {})
+    void ensureIosNotificationCategories(t.notifications.channels).catch(() => {})
   }, [t.notifications.channels])
 
   // Load persisted notification preferences and perform initial passive push registration.

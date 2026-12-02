@@ -31,6 +31,11 @@ jest.mock('expo-notifications', () => ({
   DEFAULT_ACTION_IDENTIFIER: 'expo.modules.notifications.actions.DEFAULT',
   setNotificationHandler: jest.fn(),
   setNotificationChannelAsync: jest.fn(async () => null),
+  setNotificationCategoryAsync: jest.fn(async (identifier: string) => ({
+    identifier,
+    actions: [],
+    options: {},
+  })),
   getPermissionsAsync: jest.fn(async () => ({
     granted: false,
     canAskAgain: true,

@@ -144,6 +144,7 @@ describe('AppShell', () => {
   const originalPlatformOS = Platform.OS
   const notificationsMock = Notifications as unknown as {
     setNotificationChannelAsync: jest.Mock
+    setNotificationCategoryAsync: jest.Mock
     getPermissionsAsync: jest.Mock
     requestPermissionsAsync: jest.Mock
     getDevicePushTokenAsync: jest.Mock
@@ -547,6 +548,13 @@ describe('AppShell', () => {
     const { getByTestId, getByText, queryByTestId } = await render(<AppShell />)
     await waitFor(() => expect(getByText('Studio Mac')).toBeTruthy())
     await waitFor(() => expect(getByTestId('notification-permission-prompt')).toBeTruthy())
+    expect(notificationsMock.setNotificationChannelAsync).not.toHaveBeenCalled()
+    expect(notificationsMock.setNotificationCategoryAsync.mock.calls.map((call) => call[0])).toEqual([
+      'approvals',
+      'questions',
+      'tasks',
+      'replies',
+    ])
 
     notificationsMock.getPermissionsAsync.mockResolvedValue({
       granted: true,
