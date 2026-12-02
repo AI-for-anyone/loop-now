@@ -76,7 +76,7 @@ func TestRealAppServer(t *testing.T) {
 		t.Fatalf("clearing no goal: %v %v", cleared, err)
 	}
 	var rpc *codexapp.RPCError
-	if _, err := c.PauseGoal(ctx(t), thread); !errors.As(err, &rpc) || !strings.Contains(rpc.Message, "no goal exists") {
+	if _, err := c.PauseGoal(ctx(t), thread, ""); !errors.As(err, &rpc) || !strings.Contains(rpc.Message, "no goal exists") {
 		t.Fatalf("pausing no goal: %v", err)
 	}
 }

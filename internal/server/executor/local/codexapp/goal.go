@@ -35,12 +35,17 @@ func (c *Client) GetGoal(ctx context.Context, threadID string) (*Goal, error) {
 	return out.Goal, nil
 }
 
-// PauseGoal pauses the thread's goal and returns it; Codex refuses when there is none.
-func (c *Client) PauseGoal(ctx context.Context, threadID string) (Goal, error) {
+// PauseGoal pauses the thread's goal and returns it, giving it a new objective when objective is not empty; Codex
+// refuses when there is no goal and no objective, or an objective it does not take (the goal then stays as it was).
+func (c *Client) PauseGoal(ctx context.Context, threadID, objective string) (Goal, error) {
 	var out struct {
 		Goal Goal `json:"goal"`
 	}
-	err := c.Call(ctx, "thread/goal/set", map[string]any{"threadId": threadID, "status": "paused", "origin": "user"}, &out)
+	params := map[string]any{"threadId": threadID, "status": "paused", "origin": "user"}
+	if objective != "" {
+		params["objective"] = objective
+	}
+	err := c.Call(ctx, "thread/goal/set", params, &out)
 	return out.Goal, err
 }
 

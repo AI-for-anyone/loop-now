@@ -115,8 +115,9 @@ func (cp *codexProcess) settings(ctx context.Context) error {
 }
 
 // goal runs /goal: bare shows the goal; pause, resume and clear change it; anything else becomes the new goal (the old
-// one cleared first, so its counts start afresh). Setting or resuming it follows Codex's turns for it. Changing a goal
-// saves the thread in Codex even when there is none to change, so the goal is read first.
+// one cleared first, so its counts start afresh, once Codex has taken the new objective: one it refuses leaves the old
+// goal as it was). Setting or resuming it follows Codex's turns for it. Changing a goal saves the thread in Codex even
+// when there is none to change, so the goal is read first.
 func (cp *codexProcess) goal(ctx context.Context, args string, sink runturn.Sink) (runturn.Result, error) {
 	g, err := cp.GetGoal(ctx, cp.threadID)
 	if err != nil {
@@ -129,6 +130,9 @@ func (cp *codexProcess) goal(ctx context.Context, args string, sink runturn.Sink
 			return runturn.Result{}, err
 		}
 		if g != nil {
+			if _, err := cp.PauseGoal(ctx, cp.threadID, args); err != nil {
+				return codexGoalFailed(err)
+			}
 			if _, err := cp.ClearGoal(ctx, cp.threadID); err != nil {
 				return codexGoalFailed(err)
 			}
@@ -139,7 +143,7 @@ func (cp *codexProcess) goal(ctx context.Context, args string, sink runturn.Sink
 	case action == "":
 		return codexReply(describeGoal(*g)), nil
 	case action == "pause":
-		paused, err := cp.PauseGoal(ctx, cp.threadID)
+		paused, err := cp.PauseGoal(ctx, cp.threadID, "")
 		if err != nil {
 			return codexGoalFailed(err)
 		}

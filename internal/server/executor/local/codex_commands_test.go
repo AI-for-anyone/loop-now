@@ -233,6 +233,19 @@ func TestCodexGoal(t *testing.T) {
 	if res := send("/goal resume"); res.Outcome != executor.OutcomeCompleted || res.Text != "goal turn 3 of fake:steps 2 tidy up (model=gpt-test effort=high)" {
 		t.Fatalf("resume: %+v", res)
 	}
+	// A new objective Codex refuses leaves the goal there was as it was, complete or paused.
+	tooLong := "/goal " + strings.Repeat("x", 4001)
+	for _, want := range []string{"Goal complete: fake:steps 2 tidy up", "Goal paused: fake:steps 2 tidy up"} {
+		if strings.HasPrefix(want, "Goal paused") {
+			send("/goal pause")
+		}
+		if res := send(tooLong); res.Outcome != executor.OutcomeFailed || !strings.Contains(res.ErrorMessage, "at most 4000 characters") {
+			t.Fatalf("an objective Codex refuses: %+v", res)
+		}
+		if res := send("/goal"); res.Text != want {
+			t.Fatalf("after a refused objective: %+v, want %q", res, want)
+		}
+	}
 	if res := send("/goal write the docs"); res.Outcome != executor.OutcomeCompleted || res.Text != "goal turn 1 of write the docs (model=gpt-test effort=high)" {
 		t.Fatalf("a new objective starts afresh: %+v", res)
 	}
