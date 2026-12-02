@@ -10,6 +10,8 @@ import (
 
 	"loop-now/internal/server/agentconfig"
 	"loop-now/internal/server/executor"
+	"loop-now/internal/server/executor/local/ccstream"
+	"loop-now/internal/server/executor/local/runturn"
 	"loop-now/internal/server/store"
 )
 
@@ -80,6 +82,42 @@ func TestTaskInstanceHoldsAfterASlowTurn(t *testing.T) {
 	case call := <-host.calls:
 		t.Fatalf("no follow-up run for a task instance: %+v", call)
 	case <-time.After(300 * time.Millisecond):
+	}
+}
+
+// A task that ends just as Claude Code's turn ends brings a reply of Claude Code's own, which begins a moment after the
+// end is reported. The held turn waits for that reply even when the end was read before the turn began to hold.
+func TestTaskInstanceHoldWaitsForAReplyDueBeforeItBegan(t *testing.T) {
+	h, _, _ := newClaudeBg(t)
+	id := h.claudeAgent(asTask)
+	if res, _ := h.exec(id, "hello"); res.Outcome != executor.OutcomeCompleted {
+		t.Fatalf("first turn: %+v", res)
+	}
+	p, runID := h.e.liveProc(id), uuid.Must(uuid.NewV7())
+	// What the reader reports after the turn's result, before the turn begins to hold: a task of the turn ended
+	// between turns.
+	h.e.bgStarted(p, executor.BackgroundTask{ID: "b9", RunID: runID, Kind: executor.BackgroundCommand, Label: "true"})
+	claudeObserver{e: h.e, p: p}.TaskEnded(ccstream.TaskEnd{ID: "b9", Status: "completed"})
+	held := make(chan string, 1)
+	go func() {
+		text, _ := h.e.holdForBackground(context.Background(), p, &run{id: runID}, runID, sinkAdapter{s: newSink()})
+		held <- text
+	}()
+	select {
+	case text := <-held:
+		t.Fatalf("the turn ended before Claude Code's own reply: %q", text)
+	case <-time.After(300 * time.Millisecond):
+	}
+	own := h.e.selfTurnBegan(p, "")
+	own.TextDelta("background done")
+	own.End(runturn.Result{Outcome: runturn.OutcomeCompleted, Text: "background done"})
+	select {
+	case text := <-held:
+		if text != "background done" {
+			t.Fatalf("the own reply goes into the turn: %q", text)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the held turn did not take the own reply")
 	}
 }
 

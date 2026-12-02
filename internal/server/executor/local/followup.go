@@ -385,7 +385,8 @@ type quietRuntime interface {
 // tasks still running are stopped (task_limit) and the turn ends, saying why. When the run is stopped meanwhile, the
 // tasks are stopped with it and stopped reports true.
 // A task that ends while a reply of the CLI's own is being taken (it may also have started in it) is told about in
-// the CLI's next own reply, so after such a reply the turn waits for the next one as after any end.
+// the CLI's next own reply, so after such a reply the turn waits for the next one as after any end. So does a task
+// that ended between turns before the turn began to hold (just after the prompt's reply ended).
 func (e *Executor) holdForBackground(ctx context.Context, p *proc, r *run, runID uuid.UUID, sink sinkAdapter) (string, bool) {
 	limit := e.o.ACPBackgroundWait
 	if limit <= 0 {
@@ -394,7 +395,7 @@ func (e *Executor) holdForBackground(ctx context.Context, p *proc, r *run, runID
 	replyWait := min(acpReplyQuiet, limit)
 	_, quiet := p.drv.(quietRuntime)
 	var texts []string
-	last, expect := time.Now(), false
+	last, expect := time.Now(), !quiet && e.bgReplyDue(p)
 	poll := time.NewTicker(50 * time.Millisecond)
 	defer poll.Stop()
 	stop := func(reason string) {

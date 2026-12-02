@@ -81,9 +81,11 @@ type Task struct {
 }
 
 // TaskEnd is how a background task ended: Status is completed, failed or stopped; OutputFile is where Claude Code wrote
-// its output; Summary is Claude Code's one-line account.
+// its output; Summary is Claude Code's one-line account. InTurn is whether a turn was going on when the end came (the
+// client's, or one of Claude Code's own); after an end between turns, Claude Code begins a turn of its own about it.
 type TaskEnd struct {
 	ID, Status, OutputFile, Summary string
+	InTurn                          bool
 }
 
 // Usage is one model's usage in a turn. Calls is how many model calls of the session itself used the model (a
