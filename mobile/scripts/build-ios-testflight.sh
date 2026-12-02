@@ -2,8 +2,10 @@
 # Builds the iOS app for TestFlight and uploads it: archives the Release configuration for devices, exports an
 # App Store Connect IPA and uploads it with Apple's altool. The archive is not signed: development signing needs
 # a registered device, and the export signs everything for distribution anyway. At the export Xcode automatic
-# signing makes or reuses the distribution certificate and profile with the App Store Connect API key; the key
-# file is only passed to Apple's tools by path. Never contacts Expo/EAS. Run it through
+# signing makes or reuses the distribution certificate (cloud-managed) and the App Store profile through the Apple
+# ID signed in to Xcode (Settings > Accounts): App Store Connect does not let App Manager API keys use
+# cloud-managed distribution certificates. The App Store Connect API key is used for the build number and the
+# upload; its file is only passed to Apple's tools by path. Never contacts Expo/EAS. Run it through
 # scripts/with-app-store-connect-env.sh (npm run ios:testflight).
 #
 #   --no-upload   build and check the IPA, but do not upload it
@@ -95,13 +97,6 @@ if [[ -z "$TEAM_ID" ]]; then
   exit 1
 fi
 
-AUTH_ARGS=(
-  -allowProvisioningUpdates
-  -authenticationKeyPath "$ASC_KEY_PATH"
-  -authenticationKeyID "$ASC_KEY_ID"
-  -authenticationKeyIssuerID "$ASC_ISSUER_ID"
-)
-
 # Runs xcodebuild with its long output in a log file; shows the end of the log when it fails.
 run_logged() {
   local log="$1"
@@ -147,13 +142,13 @@ cat >"$EXPORT_OPTIONS" <<PLIST
 </plist>
 PLIST
 
-echo "Exporting for App Store Connect (log: $OUTPUT_DIR/export.log)"
+echo "Exporting for App Store Connect, signed through the Apple ID in Xcode (log: $OUTPUT_DIR/export.log)"
 run_logged "$OUTPUT_DIR/export.log" xcodebuild \
   -exportArchive \
   -archivePath "$ARCHIVE_PATH" \
   -exportPath "$EXPORT_DIR" \
   -exportOptionsPlist "$EXPORT_OPTIONS" \
-  "${AUTH_ARGS[@]}"
+  -allowProvisioningUpdates
 
 IPA_PATH="$(find "$EXPORT_DIR" -maxdepth 1 -name '*.ipa' | head -n 1)"
 if [[ -z "$IPA_PATH" ]]; then
