@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"net/http"
 	"strings"
 	"sync"
@@ -58,8 +57,10 @@ type Extension struct {
 	asked    int64
 	pongs    int
 	hold     map[string]chan struct{}
-	element  map[string]string // ref -> name, for describe
-	done     chan struct{}
+	// holdResult are the methods whose calls act at once and hold only their answer.
+	holdResult map[string]chan struct{}
+	element    map[string]string // ref -> name, for describe
+	done       chan struct{}
 }
 
 // Options of a fake connection.
@@ -83,7 +84,7 @@ func Connect(url string, o Options) (*Extension, error) {
 	if err != nil {
 		return nil, err
 	}
-	e := &Extension{c: c, tabs: map[int]*Tab{}, next: 100, hold: map[string]chan struct{}{}, element: map[string]string{}, done: make(chan struct{}),
+	e := &Extension{c: c, tabs: map[int]*Tab{}, next: 100, hold: map[string]chan struct{}{}, holdResult: map[string]chan struct{}{}, element: map[string]string{}, done: make(chan struct{}),
 		answers: map[int64]chan Answer{}}
 	for _, t := range o.Tabs {
 		cp := t
@@ -168,12 +169,23 @@ func (e *Extension) Calls() []Call {
 	return append([]Call(nil), e.calls...)
 }
 
-// Hold makes calls of a method wait until the returned function is called. Hold(HeldTabs) holds the list of tabs a
-// call sends after it changed them (the real extension sends it a moment later).
+// Hold makes calls of a method wait, before they do anything, until the returned function is called. Hold(HeldTabs)
+// holds the list of tabs a call sends after it changed them (the real extension sends it a moment later).
 func (e *Extension) Hold(method string) func() {
 	ch := make(chan struct{})
 	e.mu.Lock()
 	e.hold[method] = ch
+	e.mu.Unlock()
+	var once sync.Once
+	return func() { once.Do(func() { close(ch) }) }
+}
+
+// HoldResult makes calls of a method do their work at once (by the time Calls lists them) and hold their answer until
+// the returned function is called, as when Chrome is slow to confirm the last step.
+func (e *Extension) HoldResult(method string) func() {
+	ch := make(chan struct{})
+	e.mu.Lock()
+	e.holdResult[method] = ch
 	e.mu.Unlock()
 	var once sync.Once
 	return func() { once.Do(func() { close(ch) }) }
@@ -325,23 +337,28 @@ func (e *Extension) loop() {
 			e.mu.Unlock()
 		case "call":
 			e.mu.Lock()
-			e.calls = append(e.calls, Call{Method: m.Method, Params: m.Params})
-			hold := e.hold[m.Method]
-			params := maps.Clone(m.Params)
-			if m.Method == "close_all" {
-				// The real extension takes the tabs it closes when the call starts: one handed over while it works stays.
-				ids := []any{}
-				for id := range e.tabs {
-					ids = append(ids, float64(id))
-				}
-				params["startTabs"] = ids
+			hold, holdResult := e.hold[m.Method], e.holdResult[m.Method]
+			e.mu.Unlock()
+			var result any
+			var errText string
+			var changed, acted bool
+			if holdResult != nil {
+				// It acts at once; only its answer waits.
+				result, errText, changed = e.answer(m.Method, m.Params)
+				acted = true
 			}
+			e.mu.Lock()
+			e.calls = append(e.calls, Call{Method: m.Method, Params: m.Params})
 			e.mu.Unlock()
 			go func() {
-				if hold != nil {
-					<-hold
+				if acted {
+					<-holdResult
+				} else {
+					if hold != nil {
+						<-hold
+					}
+					result, errText, changed = e.answer(m.Method, m.Params)
 				}
-				result, errText, changed := e.answer(m.Method, params)
 				msg := map[string]any{"type": "result", "id": m.ID}
 				if errText != "" {
 					msg["error"] = errText
@@ -428,16 +445,12 @@ func (e *Extension) answer(method string, p map[string]any) (any, string, bool) 
 		return map[string]any{}, "", true
 	case "close_all":
 		// Tabs the Agents opened close; tabs the person handed over go back to them.
-		ids, _ := p["startTabs"].([]any)
-		for _, v := range ids {
-			id := num(v)
-			if t := e.tabs[id]; t != nil {
-				if t.Handed {
-					e.released = append(e.released, id)
-				}
-				delete(e.tabs, id)
+		for id, t := range e.tabs {
+			if t.Handed {
+				e.released = append(e.released, id)
 			}
 		}
+		e.tabs = map[int]*Tab{}
 		return map[string]any{}, "", true
 	}
 	return nil, "unknown method " + method, false

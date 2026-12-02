@@ -13,7 +13,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -88,6 +87,9 @@ type Service struct {
 	tabs     map[int]*tab
 	inflight map[*flight]struct{}
 	pairing  *pairingCode
+	// lists counts the extension's lists of tabs taken in (tabsChanged); listed is closed and replaced at each.
+	lists  uint64
+	listed chan struct{}
 }
 
 // tab is an Agent tab in the Loop Now group.
@@ -681,11 +683,52 @@ func (s *Service) tabsChanged(tabs []extTab) {
 			s.noteTab(context.Background(), et, instance, false)
 		}
 	}
+	s.mu.Lock()
+	s.lists++
+	if s.listed != nil {
+		close(s.listed)
+	}
+	s.listed = make(chan struct{})
+	s.mu.Unlock()
+}
+
+// listWait bounds how long Stop waits for the extension's list of tabs after it closed them (it sends one 200 ms
+// after its last change).
+const listWait = 5 * time.Second
+
+// awaitList waits until the extension's connection conn has sent a list of tabs after the lists counted in after
+// (its list after an answer), the connection ends, ctx ends or listWait passed.
+func (s *Service) awaitList(ctx context.Context, conn *extConn, after uint64) {
+	t := time.NewTimer(listWait)
+	defer t.Stop()
+	for {
+		s.mu.Lock()
+		if s.listed == nil {
+			s.listed = make(chan struct{})
+		}
+		n, ch := s.lists, s.listed
+		s.mu.Unlock()
+		if n > after {
+			return
+		}
+		select {
+		case <-ch:
+		case <-conn.done:
+			return
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			s.log().Warn("the extension sent no list of its tabs after closing them", "waited", listWait)
+			return
+		}
+	}
 }
 
 type reply struct {
 	result json.RawMessage
 	err    string
+	// lists is how many lists of tabs had been taken in when the answer came (the read loop takes them in order).
+	lists uint64
 }
 
 type extConn struct {
@@ -728,7 +771,10 @@ func (c *extConn) readLoop(s *Service) {
 			delete(c.pending, m.ID)
 			c.mu.Unlock()
 			if ch != nil {
-				ch <- reply{result: m.Result, err: m.Error}
+				s.mu.Lock()
+				lists := s.lists
+				s.mu.Unlock()
+				ch <- reply{result: m.Result, err: m.Error, lists: lists}
 			}
 		case msgTabs:
 			s.tabsChanged(m.Tabs)
@@ -765,6 +811,12 @@ var errGone = errors.New("Loop Now's Chrome extension disconnected before it ans
 
 // call sends a call and waits for its result.
 func (c *extConn) call(ctx context.Context, timeout time.Duration, method string, params any, out any) error {
+	_, err := c.exchange(ctx, timeout, method, params, out)
+	return err
+}
+
+// exchange is call, and also returns the answer (with the count of tab lists taken in before it).
+func (c *extConn) exchange(ctx context.Context, timeout time.Duration, method string, params any, out any) (reply, error) {
 	ch := make(chan reply, 1)
 	c.mu.Lock()
 	c.next++
@@ -778,28 +830,28 @@ func (c *extConn) call(ctx context.Context, timeout time.Duration, method string
 	}()
 	b, err := json.Marshal(message{Type: msgCall, ID: id, Method: method, Params: params})
 	if err != nil {
-		return err
+		return reply{}, err
 	}
 	if err := c.c.WriteText(b); err != nil {
-		return errGone
+		return reply{}, errGone
 	}
 	t := time.NewTimer(timeout)
 	defer t.Stop()
 	select {
 	case r := <-ch:
 		if r.err != "" {
-			return errors.New(r.err)
+			return r, errors.New(r.err)
 		}
 		if out != nil && len(r.result) > 0 {
-			return json.Unmarshal(r.result, out)
+			return r, json.Unmarshal(r.result, out)
 		}
-		return nil
+		return r, nil
 	case <-c.done:
-		return errGone
+		return reply{}, errGone
 	case <-t.C:
-		return fmt.Errorf("the browser did not finish %s within %s", method, timeout)
+		return reply{}, fmt.Errorf("the browser did not finish %s within %s", method, timeout)
 	case <-ctx.Done():
-		return context.Cause(ctx)
+		return reply{}, context.Cause(ctx)
 	}
 }
 
@@ -993,27 +1045,21 @@ func (s *Service) Stop(ctx context.Context) error {
 		f.cancel(errStopped)
 	}
 	conn := s.conn
-	closing := slices.Collect(maps.Keys(s.tabs))
 	s.tabs = map[int]*tab{}
 	s.mu.Unlock()
 	s.log().Info("the person stopped all browser use")
 	if conn == nil {
 		return nil
 	}
-	if err := conn.call(ctx, s.callTimeout(), methodCloseAll, map[string]any{}, nil); err != nil {
+	r, err := conn.exchange(ctx, s.callTimeout(), methodCloseAll, map[string]any{}, nil)
+	if err != nil {
 		s.log().Warn("the extension did not close the Agent tabs", "err", err)
 		return nil
 	}
-	// A list of tabs the extension sent before it closed them may have come in meanwhile and listed them again; its
-	// answer comes after every such list, so the tabs it closed are forgotten again. A tab handed over or opened since
-	// the stop began is not one of them: it stays.
-	s.mu.Lock()
-	if s.conn == conn {
-		for _, id := range closing {
-			delete(s.tabs, id)
-		}
-	}
-	s.mu.Unlock()
+	// Only the extension knows which tabs it closed (lists it sent before may have listed them again; a tab may have
+	// been handed over or opened meanwhile). It sends its list of Agent tabs after every change, closing them too:
+	// Stop answers once the first list after its answer is in.
+	s.awaitList(ctx, conn, r.lists)
 	return nil
 }
 
