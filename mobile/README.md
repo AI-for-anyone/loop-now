@@ -1,17 +1,17 @@
 # Loop Now Mobile App
 
-Android-first mobile shell for Loop Now built with Expo SDK 58, React Native, and TypeScript.
-The code is cross-platform (`app.loopnow.mobile`); Android is the active build and verification target for M1 and M2.
+Mobile shell for Loop Now on Android and iOS, built with Expo SDK 58, React Native, and TypeScript.
+Both platforms use the bundle / application id `app.loopnow.mobile`.
 
 ## Features
 
-- Sign in or create an account with Loop Now (Clerk native Expo SDK: Google and GitHub OAuth via system browser / Chrome Custom Tabs returning to `loopnow://sso-callback`, plus email verification code). Native OAuth requires `loopnow://sso-callback` in Clerk Dashboard under **Configure › Native applications › Allowlist for mobile SSO redirect**.
+- Sign in or create an account with Loop Now (Clerk native Expo SDK: Google and GitHub OAuth via the system browser (Chrome Custom Tabs on Android, an authentication session on iOS) returning to `loopnow://sso-callback`, plus email verification code). Native OAuth requires `loopnow://sso-callback` in Clerk Dashboard under **Configure › Native applications › Allowlist for mobile SSO redirect**.
 - List your computers from `https://relay.loop-now.app/v1/app/hosts` with online/offline state, last-seen timestamps, pull-to-refresh, foreground refresh, and 30-second refresh while visible.
 - Open an online computer in a sandboxed WebView through `POST /v1/app/open/{hostId}` (sending `<model> · Loop Now app` as `deviceName`), reusing the host's device session cookie on subsequent launches and re-pairing automatically if the host answers 401 / not paired.
-- Keep one mounted WebView per opened computer, switch computers from the top header, and map Android Back to WebView history back before returning to the computers list.
-- Enforce a strict WebView URL allowlist (`https://<host>` and the Loop Now relay only; `file://` and script schemes are blocked; other links open in the system browser).
-- Push notifications on Android through Firebase Cloud Messaging (`expo-notifications`): requests Android 13+ notification permission after sign-in, registers the FCM token with `POST /v1/app/push-tokens` (including device name, app version, locale, and selected event kinds), creates localized Android notification channels (`approvals`, `questions`, `tasks`, `replies`), re-registers on token/language/switch changes, shows an in-app banner while in the foreground, routes notification taps (from killed, background, or foreground states) directly to the computer and console path in its WebView, and unregisters + deletes the FCM token before signing out of Clerk.
-- Settings screen with signed-in account info, master and per-kind notification switches, link to Android notification settings, sign-out (unregistering push and clearing session and paired-host state), app version, and navigation back to the computers list.
+- Keep one mounted WebView per opened computer, switch computers from the top header, and map Android Back (an edge swipe on iOS) to WebView history back before returning to the computers list.
+- Enforce a strict WebView URL allowlist (`https://<host>` and the Loop Now relay only; `file://` and script schemes are blocked; other links open in the system browser; frames inside the console load in place).
+- Push notifications through Firebase Cloud Messaging on Android and APNs on iOS (`expo-notifications`): asks for the notification permission after sign-in, registers the FCM token or the APNs device token with `POST /v1/app/push-tokens` (including device name, app version, locale, selected event kinds, and on iOS the APNs `environment`: `sandbox` for development and simulator builds, `production` for TestFlight and App Store builds), creates localized Android notification channels and iOS notification categories (`approvals`, `questions`, `tasks`, `replies`), re-registers on token/language/switch changes, shows an in-app banner while in the foreground, routes notification taps (from killed, background, or foreground states) directly to the computer and console path in its WebView, and unregisters (deleting the FCM token, or unregistering from APNs) before signing out of Clerk. While the relay does not accept iOS tokens yet (`400`), Settings says notifications start once it is updated.
+- Settings screen with signed-in account info, master and per-kind notification switches, link to the system notification settings, sign-out (unregistering push and clearing session, paired-host state, and WebView cookies), app version, and navigation back to the computers list.
 - Light/dark appearance from the system theme and English/Chinese copy from the device language.
 
 ## Environment variables and keys
@@ -73,6 +73,38 @@ The output APK is written to:
 ```text
 mobile/android/app/build/outputs/apk/debug/app-debug.apk
 ```
+
+## Building for the iOS Simulator
+
+Prerequisites on macOS: Xcode (with an iOS Simulator runtime) and CocoaPods (`brew install cocoapods`), plus Node 24 on `PATH`.
+
+```sh
+cd mobile
+npm run ios:sim
+```
+
+This runs `expo prebuild --platform ios --clean` (CocoaPods install included) and builds the Release configuration for the simulator: the JS bundle is embedded, so the app runs without Metro, and simulator builds are signed to run locally without an Apple account. Set `IOS_SIMULATOR_ARCHS` to change the architecture (default `arm64`). The app is written to:
+
+```text
+mobile/ios/build/Build/Products/Release-iphonesimulator/LoopNow.app
+```
+
+Install and launch it on a booted simulator:
+
+```sh
+xcrun simctl install booted mobile/ios/build/Build/Products/Release-iphonesimulator/LoopNow.app
+xcrun simctl launch booted app.loopnow.mobile
+```
+
+For interactive development with Metro fast refresh, run `npm run ios` (`expo run:ios`).
+
+### Signing and push on iOS
+
+- Signing is Xcode automatic signing for team `JNDYTJC597` (`ios.appleTeamId` in [`app.config.ts`](app.config.ts); [`plugins/withAutomaticSigning.js`](plugins/withAutomaticSigning.js) sets `CODE_SIGN_STYLE = Automatic`). Xcode makes and renews certificates and provisioning profiles itself; none are made by hand or committed.
+- The push entitlement `aps-environment` is `development` in the generated entitlements; Xcode switches it to `production` when it exports an archive for TestFlight or the App Store. The app tells the relay which APNs environment its token belongs to.
+- No Sign in with Apple entitlement: the app signs in with email, Google, and GitHub.
+- `ITSAppUsesNonExemptEncryption` is `false` (standard HTTPS only).
+- APNs keys stay on the relay. Nothing in this folder needs or reads an Apple key file.
 
 ## Running on the Android emulator
 
