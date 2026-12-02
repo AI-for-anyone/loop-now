@@ -53,7 +53,6 @@ export const config = {
       placeholder: '/Users/me/projects/app',
       clear: "Use Loop Now's workspace again",
       save: 'Save folder',
-      piNote: "Pi can't work in a chosen folder; once one is set, Who runs it no longer offers Pi.",
       unsupported: (runtime: string) => `${runtime} can't work in a chosen folder.`,
     },
     localConfig: {
@@ -77,7 +76,9 @@ export const config = {
       generic: ['What you set up for this CLI on this computer', 'This computer’s HOME and PATH, and your own git, gh and ssh logins'],
       alsoKept: 'Project accounts no longer apply to it; Loop Now still adds the Inbox and loopctl, so it can send and receive messages.',
       risk: 'It can do as much as you can in the terminal; the permission mode below is what holds it back.',
-      unsupported: (runtime: string) => `${runtime} has no configuration of its own to use.`,
+      // A runtime that always runs with the person's own login and settings (realHome without localConfig): the switch stays on.
+      alwaysOwn: (runtime: string) => `${runtime} always runs with your own login and settings on this computer; this switch does not change it.`,
+      unsupported: (runtime: string) => `${runtime} can't use your own CLI configuration.`,
     },
     chrome: {
       label: 'Can use Chrome',

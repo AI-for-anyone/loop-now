@@ -91,27 +91,29 @@ function FolderField({ agent, runtime }: { agent: Schemas['Agent']; runtime: Run
         )}
         <Saved show={saved && !changed} />
       </div>
-      {path.trim() && <p className="text-[12.5px] text-ink-500">{copy.folder.piNote}</p>}
     </form>
   )
 }
 
 // "Use my own CLI configuration": it runs as it does in the terminal. Saved as soon as it is switched; what it turns on
-// is said in plain words, for the runtime the Agent is on.
+// is said in plain words, for the runtime the Agent is on. A runtime that always runs with the person's own login and
+// settings (the real HOME, and no configuration of Loop Now's to run with instead: Grok, Antigravity, local ACP commands)
+// shows it on and locked, and says the switch does not change it.
 function LocalConfigField({ agent, runtime }: { agent: Schemas['Agent']; runtime: RuntimeDefinition | undefined }) {
   const update = useUpdateAgent(agent.id)
   const id = useId()
   const [saved, setSaved] = useState(false)
-  const unsupported = runtime !== undefined && !runtime.capabilities.localConfig
+  const always = runtime !== undefined && !runtime.capabilities.localConfig && runtime.capabilities.realHome
+  const unsupported = runtime !== undefined && !runtime.capabilities.localConfig && !always
   const items = (runtime && copy.localConfig.turnsOn[runtime.id]) ?? copy.localConfig.generic
-  const on = agent.useLocalConfig
+  const on = agent.useLocalConfig || always
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center gap-3">
         <Switch
           id={id}
           checked={on}
-          disabled={unsupported || update.isPending}
+          disabled={unsupported || always || update.isPending}
           aria-describedby={`${id}-state`}
           onCheckedChange={(next) => {
             setSaved(false)
@@ -132,7 +134,9 @@ function LocalConfigField({ agent, runtime }: { agent: Schemas['Agent']; runtime
             : 'border-hairline bg-surface-subtle',
         )}
       >
-        {unsupported && runtime ? (
+        {always && runtime ? (
+          <p className="text-[12.5px] font-medium text-ink-700">{copy.localConfig.alwaysOwn(runtime.name)}</p>
+        ) : unsupported && runtime ? (
           <p className="text-[12.5px] font-medium text-ink-700">{copy.localConfig.unsupported(runtime.name)}</p>
         ) : on ? (
           <>

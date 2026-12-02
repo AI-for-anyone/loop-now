@@ -19,7 +19,7 @@ export function runtimeList(claudeCode: Partial<Schemas['RuntimeStatus']> = {}, 
 export function runtimeDefinitions(): Schemas['RuntimeDefinitionList'] {
   return {
     runtimes: [
-      { id: 'pi', name: 'Pi', providers: [], isDefault: true, capabilities: { realHome: false, nativeCommands: true, stopEndsBackgroundTasks: false, permissionModes: ['full'], permissionAsksByOwnRules: false, workingDirectory: false, localConfig: true, chrome: false }, minVersion: '1.5.1', setup: { install: 'curl -fsSL https://pi.dev/install.sh | sh', login: 'pi auth login <provider>', docsUrl: 'https://pi.dev' }, acpCommandId: null },
+      { id: 'pi', name: 'Pi', providers: [], isDefault: true, capabilities: { realHome: false, nativeCommands: true, stopEndsBackgroundTasks: false, permissionModes: ['full'], permissionAsksByOwnRules: false, workingDirectory: true, localConfig: true, chrome: false }, minVersion: '1.5.1', setup: { install: 'curl -fsSL https://pi.dev/install.sh | sh', login: 'pi auth login <provider>', docsUrl: 'https://pi.dev' }, acpCommandId: null },
       { id: 'claude-code', name: 'Claude Code', providers: ['claude-code'], isDefault: false, capabilities: { realHome: true, nativeCommands: true, stopEndsBackgroundTasks: false, permissionModes: ['supervised', 'accept_edits', 'auto', 'full'], permissionAsksByOwnRules: false, workingDirectory: true, localConfig: true, chrome: true }, minVersion: null, setup: { install: 'curl -fsSL https://claude.ai/install.sh | bash', login: 'claude', docsUrl: 'https://docs.anthropic.com/en/docs/claude-code/setup' }, acpCommandId: null },
     ],
   }
@@ -51,8 +51,8 @@ export function codexStatus(overrides: Partial<Schemas['RuntimeStatus']> = {}): 
 
 // Grok and Antigravity as the server defines them (ACP-DESIGN.md): CLIs on this computer with their own login and the real home, and no
 // commands of their own. Stopping a Grok reply ends its process, and with it the background tasks. Both offer every
-// permission mode but decide by their own rules what to ask about; they keep an Agent's own folder but have no configuration of the
-// person's to use.
+// permission mode but decide by their own rules what to ask about; they work in a folder the person picks and always run with the
+// person's own login and settings, so the local configuration switch changes nothing for them.
 const acp = (id: 'grok' | 'antigravity', name: string, binary: string, permissionModes: Schemas['PermissionMode'][], stopEndsBackgroundTasks = false): Schemas['RuntimeDefinition'] => ({
   id,
   name,

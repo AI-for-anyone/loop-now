@@ -55,12 +55,12 @@ describe('The permission mode in the message box', () => {
     expect(await within(menu).findByText('Grok decides by its own permission rules what to ask about, so some commands run without asking; to be asked about each one, use Claude Code or Codex')).toBeInTheDocument()
   })
 
-  it('an Agent with its own folder is not offered Pi as who runs it', async () => {
+  it('an Agent with its own folder on Full access is offered Pi as who runs it, as every other runtime', async () => {
     const agent = claude({ workingDirectory: '/Users/me/code/app' })
     const { user } = await renderChat({ agent, handlers: catalogHandlers })
     const menu = await openHarness(user)
     const options = await within(menu).findAllByRole('option')
-    expect(options.map((opt) => opt.textContent)).not.toContainEqual(expect.stringMatching(/^Pi/))
+    expect(options.map((opt) => opt.textContent)).toContainEqual(expect.stringMatching(/^Pi/))
     expect(options.map((opt) => opt.textContent)).toContainEqual(expect.stringMatching(/^Claude Code/))
   })
 
