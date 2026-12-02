@@ -280,6 +280,13 @@ func TestShutdownWaitsForTurnsInFlight(t *testing.T) {
 		close(sink.release)
 		t.Fatal("the turn did not start")
 	}
+	h.e.mu.Lock()
+	r := h.e.runs[id]
+	h.e.mu.Unlock()
+	if r == nil {
+		close(sink.release)
+		t.Fatal("the turn has no run")
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	err := h.e.Shutdown(ctx)
 	cancel()
@@ -290,9 +297,12 @@ func TestShutdownWaitsForTurnsInFlight(t *testing.T) {
 	if err := h.e.Shutdown(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	// The run's done is closed as Execute ends, after everything the turn does; the goroutine above only gets the
+	// result later.
 	select {
-	case <-turn:
+	case <-r.done:
 	default:
 		t.Fatal("Shutdown returned before the turn ended")
 	}
+	<-turn
 }
