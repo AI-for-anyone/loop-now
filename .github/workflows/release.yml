@@ -153,8 +153,9 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: npm version "$VERSION" --no-git-tag-version --allow-same-version
       # Signing (scripts/release/macos-signing.sh). With the secrets: the certificate goes into a temporary keychain and the API key
-      # into a temporary file, both removed at the end of the job; electron-builder signs the app with the hardened runtime, notarizes and
-      # staples it (electron-builder.config.js), scripts/notarize-dmg.js does the same for the DMG, and the signatures are checked. The
+      # into a temporary file, both removed at the end of the job; electron-builder signs the app with the hardened runtime and its afterSign
+      # hook notarizes and staples it (electron-builder.config.js), scripts/notarize.js does the same for the DMG, and the signatures are
+      # checked. Apple's answer can take an hour (more for a new team's first submissions); network errors while waiting are retried. The
       # secrets reach only these steps, after npm ci has run the dependencies' install scripts. Without them: ad-hoc signed as before.
       - name: signing
         id: signing
@@ -179,19 +180,19 @@ jobs:
       - run: npm run dist:mac
       - name: notarize the DMG
         if: steps.signing.outputs.enabled == 'true'
-        run: node scripts/notarize-dmg.js ../.local-build/desktop/*.dmg
+        run: node scripts/notarize.js ../.local-build/desktop/*.dmg
       # What Gatekeeper checks on a downloaded copy: the signatures are valid all the way down, and the notarization tickets are stapled to
-      # the app and the DMG. (spctl's origin line, the certificate owner's name, is left out of the log.)
+      # the app and the DMG.
       - name: check the signatures
         if: steps.signing.outputs.enabled == 'true'
         shell: bash
         run: |
           app="../.local-build/desktop/mac-arm64/Loop Now.app"
           codesign --verify --deep --strict --verbose=2 "$app"
-          spctl --assess --type execute -vv "$app" 2>&1 | sed '/^origin=/d'
+          spctl --assess --type execute -vv "$app"
           xcrun stapler validate "$app"
           for dmg in ../.local-build/desktop/*.dmg; do
-            spctl --assess --type open --context context:primary-signature -vv "$dmg" 2>&1 | sed '/^origin=/d'
+            spctl --assess --type open --context context:primary-signature -vv "$dmg"
             xcrun stapler validate "$dmg"
           done
       - name: remove the signing keychain and notary key

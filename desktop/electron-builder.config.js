@@ -11,8 +11,9 @@ if (!bundle) throw new Error('LOOP_NOW_DESKTOP_BUNDLE is not set: point it at th
 // macOS signing. With the signing secrets, release.yml imports the Developer ID Application certificate into a temporary keychain and sets
 // LOOP_NOW_CODESIGN_IDENTITY (its SHA-1) and CSC_KEYCHAIN (scripts/release/macos-signing.sh): the app is then signed with the hardened
 // runtime and a secure timestamp, notarized with the App Store Connect API key in APPLE_API_KEY (the .p8 file), APPLE_API_KEY_ID and
-// APPLE_API_ISSUER, and stapled, so it opens without "Open Anyway"; scripts/notarize-dmg.js then does the same for the DMG. Without an
-// identity (local builds, forks) the app is ad-hoc signed and not notarized, as before.
+// APPLE_API_ISSUER, and stapled by the afterSign hook (scripts/notarize.js), so it opens without "Open Anyway"; release.yml then has
+// scripts/notarize.js do the same for the DMG. Without an identity (local builds, forks) the app is ad-hoc signed and not notarized, as
+// before.
 const codesignIdentity = process.env.LOOP_NOW_CODESIGN_IDENTITY || '-'
 const developerId = codesignIdentity !== '-'
 if (developerId) {
@@ -66,7 +67,9 @@ module.exports = {
     signIgnore: ['/Contents/Resources/server/loopctl-dist/', '/Contents/Resources/bin/'],
     // Checked after the DMG is notarized too (release.yml), rather than here before notarization.
     gatekeeperAssess: false,
-    notarize: developerId,
+    // electron-builder's own notarization gives up on the first network error during Apple's wait, which can last an hour; the afterSign
+    // hook below asks again instead.
+    notarize: false,
   },
   dmg: { title: 'Loop Now' },
   // Windows x64: NSIS installer. Unsigned (no certificate): SmartScreen shows "Windows protected your PC" and the user has to click
@@ -109,6 +112,8 @@ module.exports = {
   // to resources\bin\loopctl.exe (used by the tray item "安装命令行工具" (Install Command Line Tool…): macOS links /usr/local/bin/loopctl to
   // the former, Windows adds the latter's directory to the user PATH).
   afterPack: './scripts/after-pack.js',
+  // Developer ID builds: notarize the signed app and staple the ticket to it before it goes into the DMG and the zip.
+  afterSign: developerId ? './scripts/notarize.js' : undefined,
   // electron-updater reads Resources/app-update.yml to find updates: GitHub Releases, stable releases and pre-releases alike (for the channel
   // trade-offs see src/updates.ts).
   // With no channel set, the update info files are latest-mac.yml (macOS) and latest.yml (Windows), in pre-releases too:
