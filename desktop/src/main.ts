@@ -167,6 +167,13 @@ function run(): void {
     const signature = platform === 'darwin' ? await readSignature(appBundle()) : undefined
     const decided = installMode({ platform, packaged: app.isPackaged, version: app.getVersion(), signature })
     note(decided.mode === 'auto' ? 'Updates: downloaded in the background, installed on restart or quit' : `Updates: notice only (${decided.reason})`)
+    // For trying updates against a local feed instead of GitHub Releases: an HTTP folder with latest-mac.yml and the zip it names. The
+    // update must still be signed like this app, or Squirrel.Mac refuses it.
+    const feed = process.env.LOOP_NOW_DESKTOP_UPDATE_FEED
+    if (feed) {
+      autoUpdater.setFeedURL({ provider: 'generic', url: feed })
+      note(`Updates: from ${feed} instead of GitHub Releases`)
+    }
     const checker = new UpdateChecker(autoUpdater, note, { mode: decided.mode, current: app.getVersion(), native: decided.mode === 'auto' ? squirrel : undefined })
     checker.on('change', (status) => {
       note(status.state === 'none' ? 'No new version' : `New version ${status.version}: ${status.state}`)
