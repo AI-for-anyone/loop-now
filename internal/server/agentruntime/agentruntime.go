@@ -102,9 +102,7 @@ const (
 	ModeFull        = "full"
 )
 
-// fullOnly is the permission modes of a runtime that cannot ask before acting; allModes those of one that has all.
-func fullOnly() []string { return []string{ModeFull} }
-
+// allModes is the permission modes of a runtime that has all of them.
 func allModes() []string { return []string{ModeSupervised, ModeAcceptEdits, ModeAuto, ModeFull} }
 
 // Setup is how a person sets a runtime up on this computer: commands for a terminal, shown by the console and never run
@@ -281,11 +279,12 @@ var registry = []Runtime{
 	{
 		// Pi runs as `pi --mode rpc` with its own agent directory (PI_CODING_AGENT_DIR, ~/.pi/agent by default): its
 		// login, models and settings are the person's own. It reads AGENTS.md in the working directory itself, and
-		// works in a folder the person picks as the other runtimes do.
+		// works in a folder the person picks as the other runtimes do. It has no permission prompts of its own: in the
+		// modes other than Full access Loop Now's permission gate extension asks before it acts.
 		ID:   Pi,
 		Name: "Pi",
 		Capabilities: Capabilities{NativeCommands: true, TypedCommands: true, SessionCommands: SessionCommands, TaskFork: true, ReadsEntryFile: true,
-			PermissionModes: fullOnly(), CommandPrefix: "pi", WorkingDirectory: true, LocalConfig: true, Chrome: true, ModelSwitch: true},
+			PermissionModes: allModes(), CommandPrefix: "pi", WorkingDirectory: true, LocalConfig: true, Chrome: true, ModelSwitch: true},
 		Setup:      piSetup,
 		MinVersion: "1.5.1",
 	},

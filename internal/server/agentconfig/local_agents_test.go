@@ -41,9 +41,9 @@ func fieldOf(t *testing.T, err error) string {
 	return ae.Fields[0].Field
 }
 
-// Pi works in a folder the person picks, as every runtime does, and runs with Full access only: an Agent can be created
-// on Pi with a working folder and keeps it when it moves to Pi or back, but an Agent cannot be on Pi with another mode.
-func TestPiTakesAWorkingFolderButOnlyFullAccess(t *testing.T) {
+// Pi works in a folder the person picks and in every permission mode, as the other runtimes do: an Agent can be created
+// on Pi with a working folder and a mode, and keeps both when it moves to Pi or back.
+func TestPiTakesAWorkingFolderAndEveryMode(t *testing.T) {
 	e := localAgentsEnv(t)
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -52,9 +52,12 @@ func TestPiTakesAWorkingFolderButOnlyFullAccess(t *testing.T) {
 	if err != nil || pi.WorkingDirectory == nil || *pi.WorkingDirectory != dir || pi.PermissionMode != "full" {
 		t.Fatalf("Pi with a working folder: %+v %v", pi, err)
 	}
-	if _, err := e.svc.CreateAgentWithSettings(ctx, e.scope, "pi-mode", "anthropic", "claude-x", "", nil, nil,
-		agentconfig.AgentSettings{PermissionMode: strPtr("supervised")}); fieldOf(t, err) != "permissionMode" {
-		t.Fatalf("Pi with Supervised: %v", err)
+	for _, mode := range []string{"supervised", "accept_edits", "auto"} {
+		a, err := e.svc.CreateAgentWithSettings(ctx, e.scope, "pi-"+mode, "anthropic", "claude-x", "", nil, nil,
+			agentconfig.AgentSettings{PermissionMode: strPtr(mode)})
+		if err != nil || a.PermissionMode != mode {
+			t.Fatalf("Pi in %s: %+v %v", mode, a, err)
+		}
 	}
 	a, err := e.svc.CreateAgentWithSettings(ctx, e.scope, "claude-folder", "claude-code", "opus", "", nil, nil,
 		agentconfig.AgentSettings{WorkingDirectory: &dir, UseLocalConfig: boolPtr(true)})
@@ -70,8 +73,16 @@ func TestPiTakesAWorkingFolderButOnlyFullAccess(t *testing.T) {
 	if err != nil || changed.WorkingDirectory == nil || *changed.WorkingDirectory != other {
 		t.Fatalf("another working folder on Pi: %+v %v", changed, err)
 	}
-	if _, err := e.svc.UpdateAgent(ctx, a.ID, agentconfig.AgentPatch{PermissionMode: strPtr("supervised")}); fieldOf(t, err) != "permissionMode" {
-		t.Fatalf("Supervised on Pi: %v", err)
+	if s, err := e.svc.UpdateAgent(ctx, a.ID, agentconfig.AgentPatch{PermissionMode: strPtr("auto")}); err != nil || s.PermissionMode != "auto" {
+		t.Fatalf("Auto on Pi: %+v %v", s, err)
+	}
+	back, err := e.svc.UpdateAgent(ctx, a.ID, agentconfig.AgentPatch{Provider: strPtr("claude-code"), ModelID: strPtr("opus")})
+	if err != nil || back.PermissionMode != "auto" {
+		t.Fatalf("back to Claude Code with its mode: %+v %v", back, err)
+	}
+	again, err := e.svc.UpdateAgent(ctx, a.ID, agentconfig.AgentPatch{Provider: strPtr("anthropic"), ModelID: strPtr("claude-x")})
+	if err != nil || again.PermissionMode != "auto" || again.ModelProvider != "anthropic" {
+		t.Fatalf("an Agent in Auto moves to Pi: %+v %v", again, err)
 	}
 	cleared, err := e.svc.UpdateAgent(ctx, a.ID, agentconfig.AgentPatch{WorkingDirectorySet: true})
 	if err != nil || cleared.WorkingDirectory != nil {
@@ -170,19 +181,17 @@ func TestLocalConfigUsesOwnLogins(t *testing.T) {
 	}
 }
 
-// The default mode applies only where the runtime offers it: an Agent created on Pi without a mode gets Full access
-// whatever the default is, while an explicit Supervised on Pi is refused.
-func TestDefaultModeOnlyWhereOffered(t *testing.T) {
+// The default mode applies where the runtime offers it, and Pi now offers every mode: an Agent created on Pi without a
+// mode gets the default, as on the other runtimes.
+func TestDefaultModeOnPi(t *testing.T) {
 	e := localAgentsEnv(t)
 	ctx := context.Background()
-	e.svc.DefaultMode = func(context.Context) (string, error) { return "supervised", nil }
-	a, err := e.svc.CreateAgent(ctx, e.scope, "pi", "anthropic", "claude-x", "")
-	if err != nil || a.PermissionMode != "full" {
-		t.Fatalf("Pi without a mode: %+v %v", a, err)
-	}
-	if _, err := e.svc.CreateAgentWithSettings(ctx, e.scope, "pi-asked", "anthropic", "claude-x", "", nil, nil,
-		agentconfig.AgentSettings{PermissionMode: strPtr("supervised")}); fieldOf(t, err) != "permissionMode" {
-		t.Fatalf("Pi with Supervised asked for: %v", err)
+	for _, mode := range []string{"supervised", "auto", "full"} {
+		e.svc.DefaultMode = func(context.Context) (string, error) { return mode, nil }
+		a, err := e.svc.CreateAgent(ctx, e.scope, "pi-"+mode, "anthropic", "claude-x", "")
+		if err != nil || a.PermissionMode != mode {
+			t.Fatalf("Pi without a mode, default %s: %+v %v", mode, a, err)
+		}
 	}
 }
 

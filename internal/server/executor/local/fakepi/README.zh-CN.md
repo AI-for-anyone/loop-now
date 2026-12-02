@@ -49,6 +49,9 @@ prompt 文本中以 `!` 开头、以空白分隔的词。默认回复 `echo: <�
 | `!toolfail=<name>` | 同上，但 `isError: true` |
 | `!sleep=<duration>` | 文本分段之间休眠（Go duration），可被 abort 打断 |
 | `!ask=<method>` | 回复前发一个 `extension_ui_request`（confirm、select、input；select 的选项为 staging、production），等到 `extension_ui_response` 后回复 `answer confirmed=…`、`answer value=…` 或 `answer cancelled`；可被 abort 打断 |
+| `!bash=<command>` | 跑一次 bash 工具调用（`_` 代表空格；可重复，都放在同一条助手消息里）。加载了 Loop Now 的权限关口（`-e …/pi-permission-gate.mjs`，并有 `LOOP_NOW_PERMISSION_MODE`/`LOOP_NOW_PERMISSION_NONCE`；缺了这两个就和关口一样以 78 退出）时，在 `tool_execution_start` 之后发关口的对话框（标题 `loop-now:permission:<nonce>` 的 `input`，placeholder 是请求 JSON，`why` 为 `mode`）并等回答：批准就运行（`ran: <command>`）；拒绝或取消则以理由作为出错的工具结果。回复里逐条写 `allowed <command>` 或 `blocked <command>: <reason>`；可被 abort 打断 |
+| `!review=<verdict>` | 加载了关口时，每个 `!bash` 的对话框之前先发关口的模型复核报告（以标记为 key 的 `setStatus`，按当前模型记 50 输入 / 1 输出）；`yes` 不问直接运行，其它结果照样问，`why` 为 `review_<verdict>` |
+| `!gatebad` | 关口对话框里的请求读不出来 |
 | `!error=<msg>` | 最终助手消息 stopReason `error`，errorMessage 为 msg（`_` 代表空格）；未给 `!text` 时不输出文本 |
 | `!retry` | 先输出一条 stopReason `error` 的助手消息，再输出成功的回复（模拟自动重试） |
 | `!crash` | 回复的第一段文本发出后以 3 退出 |

@@ -108,6 +108,8 @@ function LocalConfigField({ agent, runtime }: { agent: Schemas['Agent']; runtime
   const unsupported = runtime !== undefined && !runtime.capabilities.localConfig && !always
   const items = (runtime && copy.localConfig.turnsOn[runtime.id]) ?? copy.localConfig.generic
   const on = agent.useLocalConfig || always
+  // What the permission mode does not hold back with this on (the person's own Pi extensions), said whether it is on or off.
+  const approvals = runtime && runtime.capabilities.localConfig ? copy.localConfig.approvalsByRuntime[runtime.id] : undefined
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center gap-3">
@@ -155,6 +157,11 @@ function LocalConfigField({ agent, runtime }: { agent: Schemas['Agent']; runtime
           </>
         ) : (
           <p className="text-[12.5px] text-ink-700">{(runtime && copy.localConfig.offByRuntime[runtime.id]) ?? copy.localConfig.off}</p>
+        )}
+        {approvals && (
+          <p role="note" className="text-[12.5px] font-semibold text-pink-text">
+            {approvals}
+          </p>
         )}
       </div>
       <ErrorAlert error={update.error} />
@@ -228,6 +235,7 @@ export function PermissionsSection({ agent }: { agent: Schemas['Agent'] }) {
         variant="compact"
         value={agent.permissionMode}
         runtime={runtime}
+        ownConfig={agent.useLocalConfig}
         labelledBy={sectionTitleId('permissions')}
         disabled={update.isPending}
         onChange={(mode) => {

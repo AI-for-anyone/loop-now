@@ -5,6 +5,19 @@ import type { ExpoConfig } from 'expo/config'
 
 const APP_VERSION = '0.1.0'
 
+// CFBundleVersion of the iOS build. App Store Connect needs a higher one for every upload;
+// scripts/build-ios-testflight.sh sets it from the builds already there.
+const IOS_BUILD_NUMBER_ENV = 'LOOP_NOW_IOS_BUILD_NUMBER'
+
+function resolveIosBuildNumber(): string {
+  const configured = (process.env[IOS_BUILD_NUMBER_ENV] ?? '').trim()
+  if (!configured) return '1'
+  if (!/^[1-9][0-9]*$/.test(configured)) {
+    throw new Error(`${IOS_BUILD_NUMBER_ENV} must be a positive whole number, got "${configured}"`)
+  }
+  return configured
+}
+
 function resolveGoogleServicesFile(): string | undefined {
   const configured = (process.env.GOOGLE_SERVICES_JSON ?? '').trim()
   if (configured) {
@@ -32,6 +45,7 @@ const config: ExpoConfig = {
   icon: './assets/icon.png',
   ios: {
     bundleIdentifier: 'app.loopnow.mobile',
+    buildNumber: resolveIosBuildNumber(),
     appleTeamId: APPLE_TEAM_ID,
     supportsTablet: false,
     config: {
