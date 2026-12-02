@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -136,14 +137,7 @@ func TestQueueActualAppFakePi(t *testing.T) {
 		t.Fatalf("promote receipt: %+v", r)
 	}
 	promoted := r.Run.ID
-	waitFor(t, "all runs ended", func() bool {
-		for _, id := range []uuid.UUID{first.ID, promoted, mine.ID} {
-			if v, e := s.a.Store.GetRun(ctx, id); e != nil || v.EndedAt == nil {
-				return false
-			}
-		}
-		return true
-	})
+	waitRunEnded(t, s, receiver.ID, first.ID, promoted, mine.ID)
 	a, p, m := runOf(t, s, first.ID), runOf(t, s, promoted), runOf(t, s, mine.ID)
 	if a.EndReason != "user_interrupt" || p.Status != "completed" || m.Status != "completed" || !p.StartedAt.Before(*m.StartedAt) {
 		t.Fatalf("the promoted message should run before the queued console message: first=%s promoted=%s@%v mine=%s@%v", a.EndReason, p.Status, p.StartedAt, m.Status, m.StartedAt)
@@ -168,12 +162,12 @@ func TestQueueActualAppFakePi(t *testing.T) {
 	if r.Status != "accepted" || r.Run.ID != long.ID {
 		t.Fatalf("stop receipt: %+v", r)
 	}
-	waitFor(t, "queue continues after stop", func() bool {
-		v, e := s.a.Store.GetRun(ctx, after.ID)
-		return e == nil && v.Status == "completed"
-	})
+	waitRunEnded(t, s, receiver.ID, long.ID, after.ID)
 	if v := runOf(t, s, long.ID); v.Status != "interrupted" || v.EndReason != "user_stopped" {
 		t.Fatalf("stopped reply: %s %s", v.Status, v.EndReason)
+	}
+	if v := runOf(t, s, after.ID); v.Status != "completed" {
+		t.Fatalf("the queued message should run after the stop: %s %s", v.Status, v.EndReason)
 	}
 	if code, body := s.call("POST", path+"/runs/"+long.ID.String()+"/stop", map[string]any{"actionId": uuid.New()}); code != 409 || !strings.Contains(string(body), "run_not_active") {
 		t.Fatalf("an ended reply should get 409 run_not_active: %d %s", code, body)
@@ -198,6 +192,33 @@ func TestQueueActualAppFakePi(t *testing.T) {
 	if v := runOf(t, s, withdraw.ID); v.StartedAt != nil || v.EndReason != "user_cancelled" {
 		t.Fatalf("a withdrawn message should not run: %+v", v)
 	}
+}
+
+// waitRunEnded waits until the Agent's event stream has the final event (run.ended) of every given run. That event is
+// what the console takes as "the reply is over, the next message starts right away": the driver loop publishes it only
+// after handing off the busy lock. The run's row shows the end a moment earlier, while the lock is still held, so a
+// message sent without whenBusy as soon as the row shows the end can still get 409 agent_busy.
+func waitRunEnded(t *testing.T, s *server, agentID uuid.UUID, runIDs ...uuid.UUID) {
+	t.Helper()
+	waitFor(t, "the final event of every run", func() bool {
+		events, err := s.a.Coord.ReadEvents(context.Background(), agentID.String(), "0-0", 100000, -time.Millisecond)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ended := map[uuid.UUID]bool{}
+		for _, e := range events {
+			var v apitypes.SseRunEnded
+			if e.Type == apitypes.EventRunEnded && json.Unmarshal(e.Data, &v) == nil {
+				ended[v.Run.ID] = true
+			}
+		}
+		for _, id := range runIDs {
+			if !ended[id] {
+				return false
+			}
+		}
+		return true
+	})
 }
 
 func runOf(t *testing.T, s *server, id uuid.UUID) store.Run {
