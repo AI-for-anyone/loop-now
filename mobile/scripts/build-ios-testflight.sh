@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Builds the iOS app for TestFlight and uploads it: archives the Release configuration for devices, exports an
-# App Store Connect IPA and uploads it with Apple's altool. Xcode automatic signing makes and renews the
-# certificates and profiles with the App Store Connect API key; the key file is only passed to Apple's tools by
-# path. Never contacts Expo/EAS. Run it through scripts/with-app-store-connect-env.sh (npm run ios:testflight).
+# App Store Connect IPA and uploads it with Apple's altool. The archive is not signed: development signing needs
+# a registered device, and the export signs everything for distribution anyway. At the export Xcode automatic
+# signing makes or reuses the distribution certificate and profile with the App Store Connect API key; the key
+# file is only passed to Apple's tools by path. Never contacts Expo/EAS. Run it through
+# scripts/with-app-store-connect-env.sh (npm run ios:testflight).
 #
 #   --no-upload   build and check the IPA, but do not upload it
 #
@@ -86,6 +88,12 @@ if [[ -z "$WORKSPACE" ]]; then
   exit 1
 fi
 SCHEME="$(basename "$WORKSPACE" .xcworkspace)"
+# The team of ios.appleTeamId, which prebuild writes into the Xcode project.
+TEAM_ID="$(grep -m 1 -Eo 'DEVELOPMENT_TEAM = [A-Z0-9]+;' "$MOBILE_DIR/ios/$SCHEME.xcodeproj/project.pbxproj" | sed -E 's/.* = ([A-Z0-9]+);/\1/' || true)"
+if [[ -z "$TEAM_ID" ]]; then
+  echo "error: no DEVELOPMENT_TEAM in the generated Xcode project; set ios.appleTeamId in app.config.ts" >&2
+  exit 1
+fi
 
 AUTH_ARGS=(
   -allowProvisioningUpdates
@@ -114,10 +122,9 @@ run_logged "$OUTPUT_DIR/archive.log" "$SCRIPT_DIR/with-clerk-env.sh" xcodebuild 
   -destination 'generic/platform=iOS' \
   -derivedDataPath "$MOBILE_DIR/ios/build" \
   -archivePath "$ARCHIVE_PATH" \
-  "${AUTH_ARGS[@]}" \
+  CODE_SIGNING_ALLOWED=NO \
   archive
 
-TEAM_ID="$(/usr/libexec/PlistBuddy -c 'Print :ApplicationProperties:Team' "$ARCHIVE_PATH/Info.plist")"
 EXPORT_OPTIONS="$OUTPUT_DIR/ExportOptions.plist"
 cat >"$EXPORT_OPTIONS" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
