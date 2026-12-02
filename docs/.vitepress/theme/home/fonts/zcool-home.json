@@ -1,0 +1,8 @@
+{
+  "source": {
+    "url": "https://raw.githubusercontent.com/googlefonts/zcool-qingke-huangyou/c9dac424b0a9f47d3b113cff4a4922f632d82c94/fonts/ZCOOLQingKeHuangYou-Regular.ttf",
+    "sha256": "54f0c0df4308cd74cd0f2fd3494ae054dbc4a1fd6fa7d71f4807eb4cdd8b4136"
+  },
+  "characters": 159,
+  "unicodeRange": "U+20-7E, U+B7, U+2014, U+2018-2019, U+201C-201D, U+2026, U+3001-3002, U+300A-300B, U+4E00, U+4E0A, U+4E48, U+4E8B, U+4EC0, U+4ED8, U+4EF6, U+4EFB, U+4F60, U+5148, U+52A1, U+56DB, U+5728, U+5B83, U+5C31, U+5DE5, U+5DF2, U+5E2E, U+5E72, U+5F00, U+5F97, U+600E, U+60F3, U+624B, U+63A5, U+673A, U+6B21, U+6D3B, U+6E05, U+6E90, U+73B0, U+7528, U+7684, U+770B, U+7740, U+7A0B, U+7EC4, U+7ECF, U+7F16, U+88C5, U+89C1, U+8BA9, U+8BB2, U+8FC7, U+94B1, U+961F, U+FF01, U+FF08-FF09, U+FF0C, U+FF1A-FF1B, U+FF1F"
+}
