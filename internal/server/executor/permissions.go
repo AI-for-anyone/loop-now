@@ -36,6 +36,13 @@ type PermissionAsk struct {
 	Kind           string
 	Title          string
 	Detail         string
+	// Browser is set for a browser action (Loop Now's browser tools): what it does and on which site.
+	Browser *PermissionBrowser
+}
+
+// PermissionBrowser is a browser action asked about; empty Target and PageTitle are not known.
+type PermissionBrowser struct {
+	Action, Target, Site, PageTitle string
 }
 
 // PermissionAnswer is a person's answer; Reason goes with a rejection (what the runtime is told).

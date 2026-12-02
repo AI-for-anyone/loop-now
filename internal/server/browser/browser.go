@@ -1,0 +1,815 @@
+// Package browser is the bridge between Agents' browser tools and Loop Now's Chrome extension: the extension's
+// connection, which running instance owns which tab of the shared "Loop Now" tab group, the approvals of acting tools
+// (one card per action, in every mode but full, unless the person allowed the Agent on the site), and closing tabs when
+// their task ends, their Agent is deleted, or the person stops everything.
+package browser
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+
+	"loop-now/internal/browsertools"
+	"loop-now/internal/server/agentruntime"
+	"loop-now/internal/server/apitypes"
+	"loop-now/internal/server/apperr"
+	"loop-now/internal/server/browser/ws"
+	"loop-now/internal/server/executor"
+	"loop-now/internal/server/store"
+)
+
+// Caller is the running process a browser tool call comes from, as the executor knows it.
+type Caller struct {
+	Mode    string    // its permission mode (executor.Mode*)
+	Runtime string    // its runtime id
+	RunID   uuid.UUID // the run, or the task turn, it is replying in
+	Chrome  bool      // the Agent's chromeAccess is on and the runtime can use Chrome
+}
+
+// Callers finds the live process of a running instance (an Agent's chat, or a task step instance).
+type Callers interface {
+	BrowserCaller(instance uuid.UUID) (Caller, bool)
+}
+
+// Who is the identity of a call: the instance (the Agent itself for its chat, the task instance for a task step) and
+// the Agent it runs.
+type Who struct {
+	Instance uuid.UUID
+	Agent    uuid.UUID
+}
+
+// Service is the bridge. Set the fields before use; Store, Callers and Asker are required.
+type Service struct {
+	Store   *store.Store
+	Callers Callers
+	Asker   executor.PermissionAsker
+	Log     *slog.Logger
+	// Folder is the extension copy the person loads (empty when this build has none), Key the key the extension
+	// connects with, Bundled the version in Folder.
+	Folder, Key, Bundled string
+	// Reveal shows a folder in this computer's file manager; nil cannot.
+	Reveal func(path string) error
+	// CallTimeout is how long the extension may take for one call (0 is one minute; waits get theirs on top).
+	CallTimeout time.Duration
+	// HelloTimeout is how long a new connection may take to say hello (0 is 10 s).
+	HelloTimeout time.Duration
+
+	mu       sync.Mutex
+	conn     *extConn
+	tabs     map[int]*tab
+	inflight map[*flight]struct{}
+}
+
+// tab is an Agent tab in the Loop Now group.
+type tab struct {
+	ID       int
+	Instance uuid.UUID
+	Owner    store.BrowserOwner
+	URL      string
+	Title    string
+	OpenedAt time.Time
+}
+
+// flight is a tool call in progress; stopping cancels it.
+type flight struct {
+	instance, agent uuid.UUID
+	cancel          context.CancelCauseFunc
+}
+
+// errStopped is why a call ends when the person stops all browser use or the instance's tabs are closed.
+var errStopped = errors.New("browser use was stopped")
+
+func (s *Service) log() *slog.Logger {
+	if s.Log != nil {
+		return s.Log
+	}
+	return slog.New(slog.DiscardHandler)
+}
+
+func (s *Service) callTimeout() time.Duration {
+	if s.CallTimeout > 0 {
+		return s.CallTimeout
+	}
+	return time.Minute
+}
+
+// Folder copy text the model reads when the extension is not there.
+const notConnected = "Loop Now's Chrome extension is not connected, so you cannot use the browser now. Tell the person: Chrome must be open with the Loop Now extension loaded and on (Loop Now › Settings › Browser shows how to install it)."
+
+// Run runs one browser tool for an instance. A call from an instance that cannot use Chrome is forbidden, a tool or
+// input that is not a browser tool's is invalid; everything that happens in the browser is a result, with isError
+// when it did not do what was asked.
+func (s *Service) Run(ctx context.Context, who Who, name string, raw json.RawMessage) (apitypes.BrowserActionResult, error) {
+	caller, ok := s.Callers.BrowserCaller(who.Instance)
+	if !ok || !caller.Chrome {
+		return apitypes.BrowserActionResult{}, apperr.Forbidden("This Agent cannot use Chrome: its \"can use Chrome\" switch is off, or its runtime cannot use the browser tools.")
+	}
+	tool, in, err := browsertools.Parse(name, raw)
+	if err != nil {
+		var ie *browsertools.InputError
+		if errors.As(err, &ie) {
+			return apitypes.BrowserActionResult{}, apperr.Invalid("input", ie.Msg)
+		}
+		return apitypes.BrowserActionResult{}, err
+	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	f := &flight{instance: who.Instance, agent: who.Agent, cancel: cancel}
+	s.mu.Lock()
+	if s.inflight == nil {
+		s.inflight = map[*flight]struct{}{}
+	}
+	s.inflight[f] = struct{}{}
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		delete(s.inflight, f)
+		s.mu.Unlock()
+	}()
+	res, err := s.run(ctx, who, caller, tool, in)
+	if err != nil {
+		if errors.Is(context.Cause(ctx), errStopped) {
+			return failed("The person stopped all browser use (or your tabs were closed), so this did not finish."), nil
+		}
+		if ctx.Err() != nil {
+			return apitypes.BrowserActionResult{}, ctx.Err()
+		}
+		return failed(err.Error()), nil
+	}
+	return res, nil
+}
+
+func failed(text string) apitypes.BrowserActionResult {
+	return apitypes.BrowserActionResult{Content: []apitypes.BrowserActionContent{{Type: "text", Text: text}}, IsError: true}
+}
+
+func textResult(text string) apitypes.BrowserActionResult {
+	return apitypes.BrowserActionResult{Content: []apitypes.BrowserActionContent{{Type: "text", Text: text}}}
+}
+
+func (s *Service) run(ctx context.Context, who Who, caller Caller, tool browsertools.Tool, in browsertools.Input) (apitypes.BrowserActionResult, error) {
+	if tool.Name == browsertools.Wait && in.TabID == nil {
+		return s.sleep(ctx, *in.Seconds)
+	}
+	conn := s.current()
+	if conn == nil {
+		return failed(notConnected), nil
+	}
+	if tool.Name == browsertools.TabsList {
+		return textResult(s.listText(who.Instance)), nil
+	}
+	var t *tab
+	if id, ok := in.Tab(); ok {
+		if t = s.ownTab(who.Instance, id); t == nil {
+			return failed(fmt.Sprintf("Tab %d is not one of your tabs, so you cannot use it. %s", id, s.listText(who.Instance))), nil
+		}
+	}
+	if tool.Acts && caller.Mode != executor.ModeFull {
+		ask, err := s.approval(ctx, conn, tool, in, t)
+		if err != nil {
+			return apitypes.BrowserActionResult{}, err
+		}
+		if ask != nil {
+			granted, err := s.Store.HasBrowserSiteGrant(ctx, who.Agent, ask.Browser.Site)
+			if err != nil {
+				return apitypes.BrowserActionResult{}, err
+			}
+			if !granted {
+				ask.AgentID, ask.RunID, ask.Runtime, ask.Kind = who.Instance, caller.RunID, caller.Runtime, executor.PermissionTool
+				answer := s.Asker.AskPermission(ctx, *ask)
+				if err := context.Cause(ctx); err != nil {
+					return apitypes.BrowserActionResult{}, err
+				}
+				if !answer.Approved {
+					msg := "The person did not allow this. Do not try it another way; say what you needed it for."
+					if r := strings.TrimSpace(answer.Reason); r != "" {
+						msg = "The person did not allow this: " + r
+					}
+					return failed(msg), nil
+				}
+			}
+		}
+	}
+	params := map[string]any{}
+	b, _ := json.Marshal(in)
+	_ = json.Unmarshal(b, &params)
+	params["owner"] = who.Instance.String()
+	if tool.Name == browsertools.TabsCreate {
+		owner, err := s.Store.BrowserOwner(ctx, who.Instance)
+		if err != nil {
+			return apitypes.BrowserActionResult{}, err
+		}
+		params["label"] = ownerLabel{Agent: owner.AgentName, Task: owner.TaskNumber}
+	}
+	timeout := s.callTimeout()
+	if in.Seconds != nil {
+		timeout += time.Duration(*in.Seconds * float64(time.Second))
+	}
+	var out callResult
+	if err := conn.call(ctx, timeout, tool.Name, params, &out); err != nil {
+		return apitypes.BrowserActionResult{}, err
+	}
+	if out.Tab != nil {
+		s.noteTab(ctx, *out.Tab, who.Instance, tool.Name == browsertools.TabsClose)
+	} else if tool.Name == browsertools.TabsClose && t != nil {
+		s.forget(t.ID)
+	}
+	res := apitypes.BrowserActionResult{}
+	if out.Text != "" || out.Image == nil {
+		text := out.Text
+		if text == "" {
+			text = "Done."
+		}
+		res.Content = append(res.Content, apitypes.BrowserActionContent{Type: "text", Text: text})
+	}
+	if out.Image != nil {
+		res.Content = append(res.Content, apitypes.BrowserActionContent{Type: "image", Data: out.Image.Data, MimeType: out.Image.MimeType})
+	}
+	return res, nil
+}
+
+func (s *Service) sleep(ctx context.Context, seconds float64) (apitypes.BrowserActionResult, error) {
+	t := time.NewTimer(time.Duration(seconds * float64(time.Second)))
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return apitypes.BrowserActionResult{}, ctx.Err()
+	case <-t.C:
+		return textResult(fmt.Sprintf("Waited %g seconds.", seconds)), nil
+	}
+}
+
+// approval is what to ask the person before an acting tool, or nil when it needs no asking (going to another page of
+// the same site).
+func (s *Service) approval(ctx context.Context, conn *extConn, tool browsertools.Tool, in browsertools.Input, t *tab) (*executor.PermissionAsk, error) {
+	b := &executor.PermissionBrowser{}
+	var title, detail string
+	page := ""
+	if t != nil {
+		b.Site, b.PageTitle, page = browsertools.Site(t.URL), t.Title, t.URL
+	}
+	switch tool.Name {
+	case browsertools.TabsCreate:
+		b.Action, b.Target, b.Site, b.PageTitle = "open", in.URL, browsertools.Site(in.URL), ""
+		title, detail = "Chrome: open "+in.URL, "tabs_create "+in.URL
+	case browsertools.Navigate:
+		if browsertools.History(in.URL) {
+			b.Action, b.Target = "navigate", in.URL
+			title = "Chrome: go " + in.URL + " in " + tabName(t)
+		} else {
+			if site := browsertools.Site(in.URL); site != "" && site == b.Site {
+				return nil, nil
+			}
+			b.Action, b.Target, b.Site = "navigate", in.URL, browsertools.Site(in.URL)
+			title = "Chrome: go to " + in.URL
+		}
+		detail = fmt.Sprintf("navigate tab %d to %s\nfrom %s", t.ID, in.URL, page)
+	case browsertools.Click, browsertools.Type:
+		var d describeResult
+		p := map[string]any{"tabId": t.ID, "owner": t.Instance.String()}
+		if in.Ref != "" {
+			p["ref"] = in.Ref
+		} else if in.X != nil {
+			p["x"], p["y"] = *in.X, *in.Y
+		}
+		if err := conn.call(ctx, s.callTimeout(), methodDescribe, p, &d); err != nil {
+			return nil, err
+		}
+		if d.URL != "" {
+			b.Site, page = browsertools.Site(d.URL), d.URL
+		}
+		if d.Title != "" {
+			b.PageTitle = d.Title
+		}
+		what, element := "the page", ""
+		if d.Element != nil {
+			element = strings.TrimSpace(d.Element.Role + " " + quote(d.Element.Name))
+			what = element
+			b.Target = d.Element.Name
+			if b.Target == "" {
+				b.Target = d.Element.Role
+			}
+		}
+		where := in.Ref
+		if where == "" && in.X != nil {
+			where = fmt.Sprintf("x=%g y=%g", *in.X, *in.Y)
+		} else if where != "" {
+			where = "ref=" + where
+		}
+		if tool.Name == browsertools.Click {
+			b.Action = "click"
+			title = "Chrome: click " + what + " on " + b.Site
+			detail = strings.TrimSpace(fmt.Sprintf("click %s %s", where, element))
+		} else {
+			b.Action = "type"
+			if in.Ref == "" {
+				what = "the focused field"
+			}
+			title = "Chrome: type into " + what + " on " + b.Site
+			detail = strings.TrimSpace(fmt.Sprintf("type %s %s", where, element)) + "\ntext: " + quote(in.Text)
+			if in.Clear {
+				detail += "\n(replaces what the field holds)"
+			}
+		}
+		detail += "\non " + page
+	case browsertools.PressKey:
+		b.Action, b.Target = "press_key", in.Key
+		title = "Chrome: press " + in.Key + " on " + b.Site
+		detail = "press_key " + in.Key + "\non " + page
+	case browsertools.TabsClose:
+		b.Action, b.Target = "close", t.Title
+		title = "Chrome: close " + tabName(t)
+		detail = fmt.Sprintf("tabs_close %d\n%s", t.ID, page)
+	default:
+		return nil, nil
+	}
+	if b.Site == "" {
+		b.Site = "(no site)"
+	}
+	return &executor.PermissionAsk{Title: title, Detail: detail, Browser: b}, nil
+}
+
+func tabName(t *tab) string {
+	if t == nil {
+		return "the tab"
+	}
+	if t.Title != "" {
+		return "the tab " + quote(t.Title)
+	}
+	return fmt.Sprintf("tab %d", t.ID)
+}
+
+func quote(s string) string {
+	if s == "" {
+		return ""
+	}
+	r := []rune(s)
+	if len(r) > 80 {
+		s = string(r[:80]) + "…"
+	}
+	return `"` + s + `"`
+}
+
+// listText lists an instance's tabs for the model.
+func (s *Service) listText(instance uuid.UUID) string {
+	s.mu.Lock()
+	var mine []*tab
+	for _, t := range s.tabs {
+		if t.Instance == instance {
+			mine = append(mine, t)
+		}
+	}
+	s.mu.Unlock()
+	if len(mine) == 0 {
+		return "You have no tabs. Open one with tabs_create."
+	}
+	slices.SortFunc(mine, func(a, b *tab) int { return a.OpenedAt.Compare(b.OpenedAt) })
+	var b strings.Builder
+	b.WriteString("Your tabs:")
+	for _, t := range mine {
+		fmt.Fprintf(&b, "\n- tabId %d: %s — %s", t.ID, t.Title, t.URL)
+	}
+	return b.String()
+}
+
+func (s *Service) ownTab(instance uuid.UUID, id int) *tab {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t := s.tabs[id]
+	if t == nil || t.Instance != instance {
+		return nil
+	}
+	c := *t
+	return &c
+}
+
+func (s *Service) forget(id int) {
+	s.mu.Lock()
+	delete(s.tabs, id)
+	s.mu.Unlock()
+}
+
+// noteTab records what a call reports of a tab: a new one is the instance's; a closed one is forgotten.
+func (s *Service) noteTab(ctx context.Context, et extTab, instance uuid.UUID, closed bool) {
+	if closed {
+		s.forget(et.TabID)
+		return
+	}
+	s.mu.Lock()
+	t := s.tabs[et.TabID]
+	if t != nil {
+		t.URL, t.Title = et.URL, et.Title
+		s.mu.Unlock()
+		return
+	}
+	s.mu.Unlock()
+	owner, err := s.Store.BrowserOwner(ctx, instance)
+	if err != nil {
+		s.log().Warn("could not read who opened a browser tab", "instance", instance, "err", err)
+		return
+	}
+	s.mu.Lock()
+	if s.tabs == nil {
+		s.tabs = map[int]*tab{}
+	}
+	if s.tabs[et.TabID] == nil {
+		s.tabs[et.TabID] = &tab{ID: et.TabID, Instance: instance, Owner: owner, URL: et.URL, Title: et.Title, OpenedAt: openedAt(et)}
+	}
+	s.mu.Unlock()
+}
+
+func openedAt(et extTab) time.Time {
+	if et.OpenedAt > 0 {
+		return time.UnixMilli(et.OpenedAt).UTC()
+	}
+	return time.Now().UTC()
+}
+
+func (s *Service) current() *extConn {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.conn
+}
+
+// ---- The extension's connection ----
+
+// ConnectPath is where the extension connects, on the console port.
+const ConnectPath = "/browser-extension/v1/connect"
+
+// maxMessage is the longest message the extension may send (a screenshot is the largest).
+const maxMessage = 32 << 20
+
+// ServeExtension is the extension's WebSocket: only an extension page (Origin chrome-extension://…) with the key may
+// connect; a new connection replaces the one before.
+func (s *Service) ServeExtension(w http.ResponseWriter, r *http.Request) {
+	if s.Key == "" {
+		http.Error(w, "This server has no browser extension.", http.StatusNotFound)
+		return
+	}
+	if !strings.HasPrefix(r.Header.Get("Origin"), "chrome-extension://") {
+		http.Error(w, "Only Loop Now's Chrome extension connects here.", http.StatusForbidden)
+		return
+	}
+	c, err := ws.Upgrade(w, r, maxMessage)
+	if err != nil {
+		return
+	}
+	hello, err := readHello(c, s.HelloTimeout)
+	if err != nil || subtle.ConstantTimeCompare([]byte(hello.Key), []byte(s.Key)) != 1 {
+		why := "The extension's key does not match this Loop Now. Load the extension folder that Loop Now › Settings › Browser shows."
+		if err != nil {
+			why = "The extension did not say hello."
+		}
+		b, _ := json.Marshal(message{Type: msgRefused, Error: why})
+		_ = c.WriteText(b)
+		c.Close()
+		s.log().Warn("refused a browser extension connection", "origin", r.Header.Get("Origin"), "err", err)
+		return
+	}
+	conn := &extConn{c: c, version: hello.Version, chrome: hello.Chrome, connectedAt: time.Now().UTC(), pending: map[int64]chan reply{}, done: make(chan struct{})}
+	closeTabs := s.adopt(r.Context(), hello.Tabs)
+	b, _ := json.Marshal(message{Type: msgWelcome, BundledVersion: s.Bundled, Close: closeTabs})
+	if err := c.WriteText(b); err != nil {
+		c.Close()
+		return
+	}
+	s.mu.Lock()
+	old := s.conn
+	s.conn = conn
+	s.mu.Unlock()
+	if old != nil {
+		old.close()
+	}
+	s.log().Info("the browser extension connected", "version", hello.Version, "chrome", hello.Chrome, "tabs", len(hello.Tabs))
+	conn.readLoop(s)
+	s.mu.Lock()
+	if s.conn == conn {
+		s.conn = nil
+	}
+	s.mu.Unlock()
+	conn.close()
+	s.log().Info("the browser extension disconnected")
+}
+
+func readHello(c *ws.Conn, timeout time.Duration) (message, error) {
+	if timeout <= 0 {
+		timeout = 10 * time.Second
+	}
+	type got struct {
+		m   message
+		err error
+	}
+	ch := make(chan got, 1)
+	go func() {
+		b, err := c.Read()
+		var m message
+		if err == nil {
+			err = json.Unmarshal(b, &m)
+		}
+		if err == nil && m.Type != msgHello {
+			err = fmt.Errorf("the first message is %q, not hello", m.Type)
+		}
+		ch <- got{m, err}
+	}()
+	select {
+	case g := <-ch:
+		return g.m, g.err
+	case <-time.After(timeout):
+		c.Close()
+		return message{}, errors.New("no hello in time")
+	}
+}
+
+// adopt takes the tabs a (re)connecting extension reports: tabs of a live owner are kept, the rest returned to close.
+func (s *Service) adopt(ctx context.Context, tabs []extTab) []int {
+	next := map[int]*tab{}
+	closeTabs := []int{}
+	for _, et := range tabs {
+		instance, err := uuid.Parse(et.Owner)
+		if err != nil {
+			closeTabs = append(closeTabs, et.TabID)
+			continue
+		}
+		owner, err := s.Store.BrowserOwner(ctx, instance)
+		if err != nil || !owner.Live {
+			closeTabs = append(closeTabs, et.TabID)
+			continue
+		}
+		next[et.TabID] = &tab{ID: et.TabID, Instance: instance, Owner: owner, URL: et.URL, Title: et.Title, OpenedAt: openedAt(et)}
+	}
+	s.mu.Lock()
+	s.tabs = next
+	s.mu.Unlock()
+	slices.Sort(closeTabs)
+	return closeTabs
+}
+
+// tabsChanged takes the extension's list of Agent tabs after a change.
+func (s *Service) tabsChanged(tabs []extTab) {
+	seen := map[int]bool{}
+	var unknown []extTab
+	s.mu.Lock()
+	for _, et := range tabs {
+		seen[et.TabID] = true
+		if t := s.tabs[et.TabID]; t != nil {
+			t.URL, t.Title = et.URL, et.Title
+		} else {
+			unknown = append(unknown, et)
+		}
+	}
+	for id := range s.tabs {
+		if !seen[id] {
+			delete(s.tabs, id)
+		}
+	}
+	s.mu.Unlock()
+	for _, et := range unknown {
+		// A tab an Agent's page opened (a link to a new tab): it belongs to the opener's owner.
+		if instance, err := uuid.Parse(et.Owner); err == nil {
+			s.noteTab(context.Background(), et, instance, false)
+		}
+	}
+}
+
+type reply struct {
+	result json.RawMessage
+	err    string
+}
+
+type extConn struct {
+	c               *ws.Conn
+	version, chrome string
+	connectedAt     time.Time
+	mu              sync.Mutex
+	next            int64
+	pending         map[int64]chan reply
+	done            chan struct{}
+	closeOnce       sync.Once
+}
+
+func (c *extConn) close() {
+	c.closeOnce.Do(func() {
+		close(c.done)
+		c.c.Close()
+	})
+}
+
+func (c *extConn) readLoop(s *Service) {
+	for {
+		b, err := c.c.Read()
+		if err != nil {
+			return
+		}
+		var m message
+		if json.Unmarshal(b, &m) != nil {
+			continue
+		}
+		switch m.Type {
+		case msgPing:
+			pong, _ := json.Marshal(message{Type: msgPong})
+			_ = c.c.WriteText(pong)
+		case msgResult:
+			c.mu.Lock()
+			ch := c.pending[m.ID]
+			delete(c.pending, m.ID)
+			c.mu.Unlock()
+			if ch != nil {
+				ch <- reply{result: m.Result, err: m.Error}
+			}
+		case msgTabs:
+			s.tabsChanged(m.Tabs)
+		}
+	}
+}
+
+// errGone is a call's error when the extension went away before answering.
+var errGone = errors.New("Loop Now's Chrome extension disconnected before it answered (Chrome closed, or the extension was turned off or reloaded); try again")
+
+// call sends a call and waits for its result.
+func (c *extConn) call(ctx context.Context, timeout time.Duration, method string, params any, out any) error {
+	ch := make(chan reply, 1)
+	c.mu.Lock()
+	c.next++
+	id := c.next
+	c.pending[id] = ch
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		delete(c.pending, id)
+		c.mu.Unlock()
+	}()
+	b, err := json.Marshal(message{Type: msgCall, ID: id, Method: method, Params: params})
+	if err != nil {
+		return err
+	}
+	if err := c.c.WriteText(b); err != nil {
+		return errGone
+	}
+	t := time.NewTimer(timeout)
+	defer t.Stop()
+	select {
+	case r := <-ch:
+		if r.err != "" {
+			return errors.New(r.err)
+		}
+		if out != nil && len(r.result) > 0 {
+			return json.Unmarshal(r.result, out)
+		}
+		return nil
+	case <-c.done:
+		return errGone
+	case <-t.C:
+		return fmt.Errorf("the browser did not finish %s within %s", method, timeout)
+	case <-ctx.Done():
+		return context.Cause(ctx)
+	}
+}
+
+// ---- The console ----
+
+// State is what GET /browser returns.
+func (s *Service) State(ctx context.Context) (apitypes.BrowserState, error) {
+	out := apitypes.BrowserState{Agents: []apitypes.BrowserAgent{}, Tabs: []apitypes.BrowserTab{}, SiteGrants: []apitypes.BrowserSiteGrant{}}
+	if s.Folder != "" {
+		f := s.Folder
+		out.Folder = &f
+	}
+	if s.Bundled != "" {
+		v := s.Bundled
+		out.Extension.BundledVersion = &v
+	}
+	s.mu.Lock()
+	if c := s.conn; c != nil {
+		version, chrome, at := c.version, c.chrome, c.connectedAt
+		out.Extension.Connected, out.Extension.ConnectedAt = true, &at
+		if version != "" {
+			out.Extension.Version = &version
+		}
+		if chrome != "" {
+			out.Extension.Chrome = &chrome
+		}
+	}
+	for _, t := range s.tabs {
+		out.Tabs = append(out.Tabs, apitypes.BrowserTab{TabID: t.ID, Title: t.Title, URL: t.URL, AgentID: t.Owner.AgentID, AgentName: t.Owner.AgentName,
+			TaskID: t.Owner.TaskID, TaskNumber: t.Owner.TaskNumber, OpenedAt: t.OpenedAt})
+	}
+	s.mu.Unlock()
+	slices.SortFunc(out.Tabs, func(a, b apitypes.BrowserTab) int {
+		if c := b.OpenedAt.Compare(a.OpenedAt); c != 0 {
+			return c
+		}
+		return b.TabID - a.TabID
+	})
+	agents, err := s.Store.ChromeAgents(ctx)
+	if err != nil {
+		return out, err
+	}
+	for _, a := range agents {
+		rt := agentruntime.ForProvider(a.ModelProvider)
+		if !rt.Capabilities.Chrome {
+			continue
+		}
+		out.Agents = append(out.Agents, apitypes.BrowserAgent{AgentID: a.ID, ProjectID: a.ProjectID, Name: a.Name, Runtime: rt.ID})
+	}
+	grants, err := s.Store.BrowserSiteGrants(ctx)
+	if err != nil {
+		return out, err
+	}
+	for _, g := range grants {
+		out.SiteGrants = append(out.SiteGrants, apitypes.BrowserSiteGrant{ID: g.ID, AgentID: g.AgentID, AgentName: g.AgentName, Site: g.Site, CreatedAt: g.CreatedAt})
+	}
+	return out, nil
+}
+
+// Stop closes every Agent tab and ends the browser calls in progress ("Stop all").
+func (s *Service) Stop(ctx context.Context) error {
+	s.mu.Lock()
+	for f := range s.inflight {
+		f.cancel(errStopped)
+	}
+	conn := s.conn
+	s.tabs = map[int]*tab{}
+	s.mu.Unlock()
+	s.log().Info("the person stopped all browser use")
+	if conn == nil {
+		return nil
+	}
+	if err := conn.call(ctx, s.callTimeout(), methodCloseAll, map[string]any{}, nil); err != nil {
+		s.log().Warn("the extension did not close the Agent tabs", "err", err)
+	}
+	return nil
+}
+
+// CloseTab closes one Agent tab for the person.
+func (s *Service) CloseTab(ctx context.Context, id int) error {
+	s.mu.Lock()
+	t, conn := s.tabs[id], s.conn
+	s.mu.Unlock()
+	if t == nil {
+		return apperr.NotFound("Tab")
+	}
+	if conn == nil {
+		return apperr.Conflict(apperr.CodeBrowserNotConnected, "Loop Now's Chrome extension is not connected, so the tab cannot be closed from here.")
+	}
+	if err := conn.call(ctx, s.callTimeout(), methodCloseTabs, map[string]any{"tabIds": []int{id}}, nil); err != nil {
+		return err
+	}
+	s.forget(id)
+	return nil
+}
+
+// RevokeGrant revokes "Allow on this site".
+func (s *Service) RevokeGrant(ctx context.Context, id uuid.UUID) error {
+	return s.Store.RevokeBrowserSiteGrant(ctx, id)
+}
+
+// RevealFolder shows the extension folder in the file manager.
+func (s *Service) RevealFolder() error {
+	if s.Folder == "" || s.Reveal == nil {
+		return apperr.NotFound("Extension folder")
+	}
+	return s.Reveal(s.Folder)
+}
+
+// Release closes the tabs of an instance, or of every instance of an Agent, and ends their calls in progress: a
+// task's instance is released when the task ends, an Agent when it is deleted. It returns at once.
+func (s *Service) Release(id uuid.UUID) {
+	s.mu.Lock()
+	for f := range s.inflight {
+		if f.instance == id || f.agent == id {
+			f.cancel(errStopped)
+		}
+	}
+	var ids []int
+	for tid, t := range s.tabs {
+		if t.Instance == id || t.Owner.AgentID == id {
+			ids = append(ids, tid)
+			delete(s.tabs, tid)
+		}
+	}
+	conn := s.conn
+	s.mu.Unlock()
+	if len(ids) == 0 || conn == nil {
+		return
+	}
+	slices.Sort(ids)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), s.callTimeout())
+		defer cancel()
+		if err := conn.call(ctx, s.callTimeout(), methodCloseTabs, map[string]any{"tabIds": ids}, nil); err != nil {
+			s.log().Warn("the extension did not close the tabs of an instance that ended", "instance", id, "err", err)
+		} else {
+			s.log().Info("closed the browser tabs of an instance that ended", "instance", id, "tabs", ids)
+		}
+	}()
+}

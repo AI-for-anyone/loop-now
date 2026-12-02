@@ -85,9 +85,9 @@ func TestBaselineShape(t *testing.T) {
 	// migration 2 adds the 3 tables for local mode, migration 13 the local ACP commands, and migration 15 who writes
 	// with AI, migration 16 background tasks, migration 18 permission settings and requests, migration 19 the remote
 	// door setting and device sessions; migration 20 drops the plugin grants and the extension dialogs; migration 26
-	// drops the six model account tables and adds model_accounts_retired.
-	if len(ts) != 93 {
-		t.Errorf("%d tables in total, want 93", len(ts))
+	// drops the six model account tables and adds model_accounts_retired; migration 27 adds browser_site_grants.
+	if len(ts) != 94 {
+		t.Errorf("%d tables in total, want 94", len(ts))
 	}
 	for _, name := range eventsTables {
 		var n int
@@ -132,7 +132,7 @@ func TestBaselineShape(t *testing.T) {
 }
 
 // latestVersion is the version of the last migration; update it when adding a migration.
-const latestVersion = 26
+const latestVersion = 27
 
 // TestMigrateToBaseline: when importing an old database, first migrate only to the baseline (without the tables added
 // after the baseline), then to the latest.

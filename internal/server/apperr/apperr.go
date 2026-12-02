@@ -52,6 +52,7 @@ const (
 	CodeTextGenerationFailed            = "text_generation_failed"
 	CodePathPickerUnavailable           = "path_picker_unavailable"
 	CodePathPickerBusy                  = "path_picker_busy"
+	CodeBrowserNotConnected             = "browser_not_connected"
 	CodeBackgroundTaskNotFound          = "background_task_not_found"
 	CodeBackgroundTaskEnded             = "background_task_ended"
 	CodePermissionRequestAnswered       = "permission_request_answered"

@@ -1,0 +1,312 @@
+// Package browsertest is a fake Loop Now Chrome extension for tests: it connects to the server's extension endpoint
+// like the real one and keeps a table of Agent tabs, answering the server's calls from it.
+package browsertest
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"loop-now/internal/server/browser/ws"
+)
+
+// Tab is an Agent tab in the fake browser.
+type Tab struct {
+	TabID    int    `json:"tabId"`
+	URL      string `json:"url"`
+	Title    string `json:"title"`
+	Owner    string `json:"owner"`
+	OpenedAt int64  `json:"openedAt"`
+}
+
+// Call is a call the fake received.
+type Call struct {
+	Method string
+	Params map[string]any
+}
+
+// Welcome is what the server answered the hello with.
+type Welcome struct {
+	Type           string `json:"type"`
+	Error          string `json:"error"`
+	BundledVersion string `json:"bundledVersion"`
+	Close          []int  `json:"close"`
+}
+
+// Extension is a connected fake extension.
+type Extension struct {
+	Welcome Welcome
+
+	c       *ws.Conn
+	mu      sync.Mutex
+	tabs    map[int]*Tab
+	next    int
+	calls   []Call
+	pongs   int
+	hold    map[string]chan struct{}
+	element map[string]string // ref -> name, for describe
+	done    chan struct{}
+}
+
+// Options of a fake connection.
+type Options struct {
+	Origin  string // default chrome-extension://fake
+	Key     string
+	Version string
+	Tabs    []Tab // Agent tabs it already has (a reconnect)
+}
+
+// Connect connects to a server's extension endpoint (a ws:// address) and says hello. A refused hello is not an
+// error: Welcome.Type is "refused" then.
+func Connect(url string, o Options) (*Extension, error) {
+	origin := o.Origin
+	if origin == "" {
+		origin = "chrome-extension://fake"
+	}
+	c, err := ws.Dial(url, http.Header{"Origin": {origin}}, 64<<20)
+	if err != nil {
+		return nil, err
+	}
+	e := &Extension{c: c, tabs: map[int]*Tab{}, next: 100, hold: map[string]chan struct{}{}, element: map[string]string{}, done: make(chan struct{})}
+	for _, t := range o.Tabs {
+		cp := t
+		e.tabs[t.TabID] = &cp
+		if t.TabID >= e.next {
+			e.next = t.TabID + 1
+		}
+	}
+	version := o.Version
+	if version == "" {
+		version = "0.0.1"
+	}
+	hello := map[string]any{"type": "hello", "key": o.Key, "version": version, "chrome": "158.0.0.0", "tabs": e.list()}
+	if err := e.send(hello); err != nil {
+		return nil, err
+	}
+	b, err := c.Read()
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(b, &e.Welcome); err != nil {
+		return nil, err
+	}
+	if e.Welcome.Type != "welcome" {
+		c.Close()
+		close(e.done)
+		return e, nil
+	}
+	for _, id := range e.Welcome.Close {
+		delete(e.tabs, id)
+	}
+	go e.loop()
+	return e, nil
+}
+
+func (e *Extension) send(v any) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return e.c.WriteText(b)
+}
+
+// Close disconnects.
+func (e *Extension) Close() { e.c.Close() }
+
+// Done is closed when the connection ends.
+func (e *Extension) Done() <-chan struct{} { return e.done }
+
+// Ping sends a ping; the server's pong is counted by Pongs.
+func (e *Extension) Ping() error { return e.send(map[string]any{"type": "ping"}) }
+
+// Pongs is how many pongs came back.
+func (e *Extension) Pongs() int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.pongs
+}
+
+// Tabs returns the Agent tabs, by id.
+func (e *Extension) Tabs() map[int]Tab {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	out := map[int]Tab{}
+	for id, t := range e.tabs {
+		out[id] = *t
+	}
+	return out
+}
+
+// Calls returns the calls received so far.
+func (e *Extension) Calls() []Call {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return append([]Call(nil), e.calls...)
+}
+
+// Hold makes calls of a method wait until the returned function is called.
+func (e *Extension) Hold(method string) func() {
+	ch := make(chan struct{})
+	e.mu.Lock()
+	e.hold[method] = ch
+	e.mu.Unlock()
+	var once sync.Once
+	return func() { once.Do(func() { close(ch) }) }
+}
+
+// Name gives an element ref the name describe reports.
+func (e *Extension) Name(ref, name string) {
+	e.mu.Lock()
+	e.element[ref] = name
+	e.mu.Unlock()
+}
+
+// OpenByPage adds a tab the page of an Agent tab opened (a link to a new tab): it belongs to the opener's owner, and
+// the server is told the tabs changed.
+func (e *Extension) OpenByPage(opener int, url string) (int, error) {
+	e.mu.Lock()
+	o := e.tabs[opener]
+	if o == nil {
+		e.mu.Unlock()
+		return 0, fmt.Errorf("no tab %d", opener)
+	}
+	id := e.next
+	e.next++
+	e.tabs[id] = &Tab{TabID: id, URL: url, Title: "Page " + url, Owner: o.Owner, OpenedAt: time.Now().UnixMilli()}
+	e.mu.Unlock()
+	return id, e.sendTabs()
+}
+
+// CloseByHand closes an Agent tab as the person would, and tells the server.
+func (e *Extension) CloseByHand(id int) error {
+	e.mu.Lock()
+	delete(e.tabs, id)
+	e.mu.Unlock()
+	return e.sendTabs()
+}
+
+func (e *Extension) list() []Tab {
+	out := []Tab{}
+	for _, t := range e.tabs {
+		out = append(out, *t)
+	}
+	return out
+}
+
+func (e *Extension) sendTabs() error {
+	e.mu.Lock()
+	l := e.list()
+	e.mu.Unlock()
+	return e.send(map[string]any{"type": "tabs", "tabs": l})
+}
+
+func (e *Extension) loop() {
+	defer close(e.done)
+	for {
+		b, err := e.c.Read()
+		if err != nil {
+			return
+		}
+		var m struct {
+			Type   string         `json:"type"`
+			ID     int64          `json:"id"`
+			Method string         `json:"method"`
+			Params map[string]any `json:"params"`
+		}
+		if json.Unmarshal(b, &m) != nil {
+			continue
+		}
+		switch m.Type {
+		case "pong":
+			e.mu.Lock()
+			e.pongs++
+			e.mu.Unlock()
+		case "call":
+			e.mu.Lock()
+			e.calls = append(e.calls, Call{Method: m.Method, Params: m.Params})
+			hold := e.hold[m.Method]
+			e.mu.Unlock()
+			go func() {
+				if hold != nil {
+					<-hold
+				}
+				result, errText, changed := e.answer(m.Method, m.Params)
+				msg := map[string]any{"type": "result", "id": m.ID}
+				if errText != "" {
+					msg["error"] = errText
+				} else {
+					msg["result"] = result
+				}
+				_ = e.send(msg)
+				if changed {
+					_ = e.sendTabs()
+				}
+			}()
+		}
+	}
+}
+
+func num(v any) int {
+	f, _ := v.(float64)
+	return int(f)
+}
+
+func str(v any) string {
+	s, _ := v.(string)
+	return s
+}
+
+// answer does what the real extension does, on the table: it refuses a tab of another owner.
+func (e *Extension) answer(method string, p map[string]any) (any, string, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	owner := str(p["owner"])
+	var t *Tab
+	if id, ok := p["tabId"]; ok {
+		t = e.tabs[num(id)]
+		if t == nil || (owner != "" && t.Owner != owner) {
+			return nil, fmt.Sprintf("Tab %d is not one of your tabs.", num(id)), false
+		}
+	}
+	switch method {
+	case "tabs_create":
+		id := e.next
+		e.next++
+		nt := &Tab{TabID: id, URL: str(p["url"]), Title: "Page " + str(p["url"]), Owner: owner, OpenedAt: time.Now().UnixMilli()}
+		e.tabs[id] = nt
+		return map[string]any{"text": fmt.Sprintf("Opened tab %d: %s", id, nt.URL), "tab": *nt}, "", true
+	case "navigate":
+		t.URL, t.Title = str(p["url"]), "Page "+str(p["url"])
+		return map[string]any{"text": "Went to " + t.URL, "tab": *t}, "", true
+	case "describe":
+		ref := str(p["ref"])
+		name, ok := e.element[ref]
+		if ref != "" && !ok {
+			return nil, "There is no element " + ref + " on the page; read_page again.", false
+		}
+		return map[string]any{"url": t.URL, "title": t.Title, "element": map[string]string{"role": "button", "name": name}}, "", false
+	case "read_page", "get_page_text", "find":
+		return map[string]any{"text": method + " of " + t.URL}, "", false
+	case "screenshot":
+		return map[string]any{"text": "Screenshot of tab", "image": map[string]string{"data": base64.StdEncoding.EncodeToString([]byte("jpeg")), "mimeType": "image/jpeg"}}, "", false
+	case "click", "type", "press_key", "scroll", "wait":
+		return map[string]any{"text": strings.ReplaceAll(method, "_", " ") + " done"}, "", false
+	case "tabs_close":
+		delete(e.tabs, t.TabID)
+		return map[string]any{"text": "Closed", "tab": *t}, "", true
+	case "close_tabs":
+		ids, _ := p["tabIds"].([]any)
+		for _, id := range ids {
+			delete(e.tabs, num(id))
+		}
+		return map[string]any{}, "", true
+	case "close_all":
+		e.tabs = map[int]*Tab{}
+		return map[string]any{}, "", true
+	}
+	return nil, "unknown method " + method, false
+}

@@ -35,7 +35,9 @@ func echoServer(t *testing.T, max int64) *httptest.Server {
 	return srv
 }
 
-func wsURL(srv *httptest.Server) string { return "ws" + strings.TrimPrefix(srv.URL, "http") + "/connect" }
+func wsURL(srv *httptest.Server) string {
+	return "ws" + strings.TrimPrefix(srv.URL, "http") + "/connect"
+}
 
 func TestAcceptKeyMatchesTheRFCExample(t *testing.T) {
 	if got := ws.AcceptKey("dGhlIHNhbXBsZSBub25jZQ=="); got != "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=" {

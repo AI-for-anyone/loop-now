@@ -85,7 +85,8 @@ type Capabilities struct {
 	WorkingDirectory bool `json:"workingDirectory"`
 	// LocalConfig: can load the person's own CLI configuration, as in their terminal (Agent.useLocalConfig).
 	LocalConfig bool `json:"localConfig"`
-	// Chrome: can use the person's own Chrome through the Claude in Chrome extension (Agent.chromeAccess).
+	// Chrome: can use the person's own Chrome through Loop Now's browser extension and its browser tools
+	// (Agent.chromeAccess): its CLI is given loopctl's browser MCP server.
 	Chrome bool `json:"chrome"`
 }
 
@@ -300,7 +301,7 @@ var registry = []Runtime{
 		Name:      "Codex",
 		Providers: []string{CodexProvider},
 		Capabilities: Capabilities{SessionCommands: []string{CommandCompact}, TaskFork: true,
-			ReadsEntryFile: true, PermissionModes: allModes(), WorkingDirectory: true, LocalConfig: true, NativeCommands: true, ModelSwitch: true},
+			ReadsEntryFile: true, PermissionModes: allModes(), WorkingDirectory: true, LocalConfig: true, Chrome: true, NativeCommands: true, ModelSwitch: true},
 		Setup:          codexSetup,
 		MinVersion:     "0.167.0",
 		TextGeneration: &TextGeneration{Rank: 2, Models: []string{"luna", "-mini"}, Level: "low"},
