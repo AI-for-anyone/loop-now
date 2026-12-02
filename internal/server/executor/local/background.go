@@ -25,7 +25,7 @@ type procBackground struct {
 	// CLI tells about them in its next reply, its own or the one to that message.
 	ended []executor.BackgroundTask
 	// replyDue: one of them ended while the CLI gave no reply (between turns), so it begins a reply of its own about it
-	// (Claude Code). It is forgotten with ended.
+	// (Claude Code); forgotten once that reply has begun, or a message is sent.
 	replyDue bool
 	// done are the tasks that have ended, by the runtime's id (the latest), so a stop can say how one ended.
 	done map[string]executor.BackgroundTask
@@ -175,17 +175,33 @@ func (e *Executor) bgRunningLocked(p *proc) []executor.BackgroundTask {
 	return out
 }
 
-// bgTakeEnded returns the tasks that ended since it was last called, and forgets them.
+// bgTakeEnded returns the tasks that ended since it was last called, and forgets them with the reply due about them
+// (a message is sent: the CLI tells about them in its reply to it).
 func (e *Executor) bgTakeEnded(p *proc) []executor.BackgroundTask {
-	p.bg.mu.Lock()
-	defer p.bg.mu.Unlock()
-	out := p.bg.ended
-	p.bg.ended, p.bg.replyDue = nil, false
+	out := e.bgTakeEndedKeepDue(p)
+	p.bgReplyBegan()
 	return out
 }
 
-// bgReplyDue reports whether a task ended between the CLI's turns since the tasks that ended were last taken: the CLI
-// begins a reply of its own about it.
+// bgTakeEndedKeepDue returns the tasks that ended since the last take, and forgets them; a reply due about them stays
+// due until the CLI's own reply that tells about them is where a held turn takes it (bgReplyBegan).
+func (e *Executor) bgTakeEndedKeepDue(p *proc) []executor.BackgroundTask {
+	p.bg.mu.Lock()
+	defer p.bg.mu.Unlock()
+	out := p.bg.ended
+	p.bg.ended = nil
+	return out
+}
+
+// bgReplyBegan forgets the reply due: the reply that tells about the tasks that ended has begun.
+func (p *proc) bgReplyBegan() {
+	p.bg.mu.Lock()
+	p.bg.replyDue = false
+	p.bg.mu.Unlock()
+}
+
+// bgReplyDue reports whether a task ended between the CLI's turns and the reply of the CLI's own about it has not
+// begun yet.
 func (e *Executor) bgReplyDue(p *proc) bool {
 	p.bg.mu.Lock()
 	defer p.bg.mu.Unlock()

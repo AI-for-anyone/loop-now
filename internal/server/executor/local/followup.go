@@ -174,13 +174,14 @@ func (f *followUp) take(runID uuid.UUID, sink runturn.Sink) {
 // not recorded.
 func (e *Executor) selfTurnBegan(p *proc, about string) runturn.SelfTurn {
 	c := p.choice.Load()
-	f := &followUp{e: e, agentID: p.agentID, runID: uuid.Must(uuid.NewV7()), triggers: e.bgTakeEnded(p), about: about, done: make(chan struct{}),
+	f := &followUp{e: e, agentID: p.agentID, runID: uuid.Must(uuid.NewV7()), triggers: e.bgTakeEndedKeepDue(p), about: about, done: make(chan struct{}),
 		sel: executor.Selection{Runtime: p.drv.runtime(), Provider: p.provider, ModelID: c.model, ThinkingLevel: c.thinking}, version: c.version}
 	host := e.followUps.Load()
 	e.mu.Lock()
 	p.selfTurn = f
 	if !p.task && host == nil {
 		e.mu.Unlock()
+		p.bgReplyBegan()
 		p.log.Warn("the runtime replied by itself; the reply is not recorded")
 		f.take(uuid.Nil, discardSink{})
 		return f
@@ -188,6 +189,8 @@ func (e *Executor) selfTurnBegan(p *proc, about string) runturn.SelfTurn {
 	// A task instance's reply goes into the turn that waits for it (or the instance's next turn): no run is made.
 	e.followUpQueue[p.agentID] = append(e.followUpQueue[p.agentID], f)
 	e.mu.Unlock()
+	// Only now that it can be taken is the reply no longer due: a held turn finds one or the other.
+	p.bgReplyBegan()
 	p.bgNotify()
 	if !p.task {
 		triggers := slices.Clone(f.triggers)
