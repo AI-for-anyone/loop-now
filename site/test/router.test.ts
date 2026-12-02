@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import worker, { isRelayPath, type Env } from '../src/index'
+import worker, { isRangePath, isRelayPath, matches, type Env } from '../src/index'
 
 // A binding that records what it was asked and answers with its own name.
 function fakeBinding(name: string) {
@@ -19,6 +19,33 @@ function setup() {
   const env: Env = { ASSETS: assets, RELAY: relay }
   return { assets, relay, env }
 }
+
+describe('matches', () => {
+  // Cloudflare's rule: "*" is any run of characters, "/" included, and the pattern covers the whole path.
+  it.each([
+    ['/healthz', '/healthz', true],
+    ['/healthz', '/healthz/', false],
+    ['/open/*', '/open/', true],
+    ['/open/*', '/open/a/b', true],
+    ['/open/*', '/open', false],
+    ['/home/*.mp4', '/home/intro-en.mp4', true],
+    ['/home/*.mp4', '/home/a/b.mp4', true],
+    ['/home/*.mp4', '/home/intro-en.mp4.webp', false],
+    ['/home/*.mp4', '/zh/home/intro.mp4', false],
+    ['/a.b', '/axb', false]
+  ])('%s against %s: %s', (pattern, path, want) => {
+    expect(matches(pattern, path)).toBe(want)
+  })
+})
+
+describe('isRangePath', () => {
+  it('covers the intro videos only', () => {
+    expect(isRangePath('/home/intro-en.mp4')).toBe(true)
+    expect(isRangePath('/home/intro-zh.mp4')).toBe(true)
+    expect(isRangePath('/home/intro-en.webp')).toBe(false)
+    expect(isRangePath('/assets/app.js')).toBe(false)
+  })
+})
 
 describe('isRelayPath', () => {
   it.each([
@@ -119,7 +146,17 @@ describe('fetch', () => {
     error.mockRestore()
   })
 
-  it.each(['/', '/zh/', '/guide/getting-started', '/no-such-page', '/computers.html'])(
+  it('answers byte ranges of the intro videos itself, from the whole file the assets give', async () => {
+    const { assets, relay, env } = setup()
+    const response = await worker.fetch(new Request('https://loop-now.app/home/intro-en.mp4', { headers: { Range: 'bytes=0-3' } }), env)
+    expect(response.status).toBe(206)
+    expect(response.headers.get('Content-Range')).toBe('bytes 0-3/11')
+    expect(await response.text()).toBe('from')
+    expect(assets.requests[0]!.headers.get('Range')).toBeNull()
+    expect(relay.fetch).not.toHaveBeenCalled()
+  })
+
+  it.each(['/', '/zh/', '/guide/getting-started', '/no-such-page', '/computers.html', '/home/intro-en.webp'])(
     'gives %s to the static assets (the site, or its 404 page)',
     async (path) => {
       const { assets, relay, env } = setup()

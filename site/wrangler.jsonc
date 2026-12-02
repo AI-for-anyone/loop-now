@@ -25,9 +25,10 @@
     "html_handling": "auto-trailing-slash",
     // An address with no file gets the site's own 404.html with status 404.
     "not_found_handling": "404-page",
-    // The relay's paths go to the Worker even if the build ever had a file there; must equal relayPatterns in
+    // The Worker runs first for the relay's paths (even if the build ever had a file there) and for the videos (static
+    // assets answer no byte ranges, and Safari needs them to play a video); must equal workerFirstPatterns in
     // src/index.ts. Every other request that matches a file is served without running the Worker.
-    "run_worker_first": ["/computers", "/computers/*", "/open/*", "/api/*", "/healthz"]
+    "run_worker_first": ["/computers", "/computers/*", "/open/*", "/api/*", "/healthz", "/home/*.mp4"]
   },
   "services": [
     // The relay Worker (loop-now-backend), called directly inside Cloudflare.

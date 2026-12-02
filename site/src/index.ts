@@ -1,9 +1,11 @@
 // The Loop Now website Worker (loop-now-site, wrangler.jsonc): the VitePress build of docs/ as static assets, with the
 // relay's pages for people (My computers, opening a computer) on the same origin.
 //
-// Cloudflare serves a request that matches a file of the build without running this code. Two kinds of request reach
-// it: the relay's paths, which assets.run_worker_first in wrangler.jsonc lists (exactly relayPatterns below; a test
-// checks that), and addresses with no file, which get the site's 404 page from the assets binding.
+// Cloudflare serves a request that matches a file of the build without running this code. Three kinds of request reach
+// it: the paths in assets.run_worker_first in wrangler.jsonc (exactly workerFirstPatterns below; a test checks that),
+// which are the relay's paths and the videos, and addresses with no file, which get the site's 404 page from the
+// assets binding.
+import { withRanges } from './ranges'
 
 /** What the Worker uses of a binding: the assets binding and the relay's service binding both answer fetch. */
 export interface Fetcher {
@@ -23,16 +25,26 @@ export interface Env {
  */
 export const relayPatterns = ['/computers', '/computers/*', '/open/*', '/api/*', '/healthz'] as const
 
-/** Whether a request path belongs to the relay: a pattern ending in "/*" matches everything below its folder. */
-export function isRelayPath(pathname: string): boolean {
-  return relayPatterns.some((pattern) =>
-    pattern.endsWith('/*') ? pathname.startsWith(pattern.slice(0, -1)) : pathname === pattern
-  )
+/** The intro videos, whose byte ranges the Worker answers (src/ranges.ts). */
+export const rangePatterns = ['/home/*.mp4'] as const
+
+/** assets.run_worker_first in wrangler.jsonc. */
+export const workerFirstPatterns = [...relayPatterns, ...rangePatterns] as const
+
+/** Whether a path matches a pattern the way Cloudflare matches run_worker_first: "*" is any run of characters. */
+export function matches(pattern: string, pathname: string): boolean {
+  const parts = pattern.split('*').map((part) => part.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&'))
+  return new RegExp(`^${parts.join('.*')}$`).test(pathname)
 }
+
+export const isRelayPath = (pathname: string) => relayPatterns.some((pattern) => matches(pattern, pathname))
+export const isRangePath = (pathname: string) => rangePatterns.some((pattern) => matches(pattern, pathname))
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    if (!isRelayPath(new URL(request.url).pathname)) return env.ASSETS.fetch(request)
+    const { pathname } = new URL(request.url)
+    if (isRangePath(pathname)) return withRanges(request, env.ASSETS)
+    if (!isRelayPath(pathname)) return env.ASSETS.fetch(request)
     // The request as it came (method, address, headers, body), and the relay's answer as it comes back.
     try {
       return await env.RELAY.fetch(request)
