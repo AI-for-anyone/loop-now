@@ -108,7 +108,10 @@ For interactive development with Metro fast refresh, run `npm run ios` (`expo ru
 
 ## Uploading an iOS build to TestFlight
 
-Prerequisites on macOS: Xcode, CocoaPods, Node 24 on `PATH`, the Clerk key as above, and an App Store Connect **team API key** with the Admin role. Xcode signs App Store builds with a cloud-managed distribution certificate, which App Store Connect does not let App Manager keys use (the export fails with “Cloud signing permission error”). The key file and its IDs stay outside the repository, in `~/.config/loop-now/apple/` (folder `0700`, files `0600`):
+Prerequisites on macOS: Xcode, CocoaPods, Node 24 on `PATH`, the Clerk key as above, and:
+
+- In Xcode › Settings › Accounts, an Apple ID that is a member of team `JNDYTJC597` (its Teams list shows that team). The export signs through it: Xcode uses a cloud-managed distribution certificate, which App Store Connect does not let App Manager API keys use (the export fails with “Cloud signing permission error”).
+- An App Store Connect **team API key** (the App Manager role is enough) for the build number, the upload and the status calls. The key file and its IDs stay outside the repository, in `~/.config/loop-now/apple/` (folder `0700`, files `0600`):
 
 ```text
 ~/.config/loop-now/apple/AuthKey_<KEY_ID>.p8          the API key as downloaded from App Store Connect
@@ -116,7 +119,7 @@ Prerequisites on macOS: Xcode, CocoaPods, Node 24 on `PATH`, the Clerk key as ab
                                                       ASC_ISSUER_ID=<issuer ID>
 ```
 
-[`scripts/with-app-store-connect-env.sh`](scripts/with-app-store-connect-env.sh) reads only these settings (plus optional `ASC_KEY_PATH`, `ASC_BUNDLE_ID`, `ASC_INTERNAL_GROUP`); variables already set in the environment win. Nothing in this folder reads the key file: it is passed by path to Apple's tools (`xcodebuild -authenticationKeyPath`, `altool`), and `altool --generate-jwt` makes the short-lived token for App Store Connect API calls.
+[`scripts/with-app-store-connect-env.sh`](scripts/with-app-store-connect-env.sh) reads only these settings (plus optional `ASC_KEY_PATH`, `ASC_BUNDLE_ID`, `ASC_INTERNAL_GROUP`); variables already set in the environment win. Nothing in this folder reads the key file: it is passed by path to Apple's `altool`, which uploads the IPA and makes the short-lived token for App Store Connect API calls (`altool --generate-jwt`).
 
 ```sh
 cd mobile
@@ -129,7 +132,7 @@ npm run ios:testflight -- --no-upload  # build and check only
 1. Takes the build number (`CFBundleVersion`) from `IOS_BUILD_NUMBER`, or asks App Store Connect for the highest uploaded build of the app and adds one (`1` for the first). The version (`CFBundleShortVersionString`) is `version` in [`app.config.ts`](app.config.ts).
 2. Runs `expo prebuild --platform ios --clean` with that build number (`LOOP_NOW_IOS_BUILD_NUMBER`).
 3. Archives the Release configuration for devices without signing it: development signing would need a device registered on the team, and the export signs everything for distribution anyway.
-4. Exports an IPA for App Store Connect (`method` `app-store-connect`, team `ios.appleTeamId`) with Xcode automatic signing (`-allowProvisioningUpdates` and the API key): Xcode makes or reuses the distribution certificate and the App Store profile, and the distribution signature sets `aps-environment` to `production`.
+4. Exports an IPA for App Store Connect (`method` `app-store-connect`, team `ios.appleTeamId`) with Xcode automatic signing (`-allowProvisioningUpdates`, through the Apple ID in Xcode): Xcode makes or reuses the distribution certificate and the App Store profile, and the distribution signature sets `aps-environment` to `production`.
 5. Checks the IPA: the build number, `aps-environment` `production`, `ITSAppUsesNonExemptEncryption` `false`.
 6. Uploads it with `altool --upload-package` (skipped with `--no-upload`).
 
