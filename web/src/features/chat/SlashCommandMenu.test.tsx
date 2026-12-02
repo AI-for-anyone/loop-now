@@ -1,7 +1,7 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { Schemas } from '@/api/client'
 import { apiUrl, errorBody, makeMessage, makeRun } from '@/test/api'
 import { renderWithQuery } from '@/test/render'
@@ -45,7 +45,7 @@ const options = () => within(screen.getByRole('listbox', { name: 'Commands' })).
 const labels = () => options().map((option) => option.querySelector('code')?.textContent)
 
 describe('the "/" command menu of the input box', () => {
-  it('reads the command list only once "/" is typed; three groups under their headers, each row the command, its hint, where it comes from and its description; the input points at the selected item', async () => {
+  it('reads the command list only once "/" is typed; three groups under their headers, each row the command, its hint, its description and, for the CLI\'s commands and Skills, where it comes from; the input points at the selected item', async () => {
     const { user, input, reads } = setup()
     await user.type(input, 'Hello')
     expect(screen.queryByRole('listbox')).toBeNull()
@@ -57,36 +57,80 @@ describe('the "/" command menu of the input box', () => {
     const listbox = screen.getByRole('listbox', { name: 'Commands' })
     expect(within(listbox).getAllByRole('group').map((group) => group.getAttribute('aria-label'))).toEqual(['Loop Now commands', 'Claude Code commands', 'Skills'])
     expect(within(within(listbox).getByRole('group', { name: 'Skills' })).getAllByRole('option')).toHaveLength(1)
-    expect(options()[2]).toHaveTextContent('/compact[instructions]Loop NowCompact the current context')
-    expect(options()[7]).toHaveTextContent('/review[target]Built-inReview the current changes')
-    expect(options()[8]).toHaveTextContent('/summarizeProjectWrite the conversation up as a summary')
-    expect(options()[9]).toHaveTextContent('/loop-now:loopctlLoop NowManage Agents <b>and tasks</b> with loopctl')
+    expect(options()[2]).toHaveTextContent(/^\/compact\[instructions\]Compact the current context/)
+    expect(options()[7]).toHaveTextContent(/^\/review\[target\]Review the current changesBuilt-in$/)
+    expect(options()[8]).toHaveTextContent(/^\/summarizeWrite the conversation up as a summaryProject$/)
+    expect(options()[9]).toHaveTextContent(/^\/loop-now:loopctlManage Agents <b>and tasks<\/b> with loopctlLoop Now$/)
     expect(options()[0]).toHaveAttribute('aria-selected', 'true')
     expect(input).toHaveAttribute('aria-activedescendant', options()[0].id)
     expect(input).toHaveAttribute('aria-controls', screen.getByRole('listbox').id)
     expect(input).toHaveFocus()
   })
 
-  // "Printed sheet" redesign: the menu is a small sheet, the selected item is yellow, and the source is written in a small label.
-  it('the menu is a small sheet; the selected item is yellow; the source is in a label: Loop Now white on navy, the CLI\'s on light paper', async () => {
+  // Compact menu (approved mockup .local-build/slash-menu-compact): one line per command, the group named once in a small-caps header,
+  // no label on Loop Now's own commands, the CLI's source in a small chip at the right end; the list scrolls inside the menu.
+  it('each command is one line: name, hint, cut description, and a source chip only for the CLI\'s commands and Skills; groups under small-caps headers', async () => {
     const { user, input } = setup()
     await user.type(input, '/')
     await waitFor(() => expect(options()).toHaveLength(10))
-    const panel = screen.getByRole('listbox', { name: 'Commands' }).closest<HTMLElement>('[data-radix-popper-content-wrapper] > *')!
-    expect(panel).toHaveClass(
-      'rounded-card',
-      'border',
-      'border-hairline-strong',
-      'bg-surface-elevated',
-      'shadow-floating',
-    )
-    for (const option of options()) expect(option).toHaveClass('aria-selected:bg-surface-active')
-    expect(options()[0]).not.toHaveClass('aria-selected:bg-tint-blue')
-    expect(within(options()[0]).getByText('Loop Now')).toHaveClass('rounded-full', 'bg-cta-bg', 'text-cta-fg')
-    expect(within(options()[7]).getByText('Built-in')).toHaveClass('rounded-stamp', 'bg-surface-subtle', 'text-ink-700')
-    expect(options()[7].querySelector('[data-command-hint]')).toHaveClass('font-mono', 'text-ink-500')
-    // A hairline divider separates the key hints at the bottom from the list.
+    const listbox = screen.getByRole('listbox', { name: 'Commands' })
+    const panel = listbox.closest<HTMLElement>('[data-radix-popper-content-wrapper] > *')!
+    expect(panel).toHaveClass('rounded-card', 'border', 'border-hairline-strong', 'bg-surface-elevated', 'shadow-floating')
+    // The list scrolls inside the menu; the key hints stay below it, after a hairline.
+    expect(listbox.parentElement).toHaveClass('overflow-y-auto')
     expect(panel.lastElementChild).toHaveClass('border-t', 'border-hairline')
+    for (const option of options()) {
+      expect(option).toHaveClass('flex', 'h-[30px]', 'whitespace-nowrap', 'overflow-hidden', 'aria-selected:bg-surface-active')
+      expect(option.querySelector('[data-command-description]')).toHaveClass('min-w-0', 'flex-1', 'truncate')
+    }
+    // Loop Now's own commands carry no label: their header says where they come from.
+    for (const option of options().slice(0, 7)) expect(option.querySelector('[data-command-origin]')).toBeNull()
+    expect(options()[7].querySelector('[data-command-origin]')).toHaveTextContent('Built-in')
+    expect(options()[7].querySelector('[data-command-origin]')).toHaveClass('border', 'border-hairline', 'text-ink-500')
+    expect(options()[9].querySelector('[data-command-origin]')).toHaveTextContent('Loop Now')
+    expect(options()[7].querySelector('[data-command-hint]')).toHaveClass('font-mono', 'text-ink-500')
+    const headers = [...listbox.querySelectorAll('[role="group"] > p')]
+    expect(headers.map((header) => header.textContent)).toEqual(['Loop Now commands', 'Claude Code commands', 'Skills'])
+    for (const header of headers) expect(header).toHaveClass('uppercase')
+  })
+
+  it('a description cut short shows in full as the row\'s tooltip; one that fits has none', async () => {
+    const { user, input } = setup()
+    await user.type(input, '/')
+    await waitFor(() => expect(options()).toHaveLength(10))
+    const [cut, fits] = [options()[2], options()[3]]
+    const description = cut.querySelector<HTMLElement>('[data-command-description]')!
+    Object.defineProperty(description, 'scrollWidth', { configurable: true, value: 400 })
+    Object.defineProperty(description, 'clientWidth', { configurable: true, value: 120 })
+    await user.hover(cut)
+    expect(cut).toHaveAttribute('title', 'Compact the current context; instructions are optional guidance for this compaction')
+    await user.hover(fits)
+    expect(fits).not.toHaveAttribute('title')
+  })
+
+  it('a row that slides under a resting pointer (the menu growing as the list loads) does not take the selection; moving the pointer does', async () => {
+    const { user, input } = setup()
+    await user.type(input, '/')
+    await waitFor(() => expect(options()).toHaveLength(10))
+    fireEvent.mouseOver(options()[1])
+    expect(options()[0]).toHaveAttribute('aria-selected', 'true')
+    fireEvent.mouseMove(options()[1])
+    expect(options()[1]).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it('arrow keys scroll the selected command into view, bringing its group header along when it is the first of its group', async () => {
+    const scrolled: Element[] = []
+    vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) { scrolled.push(this) })
+    const { user, input } = setup()
+    await user.type(input, '/')
+    await waitFor(() => expect(options()).toHaveLength(10))
+    await user.keyboard('{ArrowDown}')
+    expect(scrolled).toEqual([options()[1]])
+    scrolled.length = 0
+    for (let step = 0; step < 6; step++) await user.keyboard('{ArrowDown}')
+    expect(options()[7]).toHaveAttribute('aria-selected', 'true')
+    const header = within(screen.getByRole('listbox')).getByRole('group', { name: 'Claude Code commands' }).querySelector('p')!
+    expect(scrolled.slice(-2)).toEqual([header, options()[7]])
   })
 
   it('filters across the groups by the first word: the group with the best match first, within a group those starting with it, then names starting with it, then names or descriptions containing it', async () => {
@@ -209,15 +253,18 @@ describe('the "/" command menu of the input box', () => {
     await waitFor(() => expect(sent).toEqual([{ text: '/review' }]))
   })
 
-  it('a Claude Code Agent whose CLI has not run: usable Loop Now commands as usual; /compact, /export and /resume under “Not available now” with their reasons', async () => {
+  it('a Claude Code Agent whose CLI has not run: usable Loop Now commands as usual; /compact, /export and /resume named in one footer line, by reason, the full reason on hover', async () => {
     const { user, input, sent } = setup(() => HttpResponse.json(claudeCodeList()))
     await user.type(input, '/')
     await waitFor(() => expect(labels()).toEqual(['/session', '/new', '/reload', '/copy']))
     const blocked = screen.getByRole('group', { name: 'Not available now' })
-    expect([...blocked.querySelectorAll('code')].map((code) => code.textContent)).toEqual(['/compact', '/export', '/resume'])
-    expect(within(blocked).getByText('No session yet. Send a message first')).toBeInTheDocument()
-    expect(within(blocked).getAllByText("This Agent runs on Claude Code, which doesn't support this command")).toHaveLength(2)
+    expect(blocked).toHaveTextContent(/^\/compact no session yet; \/export · \/resume not supported by this CLI$/)
+    expect(within(blocked).getByText('/compact')).toHaveAttribute('title', 'No session yet. Send a message first')
+    expect(within(blocked).getByText('/export')).toHaveAttribute('title', "This Agent runs on Claude Code, which doesn't support this command")
+    expect(within(blocked).getByText('not supported by this CLI')).toHaveAttribute('title', "This Agent runs on Claude Code, which doesn't support this command")
     expect(within(blocked).queryByRole('option')).toBeNull()
+    // The line sits in the footer, beside the key hints, not as a section of the list.
+    expect(blocked.closest('[data-command-footer]')).toHaveTextContent('↑↓ to choose · Enter or Tab to fill in · Esc to close')
     await user.clear(input)
     await user.type(input, '/review')
     expect(await screen.findByRole('status')).toHaveTextContent("The CLI's own commands and Skills appear after the Agent has run once.")
@@ -232,7 +279,7 @@ describe('the "/" command menu of the input box', () => {
     const { user, input } = setup(() => HttpResponse.json(commandList([session, ping])))
     await user.type(input, '/network')
     await waitFor(() => expect(labels()).toEqual(['/ping']))
-    expect(options()[0]).toHaveTextContent('/ping[host]Loop NowCheck the network')
+    expect(options()[0]).toHaveTextContent(/^\/ping\[host\]Check the network$/)
     expect(options()[0]).not.toHaveTextContent('测一下网络') // check-english: zh (the zh-CN half of the two-language description must not show)
   })
 
@@ -242,24 +289,23 @@ describe('the "/" command menu of the input box', () => {
     const { user, input } = setup(() => HttpResponse.json(commandList([session, ping, command('plain')])))
     await user.type(input, '/')
     await waitFor(() => expect(labels()).toEqual(['/session', '/ping', '/plain']))
-    expect(options()[0]).toHaveTextContent('/sessionLoop NowShow the current session, model, and process')
+    expect(options()[0]).toHaveTextContent(/^\/sessionShow the current session, model, and process$/)
     // When the server gives no description (null), none is shown, and the console does not fill one in with its own text; a CLI
     // command whose origin is not known has no label.
-    expect(options()[1]).toHaveTextContent(/^\/ping\[host\]Loop Now$/)
+    expect(options()[1]).toHaveTextContent(/^\/ping\[host\]$/)
     expect(options()[2]).toHaveTextContent(/^\/plain$/)
     await user.keyboard('{ArrowDown}{Enter}')
     expect(input).toHaveValue('/ping')
   })
 
-  it('unavailable commands are grayed out below with the reason and cannot be chosen; arrow keys and Enter move only among available commands', async () => {
+  it('unavailable commands are named in the footer and cannot be chosen; arrow keys and Enter move only among available commands', async () => {
     const commands = platformCommands({ compact: { available: false, unavailableReason: 'session_none' }, export: { available: false, unavailableReason: 'session_missing' } })
     const { user, input } = setup(() => HttpResponse.json(commandList(commands)))
     await user.type(input, '/')
     await waitFor(() => expect(labels()).toEqual(['/session', '/new', '/reload', '/copy', '/resume']))
     const blocked = screen.getByRole('group', { name: 'Not available now' })
-    expect(blocked).toHaveTextContent('/compact[instructions]Loop NowNo session yet. Send a message first')
-    expect(blocked).toHaveTextContent("/export[html|jsonl]Loop NowThe session can't be found. Run /new or /resume first")
-    for (const item of blocked.querySelectorAll('li')) expect(item).toHaveClass('text-ink-500')
+    expect(blocked).toHaveTextContent(/^\/compact no session yet; \/export session not found$/)
+    expect(within(blocked).getByText('/export')).toHaveAttribute('title', "The session can't be found. Run /new or /resume first")
     // Clicking an unavailable command does not fill it into the input.
     await user.click(within(blocked).getByText('/compact'))
     expect(input).toHaveValue('/')
@@ -270,8 +316,10 @@ describe('the "/" command menu of the input box', () => {
     await user.clear(input)
     await user.type(input, '/comp')
     await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull())
-    expect(screen.getByRole('group', { name: 'Not available now' })).toHaveTextContent('/compact')
-    expect(input).not.toHaveAttribute('aria-activedescendant')    // No command can be chosen: the footer no longer says “↑↓ to choose · Enter or Tab to fill in” and instead tells the person that Enter sends the text as typed; screen readers read it too.
+    expect(screen.getByRole('group', { name: 'Not available now' })).toHaveTextContent(/^\/compact no session yet$/)
+    expect(input).not.toHaveAttribute('aria-activedescendant')
+    // No command can be chosen: the footer no longer says “↑↓ to choose · Enter or Tab to fill in” and instead tells the person that
+    // Enter sends the text as typed; screen readers read it too.
     expect(screen.queryByText('↑↓ to choose · Enter or Tab to fill in · Esc to close')).toBeNull()
     expect(screen.getByRole('status')).toHaveTextContent('None of the matching commands can be used now; Enter sends the text as typed')
   })

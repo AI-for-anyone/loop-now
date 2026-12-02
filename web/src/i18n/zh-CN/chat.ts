@@ -126,12 +126,15 @@ export const chat = {
     origins: { loop_now: 'Loop Now', builtin: '内置', project: '项目', user: '个人', plugin: '插件', mcp: 'MCP' } satisfies Record<NonNullable<S['AgentCommand']['origin']>, string>,
     // The CLI's name when the runtime is not known.
     cli: 'CLI',
-    // Grayed-out commands below the menu: unavailable right now, each with its reason.
+    // Commands that match but can't be used right now, named in one line of the menu's footer (title is that line's accessible name):
+    // grouped by reason, each group followed by a few words (brief), the full reason in a tooltip.
     unavailable: {
       title: '现在不能用',
       onlyBlocked: '匹配的命令现在都不能用，回车会照原文发出',
       runtimeUnsupported: (runtime: string) => `这个 Agent 用 ${runtime} 运行，不支持这条命令`,
       reasons: { runtime_unsupported: '这个 Agent 的运行时不支持这条命令', session_none: '还没有会话，先发一条消息', session_missing: '会话找不到了，先 /new 或 /resume' },
+      brief: { runtime_unsupported: '这个 CLI 用不了', session_none: '还没有会话', session_missing: '会话找不到了', unknown: '现在用不了' },
+      separator: '；',
     },
     keys: '↑↓ 选择 · Enter 或 Tab 补全 · Esc 关闭',
     platform: '平台命令',
