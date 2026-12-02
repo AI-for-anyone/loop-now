@@ -26,6 +26,13 @@ mkdirSync(path.join(home, '.aws'), { recursive: true })
 writeFileSync(path.join(home, '.aws', 'credentials'), 'test-only')
 symlinkSync(path.join(home, '.ssh'), path.join(cwd, 'notes'))
 symlinkSync(path.join(home, '.aws', 'credentials'), path.join(cwd, 'settings.txt'))
+// Links whose targets do not exist yet: writing through one creates its target.
+symlinkSync('draft.txt', path.join(cwd, 'draft-link'))
+symlinkSync('draft-link', path.join(cwd, 'chain-link'))
+symlinkSync(path.join(outsideDir, 'new.txt'), path.join(cwd, 'out-link'))
+symlinkSync(path.join(home, '.ssh', 'new_key'), path.join(cwd, 'key-link'))
+symlinkSync('loop-b', path.join(cwd, 'loop-a'))
+symlinkSync('loop-a', path.join(cwd, 'loop-b'))
 const scratch = [root]
 after(() => scratch.forEach((d) => rmSync(d, { recursive: true, force: true })))
 
@@ -36,6 +43,23 @@ test('tool paths resolve as Pi resolves them', () => {
   assert.equal(gate.toolPath('~', cwd, home), home)
   assert.equal(gate.toolPath(pathToFileURL(path.join(root, 'f.txt')).href, cwd, home), path.join(root, 'f.txt'))
   assert.equal(gate.toolPath('../x', cwd, home), path.join(root, 'x'))
+})
+
+test('a link whose target does not exist yet is followed to where a write through it lands', () => {
+  assert.equal(gate.realPath(path.join(cwd, 'draft-link')), path.join(cwd, 'draft.txt'))
+  assert.equal(gate.realPath(path.join(cwd, 'chain-link')), path.join(cwd, 'draft.txt'))
+  assert.equal(gate.realPath(path.join(cwd, 'out-link')), path.join(outsideDir, 'new.txt'))
+  assert.equal(gate.realPath(path.join(cwd, 'loop-a')), null, 'a loop cannot be resolved')
+  assert.equal(gate.inside(path.join(cwd, 'draft-link'), cwd), true)
+  assert.equal(gate.inside(path.join(cwd, 'out-link'), cwd), false)
+  assert.equal(gate.inside(path.join(cwd, 'loop-a'), cwd), false)
+  // The same after the target is created.
+  const later = path.join(root, 'later')
+  mkdirSync(later)
+  symlinkSync('made.txt', path.join(later, 'made-link'))
+  assert.equal(gate.realPath(path.join(later, 'made-link')), path.join(later, 'made.txt'))
+  writeFileSync(path.join(later, 'made.txt'), 'x')
+  assert.equal(gate.realPath(path.join(later, 'made-link')), path.join(later, 'made.txt'))
 })
 
 test('inside follows symlinks and accepts files that do not exist yet', () => {
@@ -148,6 +172,9 @@ test('the danger list', () => {
     'git stash drop': 'history',
     'git -C . rebase main': 'history',
     'cat settings.txt': 'credential',
+    'echo x > out-link': 'writes outside',
+    'cp a.txt key-link': 'credential',
+    'touch loop-a': 'cannot be checked',
     'ls notes': 'credential',
     'grep -r key notes/': 'credential',
     'git config --global user.email x': 'settings',
@@ -179,6 +206,7 @@ test('the danger list', () => {
     'npm test', 'cat .env.example', "jq '.data.key' a.json", 'cp a.txt src/', 'find . -name "*.o" -delete', 'git commit -m "su do"',
     'git reset', 'git reset -- src/a.ts', 'git reset HEAD -- src/a.ts', 'git rebase --abort', 'git branch', 'git branch -a', 'git tag v2',
     'git stash', 'git stash pop', 'git checkout -b feature', 'git switch -c feature', 'git commit --fixup HEAD',
+    'echo x > draft-link', 'cp a.txt chain-link',
     'make 2>&1 | tee build.log', 'mkdir -p src/x', 'echo $(date)']) {
     assert.equal(gate.shellDanger(c, cwd, home), '', c)
   }
@@ -198,6 +226,13 @@ test('what each mode does with each kind of call', () => {
     ['supervised', 'read', { path: 'settings.txt' }, false, 'ask', 'credential'],
     ['auto', 'ls', { path: 'notes' }, false, 'ask', 'credential'],
     ['accept_edits', 'write', { path: 'notes/config' }, false, 'ask', 'credential'],
+    ['accept_edits', 'write', { path: 'draft-link' }, false, 'allow', 'in_folder'],
+    ['accept_edits', 'write', { path: 'chain-link' }, false, 'allow', 'in_folder'],
+    ['accept_edits', 'write', { path: 'src/new/file.ts' }, false, 'allow', 'in_folder'],
+    ['accept_edits', 'write', { path: 'out-link' }, false, 'ask', 'outside_folder'],
+    ['auto', 'write', { path: 'key-link' }, false, 'ask', 'credential'],
+    ['auto', 'edit', { path: 'loop-a' }, false, 'ask', 'unresolved_path'],
+    ['supervised', 'read', { path: 'loop-a' }, false, 'ask', 'unresolved_path'],
     ['supervised', 'edit', inFile, false, 'ask', 'mode'],
     ['supervised', 'write', outFile, false, 'ask', 'outside_folder'],
     ['supervised', 'bash', { command: 'ls' }, false, 'ask', 'mode'],
@@ -305,6 +340,9 @@ test('the review is not asked when it could not see the whole request and action
     [session('run the tests'), { command: 'npm run build -- ' + 'y'.repeat(gate.MAX_INPUT_CHARS) }],
     [{ getBranch: () => [] }, { command: 'npm test' }],
     [session('   '), { command: 'npm test' }],
+    // A request with an image: the review would see only its words.
+    [{ getBranch: () => [{ type: 'message', message: { role: 'user', content: [{ type: 'text', text: 'Print the colour shown in the attached sample.' },
+      { type: 'image', data: 'iVBORw0KGgo=', mimeType: 'image/png' }] } }] }, { command: 'npm test' }],
   ]
   for (const [sessionManager, input] of cases) {
     const f = fakeModel({ text: 'YES' })

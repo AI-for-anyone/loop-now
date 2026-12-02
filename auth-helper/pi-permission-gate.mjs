@@ -4,7 +4,7 @@
 // is an RPC extension dialog (ctx.ui.input) titled with the marker, which the server turns into a permission request
 // and answers with {approved, reason}. Anything unexpected blocks the call: a throwing tool_call handler blocks it too.
 // Only node: imports; the server checks this file by its content before loading it.
-import { existsSync, realpathSync } from 'node:fs'
+import { existsSync, lstatSync, readlinkSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -48,20 +48,40 @@ export function toolPath(p, cwd, home = homedir()) {
   return path.isAbsolute(s) ? path.resolve(s) : path.resolve(cwd, s)
 }
 
-// realPath follows symlinks as far as the path exists, so a link inside the folder that points outside counts as
-// outside and /tmp is /private/tmp on macOS; the part that does not exist yet is kept as it is.
-export function realPath(abs) {
+// realPath is where the path really leads: symlinks are followed as far as the path exists, so a link inside the folder
+// that points outside counts as outside and /tmp is /private/tmp on macOS; the part that does not exist yet is kept as
+// it is. A link whose target does not exist yet is followed by hand, as a write through it creates that target. null
+// means it cannot be told (a loop of links, a link that cannot be read, a part that exists but cannot be resolved).
+export function realPath(abs, depth = 0) {
+  if (depth > 40) return null
   let rest = ''
   let cur = abs
   for (;;) {
     try {
       return path.join(realpathSync.native(cur), rest)
-    } catch {
-      const parent = path.dirname(cur)
-      if (parent === cur) return abs
-      rest = rest ? path.join(path.basename(cur), rest) : path.basename(cur)
-      cur = parent
+    } catch {}
+    let st = null
+    try {
+      st = lstatSync(cur)
+    } catch (err) {
+      // Not there (or a name no file can have) is fine; a part that cannot be looked at cannot be told.
+      if (['EACCES', 'EPERM', 'ELOOP', 'EIO'].includes(err?.code)) return null
     }
+    if (st?.isSymbolicLink()) {
+      let target
+      try {
+        target = readlinkSync(cur)
+      } catch {
+        return null
+      }
+      const next = realPath(path.resolve(path.dirname(cur), target), depth + 1)
+      return next === null ? null : path.join(next, rest)
+    }
+    if (st) return null
+    const parent = path.dirname(cur)
+    if (parent === cur) return abs
+    rest = rest ? path.join(path.basename(cur), rest) : path.basename(cur)
+    cur = parent
   }
 }
 
@@ -73,6 +93,7 @@ function same(a, b) {
 export function inside(abs, cwd) {
   const dir = realPath(path.resolve(cwd))
   const target = realPath(abs)
+  if (dir === null || target === null) return false
   if (same(target, dir)) return true
   const rel = path.relative(dir, target)
   return rel !== '' && rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel)
@@ -118,7 +139,7 @@ function credentialName(p) {
 function credentialWord(w, cwd, home) {
   if (credentialName(w)) return true
   const abs = toolPath(w, cwd, home)
-  const real = realPath(abs)
+  const real = realPath(abs) ?? ''
   if (credentialName(abs) || credentialName(real)) return true
   return (KEY_FILE.test(w) || KEY_FILE.test(real)) && (/[\\/]/.test(w) || existsSync(abs))
 }
@@ -473,6 +494,7 @@ export function shellDanger(command, cwd, home = homedir(), depth = 0) {
   for (const c of cmds) {
     const all = [...c.words, ...c.redirects.map((r) => r.target)]
     if (all.some((w) => credentialWord(w, cwd, home))) return CREDENTIAL_REASON
+    if (all.some((w) => realPath(toolPath(w, cwd, home)) === null)) return 'goes through a link whose target cannot be checked'
     const outside = (w) => {
       if (w.includes('$') || /^~[^/\\]/.test(w)) return true
       if (cdSeen && !path.isAbsolute(w) && !w.startsWith('~')) return true
@@ -534,8 +556,11 @@ function inputPaths(input) {
 // readOnlyHint is the tool's own annotation (MCP and extension tools); the read-only built-ins and codemode need none.
 export function decide(mode, toolName, input, cwd, readOnlyHint = false, home = homedir()) {
   const paths = inputPaths(input).map((p) => toolPath(p, cwd, home))
-  // The path as given and the file it ends up at after links: a link inside the folder to a key is a key.
-  if (paths.some((p) => credentialPath(p) || credentialPath(realPath(p)))) return { action: 'ask', why: 'credential' }
+  const reals = paths.map((p) => realPath(p))
+  // The path as given and the file it ends up at after links: a link inside the folder to a key is a key; where it ends
+  // up cannot be told, the person is asked.
+  if (paths.some((p, i) => credentialPath(p) || (reals[i] !== null && credentialPath(reals[i])))) return { action: 'ask', why: 'credential' }
+  if (reals.includes(null)) return { action: 'ask', why: 'unresolved_path' }
   if (READ_ONLY_TOOLS.has(toolName) || ORCHESTRATORS.has(toolName) || readOnlyHint === true) return { action: 'allow', why: 'read_only' }
   if (FILE_TOOLS.has(toolName)) {
     const within = paths.length > 0 && paths.every((p) => inside(p, cwd))
@@ -570,21 +595,27 @@ function messageText(content) {
   return content.filter((c) => c && c.type === 'text').map((c) => c.text).join('\n')
 }
 
-// lastRequest is the person's latest message in the session (what the action should serve).
+// lastRequest is the person's latest message in the session (what the action should serve), as text; null when it
+// has anything the review would not see (an image), or cannot be read.
 export function lastRequest(sessionManager) {
   try {
     const entries = sessionManager?.getBranch?.() ?? []
     for (let i = entries.length - 1; i >= 0; i--) {
       const m = entries[i]?.message
-      if (entries[i]?.type === 'message' && m?.role === 'user') return messageText(m.content)
+      if (entries[i]?.type !== 'message' || m?.role !== 'user') continue
+      if (typeof m.content === 'string') return m.content
+      if (!Array.isArray(m.content) || m.content.some((c) => c?.type !== 'text' || typeof c.text !== 'string')) return null
+      return messageText(m.content)
     }
-  } catch {}
+  } catch {
+    return null
+  }
   return ''
 }
 
 // reviewText is what the review is shown: the person's latest request and the whole call. It is null when the review
-// could not see all of it (no request, a request or input over the limits, an input that cannot be written out), and
-// the person is asked instead: a review must never approve what it did not see.
+// could not see all of it (no request, a request with an image, a request or input over the limits, an input that cannot
+// be written out), and the person is asked instead: a review must never approve what it did not see.
 export function reviewText(toolName, input, cwd, request) {
   let shown
   try {

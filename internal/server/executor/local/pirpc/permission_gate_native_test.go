@@ -1,9 +1,13 @@
 package pirpc
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +20,7 @@ import (
 	"time"
 
 	authhelper "loop-now/auth-helper"
+	"loop-now/internal/server/messageimage"
 )
 
 // scriptedModel is an OpenAI-compatible chat completions endpoint on loopback: each request of the conversation gets
@@ -107,7 +112,7 @@ func TestInstalledPiPermissionGate(t *testing.T) {
 		t.Fatal(err)
 	}
 	models := map[string]any{"providers": map[string]any{"fakeprov": map[string]any{"baseUrl": srv.URL + "/v1", "api": "openai-completions",
-		"apiKey": "test-only-key", "models": []any{map[string]any{"id": "fake-1", "name": "Fake 1", "contextWindow": 32000, "maxTokens": 4096}}}}}
+		"apiKey": "test-only-key", "models": []any{map[string]any{"id": "fake-1", "name": "Fake 1", "input": []string{"text", "image"}, "contextWindow": 32000, "maxTokens": 4096}}}}}
 	raw, _ := json.Marshal(models)
 	if err := os.WriteFile(filepath.Join(agentDir, "models.json"), raw, 0600); err != nil {
 		t.Fatal(err)
@@ -195,19 +200,32 @@ func TestInstalledPiPermissionGate(t *testing.T) {
 
 	t.Run("accept edits", func(t *testing.T) {
 		out := filepath.Join(outside, "outside.txt")
+		// Links whose targets do not exist yet: a write through one creates its target.
+		if err := os.Symlink("through-link.txt", filepath.Join(work, "draft-link")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(outside, "linked-out.txt"), filepath.Join(work, "out-link")); err != nil {
+			t.Fatal(err)
+		}
 		model.set("NO", []map[string]any{
 			{"name": "write", "arguments": map[string]any{"path": "inside.txt", "content": "in"}},
 			{"name": "write", "arguments": map[string]any{"path": out, "content": "out"}},
+			{"name": "write", "arguments": map[string]any{"path": "draft-link", "content": "in"}},
+			{"name": "write", "arguments": map[string]any{"path": "out-link", "content": "out"}},
 		})
 		c, asks, _ := start(t, "accept_edits", func(PermissionRequest) PermissionAnswer { return PermissionAnswer{Reason: "Not outside."} }, false)
 		if res, err := c.Prompt(ctx, "write", nil); err != nil || res.Outcome != OutcomeCompleted {
 			t.Fatalf("%+v %v %s", res, err, c.Stderr())
 		}
-		if len(asks) != 1 || !exists(filepath.Join(work, "inside.txt")) || exists(out) {
-			t.Fatalf("asked %d inside %v outside %v", len(asks), exists(filepath.Join(work, "inside.txt")), exists(out))
+		linkedOut := filepath.Join(outside, "linked-out.txt")
+		if len(asks) != 2 || !exists(filepath.Join(work, "inside.txt")) || exists(out) || !exists(filepath.Join(work, "through-link.txt")) || exists(linkedOut) {
+			t.Fatalf("asked %d inside %v outside %v through-link %v linked-out %v", len(asks), exists(filepath.Join(work, "inside.txt")), exists(out),
+				exists(filepath.Join(work, "through-link.txt")), exists(linkedOut))
 		}
-		if a := <-asks; a.req.ToolName != "write" || a.req.Why != "outside_folder" || a.req.Cwd != work {
-			t.Fatalf("request: %+v", a.req)
+		for range 2 {
+			if a := <-asks; a.req.ToolName != "write" || a.req.Why != "outside_folder" || a.req.Cwd != work {
+				t.Fatalf("request: %+v", a.req)
+			}
 		}
 	})
 
@@ -249,6 +267,35 @@ func TestInstalledPiPermissionGate(t *testing.T) {
 		model.mu.Unlock()
 		if n != 1 {
 			t.Fatalf("the danger list never goes to the review: %d reviews", n)
+		}
+		// A request with an image: the review would see only its words, so it is not asked; the person is.
+		var pic bytes.Buffer
+		white := image.NewRGBA(image.Rect(0, 0, 8, 8))
+		for x := range 8 {
+			for y := range 8 {
+				white.Set(x, y, color.White)
+			}
+		}
+		if err := png.Encode(&pic, white); err != nil {
+			t.Fatal(err)
+		}
+		model.set("YES", []map[string]any{bashCall("touch pictured.txt")})
+		if res, err := c.Prompt(ctx, "Print the colour shown in the attached sample.", nil, messageimage.Encode("image/png", pic.Bytes())); err != nil || res.Outcome != OutcomeCompleted {
+			t.Fatalf("image: %+v %v %s", res, err, c.Stderr())
+		}
+		model.mu.Lock()
+		n, sawImage := model.reviews, strings.Contains(model.requests[0], "image")
+		model.mu.Unlock()
+		if !sawImage {
+			t.Fatal("the conversation did not get the image")
+		}
+		select {
+		case a := <-asks:
+			if a.req.Why != "review_incomplete" || n != 0 {
+				t.Fatalf("image: %+v, %d reviews", a.req, n)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("image: the person was not asked")
 		}
 		// A yes with a condition, or a yes cut off at the length limit, is not a yes: the person is asked.
 		for _, rc := range []struct{ answer, finish, file string }{{"YES, if nothing else is running", "stop", "conditional.txt"}, {"YES", "length", "cut.txt"}} {

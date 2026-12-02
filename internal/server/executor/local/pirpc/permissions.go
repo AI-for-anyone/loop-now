@@ -21,7 +21,8 @@ type PermissionRequest struct {
 	Input            json.RawMessage `json:"input"`
 	Cwd              string          `json:"cwd"`
 	Mode             string          `json:"mode"`
-	// Why is why the gate asks: mode, outside_folder, credential, danger (Detail says what matched), or review_<verdict>
+	// Why is why the gate asks: mode, outside_folder, credential, unresolved_path (where a path leads cannot be told, as
+	// with a loop of links), danger (Detail says what matched), or review_<verdict>
 	// when the model review in auto did not say a plain yes (no, unsure, error, timeout, unavailable, or incomplete: the
 	// review could not be shown the whole request and call, so it was not asked).
 	Why    string `json:"why"`
