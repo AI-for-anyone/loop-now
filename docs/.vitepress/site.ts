@@ -3,8 +3,8 @@
 // - cloudflare (the default): the website at https://loop-now.app, served by the site Worker (site/), where the
 //   relay's "My computers" page is on the same origin at /computers;
 // - github-pages: the preview at https://ai-for-anyone.github.io/loop-now/ that .github/workflows/pages.yml publishes
-//   until the website moves to Cloudflare. Its links work before that move: "My computers" is the relay's page at
-//   https://loop-now.app/.
+//   while the repository variable SITE_ON_CLOUDFLARE is not set. Its "My computers" link is the absolute
+//   https://loop-now.app/computers.
 
 export type SiteTarget = 'cloudflare' | 'github-pages'
 
@@ -38,8 +38,8 @@ export function siteFor(target: SiteTarget) {
       installGuide: `${url}install.md`,
       market: 'https://github.com/AI-for-anyone/loop-now-market',
       // The relay's page that lists a signed-in person's computers: on the same origin on Cloudflare (the site Worker
-      // hands it to the relay); the relay's own address for the GitHub Pages preview.
-      computers: cloudflare ? '/computers' : 'https://loop-now.app/'
+      // hands it to the relay); its full address for the GitHub Pages preview.
+      computers: cloudflare ? '/computers' : 'https://loop-now.app/computers'
     }
   } as const
 }

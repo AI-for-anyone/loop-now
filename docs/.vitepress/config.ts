@@ -3,6 +3,7 @@ import { copyFileSync, readdirSync, readFileSync, statSync, writeFileSync } from
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, type HeadConfig, type Plugin } from 'vitepress'
+import { MermaidMarkdown } from 'vitepress-plugin-mermaid'
 import { writeHeadersFile } from '../../site/scripts/headers'
 import { siteFor, siteTarget } from './site'
 
@@ -139,6 +140,13 @@ export default defineConfig({
     ['meta', { property: 'og:site_name', content: 'Loop Now' }],
     ['meta', { name: 'twitter:card', content: 'summary_large_image' }]
   ],
+  // ```mermaid blocks become <Mermaid graph="…"> (theme/Mermaid.vue draws them). Only the plugin's markdown step: its
+  // Vite step (withMermaid) would put Mermaid into every page's scripts.
+  markdown: {
+    config: (md) => {
+      md.use(MermaidMarkdown)
+    }
+  },
   vite: {
     plugins: [homeFonts()],
     define: {
