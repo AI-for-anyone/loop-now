@@ -48,3 +48,42 @@ func TestGoalCodexDoesNotGoOn(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+// A message waits for a turn of Codex's own the client stopped to end; stopped while it waits, it is not sent at all,
+// and the next one goes through.
+func TestStopWhileCodexOwnTurnEnds(t *testing.T) {
+	h := newHarness(t)
+	c := h.start()
+	thread, _ := c.StartThread(ctx(t), codexapp.ThreadOptions{Cwd: h.home})
+	if r := turn(t, c, thread, "fake:ownturn", nil); r.Text != "ownturn next" {
+		t.Fatalf("reply: %+v", r)
+	}
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if g, _ := c.GetGoal(ctx(t), thread); g != nil && g.Status == "paused" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("Codex's own turn was not stopped")
+		}
+	}
+	results := make(chan runturn.Result, 1)
+	go func() { results <- turn(t, c, thread, "fake:history", nil) }()
+	for !c.InTurn() {
+		time.Sleep(time.Millisecond)
+	}
+	if err := c.Interrupt(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case r := <-results:
+		if r.Outcome != runturn.OutcomeAborted || r.Text != "" {
+			t.Fatalf("stopped while waiting: %+v", r)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the waiting message did not stop")
+	}
+	// The thread has the first message and Codex's own turn, not the stopped one.
+	if r := turn(t, c, thread, "fake:history", nil); r.Outcome != runturn.OutcomeCompleted || r.Text != "history=2" {
+		t.Fatalf("next message: %+v", r)
+	}
+}

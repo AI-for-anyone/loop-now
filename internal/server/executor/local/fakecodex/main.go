@@ -32,9 +32,13 @@
 //	                    start a command item (processId pty-<n>) and complete the turn while it runs; the item completes
 //	                    after <dur> (exit code 0, its output in aggregatedOutput), with no turn of its own
 //	fake:ownturn        reply ownturn next; once the turn has completed, give the thread an active goal "own" and start
-//	                    a turn of its own for it that streams a dot every 50ms until interrupted
+//	                    a turn of its own for it that streams a dot every 50ms until interrupted, and for 300ms more
+//	                    after that before it completes
 //	fake:ownturns       reply interrupted=<number of such turns of its own that were interrupted>
 //	anything else       reply echo: <text>
+//
+// As Codex 0.172 does, a turn/start while a turn runs adds nothing of its own: it answers with the running turn (Codex
+// steers the message into it), and the message gets no reply of its own.
 //
 // review/start reviews as Codex 0.172 does: it answers with the review's turn, then runs an inner turn of another id
 // (rootTurnId the review's) that turn/interrupt must name; it runs one command item, starts the reviewer's own message
@@ -419,9 +423,17 @@ func (s *server) request(id json.RawMessage, method string, raw json.RawMessage)
 	case "turn/start":
 		s.mu.Lock()
 		t := s.threads[str("threadId")]
+		active := ""
+		if t != nil {
+			active = t.Active
+		}
 		s.mu.Unlock()
 		if t == nil {
 			s.fail(id, -32600, "thread not loaded: "+str("threadId"))
+			return
+		}
+		if active != "" {
+			s.result(id, map[string]any{"turn": map[string]any{"id": active, "items": []any{}, "status": "inProgress"}})
 			return
 		}
 		turnID := newID()
@@ -860,10 +872,15 @@ func (s *server) settings(t *thread) string {
 	return "model=" + model + " effort=" + t.SettingsEffort
 }
 
-// slow streams a dot every 50ms until stop is closed (true) or 30 seconds pass (false).
-func (s *server) slow(tid, turnID string, stop chan struct{}) bool {
+// slow streams a dot every 50ms until stop is closed (true) or the time is up (false): 30 seconds, or the duration
+// given.
+func (s *server) slow(tid, turnID string, stop chan struct{}, d ...time.Duration) bool {
 	item := newID()
-	deadline := time.After(30 * time.Second)
+	limit := 30 * time.Second
+	if len(d) > 0 {
+		limit = d[0]
+	}
+	deadline := time.After(limit)
 	tick := time.NewTicker(50 * time.Millisecond)
 	defer tick.Stop()
 	for {
@@ -1014,6 +1031,7 @@ func (s *server) goalTurn(t *thread, own bool) {
 	if own || strings.Contains(objective, "fake:slow") {
 		if s.slow(tid, turnID, stop) {
 			if own {
+				s.slow(tid, turnID, nil, 300*time.Millisecond)
 				s.mu.Lock()
 				t.OwnInterrupted++
 				s.mu.Unlock()

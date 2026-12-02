@@ -59,8 +59,9 @@ type turn struct {
 	// id is the turn of Codex in progress, the one turn/interrupt must name: the latest turn/started's (a review runs an
 	// inner turn of another id), else the request's answer's; empty for a goal between Codex's turns.
 	id string
-	// ran reports that Codex started a turn of this one (so the thread is saved).
+	// ran reports that Codex started a turn of this one (so the thread is saved); sent that its request went out.
 	ran             bool
+	sent            bool
 	interruptWanted bool
 	// interruptedID is the turn an interrupt was sent for.
 	interruptedID string
@@ -164,6 +165,18 @@ func (c *Client) runTurn(ctx context.Context, t *turn, method string, params map
 		c.lastStarted = started
 		c.mu.Unlock()
 	}()
+	// Codex would take the message into a turn of its own still ending.
+	if err := c.waitOwnTurns(ctx, t); err != nil {
+		return runturn.Result{}, err
+	}
+	t.mu.Lock()
+	if t.finished {
+		// Stopped before the request went out.
+		defer t.mu.Unlock()
+		return t.result, nil
+	}
+	t.sent = true
+	t.mu.Unlock()
 	ch, err := c.request(method, params)
 	if err != nil {
 		return runturn.Result{}, err
@@ -219,13 +232,27 @@ func (c *Client) Interrupt() error {
 	}
 	t.mu.Lock()
 	t.interruptWanted = true
-	goal := t.goal
+	goal, sent := t.goal, t.sent
+	if !sent {
+		// Its request has not gone out yet, and now will not.
+		t.finishLocked(runturn.Result{Outcome: runturn.OutcomeAborted})
+	}
 	t.mu.Unlock()
+	if !sent {
+		return nil
+	}
 	t.sendInterrupt()
 	if goal {
 		t.pauseGoal()
 	}
 	return nil
+}
+
+// requested reports that the turn's request went out.
+func (t *turn) requested() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.sent
 }
 
 // LastTurnStarted reports whether the latest turn started: Codex gave it an id, so the thread is saved.
@@ -528,6 +555,11 @@ func (t *turn) over() bool {
 func (t *turn) finish(r runturn.Result) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.finishLocked(r)
+}
+
+// finishLocked is finish with t.mu held.
+func (t *turn) finishLocked(r runturn.Result) {
 	if t.finished {
 		return
 	}

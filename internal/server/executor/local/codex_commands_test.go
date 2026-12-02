@@ -282,7 +282,9 @@ func TestCodexGoalStop(t *testing.T) {
 	}
 }
 
-// A turn Codex starts by itself while no reply runs (a goal it went on with) is stopped, and its goal paused.
+// A turn Codex starts by itself while no reply runs (a goal it went on with) is stopped, and its goal paused. The next
+// message waits for that turn to end (Codex would take it into that turn), and gets a reply of its own, with nothing of
+// that turn in it.
 func TestCodexTurnOfItsOwnStopped(t *testing.T) {
 	h := newCodexHarness(t, nil)
 	id := h.codexAgent(nil)

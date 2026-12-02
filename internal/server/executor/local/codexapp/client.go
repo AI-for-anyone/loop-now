@@ -182,6 +182,10 @@ type Client struct {
 	background map[string]*bgCommand
 	// lastStarted reports whether the latest turn started (the server gave it an id).
 	lastStarted bool
+	// own are the turns Codex started by itself that the client stopped and that have not ended yet; ownIdle is closed
+	// when the last of them ends (nil while there is none).
+	own     map[string]bool
+	ownIdle chan struct{}
 	// approve answers approval requests; asking cancels each one still waiting for its answer, by request id.
 	approve ApprovalFunc
 	asking  map[string]context.CancelCauseFunc
@@ -448,6 +452,9 @@ func (c *Client) notification(method string, params json.RawMessage) {
 		}
 		return
 	}
+	if c.ownTurnEvent(method, params) {
+		return
+	}
 	c.trackFileChange(method, params)
 	if method == "item/completed" && c.commandEnded(params) {
 		return
@@ -455,13 +462,72 @@ func (c *Client) notification(method string, params json.RawMessage) {
 	c.mu.Lock()
 	t, obs := c.turn, c.observer
 	c.mu.Unlock()
-	if t != nil && !t.over() {
+	// A turn that has ended may still be registered for a moment (Codex can start its next one right away), and one
+	// whose request has not been sent yet waits for Codex's own turns to end: a turn starting then is Codex's own.
+	if t != nil && !t.over() && (method != "turn/started" || t.requested()) {
 		t.notification(c, method, params)
 		return
 	}
-	// A turn that has ended may still be registered for a moment: Codex can start its next one right away.
 	if method == "turn/started" {
 		c.stopOwnTurn(params, obs)
+	}
+}
+
+// ownTurnEvent reports whether a notification is about a turn of Codex's own the client stopped: what it does goes to
+// no turn of the client's, and its end is noted.
+func (c *Client) ownTurnEvent(method string, params json.RawMessage) bool {
+	var p struct {
+		TurnID string `json:"turnId"`
+		Turn   struct {
+			ID string `json:"id"`
+		} `json:"turn"`
+	}
+	if json.Unmarshal(params, &p) != nil {
+		return false
+	}
+	id := p.TurnID
+	if id == "" {
+		id = p.Turn.ID
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if id == "" || !c.own[id] {
+		return false
+	}
+	if method == "turn/completed" {
+		delete(c.own, id)
+		if len(c.own) == 0 && c.ownIdle != nil {
+			close(c.ownIdle)
+			c.ownIdle = nil
+		}
+	}
+	return true
+}
+
+// ownTurnWait is the longest a message waits for Codex's own turns the client stopped to end: Codex would take a
+// message sent while one runs into that turn.
+const ownTurnWait = 10 * time.Second
+
+// waitOwnTurns waits until no turn of Codex's own the client stopped is running, at most ownTurnWait, or until t ends.
+func (c *Client) waitOwnTurns(ctx context.Context, t *turn) error {
+	limit := time.NewTimer(ownTurnWait)
+	defer limit.Stop()
+	for {
+		c.mu.Lock()
+		idle := c.ownIdle
+		c.mu.Unlock()
+		if idle == nil {
+			return nil
+		}
+		select {
+		case <-idle:
+		case <-t.done:
+			return nil
+		case <-limit.C:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
 }
 
@@ -477,6 +543,15 @@ func (c *Client) stopOwnTurn(params json.RawMessage, obs Observer) {
 	if json.Unmarshal(params, &p) != nil || p.ThreadID == "" || p.Turn.ID == "" {
 		return
 	}
+	c.mu.Lock()
+	if c.own == nil {
+		c.own = map[string]bool{}
+	}
+	c.own[p.Turn.ID] = true
+	if c.ownIdle == nil {
+		c.ownIdle = make(chan struct{})
+	}
+	c.mu.Unlock()
 	_, _ = c.request("thread/goal/set", map[string]any{"threadId": p.ThreadID, "status": "paused", "origin": "user"})
 	_, _ = c.request("turn/interrupt", map[string]any{"threadId": p.ThreadID, "turnId": p.Turn.ID})
 	if o, ok := obs.(OwnTurnObserver); ok {
@@ -492,6 +567,10 @@ func (c *Client) shutdown(err error) {
 	pending := c.pending
 	c.pending = map[int64]chan reply{}
 	t := c.turn
+	if c.ownIdle != nil {
+		close(c.ownIdle)
+		c.own, c.ownIdle = nil, nil
+	}
 	c.mu.Unlock()
 	for _, ch := range pending {
 		ch <- reply{err: ErrExited}
