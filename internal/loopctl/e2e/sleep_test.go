@@ -26,31 +26,50 @@ import (
 // CLI on its own, so this is not proof of real model behavior.
 func sleepCLIState(t *testing.T, l *loopctl) sleepmodel.State {
 	t.Helper()
+	state, data := sleepCLIStatus(t, l)
+	checkSleepStateContract(t, data)
+	return state
+}
+
+// sleepCLIStatus runs `loopctl sleep status` and returns the state with the answer as sent.
+func sleepCLIStatus(t *testing.T, l *loopctl) (sleepmodel.State, json.RawMessage) {
+	t.Helper()
 	r := l.run("sleep", "status")
 	r.ok(t)
+	var state sleepmodel.State
+	if err := json.Unmarshal(r.Data, &state); err != nil {
+		t.Fatal(err)
+	}
+	return state, r.Data
+}
+
+// checkSleepStateContract checks a `loopctl sleep status` answer against the SleepState schema of the Agent API.
+func checkSleepStateContract(t *testing.T, data json.RawMessage) {
+	t.Helper()
 	var body any
-	if err := json.Unmarshal(r.Data, &body); err != nil {
+	if err := json.Unmarshal(data, &body); err != nil {
 		t.Fatal(err)
 	}
 	if err := clitest.Load(t, "agent-openapi.yaml").Components.Schemas["SleepState"].Value.VisitJSON(body, openapi3.EnableJSONSchema2020()); err != nil {
 		t.Fatal(err)
 	}
-	var state sleepmodel.State
-	if err := json.Unmarshal(r.Data, &state); err != nil {
-		t.Fatal(err)
-	}
-	return state
 }
 
+// waitSleepCLI asks `loopctl sleep status` until fn accepts the state. Only the accepted answer is checked against the
+// contract: loading the contract takes seconds on a busy machine and must not use up the time the state has to change.
+// On timeout it reports the last state seen.
 func waitSleepCLI(t *testing.T, l *loopctl, fn func(sleepmodel.State) bool) sleepmodel.State {
 	t.Helper()
+	var last json.RawMessage
 	for until := time.Now().Add(8 * time.Second); time.Now().Before(until); time.Sleep(20 * time.Millisecond) {
-		state := sleepCLIState(t, l)
+		state, data := sleepCLIStatus(t, l)
 		if fn(state) {
+			checkSleepStateContract(t, data)
 			return state
 		}
+		last = data
 	}
-	t.Fatal("sleep state timeout")
+	t.Fatalf("sleep state timeout; last seen: %s", last)
 	return sleepmodel.State{}
 }
 
