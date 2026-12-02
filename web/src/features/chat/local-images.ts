@@ -39,6 +39,19 @@ export function isReplyImagePath(path: string): boolean {
   return mimeTypeForImagePath(path) !== null
 }
 
+export type ReplyMediaKind = 'video' | 'audio'
+
+const VIDEO_EXTS = new Set(['mp4', 'webm', 'm4v', 'mov', 'ogv'])
+const AUDIO_EXTS = new Set(['mp3', 'wav', 'ogg', 'oga', 'm4a', 'aac', 'flac', 'opus'])
+
+// Video and audio files a reply shows in the browser's own player (streamed from the raw file view by byte ranges).
+export function replyMediaKind(path: string): ReplyMediaKind | null {
+  const ext = extensionOf(nameOf(path))
+  if (VIDEO_EXTS.has(ext)) return 'video'
+  if (AUDIO_EXTS.has(ext)) return 'audio'
+  return null
+}
+
 // Resolve a folder-relative path's . and .. segments; returns 'root' for '.' / './', a POSIX relative path when inside, or null
 // when empty, containing NUL, absolute, or escaping above the root.
 export function normalizeRelativeOrRoot(raw: string): string | 'root' | null {
@@ -165,32 +178,40 @@ export function resolveAbsoluteLocalImage(raw: string, roots: readonly string[])
 export type MarkdownImageSource =
   | { kind: 'external' }
   | { kind: 'local'; relativePath: string }
+  | { kind: 'local-media'; relativePath: string; media: ReplyMediaKind }
   | { kind: 'blocked' }
+
+function embeddable(rel: string | null): MarkdownImageSource | null {
+  if (!rel) return null
+  if (isReplyImagePath(rel)) return { kind: 'local', relativePath: rel }
+  const media = replyMediaKind(rel)
+  return media ? { kind: 'local-media', relativePath: rel, media } : null
+}
 
 // Decide how a Markdown image's src should be handled when rendering inside an Agent or task node reply:
 // - http(s): / data: and other non-file URI schemes stay on task #10's normal path (urlTransform blocks javascript: etc.).
-// - file://, absolute paths, and relative paths resolve only to image files inside the Agent's folder; outside paths or unsupported
-//   extensions become 'blocked' so the browser never makes a request for them and no thumbnail is shown.
+// - file://, absolute paths, and relative paths resolve only to image, video, or audio files inside the Agent's folder (video and
+//   audio become players); outside paths or other extensions become 'blocked' so the browser never makes a request for them.
 export function classifyMarkdownImageSource(rawSrc: string, roots: readonly string[]): MarkdownImageSource {
   const src = rawSrc.trim()
   if (!src) return { kind: 'external' }
   if (/^(?:https?:|data:)/i.test(src)) return { kind: 'external' }
   if (/^file:\/\//i.test(src)) {
-    const rel = resolveAbsoluteLocalImage(src, roots)
-    return rel ? { kind: 'local', relativePath: rel } : { kind: 'blocked' }
+    return embeddable(resolveAbsoluteInsideRoots(src, roots)) ?? { kind: 'blocked' }
   }
   const windowsAbs = /^[a-zA-Z]:[/\\]/.test(src)
   if (!windowsAbs && /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(src)) return { kind: 'external' }
 
   const decoded = decodePercent(src)
   if (src.startsWith('/') || windowsAbs) {
-    const rel = resolveAbsoluteLocalImage(decoded, roots) ?? resolveAbsoluteLocalImage(src, roots)
-    return rel ? { kind: 'local', relativePath: rel } : { kind: 'blocked' }
+    return (
+      embeddable(resolveAbsoluteInsideRoots(decoded, roots)) ??
+      embeddable(resolveAbsoluteInsideRoots(src, roots)) ??
+      { kind: 'blocked' }
+    )
   }
 
-  const rel = normalizeRelativePath(decoded) ?? normalizeRelativePath(src)
-  if (rel && isReplyImagePath(rel)) return { kind: 'local', relativePath: rel }
-  return { kind: 'blocked' }
+  return embeddable(normalizeRelativePath(decoded)) ?? embeddable(normalizeRelativePath(src)) ?? { kind: 'blocked' }
 }
 
 function escapeRegExp(value: string): string {
