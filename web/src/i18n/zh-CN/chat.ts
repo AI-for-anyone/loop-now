@@ -191,6 +191,11 @@ export const chat = {
     newMessageWoke: (agent: string) => `新消息提前叫醒了 ${agent}`,
     timeUp: (agent: string) => `到点了，${agent} 醒来继续`,
     viewMessage: '看消息',
+    // The same button once the message is unfolded under the stamp.
+    hideMessage: '收起',
+    // In the unfolded message: opens it in the Agent's Inbox tab.
+    openInInbox: '在收件箱里看',
+    messageGone: '这条消息已经不在了。',
     at: (time: string) => formatDayClock(time),
   },
   connection: {
