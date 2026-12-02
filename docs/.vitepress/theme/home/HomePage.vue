@@ -185,6 +185,7 @@ const otherLang = computed(() => (zh.value ? 'en' : 'zh-CN'))
                 :name="row.id === 'agents' ? 'runner' : row.id === 'tasks' ? 'task' : 'plugins'"
                 :locale="locale"
                 :alt="row.alt"
+                :height="row.id === 'plugins' ? 650 : 900"
                 sizes="(min-width: 1100px) 56vw, 92vw"
               />
             </div>

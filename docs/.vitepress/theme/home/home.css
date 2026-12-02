@@ -260,6 +260,7 @@ html:has(.lnh) {
   flex: 1;
 }
 .lnh-icon {
+  display: inline-block;
   width: 1em;
   height: 1em;
   flex: none;
