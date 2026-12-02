@@ -3,6 +3,7 @@
 // "Loop Now" tab group, and does the browser tools' work in them. Reading uses chrome.scripting and
 // chrome.tabs.captureVisibleTab; only clicking, typing and pressing keys attach the debugger (Chrome shows its
 // "started debugging" bar then), which lets go after IDLE_DETACH_MS without input.
+import { captureIfFront } from './capture.ts'
 import { keyEvents, parseKey } from './keys.ts'
 import { Owned, type OwnedTab, type OwnerLabel } from './owned.ts'
 
@@ -369,21 +370,45 @@ async function inPage(tabId: number, fn: PageFn, args: unknown[]): Promise<any> 
   }
 }
 
+// isFront reports whether a tab is the one its window shows.
+async function isFront(tabId: number, windowId: number): Promise<boolean> {
+  const [front] = await chrome.tabs.query({ active: true, windowId })
+  return front?.id === tabId
+}
+
+// screenshot brings the tab to the front of its window and captures what the window shows. captureVisibleTab takes
+// whatever tab is in front, so the picture is kept only when this tab was in front before and after the capture and no
+// other tab of the window came to the front in between.
 async function screenshot(t: OwnedTab): Promise<unknown> {
   const tab = await chrome.tabs.update(t.tabId, { active: true })
-  await sleep(250)
-  const vp = (await inPage(t.tabId, 'viewport', [])) as { width: number; height: number; dpr: number }
-  const shot = await chrome.tabs.captureVisibleTab(tab!.windowId, { format: 'jpeg', quality: 85 })
-  const scale = Math.min(1, MAX_SCREENSHOT_WIDTH / vp.width)
-  const width = Math.round(vp.width * scale)
-  const height = Math.round(vp.height * scale)
-  const bitmap = await createImageBitmap(await (await fetch(shot)).blob(), { resizeWidth: width, resizeHeight: height, resizeQuality: 'high' })
-  const canvas = new OffscreenCanvas(width, height)
-  canvas.getContext('2d')!.drawImage(bitmap, 0, 0)
-  const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.8 })
-  const data = base64(new Uint8Array(await blob.arrayBuffer()))
-  const note = scale < 1 ? ` The image is ${Math.round(scale * 100)}% of the page's size: divide its x and y by ${scale.toFixed(3)} for click.` : ' Its x and y are what click takes.'
-  return { text: `Screenshot of tab ${t.tabId} (${t.title}), ${width}x${height}.${note}`, image: { data, mimeType: 'image/jpeg' } }
+  if (!tab) throw new Error(`Tab ${t.tabId} is gone.`)
+  const windowId = tab.windowId
+  let switched = false
+  const onActivated = (info: { tabId: number; windowId: number }) => {
+    if (info.windowId === windowId && info.tabId !== t.tabId) switched = true
+  }
+  chrome.tabs.onActivated.addListener(onActivated)
+  try {
+    await sleep(250)
+    const vp = (await inPage(t.tabId, 'viewport', [])) as { width: number; height: number; dpr: number }
+    const shot = await captureIfFront(
+      () => isFront(t.tabId, windowId),
+      () => switched,
+      () => chrome.tabs.captureVisibleTab(windowId, { format: 'jpeg', quality: 85 }),
+    )
+    const scale = Math.min(1, MAX_SCREENSHOT_WIDTH / vp.width)
+    const width = Math.round(vp.width * scale)
+    const height = Math.round(vp.height * scale)
+    const bitmap = await createImageBitmap(await (await fetch(shot)).blob(), { resizeWidth: width, resizeHeight: height, resizeQuality: 'high' })
+    const canvas = new OffscreenCanvas(width, height)
+    canvas.getContext('2d')!.drawImage(bitmap, 0, 0)
+    const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.8 })
+    const data = base64(new Uint8Array(await blob.arrayBuffer()))
+    const note = scale < 1 ? ` The image is ${Math.round(scale * 100)}% of the page's size: divide its x and y by ${scale.toFixed(3)} for click.` : ' Its x and y are what click takes.'
+    return { text: `Screenshot of tab ${t.tabId} (${t.title}), ${width}x${height}.${note}`, image: { data, mimeType: 'image/jpeg', width, height } }
+  } finally {
+    chrome.tabs.onActivated.removeListener(onActivated)
+  }
 }
 
 function base64(bytes: Uint8Array): string {
