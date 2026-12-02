@@ -32,7 +32,8 @@ describe('redirectPage', () => {
   it('sends people and crawlers to the same page on loop-now.app', () => {
     expect(html).toContain('<meta http-equiv="refresh" content="0; url=https://loop-now.app/guide/getting-started">')
     expect(html).toContain('<link rel="canonical" href="https://loop-now.app/guide/getting-started">')
-    expect(html).toContain('<meta name="robots" content="noindex">')
+    // A noindex beside the canonical link could pass to the new page.
+    expect(html).not.toContain('noindex')
     expect(html).toContain('<a href="https://loop-now.app/guide/getting-started">')
   })
 
@@ -62,9 +63,10 @@ describe('notFoundPage', () => {
     expect(runScript(html, { pathname, search, hash })).toBe(expected)
   })
 
-  it('links the new home for browsers without scripts', () => {
+  it('sends browsers without scripts to the new home, and names no canonical page', () => {
+    expect(html).toContain('<meta http-equiv="refresh" content="0; url=https://loop-now.app/">')
     expect(html).toContain('<a href="https://loop-now.app/">')
-    expect(html).toContain('<meta name="robots" content="noindex">')
+    expect(html).not.toContain('canonical')
   })
 })
 

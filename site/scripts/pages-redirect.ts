@@ -7,7 +7,8 @@
 //
 // <docs build> is docs/.vitepress/dist from the Cloudflare build (the default): its pages are the addresses to keep.
 // Each page becomes a small page at the same path that redirects (meta refresh, canonical link, and a script that keeps
-// the query and the anchor); 404.html redirects any other path the same way. install.md is copied as it is, so an
+// the query and the anchor); search engines take an immediate refresh with a canonical link as a permanent move, so no
+// noindex (which could pass to the new page). 404.html redirects any other path the same way. install.md is copied as it is, so an
 // agent given the old address still reads the guide. Plain Node, no packages.
 import { copyFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, sep } from 'node:path'
@@ -28,16 +29,14 @@ export function newPath(file: string): string {
   return `/${path.replace(/(^|\/)index$/, '$1')}`
 }
 
-function page(target: string, script: string): string {
+function page(target: string, script: string, canonical: boolean): string {
   const href = escapeHtml(target)
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <title>Loop Now has moved to loop-now.app</title>
-<meta name="robots" content="noindex">
-<link rel="canonical" href="${href}">
-<meta http-equiv="refresh" content="0; url=${href}">
+${canonical ? `<link rel="canonical" href="${href}">\n` : ''}<meta http-equiv="refresh" content="0; url=${href}">
 <script>${script}</script>
 </head>
 <body>
@@ -49,17 +48,20 @@ function page(target: string, script: string): string {
 
 /** A page that sends the browser to target, keeping the query and the anchor it was opened with. */
 export function redirectPage(target: string): string {
-  return page(target, `location.replace(${scriptString(target)} + location.search + location.hash)`)
+  return page(target, `location.replace(${scriptString(target)} + location.search + location.hash)`, true)
 }
 
-/** The 404 page: any other path under oldBase goes to the same path on origin. */
+/**
+ * The 404 page: any other path under oldBase goes to the same path on origin; without scripts, to the new home. GitHub
+ * Pages serves it with status 404, so it names no canonical page.
+ */
 export function notFoundPage(origin: string, oldBase: string): string {
   const base = oldBase.replace(/\/$/, '')
   const script =
     `var p = location.pathname, b = ${scriptString(base)};` +
     ` if (p === b || p.indexOf(b + '/') === 0) p = p.slice(b.length) || '/';` +
     ` location.replace(${scriptString(origin)} + p + location.search + location.hash)`
-  return page(`${origin}/`, script)
+  return page(`${origin}/`, script, false)
 }
 
 export interface RedirectSiteOptions {
