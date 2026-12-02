@@ -15,6 +15,8 @@
     "prebuild:android": "./scripts/with-clerk-env.sh npx expo prebuild --platform android --no-install",
     "ios": "./scripts/with-clerk-env.sh npx expo run:ios",
     "ios:sim": "./scripts/build-ios-simulator.sh",
+    "ios:testflight": "./scripts/with-app-store-connect-env.sh ./scripts/build-ios-testflight.sh",
+    "app-store-connect": "./scripts/with-app-store-connect-env.sh node ./scripts/app-store-connect.js",
     "prebuild:ios": "./scripts/with-clerk-env.sh npx expo prebuild --platform ios --no-install",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
