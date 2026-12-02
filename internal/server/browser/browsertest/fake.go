@@ -47,16 +47,17 @@ type Welcome struct {
 type Extension struct {
 	Welcome Welcome
 
-	c        *ws.Conn
-	mu       sync.Mutex
-	tabs     map[int]*Tab
-	released []int // the tabs given back to the person (still open)
-	next     int
-	calls    []Call
-	answers  map[int64]chan Answer
-	asked    int64
-	pongs    int
-	hold     map[string]chan struct{}
+	c          *ws.Conn
+	mu         sync.Mutex
+	tabs       map[int]*Tab
+	released   []int // the tabs given back to the person (still open)
+	next       int
+	calls      []Call
+	answers    map[int64]chan Answer
+	asked      int64
+	pongs      int
+	hold       map[string]chan struct{}
+	oldAnswers bool
 	// holdResult are the methods whose calls act at once and hold only their answer.
 	holdResult map[string]chan struct{}
 	element    map[string]string // ref -> name, for describe
@@ -71,6 +72,9 @@ type Options struct {
 	Tabs    []Tab // Agent tabs it already has (a reconnect)
 	// Source is how it found the server (folder, pairing, nativeHost); empty says nothing, like an older extension.
 	Source string
+	// OldAnswers answers close_all as older extensions did: without the Agent tabs left (they come only in the list
+	// sent after it).
+	OldAnswers bool
 }
 
 // Connect connects to a server's extension endpoint (a ws:// address) and says hello. A refused hello is not an
@@ -85,7 +89,7 @@ func Connect(url string, o Options) (*Extension, error) {
 		return nil, err
 	}
 	e := &Extension{c: c, tabs: map[int]*Tab{}, next: 100, hold: map[string]chan struct{}{}, holdResult: map[string]chan struct{}{}, element: map[string]string{}, done: make(chan struct{}),
-		answers: map[int64]chan Answer{}}
+		answers: map[int64]chan Answer{}, oldAnswers: o.OldAnswers}
 	for _, t := range o.Tabs {
 		cp := t
 		e.tabs[t.TabID] = &cp
@@ -359,6 +363,9 @@ func (e *Extension) loop() {
 					}
 					result, errText, changed = e.answer(m.Method, m.Params)
 				}
+				if m.Method == "close_all" && errText == "" && !e.oldAnswers {
+					result = e.answerTabs()
+				}
 				msg := map[string]any{"type": "result", "id": m.ID}
 				if errText != "" {
 					msg["error"] = errText
@@ -378,6 +385,14 @@ func (e *Extension) loop() {
 			}()
 		}
 	}
+}
+
+// answerTabs is close_all's answer: the Agent tabs left, as the extension has them when it sends the answer (after its
+// work, so a tab handed over meanwhile is on it).
+func (e *Extension) answerTabs() map[string]any {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return map[string]any{"tabs": e.list()}
 }
 
 func num(v any) int {
@@ -444,7 +459,8 @@ func (e *Extension) answer(method string, p map[string]any) (any, string, bool) 
 		}
 		return map[string]any{}, "", true
 	case "close_all":
-		// Tabs the Agents opened close; tabs the person handed over go back to them.
+		// Tabs the Agents opened close; tabs the person handed over go back to them. The answer says which are left
+		// (see answerTabs).
 		for id, t := range e.tabs {
 			if t.Handed {
 				e.released = append(e.released, id)

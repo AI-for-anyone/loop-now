@@ -421,9 +421,11 @@ func roundTrip(t *testing.T, x *browsertest.Extension) {
 
 // stopWhile runs Stop all while the extension holds close_all (release lets it go on: from Hold, nothing is closed
 // yet; from HoldResult, the tabs are closed and only the answer waits) and the list of tabs it sends after closing;
-// meanwhile runs in between. Stop must not answer before that list: it answers with what the extension has once it
-// closed the tabs, whatever came in before. It returns the tabs Stop answered with.
-func stopWhile(t *testing.T, e *env, x *browsertest.Extension, release func(), meanwhile func()) []apitypes.BrowserTab {
+// meanwhile runs in between. The extension's answer says which Agent tabs are left: Stop answers with them at once,
+// the list after closing still held (it may not come for long: a page that keeps changing delays it). From an older
+// extension (OldAnswers), whose answer says nothing, Stop must not answer before that list. It returns the tabs Stop
+// answered with.
+func stopWhile(t *testing.T, e *env, x *browsertest.Extension, old bool, release func(), meanwhile func()) []apitypes.BrowserTab {
 	t.Helper()
 	list := x.Hold(browsertest.HeldTabs)
 	defer list()
@@ -432,20 +434,22 @@ func stopWhile(t *testing.T, e *env, x *browsertest.Extension, release func(), m
 	waitFor(t, func() bool { c := x.Calls(); return len(c) > 0 && c[len(c)-1].Method == "close_all" })
 	meanwhile()
 	release()
-	select {
-	case err := <-stopped:
-		st, _ := e.svc.State(context.Background())
-		t.Fatalf("Stop answered before the extension's list after closing (%v), with %+v", err, st.Tabs)
-	case <-time.After(300 * time.Millisecond):
+	if old {
+		select {
+		case err := <-stopped:
+			st, _ := e.svc.State(context.Background())
+			t.Fatalf("Stop answered before the extension's list after closing (%v), with %+v", err, st.Tabs)
+		case <-time.After(300 * time.Millisecond):
+		}
+		list()
 	}
-	list()
 	select {
 	case err := <-stopped:
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("Stop did not end")
+	case <-time.After(2 * time.Second):
+		t.Fatal("Stop did not answer")
 	}
 	st, err := e.svc.State(context.Background())
 	if err != nil {
@@ -454,86 +458,100 @@ func stopWhile(t *testing.T, e *env, x *browsertest.Extension, release func(), m
 	return st.Tabs
 }
 
+// eachExtension runs a Stop test with an extension that answers close_all with the tabs left and with an older one.
+func eachExtension(t *testing.T, test func(t *testing.T, old bool)) {
+	t.Run("answer lists the tabs", func(t *testing.T) { test(t, false) })
+	t.Run("older extension", func(t *testing.T) { test(t, true) })
+}
+
 // A list of tabs the extension sent before it closed them can come in after Stop forgot the tabs: Stop answers with
-// the list the extension sends after closing, so they are not listed.
+// what the extension has after closing, so they are not listed.
 func TestStopAllForgetsTabsListedAgainWhileClosing(t *testing.T) {
-	e := newEnv(t)
-	x := e.connect(browsertest.Options{})
-	e.open(e.a, "https://example.com")
-	tabs := stopWhile(t, e, x, x.Hold("close_all"), func() {
-		if err := x.ReportTabs(); err != nil { // sent before it closed them
-			t.Fatal(err)
+	eachExtension(t, func(t *testing.T, old bool) {
+		e := newEnv(t)
+		x := e.connect(browsertest.Options{OldAnswers: old})
+		e.open(e.a, "https://example.com")
+		tabs := stopWhile(t, e, x, old, x.Hold("close_all"), func() {
+			if err := x.ReportTabs(); err != nil { // sent before it closed them
+				t.Fatal(err)
+			}
+		})
+		if len(x.Tabs()) != 0 || len(tabs) != 0 {
+			t.Fatalf("extension %+v, Stop answered %+v", x.Tabs(), tabs)
 		}
 	})
-	if len(x.Tabs()) != 0 || len(tabs) != 0 {
-		t.Fatalf("extension %+v, Stop answered %+v", x.Tabs(), tabs)
-	}
 }
 
 // A tab an Agent opens after Stop began but before the extension started closing is closed with the others, and not
 // listed.
 func TestStopAllForgetsATabOpenedBeforeTheExtensionClosed(t *testing.T) {
-	e := newEnv(t)
-	x := e.connect(browsertest.Options{})
-	e.open(e.a, "https://example.com")
-	tabs := stopWhile(t, e, x, x.Hold("close_all"), func() {
-		if res := e.run(e.a, "tabs_create", `{"url":"https://example.org/"}`); res.IsError {
-			t.Fatalf("tabs_create: %s", text(res))
+	eachExtension(t, func(t *testing.T, old bool) {
+		e := newEnv(t)
+		x := e.connect(browsertest.Options{OldAnswers: old})
+		e.open(e.a, "https://example.com")
+		tabs := stopWhile(t, e, x, old, x.Hold("close_all"), func() {
+			if res := e.run(e.a, "tabs_create", `{"url":"https://example.org/"}`); res.IsError {
+				t.Fatalf("tabs_create: %s", text(res))
+			}
+		})
+		if len(x.Tabs()) != 0 || len(tabs) != 0 {
+			t.Fatalf("extension %+v, Stop answered %+v", x.Tabs(), tabs)
 		}
 	})
-	if len(x.Tabs()) != 0 || len(tabs) != 0 {
-		t.Fatalf("extension %+v, Stop answered %+v", x.Tabs(), tabs)
-	}
 }
 
 // A tab the person hands over to an Agent after the extension closed the others (its answer still on the way) is not
 // one Stop closed: it stays, and stays listed.
 func TestStopAllKeepsATabHandedOverWhileClosing(t *testing.T) {
-	e := newEnv(t)
-	x := e.connect(browsertest.Options{})
-	e.open(e.a, "https://example.com")
-	tabs := stopWhile(t, e, x, x.HoldResult("close_all"), func() {
-		if a, err := x.HandOver(77, e.a.String(), "https://mail.example/", "Mail"); err != nil || a.Error != "" {
-			t.Fatalf("hand over: %+v %v", a, err)
+	eachExtension(t, func(t *testing.T, old bool) {
+		e := newEnv(t)
+		x := e.connect(browsertest.Options{OldAnswers: old})
+		e.open(e.a, "https://example.com")
+		tabs := stopWhile(t, e, x, old, x.HoldResult("close_all"), func() {
+			if a, err := x.HandOver(77, e.a.String(), "https://mail.example/", "Mail"); err != nil || a.Error != "" {
+				t.Fatalf("hand over: %+v %v", a, err)
+			}
+		})
+		if got := x.Tabs(); len(got) != 1 || !got[77].Handed {
+			t.Fatalf("the extension's tabs: %+v", got)
+		}
+		if len(tabs) != 1 || tabs[0].TabID != 77 || !tabs[0].HandedOver {
+			t.Fatalf("Stop answered with: %+v", tabs)
 		}
 	})
-	if got := x.Tabs(); len(got) != 1 || !got[77].Handed {
-		t.Fatalf("the extension's tabs: %+v", got)
-	}
-	if len(tabs) != 1 || tabs[0].TabID != 77 || !tabs[0].HandedOver {
-		t.Fatalf("Stop answered with: %+v", tabs)
-	}
 }
 
 // The same tab handed over again after Stop gave it back (its answer still on the way) is the Agent's again: Stop
 // lists it.
 func TestStopAllListsATabHandedOverAgainWhileClosing(t *testing.T) {
-	e := newEnv(t)
-	x := e.connect(browsertest.Options{})
-	if a, err := x.HandOver(77, e.a.String(), "https://mail.example/", "Mail"); err != nil || a.Error != "" {
-		t.Fatalf("hand over: %+v %v", a, err)
-	}
-	roundTrip(t, x) // the list the hand-over sent is in before the stop
-	tabs := stopWhile(t, e, x, x.HoldResult("close_all"), func() {
-		if r := x.Released(); len(r) != 1 || r[0] != 77 {
-			t.Fatalf("not given back: %v", r)
-		}
+	eachExtension(t, func(t *testing.T, old bool) {
+		e := newEnv(t)
+		x := e.connect(browsertest.Options{OldAnswers: old})
 		if a, err := x.HandOver(77, e.a.String(), "https://mail.example/", "Mail"); err != nil || a.Error != "" {
-			t.Fatalf("hand over again: %+v %v", a, err)
+			t.Fatalf("hand over: %+v %v", a, err)
+		}
+		roundTrip(t, x) // the list the hand-over sent is in before the stop
+		tabs := stopWhile(t, e, x, old, x.HoldResult("close_all"), func() {
+			if r := x.Released(); len(r) != 1 || r[0] != 77 {
+				t.Fatalf("not given back: %v", r)
+			}
+			if a, err := x.HandOver(77, e.a.String(), "https://mail.example/", "Mail"); err != nil || a.Error != "" {
+				t.Fatalf("hand over again: %+v %v", a, err)
+			}
+		})
+		if got := x.Tabs(); len(got) != 1 || !got[77].Handed {
+			t.Fatalf("the extension's tabs: %+v", got)
+		}
+		if len(tabs) != 1 || tabs[0].TabID != 77 || !tabs[0].HandedOver {
+			t.Fatalf("Stop answered with: %+v", tabs)
 		}
 	})
-	if got := x.Tabs(); len(got) != 1 || !got[77].Handed {
-		t.Fatalf("the extension's tabs: %+v", got)
-	}
-	if len(tabs) != 1 || tabs[0].TabID != 77 || !tabs[0].HandedOver {
-		t.Fatalf("Stop answered with: %+v", tabs)
-	}
 }
 
-// Stop does not wait for a list from an extension that went away (after its answer, or before it).
+// Stop does not wait for a list from an older extension that went away (after its answer, or before it).
 func TestStopAllAnswersWhenTheExtensionGoesAwayBeforeItsList(t *testing.T) {
 	e := newEnv(t)
-	x := e.connect(browsertest.Options{})
+	x := e.connect(browsertest.Options{OldAnswers: true})
 	e.open(e.a, "https://example.com")
 	defer x.Hold(browsertest.HeldTabs)()
 	release := x.HoldResult("close_all")

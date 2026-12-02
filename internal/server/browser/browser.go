@@ -563,7 +563,7 @@ func (s *Service) ServeExtension(w http.ResponseWriter, r *http.Request) {
 		s.log().Warn("refused a browser extension connection", "origin", r.Header.Get("Origin"), "err", err)
 		return
 	}
-	conn := &extConn{c: c, version: hello.Version, chrome: hello.Chrome, source: knownSource(hello.Source), connectedAt: time.Now().UTC(), pending: map[int64]chan reply{}, done: make(chan struct{})}
+	conn := &extConn{c: c, version: hello.Version, chrome: hello.Chrome, source: knownSource(hello.Source), connectedAt: time.Now().UTC(), pending: map[int64]pendingCall{}, done: make(chan struct{})}
 	closeTabs, releaseTabs := s.adopt(r.Context(), hello.Tabs)
 	b, _ := json.Marshal(message{Type: msgWelcome, BundledVersion: s.Bundled, Close: closeTabs, Release: releaseTabs})
 	if err := c.WriteText(b); err != nil {
@@ -692,8 +692,8 @@ func (s *Service) tabsChanged(tabs []extTab) {
 	s.mu.Unlock()
 }
 
-// listWait bounds how long Stop waits for the extension's list of tabs after it closed them (it sends one 200 ms
-// after its last change).
+// listWait bounds how long Stop waits for an older extension's list of tabs after it closed them (it sends one 200 ms
+// after its last change, later while a page keeps changing).
 const listWait = 5 * time.Second
 
 // awaitList waits until the extension's connection conn has sent a list of tabs after the lists counted in after
@@ -729,6 +729,14 @@ type reply struct {
 	err    string
 	// lists is how many lists of tabs had been taken in when the answer came (the read loop takes them in order).
 	lists uint64
+	// listed: the answer listed the Agent tabs the extension has left, and they were taken in.
+	listed bool
+}
+
+// pendingCall is a call waiting for its answer.
+type pendingCall struct {
+	ch     chan reply
+	method string
 }
 
 type extConn struct {
@@ -739,7 +747,7 @@ type extConn struct {
 	connectedAt time.Time
 	mu          sync.Mutex
 	next        int64
-	pending     map[int64]chan reply
+	pending     map[int64]pendingCall
 	done        chan struct{}
 	closeOnce   sync.Once
 }
@@ -767,14 +775,26 @@ func (c *extConn) readLoop(s *Service) {
 			_ = c.c.WriteText(pong)
 		case msgResult:
 			c.mu.Lock()
-			ch := c.pending[m.ID]
+			p, ok := c.pending[m.ID]
 			delete(c.pending, m.ID)
 			c.mu.Unlock()
-			if ch != nil {
+			if ok {
+				listed := false
+				if p.method == methodCloseAll && m.Error == "" {
+					// The extension answers close_all with the Agent tabs it has left (older ones with nothing): a list like
+					// the others, taken in here, in the order it came.
+					var out struct {
+						Tabs *[]extTab `json:"tabs"`
+					}
+					if json.Unmarshal(m.Result, &out) == nil && out.Tabs != nil {
+						s.tabsChanged(*out.Tabs)
+						listed = true
+					}
+				}
 				s.mu.Lock()
 				lists := s.lists
 				s.mu.Unlock()
-				ch <- reply{result: m.Result, err: m.Error, lists: lists}
+				p.ch <- reply{result: m.Result, err: m.Error, lists: lists, listed: listed}
 			}
 		case msgTabs:
 			s.tabsChanged(m.Tabs)
@@ -821,7 +841,7 @@ func (c *extConn) exchange(ctx context.Context, timeout time.Duration, method st
 	c.mu.Lock()
 	c.next++
 	id := c.next
-	c.pending[id] = ch
+	c.pending[id] = pendingCall{ch: ch, method: method}
 	c.mu.Unlock()
 	defer func() {
 		c.mu.Lock()
@@ -1057,9 +1077,12 @@ func (s *Service) Stop(ctx context.Context) error {
 		return nil
 	}
 	// Only the extension knows which tabs it closed (lists it sent before may have listed them again; a tab may have
-	// been handed over or opened meanwhile). It sends its list of Agent tabs after every change, closing them too:
-	// Stop answers once the first list after its answer is in.
-	s.awaitList(ctx, conn, r.lists)
+	// been handed over or opened meanwhile), and its answer says which are left. An older extension's says nothing: it
+	// sends its list of Agent tabs after every change, closing them too, and Stop answers once the first list after
+	// its answer is in.
+	if !r.listed {
+		s.awaitList(ctx, conn, r.lists)
+	}
 	return nil
 }
 
