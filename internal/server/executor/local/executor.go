@@ -1399,6 +1399,8 @@ func (e *Executor) Process(agentID uuid.UUID) executor.ProcessInfo {
 // Shutdown implements executor.Executor: it ends all processes. It also waits for the processes already taken out of
 // the table and being stopped elsewhere (one that exited by itself and is wrapped up by watch, one retired after its
 // reply was stopped): that wrap-up still writes in the Agent's folder, so Shutdown must not return before it ends.
+// Likewise it waits for the turns it cut off to return: a turn ends once its process has, and its end still writes in
+// the Agent's folder (an ACP session notes it has the platform prompt) and records the turn.
 func (e *Executor) Shutdown(ctx context.Context) error {
 	e.mu.Lock()
 	if !e.closed {
@@ -1414,8 +1416,10 @@ func (e *Executor) Shutdown(ctx context.Context) error {
 	for p := range e.live {
 		live = append(live, p)
 	}
+	runs := make([]*run, 0, len(e.runs))
 	for _, r := range e.runs {
 		r.cancel()
+		runs = append(runs, r)
 	}
 	e.mu.Unlock()
 	var wg sync.WaitGroup
@@ -1427,6 +1431,9 @@ func (e *Executor) Shutdown(ctx context.Context) error {
 		wg.Wait()
 		for _, p := range live {
 			<-p.stopDone
+		}
+		for _, r := range runs {
+			<-r.done
 		}
 		close(done)
 	}()
