@@ -113,7 +113,8 @@ export function MediaCard({
   const failed = failedSrc === src
   const subline = failed ? copy.media.cannotPlay : size !== undefined ? `${kindLabel} · ${formatFileCardSize(size)}` : kindLabel
   const playerProps = {
-    src,
+    // iPhone Safari ignores preload and leaves a video black until it plays; a media fragment makes it draw the first frame.
+    src: media === 'video' ? `${src}#t=0.001` : src,
     controls: true,
     preload: 'metadata',
     'aria-label': label || name,

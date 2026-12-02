@@ -43,6 +43,10 @@ function mockRawFiles(files: Record<string, number>) {
   return { headCounts, gets }
 }
 
+// A video's src carries a #t=0.001 media fragment so iPhone Safari (which ignores preload) draws the first frame; the request is
+// the same raw view URL.
+const firstFrame = (src: string) => `${src}#t=0.001`
+
 function expectQuietPlayer(element: Element | null, src: string) {
   expect(element).not.toBeNull()
   expect(element).toHaveAttribute('src', src)
@@ -68,7 +72,7 @@ describe('Reply video and audio players', () => {
       return found!
     })
     const src = folder.rawURL!('out/loop-now-trailer-16x9.mp4')
-    expectQuietPlayer(card.querySelector('video'), src)
+    expectQuietPlayer(card.querySelector('video'), firstFrame(src))
     expect(card).toHaveAttribute('data-md-media-kind', 'video')
     expect(card).toHaveTextContent('loop-now-trailer-16x9.mp4')
     expect(card).toHaveTextContent('Video · 32 MB')
@@ -112,7 +116,7 @@ describe('Reply video and audio players', () => {
     expect(inStrip).toEqual(['clips/demo.webm', 'voice.m4a', 'out/final.mov'])
 
     const demo = container.querySelector('[data-md-media-card="clips/demo.webm"]')!
-    expectQuietPlayer(demo.querySelector('video'), folder.rawURL!('clips/demo.webm'))
+    expectQuietPlayer(demo.querySelector('video'), firstFrame(folder.rawURL!('clips/demo.webm')))
     expect(demo).toHaveTextContent('Video · 3 MB')
 
     // Audio is a compact bar: an <audio> player, no <video>.
@@ -123,7 +127,7 @@ describe('Reply video and audio players', () => {
     expect(voice).toHaveTextContent('Audio · 640 KB')
 
     // No size cap for media: a 120 MB video still gets its player.
-    expectQuietPlayer(container.querySelector('[data-md-media-card="out/final.mov"] video'), folder.rawURL!('out/final.mov'))
+    expectQuietPlayer(container.querySelector('[data-md-media-card="out/final.mov"] video'), firstFrame(folder.rawURL!('out/final.mov')))
 
     // A path-only fenced block of an audio file becomes its player card.
     expectQuietPlayer(container.querySelector('[data-md-media-card="fenced.mp3"] audio'), folder.rawURL!('fenced.mp3'))

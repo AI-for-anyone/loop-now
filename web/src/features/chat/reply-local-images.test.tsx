@@ -113,7 +113,7 @@ describe('Local folder links and images in regular chat, task nodes, and Inbox',
     expect(document.querySelector('[data-md-file-card="assets/mascot/concept.svg"]')).toBeNull()
 
     // A video embed plays in place from the Agent folder's raw view, without playing by itself.
-    await waitFor(() => expect(document.querySelector('[data-md-media-card="media/clip.mp4"] video')).toHaveAttribute('src', agentFolderRawURL(agent.id, 'media/clip.mp4')))
+    await waitFor(() => expect(document.querySelector('[data-md-media-card="media/clip.mp4"] video')).toHaveAttribute('src', `${agentFolderRawURL(agent.id, 'media/clip.mp4')}#t=0.001`))
     expect(document.querySelector('[data-md-media-card="media/clip.mp4"] video')).toHaveAttribute('preload', 'metadata')
     expect(document.querySelector('[data-md-media-card="media/clip.mp4"] video')).not.toHaveAttribute('autoplay')
 
@@ -197,7 +197,7 @@ describe('Local folder links and images in regular chat, task nodes, and Inbox',
     expect(svgLink).toHaveAttribute('target', '_blank')
 
     // Video and audio play from the task instance folder's raw view: the embed in place, the named audio file as a strip card.
-    await waitFor(() => expect(first.container.querySelector('[data-md-media-card="out/demo.mp4"] video')).toHaveAttribute('src', taskNodeFolderRawURL(taskId, nodeId, 'out/demo.mp4')))
+    await waitFor(() => expect(first.container.querySelector('[data-md-media-card="out/demo.mp4"] video')).toHaveAttribute('src', `${taskNodeFolderRawURL(taskId, nodeId, 'out/demo.mp4')}#t=0.001`))
     await waitFor(() => expect(first.container.querySelector('[data-md-file-cards-strip] [data-md-media-card="voice.mp3"] audio')).toHaveAttribute('src', taskNodeFolderRawURL(taskId, nodeId, 'voice.mp3')))
     expect(requested).not.toContain('out/demo.mp4')
 
