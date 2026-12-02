@@ -454,6 +454,40 @@ func (f askerFunc) AskPermission(ctx context.Context, q executor.PermissionAsk) 
 	return f(ctx, q)
 }
 
+// A screenshot is kept with its tool call in the run record when the CLI said which call it is; without the id
+// nothing is kept.
+func TestAScreenshotIsKeptWithItsToolCall(t *testing.T) {
+	e := newEnv(t)
+	e.connect(browsertest.Options{})
+	ctx := context.Background()
+	_, run, err := e.st.InsertMessageAndRun(ctx, store.NewRun{AgentID: e.a, RunID: uuid.Must(uuid.NewV7()), Text: "look", Start: true, InstanceID: uuid.Must(uuid.NewV7())})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.callers[e.a] = browser.Caller{Mode: executor.ModeFull, Runtime: "claude-code", RunID: run.ID, Chrome: true}
+	tab := e.open(e.a, "https://example.com/")
+	shot := func(id string) apitypes.BrowserActionResult {
+		res, err := e.svc.Run(ctx, browser.Who{Instance: e.a, Agent: e.a, ToolCallID: id}, "screenshot", json.RawMessage(`{"tabId":`+itoa(tab)+`}`))
+		if err != nil || res.IsError || len(res.Content) != 2 || res.Content[1].Type != "image" {
+			t.Fatalf("screenshot: %+v %v", res, err)
+		}
+		return res
+	}
+	shot("")
+	shot("toolu_1")
+	images, err := e.st.RunToolImages(ctx, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(images) != 1 || images[0].ToolCallID != "toolu_1" || images[0].MimeType != "image/jpeg" || *images[0].Width != 2 || *images[0].Height != 3 {
+		t.Fatalf("kept: %+v", images)
+	}
+	_, data, err := e.st.ToolImageData(ctx, images[0].ID)
+	if err != nil || string(data) != "jpeg" {
+		t.Fatalf("data %q %v", data, err)
+	}
+}
+
 func TestReleaseClosesTheTabsOfAnInstanceThatEnded(t *testing.T) {
 	e := newEnv(t)
 	x := e.connect(browsertest.Options{})

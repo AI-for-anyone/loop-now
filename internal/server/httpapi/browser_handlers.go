@@ -105,7 +105,7 @@ func (s *Server) runBrowserAction(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	who := browser.Who{Instance: p.ID, Agent: p.ID}
+	who := browser.Who{Instance: p.ID, Agent: p.ID, ToolCallID: in.ToolCallID}
 	if p.RuntimeID != [16]byte{} {
 		who.Instance = p.RuntimeID
 	}
@@ -115,4 +115,23 @@ func (s *Server) runBrowserAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// getToolImage is GET /tool-images/{imageId}: an image Loop Now kept of a tool call (a browser screenshot).
+func (s *Server) getToolImage(w http.ResponseWriter, r *http.Request) {
+	id, err := pathUUID(r, "imageId")
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	img, data, err := s.Store.ToolImageData(r.Context(), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", img.MimeType)
+	w.Header().Set("Cache-Control", "private, max-age=86400, immutable")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
 }

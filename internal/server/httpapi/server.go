@@ -196,6 +196,7 @@ func (s *Server) Routes() []Route {
 		{"PUT", "/text-generation-settings", "putTextGenerationSettings", ConsoleOnly, s.putTextGenerationSettings},
 		{"POST", "/prompt-drafts", "createPromptDraft", ConsoleOnly, s.createPromptDraft},
 		{"POST", "/path-picks", "createPathPick", ConsoleOnly, s.createPathPick},
+		{"GET", "/tool-images/{imageId}", "getToolImage", ConsoleOnly, s.getToolImage},
 		{"GET", "/browser", "getBrowser", ConsoleOnly, s.getBrowser},
 		{"POST", "/browser/stop", "stopBrowser", ConsoleOnly, s.stopBrowser},
 		{"DELETE", "/browser/tabs/{tabId}", "closeBrowserTab", ConsoleOnly, s.closeBrowserTab},

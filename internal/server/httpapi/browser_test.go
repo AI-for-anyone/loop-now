@@ -151,3 +151,50 @@ func TestApproveSiteAnswersAndRemembersTheSite(t *testing.T) {
 	}
 	p.expect(409, "POST", "/permission-requests/"+req.ID.String()+"/answer", map[string]any{"decision": "approve_site"})
 }
+
+// A screenshot kept of a tool call shows with that call in the run's timeline, and GET /tool-images serves it.
+func TestToolImagesShowInTheRunTimeline(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	agent, a := e.newAgent("shooter")
+	e.expect(202, "POST", a+"/messages", map[string]any{"text": "Look"})
+	waitIdle(t, e, a)
+	runID := e.lastReply(a).Run.ID
+	at := time.Now()
+	for _, state := range []string{"started", "succeeded"} {
+		at = at.Add(time.Millisecond)
+		if err := e.st.AddToolEvent(ctx, runID, store.ToolEvent{ToolCallID: "toolu_shot", ToolName: "mcp__loop-now-browser__screenshot", State: state, At: at}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	jpeg := []byte{0xFF, 0xD8, 0xFF, 0xE0, 'f', 'a', 'k', 'e'}
+	img, err := e.st.SaveToolImage(ctx, runID, "toolu_shot", "image/jpeg", 1280, 800, jpeg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	timeline := decode[struct {
+		Entries []struct {
+			Type       string               `json:"type"`
+			ToolCallID string               `json:"toolCallId"`
+			Images     []apitypes.ToolImage `json:"images"`
+		} `json:"entries"`
+	}](t, e.expect(200, "GET", a+"/runs/"+runID.String()+"/timeline", nil))
+	found := false
+	for _, entry := range timeline.Entries {
+		if entry.Type == "tool" && entry.ToolCallID == "toolu_shot" {
+			found = true
+			if len(entry.Images) != 1 || entry.Images[0].ID != img.ID || entry.Images[0].MimeType != "image/jpeg" || *entry.Images[0].Width != 1280 || *entry.Images[0].Height != 800 {
+				t.Fatalf("images: %+v", entry.Images)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("no tool entry: %+v", timeline.Entries)
+	}
+	code, body, hdr := e.do("GET", "/tool-images/"+img.ID.String(), nil)
+	if code != 200 || string(body) != string(jpeg) || hdr.Get("Content-Type") != "image/jpeg" || hdr.Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("image: %d %q %v", code, body, hdr)
+	}
+	e.expect(404, "GET", "/tool-images/"+uuid.NewString(), nil)
+	_ = agent
+}

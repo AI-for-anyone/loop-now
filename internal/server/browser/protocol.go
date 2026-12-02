@@ -80,6 +80,8 @@ type callResult struct {
 type extImage struct {
 	Data     string `json:"data"`
 	MimeType string `json:"mimeType"`
+	Width    int    `json:"width,omitempty"`
+	Height   int    `json:"height,omitempty"`
 }
 
 // describeR is what an action would act on.

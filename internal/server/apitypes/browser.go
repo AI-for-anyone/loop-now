@@ -56,8 +56,9 @@ type BrowserSiteGrant struct {
 
 // BrowserActionRequest mirrors the BrowserActionRequest schema (Agent API).
 type BrowserActionRequest struct {
-	Tool  string          `json:"tool"`
-	Input json.RawMessage `json:"input"`
+	Tool       string          `json:"tool"`
+	Input      json.RawMessage `json:"input"`
+	ToolCallID string          `json:"toolCallId,omitempty"`
 }
 
 // BrowserActionResult mirrors the BrowserActionResult schema (Agent API).

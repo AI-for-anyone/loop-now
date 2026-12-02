@@ -292,7 +292,7 @@ func (e *Extension) answer(method string, p map[string]any) (any, string, bool) 
 	case "read_page", "get_page_text", "find":
 		return map[string]any{"text": method + " of " + t.URL}, "", false
 	case "screenshot":
-		return map[string]any{"text": "Screenshot of tab", "image": map[string]string{"data": base64.StdEncoding.EncodeToString([]byte("jpeg")), "mimeType": "image/jpeg"}}, "", false
+		return map[string]any{"text": "Screenshot of tab", "image": map[string]any{"data": base64.StdEncoding.EncodeToString([]byte("jpeg")), "mimeType": "image/jpeg", "width": 2, "height": 3}}, "", false
 	case "click", "type", "press_key", "scroll", "wait":
 		return map[string]any{"text": strings.ReplaceAll(method, "_", " ") + " done"}, "", false
 	case "tabs_close":

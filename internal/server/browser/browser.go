@@ -7,6 +7,7 @@ package browser
 import (
 	"context"
 	"crypto/subtle"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -49,6 +50,8 @@ type Callers interface {
 type Who struct {
 	Instance uuid.UUID
 	Agent    uuid.UUID
+	// ToolCallID is the CLI's id of this call when it gave one; a screenshot is kept with it in the run record.
+	ToolCallID string
 }
 
 // Service is the bridge. Set the fields before use; Store, Callers and Asker are required.
@@ -250,8 +253,25 @@ func (s *Service) run(ctx context.Context, who Who, caller Caller, tool browsert
 	}
 	if out.Image != nil {
 		res.Content = append(res.Content, apitypes.BrowserActionContent{Type: "image", Data: out.Image.Data, MimeType: out.Image.MimeType})
+		s.keepImage(ctx, who, caller, *out.Image)
 	}
 	return res, nil
+}
+
+// keepImage keeps a screenshot with its tool call in the run record (TimelineTool.images), when the CLI said which call
+// it is; a failure is only logged, the Agent still gets the image.
+func (s *Service) keepImage(ctx context.Context, who Who, caller Caller, img extImage) {
+	if who.ToolCallID == "" || caller.RunID == uuid.Nil {
+		return
+	}
+	data, err := base64.StdEncoding.DecodeString(img.Data)
+	if err != nil || len(data) == 0 || len(data) > store.MaxToolImage || (img.MimeType != "image/jpeg" && img.MimeType != "image/png") {
+		s.log().Warn("did not keep a screenshot that is not a JPEG or PNG of a fitting size", "instance", who.Instance, "bytes", len(data), "mimeType", img.MimeType)
+		return
+	}
+	if _, err := s.Store.SaveToolImage(context.WithoutCancel(ctx), caller.RunID, who.ToolCallID, img.MimeType, img.Width, img.Height, data); err != nil {
+		s.log().Warn("could not keep a screenshot in the run record", "instance", who.Instance, "run", caller.RunID, "err", err)
+	}
 }
 
 func (s *Service) sleep(ctx context.Context, seconds float64) (apitypes.BrowserActionResult, error) {
