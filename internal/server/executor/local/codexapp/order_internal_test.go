@@ -171,3 +171,37 @@ func TestGoalStopPausesWhenTheTurnEndsFirst(t *testing.T) {
 		t.Fatal("the stopped goal was not paused")
 	}
 }
+
+// An answer that comes after the client stopped waiting for the turn (its context ended) changes nothing: the goal is
+// not followed, and not paused when Codex starts no turn for it.
+func TestGoalAnswerAfterTheWaitEnded(t *testing.T) {
+	s := newScriptedCodex(t)
+	s.c.o.GoalGrace = 20 * time.Millisecond
+	sent := make(chan int64, 1)
+	paused := make(chan struct{}, 1)
+	s.on = func(method string, id int64, params map[string]any) {
+		switch {
+		case method == "thread/goal/set" && params["objective"] == "tidy up":
+			sent <- id
+		case method == "thread/goal/set":
+			paused <- struct{}{}
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	errs := make(chan error, 1)
+	go func() {
+		_, err := s.c.RunGoal(ctx, "th", "tidy up", nil)
+		errs <- err
+	}()
+	id := <-sent
+	cancel()
+	if err := <-errs; err != context.Canceled {
+		t.Fatalf("RunGoal: %v", err)
+	}
+	s.reply(id, map[string]any{"goal": map[string]any{"objective": "tidy up", "status": "active"}})
+	select {
+	case <-paused:
+		t.Fatal("the goal of a turn nobody waits for was paused")
+	case <-time.After(300 * time.Millisecond):
+	}
+}

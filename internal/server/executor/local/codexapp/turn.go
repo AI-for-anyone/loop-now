@@ -192,6 +192,8 @@ func (c *Client) runTurn(ctx context.Context, t *turn, method string, params map
 		defer t.mu.Unlock()
 		return t.result, nil
 	case <-ctx.Done():
+		// Nobody waits for the turn any more: an answer that comes later finds it over.
+		t.fail(executor.ErrRuntimeError, ctx.Err().Error())
 		return runturn.Result{}, ctx.Err()
 	}
 }
@@ -243,8 +245,8 @@ func (c *Client) Interrupt() error {
 	}
 	t.interruptWanted = true
 	sent := t.sent
-	// A stopped goal is paused even when its turn ends before the request goes out: Codex leaves the goal of an
-	// interrupted turn active.
+	// A stopped goal is paused even when Codex ends the interrupted turn before the pause goes out: Codex leaves the
+	// goal of an interrupted turn active.
 	pause := t.goal && sent && !t.pausing
 	if pause {
 		t.pausing = true
