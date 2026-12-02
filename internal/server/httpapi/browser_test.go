@@ -2,6 +2,8 @@ package httpapi_test
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
 	"strconv"
 	"strings"
 	"testing"
@@ -211,4 +213,37 @@ func TestToolImagesShowInTheRunTimeline(t *testing.T) {
 	}
 	e.expect(404, "GET", "/tool-images/"+uuid.NewString(), nil)
 	_ = agent
+}
+
+// Settings › Browser makes a pairing code; the extension trades it for the key on the console port.
+func TestBrowserPairingCode(t *testing.T) {
+	e := newEnv(t)
+	svc := e.withBrowser(browserCallers{}, nil, nil)
+	svc.Server = "http://127.0.0.1:8780"
+	pc := decode[apitypes.BrowserPairingCode](t, e.expect(201, "POST", "/browser/pairing-codes", nil))
+	if len(pc.Code) != 9 || pc.Server != "http://127.0.0.1:8780" || pc.ExpiresAt.Before(time.Now()) {
+		t.Fatalf("code: %+v", pc)
+	}
+	trade := func(origin string) (int, string) {
+		req, _ := http.NewRequest(http.MethodPost, e.srv.URL+browser.PairPath, strings.NewReader(`{"code":"`+pc.Code+`"}`))
+		req.Header.Set("Origin", origin)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		var out struct{ Key string }
+		_ = json.NewDecoder(res.Body).Decode(&out)
+		return res.StatusCode, out.Key
+	}
+	if code, key := trade("http://127.0.0.1:8780"); code != 403 || key != "" {
+		t.Fatalf("the console's own origin: %d %q", code, key)
+	}
+	if code, key := trade("chrome-extension://abcdefghijklmnopabcdefghijklmnop"); code != 200 || key != browserKey {
+		t.Fatalf("the extension: %d %q", code, key)
+	}
+	st := decode[apitypes.BrowserState](t, e.expect(200, "GET", "/browser", nil))
+	if st.StoreURL != nil || st.NativeHost.Installed || st.NativeHost.Browsers == nil {
+		t.Fatalf("state: %+v", st)
+	}
 }
