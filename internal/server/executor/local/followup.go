@@ -398,7 +398,8 @@ func (e *Executor) holdForBackground(ctx context.Context, p *proc, r *run, runID
 	replyWait := min(acpReplyQuiet, limit)
 	_, quiet := p.drv.(quietRuntime)
 	var texts []string
-	last, expect := time.Now(), !quiet && e.bgReplyDue(p)
+	first := e.bgLook(p, "")
+	last, expect, seen := time.Now(), !quiet && first.due, first.ends
 	poll := time.NewTicker(50 * time.Millisecond)
 	defer poll.Stop()
 	stop := func(reason string) {
@@ -430,9 +431,15 @@ func (e *Executor) holdForBackground(ctx context.Context, p *proc, r *run, runID
 			if text := strings.TrimSpace(f.result.Text); text != "" {
 				texts = append(texts, text)
 			}
-			last, expect = time.Now(), !quiet && e.bgUntold(p, f.about)
+			after := e.bgLook(p, f.about)
+			last, expect, seen = time.Now(), !quiet && after.untold, after.ends
 		}
-		running := len(e.bgRunning(p))
+		now := e.bgLook(p, "")
+		if now.ends != seen {
+			// A task ended since the last look, whatever woke the wait: the CLI replies about it by itself.
+			last, expect, seen = time.Now(), expect || !quiet, now.ends
+		}
+		running := now.running
 		e.mu.Lock()
 		replying := p.selfTurn != nil
 		e.mu.Unlock()
@@ -447,9 +454,6 @@ func (e *Executor) holdForBackground(ctx context.Context, p *proc, r *run, runID
 		select {
 		case <-changed:
 			timer.Stop()
-			if len(e.bgRunning(p)) < running && !quiet {
-				expect = true // the CLI replies by itself after a task ended
-			}
 			last = time.Now()
 		case <-timer.C:
 			if running > 0 {

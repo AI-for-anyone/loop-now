@@ -27,6 +27,8 @@ type procBackground struct {
 	// replyDue: one of them ended while the CLI gave no reply (between turns), so it begins a reply of its own about it
 	// (Claude Code); forgotten once that reply has begun, or a message is sent.
 	replyDue bool
+	// ends counts the tasks that have ended.
+	ends uint64
 	// done are the tasks that have ended, by the runtime's id (the latest), so a stop can say how one ended.
 	done map[string]executor.BackgroundTask
 	// stopReasons are the reasons stops were asked for with, by the runtime's id: a driver records a task the runtime
@@ -133,6 +135,7 @@ func (e *Executor) endTaskLocked(p *proc, t *executor.BackgroundTask, end execut
 	}
 	e.reportBackground(p, *t)
 	p.bg.ended = append(p.bg.ended, *t)
+	p.bg.ends++
 	if p.bg.done == nil {
 		p.bg.done = map[string]executor.BackgroundTask{}
 	}
@@ -200,21 +203,24 @@ func (p *proc) bgReplyBegan() {
 	p.bg.mu.Unlock()
 }
 
-// bgReplyDue reports whether a task ended between the CLI's turns and the reply of the CLI's own about it has not
-// begun yet.
-func (e *Executor) bgReplyDue(p *proc) bool {
-	p.bg.mu.Lock()
-	defer p.bg.mu.Unlock()
-	return p.bg.replyDue
+// bgView is one look at a process's background work, as a held turn takes it.
+type bgView struct {
+	running int    // the tasks running
+	ends    uint64 // how many tasks have ended so far: a held turn compares looks to see that one ended in between
+	// due: a task ended between the CLI's turns and the CLI's own reply about it has not begun yet.
+	due bool
+	// untold: tasks have ended that the CLI has not told about yet (they ended since its last reply began or the
+	// platform's last message), besides the task about: the one a reply it is giving is about, which may end just after
+	// that reply began.
+	untold bool
 }
 
-// bgUntold reports whether tasks have ended that the CLI has not told about yet (they ended since its last reply
-// began or the platform's last message), besides about: the task a reply it is giving is about, which may end just
-// after that reply began.
-func (e *Executor) bgUntold(p *proc, about string) bool {
+// bgLook takes one look at the process's background work.
+func (e *Executor) bgLook(p *proc, about string) bgView {
 	p.bg.mu.Lock()
 	defer p.bg.mu.Unlock()
-	return slices.ContainsFunc(p.bg.ended, func(t executor.BackgroundTask) bool { return t.ID != about })
+	return bgView{running: len(p.bg.running), ends: p.bg.ends, due: p.bg.replyDue,
+		untold: slices.ContainsFunc(p.bg.ended, func(t executor.BackgroundTask) bool { return t.ID != about })}
 }
 
 // backgroundStopper is a driver that can ask its runtime to stop background tasks (each by the runtime's id). It returns

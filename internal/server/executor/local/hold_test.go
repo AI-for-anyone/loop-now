@@ -121,6 +121,44 @@ func TestTaskInstanceHoldWaitsForAReplyDueBeforeItBegan(t *testing.T) {
 	}
 }
 
+// A task that ends while the held turn is between two looks at the background work (here it waits for the executor's
+// lock after its interrupt check woke it) brings the CLI's own reply: the next look sees that a task ended, whatever
+// woke the wait, and the turn waits for that reply.
+func TestTaskInstanceHoldSeesAnEndBetweenLooks(t *testing.T) {
+	h, _, _ := newClaudeBg(t)
+	id := h.claudeAgent(asTask)
+	if res, _ := h.exec(id, "hello"); res.Outcome != executor.OutcomeCompleted {
+		t.Fatalf("first turn: %+v", res)
+	}
+	p, runID := h.e.liveProc(id), uuid.Must(uuid.NewV7())
+	h.e.bgStarted(p, executor.BackgroundTask{ID: "b9", RunID: runID, Kind: executor.BackgroundCommand, Label: "sleep 1"})
+	held := make(chan string, 1)
+	go func() {
+		text, _ := h.e.holdForBackground(context.Background(), p, &run{id: runID}, runID, sinkAdapter{s: newSink()})
+		held <- text
+	}()
+	time.Sleep(100 * time.Millisecond) // the hold waits
+	h.e.mu.Lock()
+	time.Sleep(150 * time.Millisecond) // its interrupt check wakes it, and it waits for the lock before it looks again
+	claudeObserver{e: h.e, p: p}.TaskEnded(ccstream.TaskEnd{ID: "b9", Status: "completed", InTurn: true})
+	h.e.mu.Unlock()
+	select {
+	case text := <-held:
+		t.Fatalf("the turn ended before the CLI's own reply: %q", text)
+	case <-time.After(300 * time.Millisecond):
+	}
+	own := h.e.selfTurnBegan(p, "")
+	own.End(runturn.Result{Outcome: runturn.OutcomeCompleted, Text: "background done"})
+	select {
+	case text := <-held:
+		if text != "background done" {
+			t.Fatalf("the own reply goes into the turn: %q", text)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the held turn did not take the own reply")
+	}
+}
+
 // When nothing comes from the runtime for the background wait, the held turn stops its background tasks (task_limit),
 // records why and ends.
 func TestTaskInstanceLimitStopsTasks(t *testing.T) {
