@@ -182,49 +182,47 @@ func (c *Client) runTurn(ctx context.Context, t *turn, method string, params map
 	}
 	t.sent = true
 	t.mu.Unlock()
-	ch, err := c.request(method, params)
-	if err != nil {
+	// The turn ends on Codex's answer or what follows it, or with the process (t.exited).
+	if err := c.requestThen(method, params, t.answered); err != nil {
 		return runturn.Result{}, err
 	}
-	for {
-		select {
-		case r := <-ch:
-			ch = nil
-			if errors.Is(r.err, ErrExited) {
-				continue // the turn ends with the process (t.exited)
-			}
-			if r.err != nil && t.goal {
-				t.fail(executor.ErrRuntimeError, "Codex refused the goal: "+rpcMessage(r.err))
-				continue
-			}
-			if r.err != nil {
-				t.fail(executor.ErrRuntimeError, "Codex refused the message: "+rpcMessage(r.err))
-				continue
-			}
-			if t.goal {
-				t.goalAnswered(r.result)
-				continue
-			}
-			var resp struct {
-				Turn struct {
-					ID string `json:"id"`
-				} `json:"turn"`
-			}
-			if json.Unmarshal(r.result, &resp) == nil && resp.Turn.ID != "" {
-				if c.isOwnTurn(resp.Turn.ID) {
-					// Codex took the message into its own turn the client stopped: that turn's end goes to no turn.
-					t.fail(executor.ErrRuntimeError, "Codex took this message into a turn it started by itself, which was being stopped, so it has no reply. Send it again.")
-					continue
-				}
-				t.started(resp.Turn.ID, false)
-			}
-		case <-t.done:
-			t.mu.Lock()
-			defer t.mu.Unlock()
-			return t.result, nil
-		case <-ctx.Done():
-			return runturn.Result{}, ctx.Err()
+	select {
+	case <-t.done:
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		return t.result, nil
+	case <-ctx.Done():
+		// Nobody waits for the turn any more: an answer that comes later finds it over.
+		t.fail(executor.ErrRuntimeError, ctx.Err().Error())
+		return runturn.Result{}, ctx.Err()
+	}
+}
+
+// answered takes Codex's answer to the turn's request, on the reader goroutine: what Codex sends after it (a goal's
+// turn can start and complete right away) is handled after it.
+func (t *turn) answered(r reply) {
+	switch {
+	case r.err != nil && t.goal:
+		t.fail(executor.ErrRuntimeError, "Codex refused the goal: "+rpcMessage(r.err))
+	case r.err != nil:
+		t.fail(executor.ErrRuntimeError, "Codex refused the message: "+rpcMessage(r.err))
+	case t.goal:
+		t.goalAnswered(r.result)
+	default:
+		var resp struct {
+			Turn struct {
+				ID string `json:"id"`
+			} `json:"turn"`
 		}
+		if json.Unmarshal(r.result, &resp) != nil || resp.Turn.ID == "" {
+			return
+		}
+		if t.c.isOwnTurn(resp.Turn.ID) {
+			// Codex took the message into its own turn the client stopped: that turn's end goes to no turn.
+			t.fail(executor.ErrRuntimeError, "Codex took this message into a turn it started by itself, which was being stopped, so it has no reply. Send it again.")
+			return
+		}
+		t.started(resp.Turn.ID, false)
 	}
 }
 
@@ -241,8 +239,18 @@ func (c *Client) Interrupt() error {
 		return nil
 	}
 	t.mu.Lock()
+	if t.finished {
+		t.mu.Unlock()
+		return nil
+	}
 	t.interruptWanted = true
-	goal, sent := t.goal, t.sent
+	sent := t.sent
+	// A stopped goal is paused even when Codex ends the interrupted turn before the pause goes out: Codex leaves the
+	// goal of an interrupted turn active.
+	pause := t.goal && sent && !t.pausing
+	if pause {
+		t.pausing = true
+	}
 	if !sent {
 		// Its request has not gone out yet, and now will not.
 		t.finishLocked(runturn.Result{Outcome: runturn.OutcomeAborted})
@@ -252,7 +260,7 @@ func (c *Client) Interrupt() error {
 		return nil
 	}
 	t.sendInterrupt()
-	if goal {
+	if pause {
 		t.pauseGoal()
 	}
 	return nil

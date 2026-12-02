@@ -166,6 +166,12 @@ type reply struct {
 	err    error
 }
 
+// call is a request waiting for its response: ch gets it, or then takes it on the reader goroutine.
+type call struct {
+	ch   chan reply
+	then func(reply)
+}
+
 // Client is the client of one app-server process.
 type Client struct {
 	o       Options
@@ -177,7 +183,7 @@ type Client struct {
 	nextID  atomic.Int64
 
 	mu       sync.Mutex
-	pending  map[int64]chan reply
+	pending  map[int64]*call
 	turn     *turn
 	observer Observer
 	closed   bool
@@ -216,7 +222,7 @@ func Start(cmd *exec.Cmd, o Options) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &Client{o: o, stdin: stdin, stderr: &ring{limit: stderrLimit}, pending: map[int64]chan reply{}, done: make(chan struct{}),
+	c := &Client{o: o, stdin: stdin, stderr: &ring{limit: stderrLimit}, pending: map[int64]*call{}, done: make(chan struct{}),
 		background: map[string]*bgCommand{}}
 	cmd.Stderr = c.stderr
 	if cmd.WaitDelay == 0 {
@@ -303,22 +309,37 @@ func (c *Client) Call(ctx context.Context, method string, params, result any) er
 
 // request sends a request and returns the channel its response arrives on.
 func (c *Client) request(method string, params any) (chan reply, error) {
-	id := c.nextID.Add(1)
 	ch := make(chan reply, 1)
+	if err := c.sendRequest(method, params, &call{ch: ch}); err != nil {
+		return nil, err
+	}
+	return ch, nil
+}
+
+// requestThen sends a request whose response then takes on the reader goroutine, before anything Codex sent after it
+// is read: Codex answers a request before the notifications it causes, and a goroutine waiting for the response could
+// get it only after some of those were handled. then is not called when the process exits first.
+func (c *Client) requestThen(method string, params any, then func(reply)) error {
+	return c.sendRequest(method, params, &call{then: then})
+}
+
+// sendRequest sends a request and keeps it waiting for its response.
+func (c *Client) sendRequest(method string, params any, p *call) error {
+	id := c.nextID.Add(1)
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
-		return nil, ErrExited
+		return ErrExited
 	}
-	c.pending[id] = ch
+	c.pending[id] = p
 	c.mu.Unlock()
 	if err := c.send(map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params}); err != nil {
 		c.mu.Lock()
 		delete(c.pending, id)
 		c.mu.Unlock()
-		return nil, ErrExited
+		return ErrExited
 	}
-	return ch, nil
+	return nil
 }
 
 func (c *Client) notify(method string, params any) error {
@@ -369,16 +390,20 @@ func (c *Client) handle(line []byte) {
 			return
 		}
 		c.mu.Lock()
-		ch := c.pending[id]
+		p := c.pending[id]
 		delete(c.pending, id)
 		c.mu.Unlock()
-		if ch == nil {
+		if p == nil {
 			return
 		}
+		r := reply{result: m.Result}
 		if m.Error != nil {
-			ch <- reply{err: m.Error}
+			r = reply{err: m.Error}
+		}
+		if p.then != nil {
+			p.then(r)
 		} else {
-			ch <- reply{result: m.Result}
+			p.ch <- r
 		}
 	}
 }
@@ -583,15 +608,17 @@ func (c *Client) shutdown(err error) {
 	c.mu.Lock()
 	c.closed = true
 	pending := c.pending
-	c.pending = map[int64]chan reply{}
+	c.pending = map[int64]*call{}
 	t := c.turn
 	if c.ownIdle != nil {
 		close(c.ownIdle)
 		c.own, c.ownIdle = nil, nil
 	}
 	c.mu.Unlock()
-	for _, ch := range pending {
-		ch <- reply{err: ErrExited}
+	for _, p := range pending {
+		if p.ch != nil {
+			p.ch <- reply{err: ErrExited}
+		}
 	}
 	if t != nil {
 		t.exited()
