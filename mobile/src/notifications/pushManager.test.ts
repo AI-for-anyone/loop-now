@@ -1,14 +1,27 @@
+import { RelayApiError } from '../relay/types'
 import { createMemoryStorage } from '../session/pairedStore'
 import {
   createNotificationPreferencesStore,
   defaultNotificationPreferences,
 } from './preferencesStore'
 import {
+  getSupportedPushPlatform,
   normalizePermissionState,
   syncPushRegistration,
   unregisterCurrentPushToken,
   type PushNotificationsRuntime,
 } from './pushManager'
+
+const APNS_TOKEN = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90'
+
+function makeIosRuntime(overrides: Partial<PushNotificationsRuntime> = {}): PushNotificationsRuntime {
+  return makeRuntime({
+    platformOS: 'ios',
+    getDevicePushTokenAsync: jest.fn(async () => ({ data: APNS_TOKEN })),
+    getPushEnvironmentAsync: jest.fn(async () => 'sandbox' as const),
+    ...overrides,
+  })
+}
 
 function makeRuntime(overrides: Partial<PushNotificationsRuntime> = {}): PushNotificationsRuntime {
   return {
@@ -35,6 +48,7 @@ function makeRelayMock() {
   return {
     registerPushToken: jest.fn(async () => ({
       platform: 'android' as const,
+      environment: null,
       deviceName: 'Pixel 9 · Loop Now app',
       appVersion: '0.1.0',
       locale: 'en',
@@ -169,7 +183,7 @@ describe('pushManager', () => {
       normalizePermissionState('android', { granted: true, status: 'granted', canAskAgain: true }),
     ).toBe('granted')
     expect(
-      normalizePermissionState('ios', { granted: false, status: 'denied', canAskAgain: true }),
+      normalizePermissionState('web', { granted: false, status: 'denied', canAskAgain: true }),
     ).toBe('unsupported')
   })
 
@@ -284,6 +298,134 @@ describe('pushManager', () => {
     ).rejects.toThrow('network down')
 
     expect(relay.unregisterPushToken).toHaveBeenCalledWith('fcm-signout-token-1234567890', {
+      skipCache: true,
+      suppressUnauthorizedCallback: true,
+    })
+    expect(runtime.unregisterForNotificationsAsync).toHaveBeenCalledTimes(1)
+    expect(await store.getLastRegisteredToken('user_1')).toBeNull()
+  })
+  it('supports Android and iOS, nothing else', () => {
+    expect(getSupportedPushPlatform('android')).toBe('android')
+    expect(getSupportedPushPlatform('ios')).toBe('ios')
+    expect(getSupportedPushPlatform('web')).toBeNull()
+    expect(normalizePermissionState('web', { granted: true })).toBe('unsupported')
+  })
+
+  it('reads iOS permission states: never asked, granted, refused', () => {
+    expect(
+      normalizePermissionState('ios', { granted: false, canAskAgain: true, status: 'undetermined' }),
+    ).toBe('undetermined')
+    expect(
+      normalizePermissionState('ios', { granted: true, canAskAgain: true, status: 'granted' }),
+    ).toBe('granted')
+    expect(
+      normalizePermissionState('ios', { granted: false, canAskAgain: false, status: 'denied' }),
+    ).toBe('denied')
+  })
+
+  it('registers the iOS APNs token with platform ios and the build environment', async () => {
+    const store = createNotificationPreferencesStore(createMemoryStorage())
+    const relay = makeRelayMock()
+    const runtime = makeIosRuntime({
+      getPermissionsAsync: jest.fn(async () => ({
+        granted: false,
+        canAskAgain: true,
+        status: 'undetermined',
+      })),
+    })
+
+    const result = await syncPushRegistration({
+      userId: 'user_1',
+      prefs: defaultNotificationPreferences(),
+      locale: 'en-US',
+      deviceName: 'iPhone 17 · Loop Now app',
+      appVersion: '0.1.0',
+      relay,
+      store,
+      runtime,
+      requestPermission: true,
+    })
+
+    expect(runtime.requestPermissionsAsync).toHaveBeenCalledTimes(1)
+    expect(result).toEqual({ permission: 'granted', registered: true, token: APNS_TOKEN })
+    expect(relay.registerPushToken).toHaveBeenCalledWith({
+      platform: 'ios',
+      token: APNS_TOKEN,
+      environment: 'sandbox',
+      deviceName: 'iPhone 17 · Loop Now app',
+      appVersion: '0.1.0',
+      locale: 'en-US',
+      kinds: ['approval_requested', 'question_asked', 'task_finished', 'task_blocked'],
+    })
+    expect(await store.getLastRegisteredToken('user_1')).toBe(APNS_TOKEN)
+  })
+
+  it('sends production for TestFlight and App Store builds', async () => {
+    const store = createNotificationPreferencesStore(createMemoryStorage())
+    const relay = makeRelayMock()
+    const runtime = makeIosRuntime({
+      getPushEnvironmentAsync: jest.fn(async () => 'production' as const),
+    })
+
+    await syncPushRegistration({
+      userId: 'user_1',
+      prefs: defaultNotificationPreferences(),
+      locale: 'zh-CN',
+      deviceName: 'iPhone 17 · Loop Now app',
+      appVersion: '0.1.0',
+      relay,
+      store,
+      runtime,
+    })
+
+    expect(relay.registerPushToken).toHaveBeenCalledWith(
+      expect.objectContaining({ platform: 'ios', environment: 'production' }),
+    )
+  })
+
+  it('keeps the system answer but no registered token when the relay refuses iOS tokens', async () => {
+    const store = createNotificationPreferencesStore(createMemoryStorage())
+    const relay = makeRelayMock()
+    relay.registerPushToken.mockRejectedValueOnce(
+      new RelayApiError({ status: 400, code: 'invalid_request' }),
+    )
+    const runtime = makeIosRuntime()
+
+    await expect(
+      syncPushRegistration({
+        userId: 'user_1',
+        prefs: defaultNotificationPreferences(),
+        locale: 'en-US',
+        deviceName: 'iPhone 17 · Loop Now app',
+        appVersion: '0.1.0',
+        relay,
+        store,
+        runtime,
+      }),
+    ).rejects.toMatchObject({
+      name: 'PushRegistrationError',
+      permission: 'granted',
+      relayError: { status: 400, code: 'invalid_request' },
+    })
+    expect(await store.getLastRegisteredToken('user_1')).toBeNull()
+  })
+
+  it('on iOS sign-out unregisters at the relay and from APNs', async () => {
+    const store = createNotificationPreferencesStore(createMemoryStorage())
+    await store.setLastRegisteredToken('user_1', APNS_TOKEN)
+    const relay = makeRelayMock()
+    const runtime = makeIosRuntime()
+
+    await unregisterCurrentPushToken({
+      userId: 'user_1',
+      relay,
+      store,
+      runtime,
+      deleteLocalToken: true,
+      freshAuthToken: true,
+    })
+
+    expect(relay.unregisterPushToken).toHaveBeenCalledWith(APNS_TOKEN, {
       skipCache: true,
       suppressUnauthorizedCallback: true,
     })

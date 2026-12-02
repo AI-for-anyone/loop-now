@@ -6,13 +6,15 @@ import type { Schemas } from '@/api/client'
 import { keys, useAllModels, useModelProviders, useModels, useModelsOf, useRuntimes, useUpdateAgent } from '@/api/queries'
 import { ErrorAlert } from '@/components/ErrorAlert'
 import { ModelList } from '@/components/runner-picker/ModelList'
+import { RunnerHoldPanel } from '@/components/runner-picker/RunnerHold'
 import { RunnerSetup } from '@/components/runner-picker/RunnerSetup'
+import { runnerHold } from '@/components/runner-picker/run-hold'
 import { RuntimeMark } from '@/components/runner-picker/RuntimeMark'
 import { buildRows, modelKey, orderProviders } from '@/components/runner-picker/runner-rows'
 import { PermissionModeIcon } from '@/features/permissions/PermissionModePicker'
 import { t } from '@/i18n'
 import { shortModelName } from '@/lib/model-name'
-import { asksByOwnRules, canRunAgent, effectiveMode, PERMISSION_MODES } from '@/lib/permissions'
+import { asksByOwnRules, effectiveMode, PERMISSION_MODES, runBlock } from '@/lib/permissions'
 import { canRun, railOrder, runtimeReadiness, statusOf, useRuntimeLookup, type AgentRuntime, type RuntimeDefinition } from '@/lib/runtime'
 import { choosableLevels } from '@/lib/thinking'
 import { cn } from '@/lib/utils'
@@ -71,6 +73,10 @@ export const RunnerChip = memo(function RunnerChip({ agent }: { agent: Schemas['
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null)
   const [browsedRuntime, setBrowsedRuntime] = useState<AgentRuntime | null>(null)
   const [setupTarget, setSetupTarget] = useState<AgentRuntime | null>(null)
+  // A runtime the Agent can't use as it is set up, picked in the Harness menu: its reason and fix show below the list.
+  const [holdTarget, setHoldTarget] = useState<AgentRuntime | null>(null)
+  // The runtime whose models are browsed after its switch to Full access was confirmed: the model chosen saves Full access with it.
+  const [fullFor, setFullFor] = useState<AgentRuntime | null>(null)
   const [query, setQuery] = useState('')
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set([agent.model.provider]))
   const [activeRow, setActiveRow] = useState<string | null>(null)
@@ -124,11 +130,12 @@ export const RunnerChip = memo(function RunnerChip({ agent }: { agent: Schemas['
   const read = { checking: statuses.isLoading, failed: statuses.isError }
   const statusFor = (definition: RuntimeDefinition) => statusOf(statuses.data?.runtimes, definition)
   const readinessOf = (definition: RuntimeDefinition) => runtimeReadiness({ ...read, status: statusFor(definition) })
-  const offered = lookup.all.filter((definition) => canRunAgent({ workingDirectory: agent.workingDirectory, permissionMode: mode }, definition))
-  const harnessEntries = railOrder(offered, readinessOf).map((definition) => ({
+  // Every runtime is listed; one the Agent can't use as it is set up (block) is greyed with the reason instead of left out.
+  const harnessEntries = railOrder(lookup.all, readinessOf).map((definition) => ({
     definition,
     readiness: readinessOf(definition),
     version: statusFor(definition)?.version ?? null,
+    block: runBlock({ workingDirectory: agent.workingDirectory, permissionMode: mode }, definition),
   }))
 
   const activeRuntimeId = browsedRuntime ?? runtime?.id ?? agent.runtime
@@ -173,6 +180,7 @@ export const RunnerChip = memo(function RunnerChip({ agent }: { agent: Schemas['
         if (closeOnSuccess) {
           setMenu(null)
           setBrowsedRuntime(null)
+          setFullFor(null)
         }
       })
       .catch((error: unknown) => setFailure(error))
@@ -187,7 +195,9 @@ export const RunnerChip = memo(function RunnerChip({ agent }: { agent: Schemas['
     const nextThinking: ThinkingLevel | null = level && nextLevels.includes(level) ? level : null
     // Only openai-codex takes a speed: leaving it clears the speed the Agent had.
     const tier = provider.id !== 'openai-codex' && agent.serviceTier && agent.serviceTier !== 'default' ? { serviceTier: null } : {}
-    save({ model: { provider: provider.id, modelId: model.id }, thinkingLevel: nextThinking, ...tier }, true)
+    // A runtime whose switch to Full access was confirmed: both go in the same save as its model.
+    const full = fullFor !== null && provider.runtime === fullFor ? { permissionMode: 'full' as const } : {}
+    save({ model: { provider: provider.id, modelId: model.id }, thinkingLevel: nextThinking, ...tier, ...full }, true)
   }
 
   const toggleProvider = (providerId: string) =>
@@ -204,6 +214,8 @@ export const RunnerChip = memo(function RunnerChip({ agent }: { agent: Schemas['
       setFailure(null)
       if (menu === 'harness') {
         setSetupTarget(null)
+        setHoldTarget(null)
+        setFullFor(null)
       } else if (menu === 'model') {
         setQuery('')
         setActiveRow(null)
@@ -213,6 +225,8 @@ export const RunnerChip = memo(function RunnerChip({ agent }: { agent: Schemas['
       setMenu(null)
       setBrowsedRuntime(null)
       setSetupTarget(null)
+      setHoldTarget(null)
+      setFullFor(null)
     }
   }
 
@@ -228,6 +242,7 @@ export const RunnerChip = memo(function RunnerChip({ agent }: { agent: Schemas['
   const selectHarness = (entry: (typeof harnessEntries)[number]) => {
     if (!canRun(entry.readiness)) {
       setSetupTarget(entry.definition.id)
+      setHoldTarget(null)
       return
     }
     setSetupTarget(null)
@@ -236,9 +251,18 @@ export const RunnerChip = memo(function RunnerChip({ agent }: { agent: Schemas['
       setBrowsedRuntime(null)
       return
     }
-    // Switch to browsing the chosen Harness's models so the user picks the target model cleanly in one click.
-    const nextProviders = providers.filter((provider) => provider.runtime === entry.definition.id)
-    setBrowsedRuntime(entry.definition.id)
+    if (entry.block) {
+      setHoldTarget(entry.definition.id)
+      return
+    }
+    browseHarness(entry.definition.id)
+  }
+
+  // Switch to browsing the chosen Harness's models so the user picks the target model cleanly in one click.
+  const browseHarness = (id: AgentRuntime) => {
+    setHoldTarget(null)
+    const nextProviders = providers.filter((provider) => provider.runtime === id)
+    setBrowsedRuntime(id)
     setQuery('')
     setActiveRow(null)
     if (nextProviders.length > 0) {
@@ -248,6 +272,14 @@ export const RunnerChip = memo(function RunnerChip({ agent }: { agent: Schemas['
   }
 
   const setupEntry = setupTarget ? harnessEntries.find((entry) => entry.definition.id === setupTarget) : undefined
+  const holdEntry = holdTarget ? harnessEntries.find((entry) => entry.definition.id === holdTarget) : undefined
+  const hold = holdEntry?.block ? runnerHold(holdEntry.block, holdEntry.definition, mode) : null
+  // The switch to Full access confirmed: browse the runtime's models; the one chosen saves Full access with it.
+  const confirmHold = () => {
+    if (!holdEntry) return
+    setFullFor(holdEntry.definition.id)
+    browseHarness(holdEntry.definition.id)
+  }
   const onlyFull = runtime !== undefined && !runtime.capabilities.permissionModes.includes('supervised')
   const thinkingScale = [...levels].reverse()
   const thinkingMarks = [
@@ -297,13 +329,15 @@ export const RunnerChip = memo(function RunnerChip({ agent }: { agent: Schemas['
             collisionPadding={12}
             onCloseAutoFocus={keepFocusOnSwitch}
             onInteractOutside={ignoreSiblingTrigger}
-            className={cn(POPOVER_CLASS, setupEntry ? 'w-[min(380px,calc(100vw-24px))]' : 'w-[min(256px,calc(100vw-24px))]')}
+            className={cn(POPOVER_CLASS, setupEntry ? 'w-[min(380px,calc(100vw-24px))]' : hold ? 'w-[min(340px,calc(100vw-24px))]' : 'w-[min(256px,calc(100vw-24px))]')}
           >
             <div className="px-2.5 pt-2 pb-1 text-[11px] font-semibold text-ink-500">{menus.harnessTitle}</div>
             <div role="listbox" aria-label={menus.harnessTitle} className="flex flex-col gap-0.5 p-1 pt-0">
               {harnessEntries.map((entry) => {
                 const isCurrent = entry.definition.id === runtime?.id
                 const isProblem = entry.readiness.state === 'problem'
+                // Greyed with a stamp: ready here, but not for this Agent as it is set up (a problem stamp wins).
+                const held = !isProblem && !isCurrent && entry.block ? runnerHold(entry.block, entry.definition, mode) : null
                 const problemLabel =
                   entry.readiness.state === 'problem'
                     ? entry.definition.acpCommandId && entry.readiness.problem === 'not_found'
@@ -316,14 +350,17 @@ export const RunnerChip = memo(function RunnerChip({ agent }: { agent: Schemas['
                     type="button"
                     role="option"
                     aria-selected={isCurrent}
+                    title={held?.reason}
                     onClick={() => selectHarness(entry)}
                     className={cn(
                       'flex w-full cursor-pointer items-center gap-2 rounded-ticket px-2 py-1.5 text-left text-[12.5px] font-medium text-ink transition-colors outline-none hover:bg-surface-hover focus-visible:shadow-focus',
                       isCurrent && 'bg-surface-active',
                       isProblem && 'opacity-75',
+                      held && 'text-ink-500',
+                      entry.definition.id === holdTarget && 'bg-surface-hover',
                     )}
                   >
-                    <RuntimeMark runtime={entry.definition} className="size-5 shrink-0" />
+                    <RuntimeMark runtime={entry.definition} className={cn('size-5 shrink-0', held && 'opacity-50 grayscale')} />
                     <span className="flex min-w-0 flex-1 items-center gap-1.5">
                       <span className="truncate">{entry.definition.name}</span>
                       {entry.definition.acpCommandId && (
@@ -332,10 +369,15 @@ export const RunnerChip = memo(function RunnerChip({ agent }: { agent: Schemas['
                         </span>
                       )}
                     </span>
-                    {entry.readiness.state === 'ready' && (
+                    {entry.readiness.state === 'ready' && !held && (
                       <span className="inline-flex shrink-0 items-center gap-1 font-mono text-[10.5px] text-ink-500">
                         <span aria-hidden="true" className="size-1.5 rounded-full bg-green" />
                         {entry.version}
+                      </span>
+                    )}
+                    {held && (
+                      <span className="shrink-0 rounded-full border border-hairline bg-surface-subtle px-1.5 py-px text-[10px] font-medium text-ink-500">
+                        {held.stamp}
                       </span>
                     )}
                     {problemLabel && (
@@ -351,6 +393,11 @@ export const RunnerChip = memo(function RunnerChip({ agent }: { agent: Schemas['
             {setupEntry && setupEntry.readiness.state === 'problem' && (
               <div className="border-t border-hairline">
                 <RunnerSetup runtime={setupEntry.definition} problem={setupEntry.readiness.problem} version={setupEntry.version} />
+              </div>
+            )}
+            {hold && (
+              <div className="border-t border-hairline">
+                <RunnerHoldPanel hold={hold} onFix={confirmHold} onCancel={() => setHoldTarget(null)} />
               </div>
             )}
           </PopoverPrimitive.Content>
@@ -389,7 +436,7 @@ export const RunnerChip = memo(function RunnerChip({ agent }: { agent: Schemas['
               <div className="flex items-center gap-1.5 border-b border-hairline bg-surface-subtle/60 px-3 py-1.5 text-[11.5px] font-medium text-ink-700">
                 <RuntimeMark runtime={activeRuntimeDef} className="size-4" />
                 <span className="truncate">{activeRuntimeDef.name}</span>
-                <span className="ml-auto text-[11px] text-ink-500">{copy.hint}</span>
+                <span className="ml-auto text-[11px] text-ink-500">{fullFor === browsedRuntime ? t.runtime.picker.hold.chooseModel(activeRuntimeDef.name) : copy.hint}</span>
               </div>
             )}
             <ModelList

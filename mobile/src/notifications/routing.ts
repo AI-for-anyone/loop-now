@@ -95,14 +95,42 @@ function extractRemoteMessage(trigger: unknown): RemoteMessageLike | null {
   return remote as RemoteMessageLike
 }
 
-function extractRawData(notification: NotificationLike | null | undefined): Record<string, unknown> | null {
-  const contentData = notification?.request?.content?.data
-  if (contentData && typeof contentData === 'object' && !Array.isArray(contentData)) {
-    return contentData
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value)
+}
+
+// iOS hands remote notifications over as the whole APNs payload in trigger.payload: `aps` and the
+// relay's keys under `body` (expo-notifications fills content.data from that key).
+function extractApnsPayload(trigger: unknown): Record<string, unknown> | null {
+  if (!isRecord(trigger)) return null
+  const payload = trigger.payload
+  return isRecord(payload) ? payload : null
+}
+
+function extractApnsAlert(trigger: unknown): { title: string | null; body: string | null } {
+  const aps = extractApnsPayload(trigger)?.aps
+  const alert = isRecord(aps) ? aps.alert : null
+  if (typeof alert === 'string') return { title: null, body: alert.trim() || null }
+  if (!isRecord(alert)) return { title: null, body: null }
+  return {
+    title: typeof alert.title === 'string' ? alert.title.trim() || null : null,
+    body: typeof alert.body === 'string' ? alert.body.trim() || null : null,
   }
-  const remoteData = extractRemoteMessage(notification?.request?.trigger)?.data
-  if (remoteData && typeof remoteData === 'object' && !Array.isArray(remoteData)) {
-    return remoteData
+}
+
+// The first place that carries the relay's keys: content.data, Android's remoteMessage.data, or the
+// iOS APNs payload (under body, or at its top level).
+function extractRawData(notification: NotificationLike | null | undefined): Record<string, unknown> | null {
+  const trigger = notification?.request?.trigger
+  const apnsPayload = extractApnsPayload(trigger)
+  const candidates = [
+    notification?.request?.content?.data,
+    extractRemoteMessage(trigger)?.data,
+    apnsPayload?.body,
+    apnsPayload,
+  ]
+  for (const candidate of candidates) {
+    if (isRecord(candidate) && typeof candidate.type === 'string') return candidate
   }
   return null
 }
@@ -130,7 +158,8 @@ export function parseHostEventNotification(
   const kind = isPushEventKind(rawKind) ? rawKind : null
   const path = sanitizeNotificationPath(data.path)
 
-  const rawCount = readStringField(data, 'count')
+  // FCM data values are strings; an APNs payload may carry the count as a number.
+  const rawCount = typeof data.count === 'number' ? String(data.count) : readStringField(data, 'count')
   const parsedCount = rawCount ? Number.parseInt(rawCount, 10) : 1
   const count = Number.isFinite(parsedCount) && parsedCount > 0 ? parsedCount : 1
 
@@ -138,13 +167,16 @@ export function parseHostEventNotification(
   const createdAt = readStringField(data, 'createdAt')
 
   const remoteNotif = extractRemoteMessage(notification.request?.trigger)?.notification
+  const apnsAlert = extractApnsAlert(notification.request?.trigger)
   const title =
     (typeof notification.request?.content?.title === 'string' && notification.request.content.title.trim()) ||
     (typeof remoteNotif?.title === 'string' && remoteNotif.title.trim()) ||
+    apnsAlert.title ||
     null
   const body =
     (typeof notification.request?.content?.body === 'string' && notification.request.content.body.trim()) ||
     (typeof remoteNotif?.body === 'string' && remoteNotif.body.trim()) ||
+    apnsAlert.body ||
     null
 
   const requestId = notification.request?.identifier?.trim() || ''

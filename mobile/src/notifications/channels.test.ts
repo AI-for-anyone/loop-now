@@ -1,5 +1,9 @@
 import * as Notifications from 'expo-notifications'
-import { ANDROID_NOTIFICATION_CHANNELS, ensureAndroidNotificationChannels } from './channels'
+import {
+  ANDROID_NOTIFICATION_CHANNELS,
+  ensureAndroidNotificationChannels,
+  ensureIosNotificationCategories,
+} from './channels'
 
 const EN_COPY = {
   approvals: { name: 'Approvals', description: 'When an Agent waits for your approval' },
@@ -71,5 +75,39 @@ describe('Android notification channels', () => {
     })
     expect(setChannel).not.toHaveBeenCalled()
     expect(ANDROID_NOTIFICATION_CHANNELS).toHaveLength(4)
+  })
+})
+
+describe('iOS notification categories', () => {
+  it('registers the four kinds as categories with the localized name as the hidden-preview text', async () => {
+    const setCategory = jest.fn(async (identifier: string) => ({
+      identifier,
+      actions: [],
+      options: {},
+    }))
+    await ensureIosNotificationCategories(ZH_COPY, {
+      platformOS: 'ios',
+      setNotificationCategoryAsync: setCategory,
+    })
+
+    expect(setCategory.mock.calls.map((call) => call[0])).toEqual([
+      'approvals',
+      'questions',
+      'tasks',
+      'replies',
+    ])
+    expect(setCategory).toHaveBeenCalledWith('approvals', [], {
+      previewPlaceholder: '需要批准',
+    })
+    expect(setCategory).toHaveBeenCalledWith('replies', [], { previewPlaceholder: '回复' })
+  })
+
+  it('is a no-op outside iOS', async () => {
+    const setCategory = jest.fn(async () => null)
+    await ensureIosNotificationCategories(EN_COPY, {
+      platformOS: 'android',
+      setNotificationCategoryAsync: setCategory,
+    })
+    expect(setCategory).not.toHaveBeenCalled()
   })
 })
