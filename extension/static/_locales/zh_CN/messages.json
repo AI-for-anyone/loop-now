@@ -5,7 +5,7 @@
   "statusConnecting": { "message": "正在连 Loop Now…" },
   "statusOffline": { "message": "没连上：这台电脑上的 Loop Now 没开，或者连不上" },
   "statusRefused": { "message": "Loop Now 不认这个扩展：$1" },
-  "statusNoConfig": { "message": "还没设置好：在这台电脑上打开 Loop Now 应用，或者用 Loop Now › 设置 › 浏览器 里的配对码连上。" },
+  "statusNoConfig": { "message": "还没设置好" },
   "tabsHeading": { "message": "“Loop Now”组里的标签 · $1" },
   "noTabs": { "message": "现在没有 Agent 开着的标签。" },
   "ownerTask": { "message": "$1 · 任务 #$2" },
@@ -30,5 +30,6 @@
   "pairNoCode": { "message": "请填 Loop Now 给出的配对码。" },
   "pairFailed": { "message": "没连上：$1" },
   "pairedWith": { "message": "已用配对码连上。" },
-  "pairForget": { "message": "忘掉" }
+  "pairForget": { "message": "忘掉" },
+  "pairIntro": { "message": "在这台电脑上打开 Loop Now 应用，扩展会自己连上；或者用配对码连上：" }
 }

@@ -64,6 +64,8 @@ function render(s: PopupState): void {
   const pair = document.getElementById('pair')!
   if (pairing && pair.hidden) (document.getElementById('pair-server') as HTMLInputElement).value ||= 'http://127.0.0.1:8780'
   pair.hidden = !pairing
+  // Refused: the code is the way back; not set up: the Loop Now app would also connect it by itself.
+  document.getElementById('pair-intro')!.hidden = s.state !== 'no-config'
   document.getElementById('paired')!.hidden = s.source !== 'pairing'
   document.getElementById('tabs-heading')!.textContent = msg('tabsHeading', [String(s.tabs.length)])
   const list = document.getElementById('tabs')!

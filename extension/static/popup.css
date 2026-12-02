@@ -26,12 +26,16 @@ header {
   border-bottom: 1.5px solid var(--ink);
 }
 h1 {
+  flex: none;
+  white-space: nowrap;
   margin: 0;
   font-size: 15px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 #status {
+  flex: 1 1 auto;
+  min-width: 0;
   margin: 0;
   font-size: 12px;
   text-align: right;
