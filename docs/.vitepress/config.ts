@@ -65,6 +65,12 @@ function homeFonts(): Plugin {
   }
 }
 
+// The site description per language, also the sharing description of pages without their own.
+const descriptions = {
+  en: 'A local multi-agent workspace, built to extend with plugins.',
+  zh: '让多个 AI Agent 在本地协作，用插件扩展它们的能力。'
+}
+
 // The two home pages, with their sharing image (1200×630, docs/public/home) and their language for Open Graph.
 const homes: Record<string, { path: string; image: string; alt: string; locale: string }> = {
   'index.md': {
@@ -105,29 +111,34 @@ export default defineConfig({
     // The home page uses the console's self-hosted fonts from web/src/assets/fonts.
     server: { fs: { allow: [repoRoot] } }
   },
-  // Sharing tags per page: the title and description of the page itself; the home pages also get their own card
-  // image, canonical address and language alternates.
-  transformHead({ pageData, title, description }) {
+  // Sharing tags per page, kept in the page's own head data so the client swaps them on every in-site navigation (a
+  // transformHead tag would stay from the first page loaded): the page's title and description; the home pages also
+  // get their own card image, canonical address and language alternates.
+  transformPageData(pageData) {
     const home = homes[pageData.relativePath]
-    const tags: HeadConfig[] = [
+    const zh = pageData.relativePath.startsWith('zh/')
+    const title = pageData.frontmatter.titleTemplate === false ? pageData.title : `${pageData.title} | Loop Now`
+    const description = pageData.description || (zh ? descriptions.zh : descriptions.en)
+    const head: HeadConfig[] = [
       ['meta', { property: 'og:title', content: title }],
       ['meta', { property: 'og:description', content: description }],
       ['meta', { property: 'og:image', content: `${siteUrl}${home ? home.image : 'og-console.png'}` }]
     ]
-    if (!home) return tags
-    const url = `${siteUrl}${home.path}`
-    tags.push(
-      ['meta', { property: 'og:image:width', content: '1200' }],
-      ['meta', { property: 'og:image:height', content: '630' }],
-      ['meta', { property: 'og:image:alt', content: home.alt }],
-      ['meta', { property: 'og:url', content: url }],
-      ['meta', { property: 'og:locale', content: home.locale }],
-      ['link', { rel: 'canonical', href: url }],
-      ['link', { rel: 'alternate', hreflang: 'en', href: siteUrl }],
-      ['link', { rel: 'alternate', hreflang: 'zh-CN', href: `${siteUrl}zh/` }],
-      ['link', { rel: 'alternate', hreflang: 'x-default', href: siteUrl }]
-    )
-    return tags
+    if (home) {
+      const url = `${siteUrl}${home.path}`
+      head.push(
+        ['meta', { property: 'og:image:width', content: '1200' }],
+        ['meta', { property: 'og:image:height', content: '630' }],
+        ['meta', { property: 'og:image:alt', content: home.alt }],
+        ['meta', { property: 'og:url', content: url }],
+        ['meta', { property: 'og:locale', content: home.locale }],
+        ['link', { rel: 'canonical', href: url }],
+        ['link', { rel: 'alternate', hreflang: 'en', href: siteUrl }],
+        ['link', { rel: 'alternate', hreflang: 'zh-CN', href: `${siteUrl}zh/` }],
+        ['link', { rel: 'alternate', hreflang: 'x-default', href: siteUrl }]
+      )
+    }
+    pageData.frontmatter.head = [...(pageData.frontmatter.head ?? []), ...head]
   },
   // The home pages use no Inter, so they skip the default theme's preload of it.
   transformHtml(code, _id, { pageData }) {
@@ -150,7 +161,7 @@ export default defineConfig({
       label: 'English',
       lang: 'en',
       title: 'Loop Now',
-      description: 'A local multi-agent workspace, built to extend with plugins.',
+      description: descriptions.en,
       themeConfig: {
         nav: [
           {
@@ -213,7 +224,7 @@ export default defineConfig({
       lang: 'zh-CN',
       link: '/zh/',
       title: 'Loop Now',
-      description: '让多个 AI Agent 在本地协作，用插件扩展它们的能力。',
+      description: descriptions.zh,
       themeConfig: {
         nav: [
           {

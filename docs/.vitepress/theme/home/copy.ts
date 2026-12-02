@@ -300,7 +300,7 @@ export const homeCopy: Record<HomeLocale, HomeCopy> = {
     install: {
       kicker: '最快的装法',
       title: { before: '让 ', lat: 'Agent', after: '帮你装' },
-      lead: '已经在用 Claude Code、Codex 或别的编程 Agent？把右边这段话发给它。它会按你的电脑选版本、核对下载的文件、启动起来，再告诉你控制台的地址。',
+      lead: '已经在用 Claude Code、Codex 或别的编程 Agent？把这段话发给它。它会按你的电脑选版本、核对下载的文件、启动起来，再告诉你控制台的地址。',
       steps: ['复制这段话', '发给你的 Agent', '它装好叫你'],
       card: '发给你的 Agent',
       copy: '复制',

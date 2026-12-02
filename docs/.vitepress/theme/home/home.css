@@ -379,7 +379,9 @@ html:has(.lnh) {
 }
 .lnh-hero-c1 {
   width: 87.5cqw;
-  left: -13.4cqw;
+  /* Reaches left past the screenshot only as far as the headline leaves room (the mockup's -13.4cqw at most), so no
+     text is ever printed over it. */
+  left: max(-13.4cqw, calc(88px - 8.5vw));
   top: -12.8cqw;
 }
 .lnh-hero-c2 {
@@ -698,12 +700,16 @@ html:has(.lnh) {
   color: var(--pale);
 }
 .lnh-alt a {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
   margin: 0 14px 0 6px;
-  padding: 10px 0 2px;
   color: var(--yellow);
   font-weight: 700;
-  border-bottom: 2px solid var(--yellow);
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 5px;
 }
 
 /* 5. Four features */
@@ -1227,7 +1233,7 @@ html:has(.lnh) {
 .lnh-footer nav a {
   display: flex;
   align-items: center;
-  min-height: 40px;
+  min-height: 44px;
   font-size: 15px;
   color: var(--pale);
 }
@@ -1282,6 +1288,9 @@ html:has(.lnh) {
   .lnh-hero-art {
     width: min(100%, 680px);
     margin: 128px auto 0;
+  }
+  .lnh-hero-c1 {
+    left: -13.4cqw;
   }
   .lnh-video,
   .lnh-install,
@@ -1528,11 +1537,13 @@ html:has(.lnh) {
   .lnh-btn {
     width: 100%;
   }
+  /* One row down to 360px, so a wrapped GitHub pill never sits under the logo. */
   .lnh-nav {
-    gap: 4px 16px;
+    flex-wrap: nowrap;
+    gap: 4px 10px;
   }
   .lnh-logo {
-    font-size: 21px;
+    font-size: 20px;
   }
 }
 
