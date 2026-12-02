@@ -53,7 +53,10 @@ type Options struct {
 	GoogleResolver            cliauth.GrantResolver
 	GoogleRuntimeEntry        string
 	CodexServiceTierExtension string
-	WorkRoot                  string
+	// PiBrowserExtension is Loop Now's browser tools for Pi (auth-helper/pi-browser-tools.mjs), loaded for an Agent that
+	// may use Chrome; Pi does not start for one when it is missing or not this build's.
+	PiBrowserExtension string
+	WorkRoot           string
 	// PiBin is the pi executable (tests); empty means look it up on the PATH of the user's login shell (UserPath).
 	PiBin        string
 	GitBin       string

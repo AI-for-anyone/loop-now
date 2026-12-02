@@ -41,9 +41,10 @@ type Caller interface {
 }
 
 // toolCallID is the CLI's id of a tool call from the request's _meta: Claude Code sends claudecode/toolUseId (the
-// tool_use id its run record shows), Codex callId (its item id).
+// tool_use id its run record shows), Codex callId (its item id), Loop Now's browser tools extension for Pi
+// loop-now/toolCallId (Pi's tool call id).
 func toolCallID(meta map[string]json.RawMessage) string {
-	for _, key := range []string{"claudecode/toolUseId", "callId"} {
+	for _, key := range []string{"claudecode/toolUseId", "callId", "loop-now/toolCallId"} {
 		var id string
 		if json.Unmarshal(meta[key], &id) == nil && id != "" && len(id) <= 256 {
 			return id
@@ -128,7 +129,7 @@ func (s *Server) handle(ctx context.Context, req request) {
 	case "ping":
 		s.reply(req.ID, map[string]any{}, nil)
 	case "tools/list":
-		s.reply(req.ID, map[string]any{"tools": toolList()}, nil)
+		s.reply(req.ID, map[string]any{"tools": browsertools.MCPList()}, nil)
 	case "tools/call":
 		var p struct {
 			Name      string                     `json:"name"`
@@ -201,15 +202,6 @@ func (s *Server) reply(id json.RawMessage, result any, e *rpcError) {
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
 	_, _ = s.out.Write(append(b, '\n'))
-}
-
-func toolList() []map[string]any {
-	var out []map[string]any
-	for _, t := range browsertools.List() {
-		out = append(out, map[string]any{"name": t.Name, "description": t.Description, "inputSchema": t.InputSchema,
-			"annotations": map[string]any{"readOnlyHint": !t.Acts, "openWorldHint": true}})
-	}
-	return out
 }
 
 // HTTPCaller runs tools through the Agent API. A conn.Client keeps what its last response said, so each call (calls may

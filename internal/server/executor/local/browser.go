@@ -11,6 +11,7 @@ import (
 	"loop-now/internal/browsertools"
 	"loop-now/internal/server/agentconfig"
 	"loop-now/internal/server/browser"
+	"loop-now/internal/server/executor/local/acp"
 )
 
 // browserCommand is loopctl's browser MCP server (`loopctl browser mcp`), which a CLI starts for an Agent that may use
@@ -56,6 +57,52 @@ func codexBrowserMCP(command string) map[string]any {
 
 // isBrowserTool reports whether a tool Claude Code asks about is one of Loop Now's browser tools.
 func isBrowserTool(name string) bool { return strings.HasPrefix(name, claudeBrowserTools) }
+
+// acpBrowserMCP is the browser MCP server an ACP session of an Agent that may use Chrome is given (session/new and
+// session/load), with no variables of its own: the agent's environment, which its MCP servers inherit, carries the
+// Agent's identity. Variables given here would be kept with the session (agy 1.5.20 writes them into its conversation
+// database), and the token must not be.
+func acpBrowserMCP(command string) []acp.MCPServer {
+	if command == "" {
+		return nil
+	}
+	return []acp.MCPServer{{Name: browsertools.ServerName, Command: command, Args: browserMCPArgs}}
+}
+
+// grokBrowserAllow is Grok's allow rule for every tool of the browser MCP server (MCPTool(<server>__<tool>) with a
+// glob, as Grok 2.0.5 documents): its own prompt stays out of the way, the server asks the person.
+const grokBrowserAllow = "MCPTool(" + browsertools.ServerName + "__*)"
+
+// acpBrowserTool reports whether an ACP permission request is about one of Loop Now's browser tools: a tool that is
+// not a command, file change or fetch, named (by its name when the agent gives one, else by its title, "Run …" as agy
+// puts it) as the agent names an MCP server's tool: mcp_<server>_<tool> (agy), <server>__<tool> (Grok) or
+// mcp__<server>__<tool> (Claude Code's form).
+func acpBrowserTool(r acp.PermissionRequest) bool {
+	switch r.Kind {
+	case "execute", "edit", "delete", "move", "fetch":
+		return false
+	}
+	name := r.Name
+	if name == "" {
+		name = strings.TrimPrefix(strings.TrimSpace(r.Title), "Run ")
+	}
+	for _, prefix := range []string{"mcp_" + browsertools.ServerName + "_", browsertools.ServerName + "__", "mcp__" + browsertools.ServerName + "__"} {
+		if tool, ok := strings.CutPrefix(name, prefix); ok {
+			_, known := browsertools.Lookup(tool)
+			return known
+		}
+	}
+	return false
+}
+
+// piBrowserEnv is what Loop Now's browser tools extension for Pi (auth-helper/pi-browser-tools.mjs) reads: loopctl,
+// whose browser MCP server it starts, and the tools as that server lists them, which it gives Pi as direct tools
+// (mcp__loop_now_browser__<tool>). Pi's own MCP support is not used: without the person's own configuration Pi runs
+// with --no-mcp, and it cannot connect one MCP server alone.
+func piBrowserEnv(command string) []string {
+	tools, _ := json.Marshal(browsertools.MCPList())
+	return []string{"LOOP_NOW_BROWSER_MCP=" + command, "LOOP_NOW_BROWSER_TOOLS=" + string(tools)}
+}
 
 // BrowserCaller implements browser.Callers: what the live process of an instance runs as.
 func (e *Executor) BrowserCaller(instance uuid.UUID) (browser.Caller, bool) {

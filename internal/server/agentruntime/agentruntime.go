@@ -90,7 +90,7 @@ type Capabilities struct {
 	// LocalConfig: can load the person's own CLI configuration, as in their terminal (Agent.useLocalConfig).
 	LocalConfig bool `json:"localConfig"`
 	// Chrome: can use the person's own Chrome through Loop Now's browser extension and its browser tools
-	// (Agent.chromeAccess): its CLI is given loopctl's browser MCP server.
+	// (Agent.chromeAccess): its CLI is given loopctl's browser MCP server (Pi through an extension of Loop Now's).
 	Chrome bool `json:"chrome"`
 }
 
@@ -196,7 +196,7 @@ func LocalCommandRuntimeID(id uuid.UUID) string { return LocalCommandPrefix + id
 func LocalCommandRuntime(id uuid.UUID, name string, cmd LocalCommand) Runtime {
 	rid := LocalCommandRuntimeID(id)
 	return Runtime{ID: rid, Name: name, Providers: []string{rid}, Capabilities: Capabilities{RealHome: true, PermissionModes: []string{ModeSupervised, ModeFull},
-		PermissionAsksByOwnRules: true, WorkingDirectory: true, NativeCommands: true, TypedCommands: true, SessionCommands: []string{CommandCompact}, CompactIfListed: true},
+		PermissionAsksByOwnRules: true, WorkingDirectory: true, Chrome: true, NativeCommands: true, TypedCommands: true, SessionCommands: []string{CommandCompact}, CompactIfListed: true},
 		Command: &cmd, CommandID: id, TextGeneration: &TextGeneration{Rank: localCommandWriterRank}}
 }
 
@@ -285,7 +285,7 @@ var registry = []Runtime{
 		ID:   Pi,
 		Name: "Pi",
 		Capabilities: Capabilities{NativeCommands: true, TypedCommands: true, SessionCommands: SessionCommands, TaskFork: true, ReadsEntryFile: true,
-			PermissionModes: fullOnly(), CommandPrefix: "pi", WorkingDirectory: true, LocalConfig: true, ModelSwitch: true},
+			PermissionModes: fullOnly(), CommandPrefix: "pi", WorkingDirectory: true, LocalConfig: true, Chrome: true, ModelSwitch: true},
 		Setup:      piSetup,
 		MinVersion: "1.5.1",
 	},
@@ -317,7 +317,7 @@ var registry = []Runtime{
 		Name:      "Grok",
 		Providers: []string{GrokProvider},
 		Capabilities: Capabilities{RealHome: true, StopEndsBackgroundTasks: true,
-			PermissionModes: allModes(), PermissionAsksByOwnRules: true, WorkingDirectory: true, NativeCommands: true, TypedCommands: true,
+			PermissionModes: allModes(), PermissionAsksByOwnRules: true, WorkingDirectory: true, Chrome: true, NativeCommands: true, TypedCommands: true,
 			SessionCommands: []string{CommandCompact}, CompactIfListed: true, ModelSwitch: true},
 		Setup:          grokSetup,
 		MinVersion:     "1.0.88",
@@ -331,7 +331,7 @@ var registry = []Runtime{
 		Name:      "Antigravity",
 		Providers: []string{AntigravityProvider},
 		Capabilities: Capabilities{RealHome: true, StopEndsBackgroundTasks: true, PermissionModes: allModes(),
-			PermissionAsksByOwnRules: true, WorkingDirectory: true, NativeCommands: true, TypedCommands: true,
+			PermissionAsksByOwnRules: true, WorkingDirectory: true, Chrome: true, NativeCommands: true, TypedCommands: true,
 			SessionCommands: []string{CommandCompact}, CompactIfListed: true, ModelSwitch: true},
 		Setup:          antigravitySetup,
 		MinVersion:     "1.5.14",

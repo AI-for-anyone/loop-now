@@ -8,7 +8,15 @@ import (
 
 // ValidateServiceTierEntry admits only the binary's own fixed adapter, never
 // a project-supplied extension. Install materializes it with the other assets.
-func ValidateServiceTierEntry(path string) bool {
+func ValidateServiceTierEntry(path string) bool { return validEntry(path, "codex-service-tier.mjs") }
+
+// ValidatePiBrowserEntry admits only the binary's own Pi extension of Loop Now's
+// browser tools (pi-browser-tools.mjs), installed with the other assets.
+func ValidatePiBrowserEntry(path string) bool { return validEntry(path, "pi-browser-tools.mjs") }
+
+// validEntry reports whether path is a regular file whose content is the
+// embedded asset name.
+func validEntry(path, name string) bool {
 	if !filepath.IsAbs(path) {
 		return false
 	}
@@ -16,7 +24,7 @@ func ValidateServiceTierEntry(path string) bool {
 	if err != nil || !info.Mode().IsRegular() {
 		return false
 	}
-	expected, err := assets.ReadFile("codex-service-tier.mjs")
+	expected, err := assets.ReadFile(name)
 	if err != nil || info.Size() != int64(len(expected)) {
 		return false
 	}

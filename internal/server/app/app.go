@@ -407,6 +407,7 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 	}
 	a.Executor = local.New(local.Options{Models: models, Hooks: appHooks{a}, Permissions: permissionSvc, LarkFactory: larkFactory, GoogleResolver: googleCoordinator, GoogleRuntimeEntry: filepath.Join(authRoot, "google_runtime.py"),
 		CodexServiceTierExtension: filepath.Join(authRoot, "codex-service-tier.mjs"),
+		PiBrowserExtension:        filepath.Join(authRoot, "pi-browser-tools.mjs"),
 		WorkRoot:                  res.WorkRoot, PiBin: o.PiBin, GitBin: res.GitBin, ExecBasePath: res.ExecBasePath, Passthrough: cfg.ExecEnvPassthrough,
 		Username: username, MaxProcesses: cfg.PiMaxProcesses, IdleTimeout: cfg.PiIdleTimeout, StartTimeout: cfg.PiStartTimeout,
 		StopGrace: cfg.PiStopGrace, AbortTimeout: cfg.AbortTimeout, ACPBackgroundWait: cfg.ACPBackgroundWait, CloneTimeout: cfg.GitCloneTimeout, InstanceID: a.InstanceID, Hostname: host,
