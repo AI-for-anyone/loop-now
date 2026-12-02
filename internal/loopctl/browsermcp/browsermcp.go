@@ -35,9 +35,21 @@ type Result struct {
 	IsError bool      `json:"isError"`
 }
 
-// Caller runs one browser tool.
+// Caller runs one browser tool; toolCallID is the CLI's id of the call, empty when it gave none.
 type Caller interface {
-	Call(ctx context.Context, tool string, input json.RawMessage) (Result, error)
+	Call(ctx context.Context, tool string, input json.RawMessage, toolCallID string) (Result, error)
+}
+
+// toolCallID is the CLI's id of a tool call from the request's _meta: Claude Code sends claudecode/toolUseId (the
+// tool_use id its run record shows), Codex callId (its item id).
+func toolCallID(meta map[string]json.RawMessage) string {
+	for _, key := range []string{"claudecode/toolUseId", "callId"} {
+		var id string
+		if json.Unmarshal(meta[key], &id) == nil && id != "" && len(id) <= 256 {
+			return id
+		}
+	}
+	return ""
 }
 
 // protocolVersions are the MCP versions this server speaks; it answers with the client's when it is one of them.
@@ -119,8 +131,9 @@ func (s *Server) handle(ctx context.Context, req request) {
 		s.reply(req.ID, map[string]any{"tools": toolList()}, nil)
 	case "tools/call":
 		var p struct {
-			Name      string          `json:"name"`
-			Arguments json.RawMessage `json:"arguments"`
+			Name      string                     `json:"name"`
+			Arguments json.RawMessage            `json:"arguments"`
+			Meta      map[string]json.RawMessage `json:"_meta"`
 		}
 		if err := json.Unmarshal(req.Params, &p); err != nil || p.Name == "" {
 			s.reply(req.ID, nil, &rpcError{Code: -32602, Message: "tools/call needs a tool name"})
@@ -144,7 +157,7 @@ func (s *Server) handle(ctx context.Context, req request) {
 				s.mu.Unlock()
 				cancel()
 			}()
-			res, err := s.Caller.Call(cctx, p.Name, p.Arguments)
+			res, err := s.Caller.Call(cctx, p.Name, p.Arguments, toolCallID(p.Meta))
 			if cctx.Err() != nil {
 				return // cancelled: no answer
 			}
@@ -205,11 +218,15 @@ type HTTPCaller struct{ NewClient func() *conn.Client }
 
 // Call posts the tool to /browser/actions; an error from the server or the connection becomes a result the model
 // reads.
-func (h HTTPCaller) Call(ctx context.Context, tool string, input json.RawMessage) (Result, error) {
+func (h HTTPCaller) Call(ctx context.Context, tool string, input json.RawMessage, toolCallID string) (Result, error) {
 	if len(input) == 0 {
 		input = json.RawMessage("{}")
 	}
-	body, _ := json.Marshal(map[string]any{"tool": tool, "input": input})
+	req := map[string]any{"tool": tool, "input": input}
+	if toolCallID != "" {
+		req["toolCallId"] = toolCallID
+	}
+	body, _ := json.Marshal(req)
 	resp, e := h.NewClient().Do(ctx, conn.Request{Method: http.MethodPost, Path: []string{"browser", "actions"}, Body: body, ContentType: "application/json"})
 	if e != nil {
 		return Result{}, errors.New(errorText(e))
@@ -234,7 +251,7 @@ func errorText(e *output.Error) string {
 // unavailable answers every call when loopctl has no Agent identity.
 type unavailable struct{ why string }
 
-func (u unavailable) Call(context.Context, string, json.RawMessage) (Result, error) {
+func (u unavailable) Call(context.Context, string, json.RawMessage, string) (Result, error) {
 	return Result{}, errors.New(u.why)
 }
 

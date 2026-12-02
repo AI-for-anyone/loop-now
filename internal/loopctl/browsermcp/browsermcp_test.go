@@ -85,9 +85,9 @@ type fakeCaller struct {
 	ended chan error
 }
 
-func (f *fakeCaller) Call(ctx context.Context, tool string, input json.RawMessage) (browsermcp.Result, error) {
+func (f *fakeCaller) Call(ctx context.Context, tool string, input json.RawMessage, toolCallID string) (browsermcp.Result, error) {
 	f.mu.Lock()
-	f.calls = append(f.calls, tool+" "+string(input))
+	f.calls = append(f.calls, strings.TrimSpace(tool+" "+string(input)+" "+toolCallID))
 	f.mu.Unlock()
 	if tool == "wait" && f.block != nil {
 		select {
@@ -150,7 +150,8 @@ func TestInitializeListAndCall(t *testing.T) {
 			t.Fatalf("tool %d: %+v", i, tool)
 		}
 	}
-	s.send(map[string]any{"jsonrpc": "2.0", "id": "a", "method": "tools/call", "params": map[string]any{"name": "screenshot", "arguments": map[string]any{"tabId": 4}}})
+	s.send(map[string]any{"jsonrpc": "2.0", "id": "a", "method": "tools/call", "params": map[string]any{"name": "screenshot", "arguments": map[string]any{"tabId": 4},
+		"_meta": map[string]any{"claudecode/toolUseId": "toolu_9", "progressToken": 2}}})
 	a := s.read()
 	var res browsermcp.Result
 	if err := json.Unmarshal(a.Result, &res); err != nil || string(a.ID) != `"a"` {
@@ -167,7 +168,12 @@ func TestInitializeListAndCall(t *testing.T) {
 	if a := s.read(); a.Error != nil || string(a.ID) != "6" {
 		t.Fatalf("ping: %+v", a)
 	}
-	if f.calls[0] != `screenshot {"tabId":4}` {
+	s.send(map[string]any{"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": map[string]any{"name": "tabs_list", "arguments": map[string]any{},
+		"_meta": map[string]any{"callId": "exec-1", "x-codex-turn-metadata": map[string]any{}}}})
+	if a := s.read(); a.Error != nil {
+		t.Fatalf("Codex call: %+v", a)
+	}
+	if f.calls[0] != `screenshot {"tabId":4} toolu_9` || f.calls[1] != `tabs_list {} exec-1` {
 		t.Fatalf("calls %v", f.calls)
 	}
 }
@@ -254,12 +260,13 @@ func TestMainCallsTheAgentAPIWithTheAgentsToken(t *testing.T) {
 	defer srv.Close()
 	env := map[string]string{"LOOPCTL_AGENT_URL": srv.URL + "/agent/v1", "LOOPCTL_AGENT_TOKEN": "lna_abc.def"}
 	lines := runMain(t, env, []string{
-		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"tabs_list","arguments":{}}}`,
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"tabs_list","arguments":{},"_meta":{"claudecode/toolUseId":"toolu_7"}}}`,
 		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"tabs_close","arguments":{"tabId":1}}}`,
 	}, 2)
 	mu.Lock()
 	defer mu.Unlock()
-	if len(got) != 2 || (got[0] != `POST /agent/v1/browser/actions Bearer lna_abc.def {"input":{},"tool":"tabs_list"}` && got[1] != `POST /agent/v1/browser/actions Bearer lna_abc.def {"input":{},"tool":"tabs_list"}`) {
+	want := `POST /agent/v1/browser/actions Bearer lna_abc.def {"input":{},"tool":"tabs_list","toolCallId":"toolu_7"}`
+	if len(got) != 2 || (got[0] != want && got[1] != want) {
 		t.Fatalf("requests: %q", got)
 	}
 	all := strings.Join(lines, "\n")
