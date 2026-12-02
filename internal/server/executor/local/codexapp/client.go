@@ -455,10 +455,11 @@ func (c *Client) notification(method string, params json.RawMessage) {
 	c.mu.Lock()
 	t, obs := c.turn, c.observer
 	c.mu.Unlock()
-	if t != nil {
+	if t != nil && !t.over() {
 		t.notification(c, method, params)
 		return
 	}
+	// A turn that has ended may still be registered for a moment: Codex can start its next one right away.
 	if method == "turn/started" {
 		c.stopOwnTurn(params, obs)
 	}

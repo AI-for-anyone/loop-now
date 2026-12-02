@@ -453,7 +453,7 @@ func (t *turn) completed(status string, turnErr *TurnError) {
 	}
 	if t.goal && status == "completed" && !wanted && t.goalStatus == "active" {
 		// Codex goes on with the goal in a turn of its own.
-		t.id, t.lastMessage = "", ""
+		t.id, t.lastMessage, t.failure = "", "", nil
 		t.waitForGoalTurn()
 		t.mu.Unlock()
 		return
@@ -516,6 +516,13 @@ func (t *turn) fail(code, msg string) {
 // exited ends the turn when the process exits during it.
 func (t *turn) exited() {
 	t.fail(executor.ErrRuntimeExited, "The Codex process exited.")
+}
+
+// over reports that the turn has ended.
+func (t *turn) over() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.finished
 }
 
 func (t *turn) finish(r runturn.Result) {

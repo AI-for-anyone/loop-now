@@ -13,9 +13,9 @@ import (
 
 // TestRealAppServer checks the protocol assumptions against the Codex installed on this computer, without a
 // conversation and without the user's login: a temporary Codex home, initialize, a thread start (prompts off, full
-// access, which is refused in the granular form without the experimental API), reading the thread's goal and its settings,
-// which does not save it (clearing or setting the goal does), and a thread that was never saved is not found. It runs only when LOOP_NOW_TEST_CODEX_BIN names the codex
-// executable (CI skips it).
+// access, which is refused in the granular form without the experimental API), reading the thread's goal and setting
+// its model and effort, which do not save it (clearing or setting the goal does), and a thread that was never saved is
+// not found. It runs only when LOOP_NOW_TEST_CODEX_BIN names the codex executable (CI skips it).
 func TestRealAppServer(t *testing.T) {
 	bin := os.Getenv("LOOP_NOW_TEST_CODEX_BIN")
 	if bin == "" {
