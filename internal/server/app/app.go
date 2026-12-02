@@ -255,6 +255,13 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 	if err != nil {
 		return a, err
 	}
+	// A new version's first start: copy the databases before its migrations change them, so the version before can
+	// open the copy again. Not starting beats migrating without a way back.
+	if path, err := maintenance.BackupBeforeMigrating(ctx, a.Store, cfg.BackupDir, time.Now()); err != nil {
+		return a, err
+	} else if path != "" {
+		log.Info("backed up the databases before migrating them; the version before can open this copy", "dir", path)
+	}
 	if err = a.Store.Migrate(ctx, log); err != nil {
 		return a, err
 	}

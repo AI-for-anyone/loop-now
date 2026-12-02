@@ -13,6 +13,7 @@ import (
 
 	"loop-now/internal/server/db"
 	"loop-now/internal/server/store"
+	"loop-now/internal/server/store/schema"
 	"loop-now/internal/testutil/sqlitetest"
 )
 
@@ -134,5 +135,52 @@ func TestBackupFailureLeavesNothing(t *testing.T) {
 	}
 	if _, err := Backup(ctx, st.Pool, dir, now); err == nil {
 		t.Fatal("should refuse when a backup for the same moment exists")
+	}
+}
+
+// A new version's first start backs the databases up before its migrations change them, so the version before can be
+// opened again on the copy; a new database and one already migrated are left alone.
+func TestBackupBeforeMigrating(t *testing.T) {
+	ctx := context.Background()
+	log := slog.New(slog.DiscardHandler)
+	now := time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC)
+
+	dataDir, dir := t.TempDir(), t.TempDir()
+	st, err := store.Open(ctx, db.Options{Dir: dataDir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if path, err := BackupBeforeMigrating(ctx, st, dir, now); err != nil || path != "" {
+		t.Fatalf("a new database has nothing to go back to: %q %v", path, err)
+	}
+	if err := st.MigrateTo(ctx, log, schema.Baseline); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.EnsureDefaults(ctx, "o", "kept project"); err != nil {
+		t.Fatal(err)
+	}
+	path, err := BackupBeforeMigrating(ctx, st, dir, now)
+	if err != nil || path != filepath.Join(dir, now.Format(backupLayout)) {
+		t.Fatalf("pending migrations on a database in use need a backup first: %q %v", path, err)
+	}
+	backup, err := db.Open(ctx, db.Options{Dir: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer backup.Close()
+	if v, err := schema.Version(ctx, backup); err != nil || v != schema.Baseline {
+		t.Fatalf("the backup holds the version before migrating: %d %v", v, err)
+	}
+	var name string
+	if err := backup.QueryRow(ctx, `SELECT name FROM projects`).Scan(&name); err != nil || name != "kept project" {
+		t.Fatalf("the backup holds the data: %q %v", name, err)
+	}
+
+	if err := st.Migrate(ctx, log); err != nil {
+		t.Fatal(err)
+	}
+	if path, err := BackupBeforeMigrating(ctx, st, dir, now.Add(time.Hour)); err != nil || path != "" {
+		t.Fatalf("nothing pending, no backup: %q %v", path, err)
 	}
 }
