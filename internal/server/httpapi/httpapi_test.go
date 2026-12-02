@@ -79,6 +79,17 @@ func (q *quickExec) list(agentID uuid.UUID, runtime string, commands ...executor
 	q.listed[agentID] = list
 }
 
+// listOld sets a list as versions before 2026-12 saved it: without the restart version of the process that reported
+// it, read at the given time.
+func (q *quickExec) listOld(agentID uuid.UUID, runtime string, at time.Time, commands ...executor.RuntimeCommand) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.listed == nil {
+		q.listed = map[uuid.UUID]*executor.RuntimeCommands{}
+	}
+	q.listed[agentID] = &executor.RuntimeCommands{CapturedAt: at.UTC(), Runtime: runtime, Commands: commands}
+}
+
 func (q *quickExec) Execute(ctx context.Context, req executor.Request, sink executor.Sink) (executor.Result, error) {
 	if req.Origin == executor.OriginConsoleCompact {
 		if q.compactSkip != "" {

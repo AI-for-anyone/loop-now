@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
@@ -265,4 +266,26 @@ func TestLocalConfigChangePushesSessionUpdated(t *testing.T) {
 		}
 	}
 	t.Fatal("turning on the local configuration should push session.updated")
+}
+
+// After a Loop Now update the CLI's list on disk has no restart version: turning the person's own CLI configuration on
+// or off still leaves it behind (the menu has no CLI list), while before the change it is shown.
+func TestLocalConfigChangeLeavesAnOldListBehind(t *testing.T) {
+	e := newEnv(t)
+	reg := modelcatalog.NewRegistry(e.api.Models.Snapshot())
+	e.api.Models, e.api.Config.Models = reg, reg
+	for _, turnOn := range []bool{true, false} {
+		agent, path := e.newAgent(fmt.Sprintf("Old list %v", turnOn))
+		e.expect(200, "PATCH", path, map[string]any{"model": map[string]string{"provider": "claude-code", "modelId": "sonnet"}, "useLocalConfig": !turnOn})
+		time.Sleep(5 * time.Millisecond)
+		e.ex.listOld(agent.ID, "claude-code", time.Now(), executor.RuntimeCommand{Name: "greet", Origin: "user"})
+		if l := decode[commandList](t, e.expect(200, "GET", path+"/commands", nil)); l.CapturedAt == nil || len(l.Commands) != 8 {
+			t.Fatalf("turn on %v, before: %+v", turnOn, l)
+		}
+		time.Sleep(5 * time.Millisecond)
+		e.expect(200, "PATCH", path, map[string]any{"useLocalConfig": turnOn})
+		if l := decode[commandList](t, e.expect(200, "GET", path+"/commands", nil)); l.CapturedAt != nil || len(l.Commands) != 7 {
+			t.Fatalf("turn on %v, after: %+v", turnOn, l)
+		}
+	}
 }

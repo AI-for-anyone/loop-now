@@ -286,3 +286,57 @@ func TestSessionUpdatedWhenTheListChanges(t *testing.T) {
 		t.Fatalf("nothing more without a change: %+v", e.sessionUpdates()[before:])
 	}
 }
+
+// A list saved before lists carried a restart version (a Loop Now update) counts until the Agent's settings change:
+// after turning the person's own CLI configuration on, the menu leaves it out and /greet goes to the CLI as typed;
+// after turning it off, the old list with the person's /greet is left out of the menu too. A list read after the last
+// change still counts.
+func TestCLICommandOldListAfterSettingsChange(t *testing.T) {
+	ctx := context.Background()
+	menuCLI := func(e *env) (bool, int) {
+		t.Helper()
+		m, err := e.svc.Menu(ctx, e.agent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m.CapturedAt != nil, len(m.Commands)
+	}
+	setLocal := func(e *env, on bool) {
+		t.Helper()
+		time.Sleep(5 * time.Millisecond) // the change comes after the list was read
+		if _, err := e.st.UpdateAgent(ctx, e.agent, store.AgentPatch{UseLocalConfig: &on}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	on := newEnv(t)
+	on.switchModel("claude-code", "sonnet")
+	time.Sleep(5 * time.Millisecond)
+	on.ex.listOld(on.agent, "claude-code", time.Now(), claudeList()...)
+	if listed, n := menuCLI(on); !listed || n != 9 {
+		t.Fatalf("an old list read after the last change counts: %v %d", listed, n)
+	}
+	setLocal(on, true)
+	if listed, n := menuCLI(on); listed || n != 7 {
+		t.Fatalf("turned on: the old list is left out: %v %d", listed, n)
+	}
+	on.mustSend("/greet Ann", "")
+	on.waitStarted("/greet Ann")
+	on.waitIdle()
+	if got := strings.Join(on.ex.commandsSent, " "); got != "greet" {
+		t.Fatalf("turned on: /greet goes as typed: %s", got)
+	}
+
+	off := newEnv(t)
+	off.switchModel("claude-code", "sonnet")
+	setLocal(off, true)
+	time.Sleep(5 * time.Millisecond)
+	off.ex.listOld(off.agent, "claude-code", time.Now(), append(claudeList(), executor.RuntimeCommand{Name: "greet", Origin: "user"})...)
+	if listed, n := menuCLI(off); !listed || n != 10 {
+		t.Fatalf("the old list with /greet: %v %d", listed, n)
+	}
+	setLocal(off, false)
+	if listed, n := menuCLI(off); listed || n != 7 {
+		t.Fatalf("turned off: the old list with /greet is left out: %v %d", listed, n)
+	}
+}

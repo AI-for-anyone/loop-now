@@ -77,6 +77,17 @@ func (f *fakeExec) list(agentID uuid.UUID, runtime string, commands ...executor.
 	f.listed[agentID] = list
 }
 
+// listOld sets a list as versions before 2026-12 saved it: without the restart version of the process that reported
+// it, read at the given time.
+func (f *fakeExec) listOld(agentID uuid.UUID, runtime string, at time.Time, commands ...executor.RuntimeCommand) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.listed == nil {
+		f.listed = map[uuid.UUID]*executor.RuntimeCommands{}
+	}
+	f.listed[agentID] = &executor.RuntimeCommands{CapturedAt: at.UTC(), Runtime: runtime, Commands: commands}
+}
+
 func (f *fakeExec) RestartOnNextMessage(context.Context, uuid.UUID) (bool, error) {
 	return f.restart.Load(), nil
 }

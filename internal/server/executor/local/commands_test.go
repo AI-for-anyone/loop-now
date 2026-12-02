@@ -114,6 +114,24 @@ func TestCommandsRecordRestartVersion(t *testing.T) {
 	waitCommands(t, h.e, id, func(c *executor.RuntimeCommands) bool { return c.RestartVersion == 2 })
 }
 
+// A list an earlier Loop Now saved (with its runtime, without the restart version) reads with restart version 0 and the
+// time it was read, which the conversation compares with the Agent's last change.
+func TestCommandsListWithoutRestartVersion(t *testing.T) {
+	h := newHarness(t, nil, "")
+	id := h.agent(nil)
+	if err := os.MkdirAll(h.e.dirs(id).root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	old := `{"capturedAt":"2026-12-01T10:00:00Z","runtime":"claude-code","commands":[{"name":"greet","description":"Greet (user)","origin":"user"}]}`
+	if err := os.WriteFile(filepath.Join(h.e.dirs(id).root, commandsFile), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := h.e.Commands(id)
+	if err != nil || c == nil || c.RestartVersion != 0 || c.Runtime != "claude-code" || !c.CapturedAt.Equal(time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)) || len(c.Commands) != 1 {
+		t.Fatalf("old Claude Code list: %+v %v", c, err)
+	}
+}
+
 // A list saved before the runtime was recorded is Pi's: its Skill commands are Skills.
 func TestCommandsOldPiFile(t *testing.T) {
 	h := newHarness(t, nil, "")

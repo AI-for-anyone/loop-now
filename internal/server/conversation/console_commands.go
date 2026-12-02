@@ -447,8 +447,8 @@ func (s *Service) Menu(ctx context.Context, agentID uuid.UUID) (Menu, error) {
 // runtimeCommands reads the list the Agent's CLI last reported, when it is the list of runtime (nil otherwise), and
 // whether it is current: reported by a process started with the Agent's current settings (its restart version). A
 // change that restarts the CLI (its own configuration, the working folder, Skills) may change what it offers, so a
-// list from before is only a guess until the CLI reports again. A list saved before the version was recorded counts as
-// current.
+// list from before is only a guess until the CLI reports again. A list saved before the version was recorded (by an
+// earlier Loop Now) is current when it was read after the Agent's last change.
 func (s *Service) runtimeCommands(agent store.Agent, runtime agentruntime.Runtime) (*executor.RuntimeCommands, bool, error) {
 	reader, ok := s.ex.(executor.CommandReader)
 	if !ok || !runtime.Capabilities.NativeCommands {
@@ -458,7 +458,10 @@ func (s *Service) runtimeCommands(agent store.Agent, runtime agentruntime.Runtim
 	if err != nil || listed == nil || listed.Runtime != runtime.ID {
 		return nil, false, err
 	}
-	return listed, listed.RestartVersion == 0 || listed.RestartVersion == agent.RestartVersion, nil
+	if listed.RestartVersion == 0 {
+		return listed, !listed.CapturedAt.Before(agent.UpdatedAt), nil
+	}
+	return listed, listed.RestartVersion == agent.RestartVersion, nil
 }
 
 // listedName reports whether the CLI listed a command (not a Skill) of its own named name.
