@@ -115,48 +115,45 @@ func (cp *codexProcess) settings(ctx context.Context) error {
 }
 
 // goal runs /goal: bare shows the goal; pause, resume and clear change it; anything else becomes the new goal (the old
-// one cleared first, so its counts start afresh). Setting or resuming it follows Codex's turns for it.
+// one cleared first, so its counts start afresh). Setting or resuming it follows Codex's turns for it. Changing a goal
+// saves the thread in Codex even when there is none to change, so the goal is read first.
 func (cp *codexProcess) goal(ctx context.Context, args string, sink runturn.Sink) (runturn.Result, error) {
-	switch strings.ToLower(args) {
-	case "", "pause", "resume":
-		g, err := cp.GetGoal(ctx, cp.threadID)
-		if err != nil {
-			return codexGoalFailed(err)
-		}
-		if g == nil {
-			return codexReply("No goal is set."), nil
-		}
-		switch strings.ToLower(args) {
-		case "":
-			return codexReply(describeGoal(*g)), nil
-		case "pause":
-			paused, err := cp.PauseGoal(ctx, cp.threadID)
-			if err != nil {
-				return codexGoalFailed(err)
-			}
-			return codexReply(describeGoal(paused)), nil
-		}
+	g, err := cp.GetGoal(ctx, cp.threadID)
+	if err != nil {
+		return codexGoalFailed(err)
+	}
+	action := strings.ToLower(args)
+	switch {
+	case action != "" && action != "pause" && action != "resume" && action != "clear":
 		if err := cp.settings(ctx); err != nil {
 			return runturn.Result{}, err
 		}
-		return cp.RunGoal(ctx, cp.threadID, "", sink)
-	case "clear":
-		cleared, err := cp.ClearGoal(ctx, cp.threadID)
+		if g != nil {
+			if _, err := cp.ClearGoal(ctx, cp.threadID); err != nil {
+				return codexGoalFailed(err)
+			}
+		}
+		return cp.RunGoal(ctx, cp.threadID, args, sink)
+	case g == nil:
+		return codexReply("No goal is set."), nil
+	case action == "":
+		return codexReply(describeGoal(*g)), nil
+	case action == "pause":
+		paused, err := cp.PauseGoal(ctx, cp.threadID)
 		if err != nil {
 			return codexGoalFailed(err)
 		}
-		if !cleared {
-			return codexReply("No goal is set."), nil
+		return codexReply(describeGoal(paused)), nil
+	case action == "clear":
+		if _, err := cp.ClearGoal(ctx, cp.threadID); err != nil {
+			return codexGoalFailed(err)
 		}
 		return codexReply("Goal cleared."), nil
 	}
 	if err := cp.settings(ctx); err != nil {
 		return runturn.Result{}, err
 	}
-	if _, err := cp.ClearGoal(ctx, cp.threadID); err != nil {
-		return codexGoalFailed(err)
-	}
-	return cp.RunGoal(ctx, cp.threadID, args, sink)
+	return cp.RunGoal(ctx, cp.threadID, "", sink)
 }
 
 // describeGoal says what the goal is and where it stands, as Codex's own screen does.
