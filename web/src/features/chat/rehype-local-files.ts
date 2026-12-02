@@ -1,3 +1,4 @@
+import { nameOf } from '@/features/folders/folder-source'
 import { classifyFencedPath } from './file-cards'
 import {
   classifyInlineCodePath,
@@ -84,6 +85,8 @@ interface ReplyCardState {
   certainPaths: ReadonlySet<string>
   // Paths that have already claimed their single card slot in this reply.
   emittedCards: Set<string>
+  // Video and audio files whose embed already became this reply's one player for them.
+  placedMedia: Set<string>
 }
 
 function takeNewFileCards(paths: string[], state: ReplyCardState): FileCardCandidate[] {
@@ -145,6 +148,33 @@ function collectCertainFilePaths(tree: HastNode, folder: ReplyFolderContext): Se
   return certain
 }
 
+// Pre-pass: video and audio files embedded (![](clip.mp4)) anywhere in the reply outside links. Their player stands where the
+// embed is, so a mention in text (before or after it) adds no player card of its own.
+function collectEmbeddedMedia(tree: HastNode, folder: ReplyFolderContext): Set<string> {
+  const embedded = new Set<string>()
+  const walk = (node: HastNode, inLink: boolean) => {
+    if (isElement(node, 'img')) {
+      if (inLink) return
+      const src = typeof node.properties?.src === 'string' ? node.properties.src : ''
+      const classified = classifyMarkdownImageSource(src, folder.roots)
+      if (classified.kind === 'local-media') embedded.add(classified.relativePath)
+      return
+    }
+    if (isElement(node, 'pre')) return
+    for (const child of node.children ?? []) walk(child, inLink || isElement(node, 'a'))
+  }
+  walk(tree, false)
+  return embedded
+}
+
+function altOf(node: HastNode): string {
+  return typeof node.properties?.alt === 'string' ? node.properties.alt : ''
+}
+
+function altText(alt: string): HastNode {
+  return { type: 'element', tagName: 'span', properties: {}, children: [{ type: 'text', value: alt }] }
+}
+
 interface InlineCollection {
   // Local image paths named in inline code or bare text (candidates for trailing thumbnails).
   textPaths: string[]
@@ -152,10 +182,12 @@ interface InlineCollection {
   markdownImagePaths: Set<string>
   // Local non-image file paths named via Markdown links, inline code, or bare text (candidates for file cards).
   filePaths: string[]
+  // The reply's media files that already have their player (shared across the reply).
+  placedMedia: Set<string>
 }
 
-function newInlineCollection(): InlineCollection {
-  return { textPaths: [], markdownImagePaths: new Set(), filePaths: [] }
+function newInlineCollection(state: ReplyCardState): InlineCollection {
+  return { textPaths: [], markdownImagePaths: new Set(), filePaths: [], placedMedia: state.placedMedia }
 }
 
 function transformInlineChildren(
@@ -231,9 +263,27 @@ function transformInlineChildren(
         collected.markdownImagePaths.add(classified.relativePath)
         child.properties = { ...(child.properties ?? {}), src: '', dataMdLocalPath: classified.relativePath }
         out.push(child)
+      } else if (classified.kind === 'local-media') {
+        // The first embed of a file becomes its player (a <video> or <audio> marker the Markdown components render); a
+        // repeated embed links to the file instead, and inside a link (where a player cannot go) only the alt text stays.
+        const alt = altOf(child)
+        const rel = classified.relativePath
+        if (inLink) {
+          if (alt) out.push(altText(alt))
+        } else if (collected.placedMedia.has(rel)) {
+          out.push(makeMarkerLink({ dataMdLocalFile: rel, dataMdLocalOrigin: 'link' }, [{ type: 'text', value: alt || nameOf(rel) }]))
+        } else {
+          collected.placedMedia.add(rel)
+          out.push({
+            type: 'element',
+            tagName: classified.media,
+            properties: { dataMdLocalMedia: rel, ...(alt ? { title: alt } : {}) },
+            children: [],
+          })
+        }
       } else if (classified.kind === 'blocked') {
-        const alt = typeof child.properties?.alt === 'string' ? child.properties.alt : ''
-        if (alt) out.push({ type: 'element', tagName: 'span', properties: {}, children: [{ type: 'text', value: alt }] })
+        const alt = altOf(child)
+        if (alt) out.push(altText(alt))
       } else {
         out.push(child)
       }
@@ -352,7 +402,7 @@ function transformListItem(
   folder: ReplyFolderContext,
   state: ReplyCardState,
 ): { imagePaths: string[]; fileCards: FileCardCandidate[] } {
-  const collected = newInlineCollection()
+  const collected = newInlineCollection(state)
   const fileCards: FileCardCandidate[] = []
   const flushDirectCards = () => {
     if (collected.filePaths.length === 0) return
@@ -386,8 +436,12 @@ function transformListItem(
   }
 }
 
-function transformTable(table: HastNode, folder: ReplyFolderContext): { imagePaths: string[]; filePaths: string[] } {
-  const collected = newInlineCollection()
+function transformTable(
+  table: HastNode,
+  folder: ReplyFolderContext,
+  state: ReplyCardState,
+): { imagePaths: string[]; filePaths: string[] } {
+  const collected = newInlineCollection(state)
   const walk = (node: HastNode) => {
     if (isElement(node, 'td') || isElement(node, 'th')) {
       if (node.children) node.children = transformInlineChildren(node.children, folder, collected, false)
@@ -421,7 +475,7 @@ function transformBlockContainer(parent: HastNode, folder: ReplyFolderContext, s
     }
 
     if (tag === 'p' || HEADINGS.has(tag)) {
-      const collected = newInlineCollection()
+      const collected = newInlineCollection(state)
       if (node.children) node.children = transformInlineChildren(node.children, folder, collected, false)
       out.push(node)
       const imagePaths = uniqueNew(collected.textPaths, collected.markdownImagePaths)
@@ -461,7 +515,7 @@ function transformBlockContainer(parent: HastNode, folder: ReplyFolderContext, s
     }
 
     if (tag === 'table') {
-      const { imagePaths, filePaths } = transformTable(node, folder)
+      const { imagePaths, filePaths } = transformTable(node, folder, state)
       out.push(node)
       if (imagePaths.length > 0) out.push(makeStrip(imagePaths))
       const fileCards = takeNewFileCards(filePaths, state)
@@ -487,12 +541,15 @@ function transformBlockContainer(parent: HastNode, folder: ReplyFolderContext, s
 //   Folder tab for directories), while paths outside the folder become non-clickable text with a tooltip;
 // - Absolute image paths in inline code or bare text emit trailing thumbnail strips right after the paragraph or list;
 // - Non-image local files emit deduplicated file-card strips after their block (and path-only fenced code blocks are marked for
-//   replacement by a card or suppression when already shown earlier in the reply).
+//   replacement by a card or suppression when already shown earlier in the reply);
+// - Video and audio embeds become players where they stand, one per file; a media file only named in text gets a player card
+//   in the strip instead, unless the reply embeds it somewhere.
 export function rehypeLocalFiles(folder: ReplyFolderContext) {
   return (tree: HastNode) => {
     const state: ReplyCardState = {
       certainPaths: collectCertainFilePaths(tree, folder),
-      emittedCards: new Set(),
+      emittedCards: collectEmbeddedMedia(tree, folder),
+      placedMedia: new Set(),
     }
     transformBlockContainer(tree, folder, state)
   }

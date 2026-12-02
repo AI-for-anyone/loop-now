@@ -164,3 +164,72 @@ describe('rehypeLocalFiles file card placement, dedupe, and fenced-path replacem
     expect(allNodes.filter((n) => n.properties?.dataMdFencedFile !== undefined)).toHaveLength(0)
   })
 })
+
+function allNodesOf(tree: HastNode): HastNode[] {
+  const out: HastNode[] = []
+  const walk = (n: HastNode) => {
+    out.push(n)
+    for (const child of n.children ?? []) walk(child)
+  }
+  walk(tree)
+  return out
+}
+
+describe('rehypeLocalFiles video and audio', () => {
+  it('turns a local video or audio embed into a player marker where the embed stands', () => {
+    const tree = runRehype([
+      'Trailer:',
+      '',
+      `![Trailer](${ROOT}/out/trailer.mp4)`,
+      '',
+      '![](voice.m4a)',
+    ].join('\n'))
+    const blocks = elementChildren(tree)
+    expect(blocks.map((b) => b.tagName)).toEqual(['p', 'p', 'p'])
+    const video = elementChildren(blocks[1]!)[0]!
+    expect(video.tagName).toBe('video')
+    expect(video.properties).toMatchObject({ dataMdLocalMedia: 'out/trailer.mp4', title: 'Trailer' })
+    const audio = elementChildren(blocks[2]!)[0]!
+    expect(audio.tagName).toBe('audio')
+    expect(audio.properties).toMatchObject({ dataMdLocalMedia: 'voice.m4a' })
+    expect(allNodesOf(tree).filter((n) => n.tagName === 'img')).toHaveLength(0)
+  })
+
+  it('gives each media file one player per reply: later embeds become links, and text mentions of an embedded file add no card', () => {
+    const tree = runRehype([
+      `Made \`${ROOT}/out/trailer.mp4\` and [the song](song.mp3).`,
+      '',
+      '![First](out/trailer.mp4)',
+      '',
+      '![Again](out/trailer.mp4)',
+    ].join('\n'))
+    const nodes = allNodesOf(tree)
+    const players = nodes.filter((n) => n.tagName === 'video' || n.tagName === 'audio')
+    expect(players.map((n) => n.properties?.dataMdLocalMedia)).toEqual(['out/trailer.mp4'])
+    expect(players[0]!.properties?.title).toBe('First')
+    // The song is only named in text, so it gets the strip's player card; the embedded trailer gets none.
+    const cards = nodes.filter((n) => n.properties?.dataMdFileCards !== undefined).flatMap(parseCards)
+    expect(cards).toEqual([{ relativePath: 'song.mp3', certain: true }])
+    // The repeated embed stays clickable as a link to the file, labelled with its alt text.
+    const again = nodes.find((n) => n.tagName === 'a' && n.properties?.dataMdLocalFile === 'out/trailer.mp4' && n.properties?.dataMdLocalOrigin === 'link')
+    expect(again?.children?.[0]).toMatchObject({ type: 'text', value: 'Again' })
+  })
+
+  it('names media files in text as file card candidates, including bare relative names of every media extension', () => {
+    const tree = runRehype('Exported clip.mov, take.m4v, a.ogv, b.oga, c.aac, d.flac and e.opus.')
+    const blocks = elementChildren(tree)
+    expect(blocks.map((b) => b.tagName)).toEqual(['p', 'div'])
+    expect(parseCards(blocks[1]!).map((c) => c.relativePath)).toEqual(['clip.mov', 'take.m4v', 'a.ogv', 'b.oga', 'c.aac', 'd.flac', 'e.opus'])
+  })
+
+  it('keeps an embed inside a link as its alt text and leaves outside media embeds blocked', () => {
+    const tree = runRehype([
+      '[![Poster](clip.mp4)](https://example.com/watch)',
+      '',
+      '![Outside](/tmp/elsewhere.mp4)',
+    ].join('\n'))
+    const nodes = allNodesOf(tree)
+    expect(nodes.filter((n) => n.tagName === 'video' || n.tagName === 'audio' || n.tagName === 'img')).toHaveLength(0)
+    expect(nodes.filter((n) => n.type === 'text').map((n) => n.value)).toEqual(expect.arrayContaining(['Poster', 'Outside']))
+  })
+})
