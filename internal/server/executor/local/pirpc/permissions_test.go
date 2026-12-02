@@ -3,6 +3,9 @@ package pirpc
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"os/exec"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -237,5 +240,67 @@ func TestGateReviewReported(t *testing.T) {
 	case r := <-got:
 		t.Fatalf("only the marked status counts: %+v", r)
 	default:
+	}
+}
+
+// fakepi with the gate loaded asks about each !bash call; the client answers through Permissions: the approved call
+// runs, the refused one gets the reason as its result, and a "yes" review runs a call unasked with its usage reported.
+func TestFakeGateRoundTrip(t *testing.T) {
+	gate := "/opt/loop-now/auth-helper/pi-permission-gate.mjs"
+	p := startFake(t, []string{"LOOP_NOW_PERMISSION_MODE=supervised", "LOOP_NOW_PERMISSION_NONCE=0123456789abcdef0123"}, "-e", gate)
+	p.SetPermissionMarker(testMarker)
+	var mu sync.Mutex
+	var asked []string
+	var reviews []Review
+	p.SetPermissions(Permissions{
+		Ask: func(_ context.Context, r PermissionRequest) PermissionAnswer {
+			var in struct{ Command string }
+			_ = json.Unmarshal(r.Input, &in)
+			mu.Lock()
+			asked = append(asked, r.Why+" "+in.Command)
+			mu.Unlock()
+			if in.Command == "ls" {
+				return PermissionAnswer{Approved: true}
+			}
+			return PermissionAnswer{Reason: "Not that one."}
+		},
+		Reviewed: func(r Review, _ bool) {
+			mu.Lock()
+			reviews = append(reviews, r)
+			mu.Unlock()
+		},
+	})
+	res, err := p.Prompt(testCtx(t), "!bash=ls !bash=rm_-rf_build", nil)
+	if err != nil || res.Text != "allowed ls; blocked rm -rf build: Not that one." {
+		t.Fatalf("%+v %v", res, err)
+	}
+	res, err = p.Prompt(testCtx(t), "!review=yes !bash=npm_test", nil)
+	if err != nil || res.Text != "allowed npm test" {
+		t.Fatalf("%+v %v", res, err)
+	}
+	res, err = p.Prompt(testCtx(t), "!review=no !bash=npm_run_deploy", nil)
+	if err != nil || res.Text != "blocked npm run deploy: Not that one." {
+		t.Fatalf("%+v %v", res, err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if strings.Join(asked, ",") != "mode ls,mode rm -rf build,review_no npm run deploy" {
+		t.Fatalf("asked: %q", asked)
+	}
+	if len(reviews) != 2 || reviews[0].Verdict != "yes" || reviews[1].Verdict != "no" || reviews[0].Usage.Input != 50 || reviews[0].Usage.Kind != UsageOther {
+		t.Fatalf("reviews: %+v", reviews)
+	}
+}
+
+// fakepi, as the gate, does not start without its settings.
+func TestFakeGateWithoutSettingsDoesNotStart(t *testing.T) {
+	dir := t.TempDir()
+	cmd := exec.Command(fakepiBin, "--mode", "rpc", "-e", "/x/pi-permission-gate.mjs")
+	cmd.Dir = dir
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + dir, "LOOP_NOW_PERMISSION_MODE=full", "LOOP_NOW_PERMISSION_NONCE=0123456789abcdef0123"}
+	err := cmd.Run()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 78 {
+		t.Fatalf("want exit 78, got %v", err)
 	}
 }

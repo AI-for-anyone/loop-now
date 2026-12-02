@@ -139,6 +139,18 @@ func run(args []string) int {
 		o.thinking = "off"
 	}
 	s := &server{opts: o, sess: sess, uiResp: make(chan map[string]any, 4)}
+	for _, ext := range o.extensions {
+		if filepath.Base(ext) != "pi-permission-gate.mjs" {
+			continue
+		}
+		// As the real gate: without its settings Pi does not start.
+		mode, nonce := os.Getenv("LOOP_NOW_PERMISSION_MODE"), os.Getenv("LOOP_NOW_PERMISSION_NONCE")
+		if (mode != "supervised" && mode != "accept_edits" && mode != "auto") || len(nonce) < 16 {
+			fmt.Fprintln(os.Stderr, "Loop Now permission gate: unknown permission mode or missing nonce")
+			return 78
+		}
+		s.gate, s.gateMode = "loop-now:permission:"+nonce, mode
+	}
 	br := bufio.NewReader(os.Stdin)
 	for {
 		line, err := br.ReadBytes('\n')
@@ -372,8 +384,12 @@ type server struct {
 	statsMu sync.Mutex
 	stats   sessionStats
 
-	// uiResp receives extension_ui_response (!ask waits for it).
+	// uiResp receives extension_ui_response (!ask and the permission gate wait for it).
 	uiResp chan map[string]any
+
+	// gate is the dialog title of Loop Now's permission gate when it was loaded (-e .../pi-permission-gate.mjs with
+	// LOOP_NOW_PERMISSION_MODE and LOOP_NOW_PERMISSION_NONCE), and gateMode its mode; empty without it.
+	gate, gateMode string
 }
 
 type sessionStats struct {
@@ -869,6 +885,14 @@ func (s *server) runTurn(r *turnRun, msg string, d directives, images []json.Raw
 		s.emit(map[string]any{"type": "turn_start"})
 	}
 
+	if len(d.bash) > 0 && !aborted {
+		var outcomes []string
+		aborted, outcomes = s.runBash(r, d, &produced)
+		if !d.hasText && !aborted {
+			d.text, d.hasText = strings.Join(outcomes, "; "), true
+		}
+	}
+
 	if !aborted && d.ask != "" {
 		// Extension dialog: send extension_ui_request, wait for the answer and write it into the reply text; give up
 		// waiting on abort.
@@ -945,6 +969,116 @@ func (s *server) runTurn(r *turnRun, msg string, d directives, images []json.Raw
 	if d.warmAfter != nil {
 		time.Sleep(50 * time.Millisecond)
 		s.emitWarm(*d.warmAfter)
+	}
+}
+
+// runBash runs this turn's !bash calls in one assistant message. As in Pi, tool_execution_start comes first; then,
+// when the permission gate is loaded, the gate asks (an input dialog titled with its marker; !review first sends its
+// model review, and "yes" runs the call unasked). An approved call "runs"; a refused one ends with the reason as its
+// error result. It returns whether the turn was aborted while waiting, and one outcome per call for the reply.
+func (s *server) runBash(r *turnRun, d directives, produced *[]any) (bool, []string) {
+	var calls []any
+	s.emit(map[string]any{"type": "message_start", "message": s.assistant(nil, "pending", "")})
+	for i, cmd := range d.bash {
+		call := map[string]any{"type": "toolCall", "id": fmt.Sprintf("bash_%d", i+1), "name": "bash", "arguments": map[string]any{"command": cmd}}
+		calls = append(calls, call)
+		s.emit(s.update(map[string]any{"type": "toolcall_start", "contentIndex": i, "id": call["id"], "toolName": "bash"}))
+		s.emit(s.update(map[string]any{"type": "toolcall_end", "contentIndex": i, "toolCall": call}))
+	}
+	m := s.assistant(calls, "toolUse", "")
+	s.countAssistant(m)
+	s.count(func(st *sessionStats) { st.toolCalls += len(calls) })
+	s.emit(map[string]any{"type": "message_end", "message": m})
+	s.persist(d, m)
+	*produced = append(*produced, m)
+	var results []any
+	var outcomes []string
+	aborted := false
+	for i, cmd := range d.bash {
+		callID := fmt.Sprintf("bash_%d", i+1)
+		args := map[string]any{"command": cmd}
+		s.emit(map[string]any{"type": "tool_execution_start", "toolCallId": callID, "toolName": "bash", "args": args})
+		allowed, reason, ab := s.gateAsk(r, d, callID, args)
+		out, isErr := "ran: "+cmd, false
+		switch {
+		case ab:
+			aborted, out, isErr = true, "Operation aborted", true
+		case !allowed:
+			out, isErr = reason, true
+		}
+		result := map[string]any{"content": textContent(out), "details": map[string]any{}}
+		s.emit(map[string]any{"type": "tool_execution_end", "toolCallId": callID, "toolName": "bash", "result": result, "isError": isErr, "durationMs": 1})
+		tr := map[string]any{"role": "toolResult", "toolCallId": callID, "toolName": "bash", "content": textContent(out), "details": map[string]any{}, "isError": isErr, "timestamp": nowMs(), "durationMs": 1}
+		s.count(func(st *sessionStats) { st.toolResults++ })
+		s.emit(map[string]any{"type": "message_start", "message": tr})
+		s.emit(map[string]any{"type": "message_end", "message": tr})
+		s.persist(d, tr)
+		*produced = append(*produced, tr)
+		results = append(results, tr)
+		if aborted {
+			break
+		}
+		if allowed {
+			outcomes = append(outcomes, "allowed "+cmd)
+		} else {
+			outcomes = append(outcomes, "blocked "+cmd+": "+reason)
+		}
+	}
+	s.emit(map[string]any{"type": "turn_end", "message": m, "toolResults": results})
+	if !aborted {
+		s.emit(map[string]any{"type": "turn_start"})
+	}
+	return aborted, outcomes
+}
+
+// gateNotAllowed is what the gate tells the model when nobody approved a call (the dialog was cancelled).
+const gateNotAllowed = "Not allowed: nobody approved this in Loop Now (the request was cancelled or the reply was stopped)."
+
+// gateAsk is the permission gate's check of one bash call: allowed without the gate; otherwise what the person answered.
+func (s *server) gateAsk(r *turnRun, d directives, callID string, args map[string]any) (allowed bool, reason string, aborted bool) {
+	if s.gate == "" {
+		return true, "", false
+	}
+	if d.review != "" {
+		s.mu.Lock()
+		provider, model := s.provider(), s.modelID()
+		s.mu.Unlock()
+		report, _ := json.Marshal(map[string]any{"review": map[string]any{"verdict": d.review, "provider": provider, "model": model,
+			"usage": map[string]any{"input": 50, "output": 1, "cacheRead": 0, "cacheWrite": 0}, "durationMs": 7}})
+		s.emit(map[string]any{"type": "extension_ui_request", "id": "status-" + shortID(), "method": "setStatus", "statusKey": s.gate, "statusText": string(report)})
+		if d.review == "yes" {
+			return true, "", false
+		}
+	}
+	why := "mode"
+	if d.review != "" {
+		why = "review_" + d.review
+	}
+	placeholder := "not json"
+	if !d.gateBad {
+		b, _ := json.Marshal(map[string]any{"v": 1, "toolCallId": callID, "toolName": "bash", "input": args, "cwd": s.sess.cwd, "mode": s.gateMode, "why": why})
+		placeholder = string(b)
+	}
+	s.emit(map[string]any{"type": "extension_ui_request", "id": "gate-" + shortID(), "method": "input", "title": s.gate, "placeholder": placeholder})
+	select {
+	case resp := <-s.uiResp:
+		var a struct {
+			Approved bool   `json:"approved"`
+			Reason   string `json:"reason"`
+		}
+		value, _ := resp["value"].(string)
+		if resp["cancelled"] == true || json.Unmarshal([]byte(value), &a) != nil {
+			return false, gateNotAllowed, false
+		}
+		if a.Approved {
+			return true, "", false
+		}
+		if a.Reason == "" {
+			a.Reason = gateNotAllowed
+		}
+		return false, a.Reason, false
+	case <-r.abortCh:
+		return false, "", true
 	}
 }
 
@@ -1093,6 +1227,9 @@ type directives struct {
 	warm         *usageSpec
 	warmAfter    *usageSpec
 	ask          string   // !ask: send an extension dialog (confirm, select, input) before replying and wait for the answer
+	bash         []string // !bash: bash tool calls, each checked by the permission gate when it is loaded
+	review       string   // !review: the gate's model review says this about each !bash call (yes runs it unasked)
+	gateBad      bool     // !gatebad: the gate's dialog carries a request that cannot be read
 	showModel    bool     // !model: reply with the model and thinking level this turn runs with
 	showCwd      bool     // !cwd: reply with the folder the session works in
 	found        bool     // whether any directive appeared
@@ -1142,6 +1279,12 @@ func parseDirectives(msg string) directives {
 			d.showCwd = true
 		case key == "!ask" && hasVal:
 			d.ask = val
+		case key == "!bash" && hasVal:
+			d.bash = append(d.bash, underscores(val))
+		case key == "!review" && hasVal:
+			d.review = val
+		case tok == "!gatebad":
+			d.gateBad = true
 		case key == "!usage" && hasVal:
 			d.usage = parseUsage(val)
 		case key == "!respmodel" && hasVal:
