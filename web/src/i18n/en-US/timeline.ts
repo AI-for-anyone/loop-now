@@ -127,6 +127,8 @@ export const timeline = {
     },
     toolRunning: 'Running',
     toolNoResult: 'No result',
+    toolImages: 'Images of the tool call',
+    toolImage: (index: number, width: number | null, height: number | null) => (width && height ? `Screenshot ${index} · ${width}×${height}` : `Screenshot ${index}`),
     commandUnavailable: 'Command not recorded',
     // The session's reference: a file for Pi and Claude Code, a thread for Codex.
     sessionFile: (file: string) => `Session: ${file}`,

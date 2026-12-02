@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { Schemas } from '@/api/client'
 import { t } from '@/i18n'
+import { ImagePreview } from '@/features/images/ImagePreview'
 import { cn } from '@/lib/utils'
 import type { StepTone, TimelineStep } from './timeline-steps'
 
@@ -92,6 +93,15 @@ function Step({ step, last }: { step: TimelineStep; last: boolean }) {
           <pre className="mt-1 max-h-40 overflow-auto rounded-stamp border border-hairline bg-surface-canvas px-2 py-1 font-mono text-[11px] whitespace-pre-wrap [overflow-wrap:anywhere]">
             {step.output}
           </pre>
+        )}
+        {step.images.length > 0 && (
+          <ul aria-label={t.timeline.detail.toolImages} className="mt-1 flex flex-wrap gap-2">
+            {step.images.map((image) => (
+              <li key={image.id}>
+                <ImagePreview src={image.src} name={image.name} />
+              </li>
+            ))}
+          </ul>
         )}
       </span>
       <span

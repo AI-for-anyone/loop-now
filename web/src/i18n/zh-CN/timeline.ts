@@ -131,6 +131,8 @@ export const timeline = {
     toolRunning: '进行中',
     // A tool closed as no_result, or one still on started in a turn that has ended (records saved before no_result existed).
     toolNoResult: '没有结果',
+    toolImages: '工具调用的图片',
+    toolImage: (index: number, width: number | null, height: number | null) => (width && height ? `截图 ${index} · ${width}×${height}` : `截图 ${index}`),
     commandUnavailable: '未记录命令',
     // The session's reference: a file for Pi and Claude Code, a thread for Codex.
     sessionFile: (file: string) => `会话：${file}`,
