@@ -4,7 +4,10 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strconv"
 	"testing"
@@ -105,6 +108,34 @@ func newSleepWorld(t *testing.T) *world {
 	w := newWorld(t, false)
 	w.cfg.ExecEnvPassthrough = append(w.cfg.ExecEnvPassthrough, "FAKEPI_PROMPT_DELAY")
 	return w
+}
+
+// turnHold decides when fake Pi turns end (FAKEPI_HOLD_FILE): while held, a turn waits before its reply, so the test
+// acts during the turn, as an Agent calls loopctl from its own turn, instead of racing a fixed duration.
+type turnHold struct{ path string }
+
+func holdTurns(t *testing.T, w *world) *turnHold {
+	t.Helper()
+	h := &turnHold{path: filepath.Join(t.TempDir(), "release")}
+	t.Setenv("FAKEPI_HOLD_FILE", h.path)
+	w.cfg.ExecEnvPassthrough = append(w.cfg.ExecEnvPassthrough, "FAKEPI_HOLD_FILE")
+	return h
+}
+
+// hold makes the turns from now on wait before their reply.
+func (h *turnHold) hold(t *testing.T) {
+	t.Helper()
+	if err := os.Remove(h.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal(err)
+	}
+}
+
+// release lets the waiting turn, and the ones after it, reply and end.
+func (h *turnHold) release(t *testing.T) {
+	t.Helper()
+	if err := os.WriteFile(h.path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func sleepNativeTurns(t *testing.T, path string, want int) {
@@ -310,15 +341,20 @@ func TestSleepCLIRealAppNormal(t *testing.T) {
 	}
 }
 
+// Every turn this test acts in is held until it has acted, and the first sleep wakes when the test moves its deadline:
+// no step races the length of a turn or of a sleep.
 func TestSleepCLIRealAppTaskModes(t *testing.T) {
 	for _, mode := range []string{"task_node", "blocked_conversation"} {
 		t.Run(mode, func(t *testing.T) {
 			w := newSleepWorld(t)
+			// The hold decides when a turn ends, so no turn needs a fixed length.
+			t.Setenv("FAKEPI_PROMPT_DELAY", "")
+			turns := holdTurns(t, w)
 			s := w.start(sleepFixtureConfig)
 			defer s.stop()
 			_, manager := newTaskManager(t, s, "sleepManager")
 			worker := s.createAgent("sleepWorker")
-			description := "!sleep=800ms !text=task"
+			description := "!text=task"
 			if mode == "blocked_conversation" {
 				description += " !error=fixture"
 			}
@@ -329,8 +365,10 @@ func TestSleepCLIRealAppTaskModes(t *testing.T) {
 			exclude := uuid.Nil
 			if mode == "blocked_conversation" {
 				exclude = node.RunIDs[len(node.RunIDs)-1]
+				turns.release(t)
 				waitCLITask(t, s, id, func(d taskmodel.Detail) bool { return d.Task.Status == "blocked" })
-				s.console(201, "POST", "/inbox/messages", map[string]any{"to": "Default project/sleepWorker#" + id, "text": " !sleep=800ms !text=ordinary"})
+				turns.hold(t)
+				s.console(201, "POST", "/inbox/messages", map[string]any{"to": "Default project/sleepWorker#" + id, "text": " !text=ordinary"})
 			}
 			st := waitRunningSleepCLI(t, s, l, true, exclude)
 			questionID := uuid.Nil
@@ -338,7 +376,8 @@ func TestSleepCLIRealAppTaskModes(t *testing.T) {
 				q := l.run("inbox", "send", "@console", "--text", "still open", "--option", "yes", "--node-run", node.ID.String()).ok(t)
 				questionID = uuid.MustParse(q["id"].(string))
 			}
-			_, first := requestSleepCLI(t, l, *st.CurrentRunID, 1, " !sleep=800ms !text=task_timer")
+			_, first := requestSleepCLI(t, l, *st.CurrentRunID, 120, " !text=task_timer")
+			turns.release(t)
 			waitSleepCLI(t, l, func(st sleepmodel.State) bool { return st.Sleep != nil && st.Sleep.State == "sleeping" })
 			d := waitCLITask(t, s, id, func(d taskmodel.Detail) bool { return len(d.SleepingInstances) == 1 })
 			wantStatus := "waiting"
@@ -353,8 +392,14 @@ func TestSleepCLIRealAppTaskModes(t *testing.T) {
 				t.Fatal("missing saved task session", err)
 			}
 			session := *inst.SessionFile
+			// The deadline comes now: the timer's turn is held until the next sleep is registered from it.
+			turns.hold(t)
+			if _, err = s.a.Store.Pool.Exec(context.Background(), `UPDATE agent_sleeps SET wake_at=now()-1000000 WHERE id=$1`, first.Sleep.ID); err != nil {
+				t.Fatal(err)
+			}
 			st = waitRunningSleepCLI(t, s, l, true, first.Sleep.SourceRunID)
 			_, second := requestSleepCLI(t, l, *st.CurrentRunID, 120, "")
+			turns.release(t)
 			waitSleepCLI(t, l, func(st sleepmodel.State) bool {
 				return st.Sleep != nil && st.Sleep.ID == second.Sleep.ID && st.Sleep.State == "sleeping"
 			})
