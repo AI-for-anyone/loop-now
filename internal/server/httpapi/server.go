@@ -206,6 +206,7 @@ func (s *Server) Routes() []Route {
 		{"PUT", "/tunnel", "putTunnel", LocalOnly, s.putTunnel},
 		{"DELETE", "/tunnel/address", "releaseTunnelAddress", LocalOnly, s.releaseTunnelAddress},
 		{"GET", "/computer", "getComputer", LocalOnly, s.getComputer},
+		{"GET", "/work-in-progress", "getWorkInProgress", LocalOnly, s.getWorkInProgress},
 		{"PATCH", "/computer", "updateComputer", LocalOnly, s.updateComputer},
 		{"GET", "/relay/hosts", "listRelayHosts", ConsoleOnly, s.listRelayHosts},
 		{"GET", "/relay/open-link", "getRelayOpenLink", Pairing, s.getRelayOpenLink},
