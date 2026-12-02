@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -265,5 +267,24 @@ func TestPiEnvDropsGateSettings(t *testing.T) {
 		if strings.HasPrefix(kv, "LOOP_NOW_PERMISSION_") {
 			t.Fatalf("leaked: %v", env)
 		}
+	}
+}
+
+// The gate's own rules (paths, the read-only command list, the danger list, the model review and the dialog with Loop
+// Now) are tested in JavaScript with Node's test runner against the embedded file itself
+// (auth-helper/testdata/pi-permission-gate.test.mjs); CI's server job has Node.
+func TestPiPermissionGateRules(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the rule tests use Unix paths")
+	}
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not on PATH")
+	}
+	cmd := exec.Command(node, "--test", "--test-reporter=spec", filepath.Join("testdata", "pi-permission-gate.test.mjs"))
+	cmd.Dir = filepath.Join("..", "..", "..", "..", "auth-helper")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("node --test failed: %v\n%s", err, out)
 	}
 }
