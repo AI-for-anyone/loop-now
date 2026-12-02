@@ -197,6 +197,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/work-in-progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Count the work a restart of this server would interrupt
+         * @description What stopping the server now would cut off: the Agents replying in their own conversation or running a
+         *     background task their replies started, and the task steps replying or running a background task their turns
+         *     started. Deleted Agents and ended tasks are not counted; queued messages, sleeps and idle steps survive a restart
+         *     and are not counted either. The desktop app reads it before "Restart and update" to say how much the restart
+         *     interrupts.
+         */
+        get: operations["getWorkInProgress"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/model-providers": {
         parameters: {
             query?: never;
@@ -4587,6 +4611,13 @@ export interface components {
         Health: {
             ok: boolean;
             database: components["schemas"]["DatabaseHealth"];
+        };
+        /** @description Work a restart of the server would interrupt now */
+        WorkInProgress: {
+            /** @description Agents replying in their own conversation, or running a background task one of their replies started */
+            agents: number;
+            /** @description Task steps (of tasks not ended) replying, or running a background task one of their turns started */
+            taskSteps: number;
         };
         /** @description Whether the local SQLite databases (data.db and events.db) are available. WAL affects only the warning, not `ok` or the status code. */
         DatabaseHealth: {
@@ -11229,6 +11260,30 @@ export interface operations {
                     "application/json": components["schemas"]["Health"];
                 };
             };
+        };
+    };
+    getWorkInProgress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The counts */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkInProgress"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
         };
     };
     listModelProviders: {
