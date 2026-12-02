@@ -1,5 +1,6 @@
 import { useId, useState, type FormEvent } from 'react'
-import { CheckIcon, ExternalLinkIcon, FolderOpenIcon } from 'lucide-react'
+import { Link } from 'react-router'
+import { CheckIcon, FolderOpenIcon } from 'lucide-react'
 import type { Schemas } from '@/api/client'
 import { useUpdateAgent } from '@/api/queries'
 import { ErrorAlert, FieldError } from '@/components/ErrorAlert'
@@ -161,12 +162,10 @@ function LocalConfigField({ agent, runtime }: { agent: Schemas['Agent']; runtime
   )
 }
 
-// The page of the Claude in Chrome extension, the one Claude Code itself links to.
-const chromeExtensionUrl = 'https://claude.ai/chrome'
-
-// "Can use Chrome": the Agent works in the person's own Chrome through the Claude in Chrome extension. Saved as soon as
-// it is switched; only runtimes with the chrome capability offer it, and the risk (the person's signed-in sites) and what
-// it needs are said in plain words. In Full access the browser actions are allowed without asking, as everything else is.
+// "Can use Chrome": the Agent works in the person's own Chrome through Loop Now's Chrome extension, in the shared
+// "Loop Now" tab group. Saved as soon as it is switched; only runtimes with the chrome capability offer it, and the risk
+// (the person's signed-in sites) and what it needs are said in plain words, with the way to Settings › Browser to install
+// the extension. In Full access the browser actions are not asked about, as nothing else is.
 function ChromeField({ agent, runtime }: { agent: Schemas['Agent']; runtime: RuntimeDefinition | undefined }) {
   const update = useUpdateAgent(agent.id)
   const id = useId()
@@ -207,15 +206,9 @@ function ChromeField({ agent, runtime }: { agent: Schemas['Agent']; runtime: Run
             <p className={cn('text-[12.5px]', on ? 'font-semibold text-pink-text' : 'text-ink-700')}>{copy.chrome.risk}</p>
             <p className="text-[12.5px] text-ink-700">{copy.chrome.needs}</p>
             {fullAccess && <p className="text-[12.5px] font-semibold text-ink-700">{copy.chrome.fullAccess}</p>}
-            <a
-              className="inline-flex w-fit items-center gap-1 text-[12.5px] font-medium text-ink underline"
-              href={chromeExtensionUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
+            <Link className="inline-flex w-fit items-center gap-1 text-[12.5px] font-medium text-ink underline" to="/settings/browser">
               {copy.chrome.extension}
-              <ExternalLinkIcon aria-hidden="true" className="size-3.5" strokeWidth={2.2} />
-            </a>
+            </Link>
           </>
         )}
       </div>

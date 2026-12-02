@@ -82,13 +82,13 @@ export const config = {
     },
     chrome: {
       label: 'Can use Chrome',
-      on: 'On: it works in your own Chrome, in a tab group of its own.',
+      on: 'On: it works in your own Chrome; its tabs sit in the shared “Loop Now” tab group, and it can use only the tabs it opened.',
       off: 'Off: it has no browser.',
       risk: 'In your Chrome it has the sites you are signed in to, so it can act as you on them.',
-      needs: 'It needs Chrome open and the Claude in Chrome extension, signed in to the same claude.ai account as Claude Code. Each browser action follows its permission mode.',
-      extension: 'Get the Claude in Chrome extension',
-      fullAccess: 'In full mode, browser actions are allowed automatically too.',
-      unsupported: (runtime: string) => `${runtime} can't use Chrome; only Claude Code can.`,
+      needs: 'It needs Chrome open with Loop Now’s Chrome extension. It asks you before opening a page, clicking, typing, pressing keys or closing a tab; reading and screenshots never ask, and an approval can allow a whole site.',
+      extension: 'Install the extension in Settings › Browser',
+      fullAccess: 'In full mode, browser actions are not asked about.',
+      unsupported: (runtime: string) => `${runtime} can't use Chrome yet; for now only Claude Code and Codex can.`,
     },
   },
   credentialStatus: {

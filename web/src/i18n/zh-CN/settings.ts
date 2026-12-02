@@ -10,6 +10,7 @@ export const settings = {
     runtimes: '运行时',
     workspace: '工作区与本机模式',
     devices: '远程访问',
+    browser: '浏览器',
     server: '服务端与诊断',
   },
   workspaceViews: {
