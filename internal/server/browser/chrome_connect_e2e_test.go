@@ -158,6 +158,36 @@ func TestRealChromeFindsLoopNow(t *testing.T) {
 			t.Fatal("the popup page never loaded")
 		}
 	}
+	// shown says what the popup shows on screen (not the hidden attributes; a CSS display can override them): the
+	// "Connect with a code" offer, the pairing form and the "Paired with a code" line.
+	shown := func() string {
+		t.Helper()
+		return popup(`new Promise((r) => setTimeout(() => r(['pair-offer', 'pair', 'paired'].map((id) => document.getElementById(id).checkVisibility() ? id : '-').join(' ')), 700))`)
+	}
+	reload := func() {
+		t.Helper()
+		c.sendTo(t, attached.SessionID, "Page.reload", map[string]any{})
+		for deadline := time.Now().Add(10 * time.Second); popup(`Promise.resolve(document.readyState === 'complete' && !!document.getElementById('pair-offer'))`) != "true"; time.Sleep(100 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatal("the popup page did not load again")
+			}
+		}
+	}
+	// click clicks an element of the popup with the mouse, at its middle.
+	click := func(id string) {
+		t.Helper()
+		var at struct{ X, Y float64 }
+		if err := json.Unmarshal([]byte(popup(`Promise.resolve((() => { const r = document.getElementById('`+id+`').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })())`)), &at); err != nil {
+			t.Fatal(err)
+		}
+		for _, typ := range []string{"mousePressed", "mouseReleased"} {
+			c.sendTo(t, attached.SessionID, "Input.dispatchMouseEvent", map[string]any{"type": typ, "x": at.X, "y": at.Y, "button": "left", "clickCount": 1})
+		}
+	}
+	// Connected by the helper: no offer, no form, no pairing line.
+	if v := shown(); v != `"- - -"` {
+		t.Fatalf("connected by the helper, the popup shows: %s", v)
+	}
 	type popupState struct {
 		State, Source, Server, Error string
 	}
@@ -186,6 +216,10 @@ func TestRealChromeFindsLoopNow(t *testing.T) {
 		t.Fatalf("pair: %+v", s)
 	}
 	waitSource(browser.SourcePairing)
+	reload()
+	if v := shown(); v != `"- - paired"` {
+		t.Fatalf("paired, the popup shows: %s", v)
+	}
 	// Forgetting the pairing with no helper leaves it not set up.
 	if s := ask(`chrome.runtime.sendMessage({type: 'forget-pairing'})`); s.State != "no-config" || s.Source != "" {
 		t.Fatalf("forget: %+v", s)
@@ -208,16 +242,13 @@ func TestRealChromeFindsLoopNow(t *testing.T) {
 			t.Fatalf("the helper's stopped Loop Now: %+v", s)
 		}
 	}
-	c.sendTo(t, attached.SessionID, "Page.reload", map[string]any{})
-	visible := func() string {
-		return popup(`new Promise((r) => setTimeout(() => r([document.getElementById('pair-offer').hidden, document.getElementById('pair').hidden].join()), 700))`)
+	reload()
+	if v := shown(); v != `"pair-offer - -"` {
+		t.Fatalf("offline, the popup shows: %s", v)
 	}
-	if v := visible(); v != `"false,true"` {
-		t.Fatalf("offline popup (offer hidden, form hidden): %s", v)
-	}
-	popup(`Promise.resolve(document.getElementById('pair-offer').click())`)
-	if v := visible(); v != `"true,false"` {
-		t.Fatalf("after the offer was clicked (offer hidden, form hidden): %s", v)
+	click("pair-offer")
+	if v := shown(); v != `"- pair -"` {
+		t.Fatalf("after the offer was clicked, the popup shows: %s", v)
 	}
 	pc, err = svc.NewPairingCode()
 	if err != nil {
@@ -225,4 +256,8 @@ func TestRealChromeFindsLoopNow(t *testing.T) {
 	}
 	popup(`Promise.resolve((document.getElementById('pair-server').value = '` + srv.URL + `', document.getElementById('pair-code').value = '` + pc.Code + `', document.getElementById('pair-form').requestSubmit()))`)
 	waitSource(browser.SourcePairing)
+	// The open popup shows the pairing, not the form or the offer, without being opened again.
+	if v := shown(); v != `"- - paired"` {
+		t.Fatalf("paired through the form, the popup shows: %s", v)
+	}
 }

@@ -11,6 +11,10 @@
   --red: #c8372d;
   font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
 }
+/* hidden always hides: a display set below (button.link is a block) would otherwise show a hidden element. */
+[hidden] {
+  display: none !important;
+}
 body {
   margin: 0;
   width: 340px;
