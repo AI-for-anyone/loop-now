@@ -12,7 +12,7 @@ script="$here/changed-parts.sh"
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 failures=0
-all='server importer web plugins mobile extension'
+all='server importer web plugins mobile extension site'
 
 fail() {
 	echo "FAIL: $*" >&2
@@ -54,11 +54,10 @@ paths() {
 
 # Docs only: nothing but the checks that always run.
 paths "root documents" "" README.md README.zh-CN.md AGENTS.md AGENTS.zh-CN.md MAIN.md CHANGELOG.md CHANGELOG.zh-CN.md LICENSE
-paths "docs site" "" docs/index.md docs/guide/start.md docs/zh/guide/start.md docs/package.json docs/.vitepress/config.mts
 paths "old change notes" "" changes/some-change.md
 paths "pull request template" "" .github/pull_request_template.md
 paths "markdown outside the parts" "" scripts/lark-user-variant/README.md
-paths "images outside the parts" "" docs/assets/shot.png assets/logo.svg photo.jpg anim.gif pic.jpeg pic.webp
+paths "images outside the parts" "" assets/logo.svg photo.jpg anim.gif pic.jpeg pic.webp
 paths "release scripts (their test always runs)" "" scripts/release/build.sh scripts/release/collect-pr-notes.sh scripts/release/pr-notes-test.sh
 
 # One part each.
@@ -67,6 +66,9 @@ paths "console" "web" web/src/main.tsx web/package-lock.json web/README.md
 paths "desktop (checked by the console's check:text)" "web" desktop/src/main.ts desktop/package.json
 paths "plugins (also checked by the console's check:text)" "web plugins" plugins/host/src/main.ts plugins/official/x/README.md plugins/SPEC.md
 paths "Chrome extension (also checked by the console's check:text)" "web extension" extension/src/background.ts extension/package.json extension/static/manifest.json extension/README.md
+paths "website Worker" "site" site/src/index.ts site/wrangler.jsonc site/package-lock.json site/test/router.test.ts
+paths "docs site (the website's pages)" "site" docs/index.md docs/guide/start.md docs/zh/guide/start.md docs/package.json docs/.vitepress/config.ts docs/public/home/og-en.png docs/install.md
+paths "console fonts (the website's home page uses them too)" "web site" web/src/styles/fonts.css web/src/assets/fonts/inter.woff2
 
 # Go and everything the Go tests read.
 paths "Go code" "server importer" internal/server/app/app.go cmd/loopctl/main.go
@@ -81,7 +83,7 @@ paths "Go file in desktop" "server importer web" desktop/test/fakeserver/main.go
 paths "Go file in plugins" "server importer web plugins" plugins/tools/gen.go
 paths "Go file in mobile" "server importer mobile" mobile/tools/gen.go
 paths "Go file in extension" "server importer web extension" extension/tools/gen.go
-paths "Go file in docs" "server importer" docs/example/main.go
+paths "Go file in docs" "server importer site" docs/example/main.go
 
 # A file in two parts: the API contracts are read by Go tests and by the console (api:check, contract tests).
 paths "API contract" "server importer web" api/openapi.yaml
@@ -90,6 +92,7 @@ paths "API folder" "server importer web" api/plugin-host-protocol.md api/sleep_c
 # Several parts in one change.
 paths "mobile and console" "web mobile" mobile/src/App.tsx web/src/App.tsx
 paths "docs and console" "web" README.md web/src/App.tsx
+paths "website and console" "web site" docs/guide/start.md web/src/App.tsx
 
 # Everything.
 paths "CI workflow" "$all" .github/workflows/ci.yml

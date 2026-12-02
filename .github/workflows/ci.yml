@@ -29,6 +29,8 @@ jobs:
   #                                                                       most of internal/server
   #   api/**                                      server, importer, web   contract tests and check-english (Go);
   #                                                                       api:check and contract tests (console)
+  #   web/src/styles/fonts.css,                   web, site               the website's home page uses the
+  #   web/src/assets/fonts/**                                             console's fonts
   #   web/**                                      web
   #   desktop/**                                  web                     web's check:text checks desktop's comments
   #                                                                       and test strings; no other job checks it
@@ -36,9 +38,11 @@ jobs:
   #   mobile/**                                   mobile                  self-contained: no shared types or files
   #   extension/**                                extension, web          web's check:text checks its comments and
   #                                                                       test strings
+  #   site/**, docs/**                            site                    the website Worker and its pages (the docs
+  #                                                                       build is what it serves)
   #   scripts/release/**                          none                    their test (pr-notes-test.sh) always runs
-  #   *.md, LICENSE, images, docs/**, changes/**  none                    documents: no job reads them (docs/ has
-  #   (outside the folders above)                                         its own pages workflow)
+  #   *.md, LICENSE, images, changes/**           none                    documents: no job reads them
+  #   (outside the folders above)
   #   anything else                               all                     not known: root build files, deploy/, a
   #                                                                       path git quotes, a new folder
   #
@@ -55,6 +59,7 @@ jobs:
       plugins: ${{ steps.parts.outputs.plugins }}
       mobile: ${{ steps.parts.outputs.mobile }}
       extension: ${{ steps.parts.outputs.extension }}
+      site: ${{ steps.parts.outputs.site }}
     steps:
       # Two commits deep: on a pull request HEAD is the merge into the base and HEAD^1 the base. A merge group's base
       # may be further back; the script fetches it.
@@ -274,3 +279,40 @@ jobs:
       - run: npm run check:text
       - run: npm test
       - run: npm run build
+
+  # The website on Cloudflare (site/, the loop-now-site Worker): typecheck and tests of its router and build scripts, then
+  # the docs build for Cloudflare (base /, with the _headers file) and a deploy dry run that bundles the Worker with it,
+  # as Cloudflare's build does. A shallow checkout like Cloudflare's: the docs build reads the release tags from the
+  # repository on GitHub.
+  site:
+    name: site (typecheck, test, docs build, deploy dry run)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.site != 'false' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+          cache: npm
+          cache-dependency-path: |
+            site/package-lock.json
+            docs/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: site
+      - run: npm run typecheck
+        working-directory: site
+      - run: npm test
+        working-directory: site
+      - run: npm ci --no-audit --no-fund
+        working-directory: docs
+      - name: docs build for Cloudflare
+        run: npm run build
+        working-directory: docs
+      - name: the build has the Cloudflare headers and the release version
+        run: |
+          grep -q '^  Content-Security-Policy: ' docs/.vitepress/dist/_headers
+          grep -qE 'class="lnh-meta">v[0-9]+\.[0-9]+\.[0-9]+ ' docs/.vitepress/dist/index.html
+      - name: deploy dry run
+        run: npm run check:deploy
+        working-directory: site
