@@ -392,8 +392,9 @@ type Menu struct {
 }
 
 // Menu lists the Agent's "/" menu: Loop Now's own commands, marked by runtime and session state, then the commands and
-// Skills the Agent's CLI last reported (none when it has not reported any for the Agent's current runtime), without
-// the ones whose name Loop Now's own commands take.
+// Skills the Agent's CLI last reported (none when it has not reported any for the Agent's current runtime and
+// settings), without the ones whose name Loop Now's own commands take. An ACP agent's /compact follows its list once it
+// has one; before that the agent decides when it runs.
 func (s *Service) Menu(ctx context.Context, agentID uuid.UUID) (Menu, error) {
 	agent, err := s.st.GetAgent(ctx, agentID)
 	if err != nil {
@@ -404,9 +405,12 @@ func (s *Service) Menu(ctx context.Context, agentID uuid.UUID) (Menu, error) {
 		return Menu{}, err
 	}
 	runtime := agentruntime.ForProvider(agent.ModelProvider)
-	listed, err := s.runtimeCommands(agentID, runtime)
+	listed, current, err := s.runtimeCommands(agent, runtime)
 	if err != nil {
 		return Menu{}, err
+	}
+	if !current {
+		listed = nil // from earlier settings: the CLI reports its list again when it next starts
 	}
 	out := Menu{Runtime: runtime.ID, Commands: make([]MenuCommand, 0, len(platformCommands))}
 	caps := runtime.Capabilities
@@ -415,7 +419,7 @@ func (s *Service) Menu(ctx context.Context, agentID uuid.UUID) (Menu, error) {
 		switch {
 		case c.sessionCommand && !caps.HasSessionCommand(c.name):
 			reason = "runtime_unsupported"
-		case c.name == agentruntime.CommandCompact && caps.CompactIfListed && !listedName(listed, c.name):
+		case c.name == agentruntime.CommandCompact && caps.CompactIfListed && listed != nil && !listedName(listed, c.name):
 			reason = "runtime_unsupported"
 		case c.needsSession && sess.State == "missing":
 			reason = "session_missing"
@@ -440,17 +444,21 @@ func (s *Service) Menu(ctx context.Context, agentID uuid.UUID) (Menu, error) {
 	return out, nil
 }
 
-// runtimeCommands reads the list the Agent's CLI last reported, when it is the list of runtime; nil otherwise.
-func (s *Service) runtimeCommands(agentID uuid.UUID, runtime agentruntime.Runtime) (*executor.RuntimeCommands, error) {
+// runtimeCommands reads the list the Agent's CLI last reported, when it is the list of runtime (nil otherwise), and
+// whether it is current: reported by a process started with the Agent's current settings (its restart version). A
+// change that restarts the CLI (its own configuration, the working folder, Skills) may change what it offers, so a
+// list from before is only a guess until the CLI reports again. A list saved before the version was recorded counts as
+// current.
+func (s *Service) runtimeCommands(agent store.Agent, runtime agentruntime.Runtime) (*executor.RuntimeCommands, bool, error) {
 	reader, ok := s.ex.(executor.CommandReader)
 	if !ok || !runtime.Capabilities.NativeCommands {
-		return nil, nil
+		return nil, false, nil
 	}
-	listed, err := reader.Commands(agentID)
+	listed, err := reader.Commands(agent.ID)
 	if err != nil || listed == nil || listed.Runtime != runtime.ID {
-		return nil, err
+		return nil, false, err
 	}
-	return listed, nil
+	return listed, listed.RestartVersion == 0 || listed.RestartVersion == agent.RestartVersion, nil
 }
 
 // listedName reports whether the CLI listed a command (not a Skill) of its own named name.
@@ -472,9 +480,11 @@ func menuEntries(listed *executor.RuntimeCommands) []executor.RuntimeCommand {
 }
 
 // cliCommand recognizes a command or Skill of the Agent's CLI at the start of a message from the conversation page: its
-// first word is the invocation of one the menu lists, or, for a runtime with a command prefix (Pi), /<prefix>:<name>.
-// It returns the command and the text to send: the message as written without leading spaces, with /<prefix>:<name>
-// rewritten to /<name>. nil when the message is not a command.
+// first word is the invocation of one the CLI listed, or, for a runtime with a command prefix (Pi), /<prefix>:<name>.
+// While the CLI has no current list (it has not reported one yet, or the Agent's settings changed since), a CLI that
+// runs typed commands by itself also gets any /<name> that is not Loop Now's: the CLI knows its own commands, and its
+// new list only comes with the run that starts it. It returns the command and the text to send: the message as written
+// without leading spaces, with /<prefix>:<name> rewritten to /<name>. nil when the message is not a command.
 func (s *Service) cliCommand(ctx context.Context, agentID uuid.UUID, text string) (*executor.RuntimeCommand, string) {
 	text = strings.TrimLeftFunc(text, unicode.IsSpace)
 	if !strings.HasPrefix(text, "/") && !strings.HasPrefix(text, "$") {
@@ -494,21 +504,40 @@ func (s *Service) cliCommand(ctx context.Context, agentID uuid.UUID, text string
 	if end := strings.IndexFunc(text, unicode.IsSpace); end >= 0 {
 		word = text[:end]
 	}
-	listed, err := s.runtimeCommands(agentID, runtime)
+	listed, current, err := s.runtimeCommands(agent, runtime)
 	if err != nil {
 		s.log.Warn("failed to read the CLI's command list; the message goes as a message", "agentId", agentID, "err", err)
 		return nil, ""
 	}
-	if listed == nil {
-		return nil, ""
-	}
-	for _, c := range menuEntries(listed) {
-		if c.Invocation() == word {
-			return &c, text
+	if listed != nil {
+		for _, c := range menuEntries(listed) {
+			if c.Invocation() == word {
+				return &c, text
+			}
 		}
+	}
+	if name, ok := strings.CutPrefix(word, "/"); ok && !current && runtime.Capabilities.TypedCommands && commandName(name) && !IsPlatformCommand(name) {
+		return &executor.RuntimeCommand{Name: name}, text
 	}
 	return nil, ""
 }
+
+// commandName reports whether name can be a command's name as a CLI names them (letters, digits, - _ : .): a path such
+// as /tmp/notes.md is not one.
+func commandName(name string) bool {
+	if name == "" || len(name) > maxTypedCommandName {
+		return false
+	}
+	for _, r := range name {
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune("-_:.", r) {
+			return false
+		}
+	}
+	return true
+}
+
+// maxTypedCommandName is the longest name a typed command not in a list may have.
+const maxTypedCommandName = 200
 
 // RequireCommand confirms that the Agent's runtime supports this platform command (name without "/"); when it does not,
 // it returns 409 console_command_failed. Callers check this before acquiring the busy lock and creating a run.
@@ -521,7 +550,7 @@ func (s *Service) RequireCommand(ctx context.Context, agentID uuid.UUID, name st
 }
 
 // requireSessionCommand is RequireCommand for a session command, returning the id of the Agent's runtime. An ACP
-// agent compacts only when it lists its own /compact.
+// agent compacts only when it lists its own /compact; before it has a current list, the agent decides when it runs.
 func (s *Service) requireSessionCommand(ctx context.Context, agentID uuid.UUID, name string) (string, error) {
 	agent, err := s.st.GetAgent(ctx, agentID)
 	if err != nil {
@@ -532,11 +561,11 @@ func (s *Service) requireSessionCommand(ctx context.Context, agentID uuid.UUID, 
 		return "", apperr.Conflict(apperr.CodeConsoleCommandFailed, runtime.Name+" Agents do not support /"+name+".")
 	}
 	if name == agentruntime.CommandCompact && runtime.Capabilities.CompactIfListed {
-		listed, err := s.runtimeCommands(agentID, runtime)
+		listed, current, err := s.runtimeCommands(agent, runtime)
 		if err != nil {
 			return "", err
 		}
-		if !listedName(listed, name) {
+		if current && !listedName(listed, name) {
 			return "", apperr.Conflict(apperr.CodeConsoleCommandFailed, runtime.Name+" does not offer /"+name+" for this Agent.")
 		}
 	}

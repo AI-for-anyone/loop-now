@@ -9,6 +9,7 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -980,34 +981,53 @@ func (s *Service) emitSession(ctx context.Context, agentID uuid.UUID) {
 	s.EmitAgentStatus(agentID)
 }
 
-// sessionPush is the session.updated most recently pushed for an Agent, with the runtime the Agent had then.
+// sessionPush is the session.updated most recently pushed for an Agent, with the runtime the Agent had then and which
+// list of its CLI's the "/" menu showed (see menuKey).
 type sessionPush struct {
-	info    apitypes.SessionInfo
-	runtime string
+	info          apitypes.SessionInfo
+	runtime, menu string
 }
 
 // publishSession pushes session.updated on the Agent's event stream; see publishSessionOn.
 func (s *Service) publishSession(ctx context.Context, agentID uuid.UUID, info apitypes.SessionInfo, force bool) {
-	s.publishSessionOn(ctx, agentID, info, "", force)
+	s.publishSessionOn(ctx, agentID, info, "", "", force)
 }
 
 // publishSessionOn pushes session.updated on the Agent's event stream. When force is false it only pushes if the
-// session state or epoch, or the Agent's runtime, differs from the last push: it is called on every recomputation of
-// the overview status, so every session change gets a session.updated, including none becoming active after the first
-// reply and a change of runtime (which keeps the session number; neither goes through a session command). An empty
-// runtime keeps the one of the last push.
-func (s *Service) publishSessionOn(ctx context.Context, agentID uuid.UUID, info apitypes.SessionInfo, runtime string, force bool) {
+// session state or epoch, the Agent's runtime, or the CLI's list the menu shows differs from the last push: it is
+// called on every recomputation of the overview status, so every session change gets a session.updated, including
+// none becoming active after the first reply and a change of runtime (which keeps the session number; neither goes
+// through a session command), and the console reads the menu again when a settings change leaves the CLI's list behind
+// and when the CLI reports a new one. An empty runtime or menu keeps the one of the last push.
+func (s *Service) publishSessionOn(ctx context.Context, agentID uuid.UUID, info apitypes.SessionInfo, runtime, menu string, force bool) {
 	last, ok := s.sessions.Load(agentID)
 	prev, _ := last.(sessionPush)
 	if runtime == "" {
 		runtime = prev.runtime
 	}
-	if ok && !force && prev.info == info && prev.runtime == runtime {
+	if menu == "" {
+		menu = prev.menu
+	}
+	if ok && !force && prev.info == info && prev.runtime == runtime && prev.menu == menu {
 		return
 	}
 	if s.emit(ctx, agentID, apitypes.EventSessionUpdated, apitypes.SseSessionUpdated{State: info.State, Epoch: info.Epoch}) {
-		s.sessions.Store(agentID, sessionPush{info: info, runtime: runtime})
+		s.sessions.Store(agentID, sessionPush{info: info, runtime: runtime, menu: menu})
 	}
+}
+
+// menuKey tells which list of the CLI's the Agent's "/" menu shows: the Agent's restart version, and when the list was
+// reported if it is current (see runtimeCommands). Empty when the Agent cannot be read.
+func (s *Service) menuKey(ctx context.Context, agentID uuid.UUID) string {
+	agent, err := s.st.GetAgent(ctx, agentID)
+	if err != nil {
+		return ""
+	}
+	key := strconv.FormatInt(agent.RestartVersion, 10)
+	if listed, current, err := s.runtimeCommands(agent, agentruntime.ForProvider(agent.ModelProvider)); err == nil && current {
+		key += " " + listed.CapturedAt.UTC().Format(time.RFC3339Nano)
+	}
+	return key
 }
 
 // ---- Overview event stream ----
@@ -1072,7 +1092,7 @@ func (s *Service) pushAgentStatus(agentID uuid.UUID) {
 		return
 	}
 	s.appendOverview(ctx, apitypes.EventAgentStatus, apitypes.SseAgentStatus{Agent: item})
-	s.publishSessionOn(ctx, agentID, item.Status.Session, agentruntime.ForProvider(item.Model.Provider).ID, false)
+	s.publishSessionOn(ctx, agentID, item.Status.Session, agentruntime.ForProvider(item.Model.Provider).ID, s.menuKey(ctx, agentID), false)
 }
 
 func (s *Service) appendOverview(ctx context.Context, typ string, payload any) {
