@@ -92,6 +92,9 @@ const zhCN = {
     unknownWork: '没能确认有没有 Agent 在工作。重启会打断所有正在工作的 Agent 和任务步骤；更新完 Loop Now 会自己重新打开。',
     confirm: '重启并更新',
     cancel: '取消',
+    // The window while the app stops to install.
+    installingTitle: (version: string) => `正在安装新版本 ${version}`,
+    installingBody: 'Loop Now 装好后会自己重新打开。',
     failedTitle: (version: string) => `没能装上新版本 ${version}`,
     failedDetail: (error: string) => `${error}\n\nLoop Now 已经接着用当前版本运行。可以去下载页手动安装新版本。`,
     download: '去下载页',
@@ -222,6 +225,8 @@ const enUS: typeof zhCN = {
     unknownWork: 'Could not check whether any Agent is working. Restarting interrupts every Agent and task step that is; Loop Now opens again after the update.',
     confirm: 'Restart and Update',
     cancel: 'Cancel',
+    installingTitle: (version) => `Installing version ${version}`,
+    installingBody: 'Loop Now opens again once it is installed.',
     failedTitle: (version) => `Could not install version ${version}`,
     failedDetail: (error) => `${error}\n\nLoop Now keeps running the current version. You can download the new version and install it by hand.`,
     download: 'Open Download Page',

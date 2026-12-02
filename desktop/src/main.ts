@@ -3,6 +3,7 @@
 // The shell is only a shell; it contains no business logic.
 import { app, autoUpdater as squirrel, clipboard, dialog, ipcMain, nativeTheme, powerMonitor, session, shell, type BrowserWindow } from 'electron'
 import { autoUpdater } from 'electron-updater'
+import type { ChildProcess } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { nativeThemeSource, resolveWindowAppearance } from './appearance'
@@ -34,6 +35,7 @@ import { externalCertPath, loopctlConfigCommand } from './external'
 import { gitUsable, installGit } from './git'
 import { current as platform, serverBinary } from './platform'
 import { defaultProfile, overridesFromFile, profileArg, profileEnv, profileFromFile, profileSummary, resolveProfile, type Profile } from './profile'
+import { relaunchArgs, startRelauncher } from './relaunch'
 import { readyTimeoutMs, ServerProcess, type ServerState, type StartFailure } from './server'
 import { SettingsFile } from './settings'
 import { errorText, strings } from './strings'
@@ -154,12 +156,15 @@ function run(): void {
   const badge = new Badge(() => window.browserWindow)
   // Created once the app is ready and packaged (startUpdates); undefined in development.
   let updates: UpdateChecker | undefined
+  // Waits to reopen the app on its profile after "Restart and Update" (relaunch.ts).
+  let relauncher: ChildProcess | undefined
+  // On macOS the executable is <bundle>/Contents/MacOS/<name>.
+  const appBundle = () => resolve(process.execPath, '..', '..', '..')
   const updateStatus = (): UpdateStatus => updates?.status ?? { state: 'none' }
 
   // Decides whether this build updates itself (a packaged macOS release signed with a Developer ID, see installMode) and starts checking.
   async function startUpdates(): Promise<void> {
-    // On macOS the executable is <bundle>/Contents/MacOS/<name>.
-    const signature = platform === 'darwin' ? await readSignature(resolve(process.execPath, '..', '..', '..')) : undefined
+    const signature = platform === 'darwin' ? await readSignature(appBundle()) : undefined
     const decided = installMode({ platform, packaged: app.isPackaged, version: app.getVersion(), signature })
     note(decided.mode === 'auto' ? 'Updates: downloaded in the background, installed on restart or quit' : `Updates: notice only (${decided.reason})`)
     const checker = new UpdateChecker(autoUpdater, note, { mode: decided.mode, current: app.getVersion(), native: decided.mode === 'auto' ? squirrel : undefined })
@@ -192,8 +197,14 @@ function run(): void {
       if (updateStatus().state !== 'downloaded') return 'unavailable'
       note(`Restarting to install version ${status.version}`)
       quitting = true
+      window.showStatus({ title: strings().update.installingTitle(status.version), body: strings().update.installingBody, busy: true })
       await server.stop()
-      if (updates.install()) return 'restarting'
+      // Squirrel.Mac reopens the app without arguments; an app started on a profile given as an argument reopens itself on it.
+      const args = relaunchArgs(process.argv, process.env)
+      relauncher = args ? startRelauncher({ pid: process.pid, bundle: appBundle(), version: status.version, args }) : undefined
+      if (updates.install(args ? 'self' : 'squirrel')) return 'restarting'
+      relauncher?.kill()
+      relauncher = undefined
       quitting = false
       void server.start()
       return 'unavailable'
@@ -204,6 +215,8 @@ function run(): void {
 
   // Squirrel.Mac could not install the version after the person asked: keep running the current version and point to the download page.
   async function installFailed(version: string, err: Error): Promise<void> {
+    relauncher?.kill()
+    relauncher = undefined
     quitting = false
     if (!server.alive) void server.start()
     const s = strings().update

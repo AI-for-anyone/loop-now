@@ -10,6 +10,7 @@ export type Updater = {
   allowPrerelease: boolean
   allowDowngrade: boolean
   channel: string | null
+  autoRunAppAfterInstall: boolean
   logger: { info: (message?: unknown) => void; warn: (message?: unknown) => void; error: (message?: unknown) => void; debug?: (message: string) => void } | null
   on(event: 'update-available' | 'update-downloaded', listener: (info: { version: string }) => void): unknown
   checkForUpdates(): Promise<unknown>
@@ -175,10 +176,11 @@ export class UpdateChecker extends EventEmitter<{ change: [UpdateStatus]; instal
   }
 
   // Installs the downloaded version now: the app quits (the caller has already stopped the server), Squirrel.Mac swaps the new version in
-  // and opens it. Returns false when there is nothing to install. When the app has not quit within a minute, the install counts as failed,
-  // so the caller can start the server again.
-  install(): boolean {
+  // and opens it, unless reopen is 'self' (the caller has started startRelauncher, see relaunch.ts). Returns false when there is nothing to
+  // install. When the app has not quit within a minute, the install counts as failed, so the caller can start the server again.
+  install(reopen: 'squirrel' | 'self' = 'squirrel'): boolean {
     if (this.status.state !== 'downloaded') return false
+    this.updater.autoRunAppAfterInstall = reopen === 'squirrel'
     this.installing = this.status.version
     this.installTimer = setTimeout(() => this.refused(new Error('Loop Now did not quit to install the update within a minute.')), this.installTimeoutMs)
     this.installTimer.unref()

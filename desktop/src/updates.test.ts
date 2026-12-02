@@ -16,6 +16,7 @@ const fakeUpdater = (): FakeUpdater => {
     allowPrerelease: false,
     allowDowngrade: true,
     channel: null,
+    autoRunAppAfterInstall: true,
     logger: null,
     checks: 0,
     downloads: 0,
@@ -73,6 +74,16 @@ describe('Updating by itself', () => {
     assert.equal(updater.installs, 0)
     assert.equal(checker.install(), true)
     assert.equal(updater.installs, 1)
+    assert.equal(updater.autoRunAppAfterInstall, true)
+  })
+
+  test('An app that reopens itself with its profile keeps Squirrel.Mac from opening it on the default profile', () => {
+    const { updater, native, checker } = setup('auto')
+    updater.emit('update-available', { version: '0.4.0' })
+    updater.emit('update-downloaded', { version: '0.4.0' })
+    native.emit('update-downloaded')
+    assert.equal(checker.install('self'), true)
+    assert.deepEqual([updater.installs, updater.autoRunAppAfterInstall], [1, false])
   })
 
   test('A newer version found after one was downloaded is downloaded in its place', async () => {

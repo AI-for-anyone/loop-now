@@ -1265,6 +1265,7 @@ describe('Checking for updates', () => {
       allowPrerelease: false,
       allowDowngrade: true,
       channel: null,
+      autoRunAppAfterInstall: true,
       logger: null,
       on: (_event, l) => (listener = l),
       checkForUpdates: async () => {
