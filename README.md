@@ -207,8 +207,8 @@ Full guides: **[ai-for-anyone.github.io/loop-now](https://ai-for-anyone.github.i
   Anyway** (the app is ad-hoc signed, not notarized).
 - **Running:** a Loop Now icon sits in the menu bar. Closing the window keeps the server and the Agents running; **Quit** in
   the menu stops everything.
-- **Command line:** on first launch Loop Now offers to install `loopctl` (asks for your password once); you can also do it
-  from the menu bar icon or **Global settings**. External identities connect through a local TLS port: menu bar icon ›
+- **Command line:** install `loopctl` from the menu bar icon › **Install Command Line Tool…** or **Global settings ›
+  Command line tool** (asks for your password once). External identities connect through a local TLS port: menu bar icon ›
   **External Identity Connection…**.
 - **Data:** database and daily backups in `~/Library/Application Support/Loop Now/default/data`, Agent folders in
   `/Users/Shared/loop-now-desktop/default`, logs in `~/Library/Logs/Loop Now/default`.
