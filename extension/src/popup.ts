@@ -48,6 +48,7 @@ async function current(): Promise<chrome.tabs.Tab | undefined> {
 }
 
 function render(s: PopupState): void {
+  last = s
   const status = document.getElementById('status')!
   status.dataset.state = s.state
   const text: Record<PopupState['state'], string> = {
@@ -58,12 +59,19 @@ function render(s: PopupState): void {
     'no-config': msg('statusNoConfig'),
   }
   status.textContent = text[s.state]
-  // Not set up, or refused (a pairing whose key no longer works): connect with a code. A development copy's own folder
-  // decides its server, so it is never offered there.
+  // Not set up, or refused (a pairing whose key no longer works): connect with a code. Offline (the Loop Now it found,
+  // such as the one Chrome's helper names, does not answer): offered behind a link, as another Loop Now may be the one
+  // running. A development copy's own folder decides its server, so it is never offered there.
   const pairing = (s.state === 'no-config' || s.state === 'refused') && s.source !== 'folder'
+  const offer = s.state === 'offline' && s.source !== 'folder'
+  if (!offer) pairOpened = false
   const pair = document.getElementById('pair')!
-  if (pairing && pair.hidden) (document.getElementById('pair-server') as HTMLInputElement).value ||= 'http://127.0.0.1:8780'
-  pair.hidden = !pairing
+  const show = pairing || (offer && pairOpened)
+  if (show && pair.hidden) (document.getElementById('pair-server') as HTMLInputElement).value ||= 'http://127.0.0.1:8780'
+  pair.hidden = !show
+  const offerButton = document.getElementById('pair-offer')!
+  offerButton.hidden = !offer || pairOpened
+  offerButton.setAttribute('aria-expanded', String(show))
   // Refused: the code is the way back; not set up: the Loop Now app would also connect it by itself.
   document.getElementById('pair-intro')!.hidden = s.state !== 'no-config'
   document.getElementById('paired')!.hidden = s.source !== 'pairing'
@@ -103,6 +111,10 @@ function render(s: PopupState): void {
   open.disabled = !s.server
   open.onclick = () => void chrome.tabs.create({ url: `${s.server}/settings/browser` }).then(() => window.close())
 }
+
+// pairOpened: the person opened "Connect with a code" from the offline offer.
+let pairOpened = false
+let last: PopupState | undefined
 
 function closeGive(): void {
   document.getElementById('give-panel')!.hidden = true
@@ -174,6 +186,11 @@ async function onPair(ev: SubmitEvent): Promise<void> {
 for (const node of document.querySelectorAll<HTMLElement>('[data-msg]')) node.textContent = msg(node.dataset.msg!)
 document.getElementById('pair-form')!.addEventListener('submit', (ev) => void onPair(ev as SubmitEvent))
 document.getElementById('forget')!.addEventListener('click', () => void ask('forget-pairing').then(render))
+document.getElementById('pair-offer')!.addEventListener('click', () => {
+  pairOpened = true
+  if (last) render(last)
+  document.getElementById('pair-code')!.focus()
+})
 document.getElementById('agents')!.setAttribute('aria-label', msg('handOverPick'))
 document.getElementById('give')!.addEventListener('click', () => void openGive())
 document.getElementById('stop')!.addEventListener('click', () => void ask('stop-all').then(render))

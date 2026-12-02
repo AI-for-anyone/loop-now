@@ -31,5 +31,6 @@
   "pairFailed": { "message": "没连上：$1" },
   "pairedWith": { "message": "已用配对码连上。" },
   "pairForget": { "message": "忘掉" },
-  "pairIntro": { "message": "在这台电脑上打开 Loop Now 应用，扩展会自己连上；或者用配对码连上：" }
+  "pairIntro": { "message": "在这台电脑上打开 Loop Now 应用，扩展会自己连上；或者用配对码连上：" },
+  "pairOffer": { "message": "要连另一个 Loop Now？用配对码连…" }
 }

@@ -49,8 +49,9 @@ func copyStoreLike(t *testing.T, src, dst string) {
 // TestRealChromeFindsLoopNow loads the built extension without loop-now.json into a headless Chrome on a profile of
 // its own (LOOP_NOW_TEST_CHROME, LOOP_NOW_TEST_EXTENSION_DIR) and checks the two ways a store install finds Loop Now:
 // Chrome's native messaging helper, registered only in that profile's NativeMessagingHosts folder, and a pairing
-// code entered through the popup. Forgetting the pairing with no helper leaves it not set up. Skipped unless both are
-// set; it builds cmd/loop-now-browser-host with the go on PATH.
+// code entered through the popup. Forgetting the pairing with no helper leaves it not set up; a helper naming a stopped
+// Loop Now leaves it offline, with the popup's form behind a link. Skipped unless both are set; it builds
+// cmd/loop-now-browser-host with the go on PATH.
 func TestRealChromeFindsLoopNow(t *testing.T) {
 	bin, ext := os.Getenv("LOOP_NOW_TEST_CHROME"), os.Getenv("LOOP_NOW_TEST_EXTENSION_DIR")
 	if bin == "" || ext == "" {
@@ -190,4 +191,38 @@ func TestRealChromeFindsLoopNow(t *testing.T) {
 		t.Fatalf("forget: %+v", s)
 	}
 	waitFor(t, func() bool { s, _ := svc.State(ctx); return !s.Extension.Connected })
+
+	// The helper names a Loop Now that is not running (another one, stopped): the popup offers a code behind a link,
+	// and pairing with the running one through the popup's form works.
+	hostOpts.Connection.Server = "http://127.0.0.1:1"
+	if _, err := browserhost.Install(hostOpts); err != nil {
+		t.Fatal(err)
+	}
+	ask(`chrome.runtime.sendMessage({type: 'connect'})`)
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(200 * time.Millisecond) {
+		s := ask(`chrome.runtime.sendMessage({type: 'popup-state'})`)
+		if s.State == "offline" && s.Source == browser.SourceNativeHost {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the helper's stopped Loop Now: %+v", s)
+		}
+	}
+	c.sendTo(t, attached.SessionID, "Page.reload", map[string]any{})
+	visible := func() string {
+		return popup(`new Promise((r) => setTimeout(() => r([document.getElementById('pair-offer').hidden, document.getElementById('pair').hidden].join()), 700))`)
+	}
+	if v := visible(); v != `"false,true"` {
+		t.Fatalf("offline popup (offer hidden, form hidden): %s", v)
+	}
+	popup(`Promise.resolve(document.getElementById('pair-offer').click())`)
+	if v := visible(); v != `"true,false"` {
+		t.Fatalf("after the offer was clicked (offer hidden, form hidden): %s", v)
+	}
+	pc, err = svc.NewPairingCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	popup(`Promise.resolve((document.getElementById('pair-server').value = '` + srv.URL + `', document.getElementById('pair-code').value = '` + pc.Code + `', document.getElementById('pair-form').requestSubmit()))`)
+	waitSource(browser.SourcePairing)
 }

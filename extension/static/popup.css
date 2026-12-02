@@ -261,3 +261,7 @@ button.link.inline {
   margin: 0 0 0 4px;
   font-size: 12px;
 }
+button.link.offer {
+  margin: 8px 14px 0;
+  font-size: 12.5px;
+}

@@ -31,5 +31,6 @@
   "pairFailed": { "message": "Not connected: $1" },
   "pairedWith": { "message": "Paired with a code." },
   "pairForget": { "message": "Forget" },
-  "pairIntro": { "message": "Start the Loop Now app on this computer and the extension connects by itself. Or connect it with a code:" }
+  "pairIntro": { "message": "Start the Loop Now app on this computer and the extension connects by itself. Or connect it with a code:" },
+  "pairOffer": { "message": "Another Loop Now? Connect with a code…" }
 }
