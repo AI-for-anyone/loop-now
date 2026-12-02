@@ -132,41 +132,27 @@ describe('notification routing and validation', () => {
     })
   })
 
-  it('reads an iOS APNs payload from trigger.payload, next to aps', () => {
-    const parsed = parseHostEventNotification({
-      date: 1796040000000,
-      request: {
-        identifier: 'apns-1',
-        content: {
-          title: 'loop-now-backend needs your approval',
-          body: 'Bash · loop-now · Studio Mac',
-          data: {},
-        },
-        trigger: {
-          type: 'push',
-          payload: {
-            aps: {
-              alert: {
-                title: 'loop-now-backend needs your approval',
-                body: 'Bash · loop-now · Studio Mac',
-              },
-              category: 'approvals',
-              'thread-id': 'host-studio:approval_requested',
-            },
-            type: 'host_event',
-            hostId: 'host-studio',
-            hostname: 'k3v9q2x7m4tb.loop-now.app',
-            kind: 'approval_requested',
-            path: '/p/loop-now/agents/a1/chat',
-            count: '1',
-            eventId: 'evt-ios-1',
-            createdAt: '2026-12-01T12:00:00.000Z',
-          },
-        },
+  it('reads an iOS APNs payload as the relay sends it: the data under body', () => {
+    const data = {
+      type: 'host_event',
+      hostId: 'host-studio',
+      hostname: 'k3v9q2x7m4tb.loop-now.app',
+      kind: 'approval_requested',
+      path: '/p/loop-now/agents/a1/chat',
+      count: '1',
+      eventId: 'evt-ios-1',
+      createdAt: '2026-12-01T12:00:00.000Z',
+    }
+    const aps = {
+      alert: {
+        title: 'loop-now-backend needs your approval',
+        body: 'Bash · loop-now · Studio Mac',
       },
-    })
-
-    expect(parsed).toMatchObject({
+      sound: 'default',
+      category: 'approvals',
+      'thread-id': 'host-studio:approval_requested',
+    }
+    const expected = {
       hostId: 'host-studio',
       hostname: 'k3v9q2x7m4tb.loop-now.app',
       kind: 'approval_requested',
@@ -176,7 +162,31 @@ describe('notification routing and validation', () => {
       title: 'loop-now-backend needs your approval',
       body: 'Bash · loop-now · Studio Mac',
       responseKey: 'event:evt-ios-1',
-    })
+    }
+
+    // expo-notifications fills content.data from the payload's body key.
+    expect(
+      parseHostEventNotification({
+        date: 1796040000000,
+        request: {
+          identifier: 'apns-1',
+          content: { title: aps.alert.title, body: aps.alert.body, data },
+          trigger: { type: 'push', payload: { aps, body: data } },
+        },
+      }),
+    ).toMatchObject(expected)
+
+    // Without content.data the same keys are read from trigger.payload.
+    expect(
+      parseHostEventNotification({
+        date: 1796040000000,
+        request: {
+          identifier: 'apns-1',
+          content: { title: null, body: null, data: {} },
+          trigger: { type: 'push', payload: { aps, body: data } },
+        },
+      }),
+    ).toMatchObject(expected)
   })
 
   it('takes the title from aps.alert and a numeric count on iOS', () => {

@@ -99,8 +99,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value)
 }
 
-// iOS hands remote notifications over as the whole APNs payload in trigger.payload: `aps` plus the
-// relay's keys next to it (expo-notifications fills content.data only from a `body` key).
+// iOS hands remote notifications over as the whole APNs payload in trigger.payload: `aps` and the
+// relay's keys under `body` (expo-notifications fills content.data from that key).
 function extractApnsPayload(trigger: unknown): Record<string, unknown> | null {
   if (!isRecord(trigger)) return null
   const payload = trigger.payload
@@ -119,13 +119,15 @@ function extractApnsAlert(trigger: unknown): { title: string | null; body: strin
 }
 
 // The first place that carries the relay's keys: content.data, Android's remoteMessage.data, or the
-// iOS APNs payload.
+// iOS APNs payload (under body, or at its top level).
 function extractRawData(notification: NotificationLike | null | undefined): Record<string, unknown> | null {
   const trigger = notification?.request?.trigger
+  const apnsPayload = extractApnsPayload(trigger)
   const candidates = [
     notification?.request?.content?.data,
     extractRemoteMessage(trigger)?.data,
-    extractApnsPayload(trigger),
+    apnsPayload?.body,
+    apnsPayload,
   ]
   for (const candidate of candidates) {
     if (isRecord(candidate) && typeof candidate.type === 'string') return candidate
