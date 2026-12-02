@@ -101,7 +101,7 @@ func TestConversationImportEndpoints(t *testing.T) {
 }
 
 // An Agent can be given a working folder and the person's own configuration on create and update; Pi takes a working
-// folder as every runtime does, but no mode other than Full access, and an Agent with a working folder can move to Pi.
+// folder and every permission mode as the other runtimes do, and an Agent with a working folder can move to Pi.
 func TestAgentWorkingFolderSettings(t *testing.T) {
 	e := newEnv(t)
 	e.api.Config.Models = modelcatalog.New([]modelcatalog.Provider{
@@ -112,7 +112,9 @@ func TestAgentWorkingFolderSettings(t *testing.T) {
 	if pi.Runtime != "pi" || pi.WorkingDirectory == nil || *pi.WorkingDirectory != dir {
 		t.Fatalf("Pi with a working folder: %+v", pi)
 	}
-	e.expect(422, "POST", e.agents(), map[string]any{"name": "pi-supervised", "model": map[string]any{"provider": "anthropic", "modelId": "claude-x"}, "permissionMode": "supervised"})
+	if s := decode[apitypes.Agent](t, e.expect(201, "POST", e.agents(), map[string]any{"name": "pi-supervised", "model": map[string]any{"provider": "anthropic", "modelId": "claude-x"}, "permissionMode": "supervised"})); s.PermissionMode != "supervised" {
+		t.Fatalf("Pi in Supervised: %+v", s)
+	}
 	a := decode[apitypes.Agent](t, e.expect(201, "POST", e.agents(), map[string]any{"name": "here", "model": map[string]any{"provider": "claude-code", "modelId": "opus"},
 		"workingDirectory": dir, "useLocalConfig": true}))
 	if a.WorkingDirectory == nil || *a.WorkingDirectory != dir || !a.UseLocalConfig || a.PermissionMode != "full" || a.ImportedFrom != nil {

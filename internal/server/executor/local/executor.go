@@ -53,6 +53,9 @@ type Options struct {
 	GoogleResolver            cliauth.GrantResolver
 	GoogleRuntimeEntry        string
 	CodexServiceTierExtension string
+	// PiPermissionGateExtension is Loop Now's permission gate for Pi (auth-helper/pi-permission-gate.mjs), loaded in the
+	// permission modes other than Full access; Pi does not start in them when it is missing or not this build's.
+	PiPermissionGateExtension string
 	WorkRoot                  string
 	// PiBin is the pi executable (tests); empty means look it up on the PATH of the user's login shell (UserPath).
 	PiBin        string
