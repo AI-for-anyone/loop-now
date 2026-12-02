@@ -9,7 +9,7 @@ import { commandList, platformCommands } from '@/test/commands'
 // Whether a command can be used right now depends on the session state: as soon as the
 // session changes, the list must be read again instead of waiting for the cache to expire.
 describe('The command list follows the session state', () => {
-  it('reads the command list again after session.updated: once the session is created, /compact is no longer “No session yet”', async () => {
+  it('reads the command list again after session.updated: once the session is created, /compact is no longer “no session yet”', async () => {
     let session: 'none' | 'active' = 'none'
     let reads = 0
     const { agent, emit, user } = await renderChat({
@@ -23,7 +23,7 @@ describe('The command list follows the session state', () => {
     await emit('snapshot', { status: makeStatus(agent.id), currentText: null, queuedRuns: [], queueItems: [] })
     const input = screen.getByLabelText('Message')
     await user.type(input, '/comp')
-    expect(await screen.findByRole('group', { name: 'Not available now' })).toHaveTextContent('No session yet')
+    expect(await screen.findByRole('group', { name: 'Not available now' })).toHaveTextContent('/compact no session yet')
     await user.keyboard('{Escape}')
     await userEvent.clear(input)
     session = 'active'

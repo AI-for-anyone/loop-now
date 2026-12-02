@@ -200,9 +200,13 @@ export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBy
     setText(next.text)
     setCaret(next.caret)
   }
+  // The selected command scrolls into view; the first command of a group brings its header along (the element just before it).
   const moveActive = (next: number) => {
     setActive(next)
-    document.getElementById(optionId(next))?.scrollIntoView?.({ block: 'nearest' })
+    const option = document.getElementById(optionId(next))
+    const before = option?.previousElementSibling
+    if (before && before.getAttribute('role') !== 'option') before.scrollIntoView?.({ block: 'nearest' })
+    option?.scrollIntoView?.({ block: 'nearest' })
   }
   // Put the cursor in the input box when entering question-reply mode.
   useEffect(() => {

@@ -8,6 +8,8 @@ import { choosableLevels } from '@/lib/thinking'
 import { cn } from '@/lib/utils'
 import { ModelList } from './ModelList'
 import type { RailEntry } from './rail-entry'
+import { RunnerHoldPanel } from './RunnerHold'
+import type { RunnerHold } from './run-hold'
 import { RunnerRail } from './RunnerRail'
 import { RunnerSetup } from './RunnerSetup'
 import { buildRows, modelKey, orderProviders } from './runner-rows'
@@ -47,6 +49,11 @@ interface RunnerPickerProps {
   invalid?: boolean
   // Only these runtimes are offered (who writes with AI: only CLIs with their own login on this computer); all of them when not given.
   offers?: (definition: RuntimeDefinition) => boolean
+  // Why a runtime can't run the Agent as it is set up (null when it can): it is listed greyed with the hold's stamp, and looked at, it shows
+  // the hold (reason, detail, fix) in place of its models.
+  hold?: (definition: RuntimeDefinition) => RunnerHold | null
+  // The hold's fix was confirmed for this runtime.
+  onFix?: (definition: RuntimeDefinition) => void
   lead?: RunnerLead
 }
 
@@ -55,7 +62,7 @@ const MODEL_LIMIT = 200
 // Two-column selector on desktop (vertical runtime list on the left, model search/tree + context strip + thinking-level bar on the
 // right), collapsing to a wrapping multi-row runtime header above the models on narrow screens so the rail never scrolls horizontally.
 // Runtimes, capabilities and status are read only through lib/runtime.ts.
-export function RunnerPicker({ value, thinkingLevel, onChoose, onThinkingChange, variant = 'inline', labelledBy, invalid, offers, lead }: RunnerPickerProps) {
+export function RunnerPicker({ value, thinkingLevel, onChoose, onThinkingChange, variant = 'inline', labelledBy, invalid, offers, hold, onFix, lead }: RunnerPickerProps) {
   const lookup = useRuntimeLookup()
   const catalog = useModelProviders()
   const statuses = useRuntimes()
@@ -74,18 +81,18 @@ export function RunnerPicker({ value, thinkingLevel, onChoose, onThinkingChange,
   const statusFor = (definition: RuntimeDefinition) => statusOf(statuses.data?.runtimes, definition)
   const readinessOf = (definition: RuntimeDefinition) => runtimeReadiness({ ...read, status: statusFor(definition) })
   const offered = offers ? lookup.all.filter(offers) : lookup.all
-  const entries: RailEntry[] = railOrder(offered, readinessOf).map((definition) => ({
-    definition,
-    readiness: readinessOf(definition),
-    version: statusFor(definition)?.version ?? null,
-  }))
+  const entries: RailEntry[] = railOrder(offered, readinessOf).map((definition) => {
+    const readiness = readinessOf(definition)
+    // A runtime that can't run here says so first; only one that can is held back for the Agent's settings.
+    return { definition, readiness, version: statusFor(definition)?.version ?? null, hold: canRun(readiness) ? (hold?.(definition) ?? null) : null }
+  })
 
   // The runtime being looked at: the one picked in the rail, otherwise the one in use, otherwise the first in the rail that can run.
   const [picked, setPicked] = useState<AgentRuntime | null>(null)
   // The first entry is looked at instead of a runtime: at first while it is in use, then when picked in the rail.
   const [onLead, setOnLead] = useState(value === null)
   const leading = lead !== undefined && onLead
-  const browsed = leading ? undefined : (entries.find((entry) => entry.definition.id === (picked ?? valueRuntime)) ?? entries.find((entry) => canRun(entry.readiness)) ?? entries[0])
+  const browsed = leading ? undefined : (entries.find((entry) => entry.definition.id === (picked ?? valueRuntime)) ?? entries.find((entry) => canRun(entry.readiness) && !entry.hold) ?? entries[0])
   const browsedId = browsed?.definition.id
   const leadTab = `${tabBase}-lead`
 
@@ -164,7 +171,7 @@ export function RunnerPicker({ value, thinkingLevel, onChoose, onThinkingChange,
   const browsedStatus = browsed ? statusFor(browsed.definition) : undefined
   const colophon = browsed && (browsed.definition.acpCommandId ? t.runtime.picker.addedNote(browsed.definition.name) : t.runtime.providerNote(browsed.definition.name))
 
-  const showColophon = Boolean(colophon && !(lead && leading) && !catalog.isError && !(browsed && readiness?.state === 'problem'))
+  const showColophon = Boolean(colophon && !(lead && leading) && !catalog.isError && !(browsed && (readiness?.state === 'problem' || browsed.hold)))
   const hasContextStrip = Boolean(showColophon || showCurrent || showInUse)
   const colophonTitle = colophon ? (browsedStatus?.binaryPath ? `${colophon} · ${browsedStatus.binaryPath}` : colophon) : undefined
 
@@ -227,6 +234,9 @@ export function RunnerPicker({ value, thinkingLevel, onChoose, onThinkingChange,
             </div>
           ) : browsed && readiness?.state === 'problem' ? (
             <RunnerSetup runtime={browsed.definition} problem={readiness.problem} version={browsed.version} />
+          ) : browsed?.hold ? (
+            // Cancel goes back to the runtime in use (or the first that can run the Agent).
+            <RunnerHoldPanel hold={browsed.hold} onFix={() => onFix?.(browsed.definition)} onCancel={() => setPicked(null)} />
           ) : (
             <ModelList
               rows={rows}
