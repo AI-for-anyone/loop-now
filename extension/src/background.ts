@@ -1,9 +1,9 @@
 // The extension's service worker: it connects to the Loop Now server on this computer (the address and key are in
 // loop-now.json, which Loop Now writes into the folder it gives the person), keeps the Agent tabs in the shared
 // "Loop Now" tab group (with the tabs the person hands over to an Agent from the popup), and does the browser tools'
-// work in them. Reading uses chrome.scripting and
-// chrome.tabs.captureVisibleTab; only clicking, typing and pressing keys attach the debugger (Chrome shows its
-// "started debugging" bar then), which lets go after IDLE_DETACH_MS without input.
+// work in them. Reading uses chrome.scripting and chrome.tabs.captureVisibleTab; only clicking, typing and pressing
+// keys attach the debugger (Chrome shows its "started debugging" bar then), which lets go after IDLE_DETACH_MS without
+// input.
 import { captureIfFront } from './capture.ts'
 import { keyEvents, parseKey } from './keys.ts'
 import { Owned, type OwnedTab, type OwnerLabel } from './owned.ts'
@@ -13,7 +13,9 @@ import { Owned, type OwnedTab, type OwnerLabel } from './owned.ts'
 const BUILD_ID = '__BUILD_ID__'
 const CONNECT_PATH = '/browser-extension/v1/connect'
 const PING_MS = 20_000
-const IDLE_DETACH_MS = 15_000
+// Chrome keeps its "started debugging" bar about 5 s after the debugger lets go, so the bar goes about 15 s after the
+// last input (measured on Chrome 158 by TestRealChromeDebuggerBar).
+const IDLE_DETACH_MS = 10_000
 const LOAD_WAIT_MS = 20_000
 const GROUP_TITLE = 'Loop Now'
 const MAX_SCREENSHOT_WIDTH = 1600
@@ -102,7 +104,18 @@ async function reloadIfReplaced(): Promise<boolean> {
   return true
 }
 
-async function connect(): Promise<void> {
+// connecting is the connect() in progress: the worker's start, install and alarm can all call it at once, and a second
+// socket would replace the first at the server while a call may be on its way through it.
+let connecting: Promise<void> | null = null
+
+function connect(): Promise<void> {
+  connecting ??= openSocket().finally(() => {
+    connecting = null
+  })
+  return connecting
+}
+
+async function openSocket(): Promise<void> {
   await loaded
   if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return
   if (await reloadIfReplaced()) return
@@ -116,11 +129,12 @@ async function connect(): Promise<void> {
     return
   }
   server = cfg.server
+  const version = await chromeVersion()
+  // The handlers go on before anything else is awaited: a socket to this computer can open at once, and an open event
+  // without its handler would leave the hello unsaid.
   const sock = new WebSocket(cfg.server.replace(/^http/, 'ws') + CONNECT_PATH)
   ws = sock
   state = 'connecting'
-  await badge()
-  const version = await chromeVersion()
   sock.onopen = () => {
     send(sock, { type: 'hello', key: cfg.key, version: chrome.runtime.getManifest().version, chrome: version, tabs: owned.forServer() })
     clearInterval(pingTimer)
@@ -145,6 +159,7 @@ async function connect(): Promise<void> {
     if (state !== 'refused') state = 'offline'
     void badge()
   }
+  await badge()
 }
 
 // chromeVersion is Chrome's full version (the user agent string only says 158.0.0.0).
