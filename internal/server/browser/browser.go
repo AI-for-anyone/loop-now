@@ -628,6 +628,9 @@ func (c *extConn) readLoop(s *Service) {
 			}
 		case msgTabs:
 			s.tabsChanged(m.Tabs)
+		case msgStop:
+			// "Stop all" in the extension's popup: it closed the tabs; the calls in progress end too.
+			go func() { _ = s.Stop(context.Background()) }()
 		}
 	}
 }

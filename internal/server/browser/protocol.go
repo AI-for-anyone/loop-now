@@ -13,6 +13,7 @@ import "encoding/json"
 //	server -> extension  call     {id, method, params}
 //	extension -> server  result   {id, result} or {id, error}
 //	extension -> server  tabs     {tabs}                                          every change of the Agent tabs
+//	extension -> server  stop                                                     "Stop all" in its popup
 //
 // A call's method is a browser tool's name (browsertools) or one of the methods below; its params are the tool's
 // input plus owner (the calling instance), which the extension checks against the tab's owner again.
@@ -25,6 +26,7 @@ const (
 	msgCall    = "call"
 	msgResult  = "result"
 	msgTabs    = "tabs"
+	msgStop    = "stop"
 )
 
 // Methods besides the tools.
