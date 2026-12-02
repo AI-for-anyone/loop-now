@@ -47,8 +47,21 @@ func manifestVersion(dir string) (string, error) {
 	return m.Version, nil
 }
 
+// buildOf is the build id the extension's build wrote (BuildFile); empty when there is none.
+func buildOf(dir string) string {
+	b, err := os.ReadFile(filepath.Join(dir, BuildFile))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
+}
+
+// BuildFile names the extension build in its folder; the running extension compares it with its own and reloads itself
+// when Loop Now replaced the folder.
+const BuildFile = "build-id.txt"
+
 // PrepareFolder keeps the extension the person loads at dst: a copy of the bundled extension at src, refreshed when
-// src has another version, with ConfigFile pointing at server (written every start, as the port may change) and a
+// src has another version or build, with ConfigFile pointing at server (written every start, as the port may change) and a
 // key kept across copies. With no extension at src (a build without it) it returns an empty Folder and touches
 // nothing.
 func PrepareFolder(src, dst, server string) (Folder, error) {
@@ -76,7 +89,7 @@ func PrepareFolder(src, dst, server string) (Folder, error) {
 		}
 		key = base64.RawURLEncoding.EncodeToString(raw[:])
 	}
-	if have, err := manifestVersion(dst); err != nil || have != version {
+	if have, err := manifestVersion(dst); err != nil || have != version || buildOf(dst) != buildOf(src) {
 		if err := replaceDir(src, dst); err != nil {
 			return Folder{}, fmt.Errorf("copy the browser extension to %s: %w", dst, err)
 		}

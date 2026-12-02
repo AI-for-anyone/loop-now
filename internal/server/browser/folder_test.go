@@ -71,6 +71,19 @@ func TestTheFolderIsACopyWithTheServerAndAKeptKey(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dst, "mine.txt")); err != nil {
 		t.Fatal("the same version was copied again")
 	}
+	// Another build of the same version replaces the copy too.
+	if err := os.WriteFile(filepath.Join(src, browser.BuildFile), []byte("b2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := browser.PrepareFolder(src, dst, "http://127.0.0.1:6000"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dst, "mine.txt")); !os.IsNotExist(err) {
+		t.Fatal("another build was not copied")
+	}
+	if b, _ := os.ReadFile(filepath.Join(dst, browser.BuildFile)); string(b) != "b2\n" {
+		t.Fatalf("build %q", b)
+	}
 	// A newer bundle replaces the copy, keeping the key.
 	writeExt(t, src, "0.5.0", "v2")
 	h, err := browser.PrepareFolder(src, dst, "http://127.0.0.1:6000")

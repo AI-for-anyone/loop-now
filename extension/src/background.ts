@@ -117,8 +117,9 @@ async function connect(): Promise<void> {
   ws = sock
   state = 'connecting'
   await badge()
+  const version = await chromeVersion()
   sock.onopen = () => {
-    send(sock, { type: 'hello', key: cfg.key, version: chrome.runtime.getManifest().version, chrome: chromeVersion(), tabs: owned.forServer() })
+    send(sock, { type: 'hello', key: cfg.key, version: chrome.runtime.getManifest().version, chrome: version, tabs: owned.forServer() })
     clearInterval(pingTimer)
     // A message every PING_MS keeps the worker alive while connected (Chrome stops an idle one after 30 s).
     pingTimer = setInterval(() => send(sock, { type: 'ping' }), PING_MS)
@@ -141,7 +142,16 @@ async function connect(): Promise<void> {
   }
 }
 
-function chromeVersion(): string {
+// chromeVersion is Chrome's full version (the user agent string only says 158.0.0.0).
+async function chromeVersion(): Promise<string> {
+  const data = (navigator as Navigator & { userAgentData?: { getHighEntropyValues(hints: string[]): Promise<{ fullVersionList?: { brand: string; version: string }[] }> } }).userAgentData
+  try {
+    const list = (await data?.getHighEntropyValues(['fullVersionList']))?.fullVersionList ?? []
+    const v = list.find((b) => b.brand === 'Google Chrome') ?? list.find((b) => b.brand === 'Chromium')
+    if (v) return v.version
+  } catch {
+    // Fall back to the user agent string.
+  }
   return navigator.userAgent.match(/Chrome\/([\d.]+)/)?.[1] ?? ''
 }
 

@@ -43,20 +43,23 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   )
 }
 
+const outdated = (ext: Schemas['BrowserExtension']) => ext.connected && ext.version !== null && ext.bundledVersion !== null && ext.version !== ext.bundledVersion
+
+// Connected, an older copy that needs a reload, or not connected: shown next to the section's title.
+function ExtensionBadge({ ext }: { ext: Schemas['BrowserExtension'] }) {
+  const old = outdated(ext)
+  return (
+    <Badge tone={!ext.connected ? 'danger' : old ? 'warning' : 'success'} data-extension-state={!ext.connected ? 'not-connected' : old ? 'outdated' : 'connected'}>
+      {!ext.connected ? copy.extension.notConnected : old ? copy.extension.outdated : copy.extension.connected}
+    </Badge>
+  )
+}
+
 function ExtensionCard({ state }: { state: Schemas['BrowserState'] }) {
   const server = useSyncExternalStore(serverVersionStore.subscribe, serverVersionStore.get)
   const ext = state.extension
-  const outdated = ext.connected && ext.version !== null && ext.bundledVersion !== null && ext.version !== ext.bundledVersion
-  const tone = !ext.connected ? 'danger' : outdated ? 'warning' : 'success'
-  const label = !ext.connected ? copy.extension.notConnected : outdated ? copy.extension.outdated : copy.extension.connected
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-center gap-2.5">
-        <span className="text-[14.5px] font-semibold">{copy.extension.title}</span>
-        <Badge tone={tone} data-extension-state={!ext.connected ? 'not-connected' : outdated ? 'outdated' : 'connected'}>
-          {label}
-        </Badge>
-      </div>
       <dl className="grid grid-cols-[minmax(80px,110px)_minmax(0,1fr)] gap-x-4 gap-y-2 text-[13.5px]">
         <Row label={copy.extension.version}>
           {ext.version ?? ext.bundledVersion ? (
@@ -70,7 +73,7 @@ function ExtensionCard({ state }: { state: Schemas['BrowserState'] }) {
       </dl>
       {!state.folder && <p className="text-[13px] font-medium text-ink-700">{copy.extension.noBundle}</p>}
       {state.folder && !ext.connected && <p className="text-[13px] text-ink-700">{copy.extension.notConnectedHint}</p>}
-      {outdated && <p className="text-[13px] font-semibold text-pink-text">{copy.extension.outdatedHint(ext.version ?? '', ext.bundledVersion ?? '')}</p>}
+      {outdated(ext) && <p className="text-[13px] font-semibold text-pink-text">{copy.extension.outdatedHint(ext.version ?? '', ext.bundledVersion ?? '')}</p>}
     </div>
   )
 }
@@ -258,7 +261,7 @@ export function BrowserSettings() {
       {browser.isError && <ErrorAlert error={browser.error} />}
       {state && (
         <>
-          <SheetSection id="browser-extension" titleId="browser-extension-title" index={0} title={copy.extension.title}>
+          <SheetSection id="browser-extension" titleId="browser-extension-title" index={0} title={copy.extension.title} meta={<ExtensionBadge ext={state.extension} />}>
             <ExtensionCard state={state} />
           </SheetSection>
           {state.folder && (
