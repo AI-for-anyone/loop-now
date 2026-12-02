@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -992,6 +993,7 @@ func (s *Service) Stop(ctx context.Context) error {
 		f.cancel(errStopped)
 	}
 	conn := s.conn
+	closing := slices.Collect(maps.Keys(s.tabs))
 	s.tabs = map[int]*tab{}
 	s.mu.Unlock()
 	s.log().Info("the person stopped all browser use")
@@ -1003,10 +1005,13 @@ func (s *Service) Stop(ctx context.Context) error {
 		return nil
 	}
 	// A list of tabs the extension sent before it closed them may have come in meanwhile and listed them again; its
-	// answer comes after every such list, and it has no Agent tabs left now.
+	// answer comes after every such list, so the tabs it closed are forgotten again. A tab handed over or opened since
+	// the stop began is not one of them: it stays.
 	s.mu.Lock()
 	if s.conn == conn {
-		s.tabs = map[int]*tab{}
+		for _, id := range closing {
+			delete(s.tabs, id)
+		}
 	}
 	s.mu.Unlock()
 	return nil

@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"strings"
 	"sync"
@@ -326,12 +327,21 @@ func (e *Extension) loop() {
 			e.mu.Lock()
 			e.calls = append(e.calls, Call{Method: m.Method, Params: m.Params})
 			hold := e.hold[m.Method]
+			params := maps.Clone(m.Params)
+			if m.Method == "close_all" {
+				// The real extension takes the tabs it closes when the call starts: one handed over while it works stays.
+				ids := []any{}
+				for id := range e.tabs {
+					ids = append(ids, float64(id))
+				}
+				params["startTabs"] = ids
+			}
 			e.mu.Unlock()
 			go func() {
 				if hold != nil {
 					<-hold
 				}
-				result, errText, changed := e.answer(m.Method, m.Params)
+				result, errText, changed := e.answer(m.Method, params)
 				msg := map[string]any{"type": "result", "id": m.ID}
 				if errText != "" {
 					msg["error"] = errText
@@ -418,12 +428,16 @@ func (e *Extension) answer(method string, p map[string]any) (any, string, bool) 
 		return map[string]any{}, "", true
 	case "close_all":
 		// Tabs the Agents opened close; tabs the person handed over go back to them.
-		for id, t := range e.tabs {
-			if t.Handed {
-				e.released = append(e.released, id)
+		ids, _ := p["startTabs"].([]any)
+		for _, v := range ids {
+			id := num(v)
+			if t := e.tabs[id]; t != nil {
+				if t.Handed {
+					e.released = append(e.released, id)
+				}
+				delete(e.tabs, id)
 			}
 		}
-		e.tabs = map[int]*Tab{}
 		return map[string]any{}, "", true
 	}
 	return nil, "unknown method " + method, false

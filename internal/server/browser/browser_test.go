@@ -440,6 +440,38 @@ func TestStopAllForgetsTabsListedAgainWhileClosing(t *testing.T) {
 	}
 }
 
+// A tab the person hands over to an Agent while Stop all is still closing the others is not one Stop closes: it stays,
+// and stays listed.
+func TestStopAllKeepsATabHandedOverWhileClosing(t *testing.T) {
+	e := newEnv(t)
+	x := e.connect(browsertest.Options{})
+	first := e.open(e.a, "https://example.com")
+	release := x.Hold("close_all")
+	defer release()
+	defer x.Hold(browsertest.HeldTabs)() // the list after closing comes later
+	stopped := make(chan error, 1)
+	go func() { stopped <- e.svc.Stop(context.Background()) }()
+	waitFor(t, func() bool { c := x.Calls(); return len(c) > 0 && c[len(c)-1].Method == "close_all" })
+	if a, err := x.HandOver(77, e.a.String(), "https://mail.example/", "Mail"); err != nil || a.Error != "" {
+		t.Fatalf("hand over: %+v %v", a, err)
+	}
+	release()
+	select {
+	case err := <-stopped:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Stop did not end")
+	}
+	if tabs := x.Tabs(); len(tabs) != 1 || !tabs[77].Handed {
+		t.Fatalf("the extension's tabs: %+v (tab %d closed, 77 kept)", tabs, first)
+	}
+	if st, _ := e.svc.State(context.Background()); len(st.Tabs) != 1 || st.Tabs[0].TabID != 77 || !st.Tabs[0].HandedOver {
+		t.Fatalf("Stop answered with: %+v", st.Tabs)
+	}
+}
+
 // When the reply ends while an action waits for the person, the request is cancelled as the reply ending, even if the
 // CLI never cancels its tool call.
 func TestTheReplyEndingEndsAWaitingAction(t *testing.T) {
