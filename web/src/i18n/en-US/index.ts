@@ -1,6 +1,7 @@
 import type { Messages } from '..'
 import { agents, createAgent } from './agents'
 import { background } from './background'
+import { browser } from './browser'
 import { app, connection } from './app'
 import { chat } from './chat'
 import { importing } from './importing'
@@ -65,4 +66,5 @@ export const enUS: Messages = {
   stats,
   localMode,
   runtime,
+  browser,
 }

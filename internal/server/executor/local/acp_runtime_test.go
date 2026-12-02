@@ -192,6 +192,25 @@ func TestAntigravityTurnAndModel(t *testing.T) {
 	}
 }
 
+// Antigravity marks a /goal it is done with (or one the person cancelled) with an HTML comment in its reply, for itself:
+// the reply and what streams leave it out. Grok's replies are passed on as they are.
+func TestAntigravityGoalMarkersLeftOut(t *testing.T) {
+	h := newACPHarness(t, "agy", nil)
+	id := h.acpAgent(nil)
+	h.exec(id, "hello")
+	for _, marker := range []string{"<!-- GOAL_COMPLETE -->", "<!-- GOAL_CANCELLED -->"} {
+		if res, sink := h.exec(id, "all done\n\n"+marker); res.Text != "echo: all done" || strings.Contains(sink.text.String(), "GOAL") {
+			t.Fatalf("Antigravity %s: %+v %q", marker, res, sink.text.String())
+		}
+	}
+	g := newACPHarness(t, "grok", nil)
+	gid := g.acpAgent(nil)
+	g.exec(gid, "hello")
+	if res, _ := g.exec(gid, "all done <!-- GOAL_COMPLETE -->"); res.Text != "echo: all done <!-- GOAL_COMPLETE -->" {
+		t.Fatalf("Grok: %+v", res)
+	}
+}
+
 // A recorded session the runtime no longer has is a missing session: Grok fails to load it, Antigravity loads it
 // empty.
 func TestACPMissingSession(t *testing.T) {

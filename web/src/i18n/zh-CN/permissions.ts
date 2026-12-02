@@ -45,6 +45,32 @@ export const permissions = {
     stopRejects: '停止回复会拒绝所有还在等的请求',
     show: '去看看',
     cancelReasons: { reply_stopped: '回复被停止', reply_ended: '回复结束了', process_exited: 'CLI 退出了' } as Record<string, string>,
+    // A browser action (Loop Now's browser tools): what it does, where, and "Allow on this site".
+    browser: {
+      badge: 'Chrome',
+      asks: {
+        open: (agent: string, target: string) => `${agent} 想打开 ${target}`,
+        navigate: (agent: string, target: string) => `${agent} 想去 ${target}`,
+        click: (agent: string, target: string) => `${agent} 想点击“${target}”`,
+        type: (agent: string, target: string) => `${agent} 想在“${target}”里输入`,
+        press_key: (agent: string, target: string) => `${agent} 想按 ${target}`,
+        close: (agent: string, target: string) => `${agent} 想关掉“${target}”`,
+      } as Record<string, (agent: string, target: string) => string>,
+      asksPlain: {
+        open: (agent: string) => `${agent} 想打开一个网页`,
+        navigate: (agent: string) => `${agent} 想去别的网页`,
+        click: (agent: string) => `${agent} 想在网页上点击`,
+        type: (agent: string) => `${agent} 想在网页上输入`,
+        press_key: (agent: string) => `${agent} 想在网页上按键`,
+        close: (agent: string) => `${agent} 想关掉一个标签`,
+      } as Record<string, (agent: string) => string>,
+      site: (site: string) => `网站：${site}`,
+      approve: '允许',
+      approving: '正在允许…',
+      approveSite: '这个网站都允许',
+      approvingSite: '正在允许…',
+      approveSiteHint: (site: string) => `以后 ${site} 上的点击、输入、按键都不再问，可以在 设置 › 浏览器 里撤销`,
+    },
   },
   // Inbox: a question of kind permission.
   inbox: {

@@ -56,3 +56,21 @@ func withToolDetails(value any, d toolDetails) any {
 	}
 	return value
 }
+
+// toolImagesOf groups the images kept of a run's tool calls by call.
+func toolImagesOf(images []store.ToolImage) map[string][]apitypes.ToolImage {
+	out := map[string][]apitypes.ToolImage{}
+	for _, i := range images {
+		out[i.ToolCallID] = append(out[i.ToolCallID], apitypes.ToolImage{ID: i.ID, MimeType: i.MimeType, Width: i.Width, Height: i.Height})
+	}
+	return out
+}
+
+// withToolImages gives a tool entry the images kept of its call.
+func withToolImages(value any, images map[string][]apitypes.ToolImage) any {
+	if tool, ok := value.(apitypes.TimelineToolEntry); ok && len(images[tool.ToolCallID]) > 0 {
+		tool.Images = images[tool.ToolCallID]
+		return tool
+	}
+	return value
+}

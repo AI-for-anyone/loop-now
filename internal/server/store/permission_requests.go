@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -24,6 +25,17 @@ type PermissionRequest struct {
 	AnsweredAt                           *time.Time
 	Reason                               *string
 	QuestionID                           *uuid.UUID
+	// Browser is what a browser action does and on which site (Loop Now's browser tools); nil for anything else.
+	Browser *PermissionBrowser
+}
+
+// PermissionBrowser is a browser action a permission request asks about (the PermissionBrowserAction schema); empty
+// Target and PageTitle are null.
+type PermissionBrowser struct {
+	Action    string `json:"action"`
+	Target    string `json:"target,omitempty"`
+	Site      string `json:"site"`
+	PageTitle string `json:"pageTitle,omitempty"`
 }
 
 // OwnerRun is the run or task turn that waits.
@@ -45,12 +57,19 @@ func (e *PermissionAnsweredError) Error() string {
 }
 
 const permissionColumns = `id, agent_id, run_id, task_turn_id, task_id, node_run_id, runtime, kind, title, detail, created_at, state,
-	answered_at, reason, question_message_id`
+	answered_at, reason, question_message_id, browser`
 
 func scanPermission(row db.Scanner) (PermissionRequest, error) {
 	var r PermissionRequest
+	var browser *string
 	err := row.Scan(&r.ID, &r.AgentID, &r.RunID, &r.TaskTurnID, &r.TaskID, &r.NodeRunID, &r.Runtime, &r.Kind, &r.Title, &r.Detail, &r.CreatedAt,
-		&r.State, &r.AnsweredAt, &r.Reason, &r.QuestionID)
+		&r.State, &r.AnsweredAt, &r.Reason, &r.QuestionID, &browser)
+	if err == nil && browser != nil {
+		var b PermissionBrowser
+		if json.Unmarshal([]byte(*browser), &b) == nil {
+			r.Browser = &b
+		}
+	}
 	return r, err
 }
 
@@ -68,9 +87,18 @@ func (s *Store) permissionList(ctx context.Context, where string, args ...any) (
 
 // CreatePermissionRequest records a pending request.
 func (s *Store) CreatePermissionRequest(ctx context.Context, r PermissionRequest) (PermissionRequest, error) {
+	var browser *string
+	if r.Browser != nil {
+		b, err := json.Marshal(r.Browser)
+		if err != nil {
+			return r, err
+		}
+		v := string(b)
+		browser = &v
+	}
 	return scanPermission(s.Pool.QueryRow(ctx, `INSERT INTO permission_requests (id, agent_id, run_id, task_turn_id, task_id, node_run_id, runtime,
-			kind, title, detail) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING `+permissionColumns,
-		r.ID, r.AgentID, r.RunID, r.TaskTurnID, r.TaskID, r.NodeRunID, r.Runtime, r.Kind, r.Title, r.Detail))
+			kind, title, detail, browser) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING `+permissionColumns,
+		r.ID, r.AgentID, r.RunID, r.TaskTurnID, r.TaskID, r.NodeRunID, r.Runtime, r.Kind, r.Title, r.Detail, browser))
 }
 
 // GetPermissionRequest returns a request.

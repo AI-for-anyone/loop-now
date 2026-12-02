@@ -81,8 +81,8 @@ func (s *Server) answerPermissionRequest(w http.ResponseWriter, r *http.Request)
 		s.fail(w, r, err)
 		return
 	}
-	if in.Decision != "approve" && in.Decision != "reject" {
-		s.fail(w, r, apperr.Invalid("decision", "Must be approve or reject."))
+	if in.Decision != apitypes.DecisionApprove && in.Decision != apitypes.DecisionApproveSite && in.Decision != apitypes.DecisionReject {
+		s.fail(w, r, apperr.Invalid("decision", "Must be approve, approve_site or reject."))
 		return
 	}
 	reason := ""
@@ -95,7 +95,12 @@ func (s *Server) answerPermissionRequest(w http.ResponseWriter, r *http.Request)
 			reason = *in.Reason
 		}
 	}
-	out, err := s.Permissions.Answer(r.Context(), id, in.Decision == "approve", reason)
+	var out store.PermissionRequest
+	if in.Decision == apitypes.DecisionApproveSite {
+		out, err = s.Permissions.ApproveSite(r.Context(), id)
+	} else {
+		out, err = s.Permissions.Answer(r.Context(), id, in.Decision == apitypes.DecisionApprove, reason)
+	}
 	if err != nil {
 		s.fail(w, r, err)
 		return

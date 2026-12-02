@@ -53,7 +53,6 @@ export const config = {
       placeholder: '/Users/me/projects/app',
       clear: "Use Loop Now's workspace again",
       save: 'Save folder',
-      piNote: "Pi can't work in a chosen folder; once one is set, Who runs it no longer offers Pi.",
       unsupported: (runtime: string) => `${runtime} can't work in a chosen folder.`,
     },
     localConfig: {
@@ -77,17 +76,19 @@ export const config = {
       generic: ['What you set up for this CLI on this computer', 'This computer’s HOME and PATH, and your own git, gh and ssh logins'],
       alsoKept: 'Project accounts no longer apply to it; Loop Now still adds the Inbox and loopctl, so it can send and receive messages.',
       risk: 'It can do as much as you can in the terminal; the permission mode below is what holds it back.',
-      unsupported: (runtime: string) => `${runtime} has no configuration of its own to use.`,
+      // A runtime that always runs with the person's own login and settings (realHome without localConfig): the switch stays on.
+      alwaysOwn: (runtime: string) => `${runtime} always runs with your own login and settings on this computer; this switch does not change it.`,
+      unsupported: (runtime: string) => `${runtime} can't use your own CLI configuration.`,
     },
     chrome: {
       label: 'Can use Chrome',
-      on: 'On: it works in your own Chrome, in a tab group of its own.',
+      on: 'On: it works in your own Chrome; its tabs sit in the shared “Loop Now” tab group, and it can use only the tabs it opened.',
       off: 'Off: it has no browser.',
       risk: 'In your Chrome it has the sites you are signed in to, so it can act as you on them.',
-      needs: 'It needs Chrome open and the Claude in Chrome extension, signed in to the same claude.ai account as Claude Code. Each browser action follows its permission mode.',
-      extension: 'Get the Claude in Chrome extension',
-      fullAccess: 'In full mode, browser actions are allowed automatically too.',
-      unsupported: (runtime: string) => `${runtime} can't use Chrome; only Claude Code can.`,
+      needs: 'It needs Chrome open with Loop Now’s Chrome extension. It asks you before opening a page, clicking, typing, pressing keys or closing a tab; reading and screenshots never ask, and an approval can allow a whole site.',
+      extension: 'Install the extension in Settings › Browser',
+      fullAccess: 'In full mode, browser actions are not asked about.',
+      unsupported: (runtime: string) => `${runtime} can't use Chrome yet; for now only Claude Code and Codex can.`,
     },
   },
   credentialStatus: {

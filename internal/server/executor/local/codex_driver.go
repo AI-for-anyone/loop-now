@@ -59,9 +59,13 @@ func (cp *codexProcess) Prompt(ctx context.Context, text string, sink runturn.Si
 	return cp.Turn(ctx, text, codexapp.TurnOptions{ThreadID: cp.threadID, Model: cp.model, Effort: cp.effort, Images: images}, sink)
 }
 
-// PromptCommand sends a Skill the person named ($<name>) with its text: Codex gets the Skill beside the text, as from its
-// own composer. Anything else goes as typed.
+// PromptCommand runs one of Codex's own commands (/review, /goal, /init) through the app-server, and sends a Skill the
+// person named ($<name>) with its text: Codex gets the Skill beside the text, as from its own composer. Anything else
+// goes as typed.
 func (cp *codexProcess) PromptCommand(ctx context.Context, cmd executor.RuntimeCommand, text string, sink runturn.Sink, images ...messageimage.Content) (runturn.Result, error) {
+	if res, ok, err := cp.builtin(ctx, cmd, text, sink, images); ok {
+		return res, err
+	}
 	opts := codexapp.TurnOptions{ThreadID: cp.threadID, Model: cp.model, Effort: cp.effort, Images: images}
 	if cmd.Skill && cmd.Path != "" {
 		opts.Skills = []codexapp.Skill{{Name: cmd.Name, Path: cmd.Path}}
@@ -291,6 +295,9 @@ func (cd codexDriver) ready(ctx context.Context, p *proc, spec startSpec) error 
 	}
 	if b, err := os.ReadFile(d.prompt); err == nil {
 		opts.DeveloperInstructions = string(b)
+	}
+	if cmd := e.browserCommand(snap); cmd != "" {
+		opts.Config = codexBrowserMCP(cmd)
 	}
 	switch {
 	case spec.sessionFile != "":
@@ -548,6 +555,12 @@ func (e *Executor) CodexModels(ctx context.Context) (CodexModelList, error) {
 	return out, nil
 }
 
+// OwnTurnStopped notes a turn Codex started by itself while no reply ran (a goal it went on with), which the client
+// stopped, pausing the goal.
+func (o codexObserver) OwnTurnStopped(threadID, turnID string) {
+	o.p.log.Warn("Codex started a turn by itself with no reply running; it was stopped and the goal paused", "threadId", threadID, "turnId", turnID)
+}
+
 // codexObserver passes usage per model call and rate limits to the executor's observer.
 type codexObserver struct {
 	e *Executor
@@ -713,9 +726,9 @@ func (cd codexDriver) writeText(ctx context.Context, dir, scratch string, req ex
 	return last, nil
 }
 
-// commands lists Codex's Skills for the Agent's folder (skills/list), taken as $<name>; the ones in the Agent's own
-// Skill directory are the Skills the platform gives it. Codex's commands that work over the app-server are Loop Now's
-// own (/compact), so none is listed.
+// commands lists Codex's own commands Loop Now runs through the app-server (codexBuiltins), then its Skills for the
+// Agent's folder (skills/list), taken as $<name>; the ones in the Agent's own Skill directory are the Skills the platform
+// gives it.
 func (codexDriver) commands(ctx context.Context, p *proc) ([]executor.RuntimeCommand, error) {
 	cp := codexOf(p)
 	if cp == nil {
@@ -725,7 +738,7 @@ func (codexDriver) commands(ctx context.Context, p *proc) ([]executor.RuntimeCom
 	if err != nil {
 		return nil, err
 	}
-	out := []executor.RuntimeCommand{}
+	out := codexBuiltins(!codexGoalsOff(ctx, cp))
 	own := filepath.Clean(p.dirs.codexSkills) + string(filepath.Separator)
 	for _, sk := range skills {
 		cmd := executor.RuntimeCommand{Name: sk.Name, Skill: true, Dollar: true, Path: sk.Path}

@@ -132,6 +132,94 @@ describe('notification routing and validation', () => {
     })
   })
 
+  it('reads an iOS APNs payload as the relay sends it: the data under body', () => {
+    const data = {
+      type: 'host_event',
+      hostId: 'host-studio',
+      hostname: 'k3v9q2x7m4tb.loop-now.app',
+      kind: 'approval_requested',
+      path: '/p/loop-now/agents/a1/chat',
+      count: '1',
+      eventId: 'evt-ios-1',
+      createdAt: '2026-12-01T12:00:00.000Z',
+    }
+    const aps = {
+      alert: {
+        title: 'loop-now-backend needs your approval',
+        body: 'Bash · loop-now · Studio Mac',
+      },
+      sound: 'default',
+      category: 'approvals',
+      'thread-id': 'host-studio:approval_requested',
+    }
+    const expected = {
+      hostId: 'host-studio',
+      hostname: 'k3v9q2x7m4tb.loop-now.app',
+      kind: 'approval_requested',
+      path: '/p/loop-now/agents/a1/chat',
+      count: 1,
+      eventId: 'evt-ios-1',
+      title: 'loop-now-backend needs your approval',
+      body: 'Bash · loop-now · Studio Mac',
+      responseKey: 'event:evt-ios-1',
+    }
+
+    // expo-notifications fills content.data from the payload's body key.
+    expect(
+      parseHostEventNotification({
+        date: 1796040000000,
+        request: {
+          identifier: 'apns-1',
+          content: { title: aps.alert.title, body: aps.alert.body, data },
+          trigger: { type: 'push', payload: { aps, body: data } },
+        },
+      }),
+    ).toMatchObject(expected)
+
+    // Without content.data the same keys are read from trigger.payload.
+    expect(
+      parseHostEventNotification({
+        date: 1796040000000,
+        request: {
+          identifier: 'apns-1',
+          content: { title: null, body: null, data: {} },
+          trigger: { type: 'push', payload: { aps, body: data } },
+        },
+      }),
+    ).toMatchObject(expected)
+  })
+
+  it('takes the title from aps.alert and a numeric count on iOS', () => {
+    const parsed = parseHostEventNotificationResponse({
+      actionIdentifier: 'expo.modules.notifications.actions.DEFAULT',
+      notification: {
+        request: {
+          identifier: 'apns-2',
+          content: { title: null, body: null, data: null },
+          trigger: {
+            type: 'push',
+            payload: {
+              aps: { alert: { title: '4 tasks finished', body: 'Studio Mac' } },
+              type: 'host_event',
+              hostId: 'host-studio',
+              hostname: 'k3v9q2x7m4tb.loop-now.app',
+              kind: 'task_finished',
+              path: '/',
+              count: 4,
+            },
+          },
+        },
+      },
+    })
+
+    expect(parsed).toMatchObject({
+      kind: 'task_finished',
+      count: 4,
+      title: '4 tasks finished',
+      body: 'Studio Mac',
+    })
+  })
+
   it('ignores non-host_event notifications and payloads with invalid hostnames', () => {
     expect(
       parseHostEventNotification({

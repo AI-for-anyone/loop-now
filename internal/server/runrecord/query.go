@@ -175,8 +175,13 @@ func (s *Service) Timeline(ctx context.Context, agentID, runID uuid.UUID) (apity
 		entries = append(entries, timed{at: p.at, v: p.value})
 	}
 	details := toolDetailsOf(events)
+	shots, err := s.Store.RunToolImages(ctx, runID)
+	if err != nil {
+		return apitypes.RunTimeline{}, err
+	}
+	images := toolImagesOf(shots)
 	for i := range entries {
-		entries[i].v = withToolDetails(entries[i].v, details)
+		entries[i].v = withToolImages(withToolDetails(entries[i].v, details), images)
 	}
 	for _, u := range usage {
 		entries = append(entries, timed{at: u.At, v: apitypes.TimelineModelCallEntry{

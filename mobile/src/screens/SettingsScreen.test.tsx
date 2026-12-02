@@ -1,4 +1,6 @@
+import { Platform } from 'react-native'
 import { fireEvent, render } from '@testing-library/react-native'
+import { enUS } from '../i18n/en-US'
 import { defaultNotificationPreferences } from '../notifications/preferencesStore'
 import { SettingsScreen } from './SettingsScreen'
 
@@ -66,5 +68,34 @@ describe('SettingsScreen', () => {
 
     await fireEvent.press(getByTestId('settings-android-notifications-link'))
     expect(onOpenSystemNotificationSettings).toHaveBeenCalledTimes(1)
+  })
+  it.each([
+    ['ios', enUS.settings.notificationsPrivacyNoteIos, enUS.settings.systemSettingsLink, enUS.settings.iosSettingsHint],
+    ['android', enUS.settings.notificationsPrivacyNote, enUS.settings.androidSettingsLink, enUS.settings.androidSettingsHint],
+  ])('offers notifications on %s with its own push service and settings wording', async (os, note, link, hint) => {
+    const originalOs = Platform.OS
+    Object.defineProperty(Platform, 'OS', { value: os, configurable: true })
+    try {
+      const { getByTestId, getByText, queryByText } = await render(
+        <SettingsScreen
+          accountLabel="alex@example.com"
+          signingOut={false}
+          onBack={jest.fn()}
+          onOpenComputers={jest.fn()}
+          onSignOut={jest.fn()}
+          onToggleNotifications={jest.fn()}
+        />,
+      )
+
+      // The native switch takes `disabled` on iOS and `enabled` on Android.
+      const toggle = getByTestId('settings-notifications-toggle')
+      expect(toggle.props.disabled === true || toggle.props.enabled === false).toBe(false)
+      expect(getByText(note)).toBeTruthy()
+      expect(getByText(link)).toBeTruthy()
+      expect(getByText(hint)).toBeTruthy()
+      expect(queryByText(enUS.settings.notificationsUnsupported)).toBeNull()
+    } finally {
+      Object.defineProperty(Platform, 'OS', { value: originalOs, configurable: true })
+    }
   })
 })

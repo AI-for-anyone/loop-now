@@ -79,3 +79,22 @@ func TestACPCommandAsTypedAndCompact(t *testing.T) {
 		t.Fatalf("compaction without /compact: %+v %v", res, err)
 	}
 }
+
+// A compaction can be the first thing a new process does (the conversation offers /compact before the agent's list
+// from its current settings is known): it waits a little for the agent to advertise its commands, which comes just
+// after the session opens.
+func TestACPCompactWaitsForTheFirstAdvertisement(t *testing.T) {
+	h := newACPHarness(t, "agy", func(o *Options) { o.Passthrough = append(o.Passthrough, "FAKEACP_COMMANDS_DELAY") })
+	id := h.acpAgent(nil)
+	if res, _ := h.exec(id, "hi"); res.Outcome != executor.OutcomeCompleted {
+		t.Fatalf("reply: %+v", res)
+	}
+	if _, err := h.e.StopIdle(context.Background(), id, "console_reload"); err != nil {
+		t.Fatal(err)
+	}
+	h.env["FAKEACP_COMMANDS_DELAY"] = "500ms"
+	res, err := h.e.Execute(context.Background(), executor.Request{AgentID: id, RunID: uuid.Must(uuid.NewV7()), Origin: executor.OriginConsoleCompact}, newSink())
+	if err != nil || res.Outcome != executor.OutcomeCompleted || res.Compaction == nil {
+		t.Fatalf("compaction in a new process: %+v %v", res, err)
+	}
+}

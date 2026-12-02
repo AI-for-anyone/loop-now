@@ -307,6 +307,11 @@ func TestConsoleCommandsRespectClaudeRuntime(t *testing.T) {
 	if err != nil || !stopped {
 		t.Fatalf("the idle Claude process should be stoppable: %v %v", stopped, err)
 	}
+	// A compaction can be the first thing a new process does: it continues the session and records it.
+	res, err = h.e.Execute(ctx, executor.Request{AgentID: id, RunID: uuid.New(), Origin: executor.OriginConsoleCompact}, newSink())
+	if err != nil || res.Outcome != executor.OutcomeCompleted || res.Compaction == nil {
+		t.Fatalf("Claude Code compaction in a new process: %+v %v", res, err)
+	}
 }
 
 func TestSessionUserTextStripsCurrentAndLegacyRunID(t *testing.T) {

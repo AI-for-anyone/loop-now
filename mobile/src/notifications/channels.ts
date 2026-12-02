@@ -71,3 +71,27 @@ export async function ensureAndroidNotificationChannels(
     })
   }
 }
+
+export interface CategorySetupDeps {
+  platformOS?: string
+  setNotificationCategoryAsync?: (
+    identifier: string,
+    actions: Notifications.NotificationAction[],
+    options?: Notifications.NotificationCategoryOptions,
+  ) => Promise<unknown>
+}
+
+// Registers the four kinds as iOS notification categories, matching the relay's aps.category values
+// (the Android channel ids). No actions yet; the localized name stands in for the text when the
+// person hides notification previews.
+export async function ensureIosNotificationCategories(
+  copy: NotificationChannelCopy,
+  deps: CategorySetupDeps = {},
+): Promise<void> {
+  const os = deps.platformOS ?? Platform.OS
+  if (os !== 'ios') return
+  const setCategory = deps.setNotificationCategoryAsync ?? Notifications.setNotificationCategoryAsync
+  for (const spec of ANDROID_NOTIFICATION_CHANNELS) {
+    await setCategory(spec.id, [], { previewPlaceholder: copy[spec.id].name })
+  }
+}

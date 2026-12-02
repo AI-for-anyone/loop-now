@@ -139,6 +139,8 @@ LOOP_NOW_WORK_ROOT=/var/lib/loop-now ./loop-server
 - **用你自己的配置，或者一份干净的。** 打开 **用我本机的 CLI 配置**，跑在 CLI 上的 Agent 会加载你的设置、`CLAUDE.md`、插件、
   Skills 和 MCP 服务，跟你在终端里一样；关着时，它只拿到 Loop Now 给的东西。
 - **权限模式。** *逐项批准*、*改文件不用问*、*自动审查*、*完全放开*。要你批准的操作会以卡片出现在对话里，哪台设备上都能点。
+- **用你自己的 Chrome。** 打开“可以使用 Chrome”后，Claude Code 和 Codex 的 Agent 通过 Loop Now 的扩展在你的 Chrome 里
+  开网页、读页面、点击、输入，标签都放在一个“Loop Now”组里，每个动手的步骤先问你（[说明](docs/zh/guide/browser.md)）。
 - **后台的活看得见。** Agent 在后台开的长命令和子 Agent 都列出来，能停掉；跑完后 Agent 会接着说。
 - **AI 帮写。** 用你选的 CLI 帮你起草 Agent 的 Prompt。
 
@@ -198,7 +200,7 @@ Manager Agent 把一个请求变成一个**任务**：由若干步骤组成的�
 - **安装：** 打开 DMG，把 Loop Now 拖进“应用程序”，双击打开。应用经过苹果签名和公证（v0.3.9 及更早的版本第一次打开要去
   **系统设置 › 隐私与安全性 › 仍要打开**）。
 - **运行：** 菜单栏里有一个 Loop Now 图标。关掉窗口，服务端和 Agent 照样在后台跑；从菜单里选 **退出** 才会全部停掉。
-- **命令行：** 第一次打开时 Loop Now 会问要不要安装 `loopctl`（要输一次电脑密码）；之后也可以从菜单栏图标或 **全局设置** 里装。
+- **命令行：** 从菜单栏图标 › **安装命令行工具…** 或 **全局设置 › 命令行工具** 安装 `loopctl`（要输一次电脑密码）。
   外部身份通过一个只在本机的 TLS 端口连进来：菜单栏图标 › **外部身份连接方式…**。
 - **数据：** 数据库和每天的备份在 `~/Library/Application Support/Loop Now/default/data`，Agent 的文件夹在
   `/Users/Shared/loop-now-desktop/default`，日志在 `~/Library/Logs/Loop Now/default`。

@@ -181,12 +181,13 @@ func dump(path string, args []string, cwd string) error {
 // ---- Session file ----
 
 type session struct {
-	file     string // empty means not persisted
-	id       string
-	cwd      string
-	flushed  bool // whether the file is already on disk
-	lastID   string
-	messages int
+	file      string // empty means not persisted
+	id        string
+	cwd       string // the folder the session works in
+	headerCwd string // the cwd its file's header names
+	flushed   bool   // whether the file is already on disk
+	lastID    string
+	messages  int
 }
 
 func openSession(o options, cwd string) (*session, error) {
@@ -205,6 +206,14 @@ func openSession(o options, cwd string) (*session, error) {
 		s.file, s.flushed = p, true
 		if err := s.load(); err != nil {
 			return nil, err
+		}
+		// As in Pi 1.7.0, a session opened by its file works in the folder its header names, not in the folder Pi was
+		// started in; when that folder is gone Pi refuses to start (outside its interactive mode).
+		if s.headerCwd != "" {
+			if info, err := os.Stat(s.headerCwd); err != nil || !info.IsDir() {
+				return nil, fmt.Errorf("Stored session working directory does not exist: %s\nSession file: %s\nCurrent working directory: %s", s.headerCwd, p, cwd)
+			}
+			s.cwd = s.headerCwd
 		}
 	default:
 		dir := o.sessionDir
@@ -265,12 +274,13 @@ func (s *session) load() error {
 		var e struct {
 			Type string `json:"type"`
 			ID   string `json:"id"`
+			Cwd  string `json:"cwd"`
 		}
 		if json.Unmarshal(line, &e) != nil {
 			continue
 		}
 		if e.Type == "session" {
-			s.id = e.ID
+			s.id, s.headerCwd = e.ID, e.Cwd
 			continue
 		}
 		s.lastID = e.ID
@@ -902,6 +912,9 @@ func (s *server) runTurn(r *turnRun, msg string, d directives, images []json.Raw
 			reply = "model=" + s.provider() + "/" + s.modelID() + " thinking=" + s.opts.thinking
 			s.mu.Unlock()
 		}
+		if d.showCwd {
+			reply = "cwd=" + s.sess.cwd
+		}
 		if d.errorMsg != "" && !d.hasText {
 			reply = "" // on error with no text given, output no content
 		}
@@ -1081,6 +1094,7 @@ type directives struct {
 	warmAfter    *usageSpec
 	ask          string   // !ask: send an extension dialog (confirm, select, input) before replying and wait for the answer
 	showModel    bool     // !model: reply with the model and thinking level this turn runs with
+	showCwd      bool     // !cwd: reply with the folder the session works in
 	found        bool     // whether any directive appeared
 	rest         []string // non-directive words
 }
@@ -1124,6 +1138,8 @@ func parseDirectives(msg string) directives {
 			d.noSession = true
 		case tok == "!model":
 			d.showModel = true
+		case tok == "!cwd":
+			d.showCwd = true
 		case key == "!ask" && hasVal:
 			d.ask = val
 		case key == "!usage" && hasVal:

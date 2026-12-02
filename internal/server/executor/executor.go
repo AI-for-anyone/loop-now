@@ -476,8 +476,12 @@ func (c RuntimeCommand) Invocation() string {
 type RuntimeCommands struct {
 	CapturedAt time.Time `json:"capturedAt"`
 	// Runtime is the runtime that reported the list (lists saved before it was recorded are Pi's).
-	Runtime  string           `json:"runtime,omitempty"`
-	Commands []RuntimeCommand `json:"commands"`
+	Runtime string `json:"runtime,omitempty"`
+	// RestartVersion is the Agent's restart version (store.Agent.RestartVersion) when the process that reported the
+	// list started: once the Agent's restart version has moved on, the list is from earlier settings. 0 for a list
+	// saved before it was recorded.
+	RestartVersion int64            `json:"restartVersion,omitempty"`
+	Commands       []RuntimeCommand `json:"commands"`
 }
 
 // CommandReader reads the commands and Skills an Agent's CLI last reported; nil when it has reported none yet.

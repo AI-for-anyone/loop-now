@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"time"
 
 	"loop-now/internal/server/executor"
 	"loop-now/internal/server/executor/local/runturn"
@@ -46,27 +47,41 @@ func (e TurnError) Kind() string {
 	return ""
 }
 
-// turn is a turn in progress. Its fields are guarded by mu: notifications arrive on the reader goroutine, Interrupt
-// on another.
+// turn is a turn in progress: one turn of Codex, or, for a goal, the turns Codex runs by itself while the goal stays
+// active. Its fields are guarded by mu: notifications arrive on the reader goroutine, Interrupt on another.
 type turn struct {
 	c        *Client
 	sink     runturn.Sink
 	threadID string
 	done     chan struct{}
 
-	mu              sync.Mutex
-	id              string
+	mu sync.Mutex
+	// id is the turn of Codex in progress, the one turn/interrupt must name: the latest turn/started's (a review runs an
+	// inner turn of another id), else the request's answer's; empty for a goal between Codex's turns.
+	id string
+	// ran reports that Codex started a turn of this one (so the thread is saved); sent that its request went out.
+	ran             bool
+	sent            bool
 	interruptWanted bool
-	interruptSent   bool
-	finished        bool
-	result          runturn.Result
-	text            strings.Builder
-	lastMessage     string          // the agent message item text was last streamed for
-	streamed        map[string]bool // agent message items that streamed deltas
-	tools           map[string]string
-	commands        map[string]Command // command items in progress, by item id
-	targeted        map[string]bool    // items whose target was reported
-	failure         *TurnError
+	// interruptedID is the turn an interrupt was sent for.
+	interruptedID string
+	finished      bool
+	// goal: this follows the thread's goal (see Client.RunGoal). goalSet reports that Codex answered the request that
+	// set it, goalStatus is its status since then, grace waits for Codex's next turn and pausing reports that a stop
+	// asked Codex to pause the goal.
+	goal        bool
+	goalSet     bool
+	goalStatus  string
+	grace       *time.Timer
+	pausing     bool
+	result      runturn.Result
+	text        strings.Builder
+	lastMessage string          // the agent message item text was last streamed for
+	streamed    map[string]bool // agent message items that streamed deltas
+	tools       map[string]string
+	commands    map[string]Command // command items in progress, by item id
+	targeted    map[string]bool    // items whose target was reported
+	failure     *TurnError
 }
 
 // Turn sends one message (turn/start) and waits until the turn ends (turn/completed). It returns ErrExited when the
@@ -87,16 +102,44 @@ func (c *Client) Turn(ctx context.Context, text string, o TurnOptions, sink runt
 	if o.Effort != "" {
 		params["effort"] = o.Effort
 	}
-	return c.runTurn(ctx, o.ThreadID, sink, "turn/start", params)
+	return c.runTurn(ctx, c.newTurn(o.ThreadID, sink), "turn/start", params)
 }
 
 // Compact compacts the thread's context (thread/compact/start); Codex runs it as a turn.
 func (c *Client) Compact(ctx context.Context, threadID string) (runturn.Result, error) {
-	return c.runTurn(ctx, threadID, nil, "thread/compact/start", map[string]any{"threadId": threadID})
+	return c.runTurn(ctx, c.newTurn(threadID, nil), "thread/compact/start", map[string]any{"threadId": threadID})
 }
 
-func (c *Client) runTurn(ctx context.Context, threadID string, sink runturn.Sink, method string, params map[string]any) (runturn.Result, error) {
-	t := &turn{c: c, sink: sink, threadID: threadID, done: make(chan struct{}), streamed: map[string]bool{}, tools: map[string]string{}, commands: map[string]Command{}, targeted: map[string]bool{}}
+// ReviewTarget is what a review looks at: the uncommitted changes (Type uncommittedChanges), the changes against a base
+// branch (baseBranch, Branch), a commit (commit, SHA) or what the instructions say (custom, Instructions).
+type ReviewTarget struct {
+	Type, Branch, SHA, Instructions string
+}
+
+func (r ReviewTarget) params() map[string]any {
+	out := map[string]any{"type": r.Type}
+	switch r.Type {
+	case "baseBranch":
+		out["branch"] = r.Branch
+	case "commit":
+		out["sha"] = r.SHA
+	case "custom":
+		out["instructions"] = r.Instructions
+	}
+	return out
+}
+
+// Review runs Codex's code review in the thread (review/start, delivered inline) as a turn: its commands show as tools
+// and the review's text is the reply. Codex reviews with the thread's model and effort.
+func (c *Client) Review(ctx context.Context, threadID string, target ReviewTarget, sink runturn.Sink) (runturn.Result, error) {
+	return c.runTurn(ctx, c.newTurn(threadID, sink), "review/start", map[string]any{"threadId": threadID, "target": target.params()})
+}
+
+func (c *Client) newTurn(threadID string, sink runturn.Sink) *turn {
+	return &turn{c: c, sink: sink, threadID: threadID, done: make(chan struct{}), streamed: map[string]bool{}, tools: map[string]string{}, commands: map[string]Command{}, targeted: map[string]bool{}}
+}
+
+func (c *Client) runTurn(ctx context.Context, t *turn, method string, params map[string]any) (runturn.Result, error) {
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
@@ -110,7 +153,10 @@ func (c *Client) runTurn(ctx context.Context, threadID string, sink runturn.Sink
 	c.mu.Unlock()
 	defer func() {
 		t.mu.Lock()
-		started := t.id != ""
+		started := t.ran
+		if t.grace != nil {
+			t.grace.Stop()
+		}
 		t.mu.Unlock()
 		c.mu.Lock()
 		if c.turn == t {
@@ -119,6 +165,23 @@ func (c *Client) runTurn(ctx context.Context, threadID string, sink runturn.Sink
 		c.lastStarted = started
 		c.mu.Unlock()
 	}()
+	// Codex would take the message into a turn of its own still ending: it waits for that turn to end, and is not sent
+	// when it does not.
+	idle, err := c.waitOwnTurns(ctx, t)
+	if err != nil {
+		return runturn.Result{}, err
+	}
+	if !idle {
+		t.fail(executor.ErrRuntimeError, ownTurnBusy)
+	}
+	t.mu.Lock()
+	if t.finished {
+		// Stopped, or Codex's own turn did not end, before the request went out.
+		defer t.mu.Unlock()
+		return t.result, nil
+	}
+	t.sent = true
+	t.mu.Unlock()
 	ch, err := c.request(method, params)
 	if err != nil {
 		return runturn.Result{}, err
@@ -130,8 +193,16 @@ func (c *Client) runTurn(ctx context.Context, threadID string, sink runturn.Sink
 			if errors.Is(r.err, ErrExited) {
 				continue // the turn ends with the process (t.exited)
 			}
+			if r.err != nil && t.goal {
+				t.fail(executor.ErrRuntimeError, "Codex refused the goal: "+rpcMessage(r.err))
+				continue
+			}
 			if r.err != nil {
 				t.fail(executor.ErrRuntimeError, "Codex refused the message: "+rpcMessage(r.err))
+				continue
+			}
+			if t.goal {
+				t.goalAnswered(r.result)
 				continue
 			}
 			var resp struct {
@@ -140,7 +211,12 @@ func (c *Client) runTurn(ctx context.Context, threadID string, sink runturn.Sink
 				} `json:"turn"`
 			}
 			if json.Unmarshal(r.result, &resp) == nil && resp.Turn.ID != "" {
-				t.started(resp.Turn.ID)
+				if c.isOwnTurn(resp.Turn.ID) {
+					// Codex took the message into its own turn the client stopped: that turn's end goes to no turn.
+					t.fail(executor.ErrRuntimeError, "Codex took this message into a turn it started by itself, which was being stopped, so it has no reply. Send it again.")
+					continue
+				}
+				t.started(resp.Turn.ID, false)
 			}
 		case <-t.done:
 			t.mu.Lock()
@@ -166,9 +242,27 @@ func (c *Client) Interrupt() error {
 	}
 	t.mu.Lock()
 	t.interruptWanted = true
+	goal, sent := t.goal, t.sent
+	if !sent {
+		// Its request has not gone out yet, and now will not.
+		t.finishLocked(runturn.Result{Outcome: runturn.OutcomeAborted})
+	}
 	t.mu.Unlock()
+	if !sent {
+		return nil
+	}
 	t.sendInterrupt()
+	if goal {
+		t.pauseGoal()
+	}
 	return nil
+}
+
+// requested reports that the turn's request went out.
+func (t *turn) requested() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.sent
 }
 
 // LastTurnStarted reports whether the latest turn started: Codex gave it an id, so the thread is saved.
@@ -189,7 +283,7 @@ func (c *Client) ThreadSaved() bool {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return t.id != ""
+	return t.ran
 }
 
 // InTurn reports whether a turn is in progress.
@@ -199,23 +293,32 @@ func (c *Client) InTurn() bool {
 	return c.turn != nil
 }
 
-func (t *turn) started(id string) {
+// started records the turn of Codex in progress: the one turn/started reports (active) replaces the id the request's
+// answer gave.
+func (t *turn) started(id string, active bool) {
+	if id == "" {
+		return
+	}
 	t.mu.Lock()
-	if t.id == "" {
+	if active || t.id == "" {
 		t.id = id
+	}
+	t.ran = true
+	if active && t.grace != nil {
+		t.grace.Stop()
 	}
 	t.mu.Unlock()
 	t.sendInterrupt()
 }
 
-// sendInterrupt sends turn/interrupt once, when it is wanted and the turn's id is known.
+// sendInterrupt sends turn/interrupt, once for each turn of Codex, when it is wanted and the turn's id is known.
 func (t *turn) sendInterrupt() {
 	t.mu.Lock()
-	if !t.interruptWanted || t.interruptSent || t.id == "" || t.finished {
+	if !t.interruptWanted || t.interruptedID == t.id || t.id == "" || t.finished {
 		t.mu.Unlock()
 		return
 	}
-	t.interruptSent = true
+	t.interruptedID = t.id
 	params := map[string]any{"threadId": t.threadID, "turnId": t.id}
 	t.mu.Unlock()
 	_, _ = t.c.request("turn/interrupt", params)
@@ -235,13 +338,20 @@ func (t *turn) notification(c *Client, method string, params json.RawMessage) {
 		} `json:"turn"`
 		Error     *TurnError `json:"error"`
 		WillRetry bool       `json:"willRetry"`
+		Goal      struct {
+			Status string `json:"status"`
+		} `json:"goal"`
 	}
 	if json.Unmarshal(params, &p) != nil || p.ThreadID != t.threadID {
 		return
 	}
 	switch method {
 	case "turn/started":
-		t.started(p.Turn.ID)
+		t.started(p.Turn.ID, true)
+	case "thread/goal/updated":
+		t.goalChanged(p.Goal.Status)
+	case "thread/goal/cleared":
+		t.goalChanged("")
 	case "item/agentMessage/delta":
 		t.delta(p.ItemID, p.Delta)
 	case "item/started":
@@ -378,6 +488,13 @@ func (t *turn) completed(status string, turnErr *TurnError) {
 	if failure == nil {
 		failure = t.failure
 	}
+	if t.goal && status == "completed" && !wanted && t.goalStatus == "active" {
+		// Codex goes on with the goal in a turn of its own.
+		t.id, t.lastMessage, t.failure = "", "", nil
+		t.waitForGoalTurn()
+		t.mu.Unlock()
+		return
+	}
 	t.mu.Unlock()
 	switch {
 	case status == "interrupted", status == "completed" && wanted:
@@ -438,9 +555,21 @@ func (t *turn) exited() {
 	t.fail(executor.ErrRuntimeExited, "The Codex process exited.")
 }
 
+// over reports that the turn has ended.
+func (t *turn) over() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.finished
+}
+
 func (t *turn) finish(r runturn.Result) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.finishLocked(r)
+}
+
+// finishLocked is finish with t.mu held.
+func (t *turn) finishLocked(r runturn.Result) {
 	if t.finished {
 		return
 	}

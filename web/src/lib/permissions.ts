@@ -18,9 +18,16 @@ export function asksByOwnRules(mode: Mode, runtime: Definition | undefined): boo
   return runtime !== undefined && runtime.capabilities.permissionAsksByOwnRules && effectiveMode(mode, runtime) !== 'full'
 }
 
-// Whether a runtime can run an Agent as it is set up: not one that cannot work in the Agent's own folder, and not one that would have to
-// drop its permission mode to Full access (a runtime with no Supervised, such as Pi, runs only on Full access).
-export function canRunAgent(agent: Pick<Schemas['Agent'], 'workingDirectory' | 'permissionMode'>, runtime: Definition): boolean {
-  if (agent.workingDirectory && !runtime.capabilities.workingDirectory) return false
-  return agent.permissionMode === 'full' || runtime.capabilities.permissionModes.includes('supervised')
+// Why a runtime can't run an Agent as it is set up, or null when it can: it can't work in the folder the Agent was given (every runtime
+// today can), or it would have to drop the Agent's permission mode to Full access (a runtime with no Supervised, such as Pi, runs only on
+// Full access). The second goes away when the Agent switches to Full access.
+export type RunBlock = 'working_directory' | 'full_access_only'
+
+export function runBlock(agent: Pick<Schemas['Agent'], 'workingDirectory' | 'permissionMode'>, runtime: Definition): RunBlock | null {
+  if (agent.workingDirectory && !runtime.capabilities.workingDirectory) return 'working_directory'
+  if (agent.permissionMode !== 'full' && !runtime.capabilities.permissionModes.includes('supervised')) return 'full_access_only'
+  return null
 }
+
+// Whether a runtime can run an Agent as it is set up (see runBlock).
+export const canRunAgent = (agent: Pick<Schemas['Agent'], 'workingDirectory' | 'permissionMode'>, runtime: Definition): boolean => runBlock(agent, runtime) === null

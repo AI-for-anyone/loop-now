@@ -177,10 +177,10 @@ func TestTextWriters(t *testing.T) {
 	}
 }
 
-// Every runtime but Pi can work in a folder the person picks; Pi, Claude Code and Codex can load the person's own CLI
-// configuration. Every runtime offers Full access; Pi offers nothing else.
+// Every runtime, Pi included, can work in a folder the person picks; Pi, Claude Code and Codex can load the person's
+// own CLI configuration. Every runtime offers Full access; Pi offers nothing else.
 func TestWorkingFolderAndLocalConfigCapabilities(t *testing.T) {
-	want := map[string][2]bool{Pi: {false, true}, ClaudeCode: {true, true}, Codex: {true, true}, Grok: {true, false}, Antigravity: {true, false}}
+	want := map[string][2]bool{Pi: {true, true}, ClaudeCode: {true, true}, Codex: {true, true}, Grok: {true, false}, Antigravity: {true, false}}
 	for _, r := range All() {
 		w, ok := want[r.ID]
 		if !ok {
@@ -214,9 +214,10 @@ func TestPermissionAsksByOwnRules(t *testing.T) {
 	}
 }
 
-// Only Claude Code can use the person's Chrome (Claude in Chrome); a local ACP command cannot.
+// Claude Code and Codex can use the person's Chrome (Loop Now's browser tools, stage 1); the others and a local ACP
+// command not yet.
 func TestChromeCapability(t *testing.T) {
-	want := map[string]bool{Pi: false, ClaudeCode: true, Codex: false, Grok: false, Antigravity: false}
+	want := map[string]bool{Pi: false, ClaudeCode: true, Codex: true, Grok: false, Antigravity: false}
 	for _, r := range All() {
 		if w, ok := want[r.ID]; ok && r.Capabilities.Chrome != w {
 			t.Errorf("%s: chrome %v, want %v", r.ID, r.Capabilities.Chrome, w)
@@ -241,5 +242,21 @@ func TestPermissionModesPerRuntime(t *testing.T) {
 	cmd := LocalCommandRuntime(uuid.New(), "Mine", LocalCommand{Command: "/bin/true"})
 	if !slices.Equal(cmd.Capabilities.PermissionModes, []string{"supervised", "full"}) {
 		t.Errorf("a local ACP command: %v", cmd.Capabilities.PermissionModes)
+	}
+}
+
+// A command typed at the start of a message reaches the CLI as text, and the CLI runs it by itself, in Pi, Claude Code
+// and the ACP agents: a name the platform has not seen listed can go to them as typed. Codex takes a Skill only with
+// its path from the list.
+func TestTypedCommandsCapability(t *testing.T) {
+	want := map[string]bool{Pi: true, ClaudeCode: true, Codex: false, Grok: true, Antigravity: true}
+	for id, typed := range want {
+		r, _ := ByID(id)
+		if r.Capabilities.TypedCommands != typed {
+			t.Errorf("%s: typedCommands %v, want %v", id, r.Capabilities.TypedCommands, typed)
+		}
+	}
+	if cmd := LocalCommandRuntime(uuid.New(), "Mine", LocalCommand{Command: "/bin/true"}); !cmd.Capabilities.TypedCommands {
+		t.Error("a local ACP command runs typed commands")
 	}
 }

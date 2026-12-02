@@ -1,6 +1,7 @@
 import { DEFAULT_RELAY_URL, normalizeOrigin } from '../config/env'
 import { sanitizeDeviceSegment } from './deviceName'
 import {
+  isPushEnvironment,
   isPushEventKind,
   RelayApiError,
   toRelayErrorCode,
@@ -135,6 +136,7 @@ function parseRegisteredPushToken(raw: unknown): RegisteredPushToken | null {
   const kinds = record.kinds.filter((item): item is PushEventKind => isPushEventKind(item))
   return {
     platform: record.platform,
+    environment: isPushEnvironment(record.environment) ? record.environment : null,
     deviceName: typeof record.deviceName === 'string' ? record.deviceName : null,
     appVersion: typeof record.appVersion === 'string' ? record.appVersion : null,
     locale: record.locale,
@@ -265,6 +267,9 @@ export function createRelayClient(options: RelayClientOptions): RelayClient {
       const payload: Record<string, unknown> = {
         platform: request.platform,
         token: request.token.trim(),
+      }
+      if (request.platform === 'ios' && isPushEnvironment(request.environment)) {
+        payload.environment = request.environment
       }
       const cleanedName = sanitizeDeviceSegment(request.deviceName)
       if (cleanedName) {

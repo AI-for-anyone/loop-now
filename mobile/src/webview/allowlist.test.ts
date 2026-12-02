@@ -1,4 +1,4 @@
-import { classifyWebViewUrl, isExpectedHostPairUrl } from './allowlist'
+import { classifyWebViewUrl, isExpectedHostPairUrl, isSubframeUrlAllowed } from './allowlist'
 
 const RELAY_ORIGINS = ['https://relay.loop-now.app', 'https://loop-now.app']
 const HOST = 'studio1234.loop-now.app'
@@ -77,6 +77,19 @@ describe('WebView URL allowlist', () => {
       kind: 'block',
       reason: 'invalid_url',
     })
+  })
+
+  it('lets frames inside the page load, except local files and script URLs', () => {
+    expect(isSubframeUrlAllowed('about:srcdoc')).toBe(true)
+    expect(isSubframeUrlAllowed('about:blank')).toBe(true)
+    expect(isSubframeUrlAllowed('blob:https://studio.loop-now.app/5f1c')).toBe(true)
+    expect(isSubframeUrlAllowed('https://studio.loop-now.app/raw/x')).toBe(true)
+    expect(isSubframeUrlAllowed('https://example.org/embed')).toBe(true)
+    expect(isSubframeUrlAllowed('file:///etc/hosts')).toBe(false)
+    expect(isSubframeUrlAllowed('FILE:///etc/hosts')).toBe(false)
+    expect(isSubframeUrlAllowed(' javascript:alert(1)')).toBe(false)
+    expect(isSubframeUrlAllowed('vbscript:x')).toBe(false)
+    expect(isSubframeUrlAllowed('')).toBe(false)
   })
 
   it('validates expected host /pair#<code> URLs', () => {

@@ -3,6 +3,8 @@ package ccstream_test
 import (
 	"context"
 	"errors"
+	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -84,6 +86,10 @@ func TestBackgroundTaskThenSelfTurn(t *testing.T) {
 	end := recv(t, obs.ended, "the end")
 	if end.ID != "b1" || end.Status != "completed" || end.OutputFile == "" {
 		t.Fatalf("end: %+v", end)
+	}
+	// The output file is in the test's own temp folder, which the test removes: nothing is left in the system's.
+	if !strings.HasPrefix(end.OutputFile, filepath.Dir(t.TempDir())+string(filepath.Separator)) {
+		t.Fatalf("the output file is outside the test's temp folder: %s", end.OutputFile)
 	}
 	self := recv(t, turns, "a self turn")
 	r := recv(t, self.ended, "the self turn's end")

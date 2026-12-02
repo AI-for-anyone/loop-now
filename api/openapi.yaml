@@ -91,6 +91,7 @@ tags:
   - name: text-generation
   - name: path-picks
   - name: devices
+  - name: browser
 
 paths:
   "/agents/{agentId}/message-images/{imageId}": {"put":{"tags":["conversation"],"operationId":"uploadAgentMessageImage","x-access":"console","parameters":[{"name":"agentId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"imageId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],"responses":{"201":{"description":"Uploads under a stable imageId; the same content in the same scope may be uploaded again. Uploading does not send a message or mark anything as read.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/MessageImage"}}}},"401":{"description":"Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},"403":{"description":"Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},"404":{"description":"Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},"409":{"description":"Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},"412":{"description":"Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},"413":{"description":"Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},"422":{"description":"Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},"500":{"description":"Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},"503":{"description":"Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}},"requestBody":{"required":true,"content":{"image/png":{"schema":{"type":"string","format":"binary"}},"image/jpeg":{"schema":{"type":"string","format":"binary"}},"image/webp":{"schema":{"type":"string","format":"binary"}}}}}}
@@ -1402,6 +1403,123 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /tool-images/{imageId}:
+    parameters:
+      - { in: path, name: imageId, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [conversation]
+      operationId: getToolImage
+      x-access: console
+      summary: Read an image Loop Now kept of a tool call (TimelineTool.images), such as a browser screenshot
+      description: 404 when there is no such image.
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The image
+          content:
+            image/jpeg:
+              schema: { type: string, format: binary }
+            image/png:
+              schema: { type: string, format: binary }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /browser:
+    get:
+      tags: [browser]
+      operationId: getBrowser
+      x-access: console
+      summary: Read Loop Now's browser extension, the Agents that may use Chrome, their tabs and the sites allowed
+      description: |
+        Agents whose Agent.chromeAccess is on (runtimes with RuntimeCapabilities.chrome) get browser tools that act in
+        the person's own Chrome through Loop Now's extension, which connects only to this server on 127.0.0.1. Their
+        tabs sit in one Chrome tab group named "Loop Now"; each belongs to the running instance that opened it (an
+        Agent's chat, or one task step instance), and an instance acts only on its own tabs, never on tabs the person
+        opened. A task's tabs close when the task ends, an Agent's when it is deleted. Not pushed on a stream: read it
+        again to follow changes.
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The extension, the Agents, the tabs and the sites allowed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BrowserState" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /browser/stop:
+    post:
+      tags: [browser]
+      operationId: stopBrowser
+      x-access: console
+      summary: Stop all browser use ("Stop all") by closing every tab in the Loop Now group
+      description: |
+        Every Agent tab is closed and the extension lets go of the debugger; browser actions waiting for an answer or
+        running end with an error the Agent is told. The next browser tool call opens what it needs again. Without a
+        connected extension there is nothing to close; the tabs Loop Now remembered are forgotten.
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The state after stopping
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BrowserState" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /browser/tabs/{tabId}:
+    parameters:
+      - { in: path, name: tabId, required: true, schema: { type: integer, minimum: 0 } }
+    delete:
+      tags: [browser]
+      operationId: closeBrowserTab
+      x-access: console
+      summary: Close one Agent tab in the Loop Now group
+      description: 404 when no Agent owns a tab with this id; 409 browser_not_connected when the extension is not connected.
+      responses:
+        "204":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The tab was closed
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /browser/site-grants/{grantId}:
+    parameters:
+      - { in: path, name: grantId, required: true, schema: { type: string, format: uuid } }
+    delete:
+      tags: [browser]
+      operationId: revokeBrowserSiteGrant
+      x-access: console
+      summary: Revoke "Allow on this site" for one Agent and site
+      description: The Agent's next action on that site is asked about again. 404 when there is no such grant.
+      responses:
+        "204":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: Revoked
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /browser/extension-folder/reveal:
+    post:
+      tags: [browser]
+      operationId: revealBrowserExtensionFolder
+      x-access: local
+      summary: Show the extension folder (BrowserState.folder) in this computer's file manager
+      description: |
+        For the install step "Load unpacked": the folder opens selected in Finder (macOS) or Explorer (Windows), on
+        this computer's screen. 404 when this build has no extension; 403 at the remote door.
+      responses:
+        "204":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The file manager was asked to show the folder
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
 
   /remote-access:
     get:
@@ -3583,8 +3701,8 @@ paths:
         `/session`, `/new`, `/compact [instructions]`, `/reload`, `/copy`, `/export [html|jsonl]` and
         `/resume [full ID]`; if none matches, it goes to the plugin `console.command`. `/compact`, `/export` and
         `/resume` work only where the Agent's runtime supports them (GET /agents/{agentId}/commands says which: Pi all
-        three; Codex, Claude Code, and an ACP CLI that lists its own `/compact`, only `/compact`); otherwise they return
-        409 `console_command_failed` and create no run. `/session` returns 409 `console_command_failed` when the Agent's
+        three; Codex, Claude Code, and an ACP CLI, only `/compact`, on an ACP CLI unless its current list lacks its own
+        `/compact`); otherwise they return 409 `console_command_failed` and create no run. `/session` returns 409 `console_command_failed` when the Agent's
         model, or its thinking level, is not in its runtime's model list (the message names the runtime and the model;
         see RunErrorCode model_not_listed). When the Agent is not idle (a reply in progress, queued messages, or the runtime doing other
         maintenance such as a task fork), these platform commands always return 409 `agent_not_idle` without details,
@@ -3594,11 +3712,16 @@ paths:
         /agents/{agentId}/session/export), also as `agent_not_idle`. A claimed command is not saved as an ordinary
         message and returns 200 ConsoleCommandResult; other messages go through the modify Hook
         `message.before_enqueue`, where plugins can rewrite the text.
-        A message whose first word is the `invocation` of one of the CLI's own commands or Skills in
-        `GET /agents/{agentId}/commands` (group `runtime` or `skill`, for example `/review`, `/my-skill` or Codex's
-        `$my-skill`) is a command for the CLI: it is saved, queued and displayed like any message, and at run time the
-        CLI receives the text exactly as written, first thing, without the run ID line, a carried-over conversation or
-        the platform's instructions (they go with the next ordinary message); the run still has its own id. A Pi Agent
+        A message whose first word is the `invocation` of one of the CLI's own commands or Skills in the list the CLI
+        last reported (group `runtime` or `skill` of `GET /agents/{agentId}/commands`, for example `/review`,
+        `/my-skill` or Codex's `$my-skill`) is a command for the CLI: it is saved, queued and displayed like any
+        message, and at run time the CLI receives the text exactly as written, first thing, without the run ID line, a
+        carried-over conversation or the platform's instructions (they go with the next ordinary message); the run
+        still has its own id. While the CLI has no list for the Agent's current settings (it has not run yet, or a
+        change such as its own configuration or the working folder left the list behind; capturedAt is then null), a
+        first word `/<name>` that is not one of Loop Now's commands and is a name (letters, digits, `-`, `_`, `:`, `.`;
+        not a path) is a command too, on every runtime but Codex: the CLI runs its own commands by itself, and its new
+        list comes with that run. A Pi Agent
         also takes `/pi:<name>` (plugins/SPEC.md §14): Pi receives `/<name>` plus the rest of the original text, and
         plugins cannot claim it. Attached images are passed on as usual. See the run's `piCommand` for the command
         name. Messages of task nodes are never treated as commands.
@@ -10590,7 +10713,7 @@ components:
         `agent_busy` (details is AgentBusyDetails), `agent_not_idle` (details is ProjectNotIdleDetails when deleting a
         project, otherwise no details), `session_missing`, `template_deleted`, `name_conflict`, `path_conflict`,
         `runtime_in_use` (details is RuntimeInUseDetails), `text_generation_unavailable`, `path_picker_unavailable`,
-        `path_picker_busy`, `remote_access_off`, `relay_signed_in`, `relay_signed_out`.
+        `path_picker_busy`, `remote_access_off`, `relay_signed_in`, `relay_signed_out`, `browser_not_connected`.
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -10883,6 +11006,7 @@ components:
 - text_generation_failed: the CLI writing with AI failed, tried to use a tool, ran over its time or returned nothing; the message carries its reason (502)
 - path_picker_unavailable: this computer cannot show its own dialog to choose a path (not macOS, no logged-in desktop session, or the dialog failed to open); the message says why (409)
 - path_picker_busy: a dialog to choose a path is already open (409)
+- browser_not_connected: Loop Now's browser extension is not connected to this server (Chrome is closed, or the extension is not loaded or is off) (409)
 - remote_access_off: a pairing code needs the remote door to be listening (409)
 - pairing_code_invalid: the pairing code is wrong, has expired or was already used (403)
 - rate_limited: too many attempts; try again in a minute (429)
@@ -10946,6 +11070,7 @@ components:
           "text_generation_failed",
           "path_picker_unavailable",
           "path_picker_busy",
+          "browser_not_connected",
           "remote_access_off",
           "pairing_code_invalid",
           "rate_limited",
@@ -11304,16 +11429,18 @@ components:
             every action the mode does not allow, and for Pi, which has only full.
         workingDirectory:
           type: boolean
-          description: It can work in an Agent's own folder on this computer (Agent.workingDirectory); Pi cannot, so an Agent with a working folder cannot use Pi.
+          description: It can work in a folder on this computer the person picks (Agent.workingDirectory); every runtime can.
         localConfig:
           type: boolean
           description: |
             It can run with the person's own CLI configuration (Agent.useLocalConfig), as Claude Code, Codex and Pi can.
             Pi always uses its own login, models and settings; with useLocalConfig it also loads the person's
-            extensions, Skills, prompt templates, themes, MCP servers and the project files they trusted.
+            extensions, Skills, prompt templates, themes, MCP servers and the project files they trusted. A runtime with
+            realHome and without localConfig (Grok, Antigravity, the local ACP commands) always runs with the person's
+            own login and settings, so useLocalConfig changes nothing for it.
         chrome:
           type: boolean
-          description: It can use the person's own Chrome through the Claude in Chrome extension (Agent.chromeAccess); only Claude Code can.
+          description: It can use the person's own Chrome through Loop Now's browser extension (Agent.chromeAccess); Claude Code and Codex for now.
 
     RuntimeStatus:
       type: object
@@ -12088,7 +12215,7 @@ components:
         prompt: { type: string }
         workingDirectory:
           type: [string, "null"]
-          description: See Agent.workingDirectory. Omitting it on create is the same as null; omitting it on update keeps the current value. Not allowed with a Pi model (422), including a switch to Pi of an Agent that has one.
+          description: See Agent.workingDirectory. Omitting it on create is the same as null; omitting it on update keeps the current value. Not allowed (422) on a runtime without RuntimeCapabilities.workingDirectory, including a switch to one of an Agent that has a folder.
         useLocalConfig:
           type: boolean
           description: See Agent.useLocalConfig. Omitting it on create is the same as false; omitting it on update keeps the current value.
@@ -12129,8 +12256,8 @@ components:
         message that failed to start there, for example because it is not installed or not logged in, does not count),
         the earlier session simply continues and nothing is handed over. A change of provider or model within one runtime
         keeps that runtime's session. Records from before this behaviour show a session reset with reason
-        runtime_changed at each change of runtime. An Agent with a working folder or a permission mode other than full
-        cannot move to Pi (422).
+        runtime_changed at each change of runtime. An Agent with a permission mode other than full cannot move to Pi
+        (422); a working folder moves with it, as every runtime can work in one.
       type: object
       additionalProperties: false
       minProperties: 1
@@ -12157,7 +12284,7 @@ components:
           description: Required when prompt is present (including empty text and unchanged text); independent of configVersion, and a stale value returns 412.
         workingDirectory:
           type: [string, "null"]
-          description: See Agent.workingDirectory. Omitting it on create is the same as null; omitting it on update keeps the current value. Not allowed with a Pi model (422), including a switch to Pi of an Agent that has one.
+          description: See Agent.workingDirectory. Omitting it on create is the same as null; omitting it on update keeps the current value. Not allowed (422) on a runtime without RuntimeCapabilities.workingDirectory, including a switch to one of an Agent that has a folder.
         useLocalConfig:
           type: boolean
           description: See Agent.useLocalConfig. Omitting it on create is the same as false; omitting it on update keeps the current value.
@@ -12218,11 +12345,11 @@ components:
           description: |
             The folder on this computer the Agent works in (an absolute path to an existing folder), for example the folder
             of a conversation it was imported from; null means its own workspace. Task steps still run in a copy of the
-            Agent's own workspace, and the Folder tab shows that workspace. Pi cannot use a working folder.
+            Agent's own workspace, and the Folder tab shows that workspace.
         useLocalConfig:
           type: boolean
           description: |
-            Run with the person's own CLI configuration, as in a terminal (Claude Code and Codex; RuntimeCapabilities.localConfig).
+            Run with the person's own CLI configuration, as in a terminal (Claude Code, Codex and Pi; RuntimeCapabilities.localConfig).
             For Claude Code: the person's settings, CLAUDE.md, skills, plugins and MCP servers, all of Claude Code's tools,
             its auto memory and built-in skills, the real HOME and the login shell's PATH with the person's own git, gh and
             ssh logins whatever the local-mode switches say, and no project accounts; Loop Now still adds loopctl and its
@@ -12231,18 +12358,16 @@ components:
         chromeAccess:
           type: boolean
           description: |
-            The Agent may use the person's own Chrome through the Claude in Chrome extension (runtimes with
-            RuntimeCapabilities.chrome: Claude Code). It works in a tab group of its own, with the sites the person is
-            signed in to, so it can act as them there. It needs the extension installed and signed in to the same
-            claude.ai account as Claude Code, and Chrome open; when they are not, the browser tool call fails with the
-            extension's message and the Agent says so in its reply. In supervised, accept_edits and auto each browser
-            action is asked about like any other tool (a PermissionRequest titled "Chrome: …"); in full Loop Now allows
-            browser actions itself without asking (Claude Code asks about them even in its own bypass mode) and they show
-            in the run record as their tool calls. Each Claude Code process has its own tab group, so after a restart the
-            Agent starts a new group and leaves the earlier tabs open. When false (the default), the browser is turned
-            off explicitly, also for an Agent with useLocalConfig whose own Claude Code settings would turn it on. A
-            change applies from the next message; tasks keep the value their Agent had when they started. Runtimes
-            without the capability ignore it.
+            The Agent may use the person's own Chrome through Loop Now's browser extension (runtimes with
+            RuntimeCapabilities.chrome: Claude Code and Codex). It gets browser tools (open a page, read it, find text,
+            screenshots, click, type, press keys, scroll, wait, close a tab) and acts with the sites the person is signed
+            in to, so it can act as them there. Its tabs sit in the shared "Loop Now" tab group and belong to the
+            running instance that opened them; it cannot see or touch other tabs (see GET /browser). It needs the
+            extension loaded and Chrome open; when they are not, the browser tool says so and the Agent says so in its
+            reply. Loop Now asks about each acting step (PermissionRequest.browser) in every mode but full, whatever
+            the CLI's own rules; reading never asks; "Allow on this site" stops the questions for that site. When false
+            (the default), the Agent has no browser tools. A change applies from the next message; tasks keep the value
+            their Agent had when they started. Runtimes without the capability ignore it.
         permissionMode:
           $ref: "#/components/schemas/PermissionMode"
         importedFrom:
@@ -12699,7 +12824,7 @@ components:
         answer counts. Stopping the reply, the reply ending otherwise or the runtime's process exiting cancels the
         requests still pending (the runtime is told no).
       type: object
-      required: [id, agentId, runId, taskId, nodeRunId, runtime, kind, title, detail, createdAt, state, answeredAt, reason]
+      required: [id, agentId, runId, taskId, nodeRunId, runtime, kind, title, detail, createdAt, state, answeredAt, reason, browser]
       additionalProperties: false
       properties:
         id: { type: string, format: uuid }
@@ -12733,6 +12858,141 @@ components:
         reason:
           type: [string, "null"]
           description: On a rejected request, what the person typed, which the runtime was given; on a cancelled one, why (reply_stopped, reply_ended, process_exited); null otherwise
+        browser:
+          description: For a browser action (Loop Now's browser tools), what it does and on which site; it can then also be answered with approve_site. null for anything else.
+          anyOf:
+            - $ref: "#/components/schemas/PermissionBrowserAction"
+            - type: "null"
+
+
+    BrowserState:
+      description: |
+        Loop Now's browser extension and what Agents do with it in the person's Chrome (see GET /browser).
+      type: object
+      required: [extension, folder, agents, tabs, siteGrants]
+      additionalProperties: false
+      properties:
+        extension: { $ref: "#/components/schemas/BrowserExtension" }
+        folder:
+          type: [string, "null"]
+          description: |
+            The folder to load in chrome://extensions with Developer mode on ("Load unpacked"): a copy of the extension
+            this server keeps in its data folder, with the address and key it connects with. Loop Now refreshes the copy
+            when it starts with a newer extension. null when this build has no extension.
+        agents:
+          type: array
+          description: The Agents whose chromeAccess is on and whose runtime can use Chrome, by project then name
+          items: { $ref: "#/components/schemas/BrowserAgent" }
+        tabs:
+          type: array
+          description: The Agent tabs in the Loop Now group, newest first, as the extension last reported them
+          items: { $ref: "#/components/schemas/BrowserTab" }
+        siteGrants:
+          type: array
+          description: The sites an Agent may act on without asking ("Allow on this site"), newest first
+          items: { $ref: "#/components/schemas/BrowserSiteGrant" }
+
+    BrowserExtension:
+      type: object
+      required: [connected, version, bundledVersion, chrome, connectedAt]
+      additionalProperties: false
+      properties:
+        connected: { type: boolean, description: "The extension is connected to this server now" }
+        version: { type: [string, "null"], description: "The connected extension's version; null when none is connected" }
+        bundledVersion:
+          type: [string, "null"]
+          description: The version of the extension in folder; null when this build has none. When a connected extension has another version, it is an older copy that needs reloading in chrome://extensions.
+        chrome: { type: [string, "null"], description: "Chrome's version as the connected extension reports it, such as 158.0.8127.107" }
+        connectedAt: { type: [string, "null"], format: date-time }
+
+    BrowserAgent:
+      type: object
+      required: [agentId, projectId, name, runtime]
+      additionalProperties: false
+      properties:
+        agentId: { type: string, format: uuid }
+        projectId: { type: [string, "null"], format: uuid, description: "null for an Agent held by the platform" }
+        name: { type: string }
+        runtime: { $ref: "#/components/schemas/AgentRuntime" }
+
+    BrowserTab:
+      type: object
+      required: [tabId, title, url, agentId, agentName, taskId, taskNumber, openedAt]
+      additionalProperties: false
+      properties:
+        tabId: { type: integer, description: "Chrome's id of the tab (ids start again when Chrome restarts)" }
+        title: { type: string }
+        url: { type: string }
+        agentId: { type: string, format: uuid, description: "The Agent whose chat or task step opened it" }
+        agentName: { type: string }
+        taskId: { type: [string, "null"], format: uuid, description: "The task, when a task step opened it; its tabs close when the task ends" }
+        taskNumber: { type: [integer, "null"] }
+        openedAt: { type: string, format: date-time }
+
+    BrowserSiteGrant:
+      type: object
+      required: [id, agentId, agentName, site, createdAt]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        agentId: { type: string, format: uuid, description: "The Agent; the grant holds for its chat and its task steps" }
+        agentName: { type: string }
+        site: { type: string, description: "The site: the page address's host, with the port when it is not the default, such as example.com or 127.0.0.1:5198" }
+        createdAt: { type: string, format: date-time }
+
+    BrowserActionRequest:
+      type: object
+      required: [tool, input]
+      additionalProperties: false
+      properties:
+        tool:
+          type: string
+          enum: [tabs_list, tabs_create, navigate, read_page, get_page_text, find, screenshot, click, type, press_key, scroll, tabs_close, wait]
+          description: The browser tool, as loopctl's MCP server lists it (its input schema is there)
+        input: { type: object, description: "The tool's arguments" }
+        toolCallId:
+          type: string
+          maxLength: 256
+          description: The CLI's id of the tool call, from the MCP request's _meta (Claude Code's claudecode/toolUseId, Codex's callId); a screenshot is kept with that tool call in the run record (TimelineTool.images). Without it the screenshot is not kept
+
+    BrowserActionResult:
+      type: object
+      required: [content, isError]
+      additionalProperties: false
+      properties:
+        content:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/BrowserActionContent" }
+        isError: { type: boolean, description: "The tool did not do what was asked; the text says why" }
+
+    BrowserActionContent:
+      description: One part of a result, as MCP tool results have them - text, or an image (a screenshot)
+      type: object
+      required: [type]
+      additionalProperties: false
+      properties:
+        type: { type: string, enum: [text, image] }
+        text: { type: string, description: "For text" }
+        data: { type: string, contentEncoding: base64, description: "For image, the image's bytes" }
+        mimeType: { type: string, description: "For image, such as image/jpeg" }
+
+    PermissionBrowserAction:
+      description: |
+        A browser action an Agent asks to take in the person's Chrome with Loop Now's browser tools. Reading (listing
+        its tabs, reading a page, finding text, scrolling, screenshots, waiting) is never asked about; opening a page,
+        going to another site, clicking, typing, pressing keys and closing a tab are, in every mode but full, unless the
+        person allowed the Agent on that site.
+      type: object
+      required: [action, target, site, pageTitle]
+      additionalProperties: false
+      properties:
+        action: { type: string, enum: [open, navigate, click, type, press_key, close] }
+        target:
+          type: [string, "null"]
+          description: What it acts on, as the page names it - the address (open, navigate), the element (click, type), the keys (press_key); null when there is nothing to name
+        site: { type: string, description: "The site it acts on (see BrowserSiteGrant.site); approve_site remembers it" }
+        pageTitle: { type: [string, "null"], description: "The title of the tab it acts on; null when it opens a new tab" }
 
     PermissionRequestAnsweredDetails:
       description: Details for permission_request_answered, the request as it was answered
@@ -13004,7 +13264,10 @@ components:
       required: [decision]
       additionalProperties: false
       properties:
-        decision: { type: string, enum: [approve, reject] }
+        decision:
+          type: string
+          enum: [approve, approve_site, reject]
+          description: approve_site, only for a browser action (PermissionRequest.browser), approves it and lets the Agent act on that site without asking from now on (in its chat and its task steps), until the grant is revoked; 422 on any other request
         reason:
           type: string
           maxLength: 4000
@@ -13654,7 +13917,8 @@ components:
       description: |
         Pushed when the session state or session epoch changes: the session is reopened, /new, /resume, the session file
         goes missing, the state changes from none to active after the first reply, or a model change switches the
-        runtime (which reopens the session).
+        runtime (which reopens the session). Also pushed when the CLI's list in GET /agents/{agentId}/commands changes
+        (a settings change leaves it behind, the CLI reports a new one), with the session as it is.
         The first state push after a server restart may repeat the current value.
       type: object
       required: [state, epoch]
@@ -14450,7 +14714,7 @@ components:
         info: { type: object }
 
     TimelineTool:
-      description: One tool call; at is the start time. A shell command may include its length-bounded, redacted command; a file tool its file and a search tool its pattern or query as target. No other arguments and no output are included
+      description: One tool call; at is the start time. A shell command may include its length-bounded, redacted command; a file tool its file and a search tool its pattern or query as target. No other arguments and no output are included, except the images Loop Now kept of the call (images, such as browser screenshots)
       type: object
       required: [type, at, toolCallId, toolName, state, endedAt, durationMs]
       additionalProperties: false
@@ -14470,6 +14734,21 @@ components:
         state: { $ref: "#/components/schemas/ToolState" }
         endedAt: { type: [string, "null"], format: date-time }
         durationMs: { type: [integer, "null"] }
+        images:
+          description: The images the call returned that Loop Now kept (Loop Now's browser screenshots), in the order they came; omitted when there are none
+          type: array
+          items: { $ref: "#/components/schemas/ToolImage" }
+
+    ToolImage:
+      description: An image a tool call returned that Loop Now kept, such as a browser screenshot; GET /tool-images/{imageId} gives its bytes
+      type: object
+      required: [id, mimeType, width, height]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        mimeType: { type: string, enum: [image/jpeg, image/png] }
+        width: { type: [integer, "null"], description: "In pixels; null when not known" }
+        height: { type: [integer, "null"] }
 
     TimelineModelCall:
       description: One usage record from a model call (assistant), the tool itself (tool), context compaction (compaction), cache warming (cache_warm) or something else (other)
@@ -21723,7 +22002,10 @@ components:
           description: The Agent's current runtime; the groups `runtime` and `skill` hold what this runtime reported
           $ref: "#/components/schemas/AgentRuntime"
         capturedAt:
-          description: When the runtime's own commands and Skills were last read; null when this runtime has not reported a list for the Agent yet
+          description: |
+            When the runtime's own commands and Skills were last read; null when this runtime has not reported a list
+            for the Agent's current settings yet: a change that restarts its CLI (its own configuration, the working
+            folder, Skills) leaves the earlier list behind until the CLI next starts
           type: [string, "null"]
           format: date-time
         commands: { type: array, items: { $ref: "#/components/schemas/AgentCommand" } }
@@ -21773,13 +22055,15 @@ components:
             unavailableReason for the rules. Whether the Agent is busy is not judged here; sending then returns 409.
             Every change of the session is pushed as session.updated on the Agent's event stream (GET
             /agents/{agentId}/events): reopen, resume, session file lost, the session going from none to active after
-            the first reply, and a model change that switches the runtime (the session is reopened with it). After
+            the first reply, and a model change that switches the runtime (the session is reopened with it); so is a
+            change of the CLI's list shown here (a settings change leaving it behind, the CLI reporting a new one). After
             session.updated, just read this endpoint again. Always true for the CLI's commands and Skills.
           type: boolean
         unavailableReason:
           description: |
             Why it cannot be used: runtime_unsupported, the runtime does not support it (for example /export and
-            /resume outside Pi, or /compact on an ACP CLI that does not list its own /compact); session_none, there is
+            /resume outside Pi, or /compact on an ACP CLI whose current list does not have its own /compact; before it
+            has reported one, /compact is offered and the CLI decides); session_none, there is
             no session yet (/compact, /export); session_missing, the session file is lost (/compact, /export; run /new
             or /resume first). null when usable
           type: [string, "null"]

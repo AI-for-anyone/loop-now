@@ -22,11 +22,9 @@ import {
   installLink,
   installLinkDirect,
   linkState,
-  maybePromptCliInstall,
   readCliStatus,
   readUserPath,
   resolveCliLocation,
-  runFirstShowChecks,
   userPathHas,
   type CliDialogMessage,
 } from './cli'
@@ -125,23 +123,7 @@ function run(): void {
     profile: profile?.label === defaultProfile ? undefined : profile?.label,
     background,
     appearance: resolveWindowAppearance(currentAppearance, nativeTheme.shouldUseDarkColors),
-    onFirstShow: (win) =>
-      void runFirstShowChecks({
-        checkGit: () => checkGit(win),
-        checkCli: async () => {
-          if (blocked()) return
-          await maybePromptCliInstall({
-            location: cliLocation,
-            inApplications: inApplications(),
-            settings,
-            strings,
-            showDialog: (options) => dialog.showMessageBox(win, options),
-            answered: () => !win.isDestroyed() && !quitting,
-            note,
-          })
-        },
-        isAlive: () => !win.isDestroyed() && !quitting,
-      }),
+    onFirstShow: (win) => void checkGit(win),
     quitting: () => quitting,
     note,
     onAction: (action) => (action === 'retry' ? void server.restart() : void shell.openPath(logDir)),
@@ -221,7 +203,6 @@ function run(): void {
       note(`Installing loopctl failed: ${result.message}`)
       return void (await info(s.failed, result.message, 'warning'))
     }
-    settings.update({ cliPrompted: true })
     note(`Installed loopctl: ${link} → ${target}`)
     await info(s.done, `${link} → ${target}\n\n${s.external}`)
   }
@@ -243,7 +224,6 @@ function run(): void {
       note(`Adding loopctl to PATH failed: ${result.message}`)
       return void (await info(s.failed, errorText(result, strings()), 'warning'))
     }
-    settings.update({ cliPrompted: true })
     note(`Added ${dir} to the user PATH`)
     await info(s.pathDone, `${s.pathDoneDetail(dir)}\n\n${s.external}`)
   }
@@ -355,7 +335,6 @@ function run(): void {
       cliInstallHandler({
         trusted: (event) => window.trusts(event),
         location: cliLocation,
-        settings,
         strings,
         getStatus: getCliStatus,
         confirmReplace: (options: CliDialogMessage) => {

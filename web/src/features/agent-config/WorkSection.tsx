@@ -1,5 +1,6 @@
 import { useId, useState, type FormEvent } from 'react'
-import { CheckIcon, ExternalLinkIcon, FolderOpenIcon } from 'lucide-react'
+import { Link } from 'react-router'
+import { CheckIcon, FolderOpenIcon } from 'lucide-react'
 import type { Schemas } from '@/api/client'
 import { useUpdateAgent } from '@/api/queries'
 import { ErrorAlert, FieldError } from '@/components/ErrorAlert'
@@ -91,27 +92,29 @@ function FolderField({ agent, runtime }: { agent: Schemas['Agent']; runtime: Run
         )}
         <Saved show={saved && !changed} />
       </div>
-      {path.trim() && <p className="text-[12.5px] text-ink-500">{copy.folder.piNote}</p>}
     </form>
   )
 }
 
 // "Use my own CLI configuration": it runs as it does in the terminal. Saved as soon as it is switched; what it turns on
-// is said in plain words, for the runtime the Agent is on.
+// is said in plain words, for the runtime the Agent is on. A runtime that always runs with the person's own login and
+// settings (the real HOME, and no configuration of Loop Now's to run with instead: Grok, Antigravity, local ACP commands)
+// shows it on and locked, and says the switch does not change it.
 function LocalConfigField({ agent, runtime }: { agent: Schemas['Agent']; runtime: RuntimeDefinition | undefined }) {
   const update = useUpdateAgent(agent.id)
   const id = useId()
   const [saved, setSaved] = useState(false)
-  const unsupported = runtime !== undefined && !runtime.capabilities.localConfig
+  const always = runtime !== undefined && !runtime.capabilities.localConfig && runtime.capabilities.realHome
+  const unsupported = runtime !== undefined && !runtime.capabilities.localConfig && !always
   const items = (runtime && copy.localConfig.turnsOn[runtime.id]) ?? copy.localConfig.generic
-  const on = agent.useLocalConfig
+  const on = agent.useLocalConfig || always
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center gap-3">
         <Switch
           id={id}
           checked={on}
-          disabled={unsupported || update.isPending}
+          disabled={unsupported || always || update.isPending}
           aria-describedby={`${id}-state`}
           onCheckedChange={(next) => {
             setSaved(false)
@@ -132,7 +135,9 @@ function LocalConfigField({ agent, runtime }: { agent: Schemas['Agent']; runtime
             : 'border-hairline bg-surface-subtle',
         )}
       >
-        {unsupported && runtime ? (
+        {always && runtime ? (
+          <p className="text-[12.5px] font-medium text-ink-700">{copy.localConfig.alwaysOwn(runtime.name)}</p>
+        ) : unsupported && runtime ? (
           <p className="text-[12.5px] font-medium text-ink-700">{copy.localConfig.unsupported(runtime.name)}</p>
         ) : on ? (
           <>
@@ -157,12 +162,10 @@ function LocalConfigField({ agent, runtime }: { agent: Schemas['Agent']; runtime
   )
 }
 
-// The page of the Claude in Chrome extension, the one Claude Code itself links to.
-const chromeExtensionUrl = 'https://claude.ai/chrome'
-
-// "Can use Chrome": the Agent works in the person's own Chrome through the Claude in Chrome extension. Saved as soon as
-// it is switched; only runtimes with the chrome capability offer it, and the risk (the person's signed-in sites) and what
-// it needs are said in plain words. In Full access the browser actions are allowed without asking, as everything else is.
+// "Can use Chrome": the Agent works in the person's own Chrome through Loop Now's Chrome extension, in the shared
+// "Loop Now" tab group. Saved as soon as it is switched; only runtimes with the chrome capability offer it, and the risk
+// (the person's signed-in sites) and what it needs are said in plain words, with the way to Settings › Browser to install
+// the extension. In Full access the browser actions are not asked about, as nothing else is.
 function ChromeField({ agent, runtime }: { agent: Schemas['Agent']; runtime: RuntimeDefinition | undefined }) {
   const update = useUpdateAgent(agent.id)
   const id = useId()
@@ -203,15 +206,9 @@ function ChromeField({ agent, runtime }: { agent: Schemas['Agent']; runtime: Run
             <p className={cn('text-[12.5px]', on ? 'font-semibold text-pink-text' : 'text-ink-700')}>{copy.chrome.risk}</p>
             <p className="text-[12.5px] text-ink-700">{copy.chrome.needs}</p>
             {fullAccess && <p className="text-[12.5px] font-semibold text-ink-700">{copy.chrome.fullAccess}</p>}
-            <a
-              className="inline-flex w-fit items-center gap-1 text-[12.5px] font-medium text-ink underline"
-              href={chromeExtensionUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
+            <Link className="inline-flex w-fit items-center gap-1 text-[12.5px] font-medium text-ink underline" to="/settings/browser">
               {copy.chrome.extension}
-              <ExternalLinkIcon aria-hidden="true" className="size-3.5" strokeWidth={2.2} />
-            </a>
+            </Link>
           </>
         )}
       </div>

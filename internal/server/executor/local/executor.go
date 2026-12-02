@@ -111,6 +111,9 @@ type Options struct {
 	// TextTempDir is where "Write with AI" makes the empty folder each run of a CLI works in (removed afterwards); empty
 	// means the system's temporary folder.
 	TextTempDir string
+	// BrowserRelease is told when an Agent or a task instance is released (deleted, or its task ended), so its browser
+	// tabs close; nil does nothing.
+	BrowserRelease func(id uuid.UUID)
 }
 
 // TokenIssuer issues and revokes Agent tokens. A token is issued before Pi starts and revoked when the process stops,
@@ -1302,6 +1305,9 @@ func (e *Executor) Release(ctx context.Context, agentID uuid.UUID) error {
 	e.mu.Unlock()
 	if p != nil {
 		e.stop(p, stopCause{reason: stopReleased})
+	}
+	if e.o.BrowserRelease != nil {
+		e.o.BrowserRelease(agentID)
 	}
 	// Remove the subscription account links an earlier version made first, so deleting the directory afterwards cannot
 	// follow one.

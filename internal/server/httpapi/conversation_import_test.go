@@ -100,24 +100,30 @@ func TestConversationImportEndpoints(t *testing.T) {
 	e.expect(404, "GET", "/conversation-imports/00000000-0000-4000-8000-000000000000", nil)
 }
 
-// An Agent can be given a working folder and the person's own configuration on create and update; Pi takes neither a
-// working folder nor a mode other than Full access, and an Agent with a working folder cannot move to Pi.
+// An Agent can be given a working folder and the person's own configuration on create and update; Pi takes a working
+// folder as every runtime does, but no mode other than Full access, and an Agent with a working folder can move to Pi.
 func TestAgentWorkingFolderSettings(t *testing.T) {
 	e := newEnv(t)
 	e.api.Config.Models = modelcatalog.New([]modelcatalog.Provider{
 		{ID: "anthropic", Models: []modelcatalog.Model{{ID: "claude-x", Name: "Claude X", Input: []string{"text"}}}},
 		modelcatalog.ClaudeCodeProvider()})
 	dir := t.TempDir()
-	e.expect(422, "POST", e.agents(), map[string]any{"name": "pi", "model": map[string]any{"provider": "anthropic", "modelId": "claude-x"}, "workingDirectory": dir})
-	e.expect(422, "POST", e.agents(), map[string]any{"name": "pi", "model": map[string]any{"provider": "anthropic", "modelId": "claude-x"}, "permissionMode": "supervised"})
+	pi := decode[apitypes.Agent](t, e.expect(201, "POST", e.agents(), map[string]any{"name": "pi", "model": map[string]any{"provider": "anthropic", "modelId": "claude-x"}, "workingDirectory": dir}))
+	if pi.Runtime != "pi" || pi.WorkingDirectory == nil || *pi.WorkingDirectory != dir {
+		t.Fatalf("Pi with a working folder: %+v", pi)
+	}
+	e.expect(422, "POST", e.agents(), map[string]any{"name": "pi-supervised", "model": map[string]any{"provider": "anthropic", "modelId": "claude-x"}, "permissionMode": "supervised"})
 	a := decode[apitypes.Agent](t, e.expect(201, "POST", e.agents(), map[string]any{"name": "here", "model": map[string]any{"provider": "claude-code", "modelId": "opus"},
 		"workingDirectory": dir, "useLocalConfig": true}))
 	if a.WorkingDirectory == nil || *a.WorkingDirectory != dir || !a.UseLocalConfig || a.PermissionMode != "full" || a.ImportedFrom != nil {
 		t.Fatalf("created: %+v", a)
 	}
-	e.expect(422, "PATCH", "/agents/"+a.ID.String(), map[string]any{"model": map[string]any{"provider": "anthropic", "modelId": "claude-x"}})
+	moved := decode[apitypes.Agent](t, e.expect(200, "PATCH", "/agents/"+a.ID.String(), map[string]any{"model": map[string]any{"provider": "anthropic", "modelId": "claude-x"}}))
+	if moved.Runtime != "pi" || moved.WorkingDirectory == nil || *moved.WorkingDirectory != dir {
+		t.Fatalf("moved to Pi with its working folder: %+v", moved)
+	}
 	b := decode[apitypes.Agent](t, e.expect(200, "PATCH", "/agents/"+a.ID.String(), map[string]any{"workingDirectory": nil, "useLocalConfig": false}))
-	if b.WorkingDirectory != nil || b.UseLocalConfig || b.ConfigVersion != a.ConfigVersion+1 {
+	if b.WorkingDirectory != nil || b.UseLocalConfig || b.ConfigVersion != moved.ConfigVersion+1 {
 		t.Fatalf("cleared: %+v", b)
 	}
 	plain := decode[apitypes.Agent](t, e.expect(201, "POST", e.agents(), map[string]any{"name": "plain", "model": map[string]any{"provider": "anthropic", "modelId": "claude-x"}}))

@@ -1,0 +1,45 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { api, ApiError, call, type Schemas } from './client'
+
+// Loop Now's Chrome extension and the Agents' tabs (Settings › Browser). Not pushed on a stream: read again every few seconds while the
+// page is open.
+export const browserKeys = { state: ['browser'] as const }
+
+export function useBrowser() {
+  return useQuery({
+    queryKey: browserKeys.state,
+    queryFn: ({ signal }) => call(api.GET('/browser', { signal })),
+    refetchInterval: 3000,
+    refetchOnWindowFocus: true,
+  })
+}
+
+// "Stop all": every Agent tab closes and browser actions in progress end.
+export function useStopBrowser() {
+  const client = useQueryClient()
+  return useMutation<Schemas['BrowserState'], ApiError>({
+    mutationFn: () => call(api.POST('/browser/stop')),
+    onSuccess: (state) => client.setQueryData(browserKeys.state, state),
+  })
+}
+
+export function useCloseBrowserTab() {
+  const client = useQueryClient()
+  return useMutation<unknown, ApiError, number>({
+    mutationFn: (tabId) => call(api.DELETE('/browser/tabs/{tabId}', { params: { path: { tabId } } })),
+    onSettled: () => client.invalidateQueries({ queryKey: browserKeys.state }),
+  })
+}
+
+export function useRevokeBrowserSiteGrant() {
+  const client = useQueryClient()
+  return useMutation<unknown, ApiError, string>({
+    mutationFn: (grantId) => call(api.DELETE('/browser/site-grants/{grantId}', { params: { path: { grantId } } })),
+    onSettled: () => client.invalidateQueries({ queryKey: browserKeys.state }),
+  })
+}
+
+// Shows the extension folder in this computer's file manager (only at this computer's own door).
+export function useRevealBrowserExtensionFolder() {
+  return useMutation<unknown, ApiError>({ mutationFn: () => call(api.POST('/browser/extension-folder/reveal')) })
+}

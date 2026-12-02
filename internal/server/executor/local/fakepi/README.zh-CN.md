@@ -22,7 +22,8 @@ go build -o /tmp/fakepi ./internal/server/executor/local/fakepi
   不设时行为不变。服务端只把白名单里的变量传给 Pi，所以经服务端启动时还要把它加进
   `LOOP_NOW_EXEC_ENV_PASSTHROUGH`（例如 `LANG,LC_ALL,TZ,FAKEPI_NEUTRAL`）。
 - `--session <file>`：文件不存在时向 stderr 输出错误并以 1 退出（注意：真实 Pi 1.1.0 对路径形式的
-  `--session` 会在该路径新建会话，不会报错）。
+  `--session` 会在该路径新建会话，不会报错）。和 Pi 1.7.0 一样，会话在会话头 `cwd` 写的文件夹里干活，而不是 fakepi 启动时所在的文件夹；
+  那个文件夹不在了，就输出 Pi 的报错并以 1 退出。`--fork <file>` 把会话复制成一个新会话，在 fakepi 启动时所在的文件夹里干活。
 - 未指定 `--session` 时，会话文件为 `<session-dir>/<时间戳>_<id>.jsonl`，收到第一条 prompt 时才创建；
   首行为会话头，之后每条用户、助手、工具结果消息追加一行。
 
@@ -56,6 +57,7 @@ prompt 文本中以 `!` 开头、以空白分隔的词。默认回复 `echo: <�
 | `!handled` | prompt 响应 `data: {"disposition":"handled"}`，不发出任何事件 |
 | `!nosession` | 本轮不写会话文件（模拟首轮在落盘前失败） |
 | `!model` | 回复 `model=<provider>/<model> thinking=<level>`：本轮用的模型和思考强度 |
+| `!cwd` | 回复 `cwd=<文件夹>`：会话在哪个文件夹里干活 |
 | `!usage=I,O[,CR[,CW[,R]]]` | 本轮每条已结束的助手消息带这份用量（输入、输出、缓存读、缓存写、推理）；默认全为 0 |
 | `!respmodel=<name>` | 助手消息带 `responseModel` |
 | `!toolusage=I,O[,CR[,CW]]` | 工具结果消息带这份用量 |
