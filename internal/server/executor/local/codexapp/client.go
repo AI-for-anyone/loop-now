@@ -43,6 +43,8 @@ type Options struct {
 	Kill func(pid int) error
 	// MaxLine is the limit for one line of output; 0 means 64 MiB.
 	MaxLine int
+	// GoalGrace is how long a goal waits for Codex to start its next turn (RunGoal); 0 means 20 seconds.
+	GoalGrace time.Duration
 }
 
 // Observer receives usage and rate limits whether or not a turn is in progress; inTurn tells whether it happened during
@@ -61,6 +63,12 @@ type BackgroundObserver interface {
 	CommandBackgrounded(c Command)
 	// CommandEnded is its end: Codex's status (completed, failed, declined), exit code and output, when given.
 	CommandEnded(c Command, status string, exitCode *int64, output *string)
+}
+
+// OwnTurnObserver is an Observer that also hears of a turn Codex started by itself while no turn of the client ran (a
+// goal it went on with); the client has stopped it and paused the goal.
+type OwnTurnObserver interface {
+	OwnTurnStopped(threadID, turnID string)
 }
 
 // Command is a command item: its id (the tool call's), the command line and Codex's id of its process.
@@ -445,10 +453,33 @@ func (c *Client) notification(method string, params json.RawMessage) {
 		return
 	}
 	c.mu.Lock()
-	t := c.turn
+	t, obs := c.turn, c.observer
 	c.mu.Unlock()
 	if t != nil {
 		t.notification(c, method, params)
+		return
+	}
+	if method == "turn/started" {
+		c.stopOwnTurn(params, obs)
+	}
+}
+
+// stopOwnTurn stops a turn Codex started by itself while no turn of the client runs: only a goal makes Codex do so,
+// and nobody would see what it does. The goal is paused, so it starts no other.
+func (c *Client) stopOwnTurn(params json.RawMessage, obs Observer) {
+	var p struct {
+		ThreadID string `json:"threadId"`
+		Turn     struct {
+			ID string `json:"id"`
+		} `json:"turn"`
+	}
+	if json.Unmarshal(params, &p) != nil || p.ThreadID == "" || p.Turn.ID == "" {
+		return
+	}
+	_, _ = c.request("thread/goal/set", map[string]any{"threadId": p.ThreadID, "status": "paused", "origin": "user"})
+	_, _ = c.request("turn/interrupt", map[string]any{"threadId": p.ThreadID, "turnId": p.Turn.ID})
+	if o, ok := obs.(OwnTurnObserver); ok {
+		o.OwnTurnStopped(p.ThreadID, p.Turn.ID)
 	}
 }
 
