@@ -1,6 +1,6 @@
 {
   "name": "loop-now-browser-extension",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Loop Now's Chrome extension: lets Loop Now Agents use the person's Chrome, in the shared \"Loop Now\" tab group",
   "license": "Apache-2.0",

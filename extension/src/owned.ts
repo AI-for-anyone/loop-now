@@ -1,5 +1,7 @@
 // The Agent tabs this extension keeps: which running instance of an Agent opened each one (its owner), how Loop Now
-// names that owner, and when it was opened. Only these tabs can be used; the person's own tabs are never touched.
+// names that owner, and when it was opened. Only these tabs can be used; the person's own tabs are never touched,
+// unless the person hands one over to an Agent (handed): then it is that Agent's until they take it back, and it is
+// given back, never closed, when the Agent is done with it.
 
 export interface OwnerLabel {
   agent: string
@@ -13,6 +15,7 @@ export interface OwnedTab {
   openedAt: number
   url: string
   title: string
+  handed?: boolean
 }
 
 // The shape the server reads (hello and tabs messages).
@@ -22,6 +25,7 @@ export interface ServerTab {
   title: string
   owner: string
   openedAt: number
+  handed?: boolean
 }
 
 export class Owned {
@@ -69,12 +73,14 @@ export class Owned {
     return changed
   }
 
-  // adopt makes a tab an Agent tab's page opened (a link to a new tab) belong to the same owner.
+  // adopt makes a tab an Agent tab's page opened (a link to a new tab) belong to the same owner; one opened from a tab
+  // the person handed over counts as handed too (the person may have opened it), so it is given back, not closed.
   adopt(tabId: number, openerTabId: number | undefined, url: string, title: string, now: number): OwnedTab | undefined {
     if (openerTabId === undefined || this.tabs.has(tabId)) return undefined
     const opener = this.tabs.get(openerTabId)
     if (!opener) return undefined
     const t: OwnedTab = { tabId, owner: opener.owner, label: opener.label, openedAt: now, url, title }
+    if (opener.handed) t.handed = true
     this.tabs.set(tabId, t)
     return t
   }
@@ -94,6 +100,21 @@ export class Owned {
   }
 
   forServer(): ServerTab[] {
-    return this.list().map((t) => ({ tabId: t.tabId, url: t.url, title: t.title, owner: t.owner, openedAt: t.openedAt }))
+    return this.list().map((t) => {
+      const s: ServerTab = { tabId: t.tabId, url: t.url, title: t.title, owner: t.owner, openedAt: t.openedAt }
+      if (t.handed) s.handed = true
+      return s
+    })
+  }
+
+  // split divides tabs into the ones an Agent opened (to close) and the ones the person handed over (to give back).
+  split(ids: number[]): { close: number[]; release: number[] } {
+    const close: number[] = []
+    const release: number[] = []
+    for (const id of ids) {
+      const t = this.tabs.get(id)
+      if (t) (t.handed ? release : close).push(id)
+    }
+    return { close, release }
   }
 }

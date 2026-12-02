@@ -128,3 +128,81 @@ footer button:disabled {
   opacity: 0.45;
   cursor: default;
 }
+.take-back {
+  border: 1px solid var(--ink-soft);
+  border-radius: 5px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  padding: 1px 7px;
+  cursor: pointer;
+}
+.take-back:hover {
+  border-color: var(--ink);
+}
+button.link {
+  display: block;
+  margin: 8px 0 4px;
+  border: 0;
+  background: none;
+  padding: 0;
+  color: #2d5bd8;
+  font: inherit;
+  cursor: pointer;
+}
+button.link:hover {
+  text-decoration: underline;
+}
+button.link:disabled {
+  color: var(--ink-soft);
+  cursor: default;
+  text-decoration: none;
+}
+#give-panel {
+  margin: 2px 0 6px;
+  padding: 6px 8px;
+  border: 1px dashed var(--hairline);
+  border-radius: 6px;
+  background: #fff;
+}
+.note {
+  margin: 0 0 4px;
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+.note:empty {
+  display: none;
+}
+#agents li + li {
+  margin-top: 4px;
+}
+button.agent {
+  display: flex;
+  width: 100%;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  border: 1px solid var(--hairline);
+  border-radius: 5px;
+  background: var(--paper);
+  color: var(--ink);
+  padding: 4px 8px;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+button.agent:hover {
+  border-color: var(--ink);
+}
+.agent-name {
+  font-weight: 600;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.agent-where {
+  color: var(--ink-soft);
+  font-size: 12px;
+  white-space: nowrap;
+}

@@ -1,6 +1,6 @@
 {
   "name": { "message": "Loop Now" },
-  "description": { "message": "Lets your Loop Now Agents use this Chrome: their tabs sit in the \"Loop Now\" tab group and never touch yours." },
+  "description": { "message": "Lets your Loop Now Agents use this Chrome: their tabs sit in the \"Loop Now\" tab group, and they touch none of yours unless you hand one over." },
   "statusConnected": { "message": "Connected to Loop Now on this computer" },
   "statusConnecting": { "message": "Connecting to Loop Now…" },
   "statusOffline": { "message": "Not connected: Loop Now is not running here, or cannot be reached" },
@@ -11,5 +11,13 @@
   "ownerTask": { "message": "$1 · task #$2" },
   "closeTab": { "message": "Close tab" },
   "stopAll": { "message": "Stop all" },
-  "openLoopNow": { "message": "Open in Loop Now" }
+  "openLoopNow": { "message": "Open in Loop Now" },
+  "handOver": { "message": "Hand this tab to an Agent…" },
+  "handOverPick": { "message": "Hand it to:" },
+  "handOverNone": { "message": "No Agent can use Chrome yet. Turn on \"Can use Chrome\" in an Agent's settings in Loop Now." },
+  "handOverNotPage": { "message": "Only a web page (http or https) can be handed to an Agent." },
+  "handOverAlready": { "message": "This tab is already in the \"Loop Now\" group." },
+  "handOverFailed": { "message": "Not handed over: $1" },
+  "handedTag": { "message": "handed over" },
+  "takeBack": { "message": "Take back" }
 }
