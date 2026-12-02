@@ -339,10 +339,16 @@ func TestSleepAppWakeCommitExecutionAndSessionFailure(t *testing.T) {
 					t.Fatal(err)
 				}
 			} else if mode == "wake-running-restart" {
+				// Restart once Pi has the wake's message in its session: a run is running from just before its message
+				// is sent to Pi, so a restart right then can come before Pi saved it.
+				sess, err := s.a.Store.GetAgentSession(ctx, agent.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
 				limit := time.Now().Add(4 * time.Second)
 				for time.Now().Before(limit) {
 					wake, e := s.a.Store.GetRun(ctx, wakeID)
-					if e == nil && wake.Status == "running" {
+					if e == nil && wake.Status == "running" && sleepNativePrompts(t, sess.SessionFile) == 2 {
 						break
 					}
 					time.Sleep(10 * time.Millisecond)
@@ -350,6 +356,9 @@ func TestSleepAppWakeCommitExecutionAndSessionFailure(t *testing.T) {
 				wake, err := s.a.Store.GetRun(ctx, wakeID)
 				if err != nil || wake.Status != "running" {
 					t.Fatal("wake never ran", err)
+				}
+				if n := sleepNativePrompts(t, sess.SessionFile); n != 2 {
+					t.Fatal("the wake's message never reached Pi", n)
 				}
 				// The event stream lives in the process: events already pushed to SSE before the restart exist only in
 				// the old instance.
