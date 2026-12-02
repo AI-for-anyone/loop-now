@@ -4,7 +4,10 @@ import { act, fireEvent, render as rtlRender, screen, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Schemas } from '@/api/client'
 import type { MessagePages } from '@/api/queries'
-import { makeAgent, makeMessage, makeMessagePage, makeRun } from '@/test/api'
+import { http, HttpResponse } from 'msw'
+import { apiUrl, makeAgent, makeMessage, makeMessagePage, makeRun } from '@/test/api'
+import { agentParty, consoleParty, makeInboxMessage } from '@/test/inbox'
+import { server } from '@/test/server'
 import { createTestQueryClient } from '@/test/render'
 import { initialLiveState, liveReducer, type LiveState } from './live-state'
 import { resetChatDraftsForTest } from './draft-store'
@@ -265,6 +268,27 @@ describe('a long message of the person', () => {
     expect(screen.getByRole('button', { name: 'Back to latest' })).toBeInTheDocument()
   })
 
+  it('opened at the bottom and closed again, the chat follows the newest content again', () => {
+    clampScrollTop()
+    const run = makeRun({ status: 'running', endedAt: null })
+    const pages = pageOf([makeMessage({ text: longText, run })])
+    const { rerender } = render(<List {...props} live={{ ...initialLiveState, current: { run, text: 'Part 1' } }} pages={pages} onLoadOlder={() => {}} />)
+    const log = screen.getByRole('log')
+    expect(log.scrollTop).toBe(500)
+    metrics.scrollHeight = 9000
+    fireEvent.click(screen.getByRole('button', { name: 'Show more (300 lines)' }))
+    act(() => FakeResizeObserver.resize(log.firstElementChild!))
+    expect(log.scrollTop).toBe(500)
+    // Closed without scrolling: the view is at the newest content again.
+    metrics.scrollHeight = 1000
+    fireEvent.click(screen.getByRole('button', { name: 'Show less' }))
+    expect(screen.queryByRole('button', { name: 'Back to latest' })).toBeNull()
+    metrics.scrollHeight = 1400
+    rerender(<List {...props} live={{ ...initialLiveState, current: { run, text: 'Part 1 and Part 2' } }} pages={pages} onLoadOlder={() => {}} />)
+    expect(log.scrollTop).toBe(900)
+    expect(screen.queryByRole('button', { name: 'New output' })).toBeNull()
+  })
+
   it("opened by the browser's find while the scroll anchoring kept the view at the bottom, it stops following, so find can scroll to the match", () => {
     clampScrollTop()
     render(<List {...props} pages={pageOf(turnOf(longText, '2026-10-12T08:00:00Z'))} onLoadOlder={() => {}} />)
@@ -515,6 +539,58 @@ describe('how replies show', () => {
     expect(screen.getByRole('article').contains(note)).toBe(false)
     expect(screen.queryByText(/^You\s*·/)).toBeNull()
     expect(note.compareDocumentPosition(screen.getByText('I will take a look')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+})
+
+describe('the message under a platform stamp', () => {
+  const agentWithInbox = agent
+  const original = makeInboxMessage({ from: consoleParty, to: agentParty(agentWithInbox), text: 'Message under the stamp' })
+  beforeEach(() => {
+    server.use(http.get(apiUrl(`/agents/${agentWithInbox.id}/inbox/:messageId`), ({ params }) => (params.messageId === original.id ? HttpResponse.json(original) : HttpResponse.json({ error: { code: 'not_found', message: 'gone' } }, { status: 404 }))))
+  })
+
+  it('unfolded at the bottom it keeps the place; folded again there, the chat follows a streaming reply as before', async () => {
+    clampScrollTop()
+    const run = makeRun({ status: 'running', endedAt: null, triggerInboxMessageId: original.id })
+    const pages: MessagePages = { pages: [makeMessagePage([makeMessage({ origin: 'inbox_reminder', text: 'Platform reminder', run })])], pageParams: [null] }
+    const { rerender } = render(<List {...props} live={{ ...initialLiveState, current: { run, text: 'Part 1' } }} pages={pages} onLoadOlder={() => {}} />)
+    const log = screen.getByRole('log')
+    expect(log.scrollTop).toBe(500)
+    metrics.scrollHeight = 1300
+    fireEvent.click(screen.getByRole('button', { name: 'View message' }))
+    act(() => FakeResizeObserver.resize(log.firstElementChild!))
+    expect(log.scrollTop).toBe(500)
+    expect(screen.getByRole('button', { name: 'Back to latest' })).toBeInTheDocument()
+    // Folded without scrolling: the view is at the newest content again.
+    metrics.scrollHeight = 1000
+    fireEvent.click(screen.getByRole('button', { name: 'Hide' }))
+    expect(screen.queryByRole('button', { name: 'Back to latest' })).toBeNull()
+    metrics.scrollHeight = 1400
+    rerender(<List {...props} live={{ ...initialLiveState, current: { run, text: 'Part 1 and Part 2' } }} pages={pages} onLoadOlder={() => {}} />)
+    expect(log.scrollTop).toBe(900)
+    expect(screen.queryByRole('button', { name: 'New output' })).toBeNull()
+    metrics.scrollHeight = 1700
+    act(() => FakeResizeObserver.resize(log.firstElementChild!))
+    expect(log.scrollTop).toBe(1200)
+  })
+
+  it('folded again after scrolling up to read, the chat stays where the person is', () => {
+    clampScrollTop()
+    const run = makeRun({ status: 'running', endedAt: null, triggerInboxMessageId: original.id })
+    const pages: MessagePages = { pages: [makeMessagePage([makeMessage({ origin: 'inbox_reminder', text: 'Platform reminder', run })])], pageParams: [null] }
+    const { rerender } = render(<List {...props} live={{ ...initialLiveState, current: { run, text: 'Part 1' } }} pages={pages} onLoadOlder={() => {}} />)
+    const log = screen.getByRole('log')
+    metrics.scrollHeight = 1300
+    fireEvent.click(screen.getByRole('button', { name: 'View message' }))
+    log.scrollTop = 200
+    fireEvent.scroll(log)
+    metrics.scrollHeight = 1000
+    fireEvent.click(screen.getByRole('button', { name: 'Hide' }))
+    expect(screen.getByRole('button', { name: 'Back to latest' })).toBeInTheDocument()
+    metrics.scrollHeight = 1400
+    rerender(<List {...props} live={{ ...initialLiveState, current: { run, text: 'Part 1 and Part 2' } }} pages={pages} onLoadOlder={() => {}} />)
+    expect(log.scrollTop).toBe(200)
+    expect(screen.getByRole('button', { name: 'New output' })).toBeInTheDocument()
   })
 })
 

@@ -331,16 +331,24 @@ export function MessageList({
 
   // A long message, or the message under a platform stamp, opened or closed. Opened, the person is reading it, or the browser's find is
   // about to scroll to a match in it: stop following the newest content, even when the browser's scroll anchoring kept the view at the
-  // bottom while the text grew above it. Closed, keep following when the view is still at the newest content.
+  // bottom while the text grew above it. Closed with the view at the newest content (opened and closed again without scrolling away),
+  // follow it again, as scrolling back to the bottom does; when newer pages aren't loaded yet, that bottom isn't the newest content.
   const onFoldToggle = useCallback((opened: boolean) => {
     const el = container.current
     if (!el) return
     pendingRestore.current = null
-    if (!opened && el.scrollHeight - el.scrollTop - el.clientHeight < 80) return
+    if (!opened && el.scrollHeight - el.scrollTop - el.clientHeight < 80) {
+      if (hasNewer) return
+      stickToBottom.current = true
+      setScrolledUp(false)
+      setHasNewBelow(false)
+      if (targetRunId === null) setChatScrollTop(agent.id, null)
+      return
+    }
     stickToBottom.current = false
     setScrolledUp(true)
     if (targetRunId === null) setChatScrollTop(agent.id, el.scrollTop)
-  }, [agent.id, targetRunId])
+  }, [agent.id, targetRunId, hasNewer])
 
   const placed = placeInserts(turns, inserts, hasOlder, hasNewer)
   const firstNumber = turnsBefore === undefined ? null : turnsBefore + 1
