@@ -3,7 +3,6 @@ import { existsSync } from 'node:fs'
 import { lstat, mkdir, readlink, rm, symlink } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { cliBinary, cliInstallMode, pathOf, type PlatformId } from './platform'
-import type { SettingsFile } from './settings'
 import { errorText, LocalizedError, type Strings } from './strings'
 
 // macOS: the install location on PATH (the default macOS PATH includes /usr/local/bin), linked to the fixed Resources/bin/loopctl inside the app bundle.
@@ -279,107 +278,6 @@ export async function readCliStatus(deps: ReadCliStatusDeps): Promise<CliStatus>
   }
 }
 
-export type PromptCliOutcome =
-  | 'skipped_unavailable'
-  | 'skipped_already_prompted'
-  | 'skipped_not_in_applications'
-  | 'skipped_already_installed'
-  | 'skipped_points_elsewhere'
-  | 'skipped_error'
-  | 'interrupted'
-  | 'later'
-  | 'installed'
-  | 'cancelled'
-  | 'failed'
-
-export type PromptCliDeps = {
-  location: CliLocation
-  inApplications: boolean
-  settings: Pick<SettingsFile, 'read' | 'update'>
-  strings: () => Strings
-  showDialog: (options: CliDialogMessage) => Promise<{ response: number }>
-  // Returns false when the prompt was dismissed because the window closed or the app started quitting (no user choice was made).
-  answered?: () => boolean
-  checkLink?: (link: string, target: string) => Promise<LinkState>
-  installLink?: (target: string, link: string) => Promise<'done' | 'cancelled' | Error>
-  readUserPath?: () => Promise<string | Error>
-  addToUserPath?: (dir: string) => Promise<'done' | Error>
-  note?: (text: string) => void
-}
-
-// Offers loopctl installation once on first launch when it is missing for this user.
-// Never nags after Later or Install, never asks when already installed or pointing elsewhere, and waits until the macOS app is in Applications.
-export async function maybePromptCliInstall(deps: PromptCliDeps): Promise<PromptCliOutcome> {
-  const { location, inApplications, settings, strings, showDialog, answered, note } = deps
-  if (!location.available) return 'skipped_unavailable'
-  if (settings.read().cliPrompted) return 'skipped_already_prompted'
-  if (location.mode === 'symlink' && !location.devOverride && !inApplications) return 'skipped_not_in_applications'
-
-  if (location.mode === 'path') {
-    const current = await (deps.readUserPath ?? readUserPath)()
-    if (current instanceof Error) {
-      note?.(`Cannot read the user PATH: ${current.message}`)
-      return 'skipped_error'
-    }
-    if (userPathHas(current, location.binDir)) return 'skipped_already_installed'
-  } else {
-    const current = await (deps.checkLink ?? linkState)(location.link, location.target)
-    if (current.state === 'ours') return 'skipped_already_installed'
-    if (current.state === 'other') return 'skipped_points_elsewhere'
-  }
-
-  if (answered && !answered()) return 'interrupted'
-  const s = strings().cli
-  const detail = location.mode === 'path' ? s.firstPromptDetailWindows(location.binDir) : s.firstPromptDetail(location.link)
-  const { response } = await showDialog({
-    type: 'question',
-    message: s.firstPromptTitle,
-    detail,
-    buttons: [s.install, s.later],
-    defaultId: 0,
-    cancelId: 1,
-  })
-  // When the app quits or the window closes while the dialog is open, Electron resolves showMessageBox with cancelId; do not count that as Later.
-  if (answered && !answered()) return 'interrupted'
-  settings.update({ cliPrompted: true })
-  if (response !== 0) return 'later'
-
-  if (location.mode === 'path') {
-    const result = await (deps.addToUserPath ?? addToUserPath)(location.binDir)
-    if (result instanceof Error) {
-      note?.(`Adding loopctl to PATH failed: ${result.message}`)
-      await showDialog({ type: 'warning', message: s.failed, detail: errorText(result, strings()) })
-      return 'failed'
-    }
-    note?.(`Added ${location.binDir} to the user PATH`)
-    await showDialog({ type: 'info', message: s.pathDone, detail: `${s.pathDoneDetail(location.binDir)}\n\n${s.external}` })
-    return 'installed'
-  }
-
-  const runInstall = deps.installLink ?? (location.devOverride ? installLinkDirect : installLink)
-  const result = await runInstall(location.target, location.link)
-  if (result === 'cancelled') return 'cancelled'
-  if (result instanceof Error) {
-    note?.(`Installing loopctl failed: ${result.message}`)
-    await showDialog({ type: 'warning', message: s.failed, detail: result.message })
-    return 'failed'
-  }
-  note?.(`Installed loopctl: ${location.link} → ${location.target}`)
-  await showDialog({ type: 'info', message: s.done, detail: `${location.link} → ${location.target}\n\n${s.external}` })
-  return 'installed'
-}
-
-// Runs first-show checks sequentially (git first, then loopctl) so two native dialogs never stack.
-export async function runFirstShowChecks(deps: {
-  checkGit: () => Promise<void>
-  checkCli: () => Promise<void>
-  isAlive?: () => boolean
-}): Promise<void> {
-  await deps.checkGit()
-  if (deps.isAlive && !deps.isAlive()) return
-  await deps.checkCli()
-}
-
 export function cliStatusHandler<E>(o: { trusted: (event: E) => boolean; getStatus: () => Promise<CliStatus> }): (event: E) => Promise<CliStatus> {
   return async (event) => {
     if (!o.trusted(event)) throw new Error('Refused: the call does not come from the console page')
@@ -390,7 +288,6 @@ export function cliStatusHandler<E>(o: { trusted: (event: E) => boolean; getStat
 export type CliInstallHandlerOptions<E> = {
   trusted: (event: E) => boolean
   location: CliLocation
-  settings: Pick<SettingsFile, 'read' | 'update'>
   strings: () => Strings
   getStatus: () => Promise<CliStatus>
   confirmReplace: (options: CliDialogMessage) => Promise<{ response: number }>
@@ -434,7 +331,6 @@ export function cliInstallHandler<E>(o: CliInstallHandlerOptions<E>): (event: E)
         o.note?.(`Adding loopctl to PATH failed: ${result.message}`)
         return { outcome: 'failed', error: errorText(result, o.strings()), status: nextStatus }
       }
-      o.settings.update({ cliPrompted: true })
       o.note?.(`Added ${o.location.binDir} to the user PATH`)
       return { outcome: 'installed', status: nextStatus }
     }
@@ -447,7 +343,6 @@ export function cliInstallHandler<E>(o: CliInstallHandlerOptions<E>): (event: E)
       o.note?.(`Installing loopctl failed: ${result.message}`)
       return { outcome: 'failed', error: result.message, status: nextStatus }
     }
-    o.settings.update({ cliPrompted: true })
     o.note?.(`Installed loopctl: ${o.location.link} → ${o.location.target}`)
     return { outcome: 'installed', status: nextStatus }
   }
