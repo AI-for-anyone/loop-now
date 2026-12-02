@@ -3583,8 +3583,8 @@ paths:
         `/session`, `/new`, `/compact [instructions]`, `/reload`, `/copy`, `/export [html|jsonl]` and
         `/resume [full ID]`; if none matches, it goes to the plugin `console.command`. `/compact`, `/export` and
         `/resume` work only where the Agent's runtime supports them (GET /agents/{agentId}/commands says which: Pi all
-        three; Codex, Claude Code, and an ACP CLI that lists its own `/compact`, only `/compact`); otherwise they return
-        409 `console_command_failed` and create no run. `/session` returns 409 `console_command_failed` when the Agent's
+        three; Codex, Claude Code, and an ACP CLI, only `/compact`, on an ACP CLI unless its current list lacks its own
+        `/compact`); otherwise they return 409 `console_command_failed` and create no run. `/session` returns 409 `console_command_failed` when the Agent's
         model, or its thinking level, is not in its runtime's model list (the message names the runtime and the model;
         see RunErrorCode model_not_listed). When the Agent is not idle (a reply in progress, queued messages, or the runtime doing other
         maintenance such as a task fork), these platform commands always return 409 `agent_not_idle` without details,
@@ -3594,11 +3594,16 @@ paths:
         /agents/{agentId}/session/export), also as `agent_not_idle`. A claimed command is not saved as an ordinary
         message and returns 200 ConsoleCommandResult; other messages go through the modify Hook
         `message.before_enqueue`, where plugins can rewrite the text.
-        A message whose first word is the `invocation` of one of the CLI's own commands or Skills in
-        `GET /agents/{agentId}/commands` (group `runtime` or `skill`, for example `/review`, `/my-skill` or Codex's
-        `$my-skill`) is a command for the CLI: it is saved, queued and displayed like any message, and at run time the
-        CLI receives the text exactly as written, first thing, without the run ID line, a carried-over conversation or
-        the platform's instructions (they go with the next ordinary message); the run still has its own id. A Pi Agent
+        A message whose first word is the `invocation` of one of the CLI's own commands or Skills in the list the CLI
+        last reported (group `runtime` or `skill` of `GET /agents/{agentId}/commands`, for example `/review`,
+        `/my-skill` or Codex's `$my-skill`) is a command for the CLI: it is saved, queued and displayed like any
+        message, and at run time the CLI receives the text exactly as written, first thing, without the run ID line, a
+        carried-over conversation or the platform's instructions (they go with the next ordinary message); the run
+        still has its own id. While the CLI has no list for the Agent's current settings (it has not run yet, or a
+        change such as its own configuration or the working folder left the list behind; capturedAt is then null), a
+        first word `/<name>` that is not one of Loop Now's commands and is a name (letters, digits, `-`, `_`, `:`, `.`;
+        not a path) is a command too, on every runtime but Codex: the CLI runs its own commands by itself, and its new
+        list comes with that run. A Pi Agent
         also takes `/pi:<name>` (plugins/SPEC.md §14): Pi receives `/<name>` plus the rest of the original text, and
         plugins cannot claim it. Attached images are passed on as usual. See the run's `piCommand` for the command
         name. Messages of task nodes are never treated as commands.
@@ -13656,7 +13661,8 @@ components:
       description: |
         Pushed when the session state or session epoch changes: the session is reopened, /new, /resume, the session file
         goes missing, the state changes from none to active after the first reply, or a model change switches the
-        runtime (which reopens the session).
+        runtime (which reopens the session). Also pushed when the CLI's list in GET /agents/{agentId}/commands changes
+        (a settings change leaves it behind, the CLI reports a new one), with the session as it is.
         The first state push after a server restart may repeat the current value.
       type: object
       required: [state, epoch]
@@ -21725,7 +21731,10 @@ components:
           description: The Agent's current runtime; the groups `runtime` and `skill` hold what this runtime reported
           $ref: "#/components/schemas/AgentRuntime"
         capturedAt:
-          description: When the runtime's own commands and Skills were last read; null when this runtime has not reported a list for the Agent yet
+          description: |
+            When the runtime's own commands and Skills were last read; null when this runtime has not reported a list
+            for the Agent's current settings yet: a change that restarts its CLI (its own configuration, the working
+            folder, Skills) leaves the earlier list behind until the CLI next starts
           type: [string, "null"]
           format: date-time
         commands: { type: array, items: { $ref: "#/components/schemas/AgentCommand" } }
@@ -21775,13 +21784,15 @@ components:
             unavailableReason for the rules. Whether the Agent is busy is not judged here; sending then returns 409.
             Every change of the session is pushed as session.updated on the Agent's event stream (GET
             /agents/{agentId}/events): reopen, resume, session file lost, the session going from none to active after
-            the first reply, and a model change that switches the runtime (the session is reopened with it). After
+            the first reply, and a model change that switches the runtime (the session is reopened with it); so is a
+            change of the CLI's list shown here (a settings change leaving it behind, the CLI reporting a new one). After
             session.updated, just read this endpoint again. Always true for the CLI's commands and Skills.
           type: boolean
         unavailableReason:
           description: |
             Why it cannot be used: runtime_unsupported, the runtime does not support it (for example /export and
-            /resume outside Pi, or /compact on an ACP CLI that does not list its own /compact); session_none, there is
+            /resume outside Pi, or /compact on an ACP CLI whose current list does not have its own /compact; before it
+            has reported one, /compact is offered and the CLI decides); session_none, there is
             no session yet (/compact, /export); session_missing, the session file is lost (/compact, /export; run /new
             or /resume first). null when usable
           type: [string, "null"]

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"loop-now/internal/server/executor"
 	"loop-now/internal/server/executor/local/runturn"
@@ -240,6 +241,8 @@ type turn struct {
 	// end is told how it ended.
 	self string
 	end  func(runturn.Result)
+	// hidden leaves Options.Hidden out of the reply's text.
+	hidden hiddenText
 }
 
 // ownReply marks a turn that is a reply the agent gives by itself with no prompt of its own (Antigravity's after a
@@ -525,8 +528,12 @@ func (c *Client) update(params json.RawMessage) {
 	switch u.Kind {
 	case "agent_message_chunk":
 		if u.Text != "" {
-			text := u.Text
 			t.mu.Lock()
+			text := t.hidden.feed(c.o.Hidden, u.Text)
+			if text == "" {
+				t.mu.Unlock()
+				break
+			}
 			if t.toolSince && t.text.Len() > 0 && !strings.HasPrefix(text, "\n") {
 				text = "\n\n" + text // the agent gives no break between text before and after a tool call
 			}
@@ -658,14 +665,23 @@ func (t *turn) finish(outcome runturn.Outcome, code, msg string) {
 	t.finished = true
 	open := slices.SortedFunc(maps.Values(t.tools), func(a, b openTool) int { return a.seq - b.seq })
 	t.tools = map[string]openTool{}
+	rest := t.hidden.flush()
+	t.text.WriteString(rest)
 	t.mu.Unlock()
+	if rest != "" && t.sink != nil {
+		t.sink.TextDelta(rest)
+	}
 	if s, ok := t.sink.(interface{ ToolNoResult(id, name string) }); ok {
 		for _, tool := range open {
 			s.ToolNoResult(tool.id, tool.name)
 		}
 	}
 	t.mu.Lock()
-	t.result = runturn.Result{Outcome: outcome, Text: t.text.String(), ErrorCode: code, ErrorMessage: msg}
+	text := t.text.String()
+	if t.hidden.removed {
+		text = strings.TrimRightFunc(text, unicode.IsSpace) // the blank lines before a hidden text at the end
+	}
+	t.result = runturn.Result{Outcome: outcome, Text: text, ErrorCode: code, ErrorMessage: msg}
 	result := t.result
 	close(t.done)
 	t.mu.Unlock()

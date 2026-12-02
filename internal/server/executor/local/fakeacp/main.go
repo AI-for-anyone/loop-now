@@ -57,7 +57,8 @@
 //
 // Commands: an opened or loaded session advertises its commands right after the answer (available_commands_update), as
 // both CLIs do: agy compact, goal, plan and the Skill $helper; Grok compact, always-approve (input on|off) and context,
-// which it also lists in initialize's _meta.availableCommands. FAKEACP_NO_COMMANDS=1 advertises none.
+// which it also lists in initialize's _meta.availableCommands. FAKEACP_NO_COMMANDS=1 advertises none;
+// FAKEACP_COMMANDS_DELAY (a duration) advertises that much later.
 //
 // A prompt that ends normally (end_turn) reports its token usage as the CLI it plays does: agy in the result's usage,
 // Grok in the result's _meta.usage and in a _x.ai/session_notification turn_completed before it. Grok announces each
@@ -551,7 +552,7 @@ func (s *server) request(id json.RawMessage, method string, p map[string]any) {
 		s.mu.Unlock()
 		nativeRecord(ss)
 		s.result(id, map[string]any{"sessionId": ss.ID, "models": models(), "modes": sessionModes()})
-		s.advertise(ss.ID, fakeCommands())
+		s.advertiseOpened(ss.ID)
 	case "session/load":
 		sid := str("sessionId")
 		b, err := os.ReadFile(sessionPath(sid))
@@ -576,7 +577,7 @@ func (s *server) request(id json.RawMessage, method string, p map[string]any) {
 			return
 		}
 		s.result(id, map[string]any{"models": models()})
-		s.advertise(sid, fakeCommands())
+		s.advertiseOpened(sid)
 	case "session/set_mode":
 		s.mu.Lock()
 		if ss := s.sessions[str("sessionId")]; ss != nil {
@@ -929,4 +930,13 @@ func (s *server) advertise(sessionID string, commands []any) {
 		commands = []any{}
 	}
 	s.update(sessionID, map[string]any{"sessionUpdate": "available_commands_update", "availableCommands": commands})
+}
+
+// advertiseOpened advertises the commands of a session that just opened, FAKEACP_COMMANDS_DELAY later.
+func (s *server) advertiseOpened(sessionID string) {
+	if d, err := time.ParseDuration(os.Getenv("FAKEACP_COMMANDS_DELAY")); err == nil && d > 0 {
+		time.AfterFunc(d, func() { s.advertise(sessionID, fakeCommands()) })
+		return
+	}
+	s.advertise(sessionID, fakeCommands())
 }
