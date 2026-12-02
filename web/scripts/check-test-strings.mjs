@@ -2,7 +2,7 @@
 // Chinese can follow them. The web tests run in the English UI; the Chinese UI is covered by a small supplement in web/src/zh-CN,
 // which may use Chinese freely (see web/src/zh-CN/README.md).
 //
-// Checked files (TS/JS only) under web/, ../desktop and ../plugins: test files (*.test.*), files in a test/ directory (helpers and
+// Checked files (TS/JS only) under web/, ../desktop, ../plugins and ../extension: test files (*.test.*), files in a test/ directory (helpers and
 // fixtures such as web/src/test), and the browser verification scripts and fixtures in web/scripts/ (*-app, *-browser, *-fixture and
 // everything in web/scripts/integration; not the check scripts themselves). In those, a string literal,
 // template literal part, regular expression or JSX text that contains Chinese (Han characters or CJK/full-width punctuation) is
@@ -95,7 +95,7 @@ export function checkDirs(dirs, { root, exceptions = NOT_YET_ENGLISH } = {}) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const web = fileURLToPath(new URL('..', import.meta.url))
   const root = join(web, '..')
-  const problems = checkDirs([web, join(root, 'desktop'), join(root, 'plugins')], { root })
+  const problems = checkDirs([web, join(root, 'desktop'), join(root, 'plugins'), join(root, 'extension')], { root })
   for (const p of problems) console.error(`${relative(process.cwd(), p.file)}:${p.line}: test text is not in English: ${p.text}`)
   if (problems.length > 0) {
     console.error(

@@ -1,5 +1,5 @@
 // Checks that code comments are written in English, so that contributors who do not read Chinese can follow the code.
-// Scans web/, ../desktop and ../plugins: comments in TS/JS (found with the TypeScript parser), CSS and HTML block
+// Scans web/, ../desktop, ../plugins and ../extension: comments in TS/JS (found with the TypeScript parser), CSS and HTML block
 // comments, Go comments, and "#" comments in shell, Python and .env example files.
 // Only comments are checked. UI copy lives in string literals (src/i18n/ and test assertions), so it is never flagged.
 // A comment may quote Chinese UI text inside quotation marks (“…”, 「…」, 『…』 or "…"; '…' only around text without
@@ -98,7 +98,7 @@ export function listFiles(dir) {
   return files
 }
 
-// Checks every directory that exists (desktop/ and plugins/ may be missing in a partial checkout).
+// Checks every directory that exists (desktop/, plugins/ and extension/ may be missing in a partial checkout).
 export function checkDirs(dirs) {
   const problems = []
   for (const dir of dirs.filter((d) => existsSync(d))) {
@@ -112,7 +112,7 @@ export function checkDirs(dirs) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const web = fileURLToPath(new URL('..', import.meta.url))
-  const dirs = process.argv.length > 2 ? process.argv.slice(2) : [web, join(web, '..', 'desktop'), join(web, '..', 'plugins')]
+  const dirs = process.argv.length > 2 ? process.argv.slice(2) : [web, join(web, '..', 'desktop'), join(web, '..', 'plugins'), join(web, '..', 'extension')]
   const problems = checkDirs(dirs)
   for (const p of problems) console.error(`${relative(process.cwd(), p.file)}:${p.line}: comment is not in English: ${p.text}`)
   if (problems.length > 0) {

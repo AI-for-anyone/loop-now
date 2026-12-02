@@ -34,6 +34,8 @@ jobs:
   #                                                                       and test strings; no other job checks it
   #   plugins/**                                  plugins, web            web's check:text checks plugins too
   #   mobile/**                                   mobile                  self-contained: no shared types or files
+  #   extension/**                                extension, web          web's check:text checks its comments and
+  #                                                                       test strings
   #   scripts/release/**                          none                    their test (pr-notes-test.sh) always runs
   #   *.md, LICENSE, images, docs/**, changes/**  none                    documents: no job reads them (docs/ has
   #   (outside the folders above)                                         its own pages workflow)
@@ -52,6 +54,7 @@ jobs:
       web: ${{ steps.parts.outputs.web }}
       plugins: ${{ steps.parts.outputs.plugins }}
       mobile: ${{ steps.parts.outputs.mobile }}
+      extension: ${{ steps.parts.outputs.extension }}
     steps:
       # Two commits deep: on a pull request HEAD is the merge into the base and HEAD^1 the base. A merge group's base
       # may be further back; the script fetches it.
@@ -248,3 +251,26 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
+
+  # Loop Now's Chrome extension (extension/): typecheck, its copy tables, unit tests and the build Loop Now ships. The
+  # real-Chrome end-to-end test (TestRealChrome in internal/server/browser) needs a desktop Chrome and runs locally.
+  extension:
+    name: extension (typecheck, check:text, test, build)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.extension != 'false' }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: extension
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+          cache: npm
+          cache-dependency-path: extension/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm run check:text
+      - run: npm test
+      - run: npm run build
