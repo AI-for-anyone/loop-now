@@ -2,16 +2,28 @@
 //   - electron-builder's afterSign hook (the default export): sends the signed app to Apple and staples the ticket to it, before the app
 //     goes into the DMG and the zip;
 //   - node scripts/notarize.js <dmg>...: signs, notarizes and staples the DMG, then makes the DMG's blockmap and its entry in
-//     latest-mac.yml (size, SHA-512) again, since stapling appends the ticket and electron-builder wrote them for the unstapled file.
+//     latest-mac.yml (size, SHA-512) again, since signing and stapling change the file electron-builder wrote them for.
 // Apple can take an hour or more to answer (longest for a new team's first submissions). notarytool's own --wait gives up on the first
 // network error, and so does electron-builder's notarization, which uses it; so the submission is made without waiting and its status is
 // asked again every 30 seconds, through network errors.
 // Needs LOOP_NOW_CODESIGN_IDENTITY and CSC_KEYCHAIN (the identity and the keychain it is in), APPLE_API_KEY (the path of the .p8 file),
 // APPLE_API_KEY_ID and APPLE_API_ISSUER; release.yml sets them with scripts/release/macos-signing.sh.
+// LOOP_NOW_NOTARIZE=false (release.yml's notarize input, off only for trial builds; a tag push always notarizes) leaves notarization out:
+// the DMG is signed and its update info rewritten all the same, and electron-builder.config.js sets no afterSign hook, so the app is
+// signed exactly as in a release but carries no ticket. Gatekeeper refuses a downloaded copy of such a build.
 const { execFileSync } = require('node:child_process')
 const { mkdtempSync, readFileSync, rmSync, writeFileSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { basename, dirname, join } = require('node:path')
+
+// Whether a Developer ID build is notarized: yes unless LOOP_NOW_NOTARIZE is false. Any value other than true or false is an error
+// rather than a guess.
+function notarizing(env) {
+  const value = env.LOOP_NOW_NOTARIZE ?? ''
+  if (value === '' || value === 'true') return true
+  if (value === 'false') return false
+  throw new Error(`LOOP_NOW_NOTARIZE must be true or false, not ${JSON.stringify(value)}`)
+}
 
 function need(env, name) {
   const value = env[name]
@@ -119,10 +131,18 @@ async function refreshUpdateInfo(dmg) {
   writeFileSync(updateInfoFile, serializeToYaml(info, false, true))
 }
 
-async function notarizeDmg(dmg) {
-  run('codesign', ['--force', '--sign', need(process.env, 'LOOP_NOW_CODESIGN_IDENTITY'), '--keychain', need(process.env, 'CSC_KEYCHAIN'), '--timestamp', dmg])
-  await notarize(dmg)
-  run('xcrun', ['stapler', 'validate', dmg])
+// Signs the DMG with the Developer ID, notarizes and staples it unless LOOP_NOW_NOTARIZE is false, then rewrites its blockmap and its
+// entry in latest-mac.yml: signing and stapling both change its bytes.
+async function signDmg(dmg, overrides = {}) {
+  const options = { ...defaults, ...overrides }
+  const identity = need(options.env, 'LOOP_NOW_CODESIGN_IDENTITY')
+  options.run('codesign', ['--force', '--sign', identity, '--keychain', need(options.env, 'CSC_KEYCHAIN'), '--timestamp', dmg])
+  if (notarizing(options.env)) {
+    await notarize(dmg, options)
+    options.run('xcrun', ['stapler', 'validate', dmg])
+  } else {
+    options.log(`${basename(dmg)}: signed with the Developer ID, not notarized (LOOP_NOW_NOTARIZE=false)`)
+  }
   await refreshUpdateInfo(dmg)
 }
 
@@ -133,9 +153,11 @@ exports.default = async function afterSign(context) {
   await notarizeApp(app)
   run('xcrun', ['stapler', 'validate', app])
 }
+exports.notarizing = notarizing
 exports.notarize = notarize
 exports.notarizeApp = notarizeApp
 exports.refreshUpdateInfo = refreshUpdateInfo
+exports.signDmg = signDmg
 
 if (require.main === module) {
   const dmgs = process.argv.slice(2)
@@ -144,7 +166,7 @@ if (require.main === module) {
     process.exit(2)
   }
   ;(async () => {
-    for (const dmg of dmgs) await notarizeDmg(dmg)
+    for (const dmg of dmgs) await signDmg(dmg)
   })().catch((error) => {
     console.error(error.message)
     process.exit(1)
