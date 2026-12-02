@@ -1,4 +1,5 @@
-// The popup of the toolbar button: whether this Chrome is connected to Loop Now, the Agent tabs in the "Loop Now" group
+// The popup of the toolbar button: whether this Chrome is connected to Loop Now (and connecting it with a pairing code when
+// Loop Now did not set it up), the Agent tabs in the "Loop Now" group
 // with the Agent each belongs to, closing one (or taking back one the person handed over), handing the current tab to
 // an Agent, "Stop all", and opening Loop Now's Browser settings.
 
@@ -21,6 +22,7 @@ interface PopupState {
   state: 'connecting' | 'connected' | 'offline' | 'refused' | 'no-config'
   refusal: string
   server: string
+  source: 'folder' | 'pairing' | 'nativeHost' | ''
   tabs: PopupTab[]
   agents?: HandAgent[]
   error?: string
@@ -35,7 +37,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, te
   return e
 }
 
-async function ask(type: string, extra: { tabId?: number; agentId?: string } = {}): Promise<PopupState> {
+async function ask(type: string, extra: { tabId?: number; agentId?: string; server?: string; code?: string } = {}): Promise<PopupState> {
   return (await chrome.runtime.sendMessage({ type, ...extra })) as PopupState
 }
 
@@ -56,6 +58,13 @@ function render(s: PopupState): void {
     'no-config': msg('statusNoConfig'),
   }
   status.textContent = text[s.state]
+  // Not set up, or refused (a pairing whose key no longer works): connect with a code. A development copy's own folder
+  // decides its server, so it is never offered there.
+  const pairing = (s.state === 'no-config' || s.state === 'refused') && s.source !== 'folder'
+  const pair = document.getElementById('pair')!
+  if (pairing && pair.hidden) (document.getElementById('pair-server') as HTMLInputElement).value ||= 'http://127.0.0.1:8780'
+  pair.hidden = !pairing
+  document.getElementById('paired')!.hidden = s.source !== 'pairing'
   document.getElementById('tabs-heading')!.textContent = msg('tabsHeading', [String(s.tabs.length)])
   const list = document.getElementById('tabs')!
   list.replaceChildren()
@@ -138,7 +147,31 @@ async function openGive(): Promise<void> {
   }
 }
 
+// onPair trades the code for the key in the service worker, which then connects with it.
+async function onPair(ev: SubmitEvent): Promise<void> {
+  ev.preventDefault()
+  const server = (document.getElementById('pair-server') as HTMLInputElement).value
+  const code = (document.getElementById('pair-code') as HTMLInputElement).value
+  const out = document.getElementById('pair-note')!
+  if (code.trim() === '') {
+    out.textContent = msg('pairNoCode')
+    return
+  }
+  const submit = document.getElementById('pair-submit') as HTMLButtonElement
+  submit.disabled = true
+  submit.textContent = msg('pairing')
+  out.textContent = ''
+  const r = await ask('pair', { server, code })
+  submit.disabled = false
+  submit.textContent = msg('pairSubmit')
+  if (r.error) out.textContent = msg('pairFailed', [r.error])
+  else (document.getElementById('pair-code') as HTMLInputElement).value = ''
+  render(r)
+}
+
 for (const node of document.querySelectorAll<HTMLElement>('[data-msg]')) node.textContent = msg(node.dataset.msg!)
+document.getElementById('pair-form')!.addEventListener('submit', (ev) => void onPair(ev as SubmitEvent))
+document.getElementById('forget')!.addEventListener('click', () => void ask('forget-pairing').then(render))
 document.getElementById('agents')!.setAttribute('aria-label', msg('handOverPick'))
 document.getElementById('give')!.addEventListener('click', () => void openGive())
 document.getElementById('stop')!.addEventListener('click', () => void ask('stop-all').then(render))

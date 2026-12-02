@@ -37,3 +37,6 @@ __pycache__/
 /fakeclaude
 /fakecodex
 /fakepi
+
+# The Chrome Web Store zip (extension: npm run pack)
+/extension/release/

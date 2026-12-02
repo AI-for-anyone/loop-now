@@ -206,3 +206,54 @@ button.agent:hover {
   font-size: 12px;
   white-space: nowrap;
 }
+#pair {
+  border-bottom: 1px dashed var(--hairline);
+  padding-bottom: 10px;
+}
+#pair-form {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 6px 8px;
+  margin-top: 6px;
+}
+#pair-form label {
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+#pair-form input {
+  min-width: 0;
+  border: 1.5px solid var(--ink);
+  border-radius: 5px;
+  background: #fff;
+  color: var(--ink);
+  padding: 4px 7px;
+  font: 13px ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+#pair-code {
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+#pair-submit {
+  grid-column: 2;
+  justify-self: start;
+}
+#pair-submit:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.note.error {
+  margin-top: 6px;
+  color: var(--red);
+}
+.paired {
+  margin: 0;
+  padding: 6px 14px 0;
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+button.link.inline {
+  display: inline;
+  margin: 0 0 0 4px;
+  font-size: 12px;
+}
