@@ -138,6 +138,22 @@ export const runtime = {
         full: '完全放开',
       },
     },
+    // A runtime installed and ready that can't run the Agent as it is set up (lib/permissions runBlock): listed greyed with a stamp;
+    // picked, it says why and offers the fix, confirmed by a button (Full access only), or where to change it (a picked folder).
+    hold: {
+      stamp: { full_access_only: '只能完全放开', working_directory: '不能用指定文件夹' },
+      reason: {
+        full_access_only: (runtime: string) => `${runtime} 只能用完全放开`,
+        working_directory: (runtime: string) => `${runtime} 不能在你指定的文件夹里工作`,
+      },
+      fullDetail: (runtime: string, mode: string) => `改用 ${runtime} 要把这个 Agent 的权限从「${mode}」换成「完全放开」：运行命令、改文件都不问你。`,
+      folderDetail: '要用它，先在「工作方式」里清掉工作文件夹。',
+      switchFull: (runtime: string) => `切换到完全放开并改用 ${runtime}`,
+      // The message box's model list after the switch was confirmed: the model chosen saves both at once.
+      chooseModel: (runtime: string) => `选一个模型：完全放开和 ${runtime} 一起生效`,
+      // The config page: the switch was confirmed and a model of that runtime chosen; Save sends both.
+      savesFull: '保存时会同时把权限换成完全放开',
+    },
     // A runtime that is not ready: the command for this computer from the server (RuntimeDefinition.setup), then check again.
     setup: {
       title: (name: string) => `先把 ${name} 准备好`,

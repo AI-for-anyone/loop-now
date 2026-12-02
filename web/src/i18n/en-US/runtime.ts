@@ -117,6 +117,18 @@ export const runtime = {
         full: 'Full access',
       },
     },
+    hold: {
+      stamp: { full_access_only: 'Full access only', working_directory: 'No picked folder' },
+      reason: {
+        full_access_only: (runtime: string) => `${runtime} only runs in Full access`,
+        working_directory: (runtime: string) => `${runtime} can't work in a folder you pick`,
+      },
+      fullDetail: (runtime: string, mode: string) => `Using ${runtime} changes this Agent's permissions from “${mode}” to “Full access”: it runs commands and changes files without asking.`,
+      folderDetail: 'To use it, clear the working folder under How it works first.',
+      switchFull: (runtime: string) => `Switch to Full access and use ${runtime}`,
+      chooseModel: (runtime: string) => `Pick a model: Full access and ${runtime} apply together`,
+      savesFull: 'Saving also switches this Agent to Full access',
+    },
     setup: {
       title: (name: string) => `Set up ${name} first`,
       install: 'Install it: run this in a terminal on this computer',

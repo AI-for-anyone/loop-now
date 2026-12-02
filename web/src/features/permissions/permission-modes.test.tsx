@@ -6,7 +6,8 @@ import { routes } from '@/app/routes'
 import type { Schemas } from '@/api/client'
 import { apiUrl, makeAgent } from '@/test/api'
 import { renderChat } from '@/test/chat'
-import { catalogHandlers } from '@/test/config'
+import { catalogHandlers, renderConfig, withClaudeCode } from '@/test/config'
+import { chooseModel, runnerTab } from '@/test/model-picker'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
 import { baseHandlers } from '@/test/shell'
@@ -64,16 +65,111 @@ describe('The permission mode in the message box', () => {
     expect(options.map((opt) => opt.textContent)).toContainEqual(expect.stringMatching(/^Claude Code/))
   })
 
-  it('an Agent that asks before acting is not offered Pi either', async () => {
-    const { user } = await renderChat({ agent: claude({ permissionMode: 'supervised' }), handlers: catalogHandlers })
+  // The person looked for Pi and it wasn't there (“这里没有pi”): a runtime the Agent can't use as it is set up is listed greyed with
+  // the reason, and picking it offers the fix in place.
+  it('an Agent that asks before acting sees Pi greyed with the reason instead of not at all', async () => {
+    const { user } = await renderChat({ agent: claude({ permissionMode: 'auto' }), handlers: catalogHandlers })
     const menu = await openHarness(user)
-    expect((await within(menu).findAllByRole('option')).map((opt) => opt.textContent)).not.toContainEqual(expect.stringMatching(/^Pi/))
+    const pi = await within(menu).findByRole('option', { name: /^Pi/ })
+    expect(pi).toHaveTextContent(/^PiFull access only$/)
+    expect(pi).toHaveAttribute('title', 'Pi only runs in Full access')
+    expect(within(menu).getByRole('option', { name: /^Claude Code/ })).not.toHaveTextContent('Full access only')
+  })
+
+  it('picking the greyed Pi asks first; confirming switches to Full access and Pi together, in one save with the model', async () => {
+    const agent = claude({ permissionMode: 'auto' })
+    const api = patches(agent)
+    const { user } = await renderChat({ agent, handlers: [api.handler, ...catalogHandlers] })
+    const menu = await openHarness(user)
+    await user.click(await within(menu).findByRole('option', { name: /^Pi/ }))
+    expect(within(menu).getByText('Pi only runs in Full access', { selector: 'p' })).toBeInTheDocument()
+    expect(within(menu).getByText('Using Pi changes this Agent\'s permissions from “Auto” to “Full access”: it runs commands and changes files without asking.')).toBeInTheDocument()
+    expect(api.bodies).toEqual([])
+    await user.click(within(menu).getByRole('button', { name: 'Switch to Full access and use Pi' }))
+    const models = await screen.findByRole('dialog', { name: 'Model' })
+    expect(within(models).getByText('Pick a model: Full access and Pi apply together')).toBeInTheDocument()
+    expect(api.bodies).toEqual([])
+    await user.click(await within(models).findByRole('treeitem', { name: 'Claude Sonnet 5.5 (claude-sonnet-5-5)' }))
+    await waitFor(() => expect(api.bodies).toEqual([{ model: { provider: 'anthropic', modelId: 'claude-sonnet-5-5' }, thinkingLevel: null, permissionMode: 'full' }]))
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Permissions: / })).toHaveAccessibleName(/Full access/))
+  })
+
+  it('cancelling the question changes nothing, and leaving the model list without a model drops the switch', async () => {
+    const agent = claude({ permissionMode: 'supervised' })
+    const api = patches(agent)
+    const { user } = await renderChat({ agent, handlers: [api.handler, http.get(apiUrl('/model-providers'), () => HttpResponse.json(withClaudeCode)), ...catalogHandlers] })
+    let menu = await openHarness(user)
+    await user.click(await within(menu).findByRole('option', { name: /^Pi/ }))
+    await user.click(within(menu).getByRole('button', { name: 'Cancel' }))
+    expect(within(menu).queryByRole('button', { name: 'Switch to Full access and use Pi' })).toBeNull()
+    expect(within(menu).getByRole('option', { name: /^Claude Code/ })).toHaveAttribute('aria-selected', 'true')
+    // Confirmed, then the model list closed without a model: nothing is saved, and the next model chosen does not carry Full access.
+    await user.click(within(menu).getByRole('option', { name: /^Pi/ }))
+    await user.click(within(menu).getByRole('button', { name: 'Switch to Full access and use Pi' }))
+    await screen.findByRole('dialog', { name: 'Model' })
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Model' })).toBeNull())
+    await user.click(screen.getByRole('button', { name: /^Model: / }))
+    const models = await screen.findByRole('dialog', { name: 'Model' })
+    await user.click(await within(models).findByRole('treeitem', { name: 'Claude Opus (latest) (opus)' }))
+    await waitFor(() => expect(api.bodies).toEqual([{ model: { provider: 'claude-code', modelId: 'opus' }, thinkingLevel: null }]))
+    expect(screen.getByRole('button', { name: /^Permissions: / })).toHaveAccessibleName(/Supervised/)
+    menu = await openHarness(user)
+    expect(await within(menu).findByRole('option', { name: /^Pi/ })).toHaveTextContent('Full access only')
   })
 
   it('an Agent on Full access with no folder still is', async () => {
     const { user } = await renderChat({ agent: claude(), handlers: catalogHandlers })
     const menu = await openHarness(user)
     expect((await within(menu).findAllByRole('option')).map((opt) => opt.textContent)).toContainEqual(expect.stringMatching(/^Pi/))
+  })
+})
+
+describe('Who runs the Agent on its config page', () => {
+  const region = (name: string) => screen.getByRole('region', { name })
+  const openRunner = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(within(region('Basics')).getByRole('button', { name: /^Runs on/ }))
+    return screen.findByRole('dialog', { name: 'Runs on' })
+  }
+
+  it('lists Pi greyed with the reason for an Agent that asks before acting; confirming lets its models be chosen, and saving sends Full access with the model', async () => {
+    const agent = claude({ permissionMode: 'auto' })
+    const api = patches(agent)
+    const { user } = await renderConfig({ agent, handlers: [api.handler, http.get(apiUrl('/model-providers'), () => HttpResponse.json(withClaudeCode))] })
+    const picker = await openRunner(user)
+    const tab = await runnerTab(picker, 'Pi')
+    expect(tab).toHaveAccessibleName('Pi, Full access only')
+    expect(tab).toHaveTextContent('Full access only')
+    await user.click(tab)
+    expect(within(picker).getByText('Pi only runs in Full access', { selector: 'p' })).toBeInTheDocument()
+    expect(within(picker).queryAllByRole('treeitem')).toEqual([])
+    await user.click(within(picker).getByRole('button', { name: 'Switch to Full access and use Pi' }))
+    await chooseModel(user, picker, 'claude-haiku-5-5', { provider: 'anthropic' })
+    await user.click(within(picker).getByRole('button', { name: 'Done' }))
+    expect(within(region('Basics')).getByText('Saving also switches this Agent to Full access')).toHaveAttribute('role', 'note')
+    expect(api.bodies).toEqual([])
+    await user.click(within(region('Basics')).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.bodies).toEqual([{ model: { provider: 'anthropic', modelId: 'claude-haiku-5-5' }, permissionMode: 'full' }]))
+  })
+
+  it('cancelling goes back to the runtime in use and changes nothing; a model of another runtime does not carry Full access', async () => {
+    const agent = claude({ permissionMode: 'supervised' })
+    const api = patches(agent)
+    const { user } = await renderConfig({ agent, handlers: [api.handler, http.get(apiUrl('/model-providers'), () => HttpResponse.json(withClaudeCode))] })
+    const picker = await openRunner(user)
+    await user.click(await runnerTab(picker, 'Pi'))
+    await user.click(within(picker).getByRole('button', { name: 'Cancel' }))
+    expect(await runnerTab(picker, 'Claude Code')).toHaveAttribute('aria-selected', 'true')
+    expect(within(picker).queryByRole('button', { name: 'Switch to Full access and use Pi' })).toBeNull()
+    expect(within(region('Basics')).queryByText('Unsaved')).toBeNull()
+    // Confirmed for Pi, but a Claude Code model chosen in the end: the save carries only the model.
+    await user.click(await runnerTab(picker, 'Pi'))
+    await user.click(within(picker).getByRole('button', { name: 'Switch to Full access and use Pi' }))
+    await chooseModel(user, picker, 'opus', { runtime: 'Claude Code' })
+    await user.click(within(picker).getByRole('button', { name: 'Done' }))
+    expect(within(region('Basics')).queryByText('Saving also switches this Agent to Full access')).toBeNull()
+    await user.click(within(region('Basics')).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.bodies).toEqual([{ model: { provider: 'claude-code', modelId: 'opus' } }]))
   })
 })
 

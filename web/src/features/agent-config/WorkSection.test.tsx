@@ -5,7 +5,7 @@ import type { Schemas } from '@/api/client'
 import { apiUrl, makeAgent } from '@/test/api'
 import { renderConfig } from '@/test/config'
 import { acpCommandDefinition, acpRuntimeId, grokDefinition, withAllRuntimes } from '@/test/runtimes'
-import { asksByOwnRules, canRunAgent, effectiveMode } from '@/lib/permissions'
+import { asksByOwnRules, canRunAgent, effectiveMode, runBlock } from '@/lib/permissions'
 
 const claude = (overrides: Partial<Schemas['Agent']> = {}) => makeAgent({ model: { provider: 'claude-code', modelId: 'sonnet' }, runtime: 'claude-code', ...overrides })
 
@@ -207,5 +207,14 @@ describe('The permission rules', () => {
     expect(canRunAgent({ workingDirectory: '/code/app', permissionMode: 'full' }, pi)).toBe(true)
     expect(canRunAgent({ workingDirectory: null, permissionMode: 'supervised' }, pi)).toBe(false)
     expect(canRunAgent({ workingDirectory: '/code/app', permissionMode: 'accept_edits' }, grokDefinition)).toBe(true)
+  })
+
+  it('runBlock says why a runtime cannot run the Agent, going by its capabilities: Full access only, or no folder of its own', () => {
+    const pi = withAllRuntimes().runtimes[0]
+    const noFolder = { ...grokDefinition, capabilities: { ...grokDefinition.capabilities, workingDirectory: false } }
+    expect(runBlock({ workingDirectory: null, permissionMode: 'auto' }, pi)).toBe('full_access_only')
+    expect(runBlock({ workingDirectory: null, permissionMode: 'full' }, pi)).toBeNull()
+    expect(runBlock({ workingDirectory: '/code/app', permissionMode: 'full' }, noFolder)).toBe('working_directory')
+    expect(runBlock({ workingDirectory: null, permissionMode: 'supervised' }, noFolder)).toBeNull()
   })
 })
