@@ -807,6 +807,28 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Health" }
 
+  /work-in-progress:
+    get:
+      tags: [context]
+      operationId: getWorkInProgress
+      x-access: local
+      summary: Count the work a restart of this server would interrupt
+      description: |
+        What stopping the server now would cut off: the Agents replying in their own conversation or running a
+        background task their replies started, and the task steps replying or running a background task their turns
+        started. Deleted Agents and ended tasks are not counted; queued messages, sleeps and idle steps survive a restart
+        and are not counted either. The desktop app reads it before "Restart and update" to say how much the restart
+        interrupts.
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The counts
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkInProgress" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
   /model-providers:
     get:
       tags: [models]
@@ -11042,6 +11064,21 @@ components:
       properties:
         ok: { type: boolean }
         database: { $ref: "#/components/schemas/DatabaseHealth" }
+
+    WorkInProgress:
+      description: Work a restart of the server would interrupt now
+      type: object
+      required: [agents, taskSteps]
+      additionalProperties: false
+      properties:
+        agents:
+          type: integer
+          minimum: 0
+          description: Agents replying in their own conversation, or running a background task one of their replies started
+        taskSteps:
+          type: integer
+          minimum: 0
+          description: Task steps (of tasks not ended) replying, or running a background task one of their turns started
 
     DatabaseHealth:
       description: Whether the local SQLite databases (data.db and events.db) are available. WAL affects only the warning, not `ok` or the status code.
