@@ -91,7 +91,7 @@ func browserHost(args []string, o Options) int {
 		if st.Installed {
 			fmt.Fprintf(o.Stdout, "installed: %s\n", where)
 		} else {
-			fmt.Fprintln(o.Stdout, "installed, but not answering with this server yet: start Loop Now, or run install again")
+			fmt.Fprintln(o.Stdout, "not answering with this server: another Loop Now on this computer registered the helper after it, or this server has not started since; run install again to take it back")
 		}
 		return exitOK
 	}

@@ -197,3 +197,68 @@ func TestInstallWithoutHelper(t *testing.T) {
 		t.Fatal("Install without a helper should fail")
 	}
 }
+
+// Two Loop Now on one computer register in the same place: the last one owns the registration. The other is not
+// installed any more, and removing it, or registering it elsewhere, leaves the owner's registration alone.
+func TestARegistrationTakenOverByAnotherLoopNow(t *testing.T) {
+	hosts := filepath.Join(t.TempDir(), "NativeMessagingHosts")
+	a := Options{DataDir: t.TempDir(), Helper: helperFile(t, "a"), Connection: Connection{Server: "http://127.0.0.1:1", Key: "ka"}, Dirs: []string{hosts}, GOOS: "darwin"}
+	b := Options{DataDir: t.TempDir(), Helper: helperFile(t, "b"), Connection: Connection{Server: "http://127.0.0.1:2", Key: "kb"}, Dirs: []string{hosts}, GOOS: "darwin"}
+	if _, err := Install(a); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Install(b); err != nil {
+		t.Fatal(err)
+	}
+	if Check(a, "http://127.0.0.1:1").Installed {
+		t.Fatal("A's registration was taken over by B; A should not count as installed")
+	}
+	if !Check(b, "http://127.0.0.1:2").Installed {
+		t.Fatal("B owns the registration")
+	}
+	// A registers somewhere else: it does not remove B's manifest from the place it used before.
+	a.Dirs = []string{filepath.Join(t.TempDir(), "elsewhere")}
+	if _, err := Install(a); err != nil {
+		t.Fatal(err)
+	}
+	if !Check(b, "http://127.0.0.1:2").Installed {
+		t.Fatal("A moving away removed B's registration")
+	}
+	a.Dirs = []string{hosts}
+	if _, err := Install(a); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Install(b); err != nil {
+		t.Fatal(err)
+	}
+	if err := Uninstall(a); err != nil {
+		t.Fatal(err)
+	}
+	if !Check(b, "http://127.0.0.1:2").Installed {
+		t.Fatal("uninstalling A removed B's registration")
+	}
+	if m := readManifest(t, filepath.Join(hosts, HostName+".json")); m.Path != filepath.Join(b.DataDir, Folder, Binary("darwin")) {
+		t.Fatalf("manifest points at %s", m.Path)
+	}
+}
+
+func TestARegistryKeyTakenOverByAnotherLoopNow(t *testing.T) {
+	reg := fakeRegistry{}
+	a := Options{DataDir: t.TempDir(), Helper: helperFile(t, "a"), Connection: Connection{Server: "http://127.0.0.1:1", Key: "ka"}, Home: t.TempDir(), GOOS: "windows", registry: reg}
+	b := Options{DataDir: t.TempDir(), Helper: helperFile(t, "b"), Connection: Connection{Server: "http://127.0.0.1:2", Key: "kb"}, Home: t.TempDir(), GOOS: "windows", registry: reg}
+	if _, err := Install(a); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Install(b); err != nil {
+		t.Fatal(err)
+	}
+	if Check(a, "http://127.0.0.1:1").Installed || !Check(b, "http://127.0.0.1:2").Installed {
+		t.Fatal("the registry keys point at B's manifest now")
+	}
+	if err := Uninstall(a); err != nil {
+		t.Fatal(err)
+	}
+	if !Check(b, "http://127.0.0.1:2").Installed || len(reg) != 3 {
+		t.Fatalf("uninstalling A removed B's keys: %v", reg)
+	}
+}

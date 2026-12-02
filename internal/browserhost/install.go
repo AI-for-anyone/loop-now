@@ -225,7 +225,7 @@ func Install(o Options) (Status, error) {
 		}
 	}
 	for _, p := range old.Places {
-		if !slices.Contains(in.Places, p) {
+		if !slices.Contains(in.Places, p) && owns(o, p) {
 			removePlace(o, p)
 		}
 	}
@@ -261,15 +261,35 @@ func writeManifest(dir string, manifest []byte) error {
 	return writeFileAtomic(filepath.Join(dir, manifestFile), manifest, 0o644)
 }
 
+// owns reports whether the registration at place is this installation's: the manifest there names this data folder's
+// helper, or the registry key points at this data folder's manifest. Another Loop Now on this computer (another desktop
+// profile, a server of its own) that registered later owns it instead, and it is left alone.
+func owns(o Options, place string) bool {
+	folder := o.folder()
+	if isKey(place) {
+		v, err := o.reg().get(place)
+		return err == nil && filepath.Clean(v) == filepath.Join(folder, manifestFile)
+	}
+	b, err := os.ReadFile(filepath.Join(place, manifestFile))
+	if err != nil {
+		return false
+	}
+	var m hostManifest
+	return json.Unmarshal(b, &m) == nil && filepath.Clean(m.Path) == filepath.Join(folder, Binary(o.goos()))
+}
+
+func isKey(place string) bool { return strings.HasPrefix(place, `Software\`) }
+
 func removePlace(o Options, place string) {
-	if strings.HasPrefix(place, `Software\`) {
+	if isKey(place) {
 		_ = o.reg().remove(place)
 		return
 	}
 	_ = os.Remove(filepath.Join(place, manifestFile))
 }
 
-// Uninstall removes the registration Install made and the helper's folder. Nothing installed is not an error.
+// Uninstall removes the registration Install made, where it is still this installation's (owns), and the helper's
+// folder. Nothing installed is not an error.
 func Uninstall(o Options) error {
 	folder := o.folder()
 	in, err := readInstalled(folder)
@@ -277,13 +297,15 @@ func Uninstall(o Options) error {
 		return err
 	}
 	for _, p := range in.Places {
-		removePlace(o, p)
+		if owns(o, p) {
+			removePlace(o, p)
+		}
 	}
 	return os.RemoveAll(folder)
 }
 
-// Check reports whether the helper is registered and answers with server: InstallFile is there, the helper and every
-// registration are in place, and ConnectionFile names server.
+// Check reports whether the helper is registered and answers with server: InstallFile is there, the helper is there,
+// every registration is in place and still this installation's (owns), and ConnectionFile names server.
 func Check(o Options, server string) Status {
 	folder := o.folder()
 	in, err := readInstalled(folder)
@@ -298,11 +320,7 @@ func Check(o Options, server string) Status {
 		return Status{}
 	}
 	for _, p := range in.Places {
-		if strings.HasPrefix(p, `Software\`) {
-			if v, err := o.reg().get(p); err != nil || v != filepath.Join(folder, manifestFile) {
-				return Status{}
-			}
-		} else if _, err := os.Stat(filepath.Join(p, manifestFile)); err != nil {
+		if !owns(o, p) {
 			return Status{}
 		}
 	}

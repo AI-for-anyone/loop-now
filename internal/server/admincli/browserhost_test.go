@@ -47,7 +47,18 @@ func TestBrowserHostCommand(t *testing.T) {
 	if ok, dirs := browserhost.Installed(c.dataDir); !ok || len(dirs) != 1 || dirs[0] != hosts {
 		t.Fatalf("installed: %v %v", ok, dirs)
 	}
+	// Another Loop Now (its own data folder) registers in the same place: this one is not answering any more, and
+	// removing it leaves the other's registration.
+	other := cli{t: t, dataDir: t.TempDir(), env: map[string]string{config.EnvBrowserHostBin: helper, config.EnvBrowserNativeHost: hosts, config.EnvListenAddr: "127.0.0.1:8791", "HOME": c.env["HOME"]}}
+	other.ok("browser-host", "install")
+	if out, _ := c.ok("browser-host", "status"); !strings.HasPrefix(out, "not answering with this server") {
+		t.Fatalf("status after another Loop Now registered: %q", out)
+	}
 	c.ok("browser-host", "uninstall")
+	if out, _ := other.ok("browser-host", "status"); !strings.HasPrefix(out, "installed: "+hosts) {
+		t.Fatalf("the other Loop Now lost its registration: %q", out)
+	}
+	other.ok("browser-host", "uninstall")
 	if _, err := os.Stat(filepath.Join(hosts, browserhost.HostName+".json")); !os.IsNotExist(err) {
 		t.Fatalf("uninstall left the manifest: %v", err)
 	}
