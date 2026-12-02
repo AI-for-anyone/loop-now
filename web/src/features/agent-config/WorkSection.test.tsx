@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import type { Schemas } from '@/api/client'
 import { apiUrl, makeAgent } from '@/test/api'
 import { renderConfig } from '@/test/config'
-import { acpCommandDefinition, acpRuntimeId, grokDefinition, withAllRuntimes, withFullOnlyPi } from '@/test/runtimes'
+import { acpCommandDefinition, acpRuntimeId, grokDefinition, runtimeDefinitions, withAllRuntimes, withFullOnlyPi } from '@/test/runtimes'
 import { asksByOwnRules, canRunAgent, effectiveMode, runBlock } from '@/lib/permissions'
 
 const claude = (overrides: Partial<Schemas['Agent']> = {}) => makeAgent({ model: { provider: 'claude-code', modelId: 'sonnet' }, runtime: 'claude-code', ...overrides })
@@ -85,6 +85,16 @@ describe('How an Agent works (config page)', () => {
     expect(within(section).getByRole('switch', { name: 'Can use Chrome' })).toBeChecked()
   })
 
+  it('a runtime that cannot use Chrome says so and keeps the switch off', async () => {
+    const definitions = runtimeDefinitions()
+    definitions.runtimes = definitions.runtimes.map((r) => (r.id === 'claude-code' ? { ...r, capabilities: { ...r.capabilities, chrome: false } } : r))
+    await renderConfig({ agent: claude({ chromeAccess: true }), handlers: [http.get(apiUrl('/runtime-definitions'), () => HttpResponse.json(definitions))] })
+    const section = work()
+    expect(within(section).getByRole('switch', { name: 'Can use Chrome' })).toBeDisabled()
+    expect(within(section).getByRole('switch', { name: 'Can use Chrome' })).not.toBeChecked()
+    expect(within(section).getByText("Claude Code can't use Chrome.")).toBeInTheDocument()
+  })
+
   it('“Can use Chrome” says that in full mode browser actions are not asked about', async () => {
     await renderConfig({ agent: claude({ chromeAccess: true }) })
     expect(within(work()).getByText('In full mode, browser actions are not asked about.')).toBeInTheDocument()
@@ -140,7 +150,7 @@ describe('How an Agent works (config page)', () => {
     expect(within(permissions()).queryByText(/its own permission rules/)).toBeNull()
   })
 
-  it('on Pi the folder, the local configuration and every permission mode are offered, Chrome is not', async () => {
+  it('on Pi the folder, the local configuration, every permission mode and Chrome are offered', async () => {
     const agent = makeAgent()
     const api = patches(agent)
     const { user } = await renderConfig({ agent, handlers: api.handlers })
@@ -157,8 +167,8 @@ describe('How an Agent works (config page)', () => {
     expect(within(section).getByText('Off: Pi still uses your own login, models and settings, but not your extensions, skills, prompt templates, themes or MCP servers.')).toBeInTheDocument()
     // Next to the switch, on or off: the person's own Pi extensions are not bound by the approvals.
     expect(within(section).getByRole('note')).toHaveTextContent("With this on, the Pi extensions you installed also run, and the approvals here don't bind them.")
-    expect(within(section).getByRole('switch', { name: 'Can use Chrome' })).toBeDisabled()
-    expect(within(section).getByText("Pi can't use Chrome yet; for now only Claude Code and Codex can.")).toBeInTheDocument()
+    expect(within(section).getByRole('switch', { name: 'Can use Chrome' })).toBeEnabled()
+    expect(within(section).queryByText("Pi can't use Chrome.")).toBeNull()
     const perms = permissions()
     for (const mode of ['Supervised', 'Auto-accept edits', 'Auto', 'Full access']) {
       expect(within(perms).getByRole('radio', { name: mode })).toBeEnabled()

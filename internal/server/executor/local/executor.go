@@ -56,7 +56,10 @@ type Options struct {
 	// PiPermissionGateExtension is Loop Now's permission gate for Pi (auth-helper/pi-permission-gate.mjs), loaded in the
 	// permission modes other than Full access; Pi does not start in them when it is missing or not this build's.
 	PiPermissionGateExtension string
-	WorkRoot                  string
+	// PiBrowserExtension is Loop Now's browser tools for Pi (auth-helper/pi-browser-tools.mjs), loaded for an Agent that
+	// may use Chrome; Pi does not start for one when it is missing or not this build's.
+	PiBrowserExtension string
+	WorkRoot           string
 	// PiBin is the pi executable (tests); empty means look it up on the PATH of the user's login shell (UserPath).
 	PiBin        string
 	GitBin       string
@@ -183,10 +186,11 @@ type proc struct {
 	lastUsed    time.Time
 	idleTimer   *time.Timer
 	dirs        agentDirs
-	cwd         string // where the CLI works (workDir)
-	mode        string // the permission mode the runtime runs in (permissionMode)
-	ownConfig   bool   // the runtime loads the person's own CLI configuration (localConfig)
-	chrome      bool   // the Agent may use the person's Chrome (chromeAccess)
+	cwd         string     // where the CLI works (workDir)
+	mode        string     // the permission mode the runtime runs in (permissionMode)
+	ownConfig   bool       // the runtime loads the person's own CLI configuration (localConfig)
+	chrome      bool       // the Agent may use the person's Chrome (chromeAccess)
+	openTools   *openTools // the tool calls of its replies still open (finds a browser tool's call by name)
 	stopOnce    sync.Once
 	exitOnce    sync.Once
 	stopping    atomic.Bool               // stopped on purpose by the platform; the exit is not unexpected
@@ -430,7 +434,7 @@ func (e *Executor) Execute(ctx context.Context, req executor.Request, sink execu
 		return e.compact(ctx, p, r, req, snap), nil
 	}
 	adapter := sinkAdapter{s: sink, cwd: p.cwd, command: func(id, name, command string) { e.toolCommand(snap.AgentID, runID, id, name, command) },
-		event: func(typ string, data map[string]any) { e.event(snap.AgentID, &runID, typ, data) }}
+		event: func(typ string, data map[string]any) { e.event(snap.AgentID, &runID, typ, data) }, open: p.openTools}
 	// Replies the CLI began by itself and no run has taken came before this message: they go first in this reply. The
 	// tasks that ended so far are the CLI's to tell about in this reply.
 	before := e.absorbFollowUps(ctx, p, runID, adapter)
@@ -522,6 +526,8 @@ type sinkAdapter struct {
 	cwd string
 	// event records a run event of this turn.
 	event func(typ string, data map[string]any)
+	// open keeps the process's open tool calls (nil: none kept).
+	open *openTools
 }
 
 func (a sinkAdapter) ToolCommand(id, name, command string) {
@@ -548,9 +554,11 @@ func (a sinkAdapter) toolTarget(id, name, kind, target string) {
 
 func (a sinkAdapter) TextDelta(d string) { a.s.TextDelta(d) }
 func (a sinkAdapter) ToolStarted(id, name string) {
+	a.open.started(id, name)
 	a.s.Tool(id, name, executor.ToolStarted)
 }
 func (a sinkAdapter) ToolEnded(id, name string, isError bool) {
+	a.open.ended(id)
 	state := executor.ToolSucceeded
 	if isError {
 		state = executor.ToolFailed
@@ -559,7 +567,10 @@ func (a sinkAdapter) ToolEnded(id, name string, isError bool) {
 }
 
 // ToolNoResult closes a tool that was still open when the turn ended.
-func (a sinkAdapter) ToolNoResult(id, name string) { a.s.Tool(id, name, executor.ToolNoResult) }
+func (a sinkAdapter) ToolNoResult(id, name string) {
+	a.open.ended(id)
+	a.s.Tool(id, name, executor.ToolNoResult)
+}
 
 // BackgroundWaitTimedOut records that the turn stopped waiting for the runtime's background commands.
 func (a sinkAdapter) BackgroundWaitTimedOut(limit time.Duration) {
@@ -856,7 +867,7 @@ func (e *Executor) launch(ctx context.Context, snap agentconfig.Snapshot, sink e
 	client := st.rt
 	p := &proc{larkRuntime: lark, googleBridge: googleBridge, log: e.snapshotLog(snap), agentID: snap.AgentID, rt: client, drv: drv, runtimeIdentity: runtimeIdentity(drv, snap),
 		restartVersion: snap.RestartVersion, promptIdentity: promptIdentity(snap), localIdentity: snap.Local.Identity(), credentialIdentity: snap.CredentialIdentity, provider: snap.Provider,
-		startedAt: begin, dirs: d, cwd: workDir(snap, d), mode: permissionMode(snap), ownConfig: localConfig(snap), chrome: chromeAccess(snap), lastUsed: time.Now(), recorded: snap.Session.SessionFile, tokenID: tokenID, stopDone: make(chan struct{}),
+		startedAt: begin, dirs: d, cwd: workDir(snap, d), mode: permissionMode(snap), ownConfig: localConfig(snap), chrome: chromeAccess(snap), lastUsed: time.Now(), recorded: snap.Session.SessionFile, tokenID: tokenID, stopDone: make(chan struct{}), openTools: newOpenTools(),
 		task: snap.TaskID != uuid.Nil}
 	p.choice.Store(choiceOf(snap))
 	if identity, identityErr := readRecoveryProcess(client.Pid()); identityErr == nil && validRecoveryProcess(&identity) {

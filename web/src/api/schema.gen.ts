@@ -703,8 +703,9 @@ export interface paths {
          *     the person's own Chrome through Loop Now's extension, which connects only to this server on 127.0.0.1. Their
          *     tabs sit in one Chrome tab group named "Loop Now"; each belongs to the running instance that opened it (an
          *     Agent's chat, or one task step instance), and an instance acts only on its own tabs, never on tabs the person
-         *     opened. A task's tabs close when the task ends, an Agent's when it is deleted. Not pushed on a stream: read it
-         *     again to follow changes.
+         *     opened unless they handed one over to the Agent's chat from the extension's popup (BrowserTab.handedOver). A
+         *     task's tabs close when the task ends, an Agent's when it is deleted; a tab the person handed over goes back to
+         *     them then (it leaves the group and stays open). Not pushed on a stream: read it again to follow changes.
          */
         get: operations["getBrowser"];
         put?: never;
@@ -726,9 +727,10 @@ export interface paths {
         put?: never;
         /**
          * Stop all browser use ("Stop all") by closing every tab in the Loop Now group
-         * @description Every Agent tab is closed and the extension lets go of the debugger; browser actions waiting for an answer or
-         *     running end with an error the Agent is told. The next browser tool call opens what it needs again. Without a
-         *     connected extension there is nothing to close; the tabs Loop Now remembered are forgotten.
+         * @description Every tab an Agent opened is closed and every tab the person handed over goes back to them (it leaves the group
+         *     and stays open); the extension lets go of the debugger; browser actions waiting for an answer or running end
+         *     with an error the Agent is told. The next browser tool call opens what it needs again. Without a connected
+         *     extension there is nothing to close; the tabs Loop Now remembered are forgotten.
          */
         post: operations["stopBrowser"];
         delete?: never;
@@ -751,9 +753,34 @@ export interface paths {
         post?: never;
         /**
          * Close one Agent tab in the Loop Now group
-         * @description 404 when no Agent owns a tab with this id; 409 browser_not_connected when the extension is not connected.
+         * @description Closes it, a tab the person handed over too (POST /browser/tabs/{tabId}/take-back keeps that one open). 404 when
+         *     no Agent owns a tab with this id; 409 browser_not_connected when the extension is not connected.
          */
         delete: operations["closeBrowserTab"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/browser/tabs/{tabId}/take-back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tabId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take back a tab the person handed over to an Agent
+         * @description The Agent no longer owns the tab: it leaves the Loop Now group and stays open, and the Agent's browser actions
+         *     on it in progress end. 404 when no Agent has a tab with this id that the person handed over; 409
+         *     browser_not_connected when the extension is not connected.
+         */
+        post: operations["takeBackBrowserTab"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -5966,7 +5993,7 @@ export interface components {
             url: string;
             /**
              * Format: uuid
-             * @description The Agent whose chat or task step opened it
+             * @description The Agent whose chat or task step opened it, or whose chat the person handed it to
              */
             agentId: string;
             agentName: string;
@@ -5976,8 +6003,17 @@ export interface components {
              */
             taskId: string | null;
             taskNumber: number | null;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description When it was opened, or handed over
+             */
             openedAt: string;
+            /**
+             * @description The person handed this tab (one of their own) over to the Agent's chat from the extension's popup ("Hand
+             *     this tab to an Agent"). Taking it back (POST /browser/tabs/{tabId}/take-back, or the popup), "Stop all"
+             *     and the Agent's own tabs_close give it back to them: it leaves the group and stays open.
+             */
+            handedOver: boolean;
         };
         BrowserSiteGrant: {
             /** Format: uuid */
@@ -6001,7 +6037,7 @@ export interface components {
             tool: "tabs_list" | "tabs_create" | "navigate" | "read_page" | "get_page_text" | "find" | "screenshot" | "click" | "type" | "press_key" | "scroll" | "tabs_close" | "wait";
             /** @description The tool's arguments */
             input: Record<string, never>;
-            /** @description The CLI's id of the tool call, from the MCP request's _meta (Claude Code's claudecode/toolUseId, Codex's callId); a screenshot is kept with that tool call in the run record (TimelineTool.images). Without it the screenshot is not kept */
+            /** @description The CLI's id of the tool call, from the MCP request's _meta (Claude Code's claudecode/toolUseId, Codex's callId, Pi's loop-now/toolCallId from Loop Now's extension); a screenshot is kept with that tool call in the run record (TimelineTool.images). Without it (Antigravity and Grok give none) the screenshot is kept with the reply's one open call of the screenshot tool, and not kept when there is no such call or more than one */
             toolCallId?: string;
         };
         BrowserActionResult: {
@@ -12228,6 +12264,32 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description The tab was closed */
+            204: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    takeBackBrowserTab: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tabId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The tab is the person's again */
             204: {
                 headers: {
                     "Loop-Now-Request-Id": components["headers"]["RequestId"];

@@ -2,7 +2,7 @@ import type { Messages } from '..'
 
 // Settings › Browser: Loop Now's Chrome extension, the Agents that may use Chrome, their tabs and the sites allowed.
 export const browser: Messages['browser'] = {
-  intro: 'With Loop Now’s Chrome extension installed, Agents whose “Can use Chrome” is on work in your Chrome. All their tabs sit in one “Loop Now” group and never touch yours.',
+  intro: 'With Loop Now’s Chrome extension installed, Agents whose “Can use Chrome” is on work in your Chrome. All their tabs sit in one “Loop Now” group, and they never touch yours unless you hand one over in the extension.',
   extension: {
     title: 'Chrome extension',
     connected: 'Connected',
@@ -26,7 +26,7 @@ export const browser: Messages['browser'] = {
     step3: 'Click “Load unpacked” and choose this folder:',
     reveal: 'Show in Finder',
     revealOther: 'Show in folder',
-    after: 'Once installed, the LN button in Chrome’s toolbar shows the connection and the Agents’ open tabs.',
+    after: 'Once installed, the LN button in Chrome’s toolbar shows the connection and the Agents’ open tabs, and hands the current tab to an Agent.',
   },
   agents: {
     title: (count: number) => `Agents that can use the browser · ${count}`,
@@ -37,13 +37,16 @@ export const browser: Messages['browser'] = {
     title: (count: number) => `Open tabs · ${count}`,
     stopAll: 'Stop all',
     stopping: 'Stopping…',
-    stopHint: 'Closes every Agent tab in the “Loop Now” group and stops browser actions in progress or waiting for your approval.',
+    stopHint: 'Closes the tabs the Agents opened in the “Loop Now” group, gives back the tabs you handed over (they stay open), and stops browser actions in progress or waiting for your approval.',
     agent: 'Agent',
     page: 'Page',
     openedAt: 'Opened',
     action: 'Action',
     close: 'Close',
     closeTab: (title: string) => `Close tab: ${title}`,
+    handed: 'Handed over by you',
+    takeBack: 'Take back',
+    takeBackTab: (title: string) => `Take back tab: ${title}`,
     task: (agent: string, task: number) => `${agent} · task #${task}`,
     none: 'No Agent tabs are open.',
     lastKnown: 'The extension is not connected; these are the tabs it last reported.',

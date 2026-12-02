@@ -22,6 +22,10 @@ export const MAX_INPUT_CHARS = 16384
 const READ_ONLY_TOOLS = new Set(['read', 'grep', 'find', 'ls', 'tool_search'])
 // codemode only reaches other tools; each call it makes comes through tool_call by itself.
 const ORCHESTRATORS = new Set(['codemode'])
+// Loop Now's browser tools, which Loop Now's own Pi extension (pi-browser-tools.mjs) gives an Agent that may use Chrome:
+// the Loop Now server asks the person about every acting call itself, so the gate lets them through (one card per
+// action, not two).
+export const BROWSER_TOOL_PREFIX = 'mcp__loop_now_browser__'
 const FILE_TOOLS = new Set(['edit', 'write'])
 const SHELL_TOOLS = new Set(['bash', 'powershell'])
 
@@ -627,6 +631,7 @@ function inputPaths(input) {
 // decide is what the gate does with a tool call before any dialog: {action: 'allow' | 'ask' | 'review', why}.
 // readOnlyHint is the tool's own annotation (MCP and extension tools); the read-only built-ins and codemode need none.
 export function decide(mode, toolName, input, cwd, readOnlyHint = false, home = homedir()) {
+  if (typeof toolName === 'string' && toolName.startsWith(BROWSER_TOOL_PREFIX)) return { action: 'allow', why: 'loop_now_browser' }
   const paths = inputPaths(input).map((p) => toolPath(p, cwd, home))
   const reals = paths.map((p) => realPath(p))
   // The path as given and the file it ends up at after links: a link inside the folder to a key is a key; where it ends

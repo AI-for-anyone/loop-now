@@ -7,7 +7,9 @@ import (
 
 // PermissionRequest is a session/request_permission from the agent: the tool call it wants to make.
 type PermissionRequest struct {
-	Title    string
+	Title string
+	// Name is the tool's own name, when the agent gives one beside the title (agy: mcp_<server>_<tool>).
+	Name     string
 	Kind     string // the ACP tool kind: read, edit, delete, move, search, execute, think, fetch, other
 	RawInput json.RawMessage
 	Content  json.RawMessage
@@ -32,6 +34,7 @@ func (c *Client) SetMode(ctx context.Context, sessionID, modeID string) error {
 type permissionParams struct {
 	ToolCall struct {
 		Title    string          `json:"title"`
+		Name     string          `json:"name"`
 		Kind     string          `json:"kind"`
 		RawInput json.RawMessage `json:"rawInput"`
 		Content  json.RawMessage `json:"content"`
@@ -61,7 +64,7 @@ func (c *Client) askPermission(id json.RawMessage, params json.RawMessage) bool 
 	c.asking[key] = cancel
 	c.mu.Unlock()
 	go func() {
-		approved := fn(ctx, PermissionRequest{Title: p.ToolCall.Title, Kind: p.ToolCall.Kind, RawInput: p.ToolCall.RawInput, Content: p.ToolCall.Content})
+		approved := fn(ctx, PermissionRequest{Title: p.ToolCall.Title, Name: p.ToolCall.Name, Kind: p.ToolCall.Kind, RawInput: p.ToolCall.RawInput, Content: p.ToolCall.Content})
 		c.mu.Lock()
 		delete(c.asking, key)
 		c.mu.Unlock()

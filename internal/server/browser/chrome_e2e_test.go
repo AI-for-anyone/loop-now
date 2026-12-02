@@ -47,7 +47,7 @@ type chromePipe struct {
 	waiting map[int]chan json.RawMessage
 }
 
-func startChrome(t *testing.T, bin, profile string) *chromePipe {
+func startChrome(t *testing.T, bin, profile string, extra ...string) *chromePipe {
 	t.Helper()
 	inR, inW, err := os.Pipe()
 	if err != nil {
@@ -57,8 +57,14 @@ func startChrome(t *testing.T, bin, profile string) *chromePipe {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(bin, "--headless=new", "--remote-debugging-pipe", "--enable-unsafe-extension-debugging", "--user-data-dir="+profile,
-		"--no-first-run", "--no-default-browser-check", "--window-size=1200,900", "about:blank")
+	// --use-mock-keychain and --password-store=basic: a test's Chrome never reaches the macOS keychain (it would ask
+	// the person about a keychain it cannot find); --mute-audio: it makes no sound.
+	args := []string{"--remote-debugging-pipe", "--enable-unsafe-extension-debugging", "--user-data-dir=" + profile,
+		"--no-first-run", "--no-default-browser-check", "--mute-audio", "--use-mock-keychain", "--password-store=basic", "--window-size=1200,900"}
+	if len(extra) == 0 {
+		extra = []string{"--headless=new"}
+	}
+	cmd := exec.Command(bin, append(append(args, extra...), "about:blank")...)
 	cmd.ExtraFiles = []*os.File{inR, outW}
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -102,13 +108,23 @@ func startChrome(t *testing.T, bin, profile string) *chromePipe {
 
 func (c *chromePipe) send(t *testing.T, method string, params any) json.RawMessage {
 	t.Helper()
+	return c.sendTo(t, "", method, params)
+}
+
+// sendTo sends a command to an attached target's session (flat mode), or to the browser when session is empty.
+func (c *chromePipe) sendTo(t *testing.T, session, method string, params any) json.RawMessage {
+	t.Helper()
 	c.mu.Lock()
 	c.next++
 	id := c.next
 	ch := make(chan json.RawMessage, 1)
 	c.waiting[id] = ch
 	c.mu.Unlock()
-	b, _ := json.Marshal(map[string]any{"id": id, "method": method, "params": params})
+	m := map[string]any{"id": id, "method": method, "params": params}
+	if session != "" {
+		m["sessionId"] = session
+	}
+	b, _ := json.Marshal(m)
 	if _, err := c.in.Write(append(b, 0)); err != nil {
 		t.Fatal(err)
 	}
@@ -153,6 +169,10 @@ func TestRealChrome(t *testing.T) {
 		w.Header().Set("Content-Type", "text/html")
 		_, _ = w.Write([]byte(`<title>Second</title><p>The second page</p>`))
 	})
+	mux.HandleFunc("GET /mine", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte(`<title>My mail</title><h1>Inbox of the person</h1>`))
+	})
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 	dir := t.TempDir()
@@ -163,7 +183,10 @@ func TestRealChrome(t *testing.T) {
 	svc.Key, svc.Folder, svc.Bundled = folder.Key, folder.Path, folder.Version
 
 	c := startChrome(t, bin, filepath.Join(dir, "profile"))
-	if r := c.send(t, "Extensions.loadUnpacked", map[string]any{"path": folder.Path}); !strings.Contains(string(r), `"id"`) {
+	var loaded struct {
+		ID string `json:"id"`
+	}
+	if r := c.send(t, "Extensions.loadUnpacked", map[string]any{"path": folder.Path}); json.Unmarshal(r, &loaded) != nil || loaded.ID == "" {
 		t.Fatalf("loadUnpacked: %s", r)
 	}
 	deadline := time.Now().Add(20 * time.Second)
@@ -179,6 +202,36 @@ func TestRealChrome(t *testing.T) {
 			t.Fatal("the extension never connected")
 		}
 		time.Sleep(100 * time.Millisecond)
+	}
+	// A tab of the person's and the popup page in a tab of its own (driven below as the popup drives the extension),
+	// opened before any Agent tab so that neither has an Agent tab as its opener.
+	c.send(t, "Target.createTarget", map[string]any{"url": srv.URL + "/mine"})
+	var popupTarget struct {
+		TargetID string `json:"targetId"`
+	}
+	_ = json.Unmarshal(c.send(t, "Target.createTarget", map[string]any{"url": "chrome-extension://" + loaded.ID + "/popup.html"}), &popupTarget)
+	var attached struct {
+		SessionID string `json:"sessionId"`
+	}
+	_ = json.Unmarshal(c.send(t, "Target.attachToTarget", map[string]any{"targetId": popupTarget.TargetID, "flatten": true}), &attached)
+	popup := func(js string) string {
+		t.Helper()
+		var r struct {
+			Result struct {
+				Value string `json:"value"`
+			} `json:"result"`
+			ExceptionDetails json.RawMessage `json:"exceptionDetails"`
+		}
+		raw := c.sendTo(t, attached.SessionID, "Runtime.evaluate", map[string]any{"expression": "(async () => JSON.stringify(await (" + js + ")))()", "awaitPromise": true, "returnByValue": true})
+		if json.Unmarshal(raw, &r) != nil || r.ExceptionDetails != nil {
+			t.Fatalf("popup %s: %s", js, raw)
+		}
+		return r.Result.Value
+	}
+	for deadline := time.Now().Add(10 * time.Second); popup(`Promise.resolve(location.protocol + typeof globalThis.chrome?.tabs)`) != `"chrome-extension:object"`; time.Sleep(100 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the popup page never loaded")
+		}
 	}
 	who := browser.Who{Instance: a.ID, Agent: a.ID}
 	run := func(tool string, input any) (string, bool, []string) {
@@ -283,8 +336,112 @@ func TestRealChrome(t *testing.T) {
 	if out, isErr, _ := run("tabs_close", map[string]any{"tabId": tab}); isErr {
 		t.Fatalf("tabs_close: %s", out)
 	}
+
+	// The person hands their tab to the Agent from the popup, and takes it back.
+	var mine int
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		_ = json.Unmarshal([]byte(popup(`chrome.tabs.query({url: '`+srv.URL+`/mine'}).then(t => t[0]?.status === 'complete' ? t[0].id : 0)`)), &mine)
+		if mine != 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the person's tab never loaded")
+		}
+	}
+	if agents := popup(`chrome.runtime.sendMessage({type: 'agents'}).then(s => s.agents)`); !strings.Contains(agents, `"name":"leader"`) || !strings.Contains(agents, a.ID.String()) {
+		t.Fatalf("agents: %s", agents)
+	}
+	// handed is 1 when the server has the tab as handed over, 0 when it does not have it, -1 otherwise.
+	handed := func(id int) int {
+		s, _ := svc.State(ctx)
+		for _, tab := range s.Tabs {
+			if tab.TabID == id && tab.HandedOver {
+				return 1
+			} else if tab.TabID == id {
+				return -1
+			}
+		}
+		return 0
+	}
+	hand := func() {
+		t.Helper()
+		if r := popup(fmt.Sprintf(`chrome.runtime.sendMessage({type: 'hand-over', tabId: %d, agentId: '%s'})`, mine, a.ID)); strings.Contains(r, `"error"`) || !strings.Contains(r, `"handed":true`) {
+			t.Fatalf("hand over: %s", r)
+		}
+		waitFor(t, func() bool { return handed(mine) == 1 })
+	}
+	group := func() string {
+		t.Helper()
+		return popup(fmt.Sprintf(`chrome.tabs.get(%d).then(t => t.groupId === -1 ? 'none' : 'grouped')`, mine))
+	}
+	hand()
+	if g := group(); g != `"grouped"` {
+		t.Fatalf("the handed tab is not in the group: %s", g)
+	}
+	if out, isErr, _ := run("get_page_text", map[string]any{"tabId": mine}); isErr || !strings.Contains(out, "Inbox of the person") {
+		t.Fatalf("the Agent reads the handed tab: %s", out)
+	}
+	if err := svc.TakeBack(ctx, mine); err != nil {
+		t.Fatal(err)
+	}
+	if g := group(); g != `"none"` {
+		t.Fatalf("taken back, still grouped: %s", g)
+	}
+	if out, isErr, _ := run("get_page_text", map[string]any{"tabId": mine}); !isErr {
+		t.Fatalf("the Agent still reads a tab taken back: %s", out)
+	}
+	hand()
+	// A click waiting for the person's answer on the tab ends, card and all, when they take the tab back in the popup.
+	asking, ended := make(chan struct{}, 1), make(chan struct{}, 1)
+	svc.Asker = askerFunc(func(ctx context.Context, q executor.PermissionAsk) executor.PermissionAnswer {
+		asking <- struct{}{}
+		<-ctx.Done()
+		ended <- struct{}{}
+		return executor.PermissionAnswer{}
+	})
+	clicked := make(chan string, 1)
+	go func() {
+		res, err := svc.Run(ctx, who, "click", json.RawMessage(fmt.Sprintf(`{"tabId":%d,"x":5,"y":5}`, mine)))
+		if err != nil || len(res.Content) == 0 {
+			clicked <- fmt.Sprintf("%+v %v", res, err)
+			return
+		}
+		clicked <- res.Content[0].Text
+	}()
+	select {
+	case <-asking:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the click on the handed tab was not asked about")
+	}
+	popup(fmt.Sprintf(`chrome.runtime.sendMessage({type: 'take-back', tabId: %d})`, mine))
+	select {
+	case out := <-clicked:
+		if !strings.Contains(out, "took the tab back") {
+			t.Fatalf("the waiting click: %s", out)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the click still waits for its answer after the tab was taken back in the popup")
+	}
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the card still waits")
+	}
+	svc.Asker = ask
+	waitFor(t, func() bool { return handed(mine) == 0 })
+	if g := group(); g != `"none"` {
+		t.Fatalf("taken back in the popup, still grouped: %s", g)
+	}
+	hand()
+	if out, isErr, _ := run("tabs_create", map[string]any{"url": srv.URL + "/second"}); isErr {
+		t.Fatalf("tabs_create: %s", out)
+	}
 	if err := svc.Stop(ctx); err != nil {
 		t.Fatal(err)
+	}
+	// Stop all closes the Agent's own tab and gives the handed one back: still open, out of the group.
+	if g := group(); g != `"none"` {
+		t.Fatalf("after Stop all: %s", g)
 	}
 	deadline = time.Now().Add(10 * time.Second)
 	for {
@@ -296,5 +453,145 @@ func TestRealChrome(t *testing.T) {
 			t.Fatal("Stop all left tabs")
 		}
 		time.Sleep(200 * time.Millisecond)
+	}
+}
+
+// TestRealChromeDebuggerBar checks Chrome's "started debugging this browser" bar on a visible window
+// (LOOP_NOW_TEST_CHROME_VISIBLE=1 with LOOP_NOW_TEST_CHROME and LOOP_NOW_TEST_EXTENSION_DIR; it opens a Chrome window on
+// the screen for about a minute, muted): reading and screenshots never show it; a click shows it (the page's viewport
+// gets shorter by the bar's height), it stays while the Agent keeps acting, and it goes about 15 s after the last
+// action. LOOP_NOW_TEST_SHOTS names a folder for screen captures of the window at each point.
+func TestRealChromeDebuggerBar(t *testing.T) {
+	bin, ext := os.Getenv("LOOP_NOW_TEST_CHROME"), os.Getenv("LOOP_NOW_TEST_EXTENSION_DIR")
+	if bin == "" || ext == "" || os.Getenv("LOOP_NOW_TEST_CHROME_VISIBLE") != "1" {
+		t.Skip("set LOOP_NOW_TEST_CHROME, LOOP_NOW_TEST_EXTENSION_DIR and LOOP_NOW_TEST_CHROME_VISIBLE=1 to run it")
+	}
+	ctx := context.Background()
+	st := sqlitetest.NewStore(t)
+	dc, err := st.EnsureDefaults(ctx, "Org", "Project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := st.CreateAgentWithSettings(ctx, store.ProjectScope(dc.Project.ID), "leader", "claude-code", "m", "", nil, nil, store.AgentSettings{ChromeAccess: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := &browser.Service{Store: st, Callers: callers{a.ID: {Mode: executor.ModeFull, Runtime: "claude-code", Chrome: true}}, Asker: &asker{}, CallTimeout: 30 * time.Second}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+browser.ConnectPath, func(w http.ResponseWriter, r *http.Request) { svc.ServeExtension(w, r) })
+	mux.HandleFunc("GET /page", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte(testPage))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	dir := t.TempDir()
+	folder, err := browser.PrepareFolder(ext, filepath.Join(dir, "ext"), srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.Key, svc.Folder, svc.Bundled = folder.Key, folder.Path, folder.Version
+	c := startChrome(t, bin, filepath.Join(dir, "profile"), "--window-position=40,40", "--window-size=1000,720")
+	if r := c.send(t, "Extensions.loadUnpacked", map[string]any{"path": folder.Path}); !strings.Contains(string(r), `"id"`) {
+		t.Fatalf("loadUnpacked: %s", r)
+	}
+	waitFor := func(what string, ok func() bool, limit time.Duration) {
+		t.Helper()
+		for deadline := time.Now().Add(limit); !ok(); time.Sleep(100 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("timed out: %s", what)
+			}
+		}
+	}
+	waitFor("the extension connects", func() bool { s, _ := svc.State(ctx); return s.Extension.Connected }, 20*time.Second)
+	who := browser.Who{Instance: a.ID, Agent: a.ID}
+	run := func(tool string, input any) string {
+		t.Helper()
+		b, _ := json.Marshal(input)
+		res, err := svc.Run(ctx, who, tool, b)
+		if err != nil || res.IsError {
+			t.Fatalf("%s: %+v %v", tool, res, err)
+		}
+		return res.Content[0].Text
+	}
+	var tab int
+	if _, err := fmt.Sscanf(run("tabs_create", map[string]any{"url": srv.URL + "/page"}), "Opened tab %d:", &tab); err != nil {
+		t.Fatal(err)
+	}
+	// The page's viewport height, read over the test's own debugging pipe (which shows no bar).
+	var targets struct {
+		TargetInfos []struct {
+			TargetID string `json:"targetId"`
+			URL      string `json:"url"`
+		} `json:"targetInfos"`
+	}
+	_ = json.Unmarshal(c.send(t, "Target.getTargets", map[string]any{}), &targets)
+	var page string
+	for _, ti := range targets.TargetInfos {
+		if ti.URL == srv.URL+"/page" {
+			page = ti.TargetID
+		}
+	}
+	var attached struct {
+		SessionID string `json:"sessionId"`
+	}
+	_ = json.Unmarshal(c.send(t, "Target.attachToTarget", map[string]any{"targetId": page, "flatten": true}), &attached)
+	height := func() int {
+		t.Helper()
+		var r struct {
+			Result struct {
+				Value int `json:"value"`
+			} `json:"result"`
+		}
+		_ = json.Unmarshal(c.sendTo(t, attached.SessionID, "Runtime.evaluate", map[string]any{"expression": "innerHeight", "returnByValue": true}), &r)
+		return r.Result.Value
+	}
+	shots := os.Getenv("LOOP_NOW_TEST_SHOTS")
+	shoot := func(name string) {
+		if shots == "" {
+			return
+		}
+		// -x: no sound. It needs the Screen Recording permission of the app that runs the test.
+		if out, err := exec.Command("screencapture", "-x", "-R", "40,40,1000,720", filepath.Join(shots, name+".png")).CombinedOutput(); err != nil {
+			t.Logf("no screen capture %s (Screen Recording permission?): %v %s", name, err, out)
+		}
+	}
+	run("screenshot", map[string]any{"tabId": tab}) // brings the tab to the front
+	time.Sleep(time.Second)
+	plain := height()
+	run("read_page", map[string]any{"tabId": tab})
+	run("get_page_text", map[string]any{"tabId": tab})
+	run("scroll", map[string]any{"tabId": tab, "direction": "down", "amount": 300})
+	time.Sleep(time.Second)
+	shoot("1-reading")
+	if h := height(); h != plain {
+		t.Fatalf("reading changed the viewport (a bar?): %d, was %d", h, plain)
+	}
+	t.Logf("viewport %d px before acting", plain)
+	run("click", map[string]any{"tabId": tab, "x": 5, "y": 5})
+	acted := time.Now()
+	waitFor("the bar shows while acting", func() bool { return height() < plain }, 5*time.Second)
+	bar := plain - height()
+	shoot("2-acting")
+	t.Logf("the bar took %d px, %s after the click", bar, time.Since(acted).Round(100*time.Millisecond))
+	time.Sleep(8 * time.Second)
+	run("press_key", map[string]any{"tabId": tab, "key": "End"})
+	acted = time.Now()
+	time.Sleep(10 * time.Second)
+	if h := height(); h != plain-bar {
+		t.Fatalf("the bar went while the Agent was acting: %d", h)
+	}
+	shoot("3-still-acting")
+	waitFor("the bar goes after the last action", func() bool { return height() == plain }, 15*time.Second)
+	gone := time.Since(acted)
+	shoot("4-after")
+	t.Logf("the bar went %s after the last action", gone.Round(100*time.Millisecond))
+	if gone < 12*time.Second || gone > 18*time.Second {
+		t.Fatalf("the bar went %s after the last action, want about 15 s", gone)
+	}
+	run("screenshot", map[string]any{"tabId": tab})
+	time.Sleep(time.Second)
+	if h := height(); h != plain {
+		t.Fatalf("a screenshot after the bar went brought it back: %d", h)
 	}
 }

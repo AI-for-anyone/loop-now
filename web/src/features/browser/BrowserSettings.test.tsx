@@ -17,8 +17,8 @@ const connected: Schemas['BrowserState'] = {
     { agentId: '01a234ee-0000-7000-8000-000000000002', projectId: null, name: 'verifier', runtime: 'codex' },
   ],
   tabs: [
-    { tabId: 41, title: 'Creator studio', url: 'https://creator.example/publish', agentId: '01a234ee-0000-7000-8000-000000000001', agentName: 'publisher', taskId: null, taskNumber: null, openedAt: '2026-12-02T06:02:00Z' },
-    { tabId: 42, title: 'Console', url: 'http://localhost:5198/', agentId: '01a234ee-0000-7000-8000-000000000002', agentName: 'verifier', taskId: '01a234ee-0000-7000-8000-0000000000aa', taskNumber: 81, openedAt: '2026-12-02T05:30:00Z' },
+    { tabId: 41, title: 'Creator studio', url: 'https://creator.example/publish', agentId: '01a234ee-0000-7000-8000-000000000001', agentName: 'publisher', taskId: null, taskNumber: null, openedAt: '2026-12-02T06:02:00Z', handedOver: false },
+    { tabId: 42, title: 'Console', url: 'http://localhost:5198/', agentId: '01a234ee-0000-7000-8000-000000000002', agentName: 'verifier', taskId: '01a234ee-0000-7000-8000-0000000000aa', taskNumber: 81, openedAt: '2026-12-02T05:30:00Z', handedOver: false },
   ],
   siteGrants: [{ id: '01a234ee-0000-7000-8000-0000000000ff', agentId: '01a234ee-0000-7000-8000-000000000001', agentName: 'publisher', site: 'creator.example', createdAt: '2026-12-02T06:05:00Z' }],
 }
@@ -35,6 +35,11 @@ function browserApi(initial: Schemas['BrowserState']) {
     }),
     http.delete(apiUrl('/browser/tabs/:tabId'), ({ params }) => {
       calls.push(`close ${String(params.tabId)}`)
+      state = { ...state, tabs: state.tabs.filter((tab) => String(tab.tabId) !== String(params.tabId)) }
+      return new HttpResponse(null, { status: 204 })
+    }),
+    http.post(apiUrl('/browser/tabs/:tabId/take-back'), ({ params }) => {
+      calls.push(`take back ${String(params.tabId)}`)
       state = { ...state, tabs: state.tabs.filter((tab) => String(tab.tabId) !== String(params.tabId)) }
       return new HttpResponse(null, { status: 204 })
     }),
@@ -93,6 +98,20 @@ describe('Settings › Browser', () => {
     expect(await screen.findByText('No Agent tabs are open.')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Revoke publisher on creator.example' }))
     await waitFor(() => expect(calls).toContain('revoke 01a234ee-0000-7000-8000-0000000000ff'))
+  })
+
+  it('a tab the person handed over says so and is taken back, not closed', async () => {
+    const mail: Schemas['BrowserTab'] = { tabId: 43, title: 'Inbox', url: 'https://mail.example/', agentId: '01a234ee-0000-7000-8000-000000000001', agentName: 'publisher', taskId: null, taskNumber: null, openedAt: '2026-12-02T06:10:00Z', handedOver: true }
+    const calls = browserApi({ ...connected, tabs: [mail, ...connected.tabs] })
+    const { user } = await open()
+    const tabs = await screen.findByRole('region', { name: 'Open tabs · 3' })
+    const row = within(tabs).getByText('Inbox').closest('tr')!
+    expect(within(row).getByText('Handed over by you')).toBeInTheDocument()
+    expect(within(row).queryByRole('button', { name: /Close tab/ })).toBeNull()
+    expect(within(tabs).getAllByText('Handed over by you')).toHaveLength(1)
+    await user.click(within(row).getByRole('button', { name: 'Take back tab: Inbox' }))
+    await waitFor(() => expect(calls).toEqual(['take back 43']))
+    expect(await screen.findByRole('region', { name: 'Open tabs · 2' })).toBeInTheDocument()
   })
 
   it('without the extension it says so and how to install; an older copy asks for a reload', async () => {

@@ -82,13 +82,13 @@ export const config = {
     },
     chrome: {
       label: '可以使用 Chrome',
-      on: '打开着：它在你自己的 Chrome 里干活，标签放在大家共用的“Loop Now”标签组里，只能用自己开的标签。',
+      on: '打开着：它在你自己的 Chrome 里干活，标签放在大家共用的“Loop Now”标签组里，只能用自己开的标签和你交给它的标签。',
       off: '关着：它没有浏览器。',
       risk: '在你的 Chrome 里，它带着你登录过的网站，能以你的身份操作这些网站。',
       needs: '需要 Chrome 开着，并装好 Loop Now 的 Chrome 扩展。它打开网页、点击、输入、按键、关标签前会先问你，读页面和截图不问；你也可以在审批卡片上选“这个网站都允许”。',
       extension: '在 设置 › 浏览器 里装扩展',
       fullAccess: '完全放开时，浏览器操作不会问你。',
-      unsupported: (runtime: string) => `${runtime} 还不能用 Chrome，现在只有 Claude Code 和 Codex 可以。`,
+      unsupported: (runtime: string) => `${runtime} 不能用 Chrome。`,
     },
   },
   credentialStatus: {

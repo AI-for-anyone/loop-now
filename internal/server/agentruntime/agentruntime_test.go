@@ -211,17 +211,16 @@ func TestPermissionAsksByOwnRules(t *testing.T) {
 	}
 }
 
-// Claude Code and Codex can use the person's Chrome (Loop Now's browser tools, stage 1); the others and a local ACP
-// command not yet.
+// Every runtime can use the person's Chrome through Loop Now's browser tools: Claude Code and Codex since stage 1,
+// Pi, Grok, Antigravity and a local ACP command since stage 2.
 func TestChromeCapability(t *testing.T) {
-	want := map[string]bool{Pi: false, ClaudeCode: true, Codex: true, Grok: false, Antigravity: false}
 	for _, r := range All() {
-		if w, ok := want[r.ID]; ok && r.Capabilities.Chrome != w {
-			t.Errorf("%s: chrome %v, want %v", r.ID, r.Capabilities.Chrome, w)
+		if !r.Capabilities.Chrome {
+			t.Errorf("%s cannot use Chrome", r.ID)
 		}
 	}
-	if cmd := LocalCommandRuntime(uuid.New(), "Mine", LocalCommand{Command: "/bin/true"}); cmd.Capabilities.Chrome {
-		t.Error("a local ACP command cannot use Chrome")
+	if cmd := LocalCommandRuntime(uuid.New(), "Mine", LocalCommand{Command: "/bin/true"}); !cmd.Capabilities.Chrome {
+		t.Error("a local ACP command can use Chrome")
 	}
 }
 

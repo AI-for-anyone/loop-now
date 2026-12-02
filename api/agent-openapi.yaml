@@ -9167,7 +9167,7 @@ components:
         toolCallId:
           type: string
           maxLength: 256
-          description: The CLI's id of the tool call, from the MCP request's _meta (Claude Code's claudecode/toolUseId, Codex's callId); a screenshot is kept with that tool call in the run record (TimelineTool.images). Without it the screenshot is not kept
+          description: The CLI's id of the tool call, from the MCP request's _meta (Claude Code's claudecode/toolUseId, Codex's callId, Pi's loop-now/toolCallId from Loop Now's extension); a screenshot is kept with that tool call in the run record (TimelineTool.images). Without it (Antigravity and Grok give none) the screenshot is kept with the reply's one open call of the screenshot tool, and not kept when there is no such call or more than one
 
     BrowserActionResult:
       type: object

@@ -58,6 +58,24 @@ func (s *Server) closeBrowserTab(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// takeBackBrowserTab is POST /browser/tabs/{tabId}/take-back.
+func (s *Server) takeBackBrowserTab(w http.ResponseWriter, r *http.Request) {
+	if s.Browser == nil {
+		s.fail(w, r, errNoBrowser)
+		return
+	}
+	id, err := strconv.Atoi(r.PathValue("tabId"))
+	if err != nil || id < 0 {
+		s.fail(w, r, apperr.NotFound("Handed-over tab"))
+		return
+	}
+	if err := s.Browser.TakeBack(r.Context(), id); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // revokeBrowserSiteGrant is DELETE /browser/site-grants/{grantId}.
 func (s *Server) revokeBrowserSiteGrant(w http.ResponseWriter, r *http.Request) {
 	if s.Browser == nil {

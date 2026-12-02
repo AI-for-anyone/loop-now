@@ -173,7 +173,12 @@ func TestInitializeListAndCall(t *testing.T) {
 	if a := s.read(); a.Error != nil {
 		t.Fatalf("Codex call: %+v", a)
 	}
-	if f.calls[0] != `screenshot {"tabId":4} toolu_9` || f.calls[1] != `tabs_list {} exec-1` {
+	s.send(map[string]any{"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": map[string]any{"name": "tabs_list", "arguments": map[string]any{},
+		"_meta": map[string]any{"loop-now/toolCallId": "call_pi_1"}}})
+	if a := s.read(); a.Error != nil {
+		t.Fatalf("Pi call: %+v", a)
+	}
+	if f.calls[0] != `screenshot {"tabId":4} toolu_9` || f.calls[1] != `tabs_list {} exec-1` || f.calls[2] != `tabs_list {} call_pi_1` {
 		t.Fatalf("calls %v", f.calls)
 	}
 }

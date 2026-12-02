@@ -290,12 +290,13 @@ func (e *Executor) executeFollowUp(ctx context.Context, r *run, req executor.Req
 	}
 	sink.Running(f.version, f.sel)
 	cwd := ""
+	var open *openTools
 	if p != nil {
-		cwd = p.cwd
+		cwd, open = p.cwd, p.openTools
 	}
 	f.take(req.RunID, sinkAdapter{s: sink, cwd: cwd, command: func(id, name, command string) {
 		e.toolCommand(req.AgentID, req.RunID, id, name, command)
-	}, event: func(typ string, data map[string]any) { e.event(req.AgentID, &req.RunID, typ, data) }})
+	}, event: func(typ string, data map[string]any) { e.event(req.AgentID, &req.RunID, typ, data) }, open: open})
 	select {
 	case <-f.done:
 	case <-ctx.Done():

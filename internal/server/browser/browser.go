@@ -1,7 +1,8 @@
 // Package browser is the bridge between Agents' browser tools and Loop Now's Chrome extension: the extension's
-// connection, which running instance owns which tab of the shared "Loop Now" tab group, the approvals of acting tools
-// (one card per action, in every mode but full, unless the person allowed the Agent on the site), and closing tabs when
-// their task ends, their Agent is deleted, or the person stops everything.
+// connection, which running instance owns which tab of the shared "Loop Now" tab group (tabs the instance opened, and
+// tabs the person handed over to an Agent's chat from the extension's popup), the approvals of acting tools (one card
+// per action, in every mode but full, unless the person allowed the Agent on the site), and closing tabs when their task
+// ends, their Agent is deleted, or the person stops everything (a handed tab is given back instead: it stays open).
 package browser
 
 import (
@@ -38,6 +39,9 @@ type Caller struct {
 	// Done is closed when that reply ends; a call still waiting then (for an answer, or for the browser) ends with it,
 	// whether or not the CLI cancels its tool call. nil: not known.
 	Done <-chan struct{}
+	// OpenToolCall is the id of the reply's one open call of a browser tool, for a CLI that gives the MCP server no id
+	// of its own (Antigravity, Grok); "" when there is none or more than one. nil: not known.
+	OpenToolCall func(tool string) string
 }
 
 // Callers finds the live process of a running instance (an Agent's chat, or a task step instance).
@@ -84,16 +88,28 @@ type tab struct {
 	URL      string
 	Title    string
 	OpenedAt time.Time
+	// Handed: the person handed it over from the extension's popup (one of their own tabs): it is given back to them,
+	// never closed, when the Agent closes it, the person stops everything or the Agent is deleted.
+	Handed bool
 }
 
 // flight is a tool call in progress; stopping cancels it.
 type flight struct {
 	instance, agent uuid.UUID
+	tool            string
+	tab             int // the tab it acts on, when onTab
+	onTab           bool
 	cancel          context.CancelCauseFunc
 }
 
 // errStopped is why a call ends when the person stops all browser use or the instance's tabs are closed.
 var errStopped = errors.New("browser use was stopped")
+
+// errTakenBack is why a call on a handed tab ends when the person takes the tab back.
+var errTakenBack = errors.New("the person took the tab back")
+
+// errTabClosed is why a call on a tab ends when the tab was closed outside Loop Now (the person closed it in Chrome).
+var errTabClosed = errors.New("the tab was closed")
 
 func (s *Service) log() *slog.Logger {
 	if s.Log != nil {
@@ -139,7 +155,8 @@ func (s *Service) Run(ctx context.Context, who Who, name string, raw json.RawMes
 			}
 		}()
 	}
-	f := &flight{instance: who.Instance, agent: who.Agent, cancel: cancel}
+	f := &flight{instance: who.Instance, agent: who.Agent, tool: tool.Name, cancel: cancel}
+	f.tab, f.onTab = in.Tab()
 	s.mu.Lock()
 	if s.inflight == nil {
 		s.inflight = map[*flight]struct{}{}
@@ -155,6 +172,12 @@ func (s *Service) Run(ctx context.Context, who Who, name string, raw json.RawMes
 	if err != nil {
 		if errors.Is(context.Cause(ctx), errStopped) {
 			return failed("The person stopped all browser use (or your tabs were closed), so this did not finish."), nil
+		}
+		if errors.Is(context.Cause(ctx), errTakenBack) {
+			return failed("The person took the tab back, so this did not finish; it is not yours any more."), nil
+		}
+		if errors.Is(context.Cause(ctx), errTabClosed) {
+			return failed("The tab was closed, so this did not finish."), nil
 		}
 		var ended *executor.PermissionCancel
 		if errors.As(context.Cause(ctx), &ended) {
@@ -192,6 +215,14 @@ func (s *Service) run(ctx context.Context, who Who, caller Caller, tool browsert
 		if t = s.ownTab(who.Instance, id); t == nil {
 			return failed(fmt.Sprintf("Tab %d is not one of your tabs, so you cannot use it. %s", id, s.listText(who.Instance))), nil
 		}
+	}
+	if tool.Name == browsertools.TabsClose && t.Handed {
+		// The person's own tab goes back to them rather than closing; nothing to ask.
+		if err := conn.call(ctx, s.callTimeout(), methodReleaseTabs, map[string]any{"tabIds": []int{t.ID}}, nil); err != nil {
+			return apitypes.BrowserActionResult{}, err
+		}
+		s.forget(t.ID)
+		return textResult(fmt.Sprintf("You gave tab %d back to the person: it was theirs, so it stays open, out of the Loop Now group.", t.ID)), nil
 	}
 	if tool.Acts && caller.Mode != executor.ModeFull {
 		ask, err := s.approval(ctx, conn, tool, in, t)
@@ -258,9 +289,12 @@ func (s *Service) run(ctx context.Context, who Who, caller Caller, tool browsert
 	return res, nil
 }
 
-// keepImage keeps a screenshot with its tool call in the run record (TimelineTool.images), when the CLI said which call
-// it is; a failure is only logged, the Agent still gets the image.
+// keepImage keeps a screenshot with its tool call in the run record (TimelineTool.images): the call the CLI said, else
+// the reply's one open call of the screenshot tool; a failure is only logged, the Agent still gets the image.
 func (s *Service) keepImage(ctx context.Context, who Who, caller Caller, img extImage) {
+	if who.ToolCallID == "" && caller.OpenToolCall != nil {
+		who.ToolCallID = caller.OpenToolCall(browsertools.Screenshot)
+	}
 	if who.ToolCallID == "" || caller.RunID == uuid.Nil {
 		return
 	}
@@ -414,6 +448,9 @@ func (s *Service) listText(instance uuid.UUID) string {
 	b.WriteString("Your tabs:")
 	for _, t := range mine {
 		fmt.Fprintf(&b, "\n- tabId %d: %s — %s", t.ID, t.Title, t.URL)
+		if t.Handed {
+			b.WriteString(" (the person's own tab: they handed it to you; tabs_close gives it back)")
+		}
 	}
 	return b.String()
 }
@@ -459,7 +496,7 @@ func (s *Service) noteTab(ctx context.Context, et extTab, instance uuid.UUID, cl
 		s.tabs = map[int]*tab{}
 	}
 	if s.tabs[et.TabID] == nil {
-		s.tabs[et.TabID] = &tab{ID: et.TabID, Instance: instance, Owner: owner, URL: et.URL, Title: et.Title, OpenedAt: openedAt(et)}
+		s.tabs[et.TabID] = &tab{ID: et.TabID, Instance: instance, Owner: owner, URL: et.URL, Title: et.Title, OpenedAt: openedAt(et), Handed: et.Handed}
 	}
 	s.mu.Unlock()
 }
@@ -513,8 +550,8 @@ func (s *Service) ServeExtension(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	conn := &extConn{c: c, version: hello.Version, chrome: hello.Chrome, connectedAt: time.Now().UTC(), pending: map[int64]chan reply{}, done: make(chan struct{})}
-	closeTabs := s.adopt(r.Context(), hello.Tabs)
-	b, _ := json.Marshal(message{Type: msgWelcome, BundledVersion: s.Bundled, Close: closeTabs})
+	closeTabs, releaseTabs := s.adopt(r.Context(), hello.Tabs)
+	b, _ := json.Marshal(message{Type: msgWelcome, BundledVersion: s.Bundled, Close: closeTabs, Release: releaseTabs})
 	if err := c.WriteText(b); err != nil {
 		c.Close()
 		return
@@ -566,31 +603,38 @@ func readHello(c *ws.Conn, timeout time.Duration) (message, error) {
 	}
 }
 
-// adopt takes the tabs a (re)connecting extension reports: tabs of a live owner are kept, the rest returned to close.
-func (s *Service) adopt(ctx context.Context, tabs []extTab) []int {
+// adopt takes the tabs a (re)connecting extension reports: tabs of a live owner are kept; of the rest, the ones the
+// person handed over are returned to give back, the others to close.
+func (s *Service) adopt(ctx context.Context, tabs []extTab) (closeTabs, releaseTabs []int) {
 	next := map[int]*tab{}
-	closeTabs := []int{}
+	closeTabs, releaseTabs = []int{}, []int{}
 	for _, et := range tabs {
 		instance, err := uuid.Parse(et.Owner)
-		if err != nil {
-			closeTabs = append(closeTabs, et.TabID)
-			continue
+		var owner store.BrowserOwner
+		if err == nil {
+			owner, err = s.Store.BrowserOwner(ctx, instance)
 		}
-		owner, err := s.Store.BrowserOwner(ctx, instance)
 		if err != nil || !owner.Live {
-			closeTabs = append(closeTabs, et.TabID)
+			if et.Handed {
+				releaseTabs = append(releaseTabs, et.TabID)
+			} else {
+				closeTabs = append(closeTabs, et.TabID)
+			}
 			continue
 		}
-		next[et.TabID] = &tab{ID: et.TabID, Instance: instance, Owner: owner, URL: et.URL, Title: et.Title, OpenedAt: openedAt(et)}
+		next[et.TabID] = &tab{ID: et.TabID, Instance: instance, Owner: owner, URL: et.URL, Title: et.Title, OpenedAt: openedAt(et), Handed: et.Handed}
 	}
 	s.mu.Lock()
 	s.tabs = next
 	s.mu.Unlock()
 	slices.Sort(closeTabs)
-	return closeTabs
+	slices.Sort(releaseTabs)
+	return closeTabs, releaseTabs
 }
 
-// tabsChanged takes the extension's list of Agent tabs after a change.
+// tabsChanged takes the extension's list of Agent tabs after a change. A tab missing from it is no Agent's any more:
+// the person closed it in Chrome, or took a handed tab back in the popup; the calls on it in progress end (one waiting
+// for the person's answer ends its card).
 func (s *Service) tabsChanged(tabs []extTab) {
 	seen := map[int]bool{}
 	var unknown []extTab
@@ -603,9 +647,19 @@ func (s *Service) tabsChanged(tabs []extTab) {
 			unknown = append(unknown, et)
 		}
 	}
-	for id := range s.tabs {
+	for id, t := range s.tabs {
 		if !seen[id] {
 			delete(s.tabs, id)
+			cause := errTabClosed
+			if t.Handed {
+				cause = errTakenBack
+			}
+			for f := range s.inflight {
+				// The Agent's own tabs_close is what took it away.
+				if f.onTab && f.tab == id && f.instance == t.Instance && f.tool != browsertools.TabsClose {
+					f.cancel(cause)
+				}
+			}
 		}
 	}
 	s.mu.Unlock()
@@ -667,8 +721,29 @@ func (c *extConn) readLoop(s *Service) {
 		case msgStop:
 			// "Stop all" in the extension's popup: it closed the tabs; the calls in progress end too.
 			go func() { _ = s.Stop(context.Background()) }()
+		case msgRequest:
+			var req struct {
+				Params json.RawMessage `json:"params"`
+			}
+			_ = json.Unmarshal(b, &req)
+			go func(id int64, method string, params json.RawMessage) {
+				result, err := s.answer(method, params)
+				c.respond(id, result, err)
+			}(m.ID, m.Method, req.Params)
 		}
 	}
+}
+
+// respond sends the answer to a request of the extension.
+func (c *extConn) respond(id int64, result any, err error) {
+	m := message{Type: msgResponse, ID: id}
+	if err != nil {
+		m.Error = err.Error()
+	} else {
+		m.Result, _ = json.Marshal(result)
+	}
+	b, _ := json.Marshal(m)
+	_ = c.c.WriteText(b)
 }
 
 // errGone is a call's error when the extension went away before answering.
@@ -740,7 +815,7 @@ func (s *Service) State(ctx context.Context) (apitypes.BrowserState, error) {
 	}
 	for _, t := range s.tabs {
 		out.Tabs = append(out.Tabs, apitypes.BrowserTab{TabID: t.ID, Title: t.Title, URL: t.URL, AgentID: t.Owner.AgentID, AgentName: t.Owner.AgentName,
-			TaskID: t.Owner.TaskID, TaskNumber: t.Owner.TaskNumber, OpenedAt: t.OpenedAt})
+			TaskID: t.Owner.TaskID, TaskNumber: t.Owner.TaskNumber, OpenedAt: t.OpenedAt, HandedOver: t.Handed})
 	}
 	s.mu.Unlock()
 	slices.SortFunc(out.Tabs, func(a, b apitypes.BrowserTab) int {
@@ -749,16 +824,12 @@ func (s *Service) State(ctx context.Context) (apitypes.BrowserState, error) {
 		}
 		return b.TabID - a.TabID
 	})
-	agents, err := s.Store.ChromeAgents(ctx)
+	agents, err := s.chromeAgents(ctx)
 	if err != nil {
 		return out, err
 	}
 	for _, a := range agents {
-		rt := agentruntime.ForProvider(a.ModelProvider)
-		if !rt.Capabilities.Chrome {
-			continue
-		}
-		out.Agents = append(out.Agents, apitypes.BrowserAgent{AgentID: a.ID, ProjectID: a.ProjectID, Name: a.Name, Runtime: rt.ID})
+		out.Agents = append(out.Agents, apitypes.BrowserAgent{AgentID: a.ID, ProjectID: a.ProjectID, Name: a.Name, Runtime: a.runtime.ID})
 	}
 	grants, err := s.Store.BrowserSiteGrants(ctx)
 	if err != nil {
@@ -768,6 +839,122 @@ func (s *Service) State(ctx context.Context) (apitypes.BrowserState, error) {
 		out.SiteGrants = append(out.SiteGrants, apitypes.BrowserSiteGrant{ID: g.ID, AgentID: g.AgentID, AgentName: g.AgentName, Site: g.Site, CreatedAt: g.CreatedAt})
 	}
 	return out, nil
+}
+
+// chromeAgent is an Agent that may use Chrome, with its runtime.
+type chromeAgent struct {
+	store.ChromeAgent
+	runtime agentruntime.Runtime
+}
+
+// chromeAgents lists the Agents whose chromeAccess is on and whose runtime can use Chrome, by project then name.
+func (s *Service) chromeAgents(ctx context.Context) ([]chromeAgent, error) {
+	agents, err := s.Store.ChromeAgents(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []chromeAgent
+	for _, a := range agents {
+		if rt := agentruntime.ForProvider(a.ModelProvider); rt.Capabilities.Chrome {
+			out = append(out, chromeAgent{ChromeAgent: a, runtime: rt})
+		}
+	}
+	return out, nil
+}
+
+// answer answers a request of the extension's popup.
+func (s *Service) answer(method string, params json.RawMessage) (any, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), s.callTimeout())
+	defer cancel()
+	switch method {
+	case reqAgents:
+		agents, err := s.chromeAgents(ctx)
+		if err != nil {
+			return nil, err
+		}
+		out := []handAgent{}
+		for _, a := range agents {
+			out = append(out, handAgent{AgentID: a.ID.String(), Name: a.Name, Project: a.ProjectName, Runtime: a.runtime.Name})
+		}
+		return map[string]any{"agents": out}, nil
+	case reqHandOver:
+		var p struct {
+			TabID   int    `json:"tabId"`
+			AgentID string `json:"agentId"`
+			URL     string `json:"url"`
+			Title   string `json:"title"`
+		}
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, errors.New("The hand-over request cannot be read.")
+		}
+		return s.handOver(ctx, p.TabID, p.AgentID, p.URL, p.Title)
+	}
+	return nil, fmt.Errorf("Loop Now does not know the request %q; Loop Now and its extension may be different versions.", method)
+}
+
+// handOver makes one of the person's tabs an Agent chat's, as they asked in the extension's popup: an Agent that may
+// use Chrome, a web page, a tab no Agent has yet. The answer tells the extension the owner to keep with the tab.
+func (s *Service) handOver(ctx context.Context, tabID int, agentID, url, title string) (any, error) {
+	id, err := uuid.Parse(agentID)
+	var agent *chromeAgent
+	if err == nil {
+		agents, err := s.chromeAgents(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for i := range agents {
+			if agents[i].ID == id {
+				agent = &agents[i]
+			}
+		}
+	}
+	if agent == nil {
+		return nil, errors.New("This Agent cannot use Chrome: its \"can use Chrome\" switch is off, or it was deleted.")
+	}
+	if !strings.HasPrefix(url, "https://") && !strings.HasPrefix(url, "http://") {
+		return nil, errors.New("Only web pages (http and https) can be handed to an Agent.")
+	}
+	owner, err := s.Store.BrowserOwner(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if t := s.tabs[tabID]; t != nil {
+		return nil, fmt.Errorf("This tab is already %s's.", t.Owner.AgentName)
+	}
+	if s.tabs == nil {
+		s.tabs = map[int]*tab{}
+	}
+	s.tabs[tabID] = &tab{ID: tabID, Instance: id, Owner: owner, URL: url, Title: title, OpenedAt: time.Now().UTC(), Handed: true}
+	s.log().Info("the person handed a tab to an Agent", "agent", id, "tab", tabID)
+	return map[string]any{"owner": id.String(), "label": ownerLabel{Agent: owner.AgentName}}, nil
+}
+
+// TakeBack gives a tab the person handed over back to them: no Agent's any more, out of the group, still open; the
+// Agent's calls on it in progress end.
+func (s *Service) TakeBack(ctx context.Context, id int) error {
+	s.mu.Lock()
+	t, conn := s.tabs[id], s.conn
+	if t != nil && t.Handed && conn != nil {
+		for f := range s.inflight {
+			if f.onTab && f.tab == id && f.instance == t.Instance {
+				f.cancel(errTakenBack)
+			}
+		}
+	}
+	s.mu.Unlock()
+	if t == nil || !t.Handed {
+		return apperr.NotFound("Handed-over tab")
+	}
+	if conn == nil {
+		return apperr.Conflict(apperr.CodeBrowserNotConnected, "Loop Now's Chrome extension is not connected, so the tab cannot be taken back from here.")
+	}
+	if err := conn.call(ctx, s.callTimeout(), methodReleaseTabs, map[string]any{"tabIds": []int{id}}, nil); err != nil {
+		return err
+	}
+	s.forget(id)
+	return nil
 }
 
 // Stop closes every Agent tab and ends the browser calls in progress ("Stop all").
@@ -829,26 +1016,38 @@ func (s *Service) Release(id uuid.UUID) {
 			f.cancel(errStopped)
 		}
 	}
-	var ids []int
+	var ids, handed []int
 	for tid, t := range s.tabs {
 		if t.Instance == id || t.Owner.AgentID == id {
-			ids = append(ids, tid)
+			if t.Handed {
+				handed = append(handed, tid)
+			} else {
+				ids = append(ids, tid)
+			}
 			delete(s.tabs, tid)
 		}
 	}
 	conn := s.conn
 	s.mu.Unlock()
-	if len(ids) == 0 || conn == nil {
+	if len(ids)+len(handed) == 0 || conn == nil {
 		return
 	}
 	slices.Sort(ids)
+	slices.Sort(handed)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), s.callTimeout())
 		defer cancel()
-		if err := conn.call(ctx, s.callTimeout(), methodCloseTabs, map[string]any{"tabIds": ids}, nil); err != nil {
-			s.log().Warn("the extension did not close the tabs of an instance that ended", "instance", id, "err", err)
-		} else {
-			s.log().Info("closed the browser tabs of an instance that ended", "instance", id, "tabs", ids)
+		if len(ids) > 0 {
+			if err := conn.call(ctx, s.callTimeout(), methodCloseTabs, map[string]any{"tabIds": ids}, nil); err != nil {
+				s.log().Warn("the extension did not close the tabs of an instance that ended", "instance", id, "err", err)
+			} else {
+				s.log().Info("closed the browser tabs of an instance that ended", "instance", id, "tabs", ids)
+			}
+		}
+		if len(handed) > 0 {
+			if err := conn.call(ctx, s.callTimeout(), methodReleaseTabs, map[string]any{"tabIds": handed}, nil); err != nil {
+				s.log().Warn("the extension did not give back the handed tabs of an Agent that was deleted", "agent", id, "err", err)
+			}
 		}
 	}()
 }
