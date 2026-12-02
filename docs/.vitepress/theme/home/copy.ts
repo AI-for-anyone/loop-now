@@ -266,7 +266,7 @@ export const homeCopy: Record<HomeLocale, HomeCopy> = {
       docs: '文档',
       changelog: '更新记录',
       other: 'EN',
-      otherLabel: 'English',
+      otherLabel: 'EN English',
       github: 'GitHub',
       computers: '我的电脑'
     },

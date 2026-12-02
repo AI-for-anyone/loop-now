@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// A console screenshot from docs/public/home/shots: WebP at 1x and 2x of the CSS size it was taken at, PNG as the fallback.
-// The phone shot exists at 2x only (`wide` false).
+// A console screenshot from docs/public/home/shots: WebP at half, 1x and 2x the CSS width it was taken at, PNG (1x, 256
+// colours) as the fallback. The phone shot exists at 2x only (`wide` false).
 import { computed } from 'vue'
 import { withBase } from 'vitepress'
 import type { HomeLocale } from './copy'
@@ -21,7 +21,7 @@ const props = withDefaults(
 
 const stem = computed(() => withBase(`/home/shots/${props.name}.${props.locale}`))
 const srcset = computed(() =>
-  props.wide ? `${stem.value}.webp ${props.width}w, ${stem.value}@2x.webp ${props.width * 2}w` : `${stem.value}.webp ${props.width * 2}w`
+  (props.wide ? [props.width / 2, props.width, props.width * 2] : [props.width * 2]).map((w) => `${stem.value}-${w}.webp ${w}w`).join(', ')
 )
 </script>
 

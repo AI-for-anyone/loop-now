@@ -25,9 +25,10 @@ function latestRelease(): string | null {
 const release = latestRelease()
 if (!release) console.warn('docs: no vX.Y.Z tag found; the home page shows "Latest release" without a version')
 
-// The home page's @font-face rules: the console's font list (web/src/styles/fonts.css, the same self-hosted files) cut
-// to the unicode-range slices that hold a character of the home page's own files, so the one stylesheet every docs page
-// loads does not carry the 190 rules of the full list. Imported as 'virtual:home-fonts.css'.
+// The home page's @font-face rules, taken from the console's font list (web/src/styles/fonts.css, the same self-hosted
+// files): the slices that hold a character of the home page's own files, except Noto Sans SC's Chinese slices. Chinese
+// body text uses the system's Chinese face (PingFang, Noto Sans CJK, YaHei; see home.css), which saves a phone about a
+// megabyte of fonts; the Chinese display face stays a web font. Imported as 'virtual:home-fonts.css'.
 function homeFonts(): Plugin {
   const homeDir = join(here, 'theme/home')
   const fontsCss = join(repoRoot, 'web/src/styles/fonts.css')
@@ -55,6 +56,7 @@ function homeFonts(): Plugin {
       const fontsDir = relative(homeDir, join(repoRoot, 'web/src/assets/fonts'))
       const faces = readFileSync(fontsCss, 'utf8').match(/@font-face\s*{[^}]*}/g) ?? []
       const kept = faces.filter((face) => {
+        if (face.includes("'Noto Sans SC'") && !face.includes('noto-sans-sc-latin')) return false
         const range = /unicode-range:\s*([^;]+);/.exec(face)?.[1]
         return !range || [...used].some((code) => inRange(range, code))
       })
@@ -126,6 +128,11 @@ export default defineConfig({
       ['link', { rel: 'alternate', hreflang: 'x-default', href: siteUrl }]
     )
     return tags
+  },
+  // The home pages use no Inter, so they skip the default theme's preload of it.
+  transformHtml(code, _id, { pageData }) {
+    if (!homes[pageData.relativePath]) return
+    return code.replace(/<link rel="preload" href="[^"]*inter-roman-latin[^"]*"[^>]*>/, '')
   },
   // Also publish the agent install guide as plain text at /install.md (the home page's prompt points at it once the
   // site has its own domain), and a robots.txt that names the sitemap.

@@ -5,6 +5,7 @@ import { computed } from 'vue'
 import { withBase } from 'vitepress'
 import { links } from '../../site'
 import { homeCopy, type HomeLocale } from './copy'
+import HomeIcon from './HomeIcon.vue'
 import HomeShot from './HomeShot.vue'
 import HomeVideo from './HomeVideo.vue'
 import InstallPrompt from './InstallPrompt.vue'
@@ -39,7 +40,7 @@ const otherLang = computed(() => (zh.value ? 'en' : 'zh-CN'))
         <a class="lnh-nav-link" :href="local('/guide/getting-started')">{{ t.nav.docs }}</a>
         <a class="lnh-nav-link lnh-wide" :href="links.releases">{{ t.nav.changelog }}</a>
         <a class="lnh-nav-link" :href="otherHome" :hreflang="otherLang" :lang="otherLang" :aria-label="t.nav.otherLabel">{{ t.nav.other }}</a>
-        <a class="lnh-pill" :href="links.repo"><span aria-hidden="true">★</span> {{ t.nav.github }}</a>
+        <a class="lnh-pill" :href="links.repo"><HomeIcon name="star" /> {{ t.nav.github }}</a>
         <a class="lnh-nav-link lnh-wide" :href="links.computers">{{ t.nav.computers }} <span aria-hidden="true">→</span></a>
       </nav>
 
@@ -56,8 +57,8 @@ const otherLang = computed(() => (zh.value ? 'en' : 'zh-CN'))
           </h1>
           <p class="lnh-sub"><b>{{ t.hero.sub.strong }}</b>{{ t.hero.sub.rest }}</p>
           <div class="lnh-cta">
-            <a class="lnh-btn lnh-btn-y" :href="links.latestRelease"><span aria-hidden="true">⬇</span> {{ t.hero.download }}</a>
-            <a class="lnh-btn" :href="links.repo"><span aria-hidden="true">★</span> {{ t.hero.star }}</a>
+            <a class="lnh-btn lnh-btn-y" :href="links.latestRelease"><HomeIcon name="download" /> {{ t.hero.download }}</a>
+            <a class="lnh-btn" :href="links.repo"><HomeIcon name="star" /> {{ t.hero.star }}</a>
           </div>
           <p class="lnh-meta">{{ meta }}</p>
         </div>
@@ -121,7 +122,7 @@ const otherLang = computed(() => (zh.value ? 'en' : 'zh-CN'))
           <InstallPrompt :copy="t.install" :url="links.installGuide" />
           <p class="lnh-alt">
             {{ t.install.alt }}
-            <a :href="links.latestRelease"><span aria-hidden="true">⬇</span> {{ t.install.altDmg }}</a>
+            <a :href="links.latestRelease"><HomeIcon name="download" /> {{ t.install.altDmg }}</a>
             <a :href="links.latestRelease">{{ t.install.altServer }}</a>
           </p>
         </div>
@@ -198,7 +199,7 @@ const otherLang = computed(() => (zh.value ? 'en' : 'zh-CN'))
           </h2>
           <p class="lnh-lead">{{ t.oss.lead }}</p>
           <div class="lnh-cta">
-            <a class="lnh-btn lnh-btn-k" :href="links.repo"><span aria-hidden="true">★</span> {{ t.oss.star }}</a>
+            <a class="lnh-btn lnh-btn-k" :href="links.repo"><HomeIcon name="star" /> {{ t.oss.star }}</a>
             <a class="lnh-btn" :href="links.newIssue">{{ t.oss.issue }}</a>
           </div>
         </div>
@@ -220,7 +221,7 @@ const otherLang = computed(() => (zh.value ? 'en' : 'zh-CN'))
           <span class="lnh-kick">{{ t.final.kicker }}</span>
           <h2 id="lnh-final-title" class="lnh-display lnh-final-title">{{ t.final.title }}</h2>
           <div class="lnh-cta">
-            <a class="lnh-btn lnh-btn-y" :href="links.latestRelease"><span aria-hidden="true">⬇</span> {{ t.final.download }}</a>
+            <a class="lnh-btn lnh-btn-y" :href="links.latestRelease"><HomeIcon name="download" /> {{ t.final.download }}</a>
             <a class="lnh-btn" href="#install">{{ t.final.agent }}</a>
           </div>
           <p class="lnh-meta">{{ meta }}</p>

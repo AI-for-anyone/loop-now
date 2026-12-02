@@ -21,9 +21,11 @@ html:has(.lnh) {
   --yellow: #ffe14d;
   --hair: rgba(24, 38, 94, 0.18);
   --pad: 56px;
-  --f-body: 'Noto Sans SC', 'PingFang SC', system-ui, sans-serif;
-  --f-lat: 'Bricolage Grotesque', 'Noto Sans SC', system-ui, sans-serif;
-  --f-mono: 'JetBrains Mono', 'Noto Sans SC', ui-monospace, Menlo, monospace;
+  /* Noto Sans SC is loaded for Latin only; Chinese text falls to the system's Chinese face. */
+  --f-cjk: 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Source Han Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --f-body: 'Noto Sans SC', var(--f-cjk);
+  --f-lat: 'Bricolage Grotesque', 'Noto Sans SC', var(--f-cjk);
+  --f-mono: 'JetBrains Mono', 'Noto Sans SC', var(--f-cjk);
   --f-display: var(--f-lat);
 
   position: relative;
@@ -37,7 +39,7 @@ html:has(.lnh) {
   color-scheme: light;
 }
 .lnh-zh {
-  --f-display: 'ZCOOL QingKe HuangYou', 'Noto Sans SC', system-ui, sans-serif;
+  --f-display: 'ZCOOL QingKe HuangYou', 'Noto Sans SC', var(--f-cjk);
 }
 .lnh *,
 .lnh *::before,
@@ -257,6 +259,13 @@ html:has(.lnh) {
 .lnh-nav-sp {
   flex: 1;
 }
+.lnh-icon {
+  width: 1em;
+  height: 1em;
+  flex: none;
+  fill: currentColor;
+  vertical-align: -0.125em;
+}
 
 /* 1. Hero */
 .lnh-hero {
@@ -436,6 +445,21 @@ html:has(.lnh) {
   border-radius: 3px;
   background: var(--ink);
   margin: 0 auto 10px;
+}
+
+/* Sections below the hero are laid out and painted only near the viewport, so a phone's first paint does not wait
+   for their font slices and images. The sizes are first guesses; `auto` keeps the real size once rendered. */
+.lnh-video,
+.lnh-install,
+.lnh-feats,
+.lnh-oss,
+.lnh-final,
+.lnh-footer {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 760px;
+}
+.lnh-feats {
+  contain-intrinsic-size: auto 3400px;
 }
 
 /* 2. Runtimes band */
