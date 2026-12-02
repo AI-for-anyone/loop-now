@@ -466,9 +466,11 @@ func (s *Service) ownTab(instance uuid.UUID, id int) *tab {
 	return &c
 }
 
-func (s *Service) forget(id int) {
+func (s *Service) forget(ids ...int) {
 	s.mu.Lock()
-	delete(s.tabs, id)
+	for _, id := range ids {
+		delete(s.tabs, id)
+	}
 	s.mu.Unlock()
 }
 
@@ -972,7 +974,15 @@ func (s *Service) Stop(ctx context.Context) error {
 	}
 	if err := conn.call(ctx, s.callTimeout(), methodCloseAll, map[string]any{}, nil); err != nil {
 		s.log().Warn("the extension did not close the Agent tabs", "err", err)
+		return nil
 	}
+	// A list of tabs the extension sent before it closed them may have come in meanwhile and listed them again; its
+	// answer comes after every such list, and it has no Agent tabs left now.
+	s.mu.Lock()
+	if s.conn == conn {
+		s.tabs = map[int]*tab{}
+	}
+	s.mu.Unlock()
 	return nil
 }
 
@@ -1037,16 +1047,21 @@ func (s *Service) Release(id uuid.UUID) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), s.callTimeout())
 		defer cancel()
+		// A list of tabs the extension sent before it closed them may list them again meanwhile: once it answered, they are
+		// forgotten for good.
 		if len(ids) > 0 {
 			if err := conn.call(ctx, s.callTimeout(), methodCloseTabs, map[string]any{"tabIds": ids}, nil); err != nil {
 				s.log().Warn("the extension did not close the tabs of an instance that ended", "instance", id, "err", err)
 			} else {
+				s.forget(ids...)
 				s.log().Info("closed the browser tabs of an instance that ended", "instance", id, "tabs", ids)
 			}
 		}
 		if len(handed) > 0 {
 			if err := conn.call(ctx, s.callTimeout(), methodReleaseTabs, map[string]any{"tabIds": handed}, nil); err != nil {
 				s.log().Warn("the extension did not give back the handed tabs of an Agent that was deleted", "agent", id, "err", err)
+			} else {
+				s.forget(handed...)
 			}
 		}
 	}()

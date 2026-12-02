@@ -408,6 +408,38 @@ func TestStopAllClosesTheGroupAndEndsCallsInProgress(t *testing.T) {
 	}
 }
 
+// A list of tabs the extension sent before it closed them can come in after Stop forgot the tabs (the extension sends
+// one after every change): Stop answers only once the extension closed them, and the tabs it closed are gone then.
+func TestStopAllForgetsTabsListedAgainWhileClosing(t *testing.T) {
+	e := newEnv(t)
+	x := e.connect(browsertest.Options{})
+	e.open(e.a, "https://example.com")
+	release := x.Hold("close_all")
+	defer release()
+	defer x.Hold(browsertest.HeldTabs)() // the list after closing comes later
+	stopped := make(chan error, 1)
+	go func() { stopped <- e.svc.Stop(context.Background()) }()
+	waitFor(t, func() bool { c := x.Calls(); return len(c) > 0 && c[len(c)-1].Method == "close_all" })
+	if err := x.ReportTabs(); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	select {
+	case err := <-stopped:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Stop did not end")
+	}
+	if len(x.Tabs()) != 0 {
+		t.Fatalf("tabs left: %+v", x.Tabs())
+	}
+	if st, _ := e.svc.State(context.Background()); len(st.Tabs) != 0 {
+		t.Fatalf("Stop answered with tabs it closed: %+v", st.Tabs)
+	}
+}
+
 // When the reply ends while an action waits for the person, the request is cancelled as the reply ending, even if the
 // CLI never cancels its tool call.
 func TestTheReplyEndingEndsAWaitingAction(t *testing.T) {
@@ -535,6 +567,28 @@ func TestReleaseClosesTheTabsOfAnInstanceThatEnded(t *testing.T) {
 	if len(st.Tabs) != 1 || st.Tabs[0].TabID != theirs {
 		t.Fatalf("state tabs: %+v", st.Tabs)
 	}
+}
+
+// Like Stop: a list of tabs the extension sent before it closed an ended instance's tabs does not keep them listed.
+func TestReleaseForgetsTabsListedAgainWhileClosing(t *testing.T) {
+	e := newEnv(t)
+	x := e.connect(browsertest.Options{})
+	e.open(e.a, "https://example.com/1")
+	theirs := e.open(e.b, "https://example.com/2")
+	release := x.Hold("close_tabs")
+	defer release()
+	defer x.Hold(browsertest.HeldTabs)() // the list after closing comes later
+	e.svc.Release(e.a)
+	waitFor(t, func() bool { c := x.Calls(); return len(c) > 0 && c[len(c)-1].Method == "close_tabs" })
+	if err := x.ReportTabs(); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { st, _ := e.svc.State(context.Background()); return len(st.Tabs) == 2 }) // listed again
+	release()
+	waitFor(t, func() bool {
+		st, _ := e.svc.State(context.Background())
+		return len(st.Tabs) == 1 && st.Tabs[0].TabID == theirs
+	})
 }
 
 func TestTheConsoleClosesOneTab(t *testing.T) {

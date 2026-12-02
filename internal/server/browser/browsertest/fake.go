@@ -25,6 +25,9 @@ type Tab struct {
 	Handed bool `json:"handed,omitempty"`
 }
 
+// HeldTabs is what Hold takes to hold the lists of tabs sent after calls.
+const HeldTabs = "tabs"
+
 // Call is a call the fake received.
 type Call struct {
 	Method string
@@ -159,7 +162,8 @@ func (e *Extension) Calls() []Call {
 	return append([]Call(nil), e.calls...)
 }
 
-// Hold makes calls of a method wait until the returned function is called.
+// Hold makes calls of a method wait until the returned function is called. Hold(HeldTabs) holds the list of tabs a
+// call sends after it changed them (the real extension sends it a moment later).
 func (e *Extension) Hold(method string) func() {
 	ch := make(chan struct{})
 	e.mu.Lock()
@@ -270,11 +274,16 @@ func (e *Extension) list() []Tab {
 	return out
 }
 
+// ReportTabs tells the server the Agent tabs now, as the extension does after a change.
+func (e *Extension) ReportTabs() error { return e.sendTabs() }
+
+// sendTabs tells the server the Agent tabs. The table stays as listed until the list is sent, so lists go out in the
+// order the table changed, as from the real extension (one thread lists and sends): a list made before a call's change
+// never follows that call's result.
 func (e *Extension) sendTabs() error {
 	e.mu.Lock()
-	l := e.list()
-	e.mu.Unlock()
-	return e.send(map[string]any{"type": "tabs", "tabs": l})
+	defer e.mu.Unlock()
+	return e.send(map[string]any{"type": "tabs", "tabs": e.list()})
 }
 
 func (e *Extension) loop() {
@@ -326,6 +335,12 @@ func (e *Extension) loop() {
 				}
 				_ = e.send(msg)
 				if changed {
+					e.mu.Lock()
+					held := e.hold[HeldTabs]
+					e.mu.Unlock()
+					if held != nil {
+						<-held
+					}
 					_ = e.sendTabs()
 				}
 			}()
