@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Entitlements of the app and of every program inside it (Electron's helpers, the bundled Node, loop-server). They take effect under the
+  hardened runtime of a Developer ID build: V8 in Electron and in the bundled Node needs the first two, and Node loads native add-ons built
+  on this machine (plugin npm packages), which library validation would refuse. Same keys as electron-builder's default.
+-->
+<plist version="1.0">
+  <dict>
+    <key>com.apple.security.cs.allow-jit</key>
+    <true/>
+    <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+    <true/>
+    <key>com.apple.security.cs.disable-library-validation</key>
+    <true/>
+  </dict>
+</plist>
