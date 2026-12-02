@@ -16,6 +16,9 @@
 #
 # --only builds for another platform than this machine's (Go cross-compiles; the Node of that platform is downloaded);
 # --smoke starts the result once, so it needs the target to be this machine.
+# LOOP_NOW_CODESIGN_IDENTITY (macOS only): sign the macOS loopctl binaries with this identity before their manifest is
+# written (release.yml sets it to the Developer ID Application identity when the signing secrets are there; the desktop
+# app's packaging signs everything else in the bundle). Unset: they keep the linker's ad-hoc signature.
 # Needs: Go, Node 24.21.0 (to build the console, the plugin host and the Chrome extension), git, curl, and network
 # access (to download Node and install the dependencies).
 set -euo pipefail
@@ -68,9 +71,9 @@ step "Build the plugin host"
 step "Build the Chrome extension"
 (cd "$root/extension" && npm ci --no-audit --no-fund && npm run build)
 
-step "Build the loopctl release directory $version"
+step "Build the loopctl release directory $version${LOOP_NOW_CODESIGN_IDENTITY:+ (macOS binaries signed)}"
 rm -rf "$cache/loopctl-dist"
-(cd "$root" && go run ./cmd/loopctl-dist -version "$version" -out "$cache/loopctl-dist")
+(cd "$root" && go run ./cmd/loopctl-dist -version "$version" -out "$cache/loopctl-dist" ${LOOP_NOW_CODESIGN_IDENTITY:+-codesign "$LOOP_NOW_CODESIGN_IDENTITY"})
 
 step "Build loop-server ${version} ($goos/${goarch}, console embedded)"
 (cd "$root" && CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build -trimpath -tags embedweb \

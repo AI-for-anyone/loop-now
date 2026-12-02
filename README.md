@@ -49,7 +49,8 @@ Codex, Pi…) as you would for your terminal.
 
 **[Download the latest Loop Now for Mac →](https://github.com/AI-for-anyone/loop-now/releases/latest)** (`loop-now-desktop-<version>-mac-arm64.dmg`)
 
-The app is not notarized yet: on first launch open **System Settings › Privacy & Security** and click **Open Anyway**.
+The app is signed and notarized by Apple: double-click it like any downloaded Mac app. (Up to v0.3.9 it was not notarized;
+on the first launch of those versions open **System Settings › Privacy & Security** and click **Open Anyway**.)
 
 <a id="install-with-your-agent"></a>
 
@@ -204,8 +205,8 @@ Full guides: **[loop-now.app](https://loop-now.app/)** —
 
 ### Desktop app
 
-- **Install:** open the DMG, drag Loop Now into Applications. First launch: **System Settings › Privacy & Security › Open
-  Anyway** (the app is ad-hoc signed, not notarized).
+- **Install:** open the DMG, drag Loop Now into Applications and open it. The app is signed and notarized by Apple (up to
+  v0.3.9 the first launch needs **System Settings › Privacy & Security › Open Anyway**).
 - **Running:** a Loop Now icon sits in the menu bar. Closing the window keeps the server and the Agents running; **Quit** in
   the menu stops everything.
 - **Command line:** install `loopctl` from the menu bar icon › **Install Command Line Tool…** or **Global settings ›

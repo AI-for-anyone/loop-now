@@ -72,8 +72,9 @@ Note the version (`tag_name`, for example `v0.3.7`; the files use it without the
    open -a "Loop Now"
    ```
 
-4. The app is not notarized by Apple yet, so macOS refuses the first launch. Tell the person: open **System Settings ›
-   Privacy & Security**, find Loop Now in the Security section, click **Open Anyway**, confirm. It does not ask again.
+4. The app is signed and notarized by Apple, so macOS opens it. Releases up to v0.3.9 were not notarized: if macOS refuses
+   the first launch of one of those, tell the person: open **System Settings › Privacy & Security**, find Loop Now in the
+   Security section, click **Open Anyway**, confirm. It does not ask again.
 5. The console opens in the Loop Now window and a Loop Now icon appears in the menu bar. The `loopctl` command line tool is
    not installed by default; tell the person they can install it any time from the menu bar icon › **Install Command Line
    Tool…** or **Global settings › Command line tool** (it asks for the macOS password).

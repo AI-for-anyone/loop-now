@@ -11,12 +11,12 @@ Loop Now 面向本地单实例。控制台没有登录功能，应通过本机�
 一个 DMG 里带着服务端、控制台和 Node；想用哪些 Agent CLI（Claude Code、Codex、Pi……），就像平时在终端里用那样自己装上。
 
 1. 从 [Releases](https://github.com/AI-for-anyone/loop-now/releases/latest) 下载 `loop-now-desktop-<版本>-mac-arm64.dmg`，打开后把 Loop Now 拖进"应用程序"。
-2. 第一次打开：安装包目前没有 Apple 公证，macOS 会提示无法验证开发者。到"系统设置 › 隐私与安全性"，在"安全性"一栏点"仍要打开"，之后不再提示。
+2. 第一次打开：应用经过 Apple 签名和公证，像别的下载来的 Mac 应用一样打开；macOS 只会问一次是否打开来自互联网的应用。v0.3.9 及更早的版本没有公证，macOS 会提示无法验证开发者：到"系统设置 › 隐私与安全性"，在"安全性"一栏点"仍要打开"，之后不再提示。
 3. 启动后菜单栏出现 Loop Now 图标，窗口里就是控制台。关掉窗口，服务端和 Agent 仍在后台运行；要彻底停止，从菜单栏图标选"退出"。
 
 数据在哪：数据库和每日备份在 `~/Library/Application Support/Loop Now/default/data`，Agent 工作区在 `/Users/Shared/loop-now-desktop/default`，日志在 `~/Library/Logs/Loop Now/default`。桌面版默认不使用源码安装的 `~/.loop_now` 和 `/Users/Shared/loop-now`，两种安装可以并存；要接过源码安装，见[下文](#moving-to-the-desktop-app)。要用一套独立的数据试用，带参数启动：`open -a "Loop Now" --args --profile=trial`。
 
-更新：退出 Loop Now，用新的 DMG 替换"应用程序"里的 app，再打开，数据保留。菜单栏的"检查更新"会提示新版本并打开下载页；签名公证完成后才会改为自动安装。
+更新：退出 Loop Now，用新的 DMG 替换"应用程序"里的 app，再打开，数据保留。菜单栏的"检查更新"会提示新版本并打开下载页，不会自己安装。
 
 桌面版里的 Agent 用这台电脑上装好的 CLI 来跑（Claude Code、Codex、Pi、Antigravity、Grok），各用各自的登录；CLI 账号、插件都在控制台里配置，和源码安装相同。外部身份和 `loopctl` 用的对外 TLS 端口桌面版会自动开在本机（127.0.0.1，端口第一次由系统选、之后沿用），证书是服务端自己维护的自签证书。菜单栏图标 › "外部身份连接方式…" 显示地址、证书位置和把令牌配进 `loopctl` 的命令（`loopctl config set default --server https://127.0.0.1:<端口> --ca-file "<证书>" --token-stdin`），可以一键复制；令牌在控制台的"外部身份"里签发。目前只接受本机的连接。
 
