@@ -1,0 +1,36 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // The Loop Now website: the VitePress build of docs/ (built for Cloudflare, the default of `npm run build` in docs/)
+  // as static assets, plus a small router (src/index.ts) that hands the relay's pages for people to the relay Worker.
+  //
+  // It has no address of its own here: the cutover to https://loop-now.app (moving the apex custom domain from the relay
+  // Worker to this one) is a separate step, run by loop-now-backend with the person's go-ahead. That step adds
+  //   "routes": [{ "pattern": "loop-now.app", "custom_domain": true }]
+  // here. Deploying, from the repository root, after `npm ci` in docs/ and site/:
+  //   npm run build --prefix docs && npm run deploy --prefix site
+  // No key is kept in the repository: wrangler reads CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID from the
+  // environment (or Cloudflare's own build runs it).
+  "name": "loop-now-site",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  // No usage telemetry from wrangler: this covers the commands that read this file; the npm scripts also set
+  // WRANGLER_SEND_METRICS=false, which covers the rest (dev, types).
+  "send_metrics": false,
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "directory": "../docs/.vitepress/dist",
+    "binding": "ASSETS",
+    // VitePress builds clean addresses (cleanUrls): /guide/concepts is guide/concepts.html, /zh/ is zh/index.html.
+    "html_handling": "auto-trailing-slash",
+    // An address with no file gets the site's own 404.html with status 404.
+    "not_found_handling": "404-page",
+    // The relay's paths go to the Worker even if the build ever had a file there; must equal relayPatterns in
+    // src/index.ts. Every other request that matches a file is served without running the Worker.
+    "run_worker_first": ["/computers", "/computers/*", "/open/*", "/api/*", "/healthz"]
+  },
+  "services": [
+    // The relay Worker (loop-now-backend), called directly inside Cloudflare.
+    { "binding": "RELAY", "service": "loop-now-relay" }
+  ]
+}
