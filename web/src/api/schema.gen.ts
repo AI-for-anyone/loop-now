@@ -668,6 +668,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tool-images/{imageId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                imageId: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Read an image Loop Now kept of a tool call (TimelineTool.images), such as a browser screenshot
+         * @description 404 when there is no such image.
+         */
+        get: operations["getToolImage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/browser": {
         parameters: {
             query?: never;
@@ -5966,6 +5988,8 @@ export interface components {
             tool: "tabs_list" | "tabs_create" | "navigate" | "read_page" | "get_page_text" | "find" | "screenshot" | "click" | "type" | "press_key" | "scroll" | "tabs_close" | "wait";
             /** @description The tool's arguments */
             input: Record<string, never>;
+            /** @description The CLI's id of the tool call, from the MCP request's _meta (Claude Code's claudecode/toolUseId, Codex's callId); a screenshot is kept with that tool call in the run record (TimelineTool.images). Without it the screenshot is not kept */
+            toolCallId?: string;
         };
         BrowserActionResult: {
             content: components["schemas"]["BrowserActionContent"][];
@@ -7289,7 +7313,7 @@ export interface components {
             at: string;
             info: Record<string, never>;
         };
-        /** @description One tool call; at is the start time. A shell command may include its length-bounded, redacted command; a file tool its file and a search tool its pattern or query as target. No other arguments and no output are included */
+        /** @description One tool call; at is the start time. A shell command may include its length-bounded, redacted command; a file tool its file and a search tool its pattern or query as target. No other arguments and no output are included, except the images Loop Now kept of the call (images, such as browser screenshots) */
         TimelineTool: {
             /**
              * @description discriminator enum property added by openapi-typescript
@@ -7308,6 +7332,18 @@ export interface components {
             /** Format: date-time */
             endedAt: string | null;
             durationMs: number | null;
+            /** @description The images the call returned that Loop Now kept (Loop Now's browser screenshots), in the order they came; omitted when there are none */
+            images?: components["schemas"]["ToolImage"][];
+        };
+        /** @description An image a tool call returned that Loop Now kept, such as a browser screenshot; GET /tool-images/{imageId} gives its bytes */
+        ToolImage: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            mimeType: "image/jpeg" | "image/png";
+            /** @description In pixels; null when not known */
+            width: number | null;
+            height: number | null;
         };
         /** @description One usage record from a model call (assistant), the tool itself (tool), context compaction (compaction), cache warming (cache_warm) or something else (other) */
         TimelineModelCall: {
@@ -12084,6 +12120,34 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["ValidationFailed"];
+        };
+    };
+    getToolImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                imageId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The image */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                    "image/png": string;
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     getBrowser: {
