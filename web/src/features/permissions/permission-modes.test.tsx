@@ -11,7 +11,7 @@ import { chooseModel, runnerTab } from '@/test/model-picker'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
 import { baseHandlers } from '@/test/shell'
-import { withAllRuntimes } from '@/test/runtimes'
+import { withAllRuntimes, withFullOnlyPi } from '@/test/runtimes'
 
 const claude = (overrides: Partial<Schemas['Agent']> = {}) => makeAgent({ model: { provider: 'claude-code', modelId: 'sonnet' }, runtime: 'claude-code', ...overrides })
 
@@ -65,10 +65,30 @@ describe('The permission mode in the message box', () => {
     expect(options.map((opt) => opt.textContent)).toContainEqual(expect.stringMatching(/^Claude Code/))
   })
 
-  // The person looked for Pi and it wasn't there (“这里没有pi”): a runtime the Agent can't use as it is set up is listed greyed with
-  // the reason, and picking it offers the fix in place.
-  it('an Agent that asks before acting sees Pi greyed with the reason instead of not at all', async () => {
+  // Pi asks before acting since 2026-12-02 (“Pi 需要auto模式，或者每一步都接受”): an Agent in any mode can move to it and keeps its mode.
+  it('an Agent that asks before acting sees Pi as any other runtime', async () => {
     const { user } = await renderChat({ agent: claude({ permissionMode: 'auto' }), handlers: catalogHandlers })
+    const menu = await openHarness(user)
+    const pi = await within(menu).findByRole('option', { name: /^Pi/ })
+    expect(pi).not.toHaveTextContent('Full access only')
+    expect(pi).not.toHaveAttribute('title', 'Pi only runs in Full access')
+  })
+
+  it('a Pi Agent has every mode, its Auto said in Pi\'s own words, and with its own configuration a note on its Pi extensions', async () => {
+    const { user } = await renderChat({ agent: makeAgent({ permissionMode: 'auto', useLocalConfig: true }), handlers: catalogHandlers })
+    const perms = await openPermissions(user)
+    for (const radio of within(perms).getAllByRole('radio')) expect(radio).toBeEnabled()
+    expect(within(perms).getByText("Loop Now's rules let reading and edits in the working folder through and always ask about risky actions; anything else is first checked by the Agent's own model, one small extra model call")).toBeInTheDocument()
+    expect(within(perms).getByText('Your own Pi configuration is on: the Pi extensions you installed also run, and these approvals do not bind them')).toBeInTheDocument()
+  })
+
+  // The person looked for Pi and it wasn't there (“这里没有pi”): a runtime the Agent can't use as it is set up is listed greyed with
+  // the reason, and picking it offers the fix in place. No runtime runs only in Full access since Pi asks (2026-12-02); these use a Pi
+  // that does, as before.
+  const fullOnly = http.get(apiUrl('/runtime-definitions'), () => HttpResponse.json(withFullOnlyPi()))
+
+  it('an Agent that asks before acting sees a runtime that runs only in Full access greyed with the reason instead of not at all', async () => {
+    const { user } = await renderChat({ agent: claude({ permissionMode: 'auto' }), handlers: [fullOnly, ...catalogHandlers] })
     const menu = await openHarness(user)
     const pi = await within(menu).findByRole('option', { name: /^Pi/ })
     expect(pi).toHaveTextContent(/^PiFull access only$/)
@@ -76,10 +96,10 @@ describe('The permission mode in the message box', () => {
     expect(within(menu).getByRole('option', { name: /^Claude Code/ })).not.toHaveTextContent('Full access only')
   })
 
-  it('picking the greyed Pi asks first; confirming switches to Full access and Pi together, in one save with the model', async () => {
+  it('picking the greyed runtime asks first; confirming switches to Full access and it together, in one save with the model', async () => {
     const agent = claude({ permissionMode: 'auto' })
     const api = patches(agent)
-    const { user } = await renderChat({ agent, handlers: [api.handler, ...catalogHandlers] })
+    const { user } = await renderChat({ agent, handlers: [fullOnly, api.handler, ...catalogHandlers] })
     const menu = await openHarness(user)
     await user.click(await within(menu).findByRole('option', { name: /^Pi/ }))
     expect(within(menu).getByText('Pi only runs in Full access', { selector: 'p' })).toBeInTheDocument()
@@ -97,7 +117,7 @@ describe('The permission mode in the message box', () => {
   it('cancelling the question changes nothing, and leaving the model list without a model drops the switch', async () => {
     const agent = claude({ permissionMode: 'supervised' })
     const api = patches(agent)
-    const { user } = await renderChat({ agent, handlers: [api.handler, http.get(apiUrl('/model-providers'), () => HttpResponse.json(withClaudeCode)), ...catalogHandlers] })
+    const { user } = await renderChat({ agent, handlers: [fullOnly, api.handler, http.get(apiUrl('/model-providers'), () => HttpResponse.json(withClaudeCode)), ...catalogHandlers] })
     let menu = await openHarness(user)
     await user.click(await within(menu).findByRole('option', { name: /^Pi/ }))
     await user.click(within(menu).getByRole('button', { name: 'Cancel' }))
@@ -132,10 +152,21 @@ describe('Who runs the Agent on its config page', () => {
     return screen.findByRole('dialog', { name: 'Runs on' })
   }
 
-  it('lists Pi greyed with the reason for an Agent that asks before acting; confirming lets its models be chosen, and saving sends Full access with the model', async () => {
+  const fullOnly = http.get(apiUrl('/runtime-definitions'), () => HttpResponse.json(withFullOnlyPi()))
+
+  it('lists Pi for an Agent that asks before acting as any other runtime', async () => {
+    const agent = claude({ permissionMode: 'auto' })
+    const { user } = await renderConfig({ agent, handlers: [http.get(apiUrl('/model-providers'), () => HttpResponse.json(withClaudeCode))] })
+    const picker = await openRunner(user)
+    const tab = await runnerTab(picker, 'Pi')
+    expect(tab).not.toHaveAccessibleName(/Full access only/)
+    expect(tab).not.toHaveTextContent('Full access only')
+  })
+
+  it('lists a runtime that runs only in Full access greyed with the reason for an Agent that asks before acting; confirming lets its models be chosen, and saving sends Full access with the model', async () => {
     const agent = claude({ permissionMode: 'auto' })
     const api = patches(agent)
-    const { user } = await renderConfig({ agent, handlers: [api.handler, http.get(apiUrl('/model-providers'), () => HttpResponse.json(withClaudeCode))] })
+    const { user } = await renderConfig({ agent, handlers: [fullOnly, api.handler, http.get(apiUrl('/model-providers'), () => HttpResponse.json(withClaudeCode))] })
     const picker = await openRunner(user)
     const tab = await runnerTab(picker, 'Pi')
     expect(tab).toHaveAccessibleName('Pi, Full access only')
@@ -155,7 +186,7 @@ describe('Who runs the Agent on its config page', () => {
   it('cancelling goes back to the runtime in use and changes nothing; a model of another runtime does not carry Full access', async () => {
     const agent = claude({ permissionMode: 'supervised' })
     const api = patches(agent)
-    const { user } = await renderConfig({ agent, handlers: [api.handler, http.get(apiUrl('/model-providers'), () => HttpResponse.json(withClaudeCode))] })
+    const { user } = await renderConfig({ agent, handlers: [fullOnly, api.handler, http.get(apiUrl('/model-providers'), () => HttpResponse.json(withClaudeCode))] })
     const picker = await openRunner(user)
     await user.click(await runnerTab(picker, 'Pi'))
     await user.click(within(picker).getByRole('button', { name: 'Cancel' }))

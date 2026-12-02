@@ -7,6 +7,14 @@ export const permissions = {
     auto: { name: '自动审查', hint: '由 CLI 自己的自动审查放行常规操作，拿不准的再问你' },
     full: { name: '完全放开', hint: '运行命令、改文件都不问你（以前一直是这样）' },
   },
+  // Auto on a runtime that has no review of its own, keyed by runtime id: Pi runs by Loop Now's rules and a short check by its own model.
+  autoByRuntime: {
+    pi: '按 Loop Now 的规则：读文件、改工作文件夹里的文件直接做，危险的操作一定问你；拿不准的先让它自己的模型看一眼（多一次小的模型调用），不放心再问你',
+  } as Record<string, string>,
+  // With the person's own configuration on, keyed by runtime id: what the approvals do not cover.
+  ownConfigByRuntime: {
+    pi: '已用你本机的 Pi 配置：你自己装的 Pi 扩展也会运行，它们不受这里的批准限制',
+  } as Record<string, string>,
   current: (mode: string) => `批准模式：${mode}`,
   // A runtime without the chosen mode runs it as Supervised, never as Full access.
   fallback: (runtime: string, mode: string) => `${runtime} 没有「${mode}」，会按「逐项批准」运行`,
@@ -34,7 +42,7 @@ export const permissions = {
     rejecting: '正在拒绝…',
     reasonLabel: '拒绝理由',
     reasonPlaceholder: '写下理由会拒绝它',
-    reasonTold: { 'claude-code': '写下理由会拒绝它，并把理由告诉它' } as Record<string, string>,
+    reasonTold: { 'claude-code': '写下理由会拒绝它，并把理由告诉它', pi: '写下理由会拒绝它，并把理由告诉它' } as Record<string, string>,
     reasonNotTold: (runtime: string) => `${runtime} 收不到理由，理由只记在这个请求上`,
     rejectWithReason: '拒绝并说明',
     waiting: (count: number) => `${count} 个请求在等你批准，回复先停在这里`,

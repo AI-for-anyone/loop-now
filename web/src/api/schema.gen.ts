@@ -4752,16 +4752,17 @@ export interface components {
              */
             stopEndsBackgroundTasks: boolean;
             /**
-             * @description The permission modes the runtime has, in the order supervised, accept_edits, auto, full. Claude Code, Codex,
-             *     Grok and Antigravity have all four; a local ACP command has supervised and full; Pi has only full. An Agent
-             *     set to a mode its runtime lacks runs as supervised.
+             * @description The permission modes the runtime has, in the order supervised, accept_edits, auto, full. Pi, Claude Code,
+             *     Codex, Grok and Antigravity have all four; a local ACP command has supervised and full. An Agent set to a mode
+             *     its runtime lacks runs as supervised. Pi asks through a small extension Loop Now loads into it (see
+             *     PermissionMode for what its auto does).
              */
             permissionModes: components["schemas"]["PermissionMode"][];
             /**
              * @description In supervised, accept_edits and auto, the runtime decides by its own permission rules and settings what to
              *     ask about, so some commands and file changes go ahead without a PermissionRequest (the console says so).
-             *     True for Grok, Antigravity and the local ACP commands; false for Claude Code and Codex, which ask about
-             *     every action the mode does not allow, and for Pi, which has only full.
+             *     True for Grok, Antigravity and the local ACP commands; false for Pi, Claude Code and Codex, which ask about
+             *     every action the mode does not allow.
              */
             permissionAsksByOwnRules: boolean;
             /** @description It can work in a folder on this computer the person picks (Agent.workingDirectory); every runtime can. */
@@ -5298,7 +5299,7 @@ export interface components {
             useLocalConfig?: boolean;
             /** @description See Agent.chromeAccess. Omitting it on create is the same as false; omitting it on update keeps the current value. */
             chromeAccess?: boolean;
-            /** @description Omitting it on create takes the default (GET /permission-settings) where the model's runtime offers that mode, else supervised where the runtime can ask, else full; so an Agent created on Pi without a mode gets full whatever the default is. Omitting it on update keeps the current value. An explicit mode other than full with a Pi model is 422 (on create, on update, and with a switch to Pi), and so is a switch to Pi of an Agent whose mode is not full. A change applies from the next message. */
+            /** @description Omitting it on create takes the default (GET /permission-settings) where the model's runtime offers that mode, else supervised where the runtime can ask, else full. Omitting it on update keeps the current value. A mode the runtime lacks is kept and runs as supervised. A change applies from the next message. */
             permissionMode?: components["schemas"]["PermissionMode"];
         };
         ProjectPrompt: {
@@ -5320,8 +5321,8 @@ export interface components {
          *     message that failed to start there, for example because it is not installed or not logged in, does not count),
          *     the earlier session simply continues and nothing is handed over. A change of provider or model within one runtime
          *     keeps that runtime's session. Records from before this behaviour show a session reset with reason
-         *     runtime_changed at each change of runtime. An Agent with a permission mode other than full cannot move to Pi
-         *     (422); a working folder moves with it, as every runtime can work in one.
+         *     runtime_changed at each change of runtime. The working folder and the permission mode move with it, as every
+         *     runtime can work in a folder and ask before acting (a mode the new runtime lacks runs as supervised).
          */
         AgentUpdate: {
             name?: components["schemas"]["EntityName"];
@@ -5342,7 +5343,7 @@ export interface components {
             useLocalConfig?: boolean;
             /** @description See Agent.chromeAccess. Omitting it on create is the same as false; omitting it on update keeps the current value. */
             chromeAccess?: boolean;
-            /** @description Omitting it on create takes the default (GET /permission-settings) where the model's runtime offers that mode, else supervised where the runtime can ask, else full; so an Agent created on Pi without a mode gets full whatever the default is. Omitting it on update keeps the current value. An explicit mode other than full with a Pi model is 422 (on create, on update, and with a switch to Pi), and so is a switch to Pi of an Agent whose mode is not full. A change applies from the next message. */
+            /** @description Omitting it on create takes the default (GET /permission-settings) where the model's runtime offers that mode, else supervised where the runtime can ask, else full. Omitting it on update keeps the current value. A mode the runtime lacks is kept and runs as supervised. A change applies from the next message. */
             permissionMode?: components["schemas"]["PermissionMode"];
         };
         Agent: {
@@ -5388,7 +5389,9 @@ export interface components {
              *     its auto memory and built-in skills, the real HOME and the login shell's PATH with the person's own git, gh and
              *     ssh logins whatever the local-mode switches say, and no project accounts; Loop Now still adds loopctl and its
              *     system prompt. Codex loads ~/.codex as it always does. The permission mode
-             *     is the control over risky actions.
+             *     is the control over risky actions. Pi also loads the person's own extensions; they run after Loop Now's
+             *     permission extension and are not bound by its approvals, so in a mode other than full they can still change
+             *     an approved action or act without asking.
              */
             useLocalConfig: boolean;
             /**
@@ -5712,6 +5715,11 @@ export interface components {
          *     commands and changing files; accept_edits: file changes in the working folder go ahead, commands ask; auto: the
          *     runtime's own automatic review approves routine actions and asks about the others; full: it never asks. A
          *     request to approve is a PermissionRequest; the reply waits until someone answers it in the chat or the Inbox.
+         *     Pi has no review of its own, so in its auto Loop Now's rules decide: reading, and changing files in the working
+         *     folder, go ahead; a short list of read-only commands runs; risky actions (sudo, deleting or writing outside the
+         *     working folder, force pushes and history rewrites, piping a download into a shell, credential, keychain and ssh
+         *     files, publishing packages, system settings) always ask; anything else is first put to the Agent's own model in
+         *     one small extra call (counted in the run's usage as kind other), and asks when the model does not say yes.
          *     Not every runtime has every mode (RuntimeCapabilities.permissionModes): a mode a runtime lacks runs as
          *     supervised, never as full.
          *     Grok, Antigravity and the local ACP commands decide by their own permission rules and settings what to ask

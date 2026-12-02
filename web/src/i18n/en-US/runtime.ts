@@ -6,7 +6,7 @@ export const runtime = {
   differences: {
     title: (name: string) => `Running on ${name}`,
     home: 'It runs with your home directory and logins on this computer: gh, git and other commands it runs use your own logins.',
-    commands: "Whether it asks before running commands depends on its permission mode; on Full access it doesn't, the same as Pi Agents.",
+    commands: "Whether it asks before running commands depends on its permission mode; on Full access it doesn't.",
     noCommands: 'It lists no commands of its own in the / menu.',
   },
   status: {

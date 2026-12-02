@@ -72,6 +72,10 @@ export const config = {
       generic: ['你在这台电脑上为这个 CLI 做的配置', '本机的 HOME 和 PATH，你自己的 git、gh、ssh 登录'],
       alsoKept: '项目账号不再用于它；Loop Now 仍会加上收件箱和 loopctl，它照样能收发消息。',
       risk: '它能做的事和你在终端里一样多，靠下面的批准模式把关。',
+      // What the permission mode does not hold back once this is on, keyed by runtime id; shown on and off.
+      approvalsByRuntime: {
+        pi: '打开后，你自己装的 Pi 扩展也会运行，它们不受这里的批准限制。',
+      } as Record<string, string>,
       // A runtime that always runs with the person's own login and settings (realHome without localConfig): the switch stays on.
       alwaysOwn: (runtime: string) => `${runtime} 一直用你这台电脑上自己的登录和配置，这个开关对它不起作用。`,
       unsupported: (runtime: string) => `${runtime} 不能用你本机的 CLI 配置。`,
