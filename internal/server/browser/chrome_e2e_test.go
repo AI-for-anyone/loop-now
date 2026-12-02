@@ -595,3 +595,83 @@ func TestRealChromeDebuggerBar(t *testing.T) {
 		t.Fatalf("a screenshot after the bar went brought it back: %d", h)
 	}
 }
+
+// TestRealChromeListsAPageThatKeepsChanging checks, in a real Chrome, that the extension still sends its list of Agent
+// tabs while a page keeps changing (its title every 25 ms), at least once a second, and that Stop all then answers
+// with no Agent tab (LOOP_NOW_TEST_CHROME and LOOP_NOW_TEST_EXTENSION_DIR, as TestRealChrome).
+func TestRealChromeListsAPageThatKeepsChanging(t *testing.T) {
+	bin, ext := os.Getenv("LOOP_NOW_TEST_CHROME"), os.Getenv("LOOP_NOW_TEST_EXTENSION_DIR")
+	if bin == "" || ext == "" {
+		t.Skip("set LOOP_NOW_TEST_CHROME and LOOP_NOW_TEST_EXTENSION_DIR to run it")
+	}
+	ctx := context.Background()
+	st := sqlitetest.NewStore(t)
+	dc, err := st.EnsureDefaults(ctx, "Org", "Project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := st.CreateAgentWithSettings(ctx, store.ProjectScope(dc.Project.ID), "leader", "claude-code", "m", "", nil, nil, store.AgentSettings{ChromeAccess: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := &browser.Service{Store: st, Callers: callers{a.ID: {Mode: executor.ModeFull, Runtime: "claude-code", Chrome: true}}, Asker: &asker{}, CallTimeout: 30 * time.Second}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+browser.ConnectPath, func(w http.ResponseWriter, r *http.Request) { svc.ServeExtension(w, r) })
+	mux.HandleFunc("GET /busy", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte(`<title>tick 0</title><script>let n = 0; setInterval(() => { document.title = 'tick ' + ++n }, 25)</script>`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	dir := t.TempDir()
+	folder, err := browser.PrepareFolder(ext, filepath.Join(dir, "ext"), srv.URL, testKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.Key, svc.Folder, svc.Bundled = folder.Key, folder.Path, folder.Version
+	c := startChrome(t, bin, filepath.Join(dir, "profile"))
+	if r := c.send(t, "Extensions.loadUnpacked", map[string]any{"path": folder.Path}); !strings.Contains(string(r), `"id"`) {
+		t.Fatalf("loadUnpacked: %s", r)
+	}
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		if s, _ := svc.State(ctx); s.Extension.Connected {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the extension never connected")
+		}
+	}
+	if res, err := svc.Run(ctx, browser.Who{Instance: a.ID, Agent: a.ID}, "tabs_create", []byte(`{"url":"`+srv.URL+`/busy"}`)); err != nil || res.IsError {
+		t.Fatalf("tabs_create: %+v %v", res, err)
+	}
+	// In front, where Chrome does not slow the page's timers down to once a second (a tab in the background changes
+	// its title only that often, which leaves the lists their quiet moment).
+	var targets struct {
+		TargetInfos []struct {
+			TargetID string `json:"targetId"`
+			URL      string `json:"url"`
+		} `json:"targetInfos"`
+	}
+	_ = json.Unmarshal(c.send(t, "Target.getTargets", map[string]any{}), &targets)
+	for _, ti := range targets.TargetInfos {
+		if strings.HasSuffix(ti.URL, "/busy") {
+			c.send(t, "Target.activateTarget", map[string]any{"targetId": ti.TargetID})
+		}
+	}
+	// Each list the extension sends brings the title the page has then.
+	titles := map[string]bool{}
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline) && len(titles) < 3; time.Sleep(50 * time.Millisecond) {
+		if s, _ := svc.State(ctx); len(s.Tabs) == 1 {
+			titles[s.Tabs[0].Title] = true
+		}
+	}
+	if len(titles) < 3 {
+		t.Fatalf("the lists stopped while the page kept changing: titles seen %v", titles)
+	}
+	if err := svc.Stop(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := svc.State(ctx); len(s.Tabs) != 0 {
+		t.Fatalf("after Stop all: %+v", s.Tabs)
+	}
+}
