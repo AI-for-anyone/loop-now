@@ -18,8 +18,8 @@ export interface PlatformStampToggle {
 
 // What the platform did between two turns, as a stamp centered on a dashed rule, so it never reads as the Agent's reply: a
 // "Platform" tag (riso yellow in Plate, an accent tag in mono), an icon, one plain sentence, the time and, where there is
-// something to unfold under it, a toggle. The sentence truncates inside the pill (names shorten first, StampName); at phone width the tag,
-// icon and sentence flow as one centered paragraph above the time and action.
+// something to unfold under it, a toggle. The sentence truncates inside the pill (names shorten first, StampName); at phone width
+// the tag, icon and sentence flow as one centered paragraph above the time and toggle.
 // label is the whole sentence as text, for screen readers; sentence is what is drawn when it holds more than text (a plugin
 // sender's chip). tip is the hover tooltip (the first line of the message, the Agent's note).
 export function PlatformStamp({
