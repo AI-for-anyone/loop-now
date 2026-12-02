@@ -282,6 +282,109 @@ describe('relay client', () => {
     )
   })
 
+  it('registers an iOS APNs token with its environment', async () => {
+    const fetchMock = jest.fn(async () =>
+      jsonResponse(201, {
+        pushToken: {
+          platform: 'ios',
+          environment: 'sandbox',
+          deviceName: 'iPhone 17 · Loop Now app',
+          appVersion: '0.1.0',
+          locale: 'en',
+          kinds: ['approval_requested'],
+          createdAt: '2026-12-01T12:00:00.000Z',
+          updatedAt: '2026-12-01T12:00:00.000Z',
+        },
+      }),
+    )
+    const client = createRelayClient({
+      getToken: async () => 'tok-ios',
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    })
+
+    const result = await client.registerPushToken({
+      platform: 'ios',
+      token: 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90',
+      environment: 'sandbox',
+      deviceName: 'iPhone 17 · Loop Now app',
+      kinds: ['approval_requested'],
+    })
+
+    expect(result.platform).toBe('ios')
+    expect(result.environment).toBe('sandbox')
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://relay.loop-now.app/v1/app/push-tokens',
+      expect.objectContaining({
+        body: JSON.stringify({
+          platform: 'ios',
+          token: 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90',
+          environment: 'sandbox',
+          deviceName: 'iPhone 17 · Loop Now app',
+          kinds: ['approval_requested'],
+        }),
+      }),
+    )
+  })
+
+  it('never sends an environment for Android tokens', async () => {
+    const fetchMock = jest.fn(async () =>
+      jsonResponse(200, {
+        pushToken: {
+          platform: 'android',
+          deviceName: null,
+          appVersion: null,
+          locale: 'en',
+          kinds: [],
+          createdAt: '2026-11-30T12:00:00.000Z',
+          updatedAt: '2026-11-30T12:00:00.000Z',
+        },
+      }),
+    )
+    const client = createRelayClient({
+      getToken: async () => 'tok-android',
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    })
+
+    const result = await client.registerPushToken({
+      platform: 'android',
+      token: 'fcm-token-1234567890abcdef',
+      environment: 'production',
+      kinds: [],
+    })
+
+    expect(result.environment).toBeNull()
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://relay.loop-now.app/v1/app/push-tokens',
+      expect.objectContaining({
+        body: JSON.stringify({
+          platform: 'android',
+          token: 'fcm-token-1234567890abcdef',
+          kinds: [],
+        }),
+      }),
+    )
+  })
+
+  it('reports the relay refusing iOS tokens as invalid_request', async () => {
+    const fetchMock = jest.fn(async () =>
+      jsonResponse(400, {
+        error: { code: 'invalid_request', message: 'platform must be "android".' },
+      }),
+    )
+    const client = createRelayClient({
+      getToken: async () => 'tok-ios',
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    })
+
+    await expect(
+      client.registerPushToken({
+        platform: 'ios',
+        token: 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90',
+        environment: 'sandbox',
+      }),
+    ).rejects.toMatchObject({ status: 400, code: 'invalid_request' })
+  })
+
   it('unregisters a push token via DELETE /v1/app/push-tokens with skipCache and suppresses onUnauthorized when requested', async () => {
     const getToken = jest.fn(async () => 'fresh-signout-tok')
     const fetchMock = jest.fn(async () => new Response(null, { status: 204 }))

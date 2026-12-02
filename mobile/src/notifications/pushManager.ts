@@ -1,7 +1,8 @@
 import { Platform } from 'react-native'
 import * as Notifications from 'expo-notifications'
 import type { RelayClient } from '../relay/client'
-import type { PushPlatform } from '../relay/types'
+import type { PushEnvironment, PushPlatform } from '../relay/types'
+import { resolveApnsEnvironment } from './apnsEnvironment'
 import {
   enabledKindsFromPreferences,
   type NotificationPreferences,
@@ -16,6 +17,8 @@ export interface PushNotificationsRuntime {
   requestPermissionsAsync: () => Promise<{ granted: boolean; canAskAgain: boolean; status: string }>
   getDevicePushTokenAsync: () => Promise<{ data: unknown }>
   unregisterForNotificationsAsync: () => Promise<void>
+  // iOS: the APNs gateway this build's tokens belong to.
+  getPushEnvironmentAsync?: () => Promise<PushEnvironment>
 }
 
 export const defaultPushNotificationsRuntime: PushNotificationsRuntime = {
@@ -26,11 +29,14 @@ export const defaultPushNotificationsRuntime: PushNotificationsRuntime = {
   requestPermissionsAsync: () => Notifications.requestPermissionsAsync(),
   getDevicePushTokenAsync: () => Notifications.getDevicePushTokenAsync(),
   unregisterForNotificationsAsync: () => Notifications.unregisterForNotificationsAsync(),
+  getPushEnvironmentAsync: () => resolveApnsEnvironment(),
 }
 
-// The relay currently accepts Android (FCM) tokens; iOS (APNs) comes with the iOS app.
+// Android registers FCM tokens, iOS APNs device tokens.
 export function getSupportedPushPlatform(platformOS: string): PushPlatform | null {
-  return platformOS === 'android' ? 'android' : null
+  if (platformOS === 'android') return 'android'
+  if (platformOS === 'ios') return 'ios'
+  return null
 }
 
 export function normalizePermissionState(
@@ -55,6 +61,21 @@ export function extractValidPushToken(raw: unknown): string | null {
     if (code <= 0x20 || code >= 0x7f) return null
   }
   return trimmed
+}
+
+// The relay refused or missed the token after the system permission was settled. Carries that
+// answer, so the app can stop asking once the person allowed notifications even though the relay
+// call failed.
+export class PushRegistrationError extends Error {
+  readonly permission: NotificationPermissionState
+  readonly relayError: unknown
+
+  constructor(permission: NotificationPermissionState, relayError: unknown) {
+    super(relayError instanceof Error ? relayError.message : 'Push token registration failed.')
+    this.name = 'PushRegistrationError'
+    this.permission = permission
+    this.relayError = relayError
+  }
 }
 
 export interface SyncPushRegistrationParams {
@@ -107,6 +128,8 @@ export async function syncPushRegistration(
 
   let permResponse = await runtime.getPermissionsAsync()
   let permission = normalizePermissionState(runtime.platformOS, permResponse)
+  // iOS reports "undetermined" before the first ask and canAskAgain false once refused, which the
+  // rule below covers as well.
   if (permission === 'undetermined' && params.requestPermission) {
     permResponse = await runtime.requestPermissionsAsync()
     permission = normalizePermissionState(runtime.platformOS, permResponse)
@@ -125,14 +148,21 @@ export async function syncPushRegistration(
   }
 
   const kinds = enabledKindsFromPreferences(params.prefs)
-  await params.relay.registerPushToken({
-    platform,
-    token,
-    deviceName: params.deviceName,
-    appVersion: params.appVersion,
-    locale: params.locale,
-    kinds,
-  })
+  const environment =
+    platform === 'ios' ? await (runtime.getPushEnvironmentAsync ?? resolveApnsEnvironment)() : undefined
+  try {
+    await params.relay.registerPushToken({
+      platform,
+      token,
+      ...(environment ? { environment } : {}),
+      deviceName: params.deviceName,
+      appVersion: params.appVersion,
+      locale: params.locale,
+      kinds,
+    })
+  } catch (cause) {
+    throw new PushRegistrationError(permission, cause)
+  }
   await params.store.setLastRegisteredToken(params.userId, token)
   return { permission, registered: true, token }
 }
@@ -143,13 +173,14 @@ export interface UnregisterPushTokenParams {
   store: NotificationPreferencesStore
   runtime?: PushNotificationsRuntime
   knownToken?: string | null
-  // True on sign-out: also deletes the device's FCM token so the relay drops it even if offline.
+  // True on sign-out: also deletes the device's FCM token (Android) or unregisters from APNs (iOS), so
+  // the phone gets nothing more for this account even if the relay call fails.
   deleteLocalToken: boolean
   // True on sign-out: requests a fresh Clerk session token and suppresses 401 sign-out callbacks.
   freshAuthToken: boolean
 }
 
-// Unregisters this phone's push token at the relay, optionally deleting the local FCM token too.
+// Unregisters this phone's push token at the relay, optionally dropping the local push token too.
 // Every step runs even if an earlier step fails, returning the first error if any occurred.
 export async function unregisterCurrentPushToken(
   params: UnregisterPushTokenParams,
@@ -170,7 +201,7 @@ export async function unregisterCurrentPushToken(
         token = extractValidPushToken(fetched?.data)
       }
     } catch {
-      // Ignore FCM lookup errors during unregister/sign-out.
+      // Ignore push token lookup errors during unregister/sign-out.
     }
   }
 

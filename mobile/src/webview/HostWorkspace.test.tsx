@@ -9,7 +9,7 @@ import { HostWorkspace, type HostWorkspaceHandle } from './HostWorkspace'
 interface MockWebViewProps {
   source?: { uri?: string }
   applicationNameForUserAgent?: string
-  onShouldStartLoadWithRequest?: (req: { url: string }) => boolean
+  onShouldStartLoadWithRequest?: (req: { url: string; isTopFrame?: boolean }) => boolean
   onMessage?: (event: { nativeEvent: { data: string } }) => void
   onNavigationStateChange?: (nav: { url: string; canGoBack: boolean; loading: boolean }) => void
   onLoadStart?: () => void
@@ -106,6 +106,17 @@ describe('HostWorkspace', () => {
     expect(openUrlSpy).not.toHaveBeenCalled()
     expect(initialInstance?.props.onShouldStartLoadWithRequest?.({ url: 'https://example.org/docs' })).toBe(false)
     expect(openUrlSpy).toHaveBeenCalledWith('https://example.org/docs')
+
+    // iOS also asks about frames inside the page: they load in place and never open the browser.
+    openUrlSpy.mockClear()
+    const subframe = (url: string) =>
+      initialInstance?.props.onShouldStartLoadWithRequest?.({ url, isTopFrame: false })
+    expect(subframe('about:srcdoc')).toBe(true)
+    expect(subframe('https://studio.loop-now.app/raw/preview')).toBe(true)
+    expect(subframe('https://example.org/embed')).toBe(true)
+    expect(subframe('file:///etc/hosts')).toBe(false)
+    expect(subframe('javascript:alert(1)')).toBe(false)
+    expect(openUrlSpy).not.toHaveBeenCalled()
 
     // Hardware back navigates WebView history first when canGoBack is true, then falls back to computers list.
     initialInstance?.props.onNavigationStateChange?.({

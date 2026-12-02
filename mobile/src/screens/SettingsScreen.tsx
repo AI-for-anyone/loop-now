@@ -38,7 +38,7 @@ export interface SettingsScreenProps {
 export function SettingsScreen({
   accountLabel,
   signingOut,
-  notificationsSupported = Platform.OS === 'android',
+  notificationsSupported = Platform.OS === 'android' || Platform.OS === 'ios',
   notificationPermission = 'granted',
   notificationPrefs = defaultNotificationPreferences(),
   notificationSyncing = false,
@@ -161,9 +161,11 @@ export function SettingsScreen({
                   {t.settings.notificationsToggleLabel}
                 </Text>
                 <Text style={[styles.switchHint, { color: colors.ink500 }]}>
-                  {notificationsSupported
-                    ? t.settings.notificationsPrivacyNote
-                    : t.settings.notificationsUnsupported}
+                  {!notificationsSupported
+                    ? t.settings.notificationsUnsupported
+                    : Platform.OS === 'ios'
+                      ? t.settings.notificationsPrivacyNoteIos
+                      : t.settings.notificationsPrivacyNote}
                 </Text>
               </View>
               <Switch
@@ -275,7 +277,9 @@ export function SettingsScreen({
                     : t.settings.systemSettingsLink}
                 </Text>
                 <Text style={[styles.switchHint, { color: colors.ink500 }]}>
-                  {t.settings.androidSettingsHint}
+                  {Platform.OS === 'android'
+                    ? t.settings.androidSettingsHint
+                    : t.settings.iosSettingsHint}
                 </Text>
               </View>
               <Text style={[styles.chevron, { color: colors.ink500 }]}>›</Text>

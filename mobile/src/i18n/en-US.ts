@@ -107,9 +107,11 @@ export interface Messages {
     notificationsSection: string
     notificationsToggleLabel: string
     notificationsPrivacyNote: string
+    notificationsPrivacyNoteIos: string
     notificationsPermissionDenied: string
     notificationsUnsupported: string
     notificationsSyncError: string
+    notificationsIosNotReady: string
     notificationsKindsLabel: string
     kinds: {
       approval_requested: { label: string; hint: string }
@@ -121,6 +123,7 @@ export interface Messages {
     androidSettingsLink: string
     androidSettingsHint: string
     systemSettingsLink: string
+    iosSettingsHint: string
     computersSection: string
     computersLink: string
     computersHint: string
@@ -264,10 +267,14 @@ export const enUS: Messages = {
     notificationsToggleLabel: 'Push notifications',
     notificationsPrivacyNote:
       "Sends only who needs you and where through Google's push service — never conversation content.",
+    notificationsPrivacyNoteIos:
+      "Sends only who needs you and where through Apple's push service — never conversation content.",
     notificationsPermissionDenied:
       'Notifications are turned off in system settings. Enable them there to receive alerts.',
-    notificationsUnsupported: 'Push notifications are currently available on Android.',
+    notificationsUnsupported: 'Push notifications are not available on this device.',
     notificationsSyncError: 'Could not update notification settings with the relay. Try again.',
+    notificationsIosNotReady:
+      "The relay can't send notifications to iPhones yet. They start on their own once it is updated.",
     notificationsKindsLabel: 'Notify me about',
     kinds: {
       approval_requested: {
@@ -294,6 +301,7 @@ export const enUS: Messages = {
     androidSettingsLink: 'Android notification settings',
     androidSettingsHint: 'Manage channels, sound, and system permission.',
     systemSettingsLink: 'System notification settings',
+    iosSettingsHint: 'Manage alerts, sounds, and system permission.',
     computersSection: 'Navigation',
     computersLink: 'Your computers',
     computersHint: 'View online and offline computers on this account.',

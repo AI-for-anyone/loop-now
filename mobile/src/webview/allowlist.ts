@@ -115,3 +115,10 @@ export function isExpectedHostPairUrl(redirectTo: string, hostHostname: string):
     return false
   }
 }
+
+// Frames inside an allowed page (about:srcdoc, blob: previews, embeds) may load, except local files
+// and script URLs.
+export function isSubframeUrlAllowed(rawUrl: string): boolean {
+  const scheme = rawUrl.trim().toLowerCase().split(':', 1)[0]
+  return scheme !== '' && scheme !== 'file' && scheme !== 'javascript' && scheme !== 'vbscript'
+}

@@ -31,7 +31,7 @@ import {
 } from '../session/openFlow'
 import type { PairedStore } from '../session/pairedStore'
 import { useTheme } from '../theme/useTheme'
-import { classifyWebViewUrl } from './allowlist'
+import { classifyWebViewUrl, isSubframeUrlAllowed } from './allowlist'
 import {
   buildWebViewApplicationName,
   parseWebViewBridgeMessage,
@@ -351,6 +351,11 @@ export const HostWebView = forwardRef<HostWebViewHandle, HostWebViewProps>(funct
 
   const handleShouldStartLoad = useCallback(
     (request: ShouldStartLoadRequest): boolean => {
+      // iOS also asks about frames inside the page (Android only about the page itself). The page
+      // chose to embed them: they load in place, never in the browser or as another computer.
+      if (request.isTopFrame === false) {
+        return isSubframeUrlAllowed(request.url)
+      }
       return handleUrlDecision(request.url)
     },
     [handleUrlDecision],
@@ -539,6 +544,9 @@ export const HostWebView = forwardRef<HostWebViewHandle, HostWebViewProps>(funct
         domStorageEnabled
         javaScriptEnabled
         setSupportMultipleWindows
+        // iOS has no back button: an edge swipe goes back in the console's history, as Back does on
+        // Android.
+        allowsBackForwardNavigationGestures
         injectedJavaScriptBeforeContentLoaded={WEBVIEW_BRIDGE_SCRIPT}
         injectedJavaScriptBeforeContentLoadedForMainFrameOnly
         onShouldStartLoadWithRequest={handleShouldStartLoad}
