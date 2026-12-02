@@ -209,7 +209,7 @@ function run(): void {
           window.show()
           app.focus({ steal: true })
           const win = window.browserWindow
-          const options = { type: 'question' as const, ...prompt }
+          const options = { type: 'question' as const, message: prompt.message, detail: prompt.detail, buttons: prompt.buttons, defaultId: prompt.defaultId, cancelId: prompt.cancelId }
           const { response } = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options)
           return response
         },

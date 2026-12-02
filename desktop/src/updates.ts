@@ -265,9 +265,11 @@ export async function readWork(url: string): Promise<WorkInProgress | undefined>
   }
 }
 
-// The question before "Restart and Update". Cancel is the default answer, for Return as well as Escape: a restart cuts off whatever is
-// working, so it takes a deliberate click on "Restart and Update".
-export type UpdatePrompt = { message: string; detail: string; buttons: [string, string]; defaultId: number; cancelId: number }
+// The question before "Restart and Update". Cancel is the answer for Return as well as Escape: a restart cuts off whatever is working,
+// so it takes a deliberate click on "Restart and Update" (confirmId). Cancel must be the FIRST button: on macOS Electron gives Return to
+// defaultId and then Escape to cancelId by replacing that same button's key, which leaves no button with Return, and AppKit then sends
+// Return to the first button. With Cancel second, Return restarted (verify of 61de19e4). On macOS the first button sits rightmost.
+export type UpdatePrompt = { message: string; detail: string; buttons: [string, string]; defaultId: 0; cancelId: 0; confirmId: 1 }
 
 // How many Agents and task steps the restart interrupts. No question when nothing is working (idle: no server running); a general one
 // when the server could not say (unknown).
@@ -276,14 +278,15 @@ export function updatePrompt(work: WorkInProgress | 'idle' | 'unknown', version:
   return {
     message: s.update.confirmTitle(version),
     detail: work === 'unknown' ? s.update.unknownWork : s.update.busy(work.agents, work.taskSteps),
-    buttons: [s.update.confirm, s.update.cancel],
-    defaultId: 1,
-    cancelId: 1,
+    buttons: [s.update.cancel, s.update.confirm],
+    defaultId: 0,
+    cancelId: 0,
+    confirmId: 1,
   }
 }
 
 // Decides whether "Restart and Update" goes ahead: reads what is working, asks the person when anything is (ask resolves to the index of
-// the button chosen; anything but 0 is Cancel), and writes the counts and the answer to the shell log.
+// the button chosen; anything but confirmId is Cancel), and writes the counts and the answer to the shell log.
 export async function confirmRestart(o: {
   version: string
   readWork: () => Promise<WorkInProgress | 'idle' | 'unknown'>
@@ -300,6 +303,7 @@ export async function confirmRestart(o: {
   else o.note(`${at}: ${work.agents} Agents and ${work.taskSteps} task steps working; asking`)
   if (!prompt) return true
   const answer = await o.ask(prompt)
-  o.note(`${at}: the person chose ${answer === 0 ? 'Restart and Update' : 'Cancel'}`)
-  return answer === 0
+  const go = answer === prompt.confirmId
+  o.note(`${at}: the person chose ${go ? 'Restart and Update' : 'Cancel'} (button ${answer})`)
+  return go
 }
