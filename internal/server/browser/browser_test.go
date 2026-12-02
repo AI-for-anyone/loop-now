@@ -417,18 +417,27 @@ func TestTheReplyEndingEndsAWaitingAction(t *testing.T) {
 	x.Name("e1", "Buy")
 	done := make(chan struct{})
 	e.callers[e.a] = browser.Caller{Mode: executor.ModeSupervised, Runtime: "claude-code", RunID: e.callers[e.a].RunID, Chrome: true, Done: done}
+	asked := make(chan struct{}, 1)
 	reason := make(chan string, 1)
-	e.ask.answer = func(executor.PermissionAsk) executor.PermissionAnswer {
-		return executor.PermissionAnswer{Approved: true}
-	}
 	e.svc.Asker = askerFunc(func(ctx context.Context, q executor.PermissionAsk) executor.PermissionAnswer {
+		select {
+		case asked <- struct{}{}:
+		default:
+		}
 		<-ctx.Done()
 		reason <- executor.CancelReason(ctx)
 		return executor.PermissionAnswer{}
 	})
 	out := make(chan apitypes.BrowserActionResult, 1)
 	go func() { out <- e.run(e.a, "click", `{"tabId":`+itoa(tab)+`,"ref":"e1"}`) }()
-	time.Sleep(50 * time.Millisecond)
+	// The reply ends only once the person is being asked; ending it earlier is the case of the next test.
+	select {
+	case <-asked:
+	case res := <-out:
+		t.Fatalf("the action ended before asking the person: %+v", res)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the action never asked the person")
+	}
 	close(done)
 	select {
 	case res := <-out:
@@ -438,8 +447,47 @@ func TestTheReplyEndingEndsAWaitingAction(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the action kept waiting after the reply ended")
 	}
-	if r := <-reason; r != "reply_ended" {
-		t.Fatalf("cancelled as %q", r)
+	select {
+	case r := <-reason:
+		if r != "reply_ended" {
+			t.Fatalf("cancelled as %q", r)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the request to the person was never cancelled")
+	}
+	for _, c := range x.Calls() {
+		if c.Method == "click" {
+			t.Fatal("the click ran")
+		}
+	}
+}
+
+// When the reply ends before the action gets to ask the person (here while the browser describes the element), the
+// action ends with the reply and nobody is asked.
+func TestTheReplyEndingBeforeTheAskEndsTheAction(t *testing.T) {
+	e := newEnv(t)
+	x := e.connect(browsertest.Options{})
+	tab := e.open(e.a, "https://example.com/")
+	x.Name("e1", "Buy")
+	done := make(chan struct{})
+	e.callers[e.a] = browser.Caller{Mode: executor.ModeSupervised, Runtime: "claude-code", RunID: e.callers[e.a].RunID, Chrome: true, Done: done}
+	asks := e.ask.count()
+	release := x.Hold("describe")
+	defer release()
+	out := make(chan apitypes.BrowserActionResult, 1)
+	go func() { out <- e.run(e.a, "click", `{"tabId":`+itoa(tab)+`,"ref":"e1"}`) }()
+	waitFor(t, func() bool { calls := x.Calls(); return len(calls) > 0 && calls[len(calls)-1].Method == "describe" })
+	close(done)
+	select {
+	case res := <-out:
+		if !res.IsError || !strings.Contains(text(res), "reply ended") {
+			t.Fatalf("%+v", res)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the action kept waiting after the reply ended")
+	}
+	if n := e.ask.count() - asks; n != 0 {
+		t.Fatalf("the person was asked %d times after the reply ended", n)
 	}
 	for _, c := range x.Calls() {
 		if c.Method == "click" {
