@@ -19,8 +19,9 @@ export const releasePage = (version: string) => `https://github.com/AI-for-anyon
 
 // Automatic updates (GitHub Releases, stable and pre-release): checks 10 seconds after start and then every 6 hours; when there is a new
 // version, the menu bar points to the download page.
-// No automatic download and no automatic install: on macOS, installing an update requires a properly signed app, so it cannot work until
-// signing is in place. No checks in development mode (the caller decides whether to call start).
+// No automatic download and no automatic install. On macOS installing an update needs a signed app: release builds are signed and
+// notarized, but turning installs on is a separate decision, and local ad-hoc builds could not do it. No checks in development mode (the
+// caller decides whether to call start).
 export class UpdateChecker extends EventEmitter<{ available: [version: string] }> {
   available: string | undefined
   private readonly timers: NodeJS.Timeout[] = []
