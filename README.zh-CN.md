@@ -199,7 +199,7 @@ Manager Agent 把一个请求变成一个**任务**：由若干步骤组成的�
 - **安装：** 打开 DMG，把 Loop Now 拖进“应用程序”。第一次打开：**系统设置 › 隐私与安全性 › 仍要打开**（应用只做了临时签名，
   还没经过公证）。
 - **运行：** 菜单栏里有一个 Loop Now 图标。关掉窗口，服务端和 Agent 照样在后台跑；从菜单里选 **退出** 才会全部停掉。
-- **命令行：** 第一次打开时 Loop Now 会问要不要安装 `loopctl`（要输一次电脑密码）；之后也可以从菜单栏图标或 **全局设置** 里装。
+- **命令行：** 从菜单栏图标 › **安装命令行工具…** 或 **全局设置 › 命令行工具** 安装 `loopctl`（要输一次电脑密码）。
   外部身份通过一个只在本机的 TLS 端口连进来：菜单栏图标 › **外部身份连接方式…**。
 - **数据：** 数据库和每天的备份在 `~/Library/Application Support/Loop Now/default/data`，Agent 的文件夹在
   `/Users/Shared/loop-now-desktop/default`，日志在 `~/Library/Logs/Loop Now/default`。
