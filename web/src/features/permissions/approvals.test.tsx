@@ -230,6 +230,36 @@ describe('Approving in the chat', () => {
     const approve = within(editCard).getByRole('button', { name: 'Approve' })
     expect(diffPre.contains(approve)).toBe(false)
   })
+
+  it('a browser action says what it does on which page, and “Allow on this site” answers approve_site', async () => {
+    const click = makePermissionRequest({
+      agentId: agent.id,
+      runId: running.id,
+      kind: 'tool',
+      title: 'Chrome: click button "Publish" on creator.example',
+      detail: 'click ref=e42 button "Publish"\non https://creator.example/publish',
+      browser: { action: 'click', target: 'Publish', site: 'creator.example', pageTitle: 'Creator studio' },
+    })
+    const api = answers((body) => HttpResponse.json({ ...click, state: 'approved', answeredAt: '2026-10-12T08:01:00Z', reason: null, browser: click.browser, ...(body.decision === 'reject' ? { state: 'rejected' } : {}) }))
+    const { user, emit } = await renderChat({ agent, messages: [makeMessage({ text: 'Publish it', run: running })], handlers: [api.handler] })
+    await emit('snapshot', snapshot([click]))
+    const browserCard = screen.getByRole('heading', { name: 'Coordinator wants to click “Publish”' }).closest('[data-permission-request]') as HTMLElement
+    expect(within(browserCard).getByText('Chrome')).toBeInTheDocument()
+    expect(within(browserCard).getByText('Creator studio')).toBeInTheDocument()
+    expect(within(browserCard).getByText('Site: creator.example')).toBeInTheDocument()
+    expect(within(browserCard).getByText(/click ref=e42 button "Publish"/)).toBeInTheDocument()
+    expect(within(browserCard).getByRole('button', { name: 'Allow' })).toBeInTheDocument()
+    expect(within(browserCard).getByRole('button', { name: 'Reject' })).toBeInTheDocument()
+    await user.click(within(browserCard).getByRole('button', { name: 'Allow on this site' }))
+    await waitFor(() => expect(api.calls).toEqual([{ id: click.id, body: { decision: 'approve_site' } }]))
+    expect(await within(browserCard).findByRole('status')).toHaveTextContent('Approved')
+  })
+
+  it('a request that is not a browser action has no “Allow on this site”', async () => {
+    const { emit } = await renderChat({ agent, messages: [makeMessage({ text: 'Push', run: running })] })
+    await emit('snapshot', snapshot([push]))
+    expect(within(card('git push origin main')).queryByRole('button', { name: 'Allow on this site' })).toBeNull()
+  })
 })
 
 describe('Imported history in the chat', () => {

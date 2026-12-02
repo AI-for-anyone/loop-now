@@ -20,6 +20,7 @@ import (
 	"loop-now/internal/server/agentconfig"
 	"loop-now/internal/server/apitypes"
 	"loop-now/internal/server/apperr"
+	"loop-now/internal/server/browser"
 	"loop-now/internal/server/cliauth"
 	"loop-now/internal/server/clitemplate"
 	"loop-now/internal/server/cliverify"
@@ -99,6 +100,8 @@ type Server struct {
 	Relay RelayController
 	// relayCalls checks the relay's signed calls and remembers their nonces.
 	relayCalls relay.Verifier
+	// Browser is the bridge to Loop Now's Chrome extension (the browser tools); nil: no browser.
+	Browser *browser.Service
 	// ConvImport finds conversations of the local CLIs and imports them as Agents; nil leaves the endpoints failing.
 	ConvImport *convimport.Service
 	// Permissions answers permission requests; nil leaves answering failing.
@@ -193,6 +196,12 @@ func (s *Server) Routes() []Route {
 		{"PUT", "/text-generation-settings", "putTextGenerationSettings", ConsoleOnly, s.putTextGenerationSettings},
 		{"POST", "/prompt-drafts", "createPromptDraft", ConsoleOnly, s.createPromptDraft},
 		{"POST", "/path-picks", "createPathPick", ConsoleOnly, s.createPathPick},
+		{"GET", "/tool-images/{imageId}", "getToolImage", ConsoleOnly, s.getToolImage},
+		{"GET", "/browser", "getBrowser", ConsoleOnly, s.getBrowser},
+		{"POST", "/browser/stop", "stopBrowser", ConsoleOnly, s.stopBrowser},
+		{"DELETE", "/browser/tabs/{tabId}", "closeBrowserTab", ConsoleOnly, s.closeBrowserTab},
+		{"DELETE", "/browser/site-grants/{grantId}", "revokeBrowserSiteGrant", ConsoleOnly, s.revokeBrowserSiteGrant},
+		{"POST", "/browser/extension-folder/reveal", "revealBrowserExtensionFolder", LocalOnly, s.revealBrowserExtensionFolder},
 		{"GET", "/remote-access", "getRemoteAccess", LocalOnly, s.getRemoteAccess},
 		{"PUT", "/remote-access", "putRemoteAccess", LocalOnly, s.putRemoteAccess},
 		{"POST", "/device-pairings", "createDevicePairing", LocalOnly, s.createDevicePairing},
@@ -420,6 +429,7 @@ func (s *Server) AgentRoutes() []Route {
 
 		{"GET", "/whoami", "getWhoami", ConsoleOnly, s.whoami},
 		{"GET", "/conversation", "readConversation", ConsoleOnly, s.readConversation},
+		{"POST", "/browser/actions", "runBrowserAction", ConsoleOnly, s.runBrowserAction},
 		{"GET", "/inbox/messages", "listInboxMessages", ConsoleOnly, s.listInbox},
 		{"POST", "/inbox/messages", "sendInboxMessage", ConsoleOnly, s.sendInbox},
 		{"POST", "/inbox/messages/{messageId}/read", "readInboxMessage", ConsoleOnly, s.readInbox},
@@ -439,6 +449,15 @@ func (s *Server) Handler() http.Handler {
 	root.Handle("/api/v1/plugins/{pluginId}/http/{path...}", ingress)
 	root.Handle("/agent/v1/", s.agentAuth(s.newMux("/agent/v1", s.AgentRoutes())))
 	root.HandleFunc("GET /healthz", s.getHealth)
+	// Loop Now's Chrome extension connects here (a WebSocket, with its own Origin and key check); only on this
+	// computer's own door.
+	root.HandleFunc("GET "+browser.ConnectPath, func(w http.ResponseWriter, r *http.Request) {
+		if s.Browser == nil {
+			http.NotFound(w, r)
+			return
+		}
+		s.Browser.ServeExtension(w, r)
+	})
 	if s.O.Console != nil {
 		root.Handle("/", s.O.Console)
 	}

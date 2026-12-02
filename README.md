@@ -140,6 +140,9 @@ An Agent runs on one of these, and you can switch at any message — the convers
   `CLAUDE.md`, plugins, skills and MCP servers, exactly as in your terminal; off, it gets only what Loop Now gives it.
 - **Permission modes.** *Supervised*, *Auto-accept edits*, *Auto* or *Full access*. Requests to approve show as cards in the
   conversation, on any device.
+- **Your own Chrome.** With **Can use Chrome**, Claude Code and Codex Agents open pages, read, click and type in your Chrome
+  through Loop Now's extension, in one "Loop Now" tab group, asking you before each action
+  ([guide](docs/guide/browser.md)).
 - **Background work, visible.** Long commands and sub-agents an Agent starts in the background are listed, can be stopped,
   and the Agent follows up when they end.
 - **Write with AI.** Draft an Agent's Prompt with the CLI of your choice.

@@ -39,6 +39,7 @@ The database is SQLite: `data.db` holds platform state and credentials (in plain
 | --- | --- |
 | `LOOP_NOW_NODE_BIN` | Path of the Node binary used to run the plugin host |
 | `LOOP_NOW_LOOPCTL_DIST_DIR` | Directory holding the matching-version `loopctl` distribution (a release bundle uses the one next to `loop-server`) |
+| `LOOP_NOW_BROWSER_EXTENSION_DIR` | The built Chrome extension (`extension/dist`); a release bundle uses `browser-extension/` next to `loop-server`. Without one, Settings › Browser says this build has none |
 
 ## Release bundle and desktop shell
 
@@ -49,6 +50,7 @@ A release bundle (`scripts/release/build.sh`, or the `release` workflow) unpacks
 | `loop-server` | The server, with the console built in and served on its port at `/` |
 | `loopctl-dist/` | `loopctl` for every platform |
 | `plugins/host/main.js`, `plugins/official/` | Plugin host and official plugins |
+| `browser-extension/` | Loop Now's Chrome extension; the server keeps a copy in `<data directory>/browser-extension` for you to load ([Agents in your Chrome](../guide/browser.md)) |
 | `runtime/node/` | Node 24.21.0 with npm, for the plugin host |
 
 When `LOOP_NOW_NODE_BIN`, `LOOP_NOW_LOOPCTL_DIST_DIR`, `LOOP_NOW_PLUGIN_HOST_ENTRY` or `LOOP_NOW_PLUGIN_OFFICIAL_DIR` is unset and the matching file sits next to `loop-server`, the server uses it, so the machine needs no Node of its own. No agent CLI is bundled: Claude Code, Codex, Pi, Antigravity and Grok are installed by the person and found on the login shell's `PATH`, and the agents run with that `PATH` like the person's terminal (the bundled Node is not put on it).

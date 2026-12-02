@@ -296,6 +296,9 @@ func (cd codexDriver) ready(ctx context.Context, p *proc, spec startSpec) error 
 	if b, err := os.ReadFile(d.prompt); err == nil {
 		opts.DeveloperInstructions = string(b)
 	}
+	if cmd := e.browserCommand(snap); cmd != "" {
+		opts.Config = codexBrowserMCP(cmd)
+	}
 	switch {
 	case spec.sessionFile != "":
 		err := cp.ResumeThread(ctx, spec.sessionFile, opts)

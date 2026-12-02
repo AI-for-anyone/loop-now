@@ -2,6 +2,7 @@ package local
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -10,14 +11,39 @@ import (
 
 	"loop-now/internal/server/agentconfig"
 	"loop-now/internal/server/executor"
-	"loop-now/internal/server/executor/local/ccstream"
 )
 
-// Claude in Chrome: an Agent allowed to use Chrome starts Claude Code with --chrome, whether it runs with Loop Now's
-// limits or the person's own configuration. The browser tools come from an MCP server the flag adds, so the --tools list
-// and --strict-mcp-config stay as they are. Any other Agent starts with --no-chrome, so the person's own Claude Code
-// settings never turn the browser on behind the switch.
-func TestClaudeChromeFlags(t *testing.T) {
+// withLoopctl gives the harness a loopctl to run the browser MCP server.
+func withLoopctl(dir string) func(o *Options) {
+	return func(o *Options) { o.LoopctlBinDir = dir }
+}
+
+// claudeMCPConfig reads the --mcp-config Claude Code was started with.
+func claudeMCPConfig(t *testing.T, args []string) map[string]struct {
+	Type    string   `json:"type"`
+	Command string   `json:"command"`
+	Args    []string `json:"args"`
+} {
+	t.Helper()
+	var cfg struct {
+		MCPServers map[string]struct {
+			Type    string   `json:"type"`
+			Command string   `json:"command"`
+			Args    []string `json:"args"`
+		} `json:"mcpServers"`
+	}
+	if err := json.Unmarshal([]byte(argValue(args, "--mcp-config")), &cfg); err != nil {
+		t.Fatalf("--mcp-config %q: %v", argValue(args, "--mcp-config"), err)
+	}
+	return cfg.MCPServers
+}
+
+// Loop Now's browser tools: an Agent allowed to use Chrome starts Claude Code with loopctl's browser MCP server, its
+// tools let through without Claude Code's own prompt, whether it runs with Loop Now's limits or the person's own
+// configuration. Anthropic's Claude in Chrome is always off (never --chrome), so the person's own Claude Code settings
+// never add a second browser.
+func TestClaudeBrowserFlags(t *testing.T) {
+	bin := t.TempDir()
 	for _, c := range []struct {
 		name        string
 		chrome, own bool
@@ -28,29 +54,40 @@ func TestClaudeChromeFlags(t *testing.T) {
 		{"on with own configuration", true, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			h := newClaudeHarness(t, nil)
+			h := newClaudeHarness(t, withLoopctl(bin))
 			id := h.claudeAgent(func(s *agentconfig.Snapshot) { s.ChromeAccess, s.UseLocalConfig = c.chrome, c.own })
 			if res, _ := h.exec(id, "hello"); res.Outcome != executor.OutcomeCompleted {
 				t.Fatalf("turn: %+v", res)
 			}
 			args := h.launches()[0]
-			if hasFlag(args, "--chrome") != c.chrome || hasFlag(args, "--no-chrome") == c.chrome {
+			if hasFlag(args, "--chrome") || !hasFlag(args, "--no-chrome") {
+				t.Fatalf("Claude in Chrome must stay off: %v", args)
+			}
+			if hasFlag(args, "--mcp-config") != c.chrome || hasFlag(args, "--allowedTools") != c.chrome {
 				t.Fatalf("chrome %v: %v", c.chrome, args)
+			}
+			if c.chrome {
+				srv, ok := claudeMCPConfig(t, args)["loop-now-browser"]
+				if !ok || srv.Type != "stdio" || srv.Command != filepath.Join(bin, "loopctl") || strings.Join(srv.Args, " ") != "browser mcp" {
+					t.Fatalf("browser MCP server: %+v", srv)
+				}
+				if argValue(args, "--allowedTools") != "mcp__loop-now-browser" {
+					t.Fatalf("allowed tools: %v", args)
+				}
 			}
 			if !c.own && (!hasFlag(args, "--strict-mcp-config") || argValue(args, "--tools") != strings.Join(ClaudeCodeTools, ",")) {
 				t.Fatalf("Loop Now's limits stay: %v", args)
 			}
-			if c.own && hasFlag(args, "--tools") {
-				t.Fatalf("the person's own configuration keeps every tool: %v", args)
+			if c.own && (hasFlag(args, "--tools") || hasFlag(args, "--strict-mcp-config")) {
+				t.Fatalf("the person's own configuration keeps every tool and MCP server: %v", args)
 			}
 		})
 	}
 }
 
-// A task step keeps the Chrome access its Agent had when the task started (the snapshot carries it), with or without a
-// workspace.
+// A task step keeps the Chrome access its Agent had when the task started (the snapshot carries it).
 func TestClaudeChromeInTaskStep(t *testing.T) {
-	h := newClaudeHarness(t, nil)
+	h := newClaudeHarness(t, withLoopctl(t.TempDir()))
 	id := h.claudeAgent(func(s *agentconfig.Snapshot) {
 		s.ChromeAccess = true
 		s.TaskID, s.ConfigurationAgentID = uuid.New(), uuid.New()
@@ -58,87 +95,76 @@ func TestClaudeChromeInTaskStep(t *testing.T) {
 	if res, _ := h.exec(id, "hello"); res.Outcome != executor.OutcomeCompleted {
 		t.Fatalf("turn: %+v", res)
 	}
-	if args := h.launches()[0]; !hasFlag(args, "--chrome") || hasFlag(args, "--no-chrome") {
-		t.Fatalf("the step uses Chrome: %v", args)
+	if args := h.launches()[0]; !hasFlag(args, "--mcp-config") {
+		t.Fatalf("the step has the browser tools: %v", args)
 	}
 }
 
-// A browser action is asked about as a tool, titled with Chrome and what it does on which site (from Claude Code's own
-// description of the request); navigation names the address it opens. The details are the call's input.
-func TestClaudeChromeToolRequest(t *testing.T) {
-	for _, c := range []struct {
-		tool, display, description, input, title string
-	}{
-		{"mcp__claude-in-chrome__navigate", "Navigate", "Allow Claude in Chrome to navigate on 127.0.0.1:5210?",
-			`{"url":"http://127.0.0.1:5210/","tabId":7}`, "Chrome: open http://127.0.0.1:5210/"},
-		{"mcp__claude-in-chrome__computer", "Computer", "Allow Claude in Chrome to click on 127.0.0.1:5210?",
-			`{"action":"left_click","ref":"ref_4","tabId":7}`, "Chrome: click on 127.0.0.1:5210"},
-		{"mcp__claude-in-chrome__tabs_context_mcp", "Tabs Context Mcp", "Allow Claude in Chrome to create a browser window and read your tabs?",
-			`{"createIfEmpty":true}`, "Chrome: create a browser window and read your tabs"},
-		{"mcp__claude-in-chrome__get_page_text", "Get Page Text", "", `{"tabId":7}`, "Chrome: Get Page Text"},
-	} {
-		kind, title, detail := claudeToolRequest(ccstream.ToolPermission{ToolName: c.tool, DisplayName: c.display, Description: c.description,
-			Input: json.RawMessage(c.input)})
-		if kind != executor.PermissionTool || title != c.title {
-			t.Errorf("%s: %s %q, want %q", c.tool, kind, title, c.title)
-		}
-		if detail != executor.PrettyJSON(json.RawMessage(c.input)) {
-			t.Errorf("%s: detail %q", c.tool, detail)
-		}
-	}
-}
-
-// In Full access Claude Code asks no one, but it still asks about browser actions. So an Agent in Full access with
-// Chrome starts with its prompts coming to Loop Now, which answers them itself without asking the person: a Claude in
-// Chrome action is allowed, anything else refused as Full access always refuses what would need asking. Without Chrome,
-// Full access stays as it was.
-func TestClaudeFullAccessWithChrome(t *testing.T) {
+// Loop Now's server asks the person about browser actions itself, so when Claude Code still asks about one of the
+// browser tools it is let through without a second card; anything else is asked as before.
+func TestClaudeDoesNotAskAboutTheBrowserTools(t *testing.T) {
 	asker := newFakeAsker()
-	h := newClaudeHarness(t, withAsker(asker))
-	id := h.claudeAgent(func(s *agentconfig.Snapshot) { s.PermissionMode, s.ChromeAccess = "full", true })
-	if res, _ := h.exec(id, "fake:askchrome http://127.0.0.1:5210/"); res.Text != "allowed" {
-		t.Fatalf("a browser action in Full access: %+v", res)
-	}
-	if res, _ := h.exec(id, "fake:ask rm -rf build"); !strings.HasPrefix(res.Text, "denied: ") || res.Text == "denied: " {
-		t.Fatalf("anything else is refused with a reason: %+v", res)
-	}
-	args := h.launches()[0]
-	if argValue(args, "--permission-mode") != "bypassPermissions" || argValue(args, "--permission-prompts") != "host" ||
-		argValue(args, "--permission-prompt-tool") != "stdio" || !hasFlag(args, "--chrome") {
-		t.Fatalf("Full access with Chrome: %v", args)
-	}
-	asker.mu.Lock()
-	asked := len(asker.asked)
-	asker.mu.Unlock()
-	if asked != 0 {
-		t.Fatalf("the person is never asked in Full access: %d requests", asked)
-	}
-
-	plain := h.claudeAgent(func(s *agentconfig.Snapshot) { s.PermissionMode = "full" })
-	if res, _ := h.exec(plain, "fake:askchrome http://127.0.0.1:5210/"); res.Text != "sandbox-denied" {
-		t.Fatalf("Full access without Chrome asks nothing: %+v", res)
-	}
-	launches := h.launches()
-	if args := launches[len(launches)-1]; argValue(args, "--permission-prompts") != "none" || hasFlag(args, "--permission-prompt-tool") || !hasFlag(args, "--no-chrome") {
-		t.Fatalf("Full access without Chrome: %v", args)
-	}
-}
-
-// In the other modes a browser action is asked about like any tool.
-func TestClaudeSupervisedChromeAsks(t *testing.T) {
-	asker := newFakeAsker()
-	asker.set(executor.PermissionAnswer{Approved: true}, false)
-	h := newClaudeHarness(t, withAsker(asker))
+	asker.set(executor.PermissionAnswer{Approved: false, Reason: "no"}, false)
+	h := newClaudeHarness(t, func(o *Options) {
+		withAsker(asker)(o)
+		o.LoopctlBinDir = t.TempDir()
+	})
 	id := h.claudeAgent(func(s *agentconfig.Snapshot) { s.PermissionMode, s.ChromeAccess = "supervised", true })
-	if res, _ := h.exec(id, "fake:askchrome http://127.0.0.1:5210/"); res.Text != "allowed" {
-		t.Fatalf("approved: %+v", res)
+	if res, _ := h.exec(id, "fake:askbrowser https://example.com/"); res.Text != "allowed" {
+		t.Fatalf("a browser tool: %+v", res)
 	}
 	select {
 	case q := <-asker.asking:
-		if q.Kind != executor.PermissionTool || q.Title != "Chrome: open http://127.0.0.1:5210/" {
-			t.Fatalf("request: %+v", q)
+		t.Fatalf("asked about a browser tool: %+v", q)
+	case <-time.After(200 * time.Millisecond):
+	}
+	if res, _ := h.exec(id, "fake:ask rm -rf build"); !strings.HasPrefix(res.Text, "denied: ") {
+		t.Fatalf("a command is still asked: %+v", res)
+	}
+}
+
+// Full access with Chrome is Full access as without: nothing asks (the browser tools are allowed by Claude Code's
+// bypass mode, and the server asks nothing in full).
+func TestClaudeFullAccessWithChromeAsksNothing(t *testing.T) {
+	h := newClaudeHarness(t, withLoopctl(t.TempDir()))
+	id := h.claudeAgent(func(s *agentconfig.Snapshot) { s.PermissionMode, s.ChromeAccess = "full", true })
+	if res, _ := h.exec(id, "hello"); res.Outcome != executor.OutcomeCompleted {
+		t.Fatalf("turn: %+v", res)
+	}
+	args := h.launches()[0]
+	if argValue(args, "--permission-mode") != "bypassPermissions" || argValue(args, "--permission-prompts") != "none" ||
+		hasFlag(args, "--permission-prompt-tool") || !hasFlag(args, "--mcp-config") {
+		t.Fatalf("Full access with Chrome: %v", args)
+	}
+}
+
+// A Codex Agent allowed to use Chrome gets the browser MCP server in its thread configuration: the Agent's identity is
+// forwarded by variable name only, its calls run without Codex's own prompt, and a call may wait for the person.
+func TestCodexBrowserMCPServer(t *testing.T) {
+	bin := t.TempDir()
+	h := newCodexHarness(t, withLoopctl(bin))
+	read := func(id uuid.UUID) map[string]any {
+		res, _ := h.exec(id, "fake:config")
+		var cfg struct {
+			Config map[string]any `json:"config"`
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("nothing was asked")
+		if err := json.Unmarshal([]byte(res.Text), &cfg); err != nil {
+			t.Fatalf("%q: %v", res.Text, err)
+		}
+		return cfg.Config
+	}
+	on := h.codexAgent(func(s *agentconfig.Snapshot) { s.ChromeAccess, s.PermissionMode = true, "supervised" })
+	srv, ok := read(on)["mcp_servers.loop-now-browser"].(map[string]any)
+	if !ok {
+		t.Fatalf("no browser MCP server: %v", read(on))
+	}
+	b, _ := json.Marshal(srv)
+	want := `{"args":["browser","mcp"],"command":"` + filepath.ToSlash(filepath.Join(bin, "loopctl")) + `","default_tools_approval_mode":"approve","env_vars":["LOOPCTL_AGENT_URL","LOOPCTL_AGENT_TOKEN"],"startup_timeout_sec":30,"tool_timeout_sec":86400}`
+	if strings.ReplaceAll(string(b), `\\`, "/") != want {
+		t.Fatalf("browser MCP server:\n%s\nwant\n%s", b, want)
+	}
+	off := h.codexAgent(nil)
+	if cfg := read(off); cfg["mcp_servers.loop-now-browser"] != nil {
+		t.Fatalf("an Agent without Chrome has the browser: %v", cfg)
 	}
 }

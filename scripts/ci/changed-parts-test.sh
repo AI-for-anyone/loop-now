@@ -12,7 +12,7 @@ script="$here/changed-parts.sh"
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 failures=0
-all='server importer web plugins mobile'
+all='server importer web plugins mobile extension'
 
 fail() {
 	echo "FAIL: $*" >&2
@@ -66,6 +66,7 @@ paths "mobile app" "mobile" mobile/src/screens/AppShell.tsx mobile/package.json 
 paths "console" "web" web/src/main.tsx web/package-lock.json web/README.md
 paths "desktop (checked by the console's check:text)" "web" desktop/src/main.ts desktop/package.json
 paths "plugins (also checked by the console's check:text)" "web plugins" plugins/host/src/main.ts plugins/official/x/README.md plugins/SPEC.md
+paths "Chrome extension (also checked by the console's check:text)" "web extension" extension/src/background.ts extension/package.json extension/static/manifest.json extension/README.md
 
 # Go and everything the Go tests read.
 paths "Go code" "server importer" internal/server/app/app.go cmd/loopctl/main.go
@@ -79,6 +80,7 @@ paths "Go file in another folder" "server importer" scripts/lark-user-variant/la
 paths "Go file in desktop" "server importer web" desktop/test/fakeserver/main.go
 paths "Go file in plugins" "server importer web plugins" plugins/tools/gen.go
 paths "Go file in mobile" "server importer mobile" mobile/tools/gen.go
+paths "Go file in extension" "server importer web extension" extension/tools/gen.go
 paths "Go file in docs" "server importer" docs/example/main.go
 
 # A file in two parts: the API contracts are read by Go tests and by the console (api:check, contract tests).

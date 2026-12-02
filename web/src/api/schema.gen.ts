@@ -668,6 +668,140 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tool-images/{imageId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                imageId: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Read an image Loop Now kept of a tool call (TimelineTool.images), such as a browser screenshot
+         * @description 404 when there is no such image.
+         */
+        get: operations["getToolImage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/browser": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Loop Now's browser extension, the Agents that may use Chrome, their tabs and the sites allowed
+         * @description Agents whose Agent.chromeAccess is on (runtimes with RuntimeCapabilities.chrome) get browser tools that act in
+         *     the person's own Chrome through Loop Now's extension, which connects only to this server on 127.0.0.1. Their
+         *     tabs sit in one Chrome tab group named "Loop Now"; each belongs to the running instance that opened it (an
+         *     Agent's chat, or one task step instance), and an instance acts only on its own tabs, never on tabs the person
+         *     opened. A task's tabs close when the task ends, an Agent's when it is deleted. Not pushed on a stream: read it
+         *     again to follow changes.
+         */
+        get: operations["getBrowser"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/browser/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop all browser use ("Stop all") by closing every tab in the Loop Now group
+         * @description Every Agent tab is closed and the extension lets go of the debugger; browser actions waiting for an answer or
+         *     running end with an error the Agent is told. The next browser tool call opens what it needs again. Without a
+         *     connected extension there is nothing to close; the tabs Loop Now remembered are forgotten.
+         */
+        post: operations["stopBrowser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/browser/tabs/{tabId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tabId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Close one Agent tab in the Loop Now group
+         * @description 404 when no Agent owns a tab with this id; 409 browser_not_connected when the extension is not connected.
+         */
+        delete: operations["closeBrowserTab"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/browser/site-grants/{grantId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                grantId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Revoke "Allow on this site" for one Agent and site
+         * @description The Agent's next action on that site is asked about again. 404 when there is no such grant.
+         */
+        delete: operations["revokeBrowserSiteGrant"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/browser/extension-folder/reveal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Show the extension folder (BrowserState.folder) in this computer's file manager
+         * @description For the install step "Load unpacked": the folder opens selected in Finder (macOS) or Explorer (Windows), on
+         *     this computer's screen. 404 when this build has no extension; 403 at the remote door.
+         */
+        post: operations["revealBrowserExtensionFolder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/remote-access": {
         parameters: {
             query?: never;
@@ -4487,10 +4621,10 @@ export interface components {
             };
         };
         /**
-         * @description - not_found: the resource does not exist (404) - validation_failed: validation failed (422) - precondition_failed: a version precondition of the request does not match (If-Match or the Prompt edit version, 412) - payload_too_large: exceeds the size limit (413) - agent_busy: the Agent is busy and the request chose neither interrupt nor queue (409) - runtime_in_use: a local ACP command cannot be removed while Agents run on it (409, details is RuntimeInUseDetails) - agent_not_idle: an operation that needs the Agent to be idle (deleting an Agent, deleting a project, reopening the session, the platform commands /new /reload /compact /resume, exporting the session) was rejected because it is busy (409) - session_missing: the Agent's session is missing, and reopening the session must be confirmed first (409) - session_none: there is no Pi session yet to compact or export (409) - console_command_failed: the platform command ran but could not finish (409) - template_deleted: the source template has been deleted and cannot be copied again (409) - name_conflict: duplicate name (409): an Agent name already used in the project or on the platform, a duplicate project name, a duplicate Skill name or the name of the built-in Skill `loopctl`, or a duplicate external identity name - path_conflict: folder source subdirectories duplicate or contain each other (409) - forbidden_origin: the Origin is not on the allowlist (403) - invalid_host: the Host is not on the allowlist (403) - unauthenticated: the token is missing, invalid, expired or revoked, or its identity has been deleted (401) - forbidden: the identity is valid but not allowed to do this (403) - sleep_conflict: the run is stale, the action content conflicts, the node has already been submitted, or a different active sleep already exists (409) - run_not_queued: the queued item to promote to an interrupt, withdraw or cancel is no longer in the queue: its run has been picked up, started or finished, or the message has been read or cancelled (409) - run_not_active: when stopping a reply, this run has already ended (409) - background_task_not_found: the Agent has no background task with this id (404) - background_task_ended: the background task to stop has already ended (409, details is BackgroundTaskEndedDetails) - permission_request_answered: the permission request has already been answered or cancelled (409, details is PermissionRequestAnsweredDetails) - task_workspace_not_kept: the task's workspace can be removed only after the task has ended and when the workspace was kept (409) - action_conflict: the same actionId was used for an action with different content (409) - plugin_source_failed: the plugin source could not be fetched, or installing its dependencies failed (422) - plugin_confirmation_required: installing or updating a plugin from an unofficial source must be confirmed (409) - plugin_version_conflict: the same plugin is already installed with the same version number but different content (409) - plugin_not_enabled: the plugin is not enabled in the project, or is disabled globally (409) - plugin_blocked: a blocking Hook of a plugin stopped this operation; message carries the plugin id and the reason (409) - plugin_failed: the plugin reported an error while handling the request; message carries the reason the plugin gave (502) - plugin_timeout: the plugin did not respond in time (504) - text_generation_unavailable: no runtime that writes with AI is ready on this computer; the message says how to set one up (409) - text_generation_failed: the CLI writing with AI failed, tried to use a tool, ran over its time or returned nothing; the message carries its reason (502) - path_picker_unavailable: this computer cannot show its own dialog to choose a path (not macOS, no logged-in desktop session, or the dialog failed to open); the message says why (409) - path_picker_busy: a dialog to choose a path is already open (409) - remote_access_off: a pairing code needs the remote door to be listening (409) - pairing_code_invalid: the pairing code is wrong, has expired or was already used (403) - rate_limited: too many attempts; try again in a minute (429) - relay_signed_in: this computer is already signed in to a Loop Now account; sign out first (409) - relay_signed_out: this needs a signed-in Loop Now account (409) - relay_failed: the Loop Now relay refused the request or could not be reached; the message carries its reason (502) - internal_error: internal server error (500)
+         * @description - not_found: the resource does not exist (404) - validation_failed: validation failed (422) - precondition_failed: a version precondition of the request does not match (If-Match or the Prompt edit version, 412) - payload_too_large: exceeds the size limit (413) - agent_busy: the Agent is busy and the request chose neither interrupt nor queue (409) - runtime_in_use: a local ACP command cannot be removed while Agents run on it (409, details is RuntimeInUseDetails) - agent_not_idle: an operation that needs the Agent to be idle (deleting an Agent, deleting a project, reopening the session, the platform commands /new /reload /compact /resume, exporting the session) was rejected because it is busy (409) - session_missing: the Agent's session is missing, and reopening the session must be confirmed first (409) - session_none: there is no Pi session yet to compact or export (409) - console_command_failed: the platform command ran but could not finish (409) - template_deleted: the source template has been deleted and cannot be copied again (409) - name_conflict: duplicate name (409): an Agent name already used in the project or on the platform, a duplicate project name, a duplicate Skill name or the name of the built-in Skill `loopctl`, or a duplicate external identity name - path_conflict: folder source subdirectories duplicate or contain each other (409) - forbidden_origin: the Origin is not on the allowlist (403) - invalid_host: the Host is not on the allowlist (403) - unauthenticated: the token is missing, invalid, expired or revoked, or its identity has been deleted (401) - forbidden: the identity is valid but not allowed to do this (403) - sleep_conflict: the run is stale, the action content conflicts, the node has already been submitted, or a different active sleep already exists (409) - run_not_queued: the queued item to promote to an interrupt, withdraw or cancel is no longer in the queue: its run has been picked up, started or finished, or the message has been read or cancelled (409) - run_not_active: when stopping a reply, this run has already ended (409) - background_task_not_found: the Agent has no background task with this id (404) - background_task_ended: the background task to stop has already ended (409, details is BackgroundTaskEndedDetails) - permission_request_answered: the permission request has already been answered or cancelled (409, details is PermissionRequestAnsweredDetails) - task_workspace_not_kept: the task's workspace can be removed only after the task has ended and when the workspace was kept (409) - action_conflict: the same actionId was used for an action with different content (409) - plugin_source_failed: the plugin source could not be fetched, or installing its dependencies failed (422) - plugin_confirmation_required: installing or updating a plugin from an unofficial source must be confirmed (409) - plugin_version_conflict: the same plugin is already installed with the same version number but different content (409) - plugin_not_enabled: the plugin is not enabled in the project, or is disabled globally (409) - plugin_blocked: a blocking Hook of a plugin stopped this operation; message carries the plugin id and the reason (409) - plugin_failed: the plugin reported an error while handling the request; message carries the reason the plugin gave (502) - plugin_timeout: the plugin did not respond in time (504) - text_generation_unavailable: no runtime that writes with AI is ready on this computer; the message says how to set one up (409) - text_generation_failed: the CLI writing with AI failed, tried to use a tool, ran over its time or returned nothing; the message carries its reason (502) - path_picker_unavailable: this computer cannot show its own dialog to choose a path (not macOS, no logged-in desktop session, or the dialog failed to open); the message says why (409) - path_picker_busy: a dialog to choose a path is already open (409) - browser_not_connected: Loop Now's browser extension is not connected to this server (Chrome is closed, or the extension is not loaded or is off) (409) - remote_access_off: a pairing code needs the remote door to be listening (409) - pairing_code_invalid: the pairing code is wrong, has expired or was already used (403) - rate_limited: too many attempts; try again in a minute (429) - relay_signed_in: this computer is already signed in to a Loop Now account; sign out first (409) - relay_signed_out: this needs a signed-in Loop Now account (409) - relay_failed: the Loop Now relay refused the request or could not be reached; the message carries its reason (502) - internal_error: internal server error (500)
          * @enum {string}
          */
-        ErrorCode: "verification_in_progress" | "verification_operation_conflict" | "verification_unsupported" | "already_answered" | "question_expired" | "question_closed" | "not_found" | "validation_failed" | "precondition_failed" | "payload_too_large" | "agent_busy" | "agent_not_idle" | "session_missing" | "session_none" | "console_command_failed" | "template_deleted" | "name_conflict" | "path_conflict" | "forbidden_origin" | "invalid_host" | "unauthenticated" | "forbidden" | "internal_error" | "sleep_conflict" | "task_conflict" | "run_not_queued" | "run_not_active" | "action_conflict" | "task_not_idle" | "credential_selection_required" | "cli_auth_in_progress" | "credential_selection_mode_conflict" | "credential_account_deleted" | "credential_scope_mismatch" | "project_credential_required" | "import_operation_conflict" | "import_in_progress" | "import_scan_expired" | "import_source_conflict" | "import_provenance_key_changed" | "import_duplicate_source" | "import_source_changed" | "plugin_source_failed" | "plugin_confirmation_required" | "plugin_version_conflict" | "plugin_not_enabled" | "plugin_blocked" | "plugin_failed" | "plugin_timeout" | "runtime_in_use" | "text_generation_unavailable" | "text_generation_failed" | "path_picker_unavailable" | "path_picker_busy" | "remote_access_off" | "pairing_code_invalid" | "rate_limited" | "relay_signed_in" | "relay_signed_out" | "relay_failed" | "background_task_not_found" | "background_task_ended" | "permission_request_answered" | "task_workspace_not_kept";
+        ErrorCode: "verification_in_progress" | "verification_operation_conflict" | "verification_unsupported" | "already_answered" | "question_expired" | "question_closed" | "not_found" | "validation_failed" | "precondition_failed" | "payload_too_large" | "agent_busy" | "agent_not_idle" | "session_missing" | "session_none" | "console_command_failed" | "template_deleted" | "name_conflict" | "path_conflict" | "forbidden_origin" | "invalid_host" | "unauthenticated" | "forbidden" | "internal_error" | "sleep_conflict" | "task_conflict" | "run_not_queued" | "run_not_active" | "action_conflict" | "task_not_idle" | "credential_selection_required" | "cli_auth_in_progress" | "credential_selection_mode_conflict" | "credential_account_deleted" | "credential_scope_mismatch" | "project_credential_required" | "import_operation_conflict" | "import_in_progress" | "import_scan_expired" | "import_source_conflict" | "import_provenance_key_changed" | "import_duplicate_source" | "import_source_changed" | "plugin_source_failed" | "plugin_confirmation_required" | "plugin_version_conflict" | "plugin_not_enabled" | "plugin_blocked" | "plugin_failed" | "plugin_timeout" | "runtime_in_use" | "text_generation_unavailable" | "text_generation_failed" | "path_picker_unavailable" | "path_picker_busy" | "browser_not_connected" | "remote_access_off" | "pairing_code_invalid" | "rate_limited" | "relay_signed_in" | "relay_signed_out" | "relay_failed" | "background_task_not_found" | "background_task_ended" | "permission_request_answered" | "task_workspace_not_kept";
         /**
          * @description - credential_unavailable: the credential is unavailable (it must be entered again, or it has become invalid)
          *     - cli_install_failed: installing the CLI failed
@@ -4774,7 +4908,7 @@ export interface components {
              *     own login and settings, so useLocalConfig changes nothing for it.
              */
             localConfig: boolean;
-            /** @description It can use the person's own Chrome through the Claude in Chrome extension (Agent.chromeAccess); only Claude Code can. */
+            /** @description It can use the person's own Chrome through Loop Now's browser extension (Agent.chromeAccess); Claude Code and Codex for now. */
             chrome: boolean;
         };
         RuntimeStatus: {
@@ -5392,18 +5526,16 @@ export interface components {
              */
             useLocalConfig: boolean;
             /**
-             * @description The Agent may use the person's own Chrome through the Claude in Chrome extension (runtimes with
-             *     RuntimeCapabilities.chrome: Claude Code). It works in a tab group of its own, with the sites the person is
-             *     signed in to, so it can act as them there. It needs the extension installed and signed in to the same
-             *     claude.ai account as Claude Code, and Chrome open; when they are not, the browser tool call fails with the
-             *     extension's message and the Agent says so in its reply. In supervised, accept_edits and auto each browser
-             *     action is asked about like any other tool (a PermissionRequest titled "Chrome: …"); in full Loop Now allows
-             *     browser actions itself without asking (Claude Code asks about them even in its own bypass mode) and they show
-             *     in the run record as their tool calls. Each Claude Code process has its own tab group, so after a restart the
-             *     Agent starts a new group and leaves the earlier tabs open. When false (the default), the browser is turned
-             *     off explicitly, also for an Agent with useLocalConfig whose own Claude Code settings would turn it on. A
-             *     change applies from the next message; tasks keep the value their Agent had when they started. Runtimes
-             *     without the capability ignore it.
+             * @description The Agent may use the person's own Chrome through Loop Now's browser extension (runtimes with
+             *     RuntimeCapabilities.chrome: Claude Code and Codex). It gets browser tools (open a page, read it, find text,
+             *     screenshots, click, type, press keys, scroll, wait, close a tab) and acts with the sites the person is signed
+             *     in to, so it can act as them there. Its tabs sit in the shared "Loop Now" tab group and belong to the
+             *     running instance that opened them; it cannot see or touch other tabs (see GET /browser). It needs the
+             *     extension loaded and Chrome open; when they are not, the browser tool says so and the Agent says so in its
+             *     reply. Loop Now asks about each acting step (PermissionRequest.browser) in every mode but full, whatever
+             *     the CLI's own rules; reading never asks; "Allow on this site" stops the questions for that site. When false
+             *     (the default), the Agent has no browser tools. A change applies from the next message; tasks keep the value
+             *     their Agent had when they started. Runtimes without the capability ignore it.
              */
             chromeAccess: boolean;
             permissionMode: components["schemas"]["PermissionMode"];
@@ -5777,6 +5909,124 @@ export interface components {
             answeredAt: string | null;
             /** @description On a rejected request, what the person typed, which the runtime was given; on a cancelled one, why (reply_stopped, reply_ended, process_exited); null otherwise */
             reason: string | null;
+            /** @description For a browser action (Loop Now's browser tools), what it does and on which site; it can then also be answered with approve_site. null for anything else. */
+            browser: components["schemas"]["PermissionBrowserAction"] | null;
+        };
+        /** @description Loop Now's browser extension and what Agents do with it in the person's Chrome (see GET /browser). */
+        BrowserState: {
+            extension: components["schemas"]["BrowserExtension"];
+            /**
+             * @description The folder to load in chrome://extensions with Developer mode on ("Load unpacked"): a copy of the extension
+             *     this server keeps in its data folder, with the address and key it connects with. Loop Now refreshes the copy
+             *     when it starts with a newer extension. null when this build has no extension.
+             */
+            folder: string | null;
+            /** @description The Agents whose chromeAccess is on and whose runtime can use Chrome, by project then name */
+            agents: components["schemas"]["BrowserAgent"][];
+            /** @description The Agent tabs in the Loop Now group, newest first, as the extension last reported them */
+            tabs: components["schemas"]["BrowserTab"][];
+            /** @description The sites an Agent may act on without asking ("Allow on this site"), newest first */
+            siteGrants: components["schemas"]["BrowserSiteGrant"][];
+        };
+        BrowserExtension: {
+            /** @description The extension is connected to this server now */
+            connected: boolean;
+            /** @description The connected extension's version; null when none is connected */
+            version: string | null;
+            /** @description The version of the extension in folder; null when this build has none. When a connected extension has another version, it is an older copy that needs reloading in chrome://extensions. */
+            bundledVersion: string | null;
+            /** @description Chrome's version as the connected extension reports it, such as 158.0.8127.107 */
+            chrome: string | null;
+            /** Format: date-time */
+            connectedAt: string | null;
+        };
+        BrowserAgent: {
+            /** Format: uuid */
+            agentId: string;
+            /**
+             * Format: uuid
+             * @description null for an Agent held by the platform
+             */
+            projectId: string | null;
+            name: string;
+            runtime: components["schemas"]["AgentRuntime"];
+        };
+        BrowserTab: {
+            /** @description Chrome's id of the tab (ids start again when Chrome restarts) */
+            tabId: number;
+            title: string;
+            url: string;
+            /**
+             * Format: uuid
+             * @description The Agent whose chat or task step opened it
+             */
+            agentId: string;
+            agentName: string;
+            /**
+             * Format: uuid
+             * @description The task, when a task step opened it; its tabs close when the task ends
+             */
+            taskId: string | null;
+            taskNumber: number | null;
+            /** Format: date-time */
+            openedAt: string;
+        };
+        BrowserSiteGrant: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: uuid
+             * @description The Agent; the grant holds for its chat and its task steps
+             */
+            agentId: string;
+            agentName: string;
+            /** @description The site: the page address's host, with the port when it is not the default, such as example.com or 127.0.0.1:5198 */
+            site: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        BrowserActionRequest: {
+            /**
+             * @description The browser tool, as loopctl's MCP server lists it (its input schema is there)
+             * @enum {string}
+             */
+            tool: "tabs_list" | "tabs_create" | "navigate" | "read_page" | "get_page_text" | "find" | "screenshot" | "click" | "type" | "press_key" | "scroll" | "tabs_close" | "wait";
+            /** @description The tool's arguments */
+            input: Record<string, never>;
+            /** @description The CLI's id of the tool call, from the MCP request's _meta (Claude Code's claudecode/toolUseId, Codex's callId); a screenshot is kept with that tool call in the run record (TimelineTool.images). Without it the screenshot is not kept */
+            toolCallId?: string;
+        };
+        BrowserActionResult: {
+            content: components["schemas"]["BrowserActionContent"][];
+            /** @description The tool did not do what was asked; the text says why */
+            isError: boolean;
+        };
+        /** @description One part of a result, as MCP tool results have them - text, or an image (a screenshot) */
+        BrowserActionContent: {
+            /** @enum {string} */
+            type: "text" | "image";
+            /** @description For text */
+            text?: string;
+            /** @description For image, the image's bytes */
+            data?: string;
+            /** @description For image, such as image/jpeg */
+            mimeType?: string;
+        };
+        /**
+         * @description A browser action an Agent asks to take in the person's Chrome with Loop Now's browser tools. Reading (listing
+         *     its tabs, reading a page, finding text, scrolling, screenshots, waiting) is never asked about; opening a page,
+         *     going to another site, clicking, typing, pressing keys and closing a tab are, in every mode but full, unless the
+         *     person allowed the Agent on that site.
+         */
+        PermissionBrowserAction: {
+            /** @enum {string} */
+            action: "open" | "navigate" | "click" | "type" | "press_key" | "close";
+            /** @description What it acts on, as the page names it - the address (open, navigate), the element (click, type), the keys (press_key); null when there is nothing to name */
+            target: string | null;
+            /** @description The site it acts on (see BrowserSiteGrant.site); approve_site remembers it */
+            site: string;
+            /** @description The title of the tab it acts on; null when it opens a new tab */
+            pageTitle: string | null;
         };
         /** @description Details for permission_request_answered, the request as it was answered */
         PermissionRequestAnsweredDetails: {
@@ -6002,8 +6252,11 @@ export interface components {
             requests: components["schemas"]["PermissionRequest"][];
         };
         PermissionAnswer: {
-            /** @enum {string} */
-            decision: "approve" | "reject";
+            /**
+             * @description approve_site, only for a browser action (PermissionRequest.browser), approves it and lets the Agent act on that site without asking from now on (in its chat and its task steps), until the grant is revoked; 422 on any other request
+             * @enum {string}
+             */
+            decision: "approve" | "approve_site" | "reject";
             /** @description With reject, what the runtime is told (why, or what to do instead) */
             reason?: string;
         };
@@ -7066,7 +7319,7 @@ export interface components {
             at: string;
             info: Record<string, never>;
         };
-        /** @description One tool call; at is the start time. A shell command may include its length-bounded, redacted command; a file tool its file and a search tool its pattern or query as target. No other arguments and no output are included */
+        /** @description One tool call; at is the start time. A shell command may include its length-bounded, redacted command; a file tool its file and a search tool its pattern or query as target. No other arguments and no output are included, except the images Loop Now kept of the call (images, such as browser screenshots) */
         TimelineTool: {
             /**
              * @description discriminator enum property added by openapi-typescript
@@ -7085,6 +7338,18 @@ export interface components {
             /** Format: date-time */
             endedAt: string | null;
             durationMs: number | null;
+            /** @description The images the call returned that Loop Now kept (Loop Now's browser screenshots), in the order they came; omitted when there are none */
+            images?: components["schemas"]["ToolImage"][];
+        };
+        /** @description An image a tool call returned that Loop Now kept, such as a browser screenshot; GET /tool-images/{imageId} gives its bytes */
+        ToolImage: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            mimeType: "image/jpeg" | "image/png";
+            /** @description In pixels; null when not known */
+            width: number | null;
+            height: number | null;
         };
         /** @description One usage record from a model call (assistant), the tool itself (tool), context compaction (compaction), cache warming (cache_warm) or something else (other) */
         TimelineModelCall: {
@@ -10178,7 +10443,7 @@ export interface components {
          *     `agent_busy` (details is AgentBusyDetails), `agent_not_idle` (details is ProjectNotIdleDetails when deleting a
          *     project, otherwise no details), `session_missing`, `template_deleted`, `name_conflict`, `path_conflict`,
          *     `runtime_in_use` (details is RuntimeInUseDetails), `text_generation_unavailable`, `path_picker_unavailable`,
-         *     `path_picker_busy`, `remote_access_off`, `relay_signed_in`, `relay_signed_out`.
+         *     `path_picker_busy`, `remote_access_off`, `relay_signed_in`, `relay_signed_out`, `browser_not_connected`.
          */
         Conflict: {
             headers: {
@@ -11865,6 +12130,156 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["ValidationFailed"];
+        };
+    };
+    getToolImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                imageId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The image */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                    "image/png": string;
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getBrowser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The extension, the Agents, the tabs and the sites allowed */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrowserState"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    stopBrowser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The state after stopping */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrowserState"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    closeBrowserTab: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tabId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The tab was closed */
+            204: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    revokeBrowserSiteGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                grantId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Revoked */
+            204: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    revealBrowserExtensionFolder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file manager was asked to show the folder */
+            204: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     getRemoteAccess: {

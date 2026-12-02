@@ -61,6 +61,7 @@ func (s *Server) RemoteHandler() http.Handler {
 	root.Handle("GET /healthz", s.deviceAuth(requireDevice(http.HandlerFunc(s.getHealth))))
 	notServed := func(w http.ResponseWriter, r *http.Request) { writeError(w, unknownEndpoint()) }
 	root.HandleFunc("/agent/v1/", notServed)
+	root.HandleFunc("/browser-extension/", notServed)
 	root.HandleFunc("/hooks/", notServed)
 	if s.O.Console != nil {
 		root.Handle("/", s.O.Console)

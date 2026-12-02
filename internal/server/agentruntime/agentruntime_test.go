@@ -214,9 +214,10 @@ func TestPermissionAsksByOwnRules(t *testing.T) {
 	}
 }
 
-// Only Claude Code can use the person's Chrome (Claude in Chrome); a local ACP command cannot.
+// Claude Code and Codex can use the person's Chrome (Loop Now's browser tools, stage 1); the others and a local ACP
+// command not yet.
 func TestChromeCapability(t *testing.T) {
-	want := map[string]bool{Pi: false, ClaudeCode: true, Codex: false, Grok: false, Antigravity: false}
+	want := map[string]bool{Pi: false, ClaudeCode: true, Codex: true, Grok: false, Antigravity: false}
 	for _, r := range All() {
 		if w, ok := want[r.ID]; ok && r.Capabilities.Chrome != w {
 			t.Errorf("%s: chrome %v, want %v", r.ID, r.Capabilities.Chrome, w)

@@ -1,6 +1,7 @@
 import { agentInbox, inbox } from './inbox'
 import { agents, createAgent } from './agents'
 import { background } from './background'
+import { browser } from './browser'
 import { app, connection } from './app'
 import { chat } from './chat'
 import { importing } from './importing'
@@ -65,4 +66,5 @@ export const zhCN = {
   stats,
   localMode,
   runtime,
+  browser,
 } as const

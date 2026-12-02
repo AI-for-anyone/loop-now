@@ -57,6 +57,7 @@ export const errors = {
     text_generation_failed: '没写成',
     path_picker_unavailable: '这台电脑没法弹出选择窗口',
     path_picker_busy: '已经有一个选择窗口开着，先在那里选好或取消',
+    browser_not_connected: 'Chrome 扩展没连上：Chrome 没开，或者扩展没装、被关掉了',
     remote_access_off: '请先在「远程访问」里打开“允许从手机访问”',
     pairing_code_invalid: '配对码无效、已过期或已被使用',
     rate_limited: '尝试次数过多，请一分钟后再试',

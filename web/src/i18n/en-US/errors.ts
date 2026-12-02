@@ -58,6 +58,7 @@ export const errors = {
     path_picker_unavailable: "Can't choose a path here",
     // Word for word the server's message, so it is not repeated after this.
     path_picker_busy: 'A dialog to choose a path is already open; choose or cancel there first.',
+    browser_not_connected: 'The Chrome extension is not connected: Chrome is closed, or the extension is not installed or turned off.',
     remote_access_off: 'Turn on access from phones in Remote access first',
     pairing_code_invalid: 'This pairing code is invalid, expired, or already used',
     rate_limited: 'Too many attempts; try again in a minute',
