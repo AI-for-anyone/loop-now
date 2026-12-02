@@ -4,6 +4,8 @@
 #   loop-server               the server, with the console embedded
 #   loopctl-dist/<version>/   loopctl for every platform, with its SHA256SUMS and manifest.json
 #   plugins/host/main.js      the plugin host; plugins/official/ holds the official plugins
+#   browser-extension/        Loop Now's Chrome extension; the server keeps a copy in its data folder for the person
+#                             to load (Settings › Browser)
 #   runtime/node/             the official Node (with npm), for Loop Now's own work: the plugin host, plugin npm and
 #                             CLI verification. No Agent runtime is bundled: Pi, Claude Code, Codex and the others are
 #                             CLIs the person installs.
@@ -14,8 +16,8 @@
 #
 # --only builds for another platform than this machine's (Go cross-compiles; the Node of that platform is downloaded);
 # --smoke starts the result once, so it needs the target to be this machine.
-# Needs: Go, Node 24.21.0 (to build the console and the plugin host), git, curl, and network access (to download Node
-# and install the dependencies).
+# Needs: Go, Node 24.21.0 (to build the console, the plugin host and the Chrome extension), git, curl, and network
+# access (to download Node and install the dependencies).
 set -euo pipefail
 
 NODE_VERSION=24.21.0
@@ -30,7 +32,7 @@ while [ $# -gt 0 ]; do
 	esac
 done
 if [ $# -ne 2 ]; then
-	sed -n '2,13p' "$0" >&2
+	sed -n '2,15p' "$0" >&2
 	exit 2
 fi
 version="$1"
@@ -63,6 +65,9 @@ cp -R "$root/web/dist" "$root/internal/server/webui/dist"
 step "Build the plugin host"
 (cd "$root/plugins" && npm ci --ignore-scripts --no-audit --no-fund && npm run build)
 
+step "Build the Chrome extension"
+(cd "$root/extension" && npm ci --no-audit --no-fund && npm run build)
+
 step "Build the loopctl release directory $version"
 rm -rf "$cache/loopctl-dist"
 (cd "$root" && go run ./cmd/loopctl-dist -version "$version" -out "$cache/loopctl-dist")
@@ -76,6 +81,7 @@ cp -R "$cache/loopctl-dist" "$bundle/loopctl-dist"
 mkdir -p "$bundle/plugins/host"
 cp "$root/plugins/host/dist/main.js" "$bundle/plugins/host/main.js"
 tar -C "$root/plugins" --exclude node_modules -cf - official | tar -C "$bundle/plugins" -xf -
+cp -R "$root/extension/dist" "$bundle/browser-extension"
 
 step "Bundle Node $NODE_VERSION"
 node_tar="node-v$NODE_VERSION-$goos-$nodearch.tar.gz"
@@ -111,6 +117,9 @@ if [ "$smoke" = 1 ]; then
 	# Pi is checked like the other CLIs, on the login shell's PATH (found or not, it is listed).
 	curl -fsS "$url/api/v1/runtimes" | grep -q '"id":"pi"' || fail "The runtimes do not list Pi."
 	[ ! -e "$bundle/runtime/pi" ] || fail "The release directory must not bundle Pi."
+	# The Chrome extension the person loads is a copy in the data folder that knows this server.
+	[ -f "$tmp/data/browser-extension/manifest.json" ] && [ -f "$tmp/data/browser-extension/loop-now.json" ] || fail "The browser extension folder was not prepared."
+	curl -fsS "$url/api/v1/browser" | grep -q '"folder":"' || fail "GET /browser does not show the extension folder."
 	set +e
 	(run "$tmp/ready2.json") 2>/dev/null
 	code=$?

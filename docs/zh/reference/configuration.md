@@ -39,6 +39,7 @@
 | --- | --- |
 | `LOOP_NOW_NODE_BIN` | 用于运行插件宿主的 Node 二进制路径 |
 | `LOOP_NOW_LOOPCTL_DIST_DIR` | 存放配套版本 `loopctl` 发行包的目录（发行包里默认取 `loop-server` 旁边的） |
+| `LOOP_NOW_BROWSER_EXTENSION_DIR` | 构建好的 Chrome 扩展（`extension/dist`）；发行包里默认取 `loop-server` 旁边的 `browser-extension/`。没有的话，设置 › 浏览器 会说这个版本没带扩展 |
 
 ## 发行包与桌面壳
 
@@ -49,6 +50,7 @@
 | `loop-server` | 内嵌控制台的服务端，在自己的端口上于 `/` 提供控制台 |
 | `loopctl-dist/` | 各平台的 `loopctl` |
 | `plugins/host/main.js`、`plugins/official/` | 插件宿主与官方插件 |
+| `browser-extension/` | Loop Now 的 Chrome 扩展；服务端在 `<数据目录>/browser-extension` 里放一份给你加载（见 [Agent 用你的 Chrome](../guide/browser.md)） |
 | `runtime/node/` | Node 24.21.0（带 npm），给插件宿主用 |
 
 `LOOP_NOW_NODE_BIN`、`LOOP_NOW_LOOPCTL_DIST_DIR`、`LOOP_NOW_PLUGIN_HOST_ENTRY`、`LOOP_NOW_PLUGIN_OFFICIAL_DIR` 没有设置、而 `loop-server` 旁边有对应文件时就用它们，机器上不必另装 Node。发行包不带任何 Agent CLI：Claude Code、Codex、Pi、Antigravity、Grok 由使用者自己安装，服务端到登录 shell 的 `PATH` 上找；Agent 也用这个 `PATH` 跑，和使用者的终端一样（随包的 Node 不放进去）。
