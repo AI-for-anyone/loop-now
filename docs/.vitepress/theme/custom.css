@@ -15,8 +15,16 @@
   --vp-c-brand-soft: rgba(142, 162, 242, 0.16);
 }
 
-/* The guides' Mermaid diagrams (Mermaid.vue), centred. */
+/* The guides' Mermaid diagrams (Mermaid.vue): centred, never drawn below the smallest scale Mermaid.vue sets; a narrower
+   column scrolls the diagram sideways. A block with auto margins starts at the left edge when it overflows, so all of
+   it can be scrolled to. */
 .vp-doc .ln-mermaid {
   margin: 16px 0;
-  text-align: center;
+  overflow-x: auto;
+}
+
+.vp-doc .ln-mermaid > svg {
+  display: block;
+  margin: 0 auto;
+  min-width: var(--ln-mermaid-min-width, 0);
 }

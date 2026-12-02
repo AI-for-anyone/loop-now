@@ -5,9 +5,14 @@
 // loads only on a page that has a diagram. Until it has drawn, and without JavaScript, the block shows its source.
 import { onMounted, onUnmounted, ref } from 'vue'
 
+// The smallest scale a diagram is drawn at, so its 16 px labels stay at least 12 px: in a narrower column (a phone) the
+// diagram scrolls sideways, as a code block does.
+const minScale = 0.75
+
 const props = defineProps<{ id: string; graph: string }>()
 const source = decodeURIComponent(props.graph)
 const svg = ref<string | null>(null)
+const minWidth = ref<number | null>(null)
 let observer: MutationObserver | undefined
 let drawnDark: boolean | undefined
 let turn = 0
@@ -20,9 +25,19 @@ async function draw() {
   const mine = ++turn
   try {
     const { default: mermaid } = await import('mermaid')
-    mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: dark ? 'dark' : 'default' })
+    // Straight edges: with the default curves, the labels of two edges between the same two boxes can land on each
+    // other (the architecture diagram's server and plugin host, top to bottom).
+    mermaid.initialize({
+      startOnLoad: false,
+      securityLevel: 'strict',
+      theme: dark ? 'dark' : 'default',
+      flowchart: { curve: 'linear' }
+    })
     const { svg: drawn } = await mermaid.render(props.id, source)
-    if (mine === turn) svg.value = drawn
+    if (mine !== turn) return
+    const width = Number(/viewBox="\S+ \S+ ([\d.]+)/.exec(drawn)?.[1])
+    minWidth.value = width > 0 ? Math.ceil(width * minScale) : null
+    svg.value = drawn
   } catch (error) {
     // The source stays on the page.
     console.error('Mermaid could not draw the diagram', error)
@@ -39,6 +54,11 @@ onUnmounted(() => observer?.disconnect())
 </script>
 
 <template>
-  <div v-if="svg" class="ln-mermaid" v-html="svg" />
+  <div
+    v-if="svg"
+    class="ln-mermaid"
+    :style="minWidth ? { '--ln-mermaid-min-width': `${minWidth}px` } : undefined"
+    v-html="svg"
+  />
   <div v-else class="language-mermaid"><pre><code>{{ source }}</code></pre></div>
 </template>
