@@ -65,6 +65,24 @@ func TestTaskInstanceHoldsAllRuntimes(t *testing.T) {
 	}
 }
 
+// Claude Code's background task outlives the turn that started it however slowly the machine writes that turn: the
+// fake counts the task's time from the turn's end (a task ending while its turn is still written is told about in that
+// turn, and the CLI does not reply about it by itself).
+func TestTaskInstanceHoldsAfterASlowTurn(t *testing.T) {
+	h, _, host := newClaudeBg(t)
+	h.env["FAKECLAUDE_REPLY_DELAY"] = "300ms"
+	id := h.claudeAgent(asTask)
+	res, sink := h.exec(id, "fake:background 200ms true")
+	if want := "started\n\nbackground done"; res.Outcome != executor.OutcomeCompleted || res.Text != want || sink.text.String() != want {
+		t.Fatalf("the turn holds until the CLI's own reply: %+v %q", res, sink.text.String())
+	}
+	select {
+	case call := <-host.calls:
+		t.Fatalf("no follow-up run for a task instance: %+v", call)
+	case <-time.After(300 * time.Millisecond):
+	}
+}
+
 // When nothing comes from the runtime for the background wait, the held turn stops its background tasks (task_limit),
 // records why and ends.
 func TestTaskInstanceLimitStopsTasks(t *testing.T) {
