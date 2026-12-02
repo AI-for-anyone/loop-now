@@ -31,7 +31,24 @@
 //	fake:background <dur> <cmd>
 //	                    start a command item (processId pty-<n>) and complete the turn while it runs; the item completes
 //	                    after <dur> (exit code 0, its output in aggregatedOutput), with no turn of its own
+//	fake:ownturn        reply ownturn next; once the turn has completed, give the thread an active goal "own" and start
+//	                    a turn of its own for it that streams a dot every 50ms until interrupted
+//	fake:ownturns       reply interrupted=<number of such turns of its own that were interrupted>
 //	anything else       reply echo: <text>
+//
+// review/start reviews as Codex 0.172 does: it answers with the review's turn, then runs an inner turn of another id
+// (rootTurnId the review's) that turn/interrupt must name; it runs one command item, starts the reviewer's own message
+// without ever completing it, and ends with exitedReviewMode and a whole message: review <target as JSON>
+// model=<m> effort=<e> (the thread's settings). Instructions containing fake:slow wait until interrupted instead.
+//
+// Goals (thread/goal/get, set, clear) are kept per thread, as Codex 0.172 does; with $CODEX_HOME/.fakecodex-goals-off
+// they fail as with goals turned off. A goal set active starts a turn of the server's own, and another after each one
+// that leaves it active. Each goal turn runs one command item and replies goal turn <n> of <objective> (model=<m>
+// effort=<e>), on the thread's settings. The objective decides: fake:steps <n> completes the goal in its n-th turn,
+// fake:slow streams dots until interrupted (the goal stays active, and no turn follows), fake:idle ends each turn
+// without completing it and starts no other; any other objective completes in the first turn. The thread's settings
+// are its thread/start model and what thread/settings/update (experimental API) gives; a turn's own overrides are not
+// kept for them.
 //
 // `exec` runs one turn on the message read from stdin (the last argument is -) and prints its events as JSON lines
 // (--json), writing the last message to the file of --output-last-message. The first "fake:" word anywhere in the
@@ -129,6 +146,25 @@ type thread struct {
 	Config                map[string]any `json:"-"`
 	ApprovalPolicy        any            `json:"-"`
 	Sandbox               any            `json:"-"`
+	// SettingsModel and SettingsEffort are what the server's own turns and reviews run on.
+	SettingsModel  string `json:"-"`
+	SettingsEffort string `json:"-"`
+	// Active is the turn in progress; Goal is the thread's goal; OwnInterrupted counts the interrupted turns of the
+	// server's own that fake:ownturn starts.
+	Active         string `json:"-"`
+	Goal           *goal  `json:"-"`
+	OwnInterrupted int    `json:"-"`
+}
+
+type goal struct {
+	Objective string
+	Status    string
+	Turns     int
+}
+
+func (g *goal) json(threadID string) map[string]any {
+	return map[string]any{"threadId": threadID, "objective": g.Objective, "status": g.Status, "tokenBudget": nil,
+		"tokensUsed": 100 * g.Turns, "timeUsedSeconds": g.Turns, "createdAt": 1, "updatedAt": 2}
 }
 
 func threadPath(id string) string { return filepath.Join(codexHome(), "fake-threads", id+".json") }
@@ -406,6 +442,44 @@ func (s *server) request(id json.RawMessage, method string, raw json.RawMessage)
 			s.notify("item/completed", map[string]any{"threadId": tid, "turnId": turnID, "item": item})
 			s.notify("turn/completed", map[string]any{"threadId": tid, "turn": map[string]any{"id": turnID, "items": []any{}, "status": "completed"}})
 		}()
+	case "thread/settings/update":
+		s.mu.Lock()
+		experimental := s.experimental
+		t := s.threads[str("threadId")]
+		if t != nil {
+			if m := str("model"); m != "" {
+				t.SettingsModel = m
+			}
+			if e := str("effort"); e != "" {
+				t.SettingsEffort = e
+			}
+		}
+		s.mu.Unlock()
+		switch {
+		case !experimental:
+			s.fail(id, -32600, "thread/settings/update requires experimentalApi capability")
+		case t == nil:
+			s.fail(id, -32600, "thread not loaded: "+str("threadId"))
+		default:
+			s.result(id, map[string]any{})
+		}
+	case "thread/goal/get", "thread/goal/set", "thread/goal/clear":
+		s.goalRequest(id, method, p)
+	case "review/start":
+		s.mu.Lock()
+		t := s.threads[str("threadId")]
+		s.mu.Unlock()
+		if t == nil {
+			s.fail(id, -32600, "thread not loaded: "+str("threadId"))
+			return
+		}
+		root, inner := newID(), newID()
+		stop := make(chan struct{})
+		s.mu.Lock()
+		s.stops[inner] = stop
+		s.mu.Unlock()
+		s.result(id, map[string]any{"turn": map[string]any{"id": root, "rootTurnId": nil, "items": []any{}, "status": "inProgress"}, "reviewThreadId": t.ID})
+		go s.review(t, root, inner, p["target"], stop)
 	case "thread/backgroundTerminals/terminate":
 		s.mu.Lock()
 		experimental := s.experimental
@@ -419,9 +493,16 @@ func (s *server) request(id json.RawMessage, method string, raw json.RawMessage)
 		s.mu.Lock()
 		stop := s.stops[str("turnId")]
 		delete(s.stops, str("turnId"))
+		active := ""
+		if t := s.threads[str("threadId")]; t != nil {
+			active = t.Active
+		}
 		s.mu.Unlock()
 		if stop != nil {
 			close(stop)
+		} else if active != "" && active != str("turnId") {
+			s.fail(id, -32600, "expected active turn id "+str("turnId")+" but found "+active)
+			return
 		}
 		s.result(id, map[string]any{})
 	default:
@@ -458,9 +539,15 @@ func (s *server) turn(t *thread, turnID string, p map[string]any, stop chan stru
 	prior := len(t.Turns)
 	t.Turns = append(t.Turns, savedTurn{ID: turnID, Text: text})
 	t.save()
+	s.setActive(t, turnID)
 	s.notify("turn/started", map[string]any{"threadId": tid, "turn": map[string]any{"id": turnID, "items": []any{}, "status": "inProgress"}})
+	var after func()
 	done := func(status string, turnErr any) {
+		s.setActive(t, "")
 		s.notify("turn/completed", map[string]any{"threadId": tid, "turn": map[string]any{"id": turnID, "items": []any{}, "status": status, "error": turnErr}})
+		if after != nil {
+			after()
+		}
 	}
 	reply := func(text string) {
 		item := newID()
@@ -607,6 +694,21 @@ func (s *server) turn(t *thread, turnID string, p map[string]any, stop chan stru
 	case "fake:two":
 		reply("first")
 		reply("second")
+	case "fake:ownturn":
+		reply("ownturn next")
+		after = func() {
+			s.mu.Lock()
+			t.Goal = &goal{Objective: "own", Status: "active"}
+			g := t.Goal.json(tid)
+			s.mu.Unlock()
+			s.notify("thread/goal/updated", map[string]any{"threadId": tid, "turnId": nil, "goal": g})
+			go s.goalTurn(t, true)
+		}
+	case "fake:ownturns":
+		s.mu.Lock()
+		n := t.OwnInterrupted
+		s.mu.Unlock()
+		reply(fmt.Sprintf("interrupted=%d", n))
 	case "fake:background":
 		durText, command, _ := strings.Cut(arg, " ")
 		dur, _ := time.ParseDuration(durText)
@@ -718,4 +820,227 @@ func (s *server) endTerminal(pty string, terminated bool) bool {
 	}
 	s.notify("item/completed", map[string]any{"threadId": t.threadID, "turnId": t.turnID, "item": item})
 	return true
+}
+
+func (s *server) setActive(t *thread, turnID string) {
+	s.mu.Lock()
+	t.Active = turnID
+	s.mu.Unlock()
+}
+
+// streamReply sends text as an agent message item in two deltas.
+func (s *server) streamReply(tid, turnID, text string) {
+	item := newID()
+	s.notify("item/started", map[string]any{"threadId": tid, "turnId": turnID, "item": map[string]any{"type": "agentMessage", "id": item, "text": ""}, "startedAtMs": 0})
+	half := len(text) / 2
+	for _, part := range []string{text[:half], text[half:]} {
+		if part != "" {
+			s.notify("item/agentMessage/delta", map[string]any{"threadId": tid, "turnId": turnID, "itemId": item, "delta": part})
+		}
+	}
+	s.notify("item/completed", map[string]any{"threadId": tid, "turnId": turnID, "item": map[string]any{"type": "agentMessage", "id": item, "text": text}})
+}
+
+// command runs one command item to its end.
+func (s *server) command(tid, turnID, command string) {
+	item := map[string]any{"type": "commandExecution", "id": newID(), "command": command, "status": "inProgress"}
+	s.notify("item/started", map[string]any{"threadId": tid, "turnId": turnID, "item": item, "startedAtMs": 0})
+	item["status"], item["exitCode"] = "completed", 0
+	s.notify("item/completed", map[string]any{"threadId": tid, "turnId": turnID, "item": item})
+}
+
+// settings are the model and effort the server's own turns and reviews run on.
+func (s *server) settings(t *thread) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	model := t.Model
+	if t.SettingsModel != "" {
+		model = t.SettingsModel
+	}
+	return "model=" + model + " effort=" + t.SettingsEffort
+}
+
+// slow streams a dot every 50ms until stop is closed (true) or 30 seconds pass (false).
+func (s *server) slow(tid, turnID string, stop chan struct{}) bool {
+	item := newID()
+	deadline := time.After(30 * time.Second)
+	tick := time.NewTicker(50 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case <-stop:
+			return true
+		case <-tick.C:
+			s.notify("item/agentMessage/delta", map[string]any{"threadId": tid, "turnId": turnID, "itemId": item, "delta": "."})
+		case <-deadline:
+			return false
+		}
+	}
+}
+
+func (s *server) review(t *thread, root, inner string, target any, stop chan struct{}) {
+	tid := t.ID
+	b, _ := json.Marshal(target)
+	enter := map[string]any{"type": "enteredReviewMode", "id": newID(), "review": string(b)}
+	s.notify("item/started", map[string]any{"threadId": tid, "turnId": root, "item": enter, "startedAtMs": 0})
+	s.notify("item/completed", map[string]any{"threadId": tid, "turnId": root, "item": enter})
+	s.mu.Lock()
+	t.Turns = append(t.Turns, savedTurn{ID: root, Text: string(b)})
+	s.mu.Unlock()
+	t.save()
+	s.setActive(t, inner)
+	s.notify("turn/started", map[string]any{"threadId": tid, "turn": map[string]any{"id": inner, "rootTurnId": root, "items": []any{}, "status": "inProgress"}})
+	s.command(tid, root, "git diff")
+	s.notify("item/started", map[string]any{"threadId": tid, "turnId": root, "item": map[string]any{"type": "agentMessage", "id": newID(), "text": ""}, "startedAtMs": 0})
+	end := func(status, text string) {
+		msg := map[string]any{"type": "agentMessage", "id": newID(), "text": text}
+		s.notify("item/started", map[string]any{"threadId": tid, "turnId": root, "item": msg, "startedAtMs": 0})
+		s.notify("item/completed", map[string]any{"threadId": tid, "turnId": root, "item": msg})
+		s.setActive(t, "")
+		s.notify("turn/completed", map[string]any{"threadId": tid, "turn": map[string]any{"id": root, "rootTurnId": root, "items": []any{}, "status": status}})
+	}
+	if strings.Contains(string(b), "fake:slow") {
+		select {
+		case <-stop:
+			end("interrupted", "Review was interrupted. Please re-run /review and wait for it to complete.")
+		case <-time.After(30 * time.Second):
+			end("completed", "slow review")
+		}
+		return
+	}
+	text := "review " + string(b) + " " + s.settings(t)
+	exit := map[string]any{"type": "exitedReviewMode", "id": newID(), "review": text}
+	s.notify("item/started", map[string]any{"threadId": tid, "turnId": root, "item": exit, "startedAtMs": 0})
+	s.notify("item/completed", map[string]any{"threadId": tid, "turnId": root, "item": exit})
+	end("completed", text)
+}
+
+func (s *server) goalRequest(id json.RawMessage, method string, p map[string]any) {
+	if _, err := os.Stat(filepath.Join(codexHome(), ".fakecodex-goals-off")); err == nil {
+		s.fail(id, -32600, "goals feature is disabled")
+		return
+	}
+	tid, _ := p["threadId"].(string)
+	s.mu.Lock()
+	t := s.threads[tid]
+	s.mu.Unlock()
+	if t == nil {
+		s.fail(id, -32600, "thread not found: "+tid)
+		return
+	}
+	switch method {
+	case "thread/goal/get":
+		s.mu.Lock()
+		var g any
+		if t.Goal != nil {
+			g = t.Goal.json(tid)
+		}
+		s.mu.Unlock()
+		s.result(id, map[string]any{"goal": g})
+	case "thread/goal/clear":
+		s.mu.Lock()
+		cleared := t.Goal != nil
+		t.Goal = nil
+		s.mu.Unlock()
+		s.result(id, map[string]any{"cleared": cleared})
+		if cleared {
+			s.notify("thread/goal/cleared", map[string]any{"threadId": tid})
+		}
+	case "thread/goal/set":
+		objective, hasObjective := p["objective"].(string)
+		status, _ := p["status"].(string)
+		if len([]rune(objective)) > 4000 {
+			s.fail(id, -32600, "goal objective must be at most 4000 characters")
+			return
+		}
+		s.mu.Lock()
+		if t.Goal == nil && !hasObjective {
+			s.mu.Unlock()
+			s.fail(id, -32600, "cannot update goal for thread "+tid+": no goal exists")
+			return
+		}
+		if t.Goal == nil {
+			t.Goal = &goal{}
+		}
+		if hasObjective {
+			t.Goal.Objective = objective
+			if status == "" {
+				status = "active"
+			}
+		}
+		if status != "" {
+			t.Goal.Status = status
+		}
+		g := t.Goal.json(tid)
+		start := t.Goal.Status == "active" && t.Active == ""
+		s.mu.Unlock()
+		s.result(id, map[string]any{"goal": g})
+		s.notify("thread/goal/updated", map[string]any{"threadId": tid, "turnId": nil, "goal": g})
+		if start {
+			go s.goalTurn(t, false)
+		}
+	}
+}
+
+// goalTurn is a turn the server starts by itself for the thread's active goal; own marks fake:ownturn's, which streams
+// until interrupted whatever the goal says.
+func (s *server) goalTurn(t *thread, own bool) {
+	tid, turnID := t.ID, newID()
+	stop := make(chan struct{})
+	s.mu.Lock()
+	if t.Goal == nil || t.Goal.Status != "active" || t.Active != "" {
+		s.mu.Unlock()
+		return
+	}
+	t.Active = turnID
+	s.stops[turnID] = stop
+	t.Goal.Turns++
+	n, objective := t.Goal.Turns, t.Goal.Objective
+	t.Turns = append(t.Turns, savedTurn{ID: turnID, Text: "goal: " + objective})
+	s.mu.Unlock()
+	t.save()
+	s.notify("turn/started", map[string]any{"threadId": tid, "turn": map[string]any{"id": turnID, "rootTurnId": turnID, "items": []any{}, "status": "inProgress"}})
+	done := func(status string) {
+		s.mu.Lock()
+		delete(s.stops, turnID)
+		t.Active = ""
+		next := status == "completed" && t.Goal != nil && t.Goal.Status == "active" && !strings.Contains(objective, "fake:idle")
+		s.mu.Unlock()
+		s.notify("turn/completed", map[string]any{"threadId": tid, "turn": map[string]any{"id": turnID, "rootTurnId": turnID, "items": []any{}, "status": status}})
+		if next {
+			go s.goalTurn(t, false)
+		}
+	}
+	if own || strings.Contains(objective, "fake:slow") {
+		if s.slow(tid, turnID, stop) {
+			if own {
+				s.mu.Lock()
+				t.OwnInterrupted++
+				s.mu.Unlock()
+			}
+			done("interrupted")
+			return
+		}
+		done("completed")
+		return
+	}
+	s.command(tid, turnID, "make")
+	s.streamReply(tid, turnID, fmt.Sprintf("goal turn %d of %s (%s)", n, objective, s.settings(t)))
+	steps := 1
+	if f := strings.Fields(objective); len(f) > 1 && f[0] == "fake:steps" {
+		fmt.Sscan(f[1], &steps)
+	}
+	if !strings.Contains(objective, "fake:idle") && n >= steps {
+		s.mu.Lock()
+		var g map[string]any
+		if t.Goal != nil {
+			t.Goal.Status = "complete"
+			g = t.Goal.json(tid)
+		}
+		s.mu.Unlock()
+		if g != nil {
+			s.notify("thread/goal/updated", map[string]any{"threadId": tid, "turnId": turnID, "goal": g})
+		}
+	}
+	done("completed")
 }
