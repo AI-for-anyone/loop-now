@@ -408,6 +408,17 @@ func TestStopAllClosesTheGroupAndEndsCallsInProgress(t *testing.T) {
 	}
 }
 
+// roundTrip returns once the server has read everything the extension sent before (it reads in order and answers a
+// ping).
+func roundTrip(t *testing.T, x *browsertest.Extension) {
+	t.Helper()
+	n := x.Pongs()
+	if err := x.Ping(); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return x.Pongs() > n })
+}
+
 // stopWhile runs Stop all while the extension holds close_all (release lets it go on: from Hold, nothing is closed
 // yet; from HoldResult, the tabs are closed and only the answer waits) and the list of tabs it sends after closing;
 // meanwhile runs in between. Stop must not answer before that list: it answers with what the extension has once it
@@ -502,7 +513,7 @@ func TestStopAllListsATabHandedOverAgainWhileClosing(t *testing.T) {
 	if a, err := x.HandOver(77, e.a.String(), "https://mail.example/", "Mail"); err != nil || a.Error != "" {
 		t.Fatalf("hand over: %+v %v", a, err)
 	}
-	waitFor(t, func() bool { st, _ := e.svc.State(context.Background()); return len(st.Tabs) == 1 })
+	roundTrip(t, x) // the list the hand-over sent is in before the stop
 	tabs := stopWhile(t, e, x, x.HoldResult("close_all"), func() {
 		if r := x.Released(); len(r) != 1 || r[0] != 77 {
 			t.Fatalf("not given back: %v", r)
