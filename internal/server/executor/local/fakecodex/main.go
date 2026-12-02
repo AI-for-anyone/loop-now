@@ -31,9 +31,9 @@
 //	fake:background <dur> <cmd>
 //	                    start a command item (processId pty-<n>) and complete the turn while it runs; the item completes
 //	                    after <dur> (exit code 0, its output in aggregatedOutput), with no turn of its own
-//	fake:ownturn        reply ownturn next; once the turn has completed, give the thread an active goal "own" and start
-//	                    a turn of its own for it that streams a dot every 50ms until interrupted, and for 300ms more
-//	                    after that before it completes
+//	fake:ownturn [dur]  reply ownturn next; once the turn has completed, give the thread an active goal "own" and start
+//	                    a turn of its own for it that streams a dot every 50ms until interrupted, and for dur more
+//	                    (300ms when not given) after that before it completes
 //	fake:ownturns       reply interrupted=<number of such turns of its own that were interrupted>
 //	anything else       reply echo: <text>
 //
@@ -158,6 +158,8 @@ type thread struct {
 	Active         string `json:"-"`
 	Goal           *goal  `json:"-"`
 	OwnInterrupted int    `json:"-"`
+	// OwnEnd is how long a turn of the server's own goes on after it is interrupted.
+	OwnEnd time.Duration `json:"-"`
 }
 
 type goal struct {
@@ -708,8 +710,13 @@ func (s *server) turn(t *thread, turnID string, p map[string]any, stop chan stru
 		reply("second")
 	case "fake:ownturn":
 		reply("ownturn next")
+		end, err := time.ParseDuration(arg)
+		if err != nil {
+			end = 300 * time.Millisecond
+		}
 		after = func() {
 			s.mu.Lock()
+			t.OwnEnd = end
 			t.Goal = &goal{Objective: "own", Status: "active"}
 			g := t.Goal.json(tid)
 			s.mu.Unlock()
@@ -1031,7 +1038,10 @@ func (s *server) goalTurn(t *thread, own bool) {
 	if own || strings.Contains(objective, "fake:slow") {
 		if s.slow(tid, turnID, stop) {
 			if own {
-				s.slow(tid, turnID, nil, 300*time.Millisecond)
+				s.mu.Lock()
+				end := t.OwnEnd
+				s.mu.Unlock()
+				s.slow(tid, turnID, nil, end)
 				s.mu.Lock()
 				t.OwnInterrupted++
 				s.mu.Unlock()

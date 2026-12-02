@@ -87,3 +87,50 @@ func TestStopWhileCodexOwnTurnEnds(t *testing.T) {
 		t.Fatalf("next message: %+v", r)
 	}
 }
+
+// A turn of Codex's own the client stopped that is still ending after the wait: the message is not sent (Codex would
+// take it into that turn) and fails saying so; once that turn has ended, the next message goes through.
+func TestCodexOwnTurnSlowToEnd(t *testing.T) {
+	h := newHarness(t)
+	cmd := exec.Command(h.bin, "app-server")
+	cmd.Env = append(os.Environ(), "CODEX_HOME="+h.home)
+	c, err := codexapp.Start(cmd, codexapp.Options{OwnTurnWait: 300 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.CloseStdin(); <-c.Done() })
+	if _, err := c.Initialize(ctx(t), "loop-now-test", "0.0.0"); err != nil {
+		t.Fatal(err)
+	}
+	thread, _ := c.StartThread(ctx(t), codexapp.ThreadOptions{Cwd: h.home})
+	if r := turn(t, c, thread, "fake:ownturn 2s", nil); r.Text != "ownturn next" {
+		t.Fatalf("reply: %+v", r)
+	}
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if g, _ := c.GetGoal(ctx(t), thread); g != nil && g.Status == "paused" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("Codex's own turn was not stopped")
+		}
+	}
+	start := time.Now()
+	r := turn(t, c, thread, "fake:history", nil)
+	if r.Outcome != runturn.OutcomeFailed || !strings.Contains(r.ErrorMessage, "still ending a turn it started by itself") ||
+		time.Since(start) > 1500*time.Millisecond {
+		t.Fatalf("while Codex's own turn ends: %+v after %s", r, time.Since(start))
+	}
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		r = turn(t, c, thread, "fake:history", nil)
+		if r.Outcome == runturn.OutcomeCompleted {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("after Codex's own turn ended: %+v", r)
+		}
+	}
+	// The thread has the first message and Codex's own turn: the messages that failed were not sent.
+	if r.Text != "history=2" {
+		t.Fatalf("next message: %+v", r)
+	}
+}

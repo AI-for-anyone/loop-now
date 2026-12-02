@@ -45,6 +45,9 @@ type Options struct {
 	MaxLine int
 	// GoalGrace is how long a goal waits for Codex to start its next turn (RunGoal); 0 means 20 seconds.
 	GoalGrace time.Duration
+	// OwnTurnWait is how long a message waits for a turn Codex started by itself, which the client stopped, to end;
+	// 0 means 10 seconds.
+	OwnTurnWait time.Duration
 }
 
 // Observer receives usage and rate limits whether or not a turn is in progress; inTurn tells whether it happened during
@@ -504,31 +507,46 @@ func (c *Client) ownTurnEvent(method string, params json.RawMessage) bool {
 	return true
 }
 
-// ownTurnWait is the longest a message waits for Codex's own turns the client stopped to end: Codex would take a
-// message sent while one runs into that turn.
-const ownTurnWait = 10 * time.Second
+// defaultOwnTurnWait is the longest a message waits for Codex's own turns the client stopped to end: Codex would take
+// a message sent while one runs into that turn.
+const defaultOwnTurnWait = 10 * time.Second
 
-// waitOwnTurns waits until no turn of Codex's own the client stopped is running, at most ownTurnWait, or until t ends.
-func (c *Client) waitOwnTurns(ctx context.Context, t *turn) error {
-	limit := time.NewTimer(ownTurnWait)
+// ownTurnBusy is why a message was not sent: a turn Codex started by itself, which the client stopped, has not ended.
+const ownTurnBusy = "Codex is still ending a turn it started by itself, so this message was not sent (Codex would take it into that turn). Send it again in a moment, or use /reload to restart Codex."
+
+// waitOwnTurns waits until no turn of Codex's own the client stopped is running, or until t ends; false when such a
+// turn is still running after the wait (OwnTurnWait).
+func (c *Client) waitOwnTurns(ctx context.Context, t *turn) (bool, error) {
+	wait := c.o.OwnTurnWait
+	if wait <= 0 {
+		wait = defaultOwnTurnWait
+	}
+	limit := time.NewTimer(wait)
 	defer limit.Stop()
 	for {
 		c.mu.Lock()
 		idle := c.ownIdle
 		c.mu.Unlock()
 		if idle == nil {
-			return nil
+			return true, nil
 		}
 		select {
 		case <-idle:
 		case <-t.done:
-			return nil
+			return true, nil
 		case <-limit.C:
-			return nil
+			return false, nil
 		case <-ctx.Done():
-			return ctx.Err()
+			return false, ctx.Err()
 		}
 	}
+}
+
+// isOwnTurn reports whether id is a turn Codex started by itself that the client stopped and that has not ended.
+func (c *Client) isOwnTurn(id string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.own[id]
 }
 
 // stopOwnTurn stops a turn Codex started by itself while no turn of the client runs: only a goal makes Codex do so,

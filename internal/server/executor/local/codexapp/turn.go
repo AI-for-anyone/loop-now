@@ -165,13 +165,18 @@ func (c *Client) runTurn(ctx context.Context, t *turn, method string, params map
 		c.lastStarted = started
 		c.mu.Unlock()
 	}()
-	// Codex would take the message into a turn of its own still ending.
-	if err := c.waitOwnTurns(ctx, t); err != nil {
+	// Codex would take the message into a turn of its own still ending: it waits for that turn to end, and is not sent
+	// when it does not.
+	idle, err := c.waitOwnTurns(ctx, t)
+	if err != nil {
 		return runturn.Result{}, err
+	}
+	if !idle {
+		t.fail(executor.ErrRuntimeError, ownTurnBusy)
 	}
 	t.mu.Lock()
 	if t.finished {
-		// Stopped before the request went out.
+		// Stopped, or Codex's own turn did not end, before the request went out.
 		defer t.mu.Unlock()
 		return t.result, nil
 	}
@@ -206,6 +211,11 @@ func (c *Client) runTurn(ctx context.Context, t *turn, method string, params map
 				} `json:"turn"`
 			}
 			if json.Unmarshal(r.result, &resp) == nil && resp.Turn.ID != "" {
+				if c.isOwnTurn(resp.Turn.ID) {
+					// Codex took the message into its own turn the client stopped: that turn's end goes to no turn.
+					t.fail(executor.ErrRuntimeError, "Codex took this message into a turn it started by itself, which was being stopped, so it has no reply. Send it again.")
+					continue
+				}
 				t.started(resp.Turn.ID, false)
 			}
 		case <-t.done:
