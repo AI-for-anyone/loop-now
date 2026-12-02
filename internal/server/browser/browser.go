@@ -34,6 +34,9 @@ type Caller struct {
 	Runtime string    // its runtime id
 	RunID   uuid.UUID // the run, or the task turn, it is replying in
 	Chrome  bool      // the Agent's chromeAccess is on and the runtime can use Chrome
+	// Done is closed when that reply ends; a call still waiting then (for an answer, or for the browser) ends with it,
+	// whether or not the CLI cancels its tool call. nil: not known.
+	Done <-chan struct{}
 }
 
 // Callers finds the live process of a running instance (an Agent's chat, or a task step instance).
@@ -124,6 +127,15 @@ func (s *Service) Run(ctx context.Context, who Who, name string, raw json.RawMes
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
+	if caller.Done != nil {
+		go func() {
+			select {
+			case <-caller.Done:
+				cancel(executor.CancelReplyEnded)
+			case <-ctx.Done():
+			}
+		}()
+	}
 	f := &flight{instance: who.Instance, agent: who.Agent, cancel: cancel}
 	s.mu.Lock()
 	if s.inflight == nil {
@@ -140,6 +152,10 @@ func (s *Service) Run(ctx context.Context, who Who, name string, raw json.RawMes
 	if err != nil {
 		if errors.Is(context.Cause(ctx), errStopped) {
 			return failed("The person stopped all browser use (or your tabs were closed), so this did not finish."), nil
+		}
+		var ended *executor.PermissionCancel
+		if errors.As(context.Cause(ctx), &ended) {
+			return failed("The reply ended, so this did not finish."), nil
 		}
 		if ctx.Err() != nil {
 			return apitypes.BrowserActionResult{}, ctx.Err()

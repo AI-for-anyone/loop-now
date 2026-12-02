@@ -408,6 +408,52 @@ func TestStopAllClosesTheGroupAndEndsCallsInProgress(t *testing.T) {
 	}
 }
 
+// When the reply ends while an action waits for the person, the request is cancelled as the reply ending, even if the
+// CLI never cancels its tool call.
+func TestTheReplyEndingEndsAWaitingAction(t *testing.T) {
+	e := newEnv(t)
+	x := e.connect(browsertest.Options{})
+	tab := e.open(e.a, "https://example.com/")
+	x.Name("e1", "Buy")
+	done := make(chan struct{})
+	e.callers[e.a] = browser.Caller{Mode: executor.ModeSupervised, Runtime: "claude-code", RunID: e.callers[e.a].RunID, Chrome: true, Done: done}
+	reason := make(chan string, 1)
+	e.ask.answer = func(executor.PermissionAsk) executor.PermissionAnswer {
+		return executor.PermissionAnswer{Approved: true}
+	}
+	e.svc.Asker = askerFunc(func(ctx context.Context, q executor.PermissionAsk) executor.PermissionAnswer {
+		<-ctx.Done()
+		reason <- executor.CancelReason(ctx)
+		return executor.PermissionAnswer{}
+	})
+	out := make(chan apitypes.BrowserActionResult, 1)
+	go func() { out <- e.run(e.a, "click", `{"tabId":`+itoa(tab)+`,"ref":"e1"}`) }()
+	time.Sleep(50 * time.Millisecond)
+	close(done)
+	select {
+	case res := <-out:
+		if !res.IsError || !strings.Contains(text(res), "reply ended") {
+			t.Fatalf("%+v", res)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the action kept waiting after the reply ended")
+	}
+	if r := <-reason; r != "reply_ended" {
+		t.Fatalf("cancelled as %q", r)
+	}
+	for _, c := range x.Calls() {
+		if c.Method == "click" {
+			t.Fatal("the click ran")
+		}
+	}
+}
+
+type askerFunc func(ctx context.Context, q executor.PermissionAsk) executor.PermissionAnswer
+
+func (f askerFunc) AskPermission(ctx context.Context, q executor.PermissionAsk) executor.PermissionAnswer {
+	return f(ctx, q)
+}
+
 func TestReleaseClosesTheTabsOfAnInstanceThatEnded(t *testing.T) {
 	e := newEnv(t)
 	x := e.connect(browsertest.Options{})

@@ -60,14 +60,17 @@ func isBrowserTool(name string) bool { return strings.HasPrefix(name, claudeBrow
 // BrowserCaller implements browser.Callers: what the live process of an instance runs as.
 func (e *Executor) BrowserCaller(instance uuid.UUID) (browser.Caller, bool) {
 	e.mu.Lock()
-	p := e.procs[instance]
+	p, r := e.procs[instance], e.runs[instance]
 	e.mu.Unlock()
 	if p == nil {
 		return browser.Caller{}, false
 	}
 	c := browser.Caller{Mode: p.mode, Runtime: p.drv.runtime(), Chrome: p.chrome}
-	if r := p.curRun.Load(); r != nil {
-		c.RunID = *r
+	if cur := p.curRun.Load(); cur != nil {
+		c.RunID = *cur
+		if r != nil && r.id == *cur {
+			c.Done = r.done
+		}
 	}
 	return c, true
 }
