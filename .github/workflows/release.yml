@@ -3,8 +3,10 @@ name: release
 # Release build: each platform runs scripts/release/build.sh on a machine of that architecture (so the smoke test can
 # start the result), starts the result once, then uploads the archive and its checksum as
 # artifacts. macOS arm64 also wraps the server release in the desktop shell and produces a DMG plus the zip used for
-# updates, ad-hoc signed only and never notarized; the Windows x64 desktop app (NSIS, unsigned) waits for the server's
-# Windows package, see desktop-win. Finally all artifacts are collected into SHA256SUMS; pushing a v* tag creates a
+# updates. With the signing secrets (CSC_LINK, CSC_KEY_PASSWORD, APPLE_API_KEY_P8, APPLE_API_KEY_ID, APPLE_API_ISSUER;
+# see scripts/release/macos-signing.sh) the app and the DMG are signed with the Developer ID, notarized and stapled, so
+# they open without "Open Anyway", on a manual run too; without them (forks) they are ad-hoc signed and not notarized.
+# The Windows x64 desktop app (NSIS, unsigned) waits for the server's Windows package, see desktop-win. Finally all artifacts are collected into SHA256SUMS; pushing a v* tag creates a
 # GitHub Release from them, and a tag containing - is marked as a pre-release (pre-releases always use -beta.N, e.g.
 # v0.3.0-beta.1). The notes come from that version's section in CHANGELOG.md or the tag annotation
 # (scripts/release/notes.sh). The release branch writes that section from the descriptions of the pull requests merged
@@ -72,8 +74,30 @@ jobs:
           v="${INPUT:-${TAG#v}}"
           echo "version=$v" >> "$GITHUB_OUTPUT"
           echo "artifact=loop-now-$v-$(echo '${{ matrix.target }}' | tr / -)" >> "$GITHUB_OUTPUT"
+      # The desktop app is made from the darwin/arm64 bundle. Its macOS loopctl binaries must be signed with the Developer ID
+      # before their manifest is written (the server checks them against it), so with the signing secrets this job imports
+      # the certificate and build.sh signs them (LOOP_NOW_CODESIGN_IDENTITY); the smoke test then starts the server on them.
+      - name: signing
+        id: signing
+        if: matrix.target == 'darwin/arm64'
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: scripts/release/macos-signing.sh enabled
+      - name: signing keychain
+        if: steps.signing.outputs.enabled == 'true'
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+        run: scripts/release/macos-signing.sh keychain
       - name: build and smoke test
         run: scripts/release/build.sh --only ${{ matrix.target }} --smoke "${{ steps.version.outputs.version }}" out
+      - name: remove the signing keychain
+        if: always() && steps.signing.outputs.enabled == 'true'
+        run: scripts/release/macos-signing.sh cleanup
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.version.outputs.artifact }}
@@ -128,7 +152,51 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: npm version "$VERSION" --no-git-tag-version --allow-same-version
+      # Signing (scripts/release/macos-signing.sh). With the secrets: the certificate goes into a temporary keychain and the API key
+      # into a temporary file, both removed at the end of the job; electron-builder signs the app with the hardened runtime, notarizes and
+      # staples it (electron-builder.config.js), scripts/notarize-dmg.js does the same for the DMG, and the signatures are checked. The
+      # secrets reach only these steps, after npm ci has run the dependencies' install scripts. Without them: ad-hoc signed as before.
+      - name: signing
+        id: signing
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: ../scripts/release/macos-signing.sh enabled
+      - name: signing keychain and notary key
+        if: steps.signing.outputs.enabled == 'true'
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          ../scripts/release/macos-signing.sh keychain
+          ../scripts/release/macos-signing.sh notary-key
       - run: npm run dist:mac
+      - name: notarize the DMG
+        if: steps.signing.outputs.enabled == 'true'
+        run: node scripts/notarize-dmg.js ../.local-build/desktop/*.dmg
+      # What Gatekeeper checks on a downloaded copy: the signatures are valid all the way down, and the notarization tickets are stapled to
+      # the app and the DMG. (spctl's origin line, the certificate owner's name, is left out of the log.)
+      - name: check the signatures
+        if: steps.signing.outputs.enabled == 'true'
+        shell: bash
+        run: |
+          app="../.local-build/desktop/mac-arm64/Loop Now.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          spctl --assess --type execute -vv "$app" 2>&1 | sed '/^origin=/d'
+          xcrun stapler validate "$app"
+          for dmg in ../.local-build/desktop/*.dmg; do
+            spctl --assess --type open --context context:primary-signature -vv "$dmg" 2>&1 | sed '/^origin=/d'
+            xcrun stapler validate "$dmg"
+          done
+      - name: remove the signing keychain and notary key
+        if: always() && steps.signing.outputs.enabled == 'true'
+        run: ../scripts/release/macos-signing.sh cleanup
       - uses: actions/upload-artifact@v4
         with:
           name: loop-now-desktop-${{ steps.version.outputs.version }}-mac-arm64

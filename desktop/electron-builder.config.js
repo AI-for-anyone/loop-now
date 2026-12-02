@@ -1,4 +1,5 @@
-// Packages macOS arm64 (a DMG plus the zip used for updates; ad-hoc signed, not notarized) and Windows x64 (an NSIS installer, unsigned).
+// Packages macOS arm64 (a DMG plus the zip used for updates; signed with Developer ID and notarized in release builds, ad-hoc signed
+// otherwise) and Windows x64 (an NSIS installer, unsigned).
 // LOOP_NOW_DESKTOP_BUNDLE points at the platform directory of the server release bundle (the output of scripts/release/build.sh; on Windows
 // the set built around loop-server.exe), and the whole directory goes into Resources/server (resources\server on Windows).
 // JS rather than YAML: in YAML, ${env.…} is expanded only after paths are resolved, so an absolute path would get appended to the project directory.
@@ -6,6 +7,18 @@ const { execFileSync } = require('node:child_process')
 
 const bundle = process.env.LOOP_NOW_DESKTOP_BUNDLE
 if (!bundle) throw new Error('LOOP_NOW_DESKTOP_BUNDLE is not set: point it at the platform directory of the server release bundle')
+
+// macOS signing. With the signing secrets, release.yml imports the Developer ID Application certificate into a temporary keychain and sets
+// LOOP_NOW_CODESIGN_IDENTITY (its SHA-1) and CSC_KEYCHAIN (scripts/release/macos-signing.sh): the app is then signed with the hardened
+// runtime and a secure timestamp, notarized with the App Store Connect API key in APPLE_API_KEY (the .p8 file), APPLE_API_KEY_ID and
+// APPLE_API_ISSUER, and stapled, so it opens without "Open Anyway"; scripts/notarize-dmg.js then does the same for the DMG. Without an
+// identity (local builds, forks) the app is ad-hoc signed and not notarized, as before.
+const codesignIdentity = process.env.LOOP_NOW_CODESIGN_IDENTITY || '-'
+const developerId = codesignIdentity !== '-'
+if (developerId) {
+  const missing = ['APPLE_API_KEY', 'APPLE_API_KEY_ID', 'APPLE_API_ISSUER'].filter((name) => !process.env[name])
+  if (missing.length > 0) throw new Error(`LOOP_NOW_CODESIGN_IDENTITY is set, but a Developer ID build must also be notarized: set ${missing.join(', ')}`)
+}
 
 // Use the macOS 26+ Icon Composer bundle (.icon) when Xcode 26+ actool is available so macOS Tahoe
 // renders native Liquid Glass (Assets.car + CFBundleIconName), and fall back to build/icon.icns on
@@ -40,16 +53,20 @@ module.exports = {
     category: 'public.app-category.developer-tools',
     icon: resolveMacIcon(),
     minimumSystemVersion: '12.0',
-    // Ad-hoc signing until a certificate is in place. Under ad-hoc signing, the hardened runtime would refuse to load the frameworks Electron
-    // ships with their own signatures.
-    identity: '-',
+    // Ad-hoc builds keep the hardened runtime off: under ad-hoc signing it would refuse to load the frameworks Electron ships with their own
+    // signatures.
+    identity: codesignIdentity,
+    hardenedRuntime: developerId,
+    entitlements: 'build/entitlements.mac.plist',
+    entitlementsInherit: 'build/entitlements.mac.plist',
     // The binaries in loopctl-dist are payloads the server checks against its manifest (size, SHA-256) before handing them to Agents. Signing
-    // would change their contents and the server would then refuse to start; they are already signed by the Go linker. Resources/bin/loopctl
-    // is a link to one of them, and signing it would follow the link and modify the original file.
+    // them here would change their contents and the server would then refuse to start: the macOS ones are signed before the manifest is
+    // written (with the same Developer ID in release builds, see LOOP_NOW_CODESIGN_IDENTITY in scripts/release/build.sh; otherwise only by
+    // the Go linker). Resources/bin/loopctl is a link to one of them, and signing it would follow the link and modify the original file.
     signIgnore: ['/Contents/Resources/server/loopctl-dist/', '/Contents/Resources/bin/'],
-    hardenedRuntime: false,
+    // Checked after the DMG is notarized too (release.yml), rather than here before notarization.
     gatekeeperAssess: false,
-    notarize: false,
+    notarize: developerId,
   },
   dmg: { title: 'Loop Now' },
   // Windows x64: NSIS installer. Unsigned (no certificate): SmartScreen shows "Windows protected your PC" and the user has to click

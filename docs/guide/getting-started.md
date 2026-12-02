@@ -11,7 +11,7 @@ Loop Now targets a single local server. The console has no login and is intended
 One DMG carries the server, the console and Node; install the agent CLIs you want to use (Claude Code, Codex, Pi…) as you would for your terminal.
 
 1. Download `loop-now-desktop-<version>-mac-arm64.dmg` from [Releases](https://github.com/AI-for-anyone/loop-now/releases/latest), open it and drag Loop Now into Applications.
-2. First launch: the package is not yet notarized by Apple, so macOS says it cannot verify the developer. Open System Settings › Privacy & Security, find the Security section and click "Open Anyway"; the prompt does not return.
+2. First launch: the app is signed and notarized by Apple, so it opens like any downloaded Mac app; macOS only asks once whether to open an app from the internet. Releases up to v0.3.9 were not notarized: for those, macOS says it cannot verify the developer; open System Settings › Privacy & Security, find the Security section and click "Open Anyway"; the prompt does not return.
 3. A Loop Now icon appears in the menu bar and the window shows the console. Closing the window keeps the server and the agents running in the background; choose "Quit" from the menu bar icon to stop everything.
 
 Where the data lives: the database and daily backups are in `~/Library/Application Support/Loop Now/default/data`, agent workspaces in `/Users/Shared/loop-now-desktop/default`, logs in `~/Library/Logs/Loop Now/default`. By default the desktop app never touches the source installation's `~/.loop_now` or `/Users/Shared/loop-now`, so both can coexist; to take a source installation over, see [below](#moving-to-the-desktop-app). To try it with a separate data set, start it with a profile: `open -a "Loop Now" --args --profile=trial`.
