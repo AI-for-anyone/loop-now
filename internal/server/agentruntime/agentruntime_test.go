@@ -244,3 +244,19 @@ func TestPermissionModesPerRuntime(t *testing.T) {
 		t.Errorf("a local ACP command: %v", cmd.Capabilities.PermissionModes)
 	}
 }
+
+// A command typed at the start of a message reaches the CLI as text, and the CLI runs it by itself, in Pi, Claude Code
+// and the ACP agents: a name the platform has not seen listed can go to them as typed. Codex takes a Skill only with
+// its path from the list.
+func TestTypedCommandsCapability(t *testing.T) {
+	want := map[string]bool{Pi: true, ClaudeCode: true, Codex: false, Grok: true, Antigravity: true}
+	for id, typed := range want {
+		r, _ := ByID(id)
+		if r.Capabilities.TypedCommands != typed {
+			t.Errorf("%s: typedCommands %v, want %v", id, r.Capabilities.TypedCommands, typed)
+		}
+	}
+	if cmd := LocalCommandRuntime(uuid.New(), "Mine", LocalCommand{Command: "/bin/true"}); !cmd.Capabilities.TypedCommands {
+		t.Error("a local ACP command runs typed commands")
+	}
+}

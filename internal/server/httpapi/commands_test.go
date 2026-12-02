@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
@@ -152,8 +153,8 @@ func TestListAgentCommands(t *testing.T) {
 	e.expect(404, "GET", "/agents/"+uuid.NewString()+"/commands", nil)
 }
 
-// Codex's Skills are taken with a dollar sign; an ACP agent's /compact is Loop Now's /compact, usable once it is
-// advertised, and refused before.
+// Codex's Skills are taken with a dollar sign; an ACP agent's /compact is Loop Now's /compact: before the agent has
+// advertised its commands the agent decides, once it has the list does (refused when it lacks compact).
 func TestListAgentCommandsCLIs(t *testing.T) {
 	e := newEnv(t)
 	agent, path := e.newAgent("CLI commands")
@@ -173,8 +174,12 @@ func TestListAgentCommandsCLIs(t *testing.T) {
 	if err := e.st.RecordSessionFile(ctx, agent.ID, "agy-session"); err != nil {
 		t.Fatal(err)
 	}
+	if got := strings.Join(platformAvailability(decode[commandList](t, e.expect(200, "GET", path+"/commands", nil))), " "); !strings.Contains(got, "compact reload") {
+		t.Fatalf("nothing advertised yet: %s", got)
+	}
+	e.ex.list(agent.ID, "antigravity", executor.RuntimeCommand{Name: "goal"})
 	if got := strings.Join(platformAvailability(decode[commandList](t, e.expect(200, "GET", path+"/commands", nil))), " "); !strings.Contains(got, "compact:runtime_unsupported") {
-		t.Fatalf("nothing advertised: %s", got)
+		t.Fatalf("advertised without compact: %s", got)
 	}
 	e.expect(409, "POST", path+"/messages", map[string]any{"text": "/compact", "whenBusy": "queue"})
 	hint := "on|off"
@@ -227,4 +232,60 @@ func TestRuntimeSwitchPushesSessionUpdated(t *testing.T) {
 		}
 	}
 	t.Fatal("after switching runtime a session.updated with session epoch 1 should arrive")
+}
+
+// Turning on the person's own CLI configuration leaves the list the CLI reported behind: session.updated is pushed so
+// the console reads the menu again, and the menu has no CLI list until the CLI reports one with the new settings.
+func TestLocalConfigChangePushesSessionUpdated(t *testing.T) {
+	e := newEnv(t)
+	reg := modelcatalog.NewRegistry(e.api.Models.Snapshot())
+	e.api.Models, e.api.Config.Models = reg, reg
+	agent, path := e.newAgent("Local config")
+	e.expect(200, "PATCH", path, map[string]any{"model": map[string]string{"provider": "claude-code", "modelId": "sonnet"}})
+	e.ex.list(agent.ID, "claude-code", executor.RuntimeCommand{Name: "review"})
+	if l := decode[commandList](t, e.expect(200, "GET", path+"/commands", nil)); l.CapturedAt == nil || len(l.Commands) != 8 {
+		t.Fatalf("listed: %+v", l)
+	}
+	events, closeEvents := readSSE(t, e, path, "")
+	defer closeEvents()
+	_ = next(t, events) // snapshot
+	for quiet := false; !quiet; {
+		select {
+		case <-events:
+		case <-time.After(time.Second):
+			quiet = true
+		}
+	}
+	e.expect(200, "PATCH", path, map[string]any{"useLocalConfig": true})
+	for range 20 {
+		if ev := next(t, events); ev.event == "session.updated" {
+			if l := decode[commandList](t, e.expect(200, "GET", path+"/commands", nil)); l.CapturedAt != nil || len(l.Commands) != 7 {
+				t.Fatalf("the list from before is left out: %+v", l)
+			}
+			return
+		}
+	}
+	t.Fatal("turning on the local configuration should push session.updated")
+}
+
+// After a Loop Now update the CLI's list on disk has no restart version: turning the person's own CLI configuration on
+// or off still leaves it behind (the menu has no CLI list), while before the change it is shown.
+func TestLocalConfigChangeLeavesAnOldListBehind(t *testing.T) {
+	e := newEnv(t)
+	reg := modelcatalog.NewRegistry(e.api.Models.Snapshot())
+	e.api.Models, e.api.Config.Models = reg, reg
+	for _, turnOn := range []bool{true, false} {
+		agent, path := e.newAgent(fmt.Sprintf("Old list %v", turnOn))
+		e.expect(200, "PATCH", path, map[string]any{"model": map[string]string{"provider": "claude-code", "modelId": "sonnet"}, "useLocalConfig": !turnOn})
+		time.Sleep(5 * time.Millisecond)
+		e.ex.listOld(agent.ID, "claude-code", time.Now(), executor.RuntimeCommand{Name: "greet", Origin: "user"})
+		if l := decode[commandList](t, e.expect(200, "GET", path+"/commands", nil)); l.CapturedAt == nil || len(l.Commands) != 8 {
+			t.Fatalf("turn on %v, before: %+v", turnOn, l)
+		}
+		time.Sleep(5 * time.Millisecond)
+		e.expect(200, "PATCH", path, map[string]any{"useLocalConfig": turnOn})
+		if l := decode[commandList](t, e.expect(200, "GET", path+"/commands", nil)); l.CapturedAt != nil || len(l.Commands) != 7 {
+			t.Fatalf("turn on %v, after: %+v", turnOn, l)
+		}
+	}
 }

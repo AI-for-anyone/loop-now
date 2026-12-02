@@ -75,6 +75,9 @@ type acpFlavor struct {
 	liveModel acpLiveModel
 	// hiddenCommands are the commands the agent advertises that the "/" menu leaves out (see the flavor).
 	hiddenCommands []string
+	// hiddenText are the texts the agent writes into its replies for itself, left out of what the person sees (see
+	// acp.Options.Hidden).
+	hiddenText []string
 }
 
 // acpLiveModel is how an ACP agent switches a live session to another model and effort.
@@ -163,7 +166,10 @@ var antigravityFlavor = acpFlavor{runtime: agentruntime.Antigravity, binary: "ag
 	background:   antigravityBackgroundCommand,
 	writeArgs:    func(string, string) []string { return []string{"acp"} },
 	forget:       forgetAntigravitySession,
-	inputCache:   cacheApart}
+	inputCache:   cacheApart,
+	// A /goal tells the model to write one of these when the goal is met or the person cancels it, for agy to stop
+	// going on; agy has no other markers of this kind (looked for in its program, 1.5.20).
+	hiddenText: []string{"<!-- GOAL_COMPLETE -->", "<!-- GOAL_CANCELLED -->"}}
 
 // sessionIDPattern is what a session id must look like before it names a file or folder to remove.
 var sessionIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
@@ -230,7 +236,7 @@ const (
 
 // clientOptions are the ACP client's options for this flavor.
 func (f acpFlavor) clientOptions(o Options) acp.Options {
-	opts := acp.Options{Kill: procgroup.Kill}
+	opts := acp.Options{Kill: procgroup.Kill, Hidden: f.hiddenText}
 	if f.background != nil {
 		opts.Background = &acp.Background{Holds: f.background, ReplyQuietLimit: acpReplyQuiet, Settle: acpSettle}
 	}
@@ -1343,11 +1349,18 @@ func (ad acpDriver) runtimeCommands(commands []acp.Command) []executor.RuntimeCo
 const acpCompactCommand = "compact"
 
 // compact sends the agent its own /compact (with the instructions after it), when it advertised one; the agent reports
-// no token counts.
+// no token counts. In a process that has just started it waits a little for the first advertisement, which comes as
+// the session opens.
 func (ad acpDriver) compact(ctx context.Context, p *proc, instructions string) (executor.CompactionResult, error) {
 	ap := acpOf(p)
 	if ap == nil {
 		return executor.CompactionResult{}, fail(executor.ErrInternal, "Not an ACP process.")
+	}
+	select {
+	case <-ap.advertisedSeen:
+	case <-time.After(acpCommandsWait):
+	case <-ctx.Done():
+		return executor.CompactionResult{}, ctx.Err()
 	}
 	if !slices.ContainsFunc(ap.advertisedCommands(), func(c acp.Command) bool { return c.Name == acpCompactCommand }) {
 		return executor.CompactionResult{}, fail(executor.ErrRuntimeError, "%s does not offer /compact, so the conversation cannot be compacted.", ad.name())

@@ -51,8 +51,10 @@ type quickExec struct {
 	stopErr, exportErr, listErr error
 	// When compactSkip is set, manual compaction completes normally as "nothing compacted", with it as the reason.
 	compactSkip string
-	// listed are the commands each Agent's CLI reported (see executor.CommandReader).
+	// listed are the commands each Agent's CLI reported (see executor.CommandReader); store, when set, gives a list the
+	// Agent's restart version when it is reported, as a CLI started with the Agent's current settings reports it.
 	listed map[uuid.UUID]*executor.RuntimeCommands
+	store  *store.Store
 }
 
 func (q *quickExec) Commands(agentID uuid.UUID) (*executor.RuntimeCommands, error) {
@@ -68,7 +70,24 @@ func (q *quickExec) list(agentID uuid.UUID, runtime string, commands ...executor
 	if q.listed == nil {
 		q.listed = map[uuid.UUID]*executor.RuntimeCommands{}
 	}
-	q.listed[agentID] = &executor.RuntimeCommands{CapturedAt: time.Now().UTC(), Runtime: runtime, Commands: commands}
+	list := &executor.RuntimeCommands{CapturedAt: time.Now().UTC(), Runtime: runtime, Commands: commands}
+	if q.store != nil {
+		if a, err := q.store.GetAgent(context.Background(), agentID); err == nil {
+			list.RestartVersion = a.RestartVersion
+		}
+	}
+	q.listed[agentID] = list
+}
+
+// listOld sets a list as versions before 2026-12 saved it: without the restart version of the process that reported
+// it, read at the given time.
+func (q *quickExec) listOld(agentID uuid.UUID, runtime string, at time.Time, commands ...executor.RuntimeCommand) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.listed == nil {
+		q.listed = map[uuid.UUID]*executor.RuntimeCommands{}
+	}
+	q.listed[agentID] = &executor.RuntimeCommands{CapturedAt: at.UTC(), Runtime: runtime, Commands: commands}
 }
 
 func (q *quickExec) Execute(ctx context.Context, req executor.Request, sink executor.Sink) (executor.Result, error) {
@@ -191,7 +210,7 @@ func newEnv(t *testing.T) *env {
 	limits := apitypes.Limits{MaxMessageImages: 4, MaxMessageImageBytes: 5 << 20, MaxMessageImagePixels: 20_000_000, MaxUploadFile: 1 << 20, MaxFolderUpload: 1 << 20, MaxMessage: 1 << 16, MaxInboxMessage: 1 << 16, MaxSkillArchive: 1 << 20, MaxSkillEntries: 50, MaxCredential: 4096,
 		TextEdit: apitypes.TextEdit{MaxBytes: 1024, Extensions: []string{".md", ".txt"}}}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	ex := &quickExec{running: map[uuid.UUID]chan struct{}{}}
+	ex := &quickExec{running: map[uuid.UUID]chan struct{}{}, store: st}
 	cfg := &agentconfig.Service{Store: st, Models: models, Templates: tmpls, Releaser: ex, OrgID: dc.Organization.ID,
 		Limits: agentconfig.Limits{MaxUploadFile: limits.MaxUploadFile, MaxSkillArchive: limits.MaxSkillArchive, MaxSkillEntries: limits.MaxSkillEntries,
 			MaxCredential: limits.MaxCredential, Text: content.TextRules{Extensions: limits.TextEdit.Extensions, MaxBytes: limits.TextEdit.MaxBytes}}, Logger: log}

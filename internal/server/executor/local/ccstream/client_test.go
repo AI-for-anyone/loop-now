@@ -17,14 +17,15 @@ import (
 	"loop-now/internal/testutil/fakeclaudebin"
 )
 
-// start starts fakeclaude in a temp HOME and working directory (session records are written under the temp HOME).
+// start starts fakeclaude in a temp HOME, TMPDIR and working directory (session records are written under the temp
+// HOME, background output files under the temp TMPDIR; without one they would go to the system's /tmp and stay).
 func start(t *testing.T, o ccstream.Options, env ...string) *ccstream.Client {
 	t.Helper()
-	home, cwd := t.TempDir(), t.TempDir()
+	home, tmp, cwd := t.TempDir(), t.TempDir(), t.TempDir()
 	cmd := exec.Command(fakeclaudebin.Path(t), "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 		"--include-partial-messages", "--model", "haiku", "--session-id", "11111111-2222-3333-4444-555555555555", "--tools", "Bash,Read")
 	cmd.Dir = cwd
-	cmd.Env = append([]string{"HOME=" + home, "PATH=/usr/bin:/bin"}, env...)
+	cmd.Env = append([]string{"HOME=" + home, "TMPDIR=" + tmp, "PATH=/usr/bin:/bin"}, env...)
 	c, err := ccstream.Start(cmd, o)
 	if err != nil {
 		t.Fatal(err)
