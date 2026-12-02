@@ -112,9 +112,18 @@ const (
 	// EnvBrowserExtensionDir is the built Chrome extension (Loop Now's browser tools); the server keeps a copy of it in
 	// the data folder for the person to load.
 	EnvBrowserExtensionDir = "LOOP_NOW_BROWSER_EXTENSION_DIR"
-	EnvExternalListenAddr  = "LOOP_NOW_EXTERNAL_LISTEN_ADDR"
-	EnvExternalTLSCert     = "LOOP_NOW_EXTERNAL_TLS_CERT"
-	EnvExternalTLSKey      = "LOOP_NOW_EXTERNAL_TLS_KEY"
+	// EnvBrowserNativeHost registers Chrome's native messaging helper, which tells Loop Now's extension (installed from
+	// the Chrome Web Store) where this server is: on registers it with the browsers of the current user on every start
+	// (the desktop app sets it); off never does; a list of folders (separated like PATH) registers it only in those
+	// NativeMessagingHosts folders, such as a test Chrome profile's <user-data-dir>/NativeMessagingHosts. Unset: only
+	// when `loop-server browser-host install` registered it before.
+	EnvBrowserNativeHost = "LOOP_NOW_BROWSER_NATIVE_HOST"
+	// EnvBrowserHostBin is the helper (loop-now-browser-host) to register; loop-now-browser-host next to loop-server
+	// (the release bundle) when unset.
+	EnvBrowserHostBin     = "LOOP_NOW_BROWSER_HOST_BIN"
+	EnvExternalListenAddr = "LOOP_NOW_EXTERNAL_LISTEN_ADDR"
+	EnvExternalTLSCert    = "LOOP_NOW_EXTERNAL_TLS_CERT"
+	EnvExternalTLSKey     = "LOOP_NOW_EXTERNAL_TLS_KEY"
 	// EnvExternalTLSSelfSigned is a directory: the external port uses a self-signed certificate maintained by the
 	// server itself instead (cert.pem and key.pem in the directory, generated when missing or expired). It is mutually
 	// exclusive with the certificate/private key pair. The desktop shell uses it to open the external port, and loopctl
@@ -233,6 +242,12 @@ type Config struct {
 	// BrowserExtensionDir is the built Chrome extension; when unset, browser-extension next to loop-server (the
 	// release bundle) is used. Empty or missing: this build has no browser extension.
 	BrowserExtensionDir string
+	// BrowserNativeHost is LOOP_NOW_BROWSER_NATIVE_HOST: NativeHostUnset, NativeHostOn or NativeHostOff, or the
+	// NativeMessagingHosts folders to register in (BrowserNativeHostDirs).
+	BrowserNativeHost     string
+	BrowserNativeHostDirs []string
+	// BrowserHostBin is the native messaging helper; empty when this build has none.
+	BrowserHostBin string
 	// ExternalListenAddr, when empty, keeps the external port closed; when it is open, a TLS certificate and private key
 	// must be configured, or the server uses the self-signed certificate in the ExternalTLSSelfSigned directory.
 	ExternalListenAddr    string
@@ -272,6 +287,15 @@ const (
 	BundledPluginHost     = "plugins/host/main.js"
 	BundledPluginOfficial = "plugins/official"
 	BundledBrowserExt     = "browser-extension"
+	BundledBrowserHost    = bundledBrowserHost
+)
+
+// The values of BrowserNativeHost.
+const (
+	NativeHostUnset = ""
+	NativeHostOn    = "on"
+	NativeHostOff   = "off"
+	NativeHostDirs  = "dirs"
 )
 
 // executableDir returns the directory of this program's executable (with symlinks resolved); empty when it cannot be
@@ -286,6 +310,9 @@ var executableDir = func() string {
 	}
 	return filepath.Dir(p)
 }
+
+// Bundled returns rel next to loop-server (the release bundle), or "" when it is not there.
+func Bundled(rel string) string { return bundled(rel, "") }
 
 // bundled returns rel next to the executable, or fallback when it does not exist.
 func bundled(rel, fallback string) string {
@@ -374,6 +401,7 @@ func Load(getenv func(string) string) (*Config, error) {
 		ACPBackgroundWait:     p.duration(EnvACPBackgroundWait, "30m"),
 		LoopctlDistDir:        p.str(EnvLoopctlDistDir, bundled(BundledLoopctlDist, "")),
 		BrowserExtensionDir:   p.str(EnvBrowserExtensionDir, bundled(BundledBrowserExt, "")),
+		BrowserHostBin:        p.str(EnvBrowserHostBin, bundled(BundledBrowserHost, "")),
 		ExternalListenAddr:    p.str(EnvExternalListenAddr, ""),
 		ExternalTLSCert:       p.str(EnvExternalTLSCert, ""),
 		ExternalTLSKey:        p.str(EnvExternalTLSKey, ""),
@@ -432,6 +460,7 @@ func Load(getenv func(string) string) (*Config, error) {
 		!(u.Scheme == "https" || (u.Scheme == "http" && IsLoopbackHost(u.Hostname()))) {
 		p.fail(EnvRelayURL, "Must be an https origin such as %s (http only on a loopback host); got %q.", DefaultRelayURL, c.RelayURL)
 	}
+	c.BrowserNativeHost, c.BrowserNativeHostDirs = p.nativeHost()
 	c.CloudflaredPath = p.str(EnvCloudflaredPath, "")
 	if c.CloudflaredPath != "" && (!filepath.IsAbs(c.CloudflaredPath) || filepath.Clean(c.CloudflaredPath) != c.CloudflaredPath) {
 		p.fail(EnvCloudflaredPath, "Must be a clean absolute path (got %q).", c.CloudflaredPath)
@@ -618,6 +647,33 @@ func (p *parser) list(name, def string) []string {
 		}
 	}
 	return out
+}
+
+// nativeHost reads EnvBrowserNativeHost: on, off, unset, or folders (absolute, separated like PATH).
+func (p *parser) nativeHost() (string, []string) {
+	v, ok := p.raw(EnvBrowserNativeHost)
+	if !ok {
+		return NativeHostUnset, nil
+	}
+	switch strings.ToLower(v) {
+	case NativeHostOn, NativeHostOff:
+		return strings.ToLower(v), nil
+	}
+	var dirs []string
+	for d := range strings.SplitSeq(v, string(filepath.ListSeparator)) {
+		if d = strings.TrimSpace(d); d == "" {
+			continue
+		}
+		if !filepath.IsAbs(d) || filepath.Clean(d) != d {
+			p.fail(EnvBrowserNativeHost, "Must be on, off, or clean absolute NativeMessagingHosts folders separated by %q (got %q).", string(filepath.ListSeparator), d)
+			return NativeHostOff, nil
+		}
+		dirs = append(dirs, d)
+	}
+	if len(dirs) == 0 {
+		return NativeHostUnset, nil
+	}
+	return NativeHostDirs, dirs
 }
 
 func (p *parser) integer(name string, def int) int {

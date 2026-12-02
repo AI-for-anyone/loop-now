@@ -137,6 +137,14 @@ export function profileEnv(profile: Profile): NodeJS.ProcessEnv {
   return { LOOP_NOW_DATA_DIR: profile.dataDir, LOOP_NOW_CONTEXT_DIR: profile.contextDir, LOOP_NOW_WORK_ROOT: profile.workRoot }
 }
 
+// The environment the server starts with: the shell's own and the profile's directories. The packaged app also registers Chrome's native
+// messaging helper on every start (LOOP_NOW_BROWSER_NATIVE_HOST=on), so Loop Now's extension from the Chrome Web Store finds this server by
+// itself; a development run does not, so it never takes the extension away from the installed app. A LOOP_NOW_BROWSER_NATIVE_HOST in the
+// shell's own environment wins.
+export function serverEnv(env: NodeJS.ProcessEnv, profile: Profile, packaged: boolean): NodeJS.ProcessEnv {
+  return { ...(packaged ? { LOOP_NOW_BROWSER_NATIVE_HOST: 'on' } : {}), ...env, ...profileEnv(profile) }
+}
+
 // The profile part of the first shell log line on every start: the profile name and the three directories handed to the server, with those
 // specified by desktop.json marked.
 export function profileSummary(profile: Profile): string {

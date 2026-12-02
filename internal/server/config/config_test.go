@@ -163,6 +163,7 @@ func TestLoadErrors(t *testing.T) {
 		{"relay with a path", func(m map[string]string) { m[EnvRelayURL] = "https://relay.loop-now.app/v1" }, EnvRelayURL},
 		{"relay without a host", func(m map[string]string) { m[EnvRelayURL] = "https://" }, EnvRelayURL},
 		{"cloudflared path not absolute", func(m map[string]string) { m[EnvCloudflaredPath] = "bin/cloudflared" }, EnvCloudflaredPath},
+		{"native host folder not absolute", func(m map[string]string) { m[EnvBrowserNativeHost] = "NativeMessagingHosts" }, EnvBrowserNativeHost},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -516,5 +517,25 @@ func TestRelaySettings(t *testing.T) {
 		if err != nil || c.RelayURL != want || c.CloudflaredPath != fixturePath("/opt/homebrew/bin/cloudflared") {
 			t.Errorf("%s: %q %q %v", in, c.RelayURL, c.CloudflaredPath, err)
 		}
+	}
+}
+
+func TestLoadBrowserNativeHost(t *testing.T) {
+	env := requiredEnv()
+	c, err := Load(envOf(env))
+	if err != nil || c.BrowserNativeHost != NativeHostUnset || c.BrowserNativeHostDirs != nil {
+		t.Fatalf("unset by default: %q %v %v", c.BrowserNativeHost, c.BrowserNativeHostDirs, err)
+	}
+	for _, v := range []string{"on", "ON", "off"} {
+		env[EnvBrowserNativeHost] = v
+		if c, err := Load(envOf(env)); err != nil || c.BrowserNativeHost != strings.ToLower(v) {
+			t.Fatalf("%s: %q %v", v, c.BrowserNativeHost, err)
+		}
+	}
+	a, b := fixturePath("/tmp/p1/NativeMessagingHosts"), fixturePath("/tmp/p2/NativeMessagingHosts")
+	env[EnvBrowserNativeHost] = a + string(filepath.ListSeparator) + b
+	c, err = Load(envOf(env))
+	if err != nil || c.BrowserNativeHost != NativeHostDirs || len(c.BrowserNativeHostDirs) != 2 || c.BrowserNativeHostDirs[0] != a || c.BrowserNativeHostDirs[1] != b {
+		t.Fatalf("folders: %q %v %v", c.BrowserNativeHost, c.BrowserNativeHostDirs, err)
 	}
 }

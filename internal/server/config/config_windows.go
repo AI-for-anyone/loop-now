@@ -11,6 +11,9 @@ import (
 // unpacked, node.exe sits directly at its top level).
 const bundledNode = "runtime/node/node.exe"
 
+// bundledBrowserHost is the Chrome native messaging helper next to loop-server.
+const bundledBrowserHost = "loop-now-browser-host.exe"
+
 // defaultDataDir: %LOCALAPPDATA%\Loop Now\data (the local, non-roaming user data directory, in the same style as the
 // desktop shell's directories).
 // The LOOP_NOW_DATA_DIR environment variable still takes precedence. When LOCALAPPDATA is unavailable it falls back

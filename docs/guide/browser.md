@@ -2,22 +2,37 @@
 
 With **Can use Chrome** on, an Agent opens pages, reads them, clicks, types and takes screenshots in your own Chrome, where
 you are signed in to your sites. It works through Loop Now's Chrome extension, which talks only to the Loop Now on this
-computer. For now Claude Code and Codex Agents can use it.
+computer. Agents of every runtime can use it: Claude Code, Codex, Antigravity, Grok, Pi and local ACP commands.
 
 ## Install the extension (once)
 
-Loop Now keeps the extension in a folder of its own and shows it in **Global settings › Browser**.
+1. Install **Loop Now** from the Chrome Web Store; **Global settings › Browser** links to it. (Until the listing is out,
+   load the development copy, below.)
+2. It connects by itself when Loop Now told Chrome where it is. The desktop app does that every time it starts: it puts a
+   small helper in its data folder and registers it with Chrome (and Chrome Beta, Dev or Canary, Chromium, Edge and Brave
+   when you have them) through Chrome's native messaging; the helper only answers the extension with this Loop Now's
+   address and key. A server running on its own does it once you run `loop-server browser-host install` with the
+   server's environment (`loop-server browser-host uninstall` takes it away again).
+3. Otherwise, connect it with a code: in Settings › Browser click **Get a code**, then click the LN button in Chrome's
+   toolbar and enter the address and the code there. A code works once, for 10 minutes.
+
+The LN button then says **Connected to Loop Now on this computer**, and Settings › Browser shows how it connected. One
+Chrome profile connects to one Loop Now: with several (desktop profiles, a server of its own), the helper answers for the
+one that registered it last, and a pairing you made wins over the helper until you click **Forget** in the popup.
+
+Then turn on **Can use Chrome** in an Agent's settings (Prompt & Workspace).
+
+### For development
+
+Loop Now also keeps a copy of the extension in its data folder, shown under **For development** in Settings › Browser:
 
 1. In Chrome, open `chrome://extensions`.
 2. Turn on **Developer mode** (top right).
-3. Click **Load unpacked** and choose the folder Settings › Browser shows (or drag the folder onto the page). On a Mac,
-   **Show in Finder** opens it for you.
+3. Click **Load unpacked** and choose that folder (or drag the folder onto the page). On a Mac, **Show in Finder** opens it
+   for you.
 
-The LN button in Chrome's toolbar then says **Connected to Loop Now on this computer**. The folder holds the address and a
-key of this Loop Now, so the extension connects to it without any setup; when Loop Now updates the extension, the folder
-is refreshed and the extension reloads itself. One Chrome profile connects to one Loop Now.
-
-Then turn on **Can use Chrome** in an Agent's settings (Prompt & Workspace).
+The folder holds the address and a key of this Loop Now, so this copy always connects to it; when Loop Now updates the
+extension, the folder is refreshed and the extension reloads itself.
 
 ## What Agents can do, and what they cannot
 
@@ -47,7 +62,8 @@ progress. You can also close one tab there, or close the tab group in Chrome.
 - While an Agent clicks, types or presses keys, Chrome shows "Loop Now started debugging this browser" at the top; it
   goes away about 15 seconds after the last such action. Reading never shows it.
 - A screenshot brings its tab to the front of its window.
-- Nothing goes through the internet: the extension connects to `127.0.0.1` only. Settings › Browser is also reachable
-  through Remote access, like the rest of the console.
+- Nothing goes through the internet: the extension connects to `127.0.0.1` only (see [Privacy](../privacy.md)).
+  Settings › Browser is also reachable through Remote access, like the rest of the console; pairing codes are made only
+  on the computer itself.
 - Claude Code Agents used Anthropic's Claude in Chrome extension before; they now use Loop Now's extension instead, and
   their switch stays on.

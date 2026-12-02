@@ -12,6 +12,7 @@
 //	loop-server token revoke <token ID>
 //	loop-server backup <directory>
 //	loop-server import-postgres
+//	loop-server browser-host install|uninstall|status
 package admincli
 
 import (
@@ -43,7 +44,7 @@ import (
 
 // Commands are the names of all admin subcommands; when the first argument is one of them, loop-server runs the
 // subcommand instead of starting the server.
-var Commands = []string{"version", "identity", "token", "backup", "import-postgres"}
+var Commands = []string{"version", "identity", "token", "backup", "import-postgres", "browser-host"}
 
 // IsCommand reports whether the argument is an admin subcommand.
 func IsCommand(arg string) bool {
@@ -79,6 +80,10 @@ const CommandUsage = `  loop-server version
   loop-server backup <directory>   Write a full backup to a new subdirectory named after the current time (works while the server runs)
   loop-server import-postgres      One-time import of the PostgreSQL database at LOOP_NOW_DATABASE_URL into a new database in the data directory
                                    (the source database must already be migrated by the last PostgreSQL release, and the server must be stopped)
+  loop-server browser-host install   Register Chrome's native messaging helper for this user, so Loop Now's extension from
+                                   the Chrome Web Store finds this server by itself (the server keeps it current on every start)
+  loop-server browser-host uninstall Remove that registration and the helper
+  loop-server browser-host status    Say whether it is registered
 `
 
 // Options is the environment needed to run a subcommand. The database is in the db subdirectory of LOOP_NOW_DATA_DIR
@@ -108,6 +113,9 @@ func Run(ctx context.Context, args []string, o Options) int {
 	}
 	if args[0] == "import-postgres" {
 		return importPostgres(ctx, args, o)
+	}
+	if args[0] == "browser-host" {
+		return browserHost(args[1:], o)
 	}
 	if len(args) < 2 {
 		fmt.Fprint(o.Stderr, usage)

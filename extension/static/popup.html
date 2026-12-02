@@ -9,6 +9,24 @@
       <h1>Loop Now</h1>
       <p id="status" role="status"></p>
     </header>
+    <button id="pair-offer" type="button" class="link offer" aria-controls="pair" aria-expanded="false" data-msg="pairOffer" hidden></button>
+    <section id="pair" aria-labelledby="pair-heading" hidden>
+      <h2 id="pair-heading" data-msg="pairHeading"></h2>
+      <p id="pair-intro" class="note" data-msg="pairIntro"></p>
+      <p class="note" data-msg="pairHint"></p>
+      <form id="pair-form">
+        <label for="pair-server" data-msg="pairAddress"></label>
+        <input id="pair-server" name="server" type="text" inputmode="url" autocomplete="off" spellcheck="false" value="http://127.0.0.1:8780" />
+        <label for="pair-code" data-msg="pairCode"></label>
+        <input id="pair-code" name="code" type="text" autocomplete="off" spellcheck="false" autocapitalize="characters" placeholder="K7QM-2XDA" />
+        <button id="pair-submit" type="submit" class="primary" data-msg="pairSubmit"></button>
+      </form>
+      <p id="pair-note" class="note error" role="status"></p>
+    </section>
+    <p id="paired" class="paired" hidden>
+      <span data-msg="pairedWith"></span>
+      <button id="forget" type="button" class="link inline" data-msg="pairForget"></button>
+    </p>
     <section aria-labelledby="tabs-heading">
       <h2 id="tabs-heading"></h2>
       <ul id="tabs"></ul>

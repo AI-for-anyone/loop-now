@@ -114,7 +114,7 @@ func (t *turn) goalAnswered(result json.RawMessage) {
 }
 
 // goalChanged takes the goal's new status ("" when it was cleared): a goal that is no longer active while no turn of
-// Codex runs ends this one.
+// Codex runs ends this one; as stopped after a stop, whose pause Codex reports this way too.
 func (t *turn) goalChanged(status string) {
 	t.mu.Lock()
 	if !t.goal || !t.goalSet || t.finished {
@@ -123,10 +123,14 @@ func (t *turn) goalChanged(status string) {
 	}
 	t.goalStatus = status
 	end := status != "active" && t.id == ""
+	outcome := runturn.OutcomeCompleted
+	if t.interruptWanted {
+		outcome = runturn.OutcomeAborted
+	}
 	text := t.text.String()
 	t.mu.Unlock()
 	if end {
-		t.finish(runturn.Result{Outcome: runturn.OutcomeCompleted, Text: text})
+		t.finish(runturn.Result{Outcome: outcome, Text: text})
 	}
 }
 
@@ -158,16 +162,9 @@ func (t *turn) noGoalTurn() {
 	t.finish(runturn.Result{Outcome: runturn.OutcomeCompleted, Text: strings.TrimSpace(text + "\n\n" + note)})
 }
 
-// pauseGoal asks Codex to pause the goal after a stop, so it starts no turn for it; once Codex has answered, a goal with
-// no turn of Codex running ends as stopped (a running one ends with its turn).
+// pauseGoal asks Codex to pause the goal after a stop (which set t.pausing), so it starts no turn for it; once Codex
+// has answered, a goal with no turn of Codex running ends as stopped (a running one ends with its turn).
 func (t *turn) pauseGoal() {
-	t.mu.Lock()
-	if t.pausing || t.finished {
-		t.mu.Unlock()
-		return
-	}
-	t.pausing = true
-	t.mu.Unlock()
 	ch, err := t.c.request("thread/goal/set", map[string]any{"threadId": t.threadID, "status": "paused", "origin": "user"})
 	if err != nil {
 		t.stoppedBetweenTurns()

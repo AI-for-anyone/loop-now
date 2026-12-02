@@ -39,7 +39,7 @@ The database is SQLite: `data.db` holds platform state and credentials (in plain
 | --- | --- |
 | `LOOP_NOW_NODE_BIN` | Path of the Node binary used to run the plugin host |
 | `LOOP_NOW_LOOPCTL_DIST_DIR` | Directory holding the matching-version `loopctl` distribution (a release bundle uses the one next to `loop-server`) |
-| `LOOP_NOW_BROWSER_EXTENSION_DIR` | The built Chrome extension (`extension/dist`); a release bundle uses `browser-extension/` next to `loop-server`. Without one, Settings › Browser says this build has none |
+| `LOOP_NOW_BROWSER_EXTENSION_DIR` | The built Chrome extension (`extension/dist`); a release bundle uses `browser-extension/` next to `loop-server`. Without one, Settings › Browser offers no development copy (the extension from the Chrome Web Store still connects) |
 
 ## Release bundle and desktop shell
 
@@ -50,7 +50,8 @@ A release bundle (`scripts/release/build.sh`, or the `release` workflow) unpacks
 | `loop-server` | The server, with the console built in and served on its port at `/` |
 | `loopctl-dist/` | `loopctl` for every platform |
 | `plugins/host/main.js`, `plugins/official/` | Plugin host and official plugins |
-| `browser-extension/` | Loop Now's Chrome extension; the server keeps a copy in `<data directory>/browser-extension` for you to load ([Agents in your Chrome](../guide/browser.md)) |
+| `loop-now-browser-host` | Chrome's native messaging helper, which tells Loop Now's extension where this server is; the server copies it to `<data directory>/browser-host` when it registers it ([Agents in your Chrome](../guide/browser.md)) |
+| `browser-extension/` | Loop Now's Chrome extension, for development: the server keeps a copy in `<data directory>/browser-extension` to load unpacked |
 | `runtime/node/` | Node 24.21.0 with npm, for the plugin host |
 
 When `LOOP_NOW_NODE_BIN`, `LOOP_NOW_LOOPCTL_DIST_DIR`, `LOOP_NOW_PLUGIN_HOST_ENTRY` or `LOOP_NOW_PLUGIN_OFFICIAL_DIR` is unset and the matching file sits next to `loop-server`, the server uses it, so the machine needs no Node of its own. No agent CLI is bundled: Claude Code, Codex, Pi, Antigravity and Grok are installed by the person and found on the login shell's `PATH`, and the agents run with that `PATH` like the person's terminal (the bundled Node is not put on it).
@@ -59,6 +60,8 @@ When `LOOP_NOW_NODE_BIN`, `LOOP_NOW_LOOPCTL_DIST_DIR`, `LOOP_NOW_PLUGIN_HOST_ENT
 | --- | --- |
 | `LOOP_NOW_WEB_DIR` | Serve the console from this directory instead of the built-in one |
 | `LOOP_NOW_READY_FILE` | Once serving, write `{"url","pid","version"}` to this file (removed on shutdown); use it with `LOOP_NOW_LISTEN_ADDR=127.0.0.1:0` to learn the port. Readiness: `GET <url>/healthz` |
+| `LOOP_NOW_BROWSER_NATIVE_HOST` | Register the native messaging helper so the extension from the Chrome Web Store finds this server: `on` registers it with the current user's Chrome (and Chromium, Edge, Brave when installed; on Windows in `HKEY_CURRENT_USER`) on every start, as the desktop app does; `off` never; absolute `NativeMessagingHosts` folders separated like `PATH` register it only there (a test Chrome profile's `<user-data-dir>/NativeMessagingHosts`). Unset: only after `loop-server browser-host install` |
+| `LOOP_NOW_BROWSER_HOST_BIN` | The helper to register; `loop-now-browser-host` next to `loop-server` by default |
 
 Exit codes of `loop-server`: `0` normal shutdown, `1` other startup failure or an error while shutting down, `2` invalid configuration, `3` the data directory or the work root is used by another instance, `4` a listen address is already in use.
 

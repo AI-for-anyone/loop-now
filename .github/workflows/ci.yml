@@ -257,8 +257,9 @@ jobs:
       - run: npm run lint
       - run: npm test
 
-  # Loop Now's Chrome extension (extension/): typecheck, its copy tables, unit tests and the build Loop Now ships. The
-  # real-Chrome end-to-end test (TestRealChrome in internal/server/browser) needs a desktop Chrome and runs locally.
+  # Loop Now's Chrome extension (extension/): typecheck, its copy tables, unit tests, the build Loop Now ships and the
+  # Chrome Web Store zip (npm run pack). The real-Chrome end-to-end test (TestRealChrome in internal/server/browser)
+  # needs a desktop Chrome and runs locally.
   extension:
     name: extension (typecheck, check:text, test, build)
     needs: changes
@@ -279,6 +280,9 @@ jobs:
       - run: npm run check:text
       - run: npm test
       - run: npm run build
+      # The Chrome Web Store zip: the manifest's version is the package's, the key is left out, the zip opens.
+      - run: npm run pack
+      - run: unzip -tq release/loop-now-chrome-*.zip && ! unzip -p release/loop-now-chrome-*.zip manifest.json | grep -q '"key"'
 
   # The website on Cloudflare (site/, the loop-now-site Worker): typecheck and tests of its router and build scripts, then
   # the docs build for Cloudflare (base /, with the _headers file) and a deploy dry run that bundles the Worker with it,

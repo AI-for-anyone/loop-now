@@ -4,8 +4,10 @@
 #   loop-server               the server, with the console embedded
 #   loopctl-dist/<version>/   loopctl for every platform, with its SHA256SUMS and manifest.json
 #   plugins/host/main.js      the plugin host; plugins/official/ holds the official plugins
-#   browser-extension/        Loop Now's Chrome extension; the server keeps a copy in its data folder for the person
-#                             to load (Settings › Browser)
+#   loop-now-browser-host     Chrome's native messaging helper: the server registers it (desktop app, or
+#                             `loop-server browser-host install`) so the extension from the Chrome Web Store finds it
+#   browser-extension/        Loop Now's Chrome extension, for development: the server keeps a copy in its data folder
+#                             to load unpacked (Settings › Browser › For development)
 #   runtime/node/             the official Node (with npm), for Loop Now's own work: the plugin host, plugin npm and
 #                             CLI verification. No Agent runtime is bundled: Pi, Claude Code, Codex and the others are
 #                             CLIs the person installs.
@@ -79,6 +81,11 @@ step "Build loop-server ${version} ($goos/${goarch}, console embedded)"
 (cd "$root" && CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build -trimpath -tags embedweb \
 	-ldflags "-s -w -X loop-now/internal/buildinfo.version=$version" -o "$bundle/loop-server" ./cmd/loop-server)
 
+step "Build the browser helper ($goos/${goarch})"
+host_bin=loop-now-browser-host
+[ "$goos" = windows ] && host_bin=loop-now-browser-host.exe
+(cd "$root" && CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build -trimpath -ldflags "-s -w" -o "$bundle/$host_bin" ./cmd/loop-now-browser-host)
+
 step "Assemble the release directory"
 cp -R "$cache/loopctl-dist" "$bundle/loopctl-dist"
 mkdir -p "$bundle/plugins/host"
@@ -103,9 +110,11 @@ if [ "$smoke" = 1 ]; then
 	tmp="$(mktemp -d /tmp/loop-now-smoke.XXXXXX)"
 	# Only the data directory, the work root (must be outside HOME), the ready file and a random port are given; Node,
 	# loopctl and the plugin host all come from the bundle. No Pi is needed to start.
+	# The browser helper is registered only in a folder of the smoke test, never with this machine's browsers.
 	run() {
 		exec env -i HOME="$tmp/home" PATH=/usr/bin:/bin LOOP_NOW_DATA_DIR="$tmp/data" LOOP_NOW_WORK_ROOT="$tmp/work" \
-			LOOP_NOW_LISTEN_ADDR=127.0.0.1:0 LOOP_NOW_READY_FILE="$1" LOOP_NOW_CONSOLE_ORIGINS=none "$bundle/loop-server"
+			LOOP_NOW_LISTEN_ADDR=127.0.0.1:0 LOOP_NOW_READY_FILE="$1" LOOP_NOW_CONSOLE_ORIGINS=none \
+			LOOP_NOW_BROWSER_NATIVE_HOST="$tmp/NativeMessagingHosts" "$bundle/loop-server"
 	}
 	mkdir -p "$tmp/home"
 	# exec makes the background job's PID loop-server itself, so the TERM below reaches it.
@@ -123,6 +132,13 @@ if [ "$smoke" = 1 ]; then
 	# The Chrome extension the person loads is a copy in the data folder that knows this server.
 	[ -f "$tmp/data/browser-extension/manifest.json" ] && [ -f "$tmp/data/browser-extension/loop-now.json" ] || fail "The browser extension folder was not prepared."
 	curl -fsS "$url/api/v1/browser" | grep -q '"folder":"' || fail "GET /browser does not show the extension folder."
+	# The browser helper is registered and answers {type: connection} with this server (Chrome's framing: a 4-byte
+	# little-endian length, then JSON).
+	grep -q '"path": "'"$tmp/data/browser-host/$host_bin"'"' "$tmp/NativeMessagingHosts/app.loop_now.browser.json" || fail "The browser helper was not registered."
+	curl -fsS "$url/api/v1/browser" | grep -q '"nativeHost":{"installed":true' || fail "GET /browser does not show the browser helper as installed."
+	answer="$(printf '\025\000\000\000{"type":"connection"}' | "$tmp/data/browser-host/$host_bin" chrome-extension://fnfgpeofacpkiafajjiphfgmhfemeaie/ | tail -c +5)"
+	# The answer holds the extension's key: never print it.
+	case "$answer" in *"\"server\":\"$url\""*) ;; *) fail "The browser helper did not answer with this server's address." ;; esac
 	set +e
 	(run "$tmp/ready2.json") 2>/dev/null
 	code=$?

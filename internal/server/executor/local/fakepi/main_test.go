@@ -1,6 +1,11 @@
 package main
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
 
 // The default mode echoes as before; neutral mode removes the run ID line the platform adds (the English one, and the
 // Chinese one in old sessions) and the directive words, keeps newlines and uses an English prefix; !text wins in both
@@ -31,4 +36,37 @@ func TestReply(t *testing.T) {
 		}
 	}
 	neutral = false
+}
+
+// With FAKEPI_HOLD_FILE set, a turn waits before its reply until the file exists; abort ends the wait.
+func TestHeld(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "release")
+	t.Setenv("FAKEPI_HOLD_FILE", path)
+	r := &turnRun{abortCh: make(chan struct{}), done: make(chan struct{})}
+	out := make(chan bool, 1)
+	go func() { out <- r.held() }()
+	select {
+	case <-out:
+		t.Fatal("the turn went on before the file existed")
+	case <-time.After(100 * time.Millisecond):
+	}
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if aborted := <-out; aborted {
+		t.Fatal("the turn should go on once the file exists")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	r = &turnRun{abortCh: make(chan struct{}), done: make(chan struct{})}
+	go func() { out <- r.held() }()
+	close(r.abortCh)
+	if aborted := <-out; !aborted {
+		t.Fatal("abort should end the wait")
+	}
+	t.Setenv("FAKEPI_HOLD_FILE", "")
+	if (&turnRun{abortCh: make(chan struct{})}).held() {
+		t.Fatal("without FAKEPI_HOLD_FILE nothing waits")
+	}
 }

@@ -1248,6 +1248,12 @@ html:has(.lnh) {
   color: #fff;
   text-decoration: underline;
 }
+.lnh-footer-legal {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 20px;
+}
 .lnh-footer-bot {
   display: flex;
   flex-wrap: wrap;

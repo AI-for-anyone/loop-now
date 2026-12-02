@@ -21,6 +21,8 @@ It accepts `--mode rpc`, `--no-approve`, `--offline`, `--no-skills`, `--skill <p
   newlines are kept, and when nothing is left the reply is `Got it.`; `!text` still wins. The extension dialog title, the compaction summary, the retryable error and the stderr line on a crash are English in both modes.
   Without it the behaviour is unchanged. The server passes only allowlisted variables to Pi, so when Pi is started through the server, also add it to
   `LOOP_NOW_EXEC_ENV_PASSTHROUGH` (for example `LANG,LC_ALL,TZ,FAKEPI_NEUTRAL`).
+- `FAKEPI_HOLD_FILE=<path>`: while the file does not exist, a turn waits before it streams its reply (abort interrupts the wait), so a test
+  decides when a turn ends instead of racing a fixed duration. Pass it through as `FAKEPI_NEUTRAL` above.
 - `--session <file>`: when the file does not exist, writes an error to stderr and exits with 1 (note: the real Pi 1.1.0 creates a new session at that path
   for a path-style `--session` and does not fail). As in Pi 1.7.0, the session works in the folder its header's `cwd` names, not in the folder
   fakepi was started in, and when that folder is gone fakepi writes Pi's error and exits with 1; `--fork <file>` copies the session into a new one

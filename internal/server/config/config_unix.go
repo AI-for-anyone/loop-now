@@ -12,6 +12,9 @@ import (
 // tarball).
 const bundledNode = "runtime/node/bin/node"
 
+// bundledBrowserHost is the Chrome native messaging helper next to loop-server.
+const bundledBrowserHost = "loop-now-browser-host"
+
 // defaultDataDir: .loop_now under HOME; empty when HOME cannot be determined.
 func defaultDataDir(getenv func(string) string) string {
 	home := getenv("HOME")

@@ -1021,3 +1021,125 @@ func waitFor(t *testing.T, ok func() bool) {
 }
 
 func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }
+
+func TestTheStateSaysHowTheExtensionFoundTheServer(t *testing.T) {
+	e := newEnv(t)
+	e.svc.StoreURL = "https://chromewebstore.google.com/detail/abc"
+	e.svc.NativeHost = func() apitypes.BrowserNativeHost {
+		return apitypes.BrowserNativeHost{Installed: true, Browsers: []string{"Google Chrome"}}
+	}
+	st, _ := e.svc.State(context.Background())
+	if st.Extension.Source != nil || st.StoreURL == nil || *st.StoreURL != e.svc.StoreURL || !st.NativeHost.Installed || st.NativeHost.Browsers[0] != "Google Chrome" {
+		t.Fatalf("before connecting: %+v", st)
+	}
+	x := e.connect(browsertest.Options{Source: "nativeHost"})
+	st, _ = e.svc.State(context.Background())
+	if st.Extension.Source == nil || *st.Extension.Source != "nativeHost" {
+		t.Fatalf("source: %v", st.Extension.Source)
+	}
+	x.Close()
+	e.waitConnected(false)
+	// An older extension says nothing; something unknown is not passed on.
+	for _, src := range []string{"", "somewhere"} {
+		x := e.connect(browsertest.Options{Source: src})
+		st, _ = e.svc.State(context.Background())
+		if st.Extension.Source != nil {
+			t.Fatalf("%q: source %v", src, *st.Extension.Source)
+		}
+		x.Close()
+		e.waitConnected(false)
+	}
+	// No store listing, no helper.
+	e.svc.StoreURL, e.svc.NativeHost = "", nil
+	st, _ = e.svc.State(context.Background())
+	if st.StoreURL != nil || st.NativeHost.Installed || st.NativeHost.Browsers == nil {
+		t.Fatalf("without: %+v", st)
+	}
+}
+
+func pair(t *testing.T, url, origin, code string) (int, map[string]string) {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodPost, url, strings.NewReader(`{"code":`+string(mustJSON(code))+`}`))
+	req.Header.Set("Content-Type", "application/json")
+	if origin != "" {
+		req.Header.Set("Origin", origin)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var out map[string]string
+	_ = json.NewDecoder(res.Body).Decode(&out)
+	return res.StatusCode, out
+}
+
+func mustJSON(v any) []byte { b, _ := json.Marshal(v); return b }
+
+func TestAPairingCodeGivesTheKeyOnce(t *testing.T) {
+	e := newEnv(t)
+	e.svc.Server = "http://127.0.0.1:8780"
+	now := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
+	e.svc.Now = func() time.Time { return now }
+	srv := httptest.NewServer(http.HandlerFunc(e.svc.ServePair))
+	t.Cleanup(srv.Close)
+	const ext = "chrome-extension://abcdefghijklmnopabcdefghijklmnop"
+
+	if code, _ := pair(t, srv.URL, ext, "ABCD-EFGH"); code != http.StatusForbidden {
+		t.Fatalf("no code made yet: %d", code)
+	}
+	pc, err := e.svc.NewPairingCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pc.Code) != 9 || pc.Code[4] != '-' || pc.Server != "http://127.0.0.1:8780" || !pc.ExpiresAt.Equal(now.Add(10*time.Minute)) {
+		t.Fatalf("code: %+v", pc)
+	}
+	// Only an extension page may trade it.
+	if code, _ := pair(t, srv.URL, "https://evil.example", pc.Code); code != http.StatusForbidden {
+		t.Fatalf("a web page: %d", code)
+	}
+	if code, _ := pair(t, srv.URL, "", pc.Code); code != http.StatusForbidden {
+		t.Fatalf("no origin: %d", code)
+	}
+	// Typed in lower case without the dash, it still works; then it is used up.
+	typed := strings.ToLower(strings.ReplaceAll(pc.Code, "-", " "))
+	code, out := pair(t, srv.URL, ext, typed)
+	if code != http.StatusOK || out["key"] != key {
+		t.Fatalf("trade: %d %v", code, out)
+	}
+	if code, out := pair(t, srv.URL, ext, pc.Code); code != http.StatusForbidden || out["error"] == "" || out["key"] != "" {
+		t.Fatalf("used twice: %d %v", code, out)
+	}
+
+	// It runs out after 10 minutes.
+	pc, _ = e.svc.NewPairingCode()
+	now = now.Add(10*time.Minute + time.Second)
+	if code, _ := pair(t, srv.URL, ext, pc.Code); code != http.StatusForbidden {
+		t.Fatalf("expired: %d", code)
+	}
+
+	// A new code ends the one before; 5 wrong tries end the code.
+	old, _ := e.svc.NewPairingCode()
+	pc, _ = e.svc.NewPairingCode()
+	if code, _ := pair(t, srv.URL, ext, old.Code); code != http.StatusForbidden {
+		t.Fatalf("the code before: %d", code)
+	}
+	for range 5 {
+		if code, _ := pair(t, srv.URL, ext, "ZZZZ-ZZZZ"); code != http.StatusForbidden {
+			t.Fatalf("wrong code: %d", code)
+		}
+	}
+	if code, _ := pair(t, srv.URL, ext, pc.Code); code != http.StatusForbidden {
+		t.Fatalf("after 5 wrong tries the code should not work: %d", code)
+	}
+	// Only POST.
+	res, err := http.Get(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusMethodNotAllowed {
+		t.Fatalf("GET: %d", res.StatusCode)
+	}
+}

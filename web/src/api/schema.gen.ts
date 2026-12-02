@@ -706,6 +706,10 @@ export interface paths {
          *     opened unless they handed one over to the Agent's chat from the extension's popup (BrowserTab.handedOver). A
          *     task's tabs close when the task ends, an Agent's when it is deleted; a tab the person handed over goes back to
          *     them then (it leaves the group and stays open). Not pushed on a stream: read it again to follow changes.
+         *     The extension finds this server in one of three ways (BrowserExtension.source): the folder a development copy
+         *     was loaded from carries the address and key; the person paired it with a code (POST /browser/pairing-codes);
+         *     or Chrome's native messaging asks the small helper this server registered on this computer (nativeHost), which
+         *     is how an extension installed from the Chrome Web Store (storeUrl) connects by itself.
          */
         get: operations["getBrowser"];
         put?: never;
@@ -803,6 +807,30 @@ export interface paths {
          * @description The Agent's next action on that site is asked about again. 404 when there is no such grant.
          */
         delete: operations["revokeBrowserSiteGrant"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/browser/pairing-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a one-time code that pairs Loop Now's Chrome extension with this server
+         * @description For an extension that cannot find this server by itself (nativeHost not installed, or native messaging blocked
+         *     in that Chrome): the person enters the code, and the address given with it, in the extension's popup, and the
+         *     extension trades the code with this server for the key it connects with. A code works once, for 10 minutes;
+         *     making a new one ends the one before, and so do 5 wrong tries. Codes live only in this server's memory. 403 at
+         *     the remote door: the extension connects only on this computer.
+         */
+        post: operations["createBrowserPairingCode"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -5952,10 +5980,13 @@ export interface components {
         /** @description Loop Now's browser extension and what Agents do with it in the person's Chrome (see GET /browser). */
         BrowserState: {
             extension: components["schemas"]["BrowserExtension"];
+            /** @description The extension's page in the Chrome Web Store, where the person installs it; null while this build knows no published listing. */
+            storeUrl: string | null;
+            nativeHost: components["schemas"]["BrowserNativeHost"];
             /**
-             * @description The folder to load in chrome://extensions with Developer mode on ("Load unpacked"): a copy of the extension
-             *     this server keeps in its data folder, with the address and key it connects with. Loop Now refreshes the copy
-             *     when it starts with a newer extension. null when this build has no extension.
+             * @description For development: the folder to load in chrome://extensions with Developer mode on ("Load unpacked"), a copy
+             *     of the extension this server keeps in its data folder, with the address and key it connects with. Loop Now
+             *     refreshes the copy when it starts with a newer extension. null when this build has no extension.
              */
             folder: string | null;
             /** @description The Agents whose chromeAccess is on and whose runtime can use Chrome, by project then name */
@@ -5968,6 +5999,14 @@ export interface components {
         BrowserExtension: {
             /** @description The extension is connected to this server now */
             connected: boolean;
+            /**
+             * @description How the connected extension found this server: folder, the address and key in the development folder it was
+             *     loaded from (BrowserState.folder); pairing, a pairing code the person entered (POST /browser/pairing-codes);
+             *     nativeHost, Chrome's native messaging (BrowserState.nativeHost). null when none is connected, or an older
+             *     extension did not say.
+             * @enum {string|null}
+             */
+            source: "folder" | "pairing" | "nativeHost" | null;
             /** @description The connected extension's version; null when none is connected */
             version: string | null;
             /** @description The version of the extension in folder; null when this build has none. When a connected extension has another version, it is an older copy that needs reloading in chrome://extensions. */
@@ -5976,6 +6015,29 @@ export interface components {
             chrome: string | null;
             /** Format: date-time */
             connectedAt: string | null;
+        };
+        /**
+         * @description Chrome's native messaging host this server registered for the current user of this computer: a small helper
+         *     program (in the data folder) that answers Loop Now's extension with this server's address and key, so an
+         *     extension installed from the Chrome Web Store connects by itself, with no code. The desktop app registers it on
+         *     every start; a server on its own does after `loop-server browser-host install`.
+         */
+        BrowserNativeHost: {
+            /** @description Registered, and the helper answers with this server */
+            installed: boolean;
+            /** @description The browsers it is registered with, such as Google Chrome or Microsoft Edge; empty when not installed or registered only in the folders given by LOOP_NOW_BROWSER_NATIVE_HOST */
+            browsers: string[];
+        };
+        BrowserPairingCode: {
+            /** @description The code to enter in the extension's popup, such as K7QM-2XDA */
+            code: string;
+            /** @description The address to enter with it, this server on this computer, such as http://127.0.0.1:8780 */
+            server: string;
+            /**
+             * Format: date-time
+             * @description When the code stops working
+             */
+            expiresAt: string;
         };
         BrowserAgent: {
             /** Format: uuid */
@@ -12329,6 +12391,30 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    createBrowserPairingCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The code and the address to enter with it */
+            201: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrowserPairingCode"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
         };
     };
     revealBrowserExtensionFolder: {

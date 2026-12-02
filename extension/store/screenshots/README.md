@@ -1,0 +1,19 @@
+# How the store screenshots are made
+
+The images here are 1280 × 800 (screenshots) and 440 × 280 (small promo tile), English (`.en`) and Chinese (`.zh`).
+They are composed by `source/compose.html` in a headless Chrome from captures of a real Loop Now:
+
+1. A trial Loop Now built from this branch (own port and data folder, `LOOP_NOW_BROWSER_NATIVE_HOST` pointing at a test
+   Chrome profile's `NativeMessagingHosts`), and that Chrome (headless, `--mute-audio --use-mock-keychain
+   --password-store=basic`) with the store zip loaded, which connects by native messaging.
+2. Two supervised Claude Code Agents with "Can use Chrome", asked (in English and in Chinese) to open the repository on
+   GitHub and click Issues; the chat with the pending approval card (`raw/chat.<lang>.png`) and Settings › Browser
+   (`raw/settings-tall.<lang>.png`) are captured at 1280 × 800 (2× pixels) with `?lang=en-US|zh-CN`. The computer's
+   name in the sidebar is replaced with "My MacBook Pro" before each capture.
+3. The popup is `popup.html` of the build with `source/popup-shim.js` standing in for the extension APIs (fixture tabs),
+   served over HTTP and captured at 340 px wide (`raw/popup-connected.<lang>.png`); the GitHub page
+   (`raw/github.png`) is captured with the committer's name replaced.
+4. `compose.html?shot=approval|tabgroup|popup|settings|promo&lang=en|zh`, served next to `raw/`, is captured at the
+   image's size. The tab strip of the Chrome window is drawn; Chrome's own window frame cannot be captured headless.
+
+The store icon `../icon-128.png` is `static/icons/icon128.png` at 96 × 96 with 16 px of transparent padding.
