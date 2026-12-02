@@ -1,0 +1,39 @@
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { describe, expect, it } from 'vitest'
+import { experimental_readRawConfig } from 'wrangler'
+import { rangePatterns, redirects, relayPatterns, workerFirstPatterns } from '../src/index'
+
+const siteDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const { rawConfig: config } = experimental_readRawConfig({ config: resolve(siteDir, 'wrangler.jsonc') })
+
+describe('wrangler.jsonc', () => {
+  it('is the loop-now-site Worker with the router as its entry', () => {
+    expect(config.name).toBe('loop-now-site')
+    expect(config.main).toBe('src/index.ts')
+  })
+
+  it('sends no telemetry and has no address of its own until the cutover adds loop-now.app', () => {
+    expect(config.send_metrics).toBe(false)
+    expect(config.workers_dev).toBe(false)
+    expect(config.preview_urls).toBe(false)
+    expect(config.routes).toBeUndefined()
+    expect(config.route).toBeUndefined()
+  })
+
+  it('serves the VitePress build with clean addresses and its 404 page', () => {
+    expect(resolve(siteDir, config.assets?.directory ?? '')).toBe(resolve(siteDir, '../docs/.vitepress/dist'))
+    expect(config.assets?.binding).toBe('ASSETS')
+    expect(config.assets?.html_handling).toBe('auto-trailing-slash')
+    expect(config.assets?.not_found_handling).toBe('404-page')
+  })
+
+  it('runs the Worker first for exactly the paths the router handles itself: the relay, its redirects, the videos', () => {
+    expect(workerFirstPatterns).toEqual([...relayPatterns, ...Object.keys(redirects), ...rangePatterns])
+    expect(config.assets?.run_worker_first).toEqual([...workerFirstPatterns])
+  })
+
+  it('binds RELAY to the relay Worker', () => {
+    expect(config.services).toEqual([{ binding: 'RELAY', service: 'loop-now-relay' }])
+  })
+})

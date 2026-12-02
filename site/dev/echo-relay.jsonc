@@ -1,0 +1,11 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  // A stand-in for the relay Worker in local runs: `npm run dev:echo-relay` runs it beside the site Worker, under the
+  // relay's name, so the site's RELAY binding reaches it. Never deployed.
+  "name": "loop-now-relay",
+  "main": "echo-relay.ts",
+  "compatibility_date": "2026-11-01",
+  "send_metrics": false,
+  "workers_dev": false,
+  "preview_urls": false
+}

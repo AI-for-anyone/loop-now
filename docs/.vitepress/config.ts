@@ -3,8 +3,14 @@ import { copyFileSync, readdirSync, readFileSync, statSync, writeFileSync } from
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, type HeadConfig, type Plugin } from 'vitepress'
-import { base, links, siteUrl } from './site'
+import { writeHeadersFile } from '../../site/scripts/headers'
+import { siteFor, siteTarget } from './site'
 
+// Which site this build is for (site.ts): the Cloudflare website by default, the GitHub Pages preview with
+// LOOP_NOW_SITE=github-pages.
+const site = siteFor(siteTarget(process.env.LOOP_NOW_SITE))
+const { base, links } = site
+const siteUrl = site.url
 const github = links.repo
 const market = links.market
 const here = dirname(fileURLToPath(import.meta.url))
@@ -12,15 +18,29 @@ const docsRoot = resolve(here, '..')
 const repoRoot = resolve(docsRoot, '..')
 
 // The newest release tag (vX.Y.Z, no pre-releases) for the home page's version line, read when the site is built so it
-// is never typed by hand. The Pages workflow checks out with full history, so the tags are there; a build without them
-// shows "Latest release" instead.
+// is never typed by hand. The Pages workflow checks out with full history, so the tags are there. A clone without tags
+// (Cloudflare's build clones shallow) asks the public repository for their names; a build that cannot get them shows
+// "Latest release" instead.
+function newestRelease(names: string[]): string | null {
+  const releases = names
+    .map((name) => name.trim())
+    .filter((name) => /^v\d+\.\d+\.\d+$/.test(name))
+    .map((name) => ({ name, parts: name.slice(1).split('.').map(Number) as [number, number, number] }))
+  releases.sort((a, b) => b.parts[0] - a.parts[0] || b.parts[1] - a.parts[1] || b.parts[2] - a.parts[2])
+  return releases[0]?.name ?? null
+}
 function latestRelease(): string | null {
-  try {
-    const tags = execFileSync('git', ['tag', '--list', 'v*', '--sort=-v:refname'], { cwd: repoRoot, encoding: 'utf8' })
-    return tags.split('\n').find((tag) => /^v\d+\.\d+\.\d+$/.test(tag.trim()))?.trim() ?? null
-  } catch {
-    return null
+  const git = (args: string[]) => {
+    try {
+      return execFileSync('git', args, { cwd: repoRoot, encoding: 'utf8', timeout: 20_000, stdio: ['ignore', 'pipe', 'ignore'] })
+    } catch {
+      return ''
+    }
   }
+  const local = newestRelease(git(['tag', '--list', 'v*']).split('\n'))
+  if (local) return local
+  const remote = git(['ls-remote', '--tags', '--refs', `${links.repo}.git`, 'refs/tags/v*'])
+  return newestRelease(remote.split('\n').map((line) => line.split('refs/tags/')[1] ?? ''))
 }
 const release = latestRelease()
 if (!release) console.warn('docs: no vX.Y.Z tag found; the home page shows "Latest release" without a version')
@@ -122,7 +142,8 @@ export default defineConfig({
   vite: {
     plugins: [homeFonts()],
     define: {
-      __LOOP_NOW_RELEASE__: JSON.stringify(release)
+      __LOOP_NOW_RELEASE__: JSON.stringify(release),
+      __LOOP_NOW_SITE__: JSON.stringify(site.target)
     },
     // The home page uses the console's self-hosted fonts from web/src/assets/fonts.
     server: { fs: { allow: [repoRoot] } }
@@ -161,11 +182,13 @@ export default defineConfig({
     if (!homes[pageData.relativePath]) return
     return code.replace(/<link rel="preload" href="[^"]*inter-roman-latin[^"]*"[^>]*>/, '')
   },
-  // Also publish the agent install guide as plain text at /install.md (the home page's prompt points at it once the
-  // site has its own domain), and a robots.txt that names the sitemap.
+  // Also publish the agent install guide as plain text at /install.md (the home page's prompt points at it), a
+  // robots.txt that names the sitemap, and for Cloudflare the static assets' _headers (security headers, with the
+  // hashes of the pages' inline scripts; site/scripts/headers.ts).
   buildEnd({ outDir }) {
     copyFileSync(join(docsRoot, 'install.md'), join(outDir, 'install.md'))
     writeFileSync(join(outDir, 'robots.txt'), `User-agent: *\nAllow: /\n\nSitemap: ${siteUrl}sitemap.xml\n`)
+    if (site.target === 'cloudflare') writeHeadersFile(outDir)
   },
   themeConfig: {
     logo: '/favicon.svg',
