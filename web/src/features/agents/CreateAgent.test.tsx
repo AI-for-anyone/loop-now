@@ -6,7 +6,7 @@ import { routes } from '@/app/routes'
 import type { Schemas } from '@/api/client'
 import { agentsUrl, apiUrl, context, defaultAgentsPath, defaultProject, errorBody, makeAgent, makeStatus, toListItem } from '@/test/api'
 import { claudeCodeProvider, codexProvider, providers, catalogHandlers, withClaudeCode } from '@/test/config'
-import { acpDefaultModel, acpStatus, runtimeList, withAllRuntimes } from '@/test/runtimes'
+import { acpDefaultModel, acpStatus, runtimeList, withAllRuntimes, withFullOnlyPi } from '@/test/runtimes'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
 import { textGenerationBackend } from '@/test/text-generation'
@@ -68,15 +68,26 @@ describe('Creating an Agent', () => {
     await waitFor(() => expect(created).toMatchObject({ name: 'Issue sorter', prompt: 'Written: Sort issues' }))
   })
 
-  it('when new Agents ask before acting, a Pi Agent is said to run with full access, and no mode is sent for it', async () => {
+  it('when new Agents ask before acting, a Pi Agent asks too: nothing is said about full access, and no mode is sent for it', async () => {
     let created: Schemas['AgentCreate'] | null = null
     const { user } = setup((body) => { created = body; return HttpResponse.json(makeAgent({ name: body.name, model: body.model }), { status: 201 }) })
     server.use(http.get(apiUrl('/permission-settings'), () => HttpResponse.json({ defaultMode: 'supervised' })))
     const dialog = await fill(user, 'Notes')
-    expect(await within(dialog).findByText("Pi doesn't ask for approval; this Agent will run with full access")).toBeInTheDocument()
+    await within(dialog).findByText('Pi')
+    expect(within(dialog).queryByText(/doesn't ask for approval/)).toBeNull()
     await user.click(within(dialog).getByRole('button', { name: 'Create' }))
     await waitFor(() => expect(created).not.toBeNull())
     expect(created).not.toHaveProperty('permissionMode')
+  })
+
+  it('when new Agents ask before acting, an Agent on a runtime that runs only in Full access is said to run with full access', async () => {
+    const { user } = setup((body) => HttpResponse.json(makeAgent({ name: body.name, model: body.model }), { status: 201 }))
+    server.use(
+      http.get(apiUrl('/permission-settings'), () => HttpResponse.json({ defaultMode: 'supervised' })),
+      http.get(apiUrl('/runtime-definitions'), () => HttpResponse.json(withFullOnlyPi())),
+    )
+    const dialog = await fill(user, 'Notes')
+    expect(await within(dialog).findByText("Pi doesn't ask for approval; this Agent will run with full access")).toBeInTheDocument()
   })
 
   it('when new Agents ask before acting, a Grok Agent is said to ask by its own rules', async () => {
@@ -166,7 +177,7 @@ describe('Creating an Agent', () => {
     const differences = within(dialog).getByRole('region', { name: 'Running on Claude Code' })
     expect(within(differences).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
       'It runs with your home directory and logins on this computer: gh, git and other commands it runs use your own logins.',
-      "Whether it asks before running commands depends on its permission mode; on Full access it doesn't, the same as Pi Agents.",
+      "Whether it asks before running commands depends on its permission mode; on Full access it doesn't.",
     ])
     expect(within(dialog).queryByLabelText('Codex speed')).toBeNull()
     await chooseThinking(user, dialog, 'Max')

@@ -9141,6 +9141,11 @@ components:
         commands and changing files; accept_edits: file changes in the working folder go ahead, commands ask; auto: the
         runtime's own automatic review approves routine actions and asks about the others; full: it never asks. A
         request to approve is a PermissionRequest; the reply waits until someone answers it in the chat or the Inbox.
+        Pi has no review of its own, so in its auto Loop Now's rules decide: reading, and changing files in the working
+        folder, go ahead; a short list of read-only commands runs; risky actions (sudo, deleting or writing outside the
+        working folder, force pushes and history rewrites, piping a download into a shell, credential, keychain and ssh
+        files, publishing packages, system settings) always ask; anything else is first put to the Agent's own model in
+        one small extra call (counted in the run's usage as kind other), and asks when the model does not say yes.
         Not every runtime has every mode (RuntimeCapabilities.permissionModes): a mode a runtime lacks runs as
         supervised, never as full.
         Grok, Antigravity and the local ACP commands decide by their own permission rules and settings what to ask

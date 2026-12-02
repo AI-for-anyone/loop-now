@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"loop-now/internal/server/executor"
 	"loop-now/internal/server/executor/local/runturn"
 )
 
@@ -112,7 +113,14 @@ func (c *Client) handleLine(line []byte) {
 			c.malformed.Add(1)
 			return
 		}
-		if t := c.activeTurn(); t != nil {
+		t := c.activeTurn()
+		// The agent loop has ended, so no tool call waits on the gate any more.
+		if ev.Aborted || (t != nil && t.abortRequested.Load()) {
+			c.cancelAsking(executor.CancelReplyStopped)
+		} else {
+			c.cancelAsking(executor.CancelReplyEnded)
+		}
+		if t != nil {
 			t.settled(ev.Aborted)
 		}
 	}

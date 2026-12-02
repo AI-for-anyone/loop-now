@@ -4,8 +4,9 @@ import type { Schemas } from '@/api/client'
 import { RadioCard, RadioCards } from '@/components/ui/radio-cards'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { t } from '@/i18n'
-import { asksByOwnRules, effectiveMode, PERMISSION_MODES } from '@/lib/permissions'
+import { PERMISSION_MODES } from '@/lib/permissions'
 import { cn } from '@/lib/utils'
+import { modeHint, modeNotes } from './notes'
 
 type Mode = Schemas['PermissionMode']
 
@@ -17,16 +18,11 @@ export function PermissionModeIcon({ mode, className }: { mode: Mode; className?
   return <Icon aria-hidden="true" className={className} strokeWidth={2.6} />
 }
 
-// What the chosen mode means on this runtime: Pi runs only on Full access; a runtime without the mode runs it as Supervised; one that
-// asks by its own rules lets some actions through without asking.
-function RuntimeNote({ mode, runtime, className }: { mode: Mode; runtime?: Pick<Schemas['RuntimeDefinition'], 'name' | 'capabilities'>; className?: string }) {
-  if (!runtime) return null
-  const modes = runtime.capabilities.permissionModes
-  const lines = [
-    !modes.includes('supervised') ? t.permissions.onlyFull(runtime.name) : effectiveMode(mode, runtime) !== mode ? t.permissions.fallback(runtime.name, t.permissions.modes[mode].name) : null,
-    asksByOwnRules(mode, runtime) ? t.permissions.ownRules(runtime.name) : null,
-  ].filter((line) => line !== null)
-  return lines.map((line) => (
+type Runtime = Pick<Schemas['RuntimeDefinition'], 'id' | 'name' | 'capabilities'>
+
+// What the chosen mode means on this runtime (see modeNotes).
+function RuntimeNote({ mode, runtime, ownConfig, className }: { mode: Mode; runtime?: Runtime; ownConfig?: boolean; className?: string }) {
+  return modeNotes(mode, runtime, ownConfig).map((line) => (
     <p key={line} role="note" className={cn('text-[12.5px] font-medium text-ink-700', className)}>
       {line}
     </p>
@@ -35,18 +31,20 @@ function RuntimeNote({ mode, runtime, className }: { mode: Mode; runtime?: Pick<
 
 // The four modes (as T3), most careful first. cards: on the config page and in Settings, each with what it means; compact: a row of
 // pills under the model picker in the message box. runtime: the Agent's runtime, which may lack a mode (a runtime with only Full access
-// offers nothing else); omitted for the default of new Agents.
+// offers nothing else); omitted for the default of new Agents. ownConfig: the Agent runs with the person's own CLI configuration.
 export function PermissionModePicker({
   value,
   onChange,
   runtime,
+  ownConfig,
   variant = 'cards',
   disabled,
   labelledBy,
 }: {
   value: Mode
   onChange: (mode: Mode) => void
-  runtime?: Pick<Schemas['RuntimeDefinition'], 'name' | 'capabilities'>
+  runtime?: Runtime
+  ownConfig?: boolean
   variant?: 'cards' | 'compact'
   disabled?: boolean
   labelledBy?: string
@@ -78,9 +76,9 @@ export function PermissionModePicker({
           ))}
         </ToggleGroup>
         <p id={hintId} className="text-[11.5px] leading-snug text-ink-500">
-          {t.permissions.modes[value].hint}
+          {modeHint(value, runtime)}
         </p>
-        <RuntimeNote mode={value} runtime={runtime} className="text-[11.5px] leading-snug text-ink-500" />
+        <RuntimeNote mode={value} runtime={runtime} ownConfig={ownConfig} className="text-[11.5px] leading-snug text-ink-500" />
       </div>
     )
   }
@@ -99,11 +97,11 @@ export function PermissionModePicker({
                 {t.permissions.modes[mode].name}
               </span>
             }
-            description={t.permissions.modes[mode].hint}
+            description={modeHint(mode, runtime)}
           />
         ))}
       </RadioCards>
-      <RuntimeNote mode={value} runtime={runtime} />
+      <RuntimeNote mode={value} runtime={runtime} ownConfig={ownConfig} />
     </div>
   )
 }

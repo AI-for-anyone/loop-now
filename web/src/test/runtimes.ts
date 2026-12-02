@@ -19,11 +19,17 @@ export function runtimeList(claudeCode: Partial<Schemas['RuntimeStatus']> = {}, 
 export function runtimeDefinitions(): Schemas['RuntimeDefinitionList'] {
   return {
     runtimes: [
-      { id: 'pi', name: 'Pi', providers: [], isDefault: true, capabilities: { realHome: false, nativeCommands: true, stopEndsBackgroundTasks: false, permissionModes: ['full'], permissionAsksByOwnRules: false, workingDirectory: true, localConfig: true, chrome: false }, minVersion: '1.5.1', setup: { install: 'curl -fsSL https://pi.dev/install.sh | sh', login: 'pi auth login <provider>', docsUrl: 'https://pi.dev' }, acpCommandId: null },
+      { id: 'pi', name: 'Pi', providers: [], isDefault: true, capabilities: { realHome: false, nativeCommands: true, stopEndsBackgroundTasks: false, permissionModes: ['supervised', 'accept_edits', 'auto', 'full'], permissionAsksByOwnRules: false, workingDirectory: true, localConfig: true, chrome: false }, minVersion: '1.5.1', setup: { install: 'curl -fsSL https://pi.dev/install.sh | sh', login: 'pi auth login <provider>', docsUrl: 'https://pi.dev' }, acpCommandId: null },
       { id: 'claude-code', name: 'Claude Code', providers: ['claude-code'], isDefault: false, capabilities: { realHome: true, nativeCommands: true, stopEndsBackgroundTasks: false, permissionModes: ['supervised', 'accept_edits', 'auto', 'full'], permissionAsksByOwnRules: false, workingDirectory: true, localConfig: true, chrome: true }, minVersion: null, setup: { install: 'curl -fsSL https://claude.ai/install.sh | bash', login: 'claude', docsUrl: 'https://docs.anthropic.com/en/docs/claude-code/setup' }, acpCommandId: null },
     ],
   }
 }
+
+// GET /runtime-definitions with a runtime that runs only in Full access, as Pi did before 2026-12-02: the console greys a runtime that
+// can't keep the Agent's permission mode and offers to switch to Full access with it, whichever runtime that is.
+export const withFullOnlyPi = (): Schemas['RuntimeDefinitionList'] => ({
+  runtimes: runtimeDefinitions().runtimes.map((r) => (r.id === 'pi' ? { ...r, capabilities: { ...r.capabilities, permissionModes: ['full'] } } : r)),
+})
 
 // Runtime names as the default definitions give them, for building run log steps in tests.
 export const runtimeName = runtimeLookup(runtimeDefinitions().runtimes).name

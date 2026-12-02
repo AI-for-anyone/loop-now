@@ -50,6 +50,9 @@ Words in the prompt text that start with `!`, separated by whitespace. The defau
 | `!toolfail=<name>` | Same, but with `isError: true` |
 | `!sleep=<duration>` | Sleep between text parts (a Go duration); abort interrupts it |
 | `!ask=<method>` | Before replying, send an `extension_ui_request` (confirm, select or input; select's options are staging and production), wait for the `extension_ui_response`, then reply `answer confirmed=…`, `answer value=…` or `answer cancelled`; abort interrupts it |
+| `!bash=<command>` | Run a bash tool call with this command (`_` stands for a space; repeatable, all in one assistant message). With Loop Now's permission gate loaded (`-e …/pi-permission-gate.mjs` and `LOOP_NOW_PERMISSION_MODE`/`LOOP_NOW_PERMISSION_NONCE`; without them fakepi exits with 78, as the gate does), after `tool_execution_start` it sends the gate's dialog (an `input` titled `loop-now:permission:<nonce>`, the request JSON as placeholder, `why` `mode`) and waits: approved runs it (`ran: <command>`); refused or cancelled ends it with the reason as an error result. The reply lists `allowed <command>` or `blocked <command>: <reason>`; abort interrupts the wait |
+| `!review=<verdict>` | With the gate loaded, before each `!bash` dialog send the gate's model review report (`setStatus` keyed by the marker, usage 50 in / 1 out on the current model); `yes` runs the call without asking, anything else asks with `why` `review_<verdict>` |
+| `!gatebad` | The gate's dialog carries a request that cannot be read |
 | `!error=<msg>` | The final assistant message has stopReason `error` and errorMessage msg (`_` stands for a space); without `!text` no text is output |
 | `!retry` | First output an assistant message with stopReason `error`, then the successful reply (imitates an automatic retry) |
 | `!crash` | Exit with 3 after the first text part of the reply |

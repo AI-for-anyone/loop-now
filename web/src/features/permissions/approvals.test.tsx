@@ -87,6 +87,15 @@ describe('Approving in the chat', () => {
     expect(within(card('npm publish')).getByText("Codex isn't told the reason; it is kept with the request here")).toBeInTheDocument()
   })
 
+  it('Pi is told the reason too (its permission gate gives it to the model)', async () => {
+    const pi = makePermissionRequest({ agentId: agent.id, runId: running.id, runtime: 'pi', title: 'Run make deploy' })
+    const { user, emit } = await renderChat({ agent, messages: [makeMessage({ text: 'Go', run: running })] })
+    await emit('snapshot', snapshot([pi]))
+    await user.click(within(card('Run make deploy')).getByRole('button', { name: 'Reject with reason…' }))
+    expect(within(card('Run make deploy')).getByRole('textbox', { name: 'Reason to reject' })).toHaveAttribute('placeholder', 'A reason rejects the request and tells the Agent why')
+    expect(within(card('Run make deploy')).queryByText(/isn't told the reason/)).toBeNull()
+  })
+
   it('answered elsewhere first (the Inbox): 409 shows how it was answered, not an error', async () => {
     const api = answers(() => HttpResponse.json(errorBody('permission_request_answered', 'Already answered.', { details: { request: { ...push, state: 'rejected', reason: 'Not now', answeredAt: '2026-10-12T08:01:00Z' } } }), { status: 409 }))
     const { user, emit } = await renderChat({ agent, messages: [makeMessage({ text: 'Go', run: running })], handlers: [api.handler] })

@@ -16,7 +16,8 @@ var permissionModes = []string{agentruntime.ModeSupervised, agentruntime.ModeAcc
 func validMode(mode string) bool { return slices.Contains(permissionModes, mode) }
 
 // modeFor is the permission mode a new Agent on provider gets: the one asked for, else the default mode (DefaultMode)
-// when the runtime offers it, else Supervised when it offers that, else Full access (Pi).
+// when the runtime offers it, else Supervised when it offers that, else Full access (a runtime that cannot ask; none
+// today).
 func (s *Service) modeFor(ctx context.Context, provider string, asked *string) (string, error) {
 	if asked != nil {
 		if !validMode(*asked) {
@@ -43,7 +44,7 @@ func (s *Service) modeFor(ctx context.Context, provider string, asked *string) (
 
 // validateSettings checks an Agent's working folder and permission mode against its runtime: the folder must be an
 // existing folder given as an absolute path, on a runtime that can work in a folder the person picks; a mode other than
-// Full access needs a runtime that can ask (a mode it lacks then works as Supervised), which Pi cannot.
+// Full access needs a runtime that can ask (a mode it lacks then works as Supervised), as every runtime today can.
 func validateSettings(provider string, workingDirectory *string, mode string) error {
 	rt := agentruntime.ForProvider(provider)
 	if workingDirectory != nil {

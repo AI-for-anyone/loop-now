@@ -8,7 +8,7 @@ const [pi, claudeCode] = runtimeDefinitions().runtimes
 // Runtimes the contract does not have: only their capabilities matter here.
 const runtime = (name: string, capabilities: Partial<Schemas['RuntimeCapabilities']>): Schemas['RuntimeDefinition'] => ({ ...claudeCode, name, capabilities: { ...claudeCode.capabilities, ...capabilities } })
 const home = 'It runs with your home directory and logins on this computer: gh, git and other commands it runs use your own logins.'
-const commands = "Whether it asks before running commands depends on its permission mode; on Full access it doesn't, the same as Pi Agents."
+const commands = "Whether it asks before running commands depends on its permission mode; on Full access it doesn't."
 const noCommands = 'It lists no commands of its own in the / menu.'
 const items = (name: string) => within(screen.getByRole('region', { name: `Running on ${name}` })).getAllByRole('listitem').map((item) => item.textContent)
 

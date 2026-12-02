@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"loop-now/internal/server/executor"
 	"loop-now/internal/server/executor/local/runturn"
 	"loop-now/internal/server/messageimage"
 	"os"
@@ -78,6 +79,11 @@ type Client struct {
 	closed          bool // stdout has ended
 	observer        Observer
 	compactionStart time.Time
+	// marker is the dialog title of the permission gate started in this process, permit who answers it, and asking
+	// cancels each gate request still waiting for its answer, by dialog id (see permissions.go).
+	marker string
+	permit Permissions
+	asking map[string]context.CancelCauseFunc
 
 	readerDone chan struct{}
 	done       chan struct{}
@@ -397,6 +403,8 @@ func (c *Client) Prompt(ctx context.Context, text string, sink TurnSink, images 
 func (c *Client) Abort(ctx context.Context) error {
 	c.mu.Lock()
 	t := c.turn
+	// Pi gives up the gate's dialogs on abort without telling the host: the requests are cancelled here.
+	c.cancelAskingLocked(executor.CancelReplyStopped)
 	c.mu.Unlock()
 	if t != nil {
 		t.abortRequested.Store(true)
@@ -529,6 +537,7 @@ func (c *Client) shutdown() {
 	pending := c.pending
 	c.pending = nil
 	t := c.turn
+	c.cancelAskingLocked(executor.CancelProcessExited)
 	c.mu.Unlock()
 	for _, ch := range pending {
 		close(ch)
