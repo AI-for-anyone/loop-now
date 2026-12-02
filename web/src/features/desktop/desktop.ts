@@ -56,10 +56,14 @@ export type DesktopCliInstallResult = {
   error?: string
 }
 // A new version of the desktop app (desktop/src/updates.ts): available only points to the download page; a signed app downloads it by
-// itself, and once downloaded it installs on "Restart and update" or when the app next quits.
+// itself, or, with the switch for automatic updates off, offers it (downloadable) and downloads it on request; once downloaded it
+// installs on "Restart and update" or when the app next quits.
 export type DesktopUpdateStatus =
   | { state: 'none' }
-  | { state: 'available' | 'downloading' | 'downloaded'; version: string }
+  | { state: 'available' | 'downloadable' | 'downloading' | 'downloaded'; version: string }
+// The status with the switch "Download and install updates automatically" (kept by the shell) and whether this build can install updates
+// at all (a release signed with a Developer ID).
+export type DesktopUpdateView = DesktopUpdateStatus & { automatic: boolean; canInstall: boolean }
 // restarting: the app is quitting to install; cancelled: the person said no when told what the restart interrupts; unavailable: nothing to
 // install (any more).
 export type DesktopUpdateInstallResult = 'restarting' | 'cancelled' | 'unavailable'
@@ -80,10 +84,13 @@ export type DesktopBridge = {
   // Checks whether loopctl is installed for this user's terminal and installs it on demand. Absent in older shells and plain browsers.
   cliStatus?: () => Promise<DesktopCliStatus>
   installCli?: () => Promise<DesktopCliInstallResult>
-  // A new version of the app, and "Restart and update" (the shell asks first when Agents are working). Absent in older shells.
-  updateStatus?: () => Promise<DesktopUpdateStatus>
-  onUpdateStatus?: (listener: (status: DesktopUpdateStatus) => void) => () => void
+  // A new version of the app, "Restart and update" (the shell asks first when Agents are working), "Download and update" and the switch
+  // for automatic updates. Absent in older shells.
+  updateStatus?: () => Promise<DesktopUpdateView>
+  onUpdateStatus?: (listener: (view: DesktopUpdateView) => void) => () => void
   installUpdate?: () => Promise<DesktopUpdateInstallResult>
+  downloadUpdate?: () => Promise<'downloading' | 'unavailable'>
+  setAutoUpdate?: (on: boolean) => Promise<DesktopUpdateView | undefined>
 }
 
 declare global {

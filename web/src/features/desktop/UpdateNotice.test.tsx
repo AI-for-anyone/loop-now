@@ -7,20 +7,22 @@ import { openInboxStream } from '@/test/inbox'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
 import { baseHandlers } from '@/test/shell'
-import type { DesktopBridge, DesktopUpdateInstallResult, DesktopUpdateStatus } from './desktop'
+import type { DesktopBridge, DesktopUpdateInstallResult, DesktopUpdateStatus, DesktopUpdateView } from './desktop'
 
 // A signed desktop app downloads a new version by itself; once it is downloaded, the sidebar says so and offers to restart. The shell
 // asks the person first when Agents are working, and never restarts by itself.
 const agent = makeAgent({ name: 'Reviewer' })
 
+const signed = (status: DesktopUpdateStatus): DesktopUpdateView => ({ ...status, automatic: true, canInstall: true })
+
 function desktopWithUpdate(initial: DesktopUpdateStatus, answer: DesktopUpdateInstallResult = 'cancelled') {
-  let push: ((status: DesktopUpdateStatus) => void) | undefined
+  let push: ((view: DesktopUpdateView) => void) | undefined
   const installUpdate = vi.fn(async () => answer)
   const bridge: DesktopBridge = {
     notify: vi.fn(),
     setBadge: vi.fn(),
     onNavigate: () => () => undefined,
-    updateStatus: async () => initial,
+    updateStatus: async () => signed(initial),
     onUpdateStatus: (listener) => {
       push = listener
       return () => {
@@ -28,9 +30,11 @@ function desktopWithUpdate(initial: DesktopUpdateStatus, answer: DesktopUpdateIn
       }
     },
     installUpdate,
+    downloadUpdate: async () => 'unavailable',
+    setAutoUpdate: async () => undefined,
   }
   window.loopNowDesktop = bridge
-  return { installUpdate, push: (status: DesktopUpdateStatus) => act(() => push?.(status)) }
+  return { installUpdate, push: (status: DesktopUpdateStatus) => act(() => push?.(signed(status))) }
 }
 
 async function start() {
@@ -64,9 +68,11 @@ describe('A new version of the desktop app', () => {
     expect(within(nav).getByRole('button', { name: 'Restarting…' })).toBeDisabled()
   })
 
-  it('appears when the shell finishes the download, and not while it is still downloading or only points to the download page', async () => {
+  it('appears when the shell finishes the download, and not while it is still downloading, only offered or only on the download page', async () => {
     const { push } = desktopWithUpdate({ state: 'downloading', version: '0.4.0' })
     const nav = await start()
+    expect(within(nav).queryByRole('status', { name: 'New version' })).toBeNull()
+    push({ state: 'downloadable', version: '0.4.1' })
     expect(within(nav).queryByRole('status', { name: 'New version' })).toBeNull()
     push({ state: 'available', version: '0.4.1' })
     expect(within(nav).queryByRole('status', { name: 'New version' })).toBeNull()

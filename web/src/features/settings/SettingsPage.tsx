@@ -21,6 +21,8 @@ import { cn } from '@/lib/utils'
 import { ContextFolderBody } from '@/features/folders/FolderSections'
 import { DevicesSettings } from '@/features/devices/DevicesSettings'
 import { AppearanceCard } from '@/features/settings/AppearanceCard'
+import { useDesktopUpdates } from '@/features/desktop/update-status'
+import { AppUpdatesRow } from '@/features/settings/AppUpdatesRow'
 import { CliToolRow } from '@/features/settings/CliToolRow'
 import { RuntimesCard } from '@/features/settings/RuntimesCard'
 import { WritingSettings } from '@/features/writing/WritingSettings'
@@ -152,6 +154,8 @@ export function SettingsPage() {
   const health = useHealth()
   const templates = useCliTemplates()
   const version = useSyncExternalStore(serverVersionStore.subscribe, serverVersionStore.get)
+  // Only in the desktop app (and not in shells older than the update calls).
+  const desktopUpdates = useDesktopUpdates()
 
   const activeTab: GlobalSettingsTab =
     rawTab && VALID_TABS.has(rawTab as GlobalSettingsTab) ? (rawTab as GlobalSettingsTab) : 'general'
@@ -219,6 +223,11 @@ export function SettingsPage() {
               <SheetSection id="settings-cli" titleId="settings-cli-title" index={4} title={t.settings.cli.title}>
                 <CliToolRow version={version} />
               </SheetSection>
+              {desktopUpdates && (
+                <SheetSection id="settings-updates" titleId="settings-updates-title" index={5} title={t.settings.updates.title}>
+                  <AppUpdatesRow updates={desktopUpdates} />
+                </SheetSection>
+              )}
             </PageBody>
           )}
           {activeTab === 'runtimes' && <RuntimesTab />}

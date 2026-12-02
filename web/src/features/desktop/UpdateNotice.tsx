@@ -3,18 +3,19 @@ import { ArrowDownToLineIcon, RotateCwIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { t } from '@/i18n'
 import type { DesktopUpdateInstallResult } from './desktop'
-import { useDesktopUpdate } from './update-status'
+import { useDesktopUpdates } from './update-status'
 
 // In the sidebar's bottom dock of the desktop app: a new version is downloaded and installs on restart. The shell asks first when Agents
 // or task steps are working; the app never restarts by itself, and otherwise the version installs when the app next quits.
 export function UpdateNotice() {
-  const { status, install } = useDesktopUpdate()
+  const updates = useDesktopUpdates()
   const [restarting, setRestarting] = useState(false)
-  if (status.state !== 'downloaded' || !install) return null
+  if (!updates || updates.view.state !== 'downloaded') return null
+  const status = updates.view
   const text = t.shell.update
   const restart = async () => {
     setRestarting(true)
-    const result = await install().catch((): DesktopUpdateInstallResult => 'unavailable')
+    const result = await updates.install().catch((): DesktopUpdateInstallResult => 'unavailable')
     if (result !== 'restarting') setRestarting(false)
   }
   return (
