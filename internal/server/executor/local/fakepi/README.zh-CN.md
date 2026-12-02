@@ -21,6 +21,8 @@ go build -o /tmp/fakepi ./internal/server/executor/local/fakepi
   保留换行，什么都不剩时为 `Got it.`；`!text` 照旧优先。扩展对话标题、压缩摘要、可重试错误与崩溃时的 stderr 两种模式下都是英文。
   不设时行为不变。服务端只把白名单里的变量传给 Pi，所以经服务端启动时还要把它加进
   `LOOP_NOW_EXEC_ENV_PASSTHROUGH`（例如 `LANG,LC_ALL,TZ,FAKEPI_NEUTRAL`）。
+- `FAKEPI_HOLD_FILE=<路径>`：该文件不存在时，一轮在输出回复前一直等（abort 会打断等待），让测试决定一轮何时结束，而不是跟固定时长赛跑。
+  与上面的 `FAKEPI_NEUTRAL` 一样需要放行。
 - `--session <file>`：文件不存在时向 stderr 输出错误并以 1 退出（注意：真实 Pi 1.1.0 对路径形式的
   `--session` 会在该路径新建会话，不会报错）。和 Pi 1.7.0 一样，会话在会话头 `cwd` 写的文件夹里干活，而不是 fakepi 启动时所在的文件夹；
   那个文件夹不在了，就输出 Pi 的报错并以 1 退出。`--fork <file>` 把会话复制成一个新会话，在 fakepi 启动时所在的文件夹里干活。
