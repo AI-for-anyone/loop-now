@@ -5,7 +5,7 @@ import { EventEmitter } from 'node:events'
 import { describe, test } from 'node:test'
 import { stringsFor } from './strings'
 import { trayItems } from './tray'
-import { installMode, parseCodesign, parseWork, UpdateChecker, updatePrompt, type UpdateStatus, type Updater } from './updates'
+import { confirmRestart, installMode, parseCodesign, parseWork, UpdateChecker, updatePrompt, type UpdatePrompt, type UpdateStatus, type Updater, type WorkInProgress } from './updates'
 
 type FakeUpdater = Updater & EventEmitter & { checks: number; downloads: number; installs: number; failDownload?: Error }
 
@@ -271,10 +271,56 @@ describe('Asking before the restart', () => {
     assert.equal(both?.message, 'Restart and update to version 0.4.0?')
     assert.match(both?.detail ?? '', /^2 Agents and 1 task step are working\. Restarting interrupts them/)
     assert.deepEqual(both?.buttons, ['Restart and Update', 'Cancel'])
+    // Return or a stray click must not cut work off: the safe answer is the default.
+    assert.deepEqual([both?.defaultId, both?.cancelId], [1, 1])
     assert.match(updatePrompt({ agents: 1, taskSteps: 0 }, '0.4.0', en)?.detail ?? '', /^1 Agent is working\./)
     assert.match(updatePrompt({ agents: 0, taskSteps: 3 }, '0.4.0', en)?.detail ?? '', /^3 task steps are working\./)
     assert.match(updatePrompt({ agents: 2, taskSteps: 1 }, '0.4.0', zh)?.detail ?? '', /^正在工作的有 2 个 Agent 和 1 个任务步骤，/) // check-english: zh (asserts the Chinese copy)
     assert.match(updatePrompt('unknown', '0.4.0', en)?.detail ?? '', /Could not check/)
+  })
+
+  const confirm = async (work: WorkInProgress | 'idle' | 'unknown', answer: number) => {
+    const asked: UpdatePrompt[] = []
+    const notes: string[] = []
+    const go = await confirmRestart({
+      version: '0.4.0',
+      readWork: async () => work,
+      ask: async (prompt) => {
+        asked.push(prompt)
+        return answer
+      },
+      note: (n) => notes.push(n),
+      strings: en,
+    })
+    return { go, asked, notes }
+  }
+
+  test('With an Agent working, the person is asked, Cancel keeps everything running, and the log says what happened', async () => {
+    const cancelled = await confirm({ agents: 1, taskSteps: 0 }, 1)
+    assert.equal(cancelled.go, false)
+    assert.equal(cancelled.asked.length, 1)
+    assert.match(cancelled.asked[0].detail, /^1 Agent is working\./)
+    assert.deepEqual(cancelled.notes, [
+      'Restart and Update for version 0.4.0: 1 Agents and 0 task steps working; asking',
+      'Restart and Update for version 0.4.0: the person chose Cancel',
+    ])
+    const confirmed = await confirm({ agents: 1, taskSteps: 0 }, 0)
+    assert.equal(confirmed.go, true)
+    assert.equal(confirmed.notes[1], 'Restart and Update for version 0.4.0: the person chose Restart and Update')
+    // Closing the question any other way (Escape, a closed sheet) counts as Cancel.
+    assert.equal((await confirm({ agents: 0, taskSteps: 2 }, -1)).go, false)
+  })
+
+  test('Nothing working restarts without a question; an unknown count asks', async () => {
+    const idle = await confirm({ agents: 0, taskSteps: 0 }, 1)
+    assert.deepEqual([idle.go, idle.asked.length], [true, 0])
+    assert.deepEqual(idle.notes, ['Restart and Update for version 0.4.0: nothing working; not asking'])
+    const stopped = await confirm('idle', 1)
+    assert.deepEqual([stopped.go, stopped.asked.length], [true, 0])
+    assert.deepEqual(stopped.notes, ['Restart and Update for version 0.4.0: the server is not running; not asking'])
+    const unknown = await confirm('unknown', 1)
+    assert.deepEqual([unknown.go, unknown.asked.length], [false, 1])
+    assert.equal(unknown.notes[0], 'Restart and Update for version 0.4.0: the server did not say what is working; asking')
   })
 
   test('Takes only well-formed counts from the server', () => {

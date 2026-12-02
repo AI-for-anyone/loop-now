@@ -265,17 +265,41 @@ export async function readWork(url: string): Promise<WorkInProgress | undefined>
   }
 }
 
-// The question before "Restart and Update": how many Agents and task steps the restart interrupts. No question when nothing is working
-// (idle: no server running); a general one when the server could not say (unknown).
-export function updatePrompt(
-  work: WorkInProgress | 'idle' | 'unknown',
-  version: string,
-  s: Strings,
-): { message: string; detail: string; buttons: [string, string] } | undefined {
+// The question before "Restart and Update". Cancel is the default answer, for Return as well as Escape: a restart cuts off whatever is
+// working, so it takes a deliberate click on "Restart and Update".
+export type UpdatePrompt = { message: string; detail: string; buttons: [string, string]; defaultId: number; cancelId: number }
+
+// How many Agents and task steps the restart interrupts. No question when nothing is working (idle: no server running); a general one
+// when the server could not say (unknown).
+export function updatePrompt(work: WorkInProgress | 'idle' | 'unknown', version: string, s: Strings): UpdatePrompt | undefined {
   if (work === 'idle' || (work !== 'unknown' && work.agents === 0 && work.taskSteps === 0)) return undefined
   return {
     message: s.update.confirmTitle(version),
     detail: work === 'unknown' ? s.update.unknownWork : s.update.busy(work.agents, work.taskSteps),
     buttons: [s.update.confirm, s.update.cancel],
+    defaultId: 1,
+    cancelId: 1,
   }
+}
+
+// Decides whether "Restart and Update" goes ahead: reads what is working, asks the person when anything is (ask resolves to the index of
+// the button chosen; anything but 0 is Cancel), and writes the counts and the answer to the shell log.
+export async function confirmRestart(o: {
+  version: string
+  readWork: () => Promise<WorkInProgress | 'idle' | 'unknown'>
+  ask: (prompt: UpdatePrompt) => Promise<number>
+  note: (text: string) => void
+  strings: Strings
+}): Promise<boolean> {
+  const at = `Restart and Update for version ${o.version}`
+  const work = await o.readWork()
+  const prompt = updatePrompt(work, o.version, o.strings)
+  if (work === 'idle') o.note(`${at}: the server is not running; not asking`)
+  else if (work === 'unknown') o.note(`${at}: the server did not say what is working; asking`)
+  else if (!prompt) o.note(`${at}: nothing working; not asking`)
+  else o.note(`${at}: ${work.agents} Agents and ${work.taskSteps} task steps working; asking`)
+  if (!prompt) return true
+  const answer = await o.ask(prompt)
+  o.note(`${at}: the person chose ${answer === 0 ? 'Restart and Update' : 'Cancel'}`)
+  return answer === 0
 }

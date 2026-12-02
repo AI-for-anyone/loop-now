@@ -40,7 +40,7 @@ import { readyTimeoutMs, ServerProcess, type ServerState, type StartFailure } fr
 import { SettingsFile } from './settings'
 import { errorText, strings } from './strings'
 import { StatusTray } from './tray'
-import { installMode, readSignature, readWork, releasePage, UpdateChecker, updatePrompt, type UpdateStatus, type UpdateView } from './updates'
+import { confirmRestart, installMode, readSignature, readWork, releasePage, UpdateChecker, type UpdateStatus, type UpdateView } from './updates'
 import { MainWindow, type StatusView } from './window'
 
 // The profile has to be settled before the app is ready: userData decides where settings, browser storage and the single-instance lock live.
@@ -215,14 +215,26 @@ function run(): void {
     if (status.state !== 'downloaded' || !updates || confirming || quitting) return 'unavailable'
     confirming = true
     try {
-      const serving = (server.state === 'running' || server.state === 'degraded') && server.url !== undefined
-      const work = serving ? ((await readWork(server.url!)) ?? 'unknown') : server.alive ? 'unknown' : 'idle'
-      const ask = updatePrompt(work, status.version, strings())
-      if (ask) {
-        app.focus({ steal: true })
-        const { response } = await dialog.showMessageBox({ type: 'question', message: ask.message, detail: ask.detail, buttons: ask.buttons, defaultId: 0, cancelId: 1 })
-        if (response !== 0) return 'cancelled'
-      }
+      const go = await confirmRestart({
+        version: status.version,
+        readWork: async () => {
+          const serving = (server.state === 'running' || server.state === 'degraded') && server.url !== undefined
+          return serving ? ((await readWork(server.url!)) ?? 'unknown') : server.alive ? 'unknown' : 'idle'
+        },
+        // A sheet on the console window, shown first when the person asked from the menu bar: a question without a window can open
+        // behind other windows or on another Space, where it is easy to miss.
+        ask: async (prompt) => {
+          window.show()
+          app.focus({ steal: true })
+          const win = window.browserWindow
+          const options = { type: 'question' as const, ...prompt }
+          const { response } = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options)
+          return response
+        },
+        note,
+        strings: strings(),
+      })
+      if (!go) return 'cancelled'
       if (updateStatus().state !== 'downloaded') return 'unavailable'
       note(`Restarting to install version ${status.version}`)
       quitting = true
