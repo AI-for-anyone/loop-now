@@ -52,3 +52,9 @@ export function useRevokeBrowserSiteGrant() {
 export function useRevealBrowserExtensionFolder() {
   return useMutation<unknown, ApiError>({ mutationFn: () => call(api.POST('/browser/extension-folder/reveal')) })
 }
+
+// A one-time code the extension's popup trades for its key, for a Chrome that cannot find this Loop Now by itself (only at this
+// computer's own door).
+export function useCreateBrowserPairingCode() {
+  return useMutation<Schemas['BrowserPairingCode'], ApiError>({ mutationFn: () => call(api.POST('/browser/pairing-codes')) })
+}
