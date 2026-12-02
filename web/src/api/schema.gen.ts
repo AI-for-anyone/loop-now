@@ -5315,8 +5315,8 @@ export interface components {
          *     message that failed to start there, for example because it is not installed or not logged in, does not count),
          *     the earlier session simply continues and nothing is handed over. A change of provider or model within one runtime
          *     keeps that runtime's session. Records from before this behaviour show a session reset with reason
-         *     runtime_changed at each change of runtime. An Agent with a working folder or a permission mode other than full
-         *     cannot move to Pi (422).
+         *     runtime_changed at each change of runtime. An Agent with a permission mode other than full cannot move to Pi
+         *     (422); a working folder moves with it, as every runtime can work in one.
          */
         AgentUpdate: {
             name?: components["schemas"]["EntityName"];
