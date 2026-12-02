@@ -1,6 +1,6 @@
 {
   "name": { "message": "Loop Now" },
-  "description": { "message": "让 Loop Now 的 Agent 用这个 Chrome：它们的标签都放在“Loop Now”标签组里，不碰你自己的标签。" },
+  "description": { "message": "让 Loop Now 的 Agent 用这个 Chrome：它们的标签都放在“Loop Now”标签组里；除非你把某个标签交给它，否则不碰你自己的标签。" },
   "statusConnected": { "message": "已连上本机 Loop Now" },
   "statusConnecting": { "message": "正在连 Loop Now…" },
   "statusOffline": { "message": "没连上：这台电脑上的 Loop Now 没开，或者连不上" },
@@ -11,5 +11,13 @@
   "ownerTask": { "message": "$1 · 任务 #$2" },
   "closeTab": { "message": "关闭标签" },
   "stopAll": { "message": "全部停下" },
-  "openLoopNow": { "message": "在 Loop Now 里查看" }
+  "openLoopNow": { "message": "在 Loop Now 里查看" },
+  "handOver": { "message": "把当前标签交给某个 Agent…" },
+  "handOverPick": { "message": "交给：" },
+  "handOverNone": { "message": "还没有 Agent 能用 Chrome。在 Loop Now 里 Agent 的“配置”中打开“可以使用 Chrome”。" },
+  "handOverNotPage": { "message": "只有网页（http 或 https）能交给 Agent。" },
+  "handOverAlready": { "message": "这个标签已经在“Loop Now”组里了。" },
+  "handOverFailed": { "message": "没交成：$1" },
+  "handedTag": { "message": "你交给的" },
+  "takeBack": { "message": "收回" }
 }

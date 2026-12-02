@@ -1,9 +1,23 @@
 name: pages
 
+# Until the website moves to Cloudflare (site/, https://loop-now.app), this publishes the full docs site here as a preview,
+# built for GitHub Pages (LOOP_NOW_SITE=github-pages, under /loop-now/). After the move, set the repository variable
+# SITE_ON_CLOUDFLARE to true and run this workflow once:
+#   gh variable set SITE_ON_CLOUDFLARE --repo AI-for-anyone/loop-now --body true
+#   gh workflow run pages.yml --repo AI-for-anyone/loop-now --ref main
+# From then on it publishes only redirects: every old address under ai-for-anyone.github.io/loop-now/ goes to the same
+# path on https://loop-now.app (site/scripts/pages-redirect.ts). Deleting the variable and running it again brings the
+# preview back.
+
 on:
   push:
     branches: [main]
   workflow_dispatch:
+  # The home page's version line is the newest vX.Y.Z tag, read at build time. A release is tagged after its release
+  # pull request merged, so build again once the release workflow of a tag push has published it.
+  workflow_run:
+    workflows: [release]
+    types: [completed]
 
 permissions:
   contents: read
@@ -16,6 +30,7 @@ concurrency:
 
 jobs:
   build:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -29,13 +44,22 @@ jobs:
       - name: Install docs dependencies
         working-directory: docs
         run: npm ci
-      - name: Build docs site
+      - name: Build the preview site
+        if: vars.SITE_ON_CLOUDFLARE != 'true'
         working-directory: docs
+        env:
+          LOOP_NOW_SITE: github-pages
         run: npm run build
+      # The Cloudflare build lists the pages whose old addresses must keep working.
+      - name: Build the redirects to loop-now.app
+        if: vars.SITE_ON_CLOUDFLARE == 'true'
+        run: |
+          npm run build --prefix docs
+          node site/scripts/pages-redirect.ts docs/.vitepress/dist pages-redirect
       - uses: actions/configure-pages@v4
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: docs/.vitepress/dist
+          path: ${{ vars.SITE_ON_CLOUDFLARE == 'true' && 'pages-redirect' || 'docs/.vitepress/dist' }}
 
   deploy:
     needs: build

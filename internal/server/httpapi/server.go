@@ -200,6 +200,7 @@ func (s *Server) Routes() []Route {
 		{"GET", "/browser", "getBrowser", ConsoleOnly, s.getBrowser},
 		{"POST", "/browser/stop", "stopBrowser", ConsoleOnly, s.stopBrowser},
 		{"DELETE", "/browser/tabs/{tabId}", "closeBrowserTab", ConsoleOnly, s.closeBrowserTab},
+		{"POST", "/browser/tabs/{tabId}/take-back", "takeBackBrowserTab", ConsoleOnly, s.takeBackBrowserTab},
 		{"DELETE", "/browser/site-grants/{grantId}", "revokeBrowserSiteGrant", ConsoleOnly, s.revokeBrowserSiteGrant},
 		{"POST", "/browser/extension-folder/reveal", "revealBrowserExtensionFolder", LocalOnly, s.revealBrowserExtensionFolder},
 		{"GET", "/remote-access", "getRemoteAccess", LocalOnly, s.getRemoteAccess},

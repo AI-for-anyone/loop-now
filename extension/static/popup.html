@@ -12,6 +12,11 @@
     <section aria-labelledby="tabs-heading">
       <h2 id="tabs-heading"></h2>
       <ul id="tabs"></ul>
+      <button id="give" type="button" class="link" aria-expanded="false" aria-controls="give-panel" data-msg="handOver"></button>
+      <div id="give-panel" hidden>
+        <p id="give-note" class="note" role="status"></p>
+        <ul id="agents" aria-label=""></ul>
+      </div>
     </section>
     <footer>
       <button id="stop" type="button" class="primary" data-msg="stopAll"></button>

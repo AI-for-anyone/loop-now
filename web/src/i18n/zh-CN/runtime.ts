@@ -13,7 +13,7 @@ export const runtime = {
   differences: {
     title: (name: string) => `用 ${name} 运行时`,
     home: '用你本机的家目录和登录运行：它执行 gh、git 等命令时用的是你本人的登录。',
-    commands: '运行命令前问不问你，看它的批准模式；「完全放开」时不问，与 Pi 的 Agent 相同。',
+    commands: '运行命令前问不问你，看它的批准模式；「完全放开」时不问。',
     noCommands: '它不在 / 菜单里列出自己的命令。',
   },
   // Runtime status in global settings (GET /runtimes); the problems also explain a runtime in the runner picker's setup panel.

@@ -21,6 +21,8 @@ type Tab struct {
 	Title    string `json:"title"`
 	Owner    string `json:"owner"`
 	OpenedAt int64  `json:"openedAt"`
+	// Handed: the person handed it over (one of their own tabs); giving it back keeps it open.
+	Handed bool `json:"handed,omitempty"`
 }
 
 // Call is a call the fake received.
@@ -35,21 +37,25 @@ type Welcome struct {
 	Error          string `json:"error"`
 	BundledVersion string `json:"bundledVersion"`
 	Close          []int  `json:"close"`
+	Release        []int  `json:"release"`
 }
 
 // Extension is a connected fake extension.
 type Extension struct {
 	Welcome Welcome
 
-	c       *ws.Conn
-	mu      sync.Mutex
-	tabs    map[int]*Tab
-	next    int
-	calls   []Call
-	pongs   int
-	hold    map[string]chan struct{}
-	element map[string]string // ref -> name, for describe
-	done    chan struct{}
+	c        *ws.Conn
+	mu       sync.Mutex
+	tabs     map[int]*Tab
+	released []int // the tabs given back to the person (still open)
+	next     int
+	calls    []Call
+	answers  map[int64]chan Answer
+	asked    int64
+	pongs    int
+	hold     map[string]chan struct{}
+	element  map[string]string // ref -> name, for describe
+	done     chan struct{}
 }
 
 // Options of a fake connection.
@@ -71,7 +77,8 @@ func Connect(url string, o Options) (*Extension, error) {
 	if err != nil {
 		return nil, err
 	}
-	e := &Extension{c: c, tabs: map[int]*Tab{}, next: 100, hold: map[string]chan struct{}{}, element: map[string]string{}, done: make(chan struct{})}
+	e := &Extension{c: c, tabs: map[int]*Tab{}, next: 100, hold: map[string]chan struct{}{}, element: map[string]string{}, done: make(chan struct{}),
+		answers: map[int64]chan Answer{}}
 	for _, t := range o.Tabs {
 		cp := t
 		e.tabs[t.TabID] = &cp
@@ -101,6 +108,10 @@ func Connect(url string, o Options) (*Extension, error) {
 	}
 	for _, id := range e.Welcome.Close {
 		delete(e.tabs, id)
+	}
+	for _, id := range e.Welcome.Release {
+		delete(e.tabs, id)
+		e.released = append(e.released, id)
 	}
 	go e.loop()
 	return e, nil
@@ -181,6 +192,68 @@ func (e *Extension) OpenByPage(opener int, url string) (int, error) {
 	return id, e.sendTabs()
 }
 
+// Answer is the server's answer to a request of the extension: its result, or its error.
+type Answer struct {
+	Result json.RawMessage
+	Error  string
+}
+
+// Request sends a request as the popup makes the extension send one (agents, hand_over) and waits for the answer.
+func (e *Extension) Request(method string, params any) (Answer, error) {
+	e.mu.Lock()
+	e.asked++
+	id := e.asked
+	ch := make(chan Answer, 1)
+	e.answers[id] = ch
+	e.mu.Unlock()
+	if err := e.send(map[string]any{"type": "request", "id": id, "method": method, "params": params}); err != nil {
+		return Answer{}, err
+	}
+	select {
+	case a := <-ch:
+		return a, nil
+	case <-e.done:
+		return Answer{}, fmt.Errorf("disconnected")
+	case <-time.After(5 * time.Second):
+		return Answer{}, fmt.Errorf("no answer to %s", method)
+	}
+}
+
+// HandOver hands one of the person's tabs over to an Agent, as the popup does: on success the tab joins the table,
+// owned by the instance the server names, and the server is told the tabs changed.
+func (e *Extension) HandOver(tabID int, agentID, url, title string) (Answer, error) {
+	a, err := e.Request("hand_over", map[string]any{"tabId": tabID, "agentId": agentID, "url": url, "title": title})
+	if err != nil || a.Error != "" {
+		return a, err
+	}
+	var r struct {
+		Owner string `json:"owner"`
+	}
+	if err := json.Unmarshal(a.Result, &r); err != nil {
+		return a, err
+	}
+	e.mu.Lock()
+	e.tabs[tabID] = &Tab{TabID: tabID, URL: url, Title: title, Owner: r.Owner, OpenedAt: time.Now().UnixMilli(), Handed: true}
+	e.mu.Unlock()
+	return a, e.sendTabs()
+}
+
+// TakeBackByHand takes a handed tab back in the popup: it is no Agent's any more, and the server is told.
+func (e *Extension) TakeBackByHand(id int) error {
+	e.mu.Lock()
+	delete(e.tabs, id)
+	e.released = append(e.released, id)
+	e.mu.Unlock()
+	return e.sendTabs()
+}
+
+// Released returns the tabs given back to the person, in order.
+func (e *Extension) Released() []int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return append([]int(nil), e.released...)
+}
+
 // CloseByHand closes an Agent tab as the person would, and tells the server.
 func (e *Extension) CloseByHand(id int) error {
 	e.mu.Lock()
@@ -212,15 +285,25 @@ func (e *Extension) loop() {
 			return
 		}
 		var m struct {
-			Type   string         `json:"type"`
-			ID     int64          `json:"id"`
-			Method string         `json:"method"`
-			Params map[string]any `json:"params"`
+			Type   string          `json:"type"`
+			ID     int64           `json:"id"`
+			Method string          `json:"method"`
+			Params map[string]any  `json:"params"`
+			Result json.RawMessage `json:"result"`
+			Error  string          `json:"error"`
 		}
 		if json.Unmarshal(b, &m) != nil {
 			continue
 		}
 		switch m.Type {
+		case "response":
+			e.mu.Lock()
+			ch := e.answers[m.ID]
+			delete(e.answers, m.ID)
+			e.mu.Unlock()
+			if ch != nil {
+				ch <- Answer{Result: m.Result, Error: m.Error}
+			}
 		case "pong":
 			e.mu.Lock()
 			e.pongs++
@@ -304,7 +387,22 @@ func (e *Extension) answer(method string, p map[string]any) (any, string, bool) 
 			delete(e.tabs, num(id))
 		}
 		return map[string]any{}, "", true
+	case "release_tabs":
+		ids, _ := p["tabIds"].([]any)
+		for _, id := range ids {
+			if e.tabs[num(id)] != nil {
+				delete(e.tabs, num(id))
+				e.released = append(e.released, num(id))
+			}
+		}
+		return map[string]any{}, "", true
 	case "close_all":
+		// Tabs the Agents opened close; tabs the person handed over go back to them.
+		for id, t := range e.tabs {
+			if t.Handed {
+				e.released = append(e.released, id)
+			}
+		}
 		e.tabs = map[int]*Tab{}
 		return map[string]any{}, "", true
 	}

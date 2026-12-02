@@ -90,7 +90,7 @@ type Capabilities struct {
 	// LocalConfig: can load the person's own CLI configuration, as in their terminal (Agent.useLocalConfig).
 	LocalConfig bool `json:"localConfig"`
 	// Chrome: can use the person's own Chrome through Loop Now's browser extension and its browser tools
-	// (Agent.chromeAccess): its CLI is given loopctl's browser MCP server.
+	// (Agent.chromeAccess): its CLI is given loopctl's browser MCP server (Pi through an extension of Loop Now's).
 	Chrome bool `json:"chrome"`
 }
 
@@ -102,9 +102,7 @@ const (
 	ModeFull        = "full"
 )
 
-// fullOnly is the permission modes of a runtime that cannot ask before acting; allModes those of one that has all.
-func fullOnly() []string { return []string{ModeFull} }
-
+// allModes is the permission modes of a runtime that has all of them.
 func allModes() []string { return []string{ModeSupervised, ModeAcceptEdits, ModeAuto, ModeFull} }
 
 // Setup is how a person sets a runtime up on this computer: commands for a terminal, shown by the console and never run
@@ -196,7 +194,7 @@ func LocalCommandRuntimeID(id uuid.UUID) string { return LocalCommandPrefix + id
 func LocalCommandRuntime(id uuid.UUID, name string, cmd LocalCommand) Runtime {
 	rid := LocalCommandRuntimeID(id)
 	return Runtime{ID: rid, Name: name, Providers: []string{rid}, Capabilities: Capabilities{RealHome: true, PermissionModes: []string{ModeSupervised, ModeFull},
-		PermissionAsksByOwnRules: true, WorkingDirectory: true, NativeCommands: true, TypedCommands: true, SessionCommands: []string{CommandCompact}, CompactIfListed: true},
+		PermissionAsksByOwnRules: true, WorkingDirectory: true, Chrome: true, NativeCommands: true, TypedCommands: true, SessionCommands: []string{CommandCompact}, CompactIfListed: true},
 		Command: &cmd, CommandID: id, TextGeneration: &TextGeneration{Rank: localCommandWriterRank}}
 }
 
@@ -281,11 +279,12 @@ var registry = []Runtime{
 	{
 		// Pi runs as `pi --mode rpc` with its own agent directory (PI_CODING_AGENT_DIR, ~/.pi/agent by default): its
 		// login, models and settings are the person's own. It reads AGENTS.md in the working directory itself, and
-		// works in a folder the person picks as the other runtimes do.
+		// works in a folder the person picks as the other runtimes do. It has no permission prompts of its own: in the
+		// modes other than Full access Loop Now's permission gate extension asks before it acts.
 		ID:   Pi,
 		Name: "Pi",
 		Capabilities: Capabilities{NativeCommands: true, TypedCommands: true, SessionCommands: SessionCommands, TaskFork: true, ReadsEntryFile: true,
-			PermissionModes: fullOnly(), CommandPrefix: "pi", WorkingDirectory: true, LocalConfig: true, ModelSwitch: true},
+			PermissionModes: allModes(), CommandPrefix: "pi", WorkingDirectory: true, LocalConfig: true, Chrome: true, ModelSwitch: true},
 		Setup:      piSetup,
 		MinVersion: "1.5.1",
 	},
@@ -317,7 +316,7 @@ var registry = []Runtime{
 		Name:      "Grok",
 		Providers: []string{GrokProvider},
 		Capabilities: Capabilities{RealHome: true, StopEndsBackgroundTasks: true,
-			PermissionModes: allModes(), PermissionAsksByOwnRules: true, WorkingDirectory: true, NativeCommands: true, TypedCommands: true,
+			PermissionModes: allModes(), PermissionAsksByOwnRules: true, WorkingDirectory: true, Chrome: true, NativeCommands: true, TypedCommands: true,
 			SessionCommands: []string{CommandCompact}, CompactIfListed: true, ModelSwitch: true},
 		Setup:          grokSetup,
 		MinVersion:     "1.0.88",
@@ -331,7 +330,7 @@ var registry = []Runtime{
 		Name:      "Antigravity",
 		Providers: []string{AntigravityProvider},
 		Capabilities: Capabilities{RealHome: true, StopEndsBackgroundTasks: true, PermissionModes: allModes(),
-			PermissionAsksByOwnRules: true, WorkingDirectory: true, NativeCommands: true, TypedCommands: true,
+			PermissionAsksByOwnRules: true, WorkingDirectory: true, Chrome: true, NativeCommands: true, TypedCommands: true,
 			SessionCommands: []string{CommandCompact}, CompactIfListed: true, ModelSwitch: true},
 		Setup:          antigravitySetup,
 		MinVersion:     "1.5.14",

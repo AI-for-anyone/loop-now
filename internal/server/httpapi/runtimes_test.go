@@ -74,11 +74,11 @@ func TestListRuntimeDefinitions(t *testing.T) {
 		caps["workingDirectory"] != true || caps["localConfig"] != true || caps["permissionAsksByOwnRules"] != false || caps["chrome"] != true || len(caps) != 8 {
 		t.Fatalf("claude-code capabilities: %v", caps)
 	}
-	if caps := got.Runtimes[2].Capabilities; caps["chrome"] != true {
-		t.Fatalf("Codex can use Chrome too: %v", caps)
-	}
-	if caps := got.Runtimes[3].Capabilities; caps["chrome"] != false {
-		t.Fatalf("Grok cannot use Chrome yet: %v", caps)
+	// Every runtime can use the person's Chrome through Loop Now's browser tools.
+	for _, rt := range got.Runtimes {
+		if rt.Capabilities["chrome"] != true {
+			t.Fatalf("%s can use Chrome: %v", rt.ID, rt.Capabilities)
+		}
 	}
 	if caps := got.Runtimes[3].Capabilities; caps["stopEndsBackgroundTasks"] != true {
 		t.Fatalf("stopping a Grok reply ends its process and its background tasks: %v", caps)
@@ -95,8 +95,9 @@ func TestListRuntimeDefinitions(t *testing.T) {
 			t.Fatalf("%s: bundled is gone: %v", rt.ID, rt.Capabilities)
 		}
 	}
-	if caps := got.Runtimes[0].Capabilities; caps["workingDirectory"] != true || caps["localConfig"] != true || fmt.Sprint(caps["permissionModes"]) != "[full]" {
-		t.Fatalf("Pi works in a folder the person picks with Full access only, and can load the person's own Pi configuration: %v", caps)
+	if caps := got.Runtimes[0].Capabilities; caps["workingDirectory"] != true || caps["localConfig"] != true ||
+		fmt.Sprint(caps["permissionModes"]) != "[supervised accept_edits auto full]" || caps["permissionAsksByOwnRules"] != false {
+		t.Fatalf("Pi works in a folder the person picks in every permission mode, asking about each action the mode does not allow, and can load the person's own Pi configuration: %v", caps)
 	}
 	if got.Runtimes[0].MinVersion == nil || *got.Runtimes[0].MinVersion != "1.5.1" {
 		t.Fatalf("Pi needs at least 1.5.1: %v", got.Runtimes[0].MinVersion)

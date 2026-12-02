@@ -14,7 +14,7 @@ export function useBrowser() {
   })
 }
 
-// "Stop all": every Agent tab closes and browser actions in progress end.
+// "Stop all": the tabs the Agents opened close, the ones the person handed over go back to them, and browser actions in progress end.
 export function useStopBrowser() {
   const client = useQueryClient()
   return useMutation<Schemas['BrowserState'], ApiError>({
@@ -27,6 +27,15 @@ export function useCloseBrowserTab() {
   const client = useQueryClient()
   return useMutation<unknown, ApiError, number>({
     mutationFn: (tabId) => call(api.DELETE('/browser/tabs/{tabId}', { params: { path: { tabId } } })),
+    onSettled: () => client.invalidateQueries({ queryKey: browserKeys.state }),
+  })
+}
+
+// Takes back a tab the person handed over to an Agent: it leaves the Loop Now group and stays open.
+export function useTakeBackBrowserTab() {
+  const client = useQueryClient()
+  return useMutation<unknown, ApiError, number>({
+    mutationFn: (tabId) => call(api.POST('/browser/tabs/{tabId}/take-back', { params: { path: { tabId } } })),
     onSettled: () => client.invalidateQueries({ queryKey: browserKeys.state }),
   })
 }

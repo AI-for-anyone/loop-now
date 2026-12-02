@@ -277,9 +277,8 @@ function ProjectTreeNode({
 }
 
 // Codex-style unified sidebar:
-// - Top: 48px header bar + inline tree filter / ⌘K trigger.
-// - Middle (scrollable): Overview (all projects), Tasks (all projects), collapsible Projects tree with each project's Agents,
-//   and a separate Platform Agents group.
+// - Top (fixed): 48px header bar, inline tree filter / ⌘K trigger, Overview (all projects) and Tasks (all projects).
+// - Middle (the only part that scrolls): collapsible Projects tree with each project's Agents, and a separate Platform Agents group.
 // - Bottom (fixed dock): degraded/unreachable connection status pill + the desktop app's downloaded-update notice + UserMenu (account,
 //   settings, devices, appearance, platform management).
 export function Sidebar({
@@ -303,6 +302,7 @@ export function Sidebar({
   const [search, setSearch] = useState('')
   const [creatingAgent, setCreatingAgent] = useState<Scope | null>(null)
   const [creatingProject, setCreatingProject] = useState(false)
+  const [treeScrolled, setTreeScrolled] = useState(false)
   const [storedExpanded, setStoredExpanded] = useState<string[] | null>(readExpandedProjects)
   const projectsHeadingId = useId()
   const platformHeadingId = useId()
@@ -540,8 +540,9 @@ export function Sidebar({
         </div>
       </div>
 
-      {/* Scrollable tree: positioned so sr-only descriptions inside badges scroll with the list instead of stretching the page. */}
-      <div className="relative flex min-h-0 flex-1 flex-col gap-0.5 overflow-x-hidden overflow-y-auto px-3 pt-0.5 pb-3 [scrollbar-color:var(--hairline-strong)_transparent] [scrollbar-width:thin]">
+      {/* Fixed Overview and Tasks: the tree scrolls below them; a hairline under them shows only while the tree is scrolled.
+          Positioned so sr-only descriptions inside badges stay inside this block. */}
+      <div data-sidebar-pinned data-scrolled={treeScrolled ? 'true' : undefined} className="relative flex shrink-0 flex-col gap-0.5 px-3 pt-0.5 pb-0.5">
         <NavItem
           to="/"
           icon="overview"
@@ -563,7 +564,21 @@ export function Sidebar({
             </span>
           }
         />
+        <span
+          aria-hidden="true"
+          className={cn(
+            'pointer-events-none absolute inset-x-0 bottom-0 h-px bg-sidebar-border transition-opacity duration-150',
+            treeScrolled ? 'opacity-100' : 'opacity-0',
+          )}
+        />
+      </div>
 
+      {/* Scrollable tree: positioned so sr-only descriptions inside badges scroll with the list instead of stretching the page. */}
+      <div
+        data-sidebar-scroll
+        onScroll={(event) => setTreeScrolled(event.currentTarget.scrollTop > 0)}
+        className="relative flex min-h-0 flex-1 flex-col gap-0.5 overflow-x-hidden overflow-y-auto px-3 pb-3 [scrollbar-color:var(--hairline-strong)_transparent] [scrollbar-width:thin]"
+      >
         {offline ? (
           <div className="mt-2">
             <SidebarSkeleton />

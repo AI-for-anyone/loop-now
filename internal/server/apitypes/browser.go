@@ -43,6 +43,7 @@ type BrowserTab struct {
 	TaskID     *uuid.UUID `json:"taskId"`
 	TaskNumber *int64     `json:"taskNumber"`
 	OpenedAt   time.Time  `json:"openedAt"`
+	HandedOver bool       `json:"handedOver"`
 }
 
 // BrowserSiteGrant mirrors the BrowserSiteGrant schema.

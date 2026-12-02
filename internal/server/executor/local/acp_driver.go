@@ -126,6 +126,8 @@ var grokFlavor = acpFlavor{runtime: agentruntime.Grok, binary: "grok", login: "g
 		var args []string
 		if mode := permissionMode(snap); mode == executor.ModeFull {
 			args = []string{"agent", "--always-approve"}
+		} else if chromeAccess(snap) {
+			args = []string{"--allow", grokBrowserAllow, "--permission-mode", grokModes[mode], "agent"}
 		} else {
 			args = []string{"--permission-mode", grokModes[mode], "agent"}
 		}
@@ -622,6 +624,10 @@ func (ad acpDriver) attach(p *proc) {
 		ap.SetSelfTurns(func(about string) runturn.SelfTurn { return ad.e.selfTurnBegan(p, about) })
 		if p.mode != executor.ModeFull {
 			ap.SetPermissions(func(ctx context.Context, r acp.PermissionRequest) bool {
+				if p.chrome && acpBrowserTool(r) {
+					// The server asks about the browser tools itself; one action never shows two cards.
+					return true
+				}
 				kind, title, detail := acpPermission(r)
 				return ad.e.askPermission(ctx, p, kind, title, detail).Approved
 			})
@@ -843,8 +849,9 @@ func (ad acpDriver) ready(ctx context.Context, p *proc, spec startSpec) error {
 			ap.advertise(commands)
 		}
 	}
-	var mcp []acp.MCPServer // the platform hands the session no MCP servers
-	var modes []string      // the session modes the agent offers
+	// The platform gives the session only the browser tools, to an Agent that may use Chrome.
+	mcp := acpBrowserMCP(e.browserCommand(snap))
+	var modes []string // the session modes the agent offers
 	if spec.sessionFile != "" {
 		lost := !agent.LoadSession
 		if !lost {

@@ -51,7 +51,8 @@ func checkWorkDir(snap agentconfig.Snapshot, d agentDirs) error {
 }
 
 // permissionMode is the permission mode the runtime runs in: the Agent's when the runtime offers it, else supervised
-// when it can ask, else full (Pi). An empty mode (a task snapshot from before modes) is full.
+// when it can ask, else full (a runtime that cannot ask; none today). An empty mode (a task snapshot from before modes)
+// is full.
 func permissionMode(snap agentconfig.Snapshot) string {
 	mode := snap.PermissionMode
 	if mode == "" {

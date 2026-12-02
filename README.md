@@ -13,6 +13,7 @@
 </p>
 
 <p align="center">
+  <a href="https://loop-now.app/">Website</a> ·
   <a href="#quick-start">Install</a> ·
   <a href="#install-with-your-agent">Install with your agent</a> ·
   <a href="#use-cases">Use cases</a> ·
@@ -190,17 +191,17 @@ extends the platform itself:
 
 Install once, then enable per project. Official plugins include a webhook that POSTs Inbox events to your URL. Tools for
 Agents come from the Skills library and from each CLI's own configuration, not from plugins.
-Read the [plugin guide](https://ai-for-anyone.github.io/loop-now/plugins/) and the [specification](plugins/SPEC.md).
+Read the [plugin guide](https://loop-now.app/plugins/) and the [specification](plugins/SPEC.md).
 
 <a id="docs"></a>
 
 ## 🛠 Setup and technical documentation
 
-Full guides: **[ai-for-anyone.github.io/loop-now](https://ai-for-anyone.github.io/loop-now/)** —
-[getting started](https://ai-for-anyone.github.io/loop-now/guide/getting-started),
-[concepts](https://ai-for-anyone.github.io/loop-now/guide/concepts),
-[architecture](https://ai-for-anyone.github.io/loop-now/guide/architecture),
-[configuration](https://ai-for-anyone.github.io/loop-now/reference/configuration).
+Full guides: **[loop-now.app](https://loop-now.app/)** —
+[getting started](https://loop-now.app/guide/getting-started),
+[concepts](https://loop-now.app/guide/concepts),
+[architecture](https://loop-now.app/guide/architecture),
+[configuration](https://loop-now.app/reference/configuration).
 
 ### Desktop app
 
@@ -263,7 +264,7 @@ LOOP_NOW_LOOPCTL_DIST_DIR="$PWD/.local-build/loopctl-dist" bin/loop-server
 cd web && ./bin/npm24 ci && ./bin/npm24 run dev
 ```
 
-The [getting started guide](https://ai-for-anyone.github.io/loop-now/guide/getting-started) covers the work root, the agent
+The [getting started guide](https://loop-now.app/guide/getting-started) covers the work root, the agent
 CLIs and every variable.
 
 ### How it fits together
@@ -302,7 +303,7 @@ Loop Now is an early-stage personal edition: one person, one computer.
 
 Issues and pull requests are welcome. Read [AGENTS.md](AGENTS.md) for the working rules (English first, the API is defined in
 `api/*.yaml`, a change's notes go in its pull request description) and the
-[contributing guide](https://ai-for-anyone.github.io/loop-now/reference/contributing).
+[contributing guide](https://loop-now.app/reference/contributing).
 Loop Now is built with Loop Now: its own Agents plan, build, verify and merge most changes.
 
 ### License

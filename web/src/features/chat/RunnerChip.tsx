@@ -11,10 +11,11 @@ import { RunnerSetup } from '@/components/runner-picker/RunnerSetup'
 import { runnerHold } from '@/components/runner-picker/run-hold'
 import { RuntimeMark } from '@/components/runner-picker/RuntimeMark'
 import { buildRows, modelKey, orderProviders } from '@/components/runner-picker/runner-rows'
+import { modeHint, modeNotes } from '@/features/permissions/notes'
 import { PermissionModeIcon } from '@/features/permissions/PermissionModePicker'
 import { t } from '@/i18n'
 import { shortModelName } from '@/lib/model-name'
-import { asksByOwnRules, effectiveMode, PERMISSION_MODES, runBlock } from '@/lib/permissions'
+import { PERMISSION_MODES, runBlock } from '@/lib/permissions'
 import { canRun, railOrder, runtimeReadiness, statusOf, useRuntimeLookup, type AgentRuntime, type RuntimeDefinition } from '@/lib/runtime'
 import { choosableLevels } from '@/lib/thinking'
 import { cn } from '@/lib/utils'
@@ -293,16 +294,7 @@ export const RunnerChip = memo(function RunnerChip({ agent }: { agent: Schemas['
     ...thinkingScale.map((lv) => ({ value: lv, level: lv, text: t.config.basic.thinking.levels[lv] ?? lv })),
   ]
 
-  const permNotes = runtime
-    ? [
-        !runtime.capabilities.permissionModes.includes('supervised')
-          ? t.permissions.onlyFull(runtime.name)
-          : effectiveMode(mode, runtime) !== mode
-            ? t.permissions.fallback(runtime.name, t.permissions.modes[mode].name)
-            : null,
-        asksByOwnRules(mode, runtime) ? t.permissions.ownRules(runtime.name) : null,
-      ].filter((line): line is string => line !== null)
-    : []
+  const permNotes = modeNotes(mode, runtime, agent.useLocalConfig)
 
   return (
     <span className="inline-flex max-w-full min-w-0 flex-wrap items-center gap-0.5">
@@ -580,7 +572,7 @@ export const RunnerChip = memo(function RunnerChip({ agent }: { agent: Schemas['
                     />
                     <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                       <span className="text-[12.5px] leading-tight font-medium">{t.permissions.modes[candidate].name}</span>
-                      <span className="text-[11px] leading-snug text-ink-500">{t.permissions.modes[candidate].hint}</span>
+                      <span className="text-[11px] leading-snug text-ink-500">{modeHint(candidate, runtime)}</span>
                     </span>
                     {selected && <CheckIcon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-riso-blue" strokeWidth={2.5} />}
                   </button>

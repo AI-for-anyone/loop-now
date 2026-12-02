@@ -1,8 +1,9 @@
 // The extension's service worker: it connects to the Loop Now server on this computer (the address and key are in
 // loop-now.json, which Loop Now writes into the folder it gives the person), keeps the Agent tabs in the shared
-// "Loop Now" tab group, and does the browser tools' work in them. Reading uses chrome.scripting and
-// chrome.tabs.captureVisibleTab; only clicking, typing and pressing keys attach the debugger (Chrome shows its
-// "started debugging" bar then), which lets go after IDLE_DETACH_MS without input.
+// "Loop Now" tab group (with the tabs the person hands over to an Agent from the popup), and does the browser tools'
+// work in them. Reading uses chrome.scripting and chrome.tabs.captureVisibleTab; only clicking, typing and pressing
+// keys attach the debugger (Chrome shows its "started debugging" bar then), which lets go after IDLE_DETACH_MS without
+// input.
 import { captureIfFront } from './capture.ts'
 import { keyEvents, parseKey } from './keys.ts'
 import { Owned, type OwnedTab, type OwnerLabel } from './owned.ts'
@@ -12,10 +13,13 @@ import { Owned, type OwnedTab, type OwnerLabel } from './owned.ts'
 const BUILD_ID = '__BUILD_ID__'
 const CONNECT_PATH = '/browser-extension/v1/connect'
 const PING_MS = 20_000
-const IDLE_DETACH_MS = 15_000
+// Chrome keeps its "started debugging" bar about 5 s after the debugger lets go, so the bar goes about 15 s after the
+// last input (measured on Chrome 158 by TestRealChromeDebuggerBar).
+const IDLE_DETACH_MS = 10_000
 const LOAD_WAIT_MS = 20_000
 const GROUP_TITLE = 'Loop Now'
 const MAX_SCREENSHOT_WIDTH = 1600
+const REQUEST_TIMEOUT_MS = 15_000
 
 type State = 'connecting' | 'connected' | 'offline' | 'refused' | 'no-config'
 
@@ -100,7 +104,18 @@ async function reloadIfReplaced(): Promise<boolean> {
   return true
 }
 
-async function connect(): Promise<void> {
+// connecting is the connect() in progress: the worker's start, install and alarm can all call it at once, and a second
+// socket would replace the first at the server while a call may be on its way through it.
+let connecting: Promise<void> | null = null
+
+function connect(): Promise<void> {
+  connecting ??= openSocket().finally(() => {
+    connecting = null
+  })
+  return connecting
+}
+
+async function openSocket(): Promise<void> {
   await loaded
   if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return
   if (await reloadIfReplaced()) return
@@ -114,11 +129,12 @@ async function connect(): Promise<void> {
     return
   }
   server = cfg.server
+  const version = await chromeVersion()
+  // The handlers go on before anything else is awaited: a socket to this computer can open at once, and an open event
+  // without its handler would leave the hello unsaid.
   const sock = new WebSocket(cfg.server.replace(/^http/, 'ws') + CONNECT_PATH)
   ws = sock
   state = 'connecting'
-  await badge()
-  const version = await chromeVersion()
   sock.onopen = () => {
     send(sock, { type: 'hello', key: cfg.key, version: chrome.runtime.getManifest().version, chrome: version, tabs: owned.forServer() })
     clearInterval(pingTimer)
@@ -138,9 +154,12 @@ async function connect(): Promise<void> {
     if (ws !== sock) return
     ws = null
     clearInterval(pingTimer)
+    for (const p of requests.values()) p.reject(new Error(chrome.i18n.getMessage('statusOffline')))
+    requests.clear()
     if (state !== 'refused') state = 'offline'
     void badge()
   }
+  await badge()
 }
 
 // chromeVersion is Chrome's full version (the user agent string only says 158.0.0.0).
@@ -165,8 +184,37 @@ interface Message {
   id?: number
   method?: string
   params?: Record<string, unknown>
+  result?: unknown
   error?: string
   close?: number[]
+  release?: number[]
+}
+
+// Requests to the server for the popup (agents, hand_over), answered by response messages.
+const requests = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>()
+let nextRequest = 0
+
+function request(method: string, params: Record<string, unknown>): Promise<unknown> {
+  const sock = ws
+  if (!sock || sock.readyState !== WebSocket.OPEN || state !== 'connected') return Promise.reject(new Error(statusText()))
+  const id = ++nextRequest
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      requests.delete(id)
+      reject(new Error(chrome.i18n.getMessage('statusOffline')))
+    }, REQUEST_TIMEOUT_MS)
+    requests.set(id, {
+      resolve: (v) => {
+        clearTimeout(timer)
+        resolve(v)
+      },
+      reject: (e) => {
+        clearTimeout(timer)
+        reject(e)
+      },
+    })
+    send(sock, { type: 'request', id, method, params })
+  })
 }
 
 async function onMessage(sock: WebSocket, m: Message): Promise<void> {
@@ -178,7 +226,16 @@ async function onMessage(sock: WebSocket, m: Message): Promise<void> {
         owned.remove(id)
         await chrome.tabs.remove(id).catch(() => undefined)
       }
+      await releaseTabs(m.release ?? [])
       await save()
+      return
+    }
+    case 'response': {
+      const p = requests.get(m.id ?? -1)
+      if (!p) return
+      requests.delete(m.id!)
+      if (m.error) p.reject(new Error(m.error))
+      else p.resolve(m.result)
       return
     }
     case 'refused':
@@ -230,7 +287,7 @@ async function call(method: string, p: Record<string, unknown>): Promise<unknown
   await loaded
   const owner = typeof p.owner === 'string' ? p.owner : undefined
   const tabId = num(p.tabId)
-  const tab = tabId !== null && method !== 'close_tabs' ? owned.check(tabId, owner) : undefined
+  const tab = tabId !== null && method !== 'close_tabs' && method !== 'release_tabs' ? owned.check(tabId, owner) : undefined
   switch (method) {
     case 'tabs_create':
       return await openTab(str(p.url), owner ?? '', (p.label as OwnerLabel | undefined) ?? { agent: '' })
@@ -262,8 +319,11 @@ async function call(method: string, p: Record<string, unknown>): Promise<unknown
     case 'close_tabs':
       await closeTabs(Array.isArray(p.tabIds) ? (p.tabIds as number[]) : [])
       return {}
+    case 'release_tabs':
+      await releaseTabs(Array.isArray(p.tabIds) ? (p.tabIds as number[]) : [])
+      return {}
     case 'close_all':
-      await closeTabs(owned.list().map((t) => t.tabId))
+      await closeAll()
       return {}
   }
   throw new Error(`The extension does not know ${method}; Loop Now and its extension may be different versions.`)
@@ -523,6 +583,38 @@ async function closeTabs(ids: number[]): Promise<void> {
   tabsChanged()
 }
 
+// releaseTabs gives tabs the person handed over back to them: no Agent's any more, out of the group, still open.
+async function releaseTabs(ids: number[]): Promise<void> {
+  const mine = ids.filter((id) => owned.has(id))
+  for (const id of mine) {
+    await detach(id)
+    owned.remove(id)
+  }
+  if (mine.length > 0) await chrome.tabs.ungroup(mine as [number, ...number[]]).catch(() => undefined)
+  tabsChanged()
+}
+
+// closeAll closes every tab an Agent opened and gives back every tab the person handed over ("Stop all").
+async function closeAll(): Promise<void> {
+  const { close, release } = owned.split(owned.list().map((t) => t.tabId))
+  await releaseTabs(release)
+  await closeTabs(close)
+}
+
+// handOver hands one of the person's tabs (a web page that is no Agent's yet) to an Agent: the server makes it the
+// Agent chat's, and it joins the Loop Now group.
+async function handOver(tabId: number, agentId: string): Promise<void> {
+  if (owned.has(tabId)) throw new Error(chrome.i18n.getMessage('handOverAlready'))
+  const tab = await chrome.tabs.get(tabId)
+  const url = tab.url ?? ''
+  if (!/^https?:\/\//.test(url)) throw new Error(chrome.i18n.getMessage('handOverNotPage'))
+  const r = (await request('hand_over', { tabId, agentId, url, title: tab.title ?? '' })) as { owner: string; label: OwnerLabel }
+  owned.add({ tabId, owner: r.owner, label: r.label, openedAt: Date.now(), url, title: tab.title ?? '', handed: true })
+  await addToGroup(tabId)
+  await save()
+  tabsChanged()
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms))
 }
@@ -566,27 +658,52 @@ interface PopupState {
   state: State
   refusal: string
   server: string
-  tabs: { tabId: number; title: string; url: string; label: OwnerLabel }[]
+  tabs: { tabId: number; title: string; url: string; label: OwnerLabel; handed: boolean }[]
+  // agents: the Agents a tab can be handed to (for 'agents'); error: why the popup's request did not work.
+  agents?: unknown[]
+  error?: string
 }
 
-chrome.runtime.onMessage.addListener((msg: { type: string; tabId?: number }, _sender, reply) => {
+chrome.runtime.onMessage.addListener((msg: { type: string; tabId?: number; agentId?: string }, _sender, reply) => {
   void (async () => {
     await loaded
-    switch (msg.type) {
-      case 'popup-state':
-        break
-      case 'close-tab':
-        if (msg.tabId !== undefined) await closeTabs([msg.tabId])
-        break
-      case 'stop-all':
-        await closeTabs(owned.list().map((t) => t.tabId))
-        send(ws, { type: 'stop' })
-        break
-      case 'connect':
-        await connect()
-        break
+    let agents: unknown[] | undefined
+    let error: string | undefined
+    try {
+      switch (msg.type) {
+        case 'popup-state':
+          break
+        case 'close-tab':
+          if (msg.tabId !== undefined) await closeTabs([msg.tabId])
+          break
+        case 'take-back':
+          if (msg.tabId !== undefined) await releaseTabs([msg.tabId])
+          break
+        case 'agents':
+          agents = ((await request('agents', {})) as { agents: unknown[] }).agents
+          break
+        case 'hand-over':
+          if (msg.tabId !== undefined && msg.agentId) await handOver(msg.tabId, msg.agentId)
+          break
+        case 'stop-all':
+          await closeAll()
+          send(ws, { type: 'stop' })
+          break
+        case 'connect':
+          await connect()
+          break
+      }
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e)
     }
-    const out: PopupState = { state, refusal, server, tabs: owned.list().map((t) => ({ tabId: t.tabId, title: t.title, url: t.url, label: t.label })) }
+    const out: PopupState = {
+      state,
+      refusal,
+      server,
+      tabs: owned.list().map((t) => ({ tabId: t.tabId, title: t.title, url: t.url, label: t.label, handed: t.handed === true })),
+      agents,
+      error,
+    }
     reply(out)
   })()
   return true

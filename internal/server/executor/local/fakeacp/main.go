@@ -14,8 +14,9 @@
 // The first "fake:" word of a prompt decides the reply:
 //
 //	fake:history      reply history=<earlier prompts in this session>
-//	fake:config       reply with the session's settings (JSON: cwd, MCP server names, model, effort, start arguments,
-//	                  mode set with session/set_mode); a new agy session offers the modes default, accept-edits, auto
+//	fake:config       reply with the session's settings (JSON: cwd, MCP server names, the MCP servers as given (name,
+//	                  command, args, the names of their env variables), model, effort, start arguments, mode set with
+//	                  session/set_mode); a new agy session offers the modes default, accept-edits, auto
 //	                  and plan, a Grok one none. Grok's model and effort are the ones it started with (--model,
 //	                  --reasoning-effort) until session/set_config_option changes them; agy's model is the one
 //	                  session/set_model chose.
@@ -46,6 +47,10 @@
 //	                  does.
 //	fake:texttool     reply some text, run one execute tool call, then reply ran (text on both sides of a tool call)
 //	fake:permission   ask for permission, then reply permission=<chosen option>
+//	fake:askbrowser <tool>
+//	                  ask for permission to use Loop Now's browser tool <tool> as the CLI asks about an MCP tool (agy:
+//	                  name mcp_loop-now-browser_<tool>, title "Run mcp_loop-now-browser_<tool>"; Grok: title
+//	                  loop-now-browser__<tool>; kind other), then reply permission=<chosen option>
 //	fake:sleep <dur>  wait for the duration (the word after it), or until cancelled, then reply slept
 //	fake:slow         stream a dot every 50ms until cancelled
 //	fake:noack        the same, but ignore session/cancel
@@ -173,14 +178,23 @@ func newID() string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
 }
 
+// mcpServer is an MCP server a session was given.
+type mcpServer struct {
+	Name    string   `json:"name"`
+	Command string   `json:"command"`
+	Args    []string `json:"args"`
+	Env     []string `json:"env"` // the names of its variables
+}
+
 type session struct {
-	ID      string   `json:"id"`
-	Cwd     string   `json:"cwd"`
-	Prompts []string `json:"prompts"`
-	MCP     []string `json:"-"`
-	Model   string   `json:"-"`
-	Effort  string   `json:"-"`
-	Mode    string   `json:"-"`
+	ID      string      `json:"id"`
+	Cwd     string      `json:"cwd"`
+	Prompts []string    `json:"prompts"`
+	MCP     []string    `json:"-"`
+	Servers []mcpServer `json:"-"`
+	Model   string      `json:"-"`
+	Effort  string      `json:"-"`
+	Mode    string      `json:"-"`
 }
 
 // startArg is the value of a start argument (as --model M); empty when it was not given.
@@ -537,6 +551,28 @@ func (s *server) request(id json.RawMessage, method string, p map[string]any) {
 		}
 		return out
 	}
+	mcpServers := func() []mcpServer {
+		out := []mcpServer{}
+		list, _ := p["mcpServers"].([]any)
+		for _, e := range list {
+			b, _ := json.Marshal(e)
+			var in struct {
+				Name    string   `json:"name"`
+				Command string   `json:"command"`
+				Args    []string `json:"args"`
+				Env     []struct {
+					Name string `json:"name"`
+				} `json:"env"`
+			}
+			json.Unmarshal(b, &in)
+			srv := mcpServer{Name: in.Name, Command: in.Command, Args: in.Args, Env: []string{}}
+			for _, v := range in.Env {
+				srv.Env = append(srv.Env, v.Name)
+			}
+			out = append(out, srv)
+		}
+		return out
+	}
 	switch method {
 	case "initialize":
 		res := map[string]any{"protocolVersion": 1, "agentCapabilities": map[string]any{"loadSession": true, "promptCapabilities": map[string]any{"image": true}}}
@@ -545,7 +581,7 @@ func (s *server) request(id json.RawMessage, method string, p map[string]any) {
 		}
 		s.result(id, res)
 	case "session/new":
-		ss := &session{ID: newID(), Cwd: str("cwd"), MCP: mcpNames()}
+		ss := &session{ID: newID(), Cwd: str("cwd"), MCP: mcpNames(), Servers: mcpServers()}
 		s.started(ss)
 		s.mu.Lock()
 		s.sessions[ss.ID] = ss
@@ -556,7 +592,7 @@ func (s *server) request(id json.RawMessage, method string, p map[string]any) {
 	case "session/load":
 		sid := str("sessionId")
 		b, err := os.ReadFile(sessionPath(sid))
-		ss := &session{ID: sid, Cwd: str("cwd"), MCP: mcpNames()}
+		ss := &session{ID: sid, Cwd: str("cwd"), MCP: mcpNames(), Servers: mcpServers()}
 		if err != nil && flavor() != "agy" {
 			s.fail(id, -32603, "Path not found.", map[string]any{"code": "FS_NOT_FOUND"})
 			return
@@ -718,7 +754,7 @@ func (s *server) prompt(id json.RawMessage, ss *session, p map[string]any, cance
 		reply(fmt.Sprintf("history=%d", prior))
 	case "fake:config":
 		s.mu.Lock()
-		b, _ := json.Marshal(map[string]any{"cwd": ss.Cwd, "mcp": ss.MCP, "model": ss.Model, "effort": ss.Effort, "args": s.args, "mode": ss.Mode})
+		b, _ := json.Marshal(map[string]any{"cwd": ss.Cwd, "mcp": ss.MCP, "mcpServers": ss.Servers, "model": ss.Model, "effort": ss.Effort, "args": s.args, "mode": ss.Mode})
 		s.mu.Unlock()
 		reply(string(b))
 	case "fake:env":
@@ -776,6 +812,21 @@ func (s *server) prompt(id json.RawMessage, ss *session, p map[string]any, cance
 	case "fake:permission":
 		r := s.ask("session/request_permission", map[string]any{"sessionId": ss.ID, "toolCall": map[string]any{"toolCallId": newID(),
 			"title": "Run make deploy", "kind": "execute", "rawInput": map[string]any{"command": "make deploy"}},
+			"options": []any{map[string]any{"optionId": "no", "name": "Reject", "kind": "reject_once"}, map[string]any{"optionId": "yes", "name": "Allow", "kind": "allow_once"}}})
+		var out struct {
+			Outcome struct {
+				OptionID string `json:"optionId"`
+			} `json:"outcome"`
+		}
+		json.Unmarshal(r, &out)
+		reply("permission=" + out.Outcome.OptionID)
+	case "fake:askbrowser":
+		tool := strings.TrimSpace(arg)
+		call := map[string]any{"toolCallId": newID(), "title": "loop-now-browser__" + tool, "kind": "other", "rawInput": map[string]any{"url": "https://example.com/"}}
+		if flavor() == "agy" {
+			call["name"], call["title"] = "mcp_loop-now-browser_"+tool, "Run mcp_loop-now-browser_"+tool
+		}
+		r := s.ask("session/request_permission", map[string]any{"sessionId": ss.ID, "toolCall": call,
 			"options": []any{map[string]any{"optionId": "no", "name": "Reject", "kind": "reject_once"}, map[string]any{"optionId": "yes", "name": "Allow", "kind": "allow_once"}}})
 		var out struct {
 			Outcome struct {

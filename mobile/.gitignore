@@ -9,6 +9,8 @@ coverage/
 /android/
 /ios/
 modules/*/android/build/
+# Local release builds (archives, IPAs, logs) from scripts/build-ios-testflight.sh.
+/build/
 
 # Local environment files with real values; keep .env.example committed.
 .env

@@ -7,6 +7,14 @@ export const permissions = {
     auto: { name: 'Auto', hint: "The CLI's own review approves routine actions and asks about the rest" },
     full: { name: 'Full access', hint: 'Runs commands and changes files without asking (as before)' },
   },
+  // Auto on a runtime that has no review of its own, keyed by runtime id: Pi runs by Loop Now's rules and a short check by its own model.
+  autoByRuntime: {
+    pi: "Loop Now's rules let reading and edits in the working folder through and always ask about risky actions; anything else is first checked by the Agent's own model, one small extra model call",
+  } as Record<string, string>,
+  // With the person's own configuration on, keyed by runtime id: what the approvals do not cover.
+  ownConfigByRuntime: {
+    pi: 'Your own Pi configuration is on: the Pi extensions you installed also run, and these approvals do not bind them',
+  } as Record<string, string>,
   current: (mode: string) => `Permissions: ${mode}`,
   fallback: (runtime: string, mode: string) => `${runtime} has no “${mode}”; it runs as Supervised`,
   onlyFull: (runtime: string) => `${runtime} never asks for approval; it runs with full access only`,
@@ -29,7 +37,7 @@ export const permissions = {
     reasonLabel: 'Reason to reject',
     // Only runtimes that pass the reason on to the Agent say it is told (the server stores it either way).
     reasonPlaceholder: 'A typed reason rejects the request',
-    reasonTold: { 'claude-code': 'A reason rejects the request and tells the Agent why' } as Record<string, string>,
+    reasonTold: { 'claude-code': 'A reason rejects the request and tells the Agent why', pi: 'A reason rejects the request and tells the Agent why' } as Record<string, string>,
     reasonNotTold: (runtime: string) => `${runtime} isn't told the reason; it is kept with the request here`,
     rejectWithReason: 'Reject with reason',
     waiting: (count: number) => `${count} ${count === 1 ? 'request is' : 'requests are'} waiting for your approval; the reply waits here`,

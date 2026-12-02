@@ -1,25 +1,203 @@
-import { defineConfig } from 'vitepress'
+import { execFileSync } from 'node:child_process'
+import { copyFileSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { dirname, join, relative, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { defineConfig, type HeadConfig, type Plugin } from 'vitepress'
+import { MermaidMarkdown } from 'vitepress-plugin-mermaid'
+import { writeHeadersFile } from '../../site/scripts/headers'
+import { siteFor, siteTarget } from './site'
 
-const github = 'https://github.com/AI-for-anyone/loop-now'
-const market = 'https://github.com/AI-for-anyone/loop-now-market'
+// Which site this build is for (site.ts): the Cloudflare website by default, the GitHub Pages preview with
+// LOOP_NOW_SITE=github-pages.
+const site = siteFor(siteTarget(process.env.LOOP_NOW_SITE))
+const { base, links } = site
+const siteUrl = site.url
+const github = links.repo
+const market = links.market
+const here = dirname(fileURLToPath(import.meta.url))
+const docsRoot = resolve(here, '..')
+const repoRoot = resolve(docsRoot, '..')
+
+// The newest release tag (vX.Y.Z, no pre-releases) for the home page's version line, read when the site is built so it
+// is never typed by hand. The Pages workflow checks out with full history, so the tags are there. A clone without tags
+// (Cloudflare's build clones shallow) asks the public repository for their names; a build that cannot get them shows
+// "Latest release" instead.
+function newestRelease(names: string[]): string | null {
+  const releases = names
+    .map((name) => name.trim())
+    .filter((name) => /^v\d+\.\d+\.\d+$/.test(name))
+    .map((name) => ({ name, parts: name.slice(1).split('.').map(Number) as [number, number, number] }))
+  releases.sort((a, b) => b.parts[0] - a.parts[0] || b.parts[1] - a.parts[1] || b.parts[2] - a.parts[2])
+  return releases[0]?.name ?? null
+}
+function latestRelease(): string | null {
+  const git = (args: string[]) => {
+    try {
+      return execFileSync('git', args, { cwd: repoRoot, encoding: 'utf8', timeout: 20_000, stdio: ['ignore', 'pipe', 'ignore'] })
+    } catch {
+      return ''
+    }
+  }
+  const local = newestRelease(git(['tag', '--list', 'v*']).split('\n'))
+  if (local) return local
+  const remote = git(['ls-remote', '--tags', '--refs', `${links.repo}.git`, 'refs/tags/v*'])
+  return newestRelease(remote.split('\n').map((line) => line.split('refs/tags/')[1] ?? ''))
+}
+const release = latestRelease()
+if (!release) console.warn('docs: no vX.Y.Z tag found; the home page shows "Latest release" without a version')
+
+// The home page's @font-face rules, taken from the console's font list (web/src/styles/fonts.css, the same self-hosted
+// files): the slices that hold a character of the home page's own files, except Noto Sans SC's Chinese slices. Chinese
+// body text uses the system's Chinese face (PingFang, Noto Sans CJK, YaHei; see home.css), which saves a phone about a
+// megabyte of fonts; the Chinese display face stays a web font, mostly from its own small cut (below). Imported as
+// 'virtual:home-fonts.css'.
+function homeFonts(): Plugin {
+  const homeDir = join(here, 'theme/home')
+  const fontsCss = join(repoRoot, 'web/src/styles/fonts.css')
+  // A path beside the home files, so the font URLs below resolve relative to it; the file itself never exists.
+  const id = join(homeDir, 'fonts.virtual.css')
+  const inRange = (range: string, code: number) =>
+    range.split(',').some((part) => {
+      const [lo, hi = lo] = part.trim().replace(/^U\+/i, '').split('-')
+      const low = parseInt(lo.replace(/\?/g, '0'), 16)
+      const high = parseInt((hi === lo ? lo.replace(/\?/g, 'F') : hi), 16)
+      return code >= low && code <= high
+    })
+  return {
+    name: 'loop-now-home-fonts',
+    enforce: 'pre',
+    resolveId: (source) => (source === 'virtual:home-fonts.css' ? id : undefined),
+    load(path) {
+      if (path !== id) return
+      const used = new Set<number>()
+      for (const file of readdirSync(homeDir)) {
+        const path = join(homeDir, file)
+        if (!statSync(path).isFile()) continue
+        this.addWatchFile(path)
+        for (const ch of readFileSync(path, 'utf8')) used.add(ch.codePointAt(0)!)
+      }
+      this.addWatchFile(fontsCss)
+      const fontsDir = relative(homeDir, join(repoRoot, 'web/src/assets/fonts'))
+      const faces = readFileSync(fontsCss, 'utf8').match(/@font-face\s*{[^}]*}/g) ?? []
+      const kept = faces.filter((face) => {
+        if (face.includes("'Noto Sans SC'") && !face.includes('noto-sans-sc-latin')) return false
+        const range = /unicode-range:\s*([^;]+);/.exec(face)?.[1]
+        return !range || [...used].some((code) => inRange(range, code))
+      })
+      // Last, so it wins for its characters: the Chinese headings' own cut of the display face (docs/scripts/
+      // home-display-font.mjs). Characters it lacks still come from the slices above.
+      const subsetInfo = join(homeDir, 'fonts/zcool-home.json')
+      this.addWatchFile(subsetInfo)
+      const subset = JSON.parse(readFileSync(subsetInfo, 'utf8')) as { unicodeRange: string }
+      const headings = `@font-face {
+  font-family: 'ZCOOL QingKe HuangYou';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('./fonts/zcool-home.woff') format('woff');
+  unicode-range: ${subset.unicodeRange};
+}`
+      return [...kept.map((face) => face.replace(/url\('\.\.\/assets\/fonts\//g, `url('${fontsDir}/`)), headings].join('\n')
+    }
+  }
+}
+
+// The site description per language, also the sharing description of pages without their own.
+const descriptions = {
+  en: 'A local multi-agent workspace, built to extend with plugins.',
+  zh: '让多个 AI Agent 在本地协作，用插件扩展它们的能力。'
+}
+
+// The two home pages, with their sharing image (1200×630, docs/public/home) and their language for Open Graph.
+const homes: Record<string, { path: string; image: string; alt: string; locale: string }> = {
+  'index.md': {
+    path: '',
+    image: 'home/og-en.png',
+    alt: 'Loop Now — your coding agents, one workspace',
+    locale: 'en_US'
+  },
+  'zh/index.md': {
+    path: 'zh/',
+    image: 'home/og-zh.png',
+    alt: 'Loop Now — 你的编程 Agent，组队干活',
+    locale: 'zh_CN'
+  }
+}
 
 export default defineConfig({
-  base: '/loop-now/',
+  base,
   cleanUrls: true,
   lastUpdated: true,
   ignoreDeadLinks: [/^http:\/\/localhost/],
   sitemap: {
-    hostname: 'https://ai-for-anyone.github.io/loop-now'
+    // With a trailing slash, so the sitemap's relative page paths resolve under the base.
+    hostname: siteUrl
   },
-  // base is pinned to '/loop-now/' above, so the favicon href is absolute against it.
   head: [
-    ['link', { rel: 'icon', type: 'image/svg+xml', href: '/loop-now/favicon.svg' }],
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: `${base}favicon.svg` }],
     ['meta', { name: 'theme-color', content: '#2443B5' }],
     ['meta', { property: 'og:type', content: 'website' }],
     ['meta', { property: 'og:site_name', content: 'Loop Now' }],
-    ['meta', { property: 'og:image', content: 'https://ai-for-anyone.github.io/loop-now/og-console.png' }],
     ['meta', { name: 'twitter:card', content: 'summary_large_image' }]
   ],
+  // ```mermaid blocks become <Mermaid graph="…"> (theme/Mermaid.vue draws them). Only the plugin's markdown step: its
+  // Vite step (withMermaid) would put Mermaid into every page's scripts.
+  markdown: {
+    config: (md) => {
+      md.use(MermaidMarkdown)
+    }
+  },
+  vite: {
+    plugins: [homeFonts()],
+    define: {
+      __LOOP_NOW_RELEASE__: JSON.stringify(release),
+      __LOOP_NOW_SITE__: JSON.stringify(site.target)
+    },
+    // The home page uses the console's self-hosted fonts from web/src/assets/fonts.
+    server: { fs: { allow: [repoRoot] } }
+  },
+  // Sharing tags per page, kept in the page's own head data so the client swaps them on every in-site navigation (a
+  // transformHead tag would stay from the first page loaded): the page's title and description; the home pages also
+  // get their own card image, canonical address and language alternates.
+  transformPageData(pageData) {
+    const home = homes[pageData.relativePath]
+    const zh = pageData.relativePath.startsWith('zh/')
+    const title = pageData.frontmatter.titleTemplate === false ? pageData.title : `${pageData.title} | Loop Now`
+    const description = pageData.description || (zh ? descriptions.zh : descriptions.en)
+    const head: HeadConfig[] = [
+      ['meta', { property: 'og:title', content: title }],
+      ['meta', { property: 'og:description', content: description }],
+      ['meta', { property: 'og:image', content: `${siteUrl}${home ? home.image : 'og-console.png'}` }]
+    ]
+    if (home) {
+      const url = `${siteUrl}${home.path}`
+      head.push(
+        ['meta', { property: 'og:image:width', content: '1200' }],
+        ['meta', { property: 'og:image:height', content: '630' }],
+        ['meta', { property: 'og:image:alt', content: home.alt }],
+        ['meta', { property: 'og:url', content: url }],
+        ['meta', { property: 'og:locale', content: home.locale }],
+        ['link', { rel: 'canonical', href: url }],
+        ['link', { rel: 'alternate', hreflang: 'en', href: siteUrl }],
+        ['link', { rel: 'alternate', hreflang: 'zh-CN', href: `${siteUrl}zh/` }],
+        ['link', { rel: 'alternate', hreflang: 'x-default', href: siteUrl }]
+      )
+    }
+    pageData.frontmatter.head = [...(pageData.frontmatter.head ?? []), ...head]
+  },
+  // The home pages use no Inter, so they skip the default theme's preload of it.
+  transformHtml(code, _id, { pageData }) {
+    if (!homes[pageData.relativePath]) return
+    return code.replace(/<link rel="preload" href="[^"]*inter-roman-latin[^"]*"[^>]*>/, '')
+  },
+  // Also publish the agent install guide as plain text at /install.md (the home page's prompt points at it), a
+  // robots.txt that names the sitemap, and for Cloudflare the static assets' _headers (security headers, with the
+  // hashes of the pages' inline scripts; site/scripts/headers.ts).
+  buildEnd({ outDir }) {
+    copyFileSync(join(docsRoot, 'install.md'), join(outDir, 'install.md'))
+    writeFileSync(join(outDir, 'robots.txt'), `User-agent: *\nAllow: /\n\nSitemap: ${siteUrl}sitemap.xml\n`)
+    if (site.target === 'cloudflare') writeHeadersFile(outDir)
+  },
   themeConfig: {
     logo: '/favicon.svg',
     search: { provider: 'local' },
@@ -30,11 +208,7 @@ export default defineConfig({
       label: 'English',
       lang: 'en',
       title: 'Loop Now',
-      description: 'A local multi-agent workspace, built to extend with plugins.',
-      head: [
-        ['meta', { property: 'og:title', content: 'Loop Now — a local multi-agent workspace' }],
-        ['meta', { property: 'og:description', content: 'Connect CLI and MCP tools, subscribe to events, and shape how your agents work — with plugins as the extension point.' }]
-      ],
+      description: descriptions.en,
       themeConfig: {
         nav: [
           {
@@ -99,11 +273,7 @@ export default defineConfig({
       lang: 'zh-CN',
       link: '/zh/',
       title: 'Loop Now',
-      description: '让多个 AI Agent 在本地协作，用插件扩展它们的能力。',
-      head: [
-        ['meta', { property: 'og:title', content: 'Loop Now — 本地多 Agent 协作工作台' }],
-        ['meta', { property: 'og:description', content: '接入 CLI 与 MCP，订阅事件、编写 Hook，用插件扩展团队的能力。' }]
-      ],
+      description: descriptions.zh,
       themeConfig: {
         nav: [
           {

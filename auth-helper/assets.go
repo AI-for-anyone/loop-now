@@ -40,7 +40,7 @@ var Digest = sync.OnceValue(func() string {
 })
 
 // Install materializes the binary's fixed helper assets (the Codex service tier
-// Pi extension, the CLI verification guard and the Google helpers) in
+// and browser tools Pi extensions, the CLI verification guard and the Google helpers) in
 // <parent>/<Digest()> and returns that directory. parent must be an absolute canonical path inside the
 // caller-owned work root. Existing ancestors are never chmod'd; the parent, its
 // own parent and the digest directory must be private (0700). Symlinks anywhere

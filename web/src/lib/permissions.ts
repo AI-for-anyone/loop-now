@@ -19,8 +19,8 @@ export function asksByOwnRules(mode: Mode, runtime: Definition | undefined): boo
 }
 
 // Why a runtime can't run an Agent as it is set up, or null when it can: it can't work in the folder the Agent was given (every runtime
-// today can), or it would have to drop the Agent's permission mode to Full access (a runtime with no Supervised, such as Pi, runs only on
-// Full access). The second goes away when the Agent switches to Full access.
+// today can), or it would have to drop the Agent's permission mode to Full access (a runtime with no Supervised runs only on Full access;
+// none today, Pi has every mode since 2026-12-02). The second goes away when the Agent switches to Full access.
 export type RunBlock = 'working_directory' | 'full_access_only'
 
 export function runBlock(agent: Pick<Schemas['Agent'], 'workingDirectory' | 'permissionMode'>, runtime: Definition): RunBlock | null {

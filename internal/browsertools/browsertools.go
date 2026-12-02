@@ -91,6 +91,29 @@ var tools = []Tool{
 // List returns every tool, in the order they are listed to the model.
 func List() []Tool { return append([]Tool(nil), tools...) }
 
+// MCPTool is a tool as an MCP server lists it (tools/list).
+type MCPTool struct {
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	InputSchema json.RawMessage `json:"inputSchema"`
+	Annotations MCPAnnotations  `json:"annotations"`
+}
+
+// MCPAnnotations are a tool's MCP hints: reading tools are read-only; every tool acts on the open web.
+type MCPAnnotations struct {
+	ReadOnly  bool `json:"readOnlyHint"`
+	OpenWorld bool `json:"openWorldHint"`
+}
+
+// MCPList returns every tool as loopctl's browser MCP server lists it.
+func MCPList() []MCPTool {
+	out := make([]MCPTool, 0, len(tools))
+	for _, t := range tools {
+		out = append(out, MCPTool{Name: t.Name, Description: t.Description, InputSchema: t.InputSchema, Annotations: MCPAnnotations{ReadOnly: !t.Acts, OpenWorld: true}})
+	}
+	return out
+}
+
 // Lookup returns the tool with this name.
 func Lookup(name string) (Tool, bool) {
 	for _, t := range tools {

@@ -35,3 +35,17 @@ test('updates and the Agent count of the badge', () => {
   assert.equal(o.remove(3), true)
   assert.equal(o.agents(), 1)
 })
+
+test('a tab the person handed over is told to the server as handed and given back, not closed', () => {
+  const o = Owned.from([tab(1, 'chat-a', 'leader'), { ...tab(2, 'chat-a', 'leader'), handed: true }])
+  assert.deepEqual(
+    o.forServer().map((t) => [t.tabId, t.handed]),
+    [
+      [1, undefined],
+      [2, true],
+    ],
+  )
+  assert.equal(o.adopt(5, 2, 'https://mail.example/next', '', 99)?.handed, true, 'opened from a handed tab')
+  assert.equal(o.adopt(6, 1, 'https://example.com/next', '', 99)?.handed, undefined)
+  assert.deepEqual(o.split([1, 2, 5, 6, 42]), { close: [1, 6], release: [2, 5] })
+})

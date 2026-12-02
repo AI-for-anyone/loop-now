@@ -76,19 +76,23 @@ export const config = {
       generic: ['What you set up for this CLI on this computer', 'This computer’s HOME and PATH, and your own git, gh and ssh logins'],
       alsoKept: 'Project accounts no longer apply to it; Loop Now still adds the Inbox and loopctl, so it can send and receive messages.',
       risk: 'It can do as much as you can in the terminal; the permission mode below is what holds it back.',
+      // What the permission mode does not hold back once this is on, keyed by runtime id; shown on and off.
+      approvalsByRuntime: {
+        pi: "With this on, the Pi extensions you installed also run, and the approvals here don't bind them.",
+      } as Record<string, string>,
       // A runtime that always runs with the person's own login and settings (realHome without localConfig): the switch stays on.
       alwaysOwn: (runtime: string) => `${runtime} always runs with your own login and settings on this computer; this switch does not change it.`,
       unsupported: (runtime: string) => `${runtime} can't use your own CLI configuration.`,
     },
     chrome: {
       label: 'Can use Chrome',
-      on: 'On: it works in your own Chrome; its tabs sit in the shared “Loop Now” tab group, and it can use only the tabs it opened.',
+      on: 'On: it works in your own Chrome; its tabs sit in the shared “Loop Now” tab group, and it can use only the tabs it opened or you hand to it.',
       off: 'Off: it has no browser.',
       risk: 'In your Chrome it has the sites you are signed in to, so it can act as you on them.',
       needs: 'It needs Chrome open with Loop Now’s Chrome extension. It asks you before opening a page, clicking, typing, pressing keys or closing a tab; reading and screenshots never ask, and an approval can allow a whole site.',
       extension: 'Install the extension in Settings › Browser',
       fullAccess: 'In full mode, browser actions are not asked about.',
-      unsupported: (runtime: string) => `${runtime} can't use Chrome yet; for now only Claude Code and Codex can.`,
+      unsupported: (runtime: string) => `${runtime} can't use Chrome.`,
     },
   },
   credentialStatus: {

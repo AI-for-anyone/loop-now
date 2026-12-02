@@ -1,0 +1,45 @@
+// Where the site is served and the addresses it links to, shared by the config (head tags, sitemap, robots.txt, the
+// Cloudflare headers) and the home page. The same pages build for two places, chosen with LOOP_NOW_SITE:
+// - cloudflare (the default): the website at https://loop-now.app, served by the site Worker (site/), where the
+//   relay's "My computers" page is on the same origin at /computers;
+// - github-pages: the preview at https://ai-for-anyone.github.io/loop-now/ that .github/workflows/pages.yml publishes
+//   while the repository variable SITE_ON_CLOUDFLARE is not set. Its "My computers" link is the absolute
+//   https://loop-now.app/computers.
+
+export type SiteTarget = 'cloudflare' | 'github-pages'
+
+/** The build target named by LOOP_NOW_SITE; unset or empty means cloudflare. */
+export function siteTarget(value: string | undefined): SiteTarget {
+  if (!value || value === 'cloudflare') return 'cloudflare'
+  if (value === 'github-pages') return value
+  throw new Error(`LOOP_NOW_SITE must be cloudflare or github-pages, not ${JSON.stringify(value)}`)
+}
+
+const repo = 'https://github.com/AI-for-anyone/loop-now'
+
+export function siteFor(target: SiteTarget) {
+  const cloudflare = target === 'cloudflare'
+  const base = cloudflare ? '/' : '/loop-now/'
+  const origin = cloudflare ? 'https://loop-now.app' : 'https://ai-for-anyone.github.io'
+  /** The site's absolute address, ending with "/". */
+  const url = `${origin}${base}`
+  return {
+    target,
+    base,
+    origin,
+    url,
+    links: {
+      repo,
+      releases: `${repo}/releases`,
+      latestRelease: `${repo}/releases/latest`,
+      issues: `${repo}/issues`,
+      newIssue: `${repo}/issues/new`,
+      // The install guide written for agents, published as plain text beside the pages (buildEnd in config.ts).
+      installGuide: `${url}install.md`,
+      market: 'https://github.com/AI-for-anyone/loop-now-market',
+      // The relay's page that lists a signed-in person's computers: on the same origin on Cloudflare (the site Worker
+      // hands it to the relay); its full address for the GitHub Pages preview.
+      computers: cloudflare ? '/computers' : 'https://loop-now.app/computers'
+    }
+  } as const
+}

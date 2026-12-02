@@ -178,7 +178,7 @@ func TestTextWriters(t *testing.T) {
 }
 
 // Every runtime, Pi included, can work in a folder the person picks; Pi, Claude Code and Codex can load the person's
-// own CLI configuration. Every runtime offers Full access; Pi offers nothing else.
+// own CLI configuration. Every runtime offers Full access.
 func TestWorkingFolderAndLocalConfigCapabilities(t *testing.T) {
 	want := map[string][2]bool{Pi: {true, true}, ClaudeCode: {true, true}, Codex: {true, true}, Grok: {true, false}, Antigravity: {true, false}}
 	for _, r := range All() {
@@ -190,9 +190,6 @@ func TestWorkingFolderAndLocalConfigCapabilities(t *testing.T) {
 			t.Errorf("%s: %+v", r.ID, c)
 		}
 	}
-	if pi, _ := ByID(Pi); !slices.Equal(pi.Capabilities.PermissionModes, []string{"full"}) {
-		t.Errorf("Pi offers Full access only: %v", pi.Capabilities.PermissionModes)
-	}
 	cmd := LocalCommandRuntime(uuid.New(), "Mine", LocalCommand{Command: "/bin/true"})
 	if c := cmd.Capabilities; !c.WorkingDirectory || c.LocalConfig || !slices.Contains(c.PermissionModes, "full") {
 		t.Errorf("a local ACP command: %+v", c)
@@ -200,7 +197,7 @@ func TestWorkingFolderAndLocalConfigCapabilities(t *testing.T) {
 }
 
 // Grok, Antigravity and the local ACP commands decide by their own rules what to ask about; Claude Code and Codex ask
-// about every action the mode does not allow; Pi never asks.
+// about every action the mode does not allow, and so does Pi (through Loop Now's permission gate).
 func TestPermissionAsksByOwnRules(t *testing.T) {
 	want := map[string]bool{Pi: false, ClaudeCode: false, Codex: false, Grok: true, Antigravity: true}
 	for id, own := range want {
@@ -214,25 +211,24 @@ func TestPermissionAsksByOwnRules(t *testing.T) {
 	}
 }
 
-// Claude Code and Codex can use the person's Chrome (Loop Now's browser tools, stage 1); the others and a local ACP
-// command not yet.
+// Every runtime can use the person's Chrome through Loop Now's browser tools: Claude Code and Codex since stage 1,
+// Pi, Grok, Antigravity and a local ACP command since stage 2.
 func TestChromeCapability(t *testing.T) {
-	want := map[string]bool{Pi: false, ClaudeCode: true, Codex: true, Grok: false, Antigravity: false}
 	for _, r := range All() {
-		if w, ok := want[r.ID]; ok && r.Capabilities.Chrome != w {
-			t.Errorf("%s: chrome %v, want %v", r.ID, r.Capabilities.Chrome, w)
+		if !r.Capabilities.Chrome {
+			t.Errorf("%s cannot use Chrome", r.ID)
 		}
 	}
-	if cmd := LocalCommandRuntime(uuid.New(), "Mine", LocalCommand{Command: "/bin/true"}); cmd.Capabilities.Chrome {
-		t.Error("a local ACP command cannot use Chrome")
+	if cmd := LocalCommandRuntime(uuid.New(), "Mine", LocalCommand{Command: "/bin/true"}); !cmd.Capabilities.Chrome {
+		t.Error("a local ACP command can use Chrome")
 	}
 }
 
-// The permission modes each runtime offers: Claude Code, Codex, Grok and Antigravity all four, a local ACP command
-// Supervised and Full access, Pi Full access only.
+// The permission modes each runtime offers: Pi, Claude Code, Codex, Grok and Antigravity all four, a local ACP command
+// Supervised and Full access.
 func TestPermissionModesPerRuntime(t *testing.T) {
 	all := []string{"supervised", "accept_edits", "auto", "full"}
-	want := map[string][]string{Pi: {"full"}, ClaudeCode: all, Codex: all, Antigravity: all, Grok: all}
+	want := map[string][]string{Pi: all, ClaudeCode: all, Codex: all, Antigravity: all, Grok: all}
 	for id, modes := range want {
 		r, _ := ByID(id)
 		if !slices.Equal(r.Capabilities.PermissionModes, modes) {

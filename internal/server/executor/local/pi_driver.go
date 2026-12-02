@@ -124,8 +124,14 @@ func (pd piDriver) start(ctx context.Context, spec startSpec) (started, error) {
 		e.snapshotLog(snap).Info("Pi session started in another folder; forking it into the working folder", "session", resume, "cwd", cwd)
 		resume, fork = "", resume
 	}
-	args := piArgs(d, snap, spec.prep.skillDirs, resume, fork, localConfig(snap))
-	env := piEnv(spec.env, agentDir, found.Dir)
+	// In the modes other than Full access Loop Now's permission gate asks before Pi acts, with or without the person's
+	// own configuration (whose extensions load after it).
+	gate, err := e.piPermissionGate(permissionMode(snap))
+	if err != nil {
+		return started{}, err
+	}
+	args := append(piArgs(d, snap, spec.prep.skillDirs, resume, fork, localConfig(snap)), gate.args...)
+	env := append(piEnv(spec.env, agentDir, found.Dir), gate.env...)
 	if snap.ServiceTier != nil {
 		resolved, tierErr := agentconfig.ResolveServiceTier(snap.Provider, snap.ServiceTier)
 		if tierErr != nil || resolved == nil || !authhelper.ValidateServiceTierEntry(e.o.CodexServiceTierExtension) {
@@ -133,6 +139,15 @@ func (pd piDriver) start(ctx context.Context, spec startSpec) (started, error) {
 		}
 		args = append(args, "-e", e.o.CodexServiceTierExtension)
 		env = append(env, "LOOP_NOW_CODEX_SERVICE_TIER="+*resolved)
+	}
+	// Loop Now's browser tools come as an extension of Loop Now's own, which Pi loads whatever else it loads (see
+	// piBrowserEnv).
+	if command := e.browserCommand(snap); command != "" {
+		if !authhelper.ValidatePiBrowserEntry(e.o.PiBrowserExtension) {
+			return started{}, fail(executor.ErrPiStartFailed, "Loop Now's browser tools for Pi are not available in this installation.")
+		}
+		args = append(args, "-e", e.o.PiBrowserExtension)
+		env = append(env, piBrowserEnv(command)...)
 	}
 	cmd := exec.Command(found.Path, args...)
 	cmd.Env = env
@@ -148,6 +163,7 @@ func (pd piDriver) start(ctx context.Context, spec startSpec) (started, error) {
 	if err := procgroup.Started(cmd); err != nil {
 		e.snapshotLog(snap).Warn("Pi process is not under group management; stopping can only end the process itself", "pid", client.Pid(), "err", err)
 	}
+	client.SetPermissionMarker(gate.marker)
 	return started{rt: client}, nil
 }
 
@@ -192,7 +208,7 @@ func piEnv(env []string, agentDir, foundIn string) []string {
 	for _, kv := range env {
 		k, v, _ := strings.Cut(kv, "=")
 		switch k {
-		case "PI_CODING_AGENT_DIR", "PI_OFFLINE":
+		case "PI_CODING_AGENT_DIR", "PI_OFFLINE", "LOOP_NOW_PERMISSION_MODE", "LOOP_NOW_PERMISSION_NONCE", "LOOP_NOW_BROWSER_MCP", "LOOP_NOW_BROWSER_TOOLS":
 			continue
 		case "PATH":
 			kv = "PATH=" + strings.Join(picli.PathWith(filepath.SplitList(v), foundIn), string(os.PathListSeparator))
@@ -202,9 +218,14 @@ func piEnv(env []string, agentDir, foundIn string) []string {
 	return append(out, "PI_CODING_AGENT_DIR="+agentDir)
 }
 
-// attach hooks up the usage and event observers.
+// attach hooks up the usage and event observers, and, in the modes other than Full access, who answers the permission
+// gate.
 func (pd piDriver) attach(p *proc) {
-	piClient(p).SetObserver(piObserver{e: pd.e, p: p})
+	c := piClient(p)
+	c.SetObserver(piObserver{e: pd.e, p: p})
+	if p.mode != executor.ModeFull {
+		c.SetPermissions(pd.piPermissions(p))
+	}
 }
 
 // ready reads Pi's state (the session file).
