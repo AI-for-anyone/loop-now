@@ -237,8 +237,18 @@ func (c *Client) Interrupt() error {
 		return nil
 	}
 	t.mu.Lock()
+	if t.finished {
+		t.mu.Unlock()
+		return nil
+	}
 	t.interruptWanted = true
-	goal, sent := t.goal, t.sent
+	sent := t.sent
+	// A stopped goal is paused even when its turn ends before the request goes out: Codex leaves the goal of an
+	// interrupted turn active.
+	pause := t.goal && sent && !t.pausing
+	if pause {
+		t.pausing = true
+	}
 	if !sent {
 		// Its request has not gone out yet, and now will not.
 		t.finishLocked(runturn.Result{Outcome: runturn.OutcomeAborted})
@@ -248,7 +258,7 @@ func (c *Client) Interrupt() error {
 		return nil
 	}
 	t.sendInterrupt()
-	if goal {
+	if pause {
 		t.pauseGoal()
 	}
 	return nil

@@ -60,7 +60,9 @@ func (s *scriptedCodex) send(msg map[string]any) {
 	s.c.handle(b)
 }
 
-func (s *scriptedCodex) reply(id int64, result any) { s.send(map[string]any{"id": id, "result": result}) }
+func (s *scriptedCodex) reply(id int64, result any) {
+	s.send(map[string]any{"id": id, "result": result})
+}
 
 func (s *scriptedCodex) notify(method string, params map[string]any) {
 	params["threadId"] = "th"
@@ -129,5 +131,43 @@ func TestGoalTurnsRightAfterTheAnswer(t *testing.T) {
 	s.turnCompleted("t2", "completed")
 	if r := waitResult(t, results); r.Outcome != runturn.OutcomeCompleted || r.Text != "one\n\ntwo" {
 		t.Fatalf("goal: %+v", r)
+	}
+}
+
+// A stop pauses the goal even when Codex ends the interrupted turn before the client has gone on from sending the
+// interrupt: Codex leaves an interrupted goal active.
+func TestGoalStopPausesWhenTheTurnEndsFirst(t *testing.T) {
+	s := newScriptedCodex(t)
+	running := make(chan struct{})
+	paused := make(chan struct{}, 1)
+	s.on = func(method string, id int64, params map[string]any) {
+		switch {
+		case method == "thread/goal/set" && params["objective"] == "tidy up":
+			s.reply(id, map[string]any{"goal": map[string]any{"objective": "tidy up", "status": "active"}})
+			s.goalUpdated("active")
+			s.turnStarted("t1")
+			s.delta("t1", "m1", ".")
+			close(running)
+		case method == "turn/interrupt":
+			s.reply(id, map[string]any{})
+			s.turnCompleted("t1", "interrupted")
+		case method == "thread/goal/set" && params["status"] == "paused":
+			paused <- struct{}{}
+			s.reply(id, map[string]any{"goal": map[string]any{"objective": "tidy up", "status": "paused"}})
+			s.goalUpdated("paused")
+		}
+	}
+	results := s.runGoal()
+	<-running
+	if err := s.c.Interrupt(); err != nil {
+		t.Fatal(err)
+	}
+	if r := waitResult(t, results); r.Outcome != runturn.OutcomeAborted || r.Text != "." {
+		t.Fatalf("stopped goal: %+v", r)
+	}
+	select {
+	case <-paused:
+	default:
+		t.Fatal("the stopped goal was not paused")
 	}
 }

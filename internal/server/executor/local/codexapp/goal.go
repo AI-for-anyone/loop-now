@@ -158,16 +158,9 @@ func (t *turn) noGoalTurn() {
 	t.finish(runturn.Result{Outcome: runturn.OutcomeCompleted, Text: strings.TrimSpace(text + "\n\n" + note)})
 }
 
-// pauseGoal asks Codex to pause the goal after a stop, so it starts no turn for it; once Codex has answered, a goal with
-// no turn of Codex running ends as stopped (a running one ends with its turn).
+// pauseGoal asks Codex to pause the goal after a stop (which set t.pausing), so it starts no turn for it; once Codex
+// has answered, a goal with no turn of Codex running ends as stopped (a running one ends with its turn).
 func (t *turn) pauseGoal() {
-	t.mu.Lock()
-	if t.pausing || t.finished {
-		t.mu.Unlock()
-		return
-	}
-	t.pausing = true
-	t.mu.Unlock()
 	ch, err := t.c.request("thread/goal/set", map[string]any{"threadId": t.threadID, "status": "paused", "origin": "user"})
 	if err != nil {
 		t.stoppedBetweenTurns()
