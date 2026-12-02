@@ -1404,6 +1404,28 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
 
+  /tool-images/{imageId}:
+    parameters:
+      - { in: path, name: imageId, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [conversation]
+      operationId: getToolImage
+      x-access: console
+      summary: Read an image Loop Now kept of a tool call (TimelineTool.images), such as a browser screenshot
+      description: 404 when there is no such image.
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The image
+          content:
+            image/jpeg:
+              schema: { type: string, format: binary }
+            image/png:
+              schema: { type: string, format: binary }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /browser:
     get:
       tags: [browser]
@@ -12923,6 +12945,10 @@ components:
           enum: [tabs_list, tabs_create, navigate, read_page, get_page_text, find, screenshot, click, type, press_key, scroll, tabs_close, wait]
           description: The browser tool, as loopctl's MCP server lists it (its input schema is there)
         input: { type: object, description: "The tool's arguments" }
+        toolCallId:
+          type: string
+          maxLength: 256
+          description: The CLI's id of the tool call, from the MCP request's _meta (Claude Code's claudecode/toolUseId, Codex's callId); a screenshot is kept with that tool call in the run record (TimelineTool.images). Without it the screenshot is not kept
 
     BrowserActionResult:
       type: object
@@ -14682,7 +14708,7 @@ components:
         info: { type: object }
 
     TimelineTool:
-      description: One tool call; at is the start time. A shell command may include its length-bounded, redacted command; a file tool its file and a search tool its pattern or query as target. No other arguments and no output are included
+      description: One tool call; at is the start time. A shell command may include its length-bounded, redacted command; a file tool its file and a search tool its pattern or query as target. No other arguments and no output are included, except the images Loop Now kept of the call (images, such as browser screenshots)
       type: object
       required: [type, at, toolCallId, toolName, state, endedAt, durationMs]
       additionalProperties: false
@@ -14702,6 +14728,21 @@ components:
         state: { $ref: "#/components/schemas/ToolState" }
         endedAt: { type: [string, "null"], format: date-time }
         durationMs: { type: [integer, "null"] }
+        images:
+          description: The images the call returned that Loop Now kept (Loop Now's browser screenshots), in the order they came; omitted when there are none
+          type: array
+          items: { $ref: "#/components/schemas/ToolImage" }
+
+    ToolImage:
+      description: An image a tool call returned that Loop Now kept, such as a browser screenshot; GET /tool-images/{imageId} gives its bytes
+      type: object
+      required: [id, mimeType, width, height]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        mimeType: { type: string, enum: [image/jpeg, image/png] }
+        width: { type: [integer, "null"], description: "In pixels; null when not known" }
+        height: { type: [integer, "null"] }
 
     TimelineModelCall:
       description: One usage record from a model call (assistant), the tool itself (tool), context compaction (compaction), cache warming (cache_warm) or something else (other)
