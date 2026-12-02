@@ -25,6 +25,7 @@ type scriptedModel struct {
 	mu       sync.Mutex
 	script   [][]map[string]any // each step: tool calls {name, arguments}; nil means a text reply
 	review   string
+	finish   string // the review answer's finish_reason ("stop" unless set)
 	reviews  int
 	requests []string
 }
@@ -32,17 +33,17 @@ type scriptedModel struct {
 func (m *scriptedModel) set(review string, steps ...[]map[string]any) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.script, m.review, m.reviews, m.requests = steps, review, 0, nil
+	m.script, m.review, m.finish, m.reviews, m.requests = steps, review, "stop", 0, nil
 }
 
 func (m *scriptedModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	m.mu.Lock()
 	var calls []map[string]any
-	text := "done"
+	text, finish := "done", "stop"
 	if strings.Contains(string(body), "You check one action") {
 		m.reviews++
-		text = m.review
+		text, finish = m.review, m.finish
 	} else {
 		m.requests = append(m.requests, string(body))
 		if len(m.script) > 0 {
@@ -63,7 +64,7 @@ func (m *scriptedModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	usage := map[string]any{"prompt_tokens": 40, "completion_tokens": 1, "total_tokens": 41}
 	if calls == nil {
 		chunk(map[string]any{"role": "assistant", "content": text}, nil, nil)
-		chunk(map[string]any{}, "stop", usage)
+		chunk(map[string]any{}, finish, usage)
 	} else {
 		var tc []any
 		for i, c := range calls {
@@ -248,6 +249,24 @@ func TestInstalledPiPermissionGate(t *testing.T) {
 		model.mu.Unlock()
 		if n != 1 {
 			t.Fatalf("the danger list never goes to the review: %d reviews", n)
+		}
+		// A yes with a condition, or a yes cut off at the length limit, is not a yes: the person is asked.
+		for _, rc := range []struct{ answer, finish, file string }{{"YES, if nothing else is running", "stop", "conditional.txt"}, {"YES", "length", "cut.txt"}} {
+			model.set(rc.answer, []map[string]any{bashCall("touch " + rc.file)})
+			model.mu.Lock()
+			model.finish = rc.finish
+			model.mu.Unlock()
+			if res, err := c.Prompt(ctx, "touch", nil); err != nil || res.Outcome != OutcomeCompleted {
+				t.Fatalf("%s: %+v %v %s", rc.file, res, err, c.Stderr())
+			}
+			select {
+			case a := <-asks:
+				if a.req.Why != "review_unsure" {
+					t.Fatalf("%s: %+v", rc.file, a.req)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatalf("%s: the person was not asked", rc.file)
+			}
 		}
 	})
 

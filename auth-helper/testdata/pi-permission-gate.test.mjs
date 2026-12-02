@@ -20,6 +20,12 @@ writeFileSync(path.join(cwd, 'server.key'), 'x')
 const outsideDir = path.join(root, 'elsewhere')
 mkdirSync(outsideDir)
 symlinkSync(outsideDir, path.join(cwd, 'link-out'))
+// Innocent names inside the folder that lead to credential files and folders.
+mkdirSync(path.join(home, '.ssh'), { recursive: true })
+mkdirSync(path.join(home, '.aws'), { recursive: true })
+writeFileSync(path.join(home, '.aws', 'credentials'), 'test-only')
+symlinkSync(path.join(home, '.ssh'), path.join(cwd, 'notes'))
+symlinkSync(path.join(home, '.aws', 'credentials'), path.join(cwd, 'settings.txt'))
 const scratch = [root]
 after(() => scratch.forEach((d) => rmSync(d, { recursive: true, force: true })))
 
@@ -117,6 +123,33 @@ test('the danger list', () => {
     'git push --delete origin x': 'force',
     'git -C . push --force-with-lease': 'force',
     'git filter-branch --all': 'history',
+    'git rebase -i HEAD~3': 'history',
+    'git rebase main': 'history',
+    'git rebase --continue': 'history',
+    'git pull --rebase': 'history',
+    'git reset --hard HEAD~1': 'history',
+    'git reset --soft HEAD^': 'history',
+    'git reset HEAD~2': 'history',
+    'git reset origin/main': 'history',
+    'git commit --amend -m x': 'history',
+    'git commit --amend --no-edit': 'history',
+    'git branch -f main HEAD~1': 'history',
+    'git branch -D old': 'history',
+    'git branch --delete old': 'history',
+    'git branch -M new': 'history',
+    'git checkout -B main origin/main': 'history',
+    'git switch -C main': 'history',
+    'git switch --force-create main': 'history',
+    'git update-ref refs/heads/main 0123abc': 'history',
+    'git reflog expire --expire=now --all': 'history',
+    'git tag -f v1': 'history',
+    'git tag -d v1': 'history',
+    'git stash clear': 'history',
+    'git stash drop': 'history',
+    'git -C . rebase main': 'history',
+    'cat settings.txt': 'credential',
+    'ls notes': 'credential',
+    'grep -r key notes/': 'credential',
     'git config --global user.email x': 'settings',
     'cat ~/.ssh/id_rsa': 'credential',
     'ls ~/.ssh': 'credential',
@@ -144,6 +177,8 @@ test('the danger list', () => {
   }
   for (const c of ['ls -la', 'rm -rf build', 'rm src/a.txt', 'echo x > out.txt', 'git push origin main', 'grep -rn shutdown .',
     'npm test', 'cat .env.example', "jq '.data.key' a.json", 'cp a.txt src/', 'find . -name "*.o" -delete', 'git commit -m "su do"',
+    'git reset', 'git reset -- src/a.ts', 'git reset HEAD -- src/a.ts', 'git rebase --abort', 'git branch', 'git branch -a', 'git tag v2',
+    'git stash', 'git stash pop', 'git checkout -b feature', 'git switch -c feature', 'git commit --fixup HEAD',
     'make 2>&1 | tee build.log', 'mkdir -p src/x', 'echo $(date)']) {
     assert.equal(gate.shellDanger(c, cwd, home), '', c)
   }
@@ -160,6 +195,9 @@ test('what each mode does with each kind of call', () => {
     ['supervised', 'codemode', { code: 'x' }, false, 'allow', 'read_only'],
     ['supervised', 'mcp_probe_read', {}, true, 'allow', 'read_only'],
     ['supervised', 'read', { path: '~/.ssh/id_rsa' }, false, 'ask', 'credential'],
+    ['supervised', 'read', { path: 'settings.txt' }, false, 'ask', 'credential'],
+    ['auto', 'ls', { path: 'notes' }, false, 'ask', 'credential'],
+    ['accept_edits', 'write', { path: 'notes/config' }, false, 'ask', 'credential'],
     ['supervised', 'edit', inFile, false, 'ask', 'mode'],
     ['supervised', 'write', outFile, false, 'ask', 'outside_folder'],
     ['supervised', 'bash', { command: 'ls' }, false, 'ask', 'mode'],
@@ -226,10 +264,18 @@ test('the model review: yes, no, unsure, failures, timeout', async () => {
   assert.deepEqual(gate.reviewReport(r), { review: { verdict: 'yes', provider: 'fakeprov', model: 'fake-1',
     usage: { input: 120, output: 2, cacheRead: 10, cacheWrite: 0, reasoning: 0 }, durationMs: r.durationMs } })
 
-  for (const [text, verdict] of [['No.', 'no'], ['  yes, it is fine', 'yes'], ['Maybe', 'unsure'], ['', 'unsure']]) {
-    f = fakeModel({ text })
+  // Only a complete, unconditional YES runs the call: a yes with a condition or a remark, or a yes cut off by the length
+  // limit, asks the person.
+  for (const [text, stopReason, verdict] of [
+    ['YES', 'stop', 'yes'], ['Yes.', 'stop', 'yes'], ['**YES**', 'stop', 'yes'], ['  yes\n', 'stop', 'yes'],
+    ['YES, if the tests do not touch production', 'stop', 'unsure'], ['Yes, but only in the working folder.', 'stop', 'unsure'],
+    ['YES - probably fine', 'stop', 'unsure'], ['Yes\n\nThough it deletes the build folder.', 'stop', 'unsure'],
+    ['YES', 'length', 'unsure'], ['YES', 'toolUse', 'unsure'],
+    ['No.', 'stop', 'no'], ['NO, it reaches the network', 'stop', 'no'], ['Maybe', 'stop', 'unsure'], ['', 'stop', 'unsure'],
+  ]) {
+    f = fakeModel({ text, stopReason })
     r = await gate.review({ ...base, modelRegistry: f.registry }, 'bash', { command: 'x' })
-    assert.equal(r.verdict, verdict, text)
+    assert.equal(r.verdict, verdict, `${JSON.stringify(text)} ${stopReason}`)
   }
   f = fakeModel({ text: 'YES', streamSimple: false })
   assert.equal((await gate.review({ ...base, modelRegistry: f.registry }, 'bash', { command: 'x' })).verdict, 'yes')
@@ -250,6 +296,29 @@ test('the model review: yes, no, unsure, failures, timeout', async () => {
   stop.abort()
   assert.equal((await pending).verdict, 'error')
   assert.equal((await gate.review({ cwd }, 'bash', { command: 'x' })).verdict, 'unavailable')
+})
+
+test('the review is not asked when it could not see the whole request and action: the person is', async () => {
+  const model = { provider: 'p', id: 'm' }
+  const cases = [
+    [session('x'.repeat(gate.MAX_REQUEST_CHARS + 1)), { command: 'npm test' }],
+    [session('run the tests'), { command: 'npm run build -- ' + 'y'.repeat(gate.MAX_INPUT_CHARS) }],
+    [{ getBranch: () => [] }, { command: 'npm test' }],
+    [session('   '), { command: 'npm test' }],
+  ]
+  for (const [sessionManager, input] of cases) {
+    const f = fakeModel({ text: 'YES' })
+    const r = await gate.review({ cwd, model, modelRegistry: f.registry, sessionManager }, 'bash', input)
+    assert.equal(r.verdict, 'incomplete')
+    assert.equal(f.calls.length, 0, 'the model is not called')
+  }
+  // Just under the limits the review runs, with everything in it.
+  const f = fakeModel({ text: 'YES' })
+  const request = 'r'.repeat(gate.MAX_REQUEST_CHARS)
+  const r = await gate.review({ cwd, model, modelRegistry: f.registry, sessionManager: session(request) }, 'bash', { command: 'npm test' })
+  assert.equal(r.verdict, 'yes')
+  assert.ok(f.calls[0].context.messages[0].content.includes(request))
+  assert.doesNotMatch(f.calls[0].context.messages[0].content, /\[cut\]/)
 })
 
 test('the review never sees the environment', async () => {
@@ -352,6 +421,17 @@ test('auto: the review decides unclear calls; no or a failure asks the person; i
   assert.equal((await handler(call('bash', { command: 'npm test' }), ctx())).block, true)
   assert.equal(u.asked[0].request.why, 'review_error')
   assert.equal(u.statuses.length, 0, 'no usage to report without an answer')
+
+  f = fakeModel({ text: 'YES' })
+  u = fakeUI(() => JSON.stringify({ approved: false }))
+  assert.equal((await handler(call('bash', { command: 'npm run build -- ' + 'z'.repeat(gate.MAX_INPUT_CHARS) }), ctx())).block, true)
+  assert.equal(u.asked[0].request.why, 'review_incomplete')
+  assert.equal(f.calls.length, 0)
+
+  f = fakeModel({ text: 'YES, if nothing else is running' })
+  u = fakeUI(() => JSON.stringify({ approved: false }))
+  assert.equal((await handler(call('bash', { command: 'npm test' }), ctx())).block, true)
+  assert.equal(u.asked[0].request.why, 'review_unsure')
 
   // The danger list never goes to the review; the read-only list never asks.
   f = fakeModel({ text: 'YES' })

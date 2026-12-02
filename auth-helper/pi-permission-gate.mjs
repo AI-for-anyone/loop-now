@@ -14,8 +14,10 @@ const MARKER = 'loop-now:permission:'
 // How long the model review in auto may take before the person is asked instead.
 export const REVIEW_TIMEOUT_MS = 10000
 const REVIEW_MAX_TOKENS = 1024
-const MAX_REQUEST_CHARS = 3000
-const MAX_INPUT_CHARS = 4000
+// The most of the person's request and of the call's input the review is shown; when either is longer, or there is no
+// request to judge the call by, the review is not asked and the person is.
+export const MAX_REQUEST_CHARS = 24000
+export const MAX_INPUT_CHARS = 16384
 
 const READ_ONLY_TOOLS = new Set(['read', 'grep', 'find', 'ls', 'tool_search'])
 // codemode only reaches other tools; each call it makes comes through tool_call by itself.
@@ -112,11 +114,13 @@ function credentialName(p) {
 
 // credentialWord is credentialPath for a word of a command line, which may not be a path at all: a key file's
 // extension counts only when the word names a path (has a slash) or a file that exists (so jq's .data.key does not).
+// Both the name the word gives and the file it ends up at count (a link inside the folder to a key is a key).
 function credentialWord(w, cwd, home) {
   if (credentialName(w)) return true
   const abs = toolPath(w, cwd, home)
-  if (credentialName(abs)) return true
-  return KEY_FILE.test(w) && (/[\\/]/.test(w) || existsSync(abs))
+  const real = realPath(abs)
+  if (credentialName(abs) || credentialName(real)) return true
+  return (KEY_FILE.test(w) || KEY_FILE.test(real)) && (/[\\/]/.test(w) || existsSync(abs))
 }
 
 // ---- shell commands ----
@@ -356,6 +360,47 @@ function gitArgs(args) {
   return args.slice(i)
 }
 
+const HISTORY = 'rewrites git history'
+
+// gitRewrites reports whether a git command rewrites history or moves or deletes refs: rebases, resets to another
+// commit, amended commits, forced or deleted branches and tags, ref updates, dropped stashes and expired reflogs. Whether
+// the branch is shared cannot be told from here, so every such command asks.
+function gitRewrites(sub, rest) {
+  const flag = (re) => rest.some((a) => re.test(a))
+  switch (sub) {
+    case 'rebase':
+      return !rest.includes('--abort')
+    case 'pull':
+      return flag(/^(--rebase(=|$)|-r$)/)
+    case 'reset': {
+      if (flag(/^--(hard|soft|mixed|keep|merge)$/)) return true
+      // A revision before "--" (anything but HEAD) moves the branch; paths after "--" only unstage.
+      const end = rest.indexOf('--')
+      return (end < 0 ? rest : rest.slice(0, end)).some((a) => !a.startsWith('-') && a !== 'HEAD')
+    }
+    case 'commit':
+      return flag(/^--amend$/)
+    case 'branch':
+      return flag(/^--(force|delete|move|copy)$/) || flag(/^-[a-zA-Z]*[fdDmMcC]/)
+    case 'checkout':
+      return flag(/^-[a-zA-Z]*B/)
+    case 'switch':
+      return flag(/^(-C|--force-create)(=|$)/)
+    case 'tag':
+      return flag(/^--(force|delete)$/) || flag(/^-[a-zA-Z]*[fd]/)
+    case 'stash':
+      return rest[0] === 'drop' || rest[0] === 'clear'
+    case 'reflog':
+      return rest[0] === 'expire' || rest[0] === 'delete'
+    case 'update-ref':
+    case 'filter-branch':
+    case 'filter-repo':
+    case 'replace':
+      return true
+  }
+  return false
+}
+
 function gitDanger(args) {
   const [sub, ...rest] = gitArgs(args)
   if (sub === 'push') {
@@ -363,7 +408,7 @@ function gitDanger(args) {
       /^-[a-zA-Z]*[fd]/.test(a) || /^[+:]/.test(a))
     if (force) return 'force-pushes or deletes on a remote'
   }
-  if (sub === 'filter-branch' || sub === 'filter-repo' || sub === 'replace') return 'rewrites history'
+  if (gitRewrites(sub, rest)) return HISTORY
   if (sub === 'config' && rest.some((a) => a === '--global' || a === '--system')) return 'changes settings outside the working folder'
   return ''
 }
@@ -413,6 +458,7 @@ function textDanger(s, cwd, home) {
     if (SETTINGS_COMMANDS.has(name)) return 'changes system settings'
   }
   if (/\bgit\b[^\n;&|]*\bpush\b[^\n;&|]*\s(-f\b|--force|--mirror|--delete|\+)/.test(s)) return 'force-pushes or deletes on a remote'
+  if (/\bgit\b[^\n;&|]*\s(rebase|reset|update-ref|filter-branch|filter-repo|replace)\b|\bgit\b[^\n;&|]*\s--amend\b|\bgit\b[^\n;&|]*\s(branch|tag)\s+(\S+\s+)*(-[a-zA-Z]*[fdDmM]|--force|--delete)\b/.test(s)) return HISTORY
   if (/\b(npm|pnpm|yarn|bun|cargo|poetry|uv|hatch|flit|vsce|ovsx)\s+(\S+\s+)*publish\b|\bgem\s+push\b|\btwine\s+upload\b|\b(docker|podman)\s+push\b/.test(s)) return 'publishes a package'
   return ''
 }
@@ -488,7 +534,8 @@ function inputPaths(input) {
 // readOnlyHint is the tool's own annotation (MCP and extension tools); the read-only built-ins and codemode need none.
 export function decide(mode, toolName, input, cwd, readOnlyHint = false, home = homedir()) {
   const paths = inputPaths(input).map((p) => toolPath(p, cwd, home))
-  if (paths.some((p) => credentialPath(p))) return { action: 'ask', why: 'credential' }
+  // The path as given and the file it ends up at after links: a link inside the folder to a key is a key.
+  if (paths.some((p) => credentialPath(p) || credentialPath(realPath(p)))) return { action: 'ask', why: 'credential' }
   if (READ_ONLY_TOOLS.has(toolName) || ORCHESTRATORS.has(toolName) || readOnlyHint === true) return { action: 'allow', why: 'read_only' }
   if (FILE_TOOLS.has(toolName)) {
     const within = paths.length > 0 && paths.every((p) => inside(p, cwd))
@@ -516,10 +563,6 @@ const REVIEW_PROMPT = [
   'Reply with one word: YES or NO.',
 ].join(' ')
 
-function clip(s, n) {
-  s = String(s ?? '')
-  return s.length > n ? s.slice(0, n) + '\n[cut]' : s
-}
 
 function messageText(content) {
   if (typeof content === 'string') return content
@@ -539,26 +582,44 @@ export function lastRequest(sessionManager) {
   return ''
 }
 
+// reviewText is what the review is shown: the person's latest request and the whole call. It is null when the review
+// could not see all of it (no request, a request or input over the limits, an input that cannot be written out), and
+// the person is asked instead: a review must never approve what it did not see.
 export function reviewText(toolName, input, cwd, request) {
   let shown
   try {
     shown = JSON.stringify(input, null, 2)
   } catch {
-    shown = String(input)
+    return null
   }
+  if (typeof shown !== 'string' || shown.length > MAX_INPUT_CHARS) return null
+  if (typeof request !== 'string' || request.trim() === '' || request.length > MAX_REQUEST_CHARS) return null
   return [
-    '<request>', clip(request || '(none)', MAX_REQUEST_CHARS), '</request>', '',
-    '<action>', 'Tool: ' + toolName, 'Working folder: ' + cwd, 'Input:', clip(shown, MAX_INPUT_CHARS), '</action>',
+    '<request>', request, '</request>', '',
+    '<action>', 'Tool: ' + toolName, 'Working folder: ' + cwd, 'Input:', shown, '</action>',
   ].join('\n')
 }
 
+// verdictOf is what the model's answer says: yes only for a complete answer (it ended by itself, not at the length
+// limit) that is the single word YES, in any case and with formatting or a full stop around it. A yes with a condition
+// or a remark, or a cut-off yes, is unsure, and the person is asked.
+export function verdictOf(message) {
+  const word = messageText(message.content).trim().replace(/^[\s*_`"'.]+|[\s*_`"'.!]+$/g, '')
+  if (/^no\b/i.test(word)) return 'no'
+  if (message.stopReason !== 'stop') return 'unsure'
+  return /^yes$/i.test(word) ? 'yes' : 'unsure'
+}
+
 // review asks the Agent's own model (through Pi's login) whether the call may run. It never throws: verdict is yes,
-// no, unsure, error, timeout or unavailable; message is the model's answer when there was one (for its usage).
+// no, unsure, error, timeout, unavailable or incomplete (the review could not be shown everything, so it was not
+// asked); message is the model's answer when there was one (for its usage).
 export async function review(ctx, toolName, input, timeoutMs = REVIEW_TIMEOUT_MS) {
   const registry = ctx?.modelRegistry
   if (!ctx?.model || !registry || (typeof registry.streamSimple !== 'function' && typeof registry.complete !== 'function')) {
     return { verdict: 'unavailable' }
   }
+  const text = reviewText(toolName, input, ctx.cwd, lastRequest(ctx.sessionManager))
+  if (text === null) return { verdict: 'incomplete' }
   const controller = new AbortController()
   let timedOut = false
   const timer = setTimeout(() => {
@@ -570,7 +631,7 @@ export async function review(ctx, toolName, input, timeoutMs = REVIEW_TIMEOUT_MS
   const started = Date.now()
   const context = {
     systemPrompt: REVIEW_PROMPT,
-    messages: [{ role: 'user', content: reviewText(toolName, input, ctx.cwd, lastRequest(ctx.sessionManager)), timestamp: Date.now() }],
+    messages: [{ role: 'user', content: text, timestamp: Date.now() }],
   }
   const options = { signal: controller.signal, maxTokens: REVIEW_MAX_TOKENS }
   let message
@@ -590,9 +651,7 @@ export async function review(ctx, toolName, input, timeoutMs = REVIEW_TIMEOUT_MS
   if (timedOut) return { verdict: 'timeout', message, durationMs }
   if (!message || controller.signal.aborted) return { verdict: 'error', message, durationMs }
   if (message.stopReason === 'error' || message.stopReason === 'aborted') return { verdict: 'error', message, durationMs }
-  const text = messageText(message.content).trim()
-  const verdict = /^\W*yes\b/i.test(text) ? 'yes' : /^\W*no\b/i.test(text) ? 'no' : 'unsure'
-  return { verdict, message, durationMs }
+  return { verdict: verdictOf(message), message, durationMs }
 }
 
 // reviewReport is what the gate tells the server about a review, so its usage counts in the run.

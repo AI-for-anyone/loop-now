@@ -22,7 +22,8 @@ type PermissionRequest struct {
 	Cwd              string          `json:"cwd"`
 	Mode             string          `json:"mode"`
 	// Why is why the gate asks: mode, outside_folder, credential, danger (Detail says what matched), or review_<verdict>
-	// when the model review in auto did not say yes (no, unsure, error, timeout, unavailable).
+	// when the model review in auto did not say a plain yes (no, unsure, error, timeout, unavailable, or incomplete: the
+	// review could not be shown the whole request and call, so it was not asked).
 	Why    string `json:"why"`
 	Detail string `json:"detail"`
 }
