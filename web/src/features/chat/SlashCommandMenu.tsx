@@ -49,29 +49,30 @@ function unavailableText(reason: Command['unavailableReason'], runtimeName: stri
 }
 
 // The commands that match but can't be used now, in one line for the footer: grouped by reason in the order they first come
-// (“/compact no session yet; /export · /resume not supported by this CLI”); hovering a command or its reason gives the full reason.
+// (“/compact no session yet; /export · /resume not supported by this CLI”); hovering a command or its reason gives the full reason. The
+// line never wraps (a second line would cost a row of commands): when it doesn't fit it is cut with an ellipsis, and its tooltip has
+// every group with its full reason.
 function UnavailableLine({ blocked, runtimeName }: { blocked: Command[]; runtimeName: string | undefined }) {
   const byReason = new Map<Command['unavailableReason'], Command[]>()
   for (const command of blocked) byReason.set(command.unavailableReason, [...(byReason.get(command.unavailableReason) ?? []), command])
+  const groups = [...byReason].map(([reason, commands]) => ({ reason, commands, ...unavailableText(reason, runtimeName) }))
+  const whole = groups.map(({ commands, full, brief }) => `${commands.map(commandText).join(' · ')}: ${full ?? brief}`).join('\n')
   return (
     // Clicking a command that can't be used does nothing, and focus stays in the input box.
-    <span role="group" aria-label={text.unavailable.title} onMouseDown={(event) => event.preventDefault()} className="min-w-0">
-      {[...byReason].map(([reason, commands], index) => {
-        const { full, brief } = unavailableText(reason, runtimeName)
-        return (
-          <span key={reason ?? 'none'}>
-            {index > 0 && text.unavailable.separator}
-            {commands.map((command, offset) => (
-              <span key={commandText(command)}>
-                {offset > 0 && ' · '}
-                <span title={full}>{commandText(command)}</span>
-              </span>
-            ))}
-            {' '}
-            <span title={full}>{brief}</span>
-          </span>
-        )
-      })}
+    <span role="group" aria-label={text.unavailable.title} title={whole} onMouseDown={(event) => event.preventDefault()} className="min-w-0 truncate">
+      {groups.map(({ reason, commands, full, brief }, index) => (
+        <span key={reason ?? 'none'}>
+          {index > 0 && text.unavailable.separator}
+          {commands.map((command, offset) => (
+            <span key={commandText(command)}>
+              {offset > 0 && ' · '}
+              <span title={full}>{commandText(command)}</span>
+            </span>
+          ))}
+          {' '}
+          <span title={full}>{brief}</span>
+        </span>
+      ))}
     </span>
   )
 }
@@ -156,9 +157,16 @@ export function SlashCommandMenu({ runtimeName, open, listId, optionId, items, b
                 </div>
               )}
               {/* Key hints on the left (or, when no command is selectable, that Enter sends the text as typed, also read out to screen
-                  readers); the commands that can't be used now on the right. */}
-              <div data-command-footer className={cn('flex shrink-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 px-3 py-[5px] text-[11.5px] leading-[18px] text-ink-500', items.length > 0 && 'border-t border-hairline')}>
-                {items.length > 0 ? <span>{text.keys}</span> : <span role="status">{text.unavailable.onlyBlocked}</span>}
+                  readers); the commands that can't be used now on the right. Under a list the footer is one line, so the list keeps its
+                  rows: in a menu narrower than 640px (a phone) the key hints give way while commands are named there. */}
+              <div
+                data-command-footer
+                className={cn(
+                  'flex shrink-0 items-baseline justify-between gap-x-4 px-3 py-[5px] text-[11.5px] leading-[18px] text-ink-500',
+                  items.length > 0 ? 'flex-nowrap border-t border-hairline whitespace-nowrap' : 'flex-wrap gap-y-0.5',
+                )}
+              >
+                {items.length > 0 ? <span className={cn('shrink-0', blocked.length > 0 && '@max-[640px]:hidden')}>{text.keys}</span> : <span role="status">{text.unavailable.onlyBlocked}</span>}
                 {blocked.length > 0 && <UnavailableLine blocked={blocked} runtimeName={runtimeName} />}
               </div>
             </>

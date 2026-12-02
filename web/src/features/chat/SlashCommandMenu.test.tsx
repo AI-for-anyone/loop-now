@@ -273,6 +273,27 @@ describe('the "/" command menu of the input box', () => {
     await waitFor(() => expect(sent).toEqual([{ text: '/review' }]))
   })
 
+  // Verify visit 1: at 390px the footer wrapped to two or three lines (key hints beside the unavailable line, or a long English reason),
+  // leaving room for only 9 commands. The footer stays one line: in a narrow menu the key hints give way while commands are named there,
+  // and the unavailable line is cut with an ellipsis, its full text in the tooltip.
+  it('the footer stays one line: the unavailable line is cut rather than wrapped, and the key hints give way to it in a narrow menu', async () => {
+    const { user, input } = setup(() => HttpResponse.json(claudeCodeList()))
+    await user.type(input, '/')
+    await waitFor(() => expect(labels()).toEqual(['/session', '/new', '/reload', '/copy']))
+    const footer = screen.getByRole('group', { name: 'Not available now' }).closest<HTMLElement>('[data-command-footer]')!
+    expect(footer).toHaveClass('flex-nowrap', 'whitespace-nowrap')
+    const blocked = screen.getByRole('group', { name: 'Not available now' })
+    expect(blocked).toHaveClass('min-w-0', 'truncate')
+    expect(blocked).toHaveAttribute('title', "/compact: No session yet. Send a message first\n/export · /resume: This Agent runs on Claude Code, which doesn't support this command")
+    expect(within(footer).getByText('↑↓ to choose · Enter or Tab to fill in · Esc to close')).toHaveClass('shrink-0', '@max-[640px]:hidden')
+    // With nothing unavailable the key hints keep their place at any width.
+    await user.clear(input)
+    await user.type(input, '/cop')
+    await waitFor(() => expect(labels()).toEqual(['/copy']))
+    expect(screen.queryByRole('group', { name: 'Not available now' })).toBeNull()
+    expect(screen.getByText('↑↓ to choose · Enter or Tab to fill in · Esc to close')).not.toHaveClass('@max-[640px]:hidden')
+  })
+
   it('Loop Now command descriptions use the server\'s Chinese and English text, picked by UI language; filtering uses that text too', async () => {
     const [session] = platformCommands()
     const ping = { ...session, name: 'ping', invocation: '/ping', argumentHint: '[host]', description: { 'zh-CN': '测一下网络', 'en-US': 'Check the network' } } // check-english: zh (LocalizedText: the Chinese entry is part of the data)
