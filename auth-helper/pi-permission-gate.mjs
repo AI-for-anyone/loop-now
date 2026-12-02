@@ -48,41 +48,109 @@ export function toolPath(p, cwd, home = homedir()) {
   return path.isAbsolute(s) ? path.resolve(s) : path.resolve(cwd, s)
 }
 
-// realPath is where the path really leads: symlinks are followed as far as the path exists, so a link inside the folder
-// that points outside counts as outside and /tmp is /private/tmp on macOS; the part that does not exist yet is kept as
-// it is. A link whose target does not exist yet is followed by hand, as a write through it creates that target. null
-// means it cannot be told (a loop of links, a link that cannot be read, a part that exists but cannot be resolved).
-export function realPath(abs, depth = 0) {
-  if (depth > 40) return null
-  let rest = ''
-  let cur = abs
-  for (;;) {
-    try {
-      return path.join(realpathSync.native(cur), rest)
-    } catch {}
+// Errors that say a part of a path cannot be looked at, so where the path leads cannot be told.
+const UNKNOWN_CODES = ['EACCES', 'EPERM', 'ELOOP', 'EIO']
+const MAX_LINKS = 40
+
+function parts(p) {
+  return String(p).split(process.platform === 'win32' ? /[\\/]+/ : '/')
+}
+
+// walk follows parts from start (a real folder) one at a time, as the system does: a link is followed where it is met,
+// relative to the real folder it is in, and ".." goes up from the real folder reached so far, not from the name it was
+// reached by. Parts that do not exist are kept as written (made, they are plain folders, so ".." from one is the folder
+// above it). It returns {path, real} (real: the path exists, every link in it followed) or null when it cannot be told:
+// a loop of links, a link that cannot be read, or a part that cannot be looked at.
+function walk(start, list, depth) {
+  let cur = start
+  let real = true
+  let missing = 0 // parts at the end of cur that do not exist
+  for (const part of list) {
+    if (part === '' || part === '.') continue
+    if (part === '..') {
+      cur = path.dirname(cur)
+      if (missing > 0) {
+        missing--
+        real = missing === 0
+      }
+      continue
+    }
+    const next = path.join(cur, part)
+    if (!real) {
+      cur = next
+      missing++
+      continue
+    }
     let st = null
     try {
-      st = lstatSync(cur)
+      st = lstatSync(next)
     } catch (err) {
-      // Not there (or a name no file can have) is fine; a part that cannot be looked at cannot be told.
-      if (['EACCES', 'EPERM', 'ELOOP', 'EIO'].includes(err?.code)) return null
+      if (UNKNOWN_CODES.includes(err?.code)) return null
     }
-    if (st?.isSymbolicLink()) {
-      let target
+    if (st === null) {
+      // Not there (or a name no file can have): it and the rest would be made as written, in the real folder reached.
       try {
-        target = readlinkSync(cur)
+        cur = path.join(realpathSync.native(cur), part)
       } catch {
         return null
       }
-      const next = realPath(path.resolve(path.dirname(cur), target), depth + 1)
-      return next === null ? null : path.join(next, rest)
+      real = false
+      missing = 1
+      continue
     }
-    if (st) return null
-    const parent = path.dirname(cur)
-    if (parent === cur) return abs
-    rest = rest ? path.join(path.basename(cur), rest) : path.basename(cur)
-    cur = parent
+    if (st.isSymbolicLink()) {
+      if (depth >= MAX_LINKS) return null
+      let target
+      try {
+        target = readlinkSync(next)
+      } catch {
+        return null
+      }
+      const to = walk(path.isAbsolute(target) ? path.parse(target).root : cur, parts(path.isAbsolute(target) ? target.slice(path.parse(target).root.length) : target), depth + 1)
+      if (to === null) return null
+      cur = to.path
+      real = to.real
+      missing = to.missing
+      continue
+    }
+    cur = next
   }
+  if (real) {
+    try {
+      cur = realpathSync.native(cur)
+    } catch {
+      return null
+    }
+  }
+  return { path: cur, real, missing }
+}
+
+// realPath is where an absolute path really leads: links are followed, so a link inside the folder that points outside
+// counts as outside and /tmp is /private/tmp on macOS; a link whose target does not exist yet is followed to where a
+// write through it lands; the part that does not exist yet is kept as it is. null means it cannot be told (see walk).
+export function realPath(abs) {
+  try {
+    return realpathSync.native(abs)
+  } catch (err) {
+    if (UNKNOWN_CODES.includes(err?.code) && err?.code !== 'ELOOP') return null
+  }
+  const root = path.parse(abs).root
+  return walk(root, parts(abs.slice(root.length)), 0)?.path ?? null
+}
+
+// wordPath is where a word of a shell command leads as the shell hands it to the system: ~ is the home folder, and the
+// rest is walked part by part from the working folder (".." after a folder link goes up from where that link leads,
+// unlike the tools' paths, which Pi resolves by their text first). null as realPath.
+function wordPath(w, cwd, home) {
+  let s = String(w)
+  if (s === '~') s = home
+  else if (s.startsWith('~/')) s = home + '/' + s.slice(2)
+  if (path.isAbsolute(s)) {
+    const root = path.parse(s).root
+    return walk(root, parts(s.slice(root.length)), 0)?.path ?? null
+  }
+  const dir = realPath(path.resolve(cwd))
+  return dir === null ? null : (walk(dir, parts(s), 0)?.path ?? null)
 }
 
 function same(a, b) {
@@ -91,8 +159,12 @@ function same(a, b) {
 
 // inside reports whether the absolute path is the folder or in it, after following symlinks.
 export function inside(abs, cwd) {
+  return within(realPath(abs), cwd)
+}
+
+// within reports whether a real path (realPath, wordPath) is the folder or in it; an unknown one (null) is not.
+function within(target, cwd) {
   const dir = realPath(path.resolve(cwd))
-  const target = realPath(abs)
   if (dir === null || target === null) return false
   if (same(target, dir)) return true
   const rel = path.relative(dir, target)
@@ -139,7 +211,7 @@ function credentialName(p) {
 function credentialWord(w, cwd, home) {
   if (credentialName(w)) return true
   const abs = toolPath(w, cwd, home)
-  const real = realPath(abs) ?? ''
+  const real = wordPath(w, cwd, home) ?? ''
   if (credentialName(abs) || credentialName(real)) return true
   return (KEY_FILE.test(w) || KEY_FILE.test(real)) && (/[\\/]/.test(w) || existsSync(abs))
 }
@@ -471,7 +543,7 @@ function textDanger(s, cwd, home) {
   for (const m of s.matchAll(/(?:^|[^<>&\d])\d?>>?\s*(['"]?)([^\s'";&|)]+)\1/g)) {
     const t = m[2]
     if (NULL_TARGETS.has(t)) continue
-    if (t.includes('$') || !inside(toolPath(t, cwd, home), cwd)) return 'writes outside the working folder'
+    if (t.includes('$') || !within(wordPath(t, cwd, home), cwd)) return 'writes outside the working folder'
   }
   for (const w of s.split(/[\s;&|(`]+/)) {
     const name = path.basename(w)
@@ -494,11 +566,11 @@ export function shellDanger(command, cwd, home = homedir(), depth = 0) {
   for (const c of cmds) {
     const all = [...c.words, ...c.redirects.map((r) => r.target)]
     if (all.some((w) => credentialWord(w, cwd, home))) return CREDENTIAL_REASON
-    if (all.some((w) => realPath(toolPath(w, cwd, home)) === null)) return 'goes through a link whose target cannot be checked'
+    if (all.some((w) => wordPath(w, cwd, home) === null)) return 'goes through a link whose target cannot be checked'
     const outside = (w) => {
       if (w.includes('$') || /^~[^/\\]/.test(w)) return true
       if (cdSeen && !path.isAbsolute(w) && !w.startsWith('~')) return true
-      return !inside(toolPath(w, cwd, home), cwd)
+      return !within(wordPath(w, cwd, home), cwd)
     }
     for (const r of c.redirects) {
       if (r.op.endsWith('&') || r.op.includes('<') || NULL_TARGETS.has(r.target)) continue

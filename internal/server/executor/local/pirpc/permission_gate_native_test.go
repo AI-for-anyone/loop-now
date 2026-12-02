@@ -207,22 +207,44 @@ func TestInstalledPiPermissionGate(t *testing.T) {
 		if err := os.Symlink(filepath.Join(outside, "linked-out.txt"), filepath.Join(work, "out-link")); err != nil {
 			t.Fatal(err)
 		}
+		// Reached through a folder link, a file link going up lands where the system puts it: from the folder the link
+		// really is in. latest -> editions/red, editions/red/draft-link -> ../blue/through-folder.txt lands inside;
+		// away -> <outside>/a/b, <outside>/a/b/up-link -> ../escaped.txt lands outside although its text looks inside.
+		for _, d := range []string{filepath.Join(work, "editions", "blue"), filepath.Join(work, "editions", "red"), filepath.Join(outside, "a", "b")} {
+			if err := os.MkdirAll(d, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for link, target := range map[string]string{
+			filepath.Join(work, "latest"):                        filepath.Join("editions", "red"),
+			filepath.Join(work, "editions", "red", "draft-link"): filepath.Join("..", "blue", "through-folder.txt"),
+			filepath.Join(work, "away"):                          filepath.Join(outside, "a", "b"),
+			filepath.Join(outside, "a", "b", "up-link"):          filepath.Join("..", "escaped.txt"),
+		} {
+			if err := os.Symlink(target, link); err != nil {
+				t.Fatal(err)
+			}
+		}
 		model.set("NO", []map[string]any{
 			{"name": "write", "arguments": map[string]any{"path": "inside.txt", "content": "in"}},
 			{"name": "write", "arguments": map[string]any{"path": out, "content": "out"}},
 			{"name": "write", "arguments": map[string]any{"path": "draft-link", "content": "in"}},
 			{"name": "write", "arguments": map[string]any{"path": "out-link", "content": "out"}},
+			{"name": "write", "arguments": map[string]any{"path": "latest/draft-link", "content": "in"}},
+			{"name": "write", "arguments": map[string]any{"path": "away/up-link", "content": "out"}},
 		})
 		c, asks, _ := start(t, "accept_edits", func(PermissionRequest) PermissionAnswer { return PermissionAnswer{Reason: "Not outside."} }, false)
 		if res, err := c.Prompt(ctx, "write", nil); err != nil || res.Outcome != OutcomeCompleted {
 			t.Fatalf("%+v %v %s", res, err, c.Stderr())
 		}
 		linkedOut := filepath.Join(outside, "linked-out.txt")
-		if len(asks) != 2 || !exists(filepath.Join(work, "inside.txt")) || exists(out) || !exists(filepath.Join(work, "through-link.txt")) || exists(linkedOut) {
-			t.Fatalf("asked %d inside %v outside %v through-link %v linked-out %v", len(asks), exists(filepath.Join(work, "inside.txt")), exists(out),
-				exists(filepath.Join(work, "through-link.txt")), exists(linkedOut))
+		throughFolder, escaped := filepath.Join(work, "editions", "blue", "through-folder.txt"), filepath.Join(outside, "a", "escaped.txt")
+		if len(asks) != 3 || !exists(filepath.Join(work, "inside.txt")) || exists(out) || !exists(filepath.Join(work, "through-link.txt")) || exists(linkedOut) ||
+			!exists(throughFolder) || exists(escaped) || exists(filepath.Join(work, "escaped.txt")) {
+			t.Fatalf("asked %d inside %v outside %v through-link %v linked-out %v through-folder %v escaped %v", len(asks), exists(filepath.Join(work, "inside.txt")),
+				exists(out), exists(filepath.Join(work, "through-link.txt")), exists(linkedOut), exists(throughFolder), exists(escaped))
 		}
-		for range 2 {
+		for range 3 {
 			if a := <-asks; a.req.ToolName != "write" || a.req.Why != "outside_folder" || a.req.Cwd != work {
 				t.Fatalf("request: %+v", a.req)
 			}

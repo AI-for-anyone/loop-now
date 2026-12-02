@@ -33,6 +33,15 @@ symlinkSync(path.join(outsideDir, 'new.txt'), path.join(cwd, 'out-link'))
 symlinkSync(path.join(home, '.ssh', 'new_key'), path.join(cwd, 'key-link'))
 symlinkSync('loop-b', path.join(cwd, 'loop-a'))
 symlinkSync('loop-a', path.join(cwd, 'loop-b'))
+// A folder link, and inside its target a file link whose target (not made yet) goes up a level: the system goes up from
+// the folder the link really is in, not from the name it was reached by.
+mkdirSync(path.join(cwd, 'editions', 'blue'), { recursive: true })
+mkdirSync(path.join(cwd, 'editions', 'red'), { recursive: true })
+symlinkSync(path.join('editions', 'red'), path.join(cwd, 'latest'))
+symlinkSync(path.join('..', 'blue', 'draft.txt'), path.join(cwd, 'editions', 'red', 'draft-link'))
+// A folder link that leads outside: going up from inside it is outside too.
+mkdirSync(path.join(outsideDir, 'a', 'b'), { recursive: true })
+symlinkSync(path.join(outsideDir, 'a', 'b'), path.join(cwd, 'deep'))
 const scratch = [root]
 after(() => scratch.forEach((d) => rmSync(d, { recursive: true, force: true })))
 
@@ -50,6 +59,14 @@ test('a link whose target does not exist yet is followed to where a write throug
   assert.equal(gate.realPath(path.join(cwd, 'chain-link')), path.join(cwd, 'draft.txt'))
   assert.equal(gate.realPath(path.join(cwd, 'out-link')), path.join(outsideDir, 'new.txt'))
   assert.equal(gate.realPath(path.join(cwd, 'loop-a')), null, 'a loop cannot be resolved')
+  // Reached through a folder link, a link going up lands where the system puts it, before and after the file is made.
+  const through = path.join(cwd, 'latest', 'draft-link')
+  const blueDraft = path.join(cwd, 'editions', 'blue', 'draft.txt')
+  assert.equal(gate.realPath(through), blueDraft)
+  writeFileSync(blueDraft, 'x')
+  assert.equal(gate.realPath(through), realpathSync(through))
+  assert.equal(realpathSync(through), blueDraft)
+  rmSync(blueDraft)
   assert.equal(gate.inside(path.join(cwd, 'draft-link'), cwd), true)
   assert.equal(gate.inside(path.join(cwd, 'out-link'), cwd), false)
   assert.equal(gate.inside(path.join(cwd, 'loop-a'), cwd), false)
@@ -175,6 +192,9 @@ test('the danger list', () => {
     'echo x > out-link': 'writes outside',
     'cp a.txt key-link': 'credential',
     'touch loop-a': 'cannot be checked',
+    // The shell goes up from where a folder link really leads.
+    'echo x > deep/../c.txt': 'writes outside',
+    'cp a.txt deep/../../c.txt': 'writes outside',
     'ls notes': 'credential',
     'grep -r key notes/': 'credential',
     'git config --global user.email x': 'settings',
@@ -206,7 +226,8 @@ test('the danger list', () => {
     'npm test', 'cat .env.example', "jq '.data.key' a.json", 'cp a.txt src/', 'find . -name "*.o" -delete', 'git commit -m "su do"',
     'git reset', 'git reset -- src/a.ts', 'git reset HEAD -- src/a.ts', 'git rebase --abort', 'git branch', 'git branch -a', 'git tag v2',
     'git stash', 'git stash pop', 'git checkout -b feature', 'git switch -c feature', 'git commit --fixup HEAD',
-    'echo x > draft-link', 'cp a.txt chain-link',
+    'echo x > draft-link', 'cp a.txt chain-link', 'echo x > latest/draft-link', 'echo x > latest/../c.txt', 'mkdir -p src/x/../y',
+    'touch nope/../c.txt',
     'make 2>&1 | tee build.log', 'mkdir -p src/x', 'echo $(date)']) {
     assert.equal(gate.shellDanger(c, cwd, home), '', c)
   }
@@ -228,6 +249,7 @@ test('what each mode does with each kind of call', () => {
     ['accept_edits', 'write', { path: 'notes/config' }, false, 'ask', 'credential'],
     ['accept_edits', 'write', { path: 'draft-link' }, false, 'allow', 'in_folder'],
     ['accept_edits', 'write', { path: 'chain-link' }, false, 'allow', 'in_folder'],
+    ['accept_edits', 'write', { path: 'latest/draft-link' }, false, 'allow', 'in_folder'],
     ['accept_edits', 'write', { path: 'src/new/file.ts' }, false, 'allow', 'in_folder'],
     ['accept_edits', 'write', { path: 'out-link' }, false, 'ask', 'outside_folder'],
     ['auto', 'write', { path: 'key-link' }, false, 'ask', 'credential'],
