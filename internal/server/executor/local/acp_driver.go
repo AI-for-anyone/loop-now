@@ -75,6 +75,9 @@ type acpFlavor struct {
 	liveModel acpLiveModel
 	// hiddenCommands are the commands the agent advertises that the "/" menu leaves out (see the flavor).
 	hiddenCommands []string
+	// hiddenText are the texts the agent writes into its replies for itself, left out of what the person sees (see
+	// acp.Options.Hidden).
+	hiddenText []string
 }
 
 // acpLiveModel is how an ACP agent switches a live session to another model and effort.
@@ -163,7 +166,10 @@ var antigravityFlavor = acpFlavor{runtime: agentruntime.Antigravity, binary: "ag
 	background:   antigravityBackgroundCommand,
 	writeArgs:    func(string, string) []string { return []string{"acp"} },
 	forget:       forgetAntigravitySession,
-	inputCache:   cacheApart}
+	inputCache:   cacheApart,
+	// A /goal tells the model to write one of these when the goal is met or the person cancels it, for agy to stop
+	// going on; agy has no other markers of this kind (looked for in its program, 1.5.20).
+	hiddenText: []string{"<!-- GOAL_COMPLETE -->", "<!-- GOAL_CANCELLED -->"}}
 
 // sessionIDPattern is what a session id must look like before it names a file or folder to remove.
 var sessionIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
@@ -230,7 +236,7 @@ const (
 
 // clientOptions are the ACP client's options for this flavor.
 func (f acpFlavor) clientOptions(o Options) acp.Options {
-	opts := acp.Options{Kill: procgroup.Kill}
+	opts := acp.Options{Kill: procgroup.Kill, Hidden: f.hiddenText}
 	if f.background != nil {
 		opts.Background = &acp.Background{Holds: f.background, ReplyQuietLimit: acpReplyQuiet, Settle: acpSettle}
 	}
