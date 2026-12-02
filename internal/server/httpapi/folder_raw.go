@@ -98,7 +98,8 @@ func looksLikeText(b []byte) bool {
 
 // rawFolderFile serves one file of a folder as itself for a browser tab (getAgentFolderRawFile and
 // getTaskNodeFolderRawFile). The path comes from the URL path, so a page's relative URLs resolve beside it; the folder's
-// own rules keep it inside the folder (no "..", no symlink out), and files above the preview limit are refused.
+// own rules keep it inside the folder (no "..", no symlink out), and files above the preview limit are refused, except
+// video and audio.
 func (s *Server) rawFolderFile(of folderOf) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		f, err := of(r)
@@ -113,13 +114,14 @@ func (s *Server) rawFolderFile(of folderOf) http.HandlerFunc {
 			return
 		}
 		defer file.Close()
-		if max := s.O.Limits.TextEdit.MaxBytes; max > 0 && info.Size() > max {
-			s.fail(w, r, apperr.TooLarge("The file is larger than the preview limit (Context.limits.textEdit.maxBytes)."))
-			return
-		}
 		head := make([]byte, 512)
 		n, _ := file.ReadAt(head, 0)
 		contentType := rawContentType(name, head[:n])
+		// Video and audio have no size limit: the player asks for byte ranges as it plays, so a long video streams.
+		if max := s.O.Limits.TextEdit.MaxBytes; max > 0 && info.Size() > max && !playsInPlayer(contentType) {
+			s.fail(w, r, apperr.TooLarge("The file is larger than the preview limit (Context.limits.textEdit.maxBytes)."))
+			return
+		}
 		w.Header().Set("Content-Type", contentType)
 		// The file may change while its tab is open; reloading shows the current content.
 		w.Header().Set("Cache-Control", "no-cache")

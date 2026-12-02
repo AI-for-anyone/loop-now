@@ -8,7 +8,7 @@ import remarkCjkFriendlyGfmStrikethrough from 'remark-cjk-friendly-gfm-strikethr
 import remarkGfm from 'remark-gfm'
 import { ImagePreviewDialog } from '@/features/images/ImagePreview'
 import { cn } from '@/lib/utils'
-import { FileCardList, LocalFileCardStrip } from './FileCards'
+import { FileCardList, LocalFileCardStrip, MediaCard, MissingFileCard } from './FileCards'
 import { MermaidBlock } from './MermaidBlock'
 import { createLocalProbeStore, useLocalEntryStatus, type LocalProbeStore } from './local-files'
 import { useLocalFolderImage, useLocalFolderImages, type ReplyFolderContext } from './local-images'
@@ -415,6 +415,24 @@ function LocalFolderImage({
   )
 }
 
+type MarkdownMediaProps = (ComponentProps<'video'> | ComponentProps<'audio'>) & ExtraProps & { 'data-md-local-media'?: string }
+
+// A local video or audio embed (![](clip.mp4)), marked by rehypeLocalFiles: its player stands where the embed is, once the file is
+// known to exist; a missing file shows the not-found card, and nothing is mounted while the reply streams.
+function LocalMediaEmbed(allProps: MarkdownMediaProps) {
+  const { 'data-md-local-media': relativePath, title } = withoutNode(allProps)
+  const folder = useContext(ReplyFolder)
+  const { streaming } = useContext(MarkdownSource)
+  const store = useContext(ProbeStore)
+  const status = useLocalEntryStatus(folder, relativePath ?? '', false, streaming, store)
+  if (relativePath === undefined || !folder || streaming || status === 'loading') return null
+  if (status.kind === 'file' && folder.rawURL) {
+    return <MediaCard relativePath={relativePath} size={status.size} label={title} folder={folder} />
+  }
+  if (status.kind === 'missing') return <MissingFileCard relativePath={relativePath} />
+  return title ? <span>{title}</span> : null
+}
+
 function parseStripPaths(raw: string): string[] {
   try {
     const parsed: unknown = JSON.parse(raw)
@@ -694,7 +712,15 @@ export const Markdown = memo(function Markdown({
           ...(cursor ? [rehypeCursor] : []),
           ...(useLeadLabels ? [rehypeLeadLabel] : []),
         ]}
-        components={{ pre: CodeBlock, a: readme ? ReadmeLink : Link, img: readme ? AltText : Image, div: MarkdownDiv, ...tableComponents }}
+        components={{
+          pre: CodeBlock,
+          a: readme ? ReadmeLink : Link,
+          img: readme ? AltText : Image,
+          div: MarkdownDiv,
+          video: LocalMediaEmbed,
+          audio: LocalMediaEmbed,
+          ...tableComponents,
+        }}
       >
         {text}
       </ReactMarkdown>

@@ -5,7 +5,7 @@ import { nameOf } from '@/features/folders/folder-source'
 import { t } from '@/i18n'
 import { fileCardAppearance, formatFileCardSize, type FileCardGlyph } from './file-cards'
 import { useLocalEntryStatuses, type LocalProbeStore } from './local-files'
-import type { ReplyFolderContext } from './local-images'
+import { replyMediaKind, type ReplyFolderContext } from './local-images'
 import type { FileCardCandidate } from './rehype-local-files'
 
 export const MAX_VISIBLE_FILE_CARDS = 6
@@ -40,6 +40,21 @@ function FileCardGlyphIcon({ glyph }: { glyph: FileCardGlyph }) {
           <path d="M3 10h18M3 15h18M9 4v16" />
         </svg>
       )
+    case 'video':
+      return (
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="3" y="5" width="18" height="14" rx="2" />
+          <path d="m10 9 5 3-5 3z" />
+        </svg>
+      )
+    case 'audio':
+      return (
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M9 18V5l11-2v13" />
+          <circle cx="6" cy="18" r="3" />
+          <circle cx="17" cy="16" r="3" />
+        </svg>
+      )
     case 'file':
       return (
         <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -72,6 +87,98 @@ export interface ResolvedFileCard {
   size?: number
 }
 
+// A video or audio file of the reply folder in the browser's own player, streamed from the raw view by byte ranges. Built
+// from spans (plus <video>, <audio> and <a>, all phrasing content) so an embed can stand inside its paragraph. It never plays
+// by itself: only metadata loads (first frame, duration), with no autoplay or loop, so sound comes only after the person
+// presses play. When the browser cannot play the file, the player gives way to a note and the Open action stays.
+export function MediaCard({
+  relativePath,
+  size,
+  label,
+  folder,
+}: {
+  relativePath: string
+  size?: number
+  label?: string
+  folder: ReplyFolderContext
+}) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null)
+  const media = replyMediaKind(relativePath)
+  const src = folder.rawURL?.(relativePath)
+  if (!media || !src) return null
+  const name = nameOf(relativePath)
+  const appearance = fileCardAppearance(relativePath)
+  const copy = t.folders.fileCards
+  const kindLabel = copy.kinds[appearance.kind]
+  const failed = failedSrc === src
+  const subline = failed ? copy.media.cannotPlay : size !== undefined ? `${kindLabel} · ${formatFileCardSize(size)}` : kindLabel
+  const playerProps = {
+    // iPhone Safari ignores preload and leaves a video black until it plays; a media fragment makes it draw the first frame.
+    src: media === 'video' ? `${src}#t=0.001` : src,
+    controls: true,
+    preload: 'metadata',
+    'aria-label': label || name,
+    onError: () => setFailedSrc(src),
+  } as const
+
+  return (
+    <span
+      className="md-media-card"
+      data-md-media-card={relativePath}
+      data-md-media-kind={media}
+      data-md-media-state={failed ? 'error' : 'ready'}
+      title={relativePath}
+    >
+      {media === 'video' && !failed && <video {...playerProps} playsInline className="md-media-video" />}
+      <span className="md-media-bar">
+        {(media === 'audio' || failed) && (
+          <span className="md-file-card-icon" style={{ backgroundColor: appearance.color }} aria-hidden="true">
+            <FileCardGlyphIcon glyph={appearance.glyph} />
+          </span>
+        )}
+        <span className="md-file-card-meta">
+          <span className="md-file-card-name">{name}</span>
+          <span className="md-file-card-sub">{subline}</span>
+        </span>
+        <a
+          href={src}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="md-media-open"
+          aria-label={copy.media.openLabel(name)}
+          data-md-media-open={relativePath}
+        >
+          <NewTabActionIcon />
+          <span>{copy.media.open}</span>
+        </a>
+      </span>
+      {media === 'audio' && !failed && <audio {...playerProps} className="md-media-audio" />}
+    </span>
+  )
+}
+
+// The gray card of a file the reply names that is no longer in the folder. Spans only, so it can also stand in a paragraph.
+export function MissingFileCard({ relativePath }: { relativePath: string }) {
+  const appearance = fileCardAppearance(relativePath)
+  return (
+    <span
+      className="md-file-card"
+      data-md-file-card={relativePath}
+      data-md-file-card-state="missing"
+      data-md-file-card-kind={appearance.kind}
+      title={relativePath}
+    >
+      <span className="md-file-card-icon" aria-hidden="true">
+        <FileCardGlyphIcon glyph={appearance.glyph} />
+      </span>
+      <span className="md-file-card-meta">
+        <span className="md-file-card-name">{nameOf(relativePath)}</span>
+        <span className="md-file-card-sub">{t.folders.fileCards.missing}</span>
+      </span>
+    </span>
+  )
+}
+
 export function FileCard({
   card,
   folder,
@@ -85,25 +192,8 @@ export function FileCard({
   const appearance = fileCardAppearance(card.relativePath)
   const copy = t.folders.fileCards
 
-  if (card.state === 'missing') {
-    return (
-      <div
-        className="md-file-card"
-        data-md-file-card={card.relativePath}
-        data-md-file-card-state="missing"
-        data-md-file-card-kind={appearance.kind}
-        title={card.relativePath}
-      >
-        <span className="md-file-card-icon" aria-hidden="true">
-          <FileCardGlyphIcon glyph={appearance.glyph} />
-        </span>
-        <span className="md-file-card-meta">
-          <span className="md-file-card-name">{name}</span>
-          <span className="md-file-card-sub">{copy.missing}</span>
-        </span>
-      </div>
-    )
-  }
+  if (card.state === 'missing') return <MissingFileCard relativePath={card.relativePath} />
+  if (replyMediaKind(card.relativePath)) return <MediaCard relativePath={card.relativePath} size={card.size} folder={folder} />
 
   const rawHref = folder.rawURL?.(card.relativePath)
   if (!rawHref) return null

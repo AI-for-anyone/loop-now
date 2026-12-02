@@ -1602,7 +1602,7 @@ export interface paths {
          *     segment percent-encoded, so relative URLs inside an HTML file (its CSS, scripts, images, other pages) resolve to
          *     files beside it in the same folder. The same path rules as the other folder endpoints apply (inside the folder
          *     only, no `..`, no way out through a symlink); a directory answers 422, a file larger than
-         *     `Context.limits.textEdit.maxBytes` 413. Supports Range and conditional requests.
+         *     `Context.limits.textEdit.maxBytes` 413 (except video and audio, below). Supports Range and conditional requests.
          *
          *     The file may have been written by an Agent, so it must never act as the console. Every response of this
          *     endpoint, errors included, carries `Content-Security-Policy: sandbox allow-scripts allow-forms allow-popups
@@ -1615,7 +1615,8 @@ export interface paths {
          *     The one exception is a video or audio file (a `video/*` or `audio/*` content type), served without the
          *     `Content-Security-Policy` header: the browser shows it in its own player, which runs nothing from the file, and a
          *     sandboxed player would ask for the file again with `Origin: null` and never play. `nosniff` and `no-referrer`
-         *     stay, and errors keep the sandbox whatever the file's extension. Such a file is validated by a strong `ETag` only,
+         *     stay, and errors keep the sandbox whatever the file's extension. Such a file has no size limit: the player asks for
+         *     byte ranges as it plays, so a large video streams instead of answering 413. It is validated by a strong `ETag` only,
          *     without `Last-Modified`: a browser that cached it sandboxed under an older version revalidates with a date, which
          *     never matches (`If-Modified-Since` is ignored, a date `If-Range` serves the whole file), so it gets the file again
          *     with the current headers instead of keeping the cached sandbox.
@@ -3809,7 +3810,7 @@ export interface paths {
          *     segment percent-encoded, so relative URLs inside an HTML file (its CSS, scripts, images, other pages) resolve to
          *     files beside it in the same folder. The same path rules as the other folder endpoints apply (inside the folder
          *     only, no `..`, no way out through a symlink); a directory answers 422, a file larger than
-         *     `Context.limits.textEdit.maxBytes` 413. Supports Range and conditional requests.
+         *     `Context.limits.textEdit.maxBytes` 413 (except video and audio, below). Supports Range and conditional requests.
          *
          *     The file may have been written by an Agent, so it must never act as the console. Every response of this
          *     endpoint, errors included, carries `Content-Security-Policy: sandbox allow-scripts allow-forms allow-popups
@@ -3822,7 +3823,8 @@ export interface paths {
          *     The one exception is a video or audio file (a `video/*` or `audio/*` content type), served without the
          *     `Content-Security-Policy` header: the browser shows it in its own player, which runs nothing from the file, and a
          *     sandboxed player would ask for the file again with `Origin: null` and never play. `nosniff` and `no-referrer`
-         *     stay, and errors keep the sandbox whatever the file's extension. Such a file is validated by a strong `ETag` only,
+         *     stay, and errors keep the sandbox whatever the file's extension. Such a file has no size limit: the player asks for
+         *     byte ranges as it plays, so a large video streams instead of answering 413. It is validated by a strong `ETag` only,
          *     without `Last-Modified`: a browser that cached it sandboxed under an older version revalidates with a date, which
          *     never matches (`If-Modified-Since` is ignored, a date `If-Range` serves the whole file), so it gets the file again
          *     with the current headers instead of keeping the cached sandbox.

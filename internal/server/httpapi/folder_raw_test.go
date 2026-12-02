@@ -80,6 +80,10 @@ func TestFolderRawFile(t *testing.T) {
 	write("media/song.opus", "OggS\x00opus")
 	write("media/song.flac", "fLaC\x00")
 	write("media/song.aac", "\xff\xf1aac")
+	bigClip := "\x00\x00\x00\x18ftypmp42" + strings.Repeat("v", 4096) // larger than the test limit
+	write("media/big.mp4", bigClip)
+	write("media/big.flac", "fLaC\x00"+strings.Repeat("a", 2048))
+	write("big.txt", strings.Repeat("t", 2048))
 	outside := t.TempDir()
 	if err := os.WriteFile(filepath.Join(outside, "secret.txt"), []byte("secret"), 0o644); err != nil {
 		t.Fatal(err)
@@ -201,6 +205,24 @@ func TestFolderRawFile(t *testing.T) {
 	}
 	checkRawHeaders(t, "page 304", h)
 
+	// Video and audio have no size limit: the player asks for byte ranges as it plays, so a long video streams. Every
+	// other file keeps the limit (big.html and big.txt answer 413 below).
+	code, part, h = e.do("GET", base+"/raw/media%2Fbig.mp4", nil)
+	if code != 200 || string(part) != bigClip || h.Get("Content-Type") != "video/mp4" {
+		t.Fatalf("a video over the limit, whole: %d len=%d %v", code, len(part), h)
+	}
+	checkMediaHeaders(t, "big media", h)
+	code, part, h = e.do("GET", base+"/raw/media%2Fbig.mp4", nil, "Range", "bytes=4000-4011")
+	if code != 206 || string(part) != strings.Repeat("v", 12) || h.Get("Content-Range") != "bytes 4000-4011/4108" {
+		t.Fatalf("a video over the limit, far range: %d %q %v", code, part, h)
+	}
+	checkMediaHeaders(t, "big media range", h)
+	code, part, h = e.do("GET", base+"/raw/media%2Fbig.flac", nil, "Range", "bytes=0-4")
+	if code != 206 || string(part) != "fLaC\x00" || h.Get("Content-Type") != "audio/flac" {
+		t.Fatalf("audio over the limit, range: %d %q %v", code, part, h)
+	}
+	checkMediaHeaders(t, "big audio range", h)
+
 	// Errors stay sandboxed whatever the extension: only a video or audio file actually served drops the sandbox.
 	code, _, h = e.do("GET", base+"/raw/media%2Fmissing.mp4", nil)
 	if code != 404 {
@@ -246,6 +268,19 @@ func TestFolderRawFile(t *testing.T) {
 		t.Fatalf("HEAD media: %d %v", headResp.StatusCode, headResp.Header)
 	}
 	checkMediaHeaders(t, "head media", headResp.Header)
+	headReq, err = http.NewRequest("HEAD", e.srv.URL+"/api/v1"+base+"/raw/media/big.mp4", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	headResp, err = (&http.Client{}).Do(headReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	headResp.Body.Close()
+	if headResp.StatusCode != 200 || headResp.Header.Get("Content-Length") != "4108" {
+		t.Fatalf("HEAD of a video over the limit gives its size for the player card: %d %v", headResp.StatusCode, headResp.Header)
+	}
+	checkMediaHeaders(t, "head big media", headResp.Header)
 
 	// Path rules, each answer sandboxed too.
 	for _, c := range []struct {
@@ -257,6 +292,7 @@ func TestFolderRawFile(t *testing.T) {
 		{"site", 422, nil},
 		{"escape.txt", 422, nil},
 		{"big.html", 413, nil},
+		{"big.txt", 413, nil},
 		{"site%2F..%2F..%2Fsecret.txt", 422, invalid},
 		{"%2Fetc%2Fpasswd", 422, invalid},
 	} {

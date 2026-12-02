@@ -20,7 +20,7 @@ const KNOWN_FILE_EXTENSIONS = new Set([
   'yaml', 'yml', 'toml', 'ini', 'cfg', 'conf', 'env', 'properties',
   'svg', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'ico', 'bmp',
   'woff', 'woff2', 'ttf', 'otf',
-  'mp4', 'webm', 'mp3', 'wav', 'ogg', 'm4a',
+  'mp4', 'webm', 'm4v', 'mov', 'ogv', 'mp3', 'wav', 'ogg', 'oga', 'm4a', 'aac', 'flac', 'opus',
   'pdf', 'wasm', 'zip', 'gz', 'tgz', 'tar', 'bz2', 'xz', '7z', 'rar', 'zst',
   'go', 'py', 'rs', 'rb', 'java', 'kt', 'swift', 'c', 'h', 'cc', 'cpp', 'hpp', 'cs', 'php',
   'sh', 'bash', 'zsh', 'ps1', 'bat', 'sql', 'graphql', 'gql', 'proto', 'diff', 'patch', 'lock',
