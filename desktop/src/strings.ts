@@ -29,9 +29,14 @@ const zhCN = {
     external: '外部身份连接方式…',
     update: (version: string) => `有新版本 ${version}，去下载…`,
     // A signed release downloads the new version by itself (see updates.ts), then offers to restart.
+    // The switch is off (or a download failed): the version is offered, and downloads on "下载并更新" (Download and Update).
+    offer: (version: string) => `有新版本 ${version}`,
+    download: '下载并更新',
     downloading: (version: string) => `正在下载新版本 ${version}…`,
     downloaded: (version: string) => `新版本 ${version} 已下载，重启后更新`,
     install: '重启并更新',
+    // A checkbox, saved in the shell's settings; usable only when this build can install updates.
+    autoUpdate: '自动下载并安装更新',
     restart: '重启服务',
     quit: '退出 Loop Now',
   },
@@ -167,9 +172,12 @@ const enUS: typeof zhCN = {
     cli: 'Install Command Line Tool…',
     external: 'External Identity Connection…',
     update: (version) => `Version ${version} is available — Download…`,
+    offer: (version) => `Version ${version} is available`,
+    download: 'Download and Update',
     downloading: (version) => `Downloading version ${version}…`,
     downloaded: (version) => `Version ${version} downloaded — restart to update`,
     install: 'Restart and Update',
+    autoUpdate: 'Download and Install Updates Automatically',
     restart: 'Restart Server',
     quit: 'Quit Loop Now',
   },

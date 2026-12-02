@@ -39,11 +39,11 @@ const fakeUpdater = (): FakeUpdater => {
 
 const settle = () => new Promise((resolve) => setImmediate(resolve))
 
-const setup = (mode: 'auto' | 'notify', current = '0.3.9') => {
+const setup = (mode: 'auto' | 'notify', current = '0.3.9', automatic = true) => {
   const updater = fakeUpdater()
   const native = new EventEmitter()
   const notes: string[] = []
-  const checker = new UpdateChecker(updater, (n) => notes.push(n), { mode, current, native })
+  const checker = new UpdateChecker(updater, (n) => notes.push(n), { mode, current, native, automatic })
   const seen: UpdateStatus[] = []
   checker.on('change', (status) => seen.push(status))
   return { updater, native, notes, checker, seen }
@@ -125,12 +125,12 @@ describe('Updating by itself', () => {
     assert.equal(beta.updater.downloads, 1)
   })
 
-  test('A failed download falls back to the download page and is tried again at the next check', async () => {
+  test('A failed download can be started again by hand and is tried again at the next check', async () => {
     const { updater, notes, checker } = setup('auto')
     updater.failDownload = new Error('net::ERR_CONNECTION_RESET')
     updater.emit('update-available', { version: '0.4.0' })
     await settle()
-    assert.deepEqual(checker.status, { state: 'available', version: '0.4.0' })
+    assert.deepEqual(checker.status, { state: 'downloadable', version: '0.4.0' })
     assert.deepEqual(notes, ['Downloading version 0.4.0 failed: net::ERR_CONNECTION_RESET'])
     updater.failDownload = undefined
     updater.emit('update-available', { version: '0.4.0' })
@@ -156,6 +156,53 @@ describe('Updating by itself', () => {
     native.emit('error', new Error('The app is on a read-only volume'))
     assert.deepEqual(failures, ['0.4.0: The app is on a read-only volume'])
     assert.deepEqual(checker.status, { state: 'available', version: '0.4.0' })
+  })
+
+  test('With the switch off, a new version is only offered; downloading it by hand makes it installable the same way', async () => {
+    const { updater, native, checker, seen } = setup('auto', '0.3.9', false)
+    assert.equal(updater.autoInstallOnAppQuit, true)
+    updater.emit('update-available', { version: '0.4.0' })
+    updater.emit('update-available', { version: '0.4.0' })
+    await settle()
+    assert.equal(updater.downloads, 0)
+    assert.deepEqual(seen, [{ state: 'downloadable', version: '0.4.0' }])
+    assert.equal(checker.install(), false)
+    assert.equal(checker.download(), true)
+    assert.equal(checker.download(), false)
+    await settle()
+    assert.equal(updater.downloads, 1)
+    updater.emit('update-downloaded', { version: '0.4.0' })
+    native.emit('update-downloaded')
+    assert.deepEqual(checker.status, { state: 'downloaded', version: '0.4.0' })
+    assert.equal(updater.installs, 0)
+  })
+
+  test('Turning the switch on downloads a version already offered; turning it off stops the next downloads', async () => {
+    const { updater, checker } = setup('auto', '0.3.9', false)
+    const views: boolean[] = []
+    checker.on('change', () => views.push(checker.automatic))
+    updater.emit('update-available', { version: '0.4.0' })
+    checker.setAutomatic(true)
+    await settle()
+    assert.equal(updater.downloads, 1)
+    assert.deepEqual(checker.status, { state: 'downloading', version: '0.4.0' })
+    checker.setAutomatic(false)
+    assert.equal(checker.automatic, false)
+    updater.emit('update-available', { version: '0.4.1' })
+    await settle()
+    assert.equal(updater.downloads, 1)
+    assert.deepEqual(checker.status, { state: 'downloadable', version: '0.4.1' })
+    assert.deepEqual(views, [false, true, true, false, false])
+  })
+
+  test('A build that cannot install keeps the switch to itself: nothing to download by hand either', async () => {
+    const { updater, checker } = setup('notify', '0.3.9', true)
+    updater.emit('update-available', { version: '0.4.0' })
+    assert.equal(checker.download(), false)
+    checker.setAutomatic(true)
+    await settle()
+    assert.equal(updater.downloads, 0)
+    assert.deepEqual(checker.view(), { state: 'available', version: '0.4.0', automatic: true, canInstall: false })
   })
 
   test('When the app does not quit to install, the install counts as failed', async () => {
@@ -241,10 +288,14 @@ describe('Asking before the restart', () => {
 
 describe('The menu bar for updates', () => {
   const s = stringsFor('en-US')
-  const updateItems = (update: UpdateStatus | undefined) => trayItems('running', 'http://127.0.0.1:8780', undefined, s, true, update).slice(2, -10)
+  const updateItems = (update: UpdateStatus | undefined) => trayItems('running', 'http://127.0.0.1:8780', undefined, s, true, update).slice(2, -11)
 
-  test('Download page, downloading, and downloaded with Restart and Update', () => {
+  test('Download page, offered, downloading, and downloaded with Restart and Update', () => {
     assert.deepEqual(updateItems(undefined), [])
+    assert.deepEqual(updateItems({ state: 'downloadable', version: '0.4.0' }), [
+      { label: 'Version 0.4.0 is available', enabled: false },
+      { label: 'Download and Update', enabled: true, action: 'download' },
+    ])
     assert.deepEqual(updateItems({ state: 'none' }), [])
     assert.deepEqual(updateItems({ state: 'available', version: '0.4.0' }), [{ label: 'Version 0.4.0 is available — Download…', enabled: true, action: 'update' }])
     assert.deepEqual(updateItems({ state: 'downloading', version: '0.4.0' }), [{ label: 'Downloading version 0.4.0…', enabled: false }])
@@ -252,5 +303,13 @@ describe('The menu bar for updates', () => {
       { label: 'Version 0.4.0 downloaded — restart to update', enabled: false },
       { label: 'Restart and Update', enabled: true, action: 'install' },
     ])
+  })
+
+  test('The switch is always there, usable only when this build can install updates', () => {
+    const items = (autoUpdate?: { checked: boolean; enabled: boolean }) =>
+      trayItems('running', 'http://127.0.0.1:8780', undefined, s, true, undefined, undefined, autoUpdate).filter((i) => i !== 'separator' && i.action === 'autoUpdate')
+    assert.deepEqual(items({ checked: true, enabled: true }), [{ label: 'Download and Install Updates Automatically', enabled: true, action: 'autoUpdate', checked: true }])
+    assert.deepEqual(items({ checked: false, enabled: true }), [{ label: 'Download and Install Updates Automatically', enabled: true, action: 'autoUpdate', checked: false }])
+    assert.deepEqual(items(undefined), [{ label: 'Download and Install Updates Automatically', enabled: false, action: 'autoUpdate', checked: true }])
   })
 })

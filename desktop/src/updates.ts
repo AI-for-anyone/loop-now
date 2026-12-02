@@ -25,13 +25,19 @@ export type NativeUpdater = {
   on(event: 'error', listener: (err: Error) => void): unknown
 }
 
-// What the shell knows about a newer version: none; available (only the download page, see InstallMode); downloading in the background;
-// downloaded (staged, installs on "Restart and Update" or at the next quit).
+// What the shell knows about a newer version: none; available (only the download page, see InstallMode); downloadable (this build could
+// install it, but the switch for automatic updates is off or a download failed: "Download and Update" fetches it); downloading in the
+// background; downloaded (staged, installs on "Restart and Update" or at the next quit).
 export type UpdateStatus =
   | { state: 'none' }
   | { state: 'available'; version: string }
+  | { state: 'downloadable'; version: string }
   | { state: 'downloading'; version: string }
   | { state: 'downloaded'; version: string }
+
+// What the menu bar and the console show: the status, the switch "Download and install updates automatically" (saved in the shell's
+// settings, on unless turned off), and whether this build can install updates at all (InstallMode auto).
+export type UpdateView = UpdateStatus & { automatic: boolean; canInstall: boolean }
 
 // auto: download in the background and install on the person's word or at the next quit; notify: only point to the download page.
 export type InstallMode = 'auto' | 'notify'
@@ -84,15 +90,17 @@ export function readSignature(bundle: string): Promise<CodeSignature | undefined
 }
 
 // Updates from GitHub Releases, stable and pre-release: checks 10 seconds after start and then every 6 hours. In auto mode a new version
-// downloads in the background and is handed to Squirrel.Mac; it installs only when the person chooses "Restart and Update" (install) or
-// when the app next quits, and the shell never restarts by itself. An installed release never takes a pre-release by itself (it only
-// points to its download page). In notify mode, and whenever downloading or staging fails, the menu bar points to the download page. No
-// checks in development mode (the caller decides whether to call start).
+// downloads in the background (with the switch off, only when the person chooses "Download and Update") and is handed to Squirrel.Mac;
+// it installs only when the person chooses "Restart and Update" (install) or when the app next quits, and the shell never restarts by
+// itself. Turning the switch off stops the next downloads; one already under way finishes. An installed release never takes a
+// pre-release by itself (it only points to its download page). In notify mode, and when Squirrel.Mac refuses an update, the menu bar
+// points to the download page. No checks in development mode (the caller decides whether to call start).
 export class UpdateChecker extends EventEmitter<{ change: [UpdateStatus]; installFailed: [version: string, err: Error] }> {
   status: UpdateStatus = { state: 'none' }
   private readonly timers: NodeJS.Timeout[] = []
   private readonly mode: InstallMode
   private readonly current: string
+  private auto: boolean
   // The version electron-updater has downloaded and handed to Squirrel.Mac, which has not said yet whether it took it.
   private handedOver: string | undefined
   // The version being installed after the person asked; a Squirrel error then means the restart did not happen.
@@ -103,11 +111,12 @@ export class UpdateChecker extends EventEmitter<{ change: [UpdateStatus]; instal
   constructor(
     private readonly updater: Updater,
     private readonly note: (text: string) => void,
-    o: { mode: InstallMode; current: string; native?: NativeUpdater; installTimeoutMs?: number } = { mode: 'notify', current: '0.0.0' },
+    o: { mode: InstallMode; current: string; native?: NativeUpdater; installTimeoutMs?: number; automatic?: boolean } = { mode: 'notify', current: '0.0.0' },
   ) {
     super()
     this.mode = o.mode
     this.current = o.current
+    this.auto = o.automatic ?? true
     this.installTimeoutMs = o.installTimeoutMs ?? 60_000
     // The shell starts downloads itself (see found), so it can leave pre-releases to the download page.
     updater.autoDownload = false
@@ -141,19 +150,50 @@ export class UpdateChecker extends EventEmitter<{ change: [UpdateStatus]; instal
     this.emit('change', status)
   }
 
+  get automatic(): boolean {
+    return this.auto
+  }
+
+  view(): UpdateView {
+    return { ...this.status, automatic: this.auto, canInstall: this.mode === 'auto' }
+  }
+
+  // The switch "Download and install updates automatically" (the caller saves it). Turning it on downloads a version already offered.
+  setAutomatic(on: boolean): void {
+    if (on === this.auto) return
+    this.auto = on
+    this.emit('change', this.status)
+    if (on && this.status.state === 'downloadable') this.fetch(this.status.version)
+  }
+
+  // "Download and Update": downloads the version offered; false when there is none or this build cannot install it.
+  download(): boolean {
+    if (this.mode !== 'auto' || this.status.state !== 'downloadable') return false
+    this.fetch(this.status.version)
+    return true
+  }
+
   private found(version: string): void {
     const s = this.status
-    if (s.state !== 'none' && s.state !== 'available' && s.version === version) return
+    if ((s.state === 'downloading' || s.state === 'downloaded' || (s.state === 'downloadable' && !this.auto)) && s.version === version) return
     if (this.mode === 'notify' || (!prerelease(this.current) && prerelease(version))) {
       this.set({ state: 'available', version })
       return
     }
+    if (!this.auto) {
+      this.set({ state: 'downloadable', version })
+      return
+    }
+    this.fetch(version)
+  }
+
+  private fetch(version: string): void {
     this.handedOver = undefined
     this.set({ state: 'downloading', version })
     this.updater.downloadUpdate().catch((err: Error) => {
       if (this.status.state !== 'downloading' || this.status.version !== version) return
       this.note(`Downloading version ${version} failed: ${err.message}`)
-      this.set({ state: 'available', version })
+      this.set({ state: 'downloadable', version })
     })
   }
 

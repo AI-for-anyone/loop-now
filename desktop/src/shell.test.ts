@@ -375,6 +375,7 @@ describe('Tray menu', () => {
       'Install Command Line Tool…',
       'External Identity Connection…',
       'Restart Server',
+      'Download and Install Updates Automatically (disabled)',
       '—',
       'Quit Loop Now',
     ])
@@ -421,6 +422,8 @@ describe('Tray menu', () => {
     assert.deepEqual(Object.keys(en), Object.keys(zh))
     assert.deepEqual(Object.keys(en.cli), Object.keys(zh.cli))
     assert.deepEqual(Object.keys(en.profile), Object.keys(zh.profile))
+    assert.deepEqual(Object.keys(en.update), Object.keys(zh.update))
+    assert.deepEqual(Object.keys(en.quit), Object.keys(zh.quit))
   })
 
   test('Errors the shell shows itself get text in the UI language and an English message; other errors are shown as they are', () => {

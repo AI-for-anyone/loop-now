@@ -40,7 +40,7 @@ import { readyTimeoutMs, ServerProcess, type ServerState, type StartFailure } fr
 import { SettingsFile } from './settings'
 import { errorText, strings } from './strings'
 import { StatusTray } from './tray'
-import { installMode, readSignature, readWork, releasePage, UpdateChecker, updatePrompt, type UpdateStatus } from './updates'
+import { installMode, readSignature, readWork, releasePage, UpdateChecker, updatePrompt, type UpdateStatus, type UpdateView } from './updates'
 import { MainWindow, type StatusView } from './window'
 
 // The profile has to be settled before the app is ready: userData decides where settings, browser storage and the single-instance lock live.
@@ -65,6 +65,8 @@ if (requested !== undefined) {
 // The console asks for the update state and gets every change (see preload.ts), and asks for "Restart and Update".
 const updateStatusChannel = 'loop-now:update-status'
 const updateInstallChannel = 'loop-now:update-install'
+const updateDownloadChannel = 'loop-now:update-download'
+const updateAutomaticChannel = 'loop-now:update-automatic'
 
 // Background start (--hidden): only the menu bar icon appears, with no window and no Dock icon; the window shows only once the user opens it
 // from the menu bar or the Dock, or opens the app again.
@@ -161,6 +163,21 @@ function run(): void {
   // On macOS the executable is <bundle>/Contents/MacOS/<name>.
   const appBundle = () => resolve(process.execPath, '..', '..', '..')
   const updateStatus = (): UpdateStatus => updates?.status ?? { state: 'none' }
+  const updateView = (): UpdateView => updates?.view() ?? { state: 'none', automatic: settings.read().autoUpdate !== false, canInstall: false }
+
+  // The switch "Download and Install Updates Automatically", from the menu bar or the console: saved, and applied at once.
+  function setAutoUpdate(on: boolean): UpdateView {
+    if (!updates?.view().canInstall) return updateView()
+    settings.update({ autoUpdate: on })
+    note(`Automatic updates turned ${on ? 'on' : 'off'}`)
+    updates.setAutomatic(on)
+    return updateView()
+  }
+
+  // "Download and Update", when the switch is off: downloads the version offered.
+  function downloadUpdate(): 'downloading' | 'unavailable' {
+    return updates?.download() ? 'downloading' : 'unavailable'
+  }
 
   // Decides whether this build updates itself (a packaged macOS release signed with a Developer ID, see installMode) and starts checking.
   async function startUpdates(): Promise<void> {
@@ -174,11 +191,16 @@ function run(): void {
       autoUpdater.setFeedURL({ provider: 'generic', url: feed })
       note(`Updates: from ${feed} instead of GitHub Releases`)
     }
-    const checker = new UpdateChecker(autoUpdater, note, { mode: decided.mode, current: app.getVersion(), native: decided.mode === 'auto' ? squirrel : undefined })
+    const checker = new UpdateChecker(autoUpdater, note, {
+      mode: decided.mode,
+      current: app.getVersion(),
+      native: decided.mode === 'auto' ? squirrel : undefined,
+      automatic: settings.read().autoUpdate !== false,
+    })
     checker.on('change', (status) => {
-      note(status.state === 'none' ? 'No new version' : `New version ${status.version}: ${status.state}`)
+      if (status.state !== 'none') note(`New version ${status.version}: ${status.state}`)
       tray?.update(server.state, server.url, server.externalUrl)
-      window.send(updateStatusChannel, status)
+      window.send(updateStatusChannel, checker.view())
     })
     checker.on('installFailed', (version, err) => void installFailed(version, err))
     updates = checker
@@ -451,8 +473,10 @@ function run(): void {
         note,
       }),
     )
-    ipcMain.handle(updateStatusChannel, (event) => (window.trusts(event) ? updateStatus() : { state: 'none' }))
+    ipcMain.handle(updateStatusChannel, (event) => (window.trusts(event) ? updateView() : undefined))
     ipcMain.handle(updateInstallChannel, (event) => (window.trusts(event) ? restartAndUpdate() : 'unavailable'))
+    ipcMain.handle(updateDownloadChannel, (event) => (window.trusts(event) ? downloadUpdate() : 'unavailable'))
+    ipcMain.handle(updateAutomaticChannel, (event, on: unknown) => (window.trusts(event) && typeof on === 'boolean' ? setAutoUpdate(on) : undefined))
     ipcMain.on('loop-now:appearance', (event, raw) => {
       if (!window.trusts(event)) return
       const appearance = parseAppearance(raw)
@@ -481,6 +505,8 @@ function run(): void {
           if (status.state !== 'none') void shell.openExternal(releasePage(status.version))
         },
         install: () => void restartAndUpdate(),
+        download: () => void downloadUpdate(),
+        autoUpdate: () => void setAutoUpdate(!updateView().automatic),
         open: () => window.show(),
         browser: () => server.url && void shell.openExternal(server.url),
         logs: () => void shell.openPath(logDir),
@@ -490,7 +516,7 @@ function run(): void {
         quit: () => void quit(true),
       },
       profile,
-      updateStatus,
+      updateView,
       platform,
       cliLocation.available,
     )

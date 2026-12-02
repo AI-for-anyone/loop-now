@@ -13,6 +13,8 @@ export type Settings = {
   appearance?: DesktopAppearance
   // Whether the first-launch prompt to install loopctl has already been shown, so it never nags again.
   cliPrompted?: boolean
+  // The switch "Download and install updates automatically" (updates.ts); on unless set to false.
+  autoUpdate?: boolean
 }
 
 export class SettingsFile {

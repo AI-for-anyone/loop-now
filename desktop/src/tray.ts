@@ -4,10 +4,11 @@ import { current, trayIcon, type PlatformId } from './platform'
 import { defaultProfile, overridableDirs, type Profile } from './profile'
 import type { ServerState } from './server'
 import { strings, type Strings } from './strings'
-import type { UpdateStatus } from './updates'
+import type { UpdateStatus, UpdateView } from './updates'
 
-export type TrayAction = 'update' | 'install' | 'open' | 'browser' | 'logs' | 'cli' | 'external' | 'restart' | 'quit'
-export type TrayItem = { label: string; enabled: boolean; action?: TrayAction } | 'separator'
+export type TrayAction = 'update' | 'download' | 'install' | 'autoUpdate' | 'open' | 'browser' | 'logs' | 'cli' | 'external' | 'restart' | 'quit'
+// checked makes the item a checkbox.
+export type TrayItem = { label: string; enabled: boolean; action?: TrayAction; checked?: boolean } | 'separator'
 
 const serving = (state: ServerState, url: string | undefined): url is string => (state === 'running' || state === 'degraded') && url !== undefined
 
@@ -29,6 +30,11 @@ function updateItems(update: UpdateStatus | undefined, s: Strings): TrayItem[] {
   switch (update?.state) {
     case 'available':
       return [{ label: s.tray.update(update.version), enabled: true, action: 'update' }]
+    case 'downloadable':
+      return [
+        { label: s.tray.offer(update.version), enabled: false },
+        { label: s.tray.download, enabled: true, action: 'download' },
+      ]
     case 'downloading':
       return [{ label: s.tray.downloading(update.version), enabled: false }]
     case 'downloaded':
@@ -52,6 +58,8 @@ export function trayItems(
   packaged = true,
   update?: UpdateStatus,
   externalUrl?: string,
+  // The switch "Download and Install Updates Automatically"; undefined before updates start (development): shown on and greyed.
+  autoUpdate?: { checked: boolean; enabled: boolean },
 ): TrayItem[] {
   return [
     { label: trayStatus(state, url, s), enabled: false },
@@ -65,6 +73,7 @@ export function trayItems(
     { label: s.tray.cli, enabled: packaged, action: 'cli' },
     { label: s.tray.external, enabled: serving(state, url) && externalUrl !== undefined, action: 'external' },
     { label: s.tray.restart, enabled: state !== 'starting' && state !== 'stopping', action: 'restart' },
+    { label: s.tray.autoUpdate, enabled: autoUpdate?.enabled ?? false, action: 'autoUpdate', checked: autoUpdate?.checked ?? true },
     'separator',
     { label: s.tray.quit, enabled: true, action: 'quit' },
   ]
@@ -76,8 +85,8 @@ export class StatusTray {
   constructor(
     private readonly actions: Record<TrayAction, () => void>,
     private readonly profile: Profile | undefined,
-    // What the update check found; undefined before it has run.
-    private readonly newVersion: () => UpdateStatus | undefined,
+    // What the update check found, with the switch for automatic updates; undefined before updates start.
+    private readonly newVersion: () => UpdateView | undefined,
     platform: PlatformId = current,
     private readonly cliAvailable: boolean = app.isPackaged,
   ) {
@@ -90,15 +99,21 @@ export class StatusTray {
     if (platform === 'win32') this.tray.on('click', () => this.actions.open())
   }
 
+  private autoUpdate(): { checked: boolean; enabled: boolean } | undefined {
+    const view = this.newVersion()
+    return view && { checked: view.automatic, enabled: view.canInstall }
+  }
+
   update(state: ServerState, url: string | undefined, externalUrl?: string): void {
     const s = strings()
     this.tray.setToolTip(`Loop Now · ${profileName(this.profile, s)} — ${trayStatus(state, url, s)}`)
     this.tray.setContextMenu(
       Menu.buildFromTemplate(
-        trayItems(state, url, this.profile, s, this.cliAvailable, this.newVersion(), externalUrl).map((item) => {
+        trayItems(state, url, this.profile, s, this.cliAvailable, this.newVersion(), externalUrl, this.autoUpdate()).map((item) => {
           if (item === 'separator') return { type: 'separator' }
           const action = item.action
-          return { label: item.label, enabled: item.enabled, click: action ? this.actions[action] : undefined }
+          const checkbox = item.checked === undefined ? {} : { type: 'checkbox' as const, checked: item.checked }
+          return { label: item.label, enabled: item.enabled, ...checkbox, click: action ? this.actions[action] : undefined }
         }),
       ),
     )
