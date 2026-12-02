@@ -1,6 +1,6 @@
 {
   "name": "loop-now-browser-extension",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Loop Now's Chrome extension: lets Loop Now Agents use the person's Chrome, in the shared \"Loop Now\" tab group",
   "license": "Apache-2.0",
@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.test.json",
     "build": "node scripts/build.mjs",
     "test": "node --test \"test/*.test.ts\"",
-    "check:text": "node scripts/check-text.mjs"
+    "check:text": "node scripts/check-text.mjs",
+    "pack": "node scripts/pack.mjs"
   },
   "devDependencies": {
     "@types/chrome": "0.3.9",

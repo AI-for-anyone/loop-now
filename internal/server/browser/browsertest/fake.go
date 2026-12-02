@@ -64,6 +64,8 @@ type Options struct {
 	Key     string
 	Version string
 	Tabs    []Tab // Agent tabs it already has (a reconnect)
+	// Source is how it found the server (folder, pairing, nativeHost); empty says nothing, like an older extension.
+	Source string
 }
 
 // Connect connects to a server's extension endpoint (a ws:// address) and says hello. A refused hello is not an
@@ -91,6 +93,9 @@ func Connect(url string, o Options) (*Extension, error) {
 		version = "0.0.1"
 	}
 	hello := map[string]any{"type": "hello", "key": o.Key, "version": version, "chrome": "158.0.0.0", "tabs": e.list()}
+	if o.Source != "" {
+		hello["source"] = o.Source
+	}
 	if err := e.send(hello); err != nil {
 		return nil, err
 	}

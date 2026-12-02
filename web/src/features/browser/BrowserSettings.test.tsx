@@ -10,7 +10,9 @@ import { server } from '@/test/server'
 import { baseHandlers } from '@/test/shell'
 
 const connected: Schemas['BrowserState'] = {
-  extension: { connected: true, version: '0.1.0', bundledVersion: '0.1.0', chrome: '158.0.8127.107', connectedAt: '2026-12-02T03:00:00Z' },
+  extension: { connected: true, version: '0.1.0', bundledVersion: '0.1.0', chrome: '158.0.8127.107', connectedAt: '2026-12-02T03:00:00Z', source: 'folder' },
+  storeUrl: null,
+  nativeHost: { installed: false, browsers: [] },
   folder: '/Users/me/Library/Application Support/Loop Now/default/browser-extension',
   agents: [
     { agentId: '01a234ee-0000-7000-8000-000000000001', projectId: null, name: 'publisher', runtime: 'claude-code' },
@@ -48,6 +50,10 @@ function browserApi(initial: Schemas['BrowserState']) {
       state = { ...state, siteGrants: [] }
       return new HttpResponse(null, { status: 204 })
     }),
+    http.post(apiUrl('/browser/pairing-codes'), () => {
+      calls.push('code')
+      return HttpResponse.json({ code: calls.filter((c) => c === 'code').length === 1 ? 'K7QM-2XDA' : 'HR4T-9WPC', server: 'http://127.0.0.1:53157', expiresAt: '2026-12-02T06:30:00Z' }, { status: 201 })
+    }),
     http.post(apiUrl('/browser/extension-folder/reveal'), () => {
       calls.push('reveal')
       return new HttpResponse(null, { status: 204 })
@@ -72,8 +78,13 @@ describe('Settings › Browser', () => {
     const extension = await screen.findByRole('region', { name: 'Chrome extension' })
     expect(within(extension).getByText('Connected')).toBeInTheDocument()
     expect(within(extension).getByText('Google Chrome 158.0.8127.107')).toBeInTheDocument()
-    expect(within(extension).getByText('This computer, 127.0.0.1 only')).toBeInTheDocument()
-    const install = region('First install')
+    expect(within(extension).getByText('This computer, development copy')).toBeInTheDocument()
+    const install = region('Install')
+    // Not in the store yet: the development copy is the way for now.
+    expect(within(install).getByText(/not in the Chrome Web Store yet/)).toBeInTheDocument()
+    expect(within(install).queryByRole('link', { name: 'Open the Chrome Web Store' })).toBeNull()
+    expect(within(install).getByText(/Loop Now did not tell Chrome where it is/)).toBeInTheDocument()
+    expect(within(install).getByText('For development')).toBeInTheDocument()
     expect(within(install).getByText('chrome://extensions')).toBeInTheDocument()
     expect(within(install).getByText(connected.folder!)).toBeInTheDocument()
     // Reveal needs this computer's own dialog support (the local door on a Mac); a plain browser test has none.
@@ -115,7 +126,7 @@ describe('Settings › Browser', () => {
   })
 
   it('without the extension it says so and how to install; an older copy asks for a reload', async () => {
-    browserApi({ ...connected, extension: { connected: false, version: null, bundledVersion: '0.1.0', chrome: null, connectedAt: null }, tabs: [] })
+    browserApi({ ...connected, extension: { connected: false, version: null, bundledVersion: '0.1.0', chrome: null, connectedAt: null, source: null }, tabs: [] })
     await open()
     expect(await screen.findByText('Not connected')).toBeInTheDocument()
     expect(screen.getByText(/The extension is not connected: Chrome is closed/)).toBeInTheDocument()
@@ -145,9 +156,55 @@ describe('Settings › Browser', () => {
     })
     const calls = browserApi(connected)
     const { user } = await open()
-    const install = await screen.findByRole('region', { name: 'First install' })
+    const install = await screen.findByRole('region', { name: 'Install' })
+    await user.click(within(install).getByText('For development'))
     await user.click(await within(install).findByRole('button', { name: /Show in/ }))
     await waitFor(() => expect(calls).toEqual(['reveal']))
+  })
+
+  it('from the Chrome Web Store: a link to the listing, connected by itself, and no reload asked for another version', async () => {
+    browserApi({
+      ...connected,
+      extension: { ...connected.extension, version: '0.3.1', bundledVersion: '0.3.0', source: 'nativeHost' },
+      storeUrl: 'https://chromewebstore.google.com/detail/abcdefghijklmnopabcdefghijklmnop',
+      nativeHost: { installed: true, browsers: ['Google Chrome', 'Microsoft Edge'] },
+    })
+    await open()
+    const extension = await screen.findByRole('region', { name: 'Chrome extension' })
+    expect(within(extension).getByText('This computer, found by itself')).toBeInTheDocument()
+    expect(within(extension).getByText('0.3.1')).toBeInTheDocument()
+    expect(within(extension).queryByText('Needs a reload')).toBeNull()
+    const install = region('Install')
+    const link = within(install).getByRole('link', { name: 'Open the Chrome Web Store' })
+    expect(link).toHaveAttribute('href', 'https://chromewebstore.google.com/detail/abcdefghijklmnopabcdefghijklmnop')
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(within(install).getByText(/Loop Now told Google Chrome, Microsoft Edge where it is/)).toBeInTheDocument()
+    expect(within(install).getByText(/Not connecting by itself/)).toBeInTheDocument()
+  })
+
+  it('gets a pairing code with the address to enter in the extension, and a new one on request', async () => {
+    const calls = browserApi({ ...connected, extension: { ...connected.extension, connected: false, version: null, source: null } })
+    const { user } = await open()
+    const install = await screen.findByRole('region', { name: 'Install' })
+    await user.click(within(install).getByRole('button', { name: 'Get a code' }))
+    expect(await within(install).findByText('K7QM-2XDA')).toBeInTheDocument()
+    expect(within(install).getByText('http://127.0.0.1:53157')).toBeInTheDocument()
+    expect(within(install).getByText(/Works once, until/)).toBeInTheDocument()
+    await user.click(within(install).getByRole('button', { name: 'Get a new code' }))
+    expect(await within(install).findByText('HR4T-9WPC')).toBeInTheDocument()
+    expect(calls).toEqual(['code', 'code'])
+  })
+
+  it('at the remote door it says codes are made on the computer itself', async () => {
+    context.door = 'remote'
+    onTestFinished(() => {
+      context.door = 'local'
+    })
+    browserApi(connected)
+    await open()
+    const install = await screen.findByRole('region', { name: 'Install' })
+    expect(await within(install).findByText(/Codes are made only on the computer Loop Now runs on/)).toBeInTheDocument()
+    expect(within(install).queryByRole('button', { name: 'Get a code' })).toBeNull()
   })
 
   it('a refused close says why', async () => {

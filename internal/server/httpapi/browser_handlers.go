@@ -107,6 +107,20 @@ func (s *Server) revealBrowserExtensionFolder(w http.ResponseWriter, r *http.Req
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// createBrowserPairingCode is POST /browser/pairing-codes: a one-time code the extension trades for its key.
+func (s *Server) createBrowserPairingCode(w http.ResponseWriter, r *http.Request) {
+	if s.Browser == nil {
+		s.fail(w, r, errNoBrowser)
+		return
+	}
+	out, err := s.Browser.NewPairingCode()
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, out)
+}
+
 // runBrowserAction is the Agent API's POST /browser/actions: one browser tool for the calling instance.
 func (s *Server) runBrowserAction(w http.ResponseWriter, r *http.Request) {
 	if s.Browser == nil {

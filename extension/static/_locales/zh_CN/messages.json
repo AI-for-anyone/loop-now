@@ -5,7 +5,7 @@
   "statusConnecting": { "message": "正在连 Loop Now…" },
   "statusOffline": { "message": "没连上：这台电脑上的 Loop Now 没开，或者连不上" },
   "statusRefused": { "message": "Loop Now 不认这个扩展：$1" },
-  "statusNoConfig": { "message": "这个文件夹里没有 Loop Now 的设置。请加载 Loop Now › 设置 › 浏览器 里给出的文件夹。" },
+  "statusNoConfig": { "message": "还没设置好" },
   "tabsHeading": { "message": "“Loop Now”组里的标签 · $1" },
   "noTabs": { "message": "现在没有 Agent 开着的标签。" },
   "ownerTask": { "message": "$1 · 任务 #$2" },
@@ -19,5 +19,18 @@
   "handOverAlready": { "message": "这个标签已经在“Loop Now”组里了。" },
   "handOverFailed": { "message": "没交成：$1" },
   "handedTag": { "message": "你交给的" },
-  "takeBack": { "message": "收回" }
+  "takeBack": { "message": "收回" },
+  "pairHeading": { "message": "用配对码连上" },
+  "pairHint": { "message": "在 Loop Now 里打开 设置 › 浏览器，点“获取配对码”，把它给出的地址和配对码填在这里。" },
+  "pairAddress": { "message": "地址" },
+  "pairCode": { "message": "配对码" },
+  "pairSubmit": { "message": "连上" },
+  "pairing": { "message": "正在连…" },
+  "pairNotLocal": { "message": "这不是这台电脑上 Loop Now 的地址（比如 http://127.0.0.1:8780）。" },
+  "pairNoCode": { "message": "请填 Loop Now 给出的配对码。" },
+  "pairFailed": { "message": "没连上：$1" },
+  "pairedWith": { "message": "已用配对码连上。" },
+  "pairForget": { "message": "忘掉" },
+  "pairIntro": { "message": "在这台电脑上打开 Loop Now 应用，扩展会自己连上；或者用配对码连上：" },
+  "pairOffer": { "message": "要连另一个 Loop Now？用配对码连…" }
 }

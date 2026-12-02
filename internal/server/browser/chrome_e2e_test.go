@@ -176,7 +176,7 @@ func TestRealChrome(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 	dir := t.TempDir()
-	folder, err := browser.PrepareFolder(ext, filepath.Join(dir, "ext"), srv.URL)
+	folder, err := browser.PrepareFolder(ext, filepath.Join(dir, "ext"), srv.URL, testKey)
 	if err != nil || folder.Path == "" {
 		t.Fatalf("folder: %+v %v", folder, err)
 	}
@@ -486,7 +486,7 @@ func TestRealChromeDebuggerBar(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 	dir := t.TempDir()
-	folder, err := browser.PrepareFolder(ext, filepath.Join(dir, "ext"), srv.URL)
+	folder, err := browser.PrepareFolder(ext, filepath.Join(dir, "ext"), srv.URL, testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

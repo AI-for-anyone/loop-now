@@ -1,11 +1,11 @@
 {
   "name": { "message": "Loop Now" },
-  "description": { "message": "Lets your Loop Now Agents use this Chrome: their tabs sit in the \"Loop Now\" tab group, and they touch none of yours unless you hand one over." },
+  "description": { "message": "Lets your Loop Now Agents use this Chrome in a \"Loop Now\" tab group. They never touch your own tabs unless you hand one over." },
   "statusConnected": { "message": "Connected to Loop Now on this computer" },
   "statusConnecting": { "message": "Connecting to Loop Now…" },
   "statusOffline": { "message": "Not connected: Loop Now is not running here, or cannot be reached" },
   "statusRefused": { "message": "Loop Now refused this extension: $1" },
-  "statusNoConfig": { "message": "This folder has no Loop Now settings. Load the folder that Loop Now › Settings › Browser shows." },
+  "statusNoConfig": { "message": "Not set up" },
   "tabsHeading": { "message": "Tabs in the \"Loop Now\" group · $1" },
   "noTabs": { "message": "No Agent tabs are open." },
   "ownerTask": { "message": "$1 · task #$2" },
@@ -19,5 +19,18 @@
   "handOverAlready": { "message": "This tab is already in the \"Loop Now\" group." },
   "handOverFailed": { "message": "Not handed over: $1" },
   "handedTag": { "message": "handed over" },
-  "takeBack": { "message": "Take back" }
+  "takeBack": { "message": "Take back" },
+  "pairHeading": { "message": "Connect with a code" },
+  "pairHint": { "message": "In Loop Now, open Settings › Browser and click “Get a code”. Enter the address and the code it shows." },
+  "pairAddress": { "message": "Address" },
+  "pairCode": { "message": "Code" },
+  "pairSubmit": { "message": "Connect" },
+  "pairing": { "message": "Connecting…" },
+  "pairNotLocal": { "message": "That is not an address of Loop Now on this computer (such as http://127.0.0.1:8780)." },
+  "pairNoCode": { "message": "Enter the code Loop Now shows." },
+  "pairFailed": { "message": "Not connected: $1" },
+  "pairedWith": { "message": "Paired with a code." },
+  "pairForget": { "message": "Forget" },
+  "pairIntro": { "message": "Start the Loop Now app on this computer and the extension connects by itself. Or connect it with a code:" },
+  "pairOffer": { "message": "Another Loop Now? Connect with a code…" }
 }

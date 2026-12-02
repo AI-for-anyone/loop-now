@@ -1,10 +1,11 @@
-// The extension's service worker: it connects to the Loop Now server on this computer (the address and key are in
-// loop-now.json, which Loop Now writes into the folder it gives the person), keeps the Agent tabs in the shared
+// The extension's service worker: it connects to the Loop Now server on this computer (found as connection.ts says: a
+// development folder's loop-now.json, a pairing the person made, or Chrome's native messaging), keeps the Agent tabs in the shared
 // "Loop Now" tab group (with the tabs the person hands over to an Agent from the popup), and does the browser tools'
 // work in them. Reading uses chrome.scripting and chrome.tabs.captureVisibleTab; only clicking, typing and pressing
 // keys attach the debugger (Chrome shows its "started debugging" bar then), which lets go after IDLE_DETACH_MS without
 // input.
 import { captureIfFront } from './capture.ts'
+import { findServer, loopbackServer, NATIVE_HOST, pairWith, type Source } from './connection.ts'
 import { keyEvents, parseKey } from './keys.ts'
 import { Owned, type OwnedTab, type OwnerLabel } from './owned.ts'
 
@@ -23,15 +24,11 @@ const REQUEST_TIMEOUT_MS = 15_000
 
 type State = 'connecting' | 'connected' | 'offline' | 'refused' | 'no-config'
 
-interface Config {
-  server: string
-  key: string
-}
-
 let ws: WebSocket | null = null
 let state: State = 'offline'
 let refusal = ''
 let server = ''
+let source: Source | '' = ''
 let pingTimer: ReturnType<typeof setInterval> | undefined
 let owned = new Owned()
 let groupId: number | undefined
@@ -119,16 +116,20 @@ async function openSocket(): Promise<void> {
   await loaded
   if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return
   if (await reloadIfReplaced()) return
-  let cfg: Config
-  try {
-    cfg = JSON.parse((await readFile('loop-now.json')) ?? '') as Config
-    if (!cfg.server || !cfg.key) throw new Error('incomplete')
-  } catch {
+  const cfg = await findServer({
+    folder: async () => JSON.parse((await readFile('loop-now.json')) ?? 'null'),
+    paired: async () => ((await chrome.storage.local.get('pairing')).pairing as { server: string; key: string } | undefined) ?? null,
+    native: () => chrome.runtime.sendNativeMessage(NATIVE_HOST, { type: 'connection' }),
+  })
+  if (!cfg) {
     state = 'no-config'
+    server = ''
+    source = ''
     await badge()
     return
   }
   server = cfg.server
+  source = cfg.source
   const version = await chromeVersion()
   // The handlers go on before anything else is awaited: a socket to this computer can open at once, and an open event
   // without its handler would leave the hello unsaid.
@@ -136,7 +137,7 @@ async function openSocket(): Promise<void> {
   ws = sock
   state = 'connecting'
   sock.onopen = () => {
-    send(sock, { type: 'hello', key: cfg.key, version: chrome.runtime.getManifest().version, chrome: version, tabs: owned.forServer() })
+    send(sock, { type: 'hello', key: cfg.key, version: chrome.runtime.getManifest().version, chrome: version, tabs: owned.forServer(), source: cfg.source })
     clearInterval(pingTimer)
     // A message every PING_MS keeps the worker alive while connected (Chrome stops an idle one after 30 s).
     pingTimer = setInterval(() => send(sock, { type: 'ping' }), PING_MS)
@@ -654,17 +655,51 @@ chrome.debugger.onDetach.addListener((source) => {
 
 // ---- The popup ----
 
+// pair trades a pairing code from Loop Now › Settings › Browser for the key, keeps both, and connects with them.
+async function pair(address: string, code: string): Promise<void> {
+  const at = loopbackServer(address)
+  if (!at) throw new Error(chrome.i18n.getMessage('pairNotLocal'))
+  const key = await pairWith(at, code)
+  await chrome.storage.local.set({ pairing: { server: at, key } })
+  await reconnect()
+}
+
+// forgetPairing drops the pairing, so the extension finds Loop Now by itself again.
+async function forgetPairing(): Promise<void> {
+  await chrome.storage.local.remove('pairing')
+  await reconnect()
+}
+
+async function reconnect(): Promise<void> {
+  const old = ws
+  ws = null
+  if (old) {
+    old.onclose = null
+    old.close()
+  }
+  clearInterval(pingTimer)
+  for (const p of requests.values()) p.reject(new Error(chrome.i18n.getMessage('statusOffline')))
+  requests.clear()
+  state = 'offline'
+  refusal = ''
+  await connect()
+  // Wait a moment for the server's welcome or refusal, so the popup shows how it went.
+  const now = (): State => state
+  for (let i = 0; i < 20 && now() === 'connecting'; i++) await sleep(100)
+}
+
 interface PopupState {
   state: State
   refusal: string
   server: string
+  source: Source | ''
   tabs: { tabId: number; title: string; url: string; label: OwnerLabel; handed: boolean }[]
   // agents: the Agents a tab can be handed to (for 'agents'); error: why the popup's request did not work.
   agents?: unknown[]
   error?: string
 }
 
-chrome.runtime.onMessage.addListener((msg: { type: string; tabId?: number; agentId?: string }, _sender, reply) => {
+chrome.runtime.onMessage.addListener((msg: { type: string; tabId?: number; agentId?: string; server?: string; code?: string }, _sender, reply) => {
   void (async () => {
     await loaded
     let agents: unknown[] | undefined
@@ -692,6 +727,12 @@ chrome.runtime.onMessage.addListener((msg: { type: string; tabId?: number; agent
         case 'connect':
           await connect()
           break
+        case 'pair':
+          await pair(msg.server ?? '', msg.code ?? '')
+          break
+        case 'forget-pairing':
+          await forgetPairing()
+          break
       }
     } catch (e) {
       error = e instanceof Error ? e.message : String(e)
@@ -700,6 +741,7 @@ chrome.runtime.onMessage.addListener((msg: { type: string; tabId?: number; agent
       state,
       refusal,
       server,
+      source,
       tabs: owned.list().map((t) => ({ tabId: t.tabId, title: t.title, url: t.url, label: t.label, handed: t.handed === true })),
       agents,
       error,

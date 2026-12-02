@@ -5,7 +5,8 @@ import "encoding/json"
 // The messages between the server and Loop Now's Chrome extension: JSON text messages on one WebSocket
 // (GET /browser-extension/v1/connect on the console port, loopback only).
 //
-//	extension -> server  hello    {key, version, chrome, tabs}                   first message, within helloTimeout
+//	extension -> server  hello    {key, version, chrome, tabs, source}           first message, within helloTimeout;
+//	                                                                             source: how it found the server
 //	server -> extension  welcome  {bundledVersion, close, release}               tabs whose owner is gone: close the
 //	                                                                             Agents' own, give back (release) the
 //	                                                                             ones the person handed over
@@ -18,6 +19,9 @@ import "encoding/json"
 //	extension -> server  stop                                                     "Stop all" in its popup
 //	extension -> server  request  {id, method, params}                           for its popup (requests below)
 //	server -> extension  response {id, result} or {id, error}
+//
+// Before it has a key, the extension trades a pairing code for it (POST /browser-extension/v1/pair, loopback only, from
+// an extension page): {code} -> 200 {key}, or 403 {error} when the code is wrong, used or out of date.
 //
 // A call's method is a browser tool's name (browsertools) or one of the methods below; its params are the tool's
 // input plus owner (the calling instance), which the extension checks against the tab's owner again.
@@ -77,6 +81,7 @@ type message struct {
 	Key            string   `json:"key,omitempty"`
 	Version        string   `json:"version,omitempty"`
 	Chrome         string   `json:"chrome,omitempty"`
+	Source         string   `json:"source,omitempty"`
 	Tabs           []extTab `json:"tabs,omitempty"`
 	BundledVersion string   `json:"bundledVersion,omitempty"`
 	Close          []int    `json:"close,omitempty"`

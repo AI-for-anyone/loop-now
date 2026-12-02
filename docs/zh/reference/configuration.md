@@ -39,7 +39,7 @@
 | --- | --- |
 | `LOOP_NOW_NODE_BIN` | 用于运行插件宿主的 Node 二进制路径 |
 | `LOOP_NOW_LOOPCTL_DIST_DIR` | 存放配套版本 `loopctl` 发行包的目录（发行包里默认取 `loop-server` 旁边的） |
-| `LOOP_NOW_BROWSER_EXTENSION_DIR` | 构建好的 Chrome 扩展（`extension/dist`）；发行包里默认取 `loop-server` 旁边的 `browser-extension/`。没有的话，设置 › 浏览器 会说这个版本没带扩展 |
+| `LOOP_NOW_BROWSER_EXTENSION_DIR` | 构建好的 Chrome 扩展（`extension/dist`）；发行包里默认取 `loop-server` 旁边的 `browser-extension/`。没有的话，设置 › 浏览器 里没有开发用的副本（Chrome 应用商店装的扩展照样能连） |
 
 ## 发行包与桌面壳
 
@@ -50,7 +50,8 @@
 | `loop-server` | 内嵌控制台的服务端，在自己的端口上于 `/` 提供控制台 |
 | `loopctl-dist/` | 各平台的 `loopctl` |
 | `plugins/host/main.js`、`plugins/official/` | 插件宿主与官方插件 |
-| `browser-extension/` | Loop Now 的 Chrome 扩展；服务端在 `<数据目录>/browser-extension` 里放一份给你加载（见 [Agent 用你的 Chrome](../guide/browser.md)） |
+| `loop-now-browser-host` | Chrome 的 native messaging 帮手程序，告诉 Loop Now 的扩展这个服务端在哪；服务端登记它时把它复制到 `<数据目录>/browser-host`（见 [Agent 用你的 Chrome](../guide/browser.md)） |
+| `browser-extension/` | Loop Now 的 Chrome 扩展，开发用：服务端在 `<数据目录>/browser-extension` 里放一份，用“加载已解压的扩展程序”加载 |
 | `runtime/node/` | Node 24.21.0（带 npm），给插件宿主用 |
 
 `LOOP_NOW_NODE_BIN`、`LOOP_NOW_LOOPCTL_DIST_DIR`、`LOOP_NOW_PLUGIN_HOST_ENTRY`、`LOOP_NOW_PLUGIN_OFFICIAL_DIR` 没有设置、而 `loop-server` 旁边有对应文件时就用它们，机器上不必另装 Node。发行包不带任何 Agent CLI：Claude Code、Codex、Pi、Antigravity、Grok 由使用者自己安装，服务端到登录 shell 的 `PATH` 上找；Agent 也用这个 `PATH` 跑，和使用者的终端一样（随包的 Node 不放进去）。
@@ -59,6 +60,8 @@
 | --- | --- |
 | `LOOP_NOW_WEB_DIR` | 从这个目录提供控制台，代替内嵌的 |
 | `LOOP_NOW_READY_FILE` | 开始提供服务后把 `{"url","pid","version"}` 写到这个文件（退出时删除）；配合 `LOOP_NOW_LISTEN_ADDR=127.0.0.1:0` 得知端口。就绪检查：`GET <url>/healthz` |
+| `LOOP_NOW_BROWSER_NATIVE_HOST` | 登记 native messaging 帮手程序，让 Chrome 应用商店装的扩展找到这个服务端：`on` 每次启动都登记给当前用户的 Chrome（装了的话也有 Chromium、Edge、Brave；Windows 上写在 `HKEY_CURRENT_USER`），桌面版就是这样；`off` 从不登记；用 `PATH` 那样的分隔符隔开的绝对路径 `NativeMessagingHosts` 文件夹，只登记在这些地方（比如测试用 Chrome 资料的 `<user-data-dir>/NativeMessagingHosts`）。不设：只在运行过 `loop-server browser-host install` 之后登记 |
+| `LOOP_NOW_BROWSER_HOST_BIN` | 要登记的帮手程序；默认是 `loop-server` 旁边的 `loop-now-browser-host` |
 
 `loop-server` 的退出码：`0` 正常退出，`1` 其他启动失败或退出过程出错，`2` 配置有误，`3` 数据目录或工作根正被另一个实例使用，`4` 监听地址已被占用。
 
