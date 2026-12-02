@@ -160,6 +160,37 @@ func TestTaskInstanceHoldSeesAnEndBetweenLooks(t *testing.T) {
 	}
 }
 
+// The CLI's next reply of its own can be queued, and even end, after the held turn took the ones before it (the turn
+// is still busy with the reply before): the turn takes it too before it ends.
+func TestTaskInstanceHoldTakesAReplyQueuedMeanwhile(t *testing.T) {
+	h, _, _ := newClaudeBg(t)
+	id := h.claudeAgent(asTask)
+	if res, _ := h.exec(id, "hello"); res.Outcome != executor.OutcomeCompleted {
+		t.Fatalf("first turn: %+v", res)
+	}
+	p, runID := h.e.liveProc(id), uuid.Must(uuid.NewV7())
+	h.e.bgStarted(p, executor.BackgroundTask{ID: "b9", RunID: runID, Kind: executor.BackgroundCommand, Label: "true"})
+	held := make(chan string, 1)
+	go func() {
+		text, _ := h.e.holdForBackground(context.Background(), p, &run{id: runID}, runID, sinkAdapter{s: newSink()})
+		held <- text
+	}()
+	claudeObserver{e: h.e, p: p}.TaskEnded(ccstream.TaskEnd{ID: "b9", Status: "completed"})
+	first := h.e.selfTurnBegan(p, "").(*followUp)
+	waitFor(t, "the turn takes the first reply", func() bool { first.mu.Lock(); defer first.mu.Unlock(); return first.taker != nil })
+	next := h.e.selfTurnBegan(p, "")
+	next.End(runturn.Result{Outcome: runturn.OutcomeCompleted, Text: "second"})
+	first.End(runturn.Result{Outcome: runturn.OutcomeCompleted, Text: "first"})
+	select {
+	case text := <-held:
+		if text != "first\n\nsecond" {
+			t.Fatalf("both replies go into the turn: %q", text)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the held turn did not end")
+	}
+}
+
 // When nothing comes from the runtime for the background wait, the held turn stops its background tasks (task_limit),
 // records why and ends.
 func TestTaskInstanceLimitStopsTasks(t *testing.T) {

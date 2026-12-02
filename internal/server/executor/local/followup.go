@@ -441,8 +441,12 @@ func (e *Executor) holdForBackground(ctx context.Context, p *proc, r *run, runID
 		}
 		running := now.running
 		e.mu.Lock()
-		replying := p.selfTurn != nil
+		replying, queued := p.selfTurn != nil, len(e.followUpQueue[p.agentID]) > 0
 		e.mu.Unlock()
+		if queued {
+			// A reply of the CLI's own was queued (and may have ended) after this pass took the ones before it.
+			continue
+		}
 		if running == 0 && !expect && !replying {
 			return strings.Join(texts, "\n\n"), false
 		}
