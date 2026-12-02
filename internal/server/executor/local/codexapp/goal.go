@@ -114,7 +114,7 @@ func (t *turn) goalAnswered(result json.RawMessage) {
 }
 
 // goalChanged takes the goal's new status ("" when it was cleared): a goal that is no longer active while no turn of
-// Codex runs ends this one.
+// Codex runs ends this one; as stopped after a stop, whose pause Codex reports this way too.
 func (t *turn) goalChanged(status string) {
 	t.mu.Lock()
 	if !t.goal || !t.goalSet || t.finished {
@@ -123,10 +123,14 @@ func (t *turn) goalChanged(status string) {
 	}
 	t.goalStatus = status
 	end := status != "active" && t.id == ""
+	outcome := runturn.OutcomeCompleted
+	if t.interruptWanted {
+		outcome = runturn.OutcomeAborted
+	}
 	text := t.text.String()
 	t.mu.Unlock()
 	if end {
-		t.finish(runturn.Result{Outcome: runturn.OutcomeCompleted, Text: text})
+		t.finish(runturn.Result{Outcome: outcome, Text: text})
 	}
 }
 

@@ -172,6 +172,42 @@ func TestGoalStopPausesWhenTheTurnEndsFirst(t *testing.T) {
 	}
 }
 
+// A stop between the goal's turns (Codex left it active and has not started the next one) ends the reply as stopped,
+// whichever comes first: Codex's answer to the pause, or its notice that the goal is paused.
+func TestGoalStopBetweenTurns(t *testing.T) {
+	s := newScriptedCodex(t)
+	idle := make(chan struct{})
+	paused := make(chan struct{}, 1)
+	s.on = func(method string, id int64, params map[string]any) {
+		switch {
+		case method == "thread/goal/set" && params["objective"] == "tidy up":
+			s.reply(id, map[string]any{"goal": map[string]any{"objective": "tidy up", "status": "active"}})
+			s.goalUpdated("active")
+			s.turnStarted("t1")
+			s.delta("t1", "m1", "one")
+			s.turnCompleted("t1", "completed")
+			close(idle)
+		case method == "thread/goal/set" && params["status"] == "paused":
+			paused <- struct{}{}
+			s.reply(id, map[string]any{"goal": map[string]any{"objective": "tidy up", "status": "paused"}})
+			s.goalUpdated("paused")
+		}
+	}
+	results := s.runGoal()
+	<-idle
+	if err := s.c.Interrupt(); err != nil {
+		t.Fatal(err)
+	}
+	if r := waitResult(t, results); r.Outcome != runturn.OutcomeAborted || r.Text != "one" {
+		t.Fatalf("stopped between the goal's turns: %+v", r)
+	}
+	select {
+	case <-paused:
+	default:
+		t.Fatal("the stopped goal was not paused")
+	}
+}
+
 // An answer that comes after the client stopped waiting for the turn (its context ended) changes nothing: the goal is
 // not followed, and not paused when Codex starts no turn for it.
 func TestGoalAnswerAfterTheWaitEnded(t *testing.T) {

@@ -282,6 +282,28 @@ func TestCodexGoalStop(t *testing.T) {
 	}
 }
 
+// Stopping a goal's reply while Codex has left the goal active between its turns (fake:idle starts no next one) also
+// ends the reply as stopped and pauses the goal.
+func TestCodexGoalStopBetweenTurns(t *testing.T) {
+	h := newCodexHarness(t, nil)
+	id := h.codexAgent(nil)
+	h.exec(id, "hi")
+	goal := h.codexCommand(id, "/goal")
+	res := h.stopWhileRunning(id, func(s *recSink) bool { return strings.Contains(s.text.String(), "goal turn 1") }, func(runID uuid.UUID, sink *recSink) executor.Result {
+		res, _ := h.e.Execute(context.Background(), executor.Request{AgentID: id, RunID: runID, Message: "/goal fake:idle", Command: &goal}, sink)
+		return res
+	})
+	if res.Outcome != executor.OutcomeInterrupted {
+		t.Fatalf("stopped goal: %+v", res)
+	}
+	if res, _ := h.command(id, goal, "/goal"); res.Text != "Goal paused: fake:idle" {
+		t.Fatalf("after the stop: %+v", res)
+	}
+	if res, _ := h.exec(id, "after"); res.Text != "echo: after" {
+		t.Fatalf("next message: %+v", res)
+	}
+}
+
 // A turn Codex starts by itself while no reply runs (a goal it went on with) is stopped, and its goal paused. The next
 // message waits for that turn to end (Codex would take it into that turn), and gets a reply of its own, with nothing of
 // that turn in it.
