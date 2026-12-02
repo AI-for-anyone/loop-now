@@ -339,14 +339,17 @@ func (e *Executor) Execute(ctx context.Context, req executor.Request, sink execu
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	r := &run{id: req.RunID, cancel: cancel, done: make(chan struct{})}
-	defer close(r.done)
 
 	if err := e.admitRun(runCtx, req.AgentID, r); err != nil {
+		close(r.done)
 		return executor.Result{}, err
 	}
+	// The run leaves the table and is marked done in one step: whoever reads the table (Shutdown) sees it either still
+	// going or ended, never gone but not done.
 	defer func() {
 		e.mu.Lock()
 		delete(e.runs, req.AgentID)
+		close(r.done)
 		e.mu.Unlock()
 	}()
 	if req.Origin == executor.OriginBackground {
