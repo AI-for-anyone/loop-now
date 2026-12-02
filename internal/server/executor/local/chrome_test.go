@@ -411,3 +411,47 @@ func TestPiBrowserTools(t *testing.T) {
 		}
 	}
 }
+
+// An Agent that is given the browser tools is told so in its platform prompt: a Browser section that says it has the
+// person's Chrome and its own tabs in the "Loop Now" group, names every tool, and says when to ask the person to hand a
+// tab over. An Agent without the switch, or a server without loopctl to run the tools, says nothing of a browser.
+func TestBrowserPromptSection(t *testing.T) {
+	entry := filepath.Join(installedHelpers(t), "pi-browser-tools.mjs")
+	for _, c := range []struct {
+		name          string
+		chrome, tools bool
+	}{{"on", true, true}, {"off", false, true}, {"no loopctl", true, false}} {
+		t.Run(c.name, func(t *testing.T) {
+			bin := ""
+			if c.tools {
+				bin = t.TempDir()
+			}
+			h := newHarness(t, func(o *Options) { o.PiBrowserExtension, o.LoopctlBinDir = entry, bin }, "")
+			dumpFile := filepath.Join(t.TempDir(), "dump.json")
+			h.env["FAKEPI_DUMP"] = dumpFile
+			id := h.agent(func(s *agentconfig.Snapshot) { s.ChromeAccess, s.Prompt = c.chrome, "Be precise." })
+			if res, _ := h.exec(id, "hello"); res.Outcome != executor.OutcomeCompleted {
+				t.Fatalf("turn: %+v", res)
+			}
+			prompt := readDump(t, dumpFile).SystemPrompt
+			section := strings.Contains(prompt, "\n## Browser\n")
+			if section != (c.chrome && c.tools) {
+				t.Fatalf("Browser section %v:\n%s", section, prompt)
+			}
+			if !section {
+				return
+			}
+			_, body, _ := strings.Cut(prompt, "\n## Browser\n")
+			for _, want := range []string{"Chrome", `"Loop Now" tab group`, "loop-now-browser", "hand"} {
+				if !strings.Contains(body, want) {
+					t.Fatalf("the section does not say %q:\n%s", want, body)
+				}
+			}
+			for _, tool := range browsertools.List() {
+				if !strings.Contains(body, tool.Name) {
+					t.Fatalf("the section does not name %s:\n%s", tool.Name, body)
+				}
+			}
+		})
+	}
+}

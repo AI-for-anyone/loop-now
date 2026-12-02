@@ -183,7 +183,7 @@ func (e *Executor) appendedPrompt(snap agentconfig.Snapshot, d agentDirs, loginH
 	if err != nil {
 		return "", err
 	}
-	return joinPrompt(joinPrompt(snap.Prompt, stepPromptSection(snap.StepPrompt)), section), nil
+	return joinPrompt(joinPrompt(joinPrompt(snap.Prompt, stepPromptSection(snap.StepPrompt)), section), e.browserPrompt(snap)), nil
 }
 
 // stepPromptSection is the task step's prompt under its own heading; "" without one.

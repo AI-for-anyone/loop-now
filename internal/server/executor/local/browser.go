@@ -28,6 +28,25 @@ func (e *Executor) browserCommand(snap agentconfig.Snapshot) string {
 	return filepath.Join(e.o.LoopctlBinDir, name)
 }
 
+// browserPrompt is the platform prompt's Browser section for an Agent given the browser tools ("" for any other): that
+// it has the person's Chrome and its own tabs, the tools by name (some CLIs find an MCP server's tools only when told
+// their names), and when to ask the person to hand a tab over.
+func (e *Executor) browserPrompt(snap agentconfig.Snapshot) string {
+	if e.browserCommand(snap) == "" {
+		return ""
+	}
+	names := make([]string, 0, len(browsertools.List()))
+	for _, t := range browsertools.List() {
+		names = append(names, t.Name)
+	}
+	return "## Browser\n\n" +
+		"- You can use the person's own Chrome, where they are signed in to their sites, through Loop Now's browser tools (the MCP server " + browsertools.ServerName + ": " +
+		strings.Join(names, ", ") + "; your CLI may show them with the server's name in front). Use them for anything on the web instead of saying you cannot browse; " +
+		"the person may be asked to allow opening a site, clicking, typing, pressing keys and closing a tab.\n" +
+		"- You work only in the tabs you open, which sit in the shared \"Loop Now\" tab group; close them when you are done. You cannot see the person's other tabs: " +
+		"when you need a page they already have open (one behind their sign-in, or in the middle of something), ask them to hand that tab over to you with the Loop Now button in Chrome's toolbar, then find it with tabs_list.\n"
+}
+
 // browserMCPArgs are the arguments of the browser MCP server's command.
 var browserMCPArgs = []string{"browser", "mcp"}
 
