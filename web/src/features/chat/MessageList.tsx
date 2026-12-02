@@ -34,7 +34,7 @@ function UserBubble({ message, run }: { message: Schemas['Message']; run: Schema
 // A turn the platform started (an Inbox message, a sleep that ended): a stamp between the turns, never in the reply's place.
 // slept: how long the sleep lasted, when the turn before it is the one that went to sleep.
 function PlatformReminder({ agent, message, run, slept }: { agent: Pick<Schemas['Agent'], 'id' | 'name'>; message: Schemas['Message']; run: Schemas['Run']; slept?: number }) {
-  if (message.origin === 'inbox_reminder') return <InboxReminder agentId={agent.id} agentName={agent.name} messageId={run.triggerInboxMessageId ?? message.run?.triggerInboxMessageId} at={message.createdAt} wakeSleepId={run.wakeSleepId ?? message.run?.wakeSleepId} />
+  if (message.origin === 'inbox_reminder') return <InboxReminder agentId={agent.id} agentName={agent.name} messageId={run.triggerInboxMessageId ?? message.run?.triggerInboxMessageId} stampId={message.id} at={message.createdAt} wakeSleepId={run.wakeSleepId ?? message.run?.wakeSleepId} />
   return <SleepWakeStamp text={message.text} at={message.createdAt} agentName={agent.name} sleepId={run.wakeSleepId ?? message.run?.wakeSleepId} slept={slept} />
 }
 // Tool names for the tasks that triggered a follow-up reply, from the earlier turns currently loaded in the conversation
@@ -329,9 +329,9 @@ export function MessageList({
     return () => observer.disconnect()
   }, [])
 
-  // A long message opened or closed. Opened, the person is reading it, or the browser's find is about to scroll to a match in it: stop
-  // following the newest content, even when the browser's scroll anchoring kept the view at the bottom while the text grew above it.
-  // Closed, keep following when the view is still at the newest content.
+  // A long message, or the message under a platform stamp, opened or closed. Opened, the person is reading it, or the browser's find is
+  // about to scroll to a match in it: stop following the newest content, even when the browser's scroll anchoring kept the view at the
+  // bottom while the text grew above it. Closed, keep following when the view is still at the newest content.
   const onFoldToggle = useCallback((opened: boolean) => {
     const el = container.current
     if (!el) return
@@ -444,7 +444,9 @@ export function MessageList({
                     (turn.user.origin === 'background' ? (
                       <BackgroundFollowUp message={turn.user} run={turn.run} agent={agent} turns={turns} />
                     ) : (turn.user.origin === 'inbox_reminder' || turn.user.origin === 'sleep_wake') ? (
-                      <PlatformReminder agent={agent} message={turn.user} run={turn.run} slept={sleptBefore(turns[index - 1], turn)} />
+                      <FoldToggleContext value={onFoldToggle}>
+                        <PlatformReminder agent={agent} message={turn.user} run={turn.run} slept={sleptBefore(turns[index - 1], turn)} />
+                      </FoldToggleContext>
                     ) : (
                       <FoldToggleContext value={onFoldToggle}>
                         <UserBubble message={turn.user} run={turn.run} />

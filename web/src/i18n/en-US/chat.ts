@@ -167,6 +167,11 @@ export const chat = {
     newMessageWoke: (agent: string) => `A new message woke ${agent} early`,
     timeUp: (agent: string) => `Time's up: ${agent} is back on it`,
     viewMessage: 'View message',
+    // The same button once the message is unfolded under the stamp.
+    hideMessage: 'Hide',
+    // In the unfolded message: opens it in the Agent's Inbox tab.
+    openInInbox: 'Open in Inbox',
+    messageGone: 'This message no longer exists.',
     at: (time: string) => formatDayClock(time),
   },
   connection: {
