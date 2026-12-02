@@ -1,7 +1,7 @@
 // Packs the build in dist/ for the Chrome Web Store: release/loop-now-chrome-<version>.zip, with manifest.json at the
-// top. It checks that the manifest's version is the package's (and the one given with --version, when given), and
-// leaves out what only a development copy has: the manifest's key (the store gives the item its own id on the first
-// upload and refuses a key) and loop-now.json. The zip is the same bytes for the same build (fixed file times, sorted).
+// top. It checks that the manifest's version is the package's (and the one given with --version, when given) and that
+// every language's name and description fit the store's limits, and leaves out what only a development copy has: the
+// manifest's key (the store gives the item its own id on the first upload and refuses a key) and loop-now.json. The zip is the same bytes for the same build (fixed file times, sorted).
 // Uploading it is done by hand in the Chrome Web Store dashboard.
 //
 //   npm run build && npm run pack [-- --version 0.3.0]
@@ -37,6 +37,19 @@ if (manifest.version !== pkg.version) fail(`dist/manifest.json has version ${man
 if (expected && manifest.version !== expected) fail(`the extension is ${manifest.version}, not ${expected}: change the version in package.json`)
 if (!/^\d+(\.\d+){0,3}$/.test(manifest.version)) fail(`${manifest.version} is not a Chrome extension version (1 to 4 numbers)`)
 delete manifest.key
+
+// The Chrome Web Store refuses a name over 75 characters and a description (the listing's summary) over 132, in every
+// language the extension has.
+const localesDir = join(dist, '_locales')
+for (const locale of readdirSync(localesDir)) {
+  const messages = JSON.parse(readFileSync(join(localesDir, locale, 'messages.json'), 'utf8'))
+  for (const [field, limit] of [['name', 75], ['description', 132]]) {
+    const key = /^__MSG_(\w+)__$/.exec(manifest[field])?.[1]
+    const text = key ? messages[key]?.message : manifest[field]
+    if (typeof text !== 'string' || text.length === 0) fail(`_locales/${locale}: no ${field}`)
+    if ([...text].length > limit) fail(`_locales/${locale}: the ${field} has ${[...text].length} characters; the Chrome Web Store allows ${limit}`)
+  }
+}
 
 function files(dir) {
   return readdirSync(dir).flatMap((name) => {

@@ -23,15 +23,14 @@ import (
 // HostName is the native messaging host's name, the one the extension asks Chrome for.
 const HostName = "app.loop_now.browser"
 
-// StoreExtensionID is the id of the extension in the Chrome Web Store: the store gives it on the first upload, so it
-// is empty until then, and only the development build can use the helper.
-const StoreExtensionID = ""
+// StoreExtensionID is the id of the extension's item in the Chrome Web Store (the store gave it on the first upload).
+const StoreExtensionID = "npnacclcamlabonmdbnjffcobnkeijkh"
 
 // DevExtensionID is the id Chrome gives an unpacked build of the extension (extension/dist, or the copy a server keeps
 // in its data folder): the manifest's key fixes it, whatever folder it is loaded from.
 const DevExtensionID = "fnfgpeofacpkiafajjiphfgmhfemeaie"
 
-// StoreURL is the extension's page in the Chrome Web Store; "" while StoreExtensionID is not known.
+// StoreURL is the extension's page in the Chrome Web Store.
 func StoreURL() string {
 	if StoreExtensionID == "" {
 		return ""

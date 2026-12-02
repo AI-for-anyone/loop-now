@@ -10,7 +10,7 @@ Everything the Chrome Web Store dashboard asks for. The person uploads and submi
 ```sh
 cd extension
 npm ci && npm run build
-npm run pack -- --version 0.3.0   # checks the manifest says 0.3.0, writes release/loop-now-chrome-0.3.0.zip
+npm run pack -- --version 0.3.0   # checks the version and the name/description lengths, writes release/loop-now-chrome-0.3.0.zip
 ```
 
 The zip is `dist/` without what only a development copy has: the manifest's `key` and `loop-now.json`. A new version
@@ -19,16 +19,16 @@ version it already has.
 
 ## The item id
 
-The store gives the item its id on the first upload (a draft is enough; it does not have to be published). The id of
-an unpacked build (`fnfgpeofacpkiafajjiphfgmhfemeaie`) comes from the public key in `static/manifest.json` and is not
-the store's. After the first upload:
+The store item is `npnacclcamlabonmdbnjffcobnkeijkh`
+(https://chromewebstore.google.com/detail/npnacclcamlabonmdbnjffcobnkeijkh), given on the first upload (a draft of
+0.2.0). It is `StoreExtensionID` in `internal/browserhost/browserhost.go`: Loop Now's native messaging helper lets
+that extension in (`allowed_origins`), and Settings › Browser links to the listing. The id of an unpacked build
+(`fnfgpeofacpkiafajjiphfgmhfemeaie`) comes from the public key in `static/manifest.json`; the helper allows both.
 
-1. Copy the item id from the dashboard into `StoreExtensionID` in `internal/browserhost/browserhost.go`. Loop Now's
-   native messaging helper then lets the store extension in (`allowed_origins`), and Settings › Browser links to the
-   listing.
-2. Release Loop Now with that change, so the desktop app registers the helper with the store id.
-
-Until then, the store extension connects only with a pairing code.
+The listing page opens for everyone only once the item is published, so release a Loop Now with this id when the
+review has passed (or accept that the Settings link shows the store's "not found" page until then). An extension
+installed from the store connects by itself only through a Loop Now released with the id; with an older one it uses a
+pairing code.
 
 ## Store listing
 

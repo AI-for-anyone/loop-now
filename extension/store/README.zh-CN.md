@@ -10,7 +10,7 @@ Google 账号手动完成；这里的东西不会替你登录。
 ```sh
 cd extension
 npm ci && npm run build
-npm run pack -- --version 0.3.0   # 检查 manifest 写的是 0.3.0，生成 release/loop-now-chrome-0.3.0.zip
+npm run pack -- --version 0.3.0   # 检查版本号和名称、简介的长度，生成 release/loop-now-chrome-0.3.0.zip
 ```
 
 zip 是去掉开发副本专有东西的 `dist/`：manifest 里的 `key` 和 `loop-now.json`。发新版要先调高 `extension/package.json` 里的
@@ -18,14 +18,14 @@ zip 是去掉开发副本专有东西的 `dist/`：manifest 里的 `key` 和 `lo
 
 ## 条目 ID
 
-商店在第一次上传时给条目分配 ID（上传成草稿就行，不用发布）。未打包版本的 ID（`fnfgpeofacpkiafajjiphfgmhfemeaie`）来自
-`static/manifest.json` 里的公钥，和商店的不一样。第一次上传之后：
+商店条目是 `npnacclcamlabonmdbnjffcobnkeijkh`
+（https://chromewebstore.google.com/detail/npnacclcamlabonmdbnjffcobnkeijkh），第一次上传（0.2.0 的草稿）时分配。它就是
+`internal/browserhost/browserhost.go` 里的 `StoreExtensionID`：Loop Now 的 native messaging 帮手程序据此放这个扩展进来
+（`allowed_origins`），设置 › 浏览器 也据此链接到商店页面。未打包版本的 ID（`fnfgpeofacpkiafajjiphfgmhfemeaie`）来自
+`static/manifest.json` 里的公钥；帮手程序两个都放行。
 
-1. 把后台里的条目 ID 填进 `internal/browserhost/browserhost.go` 的 `StoreExtensionID`。这样 Loop Now 的 native messaging
-   帮手程序才放商店版扩展进来（`allowed_origins`），设置 › 浏览器 也会链接到商店页面。
-2. 带着这个改动发一版 Loop Now，桌面版就会按商店 ID 登记帮手程序。
-
-在那之前，商店版扩展只能用配对码连上。
+条目发布后商店页面才对所有人可见，所以等审核通过再发带这个 ID 的 Loop Now（或者接受在那之前设置页的链接打开是商店的“找不到”页面）。
+从商店装的扩展，只有遇到带这个 ID 发布的 Loop Now 才会自己连上；遇到更早的版本就用配对码。
 
 ## 商店页面
 

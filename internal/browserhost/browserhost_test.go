@@ -146,3 +146,21 @@ func TestAllowedOrigins(t *testing.T) {
 		t.Fatalf("the store build's origin is missing: %v", got)
 	}
 }
+
+// Chrome extension ids are 32 letters a to p; the store's comes from the Chrome Web Store item.
+func TestExtensionIDs(t *testing.T) {
+	for _, id := range []string{StoreExtensionID, DevExtensionID} {
+		if len(id) != 32 || strings.Trim(id, "abcdefghijklmnop") != "" {
+			t.Fatalf("%q is not a Chrome extension id", id)
+		}
+	}
+	if StoreExtensionID == DevExtensionID {
+		t.Fatal("the store item and the development build share an id")
+	}
+	if StoreURL() != "https://chromewebstore.google.com/detail/"+StoreExtensionID {
+		t.Fatalf("store url %q", StoreURL())
+	}
+	if got := AllowedOrigins(); len(got) != 2 || got[0] != "chrome-extension://"+StoreExtensionID+"/" {
+		t.Fatalf("allowed origins %v", got)
+	}
+}
