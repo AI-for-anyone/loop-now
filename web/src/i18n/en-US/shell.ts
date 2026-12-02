@@ -48,6 +48,12 @@ export const shell = {
     notSignedIn: 'Not signed in',
     connectedLocal: 'Connected to local service',
   },
+  update: {
+    label: 'New version',
+    downloaded: (version: string) => `Version ${version} downloaded — restart to update`,
+    restart: 'Restart and update',
+    restarting: 'Restarting…',
+  },
   chips: {
     busy: 'Replying',
   },

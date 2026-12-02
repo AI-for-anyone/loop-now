@@ -55,6 +55,14 @@ export type DesktopCliInstallResult = {
   status: DesktopCliStatus
   error?: string
 }
+// A new version of the desktop app (desktop/src/updates.ts): available only points to the download page; a signed app downloads it by
+// itself, and once downloaded it installs on "Restart and update" or when the app next quits.
+export type DesktopUpdateStatus =
+  | { state: 'none' }
+  | { state: 'available' | 'downloading' | 'downloaded'; version: string }
+// restarting: the app is quitting to install; cancelled: the person said no when told what the restart interrupts; unavailable: nothing to
+// install (any more).
+export type DesktopUpdateInstallResult = 'restarting' | 'cancelled' | 'unavailable'
 export type DesktopCliBridge = {
   status: () => Promise<DesktopCliStatus>
   install: () => Promise<DesktopCliInstallResult>
@@ -72,6 +80,10 @@ export type DesktopBridge = {
   // Checks whether loopctl is installed for this user's terminal and installs it on demand. Absent in older shells and plain browsers.
   cliStatus?: () => Promise<DesktopCliStatus>
   installCli?: () => Promise<DesktopCliInstallResult>
+  // A new version of the app, and "Restart and update" (the shell asks first when Agents are working). Absent in older shells.
+  updateStatus?: () => Promise<DesktopUpdateStatus>
+  onUpdateStatus?: (listener: (status: DesktopUpdateStatus) => void) => () => void
+  installUpdate?: () => Promise<DesktopUpdateInstallResult>
 }
 
 declare global {

@@ -48,6 +48,12 @@ export const shell = {
     notSignedIn: '未登录',
     connectedLocal: '已连接本机服务',
   },
+  update: {
+    label: '新版本',
+    downloaded: (version: string) => `新版本 ${version} 已下载，重启后更新`,
+    restart: '重启并更新',
+    restarting: '正在重启…',
+  },
   chips: {
     busy: '回复中',
   },
