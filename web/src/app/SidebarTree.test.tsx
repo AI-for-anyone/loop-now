@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
@@ -8,7 +8,7 @@ import { agentParty, consoleParty, makeInboxMessage, pendingOf } from '@/test/in
 import { projectBackend } from '@/test/projects'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
-import { sidebar } from '@/test/shell'
+import { sidebar, userMenuButton } from '@/test/shell'
 import { emptyStatsFixture } from '@/test/stats-fixture'
 import { makeTaskDetail, taskListHandler } from '@/test/tasks'
 import { SIDEBAR_EXPANDED_PROJECTS_KEY } from './sidebar-tree-state'
@@ -91,6 +91,44 @@ describe('Codex-style sidebar tree', () => {
     const platformList = await within(nav).findByRole('list', { name: 'Platform Agents' })
     expect(await within(platformList).findByRole('link', { name: 'notes-writer' })).toBeInTheDocument()
     expect(within(platformList).getByRole('link', { name: 'daily-digest' })).toBeInTheDocument()
+  })
+
+  it('keeps the logo, search, Overview, Tasks and account fixed; only the tree below scrolls, with a hairline once scrolled', async () => {
+    setupTree()
+    renderRoutes(routes, '/')
+    const nav = sidebar()
+    const projectsList = await within(nav).findByRole('list', { name: 'Projects' })
+    const platformList = await within(nav).findByRole('list', { name: 'Platform Agents' })
+
+    const scroller = nav.querySelector<HTMLElement>('[data-sidebar-scroll]')
+    expect(scroller).not.toBeNull()
+    if (!scroller) return
+    expect(scroller).toHaveClass('overflow-y-auto')
+    // The tree is the only scrolling part of the sidebar.
+    expect(nav.querySelectorAll('.overflow-y-auto')).toHaveLength(1)
+    expect(scroller).toContainElement(projectsList)
+    expect(scroller).toContainElement(platformList)
+
+    const overviewLink = within(nav).getByRole('link', { name: /^Overview/ })
+    const tasksLink = within(nav).getByRole('link', { name: /^Tasks/ })
+    for (const fixed of [overviewLink, tasksLink, within(nav).getByRole('searchbox'), userMenuButton(nav)]) {
+      expect(scroller).not.toContainElement(fixed)
+    }
+    // Overview and Tasks come before the tree, so focus order stays logo, search, Overview, Tasks, tree, account.
+    expect(tasksLink.compareDocumentPosition(scroller) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+    const pinned = nav.querySelector<HTMLElement>('[data-sidebar-pinned]')
+    expect(pinned).toContainElement(overviewLink)
+    expect(pinned).toContainElement(tasksLink)
+    expect(pinned).not.toHaveAttribute('data-scrolled')
+
+    scroller.scrollTop = 120
+    fireEvent.scroll(scroller)
+    await waitFor(() => expect(pinned).toHaveAttribute('data-scrolled', 'true'))
+
+    scroller.scrollTop = 0
+    fireEvent.scroll(scroller)
+    await waitFor(() => expect(pinned).not.toHaveAttribute('data-scrolled'))
   })
 
   it('defaults to expanded for the current page project and collapsed for the rest, persists expand/collapse, and chevron never navigates', async () => {
@@ -461,6 +499,11 @@ describe('Codex-style sidebar tree', () => {
     await user.click(screen.getByRole('button', { name: 'Open navigation' }))
     const drawer = await screen.findByRole('dialog', { name: 'Main navigation' })
     expect(within(drawer).getByRole('link', { name: 'loop-now' })).toBeInTheDocument()
+    // Same rule in the drawer: Overview and Tasks stay above the scrolling tree.
+    const drawerScroller = drawer.querySelector<HTMLElement>('[data-sidebar-scroll]')
+    expect(drawerScroller).toContainElement(within(drawer).getByRole('link', { name: 'loop-now' }))
+    expect(drawerScroller).not.toContainElement(within(drawer).getByRole('link', { name: /^Overview/ }))
+    expect(drawerScroller).not.toContainElement(within(drawer).getByRole('link', { name: /^Tasks/ }))
     const userBtn = await within(drawer).findByRole('button', { name: /Test Mac/ })
     await user.click(userBtn)
     await user.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Stats' }))
