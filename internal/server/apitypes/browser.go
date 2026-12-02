@@ -10,6 +10,8 @@ import (
 // BrowserState mirrors the BrowserState schema.
 type BrowserState struct {
 	Extension  BrowserExtension   `json:"extension"`
+	StoreURL   *string            `json:"storeUrl"`
+	NativeHost BrowserNativeHost  `json:"nativeHost"`
 	Folder     *string            `json:"folder"`
 	Agents     []BrowserAgent     `json:"agents"`
 	Tabs       []BrowserTab       `json:"tabs"`
@@ -23,6 +25,20 @@ type BrowserExtension struct {
 	BundledVersion *string    `json:"bundledVersion"`
 	Chrome         *string    `json:"chrome"`
 	ConnectedAt    *time.Time `json:"connectedAt"`
+	Source         *string    `json:"source"`
+}
+
+// BrowserNativeHost mirrors the BrowserNativeHost schema.
+type BrowserNativeHost struct {
+	Installed bool     `json:"installed"`
+	Browsers  []string `json:"browsers"`
+}
+
+// BrowserPairingCode mirrors the BrowserPairingCode schema.
+type BrowserPairingCode struct {
+	Code      string    `json:"code"`
+	Server    string    `json:"server"`
+	ExpiresAt time.Time `json:"expiresAt"`
 }
 
 // BrowserAgent mirrors the BrowserAgent schema.

@@ -32,7 +32,7 @@ import {
 import { externalCertPath, loopctlConfigCommand } from './external'
 import { gitUsable, installGit } from './git'
 import { current as platform, serverBinary } from './platform'
-import { defaultProfile, overridesFromFile, profileArg, profileEnv, profileFromFile, profileSummary, resolveProfile, type Profile } from './profile'
+import { defaultProfile, overridesFromFile, profileArg, profileFromFile, profileSummary, resolveProfile, serverEnv, type Profile } from './profile'
 import { relaunchArgs, startRelauncher } from './relaunch'
 import { readyTimeoutMs, ServerProcess, type ServerState, type StartFailure } from './server'
 import { SettingsFile } from './settings'
@@ -115,7 +115,7 @@ function run(): void {
     bin: bin ?? '',
     readyFile: join(userData, 'run', 'server-ready.json'),
     stampFile: join(userData, 'run', 'server-stamp.json'),
-    env: profile ? { ...process.env, ...profileEnv(profile) } : process.env,
+    env: profile ? serverEnv(process.env, profile, app.isPackaged) : process.env,
     log: serverLog,
     note,
     // The system picks the first time; after that the remembered port is reused (see port.ts).

@@ -453,6 +453,27 @@ func (r *turnRun) aborted() bool {
 	}
 }
 
+// held waits while FAKEPI_HOLD_FILE names a file that does not exist, so a test decides when a turn goes on to its
+// reply instead of racing a fixed duration; abort interrupts the wait, and then it returns true.
+func (r *turnRun) held() bool {
+	path := os.Getenv("FAKEPI_HOLD_FILE")
+	if path == "" {
+		return false
+	}
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		if _, err := os.Stat(path); err == nil {
+			return false
+		}
+		select {
+		case <-r.abortCh:
+			return true
+		case <-tick.C:
+		}
+	}
+}
+
 // sleep can be interrupted by abort; it returns true when interrupted.
 func (r *turnRun) sleep(d time.Duration) bool {
 	t := time.NewTimer(d)
@@ -1099,8 +1120,12 @@ func (s *server) countAssistant(m map[string]any) {
 	delete(m, "usageSpec")
 }
 
-// streamText streams the text in 3 chunks; it returns the text output so far and whether it was aborted.
+// streamText streams the text in 3 chunks, once the turn is no longer held (see held); it returns the text output so
+// far and whether it was aborted.
 func (s *server) streamText(r *turnRun, text string, d directives, crash bool) (string, bool) {
+	if r.held() {
+		return "", true
+	}
 	chunks := split3(text)
 	if crash && len(chunks) == 0 {
 		fmt.Fprintln(os.Stderr, "fakepi: simulated crash")

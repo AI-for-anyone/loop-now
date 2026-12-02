@@ -20,6 +20,7 @@ import (
 	"github.com/google/uuid"
 
 	authhelper "loop-now/auth-helper"
+	"loop-now/internal/browserhost"
 	"loop-now/internal/buildinfo"
 	"loop-now/internal/execenv"
 	"loop-now/internal/server/agentconfig"
@@ -428,15 +429,28 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 			}
 		},
 	}, taskSource, templates, installer, log)
-	// The browser bridge: the extension the person loads is a copy in the data folder, with this server's address and
-	// key; browser tools ask through the same permission requests as other tools.
-	extFolder, extErr := browser.PrepareFolder(cfg.BrowserExtensionDir, filepath.Join(cfg.DataDir, "browser-extension"),
-		strings.TrimSuffix(agentURL(a.listener.Addr()), "/agent/v1"))
-	if extErr != nil {
-		log.Warn("the browser extension is not available", "err", extErr)
+	// The browser bridge: the extension connects with one key kept in the data folder, which it finds in the
+	// development copy's loop-now.json, gets for a pairing code, or asks Chrome's native messaging helper for; browser
+	// tools ask through the same permission requests as other tools.
+	consoleURL := strings.TrimSuffix(agentURL(a.listener.Addr()), "/agent/v1")
+	extKey, keyErr := browser.LoadKey(cfg.DataDir)
+	if keyErr != nil {
+		log.Warn("the browser extension cannot connect: no key", "err", keyErr)
+	}
+	var extFolder browser.Folder
+	if keyErr == nil {
+		var extErr error
+		extFolder, extErr = browser.PrepareFolder(cfg.BrowserExtensionDir, filepath.Join(cfg.DataDir, "browser-extension"), consoleURL, extKey)
+		if extErr != nil {
+			log.Warn("the browser extension's development folder is not available", "err", extErr)
+		}
 	}
 	a.Browser = &browser.Service{Store: a.Store, Callers: a.Executor, Asker: permissionSvc, Log: log.With("component", "browser"),
-		Folder: extFolder.Path, Key: extFolder.Key, Bundled: extFolder.Version, Reveal: browser.RevealInFileManager}
+		Folder: extFolder.Path, Key: extKey, Bundled: extFolder.Version, Reveal: browser.RevealInFileManager,
+		Server: consoleURL, StoreURL: browserhost.StoreURL()}
+	if keyErr == nil {
+		a.Browser.NativeHost = nativeHost(cfg, consoleURL, extKey, log)
+	}
 	a.Config.Releaser = a.Executor
 	taskSource.ForkBaseline = a.Executor.ForkBaseline
 	taskSource.ClaudeProjects = a.Executor.ClaudeProjectsDir
@@ -923,6 +937,31 @@ func (a *App) assemblePlugins(cfg *config.Config, res *preflight.Resolved, log *
 // agentURL returns the address of the Agent-only API injected into Pi. Pi and the server run on the same machine: when
 // listening on a loopback address, use that address; when listening on all addresses, use 127.0.0.1; when listening on
 // a specific address, use that address. The port is the listener's port.
+// nativeHost registers Chrome's native messaging helper when LOOP_NOW_BROWSER_NATIVE_HOST asks for it, or when
+// `loop-server browser-host install` did before (with this start's address), and returns what GET /browser shows of it.
+func nativeHost(cfg *config.Config, server, key string, log *slog.Logger) func() apitypes.BrowserNativeHost {
+	home, _ := os.UserHomeDir()
+	o := browserhost.Options{DataDir: cfg.DataDir, Helper: cfg.BrowserHostBin, Connection: browserhost.Connection{Server: server, Key: key}, Home: home}
+	mode, dirs := cfg.BrowserNativeHost, cfg.BrowserNativeHostDirs
+	if mode == config.NativeHostUnset {
+		if ok, d := browserhost.Installed(cfg.DataDir); ok {
+			mode, dirs = config.NativeHostOn, d
+		}
+	}
+	if mode == config.NativeHostOn || mode == config.NativeHostDirs {
+		o.Dirs = dirs
+		if st, err := browserhost.Install(o); err != nil {
+			log.Warn("Chrome's native messaging helper for the browser extension is not registered", "err", err)
+		} else {
+			log.Info("registered Chrome's native messaging helper for the browser extension", "browsers", st.Browsers, "dirs", dirs)
+		}
+	}
+	return func() apitypes.BrowserNativeHost {
+		st := browserhost.Check(o, server)
+		return apitypes.BrowserNativeHost{Installed: st.Installed, Browsers: st.Browsers}
+	}
+}
+
 func agentURL(addr net.Addr) string {
 	host, port := "127.0.0.1", ""
 	if ta, ok := addr.(*net.TCPAddr); ok {

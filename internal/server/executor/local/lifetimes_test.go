@@ -249,3 +249,60 @@ func TestShutdownWaitsForProcessesStoppedElsewhere(t *testing.T) {
 		})
 	}
 }
+
+// holdSink holds a turn when it is told the turn runs, until release is closed.
+type holdSink struct {
+	*recSink
+	held, release chan struct{}
+}
+
+func (s *holdSink) Running(configVersion int64, sel executor.Selection) {
+	s.recSink.Running(configVersion, sel)
+	close(s.held)
+	<-s.release
+}
+
+// Shutdown returns only after the turns it cut off have returned, within its context: the end of a turn still writes
+// in the Agent's folder (an ACP session notes it has the platform prompt) and records the turn, and the caller goes on
+// to remove or close what the executor used.
+func TestShutdownWaitsForTurnsInFlight(t *testing.T) {
+	h := newHarness(t, nil, "")
+	id := h.agent(nil)
+	sink := &holdSink{recSink: newSink(), held: make(chan struct{}), release: make(chan struct{})}
+	turn := make(chan executor.Result, 1)
+	go func() {
+		res, _ := h.e.Execute(context.Background(), executor.Request{AgentID: id, RunID: uuid.Must(uuid.NewV7()), Message: "hi"}, sink)
+		turn <- res
+	}()
+	select {
+	case <-sink.held:
+	case <-time.After(10 * time.Second):
+		close(sink.release)
+		t.Fatal("the turn did not start")
+	}
+	h.e.mu.Lock()
+	r := h.e.runs[id]
+	h.e.mu.Unlock()
+	if r == nil {
+		close(sink.release)
+		t.Fatal("the turn has no run")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	err := h.e.Shutdown(ctx)
+	cancel()
+	close(sink.release)
+	if err == nil {
+		t.Fatal("Shutdown returned while a turn it cut off was still running")
+	}
+	if err := h.e.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	// The run's done is closed as Execute ends, after everything the turn does; the goroutine above only gets the
+	// result later.
+	select {
+	case <-r.done:
+	default:
+		t.Fatal("Shutdown returned before the turn ended")
+	}
+	<-turn
+}

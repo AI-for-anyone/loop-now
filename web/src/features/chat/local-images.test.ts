@@ -8,6 +8,7 @@ import {
   loadLocalFolderImage,
   mimeTypeForImagePath,
   normalizeRelativePath,
+  replyMediaKind,
   resolveAbsoluteLocalImage,
   splitBareLocalImagePaths,
   stripFileUrl,
@@ -70,6 +71,22 @@ describe('local reply image path resolution', () => {
     expect(classifyMarkdownImageSource('/tmp/outside.png', ROOTS)).toEqual({ kind: 'blocked' })
     expect(classifyMarkdownImageSource('file:///tmp/outside.png', ROOTS)).toEqual({ kind: 'blocked' })
     expect(classifyMarkdownImageSource('assets/readme.md', ROOTS)).toEqual({ kind: 'blocked' })
+  })
+
+  it('recognizes video and audio extensions case-insensitively and leaves images and other files alone', () => {
+    for (const name of ['a.mp4', 'b.WEBM', 'c.m4v', 'd.mov', 'e.ogv']) expect(replyMediaKind(name), name).toBe('video')
+    for (const name of ['a.mp3', 'b.WAV', 'c.ogg', 'd.oga', 'e.m4a', 'f.aac', 'g.flac', 'h.opus']) expect(replyMediaKind(name), name).toBe('audio')
+    for (const name of ['a.png', 'b.gif', 'c.pdf', 'd.mp4.bak', 'mp4', 'e.mkv']) expect(replyMediaKind(name), name).toBeNull()
+  })
+
+  it('classifies Markdown embeds of local video and audio inside the folder as media, and outside ones as blocked', () => {
+    expect(classifyMarkdownImageSource('out/trailer.mp4', ROOTS)).toEqual({ kind: 'local-media', relativePath: 'out/trailer.mp4', media: 'video' })
+    expect(classifyMarkdownImageSource('./my%20clip.MOV', ROOTS)).toEqual({ kind: 'local-media', relativePath: 'my clip.MOV', media: 'video' })
+    expect(classifyMarkdownImageSource('/private/var/work/agents/a1/workspace/voice.m4a', ROOTS)).toEqual({ kind: 'local-media', relativePath: 'voice.m4a', media: 'audio' })
+    expect(classifyMarkdownImageSource('file:///var/work/agents/a1/workspace/song.mp3', ROOTS)).toEqual({ kind: 'local-media', relativePath: 'song.mp3', media: 'audio' })
+    expect(classifyMarkdownImageSource('/tmp/outside.mp4', ROOTS)).toEqual({ kind: 'blocked' })
+    expect(classifyMarkdownImageSource('../outside.mp3', ROOTS)).toEqual({ kind: 'blocked' })
+    expect(classifyMarkdownImageSource('https://example.com/clip.mp4', ROOTS)).toEqual({ kind: 'external' })
   })
 
   it('splits bare local image paths in text while respecting punctuation, spaces in roots, and non-boundaries', () => {

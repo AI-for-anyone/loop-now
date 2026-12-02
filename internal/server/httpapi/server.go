@@ -203,6 +203,7 @@ func (s *Server) Routes() []Route {
 		{"POST", "/browser/tabs/{tabId}/take-back", "takeBackBrowserTab", ConsoleOnly, s.takeBackBrowserTab},
 		{"DELETE", "/browser/site-grants/{grantId}", "revokeBrowserSiteGrant", ConsoleOnly, s.revokeBrowserSiteGrant},
 		{"POST", "/browser/extension-folder/reveal", "revealBrowserExtensionFolder", LocalOnly, s.revealBrowserExtensionFolder},
+		{"POST", "/browser/pairing-codes", "createBrowserPairingCode", LocalOnly, s.createBrowserPairingCode},
 		{"GET", "/remote-access", "getRemoteAccess", LocalOnly, s.getRemoteAccess},
 		{"PUT", "/remote-access", "putRemoteAccess", LocalOnly, s.putRemoteAccess},
 		{"POST", "/device-pairings", "createDevicePairing", LocalOnly, s.createDevicePairing},
@@ -459,6 +460,14 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		s.Browser.ServeExtension(w, r)
+	})
+	// ... and trades a pairing code for its key here (an extension page only).
+	root.HandleFunc(browser.PairPath, func(w http.ResponseWriter, r *http.Request) {
+		if s.Browser == nil {
+			http.NotFound(w, r)
+			return
+		}
+		s.Browser.ServePair(w, r)
 	})
 	if s.O.Console != nil {
 		root.Handle("/", s.O.Console)

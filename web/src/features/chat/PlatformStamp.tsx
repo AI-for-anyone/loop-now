@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react'
 import { AlarmClockIcon, type LucideIcon } from 'lucide-react'
-import { Link } from 'react-router'
 import { sleepWakeNote } from '@/features/sleep/wake-text'
 import { t } from '@/i18n'
 import { stampSentence } from './stamp-sentence'
@@ -8,10 +7,19 @@ import { stampSentence } from './stamp-sentence'
 // message: an Inbox message started the turn; message-woke: it also woke a sleep early; wake: a sleep ended on its own time.
 export type PlatformStampKind = 'message' | 'message-woke' | 'wake'
 
+// A button at the end of the stamp that unfolds something under it (the message that started the turn): expanded says whether it is
+// unfolded, controls is the id of what it unfolds while that is shown.
+export interface PlatformStampToggle {
+  label: string
+  expanded: boolean
+  controls?: string
+  onToggle: () => void
+}
+
 // What the platform did between two turns, as a stamp centered on a dashed rule, so it never reads as the Agent's reply: a
 // "Platform" tag (riso yellow in Plate, an accent tag in mono), an icon, one plain sentence, the time and, where there is
-// something to open, an action. The sentence truncates inside the pill (names shorten first, StampName); at phone width the tag,
-// icon and sentence flow as one centered paragraph above the time and action.
+// something to unfold under it, a toggle. The sentence truncates inside the pill (names shorten first, StampName); at phone width
+// the tag, icon and sentence flow as one centered paragraph above the time and toggle.
 // label is the whole sentence as text, for screen readers; sentence is what is drawn when it holds more than text (a plugin
 // sender's chip). tip is the hover tooltip (the first line of the message, the Agent's note).
 export function PlatformStamp({
@@ -30,7 +38,7 @@ export function PlatformStamp({
   sentence?: ReactNode
   at: string
   extra?: string
-  action?: { to: string; label: string }
+  action?: PlatformStampToggle
   tip?: string
 }) {
   const rule = <span aria-hidden="true" data-stamp-rule className="h-0 min-w-4 flex-1 border-t-[1.5px] border-dashed border-hairline-strong [[data-skin=plate]_&]:border-hairline" />
@@ -56,9 +64,15 @@ export function PlatformStamp({
           </time>
           {extra && <span className="text-[12px] text-ink-500">{extra}</span>}
           {action && (
-            <Link to={action.to} className="rounded-stamp font-bold whitespace-nowrap text-riso-blue outline-none hover:underline focus-visible:shadow-focus">
+            <button
+              type="button"
+              aria-expanded={action.expanded}
+              aria-controls={action.controls}
+              onClick={action.onToggle}
+              className="cursor-pointer rounded-stamp font-bold whitespace-nowrap text-riso-blue outline-none hover:underline focus-visible:shadow-focus"
+            >
               {action.label}
-            </Link>
+            </button>
           )}
         </span>
       </div>

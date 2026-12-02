@@ -35,6 +35,11 @@ describe('file card kind, color, and glyph classification', () => {
     expect(fileCardAppearance('release.tar.gz')).toEqual({ kind: 'archive', color: '#64748b', glyph: 'file' })
     expect(fileCardAppearance('backup.7z')).toEqual({ kind: 'archive', color: '#64748b', glyph: 'file' })
 
+    expect(fileCardAppearance('out/trailer.mp4')).toEqual({ kind: 'video', color: '#db2777', glyph: 'video' })
+    expect(fileCardAppearance('clip.MOV')).toEqual({ kind: 'video', color: '#db2777', glyph: 'video' })
+    expect(fileCardAppearance('voice.m4a')).toEqual({ kind: 'audio', color: '#d97706', glyph: 'audio' })
+    expect(fileCardAppearance('theme.flac')).toEqual({ kind: 'audio', color: '#d97706', glyph: 'audio' })
+
     expect(fileCardAppearance('Makefile')).toEqual({ kind: 'file', color: '#64748b', glyph: 'file' })
     expect(fileCardAppearance('data.bin')).toEqual({ kind: 'file', color: '#64748b', glyph: 'file' })
     expect(classifyFileCardKind('.env')).toBe('file')

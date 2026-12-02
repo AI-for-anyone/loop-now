@@ -64,9 +64,17 @@ type Service struct {
 	Callers Callers
 	Asker   executor.PermissionAsker
 	Log     *slog.Logger
-	// Folder is the extension copy the person loads (empty when this build has none), Key the key the extension
+	// Folder is the development copy of the extension (empty when this build has none), Key the key the extension
 	// connects with, Bundled the version in Folder.
 	Folder, Key, Bundled string
+	// Server is this server's address on this computer, given with a pairing code.
+	Server string
+	// StoreURL is the extension's page in the Chrome Web Store; "" when none is known.
+	StoreURL string
+	// NativeHost says whether the native messaging helper is registered and answers with this server; nil: never.
+	NativeHost func() apitypes.BrowserNativeHost
+	// Now is the clock for pairing codes (time.Now when nil).
+	Now func() time.Time
 	// Reveal shows a folder in this computer's file manager; nil cannot.
 	Reveal func(path string) error
 	// CallTimeout is how long the extension may take for one call (0 is one minute; waits get theirs on top).
@@ -78,6 +86,7 @@ type Service struct {
 	conn     *extConn
 	tabs     map[int]*tab
 	inflight map[*flight]struct{}
+	pairing  *pairingCode
 }
 
 // tab is an Agent tab in the Loop Now group.
@@ -539,7 +548,7 @@ func (s *Service) ServeExtension(w http.ResponseWriter, r *http.Request) {
 	}
 	hello, err := readHello(c, s.HelloTimeout)
 	if err != nil || subtle.ConstantTimeCompare([]byte(hello.Key), []byte(s.Key)) != 1 {
-		why := "The extension's key does not match this Loop Now. Load the extension folder that Loop Now › Settings › Browser shows."
+		why := "The extension's key does not match this Loop Now. Pair it again with a code from Loop Now › Settings › Browser."
 		if err != nil {
 			why = "The extension did not say hello."
 		}
@@ -549,7 +558,7 @@ func (s *Service) ServeExtension(w http.ResponseWriter, r *http.Request) {
 		s.log().Warn("refused a browser extension connection", "origin", r.Header.Get("Origin"), "err", err)
 		return
 	}
-	conn := &extConn{c: c, version: hello.Version, chrome: hello.Chrome, connectedAt: time.Now().UTC(), pending: map[int64]chan reply{}, done: make(chan struct{})}
+	conn := &extConn{c: c, version: hello.Version, chrome: hello.Chrome, source: knownSource(hello.Source), connectedAt: time.Now().UTC(), pending: map[int64]chan reply{}, done: make(chan struct{})}
 	closeTabs, releaseTabs := s.adopt(r.Context(), hello.Tabs)
 	b, _ := json.Marshal(message{Type: msgWelcome, BundledVersion: s.Bundled, Close: closeTabs, Release: releaseTabs})
 	if err := c.WriteText(b); err != nil {
@@ -563,7 +572,7 @@ func (s *Service) ServeExtension(w http.ResponseWriter, r *http.Request) {
 	if old != nil {
 		old.close()
 	}
-	s.log().Info("the browser extension connected", "version", hello.Version, "chrome", hello.Chrome, "tabs", len(hello.Tabs))
+	s.log().Info("the browser extension connected", "version", hello.Version, "chrome", hello.Chrome, "origin", r.Header.Get("Origin"), "source", hello.Source, "tabs", len(hello.Tabs))
 	conn.readLoop(s)
 	s.mu.Lock()
 	if s.conn == conn {
@@ -679,12 +688,14 @@ type reply struct {
 type extConn struct {
 	c               *ws.Conn
 	version, chrome string
-	connectedAt     time.Time
-	mu              sync.Mutex
-	next            int64
-	pending         map[int64]chan reply
-	done            chan struct{}
-	closeOnce       sync.Once
+	// source is how the extension found this server (knownSource of its hello).
+	source      string
+	connectedAt time.Time
+	mu          sync.Mutex
+	next        int64
+	pending     map[int64]chan reply
+	done        chan struct{}
+	closeOnce   sync.Once
 }
 
 func (c *extConn) close() {
@@ -793,7 +804,18 @@ func (c *extConn) call(ctx context.Context, timeout time.Duration, method string
 
 // State is what GET /browser returns.
 func (s *Service) State(ctx context.Context) (apitypes.BrowserState, error) {
-	out := apitypes.BrowserState{Agents: []apitypes.BrowserAgent{}, Tabs: []apitypes.BrowserTab{}, SiteGrants: []apitypes.BrowserSiteGrant{}}
+	out := apitypes.BrowserState{Agents: []apitypes.BrowserAgent{}, Tabs: []apitypes.BrowserTab{}, SiteGrants: []apitypes.BrowserSiteGrant{},
+		NativeHost: apitypes.BrowserNativeHost{Browsers: []string{}}}
+	if s.StoreURL != "" {
+		u := s.StoreURL
+		out.StoreURL = &u
+	}
+	if s.NativeHost != nil {
+		out.NativeHost = s.NativeHost()
+		if out.NativeHost.Browsers == nil {
+			out.NativeHost.Browsers = []string{}
+		}
+	}
 	if s.Folder != "" {
 		f := s.Folder
 		out.Folder = &f
@@ -806,6 +828,10 @@ func (s *Service) State(ctx context.Context) (apitypes.BrowserState, error) {
 	if c := s.conn; c != nil {
 		version, chrome, at := c.version, c.chrome, c.connectedAt
 		out.Extension.Connected, out.Extension.ConnectedAt = true, &at
+		if c.source != "" {
+			src := c.source
+			out.Extension.Source = &src
+		}
 		if version != "" {
 			out.Extension.Version = &version
 		}

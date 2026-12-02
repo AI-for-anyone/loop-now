@@ -35,8 +35,8 @@ export function foldLines(textHeight: number, lineHeight: number): number | null
 const opened = new Set<string>()
 
 // Lists that follow the newest content (Agent chat, task node chat) provide a function the bubble calls right after a long message
-// opened (from its button or the browser's find) or closed: the content changed size under the reader, and following it to the bottom
-// would move them away.
+// opened (from its button or the browser's find) or closed, and a platform stamp right after the message under it unfolded or folded:
+// the content changed size under the reader, and following it to the bottom would move them away.
 export const FoldToggleContext = createContext<((opened: boolean) => void) | null>(null)
 
 export function useLongMessageFold(text: string, foldKey: string | undefined) {

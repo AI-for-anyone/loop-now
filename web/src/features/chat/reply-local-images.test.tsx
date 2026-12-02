@@ -42,6 +42,8 @@ describe('Local folder links and images in regular chat, task nodes, and Inbox',
       `Directory: [Mascot folder](${root}/assets/mascot/)`,
       '',
       'Outside: [Secret](/etc/passwd) and `/etc/secret.png`. Missing: [Deleted](gone.html).',
+      '',
+      '![Clip](media/clip.mp4)',
     ].join('\n')
 
     const { user, router } = await renderChat({
@@ -58,6 +60,7 @@ describe('Local folder links and images in regular chat, task nodes, and Inbox',
         http.head(apiUrl(`/agents/${agent.id}/folder/raw/*`), ({ request }) => {
           const rel = new URL(request.url).pathname.split('/folder/raw/')[1] ?? ''
           if (rel === 'pelican-night-ride.html') return new HttpResponse(null, { status: 200, headers: { 'Content-Length': '18432' } })
+          if (rel === 'media/clip.mp4') return new HttpResponse(null, { status: 200, headers: { 'Content-Length': String(32 << 20) } })
           if (rel === 'assets/banner.png' || rel === 'assets/mascot/concept.svg') {
             return new HttpResponse(null, { status: 200 })
           }
@@ -109,6 +112,11 @@ describe('Local folder links and images in regular chat, task nodes, and Inbox',
     expect(document.querySelector('[data-md-file-card="assets/banner.png"]')).toBeNull()
     expect(document.querySelector('[data-md-file-card="assets/mascot/concept.svg"]')).toBeNull()
 
+    // A video embed plays in place from the Agent folder's raw view, without playing by itself.
+    await waitFor(() => expect(document.querySelector('[data-md-media-card="media/clip.mp4"] video')).toHaveAttribute('src', `${agentFolderRawURL(agent.id, 'media/clip.mp4')}#t=0.001`))
+    expect(document.querySelector('[data-md-media-card="media/clip.mp4"] video')).toHaveAttribute('preload', 'metadata')
+    expect(document.querySelector('[data-md-media-card="media/clip.mp4"] video')).not.toHaveAttribute('autoplay')
+
     await user.click(svgButton)
     const dialog = await screen.findByRole('dialog', { name: 'concept.svg' })
     expect(within(dialog).getByRole('img', { name: 'concept.svg' }).tagName).toBe('IMG')
@@ -151,6 +159,7 @@ describe('Local folder links and images in regular chat, task nodes, and Inbox',
         if (rel === 'report/index.html' || rel === 'shots/check.png' || rel === 'shots/chart.svg') {
           return new HttpResponse(null, { status: 200 })
         }
+        if (rel === 'out/demo.mp4' || rel === 'voice.mp3') return new HttpResponse(null, { status: 200, headers: { 'Content-Length': '4096' } })
         return new HttpResponse(null, { status: 404 })
       }),
       http.get(apiUrl(`/tasks/${taskId}/nodes/:node/messages`), ({ params }) => {
@@ -165,6 +174,8 @@ describe('Local folder links and images in regular chat, task nodes, and Inbox',
                 `Instance SVG: \`${instanceRoot}/shots/chart.svg\``,
                 '',
                 `Base Agent path ignored: \`${baseAgentRoot}/shots/other.png\``,
+                '',
+                `![Demo](out/demo.mp4) and the voice-over \`${instanceRoot}/voice.mp3\``,
               ].join('\n')
             : 'Earlier reply'
         return HttpResponse.json({ messages: [makeTaskMessage(node, text)], nextCursor: null })
@@ -185,6 +196,11 @@ describe('Local folder links and images in regular chat, task nodes, and Inbox',
     expect(svgLink).toHaveAttribute('href', taskNodeFolderRawURL(taskId, nodeId, 'shots/chart.svg'))
     expect(svgLink).toHaveAttribute('target', '_blank')
 
+    // Video and audio play from the task instance folder's raw view: the embed in place, the named audio file as a strip card.
+    await waitFor(() => expect(first.container.querySelector('[data-md-media-card="out/demo.mp4"] video')).toHaveAttribute('src', `${taskNodeFolderRawURL(taskId, nodeId, 'out/demo.mp4')}#t=0.001`))
+    await waitFor(() => expect(first.container.querySelector('[data-md-file-cards-strip] [data-md-media-card="voice.mp3"] audio')).toHaveAttribute('src', taskNodeFolderRawURL(taskId, nodeId, 'voice.mp3')))
+    expect(requested).not.toContain('out/demo.mp4')
+
     // Base Agent path is outside the task instance folder and stays non-clickable.
     expect(screen.queryByRole('link', { name: `${baseAgentRoot}/shots/other.png` })).toBeNull()
     expect(screen.getByText(`${baseAgentRoot}/shots/other.png`).closest('[title]')).toHaveAttribute('title', 'Outside this folder; cannot be opened')
@@ -201,6 +217,10 @@ describe('Local folder links and images in regular chat, task nodes, and Inbox',
     expect(second.container.querySelector('[data-md-image]')).toBeNull()
     expect(second.container.querySelector('[data-md-image-error]')).toBeNull()
     expect(second.container.querySelector('img')).toBeNull()
+    // The reclaimed media files show the not-found card instead of a player.
+    await waitFor(() => expect(second.container.querySelector('[data-md-file-card="out/demo.mp4"]')).toHaveAttribute('data-md-file-card-state', 'missing'))
+    expect(second.container.querySelector('[data-md-file-card="voice.mp3"]')).toHaveAttribute('data-md-file-card-state', 'missing')
+    expect(second.container.querySelector('video, audio')).toBeNull()
   })
 
   it('opens local files from the sender Agent folder in a new tab inside the read-only Inbox', async () => {

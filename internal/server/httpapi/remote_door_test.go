@@ -284,6 +284,13 @@ func TestRemoteDoorPairing(t *testing.T) {
 	if code, part, h := ph.do("GET", "/agents/"+created.ID.String()+"/folder/raw/clip.mp4", nil, "Range", "bytes=0-"); code != 206 || len(part) != 12 || h.Get("Content-Type") != "video/mp4" || h.Values("Content-Security-Policy") != nil {
 		t.Fatalf("a video plays at the remote door too, without the sandbox: %d %v", code, h)
 	}
+	bigClip := "\x00\x00\x00\x18ftypmp42" + strings.Repeat("v", 4096) // larger than the test limit
+	if err := os.WriteFile(filepath.Join(loc.Path, "long.mp4"), []byte(bigClip), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, part, h := ph.do("GET", "/agents/"+created.ID.String()+"/folder/raw/long.mp4", nil, "Range", "bytes=4000-4011"); code != 206 || string(part) != strings.Repeat("v", 12) || h.Values("Content-Security-Policy") != nil {
+		t.Fatalf("a video over the preview limit streams at the remote door: %d %q %v", code, part, h)
+	}
 	if b := ph.expect(409, "POST", "/path-picks", map[string]any{"kind": "directory"}); errorCode(t, b) != "path_picker_unavailable" {
 		t.Fatalf("the path dialog would open on the computer, not the phone: %s", b)
 	}

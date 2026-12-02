@@ -601,6 +601,89 @@
   .markdown .md-file-cards-more:focus-visible {
     box-shadow: var(--focus-ring);
   }
+  /* Reply video and audio players (MediaCard): the browser's own player in a file-card frame, with the name, size and an Open
+     action under a video or beside an audio file. A video fills the reply column up to 720px and keeps its aspect ratio
+     (16:9 until its metadata arrives; a tall video is capped and letterboxed); audio is a compact bar up to 480px. An embed
+     stands in its paragraph with a little room around it; in the file-card strip the gap spaces it. */
+  .markdown .md-media-card {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: 720px;
+    box-sizing: border-box;
+    overflow: hidden;
+    border: 1px solid var(--hairline);
+    border-radius: 16px;
+    background-color: var(--surface-elevated);
+    color: var(--ink);
+  }
+  .markdown .md-media-card[data-md-media-kind='audio'],
+  .markdown .md-media-card[data-md-media-state='error'] {
+    max-width: 480px;
+  }
+  .markdown :not(.md-file-cards) > .md-media-card,
+  .markdown :not(.md-file-cards) > .md-file-card {
+    margin-block: 6px;
+  }
+  .markdown .md-media-video {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: auto 16 / 9;
+    max-height: min(70vh, 540px);
+    object-fit: contain;
+    background-color: #000000;
+  }
+  .markdown .md-media-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    padding: 8px 8px 8px 12px;
+  }
+  .markdown .md-media-card[data-md-media-kind='audio'] .md-media-bar,
+  .markdown .md-media-card[data-md-media-state='error'] .md-media-bar {
+    padding-left: 8px;
+  }
+  .markdown a.md-media-open {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    border: 1px solid var(--hairline);
+    border-radius: 9999px;
+    padding: 0 12px 0 10px;
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--ink-700);
+    text-decoration: none;
+    cursor: pointer;
+    outline: none;
+    transition: background-color 120ms ease, color 120ms ease;
+  }
+  .markdown a.md-media-open:hover {
+    background-color: var(--surface-hover);
+    color: var(--ink);
+  }
+  .markdown a.md-media-open:focus-visible {
+    box-shadow: var(--focus-ring);
+  }
+  .markdown a.md-media-open svg {
+    width: 14px;
+    height: 14px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .markdown .md-media-audio {
+    display: block;
+    width: calc(100% - 16px);
+    height: 40px;
+    margin: 0 8px 8px;
+  }
 }
 
 /* Mermaid diagrams in replies (MermaidBlock, and MermaidEnlarged over the window): a raised card whose header names the kind of

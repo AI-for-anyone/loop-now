@@ -1,6 +1,6 @@
 import { extensionOf, nameOf } from '@/features/folders/folder-source'
 import { classifyInlineCodePath } from './local-files'
-import { isReplyImagePath } from './local-images'
+import { isReplyImagePath, replyMediaKind } from './local-images'
 
 export type FileCardKind =
   | 'webpage'
@@ -11,9 +11,11 @@ export type FileCardKind =
   | 'table'
   | 'code'
   | 'archive'
+  | 'video'
+  | 'audio'
   | 'file'
 
-export type FileCardGlyph = 'code' | 'pdf' | 'doc' | 'table' | 'file'
+export type FileCardGlyph = 'code' | 'pdf' | 'doc' | 'table' | 'video' | 'audio' | 'file'
 
 export interface FileCardAppearance {
   kind: FileCardKind
@@ -38,6 +40,8 @@ const CODE_EXTS = new Set([
 export function classifyFileCardKind(path: string): FileCardKind {
   const ext = extensionOf(nameOf(path))
   if (!ext) return 'file'
+  const media = replyMediaKind(path)
+  if (media) return media
   if (WEBPAGE_EXTS.has(ext)) return 'webpage'
   if (ext === 'pdf') return 'pdf'
   if (MARKDOWN_EXTS.has(ext)) return 'markdown'
@@ -58,6 +62,8 @@ const APPEARANCE_BY_KIND: Record<FileCardKind, { color: string; glyph: FileCardG
   table: { color: '#10a37f', glyph: 'table' },
   code: { color: '#475569', glyph: 'code' },
   archive: { color: '#64748b', glyph: 'file' },
+  video: { color: '#db2777', glyph: 'video' },
+  audio: { color: '#d97706', glyph: 'audio' },
   file: { color: '#64748b', glyph: 'file' },
 }
 

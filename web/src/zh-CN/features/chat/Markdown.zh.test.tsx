@@ -243,4 +243,40 @@ describe('Markdown rendering and safety', () => {
     await user.click(more)
     expect(container.querySelector('[data-md-file-card="missing-7.md"]')).toHaveTextContent('已不在文件夹里')
   })
+
+  it('video and audio players use Chinese copy for the kind, the Open action and the cannot-play note', async () => {
+    const root = '/var/work/agents/a1/workspace'
+    server.use(
+      http.head(apiUrl('/agents/a1/folder/raw/*'), ({ request }) => {
+        const rel = new URL(request.url).pathname.split('/folder/raw/')[1] ?? ''
+        const sizes: Record<string, number> = { 'trailer.mp4': 32 << 20, 'voice.m4a': 640 * 1024 }
+        const size = sizes[rel]
+        if (size === undefined) return new HttpResponse(null, { status: 404 })
+        return new HttpResponse(null, { status: 200, headers: { 'Content-Length': String(size) } })
+      }),
+    )
+    const folder: ReplyFolderContext = {
+      roots: [root],
+      rootsReady: true,
+      contentURL: (rel) => apiUrl(`/agents/a1/folder/content?${new URLSearchParams({ path: rel })}`),
+      rawURL: (rel) => apiUrl(`/agents/a1/folder/raw/${rel.split('/').map(encodeURIComponent).join('/')}`),
+      maxBytes: 20 << 20,
+    }
+    const reply = ['看片：', '', '![预告片](trailer.mp4)', '', '旁白：`voice.m4a`，旧版 [片段](gone.mp4)'].join('\n')
+
+    const { container } = render(<Markdown folder={folder} text={reply} />)
+
+    const trailer = await waitFor(() => {
+      const card = container.querySelector<HTMLElement>('[data-md-media-card="trailer.mp4"]')
+      expect(card).not.toBeNull()
+      return card!
+    })
+    expect(trailer).toHaveTextContent('视频 · 32 MB')
+    expect(within(trailer).getByRole('link', { name: '新标签页打开 trailer.mp4' })).toHaveTextContent('打开')
+    await waitFor(() => expect(container.querySelector('[data-md-media-card="voice.m4a"]')).toHaveTextContent('音频 · 640 KB'))
+    await waitFor(() => expect(container.querySelector('[data-md-file-card="gone.mp4"]')).toHaveTextContent('已不在文件夹里'))
+
+    fireEvent.error(trailer.querySelector('video')!)
+    expect(trailer).toHaveTextContent('浏览器播放不了，可在新标签页打开')
+  })
 })

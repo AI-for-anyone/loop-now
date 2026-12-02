@@ -140,8 +140,8 @@ LOOP_NOW_WORK_ROOT=/var/lib/loop-now ./loop-server
 - **用你自己的配置，或者一份干净的。** 打开 **用我本机的 CLI 配置**，跑在 CLI 上的 Agent 会加载你的设置、`CLAUDE.md`、插件、
   Skills 和 MCP 服务，跟你在终端里一样；关着时，它只拿到 Loop Now 给的东西。
 - **权限模式。** *逐项批准*、*改文件不用问*、*自动审查*、*完全放开*。要你批准的操作会以卡片出现在对话里，哪台设备上都能点。
-- **用你自己的 Chrome。** 打开“可以使用 Chrome”后，Claude Code 和 Codex 的 Agent 通过 Loop Now 的扩展在你的 Chrome 里
-  开网页、读页面、点击、输入，标签都放在一个“Loop Now”组里，每个动手的步骤先问你（[说明](docs/zh/guide/browser.md)）。
+- **用你自己的 Chrome。** 打开“可以使用 Chrome”后，各种 CLI 的 Agent 都能通过 Loop Now 的扩展（它会自己找到桌面版）在你的
+  Chrome 里开网页、读页面、点击、输入，标签都放在一个“Loop Now”组里，每个动手的步骤先问你（[说明](docs/zh/guide/browser.md)）。
 - **后台的活看得见。** Agent 在后台开的长命令和子 Agent 都列出来，能停掉；跑完后 Agent 会接着说。
 - **AI 帮写。** 用你选的 CLI 帮你起草 Agent 的 Prompt。
 

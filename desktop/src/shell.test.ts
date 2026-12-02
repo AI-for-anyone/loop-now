@@ -35,7 +35,7 @@ import { choosePort, portFree, portOf } from './port'
 import { isOurServer, parseWindowsProcess, spawnPlan, taskkillArgs, windowsProcessQuery } from './process'
 import { findInPath, gitUsable } from './git'
 import { appExecutable, maxPathLength, pickPathHandler } from './pick-path'
-import { defaultProfile, overridesFromFile, profileArg, profileEnv, profileFromFile, profileSummary, resolveProfile } from './profile'
+import { defaultProfile, overridesFromFile, profileArg, profileEnv, profileFromFile, profileSummary, resolveProfile, serverEnv } from './profile'
 import { RestartPolicy, restartWindowMs } from './restart'
 import { SettingsFile } from './settings'
 import { errorText, LocalizedError, stringsFor } from './strings'
@@ -170,6 +170,17 @@ describe('Profiles', () => {
       LOOP_NOW_CONTEXT_DIR: '/Users/someone/Library/Application Support/Loop Now/try/context',
       LOOP_NOW_WORK_ROOT: '/Users/Shared/loop-now-desktop/try',
     })
+  })
+
+  test("The packaged app registers Chrome's native messaging helper on every start; a development run does not", () => {
+    const p = resolveProfile(defaultProfile, '/Users/someone', {}, 'darwin')
+    const packaged = serverEnv({ PATH: '/usr/bin' }, p, true)
+    assert.equal(packaged.LOOP_NOW_BROWSER_NATIVE_HOST, 'on')
+    assert.equal(packaged.PATH, '/usr/bin')
+    assert.equal(packaged.LOOP_NOW_DATA_DIR, p.dataDir)
+    assert.ok(!('LOOP_NOW_BROWSER_NATIVE_HOST' in serverEnv({}, p, false)))
+    // The shell's own environment wins (a test run of the packaged app registers in its own folder, or not at all).
+    assert.equal(serverEnv({ LOOP_NOW_BROWSER_NATIVE_HOST: 'off' }, p, true).LOOP_NOW_BROWSER_NATIVE_HOST, 'off')
   })
 
   test("The default profile is a profile too: without specified directories it never falls back to the server's default directories", () => {
