@@ -21,10 +21,8 @@ import {
   installLinkDirect,
   installScript,
   linkState,
-  maybePromptCliInstall,
   readCliStatus,
   resolveCliLocation,
-  runFirstShowChecks,
   userPathHas,
   type CliDialogMessage,
   type CliLocation,
@@ -356,6 +354,18 @@ describe('Settings file', () => {
     writeFileSync(file, 'not json')
     assert.deepEqual(settings.read(), {})
   })
+
+  test('A file from an older version that remembers the removed first-launch loopctl prompt still reads, and updates keep working', () => {
+    const file = join(dir, 'settings-old', 'settings.json')
+    mkdirSync(join(dir, 'settings-old'), { recursive: true })
+    writeFileSync(file, JSON.stringify({ port: 8780, externalPort: 8781, cliPrompted: true }, null, 2) + '\n')
+    const settings = new SettingsFile(file)
+    assert.equal(settings.read().port, 8780)
+    assert.equal(settings.read().externalPort, 8781)
+    settings.update({ port: 8790 })
+    assert.equal(settings.read().port, 8790)
+    assert.equal(settings.read().externalPort, 8781)
+  })
 })
 
 describe('Tray menu', () => {
@@ -665,17 +675,6 @@ describe('Installing the command line tool', () => {
     )
   })
 
-  let cliSeq = 0
-  const freshSettings = (initial?: Record<string, unknown>) => {
-    const folder = join(dir, `cli-settings-${++cliSeq}`)
-    const file = join(folder, 'settings.json')
-    const sf = new SettingsFile(file)
-    if (initial) {
-      mkdirSync(folder, { recursive: true })
-      writeFileSync(file, JSON.stringify(initial, null, 2) + '\n')
-    }
-    return { file, sf }
-  }
   const macPackaged: CliLocation = {
     available: true,
     devOverride: false,
@@ -809,349 +808,6 @@ describe('Installing the command line tool', () => {
     )
   })
 
-  test('First-launch prompt: asks once, remembers Later across restarts, and never asks again', async () => {
-    const { file, sf } = freshSettings()
-    const shown: CliDialogMessage[] = []
-    const outcome = await maybePromptCliInstall({
-      location: macPackaged,
-      inApplications: true,
-      settings: sf,
-      strings: enStrings,
-      checkLink: async () => ({ state: 'missing' }),
-      showDialog: async (options) => {
-        shown.push(options)
-        return { response: 1 }
-      },
-    })
-    assert.equal(outcome, 'later')
-    assert.equal(shown.length, 1)
-    assert.deepEqual(shown[0]?.buttons, ['Install', 'Later'])
-    assert.match(shown[0]!.detail, /Claude Code|Codex/)
-    assert.match(shown[0]!.detail, /administrator password/i)
-    assert.equal(sf.read().cliPrompted, true)
-
-    // Survives restart (new SettingsFile reading the same settings.json).
-    const second = await maybePromptCliInstall({
-      location: macPackaged,
-      inApplications: true,
-      settings: new SettingsFile(file),
-      strings: enStrings,
-      checkLink: async () => ({ state: 'missing' }),
-      showDialog: async () => {
-        throw new Error('should not prompt again')
-      },
-    })
-    assert.equal(second, 'skipped_already_prompted')
-  })
-
-  test('First-launch prompt: quitting or closing the window while the prompt is open does not record cliPrompted, so the next launch asks again', async () => {
-    const { file, sf } = freshSettings()
-    let quitting = false
-    let shownCount = 0
-    const interrupted = await maybePromptCliInstall({
-      location: macPackaged,
-      inApplications: true,
-      settings: sf,
-      strings: enStrings,
-      checkLink: async () => ({ state: 'missing' }),
-      answered: () => !quitting,
-      showDialog: async () => {
-        shownCount++
-        // App starts quitting while the dialog is open, causing Electron to resolve showMessageBox with cancelId (1).
-        quitting = true
-        return { response: 1 }
-      },
-    })
-    assert.equal(interrupted, 'interrupted')
-    assert.equal(shownCount, 1)
-    assert.equal(new SettingsFile(file).read().cliPrompted, undefined)
-
-    // Next launch still asks, and choosing Later records cliPrompted.
-    const nextLaunch = await maybePromptCliInstall({
-      location: macPackaged,
-      inApplications: true,
-      settings: new SettingsFile(file),
-      strings: enStrings,
-      checkLink: async () => ({ state: 'missing' }),
-      answered: () => true,
-      showDialog: async () => {
-        shownCount++
-        return { response: 1 }
-      },
-    })
-    assert.equal(nextLaunch, 'later')
-    assert.equal(shownCount, 2)
-    assert.equal(new SettingsFile(file).read().cliPrompted, true)
-
-    // If quitting starts while checking linkState (before the dialog opens), neither dialog nor cliPrompted happens.
-    const preQuit = freshSettings()
-    const beforeOpen = await maybePromptCliInstall({
-      location: macPackaged,
-      inApplications: true,
-      settings: preQuit.sf,
-      strings: enStrings,
-      checkLink: async () => ({ state: 'missing' }),
-      answered: () => false,
-      showDialog: async () => {
-        throw new Error('should not open dialog while quitting')
-      },
-    })
-    assert.equal(beforeOpen, 'interrupted')
-    assert.equal(preQuit.sf.read().cliPrompted, undefined)
-  })
-
-  test('First-launch prompt: choosing Install runs directly, shows the next-step done dialog, and does not ask again; cancelling password still records asked', async () => {
-    const { file, sf } = freshSettings()
-    const shown: CliDialogMessage[] = []
-    const installed: Array<{ target: string; link: string }> = []
-    const outcome = await maybePromptCliInstall({
-      location: macPackaged,
-      inApplications: true,
-      settings: sf,
-      strings: enStrings,
-      checkLink: async () => ({ state: 'missing' }),
-      installLink: async (target, link) => {
-        installed.push({ target, link })
-        return 'done'
-      },
-      showDialog: async (options) => {
-        shown.push(options)
-        return { response: 0 }
-      },
-    })
-    assert.equal(outcome, 'installed')
-    assert.deepEqual(installed, [{ target: macPackaged.target, link: macPackaged.link }])
-    assert.equal(shown.length, 2)
-    assert.equal(shown[1]?.message, 'loopctl is installed')
-    assert.match(shown[1]!.detail, /external identity/i)
-    assert.match(shown[1]!.detail, /External Identity Connection…/)
-    assert.equal(new SettingsFile(file).read().cliPrompted, true)
-
-    const second = await maybePromptCliInstall({
-      location: macPackaged,
-      inApplications: true,
-      settings: new SettingsFile(file),
-      strings: enStrings,
-      checkLink: async () => ({ state: 'missing' }),
-      showDialog: async () => {
-        throw new Error('should not prompt again')
-      },
-    })
-    assert.equal(second, 'skipped_already_prompted')
-
-    // Cancelling the macOS password prompt shows no error dialog and still remembers cliPrompted.
-    const cancelRun = freshSettings()
-    const cancelShown: CliDialogMessage[] = []
-    const cancelled = await maybePromptCliInstall({
-      location: macPackaged,
-      inApplications: true,
-      settings: cancelRun.sf,
-      strings: enStrings,
-      checkLink: async () => ({ state: 'missing' }),
-      installLink: async () => 'cancelled',
-      showDialog: async (options) => {
-        cancelShown.push(options)
-        return { response: 0 }
-      },
-    })
-    assert.equal(cancelled, 'cancelled')
-    assert.equal(cancelShown.length, 1)
-    assert.equal(cancelRun.sf.read().cliPrompted, true)
-  })
-
-  test('First-launch prompt: skipped when already installed, pointing elsewhere, or not yet in Applications (and asks once moved)', async () => {
-    for (const current of [{ state: 'ours' as const }, { state: 'other' as const, points: '/opt/homebrew/bin/loopctl' }, { state: 'other' as const }]) {
-      const { sf } = freshSettings()
-      const outcome = await maybePromptCliInstall({
-        location: macPackaged,
-        inApplications: true,
-        settings: sf,
-        strings: enStrings,
-        checkLink: async () => current,
-        showDialog: async () => {
-          throw new Error('should not prompt')
-        },
-      })
-      assert.equal(outcome, current.state === 'ours' ? 'skipped_already_installed' : 'skipped_points_elsewhere')
-    }
-
-    const { sf } = freshSettings()
-    assert.equal(
-      await maybePromptCliInstall({
-        location: macPackaged,
-        inApplications: false,
-        settings: sf,
-        strings: enStrings,
-        checkLink: async () => ({ state: 'missing' }),
-        showDialog: async () => {
-          throw new Error('should not prompt outside Applications')
-        },
-      }),
-      'skipped_not_in_applications',
-    )
-    assert.equal(sf.read().cliPrompted, undefined)
-
-    let prompted = 0
-    assert.equal(
-      await maybePromptCliInstall({
-        location: macPackaged,
-        inApplications: true,
-        settings: sf,
-        strings: enStrings,
-        checkLink: async () => ({ state: 'missing' }),
-        showDialog: async () => ({ response: (prompted++, 1) }),
-      }),
-      'later',
-    )
-    assert.equal(prompted, 1)
-  })
-
-  test('First-launch prompt: upgrade case asks once when missing (preserving existing settings) and skips when already installed', async () => {
-    const { file, sf } = freshSettings({ port: 8780, externalPort: 8781 })
-    assert.equal(
-      await maybePromptCliInstall({
-        location: macPackaged,
-        inApplications: true,
-        settings: sf,
-        strings: enStrings,
-        checkLink: async () => ({ state: 'missing' }),
-        showDialog: async () => ({ response: 1 }),
-      }),
-      'later',
-    )
-    assert.deepEqual(new SettingsFile(file).read(), { port: 8780, externalPort: 8781, cliPrompted: true })
-
-    const existingInstalled = freshSettings({ port: 8780, externalPort: 8781 })
-    assert.equal(
-      await maybePromptCliInstall({
-        location: macPackaged,
-        inApplications: true,
-        settings: existingInstalled.sf,
-        strings: enStrings,
-        checkLink: async () => ({ state: 'ours' }),
-        showDialog: async () => {
-          throw new Error('should not prompt')
-        },
-      }),
-      'skipped_already_installed',
-    )
-  })
-
-  test('First-launch prompt: Windows mode prompts once when not on PATH, adds to user PATH without admin, and skips when already present or unreadable', async () => {
-    const { file, sf } = freshSettings()
-    const shown: CliDialogMessage[] = []
-    const added: string[] = []
-    assert.equal(
-      await maybePromptCliInstall({
-        location: winPackaged,
-        inApplications: false,
-        settings: sf,
-        strings: enStrings,
-        readUserPath: async () => 'C:\\Go\\bin',
-        addToUserPath: async (targetDir) => {
-          added.push(targetDir)
-          return 'done'
-        },
-        showDialog: async (options) => {
-          shown.push(options)
-          return { response: 0 }
-        },
-      }),
-      'installed',
-    )
-    assert.deepEqual(added, [winPackaged.binDir])
-    assert.equal(shown.length, 2)
-    assert.match(shown[0]!.detail, /no administrator/i)
-    assert.equal(shown[1]?.message, 'loopctl was added to PATH')
-    assert.match(shown[1]!.detail, /External Identity Connection…/)
-    assert.equal(new SettingsFile(file).read().cliPrompted, true)
-
-    assert.equal(
-      await maybePromptCliInstall({
-        location: winPackaged,
-        inApplications: false,
-        settings: freshSettings().sf,
-        strings: enStrings,
-        readUserPath: async () => `C:\\Go\\bin;${winPackaged.binDir}`,
-        showDialog: async () => {
-          throw new Error('should not prompt')
-        },
-      }),
-      'skipped_already_installed',
-    )
-
-    const errored = freshSettings()
-    assert.equal(
-      await maybePromptCliInstall({
-        location: winPackaged,
-        inApplications: false,
-        settings: errored.sf,
-        strings: enStrings,
-        readUserPath: async () => new Error('access denied'),
-        showDialog: async () => {
-          throw new Error('should not prompt')
-        },
-      }),
-      'skipped_error',
-    )
-    assert.equal(errored.sf.read().cliPrompted, undefined)
-
-    // Chinese prompt copy carries the expected button labels and next-step hint.
-    const zhShown: CliDialogMessage[] = []
-    await maybePromptCliInstall({
-      location: macPackaged,
-      inApplications: true,
-      settings: freshSettings().sf,
-      strings: () => stringsFor('zh-CN'),
-      checkLink: async () => ({ state: 'missing' }),
-      installLink: async () => 'done',
-      showDialog: async (options) => {
-        zhShown.push(options)
-        return { response: 0 }
-      },
-    })
-    assert.deepEqual(zhShown[0]?.buttons, ['安装', '以后再说']) // check-english: zh (asserts Chinese prompt button labels)
-    assert.match(zhShown[1]!.detail, /外部身份连接方式…/) // check-english: zh (asserts Chinese next-step wording)
-  })
-
-  test('First-show ordering runs the git check to completion before loopctl so dialogs never stack', async () => {
-    const events: string[] = []
-    let finishGit!: () => void
-    const gitDone = new Promise<void>((resolve) => {
-      finishGit = resolve
-    })
-    const run = runFirstShowChecks({
-      checkGit: async () => {
-        events.push('git:start')
-        await gitDone
-        events.push('git:end')
-      },
-      checkCli: async () => {
-        events.push('cli:start')
-        events.push('cli:end')
-      },
-    })
-    await Promise.resolve()
-    assert.deepEqual(events, ['git:start'])
-    finishGit()
-    await run
-    assert.deepEqual(events, ['git:start', 'git:end', 'cli:start', 'cli:end'])
-
-    const closedEvents: string[] = []
-    let alive = true
-    await runFirstShowChecks({
-      checkGit: async () => {
-        closedEvents.push('git')
-        alive = false
-      },
-      checkCli: async () => {
-        closedEvents.push('cli')
-      },
-      isAlive: () => alive,
-    })
-    assert.deepEqual(closedEvents, ['git'])
-  })
-
   test('IPC handlers reject untrusted callers, install directly when missing, confirm before replacing, and handle moveFirst/unavailable/failure/Windows', async () => {
     let called = false
     const untrustedStatus = cliStatusHandler({
@@ -1164,7 +820,6 @@ describe('Installing the command line tool', () => {
     const untrustedInstall = cliInstallHandler({
       trusted: () => false,
       location: macPackaged,
-      settings: freshSettings().sf,
       strings: enStrings,
       getStatus: async () => {
         called = true
@@ -1176,7 +831,6 @@ describe('Installing the command line tool', () => {
     await assert.rejects(untrustedInstall({}))
     assert.equal(called, false)
 
-    const { sf } = freshSettings()
     let currentState: { state: 'missing' } | { state: 'ours' } | { state: 'other'; points?: string } = { state: 'missing' }
     let inApplications = true
     const confirms: CliDialogMessage[] = []
@@ -1185,7 +839,6 @@ describe('Installing the command line tool', () => {
     const install = cliInstallHandler({
       trusted: () => true,
       location: macPackaged,
-      settings: sf,
       strings: enStrings,
       getStatus,
       confirmReplace: async (options) => {
@@ -1208,7 +861,6 @@ describe('Installing the command line tool', () => {
     assert.equal(installed.outcome, 'installed')
     assert.equal(installed.status.state, 'installed')
     assert.equal(confirms.length, 0)
-    assert.equal(sf.read().cliPrompted, true)
 
     // Already installed does nothing.
     assert.equal((await install({})).outcome, 'already_installed')
@@ -1225,7 +877,6 @@ describe('Installing the command line tool', () => {
     const failing = cliInstallHandler({
       trusted: () => true,
       location: macPackaged,
-      settings: freshSettings().sf,
       strings: enStrings,
       getStatus,
       confirmReplace: async () => ({ response: 0 }),
@@ -1236,12 +887,10 @@ describe('Installing the command line tool', () => {
     assert.equal(failed.error, 'permission denied')
 
     // Windows PATH install via IPC.
-    const winSettings = freshSettings()
     let userPath = 'C:\\Go\\bin'
     const winInstall = cliInstallHandler({
       trusted: () => true,
       location: winPackaged,
-      settings: winSettings.sf,
       strings: enStrings,
       getStatus: () => readCliStatus({ location: winPackaged, inApplications: false, externalAvailable: true, readUserPath: async () => userPath }),
       confirmReplace: async () => {
@@ -1255,7 +904,6 @@ describe('Installing the command line tool', () => {
     const winResult = await winInstall({})
     assert.equal(winResult.outcome, 'installed')
     assert.equal(winResult.status.state, 'installed')
-    assert.equal(winSettings.sf.read().cliPrompted, true)
   })
 })
 

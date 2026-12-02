@@ -39,8 +39,7 @@
 //	                   --permission-prompt-tool stdio, in claude 2.1.332's shape), then reply allowed, or denied:
 //	                   <message>; an interrupt while waiting cancels the request (control_cancel_request) and ends the
 //	                   turn interrupted. Without --permission-prompt-tool stdio it replies sandbox-denied at once.
-//	fake:askchrome <url>  the same for Claude in Chrome opening <url> (mcp__claude-in-chrome__navigate, in claude
-//	                   2.1.333's shape); claude asks about browser actions even in bypassPermissions.
+//	fake:askbrowser <url>  the same for Loop Now's browser tool opening <url> (mcp__loop-now-browser__tabs_create).
 //	anything else      reply echo: <text>
 //
 // FAKECLAUDE_FOLLOWUP_NO_RESULT=1 leaves out the result of such a turn of its own.
@@ -76,7 +75,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -599,7 +597,7 @@ func turn(f flags, sess *session, model, text string, images, prior int, lines c
 	case "fake:notloggedin":
 		result(map[string]any{"subtype": "success", "is_error": true, "result": "Not logged in · Please run /login", "terminal_reason": "api_error", "api_error_status": nil}, map[string]any{})
 		return
-	case "fake:ask", "fake:askchrome":
+	case "fake:ask", "fake:askbrowser":
 		if f.promptTool != "stdio" {
 			reply(model, "sandbox-denied")
 			break
@@ -607,14 +605,10 @@ func turn(f flags, sess *session, model, text string, images, prior int, lines c
 		req := map[string]any{"subtype": "can_use_tool", "tool_name": "Bash",
 			"display_name": "Bash", "input": map[string]any{"command": arg, "description": "Run " + arg}, "description": "Run " + arg,
 			"decision_reason_type": "subcommandResults", "tool_use_id": "toolu_ask"}
-		if cmd == "fake:askchrome" {
-			site := arg
-			if u, err := url.Parse(arg); err == nil && u.Host != "" {
-				site = u.Host
-			}
-			req = map[string]any{"subtype": "can_use_tool", "tool_name": "mcp__claude-in-chrome__navigate", "display_name": "Navigate",
-				"input": map[string]any{"url": arg, "tabId": 1}, "description": "Allow Claude in Chrome to navigate on " + site + "?",
-				"decision_reason": "Claude in Chrome action on " + site, "decision_reason_type": "other", "tool_use_id": "toolu_ask"}
+		if cmd == "fake:askbrowser" {
+			req = map[string]any{"subtype": "can_use_tool", "tool_name": "mcp__loop-now-browser__tabs_create", "display_name": "tabs_create",
+				"input": map[string]any{"url": arg}, "description": "loop-now-browser - tabs_create (MCP)", "decision_reason_type": "other",
+				"tool_use_id": "toolu_ask"}
 		}
 		emit(map[string]any{"type": "control_request", "request_id": "perm-1", "request": req})
 	ask:

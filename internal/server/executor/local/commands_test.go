@@ -99,6 +99,39 @@ func waitCommands(t *testing.T, e *Executor, id uuid.UUID, ready func(*executor.
 	return nil
 }
 
+// A list is saved with the restart version of the process that reported it: after a change of the Agent's settings that
+// restarts its CLI (local config, working folder, Skills), the list saved before tells it is from earlier settings, and
+// the next process saves its own.
+func TestCommandsRecordRestartVersion(t *testing.T) {
+	h := newHarness(t, nil, "")
+	id := h.agent(nil)
+	h.exec(id, "hi")
+	if c := waitCommands(t, h.e, id, nil); c.RestartVersion != 1 {
+		t.Fatalf("first list: %+v", c)
+	}
+	h.src.update(id, func(*agentconfig.Snapshot) {})
+	h.exec(id, "hi")
+	waitCommands(t, h.e, id, func(c *executor.RuntimeCommands) bool { return c.RestartVersion == 2 })
+}
+
+// A list an earlier Loop Now saved (with its runtime, without the restart version) reads with restart version 0 and the
+// time it was read, which the conversation compares with the Agent's last change.
+func TestCommandsListWithoutRestartVersion(t *testing.T) {
+	h := newHarness(t, nil, "")
+	id := h.agent(nil)
+	if err := os.MkdirAll(h.e.dirs(id).root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	old := `{"capturedAt":"2026-12-01T10:00:00Z","runtime":"claude-code","commands":[{"name":"greet","description":"Greet (user)","origin":"user"}]}`
+	if err := os.WriteFile(filepath.Join(h.e.dirs(id).root, commandsFile), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := h.e.Commands(id)
+	if err != nil || c == nil || c.RestartVersion != 0 || c.Runtime != "claude-code" || !c.CapturedAt.Equal(time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)) || len(c.Commands) != 1 {
+		t.Fatalf("old Claude Code list: %+v %v", c, err)
+	}
+}
+
 // A list saved before the runtime was recorded is Pi's: its Skill commands are Skills.
 func TestCommandsOldPiFile(t *testing.T) {
 	h := newHarness(t, nil, "")

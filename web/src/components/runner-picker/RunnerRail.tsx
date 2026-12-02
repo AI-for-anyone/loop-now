@@ -50,6 +50,13 @@ export function RunnerState({ entry }: { entry: RailEntry }) {
       </span>
     )
   }
+  if (entry.hold) {
+    return (
+      <span title={entry.hold.reason} className="inline-flex items-center rounded-stamp border border-hairline bg-surface-subtle px-1.5 py-0.5 text-[11px] leading-none font-medium whitespace-nowrap text-ink-500">
+        {entry.hold.stamp}
+      </span>
+    )
+  }
   if (readiness.state !== 'ready') {
     return <span className="text-[11.5px] leading-tight font-normal text-ink-500">{readiness.state === 'checking' ? copy.checking : copy.unknown}</span>
   }
@@ -135,8 +142,9 @@ export function RunnerRail({ entries, lead, browsed, current, tabId, panelId, on
               panelId={panelId}
               onClick={() => onBrowse(definition.id)}
               onKeyDown={(event) => move(event, index + offset)}
-              mark={<RuntimeMark runtime={definition} className="size-6 shrink-0" />}
+              mark={<RuntimeMark runtime={definition} className={cn('size-6 shrink-0', entry.hold && 'opacity-50 grayscale')} />}
               name={definition.name}
+              held={Boolean(entry.hold)}
               state={<RunnerState entry={entry} />}
             />
           )
@@ -158,11 +166,13 @@ interface RailTabProps {
   onKeyDown: (event: KeyboardEvent) => void
   mark: ReactNode
   name: string
+  // Greyed: ready here but not for the Agent as it is set up.
+  held?: boolean
   state: ReactNode
 }
 
 // One runtime entry in the left rail: mark, name, inline in-use dot, and status cue cleanly stacked underneath.
-function RailTab({ id, register, label, selected, inUse, panelId, onClick, onKeyDown, mark, name, state }: RailTabProps) {
+function RailTab({ id, register, label, selected, inUse, panelId, onClick, onKeyDown, mark, name, held = false, state }: RailTabProps) {
   return (
     <button
       ref={(node) => register(id, node)}
@@ -185,7 +195,7 @@ function RailTab({ id, register, label, selected, inUse, panelId, onClick, onKey
       <span className="inline-flex size-6 shrink-0 items-center justify-center [&>svg]:size-6">{mark}</span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex min-w-0 items-center gap-1.5">
-          <span className="truncate text-[13.5px] leading-tight text-ink">{name}</span>
+          <span className={cn('truncate text-[13.5px] leading-tight', held ? 'text-ink-500' : 'text-ink')}>{name}</span>
           {inUse && (
             <span
               aria-hidden="true"

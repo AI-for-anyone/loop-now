@@ -107,9 +107,11 @@ export const zhCN: Messages = {
     notificationsSection: '通知',
     notificationsToggleLabel: '推送通知',
     notificationsPrivacyNote: '仅通过 Google 推送服务发送“谁找你、在哪里”，不发送对话内容。',
+    notificationsPrivacyNoteIos: '仅通过 Apple 推送服务发送“谁找你、在哪里”，不发送对话内容。',
     notificationsPermissionDenied: '系统通知权限已关闭，请前往系统设置开启以接收提醒。',
-    notificationsUnsupported: '推送通知目前仅支持 Android。',
+    notificationsUnsupported: '此设备不支持推送通知。',
     notificationsSyncError: '无法同步通知设置到中转服务，请重试。',
+    notificationsIosNotReady: '中转服务暂时还不能给 iPhone 发通知，它更新后会自动开始。',
     notificationsKindsLabel: '接收这些提醒',
     kinds: {
       approval_requested: {
@@ -136,6 +138,7 @@ export const zhCN: Messages = {
     androidSettingsLink: 'Android 通知设置',
     androidSettingsHint: '管理通知分类、提示音与系统权限。',
     systemSettingsLink: '系统通知设置',
+    iosSettingsHint: '管理提醒样式、提示音与系统权限。',
     computersSection: '导航',
     computersLink: '你的电脑',
     computersHint: '查看这个账号下所有在线和离线的电脑。',

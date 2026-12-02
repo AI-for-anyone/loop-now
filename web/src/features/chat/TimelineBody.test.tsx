@@ -162,3 +162,30 @@ it('the turn that ended because the runtime went quiet while background commands
   renderWithQuery(<TimelineSteps steps={buildSteps(null, [execute('no_result'), entry, ended], runtimeName)} />)
   expect(screen.getByText('While waiting on background commands, the runtime sent nothing for 10 min; the turn ended here')).toBeVisible()
 })
+
+it('a browser screenshot kept with its tool call shows as a thumbnail that opens large', async () => {
+  const user = userEvent.setup()
+  const entry: Schemas['TimelineTool'] = {
+    type: 'tool',
+    at: '2026-12-02T06:00:00Z',
+    toolCallId: 'toolu_shot',
+    toolName: 'mcp__loop-now-browser__screenshot',
+    state: 'succeeded',
+    endedAt: '2026-12-02T06:00:01Z',
+    durationMs: 640,
+    images: [{ id: '01a2355d-0000-7000-8000-000000000001', mimeType: 'image/jpeg', width: 1280, height: 800 }],
+  }
+  renderWithQuery(<TimelineSteps steps={buildSteps(null, [entry], runtimeName)} />)
+  const row = screen.getByText('Tool mcp__loop-now-browser__screenshot').closest('li')!
+  const images = within(row).getByRole('list', { name: 'Images of the tool call' })
+  const thumb = within(images).getByRole('img', { name: 'Screenshot 1 · 1280×800' })
+  expect(thumb.getAttribute('src')).toMatch(/\/tool-images\/01a2355d-0000-7000-8000-000000000001$/)
+  await user.click(within(images).getByRole('button', { name: /Screenshot 1 · 1280×800/ }))
+  expect(await screen.findByRole('dialog')).toBeInTheDocument()
+})
+
+it('a tool call without kept images shows none', () => {
+  const entry: Schemas['TimelineTool'] = { type: 'tool', at: '2026-12-02T06:00:00Z', toolCallId: 't1', toolName: 'mcp__loop-now-browser__read_page', state: 'succeeded', endedAt: '2026-12-02T06:00:01Z', durationMs: 20 }
+  renderWithQuery(<TimelineSteps steps={buildSteps(null, [entry], runtimeName)} />)
+  expect(screen.queryByRole('list', { name: 'Images of the tool call' })).toBeNull()
+})

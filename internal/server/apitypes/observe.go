@@ -260,13 +260,22 @@ type TimelineModelRateLimitEntry struct {
 // TimelineToolEntry mirrors the TimelineTool schema: At is the start time.
 type TimelineToolEntry struct {
 	TimelineBase
-	ToolCallID string     `json:"toolCallId"`
-	ToolName   string     `json:"toolName"`
-	Command    *string    `json:"command,omitempty"`
-	Target     *string    `json:"target,omitempty"`
-	State      string     `json:"state"`
-	EndedAt    *time.Time `json:"endedAt"`
-	DurationMs *int64     `json:"durationMs"`
+	ToolCallID string      `json:"toolCallId"`
+	ToolName   string      `json:"toolName"`
+	Command    *string     `json:"command,omitempty"`
+	Target     *string     `json:"target,omitempty"`
+	State      string      `json:"state"`
+	EndedAt    *time.Time  `json:"endedAt"`
+	DurationMs *int64      `json:"durationMs"`
+	Images     []ToolImage `json:"images,omitempty"`
+}
+
+// ToolImage mirrors the ToolImage schema: an image Loop Now kept of a tool call.
+type ToolImage struct {
+	ID       uuid.UUID `json:"id"`
+	MimeType string    `json:"mimeType"`
+	Width    *int      `json:"width"`
+	Height   *int      `json:"height"`
 }
 
 // TimelineModelCallEntry mirrors the TimelineModelCall schema.

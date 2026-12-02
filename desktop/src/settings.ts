@@ -4,6 +4,7 @@ import { dirname } from 'node:path'
 import type { DesktopAppearance } from './bridge'
 
 // The shell's own settings (userData/settings.json). Only shell concerns; all business settings live in the server.
+// Files from older versions may also hold cliPrompted (the first-launch loopctl prompt, removed); it is ignored and left in place.
 export type Settings = {
   // The port the server actually listened on last time.
   port?: number
@@ -11,8 +12,6 @@ export type Settings = {
   externalPort?: number
   // Last appearance reported by the console, used to initialize the window background without flashing.
   appearance?: DesktopAppearance
-  // Whether the first-launch prompt to install loopctl has already been shown, so it never nags again.
-  cliPrompted?: boolean
   // The switch "Download and install updates automatically" (updates.ts); on unless set to false.
   autoUpdate?: boolean
 }

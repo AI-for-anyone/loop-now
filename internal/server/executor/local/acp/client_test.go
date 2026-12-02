@@ -153,6 +153,35 @@ func TestPromptStreamsTextAndTools(t *testing.T) {
 	}
 }
 
+// Text the agent writes into its replies for itself (Antigravity's goal markers) is left out of the reply and of what
+// streams, also when a marker comes cut between two chunks; the text around it stays, without the blanks left at the
+// end of the reply. Text that only begins like a marker is passed on in the end.
+func TestPromptLeavesOutHiddenText(t *testing.T) {
+	h := newHarness(t, "agy")
+	c, _ := h.start(acp.Options{Hidden: []string{"<!-- GOAL_COMPLETE -->", "<!-- GOAL_CANCELLED -->"}})
+	sess, err := c.NewSession(ctx(t), h.cwd, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The fake echoes a prompt in two halves: "echo: done <!-- " and "GOAL_COMPLETE -->".
+	s := &sink{}
+	if r := prompt(t, c, sess.ID, "done <!-- GOAL_COMPLETE -->", s); r.Text != "echo: done" || s.String() != "echo: done " {
+		t.Fatalf("marker cut between chunks: %+v %q", r, s.String())
+	}
+	s = &sink{}
+	if r := prompt(t, c, sess.ID, "<!-- GOAL_CANCELLED --> stop", s); r.Text != "echo:  stop" || s.String() != "echo:  stop" {
+		t.Fatalf("marker in the middle: %+v %q", r, s.String())
+	}
+	s = &sink{}
+	if r := prompt(t, c, sess.ID, "kept <!-- GOAL_", s); r.Text != "echo: kept <!-- GOAL_" || s.String() != "echo: kept <!-- GOAL_" {
+		t.Fatalf("only the start of a marker: %+v %q", r, s.String())
+	}
+	s = &sink{}
+	if r := prompt(t, c, sess.ID, "<!-- other -->", s); r.Text != "echo: <!-- other -->" || s.String() != "echo: <!-- other -->" {
+		t.Fatalf("another comment stays: %+v %q", r, s.String())
+	}
+}
+
 // A saved session loads in a new process: its replayed history is counted and not passed on as the reply, and the
 // conversation goes on.
 func TestLoadSessionReplaysQuietly(t *testing.T) {

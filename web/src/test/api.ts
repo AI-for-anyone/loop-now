@@ -84,6 +84,7 @@ export function makePermissionRequest(overrides: Partial<Schemas['PermissionRequ
     state: 'pending',
     answeredAt: null,
     reason: null,
+    browser: null,
     ...overrides,
   }
 }

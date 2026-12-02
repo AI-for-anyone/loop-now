@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
-import { CheckIcon, LoaderCircleIcon, XIcon } from 'lucide-react'
+import { CheckCheckIcon, CheckIcon, LoaderCircleIcon, XIcon } from 'lucide-react'
 import { answerPermissionRequest } from '@/api/permissions'
 import { ApiError, type Schemas } from '@/api/client'
 import { ErrorAlert } from '@/components/ErrorAlert'
@@ -21,6 +21,15 @@ function answeredElsewhere(error: unknown): Request | null {
   return details?.request ?? null
 }
 
+type Decision = 'approve' | 'approve_site' | 'reject'
+
+// What a browser action asks, in the person's words: "leader wants to click “Publish”".
+function browserAsks(agentName: string, browser: NonNullable<Request['browser']>): string {
+  const asks = copy.browser.asks[browser.action]
+  if (browser.target && asks) return asks(agentName, browser.target)
+  return copy.browser.asksPlain[browser.action]?.(agentName) ?? copy.asks(agentName, copy.kinds.tool)
+}
+
 const outcomeOf = (request: Pick<Request, 'state' | 'reason'>) => (request.reason && request.state === 'rejected' ? `${copy.states[request.state]} · ${copy.reason(request.reason)}` : copy.states[request.state])
 
 // A request an Agent sent before acting (a command, a file change, a tool…), waiting for a person: what it wants to do, the command or
@@ -28,7 +37,8 @@ const outcomeOf = (request: Pick<Request, 'state' | 'reason'>) => (request.reaso
 // answer comes first counts, and the other side is told so. Once answered here it shows how until the list drops it.
 export function PermissionRequestCard({ request, agentName }: { request: Request; agentName: string }) {
   const runtimes = useRuntimeLookup()
-  const [sending, setSending] = useState<'approve' | 'reject' | null>(null)
+  const [sending, setSending] = useState<Decision | null>(null)
+  const browser = request.browser
   const [answered, setAnswered] = useState<Request | null>(null)
   const [elsewhere, setElsewhere] = useState<Request | null>(null)
   const [error, setError] = useState<unknown>(null)
@@ -43,7 +53,7 @@ export function PermissionRequestCard({ request, agentName }: { request: Request
   useEffect(() => {
     if (settled && document.activeElement === document.body) outcome.current?.focus()
   }, [settled])
-  const answer = (decision: 'approve' | 'reject', text?: string) => {
+  const answer = (decision: Decision, text?: string) => {
     if (sending || done) return
     setSending(decision)
     setError(null)
@@ -76,17 +86,26 @@ export function PermissionRequestCard({ request, agentName }: { request: Request
           )}
         >
           <PermissionModeIcon mode="supervised" className="size-3.5" />
-          {done ? copy.states[done.state] : copy.label}
+          {done ? copy.states[done.state] : browser ? copy.browser.badge : copy.label}
         </span>
         <h3 id={ids.title} className="min-w-0 text-[15px] font-semibold [overflow-wrap:anywhere]">
-          {copy.asks(agentName, copy.kinds[request.kind])}
+          {browser ? browserAsks(agentName, browser) : copy.asks(agentName, copy.kinds[request.kind])}
         </h3>
-        <time dateTime={request.createdAt} className="ml-auto shrink-0 text-[13px] font-medium text-ink-500">
+        {browser?.pageTitle && (
+          <span className="ml-auto max-w-[40%] min-w-0 truncate text-[13px] text-ink-500" title={browser.pageTitle}>
+            {browser.pageTitle}
+          </span>
+        )}
+        <time dateTime={request.createdAt} className={cn('shrink-0 text-[13px] font-medium text-ink-500', !browser?.pageTitle && 'ml-auto')}>
           {t.chat.time(request.createdAt)}
         </time>
       </div>
       <div className="flex min-w-0 flex-col gap-2.5 px-4 py-2.5">
-        <p className="text-[15px] leading-snug font-semibold [overflow-wrap:anywhere]">{request.title}</p>
+        {browser ? (
+          <p className="text-[13px] font-medium text-ink-700 [overflow-wrap:anywhere]">{copy.browser.site(browser.site)}</p>
+        ) : (
+          <p className="text-[15px] leading-snug font-semibold [overflow-wrap:anywhere]">{request.title}</p>
+        )}
         {request.detail && request.detail !== request.title && (
           <PermissionDetail kind={request.kind} detail={request.detail} />
         )}
@@ -100,8 +119,15 @@ export function PermissionRequestCard({ request, agentName }: { request: Request
             <div className="flex flex-wrap items-center gap-2">
               <Button type="button" size="sm" disabled={sending !== null} onClick={() => answer('approve')}>
                 {sending === 'approve' ? <LoaderCircleIcon aria-hidden="true" className="riso-spin motion-reduce:animate-none" strokeWidth={3} /> : <CheckIcon aria-hidden="true" strokeWidth={3} />}
-                {sending === 'approve' ? copy.approving : copy.approve}
+                {sending === 'approve' ? (browser ? copy.browser.approving : copy.approving) : browser ? copy.browser.approve : copy.approve}
               </Button>
+              {/* A browser action can be allowed for its whole site: the Agent's next actions there are not asked about. */}
+              {browser && (
+                <Button type="button" size="sm" variant="secondary" disabled={sending !== null} title={copy.browser.approveSiteHint(browser.site)} onClick={() => answer('approve_site')}>
+                  {sending === 'approve_site' ? <LoaderCircleIcon aria-hidden="true" className="riso-spin motion-reduce:animate-none" strokeWidth={3} /> : <CheckCheckIcon aria-hidden="true" strokeWidth={3} />}
+                  {sending === 'approve_site' ? copy.browser.approvingSite : copy.browser.approveSite}
+                </Button>
+              )}
               {/* Reject takes the reason when one is typed: it is never dropped on the way. */}
               <Button type="button" size="sm" variant="danger-outline" disabled={sending !== null} onClick={() => answer('reject', reason.trim() || undefined)}>
                 {sending === 'reject' ? <LoaderCircleIcon aria-hidden="true" className="riso-spin motion-reduce:animate-none" strokeWidth={3} /> : <XIcon aria-hidden="true" strokeWidth={3} />}

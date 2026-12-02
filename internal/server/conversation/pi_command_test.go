@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"loop-now/internal/server/conversation"
+	"loop-now/internal/server/executor"
 )
 
 func TestPrefixedCommandParse(t *testing.T) {
@@ -26,9 +27,10 @@ func TestPrefixedCommandParse(t *testing.T) {
 
 // /pi:<name> on the conversation page: the original text is saved and displayed, and /<name> is sent to Pi (without the
 // run ID); when Pi handles it directly the turn is completed, has no reply, and has piCommand.handled; a /xxx without
-// pi: still gets the run ID and goes to the Agent as before.
+// pi: that Pi's list does not have still gets the run ID and goes to the Agent as before.
 func TestPiCommandRuns(t *testing.T) {
 	e := newEnv(t)
+	e.ex.list(e.agent, "pi", executor.RuntimeCommand{Name: "skill:review", Skill: true, Source: "skill"})
 	e.mustSend("/pi:handled-cmd gui", "")
 	e.waitStarted("/handled-cmd gui")
 	e.waitIdle()

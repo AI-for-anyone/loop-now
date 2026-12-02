@@ -8,6 +8,7 @@ export const settings = {
     runtimes: 'Runtimes',
     workspace: 'Workspace & Local Mode',
     devices: 'Remote access',
+    browser: 'Browser',
     server: 'Server & Diagnostics',
   },
   workspaceViews: {

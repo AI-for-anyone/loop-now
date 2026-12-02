@@ -40,6 +40,32 @@ export const permissions = {
     stopRejects: 'Stopping the reply rejects every request still waiting',
     show: 'Show me',
     cancelReasons: { reply_stopped: 'the reply was stopped', reply_ended: 'the reply ended', process_exited: 'the CLI exited' } as Record<string, string>,
+    // A browser action (Loop Now's browser tools): what it does, where, and "Allow on this site".
+    browser: {
+      badge: 'Chrome',
+      asks: {
+        open: (agent: string, target: string) => `${agent} wants to open ${target}`,
+        navigate: (agent: string, target: string) => `${agent} wants to go to ${target}`,
+        click: (agent: string, target: string) => `${agent} wants to click “${target}”`,
+        type: (agent: string, target: string) => `${agent} wants to type into “${target}”`,
+        press_key: (agent: string, target: string) => `${agent} wants to press ${target}`,
+        close: (agent: string, target: string) => `${agent} wants to close “${target}”`,
+      } as Record<string, (agent: string, target: string) => string>,
+      asksPlain: {
+        open: (agent: string) => `${agent} wants to open a page`,
+        navigate: (agent: string) => `${agent} wants to go to another page`,
+        click: (agent: string) => `${agent} wants to click on a page`,
+        type: (agent: string) => `${agent} wants to type on a page`,
+        press_key: (agent: string) => `${agent} wants to press a key on a page`,
+        close: (agent: string) => `${agent} wants to close a tab`,
+      } as Record<string, (agent: string) => string>,
+      site: (site: string) => `Site: ${site}`,
+      approve: 'Allow',
+      approving: 'Allowing…',
+      approveSite: 'Allow on this site',
+      approvingSite: 'Allowing on the site…',
+      approveSiteHint: (site: string) => `Clicks, typing and keys on ${site} won't be asked about again; revoke it in Settings › Browser`,
+    },
   },
   inbox: {
     title: (agent: string) => `${agent} asks for approval`,

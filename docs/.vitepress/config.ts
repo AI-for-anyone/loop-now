@@ -42,7 +42,8 @@ export default defineConfig({
             items: [
               { text: 'Getting started', link: '/guide/getting-started' },
               { text: 'Concepts', link: '/guide/concepts' },
-              { text: 'Architecture', link: '/guide/architecture' }
+              { text: 'Architecture', link: '/guide/architecture' },
+              { text: 'Agents in your Chrome', link: '/guide/browser' }
             ]
           },
           { text: 'Plugins', link: '/plugins/' },
@@ -61,7 +62,8 @@ export default defineConfig({
             items: [
               { text: 'Getting started', link: '/guide/getting-started' },
               { text: 'Concepts', link: '/guide/concepts' },
-              { text: 'Architecture', link: '/guide/architecture' }
+              { text: 'Architecture', link: '/guide/architecture' },
+              { text: 'Agents in your Chrome', link: '/guide/browser' }
             ]
           },
           {
@@ -109,7 +111,8 @@ export default defineConfig({
             items: [
               { text: '快速上手', link: '/zh/guide/getting-started' },
               { text: '核心概念', link: '/zh/guide/concepts' },
-              { text: '架构', link: '/zh/guide/architecture' }
+              { text: '架构', link: '/zh/guide/architecture' },
+              { text: 'Agent 用你的 Chrome', link: '/zh/guide/browser' }
             ]
           },
           { text: '插件', link: '/zh/plugins/' },
@@ -128,7 +131,8 @@ export default defineConfig({
             items: [
               { text: '快速上手', link: '/zh/guide/getting-started' },
               { text: '核心概念', link: '/zh/guide/concepts' },
-              { text: '架构', link: '/zh/guide/architecture' }
+              { text: '架构', link: '/zh/guide/architecture' },
+              { text: 'Agent 用你的 Chrome', link: '/zh/guide/browser' }
             ]
           },
           {

@@ -65,7 +65,6 @@ keychain)
 		existing+=("${line//\"/}")
 	done < <(security list-keychains -d user)
 	security list-keychains -d user -s "$keychain" ${existing[@]+"${existing[@]}"}
-	# Only the SHA-1 is printed: the name holds the certificate owner's name.
 	identity="$(security find-identity -v -p codesigning "$keychain" | awk '/"Developer ID Application: /{print $2; exit}')"
 	if [ -z "$identity" ]; then
 		security find-identity -p codesigning "$keychain" | sed -E 's/"[^"]*"/"…"/' >&2

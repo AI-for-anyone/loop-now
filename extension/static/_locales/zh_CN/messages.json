@@ -1,0 +1,15 @@
+{
+  "name": { "message": "Loop Now" },
+  "description": { "message": "让 Loop Now 的 Agent 用这个 Chrome：它们的标签都放在“Loop Now”标签组里，不碰你自己的标签。" },
+  "statusConnected": { "message": "已连上本机 Loop Now" },
+  "statusConnecting": { "message": "正在连 Loop Now…" },
+  "statusOffline": { "message": "没连上：这台电脑上的 Loop Now 没开，或者连不上" },
+  "statusRefused": { "message": "Loop Now 不认这个扩展：$1" },
+  "statusNoConfig": { "message": "这个文件夹里没有 Loop Now 的设置。请加载 Loop Now › 设置 › 浏览器 里给出的文件夹。" },
+  "tabsHeading": { "message": "“Loop Now”组里的标签 · $1" },
+  "noTabs": { "message": "现在没有 Agent 开着的标签。" },
+  "ownerTask": { "message": "$1 · 任务 #$2" },
+  "closeTab": { "message": "关闭标签" },
+  "stopAll": { "message": "全部停下" },
+  "openLoopNow": { "message": "在 Loop Now 里查看" }
+}

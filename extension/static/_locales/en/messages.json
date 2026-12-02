@@ -1,0 +1,15 @@
+{
+  "name": { "message": "Loop Now" },
+  "description": { "message": "Lets your Loop Now Agents use this Chrome: their tabs sit in the \"Loop Now\" tab group and never touch yours." },
+  "statusConnected": { "message": "Connected to Loop Now on this computer" },
+  "statusConnecting": { "message": "Connecting to Loop Now…" },
+  "statusOffline": { "message": "Not connected: Loop Now is not running here, or cannot be reached" },
+  "statusRefused": { "message": "Loop Now refused this extension: $1" },
+  "statusNoConfig": { "message": "This folder has no Loop Now settings. Load the folder that Loop Now › Settings › Browser shows." },
+  "tabsHeading": { "message": "Tabs in the \"Loop Now\" group · $1" },
+  "noTabs": { "message": "No Agent tabs are open." },
+  "ownerTask": { "message": "$1 · task #$2" },
+  "closeTab": { "message": "Close tab" },
+  "stopAll": { "message": "Stop all" },
+  "openLoopNow": { "message": "Open in Loop Now" }
+}

@@ -107,11 +107,14 @@ const (
 	EnvCodexModelsRefresh = "LOOP_NOW_CODEX_MODELS_REFRESH"
 	// EnvACPBackgroundWait is how long a task instance's turn that waits for its background tasks (on any runtime, after
 	// its reply has ended) may hear nothing from the runtime before it stops them and ends.
-	EnvACPBackgroundWait  = "LOOP_NOW_ACP_BACKGROUND_WAIT"
-	EnvLoopctlDistDir     = "LOOP_NOW_LOOPCTL_DIST_DIR"
-	EnvExternalListenAddr = "LOOP_NOW_EXTERNAL_LISTEN_ADDR"
-	EnvExternalTLSCert    = "LOOP_NOW_EXTERNAL_TLS_CERT"
-	EnvExternalTLSKey     = "LOOP_NOW_EXTERNAL_TLS_KEY"
+	EnvACPBackgroundWait = "LOOP_NOW_ACP_BACKGROUND_WAIT"
+	EnvLoopctlDistDir    = "LOOP_NOW_LOOPCTL_DIST_DIR"
+	// EnvBrowserExtensionDir is the built Chrome extension (Loop Now's browser tools); the server keeps a copy of it in
+	// the data folder for the person to load.
+	EnvBrowserExtensionDir = "LOOP_NOW_BROWSER_EXTENSION_DIR"
+	EnvExternalListenAddr  = "LOOP_NOW_EXTERNAL_LISTEN_ADDR"
+	EnvExternalTLSCert     = "LOOP_NOW_EXTERNAL_TLS_CERT"
+	EnvExternalTLSKey      = "LOOP_NOW_EXTERNAL_TLS_KEY"
 	// EnvExternalTLSSelfSigned is a directory: the external port uses a self-signed certificate maintained by the
 	// server itself instead (cert.pem and key.pem in the directory, generated when missing or expired). It is mutually
 	// exclusive with the certificate/private key pair. The desktop shell uses it to open the external port, and loopctl
@@ -227,6 +230,9 @@ type Config struct {
 	// server's version.
 	// When unset, loopctl-dist next to loop-server (the release bundle) is used; if neither exists, startup is refused.
 	LoopctlDistDir string
+	// BrowserExtensionDir is the built Chrome extension; when unset, browser-extension next to loop-server (the
+	// release bundle) is used. Empty or missing: this build has no browser extension.
+	BrowserExtensionDir string
 	// ExternalListenAddr, when empty, keeps the external port closed; when it is open, a TLS certificate and private key
 	// must be configured, or the server uses the self-signed certificate in the ExternalTLSSelfSigned directory.
 	ExternalListenAddr    string
@@ -265,6 +271,7 @@ const (
 	BundledLoopctlDist    = "loopctl-dist"
 	BundledPluginHost     = "plugins/host/main.js"
 	BundledPluginOfficial = "plugins/official"
+	BundledBrowserExt     = "browser-extension"
 )
 
 // executableDir returns the directory of this program's executable (with symlinks resolved); empty when it cannot be
@@ -366,6 +373,7 @@ func Load(getenv func(string) string) (*Config, error) {
 		CodexModelsRefresh:    p.duration(EnvCodexModelsRefresh, "10m"),
 		ACPBackgroundWait:     p.duration(EnvACPBackgroundWait, "30m"),
 		LoopctlDistDir:        p.str(EnvLoopctlDistDir, bundled(BundledLoopctlDist, "")),
+		BrowserExtensionDir:   p.str(EnvBrowserExtensionDir, bundled(BundledBrowserExt, "")),
 		ExternalListenAddr:    p.str(EnvExternalListenAddr, ""),
 		ExternalTLSCert:       p.str(EnvExternalTLSCert, ""),
 		ExternalTLSKey:        p.str(EnvExternalTLSKey, ""),

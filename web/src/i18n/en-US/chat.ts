@@ -114,6 +114,8 @@ export const chat = {
       onlyBlocked: 'None of the matching commands can be used now; Enter sends the text as typed',
       runtimeUnsupported: (runtime: string) => `This Agent runs on ${runtime}, which doesn't support this command`,
       reasons: { runtime_unsupported: "This Agent's runtime doesn't support this command", session_none: 'No session yet. Send a message first', session_missing: "The session can't be found. Run /new or /resume first" },
+      brief: { runtime_unsupported: 'not supported by this CLI', session_none: 'no session yet', session_missing: 'session not found', unknown: 'not available now' },
+      separator: '; ',
     },
     keys: '↑↓ to choose · Enter or Tab to fill in · Esc to close',
     platform: 'Platform command',

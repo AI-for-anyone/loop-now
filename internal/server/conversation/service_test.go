@@ -48,9 +48,11 @@ type fakeExec struct {
 	// restart is what RestartOnNextMessage answers.
 	restart atomic.Bool
 	// listed are the commands each Agent's CLI reported (the fake then implements executor.CommandReader); commandsSent
-	// are the names of the CLI commands it was sent.
+	// are the names of the CLI commands it was sent. store gives a list the Agent's restart version when it is
+	// reported, as a CLI started with the Agent's current settings reports it.
 	listed       map[uuid.UUID]*executor.RuntimeCommands
 	commandsSent []string
+	store        *store.Store
 }
 
 func (f *fakeExec) Commands(agentID uuid.UUID) (*executor.RuntimeCommands, error) {
@@ -66,7 +68,24 @@ func (f *fakeExec) list(agentID uuid.UUID, runtime string, commands ...executor.
 	if f.listed == nil {
 		f.listed = map[uuid.UUID]*executor.RuntimeCommands{}
 	}
-	f.listed[agentID] = &executor.RuntimeCommands{CapturedAt: time.Now().UTC(), Runtime: runtime, Commands: commands}
+	list := &executor.RuntimeCommands{CapturedAt: time.Now().UTC(), Runtime: runtime, Commands: commands}
+	if f.store != nil {
+		if a, err := f.store.GetAgent(context.Background(), agentID); err == nil {
+			list.RestartVersion = a.RestartVersion
+		}
+	}
+	f.listed[agentID] = list
+}
+
+// listOld sets a list as versions before 2026-12 saved it: without the restart version of the process that reported
+// it, read at the given time.
+func (f *fakeExec) listOld(agentID uuid.UUID, runtime string, at time.Time, commands ...executor.RuntimeCommand) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.listed == nil {
+		f.listed = map[uuid.UUID]*executor.RuntimeCommands{}
+	}
+	f.listed[agentID] = &executor.RuntimeCommands{CapturedAt: at.UTC(), Runtime: runtime, Commands: commands}
 }
 
 func (f *fakeExec) RestartOnNextMessage(context.Context, uuid.UUID) (bool, error) {
@@ -300,6 +319,7 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	e := &env{t: t, st: st, co: co, ex: newFakeExec(), agent: a.ID, inst: uuid.Must(uuid.NewV7())}
+	e.ex.store = st
 	e.svc = e.newService()
 	if err := e.svc.Start(ctx); err != nil {
 		t.Fatal(err)

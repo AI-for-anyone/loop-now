@@ -9,17 +9,18 @@ import { ErrorAlert, FieldError } from '@/components/ErrorAlert'
 import { IdField } from '@/components/IdField'
 import { RunnerPicker } from '@/components/runner-picker/RunnerPicker'
 import { RuntimeMark } from '@/components/runner-picker/RuntimeMark'
+import { runnerHold } from '@/components/runner-picker/run-hold'
 import { CodexServiceTierPicker } from '@/components/CodexServiceTierPicker'
 import type { Schemas } from '@/api/client'
 import { invalidateModelCatalog, useModelProviders, useModels, useUpdateAgent } from '@/api/queries'
 import { t } from '@/i18n'
 import { agentNameError, describeError, fieldMessages, isAgentNameConflict, isModelField, unmatchedFieldError } from '@/lib/errors'
 import { nameRuleError } from '@/lib/names'
-import { useRuntimeLookup } from '@/lib/runtime'
+import { useRuntimeLookup, type AgentRuntime } from '@/lib/runtime'
 import { choosableLevels } from '@/lib/thinking'
 import { cn } from '@/lib/utils'
 import { RuntimeDifferences } from './RuntimeNotes'
-import { canRunAgent } from '@/lib/permissions'
+import { runBlock } from '@/lib/permissions'
 import { Section } from './Section'
 import { useDirtyForm } from '@/features/prompts/draft-navigation'
 
@@ -38,6 +39,9 @@ export function BasicSection({ agent, busy }: { agent: Schemas['Agent']; busy: b
   const [thinkingLevel, setThinkingLevel] = useState<Schemas['ThinkingLevel'] | null>(agent.thinkingLevel ?? null)
   const [serviceTier, setServiceTier] = useState<Schemas['CodexServiceTier'] | null>(serverTier)
   const [pickerOpen, setPickerOpen] = useState(false)
+  // A runtime that only runs in Full access, whose switch the person confirmed in the picker: its models can be chosen, and Save sends
+  // Full access with the model.
+  const [fullFor, setFullFor] = useState<AgentRuntime | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [nameRule, setNameRule] = useState<string | undefined>(undefined)
   const runnerLabel = useId()
@@ -78,6 +82,8 @@ export function BasicSection({ agent, busy }: { agent: Schemas['Agent']; busy: b
   // do. Saving a provider of another runtime switches the runtime from the next message, and the conversation goes with it.
   const nextRuntime = model ? (currentProvider?.runtime ?? runtimes.forProvider(model.provider)?.id ?? agent.runtime) : agent.runtime
   const activeRuntime = runtimes.get(nextRuntime)
+  // The chosen model's runtime needs Full access, which this Agent doesn't have: Save switches it too (possible only once confirmed).
+  const savesFull = modelChanged && activeRuntime !== undefined && runBlock(agent, activeRuntime) === 'full_access_only'
 
   // Read the active provider's models (shares RunnerPicker's query cache) so the compact summary row shows the model name,
   // resolved default thinking level, and any catalog/availability warnings even while the popover is closed.
@@ -115,6 +121,7 @@ export function BasicSection({ agent, busy }: { agent: Schemas['Agent']; busy: b
     const body: Schemas['AgentUpdate'] = {}
     if (name !== agent.name) body.name = name
     if (modelChanged && model) body.model = model
+    if (savesFull) body.permissionMode = 'full'
     if (thinkingChanged) body.thinkingLevel = thinkingLevel
     if (tierChanged) body.serviceTier = serviceTier
     if (Object.keys(body).length === 0) return
@@ -125,6 +132,7 @@ export function BasicSection({ agent, busy }: { agent: Schemas['Agent']; busy: b
     })
     if (saved) {
       setServerUpdated(false)
+      setFullFor(null)
       setNotice(busy ? t.config.savedWhileBusy : t.common.saved)
     }
   }
@@ -213,8 +221,15 @@ export function BasicSection({ agent, busy }: { agent: Schemas['Agent']; busy: b
                     setThinkingLevel(choice.thinkingLevel)
                   }}
                   onThinkingChange={setThinkingLevel}
-                  // An Agent asking before it acts cannot move to a runtime that cannot ask (Pi), nor one with its own folder to a runtime that cannot work in it.
-                  offers={(definition) => canRunAgent(agent, definition)}
+                  // A runtime that can't run the Agent as it is set up is listed greyed with the reason: one that cannot ask (Pi) for an Agent
+                  // that asks before it acts offers the switch to Full access, confirmed by a click; one that cannot work in the Agent's folder
+                  // says where to change it.
+                  hold={(definition) => {
+                    const block = runBlock(agent, definition)
+                    if (!block || (block === 'full_access_only' && fullFor === definition.id)) return null
+                    return runnerHold(block, definition, agent.permissionMode)
+                  }}
+                  onFix={(definition) => setFullFor(definition.id)}
                 />
               </div>
               <div className="flex shrink-0 items-center justify-end border-t border-hairline bg-surface-subtle/60 px-3 py-1.5">
@@ -226,6 +241,11 @@ export function BasicSection({ agent, busy }: { agent: Schemas['Agent']; busy: b
           </PopoverPrimitive.Portal>
         </PopoverPrimitive.Root>
 
+        {savesFull && (
+          <p role="note" className="text-[12.5px] font-medium text-pink-text">
+            {t.runtime.picker.hold.savesFull}
+          </p>
+        )}
         {!pickerOpen && notInCatalog && model && (
           <p role="note" className="text-[12.5px] font-medium text-ink-700">
             {t.runtime.picker.notInCatalog(`${model.provider} / ${model.modelId}`)}

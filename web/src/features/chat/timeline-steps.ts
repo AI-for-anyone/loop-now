@@ -1,3 +1,4 @@
+import { toolImageURL } from '@/api/tool-images'
 import type { Schemas } from '@/api/client'
 import { t } from '@/i18n'
 import { endSummary } from './background-text'
@@ -24,6 +25,8 @@ export interface TimelineStep {
   lines: string[]
   // An output snippet shown verbatim (monospaced, keeping line breaks).
   output: string | null
+  // Images Loop Now kept of a tool call (browser screenshots), shown as thumbnails that open large.
+  images: { id: string; src: string; name: string }[]
   duration: string | null
   tone: StepTone
   // Sub-item: CLI install and config sync belong under “准备运行环境” (Preparing the environment), model calls come after
@@ -91,6 +94,7 @@ export function buildSteps(run: Pick<Run, 'queuedAt' | 'whenBusy'> | null, entri
     detail: null,
     lines: [],
     output: null,
+    images: [],
     duration: null,
     tone: 'neutral',
     sub: false,
@@ -259,6 +263,7 @@ export function buildSteps(run: Pick<Run, 'queuedAt' | 'whenBusy'> | null, entri
             command,
             target,
             detail: [!command && !target && SHELL_TOOLS.has(entry.toolName) ? t.timeline.detail.commandUnavailable : null, state].filter(Boolean).join(' · ') || null,
+            images: (entry.images ?? []).map((image, i) => ({ id: image.id, src: toolImageURL(image.id), name: t.timeline.detail.toolImage(i + 1, image.width, image.height) })),
             duration: entry.durationMs !== null ? t.timeline.duration(entry.durationMs) : null,
             tone: entry.state === 'succeeded' ? 'ok' : entry.state === 'failed' ? 'fail' : noResult ? 'neutral' : 'warn',
           }),

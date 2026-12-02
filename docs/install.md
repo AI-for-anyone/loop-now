@@ -75,8 +75,9 @@ Note the version (`tag_name`, for example `v0.3.7`; the files use it without the
 4. The app is signed and notarized by Apple, so macOS opens it. Releases up to v0.3.9 were not notarized: if macOS refuses
    the first launch of one of those, tell the person: open **System Settings › Privacy & Security**, find Loop Now in the
    Security section, click **Open Anyway**, confirm. It does not ask again.
-5. The console opens in the Loop Now window and a Loop Now icon appears in the menu bar. On first launch Loop Now offers to
-   install the `loopctl` command line tool (it asks for the macOS password); tell the person they can accept or skip it.
+5. The console opens in the Loop Now window and a Loop Now icon appears in the menu bar. The `loopctl` command line tool is
+   not installed by default; tell the person they can install it any time from the menu bar icon › **Install Command Line
+   Tool…** or **Global settings › Command line tool** (it asks for the macOS password).
 6. Data lives in `~/Library/Application Support/Loop Now/default` (database), `/Users/Shared/loop-now-desktop/default`
    (Agent folders) and `~/Library/Logs/Loop Now/default` (logs).
 
@@ -138,4 +139,4 @@ Tell the person these next steps; do them only if asked:
 ## 4. Report
 
 Finish with a short summary for the person: the version installed, the path you used (A or B), where the app or bundle is,
-the console address, whether `loopctl` was installed, and anything they still need to click or decide.
+the console address, where to install `loopctl` if they want it, and anything they still need to click or decide.

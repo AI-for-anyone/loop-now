@@ -2,7 +2,7 @@
   "name": "loop-now-mobile",
   "version": "0.1.0",
   "private": true,
-  "description": "Loop Now mobile app (Android first, Expo / React Native)",
+  "description": "Loop Now mobile app (Android and iOS, Expo / React Native)",
   "license": "Apache-2.0",
   "main": "index.ts",
   "engines": {
@@ -13,6 +13,9 @@
     "android": "./scripts/with-clerk-env.sh npx expo run:android",
     "android:apk": "./scripts/build-android-debug.sh",
     "prebuild:android": "./scripts/with-clerk-env.sh npx expo prebuild --platform android --no-install",
+    "ios": "./scripts/with-clerk-env.sh npx expo run:ios",
+    "ios:sim": "./scripts/build-ios-simulator.sh",
+    "prebuild:ios": "./scripts/with-clerk-env.sh npx expo prebuild --platform ios --no-install",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "jest",

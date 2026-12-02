@@ -141,6 +141,9 @@ An Agent runs on one of these, and you can switch at any message — the convers
   `CLAUDE.md`, plugins, skills and MCP servers, exactly as in your terminal; off, it gets only what Loop Now gives it.
 - **Permission modes.** *Supervised*, *Auto-accept edits*, *Auto* or *Full access*. Requests to approve show as cards in the
   conversation, on any device.
+- **Your own Chrome.** With **Can use Chrome**, Claude Code and Codex Agents open pages, read, click and type in your Chrome
+  through Loop Now's extension, in one "Loop Now" tab group, asking you before each action
+  ([guide](docs/guide/browser.md)).
 - **Background work, visible.** Long commands and sub-agents an Agent starts in the background are listed, can be stopped,
   and the Agent follows up when they end.
 - **Write with AI.** Draft an Agent's Prompt with the CLI of your choice.
@@ -205,8 +208,8 @@ Full guides: **[ai-for-anyone.github.io/loop-now](https://ai-for-anyone.github.i
   v0.3.9 the first launch needs **System Settings › Privacy & Security › Open Anyway**).
 - **Running:** a Loop Now icon sits in the menu bar. Closing the window keeps the server and the Agents running; **Quit** in
   the menu stops everything.
-- **Command line:** on first launch Loop Now offers to install `loopctl` (asks for your password once); you can also do it
-  from the menu bar icon or **Global settings**. External identities connect through a local TLS port: menu bar icon ›
+- **Command line:** install `loopctl` from the menu bar icon › **Install Command Line Tool…** or **Global settings ›
+  Command line tool** (asks for your password once). External identities connect through a local TLS port: menu bar icon ›
   **External Identity Connection…**.
 - **Data:** database and daily backups in `~/Library/Application Support/Loop Now/default/data`, Agent folders in
   `/Users/Shared/loop-now-desktop/default`, logs in `~/Library/Logs/Loop Now/default`.

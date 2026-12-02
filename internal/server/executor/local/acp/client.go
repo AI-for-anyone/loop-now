@@ -44,6 +44,9 @@ type Options struct {
 	// RejectPermissions turns down every permission request (the agent's own reject option, else cancelled) instead of
 	// granting it.
 	RejectPermissions bool
+	// Hidden are texts the agent writes into its replies for itself (Antigravity's goal markers): they are left out of
+	// the reply and of what streams.
+	Hidden []string
 }
 
 // Background is how an agent's work after a prompt is followed. Antigravity moves a command that takes longer than its

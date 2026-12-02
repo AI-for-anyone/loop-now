@@ -69,6 +69,10 @@ type Capabilities struct {
 	// CommandPrefix is an older way to type the CLI's commands on the conversation page, /<prefix>:<name>, sent to the
 	// CLI as /<name> (Pi's /pi:); empty when there is none.
 	CommandPrefix string `json:"-"`
+	// TypedCommands: the CLI runs a command or Skill named at the start of a message's text (/<name>) by itself, so a
+	// name its last list does not have can still go to it as typed while that list is out of date (Codex takes a
+	// Skill only with the path its list gives).
+	TypedCommands bool `json:"-"`
 	// TaskFork: a task instance can start from a copy of the regular session.
 	TaskFork bool `json:"-"`
 	// ReadsEntryFile: reads AGENTS.md in the working directory by itself.
@@ -85,7 +89,8 @@ type Capabilities struct {
 	WorkingDirectory bool `json:"workingDirectory"`
 	// LocalConfig: can load the person's own CLI configuration, as in their terminal (Agent.useLocalConfig).
 	LocalConfig bool `json:"localConfig"`
-	// Chrome: can use the person's own Chrome through the Claude in Chrome extension (Agent.chromeAccess).
+	// Chrome: can use the person's own Chrome through Loop Now's browser extension and its browser tools
+	// (Agent.chromeAccess): its CLI is given loopctl's browser MCP server.
 	Chrome bool `json:"chrome"`
 }
 
@@ -191,7 +196,7 @@ func LocalCommandRuntimeID(id uuid.UUID) string { return LocalCommandPrefix + id
 func LocalCommandRuntime(id uuid.UUID, name string, cmd LocalCommand) Runtime {
 	rid := LocalCommandRuntimeID(id)
 	return Runtime{ID: rid, Name: name, Providers: []string{rid}, Capabilities: Capabilities{RealHome: true, PermissionModes: []string{ModeSupervised, ModeFull},
-		PermissionAsksByOwnRules: true, WorkingDirectory: true, NativeCommands: true, SessionCommands: []string{CommandCompact}, CompactIfListed: true},
+		PermissionAsksByOwnRules: true, WorkingDirectory: true, NativeCommands: true, TypedCommands: true, SessionCommands: []string{CommandCompact}, CompactIfListed: true},
 		Command: &cmd, CommandID: id, TextGeneration: &TextGeneration{Rank: localCommandWriterRank}}
 }
 
@@ -279,7 +284,7 @@ var registry = []Runtime{
 		// works in a folder the person picks as the other runtimes do.
 		ID:   Pi,
 		Name: "Pi",
-		Capabilities: Capabilities{NativeCommands: true, SessionCommands: SessionCommands, TaskFork: true, ReadsEntryFile: true,
+		Capabilities: Capabilities{NativeCommands: true, TypedCommands: true, SessionCommands: SessionCommands, TaskFork: true, ReadsEntryFile: true,
 			PermissionModes: fullOnly(), CommandPrefix: "pi", WorkingDirectory: true, LocalConfig: true, ModelSwitch: true},
 		Setup:      piSetup,
 		MinVersion: "1.5.1",
@@ -289,7 +294,7 @@ var registry = []Runtime{
 		Name:      "Claude Code",
 		Providers: []string{ClaudeCodeProvider},
 		Capabilities: Capabilities{RealHome: true, TaskFork: true, PermissionModes: allModes(), WorkingDirectory: true,
-			LocalConfig: true, Chrome: true, NativeCommands: true, SessionCommands: []string{CommandCompact}, ModelSwitch: true},
+			LocalConfig: true, Chrome: true, NativeCommands: true, TypedCommands: true, SessionCommands: []string{CommandCompact}, ModelSwitch: true},
 		Setup:          claudeCodeSetup,
 		TextGeneration: &TextGeneration{Rank: 1, Models: []string{"haiku"}},
 	},
@@ -300,7 +305,7 @@ var registry = []Runtime{
 		Name:      "Codex",
 		Providers: []string{CodexProvider},
 		Capabilities: Capabilities{SessionCommands: []string{CommandCompact}, TaskFork: true,
-			ReadsEntryFile: true, PermissionModes: allModes(), WorkingDirectory: true, LocalConfig: true, NativeCommands: true, ModelSwitch: true},
+			ReadsEntryFile: true, PermissionModes: allModes(), WorkingDirectory: true, LocalConfig: true, Chrome: true, NativeCommands: true, ModelSwitch: true},
 		Setup:          codexSetup,
 		MinVersion:     "0.167.0",
 		TextGeneration: &TextGeneration{Rank: 2, Models: []string{"luna", "-mini"}, Level: "low"},
@@ -312,7 +317,7 @@ var registry = []Runtime{
 		Name:      "Grok",
 		Providers: []string{GrokProvider},
 		Capabilities: Capabilities{RealHome: true, StopEndsBackgroundTasks: true,
-			PermissionModes: allModes(), PermissionAsksByOwnRules: true, WorkingDirectory: true, NativeCommands: true,
+			PermissionModes: allModes(), PermissionAsksByOwnRules: true, WorkingDirectory: true, NativeCommands: true, TypedCommands: true,
 			SessionCommands: []string{CommandCompact}, CompactIfListed: true, ModelSwitch: true},
 		Setup:          grokSetup,
 		MinVersion:     "1.0.88",
@@ -326,8 +331,8 @@ var registry = []Runtime{
 		Name:      "Antigravity",
 		Providers: []string{AntigravityProvider},
 		Capabilities: Capabilities{RealHome: true, StopEndsBackgroundTasks: true, PermissionModes: allModes(),
-			PermissionAsksByOwnRules: true, WorkingDirectory: true, NativeCommands: true, SessionCommands: []string{CommandCompact},
-			CompactIfListed: true, ModelSwitch: true},
+			PermissionAsksByOwnRules: true, WorkingDirectory: true, NativeCommands: true, TypedCommands: true,
+			SessionCommands: []string{CommandCompact}, CompactIfListed: true, ModelSwitch: true},
 		Setup:          antigravitySetup,
 		MinVersion:     "1.5.14",
 		TextGeneration: &TextGeneration{Rank: 3, Models: []string{"gemini-4-neon", "flash"}, Level: LowestLevel},

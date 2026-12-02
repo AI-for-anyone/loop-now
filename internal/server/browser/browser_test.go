@@ -1,0 +1,617 @@
+package browser_test
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"loop-now/internal/server/apitypes"
+	"loop-now/internal/server/apperr"
+	"loop-now/internal/server/browser"
+	"loop-now/internal/server/browser/browsertest"
+	"loop-now/internal/server/executor"
+	"loop-now/internal/server/store"
+	"loop-now/internal/testutil/sqlitetest"
+)
+
+const key = "test-key-0123456789abcdef0123456789"
+
+type callers map[uuid.UUID]browser.Caller
+
+func (c callers) BrowserCaller(id uuid.UUID) (browser.Caller, bool) {
+	x, ok := c[id]
+	return x, ok
+}
+
+// asker records what is asked and answers with answer (approve when nil).
+type asker struct {
+	mu     sync.Mutex
+	asks   []executor.PermissionAsk
+	answer func(executor.PermissionAsk) executor.PermissionAnswer
+}
+
+func (a *asker) AskPermission(ctx context.Context, q executor.PermissionAsk) executor.PermissionAnswer {
+	a.mu.Lock()
+	a.asks = append(a.asks, q)
+	f := a.answer
+	a.mu.Unlock()
+	if f == nil {
+		return executor.PermissionAnswer{Approved: true}
+	}
+	return f(q)
+}
+
+func (a *asker) count() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return len(a.asks)
+}
+
+func (a *asker) last() executor.PermissionAsk {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.asks[len(a.asks)-1]
+}
+
+type env struct {
+	t       *testing.T
+	st      *store.Store
+	svc     *browser.Service
+	ask     *asker
+	callers callers
+	url     string
+	a, b    uuid.UUID // two Agents with Chrome on
+}
+
+func newEnv(t *testing.T) *env {
+	t.Helper()
+	ctx := context.Background()
+	st := sqlitetest.NewStore(t)
+	dc, err := st.EnsureDefaults(ctx, "Org", "Project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mk := func(name, provider string) uuid.UUID {
+		a, err := st.CreateAgentWithSettings(ctx, store.ProjectScope(dc.Project.ID), name, provider, "m", "", nil, nil, store.AgentSettings{ChromeAccess: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a.ID
+	}
+	e := &env{t: t, st: st, ask: &asker{}, callers: callers{}}
+	e.a, e.b = mk("leader", "claude-code"), mk("helper", "codex-cli")
+	run := uuid.New()
+	e.callers[e.a] = browser.Caller{Mode: executor.ModeSupervised, Runtime: "claude-code", RunID: run, Chrome: true}
+	e.callers[e.b] = browser.Caller{Mode: executor.ModeSupervised, Runtime: "codex", RunID: uuid.New(), Chrome: true}
+	e.svc = &browser.Service{Store: st, Callers: e.callers, Asker: e.ask, Key: key, Folder: "/tmp/ext", Bundled: "0.4.0", CallTimeout: 5 * time.Second}
+	srv := httptest.NewServer(http.HandlerFunc(e.svc.ServeExtension))
+	t.Cleanup(srv.Close)
+	e.url = "ws" + strings.TrimPrefix(srv.URL, "http") + browser.ConnectPath
+	return e
+}
+
+func (e *env) connect(o browsertest.Options) *browsertest.Extension {
+	e.t.Helper()
+	if o.Key == "" {
+		o.Key = key
+	}
+	x, err := browsertest.Connect(e.url, o)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	e.t.Cleanup(x.Close)
+	if x.Welcome.Type == "welcome" {
+		e.waitConnected(true)
+	}
+	return x
+}
+
+func (e *env) waitConnected(want bool) {
+	e.t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		st, err := e.svc.State(context.Background())
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		if st.Extension.Connected == want {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	e.t.Fatalf("extension connected never became %v", want)
+}
+
+func (e *env) run(who uuid.UUID, tool, input string) apitypes.BrowserActionResult {
+	e.t.Helper()
+	res, err := e.svc.Run(context.Background(), browser.Who{Instance: who, Agent: who}, tool, json.RawMessage(input))
+	if err != nil {
+		e.t.Fatalf("%s %s: %v", tool, input, err)
+	}
+	return res
+}
+
+func text(r apitypes.BrowserActionResult) string {
+	var parts []string
+	for _, c := range r.Content {
+		if c.Type == "text" {
+			parts = append(parts, c.Text)
+		}
+	}
+	return strings.Join(parts, "\n")
+}
+
+// open opens a tab for an instance and returns its id.
+func (e *env) open(who uuid.UUID, url string) int {
+	e.t.Helper()
+	res := e.run(who, "tabs_create", `{"url":"`+url+`"}`)
+	if res.IsError {
+		e.t.Fatalf("tabs_create: %s", text(res))
+	}
+	st, _ := e.svc.State(context.Background())
+	for _, tab := range st.Tabs {
+		if tab.URL == url && tab.AgentID == who {
+			return tab.TabID
+		}
+	}
+	e.t.Fatalf("no tab for %s in %+v", url, st.Tabs)
+	return 0
+}
+
+func TestOnlyTheExtensionWithTheKeyConnects(t *testing.T) {
+	e := newEnv(t)
+	wrong := e.connect(browsertest.Options{Key: "another key"})
+	if wrong.Welcome.Type != "refused" || !strings.Contains(wrong.Welcome.Error, "key") {
+		t.Fatalf("wrong key: %+v", wrong.Welcome)
+	}
+	if _, err := browsertest.Connect(e.url, browsertest.Options{Origin: "https://evil.example", Key: key}); err == nil || !strings.Contains(err.Error(), "403") {
+		t.Fatalf("a web page origin: %v, want 403", err)
+	}
+	ok := e.connect(browsertest.Options{})
+	if ok.Welcome.Type != "welcome" || ok.Welcome.BundledVersion != "0.4.0" {
+		t.Fatalf("right key: %+v", ok.Welcome)
+	}
+	if err := ok.Ping(); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for ok.Pongs() == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if ok.Pongs() != 1 {
+		t.Fatal("no pong for a ping")
+	}
+	st, _ := e.svc.State(context.Background())
+	if !st.Extension.Connected || *st.Extension.Version != "0.0.1" || *st.Extension.Chrome != "158.0.0.0" || *st.Folder != "/tmp/ext" || *st.Extension.BundledVersion != "0.4.0" {
+		t.Fatalf("state: %+v", st.Extension)
+	}
+	ok.Close()
+	e.waitConnected(false)
+}
+
+func TestWithoutTheExtensionTheToolSaysSo(t *testing.T) {
+	e := newEnv(t)
+	res := e.run(e.a, "tabs_create", `{"url":"https://example.com"}`)
+	if !res.IsError || !strings.Contains(text(res), "extension is not connected") {
+		t.Fatalf("%+v", res)
+	}
+	if e.ask.count() != 0 {
+		t.Fatal("asked although nothing could happen")
+	}
+	// Waiting needs no browser.
+	if res := e.run(e.a, "wait", `{"seconds":0.01}`); res.IsError {
+		t.Fatalf("wait: %+v", res)
+	}
+}
+
+func TestAnAgentWithoutChromeOrWithBadInputIsRefused(t *testing.T) {
+	e := newEnv(t)
+	e.connect(browsertest.Options{})
+	off := uuid.New()
+	e.callers[off] = browser.Caller{Mode: executor.ModeFull, Chrome: false}
+	_, err := e.svc.Run(context.Background(), browser.Who{Instance: off, Agent: off}, "tabs_list", nil)
+	if ae, ok := apperr.As(err); !ok || ae.Status != 403 {
+		t.Fatalf("chrome off: %v", err)
+	}
+	_, err = e.svc.Run(context.Background(), browser.Who{Instance: uuid.New()}, "tabs_list", nil)
+	if ae, ok := apperr.As(err); !ok || ae.Status != 403 {
+		t.Fatalf("no such process: %v", err)
+	}
+	_, err = e.svc.Run(context.Background(), browser.Who{Instance: e.a, Agent: e.a}, "tabs_create", json.RawMessage(`{"url":"file:///etc/hosts"}`))
+	if ae, ok := apperr.As(err); !ok || ae.Status != 422 {
+		t.Fatalf("file address: %v", err)
+	}
+}
+
+func TestAnInstanceUsesOnlyItsOwnTabs(t *testing.T) {
+	e := newEnv(t)
+	x := e.connect(browsertest.Options{})
+	tab := e.open(e.a, "https://example.com/a")
+	if got := text(e.run(e.a, "tabs_list", `{}`)); !strings.Contains(got, "https://example.com/a") {
+		t.Fatalf("tabs_list: %s", got)
+	}
+	if got := text(e.run(e.b, "tabs_list", `{}`)); !strings.Contains(got, "no tabs") {
+		t.Fatalf("the other Agent's tabs_list: %s", got)
+	}
+	res := e.run(e.b, "read_page", `{"tabId":`+itoa(tab)+`}`)
+	if !res.IsError || !strings.Contains(text(res), "not one of your tabs") {
+		t.Fatalf("the other Agent reading: %+v", res)
+	}
+	// A tab the person opened is not in the group's table at all.
+	res = e.run(e.a, "click", `{"tabId":7,"x":1,"y":1}`)
+	if !res.IsError || !strings.Contains(text(res), "not one of your tabs") {
+		t.Fatalf("the person's tab: %+v", res)
+	}
+	for _, c := range x.Calls() {
+		if c.Method == "read_page" || c.Method == "click" {
+			t.Fatalf("a refused call reached the browser: %+v", c)
+		}
+	}
+	if got := text(e.run(e.a, "read_page", `{"tabId":`+itoa(tab)+`}`)); got != "read_page of https://example.com/a" {
+		t.Fatalf("own read_page: %q", got)
+	}
+}
+
+func TestReadingNeverAsksActingAsksOnePerAction(t *testing.T) {
+	e := newEnv(t)
+	x := e.connect(browsertest.Options{})
+	e.callers[e.a] = browser.Caller{Mode: executor.ModeAuto, Runtime: "claude-code", RunID: e.callers[e.a].RunID, Chrome: true}
+	tab := e.open(e.a, "https://shop.example/cart")
+	if e.ask.count() != 1 {
+		t.Fatalf("opening a page asked %d times", e.ask.count())
+	}
+	first := e.ask.last()
+	if first.Title != "Chrome: open https://shop.example/cart" || first.Browser.Action != "open" || first.Browser.Site != "shop.example" ||
+		first.AgentID != e.a || first.RunID != e.callers[e.a].RunID || first.Kind != executor.PermissionTool {
+		t.Fatalf("open asked %+v %+v", first, first.Browser)
+	}
+	for _, read := range []string{"read_page", "get_page_text", "screenshot"} {
+		e.run(e.a, read, `{"tabId":`+itoa(tab)+`}`)
+	}
+	e.run(e.a, "find", `{"tabId":`+itoa(tab)+`,"text":"Pay"}`)
+	e.run(e.a, "scroll", `{"tabId":`+itoa(tab)+`,"direction":"down"}`)
+	e.run(e.a, "wait", `{"tabId":`+itoa(tab)+`,"text":"Paid"}`)
+	if e.ask.count() != 1 {
+		t.Fatalf("reading asked: %d", e.ask.count())
+	}
+	x.Name("e7", "Pay now")
+	e.ask.answer = func(executor.PermissionAsk) executor.PermissionAnswer {
+		return executor.PermissionAnswer{Reason: "not with my card"}
+	}
+	res := e.run(e.a, "click", `{"tabId":`+itoa(tab)+`,"ref":"e7"}`)
+	if !res.IsError || !strings.Contains(text(res), "not with my card") {
+		t.Fatalf("refused click: %+v", res)
+	}
+	q := e.ask.last()
+	if q.Title != `Chrome: click button "Pay now" on shop.example` || q.Browser.Target != "Pay now" || q.Browser.Action != "click" ||
+		q.Browser.PageTitle != "Page https://shop.example/cart" || !strings.Contains(q.Detail, `click ref=e7 button "Pay now"`) {
+		t.Fatalf("click asked %+v %+v", q, q.Browser)
+	}
+	for _, c := range x.Calls() {
+		if c.Method == "click" {
+			t.Fatal("a refused click reached the browser")
+		}
+	}
+	e.ask.answer = nil
+	before := e.ask.count()
+	if res := e.run(e.a, "type", `{"tabId":`+itoa(tab)+`,"ref":"e7","text":"hi"}`); res.IsError {
+		t.Fatalf("type: %+v", res)
+	}
+	e.run(e.a, "press_key", `{"tabId":`+itoa(tab)+`,"key":"Enter"}`)
+	if e.ask.count() != before+2 {
+		t.Fatalf("type and press_key asked %d times", e.ask.count()-before)
+	}
+	// An element that is not there is said before anyone is asked.
+	before = e.ask.count()
+	if res := e.run(e.a, "click", `{"tabId":`+itoa(tab)+`,"ref":"e99"}`); !res.IsError || !strings.Contains(text(res), "no element e99") {
+		t.Fatalf("missing element: %+v", res)
+	}
+	if e.ask.count() != before {
+		t.Fatal("asked about an element that is not there")
+	}
+}
+
+func TestAllowOnThisSiteStopsTheQuestionsForThatSite(t *testing.T) {
+	e := newEnv(t)
+	x := e.connect(browsertest.Options{})
+	x.Name("e1", "Publish")
+	tab := e.open(e.a, "https://creator.example/publish")
+	if _, err := e.st.GrantBrowserSite(context.Background(), e.a, "creator.example"); err != nil {
+		t.Fatal(err)
+	}
+	before := e.ask.count()
+	e.run(e.a, "click", `{"tabId":`+itoa(tab)+`,"ref":"e1"}`)
+	e.run(e.a, "navigate", `{"tabId":`+itoa(tab)+`,"url":"https://creator.example/drafts"}`)
+	if e.ask.count() != before {
+		t.Fatalf("asked on an allowed site: %d", e.ask.count()-before)
+	}
+	// The grant is the Agent's: another Agent on the same site is still asked.
+	other := e.open(e.b, "https://creator.example/b")
+	before = e.ask.count()
+	e.run(e.b, "click", `{"tabId":`+itoa(other)+`,"ref":"e1"}`)
+	if e.ask.count() != before+1 {
+		t.Fatal("another Agent's click was not asked")
+	}
+	// Another site is asked again.
+	before = e.ask.count()
+	e.run(e.a, "navigate", `{"tabId":`+itoa(tab)+`,"url":"https://mail.example/"}`)
+	if e.ask.count() != before+1 || e.ask.last().Browser.Site != "mail.example" {
+		t.Fatalf("going to another site: %d asks", e.ask.count()-before)
+	}
+	st, _ := e.svc.State(context.Background())
+	if len(st.SiteGrants) != 1 || st.SiteGrants[0].Site != "creator.example" || st.SiteGrants[0].AgentName != "leader" {
+		t.Fatalf("grants: %+v", st.SiteGrants)
+	}
+	if err := e.svc.RevokeGrant(context.Background(), st.SiteGrants[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	before = e.ask.count()
+	e.run(e.a, "press_key", `{"tabId":`+itoa(tab)+`,"key":"Enter"}`)
+	if e.ask.count() != before+1 {
+		t.Fatal("not asked after the grant was revoked")
+	}
+}
+
+func TestFullModeAsksNothing(t *testing.T) {
+	e := newEnv(t)
+	x := e.connect(browsertest.Options{})
+	e.callers[e.a] = browser.Caller{Mode: executor.ModeFull, Runtime: "claude-code", Chrome: true}
+	tab := e.open(e.a, "https://example.com")
+	x.Name("e1", "Go")
+	e.run(e.a, "click", `{"tabId":`+itoa(tab)+`,"ref":"e1"}`)
+	e.run(e.a, "tabs_close", `{"tabId":`+itoa(tab)+`}`)
+	if e.ask.count() != 0 {
+		t.Fatalf("full mode asked %d times", e.ask.count())
+	}
+	if len(x.Tabs()) != 0 {
+		t.Fatalf("tab not closed: %+v", x.Tabs())
+	}
+	if st, _ := e.svc.State(context.Background()); len(st.Tabs) != 0 {
+		t.Fatalf("closed tab still listed: %+v", st.Tabs)
+	}
+}
+
+func TestStopAllClosesTheGroupAndEndsCallsInProgress(t *testing.T) {
+	e := newEnv(t)
+	x := e.connect(browsertest.Options{})
+	e.callers[e.a] = browser.Caller{Mode: executor.ModeFull, Chrome: true}
+	tab := e.open(e.a, "https://example.com")
+	e.open(e.b, "https://example.org")
+	release := x.Hold("get_page_text")
+	defer release()
+	done := make(chan apitypes.BrowserActionResult, 1)
+	go func() { done <- e.run(e.a, "get_page_text", `{"tabId":`+itoa(tab)+`}`) }()
+	waitFor(t, func() bool { return len(x.Calls()) > 0 && x.Calls()[len(x.Calls())-1].Method == "get_page_text" })
+	if err := e.svc.Stop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case res := <-done:
+		if !res.IsError || !strings.Contains(text(res), "stopped") {
+			t.Fatalf("call in progress: %+v", res)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the call in progress did not end")
+	}
+	if len(x.Tabs()) != 0 {
+		t.Fatalf("tabs left: %+v", x.Tabs())
+	}
+	if st, _ := e.svc.State(context.Background()); len(st.Tabs) != 0 {
+		t.Fatalf("state tabs: %+v", st.Tabs)
+	}
+}
+
+// When the reply ends while an action waits for the person, the request is cancelled as the reply ending, even if the
+// CLI never cancels its tool call.
+func TestTheReplyEndingEndsAWaitingAction(t *testing.T) {
+	e := newEnv(t)
+	x := e.connect(browsertest.Options{})
+	tab := e.open(e.a, "https://example.com/")
+	x.Name("e1", "Buy")
+	done := make(chan struct{})
+	e.callers[e.a] = browser.Caller{Mode: executor.ModeSupervised, Runtime: "claude-code", RunID: e.callers[e.a].RunID, Chrome: true, Done: done}
+	reason := make(chan string, 1)
+	e.ask.answer = func(executor.PermissionAsk) executor.PermissionAnswer {
+		return executor.PermissionAnswer{Approved: true}
+	}
+	e.svc.Asker = askerFunc(func(ctx context.Context, q executor.PermissionAsk) executor.PermissionAnswer {
+		<-ctx.Done()
+		reason <- executor.CancelReason(ctx)
+		return executor.PermissionAnswer{}
+	})
+	out := make(chan apitypes.BrowserActionResult, 1)
+	go func() { out <- e.run(e.a, "click", `{"tabId":`+itoa(tab)+`,"ref":"e1"}`) }()
+	time.Sleep(50 * time.Millisecond)
+	close(done)
+	select {
+	case res := <-out:
+		if !res.IsError || !strings.Contains(text(res), "reply ended") {
+			t.Fatalf("%+v", res)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the action kept waiting after the reply ended")
+	}
+	if r := <-reason; r != "reply_ended" {
+		t.Fatalf("cancelled as %q", r)
+	}
+	for _, c := range x.Calls() {
+		if c.Method == "click" {
+			t.Fatal("the click ran")
+		}
+	}
+}
+
+type askerFunc func(ctx context.Context, q executor.PermissionAsk) executor.PermissionAnswer
+
+func (f askerFunc) AskPermission(ctx context.Context, q executor.PermissionAsk) executor.PermissionAnswer {
+	return f(ctx, q)
+}
+
+// A screenshot is kept with its tool call in the run record when the CLI said which call it is; without the id
+// nothing is kept.
+func TestAScreenshotIsKeptWithItsToolCall(t *testing.T) {
+	e := newEnv(t)
+	e.connect(browsertest.Options{})
+	ctx := context.Background()
+	_, run, err := e.st.InsertMessageAndRun(ctx, store.NewRun{AgentID: e.a, RunID: uuid.Must(uuid.NewV7()), Text: "look", Start: true, InstanceID: uuid.Must(uuid.NewV7())})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.callers[e.a] = browser.Caller{Mode: executor.ModeFull, Runtime: "claude-code", RunID: run.ID, Chrome: true}
+	tab := e.open(e.a, "https://example.com/")
+	shot := func(id string) apitypes.BrowserActionResult {
+		res, err := e.svc.Run(ctx, browser.Who{Instance: e.a, Agent: e.a, ToolCallID: id}, "screenshot", json.RawMessage(`{"tabId":`+itoa(tab)+`}`))
+		if err != nil || res.IsError || len(res.Content) != 2 || res.Content[1].Type != "image" {
+			t.Fatalf("screenshot: %+v %v", res, err)
+		}
+		return res
+	}
+	shot("")
+	shot("toolu_1")
+	images, err := e.st.RunToolImages(ctx, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(images) != 1 || images[0].ToolCallID != "toolu_1" || images[0].MimeType != "image/jpeg" || *images[0].Width != 2 || *images[0].Height != 3 {
+		t.Fatalf("kept: %+v", images)
+	}
+	_, data, err := e.st.ToolImageData(ctx, images[0].ID)
+	if err != nil || string(data) != "jpeg" {
+		t.Fatalf("data %q %v", data, err)
+	}
+}
+
+func TestReleaseClosesTheTabsOfAnInstanceThatEnded(t *testing.T) {
+	e := newEnv(t)
+	x := e.connect(browsertest.Options{})
+	mine := e.open(e.a, "https://example.com/1")
+	theirs := e.open(e.b, "https://example.com/2")
+	e.svc.Release(e.a)
+	waitFor(t, func() bool { _, ok := x.Tabs()[mine]; return !ok })
+	if _, ok := x.Tabs()[theirs]; !ok {
+		t.Fatal("another instance's tab was closed")
+	}
+	st, _ := e.svc.State(context.Background())
+	if len(st.Tabs) != 1 || st.Tabs[0].TabID != theirs {
+		t.Fatalf("state tabs: %+v", st.Tabs)
+	}
+}
+
+func TestTheConsoleClosesOneTab(t *testing.T) {
+	e := newEnv(t)
+	x := e.connect(browsertest.Options{})
+	tab := e.open(e.a, "https://example.com/1")
+	if err := e.svc.CloseTab(context.Background(), 12345); !apperr.Is(err, apperr.CodeNotFound) {
+		t.Fatalf("unknown tab: %v", err)
+	}
+	if err := e.svc.CloseTab(context.Background(), tab); err != nil {
+		t.Fatal(err)
+	}
+	if len(x.Tabs()) != 0 {
+		t.Fatalf("tab left: %+v", x.Tabs())
+	}
+	other := e.open(e.a, "https://example.com/2")
+	x.Close()
+	e.waitConnected(false)
+	if err := e.svc.CloseTab(context.Background(), other); !apperr.Is(err, apperr.CodeBrowserNotConnected) {
+		t.Fatalf("disconnected: %v", err)
+	}
+}
+
+func TestAReconnectKeepsTheTabsOfLiveOwnersAndClosesTheRest(t *testing.T) {
+	e := newEnv(t)
+	gone := uuid.New()
+	tabs := []browsertest.Tab{
+		{TabID: 5, URL: "https://example.com/kept", Title: "Kept", Owner: e.a.String(), OpenedAt: time.Now().UnixMilli()},
+		{TabID: 6, URL: "https://example.com/gone", Title: "Gone", Owner: gone.String()},
+		{TabID: 7, URL: "https://example.com/bad", Title: "Bad", Owner: "not a uuid"},
+	}
+	x := e.connect(browsertest.Options{Tabs: tabs})
+	if len(x.Welcome.Close) != 2 || x.Welcome.Close[0] != 6 || x.Welcome.Close[1] != 7 {
+		t.Fatalf("close: %v", x.Welcome.Close)
+	}
+	st, _ := e.svc.State(context.Background())
+	if len(st.Tabs) != 1 || st.Tabs[0].TabID != 5 || st.Tabs[0].AgentName != "leader" || st.Tabs[0].TaskID != nil {
+		t.Fatalf("tabs: %+v", st.Tabs)
+	}
+	if got := text(e.run(e.a, "get_page_text", `{"tabId":5}`)); got != "get_page_text of https://example.com/kept" {
+		t.Fatalf("kept tab: %q", got)
+	}
+	// A second connection replaces the first.
+	y := e.connect(browsertest.Options{Tabs: []browsertest.Tab{tabs[0]}})
+	select {
+	case <-x.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("the old connection was kept")
+	}
+	if y.Welcome.Type != "welcome" {
+		t.Fatal(y.Welcome)
+	}
+}
+
+func TestATabAnAgentPageOpensIsTheAgents(t *testing.T) {
+	e := newEnv(t)
+	x := e.connect(browsertest.Options{})
+	opener := e.open(e.a, "https://example.com")
+	popup, err := x.OpenByPage(opener, "https://example.com/popup")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool {
+		st, _ := e.svc.State(context.Background())
+		return len(st.Tabs) == 2
+	})
+	if got := text(e.run(e.a, "read_page", `{"tabId":`+itoa(popup)+`}`)); got != "read_page of https://example.com/popup" {
+		t.Fatalf("popup: %q", got)
+	}
+	if err := x.CloseByHand(popup); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool {
+		st, _ := e.svc.State(context.Background())
+		return len(st.Tabs) == 1
+	})
+}
+
+func TestStateListsTheAgentsThatCanUseChrome(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	dc, _ := e.st.EnsureDefaults(ctx, "Org", "Project")
+	if _, err := e.st.CreateAgentWithSettings(ctx, store.ProjectScope(dc.Project.ID), "grok-one", "grok-cli", "m", "", nil, nil, store.AgentSettings{ChromeAccess: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.CreateAgent(ctx, store.ProjectScope(dc.Project.ID), "plain", "claude-code", "m", ""); err != nil {
+		t.Fatal(err)
+	}
+	st, err := e.svc.State(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, a := range st.Agents {
+		names = append(names, a.Name+"/"+a.Runtime)
+	}
+	if strings.Join(names, ",") != "helper/codex,leader/claude-code" {
+		t.Fatalf("agents: %v", names)
+	}
+}
+
+func waitFor(t *testing.T, ok func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !ok() {
+		if time.Now().After(deadline) {
+			t.Fatal("timed out")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }

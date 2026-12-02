@@ -109,6 +109,9 @@ func (s *Service) create(ctx context.Context, q executor.PermissionAsk) (store.P
 		detail := executor.ClipDetail(q.Detail)
 		r.Detail = &detail
 	}
+	if b := q.Browser; b != nil {
+		r.Browser = &store.PermissionBrowser{Action: b.Action, Target: b.Target, Site: b.Site, PageTitle: b.PageTitle}
+	}
 	inst, err := s.Store.TaskInstance(ctx, q.AgentID)
 	switch {
 	case store.IsNotFound(err):
@@ -170,6 +173,27 @@ func (s *Service) Answer(ctx context.Context, id uuid.UUID, approve bool, reason
 		s.changed(cur) // nobody waits on it: tell the streams here
 	}
 	return cur, nil
+}
+
+// ApproveSite approves a pending browser action and lets its Agent act on the action's site without asking from now
+// on (in its chat and its task steps): the grant is stored first, so the Agent's next action on the site is not asked
+// about. A request that is not a browser action is a validation error; one no longer pending is a conflict carrying it.
+func (s *Service) ApproveSite(ctx context.Context, id uuid.UUID) (store.PermissionRequest, error) {
+	r, err := s.Store.GetPermissionRequest(ctx, id)
+	if err != nil {
+		return r, err
+	}
+	if r.Browser == nil || r.Browser.Site == "" {
+		return r, apperr.Invalid("decision", "approve_site is only for a browser action.")
+	}
+	if r.State != "pending" {
+		return r, Answered(r)
+	}
+	if _, err := s.Store.GrantBrowserSite(ctx, r.AgentID, r.Browser.Site); err != nil {
+		return r, err
+	}
+	s.log().Info("allowed an Agent on a site in the browser", "agentId", r.AgentID, "site", r.Browser.Site, "request", r.ID)
+	return s.Answer(ctx, id, true, "")
 }
 
 // Answered is the conflict of answering a request that is no longer pending, carrying it as it is.
