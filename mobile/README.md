@@ -104,7 +104,46 @@ For interactive development with Metro fast refresh, run `npm run ios` (`expo ru
 - The push entitlement `aps-environment` is `development` in the generated entitlements; Xcode switches it to `production` when it exports an archive for TestFlight or the App Store. The app tells the relay which APNs environment its token belongs to.
 - No Sign in with Apple entitlement: the app signs in with email, Google, and GitHub.
 - `ITSAppUsesNonExemptEncryption` is `false` (standard HTTPS only).
-- APNs keys stay on the relay. Nothing in this folder needs or reads an Apple key file.
+- APNs keys stay on the relay. The app build needs no APNs key.
+
+## Uploading an iOS build to TestFlight
+
+Prerequisites on macOS: Xcode, CocoaPods, Node 24 on `PATH`, the Clerk key as above, and an App Store Connect **team API key** with the Admin role. Xcode signs App Store builds with a cloud-managed distribution certificate, which App Store Connect does not let App Manager keys use (the export fails with “Cloud signing permission error”). The key file and its IDs stay outside the repository, in `~/.config/loop-now/apple/` (folder `0700`, files `0600`):
+
+```text
+~/.config/loop-now/apple/AuthKey_<KEY_ID>.p8          the API key as downloaded from App Store Connect
+~/.config/loop-now/apple/app-store-connect.env        ASC_KEY_ID=<KEY_ID>
+                                                      ASC_ISSUER_ID=<issuer ID>
+```
+
+[`scripts/with-app-store-connect-env.sh`](scripts/with-app-store-connect-env.sh) reads only these settings (plus optional `ASC_KEY_PATH`, `ASC_BUNDLE_ID`, `ASC_INTERNAL_GROUP`); variables already set in the environment win. Nothing in this folder reads the key file: it is passed by path to Apple's tools (`xcodebuild -authenticationKeyPath`, `altool`), and `altool --generate-jwt` makes the short-lived token for App Store Connect API calls.
+
+```sh
+cd mobile
+npm run ios:testflight               # build, check and upload the next build
+npm run ios:testflight -- --no-upload  # build and check only
+```
+
+[`scripts/build-ios-testflight.sh`](scripts/build-ios-testflight.sh):
+
+1. Takes the build number (`CFBundleVersion`) from `IOS_BUILD_NUMBER`, or asks App Store Connect for the highest uploaded build of the app and adds one (`1` for the first). The version (`CFBundleShortVersionString`) is `version` in [`app.config.ts`](app.config.ts).
+2. Runs `expo prebuild --platform ios --clean` with that build number (`LOOP_NOW_IOS_BUILD_NUMBER`).
+3. Archives the Release configuration for devices without signing it: development signing would need a device registered on the team, and the export signs everything for distribution anyway.
+4. Exports an IPA for App Store Connect (`method` `app-store-connect`, team `ios.appleTeamId`) with Xcode automatic signing (`-allowProvisioningUpdates` and the API key): Xcode makes or reuses the distribution certificate and the App Store profile, and the distribution signature sets `aps-environment` to `production`.
+5. Checks the IPA: the build number, `aps-environment` `production`, `ITSAppUsesNonExemptEncryption` `false`.
+6. Uploads it with `altool --upload-package` (skipped with `--no-upload`).
+
+The archive, the IPA and the logs go to `mobile/build/ios-testflight/<build number>/` (git-ignored; set `IOS_TESTFLIGHT_OUTPUT_DIR` to change it). The release build has no dev menu and no dev client, embeds the JS bundle, and registers its push token for the APNs `production` environment. CI does not build iOS releases.
+
+After an upload, Apple processes the build for a few minutes. Follow it, and make it available to internal testers, with:
+
+```sh
+npm run app-store-connect -- build <build number>   # processing state, encryption answer, TestFlight state, groups
+npm run app-store-connect -- internal-group         # once per app: internal group "Loop Now team" with access to
+                                                    # every build, holding the team's account holder
+```
+
+`internal-group` reads the team's account holder from App Store Connect and adds that user to the group; it prints no names or email addresses. Members of the group install builds with the TestFlight app on their iPhone. Nothing here submits the app for App Store review or adds external testers.
 
 ## Running on the Android emulator
 
