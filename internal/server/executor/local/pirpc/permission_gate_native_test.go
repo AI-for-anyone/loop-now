@@ -1,0 +1,280 @@
+package pirpc
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	authhelper "loop-now/auth-helper"
+)
+
+// scriptedModel is an OpenAI-compatible chat completions endpoint on loopback: each request of the conversation gets
+// the next scripted answer (tool calls or text, "done" when the script is over); a request of the gate's model review
+// (its system prompt) gets review. It keeps every conversation request's body.
+type scriptedModel struct {
+	mu       sync.Mutex
+	script   [][]map[string]any // each step: tool calls {name, arguments}; nil means a text reply
+	review   string
+	reviews  int
+	requests []string
+}
+
+func (m *scriptedModel) set(review string, steps ...[]map[string]any) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.script, m.review, m.reviews, m.requests = steps, review, 0, nil
+}
+
+func (m *scriptedModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	body, _ := io.ReadAll(r.Body)
+	m.mu.Lock()
+	var calls []map[string]any
+	text := "done"
+	if strings.Contains(string(body), "You check one action") {
+		m.reviews++
+		text = m.review
+	} else {
+		m.requests = append(m.requests, string(body))
+		if len(m.script) > 0 {
+			calls, m.script = m.script[0], m.script[1:]
+		}
+	}
+	m.mu.Unlock()
+	w.Header().Set("Content-Type", "text/event-stream")
+	chunk := func(delta map[string]any, finish any, usage any) {
+		c := map[string]any{"id": "chatcmpl-1", "object": "chat.completion.chunk", "created": 0, "model": "fake-1",
+			"choices": []any{map[string]any{"index": 0, "delta": delta, "finish_reason": finish}}}
+		if usage != nil {
+			c["usage"] = usage
+		}
+		b, _ := json.Marshal(c)
+		fmt.Fprintf(w, "data: %s\n\n", b)
+	}
+	usage := map[string]any{"prompt_tokens": 40, "completion_tokens": 1, "total_tokens": 41}
+	if calls == nil {
+		chunk(map[string]any{"role": "assistant", "content": text}, nil, nil)
+		chunk(map[string]any{}, "stop", usage)
+	} else {
+		var tc []any
+		for i, c := range calls {
+			args, _ := json.Marshal(c["arguments"])
+			tc = append(tc, map[string]any{"index": i, "id": fmt.Sprintf("call_%d_%d", time.Now().UnixNano(), i), "type": "function",
+				"function": map[string]any{"name": c["name"], "arguments": string(args)}})
+		}
+		chunk(map[string]any{"role": "assistant", "tool_calls": tc}, nil, nil)
+		chunk(map[string]any{}, "tool_calls", usage)
+	}
+	fmt.Fprint(w, "data: [DONE]\n\n")
+}
+
+func bashCall(command string) map[string]any {
+	return map[string]any{"name": "bash", "arguments": map[string]any{"command": command}}
+}
+
+// TestInstalledPiPermissionGate runs the real Pi (LOOP_NOW_TEST_PI) with Loop Now's permission gate and a scripted
+// model on loopback, in a temporary agent folder: nothing reaches a real model or the person's ~/.pi.
+func TestInstalledPiPermissionGate(t *testing.T) {
+	r := installedPi(t)
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	private := filepath.Join(root, "private")
+	if err := os.Mkdir(private, 0700); err != nil {
+		t.Fatal(err)
+	}
+	assets, err := authhelper.Install(filepath.Join(private, "helper"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate := filepath.Join(assets, "pi-permission-gate.mjs")
+	model := &scriptedModel{}
+	srv := httptest.NewServer(model)
+	defer srv.Close()
+	agentDir := filepath.Join(root, "agent")
+	if err := os.MkdirAll(agentDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	models := map[string]any{"providers": map[string]any{"fakeprov": map[string]any{"baseUrl": srv.URL + "/v1", "api": "openai-completions",
+		"apiKey": "test-only-key", "models": []any{map[string]any{"id": "fake-1", "name": "Fake 1", "contextWindow": 32000, "maxTokens": 4096}}}}}
+	raw, _ := json.Marshal(models)
+	if err := os.WriteFile(filepath.Join(agentDir, "models.json"), raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	work := filepath.Join(root, "work")
+	outside := filepath.Join(root, "outside")
+	for _, d := range []string{work, outside} {
+		if err := os.MkdirAll(d, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exists := func(p string) bool { _, err := os.Stat(p); return err == nil }
+
+	type asked struct {
+		req PermissionRequest
+		ctx context.Context
+	}
+	start := func(t *testing.T, mode string, answer func(PermissionRequest) PermissionAnswer, block bool) (*Client, chan asked, chan Review) {
+		nonce := "0123456789abcdef-" + strings.ReplaceAll(mode, "_", "-")
+		args := []string{r.CLI, "--mode", "rpc", "--no-approve", "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-themes", "--no-mcp",
+			"--provider", "fakeprov", "--model", "fake-1", "--session-dir", filepath.Join(root, "sessions"), "-e", gate}
+		cmd := exec.Command(r.Node, args...)
+		cmd.Dir = work
+		cmd.Env = []string{"HOME=" + root, "PATH=" + filepath.Dir(r.Node) + ":/usr/bin:/bin", "PI_CODING_AGENT_DIR=" + agentDir, "PI_TELEMETRY=0",
+			"PI_OFFLINE=1", "LOOP_NOW_PERMISSION_MODE=" + mode, "LOOP_NOW_PERMISSION_NONCE=" + nonce}
+		c, err := Start(cmd)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			_ = c.CloseStdin()
+			select {
+			case <-c.Done():
+			case <-time.After(5 * time.Second):
+				_ = cmd.Process.Kill()
+				<-c.Done()
+			}
+		})
+		asks := make(chan asked, 8)
+		reviews := make(chan Review, 8)
+		c.SetPermissionMarker(PermissionMarkerPrefix + nonce)
+		c.SetPermissions(Permissions{
+			Ask: func(ctx context.Context, req PermissionRequest) PermissionAnswer {
+				asks <- asked{req, ctx}
+				if block {
+					<-ctx.Done()
+					return PermissionAnswer{}
+				}
+				return answer(req)
+			},
+			Reviewed: func(rv Review, _ bool) { reviews <- rv },
+		})
+		return c, asks, reviews
+	}
+	command := func(req PermissionRequest) string {
+		var in struct{ Command, Path string }
+		_ = json.Unmarshal(req.Input, &in)
+		return in.Command + in.Path
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+
+	t.Run("supervised", func(t *testing.T) {
+		model.set("NO", []map[string]any{bashCall("echo A > allowed.txt"), bashCall("echo B > blocked.txt")})
+		c, asks, _ := start(t, "supervised", func(req PermissionRequest) PermissionAnswer {
+			if strings.Contains(command(req), "allowed") {
+				return PermissionAnswer{Approved: true}
+			}
+			return PermissionAnswer{Reason: "Use the other file, not this one."}
+		}, false)
+		res, err := c.Prompt(ctx, "write two files", nil)
+		if err != nil || res.Outcome != OutcomeCompleted {
+			t.Fatalf("%+v %v %s", res, err, c.Stderr())
+		}
+		if len(asks) != 2 || !exists(filepath.Join(work, "allowed.txt")) || exists(filepath.Join(work, "blocked.txt")) {
+			t.Fatalf("asked %d; allowed %v blocked %v", len(asks), exists(filepath.Join(work, "allowed.txt")), exists(filepath.Join(work, "blocked.txt")))
+		}
+		model.mu.Lock()
+		last := model.requests[len(model.requests)-1]
+		model.mu.Unlock()
+		if !strings.Contains(last, "Use the other file, not this one.") {
+			t.Fatalf("the model was not told the reason: %s", last)
+		}
+	})
+
+	t.Run("accept edits", func(t *testing.T) {
+		out := filepath.Join(outside, "outside.txt")
+		model.set("NO", []map[string]any{
+			{"name": "write", "arguments": map[string]any{"path": "inside.txt", "content": "in"}},
+			{"name": "write", "arguments": map[string]any{"path": out, "content": "out"}},
+		})
+		c, asks, _ := start(t, "accept_edits", func(PermissionRequest) PermissionAnswer { return PermissionAnswer{Reason: "Not outside."} }, false)
+		if res, err := c.Prompt(ctx, "write", nil); err != nil || res.Outcome != OutcomeCompleted {
+			t.Fatalf("%+v %v %s", res, err, c.Stderr())
+		}
+		if len(asks) != 1 || !exists(filepath.Join(work, "inside.txt")) || exists(out) {
+			t.Fatalf("asked %d inside %v outside %v", len(asks), exists(filepath.Join(work, "inside.txt")), exists(out))
+		}
+		if a := <-asks; a.req.ToolName != "write" || a.req.Why != "outside_folder" || a.req.Cwd != work {
+			t.Fatalf("request: %+v", a.req)
+		}
+	})
+
+	t.Run("auto", func(t *testing.T) {
+		model.set("YES", []map[string]any{bashCall("ls"), bashCall("touch reviewed-yes.txt")})
+		c, asks, reviews := start(t, "auto", func(PermissionRequest) PermissionAnswer { return PermissionAnswer{Approved: true} }, false)
+		if res, err := c.Prompt(ctx, "list and touch", nil); err != nil || res.Outcome != OutcomeCompleted {
+			t.Fatalf("%+v %v %s", res, err, c.Stderr())
+		}
+		model.mu.Lock()
+		n := model.reviews
+		model.mu.Unlock()
+		if len(asks) != 0 || n != 1 || !exists(filepath.Join(work, "reviewed-yes.txt")) {
+			t.Fatalf("yes: asked %d, reviews %d", len(asks), n)
+		}
+		select {
+		case rv := <-reviews:
+			if rv.Verdict != "yes" || rv.Provider != "fakeprov" || rv.Model != "fake-1" || rv.Usage.Input != 40 || rv.Usage.Output != 1 {
+				t.Fatalf("review: %+v", rv)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("the review was not reported")
+		}
+		model.set("NO", []map[string]any{bashCall("touch reviewed-no.txt"), bashCall("sudo true")})
+		if res, err := c.Prompt(ctx, "touch", nil); err != nil || res.Outcome != OutcomeCompleted {
+			t.Fatalf("%+v %v %s", res, err, c.Stderr())
+		}
+		if len(asks) != 2 || !exists(filepath.Join(work, "reviewed-no.txt")) {
+			t.Fatalf("no: asked %d", len(asks))
+		}
+		if a := <-asks; a.req.Why != "review_no" {
+			t.Fatalf("first: %+v", a.req)
+		}
+		if a := <-asks; a.req.Why != "danger" || a.req.Detail != "runs a command as another user" {
+			t.Fatalf("second: %+v", a.req)
+		}
+		model.mu.Lock()
+		n = model.reviews
+		model.mu.Unlock()
+		if n != 1 {
+			t.Fatalf("the danger list never goes to the review: %d reviews", n)
+		}
+	})
+
+	t.Run("stop while asking", func(t *testing.T) {
+		model.set("NO", []map[string]any{bashCall("touch late.txt")})
+		c, asks, _ := start(t, "supervised", nil, true)
+		ch := make(chan TurnResult, 1)
+		go func() {
+			res, _ := c.Prompt(ctx, "touch", nil)
+			ch <- res
+		}()
+		var a asked
+		select {
+		case a = <-asks:
+		case <-time.After(30 * time.Second):
+			t.Fatalf("nothing asked: %s", c.Stderr())
+		}
+		if err := c.Abort(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if res := <-ch; res.Outcome != OutcomeAborted {
+			t.Fatalf("%+v", res)
+		}
+		<-a.ctx.Done()
+		var pc interface{ Error() string }
+		if pc = context.Cause(a.ctx); pc == nil || !strings.Contains(pc.Error(), "reply_stopped") || exists(filepath.Join(work, "late.txt")) {
+			t.Fatalf("cause %v, late.txt %v", pc, exists(filepath.Join(work, "late.txt")))
+		}
+	})
+}
