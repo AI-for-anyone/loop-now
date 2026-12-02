@@ -227,24 +227,40 @@ func (c *Client) observeCompaction(line []byte) {
 	}
 }
 
-// extensionUI answers an extension's ctx.ui request (Pi RPC's extension_ui_request). Plugins no longer load extensions
-// into Pi (2026-11-28) and Loop Now's own extensions make no ctx.ui calls, so none is expected. Should one come anyway,
-// a dialog (select, confirm, input, editor) is answered as cancelled right away, the value the extension gets when the
-// request's own timeout expires, so the turn never waits on it; anything else (notify, setStatus, widgets) is ignored.
+// extensionUI answers an extension's ctx.ui request (Pi RPC's extension_ui_request). The only extension of Loop Now's
+// that makes ctx.ui calls is the permission gate: its input dialog titled with the marker becomes a permission request
+// (see permissions.go), and its setStatus with the marker as key reports a model review. Any other dialog (select,
+// confirm, input, editor) is answered as cancelled right away, the value the extension gets when the request's own
+// timeout expires, so the turn never waits on it; anything else (notify, setStatus, widgets) is ignored.
 func (c *Client) extensionUI(line []byte) {
 	var req struct {
-		ID     string `json:"id"`
-		Method string `json:"method"`
+		ID          string `json:"id"`
+		Method      string `json:"method"`
+		Title       string `json:"title"`
+		Placeholder string `json:"placeholder"`
+		StatusKey   string `json:"statusKey"`
+		StatusText  string `json:"statusText"`
 	}
 	if json.Unmarshal(line, &req) != nil || req.ID == "" {
 		c.malformed.Add(1)
 		return
 	}
+	marker := c.permissionMarker()
 	switch req.Method {
-	case "select", "confirm", "input", "editor":
+	case "input":
+		if marker != "" && req.Title == marker {
+			c.askPermission(req.ID, req.Placeholder)
+			return
+		}
+		go c.cancelDialog(req.ID)
+	case "select", "confirm", "editor":
 		// Do not write stdin from the reader goroutine: if Pi is blocked writing stdout at the same time, each would
 		// wait on the other.
 		go c.cancelDialog(req.ID)
+	case "setStatus":
+		if marker != "" && req.StatusKey == marker {
+			c.reviewed(req.StatusText)
+		}
 	}
 }
 

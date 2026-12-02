@@ -5,10 +5,10 @@ import (
 	"time"
 )
 
-// Nothing Loop Now loads into Pi makes ctx.ui calls any more (plugins have no Agent side since 2026-11-28). Should a
-// dialog request come anyway, it is answered as cancelled right away (the default an extension gets when the request's
-// timeout expires), so a turn never waits on it; notify, setStatus and the other fire-and-forget methods are ignored
-// and recorded nowhere.
+// Only Loop Now's permission gate makes ctx.ui calls that the platform answers (permissions_test.go); plugins have no
+// Agent side since 2026-11-28. Any other dialog request is answered as cancelled right away (the default an extension
+// gets when the request's timeout expires), so a turn never waits on it; notify, setStatus and the other
+// fire-and-forget methods are ignored and recorded nowhere.
 func TestExtensionUIDialogsAnsweredWithDefault(t *testing.T) {
 	f := newPipeFake(t)
 	o := &obsRec{}
