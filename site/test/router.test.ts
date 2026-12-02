@@ -50,8 +50,6 @@ describe('isRangePath', () => {
 describe('isRelayPath', () => {
   it.each([
     '/computers',
-    '/computers/',
-    '/computers/anything',
     '/open/1b0c7e8e-3f4b-4c1a-8f5e-2a9d6b7c8d90',
     '/open/a/b',
     '/open/',
@@ -70,6 +68,8 @@ describe('isRelayPath', () => {
     '/install.md',
     '/404.html',
     '/favicon.ico',
+    '/computers/',
+    '/computers/anything',
     '/computers.html',
     '/computersx',
     '/zh/computers',
@@ -110,7 +110,7 @@ describe('fetch', () => {
     expect(await sent.text()).toBe('{"hello":"relay"}')
   })
 
-  it.each(['/computers', '/computers?lang=zh', '/open/abc', '/healthz'])('sends GET %s to the relay', async (path) => {
+  it.each(['/computers', '/computers?__clerk_db_jwt=x', '/open/abc', '/api/hosts', '/healthz'])('sends GET %s to the relay', async (path) => {
     const { assets, relay, env } = setup()
     const response = await worker.fetch(new Request(`https://loop-now.app${path}`), env)
     expect(await response.text()).toBe('from relay')
@@ -146,6 +146,18 @@ describe('fetch', () => {
     error.mockRestore()
   })
 
+  it.each([
+    ['/computers/', 'https://loop-now.app/computers'],
+    ['/computers/?__clerk_db_jwt=x&lang=zh', 'https://loop-now.app/computers?__clerk_db_jwt=x&lang=zh']
+  ])('moves %s to /computers for good, keeping the query (the relay matches /computers exactly)', async (path, location) => {
+    const { assets, relay, env } = setup()
+    const response = await worker.fetch(new Request(`https://loop-now.app${path}`), env)
+    expect(response.status).toBe(308)
+    expect(response.headers.get('Location')).toBe(location)
+    expect(relay.fetch).not.toHaveBeenCalled()
+    expect(assets.fetch).not.toHaveBeenCalled()
+  })
+
   it('answers byte ranges of the intro videos itself, from the whole file the assets give', async () => {
     const { assets, relay, env } = setup()
     const response = await worker.fetch(new Request('https://loop-now.app/home/intro-en.mp4', { headers: { Range: 'bytes=0-3' } }), env)
@@ -156,7 +168,7 @@ describe('fetch', () => {
     expect(relay.fetch).not.toHaveBeenCalled()
   })
 
-  it.each(['/', '/zh/', '/guide/getting-started', '/no-such-page', '/computers.html', '/home/intro-en.webp'])(
+  it.each(['/', '/zh/', '/guide/getting-started', '/no-such-page', '/computers.html', '/computers/x', '/favicon.ico', '/home/intro-en.webp'])(
     'gives %s to the static assets (the site, or its 404 page)',
     async (path) => {
       const { assets, relay, env } = setup()

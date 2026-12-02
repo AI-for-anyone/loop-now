@@ -2,7 +2,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { experimental_readRawConfig } from 'wrangler'
-import { rangePatterns, relayPatterns, workerFirstPatterns } from '../src/index'
+import { rangePatterns, redirects, relayPatterns, workerFirstPatterns } from '../src/index'
 
 const siteDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const { rawConfig: config } = experimental_readRawConfig({ config: resolve(siteDir, 'wrangler.jsonc') })
@@ -28,8 +28,8 @@ describe('wrangler.jsonc', () => {
     expect(config.assets?.not_found_handling).toBe('404-page')
   })
 
-  it('runs the Worker first for exactly the paths the router handles itself: the relay and the videos', () => {
-    expect(workerFirstPatterns).toEqual([...relayPatterns, ...rangePatterns])
+  it('runs the Worker first for exactly the paths the router handles itself: the relay, its redirects, the videos', () => {
+    expect(workerFirstPatterns).toEqual([...relayPatterns, ...Object.keys(redirects), ...rangePatterns])
     expect(config.assets?.run_worker_first).toEqual([...workerFirstPatterns])
   })
 
