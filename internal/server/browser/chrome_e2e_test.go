@@ -391,7 +391,43 @@ func TestRealChrome(t *testing.T) {
 		t.Fatalf("the Agent still reads a tab taken back: %s", out)
 	}
 	hand()
+	// A click waiting for the person's answer on the tab ends, card and all, when they take the tab back in the popup.
+	asking, ended := make(chan struct{}, 1), make(chan struct{}, 1)
+	svc.Asker = askerFunc(func(ctx context.Context, q executor.PermissionAsk) executor.PermissionAnswer {
+		asking <- struct{}{}
+		<-ctx.Done()
+		ended <- struct{}{}
+		return executor.PermissionAnswer{}
+	})
+	clicked := make(chan string, 1)
+	go func() {
+		res, err := svc.Run(ctx, who, "click", json.RawMessage(fmt.Sprintf(`{"tabId":%d,"x":5,"y":5}`, mine)))
+		if err != nil || len(res.Content) == 0 {
+			clicked <- fmt.Sprintf("%+v %v", res, err)
+			return
+		}
+		clicked <- res.Content[0].Text
+	}()
+	select {
+	case <-asking:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the click on the handed tab was not asked about")
+	}
 	popup(fmt.Sprintf(`chrome.runtime.sendMessage({type: 'take-back', tabId: %d})`, mine))
+	select {
+	case out := <-clicked:
+		if !strings.Contains(out, "took the tab back") {
+			t.Fatalf("the waiting click: %s", out)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the click still waits for its answer after the tab was taken back in the popup")
+	}
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the card still waits")
+	}
+	svc.Asker = ask
 	waitFor(t, func() bool { return handed(mine) == 0 })
 	if g := group(); g != `"none"` {
 		t.Fatalf("taken back in the popup, still grouped: %s", g)

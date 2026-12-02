@@ -781,6 +781,90 @@ func TestHandATabOverAndTakeItBack(t *testing.T) {
 	}
 }
 
+// An action waiting for the person's answer on a tab ends, and its card with it, when the tab leaves the Agent in the
+// extension: the person took a handed tab back in the popup, or closed a tab by hand. (Taking it back from the console
+// ends it the same way.)
+func TestATabGoneInTheExtensionEndsTheActionWaitingOnIt(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		want string
+		gone func(x *browsertest.Extension, tab int) error
+	}{
+		{"taken back in the popup", "took the tab back", func(x *browsertest.Extension, tab int) error { return x.TakeBackByHand(tab) }},
+		{"closed by hand", "tab was closed", func(x *browsertest.Extension, tab int) error { return x.CloseByHand(tab) }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newEnv(t)
+			x := e.connect(browsertest.Options{})
+			tab := 61
+			if c.name == "closed by hand" {
+				tab = e.open(e.a, "https://example.com/own")
+			} else if a, err := x.HandOver(tab, e.a.String(), "https://mail.example/", "Mail"); err != nil || a.Error != "" {
+				t.Fatalf("hand over: %+v %v", a, err)
+			}
+			asking := make(chan struct{}, 1)
+			ended := make(chan error, 1)
+			e.svc.Asker = askerFunc(func(ctx context.Context, q executor.PermissionAsk) executor.PermissionAnswer {
+				asking <- struct{}{}
+				<-ctx.Done()
+				ended <- context.Cause(ctx)
+				return executor.PermissionAnswer{}
+			})
+			done := make(chan apitypes.BrowserActionResult, 1)
+			go func() { done <- e.run(e.a, "click", `{"tabId":`+itoa(tab)+`,"x":1,"y":1}`) }()
+			select {
+			case <-asking:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the click was not asked about")
+			}
+			if err := c.gone(x, tab); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case res := <-done:
+				if !res.IsError || !strings.Contains(text(res), c.want) {
+					t.Fatalf("the waiting click: %+v", res)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("the click still waits for its answer")
+			}
+			if err := <-ended; err == nil {
+				t.Fatal("the card's wait was not ended")
+			}
+			for _, call := range x.Calls() {
+				if call.Method == "click" {
+					t.Fatal("the click ran")
+				}
+			}
+		})
+	}
+	// The Agent's own tabs_close is not ended by the change it makes, even when the extension reports the tab gone
+	// before it answers: its answer is the extension's (here the fake's, which no longer has the tab).
+	e := newEnv(t)
+	x := e.connect(browsertest.Options{})
+	e.callers[e.a] = browser.Caller{Mode: executor.ModeFull, Runtime: "claude-code", RunID: e.callers[e.a].RunID, Chrome: true}
+	tab := e.open(e.a, "https://example.com/own")
+	release := x.Hold("tabs_close")
+	done := make(chan apitypes.BrowserActionResult, 1)
+	go func() { done <- e.run(e.a, "tabs_close", `{"tabId":`+itoa(tab)+`}`) }()
+	waitFor(t, func() bool {
+		for _, call := range x.Calls() {
+			if call.Method == "tabs_close" {
+				return true
+			}
+		}
+		return false
+	})
+	if err := x.CloseByHand(tab); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(100 * time.Millisecond)
+	release()
+	if res := <-done; strings.Contains(text(res), "tab was closed") || !strings.Contains(text(res), "not one of your tabs") {
+		t.Fatalf("tabs_close was ended by Loop Now: %+v", res)
+	}
+}
+
 // A tab the person handed over is theirs: the Agent closing it, Stop all and the Agent's deletion give it back (it
 // stays open) instead of closing it; tabs the Agent opened close as before. Closing it from the console closes it.
 func TestAHandedTabIsGivenBackNotClosed(t *testing.T) {

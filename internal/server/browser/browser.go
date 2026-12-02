@@ -96,6 +96,7 @@ type tab struct {
 // flight is a tool call in progress; stopping cancels it.
 type flight struct {
 	instance, agent uuid.UUID
+	tool            string
 	tab             int // the tab it acts on, when onTab
 	onTab           bool
 	cancel          context.CancelCauseFunc
@@ -106,6 +107,9 @@ var errStopped = errors.New("browser use was stopped")
 
 // errTakenBack is why a call on a handed tab ends when the person takes the tab back.
 var errTakenBack = errors.New("the person took the tab back")
+
+// errTabClosed is why a call on a tab ends when the tab was closed outside Loop Now (the person closed it in Chrome).
+var errTabClosed = errors.New("the tab was closed")
 
 func (s *Service) log() *slog.Logger {
 	if s.Log != nil {
@@ -151,7 +155,7 @@ func (s *Service) Run(ctx context.Context, who Who, name string, raw json.RawMes
 			}
 		}()
 	}
-	f := &flight{instance: who.Instance, agent: who.Agent, cancel: cancel}
+	f := &flight{instance: who.Instance, agent: who.Agent, tool: tool.Name, cancel: cancel}
 	f.tab, f.onTab = in.Tab()
 	s.mu.Lock()
 	if s.inflight == nil {
@@ -171,6 +175,9 @@ func (s *Service) Run(ctx context.Context, who Who, name string, raw json.RawMes
 		}
 		if errors.Is(context.Cause(ctx), errTakenBack) {
 			return failed("The person took the tab back, so this did not finish; it is not yours any more."), nil
+		}
+		if errors.Is(context.Cause(ctx), errTabClosed) {
+			return failed("The tab was closed, so this did not finish."), nil
 		}
 		var ended *executor.PermissionCancel
 		if errors.As(context.Cause(ctx), &ended) {
@@ -625,7 +632,9 @@ func (s *Service) adopt(ctx context.Context, tabs []extTab) (closeTabs, releaseT
 	return closeTabs, releaseTabs
 }
 
-// tabsChanged takes the extension's list of Agent tabs after a change.
+// tabsChanged takes the extension's list of Agent tabs after a change. A tab missing from it is no Agent's any more:
+// the person closed it in Chrome, or took a handed tab back in the popup; the calls on it in progress end (one waiting
+// for the person's answer ends its card).
 func (s *Service) tabsChanged(tabs []extTab) {
 	seen := map[int]bool{}
 	var unknown []extTab
@@ -638,9 +647,19 @@ func (s *Service) tabsChanged(tabs []extTab) {
 			unknown = append(unknown, et)
 		}
 	}
-	for id := range s.tabs {
+	for id, t := range s.tabs {
 		if !seen[id] {
 			delete(s.tabs, id)
+			cause := errTabClosed
+			if t.Handed {
+				cause = errTakenBack
+			}
+			for f := range s.inflight {
+				// The Agent's own tabs_close is what took it away.
+				if f.onTab && f.tab == id && f.instance == t.Instance && f.tool != browsertools.TabsClose {
+					f.cancel(cause)
+				}
+			}
 		}
 	}
 	s.mu.Unlock()
