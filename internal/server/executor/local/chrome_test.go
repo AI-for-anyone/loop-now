@@ -455,3 +455,36 @@ func TestBrowserPromptSection(t *testing.T) {
 		})
 	}
 }
+
+// The open tool calls of a reply, and which one is a given browser tool: the screenshot's id for a CLI that gives the
+// MCP server no id of its own (agy names the call "Run mcp_loop-now-browser_screenshot"). Only one open call counts.
+func TestOpenBrowserToolCall(t *testing.T) {
+	o := newOpenTools()
+	a := sinkAdapter{s: newSink(), open: o}
+	a.ToolStarted("call_1", "Run mcp_loop-now-browser_screenshot")
+	a.ToolStarted("call_2", "execute")
+	a.ToolStarted("call_3", "loop-now-browser__read_page")
+	if got := o.find("screenshot"); got != "call_1" {
+		t.Fatalf("screenshot: %q", got)
+	}
+	if got := o.find("read_page"); got != "call_3" {
+		t.Fatalf("read_page: %q", got)
+	}
+	a.ToolStarted("call_4", "loop-now-browser__screenshot")
+	if got := o.find("screenshot"); got != "" {
+		t.Fatalf("two open screenshots: %q", got)
+	}
+	a.ToolEnded("call_1", "Run mcp_loop-now-browser_screenshot", false)
+	if got := o.find("screenshot"); got != "call_4" {
+		t.Fatalf("after one ended: %q", got)
+	}
+	a.ToolNoResult("call_4", "loop-now-browser__screenshot")
+	if got := o.find("screenshot"); got != "" {
+		t.Fatalf("none open: %q", got)
+	}
+	var none *openTools
+	sinkAdapter{s: newSink()}.ToolStarted("x", "y") // an adapter without the registry
+	if none.find("screenshot") != "" {
+		t.Fatal("a nil registry finds nothing")
+	}
+}

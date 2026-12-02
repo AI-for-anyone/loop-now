@@ -488,6 +488,39 @@ func TestAScreenshotIsKeptWithItsToolCall(t *testing.T) {
 	}
 }
 
+// Without an id from the CLI (Antigravity and Grok give none), a screenshot is kept with the reply's one open call of
+// the screenshot tool; none or more than one, and it is not kept.
+func TestAScreenshotWithoutAnIDGoesWithTheOpenScreenshotCall(t *testing.T) {
+	e := newEnv(t)
+	e.connect(browsertest.Options{})
+	ctx := context.Background()
+	_, run, err := e.st.InsertMessageAndRun(ctx, store.NewRun{AgentID: e.a, RunID: uuid.Must(uuid.NewV7()), Text: "look", Start: true, InstanceID: uuid.Must(uuid.NewV7())})
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := ""
+	var asked []string
+	e.callers[e.a] = browser.Caller{Mode: executor.ModeFull, Runtime: "antigravity", RunID: run.ID, Chrome: true,
+		OpenToolCall: func(tool string) string { asked = append(asked, tool); return open }}
+	tab := e.open(e.a, "https://example.com/")
+	shot := func() {
+		t.Helper()
+		if res, err := e.svc.Run(ctx, browser.Who{Instance: e.a, Agent: e.a}, "screenshot", json.RawMessage(`{"tabId":`+itoa(tab)+`}`)); err != nil || res.IsError {
+			t.Fatalf("screenshot: %+v %v", res, err)
+		}
+	}
+	shot()
+	open = "call_6876"
+	shot()
+	images, err := e.st.RunToolImages(ctx, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(images) != 1 || images[0].ToolCallID != "call_6876" || len(asked) != 2 || asked[0] != "screenshot" {
+		t.Fatalf("kept %+v, asked %v", images, asked)
+	}
+}
+
 func TestReleaseClosesTheTabsOfAnInstanceThatEnded(t *testing.T) {
 	e := newEnv(t)
 	x := e.connect(browsertest.Options{})

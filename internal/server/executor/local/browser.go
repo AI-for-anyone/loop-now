@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 
 	"github.com/google/uuid"
 
@@ -93,9 +94,8 @@ func acpBrowserMCP(command string) []acp.MCPServer {
 const grokBrowserAllow = "MCPTool(" + browsertools.ServerName + "__*)"
 
 // acpBrowserTool reports whether an ACP permission request is about one of Loop Now's browser tools: a tool that is
-// not a command, file change or fetch, named (by its name when the agent gives one, else by its title, "Run …" as agy
-// puts it) as the agent names an MCP server's tool: mcp_<server>_<tool> (agy), <server>__<tool> (Grok) or
-// mcp__<server>__<tool> (Claude Code's form).
+// not a command, file change or fetch, named (by its name when the agent gives one, else by its title) as the agent
+// names an MCP server's tool (see browserToolOf).
 func acpBrowserTool(r acp.PermissionRequest) bool {
 	switch r.Kind {
 	case "execute", "edit", "delete", "move", "fetch":
@@ -103,15 +103,70 @@ func acpBrowserTool(r acp.PermissionRequest) bool {
 	}
 	name := r.Name
 	if name == "" {
-		name = strings.TrimPrefix(strings.TrimSpace(r.Title), "Run ")
+		name = r.Title
 	}
+	_, ok := browserToolOf(name)
+	return ok
+}
+
+// browserToolOf is the browser tool a CLI's name or title of a tool call names, as the CLI names an MCP server's tool:
+// mcp_<server>_<tool> (agy, whose title puts "Run " in front), <server>__<tool> (Grok) or mcp__<server>__<tool> (Claude
+// Code's form); false for anything else.
+func browserToolOf(name string) (string, bool) {
+	name = strings.TrimPrefix(strings.TrimSpace(name), "Run ")
 	for _, prefix := range []string{"mcp_" + browsertools.ServerName + "_", browsertools.ServerName + "__", "mcp__" + browsertools.ServerName + "__"} {
 		if tool, ok := strings.CutPrefix(name, prefix); ok {
 			_, known := browsertools.Lookup(tool)
-			return known
+			return tool, known
 		}
 	}
-	return false
+	return "", false
+}
+
+// openTools are the tool calls of a process's replies that have started and not ended, by id (their name as the
+// runtime gave it): a browser tool's call can be found by its name for a CLI that gives the MCP server no id.
+type openTools struct {
+	mu sync.Mutex
+	m  map[string]string
+}
+
+func newOpenTools() *openTools { return &openTools{m: map[string]string{}} }
+
+func (o *openTools) started(id, name string) {
+	if o == nil {
+		return
+	}
+	o.mu.Lock()
+	o.m[id] = name
+	o.mu.Unlock()
+}
+
+func (o *openTools) ended(id string) {
+	if o == nil {
+		return
+	}
+	o.mu.Lock()
+	delete(o.m, id)
+	o.mu.Unlock()
+}
+
+// find is the id of the one open call of the browser tool tool; "" when there is none or more than one.
+func (o *openTools) find(tool string) string {
+	if o == nil {
+		return ""
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	found := ""
+	for id, name := range o.m {
+		if t, ok := browserToolOf(name); ok && t == tool {
+			if found != "" {
+				return ""
+			}
+			found = id
+		}
+	}
+	return found
 }
 
 // piBrowserEnv is what Loop Now's browser tools extension for Pi (auth-helper/pi-browser-tools.mjs) reads: loopctl,
@@ -131,7 +186,7 @@ func (e *Executor) BrowserCaller(instance uuid.UUID) (browser.Caller, bool) {
 	if p == nil {
 		return browser.Caller{}, false
 	}
-	c := browser.Caller{Mode: p.mode, Runtime: p.drv.runtime(), Chrome: p.chrome}
+	c := browser.Caller{Mode: p.mode, Runtime: p.drv.runtime(), Chrome: p.chrome, OpenToolCall: p.openTools.find}
 	if cur := p.curRun.Load(); cur != nil {
 		c.RunID = *cur
 		if r != nil && r.id == *cur {

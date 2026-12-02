@@ -39,6 +39,9 @@ type Caller struct {
 	// Done is closed when that reply ends; a call still waiting then (for an answer, or for the browser) ends with it,
 	// whether or not the CLI cancels its tool call. nil: not known.
 	Done <-chan struct{}
+	// OpenToolCall is the id of the reply's one open call of a browser tool, for a CLI that gives the MCP server no id
+	// of its own (Antigravity, Grok); "" when there is none or more than one. nil: not known.
+	OpenToolCall func(tool string) string
 }
 
 // Callers finds the live process of a running instance (an Agent's chat, or a task step instance).
@@ -279,9 +282,12 @@ func (s *Service) run(ctx context.Context, who Who, caller Caller, tool browsert
 	return res, nil
 }
 
-// keepImage keeps a screenshot with its tool call in the run record (TimelineTool.images), when the CLI said which call
-// it is; a failure is only logged, the Agent still gets the image.
+// keepImage keeps a screenshot with its tool call in the run record (TimelineTool.images): the call the CLI said, else
+// the reply's one open call of the screenshot tool; a failure is only logged, the Agent still gets the image.
 func (s *Service) keepImage(ctx context.Context, who Who, caller Caller, img extImage) {
+	if who.ToolCallID == "" && caller.OpenToolCall != nil {
+		who.ToolCallID = caller.OpenToolCall(browsertools.Screenshot)
+	}
 	if who.ToolCallID == "" || caller.RunID == uuid.Nil {
 		return
 	}
