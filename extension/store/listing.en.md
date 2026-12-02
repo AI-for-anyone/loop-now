@@ -18,7 +18,7 @@ From the manifest (`_locales/en/messages.json`, `description`, at most 132 chara
 Loop Now is a free, open-source workspace that runs on your own computer, where your coding agents (Claude Code, Codex, Antigravity, Grok, Pi and more) work as a team. This extension lets those Agents use your Chrome, with you in charge.
 
 • One tab group. Every tab an Agent opens sits in a "Loop Now" tab group, and belongs to the Agent that opened it. An Agent never sees or touches your other tabs, or another Agent's.
-• You decide. Before an Agent opens a site, clicks, types, presses a key or closes a tab, Loop Now asks you: Allow, Allow on this site, or Deny. Reading a page and taking screenshots never ask.
+• You decide. Before an Agent opens a site, clicks, types, presses a key or closes a tab, Loop Now asks you: Allow, Allow on this site, or Deny. A site you allowed for that Agent, or an Agent you gave full access, is not asked again. Reading a page and taking screenshots never ask.
 • Your sign-ins. Agents work in your own Chrome, on the sites you are already signed in to.
 • Hand a tab over. Give the tab you are on to an Agent from the toolbar button, and take it back any time.
 • Stop all. One click closes the Agents' tabs and stops what they are doing.

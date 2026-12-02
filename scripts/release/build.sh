@@ -134,7 +134,8 @@ if [ "$smoke" = 1 ]; then
 	grep -q '"path": "'"$tmp/data/browser-host/$host_bin"'"' "$tmp/NativeMessagingHosts/app.loop_now.browser.json" || fail "The browser helper was not registered."
 	curl -fsS "$url/api/v1/browser" | grep -q '"nativeHost":{"installed":true' || fail "GET /browser does not show the browser helper as installed."
 	answer="$(printf '\025\000\000\000{"type":"connection"}' | "$tmp/data/browser-host/$host_bin" chrome-extension://fnfgpeofacpkiafajjiphfgmhfemeaie/ | tail -c +5)"
-	case "$answer" in *"\"server\":\"$url\""*) ;; *) fail "The browser helper answered $answer, not this server." ;; esac
+	# The answer holds the extension's key: never print it.
+	case "$answer" in *"\"server\":\"$url\""*) ;; *) fail "The browser helper did not answer with this server's address." ;; esac
 	set +e
 	(run "$tmp/ready2.json") 2>/dev/null
 	code=$?

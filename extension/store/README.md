@@ -40,7 +40,8 @@ promo tile are in `screenshots/`, the store icon is `icon-128.png`; how they are
 **Single purpose**
 
 > Lets the AI Agents a person runs in Loop Now, an app on the same computer, use this Chrome: open, read and act on web
-> pages in a "Loop Now" tab group, with the person's approval for each action.
+> pages in a "Loop Now" tab group. Loop Now asks the person before an Agent opens a site, clicks or types, unless they
+> allowed that Agent on the site or gave it full access.
 
 **Permission justifications**
 
@@ -48,7 +49,7 @@ promo tile are in `screenshots/`, the store icon is `icon-128.png`; how they are
 | --- | --- |
 | `tabGroups` | Keeps every tab an Agent opens in one "Loop Now" tab group, so the person sees which tabs Agents use, and takes a tab out of the group when the person takes it back. |
 | `scripting` | Runs the extension's own script in a tab of the "Loop Now" group to read the page for the Agent (text, an outline of the elements, finding text, scrolling). |
-| `debugger` | Clicks, types and presses keys in a tab of the "Loop Now" group with trusted input events, when an Agent acts and the person allowed it. It attaches only while the Agent acts and detaches about 10 seconds after. |
+| `debugger` | Clicks, types and presses keys in a tab of the "Loop Now" group with trusted input events, when an Agent acts (Loop Now asks the person first unless they allowed that Agent on the site or gave it full access). It attaches only while the Agent acts and detaches about 10 seconds after. |
 | `storage` | Keeps the local Loop Now's address and connection key (local storage) and the list of Agent tabs (session storage). |
 | `alarms` | Wakes the extension every 30 seconds to reconnect to Loop Now when Loop Now restarts. |
 | `nativeMessaging` | Asks Loop Now's helper on the same computer (`app.loop_now.browser`) for Loop Now's local address and key, so the extension connects without any setup. |
@@ -78,4 +79,5 @@ Public, all regions. Free.
 > The extension needs the Loop Now app (open source, https://github.com/AI-for-anyone/loop-now) running on the same
 > computer; without it the popup says "Not set up". To try it: install Loop Now, open Settings › Browser, click
 > "Get a code", then enter the address and code in the extension's popup. An Agent in Loop Now with "Can use Chrome" on
-> can then open pages in the "Loop Now" tab group; every action that opens a site, clicks or types asks in Loop Now first.
+> can then open pages in the "Loop Now" tab group; in its default (supervised) mode every action that opens a site, clicks
+> or types asks in Loop Now first.

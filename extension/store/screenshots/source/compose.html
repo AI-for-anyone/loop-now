@@ -54,7 +54,7 @@ const L = zh ? 'zh-CN' : 'en-US'
 const P = zh ? 'zh' : 'en'
 if (zh) document.body.classList.add('zh')
 const T = {
-  approval: zh ? ['Agent 动手之前，Loop Now 先问你', '允许、这个网站都允许，或者拒绝。读页面和截图不用问。'] : ['Loop Now asks before an Agent acts', 'Allow, allow on this site, or reject. Reading a page and screenshots never ask.'],
+  approval: zh ? ['Agent 做什么，<br>你说了算', '开网站、点击、输入之前先问你：允许、这个网站都允许，或者拒绝。给了“完全放开”就不再问。'] : ['You decide what an Agent does', 'Loop Now asks before it opens a site, clicks or types: allow, allow on this site, or reject. Full access skips the questions.'],
   tabgroup: zh ? ['Agent 的标签都在“Loop Now”组里', '用你自己的 Chrome 和登录。你别的标签，它们碰不到。'] : ['Every Agent tab in one “Loop Now” group', 'In your own Chrome, with your sign-ins. Your other tabs stay yours.'],
   popup: zh ? ['看得见，交得出，停得下', 'LN 按钮里看每个标签属于哪个 Agent，把当前标签交给它，或者一键全部停下。'] : ['See their tabs. Hand one over. Stop all.', 'The LN button shows which Agent owns each tab, hands the current tab over, and stops everything.'],
   settings: zh ? ['自己找到这台电脑上的 Loop Now', '装着 Loop Now 应用就不用设置。扩展只连 127.0.0.1，什么都不离开你的电脑。'] : ['Finds Loop Now on this computer by itself', 'No setup with the Loop Now app. It talks only to 127.0.0.1; nothing leaves your computer.'],
