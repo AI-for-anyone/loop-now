@@ -140,6 +140,7 @@ func TestTaskInstanceHoldSeesAnEndBetweenLooks(t *testing.T) {
 	time.Sleep(100 * time.Millisecond) // the hold waits
 	h.e.mu.Lock()
 	time.Sleep(150 * time.Millisecond) // its interrupt check wakes it, and it waits for the lock before it looks again
+	// Reported as in a turn, so no reply is due: only the look itself can tell that the task ended.
 	claudeObserver{e: h.e, p: p}.TaskEnded(ccstream.TaskEnd{ID: "b9", Status: "completed", InTurn: true})
 	h.e.mu.Unlock()
 	select {
