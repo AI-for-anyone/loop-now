@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, type HeadConfig, type Plugin } from 'vitepress'
@@ -28,7 +28,8 @@ if (!release) console.warn('docs: no vX.Y.Z tag found; the home page shows "Late
 // The home page's @font-face rules, taken from the console's font list (web/src/styles/fonts.css, the same self-hosted
 // files): the slices that hold a character of the home page's own files, except Noto Sans SC's Chinese slices. Chinese
 // body text uses the system's Chinese face (PingFang, Noto Sans CJK, YaHei; see home.css), which saves a phone about a
-// megabyte of fonts; the Chinese display face stays a web font. Imported as 'virtual:home-fonts.css'.
+// megabyte of fonts; the Chinese display face stays a web font, mostly from its own small cut (below). Imported as
+// 'virtual:home-fonts.css'.
 function homeFonts(): Plugin {
   const homeDir = join(here, 'theme/home')
   const fontsCss = join(repoRoot, 'web/src/styles/fonts.css')
@@ -49,8 +50,10 @@ function homeFonts(): Plugin {
       if (path !== id) return
       const used = new Set<number>()
       for (const file of readdirSync(homeDir)) {
-        this.addWatchFile(join(homeDir, file))
-        for (const ch of readFileSync(join(homeDir, file), 'utf8')) used.add(ch.codePointAt(0)!)
+        const path = join(homeDir, file)
+        if (!statSync(path).isFile()) continue
+        this.addWatchFile(path)
+        for (const ch of readFileSync(path, 'utf8')) used.add(ch.codePointAt(0)!)
       }
       this.addWatchFile(fontsCss)
       const fontsDir = relative(homeDir, join(repoRoot, 'web/src/assets/fonts'))
@@ -60,7 +63,20 @@ function homeFonts(): Plugin {
         const range = /unicode-range:\s*([^;]+);/.exec(face)?.[1]
         return !range || [...used].some((code) => inRange(range, code))
       })
-      return kept.map((face) => face.replace(/url\('\.\.\/assets\/fonts\//g, `url('${fontsDir}/`)).join('\n')
+      // Last, so it wins for its characters: the Chinese headings' own cut of the display face (docs/scripts/
+      // home-display-font.mjs). Characters it lacks still come from the slices above.
+      const subsetInfo = join(homeDir, 'fonts/zcool-home.json')
+      this.addWatchFile(subsetInfo)
+      const subset = JSON.parse(readFileSync(subsetInfo, 'utf8')) as { unicodeRange: string }
+      const headings = `@font-face {
+  font-family: 'ZCOOL QingKe HuangYou';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('./fonts/zcool-home.woff') format('woff');
+  unicode-range: ${subset.unicodeRange};
+}`
+      return [...kept.map((face) => face.replace(/url\('\.\.\/assets\/fonts\//g, `url('${fontsDir}/`)), headings].join('\n')
     }
   }
 }
