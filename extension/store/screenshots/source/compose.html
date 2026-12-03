@@ -35,8 +35,10 @@
   .toolbar { height: 44px; display: flex; align-items: center; gap: 12px; padding: 0 12px; border-bottom: 1px solid #dadce0; }
   .nav { color: #5f6368; font-size: 18px; width: 18px; text-align: center; }
   .omni { flex: 1; height: 30px; border-radius: 15px; background: #f1f3f4; display: flex; align-items: center; padding: 0 14px; font-size: 13.5px; color: #202124; gap: 8px; }
-  .ln { position: relative; width: 26px; height: 26px; border-radius: 6px; background: var(--ink); color: #fff; font: 800 11px/26px -apple-system, sans-serif; text-align: center; }
-  .ln b { position: absolute; right: -6px; bottom: -5px; background: var(--orange); color: #fff; font-size: 10px; line-height: 14px; min-width: 15px; padding: 0 3px; border-radius: 7px; border: 1.5px solid #fff; }
+  /* The extension's button: its toolbar icon (icon-source/icon-small.svg; this page is served from extension/) and Chrome's badge. */
+  .ln { position: relative; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; }
+  .ln img { width: 24px; height: 24px; display: block; }
+  .ln b { position: absolute; right: -9px; bottom: -7px; background: var(--orange); color: #fff; font-size: 10px; line-height: 14px; min-width: 15px; padding: 0 3px; border-radius: 7px; border: 1.5px solid #fff; }
   .page { height: 430px; background-repeat: no-repeat; background-size: 790px auto; background-position: 0 0; }
   .debugbar { height: 34px; background: #e8f0fe; border-bottom: 1px solid #c6d4f7; display: flex; align-items: center; gap: 8px; padding: 0 14px; font-size: 12.5px; color: #1f3a8a; }
   .popup { position: absolute; right: 10px; top: 92px; width: 340px; border-radius: 10px; overflow: hidden; border: 1px solid rgba(0,0,0,.18); box-shadow: 0 12px 34px rgba(29,35,64,.28); background-size: 340px auto; background-repeat: no-repeat; }
@@ -56,7 +58,7 @@ if (zh) document.body.classList.add('zh')
 const T = {
   approval: zh ? ['Agent 做什么，<br>你说了算', '开网站、点击、输入之前先问你：允许、这个网站都允许，或者拒绝。给了“完全放开”就不再问。'] : ['You decide what an Agent does', 'Loop Now asks before it opens a site, clicks or types: allow, allow on this site, or reject. Full access skips the questions.'],
   tabgroup: zh ? ['Agent 的标签都在“Loop Now”组里', '用你自己的 Chrome 和登录。你别的标签，它们碰不到。'] : ['Every Agent tab in one “Loop Now” group', 'In your own Chrome, with your sign-ins. Your other tabs stay yours.'],
-  popup: zh ? ['看得见，交得出，停得下', 'LN 按钮里看每个标签属于哪个 Agent，把当前标签交给它，或者一键全部停下。'] : ['See their tabs. Hand one over. Stop all.', 'The LN button shows which Agent owns each tab, hands the current tab over, and stops everything.'],
+  popup: zh ? ['看得见，交得出，停得下', 'Loop Now 按钮里看每个标签属于哪个 Agent，把当前标签交给它，或者一键全部停下。'] : ['See their tabs. Hand one over. Stop all.', 'The Loop Now button shows which Agent owns each tab, hands the current tab over, and stops everything.'],
   settings: zh ? ['自己找到这台电脑上的 Loop Now', '装着 Loop Now 应用就不用设置。扩展只连 127.0.0.1，什么都不离开你的电脑。'] : ['Finds Loop Now on this computer by itself', 'No setup with the Loop Now app. It talks only to 127.0.0.1; nothing leaves your computer.'],
 }
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e }
@@ -83,13 +85,14 @@ function windowMock(withPopup) {
     el('div', 'chip', 'Loop Now'),
     el('div', 'tab grouped active', fav('#24292f') + '<span>GitHub - AI-for-anyone/loop-now</span>'),
     el('div', 'tab grouped', fav('#24292f') + '<span>Issues · AI-for-anyone/loop-now</span>'))
-  const bar = el('div', 'toolbar', `<span class="nav">‹</span><span class="nav">›</span><span class="nav">↻</span><div class="omni">🔒 github.com/AI-for-anyone/loop-now</div><div class="ln">LN<b>2</b></div>`)
+  const bar = el('div', 'toolbar', `<span class="nav">‹</span><span class="nav">›</span><span class="nav">↻</span><div class="omni">🔒 github.com/AI-for-anyone/loop-now</div><div class="ln"><img src="../../../icon-source/icon-small.svg" alt=""><b>2</b></div>`)
   const page = el('div', 'page'); page.style.backgroundImage = 'url(../raw/github.png)'
   w.append(strip, bar)
   if (!withPopup) w.append(el('div', 'debugbar', zh ? '“Loop Now”已开始调试此浏览器 · Agent 正在点击' : '“Loop Now” started debugging this browser · an Agent is clicking'))
   w.append(page)
   if (withPopup) {
-    const p = el('div', 'popup'); p.style.backgroundImage = `url(../raw/popup-connected.${P}.png)`; p.style.height = '306px'
+    const p = el('div', 'popup'); p.style.backgroundImage = `url(../raw/popup-connected.${P}.png)`
+    const img = new Image(); img.onload = () => { p.style.height = `${(img.naturalHeight * 340) / img.naturalWidth}px` }; img.src = `../raw/popup-connected.${P}.png`
     w.append(p)
   }
   return w
