@@ -6,9 +6,9 @@
 // it: the paths in assets.run_worker_first in wrangler.jsonc (exactly workerFirstPatterns below; a test checks that),
 // which are the relay's paths, their redirects, the videos, the two home pages and /version.json, and addresses with no
 // file, which get the site's 404 page from the assets binding.
-import { homeWithRelease } from './home'
+import { builtRelease, homeWithRelease } from './home'
 import { withRanges } from './ranges'
-import { ReleaseLookup } from './release'
+import { chooseRelease, ReleaseLookup, type SiteRelease } from './release'
 
 // The Workers runtime reads every export of this module as an entry point, which must be a function or an object (a
 // plain string stops the Worker from starting), so the path lists below are arrays.
@@ -23,7 +23,7 @@ export interface Env {
   ASSETS: Fetcher
   /** The relay Worker (loop-now-relay, in the loop-now-backend repository). */
   RELAY: Fetcher
-  /** GitHub's latest-release API for the Loop Now repository (vars in wrangler.jsonc; a local run may point elsewhere). */
+  /** GitHub's latest-release address for the Loop Now repository (vars in wrangler.jsonc; a local run may point elsewhere). */
   LATEST_RELEASE_URL: string
 }
 
@@ -51,8 +51,10 @@ export const rangePatterns = ['/home/*.mp4'] as const
 export const homePaths = ['/', '/zh/'] as const
 
 /**
- * The latest release as JSON ({"release": "v0.4.0"}, or null while none is known), for a home page the browser opens
- * from another page of the site: the site's own router renders it then, from the build, without asking the Worker.
+ * The release the home pages show, as JSON, for a home page the browser opens from another page of the site (the
+ * site's own router renders it then, from the build, without asking the Worker), and for checking the site:
+ * {"release": "v0.4.0" or null, "source": "github" or "build", "checkedAt": the last check of GitHub, "lastError": why
+ * that check failed, or null} (SiteRelease in src/release.ts).
  */
 export const versionPaths = ['/version.json'] as const
 
@@ -72,24 +74,43 @@ export const isVersionPath = (pathname: string) => (versionPaths as readonly str
 
 // One lookup per source for as long as the isolate lives, so its requests share what it learned (src/release.ts).
 const lookups = new Map<string, ReleaseLookup>()
+// The build's release, read once per assets binding: the assets do not change while an isolate lives. A read that
+// failed is not kept: the next request reads the page again.
+const builtReleases = new WeakMap<Fetcher, Promise<string | null | undefined>>()
 
-function latestRelease(env: Env, ctx: Context): Promise<string | null> {
+// The build's release (null: the build has none); undefined when the built home page cannot be read just now.
+function builtReleaseOf(env: Env, url: URL): Promise<string | null | undefined> {
+  let built = builtReleases.get(env.ASSETS)
+  if (!built) {
+    built = builtRelease(env.ASSETS, url.origin).catch((err: unknown) => {
+      builtReleases.delete(env.ASSETS)
+      console.error('built release: home page read failed:', err instanceof Error ? err.message : String(err))
+      return undefined
+    })
+    builtReleases.set(env.ASSETS, built)
+  }
+  return built
+}
+
+// The release to show: GitHub's latest, unless the build's is newer (src/release.ts).
+async function siteRelease(env: Env, ctx: Context, url: URL): Promise<SiteRelease> {
   let lookup = lookups.get(env.LATEST_RELEASE_URL)
   if (!lookup) {
     lookup = new ReleaseLookup({ source: env.LATEST_RELEASE_URL, fetch: (request) => fetch(request), cache: caches.default })
     lookups.set(env.LATEST_RELEASE_URL, lookup)
   }
-  return lookup.tag((promise) => ctx.waitUntil(promise))
+  const [github, built] = await Promise.all([lookup.latest((promise) => ctx.waitUntil(promise)), builtReleaseOf(env, url)])
+  return chooseRelease(github, built)
 }
 
-function versionAnswer(request: Request, release: string | null): Response {
+function versionAnswer(request: Request, release: SiteRelease): Response {
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return new Response('Method not allowed\n', {
       status: 405,
       headers: { Allow: 'GET, HEAD', 'Content-Type': 'text/plain; charset=utf-8' }
     })
   }
-  return new Response(request.method === 'HEAD' ? null : JSON.stringify({ release }), {
+  return new Response(request.method === 'HEAD' ? null : JSON.stringify(release), {
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'public, max-age=60',
@@ -108,8 +129,12 @@ export default {
       return Response.redirect(url.toString(), 308)
     }
     if (isRangePath(pathname)) return withRanges(request, env.ASSETS)
-    if (isHomePath(pathname)) return homeWithRelease(request, env.ASSETS, await latestRelease(env, ctx))
-    if (isVersionPath(pathname)) return versionAnswer(request, await latestRelease(env, ctx))
+    if (isHomePath(pathname)) {
+      // The pages already show the build's release; GitHub's is written in unless the build's is newer.
+      const { release, source } = await siteRelease(env, ctx, url)
+      return homeWithRelease(request, env.ASSETS, source === 'github' ? release : null)
+    }
+    if (isVersionPath(pathname)) return versionAnswer(request, await siteRelease(env, ctx, url))
     if (!isRelayPath(pathname)) return env.ASSETS.fetch(request)
     // The request as it came (method, address, headers, body), and the relay's answer as it comes back.
     try {

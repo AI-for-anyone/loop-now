@@ -7,6 +7,21 @@ import type { Fetcher } from './index'
 /** The element the version is in, and the attribute that carries it to the page's script. */
 export const releaseAttribute = 'data-release'
 
+/**
+ * The release the build wrote into the pages: the text of the version element of the built English home page, or null
+ * when the build found none (the element then says "Latest release"). Throws when the page cannot be read, which says
+ * nothing about the build.
+ */
+export async function builtRelease(assets: Fetcher, origin: string): Promise<string | null> {
+  const response = await assets.fetch(new Request(new URL('/', origin)))
+  if (response.status !== 200) {
+    await response.body?.cancel()
+    throw new Error(`the built home page answered ${response.status}`)
+  }
+  const version = new RegExp(`\\s${releaseAttribute}="[^"]*"[^>]*>\\s*(v\\d+\\.\\d+\\.\\d+)\\s*<`).exec(await response.text())
+  return version?.[1] ?? null
+}
+
 /** The home page request answers, with tag written in; the page as built when tag is null. */
 export async function homeWithRelease(request: Request, assets: Fetcher, tag: string | null): Promise<Response> {
   if (tag === null) return assets.fetch(request)

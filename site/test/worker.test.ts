@@ -2,7 +2,7 @@
 // run_worker_first list, HTMLRewriter, the Cache API, the static assets and the RELAY binding (dev/echo-relay.ts in
 // place of the relay). Two things are swapped for the test: the assets are test/fixtures/site, a stand-in for the docs
 // build (the two home pages with the version element HomePage.vue renders, and a page that is not a home page), and the
-// latest-release source is a local server that answers like GitHub's API.
+// latest-release source is a local server that answers like github.com's latest-release address.
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { dirname, resolve } from 'node:path'
@@ -13,14 +13,20 @@ import { createTestHarness, experimental_readRawConfig, type TestHarness } from 
 const siteDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const { rawConfig } = experimental_readRawConfig({ config: resolve(siteDir, 'wrangler.jsonc') })
 
-// The stand-in for GitHub: /up answers a published release, /down fails; it keeps the headers of every request.
+// The stand-in for GitHub: a latest-release address under /up redirects to the page of the release in tag (as
+// github.com does, with a relative address here), a release page answers 200 (the Worker must not follow the redirect
+// to it), anything else fails; it keeps the headers of every request.
 let tag = 'v0.4.0'
 const seen: { url: string; headers: IncomingHttpHeaders }[] = []
 const github: Server = createServer((request, response) => {
   seen.push({ url: request.url ?? '', headers: request.headers })
-  if (request.url?.startsWith('/up/')) {
-    response.writeHead(200, { 'Content-Type': 'application/json' })
-    response.end(JSON.stringify({ tag_name: tag, draft: false, prerelease: false }))
+  const url = request.url ?? ''
+  if (url.startsWith('/up/') && url.endsWith('/releases/latest')) {
+    response.writeHead(302, { Location: url.replace(/\/latest$/, `/tag/${tag}`) })
+    response.end()
+  } else if (url.startsWith('/up/') && url.includes('/releases/tag/')) {
+    response.writeHead(200, { 'Content-Type': 'text/html' })
+    response.end('<!doctype html><title>Release</title>')
   } else {
     response.writeHead(503, { 'Content-Type': 'application/json' })
     response.end('{"message":"unavailable"}')
@@ -46,15 +52,27 @@ function workers(source: string) {
   }
 }
 
+// wrangler's test harness sends the Workers' outbound requests through this process's fetch (outboundService in
+// createTestHarness, wrangler 4.170), which follows a redirect itself before the Workers runtime sees it. The runtime
+// follows redirects on its own for a Worker that asks it to, so requests to the stand-in get every redirect back as it
+// is, and the Worker's own redirect mode decides, as on Cloudflare.
+const nodeFetch = globalThis.fetch
+
 beforeAll(async () => {
   await new Promise<void>((done) => github.listen(0, '127.0.0.1', done))
   const { port } = github.address() as AddressInfo
-  harness = createTestHarness(workers(`http://127.0.0.1:${port}/down/releases/latest`))
+  const standIn = `http://127.0.0.1:${port}/`
+  globalThis.fetch = (input, init) => {
+    const request = new Request(input, init)
+    return nodeFetch(request, request.url.startsWith(standIn) ? { redirect: 'manual' } : {})
+  }
+  harness = createTestHarness(workers(`${standIn}down/releases/latest`))
   await harness.listen()
 }, 60_000)
 
 afterAll(async () => {
   await harness?.close()
+  globalThis.fetch = nodeFetch
   await new Promise((done) => github.close(done))
 })
 
@@ -75,7 +93,10 @@ describe('the site Worker in the Workers runtime', () => {
     expect(releaseIn(await en.text())).toEqual(['', 'v0.3.9'])
     const zh = await page('/zh/')
     expect(releaseIn(await zh.text())).toEqual(['', 'Latest release'])
-    expect(await (await page('/version.json')).json()).toEqual({ release: null })
+    // The release the pages show is the build's (read from the built home page), and why GitHub's is not known.
+    const version = (await (await page('/version.json')).json()) as Record<string, unknown>
+    expect(version).toEqual({ release: 'v0.3.9', source: 'build', checkedAt: expect.any(String), lastError: 'GitHub answered 503' })
+    expect(Date.now() - Date.parse(version.checkedAt as string)).toBeLessThan(60_000)
   })
 
   it('writes the latest release into both home pages, text and attribute', async () => {
@@ -91,19 +112,19 @@ describe('the site Worker in the Workers runtime', () => {
     expect(releaseIn(await zh.text())).toEqual(['v0.4.0', 'v0.4.0'])
   })
 
-  it('answers /version.json with the same release', async () => {
+  it('answers /version.json with the same release, from GitHub, without an error', async () => {
     const response = await page('/version.json')
     expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ release: 'v0.4.0' })
+    expect(await response.json()).toEqual({ release: 'v0.4.0', source: 'github', checkedAt: expect.any(String), lastError: null })
   })
 
-  it('asks GitHub with the site as User-Agent and nothing of the visitor', async () => {
+  it('asks GitHub once, without following the redirect, with the site as User-Agent and nothing of the visitor', async () => {
     seen.length = 0
     tag = 'v0.4.1'
     const { port } = github.address() as AddressInfo
     await harness.update(workers(`http://127.0.0.1:${port}/up/again/releases/latest`))
     await page('/', { headers: { Cookie: '__session=secret', Authorization: 'Bearer secret', 'X-Forwarded-For': '203.0.113.9' } })
-    expect(seen).toHaveLength(1)
+    expect(seen.map(({ url }) => url)).toEqual(['/up/again/releases/latest'])
     const { headers } = seen[0]!
     expect(headers['user-agent']).toMatch(/^loop-now-site .*loop-now\.app/)
     expect(headers.cookie).toBeUndefined()
@@ -137,6 +158,19 @@ describe('the site Worker in the Workers runtime', () => {
     const response = await page('/guide/getting-started')
     expect(response.status).toBe(200)
     expect(releaseIn(await response.text())).toEqual(['', 'v0.3.9'])
+  })
+
+  it('keeps the release of the build when the latest on GitHub is older (a site built after the release)', async () => {
+    tag = 'v0.3.8'
+    const { port } = github.address() as AddressInfo
+    await harness.update(workers(`http://127.0.0.1:${port}/up/older/releases/latest`))
+    expect(releaseIn(await (await page('/')).text())).toEqual(['', 'v0.3.9'])
+    expect(await (await page('/version.json')).json()).toEqual({
+      release: 'v0.3.9',
+      source: 'build',
+      checkedAt: expect.any(String),
+      lastError: null
+    })
   })
 
   it.each(['/computers', '/open/abc?x=1', '/api/hosts', '/healthz'])('still hands %s to the relay', async (path) => {
