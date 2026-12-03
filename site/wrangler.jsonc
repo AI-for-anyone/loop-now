@@ -1,23 +1,32 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   // The Loop Now website: the VitePress build of docs/ (built for Cloudflare, the default of `npm run build` in docs/)
-  // as static assets, plus a small router (src/index.ts) that hands the relay's pages for people to the relay Worker.
+  // as static assets, plus a small router (src/index.ts) that hands the relay's pages for people to the relay Worker and
+  // writes the latest release of Loop Now into the home pages.
   //
   // It answers at https://loop-now.app, the apex custom domain (moved from the relay Worker, which keeps its own pages
   // for people here through the RELAY binding below). A custom domain belongs to one Worker: the relay's configuration
   // no longer names loop-now.app.
   //
-  // Deployed by Cloudflare Workers Builds, connected to the GitHub repository AI-for-anyone/loop-now (no key in the
-  // repository or in GitHub), with these build settings:
+  // Deployed by Cloudflare Workers Builds on every push to main that changes the site, connected to the GitHub
+  // repository AI-for-anyone/loop-now (no key in the repository or in GitHub), with these build settings:
+  //   Worker              loop-now-site (Workers Builds deploys only a Worker whose name is "name" below)
   //   Root directory      site   (Workers Builds installs this folder's dependencies from its package-lock.json)
   //   Build command       npm ci --prefix ../docs && npm run build --prefix ../docs
   //   Deploy command      npm run deploy
   //   Production branch   main; builds for other branches off
-  //   Build watch paths   include docs/*, site/*, web/src/styles/fonts.css, web/src/assets/fonts/* (the home page uses
-  //                       the console's fonts); exclude nothing
+  //   Build watch paths   include docs/*, site/*, web/src/styles/fonts.css, web/src/assets/fonts/* (from the repository
+  //                       root; the home page uses the console's fonts); exclude nothing. The docs build reads nothing
+  //                       else outside docs/ and site/.
   //   Node.js             24.21.0, from site/.node-version (as in CI)
-  // By hand, from the repository root, after `npm ci` in docs/ and site/, with CLOUDFLARE_API_TOKEN and
-  // CLOUDFLARE_ACCOUNT_ID in the environment: npm run build --prefix docs && npm run deploy --prefix site
+  // The deploy runs without questions (Workers Builds sets CI) and keeps loop-now.app, which is already this Worker's.
+  // A release needs no build: the home pages' version is read from GitHub while the site runs (src/release.ts). What
+  // the build still takes from git history is the pages' "Last updated" dates (lastUpdated in docs/.vitepress/config.ts),
+  // which a shallow clone sets to the newest commit's date for every page.
+  // By hand (when Workers Builds cannot), from the repository root at main's head, after `npm ci` in docs/ and site/,
+  // with CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID in the environment:
+  //   npm run build --prefix docs && npm run deploy --prefix site
+  // The next build from main replaces what a hand deploy put there.
   "name": "loop-now-site",
   "main": "src/index.ts",
   "compatibility_date": "2026-11-01",
@@ -35,9 +44,25 @@
     // An address with no file gets the site's own 404.html with status 404.
     "not_found_handling": "404-page",
     // The Worker runs first for the relay's paths (even if the build ever had a file there), /computers/ (moved to
-    // /computers) and the videos (static assets answer no byte ranges, and Safari needs them to play a video); must
-    // equal workerFirstPatterns in src/index.ts. Every other request that matches a file is served without the Worker.
-    "run_worker_first": ["/computers", "/open/*", "/api/*", "/healthz", "/computers/", "/home/*.mp4"]
+    // /computers), the videos (static assets answer no byte ranges, and Safari needs them to play a video), the two home
+    // pages (it writes the latest release into them) and /version.json; must equal workerFirstPatterns in src/index.ts.
+    // Every other request that matches a file is served without the Worker.
+    "run_worker_first": [
+      "/computers",
+      "/open/*",
+      "/api/*",
+      "/healthz",
+      "/computers/",
+      "/home/*.mp4",
+      "/",
+      "/zh/",
+      "/version.json"
+    ]
+  },
+  "vars": {
+    // Where the home pages' version comes from (src/release.ts): the latest published release, from GitHub's public API,
+    // asked without a key. A local run can point it at a stand-in: `npm run dev -- --var LATEST_RELEASE_URL:<address>`.
+    "LATEST_RELEASE_URL": "https://api.github.com/repos/AI-for-anyone/loop-now/releases/latest"
   },
   "services": [
     // The relay Worker (loop-now-backend), called directly inside Cloudflare.

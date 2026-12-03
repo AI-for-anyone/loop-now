@@ -2,7 +2,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { experimental_readRawConfig } from 'wrangler'
-import { rangePatterns, redirects, relayPatterns, workerFirstPatterns } from '../src/index'
+import { homePaths, rangePatterns, redirects, relayPatterns, versionPaths, workerFirstPatterns } from '../src/index'
 
 const siteDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const { rawConfig: config } = experimental_readRawConfig({ config: resolve(siteDir, 'wrangler.jsonc') })
@@ -28,12 +28,20 @@ describe('wrangler.jsonc', () => {
     expect(config.assets?.not_found_handling).toBe('404-page')
   })
 
-  it('runs the Worker first for exactly the paths the router handles itself: the relay, its redirects, the videos', () => {
-    expect(workerFirstPatterns).toEqual([...relayPatterns, ...Object.keys(redirects), ...rangePatterns])
+  it('runs the Worker first for exactly the paths the router handles itself: the relay, its redirects, the videos, the home pages and the version', () => {
+    expect(workerFirstPatterns).toEqual([...relayPatterns, ...Object.keys(redirects), ...rangePatterns, ...homePaths, ...versionPaths])
+    expect(homePaths).toEqual(['/', '/zh/'])
+    expect(versionPaths).toEqual(['/version.json'])
     expect(config.assets?.run_worker_first).toEqual([...workerFirstPatterns])
   })
 
   it('binds RELAY to the relay Worker', () => {
     expect(config.services).toEqual([{ binding: 'RELAY', service: 'loop-now-relay' }])
+  })
+
+  it('reads the latest release from the public GitHub API of the Loop Now repository', () => {
+    expect(config.vars).toEqual({
+      LATEST_RELEASE_URL: 'https://api.github.com/repos/AI-for-anyone/loop-now/releases/latest'
+    })
   })
 })
