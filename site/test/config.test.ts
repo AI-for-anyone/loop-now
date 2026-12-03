@@ -39,9 +39,11 @@ describe('wrangler.jsonc', () => {
     expect(config.services).toEqual([{ binding: 'RELAY', service: 'loop-now-relay' }])
   })
 
-  it('reads the latest release from the public GitHub API of the Loop Now repository', () => {
+  // Not GitHub's API: asked without a key it counts against a quota per address, which Cloudflare's shared addresses
+  // use up (src/release.ts).
+  it('reads the latest release from the latest-release address on github.com of the Loop Now repository', () => {
     expect(config.vars).toEqual({
-      LATEST_RELEASE_URL: 'https://api.github.com/repos/AI-for-anyone/loop-now/releases/latest'
+      LATEST_RELEASE_URL: 'https://github.com/AI-for-anyone/loop-now/releases/latest'
     })
   })
 })

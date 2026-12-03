@@ -20,7 +20,9 @@
   //                       else outside docs/ and site/.
   //   Node.js             24.21.0, from site/.node-version (as in CI)
   // The deploy runs without questions (Workers Builds sets CI) and keeps loop-now.app, which is already this Worker's.
-  // A release needs no build: the home pages' version is read from GitHub while the site runs (src/release.ts). What
+  // A release needs no build: the home pages' version is read from GitHub while the site runs (src/release.ts), and a
+// build's own newer value is never hidden by it; /version.json says which one the pages show and when GitHub was last
+// asked. What
   // the build still takes from git history is the pages' "Last updated" dates (lastUpdated in docs/.vitepress/config.ts),
   // which a shallow clone sets to the newest commit's date for every page.
   // By hand (when Workers Builds cannot), from the repository root at main's head, after `npm ci` in docs/ and site/,
@@ -60,9 +62,11 @@
     ]
   },
   "vars": {
-    // Where the home pages' version comes from (src/release.ts): the latest published release, from GitHub's public API,
-    // asked without a key. A local run can point it at a stand-in: `npm run dev -- --var LATEST_RELEASE_URL:<address>`.
-    "LATEST_RELEASE_URL": "https://api.github.com/repos/AI-for-anyone/loop-now/releases/latest"
+    // Where the home pages' version comes from (src/release.ts): the latest published release, from github.com's
+    // latest-release address, which redirects to …/releases/tag/vX.Y.Z; asked without a key. Not GitHub's API: asked
+    // without a key it counts against a quota per address, which Cloudflare's shared addresses use up. A local run can
+    // point it at a stand-in that redirects the same way: `npm run dev -- --var LATEST_RELEASE_URL:<address>`.
+    "LATEST_RELEASE_URL": "https://github.com/AI-for-anyone/loop-now/releases/latest"
   },
   "services": [
     // The relay Worker (loop-now-backend), called directly inside Cloudflare.

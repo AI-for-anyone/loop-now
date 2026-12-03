@@ -21,7 +21,8 @@ const repoRoot = resolve(docsRoot, '..')
 // The newest release tag (vX.Y.Z, no pre-releases) for the home page's version line, read when the site is built so it
 // is never typed by hand. On Cloudflare the site Worker writes the latest published release over it as pages are
 // served (site/src/release.ts), so a release shows without a new build; this value is what the page shows until the
-// Worker knows one. A full clone has the tags; a clone without them asks the public repository for their names; a build
+// Worker knows one, and whenever it is newer than the one the Worker knows (the Worker reads it from the built home
+// page). A full clone has the tags; a clone without them asks the public repository for their names; a build
 // that cannot get them shows "Latest release" instead.
 function newestRelease(names: string[]): string | null {
   const releases = names

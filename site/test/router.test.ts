@@ -1,23 +1,30 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import worker, { type Context, type Env, isHomePath, isRangePath, isRelayPath, matches } from '../src/index'
 
-// A binding that records what it was asked and answers with its own name.
-function fakeBinding(name: string) {
+// A binding that records what it was asked and answers with its own name; pages, by path, answer as given.
+function fakeBinding(name: string, pages: Record<string, string> = {}) {
   const requests: Request[] = []
   return {
     requests,
     fetch: vi.fn(async (request: Request) => {
       requests.push(request)
+      const page = pages[new URL(request.url).pathname]
+      if (page !== undefined) return new Response(page, { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } })
       return new Response(`from ${name}`, { status: 200, headers: { 'X-From': name } })
     })
   }
 }
 
+// The built English home page with the version line HomePage.vue renders: the build's release, or "Latest release"
+// when the build found none.
+const builtHome = (release: string | null) =>
+  `<!doctype html><html><body><p class="lnh-meta"><span data-release="">${release ?? 'Latest release'}</span> · macOS</p></body></html>`
+
 // Each setup has its own release source, so the Worker's lookups (one per source, kept between requests) start empty.
 let sources = 0
 
-function setup() {
-  const assets = fakeBinding('assets')
+function setup(built: string | null = null) {
+  const assets = fakeBinding('assets', { '/': builtHome(built) })
   const relay = fakeBinding('relay')
   const env: Env = {
     ASSETS: assets,
@@ -29,9 +36,13 @@ function setup() {
   return { assets, relay, env, ctx, pending }
 }
 
+// GitHub's answer to a latest-release address (github.test/<n>/releases/latest): a redirect to the release's page.
+const releasedAs = (tag: string) => (request: Request) =>
+  new Response(null, { status: 302, headers: { Location: request.url.replace(/\/latest$/, `/tag/${tag}`) } })
+
 // GitHub and the Cache API as the Worker finds them in the runtime: globals.
-function stubRuntime(github: () => Response | Promise<Response>) {
-  const fetch = vi.fn(async (_: Request) => github())
+function stubRuntime(github: (request: Request) => Response | Promise<Response>) {
+  const fetch = vi.fn(async (request: Request) => github(request))
   const entries = new Map<string, Response>()
   vi.stubGlobal('fetch', fetch)
   vi.stubGlobal('caches', {
@@ -220,40 +231,86 @@ describe('fetch', () => {
   // The home pages with a live release go through HTMLRewriter, which only the Workers runtime has: test/worker.test.ts.
   it.each(['/', '/zh/'])('gives %s to the static assets unchanged while no release is known', async (path) => {
     const { assets, relay, env, ctx } = setup()
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     stubRuntime(() => new Response('down', { status: 503 }))
     const request = new Request(`https://loop-now.app${path}`, { headers: { 'If-None-Match': '"abc"' } })
     const response = await worker.fetch(request, env, ctx)
-    expect(await response.text()).toBe('from assets')
-    expect(assets.requests[0]).toBe(request)
+    error.mockRestore()
+    expect(response).toBe(await assets.fetch.mock.results[assets.requests.indexOf(request)]!.value)
     expect(relay.fetch).not.toHaveBeenCalled()
   })
 
-  it('answers /version.json with the latest release, fetched from the source in wrangler.jsonc', async () => {
-    const { assets, relay, env, ctx } = setup()
-    const github = stubRuntime(() => Response.json({ tag_name: 'v0.4.0', draft: false, prerelease: false }))
+  it.each(['/', '/zh/'])('gives %s to the static assets unchanged when the release of the build is newer than the one on GitHub', async (path) => {
+    const { assets, env, ctx } = setup('v0.4.0')
+    stubRuntime(releasedAs('v0.3.9'))
+    const request = new Request(`https://loop-now.app${path}`)
+    const response = await worker.fetch(request, env, ctx)
+    expect(assets.requests).toContain(request)
+    expect(response).toBe(await assets.fetch.mock.results[assets.requests.indexOf(request)]!.value)
+  })
+
+  it('answers /version.json with the latest release on GitHub, when it was checked and no error', async () => {
+    const { assets, relay, env, ctx } = setup('v0.3.9')
+    const github = stubRuntime(releasedAs('v0.4.0'))
+    const before = Date.now()
     const response = await worker.fetch(new Request('https://loop-now.app/version.json'), env, ctx)
     expect(response.status).toBe(200)
     expect(response.headers.get('Content-Type')).toMatch(/^application\/json/)
     expect(response.headers.get('Cache-Control')).toMatch(/max-age=\d+/)
-    expect(await response.json()).toEqual({ release: 'v0.4.0' })
+    const body = (await response.json()) as Record<string, unknown>
+    expect(body).toEqual({ release: 'v0.4.0', source: 'github', checkedAt: expect.any(String), lastError: null })
+    expect(Date.parse(body.checkedAt as string)).toBeGreaterThanOrEqual(before - 1000)
     expect(github.fetch.mock.calls[0]![0].url).toBe(env.LATEST_RELEASE_URL)
-    expect(assets.fetch).not.toHaveBeenCalled()
+    // The build's release comes from the built home page; the page itself is not asked for.
+    expect(assets.requests.map((request) => new URL(request.url).pathname)).toEqual(['/'])
     expect(relay.fetch).not.toHaveBeenCalled()
   })
 
-  it('answers /version.json with null while no release is known', async () => {
-    const { env, ctx } = setup()
+  it('answers /version.json with the release of the build when the one on GitHub is older', async () => {
+    const { env, ctx } = setup('v0.4.0')
+    stubRuntime(releasedAs('v0.3.9'))
+    const response = await worker.fetch(new Request('https://loop-now.app/version.json'), env, ctx)
+    expect(await response.json()).toEqual({ release: 'v0.4.0', source: 'build', checkedAt: expect.any(String), lastError: null })
+  })
+
+  it('answers /version.json with the release of the build and the error while GitHub fails', async () => {
+    const { env, ctx } = setup('v0.3.9')
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    stubRuntime(() => new Response('slow down', { status: 429 }))
+    const response = await worker.fetch(new Request('https://loop-now.app/version.json'), env, ctx)
+    error.mockRestore()
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({
+      release: 'v0.3.9',
+      source: 'build',
+      checkedAt: expect.any(String),
+      lastError: 'GitHub answered 429'
+    })
+  })
+
+  it('answers /version.json with null while neither GitHub nor the build knows a release', async () => {
+    const { env, ctx } = setup(null)
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     stubRuntime(() => {
       throw new Error('offline')
     })
     const response = await worker.fetch(new Request('https://loop-now.app/version.json'), env, ctx)
+    error.mockRestore()
     expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ release: null })
+    expect(await response.json()).toEqual({ release: null, source: 'build', checkedAt: expect.any(String), lastError: 'offline' })
+  })
+
+  it('reads the built home page once, not for every request', async () => {
+    const { assets, env, ctx } = setup('v0.3.9')
+    stubRuntime(releasedAs('v0.4.0'))
+    await worker.fetch(new Request('https://loop-now.app/version.json'), env, ctx)
+    await worker.fetch(new Request('https://loop-now.app/version.json'), env, ctx)
+    expect(assets.requests).toHaveLength(1)
   })
 
   it('answers HEAD /version.json without a body and refuses other methods', async () => {
     const { env, ctx } = setup()
-    stubRuntime(() => Response.json({ tag_name: 'v0.4.0', draft: false, prerelease: false }))
+    stubRuntime(releasedAs('v0.4.0'))
     const head = await worker.fetch(new Request('https://loop-now.app/version.json', { method: 'HEAD' }), env, ctx)
     expect(head.status).toBe(200)
     expect(await head.text()).toBe('')
