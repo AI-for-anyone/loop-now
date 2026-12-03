@@ -4,6 +4,120 @@
 
 User-facing changes in each version. The release pipeline takes the matching version's section as the GitHub Release notes (see `scripts/release/notes.sh`), followed by the Chinese section from CHANGELOG.zh-CN.md. A change does not edit this file: its notes are in its pull request description (see `.github/pull_request_template.md`), and `scripts/release/collect-pr-notes.sh` writes them into the version's section when a release is cut.
 
+## v0.4.0
+
+The Mac app is now signed with Loop Now's Developer ID and notarized by Apple, so a downloaded copy opens with a double-click, and it updates itself: new versions download in the background and install when you choose **Restart and Update** or the next time you quit (**Global settings › App updates**); Loop Now never restarts by itself. Coming from v0.3.9 or earlier, install this version by hand once; later versions arrive by themselves. Agents on every CLI can use your Chrome through Loop Now's own extension, which replaces Claude in Chrome for Claude Code, and you can hand a tab to an Agent; the extension finds Loop Now by itself or with a pairing code. Its Chrome Web Store listing is still waiting for Google's review: until then the store button in **Settings › Browser** opens a "not found" page, and the extension is loaded by hand under "For development". The idle server no longer gets busier as tasks pile up, Pi gets every permission mode and a working folder, Codex offers `/review`, `/goal` and `/init` in a more compact "/" menu, videos and audio play in replies, "View message" unfolds in the chat, and the sidebar keeps Overview and Tasks in place. The website moves to https://loop-now.app with a new home page, the mobile app now also builds for iPhone, and the first launch no longer asks to install `loopctl`. Two database migrations (00027, 00028).
+
+### Going to a background task's reply shows the task, not a huge open run log (#203)
+
+- The "reply #N" link in the background tasks panel scrolls to that reply and briefly rings the task's own chip; the reply's run log stays as you left it.
+- A located reply's yellow tint fades after a few seconds (or when you scroll or click away), and the `#run-…` anchor leaves the address, so a reload no longer brings it back.
+- An open run log has a "Hide run log" control at its bottom; hiding it from there keeps your place on the page.
+
+### The Mac app updates itself (#202)
+
+- New versions download in the background; the menu bar icon, the console's sidebar and **Global settings › App updates** then say *Version X downloaded — restart to update*. It installs when you choose **Restart and Update** or the next time you quit; Loop Now never restarts by itself. Applies to releases after v0.3.9: install the first one by hand once.
+- If Agents or task steps are working, **Restart and Update** first asks in the console window how many it would interrupt. Return and Escape answer Cancel; only a click on **Restart and Update** restarts.
+- **Download and Install Updates Automatically** (menu bar icon and App updates; on by default) can be turned off: you are then only told about new versions and download with **Download and Update**. Before a new version changes the database, Loop Now backs it up next to the daily backups.
+
+### The server no longer gets busier as tasks pile up (#194)
+
+- Loop Now's server used CPU every second for every task ever run, finished and cancelled ones included, so the more tasks you had run, the hotter the computer got while idle. Finished tasks now cost nothing.
+
+### Chrome extension: connects by itself, or with a pairing code (#193)
+
+- Loop Now's Chrome extension now finds Loop Now by itself: the desktop app registers a small helper with Chrome (and Edge, Brave and other Chromium browsers) on every start; a server running on its own does after `loop-server browser-host install`.
+- Settings › Browser links to the extension's Chrome Web Store page and gives a one-time pairing code, with the address to enter in the extension's popup, for a Chrome that cannot find Loop Now by itself; loading the folder by hand moves under "For development".
+- The website has a privacy page for the extension: it talks only to Loop Now on your computer and sends nothing anywhere else.
+
+### Codex /goal: stop and long goals are dependable on a busy computer (#198)
+
+- Stopping a Codex `/goal` reply always pauses the goal and shows as stopped; before, on a busy computer the reply could say stopped while the goal stayed active, and a stop while Codex was between the goal's turns showed as completed.
+- A `/goal` reply follows the goal through all of Codex's turns; before, on a busy computer it could end after the first turn.
+
+### Videos and audio play in chat replies (#197)
+
+- A local video an Agent's reply points at now plays in the chat: an embed `![](clip.mp4)` shows a player where it is written, and a video named by a link, a path or inline code turns its file card into a player card (name, size, Open). Audio files get a compact play bar.
+- Nothing plays by itself: only the first frame and the length load, and sound starts only when you press play. Each file gets one player per message, however often the reply names it.
+- Videos and audio of any size play, streamed as you watch (the 20 MB preview limit stays for other files). A missing file shows the "no longer in folder" card; a file the browser can't play says so and keeps Open.
+
+### View message opens the message right in the chat (#196)
+
+- In an Agent's chat, "View message" on a platform stamp now unfolds the whole Inbox message right under the stamp (text, images, a question's summary) instead of leaving for the Inbox tab; "Hide" folds it again.
+- The unfolded message has a small "Open in Inbox" link for whoever still wants the Inbox tab. Reading it there never marks it read.
+
+### The website moves to loop-now.app (#192)
+
+- The Loop Now website and guides are at https://loop-now.app; the README links there.
+- The page that lists your computers for your Loop Now account is now https://loop-now.app/computers.
+- The architecture guide draws its diagram instead of showing its source, readable on phones too.
+
+### The Mac app is signed and notarized by Apple (#191)
+
+- The Mac app and its DMG are signed with Loop Now's Developer ID and notarized by Apple: a downloaded copy opens with a double-click, with no more **System Settings › Privacy & Security › Open Anyway**. (macOS still asks once, as for any app from the internet, whether to open it.)
+- The `loopctl` command line tool for macOS that comes with it is signed the same way.
+
+### Sidebar: Overview and Tasks stay put while the project tree scrolls (#190)
+
+- In the left sidebar, the logo, search box, Overview and Tasks now stay at the top and the account row stays at the bottom; only the project tree and the Platform Agents below it scroll. The same goes for the phone menu.
+- A thin line under Tasks appears while the tree is scrolled.
+
+### Every Agent can use Chrome, and you can hand a tab to one (#188)
+
+- Agents on Antigravity, Grok, Pi and local ACP commands can now use your Chrome too when “Can use Chrome” is on, with the same tools, tab group and approval cards as Claude Code and Codex. Agents are told they have a browser, so a plain request (“open example.com and tell me the title”) uses it.
+- From the Loop Now button in Chrome's toolbar, “Hand this tab to an Agent…” gives the current page to an Agent; it joins the “Loop Now” group and the Agent can work in it. Take it back from the popup or from Settings › Browser: the tab stays open. Stop all and the Agent closing it also give it back instead of closing it.
+- Chrome's “started debugging this browser” bar now shows only while an Agent clicks, types or presses keys, and goes about 15 s after its last action.
+
+### A new home page for the project website (#185)
+
+- The website (ai-for-anyone.github.io/loop-now) opens on a new home page in English, with a Chinese version at /zh/: download for Mac and star on GitHub, the 80-second intro video in both languages, a prompt you paste to your coding agent so it installs Loop Now, the four main features with new console screenshots, and the open-source section.
+- The docs pages are unchanged and keep their addresses.
+
+### Pi asks before it acts (#186)
+
+- Pi Agents now have every permission mode: **Supervised**, **Auto-accept edits**, **Auto** and **Full access**. Before, Pi ran in Full access only. Approval cards look like Claude Code's, and a reason you type when rejecting is passed to the Agent.
+- **Auto** on Pi runs reads, edits in the working folder and a short list of read-only commands without asking. It always asks about risky actions: sudo, deleting or writing outside the folder, rewriting git history, piping a download into a shell, credential files, publishing and system settings. For anything else, the Agent's own model takes a quick look first (one small extra model call, counted in the reply's usage). If the model does not give a plain yes, you are asked.
+- With **Use my own CLI configuration** on, the Pi extensions you installed also run, and these approvals do not bind them; the console says so next to the switch and under the mode.
+
+### No loopctl prompt on first launch (#184)
+
+- Loop Now no longer opens with a dialog asking to install the `loopctl` command line tool and for an administrator
+  password. Install it when you want it from the menu bar icon › **Install Command Line Tool…** or **Global settings ›
+  Command line tool**.
+
+### Agents can use your Chrome through Loop Now's own extension (#183)
+
+- Loop Now now ships its own Chrome extension. Agents on Claude Code and Codex whose “Can use Chrome” is on get browser tools: open a page, read it, find text, take screenshots, click, type, press keys, scroll and close tabs. Their tabs sit in one shared “Loop Now” tab group, and each Agent can use only the tabs it opened.
+- Reading never asks. Opening a site, clicking, typing, pressing keys and closing a tab are asked about first with an approval card (Allow / Allow on this site / Reject) in every mode but full access. Screenshots show in the run record.
+- New Global settings › Browser page: install steps, connection status, the Agents that can use Chrome, open tabs with their owners, Stop all, and the sites you allowed (revocable). Claude Code no longer uses the Claude in Chrome extension; Agents that had the switch on keep it and are pointed to the new extension.
+
+### Codex commands in the "/" menu (#182)
+
+- The "/" menu's Codex group now offers `/review`, `/goal` and `/init`, run through Codex itself: `/review` reviews your uncommitted changes (or `--base <branch>`, `--commit <sha>`, or your own instructions) and its findings appear in the chat; `/init` writes an AGENTS.md for the folder.
+- `/goal <objective>` gives Codex a goal it keeps working on in turns of its own, shown as one reply until the goal is done; bare `/goal` shows it, and `pause`, `resume` and `clear` change it. Stopping the reply pauses the goal.
+
+### Slash commands keep up with your settings (#181)
+
+- After you turn "Use my own CLI configuration" on or off, or change the working folder or Skills, the "/" menu drops the CLI's old command list right away. A command you type straight after (such as `/greet`) runs as a command instead of being sent as a message.
+- Antigravity and Grok offer `/compact` before their first reply instead of saying they don't support it; once they have listed their commands, that list decides. Compacting right after Claude Code, Antigravity or Grok restarted no longer fails with "Could not save the session record."
+- Antigravity's `/goal` no longer leaves `` in the conversation.
+
+### A compact "/" menu, and every CLI listed under "Runs on" (#180)
+
+- The "/" command menu shows one command per line (name, what it takes, its description cut short with the full text on hover), grouped under small headers; about ten fit before the list scrolls, on a phone too. Only the CLI's own commands and Skills carry a source label, and commands you can't use right now are named in one line at the bottom with the reason.
+- "Runs on" (in the message box and on an Agent's config page) no longer hides a CLI the Agent can't use as it is set up. Pi, for an Agent that asks before acting, now shows greyed with "Full access only"; picking it explains what changes and offers "Switch to Full access and use Pi". Nothing changes until you confirm, and the switch and the new runtime are saved together.
+
+### Mobile app on iPhone (#179)
+
+- The Loop Now mobile app now runs on iPhone too (built and checked on the iOS Simulator; TestFlight comes next): sign in, your computers, open and switch computers, settings, and sign-out that clears the computers' sessions on the phone.
+- iPhone notifications go through Apple's push service: the app asks for permission after sign-in, you choose which kinds you receive, and tapping one opens the right place on the right computer.
+- After you allow notifications, the prompt card now goes away even when the relay could not register the phone (Android too).
+
+### Pi works in a folder you pick (#178)
+
+- Pi can now work in an Agent's working folder, like the other CLIs, and "Who runs it" offers Pi for an Agent with a folder on Full access. An Agent that already has a conversation keeps it when you pick, change or clear the folder.
+- On Antigravity, Grok and your own ACP commands, "Use my own CLI configuration" now shows on and locked, and says they always run with your own login and settings on this computer, instead of "has no configuration of its own to use".
+
 ## v0.3.9
 
 Pi is no longer bundled: install it yourself like the other CLIs (Pi 1.5.1 or newer on your login shell's PATH; Settings shows the install and login commands). Loop Now no longer keeps model keys or model accounts: the stored ones are removed on upgrade, while CLI credentials are kept. Claude Code Agents can work in your own Chrome (off by default), changing an Agent's model or thinking level no longer restarts its CLI, a model a CLI briefly leaves out of its list no longer fails the run, and the "/" menu lists each CLI's own commands and Skills. Task numbers come from one counter for the whole computer, and the task lists can be filtered, sorted and paged. The console gets a sidebar tree of every project with project home pages, an account menu that shows your name, **Remote access** (formerly Phones and other devices), Platform stamps for notices in the chat, long messages folded to their first lines, diagrams on a paper card, and videos and audio that play from file links. A first Android app in `mobile/` signs in with email, Google or GitHub, opens your computers, and gets phone notifications when an Agent needs you. Six database migrations (00021–00026; 00026 removes the stored model accounts).
