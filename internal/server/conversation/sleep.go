@@ -8,6 +8,10 @@ import (
 	"time"
 )
 
+// recentSleepEnd is how long after a sleep ends its owner is still kicked by the sleep scheduler, so the owner's status is
+// pushed after a pass that ended it.
+const recentSleepEnd = 10 * time.Second
+
 // StartSleepMaintenance starts only after normal and task restart recovery.
 func (s *Service) StartSleepMaintenance(interval time.Duration, batch int, kickTask func(uuid.UUID)) {
 	if interval <= 0 {
@@ -23,26 +27,14 @@ func (s *Service) StartSleepMaintenance(interval time.Duration, batch int, kickT
 			if err := s.st.ReconcileSleeps(s.ctx, batch); err != nil {
 				s.log.Warn("sleep reconciliation failed", "code", "sleep_reconcile_failed")
 			}
-			rows, err := s.st.Pool.Query(s.ctx, `SELECT DISTINCT agent_id,task_id FROM agent_sleeps`)
+			owners, err := s.st.SleepOwnersToKick(s.ctx, time.Now().Add(-recentSleepEnd))
 			if err == nil {
-				type owner struct {
-					agent uuid.UUID
-					task  *uuid.UUID
-				}
-				var owners []owner
-				for rows.Next() {
-					var o owner
-					if rows.Scan(&o.agent, &o.task) == nil {
-						owners = append(owners, o)
-					}
-				}
-				rows.Close()
 				for _, o := range owners {
-					if o.task == nil {
-						s.EmitAgentStatus(o.agent)
-						s.kick(s.ctx, o.agent)
+					if o.TaskID == nil {
+						s.EmitAgentStatus(o.AgentID)
+						s.kick(s.ctx, o.AgentID)
 					} else if kickTask != nil {
-						kickTask(*o.task)
+						kickTask(*o.TaskID)
 					}
 				}
 			}
