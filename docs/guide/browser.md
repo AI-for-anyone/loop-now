@@ -13,12 +13,12 @@ computer. Agents of every runtime can use it: Claude Code, Codex, Antigravity, G
    when you have them) through Chrome's native messaging; the helper only answers the extension with this Loop Now's
    address and key. A server running on its own does it once you run `loop-server browser-host install` with the
    server's environment (`loop-server browser-host uninstall` takes it away again).
-3. Otherwise, connect it with a code: in Settings › Browser click **Get a code**, then click the LN button in Chrome's
-   toolbar and enter the address and the code there. A code works once, for 10 minutes.
+3. Otherwise, connect it with a code: in Settings › Browser click **Get a code**, then click the Loop Now button in
+   Chrome's toolbar and enter the address and the code there. A code works once, for 10 minutes.
 
-The LN button then says **Connected to Loop Now on this computer**, and Settings › Browser shows how it connected. One
-Chrome profile connects to one Loop Now: with several (desktop profiles, a server of its own), the helper answers for the
-one that registered it last, and a pairing you made wins over the helper until you click **Forget** in the popup.
+The Loop Now button then says **Connected to Loop Now on this computer**, and Settings › Browser shows how it connected.
+One Chrome profile connects to one Loop Now: with several (desktop profiles, a server of its own), the helper answers for
+the one that registered it last, and a pairing you made wins over the helper until you click **Forget** in the popup.
 
 Then turn on **Can use Chrome** in an Agent's settings (Prompt & Workspace).
 
