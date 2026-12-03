@@ -1464,14 +1464,14 @@ paths:
         Every tab an Agent opened is closed and every tab the person handed over goes back to them (it leaves the group
         and stays open); the extension lets go of the debugger; browser actions waiting for an answer or running end
         with an error the Agent is told. The next browser tool call opens what it needs again. Without a connected
-        extension there is nothing to close, and when it goes away before saying which tabs it has left nothing more is
-        known: either way the tabs Loop Now remembered are forgotten.
-        It answers once the extension has said which Agent tabs it has left after closing (a tab handed over meanwhile
-        stays); it never answers with a list from before. Errors: 502 browser_stop_unconfirmed when the extension did
-        not say: it answered with an error, did not answer in time, or, an extension older than 0.3.1 (which says it
-        only in its next list of tabs, sent once its tabs stop changing for a moment), sent no list within 5 seconds
-        because a page in one of its tabs kept changing. The tabs may be closed all the same; GET /browser lists them
-        as the extension last reported them.
+        extension there is nothing to close: the tabs Loop Now remembered are forgotten, and it answers 200.
+        Otherwise it answers 200 once the extension has said which Agent tabs it has left after closing (a tab handed
+        over meanwhile stays); it never answers with a list from before. Errors: 502 browser_stop_unconfirmed when the
+        extension did not say: it answered with an error, did not answer in time, disconnected first (before its answer,
+        or before the list an older extension sends after it; the tabs Loop Now remembered are forgotten then), or, an
+        extension older than 0.3.1 (which says it only in its next list of tabs, sent once its tabs stop changing for a
+        moment), sent no list within 5 seconds because a page in one of its tabs kept changing. The tabs may be closed
+        all the same; GET /browser lists them as the extension last reported them.
       responses:
         "200":
           headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
@@ -11073,7 +11073,7 @@ components:
 - path_picker_unavailable: this computer cannot show its own dialog to choose a path (not macOS, no logged-in desktop session, or the dialog failed to open); the message says why (409)
 - path_picker_busy: a dialog to choose a path is already open (409)
 - browser_not_connected: Loop Now's browser extension is not connected to this server (Chrome is closed, or the extension is not loaded or is off) (409)
-- browser_stop_unconfirmed: Stop all (POST /browser/stop) closed the tabs, or asked to, but the browser extension did not say which Agent tabs it has left (an error, no answer in time, or no list in time from an extension older than 0.3.1); the message says why (502)
+- browser_stop_unconfirmed: Stop all (POST /browser/stop) closed the tabs, or asked to, but the browser extension did not say which Agent tabs it has left (an error, no answer in time, a disconnect first, or no list in time from an extension older than 0.3.1); the message says why (502)
 - remote_access_off: a pairing code needs the remote door to be listening (409)
 - pairing_code_invalid: the pairing code is wrong, has expired or was already used (403)
 - rate_limited: too many attempts; try again in a minute (429)
