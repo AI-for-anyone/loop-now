@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -68,4 +69,9 @@ func (s *Service) StatusPushesIdle() bool {
 	s.overviewMu.Lock()
 	defer s.overviewMu.Unlock()
 	return len(s.overviewWorkers) == 0
+}
+
+// SleepPass runs one pass of the sleep scheduler and returns the since of the next pass.
+func SleepPass(s *Service, since time.Time, batch int, kickTask func(uuid.UUID)) time.Time {
+	return s.sleepPass(since, batch, kickTask)
 }
