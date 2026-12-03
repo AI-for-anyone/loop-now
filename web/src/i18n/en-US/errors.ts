@@ -59,8 +59,9 @@ export const errors = {
     // Word for word the server's message, so it is not repeated after this.
     path_picker_busy: 'A dialog to choose a path is already open; choose or cancel there first.',
     browser_not_connected: 'The Chrome extension is not connected: Chrome is closed, or the extension is not installed or turned off.',
-    // Followed by the server's reason ("…sent no list of the tabs it has left within 5s: this older version…").
-    browser_stop_unconfirmed: "The Chrome extension didn't confirm which tabs are left after stopping",
+    // Followed by the server's reason ("…sent no list of the tabs it has left within 5s: this older version…"), so no
+    // closing period.
+    browser_stop_unconfirmed: "Chrome didn't confirm that everything stopped. Click Stop all again, or close the Loop Now tab group in Chrome",
     remote_access_off: 'Turn on access from phones in Remote access first',
     pairing_code_invalid: 'This pairing code is invalid, expired, or already used',
     rate_limited: 'Too many attempts; try again in a minute',

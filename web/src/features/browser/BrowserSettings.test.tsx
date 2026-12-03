@@ -207,15 +207,28 @@ describe('Settings › Browser', () => {
     expect(within(install).queryByRole('button', { name: 'Get a code' })).toBeNull()
   })
 
-  it('Stop all the extension did not confirm says so, with the reason from the server, and keeps the tabs as last reported', async () => {
+  it('Stop all the extension did not confirm says what to do, with the reason from the server, and reads the tabs again at once', async () => {
     browserApi(connected)
     const reason = 'this older version (before 0.3.1) sends it only once its tabs stop changing for a moment'
-    server.use(http.post(apiUrl('/browser/stop'), () => HttpResponse.json(errorBody('browser_stop_unconfirmed', reason), { status: 502 })))
+    // The extension closed one of the tabs but did not confirm: the next read of the tabs has the other one only.
+    let stopped = false
+    server.use(
+      http.get(apiUrl('/browser'), () => HttpResponse.json(stopped ? { ...connected, tabs: connected.tabs.slice(0, 1) } : connected)),
+      http.post(apiUrl('/browser/stop'), () => {
+        stopped = true
+        return HttpResponse.json(errorBody('browser_stop_unconfirmed', reason), { status: 502 })
+      }),
+    )
     const { user } = await open()
     const tabs = await screen.findByRole('region', { name: 'Open tabs · 2' })
     await user.click(within(tabs).getByRole('button', { name: 'Stop all' }))
-    expect(await within(tabs).findByRole('alert')).toHaveTextContent(`The Chrome extension didn't confirm which tabs are left after stopping: ${reason}`)
-    expect(within(tabs).getByText('Console')).toBeInTheDocument()
+    expect(await within(tabs).findByRole('alert')).toHaveTextContent(
+      `Chrome didn't confirm that everything stopped. Click Stop all again, or close the Loop Now tab group in Chrome: ${reason}`,
+    )
+    // Read again at once, not at the next refresh 3 s later.
+    const after = await screen.findByRole('region', { name: 'Open tabs · 1' }, { timeout: 1500 })
+    expect(within(after).queryByText('Console')).toBeNull()
+    expect(within(after).getByRole('alert')).toBeInTheDocument()
   })
 
   it('a refused close says why', async () => {
