@@ -20,4 +20,5 @@ They are composed by `source/compose.html` in a headless Chrome from captures of
 The extension's icons are Loop Now's app icon (`desktop/build/icon.icon`): `../../icon-source/icon.svg` for 48 and
 128 px, and `../../icon-source/icon-small.svg` for 16 and 32 px (Chrome's toolbar; the loop and the dot larger, on whole
 pixels, no shadow), each rendered by headless Chrome at its size with a transparent background. The store icon
-`../icon-128.png` is `icon.svg` at 96 × 96 with 16 px of transparent padding.
+`../icon-128.png` is the desktop app's own rendering (the 1024 px image of `desktop/build/icon.icns`, cropped to what
+is not transparent) at 96 × 96, centred on a transparent 128 × 128.
