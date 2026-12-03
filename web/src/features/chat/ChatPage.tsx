@@ -17,7 +17,7 @@ import { Composer, type ComposerHandle } from './Composer'
 import { isBusy } from './live-state'
 import { DEFAULT_IMAGE_PREVIEW_MAX_BYTES } from './local-images'
 import { useAgentReplyFolder } from './use-reply-folder'
-import { MessageList } from './MessageList'
+import { MessageList, type LocateRequest } from './MessageList'
 import { conflictNotice, useStopReply } from './queue-actions'
 import { QueueList, QueueMessages } from './QueueList'
 import { RunnerChip } from './RunnerChip'
@@ -43,6 +43,26 @@ function runFromHash(hash: string): string | null {
   return hash.startsWith('#run-') ? decodeURIComponent(hash.slice('#run-'.length)) : null
 }
 
+// Router state of the chat address. backgroundTask: sent by the running background tasks list with its link to a reply, the task the
+// link is about. located: the address that replaced the anchor once the reply was located (the located view stays).
+interface ChatLocationState {
+  backgroundTask?: string
+  located?: boolean
+}
+const chatState = (state: unknown): ChatLocationState => (typeof state === 'object' && state !== null ? state : {})
+const LOCATED: ChatLocationState = { located: true }
+
+// A reply to locate, from the address. around: the reply the conversation's page is centered on meanwhile. It is this reply, unless
+// the link is about one of the reply's background tasks and the reply is already loaded: then the conversation stays as it is (the
+// latest, or the page of an earlier locate).
+interface Located {
+  agentId: string
+  key: string
+  runId: string
+  taskId: string | null
+  around: string | null
+}
+
 export function ChatPage() {
   const { agent, reportLiveStatus } = useAgentContext()
   const scope = useScope()
@@ -51,14 +71,21 @@ export function ChatPage() {
   const { live, recordSent, recordQueueAction } = useAgentLive(agent.id)
   const composer = useRef<ComposerHandle>(null)
   const stop = useStopReply((runId, actionId) => stopAgentRun(agent.id, runId, actionId), (error) => conflictNotice(error, 'stop'))
-  // Locating a reply from the overview: when the address has #run-<run ID>, the first page is centered on that reply. When it can't be
-  // found (it doesn't belong to this Agent, doesn't exist or is malformed), show a notice and then the latest conversation.
+  // Locating a reply (from the overview, an approval or the background tasks list): when the address has #run-<run ID>, the first page
+  // is centered on that reply. When it can't be found (it doesn't belong to this Agent, doesn't exist or is malformed), show a notice
+  // and then the latest conversation. Once located, the anchor leaves the address (a reload shows the latest conversation) and the
+  // located view stays until the person goes back to the latest or comes to the chat another way.
   const hashRun = runFromHash(location.hash)
+  const [located, setLocated] = useState<Located | null>(() =>
+    hashRun === null ? null : { agentId: agent.id, key: location.key, runId: hashRun, taskId: chatState(location.state).backgroundTask ?? null, around: hashRun },
+  )
+  const [seenLocation, setSeenLocation] = useState(location.key)
   const [missingRun, setMissingRun] = useState<string | null>(null)
-  const aroundRun = hashRun !== null && hashRun !== missingRun && UUID.test(hashRun) ? hashRun : null
+  const current = located?.agentId === agent.id ? located : null
+  const aroundRun = current?.around != null && current.around !== missingRun && UUID.test(current.around) ? current.around : null
   const messages = useMessages(agent.id, aroundRun)
   if (aroundRun !== null && messages.isError && isNotFound(messages.error)) setMissingRun(aroundRun)
-  const notFound = hashRun !== null && aroundRun === null
+  const notFound = current?.around != null && aroundRun === null
   const status = useAgentStatus(agent.id)
   const context = useContextInfo()
   const maxImageBytes = context.data?.limits.textEdit.maxBytes ?? DEFAULT_IMAGE_PREVIEW_MAX_BYTES
@@ -74,7 +101,32 @@ export function ChatPage() {
     queued: queuedTurns,
     hiddenNew,
   } = useMemo(() => buildTurns(messages.data, live, atLatest), [messages.data, live, atLatest])
+  // Without the located state, the address goes back to the latest conversation (see below).
   const backToLatest = () => void navigate(location.pathname, { replace: true })
+
+  // A new address: an anchor is a reply to locate. It is located in the conversation as it is when it is about one of the reply's
+  // background tasks and the reply is loaded. No anchor means the latest conversation, except the address that replaced the anchor.
+  if (location.key !== seenLocation) {
+    setSeenLocation(location.key)
+    if (hashRun !== null) {
+      const taskId = chatState(location.state).backgroundTask ?? null
+      const inPlace = taskId !== null && turns.some((turn) => turn.run.id === hashRun)
+      setLocated({ agentId: agent.id, key: location.key, runId: hashRun, taskId, around: inPlace ? aroundRun : hashRun })
+    } else if (!chatState(location.state).located) {
+      setLocated(null)
+    }
+  }
+  const locate = useMemo<LocateRequest | null>(
+    () => (current !== null && (current.around !== current.runId || current.runId === aroundRun) ? { key: current.key, runId: current.runId, taskId: current.taskId, openRecord: current.taskId === null } : null),
+    [current, aroundRun],
+  )
+  // The reply was scrolled to: take the anchor out of the address it came with.
+  const [locatedKey, setLocatedKey] = useState<string | null>(null)
+  useEffect(() => {
+    if (hashRun !== null && current !== null && locatedKey === current.key && location.key === current.key) {
+      void navigate({ pathname: location.pathname, search: location.search }, { replace: true, state: LOCATED })
+    }
+  }, [hashRun, current, locatedKey, location.key, location.pathname, location.search, navigate])
   // Turn numbering (contract MessagePage): how many turns come before the earliest loaded page (the last of pages); the turns are
   // numbered on from there. Unknown while the history hasn't been fetched yet.
   const turnsBefore = messages.data?.pages.at(-1)?.turnsBefore
@@ -145,7 +197,8 @@ export function ChatPage() {
       // The reply that started a task: located in the conversation, named by its number when it is loaded, otherwise by its time.
       origin={(task) => {
         const number = replyNumbers[task.runId]
-        return { to: `${location.pathname}#run-${encodeURIComponent(task.runId)}`, label: number ? t.background.fromReply(number) : t.background.fromReplyAt(t.chat.time(task.startedAt)) }
+        const state: ChatLocationState = { backgroundTask: task.id }
+        return { to: `${location.pathname}#run-${encodeURIComponent(task.runId)}`, state, label: number ? t.background.fromReply(number) : t.background.fromReplyAt(t.chat.time(task.startedAt)) }
       }}
     />
   )
@@ -202,6 +255,8 @@ export function ChatPage() {
               refreshing={messages.isRefetching}
               onLoadOlder={() => void messages.fetchNextPage({ cancelRefetch: false })}
               targetRunId={aroundRun}
+              locate={locate}
+              onLocated={setLocatedKey}
               inserts={inserts}
               permissionRequests={permissionRequests}
               turnsBefore={turnsBefore}

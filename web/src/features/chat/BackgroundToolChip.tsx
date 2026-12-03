@@ -13,7 +13,7 @@ import { BackgroundKindIcon } from './BackgroundTasks'
 import { backgroundStatusText, groupBackgroundTasks, shownBackgroundState, type BackgroundToolGroup } from './background-text'
 import { useQueueActions } from './queue-actions'
 import { elapsedClock } from './time'
-import { useToolListLeading } from './tool-list-context'
+import { useLocatedTask, useToolListLeading } from './tool-list-context'
 
 type Task = Schemas['BackgroundTask']
 
@@ -305,15 +305,18 @@ function GroupTaskList({
 export function BackgroundToolChip({ task, toolName }: { task: Task; toolName?: string }) {
   const name = toolName ?? t.background.kind[task.kind]
   const status = statusText(task)
+  const located = useLocatedTask() === task.id
   return (
     <PopoverPrimitive.Root>
       <PopoverPrimitive.Trigger
         type="button"
         data-background-tool={task.id}
+        data-background-tasks={task.id}
+        data-located-task={located || undefined}
         data-status={task.status}
         aria-label={t.background.card.chipLabel(name, status, task.label)}
         title={task.label}
-        className={cn(badgeVariants({ variant: 'chip' }), TONE[task.status], 'cursor-pointer outline-none hover:border-hairline-strong focus-visible:shadow-focus aria-expanded:border-ink')}
+        className={cn(badgeVariants({ variant: 'chip' }), TONE[task.status], 'cursor-pointer outline-none hover:border-hairline-strong focus-visible:shadow-focus aria-expanded:border-ink', located && 'locate-flash')}
       >
         {task.status === 'running' && (
           <>
@@ -352,6 +355,8 @@ export function BackgroundToolGroupButton({
     : t.background.card.groupLabel(group.name, status, group.tasks.length)
   const popoverLabel = single ? t.background.card.label : ariaLabel
   const selected = !single && selectedId ? (group.tasks.find((task) => task.id === selectedId) ?? null) : null
+  const locatedTask = useLocatedTask()
+  const located = group.tasks.some((task) => task.id === locatedTask)
 
   const handleOpenChange = (next: boolean) => {
     setOpen(next)
@@ -376,6 +381,8 @@ export function BackgroundToolGroupButton({
       <PopoverPrimitive.Trigger
         type="button"
         data-background-tool={single ? single.id : undefined}
+        data-background-tasks={group.tasks.map((task) => task.id).join(' ')}
+        data-located-task={located || undefined}
         data-background-tool-count={group.tasks.length}
         data-status={group.status}
         aria-label={ariaLabel}
@@ -386,6 +393,7 @@ export function BackgroundToolGroupButton({
           group.status === 'failed'
             ? 'text-red-text hover:bg-tint-red/70 aria-expanded:bg-tint-red/70'
             : 'text-ink-500 hover:bg-surface-hover hover:text-ink aria-expanded:bg-surface-hover aria-expanded:text-ink',
+          located && 'locate-flash',
         )}
       >
         {group.status === 'running' && (

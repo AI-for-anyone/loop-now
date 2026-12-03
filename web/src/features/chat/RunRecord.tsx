@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { ChevronDownIcon, ChevronUpIcon } from 'lucide-react'
 import type { Schemas } from '@/api/client'
 import { useRunTimeline } from '@/api/queries'
@@ -9,6 +9,7 @@ import { useRuntimeLookup } from '@/lib/runtime'
 import { useNow } from '@/lib/use-now'
 import { cn } from '@/lib/utils'
 import { useSkin } from '@/theme/store'
+import { scrollParent } from './long-message-fold'
 import { isVoidedRun, runStatusText, useRunRuntimeName } from './run-status-text'
 import { buildSteps, runDurationMs } from './timeline-steps'
 import { TimelineSteps, UsageBlock } from './TimelineBody'
@@ -85,6 +86,17 @@ function Timeline({ timeline }: { timeline: Schemas['RunTimeline'] }) {
   )
 }
 
+// Scrolls el's scroll containers, the nearest first, until el's top is y pixels down the window (as far as each can go).
+function bringTopTo(el: HTMLElement, y: number) {
+  const page = document.scrollingElement ?? document.documentElement
+  for (let scroller = scrollParent(el); ; scroller = scrollParent(scroller)) {
+    const off = el.getBoundingClientRect().top - y
+    if (Math.abs(off) < 1) return
+    scroller.scrollTop += off
+    if (scroller === page) return
+  }
+}
+
 interface RunRecordProps {
   agentId: string
   run: Run
@@ -98,6 +110,18 @@ export function RunRecord({ agentId, run, defaultOpen = false }: RunRecordProps)
   const plate = skin === 'plate'
   const [open, setOpen] = useState(defaultOpen)
   const panelId = useId()
+  const toggle = useRef<HTMLButtonElement>(null)
+  // How far down the window the bottom control was when it hid the log: the toggle line is brought there, so the reader keeps their
+  // place instead of being left far below the reply (or thrown to the top of a long page).
+  const hiddenAt = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    const y = hiddenAt.current
+    hiddenAt.current = null
+    if (open || y === null || !toggle.current) return
+    bringTopTo(toggle.current, y)
+    // The control that had focus went with the log.
+    toggle.current.focus({ preventScroll: true })
+  }, [open])
   const ended = ENDED.has(run.status)
   const now = useNow(1000, !ended)
   const timeline = useRunTimeline(agentId, run.id, open, ended)
@@ -116,6 +140,7 @@ export function RunRecord({ agentId, run, defaultOpen = false }: RunRecordProps)
     <div className="flex flex-col gap-1.5">
       {/* Screen readers read one joined sentence (sr-only); visual segments stay inline and compact. */}
       <button
+        ref={toggle}
         type="button"
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
@@ -166,7 +191,22 @@ export function RunRecord({ agentId, run, defaultOpen = false }: RunRecordProps)
               )}
             </div>
           ) : timeline.data ? (
-            <Timeline timeline={timeline.data} />
+            <>
+              <Timeline timeline={timeline.data} />
+              {/* A long log's toggle is far above by its end: it can be hidden from here too. */}
+              <button
+                type="button"
+                aria-controls={panelId}
+                onClick={(event) => {
+                  hiddenAt.current = event.currentTarget.getBoundingClientRect().top
+                  setOpen(false)
+                }}
+                className="flex w-full cursor-pointer items-center gap-1.5 border-t border-hairline px-3 py-1.5 text-left text-[12.5px] leading-5 text-ink-500 transition-colors outline-none hover:bg-surface-hover hover:text-ink-700 focus-visible:ring-2 focus-visible:ring-riso-blue focus-visible:ring-inset"
+              >
+                <ChevronUpIcon aria-hidden="true" strokeWidth={1.8} className="size-3 shrink-0" />
+                <span>{t.timeline.hide}</span>
+              </button>
+            </>
           ) : (
             <p role="status" className="px-3 py-2 text-[11.5px] text-ink-500">
               {t.timeline.loading}

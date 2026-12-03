@@ -1,9 +1,9 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Schemas } from '@/api/client'
 import { routes } from '@/app/routes'
-import { apiUrl, errorBody, makeAgent, makeMessage, makeRun } from '@/test/api'
+import { apiUrl, errorBody, makeAgent, makeBackgroundTask, makeMessage, makeRun, makeStatus } from '@/test/api'
 import { renderChat } from '@/test/chat'
 import { renderRoutes } from '@/test/render'
 
@@ -65,6 +65,8 @@ async function openLocated(index: number) {
   await waitFor(() => expect(located()).not.toBeNull())
   return { ...result, data, target }
 }
+
+afterEach(() => vi.useRealTimers())
 
 describe('Locating a reply from the overview', () => {
   it('numbers turns as usual when locating (using the turn count before this page); before the latest is loaded, the total at the bottom of the ruler is the total turn count from the API', async () => {
@@ -150,5 +152,84 @@ describe('Locating a reply from the overview', () => {
     await waitFor(() => expect(located()).toHaveAttribute('data-run-id', target))
     expect(located()).toHaveTextContent('Answer 19')
     expect(data.messages[39].text).toBe('Answer 19')
+  })
+
+  it('once located, the address loses its anchor while the located page stays; the tint goes after a few seconds, the run log stays open', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const { router, target } = await openLocated(20)
+    await waitFor(() => expect(router.state.location.hash).toBe(''))
+    expect(screen.getByText('Viewing the located reply')).toBeInTheDocument()
+    expect(turnIds()).toContain(target)
+    expect(located()).toHaveAttribute('data-run-id', target)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000)
+    })
+    expect(located()).toBeNull()
+    expect(screen.queryByText('Located reply')).toBeNull()
+    const turn = document.querySelector<HTMLElement>(`[data-run-id="${target}"]`)!
+    expect(within(turn).getByRole('button', { name: /^Run log/ })).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByText('Viewing the located reply')).toBeInTheDocument()
+  })
+
+  it('the tint also goes when the person scrolls away', async () => {
+    await openLocated(20)
+    fireEvent.wheel(screen.getByRole('log'), { deltaY: 120 })
+    await waitFor(() => expect(located()).toBeNull())
+  })
+
+  it('opening the chat again without an anchor, after the anchor was cleared, shows the latest conversation', async () => {
+    const { router, data, agent } = await openLocated(20)
+    await waitFor(() => expect(router.state.location.hash).toBe(''))
+    await act(() => router.navigate(`/agents/${agent.id}/chat`))
+    await waitFor(() => expect(turnIds().at(-1)).toBe(data.messages.at(-1)!.run.id))
+    expect(screen.queryByText('Viewing the located reply')).toBeNull()
+  })
+
+  it('from the background tasks list, a reply that is not loaded: the page centers on it with its run log closed and its task marked', async () => {
+    const agent = makeAgent()
+    const data = history(agent.id)
+    // Turn 10 (“Answer 9”) started a command that still runs; the latest page does not reach back to it.
+    const run = data.messages[19].run
+    run.tools = [{ toolCallId: 'toolu_dev', toolName: 'Bash', state: 'succeeded', at: run.startedAt! }]
+    const task = makeBackgroundTask({ label: 'npm run dev', toolCallId: 'toolu_dev', runId: run.id, startedAt: run.startedAt! })
+    run.backgroundTasks = [task]
+    const { user, emit, router } = await renderChat({ agent, handlers: data.handlers })
+    await waitFor(() => expect(turnIds().at(-1)).toBe(data.messages.at(-1)!.run.id))
+    expect(turnIds()).not.toContain(run.id)
+    await emit('snapshot', { status: makeStatus(agent.id, { backgroundTasks: [task] }), currentText: null, queuedRuns: [], queueItems: [] })
+    await user.click(await screen.findByRole('button', { name: /background task is running/ }))
+    await user.click(screen.getByRole('link', { name: /^Go to the reply at / }))
+
+    await waitFor(() => expect(turnIds()).toContain(run.id))
+    const turn = document.querySelector<HTMLElement>(`[data-run-id="${run.id}"]`)!
+    const chip = within(turn).getByRole('button', { name: 'Bash Running in the background: npm run dev' })
+    await waitFor(() => expect(chip).toHaveAttribute('data-located-task'))
+    expect(located()).toBeNull()
+    expect(within(turn).getByRole('button', { name: /^Run log/ })).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByText('Viewing the located reply')).toBeInTheDocument()
+    await waitFor(() => expect(router.state.location.hash).toBe(''))
+  })
+
+  it('from the background tasks list, a reply on the located page: stays on that page and marks the task there', async () => {
+    const agent = makeAgent()
+    const data = history(agent.id)
+    // Turn 21 (“Answer 20”) is on the page centered on turn 20 and not on the latest page.
+    const run = data.messages[41].run
+    run.tools = [{ toolCallId: 'toolu_dev', toolName: 'Bash', state: 'succeeded', at: run.startedAt! }]
+    const task = makeBackgroundTask({ label: 'npm run dev', toolCallId: 'toolu_dev', runId: run.id, startedAt: run.startedAt! })
+    run.backgroundTasks = [task]
+    const { user, emit, router } = await renderChat({ agent, handlers: data.handlers, path: `/agents/${agent.id}/chat#run-${data.messages[39].run.id}` })
+    await waitFor(() => expect(router.state.location.hash).toBe(''))
+    const before = turnIds()
+    expect(before).toContain(run.id)
+    await emit('snapshot', { status: makeStatus(agent.id, { backgroundTasks: [task] }), currentText: null, queuedRuns: [], queueItems: [] })
+    await user.click(await screen.findByRole('button', { name: /background task is running/ }))
+    await user.click(screen.getByRole('link', { name: 'Go to reply #21' }))
+
+    const turn = document.querySelector<HTMLElement>(`[data-run-id="${run.id}"]`)!
+    await waitFor(() => expect(within(turn).getByRole('button', { name: 'Bash Running in the background: npm run dev' })).toHaveAttribute('data-located-task'))
+    expect(screen.getByText('Viewing the located reply')).toBeInTheDocument()
+    expect(turnIds()).toEqual(before)
+    await waitFor(() => expect(router.state.location.hash).toBe(''))
   })
 })
