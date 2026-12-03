@@ -106,8 +106,9 @@ func TestChecker(t *testing.T) {
 	}
 }
 
-// Codex: its path, version and login method from codex login status; one older than the version tested is
-// version_unsupported with its version shown and no login; one that is not found is not_found.
+// Codex: its path, version and login method from codex login status (logged in, logged out, or unknown when the answer
+// is not recognized or codex cannot run it); one older than the version tested is version_unsupported with its version
+// shown and no login; one that is not found is not_found.
 func TestCodexStatus(t *testing.T) {
 	codexHome := t.TempDir()
 	env := func(context.Context) []string {
@@ -120,9 +121,28 @@ func TestCodexStatus(t *testing.T) {
 		cx.Login == nil || cx.Login.State != "logged_in" || *cx.Login.AuthMethod != "chatgpt" || cx.Login.SubscriptionType != nil {
 		t.Fatalf("codex: %+v %+v", cx, cx.Login)
 	}
+	// The model list failing does not change the login state: it comes from codex login status.
+	_ = os.WriteFile(filepath.Join(codexHome, ".fakecodex-models-fail"), nil, 0o600)
+	if got := c.List(context.Background(), true)[2].Login; got.State != "logged_in" {
+		t.Fatalf("logged in while the model list fails: %+v", got)
+	}
 	_ = os.WriteFile(filepath.Join(codexHome, ".fakecodex-logged-out"), nil, 0o600)
 	if got := c.List(context.Background(), true)[2].Login; got.State != "logged_out" || got.AuthMethod != nil {
 		t.Fatalf("logged out: %+v", got)
+	}
+	_ = os.Remove(filepath.Join(codexHome, ".fakecodex-logged-out"))
+	// An answer login status does not recognize cannot tell.
+	_ = os.WriteFile(filepath.Join(codexHome, ".fakecodex-login-unclear"), nil, 0o600)
+	if cx := c.List(context.Background(), true)[2]; !cx.Available || cx.Login == nil || cx.Login.State != "unknown" {
+		t.Fatalf("cannot tell: %+v %+v", cx, cx.Login)
+	}
+	// Codex refuses to run with CODEX_HOME at a folder that does not exist (a computer where it never ran, unless the
+	// executor creates the default home first): its version still reads, the login cannot be told.
+	gone := &runtimes.Checker{CodexBin: c.CodexBin, RealHome: c.RealHome, CodexEnv: func(context.Context) []string {
+		return codexcli.Env(codexcli.EnvOptions{Home: t.TempDir(), CodexHome: filepath.Join(t.TempDir(), "missing"), Path: []string{"/usr/bin", "/bin"}})
+	}}
+	if cx := gone.List(context.Background(), true)[2]; !cx.Available || cx.Login == nil || cx.Login.State != "unknown" {
+		t.Fatalf("missing Codex home: %+v %+v", cx, cx.Login)
 	}
 	old := &runtimes.Checker{CodexBin: c.CodexBin, RealHome: c.RealHome, CodexEnv: func(ctx context.Context) []string {
 		return append(env(ctx), "FAKECODEX_VERSION=0.150.0")
