@@ -618,9 +618,9 @@ func TestStopAllWithNoListFromAnOlderExtensionIsUnconfirmed(t *testing.T) {
 // Stop does not answer as if the tabs were closed when the extension never answers close_all.
 func TestStopAllThatTheExtensionDoesNotAnswerIsUnconfirmed(t *testing.T) {
 	e := newEnv(t)
-	e.svc.CallTimeout = 300 * time.Millisecond
 	x := e.connect(browsertest.Options{})
 	e.open(e.a, "https://example.com")
+	e.svc.CallTimeout = 300 * time.Millisecond
 	defer x.Hold("close_all")()
 	if err := e.svc.Stop(context.Background()); !apperr.Is(err, apperr.CodeBrowserStopUnconfirmed) {
 		st, _ := e.svc.State(context.Background())
