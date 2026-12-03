@@ -179,6 +179,11 @@ class Machine {
   clock = T0
   appStapled = false
   packagedStapledApp: boolean | undefined
+  // electron-builder makes no zip that it does not have to (see the fake below).
+  brokenZip = false
+  // Whether the app in a zip, and in a folder it was unpacked to, carries its ticket.
+  readonly zipStapled = new Map<string, boolean>()
+  readonly appTicket = new Map<string, boolean>()
   readonly artifacts: Array<Record<string, any>> = []
   readonly runs: Record<string, object> = {}
   readonly files: Record<string, Record<string, string | Buffer>> = {}
@@ -217,6 +222,7 @@ class Machine {
     writeFileSync(join(resources, '..', 'Info.plist'), 'plist')
     if (feed) writeFileSync(join(resources, 'app-update.yml'), 'owner: AI-for-anyone\nrepo: loop-now\nprovider: github\n')
     writeFileSync(join(this.out, zipName), 'zip made before notarization')
+    this.zipStapled.set(join(this.out, zipName), false)
     writeFileSync(join(this.out, `${zipName}.blockmap`), 'its blockmap')
     writeFileSync(join(this.out, 'latest-mac.yml'), `version: 1.2.3\nfiles:\n  - url: ${zipName}\n    sha512: before\n    size: 28\n`)
   }
@@ -254,7 +260,10 @@ class Machine {
     switch (tool === 'xcrun' ? `${args[0]} ${args[1]}` : tool) {
       case 'ditto':
         if (args[0] === '-c') writeFileSync(last, `zip of ${basename(args[args.length - 2])}`)
-        else mkdirSync(join(last, 'Loop Now.app', 'Contents'), { recursive: true })
+        else {
+          mkdirSync(join(last, 'Loop Now.app', 'Contents'), { recursive: true })
+          this.appTicket.set(join(last, 'Loop Now.app'), this.zipStapled.get(args[2]) ?? true)
+        }
         return ''
       case 'codesign':
         appendFileSync(last, randomBytes(5000))
@@ -271,22 +280,30 @@ class Machine {
         return json({ issues: [{ path: 'Loop Now.app/Contents/MacOS/Loop Now', message: 'The binary is not signed.' }] })
       case 'stapler staple':
         answer(this.staples.length > 0 ? this.staples.splice(0, 1) : undefined, '')
-        if (last.endsWith('.app')) this.appStapled = true
-        else appendFileSync(last, randomBytes(3000))
+        if (last.endsWith('.app')) {
+          this.appStapled = true
+          this.appTicket.set(last, true)
+        } else appendFileSync(last, randomBytes(3000))
         return 'The staple and validate action worked!'
       case 'stapler validate':
+        if (this.appTicket.get(last) === false) throw new Error(`Command failed: xcrun stapler validate (${basename(last)} does not have a ticket stapled to it.)`)
         return 'The validate action worked!'
+      // Like electron-builder, it keeps a zip that is newer than the app folder ("Archive file is up to date"), which a zip made before
+      // stapling always is: stapling does not touch the app folder itself.
       case 'electron-builder': {
         this.packagedStapledApp = this.appStapled
         mkdirSync(this.out, { recursive: true })
         const zip = join(this.out, zipName)
         writeFileSync(join(this.out, dmgName), randomBytes(200_000))
         writeFileSync(join(this.out, `${dmgName}.blockmap`), 'made before signing')
-        writeFileSync(zip, randomBytes(100_000))
+        if (!existsSync(zip)) {
+          writeFileSync(zip, randomBytes(100_000))
+          this.zipStapled.set(zip, this.appStapled && !this.brokenZip)
+        }
         writeFileSync(join(this.out, `${zipName}.blockmap`), 'zip blockmap')
         writeFileSync(
           join(this.out, 'latest-mac.yml'),
-          ['version: 1.2.3', 'files:', `  - url: ${zipName}`, `    sha512: ${sha512(zip)}`, '    size: 100000', `  - url: ${dmgName}`, '    sha512: made-before-signing', '    size: 200000', `path: ${zipName}`, ''].join('\n'),
+          ['version: 1.2.3', 'files:', `  - url: ${zipName}`, `    sha512: ${sha512(zip)}`, `    size: ${readFileSync(zip).length}`, `  - url: ${dmgName}`, '    sha512: made-before-signing', '    size: 200000', `path: ${zipName}`, ''].join('\n'),
         )
         return ''
       }
@@ -350,6 +367,8 @@ describe('Notarization in a release run', () => {
       'stapler staple',
       'stapler validate',
       'electron-builder',
+      'ditto -x',
+      'stapler validate',
       'codesign',
       'notarytool submit',
       'notarytool info',
@@ -366,6 +385,28 @@ describe('Notarization in a release run', () => {
     const state = m.stateJson()
     assert.deepEqual([state.stage, state.app.status, state.dmg.status, m.savedFiles()], ['done', 'Accepted', 'Accepted', []])
     assert.equal(m.outputs.result, undefined, 'the command line writes the result, not release()')
+  })
+
+  // Found by the trial of 0.4.63: the zip release.yml's packing left behind was newer than the app folder, so electron-builder kept it,
+  // and the update zip held the app without its ticket.
+  test('The update zip is made again from the stapled app, never kept from before, and its app is checked for the ticket before the DMG is sent', async () => {
+    const m = new Machine()
+    m.signedApp()
+    assert.equal(await notarize.release(m.out, m.state, build, m.options()), 'done')
+    const zip = join(m.out, zipName)
+    assert.notEqual(readFileSync(zip, 'utf8'), 'zip made before notarization')
+    assert.equal(m.zipStapled.get(zip), true)
+    const unpack = m.calls.find((call) => call[0] === 'ditto' && call[1] === '-x')!
+    assert.equal(unpack[3], zip)
+    assert.deepEqual(m.calls[m.calls.indexOf(unpack) + 1], ['xcrun', 'stapler', 'validate', join(unpack[4], 'Loop Now.app')])
+    assert.equal(existsSync(unpack[4]), false, 'the unpacked copy is removed')
+
+    const broken = new Machine()
+    broken.signedApp()
+    broken.brokenZip = true
+    await assert.rejects(notarize.release(broken.out, broken.state, build, broken.options()), /The app in loop-now-desktop-1\.2\.3-mac-arm64\.zip has no stapled ticket/)
+    assert.deepEqual(broken.submitted, ['Loop Now.zip'], 'the DMG is not sent')
+    assert.equal(broken.stateJson().stage, 'app', 'a pick-up makes the files again')
   })
 
   test('When Apple does not answer in time the run ends waiting, with the zip it sent and the submission saved; the app is sent once', async () => {
@@ -527,6 +568,8 @@ describe('Picking up a notarization', () => {
       'stapler staple',
       'stapler validate',
       'electron-builder',
+      'ditto -x',
+      'stapler validate',
       'codesign',
       'notarytool submit',
       'notarytool info',

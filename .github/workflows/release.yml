@@ -324,29 +324,38 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/notarize.js resume "$RUNNER_TEMP/saved" ../.local-build/desktop ../.local-build/notarizing
-      # What Gatekeeper checks on a downloaded copy: the signatures are valid all the way down, and the notarization tickets are stapled to
-      # the app and the DMG. A build that is not notarized gets the first part, plus a check that the app carries the Developer ID and the
-      # hardened runtime as a release would. After a pick-up the app checked is the one in the update zip.
+      # What Gatekeeper checks on a downloaded copy, on the files users get: the app as it comes out of the update zip (unpacked the
+      # way Squirrel does), the app inside the DMG, and the DMG. The signatures are valid all the way down, and the notarization tickets
+      # are stapled to both apps and the DMG. A build that is not notarized gets the first part, plus a check that the app carries the
+      # Developer ID and the hardened runtime as a release would.
       - name: check the signatures
         if: steps.notarize.outputs.result == 'done' || steps.resume.outputs.result == 'done'
         shell: bash
         run: |
-          app="../.local-build/desktop/mac-arm64/Loop Now.app"
-          codesign --verify --deep --strict --verbose=2 "$app"
-          if [ "$LOOP_NOW_NOTARIZE" = false ]; then
-            details="$(codesign --display --verbose=2 "$app" 2>&1)"
-            grep -q '^Authority=Developer ID Application: ' <<<"$details" || { echo "::error::The app is not signed with the Developer ID"; exit 1; }
-            grep -Eq '^CodeDirectory .*flags=0x[0-9a-f]+\([^)]*runtime' <<<"$details" || { echo "::error::The app is signed without the hardened runtime"; exit 1; }
-            for dmg in ../.local-build/desktop/*.dmg; do codesign --verify --strict --verbose=2 "$dmg"; done
-            echo "Signed with the Developer ID, not notarized: Gatekeeper and stapler checks skipped (notarize: false)."
-            exit 0
-          fi
-          spctl --assess --type execute -vv "$app"
-          xcrun stapler validate "$app"
-          for dmg in ../.local-build/desktop/*.dmg; do
-            spctl --assess --type open --context context:primary-signature -vv "$dmg"
-            xcrun stapler validate "$dmg"
+          out=../.local-build/desktop
+          unpacked="$(mktemp -d)" mounted="$(mktemp -d)"
+          ditto -x -k "$out"/*.zip "$unpacked"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mounted" "$out"/*.dmg >/dev/null
+          trap 'hdiutil detach "$mounted" >/dev/null || true' EXIT
+          for app in "$unpacked/Loop Now.app" "$mounted/Loop Now.app"; do
+            codesign --verify --deep --strict --verbose=2 "$app"
+            if [ "$LOOP_NOW_NOTARIZE" = false ]; then
+              details="$(codesign --display --verbose=2 "$app" 2>&1)"
+              grep -q '^Authority=Developer ID Application: ' <<<"$details" || { echo "::error::$app is not signed with the Developer ID"; exit 1; }
+              grep -Eq '^CodeDirectory .*flags=0x[0-9a-f]+\([^)]*runtime' <<<"$details" || { echo "::error::$app is signed without the hardened runtime"; exit 1; }
+            else
+              spctl --assess --type execute -vv "$app"
+              xcrun stapler validate "$app"
+            fi
           done
+          for dmg in "$out"/*.dmg; do
+            codesign --verify --strict --verbose=2 "$dmg"
+            if [ "$LOOP_NOW_NOTARIZE" != false ]; then
+              spctl --assess --type open --context context:primary-signature -vv "$dmg"
+              xcrun stapler validate "$dmg"
+            fi
+          done
+          if [ "$LOOP_NOW_NOTARIZE" = false ]; then echo "Signed with the Developer ID, not notarized: Gatekeeper and stapler checks skipped (notarize: false)."; fi
       - name: remove the signing keychain and notary key
         if: always() && steps.signing.outputs.enabled == 'true'
         run: ../scripts/release/macos-signing.sh cleanup
