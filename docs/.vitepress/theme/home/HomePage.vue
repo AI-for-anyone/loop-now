@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The website's home page in the riso print look (approved mockups: .local-build/website/home.en.html and home.html).
 // docs/index.md and docs/zh/index.md render it with `layout: false`, so the docs theme's nav and footer stay out.
-import { computed } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { withBase } from 'vitepress'
 import { siteFor, type SiteTarget } from '../../site'
 import { homeCopy, type HomeLocale } from './copy'
@@ -9,10 +9,12 @@ import HomeIcon from './HomeIcon.vue'
 import HomeShot from './HomeShot.vue'
 import HomeVideo from './HomeVideo.vue'
 import InstallPrompt from './InstallPrompt.vue'
+import { firstRelease, liveRelease } from './release'
 import 'virtual:home-fonts.css'
 import './home.css'
 
-// The newest release tag, read from git when the site is built (config.ts); null when the build has no tags.
+// The newest release tag, read from git when the site is built (config.ts); null when the build has no tags. On
+// Cloudflare the site Worker gives the latest published release instead (release.ts).
 declare const __LOOP_NOW_RELEASE__: string | null
 // Which site the build is for (config.ts, site.ts): its links differ.
 declare const __LOOP_NOW_SITE__: SiteTarget
@@ -22,8 +24,12 @@ const { links } = siteFor(__LOOP_NOW_SITE__)
 const props = defineProps<{ locale: HomeLocale }>()
 const t = computed(() => homeCopy[props.locale])
 const zh = computed(() => props.locale === 'zh')
-const release = __LOOP_NOW_RELEASE__
-const meta = computed(() => `${release ?? t.value.hero.latest} · ${t.value.hero.meta}`)
+const release = ref(firstRelease(__LOOP_NOW_RELEASE__))
+onMounted(async () => {
+  if (__LOOP_NOW_SITE__ !== 'cloudflare') return
+  const latest = await liveRelease(withBase('/version.json'))
+  if (latest) release.value = latest
+})
 
 // Site paths for this language: the Chinese pages live under /zh/, except pages that exist in English only.
 const local = (path: string) => withBase(zh.value ? `/zh${path}` : path)
@@ -66,7 +72,9 @@ const otherLang = computed(() => (zh.value ? 'en' : 'zh-CN'))
             <a class="lnh-btn lnh-btn-y" :href="links.latestRelease"><HomeIcon name="download" /> {{ t.hero.download }}</a>
             <a class="lnh-btn" :href="links.repo"><HomeIcon name="star" /> {{ t.hero.star }}</a>
           </div>
-          <p class="lnh-meta">{{ meta }}</p>
+          <!-- data-release: the site Worker writes the latest release into this element and the one in the closing
+               section (release.ts). -->
+          <p class="lnh-meta"><span data-release="">{{ release ?? t.hero.latest }}</span> · {{ t.hero.meta }}</p>
         </div>
 
         <div class="lnh-hero-art">
@@ -231,7 +239,7 @@ const otherLang = computed(() => (zh.value ? 'en' : 'zh-CN'))
             <a class="lnh-btn lnh-btn-y" :href="links.latestRelease"><HomeIcon name="download" /> {{ t.final.download }}</a>
             <a class="lnh-btn" href="#install">{{ t.final.agent }}</a>
           </div>
-          <p class="lnh-meta">{{ meta }}</p>
+          <p class="lnh-meta"><span data-release="">{{ release ?? t.hero.latest }}</span> · {{ t.hero.meta }}</p>
         </div>
         <i class="lnh-reg lnh-reg-l" aria-hidden="true"></i><i class="lnh-reg lnh-reg-r" aria-hidden="true"></i>
       </section>
