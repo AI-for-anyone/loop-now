@@ -27,8 +27,9 @@
 //	                   [1m] context marker
 //	fake:background <dur> <cmd>
 //	                   run <cmd> with the Bash tool in the background (as Claude Code 2.1.332 reports it: background_tasks_changed,
-//	                   task_started, a tool result naming the task and its output file), reply started; after <dur> the task
-//	                   ends (task_updated, task_notification, an empty background_tasks_changed) and, when no turn is going on,
+//	                   task_started, a tool result naming the task and its output file), reply started; <dur> after this
+//	                   turn ended (so the task always outlives it, however slowly the turn is written) the task ends
+//	                   (task_updated, task_notification, an empty background_tasks_changed) and, when no turn is going on,
 //	                   Claude Code replies by itself: a turn of its own (init, text "background done", result with usage)
 //	                   A <cmd> of then:<dur2> has that turn of its own start another background task for <dur2> and end
 //	                   after it has ended; Claude Code then replies by itself once more about it, 0.5 s after that turn
@@ -43,6 +44,9 @@
 //	anything else      reply echo: <text>
 //
 // FAKECLAUDE_FOLLOWUP_NO_RESULT=1 leaves out the result of such a turn of its own.
+//
+// FAKECLAUDE_REPLY_DELAY=<dur> has fake:background reply <dur> after it started the task, as on a busy machine that
+// writes the turn slowly.
 //
 // FAKECLAUDE_STALE_TASK=<id>[,<id>...] behaves as claude 2.1.332 does when it continues a session in which background
 // tasks were still running: 0.3 s after start, before any message is handled, it reports each as stopped
@@ -97,11 +101,14 @@ var (
 	tasksMu sync.Mutex
 	tasks   = map[string]*bgTask{}
 	nextBg  int
+	// waiting are the tasks started in the turn for a message being written: their time runs once it has ended.
+	waiting []*bgTask
 )
 
 type bgTask struct {
 	id, toolUse, command, outFile string
-	timer                         *time.Timer
+	dur                           time.Duration
+	timer                         *time.Timer // nil until its time runs
 	// own: it was started in a turn of Claude Code's own, and ends while that turn goes on.
 	own bool
 }
@@ -488,6 +495,7 @@ func run(args []string) {
 				sess.record(text)
 				turn(f, sess, model, text, images, prior, lines, sigint)
 				turnMu.Unlock()
+				runWaiting(sess, model)
 			}
 		}
 	}
@@ -666,6 +674,9 @@ func turn(f flags, sess *session, model, text string, images, prior int, lines c
 		durText, command, _ := strings.Cut(arg, " ")
 		dur, _ := time.ParseDuration(durText)
 		startTask(dur, command, false, sess, model)
+		if d, err := time.ParseDuration(os.Getenv("FAKECLAUDE_REPLY_DELAY")); err == nil {
+			time.Sleep(d)
+		}
 		reply(model, "started")
 	case "fake:wait":
 		dur, _ := time.ParseDuration(arg)
@@ -792,9 +803,26 @@ func startTask(dur time.Duration, command string, own bool, sess *session, model
 	emit(map[string]any{"type": "user", "parent_tool_use_id": nil, "message": map[string]any{"role": "user", "content": []any{map[string]any{"type": "tool_result", "tool_use_id": t.toolUse,
 		"content": "Command running in background with ID: " + t.id + ". Output is being written to: " + t.outFile, "is_error": false}}}})
 	tasksMu.Lock()
-	t.timer = time.AfterFunc(dur, func() { endTask(t.id, true, sess, model) })
+	t.dur = dur
+	if own {
+		t.timer = time.AfterFunc(dur, func() { endTask(t.id, true, sess, model) })
+	} else {
+		waiting = append(waiting, t)
+	}
 	tasksMu.Unlock()
 	return t
+}
+
+// runWaiting starts the time of the tasks the turn that has just ended started (those still running).
+func runWaiting(sess *session, model string) {
+	tasksMu.Lock()
+	defer tasksMu.Unlock()
+	for _, t := range waiting {
+		if tasks[t.id] == t {
+			t.timer = time.AfterFunc(t.dur, func() { endTask(t.id, true, sess, model) })
+		}
+	}
+	waiting = nil
 }
 
 // backgroundList is the background_tasks_changed list of the running tasks; tasksMu is held.
@@ -817,7 +845,9 @@ func endTask(id string, completed bool, sess *session, model string) {
 	if t == nil {
 		return
 	}
-	t.timer.Stop()
+	if t.timer != nil {
+		t.timer.Stop()
+	}
 	patch, status := "completed", "completed"
 	if !completed {
 		patch, status = "killed", "stopped"

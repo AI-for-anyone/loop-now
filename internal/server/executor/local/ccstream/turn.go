@@ -303,7 +303,10 @@ func (c *Client) background(m wireLine, obs Observer) {
 		delete(c.tasks, m.TaskID)
 		c.ended[m.TaskID] = true
 		if bo != nil {
-			bo.TaskEnded(TaskEnd{ID: m.TaskID, Status: m.Status, OutputFile: m.OutputFile, Summary: m.Summary})
+			c.mu.Lock()
+			inTurn := c.turn != nil
+			c.mu.Unlock()
+			bo.TaskEnded(TaskEnd{ID: m.TaskID, Status: m.Status, OutputFile: m.OutputFile, Summary: m.Summary, InTurn: inTurn})
 		}
 	}
 }

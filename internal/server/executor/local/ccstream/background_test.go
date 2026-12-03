@@ -84,8 +84,8 @@ func TestBackgroundTaskThenSelfTurn(t *testing.T) {
 		t.Fatalf("started once, with its command: %+v", started)
 	}
 	end := recv(t, obs.ended, "the end")
-	if end.ID != "b1" || end.Status != "completed" || end.OutputFile == "" {
-		t.Fatalf("end: %+v", end)
+	if end.ID != "b1" || end.Status != "completed" || end.OutputFile == "" || end.InTurn {
+		t.Fatalf("end, between turns: %+v", end)
 	}
 	// The output file is in the test's own temp folder, which the test removes: nothing is left in the system's.
 	if !strings.HasPrefix(end.OutputFile, filepath.Dir(t.TempDir())+string(filepath.Separator)) {
@@ -171,7 +171,9 @@ func TestTaskEndedDuringTurn(t *testing.T) {
 	if res, err := c.Prompt(ctx(t), "fake:wait 500ms", newSink()); err != nil || res.Text != "waited" {
 		t.Fatalf("%+v %v", res, err)
 	}
-	recv(t, obs.ended, "the end")
+	if end := recv(t, obs.ended, "the end"); !end.InTurn {
+		t.Fatalf("ended in a turn: %+v", end)
+	}
 	select {
 	case s := <-turns:
 		t.Fatalf("no self turn, got one: %+v", s)

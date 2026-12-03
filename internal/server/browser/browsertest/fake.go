@@ -25,6 +25,9 @@ type Tab struct {
 	Handed bool `json:"handed,omitempty"`
 }
 
+// HeldTabs is what Hold takes to hold the lists of tabs sent after calls.
+const HeldTabs = "tabs"
+
 // Call is a call the fake received.
 type Call struct {
 	Method string
@@ -44,18 +47,24 @@ type Welcome struct {
 type Extension struct {
 	Welcome Welcome
 
-	c        *ws.Conn
-	mu       sync.Mutex
-	tabs     map[int]*Tab
-	released []int // the tabs given back to the person (still open)
-	next     int
-	calls    []Call
-	answers  map[int64]chan Answer
-	asked    int64
-	pongs    int
-	hold     map[string]chan struct{}
-	element  map[string]string // ref -> name, for describe
-	done     chan struct{}
+	c          *ws.Conn
+	mu         sync.Mutex
+	tabs       map[int]*Tab
+	released   []int // the tabs given back to the person (still open)
+	next       int
+	calls      []Call
+	answers    map[int64]chan Answer
+	asked      int64
+	pongs      int
+	hold       map[string]chan struct{}
+	oldAnswers bool
+	// busy: lists of tabs are put off (putOff: one was), see Busy.
+	busy, putOff bool
+	answered     map[string]int // answers sent, by method
+	// holdResult are the methods whose calls act at once and hold only their answer.
+	holdResult map[string]chan struct{}
+	element    map[string]string // ref -> name, for describe
+	done       chan struct{}
 }
 
 // Options of a fake connection.
@@ -66,6 +75,9 @@ type Options struct {
 	Tabs    []Tab // Agent tabs it already has (a reconnect)
 	// Source is how it found the server (folder, pairing, nativeHost); empty says nothing, like an older extension.
 	Source string
+	// OldAnswers answers close_all as older extensions did: without the Agent tabs left (they come only in the list
+	// sent after it).
+	OldAnswers bool
 }
 
 // Connect connects to a server's extension endpoint (a ws:// address) and says hello. A refused hello is not an
@@ -79,8 +91,8 @@ func Connect(url string, o Options) (*Extension, error) {
 	if err != nil {
 		return nil, err
 	}
-	e := &Extension{c: c, tabs: map[int]*Tab{}, next: 100, hold: map[string]chan struct{}{}, element: map[string]string{}, done: make(chan struct{}),
-		answers: map[int64]chan Answer{}}
+	e := &Extension{c: c, tabs: map[int]*Tab{}, next: 100, hold: map[string]chan struct{}{}, holdResult: map[string]chan struct{}{}, element: map[string]string{}, done: make(chan struct{}),
+		answers: map[int64]chan Answer{}, oldAnswers: o.OldAnswers, answered: map[string]int{}}
 	for _, t := range o.Tabs {
 		cp := t
 		e.tabs[t.TabID] = &cp
@@ -164,7 +176,8 @@ func (e *Extension) Calls() []Call {
 	return append([]Call(nil), e.calls...)
 }
 
-// Hold makes calls of a method wait until the returned function is called.
+// Hold makes calls of a method wait, before they do anything, until the returned function is called. Hold(HeldTabs)
+// holds the list of tabs a call sends after it changed them (the real extension sends it a moment later).
 func (e *Extension) Hold(method string) func() {
 	ch := make(chan struct{})
 	e.mu.Lock()
@@ -172,6 +185,45 @@ func (e *Extension) Hold(method string) func() {
 	e.mu.Unlock()
 	var once sync.Once
 	return func() { once.Do(func() { close(ch) }) }
+}
+
+// HoldResult makes calls of a method do their work at once (by the time Calls lists them) and hold their answer until
+// the returned function is called, as when Chrome is slow to confirm the last step.
+func (e *Extension) HoldResult(method string) func() {
+	ch := make(chan struct{})
+	e.mu.Lock()
+	e.holdResult[method] = ch
+	e.mu.Unlock()
+	var once sync.Once
+	return func() { once.Do(func() { close(ch) }) }
+}
+
+// Busy makes the extension send no list of its tabs until the returned function is called, then the one it put off (if
+// any), with the tabs it has then: an older extension sends its list a moment after its tabs last changed, so a page in
+// one of its tabs that keeps changing (its title every few ms) puts the list off for as long as it changes.
+func (e *Extension) Busy() func() {
+	e.mu.Lock()
+	e.busy = true
+	e.mu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			e.mu.Lock()
+			defer e.mu.Unlock()
+			e.busy = false
+			if e.putOff {
+				e.putOff = false
+				_ = e.send(map[string]any{"type": "tabs", "tabs": e.list()})
+			}
+		})
+	}
+}
+
+// Answered is how many calls of a method the extension has answered (sent the result of).
+func (e *Extension) Answered(method string) int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.answered[method]
 }
 
 // Name gives an element ref the name describe reports.
@@ -275,11 +327,20 @@ func (e *Extension) list() []Tab {
 	return out
 }
 
+// ReportTabs tells the server the Agent tabs now, as the extension does after a change.
+func (e *Extension) ReportTabs() error { return e.sendTabs() }
+
+// sendTabs tells the server the Agent tabs. The table stays as listed until the list is sent, so lists go out in the
+// order the table changed, as from the real extension (one thread lists and sends): a list made before a call's change
+// never follows that call's result.
 func (e *Extension) sendTabs() error {
 	e.mu.Lock()
-	l := e.list()
-	e.mu.Unlock()
-	return e.send(map[string]any{"type": "tabs", "tabs": l})
+	defer e.mu.Unlock()
+	if e.busy {
+		e.putOff = true
+		return nil
+	}
+	return e.send(map[string]any{"type": "tabs", "tabs": e.list()})
 }
 
 func (e *Extension) loop() {
@@ -315,27 +376,62 @@ func (e *Extension) loop() {
 			e.mu.Unlock()
 		case "call":
 			e.mu.Lock()
+			hold, holdResult := e.hold[m.Method], e.holdResult[m.Method]
+			e.mu.Unlock()
+			var result any
+			var errText string
+			var changed, acted bool
+			if holdResult != nil {
+				// It acts at once; only its answer waits.
+				result, errText, changed = e.answer(m.Method, m.Params)
+				acted = true
+			}
+			e.mu.Lock()
 			e.calls = append(e.calls, Call{Method: m.Method, Params: m.Params})
-			hold := e.hold[m.Method]
 			e.mu.Unlock()
 			go func() {
-				if hold != nil {
-					<-hold
+				if acted {
+					<-holdResult
+				} else {
+					if hold != nil {
+						<-hold
+					}
+					result, errText, changed = e.answer(m.Method, m.Params)
 				}
-				result, errText, changed := e.answer(m.Method, m.Params)
+				if m.Method == "close_all" && errText == "" && !e.oldAnswers {
+					result = e.answerTabs()
+				}
 				msg := map[string]any{"type": "result", "id": m.ID}
 				if errText != "" {
 					msg["error"] = errText
 				} else {
 					msg["result"] = result
 				}
-				_ = e.send(msg)
+				if e.send(msg) == nil {
+					e.mu.Lock()
+					e.answered[m.Method]++
+					e.mu.Unlock()
+				}
 				if changed {
+					e.mu.Lock()
+					held := e.hold[HeldTabs]
+					e.mu.Unlock()
+					if held != nil {
+						<-held
+					}
 					_ = e.sendTabs()
 				}
 			}()
 		}
 	}
+}
+
+// answerTabs is close_all's answer: the Agent tabs left, as the extension has them when it sends the answer (after its
+// work, so a tab handed over meanwhile is on it).
+func (e *Extension) answerTabs() map[string]any {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return map[string]any{"tabs": e.list()}
 }
 
 func num(v any) int {
@@ -402,7 +498,8 @@ func (e *Extension) answer(method string, p map[string]any) (any, string, bool) 
 		}
 		return map[string]any{}, "", true
 	case "close_all":
-		// Tabs the Agents opened close; tabs the person handed over go back to them.
+		// Tabs the Agents opened close; tabs the person handed over go back to them. The answer says which are left
+		// (see answerTabs).
 		for id, t := range e.tabs {
 			if t.Handed {
 				e.released = append(e.released, id)

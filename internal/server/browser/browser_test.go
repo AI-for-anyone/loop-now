@@ -408,6 +408,248 @@ func TestStopAllClosesTheGroupAndEndsCallsInProgress(t *testing.T) {
 	}
 }
 
+// roundTrip returns once the server has read everything the extension sent before (it reads in order and answers a
+// ping).
+func roundTrip(t *testing.T, x *browsertest.Extension) {
+	t.Helper()
+	n := x.Pongs()
+	if err := x.Ping(); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return x.Pongs() > n })
+}
+
+// stopWhile runs Stop all while the extension holds close_all (release lets it go on: from Hold, nothing is closed
+// yet; from HoldResult, the tabs are closed and only the answer waits) and the list of tabs it sends after closing;
+// meanwhile runs in between. The extension's answer says which Agent tabs are left: Stop answers with them at once,
+// the list after closing still held (it may not come for long: a page that keeps changing delays it). From an older
+// extension (OldAnswers), whose answer says nothing, Stop must not answer before that list. It returns the tabs Stop
+// answered with.
+func stopWhile(t *testing.T, e *env, x *browsertest.Extension, old bool, release func(), meanwhile func()) []apitypes.BrowserTab {
+	t.Helper()
+	list := x.Hold(browsertest.HeldTabs)
+	defer list()
+	stopped := make(chan error, 1)
+	go func() { stopped <- e.svc.Stop(context.Background()) }()
+	waitFor(t, func() bool { c := x.Calls(); return len(c) > 0 && c[len(c)-1].Method == "close_all" })
+	meanwhile()
+	release()
+	if old {
+		select {
+		case err := <-stopped:
+			st, _ := e.svc.State(context.Background())
+			t.Fatalf("Stop answered before the extension's list after closing (%v), with %+v", err, st.Tabs)
+		case <-time.After(300 * time.Millisecond):
+		}
+		list()
+	}
+	select {
+	case err := <-stopped:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Stop did not answer")
+	}
+	st, err := e.svc.State(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st.Tabs
+}
+
+// eachExtension runs a Stop test with an extension that answers close_all with the tabs left and with an older one.
+func eachExtension(t *testing.T, test func(t *testing.T, old bool)) {
+	t.Run("answer lists the tabs", func(t *testing.T) { test(t, false) })
+	t.Run("older extension", func(t *testing.T) { test(t, true) })
+}
+
+// A list of tabs the extension sent before it closed them can come in after Stop forgot the tabs: Stop answers with
+// what the extension has after closing, so they are not listed.
+func TestStopAllForgetsTabsListedAgainWhileClosing(t *testing.T) {
+	eachExtension(t, func(t *testing.T, old bool) {
+		e := newEnv(t)
+		x := e.connect(browsertest.Options{OldAnswers: old})
+		e.open(e.a, "https://example.com")
+		tabs := stopWhile(t, e, x, old, x.Hold("close_all"), func() {
+			if err := x.ReportTabs(); err != nil { // sent before it closed them
+				t.Fatal(err)
+			}
+		})
+		if len(x.Tabs()) != 0 || len(tabs) != 0 {
+			t.Fatalf("extension %+v, Stop answered %+v", x.Tabs(), tabs)
+		}
+	})
+}
+
+// A tab an Agent opens after Stop began but before the extension started closing is closed with the others, and not
+// listed.
+func TestStopAllForgetsATabOpenedBeforeTheExtensionClosed(t *testing.T) {
+	eachExtension(t, func(t *testing.T, old bool) {
+		e := newEnv(t)
+		x := e.connect(browsertest.Options{OldAnswers: old})
+		e.open(e.a, "https://example.com")
+		tabs := stopWhile(t, e, x, old, x.Hold("close_all"), func() {
+			if res := e.run(e.a, "tabs_create", `{"url":"https://example.org/"}`); res.IsError {
+				t.Fatalf("tabs_create: %s", text(res))
+			}
+		})
+		if len(x.Tabs()) != 0 || len(tabs) != 0 {
+			t.Fatalf("extension %+v, Stop answered %+v", x.Tabs(), tabs)
+		}
+	})
+}
+
+// A tab the person hands over to an Agent after the extension closed the others (its answer still on the way) is not
+// one Stop closed: it stays, and stays listed.
+func TestStopAllKeepsATabHandedOverWhileClosing(t *testing.T) {
+	eachExtension(t, func(t *testing.T, old bool) {
+		e := newEnv(t)
+		x := e.connect(browsertest.Options{OldAnswers: old})
+		e.open(e.a, "https://example.com")
+		tabs := stopWhile(t, e, x, old, x.HoldResult("close_all"), func() {
+			if a, err := x.HandOver(77, e.a.String(), "https://mail.example/", "Mail"); err != nil || a.Error != "" {
+				t.Fatalf("hand over: %+v %v", a, err)
+			}
+		})
+		if got := x.Tabs(); len(got) != 1 || !got[77].Handed {
+			t.Fatalf("the extension's tabs: %+v", got)
+		}
+		if len(tabs) != 1 || tabs[0].TabID != 77 || !tabs[0].HandedOver {
+			t.Fatalf("Stop answered with: %+v", tabs)
+		}
+	})
+}
+
+// The same tab handed over again after Stop gave it back (its answer still on the way) is the Agent's again: Stop
+// lists it.
+func TestStopAllListsATabHandedOverAgainWhileClosing(t *testing.T) {
+	eachExtension(t, func(t *testing.T, old bool) {
+		e := newEnv(t)
+		x := e.connect(browsertest.Options{OldAnswers: old})
+		if a, err := x.HandOver(77, e.a.String(), "https://mail.example/", "Mail"); err != nil || a.Error != "" {
+			t.Fatalf("hand over: %+v %v", a, err)
+		}
+		roundTrip(t, x) // the list the hand-over sent is in before the stop
+		tabs := stopWhile(t, e, x, old, x.HoldResult("close_all"), func() {
+			if r := x.Released(); len(r) != 1 || r[0] != 77 {
+				t.Fatalf("not given back: %v", r)
+			}
+			if a, err := x.HandOver(77, e.a.String(), "https://mail.example/", "Mail"); err != nil || a.Error != "" {
+				t.Fatalf("hand over again: %+v %v", a, err)
+			}
+		})
+		if got := x.Tabs(); len(got) != 1 || !got[77].Handed {
+			t.Fatalf("the extension's tabs: %+v", got)
+		}
+		if len(tabs) != 1 || tabs[0].TabID != 77 || !tabs[0].HandedOver {
+			t.Fatalf("Stop answered with: %+v", tabs)
+		}
+	})
+}
+
+// When the extension disconnects after Stop all was sent and before it said which Agent tabs it has left (before its
+// answer, or before the list an older extension sends after it), Stop says it did not confirm, at once, and does not
+// answer with a list from before (one it sent before closing listed the tabs again): the tabs Loop Now remembered are
+// forgotten, as without an extension. Stop all again, with no extension connected, answers.
+func TestStopAllWhenTheExtensionGoesAwayFirstIsUnconfirmed(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		old, answered bool
+	}{
+		{"before its answer", false, false},
+		{"older extension, before its answer", true, false},
+		{"older extension, after its answer, before its list", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			x := e.connect(browsertest.Options{OldAnswers: tc.old})
+			e.open(e.a, "https://example.com")
+			defer x.Hold(browsertest.HeldTabs)()
+			release := x.Hold("close_all")
+			defer release()
+			stopped := make(chan error, 1)
+			go func() { stopped <- e.svc.Stop(context.Background()) }()
+			waitFor(t, func() bool { c := x.Calls(); return len(c) > 0 && c[len(c)-1].Method == "close_all" })
+			if err := x.ReportTabs(); err != nil { // sent before it closed them
+				t.Fatal(err)
+			}
+			roundTrip(t, x)
+			if tc.answered {
+				release() // it closes them and answers; the list after it is held
+				waitFor(t, func() bool { return x.Answered("close_all") == 1 })
+				roundTrip(t, x) // the answer is in
+			}
+			x.Close()
+			select {
+			case err := <-stopped:
+				if !apperr.Is(err, apperr.CodeBrowserStopUnconfirmed) {
+					st, _ := e.svc.State(context.Background())
+					t.Fatalf("Stop answered %v with the tabs %+v, the extension gone", err, st.Tabs)
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatal("Stop waited for an extension that is gone")
+			}
+			if st, _ := e.svc.State(context.Background()); st.Extension.Connected || len(st.Tabs) != 0 {
+				t.Fatalf("after Stop all, the extension gone: connected %v, tabs %+v", st.Extension.Connected, st.Tabs)
+			}
+			if err := e.svc.Stop(context.Background()); err != nil {
+				t.Fatalf("Stop all again, no extension: %v", err)
+			}
+		})
+	}
+}
+
+// An extension older than 0.3.1 answers close_all with nothing and lists its tabs only once they have not changed for
+// a moment: while a page in one of its tabs keeps changing, no list comes. Stop must not answer as if the list Loop Now
+// had were the state after stopping (a tab handed over and taken back meanwhile is still on it): it says the extension
+// did not confirm, and the tabs follow once the extension lists them.
+func TestStopAllWithNoListFromAnOlderExtensionIsUnconfirmed(t *testing.T) {
+	e := newEnv(t)
+	e.svc.ListWait = 300 * time.Millisecond
+	x := e.connect(browsertest.Options{OldAnswers: true})
+	e.open(e.a, "https://example.com")
+	roundTrip(t, x)
+	busy := x.Busy()
+	defer busy()
+	release := x.HoldResult("close_all")
+	stopped := make(chan error, 1)
+	go func() { stopped <- e.svc.Stop(context.Background()) }()
+	waitFor(t, func() bool { c := x.Calls(); return len(c) > 0 && c[len(c)-1].Method == "close_all" })
+	if a, err := x.HandOver(77, e.a.String(), "https://mail.example/", "Mail"); err != nil || a.Error != "" {
+		t.Fatalf("hand over: %+v %v", a, err)
+	}
+	if err := x.TakeBackByHand(77); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	var err error
+	select {
+	case err = <-stopped:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Stop did not answer")
+	}
+	if !apperr.Is(err, apperr.CodeBrowserStopUnconfirmed) {
+		st, _ := e.svc.State(context.Background())
+		t.Fatalf("Stop answered %v with the tabs %+v; the extension has %+v", err, st.Tabs, x.Tabs())
+	}
+	busy()
+	waitFor(t, func() bool { st, _ := e.svc.State(context.Background()); return len(st.Tabs) == 0 })
+}
+
+// Stop does not answer as if the tabs were closed when the extension never answers close_all.
+func TestStopAllThatTheExtensionDoesNotAnswerIsUnconfirmed(t *testing.T) {
+	e := newEnv(t)
+	x := e.connect(browsertest.Options{})
+	e.open(e.a, "https://example.com")
+	e.svc.CallTimeout = 300 * time.Millisecond
+	defer x.Hold("close_all")()
+	if err := e.svc.Stop(context.Background()); !apperr.Is(err, apperr.CodeBrowserStopUnconfirmed) {
+		st, _ := e.svc.State(context.Background())
+		t.Fatalf("Stop answered %v with the tabs %+v; the extension has %+v", err, st.Tabs, x.Tabs())
+	}
+}
+
 // When the reply ends while an action waits for the person, the request is cancelled as the reply ending, even if the
 // CLI never cancels its tool call.
 func TestTheReplyEndingEndsAWaitingAction(t *testing.T) {
@@ -609,6 +851,28 @@ func TestReleaseClosesTheTabsOfAnInstanceThatEnded(t *testing.T) {
 	if len(st.Tabs) != 1 || st.Tabs[0].TabID != theirs {
 		t.Fatalf("state tabs: %+v", st.Tabs)
 	}
+}
+
+// Like Stop: a list of tabs the extension sent before it closed an ended instance's tabs does not keep them listed.
+func TestReleaseForgetsTabsListedAgainWhileClosing(t *testing.T) {
+	e := newEnv(t)
+	x := e.connect(browsertest.Options{})
+	e.open(e.a, "https://example.com/1")
+	theirs := e.open(e.b, "https://example.com/2")
+	release := x.Hold("close_tabs")
+	defer release()
+	defer x.Hold(browsertest.HeldTabs)() // the list after closing comes later
+	e.svc.Release(e.a)
+	waitFor(t, func() bool { c := x.Calls(); return len(c) > 0 && c[len(c)-1].Method == "close_tabs" })
+	if err := x.ReportTabs(); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { st, _ := e.svc.State(context.Background()); return len(st.Tabs) == 2 }) // listed again
+	release()
+	waitFor(t, func() bool {
+		st, _ := e.svc.State(context.Background())
+		return len(st.Tabs) == 1 && st.Tabs[0].TabID == theirs
+	})
 }
 
 func TestTheConsoleClosesOneTab(t *testing.T) {

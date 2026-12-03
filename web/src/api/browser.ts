@@ -15,11 +15,13 @@ export function useBrowser() {
 }
 
 // "Stop all": the tabs the Agents opened close, the ones the person handed over go back to them, and browser actions in progress end.
+// When it fails (the extension did not confirm, browser_stop_unconfirmed), the tabs are read again at once: some may be closed.
 export function useStopBrowser() {
   const client = useQueryClient()
   return useMutation<Schemas['BrowserState'], ApiError>({
     mutationFn: () => call(api.POST('/browser/stop')),
     onSuccess: (state) => client.setQueryData(browserKeys.state, state),
+    onError: () => client.invalidateQueries({ queryKey: browserKeys.state }),
   })
 }
 

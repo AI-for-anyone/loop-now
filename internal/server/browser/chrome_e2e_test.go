@@ -18,6 +18,8 @@ import (
 
 	"github.com/google/uuid"
 
+	"loop-now/internal/server/apitypes"
+	"loop-now/internal/server/apperr"
 	"loop-now/internal/server/browser"
 	"loop-now/internal/server/executor"
 	"loop-now/internal/server/store"
@@ -137,6 +139,40 @@ func (c *chromePipe) sendTo(t *testing.T, session, method string, params any) js
 	}
 }
 
+// openPopup opens the extension's popup page in a tab of its own and returns a function that evaluates a JavaScript
+// expression there (awaited) and returns its value as JSON, as the popup drives the extension.
+func openPopup(t *testing.T, c *chromePipe, extensionID string) func(js string) string {
+	t.Helper()
+	var popupTarget struct {
+		TargetID string `json:"targetId"`
+	}
+	_ = json.Unmarshal(c.send(t, "Target.createTarget", map[string]any{"url": "chrome-extension://" + extensionID + "/popup.html"}), &popupTarget)
+	var attached struct {
+		SessionID string `json:"sessionId"`
+	}
+	_ = json.Unmarshal(c.send(t, "Target.attachToTarget", map[string]any{"targetId": popupTarget.TargetID, "flatten": true}), &attached)
+	popup := func(js string) string {
+		t.Helper()
+		var r struct {
+			Result struct {
+				Value string `json:"value"`
+			} `json:"result"`
+			ExceptionDetails json.RawMessage `json:"exceptionDetails"`
+		}
+		raw := c.sendTo(t, attached.SessionID, "Runtime.evaluate", map[string]any{"expression": "(async () => JSON.stringify(await (" + js + ")))()", "awaitPromise": true, "returnByValue": true})
+		if json.Unmarshal(raw, &r) != nil || r.ExceptionDetails != nil {
+			t.Fatalf("popup %s: %s", js, raw)
+		}
+		return r.Result.Value
+	}
+	for deadline := time.Now().Add(10 * time.Second); popup(`Promise.resolve(location.protocol + typeof globalThis.chrome?.tabs)`) != `"chrome-extension:object"`; time.Sleep(100 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the popup page never loaded")
+		}
+	}
+	return popup
+}
+
 // TestRealChrome loads the built extension (LOOP_NOW_TEST_EXTENSION_DIR, extension/dist) into a headless Chrome
 // (LOOP_NOW_TEST_CHROME) on a profile of its own and runs every browser tool against a local page. It is skipped
 // unless both are set.
@@ -206,33 +242,7 @@ func TestRealChrome(t *testing.T) {
 	// A tab of the person's and the popup page in a tab of its own (driven below as the popup drives the extension),
 	// opened before any Agent tab so that neither has an Agent tab as its opener.
 	c.send(t, "Target.createTarget", map[string]any{"url": srv.URL + "/mine"})
-	var popupTarget struct {
-		TargetID string `json:"targetId"`
-	}
-	_ = json.Unmarshal(c.send(t, "Target.createTarget", map[string]any{"url": "chrome-extension://" + loaded.ID + "/popup.html"}), &popupTarget)
-	var attached struct {
-		SessionID string `json:"sessionId"`
-	}
-	_ = json.Unmarshal(c.send(t, "Target.attachToTarget", map[string]any{"targetId": popupTarget.TargetID, "flatten": true}), &attached)
-	popup := func(js string) string {
-		t.Helper()
-		var r struct {
-			Result struct {
-				Value string `json:"value"`
-			} `json:"result"`
-			ExceptionDetails json.RawMessage `json:"exceptionDetails"`
-		}
-		raw := c.sendTo(t, attached.SessionID, "Runtime.evaluate", map[string]any{"expression": "(async () => JSON.stringify(await (" + js + ")))()", "awaitPromise": true, "returnByValue": true})
-		if json.Unmarshal(raw, &r) != nil || r.ExceptionDetails != nil {
-			t.Fatalf("popup %s: %s", js, raw)
-		}
-		return r.Result.Value
-	}
-	for deadline := time.Now().Add(10 * time.Second); popup(`Promise.resolve(location.protocol + typeof globalThis.chrome?.tabs)`) != `"chrome-extension:object"`; time.Sleep(100 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("the popup page never loaded")
-		}
-	}
+	popup := openPopup(t, c, loaded.ID)
 	who := browser.Who{Instance: a.ID, Agent: a.ID}
 	run := func(tool string, input any) (string, bool, []string) {
 		t.Helper()
@@ -593,5 +603,251 @@ func TestRealChromeDebuggerBar(t *testing.T) {
 	time.Sleep(time.Second)
 	if h := height(); h != plain {
 		t.Fatalf("a screenshot after the bar went brought it back: %d", h)
+	}
+}
+
+// TestRealChromeListsAPageThatKeepsChanging checks, in a real Chrome, that the extension still sends its list of Agent
+// tabs while a page keeps changing (its title every 25 ms), at least once a second, and that Stop all then answers
+// with no Agent tab (LOOP_NOW_TEST_CHROME and LOOP_NOW_TEST_EXTENSION_DIR, as TestRealChrome).
+func TestRealChromeListsAPageThatKeepsChanging(t *testing.T) {
+	bin, ext := os.Getenv("LOOP_NOW_TEST_CHROME"), os.Getenv("LOOP_NOW_TEST_EXTENSION_DIR")
+	if bin == "" || ext == "" {
+		t.Skip("set LOOP_NOW_TEST_CHROME and LOOP_NOW_TEST_EXTENSION_DIR to run it")
+	}
+	ctx := context.Background()
+	st := sqlitetest.NewStore(t)
+	dc, err := st.EnsureDefaults(ctx, "Org", "Project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := st.CreateAgentWithSettings(ctx, store.ProjectScope(dc.Project.ID), "leader", "claude-code", "m", "", nil, nil, store.AgentSettings{ChromeAccess: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := &browser.Service{Store: st, Callers: callers{a.ID: {Mode: executor.ModeFull, Runtime: "claude-code", Chrome: true}}, Asker: &asker{}, CallTimeout: 30 * time.Second}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+browser.ConnectPath, func(w http.ResponseWriter, r *http.Request) { svc.ServeExtension(w, r) })
+	mux.HandleFunc("GET /busy", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte(`<title>tick 0</title><script>let n = 0; setInterval(() => { document.title = 'tick ' + ++n }, 25)</script>`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	dir := t.TempDir()
+	folder, err := browser.PrepareFolder(ext, filepath.Join(dir, "ext"), srv.URL, testKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.Key, svc.Folder, svc.Bundled = folder.Key, folder.Path, folder.Version
+	c := startChrome(t, bin, filepath.Join(dir, "profile"))
+	if r := c.send(t, "Extensions.loadUnpacked", map[string]any{"path": folder.Path}); !strings.Contains(string(r), `"id"`) {
+		t.Fatalf("loadUnpacked: %s", r)
+	}
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		if s, _ := svc.State(ctx); s.Extension.Connected {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the extension never connected")
+		}
+	}
+	if res, err := svc.Run(ctx, browser.Who{Instance: a.ID, Agent: a.ID}, "tabs_create", []byte(`{"url":"`+srv.URL+`/busy"}`)); err != nil || res.IsError {
+		t.Fatalf("tabs_create: %+v %v", res, err)
+	}
+	// In front, where Chrome does not slow the page's timers down to once a second (a tab in the background changes
+	// its title only that often, which leaves the lists their quiet moment).
+	var targets struct {
+		TargetInfos []struct {
+			TargetID string `json:"targetId"`
+			URL      string `json:"url"`
+		} `json:"targetInfos"`
+	}
+	_ = json.Unmarshal(c.send(t, "Target.getTargets", map[string]any{}), &targets)
+	for _, ti := range targets.TargetInfos {
+		if strings.HasSuffix(ti.URL, "/busy") {
+			c.send(t, "Target.activateTarget", map[string]any{"targetId": ti.TargetID})
+		}
+	}
+	// Each list the extension sends brings the title the page has then.
+	titles := map[string]bool{}
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline) && len(titles) < 3; time.Sleep(50 * time.Millisecond) {
+		if s, _ := svc.State(ctx); len(s.Tabs) == 1 {
+			titles[s.Tabs[0].Title] = true
+		}
+	}
+	if len(titles) < 3 {
+		t.Fatalf("the lists stopped while the page kept changing: titles seen %v", titles)
+	}
+	if err := svc.Stop(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := svc.State(ctx); len(s.Tabs) != 0 {
+		t.Fatalf("after Stop all: %+v", s.Tabs)
+	}
+}
+
+// TestRealChromeStopAllWhileATabKeepsChanging checks, in a real Chrome, what Stop all answers when, while it runs, the
+// person hands an Agent a page that keeps changing (its title every 25 ms, in front) and hands another tab over and
+// takes it back: only what the extension said it has left after closing, never the list Loop Now had (with the tab
+// taken back). The extension 0.3.1 says it in its answer; an older one (LOOP_NOW_TEST_EXTENSION_DIR built from an
+// older commit) only in its next list of tabs, which that page puts off: Stop answers browser_stop_unconfirmed then.
+// LOOP_NOW_TEST_CHROME and LOOP_NOW_TEST_EXTENSION_DIR as TestRealChrome.
+func TestRealChromeStopAllWhileATabKeepsChanging(t *testing.T) {
+	bin, ext := os.Getenv("LOOP_NOW_TEST_CHROME"), os.Getenv("LOOP_NOW_TEST_EXTENSION_DIR")
+	if bin == "" || ext == "" {
+		t.Skip("set LOOP_NOW_TEST_CHROME and LOOP_NOW_TEST_EXTENSION_DIR to run it")
+	}
+	ctx := context.Background()
+	st := sqlitetest.NewStore(t)
+	dc, err := st.EnsureDefaults(ctx, "Org", "Project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := st.CreateAgentWithSettings(ctx, store.ProjectScope(dc.Project.ID), "leader", "claude-code", "m", "", nil, nil, store.AgentSettings{ChromeAccess: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := &browser.Service{Store: st, Callers: callers{a.ID: {Mode: executor.ModeFull, Runtime: "claude-code", Chrome: true}}, Asker: &asker{}, CallTimeout: 30 * time.Second}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+browser.ConnectPath, func(w http.ResponseWriter, r *http.Request) { svc.ServeExtension(w, r) })
+	page := func(path, body string) {
+		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = w.Write([]byte(body))
+		})
+	}
+	page("/busy", `<title>tick 0</title><script>let n = 0; setInterval(() => { document.title = 'tick ' + ++n }, 25)</script>`)
+	page("/mine", `<title>My mail</title><h1>Inbox of the person</h1>`)
+	page("/agent", `<title>Agent page</title><p>Opened by the Agent</p>`)
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	dir := t.TempDir()
+	folder, err := browser.PrepareFolder(ext, filepath.Join(dir, "ext"), srv.URL, testKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.Key, svc.Folder, svc.Bundled = folder.Key, folder.Path, folder.Version
+	c := startChrome(t, bin, filepath.Join(dir, "profile"))
+	var loaded struct {
+		ID string `json:"id"`
+	}
+	if r := c.send(t, "Extensions.loadUnpacked", map[string]any{"path": folder.Path}); json.Unmarshal(r, &loaded) != nil || loaded.ID == "" {
+		t.Fatalf("loadUnpacked: %s", r)
+	}
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		if s, _ := svc.State(ctx); s.Extension.Connected {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the extension never connected")
+		}
+	}
+	// The person's two tabs and the popup, before any Agent tab (so none has an Agent tab as its opener).
+	var busyTarget struct {
+		TargetID string `json:"targetId"`
+	}
+	_ = json.Unmarshal(c.send(t, "Target.createTarget", map[string]any{"url": srv.URL + "/busy"}), &busyTarget)
+	c.send(t, "Target.createTarget", map[string]any{"url": srv.URL + "/mine"})
+	popup := openPopup(t, c, loaded.ID)
+	tabID := func(path string) int {
+		t.Helper()
+		var id int
+		for deadline := time.Now().Add(10 * time.Second); id == 0; time.Sleep(100 * time.Millisecond) {
+			_ = json.Unmarshal([]byte(popup(`chrome.tabs.query({url: '`+srv.URL+path+`'}).then(t => t[0]?.status === 'complete' ? t[0].id : 0)`)), &id)
+			if id == 0 && time.Now().After(deadline) {
+				t.Fatalf("the tab %s never loaded", path)
+			}
+		}
+		return id
+	}
+	busy, mine := tabID("/busy"), tabID("/mine")
+	res, err := svc.Run(ctx, browser.Who{Instance: a.ID, Agent: a.ID}, "tabs_create", []byte(`{"url":"`+srv.URL+`/agent"}`))
+	if err != nil || res.IsError {
+		t.Fatalf("tabs_create: %+v %v", res, err)
+	}
+	agentTab := tabID("/agent")
+	// In front, where Chrome does not slow the page's timers down to once a second.
+	c.send(t, "Target.activateTarget", map[string]any{"targetId": busyTarget.TargetID})
+	hand := func(id int, kind string) {
+		t.Helper()
+		if r := popup(fmt.Sprintf(`chrome.runtime.sendMessage({type: '%s', tabId: %d, agentId: '%s'})`, kind, id, a.ID)); strings.Contains(r, `"error"`) {
+			t.Fatalf("%s %d: %s", kind, id, r)
+		}
+	}
+
+	type answer struct {
+		err  error
+		tabs []apitypes.BrowserTab
+		at   time.Time
+	}
+	stopped := make(chan answer, 1)
+	go func() {
+		err := svc.Stop(ctx)
+		s, _ := svc.State(ctx)
+		stopped <- answer{err, s.Tabs, time.Now()}
+	}()
+	// The extension has closed the Agent's tab: close_all ran. The person hands the busy page over, then their mail tab,
+	// and takes the mail tab back.
+	waitFor(t, func() bool { return popup(fmt.Sprintf(`chrome.tabs.get(%d).then(() => 1, () => 0)`, agentTab)) == "0" })
+	var early *answer
+	select {
+	case r := <-stopped:
+		early = &r
+	default:
+	}
+	hand(busy, "hand-over")
+	hand(mine, "hand-over")
+	hand(mine, "take-back")
+	handed := time.Now()
+	r := early
+	if r == nil {
+		select {
+		case got := <-stopped:
+			r = &got
+		case <-time.After(20 * time.Second):
+			t.Fatal("Stop did not answer")
+		}
+	}
+	// What the extension has: the busy page only.
+	var left struct {
+		Tabs []struct {
+			TabID int `json:"tabId"`
+		} `json:"tabs"`
+	}
+	_ = json.Unmarshal([]byte(popup(`chrome.runtime.sendMessage({type: 'popup-state'})`)), &left)
+	if len(left.Tabs) != 1 || left.Tabs[0].TabID != busy {
+		t.Fatalf("the extension's tabs: %+v (busy page %d)", left.Tabs, busy)
+	}
+	s, _ := svc.State(ctx)
+	version := ""
+	if s.Extension.Version != nil {
+		version = *s.Extension.Version
+	}
+	ids := func(tabs []apitypes.BrowserTab) []int {
+		out := []int{}
+		for _, tb := range tabs {
+			out = append(out, tb.TabID)
+		}
+		return out
+	}
+	switch {
+	case early != nil:
+		// It answered before the person handed anything over: the extension had no Agent tab left.
+		if r.err != nil || len(r.tabs) != 0 {
+			t.Fatalf("Stop answered before the hand-overs: %v with %v", r.err, ids(r.tabs))
+		}
+		t.Logf("extension %s: Stop answered before the hand-overs, with no tab", version)
+	case r.at.Before(handed):
+		t.Logf("extension %s: Stop answered while the person handed tabs over: %v with %v", version, r.err, ids(r.tabs))
+	case r.err != nil:
+		if !apperr.Is(r.err, apperr.CodeBrowserStopUnconfirmed) {
+			t.Fatalf("Stop: %v", r.err)
+		}
+		t.Logf("extension %s: Stop answered after the hand-overs, unconfirmed: %v", version, r.err)
+	default:
+		if got := ids(r.tabs); len(got) != 1 || got[0] != busy {
+			t.Fatalf("extension %s: Stop answered with the tabs %v; the extension has only %d (tab %d was taken back)", version, got, busy, mine)
+		}
+		t.Logf("extension %s: Stop answered after the hand-overs with the busy page", version)
 	}
 }

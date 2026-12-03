@@ -36,7 +36,12 @@ func (e *env) withBrowser(callers browserCallers, asker executor.PermissionAsker
 
 func (e *env) connectExtension() *browsertest.Extension {
 	e.t.Helper()
-	x, err := browsertest.Connect("ws"+strings.TrimPrefix(e.srv.URL, "http")+browser.ConnectPath, browsertest.Options{Key: browserKey, Version: "0.4.0"})
+	return e.connectExtensionWith(browsertest.Options{Key: browserKey, Version: "0.4.0"})
+}
+
+func (e *env) connectExtensionWith(o browsertest.Options) *browsertest.Extension {
+	e.t.Helper()
+	x, err := browsertest.Connect("ws"+strings.TrimPrefix(e.srv.URL, "http")+browser.ConnectPath, o)
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -245,5 +250,61 @@ func TestBrowserPairingCode(t *testing.T) {
 	st := decode[apitypes.BrowserState](t, e.expect(200, "GET", "/browser", nil))
 	if st.StoreURL != nil || st.NativeHost.Installed || st.NativeHost.Browsers == nil {
 		t.Fatalf("state: %+v", st)
+	}
+}
+
+// "Stop all" answers 502 browser_stop_unconfirmed, not a list from before the stop, when an older extension (its
+// close_all answer says nothing) sends no list of its tabs in time: a page in one of them keeps changing.
+func TestBrowserStopUnconfirmed(t *testing.T) {
+	e := newEnv(t)
+	agent, err := e.st.CreateAgentWithSettings(context.Background(), store.ProjectScope(e.dc.Project.ID), "leader", "claude-code", "sonnet", "", nil, nil, store.AgentSettings{ChromeAccess: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := e.withBrowser(browserCallers{agent.ID: {Mode: executor.ModeFull, Runtime: "claude-code", Chrome: true}}, nil, nil)
+	svc.ListWait = 200 * time.Millisecond
+	x := e.connectExtensionWith(browsertest.Options{Key: browserKey, Version: "0.3.0", OldAnswers: true})
+	if res, err := svc.Run(context.Background(), browser.Who{Instance: agent.ID, Agent: agent.ID}, "tabs_create", []byte(`{"url":"https://example.com/"}`)); err != nil || res.IsError {
+		t.Fatalf("tabs_create: %+v %v", res, err)
+	}
+	defer x.Busy()()
+	e.expectError(502, "browser_stop_unconfirmed", "POST", "/browser/stop", nil)
+	if len(x.Tabs()) != 0 {
+		t.Fatalf("stop left tabs: %+v", x.Tabs())
+	}
+
+	// The extension disconnects while Stop all waits for its answer: 502 too, and the tabs Loop Now remembered are
+	// forgotten; Stop all again, with no extension, answers 200.
+	x = e.connectExtensionWith(browsertest.Options{Key: browserKey, Version: "0.3.1"})
+	if res, err := svc.Run(context.Background(), browser.Who{Instance: agent.ID, Agent: agent.ID}, "tabs_create", []byte(`{"url":"https://example.org/"}`)); err != nil || res.IsError {
+		t.Fatalf("tabs_create: %+v %v", res, err)
+	}
+	defer x.Hold("close_all")()
+	type answer struct {
+		code int
+		body []byte
+	}
+	answered := make(chan answer, 1)
+	go func() {
+		code, body, _ := e.do("POST", "/browser/stop", nil)
+		answered <- answer{code, body}
+	}()
+	for deadline := time.Now().Add(5 * time.Second); len(x.Calls()) == 0 || x.Calls()[len(x.Calls())-1].Method != "close_all"; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("close_all never came")
+		}
+	}
+	x.Close()
+	select {
+	case a := <-answered:
+		var eb apitypes.ErrorBody
+		if a.code != 502 || json.Unmarshal(a.body, &eb) != nil || eb.Error.Code != "browser_stop_unconfirmed" {
+			t.Fatalf("Stop all, the extension gone before its answer: %d %s", a.code, a.body)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Stop all did not answer")
+	}
+	if st := decode[apitypes.BrowserState](t, e.expect(200, "POST", "/browser/stop", nil)); st.Extension.Connected || len(st.Tabs) != 0 {
+		t.Fatalf("Stop all again, no extension: %+v", st)
 	}
 }

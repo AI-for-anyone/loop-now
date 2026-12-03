@@ -174,13 +174,14 @@ func (f *followUp) take(runID uuid.UUID, sink runturn.Sink) {
 // not recorded.
 func (e *Executor) selfTurnBegan(p *proc, about string) runturn.SelfTurn {
 	c := p.choice.Load()
-	f := &followUp{e: e, agentID: p.agentID, runID: uuid.Must(uuid.NewV7()), triggers: e.bgTakeEnded(p), about: about, done: make(chan struct{}),
+	f := &followUp{e: e, agentID: p.agentID, runID: uuid.Must(uuid.NewV7()), triggers: e.bgTakeEndedKeepDue(p), about: about, done: make(chan struct{}),
 		sel: executor.Selection{Runtime: p.drv.runtime(), Provider: p.provider, ModelID: c.model, ThinkingLevel: c.thinking}, version: c.version}
 	host := e.followUps.Load()
 	e.mu.Lock()
 	p.selfTurn = f
 	if !p.task && host == nil {
 		e.mu.Unlock()
+		p.bgReplyBegan()
 		p.log.Warn("the runtime replied by itself; the reply is not recorded")
 		f.take(uuid.Nil, discardSink{})
 		return f
@@ -188,6 +189,8 @@ func (e *Executor) selfTurnBegan(p *proc, about string) runturn.SelfTurn {
 	// A task instance's reply goes into the turn that waits for it (or the instance's next turn): no run is made.
 	e.followUpQueue[p.agentID] = append(e.followUpQueue[p.agentID], f)
 	e.mu.Unlock()
+	// Only now that it can be taken is the reply no longer due: a held turn finds one or the other.
+	p.bgReplyBegan()
 	p.bgNotify()
 	if !p.task {
 		triggers := slices.Clone(f.triggers)
@@ -385,7 +388,8 @@ type quietRuntime interface {
 // tasks still running are stopped (task_limit) and the turn ends, saying why. When the run is stopped meanwhile, the
 // tasks are stopped with it and stopped reports true.
 // A task that ends while a reply of the CLI's own is being taken (it may also have started in it) is told about in
-// the CLI's next own reply, so after such a reply the turn waits for the next one as after any end.
+// the CLI's next own reply, so after such a reply the turn waits for the next one as after any end. So does a task
+// that ended between turns before the turn began to hold (just after the prompt's reply ended).
 func (e *Executor) holdForBackground(ctx context.Context, p *proc, r *run, runID uuid.UUID, sink sinkAdapter) (string, bool) {
 	limit := e.o.ACPBackgroundWait
 	if limit <= 0 {
@@ -394,7 +398,8 @@ func (e *Executor) holdForBackground(ctx context.Context, p *proc, r *run, runID
 	replyWait := min(acpReplyQuiet, limit)
 	_, quiet := p.drv.(quietRuntime)
 	var texts []string
-	last, expect := time.Now(), false
+	first := e.bgLook(p, "")
+	last, expect, seen := time.Now(), !quiet && first.due, first.ends
 	poll := time.NewTicker(50 * time.Millisecond)
 	defer poll.Stop()
 	stop := func(reason string) {
@@ -426,12 +431,22 @@ func (e *Executor) holdForBackground(ctx context.Context, p *proc, r *run, runID
 			if text := strings.TrimSpace(f.result.Text); text != "" {
 				texts = append(texts, text)
 			}
-			last, expect = time.Now(), !quiet && e.bgUntold(p, f.about)
+			after := e.bgLook(p, f.about)
+			last, expect, seen = time.Now(), !quiet && after.untold, after.ends
 		}
-		running := len(e.bgRunning(p))
+		now := e.bgLook(p, "")
+		if now.ends != seen {
+			// A task ended since the last look, whatever woke the wait: the CLI replies about it by itself.
+			last, expect, seen = time.Now(), expect || !quiet, now.ends
+		}
+		running := now.running
 		e.mu.Lock()
-		replying := p.selfTurn != nil
+		replying, queued := p.selfTurn != nil, len(e.followUpQueue[p.agentID]) > 0
 		e.mu.Unlock()
+		if queued {
+			// A reply of the CLI's own was queued (and may have ended) after this pass took the ones before it.
+			continue
+		}
 		if running == 0 && !expect && !replying {
 			return strings.Join(texts, "\n\n"), false
 		}
@@ -443,9 +458,6 @@ func (e *Executor) holdForBackground(ctx context.Context, p *proc, r *run, runID
 		select {
 		case <-changed:
 			timer.Stop()
-			if len(e.bgRunning(p)) < running && !quiet {
-				expect = true // the CLI replies by itself after a task ended
-			}
 			last = time.Now()
 		case <-timer.C:
 			if running > 0 {

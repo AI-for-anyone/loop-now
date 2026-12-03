@@ -814,7 +814,8 @@ func (o claudeObserver) TaskStarted(t ccstream.Task) {
 }
 
 // TaskEnded records a task's end with the end of the output Claude Code wrote for it. A stopped task keeps the reason
-// its stop was asked for (none when Claude Code stopped it by itself).
+// its stop was asked for (none when Claude Code stopped it by itself). After an end between turns Claude Code replies
+// about it by itself.
 func (o claudeObserver) TaskEnded(t ccstream.TaskEnd) {
 	end := executor.BackgroundEnd{Status: executor.BackgroundCompleted, Output: outputTail(t.OutputFile)}
 	switch t.Status {
@@ -823,7 +824,7 @@ func (o claudeObserver) TaskEnded(t ccstream.TaskEnd) {
 	case "stopped", "killed":
 		end.Status, end.StopReason = executor.BackgroundStopped, o.p.bgStopReason(t.ID)
 	}
-	o.e.bgEnded(o.p, t.ID, end)
+	o.e.bgEnd(o.p, t.ID, end, !t.InTurn)
 }
 
 // outputTail reads the end of a background task's output file, as much as is kept; nil when there is none.

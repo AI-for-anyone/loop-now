@@ -8,6 +8,7 @@ import { captureIfFront } from './capture.ts'
 import { findServer, loopbackServer, NATIVE_HOST, pairWith, type Source } from './connection.ts'
 import { keyEvents, parseKey } from './keys.ts'
 import { Owned, type OwnedTab, type OwnerLabel } from './owned.ts'
+import { soon } from './soon.ts'
 
 // BUILD_ID is stamped by the build; build-id.txt in the folder says which build is on disk. When Loop Now replaced the
 // folder with a newer build, the extension reloads itself to run it.
@@ -256,16 +257,16 @@ async function onMessage(sock: WebSocket, m: Message): Promise<void> {
   }
 }
 
-let tabsTimer: ReturnType<typeof setTimeout> | undefined
-
-// tabsChanged tells the server the Agent tabs (soon, once for a burst of changes) and keeps them.
-function tabsChanged(): void {
-  clearTimeout(tabsTimer)
-  tabsTimer = setTimeout(() => {
+// tabsChanged tells the server the Agent tabs (soon, once for a burst of changes, and at least once a second while
+// they keep changing) and keeps them.
+const tabsChanged = soon(
+  () => {
     send(ws, { type: 'tabs', tabs: owned.forServer() })
     void save()
-  }, 200)
-}
+  },
+  200,
+  1000,
+)
 
 // ---- The tools ----
 
@@ -324,8 +325,9 @@ async function call(method: string, p: Record<string, unknown>): Promise<unknown
       await releaseTabs(Array.isArray(p.tabIds) ? (p.tabIds as number[]) : [])
       return {}
     case 'close_all':
+      // The answer says which Agent tabs are left, so Loop Now does not wait for the next list to know.
       await closeAll()
-      return {}
+      return { tabs: owned.forServer() }
   }
   throw new Error(`The extension does not know ${method}; Loop Now and its extension may be different versions.`)
 }
