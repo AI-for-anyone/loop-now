@@ -233,4 +233,3 @@ describe('Locating a reply from the overview', () => {
     await waitFor(() => expect(router.state.location.hash).toBe(''))
   })
 })
-

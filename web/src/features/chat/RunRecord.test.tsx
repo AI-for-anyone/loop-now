@@ -388,4 +388,3 @@ describe('hiding an open run log from its bottom', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
   })
 })
-
