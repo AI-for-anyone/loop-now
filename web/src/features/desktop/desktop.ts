@@ -91,7 +91,15 @@ export type DesktopBridge = {
   installUpdate?: () => Promise<DesktopUpdateInstallResult>
   downloadUpdate?: () => Promise<'downloading' | 'unavailable'>
   setAutoUpdate?: (on: boolean) => Promise<DesktopUpdateView | undefined>
+  // The question the shell asks before "Restart and Update" interrupts working Agents, shown by the page while it listens
+  // (UpdateQuestion.tsx): a DesktopUpdateQuestion, or { id, closed: true } when the shell no longer waits for the answer. Absent in older
+  // shells.
+  onUpdateQuestion?: (listener: (question: unknown) => void) => () => void
+  answerUpdateQuestion?: (id: string, restart: boolean) => void
 }
+
+// Its text comes from the shell, already in the shell's language.
+export type DesktopUpdateQuestion = { id: string; message: string; detail: string; cancel: string; confirm: string }
 
 declare global {
   interface Window {

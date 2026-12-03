@@ -9,6 +9,7 @@ import { NavIcon } from '@/components/NavIcon'
 import { Toasts } from '@/components/Toasts'
 import { mac } from '@/features/chat/composer-style'
 import { hasInsetTitleBar, useDesktopNavigation } from '@/features/desktop/desktop'
+import { UpdateQuestion } from '@/features/desktop/UpdateQuestion'
 import { ComputerSwitcher } from '@/features/devices/ComputerSwitcher'
 import { RelayHostsProvider } from '@/features/devices/RelayHostsProvider'
 import { PairPage } from '@/features/devices/PairPage'
@@ -248,6 +249,7 @@ function AppLayoutShell() {
           </main>
         </div>
         <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} projects={list} />
+        <UpdateQuestion />
         <Toasts />
       </div>
     </SidebarContext.Provider>
