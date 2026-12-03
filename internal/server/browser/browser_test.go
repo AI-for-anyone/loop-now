@@ -419,17 +419,27 @@ func TestTheReplyEndingEndsAWaitingAction(t *testing.T) {
 	e.callers[e.a] = browser.Caller{Mode: executor.ModeSupervised, Runtime: "claude-code", RunID: e.callers[e.a].RunID, Chrome: true, Done: done}
 	asked := make(chan struct{}, 1)
 	reason := make(chan string, 1)
+	over := make(chan struct{}) // closed when the test ends, so the request ends even if the action never cancels it
 	e.svc.Asker = askerFunc(func(ctx context.Context, q executor.PermissionAsk) executor.PermissionAnswer {
 		select {
 		case asked <- struct{}{}:
 		default:
 		}
-		<-ctx.Done()
-		reason <- executor.CancelReason(ctx)
+		select {
+		case <-ctx.Done():
+			reason <- executor.CancelReason(ctx)
+		case <-over:
+		}
 		return executor.PermissionAnswer{}
 	})
 	out := make(chan apitypes.BrowserActionResult, 1)
-	go func() { out <- e.run(e.a, "click", `{"tabId":`+itoa(tab)+`,"ref":"e1"}`) }()
+	ended := make(chan struct{})
+	defer waitEnded(t, ended)
+	defer close(over)
+	go func() {
+		defer close(ended)
+		out <- e.run(e.a, "click", `{"tabId":`+itoa(tab)+`,"ref":"e1"}`)
+	}()
 	// The reply ends only once the person is being asked; ending it earlier is the case of the next test.
 	select {
 	case <-asked:
@@ -472,10 +482,15 @@ func TestTheReplyEndingBeforeTheAskEndsTheAction(t *testing.T) {
 	done := make(chan struct{})
 	e.callers[e.a] = browser.Caller{Mode: executor.ModeSupervised, Runtime: "claude-code", RunID: e.callers[e.a].RunID, Chrome: true, Done: done}
 	asks := e.ask.count()
+	out := make(chan apitypes.BrowserActionResult, 1)
+	ended := make(chan struct{})
+	defer waitEnded(t, ended)
 	release := x.Hold("describe")
 	defer release()
-	out := make(chan apitypes.BrowserActionResult, 1)
-	go func() { out <- e.run(e.a, "click", `{"tabId":`+itoa(tab)+`,"ref":"e1"}`) }()
+	go func() {
+		defer close(ended)
+		out <- e.run(e.a, "click", `{"tabId":`+itoa(tab)+`,"ref":"e1"}`)
+	}()
 	waitFor(t, func() bool { calls := x.Calls(); return len(calls) > 0 && calls[len(calls)-1].Method == "describe" })
 	close(done)
 	select {
@@ -493,6 +508,17 @@ func TestTheReplyEndingBeforeTheAskEndsTheAction(t *testing.T) {
 		if c.Method == "click" {
 			t.Fatal("the click ran")
 		}
+	}
+}
+
+// waitEnded waits, as a test ends, for an action the test started to end, so that a failing test leaves nothing
+// running.
+func waitEnded(t *testing.T, ended <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-ended:
+	case <-time.After(10 * time.Second):
+		t.Error("the action was still running when the test ended")
 	}
 }
 
