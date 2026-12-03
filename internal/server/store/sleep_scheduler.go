@@ -198,3 +198,25 @@ func valueUUID(id *uuid.UUID) uuid.UUID {
 	}
 	return *id
 }
+
+// SleepOwner is an Agent with a sleep, and the task for a task sleep.
+type SleepOwner struct {
+	AgentID uuid.UUID
+	TaskID  *uuid.UUID
+}
+
+// SleepOwnersToKick returns the owners the sleep scheduler kicks after a pass: those with a sleep that is requested or
+// sleeping, a sleep whose wake run is still queued, or a sleep that ended at or after since (so the owner's status is
+// pushed once more). A sleep that ended earlier leaves nothing to start; kicking the owners of every sleep ever made
+// the server's CPU grow with each task and Agent that had slept.
+func (s *Store) SleepOwnersToKick(ctx context.Context, since time.Time) ([]SleepOwner, error) {
+	rows, err := s.Pool.Query(ctx, `SELECT DISTINCT agent_id,task_id FROM agent_sleeps WHERE state IN ('requested','sleeping') OR ended_at>=$1 OR EXISTS(SELECT 1 FROM runs WHERE id=agent_sleeps.wake_run_id AND status='queued') OR EXISTS(SELECT 1 FROM task_turns WHERE id=agent_sleeps.wake_run_id AND status='queued')`, since)
+	if err != nil {
+		return nil, err
+	}
+	return db.CollectRows(rows, func(r db.CollectableRow) (SleepOwner, error) {
+		var o SleepOwner
+		err := r.Scan(&o.AgentID, &o.TaskID)
+		return o, err
+	})
+}
