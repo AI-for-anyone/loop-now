@@ -67,9 +67,24 @@ describe('Reopening after an update', () => {
     startRelauncher({ pid: app.pid!, bundle: s.bundle, version: '0.4.0', args: ['--profile=trial'], opener: s.opener, launchctl: s.launchctl, log: s.log, ...fast })
     await sleep(800)
     assert.equal(await waitFor(s.opened, 10), undefined, 'not opened while the old version is still in place')
+    // The installer checks the app in place and removes its backup after moving it in: not opened before it quits.
     s.setVersion('0.4.0')
+    await sleep(500)
+    assert.equal(await waitFor(s.opened, 10), undefined, 'not opened while the installer finishes')
+    s.installerRuns(false)
     assert.equal(await waitFor(s.opened, 5_000), `-n\n${s.bundle}\n--args\n--profile=trial\n`)
     assert.equal(logged(s.log), 'Reopening after Restart and Update: version 0.4.0 is in place')
+  })
+
+  test('Opens the new version when the installer keeps running long after putting it in place', { skip: process.platform !== 'darwin' && 'macOS only (PlistBuddy)' }, async () => {
+    const s = scene('lingering')
+    s.installerRuns(true)
+    const app = spawn('/bin/sleep', ['0.1'])
+    startRelauncher({ pid: app.pid!, bundle: s.bundle, version: '0.4.0', args: ['--profile=trial'], opener: s.opener, launchctl: s.launchctl, log: s.log, ...fast, installerFinishMs: 400 })
+    assert.ok(await waitFor(s.asked, 5_000))
+    s.setVersion('0.4.0')
+    assert.equal(await waitFor(s.opened, 5_000), `-n\n${s.bundle}\n--args\n--profile=trial\n`)
+    assert.equal(logged(s.log), 'Reopening after Restart and Update: version 0.4.0 is in place; the installer was still running')
   })
 
   // Squirrel's installer copies and checks the whole app (about two minutes for ours) and cancels when the app is running again
@@ -90,6 +105,7 @@ describe('Reopening after an update', () => {
     await sleep(600)
     assert.equal(await waitFor(s.opened, 10), undefined)
     s.setVersion('0.4.0')
+    s.installerRuns(false)
     assert.equal(await waitFor(s.opened, 5_000), `-n\n${s.bundle}\n--args\n--profile=trial\n`)
   })
 
