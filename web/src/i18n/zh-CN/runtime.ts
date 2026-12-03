@@ -33,8 +33,6 @@ export const runtime = {
     },
     refresh: '重新检查',
     refreshing: '正在检查…',
-    available: '可用',
-    unavailable: '不可用',
     login: { logged_in: '已登录', logged_out: '未登录', unknown: '登录状态未知' } satisfies Record<S['RuntimeLogin']['state'], string>,
     version: '版本',
     path: '路径',
@@ -48,6 +46,8 @@ export const runtime = {
       version_failed: (name: string) => `读取 ${name} 的版本失败：确认在终端里能正常运行它。`,
       unavailable: (name: string) => `本机的 ${name} 现在不可用。`,
       logged_out: (name: string) => `本机的 ${name} 没有登录：在本机终端里登录它。`,
+      // It can't tell whether it is logged in and lists no models.
+      models_unread: (name: string) => `读不到本机 ${name} 的模型，最常见的原因是还没登录：在本机终端登录它，再检查一次。`,
     },
     problemsByRuntime: {
       pi: {
@@ -73,7 +73,7 @@ export const runtime = {
         not_found: '本机没找到 agy：装好 Antigravity 的命令行，并确认在终端里能运行 agy。',
         version_failed: '运行 agy --version 失败：确认在终端里能正常运行 agy。',
       },
-    } as Partial<Record<S['AgentRuntime'], Partial<Record<'not_found' | 'version_failed' | 'unavailable' | 'logged_out', string>>>>,
+    } as Partial<Record<S['AgentRuntime'], Partial<Record<'not_found' | 'version_failed' | 'unavailable' | 'logged_out' | 'models_unread', string>>>>,
     // A CLI older than the runtime supports: the version it needs and the one on this computer, when both are known.
     versionUnsupported: (name: string, needed: string | null, actual: string | null) =>
       needed && actual ? `本机的 ${name} 是 ${actual} 版，需要 ${needed} 或更新的版本：更新后再检查一次。` : `本机的 ${name} 版本太旧，Loop Now 用不了：更新后再检查一次。`,
@@ -90,7 +90,7 @@ export const runtime = {
     checking: '正在检查…',
     unknown: '状态未知',
     // Short stamps on a runtime that cannot run here; the full reason is in the setup panel.
-    problem: { not_found: '没装', version_failed: '运行不了', version_unsupported: '版本太旧', unavailable: '用不了', logged_out: '没登录' },
+    problem: { not_found: '没装', version_failed: '运行不了', version_unsupported: '版本太旧', unavailable: '用不了', logged_out: '没登录', models_unread: '可能没登录' },
     // The stamp of a command a person added whose program isn't found.
     addedNotFound: '找不到',
     current: '当前',

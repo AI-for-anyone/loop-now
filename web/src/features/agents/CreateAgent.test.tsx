@@ -6,12 +6,12 @@ import { routes } from '@/app/routes'
 import type { Schemas } from '@/api/client'
 import { agentsUrl, apiUrl, context, defaultAgentsPath, defaultProject, errorBody, makeAgent, makeStatus, toListItem } from '@/test/api'
 import { claudeCodeProvider, codexProvider, providers, catalogHandlers, withClaudeCode } from '@/test/config'
-import { acpDefaultModel, acpStatus, runtimeList, withAllRuntimes, withFullOnlyPi } from '@/test/runtimes'
+import { acpDefaultModel, acpStatus, codexStatus, runtimeList, withAllRuntimes, withCodex, withFullOnlyPi } from '@/test/runtimes'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
 import { textGenerationBackend } from '@/test/text-generation'
 import { sidebar } from '@/test/shell'
-import { chooseModel, chooseRunner, findRunnerPicker, openProvider } from '@/test/model-picker'
+import { chooseModel, chooseRunner, findRunnerPicker, openProvider, runnerTab } from '@/test/model-picker'
 import { chooseThinking, thinkingChoice, thinkingOptions } from '@/test/thinking'
 
 function setup(onCreate: (body: Schemas['AgentCreate']) => Response) {
@@ -212,6 +212,30 @@ describe('Creating an Agent', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Create' }))
     expect(await within(dialog).findByText('Choose a model')).toBeInTheDocument()
     expect(calls).toBe(0)
+  })
+
+  it('only Codex installed, and it cannot tell its login and lists no models: the dialog looks at Codex and says to log in, never an empty list', async () => {
+    const { user } = setup(() => HttpResponse.json({}, { status: 201 }))
+    const missing = { available: false, unavailableReason: 'not_found', login: null, version: null, binaryPath: null } as const
+    let login: Schemas['RuntimeLogin']['state'] = 'unknown'
+    server.use(
+      http.get(apiUrl('/runtime-definitions'), () => HttpResponse.json(withCodex())),
+      http.get(apiUrl('/runtimes'), () => HttpResponse.json({ runtimes: [...runtimeList(missing, missing).runtimes, codexStatus({ login: { state: login, authMethod: null, subscriptionType: null } })] })),
+      http.get(apiUrl('/model-providers'), () => HttpResponse.json({ providers: [{ id: 'codex-cli', name: 'Codex', runtime: 'codex', modelCount: 0 }] })),
+    )
+    await user.click(await within(sidebar()).findByRole('button', { name: `New Agent in ${defaultProject.name}` }))
+    const dialog = await screen.findByRole('dialog')
+    const codex = await runnerTab(dialog, 'Codex')
+    await waitFor(() => expect(codex).toHaveAccessibleName('Codex, Logged out?'))
+    expect(codex).toHaveAttribute('aria-selected', 'true')
+    expect(within(dialog).getByText("Couldn't read the models of Codex on this computer. The usual cause is that it isn't logged in: log in to it in a terminal there, then check again.")).toBeInTheDocument()
+    expect(within(dialog).getByText('codex login')).toBeInTheDocument()
+    expect(within(dialog).queryByText('No matching models')).toBeNull()
+    // Checked again once the login is known to be missing, it says so.
+    login = 'logged_out'
+    await user.click(within(dialog).getByRole('button', { name: 'Check again' }))
+    await waitFor(() => expect(codex).toHaveAccessibleName('Codex, Logged out'))
+    expect(within(dialog).getByText("Codex isn't logged in on this computer: run codex login in a terminal there, with a ChatGPT account or an API key.")).toBeInTheDocument()
   })
 
   it('on a duplicate name, shows the reason next to the name and keeps the input', async () => {

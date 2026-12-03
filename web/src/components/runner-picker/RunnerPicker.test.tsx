@@ -183,6 +183,48 @@ describe('runner picker', () => {
     expect(refreshed).toHaveBeenCalledTimes(1)
   })
 
+  it('a CLI that cannot tell its login and lists no models says the models could not be read, most likely for want of a login, with the login command and checking again', async () => {
+    const unknown = { state: 'unknown', authMethod: null, subscriptionType: null } as const
+    useCatalog({ runtimes: [...runtimeList().runtimes, codexStatus({ login: unknown })] }, [provider('codex-cli', { name: 'Codex', runtime: 'codex', modelCount: 0 })])
+    server.use(http.get(apiUrl('/runtime-definitions'), () => HttpResponse.json(withCodex())))
+    const user = userEvent.setup()
+    renderWithQuery(<Picker />)
+    const tab = await runnerTab(document.body, 'Codex')
+    await vi.waitFor(() => expect(tab).toHaveAccessibleName('Codex, Logged out?'))
+    // It goes after those that can run.
+    expect(within(screen.getByRole('tablist')).getAllByRole('tab').at(-1)).toBe(tab)
+    await user.click(tab)
+    const panel = screen.getByRole('tabpanel')
+    expect(within(panel).getByRole('heading', { name: 'Set up Codex first' })).toBeInTheDocument()
+    expect(within(panel).getByText("Couldn't read the models of Codex on this computer. The usual cause is that it isn't logged in: log in to it in a terminal there, then check again.")).toBeInTheDocument()
+    expect(within(panel).getByText('codex login')).toBeInTheDocument()
+    expect(within(panel).getByRole('button', { name: 'Copy' })).toBeInTheDocument()
+    expect(within(panel).getByRole('button', { name: 'Check again' })).toBeInTheDocument()
+    expect(within(panel).queryByText('No matching models')).toBeNull()
+    expect(within(panel).queryByRole('tree')).toBeNull()
+  })
+
+  it('a CLI that cannot tell its login but lists models can be chosen as usual', async () => {
+    const unknown = { state: 'unknown', authMethod: null, subscriptionType: null } as const
+    useCatalog(runtimeList({ login: unknown }))
+    const user = userEvent.setup()
+    renderWithQuery(<Picker />)
+    await chooseRunner(user, document.body, 'Claude Code')
+    expect(await runnerTab(document.body, 'Claude Code')).toHaveAccessibleName('Claude Code, Ready')
+    expect(await modelOptions(document.body)).toEqual(['Claude Opus (latest) (opus)', 'Claude Haiku (latest) (haiku)'])
+  })
+
+  it('with no runtime ready, the one closest to usable is looked at first: logged out before not installed', async () => {
+    const missing = { available: false, unavailableReason: 'not_found', login: null, version: null, binaryPath: null } as const
+    useCatalog({ runtimes: [...runtimeList(missing, missing).runtimes, codexStatus({ login: { state: 'logged_out', authMethod: null, subscriptionType: null } })] }, [provider('codex-cli', { name: 'Codex', runtime: 'codex', modelCount: 3 })])
+    server.use(http.get(apiUrl('/runtime-definitions'), () => HttpResponse.json(withCodex())))
+    renderWithQuery(<Picker />)
+    const tab = await runnerTab(document.body, 'Codex')
+    await vi.waitFor(() => expect(tab).toHaveAttribute('aria-selected', 'true'))
+    expect(within(screen.getByRole('tablist')).getAllByRole('tab').map((entry) => entry.getAttribute('aria-label'))).toEqual(['Codex, Logged out', 'Pi, Not installed', 'Claude Code, Not installed'])
+    expect(within(screen.getByRole('tabpanel')).getByText("Codex isn't logged in on this computer: run codex login in a terminal there, with a ChatGPT account or an API key.")).toBeInTheDocument()
+  })
+
   it('choosing a CLI model chooses its runtime, and keeps the thinking level the new model has', async () => {
     useCatalog()
     const onChoose = vi.fn()

@@ -6,7 +6,7 @@ import { apiUrl, errorBody } from '@/test/api'
 import { renderHookWithQuery } from '@/test/render'
 import { codexDefinition, runtimeDefinitions } from '@/test/runtimes'
 import { server } from '@/test/server'
-import { canRun, railOrder, runtimeLogo, runtimeLookup, runtimeProblemText, runtimeReadiness, useRuntimeLookup, type RuntimeReadiness } from './runtime'
+import { canRun, railOrder, runtimeLogo, runtimeLookup, runtimeModelCount, runtimeProblemText, runtimeReadiness, useRuntimeLookup, type RuntimeReadiness } from './runtime'
 
 const definitions = runtimeDefinitions().runtimes
 // A runtime the contract does not have yet, to show nothing here depends on the two known ones.
@@ -79,6 +79,31 @@ describe('runtime readiness', () => {
     expect(read(status({ login: { state: 'logged_out', authMethod: null, subscriptionType: null } }))).toEqual({ state: 'problem', problem: 'logged_out' })
   })
 
+  it('a CLI that cannot tell its login and lists no models is most likely not logged in; with models, or logged in, it is ready', () => {
+    const unknown = status({ id: 'codex', login: { state: 'unknown', authMethod: null, subscriptionType: null } })
+    const read = (s: Schemas['RuntimeStatus'], modelCount: number | undefined) => runtimeReadiness({ status: s, checking: false, failed: false, modelCount })
+    expect(read(unknown, 0)).toEqual({ state: 'problem', problem: 'models_unread' })
+    expect(read(unknown, 3)).toEqual({ state: 'ready' })
+    // While the catalog is being read, or cannot be read, nothing is concluded from it.
+    expect(read(unknown, undefined)).toEqual({ state: 'ready' })
+    expect(read(status({ id: 'codex' }), 0)).toEqual({ state: 'ready' })
+    expect(read(status({ id: 'codex', login: { state: 'logged_out', authMethod: null, subscriptionType: null } }), 0)).toEqual({ state: 'problem', problem: 'logged_out' })
+    expect(runtimeProblemText(codexDefinition, 'models_unread')).toBe("Couldn't read the models of Codex on this computer. The usual cause is that it isn't logged in: log in to it in a terminal there, then check again.")
+  })
+
+  it('counts the models the catalog has for a runtime, over all its providers; nothing while the catalog is not read', () => {
+    const providers: Schemas['ModelProvider'][] = [
+      { id: 'anthropic', name: null, runtime: 'pi', modelCount: 2 },
+      { id: 'openai', name: null, runtime: 'pi', modelCount: 3 },
+      { id: 'codex-cli', name: 'Codex', runtime: 'codex', modelCount: 0 },
+    ]
+    expect(runtimeModelCount(providers, definitions[0])).toBe(5)
+    expect(runtimeModelCount(providers, codexDefinition)).toBe(0)
+    // A runtime the catalog has no provider for lists no models.
+    expect(runtimeModelCount(providers, definitions[1])).toBe(0)
+    expect(runtimeModelCount(undefined, codexDefinition)).toBeUndefined()
+  })
+
   it('a CLI older than the lowest version the runtime supports is a problem of its own, said with both versions', () => {
     const tooOld = status({ id: 'codex', available: false, unavailableReason: 'version_unsupported', version: '0.150.0' })
     expect(runtimeReadiness({ status: tooOld, checking: false, failed: false })).toEqual({ state: 'problem', problem: 'version_unsupported' })
@@ -107,5 +132,20 @@ describe('runtime readiness', () => {
     expect(order.map((definition) => definition.name)).toEqual(['Pi', 'Codex', 'Grok', 'Claude Code'])
     const missingPi = railOrder([pi, claude], (definition) => (definition.id === 'pi' ? { state: 'problem', problem: 'not_found' } : { state: 'ready' }))
     expect(missingPi.map((definition) => definition.name)).toEqual(['Claude Code', 'Pi'])
+  })
+
+  it('among those with a problem, the one closest to usable comes first: not logged in, then broken or too old, then not installed', () => {
+    const named = (id: string, name: string) => ({ ...claude, id, name }) as unknown as Schemas['RuntimeDefinition']
+    const [codexRuntime, grok, agy, acme] = [named('codex', 'Codex'), named('grok', 'Grok'), named('antigravity', 'Antigravity'), named('acme', 'Acme')]
+    const readiness = new Map<string, RuntimeReadiness>([
+      ['pi', { state: 'problem', problem: 'not_found' }],
+      ['claude-code', { state: 'problem', problem: 'version_unsupported' }],
+      ['codex', { state: 'problem', problem: 'logged_out' }],
+      ['grok', { state: 'problem', problem: 'models_unread' }],
+      ['antigravity', { state: 'problem', problem: 'not_found' }],
+      ['acme', { state: 'ready' }],
+    ])
+    const order = railOrder([pi, claude, codexRuntime, grok, agy, acme], (definition) => readiness.get(definition.id)!)
+    expect(order.map((definition) => definition.name)).toEqual(['Acme', 'Codex', 'Grok', 'Claude Code', 'Pi', 'Antigravity'])
   })
 })

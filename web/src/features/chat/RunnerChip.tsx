@@ -16,7 +16,7 @@ import { PermissionModeIcon } from '@/features/permissions/PermissionModePicker'
 import { t } from '@/i18n'
 import { shortModelName } from '@/lib/model-name'
 import { PERMISSION_MODES, runBlock } from '@/lib/permissions'
-import { canRun, railOrder, runtimeReadiness, statusOf, useRuntimeLookup, type AgentRuntime, type RuntimeDefinition } from '@/lib/runtime'
+import { canRun, railOrder, runtimeModelCount, runtimeReadiness, statusOf, useRuntimeLookup, type AgentRuntime, type RuntimeDefinition } from '@/lib/runtime'
 import { choosableLevels } from '@/lib/thinking'
 import { cn } from '@/lib/utils'
 
@@ -130,7 +130,7 @@ export const RunnerChip = memo(function RunnerChip({ agent }: { agent: Schemas['
   const statuses = useRuntimes(needsCatalog)
   const read = { checking: statuses.isLoading, failed: statuses.isError }
   const statusFor = (definition: RuntimeDefinition) => statusOf(statuses.data?.runtimes, definition)
-  const readinessOf = (definition: RuntimeDefinition) => runtimeReadiness({ ...read, status: statusFor(definition) })
+  const readinessOf = (definition: RuntimeDefinition) => runtimeReadiness({ ...read, status: statusFor(definition), modelCount: runtimeModelCount(catalog.data?.providers, definition) })
   // Every runtime is listed; one the Agent can't use as it is set up (block) is greyed with the reason instead of left out.
   const harnessEntries = railOrder(lookup.all, readinessOf).map((definition) => ({
     definition,
