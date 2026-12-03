@@ -4,6 +4,7 @@
 // the set built around loop-server.exe), and the whole directory goes into Resources/server (resources\server on Windows).
 // JS rather than YAML: in YAML, ${env.…} is expanded only after paths are resolved, so an absolute path would get appended to the project directory.
 const { execFileSync } = require('node:child_process')
+const { notarizing } = require('./scripts/notarize.js')
 
 const bundle = process.env.LOOP_NOW_DESKTOP_BUNDLE
 if (!bundle) throw new Error('LOOP_NOW_DESKTOP_BUNDLE is not set: point it at the platform directory of the server release bundle')
@@ -13,10 +14,12 @@ if (!bundle) throw new Error('LOOP_NOW_DESKTOP_BUNDLE is not set: point it at th
 // runtime and a secure timestamp, notarized with the App Store Connect API key in APPLE_API_KEY (the .p8 file), APPLE_API_KEY_ID and
 // APPLE_API_ISSUER, and stapled by the afterSign hook (scripts/notarize.js), so it opens without "Open Anyway"; release.yml then has
 // scripts/notarize.js do the same for the DMG. Without an identity (local builds, forks) the app is ad-hoc signed and not notarized, as
-// before.
+// before. LOOP_NOW_NOTARIZE=false (release.yml's notarize input, off only for trial builds) keeps the Developer ID signature, hardened
+// runtime and entitlements but leaves out notarization, which can take Apple hours; Gatekeeper refuses a downloaded copy of such a build.
 const codesignIdentity = process.env.LOOP_NOW_CODESIGN_IDENTITY || '-'
 const developerId = codesignIdentity !== '-'
-if (developerId) {
+const notarize = notarizing(process.env) && developerId
+if (notarize) {
   const missing = ['APPLE_API_KEY', 'APPLE_API_KEY_ID', 'APPLE_API_ISSUER'].filter((name) => !process.env[name])
   if (missing.length > 0) throw new Error(`LOOP_NOW_CODESIGN_IDENTITY is set, but a Developer ID build must also be notarized: set ${missing.join(', ')}`)
 }
@@ -113,7 +116,7 @@ module.exports = {
   // the former, Windows adds the latter's directory to the user PATH).
   afterPack: './scripts/after-pack.js',
   // Developer ID builds: notarize the signed app and staple the ticket to it before it goes into the DMG and the zip.
-  afterSign: developerId ? './scripts/notarize.js' : undefined,
+  afterSign: notarize ? './scripts/notarize.js' : undefined,
   // electron-updater reads Resources/app-update.yml to find updates: GitHub Releases, stable releases and pre-releases alike (for the channel
   // trade-offs see src/updates.ts).
   // With no channel set, the update info files are latest-mac.yml (macOS) and latest.yml (Windows), in pre-releases too:

@@ -12,6 +12,8 @@ export type Settings = {
   externalPort?: number
   // Last appearance reported by the console, used to initialize the window background without flashing.
   appearance?: DesktopAppearance
+  // The switch "Download and install updates automatically" (updates.ts); on unless set to false.
+  autoUpdate?: boolean
 }
 
 export class SettingsFile {

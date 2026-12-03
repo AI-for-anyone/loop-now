@@ -21,6 +21,7 @@ import (
 
 	"loop-now/internal/server/db"
 	"loop-now/internal/server/store"
+	"loop-now/internal/server/store/schema"
 )
 
 // backupLayout is the name of a backup subdirectory (a UTC time), so lexicographic order is time order.
@@ -211,6 +212,25 @@ func Backup(ctx context.Context, d *db.DB, dir string, now time.Time) (string, e
 		return "", err
 	}
 	return final, nil
+}
+
+// BackupBeforeMigrating backs up both databases into dir, like the daily backup, when migrations are about to change a
+// database already in use: the first start of a new version. The copy keeps the schema of the version before, so that
+// version can open it again; it counts among the newest backups the daily maintenance keeps. Returns the backup's
+// directory, or "" when nothing is pending or the database is new. Call it before Migrate.
+func BackupBeforeMigrating(ctx context.Context, st *store.Store, dir string, now time.Time) (string, error) {
+	current, target, err := schema.Pending(ctx, st.Pool)
+	if err != nil {
+		return "", fmt.Errorf("read the database version: %w", err)
+	}
+	if current == 0 || current >= target {
+		return "", nil
+	}
+	path, err := Backup(ctx, st.Pool, dir, now)
+	if err != nil {
+		return "", fmt.Errorf("back up the databases before migrating them from version %d to %d: %w", current, target, err)
+	}
+	return path, nil
 }
 
 // backups returns the names of the final backup subdirectories under dir, oldest first.

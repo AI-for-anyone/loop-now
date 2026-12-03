@@ -6,7 +6,9 @@
 #   scripts/release/macos-signing.sh enabled     signing is on when CSC_LINK, CSC_KEY_PASSWORD, APPLE_API_KEY_P8,
 #                                                APPLE_API_KEY_ID and APPLE_API_ISSUER are all set, off when none is
 #                                                (forks, local runs: ad-hoc signing as before); fails when only some are.
-#                                                Writes enabled=true|false to $GITHUB_OUTPUT.
+#                                                Writes enabled=true|false to $GITHUB_OUTPUT. LOOP_NOW_NOTARIZE=false
+#                                                (release.yml's notarize input, trial builds) only changes what it says:
+#                                                signed, not notarized, as a warning on GitHub Actions.
 #   scripts/release/macos-signing.sh keychain    imports CSC_LINK (a base64 .p12 with the identity and Apple's
 #                                                Developer ID intermediate; password CSC_KEY_PASSWORD) into a new
 #                                                temporary keychain with a random password, and writes
@@ -33,8 +35,17 @@ enabled)
 	for name in "${names[@]}"; do
 		if [ -n "${!name:-}" ]; then set_names+=("$name"); else unset_names+=("$name"); fi
 	done
+	case "${LOOP_NOW_NOTARIZE:-}" in
+	"" | true | false) ;;
+	*) fail "LOOP_NOW_NOTARIZE must be true or false, not '$LOOP_NOW_NOTARIZE'." ;;
+	esac
 	if [ "${#unset_names[@]}" = 0 ]; then
-		echo "Signing and notarizing with the Developer ID certificate." >&2
+		if [ "${LOOP_NOW_NOTARIZE:-}" = false ]; then
+			note="Signing with the Developer ID certificate but NOT notarizing (notarize: false): a trial build; Gatekeeper refuses a downloaded copy."
+			if [ "${GITHUB_ACTIONS:-}" = true ]; then echo "::warning title=Not notarized::$note" >&2; else echo "$note" >&2; fi
+		else
+			echo "Signing and notarizing with the Developer ID certificate." >&2
+		fi
 		out enabled=true
 	elif [ "${#set_names[@]}" = 0 ]; then
 		echo "No signing secrets: the macOS app is ad-hoc signed and not notarized." >&2

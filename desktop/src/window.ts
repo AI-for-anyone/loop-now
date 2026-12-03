@@ -109,6 +109,11 @@ export class MainWindow {
     if (this.consoleURL !== undefined) this.win?.webContents.send('loop-now:navigate', path)
   }
 
+  // Tells the console page in the window something (it listens through preload); dropped while the window shows the status page.
+  send(channel: string, value: unknown): void {
+    if (this.consoleURL !== undefined && this.win && !this.win.isDestroyed()) this.win.webContents.send(channel, value)
+  }
+
   showConsole(url: string): void {
     const win = this.ensure()
     if (this.consoleURL === url) return

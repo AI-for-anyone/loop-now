@@ -81,3 +81,13 @@ func Version(ctx context.Context, d *db.DB) (int64, error) {
 	}
 	return p.GetDBVersion(ctx)
 }
+
+// Pending returns the version migrated to so far and the version Migrate would reach; they are equal when nothing is
+// pending, and current is 0 for a new database.
+func Pending(ctx context.Context, d *db.DB) (current, target int64, err error) {
+	p, err := provider(d, slog.New(slog.DiscardHandler))
+	if err != nil {
+		return 0, 0, err
+	}
+	return p.GetVersions(ctx)
+}

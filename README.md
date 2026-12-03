@@ -214,8 +214,13 @@ Full guides: **[loop-now.app](https://loop-now.app/)** —
   **External Identity Connection…**.
 - **Data:** database and daily backups in `~/Library/Application Support/Loop Now/default/data`, Agent folders in
   `/Users/Shared/loop-now-desktop/default`, logs in `~/Library/Logs/Loop Now/default`.
-- **Updating:** quit, replace the app with the new DMG's copy, open it; data is kept. The menu bar icon tells you when a new
-  version is out and opens the download page.
+- **Updating:** releases after v0.3.9 update themselves. A new version downloads in the background, then the menu bar icon
+  and the console's sidebar say *Version X downloaded — restart to update*. It installs when you choose **Restart and
+  Update** (if Agents or task steps are working, Loop Now first says how many the restart interrupts) or when you next
+  quit; Loop Now never restarts by itself. To decide yourself when to download, turn off **Download and Install Updates
+  Automatically** (menu bar icon, or **Global settings › App updates**) and use **Download and Update**. Before the new
+  version changes the database, it copies it next to the daily backups, so the version before can open the copy. Up to
+  v0.3.9: quit, replace the app with the new DMG's copy, open it; data is kept.
 
 ### Server bundle (macOS, Linux)
 
@@ -292,7 +297,7 @@ Loop Now is an early-stage personal edition: one person, one computer.
 - Agents run local commands as your operating-system user. A task folder is not a security sandbox; choose permission modes
   and plugins you trust.
 - Model and tool providers still receive what you send them.
-- Restarting or updating interrupts running replies; update when Agents are idle.
+- Restarting or updating interrupts running replies; **Restart and Update** says how many before it restarts.
 
 ## 🤝 Contributing
 

@@ -28,6 +28,15 @@ const zhCN = {
     cli: '安装命令行工具…',
     external: '外部身份连接方式…',
     update: (version: string) => `有新版本 ${version}，去下载…`,
+    // A signed release downloads the new version by itself (see updates.ts), then offers to restart.
+    // The switch is off (or a download failed): the version is offered, and downloads on "下载并更新" (Download and Update).
+    offer: (version: string) => `有新版本 ${version}`,
+    download: '下载并更新',
+    downloading: (version: string) => `正在下载新版本 ${version}…`,
+    downloaded: (version: string) => `新版本 ${version} 已下载，重启后更新`,
+    install: '重启并更新',
+    // A checkbox, saved in the shell's settings; usable only when this build can install updates.
+    autoUpdate: '自动下载并安装更新',
     restart: '重启服务',
     quit: '退出 Loop Now',
   },
@@ -68,8 +77,30 @@ const zhCN = {
   quit: {
     message: '退出 Loop Now？',
     detail: '会停掉服务端和所有正在运行的 Agent。',
+    // Appended to the detail when a new version is downloaded: Squirrel.Mac installs it as the app quits.
+    update: (version: string) => `退出时会装好新版本 ${version}，下次打开就是新版本。`,
     confirm: '停止并退出',
     cancel: '取消',
+  },
+  // "重启并更新" (Restart and Update), from the menu bar or the console.
+  update: {
+    confirmTitle: (version: string) => `重启并更新到 ${version}？`,
+    // How much the restart interrupts, from the server's count (at least one of the two is above zero).
+    busy: (agents: number, taskSteps: number) =>
+      `正在工作的有 ${[agents > 0 ? `${agents} 个 Agent` : '', taskSteps > 0 ? `${taskSteps} 个任务步骤` : ''].filter(Boolean).join(' 和 ')}，重启会打断它们。更新完 Loop Now 会自己重新打开。`,
+    unknownWork: '没能确认有没有 Agent 在工作。重启会打断所有正在工作的 Agent 和任务步骤；更新完 Loop Now 会自己重新打开。',
+    confirm: '重启并更新',
+    cancel: '取消',
+    // When the window shows no console to ask in (see question.ts): no restart, only this note with one button.
+    cannotAskTitle: '这次先不重启',
+    cannotAskDetail: '窗口里还没有控制台，没法先问你要不要打断正在工作的 Agent。等控制台出来后再点“重启并更新”，或者直接退出 Loop Now：退出时会装好新版本。',
+    // The window while the app stops to install.
+    installingTitle: (version: string) => `正在安装新版本 ${version}`,
+    installingBody: 'Loop Now 装好后会自己重新打开。',
+    failedTitle: (version: string) => `没能装上新版本 ${version}`,
+    failedDetail: (error: string) => `${error}\n\nLoop Now 已经接着用当前版本运行。可以去下载页手动安装新版本。`,
+    download: '去下载页',
+    close: '关闭',
   },
   git: {
     message: '需要 Git',
@@ -138,6 +169,12 @@ const enUS: typeof zhCN = {
     cli: 'Install Command Line Tool…',
     external: 'External Identity Connection…',
     update: (version) => `Version ${version} is available — Download…`,
+    offer: (version) => `Version ${version} is available`,
+    download: 'Download and Update',
+    downloading: (version) => `Downloading version ${version}…`,
+    downloaded: (version) => `Version ${version} downloaded — restart to update`,
+    install: 'Restart and Update',
+    autoUpdate: 'Download and Install Updates Automatically',
     restart: 'Restart Server',
     quit: 'Quit Loop Now',
   },
@@ -174,8 +211,27 @@ const enUS: typeof zhCN = {
   quit: {
     message: 'Quit Loop Now?',
     detail: 'This stops the server and every running Agent.',
+    update: (version) => `Version ${version} installs as Loop Now quits, so the new version opens next time.`,
     confirm: 'Stop and Quit',
     cancel: 'Cancel',
+  },
+  update: {
+    confirmTitle: (version) => `Restart and update to version ${version}?`,
+    busy: (agents, taskSteps) => {
+      const parts = [agents > 0 ? `${agents} ${agents === 1 ? 'Agent' : 'Agents'}` : '', taskSteps > 0 ? `${taskSteps} ${taskSteps === 1 ? 'task step' : 'task steps'}` : '']
+      return `${parts.filter(Boolean).join(' and ')} ${agents + taskSteps === 1 ? 'is' : 'are'} working. Restarting interrupts them. Loop Now opens again after the update.`
+    },
+    unknownWork: 'Could not check whether any Agent is working. Restarting interrupts every Agent and task step that is; Loop Now opens again after the update.',
+    confirm: 'Restart and Update',
+    cancel: 'Cancel',
+    cannotAskTitle: 'Not restarting now',
+    cannotAskDetail: 'The window shows no console yet, so Loop Now cannot ask first whether to interrupt the Agents that are working. Choose "Restart and Update" again once the console is there, or quit Loop Now: the new version installs as it quits.',
+    installingTitle: (version) => `Installing version ${version}`,
+    installingBody: 'Loop Now opens again once it is installed.',
+    failedTitle: (version) => `Could not install version ${version}`,
+    failedDetail: (error) => `${error}\n\nLoop Now keeps running the current version. You can download the new version and install it by hand.`,
+    download: 'Open Download Page',
+    close: 'Close',
   },
   git: {
     message: 'Git is required',

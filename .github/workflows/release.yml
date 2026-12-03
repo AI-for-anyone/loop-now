@@ -6,6 +6,8 @@ name: release
 # updates. With the signing secrets (CSC_LINK, CSC_KEY_PASSWORD, APPLE_API_KEY_P8, APPLE_API_KEY_ID, APPLE_API_ISSUER;
 # see scripts/release/macos-signing.sh) the app and the DMG are signed with the Developer ID, notarized and stapled, so
 # they open without "Open Anyway", on a manual run too; without them (forks) they are ad-hoc signed and not notarized.
+# A manual run with notarize off (trial builds only; a tag push always notarizes) signs them the same way but skips
+# Apple's notarization, which can take hours: Gatekeeper refuses a downloaded copy, so such a build is never published.
 # The Windows x64 desktop app (NSIS, unsigned) waits for the server's Windows package, see desktop-win. Finally all artifacts are collected into SHA256SUMS; pushing a v* tag creates a
 # GitHub Release from them, and a tag containing - is marked as a pre-release (pre-releases always use -beta.N, e.g.
 # v0.3.0-beta.1). The notes come from that version's section in CHANGELOG.md or the tag annotation
@@ -23,11 +25,20 @@ on:
         description: Also build the Windows desktop app (needs the server's windows/amd64 package, which does not exist yet)
         type: boolean
         default: false
+      notarize:
+        description: Notarize the macOS app and DMG. Off only for trial builds that are never published (signed with the Developer ID, not notarized)
+        type: boolean
+        default: true
   push:
     tags: ["v*"]
 
 permissions:
   contents: read
+
+# Read by scripts/release/macos-signing.sh, electron-builder.config.js and desktop/scripts/notarize.js: false only on a manual run
+# with notarize off.
+env:
+  LOOP_NOW_NOTARIZE: ${{ github.event_name == 'push' || inputs.notarize }}
 
 jobs:
   # When a tag is pushed, first confirm the release notes are not empty; if they are, do not start building. The tag that actions/checkout fetches is lightweight, so the annotation has to be fetched separately.
@@ -157,6 +168,8 @@ jobs:
       # hook notarizes and staples it (electron-builder.config.js), scripts/notarize.js does the same for the DMG, and the signatures are
       # checked. Apple's answer can take an hour (more for a new team's first submissions); network errors while waiting are retried. The
       # secrets reach only these steps, after npm ci has run the dependencies' install scripts. Without them: ad-hoc signed as before.
+      # With notarize off (LOOP_NOW_NOTARIZE=false) the app and the DMG are signed the same way, nothing goes to Apple and no API key is
+      # written, and the check below skips what only a notarized build passes (Gatekeeper's assessment, the stapled tickets).
       - name: signing
         id: signing
         env:
@@ -176,19 +189,28 @@ jobs:
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: |
           ../scripts/release/macos-signing.sh keychain
-          ../scripts/release/macos-signing.sh notary-key
+          if [ "$LOOP_NOW_NOTARIZE" != false ]; then ../scripts/release/macos-signing.sh notary-key; fi
       - run: npm run dist:mac
-      - name: notarize the DMG
+      - name: sign and notarize the DMG
         if: steps.signing.outputs.enabled == 'true'
         run: node scripts/notarize.js ../.local-build/desktop/*.dmg
       # What Gatekeeper checks on a downloaded copy: the signatures are valid all the way down, and the notarization tickets are stapled to
-      # the app and the DMG.
+      # the app and the DMG. A build that is not notarized gets the first part, plus a check that the app carries the Developer ID and the
+      # hardened runtime as a release would.
       - name: check the signatures
         if: steps.signing.outputs.enabled == 'true'
         shell: bash
         run: |
           app="../.local-build/desktop/mac-arm64/Loop Now.app"
           codesign --verify --deep --strict --verbose=2 "$app"
+          if [ "$LOOP_NOW_NOTARIZE" = false ]; then
+            details="$(codesign --display --verbose=2 "$app" 2>&1)"
+            grep -q '^Authority=Developer ID Application: ' <<<"$details" || { echo "::error::The app is not signed with the Developer ID"; exit 1; }
+            grep -Eq '^CodeDirectory .*flags=0x[0-9a-f]+\([^)]*runtime' <<<"$details" || { echo "::error::The app is signed without the hardened runtime"; exit 1; }
+            for dmg in ../.local-build/desktop/*.dmg; do codesign --verify --strict --verbose=2 "$dmg"; done
+            echo "Signed with the Developer ID, not notarized: Gatekeeper and stapler checks skipped (notarize: false)."
+            exit 0
+          fi
           spctl --assess --type execute -vv "$app"
           xcrun stapler validate "$app"
           for dmg in ../.local-build/desktop/*.dmg; do

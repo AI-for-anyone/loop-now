@@ -3,6 +3,9 @@
 // checks its content.
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 
+// How many of the page's listeners take the question before "Restart and Update"; the main process asks in the page only while some do.
+let questionListeners = 0
+
 contextBridge.exposeInMainWorld('loopNowDesktop', {
   // The shell's platform: the page uses it to decide whether to leave a drag area at the top (only macOS hides the system title bar).
   platform: process.platform,
@@ -15,6 +18,33 @@ contextBridge.exposeInMainWorld('loopNowDesktop', {
   // Checks whether loopctl is installed for this user's terminal and installs it on demand (see cli.ts).
   cliStatus: () => ipcRenderer.invoke('loop-now:cli-status'),
   installCli: () => ipcRenderer.invoke('loop-now:cli-install'),
+  // A new version of the app: what the shell knows about it with the switch for automatic updates, every change, and "Restart and Update"
+  // (see updates.ts; the main process asks the person first when Agents are working).
+  updateStatus: () => ipcRenderer.invoke('loop-now:update-status'),
+  onUpdateStatus: (listener: (status: unknown) => void) => {
+    const handler = (_event: IpcRendererEvent, status: unknown) => listener(status)
+    ipcRenderer.on('loop-now:update-status', handler)
+    return () => void ipcRenderer.removeListener('loop-now:update-status', handler)
+  },
+  installUpdate: () => ipcRenderer.invoke('loop-now:update-install'),
+  // The question before "Restart and Update", which the page shows while it listens (see question.ts; the sandboxed preload can't import
+  // the channel names from there): a question { id, message, detail, cancel, confirm } or { id, closed: true }, and the page's answer.
+  onUpdateQuestion: (listener: (question: unknown) => void) => {
+    const handler = (_event: IpcRendererEvent, question: unknown) => listener(question)
+    ipcRenderer.on('loop-now:update-question', handler)
+    if (++questionListeners === 1) ipcRenderer.send('loop-now:update-question-listening', true)
+    let subscribed = true
+    return () => {
+      if (!subscribed) return
+      subscribed = false
+      ipcRenderer.removeListener('loop-now:update-question', handler)
+      if (--questionListeners === 0) ipcRenderer.send('loop-now:update-question-listening', false)
+    }
+  },
+  answerUpdateQuestion: (id: unknown, restart: unknown) => ipcRenderer.send('loop-now:update-question-answer', { id, restart }),
+  // When the switch "Download and install updates automatically" is off: download the version offered; and the switch itself.
+  downloadUpdate: () => ipcRenderer.invoke('loop-now:update-download'),
+  setAutoUpdate: (on: unknown) => ipcRenderer.invoke('loop-now:update-automatic', on),
   onNavigate: (listener: (path: string) => void) => {
     const handler = (_event: IpcRendererEvent, path: string) => listener(path)
     ipcRenderer.on('loop-now:navigate', handler)

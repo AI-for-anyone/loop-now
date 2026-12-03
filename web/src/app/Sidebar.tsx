@@ -15,6 +15,7 @@ import { CreateAgentDialog } from '@/features/agents/CreateAgentDialog'
 import { mac } from '@/features/chat/composer-style'
 import { PendingBadge } from '@/features/console-inbox/PendingBadge'
 import { hasInsetTitleBar } from '@/features/desktop/desktop'
+import { UpdateNotice } from '@/features/desktop/UpdateNotice'
 import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
 import { ActiveTaskBadge } from '@/features/tasks/ActiveTaskBadge'
 import { t } from '@/i18n'
@@ -278,7 +279,8 @@ function ProjectTreeNode({
 // Codex-style unified sidebar:
 // - Top (fixed): 48px header bar, inline tree filter / ⌘K trigger, Overview (all projects) and Tasks (all projects).
 // - Middle (the only part that scrolls): collapsible Projects tree with each project's Agents, and a separate Platform Agents group.
-// - Bottom (fixed dock): degraded/unreachable connection status pill + UserMenu (account, settings, devices, appearance, platform management).
+// - Bottom (fixed dock): degraded/unreachable connection status pill + the desktop app's downloaded-update notice + UserMenu (account,
+//   settings, devices, appearance, platform management).
 export function Sidebar({
   projects,
   projectsError,
@@ -692,9 +694,10 @@ export function Sidebar({
         )}
       </div>
 
-      {/* Fixed bottom dock: degraded/unreachable connection pill + UserMenu */}
+      {/* Fixed bottom dock: degraded/unreachable connection pill + downloaded-update notice + UserMenu */}
       <div className="flex min-w-0 shrink-0 flex-col gap-1.5 border-t border-sidebar-border px-2.5 py-2">
         <ConnectionStatus compact className="w-full" />
+        <UpdateNotice />
         <UserMenu onNavigate={onClose} />
       </div>
 

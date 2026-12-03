@@ -78,6 +78,20 @@ export const settings = {
     toRuntimes: 'Go to Agent runtimes',
     fellBack: (chosen: string, writer: string) => `${chosen} can't write right now, so ${writer} writes for now.`,
   },
+  updates: {
+    title: 'App updates',
+    automatic: 'Download and install updates automatically',
+    automaticHint:
+      'New versions download in the background and install when you choose “Restart and update” or the next time you quit. Loop Now never restarts by itself. When off, you are told about new versions and download them when you choose.',
+    cannotInstall: 'This build cannot update itself (a local or unsigned build). New versions are announced with a link to the download page.',
+    available: (version: string) => `Version ${version} is available`,
+    downloading: (version: string) => `Downloading version ${version}…`,
+    downloaded: (version: string) => `Version ${version} downloaded — restart to update`,
+    download: 'Download and update',
+    restart: 'Restart and update',
+    restarting: 'Restarting…',
+    downloadPage: 'Open the download page',
+  },
   cli: {
     title: 'Command line tool (loopctl)',
     description: 'Manage Loop Now from a terminal or from another AI tool such as Claude Code or Codex.',

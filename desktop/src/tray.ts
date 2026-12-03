@@ -4,9 +4,11 @@ import { current, trayIcon, type PlatformId } from './platform'
 import { defaultProfile, overridableDirs, type Profile } from './profile'
 import type { ServerState } from './server'
 import { strings, type Strings } from './strings'
+import type { UpdateStatus, UpdateView } from './updates'
 
-export type TrayAction = 'update' | 'open' | 'browser' | 'logs' | 'cli' | 'external' | 'restart' | 'quit'
-export type TrayItem = { label: string; enabled: boolean; action?: TrayAction } | 'separator'
+export type TrayAction = 'update' | 'download' | 'install' | 'autoUpdate' | 'open' | 'browser' | 'logs' | 'cli' | 'external' | 'restart' | 'quit'
+// checked makes the item a checkbox.
+export type TrayItem = { label: string; enabled: boolean; action?: TrayAction; checked?: boolean } | 'separator'
 
 const serving = (state: ServerState, url: string | undefined): url is string => (state === 'running' || state === 'degraded') && url !== undefined
 
@@ -22,8 +24,31 @@ const profileName = (profile: Profile | undefined, s: Strings) => (profile === u
 const profileLine = (profile: Profile | undefined, s: Strings) =>
   [s.tray.profile(profileName(profile, s)), ...overridableDirs.flatMap((key) => (profile?.overrides[key] ? [s.tray.dirs[key](profile[key])] : []))].join(' · ')
 
-// The menu bar icon's menu: the first two lines are the state and the current profile (disabled); when there is a new version, an item
-// leading to the download page follows; below that come Open Window, Open in Browser, logs, Install Command Line Tool (only in the packaged
+// The lines about a new version: the download page; or, when the version downloads by itself, that it is downloading, then that it is
+// downloaded with "Restart and Update" below.
+function updateItems(update: UpdateStatus | undefined, s: Strings): TrayItem[] {
+  switch (update?.state) {
+    case 'available':
+      return [{ label: s.tray.update(update.version), enabled: true, action: 'update' }]
+    case 'downloadable':
+      return [
+        { label: s.tray.offer(update.version), enabled: false },
+        { label: s.tray.download, enabled: true, action: 'download' },
+      ]
+    case 'downloading':
+      return [{ label: s.tray.downloading(update.version), enabled: false }]
+    case 'downloaded':
+      return [
+        { label: s.tray.downloaded(update.version), enabled: false },
+        { label: s.tray.install, enabled: true, action: 'install' },
+      ]
+    default:
+      return []
+  }
+}
+
+// The menu bar icon's menu: the first two lines are the state and the current profile (disabled); when there is a new version, the lines
+// about it follow (updateItems); below that come Open Window, Open in Browser, logs, Install Command Line Tool (only in the packaged
 // app), External Identity Connection (enabled when the server is ready and the external TLS port is open), Restart and Quit.
 export function trayItems(
   state: ServerState,
@@ -31,13 +56,15 @@ export function trayItems(
   profile: Profile | undefined,
   s: Strings,
   packaged = true,
-  update?: string,
+  update?: UpdateStatus,
   externalUrl?: string,
+  // The switch "Download and Install Updates Automatically"; undefined before updates start (development): shown on and greyed.
+  autoUpdate?: { checked: boolean; enabled: boolean },
 ): TrayItem[] {
   return [
     { label: trayStatus(state, url, s), enabled: false },
     { label: profileLine(profile, s), enabled: false },
-    ...(update ? [{ label: s.tray.update(update), enabled: true, action: 'update' as const }] : []),
+    ...updateItems(update, s),
     'separator',
     { label: s.tray.open, enabled: true, action: 'open' },
     { label: s.tray.browser, enabled: serving(state, url), action: 'browser' },
@@ -46,6 +73,7 @@ export function trayItems(
     { label: s.tray.cli, enabled: packaged, action: 'cli' },
     { label: s.tray.external, enabled: serving(state, url) && externalUrl !== undefined, action: 'external' },
     { label: s.tray.restart, enabled: state !== 'starting' && state !== 'stopping', action: 'restart' },
+    { label: s.tray.autoUpdate, enabled: autoUpdate?.enabled ?? false, action: 'autoUpdate', checked: autoUpdate?.checked ?? true },
     'separator',
     { label: s.tray.quit, enabled: true, action: 'quit' },
   ]
@@ -57,8 +85,8 @@ export class StatusTray {
   constructor(
     private readonly actions: Record<TrayAction, () => void>,
     private readonly profile: Profile | undefined,
-    // The new version number found by the update check; undefined when there is none.
-    private readonly newVersion: () => string | undefined,
+    // What the update check found, with the switch for automatic updates; undefined before updates start.
+    private readonly newVersion: () => UpdateView | undefined,
     platform: PlatformId = current,
     private readonly cliAvailable: boolean = app.isPackaged,
   ) {
@@ -71,15 +99,21 @@ export class StatusTray {
     if (platform === 'win32') this.tray.on('click', () => this.actions.open())
   }
 
+  private autoUpdate(): { checked: boolean; enabled: boolean } | undefined {
+    const view = this.newVersion()
+    return view && { checked: view.automatic, enabled: view.canInstall }
+  }
+
   update(state: ServerState, url: string | undefined, externalUrl?: string): void {
     const s = strings()
     this.tray.setToolTip(`Loop Now · ${profileName(this.profile, s)} — ${trayStatus(state, url, s)}`)
     this.tray.setContextMenu(
       Menu.buildFromTemplate(
-        trayItems(state, url, this.profile, s, this.cliAvailable, this.newVersion(), externalUrl).map((item) => {
+        trayItems(state, url, this.profile, s, this.cliAvailable, this.newVersion(), externalUrl, this.autoUpdate()).map((item) => {
           if (item === 'separator') return { type: 'separator' }
           const action = item.action
-          return { label: item.label, enabled: item.enabled, click: action ? this.actions[action] : undefined }
+          const checkbox = item.checked === undefined ? {} : { type: 'checkbox' as const, checked: item.checked }
+          return { label: item.label, enabled: item.enabled, ...checkbox, click: action ? this.actions[action] : undefined }
         }),
       ),
     )

@@ -55,6 +55,16 @@ func (s *Server) getHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, status, h)
 }
 
+// getWorkInProgress counts what a restart would interrupt now; the desktop app asks before "Restart and update".
+func (s *Server) getWorkInProgress(w http.ResponseWriter, r *http.Request) {
+	work, err := s.Store.WorkInProgress(r.Context())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, work)
+}
+
 // listModelProviders lists the model catalog: the providers and models of each runtime, as its CLI lists them.
 func (s *Server) listModelProviders(w http.ResponseWriter, r *http.Request) {
 	if s.ModelListRead != nil {

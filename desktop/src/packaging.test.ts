@@ -1,6 +1,6 @@
 // The macOS packaging switch (electron-builder.config.js: Developer ID with notarization when release.yml provides an identity, ad-hoc
-// otherwise), notarization that outlasts network errors during Apple's long waits, and the update info rewritten after the DMG is
-// stapled (scripts/notarize.js).
+// otherwise; signed but not notarized for trial builds with LOOP_NOW_NOTARIZE=false), notarization that outlasts network errors during
+// Apple's long waits, and the update info rewritten after the DMG is signed and stapled (scripts/notarize.js).
 import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -10,7 +10,7 @@ import { gunzipSync } from 'node:zlib'
 import { after, describe, test } from 'node:test'
 
 const configPath = require.resolve('../electron-builder.config.js')
-const signingNames = ['LOOP_NOW_CODESIGN_IDENTITY', 'APPLE_API_KEY', 'APPLE_API_KEY_ID', 'APPLE_API_ISSUER', 'LOOP_NOW_DESKTOP_BUNDLE']
+const signingNames = ['LOOP_NOW_CODESIGN_IDENTITY', 'LOOP_NOW_NOTARIZE', 'APPLE_API_KEY', 'APPLE_API_KEY_ID', 'APPLE_API_ISSUER', 'LOOP_NOW_DESKTOP_BUNDLE']
 
 // Loads the packaging config afresh with exactly these signing variables set.
 function loadConfig(env: Record<string, string>) {
@@ -51,6 +51,24 @@ describe('macOS signing', () => {
 
   test('A Developer ID build without the notarization key fails instead of shipping an app macOS would refuse', () => {
     assert.throws(() => loadConfig({ LOOP_NOW_CODESIGN_IDENTITY: 'ABC', APPLE_API_KEY_ID: 'TEST' }), /APPLE_API_KEY, APPLE_API_ISSUER/)
+    assert.throws(() => loadConfig({ LOOP_NOW_CODESIGN_IDENTITY: 'ABC', LOOP_NOW_NOTARIZE: 'true' }), /APPLE_API_KEY, APPLE_API_KEY_ID, APPLE_API_ISSUER/)
+  })
+
+  // Trial builds (release.yml's notarize input off): the same signature, entitlements and hardened runtime as a release, without Apple's
+  // wait; nothing about notarization is needed then.
+  test('With LOOP_NOW_NOTARIZE=false a Developer ID build is signed the same way but not notarized', () => {
+    const identity = '0123456789ABCDEF0123456789ABCDEF01234567'
+    const signedOnly = loadConfig({ LOOP_NOW_CODESIGN_IDENTITY: identity, LOOP_NOW_NOTARIZE: 'false' })
+    const released = loadConfig({ LOOP_NOW_CODESIGN_IDENTITY: identity, ...notaryKey })
+    assert.deepEqual([signedOnly.mac.notarize, signedOnly.afterSign], [false, undefined])
+    assert.deepEqual({ ...signedOnly.mac }, { ...released.mac })
+    assert.deepEqual(loadConfig({ LOOP_NOW_CODESIGN_IDENTITY: identity, LOOP_NOW_NOTARIZE: 'true', ...notaryKey }).afterSign, './scripts/notarize.js')
+  })
+
+  test('LOOP_NOW_NOTARIZE is true or false; anything else fails rather than guessing', () => {
+    assert.throws(() => loadConfig({ LOOP_NOW_CODESIGN_IDENTITY: 'ABC', LOOP_NOW_NOTARIZE: 'no', ...notaryKey }), /LOOP_NOW_NOTARIZE must be true or false, not "no"/)
+    assert.throws(() => loadConfig({ LOOP_NOW_NOTARIZE: '0' }), /LOOP_NOW_NOTARIZE must be true or false/)
+    assert.equal(loadConfig({ LOOP_NOW_NOTARIZE: 'false' }).mac.identity, '-')
   })
 
   // Under the hardened runtime V8 needs these, in the app and in the bundled Node (signed with the inherited entitlements); without them
@@ -194,5 +212,61 @@ describe('Notarization', () => {
     assert.equal(submit[3], ditto[6])
     assert.match(submit[3], /Loop Now\.zip$/)
     assert.deepEqual(staple, ['xcrun', 'stapler', 'staple', '/out/mac-arm64/Loop Now.app'])
+  })
+})
+
+describe('Signing the DMG', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'loop-now-sign-dmg-'))
+  after(() => rmSync(dir, { recursive: true, force: true }))
+  const { buildBlockMap } = require('app-builder-lib/out/targets/blockmap/blockmap')
+  const { signDmg } = require('../scripts/notarize.js')
+  const sha512 = (file: string) => createHash('sha512').update(readFileSync(file)).digest('base64')
+  const signingEnv = { LOOP_NOW_CODESIGN_IDENTITY: 'ABCDEF', CSC_KEYCHAIN: '/tmp/signing.keychain-db' }
+  const notaryEnv = { APPLE_API_KEY: '/tmp/AuthKey_TEST.p8', APPLE_API_KEY_ID: 'TEST', APPLE_API_ISSUER: 'ISSUER' }
+
+  // A DMG listed in latest-mac.yml; codesign and stapling append bytes to it, as the real tools do.
+  async function dmgWithUpdateInfo(name: string) {
+    const dmg = join(dir, `${name}.dmg`)
+    writeFileSync(dmg, randomBytes(200_000))
+    const { sha512: dmgSha, size } = await buildBlockMap(dmg, 'gzip', `${dmg}.blockmap`)
+    writeFileSync(join(dir, 'latest-mac.yml'), `version: 1.2.3\nfiles:\n  - url: ${name}.dmg\n    sha512: ${dmgSha}\n    size: ${size}\n`)
+    return dmg
+  }
+  function fakeTools(dmg: string) {
+    const calls: string[][] = []
+    const run = (command: string, args: string[]) => {
+      calls.push([command, ...args])
+      if (command === 'codesign') appendFileSync(dmg, randomBytes(5000))
+      if (command === 'xcrun' && args[0] === 'notarytool' && args[1] === 'submit') return JSON.stringify({ id: 'sub-dmg' })
+      if (command === 'xcrun' && args[0] === 'notarytool' && args[1] === 'info') return JSON.stringify({ id: 'sub-dmg', status: 'Accepted' })
+      if (command === 'xcrun' && args[0] === 'stapler' && args[1] === 'staple') appendFileSync(dmg, randomBytes(3000))
+      return ''
+    }
+    return { run, calls }
+  }
+  const quiet = { sleep: async () => undefined, pollMs: 1, now: () => 0 }
+
+  test('A release DMG is signed, notarized, stapled and checked; the update info describes the final file', async () => {
+    const dmg = await dmgWithUpdateInfo('release')
+    const { run, calls } = fakeTools(dmg)
+    await signDmg(dmg, { ...quiet, run, env: { ...signingEnv, ...notaryEnv }, log: () => undefined })
+    assert.deepEqual(
+      calls.map((call) => call.slice(0, 3).join(' ')),
+      ['codesign --force --sign', 'xcrun notarytool submit', 'xcrun notarytool info', 'xcrun stapler staple', 'xcrun stapler validate'],
+    )
+    assert.deepEqual(calls[0], ['codesign', '--force', '--sign', 'ABCDEF', '--keychain', '/tmp/signing.keychain-db', '--timestamp', dmg])
+    const info = readFileSync(join(dir, 'latest-mac.yml'), 'utf8')
+    assert.ok(info.includes('size: 208000\n') && info.includes(`sha512: ${sha512(dmg)}`))
+  })
+
+  test('With LOOP_NOW_NOTARIZE=false the DMG is only signed, says so once, and the update info still describes the signed file', async () => {
+    const dmg = await dmgWithUpdateInfo('trial')
+    const { run, calls } = fakeTools(dmg)
+    const logged: string[] = []
+    await signDmg(dmg, { ...quiet, run, env: { ...signingEnv, LOOP_NOW_NOTARIZE: 'false' }, log: (line: string) => logged.push(line) })
+    assert.deepEqual(calls, [['codesign', '--force', '--sign', 'ABCDEF', '--keychain', '/tmp/signing.keychain-db', '--timestamp', dmg]])
+    assert.deepEqual(logged, ['trial.dmg: signed with the Developer ID, not notarized (LOOP_NOW_NOTARIZE=false)'])
+    const info = readFileSync(join(dir, 'latest-mac.yml'), 'utf8')
+    assert.ok(info.includes('size: 205000\n') && info.includes(`sha512: ${sha512(dmg)}`))
   })
 })

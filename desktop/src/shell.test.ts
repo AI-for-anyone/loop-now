@@ -396,6 +396,7 @@ describe('Tray menu', () => {
       'Install Command Line Tool…',
       'External Identity Connection…',
       'Restart Server',
+      'Download and Install Updates Automatically (disabled)',
       '—',
       'Quit Loop Now',
     ])
@@ -442,6 +443,8 @@ describe('Tray menu', () => {
     assert.deepEqual(Object.keys(en), Object.keys(zh))
     assert.deepEqual(Object.keys(en.cli), Object.keys(zh.cli))
     assert.deepEqual(Object.keys(en.profile), Object.keys(zh.profile))
+    assert.deepEqual(Object.keys(en.update), Object.keys(zh.update))
+    assert.deepEqual(Object.keys(en.quit), Object.keys(zh.quit))
   })
 
   test('Errors the shell shows itself get text in the UI language and an English message; other errors are shown as they are', () => {
@@ -924,11 +927,14 @@ describe('Checking for updates', () => {
       allowPrerelease: false,
       allowDowngrade: true,
       channel: null,
+      autoRunAppAfterInstall: true,
       logger: null,
       on: (_event, l) => (listener = l),
       checkForUpdates: async () => {
         if (updater.fail) throw updater.fail
       },
+      downloadUpdate: async () => [],
+      quitAndInstall: () => undefined,
       found: (version) => listener?.({ version }),
     }
     return updater
@@ -974,26 +980,9 @@ describe('Checking for updates', () => {
     return { version, fetched }
   }
 
-  test('Checks releases and prereleases, sets no channel, never downloads or installs by itself, never downgrades; a version is announced only once', () => {
-    const updater = fake()
-    const checker = new UpdateChecker(updater, () => undefined)
-    assert.deepEqual([updater.autoDownload, updater.autoInstallOnAppQuit, updater.allowPrerelease, updater.allowDowngrade, updater.channel], [false, false, true, false, null])
+  // How the updater itself behaves (downloads, installs, pre-releases) is tested in updates.test.ts; here only which release it finds.
+  test('The packaging config sets no channel', () => {
     assert.equal(publish().channel, undefined)
-    const seen: string[] = []
-    checker.on('available', (v) => seen.push(v))
-    updater.found('0.2.0')
-    updater.found('0.2.0')
-    updater.found('0.2.1')
-    assert.deepEqual(seen, ['0.2.0', '0.2.1'])
-    assert.equal(checker.available, '0.2.1')
-  })
-
-  test('A failed check is only logged', async () => {
-    const updater = fake()
-    const notes: string[] = []
-    updater.fail = new Error('Cannot find latest-mac.yml')
-    await new UpdateChecker(updater, (n) => notes.push(n)).check()
-    assert.deepEqual(notes, ['Update check failed: Cannot find latest-mac.yml'])
   })
 
   test('With a release installed, the latest is found whether it is a prerelease or a release', async () => {
@@ -1026,7 +1015,7 @@ describe('Checking for updates', () => {
   })
 
   test('With a new version, the menu bar gets an item for the download page', () => {
-    const items = trayItems('running', 'http://127.0.0.1:8780', undefined, stringsFor('en-US'), true, '0.2.0')
+    const items = trayItems('running', 'http://127.0.0.1:8780', undefined, stringsFor('en-US'), true, { state: 'available', version: '0.2.0' })
     assert.deepEqual(items[2], { label: 'Version 0.2.0 is available — Download…', enabled: true, action: 'update' })
   })
 })
