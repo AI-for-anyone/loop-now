@@ -210,7 +210,7 @@ function bringTopIntoView(el: HTMLElement) {
 }
 
 // The nearest ancestor that scrolls vertically, or the page.
-function scrollParent(node: HTMLElement): HTMLElement {
+export function scrollParent(node: HTMLElement): HTMLElement {
   for (let el = node.parentElement; el; el = el.parentElement) {
     const overflow = getComputedStyle(el).overflowY
     if ((overflow === 'auto' || overflow === 'scroll') && el.scrollHeight > el.clientHeight) return el

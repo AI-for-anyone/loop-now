@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Schemas } from '@/api/client'
 import { t } from '@/i18n'
 import { apiUrl, makeAgent, makeMessage, makeRun, makeStatus } from '@/test/api'
@@ -329,3 +329,63 @@ describe('run log toggle bar', () => {
     expect(parts(toggle)[1]).toMatch(/^.+ so far$/)
   })
 })
+
+describe('hiding an open run log from its bottom', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    resetThemeForTest()
+  })
+
+  async function openRecord() {
+    const agent = makeAgent()
+    const run = makeRun({ queuedAt: at(0), startedAt: at(0), runningAt: at(1), endedAt: at(9.4), usage: usage(1200, 34) })
+    const { handler } = timelineHandler(agent.id, () => ({ run, entries: [{ type: 'running', at: at(1) }, modelCall(1.5, 1200, 34), { type: 'ended', at: at(9.4), status: 'completed', endReason: null, errorCode: null }], usage: run.usage }))
+    const chat = await renderChat({ agent, messages: [makeMessage({ text: 'Run the tests', run }), makeMessage({ role: 'assistant', text: 'The tests are done', run })], handlers: [handler] })
+    const toggle = await waitFor(recordToggle)
+    await chat.user.click(toggle)
+    const panel = document.getElementById(toggle.getAttribute('aria-controls')!)!
+    const hide = await within(panel).findByRole('button', { name: 'Hide run log' })
+    return { ...chat, toggle, panel, hide }
+  }
+
+  it.each(['mono', 'plate'] as const)('%s: the last control of an open run log hides it; the toggle comes to where the reader clicked and takes focus', async (skin) => {
+    setSkin(skin)
+    const { user, toggle, panel, hide } = await openRecord()
+    expect(panel.lastElementChild).toContainElement(hide)
+    expect(hide).toHaveAttribute('aria-controls', panel.id)
+    // The conversation area scrolled to 3,000; the reader clicked Hide 640 px down, and once the log closes its toggle line would be
+    // 1,200 px above the area.
+    const area = screen.getByRole('log')
+    area.style.overflowY = 'auto'
+    let top = 3000
+    vi.spyOn(area, 'clientHeight', 'get').mockReturnValue(800)
+    vi.spyOn(area, 'scrollHeight', 'get').mockReturnValue(9000)
+    vi.spyOn(area, 'scrollTop', 'get').mockImplementation(() => top)
+    vi.spyOn(area, 'scrollTop', 'set').mockImplementation((value: number) => {
+      top = Math.max(0, Math.min(value, 8200))
+    })
+    const rect = (y: number) => ({ top: y, bottom: y + 20, height: 20, left: 0, right: 100, width: 100, x: 0, y, toJSON: () => ({}) }) as DOMRect
+    vi.spyOn(hide, 'getBoundingClientRect').mockReturnValue(rect(640))
+    vi.spyOn(toggle, 'getBoundingClientRect').mockImplementation(() => rect(-1200 + (3000 - top)))
+
+    await user.click(hide)
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(document.getElementById(panel.id)).toBeNull()
+    expect(toggle).toHaveFocus()
+    expect(top).toBe(3000 - 1200 - 640)
+    expect(toggle.getBoundingClientRect().top).toBe(640)
+  })
+
+  it('works from the keyboard', async () => {
+    const { user, toggle, hide } = await openRecord()
+    hide.focus()
+    await user.keyboard(' ')
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(toggle).toHaveFocus()
+    await user.keyboard('{Enter}')
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    await user.click(await screen.findByRole('button', { name: 'Hide run log' }))
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  })
+})
+

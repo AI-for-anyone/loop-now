@@ -28,6 +28,8 @@ export const timeline = {
   title: '运行记录',
   total: (duration: string) => `合计 ${duration}`,
   loading: '正在加载运行记录…',
+  // The second fold control, at the bottom of an open run log.
+  hide: '收起运行记录',
   meta: {
     model: (provider: string, model: string) => `model=${provider} / ${model}`,
     noModel: '没有模型调用',

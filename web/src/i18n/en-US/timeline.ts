@@ -23,6 +23,8 @@ export const timeline = {
   title: 'Run log',
   total: (duration: string) => `Total ${duration}`,
   loading: 'Loading the run log…',
+  // The second fold control, at the bottom of an open run log.
+  hide: 'Hide run log',
   meta: {
     model: (provider: string, model: string) => `model=${provider} / ${model}`,
     noModel: 'No model calls',
