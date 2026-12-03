@@ -60,6 +60,7 @@ type Extension struct {
 	oldAnswers bool
 	// busy: lists of tabs are put off (putOff: one was), see Busy.
 	busy, putOff bool
+	answered     map[string]int // answers sent, by method
 	// holdResult are the methods whose calls act at once and hold only their answer.
 	holdResult map[string]chan struct{}
 	element    map[string]string // ref -> name, for describe
@@ -91,7 +92,7 @@ func Connect(url string, o Options) (*Extension, error) {
 		return nil, err
 	}
 	e := &Extension{c: c, tabs: map[int]*Tab{}, next: 100, hold: map[string]chan struct{}{}, holdResult: map[string]chan struct{}{}, element: map[string]string{}, done: make(chan struct{}),
-		answers: map[int64]chan Answer{}, oldAnswers: o.OldAnswers}
+		answers: map[int64]chan Answer{}, oldAnswers: o.OldAnswers, answered: map[string]int{}}
 	for _, t := range o.Tabs {
 		cp := t
 		e.tabs[t.TabID] = &cp
@@ -216,6 +217,13 @@ func (e *Extension) Busy() func() {
 			}
 		})
 	}
+}
+
+// Answered is how many calls of a method the extension has answered (sent the result of).
+func (e *Extension) Answered(method string) int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.answered[method]
 }
 
 // Name gives an element ref the name describe reports.
@@ -399,7 +407,11 @@ func (e *Extension) loop() {
 				} else {
 					msg["result"] = result
 				}
-				_ = e.send(msg)
+				if e.send(msg) == nil {
+					e.mu.Lock()
+					e.answered[m.Method]++
+					e.mu.Unlock()
+				}
 				if changed {
 					e.mu.Lock()
 					held := e.hold[HeldTabs]

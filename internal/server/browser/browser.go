@@ -1095,14 +1095,18 @@ func (s *Service) Stop(ctx context.Context) error {
 	case err == nil:
 		return nil
 	case errors.Is(err, errGone):
-		// Without the extension, the tabs Loop Now remembered are forgotten (as when none was connected): a list it sent
-		// before closing may have listed them again. A newer connection's tabs came with its hello and stay.
+		// It disconnected before saying which tabs it has left: not confirmed. Without the extension, the tabs Loop Now
+		// remembered are forgotten (as when none was connected): a list it sent before closing may have listed them
+		// again. A newer connection's tabs came with its hello and stay.
 		s.mu.Lock()
 		if s.conn == nil || s.conn == conn {
 			s.tabs = map[int]*tab{}
 		}
 		s.mu.Unlock()
-		return nil
+		s.log().Warn("the extension disconnected before it said which Agent tabs it has left")
+		return &apperr.Error{Status: http.StatusBadGateway, Code: apperr.CodeBrowserStopUnconfirmed,
+			Message: "Loop Now's Chrome extension disconnected before it said which Agent tabs it has left " +
+				"(Chrome closed, or the extension was turned off or reloaded)."}
 	case ctx.Err() != nil:
 		return err
 	case errors.Is(err, errNoList):
