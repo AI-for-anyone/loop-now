@@ -207,6 +207,17 @@ describe('Settings › Browser', () => {
     expect(within(install).queryByRole('button', { name: 'Get a code' })).toBeNull()
   })
 
+  it('Stop all the extension did not confirm says so, with the reason from the server, and keeps the tabs as last reported', async () => {
+    browserApi(connected)
+    const reason = 'this older version (before 0.3.1) sends it only once its tabs stop changing for a moment'
+    server.use(http.post(apiUrl('/browser/stop'), () => HttpResponse.json(errorBody('browser_stop_unconfirmed', reason), { status: 502 })))
+    const { user } = await open()
+    const tabs = await screen.findByRole('region', { name: 'Open tabs · 2' })
+    await user.click(within(tabs).getByRole('button', { name: 'Stop all' }))
+    expect(await within(tabs).findByRole('alert')).toHaveTextContent(`The Chrome extension didn't confirm which tabs are left after stopping: ${reason}`)
+    expect(within(tabs).getByText('Console')).toBeInTheDocument()
+  })
+
   it('a refused close says why', async () => {
     browserApi(connected)
     server.use(http.delete(apiUrl('/browser/tabs/:tabId'), () => HttpResponse.json(errorBody('browser_not_connected', 'not connected'), { status: 409 })))

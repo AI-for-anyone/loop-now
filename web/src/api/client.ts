@@ -304,6 +304,7 @@ const ERROR_CODES: Record<ErrorCode, true> = {
   path_picker_unavailable: true,
   path_picker_busy: true,
   browser_not_connected: true,
+  browser_stop_unconfirmed: true,
   remote_access_off: true,
   pairing_code_invalid: true,
   rate_limited: true,
