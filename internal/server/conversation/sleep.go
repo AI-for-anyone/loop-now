@@ -8,8 +8,8 @@ import (
 	"time"
 )
 
-// recentSleepEnd is how long after a sleep ends its owner is still kicked by the sleep scheduler, so the owner's status is
-// pushed after a pass that ended it.
+// recentSleepEnd is the margin before the start of the previous pass from which the sleep scheduler still kicks the
+// owners of ended sleeps, so an owner's status is pushed after the sleep ended, however long the passes take.
 const recentSleepEnd = 10 * time.Second
 
 // StartSleepMaintenance starts only after normal and task restart recovery.
@@ -23,21 +23,10 @@ func (s *Service) StartSleepMaintenance(interval time.Duration, batch int, kickT
 	s.wg.Go(func() {
 		tick := time.NewTicker(interval)
 		defer tick.Stop()
+		// The zero time makes the first pass after a start kick the owners of every sleep once.
+		var since time.Time
 		for {
-			if err := s.st.ReconcileSleeps(s.ctx, batch); err != nil {
-				s.log.Warn("sleep reconciliation failed", "code", "sleep_reconcile_failed")
-			}
-			owners, err := s.st.SleepOwnersToKick(s.ctx, time.Now().Add(-recentSleepEnd))
-			if err == nil {
-				for _, o := range owners {
-					if o.TaskID == nil {
-						s.EmitAgentStatus(o.AgentID)
-						s.kick(s.ctx, o.AgentID)
-					} else if kickTask != nil {
-						kickTask(*o.TaskID)
-					}
-				}
-			}
+			since = s.sleepPass(since, batch, kickTask)
 			select {
 			case <-s.ctx.Done():
 				return
@@ -45,6 +34,30 @@ func (s *Service) StartSleepMaintenance(interval time.Duration, batch int, kickT
 			}
 		}
 	})
+}
+
+// sleepPass wakes or cancels the due sleeps, then kicks the owners of live sleeps, of sleeps whose wake run is still
+// queued and of sleeps that ended at or after since. It returns the since of the next pass: recentSleepEnd before this
+// pass started, so a sleep that ends during a slow pass or between passes is kicked by the next one. When the owners
+// cannot be read it returns since unchanged, so the next pass covers this one too.
+func (s *Service) sleepPass(since time.Time, batch int, kickTask func(uuid.UUID)) time.Time {
+	start := time.Now()
+	if err := s.st.ReconcileSleeps(s.ctx, batch); err != nil {
+		s.log.Warn("sleep reconciliation failed", "code", "sleep_reconcile_failed")
+	}
+	owners, err := s.st.SleepOwnersToKick(s.ctx, since)
+	if err != nil {
+		return since
+	}
+	for _, o := range owners {
+		if o.TaskID == nil {
+			s.EmitAgentStatus(o.AgentID)
+			s.kick(s.ctx, o.AgentID)
+		} else if kickTask != nil {
+			kickTask(*o.TaskID)
+		}
+	}
+	return start.Add(-recentSleepEnd)
 }
 func (s *Service) emitSleep(ctx context.Context, agent uuid.UUID) {
 	var raw []byte
