@@ -1,0 +1,85 @@
+name: notarization check
+
+# Hourly, so nobody has to remember: when a run of release.yml stopped waiting for Apple (see "When Apple is slow" there),
+# ask Apple about the submission it waits for, and once Apple has answered, start the pick-up (release.yml with pick_up),
+# which staples and goes on, or fails with Apple's log when Apple refused. While Apple is still busy nothing else runs and
+# release.yml gets no new run. Only states saved in the last 7 days are looked at; a pick-up by hand works for as long as
+# the artifacts are kept (90 days). The work is in desktop/scripts/notarize.js (waiting, answered).
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # A quick look on Linux, so that a Mac runner starts only when something waits.
+  waiting:
+    name: versions waiting for Apple
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      versions: ${{ steps.find.outputs.versions }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: desktop/scripts
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+      - name: find
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node desktop/scripts/notarize.js waiting
+
+  ask:
+    name: ask Apple (${{ matrix.version }})
+    needs: waiting
+    if: needs.waiting.outputs.versions != '' && needs.waiting.outputs.versions != '[]'
+    runs-on: macos-15
+    permissions:
+      contents: read
+      # Reading the saved state, and starting release.yml.
+      actions: write
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ${{ fromJSON(needs.waiting.outputs.versions) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            desktop/scripts
+            scripts/release
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+      - name: notary key
+        env:
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: scripts/release/macos-signing.sh notary-key
+      - name: ask Apple
+        id: ask
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ matrix.version }}
+        run: node desktop/scripts/notarize.js answered "$VERSION"
+      - name: start the pick-up
+        if: steps.ask.outputs.answered == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ matrix.version }}
+        run: |
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f version="$VERSION" -f pick_up=true
+          echo "::notice title=Pick-up started::Apple has answered about $VERSION: release.yml picks it up"
+      - name: remove the notary key
+        if: always()
+        run: scripts/release/macos-signing.sh cleanup

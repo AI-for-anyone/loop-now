@@ -8,7 +8,7 @@
 LOOP_NOW_DESKTOP_SERVER=<发行包>/loop-server ../web/bin/npm24 run dev -- --profile=<名字或 HOME 之外的临时目录>
 ```
 
-打包（macOS arm64 的 DMG 与更新用的 zip：设了 `LOOP_NOW_CODESIGN_IDENTITY` 时用 Developer ID 签名并公证（release.yml 有签名 secrets 时这样做，见 `electron-builder.config.js` 与 `scripts/notarize.js`；再设 `LOOP_NOW_NOTARIZE=false` 时只签名不公证，即手动运行 release.yml 时关掉 notarize，只用于不发布的试验包），没设时 ad-hoc 签名；Windows x64 的 NSIS 安装包，不签名；产物在 `../.local-build/desktop/`）：
+打包（macOS arm64 的 DMG 与更新用的 zip：设了 `LOOP_NOW_CODESIGN_IDENTITY` 时用 Developer ID 签名（release.yml 有签名 secrets 时这样做：先 `electron-builder --dir` 签好 app，再由 `scripts/notarize.js` 送苹果公证、钉票据、从钉好的 app 做 DMG 与 zip，并签名、公证 DMG；苹果慢时保存已签好的文件与提交编号，之后接着做，见 release.yml 开头的 "When Apple is slow"；`LOOP_NOW_NOTARIZE=false` 时只签名不公证，即手动运行 release.yml 时关掉 notarize，只用于不发布的试验包），没设时 ad-hoc 签名；Windows x64 的 NSIS 安装包，不签名；产物在 `../.local-build/desktop/`）：
 
 ```sh
 LOOP_NOW_DESKTOP_BUNDLE=<发行包的平台目录> ../web/bin/npm24 run dist:mac

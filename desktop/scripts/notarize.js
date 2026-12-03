@@ -478,7 +478,8 @@ async function main(args) {
   } else if (command === 'answered' && rest.length === 1) {
     options.output('answered', await answered(rest[0]))
   } else {
-    console.error(readFileSync(__filename, 'utf8').split('\n').filter((line) => line.startsWith('//   node')).join('\n'))
+    const usage = readFileSync(__filename, 'utf8').split('\n').filter((line) => line.startsWith('//   node'))
+    console.error(usage.map((line) => line.slice(5)).join('\n'))
     process.exit(2)
   }
 }

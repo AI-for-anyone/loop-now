@@ -14,7 +14,29 @@ name: release
 # (scripts/release/notes.sh). The release branch writes that section from the descriptions of the pull requests merged
 # since the last release with scripts/release/collect-pr-notes.sh <version> (it needs gh); scripts/release/notes.sh
 # Unreleased previews them.
-# A manual run only builds; it does not create a Release.
+# A manual run only builds; it does not create a Release (except with existing_tag, or a pick-up of such a run, below).
+#
+# When Apple is slow. Apple can take hours to notarize, a day for a new team. The macOS job sends the signed app to Apple and
+# waits at most 20 minutes for each answer (desktop/scripts/notarize.js). Without one it ends "waiting for Apple": the run
+# is green, a job named "waiting for Apple" says so, and no Release is created yet. What it signed and the submission ids
+# are saved as the artifacts mac-notarization-<version> and mac-notarization-files-<version> (kept 90 days; nothing secret
+# in them). Do not re-run that run: it would sign and send new files, and Apple's wait would start over (a build of a
+# version that waits for Apple stops and says so). Pick it up instead, hours or days later:
+#   gh workflow run release.yml --ref main -f version=<version> -f pick_up=true
+# notarization-check.yml starts that by itself, hourly, once Apple has answered. A pick-up asks Apple first:
+#   - still In Progress: it ends waiting again and changes nothing;
+#   - accepted: it staples the ticket, has electron-builder make the DMG, the zip, their blockmaps and latest-mac.yml from
+#     the stapled app, signs the DMG and sends it to Apple (waiting and picked up the same way), checks the signatures, and
+#     publishes the Release as the tag push would have, with the server packages of the run that built them;
+#   - refused (Invalid): it fails with Apple's log; the version has to be built again.
+# It never signs the app again and never sends Apple a file it already has. What Apple has, with the notary key:
+#   xcrun notarytool history --key <AuthKey_<key id>.p8> --key-id <key id> --issuer <issuer id>   the team's submissions
+#   xcrun notarytool info <submission id> --key …    one submission;   xcrun notarytool log <submission id> --key …   why refused
+# A tag whose own run cannot finish because its workflow predates this (v0.4.0): do not re-run that run; start
+#   gh workflow run release.yml --ref main -f version=<version> -f existing_tag=true
+# It builds the tag's source with this workflow and this commit's desktop/scripts/notarize.js,
+# desktop/electron-builder.config.js and scripts/release/macos-signing.sh, publishes the Release to the existing tag, and
+# is picked up like any other run when Apple is slow.
 on:
   workflow_dispatch:
     inputs:
@@ -29,28 +51,40 @@ on:
         description: Notarize the macOS app and DMG. Off only for trial builds that are never published (signed with the Developer ID, not notarized)
         type: boolean
         default: true
+      existing_tag:
+        description: Release the existing tag v<version>, whose own run cannot finish (v0.4.0) - build its source with this workflow and publish its Release
+        type: boolean
+        default: false
+      pick_up:
+        description: Build nothing - pick up the macOS notarization of <version> where an earlier run stopped waiting for Apple
+        type: boolean
+        default: false
   push:
     tags: ["v*"]
 
 permissions:
   contents: read
+  # The notarization state saved by earlier runs (desktop/scripts/notarize.js), and their artifacts for a pick-up.
+  actions: read
 
-# Read by scripts/release/macos-signing.sh, electron-builder.config.js and desktop/scripts/notarize.js: false only on a manual run
-# with notarize off.
+# Read by scripts/release/macos-signing.sh and desktop/scripts/notarize.js: false only on a manual run with notarize off.
 env:
-  LOOP_NOW_NOTARIZE: ${{ github.event_name == 'push' || inputs.notarize }}
+  LOOP_NOW_NOTARIZE: ${{ github.event_name == 'push' || inputs.existing_tag || inputs.pick_up || inputs.notarize }}
 
 jobs:
   # When a tag is pushed, first confirm the release notes are not empty; if they are, do not start building. The tag that actions/checkout fetches is lightweight, so the annotation has to be fetched separately.
   notes:
     name: release notes
+    if: ${{ !inputs.pick_up }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.existing_tag && format('refs/tags/v{0}', inputs.version) || '' }}
       - name: check
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || inputs.existing_tag
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ github.event_name == 'push' && github.ref_name || format('v{0}', inputs.version) }}
         run: |
           git fetch --no-tags --depth=1 --force origin "refs/tags/$TAG:refs/tags/$TAG"
           scripts/release/notes.sh "$TAG"
@@ -69,6 +103,8 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.existing_tag && format('refs/tags/v{0}', inputs.version) || '' }}
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -119,15 +155,29 @@ jobs:
 
   # Desktop app (macOS arm64): put the whole darwin/arm64 server release from above into the app's Resources/server,
   # and produce the DMG, the zip used for updates, the blockmaps of both and latest-mac.yml (the update info electron-updater reads). x64 comes later.
+  # The same job picks up a notarization (pick_up): it builds nothing then, and goes on from the state an earlier run saved
+  # (see "When Apple is slow" at the top). result: done (the files are final), waiting (for Apple) or finished (a pick-up
+  # found nothing left to do).
   desktop-mac:
     name: desktop (darwin/arm64)
     needs: build
+    if: ${{ !cancelled() && (needs.build.result == 'success' || (inputs.pick_up && needs.build.result == 'skipped')) }}
     runs-on: macos-15
+    # One run at a time signs, sends or picks up a version, so a pick-up never meets a state that is being written.
+    concurrency:
+      group: mac-notarization-${{ github.event_name == 'push' && github.ref_name || format('v{0}', inputs.version) }}
+    outputs:
+      result: ${{ steps.notarize.outputs.result || steps.resume.outputs.result || steps.adhoc.outputs.result || 'finished' }}
+      # The run with the server packages, and the tag the Release goes to (empty: none).
+      build_run: ${{ steps.found.outputs.build_run || github.run_id }}
+      tag: ${{ steps.found.outputs.tag || steps.version.outputs.tag }}
     defaults:
       run:
         working-directory: desktop
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.existing_tag && !inputs.pick_up && format('refs/tags/v{0}', inputs.version) || '' }}
       - uses: actions/setup-node@v4
         with:
           node-version: 24.21.0
@@ -138,15 +188,40 @@ jobs:
         env:
           INPUT: ${{ inputs.version }}
           TAG: ${{ github.ref_name }}
+          EXISTING_TAG: ${{ inputs.existing_tag }}
+          PICK_UP: ${{ inputs.pick_up }}
         run: |
           v="${INPUT:-${TAG#v}}"
           echo "version=$v" >> "$GITHUB_OUTPUT"
           echo "server=loop-now-$v-darwin-arm64" >> "$GITHUB_OUTPUT"
+          # The tag this build's Release goes to; a pick-up takes it from the state it picks up.
+          if [ "$GITHUB_EVENT_NAME" = push ]; then tag="$TAG"; elif [ "$EXISTING_TAG" = true ] && [ "$PICK_UP" != true ]; then tag="v$v"; else tag=""; fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      # A pick-up: the newest state an earlier run of this workflow saved for this version.
+      - name: find the saved notarization
+        id: found
+        if: inputs.pick_up
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: node scripts/notarize.js find "$VERSION" "$RUNNER_TEMP/saved"
+      # It goes on with the source the app was built from (electron-builder, its config and the DMG's look), with this run's
+      # notarization scripts laid over it below.
+      - name: the source of the saved build
+        if: steps.found.outputs.stage == 'app' || steps.found.outputs.stage == 'dmg'
+        working-directory: ${{ github.workspace }}
+        env:
+          SOURCE: ${{ steps.found.outputs.source }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$SOURCE"
+          git checkout --detach "$SOURCE"
       - uses: actions/download-artifact@v4
+        if: ${{ !inputs.pick_up }}
         with:
           name: ${{ steps.version.outputs.server }}
           path: ${{ runner.temp }}/server
       - name: unpack the server bundle
+        if: ${{ !inputs.pick_up }}
         env:
           SERVER: ${{ steps.version.outputs.server }}
         run: |
@@ -154,24 +229,40 @@ jobs:
           shasum -a 256 -c "$SERVER.tar.gz.sha256"
           tar -xzf "$SERVER.tar.gz"
           echo "LOOP_NOW_DESKTOP_BUNDLE=$RUNNER_TEMP/server/$SERVER" >> "$GITHUB_ENV"
-      - run: npm ci --no-audit --no-fund
-      - run: npm run typecheck
-      - run: npm run build
-      - run: npm test
+      - name: npm ci
+        id: deps
+        if: ${{ !inputs.pick_up || steps.found.outputs.stage == 'app' || steps.found.outputs.stage == 'dmg' }}
+        run: npm ci --no-audit --no-fund
+      - if: ${{ !inputs.pick_up }}
+        run: npm run typecheck
+      - if: steps.deps.outcome == 'success'
+        run: npm run build
+      - if: ${{ !inputs.pick_up }}
+        run: npm test
       # The version comes from the tag (or the manual input) and is written into package.json and the lock file before packaging; the DMG and zip file names and latest-mac.yml all take it from there.
       - name: set version
+        if: steps.deps.outcome == 'success'
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: npm version "$VERSION" --no-git-tag-version --allow-same-version
+      # An older source (existing_tag, or a pick-up of such a build) is notarized with this run's scripts: its own would wait
+      # for Apple inside electron-builder and keep nothing. Its tests above ran on its own files.
+      - name: this run's notarization scripts
+        if: steps.deps.outcome == 'success' && (inputs.existing_tag || inputs.pick_up)
+        working-directory: ${{ github.workspace }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout "$GITHUB_SHA" -- desktop/scripts/notarize.js desktop/electron-builder.config.js scripts/release/macos-signing.sh
       # Signing (scripts/release/macos-signing.sh). With the secrets: the certificate goes into a temporary keychain and the API key
-      # into a temporary file, both removed at the end of the job; electron-builder signs the app with the hardened runtime and its afterSign
-      # hook notarizes and staples it (electron-builder.config.js), scripts/notarize.js does the same for the DMG, and the signatures are
-      # checked. Apple's answer can take an hour (more for a new team's first submissions); network errors while waiting are retried. The
-      # secrets reach only these steps, after npm ci has run the dependencies' install scripts. Without them: ad-hoc signed as before.
-      # With notarize off (LOOP_NOW_NOTARIZE=false) the app and the DMG are signed the same way, nothing goes to Apple and no API key is
-      # written, and the check below skips what only a notarized build passes (Gatekeeper's assessment, the stapled tickets).
+      # into a temporary file, both removed at the end of the job; electron-builder --dir signs the app with the hardened runtime, and
+      # scripts/notarize.js sends it to Apple, staples it, has the DMG and the zip made from it, and signs, sends and staples the DMG
+      # (see "When Apple is slow" at the top); then the signatures are checked. The secrets reach only these steps, after npm ci has run
+      # the dependencies' install scripts. Without them: ad-hoc signed as before. With notarize off (LOOP_NOW_NOTARIZE=false) the app
+      # and the DMG are signed the same way, nothing goes to Apple and no API key is written, and the check below skips what only a
+      # notarized build passes (Gatekeeper's assessment, the stapled tickets).
       - name: signing
         id: signing
+        if: steps.deps.outcome == 'success'
         env:
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
@@ -179,6 +270,11 @@ jobs:
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: ../scripts/release/macos-signing.sh enabled
+      - name: a pick-up needs the signing secrets
+        if: steps.deps.outcome == 'success' && inputs.pick_up && steps.signing.outputs.enabled != 'true'
+        run: |
+          echo "::error::A pick-up asks Apple, staples and signs the DMG: it needs the signing secrets."
+          exit 1
       - name: signing keychain and notary key
         if: steps.signing.outputs.enabled == 'true'
         env:
@@ -190,15 +286,40 @@ jobs:
         run: |
           ../scripts/release/macos-signing.sh keychain
           if [ "$LOOP_NOW_NOTARIZE" != false ]; then ../scripts/release/macos-signing.sh notary-key; fi
-      - run: npm run dist:mac
-      - name: sign and notarize the DMG
-        if: steps.signing.outputs.enabled == 'true'
-        run: node scripts/notarize.js ../.local-build/desktop/*.dmg
+      - name: package (ad-hoc signed)
+        id: adhoc
+        if: ${{ !inputs.pick_up && steps.signing.outputs.enabled != 'true' }}
+        run: |
+          npm run dist:mac
+          echo "result=done" >> "$GITHUB_OUTPUT"
+      # Building a version that waits for Apple again would sign and send new files and start the wait over: pick it up instead.
+      - name: not waiting for Apple already
+        if: ${{ !inputs.pick_up && steps.signing.outputs.enabled == 'true' && env.LOOP_NOW_NOTARIZE != 'false' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: node scripts/notarize.js not-waiting "$VERSION"
+      - name: sign the app
+        if: ${{ !inputs.pick_up && steps.signing.outputs.enabled == 'true' }}
+        run: node_modules/.bin/electron-builder --config electron-builder.config.js --mac --arm64 --dir --publish never
+      - name: notarize, and make the DMG and the zip
+        id: notarize
+        if: ${{ !inputs.pick_up && steps.signing.outputs.enabled == 'true' }}
+        env:
+          LOOP_NOW_VERSION: ${{ steps.version.outputs.version }}
+          LOOP_NOW_RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        run: node scripts/notarize.js release ../.local-build/desktop ../.local-build/notarizing
+      - name: pick up
+        id: resume
+        if: inputs.pick_up && steps.signing.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/notarize.js resume "$RUNNER_TEMP/saved" ../.local-build/desktop ../.local-build/notarizing
       # What Gatekeeper checks on a downloaded copy: the signatures are valid all the way down, and the notarization tickets are stapled to
       # the app and the DMG. A build that is not notarized gets the first part, plus a check that the app carries the Developer ID and the
-      # hardened runtime as a release would.
+      # hardened runtime as a release would. After a pick-up the app checked is the one in the update zip.
       - name: check the signatures
-        if: steps.signing.outputs.enabled == 'true'
+        if: steps.notarize.outputs.result == 'done' || steps.resume.outputs.result == 'done'
         shell: bash
         run: |
           app="../.local-build/desktop/mac-arm64/Loop Now.app"
@@ -220,7 +341,28 @@ jobs:
       - name: remove the signing keychain and notary key
         if: always() && steps.signing.outputs.enabled == 'true'
         run: ../scripts/release/macos-signing.sh cleanup
+      # The notarization state, whenever this job made or changed one (not when a pick-up found Apple still busy): what a pick-up
+      # needs while Apple has not answered, and a finished or refused state, so that nobody picks up an older one. The files
+      # first: whoever finds the new state finds its files too.
+      - name: save the signed files for a pick-up
+        if: always() && hashFiles('.local-build/notarizing/files/**') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-notarization-files-${{ steps.version.outputs.version }}
+          path: .local-build/notarizing/files/
+          compression-level: 0
+          overwrite: true
+          if-no-files-found: error
+      - name: save the notarization state
+        if: always() && hashFiles('.local-build/notarizing/state.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-notarization-${{ steps.version.outputs.version }}
+          path: .local-build/notarizing/state.json
+          overwrite: true
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
+        if: steps.notarize.outputs.result == 'done' || steps.resume.outputs.result == 'done' || steps.adhoc.outputs.result == 'done'
         with:
           name: loop-now-desktop-${{ steps.version.outputs.version }}-mac-arm64
           path: |
@@ -230,6 +372,20 @@ jobs:
             .local-build/desktop/latest-mac.yml
           if-no-files-found: error
 
+  # A green run whose Mac files wait for Apple: no Release yet, and nothing to re-run. The summary of the job above says what
+  # was sent and how to pick it up.
+  waiting:
+    name: waiting for Apple
+    needs: desktop-mac
+    if: needs.desktop-mac.outputs.result == 'waiting'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: waiting for Apple
+        env:
+          VERSION: ${{ inputs.version || github.ref_name }}
+        run: |
+          echo "::notice title=Waiting for Apple::The macOS files of $VERSION wait for Apple's notarization; what was signed and sent is saved. Do not re-run this run: notarization-check.yml picks it up once Apple answers, or by hand: gh workflow run release.yml --ref main -f version=${VERSION#v} -f pick_up=true"
+
   # Desktop app (Windows x64): put the windows/amd64 server release (the loop-server.exe set) into resources\server and produce the NSIS installer,
   # its blockmap and latest.yml (the update info electron-updater reads on Windows). Unsigned: SmartScreen shows "Run anyway".
   # There is no server Windows package yet (the build matrix has no windows/amd64), so for now this job only runs on a manual run with desktop_win checked;
@@ -237,13 +393,15 @@ jobs:
   desktop-win:
     name: desktop (windows/amd64)
     needs: build
-    if: github.event_name == 'workflow_dispatch' && inputs.desktop_win
+    if: github.event_name == 'workflow_dispatch' && inputs.desktop_win && !inputs.pick_up
     runs-on: windows-latest
     defaults:
       run:
         working-directory: desktop
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.existing_tag && format('refs/tags/v{0}', inputs.version) || '' }}
       - uses: actions/setup-node@v4
         with:
           node-version: 24.21.0
@@ -293,19 +451,31 @@ jobs:
 
   # Collect: all artifacts (the server packages of the four platforms; the desktop DMG, zip, blockmaps and latest-mac.yml; once enabled, the Windows exe and latest.yml)
   # go flat into one directory; the single checksums written during the builds are verified and merged into SHA256SUMS (not published separately); on a tag push every file in the directory is attached to the GitHub Release.
-  # Collects as usual when desktop-win was skipped (its result is skipped).
+  # Collects as usual when desktop-win was skipped (its result is skipped). Only once the Mac files are final: not while they wait for Apple.
+  # A pick-up takes the server packages (and a Windows app) from the run that built them, and the Mac files from its own; it publishes
+  # when that run was a release (a tag push, or existing_tag).
   release:
     name: release
     needs: [notes, build, desktop-mac, desktop-win]
-    if: ${{ !cancelled() && needs.notes.result == 'success' && needs.build.result == 'success' && needs.desktop-mac.result == 'success' && (needs.desktop-win.result == 'success' || needs.desktop-win.result == 'skipped') }}
+    if: ${{ !cancelled() && needs.desktop-mac.result == 'success' && needs.desktop-mac.outputs.result == 'done' && (inputs.pick_up || (needs.notes.result == 'success' && needs.build.result == 'success' && (needs.desktop-win.result == 'success' || needs.desktop-win.result == 'skipped'))) }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
+        if: inputs.pick_up
         with:
           path: dist
+          pattern: loop-now-*
+          merge-multiple: true
+          run-id: ${{ needs.desktop-mac.outputs.build_run }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: loop-now-*
           merge-multiple: true
       - name: SHA256SUMS
         working-directory: dist
@@ -320,10 +490,10 @@ jobs:
           name: SHA256SUMS
           path: dist/SHA256SUMS
       - name: GitHub Release
-        if: github.event_name == 'push'
+        if: needs.desktop-mac.outputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.desktop-mac.outputs.tag }}
         run: |
           git fetch --no-tags --depth=1 --force origin "refs/tags/$TAG:refs/tags/$TAG"
           scripts/release/notes.sh "$TAG" > "$RUNNER_TEMP/notes.md"
