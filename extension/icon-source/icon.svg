@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64">
+  <!-- Loop Now's icon for the extension at 48 and 128 px: the desktop app's icon (desktop/build/icon.icon: the fill,
+       Assets/loop-silver.svg and Assets/dot-gold.svg, same coordinates) on a full-size rounded square, with a soft
+       shadow in place of the app's glass. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#24272E"/>
+      <stop offset="1" stop-color="#060709"/>
+    </linearGradient>
+    <linearGradient id="sv" x1="20%" y1="6%" x2="80%" y2="94%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="22%" stop-color="#ECEFF5"/>
+      <stop offset="54%" stop-color="#C8CFD9"/>
+      <stop offset="78%" stop-color="#A6AFBC"/>
+      <stop offset="93%" stop-color="#C0C7D3"/>
+      <stop offset="100%" stop-color="#969FAD"/>
+    </linearGradient>
+    <radialGradient id="sb" cx="24" cy="20" r="24" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.55"/>
+      <stop offset="50%" stop-color="#FFFFFF" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="gd" x1="18%" y1="4%" x2="82%" y2="96%">
+      <stop offset="0%" stop-color="#FFF5C8"/>
+      <stop offset="22%" stop-color="#F8D672"/>
+      <stop offset="55%" stop-color="#DCA636"/>
+      <stop offset="85%" stop-color="#B07918"/>
+      <stop offset="100%" stop-color="#CB962C"/>
+    </linearGradient>
+    <radialGradient id="gb" cx="43.5" cy="16.5" r="7.5" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFDF0" stop-opacity="0.65"/>
+      <stop offset="55%" stop-color="#FFE694" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#FFE694" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="1" stdDeviation="1" flood-color="#000000" flood-opacity="0.65"/>
+    </filter>
+    <filter id="glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feDropShadow dx="0" dy="0.8" stdDeviation="1" flood-color="#B07918" flood-opacity="0.6"/>
+    </filter>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#bg)"/>
+  <rect x="0.25" y="0.25" width="63.5" height="63.5" rx="13.75" fill="none" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="0.5"/>
+  <g filter="url(#shadow)">
+    <path d="M37 15H27C19 15 15 19 15 27V37C15 45 19 49 27 49H37C45 49 49 45 49 37V29H39V36C39 38 38 39 36 39H28C26 39 25 38 25 36V28C25 26 26 25 28 25H37Z" fill="url(#sv)"/>
+    <path d="M37 15H27C19 15 15 19 15 27V37C15 45 19 49 27 49H37C45 49 49 45 49 37V29H39V36C39 38 38 39 36 39H28C26 39 25 38 25 36V28C25 26 26 25 28 25H37Z" fill="url(#sb)"/>
+  </g>
+  <g filter="url(#glow)">
+    <rect x="40" y="14" width="10" height="10" rx="3" fill="url(#gd)"/>
+    <rect x="40" y="14" width="10" height="10" rx="3" fill="url(#gb)"/>
+  </g>
+</svg>

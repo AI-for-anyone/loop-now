@@ -13,7 +13,12 @@ They are composed by `source/compose.html` in a headless Chrome from captures of
 3. The popup is `popup.html` of the build with `source/popup-shim.js` standing in for the extension APIs (fixture tabs),
    served over HTTP and captured at 340 px wide (`raw/popup-connected.<lang>.png`); the GitHub page
    (`raw/github.png`) is captured with the committer's name replaced.
-4. `compose.html?shot=approval|tabgroup|popup|settings|promo&lang=en|zh`, served next to `raw/`, is captured at the
-   image's size. The tab strip of the Chrome window is drawn; Chrome's own window frame cannot be captured headless.
+4. `compose.html?shot=approval|tabgroup|popup|settings|promo&lang=en|zh`, served over HTTP from `extension/` with the
+   captures in `store/screenshots/raw/` (it also loads the toolbar icon from `icon-source/`), is captured at the image's
+   size. The tab strip of the Chrome window is drawn; Chrome's own window frame cannot be captured headless.
 
-The store icon `../icon-128.png` is `static/icons/icon128.png` at 96 × 96 with 16 px of transparent padding.
+The extension's icons are Loop Now's app icon (`desktop/build/icon.icon`): `../../icon-source/icon.svg` for 48 and
+128 px, and `../../icon-source/icon-small.svg` for 16 and 32 px (Chrome's toolbar; the loop and the dot larger, on whole
+pixels, no shadow), each rendered by headless Chrome at its size with a transparent background. The store icon
+`../icon-128.png` is the desktop app's own rendering (the 1024 px image of `desktop/build/icon.icns`, cropped to what
+is not transparent) at 96 × 96, centred on a transparent 128 × 128.

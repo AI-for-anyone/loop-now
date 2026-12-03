@@ -30,7 +30,7 @@ export const browser: Messages['browser'] = {
     nativeHost: (browsers: string) => `Nothing to do: Loop Now told ${browsers} where it is, so the extension connects by itself.`,
     noNativeHost: 'Loop Now did not tell Chrome where it is (the desktop app does that by itself; a server on its own does after “loop-server browser-host install”), so connect with a code.',
     codeTitle: 'Connect with a code',
-    codeHint: 'Click “Get a code”, then click the LN button in Chrome’s toolbar and enter the address and the code.',
+    codeHint: 'Click “Get a code”, then click the Loop Now button in Chrome’s toolbar and enter the address and the code.',
     codeFallback: 'Not connecting by itself? Connect with a code instead.',
     getCode: 'Get a code',
     newCode: 'Get a new code',
@@ -45,7 +45,7 @@ export const browser: Messages['browser'] = {
     step3: 'Click “Load unpacked” and choose this folder:',
     reveal: 'Show in Finder',
     revealOther: 'Show in folder',
-    after: 'Once installed, the LN button in Chrome’s toolbar shows the connection and the Agents’ open tabs, and hands the current tab to an Agent.',
+    after: 'Once installed, the Loop Now button in Chrome’s toolbar shows the connection and the Agents’ open tabs, and hands the current tab to an Agent.',
   },
   agents: {
     title: (count: number) => `Agents that can use the browser · ${count}`,

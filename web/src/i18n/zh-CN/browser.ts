@@ -28,7 +28,7 @@ export const browser = {
     nativeHost: (browsers: string) => `不用做什么：Loop Now 已经告诉 ${browsers} 它在哪，扩展会自己连上。`,
     noNativeHost: 'Loop Now 没有告诉 Chrome 它在哪（桌面版会自己做；单独跑的服务端要先运行“loop-server browser-host install”），所以用配对码连上。',
     codeTitle: '用配对码连上',
-    codeHint: '点“获取配对码”，再点 Chrome 工具栏上的 LN 图标，填入地址和配对码。',
+    codeHint: '点“获取配对码”，再点 Chrome 工具栏上的 Loop Now 图标，填入地址和配对码。',
     codeFallback: '没有自己连上？也可以用配对码连。',
     getCode: '获取配对码',
     newCode: '换一个配对码',
@@ -43,7 +43,7 @@ export const browser = {
     step3: '点“加载已解压的扩展程序”，选这个文件夹：',
     reveal: '在访达中显示',
     revealOther: '在文件夹中显示',
-    after: '装好后，Chrome 工具栏上的 LN 图标显示连接状态和 Agent 开着的标签，也能把当前标签交给某个 Agent。',
+    after: '装好后，Chrome 工具栏上的 Loop Now 图标显示连接状态和 Agent 开着的标签，也能把当前标签交给某个 Agent。',
   },
   agents: {
     title: (count: number) => `能用浏览器的 Agent · ${count}`,

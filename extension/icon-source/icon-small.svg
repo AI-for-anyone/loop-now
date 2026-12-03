@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <!-- Loop Now's icon for the extension at 16 and 32 px (Chrome's toolbar): the same loop and gold dot as icon.svg,
+       larger, thicker and on whole pixels, with flat gradients and no shadow so they stay readable that small. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2A2E36"/>
+      <stop offset="1" stop-color="#08090B"/>
+    </linearGradient>
+    <linearGradient id="sv" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.55" stop-color="#DCE1E8"/>
+      <stop offset="1" stop-color="#AEB6C2"/>
+    </linearGradient>
+    <linearGradient id="gd" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FBE08A"/>
+      <stop offset="1" stop-color="#D49F32"/>
+    </linearGradient>
+  </defs>
+  <rect width="16" height="16" rx="3.5" fill="url(#bg)"/>
+  <path d="M9 3H5.5C3.17 3 2 4.17 2 6.5V10.5C2 12.83 3.17 14 5.5 14H9.5C11.83 14 13 12.83 13 10.5V8H10V10C10 10.67 9.67 11 9 11H6C5.33 11 5 10.67 5 10V7C5 6.33 5.33 6 6 6H9Z" fill="url(#sv)"/>
+  <rect x="10" y="2" width="4" height="4" rx="1.2" fill="url(#gd)"/>
+</svg>
