@@ -20,7 +20,7 @@ export const retryAfter = 2 * 60_000
 const keepFor = 30 * 24 * 3600_000
 /** How long a check may take; a stale tag is answered meanwhile, so only a data center's first visitor waits. */
 const defaultTimeout = 3000
-/** The longest error kept: a failure names GitHub's address at most, never anything secret, but stays short. */
+/** The longest error kept: errors are shown in public (/version.json), so they stay short and name no address. */
 const maxErrorLength = 300
 
 /** Names the site in the requests to GitHub, as GitHub asks; nothing about the visitor goes with them. */
@@ -62,7 +62,10 @@ export interface GitHubRelease {
 
 /** What /version.json answers: the release the home pages show, where it came from, and the last check of GitHub. */
 export interface SiteRelease {
-  /** The release shown; null when neither GitHub nor the build knows one (the pages say "Latest release"). */
+  /**
+   * The release shown; null when the pages show what they were built with and it is not known which release that is:
+   * the build found none (the pages say "Latest release"), or its release cannot be read just now.
+   */
   release: string | null
   /** github: GitHub's latest release; build: the value the pages were built with, newer or the only one known. */
   source: 'github' | 'build'
@@ -79,11 +82,15 @@ function newer(a: string, b: string): boolean {
   return false
 }
 
-/** The release to show: GitHub's, unless the build's (built, from the built home page) is newer or the only one. */
-export function chooseRelease(github: GitHubRelease, built: string | null): SiteRelease {
+/**
+ * The release to show: GitHub's, unless the build's (built, from the built home page; null when the build found none)
+ * is newer or the only one. While the build's cannot be read (built undefined), the pages stay as built: GitHub's
+ * release may be older than the one they show.
+ */
+export function chooseRelease(github: GitHubRelease, built: string | null | undefined): SiteRelease {
   const { tag, checkedAt, lastError } = github
-  const fromBuild = tag === null || (built !== null && newer(built, tag))
-  return { release: fromBuild ? built : tag, source: fromBuild ? 'build' : 'github', checkedAt, lastError }
+  const fromBuild = tag === null || built === undefined || (built !== null && newer(built, tag))
+  return { release: fromBuild ? (built ?? null) : tag, source: fromBuild ? 'build' : 'github', checkedAt, lastError }
 }
 
 /** The parts of the Cache API (caches.default) the lookup uses. */
@@ -173,7 +180,8 @@ export class ReleaseLookup {
       else if (location === null) failure = 'GitHub redirected without a Location'
       else {
         tag = releaseTagAt(location, this.#source)
-        if (tag === null) failure = `GitHub redirected to ${location}, not to a vX.Y.Z release`
+        // Not the address itself: it may carry a query, and the error is shown in public (/version.json).
+        if (tag === null) failure = 'GitHub redirected to a page that is not a vX.Y.Z release'
       }
     } catch (err) {
       failure =

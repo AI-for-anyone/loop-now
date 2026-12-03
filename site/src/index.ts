@@ -74,16 +74,18 @@ export const isVersionPath = (pathname: string) => (versionPaths as readonly str
 
 // One lookup per source for as long as the isolate lives, so its requests share what it learned (src/release.ts).
 const lookups = new Map<string, ReleaseLookup>()
-// The build's release, read once per assets binding: the assets do not change while an isolate lives.
-const builtReleases = new WeakMap<Fetcher, Promise<string | null>>()
+// The build's release, read once per assets binding: the assets do not change while an isolate lives. A read that
+// failed is not kept: the next request reads the page again.
+const builtReleases = new WeakMap<Fetcher, Promise<string | null | undefined>>()
 
-function builtReleaseOf(env: Env, url: URL): Promise<string | null> {
+// The build's release (null: the build has none); undefined when the built home page cannot be read just now.
+function builtReleaseOf(env: Env, url: URL): Promise<string | null | undefined> {
   let built = builtReleases.get(env.ASSETS)
   if (!built) {
     built = builtRelease(env.ASSETS, url.origin).catch((err: unknown) => {
       builtReleases.delete(env.ASSETS)
       console.error('built release: home page read failed:', err instanceof Error ? err.message : String(err))
-      return null
+      return undefined
     })
     builtReleases.set(env.ASSETS, built)
   }

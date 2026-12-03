@@ -154,6 +154,15 @@ describe('chooseRelease', () => {
   it('knows no release when neither has one (the pages show "Latest release" from the build)', () => {
     expect(chooseRelease(checked(null, 'GitHub answered 404'), null)).toMatchObject({ release: null, source: 'build' })
   })
+
+  it('leaves the pages as built while the release of the build cannot be read, even with a release on GitHub', () => {
+    expect(chooseRelease(checked('v0.3.9'), undefined)).toEqual({
+      release: null,
+      source: 'build',
+      checkedAt: '2026-12-03T12:00:00.000Z',
+      lastError: null
+    })
+  })
 })
 
 describe('ReleaseLookup', () => {
@@ -224,15 +233,17 @@ describe('ReleaseLookup', () => {
     ['a refusal', { status: 403 }, 'GitHub answered 403'],
     ['no such repository', { status: 404 }, 'GitHub answered 404'],
     ['an answer that is not a redirect', { status: 200 }, 'GitHub answered 200'],
+    // The address GitHub redirected to is not repeated: it may carry a query, and the error is public (/version.json).
     [
       'a redirect to the release list (no published release)',
       { status: 302, location: 'https://github.com/AI-for-anyone/loop-now/releases' },
-      'GitHub redirected to https://github.com/AI-for-anyone/loop-now/releases, not to a vX.Y.Z release'
+      'GitHub redirected to a page that is not a vX.Y.Z release'
     ],
+    ['a redirect to a pre-release tag', redirectTo('v0.5.0-rc.1'), 'GitHub redirected to a page that is not a vX.Y.Z release'],
     [
-      'a redirect to a pre-release tag',
-      redirectTo('v0.5.0-rc.1'),
-      'GitHub redirected to https://github.com/AI-for-anyone/loop-now/releases/tag/v0.5.0-rc.1, not to a vX.Y.Z release'
+      'a redirect with a query',
+      { status: 302, location: 'https://github.com/login?return_to=%2Freleases&state=s3cr3t' },
+      'GitHub redirected to a page that is not a vX.Y.Z release'
     ],
     ['a redirect without an address', { status: 302 }, 'GitHub redirected without a Location'],
     ['a network error', new Error('connection reset'), 'connection reset']

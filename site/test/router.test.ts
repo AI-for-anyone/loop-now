@@ -308,6 +308,43 @@ describe('fetch', () => {
     expect(assets.requests).toHaveLength(1)
   })
 
+  // A read of the built home page that fails says nothing about the build: the pages stay as built (the release
+  // GitHub gives may be older), and the next request reads the page again.
+  it.each<[string, () => Response]>([
+    ['answers 503', () => new Response('busy', { status: 503 })],
+    [
+      'fails',
+      () => {
+        throw new Error('assets unavailable')
+      }
+    ]
+  ])('leaves the home pages as built while the built home page %s, and reads it again', async (_, failure) => {
+    const { assets, env, ctx } = setup('v0.4.0')
+    const answer = assets.fetch.getMockImplementation()!
+    let failing = true
+    assets.fetch.mockImplementation(async (request: Request) => {
+      if (failing && new URL(request.url).pathname === '/' && request.headers.get('If-None-Match') === null) {
+        assets.requests.push(request)
+        return failure()
+      }
+      return answer(request)
+    })
+    stubRuntime(releasedAs('v0.3.9'))
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const version = async () => (await worker.fetch(new Request('https://loop-now.app/version.json'), env, ctx)).json()
+    expect(await version()).toEqual({ release: null, source: 'build', checkedAt: expect.any(String), lastError: null })
+    const home = new Request('https://loop-now.app/zh/')
+    const response = await worker.fetch(home, env, ctx)
+    expect(response).toBe(await assets.fetch.mock.results[assets.requests.indexOf(home)]!.value)
+    expect(error).toHaveBeenCalled()
+    error.mockRestore()
+    // Once the page can be read, the build's release counts again: newer than GitHub's, so it is the one shown.
+    failing = false
+    expect(await version()).toEqual({ release: 'v0.4.0', source: 'build', checkedAt: expect.any(String), lastError: null })
+    const reads = assets.requests.filter((request) => new URL(request.url).pathname === '/')
+    expect(reads).toHaveLength(3)
+  })
+
   it('answers HEAD /version.json without a body and refuses other methods', async () => {
     const { env, ctx } = setup()
     stubRuntime(releasedAs('v0.4.0'))
