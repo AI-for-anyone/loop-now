@@ -1,7 +1,7 @@
 // Loop Now desktop shell: launches and supervises loop-server, the window loads the console it serves on the same port, and the menu bar
 // icon shows the state.
 // The shell is only a shell; it contains no business logic.
-import { app, autoUpdater as squirrel, clipboard, dialog, ipcMain, nativeTheme, powerMonitor, session, shell, type BrowserWindow } from 'electron'
+import { app, autoUpdater as squirrel, clipboard, dialog, ipcMain, nativeTheme, powerMonitor, session, shell, type BrowserWindow, type WebContents } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import type { ChildProcess } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
@@ -33,6 +33,7 @@ import { externalCertPath, loopctlConfigCommand } from './external'
 import { gitUsable, installGit } from './git'
 import { current as platform, serverBinary } from './platform'
 import { defaultProfile, overridesFromFile, profileArg, profileFromFile, profileSummary, resolveProfile, serverEnv, type Profile } from './profile'
+import { PageQuestions, questionAnswerChannel, questionListeningChannel } from './question'
 import { relaunchArgs, startRelauncher } from './relaunch'
 import { readyTimeoutMs, ServerProcess, type ServerState, type StartFailure } from './server'
 import { SettingsFile } from './settings'
@@ -136,6 +137,8 @@ function run(): void {
     note,
     onAction: (action) => (action === 'retry' ? void server.restart() : void shell.openPath(logDir)),
   })
+  // The question before "Restart and Update", asked in the console page (question.ts).
+  const questions = new PageQuestions((channel, value) => window.send(channel, value))
   let tray: StatusTray | undefined
   const badge = new Badge(() => window.browserWindow)
   // Created once the app is ready and packaged (startUpdates); undefined in development.
@@ -203,15 +206,18 @@ function run(): void {
           const serving = (server.state === 'running' || server.state === 'degraded') && server.url !== undefined
           return serving ? ((await readWork(server.url!)) ?? 'unknown') : server.alive ? 'unknown' : 'idle'
         },
-        // A sheet on the console window, shown first when the person asked from the menu bar: a question without a window can open
-        // behind other windows or on another Space, where it is easy to miss.
+        // Asked by the console page in the window, shown first when the person asked from the menu bar (question.ts: a native message box
+        // cannot give both Return and Escape to Cancel). Without a console page to ask in, nothing restarts; a note with a single button
+        // says so (Return and Escape can only close it).
         ask: async (prompt) => {
           window.show()
           app.focus({ steal: true })
+          if (questions.canAsk) return (await questions.ask(prompt)) ? 'restart' : 'cancel'
+          const s = strings().update
           const win = window.browserWindow
-          const options = { type: 'question' as const, message: prompt.message, detail: prompt.detail, buttons: prompt.buttons, defaultId: prompt.defaultId, cancelId: prompt.cancelId }
-          const { response } = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options)
-          return response
+          const options = { type: 'info' as const, message: s.cannotAskTitle, detail: s.cannotAskDetail, buttons: [s.close], defaultId: 0 }
+          await (win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options))
+          return 'cannot ask'
         },
         note,
         strings: strings(),
@@ -466,6 +472,26 @@ function run(): void {
     )
     ipcMain.handle(updateStatusChannel, (event) => (window.trusts(event) ? updateView() : undefined))
     ipcMain.handle(updateInstallChannel, (event) => (window.trusts(event) ? restartAndUpdate() : 'unavailable'))
+    // The question before "Restart and Update" (question.ts). A page that stops listening, or goes away while a question is open (another
+    // page loads, a reload, a crash), leaves it answered with Cancel.
+    const watchedPages = new WeakSet<WebContents>()
+    ipcMain.on(questionListeningChannel, (event, on: unknown) => {
+      if (!window.trusts(event)) return
+      questions.setListening(on === true)
+      if (on !== true || watchedPages.has(event.sender)) return
+      watchedPages.add(event.sender)
+      const contents = event.sender
+      contents.on('did-start-navigation', (details) => {
+        if (details.isMainFrame && !details.isSameDocument) questions.pageGone()
+      })
+      contents.on('render-process-gone', () => questions.pageGone())
+      contents.once('destroyed', () => questions.pageGone())
+    })
+    ipcMain.on(questionAnswerChannel, (event, raw: unknown) => {
+      if (!window.trusts(event) || !raw || typeof raw !== 'object') return
+      const { id, restart } = raw as { id?: unknown; restart?: unknown }
+      questions.answer(id, restart)
+    })
     ipcMain.handle(updateDownloadChannel, (event) => (window.trusts(event) ? downloadUpdate() : 'unavailable'))
     ipcMain.handle(updateAutomaticChannel, (event, on: unknown) => (window.trusts(event) && typeof on === 'boolean' ? setAutoUpdate(on) : undefined))
     ipcMain.on('loop-now:appearance', (event, raw) => {

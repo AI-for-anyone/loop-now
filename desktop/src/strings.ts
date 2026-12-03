@@ -91,6 +91,9 @@ const zhCN = {
     unknownWork: '没能确认有没有 Agent 在工作。重启会打断所有正在工作的 Agent 和任务步骤；更新完 Loop Now 会自己重新打开。',
     confirm: '重启并更新',
     cancel: '取消',
+    // When the window shows no console to ask in (see question.ts): no restart, only this note with one button.
+    cannotAskTitle: '这次先不重启',
+    cannotAskDetail: '窗口里还没有控制台，没法先问你要不要打断正在工作的 Agent。等控制台出来后再点“重启并更新”，或者直接退出 Loop Now：退出时会装好新版本。',
     // The window while the app stops to install.
     installingTitle: (version: string) => `正在安装新版本 ${version}`,
     installingBody: 'Loop Now 装好后会自己重新打开。',
@@ -221,6 +224,8 @@ const enUS: typeof zhCN = {
     unknownWork: 'Could not check whether any Agent is working. Restarting interrupts every Agent and task step that is; Loop Now opens again after the update.',
     confirm: 'Restart and Update',
     cancel: 'Cancel',
+    cannotAskTitle: 'Not restarting now',
+    cannotAskDetail: 'The window shows no console yet, so Loop Now cannot ask first whether to interrupt the Agents that are working. Choose "Restart and Update" again once the console is there, or quit Loop Now: the new version installs as it quits.',
     installingTitle: (version) => `Installing version ${version}`,
     installingBody: 'Loop Now opens again once it is installed.',
     failedTitle: (version) => `Could not install version ${version}`,

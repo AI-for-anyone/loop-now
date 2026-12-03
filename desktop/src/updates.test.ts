@@ -5,7 +5,7 @@ import { EventEmitter } from 'node:events'
 import { describe, test } from 'node:test'
 import { stringsFor } from './strings'
 import { trayItems } from './tray'
-import { confirmRestart, installMode, parseCodesign, parseWork, UpdateChecker, updatePrompt, type UpdatePrompt, type UpdateStatus, type Updater, type WorkInProgress } from './updates'
+import { confirmRestart, installMode, parseCodesign, parseWork, UpdateChecker, updatePrompt, type RestartAnswer, type UpdatePrompt, type UpdateStatus, type Updater, type WorkInProgress } from './updates'
 
 type FakeUpdater = Updater & EventEmitter & { checks: number; downloads: number; installs: number; failDownload?: Error }
 
@@ -270,17 +270,14 @@ describe('Asking before the restart', () => {
     const both = updatePrompt({ agents: 2, taskSteps: 1 }, '0.4.0', en)
     assert.equal(both?.message, 'Restart and update to version 0.4.0?')
     assert.match(both?.detail ?? '', /^2 Agents and 1 task step are working\. Restarting interrupts them/)
-    // Cancel is the first button and takes Return and Escape: on macOS Electron binds Escape to cancelId by replacing the Return key of
-    // the same button, and Return then goes to AppKit's first button. With Cancel second (verify, 61de19e4), Return restarted.
-    assert.deepEqual(both?.buttons, ['Cancel', 'Restart and Update'])
-    assert.deepEqual([both?.defaultId, both?.cancelId, both?.confirmId], [0, 0, 1])
+    assert.deepEqual([both?.cancel, both?.confirm], ['Cancel', 'Restart and Update'])
     assert.match(updatePrompt({ agents: 1, taskSteps: 0 }, '0.4.0', en)?.detail ?? '', /^1 Agent is working\./)
     assert.match(updatePrompt({ agents: 0, taskSteps: 3 }, '0.4.0', en)?.detail ?? '', /^3 task steps are working\./)
     assert.match(updatePrompt({ agents: 2, taskSteps: 1 }, '0.4.0', zh)?.detail ?? '', /^正在工作的有 2 个 Agent 和 1 个任务步骤，/) // check-english: zh (asserts the Chinese copy)
     assert.match(updatePrompt('unknown', '0.4.0', en)?.detail ?? '', /Could not check/)
   })
 
-  const confirm = async (work: WorkInProgress | 'idle' | 'unknown', answer: number) => {
+  const confirm = async (work: WorkInProgress | 'idle' | 'unknown', answer: RestartAnswer) => {
     const asked: UpdatePrompt[] = []
     const notes: string[] = []
     const go = await confirmRestart({
@@ -297,29 +294,34 @@ describe('Asking before the restart', () => {
   }
 
   test('With an Agent working, the person is asked, Cancel keeps everything running, and the log says what happened', async () => {
-    const cancelled = await confirm({ agents: 1, taskSteps: 0 }, 0)
+    const cancelled = await confirm({ agents: 1, taskSteps: 0 }, 'cancel')
     assert.equal(cancelled.go, false)
     assert.equal(cancelled.asked.length, 1)
     assert.match(cancelled.asked[0].detail, /^1 Agent is working\./)
     assert.deepEqual(cancelled.notes, [
       'Restart and Update for version 0.4.0: 1 Agents and 0 task steps working; asking',
-      'Restart and Update for version 0.4.0: the person chose Cancel (button 0)',
+      'Restart and Update for version 0.4.0: the person chose Cancel',
     ])
-    const confirmed = await confirm({ agents: 1, taskSteps: 0 }, 1)
+    const confirmed = await confirm({ agents: 1, taskSteps: 0 }, 'restart')
     assert.equal(confirmed.go, true)
-    assert.equal(confirmed.notes[1], 'Restart and Update for version 0.4.0: the person chose Restart and Update (button 1)')
-    // Closing the question any other way (Escape, a closed sheet) counts as Cancel.
-    assert.equal((await confirm({ agents: 0, taskSteps: 2 }, -1)).go, false)
+    assert.equal(confirmed.notes[1], 'Restart and Update for version 0.4.0: the person chose Restart and Update')
+  })
+
+  // The console page asks (question.ts); when it cannot (the window shows no console), the shell only says so and does not restart.
+  test('When the console cannot ask, nothing restarts and the log says why', async () => {
+    const unasked = await confirm({ agents: 0, taskSteps: 2 }, 'cannot ask')
+    assert.equal(unasked.go, false)
+    assert.equal(unasked.notes[1], 'Restart and Update for version 0.4.0: the console in the window cannot ask; not restarting')
   })
 
   test('Nothing working restarts without a question; an unknown count asks', async () => {
-    const idle = await confirm({ agents: 0, taskSteps: 0 }, 0)
+    const idle = await confirm({ agents: 0, taskSteps: 0 }, 'cancel')
     assert.deepEqual([idle.go, idle.asked.length], [true, 0])
     assert.deepEqual(idle.notes, ['Restart and Update for version 0.4.0: nothing working; not asking'])
-    const stopped = await confirm('idle', 0)
+    const stopped = await confirm('idle', 'cancel')
     assert.deepEqual([stopped.go, stopped.asked.length], [true, 0])
     assert.deepEqual(stopped.notes, ['Restart and Update for version 0.4.0: the server is not running; not asking'])
-    const unknown = await confirm('unknown', 0)
+    const unknown = await confirm('unknown', 'cancel')
     assert.deepEqual([unknown.go, unknown.asked.length], [false, 1])
     assert.equal(unknown.notes[0], 'Restart and Update for version 0.4.0: the server did not say what is working; asking')
   })

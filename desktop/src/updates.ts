@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import type { PlatformId } from './platform'
+import type { PageQuestion } from './question'
 import type { Strings } from './strings'
 
 // The parts of electron-updater in use; unit tests swap in a fake.
@@ -265,11 +266,8 @@ export async function readWork(url: string): Promise<WorkInProgress | undefined>
   }
 }
 
-// The question before "Restart and Update". Cancel is the answer for Return as well as Escape: a restart cuts off whatever is working,
-// so it takes a deliberate click on "Restart and Update" (confirmId). Cancel must be the FIRST button: on macOS Electron gives Return to
-// defaultId and then Escape to cancelId by replacing that same button's key, which leaves no button with Return, and AppKit then sends
-// Return to the first button. With Cancel second, Return restarted (verify of 61de19e4). On macOS the first button sits rightmost.
-export type UpdatePrompt = { message: string; detail: string; buttons: [string, string]; defaultId: 0; cancelId: 0; confirmId: 1 }
+// The question before "Restart and Update", asked by the console page in the window (question.ts).
+export type UpdatePrompt = PageQuestion
 
 // How many Agents and task steps the restart interrupts. No question when nothing is working (idle: no server running); a general one
 // when the server could not say (unknown).
@@ -278,19 +276,21 @@ export function updatePrompt(work: WorkInProgress | 'idle' | 'unknown', version:
   return {
     message: s.update.confirmTitle(version),
     detail: work === 'unknown' ? s.update.unknownWork : s.update.busy(work.agents, work.taskSteps),
-    buttons: [s.update.cancel, s.update.confirm],
-    defaultId: 0,
-    cancelId: 0,
-    confirmId: 1,
+    cancel: s.update.cancel,
+    confirm: s.update.confirm,
   }
 }
 
-// Decides whether "Restart and Update" goes ahead: reads what is working, asks the person when anything is (ask resolves to the index of
-// the button chosen; anything but confirmId is Cancel), and writes the counts and the answer to the shell log.
+// What came of the question: restart only after a click on "Restart and Update"; cannot ask: no console page in the window to ask in
+// (the shell then only says so).
+export type RestartAnswer = 'restart' | 'cancel' | 'cannot ask'
+
+// Decides whether "Restart and Update" goes ahead: reads what is working, asks the person when anything is, and writes the counts and the
+// answer to the shell log.
 export async function confirmRestart(o: {
   version: string
   readWork: () => Promise<WorkInProgress | 'idle' | 'unknown'>
-  ask: (prompt: UpdatePrompt) => Promise<number>
+  ask: (prompt: UpdatePrompt) => Promise<RestartAnswer>
   note: (text: string) => void
   strings: Strings
 }): Promise<boolean> {
@@ -303,7 +303,7 @@ export async function confirmRestart(o: {
   else o.note(`${at}: ${work.agents} Agents and ${work.taskSteps} task steps working; asking`)
   if (!prompt) return true
   const answer = await o.ask(prompt)
-  const go = answer === prompt.confirmId
-  o.note(`${at}: the person chose ${go ? 'Restart and Update' : 'Cancel'} (button ${answer})`)
-  return go
+  if (answer === 'cannot ask') o.note(`${at}: the console in the window cannot ask; not restarting`)
+  else o.note(`${at}: the person chose ${answer === 'restart' ? 'Restart and Update' : 'Cancel'}`)
+  return answer === 'restart'
 }
