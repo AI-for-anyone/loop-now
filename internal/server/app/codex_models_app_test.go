@@ -121,3 +121,65 @@ func TestCodexModelsReadAgainAfterARejectedLogin(t *testing.T) {
 		}
 	}
 }
+
+// codexLogin is Codex's login state in GET /runtimes?refresh=true ("" when it has none).
+func (s *server) codexLogin() string {
+	s.t.Helper()
+	var list struct {
+		Runtimes []struct {
+			ID    string `json:"id"`
+			Login *struct {
+				State string `json:"state"`
+			} `json:"login"`
+		} `json:"runtimes"`
+	}
+	if err := json.Unmarshal(s.must(200, "GET", "/runtimes?refresh=true", nil), &list); err != nil {
+		s.t.Fatal(err)
+	}
+	for _, r := range list.Runtimes {
+		if r.ID == "codex" && r.Login != nil {
+			return r.Login.State
+		}
+	}
+	return ""
+}
+
+// On a computer where Codex never ran (no ~/.codex), the check still reads Codex's login and its model list; checking
+// again alone picks up a login or logout done meanwhile, and a model list that cannot be read does not change the
+// login state.
+func TestCodexLoginOnAFreshHome(t *testing.T) {
+	w := newWorld(t)
+	realHome := t.TempDir()
+	w.options = func(o *app.Options) {
+		o.CodexBin = fakecodexbin.Path(t)
+		o.RealHome = func() (string, error) { return realHome, nil }
+	}
+	s := w.start(func(c *config.Config) { c.CodexModelsRefresh = time.Hour })
+	defer s.stop()
+	codexHome := filepath.Join(realHome, ".codex")
+	if got := s.codexLogin(); got != "logged_in" {
+		t.Fatalf("a fresh home: %q", got)
+	}
+	if got := s.codexModels(); len(got) == 0 {
+		t.Fatal("the models of Codex on a fresh home should be listed")
+	}
+	logout := filepath.Join(codexHome, ".fakecodex-logged-out")
+	if err := os.WriteFile(logout, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.codexLogin(); got != "logged_out" {
+		t.Fatalf("after logging out: %q", got)
+	}
+	if err := os.WriteFile(filepath.Join(codexHome, ".fakecodex-models-fail"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.codexLogin(); got != "logged_out" {
+		t.Fatalf("logged out while the model list fails: %q", got)
+	}
+	if err := os.Remove(logout); err != nil { // the person logs in
+		t.Fatal(err)
+	}
+	if got := s.codexLogin(); got != "logged_in" {
+		t.Fatalf("after logging in: %q", got)
+	}
+}

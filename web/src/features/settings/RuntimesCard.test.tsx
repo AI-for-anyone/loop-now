@@ -30,20 +30,22 @@ describe('Agent runtimes in global settings', () => {
     setup(runtimeList())
     const cc = await claude()
     const pi = screen.getByRole('region', { name: 'Pi' })
-    expect(pi).toHaveTextContent('PiVersion 1.5.2AvailableLogged in')
+    expect(pi).toHaveTextContent('PiVersion 1.5.2ReadyLogged in')
     expect(pi).toHaveTextContent('Path/usr/local/bin/pi')
     expect(within(pi).queryByRole('note')).toBeNull()
-    expect(cc).toHaveTextContent('Claude CodeVersion 2.1.0AvailableLogged in')
+    expect(cc).toHaveTextContent('Claude CodeVersion 2.1.0ReadyLogged in')
     expect(cc).toHaveTextContent('Path/usr/local/lib/node_modules/@anthropic-ai/claude-code/cli.js')
     expect(cc).toHaveTextContent('Loginclaude.ai · max subscription')
     expect(cc).toHaveTextContent(`Checked ${t.chat.time('2026-11-11T08:00:00Z')}`)
     expect(within(cc).queryByRole('note')).toBeNull()
   })
 
-  it('claude not found: marked unavailable, with a note to install it and make sure it runs in a terminal', async () => {
+  it('claude not found: marked not installed, as in the runner picker, with a note to install it and the commands that install it and log it in', async () => {
     setup(runtimeList(notFound))
     const cc = await claude()
-    expect(cc).toHaveTextContent(/^Claude CodeUnavailable/)
+    expect(cc).toHaveTextContent(/^Claude CodeNot installed/)
+    expect(within(cc).getByText('curl -fsSL https://claude.ai/install.sh | bash')).toBeInTheDocument()
+    expect(within(cc).getAllByRole('button', { name: 'Copy' })).toHaveLength(2)
     expect(within(cc).getByRole('note')).toHaveTextContent(/^claude wasn't found on this computer: install Claude Code and make sure claude runs in a terminal\.$/)
     expect(cc).not.toHaveTextContent('Path')
   })
@@ -53,18 +55,21 @@ describe('Agent runtimes in global settings', () => {
     expect(within(await claude()).getByRole('note')).toHaveTextContent('Running claude --version failed: make sure claude runs normally in a terminal.')
   })
 
-  it('not logged in: marked logged out, with a note to run claude in a terminal on this computer and log in', async () => {
+  it('not logged in: marked logged out, with a note to run claude in a terminal on this computer and log in, and the login command', async () => {
     setup(runtimeList({ login: { state: 'logged_out', authMethod: null, subscriptionType: null } }))
     const cc = await claude()
-    expect(cc).toHaveTextContent('AvailableLogged out')
+    expect(cc).toHaveTextContent(/^Claude CodeVersion 2\.1\.0Logged out/)
+    expect(cc).not.toHaveTextContent('Ready')
+    expect(within(cc).getByText('Log in: run this in a terminal on this computer and follow the prompts')).toBeInTheDocument()
     expect(within(cc).getByRole('note')).toHaveTextContent('Claude Code isn\'t logged in on this computer: run claude in a terminal there and log in.')
     expect(cc).not.toHaveTextContent('Loginclaude')
   })
 
-  it('login status cannot be determined: not treated as an error, only a note that a failed run reports the real error', async () => {
+  it('login status cannot be determined while it lists models: not treated as an error, only a note that a failed run reports the real error', async () => {
+    server.use(http.get(apiUrl('/model-providers'), () => HttpResponse.json({ providers: [{ id: 'claude-code', name: 'Claude Code', runtime: 'claude-code', modelCount: 4 }] })))
     setup(runtimeList({ login: { state: 'unknown', authMethod: null, subscriptionType: null } }))
     const cc = await claude()
-    expect(cc).toHaveTextContent('Login status unknown')
+    expect(cc).toHaveTextContent('ReadyLogin status unknown')
     expect(within(cc).queryByRole('note')).toBeNull()
     expect(cc).toHaveTextContent('The login status can\'t be determined; if a run fails, the error says why.')
   })
@@ -83,14 +88,14 @@ describe('Agent runtimes in global settings', () => {
   it('Pi not installed or not logged in: its own words, naming pi and how it logs in to a provider', async () => {
     setup(runtimeList({}, notFound))
     const pi = await screen.findByRole('region', { name: 'Pi' })
-    expect(pi).toHaveTextContent(/^PiUnavailable/)
+    expect(pi).toHaveTextContent(/^PiNot installed/)
     expect(within(pi).getByRole('note')).toHaveTextContent(/^pi wasn't found on this computer: install Pi and make sure pi runs in a terminal\.$/)
   })
 
   it('Pi logged out: a note to log it in to a provider with pi auth login', async () => {
     setup(runtimeList({}, { login: { state: 'logged_out', authMethod: null, subscriptionType: null } }))
     const pi = await screen.findByRole('region', { name: 'Pi' })
-    expect(pi).toHaveTextContent('AvailableLogged out')
+    expect(pi).toHaveTextContent(/^PiVersion 1\.5\.2Logged out/)
     expect(within(pi).getByRole('note')).toHaveTextContent("Pi isn't logged in to any provider on this computer: run pi auth login followed by a provider, such as anthropic, in a terminal there.")
   })
 
@@ -121,6 +126,19 @@ describe('Agent runtimes in global settings', () => {
     expect(await screen.findByText(/Grok uses the grok installed on this computer/)).toHaveTextContent(/Antigravity uses the agy installed on this computer and your login there/)
     const grok = await screen.findByRole('region', { name: 'Grok' })
     expect(within(grok).getByRole('note')).toHaveTextContent("grok wasn't found on this computer: install the Grok CLI and make sure grok runs in a terminal.")
+  })
+
+  it('Codex that cannot tell its login and lists no models: the words of the runner picker, that the models could not be read and the usual cause is not being logged in, with codex login', async () => {
+    server.use(
+      http.get(apiUrl('/runtime-definitions'), () => HttpResponse.json(withCodex())),
+      http.get(apiUrl('/model-providers'), () => HttpResponse.json({ providers: [{ id: 'codex-cli', name: 'Codex', runtime: 'codex', modelCount: 0 }] })),
+    )
+    setup({ runtimes: [...runtimeList().runtimes, codexStatus({ login: { state: 'unknown', authMethod: null, subscriptionType: null } })] })
+    const codex = await screen.findByRole('region', { name: 'Codex' })
+    await waitFor(() => expect(codex).toHaveTextContent(/^CodexVersion 0\.170\.0Logged out\?/))
+    expect(within(codex).getByRole('note')).toHaveTextContent("Couldn't read the models of Codex on this computer. The usual cause is that it isn't logged in: log in to it in a terminal there, then check again.")
+    expect(within(codex).getByText('codex login')).toBeInTheDocument()
+    expect(codex).not.toHaveTextContent("The login status can't be determined")
   })
 
   it('Codex logged in with a ChatGPT account says so in words', async () => {

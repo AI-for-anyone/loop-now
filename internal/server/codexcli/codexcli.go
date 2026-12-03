@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -66,6 +67,21 @@ func Home(getenv func(string) string, realHome string) string {
 		return h
 	}
 	return filepath.Join(realHome, ".codex")
+}
+
+// PrepareHome creates the default Codex home (.codex in realHome) when it is missing, as codex itself does when
+// CODEX_HOME is not set. The platform always runs codex with CODEX_HOME, and codex refuses to start when CODEX_HOME
+// names a folder that does not exist ("CODEX_HOME points to …, but that path does not exist"): on a computer where
+// Codex never ran, its login status and model list would fail and the login could not be told. A CODEX_HOME set in the
+// server's environment is left as it is: codex reports a missing one in a terminal too.
+func PrepareHome(getenv func(string) string, realHome string) error {
+	if h := getenv("CODEX_HOME"); h != "" && filepath.IsAbs(h) {
+		return nil
+	}
+	if err := os.Mkdir(filepath.Join(realHome, ".codex"), 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	return nil
 }
 
 // forbiddenEnv reports whether a variable must not be passed to codex: no OpenAI or Codex variable (API key, base URL,

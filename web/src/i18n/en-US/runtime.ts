@@ -24,8 +24,6 @@ export const runtime = {
     },
     refresh: 'Check again',
     refreshing: 'Checking…',
-    available: 'Available',
-    unavailable: 'Unavailable',
     login: { logged_in: 'Logged in', logged_out: 'Logged out', unknown: 'Login status unknown' },
     version: 'Version',
     path: 'Path',
@@ -37,6 +35,7 @@ export const runtime = {
       version_failed: (name: string) => `Reading the version of ${name} failed: make sure it runs normally in a terminal.`,
       unavailable: (name: string) => `${name} isn't available on this computer right now.`,
       logged_out: (name: string) => `${name} isn't logged in on this computer: log in to it in a terminal there.`,
+      models_unread: (name: string) => `Couldn't read the models of ${name} on this computer. The usual cause is that it isn't logged in: log in to it in a terminal there, then check again.`,
     },
     problemsByRuntime: {
       pi: {
@@ -74,7 +73,7 @@ export const runtime = {
     ready: 'Ready',
     checking: 'Checking…',
     unknown: 'Status unknown',
-    problem: { not_found: 'Not installed', version_failed: "Won't run", version_unsupported: 'Too old', unavailable: 'Unavailable', logged_out: 'Logged out' },
+    problem: { not_found: 'Not installed', version_failed: "Won't run", version_unsupported: 'Too old', unavailable: 'Unavailable', logged_out: 'Logged out', models_unread: 'Logged out?' },
     addedNotFound: 'Not found',
     current: 'Current',
     search: 'Search models',

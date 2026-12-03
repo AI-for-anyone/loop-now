@@ -152,14 +152,24 @@ func (e *Executor) codexHome() string {
 	return codexcli.Home(e.o.Getenv, home)
 }
 
+// prepareCodexHome creates the default Codex home in the real home when it is missing (codexcli.PrepareHome), before
+// codex runs with CODEX_HOME set to it; when that fails, codex reports the missing home itself.
+func (e *Executor) prepareCodexHome(realHome string) {
+	if err := codexcli.PrepareHome(e.o.Getenv, realHome); err != nil && e.log != nil {
+		e.log.Warn("could not create the Codex home; codex cannot run until it exists", "err", err)
+	}
+}
+
 // CodexHelperEnv is the environment for running codex outside an Agent (--version, login status, a short-lived
 // app-server for the model list, forks and archiving): the real HOME, USER, the base part of the run PATH plus the PATH
-// of the user's login shell, the passed-through variables, and CODEX_HOME. GET /runtimes uses it too.
+// of the user's login shell, the passed-through variables, and CODEX_HOME. GET /runtimes uses it too. The default Codex
+// home is created first when it is missing (prepareCodexHome).
 func (e *Executor) CodexHelperEnv(ctx context.Context) []string {
 	home, err := e.o.RealHome()
 	if err != nil || !filepath.IsAbs(home) {
 		return nil
 	}
+	e.prepareCodexHome(home)
 	var dirs []string
 	if e.o.UserPath != nil {
 		dirs = e.o.UserPath(ctx)
@@ -216,6 +226,7 @@ func (cd codexDriver) start(ctx context.Context, spec startSpec) (started, error
 	if codexHome == "" {
 		return started{}, fail(executor.ErrInternal, "Could not read the server user's home directory (Codex needs this computer's login).")
 	}
+	// The version is read through CodexHelperEnv, which also creates the default Codex home when it is missing.
 	version, err := e.codexVersion(ctx, bin)
 	if err != nil {
 		return started{}, err

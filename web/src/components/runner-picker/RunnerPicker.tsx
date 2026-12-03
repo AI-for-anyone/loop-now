@@ -3,7 +3,7 @@ import type { Schemas } from '@/api/client'
 import { useAllModels, useModelProviders, useModelsOf, useRuntimes } from '@/api/queries'
 import { t } from '@/i18n'
 import { describeError } from '@/lib/errors'
-import { canRun, railOrder, runtimeReadiness, statusOf, useRuntimeLookup, type AgentRuntime, type RuntimeDefinition } from '@/lib/runtime'
+import { canRun, railOrder, runtimeModelCount, runtimeReadiness, statusOf, useRuntimeLookup, type AgentRuntime, type RuntimeDefinition } from '@/lib/runtime'
 import { choosableLevels } from '@/lib/thinking'
 import { cn } from '@/lib/utils'
 import { ModelList } from './ModelList'
@@ -79,7 +79,8 @@ export function RunnerPicker({ value, thinkingLevel, onChoose, onThinkingChange,
 
   const read = { checking: statuses.isLoading, failed: statuses.isError }
   const statusFor = (definition: RuntimeDefinition) => statusOf(statuses.data?.runtimes, definition)
-  const readinessOf = (definition: RuntimeDefinition) => runtimeReadiness({ ...read, status: statusFor(definition) })
+  // A runtime that can't tell its login and lists no models can't be chosen: it says the models could not be read, with the login command.
+  const readinessOf = (definition: RuntimeDefinition) => runtimeReadiness({ ...read, status: statusFor(definition), modelCount: runtimeModelCount(catalog.data?.providers, definition) })
   const offered = offers ? lookup.all.filter(offers) : lookup.all
   const entries: RailEntry[] = railOrder(offered, readinessOf).map((definition) => {
     const readiness = readinessOf(definition)
@@ -87,7 +88,8 @@ export function RunnerPicker({ value, thinkingLevel, onChoose, onThinkingChange,
     return { definition, readiness, version: statusFor(definition)?.version ?? null, hold: canRun(readiness) ? (hold?.(definition) ?? null) : null }
   })
 
-  // The runtime being looked at: the one picked in the rail, otherwise the one in use, otherwise the first in the rail that can run.
+  // The runtime being looked at: the one picked in the rail, otherwise the one in use, otherwise the first in the rail that can run, otherwise
+  // the first in the rail, which is the one closest to usable (railOrder).
   const [picked, setPicked] = useState<AgentRuntime | null>(null)
   // The first entry is looked at instead of a runtime: at first while it is in use, then when picked in the rail.
   const [onLead, setOnLead] = useState(value === null)

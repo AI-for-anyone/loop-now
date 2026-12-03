@@ -296,3 +296,47 @@ func TestCodexModelsNoticesARejectedRefresh(t *testing.T) {
 		t.Fatalf("a list from the cache after the login was rejected: %+v %v", list, err)
 	}
 }
+
+// On a computer where Codex never ran there is no ~/.codex, and Codex refuses to run at all with CODEX_HOME pointing at a
+// folder that does not exist: its login status and model list then fail. Before running codex the executor creates the
+// default Codex home, as codex itself does when CODEX_HOME is not set, so both work on a fresh home. A CODEX_HOME the
+// person set is not created: codex reports a missing one in a terminal too.
+func TestCodexHelperCreatesTheDefaultHome(t *testing.T) {
+	h := newCodexHarness(t, nil)
+	codexHome := filepath.Join(h.realHome, ".codex")
+	if _, err := os.Stat(codexHome); !os.IsNotExist(err) {
+		t.Fatalf("the test needs a home without .codex: %v", err)
+	}
+	env := h.e.CodexHelperEnv(context.Background())
+	info, err := os.Stat(codexHome)
+	if err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 {
+		t.Fatalf("the default Codex home should be created, private: %v %v", info, err)
+	}
+	if !slicesContains(env, "CODEX_HOME="+codexHome) {
+		t.Fatalf("CODEX_HOME: %v", env)
+	}
+	list, err := h.e.CodexModels(context.Background())
+	if err != nil || len(list.Models) == 0 {
+		t.Fatalf("the model list on a fresh home: %+v %v", list, err)
+	}
+
+	set := filepath.Join(t.TempDir(), "elsewhere")
+	other := newCodexHarness(t, nil)
+	other.env["CODEX_HOME"] = set
+	other.e.CodexHelperEnv(context.Background())
+	if _, err := os.Stat(set); !os.IsNotExist(err) {
+		t.Fatalf("a CODEX_HOME the person set should be left as it is: %v", err)
+	}
+	if _, err := other.e.CodexModels(context.Background()); err == nil {
+		t.Fatal("codex refuses a CODEX_HOME that does not exist")
+	}
+}
+
+func slicesContains(list []string, s string) bool {
+	for _, v := range list {
+		if v == s {
+			return true
+		}
+	}
+	return false
+}

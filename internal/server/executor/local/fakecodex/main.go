@@ -62,10 +62,14 @@
 // saves the session under $CODEX_HOME/sessions, as the real one does.
 //
 // Environment: FAKECODEX_VERSION changes the version; FAKECODEX_ARGS_FILE gets one line per start (JSON: arguments
-// and environment); login status reports logged out when $CODEX_HOME/.fakecodex-logged-out exists;
+// and environment); login status reports logged out when $CODEX_HOME/.fakecodex-logged-out exists, and answers
+// something it does not recognize when $CODEX_HOME/.fakecodex-login-unclear exists;
 // FAKECODEX_MODELS (JSON array) replaces the model list, and so does $CODEX_HOME/.fakecodex-models.json; when
 // $CODEX_HOME/.fakecodex-revoked exists, model/list logs to stderr, as Codex 0.167.0 does, that refreshing the list
-// online was rejected (401 token_revoked) and answers from its cache.
+// online was rejected (401 token_revoked) and answers from its cache; when $CODEX_HOME/.fakecodex-models-fail exists,
+// model/list answers an error.
+//
+// Like Codex 0.172, every command but --version refuses to run when CODEX_HOME is set to a folder that does not exist.
 package main
 
 import (
@@ -103,12 +107,22 @@ func main() {
 		}
 	}
 	args := os.Args[1:]
+	if h := os.Getenv("CODEX_HOME"); h != "" && !(len(args) > 0 && args[0] == "--version") {
+		if _, err := os.Stat(h); err != nil {
+			fmt.Fprintf(os.Stderr, "Error loading configuration: CODEX_HOME points to %q, but that path does not exist\n", h)
+			os.Exit(1)
+		}
+	}
 	switch {
 	case len(args) > 0 && args[0] == "--version":
 		fmt.Println("codex-cli " + version())
 	case len(args) > 1 && args[0] == "login" && args[1] == "status":
 		if _, err := os.Stat(filepath.Join(codexHome(), ".fakecodex-logged-out")); err == nil {
 			fmt.Fprintln(os.Stderr, "Not logged in")
+			os.Exit(1)
+		}
+		if _, err := os.Stat(filepath.Join(codexHome(), ".fakecodex-login-unclear")); err == nil {
+			fmt.Fprintln(os.Stderr, "Something went wrong")
 			os.Exit(1)
 		}
 		fmt.Fprintln(os.Stderr, "Logged in using ChatGPT")
@@ -301,6 +315,10 @@ func (s *server) request(id json.RawMessage, method string, raw json.RawMessage)
 		}
 		s.result(id, map[string]any{"userAgent": "fakecodex/" + version(), "codexHome": codexHome(), "platformFamily": "unix", "platformOs": "macos"})
 	case "model/list":
+		if _, err := os.Stat(filepath.Join(codexHome(), ".fakecodex-models-fail")); err == nil {
+			s.fail(id, -32603, "failed to load models")
+			return
+		}
 		models := []any{
 			map[string]any{"id": "gpt-test", "model": "gpt-test", "displayName": "GPT Test", "hidden": false, "isDefault": true, "defaultReasoningEffort": "medium",
 				"inputModalities": []string{"text", "image"}, "supportedReasoningEfforts": efforts("low", "medium", "high", "xhigh", "ultra")},

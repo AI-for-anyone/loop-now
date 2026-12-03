@@ -45,14 +45,22 @@ export function useRuntimeLookup(): RuntimeLookup {
   return useMemo(() => runtimeLookup(data?.runtimes, error), [data, error])
 }
 
-export type RuntimeProblem = 'not_found' | 'version_failed' | 'version_unsupported' | 'unavailable' | 'logged_out'
+// models_unread: the CLI can't tell whether it is logged in and lists no models, which nearly always means it isn't logged in.
+export type RuntimeProblem = 'not_found' | 'version_failed' | 'version_unsupported' | 'unavailable' | 'logged_out' | 'models_unread'
 
 // Why a runtime cannot be used on this machine: not found, version unreadable, older than the runtime supports, not logged in. An
-// undeterminable login state (unknown) does not count; if a run fails, the server reports the error as it is.
-export function runtimeProblem(status: Schemas['RuntimeStatus'] | undefined): RuntimeProblem | null {
+// undeterminable login state (unknown) does not count while the runtime lists models (if a run fails, the server reports the error as it
+// is); with none to choose (modelCount 0, from the catalog) it is models_unread. modelCount is undefined while the catalog is not read.
+export function runtimeProblem(status: Schemas['RuntimeStatus'] | undefined, modelCount?: number): RuntimeProblem | null {
   if (!status) return null
   if (!status.available) return status.unavailableReason ?? 'unavailable'
-  return status.login?.state === 'logged_out' ? 'logged_out' : null
+  if (status.login?.state === 'logged_out') return 'logged_out'
+  return status.login?.state !== 'logged_in' && modelCount === 0 ? 'models_unread' : null
+}
+
+// How many models the catalog (GET /model-providers) has for a runtime, over all its providers; undefined while the catalog is not read.
+export function runtimeModelCount(providers: readonly Schemas['ModelProvider'][] | undefined, definition: Pick<RuntimeDefinition, 'id'>): number | undefined {
+  return providers?.filter((provider) => provider.runtime === definition.id).reduce((sum, provider) => sum + provider.modelCount, 0)
 }
 
 // What is wrong and how to fix it: the runtime's own wording when the copy has one (its command, how to log in), otherwise the wording
@@ -65,18 +73,20 @@ export function runtimeProblemText(runtime: Pick<RuntimeDefinition, 'id' | 'name
 
 // Whether a runtime can run an Agent on this computer right now, for the runner picker: as GET /runtimes reports it, checking while that
 // is being read, unknown when it cannot be read, and otherwise ready or one of the problems above (an undeterminable login state counts
-// as ready, as in runtimeProblem).
+// as ready while the runtime lists models, as in runtimeProblem).
 export type RuntimeReadiness = { state: 'ready' } | { state: 'checking' } | { state: 'unknown' } | { state: 'problem'; problem: RuntimeProblem }
 
 export interface RuntimeStatusRead {
   status: Schemas['RuntimeStatus'] | undefined
   checking: boolean
   failed: boolean
+  // The runtime's models in the catalog (runtimeModelCount); undefined while the catalog is not read.
+  modelCount?: number
 }
 
 export function runtimeReadiness(read: RuntimeStatusRead): RuntimeReadiness {
   if (read.status) {
-    const problem = runtimeProblem(read.status)
+    const problem = runtimeProblem(read.status, read.modelCount)
     return problem ? { state: 'problem', problem } : { state: 'ready' }
   }
   return read.checking ? { state: 'checking' } : { state: 'unknown' }
@@ -89,12 +99,17 @@ export const statusOf = (statuses: readonly Schemas['RuntimeStatus'][] | undefin
 // the person, and a run that fails says why.
 export const canRun = (readiness: RuntimeReadiness) => readiness.state !== 'problem'
 
-// The order of the picker's runtime rail: those that can run on top, those with a problem after them. Within each group, the server's
-// order.
+// How far a problem is from a runtime that runs: a login is one command away, a broken or old CLI needs installing again, a missing one
+// installing and then a login.
+const problemRank: Record<RuntimeProblem, number> = { logged_out: 0, models_unread: 0, version_unsupported: 1, version_failed: 1, unavailable: 1, not_found: 2 }
+
+// The order of the picker's runtime rail, closest to usable first: those that can run, those being checked, then those with a problem,
+// not logged in before broken or too old before not installed. Within each group, the server's order. The picker looks at the first one
+// when nothing is chosen, so a missing CLI is not looked at while another one is installed.
 export function railOrder(definitions: readonly RuntimeDefinition[], readiness: (definition: RuntimeDefinition) => RuntimeReadiness): RuntimeDefinition[] {
   const rank = (definition: RuntimeDefinition) => {
-    const state = readiness(definition).state
-    return state === 'ready' ? 0 : state === 'problem' ? 2 : 1
+    const state = readiness(definition)
+    return state.state === 'ready' ? 0 : state.state === 'problem' ? 2 + problemRank[state.problem] : 1
   }
   return definitions.map((definition, index) => ({ definition, index, rank: rank(definition) })).sort((a, b) => a.rank - b.rank || a.index - b.index).map(({ definition }) => definition)
 }
