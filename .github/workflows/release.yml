@@ -32,7 +32,7 @@ name: release
 # It never signs the app again and never sends Apple a file it already has. What Apple has, with the notary key:
 #   xcrun notarytool history --key <AuthKey_<key id>.p8> --key-id <key id> --issuer <issuer id>   the team's submissions
 #   xcrun notarytool info <submission id> --key …    one submission;   xcrun notarytool log <submission id> --key …   why refused
-# A tag whose own run cannot finish because its workflow predates this (v0.4.0): do not re-run that run; start
+# A tag whose own run cannot finish because it was cut before this workflow could wait for Apple: do not re-run that run; start
 #   gh workflow run release.yml --ref main -f version=<version> -f existing_tag=true
 # It builds the tag's source with this workflow and this commit's desktop/scripts/notarize.js,
 # desktop/electron-builder.config.js and scripts/release/macos-signing.sh, publishes the Release to the existing tag, and
@@ -52,7 +52,7 @@ on:
         type: boolean
         default: true
       existing_tag:
-        description: Release the existing tag v<version>, whose own run cannot finish (v0.4.0) - build its source with this workflow and publish its Release
+        description: Release the existing tag v<version>, whose own run cannot finish (cut before this workflow) - build its source with this workflow and publish its Release
         type: boolean
         default: false
       pick_up:
