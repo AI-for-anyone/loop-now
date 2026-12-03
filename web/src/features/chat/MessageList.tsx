@@ -526,12 +526,13 @@ export function MessageList({
                 {index > 0 && interruptedBy(turns[index - 1], turn) && <CutLine icon={ZapIcon} label={t.chat.interruptDivider} />}
                 <TurnChange previous={turns[index - 1]} turn={turn} />
                 {/* One conversation turn: user message and agent reply stacked cleanly inside the centered 960px column. */}
-                {/* A located turn is tinted for a few seconds; its padding is taken from the gap around it, so nothing moves when the tint goes. */}
+                {/* A located turn is tinted at once for a few seconds, then fades; its padding is taken from the gap around it, so nothing
+                    moves when the tint goes. */}
                 <div
                   data-run-id={turn.run.id}
                   data-turn=""
                   data-located={lit?.on || undefined}
-                  className={cn('flex min-w-0 flex-col gap-3.5', lit && '-m-3 rounded-panel p-3 transition-colors duration-700', lit?.on && 'bg-tint-yellow')}
+                  className={cn('flex min-w-0 flex-col gap-3.5', lit && '-m-3 rounded-panel p-3', lit?.on ? 'bg-tint-yellow' : lit && 'transition-colors duration-700')}
                 >
                   {lit?.on && <span className="sr-only">{t.timeline.locate.target}</span>}
                   {turn.user &&
