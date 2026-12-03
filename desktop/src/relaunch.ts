@@ -10,19 +10,32 @@ export function relaunchArgs(argv: string[], env: NodeJS.ProcessEnv): string[] |
   return profile === undefined ? undefined : [`--profile=${profile}`]
 }
 
-// A detached shell that waits for the app (pid) to exit and for Squirrel.Mac to put the new version in the bundle (Info.plist's
-// CFBundleShortVersionString), then opens the bundle with args; when the new version does not arrive within versionWaitMs, it opens what
-// is there (the update failed, and the old version comes back with its profile).
+// A detached shell that waits for the app (pid) to exit, then for Squirrel.Mac's installer to finish, and opens the bundle with args.
+// The installer (ShipIt) runs as the launchd job <bundle identifier>.ShipIt: it starts before the app quits, copies and checks the
+// whole new app (about two minutes for ours), and cancels the update ("App Still Running Error") if the app is running again by then.
+// So the bundle is opened as soon as the new version is in it (Info.plist's CFBundleShortVersionString), and otherwise only once the
+// installer has stopped (not running for installerGone in a row; launchd restarts a failed one within seconds), when no installer ran
+// at all within installerUnseen, or after the longest wait; in those cases the update failed and the old version comes back with its
+// profile. The reason goes to the shell log.
 const script = `
-pid=$1; bundle=$2; version=$3; opener=$4; poll=$5; tries=$6; shift 6
+pid=$1 bundle=$2 version=$3 opener=$4 launchctl=$5 log=$6 poll=$7 goneTries=$8 unseenTries=$9 limitTries=\${10}
+shift 10
+plist="$bundle/Contents/Info.plist"
+read_plist() { /usr/libexec/PlistBuddy -c "Print :$1" "$plist" 2>/dev/null; }
+label="$(read_plist CFBundleIdentifier).ShipIt"
 while kill -0 "$pid" 2>/dev/null; do sleep "$poll"; done
-i=0
-while [ "$i" -lt "$tries" ]; do
-  v=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$bundle/Contents/Info.plist" 2>/dev/null)
-  [ "$v" = "$version" ] && break
+seen=0 gone=0 i=0
+while :; do
+  v=$(read_plist CFBundleShortVersionString)
+  if [ "$v" = "$version" ]; then why="version $version is in place"; break; fi
+  if "$launchctl" list "$label" 2>/dev/null | grep -q '"PID" = '; then seen=1 gone=0; else gone=$((gone + 1)); fi
+  if [ "$seen" = 1 ] && [ "$gone" -ge "$goneTries" ]; then why="the installer stopped without installing version $version (version \${v:-unknown} is in place)"; break; fi
+  if [ "$seen" = 0 ] && [ "$i" -ge "$unseenTries" ]; then why="no installer ran (version \${v:-unknown} is in place)"; break; fi
+  if [ "$i" -ge "$limitTries" ]; then why="the installer was still running after the longest wait (version \${v:-unknown} is in place)"; break; fi
   sleep "$poll"
   i=$((i + 1))
 done
+[ -z "$log" ] || printf '%s Reopening after Restart and Update: %s\\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$why" >> "$log" 2>/dev/null
 exec "$opener" -n "$bundle" --args "$@"
 `
 
@@ -31,16 +44,37 @@ export function startRelauncher(o: {
   bundle: string
   version: string
   args: string[]
+  // The shell log, for the line saying why the app was reopened.
+  log?: string
   opener?: string
+  launchctl?: string
   pollMs?: number
-  versionWaitMs?: number
+  installerGoneMs?: number
+  installerUnseenMs?: number
+  maxWaitMs?: number
 }): ChildProcess {
   const pollMs = o.pollMs ?? 500
-  const tries = Math.ceil((o.versionWaitMs ?? 120_000) / pollMs)
-  const child = spawn('/bin/sh', ['-c', script, 'relaunch', String(o.pid), o.bundle, o.version, o.opener ?? '/usr/bin/open', String(pollMs / 1000), String(tries), ...o.args], {
-    detached: true,
-    stdio: 'ignore',
-  })
+  const tries = (ms: number) => String(Math.ceil(ms / pollMs))
+  const child = spawn(
+    '/bin/sh',
+    [
+      '-c',
+      script,
+      'relaunch',
+      String(o.pid),
+      o.bundle,
+      o.version,
+      o.opener ?? '/usr/bin/open',
+      o.launchctl ?? '/bin/launchctl',
+      o.log ?? '',
+      String(pollMs / 1000),
+      tries(o.installerGoneMs ?? 10_000),
+      tries(o.installerUnseenMs ?? 60_000),
+      tries(o.maxWaitMs ?? 30 * 60_000),
+      ...o.args,
+    ],
+    { detached: true, stdio: 'ignore' },
+  )
   child.unref()
   return child
 }

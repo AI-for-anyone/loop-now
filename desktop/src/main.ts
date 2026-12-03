@@ -224,7 +224,7 @@ function run(): void {
       await server.stop()
       // Squirrel.Mac reopens the app without arguments; an app started on a profile given as an argument reopens itself on it.
       const args = relaunchArgs(process.argv, process.env)
-      relauncher = args ? startRelauncher({ pid: process.pid, bundle: appBundle(), version: status.version, args }) : undefined
+      relauncher = args ? startRelauncher({ pid: process.pid, bundle: appBundle(), version: status.version, args, log: shellLog.file }) : undefined
       if (updates.install(args ? 'self' : 'squirrel')) return 'restarting'
       relauncher?.kill()
       relauncher = undefined
