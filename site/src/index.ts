@@ -1,11 +1,17 @@
 // The Loop Now website Worker (loop-now-site, wrangler.jsonc): the VitePress build of docs/ as static assets, with the
-// relay's pages for people (My computers, opening a computer) on the same origin.
+// relay's pages for people (My computers, opening a computer) on the same origin, and the latest release of Loop Now
+// on the home pages (src/home.ts, src/release.ts).
 //
 // Cloudflare serves a request that matches a file of the build without running this code. Two kinds of request reach
 // it: the paths in assets.run_worker_first in wrangler.jsonc (exactly workerFirstPatterns below; a test checks that),
-// which are the relay's paths, their redirects and the videos, and addresses with no file, which get the site's 404 page
-// from the assets binding.
+// which are the relay's paths, their redirects, the videos, the two home pages and /version.json, and addresses with no
+// file, which get the site's 404 page from the assets binding.
+import { homeWithRelease } from './home'
 import { withRanges } from './ranges'
+import { ReleaseLookup } from './release'
+
+// The Workers runtime reads every export of this module as an entry point, which must be a function or an object (a
+// plain string stops the Worker from starting), so the path lists below are arrays.
 
 /** What the Worker uses of a binding: the assets binding and the relay's service binding both answer fetch. */
 export interface Fetcher {
@@ -17,6 +23,14 @@ export interface Env {
   ASSETS: Fetcher
   /** The relay Worker (loop-now-relay, in the loop-now-backend repository). */
   RELAY: Fetcher
+  /** GitHub's latest-release API for the Loop Now repository (vars in wrangler.jsonc; a local run may point elsewhere). */
+  LATEST_RELEASE_URL: string
+}
+
+/** What the Worker uses of the request's execution context. */
+export interface Context {
+  /** Keeps the request alive for background work (a check of GitHub, a cache write) after the response. */
+  waitUntil(promise: Promise<unknown>): void
 }
 
 /**
@@ -33,8 +47,17 @@ export const redirects: Readonly<Record<string, string>> = { '/computers/': '/co
 /** The intro videos, whose byte ranges the Worker answers (src/ranges.ts). */
 export const rangePatterns = ['/home/*.mp4'] as const
 
+/** The home pages, which get the latest release written in (src/home.ts). */
+export const homePaths = ['/', '/zh/'] as const
+
+/**
+ * The latest release as JSON ({"release": "v0.4.0"}, or null while none is known), for a home page the browser opens
+ * from another page of the site: the site's own router renders it then, from the build, without asking the Worker.
+ */
+export const versionPaths = ['/version.json'] as const
+
 /** assets.run_worker_first in wrangler.jsonc. */
-export const workerFirstPatterns = [...relayPatterns, ...Object.keys(redirects), ...rangePatterns]
+export const workerFirstPatterns = [...relayPatterns, ...Object.keys(redirects), ...rangePatterns, ...homePaths, ...versionPaths]
 
 /** Whether a path matches a pattern the way Cloudflare matches run_worker_first: "*" is any run of characters. */
 export function matches(pattern: string, pathname: string): boolean {
@@ -44,9 +67,39 @@ export function matches(pattern: string, pathname: string): boolean {
 
 export const isRelayPath = (pathname: string) => relayPatterns.some((pattern) => matches(pattern, pathname))
 export const isRangePath = (pathname: string) => rangePatterns.some((pattern) => matches(pattern, pathname))
+export const isHomePath = (pathname: string) => (homePaths as readonly string[]).includes(pathname)
+export const isVersionPath = (pathname: string) => (versionPaths as readonly string[]).includes(pathname)
+
+// One lookup per source for as long as the isolate lives, so its requests share what it learned (src/release.ts).
+const lookups = new Map<string, ReleaseLookup>()
+
+function latestRelease(env: Env, ctx: Context): Promise<string | null> {
+  let lookup = lookups.get(env.LATEST_RELEASE_URL)
+  if (!lookup) {
+    lookup = new ReleaseLookup({ source: env.LATEST_RELEASE_URL, fetch: (request) => fetch(request), cache: caches.default })
+    lookups.set(env.LATEST_RELEASE_URL, lookup)
+  }
+  return lookup.tag((promise) => ctx.waitUntil(promise))
+}
+
+function versionAnswer(request: Request, release: string | null): Response {
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return new Response('Method not allowed\n', {
+      status: 405,
+      headers: { Allow: 'GET, HEAD', 'Content-Type': 'text/plain; charset=utf-8' }
+    })
+  }
+  return new Response(request.method === 'HEAD' ? null : JSON.stringify({ release }), {
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'public, max-age=60',
+      'X-Content-Type-Options': 'nosniff'
+    }
+  })
+}
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: Context): Promise<Response> {
     const url = new URL(request.url)
     const { pathname } = url
     const moved = Object.hasOwn(redirects, pathname) ? redirects[pathname] : undefined
@@ -55,6 +108,8 @@ export default {
       return Response.redirect(url.toString(), 308)
     }
     if (isRangePath(pathname)) return withRanges(request, env.ASSETS)
+    if (isHomePath(pathname)) return homeWithRelease(request, env.ASSETS, await latestRelease(env, ctx))
+    if (isVersionPath(pathname)) return versionAnswer(request, await latestRelease(env, ctx))
     if (!isRelayPath(pathname)) return env.ASSETS.fetch(request)
     // The request as it came (method, address, headers, body), and the relay's answer as it comes back.
     try {
