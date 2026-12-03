@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -62,3 +63,8 @@ func SetTestHookAfterRunEndPublished(h func(runID uuid.UUID)) {
 
 // ReconcileForTest runs one reconciliation right away.
 func (s *Service) ReconcileForTest(ctx context.Context) { s.reconcile(ctx) }
+
+// SleepPass runs one pass of the sleep scheduler and returns the since of the next pass.
+func SleepPass(s *Service, since time.Time, batch int, kickTask func(uuid.UUID)) time.Time {
+	return s.sleepPass(since, batch, kickTask)
+}
