@@ -16,4 +16,7 @@ They are composed by `source/compose.html` in a headless Chrome from captures of
 4. `compose.html?shot=approval|tabgroup|popup|settings|promo&lang=en|zh`, served next to `raw/`, is captured at the
    image's size. The tab strip of the Chrome window is drawn; Chrome's own window frame cannot be captured headless.
 
-The store icon `../icon-128.png` is `static/icons/icon128.png` at 96 × 96 with 16 px of transparent padding.
+The extension's icons are Loop Now's app icon (`desktop/build/icon.icon`): `../../icon-source/icon.svg` for 48 and
+128 px, and `../../icon-source/icon-small.svg` for 16 and 32 px (Chrome's toolbar; the loop and the dot larger, on whole
+pixels, no shadow), each rendered by headless Chrome at its size with a transparent background. The store icon
+`../icon-128.png` is `icon.svg` at 96 × 96 with 16 px of transparent padding.
