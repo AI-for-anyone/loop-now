@@ -85,9 +85,16 @@ jobs:
         if: github.event_name == 'push' || inputs.existing_tag
         env:
           TAG: ${{ github.event_name == 'push' && github.ref_name || format('v{0}', inputs.version) }}
+          EXISTING_TAG: ${{ inputs.existing_tag }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           git fetch --no-tags --depth=1 --force origin "refs/tags/$TAG:refs/tags/$TAG"
           scripts/release/notes.sh "$TAG"
+          # Released already: building the tag again would end, hours later, in a Release that cannot be created.
+          if [ "$EXISTING_TAG" = true ] && gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::$TAG already has a GitHub Release"
+            exit 1
+          fi
 
   build:
     name: build (${{ matrix.target }})
