@@ -43,7 +43,7 @@ describe('macOS signing', () => {
   test('With a Developer ID identity the app is signed with the hardened runtime and electron-builder sends nothing to Apple', () => {
     const { mac, dmg, afterSign } = loadConfig({ LOOP_NOW_CODESIGN_IDENTITY: identity })
     assert.deepEqual([mac.identity, mac.hardenedRuntime], [identity, true])
-    // scripts/notarize.js sends the app signed by electron-builder --dir, and has the DMG and the zip made from the stapled app.
+    // scripts/notarize.js sends the app electron-builder packed and signed, and has the DMG and the zip made from the stapled app.
     assert.deepEqual([mac.notarize, afterSign], [false, undefined])
     // The DMG is signed after it is built, by scripts/notarize.js.
     assert.equal(dmg.sign, undefined)
@@ -209,10 +209,16 @@ class Machine {
     }
   }
 
-  // The app electron-builder --dir signed, in the output folder.
-  signedApp() {
-    mkdirSync(join(this.out, 'mac-arm64', 'Loop Now.app', 'Contents'), { recursive: true })
-    writeFileSync(join(this.out, 'mac-arm64', 'Loop Now.app', 'Contents', 'Info.plist'), 'plist')
+  // What release.yml's packing with the zip target leaves in the output folder: the signed app, with the update feed electron-builder
+  // writes for a dmg or zip target, and a zip of the app before notarization with its update info, which the DMG and zip made later replace.
+  signedApp({ feed = true } = {}) {
+    const resources = join(this.out, 'mac-arm64', 'Loop Now.app', 'Contents', 'Resources')
+    mkdirSync(resources, { recursive: true })
+    writeFileSync(join(resources, '..', 'Info.plist'), 'plist')
+    if (feed) writeFileSync(join(resources, 'app-update.yml'), 'owner: AI-for-anyone\nrepo: loop-now\nprovider: github\n')
+    writeFileSync(join(this.out, zipName), 'zip made before notarization')
+    writeFileSync(join(this.out, `${zipName}.blockmap`), 'its blockmap')
+    writeFileSync(join(this.out, 'latest-mac.yml'), `version: 1.2.3\nfiles:\n  - url: ${zipName}\n    sha512: before\n    size: 28\n`)
   }
 
   // A state saved on GitHub by run `run` (state.json, and the files artifact when files are given), `daysAgo` days ago.
@@ -442,6 +448,19 @@ describe('Notarization in a release run', () => {
     assert.match(m.logged.join('\n'), /The binary is not signed/)
     const state = m.stateJson()
     assert.deepEqual([state.stage, state.app.status, m.savedFiles()], ['failed', 'Invalid', []])
+  })
+
+  // electron-builder writes Resources/app-update.yml only when it packs for a dmg or zip target (not for --dir); without it the app
+  // could never find an update.
+  test('An app without its update feed is refused before anything is sent, notarized or not', async () => {
+    for (const env of [{}, { LOOP_NOW_NOTARIZE: 'false' }]) {
+      const m = new Machine()
+      m.signedApp({ feed: false })
+      const options = m.options()
+      Object.assign(options.env, env)
+      await assert.rejects(notarize.release(m.out, m.state, build, options), /Loop Now\.app has no Contents\/Resources\/app-update\.yml/)
+      assert.deepEqual(m.calls, [])
+    }
   })
 
   test('Without the notary key nothing is zipped or sent', async () => {

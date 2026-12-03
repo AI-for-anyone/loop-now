@@ -10,7 +10,8 @@ if (!bundle) throw new Error('LOOP_NOW_DESKTOP_BUNDLE is not set: point it at th
 
 // macOS signing. With the signing secrets, release.yml imports the Developer ID Application certificate into a temporary keychain and sets
 // LOOP_NOW_CODESIGN_IDENTITY (its SHA-1) and CSC_KEYCHAIN (scripts/release/macos-signing.sh): the app is then signed with the hardened
-// runtime and a secure timestamp. release.yml has electron-builder sign the app only (--dir); scripts/notarize.js sends it to Apple,
+// runtime and a secure timestamp. release.yml has electron-builder pack and sign the app (with the zip target, whose zip is replaced:
+// --dir would leave out Resources/app-update.yml); scripts/notarize.js sends it to Apple,
 // staples the ticket, has electron-builder make the DMG and the zip from the stapled app (--prepackaged, nothing signed again), then signs,
 // notarizes and staples the DMG, and keeps what it signed when Apple is slow, so a later run picks up from there. Without an identity
 // (local builds, forks) the app is ad-hoc signed and not notarized, as before.

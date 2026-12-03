@@ -261,7 +261,7 @@ jobs:
           git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
           git checkout "$GITHUB_SHA" -- desktop/scripts/notarize.js desktop/electron-builder.config.js scripts/release/macos-signing.sh
       # Signing (scripts/release/macos-signing.sh). With the secrets: the certificate goes into a temporary keychain and the API key
-      # into a temporary file, both removed at the end of the job; electron-builder --dir signs the app with the hardened runtime, and
+      # into a temporary file, both removed at the end of the job; electron-builder packs and signs the app with the hardened runtime, and
       # scripts/notarize.js sends it to Apple, staples it, has the DMG and the zip made from it, and signs, sends and staples the DMG
       # (see "When Apple is slow" at the top); then the signatures are checked. The secrets reach only these steps, after npm ci has run
       # the dependencies' install scripts. Without them: ad-hoc signed as before. With notarize off (LOOP_NOW_NOTARIZE=false) the app
@@ -306,9 +306,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
         run: node scripts/notarize.js not-waiting "$VERSION"
+      # With the zip target rather than --dir: electron-builder writes Resources/app-update.yml (the update feed electron-updater reads)
+      # only when it packs for a dmg or zip target. This zip holds the app before notarization; the next step makes the final one.
       - name: sign the app
         if: ${{ !inputs.pick_up && steps.signing.outputs.enabled == 'true' }}
-        run: node_modules/.bin/electron-builder --config electron-builder.config.js --mac --arm64 --dir --publish never
+        run: node_modules/.bin/electron-builder --config electron-builder.config.js --mac zip --arm64 --publish never
       - name: notarize, and make the DMG and the zip
         id: notarize
         if: ${{ !inputs.pick_up && steps.signing.outputs.enabled == 'true' }}

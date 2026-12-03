@@ -1,5 +1,6 @@
 // Signing and notarization of the macOS desktop app for release.yml, made so that a slow answer from Apple never throws a signed build
-// away. A Developer ID build goes like this (release.yml first runs electron-builder --dir, which packs and signs the app):
+// away. A Developer ID build goes like this (release.yml first has electron-builder pack and sign the app, with the zip target: --dir would
+// leave out Resources/app-update.yml, the update feed electron-updater reads, which electron-builder writes only for a dmg or zip target):
 //   1. the signed app is zipped (with ditto, as Apple documents) and sent to Apple;
 //   2. once Apple accepts it, the ticket is stapled to the app, and electron-builder makes the DMG, the zip used for updates, their
 //      blockmaps and latest-mac.yml from the stapled app (--prepackaged: nothing is packed or signed again);
@@ -17,7 +18,7 @@
 // Needs LOOP_NOW_CODESIGN_IDENTITY and CSC_KEYCHAIN (the identity and the keychain it is in), APPLE_API_KEY (the path of the .p8 file),
 // APPLE_API_KEY_ID and APPLE_API_ISSUER (scripts/release/macos-signing.sh sets them), and for the commands that look on GitHub,
 // GITHUB_REPOSITORY and GH_TOKEN (gh). Run from desktop/:
-//   node scripts/notarize.js release <out dir> <state dir>     after electron-builder --dir; LOOP_NOW_VERSION, LOOP_NOW_RELEASE_TAG
+//   node scripts/notarize.js release <out dir> <state dir>     after electron-builder packed and signed the app; LOOP_NOW_VERSION, LOOP_NOW_RELEASE_TAG
 //                                                               (empty for a build that is not published) and GITHUB_RUN_ID describe it
 //   node scripts/notarize.js not-waiting <version>             fails when that version is waiting for Apple: pick it up instead
 //   node scripts/notarize.js find <version> <saved dir>        downloads the newest saved state of that version
@@ -301,11 +302,13 @@ async function advance(state, ctx, options) {
   throw new Error(`Nothing to go on with: the state of ${state.version} is ${state.stage}`)
 }
 
-// The release run of a Developer ID build, after electron-builder --dir signed the app in outDir/mac-arm64. build: version, tag (empty
-// when the build is not published), run (this run's id), source (the commit the app was built from).
+// The release run of a Developer ID build, after electron-builder packed and signed the app in outDir/mac-arm64 (the zip it made then is
+// replaced). build: version, tag (empty when the build is not published), run (this run's id), source (the commit the app was built from).
 async function release(outDir, stateDir, build, overrides = {}) {
   const options = { ...defaults, ...overrides }
   const app = only(join(outDir, 'mac-arm64'), '.app')
+  // Without its update feed the app could never find an update; electron-builder leaves it out when packing for --dir.
+  if (!existsSync(join(app, 'Contents', 'Resources', 'app-update.yml'))) throw new Error(`${basename(app)} has no Contents/Resources/app-update.yml`)
   if (!notarizing(options.env)) {
     const dmg = packageApp(app, outDir, options)
     signDmg(dmg, options)
