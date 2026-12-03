@@ -171,13 +171,33 @@ function only(dir, extension) {
 
 // electron-builder makes the DMG, the update zip, their blockmaps and latest-mac.yml from the app as it is (--prepackaged: it neither
 // packs nor signs it again), into the output folder of electron-builder.config.js. That config wants the server bundle, which is in the app.
+// What an earlier packing left there goes first: electron-builder keeps a zip that is newer than the app folder ("Archive file is up to
+// date"), and a zip made before stapling always is, since stapling does not touch the app folder itself.
 function packageApp(app, outDir, options) {
+  for (const name of readdirSync(outDir)) {
+    if (/\.(dmg|zip|blockmap)$/.test(name) || name === 'latest-mac.yml') rmSync(join(outDir, name), { force: true })
+  }
   options.run(
     join(projectDir, 'node_modules', '.bin', 'electron-builder'),
     ['--projectDir', projectDir, '--config', 'electron-builder.config.js', '--prepackaged', app, '--mac', 'dmg', 'zip', '--arm64', '--publish', 'never'],
     { cwd: projectDir, show: true, env: { ...options.env, LOOP_NOW_DESKTOP_BUNDLE: join(app, 'Contents', 'Resources', 'server') } },
   )
   return only(outDir, '.dmg')
+}
+
+// Unpacks the update zip the way Squirrel does and checks that the app in it carries its ticket.
+function checkZipTicket(zip, appName, options) {
+  const dir = mkdtempSync(join(tmpdir(), 'loop-now-zip-'))
+  try {
+    options.run('ditto', ['-x', '-k', zip, dir])
+    try {
+      options.run('xcrun', ['stapler', 'validate', join(dir, appName)])
+    } catch (error) {
+      throw new Error(`The app in ${basename(zip)} has no stapled ticket: ${firstLine(error)}`)
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 }
 
 // Makes the DMG's blockmap again and updates its size and SHA-512 in latest-mac.yml next to it, written the way electron-builder writes it.
@@ -276,9 +296,10 @@ async function advance(state, ctx, options) {
       return 'waiting'
     }
     const dmg = packageApp(app, ctx.outDir, options)
+    const zip = only(ctx.outDir, '.zip')
+    checkZipTicket(zip, basename(app), options)
     signDmg(dmg, options)
     const sent = { file: basename(dmg), submission: await submit(dmg, options), submitted: iso(options.now()) }
-    const zip = only(ctx.outDir, '.zip')
     state = save(ctx.stateDir, { ...state, run: ctx.run, stage: 'dmg', app: { ...state.app, status: 'Accepted' }, dmg: sent }, [
       dmg,
       zip,
