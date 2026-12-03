@@ -272,6 +272,32 @@
   }
 }
 
+/* The background task the person went to from the running list under the message box: its chip lights up in the skin's accent for a
+   moment. Without motion the ring just shows while the chip is marked. */
+.locate-flash {
+  animation: locate-flash 2s ease-out both;
+}
+
+@keyframes locate-flash {
+  0% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+  12%,
+  70% {
+    background-color: var(--surface-active);
+    box-shadow: 0 0 0 2px var(--surface-canvas), 0 0 0 4px var(--cta-bg);
+  }
+  100% {
+    box-shadow: 0 0 0 2px transparent, 0 0 0 4px transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .locate-flash {
+    box-shadow: 0 0 0 2px var(--surface-canvas), 0 0 0 4px var(--cta-bg);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   ::before,

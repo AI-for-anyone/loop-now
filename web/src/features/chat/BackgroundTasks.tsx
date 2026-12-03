@@ -25,6 +25,8 @@ export function BackgroundKindIcon({ kind, className }: { kind: Task['kind']; cl
 export interface TaskOrigin {
   to: string
   label: string
+  // Router state sent with the link.
+  state?: unknown
 }
 
 // Stopping background tasks: one, or all of them. Each request carries an actionId; when its outcome is unknown, the button turns into a
@@ -91,7 +93,7 @@ export function BackgroundTaskList({ tasks, stopper, origin, onNavigate, control
                   {from && (
                     <>
                       <span aria-hidden="true">{t.chat.metaSeparator}</span>
-                      <Link to={from.to} onClick={onNavigate} aria-label={t.background.fromReplyLabel(from.label)} className="font-medium text-riso-blue underline decoration-[1.5px] underline-offset-[3px] hover:decoration-ink">
+                      <Link to={from.to} state={from.state} onClick={onNavigate} aria-label={t.background.fromReplyLabel(from.label)} className="font-medium text-riso-blue underline decoration-[1.5px] underline-offset-[3px] hover:decoration-ink">
                         {from.label}
                       </Link>
                     </>
@@ -179,6 +181,10 @@ export function BackgroundTasksMark({ tasks, stopper, origin, hint, className }:
           sideOffset={10}
           collisionPadding={12}
           aria-label={t.background.title}
+          // Going to a reply moves focus to its task in the conversation: it stays there instead of coming back to the mark.
+          onCloseAutoFocus={(event) => {
+            if (document.activeElement !== null && document.activeElement !== document.body) event.preventDefault()
+          }}
           className="z-50 flex max-h-[min(520px,calc(100dvh-120px))] w-[min(440px,calc(100vw-24px))] flex-col overflow-hidden rounded-card border border-hairline-strong bg-surface-elevated text-ink shadow-floating outline-none"
         >
           <BackgroundPanelHead count={tasks.length} hint={hint} />

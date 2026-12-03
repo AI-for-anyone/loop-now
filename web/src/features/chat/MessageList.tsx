@@ -27,6 +27,7 @@ import { MessageRuler } from './MessageRuler'
 import { turnPreview, useVisibleTurns } from './ruler'
 import { getChatScrollTop, setChatScrollTop } from './draft-store'
 import { FoldToggleContext } from './long-message-fold'
+import { LocatedTaskContext } from './tool-list-context'
 
 function UserBubble({ message, run }: { message: Schemas['Message']; run: Schemas['Run'] }) {
   return <UserChatBubble foldKey={message.id} images={<MessageImages images={message.images} />} text={message.text} time={t.chat.time(message.createdAt)} interrupted={run.whenBusy === 'interrupt'} wakeSleepId={run.wakeSleepId} />
@@ -72,14 +73,15 @@ function sleptBefore(previous: Turn | undefined, turn: Turn) {
 function ReplyBubble({
   turn,
   agent,
-  located,
+  openRecord,
   turnNumber,
   requests = [],
   folder,
 }: {
   turn: Turn
   agent: Pick<Schemas['Agent'], 'id' | 'name'> & Partial<Pick<Schemas['Agent'], 'runtime'>>
-  located: boolean
+  // The run record starts open: this reply was located from the overview or an approval.
+  openRecord: boolean
   turnNumber: number | null
   requests?: Schemas['PermissionRequest'][]
   folder?: ReplyFolderContext
@@ -138,7 +140,7 @@ function ReplyBubble({
         <PermissionRequestCard key={request.id} request={request} agentName={agent.name} />
       ))}
       {/* An imported turn is a copy of the terminal conversation: it has no record of its own. */}
-      {!imported(turn) && <RunRecord agentId={agent.id} run={run} defaultOpen={located || config.runRecordExpanded} />}
+      {!imported(turn) && <RunRecord agentId={agent.id} run={run} defaultOpen={openRecord || config.runRecordExpanded} />}
     </AgentChatReply>
   )
 }
@@ -182,6 +184,24 @@ function TurnChange({ previous, turn }: { previous: Turn | undefined; turn: Turn
   return change ? <ModelChangeLine from={change.from} to={change.to} /> : null
 }
 
+// A located reply's tint lasts this long, unless the person scrolls or clicks away first; a located background task's mark is shorter.
+const TINT_MS = 4000
+const TASK_MARK_MS = 2000
+
+// A reply to bring into view: from the overview, an approval, or the running background tasks list under the message box.
+export interface LocateRequest {
+  // Each request is handled once, when its reply is on the page.
+  key: string
+  runId: string
+  // One of the reply's background tasks: its chip is scrolled to and marked instead of the whole reply being tinted.
+  taskId: string | null
+  // The reply's run record starts open (only for a reply that is not on the page yet).
+  openRecord: boolean
+}
+
+// Focus is in a text field: the person is typing there, and it stays.
+const typing = (el: Element | null) => el instanceof HTMLElement && (el.isContentEditable || el.matches('input, textarea, select'))
+
 // Set the scroll position and record the actual result (the browser clamps the position to the scrollable range).
 function scrollTo(el: HTMLElement, top: number, last: { current: number }) {
   el.scrollTop = top
@@ -202,9 +222,12 @@ interface MessageListProps {
   // A full refetch is in progress; earlier messages aren't loaded meanwhile.
   refreshing: boolean
   onLoadOlder: () => void
-  // When locating a reply: scroll to it, highlight it and expand its run record; when there are newer messages below, they can be
-  // loaded downward.
+  // The page is centered on this reply (located from elsewhere): newer messages below it can be loaded downward, and the scroll
+  // position isn't kept as the conversation's.
   targetRunId?: string | null
+  // Brings a reply into view (see LocateRequest); onLocated gets its key once it was scrolled to.
+  locate?: LocateRequest | null
+  onLocated?: (key: string) => void
   hasNewer?: boolean
   loadingNewer?: boolean
   onLoadNewer?: () => void
@@ -256,6 +279,8 @@ export function MessageList({
   refreshing,
   onLoadOlder,
   targetRunId = null,
+  locate = null,
+  onLocated,
   hasNewer = false,
   loadingNewer = false,
   onLoadNewer,
@@ -275,7 +300,10 @@ export function MessageList({
   const [scrolledUp, setScrolledUp] = useState(initialScroll !== null)
   const pendingRestore = useRef<number | null>(initialScroll)
   const stickToBottom = useRef(targetRunId === null && initialScroll === null)
-  const located = useRef(false)
+  // The key of the last locate request handled; the located reply's tint (on, then fading out) and the located background task.
+  const located = useRef<string | null>(null)
+  const [tint, setTint] = useState<{ runId: string; on: boolean } | null>(null)
+  const [taskMark, setTaskMark] = useState<{ runId: string; taskId: string } | null>(null)
   const latestSig = lastKey === undefined ? '' : `${lastKey}:${lastText ?? ''}`
   const [seenLatest, setSeenLatest] = useState(latestSig)
   const [hasNewBelow, setHasNewBelow] = useState(false)
@@ -307,15 +335,67 @@ export function MessageList({
     wasLoadingOlder.current = loadingOlder
   }, [firstKey, lastKey, lastText, loadingOlder, turns.length])
 
-  // Locating: when the target reply first appears, scroll to it so it shows in the upper part of the conversation area.
+  // Locating: when the reply first appears, scroll to it so it shows in the upper part of the conversation area, and tint it. When the
+  // request names one of its background tasks, the task's chip is scrolled to the middle of the area, marked and focused instead.
   useLayoutEffect(() => {
     const el = container.current
-    if (!el || targetRunId === null || located.current) return
-    const target = el.querySelector<HTMLElement>(`[data-run-id="${targetRunId}"]`)
+    if (!el || !locate || located.current === locate.key) return
+    const target = Array.from(el.querySelectorAll<HTMLElement>('[data-run-id]')).find((node) => node.dataset.runId === locate.runId)
     if (!target) return
-    located.current = true
-    scrollTo(el, el.scrollTop + target.getBoundingClientRect().top - el.getBoundingClientRect().top - 24, lastScrollTop)
-  }, [targetRunId, turns, inserts.length])
+    located.current = locate.key
+    pendingRestore.current = null
+    const taskId = locate.taskId
+    const chip = taskId === null ? undefined : Array.from(target.querySelectorAll<HTMLElement>('[data-background-tasks]')).find((node) => node.dataset.backgroundTasks!.split(' ').includes(taskId))
+    const base = el.getBoundingClientRect().top - el.scrollTop
+    if (chip && taskId !== null) {
+      const rect = chip.getBoundingClientRect()
+      scrollTo(el, rect.top - base + rect.height / 2 - el.clientHeight / 2, lastScrollTop)
+      setTaskMark({ runId: locate.runId, taskId })
+      if (!typing(document.activeElement)) chip.focus({ preventScroll: true })
+    } else {
+      scrollTo(el, target.getBoundingClientRect().top - base - 24, lastScrollTop)
+      // A manual compaction's note is highlighted by itself.
+      if (target.dataset.turn !== undefined) setTint({ runId: locate.runId, on: true })
+    }
+    // Located within the conversation as it is (not a page centered on the reply): it no longer follows the newest content, unless the
+    // reply is at the bottom.
+    if (locate.runId !== targetRunId) {
+      stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80 && !hasNewer
+      setScrolledUp(!stickToBottom.current)
+      if (targetRunId === null) setChatScrollTop(agent.id, stickToBottom.current ? null : el.scrollTop)
+    }
+    onLocated?.(locate.key)
+  }, [locate, turns, inserts.length, targetRunId, hasNewer, agent.id, onLocated])
+
+  // The tint fades after a few seconds, or as soon as the person scrolls the conversation or clicks outside the reply.
+  const tinted = tint?.on === true ? tint.runId : null
+  useEffect(() => {
+    const el = container.current
+    if (tinted === null || !el) return
+    const fade = () => setTint((current) => (current ? { ...current, on: false } : current))
+    const outside = (event: PointerEvent) => {
+      const turn = Array.from(el.querySelectorAll<HTMLElement>('[data-run-id]')).find((node) => node.dataset.runId === tinted)
+      if (!(event.target instanceof Node && turn?.contains(event.target))) fade()
+    }
+    const timer = setTimeout(fade, TINT_MS)
+    el.addEventListener('wheel', fade, { passive: true })
+    el.addEventListener('touchmove', fade, { passive: true })
+    el.addEventListener('keydown', fade)
+    document.addEventListener('pointerdown', outside)
+    return () => {
+      clearTimeout(timer)
+      el.removeEventListener('wheel', fade)
+      el.removeEventListener('touchmove', fade)
+      el.removeEventListener('keydown', fade)
+      document.removeEventListener('pointerdown', outside)
+    }
+  }, [tinted])
+
+  useEffect(() => {
+    if (!taskMark) return
+    const timer = setTimeout(() => setTaskMark(null), TASK_MARK_MS)
+    return () => clearTimeout(timer)
+  }, [taskMark])
 
   useEffect(() => {
     const el = container.current
@@ -435,7 +515,7 @@ export function MessageList({
           {turns.length === 0 && !hasQueued && placed.size === 0 && <p className="text-center text-[15px] text-ink-500">{t.chat.noMessages}</p>}
           {placed.get(-1)?.map((item) => <Insert key={item.key}>{item.node}</Insert>)}
           {turns.map((turn, index) => {
-            const isTarget = turn.run.id === targetRunId
+            const lit = tint?.runId === turn.run.id ? tint : null
             const turnNumber = firstNumber === null ? null : firstNumber + index
             return (
               <Fragment key={turn.key}>
@@ -446,8 +526,14 @@ export function MessageList({
                 {index > 0 && interruptedBy(turns[index - 1], turn) && <CutLine icon={ZapIcon} label={t.chat.interruptDivider} />}
                 <TurnChange previous={turns[index - 1]} turn={turn} />
                 {/* One conversation turn: user message and agent reply stacked cleanly inside the centered 960px column. */}
-                <div data-run-id={turn.run.id} data-located={isTarget || undefined} className={cn('flex min-w-0 flex-col gap-3.5', isTarget && 'rounded-panel bg-tint-yellow p-4')}>
-                  {isTarget && <span className="sr-only">{t.timeline.locate.target}</span>}
+                {/* A located turn is tinted for a few seconds; its padding is taken from the gap around it, so nothing moves when the tint goes. */}
+                <div
+                  data-run-id={turn.run.id}
+                  data-turn=""
+                  data-located={lit?.on || undefined}
+                  className={cn('flex min-w-0 flex-col gap-3.5', lit && '-m-3 rounded-panel p-3 transition-colors duration-700', lit?.on && 'bg-tint-yellow')}
+                >
+                  {lit?.on && <span className="sr-only">{t.timeline.locate.target}</span>}
                   {turn.user &&
                     (turn.user.origin === 'background' ? (
                       <BackgroundFollowUp message={turn.user} run={turn.run} agent={agent} turns={turns} />
@@ -461,14 +547,16 @@ export function MessageList({
                       </FoldToggleContext>
                     ))}
                   <div className="min-w-0 w-full">
-                    <ReplyBubble
-                      turn={turn}
-                      agent={agent}
-                      located={isTarget}
-                      turnNumber={turnNumber}
-                      folder={folder}
-                      requests={permissionRequests.filter((request) => request.runId === turn.run.id)}
-                    />
+                    <LocatedTaskContext value={taskMark?.runId === turn.run.id ? taskMark.taskId : null}>
+                      <ReplyBubble
+                        turn={turn}
+                        agent={agent}
+                        openRecord={locate?.openRecord === true && locate.runId === turn.run.id}
+                        turnNumber={turnNumber}
+                        folder={folder}
+                        requests={permissionRequests.filter((request) => request.runId === turn.run.id)}
+                      />
+                    </LocatedTaskContext>
                   </div>
                 </div>
                 {placed.get(index)?.map((item) => <Insert key={item.key}>{item.node}</Insert>)}
