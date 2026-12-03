@@ -36,7 +36,12 @@ func (e *env) withBrowser(callers browserCallers, asker executor.PermissionAsker
 
 func (e *env) connectExtension() *browsertest.Extension {
 	e.t.Helper()
-	x, err := browsertest.Connect("ws"+strings.TrimPrefix(e.srv.URL, "http")+browser.ConnectPath, browsertest.Options{Key: browserKey, Version: "0.4.0"})
+	return e.connectExtensionWith(browsertest.Options{Key: browserKey, Version: "0.4.0"})
+}
+
+func (e *env) connectExtensionWith(o browsertest.Options) *browsertest.Extension {
+	e.t.Helper()
+	x, err := browsertest.Connect("ws"+strings.TrimPrefix(e.srv.URL, "http")+browser.ConnectPath, o)
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -245,5 +250,26 @@ func TestBrowserPairingCode(t *testing.T) {
 	st := decode[apitypes.BrowserState](t, e.expect(200, "GET", "/browser", nil))
 	if st.StoreURL != nil || st.NativeHost.Installed || st.NativeHost.Browsers == nil {
 		t.Fatalf("state: %+v", st)
+	}
+}
+
+// "Stop all" answers 502 browser_stop_unconfirmed, not a list from before the stop, when an older extension (its
+// close_all answer says nothing) sends no list of its tabs in time: a page in one of them keeps changing.
+func TestBrowserStopUnconfirmed(t *testing.T) {
+	e := newEnv(t)
+	agent, err := e.st.CreateAgentWithSettings(context.Background(), store.ProjectScope(e.dc.Project.ID), "leader", "claude-code", "sonnet", "", nil, nil, store.AgentSettings{ChromeAccess: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := e.withBrowser(browserCallers{agent.ID: {Mode: executor.ModeFull, Runtime: "claude-code", Chrome: true}}, nil, nil)
+	svc.ListWait = 200 * time.Millisecond
+	x := e.connectExtensionWith(browsertest.Options{Key: browserKey, Version: "0.3.0", OldAnswers: true})
+	if res, err := svc.Run(context.Background(), browser.Who{Instance: agent.ID, Agent: agent.ID}, "tabs_create", []byte(`{"url":"https://example.com/"}`)); err != nil || res.IsError {
+		t.Fatalf("tabs_create: %+v %v", res, err)
+	}
+	defer x.Busy()()
+	e.expectError(502, "browser_stop_unconfirmed", "POST", "/browser/stop", nil)
+	if len(x.Tabs()) != 0 {
+		t.Fatalf("stop left tabs: %+v", x.Tabs())
 	}
 }

@@ -58,6 +58,8 @@ type Extension struct {
 	pongs      int
 	hold       map[string]chan struct{}
 	oldAnswers bool
+	// busy: lists of tabs are put off (putOff: one was), see Busy.
+	busy, putOff bool
 	// holdResult are the methods whose calls act at once and hold only their answer.
 	holdResult map[string]chan struct{}
 	element    map[string]string // ref -> name, for describe
@@ -195,6 +197,27 @@ func (e *Extension) HoldResult(method string) func() {
 	return func() { once.Do(func() { close(ch) }) }
 }
 
+// Busy makes the extension send no list of its tabs until the returned function is called, then the one it put off (if
+// any), with the tabs it has then: an older extension sends its list a moment after its tabs last changed, so a page in
+// one of its tabs that keeps changing (its title every few ms) puts the list off for as long as it changes.
+func (e *Extension) Busy() func() {
+	e.mu.Lock()
+	e.busy = true
+	e.mu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			e.mu.Lock()
+			defer e.mu.Unlock()
+			e.busy = false
+			if e.putOff {
+				e.putOff = false
+				_ = e.send(map[string]any{"type": "tabs", "tabs": e.list()})
+			}
+		})
+	}
+}
+
 // Name gives an element ref the name describe reports.
 func (e *Extension) Name(ref, name string) {
 	e.mu.Lock()
@@ -305,6 +328,10 @@ func (e *Extension) ReportTabs() error { return e.sendTabs() }
 func (e *Extension) sendTabs() error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if e.busy {
+		e.putOff = true
+		return nil
+	}
 	return e.send(map[string]any{"type": "tabs", "tabs": e.list()})
 }
 

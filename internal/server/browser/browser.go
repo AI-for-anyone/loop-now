@@ -81,6 +81,8 @@ type Service struct {
 	CallTimeout time.Duration
 	// HelloTimeout is how long a new connection may take to say hello (0 is 10 s).
 	HelloTimeout time.Duration
+	// ListWait is how long Stop waits for an extension older than 0.3.1 to list its tabs after closing them (0 is 5 s).
+	ListWait time.Duration
 
 	mu       sync.Mutex
 	conn     *extConn
@@ -694,12 +696,18 @@ func (s *Service) tabsChanged(tabs []extTab) {
 
 // listWait bounds how long Stop waits for an older extension's list of tabs after it closed them (it sends one 200 ms
 // after its last change, later while a page keeps changing).
-const listWait = 5 * time.Second
+func (s *Service) listWait() time.Duration {
+	if s.ListWait > 0 {
+		return s.ListWait
+	}
+	return 5 * time.Second
+}
 
 // awaitList waits until the extension's connection conn has sent a list of tabs after the lists counted in after
-// (its list after an answer), the connection ends, ctx ends or listWait passed.
-func (s *Service) awaitList(ctx context.Context, conn *extConn, after uint64) {
-	t := time.NewTimer(listWait)
+// (its list after an answer): nil then; errGone when the connection ended first, ctx's cause when ctx ended, and
+// errNoList after listWait.
+func (s *Service) awaitList(ctx context.Context, conn *extConn, after uint64) error {
+	t := time.NewTimer(s.listWait())
 	defer t.Stop()
 	for {
 		s.mu.Lock()
@@ -709,20 +717,22 @@ func (s *Service) awaitList(ctx context.Context, conn *extConn, after uint64) {
 		n, ch := s.lists, s.listed
 		s.mu.Unlock()
 		if n > after {
-			return
+			return nil
 		}
 		select {
 		case <-ch:
 		case <-conn.done:
-			return
+			return errGone
 		case <-ctx.Done():
-			return
+			return context.Cause(ctx)
 		case <-t.C:
-			s.log().Warn("the extension sent no list of its tabs after closing them", "waited", listWait)
-			return
+			return errNoList
 		}
 	}
 }
+
+// errNoList is why Stop could not confirm the tabs left when an older extension sent no list in time.
+var errNoList = errors.New("no list of its tabs came")
 
 type reply struct {
 	result json.RawMessage
@@ -1058,7 +1068,9 @@ func (s *Service) TakeBack(ctx context.Context, id int) error {
 	return nil
 }
 
-// Stop closes every Agent tab and ends the browser calls in progress ("Stop all").
+// Stop closes every Agent tab and ends the browser calls in progress ("Stop all"). It returns once the extension has
+// said which Agent tabs it has left, and never with a list from before: a browser_stop_unconfirmed error when it did
+// not say.
 func (s *Service) Stop(ctx context.Context) error {
 	s.mu.Lock()
 	for f := range s.inflight {
@@ -1072,18 +1084,38 @@ func (s *Service) Stop(ctx context.Context) error {
 		return nil
 	}
 	r, err := conn.exchange(ctx, s.callTimeout(), methodCloseAll, map[string]any{}, nil)
-	if err != nil {
-		s.log().Warn("the extension did not close the Agent tabs", "err", err)
-		return nil
-	}
 	// Only the extension knows which tabs it closed (lists it sent before may have listed them again; a tab may have
 	// been handed over or opened meanwhile), and its answer says which are left. An older extension's says nothing: it
 	// sends its list of Agent tabs after every change, closing them too, and Stop answers once the first list after
-	// its answer is in.
-	if !r.listed {
-		s.awaitList(ctx, conn, r.lists)
+	// its answer is in. While a page in one of its tabs keeps changing, that list does not come.
+	if err == nil && !r.listed {
+		err = s.awaitList(ctx, conn, r.lists)
 	}
-	return nil
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, errGone):
+		// Without the extension, the tabs Loop Now remembered are forgotten (as when none was connected): a list it sent
+		// before closing may have listed them again. A newer connection's tabs came with its hello and stay.
+		s.mu.Lock()
+		if s.conn == nil || s.conn == conn {
+			s.tabs = map[int]*tab{}
+		}
+		s.mu.Unlock()
+		return nil
+	case ctx.Err() != nil:
+		return err
+	case errors.Is(err, errNoList):
+		s.log().Warn("the extension sent no list of its tabs after closing them", "waited", s.listWait())
+		return &apperr.Error{Status: http.StatusBadGateway, Code: apperr.CodeBrowserStopUnconfirmed,
+			Message: fmt.Sprintf("Loop Now's Chrome extension closed the Agent tabs but sent no list of the tabs it has left within %s: "+
+				"this older version (before 0.3.1) sends it only once its tabs stop changing for a moment, and a page in one of them keeps changing. "+
+				"The list of tabs follows when it does; update the extension to have Stop all answer at once.", s.listWait())}
+	default:
+		s.log().Warn("the extension did not close the Agent tabs", "err", err)
+		return &apperr.Error{Status: http.StatusBadGateway, Code: apperr.CodeBrowserStopUnconfirmed,
+			Message: "Loop Now's Chrome extension did not say it closed the Agent tabs: " + err.Error()}
+	}
 }
 
 // CloseTab closes one Agent tab for the person.
