@@ -394,10 +394,12 @@ jobs:
   # A green run whose Mac files wait for Apple: no Release yet, and nothing to re-run. The summary of the job above says what
   # was sent and how to pick it up. This job starts notarization-check.yml for the version (a pick-up that ends waiting again
   # too), from the default branch after a tag push and from the run's own branch otherwise, so a trial on a branch checks there.
+  # The status check is explicit: without one GitHub requires every job before this one to have succeeded, and a pick-up skips
+  # the build, so this job would be skipped after a pick-up that ends waiting, and the DMG would get no check.
   waiting:
     name: waiting for Apple
     needs: desktop-mac
-    if: needs.desktop-mac.outputs.result == 'waiting'
+    if: ${{ !cancelled() && needs.desktop-mac.result == 'success' && needs.desktop-mac.outputs.result == 'waiting' }}
     runs-on: ubuntu-24.04
     permissions:
       actions: write
