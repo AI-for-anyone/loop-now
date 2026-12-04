@@ -123,7 +123,7 @@ func TestInitializeListAndCall(t *testing.T) {
 	if err := json.Unmarshal(s.read().Result, &init); err != nil {
 		t.Fatal(err)
 	}
-	if init.ProtocolVersion != "2025-11-25" || init.ServerInfo.Name != "loop-now-browser" || init.ServerInfo.Version != "9.9.9" || init.Capabilities["tools"] == nil || init.Instructions == "" {
+	if init.ProtocolVersion != "2025-11-25" || init.ServerInfo.Name != "loop-now-browser" || init.ServerInfo.Version != "9.9.9" || init.Capabilities["tools"] == nil || !strings.Contains(init.Instructions, "upload_file") {
 		t.Fatalf("initialize: %+v", init)
 	}
 	s.send(map[string]any{"jsonrpc": "2.0", "method": "notifications/initialized"})

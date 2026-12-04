@@ -58,7 +58,8 @@ var protocolVersions = []string{"2025-11-25", "2025-06-18", "2025-03-26", "2024-
 
 const instructions = "Loop Now's browser tools act in the person's own Chrome, where they are signed in to their sites, so you act as them. " +
 	"You can use only the tabs you open (tabs_create); they sit in the shared \"Loop Now\" tab group. Read a page with read_page to get element refs, " +
-	"then click or type with them. The person may be asked to allow opening a site, clicking, typing, pressing keys and closing a tab. " +
+	"then click or type with them. To upload files, use upload_file: never click an upload button to pick files (no system window opens for you). " +
+	"The person may be asked to allow opening a site, clicking, typing, pressing keys, uploading files and closing a tab. " +
 	"Close your tabs when you are done."
 
 type request struct {
