@@ -1,10 +1,12 @@
 // The extension's service worker: it connects to the Loop Now server on this computer (found as connection.ts says: a
 // development folder's loop-now.json, a pairing the person made, or Chrome's native messaging), keeps the Agent tabs in the shared
 // "Loop Now" tab group (with the tabs the person hands over to an Agent from the popup), and does the browser tools'
-// work in them. Reading uses chrome.scripting and chrome.tabs.captureVisibleTab; only clicking, typing and pressing
-// keys attach the debugger (Chrome shows its "started debugging" bar then), which lets go after IDLE_DETACH_MS without
-// input.
+// work in them. Reading uses chrome.scripting, and a screenshot of a tab in front chrome.tabs.captureVisibleTab; acting
+// (clicking, typing, pressing keys, uploading files) and a screenshot of a tab that is not in front attach the debugger
+// (Chrome shows its "started debugging" bar then), which lets go after IDLE_DETACH_MS without use. Nothing an Agent does
+// changes which tab the person sees, and no file chooser it opens shows a system window (see choosers.ts).
 import { captureIfFront } from './capture.ts'
+import { chooserNote, Choosers } from './choosers.ts'
 import { findServer, loopbackServer, NATIVE_HOST, pairWith, type Source } from './connection.ts'
 import { keyEvents, parseKey } from './keys.ts'
 import { Owned, type OwnedTab, type OwnerLabel } from './owned.ts'
@@ -22,6 +24,12 @@ const LOAD_WAIT_MS = 20_000
 const GROUP_TITLE = 'Loop Now'
 const MAX_SCREENSHOT_WIDTH = 1600
 const REQUEST_TIMEOUT_MS = 15_000
+// How long upload_file waits for the file chooser its click opens (a page may open it a moment later).
+const CHOOSER_WAIT_MS = 5_000
+// How long a click on a page with a file field still waits for a chooser the page opens a moment after it.
+const LATE_CHOOSER_MS = 1_200
+// The attribute that marks an element for the debugger to find (page.ts).
+const MARK = 'data-loop-now-mark'
 
 type State = 'connecting' | 'connected' | 'offline' | 'refused' | 'no-config'
 
@@ -290,6 +298,19 @@ async function call(method: string, p: Record<string, unknown>): Promise<unknown
   const owner = typeof p.owner === 'string' ? p.owner : undefined
   const tabId = num(p.tabId)
   const tab = tabId !== null && method !== 'close_tabs' && method !== 'release_tabs' ? owned.check(tabId, owner) : undefined
+  const result = await run(method, p, owner, tab)
+  // A file chooser the page opened after the action that led to it had answered: told with the next result on the tab.
+  const text = (result as { text?: unknown } | undefined)?.text
+  if (tab && method !== 'upload_file' && method !== 'tabs_close' && typeof text === 'string') {
+    const c = choosers.untold(tab.tabId)
+    const x = num(p.x)
+    const y = num(p.y)
+    if (c) (result as { text: string }).text = `${text}\n${await chooserNote(tab.tabId, c, x !== null && y !== null ? { x, y } : null)}`
+  }
+  return result
+}
+
+async function run(method: string, p: Record<string, unknown>, owner: string | undefined, tab: OwnedTab | undefined): Promise<unknown> {
   switch (method) {
     case 'tabs_create':
       return await openTab(str(p.url), owner ?? '', (p.label as OwnerLabel | undefined) ?? { agent: '' })
@@ -311,6 +332,8 @@ async function call(method: string, p: Record<string, unknown>): Promise<unknown
       return await type(tab!, p)
     case 'press_key':
       return await pressKey(tab!, str(p.key))
+    case 'upload_file':
+      return await uploadFile(tab!, p)
     case 'scroll':
       return { text: await inPage(tab!.tabId, 'scroll', [str(p.direction) || null, num(p.amount), str(p.ref) || null]) }
     case 'wait':
@@ -439,36 +462,45 @@ async function isFront(tabId: number, windowId: number): Promise<boolean> {
   return front?.id === tabId
 }
 
-// screenshot brings the tab to the front of its window and captures what the window shows. captureVisibleTab takes
-// whatever tab is in front, so the picture is kept only when this tab was in front before and after the capture and no
-// other tab of the window came to the front in between.
+// screenshot captures a tab as it is now, without changing which tab its window shows. A tab in front (the person sees
+// it) is captured as its window shows it, with no debugger and so no "started debugging" bar; captureVisibleTab takes
+// whatever tab is in front, so that picture is kept only when this tab was in front before and after the capture and no
+// other tab came to the front in between. Any other tab (most often: the person looks at their own tab) is captured
+// where it is, through the debugger: Chrome draws it for the capture.
 async function screenshot(t: OwnedTab): Promise<unknown> {
-  const tab = await chrome.tabs.update(t.tabId, { active: true })
-  if (!tab) throw new Error(`Tab ${t.tabId} is gone.`)
-  const windowId = tab.windowId
+  const tab = await chrome.tabs.get(t.tabId)
+  const vp = (await inPage(t.tabId, 'viewport', [])) as { width: number; height: number; dpr: number }
+  let shot = tab.active && !attached.has(t.tabId) ? await shotInFront(t.tabId, tab.windowId).catch(() => undefined) : undefined
+  if (!shot) {
+    const r = (await debug(t.tabId, 'Page.captureScreenshot', { format: 'jpeg', quality: 85 })) as { data: string }
+    shot = `data:image/jpeg;base64,${r.data}`
+  }
+  const scale = Math.min(1, MAX_SCREENSHOT_WIDTH / vp.width)
+  const width = Math.round(vp.width * scale)
+  const height = Math.round(vp.height * scale)
+  const bitmap = await createImageBitmap(await (await fetch(shot)).blob(), { resizeWidth: width, resizeHeight: height, resizeQuality: 'high' })
+  const canvas = new OffscreenCanvas(width, height)
+  canvas.getContext('2d')!.drawImage(bitmap, 0, 0)
+  const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.8 })
+  const data = base64(new Uint8Array(await blob.arrayBuffer()))
+  const note = scale < 1 ? ` The image is ${Math.round(scale * 100)}% of the page's size: divide its x and y by ${scale.toFixed(3)} for click.` : ' Its x and y are what click takes.'
+  return { text: `Screenshot of tab ${t.tabId} (${t.title}), ${width}x${height}.${note}`, image: { data, mimeType: 'image/jpeg', width, height } }
+}
+
+// shotInFront captures the window of a tab in front, keeping the picture only when the tab stayed in front.
+async function shotInFront(tabId: number, windowId: number): Promise<string> {
+  if ((await chrome.windows.get(windowId)).state === 'minimized') throw new Error('The window is minimized.')
   let switched = false
   const onActivated = (info: { tabId: number; windowId: number }) => {
-    if (info.windowId === windowId && info.tabId !== t.tabId) switched = true
+    if (info.windowId === windowId && info.tabId !== tabId) switched = true
   }
   chrome.tabs.onActivated.addListener(onActivated)
   try {
-    await sleep(250)
-    const vp = (await inPage(t.tabId, 'viewport', [])) as { width: number; height: number; dpr: number }
-    const shot = await captureIfFront(
-      () => isFront(t.tabId, windowId),
+    return await captureIfFront(
+      () => isFront(tabId, windowId),
       () => switched,
       () => chrome.tabs.captureVisibleTab(windowId, { format: 'jpeg', quality: 85 }),
     )
-    const scale = Math.min(1, MAX_SCREENSHOT_WIDTH / vp.width)
-    const width = Math.round(vp.width * scale)
-    const height = Math.round(vp.height * scale)
-    const bitmap = await createImageBitmap(await (await fetch(shot)).blob(), { resizeWidth: width, resizeHeight: height, resizeQuality: 'high' })
-    const canvas = new OffscreenCanvas(width, height)
-    canvas.getContext('2d')!.drawImage(bitmap, 0, 0)
-    const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.8 })
-    const data = base64(new Uint8Array(await blob.arrayBuffer()))
-    const note = scale < 1 ? ` The image is ${Math.round(scale * 100)}% of the page's size: divide its x and y by ${scale.toFixed(3)} for click.` : ' Its x and y are what click takes.'
-    return { text: `Screenshot of tab ${t.tabId} (${t.title}), ${width}x${height}.${note}`, image: { data, mimeType: 'image/jpeg', width, height } }
   } finally {
     chrome.tabs.onActivated.removeListener(onActivated)
   }
@@ -480,35 +512,79 @@ function base64(bytes: Uint8Array): string {
   return btoa(s)
 }
 
-// ---- Input through the debugger ----
+// ---- The debugger ----
 
-const attached = new Map<number, ReturnType<typeof setTimeout> | undefined>()
+// A tab the debugger is attached to: ready once it is set up (its file choosers caught); timer lets go of it when idle.
+interface Session {
+  ready: Promise<void>
+  timer?: ReturnType<typeof setTimeout>
+}
 
-async function debug(tabId: number, method: string, params: Record<string, unknown>): Promise<unknown> {
-  if (!attached.has(tabId)) {
+const attached = new Map<number, Session>()
+const choosers = new Choosers()
+
+// catchChoosers has Chrome catch the file choosers of a tab's page (or of one of its frames: sessionId): none shows a
+// system window, each comes as Page.fileChooserOpened. Frames of another site are targets of their own; they are
+// attached as they come (Target.setAutoAttach) and set up the same way (onEvent below).
+async function catchChoosers(target: chrome.debugger.DebuggerSession): Promise<void> {
+  await chrome.debugger.sendCommand(target, 'Page.enable')
+  await chrome.debugger.sendCommand(target, 'Page.setInterceptFileChooserDialog', { enabled: true })
+  await chrome.debugger.sendCommand(target, 'Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }).catch(() => undefined)
+}
+
+function attach(tabId: number): Promise<void> {
+  const known = attached.get(tabId)
+  if (known) return known.ready
+  const ready = (async () => {
     try {
       await chrome.debugger.attach({ tabId }, '1.3')
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e)
       if (!/already attached/i.test(msg)) throw new Error(`Chrome did not let the extension act in this tab: ${msg}`)
     }
-    attached.set(tabId, undefined)
+    try {
+      await catchChoosers({ tabId })
+    } catch (e) {
+      await chrome.debugger.detach({ tabId }).catch(() => undefined)
+      const msg = e instanceof Error ? e.message : String(e)
+      throw new Error(`Chrome did not let the extension catch file choosers in this tab (${msg}), so it does not act there: a chooser could open a system window over the person's Chrome.`)
+    }
+  })()
+  const s: Session = { ready }
+  attached.set(tabId, s)
+  ready.catch(() => {
+    if (attached.get(tabId) === s) attached.delete(tabId)
+  })
+  return ready
+}
+
+// debug sends a command to a tab (or to one of its frames: sessionId), attaching first; the debugger lets go of the tab
+// IDLE_DETACH_MS after the last command.
+async function debug(tabId: number, method: string, params: Record<string, unknown>, sessionId?: string): Promise<unknown> {
+  await attach(tabId)
+  const s = attached.get(tabId)
+  if (s) {
+    clearTimeout(s.timer)
+    s.timer = setTimeout(() => void detach(tabId), IDLE_DETACH_MS)
   }
-  clearTimeout(attached.get(tabId))
-  attached.set(
-    tabId,
-    setTimeout(() => void detach(tabId), IDLE_DETACH_MS),
-  )
-  return await chrome.debugger.sendCommand({ tabId }, method, params)
+  return await chrome.debugger.sendCommand(sessionId ? { tabId, sessionId } : { tabId }, method, params)
 }
 
 async function detach(tabId: number): Promise<void> {
-  clearTimeout(attached.get(tabId))
+  clearTimeout(attached.get(tabId)?.timer)
   attached.delete(tabId)
   await chrome.debugger.detach({ tabId }).catch(() => undefined)
 }
 
+// paint has Chrome draw a tab that is not in front before mouse input: Chrome aims the input by what it last drew, and a
+// tab it never drew (one opened in the background) loses it.
+async function paint(tabId: number): Promise<void> {
+  if ((await chrome.tabs.get(tabId)).active) return
+  await debug(tabId, 'Page.captureScreenshot', { format: 'jpeg', quality: 1, clip: { x: 0, y: 0, width: 1, height: 1, scale: 1 } })
+}
+
 async function mouseClick(tabId: number, x: number, y: number, button: string, double: boolean): Promise<void> {
+  await paint(tabId)
   await debug(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
   const clicks = double ? 2 : 1
   for (let n = 1; n <= clicks; n++) {
@@ -528,12 +604,17 @@ async function click(t: OwnedTab, p: Record<string, unknown>): Promise<unknown> 
     what = ref
   }
   const d = (await inPage(t.tabId, 'describe', [null, x, y])) as { element: { role: string; name: string } | null }
+  const fileField = (await inPage(t.tabId, 'hasFileField', [])) as boolean
+  const since = Date.now()
   await mouseClick(t.tabId, x!, y!, str(p.button) || 'left', p.double === true)
   await sleep(300)
   const done = await loadedTab(t.tabId)
+  // A page with a file field may open its chooser a moment after the click.
+  const chooser = choosers.take(t.tabId, since) ?? (fileField ? await choosers.wait(t.tabId, since, LATE_CHOOSER_MS) : undefined)
   tabsChanged()
   const el = d.element ? ` (${d.element.role} "${d.element.name}")` : ''
-  return { text: `Clicked ${what}${el}. The tab is on ${done.title} — ${done.url}`, tab: tabResult(done) }
+  const asked = chooser ? ` ${await chooserNote(t.tabId, chooser, { x: x!, y: y! })}` : ''
+  return { text: `Clicked ${what}${el}. The tab is on ${done.title} — ${done.url}${asked}`, tab: tabResult(done) }
 }
 
 async function type(t: OwnedTab, p: Record<string, unknown>): Promise<unknown> {
@@ -563,6 +644,122 @@ async function pressKey(t: OwnedTab, key: string): Promise<unknown> {
   return { text: `Pressed ${key}. The tab is on ${done.title} — ${done.url}`, tab: tabResult(done) }
 }
 
+// ---- Uploading files ----
+
+const noFileAccess =
+  'Chrome does not let the Loop Now extension put files of this computer into pages: its "Allow access to file URLs" switch is off. ' +
+  'Tell the person to turn it on (chrome://extensions › Loop Now › Details › Allow access to file URLs). Nothing was uploaded.'
+
+function tooMany(field: string, n: number): string {
+  return `The file field ${field} takes one file, and ${n} were given: upload one, or find a field that takes several. Nothing was uploaded.`
+}
+
+// uploadFile puts files into a page's file field, as upload_file: the field itself (the ref of an input of type file),
+// or the one whose chooser opens when the element with ref (or the point x, y) is clicked; Chrome catches that chooser
+// (no system window) and the files go to its field. Chrome reads the files, and the page gets its input and change
+// events as if the person had picked them.
+async function uploadFile(t: OwnedTab, p: Record<string, unknown>): Promise<unknown> {
+  const paths = Array.isArray(p.paths) ? p.paths.filter((x): x is string => typeof x === 'string') : []
+  if (paths.length === 0) throw new Error('upload_file needs the paths of the files.')
+  if (!(await chrome.extension.isAllowedFileSchemeAccess())) throw new Error(noFileAccess)
+  const ref = str(p.ref)
+  let point: { x: number; y: number }
+  let what: string
+  if (ref) {
+    const m = crypto.randomUUID()
+    const field = (await inPage(t.tabId, 'mark', [ref, m])) as { file: boolean; multiple: boolean; disabled: boolean }
+    try {
+      if (field.file) {
+        if (field.disabled) throw new Error(`The file field ${ref} is disabled, so it takes no file now. Nothing was uploaded.`)
+        if (!field.multiple && paths.length > 1) throw new Error(tooMany(ref, paths.length))
+        return uploaded(t, ref, await setFiles(t.tabId, paths, { objectId: await markedObject(t.tabId, m) }))
+      }
+    } finally {
+      await inPage(t.tabId, 'unmark', [m]).catch(() => undefined)
+    }
+    point = (await inPage(t.tabId, 'center', [ref])) as { x: number; y: number }
+    what = `Element ${ref}`
+  } else {
+    point = { x: num(p.x) ?? 0, y: num(p.y) ?? 0 }
+    what = `The point x=${point.x} y=${point.y}`
+  }
+  // Not a file field: the click is to open the page's file chooser, which gets the files.
+  const since = Date.now()
+  await mouseClick(t.tabId, point.x, point.y, 'left', false)
+  const c = await choosers.wait(t.tabId, since, CHOOSER_WAIT_MS)
+  if (!c) {
+    throw new Error(
+      `${what} takes no file: clicking it opened no file chooser within ${CHOOSER_WAIT_MS / 1000} s. ` +
+        "Give upload_file the file field's ref, or the ref of the button or area that opens the page's file chooser (read_page or find). Nothing was uploaded.",
+    )
+  }
+  if (c.backendNodeId === undefined) {
+    throw new Error(
+      `${what} opened the page's own file picker (showOpenFilePicker and the like), which upload_file cannot fill; no system window opened, and the page was told nothing was picked. ` +
+        'Look for a file field or another button for adding files.',
+    )
+  }
+  if (!c.multiple && paths.length > 1) throw new Error(tooMany(ref || `opened at x=${point.x} y=${point.y}`, paths.length))
+  return uploaded(t, ref || `opened at x=${point.x} y=${point.y}`, await setFiles(t.tabId, paths, { backendNodeId: c.backendNodeId }, c.sessionId))
+}
+
+function uploaded(t: OwnedTab, where: string, got: string[]): unknown {
+  return { text: `Put ${got.length} file(s) into the file field (${where}) of tab ${t.tabId}: ${got.join(', ')}. The page got them as if the person had picked them.` }
+}
+
+// setFiles has Chrome put files into a file field (by its object, or by its node in a session) and returns what the
+// field holds then, as the page sees it.
+async function setFiles(tabId: number, paths: string[], node: { objectId?: string; backendNodeId?: number }, sessionId?: string): Promise<string[]> {
+  try {
+    await debug(tabId, 'DOM.setFileInputFiles', { files: paths, ...node }, sessionId)
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e)
+    if (/not allowed/i.test(msg)) throw new Error(noFileAccess)
+    throw new Error(`Chrome did not put the files into the field: ${msg}. Nothing was uploaded.`)
+  }
+  let objectId = node.objectId
+  if (!objectId) {
+    const r = (await debug(tabId, 'DOM.resolveNode', { backendNodeId: node.backendNodeId }, sessionId)) as { object: { objectId?: string } }
+    objectId = r.object.objectId
+  }
+  if (!objectId) return paths
+  const r = (await debug(
+    tabId,
+    'Runtime.callFunctionOn',
+    { objectId, functionDeclaration: 'function () { return Array.from(this.files || [], (f) => f.name + " (" + f.size + " bytes)") }', returnByValue: true },
+    sessionId,
+  )) as { result: { value?: string[] } }
+  return r.result.value ?? []
+}
+
+// markedObject is the element page.js marked, as the debugger names it in the page (its object id).
+async function markedObject(tabId: number, mark: string): Promise<string> {
+  const find =
+    `(() => { const sel = '[${MARK}="${mark}"]'; const find = (root) => { const hit = root.querySelector(sel); if (hit) return hit; ` +
+    `for (const el of root.querySelectorAll('*')) { if (el.shadowRoot) { const f = find(el.shadowRoot); if (f) return f } } return null }; return find(document) })()`
+  const r = (await debug(tabId, 'Runtime.evaluate', { expression: find })) as { result: { objectId?: string } }
+  if (!r.result.objectId) throw new Error('The file field is not on the page any more; read the page again. Nothing was uploaded.')
+  return r.result.objectId
+}
+
+// refOfNode is the ref (as read_page gives them) of a node of a tab's page that the debugger names by its backend node
+// id; undefined when it has none (it is in a frame).
+async function refOfNode(tabId: number, backendNodeId: number): Promise<string | undefined> {
+  const r = (await debug(tabId, 'DOM.resolveNode', { backendNodeId })) as { object: { objectId?: string } }
+  if (!r.object.objectId) return undefined
+  const m = crypto.randomUUID()
+  await debug(tabId, 'Runtime.callFunctionOn', {
+    objectId: r.object.objectId,
+    functionDeclaration: 'function (a, m) { this.setAttribute(a, m) }',
+    arguments: [{ value: MARK }, { value: m }],
+  })
+  const ref = (await inPage(tabId, 'markedRef', [m])) as string | null
+  if (ref) return ref
+  // Not in the page itself (in a frame of it): no ref, and no mark left behind.
+  await debug(tabId, 'Runtime.callFunctionOn', { objectId: r.object.objectId, functionDeclaration: 'function (a) { this.removeAttribute(a) }', arguments: [{ value: MARK }] })
+  return undefined
+}
+
 async function wait(t: OwnedTab | undefined, seconds: number | null, text: string): Promise<unknown> {
   if (!text || !t) {
     await sleep((seconds ?? 1) * 1000)
@@ -580,6 +777,7 @@ async function closeTabs(ids: number[]): Promise<void> {
   const mine = ids.filter((id) => owned.has(id))
   for (const id of mine) {
     await detach(id)
+    choosers.forget(id)
     owned.remove(id)
   }
   if (mine.length > 0) await chrome.tabs.remove(mine).catch(() => undefined)
@@ -591,6 +789,7 @@ async function releaseTabs(ids: number[]): Promise<void> {
   const mine = ids.filter((id) => owned.has(id))
   for (const id of mine) {
     await detach(id)
+    choosers.forget(id)
     owned.remove(id)
   }
   if (mine.length > 0) await chrome.tabs.ungroup(mine as [number, ...number[]]).catch(() => undefined)
@@ -625,8 +824,10 @@ function sleep(ms: number): Promise<void> {
 // ---- Chrome's events ----
 
 chrome.tabs.onRemoved.addListener((tabId) => {
+  choosers.forget(tabId)
   void loaded.then(() => {
     if (owned.remove(tabId)) {
+      clearTimeout(attached.get(tabId)?.timer)
       attached.delete(tabId)
       tabsChanged()
     }
@@ -650,8 +851,23 @@ chrome.tabs.onCreated.addListener((tab) => {
 
 chrome.debugger.onDetach.addListener((source) => {
   if (source.tabId !== undefined) {
-    clearTimeout(attached.get(source.tabId))
+    clearTimeout(attached.get(source.tabId)?.timer)
     attached.delete(source.tabId)
+  }
+})
+
+// The file choosers caught (see choosers.ts), and frames of other sites to catch them in as well.
+chrome.debugger.onEvent.addListener((source, method, params) => {
+  const tabId = source.tabId
+  if (tabId === undefined) return
+  const p = (params ?? {}) as { backendNodeId?: unknown; mode?: unknown; sessionId?: unknown; targetInfo?: { type?: unknown } }
+  if (method === 'Page.fileChooserOpened') {
+    const backendNodeId = typeof p.backendNodeId === 'number' ? p.backendNodeId : undefined
+    // The field's ref, for the Agent; a field in a frame has none.
+    const ref = backendNodeId !== undefined && !source.sessionId ? refOfNode(tabId, backendNodeId).catch(() => undefined) : undefined
+    choosers.opened(tabId, { backendNodeId, multiple: p.mode === 'selectMultiple', sessionId: source.sessionId, at: Date.now(), ref })
+  } else if (method === 'Target.attachedToTarget' && p.targetInfo?.type === 'iframe' && typeof p.sessionId === 'string') {
+    void catchChoosers({ tabId, sessionId: p.sessionId }).catch(() => undefined)
   }
 })
 
