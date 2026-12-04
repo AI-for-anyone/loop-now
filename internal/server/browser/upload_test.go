@@ -194,4 +194,8 @@ func TestWithNoChromeWindowTabsCreateAsksThePersonToOpenOne(t *testing.T) {
 	if res := e.run(e.a, "read_page", `{"tabId":12345}`); !res.IsError || res.Code != "" {
 		t.Fatalf("another error: %+v", res)
 	}
+	// The list of tabs the extension sent after the second tabs_create may still be read (and its new tab looked up in
+	// the database): the test ends only once the server let go of the extension, not while the database closes.
+	x.Close()
+	e.waitConnected(false)
 }
