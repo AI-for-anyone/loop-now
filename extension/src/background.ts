@@ -263,9 +263,18 @@ async function onMessage(sock: WebSocket, m: Message): Promise<void> {
         const result = await call(m.method ?? '', m.params ?? {})
         send(sock, { type: 'result', id, result })
       } catch (e) {
-        send(sock, { type: 'result', id, error: e instanceof Error ? e.message : String(e) })
+        send(sock, { type: 'result', id, error: e instanceof Error ? e.message : String(e), code: e instanceof CodedError ? e.code : undefined })
       }
     }
+  }
+}
+
+// CodedError is an error the server knows by its code (protocol.go): no_window, Chrome has no window to open a tab in.
+class CodedError extends Error {
+  readonly code: string
+  constructor(message: string, code: string) {
+    super(message)
+    this.code = code
   }
 }
 
@@ -391,16 +400,11 @@ async function addToGroup(tabId: number): Promise<void> {
 
 async function openTab(url: string, owner: string, label: OwnerLabel): Promise<unknown> {
   const windowId = await groupWindow()
-  let tab: chrome.tabs.Tab
-  if (windowId === undefined) {
-    // No Chrome window at all: a window of its own, minimized, so nothing comes over what the person is doing (an
-    // unfocused window still comes to the front on macOS). The Agent reads, captures and acts in it all the same.
-    const win = await chrome.windows.create({ url, focused: false, state: 'minimized' })
-    if (!win?.tabs?.[0]) throw new Error('Chrome did not open a window for the tab.')
-    tab = win.tabs[0]
-  } else {
-    tab = await chrome.tabs.create({ windowId, url, active: false })
-  }
+  // No Chrome window at all: the extension opens none. On macOS a new window comes over what the person is doing
+  // (Chrome ignores "minimized" for an unfocused window, and a focused one takes their keyboard); Loop Now asks the
+  // person to open one instead.
+  if (windowId === undefined) throw new CodedError('Chrome has no window open.', 'no_window')
+  const tab = await chrome.tabs.create({ windowId, url, active: false })
   const t: OwnedTab = { tabId: tab.id!, owner, label, openedAt: Date.now(), url: tab.pendingUrl ?? tab.url ?? url, title: tab.title ?? '' }
   owned.add(t)
   await addToGroup(t.tabId)
@@ -916,6 +920,20 @@ async function putBack(tab: chrome.tabs.Tab): Promise<void> {
   if (before !== undefined && before !== tab.id) await chrome.tabs.update(before, { active: true }).catch(() => undefined)
 }
 
+// keepMinimized minimizes a popup window again while Chrome is still showing it (it shows a new window a moment after it
+// says it made it, and a window not shown yet is not minimized), for 2 s.
+async function keepMinimized(windowId: number, refocus?: () => Promise<void>): Promise<void> {
+  for (let i = 0; i < 20; i++) {
+    const w = await chrome.windows.get(windowId).catch(() => undefined)
+    if (!w) return
+    if (w.state !== 'minimized') {
+      await chrome.windows.update(windowId, { state: 'minimized' }).catch(() => undefined)
+      await refocus?.()
+    }
+    await sleep(100)
+  }
+}
+
 // keepAway deals with a window of its own an Agent's page opened (a popup), once its tab joined the Loop Now group:
 // joining moved the tab into the group's window, behind the tab in front there, and Chrome closed the popup; when it did
 // not (no group window), the popup is minimized. Either way the focus goes back to the Chrome window that had it (none
@@ -925,20 +943,10 @@ async function keepAway(tabId: number, popupWindowId: number): Promise<void> {
   const refocus = async () => {
     if (focused !== undefined && focused !== NO_WINDOW && focused !== popupWindowId) await chrome.windows.update(focused, { focused: true }).catch(() => undefined)
   }
-  // Chrome shows a new window a moment after it says it made it, and a window not shown yet is not minimized: keep
-  // minimizing it until it stays so.
-  for (let i = 0; i < 20; i++) {
-    const tab = await chrome.tabs.get(tabId).catch(() => undefined)
-    if (!tab) return
-    if (tab.windowId !== popupWindowId) return await refocus()
-    const w = await chrome.windows.get(popupWindowId).catch(() => undefined)
-    if (!w) return
-    if (w.state !== 'minimized') {
-      await chrome.windows.update(popupWindowId, { state: 'minimized' }).catch(() => undefined)
-      await refocus()
-    }
-    await sleep(100)
-  }
+  const tab = await chrome.tabs.get(tabId).catch(() => undefined)
+  if (!tab) return
+  if (tab.windowId !== popupWindowId) return await refocus()
+  await keepMinimized(popupWindowId, refocus)
 }
 
 chrome.tabs.onActivated.addListener((info) => fronts.activated(info.windowId, info.tabId))

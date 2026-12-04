@@ -100,6 +100,9 @@ func (f *fakeCaller) Call(ctx context.Context, tool string, input json.RawMessag
 	if tool == "screenshot" {
 		return browsermcp.Result{Content: []browsermcp.Content{{Type: "text", Text: "shot"}, {Type: "image", Data: "AAA=", MimeType: "image/jpeg"}}}, nil
 	}
+	if tool == "tabs_create" {
+		return browsermcp.Result{Content: []browsermcp.Content{{Type: "text", Text: "Chrome has no window open"}}, IsError: true, Code: "browser_no_window"}, nil
+	}
 	return browsermcp.Result{Content: []browsermcp.Content{{Type: "text", Text: "did " + tool}}}, nil
 }
 
@@ -180,6 +183,12 @@ func TestInitializeListAndCall(t *testing.T) {
 	}
 	if f.calls[0] != `screenshot {"tabId":4} toolu_9` || f.calls[1] != `tabs_list {} exec-1` || f.calls[2] != `tabs_list {} call_pi_1` {
 		t.Fatalf("calls %v", f.calls)
+	}
+	// A named answer carries its code in _meta (not as a field of the MCP result).
+	s.send(map[string]any{"jsonrpc": "2.0", "id": 11, "method": "tools/call", "params": map[string]any{"name": "tabs_create", "arguments": map[string]any{"url": "https://example.com/"}}})
+	var named map[string]json.RawMessage
+	if a := s.read(); a.Error != nil || json.Unmarshal(a.Result, &named) != nil || string(named["_meta"]) != `{"loop-now/code":"browser_no_window"}` || named["code"] != nil || string(named["isError"]) != "true" {
+		t.Fatalf("a named answer: %s", a.Result)
 	}
 }
 

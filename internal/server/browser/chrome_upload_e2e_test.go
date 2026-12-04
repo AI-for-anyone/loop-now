@@ -14,8 +14,11 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 
 	"loop-now/internal/server/browser"
 	"loop-now/internal/server/executor"
@@ -103,6 +106,16 @@ func extensionWorker(t *testing.T, c *chromePipe, extensionID string) func(js st
 		}
 		return r.Result.Value
 	}
+}
+
+// frontApp is the app in front (the one with the keyboard), by name and process id.
+func frontApp(t *testing.T) string {
+	t.Helper()
+	out, err := exec.Command("osascript", "-l", "JavaScript", "-e", `ObjC.import('AppKit'); const a = $.NSWorkspace.sharedWorkspace.frontmostApplication; a.localizedName.js + ' ' + a.processIdentifier`).Output()
+	if err != nil {
+		return err.Error()
+	}
+	return strings.TrimSpace(string(out))
 }
 
 // screenWindows lists the windows of a process on the screen (owner, layer, bounds), which needs no Screen Recording
@@ -201,7 +214,7 @@ func TestRealChromeUploadsAndWhatThePersonSees(t *testing.T) {
 	c.send(t, "Target.activateTarget", map[string]any{"targetId": mineTarget.TargetID})
 	var mine int
 	for deadline := time.Now().Add(10 * time.Second); mine == 0; time.Sleep(100 * time.Millisecond) {
-		_ = json.Unmarshal([]byte(worker(`chrome.tabs.query({active: true}).then((t) => t.find((x) => x.url.endsWith('/mine'))?.id ?? 0)`)), &mine)
+		_ = json.Unmarshal([]byte(worker(`chrome.tabs.query({active: true}).then((t) => t.find((x) => (x.url || x.pendingUrl || '').endsWith('/mine') && x.status === 'complete')?.id ?? 0)`)), &mine)
 		if mine == 0 && time.Now().After(deadline) {
 			t.Fatal("the person's tab is not in front")
 		}
@@ -436,34 +449,150 @@ func TestRealChromeUploadsAndWhatThePersonSees(t *testing.T) {
 	}
 	stillMine("the popup")
 
-	// No Chrome window at all: tabs_create opens a minimized one (on the screen: nothing shows), and the Agent works in it.
-	worker(`chrome.windows.getAll().then((ws) => Promise.all(ws.map((w) => chrome.windows.remove(w.id))))`)
-	time.Sleep(time.Second)
-	var empty []string
+}
+
+// TestRealChromeWithNoWindow checks, in a real Chrome with no window at all (started with --no-startup-window), that
+// tabs_create opens nothing and answers browser_no_window, asking for a window; that nothing comes on the screen and the
+// app in front stays; and that once the person opens a window, tabs_create works in it without changing its front tab
+// (LOOP_NOW_TEST_CHROME and LOOP_NOW_TEST_EXTENSION_DIR as TestRealChrome; with LOOP_NOW_TEST_CHROME_VISIBLE=1 on macOS
+// a Chrome with a screen, whose windows the test lists all along: only the window the test opens as the person shows).
+func TestRealChromeWithNoWindow(t *testing.T) { noWindow(t, false) }
+
+// TestRealChromeAfterItsLastWindowCloses is TestRealChromeWithNoWindow for a Chrome started as usual, with a window
+// (visible: a small one at the bottom left of the main screen, for a few seconds), whose windows all close first.
+func TestRealChromeAfterItsLastWindowCloses(t *testing.T) { noWindow(t, true) }
+
+func noWindow(t *testing.T, startWithWindow bool) {
+	bin, ext := os.Getenv("LOOP_NOW_TEST_CHROME"), os.Getenv("LOOP_NOW_TEST_EXTENSION_DIR")
+	if bin == "" || ext == "" {
+		t.Skip("set LOOP_NOW_TEST_CHROME and LOOP_NOW_TEST_EXTENSION_DIR to run it")
+	}
+	visible := os.Getenv("LOOP_NOW_TEST_CHROME_VISIBLE") == "1" && runtime.GOOS == "darwin"
+	ctx := context.Background()
+	st := sqlitetest.NewStore(t)
+	dc, err := st.EnsureDefaults(ctx, "Org", "Project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := st.CreateAgentWithSettings(ctx, store.ProjectScope(dc.Project.ID), "leader", "claude-code", "m", "", nil, nil, store.AgentSettings{ChromeAccess: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := &browser.Service{Store: st, Callers: callers{a.ID: {Mode: executor.ModeFull, Runtime: "claude-code", Chrome: true}}, Asker: &asker{}, CallTimeout: 30 * time.Second}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+browser.ConnectPath, func(w http.ResponseWriter, r *http.Request) { svc.ServeExtension(w, r) })
+	for _, p := range []string{"/alone", "/mine"} {
+		mux.HandleFunc("GET "+p, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = w.Write([]byte(`<title>Page ` + p + `</title><p>` + p + `</p>`))
+		})
+	}
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	dir := t.TempDir()
+	folder, err := browser.PrepareFolder(ext, filepath.Join(dir, "ext"), srv.URL, testKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.Key, svc.Folder, svc.Bundled = folder.Key, folder.Path, folder.Version
+	extra := []string{"--no-startup-window"}
+	if startWithWindow {
+		extra = []string{"--window-position=0,860", "--window-size=420,260"}
+	}
+	if !visible {
+		extra = append(extra, "--headless=new")
+	}
+	c := startChrome(t, bin, filepath.Join(dir, "profile"), extra...)
+	var loaded struct {
+		ID string `json:"id"`
+	}
+	if r := c.send(t, "Extensions.loadUnpacked", map[string]any{"path": folder.Path}); json.Unmarshal(r, &loaded) != nil || loaded.ID == "" {
+		t.Fatalf("loadUnpacked: %s", r)
+	}
+	connected := func() bool { s, _ := svc.State(ctx); return s.Extension.Connected }
+	for deadline := time.Now().Add(20 * time.Second); !connected(); time.Sleep(100 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the extension never connected")
+		}
+	}
+	worker := extensionWorker(t, c, loaded.ID)
+	if startWithWindow {
+		worker(`chrome.windows.getAll().then((ws) => Promise.all(ws.map((w) => chrome.windows.remove(w.id))))`)
+		for i := 0; i < 3; i++ {
+			time.Sleep(time.Second)
+			alive := c.cmd.ProcessState == nil && c.cmd.Process.Signal(syscall.Signal(0)) == nil
+			t.Logf("%d s after its windows closed: Chrome running %v, extension connected %v", i+1, alive, connected())
+		}
+		worker = extensionWorker(t, c, loaded.ID)
+	}
+	if n := worker(`chrome.windows.getAll().then((ws) => ws.length)`); n != "0" {
+		t.Fatalf("Chrome has %s windows, want none", n)
+	}
+	run := func(tool string, input any) (string, bool, []string) { return runAs(t, svc, a.ID, tool, input) }
+
+	// No window: tabs_create opens none, says so with its code, and nothing comes on the screen or takes the keyboard.
+	front := ""
 	if visible {
-		empty = screenWindows(t, c.cmd.Process.Pid)
+		front = frontApp(t)
+	}
+	b, _ := json.Marshal(map[string]any{"url": srv.URL + "/alone"})
+	res, err := svc.Run(ctx, browser.Who{Instance: a.ID, Agent: a.ID}, "tabs_create", b)
+	if err != nil || !res.IsError || res.Code != "browser_no_window" || !strings.Contains(res.Content[0].Text, "open a Chrome window") {
+		t.Fatalf("tabs_create with no window: %+v %v", res, err)
+	}
+	time.Sleep(time.Second)
+	if n := worker(`chrome.windows.getAll().then((ws) => ws.length)`); n != "0" {
+		t.Fatalf("Chrome has %s windows after tabs_create, want none", n)
+	}
+	if visible {
+		if now := screenWindows(t, c.cmd.Process.Pid); len(now) != 0 {
+			t.Fatalf("Chrome shows on the screen: %v", now)
+		}
+		if f := frontApp(t); f != front {
+			t.Fatalf("the app in front changed from %s to %s", front, f)
+		}
+		t.Logf("nothing came on the screen; the app in front stayed %s", front)
+	}
+
+	// The person opens a window: tabs_create works in it, behind the tab they see.
+	c.send(t, "Target.createTarget", map[string]any{"url": srv.URL + "/mine", "newWindow": true})
+	var mine int
+	for deadline := time.Now().Add(10 * time.Second); mine == 0; time.Sleep(100 * time.Millisecond) {
+		_ = json.Unmarshal([]byte(worker(`chrome.tabs.query({active: true}).then((t) => t.find((x) => (x.url || x.pendingUrl || '').endsWith('/mine') && x.status === 'complete')?.id ?? 0)`)), &mine)
+		if mine == 0 && time.Now().After(deadline) {
+			t.Fatal("the person's window did not open")
+		}
 	}
 	if out, isErr, _ := run("tabs_create", map[string]any{"url": srv.URL + "/alone"}); isErr {
-		t.Fatalf("tabs_create with no window: %s", out)
+		t.Fatalf("tabs_create in the person's window: %s", out)
 	}
-	time.Sleep(time.Second)
-	state := worker(`chrome.tabs.query({url: '` + srv.URL + `/alone'}).then(([t]) => chrome.windows.get(t.windowId)).then((w) => w.state)`)
-	t.Logf("the window of the tab opened with no window: %s", state)
-	if visible {
-		if now := screenWindows(t, c.cmd.Process.Pid); strings.Join(now, " ") != strings.Join(empty, " ") {
-			t.Fatalf("tabs_create with no window showed a window:\nbefore %v\nafter  %v", empty, now)
+	var shown int
+	_ = json.Unmarshal([]byte(worker(`chrome.tabs.query({url: '`+srv.URL+`/mine'}).then(([t]) => chrome.tabs.query({active: true, windowId: t.windowId})).then(([a]) => a.id)`)), &shown)
+	if shown != mine {
+		t.Fatalf("the person's window shows tab %d, theirs is %d", shown, mine)
+	}
+	if out, _, images := run("screenshot", map[string]any{"tabId": tabOf(t, run, "/alone")}); len(images) != 1 {
+		t.Fatalf("a screenshot of the Agent's tab: %s", out)
+	}
+}
+
+// runAs runs a browser tool for an Agent and returns its text, whether it is an error, and its images.
+func runAs(t *testing.T, svc *browser.Service, agent uuid.UUID, tool string, input any) (string, bool, []string) {
+	t.Helper()
+	b, _ := json.Marshal(input)
+	res, err := svc.Run(context.Background(), browser.Who{Instance: agent, Agent: agent}, tool, b)
+	if err != nil {
+		t.Fatalf("%s: %v", tool, err)
+	}
+	var texts, images []string
+	for _, part := range res.Content {
+		if part.Type == "image" {
+			images = append(images, part.Data)
+		} else {
+			texts = append(texts, part.Text)
 		}
-		if state != `"minimized"` {
-			t.Fatalf("the window of the tab opened with no window: %s", state)
-		}
 	}
-	alone := tabOf(t, run, "/alone")
-	if out, _, images := run("screenshot", map[string]any{"tabId": alone}); len(images) != 1 {
-		t.Fatalf("a screenshot in that window: %s", out)
-	}
-	if text, isErr, _ := run("get_page_text", map[string]any{"tabId": alone}); isErr || !strings.Contains(text, "/alone") {
-		t.Fatalf("reading in that window: %s", text)
-	}
+	return strings.Join(texts, "\n"), res.IsError, images
 }
 
 // tabOf is the id of the Agent's tab on path.

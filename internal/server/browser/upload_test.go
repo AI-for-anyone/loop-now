@@ -174,3 +174,24 @@ func TestUploadFileWithAnOlderExtensionSaysToUpdateIt(t *testing.T) {
 		t.Fatal("an upload the extension cannot do was asked about or sent")
 	}
 }
+
+func TestWithNoChromeWindowTabsCreateAsksThePersonToOpenOne(t *testing.T) {
+	e := newEnv(t)
+	x := e.connect(browsertest.Options{Version: "0.3.3"})
+	x.NoWindow(true)
+	res := e.run(e.a, "tabs_create", `{"url":"https://example.com/"}`)
+	if !res.IsError || res.Code != "browser_no_window" || !strings.Contains(text(res), "open a Chrome window") || !strings.Contains(text(res), "never opens one itself") {
+		t.Fatalf("tabs_create with no window: %+v", res)
+	}
+	if st, _ := e.svc.State(context.Background()); len(st.Tabs) != 0 {
+		t.Fatalf("tabs: %+v", st.Tabs)
+	}
+	// The person opens a window: it works again, and other errors have no code.
+	x.NoWindow(false)
+	if res := e.run(e.a, "tabs_create", `{"url":"https://example.com/"}`); res.IsError || res.Code != "" {
+		t.Fatalf("tabs_create with a window: %+v", res)
+	}
+	if res := e.run(e.a, "read_page", `{"tabId":12345}`); !res.IsError || res.Code != "" {
+		t.Fatalf("another error: %+v", res)
+	}
+}

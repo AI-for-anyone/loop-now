@@ -14,7 +14,7 @@ import "encoding/json"
 //	extension -> server  ping                                                     every 20 s (keeps the worker alive)
 //	server -> extension  pong
 //	server -> extension  call     {id, method, params}
-//	extension -> server  result   {id, result} or {id, error}
+//	extension -> server  result   {id, result} or {id, error[, code]}                code names an error (codeNoWindow)
 //	extension -> server  tabs     {tabs}                                          every change of the Agent tabs
 //	extension -> server  stop                                                     "Stop all" in its popup
 //	extension -> server  request  {id, method, params}                           for its popup (requests below)
@@ -53,6 +53,9 @@ const (
 	methodReleaseTabs = "release_tabs"
 )
 
+// codeNoWindow is a result's error code when Chrome has no window to open a tab in (the extension opens none).
+const codeNoWindow = "no_window"
+
 // Requests the extension makes for its popup.
 const (
 	// reqAgents lists the Agents a tab can be handed to -> {agents: [handAgent]}.
@@ -77,6 +80,8 @@ type message struct {
 	Params any             `json:"params,omitempty"`
 	Result json.RawMessage `json:"result,omitempty"`
 	Error  string          `json:"error,omitempty"`
+	// Code names an error of a result (codeNoWindow); older extensions send none.
+	Code string `json:"code,omitempty"`
 
 	Key            string   `json:"key,omitempty"`
 	Version        string   `json:"version,omitempty"`

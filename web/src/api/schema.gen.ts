@@ -6146,6 +6146,14 @@ export interface components {
             content: components["schemas"]["BrowserActionContent"][];
             /** @description The tool did not do what was asked; the text says why */
             isError: boolean;
+            /**
+             * @description Set with isError for an answer that has a name of its own. browser_no_window: Chrome has no window open, and
+             *     Loop Now never opens one itself (on macOS a new window comes over what the person is doing, and Chrome takes
+             *     the keyboard), so tabs_create did nothing; the text tells the Agent to ask the person to open a Chrome window
+             *     and try again.
+             * @enum {string}
+             */
+            code?: "browser_no_window";
         };
         /** @description One part of a result, as MCP tool results have them - text, or an image (a screenshot) */
         BrowserActionContent: {

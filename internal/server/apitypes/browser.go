@@ -82,7 +82,12 @@ type BrowserActionRequest struct {
 type BrowserActionResult struct {
 	Content []BrowserActionContent `json:"content"`
 	IsError bool                   `json:"isError"`
+	// Code names an answer that has a name of its own (BrowserNoWindow); empty otherwise.
+	Code string `json:"code,omitempty"`
 }
+
+// BrowserNoWindow is BrowserActionResult.Code when Chrome has no window open: Loop Now never opens one itself.
+const BrowserNoWindow = "browser_no_window"
 
 // BrowserActionContent mirrors the BrowserActionContent schema (Agent API): text, or an image.
 type BrowserActionContent struct {

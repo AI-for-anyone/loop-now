@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -66,7 +67,11 @@ func startChrome(t *testing.T, bin, profile string, extra ...string) *chromePipe
 	if len(extra) == 0 {
 		extra = []string{"--headless=new"}
 	}
-	cmd := exec.Command(bin, append(append(args, extra...), "about:blank")...)
+	args = append(args, extra...)
+	if !slices.Contains(extra, "--no-startup-window") {
+		args = append(args, "about:blank")
+	}
+	cmd := exec.Command(bin, args...)
 	cmd.ExtraFiles = []*os.File{inR, outW}
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)

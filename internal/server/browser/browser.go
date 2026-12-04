@@ -292,6 +292,11 @@ func (s *Service) run(ctx context.Context, who Who, caller Caller, tool browsert
 	}
 	var out callResult
 	if err := conn.call(ctx, timeout, tool.Name, params, &out); err != nil {
+		if ee, ok := errors.AsType[*extError](err); ok && ee.code == codeNoWindow {
+			res := failed(noWindow)
+			res.Code = apitypes.BrowserNoWindow
+			return res, nil
+		}
 		return apitypes.BrowserActionResult{}, err
 	}
 	if out.Tab != nil {
@@ -764,6 +769,7 @@ var errNoList = errors.New("no list of its tabs came")
 type reply struct {
 	result json.RawMessage
 	err    string
+	code   string // names err (codeNoWindow), when the extension did
 	// lists is how many lists of tabs had been taken in when the answer came (the read loop takes them in order).
 	lists uint64
 	// listed: the answer listed the Agent tabs the extension has left, and they were taken in.
@@ -831,7 +837,7 @@ func (c *extConn) readLoop(s *Service) {
 				s.mu.Lock()
 				lists := s.lists
 				s.mu.Unlock()
-				p.ch <- reply{result: m.Result, err: m.Error, lists: lists, listed: listed}
+				p.ch <- reply{result: m.Result, err: m.Error, code: m.Code, lists: lists, listed: listed}
 			}
 		case msgTabs:
 			s.tabsChanged(m.Tabs)
@@ -862,6 +868,15 @@ func (c *extConn) respond(id int64, result any, err error) {
 	b, _ := json.Marshal(m)
 	_ = c.c.WriteText(b)
 }
+
+// extError is the error the extension answered a call with; code names it when the extension did.
+type extError struct{ msg, code string }
+
+func (e *extError) Error() string { return e.msg }
+
+// noWindow is what the Agent is told when Chrome has no window to open its tab in.
+const noWindow = "Chrome has no window open, and Loop Now never opens one itself (a new window would come over what the person is doing and take their keyboard). " +
+	"Ask the person to open a Chrome window (Cmd+N in Chrome on a Mac, Ctrl+N elsewhere), then try again."
 
 // errGone is a call's error when the extension went away before answering.
 var errGone = errors.New("Loop Now's Chrome extension disconnected before it answered (Chrome closed, or the extension was turned off or reloaded); try again")
@@ -897,7 +912,7 @@ func (c *extConn) exchange(ctx context.Context, timeout time.Duration, method st
 	select {
 	case r := <-ch:
 		if r.err != "" {
-			return r, errors.New(r.err)
+			return r, &extError{msg: r.err, code: r.code}
 		}
 		if out != nil && len(r.result) > 0 {
 			return r, json.Unmarshal(r.result, out)
