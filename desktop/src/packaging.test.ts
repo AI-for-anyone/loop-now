@@ -432,6 +432,7 @@ describe('Notarization in a release run', () => {
     })
     assert.deepEqual(m.savedFiles(), ['Loop Now.zip'])
     assert.match(m.summary, /Waiting for Apple/)
+    assert.match(m.summary, /The notarization check this run started \(`notarization-check\.yml`\) asks Apple every hour/)
     assert.match(m.summary, /gh workflow run release\.yml --repo AI-for-anyone\/loop-now --ref main -f version=1\.2\.3 -f pick_up=true/)
     assert.match(m.summary, /xcrun notarytool info sub-1 /)
     assert.match(m.logged.join('\n'), /Waiting for Apple.*submission sub-1/)
@@ -633,7 +634,17 @@ describe('Picking up a notarization', () => {
 })
 
 describe('Saved notarizations on GitHub', () => {
-  const state = (stage: string, run: string, version = '1.2.3'): State => ({ format: 1, version, tag: '', buildRun: '100', source: 'abc123', run, stage, app: { file: 'Loop Now.zip', submission: `app-${run}`, submitted: '2026-12-03T09:00:00.000Z' } })
+  const state = (stage: string, run: string, version = '1.2.3'): State => ({
+    format: 1,
+    version,
+    tag: '',
+    buildRun: '100',
+    source: 'abc123',
+    run,
+    stage,
+    app: { file: 'Loop Now.zip', submission: `app-${run}`, submitted: '2026-12-03T09:00:00.000Z' },
+    ...(stage === 'dmg' ? { dmg: { file: dmgName, submission: `dmg-${run}`, submitted: '2026-12-03T09:30:00.000Z' } } : {}),
+  })
 
   test('find takes the newest state saved by release.yml on a tag push or a manual run; other workflows, pull requests and expired artifacts are skipped', async () => {
     const m = new Machine()
@@ -668,7 +679,7 @@ describe('Saved notarizations on GitHub', () => {
     await notarize.checkNotWaiting('2.0.0', m.options())
   })
 
-  test('The hourly check finds the versions whose newest state, saved in the last 7 days, is waiting', async () => {
+  test('Without a version, the notarization check finds the versions whose newest state, saved in the last 7 days, is waiting', async () => {
     const m = new Machine()
     m.saveOnGitHub('100', state('app', '100', '1.0.0'), { 'Loop Now.zip': 'zip' })
     m.saveOnGitHub('101', state('dmg', '101', '1.1.0'))
@@ -677,17 +688,51 @@ describe('Saved notarizations on GitHub', () => {
     m.saveOnGitHub('104', state('dmg', '104', '2.0.0-beta.1'))
     m.artifacts.push({ id: 99, name: 'loop-now-1.0.0-darwin-arm64', expired: false, created_at: new Date(T0).toISOString(), workflow_run: { id: 100 } })
     m.artifacts.push({ id: 98, name: 'mac-notarization-files-1.0.0', expired: false, created_at: new Date(T0).toISOString(), workflow_run: { id: 100 } })
-    assert.deepEqual((await notarize.waitingVersions(m.options())).sort(), ['1.0.0', '2.0.0-beta.1'])
+    assert.deepEqual((await notarize.waitingVersions('', m.options())).sort(), ['1.0.0', '2.0.0-beta.1'])
   })
 
-  test('answered: true once Apple has answered the submission the newest state waits for, false while it is In Progress or nothing waits', async () => {
+  test('With a version, only that version, while its newest state, saved in the last 7 days, waits; otherwise nothing, and why', async () => {
+    const m = new Machine()
+    m.saveOnGitHub('100', state('app', '100', '1.0.0'))
+    m.saveOnGitHub('101', state('app', '101', '2.0.0'))
+    m.saveOnGitHub('102', state('app', '102', '1.1.0'))
+    m.saveOnGitHub('103', state('dmg', '103', '1.1.0'))
+    m.saveOnGitHub('104', state('app', '104', '1.2.0'))
+    m.saveOnGitHub('105', state('done', '105', '1.2.0'))
+    m.saveOnGitHub('106', state('failed', '106', '1.3.0'))
+    m.saveOnGitHub('107', state('app', '107', '0.9.0'), undefined, { daysAgo: 8 })
+    m.saveOnGitHub('108', state('app', '108', '0.8.0'), undefined, { event: 'pull_request' })
+    // The versions found, and the last line logged: why it waits, or why nothing does.
+    const waiting = async (version: string) => {
+      m.logged.length = 0
+      const versions = await notarize.waitingVersions(version, m.options())
+      return [versions, m.logged[m.logged.length - 1]]
+    }
+
+    assert.deepEqual(await waiting('1.0.0'), [['1.0.0'], '1.0.0 waits for Apple on the app (submission app-100, run 100)'])
+    // Picked up: the app was accepted and the DMG sent, which Apple has not answered yet.
+    assert.deepEqual(await waiting('1.1.0'), [['1.1.0'], '1.1.0 waits for Apple on the DMG (submission dmg-103, run 103)'])
+    assert.deepEqual(await waiting('1.2.0'), [[], 'Nothing waits for Apple: 1.2.0 was finished by run 105'])
+    assert.deepEqual(await waiting('1.3.0'), [[], 'Nothing waits for Apple: Apple refused 1.3.0 (run 106); it has to be built again'])
+    assert.deepEqual(await waiting('0.9.0'), [[], 'Nothing waits for Apple: nothing of 0.9.0 was saved in the last 7 days (a pick-up by hand works as long as the artifacts are kept)'])
+    assert.deepEqual(await waiting('0.8.0'), [[], 'Nothing waits for Apple: release.yml saved no notarization of 0.8.0'])
+    assert.deepEqual(await waiting('3.0.0'), [[], 'Nothing waits for Apple: nothing of 3.0.0 was saved in the last 7 days (a pick-up by hand works as long as the artifacts are kept)'])
+    // Only that version's artifacts are listed, never every artifact of the repository.
+    assert.deepEqual(
+      m.calls.filter((call) => call[0] === 'gh' && call[2].includes('/artifacts?')).filter((call) => !call[2].includes('?name=')),
+      [],
+    )
+    await assert.rejects(notarize.waitingVersions('v1.0.0', m.options()), /"v1\.0\.0" is not a version number like 0\.4\.1 \(without v\)/)
+  })
+
+  test('answered: true once Apple has answered the submission the newest state waits for, false while it is In Progress, null when nothing waits', async () => {
     const m = new Machine()
     m.saveOnGitHub('100', state('app', '100'))
     m.answers['app-100'] = [inProgress, accepted]
     assert.equal(await notarize.answered('1.2.3', m.options()), false)
     assert.equal(await notarize.answered('1.2.3', m.options()), true)
     m.saveOnGitHub('110', state('done', '110'))
-    assert.equal(await notarize.answered('1.2.3', m.options()), false)
-    assert.equal(await notarize.answered('3.0.0', m.options()), false)
+    assert.equal(await notarize.answered('1.2.3', m.options()), null)
+    assert.equal(await notarize.answered('3.0.0', m.options()), null)
   })
 })
