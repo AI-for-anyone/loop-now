@@ -68,8 +68,8 @@ paths:
       description: |
         Only for an Agent whose chromeAccess is on and whose runtime can use Chrome (403 otherwise); the instance (the
         Agent's chat, or one task step instance) is the token's. It acts only on tabs this instance opened, in the
-        "Loop Now" tab group. Acting tools (tabs_create, navigate to another site, click, type, press_key, tabs_close)
-        are asked about first with a PermissionRequest (browser set) in every mode but full, unless the Agent is allowed
+        "Loop Now" tab group. Acting tools (tabs_create, navigate to another site, click, type, press_key, upload_file,
+        tabs_close) are asked about first with a PermissionRequest (browser set) in every mode but full, unless the Agent is allowed
         on the site; the request waits for the answer with no time limit and is cancelled when the call is closed.
         Reading tools never ask. Whatever happens in the browser - the extension not connected, a tab that is not the
         instance's, a refusal, an element that is gone - is a 200 result with isError, which the Agent reads; 422 only
@@ -9163,7 +9163,7 @@ components:
       properties:
         tool:
           type: string
-          enum: [tabs_list, tabs_create, navigate, read_page, get_page_text, find, screenshot, click, type, press_key, scroll, tabs_close, wait]
+          enum: [tabs_list, tabs_create, navigate, read_page, get_page_text, find, screenshot, click, type, press_key, upload_file, scroll, tabs_close, wait]
           description: The browser tool, as loopctl's MCP server lists it (its input schema is there)
         input: { type: object, description: "The tool's arguments" }
         toolCallId:
@@ -9244,16 +9244,17 @@ components:
       description: |
         A browser action an Agent asks to take in the person's Chrome with Loop Now's browser tools. Reading (listing
         its tabs, reading a page, finding text, scrolling, screenshots, waiting) is never asked about; opening a page,
-        going to another site, clicking, typing, pressing keys and closing a tab are, in every mode but full, unless the
-        person allowed the Agent on that site.
+        going to another site, clicking, typing, pressing keys, uploading files (putting files of this computer into a
+        page's file field) and closing a tab are, in every mode but full, unless the person allowed the Agent on that
+        site.
       type: object
       required: [action, target, site, pageTitle]
       additionalProperties: false
       properties:
-        action: { type: string, enum: [open, navigate, click, type, press_key, close] }
+        action: { type: string, enum: [open, navigate, click, type, press_key, upload, close] }
         target:
           type: [string, "null"]
-          description: What it acts on, as the page names it - the address (open, navigate), the element (click, type), the keys (press_key); null when there is nothing to name
+          description: What it acts on, as the page names it - the address (open, navigate), the element (click, type), the keys (press_key), the files' names and sizes (upload, such as "clip.mp4 (12.4 MB), cover.jpg (210 KB)"; the request's detail has their full paths and the element they go into); null when there is nothing to name
         site: { type: string, description: "The site it acts on (see BrowserSiteGrant.site); approve_site remembers it" }
         pageTitle: { type: [string, "null"], description: "The title of the tab it acts on; null when it opens a new tab" }
 
