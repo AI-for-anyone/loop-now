@@ -62,6 +62,7 @@ export const permissions = {
         click: (agent: string, target: string) => `${agent} 想点击“${target}”`,
         type: (agent: string, target: string) => `${agent} 想在“${target}”里输入`,
         press_key: (agent: string, target: string) => `${agent} 想按 ${target}`,
+        upload: (agent: string, target: string) => `${agent} 想上传 ${target}`,
         close: (agent: string, target: string) => `${agent} 想关掉“${target}”`,
       } as Record<string, (agent: string, target: string) => string>,
       asksPlain: {
@@ -70,6 +71,7 @@ export const permissions = {
         click: (agent: string) => `${agent} 想在网页上点击`,
         type: (agent: string) => `${agent} 想在网页上输入`,
         press_key: (agent: string) => `${agent} 想在网页上按键`,
+        upload: (agent: string) => `${agent} 想往网页上传文件`,
         close: (agent: string) => `${agent} 想关掉一个标签`,
       } as Record<string, (agent: string) => string>,
       site: (site: string) => `网站：${site}`,
@@ -77,7 +79,7 @@ export const permissions = {
       approving: '正在允许…',
       approveSite: '这个网站都允许',
       approvingSite: '正在允许…',
-      approveSiteHint: (site: string) => `以后 ${site} 上的点击、输入、按键都不再问，可以在 设置 › 浏览器 里撤销`,
+      approveSiteHint: (site: string) => `以后 ${site} 上的点击、输入、按键、上传都不再问，可以在 设置 › 浏览器 里撤销`,
     },
   },
   // Inbox: a question of kind permission.

@@ -264,6 +264,23 @@ describe('Approving in the chat', () => {
     expect(await within(browserCard).findByRole('status')).toHaveTextContent('Approved')
   })
 
+  it('an upload says which files go to which site', async () => {
+    const upload = makePermissionRequest({
+      agentId: agent.id,
+      runId: running.id,
+      kind: 'tool',
+      title: 'Chrome: upload clip.mp4 (2.4 MB) to creator.example',
+      detail: 'upload_file into button "Upload video" (ref=e5)\nfiles:\n/Users/me/Movies/clip.mp4 (2.4 MB)\nto creator.example, on https://creator.example/publish',
+      browser: { action: 'upload', target: 'clip.mp4 (2.4 MB)', site: 'creator.example', pageTitle: 'Creator studio' },
+    })
+    const { emit } = await renderChat({ agent, messages: [makeMessage({ text: 'Post the video', run: running })] })
+    await emit('snapshot', snapshot([upload]))
+    const uploadCard = screen.getByRole('heading', { name: 'Coordinator wants to upload clip.mp4 (2.4 MB)' }).closest('[data-permission-request]') as HTMLElement
+    expect(within(uploadCard).getByText('Site: creator.example')).toBeInTheDocument()
+    expect(within(uploadCard).getByText(/\/Users\/me\/Movies\/clip\.mp4 \(2\.4 MB\)/)).toBeInTheDocument()
+    expect(within(uploadCard).getByRole('button', { name: 'Allow on this site' })).toBeInTheDocument()
+  })
+
   it('a request that is not a browser action has no “Allow on this site”', async () => {
     const { emit } = await renderChat({ agent, messages: [makeMessage({ text: 'Push', run: running })] })
     await emit('snapshot', snapshot([push]))

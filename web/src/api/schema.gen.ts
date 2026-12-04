@@ -6136,7 +6136,7 @@ export interface components {
              * @description The browser tool, as loopctl's MCP server lists it (its input schema is there)
              * @enum {string}
              */
-            tool: "tabs_list" | "tabs_create" | "navigate" | "read_page" | "get_page_text" | "find" | "screenshot" | "click" | "type" | "press_key" | "scroll" | "tabs_close" | "wait";
+            tool: "tabs_list" | "tabs_create" | "navigate" | "read_page" | "get_page_text" | "find" | "screenshot" | "click" | "type" | "press_key" | "upload_file" | "scroll" | "tabs_close" | "wait";
             /** @description The tool's arguments */
             input: Record<string, never>;
             /** @description The CLI's id of the tool call, from the MCP request's _meta (Claude Code's claudecode/toolUseId, Codex's callId, Pi's loop-now/toolCallId from Loop Now's extension); a screenshot is kept with that tool call in the run record (TimelineTool.images). Without it (Antigravity and Grok give none) the screenshot is kept with the reply's one open call of the screenshot tool, and not kept when there is no such call or more than one */
@@ -6161,13 +6161,14 @@ export interface components {
         /**
          * @description A browser action an Agent asks to take in the person's Chrome with Loop Now's browser tools. Reading (listing
          *     its tabs, reading a page, finding text, scrolling, screenshots, waiting) is never asked about; opening a page,
-         *     going to another site, clicking, typing, pressing keys and closing a tab are, in every mode but full, unless the
-         *     person allowed the Agent on that site.
+         *     going to another site, clicking, typing, pressing keys, uploading files (putting files of this computer into a
+         *     page's file field) and closing a tab are, in every mode but full, unless the person allowed the Agent on that
+         *     site.
          */
         PermissionBrowserAction: {
             /** @enum {string} */
-            action: "open" | "navigate" | "click" | "type" | "press_key" | "close";
-            /** @description What it acts on, as the page names it - the address (open, navigate), the element (click, type), the keys (press_key); null when there is nothing to name */
+            action: "open" | "navigate" | "click" | "type" | "press_key" | "upload" | "close";
+            /** @description What it acts on, as the page names it - the address (open, navigate), the element (click, type), the keys (press_key), the files' names and sizes (upload, such as "clip.mp4 (12.4 MB), cover.jpg (210 KB)"; the request's detail has their full paths and the element they go into); null when there is nothing to name */
             target: string | null;
             /** @description The site it acts on (see BrowserSiteGrant.site); approve_site remembers it */
             site: string;

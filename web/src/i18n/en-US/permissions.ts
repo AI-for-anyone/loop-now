@@ -57,6 +57,7 @@ export const permissions = {
         click: (agent: string, target: string) => `${agent} wants to click “${target}”`,
         type: (agent: string, target: string) => `${agent} wants to type into “${target}”`,
         press_key: (agent: string, target: string) => `${agent} wants to press ${target}`,
+        upload: (agent: string, target: string) => `${agent} wants to upload ${target}`,
         close: (agent: string, target: string) => `${agent} wants to close “${target}”`,
       } as Record<string, (agent: string, target: string) => string>,
       asksPlain: {
@@ -65,6 +66,7 @@ export const permissions = {
         click: (agent: string) => `${agent} wants to click on a page`,
         type: (agent: string) => `${agent} wants to type on a page`,
         press_key: (agent: string) => `${agent} wants to press a key on a page`,
+        upload: (agent: string) => `${agent} wants to upload files to a page`,
         close: (agent: string) => `${agent} wants to close a tab`,
       } as Record<string, (agent: string) => string>,
       site: (site: string) => `Site: ${site}`,
@@ -72,7 +74,7 @@ export const permissions = {
       approving: 'Allowing…',
       approveSite: 'Allow on this site',
       approvingSite: 'Allowing on the site…',
-      approveSiteHint: (site: string) => `Clicks, typing and keys on ${site} won't be asked about again; revoke it in Settings › Browser`,
+      approveSiteHint: (site: string) => `Clicks, typing, keys and uploads on ${site} won't be asked about again; revoke it in Settings › Browser`,
     },
   },
   inbox: {
