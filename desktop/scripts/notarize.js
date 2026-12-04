@@ -9,8 +9,9 @@
 // A run waits for Apple at most waitMs (20 minutes) on a submission it made itself; Apple can take hours, a day for a new team. When Apple
 // has not answered by then the run ends "waiting for Apple", not failed: the state folder holds state.json (the submission ids, which
 // stage it stopped at) and files/ (what it signed and sent), and release.yml saves them as the artifacts mac-notarization-<version> and
-// mac-notarization-files-<version>. A pick-up (release.yml with pick_up, started by hand or by notarization-check.yml once Apple has
-// answered) finds the newest saved state, asks Apple, and goes on from where it stopped. It never signs the app again and never sends
+// mac-notarization-files-<version>. The run then starts notarization-check.yml for that version, which asks Apple every hour and, once
+// Apple has answered, starts a pick-up (release.yml with pick_up; by hand too), which finds the newest saved state, asks Apple, and goes
+// on from where it stopped. It never signs the app again and never sends
 // Apple a file it already has. A refused submission ends the build with Apple's log and is saved as refused, so nobody picks it up.
 // With LOOP_NOW_NOTARIZE=false (release.yml's notarize input, off only for trial builds; a tag push always notarizes) the DMG and the zip
 // are made and the DMG signed the same way, nothing goes to Apple and nothing is saved: Gatekeeper refuses a downloaded copy of such a
@@ -23,8 +24,10 @@
 //   node scripts/notarize.js not-waiting <version>             fails when that version is waiting for Apple: pick it up instead
 //   node scripts/notarize.js find <version> <saved dir>        downloads the newest saved state of that version
 //   node scripts/notarize.js resume <saved dir> <out dir> <state dir>   the pick-up itself
-//   node scripts/notarize.js waiting                           the versions waiting for Apple (saved in the last 7 days), as JSON
+//   node scripts/notarize.js waiting [<version>]               the versions waiting for Apple (saved in the last 7 days), as JSON;
+//                                                               with a version, that version alone if it still waits
 //   node scripts/notarize.js answered <version>                whether Apple has answered the submission that version waits for
+//                                                               (none: nothing waits)
 // Each writes its results as step outputs (GITHUB_OUTPUT) and, when it stops waiting, a note in the step summary.
 const { execFileSync } = require('node:child_process')
 const { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } = require('node:fs')
@@ -88,7 +91,7 @@ const defaults = {
   waitMs: 20 * 60_000,
   // How long a pick-up keeps asking Apple through network errors about a saved submission.
   retryMs: 5 * 60_000,
-  // The hourly check looks at states saved this recently (a pick-up by hand works as long as the artifacts are kept).
+  // The notarization check looks at states saved this recently (a pick-up by hand works as long as the artifacts are kept).
   recentMs: 7 * 24 * 60 * 60_000,
 }
 
@@ -254,7 +257,7 @@ function waitingNote(state, part, reply, options) {
       `${why(true)} Nothing is lost: what was signed and sent is saved in run ${state.run} (artifacts \`${stateArtifact(state.version)}\` and \`${filesArtifact(state.version)}\`).`,
       '',
       '- Do not re-run the build: that signs and sends new files and starts the wait for Apple over.',
-      `- The hourly notarization check (\`notarization-check.yml\`) starts the pick-up once Apple answers. By hand: \`${pickUp}\``,
+      `- The notarization check this run started (\`notarization-check.yml\`) asks Apple every hour and starts the pick-up once Apple answers. By hand: \`${pickUp}\``,
       `- Asking Apple yourself, with the notary key: \`xcrun notarytool info ${sub.submission} --key <AuthKey_….p8> --key-id <key id> --issuer <issuer id>\`; \`notarytool history\` lists the team's submissions and \`notarytool log <id>\` says why one was refused.`,
       '',
     ].join('\n'),
@@ -423,15 +426,18 @@ async function checkNotWaiting(version, overrides = {}) {
   }
 }
 
-// The versions whose newest state, saved in the last recentMs, waits for Apple.
-async function waitingVersions(overrides = {}) {
+// The versions whose newest state, saved in the last recentMs, waits for Apple. With a version (a round of the notarization check of
+// that version): that version alone, or none, with a notice saying why it no longer waits.
+async function waitingVersions(version, overrides = {}) {
   const options = { ...defaults, ...overrides }
   const repo = need(options.env, 'GITHUB_REPOSITORY')
   const since = options.now() - options.recentMs
+  const isRecent = (artifact) => !artifact.expired && Date.parse(artifact.created_at) >= since
+  if (version) return waitingVersion(version, isRecent, repo, options)
   const versions = new Set()
   for (let page = 1; page <= 20; page++) {
     const { artifacts } = JSON.parse(options.run('gh', ['api', `repos/${repo}/actions/artifacts?per_page=100&page=${page}`]))
-    const recent = artifacts.filter((artifact) => !artifact.expired && Date.parse(artifact.created_at) >= since)
+    const recent = artifacts.filter(isRecent)
     for (const artifact of recent) {
       const version = /^mac-notarization-(\d\S*)$/.exec(artifact.name)?.[1]
       if (version) versions.add(version)
@@ -446,13 +452,34 @@ async function waitingVersions(overrides = {}) {
   return waiting
 }
 
-// Whether Apple has answered the submission this version waits for (accepted or refused: either way a pick-up has something to do).
+async function waitingVersion(version, isRecent, repo, options) {
+  if (!/^\d\S*$/.test(version)) throw new Error(`${JSON.stringify(version)} is not a version number like 0.4.1 (without v)`)
+  const nothing = (why) => {
+    notice(options, 'Nothing waits for Apple', why)
+    return []
+  }
+  const name = stateArtifact(version)
+  const { artifacts } = JSON.parse(options.run('gh', ['api', `repos/${repo}/actions/artifacts?name=${encodeURIComponent(name)}&per_page=100`]))
+  if (!artifacts.some((artifact) => artifact.name === name && isRecent(artifact))) {
+    const days = Math.round(options.recentMs / (24 * 60 * 60_000))
+    return nothing(`nothing of ${version} was saved in the last ${days} days (a pick-up by hand works as long as the artifacts are kept)`)
+  }
+  const state = await withScratch((dir) => find(version, dir, options))
+  if (!state) return nothing(`release.yml saved no notarization of ${version}`)
+  if (state.stage === 'done') return nothing(`${version} was finished by run ${state.run}`)
+  if (!pending(state)) return nothing(`Apple refused ${version} (run ${state.run}); it has to be built again`)
+  options.log(`${version} waits for Apple on ${what(state.stage)} (submission ${state[state.stage].submission}, run ${state.run})`)
+  return [version]
+}
+
+// Whether Apple has answered the submission this version waits for (accepted or refused: either way a pick-up has something to do); null
+// when nothing waits.
 async function answered(version, overrides = {}) {
   const options = { ...defaults, ...overrides }
   const state = await withScratch((dir) => find(version, dir, options))
   if (!state || !pending(state)) {
     options.log(`${version}: nothing waits for Apple${state ? ` (the newest state, of run ${state.run}, is ${state.stage})` : ''}`)
-    return false
+    return null
   }
   const sub = state[state.stage]
   const reply = await ask(sub.submission, options, { until: options.now() + options.retryMs, patient: false })
@@ -495,12 +522,13 @@ async function main(args) {
     else notice(options, 'Nothing to pick up', `Apple refused ${rest[0]} (run ${state.run}); it has to be built again`)
   } else if (command === 'resume' && rest.length === 3) {
     options.output('result', await resume(rest[0], rest[1], rest[2]))
-  } else if (command === 'waiting' && rest.length === 0) {
-    const versions = await waitingVersions()
-    options.log(versions.length > 0 ? `Waiting for Apple: ${versions.join(', ')}` : 'Nothing waits for Apple')
+  } else if (command === 'waiting' && rest.length <= 1) {
+    const version = rest[0] ?? ''
+    const versions = await waitingVersions(version)
+    if (!version) options.log(versions.length > 0 ? `Waiting for Apple: ${versions.join(', ')}` : 'Nothing waits for Apple')
     options.output('versions', JSON.stringify(versions))
   } else if (command === 'answered' && rest.length === 1) {
-    options.output('answered', await answered(rest[0]))
+    options.output('answered', (await answered(rest[0])) ?? 'none')
   } else {
     const usage = readFileSync(__filename, 'utf8').split('\n').filter((line) => line.startsWith('//   node'))
     console.error(usage.map((line) => line.slice(5)).join('\n'))

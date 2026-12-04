@@ -23,7 +23,8 @@ name: release
 # in them). Do not re-run that run: it would sign and send new files, and Apple's wait would start over (a build of a
 # version that waits for Apple stops and says so). Pick it up instead, hours or days later:
 #   gh workflow run release.yml --ref main -f version=<version> -f pick_up=true
-# notarization-check.yml starts that by itself, hourly, once Apple has answered. A pick-up asks Apple first:
+# The run starts that by itself: its job "waiting for Apple" starts notarization-check.yml for the version, which asks Apple every hour
+# and starts the pick-up once Apple has answered. A pick-up asks Apple first:
 #   - still In Progress: it ends waiting again and changes nothing;
 #   - accepted: it staples the ticket, has electron-builder make the DMG, the zip, their blockmaps and latest-mac.yml from
 #     the stapled app, signs the DMG and sends it to Apple (waiting and picked up the same way), checks the signatures, and
@@ -391,18 +392,35 @@ jobs:
           if-no-files-found: error
 
   # A green run whose Mac files wait for Apple: no Release yet, and nothing to re-run. The summary of the job above says what
-  # was sent and how to pick it up.
+  # was sent and how to pick it up. This job starts notarization-check.yml for the version (a pick-up that ends waiting again
+  # too), from the default branch after a tag push and from the run's own branch otherwise, so a trial on a branch checks there.
+  # The status check is explicit: without one GitHub requires every job before this one to have succeeded, and a pick-up skips
+  # the build, so this job would be skipped after a pick-up that ends waiting, and the DMG would get no check.
   waiting:
     name: waiting for Apple
     needs: desktop-mac
-    if: needs.desktop-mac.outputs.result == 'waiting'
+    if: ${{ !cancelled() && needs.desktop-mac.result == 'success' && needs.desktop-mac.outputs.result == 'waiting' }}
     runs-on: ubuntu-24.04
+    permissions:
+      actions: write
     steps:
       - name: waiting for Apple
         env:
+          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version || github.ref_name }}
+          REF: ${{ github.ref_type == 'tag' && github.event.repository.default_branch || github.ref_name }}
         run: |
-          echo "::notice title=Waiting for Apple::The macOS files of $VERSION wait for Apple's notarization; what was signed and sent is saved. Do not re-run this run: notarization-check.yml picks it up once Apple answers, or by hand: gh workflow run release.yml --ref main -f version=${VERSION#v} -f pick_up=true"
+          version="${VERSION#v}"
+          by_hand="gh workflow run release.yml --ref main -f version=$version -f pick_up=true"
+          for attempt in 1 2 3; do
+            if gh workflow run notarization-check.yml --repo "$GITHUB_REPOSITORY" --ref "$REF" -f version="$version"; then break; fi
+            if [ "$attempt" = 3 ]; then
+              echo "::error title=Waiting for Apple::The macOS files of $version wait for Apple's notarization, but notarization-check.yml could not be started. Start it: gh workflow run notarization-check.yml --ref $REF -f version=$version, or pick up by hand once Apple answers: $by_hand"
+              exit 1
+            fi
+            sleep 30
+          done
+          echo "::notice title=Waiting for Apple::The macOS files of $version wait for Apple's notarization; what was signed and sent is saved. Do not re-run this run: it started notarization-check.yml, which asks Apple every hour about $version and starts the pick-up once Apple answers. By hand: $by_hand"
 
   # Desktop app (Windows x64): put the windows/amd64 server release (the loop-server.exe set) into resources\server and produce the NSIS installer,
   # its blockmap and latest.yml (the update info electron-updater reads on Windows). Unsigned: SmartScreen shows "Run anyway".
