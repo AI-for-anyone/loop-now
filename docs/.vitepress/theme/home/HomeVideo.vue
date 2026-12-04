@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // The video section's two columns (the text comes in the slot) and the 80-second intro: the poster with the riso play button until someone presses it, then the browser's own player.
-// Both languages are offered; the page's language is picked first. preload="none" keeps the 5 MB file off the first load.
+// Both languages are offered; the page's language is picked first. preload="none" keeps the ~11 MB file off the first load.
 import { nextTick, ref } from 'vue'
 import { withBase } from 'vitepress'
 import type { HomeCopy, HomeLocale } from './copy'

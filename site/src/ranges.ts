@@ -59,7 +59,7 @@ export async function withRanges(request: Request, assets: Fetcher): Promise<Res
   }
   out.set('Content-Range', `bytes ${bytes.start}-${bytes.end}/${file.byteLength}`)
   out.set('Content-Length', String(bytes.end - bytes.start + 1))
-  return new Response(head ? null : file.slice(bytes.start, bytes.end + 1), { status: 206, headers: out })
+  return new Response(head ? null : new Uint8Array(file, bytes.start, bytes.end - bytes.start + 1), { status: 206, headers: out })
 }
 
 // The answer to a HEAD request: the status and headers of response, its body (if any) left unread.
