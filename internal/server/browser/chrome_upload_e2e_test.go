@@ -113,7 +113,7 @@ func frontApp(t *testing.T) string {
 	t.Helper()
 	out, err := exec.Command("osascript", "-l", "JavaScript", "-e", `ObjC.import('AppKit'); const a = $.NSWorkspace.sharedWorkspace.frontmostApplication; a.localizedName.js + ' ' + a.processIdentifier`).Output()
 	if err != nil {
-		return err.Error()
+		t.Fatalf("identifying the app with keyboard focus: %v", err)
 	}
 	return strings.TrimSpace(string(out))
 }
@@ -138,8 +138,7 @@ out.push(owner + ' layer ' + ObjC.unwrap(w.objectForKey('kCGWindowLayer')) + ' '
 // every kind of upload field gets its files, the clicks that open a chooser say to use upload_file, and the person's tab
 // stays in front all along: screenshots of the Agent's tab in the background show its current page, and tabs and popups
 // its page opens go behind. With LOOP_NOW_TEST_CHROME_VISIBLE=1 (macOS; a Chrome window shows at the bottom left of the
-// main screen for about a minute, muted) it also checks that no system window ever shows, and that tabs_create with no
-// Chrome window opens a minimized one.
+// main screen for about a minute, muted) it also compares the windows on screen before and after uploads.
 func TestRealChromeUploadsAndWhatThePersonSees(t *testing.T) {
 	bin, ext := os.Getenv("LOOP_NOW_TEST_CHROME"), os.Getenv("LOOP_NOW_TEST_EXTENSION_DIR")
 	if bin == "" || ext == "" {
@@ -531,6 +530,7 @@ func noWindow(t *testing.T, startWithWindow bool) {
 	run := func(tool string, input any) (string, bool, []string) { return runAs(t, svc, a.ID, tool, input) }
 
 	// No window: tabs_create opens none, says so with its code, and nothing comes on the screen or takes the keyboard.
+	worker(`(self.__createdWindows = [], chrome.windows.onCreated.addListener((w) => self.__createdWindows.push(w.id)), true)`)
 	front := ""
 	if visible {
 		front = frontApp(t)
@@ -541,6 +541,9 @@ func noWindow(t *testing.T, startWithWindow bool) {
 		t.Fatalf("tabs_create with no window: %+v %v", res, err)
 	}
 	time.Sleep(time.Second)
+	if created := worker(`self.__createdWindows`); created != "[]" {
+		t.Fatalf("tabs_create created windows while Chrome had none: %s", created)
+	}
 	if n := worker(`chrome.windows.getAll().then((ws) => ws.length)`); n != "0" {
 		t.Fatalf("Chrome has %s windows after tabs_create, want none", n)
 	}
