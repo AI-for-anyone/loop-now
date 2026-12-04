@@ -1,8 +1,8 @@
 # Agents in your Chrome
 
 With **Can use Chrome** on, an Agent opens pages, reads them, clicks, types, uploads files and takes screenshots in your
-own Chrome, where you are signed in to your sites, without taking your screen: the tab you look at stays in front, and no
-system window opens. It works through Loop Now's Chrome extension, which talks only to the Loop Now on this
+own Chrome, where you are signed in to your sites, without taking your screen: the tab you look at stays in front, and an
+upload button opens no file window. It works through Loop Now's Chrome extension, which talks only to the Loop Now on this
 computer. Agents of every runtime can use it: Claude Code, Codex, Antigravity, Grok, Pi and local ACP commands.
 
 ## Install the extension (once)
@@ -42,13 +42,18 @@ extension, the folder is refreshed and the extension reloads itself.
 - The tools: list its tabs, open a page, go to another address, read the page (an outline with element references), get
   the page text, find text, screenshot, click, type, press keys, upload files (`upload_file`), scroll, wait, close a tab.
   Only `http` and `https` pages.
-- Agents never open a system window over your Chrome. A click that makes a page ask for a file (an upload button) opens
-  no file window; the Agent is told to use `upload_file`, which puts files of this computer straight into the page's
-  upload field. A page's own file picker (`showOpenFilePicker`) is answered as if you cancelled it.
+- A click that makes a page ask for a file (an upload button) opens no file window over your Chrome; the Agent is told
+  to use `upload_file`, which puts files of this computer straight into the page's upload field. A page's own file picker
+  (`showOpenFilePicker` and the like) is answered as if you cancelled it.
+- What can still show a window after an Agent's action: Chrome's Save dialog for a download, when Chrome is set to ask
+  where to save each file (Chrome › Settings › Downloads); what a site asks of your computer, such as camera, microphone
+  or location access, or a passkey; and a popup window an Agent's page opens while Chrome is not the app in front, which
+  can bring Chrome forward (its tab then joins the Agent's group).
 - The tab you look at stays in front: an Agent works in its tabs behind yours, screenshots included. A tab its page opens
   (a link to a new tab) joins its group behind your tab, and so does the tab of a popup window it opens (a popup that
-  cannot join is minimized). With no Chrome window
-  open, an Agent's first tab opens in a minimized window.
+  cannot join is minimized).
+- Loop Now never opens a Chrome window itself (on a Mac a new window would come over what you are doing and take your
+  keyboard). With no Chrome window open, an Agent asks you to open one (Cmd+N in Chrome), then goes on.
 - A task step's tabs close when the task ends; an Agent's chat keeps its tabs until it or you close them.
 
 ## When Loop Now asks you

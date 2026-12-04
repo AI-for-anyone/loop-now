@@ -19,7 +19,7 @@ Loop Now is a free, open-source workspace that runs on your own computer, where 
 
 • One tab group. Every tab an Agent opens sits in a "Loop Now" tab group, and belongs to the Agent that opened it. An Agent never sees or touches your other tabs, or another Agent's.
 • You decide. Before an Agent opens a site, clicks, types, presses a key, uploads a file or closes a tab, Loop Now asks you: Allow, Allow on this site, or Deny. An upload names each file and the site it goes to. A site you allowed for that Agent, or an Agent you gave full access, is not asked again. Reading a page and taking screenshots never ask.
-• Your screen stays yours. Agents work behind the tab you look at, screenshots included, and never open a system window: an upload goes straight into the page's upload field.
+• Your screen stays yours. Agents work behind the tab you look at, screenshots included, and an upload button opens no file window: the upload goes straight into the page's upload field.
 • Your sign-ins. Agents work in your own Chrome, on the sites you are already signed in to.
 • Hand a tab over. Give the tab you are on to an Agent from the toolbar button, and take it back any time.
 • Stop all. One click closes the Agents' tabs and stops what they are doing.
