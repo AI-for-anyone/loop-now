@@ -7,7 +7,7 @@ name: notarization check
 # the artifacts are kept (90 days). The work is in desktop/scripts/notarize.js (waiting, answered).
 on:
   schedule:
-    - cron: "23 * * * *"
+    - cron: "17 * * * *"
   workflow_dispatch:
 
 permissions:
