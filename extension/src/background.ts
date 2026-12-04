@@ -715,13 +715,61 @@ async function uploadFile(t: OwnedTab, p: Record<string, unknown>): Promise<unkn
   return uploaded(t, ref || `opened at x=${point.x} y=${point.y}`, await setFiles(t.tabId, paths, { backendNodeId: c.backendNodeId }, c.sessionId))
 }
 
-function uploaded(t: OwnedTab, where: string, got: string[]): unknown {
-  return { text: `Put ${got.length} file(s) into the file field (${where}) of tab ${t.tabId}: ${got.join(', ')}. The page got them as if the person had picked them.` }
+// What a file field got: the files as the page was told about them (seen), and what it holds now; a page may take the
+// files and empty the field at once, so it can be picked again.
+interface Got {
+  seen: string[] | null
+  now: string[]
 }
 
-// setFiles has Chrome put files into a file field (by its object, or by its node in a session) and returns what the
-// field holds then, as the page sees it.
-async function setFiles(tabId: number, paths: string[], node: { objectId?: string; backendNodeId?: number }, sessionId?: string): Promise<string[]> {
+function uploaded(t: OwnedTab, where: string, got: Got): unknown {
+  const files = got.seen ?? got.now
+  if (files.length === 0) {
+    return { text: `Chrome put the files into the file field (${where}) of tab ${t.tabId}, but the page was not told and the field holds none now; read the page to see whether it has them.` }
+  }
+  const emptied = got.seen !== null && got.now.length === 0 ? ' The page took them and emptied the field, as some pages do: do not upload them again.' : ''
+  return {
+    text: `Put ${files.length} file(s) into the file field (${where}) of tab ${t.tabId}: ${files.join(', ')}. The page got them as if the person had picked them.${emptied}`,
+  }
+}
+
+// watchField notes, in the field's own page, the files it holds when the page is told (its input or change event),
+// before the page's own handlers run: a listener in the capture phase on the field's window (or its shadow root, which
+// change does not leave). this is the field.
+const watchField = `function () {
+  const field = this
+  const root = field.getRootNode()
+  const at = root instanceof Document ? root.defaultView : root
+  const rec = { field, seen: null }
+  const note = (e) => {
+    if (e.target === field && rec.seen === null) rec.seen = Array.from(field.files || [], (f) => f.name + ' (' + f.size + ' bytes)')
+  }
+  at.addEventListener('input', note, true)
+  at.addEventListener('change', note, true)
+  rec.stop = () => {
+    at.removeEventListener('input', note, true)
+    at.removeEventListener('change', note, true)
+  }
+  return rec
+}`
+
+// takeWatch stops a watchField and returns what it saw and what the field holds now. this is the watch.
+const takeWatch = `function () {
+  this.stop()
+  return { seen: this.seen, now: Array.from(this.field.files || [], (f) => f.name + ' (' + f.size + ' bytes)') }
+}`
+
+// setFiles has Chrome put files into a file field (by its object, or by its node in a session) and returns what the page
+// got.
+async function setFiles(tabId: number, paths: string[], node: { objectId?: string; backendNodeId?: number }, sessionId?: string): Promise<Got> {
+  let objectId = node.objectId
+  if (!objectId) {
+    const r = (await debug(tabId, 'DOM.resolveNode', { backendNodeId: node.backendNodeId }, sessionId)) as { object: { objectId?: string } }
+    objectId = r.object.objectId
+  }
+  const watch = objectId
+    ? ((await debug(tabId, 'Runtime.callFunctionOn', { objectId, functionDeclaration: watchField }, sessionId).catch(() => undefined)) as { result?: { objectId?: string } } | undefined)
+    : undefined
   try {
     await debug(tabId, 'DOM.setFileInputFiles', { files: paths, ...node }, sessionId)
   } catch (e) {
@@ -729,19 +777,13 @@ async function setFiles(tabId: number, paths: string[], node: { objectId?: strin
     if (/not allowed/i.test(msg)) throw new Error(noFileAccess)
     throw new Error(`Chrome did not put the files into the field: ${msg}. Nothing was uploaded.`)
   }
-  let objectId = node.objectId
-  if (!objectId) {
-    const r = (await debug(tabId, 'DOM.resolveNode', { backendNodeId: node.backendNodeId }, sessionId)) as { object: { objectId?: string } }
-    objectId = r.object.objectId
+  const names = paths.map((p) => p.split(/[\\/]/).pop() ?? p)
+  const watchId = watch?.result?.objectId
+  if (!watchId) return { seen: null, now: names }
+  const r = (await debug(tabId, 'Runtime.callFunctionOn', { objectId: watchId, functionDeclaration: takeWatch, returnByValue: true }, sessionId)) as {
+    result: { value?: Got }
   }
-  if (!objectId) return paths
-  const r = (await debug(
-    tabId,
-    'Runtime.callFunctionOn',
-    { objectId, functionDeclaration: 'function () { return Array.from(this.files || [], (f) => f.name + " (" + f.size + " bytes)") }', returnByValue: true },
-    sessionId,
-  )) as { result: { value?: string[] } }
-  return r.result.value ?? []
+  return r.result.value ?? { seen: null, now: names }
 }
 
 // markedObject is the element page.js marked, as the debugger names it in the page (its object id).

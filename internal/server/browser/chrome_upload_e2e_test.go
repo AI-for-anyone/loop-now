@@ -41,12 +41,20 @@ const uploadPage = `<!doctype html><html><head><title>Upload test</title>
 <button onclick="window.open('/third')">Open with window.open</button>
 <button onclick="window.open('/fourth', 'p', 'popup,width=300,height=200')">Open a popup</button>
 <label>Queue a file <input type=file id=queue></label>
+<div id=host></div>
 <pre id=got></pre>
 <script>
 for (const id of ['plain', 'hidden', 'hidden2', 'many', 'dropfield', 'queue']) document.getElementById(id).addEventListener('change', (e) => {
   document.getElementById('got').textContent += id + ': ' + [...e.target.files].map((f) => f.name + ' ' + f.size).join(', ') + '\n'
   // After adding the file to its queue, a page can clear the field so the same file can be picked again.
   if (id === 'queue') e.target.value = ''
+})
+// A field in a shadow root (its change event does not leave it) that empties itself too.
+const shadow = document.getElementById('host').attachShadow({ mode: 'open' })
+shadow.innerHTML = '<label>Shadow file <input type=file id=inside></label>'
+shadow.getElementById('inside').addEventListener('change', (e) => {
+  document.getElementById('got').textContent += 'shadow: ' + [...e.target.files].map((f) => f.name + ' ' + f.size).join(', ') + '\n'
+  e.target.value = ''
 })
 </script></body></html>`
 
@@ -340,8 +348,16 @@ func TestRealChromeUploadsAndWhatThePersonSees(t *testing.T) {
 	if !strings.Contains(got(), "queue: clip.mp4 2048") {
 		t.Fatal("the page did not queue clip.mp4 (2048 bytes)")
 	}
-	if isErr || !strings.Contains(out, "Put 1 file(s)") || !strings.Contains(out, "clip.mp4") {
+	if isErr || !strings.Contains(out, "Put 1 file(s)") || !strings.Contains(out, "clip.mp4 (2048 bytes)") || !strings.Contains(out, "emptied the field") {
 		t.Errorf("the page queued clip.mp4 (2048 bytes), but upload_file reported: %s", out)
+	}
+
+	out, isErr, _ = run("upload_file", map[string]any{"tabId": tab, "ref": ref(`button "Shadow file"`), "paths": []string{cover}})
+	if g := got(); !strings.Contains(g, "shadow: cover.jpg 512") {
+		t.Fatalf("the field in a shadow root got:\n%s", g)
+	}
+	if isErr || !strings.Contains(out, "Put 1 file(s)") || !strings.Contains(out, "cover.jpg (512 bytes)") || !strings.Contains(out, "emptied the field") {
+		t.Errorf("the field in a shadow root got cover.jpg, but upload_file reported: %s", out)
 	}
 
 	// Five screenshots of the Agent's tab behind the person's: each its page as it is then, the person's tab in front.
