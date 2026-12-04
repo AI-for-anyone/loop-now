@@ -7,6 +7,7 @@
 // changes which tab the person sees, and no file chooser it opens shows a system window (see choosers.ts).
 import { captureIfFront } from './capture.ts'
 import { chooserNote, Choosers } from './choosers.ts'
+import { Fronts, NO_WINDOW, Openings } from './fronts.ts'
 import { findServer, loopbackServer, NATIVE_HOST, pairWith, type Source } from './connection.ts'
 import { keyEvents, parseKey } from './keys.ts'
 import { Owned, type OwnedTab, type OwnerLabel } from './owned.ts'
@@ -26,10 +27,13 @@ const MAX_SCREENSHOT_WIDTH = 1600
 const REQUEST_TIMEOUT_MS = 15_000
 // How long upload_file waits for the file chooser its click opens (a page may open it a moment later).
 const CHOOSER_WAIT_MS = 5_000
-// How long a click on a page with a file field still waits for a chooser the page opens a moment after it.
-const LATE_CHOOSER_MS = 1_200
+// How long a click on a page with a file field still waits for a chooser the page opens a moment after it (a page's
+// "one second later" comes 1 to 2 s later in a tab in the background, where Chrome runs timers once a second).
+const LATE_CHOOSER_MS = 2_000
 // The attribute that marks an element for the debugger to find (page.ts).
 const MARK = 'data-loop-now-mark'
+// How soon after an Agent tab's page said it opens a tab or window the new one must come to be taken as its.
+const OPENING_MS = 3_000
 
 type State = 'connecting' | 'connected' | 'offline' | 'refused' | 'no-config'
 
@@ -311,6 +315,7 @@ async function call(method: string, p: Record<string, unknown>): Promise<unknown
 }
 
 async function run(method: string, p: Record<string, unknown>, owner: string | undefined, tab: OwnedTab | undefined): Promise<unknown> {
+  if (tab && (method === 'click' || method === 'type' || method === 'press_key' || method === 'upload_file')) await lookBeforeActing(tab.tabId)
   switch (method) {
     case 'tabs_create':
       return await openTab(str(p.url), owner ?? '', (p.label as OwnerLabel | undefined) ?? { agent: '' })
@@ -388,7 +393,9 @@ async function openTab(url: string, owner: string, label: OwnerLabel): Promise<u
   const windowId = await groupWindow()
   let tab: chrome.tabs.Tab
   if (windowId === undefined) {
-    const win = await chrome.windows.create({ url, focused: false })
+    // No Chrome window at all: a window of its own, minimized, so nothing comes over what the person is doing (an
+    // unfocused window still comes to the front on macOS). The Agent reads, captures and acts in it all the same.
+    const win = await chrome.windows.create({ url, focused: false, state: 'minimized' })
     if (!win?.tabs?.[0]) throw new Error('Chrome did not open a window for the tab.')
     tab = win.tabs[0]
   } else {
@@ -522,6 +529,8 @@ interface Session {
 
 const attached = new Map<number, Session>()
 const choosers = new Choosers()
+// When the extension last sent input (mouse, keys, text) to a tab.
+const lastInput = new Map<number, number>()
 
 // catchChoosers has Chrome catch the file choosers of a tab's page (or of one of its frames: sessionId): none shows a
 // system window, each comes as Page.fileChooserOpened. Frames of another site are targets of their own; they are
@@ -567,6 +576,7 @@ async function debug(tabId: number, method: string, params: Record<string, unkno
     clearTimeout(s.timer)
     s.timer = setTimeout(() => void detach(tabId), IDLE_DETACH_MS)
   }
+  if (method.startsWith('Input.')) lastInput.set(tabId, Date.now())
   return await chrome.debugger.sendCommand(sessionId ? { tabId, sessionId } : { tabId }, method, params)
 }
 
@@ -585,7 +595,9 @@ async function paint(tabId: number): Promise<void> {
 
 async function mouseClick(tabId: number, x: number, y: number, button: string, double: boolean): Promise<void> {
   await paint(tabId)
-  await debug(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+  // Not waited for: Chrome answers a mouse move in a tab in the background only after about 5 s (it waits for a frame
+  // that does not come); the press after it delivers it, in order.
+  void debug(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }).catch(() => undefined)
   const clicks = double ? 2 : 1
   for (let n = 1; n <= clicks; n++) {
     await debug(tabId, 'Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button, clickCount: n })
@@ -825,6 +837,7 @@ function sleep(ms: number): Promise<void> {
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   choosers.forget(tabId)
+  lastInput.delete(tabId)
   void loaded.then(() => {
     if (owned.remove(tabId)) {
       clearTimeout(attached.get(tabId)?.timer)
@@ -840,9 +853,52 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
   })
 })
 
+// ---- What the person sees ----
+
+const fronts = new Fronts()
+const openings = new Openings(OPENING_MS)
+
+// lookBeforeActing takes a fresh look at the tab in front of an Agent tab's window and the window with the focus, before
+// a click, typing, a key or an upload in it, which can make its page open a tab or a window.
+async function lookBeforeActing(tabId: number): Promise<void> {
+  const tab = await chrome.tabs.get(tabId)
+  const [front] = await chrome.tabs.query({ active: true, windowId: tab.windowId })
+  if (front?.id !== undefined) fronts.seen(tab.windowId, front.id)
+  const focused = await chrome.windows.getLastFocused().catch(() => undefined)
+  if (focused?.id !== undefined) fronts.focused(focused.focused ? focused.id : NO_WINDOW)
+}
+
+// putBack undoes what a tab an Agent's page opened did to what the person sees: a tab that came to the front of its
+// window goes behind the tab that was in front just before; a window of its own (a popup) is minimized, and the focus
+// goes back to the Chrome window that had it (none when Chrome was not the front app: that cannot be undone here).
+async function putBack(tab: chrome.tabs.Tab): Promise<void> {
+  if (tab.id === undefined) return
+  const before = fronts.shownBefore(tab.windowId, tab.id)
+  if (before !== undefined && before !== tab.id) {
+    await chrome.tabs.update(before, { active: true }).catch(() => undefined)
+    return
+  }
+  const win = await chrome.windows.get(tab.windowId, { populate: true }).catch(() => undefined)
+  if (!win || (win.tabs?.length ?? 0) > 1) return
+  await chrome.windows.update(tab.windowId, { state: 'minimized' }).catch(() => undefined)
+  const focused = fronts.focusedBefore(tab.windowId)
+  if (focused !== undefined && focused !== NO_WINDOW && focused !== tab.windowId) await chrome.windows.update(focused, { focused: true }).catch(() => undefined)
+}
+
+chrome.tabs.onActivated.addListener((info) => fronts.activated(info.windowId, info.tabId))
+chrome.windows.onFocusChanged.addListener((windowId) => fronts.focused(windowId))
+chrome.windows.onRemoved.addListener((windowId) => fronts.windowClosed(windowId))
+
+// A tab created just after an Agent tab's page said it opens one is that Agent's (Chrome names the tab in front as its
+// opener, mostly the person's own); one whose opener is an Agent tab is too. Either way, what the person saw comes back
+// at once.
 chrome.tabs.onCreated.addListener((tab) => {
+  if (tab.id === undefined) return
+  const from = openings.take(Date.now())
+  if (from !== undefined && tab.active) void putBack(tab)
   void loaded.then(async () => {
-    const t = tab.id === undefined ? undefined : owned.adopt(tab.id, tab.openerTabId, tab.pendingUrl ?? tab.url ?? '', tab.title ?? '', Date.now())
+    const opener = from !== undefined && owned.has(from) ? from : tab.openerTabId
+    const t = owned.adopt(tab.id!, opener, tab.pendingUrl ?? tab.url ?? '', tab.title ?? '', Date.now())
     if (!t) return
     await addToGroup(t.tabId).catch(() => undefined)
     tabsChanged()
@@ -861,7 +917,11 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
   const tabId = source.tabId
   if (tabId === undefined) return
   const p = (params ?? {}) as { backendNodeId?: unknown; mode?: unknown; sessionId?: unknown; targetInfo?: { type?: unknown } }
-  if (method === 'Page.fileChooserOpened') {
+  if (method === 'Page.windowOpen') {
+    // Its page opens a tab or a window after the Agent's input (not the person's own click in the tab).
+    const input = lastInput.get(tabId)
+    if (owned.has(tabId) && input !== undefined && Date.now() - input <= OPENING_MS) openings.opening(tabId, Date.now())
+  } else if (method === 'Page.fileChooserOpened') {
     const backendNodeId = typeof p.backendNodeId === 'number' ? p.backendNodeId : undefined
     // The field's ref, for the Agent; a field in a frame has none.
     const ref = backendNodeId !== undefined && !source.sessionId ? refOfNode(tabId, backendNodeId).catch(() => undefined) : undefined

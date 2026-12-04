@@ -87,7 +87,7 @@ interface LoopNowPage {
         const type = (el as HTMLInputElement).type
         if (type === 'hidden') return ''
         if (type === 'checkbox' || type === 'radio') return type
-        if (type === 'button' || type === 'submit' || type === 'reset' || type === 'image') return 'button'
+        if (type === 'button' || type === 'submit' || type === 'reset' || type === 'image' || type === 'file') return 'button'
         if (type === 'range') return 'slider'
         if (type === 'number') return 'spinbutton'
         if (type === 'search') return 'searchbox'
@@ -135,7 +135,11 @@ interface LoopNowPage {
   const extras = (el: Element, role: string): string => {
     const parts: string[] = []
     if (role === 'heading') parts.push(`level=${el.tagName.match(/^H(\d)$/)?.[1] ?? el.getAttribute('aria-level') ?? ''}`)
-    if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+    if (el instanceof HTMLInputElement && el.type === 'file') {
+      // A file field: upload_file takes its ref.
+      parts.push(el.multiple ? 'file-field(several files)' : 'file-field')
+      if (el.files?.length) parts.push(`files="${clean([...el.files].map((f) => f.name).join(', '), 80)}"`)
+    } else if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
       if (el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio')) parts.push(el.checked ? 'checked' : 'unchecked')
       else if (el.type !== 'password' && el.value) parts.push(`value="${clean(el.value, 80)}"`)
       else if (el.type === 'password' && el.value) parts.push('value=(hidden)')
