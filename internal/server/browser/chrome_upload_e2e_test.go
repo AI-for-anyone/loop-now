@@ -364,11 +364,12 @@ func TestRealChromeUploadsAndWhatThePersonSees(t *testing.T) {
 			t.Fatal(err)
 		}
 		bounds := img.Bounds()
-		r, g, bl, _ := img.At(bounds.Max.X-5, bounds.Max.Y-5).RGBA()
+		// Away from the edges, where a visible window has scroll bars.
+		r, g, bl, _ := img.At(bounds.Max.X-60, bounds.Max.Y-30).RGBA()
 		px := [3]int{int(r >> 8), int(g >> 8), int(bl >> 8)}
 		for k := range px {
 			if d := px[k] - color[k]; d > 24 || d < -24 {
-				t.Fatalf("screenshot %d shows %v at its corner, the page is %v (%dx%d)", i, px, color, bounds.Dx(), bounds.Dy())
+				t.Fatalf("screenshot %d shows %v near its corner, the page is %v (%dx%d)", i, px, color, bounds.Dx(), bounds.Dy())
 			}
 		}
 		stillMine(fmt.Sprintf("screenshot %d", i))
@@ -400,31 +401,41 @@ func TestRealChromeUploadsAndWhatThePersonSees(t *testing.T) {
 		stillMine("click " + c.link)
 		t.Logf("%s: tabs that came to the front meanwhile: %s", c.path, shown())
 	}
-	popup := worker(`chrome.tabs.query({url: '` + srv.URL + `/fourth'}).then(([t]) => chrome.windows.get(t.windowId)).then((w) => w.type + ' ' + w.state)`)
-	t.Logf("the popup window: %s", popup)
-	if visible && popup != `"popup minimized"` {
-		t.Fatalf("the popup window: %s", popup)
+	// The popup's tab joined the group in the person's window (Chrome closed the popup), behind their tab.
+	time.Sleep(2 * time.Second)
+	popup := worker(`chrome.tabs.query({url: '` + srv.URL + `/fourth'}).then(([t]) => chrome.windows.get(t.windowId).then((w) => [w.type, w.state, t.active, t.groupId !== -1].join(' ')))`)
+	if popup != `"normal normal false true"` {
+		t.Fatalf("the popup's tab (window type, state, in front, grouped): %s", popup)
 	}
+	stillMine("the popup")
 
-	if !visible {
-		return
-	}
-	// No Chrome window at all: tabs_create opens a minimized one, which shows nothing on the screen.
+	// No Chrome window at all: tabs_create opens a minimized one (on the screen: nothing shows), and the Agent works in it.
 	worker(`chrome.windows.getAll().then((ws) => Promise.all(ws.map((w) => chrome.windows.remove(w.id))))`)
 	time.Sleep(time.Second)
-	empty := screenWindows(t, c.cmd.Process.Pid)
+	var empty []string
+	if visible {
+		empty = screenWindows(t, c.cmd.Process.Pid)
+	}
 	if out, isErr, _ := run("tabs_create", map[string]any{"url": srv.URL + "/alone"}); isErr {
 		t.Fatalf("tabs_create with no window: %s", out)
 	}
 	time.Sleep(time.Second)
-	if now := screenWindows(t, c.cmd.Process.Pid); strings.Join(now, " ") != strings.Join(empty, " ") {
-		t.Fatalf("tabs_create with no window showed a window:\nbefore %v\nafter  %v", empty, now)
+	state := worker(`chrome.tabs.query({url: '` + srv.URL + `/alone'}).then(([t]) => chrome.windows.get(t.windowId)).then((w) => w.state)`)
+	t.Logf("the window of the tab opened with no window: %s", state)
+	if visible {
+		if now := screenWindows(t, c.cmd.Process.Pid); strings.Join(now, " ") != strings.Join(empty, " ") {
+			t.Fatalf("tabs_create with no window showed a window:\nbefore %v\nafter  %v", empty, now)
+		}
+		if state != `"minimized"` {
+			t.Fatalf("the window of the tab opened with no window: %s", state)
+		}
 	}
-	if w := worker(`chrome.tabs.query({url: '` + srv.URL + `/alone'}).then(([t]) => chrome.windows.get(t.windowId)).then((w) => w.state)`); w != `"minimized"` {
-		t.Fatalf("the window of the tab opened with no window: %s", w)
+	alone := tabOf(t, run, "/alone")
+	if out, _, images := run("screenshot", map[string]any{"tabId": alone}); len(images) != 1 {
+		t.Fatalf("a screenshot in that window: %s", out)
 	}
-	if out, _, images := run("screenshot", map[string]any{"tabId": tabOf(t, run, "/alone")}); len(images) != 1 {
-		t.Fatalf("a screenshot in the minimized window: %s", out)
+	if text, isErr, _ := run("get_page_text", map[string]any{"tabId": alone}); isErr || !strings.Contains(text, "/alone") {
+		t.Fatalf("reading in that window: %s", text)
 	}
 }
 

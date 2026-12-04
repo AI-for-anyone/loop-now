@@ -46,7 +46,8 @@ extension, the folder is refreshed and the extension reloads itself.
   no file window; the Agent is told to use `upload_file`, which puts files of this computer straight into the page's
   upload field. A page's own file picker (`showOpenFilePicker`) is answered as if you cancelled it.
 - The tab you look at stays in front: an Agent works in its tabs behind yours, screenshots included. A tab its page opens
-  (a link to a new tab) joins its group behind your tab; a popup window it opens is minimized. With no Chrome window
+  (a link to a new tab) joins its group behind your tab, and so does the tab of a popup window it opens (a popup that
+  cannot join is minimized). With no Chrome window
   open, an Agent's first tab opens in a minimized window.
 - A task step's tabs close when the task ends; an Agent's chat keeps its tabs until it or you close them.
 

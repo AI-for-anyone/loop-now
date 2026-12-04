@@ -868,21 +868,35 @@ async function lookBeforeActing(tabId: number): Promise<void> {
   if (focused?.id !== undefined) fronts.focused(focused.focused ? focused.id : NO_WINDOW)
 }
 
-// putBack undoes what a tab an Agent's page opened did to what the person sees: a tab that came to the front of its
-// window goes behind the tab that was in front just before; a window of its own (a popup) is minimized, and the focus
-// goes back to the Chrome window that had it (none when Chrome was not the front app: that cannot be undone here).
+// putBack puts the tab that was in front of a window just before an Agent's page opened a tab there back in front.
 async function putBack(tab: chrome.tabs.Tab): Promise<void> {
-  if (tab.id === undefined) return
-  const before = fronts.shownBefore(tab.windowId, tab.id)
-  if (before !== undefined && before !== tab.id) {
-    await chrome.tabs.update(before, { active: true }).catch(() => undefined)
-    return
+  const before = tab.id === undefined ? undefined : fronts.shownBefore(tab.windowId, tab.id)
+  if (before !== undefined && before !== tab.id) await chrome.tabs.update(before, { active: true }).catch(() => undefined)
+}
+
+// keepAway deals with a window of its own an Agent's page opened (a popup), once its tab joined the Loop Now group:
+// joining moved the tab into the group's window, behind the tab in front there, and Chrome closed the popup; when it did
+// not (no group window), the popup is minimized. Either way the focus goes back to the Chrome window that had it (none
+// when Chrome was not the front app: the popup brought Chrome forward, which cannot be undone here).
+async function keepAway(tabId: number, popupWindowId: number): Promise<void> {
+  const focused = fronts.focusedBefore(popupWindowId)
+  const refocus = async () => {
+    if (focused !== undefined && focused !== NO_WINDOW && focused !== popupWindowId) await chrome.windows.update(focused, { focused: true }).catch(() => undefined)
   }
-  const win = await chrome.windows.get(tab.windowId, { populate: true }).catch(() => undefined)
-  if (!win || (win.tabs?.length ?? 0) > 1) return
-  await chrome.windows.update(tab.windowId, { state: 'minimized' }).catch(() => undefined)
-  const focused = fronts.focusedBefore(tab.windowId)
-  if (focused !== undefined && focused !== NO_WINDOW && focused !== tab.windowId) await chrome.windows.update(focused, { focused: true }).catch(() => undefined)
+  // Chrome shows a new window a moment after it says it made it, and a window not shown yet is not minimized: keep
+  // minimizing it until it stays so.
+  for (let i = 0; i < 20; i++) {
+    const tab = await chrome.tabs.get(tabId).catch(() => undefined)
+    if (!tab) return
+    if (tab.windowId !== popupWindowId) return await refocus()
+    const w = await chrome.windows.get(popupWindowId).catch(() => undefined)
+    if (!w) return
+    if (w.state !== 'minimized') {
+      await chrome.windows.update(popupWindowId, { state: 'minimized' }).catch(() => undefined)
+      await refocus()
+    }
+    await sleep(100)
+  }
 }
 
 chrome.tabs.onActivated.addListener((info) => fronts.activated(info.windowId, info.tabId))
@@ -895,12 +909,15 @@ chrome.windows.onRemoved.addListener((windowId) => fronts.windowClosed(windowId)
 chrome.tabs.onCreated.addListener((tab) => {
   if (tab.id === undefined) return
   const from = openings.take(Date.now())
-  if (from !== undefined && tab.active) void putBack(tab)
+  // A tab opened in the window the Agent acted in: the tab in front before comes back at once.
+  const inWindow = from !== undefined && tab.active && fronts.shownBefore(tab.windowId, tab.id) !== undefined
+  if (inWindow) void putBack(tab)
   void loaded.then(async () => {
     const opener = from !== undefined && owned.has(from) ? from : tab.openerTabId
     const t = owned.adopt(tab.id!, opener, tab.pendingUrl ?? tab.url ?? '', tab.title ?? '', Date.now())
     if (!t) return
     await addToGroup(t.tabId).catch(() => undefined)
+    if (from !== undefined && !inWindow) await keepAway(t.tabId, tab.windowId)
     tabsChanged()
   })
 })
