@@ -450,7 +450,7 @@ func TestBrowserPromptSection(t *testing.T) {
 				return
 			}
 			_, body, _ := strings.Cut(prompt, "\n## Browser\n")
-			for _, want := range []string{"Chrome", `"Loop Now" tab group`, "loop-now-browser", "hand"} {
+			for _, want := range []string{"Chrome", `"Loop Now" tab group`, "loop-now-browser", "hand", "use upload_file"} {
 				if !strings.Contains(body, want) {
 					t.Fatalf("the section does not say %q:\n%s", want, body)
 				}

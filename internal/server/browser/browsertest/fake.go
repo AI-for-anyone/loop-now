@@ -64,7 +64,17 @@ type Extension struct {
 	// holdResult are the methods whose calls act at once and hold only their answer.
 	holdResult map[string]chan struct{}
 	element    map[string]string // ref -> name, for describe
-	done       chan struct{}
+	// noWindow: Chrome has no window open, so tabs_create answers the no_window error (see NoWindow).
+	noWindow bool
+	done     chan struct{}
+}
+
+// NoWindow makes Chrome have no window open (or have one again): tabs_create then answers with the no_window error code,
+// as the extension does.
+func (e *Extension) NoWindow(none bool) {
+	e.mu.Lock()
+	e.noWindow = none
+	e.mu.Unlock()
 }
 
 // Options of a fake connection.
@@ -402,7 +412,9 @@ func (e *Extension) loop() {
 					result = e.answerTabs()
 				}
 				msg := map[string]any{"type": "result", "id": m.ID}
-				if errText != "" {
+				if errText == "no window" {
+					msg["error"], msg["code"] = "Chrome has no window open.", "no_window"
+				} else if errText != "" {
 					msg["error"] = errText
 				} else {
 					msg["result"] = result
@@ -458,6 +470,9 @@ func (e *Extension) answer(method string, p map[string]any) (any, string, bool) 
 	}
 	switch method {
 	case "tabs_create":
+		if e.noWindow {
+			return nil, "no window", false
+		}
 		id := e.next
 		e.next++
 		nt := &Tab{TabID: id, URL: str(p["url"]), Title: "Page " + str(p["url"]), Owner: owner, OpenedAt: time.Now().UnixMilli()}
@@ -477,7 +492,7 @@ func (e *Extension) answer(method string, p map[string]any) (any, string, bool) 
 		return map[string]any{"text": method + " of " + t.URL}, "", false
 	case "screenshot":
 		return map[string]any{"text": "Screenshot of tab", "image": map[string]any{"data": base64.StdEncoding.EncodeToString([]byte("jpeg")), "mimeType": "image/jpeg", "width": 2, "height": 3}}, "", false
-	case "click", "type", "press_key", "scroll", "wait":
+	case "click", "type", "press_key", "upload_file", "scroll", "wait":
 		return map[string]any{"text": strings.ReplaceAll(method, "_", " ") + " done"}, "", false
 	case "tabs_close":
 		delete(e.tabs, t.TabID)

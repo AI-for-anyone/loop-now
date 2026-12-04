@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math"
 	"net/url"
+	"path/filepath"
 	"strings"
 )
 
@@ -27,6 +28,7 @@ const (
 	Click       = "click"
 	Type        = "type"
 	PressKey    = "press_key"
+	UploadFile  = "upload_file"
 	Scroll      = "scroll"
 	TabsClose   = "tabs_close"
 	Wait        = "wait"
@@ -72,14 +74,16 @@ var tools = []Tool{
 		InputSchema: schema(tabProp, "tabId")},
 	{Name: Find, NeedsTab: true, Description: "Find elements in one of your tabs whose name or text contains the words given (not case sensitive); returns them with their refs.",
 		InputSchema: schema(tabProp+`, "text": {"type": "string", "minLength": 1, "description": "The words to look for"}`, "tabId", "text")},
-	{Name: Screenshot, NeedsTab: true, Description: "Take a screenshot of the visible part of one of your tabs (it becomes the shown tab of its window). The image is in the page's CSS pixels: its x and y are what click takes.",
+	{Name: Screenshot, NeedsTab: true, Description: "Take a screenshot of the visible part of one of your tabs as it is now, without bringing it to the front (the person keeps seeing their own tab). The image is in the page's CSS pixels: its x and y are what click takes.",
 		InputSchema: schema(tabProp, "tabId")},
-	{Name: Click, Acts: true, NeedsTab: true, Description: "Click an element of one of your tabs by its ref (from read_page or find), or at x and y (from a screenshot). The person may be asked to allow it first.",
+	{Name: Click, Acts: true, NeedsTab: true, Description: "Click an element of one of your tabs by its ref (from read_page or find), or at x and y (from a screenshot). A click that makes the page ask for a file opens no window: the result says so, and upload_file puts the files in. The person may be asked to allow it first.",
 		InputSchema: schema(tabProp+`, "ref": {"type": "string", "description": "The element's ref, such as e12"}, "x": {"type": "number", "description": "With y instead of ref: the point to click, in CSS pixels"}, "y": {"type": "number"}, "button": {"type": "string", "enum": ["left", "right", "middle"], "description": "left by default"}, "double": {"type": "boolean", "description": "A double click"}`, "tabId")},
 	{Name: Type, Acts: true, NeedsTab: true, Description: "Type text into the element with ref (it is clicked first) or into what has the focus in one of your tabs. clear replaces what the field holds. The person may be asked to allow it first.",
 		InputSchema: schema(tabProp+`, "text": {"type": "string", "description": "The text to type"}, "ref": {"type": "string", "description": "The field's ref; the focused element when left out"}, "clear": {"type": "boolean", "description": "Select what the field holds first, so the text replaces it"}`, "tabId", "text")},
 	{Name: PressKey, Acts: true, NeedsTab: true, Description: "Press a key or a combination in one of your tabs, such as Enter, Tab, Escape, Backspace, ArrowDown, PageDown, Control+a or Meta+Enter (Meta is Cmd on a Mac). The person may be asked to allow it first.",
 		InputSchema: schema(tabProp+`, "key": {"type": "string", "minLength": 1, "description": "The key, with modifiers joined by +"}`, "tabId", "key")},
+	{Name: UploadFile, Acts: true, NeedsTab: true, Description: "Put files of this computer into a page's file field (an upload) in one of your tabs: ref (or x and y) is the field (an input of type file) or the button or area that opens the page's file chooser, which then gets the files; the page sees them as if the person had picked them. This is the only way to upload: never click an upload button to pick files (no system window opens for you, and you could not use one). The person may be asked to allow it first, with the files and the site named.",
+		InputSchema: schema(tabProp+`, "ref": {"type": "string", "minLength": 1, "description": "The file field's ref, or the ref of the button or area that opens the file chooser"}, "x": {"type": "number", "description": "With y instead of ref: the point to click to open the file chooser, in CSS pixels"}, "y": {"type": "number"}, "paths": {"type": "array", "minItems": 1, "maxItems": 100, "items": {"type": "string", "minLength": 1}, "description": "Absolute paths of the files on this computer, one or more (more only when the field takes several)"}`, "tabId", "paths")},
 	{Name: Scroll, NeedsTab: true, Description: "Scroll one of your tabs up, down, left or right (by amount CSS pixels; most of a screen by default), or scroll the element with ref into view.",
 		InputSchema: schema(tabProp+`, "direction": {"type": "string", "enum": ["up", "down", "left", "right"]}, "amount": {"type": "number", "exclusiveMinimum": 0, "description": "CSS pixels"}, "ref": {"type": "string", "description": "Scroll this element into view instead"}`, "tabId")},
 	{Name: TabsClose, Acts: true, NeedsTab: true, Description: "Close one of your tabs. Close the tabs you no longer need when you are done.",
@@ -140,6 +144,7 @@ type Input struct {
 	Direction string   `json:"direction,omitempty"`
 	Amount    *float64 `json:"amount,omitempty"`
 	Seconds   *float64 `json:"seconds,omitempty"`
+	Paths     []string `json:"paths,omitempty"`
 }
 
 // Tab is the tab the input names (0 and false when it names none).
@@ -155,6 +160,9 @@ func History(u string) bool { return u == "back" || u == "forward" }
 
 // MaxWait is the longest wait.
 const MaxWait = 30.0
+
+// maxUpload is the most files one upload_file takes.
+const maxUpload = 100
 
 // InputError says what is wrong with a tool's input.
 type InputError struct{ Msg string }
@@ -221,6 +229,24 @@ func Parse(name string, raw json.RawMessage) (Tool, Input, error) {
 	case PressKey:
 		if strings.TrimSpace(in.Key) == "" {
 			return t, in, bad("press_key needs the key.")
+		}
+	case UploadFile:
+		switch {
+		case in.Ref != "" && (in.X != nil || in.Y != nil):
+			return t, in, bad("upload_file takes either ref or x and y, not both.")
+		case in.Ref == "" && (in.X == nil || in.Y == nil):
+			return t, in, bad("upload_file needs ref (the file field, or the button that opens the file chooser), or both x and y.")
+		case in.X != nil && (!finite(*in.X) || !finite(*in.Y) || *in.X < 0 || *in.Y < 0):
+			return t, in, bad("x and y must be numbers of zero or more.")
+		case len(in.Paths) == 0:
+			return t, in, bad("upload_file needs paths: the absolute paths of the files to upload.")
+		case len(in.Paths) > maxUpload:
+			return t, in, bad("upload_file takes at most %d files at once.", maxUpload)
+		}
+		for _, p := range in.Paths {
+			if !filepath.IsAbs(p) {
+				return t, in, bad("%q is not an absolute path: give each file's full path on this computer (no ~, no relative path).", p)
+			}
 		}
 	case Scroll:
 		if in.Ref == "" && in.Direction == "" {

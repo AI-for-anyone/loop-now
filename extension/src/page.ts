@@ -12,6 +12,13 @@ interface LoopNowPage {
   hasText(text: string): boolean
   selectFocused(): void
   viewport(): { width: number; height: number; dpr: number }
+  // mark puts a mark (an attribute the debugger can find the element by) on the element with ref, and says whether it
+  // is a file field; markedRef is the ref of the element with a mark (which goes), unmark takes a mark away.
+  mark(ref: string, mark: string): { file: boolean; multiple: boolean; disabled: boolean }
+  markedRef(mark: string): string | null
+  unmark(mark: string): void
+  // hasFileField: the page has a file field (an input of type file), shown or not.
+  hasFileField(): boolean
 }
 
 ;(() => {
@@ -80,7 +87,7 @@ interface LoopNowPage {
         const type = (el as HTMLInputElement).type
         if (type === 'hidden') return ''
         if (type === 'checkbox' || type === 'radio') return type
-        if (type === 'button' || type === 'submit' || type === 'reset' || type === 'image') return 'button'
+        if (type === 'button' || type === 'submit' || type === 'reset' || type === 'image' || type === 'file') return 'button'
         if (type === 'range') return 'slider'
         if (type === 'number') return 'spinbutton'
         if (type === 'search') return 'searchbox'
@@ -128,7 +135,11 @@ interface LoopNowPage {
   const extras = (el: Element, role: string): string => {
     const parts: string[] = []
     if (role === 'heading') parts.push(`level=${el.tagName.match(/^H(\d)$/)?.[1] ?? el.getAttribute('aria-level') ?? ''}`)
-    if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+    if (el instanceof HTMLInputElement && el.type === 'file') {
+      // A file field: upload_file takes its ref.
+      parts.push(el.multiple ? 'file-field(several files)' : 'file-field')
+      if (el.files?.length) parts.push(`files="${clean([...el.files].map((f) => f.name).join(', '), 80)}"`)
+    } else if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
       if (el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio')) parts.push(el.checked ? 'checked' : 'unchecked')
       else if (el.type !== 'password' && el.value) parts.push(`value="${clean(el.value, 80)}"`)
       else if (el.type === 'password' && el.value) parts.push('value=(hidden)')
@@ -289,5 +300,42 @@ interface LoopNowPage {
 
   const viewport = () => ({ width: innerWidth, height: innerHeight, dpr: devicePixelRatio })
 
-  g.__loopNow = { snapshot, text, find, describe, center, scroll, hasText, selectFocused, viewport }
+  const MARK = 'data-loop-now-mark'
+
+  // deep finds the first element matching selector in the document and in the open shadow roots inside it.
+  const deep = (root: ParentNode, selector: string): Element | null => {
+    const hit = root.querySelector(selector)
+    if (hit) return hit
+    for (const el of root.querySelectorAll('*')) {
+      if (el.shadowRoot) {
+        const inner = deep(el.shadowRoot, selector)
+        if (inner) return inner
+      }
+    }
+    return null
+  }
+
+  const marked = (m: string): Element | null => deep(document, `[${MARK}="${CSS.escape(m)}"]`)
+
+  const mark: LoopNowPage['mark'] = (ref, m) => {
+    const el = elementOf(ref)
+    el.setAttribute(MARK, m)
+    const file = el instanceof HTMLInputElement && el.type === 'file'
+    return { file, multiple: file && (el as HTMLInputElement).multiple, disabled: file && (el as HTMLInputElement).disabled }
+  }
+
+  const markedRef = (m: string): string | null => {
+    const el = marked(m)
+    if (!el) return null
+    el.removeAttribute(MARK)
+    return refOf(el)
+  }
+
+  const unmark = (m: string): void => {
+    marked(m)?.removeAttribute(MARK)
+  }
+
+  const hasFileField = (): boolean => deep(document, 'input[type="file" i]') !== null
+
+  g.__loopNow = { snapshot, text, find, describe, center, scroll, hasText, selectFocused, viewport, mark, markedRef, unmark, hasFileField }
 })()

@@ -49,7 +49,7 @@ promo tile are in `screenshots/`, the store icon is `icon-128.png`; how they are
 | --- | --- |
 | `tabGroups` | Keeps every tab an Agent opens in one "Loop Now" tab group, so the person sees which tabs Agents use, and takes a tab out of the group when the person takes it back. |
 | `scripting` | Runs the extension's own script in a tab of the "Loop Now" group to read the page for the Agent (text, an outline of the elements, finding text, scrolling). |
-| `debugger` | Clicks, types and presses keys in a tab of the "Loop Now" group with trusted input events, when an Agent acts (Loop Now asks the person first unless they allowed that Agent on the site or gave it full access). It attaches only while the Agent acts and detaches about 10 seconds after. |
+| `debugger` | Clicks, types and presses keys in a tab of the "Loop Now" group with trusted input events, when an Agent acts (Loop Now asks the person first unless they allowed that Agent on the site or gave it full access). While it acts, it keeps the page's file chooser from opening a system window over the person's Chrome, and puts the files the Agent uploads into the page's upload field (named to the person first). It takes a screenshot of an Agent tab that is not in front, so the tab the person looks at stays in front. It attaches only while the Agent acts and detaches about 10 seconds after. |
 | `storage` | Keeps the local Loop Now's address and connection key (local storage) and the list of Agent tabs (session storage). |
 | `alarms` | Wakes the extension every 30 seconds to reconnect to Loop Now when Loop Now restarts. |
 | `nativeMessaging` | Asks Loop Now's helper on the same computer (`app.loop_now.browser`) for Loop Now's local address and key, so the extension connects without any setup. |

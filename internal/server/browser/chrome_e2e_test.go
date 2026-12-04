@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -66,7 +67,11 @@ func startChrome(t *testing.T, bin, profile string, extra ...string) *chromePipe
 	if len(extra) == 0 {
 		extra = []string{"--headless=new"}
 	}
-	cmd := exec.Command(bin, append(append(args, extra...), "about:blank")...)
+	args = append(args, extra...)
+	if !slices.Contains(extra, "--no-startup-window") {
+		args = append(args, "about:blank")
+	}
+	cmd := exec.Command(bin, args...)
 	cmd.ExtraFiles = []*os.File{inR, outW}
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -468,9 +473,11 @@ func TestRealChrome(t *testing.T) {
 
 // TestRealChromeDebuggerBar checks Chrome's "started debugging this browser" bar on a visible window
 // (LOOP_NOW_TEST_CHROME_VISIBLE=1 with LOOP_NOW_TEST_CHROME and LOOP_NOW_TEST_EXTENSION_DIR; it opens a Chrome window on
-// the screen for about a minute, muted): reading and screenshots never show it; a click shows it (the page's viewport
-// gets shorter by the bar's height), it stays while the Agent keeps acting, and it goes about 15 s after the last
-// action. LOOP_NOW_TEST_SHOTS names a folder for screen captures of the window at each point.
+// the screen for about a minute and a half, muted): reading, and screenshots of an Agent tab the person has in front,
+// never show it; a click shows it (the page's viewport gets shorter by the bar's height), it stays while the Agent keeps
+// acting, and it goes about 15 s after the last action. A screenshot of an Agent tab behind the person's tab shows it
+// too (Chrome draws that tab through the debugger), for about 15 s. LOOP_NOW_TEST_SHOTS names a folder for screen
+// captures of the window at each point.
 func TestRealChromeDebuggerBar(t *testing.T) {
 	bin, ext := os.Getenv("LOOP_NOW_TEST_CHROME"), os.Getenv("LOOP_NOW_TEST_EXTENSION_DIR")
 	if bin == "" || ext == "" || os.Getenv("LOOP_NOW_TEST_CHROME_VISIBLE") != "1" {
@@ -546,16 +553,17 @@ func TestRealChromeDebuggerBar(t *testing.T) {
 		SessionID string `json:"sessionId"`
 	}
 	_ = json.Unmarshal(c.send(t, "Target.attachToTarget", map[string]any{"targetId": page, "flatten": true}), &attached)
-	height := func() int {
+	heightOf := func(session string) int {
 		t.Helper()
 		var r struct {
 			Result struct {
 				Value int `json:"value"`
 			} `json:"result"`
 		}
-		_ = json.Unmarshal(c.sendTo(t, attached.SessionID, "Runtime.evaluate", map[string]any{"expression": "innerHeight", "returnByValue": true}), &r)
+		_ = json.Unmarshal(c.sendTo(t, session, "Runtime.evaluate", map[string]any{"expression": "innerHeight", "returnByValue": true}), &r)
 		return r.Result.Value
 	}
+	height := func() int { return heightOf(attached.SessionID) }
 	shots := os.Getenv("LOOP_NOW_TEST_SHOTS")
 	shoot := func(name string) {
 		if shots == "" {
@@ -566,9 +574,11 @@ func TestRealChromeDebuggerBar(t *testing.T) {
 			t.Logf("no screen capture %s (Screen Recording permission?): %v %s", name, err, out)
 		}
 	}
-	run("screenshot", map[string]any{"tabId": tab}) // brings the tab to the front
+	// The person looks at the Agent's tab (the test brings it to the front, as the person would).
+	c.send(t, "Target.activateTarget", map[string]any{"targetId": page})
 	time.Sleep(time.Second)
 	plain := height()
+	run("screenshot", map[string]any{"tabId": tab})
 	run("read_page", map[string]any{"tabId": tab})
 	run("get_page_text", map[string]any{"tabId": tab})
 	run("scroll", map[string]any{"tabId": tab, "direction": "down", "amount": 300})
@@ -602,8 +612,26 @@ func TestRealChromeDebuggerBar(t *testing.T) {
 	run("screenshot", map[string]any{"tabId": tab})
 	time.Sleep(time.Second)
 	if h := height(); h != plain {
-		t.Fatalf("a screenshot after the bar went brought it back: %d", h)
+		t.Fatalf("a screenshot of the tab in front brought the bar back: %d", h)
 	}
+	// The person goes to a tab of their own; a screenshot of the Agent's tab behind it shows the bar for about 15 s.
+	var mine struct {
+		TargetID string `json:"targetId"`
+	}
+	_ = json.Unmarshal(c.send(t, "Target.createTarget", map[string]any{"url": "about:blank"}), &mine)
+	c.send(t, "Target.activateTarget", map[string]any{"targetId": mine.TargetID})
+	var mineSession struct {
+		SessionID string `json:"sessionId"`
+	}
+	_ = json.Unmarshal(c.send(t, "Target.attachToTarget", map[string]any{"targetId": mine.TargetID, "flatten": true}), &mineSession)
+	time.Sleep(time.Second)
+	theirs := heightOf(mineSession.SessionID)
+	run("screenshot", map[string]any{"tabId": tab})
+	shot := time.Now()
+	waitFor("the bar shows after a screenshot behind the person's tab", func() bool { return heightOf(mineSession.SessionID) < theirs }, 5*time.Second)
+	shoot("5-screenshot-behind")
+	waitFor("the bar goes after that screenshot", func() bool { return heightOf(mineSession.SessionID) == theirs }, 20*time.Second)
+	t.Logf("a screenshot behind the person's tab showed the bar for %s", time.Since(shot).Round(100*time.Millisecond))
 }
 
 // TestRealChromeListsAPageThatKeepsChanging checks, in a real Chrome, that the extension still sends its list of Agent

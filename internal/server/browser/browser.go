@@ -238,8 +238,19 @@ func (s *Service) run(ctx context.Context, who Who, caller Caller, tool browsert
 		s.forget(t.ID)
 		return textResult(fmt.Sprintf("You gave tab %d back to the person: it was theirs, so it stays open, out of the Loop Now group.", t.ID)), nil
 	}
+	var files []upload
+	if tool.Name == browsertools.UploadFile {
+		// Before anyone is asked: an extension that cannot do it, and files that are not there, are said at once.
+		if !atLeast(conn.version, uploadSince) {
+			return failed(s.tooOldToUpload(conn.version)), nil
+		}
+		var err error
+		if files, err = checkFiles(in.Paths); err != nil {
+			return failed(err.Error()), nil
+		}
+	}
 	if tool.Acts && caller.Mode != executor.ModeFull {
-		ask, err := s.approval(ctx, conn, tool, in, t)
+		ask, err := s.approval(ctx, conn, tool, in, t, files)
 		if err != nil {
 			return apitypes.BrowserActionResult{}, err
 		}
@@ -281,6 +292,11 @@ func (s *Service) run(ctx context.Context, who Who, caller Caller, tool browsert
 	}
 	var out callResult
 	if err := conn.call(ctx, timeout, tool.Name, params, &out); err != nil {
+		if ee, ok := errors.AsType[*extError](err); ok && ee.code == codeNoWindow {
+			res := failed(noWindow)
+			res.Code = apitypes.BrowserNoWindow
+			return res, nil
+		}
 		return apitypes.BrowserActionResult{}, err
 	}
 	if out.Tab != nil {
@@ -335,7 +351,7 @@ func (s *Service) sleep(ctx context.Context, seconds float64) (apitypes.BrowserA
 
 // approval is what to ask the person before an acting tool, or nil when it needs no asking (going to another page of
 // the same site).
-func (s *Service) approval(ctx context.Context, conn *extConn, tool browsertools.Tool, in browsertools.Input, t *tab) (*executor.PermissionAsk, error) {
+func (s *Service) approval(ctx context.Context, conn *extConn, tool browsertools.Tool, in browsertools.Input, t *tab, files []upload) (*executor.PermissionAsk, error) {
 	b := &executor.PermissionBrowser{}
 	var title, detail string
 	page := ""
@@ -358,7 +374,7 @@ func (s *Service) approval(ctx context.Context, conn *extConn, tool browsertools
 			title = "Chrome: go to " + in.URL
 		}
 		detail = fmt.Sprintf("navigate tab %d to %s\nfrom %s", t.ID, in.URL, page)
-	case browsertools.Click, browsertools.Type:
+	case browsertools.Click, browsertools.Type, browsertools.UploadFile:
 		var d describeResult
 		p := map[string]any{"tabId": t.ID, "owner": t.Instance.String()}
 		if in.Ref != "" {
@@ -390,11 +406,25 @@ func (s *Service) approval(ctx context.Context, conn *extConn, tool browsertools
 		} else if where != "" {
 			where = "ref=" + where
 		}
-		if tool.Name == browsertools.Click {
+		switch tool.Name {
+		case browsertools.UploadFile:
+			// Which files go to which site: their names and sizes in the title and target, their full paths in the detail.
+			b.Action, b.Target = "upload", uploadNames(files)
+			title = "Chrome: upload " + uploadSummary(files) + " to " + b.Site
+			into := strings.TrimSpace(element)
+			if into == "" {
+				into = "the page"
+			}
+			detail = fmt.Sprintf("upload_file into %s (%s)\nfiles:", into, where)
+			for _, f := range files {
+				detail += fmt.Sprintf("\n%s (%s)", f.Path, size(f.Size))
+			}
+			detail += "\nto " + b.Site + ", on " + page
+		case browsertools.Click:
 			b.Action = "click"
 			title = "Chrome: click " + what + " on " + b.Site
 			detail = strings.TrimSpace(fmt.Sprintf("click %s %s", where, element))
-		} else {
+		default:
 			b.Action = "type"
 			if in.Ref == "" {
 				what = "the focused field"
@@ -405,7 +435,9 @@ func (s *Service) approval(ctx context.Context, conn *extConn, tool browsertools
 				detail += "\n(replaces what the field holds)"
 			}
 		}
-		detail += "\non " + page
+		if tool.Name != browsertools.UploadFile {
+			detail += "\non " + page
+		}
 	case browsertools.PressKey:
 		b.Action, b.Target = "press_key", in.Key
 		title = "Chrome: press " + in.Key + " on " + b.Site
@@ -737,6 +769,7 @@ var errNoList = errors.New("no list of its tabs came")
 type reply struct {
 	result json.RawMessage
 	err    string
+	code   string // names err (codeNoWindow), when the extension did
 	// lists is how many lists of tabs had been taken in when the answer came (the read loop takes them in order).
 	lists uint64
 	// listed: the answer listed the Agent tabs the extension has left, and they were taken in.
@@ -804,7 +837,7 @@ func (c *extConn) readLoop(s *Service) {
 				s.mu.Lock()
 				lists := s.lists
 				s.mu.Unlock()
-				p.ch <- reply{result: m.Result, err: m.Error, lists: lists, listed: listed}
+				p.ch <- reply{result: m.Result, err: m.Error, code: m.Code, lists: lists, listed: listed}
 			}
 		case msgTabs:
 			s.tabsChanged(m.Tabs)
@@ -835,6 +868,15 @@ func (c *extConn) respond(id int64, result any, err error) {
 	b, _ := json.Marshal(m)
 	_ = c.c.WriteText(b)
 }
+
+// extError is the error the extension answered a call with; code names it when the extension did.
+type extError struct{ msg, code string }
+
+func (e *extError) Error() string { return e.msg }
+
+// noWindow is what the Agent is told when Chrome has no window to open its tab in.
+const noWindow = "Chrome has no window open, and Loop Now never opens one itself (a new window would come over what the person is doing and take their keyboard). " +
+	"Ask the person to open a Chrome window (Cmd+N in Chrome on a Mac, Ctrl+N elsewhere), then try again."
 
 // errGone is a call's error when the extension went away before answering.
 var errGone = errors.New("Loop Now's Chrome extension disconnected before it answered (Chrome closed, or the extension was turned off or reloaded); try again")
@@ -870,7 +912,7 @@ func (c *extConn) exchange(ctx context.Context, timeout time.Duration, method st
 	select {
 	case r := <-ch:
 		if r.err != "" {
-			return r, errors.New(r.err)
+			return r, &extError{msg: r.err, code: r.code}
 		}
 		if out != nil && len(r.result) > 0 {
 			return r, json.Unmarshal(r.result, out)
