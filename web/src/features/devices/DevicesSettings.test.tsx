@@ -19,6 +19,9 @@ const deviceOne: Schemas['Device'] = {
   lastSeenAt: '2026-11-28T09:15:00Z',
   lastAddress: '127.0.0.1',
   expiresAt: '2026-12-28T09:15:00Z',
+  pairedVia: 'code',
+  terminalAllowed: false,
+  terminalAccess: 'none',
 }
 
 const signedOutAccount: Schemas['RelayAccount'] = {

@@ -1048,6 +1048,206 @@ export interface paths {
         patch: operations["updateDevice"];
         trace?: never;
     };
+    "/devices/{deviceId}/terminal-permission": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceId: components["parameters"]["DeviceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Allow a device paired with a code to use the terminal, or take that back
+         * @description Devices paired through this computer's Loop Now account (pairedVia account, while this computer is signed in
+         *     to that account) may use the terminal without this. A device paired with a pairing code may use it only once
+         *     the person allows it here. Allowing needs confirmation: a fresh confirmation by the person at this computer
+         *     for this device (see TerminalSettings.confirmation); without one, or with one that is wrong, expired, used or
+         *     made for something else, the answer is 403 `confirmation_required`. Taking it back needs none and closes the
+         *     device's terminal connections at once (the terminals keep running). Both are kept in the usage record.
+         */
+        put: operations["putDeviceTerminalPermission"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/terminal-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Whether this console may use the terminal now, and why not
+         * @description The same check every terminal operation and every attach makes, for the request that asks: the switch is on
+         *     (GET /terminal-settings), this server can run terminals, and at the remote door the device may use them
+         *     (Device.terminalAccess). The console shows its Terminal page only when allowed is true.
+         */
+        get: operations["getTerminalAccess"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/terminal-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the terminal switch
+         * @description The terminal runs a shell of the user the server runs as on this computer, for the console here and for
+         *     allowed devices at the remote door. Off by default.
+         */
+        get: operations["getTerminalSettings"];
+        /**
+         * Turn the terminal on (with the person's confirmation) or off
+         * @description Turning it on needs confirmation: a fresh confirmation by the person at this computer (see
+         *     TerminalSettings.confirmation); a request without one, or with one that is wrong, expired, used or made for
+         *     something else, returns 403 `confirmation_required`, and so does every request to turn it on when this server
+         *     takes no confirmation (it can then be turned on only by its configuration at start). Turning it on where this
+         *     server cannot run terminals returns 403 `terminal_unavailable`. Turning it off needs no confirmation, ends every
+         *     running terminal (endReason switched_off) and closes every terminal connection. Saved; both are kept in the
+         *     usage record.
+         */
+        put: operations["putTerminalSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/terminal-usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the terminal usage record
+         * @description Who used the terminal and when, the newest first: the switch turned on or off, devices allowed or not,
+         *     terminals opened, attached to, closed and ended. Kept 30 days. It never records what was typed or shown.
+         */
+        get: operations["listTerminalUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/terminals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the terminals
+         * @description The running terminals, oldest first, then the ones that ended in the last hour (newest first) until someone
+         *     closes them (DELETE). Every terminal operation first makes the check of GET /terminal-access and returns 403
+         *     `terminal_unavailable` (details TerminalUnavailableDetails) when it fails.
+         */
+        get: operations["listTerminals"];
+        put?: never;
+        /**
+         * Open a terminal
+         * @description Starts the login shell of the user the server runs as ($SHELL, else /bin/zsh on macOS and /bin/bash on Linux),
+         *     as a login shell in the home folder, on a pseudo-terminal of cols × rows (80 × 24 when omitted). Its
+         *     environment is built from scratch (HOME, USER, LOGNAME, SHELL, a default PATH, TERM=xterm-256color,
+         *     COLORTERM=truecolor, LANG from the person's locale or en_US.UTF-8); nothing of the server's own environment
+         *     reaches it, and the login shell adds the rest from the person's profile. It runs in its own session and keeps
+         *     running without anyone attached; it ends when its shell exits, when someone closes it, when the switch goes off,
+         *     when the server stops, or after 24 hours with nobody attached. At most 8 run at once: a ninth returns 409
+         *     `terminal_limit`.
+         */
+        post: operations["createTerminal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/terminals/{terminalId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                terminalId: components["parameters"]["TerminalId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Close a terminal
+         * @description A running terminal ends (endReason closed): every process of its session, in every process group, gets
+         *     SIGHUP, and the ones still there 3 seconds later get SIGKILL, except those that ignore SIGHUP (nohup).
+         *     Programs that left the session (a tmux server, setsid) keep running, as over SSH. Its connections get the exit
+         *     message and close. An ended terminal is taken off the list. Answers once the shell has ended.
+         */
+        delete: operations["closeTerminal"];
+        options?: never;
+        head?: never;
+        /** Rename a terminal */
+        patch: operations["updateTerminal"];
+        trace?: never;
+    };
+    "/terminals/{terminalId}/attach": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                terminalId: components["parameters"]["TerminalId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Attach to a terminal (WebSocket)
+         * @description A WebSocket (RFC 6455) handshake. The check of GET /terminal-access runs before the handshake: when it fails
+         *     the answer is the 403 below and no WebSocket opens; at the local door a browser's Origin must be the console's
+         *     own (or in LOOP_NOW_CONSOLE_ORIGINS), at the remote door the remote door's own. Several connections may attach
+         *     to one terminal; input from any of them goes to the shell.
+         *
+         *     Server to console: binary messages are the terminal's output bytes; text messages are JSON
+         *     TerminalServerMessage. First `attached` (the terminal as it is), then the recent output (up to 1 MiB, as binary
+         *     messages; `truncated` says older output was dropped), then `live`, then live output. `size` tells the
+         *     pseudo-terminal's size whenever it changes. `exit` comes when the terminal ends (also right after `live` when
+         *     it had ended before), and the server closes the connection with 1000.
+         *
+         *     Console to server: binary messages are input bytes for the shell (at most 1 MiB each); text messages are JSON
+         *     TerminalClientMessage (`resize`). The size follows the connection that resized or typed last.
+         *
+         *     The server pings every 25 seconds and closes a connection it has heard nothing from for 75 seconds. Close codes
+         *     from the server: 1000 the terminal ended; 1001 the server is stopping; 4001 the connection could not keep up
+         *     with the output (attach again to catch up from the recent output); 4003 this console may no longer use the
+         *     terminal (the device was removed or its permission taken back, or this computer left the Loop Now account it was
+         *     paired through); 1008 a message broke these rules.
+         */
+        get: operations["attachTerminal"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/relay-account": {
         parameters: {
             query?: never;
@@ -4703,16 +4903,16 @@ export interface components {
             error: {
                 code: components["schemas"]["ErrorCode"];
                 message: string;
-                /** @description Depends on the code; runtime_in_use carries RuntimeInUseDetails; agent_busy carries AgentBusyDetails, agent_not_idle when deleting a project carries ProjectNotIdleDetails, and other agent_not_idle errors (including platform commands) carry none; not_found carries NotFoundDetails when the request matches no endpoint and none when a resource does not exist; background_task_ended carries BackgroundTaskEndedDetails; permission_request_answered carries PermissionRequestAnsweredDetails */
-                details?: components["schemas"]["BackgroundTaskEndedDetails"] | components["schemas"]["PermissionRequestAnsweredDetails"] | components["schemas"]["VerificationVersionConflictDetails"] | components["schemas"]["VerificationConflictDetails"] | components["schemas"]["VerificationUnsupportedDetails"] | components["schemas"]["TaskNodeMessageConflictDetails"] | components["schemas"]["CredentialPreconditionDetails"] | components["schemas"]["CLIAuthInProgressDetails"] | components["schemas"]["CredentialSelectionModeConflictDetails"] | components["schemas"]["CredentialResolutionDetails"] | components["schemas"]["CredentialAccountDeletedDetails"] | components["schemas"]["ProjectCredentialRequiredDetails"] | components["schemas"]["ProjectActiveTasksDetails"] | components["schemas"]["QuestionClosedDetails"] | components["schemas"]["AgentBusyDetails"] | components["schemas"]["RunNotQueuedDetails"] | components["schemas"]["RunNotActiveDetails"] | components["schemas"]["ProjectNotIdleDetails"] | components["schemas"]["RuntimeInUseDetails"] | components["schemas"]["NotFoundDetails"];
+                /** @description Depends on the code; runtime_in_use carries RuntimeInUseDetails; agent_busy carries AgentBusyDetails, agent_not_idle when deleting a project carries ProjectNotIdleDetails, and other agent_not_idle errors (including platform commands) carry none; not_found carries NotFoundDetails when the request matches no endpoint and none when a resource does not exist; background_task_ended carries BackgroundTaskEndedDetails; permission_request_answered carries PermissionRequestAnsweredDetails; terminal_unavailable carries TerminalUnavailableDetails */
+                details?: components["schemas"]["BackgroundTaskEndedDetails"] | components["schemas"]["PermissionRequestAnsweredDetails"] | components["schemas"]["VerificationVersionConflictDetails"] | components["schemas"]["VerificationConflictDetails"] | components["schemas"]["VerificationUnsupportedDetails"] | components["schemas"]["TaskNodeMessageConflictDetails"] | components["schemas"]["CredentialPreconditionDetails"] | components["schemas"]["CLIAuthInProgressDetails"] | components["schemas"]["CredentialSelectionModeConflictDetails"] | components["schemas"]["CredentialResolutionDetails"] | components["schemas"]["CredentialAccountDeletedDetails"] | components["schemas"]["ProjectCredentialRequiredDetails"] | components["schemas"]["ProjectActiveTasksDetails"] | components["schemas"]["QuestionClosedDetails"] | components["schemas"]["AgentBusyDetails"] | components["schemas"]["RunNotQueuedDetails"] | components["schemas"]["RunNotActiveDetails"] | components["schemas"]["ProjectNotIdleDetails"] | components["schemas"]["RuntimeInUseDetails"] | components["schemas"]["NotFoundDetails"] | components["schemas"]["TerminalUnavailableDetails"];
                 fields?: components["schemas"]["FieldError"][];
             };
         };
         /**
-         * @description - not_found: the resource does not exist (404) - validation_failed: validation failed (422) - precondition_failed: a version precondition of the request does not match (If-Match or the Prompt edit version, 412) - payload_too_large: exceeds the size limit (413) - agent_busy: the Agent is busy and the request chose neither interrupt nor queue (409) - runtime_in_use: a local ACP command cannot be removed while Agents run on it (409, details is RuntimeInUseDetails) - agent_not_idle: an operation that needs the Agent to be idle (deleting an Agent, deleting a project, reopening the session, the platform commands /new /reload /compact /resume, exporting the session) was rejected because it is busy (409) - session_missing: the Agent's session is missing, and reopening the session must be confirmed first (409) - session_none: there is no Pi session yet to compact or export (409) - console_command_failed: the platform command ran but could not finish (409) - template_deleted: the source template has been deleted and cannot be copied again (409) - name_conflict: duplicate name (409): an Agent name already used in the project or on the platform, a duplicate project name, a duplicate Skill name or the name of the built-in Skill `loopctl`, or a duplicate external identity name - path_conflict: folder source subdirectories duplicate or contain each other (409) - forbidden_origin: the Origin is not on the allowlist (403) - invalid_host: the Host is not on the allowlist (403) - unauthenticated: the token is missing, invalid, expired or revoked, or its identity has been deleted (401) - forbidden: the identity is valid but not allowed to do this (403) - sleep_conflict: the run is stale, the action content conflicts, the node has already been submitted, or a different active sleep already exists (409) - run_not_queued: the queued item to promote to an interrupt, withdraw or cancel is no longer in the queue: its run has been picked up, started or finished, or the message has been read or cancelled (409) - run_not_active: when stopping a reply, this run has already ended (409) - background_task_not_found: the Agent has no background task with this id (404) - background_task_ended: the background task to stop has already ended (409, details is BackgroundTaskEndedDetails) - permission_request_answered: the permission request has already been answered or cancelled (409, details is PermissionRequestAnsweredDetails) - task_workspace_not_kept: the task's workspace can be removed only after the task has ended and when the workspace was kept (409) - action_conflict: the same actionId was used for an action with different content (409) - plugin_source_failed: the plugin source could not be fetched, or installing its dependencies failed (422) - plugin_confirmation_required: installing or updating a plugin from an unofficial source must be confirmed (409) - plugin_version_conflict: the same plugin is already installed with the same version number but different content (409) - plugin_not_enabled: the plugin is not enabled in the project, or is disabled globally (409) - plugin_blocked: a blocking Hook of a plugin stopped this operation; message carries the plugin id and the reason (409) - plugin_failed: the plugin reported an error while handling the request; message carries the reason the plugin gave (502) - plugin_timeout: the plugin did not respond in time (504) - text_generation_unavailable: no runtime that writes with AI is ready on this computer; the message says how to set one up (409) - text_generation_failed: the CLI writing with AI failed, tried to use a tool, ran over its time or returned nothing; the message carries its reason (502) - path_picker_unavailable: this computer cannot show its own dialog to choose a path (not macOS, no logged-in desktop session, or the dialog failed to open); the message says why (409) - path_picker_busy: a dialog to choose a path is already open (409) - browser_not_connected: Loop Now's browser extension is not connected to this server (Chrome is closed, or the extension is not loaded or is off) (409) - browser_stop_unconfirmed: Stop all (POST /browser/stop) closed the tabs, or asked to, but the browser extension did not say which Agent tabs it has left (an error, no answer in time, a disconnect first, or no list in time from an extension older than 0.3.1); the message says why (502) - remote_access_off: a pairing code needs the remote door to be listening (409) - pairing_code_invalid: the pairing code is wrong, has expired or was already used (403) - rate_limited: too many attempts; try again in a minute (429) - relay_signed_in: this computer is already signed in to a Loop Now account; sign out first (409) - relay_signed_out: this needs a signed-in Loop Now account (409) - relay_failed: the Loop Now relay refused the request or could not be reached; the message carries its reason (502) - internal_error: internal server error (500)
+         * @description - not_found: the resource does not exist (404) - validation_failed: validation failed (422) - precondition_failed: a version precondition of the request does not match (If-Match or the Prompt edit version, 412) - payload_too_large: exceeds the size limit (413) - agent_busy: the Agent is busy and the request chose neither interrupt nor queue (409) - runtime_in_use: a local ACP command cannot be removed while Agents run on it (409, details is RuntimeInUseDetails) - agent_not_idle: an operation that needs the Agent to be idle (deleting an Agent, deleting a project, reopening the session, the platform commands /new /reload /compact /resume, exporting the session) was rejected because it is busy (409) - session_missing: the Agent's session is missing, and reopening the session must be confirmed first (409) - session_none: there is no Pi session yet to compact or export (409) - console_command_failed: the platform command ran but could not finish (409) - template_deleted: the source template has been deleted and cannot be copied again (409) - name_conflict: duplicate name (409): an Agent name already used in the project or on the platform, a duplicate project name, a duplicate Skill name or the name of the built-in Skill `loopctl`, or a duplicate external identity name - path_conflict: folder source subdirectories duplicate or contain each other (409) - forbidden_origin: the Origin is not on the allowlist (403) - invalid_host: the Host is not on the allowlist (403) - unauthenticated: the token is missing, invalid, expired or revoked, or its identity has been deleted (401) - forbidden: the identity is valid but not allowed to do this (403) - sleep_conflict: the run is stale, the action content conflicts, the node has already been submitted, or a different active sleep already exists (409) - run_not_queued: the queued item to promote to an interrupt, withdraw or cancel is no longer in the queue: its run has been picked up, started or finished, or the message has been read or cancelled (409) - run_not_active: when stopping a reply, this run has already ended (409) - background_task_not_found: the Agent has no background task with this id (404) - background_task_ended: the background task to stop has already ended (409, details is BackgroundTaskEndedDetails) - permission_request_answered: the permission request has already been answered or cancelled (409, details is PermissionRequestAnsweredDetails) - task_workspace_not_kept: the task's workspace can be removed only after the task has ended and when the workspace was kept (409) - action_conflict: the same actionId was used for an action with different content (409) - plugin_source_failed: the plugin source could not be fetched, or installing its dependencies failed (422) - plugin_confirmation_required: installing or updating a plugin from an unofficial source must be confirmed (409) - plugin_version_conflict: the same plugin is already installed with the same version number but different content (409) - plugin_not_enabled: the plugin is not enabled in the project, or is disabled globally (409) - plugin_blocked: a blocking Hook of a plugin stopped this operation; message carries the plugin id and the reason (409) - plugin_failed: the plugin reported an error while handling the request; message carries the reason the plugin gave (502) - plugin_timeout: the plugin did not respond in time (504) - text_generation_unavailable: no runtime that writes with AI is ready on this computer; the message says how to set one up (409) - text_generation_failed: the CLI writing with AI failed, tried to use a tool, ran over its time or returned nothing; the message carries its reason (502) - path_picker_unavailable: this computer cannot show its own dialog to choose a path (not macOS, no logged-in desktop session, or the dialog failed to open); the message says why (409) - path_picker_busy: a dialog to choose a path is already open (409) - browser_not_connected: Loop Now's browser extension is not connected to this server (Chrome is closed, or the extension is not loaded or is off) (409) - browser_stop_unconfirmed: Stop all (POST /browser/stop) closed the tabs, or asked to, but the browser extension did not say which Agent tabs it has left (an error, no answer in time, a disconnect first, or no list in time from an extension older than 0.3.1); the message says why (502) - remote_access_off: a pairing code needs the remote door to be listening (409) - pairing_code_invalid: the pairing code is wrong, has expired or was already used (403) - rate_limited: too many attempts; try again in a minute (429) - relay_signed_in: this computer is already signed in to a Loop Now account; sign out first (409) - relay_signed_out: this needs a signed-in Loop Now account (409) - relay_failed: the Loop Now relay refused the request or could not be reached; the message carries its reason (502) - terminal_unavailable: this console may not use the terminal now: the switch is off, this server cannot run terminals, or this device may not use them (403, details is TerminalUnavailableDetails) - confirmation_required: turning the terminal on or allowing a device needs a fresh confirmation by the person at this computer; the request had none, or one that is wrong, expired, used or made for something else (403) - terminal_limit: the most terminals that may run at once (8) are running (409) - internal_error: internal server error (500)
          * @enum {string}
          */
-        ErrorCode: "verification_in_progress" | "verification_operation_conflict" | "verification_unsupported" | "already_answered" | "question_expired" | "question_closed" | "not_found" | "validation_failed" | "precondition_failed" | "payload_too_large" | "agent_busy" | "agent_not_idle" | "session_missing" | "session_none" | "console_command_failed" | "template_deleted" | "name_conflict" | "path_conflict" | "forbidden_origin" | "invalid_host" | "unauthenticated" | "forbidden" | "internal_error" | "sleep_conflict" | "task_conflict" | "run_not_queued" | "run_not_active" | "action_conflict" | "task_not_idle" | "credential_selection_required" | "cli_auth_in_progress" | "credential_selection_mode_conflict" | "credential_account_deleted" | "credential_scope_mismatch" | "project_credential_required" | "import_operation_conflict" | "import_in_progress" | "import_scan_expired" | "import_source_conflict" | "import_provenance_key_changed" | "import_duplicate_source" | "import_source_changed" | "plugin_source_failed" | "plugin_confirmation_required" | "plugin_version_conflict" | "plugin_not_enabled" | "plugin_blocked" | "plugin_failed" | "plugin_timeout" | "runtime_in_use" | "text_generation_unavailable" | "text_generation_failed" | "path_picker_unavailable" | "path_picker_busy" | "browser_not_connected" | "browser_stop_unconfirmed" | "remote_access_off" | "pairing_code_invalid" | "rate_limited" | "relay_signed_in" | "relay_signed_out" | "relay_failed" | "background_task_not_found" | "background_task_ended" | "permission_request_answered" | "task_workspace_not_kept";
+        ErrorCode: "verification_in_progress" | "verification_operation_conflict" | "verification_unsupported" | "already_answered" | "question_expired" | "question_closed" | "not_found" | "validation_failed" | "precondition_failed" | "payload_too_large" | "agent_busy" | "agent_not_idle" | "session_missing" | "session_none" | "console_command_failed" | "template_deleted" | "name_conflict" | "path_conflict" | "forbidden_origin" | "invalid_host" | "unauthenticated" | "forbidden" | "internal_error" | "sleep_conflict" | "task_conflict" | "run_not_queued" | "run_not_active" | "action_conflict" | "task_not_idle" | "credential_selection_required" | "cli_auth_in_progress" | "credential_selection_mode_conflict" | "credential_account_deleted" | "credential_scope_mismatch" | "project_credential_required" | "import_operation_conflict" | "import_in_progress" | "import_scan_expired" | "import_source_conflict" | "import_provenance_key_changed" | "import_duplicate_source" | "import_source_changed" | "plugin_source_failed" | "plugin_confirmation_required" | "plugin_version_conflict" | "plugin_not_enabled" | "plugin_blocked" | "plugin_failed" | "plugin_timeout" | "runtime_in_use" | "text_generation_unavailable" | "text_generation_failed" | "path_picker_unavailable" | "path_picker_busy" | "browser_not_connected" | "browser_stop_unconfirmed" | "remote_access_off" | "pairing_code_invalid" | "rate_limited" | "relay_signed_in" | "relay_signed_out" | "relay_failed" | "terminal_unavailable" | "confirmation_required" | "terminal_limit" | "background_task_not_found" | "background_task_ended" | "permission_request_answered" | "task_workspace_not_kept";
         /**
          * @description - credential_unavailable: the credential is unavailable (it must be entered again, or it has become invalid)
          *     - cli_install_failed: installing the CLI failed
@@ -5174,12 +5374,223 @@ export interface components {
              * @description When the session expires if it is not used again (30 days after lastSeenAt)
              */
             expiresAt: string;
+            /**
+             * @description account: opened from the phone app or the relay's list of computers, signed in to the Loop Now account this
+             *     computer was signed in to then (the relay asked this computer for its pairing code); code: with a pairing
+             *     code made on this computer, and every device paired before Loop Now recorded this.
+             * @enum {string}
+             */
+            pairedVia: "account" | "code";
+            /** @description The person allowed it to use the terminal (PUT /devices/{deviceId}/terminal-permission); devices paired through the account do not need it */
+            terminalAllowed: boolean;
+            /**
+             * @description Whether it may use the terminal while the switch is on, and why: account, paired through the Loop Now account
+             *     this computer is signed in to now; allowed, the person allowed it; none, neither (a device paired with a code
+             *     and not allowed, or one paired through an account this computer is no longer signed in to).
+             * @enum {string}
+             */
+            terminalAccess: "account" | "allowed" | "none";
         };
         DeviceList: {
             devices: components["schemas"]["Device"][];
         };
         DevicePatch: {
             name: string;
+        };
+        DeviceTerminalPermission: {
+            allowed: boolean;
+            /** @description Needed to allow; the one-time confirmation the person made on this computer for this device */
+            confirmation?: string;
+        };
+        /**
+         * @description Why the terminal cannot be used:
+         *     - off: the switch is off (GET /terminal-settings);
+         *     - root: the server runs as root (for example in the Docker image), so a shell would be root's;
+         *     - not_loopback: the server's console listener is not on a loopback address (LOOP_NOW_LISTEN_ADDR), so its
+         *       local door is not only the person at this computer;
+         *     - unsupported_system: this system has no terminal (Windows);
+         *     - device_not_allowed: at the remote door, a device paired with a code the person has not allowed;
+         *     - account_changed: at the remote door, a device paired through a Loop Now account this computer is no longer
+         *       signed in to.
+         * @enum {string}
+         */
+        TerminalRefusal: "off" | "root" | "not_loopback" | "unsupported_system" | "device_not_allowed" | "account_changed";
+        TerminalAccess: {
+            allowed: boolean;
+            /** @description Why not, when allowed is false; null otherwise */
+            reason: components["schemas"]["TerminalRefusal"] | null;
+        };
+        TerminalUnavailableDetails: {
+            reason: components["schemas"]["TerminalRefusal"];
+        };
+        TerminalSettings: {
+            /** @description The switch */
+            enabled: boolean;
+            /**
+             * @description How it was turned on, while enabled: confirmation, by the person at this computer with the confirmation;
+             *     configuration, by the server's configuration at start (LOOP_NOW_TERMINAL=on). null while off.
+             * @enum {string|null}
+             */
+            source: "confirmation" | "configuration" | null;
+            /** @description Why this server cannot run terminals at all, whatever the switch says (root, not_loopback, unsupported_system); null when it can */
+            unavailable: components["schemas"]["TerminalRefusal"] | null;
+            /**
+             * @description How this server takes the person's confirmation. desktop: the Loop Now app on this computer runs it and
+             *     shows the system's own prompt (Touch ID, or the login password) when the person turns the switch on or
+             *     allows a device in its window, then hands the page a one-time confirmation for that change (valid for 60
+             *     seconds); only the app can make one, and the server's configuration cannot turn the switch on. none: no app
+             *     runs this server (a server on its own), so the switch can be turned on only by the server's configuration
+             *     at start (LOOP_NOW_TERMINAL=on), never through this API.
+             * @enum {string}
+             */
+            confirmation: "desktop" | "none";
+        };
+        TerminalSettingsUpdate: {
+            enabled: boolean;
+            /** @description Needed to turn it on; the one-time confirmation the person made on this computer for that */
+            confirmation?: string;
+        };
+        /** @description Who did it */
+        TerminalActor: {
+            /**
+             * @description computer, the console on this computer; device, a paired device at the remote door; configuration, the server's configuration at start
+             * @enum {string}
+             */
+            kind: "computer" | "device" | "configuration";
+            /**
+             * Format: uuid
+             * @description The device when kind is device
+             */
+            deviceId: string | null;
+            /** @description The device's name then, when kind is device */
+            deviceName: string | null;
+        };
+        /**
+         * @description Why a terminal ended: exited, its shell exited; closed, someone closed it; idle, 24 hours with nobody
+         *     attached; switched_off, the terminal switch was turned off.
+         * @enum {string}
+         */
+        TerminalEndReason: "exited" | "closed" | "idle" | "switched_off";
+        Terminal: {
+            /** Format: uuid */
+            id: string;
+            /** @description Its number since the server started; the console calls it "Terminal <number>" while name and title are null */
+            number: number;
+            /** @description The name a person gave it; null for none */
+            name: string | null;
+            /** @description The title its shell or program set last (OSC 0 or 2); null for none */
+            title: string | null;
+            /** @enum {string} */
+            state: "running" | "ended";
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When someone last typed, attached or left
+             */
+            lastUsedAt: string;
+            openedBy: components["schemas"]["TerminalActor"];
+            /** @description Connections attached now */
+            viewers: number;
+            cols: number;
+            rows: number;
+            /** Format: date-time */
+            endedAt: string | null;
+            endReason: components["schemas"]["TerminalEndReason"] | null;
+            /** @description The shell's exit status when it exited by itself; null otherwise (also when a signal ended it) */
+            exitCode: number | null;
+        };
+        TerminalList: {
+            terminals: components["schemas"]["Terminal"][];
+            /** @description How many may run at once (8) */
+            max: number;
+        };
+        TerminalCreate: {
+            cols?: number;
+            rows?: number;
+        };
+        TerminalPatch: {
+            /** @description The new name; null goes back to the title or "Terminal <number>" */
+            name: string | null;
+        };
+        TerminalUsageEvent: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            at: string;
+            /**
+             * @description enabled / disabled: the switch; device_allowed / device_disallowed: a device's permission (device);
+             *     opened, attached (at most once per device and terminal in 10 minutes), closed: a terminal (terminalId);
+             *     ended: a terminal ended by itself (endReason exited, idle or switched_off).
+             * @enum {string}
+             */
+            kind: "enabled" | "disabled" | "device_allowed" | "device_disallowed" | "opened" | "attached" | "closed" | "ended";
+            /** @description Who did it; null for ended */
+            by: components["schemas"]["TerminalActor"] | null;
+            /** Format: uuid */
+            terminalId: string | null;
+            terminalNumber: number | null;
+            /** @description The device allowed or not (device_allowed, device_disallowed); null otherwise */
+            device: components["schemas"]["TerminalDeviceRef"] | null;
+            endReason: components["schemas"]["TerminalEndReason"] | null;
+        };
+        TerminalDeviceRef: {
+            /** Format: uuid */
+            id: string;
+            /** @description Its name then */
+            name: string;
+        };
+        TerminalUsage: {
+            events: components["schemas"]["TerminalUsageEvent"][];
+        };
+        /** @description A text message from the server on GET /terminals/{terminalId}/attach */
+        TerminalServerMessage: components["schemas"]["TerminalAttachedMessage"] | components["schemas"]["TerminalLiveMessage"] | components["schemas"]["TerminalSizeMessage"] | components["schemas"]["TerminalExitMessage"];
+        TerminalAttachedMessage: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "attached";
+            terminal: components["schemas"]["Terminal"];
+            /** @description Older output than the recent output that follows was dropped */
+            truncated: boolean;
+        };
+        /** @description The recent output has been sent; live output follows */
+        TerminalLiveMessage: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "live";
+        };
+        TerminalSizeMessage: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "size";
+            cols: number;
+            rows: number;
+        };
+        TerminalExitMessage: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "exit";
+            reason: components["schemas"]["TerminalEndReason"];
+            exitCode: number | null;
+        };
+        /** @description A text message from the console on GET /terminals/{terminalId}/attach */
+        TerminalClientMessage: components["schemas"]["TerminalResizeMessage"];
+        TerminalResizeMessage: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "resize";
+            cols: number;
+            rows: number;
         };
         RelayAccount: {
             /** @description The relay this server signs in to, such as https://relay.loop-now.app */
@@ -10570,7 +10981,9 @@ export interface components {
          *     - `forbidden_origin`, `invalid_host`: the Origin or Host of a console endpoint request is not on the allowlist,
          *       or at the remote door the Origin is not the remote door's own;
          *     - `forbidden` at the remote door: an `x-access: local` operation, or a request with an `Authorization` header;
-         *     - `pairing_code_invalid`: the pairing code is wrong, has expired or was already used.
+         *     - `pairing_code_invalid`: the pairing code is wrong, has expired or was already used;
+         *     - `terminal_unavailable`: this console may not use the terminal now (details is TerminalUnavailableDetails);
+         *     - `confirmation_required`: the change needs a fresh confirmation by the person at this computer.
          */
         Forbidden: {
             headers: {
@@ -10598,7 +11011,8 @@ export interface components {
          *     `agent_busy` (details is AgentBusyDetails), `agent_not_idle` (details is ProjectNotIdleDetails when deleting a
          *     project, otherwise no details), `session_missing`, `template_deleted`, `name_conflict`, `path_conflict`,
          *     `runtime_in_use` (details is RuntimeInUseDetails), `text_generation_unavailable`, `path_picker_unavailable`,
-         *     `path_picker_busy`, `remote_access_off`, `relay_signed_in`, `relay_signed_out`, `browser_not_connected`.
+         *     `path_picker_busy`, `remote_access_off`, `relay_signed_in`, `relay_signed_out`, `browser_not_connected`,
+         *     `terminal_limit`.
          */
         Conflict: {
             headers: {
@@ -10715,6 +11129,7 @@ export interface components {
         SkillId: string;
         AgentSkillId: string;
         DeviceId: string;
+        TerminalId: string;
         PairingId: string;
         ProviderId: string;
         CliName: components["schemas"]["CliName"];
@@ -12738,6 +13153,282 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             422: components["responses"]["ValidationFailed"];
+        };
+    };
+    putDeviceTerminalPermission: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceId: components["parameters"]["DeviceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceTerminalPermission"];
+            };
+        };
+        responses: {
+            /** @description The device after the change */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Device"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationFailed"];
+        };
+    };
+    getTerminalAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Whether this console may use the terminal */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerminalAccess"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getTerminalSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The switch and how it can be turned on */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerminalSettings"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    putTerminalSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TerminalSettingsUpdate"];
+            };
+        };
+        responses: {
+            /** @description The switch after the change */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerminalSettings"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
+        };
+    };
+    listTerminalUsage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The usage record, at most 500 entries */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerminalUsage"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listTerminals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The terminals */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerminalList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createTerminal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["TerminalCreate"];
+            };
+        };
+        responses: {
+            /** @description The new terminal */
+            201: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Terminal"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+        };
+    };
+    closeTerminal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                terminalId: components["parameters"]["TerminalId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Closed */
+            204: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateTerminal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                terminalId: components["parameters"]["TerminalId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TerminalPatch"];
+            };
+        };
+        responses: {
+            /** @description The terminal after the change */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Terminal"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationFailed"];
+        };
+    };
+    attachTerminal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                terminalId: components["parameters"]["TerminalId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Switched to the WebSocket protocol */
+            101: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not a WebSocket handshake (version 13) */
+            400: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     getRelayAccount: {
