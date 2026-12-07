@@ -40,6 +40,12 @@ func TestDailyPrunesBacksUpAndKeepsNewest(t *testing.T) {
 	if _, err := st.Pool.Exec(ctx, `INSERT INTO audit_log(id,at,actor_kind,method,operation,status) VALUES($1,$2,'console','GET','x',200)`, uuid.New(), old); err != nil {
 		t.Fatal(err)
 	}
+	// The terminal usage record keeps 30 days, also when the terminal is never used again.
+	for _, at := range []time.Time{now.Add(-31 * 24 * time.Hour), now.Add(-29 * 24 * time.Hour)} {
+		if _, err := st.Pool.Exec(ctx, `INSERT INTO terminal_usage(id,at,kind,by_kind) VALUES($1,$2,'enabled','computer')`, uuid.New(), at); err != nil {
+			t.Fatal(err)
+		}
+	}
 	dir := t.TempDir()
 	var existing []string
 	for day := range 8 {
@@ -63,6 +69,10 @@ func TestDailyPrunesBacksUpAndKeepsNewest(t *testing.T) {
 	}
 	if events != 1 || audits != 0 {
 		t.Fatalf("logs older than the retention period should be removed and newer ones kept: %d %d", events, audits)
+	}
+	var usage int
+	if err := st.Pool.QueryRow(ctx, `SELECT count(*) FROM terminal_usage`).Scan(&usage); err != nil || usage != 1 {
+		t.Fatalf("terminal usage older than 30 days should be removed: %d %v", usage, err)
 	}
 	names, err := backups(dir)
 	if err != nil {

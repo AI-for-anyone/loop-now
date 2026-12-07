@@ -37,9 +37,9 @@ const (
 	deviceTerminalNone    = "none"
 )
 
-// The terminal usage record keeps 30 days and shows at most 500 entries.
+// The terminal usage record keeps store.TerminalUsageKeep (30 days) and shows at most 500 entries.
 const (
-	terminalUsageKeep  = 30 * 24 * time.Hour
+	terminalUsageKeep  = store.TerminalUsageKeep
 	terminalUsageLimit = 500
 )
 
@@ -71,6 +71,12 @@ func (s *Server) SetupTerminal(ctx context.Context, setup TerminalSetup) error {
 	on, err := s.Store.GetTerminalEnabled(ctx)
 	if err != nil {
 		return err
+	}
+	// Entries past 30 days go at every start too (and in the daily maintenance), even when nothing new is recorded.
+	if n, err := s.Store.PruneTerminalUsage(ctx, time.Now().Add(-terminalUsageKeep)); err != nil {
+		s.Log.Warn("could not prune the terminal usage record", "err", err)
+	} else if n > 0 {
+		s.Log.Info("pruned old terminal usage", "rows", n)
 	}
 	st := &terminalState{setup: setup}
 	switch {

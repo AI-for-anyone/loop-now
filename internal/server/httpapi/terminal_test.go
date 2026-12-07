@@ -523,3 +523,20 @@ func TestRemovingADeviceOrClosingTheDoorCutsItsTerminal(t *testing.T) {
 		t.Fatalf("door closed: %d", code)
 	}
 }
+
+// TestStartPrunesTheOldUsageRecord: a server start deletes usage entries older than 30 days even when nothing new is
+// recorded (the terminal is off and never used again).
+func TestStartPrunesTheOldUsageRecord(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	for _, age := range []time.Duration{31 * 24 * time.Hour, time.Hour} {
+		if _, err := e.st.Pool.Exec(ctx, `INSERT INTO terminal_usage (id, at, kind, by_kind) VALUES ($1, $2, 'enabled', 'computer')`, uuid.New(), time.Now().Add(-age)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	withTerminal(t, e, false, httpapi.TerminalSetup{})
+	var left int
+	if err := e.st.Pool.QueryRow(ctx, `SELECT count(*) FROM terminal_usage`).Scan(&left); err != nil || left != 1 {
+		t.Fatalf("rows left %d %v, want 1", left, err)
+	}
+}

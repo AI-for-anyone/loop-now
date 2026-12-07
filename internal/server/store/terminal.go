@@ -9,6 +9,9 @@ import (
 	"loop-now/internal/server/db"
 )
 
+// TerminalUsageKeep is how long the terminal usage record keeps an entry.
+const TerminalUsageKeep = 30 * 24 * time.Hour
+
 // GetTerminalEnabled reads the saved terminal switch.
 func (s *Store) GetTerminalEnabled(ctx context.Context) (bool, error) {
 	var on bool
@@ -53,6 +56,16 @@ func (s *Store) AddTerminalUsage(ctx context.Context, u TerminalUsage, keepSince
 			u.ID, u.At, u.Kind, u.ByKind, u.ByDeviceID, u.ByDeviceName, u.TerminalID, u.TerminalNumber, u.DeviceID, u.DeviceName, u.EndReason)
 		return err
 	})
+}
+
+// PruneTerminalUsage deletes the entries older than before and reports how many went. The server calls it at start and
+// in its daily maintenance, so old entries go even when nothing new is recorded.
+func (s *Store) PruneTerminalUsage(ctx context.Context, before time.Time) (int64, error) {
+	n, err := s.Pool.Exec(ctx, `DELETE FROM terminal_usage WHERE at < $1`, before)
+	if err != nil {
+		return 0, err
+	}
+	return n.RowsAffected(), nil
 }
 
 // ListTerminalUsage lists the entries since keepSince, the newest first, at most limit.

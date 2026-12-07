@@ -54,6 +54,26 @@ func TestTerminalSwitchAndUsage(t *testing.T) {
 	}
 }
 
+// TestPruneTerminalUsage: entries older than the cutoff go without any new entry being written.
+func TestPruneTerminalUsage(t *testing.T) {
+	s := sqlitetest.NewStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	for _, at := range []time.Time{now.Add(-31 * 24 * time.Hour), now.Add(-31 * 24 * time.Hour), now.Add(-time.Hour)} {
+		if _, err := s.Pool.Exec(ctx, `INSERT INTO terminal_usage (id, at, kind, by_kind) VALUES ($1, $2, 'enabled', 'computer')`, uuid.New(), at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n, err := s.PruneTerminalUsage(ctx, now.Add(-store.TerminalUsageKeep))
+	if err != nil || n != 2 {
+		t.Fatalf("pruned %d %v, want 2", n, err)
+	}
+	var left int
+	if err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM terminal_usage`).Scan(&left); err != nil || left != 1 {
+		t.Fatalf("left %d %v", left, err)
+	}
+}
+
 func TestDeviceTerminalPermission(t *testing.T) {
 	s := sqlitetest.NewStore(t)
 	ctx := context.Background()
