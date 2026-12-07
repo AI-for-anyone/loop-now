@@ -14,14 +14,14 @@ commands and the format of `task.json`. This one is about what to put in them.
 Write a short plan file first and give its path to every step. A step starts without your conversation; the plan is all
 it knows. In it:
 
-1. **What the person asked for**, in their words, and **why**, if they said.
-2. **What “done” looks like from the person's side.** Name something they can see or use, such as “the button
+1. **The flow, with its reason,** as the plan's first line: `Flow: <steps> — because <reason>`. It also goes in your
+   reply to the person.
+2. **What the person asked for**, in their words, and **why**, if they said.
+3. **What “done” looks like from the person's side.** Name something they can see or use, such as “the button
    downloads the newest APK” or “the post is live on the page”. “The code is merged” is not done.
-3. **How it will be checked.** For each check, write what would make it fail. See *Checks that find problems*.
-4. **What exists today.** Give the files, pages, accounts and earlier tasks a step needs, so that it does not have to
+4. **How it will be checked.** For each check, write what would make it fail. See *Checks that find problems*.
+5. **What exists today.** Give the files, pages, accounts and earlier tasks a step needs, so that it does not have to
    find them again.
-5. **The flow, with its reason.** Start the plan with one line: `Flow: <steps> — because <reason>`. It also goes in
-   your reply to the person.
 
 ## Designing the flow
 
