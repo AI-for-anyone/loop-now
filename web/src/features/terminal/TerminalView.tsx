@@ -265,6 +265,30 @@ export function TerminalView({
     field.className =
       'pointer-events-none absolute top-0 left-0 h-6 w-full resize-none overflow-hidden border-0 bg-transparent p-0 text-[16px] text-transparent caret-transparent opacity-0 outline-none'
     host.append(field)
+    // What the keyboard is still composing (Pinyin letters before a character is picked) shows at the cursor, as xterm
+    // shows it on a desktop; it reaches the shell only once committed.
+    const preview = document.createElement('div')
+    preview.className = 'composition-view'
+    preview.dataset.terminalComposing = ''
+    const screen = term.element?.querySelector<HTMLElement>('.xterm-screen') ?? null
+    screen?.append(preview)
+    const showComposing = (text: string) => {
+      preview.textContent = text
+      preview.classList.toggle('active', text !== '')
+      if (!text || !screen) return
+      const cellWidth = screen.clientWidth / term.cols
+      const cellHeight = screen.clientHeight / term.rows
+      const buffer = term.buffer.active
+      const row = Math.min(term.rows - 1, Math.max(0, buffer.cursorY + buffer.baseY - buffer.viewportY))
+      preview.style.fontFamily = term.options.fontFamily ?? ''
+      preview.style.fontSize = `${term.options.fontSize}px`
+      preview.style.lineHeight = `${cellHeight}px`
+      preview.style.top = `${row * cellHeight}px`
+      preview.style.color = term.options.theme?.foreground ?? ''
+      preview.style.background = term.options.theme?.background ?? ''
+      preview.style.textDecoration = 'underline'
+      preview.style.left = `${Math.max(0, Math.min(buffer.cursorX * cellWidth, screen.clientWidth - preview.offsetWidth))}px`
+    }
     const input = new TouchInput(field, {
       text: (data) => {
         if (!gateRef.current?.passes) return
@@ -277,6 +301,7 @@ export function TerminalView({
       },
       paste: (text) => term.paste(text),
       applicationCursor: () => term.modes.applicationCursorKeysMode,
+      composing: showComposing,
     })
     touchRef.current = input
     // xterm draws a hollow cursor when its own field is not focused; ours is, so keep the cursor solid.
@@ -288,6 +313,7 @@ export function TerminalView({
       xtermField?.removeEventListener('focus', handOver)
       input.dispose()
       field.remove()
+      preview.remove()
       touchRef.current = null
     }
   }, [touch, terminal.id])

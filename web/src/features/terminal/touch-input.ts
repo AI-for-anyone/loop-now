@@ -4,6 +4,8 @@
 // takes typing from its own field and, on every change, sends the difference from what it sent before: the characters
 // added, and a DEL (backspace) for each one taken away. Reading the whole field each time loses nothing however fast the
 // keys come, and a correction the keyboard makes reaches the shell as the same edit.
+// While the keyboard composes (Pinyin letters before a character is picked, and other input methods like it), nothing is
+// sent: the letters are only shown, and what the keyboard commits goes to the shell once it is final, as on a desktop.
 
 // The field always starts with this, so a backspace with nothing typed still removes something and is seen.
 export const SENTINEL = ' '
@@ -21,6 +23,8 @@ export type TouchInputEvents = {
   paste: (text: string) => void
   // Whether the program asked for application cursor keys.
   applicationCursor: () => boolean
+  // The text being composed, not sent yet, to show at the cursor; '' once the keyboard committed or dropped it.
+  composing: (text: string) => void
 }
 
 // The keys of a hardware keyboard (on a tablet) that do not edit text.
@@ -85,9 +89,14 @@ export class TouchInput {
     })
   }
 
-  // Sends what changed in the field since the last time.
+  // Sends what changed in the field since the last time, once the keyboard is no longer composing.
   sync(): void {
     const value = this.field.value
+    if (this.composing) {
+      this.on.composing(value.slice(commonPrefix(this.shadow, value)))
+      return
+    }
+    this.on.composing('')
     if (value !== this.shadow) {
       const keep = commonPrefix(this.shadow, value)
       const removed = [...this.shadow.slice(keep)].length
@@ -96,13 +105,12 @@ export class TouchInput {
       if (removed > 0) this.on.raw(DEL.repeat(removed))
       if (added) this.on.text(added)
     }
-    if (this.composing) return
     if (!value.startsWith(SENTINEL) || value.includes('\n') || value.length > MAX_FIELD) this.reset()
     this.toEnd()
   }
 
   private keydown(event: KeyboardEvent): void {
-    // The keyboard is composing: it edits the field, sync reads it.
+    // The keyboard is composing: it edits the field, and sync sends the result once it commits.
     if (event.isComposing || event.keyCode === 229) return
     const seq = keySequence(event, this.on.applicationCursor())
     if (seq !== null) {

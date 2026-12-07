@@ -6,12 +6,16 @@ function setup() {
   document.body.append(field)
   const sent: string[] = []
   const pasted: string[] = []
+  const shown: string[] = []
   let app = false
   const input = new TouchInput(field, {
     text: (data) => sent.push(data),
     raw: (data) => sent.push(data),
     paste: (text) => pasted.push(text),
     applicationCursor: () => app,
+    composing: (text) => {
+      if (text !== (shown.at(-1) ?? '')) shown.push(text)
+    },
   })
   // What the keyboard does: put text in the field, then the browser fires input.
   const type = (value: string) => {
@@ -24,7 +28,7 @@ function setup() {
     field.dispatchEvent(event)
     return event.defaultPrevented
   }
-  return { field, input, sent, pasted, type, compose, key, setApp: (on: boolean) => (app = on) }
+  return { field, input, sent, pasted, shown, type, compose, key, setApp: (on: boolean) => (app = on) }
 }
 
 afterEach(() => document.body.replaceChildren())
@@ -41,17 +45,40 @@ describe('typing on a touch screen keyboard', () => {
     expect(t.sent.join('')).toBe('echo abcdefg')
   })
 
-  it('follows a word being composed and a correction as the same edits', () => {
+  it('sends nothing while the keyboard composes, then what it commits', () => {
+    const t = setup()
+    t.type(`${SENTINEL}vim `)
+    // Gboard Pinyin with inline composing: the letters are in the field until a character is picked (the order of the
+    // events as Chrome for Android fires them: the committed text arrives before compositionend).
+    t.compose('start')
+    for (const letters of ['z', 'zh', 'zho', 'zhon', 'zhong']) t.type(`${SENTINEL}vim ${letters}`)
+    expect(t.sent).toEqual(['vim '])
+    expect(t.shown).toEqual(['z', 'zh', 'zho', 'zhon', 'zhong'])
+    t.type(`${SENTINEL}vim 中`) // check-english: zh (Pinyin commits a Chinese character)
+    expect(t.sent).toEqual(['vim '])
+    t.compose('end')
+    expect(t.sent).toEqual(['vim ', '中']) // check-english: zh (as above)
+    expect(t.shown.at(-1)).toBe('')
+  })
+
+  it('sends nothing for a composition the keyboard drops', () => {
     const t = setup()
     t.compose('start')
-    t.type(`${SENTINEL}t`)
-    t.type(`${SENTINEL}te`)
+    t.type(`${SENTINEL}ni`)
+    t.type(`${SENTINEL}n`)
+    t.type(SENTINEL)
+    t.compose('end')
+    expect(t.sent).toEqual([])
+    expect(t.shown).toEqual(['ni', 'n', ''])
+  })
+
+  it('sends a word the keyboard corrects as it commits it as the same edits', () => {
+    const t = setup()
     t.type(`${SENTINEL}teh`)
-    // The keyboard corrects the word when it commits it.
+    t.compose('start')
     t.type(`${SENTINEL}the`)
     t.compose('end')
-    t.type(`${SENTINEL}the `)
-    expect(t.sent).toEqual(['t', 'e', 'h', '\x7f\x7f', 'he', ' '])
+    expect(t.sent).toEqual(['teh', '\x7f\x7f', 'he'])
   })
 
   it('sends Enter as a carriage return and starts the field over', () => {
@@ -84,6 +111,7 @@ describe('typing on a touch screen keyboard', () => {
     expect(t.field.value).toBe(`${SENTINEL}${'y'.repeat(300)}`)
     t.compose('end')
     expect(t.field.value).toBe(SENTINEL)
+    expect(t.sent.at(-1)).toBe('y'.repeat(300))
   })
 
   it('keeps characters made of two units whole', () => {
