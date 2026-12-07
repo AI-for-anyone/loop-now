@@ -1,7 +1,20 @@
 // Loop Now desktop shell: launches and supervises loop-server, the window loads the console it serves on the same port, and the menu bar
 // icon shows the state.
 // The shell is only a shell; it contains no business logic.
-import { app, autoUpdater as squirrel, clipboard, dialog, ipcMain, nativeTheme, powerMonitor, session, shell, type BrowserWindow, type WebContents } from 'electron'
+import {
+  app,
+  autoUpdater as squirrel,
+  clipboard,
+  dialog,
+  ipcMain,
+  nativeTheme,
+  powerMonitor,
+  session,
+  shell,
+  systemPreferences,
+  type BrowserWindow,
+  type WebContents,
+} from 'electron'
 import { autoUpdater } from 'electron-updater'
 import type { ChildProcess } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
@@ -9,6 +22,7 @@ import { join, resolve } from 'node:path'
 import { nativeThemeSource, resolveWindowAppearance } from './appearance'
 import { Badge } from './badge'
 import { parseAppearance, type DesktopAppearance } from './bridge'
+import { confirmChannel, confirmHandler } from './confirm'
 import { handlePathPicker } from './dialogs'
 import { RotatingLog } from './log'
 import { setAppMenu } from './menu'
@@ -124,6 +138,8 @@ function run(): void {
     // External TLS port (external identities and loopctl): its port is remembered too; the self-signed certificate lives in the shell's
     // userData/tls and is maintained by the server.
     external: { tlsDir: externalTLSDir, choosePort: () => choosePort(settings.read().externalPort ?? 0) },
+    // Only macOS has the prompt (Touch ID or the login password) that makes a confirmation.
+    channel: platform === 'darwin',
   })
   let currentAppearance: DesktopAppearance | undefined = parseAppearance(settings.read().appearance)
   nativeTheme.themeSource = nativeThemeSource(currentAppearance)
@@ -449,6 +465,18 @@ function run(): void {
     setAppMenu(() => void quit(true))
     handleNotifications({ trusted: (event) => window.trusts(event), open: (path) => window.navigate(path), badge: (count) => badge.set(count) })
     handlePathPicker({ trusted: (event) => window.trusts(event), window: () => window.browserWindow, platform })
+    ipcMain.handle(
+      confirmChannel,
+      confirmHandler({
+        trusted: (event) => window.trusts(event),
+        // Touch ID, or the login password where there is none (the prompt's own fallback).
+        prompt: platform === 'darwin' ? (reason) => systemPreferences.promptTouchID(reason) : undefined,
+        reason: (request) => (request.action === 'enable_terminal' ? strings().confirm.enableTerminal : strings().confirm.allowDevice(request.deviceName)),
+        ask: (request) => server.confirm(request),
+        focus: () => window.show(),
+        note,
+      }),
+    )
     const getCliStatus = () =>
       readCliStatus({
         location: cliLocation,

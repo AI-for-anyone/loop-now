@@ -28,6 +28,7 @@ describe('Global settings tabs and routing', () => {
       'Runtimes',
       'Workspace & Local Mode',
       'Remote access',
+      'Terminal',
       'Browser',
       'Server & Diagnostics',
     ])

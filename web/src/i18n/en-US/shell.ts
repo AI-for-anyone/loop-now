@@ -13,6 +13,7 @@ export const shell = {
   items: {
     overview: 'Overview',
     tasks: 'Tasks',
+    terminal: 'Terminal',
     folder: 'Project folder',
     projectSettings: 'Project settings',
     plugins: 'Plugin market',

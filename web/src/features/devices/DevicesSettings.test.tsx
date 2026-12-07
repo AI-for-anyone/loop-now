@@ -19,6 +19,9 @@ const deviceOne: Schemas['Device'] = {
   lastSeenAt: '2026-11-28T09:15:00Z',
   lastAddress: '127.0.0.1',
   expiresAt: '2026-12-28T09:15:00Z',
+  pairedVia: 'code',
+  terminalAllowed: false,
+  terminalAccess: 'none',
 }
 
 const signedOutAccount: Schemas['RelayAccount'] = {
@@ -870,5 +873,52 @@ describe('Remote access settings', () => {
     expect(screen.queryByRole('button', { name: 'Add device' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Sign in to Loop Now' })).toBeNull()
     expect(localCalls).toBe(0)
+  })
+
+  it('shows a device paired through the account as allowed, and allows a code-paired one only with the confirmation', async () => {
+    const accountDevice: Schemas['Device'] = { ...deviceOne, id: '01900000-0000-7000-8000-000000000002', name: 'Pixel · App', pairedVia: 'account', terminalAccess: 'account' }
+    let codeDevice: Schemas['Device'] = { ...deviceOne }
+    const puts: unknown[] = []
+    server.use(
+      ...baseHandlers([]),
+      http.get(apiUrl('/devices'), () => HttpResponse.json({ devices: [accountDevice, codeDevice] })),
+      http.put(apiUrl('/devices/:deviceId/terminal-permission'), async ({ request }) => {
+        const body = (await request.json()) as Schemas['DeviceTerminalPermission']
+        puts.push(body)
+        codeDevice = { ...codeDevice, terminalAllowed: body.allowed, terminalAccess: body.allowed ? 'allowed' : 'none' }
+        return HttpResponse.json(codeDevice)
+      }),
+    )
+    const confirmChange = vi.fn(async () => ({ confirmation: 'device-token' }))
+    window.loopNowDesktop = { notify: vi.fn(), setBadge: vi.fn(), onNavigate: () => () => undefined, confirmChange }
+    try {
+      const user = userEvent.setup()
+      renderRoutes(routes, '/settings/devices')
+      const pixel = (await screen.findByText('Pixel · App')).closest('li')!
+      expect(pixel).toHaveTextContent('Allowed through your Loop Now account')
+      expect(within(pixel).queryByRole('switch')).toBeNull()
+
+      const iphone = screen.getByText('iPhone · Safari').closest('li')!
+      const toggle = within(iphone).getByRole('switch', { name: 'Allow iPhone · Safari to use the terminal' })
+      expect(toggle).toHaveAttribute('aria-checked', 'false')
+      await user.click(toggle)
+      await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'true'))
+      expect(confirmChange).toHaveBeenCalledWith({ action: 'allow_device_terminal', deviceId: deviceOne.id, deviceName: 'iPhone · Safari' })
+      // Taking it back needs no confirmation.
+      await user.click(toggle)
+      await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'false'))
+      expect(puts).toEqual([{ allowed: true, confirmation: 'device-token' }, { allowed: false }])
+      expect(confirmChange).toHaveBeenCalledTimes(1)
+    } finally {
+      delete window.loopNowDesktop
+    }
+  })
+
+  it('in a browser, a code-paired device can only be allowed from the app', async () => {
+    server.use(...baseHandlers([]), http.get(apiUrl('/devices'), () => HttpResponse.json({ devices: [deviceOne] })))
+    renderRoutes(routes, '/settings/devices')
+    const row = (await screen.findByText('iPhone · Safari')).closest('li')!
+    expect(within(row).getByRole('switch', { name: 'Allow iPhone · Safari to use the terminal' })).toBeDisabled()
+    expect(row).toHaveTextContent('Allow it in the Loop Now app on this computer')
   })
 })

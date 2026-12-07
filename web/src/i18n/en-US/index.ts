@@ -29,6 +29,7 @@ import { sleep } from './sleep'
 import { stats } from './stats'
 import { taskInbox } from './task-inbox'
 import { tasks } from './tasks'
+import { terminal } from './terminal'
 import { timeline } from './timeline'
 
 // English copy for the console, split into files by feature; same structure as the Chinese copy table (Messages).
@@ -67,4 +68,5 @@ export const enUS: Messages = {
   localMode,
   runtime,
   browser,
+  terminal,
 }

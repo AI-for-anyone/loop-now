@@ -20,6 +20,7 @@ All server options and defaults are defined in [`internal/server/config/config.g
 | `LOOP_NOW_LARK_USER_BUNDLE_DIR` | Optional verified Lark user CLI bundle |
 | `LOOP_NOW_RELAY_URL` | The Loop Now relay for the account and the tunnel ([Remote access](#remote-access)); `https://relay.loop-now.app`. `http` only on a loopback host, for a relay in local development |
 | `LOOP_NOW_CLOUDFLARED_PATH` | Absolute path of the `cloudflared` to run for the tunnel; when set, it is the only one used. Unset looks on `PATH`, then downloads the pinned release |
+| `LOOP_NOW_TERMINAL` | `on` turns the [terminal](#terminal) on at start, for a server the desktop app does not run (the only way to turn it on there); ignored when the desktop app runs the server. Off by default |
 
 ## Data directory and backups
 
@@ -82,6 +83,16 @@ Exit codes of `loop-server`: `0` normal shutdown, `1` other startup failure or a
 - **Sessions.** A paired device gets full access to the console. Its session lives in a cookie (HttpOnly, SameSite=Strict, Secure over HTTPS); the server keeps only a hash of it. A device unused for 30 days must pair again; removing a device ends its session at once and closes its open event streams.
 - **What the port for other devices refuses.** Every API request without a device session, except pairing (the console's own files are served to anyone, so the pairing page can load); making pairing codes, the device list and the port setting, even with a session; requests whose `Origin` is not the port's own (its loopback address, or `https://<hostname>` as the relay gave it; the `Host` header does not count), `Origin: null` included, and changes without an `Origin` (except the relay's signed call above); tokens in an `Authorization` header; the Agent API and plugin hooks. The dialog to choose a path is not offered there, since it would open on this computer's screen.
 - The local console listener and the external TLS port for external identities and `loopctl` are unchanged.
+
+## Terminal {#terminal}
+
+**Terminal** in the console runs a shell of this computer's user on a pseudo-terminal, like a terminal over SSH: full-screen programs, colours, resizing and Ctrl-C work. It is meant for remote use (a phone or another computer through Remote access) and works in the console on the computer too.
+
+- **Off by default.** Turning it on in **Settings › Terminal** needs your confirmation on this computer: the desktop app (macOS) shows the system's own prompt, Touch ID or your login password, and only then gives the page a one-time confirmation for that change. A request to the local API without it, which an Agent's shell could send, is refused. A server the desktop app does not run takes no confirmation: there only `LOOP_NOW_TERMINAL=on` at start turns the terminal on. Turning it off needs nothing and ends every terminal.
+- **Who may use it.** The console on this computer; devices paired through the Loop Now account this computer is signed in to (opened from the phone app or `loop-now.app/computers`); and devices paired with a code once you allow each one in the device list, again with the confirmation. Signing out of the account, or into another one, takes it from the account's devices at once; removing a device or taking its permission back closes its terminal connections at once. External identities' tokens, plugins and Agents never get a terminal.
+- **Never available** when the server runs as root (such as in the Docker image), when its console listens on an address other than loopback (`LOOP_NOW_LISTEN_ADDR`), or on Windows.
+- **What a terminal is.** Your login shell (`$SHELL`, else zsh on macOS and bash on Linux) in your home folder, as your user, with an environment built from scratch: none of the server's own variables reach it, and the shell's profile adds the rest. Up to 8 run at once. A terminal keeps running when the connection drops; opening it again from any allowed device shows what scrolled by (the last 1 MiB) and carries on. It ends when its shell exits, when you close it, when the terminal is turned off, when Loop Now stops, or after 24 hours with nobody attached; then every process of its session ends, except programs that left it (a tmux server, `setsid`) or ignore the hang-up (`nohup`), as over SSH.
+- **Usage record.** Settings › Terminal lists who turned it on or off, which devices were allowed, and who opened, attached to and closed terminals, when, for 30 days. Loop Now never records what was typed or shown; your shell keeps its own history as usual.
 
 ## Security boundaries
 

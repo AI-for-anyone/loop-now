@@ -64,6 +64,9 @@ const (
 	CodeRelaySignedIn                   = "relay_signed_in"
 	CodeRelaySignedOut                  = "relay_signed_out"
 	CodeRelayFailed                     = "relay_failed"
+	CodeTerminalUnavailable             = "terminal_unavailable"
+	CodeConfirmationRequired            = "confirmation_required"
+	CodeTerminalLimit                   = "terminal_limit"
 )
 
 // FieldError is a field-level error.

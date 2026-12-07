@@ -14,6 +14,11 @@ type Device struct {
 	LastSeenAt  time.Time `json:"lastSeenAt"`
 	LastAddress *string   `json:"lastAddress"`
 	ExpiresAt   time.Time `json:"expiresAt"`
+	// PairedVia is account or code; TerminalAllowed the person's permission for the terminal; TerminalAccess whether
+	// it may use the terminal while the switch is on (account, allowed or none).
+	PairedVia       string `json:"pairedVia"`
+	TerminalAllowed bool   `json:"terminalAllowed"`
+	TerminalAccess  string `json:"terminalAccess"`
 }
 
 // DeviceList mirrors the DeviceList schema.

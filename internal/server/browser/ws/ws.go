@@ -1,6 +1,6 @@
-// Package ws is the small part of WebSocket (RFC 6455) the browser bridge needs: the server side of one connection
-// that exchanges text messages with Loop Now's Chrome extension, and a client for tests. Pings are answered, binary
-// messages are read like text, extensions and subprotocols are not offered.
+// Package ws is the small part of WebSocket (RFC 6455) Loop Now needs: the server side of one connection that
+// exchanges text messages with Loop Now's Chrome extension, or text and binary messages with a terminal page, and a
+// client for tests. Pings are answered, extensions and subprotocols are not offered.
 package ws
 
 import (
@@ -45,6 +45,9 @@ type Conn struct {
 	br     *bufio.Reader
 	client bool // this end masks what it sends
 	max    int64
+	// idle, when set, is how long a read waits for the next frame (pings and pongs count); write bounds each write.
+	idle  time.Duration
+	write time.Duration
 
 	wmu       sync.Mutex
 	closeOnce sync.Once
@@ -159,19 +162,32 @@ func (e *HandshakeError) Error() string {
 	return fmt.Sprintf("ws: handshake refused with HTTP %d: %s", e.Status, e.Body)
 }
 
+// SetIdleTimeout makes reads fail when no frame (a ping or pong included) came for d; zero waits forever. Set it
+// before reading.
+func (c *Conn) SetIdleTimeout(d time.Duration) { c.idle = d }
+
+// SetWriteTimeout bounds each write (30 seconds when not set). Set it before writing.
+func (c *Conn) SetWriteTimeout(d time.Duration) { c.write = d }
+
 // Read returns the next text or binary message; it answers pings and returns ErrClosed after a close frame.
 func (c *Conn) Read() ([]byte, error) {
+	_, msg, err := c.ReadMessage()
+	return msg, err
+}
+
+// ReadMessage is Read that also tells whether the message was binary (else text).
+func (c *Conn) ReadMessage() (isBinary bool, data []byte, err error) {
 	var msg []byte
 	started := false
 	for {
 		fin, op, payload, err := c.readFrame()
 		if err != nil {
-			return nil, err
+			return false, nil, err
 		}
 		switch op {
 		case opPing:
 			if err := c.writeFrame(opPong, payload); err != nil {
-				return nil, err
+				return false, nil, err
 			}
 			continue
 		case opPong:
@@ -181,26 +197,30 @@ func (c *Conn) Read() ([]byte, error) {
 				_ = c.writeFrame(opClose, closePayload(payload))
 				_ = c.nc.Close()
 			})
-			return nil, ErrClosed
+			ce := &CloseError{Code: 1005}
+			if len(payload) >= 2 {
+				ce.Code, ce.Reason = binary.BigEndian.Uint16(payload), string(payload[2:])
+			}
+			return false, nil, ce
 		case opText, opBinary:
 			if started {
-				return nil, c.fail("a new message began before the last one ended")
+				return false, nil, c.fail("a new message began before the last one ended")
 			}
-			started, msg = true, payload
+			started, msg, isBinary = true, payload, op == opBinary
 		case opContinuation:
 			if !started {
-				return nil, c.fail("a continuation frame came without a message")
+				return false, nil, c.fail("a continuation frame came without a message")
 			}
 			if c.max > 0 && int64(len(msg)+len(payload)) > c.max {
 				c.Close()
-				return nil, ErrTooLarge
+				return false, nil, ErrTooLarge
 			}
 			msg = append(msg, payload...)
 		default:
-			return nil, c.fail(fmt.Sprintf("unknown opcode %d", op))
+			return false, nil, c.fail(fmt.Sprintf("unknown opcode %d", op))
 		}
 		if fin {
-			return msg, nil
+			return isBinary, msg, nil
 		}
 	}
 }
@@ -219,6 +239,9 @@ func (c *Conn) fail(why string) error {
 }
 
 func (c *Conn) readFrame() (fin bool, op byte, payload []byte, err error) {
+	if c.idle > 0 {
+		_ = c.nc.SetReadDeadline(time.Now().Add(c.idle))
+	}
 	var h [2]byte
 	if _, err = io.ReadFull(c.br, h[:]); err != nil {
 		return false, 0, nil, c.readErr(err)
@@ -281,6 +304,9 @@ func (c *Conn) readErr(err error) error {
 // WriteText sends one text message.
 func (c *Conn) WriteText(b []byte) error { return c.writeFrame(opText, b) }
 
+// WriteBinary sends one binary message.
+func (c *Conn) WriteBinary(b []byte) error { return c.writeFrame(opBinary, b) }
+
 // Ping sends a ping (the other end answers with a pong, which Read skips).
 func (c *Conn) Ping() error { return c.writeFrame(opPing, nil) }
 
@@ -312,7 +338,11 @@ func (c *Conn) writeFrame(op byte, payload []byte) error {
 			out[i] = payload[i] ^ mask[i%4]
 		}
 	}
-	_ = c.nc.SetWriteDeadline(time.Now().Add(30 * time.Second))
+	timeout := c.write
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+	_ = c.nc.SetWriteDeadline(time.Now().Add(timeout))
 	if _, err := c.nc.Write(append(h, out...)); err != nil {
 		if errors.Is(err, net.ErrClosed) {
 			return ErrClosed
@@ -323,10 +353,27 @@ func (c *Conn) writeFrame(op byte, payload []byte) error {
 }
 
 // Close sends a normal close frame (once) and closes the connection.
-func (c *Conn) Close() error {
+func (c *Conn) Close() error { return c.CloseWith(1000, "") }
+
+// CloseWith sends a close frame with code and reason (at most 123 bytes; once) and closes the connection.
+func (c *Conn) CloseWith(code uint16, reason string) error {
+	if len(reason) > 123 {
+		reason = reason[:123]
+	}
 	c.closeOnce.Do(func() {
-		_ = c.writeFrame(opClose, []byte{0x03, 0xE8})
+		_ = c.writeFrame(opClose, append([]byte{byte(code >> 8), byte(code)}, reason...))
 		_ = c.nc.Close()
 	})
 	return nil
 }
+
+// CloseError is the close frame the other end sent (1005 when it gave no code); it is ErrClosed.
+type CloseError struct {
+	Code   uint16
+	Reason string
+}
+
+func (e *CloseError) Error() string { return fmt.Sprintf("ws: closed with %d %q", e.Code, e.Reason) }
+
+// Is makes a CloseError match ErrClosed.
+func (e *CloseError) Is(target error) bool { return target == ErrClosed }

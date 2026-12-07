@@ -91,6 +91,7 @@ tags:
   - name: text-generation
   - name: path-picks
   - name: devices
+  - name: terminal
   - name: browser
 
 paths:
@@ -1802,6 +1803,258 @@ paths:
         "204":
           headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
           description: Removed
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /devices/{deviceId}/terminal-permission:
+    parameters:
+      - $ref: "#/components/parameters/DeviceId"
+    put:
+      tags: [terminal]
+      operationId: putDeviceTerminalPermission
+      x-access: local
+      summary: Allow a device paired with a code to use the terminal, or take that back
+      description: |
+        Devices paired through this computer's Loop Now account (pairedVia account, while this computer is signed in
+        to that account) may use the terminal without this. A device paired with a pairing code may use it only once
+        the person allows it here. Allowing needs confirmation: a fresh confirmation by the person at this computer
+        for this device (see TerminalSettings.confirmation); without one, or with one that is wrong, expired, used or
+        made for something else, the answer is 403 `confirmation_required`. Taking it back needs none and closes the
+        device's terminal connections at once (the terminals keep running). Both are kept in the usage record.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DeviceTerminalPermission" }
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The device after the change
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Device" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /terminal-access:
+    get:
+      tags: [terminal]
+      operationId: getTerminalAccess
+      x-access: console
+      summary: Whether this console may use the terminal now, and why not
+      description: |
+        The same check every terminal operation and every attach makes, for the request that asks: the switch is on
+        (GET /terminal-settings), this server can run terminals, and at the remote door the device may use them
+        (Device.terminalAccess). The console shows its Terminal page only when allowed is true.
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: Whether this console may use the terminal
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TerminalAccess" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /terminal-settings:
+    get:
+      tags: [terminal]
+      operationId: getTerminalSettings
+      x-access: local
+      summary: Read the terminal switch
+      description: |
+        The terminal runs a shell of the user the server runs as on this computer, for the console here and for
+        allowed devices at the remote door. Off by default.
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The switch and how it can be turned on
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TerminalSettings" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    put:
+      tags: [terminal]
+      operationId: putTerminalSettings
+      x-access: local
+      summary: Turn the terminal on (with the person's confirmation) or off
+      description: |
+        Turning it on needs confirmation: a fresh confirmation by the person at this computer (see
+        TerminalSettings.confirmation); a request without one, or with one that is wrong, expired, used or made for
+        something else, returns 403 `confirmation_required`, and so does every request to turn it on when this server
+        takes no confirmation (it can then be turned on only by its configuration at start). Turning it on where this
+        server cannot run terminals returns 403 `terminal_unavailable`. Turning it off needs no confirmation, ends every
+        running terminal (endReason switched_off) and closes every terminal connection. Saved; both are kept in the
+        usage record.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TerminalSettingsUpdate" }
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The switch after the change
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TerminalSettings" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /terminal-usage:
+    get:
+      tags: [terminal]
+      operationId: listTerminalUsage
+      x-access: local
+      summary: Read the terminal usage record
+      description: |
+        Who used the terminal and when, the newest first: the switch turned on or off, devices allowed or not,
+        terminals opened, attached to, closed and ended. Kept 30 days. It never records what was typed or shown.
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The usage record, at most 500 entries
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TerminalUsage" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /terminals:
+    get:
+      tags: [terminal]
+      operationId: listTerminals
+      x-access: console
+      summary: List the terminals
+      description: |
+        The running terminals, oldest first, then the ones that ended in the last hour (newest first) until someone
+        closes them (DELETE). Every terminal operation first makes the check of GET /terminal-access and returns 403
+        `terminal_unavailable` (details TerminalUnavailableDetails) when it fails.
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The terminals
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TerminalList" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [terminal]
+      operationId: createTerminal
+      x-access: console
+      summary: Open a terminal
+      description: |
+        Starts the login shell of the user the server runs as ($SHELL, else /bin/zsh on macOS and /bin/bash on Linux),
+        as a login shell in the home folder, on a pseudo-terminal of cols × rows (80 × 24 when omitted). Its
+        environment is built from scratch (HOME, USER, LOGNAME, SHELL, a default PATH, TERM=xterm-256color,
+        COLORTERM=truecolor, LANG from the person's locale or en_US.UTF-8); nothing of the server's own environment
+        reaches it, and the login shell adds the rest from the person's profile. It runs in its own session and keeps
+        running without anyone attached; it ends when its shell exits, when someone closes it, when the switch goes off,
+        when the server stops, or after 24 hours with nobody attached. At most 8 run at once: a ninth returns 409
+        `terminal_limit`.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TerminalCreate" }
+      responses:
+        "201":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The new terminal
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Terminal" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /terminals/{terminalId}:
+    parameters:
+      - $ref: "#/components/parameters/TerminalId"
+    patch:
+      tags: [terminal]
+      operationId: updateTerminal
+      x-access: console
+      summary: Rename a terminal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TerminalPatch" }
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The terminal after the change
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Terminal" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+    delete:
+      tags: [terminal]
+      operationId: closeTerminal
+      x-access: console
+      summary: Close a terminal
+      description: |
+        A running terminal ends (endReason closed): every process of its session, in every process group, gets
+        SIGHUP, and the ones still there 3 seconds later get SIGKILL, except those that ignore SIGHUP (nohup).
+        Programs that left the session (a tmux server, setsid) keep running, as over SSH. Its connections get the exit
+        message and close. An ended terminal is taken off the list. Answers once the shell has ended.
+      responses:
+        "204":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: Closed
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /terminals/{terminalId}/attach:
+    parameters:
+      - $ref: "#/components/parameters/TerminalId"
+    get:
+      tags: [terminal]
+      operationId: attachTerminal
+      x-access: console
+      summary: Attach to a terminal (WebSocket)
+      description: |
+        A WebSocket (RFC 6455) handshake. The check of GET /terminal-access runs before the handshake: when it fails
+        the answer is the 403 below and no WebSocket opens; at the local door a browser's Origin must be the console's
+        own (or in LOOP_NOW_CONSOLE_ORIGINS), at the remote door the remote door's own. Several connections may attach
+        to one terminal; input from any of them goes to the shell.
+
+        Server to console: binary messages are the terminal's output bytes; text messages are JSON
+        TerminalServerMessage. First `attached` (the terminal as it is), then the recent output (up to 1 MiB, as binary
+        messages; `truncated` says older output was dropped), then `live`, then live output. `size` tells the
+        pseudo-terminal's size whenever it changes. `driver` says whether this connection is the one the terminal
+        follows now (before `live`, and again whenever that changes): the connection that typed or resized last, or,
+        when it leaves, the remaining one active last. Only that console's screen should answer the questions programs
+        ask the terminal (cursor position, terminal type, modes, colours), so a program gets one answer however many
+        consoles are attached. `exit` comes when the terminal ends (also right after `live` when it had ended before),
+        and the server closes the connection with 1000.
+
+        Console to server: binary messages are input bytes for the shell (at most 1 MiB each); text messages are JSON
+        TerminalClientMessage (`resize`). The size follows the connection that resized or typed last.
+
+        The server pings every 25 seconds and closes a connection it has heard nothing from for 75 seconds. Close codes
+        from the server: 1000 the terminal ended; 1001 the server is stopping; 4001 the connection could not keep up
+        with the output (attach again to catch up from the recent output); 4003 this console may no longer use the
+        terminal (the device was removed or its permission taken back, or this computer left the Loop Now account it was
+        paired through); 1008 a message broke these rules.
+      responses:
+        "101":
+          description: Switched to the WebSocket protocol
+        "400":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: Not a WebSocket handshake (version 13)
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -10713,6 +10966,11 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
+    TerminalId:
+      name: terminalId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
     PairingId:
       name: pairingId
       in: path
@@ -10784,7 +11042,9 @@ components:
         - `forbidden_origin`, `invalid_host`: the Origin or Host of a console endpoint request is not on the allowlist,
           or at the remote door the Origin is not the remote door's own;
         - `forbidden` at the remote door: an `x-access: local` operation, or a request with an `Authorization` header;
-        - `pairing_code_invalid`: the pairing code is wrong, has expired or was already used.
+        - `pairing_code_invalid`: the pairing code is wrong, has expired or was already used;
+        - `terminal_unavailable`: this console may not use the terminal now (details is TerminalUnavailableDetails);
+        - `confirmation_required`: the change needs a fresh confirmation by the person at this computer.
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -10801,7 +11061,8 @@ components:
         `agent_busy` (details is AgentBusyDetails), `agent_not_idle` (details is ProjectNotIdleDetails when deleting a
         project, otherwise no details), `session_missing`, `template_deleted`, `name_conflict`, `path_conflict`,
         `runtime_in_use` (details is RuntimeInUseDetails), `text_generation_unavailable`, `path_picker_unavailable`,
-        `path_picker_busy`, `remote_access_off`, `relay_signed_in`, `relay_signed_out`, `browser_not_connected`.
+        `path_picker_busy`, `remote_access_off`, `relay_signed_in`, `relay_signed_out`, `browser_not_connected`,
+        `terminal_limit`.
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -11030,7 +11291,7 @@ components:
             code: { $ref: "#/components/schemas/ErrorCode" }
             message: { type: string }
             details:
-              description: Depends on the code; runtime_in_use carries RuntimeInUseDetails; agent_busy carries AgentBusyDetails, agent_not_idle when deleting a project carries ProjectNotIdleDetails, and other agent_not_idle errors (including platform commands) carry none; not_found carries NotFoundDetails when the request matches no endpoint and none when a resource does not exist; background_task_ended carries BackgroundTaskEndedDetails; permission_request_answered carries PermissionRequestAnsweredDetails
+              description: Depends on the code; runtime_in_use carries RuntimeInUseDetails; agent_busy carries AgentBusyDetails, agent_not_idle when deleting a project carries ProjectNotIdleDetails, and other agent_not_idle errors (including platform commands) carry none; not_found carries NotFoundDetails when the request matches no endpoint and none when a resource does not exist; background_task_ended carries BackgroundTaskEndedDetails; permission_request_answered carries PermissionRequestAnsweredDetails; terminal_unavailable carries TerminalUnavailableDetails
               oneOf:
                 - $ref: "#/components/schemas/BackgroundTaskEndedDetails"
                 - $ref: "#/components/schemas/PermissionRequestAnsweredDetails"
@@ -11052,6 +11313,7 @@ components:
                 - $ref: "#/components/schemas/ProjectNotIdleDetails"
                 - $ref: "#/components/schemas/RuntimeInUseDetails"
                 - $ref: "#/components/schemas/NotFoundDetails"
+                - $ref: "#/components/schemas/TerminalUnavailableDetails"
             fields:
               type: array
               items: { $ref: "#/components/schemas/FieldError" }
@@ -11102,6 +11364,9 @@ components:
 - relay_signed_in: this computer is already signed in to a Loop Now account; sign out first (409)
 - relay_signed_out: this needs a signed-in Loop Now account (409)
 - relay_failed: the Loop Now relay refused the request or could not be reached; the message carries its reason (502)
+- terminal_unavailable: this console may not use the terminal now: the switch is off, this server cannot run terminals, or this device may not use them (403, details is TerminalUnavailableDetails)
+- confirmation_required: turning the terminal on or allowing a device needs a fresh confirmation by the person at this computer; the request had none, or one that is wrong, expired, used or made for something else (403)
+- terminal_limit: the most terminals that may run at once (8) are running (409)
 - internal_error: internal server error (500)
 ",
         "enum": [
@@ -11167,6 +11432,9 @@ components:
           "relay_signed_in",
           "relay_signed_out",
           "relay_failed",
+          "terminal_unavailable",
+          "confirmation_required",
+          "terminal_limit",
           "background_task_not_found",
           "background_task_ended",
           "permission_request_answered",
@@ -11772,7 +12040,7 @@ components:
 
     Device:
       type: object
-      required: [id, name, createdAt, lastSeenAt, lastAddress, expiresAt]
+      required: [id, name, createdAt, lastSeenAt, lastAddress, expiresAt, pairedVia, terminalAllowed, terminalAccess]
       additionalProperties: false
       properties:
         id: { type: string, format: uuid }
@@ -11785,6 +12053,23 @@ components:
             The address its last request came from, as the tunnel reports it (CF-Connecting-IP or the first
             X-Forwarded-For entry), else the connection's own; only for showing, never trusted for access
         expiresAt: { type: string, format: date-time, description: When the session expires if it is not used again (30 days after lastSeenAt) }
+        pairedVia:
+          type: string
+          enum: [account, code]
+          description: |
+            account: opened from the phone app or the relay's list of computers, signed in to the Loop Now account this
+            computer was signed in to then (the relay asked this computer for its pairing code); code: with a pairing
+            code made on this computer, and every device paired before Loop Now recorded this.
+        terminalAllowed:
+          type: boolean
+          description: The person allowed it to use the terminal (PUT /devices/{deviceId}/terminal-permission); devices paired through the account do not need it
+        terminalAccess:
+          type: string
+          enum: [account, allowed, none]
+          description: |
+            Whether it may use the terminal while the switch is on, and why: account, paired through the Loop Now account
+            this computer is signed in to now; allowed, the person allowed it; none, neither (a device paired with a code
+            and not allowed, or one paired through an account this computer is no longer signed in to).
 
     DeviceList:
       type: object
@@ -11801,6 +12086,303 @@ components:
       additionalProperties: false
       properties:
         name: { type: string, minLength: 1, maxLength: 64 }
+
+    DeviceTerminalPermission:
+      type: object
+      required: [allowed]
+      additionalProperties: false
+      properties:
+        allowed: { type: boolean }
+        confirmation:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: Needed to allow; the one-time confirmation the person made on this computer for this device
+
+    TerminalRefusal:
+      type: string
+      enum: [off, root, not_loopback, unsupported_system, device_not_allowed, account_changed]
+      description: |
+        Why the terminal cannot be used:
+        - off: the switch is off (GET /terminal-settings);
+        - root: the server runs as root (for example in the Docker image), so a shell would be root's;
+        - not_loopback: the server's console listener is not on a loopback address (LOOP_NOW_LISTEN_ADDR), so its
+          local door is not only the person at this computer;
+        - unsupported_system: this system has no terminal (Windows);
+        - device_not_allowed: at the remote door, a device paired with a code the person has not allowed;
+        - account_changed: at the remote door, a device paired through a Loop Now account this computer is no longer
+          signed in to.
+
+    TerminalAccess:
+      type: object
+      required: [allowed, reason]
+      additionalProperties: false
+      properties:
+        allowed: { type: boolean }
+        reason:
+          description: Why not, when allowed is false; null otherwise
+          oneOf:
+            - { $ref: "#/components/schemas/TerminalRefusal" }
+            - { type: "null" }
+
+    TerminalUnavailableDetails:
+      type: object
+      required: [reason]
+      additionalProperties: false
+      properties:
+        reason: { $ref: "#/components/schemas/TerminalRefusal" }
+
+    TerminalSettings:
+      type: object
+      required: [enabled, source, unavailable, confirmation]
+      additionalProperties: false
+      properties:
+        enabled: { type: boolean, description: The switch }
+        source:
+          type: [string, "null"]
+          enum: [confirmation, configuration, null]
+          description: |
+            How it was turned on, while enabled: confirmation, by the person at this computer with the confirmation;
+            configuration, by the server's configuration at start (LOOP_NOW_TERMINAL=on). null while off.
+        unavailable:
+          description: Why this server cannot run terminals at all, whatever the switch says (root, not_loopback, unsupported_system); null when it can
+          oneOf:
+            - { $ref: "#/components/schemas/TerminalRefusal" }
+            - { type: "null" }
+        confirmation:
+          type: string
+          enum: [desktop, none]
+          description: |
+            How this server takes the person's confirmation. desktop: the Loop Now app on this computer runs it and
+            shows the system's own prompt (Touch ID, or the login password) when the person turns the switch on or
+            allows a device in its window, then hands the page a one-time confirmation for that change (valid for 60
+            seconds); only the app can make one, and the server's configuration cannot turn the switch on. none: no app
+            runs this server (a server on its own), so the switch can be turned on only by the server's configuration
+            at start (LOOP_NOW_TERMINAL=on), never through this API.
+
+    TerminalSettingsUpdate:
+      type: object
+      required: [enabled]
+      additionalProperties: false
+      properties:
+        enabled: { type: boolean }
+        confirmation:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: Needed to turn it on; the one-time confirmation the person made on this computer for that
+
+    TerminalActor:
+      type: object
+      required: [kind, deviceId, deviceName]
+      additionalProperties: false
+      description: Who did it
+      properties:
+        kind:
+          type: string
+          enum: [computer, device, configuration]
+          description: computer, the console on this computer; device, a paired device at the remote door; configuration, the server's configuration at start
+        deviceId: { type: [string, "null"], format: uuid, description: The device when kind is device }
+        deviceName: { type: [string, "null"], description: "The device's name then, when kind is device" }
+
+    TerminalEndReason:
+      type: string
+      enum: [exited, closed, idle, switched_off]
+      description: |
+        Why a terminal ended: exited, its shell exited; closed, someone closed it; idle, 24 hours with nobody
+        attached; switched_off, the terminal switch was turned off.
+
+    Terminal:
+      type: object
+      required: [id, number, name, title, state, createdAt, lastUsedAt, openedBy, viewers, cols, rows, endedAt, endReason, exitCode]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        number:
+          type: integer
+          minimum: 1
+          description: Its number since the server started; the console calls it "Terminal <number>" while name and title are null
+        name:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 64
+          description: The name a person gave it; null for none
+        title:
+          type: [string, "null"]
+          maxLength: 128
+          description: The title its shell or program set last (OSC 0 or 2); null for none
+        state:
+          type: string
+          enum: [running, ended]
+        createdAt: { type: string, format: date-time }
+        lastUsedAt: { type: string, format: date-time, description: "When someone last typed, attached or left" }
+        openedBy: { $ref: "#/components/schemas/TerminalActor" }
+        viewers: { type: integer, minimum: 0, description: Connections attached now }
+        cols: { type: integer, minimum: 1, maximum: 1000 }
+        rows: { type: integer, minimum: 1, maximum: 1000 }
+        endedAt: { type: [string, "null"], format: date-time }
+        endReason:
+          oneOf:
+            - { $ref: "#/components/schemas/TerminalEndReason" }
+            - { type: "null" }
+        exitCode:
+          type: [integer, "null"]
+          description: The shell's exit status when it exited by itself; null otherwise (also when a signal ended it)
+
+    TerminalList:
+      type: object
+      required: [terminals, max]
+      additionalProperties: false
+      properties:
+        terminals:
+          type: array
+          items: { $ref: "#/components/schemas/Terminal" }
+        max: { type: integer, minimum: 1, description: How many may run at once (8) }
+
+    TerminalCreate:
+      type: object
+      additionalProperties: false
+      properties:
+        cols: { type: integer, minimum: 1, maximum: 1000 }
+        rows: { type: integer, minimum: 1, maximum: 1000 }
+
+    TerminalPatch:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 64
+          description: The new name; null goes back to the title or "Terminal <number>"
+
+    TerminalUsageEvent:
+      type: object
+      required: [id, at, kind, by, terminalId, terminalNumber, device, endReason]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        at: { type: string, format: date-time }
+        kind:
+          type: string
+          enum: [enabled, disabled, device_allowed, device_disallowed, opened, attached, closed, ended]
+          description: |
+            enabled / disabled: the switch; device_allowed / device_disallowed: a device's permission (device);
+            opened, attached (at most once per device and terminal in 10 minutes), closed: a terminal (terminalId);
+            ended: a terminal ended by itself (endReason exited, idle or switched_off).
+        by:
+          description: Who did it; null for ended
+          oneOf:
+            - { $ref: "#/components/schemas/TerminalActor" }
+            - { type: "null" }
+        terminalId: { type: [string, "null"], format: uuid }
+        terminalNumber: { type: [integer, "null"], minimum: 1 }
+        device:
+          description: The device allowed or not (device_allowed, device_disallowed); null otherwise
+          oneOf:
+            - $ref: "#/components/schemas/TerminalDeviceRef"
+            - { type: "null" }
+        endReason:
+          oneOf:
+            - { $ref: "#/components/schemas/TerminalEndReason" }
+            - { type: "null" }
+
+    TerminalDeviceRef:
+      type: object
+      required: [id, name]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, description: Its name then }
+
+    TerminalUsage:
+      type: object
+      required: [events]
+      additionalProperties: false
+      properties:
+        events:
+          type: array
+          items: { $ref: "#/components/schemas/TerminalUsageEvent" }
+
+    TerminalServerMessage:
+      description: A text message from the server on GET /terminals/{terminalId}/attach
+      oneOf:
+        - $ref: "#/components/schemas/TerminalAttachedMessage"
+        - $ref: "#/components/schemas/TerminalLiveMessage"
+        - $ref: "#/components/schemas/TerminalSizeMessage"
+        - $ref: "#/components/schemas/TerminalDriverMessage"
+        - $ref: "#/components/schemas/TerminalExitMessage"
+      discriminator:
+        propertyName: type
+        mapping:
+          attached: "#/components/schemas/TerminalAttachedMessage"
+          live: "#/components/schemas/TerminalLiveMessage"
+          size: "#/components/schemas/TerminalSizeMessage"
+          driver: "#/components/schemas/TerminalDriverMessage"
+          exit: "#/components/schemas/TerminalExitMessage"
+
+    TerminalAttachedMessage:
+      type: object
+      required: [type, terminal, truncated]
+      additionalProperties: false
+      properties:
+        type: { type: string, enum: [attached] }
+        terminal: { $ref: "#/components/schemas/Terminal" }
+        truncated: { type: boolean, description: Older output than the recent output that follows was dropped }
+
+    TerminalLiveMessage:
+      type: object
+      required: [type]
+      additionalProperties: false
+      description: The recent output has been sent; live output follows
+      properties:
+        type: { type: string, enum: [live] }
+
+    TerminalSizeMessage:
+      type: object
+      required: [type, cols, rows]
+      additionalProperties: false
+      properties:
+        type: { type: string, enum: [size] }
+        cols: { type: integer, minimum: 1, maximum: 1000 }
+        rows: { type: integer, minimum: 1, maximum: 1000 }
+
+    TerminalDriverMessage:
+      type: object
+      required: [type, you]
+      additionalProperties: false
+      description: Whether this connection is the one the terminal follows now (it typed or resized last)
+      properties:
+        type: { type: string, enum: [driver] }
+        you: { type: boolean }
+
+    TerminalExitMessage:
+      type: object
+      required: [type, reason, exitCode]
+      additionalProperties: false
+      properties:
+        type: { type: string, enum: [exit] }
+        reason: { $ref: "#/components/schemas/TerminalEndReason" }
+        exitCode: { type: [integer, "null"] }
+
+    TerminalClientMessage:
+      description: A text message from the console on GET /terminals/{terminalId}/attach
+      oneOf:
+        - $ref: "#/components/schemas/TerminalResizeMessage"
+      discriminator:
+        propertyName: type
+        mapping:
+          resize: "#/components/schemas/TerminalResizeMessage"
+
+    TerminalResizeMessage:
+      type: object
+      required: [type, cols, rows]
+      additionalProperties: false
+      properties:
+        type: { type: string, enum: [resize] }
+        cols: { type: integer, minimum: 1, maximum: 1000 }
+        rows: { type: integer, minimum: 1, maximum: 1000 }
 
     RelayAccount:
       type: object

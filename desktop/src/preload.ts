@@ -45,6 +45,10 @@ contextBridge.exposeInMainWorld('loopNowDesktop', {
   // When the switch "Download and install updates automatically" is off: download the version offered; and the switch itself.
   downloadUpdate: () => ipcRenderer.invoke('loop-now:update-download'),
   setAutoUpdate: (on: unknown) => ipcRenderer.invoke('loop-now:update-automatic', on),
+  // The person's confirmation of a change only they may make here (turning the terminal on, allowing a device to use it): the shell shows
+  // the system's prompt (Touch ID or the login password) and resolves to { confirmation } for the page to send with the change, or
+  // { error } (see confirm.ts; the sandboxed preload can't import the channel name from there).
+  confirmChange: (request: unknown) => ipcRenderer.invoke('loop-now:confirm', request),
   onNavigate: (listener: (path: string) => void) => {
     const handler = (_event: IpcRendererEvent, path: string) => listener(path)
     ipcRenderer.on('loop-now:navigate', handler)

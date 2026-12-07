@@ -29,6 +29,7 @@ import { ImportPage } from '@/features/importing/ImportPage'
 import { AgentFolderTab, ProjectFolderPage } from '@/features/folders/FolderSections'
 import { NewSkillSheet, SkillDetailSheet, SkillsPage } from '@/features/skills-library/SkillsPage'
 import { StatsPage } from '@/features/stats/StatsPage'
+import { LazyTerminalPage } from '@/features/terminal/LazyTerminalPage'
 import { AppLayout } from './AppLayout'
 import { RouteErrorBoundary } from './RouteErrorBoundary'
 
@@ -102,6 +103,8 @@ export const routes: RouteObject[] = [
       // previous scope.
       { path: 'stats', element: <StatsPage /> },
       { path: 'settings/:tab?', element: <SettingsPage /> },
+      // This computer's terminals; the chosen one is in the address.
+      { path: 'terminal/:terminalId?', element: <LazyTerminalPage /> },
       { path: '*', element: <Navigate to="/" replace /> },
     ],
   },

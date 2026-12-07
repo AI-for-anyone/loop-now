@@ -17,6 +17,8 @@ import (
 )
 
 func main() {
+	// First of all, so no child process can inherit it.
+	channel, channelErr := takeDesktopChannel()
 	// Admin subcommands (external identities, tokens, version) read and write the database directly without
 	// starting the server; help and unknown arguments exit before the configuration is read.
 	admin := func(args []string) int {
@@ -41,7 +43,10 @@ func main() {
 		ctx = stopOnStdinClose(ctx, os.Stdin, func() { log.Info("stdin closed, shutting down gracefully") })
 	}
 
-	a, err := app.Build(ctx, cfg, log, app.Options{})
+	if channelErr != nil {
+		log.Error("the desktop app's channel could not be taken; the terminal cannot be turned on from Settings", "err", channelErr)
+	}
+	a, err := app.Build(ctx, cfg, log, app.Options{DesktopChannel: channel})
 	if err != nil {
 		log.Error("startup failed", "err", err)
 		os.Exit(app.ExitCode(err))

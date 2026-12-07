@@ -19,6 +19,9 @@ const pairedDevice: Schemas['Device'] = {
   lastSeenAt: '2026-11-28T08:00:00Z',
   lastAddress: '127.0.0.1',
   expiresAt: '2026-12-28T08:00:00Z',
+  pairedVia: 'code',
+  terminalAllowed: false,
+  terminalAccess: 'none',
 }
 
 describe('extractPairingCode', () => {

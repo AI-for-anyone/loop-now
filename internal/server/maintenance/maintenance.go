@@ -1,7 +1,7 @@
 // Package maintenance maintains the local databases on a schedule:
 //   - a passive checkpoint every 5 minutes, logging a warning when a WAL exceeds the threshold;
-//   - once a day a truncating checkpoint, PRAGMA optimize, deleting logs older than 90 days from events.db, and a
-//     backup with VACUUM INTO, keeping only the most recent few.
+//   - once a day a truncating checkpoint, PRAGMA optimize, deleting logs older than 90 days from events.db and terminal
+//     usage entries older than 30 days, and a backup with VACUUM INTO, keeping only the most recent few.
 //
 // Daily maintenance is scheduled from the time of the last backup: it is not skipped when the service restarts often,
 // and it is not repeated right after a backup.
@@ -174,6 +174,11 @@ func (s *Service) Daily(ctx context.Context) error {
 		errs = append(errs, fmt.Errorf("prune old logs: %w", err))
 	} else if n > 0 {
 		s.log.Info("pruned old logs", "rows", n, "before", before)
+	}
+	if n, err := s.st.PruneTerminalUsage(ctx, s.o.Now().Add(-store.TerminalUsageKeep)); err != nil {
+		errs = append(errs, fmt.Errorf("prune old terminal usage: %w", err))
+	} else if n > 0 {
+		s.log.Info("pruned old terminal usage", "rows", n)
 	}
 	if path, err := Backup(ctx, s.st.Pool, s.o.BackupDir, s.o.Now()); err != nil {
 		errs = append(errs, fmt.Errorf("back up the databases: %w", err))

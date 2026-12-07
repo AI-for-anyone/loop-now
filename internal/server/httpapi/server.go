@@ -100,6 +100,8 @@ type Server struct {
 	Relay RelayController
 	// relayCalls checks the relay's signed calls and remembers their nonces.
 	relayCalls relay.Verifier
+	// terminal is the console's terminal (SetupTerminal); nil: no terminal.
+	terminal *terminalState
 	// Browser is the bridge to Loop Now's Chrome extension (the browser tools); nil: no browser.
 	Browser *browser.Service
 	// ConvImport finds conversations of the local CLIs and imports them as Agents; nil leaves the endpoints failing.
@@ -228,6 +230,16 @@ func (s *Server) Routes() []Route {
 		{"GET", "/devices", "listDevices", LocalOnly, s.listDevices},
 		{"PATCH", "/devices/{deviceId}", "updateDevice", LocalOnly, s.updateDevice},
 		{"DELETE", "/devices/{deviceId}", "deleteDevice", LocalOnly, s.deleteDevice},
+		{"PUT", "/devices/{deviceId}/terminal-permission", "putDeviceTerminalPermission", LocalOnly, s.putDeviceTerminalPermission},
+		{"GET", "/terminal-access", "getTerminalAccess", ConsoleOnly, s.getTerminalAccess},
+		{"GET", "/terminal-settings", "getTerminalSettings", LocalOnly, s.getTerminalSettings},
+		{"PUT", "/terminal-settings", "putTerminalSettings", LocalOnly, s.putTerminalSettings},
+		{"GET", "/terminal-usage", "listTerminalUsage", LocalOnly, s.listTerminalUsage},
+		{"GET", "/terminals", "listTerminals", ConsoleOnly, s.listTerminals},
+		{"POST", "/terminals", "createTerminal", ConsoleOnly, s.createTerminal},
+		{"PATCH", "/terminals/{terminalId}", "updateTerminal", ConsoleOnly, s.updateTerminal},
+		{"DELETE", "/terminals/{terminalId}", "closeTerminal", ConsoleOnly, s.closeTerminal},
+		{"GET", "/terminals/{terminalId}/attach", "attachTerminal", ConsoleOnly, s.attachTerminal},
 		{"GET", "/projects/{projectId}/local-directories", "getProjectLocalDirectories", ConsoleOnly, s.getProjectLocalDirectories},
 		{"PUT", "/projects/{projectId}/local-directories", "putProjectLocalDirectories", ConsoleOnly, s.putProjectLocalDirectories},
 		{"GET", "/agents/{agentId}/local-directories", "getAgentLocalDirectories", ConsoleOnly, s.getAgentLocalDirectories},

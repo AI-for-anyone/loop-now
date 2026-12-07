@@ -86,9 +86,9 @@ func TestBaselineShape(t *testing.T) {
 	// with AI, migration 16 background tasks, migration 18 permission settings and requests, migration 19 the remote
 	// door setting and device sessions; migration 20 drops the plugin grants and the extension dialogs; migration 26
 	// drops the six model account tables and adds model_accounts_retired; migration 27 adds browser_site_grants and
-	// migration 28 tool_images.
-	if len(ts) != 95 {
-		t.Errorf("%d tables in total, want 95", len(ts))
+	// migration 28 tool_images; migration 29 terminal_settings and terminal_usage.
+	if len(ts) != 97 {
+		t.Errorf("%d tables in total, want 97", len(ts))
 	}
 	for _, name := range eventsTables {
 		var n int
@@ -133,7 +133,7 @@ func TestBaselineShape(t *testing.T) {
 }
 
 // latestVersion is the version of the last migration; update it when adding a migration.
-const latestVersion = 28
+const latestVersion = 29
 
 // TestMigrateToBaseline: when importing an old database, first migrate only to the baseline (without the tables added
 // after the baseline), then to the latest.
@@ -885,6 +885,50 @@ func TestDeviceSessionsMigration(t *testing.T) {
 	}
 	if err := insert("phone", make([]byte, 16)); err == nil {
 		t.Fatal("only a 32-byte hash is kept")
+	}
+}
+
+// TestTerminalMigration: migration 29 adds the terminal switch (off), the usage record, and how each device paired:
+// devices paired before it read as paired with a code and not allowed to use the terminal.
+func TestTerminalMigration(t *testing.T) {
+	ctx := context.Background()
+	log := slog.New(slog.DiscardHandler)
+	d, err := db.Open(ctx, db.Options{Dir: t.TempDir(), Logger: log})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	if err := schema.MigrateTo(ctx, d, log, 28); err != nil {
+		t.Fatal(err)
+	}
+	old := uuid.New()
+	if _, err := d.Exec(ctx, `INSERT INTO device_sessions (id, name, secret_hash, created_at, last_seen_at) VALUES ($1, 'phone', $2, now(), now())`,
+		old, make([]byte, 32)); err != nil {
+		t.Fatal(err)
+	}
+	if err := schema.Migrate(ctx, d, log); err != nil {
+		t.Fatal(err)
+	}
+	var enabled bool
+	if err := d.QueryRow(ctx, `SELECT enabled FROM terminal_settings WHERE singleton`).Scan(&enabled); err != nil || enabled {
+		t.Fatalf("the terminal starts off: %v %v", enabled, err)
+	}
+	var via string
+	var account *string
+	var allowed bool
+	if err := d.QueryRow(ctx, `SELECT paired_via, paired_account_id, terminal_allowed FROM device_sessions WHERE id = $1`, old).Scan(&via, &account, &allowed); err != nil ||
+		via != "code" || account != nil || allowed {
+		t.Fatalf("an earlier device reads as paired with a code, not allowed: %q %v %v %v", via, account, allowed, err)
+	}
+	if _, err := d.Exec(ctx, `UPDATE device_sessions SET paired_via = 'other'`); err == nil {
+		t.Fatal("only account or code")
+	}
+	if _, err := d.Exec(ctx, `INSERT INTO terminal_usage (id, at, kind) VALUES ($1, now(), 'typed')`, uuid.New()); err == nil {
+		t.Fatal("only the known kinds")
+	}
+	if _, err := d.Exec(ctx, `INSERT INTO terminal_usage (id, at, kind, by_kind, terminal_id, terminal_number) VALUES ($1, now(), 'opened', 'computer', $2, 1)`,
+		uuid.New(), uuid.New()); err != nil {
+		t.Fatal(err)
 	}
 }
 

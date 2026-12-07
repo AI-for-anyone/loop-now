@@ -12,9 +12,14 @@
 //	                                        only holds the port); the ready file gets an extra externalUrl
 //	                                        (https://<actual address>); the directory named by
 //	                                        LOOP_NOW_EXTERNAL_TLS_SELF_SIGNED is created with a placeholder cert.pem.
+//	LOOP_NOW_DESKTOP_CHANNEL=<fd>           like the real server, take the app's channel on that inherited file
+//	                                        descriptor and answer each {"id","type":"confirmation","action"} line with
+//	                                        {"id","confirmation":"fake:<action>:<LOOP_NOW_TERMINAL>"}, so tests see the
+//	                                        channel works and which settings reached the server.
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -61,6 +66,11 @@ func main() {
 			if err := os.MkdirAll(dir, 0o700); err == nil {
 				_ = os.WriteFile(filepath.Join(dir, "cert.pem"), []byte("fake certificate\n"), 0o644)
 			}
+		}
+	}
+	if v := os.Getenv("LOOP_NOW_DESKTOP_CHANNEL"); v != "" {
+		if fd, err := strconv.Atoi(v); err == nil {
+			go answerChannel(os.NewFile(uintptr(fd), "desktop-channel"))
 		}
 	}
 	mux := http.NewServeMux()
@@ -120,4 +130,25 @@ func writeReady(path, url, externalURL string) error {
 		return err
 	}
 	return os.Rename(tmp, path)
+}
+
+func answerChannel(f *os.File) {
+	if f == nil {
+		return
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		var req struct {
+			ID     any    `json:"id"`
+			Action string `json:"action"`
+		}
+		if json.Unmarshal(sc.Bytes(), &req) != nil {
+			continue
+		}
+		out, _ := json.Marshal(map[string]any{"id": req.ID, "confirmation": "fake:" + req.Action + ":" + os.Getenv("LOOP_NOW_TERMINAL")})
+		if _, err := f.Write(append(out, '\n')); err != nil {
+			return
+		}
+	}
 }
