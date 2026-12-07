@@ -1,14 +1,19 @@
 import type { ExpoConfig } from 'expo/config'
 
 const BUILD_NUMBER_ENV = 'LOOP_NOW_IOS_BUILD_NUMBER'
+const APP_VERSION_ENV = 'LOOP_NOW_APP_VERSION'
 
-function loadConfig(buildNumber: string | undefined): ExpoConfig {
-  const previous = process.env[BUILD_NUMBER_ENV]
-  if (buildNumber === undefined) {
-    delete process.env[BUILD_NUMBER_ENV]
-  } else {
-    process.env[BUILD_NUMBER_ENV] = buildNumber
+function loadConfig(buildNumber: string | undefined, version?: string): ExpoConfig {
+  const previous = { [BUILD_NUMBER_ENV]: process.env[BUILD_NUMBER_ENV], [APP_VERSION_ENV]: process.env[APP_VERSION_ENV] }
+  const set = (name: string, value: string | undefined) => {
+    if (value === undefined) {
+      delete process.env[name]
+    } else {
+      process.env[name] = value
+    }
   }
+  set(BUILD_NUMBER_ENV, buildNumber)
+  set(APP_VERSION_ENV, version)
   try {
     let config: ExpoConfig | undefined
     jest.isolateModules(() => {
@@ -18,11 +23,7 @@ function loadConfig(buildNumber: string | undefined): ExpoConfig {
     if (!config) throw new Error('app.config did not load')
     return config
   } finally {
-    if (previous === undefined) {
-      delete process.env[BUILD_NUMBER_ENV]
-    } else {
-      process.env[BUILD_NUMBER_ENV] = previous
-    }
+    for (const [name, value] of Object.entries(previous)) set(name, value)
   }
 }
 
@@ -52,5 +53,25 @@ describe('app.config', () => {
     expect(config.ios?.supportsTablet).toBe(false)
     expect(config.ios?.config?.usesNonExemptEncryption).toBe(false)
     expect(config.icon).toBe('./assets/icon.png')
+  })
+
+  it('is version 0.1.0 without a release version', () => {
+    const config = loadConfig(undefined)
+    expect(config.version).toBe('0.1.0')
+    expect(config.android?.versionCode).toBe(100099)
+    expect(config.extra?.appVersion).toBe('0.1.0')
+  })
+
+  it('carries the release version and its Android versionCode', () => {
+    const config = loadConfig(undefined, '0.4.70')
+    expect(config.version).toBe('0.4.70')
+    expect(config.android?.versionCode).toBe(407099)
+    expect(config.android?.package).toBe('app.loopnow.mobile')
+    expect(config.extra?.appVersion).toBe('0.4.70')
+    expect(loadConfig(undefined, '0.5.0-beta.1').android?.versionCode).toBe(500001)
+  })
+
+  it('refuses a release version it cannot number', () => {
+    expect(() => loadConfig(undefined, 'v0.4.70')).toThrow(APP_VERSION_ENV)
   })
 })
