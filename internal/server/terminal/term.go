@@ -234,8 +234,12 @@ func (t *term) requestEnd(reason EndReason, by *Actor) {
 	}
 	t.ending, t.endReason, t.endBy = true, reason, by
 	t.stopIdleLocked()
+	pid := t.pid
 	t.mu.Unlock()
-	go endSession(t.pid, t.s.o.HangupGrace)
+	// A shell still starting has no process yet; Create ends it once it has.
+	if pid > 0 {
+		go endSession(pid, t.s.o.HangupGrace)
+	}
 }
 
 func (t *term) exitMessageLocked() []byte {

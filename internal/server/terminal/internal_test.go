@@ -19,7 +19,6 @@ func TestTitleParser(t *testing.T) {
 		t.Fatalf("BEL: %v %v", title, ok)
 	}
 	// OSC 2 ended by ST, control characters dropped; OSC 7 (a folder) is not a title.
-	// check-english: zh (a title in Chinese must stay whole UTF-8)
 	if title, ok := tp.feed([]byte("\x1b]7;file:///tmp\x07\x1b]2;top\x01 - 中文\x1b\\")); !ok || *title != "top - 中文" { // check-english: zh (a title in Chinese must stay whole UTF-8)
 		t.Fatalf("ST: %v %v", title, ok)
 	}

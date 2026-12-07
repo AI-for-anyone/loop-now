@@ -282,13 +282,19 @@ func (s *Service) Create(by Actor, cols, rows int) (Info, error) {
 		s.mu.Lock()
 		delete(s.terms, t.id)
 		s.mu.Unlock()
+		close(t.done)
 		s.o.Log.Error("could not start a terminal", "err", err)
 		return Info{}, err
 	}
-	t.cmd, t.master, t.pid = cmd, master, cmd.Process.Pid
 	t.mu.Lock()
+	t.cmd, t.master, t.pid = cmd, master, cmd.Process.Pid
 	t.startIdleLocked()
+	// An end asked for while the shell started (the switch went off) happens now.
+	endNow := t.ending
 	t.mu.Unlock()
+	if endNow {
+		go endSession(cmd.Process.Pid, s.o.HangupGrace)
+	}
 	go t.readLoop()
 	go t.waitLoop()
 	s.o.Log.Info("opened a terminal", "terminal", t.id, "number", number, "by", by.Kind)
@@ -366,8 +372,9 @@ func (s *Service) Shutdown(ctx context.Context) {
 	s.EndAll(ctx, endShutdown)
 }
 
-// DropViewers closes the connections whose viewer matches with 4003 (this console may no longer use the terminal):
-// for a device removed, its permission taken back, or this computer leaving the account it paired through.
+// DropViewers closes the connections whose viewer's device matches with 4003 (this console may no longer use the
+// terminal): for a device removed, its permission taken back, or this computer leaving the account it paired through.
+// match is asked once per device (uuid.Nil for this computer), with no lock held.
 func (s *Service) DropViewers(match func(device uuid.UUID) bool) {
 	s.mu.Lock()
 	var terms []*term
@@ -375,16 +382,23 @@ func (s *Service) DropViewers(match func(device uuid.UUID) bool) {
 		terms = append(terms, t)
 	}
 	s.mu.Unlock()
+	var viewers []*viewer
 	for _, t := range terms {
 		t.mu.Lock()
-		var drop []*viewer
 		for v := range t.viewers {
-			if match(v.by.device()) {
-				drop = append(drop, v)
-			}
+			viewers = append(viewers, v)
 		}
 		t.mu.Unlock()
-		for _, v := range drop {
+	}
+	lost := map[uuid.UUID]bool{}
+	for _, v := range viewers {
+		d := v.by.device()
+		drop, seen := lost[d]
+		if !seen {
+			drop = match(d)
+			lost[d] = drop
+		}
+		if drop {
 			v.closeWith(CloseAccessLost, "this console may no longer use the terminal")
 		}
 	}

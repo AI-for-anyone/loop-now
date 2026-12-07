@@ -260,20 +260,14 @@ func (s *Server) TerminalAccessChanged() {
 		return
 	}
 	account := s.currentAccount()
-	cache := map[uuid.UUID]bool{}
 	s.terminal.setup.Service.DropViewers(func(id uuid.UUID) bool {
 		if id == uuid.Nil {
 			return false
 		}
-		if lost, ok := cache[id]; ok {
-			return lost
-		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		d, _, err := s.Store.LookupDeviceSession(ctx, id)
-		lost := err != nil || deviceTerminalAccess(d, account) == deviceTerminalNone
-		cache[id] = lost
-		return lost
+		return err != nil || deviceTerminalAccess(d, account) == deviceTerminalNone
 	})
 }
 
