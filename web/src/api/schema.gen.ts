@@ -1227,8 +1227,12 @@ export interface paths {
          *     Server to console: binary messages are the terminal's output bytes; text messages are JSON
          *     TerminalServerMessage. First `attached` (the terminal as it is), then the recent output (up to 1 MiB, as binary
          *     messages; `truncated` says older output was dropped), then `live`, then live output. `size` tells the
-         *     pseudo-terminal's size whenever it changes. `exit` comes when the terminal ends (also right after `live` when
-         *     it had ended before), and the server closes the connection with 1000.
+         *     pseudo-terminal's size whenever it changes. `driver` says whether this connection is the one the terminal
+         *     follows now (before `live`, and again whenever that changes): the connection that typed or resized last, or,
+         *     when it leaves, the remaining one active last. Only that console's screen should answer the questions programs
+         *     ask the terminal (cursor position, terminal type, modes, colours), so a program gets one answer however many
+         *     consoles are attached. `exit` comes when the terminal ends (also right after `live` when it had ended before),
+         *     and the server closes the connection with 1000.
          *
          *     Console to server: binary messages are input bytes for the shell (at most 1 MiB each); text messages are JSON
          *     TerminalClientMessage (`resize`). The size follows the connection that resized or typed last.
@@ -5544,7 +5548,7 @@ export interface components {
             events: components["schemas"]["TerminalUsageEvent"][];
         };
         /** @description A text message from the server on GET /terminals/{terminalId}/attach */
-        TerminalServerMessage: components["schemas"]["TerminalAttachedMessage"] | components["schemas"]["TerminalLiveMessage"] | components["schemas"]["TerminalSizeMessage"] | components["schemas"]["TerminalExitMessage"];
+        TerminalServerMessage: components["schemas"]["TerminalAttachedMessage"] | components["schemas"]["TerminalLiveMessage"] | components["schemas"]["TerminalSizeMessage"] | components["schemas"]["TerminalDriverMessage"] | components["schemas"]["TerminalExitMessage"];
         TerminalAttachedMessage: {
             /**
              * @description discriminator enum property added by openapi-typescript
@@ -5571,6 +5575,15 @@ export interface components {
             type: "size";
             cols: number;
             rows: number;
+        };
+        /** @description Whether this connection is the one the terminal follows now (it typed or resized last) */
+        TerminalDriverMessage: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "driver";
+            you: boolean;
         };
         TerminalExitMessage: {
             /**

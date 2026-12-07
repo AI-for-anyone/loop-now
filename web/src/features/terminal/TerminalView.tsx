@@ -114,7 +114,9 @@ export function TerminalView({
     // The replay's old questions must not be answered into the shell, and while another console typed or resized last,
     // that one answers the program, not this one (see answers.ts).
     const gate = new ReplayGate()
-    const answers = holdAnswers(term, () => !gate.passes || status.current.sizedElsewhere)
+    // Told by the server (driver messages); answering until told otherwise.
+    let driver = true
+    const answers = holdAnswers(term, () => !gate.passes || !driver)
 
     const conn = new TerminalConnection({
       url: terminalAttachUrl(terminal.id),
@@ -137,6 +139,9 @@ export function TerminalView({
               if (latest.current.active) fitAndSend()
             },
           )
+        },
+        driver: (you) => {
+          driver = you
         },
         size: (cols, rows) => {
           if (term.cols !== cols || term.rows !== rows) term.resize(cols, rows)

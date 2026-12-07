@@ -4,8 +4,8 @@ import type { IDisposable, Terminal } from '@xterm/xterm'
 // and the screen answers by "typing" the answer back. Two cases must not answer:
 // - the recent output replayed when a console attaches: those questions were asked long ago, and their answers would
 //   land at the shell prompt as garbage (ReplayGate drops everything the screen sends until the replay is parsed);
-// - a console that did not type or resize last, while another one is attached too: the program would get the same
-//   answer twice (holdAnswers keeps its screen from answering).
+// - a console the terminal does not follow now (another one typed or resized last; the server says which in driver
+//   messages): the program would get the same answer twice (holdAnswers keeps its screen from answering).
 
 // ReplayGate is shut from the moment a console attaches until its screen has parsed all of the replay.
 export class ReplayGate {

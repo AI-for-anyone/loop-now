@@ -44,7 +44,7 @@ const terminal: Schemas['Terminal'] = {
 function setup(check: () => Promise<CheckResult> = async () => 'retry') {
   const sockets: FakeSocket[] = []
   const states: ConnectionState['kind'][] = []
-  const events = { attached: vi.fn(), output: vi.fn(), live: vi.fn(), size: vi.fn(), state: vi.fn((s: ConnectionState) => states.push(s.kind)) }
+  const events = { attached: vi.fn(), output: vi.fn(), live: vi.fn(), size: vi.fn(), driver: vi.fn(), state: vi.fn((s: ConnectionState) => states.push(s.kind)) }
   const timers: { fn: () => void; ms: number }[] = []
   const checks = vi.fn(check)
   const conn = new TerminalConnection({
@@ -77,6 +77,7 @@ describe('TerminalConnection', () => {
     s.open()
     s.text({ type: 'attached', terminal, truncated: true })
     s.bytes('replayed ')
+    s.text({ type: 'driver', you: false })
     s.text({ type: 'live' })
     s.bytes('live')
     s.text({ type: 'size', cols: 120, rows: 40 })
@@ -84,6 +85,7 @@ describe('TerminalConnection', () => {
     expect(events.output.mock.calls.map(([bytes]) => new TextDecoder().decode(bytes))).toEqual(['replayed ', 'live'])
     expect(events.live).toHaveBeenCalledTimes(1)
     expect(events.size).toHaveBeenCalledWith(120, 40)
+    expect(events.driver).toHaveBeenCalledWith(false)
     expect(states).toEqual(['connecting', 'live'])
 
     conn.sendInput('ls\r')

@@ -23,6 +23,8 @@ export type ConnectionEvents = {
   // The recent output was sent; live output follows.
   live: () => void
   size: (cols: number, rows: number) => void
+  // Whether the terminal follows this connection now (it typed or resized last): only then its screen answers the program.
+  driver: (you: boolean) => void
   state: (state: ConnectionState) => void
 }
 
@@ -152,6 +154,9 @@ export class TerminalConnection {
         break
       case 'size':
         this.o.events.size(m.cols, m.rows)
+        break
+      case 'driver':
+        this.o.events.driver(m.you)
         break
       case 'exit':
         this.ended = true
