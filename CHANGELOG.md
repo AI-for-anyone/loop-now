@@ -4,7 +4,7 @@
 
 User-facing changes in each version. The release pipeline takes the matching version's section as the GitHub Release notes (see `scripts/release/notes.sh`), followed by the Chinese section from CHANGELOG.zh-CN.md. A change does not edit this file: its notes are in its pull request description (see `.github/pull_request_template.md`), and `scripts/release/collect-pr-notes.sh` writes them into the version's section when a release is cut.
 
-## v0.4.1
+## v0.5.0
 
 The Android app now comes with every release as `LoopNow-android.apk`, signed with Loop Now's release key; a phone with the earlier test build uninstalls that once first. Agents upload files with the new `upload_file` browser tool instead of opening the macOS file window, and an Agent's screenshots and pop-ups no longer take your front tab (Chrome extension 0.3.3: reload it in `chrome://extensions` after updating). New Agent and **Settings › Runtimes** say when a CLI is installed but not logged in, with the login command to copy. The Chrome extension has Loop Now's icon, loop-now.app shows the newest release as soon as it is out, and the home page has the new introduction film. Coming from v0.4.0, the Mac app downloads this version by itself and installs it when you choose **Restart and Update** or quit. No database migrations.
 

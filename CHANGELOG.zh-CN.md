@@ -4,7 +4,7 @@ English: [CHANGELOG.md](CHANGELOG.md)
 
 各版本面向使用者的变化。发布流水线先取 CHANGELOG.md 里对应版本的英文一节，再接上本文件里对应版本的中文一节，作为 GitHub Release 的说明（见 `scripts/release/notes.sh`）。改动不直接改这个文件，它的说明写在 PR 描述里（见 `.github/pull_request_template.md`），发布时由 `scripts/release/collect-pr-notes.sh` 写进这一版的一节。
 
-## v0.4.1
+## v0.5.0
 
 安卓 App 从这一版起跟着每个版本一起发布，文件名 `LoopNow-android.apk`，用 Loop Now 的正式钥匙签名；手机上装过之前测试版的，先卸载一次。Agent 用新的浏览器工具 `upload_file` 上传文件，不再弹出 macOS 的选文件窗口；Agent 截图、打开新标签或弹窗也不再抢走你正在看的标签（Chrome 扩展 0.3.3：更新后在 `chrome://extensions` 里重新加载一次）。CLI 装了但没登录时，新建 Agent 和 **设置 › 运行时** 会直接说明，并给出可以复制的登录命令。Chrome 扩展换上了 Loop Now 的图标，loop-now.app 一发版就显示最新版本，首页换上了新的介绍片。从 v0.4.0 升级时，Mac 版会自己在后台下载这一版，在你选 **重启并更新** 或退出时装上。没有数据库迁移。
 
