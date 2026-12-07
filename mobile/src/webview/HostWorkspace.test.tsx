@@ -1,5 +1,5 @@
 import { createRef } from 'react'
-import { Linking, Platform } from 'react-native'
+import { Keyboard, Linking, Platform, StyleSheet } from 'react-native'
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native'
 import type { RelayClient } from '../relay/client'
 import type { RelayHost } from '../relay/types'
@@ -472,5 +472,60 @@ describe('HostWorkspace', () => {
       ? Object.assign({}, ...header.props.style)
       : header.props.style
     expect(flattened.borderBottomWidth).toBe(0)
+  })
+
+  it.each([
+    ['android', 300],
+    ['ios', 0],
+  ])('on %s keeps the console above the software keyboard by %d px (Android edge-to-edge does not resize the window)', async (os, expected) => {
+    const originalOs = Platform.OS
+    Object.defineProperty(Platform, 'OS', { value: os, configurable: true })
+    const listeners = new Map<string, (event: unknown) => void>()
+    const addListenerSpy = jest.spyOn(Keyboard, 'addListener').mockImplementation((eventName, callback) => {
+      listeners.set(eventName, callback as (event: unknown) => void)
+      return { remove: jest.fn() } as unknown as ReturnType<typeof Keyboard.addListener>
+    })
+    try {
+      const relay: Pick<RelayClient, 'openHost'> = {
+        openHost: jest.fn(async () => ({ redirectTo: 'https://studio.loop-now.app/pair#one-time' })),
+      }
+      const { getByTestId } = await render(
+        <HostWorkspace
+          visible
+          userId="user_1"
+          hosts={[HOST_A]}
+          openedHosts={[HOST_A]}
+          activeHostId={HOST_A.id}
+          relay={relay}
+          pairedStore={createPairedStore(createMemoryStorage())}
+          relayOrigins={['https://relay.loop-now.app', 'https://loop-now.app']}
+          deviceName="Pixel 9 · Loop Now app"
+          onSelectHost={jest.fn()}
+          onSelectHostById={jest.fn()}
+          onBackToComputers={jest.fn()}
+          onOpenSettings={jest.fn()}
+          onRefreshHosts={jest.fn()}
+        />,
+      )
+      // The console area below the app bar, as laid out on a 1080×2400 (412×915 dp) screen.
+      await fireEvent(getByTestId('workspace-keyboard-avoiding'), 'layout', {
+        persist: jest.fn(),
+        nativeEvent: { layout: { x: 0, y: 88, width: 412, height: 803 } },
+      })
+      await act(async () => {
+        listeners.get('keyboardDidShow')?.({
+          duration: 0,
+          easing: 'keyboard',
+          endCoordinates: { screenX: 0, screenY: 591, width: 412, height: 324 },
+        })
+      })
+      await waitFor(() => {
+        const flat = StyleSheet.flatten(getByTestId('workspace-keyboard-avoiding').props.style)
+        expect(flat.paddingBottom ?? 0).toBe(expected)
+      })
+    } finally {
+      addListenerSpy.mockRestore()
+      Object.defineProperty(Platform, 'OS', { value: originalOs, configurable: true })
+    }
   })
 })

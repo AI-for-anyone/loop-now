@@ -5,7 +5,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { formatLastSeen, useI18n } from '../i18n'
 import type { RelayClient } from '../relay/client'
@@ -197,41 +197,51 @@ export const HostWorkspace = forwardRef<HostWorkspaceHandle, HostWorkspaceProps>
             </Pressable>
           </View>
 
-          <View style={[styles.webViewPool, { backgroundColor: colors.surfaceCanvas }]}>
-            {openedHosts.map((host) => {
-              const isActive = host.id === activeHostId
-              return (
-                <View
-                  key={host.id}
-                  style={[
-                    StyleSheet.absoluteFill,
-                    isActive ? styles.activePane : styles.inactivePane,
-                  ]}
-                  pointerEvents={isActive ? 'auto' : 'none'}
-                >
-                  <HostWebView
-                    ref={(instance) => {
-                      if (instance) {
-                        webViewRefs.current.set(host.id, instance)
-                      } else {
-                        webViewRefs.current.delete(host.id)
-                      }
-                    }}
-                    userId={userId}
-                    host={host}
-                    relay={relay}
-                    pairedStore={pairedStore}
-                    relayOrigins={relayOrigins}
-                    deviceName={deviceName}
-                    targetNavigation={hostNavigations?.[host.id] ?? null}
-                    onRequestSwitchHost={onSelectHostById}
-                    onBackToComputers={onBackToComputers}
-                    onHostsChanged={onRefreshHosts}
-                  />
-                </View>
-              )
-            })}
-          </View>
+          {/* Android draws edge to edge, so softwareKeyboardLayoutMode "resize" no longer shrinks the window: pad the
+              console by the keyboard so its page shrinks too and keeps its bottom (the terminal's key row, the
+              composer) above the keyboard. iOS's WebView handles its keyboard itself. */}
+          <KeyboardAvoidingView
+            testID="workspace-keyboard-avoiding"
+            behavior="padding"
+            enabled={Platform.OS === 'android'}
+            style={styles.webViewPool}
+          >
+            <View style={[styles.webViewPool, { backgroundColor: colors.surfaceCanvas }]}>
+              {openedHosts.map((host) => {
+                const isActive = host.id === activeHostId
+                return (
+                  <View
+                    key={host.id}
+                    style={[
+                      StyleSheet.absoluteFill,
+                      isActive ? styles.activePane : styles.inactivePane,
+                    ]}
+                    pointerEvents={isActive ? 'auto' : 'none'}
+                  >
+                    <HostWebView
+                      ref={(instance) => {
+                        if (instance) {
+                          webViewRefs.current.set(host.id, instance)
+                        } else {
+                          webViewRefs.current.delete(host.id)
+                        }
+                      }}
+                      userId={userId}
+                      host={host}
+                      relay={relay}
+                      pairedStore={pairedStore}
+                      relayOrigins={relayOrigins}
+                      deviceName={deviceName}
+                      targetNavigation={hostNavigations?.[host.id] ?? null}
+                      onRequestSwitchHost={onSelectHostById}
+                      onBackToComputers={onBackToComputers}
+                      onHostsChanged={onRefreshHosts}
+                    />
+                  </View>
+                )
+              })}
+            </View>
+          </KeyboardAvoidingView>
         </SafeAreaView>
 
         <Modal
