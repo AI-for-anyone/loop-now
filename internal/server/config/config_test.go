@@ -267,6 +267,22 @@ func TestStopOnStdinClose(t *testing.T) {
 	}
 }
 
+// TestTerminalSetting: the terminal is off at start unless LOOP_NOW_TERMINAL turns it on.
+func TestTerminalSetting(t *testing.T) {
+	env := requiredEnv()
+	if c, err := Load(envOf(env)); err != nil || c.TerminalOn {
+		t.Fatalf("off by default: %v %v", err, c)
+	}
+	env[EnvTerminal] = "on"
+	if c, err := Load(envOf(env)); err != nil || !c.TerminalOn {
+		t.Fatalf("on: %v %v", err, c)
+	}
+	env[EnvTerminal] = "always"
+	if _, err := Load(envOf(env)); err == nil || !strings.Contains(err.Error(), EnvTerminal) {
+		t.Fatalf("an invalid value names the variable: %v", err)
+	}
+}
+
 // The console origins can be set to none (no cross-origin access at all); the console directory and the ready file
 // are taken as given.
 func TestConsoleSettings(t *testing.T) {

@@ -88,7 +88,15 @@ const (
 	// EnvStopOnStdinClose, when true, treats EOF (or an error) on standard input like receiving SIGTERM: the shell that
 	// started the server can stop it gracefully by closing the write end. Windows has no termination signal that can be
 	// delivered, so the desktop shell relies on this; off by default, and interactive runs do not read standard input.
-	EnvStopOnStdinClose  = "LOOP_NOW_STOP_ON_STDIN_CLOSE"
+	EnvStopOnStdinClose = "LOOP_NOW_STOP_ON_STDIN_CLOSE"
+	// EnvTerminal=on turns the console's terminal on at start, for a server without the desktop app, which cannot take
+	// the person's confirmation (Touch ID or the login password) that turning it on in Settings needs. A server the
+	// desktop app runs ignores it: there only the person's confirmation turns the terminal on.
+	EnvTerminal = "LOOP_NOW_TERMINAL"
+	// EnvDesktopChannel is the number of the file descriptor the desktop app hands the server its channel on (a socket;
+	// see internal/server/confirmation). Set only by the app; the server takes the descriptor and forgets the variable at
+	// start.
+	EnvDesktopChannel    = "LOOP_NOW_DESKTOP_CHANNEL"
 	EnvMaxUploadFile     = "LOOP_NOW_MAX_UPLOAD_FILE"
 	EnvMaxFolderUpload   = "LOOP_NOW_MAX_FOLDER_UPLOAD"
 	EnvMaxSkillArchive   = "LOOP_NOW_MAX_SKILL_ARCHIVE"
@@ -218,6 +226,8 @@ type Config struct {
 	PiStderrTailBytes int
 	ShutdownTimeout   time.Duration
 	StopOnStdinClose  bool // start a graceful shutdown when standard input closes (see EnvStopOnStdinClose)
+	// TerminalOn is EnvTerminal: the terminal is on at start (ignored when the desktop app runs the server).
+	TerminalOn        bool
 	MaxUploadFile     int64
 	MaxFolderUpload   int64 // byte limit for a single uploaded file in Agent folders and context folders
 	MaxSkillArchive   int64
@@ -385,6 +395,7 @@ func Load(getenv func(string) string) (*Config, error) {
 		PiStderrTailBytes: p.integer(EnvPiStderrTail, 1000),
 		ShutdownTimeout:   p.duration(EnvShutdownTimeout, "15s"),
 		StopOnStdinClose:  p.boolean(EnvStopOnStdinClose, false),
+		TerminalOn:        p.boolean(EnvTerminal, false),
 		MaxUploadFile:     p.size(EnvMaxUploadFile, "10MiB"),
 		MaxFolderUpload:   p.size(EnvMaxFolderUpload, "1GiB"),
 		MaxSkillArchive:   p.size(EnvMaxSkillArchive, "20MiB"),
@@ -549,6 +560,7 @@ func (c *Config) LogValue() slog.Value {
 		slog.Int("piStderrTailBytes", c.PiStderrTailBytes),
 		slog.Duration("shutdownTimeout", c.ShutdownTimeout),
 		slog.Bool("stopOnStdinClose", c.StopOnStdinClose),
+		slog.Bool("terminal", c.TerminalOn),
 		slog.Int64("maxUploadFile", c.MaxUploadFile),
 		slog.Int64("maxFolderUpload", c.MaxFolderUpload),
 		slog.Int64("maxSkillArchive", c.MaxSkillArchive),

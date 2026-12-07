@@ -61,6 +61,8 @@ func (s *Server) refreshRelayAccount(w http.ResponseWriter, r *http.Request) {
 func (s *Server) signOutRelayAccount(w http.ResponseWriter, r *http.Request) {
 	if s.Relay != nil {
 		s.Relay.SignOut(r.Context())
+		// Devices paired through the account lose the terminal at once.
+		s.TerminalAccessChanged()
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -148,7 +150,7 @@ func (s *Server) getDevicePairing(w http.ResponseWriter, r *http.Request) {
 	}
 	out := apitypes.DevicePairingStatus{ID: st.ID, State: st.State, ExpiresAt: st.ExpiresAt.UTC()}
 	if st.Device != nil {
-		d := deviceJSON(*st.Device)
+		d := s.deviceJSON(*st.Device)
 		out.Device = &d
 	}
 	writeJSON(w, http.StatusOK, out)

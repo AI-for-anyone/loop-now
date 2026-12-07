@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -34,6 +35,7 @@ import (
 	cliverifyservice "loop-now/internal/server/cliverify/service"
 	"loop-now/internal/server/cloudflared"
 	"loop-now/internal/server/config"
+	"loop-now/internal/server/confirmation"
 	"loop-now/internal/server/content"
 	"loop-now/internal/server/conversation"
 	"loop-now/internal/server/convimport"
@@ -64,6 +66,7 @@ import (
 	"loop-now/internal/server/store"
 	"loop-now/internal/server/tasks"
 	"loop-now/internal/server/tasks/gitbin"
+	"loop-now/internal/server/terminal"
 	"loop-now/internal/server/textgen"
 	"loop-now/internal/server/tunnel"
 	"loop-now/internal/server/webui"
@@ -120,6 +123,9 @@ type App struct {
 	// Tunnel is the Loop Now account and the tunnel to the remote door ("access from phones"); nil when the relay's
 	// file in the data folder could not be read.
 	Tunnel *tunnel.Manager
+	// Terminals runs the console's terminals; Confirmations takes the person's confirmations from the desktop app.
+	Terminals     *terminal.Service
+	Confirmations *confirmation.Service
 	// Push tells the account's phones, through the relay, what needs the person ("Notify my phones"); its Notifier is
 	// nil when the relay's file could not be read.
 	Push *push.Sources
@@ -156,6 +162,11 @@ type Options struct {
 	// CodexModelsMaxAge and CodexModelsStaleAge replace how old a local CLI's model list may be before a read of the
 	// model lists reads it again (1 minute), and how old when the last read may be out of date (10 seconds); for tests.
 	CodexModelsMaxAge, CodexModelsStaleAge time.Duration
+	// DesktopChannel is the desktop app's channel (see internal/server/confirmation); nil when the app does not run
+	// this server.
+	DesktopChannel io.ReadWriteCloser
+	// Terminal replaces how terminals run (the shell, home folder and timers), for tests; zero: the real ones.
+	Terminal terminal.Options
 }
 
 // Build runs the checks and assembly in startup order: checks -> instance ID -> model catalog -> migrations -> default
@@ -683,6 +694,9 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 		BaseContext: func(net.Listener) context.Context { return baseCtx }}
 	// The remote door serves the same console to paired devices; it opens at Serve when its setting is on.
 	a.API.Devices = &devices.Service{Store: a.Store}
+	if err := a.setupTerminal(baseCtx, cfg, o, log); err != nil {
+		return a, err
+	}
 	a.Remote = &remoteaccess.Door{Store: a.Store, Handler: a.API.RemoteHandler(), BaseContext: baseCtx, Log: log}
 	a.API.RemoteAccess = a.Remote
 	// The tunnel, with the Loop Now account read above.
@@ -694,7 +708,11 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 				PathDirs: func(ctx context.Context) []string {
 					return append(a.UserPath.Dirs(ctx), filepath.SplitList(os.Getenv("PATH"))...)
 				}}}
-		account.OnChange = a.Tunnel.AccountChanged
+		// Devices paired through the account lose the terminal at once when this computer leaves it.
+		account.OnChange = func() {
+			a.Tunnel.AccountChanged()
+			a.API.TerminalAccessChanged()
+		}
 		a.API.Relay = a.Tunnel
 	}
 	if extTLS != nil {
@@ -770,6 +788,11 @@ func (a *App) Serve() error {
 func (a *App) Shutdown(ctx context.Context) error {
 	var errs []error
 	if a.http != nil {
+		// Terminals first, so their connections close as "going away" rather than "access lost" (the shared context
+		// below ends them too); their shells end with them.
+		if a.Terminals != nil {
+			a.Terminals.Shutdown(ctx)
+		}
 		// SSE connections never end by themselves: cancel the context shared by all requests so event streams exit
 		// quickly, then wait for the remaining requests.
 		a.baseCancel()
@@ -1041,4 +1064,38 @@ func (a *App) closeResources() {
 	}
 	_ = a.workLock.Release()
 	_ = a.dirLock.Release()
+}
+
+// setupTerminal makes the console's terminal: where it cannot run (Windows, root, a console listener other than
+// loopback), the switch from the database or LOOP_NOW_TERMINAL, and the desktop app's channel for confirmations.
+func (a *App) setupTerminal(ctx context.Context, cfg *config.Config, o Options, log *slog.Logger) error {
+	a.Confirmations = &confirmation.Service{Log: log}
+	if o.DesktopChannel != nil {
+		go a.Confirmations.Serve(o.DesktopChannel)
+	}
+	unavailable := ""
+	host, _, _ := net.SplitHostPort(cfg.ListenAddr)
+	switch {
+	case !terminal.Supported():
+		unavailable = httpapi.TerminalUnsupportedSystem
+	case os.Geteuid() == 0:
+		unavailable = httpapi.TerminalRoot
+	case !config.IsLoopbackHost(host):
+		unavailable = httpapi.TerminalNotLoopback
+	}
+	configOn := cfg.TerminalOn
+	if configOn && o.DesktopChannel != nil {
+		log.Warn(config.EnvTerminal + " is ignored: the Loop Now app runs this server, so only the person's confirmation turns the terminal on")
+		configOn = false
+	}
+	if unavailable != "" {
+		log.Info("the terminal is not available on this server", "reason", unavailable)
+	}
+	topts := o.Terminal
+	topts.Log = log
+	topts.OnEvent = a.API.RecordTerminalEvent
+	if unavailable != httpapi.TerminalUnsupportedSystem {
+		a.Terminals = terminal.New(topts)
+	}
+	return a.API.SetupTerminal(ctx, httpapi.TerminalSetup{Service: a.Terminals, Confirmations: a.Confirmations, Unavailable: unavailable, ConfigOn: configOn})
 }

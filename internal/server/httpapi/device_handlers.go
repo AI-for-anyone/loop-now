@@ -14,9 +14,13 @@ func remoteAccessOff(message string) error {
 	return apperr.Conflict(apperr.CodeRemoteAccessOff, message)
 }
 
-func deviceJSON(d store.DeviceSession) apitypes.Device {
+func (s *Server) deviceJSON(d store.DeviceSession) apitypes.Device {
+	via := d.PairedVia
+	if via == "" {
+		via = store.PairedViaCode
+	}
 	return apitypes.Device{ID: d.ID, Name: d.Name, CreatedAt: d.CreatedAt.UTC(), LastSeenAt: d.LastSeenAt.UTC(), LastAddress: d.LastAddress,
-		ExpiresAt: devices.ExpiresAt(d).UTC()}
+		ExpiresAt: devices.ExpiresAt(d).UTC(), PairedVia: via, TerminalAllowed: d.TerminalAllowed, TerminalAccess: deviceTerminalAccess(d, s.currentAccount())}
 }
 
 func (s *Server) getRemoteAccess(w http.ResponseWriter, r *http.Request) {
@@ -55,6 +59,10 @@ func (s *Server) putRemoteAccess(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.Relay != nil {
 		s.Relay.DoorChanged(st)
+	}
+	if st.State != remoteaccess.StateListening {
+		// Closing the door's listener does not close the connections it handed over.
+		s.dropRemoteTerminalViewers()
 	}
 	writeJSON(w, http.StatusOK, st)
 }
@@ -121,7 +129,7 @@ func (s *Server) createDeviceSession(w http.ResponseWriter, r *http.Request) {
 	// A stale cookie the request carried was told to be forgotten; the new session replaces that.
 	w.Header().Del("Set-Cookie")
 	http.SetCookie(w, devices.Cookie(token, requestIsHTTPS(r)))
-	writeJSON(w, http.StatusCreated, deviceJSON(d))
+	writeJSON(w, http.StatusCreated, s.deviceJSON(d))
 }
 
 func (s *Server) listDevices(w http.ResponseWriter, r *http.Request) {
@@ -133,7 +141,7 @@ func (s *Server) listDevices(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, d := range list {
-			out.Devices = append(out.Devices, deviceJSON(d))
+			out.Devices = append(out.Devices, s.deviceJSON(d))
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -165,7 +173,7 @@ func (s *Server) updateDevice(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, deviceJSON(d))
+	writeJSON(w, http.StatusOK, s.deviceJSON(d))
 }
 
 func (s *Server) deleteDevice(w http.ResponseWriter, r *http.Request) {
