@@ -8,9 +8,10 @@ name: release
 # they open without "Open Anyway", on a manual run too; without them (forks) they are ad-hoc signed and not notarized.
 # A manual run with notarize off (trial builds only; a tag push always notarizes) signs them the same way but skips
 # Apple's notarization, which can take hours: Gatekeeper refuses a downloaded copy, so such a build is never published.
-# The Windows x64 desktop app (NSIS, unsigned) waits for the server's Windows package, see desktop-win. Finally all artifacts are collected into SHA256SUMS; pushing a v* tag creates a
-# GitHub Release from them, and a tag containing - is marked as a pre-release (pre-releases always use -beta.N, e.g.
-# v0.3.0-beta.1). The notes come from that version's section in CHANGELOG.md or the tag annotation
+# The Windows x64 desktop app (NSIS, unsigned) waits for the server's Windows package, see desktop-win. The Android app is
+# an APK signed with the Loop Now release key, published as LoopNow-android.apk, see android. Finally all artifacts are
+# collected into SHA256SUMS; pushing a v* tag creates a GitHub Release from them, and a tag containing - is marked as a
+# pre-release (pre-releases always use -beta.N, e.g. v0.3.0-beta.1). The notes come from that version's section in CHANGELOG.md or the tag annotation
 # (scripts/release/notes.sh). The release branch writes that section from the descriptions of the pull requests merged
 # since the last release with scripts/release/collect-pr-notes.sh <version> (it needs gh); scripts/release/notes.sh
 # Unreleased previews them.
@@ -28,7 +29,7 @@ name: release
 #   - still In Progress: it ends waiting again and changes nothing;
 #   - accepted: it staples the ticket, has electron-builder make the DMG, the zip, their blockmaps and latest-mac.yml from
 #     the stapled app, signs the DMG and sends it to Apple (waiting and picked up the same way), checks the signatures, and
-#     publishes the Release as the tag push would have, with the server packages of the run that built them;
+#     publishes the Release as the tag push would have, with the server packages and the Android app of the run that built them;
 #   - refused (Invalid): it fails with Apple's log; the version has to be built again.
 # It never signs the app again and never sends Apple a file it already has. What Apple has, with the notary key:
 #   xcrun notarytool history --key <AuthKey_<key id>.p8> --key-id <key id> --issuer <issuer id>   the team's submissions
@@ -485,15 +486,94 @@ jobs:
             .local-build/desktop/latest.yml
           if-no-files-found: error
 
-  # Collect: all artifacts (the server packages of the four platforms; the desktop DMG, zip, blockmaps and latest-mac.yml; once enabled, the Windows exe and latest.yml)
+  # The Android app (mobile/): the release APK of this version, built by mobile/scripts/build-android-release.sh (the JS
+  # bundle embedded; versionName is the version, and the versionCode grows with it, see mobile/scripts/app-version.js), as
+  # the artifact loop-now-<version>-android holding LoopNow-android.apk. Gradle builds it with the Clerk publishable key
+  # (secret CLERK_PUBLISHABLE_KEY) and the Firebase file for push (secret ANDROID_GOOGLE_SERVICES_JSON_BASE64), both of
+  # which end up in the app anyway; the release key (secrets ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD) reaches
+  # only the next step, where apksigner signs the APK and the script checks the certificate, the package and the version.
+  # The release job publishes it under that fixed name, so .../releases/latest/download/LoopNow-android.apk is always the
+  # newest. A pick-up builds nothing: it publishes the APK of the run that built the server packages. With existing_tag it
+  # builds the tag's own app, so a tag from before this job cannot be released that way.
+  android:
+    name: android app
+    needs: notes
+    if: ${{ !inputs.pick_up }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.existing_tag && format('refs/tags/v{0}', inputs.version) || '' }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: version
+        id: version
+        env:
+          INPUT: ${{ inputs.version }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          v="${INPUT:-${TAG#v}}"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if [ ! -f scripts/build-android-release.sh ]; then
+            echo "::error::This source has no Android release build (mobile/scripts/build-android-release.sh)."
+            exit 1
+          fi
+      - run: npm ci --no-audit --no-fund
+      - name: build
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.CLERK_PUBLISHABLE_KEY }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [ -z "$EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY" ] || [ -z "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            echo "::error::The Android app needs the secrets CLERK_PUBLISHABLE_KEY and ANDROID_GOOGLE_SERVICES_JSON_BASE64."
+            exit 1
+          fi
+          export GOOGLE_SERVICES_JSON="$RUNNER_TEMP/google-services.json"
+          (umask 077 && base64 -d <<<"$GOOGLE_SERVICES_JSON_BASE64" > "$GOOGLE_SERVICES_JSON")
+          ./scripts/build-android-release.sh --unsigned "$VERSION"
+      - name: sign and check
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ]; then
+            echo "::error::The Android app needs the secrets ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD (the release key)."
+            exit 1
+          fi
+          export ANDROID_KEYSTORE="$RUNNER_TEMP/loopnow-release.p12"
+          (umask 077 && base64 -d <<<"$ANDROID_KEYSTORE_BASE64" > "$ANDROID_KEYSTORE")
+          ./scripts/sign-android-release.sh android/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/android/LoopNow-android.apk" "$VERSION"
+      - name: remove the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/loopnow-release.p12" "$RUNNER_TEMP/google-services.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: loop-now-${{ steps.version.outputs.version }}-android
+          path: ${{ runner.temp }}/android/LoopNow-android.apk
+          if-no-files-found: error
+
+  # Collect: all artifacts (the server packages of the four platforms; the desktop DMG, zip, blockmaps and latest-mac.yml; the Android app LoopNow-android.apk; once enabled, the Windows exe and latest.yml)
   # go flat into one directory; the single checksums written during the builds are verified and merged into SHA256SUMS (not published separately); on a tag push every file in the directory is attached to the GitHub Release.
   # Collects as usual when desktop-win was skipped (its result is skipped). Only once the Mac files are final: not while they wait for Apple.
-  # A pick-up takes the server packages (and a Windows app) from the run that built them, and the Mac files from its own; it publishes
+  # A pick-up takes the server packages, the Android app (and a Windows app) from the run that built them, and the Mac files from its own; it publishes
   # when that run was a release (a tag push, or existing_tag).
   release:
     name: release
-    needs: [notes, build, desktop-mac, desktop-win]
-    if: ${{ !cancelled() && needs.desktop-mac.result == 'success' && needs.desktop-mac.outputs.result == 'done' && (inputs.pick_up || (needs.notes.result == 'success' && needs.build.result == 'success' && (needs.desktop-win.result == 'success' || needs.desktop-win.result == 'skipped'))) }}
+    needs: [notes, build, desktop-mac, desktop-win, android]
+    if: ${{ !cancelled() && needs.desktop-mac.result == 'success' && needs.desktop-mac.outputs.result == 'done' && (inputs.pick_up || (needs.notes.result == 'success' && needs.build.result == 'success' && needs.android.result == 'success' && (needs.desktop-win.result == 'success' || needs.desktop-win.result == 'skipped'))) }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -513,6 +593,17 @@ jobs:
           path: dist
           pattern: loop-now-*
           merge-multiple: true
+      # In a pick-up the Android app comes from the run that built the packages, whose android job may have failed while the
+      # Mac files waited for Apple. Then re-run that job, and this one: a new pick-up finds the Mac files finished and
+      # publishes nothing.
+      - name: the Android app is there
+        env:
+          BUILD_RUN: ${{ needs.desktop-mac.outputs.build_run }}
+        run: |
+          if [ ! -f dist/LoopNow-android.apk ]; then
+            echo "::error::LoopNow-android.apk is missing: the android job of run $BUILD_RUN did not succeed. Re-run that run's failed jobs (gh run rerun $BUILD_RUN --failed), then this run's (gh run rerun $GITHUB_RUN_ID --failed)."
+            exit 1
+          fi
       - name: SHA256SUMS
         working-directory: dist
         run: |

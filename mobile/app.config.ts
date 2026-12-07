@@ -2,8 +2,11 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { ExpoConfig } from 'expo/config'
+import { appVersion } from './scripts/app-version.js'
 
-const APP_VERSION = '0.1.0'
+// The Loop Now release version in a release build (LOOP_NOW_APP_VERSION, from scripts/build-android-release.sh), else
+// 0.1.0; the Android versionCode is made from it and grows with it (scripts/app-version.js).
+const { versionName: APP_VERSION, versionCode: ANDROID_VERSION_CODE } = appVersion(process.env.LOOP_NOW_APP_VERSION)
 
 // CFBundleVersion of the iOS build. App Store Connect needs a higher one for every upload;
 // scripts/build-ios-testflight.sh sets it from the builds already there.
@@ -55,6 +58,7 @@ const config: ExpoConfig = {
   },
   android: {
     package: 'app.loopnow.mobile',
+    versionCode: ANDROID_VERSION_CODE,
     ...(googleServicesFile ? { googleServicesFile } : {}),
     adaptiveIcon: {
       foregroundImage: './assets/adaptive-icon.png',

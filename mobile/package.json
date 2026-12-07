@@ -12,6 +12,7 @@
     "start": "./scripts/with-clerk-env.sh npx expo start",
     "android": "./scripts/with-clerk-env.sh npx expo run:android",
     "android:apk": "./scripts/build-android-debug.sh",
+    "android:release": "./scripts/build-android-release.sh",
     "prebuild:android": "./scripts/with-clerk-env.sh npx expo prebuild --platform android --no-install",
     "ios": "./scripts/with-clerk-env.sh npx expo run:ios",
     "ios:sim": "./scripts/build-ios-simulator.sh",
