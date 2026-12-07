@@ -217,7 +217,8 @@ func (s *Service) List() []Info {
 	}
 	slices.SortFunc(running, func(a, b Info) int { return a.Number - b.Number })
 	slices.SortFunc(ended, func(a, b Info) int { return b.EndedAt.Compare(*a.EndedAt) })
-	return append(running, ended...)
+	// Never nil: the list is an array in the API even when empty.
+	return append(append(make([]Info, 0, len(running)+len(ended)), running...), ended...)
 }
 
 func (s *Service) get(id uuid.UUID) (*term, error) {

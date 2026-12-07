@@ -303,6 +303,12 @@ func TestTheTerminalAtTheLocalDoor(t *testing.T) {
 	e := newEnv(t)
 	ts := withTerminal(t, e, true, httpapi.TerminalSetup{})
 	e.enableTerminal(ts)
+	// None yet: an empty array, not null (the contract validates it).
+	if empty := decode[struct {
+		Terminals []terminal.Info `json:"terminals"`
+	}](t, e.expect(200, "GET", "/terminals", nil)); empty.Terminals == nil || len(empty.Terminals) != 0 {
+		t.Fatalf("empty list: %+v", empty)
+	}
 	created := decode[terminal.Info](t, e.expect(201, "POST", "/terminals", map[string]any{"cols": 100, "rows": 30}))
 	if created.Cols != 100 || created.Rows != 30 || created.OpenedBy.Kind != "computer" || created.State != "running" {
 		t.Fatalf("created: %+v", created)
