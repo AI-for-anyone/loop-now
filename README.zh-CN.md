@@ -71,7 +71,7 @@ macOS 弹出提示时，告诉我该点哪里。
 
 ```sh
 # PLATFORM 填 darwin-arm64、darwin-amd64、linux-amd64 或 linux-arm64
-V=0.4.0; PLATFORM=linux-amd64
+V=0.4.1; PLATFORM=linux-amd64
 BASE=https://github.com/AI-for-anyone/loop-now/releases/download
 curl -fLO "$BASE/v$V/loop-now-$V-$PLATFORM.tar.gz"
 tar -xzf loop-now-$V-$PLATFORM.tar.gz && cd loop-now-$V-$PLATFORM

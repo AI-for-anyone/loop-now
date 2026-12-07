@@ -72,7 +72,7 @@ and tells you the console address. [docs/install.md](docs/install.md) is written
 
 ```sh
 # PLATFORM: darwin-arm64, darwin-amd64, linux-amd64 or linux-arm64
-V=0.4.0; PLATFORM=linux-amd64
+V=0.4.1; PLATFORM=linux-amd64
 BASE=https://github.com/AI-for-anyone/loop-now/releases/download
 curl -fLO "$BASE/v$V/loop-now-$V-$PLATFORM.tar.gz"
 tar -xzf loop-now-$V-$PLATFORM.tar.gz && cd loop-now-$V-$PLATFORM
