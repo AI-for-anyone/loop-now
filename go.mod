@@ -3,6 +3,7 @@ module loop-now
 go 1.27
 
 require (
+	github.com/creack/pty v1.1.24
 	github.com/getkin/kin-openapi v0.149.0
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.11.0
