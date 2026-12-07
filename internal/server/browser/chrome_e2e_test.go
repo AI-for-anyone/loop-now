@@ -201,7 +201,7 @@ func TestRealChrome(t *testing.T) {
 	svc := &browser.Service{Store: st, Callers: callers{a.ID: {Mode: executor.ModeSupervised, Runtime: "claude-code", Chrome: true}, other: {Mode: executor.ModeFull, Chrome: true}},
 		Asker: ask, CallTimeout: 30 * time.Second}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET "+browser.ConnectPath, func(w http.ResponseWriter, r *http.Request) { svc.ServeExtension(w, r) })
+	mux.HandleFunc("GET "+browser.ConnectPath, serveExtension(t, svc))
 	mux.HandleFunc("GET /page", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
 		_, _ = w.Write([]byte(testPage))
@@ -495,7 +495,7 @@ func TestRealChromeDebuggerBar(t *testing.T) {
 	}
 	svc := &browser.Service{Store: st, Callers: callers{a.ID: {Mode: executor.ModeFull, Runtime: "claude-code", Chrome: true}}, Asker: &asker{}, CallTimeout: 30 * time.Second}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET "+browser.ConnectPath, func(w http.ResponseWriter, r *http.Request) { svc.ServeExtension(w, r) })
+	mux.HandleFunc("GET "+browser.ConnectPath, serveExtension(t, svc))
 	mux.HandleFunc("GET /page", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
 		_, _ = w.Write([]byte(testPage))
@@ -654,7 +654,7 @@ func TestRealChromeListsAPageThatKeepsChanging(t *testing.T) {
 	}
 	svc := &browser.Service{Store: st, Callers: callers{a.ID: {Mode: executor.ModeFull, Runtime: "claude-code", Chrome: true}}, Asker: &asker{}, CallTimeout: 30 * time.Second}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET "+browser.ConnectPath, func(w http.ResponseWriter, r *http.Request) { svc.ServeExtension(w, r) })
+	mux.HandleFunc("GET "+browser.ConnectPath, serveExtension(t, svc))
 	mux.HandleFunc("GET /busy", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
 		_, _ = w.Write([]byte(`<title>tick 0</title><script>let n = 0; setInterval(() => { document.title = 'tick ' + ++n }, 25)</script>`))
@@ -737,7 +737,7 @@ func TestRealChromeStopAllWhileATabKeepsChanging(t *testing.T) {
 	}
 	svc := &browser.Service{Store: st, Callers: callers{a.ID: {Mode: executor.ModeFull, Runtime: "claude-code", Chrome: true}}, Asker: &asker{}, CallTimeout: 30 * time.Second}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET "+browser.ConnectPath, func(w http.ResponseWriter, r *http.Request) { svc.ServeExtension(w, r) })
+	mux.HandleFunc("GET "+browser.ConnectPath, serveExtension(t, svc))
 	page := func(path, body string) {
 		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "text/html")

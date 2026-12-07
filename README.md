@@ -72,7 +72,7 @@ and tells you the console address. [docs/install.md](docs/install.md) is written
 
 ```sh
 # PLATFORM: darwin-arm64, darwin-amd64, linux-amd64 or linux-arm64
-V=0.4.0; PLATFORM=linux-amd64
+V=0.5.0; PLATFORM=linux-amd64
 BASE=https://github.com/AI-for-anyone/loop-now/releases/download
 curl -fLO "$BASE/v$V/loop-now-$V-$PLATFORM.tar.gz"
 tar -xzf loop-now-$V-$PLATFORM.tar.gz && cd loop-now-$V-$PLATFORM
@@ -81,6 +81,24 @@ LOOP_NOW_WORK_ROOT=/var/lib/loop-now ./loop-server
 ```
 
 The bundle carries its own Node; the machine needs Git and the agent CLIs you want to use. Details: [Setup](#docs).
+
+<a id="phone-app"></a>
+
+### Phone app
+
+**Android: [download the app (APK) →](https://github.com/AI-for-anyone/loop-now/releases/latest/download/LoopNow-android.apk)**
+(`LoopNow-android.apk`; this link is always the newest release)
+
+1. Open the APK on the phone and install it. Android asks once to allow installs from your browser or files app.
+2. Sign in with your email (or Google, GitHub): the same Loop Now account as on your computer.
+3. On the computer, turn on **Global settings › Remote access › Allow access from phones**. The app lists your computers;
+   tap an online one to open its console.
+
+A phone with an earlier test build of the app must uninstall it once first: Android refuses an update signed with a
+different key ("App not installed").
+
+**iPhone:** the app is coming. Until then, use the phone's browser: scan the pairing QR code, or sign in at
+[loop-now.app/computers](https://loop-now.app/computers).
 
 <a id="use-cases"></a>
 
@@ -169,7 +187,8 @@ approved it.
 
 Turn on **Global settings › Remote access › Access from phones**, sign in to a Loop Now account, and your computer gets a
 public address `https://<id>.loop-now.app` through a Cloudflare Tunnel. Scan the pairing QR code with your phone and you're in:
-chat, approve requests, follow tasks — live.
+chat, approve requests, follow tasks — live. On Android, the [phone app](#phone-app) lists your computers and can notify
+you of approvals, questions and finished tasks.
 
 - Only paired devices get in; each can be removed at once, and one unused for 30 days must pair again.
 - The console and your conversations go phone → Cloudflare → your computer. The relay at `relay.loop-now.app` handles

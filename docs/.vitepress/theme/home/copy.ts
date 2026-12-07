@@ -62,7 +62,8 @@ export interface HomeCopy {
       id: string
       title: { before: string; mark: string; after: string; lat?: string }
       lead: string
-      points: [string, string, string]
+      /** The phone row has two; its last point comes from apps.point, which depends on the iPhone app. */
+      points: string[]
       alt: string
     }[]
     runtimes: string[]
@@ -77,11 +78,22 @@ export interface HomeCopy {
     issue: string
     cards: { kicker: string; title: string; body: string }[]
   }
+  /** The phone apps: downloads beside the Mac one (hero, the phone row, the closing section) and the line under them. */
+  apps: {
+    android: string
+    /** Shown only once the iPhone app has a public link (iphoneAppUrl in site.ts). */
+    iphone: string
+    note: string
+    /** The phone row's last point: while the iPhone app is on the way, and once it can be downloaded. */
+    point: { soon: string; ready: string }
+  }
   final: { kicker: string; title: string; download: string; agent: string }
   footer: {
     tagline: string
     product: string
     download: string
+    android: string
+    iphone: string
     changelog: string
     phone: string
     computers: string
@@ -191,8 +203,7 @@ export const homeCopy: Record<HomeLocale, HomeCopy> = {
           lead: 'Away from your desk? Scan a code and your phone is connected to your own computer.',
           points: [
             'Your computer gets its own address, reachable from anywhere',
-            "Approve an agent's request or answer its question from your phone",
-            "Works in your phone's browser today; Android and iPhone apps are on the way"
+            "Approve an agent's request or answer its question from your phone"
           ],
           alt: 'The console on a phone: an agent asks for approval to run a command'
         },
@@ -232,6 +243,15 @@ export const homeCopy: Record<HomeLocale, HomeCopy> = {
         }
       ]
     },
+    apps: {
+      android: 'Android app (APK)',
+      iphone: 'iPhone (TestFlight)',
+      note: 'The phone app works with Loop Now running on your computer, with Remote access on. Android asks once to allow installing from your browser.',
+      point: {
+        soon: "Use the Android app or your phone's browser; the iPhone app is on the way",
+        ready: "Use the Android or iPhone app, or your phone's browser"
+      }
+    },
     final: {
       kicker: 'FREE · OPEN SOURCE',
       title: 'Put them to work',
@@ -242,6 +262,8 @@ export const homeCopy: Record<HomeLocale, HomeCopy> = {
       tagline: 'A local, open-source workspace where your coding agents work as a team.',
       product: 'PRODUCT',
       download: 'Download',
+      android: 'Android app',
+      iphone: 'iPhone app',
       changelog: 'Changelog',
       phone: 'On your phone',
       computers: 'My computers',
@@ -348,8 +370,7 @@ export const homeCopy: Record<HomeLocale, HomeCopy> = {
           lead: '离开电脑也不耽误：扫一下码，手机就连上你自己的电脑。',
           points: [
             '你的电脑有自己的地址，在哪都能打开',
-            'Agent 要你批准、有问题问你，手机上就能答',
-            '手机浏览器直接打开；安卓和 iPhone App 也在路上'
+            'Agent 要你批准、有问题问你，手机上就能答'
           ],
           alt: '手机上的控制台：Agent 请你批准运行一条命令'
         },
@@ -377,6 +398,15 @@ export const homeCopy: Record<HomeLocale, HomeCopy> = {
         { kicker: 'CONTRIBUTE', title: '欢迎一起做', body: '提问题、提 PR、写插件。Loop Now 自己就是用 Loop Now 做出来的。' }
       ]
     },
+    apps: {
+      android: '安卓 App（APK）',
+      iphone: 'iPhone（TestFlight）',
+      note: '手机 App 要配合电脑上开着的 Loop Now，并打开“远程访问”。安卓第一次安装时会问一次：是否允许浏览器安装应用。',
+      point: {
+        soon: '用安卓 App 或手机浏览器都行；iPhone App 在路上',
+        ready: '用安卓 App、iPhone App 或手机浏览器都行'
+      }
+    },
     final: {
       kicker: '免费 · 开源',
       title: '现在就开工',
@@ -387,6 +417,8 @@ export const homeCopy: Record<HomeLocale, HomeCopy> = {
       tagline: '开源、本机运行的工作台，让你的编程 Agent 组成一个团队一起干活。',
       product: '产品',
       download: '下载',
+      android: '安卓 App',
+      iphone: 'iPhone App',
       changelog: '更新记录',
       phone: '手机上用',
       computers: '我的电脑',

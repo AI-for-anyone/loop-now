@@ -17,6 +17,12 @@ export function siteTarget(value: string | undefined): SiteTarget {
 
 const repo = 'https://github.com/AI-for-anyone/loop-now'
 
+/**
+ * The public link of the iPhone app (a TestFlight public link); empty while the iPhone app cannot be downloaded. Set,
+ * the home page offers "iPhone (TestFlight)" beside the Android app and stops saying the iPhone app is on the way.
+ */
+export const iphoneAppUrl: string = ''
+
 export function siteFor(target: SiteTarget) {
   const cloudflare = target === 'cloudflare'
   const base = cloudflare ? '/' : '/loop-now/'
@@ -32,6 +38,9 @@ export function siteFor(target: SiteTarget) {
       repo,
       releases: `${repo}/releases`,
       latestRelease: `${repo}/releases/latest`,
+      // Every release since v0.5.0 carries the Android app under this name; GitHub sends this address to the newest.
+      androidApp: `${repo}/releases/latest/download/LoopNow-android.apk`,
+      iphoneApp: iphoneAppUrl,
       issues: `${repo}/issues`,
       newIssue: `${repo}/issues/new`,
       // The install guide written for agents, published as plain text beside the pages (buildEnd in config.ts).

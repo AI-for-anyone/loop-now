@@ -20,6 +20,8 @@ declare const __LOOP_NOW_RELEASE__: string | null
 declare const __LOOP_NOW_SITE__: SiteTarget
 
 const { links } = siteFor(__LOOP_NOW_SITE__)
+// The iPhone app is offered only once it has a public link (site.ts); until then the page says it is on the way.
+const iphone = links.iphoneApp !== ''
 
 const props = defineProps<{ locale: HomeLocale }>()
 const t = computed(() => homeCopy[props.locale])
@@ -70,8 +72,11 @@ const otherLang = computed(() => (zh.value ? 'en' : 'zh-CN'))
           <p class="lnh-sub"><b>{{ t.hero.sub.strong }}</b>{{ t.hero.sub.rest }}</p>
           <div class="lnh-cta">
             <a class="lnh-btn lnh-btn-y" :href="links.latestRelease"><HomeIcon name="download" /> {{ t.hero.download }}</a>
+            <a class="lnh-btn lnh-btn-y" :href="links.androidApp"><HomeIcon name="download" /> {{ t.apps.android }}</a>
+            <a v-if="iphone" class="lnh-btn lnh-btn-y" :href="links.iphoneApp"><HomeIcon name="download" /> {{ t.apps.iphone }}</a>
             <a class="lnh-btn" :href="links.repo"><HomeIcon name="star" /> {{ t.hero.star }}</a>
           </div>
+          <p class="lnh-apps-note">{{ t.apps.note }}</p>
           <!-- data-release: the site Worker writes the latest release into this element and the one in the closing
                section (release.ts). -->
           <p class="lnh-meta"><span data-release="">{{ release ?? t.hero.latest }}</span> · {{ t.hero.meta }}</p>
@@ -165,7 +170,15 @@ const otherLang = computed(() => (zh.value ? 'en' : 'zh-CN'))
             <p>{{ row.lead }}</p>
             <ul class="lnh-points">
               <li v-for="point in row.points" :key="point">{{ point }}</li>
+              <li v-if="row.id === 'phone'">{{ iphone ? t.apps.point.ready : t.apps.point.soon }}</li>
             </ul>
+            <template v-if="row.id === 'phone'">
+              <div class="lnh-cta lnh-apps">
+                <a class="lnh-btn lnh-btn-y" :href="links.androidApp"><HomeIcon name="download" /> {{ t.apps.android }}</a>
+                <a v-if="iphone" class="lnh-btn lnh-btn-y" :href="links.iphoneApp"><HomeIcon name="download" /> {{ t.apps.iphone }}</a>
+              </div>
+              <p class="lnh-apps-note">{{ t.apps.note }}</p>
+            </template>
             <ul v-if="row.id === 'agents'" class="lnh-logos" :aria-label="t.band.label">
               <li v-for="name in t.features.runtimes" :key="name">{{ name }}</li>
             </ul>
@@ -237,6 +250,8 @@ const otherLang = computed(() => (zh.value ? 'en' : 'zh-CN'))
           <h2 id="lnh-final-title" class="lnh-display lnh-final-title">{{ t.final.title }}</h2>
           <div class="lnh-cta">
             <a class="lnh-btn lnh-btn-y" :href="links.latestRelease"><HomeIcon name="download" /> {{ t.final.download }}</a>
+            <a class="lnh-btn lnh-btn-y" :href="links.androidApp"><HomeIcon name="download" /> {{ t.apps.android }}</a>
+            <a v-if="iphone" class="lnh-btn lnh-btn-y" :href="links.iphoneApp"><HomeIcon name="download" /> {{ t.apps.iphone }}</a>
             <a class="lnh-btn" href="#install">{{ t.final.agent }}</a>
           </div>
           <p class="lnh-meta"><span data-release="">{{ release ?? t.hero.latest }}</span> · {{ t.hero.meta }}</p>
@@ -254,6 +269,8 @@ const otherLang = computed(() => (zh.value ? 'en' : 'zh-CN'))
         <nav :aria-label="t.footer.product">
           <h2>{{ t.footer.product }}</h2>
           <a :href="links.latestRelease">{{ t.footer.download }}</a>
+          <a :href="links.androidApp">{{ t.footer.android }}</a>
+          <a v-if="iphone" :href="links.iphoneApp">{{ t.footer.iphone }}</a>
           <a :href="links.releases">{{ t.footer.changelog }}</a>
           <a href="#phone">{{ t.footer.phone }}</a>
           <a :href="links.computers" target="_self">{{ t.footer.computers }}</a>

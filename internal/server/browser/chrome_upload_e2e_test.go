@@ -158,7 +158,7 @@ func TestRealChromeUploadsAndWhatThePersonSees(t *testing.T) {
 	ask := &asker{}
 	svc := &browser.Service{Store: st, Callers: callers{a.ID: {Mode: executor.ModeSupervised, Runtime: "claude-code", Chrome: true}}, Asker: ask, CallTimeout: 30 * time.Second}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET "+browser.ConnectPath, func(w http.ResponseWriter, r *http.Request) { svc.ServeExtension(w, r) })
+	mux.HandleFunc("GET "+browser.ConnectPath, serveExtension(t, svc))
 	page := func(path, body string) {
 		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "text/html")
@@ -479,7 +479,7 @@ func noWindow(t *testing.T, startWithWindow bool) {
 	}
 	svc := &browser.Service{Store: st, Callers: callers{a.ID: {Mode: executor.ModeFull, Runtime: "claude-code", Chrome: true}}, Asker: &asker{}, CallTimeout: 30 * time.Second}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET "+browser.ConnectPath, func(w http.ResponseWriter, r *http.Request) { svc.ServeExtension(w, r) })
+	mux.HandleFunc("GET "+browser.ConnectPath, serveExtension(t, svc))
 	for _, p := range []string{"/alone", "/mine"} {
 		mux.HandleFunc("GET "+p, func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "text/html")

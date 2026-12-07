@@ -71,7 +71,7 @@ macOS 弹出提示时，告诉我该点哪里。
 
 ```sh
 # PLATFORM 填 darwin-arm64、darwin-amd64、linux-amd64 或 linux-arm64
-V=0.4.0; PLATFORM=linux-amd64
+V=0.5.0; PLATFORM=linux-amd64
 BASE=https://github.com/AI-for-anyone/loop-now/releases/download
 curl -fLO "$BASE/v$V/loop-now-$V-$PLATFORM.tar.gz"
 tar -xzf loop-now-$V-$PLATFORM.tar.gz && cd loop-now-$V-$PLATFORM
@@ -80,6 +80,22 @@ LOOP_NOW_WORK_ROOT=/var/lib/loop-now ./loop-server
 ```
 
 发行包自带 Node，机器上要有 Git 和你想用的 Agent CLI。详细说明见 [安装和技术文档](#文档)。
+
+<a id="手机-app"></a><a id="phone-app"></a>
+
+### 手机 App
+
+**安卓：[下载 App（APK）→](https://github.com/AI-for-anyone/loop-now/releases/latest/download/LoopNow-android.apk)**
+（`LoopNow-android.apk`，这个链接永远指向最新版）
+
+1. 在手机上打开 APK 并安装。安卓会先问一次是否允许浏览器或文件管理器安装应用。
+2. 用邮箱登录（也可以用 Google、GitHub），和电脑上用同一个 Loop Now 账号。
+3. 在电脑上打开 **全局设置 › 远程访问 › 允许从手机访问**。App 会列出你的电脑，点一台在线的就进入它的控制台。
+
+手机上装过之前测试版 App 的，要先卸载一次：安卓不允许用不同钥匙签名的安装包覆盖安装（提示“未安装应用”）。
+
+**iPhone：** App 还在路上。在那之前可以用手机浏览器：扫配对二维码，或者在
+[loop-now.app/computers](https://loop-now.app/computers) 登录。
 
 <a id="能拿它做什么"></a>
 
@@ -163,7 +179,8 @@ Manager Agent 把一个请求变成一个**任务**：由若干步骤组成的�
 ### 3. 在哪都能用，手机也行
 
 打开 **全局设置 › 远程访问 › 从手机访问**，登录一个 Loop Now 账号，你的电脑就会通过 Cloudflare 通道拿到一个公网地址
-`https://<编号>.loop-now.app`。手机扫一下配对二维码就进来了：聊天、批准操作、看任务进度，都是实时的。
+`https://<编号>.loop-now.app`。手机扫一下配对二维码就进来了：聊天、批准操作、看任务进度，都是实时的。安卓手机还可以装
+[手机 App](#手机-app)：它列出你的电脑，有审批、提问或任务完成时会通知你。
 
 - 只有配对过的设备能进；每台设备都能随时移除，30 天没用的要重新配对。
 - 控制台和你的对话走的是 手机 → Cloudflare → 你的电脑。`relay.loop-now.app` 这个中转服务负责账号、通道和地址，

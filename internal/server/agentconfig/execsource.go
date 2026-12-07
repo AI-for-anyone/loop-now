@@ -78,6 +78,10 @@ type Snapshot struct {
 	// PermissionMode is the Agent's permission mode (a task instance's: the one its Agent had when the task started);
 	// empty is full (task snapshots from before modes). A mode the runtime lacks runs as supervised.
 	PermissionMode string
+	// ProjectManager: the Agent (for a task instance, its base Agent) is its project's current Manager, read on every
+	// dispatch and not part of a task snapshot. It gets the built-in Skill loop-now-manager; a change restarts the
+	// runtime at its next run.
+	ProjectManager bool
 	// Local is what the personal edition's "local mode" hands to Pi: read when Pi starts, from the current settings of
 	// the base Agent and its project (the same for instances inside a task; it does not go into the task snapshot);
 	// when its Identity changes, Pi restarts at the next dispatch.
@@ -159,6 +163,7 @@ func (s *Service) ExecutionSnapshot(ctx context.Context, agentID uuid.UUID) (Sna
 	snap.UseLocalConfig = a.UseLocalConfig
 	snap.PermissionMode = a.PermissionMode
 	snap.ChromeAccess = a.ChromeAccess
+	snap.ProjectManager = a.IsManager
 	// The person's own configuration: this computer's logins and PATH, and no project accounts.
 	ownConfig := a.UseLocalConfig && rt.Capabilities.LocalConfig
 	// An imported Agent's first turn continues the copy taken at import, on the runtime of the conversation.

@@ -764,16 +764,20 @@ func (e *env) expectError(status int, code, method, path string, body any) {
 	}
 }
 
+// Both built-in Skills (loopctl for every Agent, loop-now-manager for the Manager) are reserved names: neither the
+// template library nor an Agent's Skill copy may take them, by upload, archive or edit.
 func TestBuiltinSkillNameReserved(t *testing.T) {
 	e := newEnv(t)
-	e.expectError(409, "name_conflict", "POST", "/skills", map[string]any{"skillMd": "---\nname: loopctl\ndescription: Impostor\n---\n"})
-	e.expectError(409, "name_conflict", "POST", "/skills", zipUpload(t, "loopctl", "Impostor"))
 	tpl := decode[apitypes.SkillTemplate](t, e.expect(201, "POST", "/skills", map[string]any{"skillMd": "---\nname: notes\ndescription: Take notes\n---\n"}))
-	e.expectError(409, "name_conflict", "PUT", "/skills/"+tpl.ID.String()+"/skill-md", map[string]any{"content": "---\nname: loopctl\ndescription: Renamed\n---\n"})
 	_, a := e.newAgent("Dev assistant")
 	waitIdle(t, e, a)
 	k := decode[apitypes.AgentSkill](t, e.expect(201, "POST", a+"/skills", map[string]any{"templateId": tpl.ID}))
-	e.expectError(409, "name_conflict", "PUT", a+"/skills/"+k.ID.String()+"/skill-md", map[string]any{"content": "---\nname: loopctl\ndescription: Renamed\n---\n"})
+	for _, name := range []string{"loopctl", "loop-now-manager"} {
+		e.expectError(409, "name_conflict", "POST", "/skills", map[string]any{"skillMd": "---\nname: " + name + "\ndescription: Impostor\n---\n"})
+		e.expectError(409, "name_conflict", "POST", "/skills", zipUpload(t, name, "Impostor"))
+		e.expectError(409, "name_conflict", "PUT", "/skills/"+tpl.ID.String()+"/skill-md", map[string]any{"content": "---\nname: " + name + "\ndescription: Renamed\n---\n"})
+		e.expectError(409, "name_conflict", "PUT", a+"/skills/"+k.ID.String()+"/skill-md", map[string]any{"content": "---\nname: " + name + "\ndescription: Renamed\n---\n"})
+	}
 }
 
 // ---- Lost session ----
