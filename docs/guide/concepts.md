@@ -9,6 +9,7 @@ The hierarchy is **Organization → Project → Agent**, plus platform-wide agen
 - A **project** groups agents, accounts, repositories, plugins, and shared context.
 - An **agent** has its own model, thinking level, instructions, Skills, tool access, and a persistent working directory that is also its context.
 - A project can designate a **Manager**. The Manager is a regular agent with a coordination role: you talk to it, and it delegates through the project's task workflow.
+- Every agent gets the built-in Skill `loopctl` (the Inbox, tasks and the rest of the platform's commands). The Manager also gets `loop-now-manager`, on how to plan a task's flow from its content, finish it sooner and check it well; it moves with the role and updates with Loop Now.
 
 People configure permissions; a Manager can only choose agents that are already configured and cannot grant new access on the fly.
 
