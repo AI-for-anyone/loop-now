@@ -98,15 +98,15 @@ verified="$("$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$OUTPUT")" 
 grep -qx 'Verified using v2 scheme (APK Signature Scheme v2): true' <<<"$verified" || fail "not signed with APK Signature Scheme v2"
 grep -qx 'Verified using v3 scheme (APK Signature Scheme v3): true' <<<"$verified" || fail "not signed with APK Signature Scheme v3"
 grep -qx 'Number of signers: 1' <<<"$verified" || fail "not exactly one signer"
-# "Signer #1 certificate SHA-256 digest: …" from older apksigner, one "V2 Signer: certificate …" line per scheme from newer.
+# Older apksigner prints "Signer #1 certificate SHA-256 digest: …", newer ones name the scheme ("V3.0 Signer: certificate …").
 cert="$(sed -n -E 's/^(Signer #1|V[0-9.]+ Signer:) certificate SHA-256 digest: //p' <<<"$verified" | sort -u)"
 expected_cert="$(tr -d ':' <<<"${ANDROID_RELEASE_CERT_SHA256:-$RELEASE_CERT_SHA256}" | tr 'A-F' 'a-f')"
 [[ "$cert" == "$expected_cert" ]] || fail "signed by certificate ${cert:-(none found)}, not the release certificate $expected_cert"
 
 badging="$("$BUILD_TOOLS/aapt2" dump badging "$OUTPUT" | sed -n 's/^package: //p')"
-grep -q "name='$PACKAGE'" <<<"$badging" || fail "the package is not $PACKAGE ($badging)"
-grep -q "versionCode='$VERSION_CODE'" <<<"$badging" || fail "the versionCode is not $VERSION_CODE ($badging)"
-grep -q "versionName='$VERSION_NAME'" <<<"$badging" || fail "the versionName is not $VERSION_NAME ($badging)"
+grep -qF "name='$PACKAGE'" <<<"$badging" || fail "the package is not $PACKAGE ($badging)"
+grep -qF "versionCode='$VERSION_CODE'" <<<"$badging" || fail "the versionCode is not $VERSION_CODE ($badging)"
+grep -qF "versionName='$VERSION_NAME'" <<<"$badging" || fail "the versionName is not $VERSION_NAME ($badging)"
 
 "$BUILD_TOOLS/zipalign" -c -P 16 4 "$OUTPUT" || fail "not zip-aligned (native libraries on 16 KB pages)"
 
