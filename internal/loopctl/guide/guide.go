@@ -1,6 +1,7 @@
-// Package guide generates the built-in Skill the server writes for every Agent (instructions for using loopctl) and
-// the Inbox reminder commands.
-// The content is generated from an embedded template and the command registry; it depends only on code and is
+// Package guide generates the built-in Skills the server writes: loopctl for every Agent (instructions for using
+// loopctl), loop-now-manager for a project's Manager (how to plan tasks and check them), and the Inbox reminder
+// commands.
+// The content is generated from embedded templates and the command registry; it depends only on code and is
 // byte-for-byte identical within a version.
 package guide
 
@@ -18,12 +19,25 @@ import (
 	"loop-now/internal/loopctl/output"
 )
 
-// SkillName is the name of the built-in Skill; the template library and an Agent's Skill copies may not use this
-// name.
+// SkillName is the name of the built-in Skill every Agent gets; the template library and an Agent's Skill copies may
+// not use this name.
 const SkillName = "loopctl"
+
+// ManagerSkillName is the name of the built-in Skill only a project's current Manager gets; like SkillName, it is
+// reserved.
+const ManagerSkillName = "loop-now-manager"
+
+// BuiltinSkill reports whether name is the name of a built-in Skill, which the template library and an Agent's Skill
+// copies may not use.
+func BuiltinSkill(name string) bool {
+	return name == SkillName || name == ManagerSkillName
+}
 
 //go:embed skill.md.tmpl
 var skillTemplate string
+
+//go:embed manager.md.tmpl
+var managerTemplate string
 
 var files = sync.OnceValue(func() map[string][]byte {
 	md, err := Render(buildinfo.Version())
@@ -33,11 +47,25 @@ var files = sync.OnceValue(func() map[string][]byte {
 	return map[string][]byte{"SKILL.md": md}
 })
 
-// Files returns the files of the built-in Skill: relative path -> content. The first version only has SKILL.md.
-// Callers must not modify the returned content.
-func Files() map[string][]byte {
+var managerFiles = sync.OnceValue(func() map[string][]byte {
+	md, err := RenderManager()
+	if err != nil {
+		panic(err) // the content depends only on code; tests make sure generation succeeds
+	}
+	return map[string][]byte{"SKILL.md": md}
+})
+
+// Files returns the files of the built-in Skill loopctl: relative path -> content. The first version only has
+// SKILL.md. Each call returns its own copy.
+func Files() map[string][]byte { return copyFiles(files()) }
+
+// ManagerFiles returns the files of the built-in Skill loop-now-manager: relative path -> content (only SKILL.md).
+// Each call returns its own copy.
+func ManagerFiles() map[string][]byte { return copyFiles(managerFiles()) }
+
+func copyFiles(in map[string][]byte) map[string][]byte {
 	out := map[string][]byte{}
-	for k, v := range files() {
+	for k, v := range in {
 		out[k] = append([]byte(nil), v...)
 	}
 	return out
@@ -62,27 +90,47 @@ func InboxReadCommand() string {
 	return "loopctl " + c.Name()
 }
 
-// Render generates SKILL.md for the given version.
+// Render generates the SKILL.md of loopctl for the given version.
 func Render(version string) ([]byte, error) {
 	r := commands.Registry()
-	funcs := template.FuncMap{
-		"skillName": func() string { return SkillName },
-		"version":   func() string { return version },
-		"reminder":  InboxReminderCommand,
-		"cmd": func(path string) (string, error) {
-			c := r.Find(strings.Fields(path)...)
-			if c == nil {
-				return "", fmt.Errorf("guide template refers to unknown command %q", path)
-			}
-			if !c.AllowedFor(cli.IdentityAgent) {
-				return "", fmt.Errorf("guide template refers to command %q, which the Agent identity cannot use", path)
-			}
-			return "loopctl " + c.Name(), nil
-		},
-		"exitCodes": exitCodes,
-		"reference": func() string { return reference(r) },
+	return execute(skillTemplate, template.FuncMap{
+		"skillName":        func() string { return SkillName },
+		"managerSkillName": func() string { return ManagerSkillName },
+		"version":          func() string { return version },
+		"reminder":         InboxReminderCommand,
+		"cmd":              cmdFunc(r),
+		"exitCodes":        exitCodes,
+		"reference":        func() string { return reference(r) },
+	})
+}
+
+// RenderManager generates the SKILL.md of loop-now-manager; the loopctl commands it names come from the registry of
+// the same version.
+func RenderManager() ([]byte, error) {
+	return execute(managerTemplate, template.FuncMap{
+		"skillName":    func() string { return ManagerSkillName },
+		"loopctlSkill": func() string { return SkillName },
+		"cmd":          cmdFunc(commands.Registry()),
+	})
+}
+
+// cmdFunc renders a command path as the command an Agent runs; a command that does not exist or that the Agent
+// identity cannot use fails the rendering.
+func cmdFunc(r *cli.Registry) func(string) (string, error) {
+	return func(path string) (string, error) {
+		c := r.Find(strings.Fields(path)...)
+		if c == nil {
+			return "", fmt.Errorf("guide template refers to unknown command %q", path)
+		}
+		if !c.AllowedFor(cli.IdentityAgent) {
+			return "", fmt.Errorf("guide template refers to command %q, which the Agent identity cannot use", path)
+		}
+		return "loopctl " + c.Name(), nil
 	}
-	t, err := template.New("SKILL.md").Option("missingkey=error").Funcs(funcs).Parse(skillTemplate)
+}
+
+func execute(text string, funcs template.FuncMap) ([]byte, error) {
+	t, err := template.New("SKILL.md").Option("missingkey=error").Funcs(funcs).Parse(text)
 	if err != nil {
 		return nil, err
 	}
