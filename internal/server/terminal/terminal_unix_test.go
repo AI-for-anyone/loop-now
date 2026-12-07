@@ -218,6 +218,24 @@ func (c *client) waitText(typ string) map[string]any {
 	return nil
 }
 
+// waitSize waits for a size message of cols × rows.
+func (c *client) waitSize(cols, rows int) {
+	c.t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		c.mu.Lock()
+		for _, m := range c.texts {
+			if m["type"] == "size" && m["cols"] == float64(cols) && m["rows"] == float64(rows) {
+				c.mu.Unlock()
+				return
+			}
+		}
+		c.mu.Unlock()
+		time.Sleep(20 * time.Millisecond)
+	}
+	c.t.Fatalf("no size %dx%d; got %v", cols, rows, c.texts)
+}
+
 // waitClosed waits for the server to close the connection and returns its close code.
 func (c *client) waitClosed() uint16 {
 	c.t.Helper()
@@ -464,15 +482,28 @@ func TestIdleTerminalsEnd(t *testing.T) {
 	watched := e.create()
 	c := e.attach(watched.ID, "")
 	c.waitText("live")
-	time.Sleep(1200 * time.Millisecond)
-	if got, _ := e.svc.Get(nobody.ID); got.State != terminal.StateEnded || *got.EndReason != terminal.EndIdle {
-		t.Fatalf("nobody attached: %+v", got)
+	attached := time.Now()
+	deadline := attached.Add(10 * time.Second)
+	for {
+		got, _ := e.svc.Get(nobody.ID)
+		if got.State == terminal.StateEnded {
+			if *got.EndReason != terminal.EndIdle {
+				t.Fatalf("nobody attached: %+v", got)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the terminal nobody attached to did not end")
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
+	// Longer than the idle time with someone attached: still running.
+	time.Sleep(time.Until(attached.Add(800 * time.Millisecond)))
 	if got, _ := e.svc.Get(watched.ID); got.State != terminal.StateRunning {
 		t.Fatalf("someone attached: %+v", got)
 	}
 	_ = c.conn.Close()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline = time.Now().Add(5 * time.Second)
 	for {
 		if got, _ := e.svc.Get(watched.ID); got.State == terminal.StateEnded {
 			break
@@ -557,8 +588,11 @@ func TestTheSizeFollowsWhoTyped(t *testing.T) {
 	narrow := e.attach(info.ID, "")
 	wide.waitText("live")
 	narrow.waitText("live")
+	// Each console's messages travel on its own connection: wait until each size is announced before going on.
 	wide.resize(120, 40)
+	narrow.waitSize(120, 40)
 	narrow.resize(60, 20)
+	wide.waitSize(60, 20)
 	wide.send("stty size\n")
 	wide.waitOutput(`\n40 120\r?\n`)
 	if got, _ := e.svc.Get(info.ID); got.Cols != 120 {
