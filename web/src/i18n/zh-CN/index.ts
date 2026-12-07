@@ -29,6 +29,7 @@ import { localMode } from './local-mode'
 import { shell } from './shell'
 import { stats } from './stats'
 import { taskInbox } from './task-inbox'
+import { terminal } from './terminal'
 
 // Chinese copy for the console, split into files by feature. The shape of the
 // copy table (Messages) is derived from here, and other languages must match it.
@@ -67,4 +68,5 @@ export const zhCN = {
   localMode,
   runtime,
   browser,
+  terminal,
 } as const

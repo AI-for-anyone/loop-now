@@ -115,6 +115,11 @@ export const server = setupServer(
     }),
   ),
   http.get(apiUrl('/devices'), () => HttpResponse.json({ devices: [] })),
+  // The terminal: off by default, so the sidebar shows no Terminal entry (terminal tests override these).
+  http.get(apiUrl('/terminal-access'), () => HttpResponse.json({ allowed: false, reason: 'off' })),
+  http.get(apiUrl('/terminal-settings'), () => HttpResponse.json({ enabled: false, source: null, unavailable: null, confirmation: 'desktop' })),
+  http.get(apiUrl('/terminal-usage'), () => HttpResponse.json({ events: [] })),
+  http.get(apiUrl('/terminals'), () => HttpResponse.json(errorBody('terminal_unavailable', 'The terminal is off.', { details: { reason: 'off' } }), { status: 403 })),
   // Read wherever a path can be chosen (whether this computer's dialog can be shown in a browser): false unless a test says otherwise.
   http.get(apiUrl('/context'), () => HttpResponse.json(context)),
   http.get(apiUrl('/projects/:projectId/local-directories'), () => HttpResponse.json({ revision: 0, directories: [] })),

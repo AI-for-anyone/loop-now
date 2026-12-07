@@ -12,6 +12,7 @@ const paths = {
     </>
   ),
   tasks: <path d="M9 6h11M9 12h11M9 18h11M3 6l1 1 2-2M3 12l1 1 2-2M3 18l1 1 2-2" />,
+  terminal: <path d="m4 17 6-5-6-5M12 19h8" />,
   folder: <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />,
   projectSettings: (
     <>

@@ -6,6 +6,7 @@ import { reachability, type Schemas } from '@/api/client'
 import { pendingTotal, useInboxPending, type PendingCounts } from '@/api/console-inbox'
 import { useAgents, useScopeAgentsList } from '@/api/queries'
 import { tasksPath, useAllProjectTaskCounts } from '@/api/tasks'
+import { useTerminalAccess } from '@/api/terminal'
 import { BrandWordmark } from '@/components/BrandWordmark'
 import { ErrorAlert } from '@/components/ErrorAlert'
 import { NavIcon, type NavIconName } from '@/components/NavIcon'
@@ -64,6 +65,7 @@ function routeLocation(pathname: string) {
   return {
     overview: pathname === '/',
     allTasks: pathname === '/tasks',
+    terminal: pathname === '/terminal' || pathname.startsWith('/terminal/'),
     projectName,
     projectAgentId,
     platformAgentId,
@@ -298,6 +300,7 @@ export function Sidebar({
 }) {
   const { pathname } = useLocation()
   const here = routeLocation(pathname)
+  const terminalAccess = useTerminalAccess()
   const reachable = useSyncExternalStore(reachability.subscribe, reachability.isReachable)
   const [search, setSearch] = useState('')
   const [creatingAgent, setCreatingAgent] = useState<Scope | null>(null)
@@ -564,6 +567,10 @@ export function Sidebar({
             </span>
           }
         />
+        {/* Only when this console may use the terminal (the switch on, and at the remote door a device allowed to). */}
+        {terminalAccess.data?.allowed && (
+          <NavItem to="/terminal" icon="terminal" label={text.items.terminal} current={here.terminal} onClick={onClose} />
+        )}
         <span
           aria-hidden="true"
           className={cn(

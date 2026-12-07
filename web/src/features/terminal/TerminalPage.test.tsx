@@ -1,0 +1,133 @@
+import { act, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { http, HttpResponse } from 'msw'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Schemas } from '@/api/client'
+import { routes } from '@/app/routes'
+import { apiUrl, context } from '@/test/api'
+import { renderRoutes } from '@/test/render'
+import { server } from '@/test/server'
+import { baseHandlers } from '@/test/shell'
+import type { TerminalStatus } from './TerminalView'
+
+// The screen itself (xterm) cannot draw in jsdom: a stand-in shows which terminal it is and lets a test set its connection state.
+const statusSetters = new Map<string, (status: TerminalStatus) => void>()
+vi.mock('./TerminalView', () => ({
+  TerminalView: ({ terminal, onStatus }: { terminal: Schemas['Terminal']; onStatus: (status: TerminalStatus) => void }) => {
+    statusSetters.set(terminal.id, onStatus)
+    return <div data-testid={`screen-${terminal.id}`} />
+  },
+}))
+
+const make = (number: number, patch: Partial<Schemas['Terminal']> = {}): Schemas['Terminal'] => ({
+  id: `01900000-0000-7000-8000-00000000000${number}`, number, name: null, title: null, state: 'running', createdAt: '2026-12-07T08:00:00Z',
+  lastUsedAt: '2026-12-07T08:00:00Z', openedBy: { kind: 'computer', deviceId: null, deviceName: null }, viewers: 0, cols: 80, rows: 24,
+  endedAt: null, endReason: null, exitCode: null, ...patch,
+})
+
+function terminalServer(terminals: Schemas['Terminal'][], access: Schemas['TerminalAccess'] = { allowed: true, reason: null }) {
+  let list = [...terminals]
+  const created: Schemas['TerminalCreate'][] = []
+  const closed: string[] = []
+  const renamed: unknown[] = []
+  server.use(
+    ...baseHandlers([]),
+    http.get(apiUrl('/terminal-access'), () => HttpResponse.json(access)),
+    http.get(apiUrl('/terminals'), () => HttpResponse.json({ terminals: list, max: 2 })),
+    http.post(apiUrl('/terminals'), async ({ request }) => {
+      created.push((await request.json().catch(() => ({}))) as Schemas['TerminalCreate'])
+      const terminal = make(list.length + 1)
+      list = [...list, terminal]
+      return HttpResponse.json(terminal, { status: 201 })
+    }),
+    http.patch(apiUrl('/terminals/:terminalId'), async ({ params, request }) => {
+      const body = (await request.json()) as { name: string | null }
+      renamed.push(body)
+      list = list.map((item) => (item.id === params.terminalId ? { ...item, name: body.name } : item))
+      return HttpResponse.json(list.find((item) => item.id === params.terminalId))
+    }),
+    http.delete(apiUrl('/terminals/:terminalId'), ({ params }) => {
+      closed.push(String(params.terminalId))
+      list = list.filter((item) => item.id !== params.terminalId)
+      return new HttpResponse(null, { status: 204 })
+    }),
+  )
+  return { created, closed, renamed }
+}
+
+beforeEach(() => statusSetters.clear())
+
+describe('Terminal page', () => {
+  it('says why it cannot be used, with the way to turn it on here', async () => {
+    terminalServer([], { allowed: false, reason: 'off' })
+    renderRoutes(routes, '/terminal')
+    const card = await screen.findByRole('region', { name: "The terminal can't be used here" })
+    expect(card).toHaveTextContent('The terminal is off. Turn it on in Settings › Terminal')
+    expect(within(card).getByRole('link', { name: 'Open Settings' })).toHaveAttribute('href', '/settings/terminal')
+  })
+
+  it('tells a device it is not allowed yet', async () => {
+    terminalServer([], { allowed: false, reason: 'device_not_allowed' })
+    server.use(http.get(apiUrl('/context'), () => HttpResponse.json({ ...context, door: 'remote' })))
+    renderRoutes(routes, '/terminal')
+    const card = await screen.findByRole('region', { name: "The terminal can't be used here" })
+    expect(card).toHaveTextContent('allow it under Settings › Remote access › Paired devices on the computer')
+    expect(within(card).queryByRole('link')).toBeNull()
+  })
+
+  it('opens the first terminal from the empty page', async () => {
+    const calls = terminalServer([])
+    const user = userEvent.setup()
+    renderRoutes(routes, '/terminal')
+    await user.click(await screen.findByRole('button', { name: 'Open a terminal' }))
+    expect(await screen.findByRole('tab', { name: 'Terminal 1', selected: true })).toBeInTheDocument()
+    expect(calls.created).toHaveLength(1)
+    expect(screen.getByTestId('screen-01900000-0000-7000-8000-000000000001')).toBeInTheDocument()
+  })
+
+  it('shows tabs by name or title, renames, adds up to the limit and closes after asking', async () => {
+    const calls = terminalServer([make(1, { title: 'vim notes.md' }), make(2, { name: 'build' })])
+    const user = userEvent.setup()
+    renderRoutes(routes, '/terminal')
+    expect(await screen.findByRole('tab', { name: 'vim notes.md', selected: true })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'build' })).toHaveAttribute('aria-selected', 'false')
+    // Two are running and the most is two.
+    expect(screen.getByRole('button', { name: 'New terminal' })).toBeDisabled()
+
+    await user.click(screen.getByRole('button', { name: 'Rename vim notes.md' }))
+    const input = screen.getByRole('textbox', { name: 'Terminal name' })
+    await user.type(input, 'editor{Enter}')
+    await waitFor(() => expect(calls.renamed).toEqual([{ name: 'editor' }]))
+    expect(await screen.findByRole('tab', { name: 'editor' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Close build' }))
+    const dialog = await screen.findByRole('alertdialog')
+    expect(dialog).toHaveTextContent('Close build?')
+    await user.click(within(dialog).getByRole('button', { name: 'Close terminal' }))
+    await waitFor(() => expect(calls.closed).toEqual(['01900000-0000-7000-8000-000000000002']))
+    await waitFor(() => expect(screen.queryByRole('tab', { name: 'build' })).toBeNull())
+  })
+
+  it('shows why a terminal ended and offers to close the tab or open a new one', async () => {
+    const calls = terminalServer([make(1, { state: 'ended', endedAt: '2026-12-07T09:00:00Z', endReason: 'idle' })])
+    const user = userEvent.setup()
+    renderRoutes(routes, '/terminal')
+    expect(await screen.findByText('Nobody was connected for 24 hours, so the terminal ended')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Close this tab' }))
+    await waitFor(() => expect(calls.closed).toEqual(['01900000-0000-7000-8000-000000000001']))
+  })
+
+  it('follows the connection: reconnecting, an exit code, and lost access', async () => {
+    terminalServer([make(1)])
+    renderRoutes(routes, '/terminal')
+    const id = '01900000-0000-7000-8000-000000000001'
+    await screen.findByTestId(`screen-${id}`)
+    const set = (connection: TerminalStatus['connection']) => act(() => statusSetters.get(id)!({ connection, sizedElsewhere: false, truncated: false, viewers: 1 }))
+    set({ kind: 'reconnecting' })
+    expect(await screen.findByText('Connection lost, reconnecting…')).toBeInTheDocument()
+    set({ kind: 'ended', reason: 'exited', exitCode: 3 })
+    expect(await screen.findByText('The shell exited (exit code 3)')).toBeInTheDocument()
+    set({ kind: 'lost' })
+    expect(await screen.findByText('This device may no longer use the terminal.')).toBeInTheDocument()
+  })
+})

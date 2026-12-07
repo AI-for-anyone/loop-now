@@ -52,6 +52,7 @@ import { fieldError } from '@/lib/errors'
 import { useCopiedFlag } from '@/lib/use-copied-flag'
 import { useNow } from '@/lib/use-now'
 import { cn } from '@/lib/utils'
+import { DeviceTerminalLine } from '@/features/terminal/DeviceTerminalLine'
 import { accountIdentity } from './account-identity'
 import { AddDeviceDialog } from './AddDeviceDialog'
 import { isAllowedRelaySignInUrl, reserveRelaySignInWindow } from './relayWindow'
@@ -828,6 +829,7 @@ function DeviceRow({
           <dd className="font-mono text-ink-700">{t.common.time(device.expiresAt)}</dd>
         </div>
       </dl>
+      <DeviceTerminalLine device={device} />
     </li>
   )
 }

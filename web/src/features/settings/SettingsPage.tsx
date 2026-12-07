@@ -21,6 +21,7 @@ import { cn } from '@/lib/utils'
 import { ContextFolderBody } from '@/features/folders/FolderSections'
 import { BrowserSettings } from '@/features/browser/BrowserSettings'
 import { DevicesSettings } from '@/features/devices/DevicesSettings'
+import { TerminalSettings } from '@/features/terminal/TerminalSettings'
 import { AppearanceCard } from '@/features/settings/AppearanceCard'
 import { useDesktopUpdates } from '@/features/desktop/update-status'
 import { AppUpdatesRow } from '@/features/settings/AppUpdatesRow'
@@ -30,8 +31,8 @@ import { WritingSettings } from '@/features/writing/WritingSettings'
 import { LOCAL_MODE_ANCHOR, LocalModeCard } from '@/features/local-mode/LocalModeCard'
 import { DraftNavigationGuard } from '@/features/prompts/DraftNavigationGuard'
 
-type GlobalSettingsTab = 'general' | 'runtimes' | 'workspace' | 'devices' | 'browser' | 'server'
-const VALID_TABS = new Set<GlobalSettingsTab>(['general', 'runtimes', 'workspace', 'devices', 'browser', 'server'])
+type GlobalSettingsTab = 'general' | 'runtimes' | 'workspace' | 'devices' | 'terminal' | 'browser' | 'server'
+const VALID_TABS = new Set<GlobalSettingsTab>(['general', 'runtimes', 'workspace', 'devices', 'terminal', 'browser', 'server'])
 
 // Legacy hash redirects when landing on /settings so old bookmarks and deep links land on the owning tab.
 const LEGACY_HASH_REDIRECT: Record<string, string> = {
@@ -184,6 +185,7 @@ export function SettingsPage() {
     { key: 'runtimes', label: tabsCopy.runtimes, to: '/settings/runtimes' },
     { key: 'workspace', label: tabsCopy.workspace, to: '/settings/workspace' },
     { key: 'devices', label: tabsCopy.devices, to: '/settings/devices' },
+    { key: 'terminal', label: tabsCopy.terminal, to: '/settings/terminal' },
     { key: 'browser', label: tabsCopy.browser, to: '/settings/browser' },
     { key: 'server', label: tabsCopy.server, to: '/settings/server' },
   ]
@@ -235,6 +237,7 @@ export function SettingsPage() {
           {activeTab === 'runtimes' && <RuntimesTab />}
           {activeTab === 'workspace' && <WorkspaceAndLocalModeTab hash={hash} />}
           {activeTab === 'devices' && <DevicesSettings />}
+          {activeTab === 'terminal' && <TerminalSettings />}
           {activeTab === 'browser' && <BrowserSettings />}
           {activeTab === 'server' && (
             <PageBody width="narrow" innerClassName="flex flex-col gap-6 pb-12">

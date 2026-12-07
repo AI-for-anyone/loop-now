@@ -11,6 +11,7 @@ export const shell = {
   items: {
     overview: '概览',
     tasks: '任务',
+    terminal: '终端',
     folder: '项目文件夹',
     projectSettings: '项目设置',
     plugins: '插件市场',

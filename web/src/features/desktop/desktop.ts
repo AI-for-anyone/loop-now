@@ -96,7 +96,14 @@ export type DesktopBridge = {
   // shells.
   onUpdateQuestion?: (listener: (question: unknown) => void) => () => void
   answerUpdateQuestion?: (id: string, restart: boolean) => void
+  // The person's confirmation of a change only they may make here (desktop/src/confirm.ts): the shell shows the system's prompt (Touch ID
+  // or the login password) and resolves to { confirmation } for the page to send with the change, or { error }. Absent in older shells,
+  // in plain browsers and in shells on systems without the prompt.
+  confirmChange?: (request: DesktopConfirmRequest) => Promise<DesktopConfirmResult>
 }
+
+export type DesktopConfirmRequest = { action: 'enable_terminal' } | { action: 'allow_device_terminal'; deviceId: string; deviceName: string }
+export type DesktopConfirmResult = { confirmation: string } | { error: 'cancelled' | 'unavailable' | 'busy' | 'failed' }
 
 // Its text comes from the shell, already in the shell's language.
 export type DesktopUpdateQuestion = { id: string; message: string; detail: string; cancel: string; confirm: string }
