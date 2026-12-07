@@ -218,6 +218,27 @@ func (c *client) waitText(typ string) map[string]any {
 	return nil
 }
 
+// waitDriver waits until the last driver message says you == want.
+func (c *client) waitDriver(want bool) {
+	c.t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		c.mu.Lock()
+		var last map[string]any
+		for _, m := range c.texts {
+			if m["type"] == "driver" {
+				last = m
+			}
+		}
+		c.mu.Unlock()
+		if last != nil && last["you"] == want {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	c.t.Fatalf("no driver message with you=%v; got %v", want, c.texts)
+}
+
 // waitSize waits for a size message of cols × rows.
 func (c *client) waitSize(cols, rows int) {
 	c.t.Helper()
@@ -631,5 +652,40 @@ func TestShutdownClosesWithGoingAway(t *testing.T) {
 	}
 	if kinds := strings.Join(e.eventKinds(), ","); kinds != "opened,attached" {
 		t.Fatalf("a stop is not recorded: %s", kinds)
+	}
+}
+
+// TestOneConsoleAnswersTheProgram: the terminal tells each console whether it is the one it follows (typed or
+// resized last), so only that console's screen answers the program's questions, even at the same size.
+func TestOneConsoleAnswersTheProgram(t *testing.T) {
+	e := newEnv(t, terminal.Options{})
+	info := e.create()
+	first := e.attach(info.ID, "")
+	first.waitText("live")
+	first.waitDriver(true)
+	second := e.attach(info.ID, "")
+	second.waitText("live")
+	second.waitDriver(false)
+	// The same size as the first: the second still takes over by resizing.
+	second.resize(80, 24)
+	second.waitDriver(true)
+	first.waitDriver(false)
+	// Typing takes it back.
+	first.send("echo back-$((2+2))\n")
+	first.waitOutput(`back-4`)
+	first.waitDriver(true)
+	second.waitDriver(false)
+	// The one followed leaves: the other one is followed now.
+	_ = first.conn.Close()
+	second.waitDriver(true)
+	// The driver message comes before live, so a screen knows before it may answer.
+	second.mu.Lock()
+	var order []string
+	for _, m := range second.texts {
+		order = append(order, m["type"].(string))
+	}
+	second.mu.Unlock()
+	if len(order) < 3 || order[0] != "attached" || order[1] != "driver" || order[2] != "live" {
+		t.Fatalf("message order: %v", order)
 	}
 }

@@ -48,8 +48,10 @@ type viewer struct {
 	conn *ws.Conn
 	by   Actor
 
-	// cols and rows are its last size (0 before it sent one); guarded by the terminal's mu.
+	// cols and rows are its last size (0 before it sent one); active is when it attached, typed or resized last.
+	// Guarded by the terminal's mu.
 	cols, rows int
+	active     time.Time
 
 	mu      sync.Mutex
 	items   []item
@@ -235,19 +237,25 @@ func (s *Service) Serve(ctx context.Context, id uuid.UUID, conn *ws.Conn, by Act
 	if len(snapshot) > 0 {
 		v.items = append(v.items, item{data: snapshot})
 	}
-	v.items = append(v.items, item{text: []byte(`{"type":"live"}`)})
 	var attachEvent *Event
 	if t.ended {
-		v.items = append(v.items, item{text: t.exitMessageLocked()})
+		v.items = append(v.items, item{text: []byte(`{"type":"live"}`)}, item{text: t.exitMessageLocked()})
 		v.closing = &closeReq{code: CloseNormal, reason: "the terminal ended", flush: true}
 	} else {
 		if t.redraw == nil {
 			t.redraw = map[*viewer]bool{}
 		}
 		t.redraw[v] = truncated
+		now := s.now()
+		v.active = now
+		// The first connection is followed at once; a later one once it types or resizes. Told before live, so the
+		// screen knows before it may answer.
+		if t.driver == nil {
+			t.driver = v
+		}
+		v.items = append(v.items, item{text: driverMessage(t.driver == v)}, item{text: []byte(`{"type":"live"}`)})
 		t.viewers[v] = struct{}{}
 		t.stopIdleLocked()
-		now := s.now()
 		t.lastUsed = now
 		if now.Sub(t.lastAttach[by.device()]) >= attachRecordEvery {
 			t.lastAttach[by.device()] = now
@@ -285,8 +293,7 @@ func (s *Service) Serve(ctx context.Context, id uuid.UUID, conn *ws.Conn, by Act
 
 	t.mu.Lock()
 	if _, ok := t.viewers[v]; ok {
-		delete(t.viewers, v)
-		delete(t.redraw, v)
+		t.leaveLocked(v)
 		t.lastUsed = s.now()
 		t.startIdleLocked()
 	}

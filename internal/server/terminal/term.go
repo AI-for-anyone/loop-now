@@ -50,6 +50,9 @@ type term struct {
 	// done is closed when the terminal has ended; readDone when the output reader stopped.
 	done     chan struct{}
 	readDone chan struct{}
+	// driver is the connection the terminal follows: it typed or resized last, or, when it left, the remaining one
+	// active last. Only its screen answers the program's questions (each connection is told, see setDriverLocked).
+	driver *viewer
 	// redraw asks for a size change round trip on the next resize, so full-screen programs draw again for a console
 	// whose recent output did not start at the beginning.
 	redraw map[*viewer]bool
@@ -169,6 +172,7 @@ func (t *term) waitLoop() {
 		viewers = append(viewers, v)
 	}
 	clear(t.viewers)
+	t.driver = nil
 	exitMsg := t.exitMessageLocked()
 	endedAt := t.endedAt
 	t.mu.Unlock()
@@ -259,6 +263,8 @@ func (t *term) input(v *viewer, p []byte) error {
 		return nil
 	}
 	t.lastUsed = t.s.now()
+	v.active = t.lastUsed
+	t.setDriverLocked(v)
 	if v.cols > 0 && (v.cols != t.cols || v.rows != t.rows) {
 		t.resizeLocked(v.cols, v.rows)
 	}
@@ -286,6 +292,8 @@ func (t *term) resize(v *viewer, cols, rows int) {
 	if t.ending {
 		return
 	}
+	v.active = t.s.now()
+	t.setDriverLocked(v)
 	if t.redraw[v] {
 		delete(t.redraw, v)
 		if cols == t.cols && rows == t.rows {
@@ -299,6 +307,42 @@ func (t *term) resize(v *viewer, cols, rows int) {
 		}
 	}
 	t.resizeLocked(cols, rows)
+}
+
+func driverMessage(you bool) []byte {
+	if you {
+		return []byte(`{"type":"driver","you":true}`)
+	}
+	return []byte(`{"type":"driver","you":false}`)
+}
+
+// setDriverLocked makes v (nil: none) the connection the terminal follows and tells every connection whether it is
+// that one, when it changed.
+func (t *term) setDriverLocked(v *viewer) {
+	if t.driver == v {
+		return
+	}
+	t.driver = v
+	for o := range t.viewers {
+		o.push(item{text: driverMessage(o == v)})
+	}
+}
+
+// leaveLocked takes v off the connections; when the terminal followed it, it follows the remaining one active last.
+func (t *term) leaveLocked(v *viewer) {
+	delete(t.viewers, v)
+	delete(t.redraw, v)
+	if t.driver != v {
+		return
+	}
+	var next *viewer
+	for o := range t.viewers {
+		if next == nil || o.active.After(next.active) {
+			next = o
+		}
+	}
+	t.driver = nil
+	t.setDriverLocked(next)
 }
 
 func (t *term) resizeLocked(cols, rows int) {
