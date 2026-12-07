@@ -2034,8 +2034,12 @@ paths:
         Server to console: binary messages are the terminal's output bytes; text messages are JSON
         TerminalServerMessage. First `attached` (the terminal as it is), then the recent output (up to 1 MiB, as binary
         messages; `truncated` says older output was dropped), then `live`, then live output. `size` tells the
-        pseudo-terminal's size whenever it changes. `exit` comes when the terminal ends (also right after `live` when
-        it had ended before), and the server closes the connection with 1000.
+        pseudo-terminal's size whenever it changes. `driver` says whether this connection is the one the terminal
+        follows now (before `live`, and again whenever that changes): the connection that typed or resized last, or,
+        when it leaves, the remaining one active last. Only that console's screen should answer the questions programs
+        ask the terminal (cursor position, terminal type, modes, colours), so a program gets one answer however many
+        consoles are attached. `exit` comes when the terminal ends (also right after `live` when it had ended before),
+        and the server closes the connection with 1000.
 
         Console to server: binary messages are input bytes for the shell (at most 1 MiB each); text messages are JSON
         TerminalClientMessage (`resize`). The size follows the connection that resized or typed last.
@@ -12307,6 +12311,7 @@ components:
         - $ref: "#/components/schemas/TerminalAttachedMessage"
         - $ref: "#/components/schemas/TerminalLiveMessage"
         - $ref: "#/components/schemas/TerminalSizeMessage"
+        - $ref: "#/components/schemas/TerminalDriverMessage"
         - $ref: "#/components/schemas/TerminalExitMessage"
       discriminator:
         propertyName: type
@@ -12314,6 +12319,7 @@ components:
           attached: "#/components/schemas/TerminalAttachedMessage"
           live: "#/components/schemas/TerminalLiveMessage"
           size: "#/components/schemas/TerminalSizeMessage"
+          driver: "#/components/schemas/TerminalDriverMessage"
           exit: "#/components/schemas/TerminalExitMessage"
 
     TerminalAttachedMessage:
@@ -12341,6 +12347,15 @@ components:
         type: { type: string, enum: [size] }
         cols: { type: integer, minimum: 1, maximum: 1000 }
         rows: { type: integer, minimum: 1, maximum: 1000 }
+
+    TerminalDriverMessage:
+      type: object
+      required: [type, you]
+      additionalProperties: false
+      description: Whether this connection is the one the terminal follows now (it typed or resized last)
+      properties:
+        type: { type: string, enum: [driver] }
+        you: { type: boolean }
 
     TerminalExitMessage:
       type: object
