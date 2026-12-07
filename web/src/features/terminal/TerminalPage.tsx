@@ -282,6 +282,7 @@ function Terminals({ terminals, max }: { terminals: Terminal[]; max: number }) {
               <TerminalView
                 terminal={terminal}
                 active={id === active?.id}
+                touch={touch}
                 fontSize={fontSize}
                 modifiers={modifiers}
                 onModifiersUsed={() => setModifiers({ ctrl: false, alt: false })}

@@ -71,6 +71,7 @@ export const terminal = {
     paste: '粘贴',
     pasteFailed: '读不到剪贴板',
     keyboard: '键盘',
+    input: '终端输入',
   },
   actor: {
     computer: '这台电脑',

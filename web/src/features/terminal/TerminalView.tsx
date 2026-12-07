@@ -6,11 +6,13 @@ import '@xterm/xterm/css/xterm.css'
 import type { Schemas } from '@/api/client'
 import { terminalAttachUrl } from '@/api/terminal'
 import { copyText } from '@/lib/clipboard'
+import { t } from '@/i18n'
 import { useSkin } from '@/theme/store'
 import { holdAnswers, ReplayGate } from './answers'
 import { binaryStringBytes, TerminalConnection, type CheckResult, type ConnectionState } from './connection'
 import { applyModifiers, type Modifiers } from './keys'
 import { terminalFont, terminalTheme } from './palette'
+import { TouchInput } from './touch-input'
 
 // What the page around a terminal can do with it: the phone key row sends keys and pastes, the font buttons focus it again.
 export type TerminalHandle = {
@@ -35,6 +37,7 @@ const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigat
 export function TerminalView({
   terminal,
   active,
+  touch = false,
   fontSize,
   modifiers,
   onModifiersUsed,
@@ -44,6 +47,8 @@ export function TerminalView({
 }: {
   terminal: Schemas['Terminal']
   active: boolean
+  // A touch screen: typing comes from the page's own field (touch-input.ts), not xterm's.
+  touch?: boolean
   fontSize: number
   modifiers: Modifiers
   onModifiersUsed: () => void
@@ -55,6 +60,8 @@ export function TerminalView({
   const termRef = useRef<Terminal | null>(null)
   const fitRef = useRef<FitAddon | null>(null)
   const connRef = useRef<TerminalConnection | null>(null)
+  const gateRef = useRef<ReplayGate | null>(null)
+  const touchRef = useRef<TouchInput | null>(null)
   const skin = useSkin()
   // Read by the long-lived handlers without re-creating the terminal.
   const latest = useRef({ modifiers, onModifiersUsed, onStatus, check, active })
@@ -114,6 +121,7 @@ export function TerminalView({
     // The replay's old questions must not be answered into the shell, and while another console typed or resized last,
     // that one answers the program, not this one (see answers.ts).
     const gate = new ReplayGate()
+    gateRef.current = gate
     // Told by the server (driver messages); answering until told otherwise.
     let driver = true
     const answers = holdAnswers(term, () => !gate.passes || !driver)
@@ -239,22 +247,73 @@ export function TerminalView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active])
 
+  // On touch screens the keyboard types into a field of the page's own; a tap on the screen (which focuses xterm's
+  // field) hands the focus over to it, so the keyboard comes up for that field.
+  useEffect(() => {
+    const term = termRef.current
+    const host = hostRef.current
+    if (!touch || !term || !host) return
+    const field = document.createElement('textarea')
+    field.setAttribute('autocapitalize', 'off')
+    field.setAttribute('autocomplete', 'off')
+    field.setAttribute('autocorrect', 'off')
+    field.setAttribute('enterkeyhint', 'enter')
+    field.setAttribute('aria-label', t.terminal.keys.input)
+    field.spellcheck = false
+    field.dataset.terminalInput = ''
+    // Invisible and out of the way of taps, but focusable; 16px keeps iOS from zooming in.
+    field.className =
+      'pointer-events-none absolute top-0 left-0 h-6 w-full resize-none overflow-hidden border-0 bg-transparent p-0 text-[16px] text-transparent caret-transparent opacity-0 outline-none'
+    host.append(field)
+    const input = new TouchInput(field, {
+      text: (data) => {
+        if (!gateRef.current?.passes) return
+        const applied = applyModifiers(data, latest.current.modifiers)
+        if (applied.used) latest.current.onModifiersUsed()
+        connRef.current?.sendInput(applied.data)
+      },
+      raw: (data) => {
+        if (gateRef.current?.passes) connRef.current?.sendInput(data)
+      },
+      paste: (text) => term.paste(text),
+      applicationCursor: () => term.modes.applicationCursorKeysMode,
+    })
+    touchRef.current = input
+    // xterm draws a hollow cursor when its own field is not focused; ours is, so keep the cursor solid.
+    term.options.cursorInactiveStyle = 'block'
+    const handOver = () => input.focus()
+    const xtermField = term.textarea
+    xtermField?.addEventListener('focus', handOver)
+    return () => {
+      xtermField?.removeEventListener('focus', handOver)
+      input.dispose()
+      field.remove()
+      touchRef.current = null
+    }
+  }, [touch, terminal.id])
+
+  // Focus goes to the field the keyboard types into.
+  const focusInput = () => {
+    if (touchRef.current) touchRef.current.focus()
+    else termRef.current?.focus()
+  }
+
   useImperativeHandle(
     handleRef,
     () => ({
       send: (data) => {
         connRef.current?.sendInput(data)
-        termRef.current?.focus()
+        focusInput()
       },
       paste: (text) => {
         termRef.current?.paste(text)
-        termRef.current?.focus()
+        focusInput()
       },
-      focus: () => termRef.current?.focus(),
+      focus: focusInput,
       applicationCursor: () => termRef.current?.modes.applicationCursorKeysMode ?? false,
     }),
     [],
   )
 
-  return <div ref={hostRef} data-terminal-screen className="h-full w-full overflow-hidden" />
+  return <div ref={hostRef} data-terminal-screen className="relative h-full w-full overflow-hidden" />
 }

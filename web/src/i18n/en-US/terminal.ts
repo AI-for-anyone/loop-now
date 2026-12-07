@@ -69,6 +69,7 @@ export const terminal: Messages['terminal'] = {
     paste: 'Paste',
     pasteFailed: "Couldn't read the clipboard",
     keyboard: 'Keyboard',
+    input: 'Terminal input',
   },
   actor: {
     computer: 'This computer',
