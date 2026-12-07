@@ -3,6 +3,9 @@ import { EventEmitter } from 'node:events'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
+import type { Duplex } from 'node:stream'
+import { channelEnv, channelFd, DesktopChannel } from './channel'
+import { channelRequest, type ConfirmRequest } from './confirm'
 import type { RotatingLog } from './log'
 import { current, type PlatformId } from './platform'
 import { isOurServer, processInfo, spawnPlan, terminateChild, terminateStale, type Stamp } from './process'
@@ -43,8 +46,14 @@ export type ServerOptions = {
   // certificate in that directory (LOOP_NOW_EXTERNAL_TLS_SELF_SIGNED) and listens only on 127.0.0.1. Port 0 again means the system picks,
   // and the actual address is read from externalUrl in the ready file. Not opened when omitted.
   external?: { tlsDir: string; choosePort: () => Promise<number> }
+  // Hand the server the app's channel (channel.ts) for the person's confirmations; only where the app can show the system's prompt.
+  channel?: boolean
   platform?: PlatformId
 }
+
+// The terminal can be turned on only with the person's confirmation in this app, so the server it starts never gets the setting that turns
+// it on at start, nor a channel variable from the environment the app itself was started with.
+const strippedEnv = ['LOOP_NOW_TERMINAL', channelEnv]
 
 export const readyTimeoutMs = 90_000
 // The server's LOOP_NOW_SHUTDOWN_TIMEOUT defaults to 15 seconds; allow 5 more.
@@ -54,7 +63,7 @@ const healthIntervalMs = 10_000
 type Ready = { url: string; pid: number; version: string; externalUrl?: string }
 type Exit = { code: number | null; signal: NodeJS.Signals | null }
 // externalPort undefined means the external port is not open.
-type Run = { child: ChildProcess; port: number; externalPort: number | undefined; exited: Promise<Exit>; spawnError?: string }
+type Run = { child: ChildProcess; port: number; externalPort: number | undefined; exited: Promise<Exit>; spawnError?: string; channel?: DesktopChannel }
 
 // Launches and supervises loop-server: waits for the ready file and the health endpoint, checks health periodically once ready, and
 // restarts after crashes according to RestartPolicy.
@@ -106,17 +115,22 @@ export class ServerProcess extends EventEmitter<{ state: [ServerState]; ready: [
     // On Windows the shell holds stdin and sets LOOP_NOW_STOP_ON_STDIN_CLOSE=1; on exit it closes stdin so the server shuts down gracefully
     // (see process.ts).
     const plan = spawnPlan(this.platform)
+    const env: NodeJS.ProcessEnv = { ...this.o.env }
+    for (const name of strippedEnv) delete env[name]
+    const channel = this.o.channel === true && this.platform !== 'win32'
     const child = spawn(this.o.bin, [], {
       cwd: dirname(this.o.bin),
       env: {
-        ...this.o.env,
+        ...env,
         ...plan.env,
         LOOP_NOW_LISTEN_ADDR: `127.0.0.1:${port}`,
         LOOP_NOW_READY_FILE: this.o.readyFile,
         LOOP_NOW_CONSOLE_ORIGINS: 'none',
         ...externalEnv,
+        ...(channel ? { [channelEnv]: String(channelFd) } : {}),
       },
-      stdio: [plan.stdin, 'pipe', 'pipe'],
+      // A fourth stdio entry is a socket pair: the child's end is its file descriptor 3, the app's channel.
+      stdio: channel ? [plan.stdin, 'pipe', 'pipe', 'pipe'] : [plan.stdin, 'pipe', 'pipe'],
       // Its own process group: Ctrl+C in a terminal does not hit the server directly, and the shell stops it in order. On Windows, detached
       // opens a window for console programs, so it is not used there;
       // windowsHide keeps the server from showing a console window.
@@ -124,8 +138,13 @@ export class ServerProcess extends EventEmitter<{ state: [ServerState]; ready: [
       windowsHide: true,
     })
     const run: Run = { child, port, externalPort, exited: undefined as unknown as Promise<Exit> }
+    const socket = channel ? (child.stdio[channelFd] as Duplex | null) : null
+    if (socket) run.channel = new DesktopChannel(socket)
     run.exited = new Promise<Exit>((resolve) => {
-      child.once('exit', (code, signal) => resolve({ code, signal }))
+      child.once('exit', (code, signal) => {
+        run.channel?.close()
+        resolve({ code, signal })
+      })
       child.on('error', (err) => {
         if (child.pid !== undefined) return this.o.note(`Server process error: ${err.message}`)
         run.spawnError = err.message
@@ -151,6 +170,15 @@ export class ServerProcess extends EventEmitter<{ state: [ServerState]; ready: [
     this.url = undefined
     this.externalUrl = undefined
     this.setState('stopped')
+  }
+
+  // Asks the running server for a confirmation of a change the person just confirmed; undefined when it has no channel.
+  async confirm(request: ConfirmRequest): Promise<string | undefined> {
+    const channel = this.run?.channel
+    if (!channel?.open) return undefined
+    const answer = await channel.request(channelRequest(request))
+    if (typeof answer.confirmation === 'string' && answer.confirmation) return answer.confirmation
+    throw new Error(typeof answer.error === 'string' ? answer.error : 'no confirmation in the answer')
   }
 
   // Manual restart by the user: the crash count is reset.

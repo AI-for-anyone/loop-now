@@ -123,6 +123,42 @@ describe('Server process', () => {
     await server.stop()
   })
 
+  test('With the channel: the server gets its end as file descriptor 3, answers confirmations on it, and never gets LOOP_NOW_TERMINAL', async (t) => {
+    if (!available) return t.skip('go is not installed')
+    if (process.platform === 'win32') return t.skip('no channel on Windows')
+    const notes: string[] = []
+    const server = new ServerProcess({
+      bin,
+      readyFile: join(dir, 'ch', 'run', 'server-ready.json'),
+      stampFile: join(dir, 'ch', 'run', 'server-stamp.json'),
+      env: { ...process.env, LOOP_NOW_TERMINAL: 'on', LOOP_NOW_DESKTOP_CHANNEL: '7' },
+      log: new RotatingLog(join(dir, 'ch', 'server.log')),
+      note: (text) => notes.push(text),
+      choosePort: async () => 0,
+      channel: true,
+    })
+    const ready = untilReady(server)
+    await server.start()
+    await ready
+    assert.equal(await server.confirm({ action: 'enable_terminal' }), 'fake:enable_terminal:')
+    assert.equal(
+      await server.confirm({ action: 'allow_device_terminal', deviceId: '01a24f88-fb19-7101-99e3-a0b8a8187f2d', deviceName: 'Pixel' }),
+      'fake:allow_device_terminal:',
+    )
+    await server.stop()
+    assert.equal(await server.confirm({ action: 'enable_terminal' }), undefined)
+  })
+
+  test('Without the channel there is nothing to confirm with', async (t) => {
+    if (!available) return t.skip('go is not installed')
+    const { server } = make('nc', { LOOP_NOW_DESKTOP_CHANNEL: '3' })
+    const ready = untilReady(server)
+    await server.start()
+    await ready
+    assert.equal(await server.confirm({ action: 'enable_terminal' }), undefined)
+    await server.stop()
+  })
+
   test('Closing stdin makes the server exit gracefully by itself (LOOP_NOW_STOP_ON_STDIN_CLOSE=1; on Windows the shell stops the server this way)', async (t) => {
     if (!available) return t.skip('go is not installed')
     const readyFile = join(dir, 'e', 'server-ready.json')

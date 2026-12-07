@@ -40,6 +40,11 @@ const zhCN = {
     restart: '重启服务',
     quit: '退出 Loop Now',
   },
+  // What the system's prompt (Touch ID or the login password) says the change is: macOS shows “Loop Now 正在尝试<reason>”.
+  confirm: {
+    enableTerminal: '打开终端，让控制台和允许的设备能用这台电脑的终端',
+    allowDevice: (name: string) => `允许设备“${name}”使用这台电脑的终端`,
+  },
   cli: {
     moveFirst: '先把 Loop Now 移到"应用程序"文件夹',
     moveFirstDetail: '命令行工具链接到 app 里自带的 loopctl；app 留在下载目录或磁盘映像里时，这个链接会失效。',
@@ -177,6 +182,10 @@ const enUS: typeof zhCN = {
     autoUpdate: 'Download and Install Updates Automatically',
     restart: 'Restart Server',
     quit: 'Quit Loop Now',
+  },
+  confirm: {
+    enableTerminal: 'turn on the terminal, so the console and allowed devices can use this computer’s terminal',
+    allowDevice: (name) => `allow the device “${name}” to use this computer’s terminal`,
   },
   cli: {
     moveFirst: 'Move Loop Now to the Applications folder first',
