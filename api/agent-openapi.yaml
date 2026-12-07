@@ -2513,7 +2513,7 @@ components:
 - session_none: there is no Pi session yet to compact or export (409)
 - console_command_failed: the platform command ran but could not finish (409)
 - template_deleted: the source template has been deleted and cannot be copied again (409)
-- name_conflict: duplicate name (409): an Agent name already used in the project or on the platform, a duplicate project name, a duplicate Skill name or the name of the built-in Skill `loopctl`, or a duplicate external identity name
+- name_conflict: duplicate name (409): an Agent name already used in the project or on the platform, a duplicate project name, a duplicate Skill name or the name of a built-in Skill (`loopctl`, `loop-now-manager`), or a duplicate external identity name
 - path_conflict: folder source subdirectories duplicate or contain each other (409)
 - forbidden_origin: the Origin is not on the allowlist (403)
 - invalid_host: the Host is not on the allowlist (403)
