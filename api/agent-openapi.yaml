@@ -2195,7 +2195,7 @@ components:
             code: { $ref: "#/components/schemas/ErrorCode" }
             message: { type: string }
             details:
-              description: Depends on the code; runtime_in_use carries RuntimeInUseDetails; agent_busy carries AgentBusyDetails, agent_not_idle when deleting a project carries ProjectNotIdleDetails, and other agent_not_idle errors (including platform commands) carry none; not_found carries NotFoundDetails when the request matches no endpoint and none when a resource does not exist; background_task_ended carries BackgroundTaskEndedDetails; permission_request_answered carries PermissionRequestAnsweredDetails
+              description: Depends on the code; runtime_in_use carries RuntimeInUseDetails; agent_busy carries AgentBusyDetails, agent_not_idle when deleting a project carries ProjectNotIdleDetails, and other agent_not_idle errors (including platform commands) carry none; not_found carries NotFoundDetails when the request matches no endpoint and none when a resource does not exist; background_task_ended carries BackgroundTaskEndedDetails; permission_request_answered carries PermissionRequestAnsweredDetails; terminal_unavailable carries TerminalUnavailableDetails
               oneOf:
                 - $ref: "#/components/schemas/BackgroundTaskEndedDetails"
                 - $ref: "#/components/schemas/PermissionRequestAnsweredDetails"
@@ -2217,6 +2217,7 @@ components:
                 - $ref: "#/components/schemas/ProjectNotIdleDetails"
                 - $ref: "#/components/schemas/RuntimeInUseDetails"
                 - $ref: "#/components/schemas/NotFoundDetails"
+                - $ref: "#/components/schemas/TerminalUnavailableDetails"
             fields:
               type: array
               items: { $ref: "#/components/schemas/FieldError" }
@@ -2500,6 +2501,27 @@ components:
         },
         "type": "object"
       }
+    TerminalRefusal:
+      type: string
+      enum: [off, root, not_loopback, unsupported_system, device_not_allowed, account_changed]
+      description: |
+        Why the terminal cannot be used:
+        - off: the switch is off (GET /terminal-settings);
+        - root: the server runs as root (for example in the Docker image), so a shell would be root's;
+        - not_loopback: the server's console listener is not on a loopback address (LOOP_NOW_LISTEN_ADDR), so its
+          local door is not only the person at this computer;
+        - unsupported_system: this system has no terminal (Windows);
+        - device_not_allowed: at the remote door, a device paired with a code the person has not allowed;
+        - account_changed: at the remote door, a device paired through a Loop Now account this computer is no longer
+          signed in to.
+
+    TerminalUnavailableDetails:
+      type: object
+      required: [reason]
+      additionalProperties: false
+      properties:
+        reason: { $ref: "#/components/schemas/TerminalRefusal" }
+
     ErrorCode:
       {
         "description": "- not_found: the resource does not exist (404)
@@ -2546,6 +2568,9 @@ components:
 - relay_signed_in: this computer is already signed in to a Loop Now account; sign out first (409)
 - relay_signed_out: this needs a signed-in Loop Now account (409)
 - relay_failed: the Loop Now relay refused the request or could not be reached; the message carries its reason (502)
+- terminal_unavailable: this console may not use the terminal now: the switch is off, this server cannot run terminals, or this device may not use them (403, details is TerminalUnavailableDetails)
+- confirmation_required: turning the terminal on or allowing a device needs a fresh confirmation by the person at this computer; the request had none, or one that is wrong, expired, used or made for something else (403)
+- terminal_limit: the most terminals that may run at once (8) are running (409)
 - internal_error: internal server error (500)
 ",
         "enum": [
@@ -2611,6 +2636,9 @@ components:
           "relay_signed_in",
           "relay_signed_out",
           "relay_failed",
+          "terminal_unavailable",
+          "confirmation_required",
+          "terminal_limit",
           "background_task_not_found",
           "background_task_ended",
           "permission_request_answered",
