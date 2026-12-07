@@ -58,7 +58,7 @@ export ANDROID_HOME=$HOME/Library/Android/sdk
 export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
 ```
 
-Build the standalone debug APK (embeds the JS bundle and assets so it launches on an emulator or phone without a running Metro server, signed with Android's debug keystore):
+Build the standalone debug APK (embeds the JS bundle and assets so it launches on an emulator or phone without a running Metro server, signed with Android's debug keystore; for testing, not for users, see [the release APK](#the-android-release-apk)):
 
 ```sh
 cd mobile
@@ -73,6 +73,29 @@ The output APK is written to:
 ```text
 mobile/android/app/build/outputs/apk/debug/app-debug.apk
 ```
+
+## The Android release APK
+
+Every Loop Now release carries the Android app as `LoopNow-android.apk`; `https://github.com/AI-for-anyone/loop-now/releases/latest/download/LoopNow-android.apk` is always the newest. The `android` job of [`.github/workflows/release.yml`](../.github/workflows/release.yml) builds it for the release version, on tag pushes and manual runs alike. To build it on a Mac (prerequisites as for the debug APK, plus the release key below):
+
+```sh
+cd mobile
+npm run android:release -- 0.4.70   # the Loop Now version; without one the app is 0.1.0
+```
+
+[`scripts/build-android-release.sh`](scripts/build-android-release.sh) runs `expo prebuild --platform android --clean` and a Gradle release build (JS bundle embedded, no Expo or EAS servers) with the same inputs as the debug APK, then [`scripts/sign-android-release.sh`](scripts/sign-android-release.sh) signs it with the release key (APK Signature Scheme v2 and v3) using `apksigner` and checks the signature, the certificate, the package and the version. The APK is written to `mobile/build/android-release/LoopNow-android.apk` (git-ignored; set `ANDROID_RELEASE_OUTPUT_DIR` to change it). It holds native code for `arm64-v8a` and `armeabi-v7a` (phones); set `ANDROID_ARCHS` to change that. A release build needs the Firebase file: without it there would be no push.
+
+- **Version.** `versionName` is the Loop Now version (`LOOP_NOW_APP_VERSION`, which the script sets). Android installs an APK over the installed app only when its `versionCode` is not lower, so it grows with the version, a beta below its release: `((major × 1000 + minor) × 1000 + patch) × 100`, plus `N` for `-beta.N` or `99` for a release (0.4.70 → 407099, 0.5.0-beta.1 → 500001, 0.5.0 → 500099; [`scripts/app-version.js`](scripts/app-version.js)). Builds without a version are 0.1.0 (100099).
+- **The release key.** On the build Mac it lives outside the repository in `~/.config/loop-now/android/` (folder `0700`, files `0600`): `loopnow-release.p12` (PKCS12 keystore, alias `loopnow`, RSA 4096, valid until 2056) and `release.env` (`ANDROID_KEYSTORE_PASSWORD=…`, also the key's password, and `ANDROID_KEY_ALIAS=loopnow`). The environment variables `ANDROID_KEYSTORE` (the file), `ANDROID_KEYSTORE_PASSWORD` and `ANDROID_KEY_ALIAS` take precedence. The release workflow has them as the repository secrets `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD`, next to `ANDROID_GOOGLE_SERVICES_JSON_BASE64` (the Firebase file) and `CLERK_PUBLISHABLE_KEY`. GitHub never shows a secret again, so the Mac's folder is the only copy that can be read: keep a backup of both files somewhere safe.
+- **The release certificate** (public; the signing script checks it):
+
+  ```text
+  SHA-256  DC:E9:E8:4A:7B:17:6E:D0:EE:67:84:3B:0C:72:93:55:75:AE:DE:E8:82:04:B6:B7:39:4B:27:80:BC:D4:BD:03
+  SHA-1    E4:88:87:9C:2F:9E:37:8C:CE:28:9F:35:78:63:6A:34:AE:F4:5D:6E
+  ```
+
+- **Losing the key means no updates.** Android installs an update only when it is signed with the same key as the installed app. With a lost or new key, no release could update the app again: every phone would have to uninstall it (losing its sign-in and settings) and install it anew. Never replace or commit the key.
+- **Debug builds.** `npm run android:apk` signs with the Android debug key of whoever builds it. A phone with such a build must uninstall it once before it installs a release APK (Android refuses an update signed with another key), and the other way round.
 
 ## Building for the iOS Simulator
 
