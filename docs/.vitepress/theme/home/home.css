@@ -182,6 +182,18 @@ html:has(.lnh) {
   font: 13px/1.6 var(--f-mono);
   color: var(--ink5);
 }
+/* The line under the phone app downloads, in the hero and in the phone row (whose paragraphs are larger). */
+.lnh-apps-note,
+.lnh-row-text .lnh-apps-note {
+  margin: 16px 0 0;
+  max-width: 36em;
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--body);
+}
+.lnh-apps {
+  margin-top: 26px;
+}
 .lnh-frame {
   border: 2px solid var(--ink);
   border-radius: 14px;
@@ -1170,9 +1182,11 @@ html:has(.lnh) {
 .lnh-zh .lnh-final-title {
   font-size: 104px;
 }
+/* At most as wide as the gap between the circles (.lnh-final-c2 and -c3), so more buttons wrap to a second row. */
 .lnh-final .lnh-cta {
   justify-content: center;
-  margin-top: 36px;
+  max-width: 720px;
+  margin: 36px auto 0;
 }
 .lnh-final .lnh-reg {
   bottom: 20px;
