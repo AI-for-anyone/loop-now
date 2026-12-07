@@ -297,7 +297,7 @@ func TestAnEvictedCodeReadsAsExpired(t *testing.T) {
 func TestARelayPairingCodeLastsTwoMinutesAndNamesTheDevice(t *testing.T) {
 	s, c, _ := newService(t)
 	ctx := context.Background()
-	p, err := s.NewRelayPairing("Mac · Chrome")
+	p, err := s.NewRelayPairing("Mac · Chrome", "acct_1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -309,32 +309,57 @@ func TestARelayPairingCodeLastsTwoMinutesAndNamesTheDevice(t *testing.T) {
 	if err != nil || d.Name != "Mac · Chrome" {
 		t.Fatalf("device %+v, %v", d, err)
 	}
+	// It paired through the account the relay made the code for, and is not allowed the terminal by itself.
+	if d.PairedVia != store.PairedViaAccount || d.PairedAccountID == nil || *d.PairedAccountID != "acct_1" || d.TerminalAllowed {
+		t.Fatalf("paired through the account: %+v", d)
+	}
 	if _, _, err := s.Pair(ctx, p.Code, "", iPhoneSafari, nil); !apperr.Is(err, apperr.CodePairingCodeInvalid) {
 		t.Fatalf("a used code fails: %v", err)
 	}
 	// A name typed on the pair page wins over the relay's.
-	typed, _ := s.NewRelayPairing("Mac · Chrome")
+	typed, _ := s.NewRelayPairing("Mac · Chrome", "acct_1")
 	if d, _, err := s.Pair(ctx, typed.Code, "Work laptop", iPhoneSafari, nil); err != nil || d.Name != "Work laptop" {
 		t.Fatalf("device %+v, %v", d, err)
 	}
 	// Without a name from the relay the User-Agent names it, as for QR codes.
-	plain, _ := s.NewRelayPairing("")
+	plain, _ := s.NewRelayPairing("", "acct_1")
 	if d, _, err := s.Pair(ctx, plain.Code, "", iPhoneSafari, nil); err != nil || d.Name != "iPhone · Safari" {
 		t.Fatalf("device %+v, %v", d, err)
 	}
-	late, _ := s.NewRelayPairing("Mac · Chrome")
+	late, _ := s.NewRelayPairing("Mac · Chrome", "acct_1")
 	c.add(2*time.Minute + time.Second)
 	if _, _, err := s.Pair(ctx, late.Code, "", iPhoneSafari, nil); !apperr.Is(err, apperr.CodePairingCodeInvalid) {
 		t.Fatalf("a code older than 2 minutes fails: %v", err)
 	}
 }
 
+func TestACodeMadeHerePairsWithACode(t *testing.T) {
+	s, _, _ := newService(t)
+	ctx := context.Background()
+	p, err := s.NewPairing()
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, _, err := s.Pair(ctx, p.Code, "", iPhoneSafari, nil)
+	if err != nil || d.PairedVia != store.PairedViaCode || d.PairedAccountID != nil {
+		t.Fatalf("paired with a code: %+v %v", d, err)
+	}
+	// The relay's call while this computer is signed out has no account: a code, too.
+	r, _ := s.NewRelayPairing("", "")
+	if d, _, err := s.Pair(ctx, r.Code, "", iPhoneSafari, nil); err != nil || d.PairedVia != store.PairedViaCode {
+		t.Fatalf("no account, a code: %+v %v", d, err)
+	}
+	if got, err := s.SetTerminalAllowed(ctx, d.ID, true); err != nil || !got.TerminalAllowed {
+		t.Fatalf("allowed: %+v %v", got, err)
+	}
+}
+
 func TestARelayPairingRefusesABadName(t *testing.T) {
 	s, _, _ := newService(t)
-	if _, err := s.NewRelayPairing(strings.Repeat("x", 65)); !apperr.Is(err, apperr.CodeValidationFailed) {
+	if _, err := s.NewRelayPairing(strings.Repeat("x", 65), "acct_1"); !apperr.Is(err, apperr.CodeValidationFailed) {
 		t.Fatalf("65 characters: %v", err)
 	}
-	if _, err := s.NewRelayPairing("bell\a"); !apperr.Is(err, apperr.CodeValidationFailed) {
+	if _, err := s.NewRelayPairing("bell\a", "acct_1"); !apperr.Is(err, apperr.CodeValidationFailed) {
 		t.Fatalf("a control character: %v", err)
 	}
 }

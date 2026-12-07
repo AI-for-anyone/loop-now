@@ -142,7 +142,13 @@ func (s *Server) createRelayPairingCode(w http.ResponseWriter, r *http.Request) 
 	if in.DeviceName != nil {
 		name = strings.TrimSpace(*in.DeviceName)
 	}
-	p, err := s.Devices.NewRelayPairing(name)
+	// The relay signs this call only for a browser signed in to the account this computer is signed in to, so the
+	// device pairs through that account (Device.pairedVia).
+	account := ""
+	if id := s.Relay.AccountStatus().AccountID; id != nil {
+		account = *id
+	}
+	p, err := s.Devices.NewRelayPairing(name, account)
 	if err != nil {
 		s.fail(w, r, err)
 		return

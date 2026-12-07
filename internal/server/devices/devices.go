@@ -84,6 +84,9 @@ type pairing struct {
 	evicted bool
 	// name names the device that uses the code, unless the pair request names it; empty means its User-Agent does.
 	name string
+	// account is the Loop Now account the relay made the code for (NewRelayPairing); empty for a code made on this
+	// computer.
+	account string
 }
 
 type tracked struct{ cancel context.CancelFunc }
@@ -119,11 +122,13 @@ type PairingStatus struct {
 }
 
 // NewPairing makes a one-time pairing code.
-func (s *Service) NewPairing() (Pairing, error) { return s.newPairing(PairingTTL, "") }
+func (s *Service) NewPairing() (Pairing, error) { return s.newPairing(PairingTTL, "", "") }
 
 // NewRelayPairing makes a one-time pairing code for the relay, which sends the signed-in account's browser to the
-// pair page with it: it works for RelayPairingTTL, and deviceName (when not blank) names the device that uses it.
-func (s *Service) NewRelayPairing(deviceName string) (Pairing, error) {
+// pair page with it: it works for RelayPairingTTL, and deviceName (when not blank) names the device that uses it. The
+// device is recorded as paired through the Loop Now account accountID, the one this computer is signed in to now; an
+// empty accountID records it as paired with a code.
+func (s *Service) NewRelayPairing(deviceName, accountID string) (Pairing, error) {
 	if strings.TrimSpace(deviceName) != "" {
 		var err error
 		if deviceName, err = CleanName("deviceName", deviceName); err != nil {
@@ -132,10 +137,10 @@ func (s *Service) NewRelayPairing(deviceName string) (Pairing, error) {
 	} else {
 		deviceName = ""
 	}
-	return s.newPairing(RelayPairingTTL, deviceName)
+	return s.newPairing(RelayPairingTTL, deviceName, accountID)
 }
 
-func (s *Service) newPairing(ttl time.Duration, name string) (Pairing, error) {
+func (s *Service) newPairing(ttl time.Duration, name, account string) (Pairing, error) {
 	raw := make([]byte, codeBytes)
 	if _, err := rand.Read(raw); err != nil {
 		return Pairing{}, err
@@ -165,7 +170,7 @@ func (s *Service) newPairing(ttl time.Duration, name string) (Pairing, error) {
 		s.codes[oldest].evicted = true
 		delete(s.codes, oldest)
 	}
-	pr := &pairing{id: id, expiresAt: p.ExpiresAt, name: name}
+	pr := &pairing{id: id, expiresAt: p.ExpiresAt, name: name, account: account}
 	s.codes[sha256.Sum256([]byte(code))] = pr
 	s.pairings[id] = pr
 	return p, nil
@@ -285,7 +290,12 @@ func (s *Service) Pair(ctx context.Context, code, name, userAgent string, addres
 		return store.DeviceSession{}, "", err
 	}
 	now := s.now()
-	d, err := s.Store.InsertDeviceSession(ctx, store.DeviceSession{ID: tok.ID, Name: name, CreatedAt: now, LastSeenAt: now, LastAddress: address}, tok.Hash)
+	d := store.DeviceSession{ID: tok.ID, Name: name, CreatedAt: now, LastSeenAt: now, LastAddress: address, PairedVia: store.PairedViaCode}
+	if pr.account != "" {
+		account := pr.account
+		d.PairedVia, d.PairedAccountID = store.PairedViaAccount, &account
+	}
+	d, err = s.Store.InsertDeviceSession(ctx, d, tok.Hash)
 	if err != nil {
 		return store.DeviceSession{}, "", err
 	}
@@ -352,6 +362,11 @@ func (s *Service) Rename(ctx context.Context, id uuid.UUID, name string) (store.
 		return store.DeviceSession{}, err
 	}
 	return s.Store.RenameDeviceSession(ctx, id, name)
+}
+
+// SetTerminalAllowed records whether the person allows a device to use the terminal.
+func (s *Service) SetTerminalAllowed(ctx context.Context, id uuid.UUID, allowed bool) (store.DeviceSession, error) {
+	return s.Store.SetDeviceTerminalAllowed(ctx, id, allowed)
 }
 
 // Track registers the cancel function of a request of device id, which Remove calls; call the returned function when
