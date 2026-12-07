@@ -298,9 +298,11 @@ func TestAShellRunsOnAPseudoTerminal(t *testing.T) {
 		t.Fatalf("attached names the terminal: %v", attached)
 	}
 	c.waitText("live")
-	c.send("echo sum-$((40+2)); tty; stty size\n")
+	// tty's own line break is not relied on: the uutils tty of Ubuntu 26.04 prints the name without one (fixed upstream
+	// in September 2026).
+	c.send("echo sum-$((40+2)); echo \"tty=$(tty)\"; stty size\n")
 	c.waitOutput(`sum-42`)
-	c.waitOutput(`/dev/(pts/\d+|ttys\d+)`)
+	c.waitOutput(`tty=/dev/(pts/\d+|ttys\d+)`)
 	c.waitOutput(`\n24 80\r?\n`)
 	c.resize(100, 30)
 	c.waitText("size")
