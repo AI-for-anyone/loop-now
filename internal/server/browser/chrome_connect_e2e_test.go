@@ -76,7 +76,7 @@ func TestRealChromeFindsLoopNow(t *testing.T) {
 	}
 	svc := &browser.Service{Store: st, Callers: callers{a.ID: {Mode: executor.ModeFull, Runtime: "claude-code", Chrome: true}}, Asker: &asker{}, Key: testKey, CallTimeout: 30 * time.Second}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET "+browser.ConnectPath, func(w http.ResponseWriter, r *http.Request) { svc.ServeExtension(w, r) })
+	mux.HandleFunc("GET "+browser.ConnectPath, serveExtension(t, svc))
 	mux.HandleFunc(browser.PairPath, svc.ServePair)
 	mux.HandleFunc("GET /page", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html")

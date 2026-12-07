@@ -91,10 +91,53 @@ func newEnv(t *testing.T) *env {
 	e.callers[e.a] = browser.Caller{Mode: executor.ModeSupervised, Runtime: "claude-code", RunID: run, Chrome: true}
 	e.callers[e.b] = browser.Caller{Mode: executor.ModeSupervised, Runtime: "codex", RunID: uuid.New(), Chrome: true}
 	e.svc = &browser.Service{Store: st, Callers: e.callers, Asker: e.ask, Key: key, Folder: "/tmp/ext", Bundled: "0.4.0", CallTimeout: 5 * time.Second}
-	srv := httptest.NewServer(http.HandlerFunc(e.svc.ServeExtension))
+	srv := httptest.NewServer(serveExtension(t, e.svc))
 	t.Cleanup(srv.Close)
 	e.url = "ws" + strings.TrimPrefix(srv.URL, "http") + browser.ConnectPath
 	return e
+}
+
+// serveExtension is svc's extension endpoint for a test's server; make it after the test's store. A test may end right
+// after an action while the server still handles what the extension sent after it: the list of tabs that follows a
+// change, whose new tab the server may look up in the test database. httptest.Server.Close does not wait for that (the
+// WebSocket was taken over from it), so the test's database could close, and its folder be removed, under the lookup
+// ("TempDir RemoveAll cleanup: directory not empty"). As the test ends, after the extensions it connected were closed
+// (their cleanups, made later, run first) and before its database closes, this waits until the server let go of each
+// connection.
+func serveExtension(t *testing.T, svc *browser.Service) http.HandlerFunc {
+	t.Helper()
+	var (
+		mu      sync.Mutex
+		ended   bool
+		serving sync.WaitGroup
+	)
+	t.Cleanup(func() {
+		mu.Lock()
+		ended = true
+		mu.Unlock()
+		let := make(chan struct{})
+		go func() {
+			serving.Wait()
+			close(let)
+		}()
+		select {
+		case <-let:
+		case <-time.After(10 * time.Second):
+			t.Error("the server still served an extension connection 10 s after the test ended; close every extension the test connects")
+		}
+	})
+	return func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		if ended {
+			mu.Unlock()
+			http.Error(w, "The test has ended.", http.StatusServiceUnavailable)
+			return
+		}
+		serving.Add(1)
+		mu.Unlock()
+		defer serving.Done()
+		svc.ServeExtension(w, r)
+	}
 }
 
 func (e *env) connect(o browsertest.Options) *browsertest.Extension {
