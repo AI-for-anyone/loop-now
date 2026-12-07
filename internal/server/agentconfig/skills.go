@@ -41,11 +41,11 @@ func (s *Service) extractZip(data []byte) ([]content.File, content.SkillMeta, er
 	return files, meta, nil
 }
 
-// checkSkillName rejects the name of the built-in Skill: neither the template library nor an Agent's Skill copies may
-// use it.
+// checkSkillName rejects the names of the built-in Skills (loopctl, loop-now-manager): neither the template library
+// nor an Agent's Skill copies may use them.
 func checkSkillName(name string) error {
-	if name == guide.SkillName {
-		return apperr.Conflict(apperr.CodeNameConflict, guide.SkillName+" is the name of the built-in Skill and cannot be used.")
+	if guide.BuiltinSkill(name) {
+		return apperr.Conflict(apperr.CodeNameConflict, name+" is the name of a built-in Skill and cannot be used.")
 	}
 	return nil
 }

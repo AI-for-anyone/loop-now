@@ -163,7 +163,9 @@ func (s *Source) ExecutionSnapshot(ctx context.Context, id uuid.UUID) (agentconf
 		out.Sources = append(out.Sources, src.Source)
 	}
 	// The visible context layers follow the base Agent: its project for a project Agent, global for a platform Agent.
-	if err = s.Store.Pool.QueryRow(ctx, `SELECT project_id FROM agents WHERE id=$1`, inst.AgentID).Scan(&out.ContextProjectID); err != nil {
+	// Whether it is its project's Manager (it then gets the Manager's Skill) is likewise read as it is now, not frozen.
+	if err = s.Store.Pool.QueryRow(ctx, `SELECT project_id, EXISTS (SELECT 1 FROM projects mp WHERE mp.manager_agent_id = agents.id)
+		FROM agents WHERE id=$1`, inst.AgentID).Scan(&out.ContextProjectID, &out.ProjectManager); err != nil {
 		return agentconfig.Snapshot{}, err
 	}
 	// Local directories and PATH likewise follow the current settings of the base Agent and its project and are not
