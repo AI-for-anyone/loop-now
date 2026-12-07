@@ -177,13 +177,24 @@ func (e *Executor) syncConfig(ctx context.Context, snap agentconfig.Snapshot, d 
 }
 
 // appendedPrompt is the content of the --append-system-prompt file (every runtime reads it as its system or
-// developer prompt): the Agent's Prompt, a task step's prompt, then the "Folders and context" section.
+// developer prompt): the Agent's Prompt, a task step's prompt, the Manager's section, then the "Folders and context"
+// section.
 func (e *Executor) appendedPrompt(snap agentconfig.Snapshot, d agentDirs, loginHome string) (string, error) {
 	section, err := e.contextPrompt(snap, d, loginHome)
 	if err != nil {
 		return "", err
 	}
-	return joinPrompt(joinPrompt(joinPrompt(snap.Prompt, stepPromptSection(snap.StepPrompt)), section), e.browserPrompt(snap)), nil
+	own := joinPrompt(joinPrompt(snap.Prompt, stepPromptSection(snap.StepPrompt)), managerPromptSection(snap))
+	return joinPrompt(joinPrompt(own, section), e.browserPrompt(snap)), nil
+}
+
+// managerPromptSection tells the project's current Manager that it is the Manager and when to read its Skill; a Skill
+// alone is chosen by its description, and an Agent nobody told it is the Manager passes it by. "" for other Agents.
+func managerPromptSection(snap agentconfig.Snapshot) string {
+	if !snap.ProjectManager {
+		return ""
+	}
+	return "## You are this project's Manager\n\nYou plan this project's tasks and create them. Before you plan a task (a plan, its flow or a task.json), and before you create or change one, read the Skill " + guide.ManagerSkillName + " and follow it. The person's own instructions and this project's Prompt come first where they differ."
 }
 
 // stepPromptSection is the task step's prompt under its own heading; "" without one.

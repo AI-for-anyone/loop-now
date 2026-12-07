@@ -30,6 +30,21 @@ func hasManagerSkill(t *testing.T, dir string) bool {
 	return true
 }
 
+// toldManager reports whether the appended system prompt in file tells the Agent it is the project's Manager and
+// points it to loop-now-manager.
+func toldManager(t *testing.T, file string) bool {
+	t.Helper()
+	b, err := os.ReadFile(file)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	told := strings.Contains(string(b), "## You are this project's Manager")
+	if told && (!strings.Contains(string(b), "read the Skill "+guide.ManagerSkillName) || !strings.Contains(string(b), "The person's own instructions and this project's Prompt come first")) {
+		t.Fatalf("the Manager's section should point to the Skill %s and put the person's instructions first:\n%s", guide.ManagerSkillName, b)
+	}
+	return told
+}
+
 func skillArgs(args []string) []string {
 	var out []string
 	for i, a := range args {
@@ -40,7 +55,8 @@ func skillArgs(args []string) []string {
 	return out
 }
 
-// Only the project's current Manager gets loop-now-manager, next to loopctl. Becoming or stopping being the Manager
+// Only the project's current Manager gets loop-now-manager, next to loopctl, and a section of its system prompt that
+// says it is the Manager and points to the Skill. Becoming or stopping being the Manager
 // takes effect at the next run, which restarts the runtime so it loads the new Skills; a Skill copy using the reserved
 // name never replaces the built-in one.
 func TestManagerSkillOnlyForProjectManager(t *testing.T) {
@@ -60,6 +76,9 @@ func TestManagerSkillOnlyForProjectManager(t *testing.T) {
 	if hasManagerSkill(t, skills) || slices.Contains(skillArgs(readDump(t, dumpPath).Args), managerDir) {
 		t.Fatal("an Agent that is not the Manager should not get the Manager's Skill, not even from a copy with its name")
 	}
+	if toldManager(t, h.e.dirs(id).prompt) {
+		t.Fatal("an Agent that is not the Manager should not be told it is")
+	}
 	if _, err := os.Stat(filepath.Join(skills, guide.SkillName, "SKILL.md")); err != nil {
 		t.Fatalf("every Agent gets loopctl: %v", err)
 	}
@@ -72,6 +91,9 @@ func TestManagerSkillOnlyForProjectManager(t *testing.T) {
 	}
 	if !hasManagerSkill(t, skills) || !slices.Contains(skillArgs(readDump(t, dumpPath).Args), managerDir) {
 		t.Fatalf("the Manager should get its Skill, and Pi should load it: %v", readDump(t, dumpPath).Args)
+	}
+	if !toldManager(t, h.e.dirs(id).prompt) {
+		t.Fatal("the Manager's system prompt should say it is the Manager and point to its Skill")
 	}
 	if n := strings.Count(strings.Join(skillArgs(readDump(t, dumpPath).Args), "\n"), managerDir); n != 1 {
 		t.Fatalf("the Manager's Skill should be loaded once, not again from the copy with its name: %d", n)
@@ -88,8 +110,8 @@ func TestManagerSkillOnlyForProjectManager(t *testing.T) {
 	if h.pid(id) == manager {
 		t.Fatal("stopping being the Manager should restart the runtime")
 	}
-	if hasManagerSkill(t, skills) || slices.Contains(skillArgs(readDump(t, dumpPath).Args), managerDir) {
-		t.Fatal("after the Manager changes, the former Manager's Skill should be gone")
+	if hasManagerSkill(t, skills) || slices.Contains(skillArgs(readDump(t, dumpPath).Args), managerDir) || toldManager(t, h.e.dirs(id).prompt) {
+		t.Fatal("after the Manager changes, the former Manager's Skill and prompt section should be gone")
 	}
 }
 
@@ -105,6 +127,9 @@ func TestManagerSkillClaude(t *testing.T) {
 		if got := hasManagerSkill(t, filepath.Join(h.e.dirs(id).claudePlugin, "skills")); got != want {
 			t.Errorf("Manager %v: the plugin directory holds the Manager's Skill: %v", want, got)
 		}
+		if told := toldManager(t, h.e.dirs(id).prompt); told != want {
+			t.Errorf("Manager %v: the appended system prompt says so: %v", want, told)
+		}
 	}
 }
 
@@ -119,6 +144,9 @@ func TestManagerSkillCodex(t *testing.T) {
 		}
 		if got := hasManagerSkill(t, h.e.dirs(id).codexSkills); got != want {
 			t.Errorf("Manager %v: the Codex Skill directory holds the Manager's Skill: %v", want, got)
+		}
+		if told := toldManager(t, h.e.dirs(id).prompt); told != want {
+			t.Errorf("Manager %v: the developer instructions say so: %v", want, told)
 		}
 	}
 }
@@ -146,6 +174,9 @@ func TestManagerSkillACP(t *testing.T) {
 				}
 				if got := hasManagerSkill(t, dir); got != want {
 					t.Errorf("Manager %v: %s holds the Manager's Skill: %v", want, dir, got)
+				}
+				if told := toldManager(t, d.prompt); told != want {
+					t.Errorf("Manager %v: the platform prompt says so: %v", want, told)
 				}
 			}
 		})

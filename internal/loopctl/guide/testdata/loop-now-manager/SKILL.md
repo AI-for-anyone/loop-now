@@ -1,6 +1,6 @@
 ---
 name: loop-now-manager
-description: For the Manager of a Loop Now project. Read it before you create or change a task. How to design a task's flow from what the task is, how to make tasks finish sooner, and how to make checks find real problems; with a chapter for code tasks.
+description: For the Manager of a Loop Now project. Read it before you plan a task (a plan file, its flow or a task.json) and before you create or change one. How to design a task's flow from what the task is, how to make tasks finish sooner, and how to make checks find real problems; with a chapter for code tasks.
 ---
 
 # Managing tasks in Loop Now
