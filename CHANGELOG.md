@@ -4,6 +4,47 @@
 
 User-facing changes in each version. The release pipeline takes the matching version's section as the GitHub Release notes (see `scripts/release/notes.sh`), followed by the Chinese section from CHANGELOG.zh-CN.md. A change does not edit this file: its notes are in its pull request description (see `.github/pull_request_template.md`), and `scripts/release/collect-pr-notes.sh` writes them into the version's section when a release is cut.
 
+## v0.4.1
+
+The Android app now comes with every release as `LoopNow-android.apk`, signed with Loop Now's release key; a phone with the earlier test build uninstalls that once first. Agents upload files with the new `upload_file` browser tool instead of opening the macOS file window, and an Agent's screenshots and pop-ups no longer take your front tab (Chrome extension 0.3.3: reload it in `chrome://extensions` after updating). New Agent and **Settings › Runtimes** say when a CLI is installed but not logged in, with the login command to copy. The Chrome extension has Loop Now's icon, loop-now.app shows the newest release as soon as it is out, and the home page has the new introduction film. Coming from v0.4.0, the Mac app downloads this version by itself and installs it when you choose **Restart and Update** or quit. No database migrations.
+
+### The Android app comes with every release (#217)
+
+- Every release now has the Loop Now Android app among its files as `LoopNow-android.apk`, signed with the Loop Now release key; `https://github.com/AI-for-anyone/loop-now/releases/latest/download/LoopNow-android.apk` is always the newest. Each newer release installs over it and keeps you signed in.
+- A phone with an earlier test build of the app (signed with another key) must uninstall it once before installing this one: Android refuses an update signed with a different key.
+
+### Agents upload files without system windows, and never take your front tab (#216)
+
+- Agents can upload files with the new `upload_file` browser tool: it puts files of this computer straight into a page's upload field. Clicking an upload button no longer opens the macOS file window over your Chrome; the Agent is told to use `upload_file`. When Loop Now asks you first, the card names each file, its size and the site it goes to.
+- The tab you look at stays in front: screenshots of an Agent's tab no longer switch to it, and a tab or popup an Agent's page opens goes into the "Loop Now" group behind your tab. With no Chrome window open, Loop Now opens none; the Agent asks you to open one.
+- The Chrome extension is 0.3.3. After Loop Now updates, reload Loop Now in `chrome://extensions`; with an older extension an Agent says uploading needs 0.3.3.
+
+### Updated homepage introduction film (#215)
+
+- Replaced the Chinese and English homepage intro videos (`intro-zh.mp4`, `intro-en.mp4`) and posters (`intro-zh.webp`, `intro-en.webp`) with the new 80-second brand film (1600×900 H.264 + AAC stereo, ~11.3 MB each, `moov` atom first for immediate streaming).
+
+### The website shows a new release right away (#209)
+
+- loop-now.app's home page shows the latest release within about 10 minutes of publishing it, and never an older one than the site was built with.
+
+### New Agent says when a CLI isn't logged in (#208)
+
+- A CLI that is installed but not logged in (including Codex on a computer where it never ran) now says so in New Agent and in Settings › Runtimes, with the login command to copy and Check again, instead of an empty model list.
+
+### The Chrome extension has Loop Now's icon (#207)
+
+- The Chrome extension (0.3.2) shows Loop Now's app icon, the silver loop and gold dot, instead of the "LN" placeholder; Settings › Browser and the guide call it "the Loop Now button".
+
+### The website shows the newest release (#206)
+
+- The version on loop-now.app's home page is the latest published release as soon as it is out, without a new build of the site.
+
+### Task steps wait for the CLI's reply about background work; Stop all lists only the tabs left (#204)
+
+- A task step whose background command ends now always waits for the CLI's own reply about it. Before, on a busy computer the step's turn could end just before that reply, which then came only with the step's next message.
+- After Stop all in Settings › Browser, the list shows exactly the Agent tabs left in Chrome, at once. When Chrome can't confirm it (an older extension while a page keeps changing, or the extension reloaded meanwhile), Stop all says so and what to do, instead of listing tabs that are gone or were handed back.
+- The Chrome extension is now 0.3.1: Settings › Browser keeps up with the Agents' tabs while a page in one of them keeps changing (for example a title that updates all the time); before, the list stopped updating until the page went quiet.
+
 ## v0.4.0
 
 The Mac app is now signed with Loop Now's Developer ID and notarized by Apple, so a downloaded copy opens with a double-click, and it updates itself: new versions download in the background and install when you choose **Restart and Update** or the next time you quit (**Global settings › App updates**); Loop Now never restarts by itself. Coming from v0.3.9 or earlier, install this version by hand once; later versions arrive by themselves. Agents on every CLI can use your Chrome through Loop Now's own extension, which replaces Claude in Chrome for Claude Code, and you can hand a tab to an Agent; the extension finds Loop Now by itself or with a pairing code. Its Chrome Web Store listing is still waiting for Google's review: until then the store button in **Settings › Browser** opens a "not found" page, and the extension is loaded by hand under "For development". The idle server no longer gets busier as tasks pile up, Pi gets every permission mode and a working folder, Codex offers `/review`, `/goal` and `/init` in a more compact "/" menu, videos and audio play in replies, "View message" unfolds in the chat, and the sidebar keeps Overview and Tasks in place. The website moves to https://loop-now.app with a new home page, the mobile app now also builds for iPhone, and the first launch no longer asks to install `loopctl`. Two database migrations (00027, 00028).
