@@ -7,6 +7,7 @@ import type { Schemas } from '@/api/client'
 import { terminalAttachUrl } from '@/api/terminal'
 import { copyText } from '@/lib/clipboard'
 import { useSkin } from '@/theme/store'
+import { holdAnswers, ReplayGate } from './answers'
 import { binaryStringBytes, TerminalConnection, type CheckResult, type ConnectionState } from './connection'
 import { applyModifiers, type Modifiers } from './keys'
 import { terminalFont, terminalTheme } from './palette'
@@ -110,12 +111,18 @@ export function TerminalView({
       return dims && Number.isFinite(dims.cols) ? { cols: dims.cols, rows: dims.rows } : null
     }
 
+    // The replay's old questions must not be answered into the shell, and while another console typed or resized last,
+    // that one answers the program, not this one (see answers.ts).
+    const gate = new ReplayGate()
+    const answers = holdAnswers(term, () => !gate.passes || status.current.sizedElsewhere)
+
     const conn = new TerminalConnection({
       url: terminalAttachUrl(terminal.id),
       check: () => latest.current.check(),
       events: {
         attached: (info, truncated) => {
           // A fresh screen at the terminal's own size, so the recent output lands as it was written.
+          gate.shut()
           term.reset()
           term.resize(Math.max(2, info.cols), Math.max(1, info.rows))
           term.options.disableStdin = false
@@ -123,7 +130,13 @@ export function TerminalView({
         },
         output: (bytes) => term.write(bytes),
         live: () => {
-          if (latest.current.active) fitAndSend()
+          // Once the screen has parsed the whole replay it may answer and type again; then it takes its own size.
+          gate.openAfter(
+            (done) => term.write('', done),
+            () => {
+              if (latest.current.active) fitAndSend()
+            },
+          )
         },
         size: (cols, rows) => {
           if (term.cols !== cols || term.rows !== rows) term.resize(cols, rows)
@@ -142,12 +155,15 @@ export function TerminalView({
     connRef.current = conn
 
     term.onData((data) => {
+      if (!gate.passes) return
       const mods = latest.current.modifiers
       const applied = applyModifiers(data, mods)
       if (applied.used) latest.current.onModifiersUsed()
       conn.sendInput(applied.data)
     })
-    term.onBinary((data) => conn.sendInput(binaryStringBytes(data)))
+    term.onBinary((data) => {
+      if (gate.passes) conn.sendInput(binaryStringBytes(data))
+    })
     term.attachCustomKeyEventHandler((event) => {
       if (event.type !== 'keydown') return true
       // Elsewhere than macOS, Ctrl-C and Ctrl-V belong to the shell: copy and paste are Ctrl-Shift-C and Ctrl-Shift-V, as in terminals there.
@@ -185,6 +201,7 @@ export function TerminalView({
       document.removeEventListener('visibilitychange', visible)
       observer.disconnect()
       conn.dispose()
+      answers.dispose()
       term.dispose()
       termRef.current = null
       fitRef.current = null
