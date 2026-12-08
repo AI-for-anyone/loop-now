@@ -15,6 +15,7 @@ import { useLocalFolderImage, useLocalFolderImages, type ReplyFolderContext } fr
 import { rehypeImageRows } from './rehype-image-rows'
 import { rehypeLeadLabel } from './rehype-lead-label'
 import { rehypeLocalFiles, type FileCardCandidate } from './rehype-local-files'
+import { remarkBreakTags } from './remark-break-tags'
 import { remarkHttpLinks } from './remark-http-links'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { t } from '@/i18n'
@@ -660,7 +661,8 @@ function rehypeCursor() {
   }
 }
 
-// Replies are rendered as Markdown. Raw HTML is not enabled: HTML in a reply is shown as text and scripts never run;
+// Replies are rendered as Markdown. Raw HTML is not enabled: HTML in a reply is shown as text and scripts never run (only a bare
+// <br> tag becomes a line break, see remark-break-tags);
 // links go through react-markdown's default urlTransform, which filters out dangerous protocols.
 // Each reply renders separately, and footnote ids get this instance's prefix, so ids don't collide when several replies all use [^1].
 // When cursor is true (reply in progress), the output cursor shows at the end of the text; when readme is true, relative links and
@@ -696,7 +698,7 @@ export const Markdown = memo(function Markdown({
     <div className="markdown">
       <ReactMarkdown
         // remarkCjkFriendlyGfmStrikethrough must run after remarkGfm so it overrides GFM's strikethrough tokenizer.
-        remarkPlugins={[remarkGfm, remarkCjkFriendly, remarkCjkFriendlyGfmStrikethrough, remarkHttpLinks]}
+        remarkPlugins={[remarkGfm, remarkCjkFriendly, remarkCjkFriendlyGfmStrikethrough, remarkHttpLinks, [remarkBreakTags, { streaming: cursor }]]}
         remarkRehypeOptions={{
           clobberPrefix: prefix,
           footnoteLabel: t.chat.footnoteLabel,
