@@ -51,6 +51,11 @@ export const shell = {
   },
   update: {
     label: 'New version',
+    available: (version: string) => `Version ${version} is available`,
+    download: 'Download and update',
+    downloadFailed: 'The download did not finish. Try again.',
+    downloading: (version: string) => `Downloading version ${version}…`,
+    percent: (percent: number) => `${percent}%`,
     downloaded: (version: string) => `Version ${version} downloaded — restart to update`,
     restart: 'Restart and update',
     restarting: 'Restarting…',

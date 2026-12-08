@@ -3,14 +3,17 @@ import type { DesktopBridge, DesktopUpdateInstallResult, DesktopUpdateView } fro
 
 const states = new Set(['available', 'downloadable', 'downloading', 'downloaded'])
 
-// The shell's message comes through preload; anything malformed counts as no new version, with the switch on and nothing installable.
+const wholePercent = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 100
+
+// The shell's message comes through preload; anything malformed counts as no new version, with the switch on (as in shells older than
+// the switch) and nothing installable. A download's percent and a failed download are kept only when well formed.
 function parseView(value: unknown): DesktopUpdateView {
   const v = value && typeof value === 'object' ? (value as Record<string, unknown>) : {}
   const automatic = typeof v.automatic === 'boolean' ? v.automatic : true
   const canInstall = v.canInstall === true
-  return typeof v.state === 'string' && states.has(v.state) && typeof v.version === 'string' && v.version !== ''
-    ? ({ state: v.state, version: v.version, automatic, canInstall } as DesktopUpdateView)
-    : { state: 'none', automatic, canInstall }
+  if (!(typeof v.state === 'string' && states.has(v.state) && typeof v.version === 'string' && v.version !== '')) return { state: 'none', automatic, canInstall }
+  const extra = v.state === 'downloading' && wholePercent(v.percent) ? { percent: v.percent } : v.state === 'downloadable' && v.failed === true ? { failed: true } : {}
+  return { state: v.state, version: v.version, ...extra, automatic, canInstall } as DesktopUpdateView
 }
 
 export type DesktopUpdates = {

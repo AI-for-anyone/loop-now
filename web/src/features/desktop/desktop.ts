@@ -55,12 +55,15 @@ export type DesktopCliInstallResult = {
   status: DesktopCliStatus
   error?: string
 }
-// A new version of the desktop app (desktop/src/updates.ts): available only points to the download page; a signed app downloads it by
-// itself, or, with the switch for automatic updates off, offers it (downloadable) and downloads it on request; once downloaded it
-// installs on "Restart and update" or when the app next quits.
+// A new version of the desktop app (desktop/src/updates.ts): available only points to the download page; a signed app offers it
+// (downloadable; failed when a download did not finish) and downloads it when the person chooses "Download and update", or by itself
+// when they turned the switch for automatic updates on (downloading; percent, a whole number from 0 to 100, once the shell knows); once
+// downloaded it installs on "Restart and update" or when the app next quits.
 export type DesktopUpdateStatus =
   | { state: 'none' }
-  | { state: 'available' | 'downloadable' | 'downloading' | 'downloaded'; version: string }
+  | { state: 'available' | 'downloaded'; version: string }
+  | { state: 'downloadable'; version: string; failed?: boolean }
+  | { state: 'downloading'; version: string; percent?: number }
 // The status with the switch "Download and install updates automatically" (kept by the shell) and whether this build can install updates
 // at all (a release signed with a Developer ID).
 export type DesktopUpdateView = DesktopUpdateStatus & { automatic: boolean; canInstall: boolean }
