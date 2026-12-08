@@ -35,8 +35,7 @@ import { useRuntimeLookup } from '@/lib/runtime'
 import { BackgroundTasksMark, RestartNotice, type BackgroundStopper } from './BackgroundTasks'
 import { useAgentCallStats } from '@/api/call-stats'
 import { useCallFigures } from './useCallFigures'
-import { CallStatsPhone } from './CallStats'
-import { useCallStatsBar } from './useCallStatsBar'
+import { ContextMeter } from './ContextMeter'
 import { stopAllBackgroundTasks, stopBackgroundTask } from '@/api/background-tasks'
 import { WaitingForApproval } from '@/features/permissions/WaitingForApproval'
 import { ApprovalDock } from '@/features/permissions/ApprovalDock'
@@ -211,11 +210,10 @@ export function ChatPage() {
     return { to: `${location.pathname}#run-${encodeURIComponent(task.runId)}`, state, label: number ? t.background.fromReply(number) : t.background.fromReplyAt(t.chat.time(task.startedAt)) }
   }
   const background = <BackgroundTasksMark tasks={runningTasks} stopper={backgroundStopper(agent.id)} origin={backgroundOrigin} />
-  // The figures of the reply's model calls under the message box: the reply going on is live while its calls come in.
+  // The figures of the reply's model calls for the context ring: the reply going on is live while its calls come in.
   const callStats = useAgentCallStats(agent.id)
   const callsLive = busy && currentRunId != null && callStats.data?.runId === currentRunId
   const figures = useCallFigures(callStats.data, !callsLive)
-  const callBar = useCallStatsBar(figures, busy)
 
   // Once a snapshot has arrived, hand the live status to the header sticker; clear it when leaving the chat page so the header goes back
   // to the polled status.
@@ -407,7 +405,7 @@ export function ChatPage() {
           }
           runner={phone ? undefined : <RunnerChip agent={agent} />}
           background={phone ? undefined : background}
-          calls={phone ? { line: <CallStatsPhone figures={figures} live={busy} /> } : callBar}
+          contextMeter={<ContextMeter figures={figures} phone={phone} size={phone ? 40 : 28} />}
           phone={phone ? { folderPath: folderTabPath } : undefined}
           notice={
             <>

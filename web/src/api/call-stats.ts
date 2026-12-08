@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { api, call } from './client'
 
-// The model call figures of a conversation (the latest reply's calls and the conversation's totals), for the line under the
-// message box. A kept call is pushed live (run.call on the Agent's stream, task.node.call.updated on the task's), and the
+// The model call figures of a conversation (the latest reply's calls and the conversation's totals), for the context ring
+// next to Send. A kept call is pushed live (run.call on the Agent's stream, task.node.call.updated on the task's), and the
 // figures are read again then; they also refresh when the reply ends.
 export const callStatsKeys = {
   agent: (agentId: string) => ['callStats', 'agent', agentId] as const,
