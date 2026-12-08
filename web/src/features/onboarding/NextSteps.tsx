@@ -52,6 +52,9 @@ export function NextSteps({ done, replyId }: { done: FirstRunDone; replyId: stri
   }, [replyId])
 
   const managerName = manager?.name ?? copy.managerFallback
+  // The project names its Manager, so the button goes to its conversation before the Agent list (with its name) arrives; to the
+  // project when it has none; nowhere while the projects are still being read.
+  const managerTarget = project ? (project.managerAgentId ? agentPath(scope, project.managerAgentId, 'chat') : projectBase(project.name)) : null
   const pageName = done.page.split('/').at(-1) ?? done.page
   const buttonClass = 'self-start'
   return (
@@ -67,12 +70,19 @@ export function NextSteps({ done, replyId }: { done: FirstRunDone; replyId: stri
           title={copy.items.manager.title(managerName)}
           body={copy.items.manager.body}
           action={
-            <Button size="sm" className={buttonClass} asChild>
-              <Link to={project && manager ? agentPath(scope, manager.id, 'chat') : project ? projectBase(project.name) : '/'}>
+            managerTarget ? (
+              <Button size="sm" className={buttonClass} asChild>
+                <Link to={managerTarget}>
+                  {copy.items.manager.action(managerName)}
+                  <ArrowRightIcon aria-hidden="true" />
+                </Link>
+              </Button>
+            ) : (
+              <Button size="sm" className={buttonClass} disabled>
                 {copy.items.manager.action(managerName)}
                 <ArrowRightIcon aria-hidden="true" />
-              </Link>
-            </Button>
+              </Button>
+            )
           }
         />
         <Item

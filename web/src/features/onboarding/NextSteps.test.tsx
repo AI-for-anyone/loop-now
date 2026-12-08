@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
+import { agentPath } from '@/lib/scope'
 import { apiUrl, defaultProject, makeAgent, makeMessage, makeProject, makeRun, projectsUrl, toListItem } from '@/test/api'
 import { renderChat } from '@/test/chat'
 
@@ -83,6 +84,39 @@ describe("The Guide's last reply of the first run", () => {
     const drawer = await screen.findByRole('dialog', { name: 'index.html' })
     expect(within(drawer).getByText(`${windowsFolder}\\index.html`)).toBeInTheDocument()
     expect(await within(drawer).findByTitle('Page index.html')).toHaveAttribute('src', windowsUrl)
+  })
+
+  it("goes to the Manager's conversation while the project's Agents are still being read", async () => {
+    window.localStorage.setItem('loop-now.firstRun', JSON.stringify({ done: true, pageShown: '00000000-0000-7000-8000-00000000c001' }))
+    let release = () => {}
+    const read = new Promise<void>((resolve) => (release = resolve))
+    const slowAgents = http.get(apiUrl(`/projects/${hello.id}/agents`), async () => {
+      await read
+      return HttpResponse.json({ agents: [toListItem(lead)] })
+    })
+    await renderChat({ messages: lastReply(), handlers: [slowAgents, ...handlers] })
+    const next = await screen.findByRole('region', { name: 'Next steps' })
+    // The project names its Manager, so the button goes there before the Agent list (and the Manager's name) arrives.
+    await waitFor(() => expect(within(next).getByRole('link', { name: /Talk to the Manager/ })).toHaveAttribute('href', `/p/hello-world/agents/${lead.id}/chat`))
+    release()
+    await waitFor(() => expect(within(next).getByRole('link', { name: /Talk to lead/ })).toHaveAttribute('href', `/p/hello-world/agents/${lead.id}/chat`))
+  })
+
+  it('waits for the projects before Talk to the Manager goes anywhere', async () => {
+    window.localStorage.setItem('loop-now.firstRun', JSON.stringify({ done: true, pageShown: '00000000-0000-7000-8000-00000000c001' }))
+    const guide = makeAgent({ id: '00000000-0000-7000-8000-00000000a009', scope: 'platform', projectId: null, name: 'Guide' })
+    let release = () => {}
+    const read = new Promise<void>((resolve) => (release = resolve))
+    const slowProjects = http.get(projectsUrl, async () => {
+      await read
+      return HttpResponse.json({ projects: [defaultProject, hello] })
+    })
+    await renderChat({ agent: guide, path: agentPath({ kind: 'platform' }, guide.id, 'chat'), messages: lastReply(), handlers: [slowProjects, ...handlers] })
+    const next = await screen.findByRole('region', { name: 'Next steps' })
+    expect(within(next).queryByRole('link', { name: /Talk to/ })).toBeNull()
+    expect(within(next).getByRole('button', { name: /Talk to the Manager/ })).toBeDisabled()
+    release()
+    await waitFor(() => expect(within(next).getByRole('link', { name: /Talk to lead/ })).toHaveAttribute('href', `/p/hello-world/agents/${lead.id}/chat`))
   })
 
   it('says so when the page is gone', async () => {
