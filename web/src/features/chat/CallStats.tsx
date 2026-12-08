@@ -13,7 +13,8 @@ export function ContextRing({ figures, size = 28, className }: { figures: CallFi
   const level = contextLevel(share)
   const r = 14
   const length = 2 * Math.PI * r
-  const shown = share === null ? 0 : Math.min(1, Math.max(share, 0.02))
+  // The arc is as long as the share (none at 0%); its round ends keep a small share visible as a dot.
+  const shown = share === null ? 0 : Math.min(1, share)
   const figure = ringFigure(share)
   // Three characters (100, <1) are drawn a little smaller so they stay inside the ring.
   const text = Math.round(size * (figure.length > 2 ? 0.3 : 0.36) * 2) / 2
@@ -21,7 +22,7 @@ export function ContextRing({ figures, size = 28, className }: { figures: CallFi
     <span aria-hidden="true" data-context-ring={known ? level : 'none'} className={cn('relative inline-flex shrink-0 items-center justify-center', className)} style={{ width: size, height: size }}>
       <svg viewBox="0 0 32 32" width={size} height={size} className="absolute inset-0 -rotate-90">
         <circle cx="16" cy="16" r={r} fill="none" strokeWidth="2.75" className="stroke-hairline-strong" strokeDasharray={known ? undefined : '2.4 2.6'} />
-        {known && <circle cx="16" cy="16" r={r} fill="none" strokeWidth="2.75" strokeLinecap="round" className={levelStroke[level]} strokeDasharray={`${shown * length} ${length}`} />}
+        {shown > 0 && <circle data-ring-arc cx="16" cy="16" r={r} fill="none" strokeWidth="2.75" strokeLinecap="round" className={levelStroke[level]} strokeDasharray={`${shown * length} ${length}`} />}
       </svg>
       <span className={cn('relative font-mono leading-none font-semibold tracking-[-0.04em] tabular-nums', known ? (level === 'calm' ? 'text-ink' : levelText[level]) : 'text-ink-500')} style={{ fontSize: text }}>
         {figure}

@@ -1,8 +1,10 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Schemas } from '@/api/client'
 import { apiUrl, makeAgent, makeRun } from '@/test/api'
+import { callFigures } from './call-stats'
+import { ContextRing } from './CallStats'
 import { makeCall, makeCallStats } from '@/test/call-stats'
 import { renderChat } from '@/test/chat'
 
@@ -82,6 +84,32 @@ describe('model call figures in the message box', () => {
     expect(screen.getByRole('dialog', { name: 'Latest call of this reply' })).toBeInTheDocument()
     await user.unhover(opened)
     await noCard()
+  })
+
+  it('leaves the focus in the message box when a hover opened and closed the card', async () => {
+    const { user } = await open(() => makeCallStats(RUN))
+    const box = screen.getByRole('textbox', { name: 'Message' })
+    await user.type(box, 'x')
+    const meter = await ring('Context 17k / 512k (3%)')
+    await user.hover(meter)
+    await card()
+    await user.unhover(meter)
+    await noCard()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(box).toHaveFocus()
+    await user.keyboard(' ')
+    expect(box).toHaveValue('x ')
+    expect(screen.queryByRole('dialog', { name: 'Latest call of this reply' })).toBeNull()
+  })
+
+  it('puts the focus back on the ring when Escape closes the card while the focus is inside it', async () => {
+    const { user } = await open(() => makeCallStats(RUN))
+    const meter = await ring('Context 17k / 512k (3%)')
+    await user.click(meter)
+    await user.click(within(await card()).getByRole('button', { name: 'Show calls' }))
+    await user.keyboard('{Escape}')
+    await noCard()
+    await waitFor(() => expect(meter).toHaveFocus())
   })
 
   it('opens the card from the keyboard and closes it with Escape', async () => {
@@ -207,6 +235,28 @@ describe('model call figures in the message box', () => {
     expect(meter.querySelector('[data-context-ring]')).toHaveAttribute('data-context-ring', 'none')
     await user.click(meter)
     expect(await screen.findByText('No model call figures in this conversation yet.')).toBeInTheDocument()
+  })
+})
+
+describe('the context ring', () => {
+  const arc = (context: number) => {
+    const { container } = render(<ContextRing figures={callFigures(makeCallStats(RUN, [makeCall({ context })]), true, () => 512_000)} />)
+    return { ring: container.querySelector('[data-context-ring]'), arc: container.querySelector('[data-ring-arc]') }
+  }
+
+  it('draws no arc at 0%, unlike the dashed ring of an unknown share', () => {
+    const { ring, arc: drawn } = arc(0)
+    expect(ring).toHaveTextContent(/^0%$/)
+    expect(ring).toHaveAttribute('data-context-ring', 'calm')
+    expect(drawn).toBeNull()
+  })
+
+  it('draws the arc as long as the share: 2% is a fiftieth of the ring, longer than 0.2%', () => {
+    const two = arc(10_240).arc!.getAttribute('stroke-dasharray')!.split(' ').map(Number)
+    expect(two[0] / two[1]).toBeCloseTo(0.02)
+    const small = arc(1_000).arc!.getAttribute('stroke-dasharray')!.split(' ').map(Number)
+    expect(small[0]).toBeGreaterThan(0)
+    expect(small[0]).toBeLessThan(two[0])
   })
 })
 

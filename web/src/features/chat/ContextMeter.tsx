@@ -55,10 +55,14 @@ const meterClass = 'relative inline-flex shrink-0 cursor-pointer items-center ju
 
 function HoverMeter({ figures, size, label }: { figures: CallFigures; size: number; label: string }) {
   const hover = useHoverOpen()
+  const trigger = useRef<HTMLButtonElement>(null)
+  // Whether the focus is on something in the card (its Show calls button); the card never takes the focus itself.
+  const focusInCard = useRef(false)
   return (
     <PopoverPrimitive.Root open={hover.open} onOpenChange={hover.setOpen}>
       <PopoverPrimitive.Trigger asChild>
         <button
+          ref={trigger}
           type="button"
           data-context-meter
           aria-label={label}
@@ -85,6 +89,19 @@ function HoverMeter({ figures, size, label }: { figures: CallFigures; size: numb
           onPointerEnter={hover.enter}
           onPointerLeave={hover.leave}
           onOpenAutoFocus={(event) => event.preventDefault()}
+          // Closing leaves the focus where it is (a hover over the ring must not take it from the message box); only when it
+          // was in the card does it go back to the ring.
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            if (focusInCard.current) trigger.current?.focus()
+            focusInCard.current = false
+          }}
+          onFocusCapture={() => {
+            focusInCard.current = true
+          }}
+          onBlurCapture={() => {
+            focusInCard.current = false
+          }}
           className="z-50 w-[min(420px,calc(100vw-24px))] rounded-card border border-hairline-strong bg-surface-elevated shadow-floating outline-none"
         >
           <CallStatsCard figures={figures} />
