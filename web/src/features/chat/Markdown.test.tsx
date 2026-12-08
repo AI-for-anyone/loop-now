@@ -184,6 +184,102 @@ describe('Markdown rendering and safety', () => {
   })
 })
 
+describe('Line breaks written as <br> tags', () => {
+  const brs = (element: Element) => element.querySelectorAll('br')
+
+  it('breaks lines inside table cells, as in a reply table with several numbered lines in one cell', () => {
+    const text = [
+      '| # | Item | Blocked on (owner + known date) | Days once unblocked |',
+      '|---|---|---|---|',
+      '| 1 | **Switch** (base fixes) | 1. You: pick the switch plan (pending)<br>2. You + Zheng: align names (pending)<br>(fixes can start now) | **1–2 days** |',
+      '| 4 | **Invoices** | 1. You: manual first<br/>2. Xu: refill flow | **2–3 days**<br />(after review) |',
+    ].join('\n')
+    const { container } = render(<Markdown text={text} />)
+    const cells = [...container.querySelectorAll('td')]
+    expect(cells).toHaveLength(8)
+    expect(brs(cells[2]!)).toHaveLength(2)
+    expect(cells[2]!.textContent).toBe('1. You: pick the switch plan (pending)\n2. You + Zheng: align names (pending)\n(fixes can start now)')
+    expect(brs(cells[6]!)).toHaveLength(1)
+    expect(brs(cells[7]!)).toHaveLength(1)
+    expect(cells[7]!.querySelector('strong')).toHaveTextContent('2–3 days')
+    expect(container.textContent).not.toMatch(/<br/i)
+  })
+
+  it('accepts <br>, <br/> and <br /> in any case in paragraphs, list items and headings', () => {
+    const { container } = render(<Markdown text={'One<br>two<BR/>three<Br />four\n\n- Item<br>continued\n\n# Title<br>subtitle'} />)
+    expect(brs(container.querySelector('p')!)).toHaveLength(3)
+    expect(container.querySelector('p')!.textContent).toBe('One\ntwo\nthree\nfour')
+    expect(brs(container.querySelector('li')!)).toHaveLength(1)
+    expect(brs(container.querySelector('h1')!)).toHaveLength(1)
+    expect(container.textContent).not.toMatch(/<br/i)
+  })
+
+  it('a <br> on its own line between paragraphs is a line break, not text', () => {
+    const { container } = render(<Markdown text={'Before\n\n<br>\n\nAfter'} />)
+    expect(brs(container)).toHaveLength(1)
+    expect(container.textContent).not.toMatch(/<br/i)
+    expect(container).toHaveTextContent('Before')
+    expect(container).toHaveTextContent('After')
+  })
+
+  it('keeps every other tag as text: other elements, scripts, a <br> with attributes and a closing </br>', () => {
+    const text = 'A <b>bold</b> word, <br onclick="alert(1)">x, <br class="gap">y, </br>z <script>alert(1)</script>\n\n<br data-x="1">'
+    const { container } = render(<Markdown text={text} />)
+    expect(container.querySelector('b')).toBeNull()
+    expect(container.querySelector('script')).toBeNull()
+    expect(brs(container)).toHaveLength(0)
+    expect(container.querySelector('[onclick]')).toBeNull()
+    for (const literal of ['<b>bold</b>', '<br onclick="alert(1)">', '<br class="gap">', '</br>', '<script>alert(1)</script>', '<br data-x="1">']) {
+      expect(container).toHaveTextContent(literal)
+    }
+  })
+
+  it('keeps <br> as literal text inside inline code and fenced code blocks', () => {
+    const { container } = render(<Markdown text={'Use `a<br>b` here\n\n```html\n<p>one<br>two</p>\n```'} />)
+    expect(brs(container)).toHaveLength(0)
+    const codes = container.querySelectorAll('code')
+    expect(codes[0]!.textContent).toBe('a<br>b')
+    expect(codes[1]!.textContent).toContain('<p>one<br>two</p>')
+  })
+
+  it('applies to documents too: Markdown files in folders and plugin READMEs', () => {
+    const table = '| a |\n|---|\n| one<br>two |'
+    const { container, rerender } = render(<Markdown text={table} leadLabels={false} />)
+    expect(brs(container.querySelector('td')!)).toHaveLength(1)
+    rerender(<Markdown text={table} readme />)
+    expect(brs(container.querySelector('td')!)).toHaveLength(1)
+    expect(container.textContent).not.toMatch(/<br/i)
+  })
+
+  it('while a reply streams, a half-typed <br at the very end is held back instead of flashing as text', () => {
+    for (const partial of ['<', '<b', '<br', '<BR', '<br ', '<br/', '<br /']) {
+      const { container, unmount } = render(<Markdown text={`Line one${partial}`} cursor />)
+      expect(container.querySelector('p')!.textContent).toBe('Line one')
+      expect(container.querySelector('.riso-cursor')).not.toBeNull()
+      expect(brs(container)).toHaveLength(0)
+      unmount()
+    }
+    const { container, rerender } = render(<Markdown text={'| a |\n|---|\n| one<br'} cursor />)
+    expect(container.querySelector('td')!.textContent).toBe('one')
+    rerender(<Markdown text={'| a |\n|---|\n| one<br>two'} cursor />)
+    expect(brs(container.querySelector('td')!)).toHaveLength(1)
+    expect(container.querySelector('td')!.textContent).toBe('one\ntwo')
+  })
+
+  it('shows a trailing < , <b or <br once the reply has finished, and never holds back text inside code or a finished tag', () => {
+    const { container, rerender } = render(<Markdown text="Compare a<b" />)
+    expect(container.querySelector('p')!.textContent).toBe('Compare a<b')
+    rerender(<Markdown text="Compare a<br" />)
+    expect(container.querySelector('p')!.textContent).toBe('Compare a<br')
+    rerender(<Markdown text="x <" />)
+    expect(container.querySelector('p')!.textContent).toBe('x <')
+    rerender(<Markdown text={'```html\n<p>one<br'} cursor />)
+    expect(container.querySelector('pre code')!.textContent).toContain('<p>one<br')
+    rerender(<Markdown text="Say <b>" cursor />)
+    expect(container.querySelector('p')!.textContent).toBe('Say <b>')
+  })
+})
+
 // check-english: zh (CJK emphasis and strikethrough flanking test cases)
 describe('CJK emphasis and strikethrough around punctuation', () => {
   it('renders strong emphasis when bold Chinese text ends or wraps with CJK punctuation followed by CJK text', () => {
