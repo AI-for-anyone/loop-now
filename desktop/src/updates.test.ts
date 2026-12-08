@@ -1,11 +1,30 @@
 // The update flow with a fake electron-updater and a fake Squirrel.Mac: what downloads by itself, what waits for the person, and what
 // the restart confirmation says.
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, test } from 'node:test'
+import { automaticUpdates } from './settings'
 import { stringsFor } from './strings'
 import { trayItems } from './tray'
-import { confirmRestart, installMode, parseCodesign, parseWork, UpdateChecker, updatePrompt, type RestartAnswer, type UpdatePrompt, type UpdateStatus, type Updater, type WorkInProgress } from './updates'
+import {
+  confirmRestart,
+  heldDownload,
+  installMode,
+  parseCodesign,
+  parseWork,
+  UpdateChecker,
+  updatePrompt,
+  type FoundVersion,
+  type RestartAnswer,
+  type UpdatePrompt,
+  type UpdateStatus,
+  type Updater,
+  type WorkInProgress,
+} from './updates'
 
 type FakeUpdater = Updater & EventEmitter & { checks: number; downloads: number; installs: number; failDownload?: Error }
 
@@ -39,19 +58,53 @@ const fakeUpdater = (): FakeUpdater => {
 
 const settle = () => new Promise((resolve) => setImmediate(resolve))
 
-const setup = (mode: 'auto' | 'notify', current = '0.3.9', automatic = true) => {
+// automatic: the switch as saved; undefined (never set) leaves the checker's default.
+const setup = (mode: 'auto' | 'notify', current = '0.3.9', automatic?: boolean, cached?: (found: FoundVersion) => Promise<boolean>) => {
   const updater = fakeUpdater()
   const native = new EventEmitter()
   const notes: string[] = []
-  const checker = new UpdateChecker(updater, (n) => notes.push(n), { mode, current, native, automatic })
+  const checker = new UpdateChecker(updater, (n) => notes.push(n), { mode, current, native, automatic, cached })
   const seen: UpdateStatus[] = []
   checker.on('change', (status) => seen.push(status))
   return { updater, native, notes, checker, seen }
 }
 
 describe('Updating by itself', () => {
-  test('A signed release downloads a new version in the background and waits for the person to install it', async () => {
+  test('Unless the person turned the switch on, a new version is only offered and nothing downloads until they choose Download and Update', async () => {
     const { updater, native, checker, seen } = setup('auto')
+    assert.equal(checker.automatic, false)
+    assert.deepEqual([updater.autoDownload, updater.autoInstallOnAppQuit], [false, true])
+    updater.emit('update-available', { version: '0.4.0' })
+    // The next check finds the same version: still only offered.
+    updater.emit('update-available', { version: '0.4.0' })
+    await settle()
+    assert.equal(updater.downloads, 0)
+    assert.deepEqual(seen, [{ state: 'downloadable', version: '0.4.0' }])
+    assert.deepEqual(checker.view(), { state: 'downloadable', version: '0.4.0', automatic: false, canInstall: true })
+    assert.equal(checker.install(), false)
+    // The click downloads it once, shows the download, and then offers the restart.
+    assert.equal(checker.download(), true)
+    assert.equal(checker.download(), false)
+    await settle()
+    assert.equal(updater.downloads, 1)
+    assert.deepEqual(checker.status, { state: 'downloading', version: '0.4.0' })
+    updater.emit('update-downloaded', { version: '0.4.0' })
+    native.emit('update-downloaded')
+    assert.deepEqual(checker.status, { state: 'downloaded', version: '0.4.0' })
+    assert.equal(updater.installs, 0)
+    assert.equal(checker.install(), true)
+    assert.equal(updater.installs, 1)
+  })
+
+  test('The switch is on only when the person turned it on', () => {
+    assert.equal(automaticUpdates({}), false)
+    assert.equal(automaticUpdates({ autoUpdate: false }), false)
+    assert.equal(automaticUpdates({ autoUpdate: true }), true)
+    assert.equal(automaticUpdates(JSON.parse('{"autoUpdate":"yes"}')), false)
+  })
+
+  test('With the switch turned on, a new version downloads in the background and waits for the person to install it', async () => {
+    const { updater, native, checker, seen } = setup('auto', '0.3.9', true)
     assert.deepEqual([updater.autoDownload, updater.autoInstallOnAppQuit, updater.allowPrerelease, updater.allowDowngrade, updater.channel], [false, true, true, false, null])
     updater.emit('update-available', { version: '0.4.0' })
     updater.emit('update-available', { version: '0.4.0' })
@@ -78,7 +131,7 @@ describe('Updating by itself', () => {
   })
 
   test('An app that reopens itself with its profile keeps Squirrel.Mac from opening it on the default profile', () => {
-    const { updater, native, checker } = setup('auto')
+    const { updater, native, checker } = setup('auto', '0.3.9', true)
     updater.emit('update-available', { version: '0.4.0' })
     updater.emit('update-downloaded', { version: '0.4.0' })
     native.emit('update-downloaded')
@@ -86,8 +139,8 @@ describe('Updating by itself', () => {
     assert.deepEqual([updater.installs, updater.autoRunAppAfterInstall], [1, false])
   })
 
-  test('A newer version found after one was downloaded is downloaded in its place', async () => {
-    const { updater, native, checker } = setup('auto')
+  test('With the switch on, a newer version found after one was downloaded is downloaded in its place', async () => {
+    const { updater, native, checker } = setup('auto', '0.3.9', true)
     updater.emit('update-available', { version: '0.4.0' })
     updater.emit('update-downloaded', { version: '0.4.0' })
     native.emit('update-downloaded')
@@ -101,8 +154,86 @@ describe('Updating by itself', () => {
     assert.deepEqual(checker.status, { state: 'downloaded', version: '0.4.1' })
   })
 
+  // Squirrel.Mac keeps the downloaded version and installs it at the next quit anyway; the newer one is offered after the restart.
+  test('With the switch off, a downloaded version stays offered for Restart and Update when a newer one turns up', async () => {
+    const { updater, native, checker } = setup('auto')
+    updater.emit('update-available', { version: '0.4.0' })
+    checker.download()
+    updater.emit('update-downloaded', { version: '0.4.0' })
+    native.emit('update-downloaded')
+    updater.emit('update-available', { version: '0.4.1' })
+    updater.emit('update-available', { version: '0.5.0-beta.1' })
+    await settle()
+    assert.equal(updater.downloads, 1)
+    assert.deepEqual(checker.status, { state: 'downloaded', version: '0.4.0' })
+    assert.equal(checker.download(), false)
+    assert.equal(checker.install(), true)
+    assert.equal(updater.installs, 1)
+  })
+
+  test('With the switch off, a download under way finishes even when a newer version turns up', async () => {
+    const { updater, native, checker } = setup('auto')
+    updater.emit('update-available', { version: '0.4.0' })
+    checker.download()
+    updater.emit('update-available', { version: '0.4.1' })
+    await settle()
+    assert.equal(updater.downloads, 1)
+    assert.deepEqual(checker.status, { state: 'downloading', version: '0.4.0' })
+    updater.emit('update-downloaded', { version: '0.4.0' })
+    native.emit('update-downloaded')
+    assert.deepEqual(checker.status, { state: 'downloaded', version: '0.4.0' })
+  })
+
+  test('With the switch off, a version downloaded on an earlier start is taken from the cache and offered for Restart and Update', async () => {
+    const files = [{ url: 'LoopNow-0.4.0-arm64-mac.zip', sha512: 'zip-hash' }]
+    const asked: FoundVersion[] = []
+    const { updater, native, notes, checker } = setup('auto', '0.3.9', undefined, async (found) => {
+      asked.push(found)
+      return true
+    })
+    updater.emit('update-available', { version: '0.4.0', files })
+    await settle()
+    assert.deepEqual(asked, [{ version: '0.4.0', files }])
+    // electron-updater takes the zip from its cache and hands it to Squirrel.Mac; nothing is fetched from the feed.
+    assert.equal(updater.downloads, 1)
+    assert.deepEqual(checker.status, { state: 'downloading', version: '0.4.0' })
+    assert.deepEqual(notes, ['Version 0.4.0 was downloaded before; handing it over again from the download cache'])
+    updater.emit('update-downloaded', { version: '0.4.0' })
+    native.emit('update-downloaded')
+    assert.deepEqual(checker.status, { state: 'downloaded', version: '0.4.0' })
+  })
+
+  test('With the switch off, a version not in the cache stays only offered; the cache is not asked when the switch is on', async () => {
+    let asked = 0
+    const notCached = setup('auto', '0.3.9', undefined, async () => {
+      asked++
+      return false
+    })
+    notCached.updater.emit('update-available', { version: '0.4.0', files: [{ url: 'LoopNow-0.4.0-arm64-mac.zip', sha512: 'zip-hash' }] })
+    await settle()
+    assert.equal(asked, 1)
+    assert.equal(notCached.updater.downloads, 0)
+    assert.deepEqual(notCached.checker.status, { state: 'downloadable', version: '0.4.0' })
+    // A failed look counts as not there.
+    const failing = setup('auto', '0.3.9', undefined, async () => {
+      throw new Error('EACCES')
+    })
+    failing.updater.emit('update-available', { version: '0.4.0', files: [{ url: 'LoopNow-0.4.0-arm64-mac.zip', sha512: 'zip-hash' }] })
+    await settle()
+    assert.equal(failing.updater.downloads, 0)
+    assert.deepEqual(failing.checker.status, { state: 'downloadable', version: '0.4.0' })
+    const on = setup('auto', '0.3.9', true, async () => {
+      asked++
+      return true
+    })
+    on.updater.emit('update-available', { version: '0.4.0', files: [{ url: 'LoopNow-0.4.0-arm64-mac.zip', sha512: 'zip-hash' }] })
+    await settle()
+    assert.equal(asked, 1)
+    assert.equal(on.updater.downloads, 1)
+  })
+
   test('A local or unsigned build only points to the download page, as before', async () => {
-    const { updater, checker, seen } = setup('notify')
+    const { updater, checker, seen } = setup('notify', '0.3.9', true)
     assert.deepEqual([updater.autoDownload, updater.autoInstallOnAppQuit, updater.allowPrerelease, updater.allowDowngrade, updater.channel], [false, false, true, false, null])
     updater.emit('update-available', { version: '0.4.0' })
     updater.emit('update-available', { version: '0.4.0' })
@@ -114,23 +245,23 @@ describe('Updating by itself', () => {
   })
 
   test('An installed release never installs a pre-release by itself; an installed pre-release takes the next one', async () => {
-    const stable = setup('auto', '0.3.9')
+    const stable = setup('auto', '0.3.9', true)
     stable.updater.emit('update-available', { version: '0.4.0-beta.1' })
     await settle()
     assert.equal(stable.updater.downloads, 0)
     assert.deepEqual(stable.checker.status, { state: 'available', version: '0.4.0-beta.1' })
-    const beta = setup('auto', '0.4.0-beta.1')
+    const beta = setup('auto', '0.4.0-beta.1', true)
     beta.updater.emit('update-available', { version: '0.4.0-beta.2' })
     await settle()
     assert.equal(beta.updater.downloads, 1)
   })
 
   test('A failed download can be started again by hand and is tried again at the next check', async () => {
-    const { updater, notes, checker } = setup('auto')
+    const { updater, notes, checker } = setup('auto', '0.3.9', true)
     updater.failDownload = new Error('net::ERR_CONNECTION_RESET')
     updater.emit('update-available', { version: '0.4.0' })
     await settle()
-    assert.deepEqual(checker.status, { state: 'downloadable', version: '0.4.0' })
+    assert.deepEqual(checker.status, { state: 'downloadable', version: '0.4.0', failed: true })
     assert.deepEqual(notes, ['Downloading version 0.4.0 failed: net::ERR_CONNECTION_RESET'])
     updater.failDownload = undefined
     updater.emit('update-available', { version: '0.4.0' })
@@ -139,8 +270,46 @@ describe('Updating by itself', () => {
     assert.deepEqual(checker.status, { state: 'downloading', version: '0.4.0' })
   })
 
+  test('With the switch off, a failed download says so and waits for the next click', async () => {
+    const { updater, checker } = setup('auto')
+    updater.emit('update-available', { version: '0.4.0' })
+    updater.failDownload = new Error('net::ERR_CONNECTION_RESET')
+    checker.download()
+    await settle()
+    assert.deepEqual(checker.status, { state: 'downloadable', version: '0.4.0', failed: true })
+    updater.emit('update-available', { version: '0.4.0' })
+    await settle()
+    assert.equal(updater.downloads, 1)
+    updater.failDownload = undefined
+    assert.equal(checker.download(), true)
+    await settle()
+    assert.deepEqual(checker.status, { state: 'downloading', version: '0.4.0' })
+  })
+
+  test('A download shows how far it has got, in whole percent', async () => {
+    const { updater, native, checker, seen } = setup('auto')
+    updater.emit('download-progress', { percent: 50 })
+    updater.emit('update-available', { version: '0.4.0' })
+    checker.download()
+    updater.emit('download-progress', { percent: 12.7 })
+    updater.emit('download-progress', { percent: 12.9 })
+    updater.emit('download-progress', { percent: 100.4 })
+    updater.emit('download-progress', { percent: Number.NaN })
+    assert.deepEqual(checker.status, { state: 'downloading', version: '0.4.0', percent: 100 })
+    updater.emit('update-downloaded', { version: '0.4.0' })
+    native.emit('update-downloaded')
+    updater.emit('download-progress', { percent: 30 })
+    assert.deepEqual(seen, [
+      { state: 'downloadable', version: '0.4.0' },
+      { state: 'downloading', version: '0.4.0' },
+      { state: 'downloading', version: '0.4.0', percent: 12 },
+      { state: 'downloading', version: '0.4.0', percent: 100 },
+      { state: 'downloaded', version: '0.4.0' },
+    ])
+  })
+
   test('When Squirrel.Mac refuses the update, it falls back to the download page; after the person asked, the shell is told', async () => {
-    const { updater, native, notes, checker } = setup('auto')
+    const { updater, native, notes, checker } = setup('auto', '0.3.9', true)
     updater.emit('update-available', { version: '0.4.0' })
     updater.emit('update-downloaded', { version: '0.4.0' })
     native.emit('error', new Error('Code signature did not match'))
@@ -158,27 +327,8 @@ describe('Updating by itself', () => {
     assert.deepEqual(checker.status, { state: 'available', version: '0.4.0' })
   })
 
-  test('With the switch off, a new version is only offered; downloading it by hand makes it installable the same way', async () => {
-    const { updater, native, checker, seen } = setup('auto', '0.3.9', false)
-    assert.equal(updater.autoInstallOnAppQuit, true)
-    updater.emit('update-available', { version: '0.4.0' })
-    updater.emit('update-available', { version: '0.4.0' })
-    await settle()
-    assert.equal(updater.downloads, 0)
-    assert.deepEqual(seen, [{ state: 'downloadable', version: '0.4.0' }])
-    assert.equal(checker.install(), false)
-    assert.equal(checker.download(), true)
-    assert.equal(checker.download(), false)
-    await settle()
-    assert.equal(updater.downloads, 1)
-    updater.emit('update-downloaded', { version: '0.4.0' })
-    native.emit('update-downloaded')
-    assert.deepEqual(checker.status, { state: 'downloaded', version: '0.4.0' })
-    assert.equal(updater.installs, 0)
-  })
-
-  test('Turning the switch on downloads a version already offered; turning it off stops the next downloads', async () => {
-    const { updater, checker } = setup('auto', '0.3.9', false)
+  test('Turning the switch on downloads a version already offered; turning it off lets a download under way finish and keeps what is downloaded', async () => {
+    const { updater, native, checker } = setup('auto')
     const views: boolean[] = []
     checker.on('change', () => views.push(checker.automatic))
     updater.emit('update-available', { version: '0.4.0' })
@@ -188,11 +338,14 @@ describe('Updating by itself', () => {
     assert.deepEqual(checker.status, { state: 'downloading', version: '0.4.0' })
     checker.setAutomatic(false)
     assert.equal(checker.automatic, false)
-    updater.emit('update-available', { version: '0.4.1' })
-    await settle()
+    assert.deepEqual(checker.status, { state: 'downloading', version: '0.4.0' })
+    updater.emit('update-downloaded', { version: '0.4.0' })
+    native.emit('update-downloaded')
+    checker.setAutomatic(true)
+    checker.setAutomatic(false)
+    assert.deepEqual(checker.status, { state: 'downloaded', version: '0.4.0' })
     assert.equal(updater.downloads, 1)
-    assert.deepEqual(checker.status, { state: 'downloadable', version: '0.4.1' })
-    assert.deepEqual(views, [false, true, true, false, false])
+    assert.deepEqual(views, [false, true, true, false, false, true, false])
   })
 
   test('A build that cannot install keeps the switch to itself: nothing to download by hand either', async () => {
@@ -208,7 +361,7 @@ describe('Updating by itself', () => {
   test('When the app does not quit to install, the install counts as failed', async () => {
     const updater = fakeUpdater()
     const native = new EventEmitter()
-    const checker = new UpdateChecker(updater, () => undefined, { mode: 'auto', current: '0.3.9', native, installTimeoutMs: 5 })
+    const checker = new UpdateChecker(updater, () => undefined, { mode: 'auto', current: '0.3.9', native, installTimeoutMs: 5, automatic: true })
     updater.emit('update-available', { version: '0.4.0' })
     updater.emit('update-downloaded', { version: '0.4.0' })
     native.emit('update-downloaded')
@@ -224,6 +377,45 @@ describe('Updating by itself', () => {
     }
     await checker.check()
     assert.deepEqual(notes, ['Update check failed: Cannot find latest-mac.yml'])
+  })
+})
+
+// electron-updater keeps a finished download in its cache folder's pending/ with update-info.json naming the file and its SHA-512.
+describe('A download kept from an earlier start', () => {
+  const zip = Buffer.from('the zip of version 0.4.0')
+  const sha512 = createHash('sha512').update(zip).digest('base64')
+  const files = [
+    { url: 'LoopNow-0.4.0-arm64-mac.zip', sha512 },
+    { url: 'LoopNow-0.4.0-arm64.dmg', sha512: 'dmg-hash' },
+  ]
+  // content null: no zip in the folder.
+  const pending = (info: unknown, content: Buffer | null) => {
+    const dir = mkdtempSync(join(tmpdir(), 'loop-now-updates-'))
+    mkdirSync(join(dir, 'pending'))
+    if (info !== undefined) writeFileSync(join(dir, 'pending', 'update-info.json'), typeof info === 'string' ? info : JSON.stringify(info))
+    if (content !== null) writeFileSync(join(dir, 'pending', 'LoopNow-0.4.0-arm64-mac.zip'), content)
+    return { dir: join(dir, 'pending'), done: () => rmSync(dir, { recursive: true, force: true }) }
+  }
+
+  test('Counts only when the saved zip is the one offered and its content still has that hash', async () => {
+    const cases: [string, unknown, Buffer | null, boolean][] = [
+      ['the same zip', { fileName: 'LoopNow-0.4.0-arm64-mac.zip', sha512 }, zip, true],
+      ['no update-info.json', undefined, zip, false],
+      ['unreadable update-info.json', '{', zip, false],
+      ['another version', { fileName: 'LoopNow-0.4.0-arm64-mac.zip', sha512: 'other-hash' }, zip, false],
+      ['the zip is gone', { fileName: 'LoopNow-0.4.0-arm64-mac.zip', sha512 }, null, false],
+      ['the zip was cut short', { fileName: 'LoopNow-0.4.0-arm64-mac.zip', sha512 }, zip.subarray(0, 5), false],
+      ['a name outside the folder', { fileName: '../LoopNow-0.4.0-arm64-mac.zip', sha512 }, zip, false],
+      ['the hash of the DMG', { fileName: 'LoopNow-0.4.0-arm64-mac.zip', sha512: 'dmg-hash' }, zip, false],
+    ]
+    for (const [name, info, content, want] of cases) {
+      const folder = pending(info, content)
+      try {
+        assert.equal(await heldDownload(folder.dir, files), want, name)
+      } finally {
+        folder.done()
+      }
+    }
   })
 })
 
@@ -359,6 +551,6 @@ describe('The menu bar for updates', () => {
       trayItems('running', 'http://127.0.0.1:8780', undefined, s, true, undefined, undefined, autoUpdate).filter((i) => i !== 'separator' && i.action === 'autoUpdate')
     assert.deepEqual(items({ checked: true, enabled: true }), [{ label: 'Download and Install Updates Automatically', enabled: true, action: 'autoUpdate', checked: true }])
     assert.deepEqual(items({ checked: false, enabled: true }), [{ label: 'Download and Install Updates Automatically', enabled: true, action: 'autoUpdate', checked: false }])
-    assert.deepEqual(items(undefined), [{ label: 'Download and Install Updates Automatically', enabled: false, action: 'autoUpdate', checked: true }])
+    assert.deepEqual(items(undefined), [{ label: 'Download and Install Updates Automatically', enabled: false, action: 'autoUpdate', checked: false }])
   })
 })

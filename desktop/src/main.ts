@@ -50,10 +50,10 @@ import { defaultProfile, overridesFromFile, profileArg, profileFromFile, profile
 import { PageQuestions, questionAnswerChannel, questionListeningChannel } from './question'
 import { relaunchArgs, startRelauncher } from './relaunch'
 import { readyTimeoutMs, ServerProcess, type ServerState, type StartFailure } from './server'
-import { SettingsFile } from './settings'
+import { automaticUpdates, SettingsFile } from './settings'
 import { errorText, strings } from './strings'
 import { StatusTray } from './tray'
-import { confirmRestart, installMode, readSignature, readWork, releasePage, UpdateChecker, type UpdateStatus, type UpdateView } from './updates'
+import { confirmRestart, heldDownload, installMode, pendingFolder, readSignature, readWork, releasePage, UpdateChecker, type UpdateStatus, type UpdateView } from './updates'
 import { MainWindow, type StatusView } from './window'
 
 // The profile has to be settled before the app is ready: userData decides where settings, browser storage and the single-instance lock live.
@@ -164,7 +164,7 @@ function run(): void {
   // On macOS the executable is <bundle>/Contents/MacOS/<name>.
   const appBundle = () => resolve(process.execPath, '..', '..', '..')
   const updateStatus = (): UpdateStatus => updates?.status ?? { state: 'none' }
-  const updateView = (): UpdateView => updates?.view() ?? { state: 'none', automatic: settings.read().autoUpdate !== false, canInstall: false }
+  const updateView = (): UpdateView => updates?.view() ?? { state: 'none', automatic: automaticUpdates(settings.read()), canInstall: false }
 
   // The switch "Download and Install Updates Automatically", from the menu bar or the console: saved, and applied at once.
   function setAutoUpdate(on: boolean): UpdateView {
@@ -175,7 +175,7 @@ function run(): void {
     return updateView()
   }
 
-  // "Download and Update", when the switch is off: downloads the version offered.
+  // "Download and Update" (the switch is off unless the person turned it on): downloads the version offered.
   function downloadUpdate(): 'downloading' | 'unavailable' {
     return updates?.download() ? 'downloading' : 'unavailable'
   }
@@ -184,7 +184,12 @@ function run(): void {
   async function startUpdates(): Promise<void> {
     const signature = platform === 'darwin' ? await readSignature(appBundle()) : undefined
     const decided = installMode({ platform, packaged: app.isPackaged, version: app.getVersion(), signature })
-    note(decided.mode === 'auto' ? 'Updates: downloaded in the background, installed on restart or quit' : `Updates: notice only (${decided.reason})`)
+    const automatic = automaticUpdates(settings.read())
+    note(
+      decided.mode === 'auto'
+        ? `Updates: ${automatic ? 'downloaded in the background' : 'downloaded when the person chooses Download and Update'}, installed on restart or quit`
+        : `Updates: notice only (${decided.reason})`,
+    )
     // For trying updates against a local feed instead of GitHub Releases: an HTTP folder with latest-mac.yml and the zip it names. The
     // update must still be signed like this app, or Squirrel.Mac refuses it.
     const feed = process.env.LOOP_NOW_DESKTOP_UPDATE_FEED
@@ -196,10 +201,17 @@ function run(): void {
       mode: decided.mode,
       current: app.getVersion(),
       native: decided.mode === 'auto' ? squirrel : undefined,
-      automatic: settings.read().autoUpdate !== false,
+      // Off unless the person turned it on (settings.ts).
+      automatic,
+      // A version downloaded on an earlier start is in electron-updater's cache folder.
+      cached: async (found) => heldDownload(await pendingFolder(autoUpdater), found.files ?? []),
     })
+    // The log gets each new state, not each step of a download's progress.
+    let logged = ''
     checker.on('change', (status) => {
-      if (status.state !== 'none') note(`New version ${status.version}: ${status.state}`)
+      const now = status.state === 'none' ? '' : `New version ${status.version}: ${status.state}`
+      if (now !== '' && now !== logged) note(now)
+      logged = now
       tray?.update(server.state, server.url, server.externalUrl)
       window.send(updateStatusChannel, checker.view())
     })

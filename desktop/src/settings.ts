@@ -12,9 +12,13 @@ export type Settings = {
   externalPort?: number
   // Last appearance reported by the console, used to initialize the window background without flashing.
   appearance?: DesktopAppearance
-  // The switch "Download and install updates automatically" (updates.ts); on unless set to false.
+  // The switch "Download and install updates automatically" (updates.ts); on only when the person turned it on (see automaticUpdates).
   autoUpdate?: boolean
 }
+
+// Whether new versions download by themselves: only when the person turned the switch on. Unset (an install where the switch was never
+// touched, which earlier versions counted as on) means off, so a new version is only offered for "Download and Update".
+export const automaticUpdates = (settings: Settings): boolean => settings.autoUpdate === true
 
 export class SettingsFile {
   constructor(readonly file: string) {}

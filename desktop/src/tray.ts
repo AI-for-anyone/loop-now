@@ -24,8 +24,8 @@ const profileName = (profile: Profile | undefined, s: Strings) => (profile === u
 const profileLine = (profile: Profile | undefined, s: Strings) =>
   [s.tray.profile(profileName(profile, s)), ...overridableDirs.flatMap((key) => (profile?.overrides[key] ? [s.tray.dirs[key](profile[key])] : []))].join(' · ')
 
-// The lines about a new version: the download page; or, when the version downloads by itself, that it is downloading, then that it is
-// downloaded with "Restart and Update" below.
+// The lines about a new version: the download page; or the offer with "Download and Update" below (the switch for automatic updates is
+// off, or a download failed); then that it is downloading, then that it is downloaded with "Restart and Update" below.
 function updateItems(update: UpdateStatus | undefined, s: Strings): TrayItem[] {
   switch (update?.state) {
     case 'available':
@@ -58,7 +58,8 @@ export function trayItems(
   packaged = true,
   update?: UpdateStatus,
   externalUrl?: string,
-  // The switch "Download and Install Updates Automatically"; undefined before updates start (development): shown on and greyed.
+  // The switch "Download and Install Updates Automatically" (off unless the person turned it on); undefined before updates start
+  // (development): shown off and greyed.
   autoUpdate?: { checked: boolean; enabled: boolean },
 ): TrayItem[] {
   return [
@@ -73,7 +74,7 @@ export function trayItems(
     { label: s.tray.cli, enabled: packaged, action: 'cli' },
     { label: s.tray.external, enabled: serving(state, url) && externalUrl !== undefined, action: 'external' },
     { label: s.tray.restart, enabled: state !== 'starting' && state !== 'stopping', action: 'restart' },
-    { label: s.tray.autoUpdate, enabled: autoUpdate?.enabled ?? false, action: 'autoUpdate', checked: autoUpdate?.checked ?? true },
+    { label: s.tray.autoUpdate, enabled: autoUpdate?.enabled ?? false, action: 'autoUpdate', checked: autoUpdate?.checked ?? false },
     'separator',
     { label: s.tray.quit, enabled: true, action: 'quit' },
   ]
