@@ -3,7 +3,8 @@
 // answers --version, auth status --json (including fields such as email, to check that the platform drops them) and
 // purge.
 //
-// The text of each user message decides the reply:
+// The text of each user message decides the reply (after the "Run ID for this turn: ..." line the platform starts a
+// message with, so a fake turn can be sent through a running server):
 //
 //	fake:history       reply history=<number of earlier user messages in this session> (continued or forked sessions count too)
 //	fake:env           reply with the environment variables the platform cares about (JSON)
@@ -15,6 +16,8 @@
 //	                   say each text in a model message of its own, with a Bash tool call (echo <n>) after each but the
 //	                   last, as Claude Code does when it talks between commands; the result holds only the last text
 //	                   (default one|two|three)
+//	fake:slowsegments <dur> <a>|<b>|...
+//	                   the same, waiting <dur> before each text after the first (so a reply can be seen while it streams)
 //	fake:files         call Read, Edit, NotebookEdit, Grep, Glob and WebSearch once each (full assistant message), then reply files
 //	fake:bigline       print one very long line, then print nothing more
 //	fake:subagent      first print some sub-Agent text (non-empty parent_tool_use_id), then reply main
@@ -555,7 +558,13 @@ func turn(f flags, sess *session, model, text string, images, prior int, lines c
 	}
 	emit(map[string]any{"type": "system", "subtype": "status", "status": "requesting", "session_id": sess.id})
 	emit(map[string]any{"type": "some_future_type", "payload": "ignored"})
-	cmd, arg, _ := strings.Cut(text, " ")
+	body := text
+	if rest, ok := strings.CutPrefix(text, "Run ID for this turn: "); ok {
+		if _, after, found := strings.Cut(rest, "\n"); found {
+			body = after
+		}
+	}
+	cmd, arg, _ := strings.Cut(body, " ")
 	usage := map[string]any{model: map[string]any{"inputTokens": 10, "outputTokens": 5, "cacheReadInputTokens": 3, "cacheCreationInputTokens": 2, "thinkingTokens": 0, "costUSD": 0.01}}
 	switch cmd {
 	case "fake:history":
@@ -595,13 +604,25 @@ func turn(f flags, sess *session, model, text string, images, prior int, lines c
 			emit(map[string]any{"type": "user", "parent_tool_use_id": nil, "message": map[string]any{"role": "user", "content": []any{map[string]any{"type": "tool_result", "tool_use_id": id, "content": "PRIVATE", "is_error": false}}}})
 		}
 		reply(model, "files")
-	case "fake:segments":
+	case "fake:segments", "fake:slowsegments":
+		var wait time.Duration
+		if cmd == "fake:slowsegments" {
+			durText, rest, _ := strings.Cut(arg, " ")
+			wait, _ = time.ParseDuration(durText)
+			arg = rest
+		}
 		if arg == "" {
 			arg = "one|two|three"
 		}
 		parts := strings.Split(arg, "|")
 		for i, part := range parts[:len(parts)-1] {
+			if i > 0 {
+				time.Sleep(wait)
+			}
 			say(model, fmt.Sprintf("msg_seg_%d", i+1), part, fmt.Sprintf("echo %d", i+1))
+		}
+		if len(parts) > 1 {
+			time.Sleep(wait)
 		}
 		reply(model, parts[len(parts)-1])
 	case "fake:bigline":
