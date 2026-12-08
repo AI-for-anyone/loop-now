@@ -65,6 +65,8 @@ export function headersFile(scriptHashes: Iterable<string>): string {
     // Vite names these files by their content, so a changed file has a new name. Everything else keeps Cloudflare's
     // default: cached, revalidated with its ETag on each use.
     ['/assets/*', { 'Cache-Control': 'public, max-age=31536000, immutable' }],
+    // The same for the demo console's own build (web/, at /demo/).
+    ['/demo/assets/*', { 'Cache-Control': 'public, max-age=31536000, immutable' }],
     // The install guide agents read (the home page's prompt points at it).
     ['/install.md', { 'Content-Type': 'text/markdown; charset=utf-8' }]
   ]

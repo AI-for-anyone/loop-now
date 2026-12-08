@@ -54,8 +54,10 @@ classify() {
 	case "$1" in
 	go.mod | go.sum | cmd/* | internal/* | auth-helper/*) out="$out server importer" ;;
 	api/*) out="$out server importer web" ;;
-	web/src/styles/fonts.css | web/src/assets/fonts/*) out="$out web site" ;;
-	web/* | desktop/*) out="$out web" ;;
+	# The website's docs build also builds the demo console from web/ (loop-now.app/demo), and its home page uses the
+	# console's fonts.
+	web/*) out="$out web site" ;;
+	desktop/*) out="$out web" ;;
 	plugins/*) out="$out plugins web" ;;
 	mobile/*) out="$out mobile" ;;
 	extension/*) out="$out extension web" ;;

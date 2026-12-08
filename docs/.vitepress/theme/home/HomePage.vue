@@ -36,6 +36,8 @@ onMounted(async () => {
 // Site paths for this language: the Chinese pages live under /zh/, except pages that exist in English only.
 const local = (path: string) => withBase(zh.value ? `/zh${path}` : path)
 const otherHome = computed(() => withBase(zh.value ? '/' : '/zh/'))
+// The demo console opens in the page's language.
+const demo = computed(() => `${links.demo}?lang=${zh.value ? 'zh-CN' : 'en-US'}`)
 const otherLang = computed(() => (zh.value ? 'en' : 'zh-CN'))
 </script>
 
@@ -74,6 +76,8 @@ const otherLang = computed(() => (zh.value ? 'en' : 'zh-CN'))
             <a class="lnh-btn lnh-btn-y" :href="links.latestRelease"><HomeIcon name="download" /> {{ t.hero.download }}</a>
             <a class="lnh-btn lnh-btn-y" :href="links.androidApp"><HomeIcon name="download" /> {{ t.apps.android }}</a>
             <a v-if="iphone" class="lnh-btn lnh-btn-y" :href="links.iphoneApp"><HomeIcon name="download" /> {{ t.apps.iphone }}</a>
+            <!-- target=_self: the demo is its own page, not one of the site's (VitePress's router would look for it). -->
+            <a class="lnh-btn" :href="demo" target="_self"><HomeIcon name="play" /> {{ t.hero.tryDemo }}</a>
             <a class="lnh-btn" :href="links.repo"><HomeIcon name="star" /> {{ t.hero.star }}</a>
           </div>
           <p class="lnh-apps-note">{{ t.apps.note }}</p>

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, type HeadConfig, type Plugin } from 'vitepress'
@@ -126,6 +126,23 @@ const homes: Record<string, { path: string; image: string; alt: string; locale: 
   }
 }
 
+// The demo console at /demo/ (loop-now.app/demo, linked from the home pages and the app's sign-in screen): the console
+// from web/ built in demo mode (web/vite.demo.config.ts), which runs on sample data inside the page and calls no server.
+// Only the Cloudflare site has it. web/'s packages are installed first when they are missing, as in Cloudflare's build,
+// which starts with only site/'s and docs/'s.
+function buildDemo(outDir: string) {
+  const web = join(repoRoot, 'web')
+  const vite = join(web, 'node_modules', 'vite', 'bin', 'vite.js')
+  if (!existsSync(vite)) {
+    // web/ pins npm's exact version (engine-strict); the demo needs only its packages, whichever npm installs them.
+    execFileSync('npm', ['ci', '--no-audit', '--no-fund', '--engine-strict=false'], { cwd: web, stdio: 'inherit' })
+  }
+  execFileSync(process.execPath, [vite, 'build', '--config', 'vite.demo.config.ts', '--outDir', outDir, '--emptyOutDir', '--logLevel', 'warn'], {
+    cwd: web,
+    stdio: 'inherit'
+  })
+}
+
 export default defineConfig({
   base,
   cleanUrls: true,
@@ -193,12 +210,15 @@ export default defineConfig({
     return code.replace(/<link rel="preload" href="[^"]*inter-roman-latin[^"]*"[^>]*>/, '')
   },
   // Also publish the agent install guide as plain text at /install.md (the home page's prompt points at it), a
-  // robots.txt that names the sitemap, and for Cloudflare the static assets' _headers (security headers, with the
-  // hashes of the pages' inline scripts; site/scripts/headers.ts).
+  // robots.txt that names the sitemap, and for Cloudflare the demo console at /demo/ and the static assets' _headers
+  // (security headers, with the hashes of the inline scripts of every page, the demo's included; site/scripts/headers.ts).
   buildEnd({ outDir }) {
     copyFileSync(join(docsRoot, 'install.md'), join(outDir, 'install.md'))
     writeFileSync(join(outDir, 'robots.txt'), `User-agent: *\nAllow: /\n\nSitemap: ${siteUrl}sitemap.xml\n`)
-    if (site.target === 'cloudflare') writeHeadersFile(outDir)
+    if (site.target === 'cloudflare') {
+      buildDemo(join(outDir, 'demo'))
+      writeHeadersFile(outDir)
+    }
   },
   themeConfig: {
     logo: '/favicon.svg',
