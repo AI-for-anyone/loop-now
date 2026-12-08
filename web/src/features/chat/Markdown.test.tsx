@@ -222,6 +222,26 @@ describe('Line breaks written as <br> tags', () => {
     expect(container).toHaveTextContent('After')
   })
 
+  it('a <br> on its own line right before more text breaks the line, and that text is still Markdown', () => {
+    const { container } = render(<Markdown text={'Before\n\n<br>\nNext **line**\n\n> <BR />\n> quoted'} leadLabels={false} />)
+    expect(brs(container)).toHaveLength(2)
+    expect(container.textContent).not.toMatch(/<br/i)
+    expect(container.querySelector('strong')).toHaveTextContent('line')
+    expect(container).not.toHaveTextContent('**')
+    expect(brs(container.querySelector('blockquote')!)).toHaveLength(1)
+    expect(container.querySelector('blockquote')).toHaveTextContent('quoted')
+  })
+
+  it('only the exact forms <br>, <br/> and <br /> break a line: other spacing stays text, inline and on its own line', () => {
+    for (const literal of ['<br >', '<br  />', '<br/ >', '<br\t/>']) {
+      const { container, unmount } = render(<Markdown text={`A${literal}B\n\n${literal}\nNext line`} />)
+      expect(brs(container)).toHaveLength(0)
+      expect(container.querySelector('p')!.textContent).toBe(`A${literal}B`)
+      expect(container.textContent).toContain(`${literal}\nNext line`)
+      unmount()
+    }
+  })
+
   it('keeps every other tag as text: other elements, scripts, a <br> with attributes and a closing </br>', () => {
     const text = 'A <b>bold</b> word, <br onclick="alert(1)">x, <br class="gap">y, </br>z <script>alert(1)</script>\n\n<br data-x="1">'
     const { container } = render(<Markdown text={text} />)

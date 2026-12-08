@@ -38,6 +38,7 @@
     "highlight.js": "11.11.2",
     "lucide-react": "1.45.0",
     "mermaid": "12.2.0",
+    "micromark-core-commonmark": "2.0.4",
     "openapi-fetch": "0.17.0",
     "radix-ui": "1.6.7",
     "react": "19.3.0",
