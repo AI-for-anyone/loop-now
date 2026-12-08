@@ -5,6 +5,7 @@ import { emptyProjectCredentialHandlers } from './project-credentials'
 import { commandList } from './commands'
 import { runtimeDefinitions, runtimeList } from './runtimes'
 import { automaticSettings } from './text-generation'
+import { emptyCallStats } from './call-stats'
 
 // Each test registers its own endpoint handlers with server.use(...). The left sidebar is always present and polls health
 // on a timer, and both scope switching and Agent pages read the project list, so by default there is a healthy health
@@ -47,6 +48,9 @@ export const server = setupServer(
   http.get(apiUrl('/tasks/:taskId/nodes/:nodeRunId/background-tasks'), ({ params }) =>
     HttpResponse.json({ taskId: String(params.taskId), nodeRunId: String(params.nodeRunId), runtimeId: '00000000-0000-7000-8000-000000000000', tasks: [] }),
   ),
+  // Model call figures under the message box: none kept by default, for an Agent or a task node.
+  http.get(apiUrl('/agents/:agentId/call-stats'), () => HttpResponse.json(emptyCallStats())),
+  http.get(apiUrl('/tasks/:taskId/nodes/:nodeRunId/call-stats'), () => HttpResponse.json(emptyCallStats())),
   // Removing a kept worktree: by default nothing is kept, as the server answers before a worktree exists; tests that remove override it.
   http.post(apiUrl('/tasks/:taskId/workspace/remove'), () => HttpResponse.json(errorBody('task_workspace_not_kept'), { status: 409 })),
   // Folders: by default an empty root, a synthetic location, and no Git pull history.

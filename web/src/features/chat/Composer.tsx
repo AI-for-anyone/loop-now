@@ -80,6 +80,9 @@ interface ComposerProps {
   runner?: ReactNode
   // The running background tasks (a shell mark with the count), right after the runner chip.
   background?: ReactNode
+  // The model call figures: the context ring after the background mark and the line at the foot of the card; on the phone
+  // only the line, a row under the card.
+  calls?: { ring?: ReactNode; line?: ReactNode }
   reply?: QuestionReply
   // One line above the input box that the next message needs to say first (the next message restarts the CLI and stops its background
   // tasks).
@@ -115,7 +118,7 @@ function composerMaxHeight() {
 const inputClass =
   'field-sizing-fixed min-h-[32px] max-h-[min(160px,26dvh)] w-full flex-none resize-none overflow-y-hidden rounded-none border-0 bg-transparent pl-3.5 pr-2.5 py-0 pt-2 pb-0.5 text-[15.5px] leading-[1.45] shadow-none [scrollbar-color:var(--scrollbar-thumb)_transparent] [scrollbar-width:thin] focus-visible:shadow-none disabled:bg-transparent max-nav:text-base'
 
-export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBytes, imageLimits, imagesRefused = false, onSent, onCommand, queue, status, connection, stop, reply, runner, background, notice, stopAlso = 0, phone }: ComposerProps) {
+export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBytes, imageLimits, imagesRefused = false, onSent, onCommand, queue, status, connection, stop, reply, runner, background, calls, notice, stopAlso = 0, phone }: ComposerProps) {
   const client = useQueryClient()
   const send = useSendMessage(agentId)
   const [draftState, setDraftState] = useState(() => {
@@ -502,6 +505,7 @@ export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBy
             )}
             {runner}
             {background}
+            {calls?.ring}
             {status}
             {/* Warn before stopping or interrupting when the runtime's stop also terminates running background tasks. */}
             {busy && stopAlso > 0 && <StopAlsoWarning count={stopAlso} />}
@@ -551,6 +555,7 @@ export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBy
             )}
           </div>
         </div>
+        {calls?.line}
       </div>
       )}
     </SlashCommandMenu>
@@ -662,6 +667,7 @@ export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBy
             input()
           )}
         </div>
+        {phone && calls?.line}
       </div>
       {plusSheet}
       <ConfirmDialog

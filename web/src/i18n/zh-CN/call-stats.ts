@@ -1,0 +1,43 @@
+// The line under the message box about the reply's model calls (speed, time to first output, context, output), the context
+// ring in the toolbar, and the card they open. Figures the CLI does not give show as —.
+export const callStats = {
+  none: '—',
+  // The line: one figure each of the reply's latest call. Units stay as they are written in the tools (tok/s, k).
+  speed: (value: string) => `${value} tok/s`,
+  firstToken: (value: string) => `首字时间 ${value}`,
+  context: (used: string, window: string | null, share: string | null) => `上下文 ${used}${window ? `/${window}` : ''}${share ? `（${share}）` : ''}`,
+  output: (value: string) => `输出 ${value}`,
+  lineLabel: '这轮回复最新一次模型调用的数字，点开看详情',
+  live: '回复中，跟着更新',
+  // The ring.
+  ring: (used: string, window: string, share: string) => `上下文 ${used} / ${window}（${share}）`,
+  ringNoWindow: (used: string) => `上下文 ${used}（不知道窗口多大）`,
+  ringNone: '还没有上下文的数字',
+  ringWarning: '上下文快满了',
+  ringDanger: '上下文几乎满了，CLI 可能会压缩对话',
+  // The card.
+  title: '本轮最新调用',
+  callNumber: (seq: number) => `第 ${seq} 次`,
+  giving: '还在输出',
+  speedTitle: '生成速度',
+  speedUnit: 'tok/s',
+  endToEnd: (value: string) => `端到端 ${value}`,
+  contextTitle: '上下文窗口',
+  left: (left: string, window: string) => `余 ${left} / ${window}`,
+  noWindow: '不知道窗口多大',
+  cacheTitle: '累计缓存命中',
+  thisCall: (value: string) => `本次 ${value}`,
+  currentContext: '当前上下文',
+  fresh: (value: string) => `新增 ${value}`,
+  cached: (value: string, share: string) => `缓存 ${value}（${share}）`,
+  leftShort: (value: string) => `余 ${value}`,
+  totals: (replies: number, calls: number) => `${replies} 轮 · ${calls} 次`,
+  took: (value: string) => `耗时 ${value}`,
+  details: '展开明细',
+  hideDetails: '收起明细',
+  columns: { seq: '#', firstToken: '首字时间', took: '用时', input: '输入', cache: '缓存', output: '输出', speed: '速度' },
+  empty: '这段对话还没有模型调用的数字。',
+  notGiven: '有些 CLI 不报某些数字，这里写 —，不会估算。',
+  sheetTitle: '模型调用',
+  close: '关闭',
+} as const

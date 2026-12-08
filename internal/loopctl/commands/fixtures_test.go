@@ -88,7 +88,8 @@ func runTimeline() map[string]any {
 		map[string]any{"type": "dispatched", "at": now},
 		map[string]any{"type": "running", "at": now},
 		map[string]any{"type": "ended", "at": now, "status": "failed", "endReason": nil, "errorCode": "pi_error"},
-	}}
+	}, "calls": []any{map[string]any{"seq": 1, "startedAt": now, "firstTokenAt": now, "endedAt": nil, "input": 12, "cacheRead": nil, "cacheWrite": nil,
+		"output": nil, "context": 12, "contextWindow": nil}}}
 }
 
 func usagePage() map[string]any {
