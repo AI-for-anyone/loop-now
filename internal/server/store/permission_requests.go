@@ -304,3 +304,27 @@ func (s *Store) SetPermissionDefaultMode(ctx context.Context, mode string) (stri
 	err := s.Pool.QueryRow(ctx, `UPDATE permission_settings SET default_mode = $1, updated_at = now() RETURNING default_mode`, mode).Scan(&out)
 	return out, err
 }
+
+// manageFor are the answered or cancelled manage requests of runs, by run, oldest first.
+func (s *Store) manageFor(ctx context.Context, runIDs []uuid.UUID) (map[uuid.UUID][]PermissionRequest, error) {
+	out := map[uuid.UUID][]PermissionRequest{}
+	if len(runIDs) == 0 {
+		return out, nil
+	}
+	ids := make([]string, 0, len(runIDs))
+	for _, id := range runIDs {
+		ids = append(ids, id.String())
+	}
+	b, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	rs, err := s.permissionList(ctx, `kind = 'manage' AND state <> 'pending' AND run_id IN (SELECT value FROM json_each($1))`, string(b))
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rs {
+		out[*r.RunID] = append(out[*r.RunID], r)
+	}
+	return out, nil
+}

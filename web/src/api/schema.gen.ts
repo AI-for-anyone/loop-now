@@ -2118,8 +2118,8 @@ export interface paths {
          * @description Serves one file as getAgentFolderRawFile does (the same content types, sandbox headers on every response, size
          *     limit, video and audio, Range and conditional requests), for a file inside one of the project's local
          *     directories whose status is ok (see getProjectLocalDirectories). The path is absolute; a path in none of those
-         *     directories, with a `..` segment, or that leaves them through a symlink answers 404, as a file that does not
-         *     exist; a directory answers 422. The console opens pages an Agent wrote into a project's folder with it, such as
+         *     directories, or with a `..` segment, answers 404, as a file that does not exist; inside a directory the rules of
+         *     getAgentFolderRawFile apply (no way out through a symlink; a directory answers 422). The console opens pages an Agent wrote into a project's folder with it, such as
          *     the first run's hello world page, and links absolute paths inside a project's local directories in replies to
          *     it.
          */
@@ -7038,6 +7038,12 @@ export interface components {
             at: string;
         };
         Run: {
+            /**
+             * @description The turn's manage permission requests (an Agent changing projects or Agents, see PermissionManage) that were
+             *     answered or cancelled, oldest first; the console keeps each in the reply as one line (pending ones are in
+             *     AgentStatus.permissionRequests). Omitted when there are none.
+             */
+            manageRequests?: components["schemas"]["PermissionRequest"][];
             /**
              * Format: uuid
              * @description ID of the original Inbox message that triggered this turn's platform reminder; omitted for history without a triggering message and for ordinary sources

@@ -236,6 +236,11 @@ func TestManagePlatformCreatesProjectAndManager(t *testing.T) {
 	if !strings.Contains(rec, `"kind":"manage"`) || !strings.Contains(rec, `"answeredVia":"this_computer"`) || !strings.Contains(rec, `"action":"create_agent"`) {
 		t.Fatalf("run record: %s", rec)
 	}
+	// The reply itself carries its answered manage requests, which the console keeps as one line each.
+	msgs := string(m.expect(200, "GET", "/agents/"+guide.id.String()+"/messages", nil))
+	if !strings.Contains(msgs, `"manageRequests":[`) || strings.Count(msgs, `"action":"create_`) != 2 {
+		t.Fatalf("messages: %s", msgs)
+	}
 }
 
 // Who may do what: a platform Agent everything; a project's Manager the Agents of its own project; nobody else.

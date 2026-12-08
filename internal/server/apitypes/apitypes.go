@@ -57,6 +57,8 @@ type Run struct {
 	// itself (origin background), the tasks whose end it followed.
 	BackgroundTasks        []BackgroundTask `json:"backgroundTasks"`
 	TriggerBackgroundTasks []BackgroundTask `json:"triggerBackgroundTasks,omitempty"`
+	// ManageRequests are the run's answered manage requests (an Agent changing projects or Agents); omitted when none.
+	ManageRequests []PermissionRequest `json:"manageRequests,omitempty"`
 }
 
 // BackgroundTask mirrors the BackgroundTask schema.
@@ -419,6 +421,9 @@ func FromRun(r store.Run) Run {
 	out.BackgroundTasks = FromBackgroundTasks(r.BackgroundTasks)
 	if r.Origin == executor.OriginBackground {
 		out.TriggerBackgroundTasks = FromBackgroundTasks(r.TriggerBackgroundTasks)
+	}
+	if len(r.ManageRequests) > 0 {
+		out.ManageRequests = FromPermissionRequests(r.ManageRequests)
 	}
 	return out
 }

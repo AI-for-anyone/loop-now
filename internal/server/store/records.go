@@ -272,12 +272,17 @@ func (s *Store) fillRuns(ctx context.Context, runs ...*Run) error {
 	if err != nil {
 		return err
 	}
+	manage, err := s.manageFor(ctx, ids)
+	if err != nil {
+		return err
+	}
 	for _, r := range runs {
 		r.Tools = tools[r.ID]
 		if r.Tools == nil {
 			r.Tools = []ToolEvent{}
 		}
 		r.BackgroundTasks, r.TriggerBackgroundTasks = started[r.ID], followed[r.ID]
+		r.ManageRequests = manage[r.ID]
 		if r.BackgroundTasks == nil {
 			r.BackgroundTasks = []BackgroundTask{}
 		}

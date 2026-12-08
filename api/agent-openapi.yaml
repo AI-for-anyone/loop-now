@@ -10144,6 +10144,13 @@ components:
       required: [id, status, phase, endReason, errorCode, errorMessage, configVersion, whenBusy, queuedAt, startedAt, runningAt, abortRequestedAt, endedAt, tools, usage, usageReported, model, selection, backgroundTasks]
       additionalProperties: false
       properties:
+        manageRequests:
+          description: |
+            The turn's manage permission requests (an Agent changing projects or Agents, see PermissionManage) that were
+            answered or cancelled, oldest first; the console keeps each in the reply as one line (pending ones are in
+            AgentStatus.permissionRequests). Omitted when there are none.
+          type: array
+          items: { $ref: "#/components/schemas/PermissionRequest" }
         triggerInboxMessageId:
           description: ID of the original Inbox message that triggered this turn's platform reminder; omitted for history without a triggering message and for ordinary sources
           type: string
