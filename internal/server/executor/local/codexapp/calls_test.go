@@ -57,6 +57,7 @@ func TestCallsFromTokenUsage(t *testing.T) {
 		t.Fatalf("%+v %v", r, err)
 	}
 	calls := s.last()
+	// The usage of another thread's call is not one of this turn's calls.
 	if len(calls) != 2 {
 		t.Fatalf("calls: %+v", calls)
 	}
@@ -69,10 +70,33 @@ func TestCallsFromTokenUsage(t *testing.T) {
 		t.Fatalf("first call counts: in %v read %v write %v out %v context %v window %v", first.Input, first.CacheRead, first.CacheWrite, first.Output, first.Context, first.Window)
 	}
 	if second.StartedAt == nil || second.StartedAt.Sub(*first.EndedAt) < 60*time.Millisecond || second.FirstTokenAt == nil ||
-		second.FirstTokenAt.Sub(*second.StartedAt) < 40*time.Millisecond || second.EndedAt == nil {
+		second.FirstTokenAt.Sub(*second.StartedAt) < 100*time.Millisecond || second.EndedAt == nil {
 		t.Fatalf("second call times: %+v (first ended %v)", second, first.EndedAt)
 	}
 	if !is(second.Input, 200) || !is(second.CacheRead, 5000) || !is(second.Output, 30) || !is(second.Context, 5200) {
 		t.Fatalf("second call counts: %+v", second)
+	}
+}
+
+// A count Codex leaves out stays unknown: with no cached part given, neither the cache reads nor the input without them
+// are known; the context is its input count.
+func TestCallsKeepMissingCountsUnknown(t *testing.T) {
+	h := newHarness(t)
+	c := h.start()
+	thread, err := c.StartThread(ctx(t), codexapp.ThreadOptions{Model: "gpt-test", Cwd: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &callSink{}
+	if r, err := c.Turn(ctx(t), "fake:partialusage", codexapp.TurnOptions{ThreadID: thread, Model: "gpt-test"}, s); err != nil || r.Text != "partial" {
+		t.Fatalf("%+v %v", r, err)
+	}
+	calls := s.last()
+	if len(calls) != 1 {
+		t.Fatalf("calls: %+v", calls)
+	}
+	got := calls[0]
+	if got.Input != nil || got.CacheRead != nil || got.CacheWrite != nil || !is(got.Output, 23) || !is(got.Context, 999) || got.Window != nil {
+		t.Fatalf("counts: in %v read %v write %v out %v context %v window %v", got.Input, got.CacheRead, got.CacheWrite, got.Output, got.Context, got.Window)
 	}
 }

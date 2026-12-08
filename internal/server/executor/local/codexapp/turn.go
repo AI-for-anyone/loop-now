@@ -369,10 +369,14 @@ func (t *turn) notification(c *Client, method string, params json.RawMessage) {
 	case "thread/goal/cleared":
 		t.goalChanged("")
 	case "item/agentMessage/delta":
-		t.clock().Output(time.Now())
+		if p.Delta != "" {
+			t.clock().Output(time.Now())
+		}
 		t.delta(p.ItemID, p.Delta)
 	case "item/reasoning/summaryTextDelta", "item/reasoning/textDelta":
-		t.clock().Output(time.Now())
+		if p.Delta != "" {
+			t.clock().Output(time.Now())
+		}
 	case "item/started":
 		t.item(p.Item, false)
 	case "item/completed":
@@ -443,9 +447,9 @@ func (t *turn) item(raw json.RawMessage, completed bool) {
 	}
 	kind, _ := item["type"].(string)
 	id, _ := item["id"].(string)
-	if !completed && (kind == "agentMessage" || kind == "reasoning") {
-		// The model's reply or reasoning began: the call's first output. A tool item is not counted: Codex may start it
-		// after the call's usage came.
+	if !completed && kind == "reasoning" {
+		// The model's reasoning began: the call's first output. A reply item starts empty (its first text is the
+		// output), and a tool item is not counted: Codex may start it after the call's usage came.
 		t.clock().Output(time.Now())
 	}
 	if kind == "agentMessage" {
@@ -498,6 +502,14 @@ func (t *turn) item(raw json.RawMessage, completed bool) {
 		failed = true
 	}
 	t.sink.ToolEnded(id, name, failed)
+}
+
+// owns reports whether a notification about threadID and turnID is about this turn: its thread (a notification naming
+// none is taken as the turn's, as before Codex named it), and its current turn of Codex when both turn ids are known.
+func (t *turn) owns(threadID, turnID string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return (threadID == "" || threadID == t.threadID) && (turnID == "" || t.id == "" || turnID == t.id)
 }
 
 // clock is the turn's call timer (nil before its request went out).

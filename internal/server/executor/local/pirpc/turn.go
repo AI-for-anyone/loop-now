@@ -129,8 +129,9 @@ func (c *Client) handleLine(line []byte) {
 }
 
 // observeCall times the model calls of the active turn: turn_start begins one (Pi calls the model at the start of each
-// of its turns), the assistant message's first text, thinking or tool call is its first output, and its message_end
-// ends it with its usage; a tool's end moves the next call's start no earlier.
+// of its turns); the assistant message's first output is the start of thinking or of a tool call, or its first text (a
+// text block starts empty); its message_end ends it with its usage, a count Pi leaves out staying unknown; a tool's end
+// moves the next call's start no earlier.
 func (c *Client) observeCall(typ string, line []byte) {
 	switch typ {
 	case "turn_start", "message_start", "message_update", "message_end", "tool_execution_end":
@@ -150,11 +151,17 @@ func (c *Client) observeCall(typ string, line []byte) {
 	case "message_start", "message_update", "message_end":
 		var ev struct {
 			Message *struct {
-				Role  string     `json:"role"`
-				Usage *wireUsage `json:"usage"`
+				Role  string `json:"role"`
+				Usage *struct {
+					Input      *int64 `json:"input"`
+					Output     *int64 `json:"output"`
+					CacheRead  *int64 `json:"cacheRead"`
+					CacheWrite *int64 `json:"cacheWrite"`
+				} `json:"usage"`
 			} `json:"message"`
 			AssistantMessageEvent struct {
-				Type string `json:"type"`
+				Type  string `json:"type"`
+				Delta string `json:"delta"`
 			} `json:"assistantMessageEvent"`
 		}
 		if json.Unmarshal(line, &ev) != nil || ev.Message != nil && ev.Message.Role != "assistant" {
@@ -164,9 +171,13 @@ func (c *Client) observeCall(typ string, line []byte) {
 		case "message_start":
 			t.calls.Open()
 		case "message_update":
-			switch ev.AssistantMessageEvent.Type {
-			case "text_start", "text_delta", "thinking_start", "thinking_delta", "toolcall_start", "toolcall_delta":
+			switch e := ev.AssistantMessageEvent; e.Type {
+			case "thinking_start", "toolcall_start":
 				t.calls.Output(now)
+			case "text_delta", "thinking_delta", "toolcall_delta":
+				if e.Delta != "" {
+					t.calls.Output(now)
+				}
 			}
 		case "message_end":
 			if ev.Message == nil {
@@ -174,8 +185,14 @@ func (c *Client) observeCall(typ string, line []byte) {
 			}
 			var n runturn.CallCounts
 			if u := ev.Message.Usage; u != nil {
-				in, read, write, out := nonNeg(u.Input), nonNeg(u.CacheRead), nonNeg(u.CacheWrite), nonNeg(u.Output)
-				n = runturn.CallCounts{Input: &in, CacheRead: &read, CacheWrite: &write, Output: &out}
+				count := func(p *int64) *int64 {
+					if p == nil {
+						return nil
+					}
+					v := nonNeg(*p)
+					return &v
+				}
+				n = runturn.CallCounts{Input: count(u.Input), CacheRead: count(u.CacheRead), CacheWrite: count(u.CacheWrite), Output: count(u.Output)}
 			}
 			t.calls.End(now, n)
 		}

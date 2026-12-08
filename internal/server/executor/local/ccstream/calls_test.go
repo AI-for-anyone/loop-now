@@ -73,6 +73,9 @@ func TestCallsFromStreamEvents(t *testing.T) {
 		if !is(first.Input, 120) || !is(first.CacheWrite, 800) || !is(first.CacheRead, 15000) || !is(first.Output, 42) || !is(first.Context, 15920) {
 			t.Fatalf("turn %d: first call counts in %v write %v read %v out %v context %v", turn, first.Input, first.CacheWrite, first.CacheRead, first.Output, first.Context)
 		}
+		if ttft := second.FirstTokenAt.Sub(*second.StartedAt); ttft < 100*time.Millisecond {
+			t.Fatalf("turn %d: the second call's first output is its first text, 100ms after it began (an empty text block is none): %v", turn, ttft)
+		}
 		if second.StartedAt == nil || second.StartedAt.Sub(*first.EndedAt) < 60*time.Millisecond {
 			t.Fatalf("turn %d: second call should start at the tool result, 60ms after the first ended: %v vs %v", turn, second.StartedAt, first.EndedAt)
 		}

@@ -129,3 +129,22 @@ func TestCallsWithoutCallSink(t *testing.T) {
 	none.ToolEnded(time.Now())
 	none.End(time.Now(), CallCounts{})
 }
+
+// A quiet clock reports a call only at its end: a call the CLI never ends leaves nothing.
+func TestQuietCallsReportOnlyEnded(t *testing.T) {
+	base := time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
+	sink := &callSink{}
+	c := NewQuietCalls(sink, &base)
+	c.Output(at(base, 100))
+	if len(sink.got) != 0 {
+		t.Fatalf("reported before its end: %+v", sink.got)
+	}
+	c.End(at(base, 300), CallCounts{Context: n(10)})
+	c.Output(at(base, 400)) // a call that never ends
+	if len(sink.got) != 1 || !eqTime(sink.got[0].FirstTokenAt, at(base, 100)) || !eqTime(sink.got[0].EndedAt, at(base, 300)) {
+		t.Fatalf("reports: %+v", sink.got)
+	}
+	if ended, open := c.Ended(); ended != 1 || !open {
+		t.Fatalf("ended %d open %v", ended, open)
+	}
+}

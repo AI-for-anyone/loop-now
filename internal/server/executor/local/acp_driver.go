@@ -805,8 +805,7 @@ func (o acpObserver) TaskEnded(t acp.TaskEnd) {
 // the model the agent says it used, else the Agent's model.
 func (f acpFlavor) usageRecord(u acp.Usage, provider, model string) executor.Usage {
 	cache := u.CacheRead + u.CacheWrite
-	inside := f.inputCache == cacheInside ||
-		f.inputCache == cacheByTotal && cache > 0 && u.Total != nil && *u.Total == u.Input+u.Output
+	inside := f.inputHasCache(u)
 	input := u.Input
 	if inside {
 		input = max(u.Input-cache, 0)
@@ -829,11 +828,34 @@ func (f acpFlavor) usageRecord(u acp.Usage, provider, model string) executor.Usa
 	return r
 }
 
-// callCounts are a prompt's counts as the counts of its one model call: the input without the cached part, as in its
-// usage record.
+// inputHasCache reports whether the agent's input count includes the cached part (see acpInputCache).
+func (f acpFlavor) inputHasCache(u acp.Usage) bool {
+	return f.inputCache == cacheInside ||
+		f.inputCache == cacheByTotal && u.CacheRead+u.CacheWrite > 0 && u.Total != nil && *u.Total == u.Input+u.Output
+}
+
+// callCounts are a prompt's counts as the counts of its one model call, as in its usage record (the input without the
+// cached part); a count the agent left out stays unknown. When the agent's input includes the cache, that input is the
+// call's context, and the input without it is known only when both cache counts are.
 func (f acpFlavor) callCounts(u acp.Usage) runturn.CallCounts {
-	r := f.usageRecord(u, "", "")
-	return runturn.CallCounts{Input: &r.Input, CacheRead: &r.CacheRead, CacheWrite: &r.CacheWrite, Output: &r.Output}
+	given := func(v int64, ok bool) *int64 {
+		if !ok {
+			return nil
+		}
+		return &v
+	}
+	n := runturn.CallCounts{CacheRead: given(u.CacheRead, u.Given.CacheRead), CacheWrite: given(u.CacheWrite, u.Given.CacheWrite), Output: given(u.Output, u.Given.Output)}
+	switch {
+	case !u.Given.Input:
+	case f.inputHasCache(u):
+		n.Context = given(u.Input, true)
+		if u.Given.CacheRead && u.Given.CacheWrite {
+			n.Input = given(max(u.Input-u.CacheRead-u.CacheWrite, 0), true)
+		}
+	default:
+		n.Input = given(u.Input, true)
+	}
+	return n
 }
 
 // ready opens the connection and the session: it loads the recorded session (its replayed history is not passed on) or

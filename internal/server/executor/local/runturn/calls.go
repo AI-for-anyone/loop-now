@@ -46,12 +46,20 @@ type Calls struct {
 	cur   *Call
 	last  *Call
 	ended int
+	// quiet: a call is reported only once it ended (see NewQuietCalls).
+	quiet bool
 }
 
 // NewCalls tracks the calls of a turn whose calls go to sink; since is when the message reached the CLI, nil when the
 // CLI began the turn by itself.
 func NewCalls(sink any, since *time.Time) *Calls {
 	return &Calls{sink: sink, since: since}
+}
+
+// NewQuietCalls is NewCalls for a CLI that may make calls it never reports one by one (Grok gives a prompt's call count
+// only): a call is reported once its end came, not at its first output, so one the CLI never ends leaves nothing behind.
+func NewQuietCalls(sink any, since *time.Time) *Calls {
+	return &Calls{sink: sink, since: since, quiet: true}
 }
 
 // Since moves the start of the next call to at, when the CLI says when it begins one (Pi's turn_start).
@@ -106,9 +114,11 @@ func (c *Calls) Output(at time.Time) {
 		return
 	}
 	call.FirstTokenAt = &at
-	snap := *call
+	snap, quiet := *call, c.quiet
 	c.mu.Unlock()
-	ModelCall(c.sink, snap)
+	if !quiet {
+		ModelCall(c.sink, snap)
+	}
 }
 
 // End ends the open call at at with the counts given (opening one if none is) and reports it.

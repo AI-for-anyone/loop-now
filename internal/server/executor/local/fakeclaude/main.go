@@ -27,9 +27,9 @@
 //	                   [1m] context marker
 //	fake:streamcalls   make two model calls as the API stream gives them (claude --include-partial-messages): each
 //	                   message_start carries the input and cache counts, message_delta the output count; the first
-//	                   thinks and calls Bash, whose result comes 60 ms after it ended, the second replies streamed; 40 ms
-//	                   pass before each call's first output and 80 ms of output; the result's modelUsage gives the
-//	                   model's contextWindow (200000)
+//	                   thinks and calls Bash, whose result comes 60 ms after it ended, the second replies streamed (its
+//	                   text block starts empty, 60 ms before its first text); 40 ms pass before each call's first block
+//	                   and 80 ms of output; the result's modelUsage gives the model's contextWindow (200000)
 //	fake:background <dur> <cmd>
 //	                   run <cmd> with the Bash tool in the background (as Claude Code 2.1.332 reports it: background_tasks_changed,
 //	                   task_started, a tool result naming the task and its output file), reply started; <dur> after this
@@ -711,6 +711,7 @@ func turn(f flags, sess *session, model, text string, images, prior int, lines c
 		start("msg_stream_2", 30, 0, 15950)
 		lastReply = "streamed"
 		stream(nil, map[string]any{"type": "content_block_start", "index": 0, "content_block": map[string]any{"type": "text", "text": ""}})
+		time.Sleep(60 * time.Millisecond) // an empty text block is no output yet
 		stream(nil, map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": "text_delta", "text": "stream"}})
 		time.Sleep(80 * time.Millisecond)
 		stream(nil, map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": "text_delta", "text": "ed"}})

@@ -144,7 +144,7 @@ func (c *Client) beginSelfTurn(sessionID, promptID string) {
 	}
 	st := hook(about)
 	t := &turn{sessionID: sessionID, sink: st, done: make(chan struct{}), changed: make(chan struct{}, 1), tools: map[string]openTool{},
-		self: promptID, end: st.End, calls: runturn.NewCalls(st, nil)}
+		self: promptID, end: st.End, calls: runturn.NewQuietCalls(st, nil)}
 	c.mu.Lock()
 	if c.turn != nil {
 		c.mu.Unlock()
@@ -260,7 +260,7 @@ func (c *Client) ownReply(u sessionUpdate) *turn {
 	}
 	st := hook("")
 	nt := &turn{sessionID: u.SessionID, sink: st, done: make(chan struct{}), changed: make(chan struct{}, 1), tools: map[string]openTool{},
-		self: ownReply, end: st.End, calls: runturn.NewCalls(st, nil)}
+		self: ownReply, end: st.End, calls: runturn.NewQuietCalls(st, nil)}
 	c.mu.Lock()
 	if c.turn != nil {
 		t = c.turn

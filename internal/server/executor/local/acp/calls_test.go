@@ -41,9 +41,17 @@ func (s *callSink) last() []runturn.Call {
 
 func is(p *int64, want int64) bool { return p != nil && *p == want }
 
-// testCounts maps a prompt's usage as is (the executor's flavors map what the input includes).
+// testCounts maps a prompt's usage as is (the executor's flavors map what the input includes), leaving out what the
+// agent did not give.
 func testCounts(u acp.Usage) runturn.CallCounts {
-	return runturn.CallCounts{Input: &u.Input, CacheRead: &u.CacheRead, CacheWrite: &u.CacheWrite, Output: &u.Output}
+	given := func(v int64, ok bool) *int64 {
+		if !ok {
+			return nil
+		}
+		return &v
+	}
+	return runturn.CallCounts{Input: given(u.Input, u.Given.Input), CacheRead: given(u.CacheRead, u.Given.CacheRead), CacheWrite: given(u.CacheWrite, u.Given.CacheWrite),
+		Output: given(u.Output, u.Given.Output)}
 }
 
 // Each usage_update ends a call with the context and window it gives; a thought or text is a call's first output and a
@@ -99,5 +107,43 @@ func TestOneCallTakesThePromptsCounts(t *testing.T) {
 		if (got.Window != nil) != tc.window {
 			t.Fatalf("%s: window %v", tc.flavor, got.Window)
 		}
+	}
+}
+
+// A prompt that says it made several calls and ended none of them with usage_update leaves no call: its output alone
+// is not a call that ended (Grok's modelCalls with no per-call figures).
+func TestSeveralCallsWithoutUsageUpdatesLeaveNone(t *testing.T) {
+	for _, flavor := range []string{"grok", "agy"} {
+		h := newHarness(t, flavor)
+		c, _ := h.start(acp.Options{CallCounts: testCounts})
+		s := &callSink{}
+		r, err := c.Prompt(ctx(t), newSession(t, c, h), "fake:multicall", s)
+		if err != nil || r.Text != "called" {
+			t.Fatalf("%s: %+v %v", flavor, r, err)
+		}
+		if calls := s.last(); len(calls) != 0 {
+			t.Fatalf("%s: calls %+v", flavor, calls)
+		}
+	}
+}
+
+// Counts the agent leaves out of a one-call prompt stay unknown; the context is then usage_update's.
+func TestOneCallKeepsMissingCountsUnknown(t *testing.T) {
+	h := newHarness(t, "agy")
+	c, _ := h.start(acp.Options{CallCounts: testCounts})
+	s := &callSink{}
+	if r, err := c.Prompt(ctx(t), newSession(t, c, h), "fake:partialusage", s); err != nil || r.Text != "partial" {
+		t.Fatalf("%+v %v", r, err)
+	}
+	calls := s.last()
+	if len(calls) != 1 {
+		t.Fatalf("calls: %+v", calls)
+	}
+	got := calls[0]
+	if !is(got.Input, 999) || !is(got.Output, 23) || got.CacheRead != nil || got.CacheWrite != nil || !is(got.Context, 1022) || !is(got.Window, 1048576) {
+		t.Fatalf("counts: in %v out %v read %v write %v context %v window %v", got.Input, got.Output, got.CacheRead, got.CacheWrite, got.Context, got.Window)
+	}
+	if got.FirstTokenAt == nil {
+		t.Fatal("no first output")
 	}
 }

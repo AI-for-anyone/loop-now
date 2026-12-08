@@ -107,8 +107,10 @@ type wireEvent struct {
 		Name string `json:"name"`
 	} `json:"content_block"`
 	Delta struct {
-		Type string `json:"type"`
-		Text string `json:"text"`
+		Type        string `json:"type"`
+		Text        string `json:"text"`
+		Thinking    string `json:"thinking"`
+		PartialJSON string `json:"partial_json"`
 	} `json:"delta"`
 	Message struct {
 		Model string         `json:"model"`
@@ -534,16 +536,24 @@ func (c *Client) handleLine(line []byte) {
 }
 
 // callEvent times the session's model calls from the API stream events: message_start opens a call with its input
-// counts, its first content block is its first output, message_delta gives its output count and message_stop ends it,
-// with the model's window from Claude Code's last report of it.
+// counts; its first output is the start of thinking or of a tool call, or the first text (a text block starts empty);
+// message_delta gives its output count and message_stop ends it, with the model's window from Claude Code's last report
+// of it.
 func (c *Client) callEvent(t *turn, ev wireEvent) {
 	switch ev.Type {
 	case "message_start":
 		t.calls.Open()
 		t.calls.Set(ev.Message.Usage.counts(false))
 		t.callModel = callModel(ev.Message.Model)
-	case "content_block_start", "content_block_delta":
-		t.calls.Output(time.Now())
+	case "content_block_start":
+		switch ev.ContentBlock.Type {
+		case "thinking", "redacted_thinking", "tool_use", "server_tool_use":
+			t.calls.Output(time.Now())
+		}
+	case "content_block_delta":
+		if ev.Delta.Text != "" || ev.Delta.Thinking != "" || ev.Delta.PartialJSON != "" {
+			t.calls.Output(time.Now())
+		}
 	case "message_delta":
 		t.calls.Set(ev.Usage.counts(true))
 	case "message_stop":

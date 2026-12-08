@@ -243,7 +243,8 @@ type turn struct {
 	end  func(runturn.Result)
 	// hidden leaves Options.Hidden out of the reply's text.
 	hidden hiddenText
-	// calls times the model calls of the prompt (nil: none kept).
+	// calls times the model calls of the prompt (nil: none kept); a call is reported once it ended (usage_update), as
+	// an agent may make calls it never reports one by one.
 	calls *runturn.Calls
 }
 
@@ -273,7 +274,7 @@ func (c *Client) Prompt(ctx context.Context, sessionID, text string, sink runtur
 	}
 	sent := time.Now()
 	t := &turn{sessionID: sessionID, sink: sink, done: make(chan struct{}), changed: make(chan struct{}, 1), tools: map[string]openTool{},
-		calls: runturn.NewCalls(sink, &sent)}
+		calls: runturn.NewQuietCalls(sink, &sent)}
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
@@ -560,9 +561,11 @@ func (c *Client) update(params json.RawMessage) {
 	t.mu.Unlock()
 	switch u.Kind {
 	case "agent_message_chunk", "agent_thought_chunk":
-		// The model's text or thought: its call's output. A tool call is not counted: the agent may announce it after
-		// the call's usage_update.
-		t.calls.Output(time.Now())
+		// The model's text or thought: its call's output (an empty chunk is none). A tool call is not counted: the agent
+		// may announce it after the call's usage_update.
+		if u.Text != "" {
+			t.calls.Output(time.Now())
+		}
 	case "tool_call_update":
 		if u.Status == "completed" || u.Status == "failed" {
 			t.calls.ToolEnded(time.Now())

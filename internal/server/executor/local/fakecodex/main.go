@@ -27,8 +27,10 @@
 //	fake:usage          report token usage and rate limits, then reply usage
 //	fake:calls          two model calls as codex 0.172 reports them: a reasoning item 40 ms after the turn started and a
 //	                    command item, the call's usage (thread/tokenUsage/updated with its last breakdown and
-//	                    modelContextWindow 258400), the command's end 60 ms later; then 40 ms on, the reply streamed over
-//	                    80 ms and the second call's usage; reply called
+//	                    modelContextWindow 258400), the command's end 60 ms later; then 40 ms on, an empty reply item,
+//	                    60 ms on its text streamed over 80 ms and the second call's usage, then the usage of a call of
+//	                    another thread; reply called
+//	fake:partialusage   reply partial, then a call's usage with only inputTokens 999 and outputTokens 23 (no cached part)
 //	fake:exit           stream a little text, then exit with code 3
 //	fake:whole          send the reply as one completed item without deltas
 //	fake:two            reply with two message items, first and second
@@ -743,11 +745,18 @@ func (s *server) turn(t *thread, turnID string, p map[string]any, stop chan stru
 		time.Sleep(40 * time.Millisecond)
 		msg := newID()
 		s.notify("item/started", map[string]any{"threadId": tid, "turnId": turnID, "item": map[string]any{"type": "agentMessage", "id": msg, "text": ""}, "startedAtMs": 0})
+		time.Sleep(60 * time.Millisecond) // an empty item is no output yet
 		s.notify("item/agentMessage/delta", map[string]any{"threadId": tid, "turnId": turnID, "itemId": msg, "delta": "call"})
 		time.Sleep(80 * time.Millisecond)
 		s.notify("item/agentMessage/delta", map[string]any{"threadId": tid, "turnId": turnID, "itemId": msg, "delta": "ed"})
 		s.notify("item/completed", map[string]any{"threadId": tid, "turnId": turnID, "item": map[string]any{"type": "agentMessage", "id": msg, "text": "called"}})
 		usage(5200, 5000, 30)
+		s.notify("thread/tokenUsage/updated", map[string]any{"threadId": "other-thread", "turnId": "other-turn", "tokenUsage": map[string]any{
+			"last": map[string]any{"inputTokens": 98765, "cachedInputTokens": 2345, "outputTokens": 999}, "modelContextWindow": 200000}})
+	case "fake:partialusage":
+		reply("partial")
+		s.notify("thread/tokenUsage/updated", map[string]any{"threadId": tid, "turnId": turnID, "tokenUsage": map[string]any{
+			"last": map[string]any{"inputTokens": 999, "outputTokens": 23}}})
 	case "fake:exit":
 		s.notify("item/agentMessage/delta", map[string]any{"threadId": tid, "turnId": turnID, "itemId": newID(), "delta": "partial"})
 		time.Sleep(50 * time.Millisecond)

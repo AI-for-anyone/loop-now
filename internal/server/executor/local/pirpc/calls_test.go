@@ -68,3 +68,38 @@ func TestCallsFromAssistantMessages(t *testing.T) {
 		t.Fatalf("the reply streams in 3 parts 40ms apart: %v", gen)
 	}
 }
+
+// A count Pi leaves out of a message's usage stays unknown (and so does the context it needs); a text block that starts
+// empty is no output yet: the call's first output is its first text.
+func TestCallsKeepMissingCountsAndWaitForText(t *testing.T) {
+	f := newPipeFake(t)
+	rec := &callRecorder{recorder: newRecorder()}
+	ch := goPrompt(testCtx(t), f.c, "hi", rec)
+	id := f.expect("prompt")
+	assistant := func(content []any) map[string]any {
+		return map[string]any{"role": "assistant", "content": content, "provider": "anthropic", "model": "m", "stopReason": "stop",
+			"usage": map[string]any{"input": 999, "output": 23}}
+	}
+	f.send(okResp(id, "prompt", map[string]any{"disposition": "started"}),
+		`{"type":"turn_start"}`,
+		jsonLine(map[string]any{"type": "message_start", "message": assistant(nil)}),
+		jsonLine(map[string]any{"type": "message_update", "assistantMessageEvent": map[string]any{"type": "text_start", "contentIndex": 0}}))
+	time.Sleep(120 * time.Millisecond)
+	f.send(jsonLine(map[string]any{"type": "message_update", "assistantMessageEvent": map[string]any{"type": "text_delta", "contentIndex": 0, "delta": "ok"}}),
+		jsonLine(map[string]any{"type": "message_end", "message": assistant([]any{map[string]any{"type": "text", "text": "ok"}})}),
+		evSettled(false))
+	if out := recvPrompt(t, ch); out.err != nil || out.res.Outcome != OutcomeCompleted {
+		t.Fatalf("%+v %v", out.res, out.err)
+	}
+	calls := rec.last()
+	if len(calls) != 1 {
+		t.Fatalf("calls: %+v", calls)
+	}
+	c := calls[0]
+	if !is(c.Input, 999) || !is(c.Output, 23) || c.CacheRead != nil || c.CacheWrite != nil || c.Context != nil {
+		t.Fatalf("counts: in %v out %v read %v write %v context %v", c.Input, c.Output, c.CacheRead, c.CacheWrite, c.Context)
+	}
+	if ttft := c.FirstTokenAt.Sub(*c.StartedAt); ttft < 120*time.Millisecond {
+		t.Fatalf("first output %v after the start; the empty text block is no output", ttft)
+	}
+}
