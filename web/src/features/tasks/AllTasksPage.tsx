@@ -45,7 +45,7 @@ export function AllTasksPage() {
   const counts = view.query.data?.counts
   const phone = usePhoneShell()
   const [filtersOpen, setFiltersOpen] = useState(() => view.state.q !== '' || view.state.agent !== '' || view.state.project !== '')
-  const needsYou = useNeedsYouTasks(view.selectedProject?.id, phone)
+  const needsYou = useNeedsYouTasks(view.selectedProject?.id, phone, view.state)
 
   return (
     <PageFrame>

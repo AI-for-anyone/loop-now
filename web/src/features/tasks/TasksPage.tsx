@@ -50,7 +50,7 @@ function ProjectTasks({ project }: { project: Schemas['Project'] }) {
   const counts = view.query.data?.counts
   const phone = usePhoneShell()
   const [filtersOpen, setFiltersOpen] = useState(() => view.state.q !== '' || view.state.agent !== '')
-  const needsYou = useNeedsYouTasks(project.id, phone)
+  const needsYou = useNeedsYouTasks(project.id, phone, view.state)
 
   return (
     <PageFrame>

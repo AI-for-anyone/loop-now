@@ -300,6 +300,70 @@ describe('phone shell', () => {
     expect(screen.queryByText('Timer only')).toBeNull()
   })
 
+  it('"Needs you" reads every page of active tasks, counts only what the search keeps, and follows the order', async () => {
+    const base = makeTaskDetail(defaultProject.id, defaultProject.name).task
+    const minute = (n: number) => new Date(Date.UTC(2026, 10, 2, 0, 0, 0) + n * 60_000).toISOString()
+    const task = (n: number, title: string, status: Schemas['TaskStatus'], updated: number): Schemas['TaskSummary'] => ({
+      ...base,
+      id: `00000000-0000-7000-8000-${String(n).padStart(12, '0')}`,
+      number: n,
+      title,
+      status,
+      reason: null,
+      reasonCode: null,
+      updatedAt: minute(updated),
+      createdAt: minute(updated),
+      currentNodeRunId: `00000000-0000-7000-8001-${String(n).padStart(12, '0')}`,
+      currentNodes: [{ nodeRunId: `00000000-0000-7000-8001-${String(n).padStart(12, '0')}`, stepId: 'work', stepTitle: 'Work', agentId: agent.id, branch: null }],
+    })
+    // 150 busy tasks updated after #5, so #5 (waiting for an approval) is on the second page of active tasks; #3 asks a question.
+    const busy = Array.from({ length: 150 }, (_, i) => task(1000 + i, `Busy ${i}`, 'running', 100 + i))
+    const tasks = [...busy, task(3, 'Colour question', 'waiting', 50), task(5, 'Approval needed', 'running', 10)]
+    const question = makeInboxMessage({
+      from: agentParty(agent),
+      to: consoleParty,
+      text: 'Which colour?',
+      task: { taskId: tasks[150].id, nodeRunId: tasks[150].currentNodes[0].nodeRunId, runtimeId: '00000000-0000-7000-8000-000000000999' },
+      question: { options: [{ id: '1', label: 'Blue' }, { id: '2', label: 'Red' }], expiresAt: '2026-10-13T08:00:00Z', state: 'open', answer: null },
+    })
+    const approvalNode = tasks[151].currentNodes[0].nodeRunId
+    const seen: URLSearchParams[] = []
+    server.use(
+      ...baseHandlers([agent]),
+      http.get(projectsUrl, () => HttpResponse.json({ projects: [defaultProject] })),
+      http.get(apiUrl('/inbox/pending'), () => HttpResponse.json(pendingOf([question], () => defaultProject.id))),
+      http.get(apiUrl('/tasks/:taskId/nodes/:nodeRunId/permission-requests'), ({ params }) =>
+        HttpResponse.json({
+          taskId: String(params.taskId),
+          nodeRunId: String(params.nodeRunId),
+          runtimeId: '00000000-0000-7000-8000-000000000999',
+          requests: params.nodeRunId === approvalNode ? [makePermissionRequest({ title: 'make deploy' })] : [],
+        }),
+      ),
+      taskListHandler(tasks, seen),
+    )
+    const { router } = renderRoutes(routes, `${tasksPath(defaultProject.name)}?status=waiting`)
+    const group = await screen.findByRole('group', { name: 'Status filter' })
+    await waitFor(() => expect(within(group).getAllByRole('button')[1]).toHaveTextContent('Needs you2'))
+    expect(seen.map((params) => params.get('page'))).toContain('2')
+    const titles = () => screen.getAllByText(/^(Colour question|Approval needed)$/).map((node) => node.textContent)
+    await waitFor(() => expect(titles()).toEqual(['Colour question', 'Approval needed']))
+
+    // Number, low to high: #3 before #5.
+    await router.navigate(`${tasksPath(defaultProject.name)}?status=waiting&sort=number&order=asc`)
+    await waitFor(() => expect(titles()).toEqual(['Colour question', 'Approval needed']))
+    await router.navigate(`${tasksPath(defaultProject.name)}?status=waiting&sort=number&order=desc`)
+    await waitFor(() => expect(titles()).toEqual(['Approval needed', 'Colour question']))
+
+    // A search the waiting tasks do not match: Needs you 0 and its empty line, as the other tabs count it.
+    await router.navigate(`${tasksPath(defaultProject.name)}?status=waiting&q=Busy%201`)
+    await waitFor(() => expect(within(screen.getByRole('group', { name: 'Status filter' })).getAllByRole('button')[1]).toHaveTextContent('Needs you0'))
+    expect(screen.getByText('No task is waiting for you')).toBeInTheDocument()
+    await router.navigate(`${tasksPath(defaultProject.name)}?status=waiting&q=%235`)
+    await waitFor(() => expect(within(screen.getByRole('group', { name: 'Status filter' })).getAllByRole('button')[1]).toHaveTextContent('Needs you1'))
+    expect(titles()).toEqual(['Approval needed'])
+  })
+
   it("the drawer's search finds tasks by title too", async () => {
     const base = makeTaskDetail(defaultProject.id, defaultProject.name).task
     const tasks: Schemas['TaskSummary'][] = [

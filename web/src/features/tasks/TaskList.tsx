@@ -274,7 +274,7 @@ export function TaskListBody({
   needsYou?: { tasks: Schemas['TaskSummary'][]; loading: boolean; error: unknown }
 }) {
   const { query, filtered, clear } = view
-  if (needsYou && view.state.status === 'waiting') return <NeedsYouList view={view} needsYou={needsYou} rows={rows} />
+  if (needsYou && view.state.status === 'waiting') return <NeedsYouList needsYou={needsYou} rows={rows} />
   const data = query.data
   return (
     <>
@@ -300,24 +300,16 @@ export function TaskListBody({
   )
 }
 
-// The Needs you list: every task waiting for the person (there are few, so no pages), narrowed by the search and the Agent filter.
+// The Needs you list: every task waiting for the person (there are few, so no pages), already narrowed by the search and the Agent
+// filter and in the list's order (see needs-you.ts).
 function NeedsYouList({
-  view,
   needsYou,
   rows,
 }: {
-  view: TaskListView
   needsYou: { tasks: Schemas['TaskSummary'][]; loading: boolean; error: unknown }
   rows: (tasks: Schemas['TaskSummary'][]) => ReactNode
 }) {
-  const q = view.state.q.trim().toLowerCase()
-  const number = /^#?(\d+)$/.exec(q)?.[1]
-  const agent = view.state.agent
-  const tasks = needsYou.tasks.filter(
-    (task) =>
-      (!q || task.title.toLowerCase().includes(q) || (task.branch ?? '').toLowerCase().includes(q) || (number !== undefined && task.number === Number(number))) &&
-      (!agent || task.currentAgentId === agent || task.currentNodes.some((node) => node.agentId === agent)),
-  )
+  const { tasks } = needsYou
   return (
     <>
       <ErrorAlert error={needsYou.error} />
