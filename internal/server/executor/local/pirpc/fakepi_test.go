@@ -69,6 +69,22 @@ func TestFakeStepsStreamTextBetweenTools(t *testing.T) {
 	}
 }
 
+func TestFakeStepsKeepIndentedCodeBetweenTools(t *testing.T) {
+	p := startFake(t, nil)
+	rec := newRecorder()
+	res, err := p.Prompt(testCtx(t), "!step=First. !step=____echo_hello !text=Done.", rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "First.\n\n    echo hello\n\nDone."
+	if got := rec.text(); got != want {
+		t.Fatalf("streamed text = %q, want %q", got, want)
+	}
+	if res.Outcome != OutcomeCompleted || res.Text != want {
+		t.Fatalf("ended with %s, text = %q, want %q", res.Outcome, res.Text, want)
+	}
+}
+
 func TestFakeErrorStopReason(t *testing.T) {
 	p := startFake(t, nil)
 	ctx := testCtx(t)
