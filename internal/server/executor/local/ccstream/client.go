@@ -54,6 +54,8 @@ type Options struct {
 	// SelfQuiet ends a turn Claude Code began by itself once no output has come for this long (its result may be
 	// lost), so the next message does not wait for it for good; 0 means 10 minutes.
 	SelfQuiet time.Duration
+	// Clock tells when each line of output was read, which times the model calls; nil is the wall clock.
+	Clock runturn.Clock
 }
 
 // Observer receives usage and events whether or not a turn is in progress; inTurn tells whether it happened during a
@@ -469,7 +471,7 @@ func (c *Client) Prompt(ctx context.Context, text string, sink runturn.Sink, ima
 		return runturn.Result{}, errors.New("ccstream: the previous turn has not ended yet")
 	}
 	t := newTurn(sink)
-	sent := time.Now()
+	sent := c.o.Clock.At(nil)
 	t.calls = runturn.NewCalls(sink, &sent)
 	c.turn = t
 	waitInit := c.init == nil && c.o.InitTimeout > 0

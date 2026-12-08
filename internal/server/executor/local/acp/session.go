@@ -272,7 +272,7 @@ func (c *Client) Prompt(ctx context.Context, sessionID, text string, sink runtur
 	for _, img := range images {
 		blocks = append(blocks, map[string]any{"type": "image", "data": img.Data, "mimeType": img.MimeType})
 	}
-	sent := time.Now()
+	sent := c.o.Clock.At(nil)
 	t := &turn{sessionID: sessionID, sink: sink, done: make(chan struct{}), changed: make(chan struct{}, 1), tools: map[string]openTool{},
 		calls: runturn.NewQuietCalls(sink, &sent)}
 	c.mu.Lock()
@@ -330,7 +330,7 @@ func (c *Client) Prompt(ctx context.Context, sessionID, text string, sink runtur
 				}
 				_ = json.Unmarshal(r.result, &out)
 				c.observe(r.result)
-				c.promptCalls(t, r.result)
+				c.promptCalls(t, r.result, r.at)
 				c.stopped(t, out.StopReason)
 			}
 		case <-t.done:
@@ -345,8 +345,9 @@ func (c *Client) Prompt(ctx context.Context, sessionID, text string, sink runtur
 
 // promptCalls gives a prompt that made a single model call its counts: the prompt's usage is that call's when one
 // usage_update ended a call in it (Antigravity), or when the agent says it made one call and sent no usage_update
-// (Grok's modelCalls), which ends the call. With more calls the prompt's counts are not split among them.
-func (c *Client) promptCalls(t *turn, result json.RawMessage) {
+// (Grok's modelCalls), which ends the call at the answer (read at at). With more calls the prompt's counts are not split
+// among them.
+func (c *Client) promptCalls(t *turn, result json.RawMessage, at time.Time) {
 	if c.o.CallCounts == nil {
 		return
 	}
@@ -358,7 +359,7 @@ func (c *Client) promptCalls(t *turn, result json.RawMessage) {
 	case ended == 1 && !open:
 		t.calls.Amend(c.o.CallCounts(u))
 	case ended == 0 && u.Calls != nil && *u.Calls == 1:
-		t.calls.End(time.Now(), c.o.CallCounts(u))
+		t.calls.End(at, c.o.CallCounts(u))
 	}
 }
 
@@ -508,7 +509,8 @@ func parseUpdate(params json.RawMessage) (sessionUpdate, bool) {
 	return u, true
 }
 
-func (c *Client) update(params json.RawMessage) {
+// update handles a session/update notification, read at at.
+func (c *Client) update(params json.RawMessage, at time.Time) {
 	u, ok := parseUpdate(params)
 	if !ok {
 		return
@@ -564,15 +566,15 @@ func (c *Client) update(params json.RawMessage) {
 		// The model's text or thought: its call's output (an empty chunk is none). A tool call is not counted: the agent
 		// may announce it after the call's usage_update.
 		if u.Text != "" {
-			t.calls.Output(time.Now())
+			t.calls.Output(at)
 		}
 	case "tool_call_update":
 		if u.Status == "completed" || u.Status == "failed" {
-			t.calls.ToolEnded(time.Now())
+			t.calls.ToolEnded(at)
 		}
 	case "usage_update":
 		// One usage_update follows each model call (Antigravity 1.5.14): it ends the call, with the context it gives.
-		t.calls.End(time.Now(), runturn.CallCounts{Context: u.Used, Window: u.Size})
+		t.calls.End(at, runturn.CallCounts{Context: u.Used, Window: u.Size})
 	}
 	switch u.Kind {
 	case "agent_message_chunk":

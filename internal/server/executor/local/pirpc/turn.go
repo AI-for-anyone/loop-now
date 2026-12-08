@@ -47,7 +47,7 @@ func (c *Client) handleLine(line []byte) {
 		c.observeMessageEnd(line)
 	}
 	c.observeLine(head.Type, line)
-	c.observeCall(head.Type, line)
+	c.observeCall(head.Type, line, c.clock.At(line))
 	switch head.Type {
 	case "extension_ui_request":
 		c.extensionUI(line)
@@ -131,8 +131,8 @@ func (c *Client) handleLine(line []byte) {
 // observeCall times the model calls of the active turn: turn_start begins one (Pi calls the model at the start of each
 // of its turns); the assistant message's first output is the first event that carries some: text, thinking or tool
 // input, or a tool call's name (blocks start empty); its message_end ends it with its usage, a count Pi leaves out staying
-// unknown; a tool's end moves the next call's start no earlier.
-func (c *Client) observeCall(typ string, line []byte) {
+// unknown; a tool's end moves the next call's start no earlier. now is when the line was read.
+func (c *Client) observeCall(typ string, line []byte, now time.Time) {
 	switch typ {
 	case "turn_start", "message_start", "message_update", "message_end", "tool_execution_end":
 	default:
@@ -142,7 +142,6 @@ func (c *Client) observeCall(typ string, line []byte) {
 	if t == nil || !t.active() {
 		return
 	}
-	now := time.Now()
 	switch typ {
 	case "turn_start":
 		t.calls.Since(now)
@@ -264,8 +263,8 @@ type turn struct {
 	calls *runturn.Calls
 }
 
-func newTurn(promptID string, sink TurnSink) *turn {
-	sent := time.Now()
+// newTurn is the turn of a prompt sent at sent.
+func newTurn(promptID string, sink TurnSink, sent time.Time) *turn {
 	return &turn{
 		promptID:  promptID,
 		sink:      sink,

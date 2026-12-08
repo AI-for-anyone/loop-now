@@ -406,6 +406,7 @@ func (c *Client) handleLine(line []byte) {
 	if json.Unmarshal(line, &m) != nil {
 		return
 	}
+	at := c.o.Clock.At(line) // when the line was read: the time of what it says
 	t := c.selfTurn(m)
 	if t != nil && t.self {
 		select {
@@ -454,7 +455,7 @@ func (c *Client) handleLine(line []byte) {
 			return
 		}
 		if active {
-			c.callEvent(t, ev)
+			c.callEvent(t, ev, at)
 		}
 		switch {
 		case ev.Type == "message_start":
@@ -532,7 +533,7 @@ func (c *Client) handleLine(line []byte) {
 				continue
 			}
 			if active {
-				t.calls.ToolEnded(time.Now())
+				t.calls.ToolEnded(at)
 			}
 			name, ok := t.tools[b.ToolUseID]
 			if !ok {
@@ -580,8 +581,8 @@ func (c *Client) handleLine(line []byte) {
 // callEvent times the session's model calls from the API stream events: message_start opens a call with its input
 // counts; its first output is the first event that carries some: a tool call's name, or text, thinking or tool input
 // (text and thinking blocks start empty); message_delta gives its output count and message_stop ends it, with the
-// model's window from Claude Code's last report of it.
-func (c *Client) callEvent(t *turn, ev wireEvent) {
+// model's window from Claude Code's last report of it. at is when the event was read.
+func (c *Client) callEvent(t *turn, ev wireEvent, at time.Time) {
 	switch ev.Type {
 	case "message_start":
 		t.calls.Open()
@@ -589,11 +590,11 @@ func (c *Client) callEvent(t *turn, ev wireEvent) {
 		t.callModel = callModel(ev.Message.Model)
 	case "content_block_start":
 		if b := ev.ContentBlock; b.Name != "" || b.Text != "" || b.Thinking != "" {
-			t.calls.Output(time.Now())
+			t.calls.Output(at)
 		}
 	case "content_block_delta":
 		if ev.Delta.Text != "" || ev.Delta.Thinking != "" || ev.Delta.PartialJSON != "" {
-			t.calls.Output(time.Now())
+			t.calls.Output(at)
 		}
 	case "message_delta":
 		t.calls.Set(ev.Usage.counts(true))
@@ -602,7 +603,7 @@ func (c *Client) callEvent(t *turn, ev wireEvent) {
 		if w, ok := c.windows[t.callModel]; ok {
 			n.Window = &w
 		}
-		t.calls.End(time.Now(), n)
+		t.calls.End(at, n)
 	}
 }
 

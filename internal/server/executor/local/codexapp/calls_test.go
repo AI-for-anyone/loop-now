@@ -3,10 +3,10 @@ package codexapp_test
 import (
 	"sync"
 	"testing"
-	"time"
 
 	"loop-now/internal/server/executor/local/codexapp"
 	"loop-now/internal/server/executor/local/runturn"
+	"loop-now/internal/server/executor/local/runturn/runturntest"
 )
 
 type callSink struct {
@@ -42,11 +42,14 @@ func (s *callSink) last() []runturn.Call {
 func is(p *int64, want int64) bool { return p != nil && *p == want }
 
 // Each thread/tokenUsage/updated ends a call with its last breakdown (input without the cached part, the cached part
-// as cache reads, no cache writes) and the window; the reasoning or the reply beginning is the first output; the second
-// call starts when the command's result came back, after the first call's usage.
+// as cache reads, no cache writes) and the window; the first call starts when Codex says its turn started, the reasoning
+// or the reply beginning is the first output (an empty item is none); the second call starts when the command's result
+// came back, after the first call's usage. The times are checked against the message each should come from, as read by
+// the client (each message has a time of its own).
 func TestCallsFromTokenUsage(t *testing.T) {
 	h := newHarness(t)
-	c := h.start()
+	clock := &runturntest.LineClock{}
+	c := h.startWith(codexapp.Options{Clock: clock.Clock()})
 	thread, err := c.StartThread(ctx(t), codexapp.ThreadOptions{Model: "gpt-test", Cwd: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
@@ -62,16 +65,22 @@ func TestCallsFromTokenUsage(t *testing.T) {
 		t.Fatalf("calls: %+v", calls)
 	}
 	first, second := calls[0], calls[1]
-	if first.StartedAt == nil || first.FirstTokenAt == nil || first.EndedAt == nil || first.FirstTokenAt.Sub(*first.StartedAt) < 100*time.Millisecond ||
-		first.EndedAt.Sub(*first.FirstTokenAt) < 80*time.Millisecond {
-		t.Fatalf("first call times: %+v", first)
+	sent := clock.Own(1)
+	firstEnd := clock.Line(sent, `"thread/tokenUsage/updated"`)
+	commandEnd := clock.Line(firstEnd, `"item/completed"`, `"commandExecution"`)
+	clock.Expect(t, "first call's start (turn/started)", first.StartedAt, clock.Line(sent, `"turn/started"`))
+	clock.Expect(t, "first call's first output (its first reasoning text; the empty reasoning item is none)", first.FirstTokenAt,
+		clock.Line(sent, `"item/reasoning/summaryTextDelta"`))
+	clock.Expect(t, "first call's end (its usage)", first.EndedAt, firstEnd)
+	clock.Expect(t, "second call's start (the command's end)", second.StartedAt, commandEnd)
+	clock.Expect(t, "second call's first output (its first reply text; the empty reply item is none)", second.FirstTokenAt,
+		clock.Line(commandEnd, `"item/agentMessage/delta"`))
+	clock.Expect(t, "second call's end (its usage)", second.EndedAt, clock.Line(commandEnd, `"thread/tokenUsage/updated"`))
+	if t.Failed() {
+		t.FailNow()
 	}
 	if !is(first.Input, 1000) || !is(first.CacheRead, 4000) || first.CacheWrite != nil || !is(first.Output, 60) || !is(first.Context, 5000) || !is(first.Window, 258400) {
 		t.Fatalf("first call counts: in %v read %v write %v out %v context %v window %v", first.Input, first.CacheRead, first.CacheWrite, first.Output, first.Context, first.Window)
-	}
-	if second.StartedAt == nil || second.StartedAt.Sub(*first.EndedAt) < 60*time.Millisecond || second.FirstTokenAt == nil ||
-		second.FirstTokenAt.Sub(*second.StartedAt) < 100*time.Millisecond || second.EndedAt == nil {
-		t.Fatalf("second call times: %+v (first ended %v)", second, first.EndedAt)
 	}
 	if !is(second.Input, 200) || !is(second.CacheRead, 5000) || !is(second.Output, 30) || !is(second.Context, 5200) {
 		t.Fatalf("second call counts: %+v", second)

@@ -3,10 +3,10 @@ package acp_test
 import (
 	"sync"
 	"testing"
-	"time"
 
 	"loop-now/internal/server/executor/local/acp"
 	"loop-now/internal/server/executor/local/runturn"
+	"loop-now/internal/server/executor/local/runturn/runturntest"
 )
 
 type callSink struct {
@@ -55,10 +55,12 @@ func testCounts(u acp.Usage) runturn.CallCounts {
 }
 
 // Each usage_update ends a call with the context and window it gives; a thought or text is a call's first output and a
-// tool's end starts the next call. A prompt with more than one call keeps its counts to itself.
+// tool's end starts the next call. A prompt with more than one call keeps its counts to itself. The times are checked
+// against the message each should come from, as read by the client (each message has a time of its own).
 func TestCallsFromUsageUpdates(t *testing.T) {
 	h := newHarness(t, "agy")
-	c, _ := h.start(acp.Options{CallCounts: testCounts})
+	clock := &runturntest.LineClock{}
+	c, _ := h.start(acp.Options{CallCounts: testCounts, Clock: clock.Clock()})
 	s := &callSink{}
 	r, err := c.Prompt(ctx(t), newSession(t, c, h), "fake:calls", s)
 	if err != nil || r.Text != "called" {
@@ -69,15 +71,23 @@ func TestCallsFromUsageUpdates(t *testing.T) {
 		t.Fatalf("calls: %+v", calls)
 	}
 	first, second := calls[0], calls[1]
-	if first.StartedAt == nil || first.FirstTokenAt == nil || first.EndedAt == nil || first.FirstTokenAt.Sub(*first.StartedAt) < 40*time.Millisecond ||
-		first.EndedAt.Sub(*first.FirstTokenAt) < 80*time.Millisecond {
-		t.Fatalf("first call times: %+v", first)
+	sent := clock.Own(1)
+	firstEnd := clock.Line(sent, `"usage_update"`)
+	toolEnd := clock.Line(firstEnd, `"tool_call_update"`, `"completed"`)
+	clock.Expect(t, "first call's start (the prompt sent)", first.StartedAt, sent)
+	clock.Expect(t, "first call's first output (its thought)", first.FirstTokenAt, clock.Line(sent, `"agent_thought_chunk"`))
+	clock.Expect(t, "first call's end (its usage_update)", first.EndedAt, firstEnd)
+	clock.Expect(t, "second call's start (the tool's end)", second.StartedAt, toolEnd)
+	clock.Expect(t, "second call's first output (its text)", second.FirstTokenAt, clock.Line(toolEnd, `"agent_message_chunk"`))
+	clock.Expect(t, "second call's end (its usage_update)", second.EndedAt, clock.Line(toolEnd, `"usage_update"`))
+	if t.Failed() {
+		t.FailNow()
 	}
 	if !is(first.Context, 12000) || !is(first.Window, 1048576) || first.Input != nil || first.Output != nil {
 		t.Fatalf("first call counts: %+v", first)
 	}
-	if second.StartedAt == nil || second.StartedAt.Sub(*first.EndedAt) < 60*time.Millisecond || !is(second.Context, 12500) || second.Output != nil {
-		t.Fatalf("second call: %+v (first ended %v)", second, first.EndedAt)
+	if !is(second.Context, 12500) || second.Output != nil {
+		t.Fatalf("second call: %+v", second)
 	}
 }
 
@@ -88,9 +98,11 @@ func TestOneCallTakesThePromptsCounts(t *testing.T) {
 		flavor                       string
 		input, read, output, context int64
 		window                       bool
-	}{{"agy", 1200, 800, 30, 2000, true}, {"grok", 1931, 217, 31, 2148, false}} {
+		end                          string // what the line that ends the call holds
+	}{{"agy", 1200, 800, 30, 2000, true, `"usage_update"`}, {"grok", 1931, 217, 31, 2148, false, `"stopReason"`}} {
 		h := newHarness(t, tc.flavor)
-		c, _ := h.start(acp.Options{CallCounts: testCounts})
+		clock := &runturntest.LineClock{}
+		c, _ := h.start(acp.Options{CallCounts: testCounts, Clock: clock.Clock()})
 		s := &callSink{}
 		r, err := c.Prompt(ctx(t), newSession(t, c, h), "hello", s)
 		if err != nil || r.Text != "echo: hello" {
@@ -107,6 +119,9 @@ func TestOneCallTakesThePromptsCounts(t *testing.T) {
 		if (got.Window != nil) != tc.window {
 			t.Fatalf("%s: window %v", tc.flavor, got.Window)
 		}
+		sent := clock.Own(1)
+		clock.Expect(t, tc.flavor+": the call's start (the prompt sent)", got.StartedAt, sent)
+		clock.Expect(t, tc.flavor+": the call's end", got.EndedAt, clock.Line(sent, tc.end))
 	}
 }
 
