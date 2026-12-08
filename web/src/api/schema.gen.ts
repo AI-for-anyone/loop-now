@@ -8189,10 +8189,10 @@ export interface components {
         };
         /**
          * @description One model call of a reply, as the runtime's CLI reports it. A figure the CLI does not give is null; none is
-         *     estimated. What each CLI gives: Claude Code and Pi give every count (Claude Code's window comes from its last
-         *     turn's report for the model, so a process's first turn has none); Codex gives input with its cached part,
-         *     output and the window, not cache writes; Agent Client Protocol runtimes (Antigravity, Grok) give the context
-         *     and window of usage_update only, when they send it.
+         *     estimated. What each CLI gives: Claude Code every count, and the window from its last turn's report for the
+         *     model (none in a process's first turn); Pi every count, not the window; Codex input with its cached part,
+         *     output and the window, not cache writes; Agent Client Protocol runtimes (Antigravity, Grok) the context and
+         *     window of usage_update when they send it, and the prompt's counts when the prompt made a single call.
          */
         ModelCallStat: {
             /** @description The call's number in its reply, from 1 */

@@ -9040,7 +9040,8 @@ components:
           "run",
           "entries",
           "usage",
-          "nextCursor"
+          "nextCursor",
+          "calls"
         ],
         "properties": {
           "taskId": {
@@ -9096,6 +9097,13 @@ components:
                 "type": "null"
               }
             ]
+          },
+          "calls": {
+            "description": "The turn's model calls in order (seq), on every page; empty when none were kept",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModelCallStat"
+            }
           }
         }
       }
@@ -9314,6 +9322,48 @@ components:
           oneOf:
             - $ref: "#/components/schemas/RunErrorCode"
             - type: "null"
+    ModelCallStat:
+      description: |
+        One model call of a reply, as the runtime's CLI reports it. A figure the CLI does not give is null; none is
+        estimated. What each CLI gives: Claude Code every count, and the window from its last turn's report for the
+        model (none in a process's first turn); Pi every count, not the window; Codex input with its cached part,
+        output and the window, not cache writes; Agent Client Protocol runtimes (Antigravity, Grok) the context and
+        window of usage_update when they send it, and the prompt's counts when the prompt made a single call.
+      type: object
+      required: [seq, startedAt, firstTokenAt, endedAt, input, cacheRead, cacheWrite, output, context, contextWindow]
+      additionalProperties: false
+      properties:
+        seq: { type: integer, minimum: 1, description: "The call's number in its reply, from 1" }
+        startedAt:
+          description: |
+            When the call began, as Loop Now saw it: the message reached the CLI (the reply's first call), or the last
+            tool result before it came back (Pi: its turn_start). null when not seen, as in a reply the CLI began by
+            itself.
+          type: [string, "null"]
+          format: date-time
+        firstTokenAt:
+          description: When its first output came (text, thinking or a tool call); null before that
+          type: [string, "null"]
+          format: date-time
+        endedAt:
+          description: When it ended; null while it is still giving output, or when its end was never reported
+          type: [string, "null"]
+          format: date-time
+        input: { type: [integer, "null"], minimum: 0, description: "Input tokens, not counting cache reads and writes" }
+        cacheRead: { type: [integer, "null"], minimum: 0 }
+        cacheWrite: { type: [integer, "null"], minimum: 0 }
+        output: { type: [integer, "null"], minimum: 0 }
+        context:
+          description: |
+            The context the call used: its input with cache reads and writes (Codex: its input count, which has the
+            cached part; Agent Client Protocol runtimes: usage_update's used, the tokens in the context after the call)
+          type: [integer, "null"]
+          minimum: 0
+        contextWindow:
+          description: The model's context window as the CLI states it; null when it does not (use the model list's contextWindow)
+          type: [integer, "null"]
+          minimum: 0
+
     TimelineModelCall:
       description: One usage record from a model call (assistant), the tool itself (tool), context compaction (compaction), cache warming (cache_warm) or something else (other)
       type: object
