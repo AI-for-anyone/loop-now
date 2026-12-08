@@ -3,6 +3,7 @@ import { useCallback, useEffect, useReducer, useRef } from 'react'
 import { api, ApiError, call, type Schemas } from '@/api/client'
 import { connectAgentEvents, type AgentEvent } from '@/api/events'
 import { keys, updateRunInMessages, upsertMessage } from '@/api/queries'
+import { callStatsKeys } from '@/api/call-stats'
 import { config } from '@/config'
 import { isNotFound } from '@/lib/errors'
 import { initialLiveState, liveReducer } from './live-state'
@@ -24,6 +25,7 @@ function syncCache(client: QueryClient, agentId: string, event: AgentEvent) {
     case 'snapshot':
       client.setQueryData(['agentStatus', agentId], sleepProjections(client).status(event.data.status))
       void resyncHistory(client, agentId)
+      void client.invalidateQueries({ queryKey: callStatsKeys.agent(agentId) })
       void client.invalidateQueries({ queryKey: keys.agentStatus(agentId) })
       void client.invalidateQueries({ queryKey: keys.agents })
       break
@@ -49,8 +51,15 @@ function syncCache(client: QueryClient, agentId: string, event: AgentEvent) {
       updateRunInMessages(client, agentId, event.data.run)
       if (event.data.message) upsertMessage(client, agentId, event.data.message)
       void client.invalidateQueries({ queryKey: keys.agents })
+      void client.invalidateQueries({ queryKey: callStatsKeys.agent(agentId) })
+      break
+    // A model call of a reply was kept (it began giving output, or ended): the line under the message box reads the figures again.
+    case 'run.call':
+      void client.invalidateQueries({ queryKey: callStatsKeys.agent(agentId) })
       break
     case 'session.updated':
+      // A new session (/new) starts the conversation's call figures anew.
+      void client.invalidateQueries({ queryKey: callStatsKeys.agent(agentId) })
       void client.invalidateQueries({ queryKey: keys.agent(agentId) })
       void client.invalidateQueries({ queryKey: keys.agents })
       // Whether platform commands can be used right now depends only on the runtime and the session state, and every change to

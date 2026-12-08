@@ -91,7 +91,7 @@ describe('run log timeline', () => {
       tool(4, 't2', 'failed', 2000, 'printf "line one\\n"\nexit 1'),
       { type: 'ended', at: at(9.4), status: 'completed', endReason: null, errorCode: null },
     ]
-    const timeline = timelineHandler(agent.id, () => ({ run, entries, usage: run.usage }))
+    const timeline = timelineHandler(agent.id, () => ({ run, entries, usage: run.usage, calls: [] }))
     const { user } = await renderChat({
       agent,
       messages: [makeMessage({ text: 'Run the tests', run }), makeMessage({ role: 'assistant', text: 'The tests are done', run })],
@@ -160,7 +160,7 @@ describe('run log timeline', () => {
       },
       { type: 'ended', at: at(2), status: 'failed', endReason: null, errorCode: 'workspace_sync_failed' },
     ]
-    const timeline = timelineHandler(agent.id, () => ({ run, entries, usage: run.usage }))
+    const timeline = timelineHandler(agent.id, () => ({ run, entries, usage: run.usage, calls: [] }))
     const { user } = await renderChat({ agent, messages: [makeMessage({ text: 'Hello', run })], handlers: [timeline.handler] })
     await user.click(await waitFor(recordToggle))
     const panel = document.getElementById(recordToggle().getAttribute('aria-controls')!)!
@@ -178,7 +178,7 @@ describe('run log timeline', () => {
     const agent = makeAgent()
     const run = makeRun({ status: 'running', queuedAt: at(0), startedAt: at(0), runningAt: at(1), endedAt: null })
     let entries: Entry[] = [{ type: 'dispatched', at: at(0) }, { type: 'running', at: at(1) }, tool(2, 't1', 'succeeded', 300)]
-    const timeline = timelineHandler(agent.id, () => ({ run, entries, usage: run.usage }))
+    const timeline = timelineHandler(agent.id, () => ({ run, entries, usage: run.usage, calls: [] }))
     const { user, emit } = await renderChat({
       agent,
       messages: [makeMessage({ text: 'Hello', run })],
@@ -210,7 +210,7 @@ describe('run log timeline', () => {
       { type: 'dispatched', at: at(0) },
       { type: 'ended', at: at(3), status: 'interrupted', endReason: 'user_interrupt', errorCode: null },
     ]
-    const timeline = timelineHandler(agent.id, () => ({ run, entries, usage: run.usage }))
+    const timeline = timelineHandler(agent.id, () => ({ run, entries, usage: run.usage, calls: [] }))
     const { user } = await renderChat({ agent, messages: [makeMessage({ text: 'Hello', run })], handlers: [timeline.handler] })
     await user.click(await waitFor(recordToggle))
     const panel = document.getElementById(recordToggle().getAttribute('aria-controls')!)!
@@ -231,7 +231,7 @@ describe('run log timeline', () => {
       { type: 'tool', at: at(3.5), toolCallId: 'o1', toolName: 'Edit', state: 'succeeded', endedAt: at(3.55), durationMs: 50 },
       { type: 'ended', at: at(5), status: 'completed', endReason: null, errorCode: null },
     ]
-    const timeline = timelineHandler(agent.id, () => ({ run, entries, usage: run.usage }))
+    const timeline = timelineHandler(agent.id, () => ({ run, entries, usage: run.usage, calls: [] }))
     const { user } = await renderChat({
       agent,
       messages: [makeMessage({ text: 'Check the record', run }), makeMessage({ role: 'assistant', text: 'Done', run })],
@@ -308,7 +308,7 @@ describe('run log toggle bar', () => {
   it('a turn whose runtime reported no usage (Grok, Antigravity, or a turn that never reached a model) says so instead of “0 tokens”', async () => {
     const agent = makeAgent()
     const run = makeRun({ status: 'completed', queuedAt: at(0), startedAt: at(0), runningAt: at(1), endedAt: at(9.4), usage: usage(0, 0, 0, 0, 0), usageReported: false })
-    const { handler } = timelineHandler(agent.id, () => ({ run, entries: [{ type: 'ended', at: at(9.4), status: 'completed', endReason: null, errorCode: null }], usage: run.usage }))
+    const { handler } = timelineHandler(agent.id, () => ({ run, entries: [{ type: 'ended', at: at(9.4), status: 'completed', endReason: null, errorCode: null }], usage: run.usage, calls: [] }))
     const { user } = await renderChat({ agent, messages: [makeMessage({ text: 'Run the tests', run }), makeMessage({ role: 'assistant', text: 'The tests are done', run })], handlers: [handler] })
     const toggle = await waitFor(recordToggle)
     expect(toggle).toHaveAccessibleName('Run log · 9.4 s · no usage data')
@@ -339,7 +339,7 @@ describe('hiding an open run log from its bottom', () => {
   async function openRecord() {
     const agent = makeAgent()
     const run = makeRun({ queuedAt: at(0), startedAt: at(0), runningAt: at(1), endedAt: at(9.4), usage: usage(1200, 34) })
-    const { handler } = timelineHandler(agent.id, () => ({ run, entries: [{ type: 'running', at: at(1) }, modelCall(1.5, 1200, 34), { type: 'ended', at: at(9.4), status: 'completed', endReason: null, errorCode: null }], usage: run.usage }))
+    const { handler } = timelineHandler(agent.id, () => ({ run, entries: [{ type: 'running', at: at(1) }, modelCall(1.5, 1200, 34), { type: 'ended', at: at(9.4), status: 'completed', endReason: null, errorCode: null }], usage: run.usage, calls: [] }))
     const chat = await renderChat({ agent, messages: [makeMessage({ text: 'Run the tests', run }), makeMessage({ role: 'assistant', text: 'The tests are done', run })], handlers: [handler] })
     const toggle = await waitFor(recordToggle)
     await chat.user.click(toggle)

@@ -28,4 +28,5 @@ type TaskNodeRunTimeline struct {
 	Entries    []any              `json:"entries"`
 	Usage      UsageTotals        `json:"usage"`
 	NextCursor *string            `json:"nextCursor"`
+	Calls      []ModelCallStat    `json:"calls"`
 }

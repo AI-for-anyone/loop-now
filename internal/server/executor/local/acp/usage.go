@@ -20,6 +20,8 @@ type Usage struct {
 	// Calls is how many model calls the prompt made, when the agent says (Grok's modelCalls); nil when it does not
 	// (Antigravity 1.5.14 does not).
 	Calls *int64
+	// Given says which counts the agent gave (a count it left out is 0 above).
+	Given struct{ Input, Output, CacheRead, CacheWrite bool }
 }
 
 // Observer receives the usage an agent reports for each prompt (during the prompt, before it ends). Calls must return
@@ -76,10 +78,10 @@ func parseUsage(result json.RawMessage) (Usage, bool) {
 	}
 	var u Usage
 	_ = json.Unmarshal(r["stopReason"], &u.StopReason)
-	u.Input, _ = count(fields, "inputTokens")
-	u.Output, _ = count(fields, "outputTokens")
-	u.CacheRead, _ = count(fields, "cachedReadTokens")
-	u.CacheWrite, _ = count(fields, "cachedWriteTokens", "cacheCreationTokens")
+	u.Input, u.Given.Input = count(fields, "inputTokens")
+	u.Output, u.Given.Output = count(fields, "outputTokens")
+	u.CacheRead, u.Given.CacheRead = count(fields, "cachedReadTokens")
+	u.CacheWrite, u.Given.CacheWrite = count(fields, "cachedWriteTokens", "cacheCreationTokens")
 	if v, ok := count(fields, "totalTokens"); ok {
 		u.Total = &v
 	}

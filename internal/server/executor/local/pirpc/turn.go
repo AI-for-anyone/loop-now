@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"loop-now/internal/server/executor"
 	"loop-now/internal/server/executor/local/runturn"
@@ -46,6 +47,7 @@ func (c *Client) handleLine(line []byte) {
 		c.observeMessageEnd(line)
 	}
 	c.observeLine(head.Type, line)
+	c.observeCall(head.Type, line)
 	switch head.Type {
 	case "extension_ui_request":
 		c.extensionUI(line)
@@ -126,6 +128,91 @@ func (c *Client) handleLine(line []byte) {
 	}
 }
 
+// observeCall times the model calls of the active turn: turn_start begins one (Pi calls the model at the start of each
+// of its turns); the assistant message's first output is the first event that carries some: text, thinking or tool
+// input, or a tool call's name (blocks start empty); its message_end ends it with its usage, a count Pi leaves out staying
+// unknown; a tool's end moves the next call's start no earlier.
+func (c *Client) observeCall(typ string, line []byte) {
+	switch typ {
+	case "turn_start", "message_start", "message_update", "message_end", "tool_execution_end":
+	default:
+		return
+	}
+	t := c.activeTurn()
+	if t == nil || !t.active() {
+		return
+	}
+	now := time.Now()
+	switch typ {
+	case "turn_start":
+		t.calls.Since(now)
+	case "tool_execution_end":
+		t.calls.ToolEnded(now)
+	case "message_start", "message_update", "message_end":
+		var ev struct {
+			Message *struct {
+				Role  string `json:"role"`
+				Usage *struct {
+					Input      *int64 `json:"input"`
+					Output     *int64 `json:"output"`
+					CacheRead  *int64 `json:"cacheRead"`
+					CacheWrite *int64 `json:"cacheWrite"`
+				} `json:"usage"`
+			} `json:"message"`
+			AssistantMessageEvent struct {
+				Type         string `json:"type"`
+				Delta        string `json:"delta"`
+				ContentIndex int    `json:"contentIndex"`
+				ToolName     string `json:"toolName"`
+				Partial      *struct {
+					Content []struct {
+						Name string `json:"name"`
+					} `json:"content"`
+				} `json:"partial"`
+			} `json:"assistantMessageEvent"`
+		}
+		if json.Unmarshal(line, &ev) != nil || ev.Message != nil && ev.Message.Role != "assistant" {
+			return
+		}
+		switch typ {
+		case "message_start":
+			t.calls.Open()
+		case "message_update":
+			switch e := ev.AssistantMessageEvent; e.Type {
+			case "toolcall_start":
+				// The tool call's name is output; a start without one is not yet.
+				named := e.ToolName != ""
+				if p := e.Partial; p != nil && e.ContentIndex >= 0 && e.ContentIndex < len(p.Content) {
+					named = named || p.Content[e.ContentIndex].Name != ""
+				}
+				if named {
+					t.calls.Output(now)
+				}
+			case "text_delta", "thinking_delta", "toolcall_delta":
+				if e.Delta != "" {
+					t.calls.Output(now)
+				}
+			}
+		case "message_end":
+			if ev.Message == nil {
+				return
+			}
+			var n runturn.CallCounts
+			if u := ev.Message.Usage; u != nil {
+				count := func(p *int64) *int64 {
+					if p == nil {
+						return nil
+					}
+					v := nonNeg(*p)
+					return &v
+				}
+				n = runturn.CallCounts{Input: count(u.Input), CacheRead: count(u.CacheRead), CacheWrite: count(u.CacheWrite), Output: count(u.Output)}
+			}
+			t.calls.End(now, n)
+		}
+	}
+}
+
 func (c *Client) routeResponse(r *responseFrame) {
 	if r.ID == "" {
 		return // e.g. a parse error response, which cannot be matched to a command
@@ -173,14 +260,18 @@ type turn struct {
 	// abortRequested: the platform sent abort (Abort) during this turn. Manual compaction uses it to tell a platform
 	// cancel from an extension cancel.
 	abortRequested atomic.Bool
+	// calls times the model calls of the turn: each of Pi's turns (turn_start) is one call and its tool runs.
+	calls *runturn.Calls
 }
 
 func newTurn(promptID string, sink TurnSink) *turn {
+	sent := time.Now()
 	return &turn{
 		promptID:  promptID,
 		sink:      sink,
 		responded: make(chan struct{}),
 		result:    make(chan TurnResult, 1),
+		calls:     runturn.NewCalls(sink, &sent),
 	}
 }
 

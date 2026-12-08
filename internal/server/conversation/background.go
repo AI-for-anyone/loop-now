@@ -119,6 +119,14 @@ func (s *Service) BackgroundChanged(agentID, runID uuid.UUID) {
 	s.emitRun(ctx, agentID, runID)
 }
 
+// CallChanged is called after a model call of a run of the Agent was kept: the Agent's stream gets the call.
+func (s *Service) CallChanged(agentID, runID uuid.UUID, c store.ModelCall) {
+	if s.ctx.Err() != nil {
+		return
+	}
+	s.emit(s.ctx, agentID, apitypes.EventRunCall, apitypes.SseRunCall{RunID: runID, Call: apitypes.FromModelCall(c)})
+}
+
 // executeFollowUp records the reply the runtime's CLI gives (or gave) by itself as the run of origin background: nothing
 // is sent to the runtime. An interrupt stops that reply as it would any other.
 func (s *Service) executeFollowUp(ctx context.Context, agentID uuid.UUID, run store.Run) executor.Result {

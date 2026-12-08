@@ -437,7 +437,11 @@ func (e *Executor) Execute(ctx context.Context, req executor.Request, sink execu
 		return e.compact(ctx, p, r, req, snap), nil
 	}
 	adapter := sinkAdapter{s: sink, cwd: p.cwd, command: func(id, name, command string) { e.toolCommand(snap.AgentID, runID, id, name, command) },
-		event: func(typ string, data map[string]any) { e.event(snap.AgentID, &runID, typ, data) }, open: p.openTools}
+		event: func(typ string, data map[string]any) { e.event(snap.AgentID, &runID, typ, data) }, open: p.openTools,
+		calls: newRunCalls(func(c executor.ModelCall) {
+			c.Provider, c.ModelID = snap.Provider, snap.ModelID
+			e.modelCall(snap.AgentID, runID, c)
+		})}
 	// Replies the CLI began by itself and no run has taken came before this message: they go first in this reply. The
 	// tasks that ended so far are the CLI's to tell about in this reply.
 	before := e.absorbFollowUps(ctx, p, runID, adapter)
@@ -540,6 +544,43 @@ type sinkAdapter struct {
 	event func(typ string, data map[string]any)
 	// open keeps the process's open tool calls (nil: none kept).
 	open *openTools
+	// calls numbers the run's model calls and passes them on (nil: none kept).
+	calls *runCalls
+}
+
+// runCalls numbers the model calls of one run, from 1, across the CLI turns the run takes in (a reply that follows
+// another in the same turn continues the numbers), and passes each on.
+type runCalls struct {
+	mu   sync.Mutex
+	seqs map[uint64]int
+	keep func(executor.ModelCall)
+}
+
+func newRunCalls(keep func(executor.ModelCall)) *runCalls {
+	return &runCalls{seqs: map[uint64]int{}, keep: keep}
+}
+
+// ModelCall passes on a call of the run under its number in the run.
+func (a sinkAdapter) ModelCall(c runturn.Call) {
+	if a.calls == nil || a.calls.keep == nil {
+		return
+	}
+	a.calls.mu.Lock()
+	seq, ok := a.calls.seqs[c.Key]
+	if !ok {
+		seq = len(a.calls.seqs) + 1
+		a.calls.seqs[c.Key] = seq
+	}
+	a.calls.mu.Unlock()
+	a.calls.keep(executor.ModelCall{Seq: seq, StartedAt: c.StartedAt, FirstTokenAt: c.FirstTokenAt, EndedAt: c.EndedAt, Input: c.Input,
+		CacheRead: c.CacheRead, CacheWrite: c.CacheWrite, Output: c.Output, Context: c.Context, Window: c.Window})
+}
+
+// modelCall reports a model call of a run to the observer, when it keeps calls.
+func (e *Executor) modelCall(agentID, runID uuid.UUID, c executor.ModelCall) {
+	if o, ok := e.obs.(executor.CallObserver); ok {
+		o.ModelCall(agentID, runID, c)
+	}
 }
 
 func (a sinkAdapter) ToolCommand(id, name, command string) {

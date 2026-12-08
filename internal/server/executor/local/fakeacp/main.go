@@ -45,6 +45,14 @@
 //	                  task-completed-<task id>, text "background done", turn_completed with its usage) once no prompt of
 //	                  the client runs. With none running, that prompt is announced before the task's end, as the real one
 //	                  does.
+//	fake:calls        two model calls, each ended by usage_update as agy 1.5.14 sends them (used 12000 then 12500, size
+//	                  1048576): a thought 40 ms after the prompt, an execute tool call, the first usage_update 80 ms on,
+//	                  the tool's end 60 ms after it; 40 ms on the reply, streamed over 80 ms, and the second
+//	                  usage_update; the result's usage covers both calls (agy's shape), reply called
+//	fake:multicall    reply called (an empty text chunk first), the result's usage saying 3 model calls (Grok's shape, also
+//	                  for agy), with no usage_update
+//	fake:partialusage reply partial, one usage_update (used 1022, size 1048576), the result's usage with only inputTokens
+//	                  999 and outputTokens 23
 //	fake:texttool     reply some text, run one execute tool call, then reply ran (text on both sides of a tool call)
 //	fake:permission   ask for permission, then reply permission=<chosen option>
 //	fake:askbrowser <tool>
@@ -777,6 +785,37 @@ func (s *server) prompt(id json.RawMessage, ss *session, p map[string]any, cance
 		}
 		s.update(ss.ID, toolEnd(tid, status, "ran "+arg))
 		reply("ran")
+	case "fake:calls":
+		calls := func(used int) {
+			s.update(ss.ID, map[string]any{"sessionUpdate": "usage_update", "used": used, "size": 1048576})
+		}
+		time.Sleep(40 * time.Millisecond)
+		s.update(ss.ID, map[string]any{"sessionUpdate": "agent_thought_chunk", "content": map[string]any{"type": "text", "text": "thinking"}})
+		tid := newID()
+		s.update(ss.ID, map[string]any{"sessionUpdate": "tool_call", "toolCallId": tid, "title": "Run true", "kind": "execute", "status": "in_progress", "rawInput": map[string]any{"command": "true"}})
+		time.Sleep(80 * time.Millisecond)
+		calls(12000)
+		time.Sleep(60 * time.Millisecond)
+		s.update(ss.ID, toolEnd(tid, "completed", "ran true"))
+		time.Sleep(40 * time.Millisecond)
+		s.update(ss.ID, map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "call"}})
+		time.Sleep(80 * time.Millisecond)
+		s.update(ss.ID, map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "ed"}})
+		calls(12500)
+		s.result(id, map[string]any{"stopReason": "end_turn", "usage": map[string]any{"inputTokens": 900, "outputTokens": 80, "cachedReadTokens": 23000,
+			"cachedWriteTokens": 0, "totalTokens": 23980}})
+		return
+	case "fake:multicall":
+		s.update(ss.ID, map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": ""}})
+		reply("called")
+		u := map[string]any{"inputTokens": 3000, "outputTokens": 90, "totalTokens": 3090, "cachedReadTokens": 1200, "cacheCreationTokens": 0, "modelCalls": 3}
+		s.result(id, map[string]any{"stopReason": "end_turn", "_meta": map[string]any{"usage": u, "promptId": promptID}})
+		return
+	case "fake:partialusage":
+		reply("partial")
+		s.update(ss.ID, map[string]any{"sessionUpdate": "usage_update", "used": 1022, "size": 1048576})
+		s.result(id, map[string]any{"stopReason": "end_turn", "usage": map[string]any{"inputTokens": 999, "outputTokens": 23}})
+		return
 	case "fake:texttool":
 		reply("Let me run it.")
 		tid := newID()

@@ -190,8 +190,10 @@ type Client struct {
 	turnOutput bool
 	// calls are the session's own model calls since the last result, by model (see callModel), and callIDs the ids of
 	// their messages; used by the reader goroutine only.
-	calls    map[string]*modelCalls
-	callIDs  map[string]bool
+	calls   map[string]*modelCalls
+	callIDs map[string]bool
+	// windows are the context windows Claude Code last reported, by model (see callModel); reader goroutine only.
+	windows  map[string]int64
 	init     *Init
 	initSeen chan struct{} // closed once the first init has come
 	last     ResultInfo
@@ -245,7 +247,7 @@ func Start(cmd *exec.Cmd, o Options) (*Client, error) {
 	}
 	c := &Client{o: o, stdin: stdin, process: cmd.Process, pid: cmd.Process.Pid, stderr: ring, controls: map[string]chan controlReply{}, done: make(chan struct{}), initSeen: make(chan struct{}),
 		commands: map[string]string{}, tasks: map[string]bool{}, foreground: map[string]Task{}, ended: map[string]bool{}, staleSeen: map[string]bool{},
-		calls: map[string]*modelCalls{}, callIDs: map[string]bool{}}
+		calls: map[string]*modelCalls{}, callIDs: map[string]bool{}, windows: map[string]int64{}}
 	readerDone := make(chan struct{})
 	go func() {
 		defer close(readerDone)
@@ -467,6 +469,8 @@ func (c *Client) Prompt(ctx context.Context, text string, sink runturn.Sink, ima
 		return runturn.Result{}, errors.New("ccstream: the previous turn has not ended yet")
 	}
 	t := newTurn(sink)
+	sent := time.Now()
+	t.calls = runturn.NewCalls(sink, &sent)
 	c.turn = t
 	waitInit := c.init == nil && c.o.InitTimeout > 0
 	c.mu.Unlock()

@@ -4247,6 +4247,9 @@ paths:
 
         `permission_requests.updated` carries the full list of the Agent's pending permission requests whenever one is
         asked, answered or cancelled (the snapshot's `status.permissionRequests` holds it at snapshot time).
+
+        `run.call` carries one model call of a reply whenever it is kept: when it starts giving output and when it ends
+        (an upsert by runId and seq).
       parameters:
         - name: Last-Event-ID
           in: header
@@ -4268,6 +4271,7 @@ paths:
         run.updated: { $ref: "#/components/schemas/SseRunUpdated" }
         run.text: { $ref: "#/components/schemas/SseRunText" }
         run.tool: { $ref: "#/components/schemas/SseRunTool" }
+        run.call: { $ref: "#/components/schemas/SseRunCall" }
         run.ended: { $ref: "#/components/schemas/SseRunEnded" }
         session.updated: { $ref: "#/components/schemas/SseSessionUpdated" }
         sleep.updated: { $ref: "#/components/schemas/SseSleepUpdated" }
@@ -4296,6 +4300,31 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/RunTimeline" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /agents/{agentId}/call-stats:
+    parameters:
+      - $ref: "#/components/parameters/AgentId"
+    get:
+      tags: [observability]
+      operationId: getAgentCallStats
+      x-access: console
+      summary: Model call figures of the Agent's conversation, for the line under the message box
+      description: |
+        The model calls of the latest reply of the Agent's current conversation (its current session) that reached its
+        runtime, with the totals of the conversation's replies. A reply's calls are kept as each one starts giving
+        output and when it ends (see ModelCallStat); `run.call` on the Agent's event stream carries each change, after
+        which the console reads this again. Replies from before calls were kept, and replies whose runtime gives no
+        per-call figures, have no calls.
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: Call figures
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CallStats" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -7390,7 +7419,7 @@ paths:
   /tasks/{taskId}/events:
     {
       "get": {
-        "description": "Sends a snapshot on first connect or when the position is invalid; the snapshot is atomic with an event ID, and only events after that ID follow. A valid Last-Event-ID resumes after that event; IDs are decimal sequence numbers of persisted events. A change to a node's question sends node.updated; any task or cleanup change sends task.updated, after which the client re-fetches the details; message.created is a full upsert by ID; a cleanup failure also sends task.updated. task.inbox.updated is a persisted link record, upserted in full by Inbox message.id and resumed by PG event ID; a partial page is not a deletion list. task.node.queue.updated fully replaces a node's queue (one entry per message; same structure as GET …/nodes/{nodeRunId}/queue) and is pushed only when the queue changes. task.node.background_tasks.updated fully replaces a node's running background tasks (same structure as GET …/nodes/{nodeRunId}/background-tasks) whenever one starts, ends or is asked to stop. task.node.permission_requests.updated fully replaces a node's pending permission requests (same structure as GET …/nodes/{nodeRunId}/permission-requests) whenever one is asked, answered or cancelled.",
+        "description": "Sends a snapshot on first connect or when the position is invalid; the snapshot is atomic with an event ID, and only events after that ID follow. A valid Last-Event-ID resumes after that event; IDs are decimal sequence numbers of persisted events. A change to a node's question sends node.updated; any task or cleanup change sends task.updated, after which the client re-fetches the details; message.created is a full upsert by ID; a cleanup failure also sends task.updated. task.inbox.updated is a persisted link record, upserted in full by Inbox message.id and resumed by PG event ID; a partial page is not a deletion list. task.node.queue.updated fully replaces a node's queue (one entry per message; same structure as GET …/nodes/{nodeRunId}/queue) and is pushed only when the queue changes. task.node.background_tasks.updated fully replaces a node's running background tasks (same structure as GET …/nodes/{nodeRunId}/background-tasks) whenever one starts, ends or is asked to stop. task.node.permission_requests.updated fully replaces a node's pending permission requests (same structure as GET …/nodes/{nodeRunId}/permission-requests) whenever one is asked, answered or cancelled. task.node.call.updated carries one model call of a node's turn whenever it is kept (an upsert by runId and seq; see GET …/nodes/{nodeRunId}/call-stats).",
         "operationId": "streamTaskEvents",
         "parameters": [
           {
@@ -7592,6 +7621,9 @@ paths:
           },
           "task.node.permission_requests.updated": {
             "$ref": "#/components/schemas/TaskNodePermissionRequests"
+          },
+          "task.node.call.updated": {
+            "$ref": "#/components/schemas/TaskNodeCallUpdated"
           }
         }
       }
@@ -10340,6 +10372,29 @@ paths:
         "x-access": "console"
       }
     }
+  /tasks/{taskId}/nodes/{nodeRunId}/call-stats:
+    parameters:
+      - { in: path, name: taskId, required: true, schema: { type: string, format: uuid } }
+      - { in: path, name: nodeRunId, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [tasks]
+      operationId: getTaskNodeCallStats
+      x-access: console
+      summary: Model call figures of a node's conversation, for the line under its message box
+      description: |
+        As GET /agents/{agentId}/call-stats, for the turns of this node: the calls of its latest turn that started,
+        and the totals over its turns. task.node.call.updated on the task's event stream carries each change.
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: Call figures
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CallStats" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /tasks/{taskId}/nodes/{nodeRunId}/runs/{runId}/timeline:
     {
       "get": {
@@ -14861,6 +14916,14 @@ components:
         state: { $ref: "#/components/schemas/ToolState" }
         at: { type: string, format: date-time }
 
+    SseRunCall:
+      type: object
+      required: [runId, call]
+      additionalProperties: false
+      properties:
+        runId: { type: string, format: uuid }
+        call: { $ref: "#/components/schemas/ModelCallStat" }
+
     SseRunEnded:
       type: object
       required: [run, message]
@@ -15402,7 +15465,7 @@ components:
 
     RunTimeline:
       type: object
-      required: [run, entries, usage]
+      required: [run, entries, usage, calls]
       additionalProperties: false
       properties:
         run: { $ref: "#/components/schemas/Run" }
@@ -15411,6 +15474,10 @@ components:
           type: array
           items: { $ref: "#/components/schemas/TimelineEntry" }
         usage: { $ref: "#/components/schemas/UsageTotals" }
+        calls:
+          description: The run's model calls in order (seq); empty when none were kept
+          type: array
+          items: { $ref: "#/components/schemas/ModelCallStat" }
 
     TimelineEntry:
       oneOf:
@@ -15732,6 +15799,115 @@ components:
           type: [integer, "null"]
         total: { type: integer, minimum: 0 }
         durationMs: { type: [integer, "null"] }
+
+    ModelCallStat:
+      description: |
+        One model call of a reply, as the runtime's CLI reports it. A figure the CLI does not give is null; none is
+        estimated. What each CLI gives: Claude Code every count, and the window from its last turn's report for the
+        model (none in a process's first turn); Pi every count, not the window; Codex input with its cached part,
+        output and the window, not cache writes; Agent Client Protocol runtimes (Antigravity, Grok) the context and
+        window of usage_update when they send it (a call is kept once it ended), and the prompt's counts when the prompt
+        made a single call. A count the CLI leaves out is null, not 0.
+      type: object
+      required: [seq, provider, modelId, startedAt, firstTokenAt, endedAt, input, cacheRead, cacheWrite, output, context, contextWindow]
+      additionalProperties: false
+      properties:
+        seq: { type: integer, minimum: 1, description: "The call's number in its reply, from 1" }
+        provider:
+          description: The model provider the reply was sent with (as in its selection); null when not known
+          type: [string, "null"]
+        modelId:
+          description: |
+            The model the reply was sent with, as the model list names it under provider (as in its selection): the
+            model list's contextWindow for it stands in when the CLI states no window. null when not known.
+          type: [string, "null"]
+        startedAt:
+          description: |
+            When the call began, as Loop Now saw it: the message reached the CLI (the reply's first call), or the last
+            tool result before it came back (Pi: its turn_start). null when not seen, as in a reply the CLI began by
+            itself.
+          type: [string, "null"]
+          format: date-time
+        firstTokenAt:
+          description: |
+            When its first output came: the first event that carried some (text, thinking, a tool call's name or input;
+            an empty block's start is none); null before that
+          type: [string, "null"]
+          format: date-time
+        endedAt:
+          description: When it ended; null while it is still giving output, or when its end was never reported
+          type: [string, "null"]
+          format: date-time
+        input: { type: [integer, "null"], minimum: 0, description: "Input tokens, not counting cache reads and writes" }
+        cacheRead: { type: [integer, "null"], minimum: 0 }
+        cacheWrite: { type: [integer, "null"], minimum: 0 }
+        output: { type: [integer, "null"], minimum: 0 }
+        context:
+          description: |
+            The context the call used: its input with cache reads and writes (Codex: its input count, which has the
+            cached part; Agent Client Protocol runtimes: usage_update's used, the tokens in the context after the call)
+          type: [integer, "null"]
+          minimum: 0
+        contextWindow:
+          description: The model's context window as the CLI states it; null when it does not (use the model list's contextWindow)
+          type: [integer, "null"]
+          minimum: 0
+
+    CallTotals:
+      description: |
+        Totals over the replies of a conversation that reached their runtime: the Agent's current session, or a task
+        node's turns. Sums of figures count only the kept calls that have what they need.
+      type: object
+      required: [replies, calls, durationMs, context, cacheRead]
+      additionalProperties: false
+      properties:
+        replies: { type: integer, minimum: 0, description: "Replies that reached their runtime" }
+        calls:
+          description: Model calls of those replies; for each reply the larger of the count its runtime reported (reportedCalls) and the calls kept
+          type: integer
+          minimum: 0
+        durationMs:
+          description: Sum of the time of the calls with both a start and an end; null when none has
+          type: [integer, "null"]
+          minimum: 0
+        context:
+          description: Sum of context over the calls that give input, cache reads and context; null when none does
+          type: [integer, "null"]
+          minimum: 0
+        cacheRead:
+          description: Sum of cache reads over the same calls as context (cacheRead / context is the cache hit rate)
+          type: [integer, "null"]
+          minimum: 0
+
+    CallStats:
+      type: object
+      required: [runId, calls, reportedCalls, lastContextCall, totals]
+      additionalProperties: false
+      properties:
+        runId:
+          description: |
+            The latest reply of the conversation that reached its runtime (the reply being written, else the last); null
+            when there is none. Its calls may be empty: none has come yet, or its runtime gives no per-call figures.
+          type: [string, "null"]
+          format: uuid
+        calls:
+          description: That reply's calls in order (seq)
+          type: array
+          items: { $ref: "#/components/schemas/ModelCallStat" }
+        reportedCalls:
+          description: |
+            How many model calls that reply's runtime said it made, from its usage reports; null when it says none. More
+            than the calls kept when the runtime gives figures for only some of them, or none (Grok's modelCalls).
+          type: [integer, "null"]
+          minimum: 0
+        lastContextCall:
+          description: |
+            The latest call of the conversation that gave its context (from this reply or an earlier one): how full the
+            context is while the latest reply has no context figure yet; null when no call has given one.
+          oneOf:
+            - $ref: "#/components/schemas/ModelCallStat"
+            - type: "null"
+        totals: { $ref: "#/components/schemas/CallTotals" }
 
     TimelineModelRetryStarted:
       type: object
@@ -21193,6 +21369,16 @@ components:
           type: array
           items: { $ref: "#/components/schemas/BackgroundTask" }
 
+    TaskNodeCallUpdated:
+      type: object
+      additionalProperties: false
+      required: [taskId, nodeRunId, runId, call]
+      properties:
+        taskId: { type: string, format: uuid }
+        nodeRunId: { type: string, format: uuid }
+        runId: { type: string, format: uuid, description: The task turn }
+        call: { $ref: "#/components/schemas/ModelCallStat" }
+
     TaskNodeQueueActionInput:
       type: object
       additionalProperties: false
@@ -22645,7 +22831,8 @@ components:
           "run",
           "entries",
           "usage",
-          "nextCursor"
+          "nextCursor",
+          "calls"
         ],
         "properties": {
           "taskId": {
@@ -22701,6 +22888,13 @@ components:
                 "type": "null"
               }
             ]
+          },
+          "calls": {
+            "description": "The turn's model calls in order (seq), on every page; empty when none were kept",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModelCallStat"
+            }
           }
         }
       }

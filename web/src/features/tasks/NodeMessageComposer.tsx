@@ -42,6 +42,7 @@ type Props = {
   reply?: QuestionReply
   stopAlso?: number
   background?: ReactNode
+  calls?: { ring?: ReactNode; line?: ReactNode }
   placeholder?: string
   details?: ReactNode
 }
@@ -51,6 +52,7 @@ type Props = {
 // reply: answering a question the node asked you; the text goes out as that answer (an Inbox reply), not as a node message.
 // stopAlso: the background tasks this node's turns started; stopping or interrupting the turn stops them too, and the box says so.
 // background: the mark for those tasks (a shell glyph and the count), first in the line below the box.
+// calls: the model call figures of the node's turns: the context ring after the background mark, and their line under the box.
 // details: compact target-details disclosure rendered inline in the hint bar below the input.
 export function NodeMessageComposer({
   taskId,
@@ -69,6 +71,7 @@ export function NodeMessageComposer({
   reply,
   stopAlso = 0,
   background,
+  calls,
   placeholder,
   details,
 }: Props) {
@@ -326,10 +329,12 @@ export function NodeMessageComposer({
           field()
         )}
       </div>
-      {(current || details) && (
+      {calls?.line && <div className={cn('min-w-0', imageLimits && onImages && 'sm:pl-[40px]')}>{calls.line}</div>}
+      {(current || details || calls?.ring) && (
         <div className={cn('flex flex-wrap items-center justify-between gap-x-3 gap-y-1', imageLimits && onImages && 'sm:pl-[40px]')}>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             {current && background}
+            {calls?.ring}
             {current && (
               <KeyHint
                 stop={stop !== undefined && stopAlso === 0}

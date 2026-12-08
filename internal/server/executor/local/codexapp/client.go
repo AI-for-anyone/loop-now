@@ -446,14 +446,17 @@ func (c *Client) notification(method string, params json.RawMessage) {
 	switch method {
 	case "thread/tokenUsage/updated":
 		var p struct {
+			ThreadID   string `json:"threadId"`
+			TurnID     string `json:"turnId"`
 			TokenUsage struct {
 				Last struct {
-					InputTokens           int64 `json:"inputTokens"`
-					CachedInputTokens     int64 `json:"cachedInputTokens"`
-					OutputTokens          int64 `json:"outputTokens"`
-					ReasoningOutputTokens int64 `json:"reasoningOutputTokens"`
-					TotalTokens           int64 `json:"totalTokens"`
+					InputTokens           *int64 `json:"inputTokens"`
+					CachedInputTokens     *int64 `json:"cachedInputTokens"`
+					OutputTokens          *int64 `json:"outputTokens"`
+					ReasoningOutputTokens *int64 `json:"reasoningOutputTokens"`
+					TotalTokens           *int64 `json:"totalTokens"`
 				} `json:"last"`
+				ModelContextWindow *int64 `json:"modelContextWindow"`
 			} `json:"tokenUsage"`
 		}
 		if json.Unmarshal(params, &p) != nil {
@@ -461,10 +464,29 @@ func (c *Client) notification(method string, params json.RawMessage) {
 		}
 		l := p.TokenUsage.Last
 		c.mu.Lock()
-		obs, inTurn := c.observer, c.turn != nil
+		obs, t := c.observer, c.turn
 		c.mu.Unlock()
+		// Usage is the turn's only when it names the turn's thread (and turn, when both are known): a call of another
+		// thread on this app-server belongs to no reply.
+		inTurn := t != nil && t.owns(p.ThreadID, p.TurnID)
+		if inTurn && !t.over() {
+			// Each update is the usage of one model call, its last breakdown: the call ends. Codex's input count has
+			// the cached part; it gives no cache writes. A count it leaves out stays unknown.
+			n := runturn.CallCounts{CacheRead: l.CachedInputTokens, Output: l.OutputTokens, Context: l.InputTokens, Window: p.TokenUsage.ModelContextWindow}
+			if l.InputTokens != nil && l.CachedInputTokens != nil {
+				input := max(*l.InputTokens-*l.CachedInputTokens, 0)
+				n.Input = &input
+			}
+			t.clock().End(time.Now(), n)
+		}
 		if obs != nil {
-			obs.Usage(Usage{Input: l.InputTokens, CachedInput: l.CachedInputTokens, Output: l.OutputTokens, Reasoning: l.ReasoningOutputTokens, Total: l.TotalTokens}, inTurn)
+			v := func(p *int64) int64 {
+				if p == nil {
+					return 0
+				}
+				return *p
+			}
+			obs.Usage(Usage{Input: v(l.InputTokens), CachedInput: v(l.CachedInputTokens), Output: v(l.OutputTokens), Reasoning: v(l.ReasoningOutputTokens), Total: v(l.TotalTokens)}, inTurn)
 		}
 		return
 	case "account/rateLimits/updated":

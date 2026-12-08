@@ -46,6 +46,7 @@ function error(status: number, code: Schemas['ErrorCode'], message: string, deta
 }
 
 const notFound = () => error(404, 'not_found', 'Not found')
+const noCallStats: Schemas['CallStats'] = { runId: null, calls: [], reportedCalls: null, lastContextCall: null, totals: { replies: 0, calls: 0, durationMs: null, context: null, cacheRead: null } }
 const demoOnly = () => error(403, 'forbidden', `${t.app.demo.label}: ${t.app.demo.body}`)
 
 const emptyTaskCounts = { preparing: 0, running: 0, waiting: 0, blocked: 0 }
@@ -201,8 +202,10 @@ const get: [string, Handler][] = [
     const state = agentOf(r)
     const run = state?.current?.id === r.params.runId ? state.current : state?.messages.find((message) => message.run.id === r.params.runId)?.run
     if (!run) return notFound()
-    return json({ run, entries: [], usage: run.usage } satisfies Schemas['RunTimeline'])
+    return json({ run, entries: [], usage: run.usage, calls: [] } satisfies Schemas['RunTimeline'])
   }],
+  // The sample world keeps no model call figures: the line under the message box shows —.
+  ['/agents/:agentId/call-stats', () => json(noCallStats)],
   ['/tasks', (r) => json(taskPage(r.query))],
   ['/tasks/:taskId', (r) => {
     const detail = tasks.get(r.params.taskId)
@@ -212,6 +215,7 @@ const get: [string, Handler][] = [
   ['/tasks/:taskId/nodes/:nodeRunId/inbox-messages', () => json({ items: [], nextCursor: null })],
   ['/tasks/:taskId/nodes/:nodeRunId/permission-requests', (r) => json({ taskId: r.params.taskId, nodeRunId: r.params.nodeRunId, runtimeId, requests: [] })],
   ['/tasks/:taskId/nodes/:nodeRunId/background-tasks', (r) => json({ taskId: r.params.taskId, nodeRunId: r.params.nodeRunId, runtimeId, tasks: [] })],
+  ['/tasks/:taskId/nodes/:nodeRunId/call-stats', () => json(noCallStats)],
   ['/tasks/:taskId/nodes/:nodeRunId/queue', (r) => json({ taskId: r.params.taskId, nodeRunId: r.params.nodeRunId, runtimeId, items: [] })],
   ['/tasks/:taskId/nodes/:nodeRunId/folder', (r) => json(folder(`~/Loop Now/tasks/${r.params.taskId}/nodes/${r.params.nodeRunId}`))],
   ['/tasks/:taskId/nodes/:nodeRunId/message-capability', (r) => {
@@ -232,6 +236,7 @@ const get: [string, Handler][] = [
       entries: [],
       usage: run.usage,
       nextCursor: null,
+      calls: [],
     } satisfies Schemas['TaskNodeRunTimeline'])
   }],
   // The console asks whether a file named in a reply exists, to link it: the demo's folders are empty.

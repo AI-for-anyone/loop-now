@@ -197,7 +197,12 @@ func (s *Service) Timeline(ctx context.Context, agentID, runID uuid.UUID) (apity
 		}
 		return !isEnded(entries[i].v) && isEnded(entries[j].v)
 	})
-	out := apitypes.RunTimeline{Run: apitypes.FromRun(run), Entries: make([]any, 0, len(entries)), Usage: apitypes.FromUsageTotals(run.Usage)}
+	calls, err := s.Store.ModelCalls(ctx, runID)
+	if err != nil {
+		return apitypes.RunTimeline{}, err
+	}
+	out := apitypes.RunTimeline{Run: apitypes.FromRun(run), Entries: make([]any, 0, len(entries)), Usage: apitypes.FromUsageTotals(run.Usage),
+		Calls: apitypes.FromModelCalls(calls)}
 	for _, e := range entries {
 		out.Entries = append(out.Entries, e.v)
 	}

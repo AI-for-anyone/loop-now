@@ -4,6 +4,7 @@ import { background } from './background'
 import { browser } from './browser'
 import { app, connection } from './app'
 import { chat } from './chat'
+import { callStats } from './call-stats'
 import { importing } from './importing'
 import { onboarding } from './onboarding'
 import { permissions } from './permissions'
@@ -45,6 +46,7 @@ export const enUS: Messages = {
   createAgent,
   folders,
   chat,
+  callStats,
   importing,
   onboarding,
   permissions,

@@ -22,7 +22,32 @@ type recObs struct {
 	mu      sync.Mutex
 	events  []obsEvent
 	usage   []obsUsage
+	calls   []obsCall
 	changed map[uuid.UUID]int
+}
+
+type obsCall struct {
+	agent, run uuid.UUID
+	c          executor.ModelCall
+}
+
+func (o *recObs) ModelCall(agentID, runID uuid.UUID, c executor.ModelCall) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.calls = append(o.calls, obsCall{agentID, runID, c})
+}
+
+// runCalls is the last report of each call of a run, by seq.
+func (o *recObs) runCalls(runID uuid.UUID) map[int]executor.ModelCall {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	out := map[int]executor.ModelCall{}
+	for _, c := range o.calls {
+		if c.run == runID {
+			out[c.c.Seq] = c.c
+		}
+	}
+	return out
 }
 
 type obsEvent struct {

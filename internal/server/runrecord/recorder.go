@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"loop-now/internal/server/apitypes"
 	"loop-now/internal/server/executor"
 	"loop-now/internal/server/store"
 )
@@ -27,9 +28,47 @@ type Recorder struct {
 	// BackgroundChanged is called after a background task of the Agent was kept (it started, ended or a stop was asked
 	// for), with the run that started it; may be nil.
 	BackgroundChanged func(agentID, runID uuid.UUID)
+	// CallChanged is called after a model call of a run of the Agent was kept, with the call as kept; may be nil.
+	CallChanged func(agentID, runID uuid.UUID, c store.ModelCall)
 }
 
-var _ executor.Observer = (*Recorder)(nil)
+var (
+	_ executor.Observer     = (*Recorder)(nil)
+	_ executor.CallObserver = (*Recorder)(nil)
+)
+
+// ModelCall implements executor.CallObserver: the call is kept on its run and CallChanged hears of it.
+func (r *Recorder) ModelCall(agentID, runID uuid.UUID, c executor.ModelCall) {
+	ctx, cancel := context.WithTimeout(context.Background(), writeTimeout)
+	defer cancel()
+	call := StoredModelCall(agentID, runID, c)
+	if err := r.Store.SaveModelCall(ctx, call, false); err != nil {
+		r.Log.Warn("failed to keep a model call", "agentId", agentID, "runId", runID, "seq", c.Seq, "err", err)
+		return
+	}
+	if r.CallChanged != nil {
+		r.CallChanged(agentID, runID, call)
+	}
+}
+
+// StoredModelCall is a call the executor reported, as the store keeps it.
+func StoredModelCall(agentID, runID uuid.UUID, c executor.ModelCall) store.ModelCall {
+	return store.ModelCall{AgentID: agentID, RunOrTurn: runID, Seq: c.Seq, Provider: c.Provider, ModelID: c.ModelID, StartedAt: c.StartedAt,
+		FirstTokenAt: c.FirstTokenAt, EndedAt: c.EndedAt,
+		Input: c.Input, CacheRead: c.CacheRead, CacheWrite: c.CacheWrite, Output: c.Output, Context: c.Context, Window: c.Window}
+}
+
+// CallStats are the call figures of the Agent's current conversation; not found when the Agent does not exist.
+func (s *Service) CallStats(ctx context.Context, agentID uuid.UUID) (apitypes.CallStats, error) {
+	if _, err := s.Store.GetAgent(ctx, agentID); err != nil {
+		return apitypes.CallStats{}, err
+	}
+	stats, err := s.Store.AgentCallStats(ctx, agentID)
+	if err != nil {
+		return apitypes.CallStats{}, err
+	}
+	return apitypes.FromCallStats(stats), nil
+}
 
 // Event implements executor.Observer.
 func (r *Recorder) Event(agentID uuid.UUID, runID *uuid.UUID, e executor.Event) {

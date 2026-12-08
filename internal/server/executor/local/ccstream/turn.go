@@ -43,6 +43,8 @@ type wireLine struct {
 	APIErrorStatus *int                      `json:"api_error_status"`
 	Errors         []string                  `json:"errors"`
 	ModelUsage     map[string]wireModelUsage `json:"model_usage_since_last_result"`
+	// AllModelUsage is the session's usage by model (modelUsage), read for each model's context window only.
+	AllModelUsage map[string]wireModelUsage `json:"modelUsage"`
 
 	// background tasks: system/background_tasks_changed, task_started, task_updated, task_notification
 	Tasks          []wireTask `json:"tasks"`
@@ -73,22 +75,51 @@ type wireModelUsage struct {
 	CacheReadInputTokens     int64 `json:"cacheReadInputTokens"`
 	CacheCreationInputTokens int64 `json:"cacheCreationInputTokens"`
 	ThinkingTokens           int64 `json:"thinkingTokens"`
+	ContextWindow            int64 `json:"contextWindow"`
+}
+
+// wireCallUsage is the usage of one API message in its stream events: message_start's message.usage (input and cache
+// counts) and message_delta's usage (output, and the input counts again when given). Counts not given are nil.
+type wireCallUsage struct {
+	Input      *int64 `json:"input_tokens"`
+	CacheWrite *int64 `json:"cache_creation_input_tokens"`
+	CacheRead  *int64 `json:"cache_read_input_tokens"`
+	Output     *int64 `json:"output_tokens"`
+}
+
+func (u *wireCallUsage) counts(output bool) runturn.CallCounts {
+	if u == nil {
+		return runturn.CallCounts{}
+	}
+	n := runturn.CallCounts{Input: u.Input, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite}
+	if output {
+		// message_start's output count is the first token only; message_delta's is the message's.
+		n.Output = u.Output
+	}
+	return n
 }
 
 type wireEvent struct {
 	Type    string `json:"type"`
 	Message struct {
-		ID string `json:"id"`
+		ID    string         `json:"id"`
+		Model string         `json:"model"`
+		Usage *wireCallUsage `json:"usage"`
 	} `json:"message"`
 	ContentBlock struct {
-		Type string `json:"type"`
-		ID   string `json:"id"`
-		Name string `json:"name"`
+		Type     string `json:"type"`
+		ID       string `json:"id"`
+		Name     string `json:"name"`
+		Text     string `json:"text"`
+		Thinking string `json:"thinking"`
 	} `json:"content_block"`
 	Delta struct {
-		Type string `json:"type"`
-		Text string `json:"text"`
+		Type        string `json:"type"`
+		Text        string `json:"text"`
+		Thinking    string `json:"thinking"`
+		PartialJSON string `json:"partial_json"`
 	} `json:"delta"`
+	Usage *wireCallUsage `json:"usage"`
 }
 
 type wireMessage struct {
@@ -143,6 +174,10 @@ type turn struct {
 	// their full assistant messages add nothing (accessed only by the reader goroutine).
 	streamed map[string]bool
 	tools    map[string]string // tool call id -> tool name for started tool calls (accessed only by the reader goroutine)
+	// calls times the turn's model calls (nil: none kept); callModel is the model of the call under way (reader
+	// goroutine only).
+	calls     *runturn.Calls
+	callModel string
 }
 
 // startText marks that the next text the model says starts a new text block.
@@ -232,6 +267,7 @@ func (c *Client) selfTurn(m wireLine) *turn {
 	st := hook()
 	nt := newTurn(st)
 	nt.self, nt.end, nt.activity = true, st.End, make(chan struct{}, 1)
+	nt.calls = runturn.NewCalls(st, nil) // Claude Code began it: when its first call began is not seen
 	c.mu.Lock()
 	c.turn = nt
 	c.selfOpening = nil
@@ -417,6 +453,9 @@ func (c *Client) handleLine(line []byte) {
 		if json.Unmarshal(m.Event, &ev) != nil {
 			return
 		}
+		if active {
+			c.callEvent(t, ev)
+		}
 		switch {
 		case ev.Type == "message_start":
 			t.streamed[ev.Message.ID] = true
@@ -492,6 +531,9 @@ func (c *Client) handleLine(line []byte) {
 			if b.Type != "tool_result" {
 				continue
 			}
+			if active {
+				t.calls.ToolEnded(time.Now())
+			}
 			name, ok := t.tools[b.ToolUseID]
 			if !ok {
 				continue
@@ -532,6 +574,35 @@ func (c *Client) handleLine(line []byte) {
 		c.mu.Unlock()
 	case "result":
 		c.finishTurn(t, m, obs)
+	}
+}
+
+// callEvent times the session's model calls from the API stream events: message_start opens a call with its input
+// counts; its first output is the first event that carries some: a tool call's name, or text, thinking or tool input
+// (text and thinking blocks start empty); message_delta gives its output count and message_stop ends it, with the
+// model's window from Claude Code's last report of it.
+func (c *Client) callEvent(t *turn, ev wireEvent) {
+	switch ev.Type {
+	case "message_start":
+		t.calls.Open()
+		t.calls.Set(ev.Message.Usage.counts(false))
+		t.callModel = callModel(ev.Message.Model)
+	case "content_block_start":
+		if b := ev.ContentBlock; b.Name != "" || b.Text != "" || b.Thinking != "" {
+			t.calls.Output(time.Now())
+		}
+	case "content_block_delta":
+		if ev.Delta.Text != "" || ev.Delta.Thinking != "" || ev.Delta.PartialJSON != "" {
+			t.calls.Output(time.Now())
+		}
+	case "message_delta":
+		t.calls.Set(ev.Usage.counts(true))
+	case "message_stop":
+		var n runturn.CallCounts
+		if w, ok := c.windows[t.callModel]; ok {
+			n.Window = &w
+		}
+		t.calls.End(time.Now(), n)
 	}
 }
 
@@ -578,6 +649,13 @@ func callModel(name string) string {
 func (c *Client) finishTurn(t *turn, m wireLine, obs Observer) {
 	calls := c.calls
 	c.calls, c.callIDs = map[string]*modelCalls{}, map[string]bool{}
+	for _, usage := range []map[string]wireModelUsage{m.AllModelUsage, m.ModelUsage} {
+		for model, u := range usage {
+			if u.ContextWindow > 0 {
+				c.windows[callModel(model)] = u.ContextWindow
+			}
+		}
+	}
 	info := ResultInfo{Subtype: m.Subtype, IsError: m.IsError, TerminalReason: m.TerminalReason, APIErrorStatus: m.APIErrorStatus}
 	if m.Result != nil {
 		info.Result = *m.Result

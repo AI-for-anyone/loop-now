@@ -47,6 +47,9 @@ type Options struct {
 	// Hidden are texts the agent writes into its replies for itself (Antigravity's goal markers): they are left out of
 	// the reply and of what streams.
 	Hidden []string
+	// CallCounts, when set, turns a prompt's usage into the counts of its model call, for a prompt that made a single
+	// call (see Client.promptCalls); the agent's counts differ in what they include, so the caller maps them.
+	CallCounts func(Usage) runturn.CallCounts
 }
 
 // Background is how an agent's work after a prompt is followed. Antigravity moves a command that takes longer than its
