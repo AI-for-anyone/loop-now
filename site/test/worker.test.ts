@@ -1,8 +1,9 @@
 // The site Worker in the Workers runtime (workerd, through wrangler's test harness) with its own wrangler.jsonc: the
 // run_worker_first list, HTMLRewriter, the Cache API, the static assets and the RELAY binding (dev/echo-relay.ts in
 // place of the relay). Two things are swapped for the test: the assets are test/fixtures/site, a stand-in for the docs
-// build (the two home pages with the version element HomePage.vue renders, and a page that is not a home page), and the
-// latest-release source is a local server that answers like github.com's latest-release address.
+// build (the two home pages with the version element HomePage.vue renders, a page that is not a home page, and the demo
+// console's page and one of its files), and the latest-release source is a local server that answers like github.com's
+// latest-release address.
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { dirname, resolve } from 'node:path'
@@ -152,6 +153,18 @@ describe('the site Worker in the Workers runtime', () => {
     const response = await page('/', { method: 'HEAD' })
     expect(response.status).toBe(200)
     expect(await response.text()).toBe('')
+  })
+
+  it('gives a page of the demo console, opened directly, the demo’s page, and leaves the demo’s files to the assets', async () => {
+    for (const path of ['/demo/', '/demo/p/notes-app/tasks', '/demo/settings']) {
+      const response = await page(path)
+      expect(response.status, path).toBe(200)
+      expect(await response.text(), path).toContain('data-demo-console')
+    }
+    const file = await page('/demo/assets/demo.js')
+    expect(file.status).toBe(200)
+    expect(await file.text()).toContain('stands in')
+    expect((await page('/demo/assets/gone.js')).status).toBe(404)
   })
 
   it('serves every other page as built, without the Worker', async () => {

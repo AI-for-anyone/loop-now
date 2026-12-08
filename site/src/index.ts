@@ -4,8 +4,8 @@
 //
 // Cloudflare serves a request that matches a file of the build without running this code. Two kinds of request reach
 // it: the paths in assets.run_worker_first in wrangler.jsonc (exactly workerFirstPatterns below; a test checks that),
-// which are the relay's paths, their redirects, the videos, the two home pages and /version.json, and addresses with no
-// file, which get the site's 404 page from the assets binding.
+// which are the relay's paths, their redirects, the videos, the two home pages, /version.json and the demo console's
+// pages; every other address with no file gets the site's 404 page from the assets.
 import { builtRelease, homeWithRelease } from './home'
 import { withRanges } from './ranges'
 import { chooseRelease, ReleaseLookup, type SiteRelease } from './release'
@@ -58,8 +58,34 @@ export const homePaths = ['/', '/zh/'] as const
  */
 export const versionPaths = ['/version.json'] as const
 
+/**
+ * The demo console (the real console on sample data, built from web/ into /demo/ by the docs build): a single-page app,
+ * so a page of it opened directly or reloaded (/demo/p/notes-app/tasks, which is no file) gets its index page. The
+ * assets answer a path with no file themselves (the site's 404 page), so the demo's paths come to the Worker first,
+ * except its build's folders and files, which never need it ("!" rules go straight to the assets). Addresses of files (a
+ * dot in the last part) keep their 404.
+ */
+export const demoPatterns = ['/demo/*', '!/demo/assets/*', '!/demo/fonts/*', '!/demo/icons/*', '!/demo/favicon.svg', '!/demo/manifest.json']
+
+const demoPrefix = '/demo/'
+
+export function isDemoPagePath(pathname: string): boolean {
+  if (!pathname.startsWith(demoPrefix) || pathname.length === demoPrefix.length) return false
+  return !pathname.slice(pathname.lastIndexOf('/') + 1).includes('.')
+}
+
+// The page itself when it exists, otherwise the demo's index page with its own headers (the _headers rules, its policy).
+async function demoPage(request: Request, assets: Fetcher): Promise<Response> {
+  const response = await assets.fetch(request)
+  if (response.status !== 404) return response
+  const index = new URL(request.url)
+  index.pathname = demoPrefix
+  index.search = ''
+  return assets.fetch(new Request(index.toString(), { method: request.method === 'HEAD' ? 'HEAD' : 'GET', headers: request.headers }))
+}
+
 /** assets.run_worker_first in wrangler.jsonc. */
-export const workerFirstPatterns = [...relayPatterns, ...Object.keys(redirects), ...rangePatterns, ...homePaths, ...versionPaths]
+export const workerFirstPatterns = [...relayPatterns, ...Object.keys(redirects), ...rangePatterns, ...homePaths, ...versionPaths, ...demoPatterns]
 
 /** Whether a path matches a pattern the way Cloudflare matches run_worker_first: "*" is any run of characters. */
 export function matches(pattern: string, pathname: string): boolean {
@@ -135,6 +161,7 @@ export default {
       return homeWithRelease(request, env.ASSETS, source === 'github' ? release : null)
     }
     if (isVersionPath(pathname)) return versionAnswer(request, await siteRelease(env, ctx, url))
+    if (isDemoPagePath(pathname)) return demoPage(request, env.ASSETS)
     if (!isRelayPath(pathname)) return env.ASSETS.fetch(request)
     // The request as it came (method, address, headers, body), and the relay's answer as it comes back.
     try {

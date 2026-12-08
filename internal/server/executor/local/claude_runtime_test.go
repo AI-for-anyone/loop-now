@@ -191,6 +191,24 @@ func TestClaudeRuntimeTurnSessionAndResume(t *testing.T) {
 
 // The environment given to claude: the real HOME, the Agent's TMPDIR, the platform's PATH; Anthropic/Claude variables
 // are removed whether they come from pass-through or CLI credentials, and there are no Pi directory variables.
+// A reply that talks between its commands keeps every text through the executor, in order and as it streamed, with
+// the commands it came between in the run's tools.
+func TestClaudeReplyKeepsTextBetweenCommands(t *testing.T) {
+	h := newClaudeHarness(t, nil)
+	id := h.claudeAgent(nil)
+	res, sink := h.exec(id, "fake:segments Three steps, first the project.|Now its Manager.|Done: lead has the task.")
+	want := "Three steps, first the project.\n\nNow its Manager.\n\nDone: lead has the task."
+	if res.Outcome != executor.OutcomeCompleted || res.Text != want {
+		t.Fatalf("reply: %+v", res)
+	}
+	sink.mu.Lock()
+	streamed, tools := sink.text.String(), strings.Join(sink.tools, " ")
+	sink.mu.Unlock()
+	if streamed != want || tools != "Bash:started Bash:succeeded Bash:started Bash:succeeded" {
+		t.Fatalf("streamed %q, tools %s", streamed, tools)
+	}
+}
+
 func TestClaudeEnvStripsAnthropicAndClaude(t *testing.T) {
 	loopctlDir := t.TempDir()
 	h := newClaudeHarness(t, func(o *Options) { o.LoopctlBinDir = loopctlDir })

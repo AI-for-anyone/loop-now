@@ -865,6 +865,42 @@ func (s *server) runTurn(r *turnRun, msg string, d directives, images []json.Raw
 		}
 	}
 
+	for i, text := range d.steps {
+		if aborted {
+			break
+		}
+		// As Pi talks before a command: the text and the tool call in one assistant message, then the tool's run.
+		s.emit(map[string]any{"type": "message_start", "message": s.assistant(nil, "pending", "")})
+		sent, ab := s.streamText(r, text, d, false)
+		if ab {
+			aborted = true
+			endAssistant(s.assistant(textContent(sent), "aborted", "Request was aborted"), nil)
+			break
+		}
+		callID := fmt.Sprintf("step_%d", i+1)
+		args := map[string]any{"command": fmt.Sprintf("echo %d", i+1)}
+		call := map[string]any{"type": "toolCall", "id": callID, "name": "bash", "arguments": args}
+		s.emit(s.update(map[string]any{"type": "toolcall_start", "contentIndex": 1, "id": callID, "toolName": "bash"}))
+		s.emit(s.update(map[string]any{"type": "toolcall_end", "contentIndex": 1, "toolCall": call}))
+		m := s.assistant(append(textContent(sent), call), "toolUse", "")
+		s.countAssistant(m)
+		s.count(func(st *sessionStats) { st.toolCalls++ })
+		s.emit(map[string]any{"type": "message_end", "message": m})
+		s.persist(d, m)
+		produced = append(produced, m)
+		result := map[string]any{"content": textContent("ok"), "details": map[string]any{}}
+		s.emit(map[string]any{"type": "tool_execution_start", "toolCallId": callID, "toolName": "bash", "args": args})
+		s.emit(map[string]any{"type": "tool_execution_end", "toolCallId": callID, "toolName": "bash", "result": result, "isError": false, "durationMs": 1})
+		tr := map[string]any{"role": "toolResult", "toolCallId": callID, "toolName": "bash", "content": textContent("ok"), "details": map[string]any{}, "isError": false, "timestamp": nowMs(), "durationMs": 1}
+		s.count(func(st *sessionStats) { st.toolResults++ })
+		s.emit(map[string]any{"type": "message_start", "message": tr})
+		s.emit(map[string]any{"type": "message_end", "message": tr})
+		s.persist(d, tr)
+		produced = append(produced, tr)
+		s.emit(map[string]any{"type": "turn_end", "message": m, "toolResults": []any{tr}})
+		s.emit(map[string]any{"type": "turn_start"})
+	}
+
 	if len(d.tools) > 0 && !aborted {
 		var calls []any
 		s.emit(map[string]any{"type": "message_start", "message": s.assistant(nil, "pending", "")})
@@ -1237,6 +1273,7 @@ type directives struct {
 	text         string
 	hasText      bool
 	tools        []toolSpec
+	steps        []string // !step: say this in an assistant message of its own that runs one bash call, before the reply
 	sleep        time.Duration
 	errorMsg     string
 	retry        bool
@@ -1276,6 +1313,8 @@ func parseDirectives(msg string) directives {
 			d.text, d.hasText = underscores(val), true
 		case key == "!tool" && hasVal:
 			d.tools = append(d.tools, toolSpec{name: val})
+		case key == "!step" && hasVal:
+			d.steps = append(d.steps, underscores(val))
 		case key == "!toolfail" && hasVal:
 			d.tools = append(d.tools, toolSpec{name: val, fail: true})
 		case key == "!sleep" && hasVal:

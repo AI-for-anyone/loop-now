@@ -6,7 +6,9 @@ import { routes } from './routes'
 
 const queryClient = createQueryClient()
 
-const router = createBrowserRouter(routes)
+// The console is served at the root, except the demo build, which lives under /demo/ (vite.config.ts sets the base).
+const basename = import.meta.env.BASE_URL.replace(/\/+$/, '')
+const router = createBrowserRouter(routes, basename ? { basename } : undefined)
 
 export function App() {
   return (

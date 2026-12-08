@@ -40,3 +40,4 @@ __pycache__/
 
 # The Chrome Web Store zip (extension: npm run pack)
 /extension/release/
+/web/dist-demo/

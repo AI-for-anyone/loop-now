@@ -6,12 +6,15 @@ Both platforms use the bundle / application id `app.loopnow.mobile`.
 ## Features
 
 - Sign in or create an account with Loop Now (Clerk native Expo SDK: Google and GitHub OAuth via the system browser (Chrome Custom Tabs on Android, an authentication session on iOS) returning to `loopnow://sso-callback`, plus email verification code). Native OAuth requires `loopnow://sso-callback` in Clerk Dashboard under **Configure › Native applications › Allowlist for mobile SSO redirect**.
+- Sign in with Apple (`oauth_apple`) the same way as Google and GitHub, through the browser hand-off. The button shows only when the Clerk instance has Apple turned on (the app reads the instance settings Clerk loads at start), so nothing changes until Apple is set up there. There is no native Sign in with Apple entitlement (`appleSignIn: false` in [`app.config.ts`](app.config.ts)).
+- “Look around first” on the sign-in screen opens the hosted demo of the console, `https://loop-now.app/demo/`, in the app's browser view (Safari View Controller on iOS, Custom Tabs on Android): sample data and canned replies, no account needed.
 - List your computers from `https://relay.loop-now.app/v1/app/hosts` with online/offline state, last-seen timestamps, pull-to-refresh, foreground refresh, and 30-second refresh while visible.
 - Open an online computer in a sandboxed WebView through `POST /v1/app/open/{hostId}` (sending `<model> · Loop Now app` as `deviceName`), reusing the host's device session cookie on subsequent launches and re-pairing automatically if the host answers 401 / not paired.
 - Keep one mounted WebView per opened computer and map Android Back (an edge swipe on iOS) to WebView history back before returning to the computers list. When the console draws its own phone top bar (it says so over the bridge), the app hides its header and the console's drawer switches computers, goes back to all computers, reloads and opens the app settings; for an older console the app keeps its header with the switcher.
 - Enforce a strict WebView URL allowlist (`https://<host>` and the Loop Now relay only; `file://` and script schemes are blocked; other links open in the system browser; frames inside the console load in place).
 - Push notifications through Firebase Cloud Messaging on Android and APNs on iOS (`expo-notifications`): asks for the notification permission after sign-in, registers the FCM token or the APNs device token with `POST /v1/app/push-tokens` (including device name, app version, locale, selected event kinds, and on iOS the APNs `environment`: `sandbox` for development and simulator builds, `production` for TestFlight and App Store builds), creates localized Android notification channels and iOS notification categories (`approvals`, `questions`, `tasks`, `replies`), re-registers on token/language/switch changes, shows an in-app banner while in the foreground, routes notification taps (from killed, background, or foreground states) directly to the computer and console path in its WebView, and unregisters (deleting the FCM token, or unregistering from APNs) before signing out of Clerk. While the relay does not accept iOS tokens yet (`400`), Settings says notifications start once it is updated.
 - Settings screen with signed-in account info, master and per-kind notification switches, link to the system notification settings, sign-out (unregistering push and clearing session, paired-host state, and WebView cookies), app version, and navigation back to the computers list.
+- Delete the account in Settings › Account › Delete account (App Store guideline 5.1.1(v)). After two confirmations (the second names what goes: this Loop Now account, the computers' registrations, this phone's notifications), the app calls the relay's `DELETE /v1/app/account` with a freshly fetched session token (retrying a busy computer as `Retry-After` says, and a `502 upstream_error` with backoff), and only after `204` deletes the Clerk user with Clerk's own client call (`user.delete()`), then clears the phone's session state and signs out. It never unregisters or registers the phone with the relay afterwards: the relay already forgot it, and a call would make a new, empty account. On any error the Clerk user stays and Settings says the account was kept; trying again is safe. It needs “users can delete their own account” on in the Clerk instance (on in both instances, see below).
 - Light/dark appearance from the system theme and English/Chinese copy from the device language.
 
 ## Environment variables and keys
@@ -31,6 +34,30 @@ CLERK_PUBLISHABLE_KEY=pk_test_...
 ```
 
 The wrapper script [`scripts/with-clerk-env.sh`](scripts/with-clerk-env.sh) reads `CLERK_PUBLISHABLE_KEY` (or `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY`) from `~/.config/loop-now/clerk.env` into `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` without printing key values, and exports `GOOGLE_SERVICES_JSON` from `~/.config/loop-now/firebase/google-services.json` when present.
+
+## Production sign-in (Clerk production instance)
+
+The app signs in against the Clerk instance whose publishable key it was built with (`EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY`, baked in at build time). Today every build uses the development instance. The relay accepts session tokens of both instances (relay `docs/api.md`, “Which Clerk instances”), and a person's relay account, computers and notifications stay the same across the switch. Switching the app is a release decision: the steps below are written down here but not done.
+
+1. **Clerk production, Configure › Native applications** (instance `clerk.loop-now.app`):
+   - Native API on.
+   - Allowlist for mobile SSO redirect: `loopnow://sso-callback` (the app's `scheme` plus the callback path in [`src/auth/sso.ts`](src/auth/sso.ts)).
+   - Android: package `app.loopnow.mobile` with the release certificate's SHA-256 (see [The Android release APK](#the-android-release-apk)): `DC:E9:E8:4A:7B:17:6E:D0:EE:67:84:3B:0C:72:93:55:75:AE:DE:E8:82:04:B6:B7:39:4B:27:80:BC:D4:BD:03`.
+   - iOS: App ID prefix (team) `JNDYTJC597` and bundle id `app.loopnow.mobile`.
+2. **Clerk production, sign-in methods**: email code, Google, GitHub, and Apple (Sign in with Apple needs an Apple Services ID and key in the Apple Developer account; until Apple is on, the app hides its button). **Restrictions**: users can delete their own account (needed by Settings › Delete account).
+3. **The key**: the production publishable key is public (it names the instance's Frontend API): `pk_live_Y2xlcmsubG9vcC1ub3cuYXBwJA`.
+   - Android release APK: set the repository secret `CLERK_PUBLISHABLE_KEY` to it (the release workflow passes that secret to the build as `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY`). The next release builds the app against production.
+   - iOS (TestFlight and App Store builds are made on the build Mac): run the upload with the key in the environment, which [`scripts/with-clerk-env.sh`](scripts/with-clerk-env.sh) keeps instead of reading `~/.config/loop-now/clerk.env`: `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_live_Y2xlcmsubG9vcC1ub3cuYXBwJA npm run ios:testflight`. Leave `clerk.env` on the development key for local builds and the emulator.
+4. **Check after the switch**: sign in with each method on a release build, and delete a test account end to end. People signed in to an older build stay signed in to the development instance until they sign out; their relay account is the same.
+
+What each instance allows can be read without a key from its public environment, for example:
+
+```sh
+curl -s https://clerk.loop-now.app/v1/environment \
+  | jq '{deleteSelf: .user_settings.actions.delete_self, apple: .user_settings.social.oauth_apple.enabled}'
+```
+
+On 2026-12-08 both instances (production `clerk.loop-now.app` and development) answered `delete_self: true` with Apple not set up.
 
 ## Continuous Native Generation (CNG)
 
@@ -125,7 +152,7 @@ For interactive development with Metro fast refresh, run `npm run ios` (`expo ru
 
 - Signing is Xcode automatic signing for team `JNDYTJC597` (`ios.appleTeamId` in [`app.config.ts`](app.config.ts); [`plugins/withAutomaticSigning.js`](plugins/withAutomaticSigning.js) sets `CODE_SIGN_STYLE = Automatic`). Xcode makes and renews certificates and provisioning profiles itself; none are made by hand or committed.
 - The push entitlement `aps-environment` is `development` in the generated entitlements; Xcode switches it to `production` when it exports an archive for TestFlight or the App Store. The app tells the relay which APNs environment its token belongs to.
-- No Sign in with Apple entitlement: the app signs in with email, Google, and GitHub.
+- No Sign in with Apple entitlement: Sign in with Apple goes through Clerk's browser hand-off like Google and GitHub, so the App ID needs no Sign in with Apple capability.
 - `ITSAppUsesNonExemptEncryption` is `false` (standard HTTPS only).
 - APNs keys stay on the relay. The app build needs no APNs key.
 

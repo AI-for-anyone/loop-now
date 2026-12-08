@@ -254,6 +254,9 @@ type turn struct {
 	respondedShut bool
 	ended         []endedMessage
 	partial       strings.Builder // delta text of the assistant message that has not ended yet
+	// spoke: text has gone to the sink in this turn, so the text of a later assistant message starts after a blank
+	// line there, as text() joins them.
+	spoke bool
 	// abortRequested: the platform sent abort (Abort) during this turn. Manual compaction uses it to tell a platform
 	// cancel from an extension cancel.
 	abortRequested atomic.Bool
@@ -341,11 +344,16 @@ func (t *turn) assistantEnded(m *wireMessage) {
 func (t *turn) textDelta(delta string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.inactive() {
+	if t.inactive() || delta == "" {
 		return
 	}
+	out := delta
+	if t.partial.Len() == 0 && t.spoke {
+		out = "\n\n" + delta
+	}
 	t.partial.WriteString(delta)
-	t.sink.TextDelta(delta)
+	t.spoke = true
+	t.sink.TextDelta(out)
 }
 
 func (t *turn) tool(end bool, id, name string, isError bool, args json.RawMessage) {
@@ -432,16 +440,29 @@ func (t *turn) text(withPartial bool) string {
 		if m.superseded {
 			continue
 		}
-		if s := strings.TrimSpace(m.text); s != "" {
+		if s := trimBlank(m.text); s != "" {
 			parts = append(parts, s)
 		}
 	}
 	if withPartial {
-		if s := strings.TrimSpace(t.partial.String()); s != "" {
+		if s := trimBlank(t.partial.String()); s != "" {
 			parts = append(parts, s)
 		}
 	}
 	return strings.Join(parts, "\n\n")
+}
+
+// trimBlank removes the blank lines a message's text starts with and the white space it ends with; the indentation of
+// its first line stays, as it streamed (four spaces start a Markdown code block).
+func trimBlank(s string) string {
+	s = strings.TrimRight(s, " \t\r\n")
+	for {
+		line, rest, found := strings.Cut(s, "\n")
+		if !found || strings.TrimSpace(line) != "" {
+			return s
+		}
+		s = rest
+	}
 }
 
 // contentText joins the text blocks of a message's content; content may also be a string.

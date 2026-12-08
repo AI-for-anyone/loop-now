@@ -5,6 +5,8 @@ function numberFromEnv(value: string | undefined, fallback: number): number {
 }
 
 export const config = {
+  // The demo build (loop-now.app/demo): every API call is answered inside the page from sample data (src/demo/).
+  demo: import.meta.env.VITE_LOOP_NOW_DEMO === '1',
   apiBase: (import.meta.env.VITE_LOOP_NOW_API_BASE || 'http://127.0.0.1:8780/api/v1').replace(/\/+$/, ''),
   agentListPollMs: numberFromEnv(import.meta.env.VITE_LOOP_NOW_AGENT_LIST_POLL_MS, 5000),
   eventRetryMinMs: numberFromEnv(import.meta.env.VITE_LOOP_NOW_EVENT_RETRY_MIN_MS, 1000),

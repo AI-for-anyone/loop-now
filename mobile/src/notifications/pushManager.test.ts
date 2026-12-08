@@ -304,6 +304,30 @@ describe('pushManager', () => {
     expect(runtime.unregisterForNotificationsAsync).toHaveBeenCalledTimes(1)
     expect(await store.getLastRegisteredToken('user_1')).toBeNull()
   })
+  it('after the account was deleted drops only the local token and never calls the relay', async () => {
+    const store = createNotificationPreferencesStore(createMemoryStorage())
+    await store.setLastRegisteredToken('user_1', 'fcm-deleted-account-token-1234567890')
+    const relay = makeRelayMock()
+    const runtime = makeRuntime()
+
+    await expect(
+      unregisterCurrentPushToken({
+        userId: 'user_1',
+        relay,
+        store,
+        runtime,
+        knownToken: 'fcm-deleted-account-token-1234567890',
+        deleteLocalToken: true,
+        freshAuthToken: true,
+        skipRelay: true,
+      }),
+    ).resolves.toBeNull()
+
+    expect(relay.unregisterPushToken).not.toHaveBeenCalled()
+    expect(runtime.getDevicePushTokenAsync).not.toHaveBeenCalled()
+    expect(runtime.unregisterForNotificationsAsync).toHaveBeenCalledTimes(1)
+    expect(await store.getLastRegisteredToken('user_1')).toBeNull()
+  })
   it('supports Android and iOS, nothing else', () => {
     expect(getSupportedPushPlatform('android')).toBe('android')
     expect(getSupportedPushPlatform('ios')).toBe('ios')

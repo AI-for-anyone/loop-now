@@ -29,9 +29,10 @@ jobs:
   #                                                                       most of internal/server
   #   api/**                                      server, importer, web   contract tests and check-english (Go);
   #                                                                       api:check and contract tests (console)
-  #   web/src/styles/fonts.css,                   web, site               the website's home page uses the
-  #   web/src/assets/fonts/**                                             console's fonts
-  #   web/**                                      web
+  #   web/**                                      web, site               the website's docs build builds the
+  #                                                                       demo console (loop-now.app/demo) from
+  #                                                                       it, and its home page uses the
+  #                                                                       console's fonts
   #   desktop/**                                  web                     web's check:text checks desktop's comments
   #                                                                       and test strings; no other job checks it
   #   plugins/**                                  plugins, web            web's check:text checks plugins too
@@ -302,6 +303,7 @@ jobs:
           cache-dependency-path: |
             site/package-lock.json
             docs/package-lock.json
+            web/package-lock.json
       - run: npm ci --no-audit --no-fund
         working-directory: site
       - run: npm run typecheck
@@ -317,6 +319,10 @@ jobs:
         run: |
           grep -q '^  Content-Security-Policy: ' docs/.vitepress/dist/_headers
           grep -qE '<span data-release="">v[0-9]+\.[0-9]+\.[0-9]+</span>' docs/.vitepress/dist/index.html
+      - name: the build has the demo console, which reaches no other site
+        run: |
+          grep -q "connect-src 'self'" docs/.vitepress/dist/demo/index.html
+          grep -q '/demo/assets/' docs/.vitepress/dist/demo/index.html
       - name: deploy dry run
         run: npm run check:deploy
         working-directory: site

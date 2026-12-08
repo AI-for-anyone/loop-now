@@ -19,6 +19,8 @@ export interface RelayClientOptions {
   getToken: GetTokenFn
   fetchImpl?: typeof fetch
   onUnauthorized?: () => void
+  // Waits between retries of deleteAccount; tests pass one that does not wait.
+  sleep?: (ms: number) => Promise<void>
 }
 
 export interface OpenHostOptions {
@@ -41,6 +43,41 @@ export interface RelayClient {
     signal?: AbortSignal,
   ): Promise<RegisteredPushToken>
   unregisterPushToken(token: string, options?: UnregisterPushTokenOptions): Promise<void>
+  // DELETE /v1/app/account: the relay forgets this person's account, its computers' registrations and
+  // its phones. Resolves on 204 only (also when there was nothing to delete); any other status, another
+  // 2xx included, throws. Retries a busy computer and a Cloudflare hiccup a few times, then throws the
+  // last RelayApiError.
+  deleteAccount(): Promise<void>
+}
+
+// deleteAccount: how many calls at most, and how long a 409 busy may ask the app to wait.
+export const DELETE_ACCOUNT_MAX_ATTEMPTS = 4
+const DELETE_ACCOUNT_BUSY_DEFAULT_SECONDS = 2
+const DELETE_ACCOUNT_BUSY_MAX_SECONDS = 10
+
+// How long to wait before calling DELETE /v1/app/account again after this error, or null to give up.
+// The call is safe to repeat (docs/api.md in loop-now-backend): 409 busy waits as Retry-After says
+// (1–10 s), 502 upstream_error backs off 1 s, 2 s, 4 s; anything else is final.
+export function deleteAccountRetryDelayMs(error: unknown, attempt: number): number | null {
+  if (attempt >= DELETE_ACCOUNT_MAX_ATTEMPTS || !(error instanceof RelayApiError)) return null
+  if (error.status === 409 && error.code === 'busy') {
+    const seconds = error.retryAfterSeconds ?? DELETE_ACCOUNT_BUSY_DEFAULT_SECONDS
+    return Math.min(DELETE_ACCOUNT_BUSY_MAX_SECONDS, Math.max(1, seconds)) * 1000
+  }
+  if (error.status === 502 && error.code === 'upstream_error') {
+    return 1000 * 2 ** (attempt - 1)
+  }
+  return null
+}
+
+function defaultSleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+function parseRetryAfterSeconds(headers: Headers | null | undefined): number | null {
+  const raw = headers?.get('Retry-After')?.trim()
+  if (!raw || !/^[0-9]{1,6}$/.test(raw)) return null
+  return Number(raw)
 }
 
 interface RawRelayErrorEnvelope {
@@ -98,7 +135,7 @@ async function parseJsonSafe(response: Response): Promise<unknown> {
   }
 }
 
-function toRelayApiError(status: number, body: unknown): RelayApiError {
+function toRelayApiError(status: number, body: unknown, headers?: Headers | null): RelayApiError {
   const envelope = body as RawRelayErrorEnvelope | null
   const inner = envelope && typeof envelope === 'object' ? envelope.error : undefined
   const code =
@@ -115,7 +152,13 @@ function toRelayApiError(status: number, body: unknown): RelayApiError {
     inner && typeof inner === 'object' && typeof inner.hostStatus === 'number'
       ? inner.hostStatus
       : null
-  return new RelayApiError({ status, code, serverMessage, hostStatus })
+  return new RelayApiError({
+    status,
+    code,
+    serverMessage,
+    hostStatus,
+    retryAfterSeconds: parseRetryAfterSeconds(headers),
+  })
 }
 
 const APP_VERSION_RE = /^[A-Za-z0-9.+_-]{1,32}$/
@@ -158,6 +201,8 @@ export function createRelayClient(options: RelayClientOptions): RelayClient {
       signal?: AbortSignal
       initialSkipCache?: boolean
       suppressUnauthorizedCallback?: boolean
+      // The only success status the caller accepts; any other 2xx is an error (code unknown).
+      expectStatus?: number
     },
   ): Promise<unknown> {
     const notifyUnauthorized = () => {
@@ -226,7 +271,14 @@ export function createRelayClient(options: RelayClientOptions): RelayClient {
 
     const parsed = await parseJsonSafe(response)
     if (!response.ok) {
-      throw toRelayApiError(response.status, parsed)
+      throw toRelayApiError(response.status, parsed, response.headers)
+    }
+    if (init.expectStatus !== undefined && response.status !== init.expectStatus) {
+      throw new RelayApiError({
+        status: response.status,
+        code: 'unknown',
+        serverMessage: `Expected ${init.expectStatus} from the relay, got ${response.status}.`,
+      })
     }
     return parsed
   }
@@ -316,6 +368,23 @@ export function createRelayClient(options: RelayClientOptions): RelayClient {
         initialSkipCache: unregisterOptions?.skipCache,
         suppressUnauthorizedCallback: unregisterOptions?.suppressUnauthorizedCallback,
       })
+    },
+
+    async deleteAccount(): Promise<void> {
+      const sleep = options.sleep ?? defaultSleep
+      for (let attempt = 1; ; attempt += 1) {
+        try {
+          // A session token fetched right before each call, as the contract asks. Only 204 means the
+          // relay forgot the account: any other answer, 2xx included, keeps the Clerk user (an error,
+          // not retried).
+          await requestJson('/v1/app/account', { method: 'DELETE', initialSkipCache: true, expectStatus: 204 })
+          return
+        } catch (error) {
+          const delay = deleteAccountRetryDelayMs(error, attempt)
+          if (delay === null) throw error
+          await sleep(delay)
+        }
+      }
     },
   }
 }

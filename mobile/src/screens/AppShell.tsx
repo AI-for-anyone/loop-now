@@ -44,6 +44,11 @@ import {
 import { createRelayClient } from '../relay/client'
 import { formatDeviceName } from '../relay/deviceName'
 import { RelayApiError, type PushEventKind, type RelayHost } from '../relay/types'
+import {
+  DeleteAccountError,
+  describeDeleteAccountError,
+  performDeleteAccount,
+} from '../session/deleteAccount'
 import { createPairedStore, type PairedStore } from '../session/pairedStore'
 import { performSignOut } from '../session/signOut'
 import { useTheme } from '../theme/useTheme'
@@ -84,6 +89,10 @@ interface SignedInShellProps {
   onRegisterReset: (reset: (() => void) | null) => void
   onRegisterUnregisterPush: (unregister: (() => Promise<void>) | null) => void
   onRequestSignOut: (expired: boolean) => Promise<void>
+  // Clerk's own client call that deletes the signed-in user (after the relay deleted the account).
+  onDeleteClerkUser: () => Promise<void>
+  // Local cleanup and sign-out once the account is gone; no relay call.
+  onAccountDeleted: () => Promise<void>
 }
 
 function SignedInShell({
@@ -96,6 +105,8 @@ function SignedInShell({
   onRegisterReset,
   onRegisterUnregisterPush,
   onRequestSignOut,
+  onDeleteClerkUser,
+  onAccountDeleted,
 }: SignedInShellProps) {
   const { colors } = useTheme()
   const { locale, t } = useI18n()
@@ -127,6 +138,8 @@ function SignedInShell({
   const [notificationError, setNotificationError] = useState<string | null>(null)
   const [foregroundBanner, setForegroundBanner] = useState<HostEventNotification | null>(null)
   const [notificationNotice, setNotificationNotice] = useState<string | null>(null)
+  const [deletingAccount, setDeletingAccount] = useState(false)
+  const [deleteAccountError, setDeleteAccountError] = useState<string | null>(null)
 
   const workspaceRef = useRef<HostWorkspaceHandle | null>(null)
   const initialState = AppState.currentState
@@ -152,6 +165,10 @@ function SignedInShell({
   const handledResponseKeysRef = useRef<Set<string>>(new Set())
   const pendingRouteEventRef = useRef<HostEventNotification | null>(null)
   const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const deletingAccountRef = useRef(false)
+  // The relay deleted the account but Clerk did not delete the user: a retry may start while this
+  // session's own relay calls stay stopped.
+  const relayAccountGoneRef = useRef(false)
 
   useEffect(() => {
     mountedRef.current = true
@@ -375,6 +392,8 @@ function SignedInShell({
 
   const loadHosts = useCallback(
     async (mode: 'initial' | 'refresh' | 'background') => {
+      // No relay calls while signing out or deleting the account.
+      if (signingOutRef.current) return
       if (mode === 'refresh') setRefreshingHosts(true)
       try {
         const nextHosts = await relay.listHosts()
@@ -719,6 +738,58 @@ function SignedInShell({
     void openSystemNotificationSettings().catch(() => {})
   }, [])
 
+  // Settings › Account › Delete account, after the person confirmed twice: the relay first, then the
+  // Clerk user, then a local sign-out (session/deleteAccount.ts).
+  const handleDeleteAccount = useCallback(() => {
+    if (deletingAccountRef.current || (signingOutRef.current && !relayAccountGoneRef.current)) return
+    deletingAccountRef.current = true
+    // From here on this session makes no relay call of its own (host refreshes, push registration):
+    // once the relay deleted the account, a call with this session would make a new, empty account.
+    signingOutRef.current = true
+    setDeletingAccount(true)
+    setDeleteAccountError(null)
+    void (async () => {
+      try {
+        await performDeleteAccount({
+          deleteRelayAccount: () => relay.deleteAccount(),
+          deleteClerkUser: onDeleteClerkUser,
+          finishSignOut: async () => {
+            activePushTokenRef.current = null
+            lastSyncedSignatureRef.current = null
+            // The relay already forgot this phone: drop the push token here only.
+            await unregisterCurrentPushToken({
+              userId,
+              relay,
+              store: notificationStore,
+              deleteLocalToken: true,
+              freshAuthToken: true,
+              skipRelay: true,
+            }).catch(() => {})
+            await onAccountDeleted()
+          },
+        })
+      } catch (cause) {
+        deletingAccountRef.current = false
+        if (!mountedRef.current) return
+        setDeletingAccount(false)
+        const relayCause =
+          cause instanceof DeleteAccountError && cause.stage === 'relay' ? cause.cause : null
+        if (relayCause instanceof RelayApiError && relayCause.code === 'unauthorized') {
+          // The relay client already started signing out (the session is no longer valid).
+          return
+        }
+        // After the relay part failed, the account still exists and this session may use the relay again.
+        // After Clerk failed, the relay account is already gone: stay quiet until the person tries again.
+        if (cause instanceof DeleteAccountError && cause.stage === 'relay') {
+          signingOutRef.current = false
+        } else {
+          relayAccountGoneRef.current = true
+        }
+        setDeleteAccountError(describeDeleteAccountError(cause, messagesRef.current))
+      }
+    })()
+  }, [notificationStore, onAccountDeleted, onDeleteClerkUser, relay, userId])
+
   // Android hardware back: WebView history back -> computers list -> default app exit.
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -779,6 +850,9 @@ function SignedInShell({
           onToggleNotifications={handleToggleNotifications}
           onToggleNotificationKind={handleToggleNotificationKind}
           onOpenSystemNotificationSettings={handleOpenSystemNotificationSettings}
+          deletingAccount={deletingAccount}
+          deleteAccountError={deleteAccountError}
+          onDeleteAccount={handleDeleteAccount}
         />
       )}
 
@@ -823,6 +897,7 @@ export function AppShell() {
   const notificationStore = useMemo(() => createNotificationPreferencesStore(), [])
   const [signingOut, setSigningOut] = useState(false)
   const [sessionExpired, setSessionExpired] = useState(false)
+  const [accountDeleted, setAccountDeleted] = useState(false)
   const signingOutRef = useRef(false)
   const resetSignedInStateRef = useRef<(() => void) | null>(null)
   const unregisterPushRef = useRef<(() => Promise<void>) | null>(null)
@@ -841,6 +916,7 @@ export function AppShell() {
       signingOutRef.current = true
       setSigningOut(true)
       setSessionExpired(expired)
+      setAccountDeleted(false)
       try {
         await performSignOut({
           userId,
@@ -866,6 +942,38 @@ export function AppShell() {
     [pairedStore, signOut, userId],
   )
 
+  const handleDeleteClerkUser = useCallback(async () => {
+    if (!user) throw new Error('No signed-in Clerk user to delete')
+    await user.delete()
+  }, [user])
+
+  // After the account was deleted: the same local cleanup as a sign-out, without the relay call that
+  // unregisters the push token (the relay already forgot this phone).
+  const handleAccountDeleted = useCallback(async () => {
+    signingOutRef.current = true
+    setSigningOut(true)
+    setSessionExpired(false)
+    setAccountDeleted(true)
+    try {
+      await performSignOut({
+        userId,
+        pairedStore,
+        clearInMemoryState: () => {
+          resetSignedInStateRef.current?.()
+        },
+        clearWebViewCookies: clearWebViewSessionData,
+        clerkSignOut: async () => {
+          await signOut()
+        },
+      })
+    } catch {
+      // The Clerk user is gone already, which also ends its session; ignore what could not be cleared.
+    } finally {
+      signingOutRef.current = false
+      setSigningOut(false)
+    }
+  }, [pairedStore, signOut, userId])
+
   const fetchClerkToken = useCallback(
     async (options?: { skipCache?: boolean }) => getToken({ skipCache: options?.skipCache }),
     [getToken],
@@ -880,7 +988,7 @@ export function AppShell() {
   }
 
   if (!isSignedIn || !userId) {
-    return <SignInScreen sessionExpired={sessionExpired} />
+    return <SignInScreen sessionExpired={sessionExpired} accountDeleted={accountDeleted} />
   }
 
   const accountLabel =
@@ -901,6 +1009,8 @@ export function AppShell() {
       onRegisterReset={handleRegisterReset}
       onRegisterUnregisterPush={handleRegisterUnregisterPush}
       onRequestSignOut={handleRequestSignOut}
+      onDeleteClerkUser={handleDeleteClerkUser}
+      onAccountDeleted={handleAccountDeleted}
     />
   )
 }

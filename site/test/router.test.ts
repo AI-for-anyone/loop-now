@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import worker, { type Context, type Env, isHomePath, isRangePath, isRelayPath, matches } from '../src/index'
+import worker, { type Context, type Env, isDemoPagePath, isHomePath, isRangePath, isRelayPath, matches } from '../src/index'
 
 // A binding that records what it was asked and answers with its own name; pages, by path, answer as given.
 function fakeBinding(name: string, pages: Record<string, string> = {}) {
@@ -92,6 +92,19 @@ describe('isHomePath', () => {
     expect(isHomePath('/zh')).toBe(false)
     expect(isHomePath('/zh/guide/getting-started')).toBe(false)
     expect(isHomePath('/index.html')).toBe(false)
+  })
+})
+
+describe('isDemoPagePath', () => {
+  it('covers the demo console’s pages, not its files or its index', () => {
+    expect(isDemoPagePath('/demo/p/notes-app/tasks')).toBe(true)
+    expect(isDemoPagePath('/demo/settings')).toBe(true)
+    expect(isDemoPagePath('/demo/')).toBe(false)
+    expect(isDemoPagePath('/demo')).toBe(false)
+    expect(isDemoPagePath('/demo/assets/index-abc.js')).toBe(false)
+    expect(isDemoPagePath('/demo/favicon.svg')).toBe(false)
+    expect(isDemoPagePath('/demonstration')).toBe(false)
+    expect(isDemoPagePath('/guide/demo/x')).toBe(false)
   })
 })
 
@@ -204,6 +217,31 @@ describe('fetch', () => {
     expect(response.headers.get('Location')).toBe(location)
     expect(relay.fetch).not.toHaveBeenCalled()
     expect(assets.fetch).not.toHaveBeenCalled()
+  })
+
+  it('gives a page of the demo console that is no file the demo’s index page, with its headers', async () => {
+    const { env, ctx } = setup()
+    const asked: string[] = []
+    env.ASSETS = {
+      fetch: async (request: Request) => {
+        const { pathname } = new URL(request.url)
+        asked.push(`${request.method} ${pathname}${new URL(request.url).search}`)
+        if (pathname === '/demo/') return new Response('<!doctype html><title>demo</title>', { headers: { 'Content-Type': 'text/html', 'Content-Security-Policy': "connect-src 'self'" } })
+        return new Response('not found', { status: 404 })
+      }
+    }
+    const response = await worker.fetch(new Request('https://loop-now.app/demo/p/notes-app/tasks?lang=zh-CN'), env, ctx)
+    expect(response.status).toBe(200)
+    expect(await response.text()).toContain('<title>demo</title>')
+    expect(response.headers.get('Content-Security-Policy')).toBe("connect-src 'self'")
+    expect(asked).toEqual(['GET /demo/p/notes-app/tasks?lang=zh-CN', 'GET /demo/'])
+  })
+
+  it('leaves a missing file of the demo console a 404', async () => {
+    const { env, ctx } = setup()
+    env.ASSETS = { fetch: async () => new Response('not found', { status: 404 }) }
+    const response = await worker.fetch(new Request('https://loop-now.app/demo/assets/gone.js'), env, ctx)
+    expect(response.status).toBe(404)
   })
 
   it('answers byte ranges of the intro videos itself, from the whole file the assets give', async () => {

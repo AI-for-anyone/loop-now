@@ -4,6 +4,11 @@ export const app = {
   title: 'Loop Now Console',
   brand: 'LOOP NOW',
   topbar: { connected: 'Connected', unreachable: 'Unreachable', checking: 'Checking…' },
+  demo: {
+    label: 'Demo',
+    body: 'Nothing here runs: sample data and canned replies.',
+    install: 'Install Loop Now',
+  },
 } satisfies Messages['app']
 
 export const connection = {

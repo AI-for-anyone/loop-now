@@ -7,6 +7,8 @@ interface ImportMetaEnv {
   readonly VITE_LOOP_NOW_EVENT_RETRY_MAX_MS?: string
   readonly VITE_LOOP_NOW_UPLOAD_CONCURRENCY?: string
   readonly VITE_LOOP_NOW_OVERVIEW_POLL_MS?: string
+  // '1' in the demo build (vite build --mode demo, see vite.config.ts): the console runs on sample data in the page.
+  readonly VITE_LOOP_NOW_DEMO?: string
 }
 
 interface ImportMeta {

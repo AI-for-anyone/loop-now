@@ -461,7 +461,7 @@ func (e *Executor) Execute(ctx context.Context, req executor.Request, sink execu
 		// A task instance's turn waits for the background work it started and the CLI's own reply about it.
 		after, stopped := e.holdForBackground(ctx, p, r, runID, adapter)
 		if after != "" {
-			tr.Text = strings.TrimSpace(tr.Text + "\n\n" + after)
+			tr.Text = appendReply(tr.Text, after)
 		}
 		if stopped {
 			tr.Outcome = runturn.OutcomeAborted
@@ -512,6 +512,15 @@ func (e *Executor) Execute(ctx context.Context, req executor.Request, sink execu
 		}
 	}
 	return res, nil
+}
+
+// appendReply adds more to a reply's text after a blank line, as the stream gave it: white space at the end of the text
+// does not count, the indentation it starts with does (four spaces start a Markdown code block).
+func appendReply(text, more string) string {
+	if strings.TrimSpace(text) == "" {
+		return more
+	}
+	return strings.TrimRight(text, " \t\r\n") + "\n\n" + more
 }
 
 // toolCommand records the command of a shell tool call (Bash, shell, execute, bash) on the run, in its safe display

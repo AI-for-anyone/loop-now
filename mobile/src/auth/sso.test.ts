@@ -6,10 +6,48 @@ import {
   finalizeSsoFlowResult,
   getAppScheme,
   getSsoRedirectUrl,
+  isOAuthStrategyEnabled,
   parseSsoCallbackUrl,
 } from './sso'
 
 describe('sso helpers', () => {
+  describe('isOAuthStrategyEnabled', () => {
+    it('is unknown until Clerk loaded its instance settings', () => {
+      expect(isOAuthStrategyEnabled(null, 'oauth_apple')).toBeNull()
+      expect(isOAuthStrategyEnabled({}, 'oauth_apple')).toBeNull()
+      expect(isOAuthStrategyEnabled({ __internal_environment: null }, 'oauth_apple')).toBeNull()
+    })
+
+    it('reads the providers people can sign in with', () => {
+      const clerk = {
+        __internal_environment: {
+          userSettings: { authenticatableSocialStrategies: ['oauth_google', 'oauth_apple'] },
+        },
+      }
+      expect(isOAuthStrategyEnabled(clerk, 'oauth_apple')).toBe(true)
+      expect(isOAuthStrategyEnabled(clerk, 'oauth_github')).toBe(false)
+    })
+
+    it('falls back to the social settings', () => {
+      const settings = (apple: { enabled?: boolean; authenticatable?: boolean } | undefined) => ({
+        __internal_environment: { userSettings: { social: { oauth_apple: apple } } },
+      })
+      expect(isOAuthStrategyEnabled(settings({ enabled: true, authenticatable: true }), 'oauth_apple')).toBe(true)
+      expect(isOAuthStrategyEnabled(settings({ enabled: true, authenticatable: false }), 'oauth_apple')).toBe(false)
+      expect(isOAuthStrategyEnabled(settings({ enabled: false }), 'oauth_apple')).toBe(false)
+      expect(isOAuthStrategyEnabled(settings(undefined), 'oauth_apple')).toBe(false)
+    })
+
+    it('is unknown when reading the settings throws', () => {
+      const clerk = {
+        get __internal_environment(): never {
+          throw new Error('not loaded')
+        },
+      }
+      expect(isOAuthStrategyEnabled(clerk, 'oauth_apple')).toBeNull()
+    })
+  })
+
   describe('getAppScheme / getSsoRedirectUrl', () => {
     it('builds the redirect URL using the app custom scheme', () => {
       expect(getAppScheme()).toBe('loopnow')
