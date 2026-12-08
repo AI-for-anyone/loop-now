@@ -155,6 +155,15 @@ export const shell = {
       pointer: 'Waiting for your approval below',
       position: (index: number, total: number) => `${index} of ${total}`,
     },
+    question: {
+      label: 'Needs your answer',
+      asks: (name: string) => `${name} asks`,
+      write: 'Or write your answer…',
+    },
+    task: {
+      more: 'Task actions',
+      workspace: 'Workspace',
+    },
     tasks: {
       search: 'Search and filter',
     },

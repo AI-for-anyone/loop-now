@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { GitForkIcon } from 'lucide-react'
+import { ChevronRightIcon, EllipsisIcon, FolderIcon, GitForkIcon } from 'lucide-react'
 import { useParams, useSearchParams } from 'react-router'
 import { useAgents } from '@/api/queries'
 import { tasksPath, useTask } from '@/api/tasks'
@@ -14,7 +14,9 @@ import { TaskInstanceSleeps } from '@/features/sleep/TaskInstanceSleeps'
 import { t } from '@/i18n'
 import { isNotFound } from '@/lib/errors'
 import { projectBase } from '@/lib/scope'
-import { narrowQuery, useMediaQuery } from '@/lib/use-media-query'
+import { narrowQuery, useMediaQuery, usePhoneShell } from '@/lib/use-media-query'
+import { BottomSheet } from '@/features/phone/BottomSheet'
+import { barButtonClass } from '@/features/phone/phone-shell'
 import { cn } from '@/lib/utils'
 import { NodeRecordPanel, type NodeDraft, type NodePanelTab } from './NodeRecordPanel'
 import { StepPrompt, WithConversationBadge } from './StepPrompt'
@@ -37,6 +39,9 @@ export function TaskDetail() {
   const belowLg = useMediaQuery(compactRailQuery)
   const belowNav = useMediaQuery(narrowQuery)
   const narrow = belowLg || belowNav
+  // Phone shell: the task's title and state in the top bar with a way back to the list; its actions and workspace behind ⋯.
+  const phone = usePhoneShell()
+  const [moreOpen, setMoreOpen] = useState(false)
   const [params, setParams] = useSearchParams()
   const [tabState, setTabState] = useState<{ taskId: string; tab: NodePanelTab }>({ taskId, tab: 'conversation' })
   const tab: NodePanelTab = tabState.taskId === taskId ? tabState.tab : 'conversation'
@@ -117,6 +122,29 @@ export function TaskDetail() {
       : null
   const activeSleep = nodeSleep ?? (currentSleep?.state === 'sleeping' && currentSleep.wakeAt ? currentSleep : null)
   const metaTooltip = t.tasks.page.meta(detail.task.createdAt, detail.task.updatedAt)
+  const currentSteps = currentList.map((c) => c.stepTitle || c.stepId).join(' · ')
+  const statusLabel = t.tasks.statuses[detail.task.status]
+  const actions = (
+    <>
+      <TaskActions task={detail.task} disabled={connection !== 'open' || task.isError} showRetry={false} />
+      <PagePluginActions page="task" where={{ taskId: detail.task.id }} projectId={project.id} />
+    </>
+  )
+  const meta = (
+    <>
+      <TaskBadge status={detail.task.status} />
+      <LiveDot state={connection === 'open' ? 'open' : connection === 'connecting' ? 'connecting' : 'reconnecting'} label={t.tasks.updating} />
+      <span
+        title={metaTooltip}
+        className="rounded-stamp border border-hairline bg-surface-subtle px-2 py-0.5 text-[11.5px] leading-4 font-medium text-ink-500"
+      >
+        {t.tasks.cleanup[detail.cleanup]}
+      </span>
+      <time dateTime={detail.task.updatedAt} title={metaTooltip} className={cn('font-mono text-[11.5px] text-ink-500 tabular-nums', !phone && 'hidden sm:inline')}>
+        {t.tasks.updatedAt(detail.task.updatedAt)}
+      </time>
+    </>
+  )
 
   return (
     <PageFrame>
@@ -136,29 +164,38 @@ export function TaskDetail() {
             {t.tasks.numberLabel(detail.task.number)}
           </span>
         }
-        actions={
-          <>
-            <TaskActions task={detail.task} disabled={connection !== 'open' || task.isError} showRetry={false} />
-            <PagePluginActions page="task" where={{ taskId: detail.task.id }} projectId={project.id} />
-          </>
-        }
+        actions={actions}
+        phone={{
+          back: { to: tasksPath(project.name), label: t.shell.phone.back },
+          subtitle: <span className="min-w-0 truncate">{currentSteps ? `${statusLabel} · ${currentSteps}` : statusLabel}</span>,
+          hideMeta: true,
+          hideActions: true,
+          right: (
+            <button type="button" aria-label={t.shell.phone.task.more} aria-haspopup="dialog" aria-expanded={moreOpen} onClick={() => setMoreOpen(true)} className={barButtonClass}>
+              <EllipsisIcon aria-hidden="true" className="size-[22px]" strokeWidth={2.2} />
+            </button>
+          ),
+        }}
       >
-        <TaskBadge status={detail.task.status} />
-        <LiveDot state={connection === 'open' ? 'open' : connection === 'connecting' ? 'connecting' : 'reconnecting'} label={t.tasks.updating} />
-        <span
-          title={metaTooltip}
-          className="rounded-stamp border border-hairline bg-surface-subtle px-2 py-0.5 text-[11.5px] leading-4 font-medium text-ink-500"
-        >
-          {t.tasks.cleanup[detail.cleanup]}
-        </span>
-        <time dateTime={detail.task.updatedAt} title={metaTooltip} className="hidden font-mono text-[11.5px] text-ink-500 tabular-nums sm:inline">
-          {t.tasks.updatedAt(detail.task.updatedAt)}
-        </time>
+        {meta}
       </PageHeader>
-      <div className="flex shrink-0 flex-col px-4 pt-2.5 sm:px-6 empty:hidden">
-        <ErrorAlert error={task.error} />
-        <TaskWorkspace taskId={detail.task.id} projectId={project.id} workspace={detail.workspace} steps={detail.workflow.steps} />
-      </div>
+      {phone ? (
+        <>
+          <ErrorAlert error={task.error} className="mx-4 mt-2.5 w-auto" />
+          <BottomSheet open={moreOpen} onOpenChange={setMoreOpen} title={t.shell.phone.task.more}>
+            <div className="flex flex-col gap-3 pb-1">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-[13px] text-ink-500">{meta}</div>
+              <div className="flex flex-wrap items-center gap-2">{actions}</div>
+              <TaskWorkspace taskId={detail.task.id} projectId={project.id} workspace={detail.workspace} steps={detail.workflow.steps} />
+            </div>
+          </BottomSheet>
+        </>
+      ) : (
+        <div className="flex shrink-0 flex-col px-4 pt-2.5 sm:px-6 empty:hidden">
+          <ErrorAlert error={task.error} />
+          <TaskWorkspace taskId={detail.task.id} projectId={project.id} workspace={detail.workspace} steps={detail.workflow.steps} />
+        </div>
+      )}
       {activeSleep?.wakeAt && (
         <div
           data-task-sleep
@@ -223,6 +260,18 @@ export function TaskDetail() {
         </div>
       )}
       {narrow && <WorkflowChips detail={detail} selected={step} record={node?.id} onSelect={select} onRecord={viewRecord} />}
+      {phone && detail.workspace && (
+        <button
+          type="button"
+          onClick={() => setMoreOpen(true)}
+          className="flex h-9 shrink-0 cursor-pointer items-center gap-1.5 border-b border-hairline px-4 text-left text-[12.5px] text-ink-500 outline-none active:bg-surface-hover focus-visible:shadow-focus"
+        >
+          <FolderIcon aria-hidden="true" className="size-3.5 shrink-0" strokeWidth={2.2} />
+          <span className="min-w-0 truncate font-mono">{detail.workspace.git?.branch ?? detail.workspace.folder}</span>
+          <span className="shrink-0">· {t.shell.phone.task.workspace}</span>
+          <ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0" strokeWidth={2.4} />
+        </button>
+      )}
       <Sheet className="min-h-0 flex-1 flex-row">
         <WorkflowRuler detail={detail} selected={step} record={node?.id} onSelect={select} onRecord={viewRecord} agentName={agentName} />
         {explicitRecord && !node ? (

@@ -156,6 +156,15 @@ export const shell = {
       pointer: '在下面等你批准',
       position: (index: number, total: number) => `${index} / ${total}`,
     },
+    question: {
+      label: '等你回答',
+      asks: (name: string) => `${name} 问你`,
+      write: '或者写下你的回答…',
+    },
+    task: {
+      more: '任务操作',
+      workspace: '工作区',
+    },
     tasks: {
       search: '搜索和筛选',
     },
