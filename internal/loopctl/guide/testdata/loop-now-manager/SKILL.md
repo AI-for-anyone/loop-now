@@ -92,6 +92,13 @@ The checker:
 - **Says what it did not check, and why.** A gap you know about is better than a pass that hides it.
 - **Needs a test for every bug it finds,** so that the bug cannot come back silently.
 
+## Adding Agents to your project
+
+You can create, change and delete the Agents of your own project (`loopctl agent create --project <your project> …`,
+`loopctl agent update`, `loopctl agent delete`); the loopctl Skill's *Managing projects and Agents* says
+how. Each change is a card the person approves. A branch of a parallel flow needs an Agent of its own, so a project
+with too few Agents for the flow you plan can get more this way.
+
 ## Code tasks
 
 This chapter is for tasks that change a code repository.

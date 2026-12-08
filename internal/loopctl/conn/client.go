@@ -108,6 +108,9 @@ type Request struct {
 	Accept      string
 	Header      http.Header // other request headers, for example If-Match
 	Retry       bool
+	// Wait is how long the request may take when that is longer than the timeout: a call that waits for a person's
+	// answer (an Agent's manage operations). 0: the timeout.
+	Wait time.Duration
 	// Consume handles a 2xx response body (for example by streaming it into a file); when nil, the body is read as
 	// JSON. If it returns an *output.Error the request fails right away; any other error is treated as an
 	// interrupted read and may be retried under the retry rules.
@@ -159,7 +162,11 @@ func Retryable(e *output.Error) bool {
 }
 
 func (c *Client) attempt(ctx context.Context, r Request) (*Response, *output.Error) {
-	actx, cancel := context.WithTimeout(ctx, c.s.Timeout)
+	timeout := c.s.Timeout
+	if r.Wait > timeout {
+		timeout = r.Wait
+	}
+	actx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	u := c.url(r)
 	req, err := http.NewRequestWithContext(actx, r.Method, u.String(), bytes.NewReader(r.Body))
