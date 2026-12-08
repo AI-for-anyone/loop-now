@@ -113,7 +113,7 @@ describe('The first run', () => {
     // The Guide's Prompt carries its own model and mode for the Manager it creates, and no name it does not know.
     expect(created[0].prompt).toContain('--provider claude-code --model sonnet --permission-mode supervised')
     expect(created[0].prompt).toContain('“Hello, world”')
-    expect(created[0].prompt).toContain('<!-- loop-now:first-run-done project="hello-world" page="index.html" task="<task number>" -->')
+    expect(created[0].prompt).toContain('<!-- loop-now:first-run-done project="hello-world" page="index.html" task="<number>" -->')
     expect(sent).toEqual([{ agentId: guideId, text: 'Set up my first project and run a hello world' }])
     expect(JSON.parse(window.localStorage.getItem('loop-now.firstRun')!)).toMatchObject({ guideId })
   })
