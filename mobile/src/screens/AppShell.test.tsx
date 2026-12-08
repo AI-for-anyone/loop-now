@@ -1,6 +1,7 @@
-import { AppState, Platform, type AppStateStatus } from 'react-native'
+import { Alert, AppState, Platform, type AlertButton, type AppStateStatus } from 'react-native'
 import * as Notifications from 'expo-notifications'
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native'
+import { enUS } from '../i18n/en-US'
 import type { RelayHost } from '../relay/types'
 import { AppShell } from './AppShell'
 
@@ -17,6 +18,7 @@ const mockUserState = {
     primaryEmailAddress: { emailAddress: 'alex@example.com' },
     fullName: 'Alex',
     username: null,
+    delete: jest.fn<Promise<void>, []>(),
   },
 }
 
@@ -174,6 +176,7 @@ describe('AppShell', () => {
     mockAuthState.userId = 'user_test_1'
     mockAuthState.getToken.mockResolvedValue('clerk-tok')
     mockAuthState.signOut.mockResolvedValue(undefined)
+    mockUserState.user.delete.mockResolvedValue(undefined)
 
     // What Android 13+ reports before the app has ever asked for the notification permission.
     notificationsMock.getPermissionsAsync.mockResolvedValue({
@@ -617,6 +620,119 @@ describe('AppShell', () => {
     expect(events).toEqual(['relay-delete-push-token', 'fcm-delete-token', 'clerk-sign-out'])
     expect(mockClearWebViewSessionData).toHaveBeenCalledTimes(1)
     expect(mockSecureStoreMap.has('loopnow_push_token_v1_user_test_1')).toBe(false)
+  })
+
+  describe('deleting the account', () => {
+    // Confirms both questions the way the person would: the destructive button each time.
+    function confirmEveryAlert() {
+      return jest.spyOn(Alert, 'alert').mockImplementation((_title, _body, buttons?: AlertButton[]) => {
+        buttons?.find((button) => button.style === 'destructive')?.onPress?.()
+      })
+    }
+
+    function recordRelayCalls(accountAnswer: () => Response) {
+      const calls: string[] = []
+      const baseFetch = globalThis.fetch as jest.Mock
+      globalThis.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input))
+        const method = init?.method ?? 'GET'
+        calls.push(`${method} ${url.pathname}`)
+        if (url.pathname === '/v1/app/account' && method === 'DELETE') return accountAnswer()
+        return baseFetch(input, init)
+      }) as unknown as typeof fetch
+      return calls
+    }
+
+    beforeEach(() => {
+      notificationsMock.getPermissionsAsync.mockResolvedValue({ granted: true, canAskAgain: true, status: 'granted' })
+    })
+
+    it('deletes the relay account, then the Clerk user, then signs out without another relay call', async () => {
+      const events: string[] = []
+      const calls = recordRelayCalls(() => {
+        events.push('relay-delete-account')
+        return new Response(null, { status: 204 })
+      })
+      mockUserState.user.delete.mockImplementation(async () => {
+        events.push('clerk-delete-user')
+      })
+      notificationsMock.unregisterForNotificationsAsync.mockImplementation(async () => {
+        events.push('fcm-delete-token')
+      })
+      mockAuthState.signOut.mockImplementation(async () => {
+        events.push('clerk-sign-out')
+      })
+      confirmEveryAlert()
+
+      const { getByTestId, getByText } = await render(<AppShell />)
+      await waitFor(() => expect(getByText('Studio Mac')).toBeTruthy())
+      await waitFor(() => {
+        expect(mockSecureStoreMap.get('loopnow_push_token_v1_user_test_1')).toBe('fcm-token-initial-1234567890')
+      })
+
+      await fireEvent.press(getByTestId('open-settings-button'))
+      await fireEvent.press(getByTestId('settings-delete-account-button'))
+
+      await waitFor(() => expect(mockAuthState.signOut).toHaveBeenCalledTimes(1))
+      expect(events).toEqual(['relay-delete-account', 'clerk-delete-user', 'fcm-delete-token', 'clerk-sign-out'])
+      expect(mockAuthState.getToken).toHaveBeenCalledWith({ skipCache: true })
+      // Nothing reaches the relay after the account is gone: no push-token DELETE or new registration.
+      const afterDelete = calls.slice(calls.indexOf('DELETE /v1/app/account') + 1)
+      expect(afterDelete).toEqual([])
+      expect(mockClearWebViewSessionData).toHaveBeenCalledTimes(1)
+      expect(mockSecureStoreMap.has('loopnow_push_token_v1_user_test_1')).toBe(false)
+    })
+
+    it('keeps the Clerk user and stays signed in when the relay could not delete the account', async () => {
+      recordRelayCalls(() =>
+        jsonRes(503, { error: { code: 'not_configured', message: 'The relay cannot release computers right now.' } }),
+      )
+      confirmEveryAlert()
+
+      const { getByTestId, getByText } = await render(<AppShell />)
+      await waitFor(() => expect(getByText('Studio Mac')).toBeTruthy())
+      await fireEvent.press(getByTestId('open-settings-button'))
+      await fireEvent.press(getByTestId('settings-delete-account-button'))
+
+      await waitFor(() => expect(getByTestId('settings-delete-account-error')).toBeTruthy())
+      expect(getByText(enUS.settings.deleteAccountFailed)).toBeTruthy()
+      expect(mockUserState.user.delete).not.toHaveBeenCalled()
+      expect(mockAuthState.signOut).not.toHaveBeenCalled()
+      expect(getByText(enUS.settings.deleteAccount)).toBeTruthy()
+    })
+
+    it('stays signed in and says so when Clerk could not delete the user after the relay did', async () => {
+      const calls = recordRelayCalls(() => new Response(null, { status: 204 }))
+      mockUserState.user.delete.mockRejectedValue(new Error('forbidden'))
+      confirmEveryAlert()
+      let appStateListener: ((state: AppStateStatus) => void) | null = null
+      jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, listener) => {
+        appStateListener = listener as (state: AppStateStatus) => void
+        return { remove: jest.fn() }
+      })
+
+      const { getByTestId, getByText } = await render(<AppShell />)
+      await waitFor(() => expect(getByText('Studio Mac')).toBeTruthy())
+      await fireEvent.press(getByTestId('open-settings-button'))
+      await fireEvent.press(getByTestId('settings-delete-account-button'))
+
+      await waitFor(() => expect(getByText(enUS.settings.deleteAccountFailedClerk)).toBeTruthy())
+      expect(mockAuthState.signOut).not.toHaveBeenCalled()
+
+      // The relay account is gone: coming back to the app does not call the relay with this session.
+      const before = calls.length
+      await act(async () => {
+        appStateListener?.('background')
+        appStateListener?.('active')
+      })
+      expect(calls.slice(before)).toEqual([])
+
+      // Trying again finishes it: the relay answers 204 again, then the Clerk user goes.
+      mockUserState.user.delete.mockResolvedValue(undefined)
+      await fireEvent.press(getByTestId('settings-delete-account-button'))
+      await waitFor(() => expect(mockAuthState.signOut).toHaveBeenCalledTimes(1))
+      expect(calls.slice(before)).toEqual(['DELETE /v1/app/account'])
+    })
   })
 
   it('routes a cold-start (killed app) notification tap directly to the paired computer path', async () => {

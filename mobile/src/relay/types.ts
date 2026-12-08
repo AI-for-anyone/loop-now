@@ -84,6 +84,8 @@ export type RelayErrorCode =
   | 'host_outdated'
   | 'host_timeout'
   | 'rate_limited'
+  | 'busy'
+  | 'upstream_error'
   | 'not_configured'
   | 'internal_error'
   | 'unreachable'
@@ -98,6 +100,8 @@ const KNOWN_ERROR_CODES = new Set<string>([
   'host_outdated',
   'host_timeout',
   'rate_limited',
+  'busy',
+  'upstream_error',
   'not_configured',
   'internal_error',
 ])
@@ -114,12 +118,15 @@ export class RelayApiError extends Error {
   readonly code: RelayErrorCode
   readonly serverMessage: string | null
   readonly hostStatus: number | null
+  // Seconds from the response's Retry-After header (a 409 busy says when to try again), else null.
+  readonly retryAfterSeconds: number | null
 
   constructor(init: {
     status: number
     code: RelayErrorCode
     serverMessage?: string | null
     hostStatus?: number | null
+    retryAfterSeconds?: number | null
   }) {
     super(init.serverMessage ?? init.code)
     this.name = 'RelayApiError'
@@ -127,5 +134,6 @@ export class RelayApiError extends Error {
     this.code = init.code
     this.serverMessage = init.serverMessage ?? null
     this.hostStatus = init.hostStatus ?? null
+    this.retryAfterSeconds = init.retryAfterSeconds ?? null
   }
 }

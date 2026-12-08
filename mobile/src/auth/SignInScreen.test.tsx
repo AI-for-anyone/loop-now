@@ -1,5 +1,6 @@
 import { Keyboard, Linking, Platform, StyleSheet } from 'react-native'
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native'
+import * as WebBrowser from 'expo-web-browser'
 import { resetHandledSsoInitialUrlsForTest, SignInScreen } from './SignInScreen'
 
 const mockSignIn = {
@@ -30,6 +31,8 @@ const mockSignUp = {
 const mockStartSSOFlow = jest.fn()
 const mockSetActive = jest.fn()
 const mockClerk = {
+  // The instance settings Clerk loaded at start; tests that need Apple set them.
+  __internal_environment: null as null | { userSettings: { authenticatableSocialStrategies: string[] } },
   client: {
     signIn: {
       id: null as string | null,
@@ -73,6 +76,7 @@ describe('SignInScreen', () => {
     mockClerk.client.signIn.createdSessionId = null
     mockClerk.client.signIn.firstFactorVerification = { status: 'unverified', error: null }
     mockClerk.client.signUp.createdSessionId = null
+    mockClerk.__internal_environment = null
     mockStartSSOFlow.mockResolvedValue({
       createdSessionId: 'sess_default',
       authSessionResult: { type: 'success', url: 'loopnow://sso-callback?rotating_token_nonce=n1' },
@@ -313,5 +317,82 @@ describe('SignInScreen', () => {
       addListenerSpy.mockRestore()
       Object.defineProperty(Platform, 'OS', { value: originalOs, configurable: true })
     }
+  })
+
+  describe('Sign in with Apple', () => {
+    it('is hidden while the instance settings are unknown', async () => {
+      const { queryByTestId } = await render(<SignInScreen />)
+      expect(queryByTestId('signin-oauth-apple-button')).toBeNull()
+    })
+
+    it('is hidden while Apple is off on the instance', async () => {
+      mockClerk.__internal_environment = {
+        userSettings: { authenticatableSocialStrategies: ['oauth_google', 'oauth_github'] },
+      }
+      const { getByTestId, queryByTestId } = await render(<SignInScreen />)
+      expect(queryByTestId('signin-oauth-apple-button')).toBeNull()
+      expect(getByTestId('signin-oauth-github-button')).toBeTruthy()
+    })
+
+    it('shows next to Google and GitHub when Apple is on and starts oauth_apple', async () => {
+      mockClerk.__internal_environment = {
+        userSettings: { authenticatableSocialStrategies: ['oauth_google', 'oauth_github', 'oauth_apple'] },
+      }
+      mockStartSSOFlow.mockResolvedValueOnce({
+        createdSessionId: 'sess_apple_1',
+        authSessionResult: { type: 'success', url: 'loopnow://sso-callback?rotating_token_nonce=a_nonce' },
+        setActive: mockSetActive,
+      })
+
+      const { getByTestId, getByText } = await render(<SignInScreen />)
+      expect(getByText('Continue with Apple')).toBeTruthy()
+      await fireEvent.press(getByTestId('signin-oauth-apple-button'))
+
+      await waitFor(() => expect(mockSetActive).toHaveBeenCalledWith({ session: 'sess_apple_1' }))
+      expect(mockStartSSOFlow).toHaveBeenCalledWith({
+        strategy: 'oauth_apple',
+        redirectUrl: 'loopnow://sso-callback',
+      })
+    })
+  })
+
+  describe('Look around first', () => {
+    it('opens the hosted demo in the in-app browser view', async () => {
+      const { getByTestId, getByText } = await render(<SignInScreen />)
+      expect(getByText('Look around first')).toBeTruthy()
+
+      await fireEvent.press(getByTestId('signin-look-around-button'))
+
+      await waitFor(() => expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith('https://loop-now.app/demo/'))
+    })
+
+    it('falls back to the system browser, then says where the demo is', async () => {
+      jest.mocked(WebBrowser.openBrowserAsync).mockRejectedValueOnce(new Error('no browser view'))
+      const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValueOnce(undefined)
+      const { getByTestId, queryByTestId } = await render(<SignInScreen />)
+
+      await fireEvent.press(getByTestId('signin-look-around-button'))
+      await waitFor(() => expect(openURL).toHaveBeenCalledWith('https://loop-now.app/demo/'))
+      expect(queryByTestId('signin-error-banner')).toBeNull()
+
+      jest.mocked(WebBrowser.openBrowserAsync).mockRejectedValueOnce(new Error('no browser view'))
+      openURL.mockRejectedValueOnce(new Error('no browser'))
+      await fireEvent.press(getByTestId('signin-look-around-button'))
+      await waitFor(() => expect(getByTestId('signin-error-banner')).toBeTruthy())
+    })
+
+    it('is not offered on the code step', async () => {
+      const { getByTestId, queryByTestId } = await render(<SignInScreen />)
+      await fireEvent.changeText(getByTestId('signin-email-input'), 'alex@example.com')
+      await fireEvent.press(getByTestId('signin-continue-button'))
+      await waitFor(() => expect(getByTestId('signin-code-input')).toBeTruthy())
+      expect(queryByTestId('signin-look-around-button')).toBeNull()
+    })
+  })
+
+  it('says the account was deleted after deleting it in Settings', async () => {
+    const { getByTestId, getByText } = await render(<SignInScreen accountDeleted />)
+    expect(getByTestId('account-deleted-notice')).toBeTruthy()
+    expect(getByText('Your Loop Now account was deleted.')).toBeTruthy()
   })
 })

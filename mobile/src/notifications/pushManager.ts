@@ -178,6 +178,9 @@ export interface UnregisterPushTokenParams {
   deleteLocalToken: boolean
   // True on sign-out: requests a fresh Clerk session token and suppresses 401 sign-out callbacks.
   freshAuthToken: boolean
+  // True after the account was deleted: the relay already forgot this phone, and any relay call with
+  // this person's session now would make a new, empty account. Only the local token is dropped.
+  skipRelay?: boolean
 }
 
 // Unregisters this phone's push token at the relay, optionally dropping the local push token too.
@@ -189,11 +192,11 @@ export async function unregisterCurrentPushToken(
   const platform = getSupportedPushPlatform(runtime.platformOS)
   const errors: unknown[] = []
 
-  let token = extractValidPushToken(params.knownToken)
-  if (!token && params.userId) {
+  let token = params.skipRelay ? null : extractValidPushToken(params.knownToken)
+  if (!token && !params.skipRelay && params.userId) {
     token = extractValidPushToken(await params.store.getLastRegisteredToken(params.userId))
   }
-  if (!token && platform) {
+  if (!token && !params.skipRelay && platform) {
     try {
       const perm = await runtime.getPermissionsAsync()
       if (perm.granted) {

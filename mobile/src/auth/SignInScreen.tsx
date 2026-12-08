@@ -16,6 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import * as WebBrowser from 'expo-web-browser'
 import { useClerk, useSignIn, useSignUp, useSSO } from '@clerk/expo'
 import { BrandWordmark } from '../components/BrandWordmark'
+import { DEMO_URL } from '../config/env'
 import { useI18n } from '../i18n'
 import { useTheme } from '../theme/useTheme'
 import {
@@ -23,6 +24,7 @@ import {
   describeClerkError,
   finalizeSsoFlowResult,
   getSsoRedirectUrl,
+  isOAuthStrategyEnabled,
   type OAuthProviderStrategy,
   type StandaloneClerkClientLike,
 } from './sso'
@@ -40,6 +42,10 @@ const GOOGLE_LOGO = require('../../assets/google-logo.png')
 const GITHUB_LOGO_DARK_INK = require('../../assets/github-logo.png')
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const GITHUB_LOGO_LIGHT_INK = require('../../assets/github-logo-light.png')
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const APPLE_LOGO_DARK_INK = require('../../assets/apple-logo.png')
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const APPLE_LOGO_LIGHT_INK = require('../../assets/apple-logo-light.png')
 
 const handledInitialCallbackUrls = new Set<string>()
 
@@ -49,9 +55,11 @@ export function resetHandledSsoInitialUrlsForTest(): void {
 
 export interface SignInScreenProps {
   sessionExpired?: boolean
+  // The person just deleted their account in Settings.
+  accountDeleted?: boolean
 }
 
-export function SignInScreen({ sessionExpired = false }: SignInScreenProps) {
+export function SignInScreen({ sessionExpired = false, accountDeleted = false }: SignInScreenProps) {
   const { colors, mode: themeMode, radii } = useTheme()
   const { t } = useI18n()
   const clerk = useClerk()
@@ -74,6 +82,9 @@ export function SignInScreen({ sessionExpired = false }: SignInScreenProps) {
 
   const emailBusy = emailSubmitting || signInStatus === 'fetching' || signUpStatus === 'fetching'
   const busy = emailBusy || activeOAuthStrategy !== null
+  // Sign in with Apple goes through Clerk's browser hand-off like Google and GitHub (no native Apple
+  // entitlement: app.config.ts keeps appleSignIn off), and shows only when the instance has Apple on.
+  const appleSignInEnabled = isOAuthStrategyEnabled(clerk, 'oauth_apple') === true
 
   useEffect(() => {
     mountedRef.current = true
@@ -166,6 +177,22 @@ export function SignInScreen({ sessionExpired = false }: SignInScreenProps) {
       if (mountedRef.current) {
         setActiveOAuthStrategy(null)
       }
+    }
+  }
+
+  // "Look around first": the hosted demo of the console in the app's browser view, no account needed.
+  const handleLookAround = async () => {
+    setErrorText(null)
+    try {
+      await WebBrowser.openBrowserAsync(DEMO_URL)
+      return
+    } catch {
+      // No in-app browser view (e.g. no Custom Tabs browser on Android): try the system browser.
+    }
+    try {
+      await Linking.openURL(DEMO_URL)
+    } catch {
+      if (mountedRef.current) setErrorText(t.signIn.lookAroundFailed)
     }
   }
 
@@ -305,6 +332,7 @@ export function SignInScreen({ sessionExpired = false }: SignInScreenProps) {
         : t.signIn.createSubtitle
 
   const githubLogo = themeMode === 'dark' ? GITHUB_LOGO_LIGHT_INK : GITHUB_LOGO_DARK_INK
+  const appleLogo = themeMode === 'dark' ? APPLE_LOGO_LIGHT_INK : APPLE_LOGO_DARK_INK
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.surfaceCanvas }]}>
@@ -338,6 +366,24 @@ export function SignInScreen({ sessionExpired = false }: SignInScreenProps) {
           >
             <Text style={[styles.title, { color: colors.ink }]}>{heading}</Text>
             <Text style={[styles.subtitle, { color: colors.ink500 }]}>{subtitle}</Text>
+
+            {accountDeleted && !sessionExpired && !errorText && (
+              <View
+                testID="account-deleted-notice"
+                style={[
+                  styles.banner,
+                  {
+                    backgroundColor: colors.tintGreen,
+                    borderColor: colors.green,
+                    borderRadius: radii.ticket,
+                  },
+                ]}
+              >
+                <Text style={[styles.bannerText, { color: colors.greenText }]}>
+                  {t.signIn.accountDeletedNotice}
+                </Text>
+              </View>
+            )}
 
             {sessionExpired && !errorText && (
               <View
@@ -467,6 +513,46 @@ export function SignInScreen({ sessionExpired = false }: SignInScreenProps) {
                       </View>
                     )}
                   </Pressable>
+
+                  {appleSignInEnabled && (
+                    <Pressable
+                      testID="signin-oauth-apple-button"
+                      accessibilityRole="button"
+                      accessibilityLabel={t.signIn.continueWithApple}
+                      disabled={busy}
+                      onPress={() => void handleOAuthSignIn('oauth_apple')}
+                      style={({ pressed }) => [
+                        styles.oauthButton,
+                        {
+                          backgroundColor: pressed ? colors.surfaceHover : colors.surfaceControl,
+                          borderColor: colors.hairlineStrong,
+                          borderRadius: radii.ticket,
+                          opacity: busy ? 0.7 : 1,
+                        },
+                      ]}
+                    >
+                      {activeOAuthStrategy === 'oauth_apple' ? (
+                        <View style={styles.buttonRow}>
+                          <ActivityIndicator size="small" color={colors.ink} />
+                          <Text style={[styles.oauthButtonText, { color: colors.ink }]}>
+                            {t.signIn.continuingWithApple}
+                          </Text>
+                        </View>
+                      ) : (
+                        <View style={styles.oauthButtonRow}>
+                          <Image
+                            source={appleLogo}
+                            style={styles.oauthLogo}
+                            resizeMode="contain"
+                            accessibilityIgnoresInvertColors
+                          />
+                          <Text style={[styles.oauthButtonText, { color: colors.ink }]}>
+                            {t.signIn.continueWithApple}
+                          </Text>
+                        </View>
+                      )}
+                    </Pressable>
+                  )}
                 </View>
 
                 <View testID="signin-oauth-divider" style={styles.dividerRow}>
@@ -640,6 +726,27 @@ export function SignInScreen({ sessionExpired = false }: SignInScreenProps) {
               </Pressable>
             </View>
           )}
+
+          {step === 'email' && (
+            <Pressable
+              testID="signin-look-around-button"
+              accessibilityRole="link"
+              accessibilityLabel={t.signIn.lookAroundAction}
+              accessibilityHint={t.signIn.lookAroundHint}
+              onPress={() => void handleLookAround()}
+              style={({ pressed }) => [
+                styles.lookAround,
+                {
+                  borderColor: colors.hairlineStrong,
+                  borderRadius: radii.ticket,
+                  backgroundColor: pressed ? colors.surfaceHover : 'transparent',
+                },
+              ]}
+            >
+              <Text style={[styles.linkText, { color: colors.blue }]}>{t.signIn.lookAroundAction}</Text>
+              <Text style={[styles.lookAroundHint, { color: colors.ink500 }]}>{t.signIn.lookAroundHint}</Text>
+            </Pressable>
+          )}
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -795,5 +902,21 @@ const styles = StyleSheet.create({
   },
   footerText: {
     fontSize: 14,
+  },
+  lookAround: {
+    marginTop: 14,
+    width: '100%',
+    maxWidth: 420,
+    alignSelf: 'center',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    gap: 3,
+  },
+  lookAroundHint: {
+    fontSize: 13,
+    textAlign: 'center',
   },
 })

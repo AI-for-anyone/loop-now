@@ -1,4 +1,4 @@
-import { createRelayClient } from './client'
+import { createRelayClient, DELETE_ACCOUNT_MAX_ATTEMPTS, deleteAccountRetryDelayMs } from './client'
 import { formatDeviceName, sanitizeDeviceSegment } from './deviceName'
 import { RelayApiError } from './types'
 
@@ -425,5 +425,105 @@ describe('relay client', () => {
       }),
     ).rejects.toMatchObject({ status: 401, code: 'unauthorized' })
     expect(onUnauthorized).not.toHaveBeenCalled()
+  })
+})
+
+describe('relay client: delete the account', () => {
+  function errorResponse(status: number, code: string, headers: Record<string, string> = {}): Response {
+    return new Response(JSON.stringify({ error: { code, message: code } }), {
+      status,
+      headers: { 'Content-Type': 'application/json', ...headers },
+    })
+  }
+
+  it('calls DELETE /v1/app/account with a token fetched right before the call and resolves on 204', async () => {
+    const getToken = jest.fn(async () => 'fresh-delete-tok')
+    const fetchMock = jest.fn(async () => new Response(null, { status: 204 }))
+    const client = createRelayClient({ getToken, fetchImpl: fetchMock as unknown as typeof fetch })
+
+    await expect(client.deleteAccount()).resolves.toBeUndefined()
+
+    expect(getToken).toHaveBeenCalledWith({ skipCache: true })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://relay.loop-now.app/v1/app/account',
+      expect.objectContaining({
+        method: 'DELETE',
+        headers: { Accept: 'application/json', Authorization: 'Bearer fresh-delete-tok' },
+        body: undefined,
+      }),
+    )
+  })
+
+  it('waits as Retry-After says while a computer is busy, then succeeds', async () => {
+    const sleep = jest.fn(async () => {})
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce(errorResponse(409, 'busy', { 'Retry-After': '3' }))
+      .mockResolvedValueOnce(errorResponse(409, 'busy', { 'Retry-After': '120' }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    const client = createRelayClient({
+      getToken: async () => 'tok',
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      sleep,
+    })
+
+    await client.deleteAccount()
+
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    // 120 s is more than the app waits in one go: capped at 10 s.
+    expect(sleep.mock.calls).toEqual([[3000], [10000]])
+  })
+
+  it('backs off on 502 upstream_error and gives up after the last attempt with that error', async () => {
+    const sleep = jest.fn(async () => {})
+    const fetchMock = jest.fn(async () => errorResponse(502, 'upstream_error'))
+    const client = createRelayClient({
+      getToken: async () => 'tok',
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      sleep,
+    })
+
+    await expect(client.deleteAccount()).rejects.toMatchObject({ status: 502, code: 'upstream_error' })
+    expect(fetchMock).toHaveBeenCalledTimes(DELETE_ACCOUNT_MAX_ATTEMPTS)
+    expect(sleep.mock.calls).toEqual([[1000], [2000], [4000]])
+  })
+
+  it('does not retry other errors', async () => {
+    const sleep = jest.fn(async () => {})
+    const fetchMock = jest.fn(async () => errorResponse(503, 'not_configured'))
+    const client = createRelayClient({
+      getToken: async () => 'tok',
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      sleep,
+    })
+
+    await expect(client.deleteAccount()).rejects.toMatchObject({ status: 503, code: 'not_configured' })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(sleep).not.toHaveBeenCalled()
+  })
+
+  it('treats a refused fresh token as signed out, without a retry', async () => {
+    const onUnauthorized = jest.fn()
+    const fetchMock = jest.fn(async () => errorResponse(401, 'unauthorized'))
+    const client = createRelayClient({
+      getToken: async () => 'tok',
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      onUnauthorized,
+      sleep: async () => {},
+    })
+
+    await expect(client.deleteAccount()).rejects.toMatchObject({ status: 401, code: 'unauthorized' })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(onUnauthorized).toHaveBeenCalledTimes(1)
+  })
+
+  it('computes retry delays from the error alone', () => {
+    const busy = new RelayApiError({ status: 409, code: 'busy', retryAfterSeconds: null })
+    expect(deleteAccountRetryDelayMs(busy, 1)).toBe(2000)
+    expect(deleteAccountRetryDelayMs(new RelayApiError({ status: 409, code: 'busy', retryAfterSeconds: 0 }), 1)).toBe(1000)
+    expect(deleteAccountRetryDelayMs(busy, DELETE_ACCOUNT_MAX_ATTEMPTS)).toBeNull()
+    expect(deleteAccountRetryDelayMs(new RelayApiError({ status: 0, code: 'unreachable' }), 1)).toBeNull()
+    expect(deleteAccountRetryDelayMs(new Error('boom'), 1)).toBeNull()
   })
 })

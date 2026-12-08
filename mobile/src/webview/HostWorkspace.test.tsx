@@ -435,6 +435,7 @@ describe('HostWorkspace', () => {
       openHost: jest.fn(),
       registerPushToken: jest.fn(),
       unregisterPushToken: jest.fn(),
+      deleteAccount: jest.fn(),
     }
 
     const { getByTestId, queryByTestId } = await render(
