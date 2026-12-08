@@ -382,3 +382,19 @@ func TestFakeDumpAndVersion(t *testing.T) {
 		t.Fatalf("should print FAKEPI_VERSION: %q %v", out, err)
 	}
 }
+
+// A message's text loses the blank lines it starts with and the white space it ends with, never the indentation of its
+// first line.
+func TestTrimBlankKeepsIndentation(t *testing.T) {
+	for in, want := range map[string]string{
+		"    echo hello":         "    echo hello",
+		"\n\n    echo hello\n  ": "    echo hello",
+		" \n\t\nText.\n":         "Text.",
+		"  \n ":                  "",
+		"Text.\n\n    code\n":    "Text.\n\n    code",
+	} {
+		if got := trimBlank(in); got != want {
+			t.Errorf("trimBlank(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

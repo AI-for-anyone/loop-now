@@ -349,16 +349,29 @@ func (t *turn) text(withPartial bool) string {
 		if m.superseded {
 			continue
 		}
-		if s := strings.TrimSpace(m.text); s != "" {
+		if s := trimBlank(m.text); s != "" {
 			parts = append(parts, s)
 		}
 	}
 	if withPartial {
-		if s := strings.TrimSpace(t.partial.String()); s != "" {
+		if s := trimBlank(t.partial.String()); s != "" {
 			parts = append(parts, s)
 		}
 	}
 	return strings.Join(parts, "\n\n")
+}
+
+// trimBlank removes the blank lines a message's text starts with and the white space it ends with; the indentation of
+// its first line stays, as it streamed (four spaces start a Markdown code block).
+func trimBlank(s string) string {
+	s = strings.TrimRight(s, " \t\r\n")
+	for {
+		line, rest, found := strings.Cut(s, "\n")
+		if !found || strings.TrimSpace(line) != "" {
+			return s
+		}
+		s = rest
+	}
 }
 
 // contentText joins the text blocks of a message's content; content may also be a string.
