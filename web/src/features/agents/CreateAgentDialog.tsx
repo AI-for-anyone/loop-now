@@ -23,14 +23,15 @@ import { cn } from '@/lib/utils'
 
 // The New Agent dialog; the Agent is created in the current project or the platform. The list header and the first-use empty
 // state open the same dialog, and AgentsPage holds its open/closed state. Who runs it comes first: the runner picker (runtime, model,
-// thinking level), then the name and the prompt.
-export function CreateAgentDialog({ scope, onClose }: { scope: Scope; onClose: () => void }) {
+// thinking level), then the name and the prompt. initialModel starts the picker on a model (the first run's next steps: the one the
+// Guide ran on); without it the picker starts on nothing chosen.
+export function CreateAgentDialog({ scope, onClose, initialModel = null }: { scope: Scope; onClose: () => void; initialModel?: Schemas['ModelRef'] | null }) {
   const navigate = useNavigate()
   const runnerLabel = useId()
   const create = useCreateAgent(scopeKey(scope))
   const runtimes = useRuntimeLookup()
   const [name, setName] = useState('')
-  const [model, setModel] = useState<Schemas['ModelRef'] | null>(null)
+  const [model, setModel] = useState<Schemas['ModelRef'] | null>(initialModel)
   const [thinkingLevel, setThinkingLevel] = useState<Schemas['ThinkingLevel'] | null>(null)
   const [serviceTier, setServiceTier] = useState<Schemas['CodexServiceTier'] | null>(null)
   const [prompt, setPrompt] = useState('')

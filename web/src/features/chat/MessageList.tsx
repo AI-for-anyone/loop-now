@@ -115,7 +115,7 @@ function ReplyBubble({
       {reply && firstRun && reply.text !== '' ? (
         <div className={cn('max-w-none', ended && run.status !== 'completed' && 'text-ink-500')}>
           <Markdown text={firstRun.text} cursor={streaming} folder={folder} />
-          {firstRun.done && <NextSteps done={firstRun.done} replyId={run.id} />}
+          {firstRun.done && <NextSteps done={firstRun.done} replyId={run.id} model={run.selection && { provider: run.selection.provider, modelId: run.selection.modelId }} />}
         </div>
       ) : command ? (
         (command.notices ?? []).length > 0 ? (

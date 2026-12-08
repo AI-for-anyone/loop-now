@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { ArrowRightIcon, FileTextIcon, MessagesSquareIcon, PuzzleIcon, SmartphoneIcon, UserRoundPlusIcon, type LucideIcon } from 'lucide-react'
+import type { Schemas } from '@/api/client'
 import { useAgents, useProjects } from '@/api/queries'
 import { Button } from '@/components/ui/button'
 import { CreateAgentDialog } from '@/features/agents/CreateAgentDialog'
@@ -35,8 +36,9 @@ function Item({ icon: Icon, title, body, action, first }: { icon: LucideIcon; ti
 
 // Under the Guide's last reply of the first run (it ends with the line done-marker.ts reads): the page the hello world task wrote,
 // opened by itself the first time, and what to do next, each with a button that goes there: plan tasks with the project's Manager,
-// add another Agent, use Loop Now on a phone, let Agents use Chrome. Seeing it ends the first run for the account menu.
-export function NextSteps({ done, replyId }: { done: FirstRunDone; replyId: string }) {
+// add another Agent (starting on the model the Guide's reply ran on, so the CLI the person just set up), use Loop Now on a phone, let
+// Agents use Chrome. Seeing it ends the first run for the account menu.
+export function NextSteps({ done, replyId, model = null }: { done: FirstRunDone; replyId: string; model?: Schemas['ModelRef'] | null }) {
   const projects = useProjects()
   const project = projects.data?.projects.find((candidate) => candidate.name === done.project)
   const projectAgents = useAgents(project?.id ?? null)
@@ -125,7 +127,7 @@ export function NextSteps({ done, replyId }: { done: FirstRunDone; replyId: stri
       </ul>
       <p className="mt-2.5 text-[12.5px] text-ink-500">{copy.foot}</p>
       <PagePreview done={done} project={project} open={pageOpen} onOpenChange={setPageOpen} />
-      {creating && <CreateAgentDialog scope={scope} onClose={() => setCreating(false)} />}
+      {creating && <CreateAgentDialog scope={scope} initialModel={model} onClose={() => setCreating(false)} />}
     </section>
   )
 }
