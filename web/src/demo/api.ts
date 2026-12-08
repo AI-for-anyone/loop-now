@@ -254,6 +254,8 @@ const get: [string, Handler][] = [
   ['/local-mode-settings', () => json({ directories: true, git: true, cli: true, logins: false })],
   ['/text-generation-settings', () => json({ selection: null, writer: null })],
   ['/notification-settings', () => json({ enabled: true })],
+  // Loop Now's Chrome extension: not connected (the account menu reads it while open).
+  ['/browser', () => json({ extension: { connected: false, version: null, bundledVersion: DEMO_VERSION, source: null, chrome: null, connectedAt: null }, storeUrl: null, nativeHost: { installed: false, browsers: [] }, folder: null, agents: [], tabs: [], siteGrants: [] } satisfies Schemas['BrowserState'])],
   ['/relay/hosts', () => json({ hosts: [] })],
   ['/relay/open-link', () => json({ url: null })],
   ['/remote-access', () => json({ enabled: false, port: null, state: 'off', url: null, error: null })],

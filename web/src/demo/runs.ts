@@ -148,7 +148,7 @@ export function answerPermission(id: string, answer: Schemas['PermissionAnswer']
     const request = state.permissionRequests.find((item) => item.id === id)
     if (!request) continue
     const approved = answer.decision !== 'reject'
-    const answered: Schemas['PermissionRequest'] = { ...request, state: approved ? 'approved' : 'rejected', answeredAt: now(), reason: answer.reason ?? null }
+    const answered: Schemas['PermissionRequest'] = { ...request, state: approved ? 'approved' : 'rejected', answeredAt: now(), answeredVia: 'this_computer', reason: answer.reason ?? null }
     state.permissionRequests = state.permissionRequests.filter((item) => item.id !== id)
     publish(agentStream(state), 'permission_requests.updated', { requests: state.permissionRequests })
     publishStatus(state)
