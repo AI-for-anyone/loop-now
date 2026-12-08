@@ -80,6 +80,9 @@
     --color-tint-yellow: var(--tint-yellow);
     --color-error-field: var(--error-field);
     --color-status-busy: var(--status-busy);
+    --color-attention: var(--attention);
+    --color-attention-fg: var(--attention-fg);
+    --color-attention-ring: var(--attention-ring);
 
     --color-success: var(--tint-green);
     --color-success-foreground: var(--green-text);

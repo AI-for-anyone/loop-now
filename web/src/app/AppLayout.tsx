@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
-import { Link, Outlet, useLocation, useNavigate } from 'react-router'
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type TouchEvent as ReactTouchEvent } from 'react'
+import { Link, Navigate, Outlet, useLocation, useNavigate } from 'react-router'
 import { Dialog as DialogPrimitive } from 'radix-ui'
 import { Settings } from 'lucide-react'
 import { deviceAuth } from '@/api/client'
@@ -14,7 +14,11 @@ import { ComputerSwitcher } from '@/features/devices/ComputerSwitcher'
 import { RelayHostsProvider } from '@/features/devices/RelayHostsProvider'
 import { PairPage } from '@/features/devices/PairPage'
 import { useInboxLive } from '@/features/inbox/useInboxLive'
+import { postToApp } from '@/features/mobile/app-bridge'
 import { inMobileApp } from '@/features/mobile/mobile-app'
+import { takeLaunchTarget } from '@/features/phone/last-chat'
+import { PhoneBarFrame } from '@/features/phone/PhoneBar'
+import { PhoneShellContext, type PhoneShell } from '@/features/phone/phone-shell'
 import { t } from '@/i18n'
 import {
   SIDEBAR_WIDTH_DEFAULT,
@@ -23,7 +27,9 @@ import {
   maxSidebarWidth,
   sidebarWidth,
 } from '@/lib/sidebar-width'
+import { usePhoneShell } from '@/lib/use-media-query'
 import { cn } from '@/lib/utils'
+import { useTheme } from '@/theme/store'
 import { CommandPalette } from './CommandPalette'
 import { ConnectionBanner } from './ConnectionBanner'
 import { Sidebar } from './Sidebar'
@@ -79,8 +85,68 @@ export function AppLayout() {
   )
 }
 
+// A swipe to the right that starts at the left edge of the screen opens the phone drawer (as in ChatGPT's app).
+const EDGE = 24
+const SWIPE = 56
+
+function edgeSwipe(onOpen: () => void) {
+  return (event: ReactTouchEvent) => {
+    const touch = event.touches[0]
+    if (!touch || touch.clientX > EDGE || event.touches.length > 1) return
+    const target = event.currentTarget as HTMLElement
+    const startX = touch.clientX
+    const startY = touch.clientY
+    const move = (moveEvent: TouchEvent) => {
+      const point = moveEvent.touches[0]
+      if (!point) return
+      const dx = point.clientX - startX
+      const dy = Math.abs(point.clientY - startY)
+      if (dy > 40 && dy > dx) cleanup()
+      else if (dx > SWIPE && dy < dx * 0.6) {
+        cleanup()
+        onOpen()
+      }
+    }
+    const cleanup = () => {
+      target.removeEventListener('touchmove', move)
+      target.removeEventListener('touchend', cleanup)
+      target.removeEventListener('touchcancel', cleanup)
+    }
+    target.addEventListener('touchmove', move, { passive: true })
+    target.addEventListener('touchend', cleanup)
+    target.addEventListener('touchcancel', cleanup)
+  }
+}
+
+// A swipe to the left on the open drawer closes it.
+function closeSwipe(onClose: () => void) {
+  return (event: ReactTouchEvent) => {
+    const touch = event.touches[0]
+    if (!touch) return
+    const target = event.currentTarget as HTMLElement
+    const startX = touch.clientX
+    const startY = touch.clientY
+    const move = (moveEvent: TouchEvent) => {
+      const point = moveEvent.touches[0]
+      if (!point) return
+      const dx = startX - point.clientX
+      if (dx > SWIPE && Math.abs(point.clientY - startY) < dx * 0.6) {
+        cleanup()
+        onClose()
+      }
+    }
+    const cleanup = () => {
+      target.removeEventListener('touchmove', move)
+      target.removeEventListener('touchend', cleanup)
+    }
+    target.addEventListener('touchmove', move, { passive: true })
+    target.addEventListener('touchend', cleanup)
+  }
+}
+
 // The authenticated console frame: the draggable, collapsible unified sidebar tree plus the main area.
-// At widths ≤ 900 the sidebar folds into a drawer.
+// At widths ≤ 900 the sidebar folds into a drawer. Below 640 (a phone held upright) the frame is the phone shell: one top bar
+// that pages fill in, the drawer from the left edge, and the main area as the only thing that scrolls.
 function AppLayoutShell() {
   const location = useLocation()
   const navigate = useNavigate()
@@ -94,6 +160,21 @@ function AppLayoutShell() {
   const [paletteOpen, setPaletteOpen] = useState(false)
   const desktop = hasInsetTitleBar()
   const embedded = inMobileApp()
+  const phone = usePhoneShell()
+  const [barSlot, setBarSlot] = useState<HTMLElement | null>(null)
+  const openDrawer = useCallback(() => setDrawerAt(location.key), [location.key])
+  const phoneShell = useMemo<PhoneShell | null>(() => (phone ? { slot: barSlot, openDrawer } : null), [phone, barSlot, openDrawer])
+  // The phone app opens the console at its root: go to the conversation the person had open last instead (once per load).
+  const [launchTarget] = useState(() => takeLaunchTarget(location.pathname, location.search, location.hash))
+  const { skin, resolvedTheme } = useTheme()
+
+  // Tell the phone app whether this console draws its own top bar, so the app hides its header and matches the status bar.
+  useEffect(() => {
+    if (!embedded) return
+    const bar = phone ? document.querySelector('[data-phone-bar]') : null
+    const background = bar ? window.getComputedStyle(bar).backgroundColor || null : null
+    postToApp({ type: 'phone-bar', shown: phone, background })
+  }, [embedded, phone, skin, resolvedTheme, barSlot])
 
   const setCollapsed = useCallback((nextValue: boolean | ((prev: boolean) => boolean)) => {
     setSidebarCollapsed((prev) => {
@@ -156,7 +237,11 @@ function AppLayoutShell() {
 
   return (
     <SidebarContext.Provider value={sidebarControl}>
-      <div className="riso-paper flex min-h-screen text-ink nav:h-screen">
+      <PhoneShellContext.Provider value={phoneShell}>
+      <div
+        className={cn('riso-paper flex text-ink', phone ? 'h-dvh overflow-hidden' : 'min-h-screen nav:h-screen')}
+        onTouchStart={phone && !drawerOpen ? edgeSwipe(openDrawer) : undefined}
+      >
         {!sidebarCollapsed && (
           <div style={{ width: currentSidebarWidth }} className="sticky top-0 z-20 h-screen shrink-0 self-start max-nav:hidden">
             <Sidebar
@@ -187,12 +272,15 @@ function AppLayoutShell() {
             <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-black/40 nav:hidden" />
             <DialogPrimitive.Content
               aria-describedby={undefined}
-              className="fixed inset-y-0 left-0 z-50 w-[min(272px,86vw)] shadow-dialog outline-none nav:hidden"
+              data-phone-drawer={phone ? '' : undefined}
+              onTouchStart={phone ? closeSwipe(() => setDrawerAt(null)) : undefined}
+              className={cn('fixed inset-y-0 left-0 z-50 shadow-dialog outline-none nav:hidden', phone ? 'w-[min(318px,84vw)]' : 'w-[min(272px,86vw)]')}
             >
               <DialogPrimitive.Title className="sr-only">{text.nav}</DialogPrimitive.Title>
               <Sidebar
                 projects={list}
                 projectsError={projects.error}
+                variant={phone ? 'phone' : undefined}
                 onClose={() => setDrawerAt(null)}
                 onOpenPalette={() => {
                   setDrawerAt(null)
@@ -206,6 +294,9 @@ function AppLayoutShell() {
           data-sidebar-collapsed={sidebarCollapsed ? 'true' : undefined}
           className="riso-grain relative flex min-w-0 flex-1 flex-col nav:min-h-0"
         >
+          {phone ? (
+            <PhoneBarFrame slotRef={setBarSlot} />
+          ) : (
           <header
             data-mobile-header
             data-embedded={embedded ? 'true' : undefined}
@@ -243,15 +334,17 @@ function AppLayoutShell() {
               </Link>
             </div>
           </header>
+          )}
           <ConnectionBanner />
-          <main className="min-h-0 flex-1">
-            <Outlet />
+          <main className={cn('min-h-0 flex-1', phone && 'relative overflow-y-auto overscroll-contain')}>
+            {launchTarget && location.pathname === '/' ? <Navigate to={launchTarget} replace /> : <Outlet />}
           </main>
         </div>
         <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} projects={list} />
         <UpdateQuestion />
         <Toasts />
       </div>
+      </PhoneShellContext.Provider>
     </SidebarContext.Provider>
   )
 }

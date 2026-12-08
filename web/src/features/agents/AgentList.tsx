@@ -1,4 +1,4 @@
-import { MoonIcon, SquareTerminalIcon } from 'lucide-react'
+import { HandIcon, MoonIcon, SquareTerminalIcon } from 'lucide-react'
 import { type Ref } from 'react'
 import { Link } from 'react-router'
 import { AgentAvatar } from '@/components/AgentAvatar'
@@ -100,6 +100,8 @@ export function AgentRow({
   scope,
   current,
   pending,
+  approval = false,
+  tall = false,
   onSelect,
   rowRef,
 }: {
@@ -107,6 +109,10 @@ export function AgentRow({
   scope: Scope
   current: boolean
   pending: PendingCounts | undefined
+  // An approval of this Agent waits for the person: a stamp instead of the count (the phone drawer).
+  approval?: boolean
+  // The phone drawer's 44px row.
+  tall?: boolean
   onSelect?: () => void
   rowRef?: Ref<HTMLAnchorElement>
 }) {
@@ -117,7 +123,7 @@ export function AgentRow({
         to={agentPath(scope, agent.id)}
         onClick={onSelect}
         aria-current={current ? 'page' : undefined}
-        className={navRowClass(current, 'agent')}
+        className={cn(navRowClass(current, 'agent'), tall && 'h-11 rounded-ticket text-[15px]')}
       >
         <AgentAvatar size="sm" id={agent.id} busy={agent.busy} sleeping={!agent.busy && agent.sleep?.state === 'sleeping'} />
         <span title={agent.name} className="min-w-0 flex-1 truncate">
@@ -125,7 +131,19 @@ export function AgentRow({
         </span>
         <span className="flex shrink-0 items-center gap-1.5 empty:hidden">
           <StatusTag agent={agent} current={current} />
-          <PendingBadge sticker counts={pending} />
+          {approval ? (
+            <span
+              title={t.shell.phone.approveLabel(agent.name)}
+              data-approval-stamp
+              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-attention px-1.5 text-[11.5px] leading-[18px] font-bold text-attention-fg [box-shadow:inset_0_0_0_1.25px_var(--attention-ring)]"
+            >
+              <span className="sr-only">{t.shell.phone.approveLabel(agent.name)}</span>
+              <HandIcon aria-hidden="true" className="size-3" strokeWidth={2.6} />
+              <span aria-hidden="true">{t.shell.phone.approveStamp}</span>
+            </span>
+          ) : (
+            <PendingBadge sticker counts={pending} />
+          )}
           <RuntimeMark runtime={agent.runtime} />
         </span>
       </Link>

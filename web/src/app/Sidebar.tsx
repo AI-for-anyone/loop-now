@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { DropdownMenu } from 'radix-ui'
-import { ChevronRight, Folder, FolderOpen, MoreHorizontal, PanelLeftClose } from 'lucide-react'
+import { ChevronRight, Folder, FolderOpen, LayoutGridIcon, ListChecksIcon, MoreHorizontal, PanelLeftClose, SettingsIcon } from 'lucide-react'
 import { reachability, type Schemas } from '@/api/client'
 import { pendingTotal, useInboxPending, type PendingCounts } from '@/api/console-inbox'
 import { useAgents, useScopeAgentsList } from '@/api/queries'
@@ -18,6 +18,7 @@ import { PendingBadge } from '@/features/console-inbox/PendingBadge'
 import { hasInsetTitleBar } from '@/features/desktop/desktop'
 import { UpdateNotice } from '@/features/desktop/UpdateNotice'
 import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
+import { PhoneComputerCard } from '@/features/phone/PhoneComputerCard'
 import { ActiveTaskBadge } from '@/features/tasks/ActiveTaskBadge'
 import { t } from '@/i18n'
 import { isUnreachable } from '@/lib/errors'
@@ -91,6 +92,8 @@ function ProjectTreeNode({
   searching,
   projectPending,
   pendingByAgent,
+  approvals,
+  phone = false,
   reachable,
   activeRowRef,
   onToggle,
@@ -107,6 +110,10 @@ function ProjectTreeNode({
   searching: boolean
   projectPending: PendingCounts | undefined
   pendingByAgent: ReadonlyMap<string, PendingCounts>
+  // Agents with an approval waiting (marked in the phone drawer).
+  approvals?: ReadonlySet<string>
+  // The phone drawer: taller rows, and the project's actions always shown (there is no hover).
+  phone?: boolean
   reachable: boolean
   activeRowRef: Ref<HTMLAnchorElement>
   onToggle: (projectId: string) => void
@@ -118,7 +125,7 @@ function ProjectTreeNode({
   const agentsPanelId = useId()
   const scope: Scope = { kind: 'project', project }
   const hasPending = pendingTotal(projectPending) > 0
-  const showRestingIndicator = hasPending || !expanded
+  const showRestingIndicator = phone ? hasPending : hasPending || !expanded
 
   const go = (to: string) => {
     onClose?.()
@@ -129,7 +136,8 @@ function ProjectTreeNode({
     <li className="min-w-0">
       <div
         className={cn(
-          'group/proj relative flex h-[34px] min-w-0 items-center gap-1 rounded-ticket border border-transparent pr-1.5 pl-1 transition-colors',
+          'group/proj relative flex min-w-0 items-center gap-1 rounded-ticket border border-transparent pr-1.5 pl-1 transition-colors',
+          phone ? 'h-11' : 'h-[34px]',
           isCurrentProject
             ? 'bg-sidebar-active-bg font-semibold text-sidebar-active-fg shadow-surface'
             : 'font-semibold text-sidebar-fg hover:bg-sidebar-hover',
@@ -156,7 +164,7 @@ function ProjectTreeNode({
           to={projectBase(project.name)}
           onClick={onClose}
           aria-current={isCurrentProject ? 'page' : undefined}
-          className="flex min-w-0 flex-1 items-center gap-1.5 rounded-sm py-1 text-[14.5px] leading-none outline-none focus-visible:shadow-focus"
+          className={cn('flex min-w-0 flex-1 items-center gap-1.5 rounded-sm py-1 leading-none outline-none focus-visible:shadow-focus', phone ? 'text-[15px]' : 'text-[14.5px]')}
         >
           {expanded ? (
             <FolderOpen aria-hidden="true" className="size-4 shrink-0 opacity-85" strokeWidth={1.8} />
@@ -171,8 +179,9 @@ function ProjectTreeNode({
         {showRestingIndicator && (
           <span
             className={cn(
-              'flex shrink-0 items-center transition-opacity group-hover/proj:invisible group-focus-within/proj:invisible',
-              menuOpen && 'invisible',
+              'flex shrink-0 items-center transition-opacity',
+              !phone && 'group-hover/proj:invisible group-focus-within/proj:invisible',
+              !phone && menuOpen && 'invisible',
             )}
           >
             {hasPending ? (
@@ -185,9 +194,14 @@ function ProjectTreeNode({
 
         <div
           className={cn(
-            'absolute top-1/2 right-1 flex -translate-y-1/2 items-center gap-0.5 rounded-ticket pl-1 transition-opacity',
-            isCurrentProject ? 'bg-sidebar-active-bg' : menuOpen ? 'bg-sidebar-hover' : 'bg-sidebar-bg group-hover/proj:bg-sidebar-hover',
-            menuOpen ? 'opacity-100' : 'opacity-0 group-hover/proj:opacity-100 group-focus-within/proj:opacity-100',
+            'flex items-center gap-0.5 rounded-ticket pl-1 transition-opacity',
+            phone
+              ? 'shrink-0'
+              : cn(
+                  'absolute top-1/2 right-1 -translate-y-1/2',
+                  isCurrentProject ? 'bg-sidebar-active-bg' : menuOpen ? 'bg-sidebar-hover' : 'bg-sidebar-bg group-hover/proj:bg-sidebar-hover',
+                  menuOpen ? 'opacity-100' : 'opacity-0 group-hover/proj:opacity-100 group-focus-within/proj:opacity-100',
+                ),
           )}
         >
           <button
@@ -196,7 +210,10 @@ function ProjectTreeNode({
             title={text.tree.newAgentIn(project.name)}
             disabled={!reachable}
             onClick={() => onCreateAgent(project)}
-            className="inline-flex size-6 cursor-pointer items-center justify-center rounded-sm text-sidebar-muted transition-colors outline-none hover:bg-sidebar-control-bg/80 hover:text-sidebar-fg focus-visible:shadow-focus disabled:pointer-events-none disabled:opacity-40"
+            className={cn(
+              'inline-flex cursor-pointer items-center justify-center rounded-sm text-sidebar-muted transition-colors outline-none hover:bg-sidebar-control-bg/80 hover:text-sidebar-fg focus-visible:shadow-focus disabled:pointer-events-none disabled:opacity-40',
+              phone ? 'size-9' : 'size-6',
+            )}
           >
             <NavIcon name="plus" className="size-3.5 [stroke-width:2.4]" />
           </button>
@@ -207,7 +224,10 @@ function ProjectTreeNode({
                 type="button"
                 aria-label={text.tree.projectActions(project.name)}
                 title={text.tree.projectActions(project.name)}
-                className="inline-flex size-6 cursor-pointer items-center justify-center rounded-sm text-sidebar-muted transition-colors outline-none hover:bg-sidebar-control-bg/80 hover:text-sidebar-fg focus-visible:shadow-focus"
+                className={cn(
+                  'inline-flex cursor-pointer items-center justify-center rounded-sm text-sidebar-muted transition-colors outline-none hover:bg-sidebar-control-bg/80 hover:text-sidebar-fg focus-visible:shadow-focus',
+                  phone ? 'size-9' : 'size-6',
+                )}
               >
                 <MoreHorizontal aria-hidden="true" className="size-3.5" strokeWidth={2.2} />
               </button>
@@ -265,6 +285,8 @@ function ProjectTreeNode({
                     scope={scope}
                     current={current}
                     pending={pendingByAgent.get(agent.id)}
+                    approval={approvals?.has(agent.id)}
+                    tall={phone}
                     onSelect={onClose}
                     rowRef={current ? activeRowRef : undefined}
                   />
@@ -275,6 +297,28 @@ function ProjectTreeNode({
         </div>
       )}
     </li>
+  )
+}
+
+// A big tile at the bottom of the phone drawer: an icon over a label, with a badge in its corner.
+function PhoneTile({ to, icon, label, current, badge, onClick }: { to: string; icon: ReactNode; label: string; current: boolean; badge?: ReactNode; onClick?: () => void }) {
+  return (
+    <Link
+      to={to}
+      onClick={onClick}
+      aria-current={current ? 'page' : undefined}
+      data-phone-tile
+      className={cn(
+        'relative flex h-[58px] min-w-0 flex-col items-center justify-center gap-1 rounded-card border text-[13px] font-semibold outline-none transition-colors focus-visible:shadow-focus',
+        current
+          ? 'border-transparent bg-sidebar-active-bg text-sidebar-active-fg shadow-surface'
+          : 'border-sidebar-border bg-sidebar-control-bg text-sidebar-fg active:bg-sidebar-hover',
+      )}
+    >
+      {icon}
+      <span className="max-w-full truncate px-1">{label}</span>
+      {badge && <span className="absolute top-1 right-1 flex items-center">{badge}</span>}
+    </Link>
   )
 }
 
@@ -290,6 +334,7 @@ export function Sidebar({
   onClose,
   onCollapse,
   onOpenPalette,
+  variant,
 }: {
   projects: Schemas['Project'][] | undefined
   projectsError?: unknown
@@ -297,7 +342,10 @@ export function Sidebar({
   onClose?: () => void
   onCollapse?: () => void
   onOpenPalette?: () => void
+  // The phone drawer: the computer and search on top, taller rows, Tasks / Overview / Settings at the bottom under the thumb.
+  variant?: 'phone'
 }) {
+  const phone = variant === 'phone'
   const { pathname } = useLocation()
   const here = routeLocation(pathname)
   const terminalAccess = useTerminalAccess()
@@ -390,6 +438,18 @@ export function Sidebar({
   const overviewCounts = pending && { questions: pending.questions.length, unread: pending.unread.length }
   const allTaskPending = pending && sumPending(pending.byTask)
   const pendingByAgent = useMemo(() => new Map((pending?.byAgent ?? []).map((row) => [row.agentId, row])), [pending])
+  // Agents whose approval question waits for the person (their conversation's request, not a task step's).
+  const approvals = useMemo(
+    () =>
+      new Set(
+        (pending?.questions ?? []).flatMap((item) =>
+          item.message.question?.kind === 'permission' && item.message.task === null && item.message.from.kind === 'agent' && item.message.from.id
+            ? [item.message.from.id]
+            : [],
+        ),
+      ),
+    [pending],
+  )
   const pendingByProject = useMemo(() => {
     const map = new Map<string, PendingCounts>()
     if (!pending) return map
@@ -487,6 +547,24 @@ export function Sidebar({
       aria-label={text.nav}
       className="flex h-full w-full flex-col border-r border-sidebar-border bg-sidebar-bg text-sidebar-fg"
     >
+      {phone ? (
+        <div className="flex shrink-0 flex-col gap-2.5 px-3 pt-[max(12px,env(safe-area-inset-top))] pb-2">
+          <PhoneComputerCard onNavigate={onClose} />
+          <div className="flex h-10 items-center gap-2 rounded-full border border-sidebar-border bg-sidebar-control-bg px-3.5 text-sidebar-control-fg transition-colors focus-within:border-hairline-strong">
+            <NavIcon name="search" className="size-4 shrink-0 text-sidebar-muted" />
+            <input
+              ref={searchRef}
+              type="search"
+              aria-label={text.search.global}
+              placeholder={text.phone.search}
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              className="min-w-0 flex-1 bg-transparent text-base text-sidebar-control-fg outline-none placeholder:text-sidebar-muted"
+            />
+          </div>
+        </div>
+      ) : (
+        <>
       {/* Top 48px bar: on macOS inset title bar, place the collapse/close toggle + brand immediately to the right of the traffic lights. */}
       <div
         className={cn(
@@ -543,8 +621,12 @@ export function Sidebar({
         </div>
       </div>
 
+        </>
+      )}
+
       {/* Fixed Overview and Tasks: the tree scrolls below them; a hairline under them shows only while the tree is scrolled.
-          Positioned so sr-only descriptions inside badges stay inside this block. */}
+          Positioned so sr-only descriptions inside badges stay inside this block. In the phone drawer they sit at the bottom. */}
+      {!phone && (
       <div data-sidebar-pinned data-scrolled={treeScrolled ? 'true' : undefined} className="relative flex shrink-0 flex-col gap-0.5 px-3 pt-0.5 pb-0.5">
         <NavItem
           to="/"
@@ -579,6 +661,7 @@ export function Sidebar({
           )}
         />
       </div>
+      )}
 
       {/* Scrollable tree: positioned so sr-only descriptions inside badges scroll with the list instead of stretching the page. */}
       <div
@@ -640,6 +723,8 @@ export function Sidebar({
                           searching={searching}
                           projectPending={pendingByProject.get(entry.project.id)}
                           pendingByAgent={pendingByAgent}
+                          approvals={approvals}
+                          phone={phone}
                           reachable={reachable}
                           activeRowRef={activeRowRef}
                           onToggle={toggleProject}
@@ -688,6 +773,8 @@ export function Sidebar({
                           scope={{ kind: 'platform' }}
                           current={current}
                           pending={pendingByAgent.get(agent.id)}
+                          approval={approvals.has(agent.id)}
+                          tall={phone}
                           onSelect={onClose}
                           rowRef={current ? activeRowRef : undefined}
                         />
@@ -701,11 +788,50 @@ export function Sidebar({
         )}
       </div>
 
-      {/* Fixed bottom dock: degraded/unreachable connection pill + downloaded-update notice + UserMenu */}
-      <div className="flex min-w-0 shrink-0 flex-col gap-1.5 border-t border-sidebar-border px-2.5 py-2">
+      {/* Fixed bottom dock: degraded/unreachable connection pill + downloaded-update notice + UserMenu; in the phone drawer the
+          three big tiles instead (the account, appearance and platform pages are in the phone's Settings list). */}
+      <div
+        className={cn(
+          'flex min-w-0 shrink-0 flex-col gap-1.5 border-t border-sidebar-border px-2.5',
+          phone ? 'pt-2 pb-[max(10px,env(safe-area-inset-bottom))]' : 'py-2',
+        )}
+      >
         <ConnectionStatus compact className="w-full" />
         <UpdateNotice />
-        <UserMenu onNavigate={onClose} />
+        {phone ? (
+          <div className="grid grid-cols-3 gap-1.5">
+            <PhoneTile
+              to="/tasks"
+              icon={<ListChecksIcon aria-hidden="true" className="size-5" strokeWidth={2.1} />}
+              label={text.phone.tiles.tasks}
+              current={here.allTasks}
+              onClick={onClose}
+              badge={
+                <span className="flex items-center gap-1 empty:hidden">
+                  <ActiveTaskBadge counts={allTaskCounts.soFar} />
+                  <PendingBadge sticker counts={allTaskPending} />
+                </span>
+              }
+            />
+            <PhoneTile
+              to="/"
+              icon={<LayoutGridIcon aria-hidden="true" className="size-5" strokeWidth={2.1} />}
+              label={text.phone.tiles.overview}
+              current={here.overview}
+              onClick={onClose}
+              badge={<PendingBadge sticker counts={overviewCounts} />}
+            />
+            <PhoneTile
+              to="/settings"
+              icon={<SettingsIcon aria-hidden="true" className="size-5" strokeWidth={2.1} />}
+              label={text.phone.tiles.settings}
+              current={pathname === '/settings' || pathname.startsWith('/settings/')}
+              onClick={onClose}
+            />
+          </div>
+        ) : (
+          <UserMenu onNavigate={onClose} />
+        )}
       </div>
 
       {creatingProject && <CreateProjectDialog onClose={() => setCreatingProject(false)} />}
