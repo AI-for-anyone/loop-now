@@ -1,5 +1,12 @@
-import { execFile } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
+import { createReadStream } from 'node:fs'
+import { readFile } from 'node:fs/promises'
+import { basename, join } from 'node:path'
+import { MacUpdater } from 'electron-updater'
+import { findFile } from 'electron-updater/out/providers/Provider'
+import type { ResolvedUpdateFileInfo } from 'electron-updater/out/types'
 import type { PlatformId } from './platform'
 import type { PageQuestion } from './question'
 import type { Strings } from './strings'
@@ -13,7 +20,8 @@ export type Updater = {
   channel: string | null
   autoRunAppAfterInstall: boolean
   logger: { info: (message?: unknown) => void; warn: (message?: unknown) => void; error: (message?: unknown) => void; debug?: (message: string) => void } | null
-  on(event: 'update-available' | 'update-downloaded', listener: (info: { version: string }) => void): unknown
+  on(event: 'update-available' | 'update-downloaded', listener: (info: FoundVersion) => void): unknown
+  on(event: 'download-progress', listener: (progress: { percent: number }) => void): unknown
   checkForUpdates(): Promise<unknown>
   downloadUpdate(): Promise<unknown>
   quitAndInstall(): void
@@ -26,18 +34,23 @@ export type NativeUpdater = {
   on(event: 'error', listener: (err: Error) => void): unknown
 }
 
+// A version the update check found (electron-updater's UpdateInfo): its number and its files, each with the SHA-512 of its content.
+export type UpdateFile = { url: string; sha512: string }
+export type FoundVersion = { version: string; files?: readonly UpdateFile[] }
+
 // What the shell knows about a newer version: none; available (only the download page, see InstallMode); downloadable (this build could
-// install it, but the switch for automatic updates is off or a download failed: "Download and Update" fetches it); downloading in the
-// background; downloaded (staged, installs on "Restart and Update" or at the next quit).
+// install it, but the switch for automatic updates is off or a download failed, which failed says: "Download and Update" fetches it);
+// downloading in the background (percent: how far, in whole percent, once electron-updater has said); downloaded (staged, installs on
+// "Restart and Update" or at the next quit).
 export type UpdateStatus =
   | { state: 'none' }
   | { state: 'available'; version: string }
-  | { state: 'downloadable'; version: string }
-  | { state: 'downloading'; version: string }
+  | { state: 'downloadable'; version: string; failed?: true }
+  | { state: 'downloading'; version: string; percent?: number }
   | { state: 'downloaded'; version: string }
 
 // What the menu bar and the console show: the status, the switch "Download and install updates automatically" (saved in the shell's
-// settings, on unless turned off), and whether this build can install updates at all (InstallMode auto).
+// settings, off unless the person turned it on), and whether this build can install updates at all (InstallMode auto).
 export type UpdateView = UpdateStatus & { automatic: boolean; canInstall: boolean }
 
 // auto: download in the background and install on the person's word or at the next quit; notify: only point to the download page.
@@ -91,9 +104,12 @@ export function readSignature(bundle: string): Promise<CodeSignature | undefined
 }
 
 // Updates from GitHub Releases, stable and pre-release: checks 10 seconds after start and then every 6 hours. In auto mode a new version
-// downloads in the background (with the switch off, only when the person chooses "Download and Update") and is handed to Squirrel.Mac;
-// it installs only when the person chooses "Restart and Update" (install) or when the app next quits, and the shell never restarts by
-// itself. Turning the switch off stops the next downloads; one already under way finishes. An installed release never takes a
+// is offered, and downloads only when the person chooses "Download and Update" (download), or by itself in the background when the
+// person turned the switch for automatic updates on; it is then handed to Squirrel.Mac and installs only when the person chooses "Restart
+// and Update" (install) or when the app next quits, and the shell never restarts by itself. Nothing downloaded is dropped: with the
+// switch off, a version downloaded (or being downloaded) stays offered for "Restart and Update" when a newer one turns up (that one is
+// offered after the restart), and one downloaded on an earlier start is taken from electron-updater's cache without fetching it again
+// (cached). Turning the switch off stops the next downloads; one already under way finishes. An installed release never takes a
 // pre-release by itself (it only points to its download page). In notify mode, and when Squirrel.Mac refuses an update, the menu bar
 // points to the download page. No checks in development mode (the caller decides whether to call start).
 export class UpdateChecker extends EventEmitter<{ change: [UpdateStatus]; installFailed: [version: string, err: Error] }> {
@@ -108,16 +124,29 @@ export class UpdateChecker extends EventEmitter<{ change: [UpdateStatus]; instal
   private installing: string | undefined
   private installTimer: NodeJS.Timeout | undefined
   private readonly installTimeoutMs: number
+  // Whether electron-updater still holds a found version's download from an earlier start (cachedDownload).
+  private readonly cached: ((found: FoundVersion) => Promise<boolean>) | undefined
+  // Whether a download was started in this run: electron-updater then goes by the download it holds in memory, not by its cache folder.
+  private fetched = false
 
+  // automatic: the switch, off unless given.
   constructor(
     private readonly updater: Updater,
     private readonly note: (text: string) => void,
-    o: { mode: InstallMode; current: string; native?: NativeUpdater; installTimeoutMs?: number; automatic?: boolean } = { mode: 'notify', current: '0.0.0' },
+    o: {
+      mode: InstallMode
+      current: string
+      native?: NativeUpdater
+      installTimeoutMs?: number
+      automatic?: boolean
+      cached?: (found: FoundVersion) => Promise<boolean>
+    } = { mode: 'notify', current: '0.0.0' },
   ) {
     super()
     this.mode = o.mode
     this.current = o.current
-    this.auto = o.automatic ?? true
+    this.auto = o.automatic ?? false
+    this.cached = o.cached
     this.installTimeoutMs = o.installTimeoutMs ?? 60_000
     // The shell starts downloads itself (see found), so it can leave pre-releases to the download page.
     updater.autoDownload = false
@@ -134,7 +163,8 @@ export class UpdateChecker extends EventEmitter<{ change: [UpdateStatus]; instal
     updater.allowDowngrade = false
     const log = (message?: unknown) => note(`Updater: ${String(message)}`)
     updater.logger = { info: log, warn: log, error: log, debug: () => undefined }
-    updater.on('update-available', (info) => this.found(info.version))
+    updater.on('update-available', (info) => this.found(info))
+    updater.on('download-progress', (progress) => this.progressed(progress.percent))
     updater.on('update-downloaded', (info) => {
       if (this.mode === 'auto') this.handedOver = info.version
     })
@@ -174,28 +204,57 @@ export class UpdateChecker extends EventEmitter<{ change: [UpdateStatus]; instal
     return true
   }
 
-  private found(version: string): void {
+  private found(found: FoundVersion): void {
+    const version = found.version
     const s = this.status
     if ((s.state === 'downloading' || s.state === 'downloaded' || (s.state === 'downloadable' && !this.auto)) && s.version === version) return
+    // With the switch off, a version downloaded or being downloaded stays: "Restart and Update" installs it (Squirrel.Mac installs it at the
+    // next quit anyway), and the newer one is offered after the restart.
+    if (!this.auto && (s.state === 'downloading' || s.state === 'downloaded')) return
     if (this.mode === 'notify' || (!prerelease(this.current) && prerelease(version))) {
       this.set({ state: 'available', version })
       return
     }
-    if (!this.auto) {
-      this.set({ state: 'downloadable', version })
+    if (this.auto) {
+      this.fetch(version)
       return
     }
-    this.fetch(version)
+    this.set({ state: 'downloadable', version })
+    void this.reuse(found)
+  }
+
+  // A version offered with the switch off that was downloaded on an earlier start: handing it over again takes the zip from
+  // electron-updater's cache and fetches nothing, so it is offered for "Restart and Update" instead of "Download and Update".
+  private async reuse(found: FoundVersion): Promise<void> {
+    if (!this.cached || this.fetched) return
+    let held = false
+    try {
+      held = await this.cached(found)
+    } catch (err) {
+      this.note(`Looking for version ${found.version} in the download cache failed: ${(err as Error).message}`)
+    }
+    const s = this.status
+    if (!held || s.state !== 'downloadable' || s.version !== found.version) return
+    this.note(`Version ${found.version} was downloaded before; handing it over again from the download cache`)
+    this.fetch(found.version)
   }
 
   private fetch(version: string): void {
+    this.fetched = true
     this.handedOver = undefined
     this.set({ state: 'downloading', version })
     this.updater.downloadUpdate().catch((err: Error) => {
       if (this.status.state !== 'downloading' || this.status.version !== version) return
       this.note(`Downloading version ${version} failed: ${err.message}`)
-      this.set({ state: 'downloadable', version })
+      this.set({ state: 'downloadable', version, failed: true })
     })
+  }
+
+  // electron-updater's progress (about once a second); only a new whole percent changes the status.
+  private progressed(percent: number): void {
+    const s = this.status
+    if (s.state !== 'downloading' || !Number.isFinite(percent)) return
+    this.set({ ...s, percent: Math.min(100, Math.max(0, Math.floor(percent))) })
   }
 
   // Squirrel.Mac refused the update (for example its signature does not match this app's) or could not install it.
@@ -243,6 +302,78 @@ export class UpdateChecker extends EventEmitter<{ change: [UpdateStatus]; instal
       this.note(`Update check failed: ${(err as Error).message}`)
     }
   }
+}
+
+// Whether electron-updater's folder for a downloaded update (pendingDir, see pendingFolder) still holds zip from an earlier start: its
+// update-info.json names a file with zip's SHA-512, and that file there still has that content. Asked to download that version,
+// electron-updater then takes the file from there and fetches nothing (AppUpdater.executeDownload).
+export async function heldDownload(pendingDir: string, zip: UpdateFile): Promise<boolean> {
+  try {
+    const saved: unknown = JSON.parse(await readFile(join(pendingDir, 'update-info.json'), 'utf8'))
+    if (!saved || typeof saved !== 'object') return false
+    const { fileName, sha512 } = saved as Record<string, unknown>
+    if (typeof fileName !== 'string' || fileName !== basename(fileName) || sha512 !== zip.sha512) return false
+    return (await hashFile(join(pendingDir, fileName))) === sha512
+  } catch {
+    return false
+  }
+}
+
+// The file electron-updater's MacUpdater downloads for version, chosen by its own code as in MacUpdater.doDownloadUpdate: the files of
+// the update it last found (updateInfoAndProvider, set before it says update-available), resolved by its provider, only those for this
+// Mac's architecture (arm64, see arm64Mac), then the zip. Undefined when it has not found that version or lists no zip for this Mac.
+export function chosenZip(updater: unknown, version: string, arm64: boolean): UpdateFile | undefined {
+  type Found = { info: { version: string }; provider: { resolveFiles(info: unknown): ResolvedUpdateFileInfo[] } }
+  type ForArch = { filterFilesForArch(files: ResolvedUpdateFileInfo[], isArm64Mac: boolean): ResolvedUpdateFileInfo[] }
+  try {
+    const found = (updater as { updateInfoAndProvider?: Found | null } | null)?.updateInfoAndProvider
+    if (!found || found.info.version !== version) return undefined
+    const files = (MacUpdater as unknown as ForArch).filterFilesForArch(found.provider.resolveFiles(found.info), arm64)
+    const zip = findFile(files, 'zip', ['pkg', 'dmg'])
+    return zip && typeof zip.info.sha512 === 'string' ? { url: zip.info.url, sha512: zip.info.sha512 } : undefined
+  } catch {
+    return undefined
+  }
+}
+
+// Whether electron-updater counts this Mac as arm64 when it chooses the zip, worked out as MacUpdater.doDownloadUpdate does: an arm64
+// process, "ARM" in uname -a, or an x64 process under Rosetta.
+export function arm64Mac(): boolean {
+  const run = (file: string, args: string[]) => {
+    try {
+      return execFileSync(file, args, { encoding: 'utf8' })
+    } catch {
+      return ''
+    }
+  }
+  return process.arch === 'arm64' || run('uname', ['-a']).includes('ARM') || run('sysctl', ['sysctl.proc_translated']).includes('sysctl.proc_translated: 1')
+}
+
+// Whether electron-updater still holds, from an earlier start, the very zip it would download for version on this Mac (chosenZip,
+// heldDownload). Throws when its cache folder cannot be found (pendingFolder).
+export async function cachedDownload(updater: unknown, version: string, arm64: boolean): Promise<boolean> {
+  const zip = chosenZip(updater, version, arm64)
+  return zip !== undefined && heldDownload(await pendingFolder(updater), zip)
+}
+
+// The SHA-512 of a file's content in base64, as electron-updater writes it.
+const hashFile = (file: string) =>
+  new Promise<string>((resolve, reject) => {
+    const hash = createHash('sha512')
+    createReadStream(file)
+      .on('error', reject)
+      .on('data', (chunk) => hash.update(chunk))
+      .on('end', () => resolve(hash.digest('base64')))
+  })
+
+// electron-updater's folder for a downloaded update: <cache>/<updaterCacheDirName from app-update.yml>/pending. It comes from its own
+// AppUpdater.getOrCreateDownloadHelper, which its types keep private; throws when that is not there.
+export async function pendingFolder(updater: unknown): Promise<string> {
+  const helper = updater as { getOrCreateDownloadHelper?: () => Promise<{ cacheDirForPendingUpdate?: unknown }> }
+  if (typeof helper.getOrCreateDownloadHelper !== 'function') throw new Error('electron-updater has no getOrCreateDownloadHelper')
+  const folder = (await helper.getOrCreateDownloadHelper()).cacheDirForPendingUpdate
+  if (typeof folder !== 'string') throw new Error('electron-updater did not name its download folder')
+  return folder
 }
 
 // What a restart would interrupt, from the server's GET /api/v1/work-in-progress.

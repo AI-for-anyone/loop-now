@@ -18,8 +18,9 @@ contextBridge.exposeInMainWorld('loopNowDesktop', {
   // Checks whether loopctl is installed for this user's terminal and installs it on demand (see cli.ts).
   cliStatus: () => ipcRenderer.invoke('loop-now:cli-status'),
   installCli: () => ipcRenderer.invoke('loop-now:cli-install'),
-  // A new version of the app: what the shell knows about it with the switch for automatic updates, every change, and "Restart and Update"
-  // (see updates.ts; the main process asks the person first when Agents are working).
+  // A new version of the app: what the shell knows about it (offered, downloading with its progress, a failed download, downloaded) with
+  // the switch for automatic updates, every change, and "Restart and Update" (see updates.ts UpdateView; the main process asks the person
+  // first when Agents are working).
   updateStatus: () => ipcRenderer.invoke('loop-now:update-status'),
   onUpdateStatus: (listener: (status: unknown) => void) => {
     const handler = (_event: IpcRendererEvent, status: unknown) => listener(status)
@@ -42,7 +43,8 @@ contextBridge.exposeInMainWorld('loopNowDesktop', {
     }
   },
   answerUpdateQuestion: (id: unknown, restart: unknown) => ipcRenderer.send('loop-now:update-question-answer', { id, restart }),
-  // When the switch "Download and install updates automatically" is off: download the version offered; and the switch itself.
+  // "Download and Update" for the version offered (the switch "Download and install updates automatically" is off unless the person
+  // turned it on); and the switch itself.
   downloadUpdate: () => ipcRenderer.invoke('loop-now:update-download'),
   setAutoUpdate: (on: unknown) => ipcRenderer.invoke('loop-now:update-automatic', on),
   // The person's confirmation of a change only they may make here (turning the terminal on, allowing a device to use it): the shell shows

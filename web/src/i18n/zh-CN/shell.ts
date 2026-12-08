@@ -51,6 +51,11 @@ export const shell = {
   },
   update: {
     label: '新版本',
+    available: (version: string) => `新版本 ${version} 可以更新`,
+    download: '下载并更新',
+    downloadFailed: '没下载成功，可以再试一次。',
+    downloading: (version: string) => `正在下载新版本 ${version}…`,
+    percent: (percent: number) => `${percent}%`,
     downloaded: (version: string) => `新版本 ${version} 已下载，重启后更新`,
     restart: '重启并更新',
     restarting: '正在重启…',

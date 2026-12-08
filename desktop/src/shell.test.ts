@@ -929,7 +929,9 @@ describe('Checking for updates', () => {
       channel: null,
       autoRunAppAfterInstall: true,
       logger: null,
-      on: (_event, l) => (listener = l),
+      on: ((event: string, l: (info: { version: string }) => void) => {
+        if (event === 'update-available') listener = l
+      }) as Updater['on'],
       checkForUpdates: async () => {
         if (updater.fail) throw updater.fail
       },
