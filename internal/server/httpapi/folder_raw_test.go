@@ -116,6 +116,14 @@ func TestFolderRawFile(t *testing.T) {
 		if h.Get("Content-Disposition") != "" {
 			t.Errorf("%s: shown in the tab, not downloaded: %v", p, h)
 		}
+		// A page is left as it is by a proxy on the way (Cloudflare in front of the remote door); other files not.
+		wantCache := "no-cache"
+		if strings.HasPrefix(want, "text/html") {
+			wantCache = "no-cache, no-transform"
+		}
+		if got := h.Get("Cache-Control"); got != wantCache {
+			t.Errorf("%s: Cache-Control %q, want %q", p, got, wantCache)
+		}
 	}
 	// Video and audio play in the browser's own player, which cannot run anything from the file. Sandboxed, that
 	// player is an opaque origin and asks for the file again with "Origin: null", which the API refuses, so it stays

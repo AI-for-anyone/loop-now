@@ -319,9 +319,15 @@ jobs:
         run: |
           grep -q '^  Content-Security-Policy: ' docs/.vitepress/dist/_headers
           grep -qE '<span data-release="">v[0-9]+\.[0-9]+\.[0-9]+</span>' docs/.vitepress/dist/index.html
-      - name: the build has the demo console, which reaches no other site
+      - name: every page of the build counts its visits (site/scripts/visit-counter.ts)
         run: |
-          grep -q "connect-src 'self'" docs/.vitepress/dist/demo/index.html
+          find docs/.vitepress/dist -name '*.html' | while read -r page; do
+            grep -q 'https://static.cloudflareinsights.com/beacon.min.js' "$page" || { echo "No visit counter in $page"; exit 1; }
+          done
+          grep -q "^  Content-Security-Policy: .*connect-src 'self' https://cloudflareinsights.com;" docs/.vitepress/dist/_headers
+      - name: the build has the demo console, which reaches no other site but the visit counter's report
+        run: |
+          grep -q "content=\"connect-src 'self' https://cloudflareinsights.com\"" docs/.vitepress/dist/demo/index.html
           grep -q '/demo/assets/' docs/.vitepress/dist/demo/index.html
       - name: deploy dry run
         run: npm run check:deploy

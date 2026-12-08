@@ -1,14 +1,15 @@
 ---
 title: Privacy
-description: "What Loop Now's Chrome extension does with your data: it talks only to Loop Now on your own computer and sends nothing anywhere else."
+description: "What Loop Now's Chrome extension does with your data: it talks only to Loop Now on your own computer and sends nothing anywhere else. And how this website counts its visits."
 ---
 
 # Privacy
 
-_Last updated: December 2, 2026_
+_Last updated: December 8, 2026_
 
-This page covers **Loop Now's Chrome extension** (“Loop Now” in the Chrome Web Store). Loop Now is open-source software
-that runs on your own computer; the extension lets the Agents you run in Loop Now use your Chrome.
+This page covers **Loop Now's Chrome extension** (“Loop Now” in the Chrome Web Store) and, at the end,
+[this website](#this-website). Loop Now is open-source software that runs on your own computer; the extension lets the
+Agents you run in Loop Now use your Chrome.
 
 ## In short
 
@@ -49,9 +50,19 @@ you installed and signed in to (such as Claude Code or Codex); what they send to
 you asked is governed by those tools and providers. The Loop Now app's other features that use the internet, such as
 remote access from your phone, are described in the [configuration guide](./reference/configuration.md#remote-access).
 
+## This website
+
+This website (loop-now.app) counts its visits with
+[Cloudflare Web Analytics](https://www.cloudflare.com/web-analytics/). It sets no cookies and keeps nothing in your
+browser. Cloudflare counts page views and how fast the pages load, with the rough location (country), the kind of
+device and browser and the page you came from, only as totals; it builds no profile of you. Only the pages of this
+website are counted, the demo included; the Loop Now console (also when you open it at your computer's own
+loop-now.app address), the phone app and the Chrome extension are not, and send nothing to it.
+
 ## Questions
 
 Loop Now's source code, the extension's included, is on [GitHub](https://github.com/AI-for-anyone/loop-now). Ask
 questions or report a problem in its [issues](https://github.com/AI-for-anyone/loop-now/issues).
 
-We will update this page when the extension handles data differently; the date at the top says when it last changed.
+We will update this page when the extension or this website handles data differently; the date at the top says when it
+last changed.

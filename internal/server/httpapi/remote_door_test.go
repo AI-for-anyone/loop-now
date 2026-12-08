@@ -57,6 +57,7 @@ func newRemoteEnv(t *testing.T) *remoteEnv {
 	e.api.O.Console = webui.Handler(fstest.MapFS{
 		"index.html":           {Data: []byte("<!doctype html><title>console</title>")},
 		"manifest.webmanifest": {Data: []byte(`{"name":"Loop Now"}`)},
+		"assets/app-1a2b.js":   {Data: []byte("console.log(1)")},
 	})
 	c := &testClock{t: time.Now().UTC().Truncate(time.Microsecond)}
 	e.api.Devices = &devices.Service{Store: e.st, Now: c.now}
@@ -437,6 +438,36 @@ func TestRemoteDoorOriginAndHeaders(t *testing.T) {
 	ph.expect(200, "GET", "/context", nil)
 	if status, _, _ := ph.do("POST", "/device-sessions", map[string]any{"code": "x"}, "Origin", "https://evil.example", "X-Contract-Invalid-Request", "1"); status != 403 {
 		t.Fatalf("pairing checks the Origin too: %d", status)
+	}
+}
+
+// TestRemoteDoorPagesUntransformed: the console's pages at the remote door say no-transform, so Cloudflare in front of
+// https://<id>.loop-now.app leaves them as they are and puts no Web Analytics script into them. The hashed files and
+// the API keep their own caching headers, so it may still compress them.
+func TestRemoteDoorPagesUntransformed(t *testing.T) {
+	r := newRemoteEnv(t)
+	get := func(path string) (int, http.Header) {
+		t.Helper()
+		resp, err := http.Get(r.base + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		_, _ = io.Copy(io.Discard, resp.Body)
+		return resp.StatusCode, resp.Header
+	}
+	for _, path := range []string{"/", "/agents/x", "/pair"} {
+		if status, h := get(path); status != 200 || h.Get("Cache-Control") != "no-cache, no-transform" {
+			t.Errorf("%s: %d %q, want no-cache, no-transform", path, status, h.Values("Cache-Control"))
+		}
+	}
+	if status, h := get("/assets/app-1a2b.js"); status != 200 || h.Get("Cache-Control") != "public, max-age=31536000, immutable" {
+		t.Errorf("hashed file: %d %q", status, h.Values("Cache-Control"))
+	}
+	ph := r.phone()
+	ph.pair()
+	if _, _, h := ph.do("GET", "/context", nil); strings.Contains(strings.Join(h.Values("Cache-Control"), ","), "no-transform") {
+		t.Errorf("API JSON: %q", h.Values("Cache-Control"))
 	}
 }
 

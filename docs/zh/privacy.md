@@ -1,13 +1,13 @@
 ---
 title: 隐私说明
-description: "Loop Now 的 Chrome 扩展怎么处理你的数据：它只和你自己电脑上的 Loop Now 说话，不往别处发任何东西。"
+description: "Loop Now 的 Chrome 扩展怎么处理你的数据：它只和你自己电脑上的 Loop Now 说话，不往别处发任何东西。还有本网站怎么统计访问量。"
 ---
 
 # 隐私说明
 
-_最后更新：2026 年 12 月 2 日_
+_最后更新：2026 年 12 月 8 日_
 
-本页说的是 **Loop Now 的 Chrome 扩展**（Chrome 应用商店里的“Loop Now”）。Loop Now 是在你自己电脑上运行的开源软件；这个扩展让你在 Loop Now 里运行的 Agent 能用你的 Chrome。
+本页说的是 **Loop Now 的 Chrome 扩展**（Chrome 应用商店里的“Loop Now”），最后一节说的是[本网站](#本网站)。Loop Now 是在你自己电脑上运行的开源软件；这个扩展让你在 Loop Now 里运行的 Agent 能用你的 Chrome。
 
 ## 简单说
 
@@ -36,8 +36,12 @@ Loop Now 应用会在你电脑上装一个小帮手程序，Chrome 替扩展启�
 
 扩展交给 Loop Now 的东西留在你电脑上 Loop Now 的数据文件夹里。Agent 是你自己装好并登录的命令行工具（比如 Claude Code、Codex）；它们在做你交代的事时发给各自模型服务的内容，由这些工具和服务的规则管。Loop Now 应用其他会用到网络的功能，比如在手机上远程访问，见 [配置项说明](./reference/configuration.md#remote-access)。
 
+## 本网站
+
+本网站（loop-now.app）用 [Cloudflare Web Analytics](https://www.cloudflare.com/zh-cn/web-analytics/) 统计访问量。它不设 cookie，也不在你的浏览器里存任何东西。Cloudflare 只按总数统计页面浏览量和页面打开的快慢，以及大致所在的国家或地区、设备和浏览器的种类、你从哪个页面过来；不会给你建个人档案。只统计本网站的页面（包括演示）；Loop Now 控制台（包括通过你电脑自己的 loop-now.app 地址打开时）、手机 App 和 Chrome 扩展都不统计，也不往它那里发任何东西。
+
 ## 有问题
 
 Loop Now 的源代码（包括这个扩展）在 [GitHub](https://github.com/AI-for-anyone/loop-now) 上。有问题或要反馈，请在它的 [issues](https://github.com/AI-for-anyone/loop-now/issues) 里提。
 
-扩展处理数据的方式变了，我们会更新这一页；最上面的日期是最后一次修改的时间。
+扩展或本网站处理数据的方式变了，我们会更新这一页；最上面的日期是最后一次修改的时间。
