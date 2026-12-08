@@ -1,6 +1,6 @@
 import { useId, useState, useSyncExternalStore } from 'react'
 import { Link, Navigate } from 'react-router'
-import { DownloadIcon, PlusIcon } from 'lucide-react'
+import { DownloadIcon, PlusIcon, SparklesIcon } from 'lucide-react'
 import { reachability, type Schemas } from '@/api/client'
 import type { ConnectionState } from '@/api/events'
 import { useAnomalies, useUsage } from '@/api/queries'
@@ -12,7 +12,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { config } from '@/config'
 import { CreateAgentDialog } from '@/features/agents/CreateAgentDialog'
 import { PendingSection } from '@/features/console-inbox/PendingSection'
-import { firstRunImportShown, firstRunImportSkipped } from '@/features/importing/first-run'
+import { firstRunShownThisSession, useFirstRun } from '@/features/onboarding/first-run'
 import { ScopeLabelContext, useOverviewFilter, type OverviewFilter, type ScopeLabel } from '@/features/projects/overview-filter'
 import { OverviewScopeEmpty, OverviewScopeNotFound } from '@/features/projects/OverviewScope'
 import { t } from '@/i18n'
@@ -27,7 +27,8 @@ import { useOverviewLive } from './useOverviewLive'
 
 type OverviewTab = 'agents' | 'issues' | 'usage'
 
-// When there are no Agents at all: a centered title and ways to create or import an Agent.
+// When there are no Agents at all: a centered title and ways to start: the first run (an AI coding tool, then one sentence to the
+// Guide), a new Agent of one's own, or an import.
 function EmptyOverview({ onCreate }: { onCreate: () => void }) {
   const titleId = useId()
   const reachable = useSyncExternalStore(reachability.subscribe, reachability.isReachable)
@@ -38,7 +39,13 @@ function EmptyOverview({ onCreate }: { onCreate: () => void }) {
       </h2>
       <p className="text-[14.5px] text-ink-700">{t.overview.empty.body}</p>
       <div className="flex flex-wrap items-center justify-center gap-3">
-        <Button size="lg" className="h-12 px-[26px] text-base" disabled={!reachable} onClick={onCreate}>
+        <Button size="lg" className="h-12 px-[26px] text-base" asChild>
+          <Link to="/start">
+            <SparklesIcon aria-hidden="true" />
+            {t.onboarding.menu.start}
+          </Link>
+        </Button>
+        <Button size="lg" variant="secondary" className="h-12 px-[26px] text-base" disabled={!reachable} onClick={onCreate}>
           <PlusIcon strokeWidth={3} />
           {t.agents.create}
         </Button>
@@ -164,6 +171,7 @@ function OverviewContent({ overview, query }: { overview: Overview; query: Scope
   const [creating, setCreating] = useState(false)
   const { filter, projects } = overview
   const noAgents = live.synced && live.agents.length === 0
+  const firstRun = useFirstRun()
   const createScope =
     filter.kind === 'platform'
       ? ({ kind: 'platform' } as const)
@@ -192,10 +200,11 @@ function OverviewContent({ overview, query }: { overview: Overview; query: Scope
         <PageBody width="wide" innerClassName="flex flex-col gap-4">
           {noAgents ? (
             filter.kind === 'all' ? (
-              firstRunImportSkipped() || firstRunImportShown() ? (
+              // A console with no Agents opens the first run by itself, once per session, until it was put off with Not now.
+              firstRun.skipped || firstRunShownThisSession() ? (
                 <EmptyOverview onCreate={() => setCreating(true)} />
               ) : (
-                <Navigate to="/import?first=1" replace />
+                <Navigate to="/start" replace />
               )
             ) : (
               <OverviewScopeEmpty project={filter.kind === 'project' ? (filter.project ?? null) : null} />

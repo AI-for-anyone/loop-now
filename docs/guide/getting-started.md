@@ -190,7 +190,9 @@ Open **[http://localhost:5173](http://localhost:5173)**. The default API address
 
 ## Give your first agent a job
 
-1. Check **Global settings › Agent runtimes**: it shows the CLIs Loop Now found and how to install or sign in to the others.
+The first time the console opens with no Agents, **Get started** opens by itself (and stays in the account menu until it is done): it checks that one AI coding tool (CLI) is ready, with the commands to install or log in to one, then offers one sentence to send, “Set up my first project and run a hello world” (Tab fills it in). That creates a global Agent, Guide, which creates a project with a Manager and has the Manager run a hello world task; each step asks you to approve it first, and the page the task writes opens in the console. To do the same by hand:
+
+1. Check **Global settings › AI coding tools**: it shows the CLIs Loop Now found and how to install or sign in to the others.
 2. Create an Agent, pick who runs it and its model, and add instructions or Skills.
 3. Add any repositories or files it needs. Enable plugins and grant tool access explicitly.
 4. Start a conversation. For images, choose a model that supports image input.

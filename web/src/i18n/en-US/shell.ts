@@ -46,7 +46,7 @@ export const shell = {
     settings: 'Settings',
     signedInLine: (online: boolean, stateLabel: string) => (online ? 'Loop Now account · Local online' : `Loop Now account · ${stateLabel}`),
     signedInHeader: 'Signed in to Loop Now account',
-    notSignedIn: 'Not signed in',
+    notSignedIn: 'Not signed in to Loop Now',
     connectedLocal: 'Connected to local service',
   },
   update: {
