@@ -95,7 +95,7 @@ export function callRow(call: Call) {
   }
 }
 
-// Token counts for the line: 421, 1.5k, 17k, 512k, 1.2M (the same in every language).
+// Token counts for the line: 421, 1.5k, 17k, 512k, 1.05M (the same in every language).
 export function tokens(value: number): string {
   if (value < 1000) return String(Math.round(value))
   if (value < 1_000_000) {
@@ -103,9 +103,9 @@ export function tokens(value: number): string {
     return `${k < 10 ? trim(k.toFixed(1)) : Math.round(k)}k`
   }
   const m = value / 1_000_000
-  return `${m < 10 ? trim(m.toFixed(1)) : Math.round(m)}M`
+  return `${m < 10 ? trim(m.toFixed(2)) : Math.round(m)}M`
 }
-const trim = (s: string) => s.replace(/\.0$/, '')
+const trim = (s: string) => s.replace(/\.?0+$/, '')
 
 // Seconds for the line: 850ms, 10.9s (digits: decimals of seconds), 1m05s.
 export function seconds(millis: number, digits = 1): string {

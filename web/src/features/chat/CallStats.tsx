@@ -77,7 +77,7 @@ export function CallStatsCard({ figures: f, className }: { figures: CallFigures;
           <div key={tile.title} className={cn('flex min-w-0 flex-col gap-0.5 px-3 py-2.5', i > 0 && 'border-l border-hairline')}>
             <dt className="truncate text-[12px] leading-4 font-medium text-ink-500">{tile.title}</dt>
             <dd className={cn('font-display-latin text-[21px] leading-7 font-bold tabular-nums tracking-tight', tile.tone)}>{tile.value}</dd>
-            <dd className="truncate font-mono text-[11.5px] leading-4 text-ink-500 tabular-nums">{tile.sub}</dd>
+            <dd className="font-mono text-[11.5px] leading-4 break-words text-ink-500 tabular-nums">{tile.sub}</dd>
           </div>
         ))}
       </dl>
@@ -89,7 +89,7 @@ export function CallStatsCard({ figures: f, className }: { figures: CallFigures;
             {f.window !== null && ` / ${tokens(f.window)}`}
           </span>
         </div>
-        <div aria-hidden="true" className="flex h-2 overflow-hidden rounded-full bg-surface-active">
+        <div aria-hidden="true" data-context-bar className="flex h-2 overflow-hidden rounded-full bg-ink/[0.08]">
           {f.fresh !== null || f.cacheRead !== null ? (
             <>
               <span className="h-full bg-riso-blue-soft" style={{ width: `${share(f.cacheRead)}%` }} data-bar="cache" />

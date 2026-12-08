@@ -41,7 +41,7 @@ describe('model call figures under the message box', () => {
   it('shows — for what the CLI did not give, and the window the CLI states over the model list', async () => {
     await open(() => makeCallStats(RUN, [makeCall({ input: null, cacheRead: null, cacheWrite: null, output: null, context: 12_000, contextWindow: 1_048_576 })],
       { context: null, cacheRead: null }))
-    await waitFor(() => expect(line()).toHaveTextContent('— tok/s·TTFT 10.9s·ctx 12k/1M (1%)·out —'))
+    await waitFor(() => expect(line()).toHaveTextContent('— tok/s·TTFT 10.9s·ctx 12k/1.05M (1%)·out —'))
   })
 
   it('turns the ring to a warning past 80% and danger past 95%', async () => {

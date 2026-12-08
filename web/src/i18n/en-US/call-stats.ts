@@ -22,7 +22,7 @@ export const callStats = {
   contextTitle: 'Context window',
   left: (left: string, window: string) => `${left} left of ${window}`,
   noWindow: 'Window unknown',
-  cacheTitle: 'Cache hit, conversation',
+  cacheTitle: 'Cache hit',
   thisCall: (value: string) => `this call ${value}`,
   currentContext: 'Context now',
   fresh: (value: string) => `new ${value}`,

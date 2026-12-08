@@ -70,7 +70,7 @@ describe('call figures', () => {
   })
 
   it('writes numbers short', () => {
-    expect([999, 1500, 17_052, 512_000, 1_048_576, 12_400_000].map(tokens)).toEqual(['999', '1.5k', '17k', '512k', '1M', '12M'])
+    expect([999, 1500, 17_052, 512_000, 1_000_000, 1_048_576, 2_500_000, 12_400_000].map(tokens)).toEqual(['999', '1.5k', '17k', '512k', '1M', '1.05M', '2.5M', '12M'])
     expect([850, 10_870, 13_627, 65_000].map((v) => seconds(v))).toEqual(['850ms', '10.9s', '13.6s', '1m05s'])
     expect(seconds(13_627, 2)).toBe('13.63s')
     expect([0.03331, 0.004, 1.02].map((v) => percent(v))).toEqual(['3%', '0.4%', '102%'])
