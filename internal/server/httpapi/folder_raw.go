@@ -5,6 +5,7 @@ import (
 	"mime"
 	"net/http"
 	"path"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -117,8 +118,9 @@ func (s *Server) projectLocalFile(r *http.Request) (folders.Folder, string, erro
 	if err != nil {
 		return folders.Folder{}, "", err
 	}
-	abs := "/" + r.PathValue("path")
-	if slices.Contains(strings.Split(abs, "/"), "..") {
+	windows := runtime.GOOS == "windows"
+	want := urlPath(r.PathValue("path"), windows)
+	if slices.Contains(strings.Split(want, "/"), "..") {
 		return folders.Folder{}, "", apperr.NotFound("File")
 	}
 	dirs, err := s.LocalMode.ProjectDirectories(r.Context(), id)
@@ -129,11 +131,37 @@ func (s *Server) projectLocalFile(r *http.Request) (folders.Folder, string, erro
 		if d.Status != localmode.StatusOK {
 			continue
 		}
-		if rel, ok := strings.CutPrefix(abs, strings.TrimSuffix(d.Path, "/")+"/"); ok && rel != "" {
+		if rel, ok := inDirectory(d.Path, want, windows); ok {
 			return folders.Folder{Dir: d.Path, Existing: true}, rel, nil
 		}
 	}
 	return folders.Folder{}, "", apperr.NotFound("File")
+}
+
+// urlPath is an absolute path in the form getProjectLocalDirectoryRawFile's URL writes it: levels separated by "/"
+// (on Windows a "\" too), without the slashes in front, so /Users/me/x is Users/me/x, C:\Users\me\x is C:/Users/me/x
+// and \\server\share\x is server/share/x.
+func urlPath(p string, windows bool) string {
+	if windows {
+		p = strings.ReplaceAll(p, `\`, "/")
+	}
+	return strings.TrimLeft(p, "/")
+}
+
+// inDirectory is the path of want (see urlPath) inside dir, a local directory as stored (its native absolute path),
+// when want is inside it. On Windows letter case does not count, as there.
+func inDirectory(dir, want string, windows bool) (string, bool) {
+	prefix := strings.TrimRight(urlPath(dir, windows), "/") + "/"
+	if prefix == "/" { // the root folder
+		prefix = ""
+	}
+	if len(want) <= len(prefix) {
+		return "", false
+	}
+	if head := want[:len(prefix)]; head != prefix && !(windows && strings.EqualFold(head, prefix)) {
+		return "", false
+	}
+	return want[len(prefix):], true
 }
 
 // rawFile serves the file that of finds in a folder.
