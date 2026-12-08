@@ -1,9 +1,12 @@
-import { execFile } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { createReadStream } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
+import { MacUpdater } from 'electron-updater'
+import { findFile } from 'electron-updater/out/providers/Provider'
+import type { ResolvedUpdateFileInfo } from 'electron-updater/out/types'
 import type { PlatformId } from './platform'
 import type { PageQuestion } from './question'
 import type { Strings } from './strings'
@@ -121,8 +124,10 @@ export class UpdateChecker extends EventEmitter<{ change: [UpdateStatus]; instal
   private installing: string | undefined
   private installTimer: NodeJS.Timeout | undefined
   private readonly installTimeoutMs: number
-  // Whether electron-updater still holds a found version's download from an earlier start (heldDownload).
+  // Whether electron-updater still holds a found version's download from an earlier start (cachedDownload).
   private readonly cached: ((found: FoundVersion) => Promise<boolean>) | undefined
+  // Whether a download was started in this run: electron-updater then goes by the download it holds in memory, not by its cache folder.
+  private fetched = false
 
   // automatic: the switch, off unless given.
   constructor(
@@ -221,7 +226,7 @@ export class UpdateChecker extends EventEmitter<{ change: [UpdateStatus]; instal
   // A version offered with the switch off that was downloaded on an earlier start: handing it over again takes the zip from
   // electron-updater's cache and fetches nothing, so it is offered for "Restart and Update" instead of "Download and Update".
   private async reuse(found: FoundVersion): Promise<void> {
-    if (!this.cached || !found.files?.length) return
+    if (!this.cached || this.fetched) return
     let held = false
     try {
       held = await this.cached(found)
@@ -235,6 +240,7 @@ export class UpdateChecker extends EventEmitter<{ change: [UpdateStatus]; instal
   }
 
   private fetch(version: string): void {
+    this.fetched = true
     this.handedOver = undefined
     this.set({ state: 'downloading', version })
     this.updater.downloadUpdate().catch((err: Error) => {
@@ -298,20 +304,56 @@ export class UpdateChecker extends EventEmitter<{ change: [UpdateStatus]; instal
   }
 }
 
-// Whether electron-updater's folder for a downloaded update (pendingDir, see pendingFolder) still holds one of these files from an earlier
-// start: its update-info.json names a zip with the SHA-512 of one of the files, and the zip there still has that content. Asked to
-// download that version, electron-updater then takes the zip from there and fetches nothing (AppUpdater.executeDownload).
-export async function heldDownload(pendingDir: string, files: readonly UpdateFile[]): Promise<boolean> {
+// Whether electron-updater's folder for a downloaded update (pendingDir, see pendingFolder) still holds zip from an earlier start: its
+// update-info.json names a file with zip's SHA-512, and that file there still has that content. Asked to download that version,
+// electron-updater then takes the file from there and fetches nothing (AppUpdater.executeDownload).
+export async function heldDownload(pendingDir: string, zip: UpdateFile): Promise<boolean> {
   try {
     const saved: unknown = JSON.parse(await readFile(join(pendingDir, 'update-info.json'), 'utf8'))
     if (!saved || typeof saved !== 'object') return false
     const { fileName, sha512 } = saved as Record<string, unknown>
-    if (typeof fileName !== 'string' || typeof sha512 !== 'string' || fileName !== basename(fileName)) return false
-    if (!files.some((file) => file.sha512 === sha512 && /\.zip$/i.test(file.url))) return false
+    if (typeof fileName !== 'string' || fileName !== basename(fileName) || sha512 !== zip.sha512) return false
     return (await hashFile(join(pendingDir, fileName))) === sha512
   } catch {
     return false
   }
+}
+
+// The file electron-updater's MacUpdater downloads for version, chosen by its own code as in MacUpdater.doDownloadUpdate: the files of
+// the update it last found (updateInfoAndProvider, set before it says update-available), resolved by its provider, only those for this
+// Mac's architecture (arm64, see arm64Mac), then the zip. Undefined when it has not found that version or lists no zip for this Mac.
+export function chosenZip(updater: unknown, version: string, arm64: boolean): UpdateFile | undefined {
+  type Found = { info: { version: string }; provider: { resolveFiles(info: unknown): ResolvedUpdateFileInfo[] } }
+  type ForArch = { filterFilesForArch(files: ResolvedUpdateFileInfo[], isArm64Mac: boolean): ResolvedUpdateFileInfo[] }
+  try {
+    const found = (updater as { updateInfoAndProvider?: Found | null } | null)?.updateInfoAndProvider
+    if (!found || found.info.version !== version) return undefined
+    const files = (MacUpdater as unknown as ForArch).filterFilesForArch(found.provider.resolveFiles(found.info), arm64)
+    const zip = findFile(files, 'zip', ['pkg', 'dmg'])
+    return zip && typeof zip.info.sha512 === 'string' ? { url: zip.info.url, sha512: zip.info.sha512 } : undefined
+  } catch {
+    return undefined
+  }
+}
+
+// Whether electron-updater counts this Mac as arm64 when it chooses the zip, worked out as MacUpdater.doDownloadUpdate does: an arm64
+// process, "ARM" in uname -a, or an x64 process under Rosetta.
+export function arm64Mac(): boolean {
+  const run = (file: string, args: string[]) => {
+    try {
+      return execFileSync(file, args, { encoding: 'utf8' })
+    } catch {
+      return ''
+    }
+  }
+  return process.arch === 'arm64' || run('uname', ['-a']).includes('ARM') || run('sysctl', ['sysctl.proc_translated']).includes('sysctl.proc_translated: 1')
+}
+
+// Whether electron-updater still holds, from an earlier start, the very zip it would download for version on this Mac (chosenZip,
+// heldDownload). Throws when its cache folder cannot be found (pendingFolder).
+export async function cachedDownload(updater: unknown, version: string, arm64: boolean): Promise<boolean> {
+  const zip = chosenZip(updater, version, arm64)
+  return zip !== undefined && heldDownload(await pendingFolder(updater), zip)
 }
 
 // The SHA-512 of a file's content in base64, as electron-updater writes it.

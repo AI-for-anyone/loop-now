@@ -9,10 +9,14 @@ import { join } from 'node:path'
 import { describe, test } from 'node:test'
 import { AppUpdater } from 'electron-updater'
 import { DownloadedUpdateHelper } from 'electron-updater/out/DownloadedUpdateHelper'
+import { GenericProvider } from 'electron-updater/out/providers/GenericProvider'
+import type { ProviderRuntimeOptions } from 'electron-updater/out/providers/Provider'
 import { automaticUpdates } from './settings'
 import { stringsFor } from './strings'
 import { trayItems } from './tray'
 import {
+  cachedDownload,
+  chosenZip,
   confirmRestart,
   heldDownload,
   installMode,
@@ -235,6 +239,26 @@ describe('Updating by itself', () => {
     assert.equal(on.updater.downloads, 1)
   })
 
+  // electron-updater only looks in its cache folder while it has downloaded nothing in this run; afterwards it goes by what it holds in
+  // memory and downloads again when that differs, so the cache is asked only before the first download of the run.
+  test('With the switch off, the cache is asked only before anything was downloaded in this run', async () => {
+    let asked = 0
+    const files = [{ url: 'LoopNow-0.4.0-arm64-mac.zip', sha512: 'zip-hash' }]
+    const { updater, native, checker } = setup('auto', '0.3.9', undefined, async () => {
+      asked++
+      return true
+    })
+    updater.emit('update-available', { version: '0.4.0', files })
+    await settle()
+    updater.emit('update-downloaded', { version: '0.4.0' })
+    native.emit('error', new Error('Code signature did not match'))
+    assert.deepEqual(checker.status, { state: 'available', version: '0.4.0' })
+    updater.emit('update-available', { version: '0.4.0', files })
+    await settle()
+    assert.deepEqual([asked, updater.downloads], [1, 1])
+    assert.deepEqual(checker.status, { state: 'downloadable', version: '0.4.0' })
+  })
+
   test('A local or unsigned build only points to the download page, as before', async () => {
     const { updater, checker, seen } = setup('notify', '0.3.9', true)
     assert.deepEqual([updater.autoDownload, updater.autoInstallOnAppQuit, updater.allowPrerelease, updater.allowDowngrade, updater.channel], [false, false, true, false, null])
@@ -387,10 +411,7 @@ describe('Updating by itself', () => {
 describe('A download kept from an earlier start', () => {
   const zip = Buffer.from('the zip of version 0.4.0')
   const sha512 = createHash('sha512').update(zip).digest('base64')
-  const files = [
-    { url: 'LoopNow-0.4.0-arm64-mac.zip', sha512 },
-    { url: 'LoopNow-0.4.0-arm64.dmg', sha512: 'dmg-hash' },
-  ]
+  const chosen = { url: 'LoopNow-0.4.0-arm64-mac.zip', sha512 }
   // content null: no zip in the folder.
   const pending = (info: unknown, content: Buffer | null) => {
     const dir = mkdtempSync(join(tmpdir(), 'loop-now-updates-'))
@@ -400,26 +421,40 @@ describe('A download kept from an earlier start', () => {
     return { dir: join(dir, 'pending'), done: () => rmSync(dir, { recursive: true, force: true }) }
   }
 
+  // electron-updater as it runs in the app, with its own cache folder (from app-update.yml) and the version it found (its GenericProvider
+  // reading a latest-mac.yml): the update it found is set the way its doCheckForUpdates sets it, because checking needs Electron's network.
+  const realUpdater = (root: string, files: { url: string; sha512: string }[], version = '0.4.0') => {
+    writeFileSync(join(root, 'app-update.yml'), 'provider: generic\nurl: http://127.0.0.1:9/feed\nupdaterCacheDirName: loop-now-desktop-updater\n')
+    const app = {
+      version: '0.3.9',
+      name: 'Loop Now',
+      isPackaged: true,
+      appUpdateConfigPath: join(root, 'app-update.yml'),
+      userDataPath: join(root, 'userData'),
+      baseCachePath: join(root, 'Caches'),
+      whenReady: async () => undefined,
+      quit: () => undefined,
+      relaunch: () => undefined,
+      onQuit: () => undefined,
+    }
+    const updater = new (AppUpdater as unknown as new (options: null, app: unknown) => AppUpdater)(null, app)
+    const provider = new GenericProvider({ provider: 'generic', url: 'http://127.0.0.1:9/feed' }, updater, {
+      isUseMultipleRangeRequest: true,
+      platform: 'darwin',
+      executor: null as unknown as ProviderRuntimeOptions['executor'],
+    })
+    const info = { version, files, path: files[0].url, sha512: files[0].sha512, releaseDate: '2026-12-08T00:00:00.000Z' }
+    Object.assign(updater, { updateInfoAndProvider: { info, provider } })
+    return { updater, info, provider, cacheDir: join(root, 'Caches', 'loop-now-desktop-updater') }
+  }
+
   // electron-updater's own code: where AppUpdater keeps a download, how DownloadedUpdateHelper saves a finished one, and that a later
   // start takes that file instead of downloading it.
   test('Agrees with electron-updater on where a download is kept and which one it takes from there without downloading', async () => {
     const root = mkdtempSync(join(tmpdir(), 'loop-now-updater-'))
     try {
-      writeFileSync(join(root, 'app-update.yml'), 'provider: generic\nurl: http://127.0.0.1:9/feed\nupdaterCacheDirName: loop-now-desktop-updater\n')
-      const app = {
-        version: '0.3.9',
-        name: 'Loop Now',
-        isPackaged: true,
-        appUpdateConfigPath: join(root, 'app-update.yml'),
-        userDataPath: join(root, 'userData'),
-        baseCachePath: join(root, 'Caches'),
-        whenReady: async () => undefined,
-        quit: () => undefined,
-        relaunch: () => undefined,
-        onQuit: () => undefined,
-      }
-      const updater = new (AppUpdater as unknown as new (options: null, app: unknown) => object)(null, app)
-      const cacheDir = join(root, 'Caches', 'loop-now-desktop-updater')
+      const files = [chosen, { url: 'LoopNow-0.4.0-arm64.dmg', sha512: 'dmg-hash' }]
+      const { updater, info, cacheDir } = realUpdater(root, files)
       const folder = await pendingFolder(updater)
       assert.equal(folder, join(cacheDir, 'pending'))
       await assert.rejects(pendingFolder({}), /no getOrCreateDownloadHelper/)
@@ -427,19 +462,63 @@ describe('A download kept from an earlier start', () => {
       const file = join(folder, 'LoopNow-0.4.0-arm64-mac.zip')
       mkdirSync(folder, { recursive: true })
       writeFileSync(file, zip)
-      const fileInfo = { url: new URL('http://127.0.0.1:9/feed/LoopNow-0.4.0-arm64-mac.zip'), info: files[0] }
-      const updateInfo = { version: '0.4.0', files, path: files[0].url, sha512, releaseDate: '2026-12-08T00:00:00.000Z' }
-      assert.equal(await heldDownload(folder, files), false)
-      await new DownloadedUpdateHelper(cacheDir).setDownloadedFile(file, null, updateInfo, fileInfo, 'LoopNow-0.4.0-arm64-mac.zip', true)
-      assert.equal(await heldDownload(folder, files), true)
+      const fileInfo = { url: new URL('http://127.0.0.1:9/feed/LoopNow-0.4.0-arm64-mac.zip'), info: chosen }
+      assert.equal(await heldDownload(folder, chosen), false)
+      assert.equal(await cachedDownload(updater, '0.4.0', true), false)
+      await new DownloadedUpdateHelper(cacheDir).setDownloadedFile(file, null, info, fileInfo, 'LoopNow-0.4.0-arm64-mac.zip', true)
+      assert.equal(await heldDownload(folder, chosen), true)
+      assert.equal(await cachedDownload(updater, '0.4.0', true), true)
+      // Only for the version electron-updater has found.
+      assert.equal(await cachedDownload(updater, '0.4.1', true), false)
       const quiet = { info: () => undefined, warn: () => undefined, error: () => undefined }
-      assert.equal(await new DownloadedUpdateHelper(cacheDir).validateDownloadedPath(file, updateInfo, fileInfo, quiet), file)
+      assert.equal(await new DownloadedUpdateHelper(cacheDir).validateDownloadedPath(file, info, fileInfo, quiet), file)
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
   })
 
-  test('Counts only when the saved zip is the one offered and its content still has that hash', async () => {
+  // Verify found it: with two zips listed and the cache holding the universal one, an arm64 Mac downloaded the arm64 zip without a click.
+  test('With an arm64 and a universal zip listed, only the zip electron-updater downloads on this Mac counts', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'loop-now-updater-'))
+    try {
+      const universal = { url: 'update-universal.zip', sha512 }
+      const arm64 = { url: 'update-arm64.zip', sha512: 'arm64-hash' }
+      for (const files of [
+        [arm64, universal],
+        [universal, arm64],
+      ]) {
+        const { updater, cacheDir } = realUpdater(root, files)
+        assert.deepEqual(chosenZip(updater, '0.4.0', true), arm64)
+        assert.deepEqual(chosenZip(updater, '0.4.0', false), universal)
+        const folder = join(cacheDir, 'pending')
+        mkdirSync(folder, { recursive: true })
+        writeFileSync(join(folder, 'update-universal.zip'), zip)
+        writeFileSync(join(folder, 'update-info.json'), JSON.stringify({ fileName: 'update-universal.zip', sha512 }))
+        assert.equal(await cachedDownload(updater, '0.4.0', true), false)
+        assert.equal(await cachedDownload(updater, '0.4.0', false), true)
+        rmSync(join(root, 'Caches'), { recursive: true, force: true })
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test('Without a version found by electron-updater, or a zip among its files, nothing counts', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'loop-now-updater-'))
+    try {
+      assert.equal(chosenZip({}, '0.4.0', true), undefined)
+      assert.equal(chosenZip(null, '0.4.0', true), undefined)
+      const dmgOnly = realUpdater(root, [{ url: 'LoopNow-0.4.0-arm64.dmg', sha512: 'dmg-hash' }])
+      assert.equal(chosenZip(dmgOnly.updater, '0.4.0', true), undefined)
+      const broken = { updateInfoAndProvider: { info: { version: '0.4.0' }, provider: { resolveFiles: () => [] } } }
+      assert.equal(chosenZip(broken, '0.4.0', true), undefined)
+      assert.equal(await cachedDownload(broken, '0.4.0', true), false)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test('Counts only when the saved zip is the chosen one and its content still has that hash', async () => {
     const cases: [string, unknown, Buffer | null, boolean][] = [
       ['the same zip', { fileName: 'LoopNow-0.4.0-arm64-mac.zip', sha512 }, zip, true],
       ['no update-info.json', undefined, zip, false],
@@ -448,12 +527,11 @@ describe('A download kept from an earlier start', () => {
       ['the zip is gone', { fileName: 'LoopNow-0.4.0-arm64-mac.zip', sha512 }, null, false],
       ['the zip was cut short', { fileName: 'LoopNow-0.4.0-arm64-mac.zip', sha512 }, zip.subarray(0, 5), false],
       ['a name outside the folder', { fileName: '../LoopNow-0.4.0-arm64-mac.zip', sha512 }, zip, false],
-      ['the hash of the DMG', { fileName: 'LoopNow-0.4.0-arm64-mac.zip', sha512: 'dmg-hash' }, zip, false],
     ]
     for (const [name, info, content, want] of cases) {
       const folder = pending(info, content)
       try {
-        assert.equal(await heldDownload(folder.dir, files), want, name)
+        assert.equal(await heldDownload(folder.dir, chosen), want, name)
       } finally {
         folder.done()
       }

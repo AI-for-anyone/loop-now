@@ -53,7 +53,7 @@ import { readyTimeoutMs, ServerProcess, type ServerState, type StartFailure } fr
 import { automaticUpdates, SettingsFile } from './settings'
 import { errorText, strings } from './strings'
 import { StatusTray } from './tray'
-import { confirmRestart, heldDownload, installMode, pendingFolder, readSignature, readWork, releasePage, UpdateChecker, type UpdateStatus, type UpdateView } from './updates'
+import { arm64Mac, cachedDownload, confirmRestart, installMode, readSignature, readWork, releasePage, UpdateChecker, type UpdateStatus, type UpdateView } from './updates'
 import { MainWindow, type StatusView } from './window'
 
 // The profile has to be settled before the app is ready: userData decides where settings, browser storage and the single-instance lock live.
@@ -203,8 +203,8 @@ function run(): void {
       native: decided.mode === 'auto' ? squirrel : undefined,
       // Off unless the person turned it on (settings.ts).
       automatic,
-      // A version downloaded on an earlier start is in electron-updater's cache folder.
-      cached: async (found) => heldDownload(await pendingFolder(autoUpdater), found.files ?? []),
+      // A version downloaded on an earlier start is in electron-updater's cache folder: only the zip it would download on this Mac counts.
+      cached: (found) => cachedDownload(autoUpdater, found.version, arm64Mac()),
     })
     // The log gets each new state, not each step of a download's progress.
     let logged = ''
