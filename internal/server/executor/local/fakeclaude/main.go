@@ -27,9 +27,10 @@
 //	                   [1m] context marker
 //	fake:streamcalls   make two model calls as the API stream gives them (claude --include-partial-messages): each
 //	                   message_start carries the input and cache counts, message_delta the output count; the first
-//	                   thinks and calls Bash, whose result comes 60 ms after it ended, the second replies streamed (its
-//	                   text block starts empty, 60 ms before its first text); 40 ms pass before each call's first block
-//	                   and 80 ms of output; the result's modelUsage gives the model's contextWindow (200000)
+//	                   thinks (its thinking block starts empty, 60 ms before its first thinking) and calls Bash, whose
+//	                   result comes 60 ms after it ended; the second replies streamed (its text block starts empty, 60 ms
+//	                   before its first text); 40 ms pass before each call's first block and 80 ms of output; the result's
+//	                   modelUsage gives the model's contextWindow (200000)
 //	fake:background <dur> <cmd>
 //	                   run <cmd> with the Bash tool in the background (as Claude Code 2.1.332 reports it: background_tasks_changed,
 //	                   task_started, a tool result naming the task and its output file), reply started; <dur> after this
@@ -702,6 +703,8 @@ func turn(f flags, sess *session, model, text string, images, prior int, lines c
 		}
 		start("msg_stream_1", 120, 800, 15000)
 		stream(nil, map[string]any{"type": "content_block_start", "index": 0, "content_block": map[string]any{"type": "thinking", "thinking": ""}})
+		time.Sleep(60 * time.Millisecond) // an empty thinking block is no output yet
+		stream(nil, map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": "thinking_delta", "thinking": "plan"}})
 		time.Sleep(80 * time.Millisecond)
 		stream(nil, map[string]any{"type": "content_block_start", "index": 1, "content_block": map[string]any{"type": "tool_use", "id": id, "name": "Bash", "input": map[string]any{}}})
 		emit(map[string]any{"type": "assistant", "parent_tool_use_id": nil, "message": map[string]any{"id": "msg_stream_1", "model": model, "content": []any{map[string]any{"type": "tool_use", "id": id, "name": "Bash", "input": map[string]any{"command": "true"}}}}})

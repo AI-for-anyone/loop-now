@@ -305,7 +305,10 @@ func (e *Executor) executeFollowUp(ctx context.Context, r *run, req executor.Req
 	f.take(req.RunID, sinkAdapter{s: sink, cwd: cwd, command: func(id, name, command string) {
 		e.toolCommand(req.AgentID, req.RunID, id, name, command)
 	}, event: func(typ string, data map[string]any) { e.event(req.AgentID, &req.RunID, typ, data) }, open: open,
-		calls: newRunCalls(func(c executor.ModelCall) { e.modelCall(req.AgentID, req.RunID, c) })})
+		calls: newRunCalls(func(c executor.ModelCall) {
+			c.Provider, c.ModelID = f.sel.Provider, f.sel.ModelID
+			e.modelCall(req.AgentID, req.RunID, c)
+		})})
 	select {
 	case <-f.done:
 	case <-ctx.Done():

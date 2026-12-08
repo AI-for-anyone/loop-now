@@ -15,8 +15,10 @@ import (
 type ModelCall struct {
 	AgentID uuid.UUID
 	// RunOrTurn is the run, or the task turn, the call belongs to.
-	RunOrTurn                                             uuid.UUID
-	Seq                                                   int
+	RunOrTurn uuid.UUID
+	Seq       int
+	// Provider and ModelID are the model the reply was sent with; empty when not known.
+	Provider, ModelID                                     string
 	StartedAt, FirstTokenAt, EndedAt                      *time.Time
 	Input, CacheRead, CacheWrite, Output, Context, Window *int64
 }
@@ -29,9 +31,11 @@ func (s *Store) SaveModelCall(ctx context.Context, c ModelCall, turn bool) error
 		owner = "task_turn_id"
 	}
 	_, err := s.Pool.Exec(ctx, `INSERT INTO model_calls (id, agent_id, `+owner+`, seq, started_at, first_token_at, ended_at, input, cache_read,
-			cache_write, output, context, context_window)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+			cache_write, output, context, context_window, provider, model_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, nullif($14, ''), nullif($15, ''))
 		ON CONFLICT (`+owner+`, seq) WHERE `+owner+` IS NOT NULL DO UPDATE SET
+			provider = coalesce(excluded.provider, model_calls.provider),
+			model_id = coalesce(excluded.model_id, model_calls.model_id),
 			started_at = coalesce(excluded.started_at, model_calls.started_at),
 			first_token_at = coalesce(excluded.first_token_at, model_calls.first_token_at),
 			ended_at = coalesce(excluded.ended_at, model_calls.ended_at),
@@ -43,17 +47,17 @@ func (s *Store) SaveModelCall(ctx context.Context, c ModelCall, turn bool) error
 			context_window = coalesce(excluded.context_window, model_calls.context_window),
 			updated_at = now()`,
 		uuid.Must(uuid.NewV7()), c.AgentID, c.RunOrTurn, c.Seq, c.StartedAt, c.FirstTokenAt, c.EndedAt, c.Input, c.CacheRead,
-		c.CacheWrite, c.Output, c.Context, c.Window)
+		c.CacheWrite, c.Output, c.Context, c.Window, c.Provider, c.ModelID)
 	return err
 }
 
-const modelCallColumns = `agent_id, coalesce(run_id, task_turn_id), seq, started_at, first_token_at, ended_at, input, cache_read, cache_write,
-	output, context, context_window`
+const modelCallColumns = `agent_id, coalesce(run_id, task_turn_id), seq, coalesce(provider, ''), coalesce(model_id, ''), started_at, first_token_at,
+	ended_at, input, cache_read, cache_write, output, context, context_window`
 
 func scanModelCall(row db.Scanner) (ModelCall, error) {
 	var c ModelCall
-	err := row.Scan(&c.AgentID, &c.RunOrTurn, &c.Seq, &c.StartedAt, &c.FirstTokenAt, &c.EndedAt, &c.Input, &c.CacheRead, &c.CacheWrite,
-		&c.Output, &c.Context, &c.Window)
+	err := row.Scan(&c.AgentID, &c.RunOrTurn, &c.Seq, &c.Provider, &c.ModelID, &c.StartedAt, &c.FirstTokenAt, &c.EndedAt, &c.Input, &c.CacheRead,
+		&c.CacheWrite, &c.Output, &c.Context, &c.Window)
 	return c, err
 }
 
@@ -71,7 +75,8 @@ func (s *Store) ModelCalls(ctx context.Context, runOrTurn uuid.UUID) ([]ModelCal
 }
 
 // CallTotals are totals over the replies of a conversation that reached their runtime: Calls counts, for each reply,
-// the calls its runtime reported when it gives a count, else the calls kept; the sums count only the kept calls that
+// the larger of the calls its runtime reported and the calls kept (a reply still going has kept calls it has not reported
+// yet); DurationMs is summed in microseconds, then rounded; the sums count only the kept calls that
 // have what they need: DurationMs the calls with a start and an end, Context and CacheRead the calls with a context and
 // a cache read count.
 type CallTotals struct {
@@ -122,13 +127,13 @@ func (s *Store) callStats(ctx context.Context, sc callScope, scope uuid.UUID) (C
 		reported AS (SELECT ` + o + ` AS id, sum(calls) AS n FROM usage_records
 			WHERE ` + o + ` IN (SELECT id FROM replies) AND kind = 'assistant' AND calls IS NOT NULL GROUP BY ` + o + `)`
 	err := s.Pool.QueryRow(ctx, perReply+`
-		SELECT count(*), coalesce(sum(coalesce(reported.n, kept.n, 0)), 0) FROM replies
+		SELECT count(*), coalesce(sum(max(coalesce(reported.n, 0), coalesce(kept.n, 0))), 0) FROM replies
 			LEFT JOIN kept ON kept.id = replies.id LEFT JOIN reported ON reported.id = replies.id`, scope).Scan(&out.Totals.Replies, &out.Totals.Calls)
 	if err != nil || out.Totals.Replies == 0 {
 		return out, err
 	}
 	err = s.Pool.QueryRow(ctx, `WITH replies AS (`+sc.replies+`)
-		SELECT sum(CASE WHEN c.started_at IS NOT NULL AND c.ended_at IS NOT NULL THEN max(c.ended_at - c.started_at, 0) / 1000 END),
+		SELECT (sum(CASE WHEN c.started_at IS NOT NULL AND c.ended_at IS NOT NULL THEN max(c.ended_at - c.started_at, 0) END) + 500) / 1000,
 			sum(CASE WHEN c.context IS NOT NULL AND c.cache_read IS NOT NULL THEN c.context END),
 			sum(CASE WHEN c.context IS NOT NULL AND c.cache_read IS NOT NULL THEN c.cache_read END)
 		FROM model_calls c JOIN replies ON replies.id = c.`+o, scope).Scan(&out.Totals.DurationMs, &out.Totals.Context, &out.Totals.CacheRead)
@@ -146,8 +151,8 @@ func (s *Store) callStats(ctx context.Context, sc callScope, scope uuid.UUID) (C
 		return out, err
 	}
 	last, err := scanModelCall(s.Pool.QueryRow(ctx, `WITH replies AS (`+sc.replies+`)
-		SELECT c.agent_id, coalesce(c.run_id, c.task_turn_id), c.seq, c.started_at, c.first_token_at, c.ended_at, c.input, c.cache_read,
-			c.cache_write, c.output, c.context, c.context_window FROM model_calls c JOIN replies ON replies.id = c.`+o+`
+		SELECT c.agent_id, coalesce(c.run_id, c.task_turn_id), c.seq, coalesce(c.provider, ''), coalesce(c.model_id, ''), c.started_at,
+			c.first_token_at, c.ended_at, c.input, c.cache_read, c.cache_write, c.output, c.context, c.context_window FROM model_calls c JOIN replies ON replies.id = c.`+o+`
 		WHERE c.context IS NOT NULL ORDER BY replies.queued_at DESC, replies.id DESC, c.seq DESC LIMIT 1`, scope))
 	switch {
 	case err == nil:

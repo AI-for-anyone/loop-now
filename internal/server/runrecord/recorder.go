@@ -53,7 +53,8 @@ func (r *Recorder) ModelCall(agentID, runID uuid.UUID, c executor.ModelCall) {
 
 // StoredModelCall is a call the executor reported, as the store keeps it.
 func StoredModelCall(agentID, runID uuid.UUID, c executor.ModelCall) store.ModelCall {
-	return store.ModelCall{AgentID: agentID, RunOrTurn: runID, Seq: c.Seq, StartedAt: c.StartedAt, FirstTokenAt: c.FirstTokenAt, EndedAt: c.EndedAt,
+	return store.ModelCall{AgentID: agentID, RunOrTurn: runID, Seq: c.Seq, Provider: c.Provider, ModelID: c.ModelID, StartedAt: c.StartedAt,
+		FirstTokenAt: c.FirstTokenAt, EndedAt: c.EndedAt,
 		Input: c.Input, CacheRead: c.CacheRead, CacheWrite: c.CacheWrite, Output: c.Output, Context: c.Context, Window: c.Window}
 }
 

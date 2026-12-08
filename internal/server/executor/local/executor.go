@@ -438,7 +438,10 @@ func (e *Executor) Execute(ctx context.Context, req executor.Request, sink execu
 	}
 	adapter := sinkAdapter{s: sink, cwd: p.cwd, command: func(id, name, command string) { e.toolCommand(snap.AgentID, runID, id, name, command) },
 		event: func(typ string, data map[string]any) { e.event(snap.AgentID, &runID, typ, data) }, open: p.openTools,
-		calls: newRunCalls(func(c executor.ModelCall) { e.modelCall(snap.AgentID, runID, c) })}
+		calls: newRunCalls(func(c executor.ModelCall) {
+			c.Provider, c.ModelID = snap.Provider, snap.ModelID
+			e.modelCall(snap.AgentID, runID, c)
+		})}
 	// Replies the CLI began by itself and no run has taken came before this message: they go first in this reply. The
 	// tasks that ended so far are the CLI's to tell about in this reply.
 	before := e.absorbFollowUps(ctx, p, runID, adapter)

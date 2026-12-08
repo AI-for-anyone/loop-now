@@ -62,7 +62,7 @@ func TestCallsFromTokenUsage(t *testing.T) {
 		t.Fatalf("calls: %+v", calls)
 	}
 	first, second := calls[0], calls[1]
-	if first.StartedAt == nil || first.FirstTokenAt == nil || first.EndedAt == nil || first.FirstTokenAt.Sub(*first.StartedAt) < 40*time.Millisecond ||
+	if first.StartedAt == nil || first.FirstTokenAt == nil || first.EndedAt == nil || first.FirstTokenAt.Sub(*first.StartedAt) < 100*time.Millisecond ||
 		first.EndedAt.Sub(*first.FirstTokenAt) < 80*time.Millisecond {
 		t.Fatalf("first call times: %+v", first)
 	}

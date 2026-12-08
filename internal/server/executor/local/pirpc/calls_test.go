@@ -69,8 +69,8 @@ func TestCallsFromAssistantMessages(t *testing.T) {
 	}
 }
 
-// A count Pi leaves out of a message's usage stays unknown (and so does the context it needs); a text block that starts
-// empty is no output yet: the call's first output is its first text.
+// A count Pi leaves out of a message's usage stays unknown (and so does the context it needs); blocks that start empty
+// (thinking, text, a tool call with no name yet) are no output: the call's first output is its first text.
 func TestCallsKeepMissingCountsAndWaitForText(t *testing.T) {
 	f := newPipeFake(t)
 	rec := &callRecorder{recorder: newRecorder()}
@@ -83,7 +83,11 @@ func TestCallsKeepMissingCountsAndWaitForText(t *testing.T) {
 	f.send(okResp(id, "prompt", map[string]any{"disposition": "started"}),
 		`{"type":"turn_start"}`,
 		jsonLine(map[string]any{"type": "message_start", "message": assistant(nil)}),
-		jsonLine(map[string]any{"type": "message_update", "assistantMessageEvent": map[string]any{"type": "text_start", "contentIndex": 0}}))
+		jsonLine(map[string]any{"type": "message_update", "assistantMessageEvent": map[string]any{"type": "thinking_start", "contentIndex": 0}}),
+		jsonLine(map[string]any{"type": "message_update", "assistantMessageEvent": map[string]any{"type": "thinking_delta", "contentIndex": 0, "delta": ""}}),
+		jsonLine(map[string]any{"type": "message_update", "assistantMessageEvent": map[string]any{"type": "toolcall_start", "contentIndex": 1,
+			"partial": map[string]any{"role": "assistant", "content": []any{map[string]any{"type": "thinking", "thinking": ""}, map[string]any{"type": "toolCall", "id": "c1", "name": ""}}}}}),
+		jsonLine(map[string]any{"type": "message_update", "assistantMessageEvent": map[string]any{"type": "text_start", "contentIndex": 2}}))
 	time.Sleep(120 * time.Millisecond)
 	f.send(jsonLine(map[string]any{"type": "message_update", "assistantMessageEvent": map[string]any{"type": "text_delta", "contentIndex": 0, "delta": "ok"}}),
 		jsonLine(map[string]any{"type": "message_end", "message": assistant([]any{map[string]any{"type": "text", "text": "ok"}})}),

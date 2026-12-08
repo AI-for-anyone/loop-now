@@ -64,8 +64,8 @@ func TestCallsFromStreamEvents(t *testing.T) {
 		if first.StartedAt == nil || first.StartedAt.Before(sent.Add(-time.Second)) || first.FirstTokenAt == nil || first.EndedAt == nil {
 			t.Fatalf("turn %d: first call times %+v", turn, first)
 		}
-		if ttft := first.FirstTokenAt.Sub(*first.StartedAt); ttft < 40*time.Millisecond {
-			t.Fatalf("turn %d: first call's first output after %v, want at least 40ms", turn, ttft)
+		if ttft := first.FirstTokenAt.Sub(*first.StartedAt); ttft < 100*time.Millisecond {
+			t.Fatalf("turn %d: first call's first output after %v, want at least 100ms (its first thinking; the empty thinking block is none)", turn, ttft)
 		}
 		if gen := first.EndedAt.Sub(*first.FirstTokenAt); gen < 80*time.Millisecond {
 			t.Fatalf("turn %d: first call gave output for %v, want at least 80ms", turn, gen)

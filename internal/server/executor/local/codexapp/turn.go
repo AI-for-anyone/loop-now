@@ -447,9 +447,9 @@ func (t *turn) item(raw json.RawMessage, completed bool) {
 	}
 	kind, _ := item["type"].(string)
 	id, _ := item["id"].(string)
-	if !completed && kind == "reasoning" {
-		// The model's reasoning began: the call's first output. A reply item starts empty (its first text is the
-		// output), and a tool item is not counted: Codex may start it after the call's usage came.
+	if !completed && kind == "reasoning" && hasText(item["summary"], item["content"]) {
+		// Reasoning that starts with text: the call's first output. Reasoning and reply items usually start empty (their
+		// first delta is the output), and a tool item is not counted: Codex may start it after the call's usage came.
 		t.clock().Output(time.Now())
 	}
 	if kind == "agentMessage" {
@@ -502,6 +502,28 @@ func (t *turn) item(raw json.RawMessage, completed bool) {
 		failed = true
 	}
 	t.sink.ToolEnded(id, name, failed)
+}
+
+// hasText reports whether any of the values (a reasoning item's summary or content: strings, or objects with a text) holds
+// some text.
+func hasText(values ...any) bool {
+	for _, v := range values {
+		switch x := v.(type) {
+		case string:
+			if x != "" {
+				return true
+			}
+		case []any:
+			if hasText(x...) {
+				return true
+			}
+		case map[string]any:
+			if hasText(x["text"]) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // owns reports whether a notification about threadID and turnID is about this turn: its thread (a notification naming

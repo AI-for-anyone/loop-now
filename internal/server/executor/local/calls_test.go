@@ -62,7 +62,7 @@ func TestRunCallsPerRuntime(t *testing.T) {
 			}
 			for i, w := range tc.calls {
 				c, ok := calls[i+1]
-				if !ok || c.StartedAt == nil || c.EndedAt == nil || c.FirstTokenAt == nil {
+				if !ok || c.StartedAt == nil || c.EndedAt == nil || c.FirstTokenAt == nil || c.Provider == "" || c.ModelID == "" {
 					t.Fatalf("call %d: %+v", i+1, c)
 				}
 				got := want{callCount(c.Input), callCount(c.CacheRead), callCount(c.CacheWrite), callCount(c.Output), callCount(c.Context), callCount(c.Window)}

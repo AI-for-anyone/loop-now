@@ -25,7 +25,8 @@
 //	fake:error <kind>   end the turn failed, with codexErrorInfo <kind>
 //	fake:retry          report an error that will be retried, then reply ok
 //	fake:usage          report token usage and rate limits, then reply usage
-//	fake:calls          two model calls as codex 0.172 reports them: a reasoning item 40 ms after the turn started and a
+//	fake:calls          two model calls as codex 0.172 reports them: an empty reasoning item 40 ms after the turn started,
+//	                    its first summary text 60 ms later, and a
 //	                    command item, the call's usage (thread/tokenUsage/updated with its last breakdown and
 //	                    modelContextWindow 258400), the command's end 60 ms later; then 40 ms on, an empty reply item,
 //	                    60 ms on its text streamed over 80 ms and the second call's usage, then the usage of a call of
@@ -733,6 +734,7 @@ func (s *server) turn(t *thread, turnID string, p map[string]any, stop chan stru
 		time.Sleep(40 * time.Millisecond)
 		reasoning := newID()
 		s.notify("item/started", map[string]any{"threadId": tid, "turnId": turnID, "item": map[string]any{"type": "reasoning", "id": reasoning, "summary": []any{}, "content": []any{}}})
+		time.Sleep(60 * time.Millisecond) // an empty reasoning item is no output yet
 		s.notify("item/reasoning/summaryTextDelta", map[string]any{"threadId": tid, "turnId": turnID, "itemId": reasoning, "delta": "thinking", "summaryIndex": 0})
 		s.notify("item/completed", map[string]any{"threadId": tid, "turnId": turnID, "item": map[string]any{"type": "reasoning", "id": reasoning, "summary": []any{"thinking"}, "content": []any{}}})
 		item := map[string]any{"type": "commandExecution", "id": newID(), "command": "true", "status": "inProgress"}

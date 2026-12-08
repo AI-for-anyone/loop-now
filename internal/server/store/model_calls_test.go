@@ -109,3 +109,39 @@ func TestModelCallsKeptAndSummed(t *testing.T) {
 		t.Fatalf("a queued message: %+v %v", queued, err)
 	}
 }
+
+// A reply still going counts the calls kept that its runtime has not reported yet; the calls' time is summed before it
+// is rounded; a call keeps the model its reply was sent with.
+func TestModelCallTotalsWhileReplying(t *testing.T) {
+	e := newRecEnv(t)
+	base := time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
+	us := func(v int) *time.Time { x := base.Add(time.Duration(v) * time.Microsecond); return &x }
+	r := e.send(true, "")
+	if err := e.s.SetRunRunningWith(e.ctx, r.ID, 1, store.RunStart{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []store.ModelCall{
+		{Seq: 1, Provider: "pi", ModelID: "fake-model", StartedAt: us(0), FirstTokenAt: us(100), EndedAt: us(355), Context: count(10)},
+		{Seq: 2, Provider: "pi", ModelID: "fake-model", StartedAt: us(1000), FirstTokenAt: us(1100), EndedAt: us(1905)},
+	} {
+		c.AgentID, c.RunOrTurn = e.agent, r.ID
+		if err := e.s.SaveModelCall(e.ctx, c, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The runtime has reported its first call only.
+	if err := e.s.AddUsage(e.ctx, store.UsageRecord{AgentID: e.agent, RunID: &r.ID, Kind: store.UsageAssistant, Input: 10, Calls: count(1), CallContext: count(10)}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := e.s.AgentCallStats(e.ctx, e.agent)
+	if err != nil || got.Totals.Calls != 2 || got.ReportedCalls == nil || *got.ReportedCalls != 1 {
+		t.Fatalf("calls while replying: %+v %v", got, err)
+	}
+	// 355 µs + 905 µs = 1.26 ms.
+	if got.Totals.DurationMs == nil || *got.Totals.DurationMs != 1 {
+		t.Fatalf("duration: %v", got.Totals.DurationMs)
+	}
+	if c := got.Calls[1]; c.Provider != "pi" || c.ModelID != "fake-model" {
+		t.Fatalf("model: %+v", c)
+	}
+}

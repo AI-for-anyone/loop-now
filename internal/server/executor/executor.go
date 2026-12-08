@@ -176,7 +176,9 @@ type BackgroundObserver interface {
 // ModelCall is one model call of a run as its CLI reports it: Seq numbers the run's calls from 1; a figure the CLI
 // does not give is nil (see runturn.Call).
 type ModelCall struct {
-	Seq                                                   int
+	Seq int
+	// Provider and ModelID are the model the run was sent with (its Selection); empty when not known.
+	Provider, ModelID                                     string
 	StartedAt, FirstTokenAt, EndedAt                      *time.Time
 	Input, CacheRead, CacheWrite, Output, Context, Window *int64
 }

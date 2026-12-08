@@ -102,9 +102,11 @@ func (u *wireCallUsage) counts(output bool) runturn.CallCounts {
 type wireEvent struct {
 	Type         string `json:"type"`
 	ContentBlock struct {
-		Type string `json:"type"`
-		ID   string `json:"id"`
-		Name string `json:"name"`
+		Type     string `json:"type"`
+		ID       string `json:"id"`
+		Name     string `json:"name"`
+		Text     string `json:"text"`
+		Thinking string `json:"thinking"`
 	} `json:"content_block"`
 	Delta struct {
 		Type        string `json:"type"`
@@ -536,9 +538,9 @@ func (c *Client) handleLine(line []byte) {
 }
 
 // callEvent times the session's model calls from the API stream events: message_start opens a call with its input
-// counts; its first output is the start of thinking or of a tool call, or the first text (a text block starts empty);
-// message_delta gives its output count and message_stop ends it, with the model's window from Claude Code's last report
-// of it.
+// counts; its first output is the first event that carries some: a tool call's name, or text, thinking or tool input
+// (text and thinking blocks start empty); message_delta gives its output count and message_stop ends it, with the
+// model's window from Claude Code's last report of it.
 func (c *Client) callEvent(t *turn, ev wireEvent) {
 	switch ev.Type {
 	case "message_start":
@@ -546,8 +548,7 @@ func (c *Client) callEvent(t *turn, ev wireEvent) {
 		t.calls.Set(ev.Message.Usage.counts(false))
 		t.callModel = callModel(ev.Message.Model)
 	case "content_block_start":
-		switch ev.ContentBlock.Type {
-		case "thinking", "redacted_thinking", "tool_use", "server_tool_use":
+		if b := ev.ContentBlock; b.Name != "" || b.Text != "" || b.Thinking != "" {
 			t.calls.Output(time.Now())
 		}
 	case "content_block_delta":

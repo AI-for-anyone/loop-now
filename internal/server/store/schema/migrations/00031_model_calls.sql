@@ -2,13 +2,16 @@
 -- model_calls: the model calls of a reply as the runtime's CLI reports them, for the line under the message box and the
 -- run record: when each began, gave its first output and ended, and its token counts. A figure the CLI does not give
 -- is NULL (never estimated). A row belongs to a run of a regular Agent or to a task turn, numbered from 1 in it (seq);
--- a call is written when it starts giving output and again when it ends.
+-- a call is written when it starts giving output and again when it ends. provider and model_id are the model the reply
+-- was sent with (its selection), whose context window the model list gives when the CLI states none.
 CREATE TABLE model_calls (
     id              TEXT NOT NULL,
     agent_id        TEXT NOT NULL,
     run_id          TEXT,
     task_turn_id    TEXT,
     seq             INTEGER NOT NULL CHECK (seq >= 1),
+    provider        TEXT,
+    model_id        TEXT,
     started_at      INTEGER,
     first_token_at  INTEGER,
     ended_at        INTEGER,

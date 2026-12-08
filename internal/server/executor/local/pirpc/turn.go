@@ -129,9 +129,9 @@ func (c *Client) handleLine(line []byte) {
 }
 
 // observeCall times the model calls of the active turn: turn_start begins one (Pi calls the model at the start of each
-// of its turns); the assistant message's first output is the start of thinking or of a tool call, or its first text (a
-// text block starts empty); its message_end ends it with its usage, a count Pi leaves out staying unknown; a tool's end
-// moves the next call's start no earlier.
+// of its turns); the assistant message's first output is the first event that carries some: text, thinking or tool
+// input, or a tool call's name (blocks start empty); its message_end ends it with its usage, a count Pi leaves out staying
+// unknown; a tool's end moves the next call's start no earlier.
 func (c *Client) observeCall(typ string, line []byte) {
 	switch typ {
 	case "turn_start", "message_start", "message_update", "message_end", "tool_execution_end":
@@ -160,8 +160,15 @@ func (c *Client) observeCall(typ string, line []byte) {
 				} `json:"usage"`
 			} `json:"message"`
 			AssistantMessageEvent struct {
-				Type  string `json:"type"`
-				Delta string `json:"delta"`
+				Type         string `json:"type"`
+				Delta        string `json:"delta"`
+				ContentIndex int    `json:"contentIndex"`
+				ToolName     string `json:"toolName"`
+				Partial      *struct {
+					Content []struct {
+						Name string `json:"name"`
+					} `json:"content"`
+				} `json:"partial"`
 			} `json:"assistantMessageEvent"`
 		}
 		if json.Unmarshal(line, &ev) != nil || ev.Message != nil && ev.Message.Role != "assistant" {
@@ -172,8 +179,15 @@ func (c *Client) observeCall(typ string, line []byte) {
 			t.calls.Open()
 		case "message_update":
 			switch e := ev.AssistantMessageEvent; e.Type {
-			case "thinking_start", "toolcall_start":
-				t.calls.Output(now)
+			case "toolcall_start":
+				// The tool call's name is output; a start without one is not yet.
+				named := e.ToolName != ""
+				if p := e.Partial; p != nil && e.ContentIndex >= 0 && e.ContentIndex < len(p.Content) {
+					named = named || p.Content[e.ContentIndex].Name != ""
+				}
+				if named {
+					t.calls.Output(now)
+				}
 			case "text_delta", "thinking_delta", "toolcall_delta":
 				if e.Delta != "" {
 					t.calls.Output(now)
