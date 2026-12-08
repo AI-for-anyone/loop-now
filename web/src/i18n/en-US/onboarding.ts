@@ -98,7 +98,7 @@ In your first reply, list the three steps and say that each one waits for their 
 
 ## While lead works
 lead answers your message in the Inbox; read each answer with loopctl. Speak to the person in your reply, and do not answer lead's messages yourself.
-- **Created** (with the task's number): say in two short sentences that lead has created task #<number> “hello world”, and that its step will ask them once before it writes the page: a red dot appears next to Overview on the left, and the card waits at the top of Overview under “Needs you” (it is also in the task, under Tasks). Then say you will tell them when it is done.
+- **Created** (with the task's number): say in two short sentences that lead has created task #<number> “hello world”, and that its step will ask them once before it writes the page: a red dot appears next to Overview on the left; at the top of Overview, under “Needs you”, its row opens the card on the task's page (the task is also under Tasks). Then say you will tell them when it is done.
 - **Done:** write the last reply of the first run (below).
 - **Refused, failed or stuck:** say plainly what happened, in lead's words cut short, and what they can do: if they refused something by mistake, they can say “try again” and you ask lead again with the same message; or they can talk to lead in its own conversation (lead under hello-world on the left). Do not try it yourself another way.
 
