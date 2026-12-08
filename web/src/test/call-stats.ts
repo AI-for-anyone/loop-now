@@ -2,7 +2,7 @@ import type { Schemas } from '@/api/client'
 
 // Model call figures for tests: none kept, or one reply's calls with the conversation's totals.
 export function emptyCallStats(): Schemas['CallStats'] {
-  return { runId: null, calls: [], totals: { replies: 0, calls: 0, durationMs: null, context: null, cacheRead: null } }
+  return { runId: null, calls: [], reportedCalls: null, lastContextCall: null, totals: { replies: 0, calls: 0, durationMs: null, context: null, cacheRead: null } }
 }
 
 export const callAt = (ms: number) => new Date(Date.UTC(2026, 11, 8, 10, 0, 0) + ms).toISOString()
@@ -13,6 +13,9 @@ export function makeCall(overrides: Partial<Schemas['ModelCallStat']> = {}): Sch
     context: 17_052, contextWindow: null, ...overrides }
 }
 
-export function makeCallStats(runId: string, calls: Schemas['ModelCallStat'][] = [makeCall()], totals: Partial<Schemas['CallTotals']> = {}): Schemas['CallStats'] {
-  return { runId, calls, totals: { replies: 1, calls: calls.length, durationMs: 13_627, context: 17_052, cacheRead: 0, ...totals } }
+// lastContextCall defaults to the reply's latest call that gave its context.
+export function makeCallStats(runId: string, calls: Schemas['ModelCallStat'][] = [makeCall()], totals: Partial<Schemas['CallTotals']> = {},
+  extra: Partial<Pick<Schemas['CallStats'], 'reportedCalls' | 'lastContextCall'>> = {}): Schemas['CallStats'] {
+  const lastContextCall = [...calls].reverse().find((call) => call.context !== null) ?? null
+  return { runId, calls, reportedCalls: null, lastContextCall, totals: { replies: 1, calls: calls.length, durationMs: 13_627, context: 17_052, cacheRead: 0, ...totals }, ...extra }
 }

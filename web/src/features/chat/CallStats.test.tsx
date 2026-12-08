@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Schemas } from '@/api/client'
-import { apiUrl, makeAgent } from '@/test/api'
+import { apiUrl, makeAgent, makeRun } from '@/test/api'
 import { makeCall, makeCallStats } from '@/test/call-stats'
 import { renderChat } from '@/test/chat'
 
@@ -12,11 +12,12 @@ const model = (contextWindow: number): Schemas['Model'] => ({ id: 'claude-sonnet
   defaultThinkingLevel: 'off', contextWindow, maxTokens: 64_000, input: ['text', 'image'] })
 
 // The chat page of an Agent whose conversation has these call figures; reads counts how often they were read.
-async function open(stats: () => Schemas['CallStats'], window = 512_000) {
+async function open(stats: () => Schemas['CallStats'], window = 512_000, status: Partial<Schemas['AgentStatus']> = {}) {
   const reads = { count: 0 }
   const agent = makeAgent()
   const page = await renderChat({
     agent,
+    status,
     handlers: [
       http.get(apiUrl(`/agents/${agent.id}/call-stats`), () => {
         reads.count++
@@ -53,11 +54,11 @@ describe('model call figures under the message box', () => {
     context = 435_200
     await emit('run.call', { runId: RUN, call: makeCall({ context }) })
     await waitFor(() => expect(ring()).toHaveAttribute('data-context-ring', 'warning'))
-    expect(screen.getByRole('button', { name: 'Context 435k / 512k (85%)' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Context 435k / 512k (85%) · The context is nearly full' })).toBeInTheDocument()
     context = 496_640
     await emit('run.call', { runId: RUN, call: makeCall({ context }) })
     await waitFor(() => expect(ring()).toHaveAttribute('data-context-ring', 'danger'))
-    expect(screen.getByRole('button', { name: 'Context 497k / 512k (97%)' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Context 497k / 512k (97%) · The context is almost full; the CLI may compact the conversation' })).toBeInTheDocument()
   })
 
   it('reads the figures again on each call event, so the line follows the reply', async () => {
@@ -98,8 +99,54 @@ describe('model call figures under the message box', () => {
     expect(rows[2]).toHaveTextContent('21.0s3.0s1.1k16k300150')
   })
 
+  it('opens the card when the pointer rests on the ring', async () => {
+    const { user } = await open(() => makeCallStats(RUN, [makeCall({ context: 435_200 })]))
+    const ring = await screen.findByRole('button', { name: 'Context 435k / 512k (85%) · The context is nearly full' })
+    await user.hover(ring)
+    const card = await screen.findByRole('dialog', { name: 'Latest call of this reply' })
+    expect(card).toHaveTextContent('The context is nearly full')
+    await user.unhover(ring)
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Latest call of this reply' })).toBeNull())
+  })
+
+  it('shows the call still writing as the latest one while the reply runs, and as not ended once it stopped', async () => {
+    const calls = [makeCall({ seq: 1 }), makeCall({ seq: 2, startedAt: '2026-12-08T10:00:20.000Z', firstTokenAt: '2026-12-08T10:00:21.000Z', endedAt: null, output: null })]
+    const running = { busy: true, currentRun: makeRun({ id: RUN, status: 'running', endedAt: null }) }
+    const { user } = await open(() => makeCallStats(RUN, calls), 512_000, running)
+    await waitFor(() => expect(line()).toHaveTextContent('— tok/s·TTFT 1.0s·ctx 17k/512k (3%)·out —'))
+    await user.click(line())
+    const card = await screen.findByRole('dialog', { name: 'Latest call of this reply' })
+    expect(card).toHaveTextContent('Call #2')
+    expect(card).toHaveTextContent('Still writing')
+    await user.click(within(card).getByRole('button', { name: 'Show calls' }))
+    expect(within(card).getAllByRole('row')[2]).toHaveTextContent('Still writing')
+  })
+
+  it('says a call of an ended reply that never ended did not end', async () => {
+    const calls = [makeCall({ seq: 1 }), makeCall({ seq: 2, endedAt: null, output: null })]
+    const { user } = await open(() => makeCallStats(RUN, calls))
+    await user.click(await screen.findByRole('button', { name: 'Figures of the latest model call of this reply; open for details' }))
+    const card = await screen.findByRole('dialog', { name: 'Latest call of this reply' })
+    expect(card).not.toHaveTextContent('Still writing')
+    await user.click(within(card).getByRole('button', { name: 'Show calls' }))
+    expect(within(card).getAllByRole('row')[2]).toHaveTextContent('Did not end')
+  })
+
+  it('says how many calls the reply made when the CLI gave no figures for each, keeping the last known context', async () => {
+    const earlier = makeCall({ seq: 4, context: 17_052 })
+    const { user } = await open(() => makeCallStats(RUN, [], { replies: 2, calls: 5 }, { reportedCalls: 3, lastContextCall: earlier }))
+    await waitFor(() => expect(line()).toHaveTextContent('— tok/s·TTFT —·ctx 17k/512k (3%)·out —'))
+    expect(screen.getByRole('button', { name: 'Context 17k / 512k (3%)' })).toBeInTheDocument()
+    await user.click(line())
+    const card = await screen.findByRole('dialog', { name: 'Latest call of this reply' })
+    expect(card).toHaveTextContent('This reply made 3 model calls; the CLI gave no figures for each.')
+    expect(card).toHaveTextContent('17,052 / 512k')
+    expect(card).toHaveTextContent('2 replies · 5 calls')
+    expect(within(card).queryByRole('button', { name: 'Show calls' })).toBeNull()
+  })
+
   it('says so when the conversation has no call figures yet', async () => {
-    const { user } = await open(() => ({ runId: null, calls: [], totals: { replies: 0, calls: 0, durationMs: null, context: null, cacheRead: null } }))
+    const { user } = await open(() => ({ runId: null, calls: [], reportedCalls: null, lastContextCall: null, totals: { replies: 0, calls: 0, durationMs: null, context: null, cacheRead: null } }))
     await waitFor(() => expect(line()).toHaveTextContent('— tok/s·TTFT —·ctx —·out —'))
     expect(screen.getByRole('button', { name: 'No context figures yet' })).toBeInTheDocument()
     await user.click(line())

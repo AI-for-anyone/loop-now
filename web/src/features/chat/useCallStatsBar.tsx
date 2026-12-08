@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Popover as PopoverPrimitive } from 'radix-ui'
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { t } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { contextLevel, percent, type CallFigures } from './call-stats'
@@ -48,29 +47,25 @@ export function useCallStatsBar(figures: CallFigures, live: boolean): { ring: Re
   const c = t.callStats
   const segments = lineSegments(figures)
   const level = contextLevel(figures.share)
+  // The ring opens the card as the line does: hovering it, or a click to keep it open. Its name says the context and,
+  // past 80%, that it is filling up.
   const ring = (
-    // Its own provider: the composer is also shown outside the app's (in tests, on the phone shell).
-    <TooltipProvider delayDuration={250}>
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <button
-          type="button"
-          data-context-meter
-          aria-label={ringText(figures)}
-          aria-expanded={hover.open}
-          onClick={hover.toggle}
-          className={cn(
-            'inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-full px-1.5 font-mono text-[11.5px] font-semibold tabular-nums outline-none hover:bg-surface-hover focus-visible:shadow-focus',
-            figures.share === null ? 'text-ink-500' : levelText[level],
-          )}
-        >
-          <ContextRing figures={figures} />
-          {figures.share !== null && <span>{percent(figures.share)}</span>}
-        </button>
-      </TooltipTrigger>
-      <TooltipContent side="top">{level === 'danger' ? `${ringText(figures)} · ${c.ringDanger}` : level === 'warning' ? `${ringText(figures)} · ${c.ringWarning}` : ringText(figures)}</TooltipContent>
-    </Tooltip>
-    </TooltipProvider>
+    <button
+      type="button"
+      data-context-meter
+      aria-label={level === 'danger' ? `${ringText(figures)} · ${c.ringDanger}` : level === 'warning' ? `${ringText(figures)} · ${c.ringWarning}` : ringText(figures)}
+      aria-expanded={hover.open}
+      onClick={hover.toggle}
+      onPointerEnter={hover.enter}
+      onPointerLeave={hover.leave}
+      className={cn(
+        'inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-full px-1.5 font-mono text-[11.5px] font-semibold tabular-nums outline-none hover:bg-surface-hover focus-visible:shadow-focus',
+        figures.share === null ? 'text-ink-500' : levelText[level],
+      )}
+    >
+      <ContextRing figures={figures} />
+      {figures.share !== null && <span>{percent(figures.share)}</span>}
+    </button>
   )
   const line = (
     <div ref={anchor} className="flex min-w-0 justify-center border-t border-dashed border-hairline-strong px-3 pt-1 pb-1.5">
@@ -122,4 +117,3 @@ export function useCallStatsBar(figures: CallFigures, live: boolean): { ring: Re
     ),
   }
 }
-

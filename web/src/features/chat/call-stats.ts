@@ -6,10 +6,15 @@ type Stats = Schemas['CallStats']
 // What the line under the message box and its card say about the model's calls, from what the CLI reported: a figure it
 // did not give stays null (shown as —), none is guessed.
 export interface CallFigures {
-  // The call the line is about: the latest one of the reply that ended, else the one still giving output.
+  // Whether there is a latest reply at all, and whether it has ended (a call of it with no end then never ended).
+  hasReply: boolean
+  replyEnded: boolean
+  // The reply's latest call (still writing, or ended); null when none was kept.
   call: Call | null
   // Whether that call is still giving output (no end yet, and the reply has not ended).
   open: boolean
+  // How many calls the reply's runtime said it made; null when it gives no count.
+  reportedCalls: number | null
   // Output tokens per second while it gave output (output / (end − first output)), and over its whole time (output / (end −
   // start)).
   speed: number | null
@@ -17,15 +22,16 @@ export interface CallFigures {
   // Time to its first output, and its whole time, in milliseconds.
   firstTokenMs: number | null
   durationMs: number | null
-  // Context used, the window (the CLI's, else the model list's), what is left, and the share used (0–1, may pass 1).
+  // Context used, the window (the CLI's, else the model list's), what is left, and the share used (0–1, may pass 1): from
+  // the latest call when it gave its context, else from the conversation's latest call that did.
   context: number | null
   window: number | null
   left: number | null
   share: number | null
-  // The context read from the cache, and what was new (context − cache reads).
+  // The context read from the cache, and what was new (context − cache reads), of that same call.
   cacheRead: number | null
   fresh: number | null
-  // Cache hit rate of this call and of the conversation (cache reads / context), 0–1.
+  // Cache hit rate of that call and of the conversation (cache reads / context), 0–1.
   callCacheHit: number | null
   totalCacheHit: number | null
   output: number | null
@@ -33,34 +39,44 @@ export interface CallFigures {
   calls: Call[]
 }
 
-const ms = (time: string | null) => (time === null ? null : Date.parse(time))
+// A time as whole milliseconds since the epoch and the part of a millisecond after them: Date.parse keeps whole
+// milliseconds only, and the server gives microseconds, so a call shorter than a millisecond keeps its time. They are
+// kept apart because a double holding both loses the microseconds.
+function timeParts(time: string): [number, number] {
+  const fraction = /\.(\d+)/.exec(time)?.[1]
+  return [Date.parse(time), fraction && fraction.length > 3 ? Number(`0.${fraction.slice(3)}`) : 0]
+}
 const span = (from: string | null, to: string | null) => {
-  const a = ms(from)
-  const b = ms(to)
-  return a === null || b === null || Number.isNaN(a) || Number.isNaN(b) ? null : Math.max(0, b - a)
+  if (from === null || to === null) return null
+  const [a, aPart] = timeParts(from)
+  const [b, bPart] = timeParts(to)
+  return Number.isNaN(a) || Number.isNaN(b) ? null : Math.max(0, b - a + (bPart - aPart))
 }
 const rate = (tokens: number | null, millis: number | null) => (tokens === null || millis === null || millis <= 0 ? null : (tokens * 1000) / millis)
 const ratio = (part: number | null, whole: number | null) => (part === null || whole === null || whole <= 0 ? null : part / whole)
 
-// The call the line shows: the reply's latest call that ended; while none has, its latest call.
+// The call the line shows: the reply's latest call, still writing or ended.
 export function latestCall(calls: readonly Call[]): Call | null {
-  for (let i = calls.length - 1; i >= 0; i--) if (calls[i].endedAt !== null) return calls[i]
   return calls.at(-1) ?? null
 }
 
-// replyEnded: whether the reply of these calls has ended (a call with no end then never ended). modelWindow: the context
-// window the model list gives for the Agent's model, used when the CLI states none.
+// replyEnded: whether the reply of these calls has ended. modelWindow: the context window the model list gives for the
+// Agent's model, used when the CLI states none.
 export function callFigures(stats: Stats | undefined, replyEnded: boolean, modelWindow: number | null | undefined): CallFigures {
   const calls = stats?.calls ?? []
   const call = latestCall(calls)
   const open = call !== null && call.endedAt === null && !replyEnded
-  const window = call?.contextWindow ?? (modelWindow && modelWindow > 0 ? modelWindow : null)
-  const context = call?.context ?? null
-  const cacheRead = call?.cacheRead ?? null
+  const contextCall = call?.context != null ? call : (stats?.lastContextCall ?? null)
+  const window = contextCall?.contextWindow ?? call?.contextWindow ?? (modelWindow && modelWindow > 0 ? modelWindow : null)
+  const context = contextCall?.context ?? null
+  const cacheRead = contextCall?.cacheRead ?? null
   const totals = stats?.totals ?? null
   return {
+    hasReply: stats?.runId != null,
+    replyEnded,
     call,
     open,
+    reportedCalls: stats?.reportedCalls ?? null,
     speed: call ? rate(call.output, span(call.firstTokenAt, call.endedAt)) : null,
     endToEnd: call ? rate(call.output, span(call.startedAt, call.endedAt)) : null,
     firstTokenMs: call ? span(call.startedAt, call.firstTokenAt) : null,

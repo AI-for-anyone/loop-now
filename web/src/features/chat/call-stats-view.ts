@@ -26,4 +26,3 @@ export function lineSegments(f: CallFigures): string[] {
     c.output(f.output === null ? none() : formatCount(f.output)),
   ]
 }
-

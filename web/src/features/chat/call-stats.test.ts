@@ -8,8 +8,9 @@ const call = (over: Partial<Call>): Call => ({
   seq: 1, startedAt: at(0), firstTokenAt: at(10_870), endedAt: at(13_627), input: 17_052, cacheRead: 0, cacheWrite: 0, output: 421,
   context: 17_052, contextWindow: null, ...over,
 })
-const stats = (calls: Call[], totals: Partial<Schemas['CallTotals']> = {}): Schemas['CallStats'] => ({
-  runId: '01a254fa-0000-7000-8000-000000000001', calls, totals: { replies: 1, calls: calls.length, durationMs: 13_627, context: 17_052, cacheRead: 0, ...totals },
+const stats = (calls: Call[], totals: Partial<Schemas['CallTotals']> = {}, extra: Partial<Schemas['CallStats']> = {}): Schemas['CallStats'] => ({
+  runId: '01a254fa-0000-7000-8000-000000000001', calls, reportedCalls: null, lastContextCall: null,
+  totals: { replies: 1, calls: calls.length, durationMs: 13_627, context: 17_052, cacheRead: 0, ...totals }, ...extra,
 })
 
 describe('call figures', () => {
@@ -45,17 +46,37 @@ describe('call figures', () => {
     expect(self.speed).not.toBeNull()
   })
 
-  it('shows the latest call that ended, else the one still giving output', () => {
+  it('shows the reply’s latest call, still writing or ended; one with no end in an ended reply never ended', () => {
     const ended = call({ seq: 1 })
     const going = call({ seq: 2, endedAt: null, output: null })
-    expect(latestCall([ended, going])?.seq).toBe(1)
-    expect(latestCall([going])?.seq).toBe(2)
-    const f = callFigures(stats([going]), false, null)
+    expect(latestCall([ended, going])?.seq).toBe(2)
+    const f = callFigures(stats([ended, going]), false, null)
+    expect(f.call?.seq).toBe(2)
     expect(f.open).toBe(true)
-    expect(f.speed).toBeNull()
+    expect([f.speed, f.output]).toEqual([null, null])
     expect(f.firstTokenMs).toBe(10_870)
-    expect(callFigures(stats([going]), true, null).open).toBe(false) // the reply ended: it never will
+    const done = callFigures(stats([ended, going]), true, null)
+    expect([done.open, done.replyEnded]).toEqual([false, true])
     expect(callFigures(undefined, false, null).call).toBeNull()
+  })
+
+  it('takes the context from the conversation’s latest call that gave one while this reply has none', () => {
+    const earlier = call({ seq: 3, context: 200_000, cacheRead: 150_000, contextWindow: 1_000_000 })
+    const f = callFigures(stats([], {}, { reportedCalls: 3, lastContextCall: earlier }), false, 512_000)
+    expect([f.call, f.speed, f.output, f.reportedCalls]).toEqual([null, null, null, 3])
+    expect([f.context, f.window, f.cacheRead, f.fresh]).toEqual([200_000, 1_000_000, 150_000, 50_000])
+    expect(f.share).toBeCloseTo(0.2, 9)
+    // The reply’s own call that gives no context does not hide it either.
+    const acp = callFigures(stats([call({ context: null, cacheRead: null })], {}, { lastContextCall: earlier }), false, null)
+    expect(acp.context).toBe(200_000)
+    expect(acp.output).toBe(421)
+  })
+
+  it('keeps the microseconds of the times: a call shorter than a millisecond still has a speed', () => {
+    const quick = call({ startedAt: '2026-12-08T10:23:38.18077Z', firstTokenAt: '2026-12-08T10:23:38.181015Z', endedAt: '2026-12-08T10:23:38.181874Z', output: 20 })
+    const f = callFigures(stats([quick]), true, null)
+    expect(f.speed).toBeCloseTo(20 / 0.000859, 3)
+    expect(f.firstTokenMs).toBeCloseTo(0.245, 6)
   })
 
   it('sums the conversation’s cache hit', () => {
