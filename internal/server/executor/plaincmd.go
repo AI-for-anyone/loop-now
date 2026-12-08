@@ -1,9 +1,6 @@
 package executor
 
-import (
-	"path"
-	"strings"
-)
+import "strings"
 
 // PlainLoopctl reports whether a command line is one plain loopctl call, which Loop Now lets an Agent run without the
 // CLI's own command card: loopctl's writes are asked about by Loop Now itself (a manage request), and its reads touch
@@ -11,13 +8,13 @@ import (
 // ordinary characters: no $, backquotes, globs, ;, &, |, (, ), < or > outside quotes, so the shell runs nothing else and
 // expands nothing); at most one here-document whose delimiter is quoted (so its body is literal), and 2>&1. The config
 // group and --out (which write files) are never plain. A shell wrapper as a runtime may give it (`/bin/zsh -lc '…'`) is
-// looked into.
+// looked into when the shell is a trusted one (see TrustedShell).
 func PlainLoopctl(command string) bool {
 	words, ok := plainWords(command)
 	if !ok || len(words) == 0 {
 		return false
 	}
-	if len(words) == 3 && isShell(words[0]) && (words[1] == "-c" || words[1] == "-lc") {
+	if len(words) == 3 && TrustedShell(words[0]) && (words[1] == "-c" || words[1] == "-lc") {
 		return PlainLoopctl(words[2])
 	}
 	if words[0] != "loopctl" {
@@ -34,13 +31,16 @@ func PlainLoopctl(command string) bool {
 	return true
 }
 
-func isShell(word string) bool {
-	switch path.Base(word) {
-	case "sh", "bash", "zsh":
-		return true
-	}
-	return false
+// trustedShells are the shells, at their fixed system places, whose `-c` command a plain call may be wrapped in. Named
+// only by its name a shell is whatever PATH finds first, and anywhere else it may be a program an Agent wrote, so the
+// command it runs is not known: such a call keeps the CLI's own card.
+var trustedShells = map[string]bool{
+	"/bin/sh": true, "/bin/bash": true, "/bin/zsh": true,
+	"/usr/bin/sh": true, "/usr/bin/bash": true, "/usr/bin/zsh": true,
 }
+
+// TrustedShell reports whether word names a shell whose command Loop Now looks into (exactly one of trustedShells).
+func TrustedShell(word string) bool { return trustedShells[word] }
 
 // plainWords splits a command line into its words the way a POSIX shell would, or false when the line is not plain (see
 // PlainLoopctl). A here-document's body is not a word.

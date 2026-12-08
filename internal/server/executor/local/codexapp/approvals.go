@@ -3,7 +3,6 @@ package codexapp
 import (
 	"context"
 	"encoding/json"
-	"path"
 	"sort"
 	"strings"
 
@@ -302,7 +301,8 @@ func commandText(v any) string {
 }
 
 // commandLine is the command line Codex runs: its command string, or the script of a [shell, -c|-lc, script] argv; ""
-// for any other argv (its words are not quoted, so joining them would not be the line it runs).
+// for any other argv (its words are not quoted, so joining them would not be the line it runs), and for a shell that is
+// not a trusted one (see executor.TrustedShell).
 func commandLine(v any) string {
 	switch c := v.(type) {
 	case string:
@@ -312,7 +312,7 @@ func commandLine(v any) string {
 			shell, _ := c[0].(string)
 			flag, _ := c[1].(string)
 			script, _ := c[2].(string)
-			if b := path.Base(shell); (b == "sh" || b == "bash" || b == "zsh") && (flag == "-c" || flag == "-lc") {
+			if executor.TrustedShell(shell) && (flag == "-c" || flag == "-lc") {
 				return script
 			}
 		}

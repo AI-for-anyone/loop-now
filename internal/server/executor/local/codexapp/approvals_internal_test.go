@@ -51,7 +51,10 @@ func TestApprovalCommandLineForThePlainLoopctlCheck(t *testing.T) {
 	}{
 		{`{"command":"loopctl inbox list"}`, "loopctl inbox list"},
 		{`{"command":["/bin/zsh","-lc","loopctl inbox list --unread"]}`, "loopctl inbox list --unread"},
-		{`{"command":["bash","-c","loopctl task current"]}`, "loopctl task current"},
+		{`{"command":["/bin/bash","-c","loopctl task current"]}`, "loopctl task current"},
+		// Only a shell at a fixed system place is looked into (see executor.TrustedShell).
+		{`{"command":["bash","-c","loopctl task current"]}`, ""},
+		{`{"command":["/tmp/bin/zsh","-lc","loopctl task current"]}`, ""},
 		{`{"command":["python3","-c","loopctl inbox list"]}`, ""},
 		{`{"command":["loopctl","inbox","list"]}`, ""},
 	} {
