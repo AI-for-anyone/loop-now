@@ -112,7 +112,7 @@ func TestTaskStepPermissionRequestOnNode(t *testing.T) {
 	if r.AgentID != p.ID || r.RunID != tt.ID || r.TaskID == nil || *r.TaskID != id || r.NodeRunID == nil || *r.NodeRunID != tt.NodeRunID {
 		t.Fatalf("request: %+v", r)
 	}
-	if _, err := svc.Answer(ctx, r.ID, true, ""); err != nil {
+	if _, err := svc.Answer(ctx, r.ID, true, "", "this_computer"); err != nil {
 		t.Fatal(err)
 	}
 	select {

@@ -122,7 +122,8 @@ func TestClaudeCanUseToolBecomesRequest(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("nothing was asked")
 	}
-	if q.AgentID != id || q.RunID != run || q.Runtime != "claude-code" || q.Kind != "command" || q.Detail != "ls -la" || !strings.Contains(q.Title, "ls -la") {
+	if q.AgentID != id || q.RunID != run || q.Runtime != "claude-code" || q.Kind != "command" || q.Detail != "ls -la" || !strings.Contains(q.Title, "ls -la") ||
+		q.Command != "ls -la" {
 		t.Fatalf("request: %+v", q)
 	}
 	asker.set(executor.PermissionAnswer{Reason: "use rg instead"}, false)

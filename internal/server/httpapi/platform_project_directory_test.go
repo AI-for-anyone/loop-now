@@ -110,8 +110,10 @@ func TestPlatformProjectDirectoryHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	request("/agent/v1/projects", pt.Plain, 200)
-	// Management paths remain absent from the Agent namespace.
-	for _, path := range []string{"/projects/" + dc.Project.ID.String(), "/projects/" + dc.Project.ID.String() + "/credential-accounts", "/agents/" + manager.ID.String()} {
+	// Accounts stay absent from the Agent namespace; a platform Agent reads projects and Agents through the manage
+	// operations (see manage_test.go).
+	for path, status := range map[string]int{"/projects/" + dc.Project.ID.String() + "/credential-accounts": 404,
+		"/projects/" + dc.Project.ID.String(): 200, "/agents/" + manager.ID.String(): 200} {
 		req, _ := http.NewRequest("GET", srv.URL+"/agent/v1"+path, nil)
 		req.Header.Set("Authorization", "Bearer "+pt.Plain)
 		resp, err := http.DefaultClient.Do(req)
@@ -119,8 +121,8 @@ func TestPlatformProjectDirectoryHTTP(t *testing.T) {
 			t.Fatal(err)
 		}
 		resp.Body.Close()
-		if resp.StatusCode != 404 {
-			t.Fatal("Agent management route widened")
+		if resp.StatusCode != status {
+			t.Fatalf("%s: %d, want %d", path, resp.StatusCode, status)
 		}
 	}
 	if err = st.SoftDeleteAgent(ctx, platform.ID); err != nil {

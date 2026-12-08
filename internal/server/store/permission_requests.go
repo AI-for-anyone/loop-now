@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"loop-now/internal/server/db"
+	"loop-now/internal/server/executor"
 )
 
 // PermissionRequest is something a runtime asked to do in a mode other than full, waiting for a person (see the
@@ -23,10 +24,15 @@ type PermissionRequest struct {
 	CreatedAt                            time.Time
 	State                                string // pending, approved, rejected, cancelled
 	AnsweredAt                           *time.Time
-	Reason                               *string
-	QuestionID                           *uuid.UUID
+	// AnsweredVia is how it was answered (executor.Answered*); nil while pending, when cancelled, or from before it was
+	// recorded.
+	AnsweredVia *string
+	Reason      *string
+	QuestionID  *uuid.UUID
 	// Browser is what a browser action does and on which site (Loop Now's browser tools); nil for anything else.
 	Browser *PermissionBrowser
+	// Manage is what a manage request changes; nil for any other kind.
+	Manage *executor.Manage
 }
 
 // PermissionBrowser is a browser action a permission request asks about (the PermissionBrowserAction schema); empty
@@ -57,17 +63,23 @@ func (e *PermissionAnsweredError) Error() string {
 }
 
 const permissionColumns = `id, agent_id, run_id, task_turn_id, task_id, node_run_id, runtime, kind, title, detail, created_at, state,
-	answered_at, reason, question_message_id, browser`
+	answered_at, reason, question_message_id, browser, manage, answered_via`
 
 func scanPermission(row db.Scanner) (PermissionRequest, error) {
 	var r PermissionRequest
-	var browser *string
+	var browser, manage *string
 	err := row.Scan(&r.ID, &r.AgentID, &r.RunID, &r.TaskTurnID, &r.TaskID, &r.NodeRunID, &r.Runtime, &r.Kind, &r.Title, &r.Detail, &r.CreatedAt,
-		&r.State, &r.AnsweredAt, &r.Reason, &r.QuestionID, &browser)
+		&r.State, &r.AnsweredAt, &r.Reason, &r.QuestionID, &browser, &manage, &r.AnsweredVia)
 	if err == nil && browser != nil {
 		var b PermissionBrowser
 		if json.Unmarshal([]byte(*browser), &b) == nil {
 			r.Browser = &b
+		}
+	}
+	if err == nil && manage != nil {
+		var m executor.Manage
+		if json.Unmarshal([]byte(*manage), &m) == nil {
+			r.Manage = &m
 		}
 	}
 	return r, err
@@ -85,20 +97,45 @@ func (s *Store) permissionList(ctx context.Context, where string, args ...any) (
 	return out, err
 }
 
-// CreatePermissionRequest records a pending request.
+// CreatePermissionRequest records a pending request; one created with State approved and AnsweredVia full_mode is a
+// manage action done without asking, recorded as answered now.
 func (s *Store) CreatePermissionRequest(ctx context.Context, r PermissionRequest) (PermissionRequest, error) {
-	var browser *string
-	if r.Browser != nil {
-		b, err := json.Marshal(r.Browser)
-		if err != nil {
-			return r, err
-		}
-		v := string(b)
-		browser = &v
+	browser, err := jsonOrNil(r.Browser)
+	if err != nil {
+		return r, err
+	}
+	manage, err := jsonOrNil(r.Manage)
+	if err != nil {
+		return r, err
+	}
+	if r.State == "approved" && r.AnsweredVia != nil && *r.AnsweredVia == executor.AnsweredFullMode {
+		return scanPermission(s.Pool.QueryRow(ctx, `INSERT INTO permission_requests (id, agent_id, run_id, task_turn_id, task_id, node_run_id,
+				runtime, kind, title, detail, browser, manage, state, answered_at, answered_via)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'approved', now(), $13) RETURNING `+permissionColumns,
+			r.ID, r.AgentID, r.RunID, r.TaskTurnID, r.TaskID, r.NodeRunID, r.Runtime, r.Kind, r.Title, r.Detail, browser, manage, r.AnsweredVia))
 	}
 	return scanPermission(s.Pool.QueryRow(ctx, `INSERT INTO permission_requests (id, agent_id, run_id, task_turn_id, task_id, node_run_id, runtime,
-			kind, title, detail, browser) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING `+permissionColumns,
-		r.ID, r.AgentID, r.RunID, r.TaskTurnID, r.TaskID, r.NodeRunID, r.Runtime, r.Kind, r.Title, r.Detail, browser))
+			kind, title, detail, browser, manage) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING `+permissionColumns,
+		r.ID, r.AgentID, r.RunID, r.TaskTurnID, r.TaskID, r.NodeRunID, r.Runtime, r.Kind, r.Title, r.Detail, browser, manage))
+}
+
+// SetPermissionManageTarget records the ID of what an approved manage request created.
+func (s *Store) SetPermissionManageTarget(ctx context.Context, id, target uuid.UUID) error {
+	_, err := s.Pool.Exec(ctx, `UPDATE permission_requests SET manage = json_set(manage, '$.target.id', $2) WHERE id = $1 AND manage IS NOT NULL`,
+		id, target.String())
+	return err
+}
+
+func jsonOrNil[T any](v *T) (*string, error) {
+	if v == nil {
+		return nil, nil
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil, err
+	}
+	out := string(b)
+	return &out, nil
 }
 
 // GetPermissionRequest returns a request.
@@ -159,14 +196,16 @@ func AnswerPermissionQuestionTx(ctx context.Context, tx *db.Tx, questionID uuid.
 	case optionID == nil && text != "":
 		reason = &text
 	}
-	_, err := answerPermissionTx(ctx, tx, id, state, reason)
+	via := executor.AnsweredInbox
+	_, err := answerPermissionTx(ctx, tx, id, state, reason, &via)
 	return err
 }
 
-// answerPermissionTx moves a pending request to state; *PermissionAnsweredError when it is not pending.
-func answerPermissionTx(ctx context.Context, tx *db.Tx, id uuid.UUID, state string, reason *string) (PermissionRequest, error) {
-	r, err := scanPermission(tx.QueryRow(ctx, `UPDATE permission_requests SET state = $2, reason = $3, answered_at = $4
-		WHERE id = $1 AND state = 'pending' RETURNING `+permissionColumns, id, state, reason, tx.Now()))
+// answerPermissionTx moves a pending request to state, answered via via (nil for a cancel); *PermissionAnsweredError
+// when it is not pending.
+func answerPermissionTx(ctx context.Context, tx *db.Tx, id uuid.UUID, state string, reason, via *string) (PermissionRequest, error) {
+	r, err := scanPermission(tx.QueryRow(ctx, `UPDATE permission_requests SET state = $2, reason = $3, answered_at = $4, answered_via = $5
+		WHERE id = $1 AND state = 'pending' RETURNING `+permissionColumns, id, state, reason, tx.Now(), via))
 	if IsNotFound(notFoundIfNoRows(err, "")) {
 		cur, gerr := scanPermission(tx.QueryRow(ctx, `SELECT `+permissionColumns+` FROM permission_requests WHERE id = $1`, id))
 		if gerr != nil {
@@ -177,9 +216,9 @@ func answerPermissionTx(ctx context.Context, tx *db.Tx, id uuid.UUID, state stri
 	return r, err
 }
 
-// AnswerPermissionRequest approves or rejects a pending request that has no open Inbox question; *PermissionAnsweredError
-// when it is not pending.
-func (s *Store) AnswerPermissionRequest(ctx context.Context, id uuid.UUID, approve bool, reason *string) (PermissionRequest, error) {
+// AnswerPermissionRequest approves or rejects a pending request that has no open Inbox question, answered via via
+// (executor.AnsweredThisComputer or AnsweredRemote); *PermissionAnsweredError when it is not pending.
+func (s *Store) AnswerPermissionRequest(ctx context.Context, id uuid.UUID, approve bool, reason *string, via string) (PermissionRequest, error) {
 	var out PermissionRequest
 	err := s.inTx(ctx, func(tx *db.Tx) error {
 		state := "rejected"
@@ -187,10 +226,17 @@ func (s *Store) AnswerPermissionRequest(ctx context.Context, id uuid.UUID, appro
 			state, reason = "approved", nil
 		}
 		var err error
-		out, err = answerPermissionTx(ctx, tx, id, state, reason)
+		out, err = answerPermissionTx(ctx, tx, id, state, reason, &via)
 		return err
 	})
 	return out, err
+}
+
+// SetPermissionAnsweredVia records how an answered request was answered, when it was answered through its Inbox
+// question on behalf of the console (the console's answer is via this computer or remote, not the Inbox).
+func (s *Store) SetPermissionAnsweredVia(ctx context.Context, id uuid.UUID, via string) error {
+	_, err := s.Pool.Exec(ctx, `UPDATE permission_requests SET answered_via = $2 WHERE id = $1 AND state <> 'pending'`, id, via)
+	return err
 }
 
 // CancelPermissionRequest cancels a pending request for reason and ends its open Inbox question (expired, as a dialog
@@ -200,7 +246,7 @@ func (s *Store) CancelPermissionRequest(ctx context.Context, id uuid.UUID, reaso
 	changed := false
 	err := s.inTx(ctx, func(tx *db.Tx) error {
 		var err error
-		out, err = answerPermissionTx(ctx, tx, id, "cancelled", &reason)
+		out, err = answerPermissionTx(ctx, tx, id, "cancelled", &reason, nil)
 		if _, done := err.(*PermissionAnsweredError); done {
 			return nil
 		}
