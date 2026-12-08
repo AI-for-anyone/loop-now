@@ -4,6 +4,7 @@
 import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { visitCounterReportOrigin, visitCounterScriptOrigin } from './visit-counter'
 
 // Limits of a _headers file.
 const maxLine = 2000
@@ -27,27 +28,20 @@ export function inlineScriptHashes(html: string): string[] {
 }
 
 /**
- * Where Cloudflare Web Analytics' script comes from. Cloudflare puts it into every page it serves for loop-now.app
- * (automatic setup), under a versioned path, hence the whole origin. It reports the visit to the page's own
- * /cdn-cgi/rum, which Cloudflare answers before the Worker, so connect-src needs nothing beyond 'self'.
- */
-const visitCounterOrigin = 'https://static.cloudflareinsights.com'
-
-/**
  * The Content-Security-Policy of the site: everything from the site itself, the build's inline scripts by hash, and
- * the visit counter's script. Styles allow inline: the code highlighting writes style attributes into the pages (and
+ * the visit counter's script and report (visit-counter.ts). Styles allow inline: the code highlighting writes style attributes into the pages (and
  * Mermaid writes <style> into the diagrams it draws). img-src allows data: for the icons the theme's CSS carries inline.
  */
 export function contentSecurityPolicy(scriptHashes: Iterable<string>): string {
   const scripts = [...new Set(scriptHashes)].sort().map((hash) => `'sha256-${hash}'`)
   return [
     "default-src 'self'",
-    ["script-src 'self'", visitCounterOrigin, ...scripts].join(' '),
+    ["script-src 'self'", visitCounterScriptOrigin, ...scripts].join(' '),
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data:",
     "font-src 'self'",
     "media-src 'self'",
-    "connect-src 'self'",
+    `connect-src 'self' ${visitCounterReportOrigin}`,
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",

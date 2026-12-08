@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { defineConfig, type HeadConfig, type Plugin } from 'vitepress'
 import { MermaidMarkdown } from 'vitepress-plugin-mermaid'
 import { writeHeadersFile } from '../../site/scripts/headers'
+import { withVisitCounter } from '../../site/scripts/visit-counter'
 import { siteFor, siteTarget } from './site'
 
 // Which site this build is for (site.ts): the Cloudflare website by default, the GitHub Pages preview with
@@ -128,8 +129,9 @@ const homes: Record<string, { path: string; image: string; alt: string; locale: 
 
 // The demo console at /demo/ (loop-now.app/demo, linked from the home pages and the app's sign-in screen): the console
 // from web/ built in demo mode (web/vite.demo.config.ts), which runs on sample data inside the page and calls no server.
-// Only the Cloudflare site has it. web/'s packages are installed first when they are missing, as in Cloudflare's build,
-// which starts with only site/'s and docs/'s.
+// Only the Cloudflare site has it, and the site's visit counter is added to its page here, so web/ itself never counts.
+// web/'s packages are installed first when they are missing, as in Cloudflare's build, which starts with only site/'s
+// and docs/'s.
 function buildDemo(outDir: string) {
   const web = join(repoRoot, 'web')
   const vite = join(web, 'node_modules', 'vite', 'bin', 'vite.js')
@@ -144,6 +146,11 @@ function buildDemo(outDir: string) {
     cwd: web,
     stdio: 'inherit'
   })
+  for (const entry of readdirSync(outDir, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.endsWith('.html')) continue
+    const page = join(entry.parentPath, entry.name)
+    writeFileSync(page, withVisitCounter(readFileSync(page, 'utf8')))
+  }
 }
 
 export default defineConfig({
@@ -207,10 +214,11 @@ export default defineConfig({
     }
     pageData.frontmatter.head = [...(pageData.frontmatter.head ?? []), ...head]
   },
-  // The home pages use no Inter, so they skip the default theme's preload of it.
+  // The home pages use no Inter, so they skip the default theme's preload of it. On Cloudflare every page counts its
+  // visits (site/scripts/visit-counter.ts); this runs only when the pages are built, never in `vitepress dev`.
   transformHtml(code, _id, { pageData }) {
-    if (!homes[pageData.relativePath]) return
-    return code.replace(/<link rel="preload" href="[^"]*inter-roman-latin[^"]*"[^>]*>/, '')
+    const html = homes[pageData.relativePath] ? code.replace(/<link rel="preload" href="[^"]*inter-roman-latin[^"]*"[^>]*>/, '') : code
+    return site.target === 'cloudflare' ? withVisitCounter(html) : html
   },
   // Also publish the agent install guide as plain text at /install.md (the home page's prompt points at it), a
   // robots.txt that names the sitemap, and for Cloudflare the demo console at /demo/ and the static assets' _headers

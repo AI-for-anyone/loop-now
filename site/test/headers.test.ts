@@ -63,22 +63,22 @@ describe('headersFile', () => {
     expect(all.get('Permissions-Policy')).toContain('camera=()')
   })
 
-  it('allows only the site itself, the inline scripts of the build by their hashes (sorted, once each) and the visit counter', () => {
+  it('allows only the site itself, the inline scripts of the build by their hashes (sorted, once each) and the visit counter (its script and its report)', () => {
     const csp = directives(parsed.get('/*')!.get('Content-Security-Policy')!)
     expect(csp.get('default-src')).toEqual(["'self'"])
     expect(csp.get('script-src')).toEqual(["'self'", 'https://static.cloudflareinsights.com', `'sha256-${datasetHash}'`, `'sha256-${alertHash}'`])
     expect(csp.get('font-src')).toEqual(["'self'"])
     expect(csp.get('media-src')).toEqual(["'self'"])
     expect(csp.get('img-src')).toEqual(["'self'", 'data:'])
-    // Cloudflare's injected counter reports to the page's own /cdn-cgi/rum, which Cloudflare answers.
-    expect(csp.get('connect-src')).toEqual(["'self'"])
+    // The counter's snippet (manual setup) reports each visit to cloudflareinsights.com/cdn-cgi/rum.
+    expect(csp.get('connect-src')).toEqual(["'self'", 'https://cloudflareinsights.com'])
     expect(csp.get('object-src')).toEqual(["'none'"])
     expect(csp.get('frame-ancestors')).toEqual(["'none'"])
     expect(csp.get('base-uri')).toEqual(["'self'"])
     expect(csp.get('form-action')).toEqual(["'self'"])
-    // The counter's script is the one thing from another site; nothing else is, and no wildcard anywhere.
+    // The counter's script and its report are the only things from another site, and no wildcard anywhere.
     const outside = [...csp.entries()].flatMap(([name, values]) => values.filter((value) => /^https?:/.test(value)).map((value) => `${name} ${value}`))
-    expect(outside).toEqual(['script-src https://static.cloudflareinsights.com'])
+    expect(outside).toEqual(['script-src https://static.cloudflareinsights.com', 'connect-src https://cloudflareinsights.com'])
     for (const values of csp.values()) {
       for (const value of values) expect(value).not.toMatch(/\*|unsafe-eval/)
     }

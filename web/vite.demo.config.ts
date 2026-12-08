@@ -4,6 +4,7 @@ import base from './vite.config.ts'
 // The demo console (`npm run build:demo`, served at loop-now.app/demo by the website Worker with the docs): the same console
 // under /demo/, started from src/demo/main.tsx, which answers every API call inside the page from sample data. The API
 // base is a path no server answers, and the page's own policy (connect-src 'self') stops any request to another site.
+// The website's build (docs/) adds its visit counter to the built page, letting only the counter's report through.
 //   npm run dev:demo     http://localhost:5173/demo/
 export const DEMO_BASE = '/demo/'
 
