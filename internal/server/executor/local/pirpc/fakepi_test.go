@@ -46,6 +46,29 @@ func TestFakeToolEvents(t *testing.T) {
 	}
 }
 
+// Pi talks between its commands in assistant messages of their own: the reply keeps every text, a blank line between
+// them, and the sink is given the same blank line before each message's text after the first, so what streamed is what
+// the reply keeps.
+func TestFakeStepsStreamTextBetweenTools(t *testing.T) {
+	p := startFake(t, nil)
+	rec := newRecorder()
+	res, err := p.Prompt(testCtx(t), "!step=First_the_project. !step=Then_its_Manager. !text=All_done.", rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "First the project.\n\nThen its Manager.\n\nAll done."
+	if res != (TurnResult{Outcome: OutcomeCompleted, Text: want}) {
+		t.Fatalf("unexpected result: %+v", res)
+	}
+	if got := rec.text(); got != want {
+		t.Fatalf("streamed text: %q", got)
+	}
+	_, tools := rec.snapshot()
+	if wantTools := []string{"start step_1 bash", "end step_1 bash false", "start step_2 bash", "end step_2 bash false"}; !slices.Equal(tools, wantTools) {
+		t.Fatalf("unexpected tool events: %q", tools)
+	}
+}
+
 func TestFakeErrorStopReason(t *testing.T) {
 	p := startFake(t, nil)
 	ctx := testCtx(t)
