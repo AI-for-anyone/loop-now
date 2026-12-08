@@ -1,7 +1,7 @@
 import Constants from 'expo-constants'
 import type { Messages } from '../i18n'
 
-export type OAuthProviderStrategy = 'oauth_google' | 'oauth_github'
+export type OAuthProviderStrategy = 'oauth_google' | 'oauth_github' | 'oauth_apple'
 
 export const DEFAULT_APP_SCHEME = 'loopnow'
 export const SSO_CALLBACK_PATH = 'sso-callback'
@@ -79,6 +79,33 @@ export interface StandaloneClerkClientLike {
     } | null
   } | null
   setActive?: (params: { session: string | null }) => Promise<void>
+}
+
+interface ClerkEnvironmentLike {
+  __internal_environment?: {
+    userSettings?: {
+      authenticatableSocialStrategies?: unknown
+      social?: Record<string, { enabled?: boolean; authenticatable?: boolean } | undefined>
+    } | null
+  } | null
+}
+
+// Whether the loaded Clerk instance lets people sign in with this provider, from the instance settings
+// Clerk loads at start; null while they are not known. Sign in with Apple shows only when this is true,
+// so nothing changes until Apple is set up on the instance.
+export function isOAuthStrategyEnabled(clerk: unknown, strategy: OAuthProviderStrategy): boolean | null {
+  let userSettings: NonNullable<ClerkEnvironmentLike['__internal_environment']>['userSettings']
+  try {
+    userSettings = (clerk as ClerkEnvironmentLike | null | undefined)?.__internal_environment?.userSettings
+  } catch {
+    return null
+  }
+  if (!userSettings) return null
+  const strategies = userSettings.authenticatableSocialStrategies
+  if (Array.isArray(strategies)) return strategies.includes(strategy)
+  const provider = userSettings.social?.[strategy]
+  if (!provider) return false
+  return provider.enabled === true && provider.authenticatable !== false
 }
 
 export function getAppScheme(): string {

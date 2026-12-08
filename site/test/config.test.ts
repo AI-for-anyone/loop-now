@@ -2,7 +2,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { experimental_readRawConfig } from 'wrangler'
-import { homePaths, rangePatterns, redirects, relayPatterns, versionPaths, workerFirstPatterns } from '../src/index'
+import { demoPatterns, homePaths, rangePatterns, redirects, relayPatterns, versionPaths, workerFirstPatterns } from '../src/index'
 
 const siteDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const { rawConfig: config } = experimental_readRawConfig({ config: resolve(siteDir, 'wrangler.jsonc') })
@@ -28,8 +28,8 @@ describe('wrangler.jsonc', () => {
     expect(config.assets?.not_found_handling).toBe('404-page')
   })
 
-  it('runs the Worker first for exactly the paths the router handles itself: the relay, its redirects, the videos, the home pages and the version', () => {
-    expect(workerFirstPatterns).toEqual([...relayPatterns, ...Object.keys(redirects), ...rangePatterns, ...homePaths, ...versionPaths])
+  it('runs the Worker first for exactly the paths the router handles itself: the relay, its redirects, the videos, the home pages, the version and the demo console’s pages', () => {
+    expect(workerFirstPatterns).toEqual([...relayPatterns, ...Object.keys(redirects), ...rangePatterns, ...homePaths, ...versionPaths, ...demoPatterns])
     expect(homePaths).toEqual(['/', '/zh/'])
     expect(versionPaths).toEqual(['/version.json'])
     expect(config.assets?.run_worker_first).toEqual([...workerFirstPatterns])

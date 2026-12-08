@@ -14,8 +14,10 @@ export interface Messages {
     subtitle: string
     continueWithGoogle: string
     continueWithGitHub: string
+    continueWithApple: string
     continuingWithGoogle: string
     continuingWithGitHub: string
+    continuingWithApple: string
     orDivider: string
     emailLabel: string
     emailPlaceholder: string
@@ -39,12 +41,16 @@ export interface Messages {
     emailRequired: string
     codeRequired: string
     sessionExpiredNotice: string
+    accountDeletedNotice: string
     genericError: string
     nativeApiDisabled: string
     ssoCallbackInvalid: string
     ssoIncomplete: string
     ssoAccountExists: string
     ssoNotEnabled: string
+    lookAroundAction: string
+    lookAroundHint: string
+    lookAroundFailed: string
   }
   computers: {
     title: string
@@ -104,6 +110,19 @@ export interface Messages {
     signedInLabel: string
     signOut: string
     signingOut: string
+    deleteAccount: string
+    deleteAccountHint: string
+    deletingAccount: string
+    deleteAccountConfirmTitle: string
+    deleteAccountConfirmBody: string
+    deleteAccountConfirmContinue: string
+    deleteAccountFinalTitle: string
+    deleteAccountFinalBody: (account: string) => string
+    deleteAccountFinalAction: string
+    deleteAccountCancel: string
+    deleteAccountFailed: string
+    deleteAccountFailedUnreachable: string
+    deleteAccountFailedClerk: string
     notificationsSection: string
     notificationsToggleLabel: string
     notificationsPrivacyNote: string
@@ -172,8 +191,10 @@ export const enUS: Messages = {
     subtitle: 'Access your computers and Agents from your phone.',
     continueWithGoogle: 'Continue with Google',
     continueWithGitHub: 'Continue with GitHub',
+    continueWithApple: 'Continue with Apple',
     continuingWithGoogle: 'Continuing with Google...',
     continuingWithGitHub: 'Continuing with GitHub...',
+    continuingWithApple: 'Continuing with Apple...',
     orDivider: 'or',
     emailLabel: 'Email address',
     emailPlaceholder: 'you@example.com',
@@ -197,12 +218,16 @@ export const enUS: Messages = {
     emailRequired: 'Enter your email address.',
     codeRequired: 'Enter the verification code.',
     sessionExpiredNotice: 'Your sign-in session expired. Sign in again to continue.',
+    accountDeletedNotice: 'Your Loop Now account was deleted.',
     genericError: 'Could not complete sign-in. Check your details and try again.',
     nativeApiDisabled: 'Native sign-in is disabled on this Clerk instance. Ask the maintainer to enable Clerk Native API.',
     ssoCallbackInvalid: 'Could not finish sign-in from the browser callback. Please try again.',
     ssoIncomplete: 'Sign-in could not be completed with this provider. Try again or continue with your email address.',
     ssoAccountExists: 'An account with this email already exists. Sign in with your email address instead.',
     ssoNotEnabled: 'This sign-in method is not enabled on this Clerk instance.',
+    lookAroundAction: 'Look around first',
+    lookAroundHint: 'A demo of the console with sample Agents. No account needed.',
+    lookAroundFailed: "Couldn't open the demo. Visit loop-now.app/demo in a browser.",
   },
   computers: {
     title: 'Your computers',
@@ -263,6 +288,27 @@ export const enUS: Messages = {
     signedInLabel: 'Signed in as',
     signOut: 'Sign out',
     signingOut: 'Signing out...',
+    deleteAccount: 'Delete account',
+    deleteAccountHint: 'Deletes your Loop Now account and signs this phone out.',
+    deletingAccount: 'Deleting account...',
+    deleteAccountConfirmTitle: 'Delete your Loop Now account?',
+    deleteAccountConfirmBody:
+      'Your account and what is registered with it will be deleted. To only leave this phone, sign out instead.',
+    deleteAccountConfirmContinue: 'Continue',
+    deleteAccountFinalTitle: 'This cannot be undone',
+    deleteAccountFinalBody: (account: string) =>
+      `Deleting ${account} removes:\n\n` +
+      '• this Loop Now account\n' +
+      "• your computers' registrations: their loop-now.app addresses stop working and they show as signed out\n" +
+      "• this phone's notifications\n\n" +
+      'Loop Now on your computers and their data stay as they are.',
+    deleteAccountFinalAction: 'Delete account',
+    deleteAccountCancel: 'Cancel',
+    deleteAccountFailed: 'Your account was not deleted. Try again in a moment.',
+    deleteAccountFailedUnreachable:
+      "Couldn't reach Loop Now, so your account was not deleted. Check your connection and try again.",
+    deleteAccountFailedClerk:
+      'Your computers and notifications were removed, but the sign-in account could not be deleted. Try again to finish.',
     notificationsSection: 'Notifications',
     notificationsToggleLabel: 'Push notifications',
     notificationsPrivacyNote:

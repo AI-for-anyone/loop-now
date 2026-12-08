@@ -62,7 +62,7 @@ paths "release scripts (their test always runs)" "" scripts/release/build.sh scr
 
 # One part each.
 paths "mobile app" "mobile" mobile/src/screens/AppShell.tsx mobile/package.json mobile/README.md
-paths "console" "web" web/src/main.tsx web/package-lock.json web/README.md
+paths "console (the website builds its demo from it)" "web site" web/src/main.tsx web/package-lock.json web/README.md
 paths "desktop (checked by the console's check:text)" "web" desktop/src/main.ts desktop/package.json
 paths "plugins (also checked by the console's check:text)" "web plugins" plugins/host/src/main.ts plugins/official/x/README.md plugins/SPEC.md
 paths "Chrome extension (also checked by the console's check:text)" "web extension" extension/src/background.ts extension/package.json extension/static/manifest.json extension/README.md
@@ -90,8 +90,8 @@ paths "API contract" "server importer web" api/openapi.yaml
 paths "API folder" "server importer web" api/plugin-host-protocol.md api/sleep_contract_test.go
 
 # Several parts in one change.
-paths "mobile and console" "web mobile" mobile/src/App.tsx web/src/App.tsx
-paths "docs and console" "web" README.md web/src/App.tsx
+paths "mobile and console" "web mobile site" mobile/src/App.tsx web/src/App.tsx
+paths "docs and console" "web site" README.md web/src/App.tsx
 paths "website and console" "web site" docs/guide/start.md web/src/App.tsx
 
 # Everything.
@@ -148,7 +148,7 @@ diffparts() {
 	g mv web/src/a.ts mobile/src/a.ts
 	g commit -qm rename
 )
-diffparts "a rename counts both the old and the new path" "web mobile" "$base" HEAD
+diffparts "a rename counts both the old and the new path" "web mobile site" "$base" HEAD
 
 (
 	cd "$repo"
@@ -189,7 +189,7 @@ if git -C "$shallow" cat-file -e "$group_base^{commit}" 2>/dev/null; then
 	fail "merge group setup: the base should be missing from the shallow clone"
 fi
 if out="$(cd "$shallow" && "$script" diff "$group_base" HEAD 2>/dev/null)"; then
-	check "a merge group whose base must be fetched" "web mobile" "$out"
+	check "a merge group whose base must be fetched" "web mobile site" "$out"
 else
 	fail "a merge group whose base must be fetched: the script failed"
 fi

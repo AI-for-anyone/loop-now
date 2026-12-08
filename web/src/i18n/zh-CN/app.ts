@@ -4,6 +4,13 @@ export const app = {
   // Connection status at the bottom of the left sidebar; the section name reuses
   // settings.health, and database unavailable reuses settings.healthDegraded.
   topbar: { connected: '已连接', unreachable: '无法连接', checking: '检查中…' },
+  // The strip at the top of the demo console (loop-now.app/demo, a build with VITE_LOOP_NOW_DEMO): sample data, canned
+  // replies, nothing runs.
+  demo: {
+    label: '演示',
+    body: '这里的一切都不会真的运行：示例数据，写好的回复。',
+    install: '安装 Loop Now',
+  },
 } as const
 
 export const connection = {

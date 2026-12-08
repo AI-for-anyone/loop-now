@@ -2,6 +2,9 @@ import Constants from 'expo-constants'
 
 export const DEFAULT_RELAY_URL = 'https://relay.loop-now.app'
 export const ENTRY_PAGE_ORIGIN = 'https://loop-now.app'
+// The hosted demo of the console (sample data, canned replies, nothing real runs), opened from the
+// sign-in screen's "Look around first" without an account.
+export const DEMO_URL = `${ENTRY_PAGE_ORIGIN}/demo/`
 
 export function normalizeOrigin(raw: string | undefined, fallback: string): string {
   const trimmed = (raw ?? '').trim()

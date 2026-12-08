@@ -4,6 +4,7 @@ import { Dialog as DialogPrimitive } from 'radix-ui'
 import { Settings } from 'lucide-react'
 import { deviceAuth } from '@/api/client'
 import { useProjects } from '@/api/queries'
+import { config } from '@/config'
 import { BrandWordmark } from '@/components/BrandWordmark'
 import { NavIcon } from '@/components/NavIcon'
 import { Toasts } from '@/components/Toasts'
@@ -32,6 +33,7 @@ import { cn } from '@/lib/utils'
 import { useTheme } from '@/theme/store'
 import { CommandPalette } from './CommandPalette'
 import { ConnectionBanner } from './ConnectionBanner'
+import { DemoBanner } from './DemoBanner'
 import { Sidebar } from './Sidebar'
 import { SidebarContext } from './sidebar-context'
 import { SidebarResizeHandle } from './SidebarResizeHandle'
@@ -381,6 +383,7 @@ function AppLayoutShell() {
             </div>
           </header>
           )}
+          {config.demo && <DemoBanner />}
           <ConnectionBanner />
           <main className={cn('min-h-0 flex-1', phone && 'relative overflow-y-auto overscroll-contain')}>
             {launchTarget && location.pathname === '/' ? <Navigate to={launchTarget} replace /> : <Outlet />}

@@ -48,7 +48,9 @@ export function siteFor(target: SiteTarget) {
       market: 'https://github.com/AI-for-anyone/loop-now-market',
       // The relay's page that lists a signed-in person's computers: on the same origin on Cloudflare (the site Worker
       // hands it to the relay); its full address for the GitHub Pages preview.
-      computers: cloudflare ? '/computers' : 'https://loop-now.app/computers'
+      computers: cloudflare ? '/computers' : 'https://loop-now.app/computers',
+      // The demo console (the console on sample data, nothing runs), built into the Cloudflare site only (config.ts).
+      demo: cloudflare ? '/demo/' : 'https://loop-now.app/demo/'
     }
   } as const
 }

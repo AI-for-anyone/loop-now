@@ -1,5 +1,6 @@
 import {
   ActivityIndicator,
+  Alert,
   Platform,
   Pressable,
   ScrollView,
@@ -27,12 +28,17 @@ export interface SettingsScreenProps {
   notificationPrefs?: NotificationPreferences
   notificationSyncing?: boolean
   notificationError?: string | null
+  // Deleting the account (Settings › Account › Delete account); the row shows only with onDeleteAccount.
+  deletingAccount?: boolean
+  deleteAccountError?: string | null
   onBack: () => void
   onOpenComputers: () => void
   onSignOut: () => void
   onToggleNotifications?: (enabled: boolean) => void
   onToggleNotificationKind?: (kind: PushEventKind, enabled: boolean) => void
   onOpenSystemNotificationSettings?: () => void
+  // Called after the person confirmed twice.
+  onDeleteAccount?: () => void
 }
 
 export function SettingsScreen({
@@ -43,18 +49,44 @@ export function SettingsScreen({
   notificationPrefs = defaultNotificationPreferences(),
   notificationSyncing = false,
   notificationError = null,
+  deletingAccount = false,
+  deleteAccountError = null,
   onBack,
   onOpenComputers,
   onSignOut,
   onToggleNotifications,
   onToggleNotificationKind,
   onOpenSystemNotificationSettings,
+  onDeleteAccount,
 }: SettingsScreenProps) {
   const { colors, mode, radii } = useTheme()
   const { t } = useI18n()
   const appVersion = getAppVersion()
   const masterOn = notificationsSupported && notificationPrefs.enabled
   const permissionDenied = notificationsSupported && notificationPermission === 'denied'
+  const accountBusy = signingOut || deletingAccount
+
+  // Two confirmations: the first asks, the second names what goes and that it cannot be undone.
+  const confirmDeleteAccount = () => {
+    if (!onDeleteAccount || accountBusy) return
+    Alert.alert(t.settings.deleteAccountConfirmTitle, t.settings.deleteAccountConfirmBody, [
+      { text: t.settings.deleteAccountCancel, style: 'cancel' },
+      {
+        text: t.settings.deleteAccountConfirmContinue,
+        style: 'destructive',
+        onPress: () => {
+          Alert.alert(t.settings.deleteAccountFinalTitle, t.settings.deleteAccountFinalBody(accountLabel), [
+            { text: t.settings.deleteAccountCancel, style: 'cancel' },
+            {
+              text: t.settings.deleteAccountFinalAction,
+              style: 'destructive',
+              onPress: () => onDeleteAccount(),
+            },
+          ])
+        },
+      },
+    ])
+  }
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.surfaceCanvas }]}>
@@ -113,7 +145,7 @@ export function SettingsScreen({
             <Pressable
               testID="settings-signout-button"
               accessibilityRole="button"
-              disabled={signingOut}
+              disabled={accountBusy}
               onPress={onSignOut}
               style={({ pressed }) => [
                 styles.signOutButton,
@@ -121,7 +153,7 @@ export function SettingsScreen({
                   backgroundColor: pressed ? colors.tintRed : 'transparent',
                   borderColor: colors.red,
                   borderRadius: radii.ticket,
-                  opacity: signingOut ? 0.6 : 1,
+                  opacity: accountBusy ? 0.6 : 1,
                 },
               ]}
             >
@@ -138,6 +170,64 @@ export function SettingsScreen({
                 </Text>
               )}
             </Pressable>
+
+            {onDeleteAccount && (
+              <>
+                <View style={[styles.divider, { backgroundColor: colors.hairline }]} />
+                <Pressable
+                  testID="settings-delete-account-button"
+                  accessibilityRole="button"
+                  accessibilityLabel={t.settings.deleteAccount}
+                  accessibilityState={{ disabled: accountBusy, busy: deletingAccount }}
+                  disabled={accountBusy}
+                  onPress={confirmDeleteAccount}
+                  style={({ pressed }) => [
+                    styles.systemSettingsRow,
+                    {
+                      backgroundColor: pressed ? colors.tintRed : 'transparent',
+                      borderRadius: radii.ticket,
+                      opacity: signingOut ? 0.6 : 1,
+                    },
+                  ]}
+                >
+                  <View style={styles.linkTextBlock}>
+                    {deletingAccount ? (
+                      <View style={styles.buttonRow}>
+                        <ActivityIndicator size="small" color={colors.redText} />
+                        <Text style={[styles.systemSettingsTitle, { color: colors.redText }]}>
+                          {t.settings.deletingAccount}
+                        </Text>
+                      </View>
+                    ) : (
+                      <Text style={[styles.systemSettingsTitle, { color: colors.redText }]}>
+                        {t.settings.deleteAccount}
+                      </Text>
+                    )}
+                    <Text style={[styles.switchHint, { color: colors.ink500 }]}>
+                      {t.settings.deleteAccountHint}
+                    </Text>
+                  </View>
+                </Pressable>
+                {deleteAccountError && (
+                  <View
+                    testID="settings-delete-account-error"
+                    accessibilityRole="alert"
+                    style={[
+                      styles.inlineNotice,
+                      {
+                        backgroundColor: colors.tintRed,
+                        borderColor: colors.red,
+                        borderRadius: radii.ticket,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.inlineNoticeText, { color: colors.redText }]}>
+                      {deleteAccountError}
+                    </Text>
+                  </View>
+                )}
+              </>
+            )}
           </View>
         </View>
 

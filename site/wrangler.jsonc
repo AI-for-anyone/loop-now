@@ -15,9 +15,10 @@
   //   Build command       npm ci --prefix ../docs && npm run build --prefix ../docs
   //   Deploy command      npm run deploy
   //   Production branch   main; builds for other branches off
-  //   Build watch paths   include docs/*, site/*, web/src/styles/fonts.css, web/src/assets/fonts/* (from the repository
-  //                       root; the home page uses the console's fonts); exclude nothing. The docs build reads nothing
-  //                       else outside docs/ and site/.
+  //   Build watch paths   include docs/*, site/*, web/* (from the repository root: the docs build builds the demo
+  //                       console at /demo/ from web/, and the home page uses the console's fonts); exclude nothing.
+  //                       The docs build reads nothing else outside docs/, site/ and web/. (Until 2026-12 the web/
+  //                       part was only web/src/styles/fonts.css and web/src/assets/fonts/*.)
   //   Node.js             24.21.0, from site/.node-version (as in CI)
   // The deploy runs without questions (Workers Builds sets CI) and keeps loop-now.app, which is already this Worker's.
   // A release needs no build: the home pages' version is read from GitHub while the site runs (src/release.ts), and a
@@ -47,7 +48,8 @@
     "not_found_handling": "404-page",
     // The Worker runs first for the relay's paths (even if the build ever had a file there), /computers/ (moved to
     // /computers), the videos (static assets answer no byte ranges, and Safari needs them to play a video), the two home
-    // pages (it writes the latest release into them) and /version.json; must equal workerFirstPatterns in src/index.ts.
+    // pages (it writes the latest release into them), /version.json and the demo console's pages (a page of the demo opened
+    // directly gets the demo's index page), but not the demo's own files; must equal workerFirstPatterns in src/index.ts.
     // Every other request that matches a file is served without the Worker.
     "run_worker_first": [
       "/computers",
@@ -58,7 +60,13 @@
       "/home/*.mp4",
       "/",
       "/zh/",
-      "/version.json"
+      "/version.json",
+      "/demo/*",
+      "!/demo/assets/*",
+      "!/demo/fonts/*",
+      "!/demo/icons/*",
+      "!/demo/favicon.svg",
+      "!/demo/manifest.json"
     ]
   },
   "vars": {

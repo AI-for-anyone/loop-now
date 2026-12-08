@@ -24,6 +24,8 @@ export interface HomeCopy {
     sub: { strong: string; rest: string }
     download: string
     star: string
+    /** The demo console at /demo/ (sample data, nothing runs). */
+    tryDemo: string
     meta: string
     latest: string
     shotAlt: string
@@ -135,6 +137,7 @@ export const homeCopy: Record<HomeLocale, HomeCopy> = {
       },
       download: 'Download for Mac',
       star: 'Star on GitHub',
+      tryDemo: 'Try it in your browser',
       meta: 'macOS on Apple silicon · server for macOS / Linux',
       latest: 'Latest release',
       shotAlt: "The Loop Now console: an agent's reply with a saved plan file, a code patch and its run log",
@@ -303,6 +306,7 @@ export const homeCopy: Record<HomeLocale, HomeCopy> = {
       },
       download: '下载 Mac 版',
       star: '去 GitHub 点星',
+      tryDemo: '在浏览器里试试',
       meta: 'macOS Apple 芯片 · 服务端支持 macOS / Linux',
       latest: '最新版本',
       shotAlt: 'Loop Now 控制台：Agent 的回复里有存好的计划文件、一段补丁和运行记录',

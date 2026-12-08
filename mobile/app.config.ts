@@ -89,8 +89,9 @@ const config: ExpoConfig = {
       },
     ],
     'expo-web-browser',
-    // The app signs in with email, Google and GitHub, not Apple: no Sign in with Apple entitlement,
-    // which the App ID does not have.
+    // Sign in with Apple goes through Clerk's browser hand-off like Google and GitHub (shown only when
+    // the Clerk instance has Apple on): no native Sign in with Apple entitlement, which the App ID does
+    // not have.
     ['@clerk/expo', { appleSignIn: false }],
     './plugins/withStandaloneDebugApk',
     './plugins/withAutomaticSigning',

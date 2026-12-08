@@ -81,9 +81,10 @@ describe('headersFile', () => {
     expect(csp.get('script-src')).not.toContain("'unsafe-inline'")
   })
 
-  it('caches the hashed build files for a year and leaves the rest to revalidate', () => {
+  it('caches the hashed build files (the docs’ and the demo console’s) for a year and leaves the rest to revalidate', () => {
     expect(parsed.get('/assets/*')!.get('Cache-Control')).toBe('public, max-age=31536000, immutable')
-    expect([...parsed.keys()].filter((path) => [...parsed.get(path)!.keys()].includes('Cache-Control'))).toEqual(['/assets/*'])
+    expect(parsed.get('/demo/assets/*')!.get('Cache-Control')).toBe('public, max-age=31536000, immutable')
+    expect([...parsed.keys()].filter((path) => [...parsed.get(path)!.keys()].includes('Cache-Control'))).toEqual(['/assets/*', '/demo/assets/*'])
   })
 
   it('serves the install guide as UTF-8 Markdown text', () => {
