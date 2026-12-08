@@ -80,7 +80,7 @@ func TestProjectDirNamesOfARemovedFolder(t *testing.T) {
 	if err := os.Symlink(real, link); err != nil {
 		t.Skip("symlinks are not available here:", err)
 	}
-	resolved, err := filepath.EvalSymlinks(real)
+	resolved, err := filepath.EvalSymlinks(link)
 	if err != nil {
 		t.Fatal(err)
 	}

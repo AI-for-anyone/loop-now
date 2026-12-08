@@ -68,7 +68,7 @@ func TestCleanupArchivesABranchSessionKeptUnderTheTaskWorktree(t *testing.T) {
 					}
 				case "verify":
 					if removed {
-						if out, err := exec.Command(git, "-C", task, "worktree", "remove", "--force", task).CombinedOutput(); err != nil {
+						if out, err := exec.Command(git, "-C", r.View.Workspace.Git.Repository, "worktree", "remove", "--force", task).CombinedOutput(); err != nil {
 							t.Errorf("git worktree remove: %v %s", err, out)
 						}
 					}
