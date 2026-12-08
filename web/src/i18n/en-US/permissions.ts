@@ -29,7 +29,7 @@ export const permissions = {
   request: {
     label: 'Waiting for your approval',
     asks: (agent: string, kind: string) => `${agent} wants to ${kind}`,
-    kinds: { command: 'run a command', file_change: 'change a file', tool: 'use a tool', network: 'reach the network', other: 'do something' },
+    kinds: { command: 'run a command', file_change: 'change a file', tool: 'use a tool', network: 'reach the network', other: 'do something', manage: 'change projects or Agents' },
     approve: 'Approve',
     reject: 'Reject',
     approving: 'Approving…',

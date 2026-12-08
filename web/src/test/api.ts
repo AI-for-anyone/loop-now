@@ -83,8 +83,10 @@ export function makePermissionRequest(overrides: Partial<Schemas['PermissionRequ
     createdAt: '2026-10-12T07:59:30Z',
     state: 'pending',
     answeredAt: null,
+    answeredVia: null,
     reason: null,
     browser: null,
+    manage: null,
     ...overrides,
   }
 }

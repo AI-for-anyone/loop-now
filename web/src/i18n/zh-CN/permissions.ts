@@ -35,7 +35,7 @@ export const permissions = {
   request: {
     label: '等你批准',
     asks: (agent: string, kind: string) => `${agent} 想${kind}`,
-    kinds: { command: '运行命令', file_change: '修改文件', tool: '使用工具', network: '访问网络', other: '做一件事' },
+    kinds: { command: '运行命令', file_change: '修改文件', tool: '使用工具', network: '访问网络', other: '做一件事', manage: '改项目或 Agent' },
     approve: '批准',
     reject: '拒绝',
     approving: '正在批准…',
