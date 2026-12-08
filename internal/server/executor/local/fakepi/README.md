@@ -49,6 +49,7 @@ Words in the prompt text that start with `!`, separated by whitespace. The defau
 |---|---|
 | `!text=<s>` | Reply text; `_` stands for a space |
 | `!tool=<name>` | Run one tool call before replying (repeatable) |
+| `!step=<s>` | Before the tool calls and the reply, say s (`_` stands for a space) in an assistant message of its own that also runs one bash call (`echo <n>`), as Pi talks between its commands (repeatable, in order) |
 | `!toolfail=<name>` | Same, but with `isError: true` |
 | `!sleep=<duration>` | Sleep between text parts (a Go duration); abort interrupts it |
 | `!ask=<method>` | Before replying, send an `extension_ui_request` (confirm, select or input; select's options are staging and production), wait for the `extension_ui_response`, then reply `answer confirmed=…`, `answer value=…` or `answer cancelled`; abort interrupts it |
