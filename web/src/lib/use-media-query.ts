@@ -29,5 +29,5 @@ export function usePhoneShell(): boolean {
   return useMediaQuery(phoneShellQuery)
 }
 
-// A short screen (a phone turned sideways, or the keyboard up): docked cards keep only what fits. Matches the short: variant.
-export const shortQuery = '(max-height: 31.25rem)'
+// A phone turned sideways (short and wide): a docked approval puts "Reject and say why…" in its buttons' row.
+export const sidewaysQuery = '(max-height: 31.25rem) and (min-width: 40rem)'

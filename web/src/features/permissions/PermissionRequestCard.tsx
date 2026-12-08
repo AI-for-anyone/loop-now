@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { t } from '@/i18n'
 import { useRuntimeLookup } from '@/lib/runtime'
-import { shortQuery, useMediaQuery } from '@/lib/use-media-query'
+import { sidewaysQuery, useMediaQuery } from '@/lib/use-media-query'
 import { cn } from '@/lib/utils'
 import { PermissionDetail } from './PermissionDetail'
 import { PermissionModeIcon } from './PermissionModePicker'
@@ -262,7 +262,7 @@ function DockAnswers({
   submitReason: (event: FormEvent) => void
 }) {
   const spinner = <LoaderCircleIcon aria-hidden="true" className="riso-spin motion-reduce:animate-none" strokeWidth={3} />
-  const short = useMediaQuery(shortQuery)
+  const short = useMediaQuery(sidewaysQuery)
   if (showReason) {
     return (
       <form onSubmit={submitReason} className="flex min-w-0 flex-col gap-2">
@@ -298,7 +298,7 @@ function DockAnswers({
     setShowReason(true)
     queueMicrotask(() => reasonInput.current?.focus())
   }
-  // On a short screen (a phone turned sideways) "Reject and say why…" joins the buttons' row.
+  // On a phone turned sideways "Reject and say why…" joins the buttons' row.
   return (
     <div className="flex min-w-0 flex-col">
       <div className={cn('grid gap-2.5', short ? 'grid-cols-[auto_1fr_1.6fr]' : 'grid-cols-[1fr_1.6fr]')}>
