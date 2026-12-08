@@ -38,7 +38,7 @@ Loop Now 应用会在你电脑上装一个小帮手程序，Chrome 替扩展启�
 
 ## 本网站
 
-本网站（loop-now.app）用 [Cloudflare Web Analytics](https://www.cloudflare.com/zh-cn/web-analytics/) 统计访问量。它不设 cookie，也不在你的浏览器里存任何东西。Cloudflare 只按总数统计页面浏览量和页面打开的快慢，以及大致所在的国家或地区、设备和浏览器的种类、你从哪个页面过来；不会给你建个人档案。你电脑上的 Loop Now 应用、手机 App 和 Chrome 扩展都不往它那里发任何东西。
+本网站（loop-now.app）用 [Cloudflare Web Analytics](https://www.cloudflare.com/zh-cn/web-analytics/) 统计访问量。它不设 cookie，也不在你的浏览器里存任何东西。Cloudflare 只按总数统计页面浏览量和页面打开的快慢，以及大致所在的国家或地区、设备和浏览器的种类、你从哪个页面过来；不会给你建个人档案。只统计本网站的页面（包括演示）；Loop Now 控制台（包括通过你电脑自己的 loop-now.app 地址打开时）、手机 App 和 Chrome 扩展都不统计，也不往它那里发任何东西。
 
 ## 有问题
 

@@ -55,8 +55,9 @@ remote access from your phone, are described in the [configuration guide](./refe
 This website (loop-now.app) counts its visits with
 [Cloudflare Web Analytics](https://www.cloudflare.com/web-analytics/). It sets no cookies and keeps nothing in your
 browser. Cloudflare counts page views and how fast the pages load, with the rough location (country), the kind of
-device and browser and the page you came from, only as totals; it builds no profile of you. The Loop Now app on your
-computer, the phone app and the Chrome extension send nothing to it.
+device and browser and the page you came from, only as totals; it builds no profile of you. Only the pages of this
+website are counted, the demo included; the Loop Now console (also when you open it at your computer's own
+loop-now.app address), the phone app and the Chrome extension are not, and send nothing to it.
 
 ## Questions
 
