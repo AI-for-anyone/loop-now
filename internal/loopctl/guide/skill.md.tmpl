@@ -25,6 +25,19 @@ When a connection fails, report only that connection's error; do not retry with 
 
 Targets in other projects, platform Agents, and deleted or nonexistent targets are refused explicitly; do not guess an Agent with the same name and do not redirect automatically. This query does not start Pi, send Inbox messages or mark messages read, and grants no folder, configuration, history or session-reset permission.
 
+## Managing projects and Agents
+
+A platform Agent can create, rename and delete projects, set and clear a project's Manager, and create, change and delete Agents in any project and on the platform. A project's Manager can create, change and delete the Agents of its own project. Any other Agent gets `forbidden` (exit code 6).
+
+- Projects: `{{cmd "project create"}} hello-world --folder "~/Loop Now/hello-world"` binds the folder as the project's local directory and creates it when it is missing. Quote `~/…`: Loop Now expands it to the home folder of the person running Loop Now, while your shell may have a HOME of its own. Also `{{cmd "project get"}} <project>`, `{{cmd "project rename"}} <project> <name>`, `{{cmd "project delete"}} <project> --yes`, `{{cmd "project manager set"}} <project> <agent>` and `{{cmd "project manager clear"}} <project>`; `{{cmd "project list"}}` lists the projects.
+- Agents: `{{cmd "agent create"}} --project <project> --name <name> --provider <provider> --model <model> --prompt-file -` with the Prompt on standard input by a quoted here-document (`<<'EOF'`); add `--manager` (platform Agents only) to make the new Agent its project's Manager in the same action. The output's `address` is the new Agent's Inbox address. Also `{{cmd "agent get"}} <agent>`, `{{cmd "agent list"}} --project <project>` (or `--platform`), `{{cmd "agent update"}} <agent> --name <name>` (and its other options) and `{{cmd "agent delete"}} <agent> --yes`.
+
+Each change asks the person first: they see a card with exactly what changes and approve or reject it. The command waits for their answer, up to 9 minutes, so run it with your shell's longest timeout (in Claude Code's Bash tool, timeout 600000); when your shell hands the command back while it still runs, wait for it to finish: the card stays until the person answers or the command is stopped. A rejection is `approval_denied` (exit code 6) with the reason they gave; no answer in time is `approval_timeout` (exit code 8). Either way nothing changed: do not try it another way; say what you needed it for. In full mode nothing is asked, except deleting, which is always asked; every change is recorded either way.
+
+Limits, checked by the server: an Agent you create or change never gets a looser permission mode than yours (without `--permission-mode` a new Agent gets the default, or yours when that is stricter), and you cannot change an Agent whose mode is looser than yours; "use local config", Chrome access, accounts and credentials stay the person's; only idle Agents, and projects whose Agents are all idle, can be deleted; you never delete yourself.
+
+Run each of these as one plain loopctl call, with long text on standard input by a quoted here-document (`<<'EOF'`), not written to a file first and not joined to other commands with `&&`, `;` or `|`. Such a call runs without your CLI's own approval, so the person sees one card per change.
+
 ## When to use it
 
 - When you receive a "Platform reminder": the reminder names the message IDs to handle this turn; read and handle them one by one with `{{cmd "inbox read"}} <messageId>`. When the reminder says the other unread messages will be reminded later, you need not handle them this turn. To see all unread messages, run `{{reminder}}`.

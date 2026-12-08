@@ -272,7 +272,7 @@ func (cd codexDriver) attach(p *proc) {
 		cp.SetObserver(codexObserver{e: cd.e, p: p})
 		if p.mode != executor.ModeFull {
 			cp.SetApprovals(func(ctx context.Context, a codexapp.Approval) bool {
-				return cd.e.askPermission(ctx, p, a.Kind, a.Title, a.Detail).Approved
+				return cd.e.askPermission(ctx, p, a.Kind, a.Title, a.Detail, a.Command).Approved
 			})
 		}
 	}

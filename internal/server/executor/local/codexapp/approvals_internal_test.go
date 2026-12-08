@@ -44,3 +44,23 @@ func TestOtherApprovalsKeepReadableJSON(t *testing.T) {
 		t.Fatalf("%s %q", a.Kind, a.Detail)
 	}
 }
+
+func TestApprovalCommandLineForThePlainLoopctlCheck(t *testing.T) {
+	for _, c := range []struct {
+		params, want string
+	}{
+		{`{"command":"loopctl inbox list"}`, "loopctl inbox list"},
+		{`{"command":["/bin/zsh","-lc","loopctl inbox list --unread"]}`, "loopctl inbox list --unread"},
+		{`{"command":["bash","-c","loopctl task current"]}`, "loopctl task current"},
+		{`{"command":["python3","-c","loopctl inbox list"]}`, ""},
+		{`{"command":["loopctl","inbox","list"]}`, ""},
+	} {
+		if a := approvalOf("item/commandExecution/requestApproval", json.RawMessage(c.params), nil); a.Command != c.want {
+			t.Errorf("%s: command %q, want %q", c.params, a.Command, c.want)
+		}
+	}
+	a := approvalOf("item/commandExecution/requestApproval", json.RawMessage(`{"command":"loopctl inbox list","networkApprovalContext":{"host":"127.0.0.1"}}`), nil)
+	if a.Kind != executor.PermissionNetwork || a.Command != "loopctl inbox list" {
+		t.Errorf("network approval: %+v", a)
+	}
+}

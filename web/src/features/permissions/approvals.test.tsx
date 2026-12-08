@@ -352,8 +352,8 @@ describe('Approvals elsewhere', () => {
 
   it('the run record keeps what was asked and how it was answered', () => {
     const steps = buildSteps(null, [
-      { type: 'permission_request', at: '2026-10-12T08:00:00Z', requestId: 'r1', kind: 'command', title: 'git push', state: 'rejected', answeredAt: '2026-10-12T08:00:30Z', reason: 'Not now' },
-      { type: 'permission_request', at: '2026-10-12T08:01:00Z', requestId: 'r2', kind: 'file_change', title: 'Edit MAIN.md', state: 'cancelled', answeredAt: '2026-10-12T08:02:00Z', reason: 'reply_stopped' },
+      { type: 'permission_request', at: '2026-10-12T08:00:00Z', requestId: 'r1', kind: 'command', title: 'git push', state: 'rejected', answeredAt: '2026-10-12T08:00:30Z', answeredVia: 'this_computer', reason: 'Not now', manage: null },
+      { type: 'permission_request', at: '2026-10-12T08:01:00Z', requestId: 'r2', kind: 'file_change', title: 'Edit MAIN.md', state: 'cancelled', answeredAt: '2026-10-12T08:02:00Z', answeredVia: null, reason: 'reply_stopped', manage: null },
     ], runtimeName)
     expect(steps.map((step) => [step.label, step.detail, step.lines, step.tone])).toEqual([
       ['Asked for approval to run a command', 'git push', ['Rejected · Reason: Not now'], 'fail'],

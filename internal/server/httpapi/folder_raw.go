@@ -5,11 +5,14 @@ import (
 	"mime"
 	"net/http"
 	"path"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"loop-now/internal/server/apperr"
+	"loop-now/internal/server/folders"
+	"loop-now/internal/server/localmode"
 )
 
 // RawFileSandbox is the Content-Security-Policy of the responses of the raw file endpoints. A file in an Agent folder
@@ -20,15 +23,15 @@ import (
 // the one exception (see playsInPlayer).
 const RawFileSandbox = "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads"
 
-// rawFilePath is the part of the URL path the raw file endpoints share; rawHeaders recognises them by it.
-const rawFilePath = "/folder/raw/"
+// rawFilePaths are the parts of the URL path the raw file endpoints have; rawHeaders recognises them by them.
+var rawFilePaths = []string{"/folder/raw/", "/local-directories/raw/"}
 
 // rawHeaders puts the sandbox headers on every response of the raw file endpoints, including the errors other
 // middleware writes before the handler runs, so nothing at such a URL is ever shown without them; only rawFolderFile
 // drops the sandbox, once it serves a video or audio file.
 func rawHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.Contains(r.URL.Path, rawFilePath) {
+		if slices.ContainsFunc(rawFilePaths, func(p string) bool { return strings.Contains(r.URL.Path, p) }) {
 			h := w.Header()
 			h.Set("Content-Security-Policy", RawFileSandbox)
 			h.Set("X-Content-Type-Options", "nosniff")
@@ -101,13 +104,46 @@ func looksLikeText(b []byte) bool {
 // own rules keep it inside the folder (no "..", no symlink out), and files above the preview limit are refused, except
 // video and audio.
 func (s *Server) rawFolderFile(of folderOf) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
+	return s.rawFile(func(r *http.Request) (folders.Folder, string, error) {
 		f, err := of(r)
+		return f, r.PathValue("path"), err
+	})
+}
+
+// projectLocalFile is the file of getProjectLocalDirectoryRawFile: the absolute path in the URL, inside one of the
+// project's local directories whose status is ok, as a path within that directory.
+func (s *Server) projectLocalFile(r *http.Request) (folders.Folder, string, error) {
+	id, err := pathUUID(r, "projectId")
+	if err != nil {
+		return folders.Folder{}, "", err
+	}
+	abs := "/" + r.PathValue("path")
+	if slices.Contains(strings.Split(abs, "/"), "..") {
+		return folders.Folder{}, "", apperr.NotFound("File")
+	}
+	dirs, err := s.LocalMode.ProjectDirectories(r.Context(), id)
+	if err != nil {
+		return folders.Folder{}, "", err
+	}
+	for _, d := range dirs.Directories {
+		if d.Status != localmode.StatusOK {
+			continue
+		}
+		if rel, ok := strings.CutPrefix(abs, strings.TrimSuffix(d.Path, "/")+"/"); ok && rel != "" {
+			return folders.Folder{Dir: d.Path, Existing: true}, rel, nil
+		}
+	}
+	return folders.Folder{}, "", apperr.NotFound("File")
+}
+
+// rawFile serves the file that of finds in a folder.
+func (s *Server) rawFile(of func(r *http.Request) (folders.Folder, string, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		f, name, err := of(r)
 		if err != nil {
 			s.fail(w, r, err)
 			return
 		}
-		name := r.PathValue("path")
 		file, info, err := f.Open(name)
 		if err != nil {
 			s.fail(w, r, err)

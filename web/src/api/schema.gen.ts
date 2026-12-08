@@ -2098,6 +2098,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/projects/{projectId}/local-directories/raw/{path}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+                /**
+                 * @description The file's absolute path without its leading `/`, one URL segment per folder level, each segment
+                 *     percent-encoded (for /Users/me/Loop Now/hello-world/index.html:
+                 *     `Users/me/Loop%20Now/hello-world/index.html`).
+                 */
+                path: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Open a file of one of a project's local directories in a browser tab, sandboxed
+         * @description Serves one file as getAgentFolderRawFile does (the same content types, sandbox headers on every response, size
+         *     limit, video and audio, Range and conditional requests), for a file inside one of the project's local
+         *     directories whose status is ok (see getProjectLocalDirectories). The path is absolute; a path in none of those
+         *     directories, or with a `..` segment, answers 404, as a file that does not exist; inside a directory the rules of
+         *     getAgentFolderRawFile apply (no way out through a symlink; a directory answers 422). The console opens pages an Agent wrote into a project's folder with it, such as
+         *     the first run's hello world page, and links absolute paths inside a project's local directories in replies to
+         *     it.
+         */
+        get: operations["getProjectLocalDirectoryRawFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/projects/{projectId}/local-directories": {
         parameters: {
             query?: never;
@@ -4913,10 +4947,10 @@ export interface components {
             };
         };
         /**
-         * @description - not_found: the resource does not exist (404) - validation_failed: validation failed (422) - precondition_failed: a version precondition of the request does not match (If-Match or the Prompt edit version, 412) - payload_too_large: exceeds the size limit (413) - agent_busy: the Agent is busy and the request chose neither interrupt nor queue (409) - runtime_in_use: a local ACP command cannot be removed while Agents run on it (409, details is RuntimeInUseDetails) - agent_not_idle: an operation that needs the Agent to be idle (deleting an Agent, deleting a project, reopening the session, the platform commands /new /reload /compact /resume, exporting the session) was rejected because it is busy (409) - session_missing: the Agent's session is missing, and reopening the session must be confirmed first (409) - session_none: there is no Pi session yet to compact or export (409) - console_command_failed: the platform command ran but could not finish (409) - template_deleted: the source template has been deleted and cannot be copied again (409) - name_conflict: duplicate name (409): an Agent name already used in the project or on the platform, a duplicate project name, a duplicate Skill name or the name of a built-in Skill (`loopctl`, `loop-now-manager`), or a duplicate external identity name - path_conflict: folder source subdirectories duplicate or contain each other (409) - forbidden_origin: the Origin is not on the allowlist (403) - invalid_host: the Host is not on the allowlist (403) - unauthenticated: the token is missing, invalid, expired or revoked, or its identity has been deleted (401) - forbidden: the identity is valid but not allowed to do this (403) - sleep_conflict: the run is stale, the action content conflicts, the node has already been submitted, or a different active sleep already exists (409) - run_not_queued: the queued item to promote to an interrupt, withdraw or cancel is no longer in the queue: its run has been picked up, started or finished, or the message has been read or cancelled (409) - run_not_active: when stopping a reply, this run has already ended (409) - background_task_not_found: the Agent has no background task with this id (404) - background_task_ended: the background task to stop has already ended (409, details is BackgroundTaskEndedDetails) - permission_request_answered: the permission request has already been answered or cancelled (409, details is PermissionRequestAnsweredDetails) - task_workspace_not_kept: the task's workspace can be removed only after the task has ended and when the workspace was kept (409) - action_conflict: the same actionId was used for an action with different content (409) - plugin_source_failed: the plugin source could not be fetched, or installing its dependencies failed (422) - plugin_confirmation_required: installing or updating a plugin from an unofficial source must be confirmed (409) - plugin_version_conflict: the same plugin is already installed with the same version number but different content (409) - plugin_not_enabled: the plugin is not enabled in the project, or is disabled globally (409) - plugin_blocked: a blocking Hook of a plugin stopped this operation; message carries the plugin id and the reason (409) - plugin_failed: the plugin reported an error while handling the request; message carries the reason the plugin gave (502) - plugin_timeout: the plugin did not respond in time (504) - text_generation_unavailable: no runtime that writes with AI is ready on this computer; the message says how to set one up (409) - text_generation_failed: the CLI writing with AI failed, tried to use a tool, ran over its time or returned nothing; the message carries its reason (502) - path_picker_unavailable: this computer cannot show its own dialog to choose a path (not macOS, no logged-in desktop session, or the dialog failed to open); the message says why (409) - path_picker_busy: a dialog to choose a path is already open (409) - browser_not_connected: Loop Now's browser extension is not connected to this server (Chrome is closed, or the extension is not loaded or is off) (409) - browser_stop_unconfirmed: Stop all (POST /browser/stop) closed the tabs, or asked to, but the browser extension did not say which Agent tabs it has left (an error, no answer in time, a disconnect first, or no list in time from an extension older than 0.3.1); the message says why (502) - remote_access_off: a pairing code needs the remote door to be listening (409) - pairing_code_invalid: the pairing code is wrong, has expired or was already used (403) - rate_limited: too many attempts; try again in a minute (429) - relay_signed_in: this computer is already signed in to a Loop Now account; sign out first (409) - relay_signed_out: this needs a signed-in Loop Now account (409) - relay_failed: the Loop Now relay refused the request or could not be reached; the message carries its reason (502) - terminal_unavailable: this console may not use the terminal now: the switch is off, this server cannot run terminals, or this device may not use them (403, details is TerminalUnavailableDetails) - confirmation_required: turning the terminal on or allowing a device needs a fresh confirmation by the person at this computer; the request had none, or one that is wrong, expired, used or made for something else (403) - terminal_limit: the most terminals that may run at once (8) are running (409) - internal_error: internal server error (500)
+         * @description - not_found: the resource does not exist (404) - validation_failed: validation failed (422) - precondition_failed: a version precondition of the request does not match (If-Match or the Prompt edit version, 412) - payload_too_large: exceeds the size limit (413) - agent_busy: the Agent is busy and the request chose neither interrupt nor queue (409) - runtime_in_use: a local ACP command cannot be removed while Agents run on it (409, details is RuntimeInUseDetails) - agent_not_idle: an operation that needs the Agent to be idle (deleting an Agent, deleting a project, reopening the session, the platform commands /new /reload /compact /resume, exporting the session) was rejected because it is busy (409) - session_missing: the Agent's session is missing, and reopening the session must be confirmed first (409) - session_none: there is no Pi session yet to compact or export (409) - console_command_failed: the platform command ran but could not finish (409) - template_deleted: the source template has been deleted and cannot be copied again (409) - name_conflict: duplicate name (409): an Agent name already used in the project or on the platform, a duplicate project name, a duplicate Skill name or the name of a built-in Skill (`loopctl`, `loop-now-manager`), or a duplicate external identity name - path_conflict: folder source subdirectories duplicate or contain each other (409) - forbidden_origin: the Origin is not on the allowlist (403) - invalid_host: the Host is not on the allowlist (403) - unauthenticated: the token is missing, invalid, expired or revoked, or its identity has been deleted (401) - forbidden: the identity is valid but not allowed to do this (403) - sleep_conflict: the run is stale, the action content conflicts, the node has already been submitted, or a different active sleep already exists (409) - run_not_queued: the queued item to promote to an interrupt, withdraw or cancel is no longer in the queue: its run has been picked up, started or finished, or the message has been read or cancelled (409) - run_not_active: when stopping a reply, this run has already ended (409) - background_task_not_found: the Agent has no background task with this id (404) - background_task_ended: the background task to stop has already ended (409, details is BackgroundTaskEndedDetails) - permission_request_answered: the permission request has already been answered or cancelled (409, details is PermissionRequestAnsweredDetails) - approval_denied: the person rejected what an Agent asked to change in projects or Agents (a manage permission request); nothing was changed (403; the message carries the reason they typed) - approval_timeout: no one answered what an Agent asked to change before the wait ended (the call ended, or 9 minutes passed); nothing was changed (409) - task_workspace_not_kept: the task's workspace can be removed only after the task has ended and when the workspace was kept (409) - action_conflict: the same actionId was used for an action with different content (409) - plugin_source_failed: the plugin source could not be fetched, or installing its dependencies failed (422) - plugin_confirmation_required: installing or updating a plugin from an unofficial source must be confirmed (409) - plugin_version_conflict: the same plugin is already installed with the same version number but different content (409) - plugin_not_enabled: the plugin is not enabled in the project, or is disabled globally (409) - plugin_blocked: a blocking Hook of a plugin stopped this operation; message carries the plugin id and the reason (409) - plugin_failed: the plugin reported an error while handling the request; message carries the reason the plugin gave (502) - plugin_timeout: the plugin did not respond in time (504) - text_generation_unavailable: no runtime that writes with AI is ready on this computer; the message says how to set one up (409) - text_generation_failed: the CLI writing with AI failed, tried to use a tool, ran over its time or returned nothing; the message carries its reason (502) - path_picker_unavailable: this computer cannot show its own dialog to choose a path (not macOS, no logged-in desktop session, or the dialog failed to open); the message says why (409) - path_picker_busy: a dialog to choose a path is already open (409) - browser_not_connected: Loop Now's browser extension is not connected to this server (Chrome is closed, or the extension is not loaded or is off) (409) - browser_stop_unconfirmed: Stop all (POST /browser/stop) closed the tabs, or asked to, but the browser extension did not say which Agent tabs it has left (an error, no answer in time, a disconnect first, or no list in time from an extension older than 0.3.1); the message says why (502) - remote_access_off: a pairing code needs the remote door to be listening (409) - pairing_code_invalid: the pairing code is wrong, has expired or was already used (403) - rate_limited: too many attempts; try again in a minute (429) - relay_signed_in: this computer is already signed in to a Loop Now account; sign out first (409) - relay_signed_out: this needs a signed-in Loop Now account (409) - relay_failed: the Loop Now relay refused the request or could not be reached; the message carries its reason (502) - terminal_unavailable: this console may not use the terminal now: the switch is off, this server cannot run terminals, or this device may not use them (403, details is TerminalUnavailableDetails) - confirmation_required: turning the terminal on or allowing a device needs a fresh confirmation by the person at this computer; the request had none, or one that is wrong, expired, used or made for something else (403) - terminal_limit: the most terminals that may run at once (8) are running (409) - internal_error: internal server error (500)
          * @enum {string}
          */
-        ErrorCode: "verification_in_progress" | "verification_operation_conflict" | "verification_unsupported" | "already_answered" | "question_expired" | "question_closed" | "not_found" | "validation_failed" | "precondition_failed" | "payload_too_large" | "agent_busy" | "agent_not_idle" | "session_missing" | "session_none" | "console_command_failed" | "template_deleted" | "name_conflict" | "path_conflict" | "forbidden_origin" | "invalid_host" | "unauthenticated" | "forbidden" | "internal_error" | "sleep_conflict" | "task_conflict" | "run_not_queued" | "run_not_active" | "action_conflict" | "task_not_idle" | "credential_selection_required" | "cli_auth_in_progress" | "credential_selection_mode_conflict" | "credential_account_deleted" | "credential_scope_mismatch" | "project_credential_required" | "import_operation_conflict" | "import_in_progress" | "import_scan_expired" | "import_source_conflict" | "import_provenance_key_changed" | "import_duplicate_source" | "import_source_changed" | "plugin_source_failed" | "plugin_confirmation_required" | "plugin_version_conflict" | "plugin_not_enabled" | "plugin_blocked" | "plugin_failed" | "plugin_timeout" | "runtime_in_use" | "text_generation_unavailable" | "text_generation_failed" | "path_picker_unavailable" | "path_picker_busy" | "browser_not_connected" | "browser_stop_unconfirmed" | "remote_access_off" | "pairing_code_invalid" | "rate_limited" | "relay_signed_in" | "relay_signed_out" | "relay_failed" | "terminal_unavailable" | "confirmation_required" | "terminal_limit" | "background_task_not_found" | "background_task_ended" | "permission_request_answered" | "task_workspace_not_kept";
+        ErrorCode: "verification_in_progress" | "verification_operation_conflict" | "verification_unsupported" | "already_answered" | "question_expired" | "question_closed" | "not_found" | "validation_failed" | "precondition_failed" | "payload_too_large" | "agent_busy" | "agent_not_idle" | "session_missing" | "session_none" | "console_command_failed" | "template_deleted" | "name_conflict" | "path_conflict" | "forbidden_origin" | "invalid_host" | "unauthenticated" | "forbidden" | "internal_error" | "sleep_conflict" | "task_conflict" | "run_not_queued" | "run_not_active" | "action_conflict" | "task_not_idle" | "credential_selection_required" | "cli_auth_in_progress" | "credential_selection_mode_conflict" | "credential_account_deleted" | "credential_scope_mismatch" | "project_credential_required" | "import_operation_conflict" | "import_in_progress" | "import_scan_expired" | "import_source_conflict" | "import_provenance_key_changed" | "import_duplicate_source" | "import_source_changed" | "plugin_source_failed" | "plugin_confirmation_required" | "plugin_version_conflict" | "plugin_not_enabled" | "plugin_blocked" | "plugin_failed" | "plugin_timeout" | "runtime_in_use" | "text_generation_unavailable" | "text_generation_failed" | "path_picker_unavailable" | "path_picker_busy" | "browser_not_connected" | "browser_stop_unconfirmed" | "remote_access_off" | "pairing_code_invalid" | "rate_limited" | "relay_signed_in" | "relay_signed_out" | "relay_failed" | "terminal_unavailable" | "confirmation_required" | "terminal_limit" | "background_task_not_found" | "background_task_ended" | "permission_request_answered" | "task_workspace_not_kept" | "approval_denied" | "approval_timeout";
         /**
          * @description - credential_unavailable: the credential is unavailable (it must be entered again, or it has become invalid)
          *     - cli_install_failed: installing the CLI failed
@@ -5908,6 +5942,13 @@ export interface components {
         /** @description The project name is unique among the organization's non-deleted projects, and a duplicate returns 409 name_conflict; names of deleted projects can be reused */
         ProjectCreate: {
             name: components["schemas"]["EntityName"];
+            /**
+             * @description A folder on this computer bound as the project's first local directory (see putProjectLocalDirectories):
+             *     an absolute path, or one starting with `~/` for the home folder of the person running Loop Now. It is
+             *     created, with its parents, when it does not exist yet. A path that is not absolute, or that exists and is not
+             *     a folder, returns 422 (field folder). Omitted: the project gets no local directory.
+             */
+            folder?: string;
         };
         ProjectUpdate: {
             name: components["schemas"]["EntityName"];
@@ -5954,6 +5995,8 @@ export interface components {
             chromeAccess?: boolean;
             /** @description Omitting it on create takes the default (GET /permission-settings) where the model's runtime offers that mode, else supervised where the runtime can ask, else full. Omitting it on update keeps the current value. A mode the runtime lacks is kept and runs as supervised. A change applies from the next message. */
             permissionMode?: components["schemas"]["PermissionMode"];
+            /** @description true makes the new Agent its project's Manager in the same action, replacing the current Manager if there is one. Only for an Agent in a project (422, field manager, on the platform). Omitted: false. */
+            manager?: boolean;
         };
         ProjectPrompt: {
             prompt: string;
@@ -6410,11 +6453,11 @@ export interface components {
             nodeRunId: string | null;
             runtime: components["schemas"]["AgentRuntime"];
             /**
-             * @description command, a shell command; file_change, changing files; tool, another tool (an MCP tool, a web fetch); network, network access outside the sandbox; other, anything else
+             * @description command, a shell command; file_change, changing files; tool, another tool (an MCP tool, a web fetch); network, network access outside the sandbox; other, anything else; manage, an Agent creating, changing or deleting a project or an Agent through loopctl (see manage)
              * @enum {string}
              */
-            kind: "command" | "file_change" | "tool" | "network" | "other";
-            /** @description What is asked, in a short line (as the runtime says it) */
+            kind: "command" | "file_change" | "tool" | "network" | "other" | "manage";
+            /** @description What is asked, in a short line (as the runtime says it; for manage, as Loop Now says it) */
             title: string;
             /**
              * @description What is asked for in full, when the runtime gives it (at most 16 KiB), as plain text with real characters
@@ -6434,10 +6477,122 @@ export interface components {
             state: "pending" | "approved" | "rejected" | "cancelled";
             /** Format: date-time */
             answeredAt: string | null;
-            /** @description On a rejected request, what the person typed, which the runtime was given; on a cancelled one, why (reply_stopped, reply_ended, process_exited); null otherwise */
+            /**
+             * @description How it was answered: this_computer, in the console on this computer; remote, in the console through remote
+             *     access (a phone or another paired device); inbox, as its Inbox question; full_mode, approved without asking
+             *     because the Agent's permission mode is full (only manage requests are recorded that way, so the record of
+             *     who changed what stays complete). null while pending, when cancelled, and for requests answered before
+             *     Loop Now recorded it.
+             * @enum {string|null}
+             */
+            answeredVia: "this_computer" | "remote" | "inbox" | "full_mode" | null;
+            /** @description On a rejected request, what the person typed, which the runtime was given; on a cancelled one, why (reply_stopped, reply_ended, process_exited, or for manage call_ended when the loopctl call ended and timed_out when no one answered in time); null otherwise */
             reason: string | null;
             /** @description For a browser action (Loop Now's browser tools), what it does and on which site; it can then also be answered with approve_site. null for anything else. */
             browser: components["schemas"]["PermissionBrowserAction"] | null;
+            /** @description For kind manage, exactly what the Agent asks to change; null for anything else. */
+            manage: components["schemas"]["PermissionManage"] | null;
+        };
+        /**
+         * @description What an Agent asks to change in projects and Agents (a permission request of kind manage). A platform Agent may
+         *     create, rename and delete projects, set and clear their Manager, and create, change and delete Agents in any
+         *     project and on the platform; a project's current Manager may create, change and delete Agents in its own project
+         *     (see the Agent API's manage operations). Each action is asked about with such a request and waits for the
+         *     answer, unless the asking Agent's permission mode is full; deleting is always asked about. An action done in full
+         *     mode is still recorded, approved, with answeredVia full_mode. Loop Now checks that the Agent may do it before it
+         *     asks, and does it only when approved.
+         */
+        PermissionManage: {
+            /** @enum {string} */
+            action: "create_project" | "rename_project" | "delete_project" | "set_manager" | "clear_manager" | "create_agent" | "update_agent" | "delete_agent";
+            target: components["schemas"]["PermissionManageTarget"];
+            asker: components["schemas"]["PermissionManageAsker"];
+            /**
+             * @description What changes, in this order: name, project, folder, model, permissionMode, workingDirectory, thinkingLevel,
+             *     serviceTier, manager, prompt. A create lists what the new project or Agent gets (from null); an update only
+             *     what changes (from, to); a delete what goes (to null).
+             */
+            changes: components["schemas"]["PermissionManageChange"][];
+            /** @description For create_project with a folder, true when the folder does not exist yet and is created on approval; false otherwise */
+            createsFolder: boolean;
+        };
+        /** @description The project or Agent the action is about */
+        PermissionManageTarget: {
+            /** @enum {string} */
+            kind: "project" | "agent";
+            /**
+             * Format: uuid
+             * @description Its ID; for a create, null until it is approved and done
+             */
+            id: string | null;
+            /** @description Its name (for a rename, the current name) */
+            name: string;
+            /**
+             * Format: uuid
+             * @description For an Agent, its project; null for a platform Agent, and for kind project its own ID
+             */
+            projectId: string | null;
+            /** @description For an Agent, its project's name; null for a platform Agent, and for kind project its own name */
+            projectName: string | null;
+        };
+        /** @description The Agent that asks, as it is when it asks */
+        PermissionManageAsker: {
+            /** Format: uuid */
+            agentId: string;
+            name: string;
+            /**
+             * Format: uuid
+             * @description Its project; null for a platform Agent
+             */
+            projectId: string | null;
+            projectName: string | null;
+            /** @description Whether it is its project's Manager */
+            isManager: boolean;
+            permissionMode: components["schemas"]["PermissionMode"];
+        };
+        /**
+         * @description One thing that changes. Values are plain text: name and project are names; folder and workingDirectory absolute
+         *     paths; model is `<provider>/<modelId>` (see ModelRef); permissionMode, thinkingLevel and serviceTier their enum
+         *     values; manager the name of the project's Manager (from: the current one, to: the new one; null: none); prompt
+         *     the Prompt's text, at most 16 KiB (a longer one ends with "…"). null is none (a new value, a removed one).
+         */
+        PermissionManageChange: {
+            /** @enum {string} */
+            field: "name" | "project" | "folder" | "model" | "permissionMode" | "workingDirectory" | "thinkingLevel" | "serviceTier" | "manager" | "prompt";
+            from: string | null;
+            to: string | null;
+        };
+        /** @description An Agent as the Agent API's manage operations show it (no credentials, accounts or CLI selections) */
+        ManagedAgent: {
+            /** Format: uuid */
+            id: string;
+            scope: components["schemas"]["AgentScope"];
+            /** Format: uuid */
+            projectId: string | null;
+            projectName: string | null;
+            isManager: boolean;
+            name: string;
+            /** @description Inbox address, as Agent.address */
+            address: string | null;
+            model: components["schemas"]["ModelRef"];
+            runtime: components["schemas"]["AgentRuntime"];
+            prompt: string;
+            /** Format: int64 */
+            promptVersion: number;
+            workingDirectory: string | null;
+            useLocalConfig: boolean;
+            chromeAccess: boolean;
+            permissionMode: components["schemas"]["PermissionMode"];
+            thinkingLevel: components["schemas"]["ThinkingLevel"] | null;
+            serviceTier: components["schemas"]["CodexServiceTier"] | null;
+            busy: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        ManagedAgentList: {
+            agents: components["schemas"]["ManagedAgent"][];
         };
         /** @description Loop Now's browser extension and what Agents do with it in the person's Chrome (see GET /browser). */
         BrowserState: {
@@ -6623,13 +6778,17 @@ export interface components {
             /** Format: uuid */
             requestId: string;
             /** @enum {string} */
-            kind: "command" | "file_change" | "tool" | "network" | "other";
+            kind: "command" | "file_change" | "tool" | "network" | "other" | "manage";
             title: string;
             /** @enum {string} */
             state: "pending" | "approved" | "rejected" | "cancelled";
             /** Format: date-time */
             answeredAt: string | null;
+            /** @enum {string|null} */
+            answeredVia: "this_computer" | "remote" | "inbox" | "full_mode" | null;
             reason: string | null;
+            /** @description For kind manage, what it changes (see PermissionRequest.manage); the console keeps an answered one in the reply as one line */
+            manage: components["schemas"]["PermissionManage"] | null;
         };
         /**
          * @description Work that the runtime's CLI started in the background during a reply and that outlives the reply: a command
@@ -6879,6 +7038,12 @@ export interface components {
             at: string;
         };
         Run: {
+            /**
+             * @description The turn's manage permission requests (an Agent changing projects or Agents, see PermissionManage) that were
+             *     answered or cancelled, oldest first; the console keeps each in the reply as one line (pending ones are in
+             *     AgentStatus.permissionRequests). Omitted when there are none.
+             */
+            manageRequests?: components["schemas"]["PermissionRequest"][];
             /**
              * Format: uuid
              * @description ID of the original Inbox message that triggered this turn's platform reminder; omitted for history without a triggering message and for ordinary sources
@@ -14993,6 +15158,70 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+        };
+    };
+    getProjectLocalDirectoryRawFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+                /**
+                 * @description The file's absolute path without its leading `/`, one URL segment per folder level, each segment
+                 *     percent-encoded (for /Users/me/Loop Now/hello-world/index.html:
+                 *     `Users/me/Loop%20Now/hello-world/index.html`).
+                 */
+                path: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    "Content-Security-Policy": components["headers"]["RawFileSandbox"];
+                    "X-Content-Type-Options": components["headers"]["RawFileNoSniff"];
+                    "Referrer-Policy": components["headers"]["RawFileNoReferrer"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string;
+                };
+            };
+            /** @description The requested byte range */
+            206: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    "Content-Security-Policy": components["headers"]["RawFileSandbox"];
+                    "X-Content-Type-Options": components["headers"]["RawFileNoSniff"];
+                    "Referrer-Policy": components["headers"]["RawFileNoReferrer"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string;
+                };
+            };
+            /** @description Not modified since the time the client sent */
+            304: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    "Content-Security-Policy": components["headers"]["RawFileSandbox"];
+                    "X-Content-Type-Options": components["headers"]["RawFileNoSniff"];
+                    "Referrer-Policy": components["headers"]["RawFileNoReferrer"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["PayloadTooLarge"];
             422: components["responses"]["ValidationFailed"];
         };
     };

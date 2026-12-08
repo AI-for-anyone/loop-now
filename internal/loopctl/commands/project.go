@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"time"
 
 	"loop-now/internal/loopctl/cli"
 	"loop-now/internal/loopctl/conn"
@@ -39,8 +40,8 @@ func addProject(r *cli.Registry) {
 	})
 	r.Add(&cli.Command{
 		Path:       []string{"project", "get"},
-		Summary:    "Show a project: whether it is the default project, its Manager and its number of Agents",
-		Identities: externalOnly,
+		Summary:    "Show a project: whether it is the default project, its Manager and its number of Agents; an Agent: a platform Agent any project, a project's Manager its own",
+		Identities: both,
 		Network:    true,
 		Retry:      true,
 		Args:       []cli.Arg{projectArg},
@@ -55,19 +56,26 @@ func addProject(r *cli.Registry) {
 	})
 	r.Add(&cli.Command{
 		Path:       []string{"project", "create"},
-		Summary:    "Create a project in the default organization; the name is unique among undeleted projects, and a duplicate returns name_conflict",
-		Identities: externalOnly,
+		Summary:    "Create a project in the default organization; the name is unique among undeleted projects, and a duplicate returns name_conflict. " + manageNote,
+		Identities: both,
 		Network:    true,
 		Args:       []cli.Arg{projectNameArg},
-		Output:     "Project",
+		Flags: []cli.Flag{
+			{Name: "folder", Type: cli.TypeString, Description: "A folder bound as the project's local directory, created when missing: an absolute path, or \"~/…\" (quoted) for the home folder of the person running Loop Now"},
+		},
+		Output: "Project",
 		Run: func(ctx context.Context, inv *cli.Invocation) (any, error) {
-			return send(ctx, inv, http.MethodPost, map[string]any{"name": inv.Args[0]}, "projects")
+			body := map[string]any{"name": inv.Args[0]}
+			if inv.Has("folder") {
+				body["folder"] = inv.String("folder")
+			}
+			return manageSend(ctx, inv, http.MethodPost, body, "projects")
 		},
 	})
 	r.Add(&cli.Command{
 		Path:       []string{"project", "rename"},
-		Summary:    "Rename a project; the addresses of its Agents change with it, and it can be renamed even while Agents are busy",
-		Identities: externalOnly,
+		Summary:    "Rename a project; the addresses of its Agents change with it, and it can be renamed even while Agents are busy. " + manageNote,
+		Identities: both,
 		Network:    true,
 		Args:       []cli.Arg{projectArg, projectNameArg},
 		Output:     "Project",
@@ -76,13 +84,13 @@ func addProject(r *cli.Registry) {
 			if err != nil {
 				return nil, err
 			}
-			return send(ctx, inv, http.MethodPatch, map[string]any{"name": inv.Args[1]}, "projects", id)
+			return manageSend(ctx, inv, http.MethodPatch, map[string]any{"name": inv.Args[1]}, "projects", id)
 		},
 	})
 	r.Add(&cli.Command{
 		Path:        []string{"project", "delete"},
-		Summary:     "Soft-delete a project: all its Agents must be idle, otherwise agent_not_idle; the default project cannot be deleted. Its Agents are handled as deleted Agents, the Manager is removed, and the name can be reused",
-		Identities:  externalOnly,
+		Summary:     "Soft-delete a project: all its Agents must be idle, otherwise agent_not_idle; the default project cannot be deleted. Its Agents are handled as deleted Agents, the Manager is removed, and the name can be reused. " + manageNote + " Deleting is always asked about",
+		Identities:  both,
 		Network:     true,
 		Destructive: true,
 		Args:        []cli.Arg{projectArg},
@@ -92,13 +100,13 @@ func addProject(r *cli.Registry) {
 			if err != nil {
 				return nil, err
 			}
-			return send(ctx, inv, http.MethodDelete, nil, "projects", id)
+			return manageSend(ctx, inv, http.MethodDelete, nil, "projects", id)
 		},
 	})
 	r.Add(&cli.Command{
 		Path:       []string{"project", "manager", "set"},
-		Summary:    "Assign or change the project Manager; it must be an undeleted Agent in this project",
-		Identities: externalOnly,
+		Summary:    "Assign or change the project Manager; it must be an undeleted Agent in this project. " + manageNote,
+		Identities: both,
 		Network:    true,
 		Args:       []cli.Arg{projectArg, agentArg},
 		Output:     "Project",
@@ -111,13 +119,13 @@ func addProject(r *cli.Registry) {
 			if err != nil {
 				return nil, err
 			}
-			return send(ctx, inv, http.MethodPut, map[string]any{"agentId": agent}, "projects", id, "manager")
+			return manageSend(ctx, inv, http.MethodPut, map[string]any{"agentId": agent}, "projects", id, "manager")
 		},
 	})
 	r.Add(&cli.Command{
 		Path:       []string{"project", "manager", "clear"},
-		Summary:    "Remove the project Manager; succeeds even when there was none",
-		Identities: externalOnly,
+		Summary:    "Remove the project Manager; succeeds even when there was none. " + manageNote,
+		Identities: both,
 		Network:    true,
 		Args:       []cli.Arg{projectArg},
 		Output:     "Project",
@@ -126,7 +134,7 @@ func addProject(r *cli.Registry) {
 			if err != nil {
 				return nil, err
 			}
-			return send(ctx, inv, http.MethodDelete, nil, "projects", id, "manager")
+			return manageSend(ctx, inv, http.MethodDelete, nil, "projects", id, "manager")
 		},
 	})
 }
@@ -134,7 +142,8 @@ func addProject(r *cli.Registry) {
 // projectID resolves a project name or ID to a project ID: a UUID is used directly (project names cannot have UUID
 // format), anything else is matched exactly by name among projects that are not deleted.
 func projectID(ctx context.Context, inv *cli.Invocation, ref string) (string, error) {
-	if IsUUID(ref) {
+	if IsUUID(ref) || inv.Identity == cli.IdentityAgent {
+		// The Agent API takes a project's name in the path too.
 		return ref, nil
 	}
 	resp, e := inv.Client.Do(ctx, conn.Request{Method: http.MethodGet, Path: []string{"projects"}, Retry: true})
@@ -183,4 +192,26 @@ func scopeQuery(ctx context.Context, inv *cli.Invocation, q url.Values) error {
 		q.Set("projectId", id)
 	}
 	return nil
+}
+
+// manageNote is what an Agent's write to projects and Agents does, for the command summaries.
+const manageNote = "An Agent (a platform Agent; a project's Manager for its own project's Agents) waits until the person approves it (a manage card), unless it runs in full mode: rejected is approval_denied (exit 6), no answer within 9 minutes approval_timeout (exit 8), and then nothing changes; run it with your shell's longest timeout"
+
+// manageWait is how long an Agent's manage write may wait for the person: longer than the server waits (9 minutes).
+const manageWait = 10 * time.Minute
+
+// manageSend sends a write to projects or Agents; an Agent's waits for the person's answer.
+func manageSend(ctx context.Context, inv *cli.Invocation, method string, body any, path ...string) (any, error) {
+	r := conn.Request{Method: method, Path: path}
+	if inv.Identity == cli.IdentityAgent {
+		r.Wait = manageWait
+	}
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return nil, output.Errorf(output.CodeInternalError, "Could not encode the request body: %v", err)
+		}
+		r.Body, r.ContentType = b, "application/json"
+	}
+	return call(ctx, inv, r)
 }

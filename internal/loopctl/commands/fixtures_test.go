@@ -21,6 +21,14 @@ func project() map[string]any {
 		"isDefault": true, "managerAgentId": nil, "agentCount": 1, "createdAt": now, "updatedAt": now}
 }
 
+// managedAgent is an Agent as the Agent API's manage operations show it.
+func managedAgent() map[string]any {
+	return map[string]any{"id": agentUUID, "scope": "project", "projectId": projectUUID, "projectName": "Default project", "isManager": false,
+		"address": agentAddress, "name": "dev", "model": modelRef, "runtime": "pi", "prompt": "p", "promptVersion": 1, "workingDirectory": nil,
+		"useLocalConfig": false, "chromeAccess": false, "permissionMode": "supervised", "thinkingLevel": nil, "serviceTier": nil, "busy": false,
+		"createdAt": now, "updatedAt": now}
+}
+
 func agentListItem() map[string]any {
 	return map[string]any{"id": agentUUID, "scope": "project", "projectId": projectUUID, "isManager": false, "address": agentAddress, "name": "dev", "model": modelRef, "runtime": "pi", "configVersion": 1, "busy": false,
 		"backgroundTaskCount": 0, "sessionState": "active", "sleep": nil, "sleepRevision": 0, "createdAt": now, "updatedAt": now}

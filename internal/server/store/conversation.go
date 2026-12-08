@@ -61,6 +61,9 @@ type Run struct {
 	// itself, the tasks whose end it followed (nil for other runs). Both are filled with tools and usage.
 	BackgroundTasks        []BackgroundTask
 	TriggerBackgroundTasks []BackgroundTask
+	// ManageRequests are the answered or cancelled manage requests of the run (an Agent changing projects or Agents),
+	// oldest first; filled with tools and usage.
+	ManageRequests []PermissionRequest
 }
 
 // ToolEvent is the status record of one tool call (without arguments or output).

@@ -70,11 +70,20 @@ func permissionMode(snap agentconfig.Snapshot) string {
 
 // askPermission asks a person about something p's runtime wants to do, for the run p is replying to; it waits until
 // someone answers or ctx ends (the request is then cancelled and the answer is a rejection).
-func (e *Executor) askPermission(ctx context.Context, p *proc, kind, title, detail string) executor.PermissionAnswer {
+func (e *Executor) askPermission(ctx context.Context, p *proc, kind, title, detail, command string) executor.PermissionAnswer {
 	run := p.curRun.Load()
 	if e.o.Permissions == nil || run == nil {
 		return executor.PermissionAnswer{Reason: "No one can answer permission requests for this reply."}
 	}
 	return e.o.Permissions.AskPermission(ctx, executor.PermissionAsk{AgentID: p.agentID, RunID: *run, Runtime: p.drv.runtime(),
-		Kind: kind, Title: title, Detail: executor.ClipDetail(detail)})
+		Kind: kind, Title: title, Detail: executor.ClipDetail(detail), Command: command})
+}
+
+// commandOf is the command line a request would run: a command request's detail, which Claude Code, Pi and ACP give as
+// the command line itself ("" for any other kind).
+func commandOf(kind, detail string) string {
+	if kind != executor.PermissionCommand {
+		return ""
+	}
+	return detail
 }

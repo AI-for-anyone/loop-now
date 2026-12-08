@@ -25,6 +25,19 @@ When a connection fails, report only that connection's error; do not retry with 
 
 Targets in other projects, platform Agents, and deleted or nonexistent targets are refused explicitly; do not guess an Agent with the same name and do not redirect automatically. This query does not start Pi, send Inbox messages or mark messages read, and grants no folder, configuration, history or session-reset permission.
 
+## Managing projects and Agents
+
+A platform Agent can create, rename and delete projects, set and clear a project's Manager, and create, change and delete Agents in any project and on the platform. A project's Manager can create, change and delete the Agents of its own project. Any other Agent gets `forbidden` (exit code 6).
+
+- Projects: `loopctl project create hello-world --folder "~/Loop Now/hello-world"` binds the folder as the project's local directory and creates it when it is missing. Quote `~/…`: Loop Now expands it to the home folder of the person running Loop Now, while your shell may have a HOME of its own. Also `loopctl project get <project>`, `loopctl project rename <project> <name>`, `loopctl project delete <project> --yes`, `loopctl project manager set <project> <agent>` and `loopctl project manager clear <project>`; `loopctl project list` lists the projects.
+- Agents: `loopctl agent create --project <project> --name <name> --provider <provider> --model <model> --prompt-file -` with the Prompt on standard input by a quoted here-document (`<<'EOF'`); add `--manager` (platform Agents only) to make the new Agent its project's Manager in the same action. The output's `address` is the new Agent's Inbox address. Also `loopctl agent get <agent>`, `loopctl agent list --project <project>` (or `--platform`), `loopctl agent update <agent> --name <name>` (and its other options) and `loopctl agent delete <agent> --yes`.
+
+Each change asks the person first: they see a card with exactly what changes and approve or reject it. The command waits for their answer, up to 9 minutes, so run it with your shell's longest timeout (in Claude Code's Bash tool, timeout 600000); when your shell hands the command back while it still runs, wait for it to finish: the card stays until the person answers or the command is stopped. A rejection is `approval_denied` (exit code 6) with the reason they gave; no answer in time is `approval_timeout` (exit code 8). Either way nothing changed: do not try it another way; say what you needed it for. In full mode nothing is asked, except deleting, which is always asked; every change is recorded either way.
+
+Limits, checked by the server: an Agent you create or change never gets a looser permission mode than yours (without `--permission-mode` a new Agent gets the default, or yours when that is stricter), and you cannot change an Agent whose mode is looser than yours; "use local config", Chrome access, accounts and credentials stay the person's; only idle Agents, and projects whose Agents are all idle, can be deleted; you never delete yourself.
+
+Run each of these as one plain loopctl call, with long text on standard input by a quoted here-document (`<<'EOF'`), not written to a file first and not joined to other commands with `&&`, `;` or `|`. Such a call runs without your CLI's own approval, so the person sees one card per change.
+
 ## When to use it
 
 - When you receive a "Platform reminder": the reminder names the message IDs to handle this turn; read and handle them one by one with `loopctl inbox read <messageId>`. When the reminder says the other unread messages will be reminded later, you need not handle them this turn. To see all unread messages, run `loopctl inbox list --unread`.
@@ -458,6 +471,53 @@ Notes:
 
 ## Command reference
 
+### loopctl agent create
+
+Create a regular Agent in a project or on the platform; --project or --platform is required, and it cannot be moved after creation. An Agent (a platform Agent; a project's Manager for its own project's Agents) waits until the person approves it (a manage card), unless it runs in full mode: rejected is approval_denied (exit 6), no answer within 9 minutes approval_timeout (exit 8), and then nothing changes; run it with your shell's longest timeout. An Agent never gives a looser permission mode than its own (without --permission-mode the new Agent gets the default, or the caller's mode when that is stricter), and cannot set --use-local-config
+
+Usage: `loopctl agent create --project <project> --name <name> --provider <provider> --model <model>`
+
+- `--project <string>`: Project name or project ID, from project list
+- `--platform`: Agents held by the platform (belonging to no project; the address is the name)
+- `--name <string>`: Agent name, unique within the project (within the platform for platform Agents); cannot contain / or #, cannot start with @, and cannot be in UUID format
+- `--provider <string>`: Model provider ID, from model providers
+- `--model <string>`: Model ID, from model list <provider>
+- `--prompt-file <path-or-stdin>`: Read the Prompt from a file; - means standard input
+- `--manager`: Also make the new Agent its project's Manager, in the same action (with --project; for an Agent, platform Agents only)
+- `--working-dir <string>`: Absolute path of the folder the Agent's CLI works in (not with a Pi model); checked by the server
+- `--use-local-config <enum>`: Whether the CLI uses this computer's own configuration and login (true) or Loop Now's (false) (values: true, false)
+- `--permission-mode <enum>`: How much the runtime may do without asking; a Pi model only takes full; without it, create takes the default from permission settings (values: supervised, accept_edits, auto, full)
+- `--thinking-level <enum>`: Thinking level; it must be one the model supports (checked by the server); without it, create uses the model's default (values: off, minimal, low, medium, high, xhigh, max)
+- `--service-tier <enum>`: Codex speed tier (default is Standard, priority is Fast); only openai-codex models take it (values: default, priority, ultrafast)
+- Exactly one of these is required: --project, --platform
+
+### loopctl agent delete
+
+Soft-delete an idle Agent; shared project accounts are kept and private platform credentials are deleted; busy and task constraints are verified by the server. An Agent (a platform Agent; a project's Manager for its own project's Agents) waits until the person approves it (a manage card), unless it runs in full mode: rejected is approval_denied (exit 6), no answer within 9 minutes approval_timeout (exit 8), and then nothing changes; run it with your shell's longest timeout; deleting is always asked about, and an Agent never deletes itself
+
+Usage: `loopctl agent delete <agent>`
+
+- `<agent>`: The Agent's ID, or its address: organization/project/Agent, or project/Agent within the same organization; for an Agent held by the platform, just its name
+- `--yes`: Confirm a deletion or overwrite; without it no request is sent
+
+### loopctl agent get
+
+Show an Agent's configuration details (credentials as metadata only; an Agent sees no credentials, and only Agents it may manage)
+
+Usage: `loopctl agent get <agent>`
+
+- `<agent>`: The Agent's ID, or its address: organization/project/Agent, or project/Agent within the same organization; for an Agent held by the platform, just its name
+
+### loopctl agent list
+
+List the undeleted Agents of a project or of the platform; --project or --platform is required. An Agent: a platform Agent any, a project's Manager its own project's
+
+Usage: `loopctl agent list --project <project>`
+
+- `--project <string>`: Project name or project ID, from project list
+- `--platform`: Agents held by the platform (belonging to no project; the address is the name)
+- Exactly one of these is required: --project, --platform
+
 ### loopctl agent status
 
 Show a regular Agent's status; an Agent can only view, read-only, Agents in the same project; accepts a UUID, a short name or a full address, but not a #task address
@@ -465,6 +525,33 @@ Show a regular Agent's status; an Agent can only view, read-only, Agents in the 
 Usage: `loopctl agent status <agent>`
 
 - `<agent>`: The Agent's ID, or its address: organization/project/Agent, or project/Agent within the same organization; for an Agent held by the platform, just its name
+
+### loopctl agent update
+
+Change an Agent's name, model, Prompt, working folder, local configuration, permission mode, thinking level or service tier; only the settings given are sent. A change that includes the Prompt (including clearing it or the same text) must explicitly give the promptVersion from agent get, a version conflict exits with 8, and it does not read the new version and retry automatically; creating, or a change without the Prompt, is not subject to this. Takes effect at the next dispatch. An Agent (a platform Agent; a project's Manager for its own project's Agents) waits until the person approves it (a manage card), unless it runs in full mode: rejected is approval_denied (exit 6), no answer within 9 minutes approval_timeout (exit 8), and then nothing changes; run it with your shell's longest timeout
+
+Usage: `loopctl agent update <agent> --name <name>`
+
+- `<agent>`: The Agent's ID, or its address: organization/project/Agent, or project/Agent within the same organization; for an Agent held by the platform, just its name
+- `--name <string>`: New name
+- `--provider <string>`: Model provider ID; give it together with --model
+- `--model <string>`: Model ID; give it together with --provider
+- `--prompt-file <path-or-stdin>`: Read the new Prompt from a file; - means standard input; an empty file clears it, and --expected-prompt-version is still required
+- `--expected-prompt-version <int>`: The positive integer agent get.promptVersion the edit is based on; give it together with --prompt-file; configVersion is not used
+- `--working-dir <string>`: Absolute path of the folder the Agent's CLI works in (not with a Pi model); checked by the server
+- `--use-local-config <enum>`: Whether the CLI uses this computer's own configuration and login (true) or Loop Now's (false) (values: true, false)
+- `--permission-mode <enum>`: How much the runtime may do without asking; a Pi model only takes full; without it, create takes the default from permission settings (values: supervised, accept_edits, auto, full)
+- `--thinking-level <enum>`: Thinking level; it must be one the model supports (checked by the server); without it, create uses the model's default (values: off, minimal, low, medium, high, xhigh, max)
+- `--service-tier <enum>`: Codex speed tier (default is Standard, priority is Fast); only openai-codex models take it (values: default, priority, ultrafast)
+- `--clear-working-dir`: Remove the working folder
+- `--clear-thinking-level`: Go back to the model's default thinking level
+- `--clear-service-tier`: Go back to Standard
+- At least one of these is required: --name, --provider, --prompt-file, --working-dir, --clear-working-dir, --use-local-config, --permission-mode, --thinking-level, --clear-thinking-level, --service-tier, --clear-service-tier
+- These must be given together: --provider, --model
+- These must be given together: --prompt-file, --expected-prompt-version
+- At most one of these: --working-dir, --clear-working-dir
+- At most one of these: --thinking-level, --clear-thinking-level
+- At most one of these: --service-tier, --clear-service-tier
 
 ### loopctl conversation
 
@@ -529,11 +616,63 @@ Usage: `loopctl inbox send <address> --text <text>`
 - `--run-id <string>`: The exact run UUID for this turn; synonym of --run, and the two cannot be given together; required for the dedicated recovery node
 - Exactly one of these is required: --text, --text-file
 
+### loopctl project create
+
+Create a project in the default organization; the name is unique among undeleted projects, and a duplicate returns name_conflict. An Agent (a platform Agent; a project's Manager for its own project's Agents) waits until the person approves it (a manage card), unless it runs in full mode: rejected is approval_denied (exit 6), no answer within 9 minutes approval_timeout (exit 8), and then nothing changes; run it with your shell's longest timeout
+
+Usage: `loopctl project create <name>`
+
+- `<name>`: Project name, 1 to 100 characters; cannot contain / or #, cannot start with @, and cannot be in UUID format
+- `--folder <string>`: A folder bound as the project's local directory, created when missing: an absolute path, or "~/…" (quoted) for the home folder of the person running Loop Now
+
+### loopctl project delete
+
+Soft-delete a project: all its Agents must be idle, otherwise agent_not_idle; the default project cannot be deleted. Its Agents are handled as deleted Agents, the Manager is removed, and the name can be reused. An Agent (a platform Agent; a project's Manager for its own project's Agents) waits until the person approves it (a manage card), unless it runs in full mode: rejected is approval_denied (exit 6), no answer within 9 minutes approval_timeout (exit 8), and then nothing changes; run it with your shell's longest timeout Deleting is always asked about
+
+Usage: `loopctl project delete <project>`
+
+- `<project>`: Project name or project ID, from project list
+- `--yes`: Confirm a deletion or overwrite; without it no request is sent
+
+### loopctl project get
+
+Show a project: whether it is the default project, its Manager and its number of Agents; an Agent: a platform Agent any project, a project's Manager its own
+
+Usage: `loopctl project get <project>`
+
+- `<project>`: Project name or project ID, from project list
+
 ### loopctl project list
 
 For platform Agents, discover projects and their current Manager; for external identities, the project list (default project first)
 
 Usage: `loopctl project list`
+
+### loopctl project manager clear
+
+Remove the project Manager; succeeds even when there was none. An Agent (a platform Agent; a project's Manager for its own project's Agents) waits until the person approves it (a manage card), unless it runs in full mode: rejected is approval_denied (exit 6), no answer within 9 minutes approval_timeout (exit 8), and then nothing changes; run it with your shell's longest timeout
+
+Usage: `loopctl project manager clear <project>`
+
+- `<project>`: Project name or project ID, from project list
+
+### loopctl project manager set
+
+Assign or change the project Manager; it must be an undeleted Agent in this project. An Agent (a platform Agent; a project's Manager for its own project's Agents) waits until the person approves it (a manage card), unless it runs in full mode: rejected is approval_denied (exit 6), no answer within 9 minutes approval_timeout (exit 8), and then nothing changes; run it with your shell's longest timeout
+
+Usage: `loopctl project manager set <project> <agent>`
+
+- `<project>`: Project name or project ID, from project list
+- `<agent>`: The Agent's ID, or its address: organization/project/Agent, or project/Agent within the same organization; for an Agent held by the platform, just its name
+
+### loopctl project rename
+
+Rename a project; the addresses of its Agents change with it, and it can be renamed even while Agents are busy. An Agent (a platform Agent; a project's Manager for its own project's Agents) waits until the person approves it (a manage card), unless it runs in full mode: rejected is approval_denied (exit 6), no answer within 9 minutes approval_timeout (exit 8), and then nothing changes; run it with your shell's longest timeout
+
+Usage: `loopctl project rename <project> <name>`
+
+- `<project>`: Project name or project ID, from project list
+- `<name>`: Project name, 1 to 100 characters; cannot contain / or #, cannot start with @, and cannot be in UUID format
 
 ### loopctl schema
 

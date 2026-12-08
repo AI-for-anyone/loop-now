@@ -15,6 +15,7 @@ import type { ReplyFolderContext } from './local-images'
 import { Cursor, Markdown } from './Markdown'
 import { RunRecord } from './RunRecord'
 import { PermissionRequestCard } from '@/features/permissions/PermissionRequestCard'
+import { ManageRecord } from '@/features/permissions/ManageRequestCard'
 import { FailureNote, RunStatusBadge, ToolList } from './RunStatus'
 import { unfinishedTool } from './tool-state'
 import { runStartedAt } from './time'
@@ -135,6 +136,10 @@ function ReplyBubble({
           ) : undefined
         }
       />
+      {/* What an Agent changed in projects and Agents (or was refused): one line each, after it was answered. */}
+      {run.manageRequests
+        ?.filter((answered) => !requests.some((pending) => pending.id === answered.id))
+        .map((answered) => <ManageRecord key={answered.id} request={answered} />)}
       {/* What the reply waits for a person to approve, where it asked. */}
       {requests.map((request) => (
         <PermissionRequestCard key={request.id} request={request} agentName={agent.name} />

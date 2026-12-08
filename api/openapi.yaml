@@ -3356,6 +3356,52 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
 
+  /projects/{projectId}/local-directories/raw/{path}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - name: path
+        in: path
+        required: true
+        description: |
+          The file's absolute path without its leading `/`, one URL segment per folder level, each segment
+          percent-encoded (for /Users/me/Loop Now/hello-world/index.html:
+          `Users/me/Loop%20Now/hello-world/index.html`).
+        schema: { type: string, minLength: 1 }
+    get:
+      tags: [folders]
+      operationId: getProjectLocalDirectoryRawFile
+      x-access: console
+      summary: Open a file of one of a project's local directories in a browser tab, sandboxed
+      description: |
+        Serves one file as getAgentFolderRawFile does (the same content types, sandbox headers on every response, size
+        limit, video and audio, Range and conditional requests), for a file inside one of the project's local
+        directories whose status is ok (see getProjectLocalDirectories). The path is absolute; a path in none of those
+        directories, or with a `..` segment, answers 404, as a file that does not exist; inside a directory the rules of
+        getAgentFolderRawFile apply (no way out through a symlink; a directory answers 422). The console opens pages an Agent wrote into a project's folder with it, such as
+        the first run's hello world page, and links absolute paths inside a project's local directories in replies to
+        it.
+      responses:
+        "200":
+          description: The file
+          headers: *rawHeaders
+          content:
+            "*/*":
+              schema: { type: string, format: binary }
+        "206":
+          description: The requested byte range
+          headers: *rawHeaders
+          content:
+            "*/*":
+              schema: { type: string, format: binary }
+        "304":
+          description: Not modified since the time the client sent
+          headers: *rawHeaders
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
   /projects/{projectId}/local-directories:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
@@ -11343,6 +11389,8 @@ components:
 - background_task_not_found: the Agent has no background task with this id (404)
 - background_task_ended: the background task to stop has already ended (409, details is BackgroundTaskEndedDetails)
 - permission_request_answered: the permission request has already been answered or cancelled (409, details is PermissionRequestAnsweredDetails)
+- approval_denied: the person rejected what an Agent asked to change in projects or Agents (a manage permission request); nothing was changed (403; the message carries the reason they typed)
+- approval_timeout: no one answered what an Agent asked to change before the wait ended (the call ended, or 9 minutes passed); nothing was changed (409)
 - task_workspace_not_kept: the task's workspace can be removed only after the task has ended and when the workspace was kept (409)
 - action_conflict: the same actionId was used for an action with different content (409)
 - plugin_source_failed: the plugin source could not be fetched, or installing its dependencies failed (422)
@@ -11438,7 +11486,9 @@ components:
           "background_task_not_found",
           "background_task_ended",
           "permission_request_answered",
-          "task_workspace_not_kept"
+          "task_workspace_not_kept",
+          "approval_denied",
+          "approval_timeout"
         ],
         "type": "string"
       }
@@ -12829,6 +12879,14 @@ components:
       additionalProperties: false
       properties:
         name: { $ref: "#/components/schemas/EntityName" }
+        folder:
+          type: string
+          minLength: 1
+          description: |
+            A folder on this computer bound as the project's first local directory (see putProjectLocalDirectories):
+            an absolute path, or one starting with `~/` for the home folder of the person running Loop Now. It is
+            created, with its parents, when it does not exist yet. A path that is not absolute, or that exists and is not
+            a folder, returns 422 (field folder). Omitted: the project gets no local directory.
 
     ProjectUpdate:
       type: object
@@ -12916,6 +12974,11 @@ components:
             Omitting it on create takes the default (GET /permission-settings) where the model's runtime offers that
             mode, else supervised where the runtime can ask, else full. Omitting it on update keeps the current value. A
             mode the runtime lacks is kept and runs as supervised. A change applies from the next message.
+        manager:
+          type: boolean
+          description: >-
+            true makes the new Agent its project's Manager in the same action, replacing the current Manager if there
+            is one. Only for an Agent in a project (422, field manager, on the platform). Omitted: false.
 
     ProjectPrompt:
       type: object
@@ -13515,7 +13578,7 @@ components:
         answer counts. Stopping the reply, the reply ending otherwise or the runtime's process exiting cancels the
         requests still pending (the runtime is told no).
       type: object
-      required: [id, agentId, runId, taskId, nodeRunId, runtime, kind, title, detail, createdAt, state, answeredAt, reason, browser]
+      required: [id, agentId, runId, taskId, nodeRunId, runtime, kind, title, detail, createdAt, state, answeredAt, answeredVia, reason, browser, manage]
       additionalProperties: false
       properties:
         id: { type: string, format: uuid }
@@ -13526,9 +13589,9 @@ components:
         runtime: { $ref: "#/components/schemas/AgentRuntime" }
         kind:
           type: string
-          enum: [command, file_change, tool, network, other]
-          description: command, a shell command; file_change, changing files; tool, another tool (an MCP tool, a web fetch); network, network access outside the sandbox; other, anything else
-        title: { type: string, description: "What is asked, in a short line (as the runtime says it)" }
+          enum: [command, file_change, tool, network, other, manage]
+          description: command, a shell command; file_change, changing files; tool, another tool (an MCP tool, a web fetch); network, network access outside the sandbox; other, anything else; manage, an Agent creating, changing or deleting a project or an Agent through loopctl (see manage)
+        title: { type: string, description: "What is asked, in a short line (as the runtime says it; for manage, as Loop Now says it)" }
         detail:
           type: [string, "null"]
           description: |
@@ -13546,14 +13609,146 @@ components:
           type: string
           enum: [pending, approved, rejected, cancelled]
         answeredAt: { type: [string, "null"], format: date-time }
+        answeredVia:
+          description: |
+            How it was answered: this_computer, in the console on this computer; remote, in the console through remote
+            access (a phone or another paired device); inbox, as its Inbox question; full_mode, approved without asking
+            because the Agent's permission mode is full (only manage requests are recorded that way, so the record of
+            who changed what stays complete). null while pending, when cancelled, and for requests answered before
+            Loop Now recorded it.
+          type: [string, "null"]
+          enum: [this_computer, remote, inbox, full_mode, null]
         reason:
           type: [string, "null"]
-          description: On a rejected request, what the person typed, which the runtime was given; on a cancelled one, why (reply_stopped, reply_ended, process_exited); null otherwise
+          description: On a rejected request, what the person typed, which the runtime was given; on a cancelled one, why (reply_stopped, reply_ended, process_exited, or for manage call_ended when the loopctl call ended and timed_out when no one answered in time); null otherwise
         browser:
           description: For a browser action (Loop Now's browser tools), what it does and on which site; it can then also be answered with approve_site. null for anything else.
           anyOf:
             - $ref: "#/components/schemas/PermissionBrowserAction"
             - type: "null"
+        manage:
+          description: For kind manage, exactly what the Agent asks to change; null for anything else.
+          anyOf:
+            - $ref: "#/components/schemas/PermissionManage"
+            - type: "null"
+
+    PermissionManage:
+      description: |
+        What an Agent asks to change in projects and Agents (a permission request of kind manage). A platform Agent may
+        create, rename and delete projects, set and clear their Manager, and create, change and delete Agents in any
+        project and on the platform; a project's current Manager may create, change and delete Agents in its own project
+        (see the Agent API's manage operations). Each action is asked about with such a request and waits for the
+        answer, unless the asking Agent's permission mode is full; deleting is always asked about. An action done in full
+        mode is still recorded, approved, with answeredVia full_mode. Loop Now checks that the Agent may do it before it
+        asks, and does it only when approved.
+      type: object
+      required: [action, target, asker, changes, createsFolder]
+      additionalProperties: false
+      properties:
+        action:
+          type: string
+          enum: [create_project, rename_project, delete_project, set_manager, clear_manager, create_agent, update_agent, delete_agent]
+        target: { $ref: "#/components/schemas/PermissionManageTarget" }
+        asker: { $ref: "#/components/schemas/PermissionManageAsker" }
+        changes:
+          description: |
+            What changes, in this order: name, project, folder, model, permissionMode, workingDirectory, thinkingLevel,
+            serviceTier, manager, prompt. A create lists what the new project or Agent gets (from null); an update only
+            what changes (from, to); a delete what goes (to null).
+          type: array
+          items: { $ref: "#/components/schemas/PermissionManageChange" }
+        createsFolder:
+          type: boolean
+          description: For create_project with a folder, true when the folder does not exist yet and is created on approval; false otherwise
+
+    PermissionManageTarget:
+      description: The project or Agent the action is about
+      type: object
+      required: [kind, id, name, projectId, projectName]
+      additionalProperties: false
+      properties:
+        kind: { type: string, enum: [project, agent] }
+        id:
+          type: [string, "null"]
+          format: uuid
+          description: Its ID; for a create, null until it is approved and done
+        name: { type: string, description: "Its name (for a rename, the current name)" }
+        projectId:
+          type: [string, "null"]
+          format: uuid
+          description: For an Agent, its project; null for a platform Agent, and for kind project its own ID
+        projectName: { type: [string, "null"], description: "For an Agent, its project's name; null for a platform Agent, and for kind project its own name" }
+
+    PermissionManageAsker:
+      description: The Agent that asks, as it is when it asks
+      type: object
+      required: [agentId, name, projectId, projectName, isManager, permissionMode]
+      additionalProperties: false
+      properties:
+        agentId: { type: string, format: uuid }
+        name: { type: string }
+        projectId: { type: [string, "null"], format: uuid, description: "Its project; null for a platform Agent" }
+        projectName: { type: [string, "null"] }
+        isManager: { type: boolean, description: "Whether it is its project's Manager" }
+        permissionMode: { $ref: "#/components/schemas/PermissionMode" }
+
+    PermissionManageChange:
+      description: |
+        One thing that changes. Values are plain text: name and project are names; folder and workingDirectory absolute
+        paths; model is `<provider>/<modelId>` (see ModelRef); permissionMode, thinkingLevel and serviceTier their enum
+        values; manager the name of the project's Manager (from: the current one, to: the new one; null: none); prompt
+        the Prompt's text, at most 16 KiB (a longer one ends with "…"). null is none (a new value, a removed one).
+      type: object
+      required: [field, from, to]
+      additionalProperties: false
+      properties:
+        field:
+          type: string
+          enum: [name, project, folder, model, permissionMode, workingDirectory, thinkingLevel, serviceTier, manager, prompt]
+        from: { type: [string, "null"] }
+        to: { type: [string, "null"] }
+
+    ManagedAgent:
+      description: An Agent as the Agent API's manage operations show it (no credentials, accounts or CLI selections)
+      type: object
+      required: [id, scope, projectId, projectName, isManager, name, address, model, runtime, prompt, promptVersion, workingDirectory, useLocalConfig, chromeAccess, permissionMode, thinkingLevel, serviceTier, busy, createdAt, updatedAt]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        scope: { $ref: "#/components/schemas/AgentScope" }
+        projectId: { type: [string, "null"], format: uuid }
+        projectName: { type: [string, "null"] }
+        isManager: { type: boolean }
+        name: { type: string }
+        address: { type: [string, "null"], description: "Inbox address, as Agent.address" }
+        model: { $ref: "#/components/schemas/ModelRef" }
+        runtime: { $ref: "#/components/schemas/AgentRuntime" }
+        prompt: { type: string }
+        promptVersion: { type: integer, format: int64, minimum: 1 }
+        workingDirectory: { type: [string, "null"] }
+        useLocalConfig: { type: boolean }
+        chromeAccess: { type: boolean }
+        permissionMode: { $ref: "#/components/schemas/PermissionMode" }
+        thinkingLevel:
+          anyOf:
+            - $ref: "#/components/schemas/ThinkingLevel"
+            - type: "null"
+        serviceTier:
+          anyOf:
+            - $ref: "#/components/schemas/CodexServiceTier"
+            - type: "null"
+        busy: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    ManagedAgentList:
+      type: object
+      required: [agents]
+      additionalProperties: false
+      properties:
+        agents:
+          type: array
+          items: { $ref: "#/components/schemas/ManagedAgent" }
 
 
     BrowserState:
@@ -13748,17 +13943,23 @@ components:
     TimelinePermissionRequest:
       description: A permission request of this run (see PermissionRequest); at is when it was asked, answeredAt when it was answered or cancelled
       type: object
-      required: [type, at, requestId, kind, title, state, answeredAt, reason]
+      required: [type, at, requestId, kind, title, state, answeredAt, answeredVia, reason, manage]
       additionalProperties: false
       properties:
         type: { type: string, enum: [permission_request] }
         at: { type: string, format: date-time }
         requestId: { type: string, format: uuid }
-        kind: { type: string, enum: [command, file_change, tool, network, other] }
+        kind: { type: string, enum: [command, file_change, tool, network, other, manage] }
         title: { type: string }
         state: { type: string, enum: [pending, approved, rejected, cancelled] }
         answeredAt: { type: [string, "null"], format: date-time }
+        answeredVia: { type: [string, "null"], enum: [this_computer, remote, inbox, full_mode, null] }
         reason: { type: [string, "null"] }
+        manage:
+          description: For kind manage, what it changes (see PermissionRequest.manage); the console keeps an answered one in the reply as one line
+          anyOf:
+            - $ref: "#/components/schemas/PermissionManage"
+            - type: "null"
 
     BackgroundTask:
       description: |
@@ -14089,6 +14290,13 @@ components:
       required: [id, status, phase, endReason, errorCode, errorMessage, configVersion, whenBusy, queuedAt, startedAt, runningAt, abortRequestedAt, endedAt, tools, usage, usageReported, model, selection, backgroundTasks]
       additionalProperties: false
       properties:
+        manageRequests:
+          description: |
+            The turn's manage permission requests (an Agent changing projects or Agents, see PermissionManage) that were
+            answered or cancelled, oldest first; the console keeps each in the reply as one line (pending ones are in
+            AgentStatus.permissionRequests). Omitted when there are none.
+          type: array
+          items: { $ref: "#/components/schemas/PermissionRequest" }
         triggerInboxMessageId:
           description: ID of the original Inbox message that triggered this turn's platform reminder; omitted for history without a triggering message and for ordinary sources
           type: string
