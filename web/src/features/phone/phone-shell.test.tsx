@@ -14,11 +14,13 @@ import {
   makePermissionRequest,
   makeRun,
   makeStatus,
+  platformAgentsUrl,
   toListItem,
 } from '@/test/api'
 import { renderChat } from '@/test/chat'
 import { agentParty, consoleParty, makeInboxMessage, pendingOf } from '@/test/inbox'
 import { tasksPath } from '@/api/tasks'
+import { agentPath } from '@/lib/scope'
 import { defaultProject, projectsUrl } from '@/test/api'
 import { makeTaskDetail, taskListHandler } from '@/test/tasks'
 import { renderRoutes } from '@/test/render'
@@ -240,6 +242,26 @@ describe('phone shell', () => {
     const back = await within(await bar()).findByRole('link', { name: 'Settings' })
     expect(back).toHaveAttribute('href', '/settings')
     expect(router.state.location.pathname).toBe('/settings/general')
+  })
+
+  it('Settings offers Get started while the first run is not done: it leads back to the Guide, and is gone once the first run is done', async () => {
+    const guide = makeAgent({ id: '00000000-0000-7000-8000-00000000a009', scope: 'platform', projectId: null, name: 'Guide' })
+    server.use(http.get(platformAgentsUrl, () => HttpResponse.json({ agents: [toListItem(guide)] })), http.get(agentsUrl, () => HttpResponse.json({ agents: [] })), ...baseHandlers([guide]))
+    window.localStorage.setItem('loop-now.firstRun', JSON.stringify({ guideId: guide.id }))
+    const user = userEvent.setup()
+    const first = renderRoutes(routes, '/settings')
+    const start = await screen.findByRole('link', { name: /Get started/ })
+    expect(start).toHaveAttribute('href', '/start')
+    // An AI coding tool is ready and the Guide exists; seeing the Guide's last reply is the step left.
+    await waitFor(() => expect(start).toHaveTextContent('1 step left'))
+    await user.click(start)
+    await waitFor(() => expect(first.router.state.location.pathname).toBe(agentPath({ kind: 'platform' }, guide.id, 'chat')))
+    first.unmount()
+
+    window.localStorage.setItem('loop-now.firstRun', JSON.stringify({ guideId: guide.id, done: true }))
+    renderRoutes(routes, '/settings')
+    await screen.findByRole('region', { name: 'Platform' })
+    expect(screen.queryByRole('link', { name: /Get started/ })).toBeNull()
   })
 
   it('inside the phone app the console tells the app it draws its own bar and offers the app actions', async () => {
