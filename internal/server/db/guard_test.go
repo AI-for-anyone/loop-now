@@ -78,3 +78,42 @@ func TestWriteGuard(t *testing.T) {
 		t.Fatalf("write inside the check: %v", err)
 	}
 }
+
+// An OnRollback hook runs when the transaction does not commit, while it still holds the write connection: a writer
+// waiting meanwhile gets the connection only after the hook returned. It does not run after a commit.
+func TestOnRollbackRunsBeforeTheConnectionIsReleased(t *testing.T) {
+	d := openTest(t)
+	ctx := context.Background()
+	mustExec(t, d, `CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT NOT NULL) STRICT`)
+
+	ran := 0
+	if err := d.InTx(ctx, func(tx *Tx) error { tx.OnRollback(func() { ran++ }); return nil }); err != nil || ran != 0 {
+		t.Fatalf("committed: %v, hook ran %d times", err, ran)
+	}
+
+	var wg sync.WaitGroup
+	var hookDone, otherDone time.Time
+	failed := errors.New("failed after the folder was made")
+	err := d.InTx(ctx, func(tx *Tx) error {
+		tx.OnRollback(func() {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if _, err := d.Exec(ctx, `INSERT INTO t (v) VALUES ('retry')`); err != nil {
+					t.Error(err)
+				}
+				otherDone = time.Now()
+			}()
+			time.Sleep(50 * time.Millisecond)
+			hookDone = time.Now()
+		})
+		return failed
+	})
+	wg.Wait()
+	if !errors.Is(err, failed) {
+		t.Fatalf("rolled back: %v", err)
+	}
+	if !otherDone.After(hookDone) {
+		t.Fatalf("a write committed before the rollback hook returned (hook %v, other %v)", hookDone, otherDone)
+	}
+}

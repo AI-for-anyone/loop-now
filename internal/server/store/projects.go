@@ -58,11 +58,11 @@ func (s *Store) CreateProject(ctx context.Context, orgID uuid.UUID, name string)
 
 // CreateProjectWithDirectories creates a project with its local directories in one transaction. ready, when set, runs
 // inside it once the rows are written (to make a folder the project needs); its error rolls everything back. The undo
-// it returns runs when the transaction did not commit (ready's own error included), and never otherwise: a create
-// refused before ready (a taken name) undoes nothing, so it never removes what another create made.
+// it returns runs when the transaction does not commit (ready's own error, a cancel or a failed commit), before the
+// write connection is released, so no other create can take the folder before it is undone; it never runs after a
+// commit. A create refused before ready (a taken name) undoes nothing, so it never removes what another create made.
 func (s *Store) CreateProjectWithDirectories(ctx context.Context, orgID uuid.UUID, name string, dirs []LocalDirectoryEntry, ready func() (undo func(), err error)) (Project, error) {
 	id := uuid.Must(uuid.NewV7())
-	var undo func()
 	err := s.inTx(ctx, func(tx *db.Tx) error {
 		if _, err := tx.Exec(ctx, `INSERT INTO projects (id, organization_id, name) VALUES ($1, $2, $3)`, id, orgID, name); err != nil {
 			return projectNameConflict(err, name)
@@ -73,16 +73,15 @@ func (s *Store) CreateProjectWithDirectories(ctx context.Context, orgID uuid.UUI
 			}
 		}
 		if ready != nil {
-			var err error
-			undo, err = ready()
+			undo, err := ready()
+			if undo != nil {
+				tx.OnRollback(undo)
+			}
 			return err
 		}
 		return nil
 	})
 	if err != nil {
-		if undo != nil {
-			undo()
-		}
 		return Project{}, err
 	}
 	return s.GetProject(ctx, id)

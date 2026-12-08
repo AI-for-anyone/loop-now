@@ -391,3 +391,32 @@ func TestCreateProjectWithDirectoriesUndo(t *testing.T) {
 		t.Fatalf("projects: %+v %v", list, err)
 	}
 }
+
+// A create that fails after making its folder undoes it before any other write can start: a retry of the same project
+// waiting meanwhile commits only after the undo returned, so the undo never removes the retry's folder.
+func TestCreateProjectWithDirectoriesUndoBeforeARetry(t *testing.T) {
+	e := newProjEnv(t)
+	dirs := []store.LocalDirectoryEntry{{Path: "/tmp/hello-world"}}
+	var wg sync.WaitGroup
+	var undoneAt, retriedAt time.Time
+	var retryErr error
+	_, err := e.s.CreateProjectWithDirectories(e.ctx, e.dc.Organization.ID, "hello-world", dirs, func() (func(), error) {
+		return func() {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				_, retryErr = e.s.CreateProjectWithDirectories(e.ctx, e.dc.Organization.ID, "hello-world", dirs, nil)
+				retriedAt = time.Now()
+			}()
+			time.Sleep(50 * time.Millisecond)
+			undoneAt = time.Now()
+		}, context.Canceled
+	})
+	wg.Wait()
+	if err == nil || retryErr != nil {
+		t.Fatalf("first: %v, retry: %v", err, retryErr)
+	}
+	if !retriedAt.After(undoneAt) {
+		t.Fatalf("the retry committed before the failed create's undo returned (undo %v, retry %v)", undoneAt, retriedAt)
+	}
+}
