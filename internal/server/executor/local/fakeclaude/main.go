@@ -25,6 +25,11 @@
 //	                   prints it: the first repeated for each of its two content blocks), with a sub-Agent's call and a
 //	                   synthetic message between them, then reply summed; the result names the session's model with a
 //	                   [1m] context marker
+//	fake:streamcalls   make two model calls as the API stream gives them (claude --include-partial-messages): each
+//	                   message_start carries the input and cache counts, message_delta the output count; the first
+//	                   thinks and calls Bash, whose result comes 60 ms after it ended, the second replies streamed; 40 ms
+//	                   pass before each call's first output and 80 ms of output; the result's modelUsage gives the
+//	                   model's contextWindow (200000)
 //	fake:background <dur> <cmd>
 //	                   run <cmd> with the Bash tool in the background (as Claude Code 2.1.332 reports it: background_tasks_changed,
 //	                   task_started, a tool result naming the task and its output file), reply started; <dur> after this
@@ -684,6 +689,35 @@ func turn(f flags, sess *session, model, text string, images, prior int, lines c
 		reply(model, "waited")
 	case "fake:model":
 		reply(model, "model="+model+" effort="+f.effort)
+	case "fake:streamcalls":
+		id := "toolu_stream_1"
+		start := func(msg string, input, write, read int) {
+			stream(nil, map[string]any{"type": "message_start", "message": map[string]any{"id": msg, "model": model,
+				"usage": map[string]any{"input_tokens": input, "cache_creation_input_tokens": write, "cache_read_input_tokens": read, "output_tokens": 1}}})
+			time.Sleep(40 * time.Millisecond)
+		}
+		end := func(output int) {
+			stream(nil, map[string]any{"type": "message_delta", "delta": map[string]any{"stop_reason": "end_turn"}, "usage": map[string]any{"output_tokens": output}})
+			stream(nil, map[string]any{"type": "message_stop"})
+		}
+		start("msg_stream_1", 120, 800, 15000)
+		stream(nil, map[string]any{"type": "content_block_start", "index": 0, "content_block": map[string]any{"type": "thinking", "thinking": ""}})
+		time.Sleep(80 * time.Millisecond)
+		stream(nil, map[string]any{"type": "content_block_start", "index": 1, "content_block": map[string]any{"type": "tool_use", "id": id, "name": "Bash", "input": map[string]any{}}})
+		emit(map[string]any{"type": "assistant", "parent_tool_use_id": nil, "message": map[string]any{"id": "msg_stream_1", "model": model, "content": []any{map[string]any{"type": "tool_use", "id": id, "name": "Bash", "input": map[string]any{"command": "true"}}}}})
+		end(42)
+		time.Sleep(60 * time.Millisecond)
+		emit(map[string]any{"type": "user", "parent_tool_use_id": nil, "message": map[string]any{"role": "user", "content": []any{map[string]any{"type": "tool_result", "tool_use_id": id, "content": "ok", "is_error": false}}}})
+		start("msg_stream_2", 30, 0, 15950)
+		lastReply = "streamed"
+		stream(nil, map[string]any{"type": "content_block_start", "index": 0, "content_block": map[string]any{"type": "text", "text": ""}})
+		stream(nil, map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": "text_delta", "text": "stream"}})
+		time.Sleep(80 * time.Millisecond)
+		stream(nil, map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": "text_delta", "text": "ed"}})
+		end(25)
+		usage = map[string]any{model: map[string]any{"inputTokens": 150, "outputTokens": 67, "cacheReadInputTokens": 30950, "cacheCreationInputTokens": 800, "contextWindow": 200000}}
+		result(map[string]any{"subtype": "success", "is_error": false, "result": lastReply, "terminal_reason": "completed", "modelUsage": usage}, usage)
+		return
 	case "fake:usage2":
 		usage["claude-helper-fake"] = map[string]any{"inputTokens": 1, "outputTokens": 1, "cacheReadInputTokens": 0, "cacheCreationInputTokens": 0, "thinkingTokens": 7}
 		reply(model, "two models")

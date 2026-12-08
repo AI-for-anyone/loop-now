@@ -69,6 +69,10 @@ func (f *followUp) ToolStarted(id, name string) {
 func (f *followUp) ToolEnded(id, name string, failed bool) {
 	f.do(func(k runturn.Sink) { k.ToolEnded(id, name, failed) })
 }
+// ModelCall passes on a model call of the reply, with the times it happened at (the run may take the reply later).
+func (f *followUp) ModelCall(c runturn.Call) {
+	f.do(func(k runturn.Sink) { runturn.ModelCall(k, c) })
+}
 func (f *followUp) ToolCommand(id, name, command string) {
 	f.do(func(k runturn.Sink) {
 		if c, ok := k.(interface {
@@ -299,7 +303,8 @@ func (e *Executor) executeFollowUp(ctx context.Context, r *run, req executor.Req
 	}
 	f.take(req.RunID, sinkAdapter{s: sink, cwd: cwd, command: func(id, name, command string) {
 		e.toolCommand(req.AgentID, req.RunID, id, name, command)
-	}, event: func(typ string, data map[string]any) { e.event(req.AgentID, &req.RunID, typ, data) }, open: open})
+	}, event: func(typ string, data map[string]any) { e.event(req.AgentID, &req.RunID, typ, data) }, open: open,
+		calls: newRunCalls(func(c executor.ModelCall) { e.modelCall(req.AgentID, req.RunID, c) })})
 	select {
 	case <-f.done:
 	case <-ctx.Done():

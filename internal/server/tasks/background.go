@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -55,6 +56,65 @@ func (o *Observer) BackgroundTask(runtime uuid.UUID, t executor.BackgroundTask) 
 	if err := EmitNodeBackgroundTasks(ctx, o.Store, turn); err != nil {
 		o.failed(runtime, &t.RunID, err)
 	}
+}
+
+var _ executor.CallObserver = (*Observer)(nil)
+
+// ModelCall implements executor.CallObserver: a call of a task instance's turn is kept on the turn and goes to the
+// task's event stream; other calls take the regular path.
+func (o *Observer) ModelCall(runtime, run uuid.UUID, c executor.ModelCall) {
+	ctx, cancel := context.WithTimeout(context.Background(), o.Timeout)
+	defer cancel()
+	inst, err := o.Store.TaskInstance(ctx, runtime)
+	if store.IsNotFound(err) {
+		if co, ok := o.Normal.(executor.CallObserver); ok {
+			co.ModelCall(runtime, run, c)
+		}
+		return
+	}
+	if err != nil {
+		o.failed(runtime, &run, err)
+		return
+	}
+	turn, err := o.Store.TaskTurn(ctx, run)
+	if err == nil && turn.RuntimeID != runtime {
+		err = errors.New("the task turn does not match the runtime instance")
+	}
+	if err != nil {
+		o.failed(runtime, &run, err)
+		return
+	}
+	call := runrecord.StoredModelCall(inst.AgentID, turn.ID, c)
+	if err := o.Store.SaveModelCall(ctx, call, true); err != nil {
+		o.failed(runtime, &run, err)
+		return
+	}
+	if turn.NodeRunID == uuid.Nil {
+		return
+	}
+	ev := apitypes.TaskNodeCallUpdated{TaskID: turn.TaskID, NodeRunID: turn.NodeRunID, RunID: turn.ID, Call: apitypes.FromModelCall(call)}
+	if err := o.Store.AppendTaskEvent(ctx, turn.TaskID, apitypes.EventNodeCall, ev); err != nil {
+		o.failed(runtime, &run, err)
+	}
+}
+
+// NodeCallStats are the call figures of a node's conversation (its turns), for the console.
+func (s *Service) NodeCallStats(ctx context.Context, p auth.Principal, task, node uuid.UUID) (apitypes.CallStats, error) {
+	if p.Kind != auth.KindConsole {
+		return apitypes.CallStats{}, apperr.Forbidden("Only the console can read a node's call figures.")
+	}
+	record, err := s.Store.GetTask(ctx, task)
+	if err != nil {
+		return apitypes.CallStats{}, err
+	}
+	if !slices.ContainsFunc(record.View.Nodes, func(n taskmodel.NodeRun) bool { return n.ID == node }) {
+		return apitypes.CallStats{}, apperr.NotFound("Task node")
+	}
+	stats, err := s.Store.NodeCallStats(ctx, node)
+	if err != nil {
+		return apitypes.CallStats{}, err
+	}
+	return apitypes.FromCallStats(stats), nil
 }
 
 // NodeBackgroundTasks is the running list of a node: the tasks its turns started that still run.

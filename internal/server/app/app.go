@@ -509,6 +509,7 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 	a.Tasks.Coord = a.Coord
 	recorder.StatusChanged = a.Conv.EmitAgentStatus
 	recorder.BackgroundChanged = a.Conv.BackgroundChanged
+	recorder.CallChanged = a.Conv.CallChanged
 	a.Executor.SetFollowUps(a.Conv)
 	a.Config.AgentChanged = a.Conv.EmitAgentStatus
 	if err = a.configureCLIImport(ctx, cfg, o, templates, res.WorkRoot); err != nil {

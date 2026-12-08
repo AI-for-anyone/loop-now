@@ -173,6 +173,20 @@ type BackgroundObserver interface {
 	BackgroundTask(agentID uuid.UUID, t BackgroundTask)
 }
 
+// ModelCall is one model call of a run as its CLI reports it: Seq numbers the run's calls from 1; a figure the CLI
+// does not give is nil (see runturn.Call).
+type ModelCall struct {
+	Seq                                                   int
+	StartedAt, FirstTokenAt, EndedAt                      *time.Time
+	Input, CacheRead, CacheWrite, Output, Context, Window *int64
+}
+
+// CallObserver is an Observer that also keeps model calls: the executor reports a call of a run when it starts giving
+// output and again when it ends (the same Seq). agentID is the executor's Agent (for a task instance, its runtime id).
+type CallObserver interface {
+	ModelCall(agentID, runID uuid.UUID, c ModelCall)
+}
+
 // Expected failures of stopping background tasks.
 var (
 	// ErrBackgroundNotFound: no task with this id runs on the Agent's runtime process.

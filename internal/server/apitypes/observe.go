@@ -115,9 +115,10 @@ type AnomalyPage struct {
 
 // RunTimeline mirrors the RunTimeline schema. Each item in Entries is one of the Timeline* structures below, in time order.
 type RunTimeline struct {
-	Run     Run         `json:"run"`
-	Entries []any       `json:"entries"`
-	Usage   UsageTotals `json:"usage"`
+	Run     Run             `json:"run"`
+	Entries []any           `json:"entries"`
+	Usage   UsageTotals     `json:"usage"`
+	Calls   []ModelCallStat `json:"calls"`
 }
 
 // Timeline entry types.
