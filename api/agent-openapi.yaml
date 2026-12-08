@@ -9869,8 +9869,11 @@ components:
           description: |
             A folder on this computer bound as the project's first local directory (see putProjectLocalDirectories):
             an absolute path, or one starting with `~/` for the home folder of the person running Loop Now. It is
-            created, with its parents, when it does not exist yet. A path that is not absolute, or that exists and is not
-            a folder, returns 422 (field folder). Omitted: the project gets no local directory.
+            created, with its parents, when it does not exist yet. A path that is not absolute, that exists and is not a
+            folder, or that a local directory may not be (see putProjectLocalDirectories, for example one with a control
+            character) returns 422 (field folder), checked before an Agent's request is asked about. The project, its local
+            directory and the folder are made together or not at all; folders made for a create that fails are removed
+            again (a folder that was there before is left alone). Omitted: the project gets no local directory.
 
     ProjectUpdate:
       type: object
