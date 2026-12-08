@@ -134,8 +134,11 @@ function buildDemo(outDir: string) {
   const web = join(repoRoot, 'web')
   const vite = join(web, 'node_modules', 'vite', 'bin', 'vite.js')
   if (!existsSync(vite)) {
-    // web/ pins npm's exact version (engine-strict); the demo needs only its packages, whichever npm installs them.
-    execFileSync('npm', ['ci', '--no-audit', '--no-fund', '--engine-strict=false'], { cwd: web, stdio: 'inherit' })
+    // web/ pins npm's exact version (engine-strict); the demo needs only its packages, whichever npm installs them. The
+    // docs build runs with NODE_ENV=production (VitePress sets it), under which npm would leave out the dev packages,
+    // Vite among them: ask for them, and install without that variable.
+    const { NODE_ENV: _, ...env } = process.env
+    execFileSync('npm', ['ci', '--include=dev', '--no-audit', '--no-fund', '--engine-strict=false'], { cwd: web, env, stdio: 'inherit' })
   }
   execFileSync(process.execPath, [vite, 'build', '--config', 'vite.demo.config.ts', '--outDir', outDir, '--emptyOutDir', '--logLevel', 'warn'], {
     cwd: web,
