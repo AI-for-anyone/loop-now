@@ -9,6 +9,7 @@ import { t } from '@/i18n'
 import { useRuntimeLookup } from '@/lib/runtime'
 import { cn } from '@/lib/utils'
 import { PermissionModeIcon } from './PermissionModePicker'
+import { promptDiff, type DiffLine } from './prompt-diff'
 import { usePermissionAnswer } from './usePermissionAnswer'
 
 type Request = Schemas['PermissionRequest']
@@ -69,7 +70,7 @@ function Value({ change, value, manage }: { change: Change; value: string | null
   }
 }
 
-type Row = { field: Change['field']; label: string; from?: ReactNode; to: ReactNode; note?: ReactNode; wide?: boolean }
+type Row = { field: Change['field']; label: string; from?: ReactNode; to: ReactNode; note?: ReactNode; wide?: boolean; diff?: DiffLine[] }
 
 // The rows of the card: each change, from → to when it changes something there was; what a create gets; what a delete removes.
 function rowsOf(manage: Manage): Row[] {
@@ -81,6 +82,8 @@ function rowsOf(manage: Manage): Row[] {
     if (change.field === 'permissionMode' && change.to === manage.asker.permissionMode && manage.action === 'create_agent') row.note = m.modeSame(manage.asker.name)
     if (change.field === 'manager' && manage.action === 'create_agent') row.note = change.from ? m.replaces(change.from) : m.roleNote
     if (change.field === 'prompt') row.wide = true
+    // A Prompt that changes: the part that differs, as lines removed and added (a long Prompt would hide where it changes).
+    if (change.field === 'prompt' && change.from !== null && change.to !== null && !isDelete(manage)) row.diff = promptDiff(change.from, change.to)
     return row
   })
 }
@@ -119,7 +122,28 @@ function Rows({ rows }: { rows: Row[] }) {
       {wide.map((row) => (
         <div key={row.field} data-field={row.field} className="col-span-full grid min-w-0 content-start gap-0.5 bg-surface-subtle px-3 py-2">
           <dt className="text-[12px] font-medium text-ink-500">{row.label}</dt>
-          <dd className="max-h-40 min-w-0 overflow-auto font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap text-ink-700 [overflow-wrap:anywhere]">{row.to}</dd>
+          {row.diff ? (
+            <dd data-diff="" className="max-h-60 min-w-0 overflow-auto py-0.5 font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap text-ink-700 [overflow-wrap:anywhere]">
+              {row.diff.map((line, index) => {
+                // Removed and added lines are <del> and <ins>, so a screen reader says which is which.
+                const Line = line.kind === 'removed' ? 'del' : line.kind === 'added' ? 'ins' : 'span'
+                return (
+                  <Line
+                    key={index}
+                    data-diff-line={line.kind}
+                    className={cn(
+                      'block min-h-[1.6em] border-l-2 pl-2 no-underline',
+                      line.kind === 'removed' ? 'border-l-diff-del-fg bg-diff-del-bg text-diff-del-fg' : line.kind === 'added' ? 'border-l-diff-add-fg bg-diff-add-bg text-diff-add-fg' : 'border-l-transparent',
+                    )}
+                  >
+                    {line.text}
+                  </Line>
+                )
+              })}
+            </dd>
+          ) : (
+            <dd className="max-h-40 min-w-0 overflow-auto font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap text-ink-700 [overflow-wrap:anywhere]">{row.to}</dd>
+          )}
         </div>
       ))}
     </dl>

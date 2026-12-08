@@ -62,6 +62,29 @@ describe("The Guide's last reply of the first run", () => {
     expect(await screen.findByRole('dialog', { name: 'index.html' })).toBeInTheDocument()
   })
 
+  it('says so when the project folder was moved away', async () => {
+    const moved = http.get(apiUrl(`/projects/${hello.id}/local-directories`), () =>
+      HttpResponse.json({ revision: 1, directories: [{ path: folder, note: null, status: 'missing' }] }),
+    )
+    await renderChat({ messages: lastReply(), handlers: [moved, ...handlers] })
+    const drawer = await screen.findByRole('dialog', { name: 'index.html' })
+    expect(await within(drawer).findByRole('alert')).toHaveTextContent('This page cannot be found')
+    expect(within(drawer).queryByTitle('Page index.html')).toBeNull()
+  })
+
+  it('opens a page in a Windows folder', async () => {
+    const windowsFolder = 'C:\\Users\\alex\\Loop Now\\hello-world'
+    const windowsUrl = apiUrl(`/projects/${hello.id}/local-directories/raw/C%3A/Users/alex/Loop%20Now/hello-world/index.html`)
+    const onWindows = [
+      http.get(apiUrl(`/projects/${hello.id}/local-directories`), () => HttpResponse.json({ revision: 1, directories: [{ path: windowsFolder, note: null, status: 'ok' }] })),
+      http.get(windowsUrl, () => new HttpResponse('<', { status: 206, headers: { 'content-type': 'text/html' } })),
+    ]
+    await renderChat({ messages: lastReply(), handlers: [...onWindows, ...handlers] })
+    const drawer = await screen.findByRole('dialog', { name: 'index.html' })
+    expect(within(drawer).getByText(`${windowsFolder}\\index.html`)).toBeInTheDocument()
+    expect(await within(drawer).findByTitle('Page index.html')).toHaveAttribute('src', windowsUrl)
+  })
+
   it('says so when the page is gone', async () => {
     await renderChat({ messages: lastReply(), handlers: [http.get(pageUrl, () => new HttpResponse(null, { status: 404 })), ...handlers] })
     const drawer = await screen.findByRole('dialog', { name: 'index.html' })

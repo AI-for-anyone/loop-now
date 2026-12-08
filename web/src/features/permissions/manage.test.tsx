@@ -77,6 +77,27 @@ describe('An Agent asking to change projects or Agents', () => {
     expect(line).toHaveTextContent('by you')
   })
 
+  it('a Prompt that changes shows the lines removed and added, not only the new text', async () => {
+    const changePrompt = makePermissionRequest({
+      agentId: guide.id,
+      runId: running.id,
+      kind: 'manage',
+      title: 'Guide wants to change the Agent writer',
+      detail: null,
+      manage: manage({
+        action: 'update_agent',
+        target: { kind: 'agent', id: '0192f1a2-0000-7000-8000-0000000000c1', name: 'writer', projectId: null, projectName: null },
+        changes: [{ field: 'prompt', from: '…Check the tests.\nWrite in US English.\n', to: '…Check the tests.\nWrite in UK English.\n' }],
+      }),
+    })
+    const { emit } = await renderChat({ agent: guide, messages: [makeMessage({ text: 'Make writer use UK English', run: running })] })
+    await emit('snapshot', snapshot([changePrompt]))
+    const prompt = (await screen.findByRole('heading', { name: /change the Agent “writer”/ })).closest('[data-permission-request]')!.querySelector('[data-field="prompt"]') as HTMLElement
+    expect(within(prompt).getByText('Write in US English.')).toHaveAttribute('data-diff-line', 'removed')
+    expect(within(prompt).getByText('Write in UK English.')).toHaveAttribute('data-diff-line', 'added')
+    expect(within(prompt).getByText('…Check the tests.')).toHaveAttribute('data-diff-line', 'same')
+  })
+
   it('a delete is red, says what goes and what stays, and its button says Delete', async () => {
     const { emit } = await renderChat({ agent: guide, messages: [makeMessage({ text: 'Tidy up', run: running })] })
     await emit('snapshot', snapshot([deleteAgent]))

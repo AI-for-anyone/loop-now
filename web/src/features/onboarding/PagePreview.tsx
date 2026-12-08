@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { ExternalLinkIcon } from 'lucide-react'
 import type { Schemas } from '@/api/client'
-import { projectLocalDirectoryRawURL } from '@/api/folders'
+import { isWindowsPath, projectLocalDirectoryRawURL } from '@/api/folders'
 import { getProjectLocalDirectories, localModeKeys } from '@/api/local-mode'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -11,15 +11,21 @@ import type { FirstRunDone } from './done-marker'
 
 const copy = t.onboarding.page
 
-// Where the page is on this computer: in the project's folder (its first local directory that exists), as the Guide said.
-function usePagePath(project: Schemas['Project'] | undefined, page: string): string | null {
+// The page's path in a folder, with the folder's own separator (a backslash in a Windows folder).
+function inFolder(folder: string, page: string): string {
+  return isWindowsPath(folder) ? `${folder.replace(/\\+$/, '')}\\${page.replace(/\//g, '\\')}` : `${folder.replace(/\/+$/, '')}/${page}`
+}
+
+// Where the page is on this computer: in the project's folder (its first local directory that exists), as the Guide said. gone: the
+// project's folders are known and none of them is there (moved or deleted), so there is no page to show.
+function usePagePath(project: Schemas['Project'] | undefined, page: string): { path: string | null; gone: boolean } {
   const directories = useQuery({
     queryKey: localModeKeys.projectDirectories(project?.id ?? ''),
     queryFn: () => getProjectLocalDirectories(project!.id),
     enabled: Boolean(project),
   })
   const folder = directories.data?.directories.find((directory) => directory.status === 'ok')?.path
-  return folder ? `${folder.replace(/\/+$/, '')}/${page}` : null
+  return { path: folder ? inFolder(folder, page) : null, gone: directories.isError || (directories.isSuccess && !folder) }
 }
 
 // Whether the file is there: the first byte of it, read the way the frame reads it.
@@ -36,11 +42,11 @@ function usePageThere(url: string | null) {
 // the page in a frame. The file is served sandboxed (GET /projects/{projectId}/local-directories/raw/{path}), so it can never act as the
 // console.
 export function PagePreview({ done, project, open, onOpenChange }: { done: FirstRunDone; project: Schemas['Project'] | undefined; open: boolean; onOpenChange: (open: boolean) => void }) {
-  const path = usePagePath(project, done.page)
+  const { path, gone } = usePagePath(project, done.page)
   const url = project && path ? projectLocalDirectoryRawURL(project.id, path) : null
   const there = usePageThere(open ? url : null)
   const name = done.page.split('/').at(-1) ?? done.page
-  const missing = there.data === false || there.isError || (project === undefined && open)
+  const missing = there.data === false || there.isError || (open && (project === undefined || gone))
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent aria-describedby={undefined} className="md:max-w-[min(680px,56vw)]">
