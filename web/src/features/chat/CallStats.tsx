@@ -148,7 +148,7 @@ export function CallStatsCard({ figures: f, className }: { figures: CallFigures;
             aria-expanded={details}
             aria-controls={detailsId}
             onClick={() => setDetails((open) => !open)}
-            className="inline-flex cursor-pointer items-center gap-0.5 rounded-md px-1 font-semibold text-riso-blue outline-none hover:underline focus-visible:shadow-focus"
+            className="inline-flex shrink-0 cursor-pointer items-center gap-0.5 rounded-md px-1 font-semibold whitespace-nowrap text-riso-blue outline-none hover:underline focus-visible:shadow-focus"
           >
             {details ? c.hideDetails : c.details}
             <ChevronDownIcon aria-hidden="true" className={cn('size-3.5 transition-transform', details && 'rotate-180')} strokeWidth={2.4} />

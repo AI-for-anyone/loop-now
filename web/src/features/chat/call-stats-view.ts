@@ -7,7 +7,7 @@ import { percent, perSecond, seconds, tokens, type CallFigures, type ContextLeve
 export const none = () => t.callStats.none
 export const formatCount = (value: number) => grouped(locale, value)
 export const levelStroke: Record<ContextLevel, string> = { calm: 'stroke-riso-blue', warning: 'stroke-attention', danger: 'stroke-red' }
-export const levelText: Record<ContextLevel, string> = { calm: 'text-riso-blue', warning: 'text-attention-fg', danger: 'text-red-text' }
+export const levelText: Record<ContextLevel, string> = { calm: 'text-riso-blue', warning: 'text-[color-mix(in_srgb,var(--attention)_62%,var(--ink))]', danger: 'text-red-text' }
 
 // The ring's words: used / window (share), or what is missing.
 export function ringText(f: CallFigures): string {
