@@ -1,9 +1,14 @@
 import { useId, useState, type ReactNode } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { PluginSenderChip } from '@/features/plugins/ChatLines'
 import { Link } from 'react-router'
-import { ArrowRightIcon } from 'lucide-react'
-import type { Schemas } from '@/api/client'
-import { useInboxPending } from '@/api/console-inbox'
+import { ArrowRightIcon, CheckIcon, LoaderCircleIcon } from 'lucide-react'
+import { ApiError, type Schemas } from '@/api/client'
+import { ErrorAlert } from '@/components/ErrorAlert'
+import { consoleKeys, useInboxPending } from '@/api/console-inbox'
+import { answerPermissionRequest } from '@/api/permissions'
+import { AgentAvatar } from '@/components/AgentAvatar'
+import { Button } from '@/components/ui/button'
 import { useProjects } from '@/api/queries'
 import { tasksPath, useTask } from '@/api/tasks'
 import { Badge } from '@/components/ui/badge'
@@ -12,6 +17,7 @@ import { dayLabel } from '@/features/overview/day-label'
 import { partyName } from '@/features/inbox/participants'
 import { t } from '@/i18n'
 import type { ScopeQuery } from '@/lib/scope'
+import { usePhoneShell } from '@/lib/use-media-query'
 
 const text = t.consoleInbox
 const DEFAULT_VISIBLE = 3
@@ -24,6 +30,7 @@ export function PendingSection({ scope = {} }: { scope?: ScopeQuery }) {
   const titleId = useId()
   const [expanded, setExpanded] = useState(false)
   const pending = useInboxPending()
+  const phone = usePhoneShell()
   if (!pending.data) return null
   const inScope = (item: Schemas['InboxPendingItem']) =>
     scope.projectId ? item.projectId === scope.projectId : scope.platform ? item.projectId === null && item.message.from.kind === 'agent' : true
@@ -34,6 +41,7 @@ export function PendingSection({ scope = {} }: { scope?: ScopeQuery }) {
   if (items.length === 0) return null
   const visible = expanded ? items : items.slice(0, DEFAULT_VISIBLE)
   const hiddenCount = items.length - visible.length
+  if (phone) return <PhonePending titleId={titleId} items={items} />
 
   return (
     <section
@@ -143,5 +151,89 @@ function TaskRow({ item, task, render }: { item: Item; task: Schemas['InboxTaskR
         <div className={rowClass}>{render(null, field)}</div>
       )}
     </li>
+  )
+}
+
+// The phone shell's "Needs you": one card per item, first on the overview, with Approve right on an approval and a way to answer
+// or read the rest.
+function PhonePending({ titleId, items }: { titleId: string; items: Item[] }) {
+  return (
+    <section aria-labelledby={titleId} data-pending className="flex flex-col gap-2">
+      <h2 id={titleId} className="flex items-center gap-2 px-0.5 text-[13px] font-semibold text-ink-500">
+        {text.pendingTitle}
+        <span className="rounded-full bg-attention px-1.5 text-[11.5px] leading-[18px] font-bold text-attention-fg [box-shadow:inset_0_0_0_1.25px_var(--attention-ring)] tabular-nums">
+          {items.length}
+        </span>
+      </h2>
+      <ul className="flex flex-col gap-2">
+        {items.map((item) => (
+          <PhonePendingCard key={item.message.id} item={item} />
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+function PhonePendingCard({ item }: { item: Item }) {
+  const client = useQueryClient()
+  const [sending, setSending] = useState(false)
+  const [error, setError] = useState<unknown>(null)
+  const { message } = item
+  const requestId = message.question?.kind === 'permission' ? message.question.permissionRequestId : undefined
+  const target = message.task ? null : message.from.kind === 'agent' && message.from.id ? `/agents/${message.from.id}/chat` : message.from.kind === 'external' && message.from.id ? `/identities/${message.from.id}` : null
+  const approve = () => {
+    if (!requestId || sending) return
+    setSending(true)
+    setError(null)
+    answerPermissionRequest(requestId, { decision: 'approve' })
+      // Answered elsewhere first (the chat, another device): the list refreshes and the card goes.
+      .catch((cause: unknown) => {
+        if (!(cause instanceof ApiError && cause.code === 'permission_request_answered')) setError(cause)
+      })
+      .finally(() => {
+        setSending(false)
+        for (const queryKey of [consoleKeys.pending, ['consoleMessages']]) void client.invalidateQueries({ queryKey })
+      })
+  }
+  return (
+    <li className="flex min-w-0 items-center gap-3 rounded-card border border-hairline-strong bg-surface-elevated px-3 py-2.5 shadow-floating">
+      {message.from.kind === 'agent' && message.from.id ? <AgentAvatar id={message.from.id} size="sm" /> : null}
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="flex min-w-0 items-center gap-1.5 text-[12.5px] font-semibold text-ink-500">
+          <span className="truncate">{partyName(message.from)}</span>
+          <span aria-hidden="true">·</span>
+          <span className="shrink-0">{requestId ? t.permissions.request.label : text.pendingKind[item.kind]}</span>
+        </span>
+        <span className="line-clamp-2 text-[14px] leading-snug [overflow-wrap:anywhere]">{message.preview}</span>
+        <ErrorAlert error={error} className="text-[12.5px]" />
+      </span>
+      {requestId ? (
+        <Button size="sm" className="h-10 shrink-0 px-4 text-[15px]" disabled={sending} onClick={approve}>
+          {sending ? <LoaderCircleIcon aria-hidden="true" className="riso-spin motion-reduce:animate-none" strokeWidth={3} /> : <CheckIcon aria-hidden="true" strokeWidth={3} />}
+          {t.permissions.request.approve}
+        </Button>
+      ) : message.task ? (
+        <PhoneTaskLink item={item} task={message.task} />
+      ) : (
+        target && (
+          <Button asChild variant="secondary" size="sm" className="h-10 shrink-0 px-3.5 text-[14px]">
+            <Link to={target}>{item.kind === 'question' ? text.answer : text.view}</Link>
+          </Button>
+        )
+      )}
+    </li>
+  )
+}
+
+function PhoneTaskLink({ item, task }: { item: Item; task: Schemas['InboxTaskRef'] }) {
+  const detail = useTask(task.taskId)
+  const projects = useProjects()
+  const project = projects.data?.projects.find((p) => p.id === (item.projectId ?? detail.data?.task.projectId))
+  if (!project) return null
+  const target = `${tasksPath(project.name)}/${task.taskId}${task.nodeRunId ? `?${new URLSearchParams({ record: task.nodeRunId })}` : ''}`
+  return (
+    <Button asChild variant="secondary" size="sm" className="h-10 shrink-0 px-3.5 text-[14px]">
+      <Link to={target}>{item.kind === 'question' ? text.answer : text.view}</Link>
+    </Button>
   )
 }
