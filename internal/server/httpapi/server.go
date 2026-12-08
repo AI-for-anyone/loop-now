@@ -516,14 +516,15 @@ const (
 
 // withCommonHeaders is the outermost middleware of every entry point: it generates a request ID (UUIDv7) for the
 // request and puts it in the context, and writes the request ID and the server version into the response, on both
-// successful and failed responses.
+// successful and failed responses. Pages say no-transform (noTransformPages).
 func withCommonHeaders(next http.Handler) http.Handler {
 	version := buildinfo.Version()
+	pages := noTransformPages(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := uuid.Must(uuid.NewV7()).String()
 		w.Header().Set(RequestIDHeader, id)
 		w.Header().Set(VersionHeader, version)
-		next.ServeHTTP(w, r.WithContext(reqid.With(r.Context(), id)))
+		pages.ServeHTTP(w, r.WithContext(reqid.With(r.Context(), id)))
 	})
 }
 
