@@ -2681,11 +2681,11 @@ export interface paths {
         };
         /**
          * Model call figures of the Agent's conversation, for the line under the message box
-         * @description The model calls of the latest reply of the Agent's current conversation (its current session) that has any,
-         *     with the totals of the conversation's replies. A reply's calls are kept as each one starts giving output and
-         *     when it ends (see ModelCallStat); `run.call` on the Agent's event stream carries each change, after which the
-         *     console reads this again. Replies from before calls were kept, and replies whose runtime gives no per-call
-         *     figures, have no calls.
+         * @description The model calls of the latest reply of the Agent's current conversation (its current session) that reached its
+         *     runtime, with the totals of the conversation's replies. A reply's calls are kept as each one starts giving
+         *     output and when it ends (see ModelCallStat); `run.call` on the Agent's event stream carries each change, after
+         *     which the console reads this again. Replies from before calls were kept, and replies whose runtime gives no
+         *     per-call figures, have no calls.
          */
         get: operations["getAgentCallStats"];
         put?: never;
@@ -4819,7 +4819,7 @@ export interface paths {
         };
         /**
          * Model call figures of a node's conversation, for the line under its message box
-         * @description As GET /agents/{agentId}/call-stats, for the turns of this node: the calls of its latest turn that has any,
+         * @description As GET /agents/{agentId}/call-stats, for the turns of this node: the calls of its latest turn that started,
          *     and the totals over its turns. task.node.call.updated on the task's event stream carries each change.
          */
         get: operations["getTaskNodeCallStats"];
@@ -8192,7 +8192,8 @@ export interface components {
          *     estimated. What each CLI gives: Claude Code every count, and the window from its last turn's report for the
          *     model (none in a process's first turn); Pi every count, not the window; Codex input with its cached part,
          *     output and the window, not cache writes; Agent Client Protocol runtimes (Antigravity, Grok) the context and
-         *     window of usage_update when they send it, and the prompt's counts when the prompt made a single call.
+         *     window of usage_update when they send it (a call is kept once it ended), and the prompt's counts when the prompt
+         *     made a single call. A count the CLI leaves out is null, not 0.
          */
         ModelCallStat: {
             /** @description The call's number in its reply, from 1 */
@@ -8206,7 +8207,7 @@ export interface components {
             startedAt: string | null;
             /**
              * Format: date-time
-             * @description When its first output came (text, thinking or a tool call); null before that
+             * @description When its first output came (its first text, the start of its thinking, or a tool call); null before that
              */
             firstTokenAt: string | null;
             /**
@@ -8228,12 +8229,13 @@ export interface components {
             contextWindow: number | null;
         };
         /**
-         * @description Totals over the model calls of a conversation: the Agent's current session, or a task node's turns. Sums count
-         *     only the calls that have the figures they need.
+         * @description Totals over the replies of a conversation that reached their runtime: the Agent's current session, or a task
+         *     node's turns. Sums of figures count only the kept calls that have what they need.
          */
         CallTotals: {
-            /** @description Replies with at least one call kept */
+            /** @description Replies that reached their runtime */
             replies: number;
+            /** @description Model calls of those replies; for each reply the count its runtime reported when it gives one (reportedCalls), else the calls kept */
             calls: number;
             /** @description Sum of the time of the calls with both a start and an end; null when none has */
             durationMs: number | null;
@@ -8245,11 +8247,22 @@ export interface components {
         CallStats: {
             /**
              * Format: uuid
-             * @description The latest reply with calls kept (the reply being written, else the last); null when there is none
+             * @description The latest reply of the conversation that reached its runtime (the reply being written, else the last); null
+             *     when there is none. Its calls may be empty: none has come yet, or its runtime gives no per-call figures.
              */
             runId: string | null;
             /** @description That reply's calls in order (seq) */
             calls: components["schemas"]["ModelCallStat"][];
+            /**
+             * @description How many model calls that reply's runtime said it made, from its usage reports; null when it says none. More
+             *     than the calls kept when the runtime gives figures for only some of them, or none (Grok's modelCalls).
+             */
+            reportedCalls: number | null;
+            /**
+             * @description The latest call of the conversation that gave its context (from this reply or an earlier one): how full the
+             *     context is while the latest reply has no context figure yet; null when no call has given one.
+             */
+            lastContextCall: components["schemas"]["ModelCallStat"] | null;
             totals: components["schemas"]["CallTotals"];
         };
         TimelineModelRetryStarted: {

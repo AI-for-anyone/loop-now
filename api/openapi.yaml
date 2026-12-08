@@ -4313,11 +4313,11 @@ paths:
       x-access: console
       summary: Model call figures of the Agent's conversation, for the line under the message box
       description: |
-        The model calls of the latest reply of the Agent's current conversation (its current session) that has any,
-        with the totals of the conversation's replies. A reply's calls are kept as each one starts giving output and
-        when it ends (see ModelCallStat); `run.call` on the Agent's event stream carries each change, after which the
-        console reads this again. Replies from before calls were kept, and replies whose runtime gives no per-call
-        figures, have no calls.
+        The model calls of the latest reply of the Agent's current conversation (its current session) that reached its
+        runtime, with the totals of the conversation's replies. A reply's calls are kept as each one starts giving
+        output and when it ends (see ModelCallStat); `run.call` on the Agent's event stream carries each change, after
+        which the console reads this again. Replies from before calls were kept, and replies whose runtime gives no
+        per-call figures, have no calls.
       responses:
         "200":
           headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
@@ -10382,7 +10382,7 @@ paths:
       x-access: console
       summary: Model call figures of a node's conversation, for the line under its message box
       description: |
-        As GET /agents/{agentId}/call-stats, for the turns of this node: the calls of its latest turn that has any,
+        As GET /agents/{agentId}/call-stats, for the turns of this node: the calls of its latest turn that started,
         and the totals over its turns. task.node.call.updated on the task's event stream carries each change.
       responses:
         "200":
@@ -15806,7 +15806,8 @@ components:
         estimated. What each CLI gives: Claude Code every count, and the window from its last turn's report for the
         model (none in a process's first turn); Pi every count, not the window; Codex input with its cached part,
         output and the window, not cache writes; Agent Client Protocol runtimes (Antigravity, Grok) the context and
-        window of usage_update when they send it, and the prompt's counts when the prompt made a single call.
+        window of usage_update when they send it (a call is kept once it ended), and the prompt's counts when the prompt
+        made a single call. A count the CLI leaves out is null, not 0.
       type: object
       required: [seq, startedAt, firstTokenAt, endedAt, input, cacheRead, cacheWrite, output, context, contextWindow]
       additionalProperties: false
@@ -15820,7 +15821,7 @@ components:
           type: [string, "null"]
           format: date-time
         firstTokenAt:
-          description: When its first output came (text, thinking or a tool call); null before that
+          description: When its first output came (its first text, the start of its thinking, or a tool call); null before that
           type: [string, "null"]
           format: date-time
         endedAt:
@@ -15844,14 +15845,17 @@ components:
 
     CallTotals:
       description: |
-        Totals over the model calls of a conversation: the Agent's current session, or a task node's turns. Sums count
-        only the calls that have the figures they need.
+        Totals over the replies of a conversation that reached their runtime: the Agent's current session, or a task
+        node's turns. Sums of figures count only the kept calls that have what they need.
       type: object
       required: [replies, calls, durationMs, context, cacheRead]
       additionalProperties: false
       properties:
-        replies: { type: integer, minimum: 0, description: "Replies with at least one call kept" }
-        calls: { type: integer, minimum: 0 }
+        replies: { type: integer, minimum: 0, description: "Replies that reached their runtime" }
+        calls:
+          description: Model calls of those replies; for each reply the count its runtime reported when it gives one (reportedCalls), else the calls kept
+          type: integer
+          minimum: 0
         durationMs:
           description: Sum of the time of the calls with both a start and an end; null when none has
           type: [integer, "null"]
@@ -15867,17 +15871,32 @@ components:
 
     CallStats:
       type: object
-      required: [runId, calls, totals]
+      required: [runId, calls, reportedCalls, lastContextCall, totals]
       additionalProperties: false
       properties:
         runId:
-          description: The latest reply with calls kept (the reply being written, else the last); null when there is none
+          description: |
+            The latest reply of the conversation that reached its runtime (the reply being written, else the last); null
+            when there is none. Its calls may be empty: none has come yet, or its runtime gives no per-call figures.
           type: [string, "null"]
           format: uuid
         calls:
           description: That reply's calls in order (seq)
           type: array
           items: { $ref: "#/components/schemas/ModelCallStat" }
+        reportedCalls:
+          description: |
+            How many model calls that reply's runtime said it made, from its usage reports; null when it says none. More
+            than the calls kept when the runtime gives figures for only some of them, or none (Grok's modelCalls).
+          type: [integer, "null"]
+          minimum: 0
+        lastContextCall:
+          description: |
+            The latest call of the conversation that gave its context (from this reply or an earlier one): how full the
+            context is while the latest reply has no context figure yet; null when no call has given one.
+          oneOf:
+            - $ref: "#/components/schemas/ModelCallStat"
+            - type: "null"
         totals: { $ref: "#/components/schemas/CallTotals" }
 
     TimelineModelRetryStarted:

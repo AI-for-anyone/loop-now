@@ -9328,7 +9328,8 @@ components:
         estimated. What each CLI gives: Claude Code every count, and the window from its last turn's report for the
         model (none in a process's first turn); Pi every count, not the window; Codex input with its cached part,
         output and the window, not cache writes; Agent Client Protocol runtimes (Antigravity, Grok) the context and
-        window of usage_update when they send it, and the prompt's counts when the prompt made a single call.
+        window of usage_update when they send it (a call is kept once it ended), and the prompt's counts when the prompt
+        made a single call. A count the CLI leaves out is null, not 0.
       type: object
       required: [seq, startedAt, firstTokenAt, endedAt, input, cacheRead, cacheWrite, output, context, contextWindow]
       additionalProperties: false
@@ -9342,7 +9343,7 @@ components:
           type: [string, "null"]
           format: date-time
         firstTokenAt:
-          description: When its first output came (text, thinking or a tool call); null before that
+          description: When its first output came (its first text, the start of its thinking, or a tool call); null before that
           type: [string, "null"]
           format: date-time
         endedAt:
