@@ -190,7 +190,9 @@ export LOOP_NOW_WEB_NODE_BIN="$(dirname "$(command -v node)")"
 
 ## 给第一个 Agent 派活 {#give-your-first-agent-a-job}
 
-1. 看一下 **全局设置 › Agent 运行时**：这里列出 Loop Now 找到的 CLI，以及其它 CLI 怎么安装、怎么登录。
+控制台第一次打开、还没有 Agent 时，会自己打开 **开始用**（没走完之前，账号菜单里一直有它）：先确认有一个 AI 编程工具（CLI）能用，没有的话给出安装和登录的命令；然后给你一句话，“帮我建第一个项目，跑一个 hello world”（按 Tab 填入）。发出去会建一个全局 Agent「向导」，它建一个项目、给项目请一个 Manager，再让 Manager 跑一个 hello world 任务；每一步都先请你批准，任务写出的网页会在控制台里打开。想自己动手的话：
+
+1. 看一下 **全局设置 › AI 编程工具**：这里列出 Loop Now 找到的 CLI，以及其它 CLI 怎么安装、怎么登录。
 2. 创建 Agent，选好谁来跑和用哪个模型，并添加指令或 Skills。
 3. 添加它需要的仓库或文件。启用插件并显式授予工具权限。
 4. 开始对话。如需发送图片，选择支持图片输入的模型。
