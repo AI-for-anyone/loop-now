@@ -19,6 +19,7 @@ import (
 	"loop-now/internal/server/apperr"
 	"loop-now/internal/server/auth"
 	"loop-now/internal/server/browser"
+	"loop-now/internal/server/db"
 	"loop-now/internal/server/executor"
 	"loop-now/internal/server/localmode"
 	"loop-now/internal/server/naming"
@@ -254,10 +255,12 @@ type manageOp struct {
 type managePlan func(ctx context.Context, c manageCaller) (manageOp, error)
 
 // runManage plans an operation, asks the person about it and, once approved, plans it again with the caller and the
-// target as they are then: the change is written only when the card still shows what would happen. So an approval never
-// applies to something that changed while the person was asked (the caller's role or permission mode, the target, a
-// value it changes): that answers 412 precondition_failed, or whatever the new plan meets (403 when the caller may no
-// longer do it, 409 when a name was taken meanwhile), and nothing changes.
+// target as they are then, inside the write's own transaction (a write guard, see db.WithWriteGuard: nothing else can
+// commit between this check and the write): the change is written only when the card still shows what would happen. So
+// an approval never applies to something that changed while the person was asked (the caller's role or permission
+// mode, the target, a value it changes): that answers 412 precondition_failed, or whatever the new plan meets (403 when
+// the caller may no longer do it, 409 when a name was taken meanwhile), and nothing changes. A write makes its change in
+// its first write transaction.
 func (s *Server) runManage(w http.ResponseWriter, r *http.Request, plan managePlan) {
 	ctx := r.Context()
 	c, err := s.manageCaller(r)
@@ -274,22 +277,23 @@ func (s *Server) runManage(w http.ResponseWriter, r *http.Request, plan managePl
 		return
 	}
 	req, err := s.ask(ctx, c, op.m, op.always)
-	if err == nil {
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	check := func(gctx context.Context) error {
+		c, err := s.manageCaller(r)
 		var again manageOp
-		if c, err = s.manageCaller(r); err == nil {
-			again, err = plan(ctx, c)
+		if err == nil {
+			again, err = plan(gctx, c)
 		}
 		if err == nil && (again.unchanged != nil || again.always != op.always || again.holds != op.holds || !reflect.DeepEqual(again.m, op.m)) {
 			err = apperr.PreconditionFailed("Something the card showed changed while the person was asked (the caller's role or permission mode, the " +
 				op.m.Target.Kind + ", or a value), so the approval no longer fits and nothing changed. Read it again and ask again.")
 		}
-		op = again
+		return err
 	}
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	s.answerManage(w, r)(op.write(ctx, req))
+	s.answerManage(w, r)(op.write(db.WithWriteGuard(ctx, check), req))
 }
 
 // answerManage answers a manage call with what its write (or unchanged) gave.
@@ -544,6 +548,9 @@ func (s *Server) checkNewProject(ctx context.Context, name string, folder *strin
 		return "", false, nil
 	}
 	dir, err := expandHome("folder", *folder)
+	if err == nil {
+		_, err = folderEntries(dir)
+	}
 	if err != nil {
 		return "", false, err
 	}
@@ -559,27 +566,61 @@ func (s *Server) checkNewProject(ctx context.Context, name string, folder *strin
 	}
 }
 
-// createProjectWithFolder creates a project and binds folder (created when missing) as its local directory; "" binds
-// none.
+// createProjectWithFolder creates a project and binds folder (created when missing) as its local directory, in one
+// write: the folder is made inside it, so the project, its binding and the folder are made together or not at all; ""
+// binds none. Folders it made are removed again when the write fails; a folder that was there before is left alone.
 func (s *Server) createProjectWithFolder(ctx context.Context, name, folder string) (store.Project, error) {
+	var dirs []store.LocalDirectoryEntry
+	var ready func() error
+	var made []string
 	if folder != "" {
-		if err := os.MkdirAll(folder, 0o755); err != nil {
-			return store.Project{}, apperr.Invalid("folder", "The folder could not be created: "+err.Error())
+		var err error
+		if dirs, err = folderEntries(folder); err != nil {
+			return store.Project{}, err
+		}
+		made = missingDirs(folder)
+		ready = func() error {
+			if err := os.MkdirAll(folder, 0o755); err != nil {
+				return apperr.Invalid("folder", "The folder could not be created: "+err.Error())
+			}
+			return nil
 		}
 	}
-	p, err := s.Config.CreateProject(ctx, name)
-	if err != nil || folder == "" {
-		return p, err
-	}
-	cur, err := s.LocalMode.ProjectDirectories(ctx, p.ID)
-	if err == nil {
-		_, err = s.LocalMode.PutProjectDirectories(ctx, p.ID, localmode.PutInput{ExpectedRevision: &cur.Revision,
-			Directories: []localmode.DirectoryInput{{Path: folder}}})
-	}
+	p, err := s.Config.CreateProjectWithDirectories(ctx, name, dirs, ready)
 	if err != nil {
-		return p, err
+		for _, d := range made {
+			_ = os.Remove(d) // only empty folders go
+		}
 	}
-	return s.Store.GetProject(ctx, p.ID)
+	return p, err
+}
+
+// folderEntries is a project folder as its local directory binding stores it, checked by the binding's own rules (an
+// error names the field folder).
+func folderEntries(folder string) ([]store.LocalDirectoryEntry, error) {
+	dirs, err := localmode.Validate([]localmode.DirectoryInput{{Path: folder}})
+	if err != nil {
+		msg := err.Error()
+		if ae, ok := apperr.As(err); ok && len(ae.Fields) > 0 {
+			msg = ae.Fields[0].Message
+		}
+		return nil, apperr.Invalid("folder", msg)
+	}
+	return dirs, nil
+}
+
+// missingDirs are the folders on the way to dir that do not exist yet, deepest first.
+func missingDirs(dir string) []string {
+	var out []string
+	for d := dir; ; d = filepath.Dir(d) {
+		if _, err := os.Lstat(d); !os.IsNotExist(err) {
+			return out
+		}
+		out = append(out, d)
+		if filepath.Dir(d) == d {
+			return out
+		}
+	}
 }
 
 // noteTarget records what an approved create made, for the request's record.
@@ -965,16 +1006,11 @@ func (s *Server) planNewAgent(ctx context.Context, c manageCaller, project *stor
 	m := executor.Manage{Action: "create_agent", Target: target, Asker: c.asker(), Changes: changes}
 	return manageOp{m: m, write: func(ctx context.Context, req uuid.UUID) (int, any, error) {
 		a, err := s.Config.CreateAgentWithSettings(ctx, scope, *in.Name, in.Model.Provider, in.Model.ModelID, *orEmpty(in.prompt), in.level, in.tier,
-			agentconfig.AgentSettings{WorkingDirectory: in.dir, PermissionMode: &mode})
+			agentconfig.AgentSettings{WorkingDirectory: in.dir, PermissionMode: &mode, Manager: manager})
 		if err != nil {
 			return 0, nil, err
 		}
 		s.noteTarget(ctx, req, a.ID)
-		if manager {
-			if _, err := s.Config.SetProjectManager(ctx, project.ID, a.ID); err != nil {
-				return 0, nil, err
-			}
-		}
 		return s.managedAgentNow(ctx, http.StatusCreated, a.ID)
 	}}, nil
 }

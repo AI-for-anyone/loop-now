@@ -23,6 +23,15 @@ func (s *Service) CreateProject(ctx context.Context, name string) (store.Project
 	return s.Store.CreateProject(ctx, s.OrgID, name)
 }
 
+// CreateProjectWithDirectories creates a project in the default organization with its local directories, in one write;
+// ready runs inside it once the rows are written, and its error undoes everything (see store.CreateProjectWithDirectories).
+func (s *Service) CreateProjectWithDirectories(ctx context.Context, name string, dirs []store.LocalDirectoryEntry, ready func() error) (store.Project, error) {
+	if err := validateProjectName(name); err != nil {
+		return store.Project{}, err
+	}
+	return s.Store.CreateProjectWithDirectories(ctx, s.OrgID, name, dirs, ready)
+}
+
 // RenameProject renames a project; the addresses of the Agents in the project change with it.
 func (s *Service) RenameProject(ctx context.Context, id uuid.UUID, name string) (store.Project, error) {
 	if err := validateProjectName(name); err != nil {

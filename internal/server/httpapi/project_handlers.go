@@ -240,10 +240,7 @@ func (s *Server) createAgentIn(w http.ResponseWriter, r *http.Request, scope sto
 	}
 	a, err := s.Config.CreateAgentWithSettings(r.Context(), scope, in.Name, in.Model.Provider, in.Model.ModelID, in.Prompt, thinking, tier,
 		agentconfig.AgentSettings{WorkingDirectory: in.WorkingDirectory, UseLocalConfig: in.UseLocalConfig, PermissionMode: in.PermissionMode,
-			ChromeAccess: in.ChromeAccess})
-	if err == nil && manager {
-		_, err = s.Config.SetProjectManager(r.Context(), scope.ProjectID, a.ID)
-	}
+			ChromeAccess: in.ChromeAccess, Manager: manager})
 	if err != nil {
 		s.fail(w, r, err)
 		return

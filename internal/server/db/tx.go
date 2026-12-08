@@ -74,6 +74,9 @@ func (d *DB) InTx(ctx context.Context, fn func(*Tx) error) (err error) {
 // when fnErr is nil it runs the before-commit hooks and the global write hook and commits, otherwise it rolls back;
 // either way it returns the write connection. end may be called only once.
 func (d *DB) beginWrite(ctx context.Context) (*Tx, func(error) error, error) {
+	if insideGuard(ctx) {
+		return nil, nil, ErrWriteInGuard
+	}
 	c, release, err := d.acquireWriter(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -82,6 +85,14 @@ func (d *DB) beginWrite(ctx context.Context) (*Tx, func(error) error, error) {
 	if err != nil {
 		release()
 		return nil, nil, fmt.Errorf("db: begin the write transaction: %w", err)
+	}
+	// A write guard (WithWriteGuard) checks while this transaction holds the write connection.
+	if g := pendingGuard(ctx); g != nil {
+		if err := g.run(ctx); err != nil {
+			_ = stx.Rollback()
+			release()
+			return nil, nil, err
+		}
 	}
 	t := &Tx{tx: stx, now: d.now(), hook: d.queryHook.Load()}
 	d.writeTxNow.Store(t.now.UnixMicro())

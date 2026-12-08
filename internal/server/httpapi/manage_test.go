@@ -544,10 +544,59 @@ func TestManageChecksAgainOnceApproved(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	b = m.want(409, guide, "POST", "/projects", map[string]any{"name": "twin"})
+	twinFolder := filepath.Join(t.TempDir(), "new", "twin")
+	b = m.want(409, guide, "POST", "/projects", map[string]any{"name": "twin", "folder": twinFolder})
 	got(t, answered)
 	if errCode(t, b) != "name_conflict" {
 		t.Fatalf("taken name: %s", b)
+	}
+	if _, err := os.Stat(filepath.Dir(twinFolder)); !os.IsNotExist(err) {
+		t.Fatalf("a create that did not happen left its folder: %v", err)
+	}
+}
+
+// A folder the project could not be bound to is refused before anyone is asked, and nothing is left behind; a folder
+// that was there before stays.
+func TestManageProjectFolderCheckedFirst(t *testing.T) {
+	m := newManageEnv(t)
+	guide := m.caller(store.PlatformScope(), "Guide", executor.ModeSupervised, true)
+	parent := t.TempDir()
+	bad := filepath.Join(parent, "QA Notes\t2026")
+	b := m.want(422, guide, "POST", "/projects", map[string]any{"name": "folder-check", "folder": bad})
+	if errCode(t, b) != "validation_failed" || !strings.Contains(string(b), `"field":"folder"`) {
+		t.Fatalf("bad folder: %s", b)
+	}
+	if len(m.requests(guide)) != 0 {
+		t.Fatal("nothing should have been asked")
+	}
+	if _, err := os.Stat(bad); !os.IsNotExist(err) {
+		t.Fatalf("the folder was made: %v", err)
+	}
+	if list := decode[apitypes.ProjectList](t, m.expect(200, "GET", "/projects", nil)); len(list.Projects) != 1 {
+		t.Fatalf("a project was made: %+v", list)
+	}
+
+	// An existing folder is bound as it is and left alone.
+	existing := filepath.Join(parent, "mine")
+	if err := os.MkdirAll(existing, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(existing, "notes.txt"), []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	answered := m.answer(guide, "approve", "")
+	p := decode[apitypes.Project](t, m.want(201, guide, "POST", "/projects", map[string]any{"name": "mine", "folder": existing}))
+	if r := got(t, answered); r.Manage == nil || r.Manage.CreatesFolder {
+		t.Fatalf("request: %+v", r)
+	}
+	if b, err := os.ReadFile(filepath.Join(existing, "notes.txt")); err != nil || string(b) != "keep" {
+		t.Fatalf("the folder's files: %q %v", b, err)
+	}
+	dirs := decode[struct {
+		Directories []struct{ Path string } `json:"directories"`
+	}](t, m.expect(200, "GET", "/projects/"+p.ID.String()+"/local-directories", nil))
+	if len(dirs.Directories) != 1 || dirs.Directories[0].Path != existing {
+		t.Fatalf("binding: %+v", dirs)
 	}
 }
 

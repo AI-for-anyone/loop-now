@@ -56,6 +56,30 @@ func (s *Store) CreateProject(ctx context.Context, orgID uuid.UUID, name string)
 	return s.GetProject(ctx, id)
 }
 
+// CreateProjectWithDirectories creates a project with its local directories in one transaction. ready, when set, runs
+// inside it once the rows are written (to make a folder the project needs); its error rolls everything back.
+func (s *Store) CreateProjectWithDirectories(ctx context.Context, orgID uuid.UUID, name string, dirs []LocalDirectoryEntry, ready func() error) (Project, error) {
+	id := uuid.Must(uuid.NewV7())
+	err := s.inTx(ctx, func(tx *db.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO projects (id, organization_id, name) VALUES ($1, $2, $3)`, id, orgID, name); err != nil {
+			return projectNameConflict(err, name)
+		}
+		if len(dirs) > 0 {
+			if _, err := tx.Exec(ctx, `INSERT INTO `+projectLocalDirectories.table+` (`+projectLocalDirectories.column+`, directories) VALUES ($1, $2)`, id, dirs); err != nil {
+				return err
+			}
+		}
+		if ready != nil {
+			return ready()
+		}
+		return nil
+	})
+	if err != nil {
+		return Project{}, err
+	}
+	return s.GetProject(ctx, id)
+}
+
 // RenameProject renames a project. Addresses are built from the names, so Agent addresses change with it and no other
 // data needs to change.
 func (s *Store) RenameProject(ctx context.Context, id uuid.UUID, name string) (Project, error) {
