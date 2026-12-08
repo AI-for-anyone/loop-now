@@ -5,6 +5,7 @@ import { browser } from './browser'
 import { app, connection } from './app'
 import { chat } from './chat'
 import { importing } from './importing'
+import { onboarding } from './onboarding'
 import { permissions } from './permissions'
 import { common } from './common'
 import { config } from './config'
@@ -45,6 +46,7 @@ export const enUS: Messages = {
   folders,
   chat,
   importing,
+  onboarding,
   permissions,
   background,
   prompts,

@@ -121,3 +121,27 @@ export type RuntimeLogo = 'claude' | 'openai' | 'grok' | 'antigravity' | 'pi'
 const logos: Record<BuiltInRuntime, RuntimeLogo> = { 'claude-code': 'claude', codex: 'openai', grok: 'grok', antigravity: 'antigravity', pi: 'pi' }
 
 export const runtimeLogo = (id: AgentRuntime): RuntimeLogo | null => (Object.hasOwn(logos, id) ? logos[id as BuiltInRuntime] : null)
+
+// The first run (features/onboarding) offers these runtimes first, in this order: most people starting out have a Claude or a
+// ChatGPT subscription, which is what Claude Code and Codex log in with. The others follow in the server's order, folded into one
+// row while they are not installed.
+const FIRST_RUN_RUNTIMES: readonly BuiltInRuntime[] = ['claude-code', 'codex']
+
+export const firstRunFeatured = (definition: Pick<RuntimeDefinition, 'id'>): boolean => FIRST_RUN_RUNTIMES.some((id) => id === definition.id)
+
+export function firstRunOrder(definitions: readonly RuntimeDefinition[]): RuntimeDefinition[] {
+  const rank = (definition: RuntimeDefinition) => {
+    const index = FIRST_RUN_RUNTIMES.findIndex((id) => id === definition.id)
+    return index < 0 ? FIRST_RUN_RUNTIMES.length : index
+  }
+  return definitions.map((definition, index) => ({ definition, index })).sort((a, b) => rank(a.definition) - rank(b.definition) || a.index - b.index).map(({ definition }) => definition)
+}
+
+// The model the first run starts the Guide on, when the runtime lists it: a capable model that is not the most expensive one. Any
+// other runtime starts on the first model it lists; the person can change it in the composer before sending.
+const FIRST_RUN_MODELS: Partial<Record<BuiltInRuntime, string>> = { 'claude-code': 'sonnet' }
+
+export function firstRunModel(definition: Pick<RuntimeDefinition, 'id'>, models: readonly Pick<Schemas['Model'], 'id'>[]): string | null {
+  const preferred = Object.hasOwn(FIRST_RUN_MODELS, definition.id) ? FIRST_RUN_MODELS[definition.id as BuiltInRuntime] : undefined
+  return models.find((model) => model.id === preferred)?.id ?? models[0]?.id ?? null
+}

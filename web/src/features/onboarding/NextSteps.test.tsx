@@ -1,0 +1,71 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import { http, HttpResponse } from 'msw'
+import { describe, expect, it } from 'vitest'
+import { apiUrl, defaultProject, makeAgent, makeMessage, makeProject, makeRun, projectsUrl, toListItem } from '@/test/api'
+import { renderChat } from '@/test/chat'
+
+const hello = makeProject({ id: '00000000-0000-7000-8000-00000000b001', name: 'hello-world', managerAgentId: '00000000-0000-7000-8000-00000000a002', agentCount: 1 })
+const lead = makeAgent({ id: '00000000-0000-7000-8000-00000000a002', projectId: hello.id, isManager: true, name: 'lead' })
+const folder = '/Users/alex/Loop Now/hello-world'
+const pageUrl = apiUrl(`/projects/${hello.id}/local-directories/raw/Users/alex/Loop%20Now/hello-world/index.html`)
+
+// The Guide's conversation after the first run: the person's message and the Guide's last reply, which ends with the line for the console.
+function lastReply(text = 'Done: lead wrote the page at `~/Loop Now/hello-world/index.html`.\n\nYour first project works. Things to try next:') {
+  const run = makeRun({ id: '00000000-0000-7000-8000-00000000c001' })
+  return [
+    makeMessage({ role: 'user', text: 'Set up my first project and run a hello world', run }),
+    makeMessage({ role: 'assistant', text: `${text}\n\n<!-- loop-now:first-run-done project="hello-world" page="index.html" task="12" -->`, run }),
+  ]
+}
+
+const handlers = [
+  http.get(projectsUrl, () => HttpResponse.json({ projects: [defaultProject, hello] })),
+  http.get(apiUrl(`/projects/${hello.id}/agents`), () => HttpResponse.json({ agents: [toListItem(lead)] })),
+  http.get(apiUrl(`/projects/${hello.id}/local-directories`), () => HttpResponse.json({ revision: 1, directories: [{ path: folder, note: null, status: 'ok' }] })),
+  http.get(pageUrl, () => new HttpResponse('<', { status: 206, headers: { 'content-type': 'text/html' } })),
+]
+
+describe("The Guide's last reply of the first run", () => {
+  it('hides its line for the console, opens the page once, and puts the next steps under the reply', async () => {
+    const { user } = await renderChat({ messages: lastReply(), handlers })
+
+    // The page opens by itself, from the project's folder, sandboxed.
+    const drawer = await screen.findByRole('dialog', { name: 'index.html' })
+    expect(within(drawer).getByText('Task #12 · done')).toBeInTheDocument()
+    expect(within(drawer).getByText(`${folder}/index.html`)).toBeInTheDocument()
+    const frame = await within(drawer).findByTitle('Page index.html')
+    expect(frame).toHaveAttribute('src', pageUrl)
+    expect(frame).toHaveAttribute('sandbox', 'allow-scripts')
+    expect(within(drawer).getByRole('link', { name: 'Open in a new tab' })).toHaveAttribute('href', pageUrl)
+    await user.click(within(drawer).getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    const log = screen.getByRole('log')
+    expect(within(log).getByText(/Your first project works/)).toBeInTheDocument()
+    expect(log).not.toHaveTextContent('loop-now:first-run-done')
+
+    const next = screen.getByRole('region', { name: 'Next steps' })
+    expect(within(next).getByRole('link', { name: /Talk to lead/ })).toHaveAttribute('href', `/p/hello-world/agents/${lead.id}/chat`)
+    expect(within(next).getByRole('link', { name: /Turn on remote access/ })).toHaveAttribute('href', '/settings/devices')
+    expect(within(next).getByRole('link', { name: /Get the Chrome extension/ })).toHaveAttribute('href', '/settings/browser')
+    await user.click(within(next).getByRole('button', { name: /New Agent/ }))
+    expect(await screen.findByRole('dialog', { name: 'New Agent' })).toBeInTheDocument()
+    expect(JSON.parse(window.localStorage.getItem('loop-now.firstRun')!)).toMatchObject({ done: true, pageShown: '00000000-0000-7000-8000-00000000c001' })
+  })
+
+  it('does not open the page by itself a second time; its button opens it again', async () => {
+    window.localStorage.setItem('loop-now.firstRun', JSON.stringify({ done: true, pageShown: '00000000-0000-7000-8000-00000000c001' }))
+    const { user } = await renderChat({ messages: lastReply(), handlers })
+    const next = await screen.findByRole('region', { name: 'Next steps' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await user.click(within(next).getByRole('button', { name: 'Open index.html' }))
+    expect(await screen.findByRole('dialog', { name: 'index.html' })).toBeInTheDocument()
+  })
+
+  it('says so when the page is gone', async () => {
+    await renderChat({ messages: lastReply(), handlers: [http.get(pageUrl, () => new HttpResponse(null, { status: 404 })), ...handlers] })
+    const drawer = await screen.findByRole('dialog', { name: 'index.html' })
+    expect(await within(drawer).findByRole('alert')).toHaveTextContent('This page cannot be found')
+    expect(within(drawer).queryByTitle('Page index.html')).toBeNull()
+  })
+})

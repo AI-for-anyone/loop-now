@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeftIcon,
@@ -28,7 +28,6 @@ import { projectBase } from '@/lib/scope'
 import { segmentedClass, segmentedItemClass } from '@/lib/segmented'
 import { narrowQuery, useMediaQuery } from '@/lib/use-media-query'
 import { cn } from '@/lib/utils'
-import { markFirstRunImportShown, skipFirstRunImport } from './first-run'
 import {
   baseName,
   counts,
@@ -835,10 +834,9 @@ function defaultSelectionFor(scan: Schemas['ConversationScan'], projectId: strin
     : initialSelection(scan.folders)
 }
 
-// The import page (/import): ?first=1 opens on fresh install (skippable); ?path=<folder>&project=<project id> targets a project's directory.
+// The import page (/import): ?path=<folder>&project=<project id> targets a project's directory.
 export function ImportPage() {
   const [params] = useSearchParams()
-  const first = params.get('first') === '1'
   const path = params.get('path')
   const projectId = params.get('project')
   const projects = useProjects().data?.projects ?? []
@@ -852,11 +850,6 @@ export function ImportPage() {
   const [importError, setImportError] = useState<unknown>(null)
   const [starting, setStarting] = useState(false)
   const [savedSelection, setSavedSelection] = useState<{ scanId: string; selection: Selection } | null>(null)
-  const navigate = useNavigate()
-
-  useEffect(() => {
-    if (first) markFirstRunImportShown()
-  }, [first])
 
   const request = `${since}:${path ?? ''}:${attempt}`
   const asked = useRef<string | null>(null)
@@ -905,38 +898,21 @@ export function ImportPage() {
       <PageHeader
         crumbs={crumbs}
         title={copy.title}
-        note={first ? <span className="max-w-[760px]">{copy.firstRun}</span> : undefined}
         actions={
           !imported ? (
-            <>
-              <ToggleGroup
-                aria-label={copy.sinceLabel}
-                className={segmentedClass}
-                value={since}
-                onValueChange={(value) => value && setSince(value as 'recent' | 'all')}
-              >
-                <ToggleGroupItem value="recent" className={segmentedItemClass}>
-                  {copy.since.recent}
-                </ToggleGroupItem>
-                <ToggleGroupItem value="all" className={segmentedItemClass}>
-                  {copy.since.all}
-                </ToggleGroupItem>
-              </ToggleGroup>
-              {first && (
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="ghost"
-                  className="h-8"
-                  onClick={() => {
-                    skipFirstRunImport()
-                    void navigate('/')
-                  }}
-                >
-                  {copy.skip}
-                </Button>
-              )}
-            </>
+            <ToggleGroup
+              aria-label={copy.sinceLabel}
+              className={segmentedClass}
+              value={since}
+              onValueChange={(value) => value && setSince(value as 'recent' | 'all')}
+            >
+              <ToggleGroupItem value="recent" className={segmentedItemClass}>
+                {copy.since.recent}
+              </ToggleGroupItem>
+              <ToggleGroupItem value="all" className={segmentedItemClass}>
+                {copy.since.all}
+              </ToggleGroupItem>
+            </ToggleGroup>
           ) : undefined
         }
       />

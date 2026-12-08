@@ -51,12 +51,13 @@ describe('Overview page entry', () => {
     expect(main).not.toHaveTextContent('Database unavailable')
   })
 
-  it('with no Agents (once the import page was skipped) it shows the empty state and a way to create an Agent, without the dashboard tabs', async () => {
-    window.localStorage.setItem('loop-now.importSkipped', '1')
+  it('with no Agents (once the first run was put off) it shows the empty state, Get started and a way to create an Agent, without the dashboard tabs', async () => {
+    window.localStorage.setItem('loop-now.firstRun', JSON.stringify({ skipped: true }))
     const { snapshot, user } = await renderOverview()
     await snapshot([])
     const empty = screen.getByRole('region', { name: 'No Agents yet.' })
     expect(empty).toHaveTextContent('Once you create an Agent, its run status, usage, and issues show up here.')
+    expect(within(empty).getByRole('link', { name: 'Get started' })).toHaveAttribute('href', '/start')
     expect(screen.queryByRole('tablist', { name: 'Overview sections' })).toBeNull()
     await user.click(within(empty).getByRole('button', { name: 'New Agent' }))
     expect(await screen.findByRole('dialog', { name: 'New Agent' })).toBeInTheDocument()

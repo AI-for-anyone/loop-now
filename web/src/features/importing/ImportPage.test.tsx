@@ -296,36 +296,13 @@ describe('The import page when things go wrong', () => {
 })
 
 describe('Where the import page opens from', () => {
-  it('a fresh install with no Agents opens it by itself, once: Skip goes back and it stays skipped', async () => {
+  it('a fresh install no longer opens it by itself: the first run opens instead and links to it', async () => {
     backend({ scans: [found] })
-    const { snapshot, user } = await renderOverview()
+    const { snapshot, router } = await renderOverview()
     await snapshot([])
-    expect(await screen.findByRole('heading', { name: 'Import conversations' })).toBeInTheDocument()
-    expect(screen.getByText(/This is the first time Loop Now is open/)).toBeInTheDocument()
-    await user.click(await screen.findByRole('button', { name: 'Skip for now' }))
-    expect(window.localStorage.getItem('loop-now.importSkipped')).toBe('1')
-    await snapshot([])
-    expect(await screen.findByRole('link', { name: 'Import conversations' })).toHaveAttribute('href', '/import')
-  })
-
-  it('on a fresh install it can be skipped while it is still looking, and it does not open by itself twice in one session', async () => {
-    backend({ scans: [running] })
-    const { snapshot, user } = await renderOverview()
-    await snapshot([])
-    expect(await screen.findByText('Looking for conversations…')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Skip for now' }))
-    await snapshot([])
-    expect(await screen.findByRole('link', { name: 'Import conversations' })).toBeInTheDocument()
-  })
-
-  it('once opened by itself, the overview does not send the person back to it in the same session', async () => {
-    window.sessionStorage.setItem('loop-now.importShown', '1')
-    backend({ scans: [found] })
-    const { snapshot } = await renderOverview()
-    await snapshot([])
-    expect(await screen.findByRole('link', { name: 'Import conversations' })).toBeInTheDocument()
-    expect(screen.queryByText(/This is the first time Loop Now is open/)).toBeNull()
-    window.sessionStorage.clear()
+    await waitFor(() => expect(router.state.location.pathname).toBe('/start'))
+    expect(await screen.findByRole('link', { name: 'Have old conversations? Import' })).toHaveAttribute('href', '/import')
+    expect(screen.queryByRole('heading', { name: 'Import conversations' })).toBeNull()
   })
 
   it('with Agents the overview stays the overview', async () => {
