@@ -69,6 +69,7 @@ func (f *followUp) ToolStarted(id, name string) {
 func (f *followUp) ToolEnded(id, name string, failed bool) {
 	f.do(func(k runturn.Sink) { k.ToolEnded(id, name, failed) })
 }
+
 // ModelCall passes on a model call of the reply, with the times it happened at (the run may take the reply later).
 func (f *followUp) ModelCall(c runturn.Call) {
 	f.do(func(k runturn.Sink) { runturn.ModelCall(k, c) })
