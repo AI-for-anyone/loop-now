@@ -325,7 +325,7 @@ const hashFile = (file: string) =>
   })
 
 // electron-updater's folder for a downloaded update: <cache>/<updaterCacheDirName from app-update.yml>/pending. It comes from its own
-// AppUpdater.getOrCreateDownloadHelper, which its types keep protected; throws when that is not there.
+// AppUpdater.getOrCreateDownloadHelper, which its types keep private; throws when that is not there.
 export async function pendingFolder(updater: unknown): Promise<string> {
   const helper = updater as { getOrCreateDownloadHelper?: () => Promise<{ cacheDirForPendingUpdate?: unknown }> }
   if (typeof helper.getOrCreateDownloadHelper !== 'function') throw new Error('electron-updater has no getOrCreateDownloadHelper')

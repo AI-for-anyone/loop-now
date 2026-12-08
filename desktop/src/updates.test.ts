@@ -7,6 +7,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
+import { AppUpdater } from 'electron-updater'
+import { DownloadedUpdateHelper } from 'electron-updater/out/DownloadedUpdateHelper'
 import { automaticUpdates } from './settings'
 import { stringsFor } from './strings'
 import { trayItems } from './tray'
@@ -14,6 +16,7 @@ import {
   confirmRestart,
   heldDownload,
   installMode,
+  pendingFolder,
   parseCodesign,
   parseWork,
   UpdateChecker,
@@ -396,6 +399,45 @@ describe('A download kept from an earlier start', () => {
     if (content !== null) writeFileSync(join(dir, 'pending', 'LoopNow-0.4.0-arm64-mac.zip'), content)
     return { dir: join(dir, 'pending'), done: () => rmSync(dir, { recursive: true, force: true }) }
   }
+
+  // electron-updater's own code: where AppUpdater keeps a download, how DownloadedUpdateHelper saves a finished one, and that a later
+  // start takes that file instead of downloading it.
+  test('Agrees with electron-updater on where a download is kept and which one it takes from there without downloading', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'loop-now-updater-'))
+    try {
+      writeFileSync(join(root, 'app-update.yml'), 'provider: generic\nurl: http://127.0.0.1:9/feed\nupdaterCacheDirName: loop-now-desktop-updater\n')
+      const app = {
+        version: '0.3.9',
+        name: 'Loop Now',
+        isPackaged: true,
+        appUpdateConfigPath: join(root, 'app-update.yml'),
+        userDataPath: join(root, 'userData'),
+        baseCachePath: join(root, 'Caches'),
+        whenReady: async () => undefined,
+        quit: () => undefined,
+        relaunch: () => undefined,
+        onQuit: () => undefined,
+      }
+      const updater = new (AppUpdater as unknown as new (options: null, app: unknown) => object)(null, app)
+      const cacheDir = join(root, 'Caches', 'loop-now-desktop-updater')
+      const folder = await pendingFolder(updater)
+      assert.equal(folder, join(cacheDir, 'pending'))
+      await assert.rejects(pendingFolder({}), /no getOrCreateDownloadHelper/)
+
+      const file = join(folder, 'LoopNow-0.4.0-arm64-mac.zip')
+      mkdirSync(folder, { recursive: true })
+      writeFileSync(file, zip)
+      const fileInfo = { url: new URL('http://127.0.0.1:9/feed/LoopNow-0.4.0-arm64-mac.zip'), info: files[0] }
+      const updateInfo = { version: '0.4.0', files, path: files[0].url, sha512, releaseDate: '2026-12-08T00:00:00.000Z' }
+      assert.equal(await heldDownload(folder, files), false)
+      await new DownloadedUpdateHelper(cacheDir).setDownloadedFile(file, null, updateInfo, fileInfo, 'LoopNow-0.4.0-arm64-mac.zip', true)
+      assert.equal(await heldDownload(folder, files), true)
+      const quiet = { info: () => undefined, warn: () => undefined, error: () => undefined }
+      assert.equal(await new DownloadedUpdateHelper(cacheDir).validateDownloadedPath(file, updateInfo, fileInfo, quiet), file)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
 
   test('Counts only when the saved zip is the one offered and its content still has that hash', async () => {
     const cases: [string, unknown, Buffer | null, boolean][] = [
