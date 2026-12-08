@@ -723,7 +723,7 @@ function StepChip({
       aria-current={view.state === 'current' ? 'step' : undefined}
       onClick={() => onSelect(view.step.id)}
       className={cn(
-        'inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium whitespace-nowrap outline-none focus-visible:shadow-focus',
+        'inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium whitespace-nowrap outline-none focus-visible:shadow-focus phone:h-9 phone:px-3 phone:text-[13.5px]',
         view.state === 'done' && 'border-transparent bg-cta-bg text-cta-fg',
         view.state === 'current' && 'border-hairline-strong bg-tint-yellow font-semibold text-ink',
         blocked && 'border-red-text/60',

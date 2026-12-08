@@ -16,6 +16,7 @@ import { Cursor, Markdown } from './Markdown'
 import { RunRecord } from './RunRecord'
 import { PermissionRequestCard } from '@/features/permissions/PermissionRequestCard'
 import { ManageRecord } from '@/features/permissions/ManageRequestCard'
+import { ApprovalPointer } from '@/features/permissions/ApprovalDock'
 import { FailureNote, RunStatusBadge, ToolList } from './RunStatus'
 import { unfinishedTool } from './tool-state'
 import { runStartedAt } from './time'
@@ -79,6 +80,7 @@ function ReplyBubble({
   openRecord,
   turnNumber,
   requests = [],
+  approvalsDocked = false,
   folder,
 }: {
   turn: Turn
@@ -87,6 +89,8 @@ function ReplyBubble({
   openRecord: boolean
   turnNumber: number | null
   requests?: Schemas['PermissionRequest'][]
+  // The phone shell docks waiting requests above the message box: the reply only points to them.
+  approvalsDocked?: boolean
   folder?: ReplyFolderContext
 }) {
   const { run, reply } = turn
@@ -146,9 +150,9 @@ function ReplyBubble({
         ?.filter((answered) => !requests.some((pending) => pending.id === answered.id))
         .map((answered) => <ManageRecord key={answered.id} request={answered} />)}
       {/* What the reply waits for a person to approve, where it asked. */}
-      {requests.map((request) => (
-        <PermissionRequestCard key={request.id} request={request} agentName={agent.name} />
-      ))}
+      {approvalsDocked
+        ? requests.length > 0 && <ApprovalPointer />
+        : requests.map((request) => <PermissionRequestCard key={request.id} request={request} agentName={agent.name} />)}
       {/* An imported turn is a copy of the terminal conversation: it has no record of its own. */}
       {!imported(turn) && <RunRecord agentId={agent.id} run={run} defaultOpen={openRecord || config.runRecordExpanded} />}
     </AgentChatReply>
@@ -246,6 +250,8 @@ interface MessageListProps {
   inserts?: TimelineInsert[]
   // Permission requests waiting for an answer; each shows in the reply that asked.
   permissionRequests?: Schemas['PermissionRequest'][]
+  // The requests are docked above the message box (the phone shell); replies only point to them.
+  approvalsDocked?: boolean
   // Turn numbering (contract MessagePage): how many turns come before the first loaded turn, taken from turnsBefore of the earliest
   // loaded page; numbering here continues from it.
   turnsBefore?: number
@@ -298,6 +304,7 @@ export function MessageList({
   turnsBefore,
   turnsTotal,
   permissionRequests = [],
+  approvalsDocked = false,
 }: MessageListProps) {
   const container = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
@@ -566,6 +573,7 @@ export function MessageList({
                         turnNumber={turnNumber}
                         folder={folder}
                         requests={permissionRequests.filter((request) => request.runId === turn.run.id)}
+                        approvalsDocked={approvalsDocked}
                       />
                     </LocatedTaskContext>
                   </div>
@@ -589,14 +597,14 @@ export function MessageList({
             data-jump-bottom
             onClick={jumpToBottom}
             className={cn(
-              'pointer-events-auto inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-[12.5px] font-semibold shadow-floating outline-none focus-visible:shadow-focus',
+              'pointer-events-auto inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-[12.5px] font-semibold shadow-floating outline-none focus-visible:shadow-focus phone:size-10 phone:justify-center phone:px-0',
               hasNewBelow
                 ? 'border-transparent bg-cta-bg text-cta-fg hover:bg-cta-hover'
                 : 'border-hairline-strong bg-surface-elevated text-ink hover:bg-surface-hover',
             )}
           >
-            <ArrowDownIcon aria-hidden="true" className="size-3.5 shrink-0" strokeWidth={2.5} />
-            <span>{hasNewBelow ? t.chat.newOutput : t.chat.backToLatest}</span>
+            <ArrowDownIcon aria-hidden="true" className="size-3.5 shrink-0 phone:size-5" strokeWidth={2.5} />
+            <span className="phone:sr-only">{hasNewBelow ? t.chat.newOutput : t.chat.backToLatest}</span>
           </button>
         </div>
       )}

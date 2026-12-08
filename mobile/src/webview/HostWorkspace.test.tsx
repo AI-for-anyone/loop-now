@@ -474,6 +474,65 @@ describe('HostWorkspace', () => {
     expect(flattened.borderBottomWidth).toBe(0)
   })
 
+  it("steps its header aside when the console draws its own phone bar, and takes the console's app actions", async () => {
+    const pairedStore = createPairedStore(createMemoryStorage())
+    await pairedStore.markPaired('user_1', HOST_A.id, HOST_A.hostname)
+    const relay: Pick<RelayClient, 'openHost'> = { openHost: jest.fn() }
+    const onBackToComputers = jest.fn()
+    const onOpenSettings = jest.fn()
+    const { getByTestId, queryByTestId } = await render(
+      <HostWorkspace
+        visible
+        userId="user_1"
+        hosts={[HOST_A]}
+        openedHosts={[HOST_A]}
+        activeHostId={HOST_A.id}
+        relay={relay}
+        pairedStore={pairedStore}
+        relayOrigins={['https://relay.loop-now.app', 'https://loop-now.app']}
+        deviceName="Pixel 9 · Loop Now app"
+        onSelectHost={jest.fn()}
+        onSelectHostById={jest.fn()}
+        onBackToComputers={onBackToComputers}
+        onOpenSettings={onOpenSettings}
+        onRefreshHosts={jest.fn()}
+      />,
+    )
+    await waitFor(() => expect(getByTestId('mock-webview-https://studio.loop-now.app/')).toBeTruthy())
+    const instance = () => mockWebViewInstances[mockWebViewInstances.length - 1]
+    const post = async (payload: unknown) => {
+      await act(async () => {
+        instance()?.props.onMessage?.({ nativeEvent: { data: JSON.stringify(payload) } })
+      })
+    }
+
+    // An older console says nothing: the app keeps its own header.
+    expect(getByTestId('workspace-header')).toBeTruthy()
+
+    // The console draws its own bar: one bar on screen, the status bar area in the bar's colour.
+    await post({ type: 'phone-bar', shown: true, background: 'rgb(250, 250, 250)' })
+    await waitFor(() => expect(queryByTestId('workspace-header')).toBeNull())
+
+    // The console's computer sheet offers the app's actions.
+    await post({ type: 'open-settings' })
+    expect(onOpenSettings).toHaveBeenCalledTimes(1)
+    await post({ type: 'show-computers' })
+    expect(onBackToComputers).toHaveBeenCalledTimes(1)
+    // The mock WebView makes a new handle each render: count reloads across all of them.
+    const reloads = () => mockWebViewInstances.reduce((sum, entry) => sum + entry.reload.mock.calls.length, 0)
+    const before = reloads()
+    await post({ type: 'reload' })
+    expect(reloads()).toBe(before + 1)
+    // Reloading forgets the bar until the console says again.
+    await waitFor(() => expect(getByTestId('workspace-header')).toBeTruthy())
+
+    // Turned wide (no phone bar): the header comes back.
+    await post({ type: 'phone-bar', shown: true, background: null })
+    await waitFor(() => expect(queryByTestId('workspace-header')).toBeNull())
+    await post({ type: 'phone-bar', shown: false, background: null })
+    await waitFor(() => expect(getByTestId('workspace-header')).toBeTruthy())
+  })
+
   it.each([
     ['android', 300],
     ['ios', 0],

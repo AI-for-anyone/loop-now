@@ -191,7 +191,10 @@ export function ManageRecord({ request }: { request: Request }) {
 // An Agent asking to create, change or delete a project or an Agent: exactly what changes, row by row, who asks, and Approve / Reject (a
 // delete: Delete / Reject). A typed reason rejects it and tells the Agent why. Once answered here it becomes the one line it leaves in the
 // reply. The same question is in the Inbox; whichever answer comes first counts.
-export function ManageRequestCard({ request, manage }: { request: Request; manage: Manage }) {
+// layout dock: the phone shell's card docked above the message box: the rows scroll in a few lines, so the buttons stay where the
+// thumb is.
+export function ManageRequestCard({ request, manage, layout = 'inline' }: { request: Request; manage: Manage; layout?: 'inline' | 'dock' }) {
+  const dock = layout === 'dock'
   const { sending, done, elsewhere, error, answer } = usePermissionAnswer(request)
   const [reason, setReason] = useState('')
   const [showReason, setShowReason] = useState(false)
@@ -220,10 +223,21 @@ export function ManageRequestCard({ request, manage }: { request: Request; manag
       aria-labelledby={ids.title}
       data-permission-request={request.id}
       data-manage={manage.action}
+      data-layout={layout}
       data-state="pending"
-      className={cn('flex min-w-0 flex-col overflow-hidden rounded-card border bg-surface-elevated shadow-floating', del ? 'border-red-text/35' : 'border-hairline-strong')}
+      className={cn(
+        'flex min-w-0 flex-col overflow-hidden rounded-card border bg-surface-elevated',
+        dock ? 'shadow-dialog' : 'shadow-floating',
+        del ? 'border-red-text/35' : 'border-hairline-strong',
+      )}
     >
-      <div className={cn('flex flex-wrap items-center gap-x-2.5 gap-y-1 border-b px-4 py-2', del ? 'border-red-text/20 bg-tint-red' : 'border-hairline bg-tint-yellow')}>
+      <div
+        className={cn(
+          'flex items-center gap-x-2.5 gap-y-1 border-b py-2',
+          dock ? 'px-3.5 tiny:hidden' : 'flex-wrap px-4',
+          del ? 'border-red-text/20 bg-tint-red' : 'border-hairline bg-tint-yellow',
+        )}
+      >
         <span
           className={cn(
             'riso-tilt inline-flex items-center gap-1 rounded-stamp px-2 text-[12.5px] leading-[22px] font-semibold [--tilt-bg:var(--surface-elevated)] [--tilt-shadow:inset_0_0_0_1px_var(--hairline-strong)]',
@@ -233,15 +247,23 @@ export function ManageRequestCard({ request, manage }: { request: Request; manag
           {del ? <Trash2Icon aria-hidden="true" className="size-3.5" strokeWidth={2.2} /> : <PermissionModeIcon mode="supervised" className="size-3.5" />}
           {copy.label}
         </span>
-        <h3 id={ids.title} className="min-w-0 text-[15px] font-semibold [overflow-wrap:anywhere]">
+        <h3 id={ids.title} className={cn('min-w-0 font-semibold', dock ? 'flex-1 truncate text-[14px]' : 'text-[15px] [overflow-wrap:anywhere]')}>
           {titleOf(manage)}
         </h3>
-        <time dateTime={request.createdAt} className="ml-auto shrink-0 text-[13px] font-medium text-ink-500">
-          {t.chat.time(request.createdAt)}
-        </time>
+        {!dock && (
+          <time dateTime={request.createdAt} className="ml-auto shrink-0 text-[13px] font-medium text-ink-500">
+            {t.chat.time(request.createdAt)}
+          </time>
+        )}
       </div>
-      <div className="flex min-w-0 flex-col gap-2.5 px-4 pt-3 pb-3">
-        <Rows rows={rowsOf(manage)} />
+      <div className={cn('flex min-w-0 flex-col gap-2.5', dock ? 'px-3.5 pt-2.5 pb-2 short:gap-1.5 short:py-1.5' : 'px-4 pt-3 pb-3')}>
+        {dock ? (
+          <div data-dock-detail className="max-h-[112px] min-w-0 overflow-y-auto overscroll-contain short:max-h-[46px] tiny:hidden">
+            <Rows rows={rowsOf(manage)} />
+          </div>
+        ) : (
+          <Rows rows={rowsOf(manage)} />
+        )}
         {del && <p className="text-[13px] leading-relaxed text-red-text">{manage.action === 'delete_project' ? m.deleteProjectNote : m.deleteNote}</p>}
         <div className="flex flex-wrap items-center gap-2">
           <Button type="button" size="sm" variant={del ? 'destructive' : 'default'} disabled={sending !== null} onClick={() => answer('approve')}>
@@ -298,7 +320,7 @@ export function ManageRequestCard({ request, manage }: { request: Request; manag
             </Button>
           </form>
         )}
-        {manage.action === 'create_agent' && (
+        {manage.action === 'create_agent' && !dock && (
           <p className="flex items-start gap-2 border-t border-dashed border-hairline-strong pt-2.5 text-[12.5px] leading-relaxed text-ink-500">
             <ShieldCheckIcon aria-hidden="true" className="mt-px size-4 shrink-0 text-green-text" strokeWidth={2.2} />
             {m.teach}

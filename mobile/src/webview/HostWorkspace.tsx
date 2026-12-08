@@ -7,15 +7,18 @@ import {
 } from 'react'
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import { StatusBar } from 'expo-status-bar'
 import { formatLastSeen, useI18n } from '../i18n'
 import type { RelayClient } from '../relay/client'
 import type { RelayHost } from '../relay/types'
 import type { PairedStore } from '../session/pairedStore'
 import { useTheme } from '../theme/useTheme'
+import { isDarkColor } from './bridge'
 import {
   HostWebView,
   type HostTargetNavigation,
   type HostWebViewHandle,
+  type PhoneBarState,
 } from './HostWebView'
 
 export interface HostWorkspaceHandle {
@@ -66,11 +69,30 @@ export const HostWorkspace = forwardRef<HostWorkspaceHandle, HostWorkspaceProps>
     const [switcherOpen, setSwitcherOpen] = useState(false)
     const [offlineHint, setOfflineHint] = useState<string | null>(null)
     const webViewRefs = useRef<Map<string, HostWebViewHandle>>(new Map())
+    // Per computer: whether its console draws its own phone top bar. Then the app's header steps aside (one bar, not two), and the
+    // status bar area takes the console bar's colour; the app's actions are in the console's computer sheet.
+    const [phoneBars, setPhoneBars] = useState<Readonly<Record<string, PhoneBarState>>>({})
+    const setPhoneBar = useCallback((hostId: string, bar: PhoneBarState | null) => {
+      setPhoneBars((current) => {
+        if (bar === null) {
+          if (!(hostId in current)) return current
+          const next = { ...current }
+          delete next[hostId]
+          return next
+        }
+        const previous = current[hostId]
+        if (previous && previous.shown === bar.shown && previous.background === bar.background) return current
+        return { ...current, [hostId]: bar }
+      })
+    }, [])
 
     const activeHost =
       openedHosts.find((item) => item.id === activeHostId) ??
       hosts.find((item) => item.id === activeHostId) ??
       null
+    const activeBar = activeHostId ? phoneBars[activeHostId] : undefined
+    const consoleBar = activeBar?.shown === true
+    const barBackground = consoleBar && activeBar?.background ? activeBar.background : colors.headerBg
 
     const displayNameOf = (host: RelayHost | null): string =>
       host ? host.name?.trim() || t.computers.unnamed : t.computers.title
@@ -124,9 +146,13 @@ export const HostWorkspace = forwardRef<HostWorkspaceHandle, HostWorkspaceProps>
         ]}
         pointerEvents={visible ? 'auto' : 'none'}
       >
+        {visible && consoleBar && activeBar?.background && (
+          <StatusBar style={isDarkColor(activeBar.background) ? 'light' : 'dark'} />
+        )}
         <SafeAreaView
-          style={[styles.safe, { backgroundColor: colors.headerBg }]}
+          style={[styles.safe, { backgroundColor: barBackground }]}
         >
+          {!consoleBar && (
           <View
             testID="workspace-header"
             style={[
@@ -196,6 +222,7 @@ export const HostWorkspace = forwardRef<HostWorkspaceHandle, HostWorkspaceProps>
               <Text style={[styles.iconButtonText, { color: colors.ink }]}>↻</Text>
             </Pressable>
           </View>
+          )}
 
           {/* Android draws edge to edge, so softwareKeyboardLayoutMode "resize" no longer shrinks the window: pad the
               console by the keyboard so its page shrinks too and keeps its bottom (the terminal's key row, the
@@ -236,6 +263,8 @@ export const HostWorkspace = forwardRef<HostWorkspaceHandle, HostWorkspaceProps>
                       onRequestSwitchHost={onSelectHostById}
                       onBackToComputers={onBackToComputers}
                       onHostsChanged={onRefreshHosts}
+                      onPhoneBar={(bar) => setPhoneBar(host.id, bar)}
+                      onOpenSettings={onOpenSettings}
                     />
                   </View>
                 )

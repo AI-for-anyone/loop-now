@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button'
 import { t } from '@/i18n'
 import { segmentedClass } from '@/lib/segmented'
 import { cn } from '@/lib/utils'
-import { pageWindow, TASK_SORTS, TASK_TABS, tabCount, type TaskSortOption } from './task-list-params'
+import { pageWindow, PHONE_TASK_TABS, TASK_SORTS, TASK_TABS, tabCount, type TaskSortOption } from './task-list-params'
 import type { TaskListView } from './useTaskListView'
 
 // An Agent the responsible-Agent menu offers; hint tells same-named Agents of different projects apart.
@@ -25,14 +25,22 @@ const chipClass =
 
 // The bar above the task list: status tabs with exact counts, then the project menu (all-projects page only), the
 // responsible-Agent menu, the search box and the order. On a phone the tabs scroll sideways and the rest wraps below.
+// In the phone shell the tabs are a row of thumb-sized chips, and the other filters show only when opened from the top bar.
 export function TaskListToolbar({
   view,
   projects,
   agents,
+  phone = false,
+  filtersOpen = true,
+  needsYou,
 }: {
   view: TaskListView
   projects?: Schemas['Project'][]
   agents: AgentOption[]
+  phone?: boolean
+  filtersOpen?: boolean
+  // How many tasks wait for the person (the Needs you chip); undefined while it is being worked out.
+  needsYou?: number
 }) {
   const { state, update, query } = view
   const counts = query.data?.counts
@@ -40,16 +48,23 @@ export function TaskListToolbar({
   const sortSelectId = useId()
   const sort = `${state.sort}-${state.order}` as TaskSortOption
   return (
-    <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-hairline bg-surface-canvas px-4 py-1.5 sm:px-6">
+    <div
+      data-task-toolbar
+      className={cn(
+        'flex shrink-0 border-b border-hairline bg-surface-canvas',
+        phone ? 'flex-col' : 'flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-1.5 sm:px-6',
+      )}
+    >
       <div
         role="group"
         aria-label={t.tasks.filters.label}
         className={cn(
-          segmentedClass,
-          'inline-flex h-8 max-w-full shrink-0 items-center gap-0.5 overflow-x-auto rounded-input border-hairline bg-surface-subtle p-0.5 no-scrollbar',
+          phone
+            ? 'flex gap-2 overflow-x-auto px-3 py-2.5 no-scrollbar'
+            : cn(segmentedClass, 'inline-flex h-8 max-w-full shrink-0 items-center gap-0.5 overflow-x-auto rounded-input border-hairline bg-surface-subtle p-0.5 no-scrollbar'),
         )}
       >
-        {TASK_TABS.map((item) => {
+        {(phone ? PHONE_TASK_TABS : TASK_TABS).map((item) => {
           const active = item === state.status
           return (
             <button
@@ -58,20 +73,31 @@ export function TaskListToolbar({
               aria-pressed={active}
               onClick={() => update({ status: item })}
               className={cn(
-                'inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-[calc(var(--skin-radius-input)-2px)] px-2.5 text-[12.5px] whitespace-nowrap transition-colors outline-none focus-visible:shadow-focus',
-                active ? 'bg-surface-control font-semibold text-ink shadow-surface' : 'font-medium text-ink-500 hover:text-ink',
+                'inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap transition-colors outline-none focus-visible:shadow-focus',
+                phone
+                  ? cn(
+                      'h-9 rounded-full px-3.5 text-[14px] font-semibold',
+                      active ? 'bg-ink text-surface-canvas' : 'border border-hairline-strong bg-surface-control text-ink-700',
+                    )
+                  : cn(
+                      'h-7 rounded-[calc(var(--skin-radius-input)-2px)] px-2.5 text-[12.5px]',
+                      active ? 'bg-surface-control font-semibold text-ink shadow-surface' : 'font-medium text-ink-500 hover:text-ink',
+                    ),
               )}
             >
               {t.tasks.filters[item]}
-              <span className={cn('font-mono text-[11px] tabular-nums', active ? 'text-ink-700' : 'text-ink-500')}>
-                {counts ? tabCount(item, counts) : ''}
+              <span className={cn('font-mono text-[11px] tabular-nums', phone ? (active ? 'opacity-75' : 'text-ink-500') : active ? 'text-ink-700' : 'text-ink-500')}>
+                {item === 'waiting' ? (needsYou ?? '') : counts ? tabCount(item, counts) : ''}
               </span>
             </button>
           )
         })}
       </div>
 
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 sm:justify-end">
+      <div
+        data-task-filters
+        className={cn('flex min-w-0 flex-1 flex-wrap items-center gap-2', phone ? 'px-3 pb-2.5' : 'sm:justify-end', phone && !filtersOpen && 'hidden')}
+      >
         {projects && (
           <span className={chipClass}>
             <label htmlFor={projectSelectId} className="shrink-0 text-ink-500">
@@ -237,14 +263,18 @@ export function TaskListBody({
   rows,
   empty,
   className,
+  needsYou,
 }: {
   view: TaskListView
   header: ReactNode
   rows: (tasks: Schemas['TaskSummary'][]) => ReactNode
   empty: ReactNode
   className?: string
+  // The tasks waiting for the person, shown instead of the page when the Needs you chip is chosen (the phone list).
+  needsYou?: { tasks: Schemas['TaskSummary'][]; loading: boolean; error: unknown }
 }) {
   const { query, filtered, clear } = view
+  if (needsYou && view.state.status === 'waiting') return <NeedsYouList needsYou={needsYou} rows={rows} />
   const data = query.data
   return (
     <>
@@ -266,6 +296,30 @@ export function TaskListBody({
           <TaskListPager view={view} total={data.total} />
         </div>
       )}
+    </>
+  )
+}
+
+// The Needs you list: every task waiting for the person (there are few, so no pages), already narrowed by the search and the Agent
+// filter and in the list's order (see needs-you.ts).
+function NeedsYouList({
+  needsYou,
+  rows,
+}: {
+  needsYou: { tasks: Schemas['TaskSummary'][]; loading: boolean; error: unknown }
+  rows: (tasks: Schemas['TaskSummary'][]) => ReactNode
+}) {
+  const { tasks } = needsYou
+  return (
+    <>
+      <ErrorAlert error={needsYou.error} />
+      {needsYou.loading && tasks.length === 0 && <p className="text-[13.5px] text-ink-500">{t.tasks.loading}</p>}
+      {!needsYou.loading && tasks.length === 0 && (
+        <p role="status" className="py-8 text-center text-[14.5px] text-ink-500">
+          {t.tasks.list.nothingNeedsYou}
+        </p>
+      )}
+      {tasks.length > 0 && rows(tasks)}
     </>
   )
 }

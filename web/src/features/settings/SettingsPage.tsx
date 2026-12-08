@@ -30,6 +30,8 @@ import { RuntimesCard } from '@/features/settings/RuntimesCard'
 import { WritingSettings } from '@/features/writing/WritingSettings'
 import { LOCAL_MODE_ANCHOR, LocalModeCard } from '@/features/local-mode/LocalModeCard'
 import { DraftNavigationGuard } from '@/features/prompts/DraftNavigationGuard'
+import { PhoneSettingsList } from '@/features/settings/PhoneSettingsList'
+import { usePhoneShell } from '@/lib/use-media-query'
 
 type GlobalSettingsTab = 'general' | 'runtimes' | 'workspace' | 'devices' | 'terminal' | 'browser' | 'server'
 const VALID_TABS = new Set<GlobalSettingsTab>(['general', 'runtimes', 'workspace', 'devices', 'terminal', 'browser', 'server'])
@@ -158,6 +160,8 @@ export function SettingsPage() {
   const version = useSyncExternalStore(serverVersionStore.subscribe, serverVersionStore.get)
   // Only in the desktop app (and not in shells older than the update calls).
   const desktopUpdates = useDesktopUpdates()
+  // Phone shell: /settings is the list of settings; each tab opens on its own page (General at /settings/general) with a way back.
+  const phone = usePhoneShell()
 
   const activeTab: GlobalSettingsTab =
     rawTab && VALID_TABS.has(rawTab as GlobalSettingsTab) ? (rawTab as GlobalSettingsTab) : 'general'
@@ -167,8 +171,9 @@ export function SettingsPage() {
     document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' })
   }, [activeTab, hash])
 
-  // Canonicalize explicit /settings/general or unknown sub-routes back to /settings.
-  if (rawTab && (rawTab === 'general' || !VALID_TABS.has(rawTab as GlobalSettingsTab))) {
+  // Canonicalize explicit /settings/general (except in the phone shell, where it is the General page) or unknown sub-routes back
+  // to /settings.
+  if (rawTab && ((rawTab === 'general' && !phone) || !VALID_TABS.has(rawTab as GlobalSettingsTab))) {
     return <Navigate to={`/settings${search}${hash}`} replace />
   }
 
@@ -178,6 +183,8 @@ export function SettingsPage() {
     const [targetPath, targetHash] = target.split('#')
     return <Navigate to={`${targetPath}${search}${targetHash ? `#${targetHash}` : ''}`} replace />
   }
+
+  if (phone && !rawTab) return <PhoneSettingsList />
 
   const tabsCopy = t.settings.tabs
   const navItems: SubNavLinkItem[] = [
@@ -193,7 +200,11 @@ export function SettingsPage() {
   return (
     <DraftNavigationGuard>
       <PageFrame>
-        <PageHeader crumbs={[{ label: t.shell.global }]} title={t.settings.title}>
+        <PageHeader
+          crumbs={[{ label: t.shell.global }]}
+          title={phone ? tabsCopy[activeTab] : t.settings.title}
+          phone={{ back: { to: '/settings', label: t.shell.phone.settings.backToList }, subtitle: t.settings.title, hideMeta: true }}
+        >
           {version && <span className="font-mono text-[12px] text-ink-700">{t.settings.product(version)}</span>}
           {health.data && (
             <span className={cn('inline-flex items-center gap-1.5 text-[12px] font-medium', health.data.ok ?'text-green-text':'text-red-text')}>
@@ -202,7 +213,7 @@ export function SettingsPage() {
             </span>
           )}
         </PageHeader>
-        <SubNav aria-label={tabsCopy.nav} items={navItems} />
+        {!phone && <SubNav aria-label={tabsCopy.nav} items={navItems} />}
         <Sheet className="flex-1">
           {activeTab === 'general' && (
             <PageBody width="narrow" innerClassName="flex flex-col gap-6 pb-12">

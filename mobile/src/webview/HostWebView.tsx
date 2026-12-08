@@ -60,6 +60,14 @@ export interface HostWebViewProps {
   onRequestSwitchHost: (hostId: string) => void
   onBackToComputers: () => void
   onHostsChanged: () => void
+  // The console's phone top bar: shown or not and its colour; null when a new document loads and has not said yet.
+  onPhoneBar?: (bar: PhoneBarState | null) => void
+  onOpenSettings?: () => void
+}
+
+export interface PhoneBarState {
+  shown: boolean
+  background: string | null
 }
 
 type LoadPhase =
@@ -102,6 +110,8 @@ export const HostWebView = forwardRef<HostWebViewHandle, HostWebViewProps>(funct
     onRequestSwitchHost,
     onBackToComputers,
     onHostsChanged,
+    onPhoneBar,
+    onOpenSettings,
   },
   ref,
 ) {
@@ -430,6 +440,12 @@ export const HostWebView = forwardRef<HostWebViewHandle, HostWebViewProps>(funct
     [confirmPairedSession, host.hostname],
   )
 
+  // The latest phone-bar callback, read when a message comes or a new document loads (the parent may pass a new one each render).
+  const onPhoneBarRef = useRef(onPhoneBar)
+  useEffect(() => {
+    onPhoneBarRef.current = onPhoneBar
+  }, [onPhoneBar])
+
   const handleBridgeMessage = useCallback(
     (event: WebViewMessageEvent) => {
       const msg = parseWebViewBridgeMessage(event.nativeEvent.data)
@@ -438,10 +454,25 @@ export const HostWebView = forwardRef<HostWebViewHandle, HostWebViewProps>(funct
         confirmPairedSession(true)
       } else if (msg.type === 'unauthenticated') {
         void triggerRepair()
+      } else if (msg.type === 'phone-bar') {
+        onPhoneBarRef.current?.({ shown: msg.shown, background: msg.background })
+      } else if (msg.type === 'show-computers') {
+        onBackToComputers()
+      } else if (msg.type === 'open-settings') {
+        onOpenSettings?.()
+      } else if (msg.type === 'reload') {
+        onPhoneBarRef.current?.(null)
+        webViewRef.current?.reload()
       }
     },
-    [confirmPairedSession, triggerRepair],
+    [confirmPairedSession, onBackToComputers, onOpenSettings, triggerRepair],
   )
+
+  // A new console document is loading: until it says otherwise, the app shows its own header (an older console has no bar).
+  const readyLoadId = phase.kind === 'ready' ? phase.loadId : null
+  useEffect(() => {
+    if (readyLoadId !== null) onPhoneBarRef.current?.(null)
+  }, [readyLoadId])
 
   if (phase.kind === 'opening') {
     return (
