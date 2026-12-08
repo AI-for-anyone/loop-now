@@ -86,7 +86,7 @@ interface ComposerProps {
   notice?: ReactNode
   // How many background tasks stopping or interrupting this reply also stops (the runtime's stop ends its process); 0 when none.
   stopAlso?: number
-  // The phone shell's composer: one row of ＋ (photos, files, commands), the text and send / stop, at thumb size. folderPath: the
+  // The phone shell's composer: one row of + (photos, files, commands), the text and send / stop, at thumb size. folderPath: the
   // Agent's folder, where files are uploaded.
   phone?: { folderPath: string }
 }
@@ -165,7 +165,7 @@ export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBy
   const token = reply || disabled ? null : slashToken(text, caret)
   const menuRequested = token !== null && dismissed !== token
   if (token === null && dismissed !== null) setDismissed(null)
-  // The phone composer's ＋ sheet; focusAfterSheet: the sheet put something in the input box, which takes the focus back.
+  // The phone composer's + sheet; focusAfterSheet: the sheet put something in the input box, which takes the focus back.
   const [plusOpen, setPlusOpen] = useState(false)
   const focusAfterSheet = useRef(false)
   const barRef = useRef<HTMLDivElement>(null)
@@ -555,7 +555,7 @@ export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBy
       )}
     </SlashCommandMenu>
   )
-  // The ＋ sheet: a photo (the image picker's own file input), the Agent's folder for other files, and commands.
+  // The + sheet: a photo (the image picker's own file input), the Agent's folder for other files, and commands.
   const platformCommands = (commands.data?.commands ?? []).filter((command) => command.group === 'platform' && command.available)
   const fillFromSheet = (value: string) => {
     setText(value)

@@ -1,0 +1,270 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { http, HttpResponse } from 'msw'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { Schemas } from '@/api/client'
+import { routes } from '@/app/routes'
+import {
+  agentsUrl,
+  apiUrl,
+  context,
+  defaultAgentPath,
+  makeAgent,
+  makeMessage,
+  makePermissionRequest,
+  makeRun,
+  makeStatus,
+  toListItem,
+} from '@/test/api'
+import { renderChat } from '@/test/chat'
+import { agentParty, consoleParty, makeInboxMessage, pendingOf } from '@/test/inbox'
+import { tasksPath } from '@/api/tasks'
+import { defaultProject, projectsUrl } from '@/test/api'
+import { makeTaskDetail, taskListHandler } from '@/test/tasks'
+import { renderRoutes } from '@/test/render'
+import { server } from '@/test/server'
+import { baseHandlers } from '@/test/shell'
+import { lastChat, resetLaunchForTests } from './last-chat'
+
+// The phone shell is used below 640px: every "(width < …)" query matches, as on a phone held upright.
+const defaultMatchMedia = window.matchMedia
+const defaultUserAgent = Object.getOwnPropertyDescriptor(window.navigator, 'userAgent')
+
+beforeEach(() => {
+  window.matchMedia = ((query: string) => ({
+    matches: query.startsWith('(width <'),
+    media: query,
+    onchange: null,
+    addListener: () => {},
+    removeListener: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => false,
+  })) as typeof window.matchMedia
+})
+
+afterEach(() => {
+  window.matchMedia = defaultMatchMedia
+  if (defaultUserAgent) Object.defineProperty(window.navigator, 'userAgent', defaultUserAgent)
+  const win = window as unknown as Record<string, unknown>
+  delete win.ReactNativeWebView
+  delete win.__loopNowAppActions
+  lastChat.clear()
+})
+
+// Inside the Loop Now phone app: its user agent token, and the bridge recording what the console posts.
+function inPhoneApp(actions = true) {
+  Object.defineProperty(window.navigator, 'userAgent', { value: `${navigator.userAgent} LoopNowApp/0.5.0`, configurable: true })
+  const posted: unknown[] = []
+  const win = window as unknown as Record<string, unknown>
+  win.ReactNativeWebView = { postMessage: (message: string) => posted.push(JSON.parse(message)) }
+  if (actions) win.__loopNowAppActions = 1
+  return posted
+}
+
+const agent = makeAgent({ name: 'Coordinator', model: { provider: 'claude-code', modelId: 'opus' }, runtime: 'claude-code', permissionMode: 'supervised' })
+const peer = makeAgent({ name: 'Reviewer' })
+const running = makeRun({ status: 'running', endedAt: null })
+const push = makePermissionRequest({ agentId: agent.id, runId: running.id, title: 'git push origin main', detail: 'git push origin main --force-with-lease' })
+const snapshot = (requests: Schemas['PermissionRequest'][]) => ({
+  status: makeStatus(agent.id, { busy: true, currentRun: running, permissionRequests: requests }),
+  currentText: 'Pushing first.',
+  queuedRuns: [],
+  queueItems: [],
+})
+const bar = () =>
+  waitFor(() => {
+    const element = document.querySelector<HTMLElement>('[data-phone-bar]')
+    if (!element) throw new Error('The phone top bar is not there')
+    return element
+  })
+const peers = http.get(agentsUrl, () => HttpResponse.json({ agents: [toListItem(agent), toListItem(peer)] }))
+
+describe('phone shell', () => {
+  it("one top bar carries the Agent's name and state; the waiting request is docked above the message box and only pointed to in the reply", async () => {
+    const answers: { id: string; body: Schemas['PermissionAnswer'] }[] = []
+    const answer = http.post(apiUrl('/permission-requests/:id/answer'), async ({ params, request }) => {
+      const body = (await request.json()) as Schemas['PermissionAnswer']
+      answers.push({ id: String(params.id), body })
+      return HttpResponse.json({ ...push, state: 'approved', answeredAt: '2026-10-12T08:01:00Z' })
+    })
+    const { user, emit } = await renderChat({ agent, messages: [makeMessage({ text: 'Push', run: running })], handlers: [answer, peers] })
+    await emit('snapshot', snapshot([push]))
+
+    const top = await bar()
+    await waitFor(() => expect(within(top).getByRole('heading', { level: 1 })).toHaveTextContent('Coordinator'))
+    expect(within(top).getByText('Waiting for your approval')).toBeInTheDocument()
+    // The Agent page's own header and tabs step aside; the old narrow header is gone.
+    expect(document.querySelector('[data-agent-header]')).toHaveClass('hidden')
+    expect(document.querySelector('[data-mobile-header]')).toBeNull()
+
+    expect(screen.getByText('Waiting for your approval below')).toBeInTheDocument()
+    const dock = document.querySelector<HTMLElement>('[data-approval-dock]')!
+    expect(within(dock).getByText('git push origin main --force-with-lease')).toBeInTheDocument()
+    expect(document.querySelectorAll('[data-permission-request]')).toHaveLength(1)
+    await user.click(within(dock).getByRole('button', { name: 'Approve' }))
+    await waitFor(() => expect(answers).toEqual([{ id: push.id, body: { decision: 'approve' } }]))
+  })
+
+  it("the docked request is rejected with a reason in place", async () => {
+    const answers: Schemas['PermissionAnswer'][] = []
+    const answer = http.post(apiUrl('/permission-requests/:id/answer'), async ({ request }) => {
+      answers.push((await request.json()) as Schemas['PermissionAnswer'])
+      return HttpResponse.json({ ...push, state: 'rejected', reason: 'Not on main', answeredAt: '2026-10-12T08:01:00Z' })
+    })
+    const { user, emit } = await renderChat({ agent, messages: [makeMessage({ text: 'Push', run: running })], handlers: [answer, peers] })
+    await emit('snapshot', snapshot([push]))
+    const dock = document.querySelector<HTMLElement>('[data-approval-dock]')!
+    await user.click(within(dock).getByRole('button', { name: 'Reject with reason…' }))
+    await user.type(within(dock).getByRole('textbox', { name: 'Reason to reject' }), 'Not on main')
+    await user.click(within(dock).getByRole('button', { name: 'Reject with reason' }))
+    await waitFor(() => expect(answers).toEqual([{ decision: 'reject', reason: 'Not on main' }]))
+  })
+
+  it("the Agent's name opens its menu: another Agent of the project, its other pages, and back to the conversation from them", async () => {
+    const { user } = await renderChat({ agent, handlers: [peers] })
+    const top = await bar()
+    await user.click(await within(top).findByRole('button', { name: /^Coordinator: switch Agent/ }))
+    const menu = await screen.findByRole('dialog', { name: 'Coordinator' })
+    expect(within(menu).getByRole('link', { name: /Reviewer/ })).toHaveAttribute('href', defaultAgentPath(peer.id, 'chat'))
+    expect(within(menu).getByText('Model and approvals')).toBeInTheDocument()
+    expect(within(menu).getByRole('button', { name: /Background tasks/ })).toBeInTheDocument()
+    await user.click(within(menu).getByRole('link', { name: 'Config' }))
+    const back = await within(await bar()).findByRole('link', { name: 'Back to the conversation' })
+    expect(back).toHaveAttribute('href', defaultAgentPath(agent.id, 'chat'))
+  })
+
+  it('✎ starts a new session after asking once', async () => {
+    const sent: Schemas['SendMessageInput'][] = []
+    const send = http.post(apiUrl(`/agents/${agent.id}/messages`), async ({ request }) => {
+      sent.push((await request.json()) as Schemas['SendMessageInput'])
+      return HttpResponse.json({ handled: true, source: 'platform', plugin: '', reply: null, command: 'new', resetSession: { state: 'none', epoch: 2 } })
+    })
+    const { user } = await renderChat({ agent, handlers: [send, peers] })
+    await user.click(await within(await bar()).findByRole('button', { name: 'New conversation' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Start a new session?' })
+    expect(sent).toEqual([])
+    await user.click(within(sheet).getByRole('button', { name: 'Start a new session' }))
+    await waitFor(() => expect(sent).toEqual([{ text: '/new' }]))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Start a new session?' })).toBeNull())
+  })
+
+  it('the composer is one row: + opens photos, the folder and commands; send sits under the thumb', async () => {
+    const { user } = await renderChat({ agent, handlers: [peers] })
+    const composer = document.querySelector<HTMLElement>('[data-phone-composer]')!
+    expect(within(composer).getByRole('textbox', { name: 'Message' })).toBeInTheDocument()
+    expect(document.querySelector('[data-chat-toolbar]')).toBeNull()
+    await user.click(within(composer).getByRole('button', { name: 'Add a photo, a file or a command' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Add a photo, a file or a command' })
+    expect(within(sheet).getByRole('link', { name: /File/ })).toHaveAttribute('href', defaultAgentPath(agent.id, 'chat').replace(/chat$/, 'folder'))
+    await user.click(within(sheet).getByRole('button', { name: 'Command' }))
+    await waitFor(() => expect(within(composer).getByRole('textbox', { name: 'Message' })).toHaveValue('/'))
+  })
+
+  it('the drawer marks the Agent waiting for an approval and keeps Tasks, Overview and Settings at the bottom', async () => {
+    const question = makeInboxMessage({
+      from: agentParty(peer),
+      to: consoleParty,
+      text: 'Reviewer wants to run a command',
+      question: { kind: 'permission', permissionRequestId: push.id, options: [{ id: '1', label: 'Approve' }, { id: '2', label: 'Reject' }], expiresAt: '2026-10-13T08:00:00Z', state: 'open', answer: null },
+    })
+    const pending = http.get(apiUrl('/inbox/pending'), () => HttpResponse.json(pendingOf([question], () => context.project.id)))
+    const { user } = await renderChat({ agent, handlers: [peers, pending] })
+    const menuButton = await within(await bar()).findByRole('button', { name: /Open navigation/ })
+    // Something waits elsewhere: a dot on ☰.
+    await waitFor(() => expect(menuButton).toHaveAccessibleName('Open navigation · Something waits for you elsewhere'))
+    await user.click(menuButton)
+    const drawer = await screen.findByRole('navigation', { name: 'Main navigation' })
+    await waitFor(() => expect(within(drawer).getByText('Reviewer needs your approval')).toBeInTheDocument())
+    for (const [name, href] of [['Tasks', '/tasks'], ['Overview', '/'], ['Settings', '/settings']] as const) {
+      expect(within(drawer).getByRole('link', { name: new RegExp(`^${name}`) })).toHaveAttribute('href', href)
+    }
+    expect(within(drawer).getByRole('button', { name: /^Computer: / })).toBeInTheDocument()
+    expect(within(drawer).queryByRole('button', { name: /Account and settings/ })).toBeNull()
+  })
+
+  it('Settings opens as a list of rows, and each tab has a way back to it', async () => {
+    server.use(...baseHandlers([agent]))
+    const { router } = renderRoutes(routes, '/settings')
+    const list = await screen.findByRole('region', { name: 'Platform' })
+    expect(within(list).getByRole('link', { name: /Plugin market/ })).toHaveAttribute('href', '/plugins')
+    expect(screen.getByRole('link', { name: /Remote access/ })).toHaveAttribute('href', '/settings/devices')
+    expect(screen.getByRole('link', { name: /Language/ })).toHaveAttribute('href', '/settings/general#settings-language')
+    await router.navigate('/settings/general')
+    const back = await within(await bar()).findByRole('link', { name: 'Settings' })
+    expect(back).toHaveAttribute('href', '/settings')
+    expect(router.state.location.pathname).toBe('/settings/general')
+  })
+
+  it('inside the phone app the console tells the app it draws its own bar and offers the app actions', async () => {
+    const posted = inPhoneApp()
+    const { user } = await renderChat({ agent, handlers: [peers] })
+    await waitFor(() => expect(posted).toContainEqual(expect.objectContaining({ type: 'phone-bar', shown: true })))
+    await user.click(await within(await bar()).findByRole('button', { name: /Open navigation/ }))
+    await user.click(await screen.findByRole('button', { name: /^Computer: / }))
+    const sheet = await screen.findByRole('dialog', { name: 'Your computers' })
+    await user.click(within(sheet).getByRole('button', { name: 'All computers' }))
+    expect(posted).toContainEqual({ type: 'show-computers' })
+  })
+
+  it('an older phone app gets no app actions it could not take', async () => {
+    inPhoneApp(false)
+    const { user } = await renderChat({ agent, handlers: [peers] })
+    await user.click(await within(await bar()).findByRole('button', { name: /Open navigation/ }))
+    await user.click(await screen.findByRole('button', { name: /^Computer: / }))
+    const sheet = await screen.findByRole('dialog', { name: 'Your computers' })
+    expect(within(sheet).queryByRole('button', { name: 'All computers' })).toBeNull()
+  })
+
+  it('the phone app opens on the conversation the person had open last', async () => {
+    inPhoneApp()
+    lastChat.write(defaultAgentPath(agent.id, 'chat'))
+    resetLaunchForTests()
+    server.use(...baseHandlers([agent]))
+    const { router } = renderRoutes(routes, '/')
+    await waitFor(() => expect(router.state.location.pathname).toBe(defaultAgentPath(agent.id, 'chat')))
+  })
+
+  it('the task list is a row of status chips and one tappable row per task; the other filters wait behind the search button', async () => {
+    const base = makeTaskDetail(defaultProject.id, defaultProject.name).task
+    const tasks: Schemas['TaskSummary'][] = [
+      { ...base, id: '00000000-0000-7000-8000-000000000501', number: 41, title: 'Phone shell', status: 'running', reason: null, reasonCode: null },
+      { ...base, id: '00000000-0000-7000-8000-000000000502', number: 42, title: 'Onboarding', status: 'blocked', reason: 'Two checks failed', reasonCode: null },
+    ]
+    server.use(...baseHandlers([agent]), http.get(projectsUrl, () => HttpResponse.json({ projects: [defaultProject] })), taskListHandler(tasks))
+    const user = userEvent.setup()
+    renderRoutes(routes, tasksPath(defaultProject.name))
+    const row = (await screen.findByText('Phone shell')).closest('a')!
+    expect(row).toHaveAttribute('href', `${tasksPath(defaultProject.name)}/${tasks[0].id}`)
+    expect(screen.getByRole('group', { name: 'Status filter' })).toBeInTheDocument()
+    const filters = document.querySelector<HTMLElement>('[data-task-filters]')!
+    expect(filters).toHaveClass('hidden')
+    await user.click(within(await bar()).getByRole('button', { name: 'Search and filter' }))
+    expect(filters).not.toHaveClass('hidden')
+  })
+
+  it('"Needs you" leads the overview with Approve right on an approval', async () => {
+    const question = makeInboxMessage({
+      from: agentParty(agent),
+      to: consoleParty,
+      text: 'Coordinator wants to run a command: git push',
+      question: { kind: 'permission', permissionRequestId: push.id, options: [{ id: '1', label: 'Approve' }, { id: '2', label: 'Reject' }], expiresAt: '2026-10-13T08:00:00Z', state: 'open', answer: null },
+    })
+    const answers: string[] = []
+    server.use(
+      ...baseHandlers([agent]),
+      http.get(apiUrl('/inbox/pending'), () => HttpResponse.json(pendingOf([question], () => context.project.id))),
+      http.get(apiUrl('/usage'), () => HttpResponse.json({ from: null, to: null, rows: [] })),
+      http.get(apiUrl('/anomalies'), () => HttpResponse.json({ items: [], total: 0, nextCursor: null })),
+      http.post(apiUrl('/permission-requests/:id/answer'), ({ params }) => {
+        answers.push(String(params.id))
+        return HttpResponse.json({ ...push, state: 'approved', answeredAt: '2026-10-12T08:01:00Z' })
+      }),
+    )
+    const user = userEvent.setup()
+    renderRoutes(routes, '/')
+    const card = (await screen.findByText('Coordinator wants to run a command: git push')).closest('li')!
+    await user.click(within(card).getByRole('button', { name: 'Approve' }))
+    await waitFor(() => expect(answers).toEqual([push.id]))
+  })
+})

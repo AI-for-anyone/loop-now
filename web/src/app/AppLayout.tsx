@@ -85,15 +85,26 @@ export function AppLayout() {
   )
 }
 
-// A swipe to the right that starts at the left edge of the screen opens the phone drawer (as in ChatGPT's app).
-const EDGE = 24
-const SWIPE = 56
+// A swipe to the right opens the phone drawer (as in ChatGPT's app). It may start anywhere: phones keep the very edge for their own
+// back gesture. Not over something that scrolls sideways (code, tables, chip rows) or a text field, and only a mostly level swipe.
+const SWIPE = 64
 
-function edgeSwipe(onOpen: () => void) {
+function scrollsSideways(target: EventTarget | null, root: HTMLElement): boolean {
+  for (let node = target instanceof Element ? target : null; node && node !== root; node = node.parentElement) {
+    if (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement || (node instanceof HTMLElement && node.isContentEditable)) return true
+    if (node.scrollWidth > node.clientWidth + 1) {
+      const overflow = window.getComputedStyle(node).overflowX
+      if (overflow === 'auto' || overflow === 'scroll') return true
+    }
+  }
+  return false
+}
+
+function openSwipe(onOpen: () => void) {
   return (event: ReactTouchEvent) => {
     const touch = event.touches[0]
-    if (!touch || touch.clientX > EDGE || event.touches.length > 1) return
-    const target = event.currentTarget as HTMLElement
+    const root = event.currentTarget as HTMLElement
+    if (!touch || event.touches.length > 1 || scrollsSideways(event.target, root)) return
     const startX = touch.clientX
     const startY = touch.clientY
     const move = (moveEvent: TouchEvent) => {
@@ -101,20 +112,20 @@ function edgeSwipe(onOpen: () => void) {
       if (!point) return
       const dx = point.clientX - startX
       const dy = Math.abs(point.clientY - startY)
-      if (dy > 40 && dy > dx) cleanup()
-      else if (dx > SWIPE && dy < dx * 0.6) {
+      if (dy > 24 && dy > dx) cleanup()
+      else if (dx > SWIPE && dy < dx * 0.5) {
         cleanup()
         onOpen()
       }
     }
     const cleanup = () => {
-      target.removeEventListener('touchmove', move)
-      target.removeEventListener('touchend', cleanup)
-      target.removeEventListener('touchcancel', cleanup)
+      root.removeEventListener('touchmove', move)
+      root.removeEventListener('touchend', cleanup)
+      root.removeEventListener('touchcancel', cleanup)
     }
-    target.addEventListener('touchmove', move, { passive: true })
-    target.addEventListener('touchend', cleanup)
-    target.addEventListener('touchcancel', cleanup)
+    root.addEventListener('touchmove', move, { passive: true })
+    root.addEventListener('touchend', cleanup)
+    root.addEventListener('touchcancel', cleanup)
   }
 }
 
@@ -240,7 +251,7 @@ function AppLayoutShell() {
       <PhoneShellContext.Provider value={phoneShell}>
       <div
         className={cn('riso-paper flex text-ink', phone ? 'h-dvh overflow-hidden' : 'min-h-screen nav:h-screen')}
-        onTouchStart={phone && !drawerOpen ? edgeSwipe(openDrawer) : undefined}
+        onTouchStart={phone && !drawerOpen ? openSwipe(openDrawer) : undefined}
       >
         {!sidebarCollapsed && (
           <div style={{ width: currentSidebarWidth }} className="sticky top-0 z-20 h-screen shrink-0 self-start max-nav:hidden">
