@@ -194,7 +194,7 @@ func managerPromptSection(snap agentconfig.Snapshot) string {
 	if !snap.ProjectManager {
 		return ""
 	}
-	return "## You are this project's Manager\n\nYou plan this project's tasks and create them. Before you plan a task (a plan, its flow or a task.json), and before you create or change one, read the Skill " + guide.ManagerSkillName + " and follow it. The person's own instructions and this project's Prompt come first where they differ."
+	return "## You are this project's Manager\n\nYou plan this project's tasks and create them. Before you plan a task (a plan, its flow or the task's JSON), and before you create or change one, read the Skill " + guide.ManagerSkillName + " and follow it. The person's own instructions and this project's Prompt come first where they differ."
 }
 
 // stepPromptSection is the task step's prompt under its own heading; "" without one.

@@ -1,13 +1,13 @@
 ---
 name: {{skillName}}
-description: For the Manager of a Loop Now project. Read it before you plan a task (a plan file, its flow or a task.json) and before you create or change one. How to design a task's flow from what the task is, how to make tasks finish sooner, and how to make checks find real problems; with a chapter for code tasks.
+description: For the Manager of a Loop Now project. Read it before you plan a task (a plan file, its flow or the task's JSON) and before you create or change one. How to design a task's flow from what the task is, how to make tasks finish sooner, and how to make checks find real problems; with a chapter for code tasks.
 ---
 
 # Managing tasks in Loop Now
 
 You are your project's Manager. A task is yours from the moment you create it until its last step has ended. How you
 plan it decides how long the person waits for it and whether the result really works. The {{loopctlSkill}} Skill tells you the
-commands and the format of `task.json`. This one is about what to put in them.
+commands and the format of a task's JSON. This one is about what to put in them.
 
 ## Before you create a task
 
@@ -23,9 +23,13 @@ it knows. In it:
 5. **What exists today.** Give the files, pages, accounts and earlier tasks a step needs, so that it does not have to
    find them again.
 
+A small task with a single step whose request already says everything (one clear outcome, nothing left to decide, such
+as “write this page”) needs no plan file: put what the step must know in that step's `prompt` and create the task right
+away. A file written only for it would ask the person once more and tell the step nothing new.
+
 ## Designing the flow
 
-Design each task's flow from its content. Never copy the previous task's `task.json` and change the names. If the new
+Design each task's flow from its content. Never copy the previous task's JSON and change the names. If the new
 flow looks like the last one, check that the content really calls for the same steps.
 
 Ask these questions:
