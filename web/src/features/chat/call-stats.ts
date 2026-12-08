@@ -22,17 +22,24 @@ export interface CallFigures {
   // Time to its first output, and its whole time, in milliseconds.
   firstTokenMs: number | null
   durationMs: number | null
-  // Context used, the window (the CLI's, else the model list's), what is left, and the share used (0–1, may pass 1): from
-  // the latest call when it gave its context, else from the conversation's latest call that did.
+  // The latest call's own context, window (the CLI's, else the model list's for the model it used), what was left and the
+  // share used (0–1, may pass 1), and its cache hit rate (cache reads / context); null when it gave none.
+  callContext: number | null
+  callWindow: number | null
+  callLeft: number | null
+  callShare: number | null
+  callCacheHit: number | null
+  // How full the context is now (the ring, the card's current context): the latest call's when it gave one, else the
+  // conversation's latest call that did (contextFromEarlier), with its window, what is left, the share, and its cache
+  // reads and the new part (context − cache reads).
   context: number | null
   window: number | null
   left: number | null
   share: number | null
-  // The context read from the cache, and what was new (context − cache reads), of that same call.
   cacheRead: number | null
   fresh: number | null
-  // Cache hit rate of that call and of the conversation (cache reads / context), 0–1.
-  callCacheHit: number | null
+  contextFromEarlier: boolean
+  // Cache hit rate of the conversation (cache reads / context), 0–1.
   totalCacheHit: number | null
   output: number | null
   totals: Stats['totals'] | null
@@ -60,14 +67,27 @@ export function latestCall(calls: readonly Call[]): Call | null {
   return calls.at(-1) ?? null
 }
 
-// replyEnded: whether the reply of these calls has ended. modelWindow: the context window the model list gives for the
-// Agent's model, used when the CLI states none.
-export function callFigures(stats: Stats | undefined, replyEnded: boolean, modelWindow: number | null | undefined): CallFigures {
+// The context window of a call: the one the CLI stated, else the one modelWindow gives for the model the call used.
+function windowOf(call: Call | null, modelWindow: ModelWindow | undefined): number | null {
+  if (!call) return null
+  if (call.contextWindow !== null) return call.contextWindow
+  const window = call.provider !== null && call.modelId !== null ? modelWindow?.(call.provider, call.modelId) : null
+  return window && window > 0 ? window : null
+}
+
+// The model list's context window of a model (provider and model id); null or undefined when it does not know it.
+export type ModelWindow = (provider: string, modelId: string) => number | null | undefined
+
+// replyEnded: whether the reply of these calls has ended. modelWindow: the model list's windows, used for a call whose CLI
+// states none (by the model that call used, not the Agent's current one).
+export function callFigures(stats: Stats | undefined, replyEnded: boolean, modelWindow?: ModelWindow): CallFigures {
   const calls = stats?.calls ?? []
   const call = latestCall(calls)
   const open = call !== null && call.endedAt === null && !replyEnded
-  const contextCall = call?.context != null ? call : (stats?.lastContextCall ?? null)
-  const window = contextCall?.contextWindow ?? call?.contextWindow ?? (modelWindow && modelWindow > 0 ? modelWindow : null)
+  const callContext = call?.context ?? null
+  const callWindow = windowOf(call, modelWindow)
+  const contextCall = callContext !== null ? call : (stats?.lastContextCall ?? null)
+  const window = windowOf(contextCall, modelWindow)
   const context = contextCall?.context ?? null
   const cacheRead = contextCall?.cacheRead ?? null
   const totals = stats?.totals ?? null
@@ -81,13 +101,18 @@ export function callFigures(stats: Stats | undefined, replyEnded: boolean, model
     endToEnd: call ? rate(call.output, span(call.startedAt, call.endedAt)) : null,
     firstTokenMs: call ? span(call.startedAt, call.firstTokenAt) : null,
     durationMs: call ? span(call.startedAt, call.endedAt) : null,
+    callContext,
+    callWindow,
+    callLeft: callContext !== null && callWindow !== null ? Math.max(0, callWindow - callContext) : null,
+    callShare: ratio(callContext, callWindow),
+    callCacheHit: ratio(call?.cacheRead ?? null, callContext),
     context,
     window,
     left: context !== null && window !== null ? Math.max(0, window - context) : null,
     share: ratio(context, window),
     cacheRead,
     fresh: context !== null && cacheRead !== null ? Math.max(0, context - cacheRead) : null,
-    callCacheHit: ratio(cacheRead, context),
+    contextFromEarlier: contextCall !== null && contextCall !== call,
     totalCacheHit: totals ? ratio(totals.cacheRead, totals.context) : null,
     output: call?.output ?? null,
     totals,

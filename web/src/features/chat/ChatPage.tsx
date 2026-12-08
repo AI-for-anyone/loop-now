@@ -34,7 +34,7 @@ import { CommandLine } from '@/features/plugins/ChatLines'
 import { useRuntimeLookup } from '@/lib/runtime'
 import { BackgroundTasksMark, RestartNotice, type BackgroundStopper } from './BackgroundTasks'
 import { useAgentCallStats } from '@/api/call-stats'
-import { callFigures } from './call-stats'
+import { useCallFigures } from './useCallFigures'
 import { CallStatsPhone } from './CallStats'
 import { useCallStatsBar } from './useCallStatsBar'
 import { stopAllBackgroundTasks, stopBackgroundTask } from '@/api/background-tasks'
@@ -214,7 +214,7 @@ export function ChatPage() {
   // The figures of the reply's model calls under the message box: the reply going on is live while its calls come in.
   const callStats = useAgentCallStats(agent.id)
   const callsLive = busy && currentRunId != null && callStats.data?.runId === currentRunId
-  const figures = callFigures(callStats.data, !callsLive, runModel?.contextWindow)
+  const figures = useCallFigures(callStats.data, !callsLive)
   const callBar = useCallStatsBar(figures, busy)
 
   // Once a snapshot has arrived, hand the live status to the header sticker; clear it when leaving the chat page so the header goes back

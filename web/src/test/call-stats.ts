@@ -7,9 +7,10 @@ export function emptyCallStats(): Schemas['CallStats'] {
 
 export const callAt = (ms: number) => new Date(Date.UTC(2026, 11, 8, 10, 0, 0) + ms).toISOString()
 
-// The person's reference: 421 tokens out at 152.7 tok/s, first output after 10.87 s, 17,052 of the context.
+// The person's reference: 421 tokens out at 152.7 tok/s, first output after 10.87 s, 17,052 of the context; sent with the
+// test Agent's model (makeAgent).
 export function makeCall(overrides: Partial<Schemas['ModelCallStat']> = {}): Schemas['ModelCallStat'] {
-  return { seq: 1, startedAt: callAt(0), firstTokenAt: callAt(10_870), endedAt: callAt(13_627), input: 17_052, cacheRead: 0, cacheWrite: 0, output: 421,
+  return { seq: 1, provider: 'anthropic', modelId: 'claude-sonnet-5-5', startedAt: callAt(0), firstTokenAt: callAt(10_870), endedAt: callAt(13_627), input: 17_052, cacheRead: 0, cacheWrite: 0, output: 421,
     context: 17_052, contextWindow: null, ...overrides }
 }
 

@@ -39,6 +39,7 @@ export function CallStatsCard({ figures: f, className }: { figures: CallFigures;
   const [details, setDetails] = useState(false)
   const detailsId = useId()
   const level = contextLevel(f.share)
+  const callLevel = contextLevel(f.callShare)
   if (!f.hasReply) {
     return (
       <div data-call-stats-card className={cn('flex flex-col gap-1.5 p-4 text-[13px] leading-snug', className)}>
@@ -48,17 +49,18 @@ export function CallStatsCard({ figures: f, className }: { figures: CallFigures;
     )
   }
   const note = callsNote(f)
-  const tiles: { title: string; value: ReactNode; sub: string; tone?: string }[] = [
+  const tiles: { title: string; value: ReactNode; sub: string; tone?: string; long?: boolean }[] = [
     {
       title: c.speedTitle,
-      value: f.speed === null ? none() : <>{f.speed.toFixed(1)}<span className="ml-1 font-sans text-[12px] font-medium text-ink-500">{c.speedUnit}</span></>,
+      value: f.speed === null ? none() : <><span>{f.speed.toFixed(1)}</span><span className="ml-1 font-sans text-[12px] font-medium break-normal text-ink-500">{c.speedUnit}</span></>,
+      long: f.speed !== null && f.speed >= 1000,
       sub: c.endToEnd(f.endToEnd === null ? none() : f.endToEnd.toFixed(1)),
     },
     {
       title: c.contextTitle,
-      value: f.share === null ? none() : percent(f.share),
-      sub: f.left === null || f.window === null ? c.noWindow : c.left(tokens(f.left), tokens(f.window)),
-      tone: f.share === null ? undefined : levelText[level],
+      value: f.callShare === null ? none() : percent(f.callShare),
+      sub: f.callContext === null ? none() : f.callLeft === null || f.callWindow === null ? c.noWindow : c.left(tokens(f.callLeft), tokens(f.callWindow)),
+      tone: f.callShare === null ? undefined : levelText[callLevel],
     },
     {
       title: c.cacheTitle,
@@ -93,7 +95,7 @@ export function CallStatsCard({ figures: f, className }: { figures: CallFigures;
         {tiles.map((tile, i) => (
           <div key={tile.title} className={cn('flex min-w-0 flex-col gap-0.5 px-3 py-2.5', i > 0 && 'border-l border-hairline')}>
             <dt className="text-[12px] leading-4 font-medium break-words text-ink-500">{tile.title}</dt>
-            <dd className={cn('font-display-latin text-[21px] leading-7 font-bold tabular-nums tracking-tight', tile.tone)}>{tile.value}</dd>
+            <dd className={cn('flex min-w-0 flex-wrap items-baseline font-display-latin leading-7 font-bold break-all tabular-nums tracking-tight', tile.long ? 'text-[17px]' : 'text-[21px]', tile.tone)}>{tile.value}</dd>
             <dd className="font-mono text-[11.5px] leading-4 break-words text-ink-500 tabular-nums">{tile.sub}</dd>
           </div>
         ))}
@@ -102,7 +104,10 @@ export function CallStatsCard({ figures: f, className }: { figures: CallFigures;
       {f.context !== null && (
       <div className="flex flex-col gap-1.5">
         <div className="flex items-baseline justify-between gap-2 text-[13px]">
-          <span className="font-semibold">{c.currentContext}</span>
+          <span className="font-semibold">
+            {c.currentContext}
+            {f.contextFromEarlier && <span data-context-earlier className="ml-1.5 text-[12px] font-medium text-ink-500">{c.earlierCall}</span>}
+          </span>
           <span className="font-mono tabular-nums text-ink-500">
             <b className="font-semibold text-ink">{f.context === null ? none() : formatCount(f.context)}</b>
             {f.window !== null && ` / ${tokens(f.window)}`}
@@ -125,7 +130,7 @@ export function CallStatsCard({ figures: f, className }: { figures: CallFigures;
           {f.cacheRead !== null && (
             <span className="inline-flex items-center gap-1">
               <span aria-hidden="true" className="size-1.5 rounded-full bg-riso-blue-soft" />
-              {c.cached(formatCount(f.cacheRead), f.callCacheHit === null ? none() : percent(f.callCacheHit, 1))}
+              {c.cached(formatCount(f.cacheRead), f.context === null || f.context <= 0 ? none() : percent(f.cacheRead / f.context, 1))}
             </span>
           )}
           {f.left !== null && (

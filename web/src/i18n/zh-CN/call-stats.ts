@@ -13,6 +13,9 @@ export const callStats = {
   ring: (used: string, window: string, share: string) => `上下文 ${used} / ${window}（${share}）`,
   ringNoWindow: (used: string) => `上下文 ${used}（不知道窗口多大）`,
   ringNone: '还没有上下文的数字',
+  // How full the context is, taken from an earlier call while the latest one gave no figure.
+  fromEarlier: (text: string) => `${text}，来自较早的一次调用`,
+  earlierCall: '来自较早的一次调用',
   ringWarning: '上下文快满了',
   ringDanger: '上下文几乎满了，CLI 可能会压缩对话',
   // The card.

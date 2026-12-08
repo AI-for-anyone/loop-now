@@ -19,7 +19,7 @@ function Bar({ figures }: { figures: CallFigures }) {
 
 describe('model call figures (Chinese UI)', () => {
   it('writes the line and the card in plain words: 首字时间, 上下文, 缓存命中', async () => {
-    const figures = callFigures(makeCallStats('01a254fa-0000-7000-8000-0000000000aa'), true, 512_000)
+    const figures = callFigures(makeCallStats('01a254fa-0000-7000-8000-0000000000aa'), true, () => 512_000)
     render(<Bar figures={figures} />)
     expect(screen.getByRole('button', { name: '这轮回复最新一次模型调用的数字，点开看详情' })).toHaveTextContent('153 tok/s·首字时间 10.9s·上下文 17k/512k（3%）·输出 421')
     expect(screen.getByRole('button', { name: '上下文 17k / 512k（3%）' })).toBeInTheDocument()
@@ -33,7 +33,7 @@ describe('model call figures (Chinese UI)', () => {
   })
 
   it('says — and why when the CLI gives nothing for a call', () => {
-    const figures = callFigures(makeCallStats('01a254fa-0000-7000-8000-0000000000aa', [makeCall({ output: null, context: null, cacheRead: null })]), true, null)
+    const figures = callFigures(makeCallStats('01a254fa-0000-7000-8000-0000000000aa', [makeCall({ output: null, context: null, cacheRead: null })]), true)
     render(<Bar figures={figures} />)
     expect(screen.getByRole('button', { name: '这轮回复最新一次模型调用的数字，点开看详情' })).toHaveTextContent('— tok/s·首字时间 10.9s·上下文 —·输出 —')
     expect(screen.getByRole('button', { name: '还没有上下文的数字' })).toBeInTheDocument()

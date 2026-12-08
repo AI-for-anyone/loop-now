@@ -135,14 +135,46 @@ describe('model call figures under the message box', () => {
   it('says how many calls the reply made when the CLI gave no figures for each, keeping the last known context', async () => {
     const earlier = makeCall({ seq: 4, context: 17_052 })
     const { user } = await open(() => makeCallStats(RUN, [], { replies: 2, calls: 5 }, { reportedCalls: 3, lastContextCall: earlier }))
-    await waitFor(() => expect(line()).toHaveTextContent('— tok/s·TTFT —·ctx 17k/512k (3%)·out —'))
-    expect(screen.getByRole('button', { name: 'Context 17k / 512k (3%)' })).toBeInTheDocument()
+    // The line is about this reply's calls: it has none. The ring keeps how full the context is, saying where from.
+    await waitFor(() => expect(line()).toHaveTextContent('— tok/s·TTFT —·ctx —·out —'))
+    expect(screen.getByRole('button', { name: 'Context 17k / 512k (3%), from an earlier call' })).toBeInTheDocument()
     await user.click(line())
     const card = await screen.findByRole('dialog', { name: 'Latest call of this reply' })
     expect(card).toHaveTextContent('This reply made 3 model calls; the CLI gave no figures for each.')
+    expect(card).toHaveTextContent('Context nowfrom an earlier call')
     expect(card).toHaveTextContent('17,052 / 512k')
     expect(card).toHaveTextContent('2 replies · 5 calls')
     expect(within(card).queryByRole('button', { name: 'Show calls' })).toBeNull()
+  })
+
+  // Verify's case: the first call read 900 of 1,000 from the cache; the second gave input 999 and output 23 only.
+  it('shows — for this call’s context and cache hit when it gave none, and the earlier call’s context as such', async () => {
+    const earlier = makeCall({ seq: 1, input: 100, cacheRead: 900, cacheWrite: 0, context: 1_000, output: 20 })
+    const partial = makeCall({ seq: 2, input: 999, cacheRead: null, cacheWrite: null, context: null, output: 23 })
+    const { user } = await open(() => makeCallStats(RUN, [earlier, partial], { context: 1_000, cacheRead: 900 }, { lastContextCall: earlier }))
+    await waitFor(() => expect(line()).toHaveTextContent('ctx —·out 23'))
+    await user.click(line())
+    const card = await screen.findByRole('dialog', { name: 'Latest call of this reply' })
+    expect(card).toHaveTextContent('Call #2')
+    expect(card).toHaveTextContent('this call —')
+    expect(card).toHaveTextContent('90.0%') // the conversation's cache hit
+    expect(card).not.toHaveTextContent('this call 90.0%')
+    expect(card).toHaveTextContent('Context now' + 'from an earlier call')
+    expect(card).toHaveTextContent('1,000 / 512k')
+  })
+
+  it('takes the window of the model the call used, not the one the Agent runs now', async () => {
+    const agent = makeAgent({ model: { provider: 'anthropic', modelId: 'tiny-32k' } })
+    const { user } = await renderChat({
+      agent,
+      handlers: [
+        http.get(apiUrl(`/agents/${agent.id}/call-stats`), () => HttpResponse.json(makeCallStats(RUN, [makeCall({ context: 170_000 })]))),
+        http.get(apiUrl('/model-providers/anthropic/models'), () => HttpResponse.json({ providerId: 'anthropic', models: [model(200_000), { ...model(32_000), id: 'tiny-32k' }] })),
+      ],
+    })
+    await waitFor(() => expect(line()).toHaveTextContent('ctx 170k/200k (85%)'))
+    await user.click(line())
+    expect(await screen.findByRole('dialog', { name: 'Latest call of this reply' })).toHaveTextContent('30k left of 200k')
   })
 
   it('says so when the conversation has no call figures yet', async () => {

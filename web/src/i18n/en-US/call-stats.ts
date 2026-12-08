@@ -11,6 +11,8 @@ export const callStats = {
   ring: (used: string, window: string, share: string) => `Context ${used} / ${window} (${share})`,
   ringNoWindow: (used: string) => `Context ${used} (window unknown)`,
   ringNone: 'No context figures yet',
+  fromEarlier: (text: string) => `${text}, from an earlier call`,
+  earlierCall: 'from an earlier call',
   ringWarning: 'The context is nearly full',
   ringDanger: 'The context is almost full; the CLI may compact the conversation',
   title: 'Latest call of this reply',

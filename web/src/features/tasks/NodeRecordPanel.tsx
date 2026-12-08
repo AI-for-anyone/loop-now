@@ -6,9 +6,9 @@ import { stopAllTaskNodeBackgroundTasks, stopTaskNodeBackgroundTask, useTaskNode
 import type { Schemas } from '@/api/client'
 import { messageImageLimits } from '@/api/message-images'
 import { useTaskNodePermissionRequests } from '@/api/permissions'
-import { useAgents, useContextInfo, useModels } from '@/api/queries'
+import { useContextInfo } from '@/api/queries'
 import { useNodeCallStats } from '@/api/call-stats'
-import { callFigures } from '@/features/chat/call-stats'
+import { useCallFigures } from '@/features/chat/useCallFigures'
 import { CallStatsPhone } from '@/features/chat/CallStats'
 import { useCallStatsBar } from '@/features/chat/useCallStatsBar'
 import { useTaskInboxMessages } from '@/api/task-inbox'
@@ -165,13 +165,11 @@ export function NodeRecordPanel({
     (error) => nodeConflictNotice(error, 'stop'),
   )
   const refreshMessages = () => void client.invalidateQueries({ queryKey: taskKeys.messages(detail.task.id, node.id) })
-  // The figures of the node's model calls under its message box; the window falls back to the model list's for the node's
-  // Agent (the task page already holds the project's Agents).
+  // The figures of the node's model calls under its message box (the window of a call the CLI gives none for comes from
+  // the model list, for the model that call used).
   const callStats = useNodeCallStats(detail.task.id, node.id)
-  const nodeAgent = useAgents(detail.task.projectId).data?.agents.find((agent) => agent.id === node.agentId)
-  const nodeModel = useModels(nodeAgent?.model.provider ?? null).data?.models.find((model) => model.id === nodeAgent?.model.modelId)
   const callsLive = activeRunId !== undefined && callStats.data?.runId === activeRunId
-  const callNumbers = callFigures(callStats.data, !callsLive, nodeModel?.contextWindow)
+  const callNumbers = useCallFigures(callStats.data, !callsLive)
   const callBar = useCallStatsBar(callNumbers, activeRunId !== undefined)
 
   // Background tasks the node's turns started: the turn waits for them, so the node shows them (with Stop) while they run, and its Stop
