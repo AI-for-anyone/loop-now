@@ -396,3 +396,60 @@ func TestOverlongLineEndsTurn(t *testing.T) {
 		t.Fatalf("should not wait for the outer timeout: %v", time.Since(begin))
 	}
 }
+
+// Claude Code talks between its commands in model messages of their own, and its result holds only the last one: the
+// reply keeps every text in order, a blank line between them, and the sink is given the same text (the blank line
+// before each text after the first) so what streamed is what the reply keeps.
+func TestReplyKeepsTextBetweenTools(t *testing.T) {
+	c := start(t, ccstream.Options{})
+	s := newSink()
+	res, err := c.Prompt(ctx(t), "fake:segments First the project.|Then its Manager.|All done.", s)
+	want := "First the project.\n\nThen its Manager.\n\nAll done."
+	if err != nil || res.Outcome != runturn.OutcomeCompleted || res.Text != want {
+		t.Fatalf("reply: %+v %v", res, err)
+	}
+	if got := s.String(); got != want+" | start toolu_msg_seg_1 Bash; command toolu_msg_seg_1 bash echo 1; end toolu_msg_seg_1 Bash; "+
+		"start toolu_msg_seg_2 Bash; command toolu_msg_seg_2 bash echo 2; end toolu_msg_seg_2 Bash" {
+		t.Fatalf("sink: %s", got)
+	}
+	// The next turn starts on its own text.
+	s = newSink()
+	if res, err := c.Prompt(ctx(t), "again", s); err != nil || res.Text != "echo: again" || s.String() != "echo: again | " {
+		t.Fatalf("next turn: %+v %v %s", res, err, s)
+	}
+}
+
+// A text that comes only in the full assistant message (no stream events) is part of the reply and is given to the
+// sink too; a sub-Agent's text and Claude Code's own synthetic messages are not.
+func TestReplyKeepsTextWithoutStreamEvents(t *testing.T) {
+	c := start(t, ccstream.Options{})
+	s := newSink()
+	if res, err := c.Prompt(ctx(t), "fake:calls", s); err != nil || res.Text != "summed" || !strings.HasPrefix(s.String(), "summed | ") {
+		t.Fatalf("reply: %+v %v %s", res, err, s)
+	}
+}
+
+// A stopped turn and a turn whose process exits keep every text said so far, the unfinished one last.
+func TestStoppedOrExitedReplyKeepsEarlierText(t *testing.T) {
+	c := start(t, ccstream.Options{})
+	s := newSink()
+	done := make(chan runturn.Result, 1)
+	go func() {
+		res, _ := c.Prompt(ctx(t), "fake:slow Waiting now.", s)
+		done <- res
+	}()
+	deadline := time.Now().Add(10 * time.Second)
+	for !strings.Contains(s.String(), "Waiting now.\n\n.") && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err := c.Abort(ctx(t)); err != nil {
+		t.Fatal(err)
+	}
+	if res := <-done; res.Outcome != runturn.OutcomeAborted || !strings.HasPrefix(res.Text, "Waiting now.\n\n.") {
+		t.Fatalf("stopped: %+v", res)
+	}
+	res, err := c.Prompt(ctx(t), "fake:exit Said first.", nil)
+	if err != nil || res.Outcome != runturn.OutcomeFailed || res.ErrorCode != executor.ErrRuntimeExited || res.Text != "Said first.\n\npartial" {
+		t.Fatalf("process exit: %+v %v", res, err)
+	}
+}

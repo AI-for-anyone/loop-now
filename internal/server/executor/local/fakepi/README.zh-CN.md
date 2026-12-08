@@ -48,6 +48,7 @@ prompt 文本中以 `!` 开头、以空白分隔的词。默认回复 `echo: <�
 |---|---|
 | `!text=<s>` | 回复文本，`_` 代表空格 |
 | `!tool=<name>` | 回复前先执行一次工具调用（可重复） |
+| `!step=<s>` | 在工具调用和回复之前，用一条单独的 assistant 消息说 s（`_` 代表空格），这条消息还执行一次 bash 调用（`echo <n>`），模仿 Pi 在命令之间说话（可重复，按顺序） |
 | `!toolfail=<name>` | 同上，但 `isError: true` |
 | `!sleep=<duration>` | 文本分段之间休眠（Go duration），可被 abort 打断 |
 | `!ask=<method>` | 回复前发一个 `extension_ui_request`（confirm、select、input；select 的选项为 staging、production），等到 `extension_ui_response` 后回复 `answer confirmed=…`、`answer value=…` 或 `answer cancelled`；可被 abort 打断 |

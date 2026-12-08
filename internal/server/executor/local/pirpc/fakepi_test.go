@@ -46,6 +46,45 @@ func TestFakeToolEvents(t *testing.T) {
 	}
 }
 
+// Pi talks between its commands in assistant messages of their own: the reply keeps every text, a blank line between
+// them, and the sink is given the same blank line before each message's text after the first, so what streamed is what
+// the reply keeps.
+func TestFakeStepsStreamTextBetweenTools(t *testing.T) {
+	p := startFake(t, nil)
+	rec := newRecorder()
+	res, err := p.Prompt(testCtx(t), "!step=First_the_project. !step=Then_its_Manager. !text=All_done.", rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "First the project.\n\nThen its Manager.\n\nAll done."
+	if res != (TurnResult{Outcome: OutcomeCompleted, Text: want}) {
+		t.Fatalf("unexpected result: %+v", res)
+	}
+	if got := rec.text(); got != want {
+		t.Fatalf("streamed text: %q", got)
+	}
+	_, tools := rec.snapshot()
+	if wantTools := []string{"start step_1 bash", "end step_1 bash false", "start step_2 bash", "end step_2 bash false"}; !slices.Equal(tools, wantTools) {
+		t.Fatalf("unexpected tool events: %q", tools)
+	}
+}
+
+func TestFakeStepsKeepIndentedCodeBetweenTools(t *testing.T) {
+	p := startFake(t, nil)
+	rec := newRecorder()
+	res, err := p.Prompt(testCtx(t), "!step=First. !step=____echo_hello !text=Done.", rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "First.\n\n    echo hello\n\nDone."
+	if got := rec.text(); got != want {
+		t.Fatalf("streamed text = %q, want %q", got, want)
+	}
+	if res.Outcome != OutcomeCompleted || res.Text != want {
+		t.Fatalf("ended with %s, text = %q, want %q", res.Outcome, res.Text, want)
+	}
+}
+
 func TestFakeErrorStopReason(t *testing.T) {
 	p := startFake(t, nil)
 	ctx := testCtx(t)
@@ -341,5 +380,21 @@ func TestFakeDumpAndVersion(t *testing.T) {
 	out, err = cmd.Output()
 	if err != nil || strings.TrimSpace(string(out)) != "9.9.9" {
 		t.Fatalf("should print FAKEPI_VERSION: %q %v", out, err)
+	}
+}
+
+// A message's text loses the blank lines it starts with and the white space it ends with, never the indentation of its
+// first line.
+func TestTrimBlankKeepsIndentation(t *testing.T) {
+	for in, want := range map[string]string{
+		"    echo hello":         "    echo hello",
+		"\n\n    echo hello\n  ": "    echo hello",
+		" \n\t\nText.\n":         "Text.",
+		"  \n ":                  "",
+		"Text.\n\n    code\n":    "Text.\n\n    code",
+	} {
+		if got := trimBlank(in); got != want {
+			t.Errorf("trimBlank(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
