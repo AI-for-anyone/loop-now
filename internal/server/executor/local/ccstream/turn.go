@@ -76,7 +76,10 @@ type wireModelUsage struct {
 }
 
 type wireEvent struct {
-	Type         string `json:"type"`
+	Type    string `json:"type"`
+	Message struct {
+		ID string `json:"id"`
+	} `json:"message"`
 	ContentBlock struct {
 		Type string `json:"type"`
 		ID   string `json:"id"`
@@ -89,13 +92,20 @@ type wireEvent struct {
 }
 
 type wireMessage struct {
+	ID      string          `json:"id"`
+	Model   string          `json:"model"`
 	Content json.RawMessage `json:"content"`
 }
+
+// syntheticModel is the model Claude Code names on the messages it writes itself rather than the model (such as "No
+// response requested." or an API error): they are not part of the reply.
+const syntheticModel = "<synthetic>"
 
 type wireBlock struct {
 	Type      string          `json:"type"`
 	ID        string          `json:"id"`
 	Name      string          `json:"name"`
+	Text      string          `json:"text"`
 	Input     json.RawMessage `json:"input"`
 	ToolUseID string          `json:"tool_use_id"`
 	IsError   bool            `json:"is_error"`
@@ -122,32 +132,51 @@ type turn struct {
 	ackedAt     time.Time
 	initTimeout bool
 
-	textMu sync.Mutex        // the goroutine that wraps up when the process exits also reads text
-	text   strings.Builder   // text received so far for the current reply
-	tools  map[string]string // tool call id -> tool name for started tool calls (accessed only by the reader goroutine)
+	// text is the reply so far: every text the model said in this turn, in order, a blank line between two texts
+	// (Claude Code talks between its commands in model messages of their own, and its result holds only the last).
+	// newText: the next text starts a new text block. textMu: the goroutine that wraps up when the process exits also
+	// reads text.
+	textMu  sync.Mutex
+	text    strings.Builder
+	newText bool
+	// streamed are the ids of this turn's model messages that came as stream events: their texts came as deltas, so
+	// their full assistant messages add nothing (accessed only by the reader goroutine).
+	streamed map[string]bool
+	tools    map[string]string // tool call id -> tool name for started tool calls (accessed only by the reader goroutine)
 }
 
-func (t *turn) resetText() {
+// startText marks that the next text the model says starts a new text block.
+func (t *turn) startText() {
 	t.textMu.Lock()
-	t.text.Reset()
+	t.newText = true
 	t.textMu.Unlock()
 }
 
-func (t *turn) addText(s string) {
+// addText adds s to the reply and returns it as the sink is to show it: a new text block after earlier text starts
+// after a blank line, so what streamed is what the reply keeps.
+func (t *turn) addText(s string) string {
+	if s == "" {
+		return ""
+	}
 	t.textMu.Lock()
+	defer t.textMu.Unlock()
+	if t.newText && t.text.Len() > 0 {
+		s = "\n\n" + s
+	}
+	t.newText = false
 	t.text.WriteString(s)
-	t.textMu.Unlock()
+	return s
 }
 
-// partial returns the text received so far for the current reply.
-func (t *turn) partial() string {
+// said returns the reply's text so far.
+func (t *turn) said() string {
 	t.textMu.Lock()
 	defer t.textMu.Unlock()
 	return t.text.String()
 }
 
 func newTurn(sink runturn.Sink) *turn {
-	return &turn{sink: sink, done: make(chan struct{}), tools: map[string]string{}}
+	return &turn{sink: sink, done: make(chan struct{}), streamed: map[string]bool{}, tools: map[string]string{}}
 }
 
 func (t *turn) finish(res runturn.Result) {
@@ -231,7 +260,7 @@ func (c *Client) watchSelfTurn(t *turn) {
 			}
 			c.turn = nil
 			c.mu.Unlock()
-			t.finish(runturn.Result{Outcome: runturn.OutcomeCompleted, Text: t.partial()})
+			t.finish(runturn.Result{Outcome: runturn.OutcomeCompleted, Text: t.said()})
 			return
 		}
 	}
@@ -324,13 +353,13 @@ func (c *Client) rememberCommand(id, command string) {
 func (t *turn) exited(started bool) {
 	switch {
 	case t.interrupted:
-		t.finish(runturn.Result{Outcome: runturn.OutcomeAborted, Text: t.partial()})
+		t.finish(runturn.Result{Outcome: runturn.OutcomeAborted, Text: t.said()})
 	case !started && t.initTimeout:
 		t.finish(runturn.Result{Outcome: runturn.OutcomeFailed, ErrorCode: codeStartFailed, ErrorMessage: "Claude Code timed out while starting: it was not ready within the time limit."})
 	case !started:
 		t.finish(runturn.Result{Outcome: runturn.OutcomeFailed, ErrorCode: codeStartFailed, ErrorMessage: "Claude Code exited before the first turn started."})
 	default:
-		t.finish(runturn.Result{Outcome: runturn.OutcomeFailed, Text: t.partial(), ErrorCode: codeExited, ErrorMessage: "The Claude Code process exited."})
+		t.finish(runturn.Result{Outcome: runturn.OutcomeFailed, Text: t.said(), ErrorCode: codeExited, ErrorMessage: "The Claude Code process exited."})
 	}
 }
 
@@ -390,16 +419,18 @@ func (c *Client) handleLine(line []byte) {
 		}
 		switch {
 		case ev.Type == "message_start":
-			t.resetText()
+			t.streamed[ev.Message.ID] = true
+			t.startText()
+		case ev.Type == "content_block_start" && ev.ContentBlock.Type == "text":
+			t.startText()
 		case ev.Type == "content_block_start" && ev.ContentBlock.Type == "tool_use" && ev.ContentBlock.ID != "":
 			t.tools[ev.ContentBlock.ID] = ev.ContentBlock.Name
 			if active {
 				t.sink.ToolStarted(ev.ContentBlock.ID, ev.ContentBlock.Name)
 			}
 		case ev.Type == "content_block_delta" && ev.Delta.Type == "text_delta":
-			t.addText(ev.Delta.Text)
-			if active {
-				t.sink.TextDelta(ev.Delta.Text)
+			if d := t.addText(ev.Delta.Text); d != "" && active {
+				t.sink.TextDelta(d)
 			}
 		}
 	case "assistant":
@@ -409,7 +440,18 @@ func (c *Client) handleLine(line []byte) {
 		if t == nil || m.ParentToolUseID != nil {
 			return
 		}
+		var msg wireMessage
+		_ = json.Unmarshal(m.Message, &msg)
 		for _, b := range blocks(m.Message) {
+			if b.Type == "text" && !t.streamed[msg.ID] && msg.Model != syntheticModel {
+				// A model message that did not stream (when the output format has changed): its text is part of the
+				// reply all the same.
+				t.startText()
+				if d := t.addText(b.Text); d != "" && active {
+					t.sink.TextDelta(d)
+				}
+				continue
+			}
 			if b.Type != "tool_use" || b.ID == "" {
 				continue
 			}
@@ -591,13 +633,15 @@ func (c *Client) finishTurn(t *turn, m wireLine, obs Observer) {
 	c.mu.Unlock()
 	switch {
 	case !info.IsError && info.Subtype == "success":
-		text := info.Result
-		if text == "" {
-			text = t.partial()
+		// The result holds only the last text; it is the reply only when the model said nothing (Claude Code's own
+		// commands, such as /cost, answer in it).
+		text := t.said()
+		if strings.TrimSpace(text) == "" {
+			text = info.Result
 		}
 		t.finish(runturn.Result{Outcome: runturn.OutcomeCompleted, Text: text})
 	case interrupted:
-		t.finish(runturn.Result{Outcome: runturn.OutcomeAborted, Text: t.partial()})
+		t.finish(runturn.Result{Outcome: runturn.OutcomeAborted, Text: t.said()})
 	default:
 		msg := strings.TrimSpace(info.Result)
 		if msg == "" {
@@ -606,7 +650,7 @@ func (c *Client) finishTurn(t *turn, m wireLine, obs Observer) {
 		if msg == "" {
 			msg = "Claude Code reported that this turn ended with an error (" + info.Subtype + ", " + info.TerminalReason + ")."
 		}
-		t.finish(runturn.Result{Outcome: runturn.OutcomeFailed, Text: t.partial(), ErrorCode: codeError, ErrorMessage: msg})
+		t.finish(runturn.Result{Outcome: runturn.OutcomeFailed, Text: t.said(), ErrorCode: codeError, ErrorMessage: msg})
 	}
 }
 

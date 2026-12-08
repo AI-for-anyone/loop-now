@@ -11,14 +11,19 @@
 //	fake:images        reply images=<number of images>
 //	fake:tool <cmd>    call the Bash tool once, then reply ran
 //	fake:tool2 <cmd>   same, but the tool call appears only in the full assistant message and its result is an error; reply ran2
+//	fake:segments <a>|<b>|...
+//	                   say each text in a model message of its own, with a Bash tool call (echo <n>) after each but the
+//	                   last, as Claude Code does when it talks between commands; the result holds only the last text
+//	                   (default one|two|three)
 //	fake:files         call Read, Edit, NotebookEdit, Grep, Glob and WebSearch once each (full assistant message), then reply files
 //	fake:bigline       print one very long line, then print nothing more
 //	fake:subagent      first print some sub-Agent text (non-empty parent_tool_use_id), then reply main
 //	fake:error <msg>   end the turn with an error
 //	fake:notloggedin   end with api_error, as when not logged in
-//	fake:slow          print a dot every 50ms until interrupted (control message or SIGINT)
+//	fake:slow [<text>] print a dot every 50ms until interrupted (control message or SIGINT); with <text>, first say it
+//	                   and call the Bash tool once
 //	fake:noack         same, but do not answer the interrupt control message, so only SIGINT works
-//	fake:exit          print a little text, then exit with exit code 3
+//	fake:exit [<text>] print a little text, then exit with exit code 3; with <text>, first say it and call the Bash tool
 //	fake:ratelimit     print a rate_limit_event first, then reply
 //	fake:usage2        result carries usage for two models
 //	fake:calls         make three model calls of the session (each assistant message carries its usage, as claude 2.1.332
@@ -590,6 +595,15 @@ func turn(f flags, sess *session, model, text string, images, prior int, lines c
 			emit(map[string]any{"type": "user", "parent_tool_use_id": nil, "message": map[string]any{"role": "user", "content": []any{map[string]any{"type": "tool_result", "tool_use_id": id, "content": "PRIVATE", "is_error": false}}}})
 		}
 		reply(model, "files")
+	case "fake:segments":
+		if arg == "" {
+			arg = "one|two|three"
+		}
+		parts := strings.Split(arg, "|")
+		for i, part := range parts[:len(parts)-1] {
+			say(model, fmt.Sprintf("msg_seg_%d", i+1), part, fmt.Sprintf("echo %d", i+1))
+		}
+		reply(model, parts[len(parts)-1])
 	case "fake:bigline":
 		// One very long line of output, then nothing more (if the reader stops reading, this blocks).
 		stream(nil, map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": "text_delta", "text": strings.Repeat("x", 8192)}})
@@ -637,6 +651,9 @@ func turn(f flags, sess *session, model, text string, images, prior int, lines c
 			}
 		}
 	case "fake:slow", "fake:noack":
+		if arg != "" {
+			say(model, "msg_slow_before", arg, "echo before")
+		}
 		stream(nil, map[string]any{"type": "message_start", "message": map[string]any{"id": "msg_slow", "model": model}})
 		stream(nil, map[string]any{"type": "content_block_start", "index": 0, "content_block": map[string]any{"type": "text", "text": ""}})
 		tick := time.NewTicker(50 * time.Millisecond)
@@ -663,6 +680,9 @@ func turn(f flags, sess *session, model, text string, images, prior int, lines c
 			}
 		}
 	case "fake:exit":
+		if arg != "" {
+			say(model, "msg_exit_before", arg, "echo before")
+		}
 		stream(nil, map[string]any{"type": "message_start", "message": map[string]any{"id": "msg_exit", "model": model}})
 		stream(nil, map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": "text_delta", "text": "partial"}})
 		fmt.Fprintln(os.Stderr, "fakeclaude: crashing on purpose")
@@ -735,6 +755,26 @@ func reply(model, text string) {
 	}
 	emit(map[string]any{"type": "assistant", "parent_tool_use_id": nil, "message": map[string]any{"id": "msg_reply", "model": model, "content": []any{map[string]any{"type": "text", "text": text}}}})
 	stream(nil, map[string]any{"type": "message_stop"})
+}
+
+// say gives one model message (id) as claude 2.1.333 streams it when it talks before a command: a text block (streamed,
+// then its full assistant message), then a Bash tool call running command (its full assistant message too), and the
+// tool's result.
+func say(model, id, text, command string) {
+	tool := "toolu_" + id
+	stream(nil, map[string]any{"type": "message_start", "message": map[string]any{"id": id, "model": model}})
+	stream(nil, map[string]any{"type": "content_block_start", "index": 0, "content_block": map[string]any{"type": "text", "text": ""}})
+	for _, part := range splitHalf(text) {
+		stream(nil, map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": "text_delta", "text": part}})
+	}
+	stream(nil, map[string]any{"type": "content_block_stop", "index": 0})
+	emit(map[string]any{"type": "assistant", "parent_tool_use_id": nil, "message": map[string]any{"id": id, "model": model, "content": []any{map[string]any{"type": "text", "text": text}}}})
+	stream(nil, map[string]any{"type": "content_block_start", "index": 1, "content_block": map[string]any{"type": "tool_use", "id": tool, "name": "Bash", "input": map[string]any{}}})
+	stream(nil, map[string]any{"type": "content_block_stop", "index": 1})
+	emit(map[string]any{"type": "assistant", "parent_tool_use_id": nil, "message": map[string]any{"id": id, "model": model, "content": []any{map[string]any{"type": "tool_use", "id": tool, "name": "Bash", "input": map[string]any{"command": command}}}}})
+	stream(nil, map[string]any{"type": "message_delta", "delta": map[string]any{"stop_reason": "tool_use"}})
+	stream(nil, map[string]any{"type": "message_stop"})
+	emit(map[string]any{"type": "user", "parent_tool_use_id": nil, "message": map[string]any{"role": "user", "content": []any{map[string]any{"type": "tool_result", "tool_use_id": tool, "content": "ok", "is_error": false}}}})
 }
 
 func splitHalf(s string) []string {
