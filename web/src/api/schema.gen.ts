@@ -2632,6 +2632,9 @@ export interface paths {
          *
          *     `permission_requests.updated` carries the full list of the Agent's pending permission requests whenever one is
          *     asked, answered or cancelled (the snapshot's `status.permissionRequests` holds it at snapshot time).
+         *
+         *     `run.call` carries one model call of a reply whenever it is kept: when it starts giving output and when it ends
+         *     (an upsert by runId and seq).
          */
         get: operations["streamAgentEvents"];
         put?: never;
@@ -2659,6 +2662,32 @@ export interface paths {
          *     have no detailed events; entries are synthesized from the times in the run information.
          */
         get: operations["getRunTimeline"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agents/{agentId}/call-stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agentId: components["parameters"]["AgentId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Model call figures of the Agent's conversation, for the line under the message box
+         * @description The model calls of the latest reply of the Agent's current conversation (its current session) that has any,
+         *     with the totals of the conversation's replies. A reply's calls are kept as each one starts giving output and
+         *     when it ends (see ModelCallStat); `run.call` on the Agent's event stream carries each change, after which the
+         *     console reads this again. Replies from before calls were kept, and replies whose runtime gives no per-call
+         *     figures, have no calls.
+         */
+        get: operations["getAgentCallStats"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4243,7 +4272,7 @@ export interface paths {
         };
         /**
          * Task SSE, with snapshot and task/node/artifact updates
-         * @description Sends a snapshot on first connect or when the position is invalid; the snapshot is atomic with an event ID, and only events after that ID follow. A valid Last-Event-ID resumes after that event; IDs are decimal sequence numbers of persisted events. A change to a node's question sends node.updated; any task or cleanup change sends task.updated, after which the client re-fetches the details; message.created is a full upsert by ID; a cleanup failure also sends task.updated. task.inbox.updated is a persisted link record, upserted in full by Inbox message.id and resumed by PG event ID; a partial page is not a deletion list. task.node.queue.updated fully replaces a node's queue (one entry per message; same structure as GET …/nodes/{nodeRunId}/queue) and is pushed only when the queue changes. task.node.background_tasks.updated fully replaces a node's running background tasks (same structure as GET …/nodes/{nodeRunId}/background-tasks) whenever one starts, ends or is asked to stop. task.node.permission_requests.updated fully replaces a node's pending permission requests (same structure as GET …/nodes/{nodeRunId}/permission-requests) whenever one is asked, answered or cancelled.
+         * @description Sends a snapshot on first connect or when the position is invalid; the snapshot is atomic with an event ID, and only events after that ID follow. A valid Last-Event-ID resumes after that event; IDs are decimal sequence numbers of persisted events. A change to a node's question sends node.updated; any task or cleanup change sends task.updated, after which the client re-fetches the details; message.created is a full upsert by ID; a cleanup failure also sends task.updated. task.inbox.updated is a persisted link record, upserted in full by Inbox message.id and resumed by PG event ID; a partial page is not a deletion list. task.node.queue.updated fully replaces a node's queue (one entry per message; same structure as GET …/nodes/{nodeRunId}/queue) and is pushed only when the queue changes. task.node.background_tasks.updated fully replaces a node's running background tasks (same structure as GET …/nodes/{nodeRunId}/background-tasks) whenever one starts, ends or is asked to stop. task.node.permission_requests.updated fully replaces a node's pending permission requests (same structure as GET …/nodes/{nodeRunId}/permission-requests) whenever one is asked, answered or cancelled. task.node.call.updated carries one model call of a node's turn whenever it is kept (an upsert by runId and seq; see GET …/nodes/{nodeRunId}/call-stats).
          */
         get: operations["streamTaskEvents"];
         put?: never;
@@ -4770,6 +4799,30 @@ export interface paths {
          * @description Console only. Reads by the durable task/node/runtime ownership; the history does not depend on the current node or on a live Agent.
          */
         get: operations["getTaskNodeInboxAction"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{taskId}/nodes/{nodeRunId}/call-stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: string;
+                nodeRunId: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Model call figures of a node's conversation, for the line under its message box
+         * @description As GET /agents/{agentId}/call-stats, for the turns of this node: the calls of its latest turn that has any,
+         *     and the totals over its turns. task.node.call.updated on the task's event stream carries each change.
+         */
+        get: operations["getTaskNodeCallStats"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7501,6 +7554,11 @@ export interface components {
             /** Format: date-time */
             at: string;
         };
+        SseRunCall: {
+            /** Format: uuid */
+            runId: string;
+            call: components["schemas"]["ModelCallStat"];
+        };
         SseRunEnded: {
             run: components["schemas"]["Run"];
             /** @description This run's reply; its text is the final reply */
@@ -7860,6 +7918,8 @@ export interface components {
             /** @description Sorted by time */
             entries: components["schemas"]["TimelineEntry"][];
             usage: components["schemas"]["UsageTotals"];
+            /** @description The run's model calls in order (seq); empty when none were kept */
+            calls: components["schemas"]["ModelCallStat"][];
         };
         TimelineEntry: components["schemas"]["TimelineSleepEntry"] | components["schemas"]["TimelineQueued"] | components["schemas"]["TimelinePromoted"] | components["schemas"]["TimelineMessageCancelled"] | components["schemas"]["TimelineMarker"] | components["schemas"]["TimelinePhase"] | components["schemas"]["TimelineCliInstall"] | components["schemas"]["TimelineWorkspaceSync"] | components["schemas"]["TimelinePiStarted"] | components["schemas"]["TimelinePiReused"] | components["schemas"]["TimelinePiStopped"] | components["schemas"]["TimelinePiExited"] | components["schemas"]["TimelineTool"] | components["schemas"]["TimelineModelCall"] | components["schemas"]["TimelineModelRetryStarted"] | components["schemas"]["TimelineModelRetryEnded"] | components["schemas"]["TimelineCompaction"] | components["schemas"]["TimelineAbortRequested"] | components["schemas"]["TimelineEnded"] | components["schemas"]["TimelineSessionMissing"] | components["schemas"]["TimelineContextHandoff"] | components["schemas"]["TimelineBackgroundWaitTimeout"] | components["schemas"]["TimelineBackgroundTaskStarted"] | components["schemas"]["TimelineBackgroundTaskEnded"] | components["schemas"]["TimelinePermissionRequest"] | components["schemas"]["TimelineModelRateLimit"];
         /** @description Persistent record of a sleep being registered, taking effect, ending early, being scheduled on expiry or becoming invalid; contains no internal scheduling fields */
@@ -8126,6 +8186,71 @@ export interface components {
             reasoning: number | null;
             total: number;
             durationMs: number | null;
+        };
+        /**
+         * @description One model call of a reply, as the runtime's CLI reports it. A figure the CLI does not give is null; none is
+         *     estimated. What each CLI gives: Claude Code and Pi give every count (Claude Code's window comes from its last
+         *     turn's report for the model, so a process's first turn has none); Codex gives input with its cached part,
+         *     output and the window, not cache writes; Agent Client Protocol runtimes (Antigravity, Grok) give the context
+         *     and window of usage_update only, when they send it.
+         */
+        ModelCallStat: {
+            /** @description The call's number in its reply, from 1 */
+            seq: number;
+            /**
+             * Format: date-time
+             * @description When the call began, as Loop Now saw it: the message reached the CLI (the reply's first call), or the last
+             *     tool result before it came back (Pi: its turn_start). null when not seen, as in a reply the CLI began by
+             *     itself.
+             */
+            startedAt: string | null;
+            /**
+             * Format: date-time
+             * @description When its first output came (text, thinking or a tool call); null before that
+             */
+            firstTokenAt: string | null;
+            /**
+             * Format: date-time
+             * @description When it ended; null while it is still giving output, or when its end was never reported
+             */
+            endedAt: string | null;
+            /** @description Input tokens, not counting cache reads and writes */
+            input: number | null;
+            cacheRead: number | null;
+            cacheWrite: number | null;
+            output: number | null;
+            /**
+             * @description The context the call used: its input with cache reads and writes (Codex: its input count, which has the
+             *     cached part; Agent Client Protocol runtimes: usage_update's used, the tokens in the context after the call)
+             */
+            context: number | null;
+            /** @description The model's context window as the CLI states it; null when it does not (use the model list's contextWindow) */
+            contextWindow: number | null;
+        };
+        /**
+         * @description Totals over the model calls of a conversation: the Agent's current session, or a task node's turns. Sums count
+         *     only the calls that have the figures they need.
+         */
+        CallTotals: {
+            /** @description Replies with at least one call kept */
+            replies: number;
+            calls: number;
+            /** @description Sum of the time of the calls with both a start and an end; null when none has */
+            durationMs: number | null;
+            /** @description Sum of context over the calls that give input, cache reads and context; null when none does */
+            context: number | null;
+            /** @description Sum of cache reads over the same calls as context (cacheRead / context is the cache hit rate) */
+            cacheRead: number | null;
+        };
+        CallStats: {
+            /**
+             * Format: uuid
+             * @description The latest reply with calls kept (the reply being written, else the last); null when there is none
+             */
+            runId: string | null;
+            /** @description That reply's calls in order (seq) */
+            calls: components["schemas"]["ModelCallStat"][];
+            totals: components["schemas"]["CallTotals"];
         };
         TimelineModelRetryStarted: {
             /**
@@ -10120,6 +10245,18 @@ export interface components {
             /** @description Running background tasks that turns of this node started, oldest first */
             tasks: components["schemas"]["BackgroundTask"][];
         };
+        TaskNodeCallUpdated: {
+            /** Format: uuid */
+            taskId: string;
+            /** Format: uuid */
+            nodeRunId: string;
+            /**
+             * Format: uuid
+             * @description The task turn
+             */
+            runId: string;
+            call: components["schemas"]["ModelCallStat"];
+        };
         TaskNodeQueueActionInput: {
             /** Format: uuid */
             actionId: string;
@@ -10502,6 +10639,8 @@ export interface components {
             entries: components["schemas"]["TimelineEntry"][];
             usage: components["schemas"]["UsageTotals"];
             nextCursor: string | null;
+            /** @description The turn's model calls in order (seq), on every page; empty when none were kept */
+            calls: components["schemas"]["ModelCallStat"][];
         };
         /** @description The whole request body may be omitted for compatibility with the regular Inbox; an Agent reading a strict task message must explicitly pass the real current runId. null and the zero UUID are both invalid. */
         InboxReadInput: {
@@ -16260,6 +16399,33 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    getAgentCallStats: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agentId: components["parameters"]["AgentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Call figures */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CallStats"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     getAgentQueue: {
         parameters: {
             query?: never;
@@ -20944,6 +21110,34 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+        };
+    };
+    getTaskNodeCallStats: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: string;
+                nodeRunId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Call figures */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CallStats"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     getTaskNodeRunTimeline: {

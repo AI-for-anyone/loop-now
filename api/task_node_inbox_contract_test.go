@@ -81,8 +81,12 @@ func TestTaskNodeInboxFormalContract(t *testing.T) {
 	check("TaskNodeInboxPage", map[string]any{"items": nil, "nextCursor": nil}, false)
 	summary := map[string]any{"id": id, "origin": "inbox_reminder", "executionMode": "task_conversation", "status": "running", "queuedAt": now, "startedAt": now, "endedAt": nil, "errorCode": nil, "errorMessage": nil, "usageReported": false}
 	usage := map[string]any{"calls": 0, "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}
-	timeline := map[string]any{"taskId": id, "nodeRunId": id, "agentId": id, "runtimeId": id, "run": summary, "entries": []any{}, "usage": usage, "nextCursor": nil}
+	call := map[string]any{"seq": 1, "startedAt": now, "firstTokenAt": now, "endedAt": nil, "input": 12, "cacheRead": nil, "cacheWrite": nil, "output": nil, "context": 12, "contextWindow": nil}
+	timeline := map[string]any{"taskId": id, "nodeRunId": id, "agentId": id, "runtimeId": id, "run": summary, "entries": []any{}, "usage": usage, "nextCursor": nil, "calls": []any{call}}
 	check("TaskNodeRunTimeline", timeline, true)
+	call["seq"] = 0
+	check("TaskNodeRunTimeline", timeline, false)
+	call["seq"] = 1
 	// Task summaries accept their own safe machine code, while the shared ended
 	// entry keeps its existing narrow code contract. Unknown entry codes must
 	// be projected to null rather than silently broadening the shared enum.
