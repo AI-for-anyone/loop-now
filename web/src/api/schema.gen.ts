@@ -8198,6 +8198,13 @@ export interface components {
         ModelCallStat: {
             /** @description The call's number in its reply, from 1 */
             seq: number;
+            /** @description The model provider the reply was sent with (as in its selection); null when not known */
+            provider: string | null;
+            /**
+             * @description The model the reply was sent with, as the model list names it under provider (as in its selection): the
+             *     model list's contextWindow for it stands in when the CLI states no window. null when not known.
+             */
+            modelId: string | null;
             /**
              * Format: date-time
              * @description When the call began, as Loop Now saw it: the message reached the CLI (the reply's first call), or the last
@@ -8207,7 +8214,8 @@ export interface components {
             startedAt: string | null;
             /**
              * Format: date-time
-             * @description When its first output came (its first text, the start of its thinking, or a tool call); null before that
+             * @description When its first output came: the first event that carried some (text, thinking, a tool call's name or input;
+             *     an empty block's start is none); null before that
              */
             firstTokenAt: string | null;
             /**
@@ -8235,7 +8243,7 @@ export interface components {
         CallTotals: {
             /** @description Replies that reached their runtime */
             replies: number;
-            /** @description Model calls of those replies; for each reply the count its runtime reported when it gives one (reportedCalls), else the calls kept */
+            /** @description Model calls of those replies; for each reply the larger of the count its runtime reported (reportedCalls) and the calls kept */
             calls: number;
             /** @description Sum of the time of the calls with both a start and an end; null when none has */
             durationMs: number | null;

@@ -9331,10 +9331,18 @@ components:
         window of usage_update when they send it (a call is kept once it ended), and the prompt's counts when the prompt
         made a single call. A count the CLI leaves out is null, not 0.
       type: object
-      required: [seq, startedAt, firstTokenAt, endedAt, input, cacheRead, cacheWrite, output, context, contextWindow]
+      required: [seq, provider, modelId, startedAt, firstTokenAt, endedAt, input, cacheRead, cacheWrite, output, context, contextWindow]
       additionalProperties: false
       properties:
         seq: { type: integer, minimum: 1, description: "The call's number in its reply, from 1" }
+        provider:
+          description: The model provider the reply was sent with (as in its selection); null when not known
+          type: [string, "null"]
+        modelId:
+          description: |
+            The model the reply was sent with, as the model list names it under provider (as in its selection): the
+            model list's contextWindow for it stands in when the CLI states no window. null when not known.
+          type: [string, "null"]
         startedAt:
           description: |
             When the call began, as Loop Now saw it: the message reached the CLI (the reply's first call), or the last
@@ -9343,7 +9351,9 @@ components:
           type: [string, "null"]
           format: date-time
         firstTokenAt:
-          description: When its first output came (its first text, the start of its thinking, or a tool call); null before that
+          description: |
+            When its first output came: the first event that carried some (text, thinking, a tool call's name or input;
+            an empty block's start is none); null before that
           type: [string, "null"]
           format: date-time
         endedAt:
