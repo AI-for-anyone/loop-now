@@ -233,13 +233,14 @@ Full guides: **[loop-now.app](https://loop-now.app/)** —
   **External Identity Connection…**.
 - **Data:** database and daily backups in `~/Library/Application Support/Loop Now/default/data`, Agent folders in
   `/Users/Shared/loop-now-desktop/default`, logs in `~/Library/Logs/Loop Now/default`.
-- **Updating:** releases after v0.3.9 update themselves. A new version downloads in the background, then the menu bar icon
-  and the console's sidebar say *Version X downloaded — restart to update*. It installs when you choose **Restart and
-  Update** (if Agents or task steps are working, Loop Now first says how many the restart interrupts) or when you next
-  quit; Loop Now never restarts by itself. To decide yourself when to download, turn off **Download and Install Updates
-  Automatically** (menu bar icon, or **Global settings › App updates**) and use **Download and Update**. Before the new
-  version changes the database, it copies it next to the daily backups, so the version before can open the copy. Up to
-  v0.3.9: quit, replace the app with the new DMG's copy, open it; data is kept.
+- **Updating:** releases after v0.3.9 update themselves. When a new version is out, the menu bar icon and the console's
+  sidebar offer **Download and Update**; nothing is downloaded until you choose it. The sidebar then shows how far the
+  download has got and says *Version X downloaded — restart to update*. It installs when you choose **Restart and Update**
+  (if Agents or task steps are working, Loop Now first says how many the restart interrupts) or when you next quit; Loop
+  Now never restarts by itself. To have new versions downloaded in the background as soon as they are out, turn on
+  **Download and Install Updates Automatically** (menu bar icon, or **Global settings › App updates**; off unless you turn
+  it on). Before the new version changes the database, it copies it next to the daily backups, so the version before can
+  open the copy. Up to v0.3.9: quit, replace the app with the new DMG's copy, open it; data is kept.
 
 ### Server bundle (macOS, Linux)
 
