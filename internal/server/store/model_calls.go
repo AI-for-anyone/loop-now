@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -69,59 +70,90 @@ func (s *Store) ModelCalls(ctx context.Context, runOrTurn uuid.UUID) ([]ModelCal
 	return out, err
 }
 
-// CallTotals are totals over the model calls of a conversation. Sums count only the calls that have what they need:
-// DurationMs the calls with a start and an end, Context and CacheRead the calls with a context and a cache read count.
+// CallTotals are totals over the replies of a conversation that reached their runtime: Calls counts, for each reply,
+// the calls its runtime reported when it gives a count, else the calls kept; the sums count only the kept calls that
+// have what they need: DurationMs the calls with a start and an end, Context and CacheRead the calls with a context and
+// a cache read count.
 type CallTotals struct {
 	Replies, Calls                 int
 	DurationMs, Context, CacheRead *int64
 }
 
-// CallStats are the calls of a conversation's latest reply that has any (RunID nil when none has) and the totals over
-// its replies.
+// CallStats are the calls of a conversation's latest reply that reached its runtime (RunID nil when none has; its calls
+// may be none), how many calls its runtime reported (nil when it gives no count), the latest call of the conversation
+// that gave its context, and the totals over its replies.
 type CallStats struct {
-	RunID  *uuid.UUID
-	Calls  []ModelCall
-	Totals CallTotals
+	RunID           *uuid.UUID
+	Calls           []ModelCall
+	ReportedCalls   *int64
+	LastContextCall *ModelCall
+	Totals          CallTotals
 }
 
-// agentConversationCalls selects the calls of the replies of the Agent's current session ($1 is the Agent): the runs
-// whose message has the session's epoch.
-const agentConversationCalls = `SELECT c.* FROM model_calls c
-	JOIN runs r ON r.id = c.run_id
-	JOIN conversation_messages m ON m.id = r.user_message_id
-	WHERE c.agent_id = $1 AND c.run_id IS NOT NULL
-		AND m.session_epoch = coalesce((SELECT epoch FROM agent_sessions WHERE agent_id = $1), 1)`
+// callScope is a conversation: replies selects the id and queue time of its replies that reached their runtime ($1 is
+// the Agent or the node run); owner is the column of model_calls and usage_records that names a reply.
+type callScope struct {
+	replies, owner string
+}
 
-// nodeConversationCalls selects the calls of a task node's turns ($1 is the node run).
-const nodeConversationCalls = `SELECT c.* FROM model_calls c JOIN task_turns t ON t.id = c.task_turn_id WHERE t.node_run_id = $1`
+// agentCalls is the Agent's current session: its runs that reached the runtime whose message has the session's epoch.
+var agentCalls = callScope{owner: "run_id", replies: `SELECT r.id, r.queued_at FROM runs r JOIN conversation_messages m ON m.id = r.user_message_id
+	WHERE r.agent_id = $1 AND r.running_at IS NOT NULL AND m.session_epoch = coalesce((SELECT epoch FROM agent_sessions WHERE agent_id = $1), 1)`}
+
+// nodeCalls is a task node's turns that started.
+var nodeCalls = callScope{owner: "task_turn_id", replies: `SELECT t.id, t.queued_at FROM task_turns t WHERE t.node_run_id = $1 AND t.started_at IS NOT NULL`}
 
 // AgentCallStats are the call figures of the Agent's current conversation (its current session).
 func (s *Store) AgentCallStats(ctx context.Context, agentID uuid.UUID) (CallStats, error) {
-	return s.callStats(ctx, agentConversationCalls, `SELECT c.run_id FROM (`+agentConversationCalls+`) c JOIN runs r ON r.id = c.run_id
-		ORDER BY r.queued_at DESC, r.id DESC LIMIT 1`, agentID)
+	return s.callStats(ctx, agentCalls, agentID)
 }
 
 // NodeCallStats are the call figures of a task node's conversation (its turns).
 func (s *Store) NodeCallStats(ctx context.Context, nodeRunID uuid.UUID) (CallStats, error) {
-	return s.callStats(ctx, nodeConversationCalls, `SELECT c.task_turn_id FROM (`+nodeConversationCalls+`) c JOIN task_turns t ON t.id = c.task_turn_id
-		ORDER BY t.queued_at DESC, t.id DESC LIMIT 1`, nodeRunID)
+	return s.callStats(ctx, nodeCalls, nodeRunID)
 }
 
-func (s *Store) callStats(ctx context.Context, calls, latest string, scope uuid.UUID) (CallStats, error) {
+func (s *Store) callStats(ctx context.Context, sc callScope, scope uuid.UUID) (CallStats, error) {
 	out := CallStats{Calls: []ModelCall{}}
-	err := s.Pool.QueryRow(ctx, `SELECT count(DISTINCT coalesce(run_id, task_turn_id)), count(*),
-			sum(CASE WHEN started_at IS NOT NULL AND ended_at IS NOT NULL THEN max(ended_at - started_at, 0) / 1000 END),
-			sum(CASE WHEN context IS NOT NULL AND cache_read IS NOT NULL THEN context END),
-			sum(CASE WHEN context IS NOT NULL AND cache_read IS NOT NULL THEN cache_read END)
-		FROM (`+calls+`)`, scope).Scan(&out.Totals.Replies, &out.Totals.Calls, &out.Totals.DurationMs, &out.Totals.Context, &out.Totals.CacheRead)
-	if err != nil || out.Totals.Calls == 0 {
+	o := sc.owner
+	// Per reply: the calls kept and the calls its runtime reported (assistant usage records that give a count).
+	perReply := `WITH replies AS (` + sc.replies + `),
+		kept AS (SELECT ` + o + ` AS id, count(*) AS n FROM model_calls WHERE ` + o + ` IN (SELECT id FROM replies) GROUP BY ` + o + `),
+		reported AS (SELECT ` + o + ` AS id, sum(calls) AS n FROM usage_records
+			WHERE ` + o + ` IN (SELECT id FROM replies) AND kind = 'assistant' AND calls IS NOT NULL GROUP BY ` + o + `)`
+	err := s.Pool.QueryRow(ctx, perReply+`
+		SELECT count(*), coalesce(sum(coalesce(reported.n, kept.n, 0)), 0) FROM replies
+			LEFT JOIN kept ON kept.id = replies.id LEFT JOIN reported ON reported.id = replies.id`, scope).Scan(&out.Totals.Replies, &out.Totals.Calls)
+	if err != nil || out.Totals.Replies == 0 {
+		return out, err
+	}
+	err = s.Pool.QueryRow(ctx, `WITH replies AS (`+sc.replies+`)
+		SELECT sum(CASE WHEN c.started_at IS NOT NULL AND c.ended_at IS NOT NULL THEN max(c.ended_at - c.started_at, 0) / 1000 END),
+			sum(CASE WHEN c.context IS NOT NULL AND c.cache_read IS NOT NULL THEN c.context END),
+			sum(CASE WHEN c.context IS NOT NULL AND c.cache_read IS NOT NULL THEN c.cache_read END)
+		FROM model_calls c JOIN replies ON replies.id = c.`+o, scope).Scan(&out.Totals.DurationMs, &out.Totals.Context, &out.Totals.CacheRead)
+	if err != nil {
 		return out, err
 	}
 	var run uuid.UUID
-	if err := s.Pool.QueryRow(ctx, latest, scope).Scan(&run); err != nil {
+	if err := s.Pool.QueryRow(ctx, perReply+`
+		SELECT replies.id, reported.n FROM replies LEFT JOIN reported ON reported.id = replies.id
+		ORDER BY replies.queued_at DESC, replies.id DESC LIMIT 1`, scope).Scan(&run, &out.ReportedCalls); err != nil {
 		return out, err
 	}
 	out.RunID = &run
-	out.Calls, err = s.ModelCalls(ctx, run)
-	return out, err
+	if out.Calls, err = s.ModelCalls(ctx, run); err != nil {
+		return out, err
+	}
+	last, err := scanModelCall(s.Pool.QueryRow(ctx, `WITH replies AS (`+sc.replies+`)
+		SELECT c.agent_id, coalesce(c.run_id, c.task_turn_id), c.seq, c.started_at, c.first_token_at, c.ended_at, c.input, c.cache_read,
+			c.cache_write, c.output, c.context, c.context_window FROM model_calls c JOIN replies ON replies.id = c.`+o+`
+		WHERE c.context IS NOT NULL ORDER BY replies.queued_at DESC, replies.id DESC, c.seq DESC LIMIT 1`, scope))
+	switch {
+	case err == nil:
+		out.LastContextCall = &last
+	case !errors.Is(err, db.ErrNoRows):
+		return out, err
+	}
+	return out, nil
 }

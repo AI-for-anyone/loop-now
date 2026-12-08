@@ -54,16 +54,23 @@ type CallTotals struct {
 
 // CallStats mirrors the CallStats schema.
 type CallStats struct {
-	RunID  *uuid.UUID      `json:"runId"`
-	Calls  []ModelCallStat `json:"calls"`
-	Totals CallTotals      `json:"totals"`
+	RunID           *uuid.UUID      `json:"runId"`
+	Calls           []ModelCallStat `json:"calls"`
+	ReportedCalls   *int64          `json:"reportedCalls"`
+	LastContextCall *ModelCallStat  `json:"lastContextCall"`
+	Totals          CallTotals      `json:"totals"`
 }
 
 // FromCallStats projects a conversation's call figures.
 func FromCallStats(s store.CallStats) CallStats {
 	t := s.Totals
-	return CallStats{RunID: s.RunID, Calls: FromModelCalls(s.Calls), Totals: CallTotals{Replies: t.Replies, Calls: t.Calls, DurationMs: t.DurationMs,
-		Context: t.Context, CacheRead: t.CacheRead}}
+	out := CallStats{RunID: s.RunID, Calls: FromModelCalls(s.Calls), ReportedCalls: s.ReportedCalls, Totals: CallTotals{Replies: t.Replies, Calls: t.Calls,
+		DurationMs: t.DurationMs, Context: t.Context, CacheRead: t.CacheRead}}
+	if s.LastContextCall != nil {
+		c := FromModelCall(*s.LastContextCall)
+		out.LastContextCall = &c
+	}
+	return out
 }
 
 // SseRunCall mirrors the SseRunCall schema.

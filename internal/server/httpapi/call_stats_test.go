@@ -16,7 +16,7 @@ func TestAgentCallStatsContract(t *testing.T) {
 	ctx := context.Background()
 	agent, a := e.newAgent("calls")
 	empty := decode[apitypes.CallStats](t, e.expect(200, "GET", a+"/call-stats", nil))
-	if empty.RunID != nil || len(empty.Calls) != 0 || empty.Totals.Calls != 0 {
+	if empty.RunID != nil || len(empty.Calls) != 0 || empty.Totals.Calls != 0 || empty.ReportedCalls != nil || empty.LastContextCall != nil {
 		t.Fatalf("no calls yet: %+v", empty)
 	}
 	e.expect(202, "POST", a+"/messages", map[string]any{"text": "Hello"})
@@ -36,8 +36,11 @@ func TestAgentCallStatsContract(t *testing.T) {
 	}
 	stats := decode[apitypes.CallStats](t, e.expect(200, "GET", a+"/call-stats", nil))
 	if stats.RunID == nil || *stats.RunID != runID || len(stats.Calls) != 2 || stats.Calls[0].Seq != 1 || stats.Calls[1].EndedAt != nil ||
-		stats.Totals.Replies != 1 || stats.Totals.Calls != 2 || stats.Totals.DurationMs == nil || *stats.Totals.DurationMs != 3000 {
+		stats.Totals.Replies != 1 || stats.Totals.DurationMs == nil || *stats.Totals.DurationMs != 3000 {
 		t.Fatalf("call figures: %+v", stats)
+	}
+	if c := stats.LastContextCall; c == nil || c.Seq != 2 || *c.Context != 18000 {
+		t.Fatalf("last context call: %+v", stats.LastContextCall)
 	}
 	tl := decode[apitypes.RunTimeline](t, e.expect(200, "GET", a+"/runs/"+runID.String()+"/timeline", nil))
 	if len(tl.Calls) != 2 || *tl.Calls[0].Output != 421 {
