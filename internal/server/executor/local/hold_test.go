@@ -388,3 +388,18 @@ func TestTaskInstanceHoldsAfterTaskEndedInFollowUp(t *testing.T) {
 	case <-time.After(300 * time.Millisecond):
 	}
 }
+
+// A task step's reply and the CLI's own reply after its background work join after a blank line; the step's text keeps
+// the indentation it starts with (a Markdown code block), as it streamed.
+func TestAppendReplyKeepsIndentation(t *testing.T) {
+	for _, c := range []struct{ text, more, want string }{
+		{"    go test ./...\n", "Tests passed.", "    go test ./...\n\nTests passed."},
+		{"Started.  \n\n", "Done.", "Started.\n\nDone."},
+		{"", "Done.", "Done."},
+		{" \n", "Done.", "Done."},
+	} {
+		if got := appendReply(c.text, c.more); got != c.want {
+			t.Errorf("appendReply(%q, %q) = %q, want %q", c.text, c.more, got, c.want)
+		}
+	}
+}
