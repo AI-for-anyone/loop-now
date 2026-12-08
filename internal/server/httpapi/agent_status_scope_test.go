@@ -57,9 +57,17 @@ func TestProjectAgentStatusHTTPAndCLI(t *testing.T) {
 			t.Fatal("invalid CLI projection", err)
 		}
 	}
-	for _, argv := range [][]string{{"agent", "get", target.ID.String()}, {"agent", "history", target.ID.String()}, {"agent", "list", "--platform"}, {"agent", "session", "reset", target.ID.String(), "--yes"}} {
+	for _, argv := range [][]string{{"agent", "history", target.ID.String()}, {"agent", "session", "reset", target.ID.String(), "--yes"}} {
 		code, raw := runCLI(observer, argv...)
 		if code == 0 || !bytes.Contains(raw, []byte("command_not_allowed")) {
+			t.Fatalf("management allowed: %v %d %s", argv, code, raw)
+		}
+	}
+	// The manage commands are loopctl's for every Agent; the server refuses one that is neither a platform Agent nor a
+	// Manager.
+	for _, argv := range [][]string{{"agent", "get", target.ID.String()}, {"agent", "list", "--platform"}} {
+		code, raw := runCLI(observer, argv...)
+		if code != 6 || !bytes.Contains(raw, []byte(`"code":"forbidden"`)) {
 			t.Fatalf("management allowed: %v %d %s", argv, code, raw)
 		}
 	}
