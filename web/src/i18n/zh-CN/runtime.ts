@@ -132,7 +132,7 @@ export const runtime = {
       thinkingLabel: (level: string) => `思考等级：${level}。点开更换`,
       permissionsLabel: (mode: string) => `权限模式：${mode}。点开更换`,
       shortPermission: {
-        supervised: '每次确认',
+        supervised: '逐项批准',
         accept_edits: '自动改码',
         auto: '自动判断',
         full: '完全放开',
