@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"loop-now/internal/server/executor/local/runturn"
 )
 
 // pipeFake is an in-process Pi double: it reads the commands the client writes and writes responses and events from a
@@ -21,10 +23,13 @@ type pipeFake struct {
 	out  *io.PipeWriter
 }
 
-func newPipeFake(t *testing.T) *pipeFake {
+func newPipeFake(t *testing.T) *pipeFake { return newPipeFakeWith(t, nil) }
+
+// newPipeFakeWith is newPipeFake with the clock that times the model calls.
+func newPipeFakeWith(t *testing.T, clock runturn.Clock) *pipeFake {
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
-	c := newClient(inW, outR, nil)
+	c := newClient(inW, outR, nil, clock)
 	f := &pipeFake{t: t, c: c, cmds: make(chan map[string]any, 16), out: outW}
 	go func() {
 		defer close(f.cmds)

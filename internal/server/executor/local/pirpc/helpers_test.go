@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"loop-now/internal/server/executor/local/runturn"
 	"loop-now/internal/testutil/testenv"
 )
 
@@ -83,6 +84,12 @@ type fakeProc struct {
 // timeout.
 func startFake(t *testing.T, env []string, args ...string) *fakeProc {
 	t.Helper()
+	return startFakeWith(t, nil, env, args...)
+}
+
+// startFakeWith is startFake with the clock that times the model calls.
+func startFakeWith(t *testing.T, clock runturn.Clock, env []string, args ...string) *fakeProc {
+	t.Helper()
 	dir := t.TempDir()
 	cmd := exec.Command(fakepiBin, append([]string{"--mode", "rpc", "--offline", "--no-approve"}, args...)...)
 	cmd.Dir = dir
@@ -91,7 +98,7 @@ func startFake(t *testing.T, env []string, args ...string) *fakeProc {
 		"HOME=" + dir,
 		"PI_CODING_AGENT_DIR=" + filepath.Join(dir, "agent"),
 	}, env...)
-	c, err := Start(cmd)
+	c, err := start(cmd, clock)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -183,7 +183,7 @@ func (c *Client) runTurn(ctx context.Context, t *turn, method string, params map
 		return t.result, nil
 	}
 	t.sent = true
-	sent := time.Now()
+	sent := c.o.Clock.At(nil)
 	t.calls = runturn.NewCalls(t.sink, &sent)
 	t.mu.Unlock()
 	// The turn ends on Codex's answer or what follows it, or with the process (t.exited).
@@ -319,11 +319,7 @@ func (t *turn) started(id string, active bool) {
 	if active && t.grace != nil {
 		t.grace.Stop()
 	}
-	calls := t.calls
 	t.mu.Unlock()
-	if active {
-		calls.Since(time.Now()) // a goal's next turn of Codex begins its calls anew
-	}
 	t.sendInterrupt()
 }
 
@@ -340,7 +336,8 @@ func (t *turn) sendInterrupt() {
 	_, _ = t.c.request("turn/interrupt", params)
 }
 
-func (t *turn) notification(c *Client, method string, params json.RawMessage) {
+// notification handles a notification about the turn's thread, read at at.
+func (t *turn) notification(c *Client, method string, params json.RawMessage, at time.Time) {
 	var p struct {
 		ThreadID string          `json:"threadId"`
 		TurnID   string          `json:"turnId"`
@@ -364,23 +361,26 @@ func (t *turn) notification(c *Client, method string, params json.RawMessage) {
 	switch method {
 	case "turn/started":
 		t.started(p.Turn.ID, true)
+		if p.Turn.ID != "" {
+			t.clock().Since(at) // a goal's next turn of Codex begins its calls anew
+		}
 	case "thread/goal/updated":
 		t.goalChanged(p.Goal.Status)
 	case "thread/goal/cleared":
 		t.goalChanged("")
 	case "item/agentMessage/delta":
 		if p.Delta != "" {
-			t.clock().Output(time.Now())
+			t.clock().Output(at)
 		}
 		t.delta(p.ItemID, p.Delta)
 	case "item/reasoning/summaryTextDelta", "item/reasoning/textDelta":
 		if p.Delta != "" {
-			t.clock().Output(time.Now())
+			t.clock().Output(at)
 		}
 	case "item/started":
-		t.item(p.Item, false)
+		t.item(p.Item, false, at)
 	case "item/completed":
-		t.item(p.Item, true)
+		t.item(p.Item, true, at)
 	case "error":
 		if p.Error != nil && !p.WillRetry {
 			t.mu.Lock()
@@ -440,7 +440,8 @@ func toolName(kind string, item map[string]any) string {
 	return ""
 }
 
-func (t *turn) item(raw json.RawMessage, completed bool) {
+// item handles an item's start or end (completed), read at at.
+func (t *turn) item(raw json.RawMessage, completed bool, at time.Time) {
 	var item map[string]any
 	if json.Unmarshal(raw, &item) != nil {
 		return
@@ -450,7 +451,7 @@ func (t *turn) item(raw json.RawMessage, completed bool) {
 	if !completed && kind == "reasoning" && hasText(item["summary"], item["content"]) {
 		// Reasoning that starts with text: the call's first output. Reasoning and reply items usually start empty (their
 		// first delta is the output), and a tool item is not counted: Codex may start it after the call's usage came.
-		t.clock().Output(time.Now())
+		t.clock().Output(at)
 	}
 	if kind == "agentMessage" {
 		text, _ := item["text"].(string)
@@ -487,7 +488,7 @@ func (t *turn) item(raw json.RawMessage, completed bool) {
 		return
 	}
 	t.target(id, name, kind, item)
-	t.clock().ToolEnded(time.Now())
+	t.clock().ToolEnded(at)
 	t.mu.Lock()
 	delete(t.tools, id)
 	delete(t.commands, id)

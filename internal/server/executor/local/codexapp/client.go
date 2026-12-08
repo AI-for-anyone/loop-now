@@ -48,6 +48,8 @@ type Options struct {
 	// OwnTurnWait is how long a message waits for a turn Codex started by itself, which the client stopped, to end;
 	// 0 means 10 seconds.
 	OwnTurnWait time.Duration
+	// Clock tells when each message from the app-server was read, which times the model calls; nil is the wall clock.
+	Clock runturn.Clock
 }
 
 // Observer receives usage and rate limits whether or not a turn is in progress; inTurn tells whether it happened during
@@ -383,7 +385,7 @@ func (c *Client) handle(line []byte) {
 	case m.Method != "" && m.ID != nil:
 		c.answer(*m.ID, m.Method, m.Params)
 	case m.Method != "":
-		c.notification(m.Method, m.Params)
+		c.notification(m.Method, m.Params, c.o.Clock.At(line))
 	case m.ID != nil:
 		var id int64
 		if json.Unmarshal(*m.ID, &id) != nil {
@@ -442,7 +444,8 @@ func (c *Client) answer(id json.RawMessage, method string, params json.RawMessag
 	_ = c.send(map[string]any{"jsonrpc": "2.0", "id": id, "result": result})
 }
 
-func (c *Client) notification(method string, params json.RawMessage) {
+// notification handles a notification from the app-server, read at at.
+func (c *Client) notification(method string, params json.RawMessage, at time.Time) {
 	switch method {
 	case "thread/tokenUsage/updated":
 		var p struct {
@@ -477,7 +480,7 @@ func (c *Client) notification(method string, params json.RawMessage) {
 				input := max(*l.InputTokens-*l.CachedInputTokens, 0)
 				n.Input = &input
 			}
-			t.clock().End(time.Now(), n)
+			t.clock().End(at, n)
 		}
 		if obs != nil {
 			v := func(p *int64) int64 {
@@ -515,7 +518,7 @@ func (c *Client) notification(method string, params json.RawMessage) {
 	// A turn that has ended may still be registered for a moment (Codex can start its next one right away), and one
 	// whose request has not been sent yet waits for Codex's own turns to end: a turn starting then is Codex's own.
 	if t != nil && !t.over() && (method != "turn/started" || t.requested()) {
-		t.notification(c, method, params)
+		t.notification(c, method, params, at)
 		return
 	}
 	if method == "turn/started" {

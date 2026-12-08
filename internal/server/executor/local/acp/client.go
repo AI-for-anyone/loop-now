@@ -50,6 +50,8 @@ type Options struct {
 	// CallCounts, when set, turns a prompt's usage into the counts of its model call, for a prompt that made a single
 	// call (see Client.promptCalls); the agent's counts differ in what they include, so the caller maps them.
 	CallCounts func(Usage) runturn.CallCounts
+	// Clock tells when each message from the agent was read, which times the model calls; nil is the wall clock.
+	Clock runturn.Clock
 }
 
 // Background is how an agent's work after a prompt is followed. Antigravity moves a command that takes longer than its
@@ -91,6 +93,7 @@ type wire struct {
 type reply struct {
 	result json.RawMessage
 	err    error
+	at     time.Time // when the answer was read
 }
 
 // Client is the client of one agent process.
@@ -271,12 +274,13 @@ func (c *Client) handle(line []byte) {
 	if json.Unmarshal(line, &m) != nil {
 		return
 	}
+	at := c.o.Clock.At(line) // when the message was read: the time of what it says
 	switch {
 	case m.Method != "" && m.ID != nil:
 		c.answer(*m.ID, m.Method, m.Params)
 	case m.Method != "":
 		if m.Method == "session/update" {
-			c.update(m.Params)
+			c.update(m.Params, at)
 		} else if strings.HasPrefix(m.Method, "_x.ai/") {
 			c.xai(m.Method, m.Params)
 		}
@@ -293,9 +297,9 @@ func (c *Client) handle(line []byte) {
 			return
 		}
 		if m.Error != nil {
-			ch <- reply{err: m.Error}
+			ch <- reply{err: m.Error, at: at}
 		} else {
-			ch <- reply{result: m.Result}
+			ch <- reply{result: m.Result, at: at}
 		}
 	}
 }

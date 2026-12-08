@@ -34,6 +34,19 @@ func ModelCall(sink any, c Call) {
 	}
 }
 
+// Clock tells a runtime client when it saw something: a message (line) it read from the CLI, or, with a nil line, a
+// moment of its own such as handing a message over. The times of model calls come from it. A nil Clock is the wall
+// clock; a test gives one that tells which line a recorded time belongs to.
+type Clock func(line []byte) time.Time
+
+// At is when line was read (nil: now).
+func (c Clock) At(line []byte) time.Time {
+	if c == nil {
+		return time.Now()
+	}
+	return c(line)
+}
+
 var callKeys atomic.Uint64
 
 // Calls numbers and times the model calls of one turn for a runtime client. A call starts when the message reached

@@ -88,12 +88,17 @@ type Client struct {
 	readerDone chan struct{}
 	done       chan struct{}
 	exitErr    error
+	// clock tells when each line of output was read, which times the model calls (nil: the wall clock).
+	clock runturn.Clock
 }
 
 // Start starts cmd with stdin/stdout pipes (the caller has set Path/Args/Env/Dir/SysProcAttr),
 // writing stderr into a bounded ring buffer (and also into cmd.Stderr if the caller set it).
 // When cmd.WaitDelay is zero it is set to exitGrace.
-func Start(cmd *exec.Cmd) (*Client, error) {
+func Start(cmd *exec.Cmd) (*Client, error) { return start(cmd, nil) }
+
+// start is Start with the clock that times the model calls (nil: the wall clock).
+func start(cmd *exec.Cmd, clock runturn.Clock) (*Client, error) {
 	if cmd.Stdin != nil || cmd.Stdout != nil {
 		return nil, errors.New("pirpc: cmd.Stdin and cmd.Stdout must be nil; the client takes them over")
 	}
@@ -124,16 +129,17 @@ func Start(cmd *exec.Cmd) (*Client, error) {
 	}
 	// The parent no longer holds the write end, so the read end sees EOF once the child exits.
 	_ = pw.Close()
-	c := newClient(stdin, pr, cmd.Wait)
+	c := newClient(stdin, pr, cmd.Wait, clock)
 	c.pid = cmd.Process.Pid
 	c.stderr = ring
 	return c, nil
 }
 
 // newClient creates a client on the given read and write ends; when wait is nil, Done only waits for the reader
-// goroutine to finish (for in-process tests).
-func newClient(stdin io.WriteCloser, stdout io.Reader, wait func() error) *Client {
+// goroutine to finish (for in-process tests). clock times the model calls (nil: the wall clock).
+func newClient(stdin io.WriteCloser, stdout io.Reader, wait func() error, clock runturn.Clock) *Client {
 	c := &Client{
+		clock:      clock,
 		stdin:      stdin,
 		pending:    make(map[string]chan *responseFrame),
 		readerDone: make(chan struct{}),
@@ -305,7 +311,7 @@ func (c *Client) Compact(ctx context.Context, customInstructions string) (Compac
 	if err := ctx.Err(); err != nil {
 		return CompactResult{}, err
 	}
-	t := newTurn(c.newID(), nopSink{})
+	t := newTurn(c.newID(), nopSink{}, c.clock.At(nil))
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
@@ -360,7 +366,7 @@ func (c *Client) Prompt(ctx context.Context, text string, sink TurnSink, images 
 		return TurnResult{}, err
 	}
 
-	t := newTurn(c.newID(), sink)
+	t := newTurn(c.newID(), sink, c.clock.At(nil))
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()

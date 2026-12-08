@@ -1,12 +1,13 @@
 package ccstream_test
 
 import (
+	"fmt"
 	"sync"
 	"testing"
-	"time"
 
 	"loop-now/internal/server/executor/local/ccstream"
 	"loop-now/internal/server/executor/local/runturn"
+	"loop-now/internal/server/executor/local/runturn/runturntest"
 )
 
 // callSink is a sink that keeps the model calls reported to it.
@@ -44,14 +45,15 @@ func (s *callSink) last() []runturn.Call {
 func is(p *int64, want int64) bool { return p != nil && *p == want }
 
 // Each API message of the session is a call: message_start gives its input and cache counts, its first content block
-// its first output, message_delta its output and message_stop its end; the first call starts when the message was
-// sent, the second when the tool result came back. The window comes from Claude Code's last report of the model, so
-// only the second turn's calls have it.
+// with content its first output (thinking and text blocks start empty), message_delta its output and message_stop its
+// end; the first call starts when the message was sent, the second when the tool result came back. The window comes
+// from Claude Code's last report of the model, so only the second turn's calls have it. The times are checked against
+// the line each should come from, as read by the client (each line has a time of its own).
 func TestCallsFromStreamEvents(t *testing.T) {
-	c := start(t, ccstream.Options{})
+	clock := &runturntest.LineClock{}
+	c := start(t, ccstream.Options{Clock: clock.Clock()})
 	for turn := 1; turn <= 2; turn++ {
 		s := &callSink{sink: newSink()}
-		sent := time.Now()
 		res, err := c.Prompt(ctx(t), "fake:streamcalls", s)
 		if err != nil || res.Text != "streamed" {
 			t.Fatalf("turn %d: %+v %v", turn, res, err)
@@ -61,23 +63,23 @@ func TestCallsFromStreamEvents(t *testing.T) {
 			t.Fatalf("turn %d: calls = %+v", turn, calls)
 		}
 		first, second := calls[0], calls[1]
-		if first.StartedAt == nil || first.StartedAt.Before(sent.Add(-time.Second)) || first.FirstTokenAt == nil || first.EndedAt == nil {
-			t.Fatalf("turn %d: first call times %+v", turn, first)
-		}
-		if ttft := first.FirstTokenAt.Sub(*first.StartedAt); ttft < 100*time.Millisecond {
-			t.Fatalf("turn %d: first call's first output after %v, want at least 100ms (its first thinking; the empty thinking block is none)", turn, ttft)
-		}
-		if gen := first.EndedAt.Sub(*first.FirstTokenAt); gen < 80*time.Millisecond {
-			t.Fatalf("turn %d: first call gave output for %v, want at least 80ms", turn, gen)
+		sent := clock.Own(turn)
+		firstEnd := clock.Line(sent, `"message_stop"`)
+		toolResult := clock.Line(firstEnd, `"tool_result"`)
+		name := func(what string) string { return fmt.Sprintf("turn %d: %s", turn, what) }
+		clock.Expect(t, name("first call's start (the message sent)"), first.StartedAt, sent)
+		clock.Expect(t, name("first call's first output (its first thinking; the empty thinking block is none)"), first.FirstTokenAt,
+			clock.Line(sent, `"thinking_delta"`))
+		clock.Expect(t, name("first call's end"), first.EndedAt, firstEnd)
+		clock.Expect(t, name("second call's start (the tool result)"), second.StartedAt, toolResult)
+		clock.Expect(t, name("second call's first output (its first text; the empty text block is none)"), second.FirstTokenAt,
+			clock.Line(toolResult, `"text_delta"`))
+		clock.Expect(t, name("second call's end"), second.EndedAt, clock.Line(toolResult, `"message_stop"`))
+		if t.Failed() {
+			t.FailNow()
 		}
 		if !is(first.Input, 120) || !is(first.CacheWrite, 800) || !is(first.CacheRead, 15000) || !is(first.Output, 42) || !is(first.Context, 15920) {
 			t.Fatalf("turn %d: first call counts in %v write %v read %v out %v context %v", turn, first.Input, first.CacheWrite, first.CacheRead, first.Output, first.Context)
-		}
-		if ttft := second.FirstTokenAt.Sub(*second.StartedAt); ttft < 100*time.Millisecond {
-			t.Fatalf("turn %d: the second call's first output is its first text, 100ms after it began (an empty text block is none): %v", turn, ttft)
-		}
-		if second.StartedAt == nil || second.StartedAt.Sub(*first.EndedAt) < 60*time.Millisecond {
-			t.Fatalf("turn %d: second call should start at the tool result, 60ms after the first ended: %v vs %v", turn, second.StartedAt, first.EndedAt)
 		}
 		if !is(second.Output, 25) || !is(second.Context, 15980) {
 			t.Fatalf("turn %d: second call counts out %v context %v", turn, second.Output, second.Context)

@@ -85,9 +85,14 @@ func newHarness(t *testing.T) *harness {
 
 func (h *harness) start() *codexapp.Client {
 	h.t.Helper()
+	return h.startWith(codexapp.Options{})
+}
+
+func (h *harness) startWith(o codexapp.Options) *codexapp.Client {
+	h.t.Helper()
 	cmd := exec.Command(h.bin, "app-server")
 	cmd.Env = append(os.Environ(), "CODEX_HOME="+h.home)
-	c, err := codexapp.Start(cmd, codexapp.Options{})
+	c, err := codexapp.Start(cmd, o)
 	if err != nil {
 		h.t.Fatal(err)
 	}
