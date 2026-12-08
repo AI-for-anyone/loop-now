@@ -24,6 +24,11 @@ import { cn } from '@/lib/utils'
 import type { AgentOutletContext, AgentStickerState } from './agent-context'
 import { AgentAddress } from './AgentAddress'
 import { SleepUntil } from '@/features/sleep/SleepUntil'
+import { RunnerChip } from '@/features/chat/RunnerChip'
+import { AgentMenu } from '@/features/phone/AgentMenu'
+import { lastChat } from '@/features/phone/last-chat'
+import { PhoneBar } from '@/features/phone/PhoneBar'
+import { usePhoneShell } from '@/lib/use-media-query'
 
 // Compact status indicator in the header bar: a colored dot plus Busy (and the current phase) or Idle.
 function StatusDot({ state }: { state: AgentStickerState }) {
@@ -143,6 +148,13 @@ function AgentDetailView({
     : { busy: agent.busy, phase: null }
   const statusState = live ?? polled
   const sleeping = !statusState.busy && statusState.sleep?.state === 'sleeping' && statusState.sleep.wakeAt ? statusState.sleep : null
+  // Phone shell: no header bar here. The chat tab fills the top bar itself; the other tabs show the Agent's name with a way back to
+  // the conversation, and its menu.
+  const phone = usePhoneShell()
+  const { pathname } = useLocation()
+  const tab = pathname.split('/').at(-1)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const otherTab = tab === 'config' || tab === 'folder' || tab === 'inbox' ? tab : null
 
   return (
     // One thin header bar (48px on wide screens) directly above the full-bleed sheet shared by all four tabs.
@@ -155,6 +167,7 @@ function AgentDetailView({
           'grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 border-b border-hairline bg-surface-canvas px-3.5 py-1.5 nav:flex nav:h-12 nav:flex-nowrap nav:items-center nav:gap-3 nav:px-6 nav:py-0',
           desktop && 'window-drag',
           collapsed && desktop && 'nav:pl-[84px]',
+          phone && 'hidden',
         )}
       >
         <div data-agent-identity className="col-start-1 row-start-1 flex min-w-0 items-center gap-2 nav:flex-1">
@@ -180,6 +193,20 @@ function AgentDetailView({
         <ComputerSwitcher placement="desktop" className="max-nav:hidden nav:shrink-0" />
         <AgentHeaderMenu key={agent.id} agent={agent} scope={scope} className="window-no-drag col-start-2 row-start-1 nav:shrink-0" />
       </header>
+      {phone && otherTab && (
+        <>
+          <PhoneBar
+            priority={1}
+            back={{ to: agentPath(scope, agent.id, 'chat'), label: t.shell.phone.agent.backToChat }}
+            title={agent.name}
+            titleLabel={t.shell.phone.agent.menuLabel(agent.name)}
+            subtitle={t.agents.tabs[otherTab]}
+            onTitle={() => setMenuOpen(true)}
+            titleOpen={menuOpen}
+          />
+          <AgentMenu agent={agent} scope={scope} tab={otherTab} open={menuOpen} onOpenChange={setMenuOpen} runner={<RunnerChip agent={agent} />} />
+        </>
+      )}
       <Sheet className="flex-1">
         {sleeping && sleeping.wakeAt && (
           <div className="shrink-0 border-b border-hairline bg-surface-subtle/70 px-3.5 py-2 nav:px-6">
@@ -208,6 +235,8 @@ export function AgentDetail() {
   const reportLiveStatus = useCallback((state: AgentStickerState | null) => setLive(state ? { agentId, state } : null), [agentId])
 
   if (isNotFound(agent.error)) {
+    // The phone app would open on it again next time.
+    lastChat.clear(location.pathname)
     return <p className="px-6 py-7 text-[15px] text-ink-500" role="status">{t.agents.notFound}</p>
   }
   // Once data exists, a failed background refresh is only reported above the tab panel; the tab content is not unmounted, so

@@ -12,6 +12,7 @@ export function BottomSheet({
   description,
   children,
   className,
+  onCloseAutoFocus,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -20,6 +21,8 @@ export function BottomSheet({
   description?: string
   children: ReactNode
   className?: string
+  // Where focus goes when the sheet closes (by default back to what opened it).
+  onCloseAutoFocus?: (event: Event) => void
 }) {
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
@@ -27,6 +30,7 @@ export function BottomSheet({
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/35" />
         <DialogPrimitive.Content
           data-bottom-sheet
+          onCloseAutoFocus={onCloseAutoFocus}
           onTouchStart={(event) => {
             const sheet = event.currentTarget
             const start = event.touches[0]?.clientY ?? 0

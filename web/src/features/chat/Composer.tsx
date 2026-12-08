@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowUpIcon, TriangleAlertIcon, ZapIcon } from 'lucide-react'
+import { ArrowUpIcon, FileIcon, ImageIcon, PlusIcon, SlashIcon, TriangleAlertIcon, ZapIcon } from 'lucide-react'
+import { Link } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { ErrorAlert } from '@/components/ErrorAlert'
@@ -21,7 +22,8 @@ import { useAnswerQuestion } from '@/features/console-inbox/useAnswerQuestion'
 import { copyText } from '@/lib/clipboard'
 import { describeError } from '@/lib/errors'
 import { useRuntimeLookup } from '@/lib/runtime'
-import { applyCommand, matchCommands, slashToken, type Command } from './slash-commands'
+import { applyCommand, commandDescription, matchCommands, slashToken, type Command } from './slash-commands'
+import { BottomSheet, sheetTileClass } from '@/features/phone/BottomSheet'
 import { SlashCommandMenu } from './SlashCommandMenu'
 
 // When a queued message is withdrawn for editing, put its text and images back into the input box; whatever is already in the input
@@ -84,6 +86,9 @@ interface ComposerProps {
   notice?: ReactNode
   // How many background tasks stopping or interrupting this reply also stops (the runtime's stop ends its process); 0 when none.
   stopAlso?: number
+  // The phone shell's composer: one row of ＋ (photos, files, commands), the text and send / stop, at thumb size. folderPath: the
+  // Agent's folder, where files are uploaded.
+  phone?: { folderPath: string }
 }
 
 const encoder = new TextEncoder()
@@ -110,7 +115,7 @@ function composerMaxHeight() {
 const inputClass =
   'field-sizing-fixed min-h-[32px] max-h-[min(160px,26dvh)] w-full flex-none resize-none overflow-y-hidden rounded-none border-0 bg-transparent pl-3.5 pr-2.5 py-0 pt-2 pb-0.5 text-[15.5px] leading-[1.45] shadow-none [scrollbar-color:var(--scrollbar-thumb)_transparent] [scrollbar-width:thin] focus-visible:shadow-none disabled:bg-transparent max-nav:text-base'
 
-export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBytes, imageLimits, imagesRefused = false, onSent, onCommand, queue, status, connection, stop, reply, runner, background, notice, stopAlso = 0 }: ComposerProps) {
+export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBytes, imageLimits, imagesRefused = false, onSent, onCommand, queue, status, connection, stop, reply, runner, background, notice, stopAlso = 0, phone }: ComposerProps) {
   const client = useQueryClient()
   const send = useSendMessage(agentId)
   const [draftState, setDraftState] = useState(() => {
@@ -160,7 +165,11 @@ export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBy
   const token = reply || disabled ? null : slashToken(text, caret)
   const menuRequested = token !== null && dismissed !== token
   if (token === null && dismissed !== null) setDismissed(null)
-  const commands = useAgentCommands(agentId, menuRequested)
+  // The phone composer's ＋ sheet; focusAfterSheet: the sheet put something in the input box, which takes the focus back.
+  const [plusOpen, setPlusOpen] = useState(false)
+  const focusAfterSheet = useRef(false)
+  const barRef = useRef<HTMLDivElement>(null)
+  const commands = useAgentCommands(agentId, menuRequested || plusOpen)
   const runtimes = useRuntimeLookup()
   const listRuntime = runtimes.get(commands.data?.runtime)
   const listError = commands.error ?? (commands.data && !listRuntime ? runtimes.error : null)
@@ -376,8 +385,8 @@ export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBy
   const showInterrupt = busy && !submitDisabled && hasDraft && !reply
   const showSend = !showStop || hasDraft || reply !== undefined
   const stopLabel = stop?.pending ? t.chat.stopping : stop?.retry ? t.chat.retryStop : stopAlso > 0 ? t.background.stopWithTasks(stopAlso) : t.chat.stop
-  const editor = <Textarea ref={editorRef} aria-label={t.chat.inputLabel} placeholder={reply ? t.consoleInbox.replyPlaceholder : busy ? t.chat.busyPlaceholder(agentName) : t.chat.inputPlaceholder(agentName)} value={text} disabled={inputDisabled}
-    onChange={event => { setText(event.target.value); setCaret(event.target.selectionStart) }} onSelect={event => setCaret(event.currentTarget.selectionStart)} onKeyDown={onKeyDown} rows={1} className={cn(inputClass, hasTopStrip && 'pt-1')}
+  const editor = <Textarea ref={editorRef} aria-label={t.chat.inputLabel} placeholder={reply ? t.consoleInbox.replyPlaceholder : busy ? (phone ? t.shell.phone.busyPlaceholder : t.chat.busyPlaceholder(agentName)) : t.chat.inputPlaceholder(agentName)} value={text} disabled={inputDisabled}
+    onChange={event => { setText(event.target.value); setCaret(event.target.selectionStart) }} onSelect={event => setCaret(event.currentTarget.selectionStart)} onKeyDown={onKeyDown} rows={1} className={cn(inputClass, hasTopStrip && 'pt-1', phone && 'min-h-[40px] py-[9px] pr-1 pl-1.5')}
     aria-autocomplete="list" aria-haspopup="listbox" aria-expanded={menuItems.length > 0} aria-controls={menuItems.length > 0 ? listId : undefined} aria-activedescendant={menuItems.length > 0 ? optionId(active) : undefined} />
   // Unified floating composer card: upper region holds ReplyChip, attached image thumbnails and the borderless auto-sizing editor;
   // integrated bottom toolbar holds image attach + RunnerChip + BackgroundTasksMark + busy status on the left,
@@ -396,6 +405,77 @@ export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBy
       onChoose={choose}
       onDismiss={() => setDismissed(token)}
     >
+      {phone ? (
+        <div
+          data-chat-composer
+          data-chat-input
+          data-phone-composer
+          className="flex min-w-0 flex-col rounded-[26px] border border-hairline-strong bg-surface-elevated shadow-floating transition-colors focus-within:border-riso-blue/50"
+        >
+          {(reply || strip) && (
+            <div className="flex min-w-0 flex-col gap-1 px-3 pt-2.5">
+              {reply && <ReplyChip name={reply.name} preview={reply.message.preview} onCancel={reply.onCancel} />}
+              {strip}
+            </div>
+          )}
+          <div className="flex min-w-0 items-end gap-1.5 p-[5px]">
+            <button
+              type="button"
+              aria-label={t.shell.phone.plus.label}
+              aria-haspopup="dialog"
+              aria-expanded={plusOpen}
+              disabled={disabled}
+              onClick={() => setPlusOpen(true)}
+              className="inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full bg-surface-control text-ink outline-none [box-shadow:inset_0_0_0_1px_var(--hairline)] active:bg-surface-active focus-visible:shadow-focus disabled:opacity-40"
+            >
+              <PlusIcon aria-hidden="true" className="size-[21px]" strokeWidth={2.2} />
+            </button>
+            <div className="min-w-0 flex-1 self-center">{editor}</div>
+            {showInterrupt && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="icon"
+                className="size-10 shrink-0 rounded-full"
+                aria-label={t.chat.interruptSend}
+                title={t.chat.interruptSendTitle(mac)}
+                disabled={submitDisabled || pending}
+                onClick={() => void submit('interrupt')}
+              >
+                <ZapIcon aria-hidden="true" className="size-4 text-pink-text" strokeWidth={2.4} />
+              </Button>
+            )}
+            {showSend && (
+              <Button
+                type="button"
+                variant="ink"
+                size="icon"
+                className={cn('size-10 shrink-0 rounded-full', !hasDraft && !reply && 'bg-surface-active text-ink-500 shadow-none hover:bg-surface-active')}
+                aria-label={sendLabel}
+                title={busy ? t.chat.queueSendTitle : sendLabel}
+                disabled={submitDisabled || pending}
+                onClick={() => void submit()}
+              >
+                <ArrowUpIcon aria-hidden="true" className="size-5" strokeWidth={2.6} />
+              </Button>
+            )}
+            {showStop && (
+              <Button
+                type="button"
+                variant="ink"
+                size="icon"
+                className="size-10 shrink-0 rounded-full"
+                aria-label={stopLabel}
+                title={stopLabel}
+                disabled={stop.pending}
+                onClick={stop.onStop}
+              >
+                <StopMark className="size-3" />
+              </Button>
+            )}
+          </div>
+        </div>
+      ) : (
       <div
         data-chat-composer
         data-chat-input
@@ -472,11 +552,80 @@ export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBy
           </div>
         </div>
       </div>
+      )}
     </SlashCommandMenu>
+  )
+  // The ＋ sheet: a photo (the image picker's own file input), the Agent's folder for other files, and commands.
+  const platformCommands = (commands.data?.commands ?? []).filter((command) => command.group === 'platform' && command.available)
+  const fillFromSheet = (value: string) => {
+    setText(value)
+    setCaret(value.length)
+    focusAfterSheet.current = true
+    setPlusOpen(false)
+  }
+  const plusSheet = phone && (
+    <BottomSheet
+      open={plusOpen}
+      onOpenChange={setPlusOpen}
+      title={t.shell.phone.plus.label}
+      onCloseAutoFocus={(event) => {
+        if (!focusAfterSheet.current) return
+        focusAfterSheet.current = false
+        event.preventDefault()
+        editorRef.current?.focus()
+      }}
+    >
+      <div className="grid grid-cols-3 gap-2.5">
+        <button
+          type="button"
+          className={sheetTileClass}
+          disabled={!imageLimits || imagesRefused || reply !== undefined}
+          title={imagesRefused ? t.images.modelRefuses : undefined}
+          onClick={() => {
+            barRef.current?.querySelector<HTMLInputElement>('input[type=file]')?.click()
+            setPlusOpen(false)
+          }}
+        >
+          <ImageIcon aria-hidden="true" className="size-6" strokeWidth={1.9} />
+          {t.shell.phone.plus.photo}
+        </button>
+        <Link to={phone.folderPath} className={cn(sheetTileClass, 'no-underline')} title={t.shell.phone.plus.fileHint} onClick={() => setPlusOpen(false)}>
+          <FileIcon aria-hidden="true" className="size-6" strokeWidth={1.9} />
+          {t.shell.phone.plus.file}
+        </Link>
+        <button type="button" className={sheetTileClass} disabled={reply !== undefined} onClick={() => fillFromSheet('/')}>
+          <SlashIcon aria-hidden="true" className="size-6" strokeWidth={2.2} />
+          {t.shell.phone.plus.command}
+        </button>
+      </div>
+      {platformCommands.length > 0 && reply === undefined && (
+        <>
+          <p className="mt-4 mb-1 px-1 text-[12px] font-semibold tracking-[0.05em] text-ink-500 uppercase">{t.shell.phone.plus.commands}</p>
+          <ul className="flex flex-col">
+            {platformCommands.map((command) => (
+              <li key={command.name} className="border-b border-hairline last:border-0">
+                <button
+                  type="button"
+                  onClick={() => fillFromSheet(`${command.invocation} `)}
+                  className="flex min-h-12 w-full cursor-pointer items-center gap-3 px-1 py-1.5 text-left outline-none active:bg-surface-hover focus-visible:shadow-focus"
+                >
+                  <span className="w-[84px] shrink-0 font-mono text-[14px] font-semibold">{command.invocation}</span>
+                  <span className="min-w-0 flex-1 text-[14px] leading-snug text-ink-700">{commandDescription(command)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </BottomSheet>
   )
   return (
     // Centered floating composer dock aligned with the 960px conversation stream.
-    <div data-chat-bar className="shrink-0 bg-surface-canvas px-4 pt-1 pb-2 sm:px-6">
+    <div
+      ref={barRef}
+      data-chat-bar
+      className={cn('shrink-0 bg-surface-canvas', phone ? 'px-2.5 pt-1 pb-[max(10px,env(safe-area-inset-bottom))]' : 'px-4 pt-1 pb-2 sm:px-6')}
+    >
       <div data-chat-bar-inner className="mx-auto flex w-full max-w-[960px] min-w-0 flex-col gap-2">
         {localError && (
           <p role="alert" className="text-[13px] font-semibold text-red-text">
@@ -486,6 +635,14 @@ export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBy
         <ErrorAlert error={imageError ?? (send.error?.code === 'agent_busy' ? null : send.error)} />
         {answer.outcome === 'ordinary' && <p role="status" className="text-[13px] font-bold">{t.inbox.question.ordinary}</p>}
         {notice}
+        {/* The phone composer has no toolbar: what it would say (a degraded connection, background tasks a stop also ends) sits above. */}
+        {phone && (connection || (busy && stopAlso > 0)) && (
+          <div className="flex flex-wrap items-center gap-2 px-1.5">
+            {connection}
+            {busy && stopAlso > 0 && <StopAlsoWarning count={stopAlso} />}
+          </div>
+        )}
+        {phone && status}
         {/* Queue tray docks cleanly on top of the composer card with no gap between them. */}
         <div className="flex min-w-0 flex-col">
           {queue && <div className="flex min-w-0 flex-col">{queue}</div>}
@@ -506,6 +663,7 @@ export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBy
           )}
         </div>
       </div>
+      {plusSheet}
       <ConfirmDialog
         open={confirmNew}
         onOpenChange={setConfirmNew}

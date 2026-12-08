@@ -132,8 +132,6 @@ export const shell = {
       newSession: '重开会话',
       newSessionHint: 'CLI 从头开始，这页的记录都留着',
       address: '地址',
-      copy: '复制地址',
-      copied: '已复制',
       backToChat: '回到对话',
     },
     newChat: {
@@ -152,6 +150,8 @@ export const shell = {
       command: '命令',
       commands: '常用命令',
     },
+    // The phone composer's placeholder while the Agent replies (its name is already in the top bar).
+    busyPlaceholder: '回复中，新消息会排队',
     approval: {
       pointer: '在下面等你批准',
       position: (index: number, total: number) => `${index} / ${total}`,

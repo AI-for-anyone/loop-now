@@ -131,8 +131,6 @@ export const shell = {
       newSession: 'Start a new session',
       newSessionHint: 'The CLI starts fresh; this page keeps the history',
       address: 'Address',
-      copy: 'Copy address',
-      copied: 'Copied',
       backToChat: 'Back to the conversation',
     },
     newChat: {
@@ -151,6 +149,8 @@ export const shell = {
       command: 'Command',
       commands: 'Common commands',
     },
+    // The phone composer's placeholder while the Agent replies (its name is already in the top bar).
+    busyPlaceholder: 'Replying — new messages queue',
     approval: {
       pointer: 'Waiting for your approval below',
       position: (index: number, total: number) => `${index} of ${total}`,
