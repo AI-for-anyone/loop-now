@@ -8,9 +8,11 @@ import (
 
 // noTransformPages adds no-transform to the Cache-Control of every HTML response, and of every response whose type is
 // not known yet when its header goes out (it may be sniffed as HTML). A computer's address https://<id>.loop-now.app
-// reaches the remote door through Cloudflare, which puts its Web Analytics script into the HTML pages of the zone
-// unless they say no-transform; the console and the pages it shows must never be counted. Other responses (scripts,
-// styles, JSON, event streams) keep their headers, so a proxy may still compress them.
+// reaches the remote door through Cloudflare, whose Web Analytics, when set to inject automatically, puts its script
+// into every HTML page of the zone that does not say no-transform. The website uses the manual snippet instead
+// (site/scripts/visit-counter.ts), so nothing is injected; this keeps the console and the pages it shows uncounted
+// should that ever change. Other responses (scripts, styles, JSON, event streams) keep their headers, so a proxy may
+// still compress them.
 func noTransformPages(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		next.ServeHTTP(&noTransformWriter{ResponseWriter: w}, r)
