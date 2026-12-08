@@ -568,31 +568,31 @@ func (s *Server) checkNewProject(ctx context.Context, name string, folder *strin
 
 // createProjectWithFolder creates a project and binds folder (created when missing) as its local directory, in one
 // write: the folder is made inside it, so the project, its binding and the folder are made together or not at all; ""
-// binds none. Folders it made are removed again when the write fails; a folder that was there before is left alone.
+// binds none. When that write does not commit, the folders it made are removed again; a folder that was there before,
+// or that another create made, is left alone.
 func (s *Server) createProjectWithFolder(ctx context.Context, name, folder string) (store.Project, error) {
 	var dirs []store.LocalDirectoryEntry
-	var ready func() error
-	var made []string
+	var ready func() (func(), error)
 	if folder != "" {
 		var err error
 		if dirs, err = folderEntries(folder); err != nil {
 			return store.Project{}, err
 		}
-		made = missingDirs(folder)
-		ready = func() error {
-			if err := os.MkdirAll(folder, 0o755); err != nil {
-				return apperr.Invalid("folder", "The folder could not be created: "+err.Error())
+		ready = func() (func(), error) {
+			// Writes run one at a time, so what is missing now is what this write makes.
+			made := missingDirs(folder)
+			undo := func() {
+				for _, d := range made {
+					_ = os.Remove(d) // only empty folders go
+				}
 			}
-			return nil
+			if err := os.MkdirAll(folder, 0o755); err != nil {
+				return undo, apperr.Invalid("folder", "The folder could not be created: "+err.Error())
+			}
+			return undo, nil
 		}
 	}
-	p, err := s.Config.CreateProjectWithDirectories(ctx, name, dirs, ready)
-	if err != nil {
-		for _, d := range made {
-			_ = os.Remove(d) // only empty folders go
-		}
-	}
-	return p, err
+	return s.Config.CreateProjectWithDirectories(ctx, name, dirs, ready)
 }
 
 // folderEntries is a project folder as its local directory binding stores it, checked by the binding's own rules (an

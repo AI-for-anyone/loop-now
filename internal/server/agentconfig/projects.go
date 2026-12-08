@@ -25,7 +25,7 @@ func (s *Service) CreateProject(ctx context.Context, name string) (store.Project
 
 // CreateProjectWithDirectories creates a project in the default organization with its local directories, in one write;
 // ready runs inside it once the rows are written, and its error undoes everything (see store.CreateProjectWithDirectories).
-func (s *Service) CreateProjectWithDirectories(ctx context.Context, name string, dirs []store.LocalDirectoryEntry, ready func() error) (store.Project, error) {
+func (s *Service) CreateProjectWithDirectories(ctx context.Context, name string, dirs []store.LocalDirectoryEntry, ready func() (undo func(), err error)) (store.Project, error) {
 	if err := validateProjectName(name); err != nil {
 		return store.Project{}, err
 	}

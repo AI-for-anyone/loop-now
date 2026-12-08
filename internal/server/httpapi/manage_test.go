@@ -642,3 +642,50 @@ func TestManageLongPromptChange(t *testing.T) {
 		long, prev = next, ending
 	}
 }
+
+// Creates of one project arriving at once: one is made, the others are refused, and the folder the made one bound
+// stays (a refused create never removes a folder it did not make).
+func TestCreateProjectAtOnceKeepsTheFolder(t *testing.T) {
+	m := newManageEnv(t)
+	folder := filepath.Join(t.TempDir(), "double-submit")
+	var wg sync.WaitGroup
+	codes := make(chan int, 8)
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			code, _, _ := m.do("POST", "/projects", map[string]any{"name": "double-submit", "folder": folder})
+			codes <- code
+		}()
+	}
+	wg.Wait()
+	close(codes)
+	made := 0
+	for c := range codes {
+		switch c {
+		case 201:
+			made++
+		case 409:
+		default:
+			t.Errorf("status %d", c)
+		}
+	}
+	if made != 1 {
+		t.Fatalf("made %d projects", made)
+	}
+	if fi, err := os.Stat(folder); err != nil || !fi.IsDir() {
+		t.Fatalf("the made project's folder is gone: %v", err)
+	}
+	list := decode[apitypes.ProjectList](t, m.expect(200, "GET", "/projects", nil))
+	for _, p := range list.Projects {
+		if p.Name != "double-submit" {
+			continue
+		}
+		dirs := decode[struct {
+			Directories []struct{ Path, Status string } `json:"directories"`
+		}](t, m.expect(200, "GET", "/projects/"+p.ID.String()+"/local-directories", nil))
+		if len(dirs.Directories) != 1 || dirs.Directories[0].Status != "ok" {
+			t.Fatalf("binding: %+v", dirs)
+		}
+	}
+}
