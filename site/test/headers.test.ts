@@ -63,20 +63,24 @@ describe('headersFile', () => {
     expect(all.get('Permissions-Policy')).toContain('camera=()')
   })
 
-  it('allows only the site itself, plus the inline scripts of the build by their hashes (sorted, once each)', () => {
+  it('allows only the site itself, the inline scripts of the build by their hashes (sorted, once each) and the visit counter', () => {
     const csp = directives(parsed.get('/*')!.get('Content-Security-Policy')!)
     expect(csp.get('default-src')).toEqual(["'self'"])
-    expect(csp.get('script-src')).toEqual(["'self'", `'sha256-${datasetHash}'`, `'sha256-${alertHash}'`])
+    expect(csp.get('script-src')).toEqual(["'self'", 'https://static.cloudflareinsights.com', `'sha256-${datasetHash}'`, `'sha256-${alertHash}'`])
     expect(csp.get('font-src')).toEqual(["'self'"])
     expect(csp.get('media-src')).toEqual(["'self'"])
     expect(csp.get('img-src')).toEqual(["'self'", 'data:'])
+    // Cloudflare's injected counter reports to the page's own /cdn-cgi/rum, which Cloudflare answers.
     expect(csp.get('connect-src')).toEqual(["'self'"])
     expect(csp.get('object-src')).toEqual(["'none'"])
     expect(csp.get('frame-ancestors')).toEqual(["'none'"])
     expect(csp.get('base-uri')).toEqual(["'self'"])
     expect(csp.get('form-action')).toEqual(["'self'"])
+    // The counter's script is the one thing from another site; nothing else is, and no wildcard anywhere.
+    const outside = [...csp.entries()].flatMap(([name, values]) => values.filter((value) => /^https?:/.test(value)).map((value) => `${name} ${value}`))
+    expect(outside).toEqual(['script-src https://static.cloudflareinsights.com'])
     for (const values of csp.values()) {
-      for (const value of values) expect(value).not.toMatch(/^https?:|^\*$|unsafe-eval/)
+      for (const value of values) expect(value).not.toMatch(/\*|unsafe-eval/)
     }
     expect(csp.get('script-src')).not.toContain("'unsafe-inline'")
   })
@@ -119,6 +123,6 @@ describe('writeHeadersFile', () => {
     writeHeadersFile(dir)
 
     const csp = directives(rules(readFileSync(join(dir, '_headers'), 'utf8')).get('/*')!.get('Content-Security-Policy')!)
-    expect(csp.get('script-src')).toEqual(["'self'", `'sha256-${datasetHash}'`, `'sha256-${alertHash}'`])
+    expect(csp.get('script-src')).toEqual(["'self'", 'https://static.cloudflareinsights.com', `'sha256-${datasetHash}'`, `'sha256-${alertHash}'`])
   })
 })
