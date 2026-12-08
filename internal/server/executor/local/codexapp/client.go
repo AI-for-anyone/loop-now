@@ -454,6 +454,7 @@ func (c *Client) notification(method string, params json.RawMessage) {
 					ReasoningOutputTokens int64 `json:"reasoningOutputTokens"`
 					TotalTokens           int64 `json:"totalTokens"`
 				} `json:"last"`
+				ModelContextWindow *int64 `json:"modelContextWindow"`
 			} `json:"tokenUsage"`
 		}
 		if json.Unmarshal(params, &p) != nil {
@@ -461,8 +462,15 @@ func (c *Client) notification(method string, params json.RawMessage) {
 		}
 		l := p.TokenUsage.Last
 		c.mu.Lock()
-		obs, inTurn := c.observer, c.turn != nil
+		obs, inTurn, t := c.observer, c.turn != nil, c.turn
 		c.mu.Unlock()
+		if t != nil && !t.over() {
+			// Each update is the usage of one model call, its last breakdown: the call ends. Codex's input count has
+			// the cached part; it gives no cache writes.
+			input, cached, output, context := max(l.InputTokens-l.CachedInputTokens, 0), l.CachedInputTokens, l.OutputTokens, l.InputTokens
+			t.clock().End(time.Now(), runturn.CallCounts{Input: &input, CacheRead: &cached, Output: &output, Context: &context,
+				Window: p.TokenUsage.ModelContextWindow})
+		}
 		if obs != nil {
 			obs.Usage(Usage{Input: l.InputTokens, CachedInput: l.CachedInputTokens, Output: l.OutputTokens, Reasoning: l.ReasoningOutputTokens, Total: l.TotalTokens}, inTurn)
 		}

@@ -238,7 +238,7 @@ const (
 
 // clientOptions are the ACP client's options for this flavor.
 func (f acpFlavor) clientOptions(o Options) acp.Options {
-	opts := acp.Options{Kill: procgroup.Kill, Hidden: f.hiddenText}
+	opts := acp.Options{Kill: procgroup.Kill, Hidden: f.hiddenText, CallCounts: f.callCounts}
 	if f.background != nil {
 		opts.Background = &acp.Background{Holds: f.background, ReplyQuietLimit: acpReplyQuiet, Settle: acpSettle}
 	}
@@ -827,6 +827,13 @@ func (f acpFlavor) usageRecord(u acp.Usage, provider, model string) executor.Usa
 		r = r.WithCalls(*u.Calls)
 	}
 	return r
+}
+
+// callCounts are a prompt's counts as the counts of its one model call: the input without the cached part, as in its
+// usage record.
+func (f acpFlavor) callCounts(u acp.Usage) runturn.CallCounts {
+	r := f.usageRecord(u, "", "")
+	return runturn.CallCounts{Input: &r.Input, CacheRead: &r.CacheRead, CacheWrite: &r.CacheWrite, Output: &r.Output}
 }
 
 // ready opens the connection and the session: it loads the recorded session (its replayed history is not passed on) or

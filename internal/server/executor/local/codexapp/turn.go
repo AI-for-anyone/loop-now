@@ -80,8 +80,10 @@ type turn struct {
 	streamed    map[string]bool // agent message items that streamed deltas
 	tools       map[string]string
 	commands    map[string]Command // command items in progress, by item id
-	targeted    map[string]bool    // items whose target was reported
-	failure     *TurnError
+	// calls times the model calls of this turn (nil until its request goes out).
+	calls    *runturn.Calls
+	targeted map[string]bool // items whose target was reported
+	failure  *TurnError
 }
 
 // Turn sends one message (turn/start) and waits until the turn ends (turn/completed). It returns ErrExited when the
@@ -181,6 +183,8 @@ func (c *Client) runTurn(ctx context.Context, t *turn, method string, params map
 		return t.result, nil
 	}
 	t.sent = true
+	sent := time.Now()
+	t.calls = runturn.NewCalls(t.sink, &sent)
 	t.mu.Unlock()
 	// The turn ends on Codex's answer or what follows it, or with the process (t.exited).
 	if err := c.requestThen(method, params, t.answered); err != nil {
@@ -315,7 +319,11 @@ func (t *turn) started(id string, active bool) {
 	if active && t.grace != nil {
 		t.grace.Stop()
 	}
+	calls := t.calls
 	t.mu.Unlock()
+	if active {
+		calls.Since(time.Now()) // a goal's next turn of Codex begins its calls anew
+	}
 	t.sendInterrupt()
 }
 
@@ -361,7 +369,10 @@ func (t *turn) notification(c *Client, method string, params json.RawMessage) {
 	case "thread/goal/cleared":
 		t.goalChanged("")
 	case "item/agentMessage/delta":
+		t.clock().Output(time.Now())
 		t.delta(p.ItemID, p.Delta)
+	case "item/reasoning/summaryTextDelta", "item/reasoning/textDelta":
+		t.clock().Output(time.Now())
 	case "item/started":
 		t.item(p.Item, false)
 	case "item/completed":
@@ -432,6 +443,11 @@ func (t *turn) item(raw json.RawMessage, completed bool) {
 	}
 	kind, _ := item["type"].(string)
 	id, _ := item["id"].(string)
+	if !completed && (kind == "agentMessage" || kind == "reasoning") {
+		// The model's reply or reasoning began: the call's first output. A tool item is not counted: Codex may start it
+		// after the call's usage came.
+		t.clock().Output(time.Now())
+	}
 	if kind == "agentMessage" {
 		text, _ := item["text"].(string)
 		t.mu.Lock()
@@ -467,6 +483,7 @@ func (t *turn) item(raw json.RawMessage, completed bool) {
 		return
 	}
 	t.target(id, name, kind, item)
+	t.clock().ToolEnded(time.Now())
 	t.mu.Lock()
 	delete(t.tools, id)
 	delete(t.commands, id)
@@ -481,6 +498,13 @@ func (t *turn) item(raw json.RawMessage, completed bool) {
 		failed = true
 	}
 	t.sink.ToolEnded(id, name, failed)
+}
+
+// clock is the turn's call timer (nil before its request went out).
+func (t *turn) clock() *runturn.Calls {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.calls
 }
 
 func (t *turn) completed(status string, turnErr *TurnError) {

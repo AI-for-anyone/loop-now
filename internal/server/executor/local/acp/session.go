@@ -243,6 +243,8 @@ type turn struct {
 	end  func(runturn.Result)
 	// hidden leaves Options.Hidden out of the reply's text.
 	hidden hiddenText
+	// calls times the model calls of the prompt (nil: none kept).
+	calls *runturn.Calls
 }
 
 // ownReply marks a turn that is a reply the agent gives by itself with no prompt of its own (Antigravity's after a
@@ -269,7 +271,9 @@ func (c *Client) Prompt(ctx context.Context, sessionID, text string, sink runtur
 	for _, img := range images {
 		blocks = append(blocks, map[string]any{"type": "image", "data": img.Data, "mimeType": img.MimeType})
 	}
-	t := &turn{sessionID: sessionID, sink: sink, done: make(chan struct{}), changed: make(chan struct{}, 1), tools: map[string]openTool{}}
+	sent := time.Now()
+	t := &turn{sessionID: sessionID, sink: sink, done: make(chan struct{}), changed: make(chan struct{}, 1), tools: map[string]openTool{},
+		calls: runturn.NewCalls(sink, &sent)}
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
@@ -325,6 +329,7 @@ func (c *Client) Prompt(ctx context.Context, sessionID, text string, sink runtur
 				}
 				_ = json.Unmarshal(r.result, &out)
 				c.observe(r.result)
+				c.promptCalls(t, r.result)
 				c.stopped(t, out.StopReason)
 			}
 		case <-t.done:
@@ -334,6 +339,25 @@ func (c *Client) Prompt(ctx context.Context, sessionID, text string, sink runtur
 		case <-ctx.Done():
 			return runturn.Result{}, ctx.Err()
 		}
+	}
+}
+
+// promptCalls gives a prompt that made a single model call its counts: the prompt's usage is that call's when one
+// usage_update ended a call in it (Antigravity), or when the agent says it made one call and sent no usage_update
+// (Grok's modelCalls), which ends the call. With more calls the prompt's counts are not split among them.
+func (c *Client) promptCalls(t *turn, result json.RawMessage) {
+	if c.o.CallCounts == nil {
+		return
+	}
+	u, ok := parseUsage(result)
+	if !ok {
+		return
+	}
+	switch ended, open := t.calls.Ended(); {
+	case ended == 1 && !open:
+		t.calls.Amend(c.o.CallCounts(u))
+	case ended == 0 && u.Calls != nil && *u.Calls == 1:
+		t.calls.End(time.Now(), c.o.CallCounts(u))
 	}
 }
 
@@ -393,6 +417,8 @@ type sessionUpdate struct {
 	Locations []string
 	// Commands are the commands an available_commands_update advertises.
 	Commands []Command
+	// Used and Size are a usage_update's tokens in the context and the context window; nil when not given.
+	Used, Size *int64
 }
 
 // Command is a command an agent advertises (available_commands_update, or Grok's initialize _meta.availableCommands):
@@ -465,6 +491,13 @@ func parseUpdate(params json.RawMessage) (sessionUpdate, bool) {
 	switch u.Kind {
 	case "available_commands_update":
 		u.Commands = ParseCommands(p.Update["availableCommands"])
+	case "usage_update":
+		if v, ok := count(p.Update, "used"); ok {
+			u.Used = &v
+		}
+		if v, ok := count(p.Update, "size"); ok && v > 0 {
+			u.Size = &v
+		}
 	case "agent_message_chunk", "agent_thought_chunk", "user_message_chunk":
 		var block map[string]json.RawMessage
 		if json.Unmarshal(p.Update["content"], &block) == nil && str(block["type"]) == "text" {
@@ -525,6 +558,19 @@ func (c *Client) update(params json.RawMessage) {
 		t.usageSeen = u.Kind == "usage_update"
 	}
 	t.mu.Unlock()
+	switch u.Kind {
+	case "agent_message_chunk", "agent_thought_chunk":
+		// The model's text or thought: its call's output. A tool call is not counted: the agent may announce it after
+		// the call's usage_update.
+		t.calls.Output(time.Now())
+	case "tool_call_update":
+		if u.Status == "completed" || u.Status == "failed" {
+			t.calls.ToolEnded(time.Now())
+		}
+	case "usage_update":
+		// One usage_update follows each model call (Antigravity 1.5.14): it ends the call, with the context it gives.
+		t.calls.End(time.Now(), runturn.CallCounts{Context: u.Used, Window: u.Size})
+	}
 	switch u.Kind {
 	case "agent_message_chunk":
 		if u.Text != "" {
