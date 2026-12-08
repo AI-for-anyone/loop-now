@@ -121,6 +121,8 @@ func TestOneCallTakesThePromptsCounts(t *testing.T) {
 		}
 		sent := clock.Own(1)
 		clock.Expect(t, tc.flavor+": the call's start (the prompt sent)", got.StartedAt, sent)
+		clock.Expect(t, tc.flavor+": the call's first output (its first reply chunk; the prompt's counts keep it)", got.FirstTokenAt,
+			clock.Line(sent, `"agent_message_chunk"`))
 		clock.Expect(t, tc.flavor+": the call's end", got.EndedAt, clock.Line(sent, tc.end))
 	}
 }
@@ -142,10 +144,12 @@ func TestSeveralCallsWithoutUsageUpdatesLeaveNone(t *testing.T) {
 	}
 }
 
-// Counts the agent leaves out of a one-call prompt stay unknown; the context is then usage_update's.
+// Counts the agent leaves out of a one-call prompt stay unknown; the context is then usage_update's. Taking the
+// prompt's counts keeps the call's times.
 func TestOneCallKeepsMissingCountsUnknown(t *testing.T) {
 	h := newHarness(t, "agy")
-	c, _ := h.start(acp.Options{CallCounts: testCounts})
+	clock := &runturntest.LineClock{}
+	c, _ := h.start(acp.Options{CallCounts: testCounts, Clock: clock.Clock()})
 	s := &callSink{}
 	if r, err := c.Prompt(ctx(t), newSession(t, c, h), "fake:partialusage", s); err != nil || r.Text != "partial" {
 		t.Fatalf("%+v %v", r, err)
@@ -158,7 +162,8 @@ func TestOneCallKeepsMissingCountsUnknown(t *testing.T) {
 	if !is(got.Input, 999) || !is(got.Output, 23) || got.CacheRead != nil || got.CacheWrite != nil || !is(got.Context, 1022) || !is(got.Window, 1048576) {
 		t.Fatalf("counts: in %v out %v read %v write %v context %v window %v", got.Input, got.Output, got.CacheRead, got.CacheWrite, got.Context, got.Window)
 	}
-	if got.FirstTokenAt == nil {
-		t.Fatal("no first output")
-	}
+	sent := clock.Own(1)
+	clock.Expect(t, "the call's start (the prompt sent)", got.StartedAt, sent)
+	clock.Expect(t, "the call's first output (its first reply chunk)", got.FirstTokenAt, clock.Line(sent, `"agent_message_chunk"`))
+	clock.Expect(t, "the call's end (its usage_update)", got.EndedAt, clock.Line(sent, `"usage_update"`))
 }
