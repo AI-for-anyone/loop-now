@@ -84,10 +84,24 @@ describe("what the Guide says about lead's task", () => {
 })
 
 describe('the name the page greets', () => {
-  it('keeps out what would break the JSON string it goes into', () => {
+  // A real account name may hold quotes, backslashes or a line break: escaped for the JSON string it goes into, the step's prompt
+  // still greets the person by their exact name once lead's JSON is parsed.
+  const tricky = ['Alex "AJ" Lee', 'Back\\slash', 'Two\nlines', 'Zoë 李'] // check-english: zh (a CJK name in the greeting)
+  it.each(languages)('keeps the exact name in the task JSON (%s)', (language) => {
+    for (const name of tricky) {
+      const table = language === 'en-US' ? enUS : zhCN
+      const prompt = table.onboarding.guide.prompt({ ...values, person: personForPrompt(name) })
+      const message = heredoc(prompt, `--text-file - <<'MSG'`, 'MSG')
+      expect(message.filter((line) => line === 'MSG' || line === 'EOF')).toHaveLength(3)
+      const task = JSON.parse(message[message.indexOf("2. loopctl task create --from-file - <<'EOF'") + 1])
+      expect(task.workflow.steps[0].prompt).toContain(`Hello, ${name}`)
+    }
+  })
+
+  it('is null without a name, and trims the ends', () => {
     expect(personForPrompt('Alex')).toBe('Alex')
-    expect(personForPrompt('  "Al\\ex"\n ')).toBe('Alex')
-    expect(personForPrompt('""')).toBeNull()
+    expect(personForPrompt('  Alex "AJ" Lee \n')).toBe('Alex \\"AJ\\" Lee')
+    expect(personForPrompt('   ')).toBeNull()
     expect(personForPrompt(null)).toBeNull()
   })
 })

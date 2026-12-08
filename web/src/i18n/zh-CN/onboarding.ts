@@ -3,7 +3,8 @@
 
 // What the Guide's Prompt is filled in with when the console creates it.
 export interface GuidePromptValues {
-  // The person's name when Loop Now knows it (their Loop Now account), else null: the page then says “Hello, world”.
+  // The person's name when Loop Now knows it (their Loop Now account), else null: the page then says “Hello, world”. It goes
+  // into a JSON string in the Guide's message to lead, so it comes escaped for one (features/onboarding/guide-values.ts).
   person: string | null
   // The Guide's own model; the Manager it creates gets the same.
   provider: string
