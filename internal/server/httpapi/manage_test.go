@@ -123,6 +123,11 @@ func (m *manageEnv) want(status int, c managing, method, path string, body any) 
 // answer answers the next request c asks with decision (approve, reject) and reason, in the background; the request
 // comes back on the channel.
 func (m *manageEnv) answer(c managing, decision, reason string) chan apitypes.PermissionRequest {
+	return m.answerAfter(c, decision, reason, nil)
+}
+
+// answerAfter is answer, with first run while the card is up (something changing as the person reads it).
+func (m *manageEnv) answerAfter(c managing, decision, reason string, first func()) chan apitypes.PermissionRequest {
 	out := make(chan apitypes.PermissionRequest, 1)
 	go func() {
 		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
@@ -130,6 +135,9 @@ func (m *manageEnv) answer(c managing, decision, reason string) chan apitypes.Pe
 			var list apitypes.PermissionRequestList
 			if json.Unmarshal(b, &list) != nil || len(list.Requests) == 0 {
 				continue
+			}
+			if first != nil {
+				first()
 			}
 			body := map[string]any{"decision": decision}
 			if reason != "" {
@@ -479,4 +487,109 @@ func TestManageCallEndedCancels(t *testing.T) {
 		}
 	}
 	t.Fatalf("not cancelled: %+v", m.requests(guide))
+}
+
+// An approval applies only to what its card showed: once approved, the call is checked again as things are then, and
+// when the target or the caller's role changed while the person was asked, nothing changes.
+func TestManageChecksAgainOnceApproved(t *testing.T) {
+	m := newManageEnv(t)
+	ctx := context.Background()
+	own := m.dc.Project
+	lead := m.caller(store.ProjectScope(own.ID), "lead", executor.ModeSupervised, true)
+	if _, err := m.st.SetProjectManager(ctx, own.ID, lead.id); err != nil {
+		t.Fatal(err)
+	}
+	helper, err := m.st.CreateAgent(ctx, store.ProjectScope(own.ID), "helper", "anthropic", "claude-x", "")
+	if err == nil {
+		helper, err = m.st.UpdateAgent(ctx, helper.ID, store.AgentPatch{PermissionMode: str(executor.ModeSupervised)})
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The person renames the Agent while the card says helper -> renamed: the approval no longer fits.
+	answered := m.answerAfter(lead, "approve", "", func() {
+		if _, err := m.st.UpdateAgent(ctx, helper.ID, store.AgentPatch{Name: str("other")}); err != nil {
+			t.Error(err)
+		}
+	})
+	b := m.want(412, lead, "PATCH", "/agents/"+helper.ID.String(), map[string]any{"name": "renamed"})
+	got(t, answered)
+	if errCode(t, b) != "precondition_failed" {
+		t.Fatalf("changed target: %s", b)
+	}
+	if a, err := m.st.GetAgent(ctx, helper.ID); err != nil || a.Name != "other" {
+		t.Fatalf("the approval was applied to the changed Agent: %+v %v", a, err)
+	}
+
+	// The caller stops being the project's Manager while it waits: it may not do this any more.
+	answered = m.answerAfter(lead, "approve", "", func() {
+		if _, err := m.st.ClearProjectManager(ctx, own.ID); err != nil {
+			t.Error(err)
+		}
+	})
+	b = m.want(403, lead, "PATCH", "/agents/"+helper.ID.String(), map[string]any{"name": "mine"})
+	got(t, answered)
+	if errCode(t, b) != "forbidden" {
+		t.Fatalf("no longer the Manager: %s", b)
+	}
+	if a, err := m.st.GetAgent(ctx, helper.ID); err != nil || a.Name != "other" {
+		t.Fatalf("a former Manager changed the Agent: %+v %v", a, err)
+	}
+
+	// A project of the same name appears while a create waits.
+	guide := m.caller(store.PlatformScope(), "Guide", executor.ModeSupervised, true)
+	answered = m.answerAfter(guide, "approve", "", func() {
+		if _, err := m.st.CreateProject(ctx, m.dc.Organization.ID, "twin"); err != nil {
+			t.Error(err)
+		}
+	})
+	b = m.want(409, guide, "POST", "/projects", map[string]any{"name": "twin"})
+	got(t, answered)
+	if errCode(t, b) != "name_conflict" {
+		t.Fatalf("taken name: %s", b)
+	}
+}
+
+// A long Prompt changed only near its end: the change counts by the full text, and the card shows the part that
+// differs, not the Prompt's first 16 KiB.
+func TestManageLongPromptChange(t *testing.T) {
+	m := newManageEnv(t)
+	ctx := context.Background()
+	guide := m.caller(store.PlatformScope(), "Guide", executor.ModeSupervised, true)
+	long := strings.Repeat("Keep each answer short and check the tests before you hand work back.\n", 260) + "Write in US English.\n"
+	if len(long) <= executor.MaxPermissionDetail {
+		t.Fatalf("the Prompt must be longer than a card shows: %d", len(long))
+	}
+	a, err := m.st.CreateAgent(ctx, store.PlatformScope(), "writer", "anthropic", "claude-x", long)
+	if err == nil {
+		a, err = m.st.UpdateAgent(ctx, a.ID, store.AgentPatch{PermissionMode: str(executor.ModeSupervised)})
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	prev := "Write in US English.\n"
+	for i, ending := range []string{"Write in UK English.\n", "Write in UK English!\n"} {
+		next := strings.Replace(long, prev, ending, 1)
+		answered := m.answer(guide, "approve", "")
+		out := decode[apitypes.ManagedAgent](t, m.want(200, guide, "PATCH", "/agents/"+a.ID.String(),
+			map[string]any{"prompt": next, "expectedPromptVersion": a.PromptVersion + int64(i)}))
+		r := got(t, answered)
+		if out.Prompt != next || out.PromptVersion != a.PromptVersion+int64(i)+1 {
+			t.Fatalf("change %d not saved: version %d", i, out.PromptVersion)
+		}
+		var ch *executor.ManageChange
+		for j := range r.Manage.Changes {
+			if r.Manage.Changes[j].Field == "prompt" {
+				ch = &r.Manage.Changes[j]
+			}
+		}
+		if ch == nil || ch.From == nil || ch.To == nil {
+			t.Fatalf("change %d: no prompt change on the card: %+v", i, r.Manage.Changes)
+		}
+		if !strings.HasPrefix(*ch.From, "…") || !strings.HasPrefix(*ch.To, "…") || !strings.HasSuffix(*ch.To, ending) || len(*ch.To) > 1024 {
+			t.Fatalf("change %d: the card should show the end that changes: from %q to %q", i, *ch.From, *ch.To)
+		}
+		long, prev = next, ending
+	}
 }

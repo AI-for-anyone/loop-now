@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -234,6 +235,77 @@ func (s *Server) ask(ctx context.Context, c manageCaller, m executor.Manage, alw
 	return uuid.Nil, &apperr.Error{Status: http.StatusForbidden, Code: codeApprovalDenied, Message: msg}
 }
 
+// manageOp is one manage operation as planned from how things are now.
+type manageOp struct {
+	// m is what the card shows; always: asked even in full mode (a delete).
+	m      executor.Manage
+	always bool
+	// holds is what else must not change between the card and the write, where the card shows only part of it (the
+	// full text of a long Prompt).
+	holds string
+	// unchanged, when set, is the answer for an operation that would change nothing: nothing is asked or written.
+	unchanged func(ctx context.Context) (int, any, error)
+	// write makes the change and gives the status and body to answer with (nil: no body); req is the approved request,
+	// whose record notes what a create made.
+	write func(ctx context.Context, req uuid.UUID) (int, any, error)
+}
+
+// managePlan plans an operation for the caller as it is now. It runs again once the person approved.
+type managePlan func(ctx context.Context, c manageCaller) (manageOp, error)
+
+// runManage plans an operation, asks the person about it and, once approved, plans it again with the caller and the
+// target as they are then: the change is written only when the card still shows what would happen. So an approval never
+// applies to something that changed while the person was asked (the caller's role or permission mode, the target, a
+// value it changes): that answers 412 precondition_failed, or whatever the new plan meets (403 when the caller may no
+// longer do it, 409 when a name was taken meanwhile), and nothing changes.
+func (s *Server) runManage(w http.ResponseWriter, r *http.Request, plan managePlan) {
+	ctx := r.Context()
+	c, err := s.manageCaller(r)
+	var op manageOp
+	if err == nil {
+		op, err = plan(ctx, c)
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if op.unchanged != nil {
+		s.answerManage(w, r)(op.unchanged(ctx))
+		return
+	}
+	req, err := s.ask(ctx, c, op.m, op.always)
+	if err == nil {
+		var again manageOp
+		if c, err = s.manageCaller(r); err == nil {
+			again, err = plan(ctx, c)
+		}
+		if err == nil && (again.unchanged != nil || again.always != op.always || again.holds != op.holds || !reflect.DeepEqual(again.m, op.m)) {
+			err = apperr.PreconditionFailed("Something the card showed changed while the person was asked (the caller's role or permission mode, the " +
+				op.m.Target.Kind + ", or a value), so the approval no longer fits and nothing changed. Read it again and ask again.")
+		}
+		op = again
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.answerManage(w, r)(op.write(ctx, req))
+}
+
+// answerManage answers a manage call with what its write (or unchanged) gave.
+func (s *Server) answerManage(w http.ResponseWriter, r *http.Request) func(status int, body any, err error) {
+	return func(status int, body any, err error) {
+		switch {
+		case err != nil:
+			s.fail(w, r, err)
+		case body == nil:
+			w.WriteHeader(status)
+		default:
+			writeJSON(w, status, body)
+		}
+	}
+}
+
 // manageText is a manage request's title and detail as plain text, for the Inbox question and notifications.
 func manageText(m executor.Manage) (string, string) {
 	who, name := m.Asker.Name, m.Target.Name
@@ -285,6 +357,8 @@ func manageText(m executor.Manage) (string, string) {
 			return *p
 		}
 		switch {
+		case ch.Field == "prompt" && ch.From != nil && ch.To != nil:
+			fmt.Fprintf(&b, "prompt, the part that changes:\nbefore:\n%s\nafter:\n%s\n", *ch.From, *ch.To)
 		case ch.Field == "prompt":
 			fmt.Fprintf(&b, "prompt:\n%s\n", val(ch.To))
 		case ch.From == nil:
@@ -314,16 +388,103 @@ func change(field string, from, to *string) (executor.ManageChange, bool) {
 	return executor.ManageChange{Field: field, From: from, To: to}, true
 }
 
-// promptChange is a Prompt for a request: at most 16 KiB of it.
-func promptChange(p *string) *string {
-	if p == nil || len(*p) <= executor.MaxPermissionDetail {
-		return p
+// promptLines is how many unchanged lines a changed Prompt keeps on each side of the part that differs, and
+// promptContext the most bytes of them on a side.
+const (
+	promptLines   = 3
+	promptContext = 512
+)
+
+// promptChange is a Prompt as a request shows it (see PermissionManageChange.prompt): a new or removed Prompt is its
+// text, at most 16 KiB; a changed one only the part that differs, with up to promptLines unchanged lines around it, so
+// the change shows however long the Prompt is. Text left out at either end is marked "…". The caller decides whether
+// the Prompt changes by its full text.
+func promptChange(from, to *string) (*string, *string) {
+	if from == nil || to == nil {
+		return clipPrompt(from, false, false), clipPrompt(to, false, false)
 	}
-	cut := (*p)[:executor.MaxPermissionDetail]
-	for !utf8.ValidString(cut) {
-		cut = cut[:len(cut)-1]
+	f, t := *from, *to
+	// The common start and end, at character boundaries; the end never reaches into the start in either text.
+	p := 0
+	for p < len(f) && p < len(t) && f[p] == t[p] {
+		p++
 	}
-	return str(cut + "…")
+	for p > 0 && p < len(f) && !utf8.RuneStart(f[p]) {
+		p--
+	}
+	end := 0
+	for end < len(f)-p && end < len(t)-p && f[len(f)-1-end] == t[len(t)-1-end] {
+		end++
+	}
+	for end > 0 && !utf8.RuneStart(f[len(f)-end]) {
+		end--
+	}
+	start := contextBefore(f, p)
+	keep := contextAfter(f[len(f)-end:])
+	fromPart, toPart := f[start:len(f)-end+keep], t[start:len(t)-end+keep]
+	cutStart, cutEnd := start > 0, keep < end
+	return clipPrompt(&fromPart, cutStart, cutEnd), clipPrompt(&toPart, cutStart, cutEnd)
+}
+
+// contextBefore is where the shown part of s starts for a difference at p: the start of p's line and up to promptLines
+// lines before it, at most promptContext bytes before p.
+func contextBefore(s string, p int) int {
+	i := strings.LastIndexByte(s[:p], '\n') + 1
+	for n := 0; n < promptLines && i > 0; n++ {
+		i = strings.LastIndexByte(s[:i-1], '\n') + 1
+	}
+	if p-i > promptContext {
+		i = p - promptContext
+		for i < p && !utf8.RuneStart(s[i]) {
+			i++
+		}
+	}
+	return i
+}
+
+// contextAfter is how much of rest, the unchanged text after a difference, is shown: the rest of its line and up to
+// promptLines lines after it, at most promptContext bytes.
+func contextAfter(rest string) int {
+	i := 0
+	for n := 0; n <= promptLines && i < len(rest); n++ {
+		j := strings.IndexByte(rest[i:], '\n')
+		if j < 0 {
+			i = len(rest)
+			break
+		}
+		i += j + 1
+	}
+	if i > promptContext {
+		i = promptContext
+		for i > 0 && !utf8.RuneStart(rest[i]) {
+			i--
+		}
+	}
+	return i
+}
+
+// clipPrompt is p for a request: marked "…" where text was left out before or after it, and cut to at most 16 KiB in
+// all (then marked "…" at its end too).
+func clipPrompt(p *string, cutStart, cutEnd bool) *string {
+	if p == nil {
+		return nil
+	}
+	const mark = "…"
+	s := *p
+	if room := executor.MaxPermissionDetail - 2*len(mark); len(s) > room {
+		s = s[:room]
+		for !utf8.ValidString(s) {
+			s = s[:len(s)-1]
+		}
+		cutEnd = true
+	}
+	if cutStart {
+		s = mark + s
+	}
+	if cutEnd {
+		s += mark
+	}
+	return &s
 }
 
 func modelOf(provider, model string) *string { return str(provider + "/" + model) }
@@ -332,43 +493,36 @@ func modelOf(provider, model string) *string { return str(provider + "/" + model
 
 // createManagedProject is the Agent API's POST /projects.
 func (s *Server) createManagedProject(w http.ResponseWriter, r *http.Request) {
-	c, err := s.manageCaller(r)
-	if err == nil && !c.platform() {
-		err = apperr.Forbidden("Only a platform Agent can create projects.")
-	}
 	var in struct {
 		Name   string  `json:"name"`
 		Folder *string `json:"folder"`
 	}
-	if err == nil {
-		err = readJSON(w, r, jsonLimit, &in)
-	}
-	var folder string
-	var creates bool
-	if err == nil {
-		folder, creates, err = s.checkNewProject(r.Context(), in.Name, in.Folder)
-	}
-	if err != nil {
+	if err := readJSON(w, r, jsonLimit, &in); err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	m := executor.Manage{Action: "create_project", Target: executor.ManageTarget{Kind: "project", Name: in.Name}, Asker: c.asker(),
-		Changes: []executor.ManageChange{{Field: "name", To: str(in.Name)}}, CreatesFolder: creates}
-	if folder != "" {
-		m.Changes = append(m.Changes, executor.ManageChange{Field: "folder", To: str(folder)})
-	}
-	req, err := s.ask(r.Context(), c, m, false)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	p, err := s.createProjectWithFolder(r.Context(), in.Name, folder)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	s.noteTarget(r.Context(), req, p.ID)
-	writeJSON(w, http.StatusCreated, apitypes.FromProject(p))
+	s.runManage(w, r, func(ctx context.Context, c manageCaller) (manageOp, error) {
+		if !c.platform() {
+			return manageOp{}, apperr.Forbidden("Only a platform Agent can create projects.")
+		}
+		folder, creates, err := s.checkNewProject(ctx, in.Name, in.Folder)
+		if err != nil {
+			return manageOp{}, err
+		}
+		m := executor.Manage{Action: "create_project", Target: executor.ManageTarget{Kind: "project", Name: in.Name}, Asker: c.asker(),
+			Changes: []executor.ManageChange{{Field: "name", To: str(in.Name)}}, CreatesFolder: creates}
+		if folder != "" {
+			m.Changes = append(m.Changes, executor.ManageChange{Field: "folder", To: str(folder)})
+		}
+		return manageOp{m: m, write: func(ctx context.Context, req uuid.UUID) (int, any, error) {
+			p, err := s.createProjectWithFolder(ctx, in.Name, folder)
+			if err != nil {
+				return 0, nil, err
+			}
+			s.noteTarget(ctx, req, p.ID)
+			return http.StatusCreated, apitypes.FromProject(p), nil
+		}}, nil
+	})
 }
 
 // checkNewProject checks a new project's name and folder before anyone is asked: the folder expanded, and whether it
@@ -440,17 +594,12 @@ func projectTarget(p store.Project) executor.ManageTarget {
 	return executor.ManageTarget{Kind: "project", ID: &id, Name: p.Name, ProjectID: &id, ProjectName: str(p.Name)}
 }
 
-// projectForManage reads the caller and the project in the path for an operation only a platform Agent may do.
-func (s *Server) projectForManage(r *http.Request) (manageCaller, store.Project, error) {
-	c, err := s.manageCaller(r)
-	if err != nil {
-		return c, store.Project{}, err
-	}
+// platformProject is the project in the path, for an operation only a platform Agent may do.
+func (s *Server) platformProject(ctx context.Context, c manageCaller, r *http.Request) (store.Project, error) {
 	if !c.platform() {
-		return c, store.Project{}, apperr.Forbidden("Only a platform Agent can change projects and their Managers.")
+		return store.Project{}, apperr.Forbidden("Only a platform Agent can change projects and their Managers.")
 	}
-	p, err := s.manageProject(r.Context(), r.PathValue("projectId"))
-	return c, p, err
+	return s.manageProject(ctx, r.PathValue("projectId"))
 }
 
 // getManagedProject is the Agent API's GET /projects/{projectId}.
@@ -472,13 +621,10 @@ func (s *Server) getManagedProject(w http.ResponseWriter, r *http.Request) {
 
 // renameManagedProject is the Agent API's PATCH /projects/{projectId}.
 func (s *Server) renameManagedProject(w http.ResponseWriter, r *http.Request) {
-	c, p, err := s.projectForManage(r)
 	var in struct {
 		Name string `json:"name"`
 	}
-	if err == nil {
-		err = readJSON(w, r, jsonLimit, &in)
-	}
+	err := readJSON(w, r, jsonLimit, &in)
 	if err == nil {
 		err = agentconfig.CheckProjectName(in.Name)
 	}
@@ -486,48 +632,47 @@ func (s *Server) renameManagedProject(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	ch, changed := change("name", str(p.Name), str(in.Name))
-	if !changed {
-		writeJSON(w, http.StatusOK, apitypes.FromProject(p))
-		return
-	}
-	m := executor.Manage{Action: "rename_project", Target: projectTarget(p), Asker: c.asker(), Changes: []executor.ManageChange{ch}}
-	if _, err := s.ask(r.Context(), c, m, false); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	out, err := s.Config.RenameProject(r.Context(), p.ID, in.Name)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, apitypes.FromProject(out))
+	s.runManage(w, r, func(ctx context.Context, c manageCaller) (manageOp, error) {
+		p, err := s.platformProject(ctx, c, r)
+		if err != nil {
+			return manageOp{}, err
+		}
+		ch, changed := change("name", str(p.Name), str(in.Name))
+		if !changed {
+			return manageOp{unchanged: projectNow(p)}, nil
+		}
+		return manageOp{m: executor.Manage{Action: "rename_project", Target: projectTarget(p), Asker: c.asker(), Changes: []executor.ManageChange{ch}},
+			write: func(ctx context.Context, _ uuid.UUID) (int, any, error) {
+				out, err := s.Config.RenameProject(ctx, p.ID, in.Name)
+				return http.StatusOK, apitypes.FromProject(out), err
+			}}, nil
+	})
+}
+
+// projectNow answers with the project as it is, for a call that changes nothing.
+func projectNow(p store.Project) func(context.Context) (int, any, error) {
+	return func(context.Context) (int, any, error) { return http.StatusOK, apitypes.FromProject(p), nil }
 }
 
 // deleteManagedProject is the Agent API's DELETE /projects/{projectId}: always asked about.
 func (s *Server) deleteManagedProject(w http.ResponseWriter, r *http.Request) {
-	c, p, err := s.projectForManage(r)
-	if err == nil && p.IsDefault {
-		err = apperr.Invalid("projectId", "The default project cannot be deleted.")
-	}
-	if err == nil {
-		err = s.projectIdle(r.Context(), p.ID)
-	}
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	m := executor.Manage{Action: "delete_project", Target: projectTarget(p), Asker: c.asker(),
-		Changes: []executor.ManageChange{{Field: "name", From: str(p.Name)}}}
-	if _, err := s.ask(r.Context(), c, m, true); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	if err := s.Config.DeleteProject(r.Context(), p.ID); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
+	s.runManage(w, r, func(ctx context.Context, c manageCaller) (manageOp, error) {
+		p, err := s.platformProject(ctx, c, r)
+		if err == nil && p.IsDefault {
+			err = apperr.Invalid("projectId", "The default project cannot be deleted.")
+		}
+		if err == nil {
+			err = s.projectIdle(ctx, p.ID)
+		}
+		if err != nil {
+			return manageOp{}, err
+		}
+		m := executor.Manage{Action: "delete_project", Target: projectTarget(p), Asker: c.asker(),
+			Changes: []executor.ManageChange{{Field: "name", From: str(p.Name)}}}
+		return manageOp{m: m, always: true, write: func(ctx context.Context, _ uuid.UUID) (int, any, error) {
+			return http.StatusNoContent, nil, s.Config.DeleteProject(ctx, p.ID)
+		}}, nil
+	})
 }
 
 // projectIdle is agent_not_idle, as deleting the project would answer, when one of its Agents is busy.
@@ -551,69 +696,59 @@ func (s *Server) projectIdle(ctx context.Context, projectID uuid.UUID) error {
 
 // setManagedProjectManager is the Agent API's PUT /projects/{projectId}/manager.
 func (s *Server) setManagedProjectManager(w http.ResponseWriter, r *http.Request) {
-	c, p, err := s.projectForManage(r)
 	var in struct {
 		AgentID *uuid.UUID `json:"agentId"`
 	}
-	if err == nil {
-		err = readJSON(w, r, jsonLimit, &in)
-	}
+	err := readJSON(w, r, jsonLimit, &in)
 	if err == nil && in.AgentID == nil {
 		err = apperr.Invalid("agentId", "Required. Give the ID of the Agent to make the project Manager.")
 	}
-	var a store.Agent
-	if err == nil {
-		a, err = s.Store.GetAddressableAgent(r.Context(), *in.AgentID)
-		if store.IsNotFound(err) || (err == nil && (a.ProjectID == nil || *a.ProjectID != p.ID)) {
-			err = apperr.Invalid("agentId", "Must be an Agent of this project.")
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.runManage(w, r, func(ctx context.Context, c manageCaller) (manageOp, error) {
+		p, err := s.platformProject(ctx, c, r)
+		var a store.Agent
+		if err == nil {
+			a, err = s.Store.GetAddressableAgent(ctx, *in.AgentID)
+			if store.IsNotFound(err) || (err == nil && (a.ProjectID == nil || *a.ProjectID != p.ID)) {
+				err = apperr.Invalid("agentId", "Must be an Agent of this project.")
+			}
 		}
-	}
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	ch, changed := change("manager", s.managerName(r.Context(), p), str(a.Name))
-	if !changed {
-		writeJSON(w, http.StatusOK, apitypes.FromProject(p))
-		return
-	}
-	m := executor.Manage{Action: "set_manager", Target: projectTarget(p), Asker: c.asker(), Changes: []executor.ManageChange{ch}}
-	if _, err := s.ask(r.Context(), c, m, false); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	out, err := s.Config.SetProjectManager(r.Context(), p.ID, a.ID)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, apitypes.FromProject(out))
+		if err != nil {
+			return manageOp{}, err
+		}
+		ch, changed := change("manager", s.managerName(ctx, p), str(a.Name))
+		if !changed {
+			return manageOp{unchanged: projectNow(p)}, nil
+		}
+		return manageOp{m: executor.Manage{Action: "set_manager", Target: projectTarget(p), Asker: c.asker(), Changes: []executor.ManageChange{ch}},
+			write: func(ctx context.Context, _ uuid.UUID) (int, any, error) {
+				out, err := s.Config.SetProjectManager(ctx, p.ID, a.ID)
+				return http.StatusOK, apitypes.FromProject(out), err
+			}}, nil
+	})
 }
 
 // clearManagedProjectManager is the Agent API's DELETE /projects/{projectId}/manager; with no Manager nothing is asked.
 func (s *Server) clearManagedProjectManager(w http.ResponseWriter, r *http.Request) {
-	c, p, err := s.projectForManage(r)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	current := s.managerName(r.Context(), p)
-	if current == nil {
-		writeJSON(w, http.StatusOK, apitypes.FromProject(p))
-		return
-	}
-	m := executor.Manage{Action: "clear_manager", Target: projectTarget(p), Asker: c.asker(),
-		Changes: []executor.ManageChange{{Field: "manager", From: current}}}
-	if _, err := s.ask(r.Context(), c, m, false); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	out, err := s.Config.ClearProjectManager(r.Context(), p.ID)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, apitypes.FromProject(out))
+	s.runManage(w, r, func(ctx context.Context, c manageCaller) (manageOp, error) {
+		p, err := s.platformProject(ctx, c, r)
+		if err != nil {
+			return manageOp{}, err
+		}
+		current := s.managerName(ctx, p)
+		if current == nil {
+			return manageOp{unchanged: projectNow(p)}, nil
+		}
+		return manageOp{m: executor.Manage{Action: "clear_manager", Target: projectTarget(p), Asker: c.asker(),
+			Changes: []executor.ManageChange{{Field: "manager", From: current}}},
+			write: func(ctx context.Context, _ uuid.UUID) (int, any, error) {
+				out, err := s.Config.ClearProjectManager(ctx, p.ID)
+				return http.StatusOK, apitypes.FromProject(out), err
+			}}, nil
+	})
 }
 
 // managerName is the name of the project's current Manager; nil when it has none.
@@ -696,69 +831,80 @@ func nullableString(raw json.RawMessage, field, what string) (v *string, set boo
 
 // createManagedProjectAgent is the Agent API's POST /projects/{projectId}/agents.
 func (s *Server) createManagedProjectAgent(w http.ResponseWriter, r *http.Request) {
-	c, err := s.manageCaller(r)
-	var p store.Project
-	if err == nil {
-		p, err = s.manageProject(r.Context(), r.PathValue("projectId"))
-	}
-	if err == nil && !c.platform() && !c.managerOf(p.ID) {
-		err = errManageForbidden
-	}
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	s.createManagedAgent(w, r, c, &p)
+	s.createManagedAgent(w, r, func(ctx context.Context, c manageCaller) (*store.Project, error) {
+		p, err := s.manageProject(ctx, r.PathValue("projectId"))
+		if err == nil && !c.platform() && !c.managerOf(p.ID) {
+			err = errManageForbidden
+		}
+		return &p, err
+	})
 }
 
 // createManagedPlatformAgent is the Agent API's POST /platform/agents.
 func (s *Server) createManagedPlatformAgent(w http.ResponseWriter, r *http.Request) {
-	c, err := s.manageCaller(r)
-	if err == nil && !c.platform() {
-		err = apperr.Forbidden("Only a platform Agent can create platform Agents.")
-	}
+	s.createManagedAgent(w, r, func(_ context.Context, c manageCaller) (*store.Project, error) {
+		if !c.platform() {
+			return nil, apperr.Forbidden("Only a platform Agent can create platform Agents.")
+		}
+		return nil, nil
+	})
+}
+
+// newAgentInput is an AgentCreate body as read once, before the operation is planned.
+type newAgentInput struct {
+	managedAgentInput
+	prompt, level, tier, dir *string
+}
+
+// createManagedAgent creates an Agent, once approved, in the project where finds for the caller (nil: on the platform),
+// which also refuses a caller that may not create there.
+func (s *Server) createManagedAgent(w http.ResponseWriter, r *http.Request, where func(context.Context, manageCaller) (*store.Project, error)) {
+	in, err := readNewAgent(w, r)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	s.createManagedAgent(w, r, c, nil)
+	s.runManage(w, r, func(ctx context.Context, c manageCaller) (manageOp, error) {
+		project, err := where(ctx, c)
+		if err != nil {
+			return manageOp{}, err
+		}
+		return s.planNewAgent(ctx, c, project, in)
+	})
 }
 
-// createManagedAgent creates an Agent in project (nil: on the platform) for c, once approved.
-func (s *Server) createManagedAgent(w http.ResponseWriter, r *http.Request, c manageCaller, project *store.Project) {
-	ctx := r.Context()
-	var in managedAgentInput
-	if err := readJSON(w, r, jsonLimit, &in); err != nil {
-		s.fail(w, r, err)
-		return
+// readNewAgent reads an AgentCreate body: what does not depend on who asks or on the state of things.
+func readNewAgent(w http.ResponseWriter, r *http.Request) (newAgentInput, error) {
+	var in newAgentInput
+	if err := readJSON(w, r, jsonLimit, &in.managedAgentInput); err != nil {
+		return in, err
 	}
 	in.Name = orEmpty(in.Name)
 	if in.Model == nil {
 		in.Model = &modelInput{}
 	}
-	prompt, err := promptText(in.Prompt)
-	if err != nil {
-		s.fail(w, r, err)
-		return
+	var err error
+	if in.prompt, err = promptText(in.Prompt); err != nil {
+		return in, err
 	}
-	level, _, err := nullableString(in.ThinkingLevel, "thinkingLevel", "a thinking level string")
-	if err != nil {
-		s.fail(w, r, err)
-		return
+	if in.level, _, err = nullableString(in.ThinkingLevel, "thinkingLevel", "a thinking level string"); err != nil {
+		return in, err
 	}
-	tier, _, err := nullableString(in.ServiceTier, "serviceTier", "a service tier string")
-	if err != nil {
-		s.fail(w, r, err)
-		return
+	if in.tier, _, err = nullableString(in.ServiceTier, "serviceTier", "a service tier string"); err != nil {
+		return in, err
 	}
-	dir, _, err := nullableString(in.WorkingDirectory, "workingDirectory", "a folder path")
-	if err == nil && dir != nil {
+	if in.dir, _, err = nullableString(in.WorkingDirectory, "workingDirectory", "a folder path"); err == nil && in.dir != nil {
 		var d string
-		d, err = expandHome("workingDirectory", *dir)
-		dir = &d
+		d, err = expandHome("workingDirectory", *in.dir)
+		in.dir = &d
 	}
+	return in, err
+}
+
+// planNewAgent plans creating an Agent in project (nil: on the platform) for c.
+func (s *Server) planNewAgent(ctx context.Context, c manageCaller, project *store.Project, in newAgentInput) (manageOp, error) {
+	var err error
 	switch {
-	case err != nil:
 	case in.UseLocalConfig != nil || in.ChromeAccess != nil:
 		err = errPersonOnly
 	case in.Manager != nil && *in.Manager && project == nil:
@@ -778,7 +924,7 @@ func (s *Server) createManagedAgent(w http.ResponseWriter, r *http.Request, c ma
 		}
 	}
 	if err == nil {
-		err = s.Config.CheckNewAgent(*in.Name, in.Model.Provider, in.Model.ModelID, dir, mode)
+		err = s.Config.CheckNewAgent(*in.Name, in.Model.Provider, in.Model.ModelID, in.dir, mode)
 	}
 	scope := store.PlatformScope()
 	if project != nil {
@@ -788,8 +934,7 @@ func (s *Server) createManagedAgent(w http.ResponseWriter, r *http.Request, c ma
 		err = s.nameFree(ctx, scope, *in.Name, uuid.Nil)
 	}
 	if err != nil {
-		s.fail(w, r, err)
-		return
+		return manageOp{}, err
 	}
 	target := executor.ManageTarget{Kind: "agent", Name: *in.Name}
 	changes := []executor.ManageChange{{Field: "name", To: str(*in.Name)}}
@@ -800,41 +945,38 @@ func (s *Server) createManagedAgent(w http.ResponseWriter, r *http.Request, c ma
 	}
 	changes = append(changes, executor.ManageChange{Field: "model", To: modelOf(in.Model.Provider, in.Model.ModelID)},
 		executor.ManageChange{Field: "permissionMode", To: str(mode)})
-	if dir != nil {
-		changes = append(changes, executor.ManageChange{Field: "workingDirectory", To: dir})
+	if in.dir != nil {
+		changes = append(changes, executor.ManageChange{Field: "workingDirectory", To: in.dir})
 	}
-	if level != nil {
-		changes = append(changes, executor.ManageChange{Field: "thinkingLevel", To: level})
+	if in.level != nil {
+		changes = append(changes, executor.ManageChange{Field: "thinkingLevel", To: in.level})
 	}
-	if tier != nil {
-		changes = append(changes, executor.ManageChange{Field: "serviceTier", To: tier})
+	if in.tier != nil {
+		changes = append(changes, executor.ManageChange{Field: "serviceTier", To: in.tier})
 	}
 	manager := in.Manager != nil && *in.Manager
 	if manager {
 		changes = append(changes, executor.ManageChange{Field: "manager", From: s.managerName(ctx, *project), To: str(*in.Name)})
 	}
-	if prompt != nil && *prompt != "" {
-		changes = append(changes, executor.ManageChange{Field: "prompt", To: promptChange(prompt)})
+	if in.prompt != nil && *in.prompt != "" {
+		_, to := promptChange(nil, in.prompt)
+		changes = append(changes, executor.ManageChange{Field: "prompt", To: to})
 	}
-	req, err := s.ask(ctx, c, executor.Manage{Action: "create_agent", Target: target, Asker: c.asker(), Changes: changes}, false)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	a, err := s.Config.CreateAgentWithSettings(ctx, scope, *in.Name, in.Model.Provider, in.Model.ModelID, *orEmpty(prompt), level, tier,
-		agentconfig.AgentSettings{WorkingDirectory: dir, PermissionMode: &mode})
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	s.noteTarget(ctx, req, a.ID)
-	if manager {
-		if _, err := s.Config.SetProjectManager(ctx, project.ID, a.ID); err != nil {
-			s.fail(w, r, err)
-			return
+	m := executor.Manage{Action: "create_agent", Target: target, Asker: c.asker(), Changes: changes}
+	return manageOp{m: m, write: func(ctx context.Context, req uuid.UUID) (int, any, error) {
+		a, err := s.Config.CreateAgentWithSettings(ctx, scope, *in.Name, in.Model.Provider, in.Model.ModelID, *orEmpty(in.prompt), in.level, in.tier,
+			agentconfig.AgentSettings{WorkingDirectory: in.dir, PermissionMode: &mode})
+		if err != nil {
+			return 0, nil, err
 		}
-	}
-	s.writeManagedAgent(w, r, http.StatusCreated, a.ID)
+		s.noteTarget(ctx, req, a.ID)
+		if manager {
+			if _, err := s.Config.SetProjectManager(ctx, project.ID, a.ID); err != nil {
+				return 0, nil, err
+			}
+		}
+		return s.managedAgentNow(ctx, http.StatusCreated, a.ID)
+	}}, nil
 }
 
 func orEmpty(s *string) *string {
@@ -859,16 +1001,17 @@ func (s *Server) nameFree(ctx context.Context, scope store.Scope, name string, e
 }
 
 func (s *Server) writeManagedAgent(w http.ResponseWriter, r *http.Request, status int, id uuid.UUID) {
-	a, err := s.Store.GetAddressableAgent(r.Context(), id)
-	var out apitypes.ManagedAgent
-	if err == nil {
-		out, err = s.managedAgent(r.Context(), a)
-	}
+	s.answerManage(w, r)(s.managedAgentNow(r.Context(), status, id))
+}
+
+// managedAgentNow answers with the Agent as it is now.
+func (s *Server) managedAgentNow(ctx context.Context, status int, id uuid.UUID) (int, any, error) {
+	a, err := s.Store.GetAddressableAgent(ctx, id)
 	if err != nil {
-		s.fail(w, r, err)
-		return
+		return 0, nil, err
 	}
-	writeJSON(w, status, out)
+	out, err := s.managedAgent(ctx, a)
+	return status, out, err
 }
 
 // targetAgent reads the caller and the Agent in the path, which the caller must be allowed to manage.
@@ -877,18 +1020,24 @@ func (s *Server) targetAgent(r *http.Request) (manageCaller, store.Agent, error)
 	if err != nil {
 		return c, store.Agent{}, err
 	}
+	a, err := s.managedTarget(r.Context(), c, r)
+	return c, a, err
+}
+
+// managedTarget is the Agent in the path, which c must be allowed to manage.
+func (s *Server) managedTarget(ctx context.Context, c manageCaller, r *http.Request) (store.Agent, error) {
 	id, err := pathUUID(r, "agentId")
 	if err != nil {
-		return c, store.Agent{}, err
+		return store.Agent{}, err
 	}
-	a, err := s.Store.GetAddressableAgent(r.Context(), id)
+	a, err := s.Store.GetAddressableAgent(ctx, id)
 	if err != nil {
-		return c, a, err
+		return a, err
 	}
 	if !c.mayManage(a) {
-		return c, a, errManageForbidden
+		return a, errManageForbidden
 	}
-	return c, a, nil
+	return a, nil
 }
 
 func agentTarget(a store.Agent) executor.ManageTarget {
@@ -942,34 +1091,23 @@ func (s *Server) getManagedAgent(w http.ResponseWriter, r *http.Request) {
 
 // updateManagedAgent is the Agent API's PATCH /agents/{agentId}.
 func (s *Server) updateManagedAgent(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	c, a, err := s.targetAgent(r)
 	var in managedAgentInput
-	if err == nil {
-		err = readJSON(w, r, jsonLimit, &in)
-	}
+	err := readJSON(w, r, jsonLimit, &in)
 	if err == nil && (in.UseLocalConfig != nil || in.ChromeAccess != nil) {
 		err = errPersonOnly
 	}
 	if err == nil && in.Manager != nil {
 		err = apperr.Invalid("manager", "Use the project's manager to change who its Manager is.")
 	}
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	prompt, err := promptText(in.Prompt)
+	prompt, err2 := promptText(in.Prompt)
 	var version *int64
-	if err == nil {
-		version, err = promptVersion(in.Expected, prompt != nil)
+	if err2 == nil {
+		version, err2 = promptVersion(in.Expected, prompt != nil)
 	}
-	if err == nil && version != nil && *version != a.PromptVersion {
-		err = apperr.PreconditionFailed("The Prompt was changed since version " + fmt.Sprint(*version) + "; read it again with agent get.")
-	}
-	level, levelSet, err2 := nullableString(in.ThinkingLevel, "thinkingLevel", "a thinking level string")
-	tier, tierSet, err3 := nullableString(in.ServiceTier, "serviceTier", "a service tier string")
-	dir, dirSet, err4 := nullableString(in.WorkingDirectory, "workingDirectory", "a folder path")
-	for _, e := range []error{err2, err3, err4} {
+	level, levelSet, err3 := nullableString(in.ThinkingLevel, "thinkingLevel", "a thinking level string")
+	tier, tierSet, err4 := nullableString(in.ServiceTier, "serviceTier", "a service tier string")
+	dir, dirSet, err5 := nullableString(in.WorkingDirectory, "workingDirectory", "a folder path")
+	for _, e := range []error{err2, err3, err4, err5} {
 		if err == nil {
 			err = e
 		}
@@ -979,120 +1117,122 @@ func (s *Server) updateManagedAgent(w http.ResponseWriter, r *http.Request) {
 		d, err = expandHome("workingDirectory", *dir)
 		dir = &d
 	}
-	// The Agent's mode after the change may not be looser than the caller's: neither a new mode, nor changing an Agent
-	// that already runs in a looser one (its Prompt or model would then act with more than the caller may).
-	mode := a.PermissionMode
-	if in.PermissionMode != nil {
-		mode = *in.PermissionMode
-	}
-	if err == nil && looser(mode, c.mode) {
-		err = tooLoose(mode, c.mode)
-	}
-	provider, model := a.ModelProvider, a.ModelID
-	if in.Model != nil {
-		provider, model = in.Model.Provider, in.Model.ModelID
-	}
-	finalDir := a.WorkingDirectory
-	if dirSet {
-		finalDir = dir
-	}
-	if err == nil {
-		var p, m *string
-		if in.Model != nil {
-			p, m = &in.Model.Provider, &in.Model.ModelID
-		}
-		err = s.Config.CheckAgentChange(in.Name, p, m, provider, finalDir, mode)
-	}
-	if err == nil && in.Name != nil {
-		scope := store.PlatformScope()
-		if a.ProjectID != nil {
-			scope = store.ProjectScope(*a.ProjectID)
-		}
-		err = s.nameFree(ctx, scope, *in.Name, a.ID)
-	}
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	var changes []executor.ManageChange
-	add := func(ch executor.ManageChange, ok bool) {
-		if ok {
-			changes = append(changes, ch)
+	s.runManage(w, r, func(ctx context.Context, c manageCaller) (manageOp, error) {
+		a, err := s.managedTarget(ctx, c, r)
+		if err == nil && version != nil && *version != a.PromptVersion {
+			err = apperr.PreconditionFailed("The Prompt was changed since version " + fmt.Sprint(*version) + "; read it again with agent get.")
 		}
-	}
-	if in.Name != nil {
-		add(change("name", str(a.Name), in.Name))
-	}
-	add(change("model", modelOf(a.ModelProvider, a.ModelID), modelOf(provider, model)))
-	add(change("permissionMode", str(a.PermissionMode), str(mode)))
-	if dirSet {
-		add(change("workingDirectory", a.WorkingDirectory, dir))
-	}
-	if levelSet {
-		add(change("thinkingLevel", a.ThinkingLevel, level))
-	}
-	if tierSet {
-		add(change("serviceTier", a.ServiceTier, tier))
-	}
-	if prompt != nil {
-		if ch, ok := change("prompt", promptChange(&a.Prompt), promptChange(prompt)); ok {
-			if *prompt == "" {
-				ch.To = nil
-			}
-			if a.Prompt == "" {
-				ch.From = nil
-			}
-			changes = append(changes, ch)
+		// The Agent's mode after the change may not be looser than the caller's: neither a new mode, nor changing an Agent
+		// that already runs in a looser one (its Prompt or model would then act with more than the caller may).
+		mode := a.PermissionMode
+		if in.PermissionMode != nil {
+			mode = *in.PermissionMode
 		}
-	}
-	if len(changes) == 0 {
-		s.writeManagedAgent(w, r, http.StatusOK, a.ID)
-		return
-	}
-	if _, err := s.ask(ctx, c, executor.Manage{Action: "update_agent", Target: agentTarget(a), Asker: c.asker(), Changes: changes}, false); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	p := agentconfig.AgentPatch{Name: in.Name, Prompt: prompt, ExpectedPromptVersion: version, ThinkingLevel: level, ThinkingLevelSet: levelSet,
-		ServiceTier: tier, ServiceTierSet: tierSet, WorkingDirectory: dir, WorkingDirectorySet: dirSet, PermissionMode: in.PermissionMode}
-	if in.Model != nil {
-		p.Provider, p.ModelID = &in.Model.Provider, &in.Model.ModelID
-	}
-	if _, err := s.Config.UpdateAgent(ctx, a.ID, p); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	s.writeManagedAgent(w, r, http.StatusOK, a.ID)
+		if err == nil && looser(mode, c.mode) {
+			err = tooLoose(mode, c.mode)
+		}
+		provider, model := a.ModelProvider, a.ModelID
+		if in.Model != nil {
+			provider, model = in.Model.Provider, in.Model.ModelID
+		}
+		finalDir := a.WorkingDirectory
+		if dirSet {
+			finalDir = dir
+		}
+		if err == nil {
+			var p, m *string
+			if in.Model != nil {
+				p, m = &in.Model.Provider, &in.Model.ModelID
+			}
+			err = s.Config.CheckAgentChange(in.Name, p, m, provider, finalDir, mode)
+		}
+		if err == nil && in.Name != nil {
+			scope := store.PlatformScope()
+			if a.ProjectID != nil {
+				scope = store.ProjectScope(*a.ProjectID)
+			}
+			err = s.nameFree(ctx, scope, *in.Name, a.ID)
+		}
+		if err != nil {
+			return manageOp{}, err
+		}
+		var changes []executor.ManageChange
+		add := func(ch executor.ManageChange, ok bool) {
+			if ok {
+				changes = append(changes, ch)
+			}
+		}
+		if in.Name != nil {
+			add(change("name", str(a.Name), in.Name))
+		}
+		add(change("model", modelOf(a.ModelProvider, a.ModelID), modelOf(provider, model)))
+		add(change("permissionMode", str(a.PermissionMode), str(mode)))
+		if dirSet {
+			add(change("workingDirectory", a.WorkingDirectory, dir))
+		}
+		if levelSet {
+			add(change("thinkingLevel", a.ThinkingLevel, level))
+		}
+		if tierSet {
+			add(change("serviceTier", a.ServiceTier, tier))
+		}
+		// Whether the Prompt changes is decided by its full text; the card shows the part that differs.
+		if prompt != nil && *prompt != a.Prompt {
+			var from, to *string
+			if a.Prompt != "" {
+				from = &a.Prompt
+			}
+			if *prompt != "" {
+				to = prompt
+			}
+			from, to = promptChange(from, to)
+			changes = append(changes, executor.ManageChange{Field: "prompt", From: from, To: to})
+		}
+		if len(changes) == 0 {
+			return manageOp{unchanged: func(ctx context.Context) (int, any, error) { return s.managedAgentNow(ctx, http.StatusOK, a.ID) }}, nil
+		}
+		m := executor.Manage{Action: "update_agent", Target: agentTarget(a), Asker: c.asker(), Changes: changes}
+		return manageOp{m: m, holds: a.Prompt, write: func(ctx context.Context, _ uuid.UUID) (int, any, error) {
+			p := agentconfig.AgentPatch{Name: in.Name, Prompt: prompt, ExpectedPromptVersion: version, ThinkingLevel: level, ThinkingLevelSet: levelSet,
+				ServiceTier: tier, ServiceTierSet: tierSet, WorkingDirectory: dir, WorkingDirectorySet: dirSet, PermissionMode: in.PermissionMode}
+			if in.Model != nil {
+				p.Provider, p.ModelID = &in.Model.Provider, &in.Model.ModelID
+			}
+			if _, err := s.Config.UpdateAgent(ctx, a.ID, p); err != nil {
+				return 0, nil, err
+			}
+			return s.managedAgentNow(ctx, http.StatusOK, a.ID)
+		}}, nil
+	})
 }
 
 // deleteManagedAgent is the Agent API's DELETE /agents/{agentId}: always asked about; never the caller itself.
 func (s *Server) deleteManagedAgent(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	c, a, err := s.targetAgent(r)
-	if err == nil && a.ID == c.agent.ID {
-		err = apperr.Forbidden("An Agent cannot delete itself (and a Manager cannot remove itself as its project's Manager).")
-	}
-	if err == nil {
-		var busy bool
-		if busy, err = s.Store.AgentBusy(ctx, a.ID); err == nil && busy {
-			err = apperr.Conflict(apperr.CodeAgentNotIdle, "The Agent is busy; it can be deleted once it is idle.")
+	s.runManage(w, r, func(ctx context.Context, c manageCaller) (manageOp, error) {
+		a, err := s.managedTarget(ctx, c, r)
+		if err == nil && a.ID == c.agent.ID {
+			err = apperr.Forbidden("An Agent cannot delete itself (and a Manager cannot remove itself as its project's Manager).")
 		}
-	}
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	changes := []executor.ManageChange{{Field: "name", From: str(a.Name)}}
-	if a.ProjectID != nil {
-		changes = append(changes, executor.ManageChange{Field: "project", From: str(a.ProjectName)})
-	}
-	if _, err := s.ask(ctx, c, executor.Manage{Action: "delete_agent", Target: agentTarget(a), Asker: c.asker(), Changes: changes}, true); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	if err := s.Config.DeleteAgent(ctx, a.ID); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
+		if err == nil {
+			var busy bool
+			if busy, err = s.Store.AgentBusy(ctx, a.ID); err == nil && busy {
+				err = apperr.Conflict(apperr.CodeAgentNotIdle, "The Agent is busy; it can be deleted once it is idle.")
+			}
+		}
+		if err != nil {
+			return manageOp{}, err
+		}
+		changes := []executor.ManageChange{{Field: "name", From: str(a.Name)}}
+		if a.ProjectID != nil {
+			changes = append(changes, executor.ManageChange{Field: "project", From: str(a.ProjectName)})
+		}
+		m := executor.Manage{Action: "delete_agent", Target: agentTarget(a), Asker: c.asker(), Changes: changes}
+		return manageOp{m: m, always: true, write: func(ctx context.Context, _ uuid.UUID) (int, any, error) {
+			return http.StatusNoContent, nil, s.Config.DeleteAgent(ctx, a.ID)
+		}}, nil
+	})
 }
