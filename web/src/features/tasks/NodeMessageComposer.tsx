@@ -333,7 +333,7 @@ export function NodeMessageComposer({
             {current && (
               <KeyHint
                 stop={stop !== undefined && stopAlso === 0}
-                className="justify-start text-[11.5px] text-ink-500"
+                className="justify-start text-[11.5px] text-ink-500 phone:hidden"
                 kbdClassName={barKbdClass}
                 keys={{ enter: t.chat.barKeys.enter, modEnter: t.chat.barKeys.modEnter(mac) }}
               />

@@ -176,9 +176,10 @@ export const tasks = {
   targetUnavailable: "Can't confirm the original question can still be answered. Go back to the task and check its latest state.",
   targetTerminal: (state: string) => `The original question is ${state.toLowerCase()} and can no longer be answered.`,
   updated: 'Updated', updatedAt: (time: string) => formatDayClock(time),
-  filters: { label: 'Status filter', all: 'All', active: 'In progress', blocked: 'Blocked', completed: 'Completed', cancelled: 'Cancelled' },
+  filters: { label: 'Status filter', all: 'All', waiting: 'Needs you', active: 'In progress', blocked: 'Blocked', completed: 'Completed', cancelled: 'Cancelled' },
   list: {
     agentFilter: 'Responsible Agent', allAgents: 'All Agents',
+    nothingNeedsYou: 'No task is waiting for you',
     search: 'Search tasks', searchPlaceholder: 'Title, number, branch', clearSearch: 'Clear search',
     sort: 'Sort',
     sorts: {

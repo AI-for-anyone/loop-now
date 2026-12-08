@@ -92,10 +92,11 @@ export const tasks = {
   // Status tabs along the top edge of the task list sheet, with exact counts for the other filters, and the progress in
   // the header. “进行中” (In progress) covers preparing, running and waiting for reply.
   updated: '更新', updatedAt: (time: string) => formatDayClock(time),
-  filters: { label: '状态筛选', all: '全部', active: '进行中', blocked: '阻塞', completed: '已完成', cancelled: '已取消' },
+  filters: { label: '状态筛选', all: '全部', waiting: '等你', active: '进行中', blocked: '阻塞', completed: '已完成', cancelled: '已取消' },
   // The task list's other filters, its order and its pages (both tasks pages).
   list: {
     agentFilter: '负责 Agent', allAgents: '全部 Agent',
+    nothingNeedsYou: '没有等你处理的任务',
     search: '搜索任务', searchPlaceholder: '标题、编号、分支', clearSearch: '清空搜索',
     sort: '排序',
     sorts: {

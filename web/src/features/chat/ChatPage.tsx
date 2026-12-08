@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { SquarePenIcon } from 'lucide-react'
 import { useLocation, useNavigate } from 'react-router'
 import { stopAgentRun, useAgentQueue } from '@/api/agent-queue'
-import { useAgentStatus, useContextInfo, useMessages, useModels, useRunTimeline } from '@/api/queries'
+import { isCommandResult, useAgentStatus, useContextInfo, useMessages, useModels, useRunTimeline, useSendMessage } from '@/api/queries'
 import { ErrorAlert } from '@/components/ErrorAlert'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -34,6 +35,15 @@ import { useRuntimeLookup } from '@/lib/runtime'
 import { BackgroundTasksMark, RestartNotice, type BackgroundStopper } from './BackgroundTasks'
 import { stopAllBackgroundTasks, stopBackgroundTask } from '@/api/background-tasks'
 import { WaitingForApproval } from '@/features/permissions/WaitingForApproval'
+import { ApprovalDock } from '@/features/permissions/ApprovalDock'
+import { CreateAgentDialog } from '@/features/agents/CreateAgentDialog'
+import { inMobileApp } from '@/features/mobile/mobile-app'
+import { AgentMenu } from '@/features/phone/AgentMenu'
+import { lastChat } from '@/features/phone/last-chat'
+import { NewSessionSheet } from '@/features/phone/NewSessionSheet'
+import { PhoneBar } from '@/features/phone/PhoneBar'
+import { barButtonClass } from '@/features/phone/phone-shell'
+import { usePhoneShell } from '@/lib/use-media-query'
 import type { Schemas } from '@/api/client'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -190,18 +200,13 @@ export function ChatPage() {
       ? ''
       : turns.flatMap((turn, index) => (runningTasks.some((task) => task.runId === turn.run.id) ? [`${turn.run.id}=${turnsBefore + index + 1}`] : [])).join(',')
   const replyNumbers = useMemo(() => Object.fromEntries(numbered ? numbered.split(',').map((pair) => { const [runId, number] = pair.split('='); return [runId, Number(number)] }) : []), [numbered])
-  const background = (
-    <BackgroundTasksMark
-      tasks={runningTasks}
-      stopper={backgroundStopper(agent.id)}
-      // The reply that started a task: located in the conversation, named by its number when it is loaded, otherwise by its time.
-      origin={(task) => {
-        const number = replyNumbers[task.runId]
-        const state: ChatLocationState = { backgroundTask: task.id }
-        return { to: `${location.pathname}#run-${encodeURIComponent(task.runId)}`, state, label: number ? t.background.fromReply(number) : t.background.fromReplyAt(t.chat.time(task.startedAt)) }
-      }}
-    />
-  )
+  // The reply that started a task: located in the conversation, named by its number when it is loaded, otherwise by its time.
+  const backgroundOrigin = (task: Schemas['BackgroundTask']) => {
+    const number = replyNumbers[task.runId]
+    const state: ChatLocationState = { backgroundTask: task.id }
+    return { to: `${location.pathname}#run-${encodeURIComponent(task.runId)}`, state, label: number ? t.background.fromReply(number) : t.background.fromReplyAt(t.chat.time(task.startedAt)) }
+  }
+  const background = <BackgroundTasksMark tasks={runningTasks} stopper={backgroundStopper(agent.id)} origin={backgroundOrigin} />
 
   // Once a snapshot has arrived, hand the live status to the header sticker; clear it when leaving the chat page so the header goes back
   // to the polled status.
@@ -211,13 +216,110 @@ export function ChatPage() {
   useEffect(() => () => reportLiveStatus(null), [reportLiveStatus])
 
   const connection = live.connection === 'closed' ? 'reconnecting' : live.connection
+
+  // The phone shell: the Agent's name and state in the top bar (its menu drops from there), ✎ for a new session, the waiting request
+  // docked above the message box. Inside the phone app, this conversation is where the app opens next time.
+  const phone = usePhoneShell()
+  const menuId = useId()
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [newOpen, setNewOpen] = useState(false)
+  const [creating, setCreating] = useState(false)
+  const sendNew = useSendMessage(agent.id)
+  useEffect(() => {
+    if (inMobileApp()) lastChat.write(location.pathname)
+  }, [location.pathname])
+  const startNewSession = () => {
+    if (sendNew.isPending) return
+    sendNew.reset()
+    sendNew
+      .mutateAsync({ text: '/new' })
+      .then((result) => {
+        if (isCommandResult(result)) setCommands((current) => [...current, { agentId: agent.id, id: current.length + 1, at: new Date().toISOString(), command: '/new', result, copyFailed: false }])
+        setNewOpen(false)
+      })
+      .catch(() => {
+        // The sheet shows the error from the mutation.
+      })
+  }
+  const sleepingUntil = !busy && sleep?.state === 'sleeping' && sleep.wakeAt ? sleep.wakeAt : null
+  const phoneStatus =
+    permissionRequests.length > 0 ? (
+      <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-ink">
+        <span aria-hidden="true" className="size-[7px] rounded-full bg-attention [box-shadow:0_0_0_1.5px_var(--attention-ring)]" />
+        {t.permissions.request.label}
+      </span>
+    ) : busy ? (
+      <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-pink-text">
+        <span aria-hidden="true" className="size-[7px] rounded-full bg-status-busy" />
+        {t.shell.chips.busy}
+      </span>
+    ) : sleepingUntil ? (
+      <span className="truncate">{t.sleep.until(sleepingUntil)}</span>
+    ) : (
+      <span className="inline-flex shrink-0 items-center gap-1">
+        <span aria-hidden="true" className="size-[7px] rounded-full bg-green" />
+        {t.agents.idle}
+      </span>
+    )
+  const phoneParts = phone && (
+    <>
+      <PhoneBar
+        priority={2}
+        title={agent.name}
+        titleLabel={t.shell.phone.agent.menuLabel(agent.name)}
+        subtitle={
+          <>
+            <span className="min-w-0 truncate">{scope.kind === 'project' ? scope.project.name : t.shell.groups.platformAgents}</span>
+            <span aria-hidden="true">·</span>
+            {phoneStatus}
+          </>
+        }
+        onTitle={() => setMenuOpen(true)}
+        titleOpen={menuOpen}
+        titleControls={menuOpen ? menuId : undefined}
+        right={
+          <button type="button" aria-label={t.shell.phone.newChat.button} title={t.shell.phone.newChat.button} onClick={() => setNewOpen(true)} className={barButtonClass}>
+            <SquarePenIcon aria-hidden="true" className="size-[21px]" strokeWidth={2} />
+          </button>
+        }
+      />
+      <AgentMenu
+        id={menuId}
+        agent={agent}
+        scope={scope}
+        open={menuOpen}
+        onOpenChange={setMenuOpen}
+        runner={<RunnerChip agent={agent} />}
+        background={{ tasks: runningTasks, stopper: backgroundStopper(agent.id), origin: backgroundOrigin }}
+        onNewSession={() => setNewOpen(true)}
+      />
+      <NewSessionSheet
+        open={newOpen}
+        onOpenChange={(open) => {
+          setNewOpen(open)
+          if (!open) sendNew.reset()
+        }}
+        agentName={agent.name}
+        pending={sendNew.isPending}
+        error={sendNew.error}
+        onConfirm={startNewSession}
+        onCreateAgent={() => {
+          setNewOpen(false)
+          setCreating(true)
+        }}
+      />
+      {creating && <CreateAgentDialog scope={scope} onClose={() => setCreating(false)} />}
+    </>
+  )
   return (
     // The whole page sits in the sheet: above is the centered 960px message stream (with the floating PrecisionRuler overlay on the right),
     // below is the floating unified composer card.
     // On narrow screens (below nav: 901px) the conversation gets a fixed viewport height and scrolls with the whole page;
     // at nav: and wider it locks cleanly to the viewport height matching AppLayout's nav:h-screen.
-    <div className="flex h-full min-h-0 flex-col nav:overflow-hidden">
-      <div className="flex h-[clamp(28rem,80dvh,48rem)] min-w-0 shrink-0 flex-col nav:h-auto nav:min-h-0 nav:flex-1 nav:shrink">
+    // In the phone shell the conversation takes all the room between the top bar and the message box.
+    <div className="flex h-full min-h-0 flex-col phone:overflow-hidden nav:overflow-hidden">
+      {phoneParts}
+      <div className="flex h-[clamp(28rem,80dvh,48rem)] min-w-0 shrink-0 flex-col phone:h-auto phone:min-h-0 phone:flex-1 phone:shrink nav:h-auto nav:min-h-0 nav:flex-1 nav:shrink">
         {/* Notice bars sit above the message area, centered with the conversation column. */}
         <div className="mx-auto flex w-full max-w-[960px] shrink-0 flex-col px-4 sm:px-6 empty:hidden">
           {notFound && (
@@ -259,6 +361,7 @@ export function ChatPage() {
               onLocated={setLocatedKey}
               inserts={inserts}
               permissionRequests={permissionRequests}
+              approvalsDocked={phone}
               turnsBefore={turnsBefore}
               turnsTotal={turnsTotal}
               hasNewer={messages.hasPreviousPage}
@@ -293,11 +396,17 @@ export function ChatPage() {
               />
             </>
           }
-          runner={<RunnerChip agent={agent} />}
-          background={background}
+          runner={phone ? undefined : <RunnerChip agent={agent} />}
+          background={phone ? undefined : background}
+          phone={phone ? { folderPath: folderTabPath } : undefined}
           notice={
             <>
-              {permissionRequests.length > 0 && <WaitingForApproval requests={permissionRequests} onLocate={(runId) => void navigate(`${location.pathname}#run-${encodeURIComponent(runId)}`)} />}
+              {permissionRequests.length > 0 &&
+                (phone ? (
+                  <ApprovalDock requests={permissionRequests} agentName={agent.name} />
+                ) : (
+                  <WaitingForApproval requests={permissionRequests} onLocate={(runId) => void navigate(`${location.pathname}#run-${encodeURIComponent(runId)}`)} />
+                ))}
               {restartNotice}
             </>
           }

@@ -1,9 +1,11 @@
 import type { Schemas } from '@/api/client'
 import type { TaskListQuery } from '@/api/tasks'
 
-// The status tabs: In progress covers preparing, running and waiting for a reply.
-export type TaskTab = 'all' | 'active' | 'blocked' | 'completed' | 'cancelled'
+// The status tabs: In progress covers preparing, running and waiting for a reply. The phone shell adds Needs you (the tasks waiting
+// for a reply) right after All.
+export type TaskTab = 'all' | 'waiting' | 'active' | 'blocked' | 'completed' | 'cancelled'
 export const TASK_TABS: TaskTab[] = ['all', 'active', 'blocked', 'completed', 'cancelled']
+export const PHONE_TASK_TABS: TaskTab[] = ['all', 'waiting', 'active', 'blocked', 'completed', 'cancelled']
 export type TaskSortKey = 'updated' | 'created' | 'number'
 export type TaskOrder = 'desc' | 'asc'
 // The sort menu: each entry is a sort key and a direction.
@@ -38,7 +40,7 @@ const oneOf = <T extends string>(values: readonly T[], value: string | null, fal
 export function readTaskListState(params: URLSearchParams): TaskListState {
   const page = Number(params.get('page'))
   return {
-    status: oneOf(TASK_TABS, params.get('status'), 'all'),
+    status: oneOf(PHONE_TASK_TABS, params.get('status'), 'all'),
     project: params.get('project') ?? '',
     agent: params.get('agent') ?? '',
     q: params.get('q') ?? '',
@@ -59,8 +61,9 @@ export function writeTaskListState(state: TaskListState, previous?: URLSearchPar
   return next
 }
 
+// Needs you is not a status: the list reads every task, and the phone list shows the ones waiting for the person (see needs-you.ts).
 export function statusesOf(tab: TaskTab): Schemas['TaskStatus'][] | undefined {
-  if (tab === 'all') return undefined
+  if (tab === 'all' || tab === 'waiting') return undefined
   return tab === 'active' ? ACTIVE : [tab]
 }
 

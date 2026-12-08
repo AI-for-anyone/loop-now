@@ -95,6 +95,10 @@
   --status-interrupt: #FAB219;
   --status-fail: #D03B3B;
   --status-busy: var(--riso-pink);
+  /* Something waits for the person: riso yellow with an ink ring. */
+  --attention: var(--riso-yellow);
+  --attention-fg: var(--ink);
+  --attention-ring: var(--ink);
 
   /* Print shadows: solid offset only, no blur */
   --print-rest: 2px 2px 0 rgb(24 38 94 / 0.12);

@@ -97,6 +97,10 @@
   --status-interrupt: #D97706;
   --status-fail: #DC2626;
   --status-busy: #0066DB;
+  /* Something waits for the person (an approval, a question): amber, with dark text on it. */
+  --attention: #F59E0B;
+  --attention-fg: #1C1917;
+  --attention-ring: transparent;
 
   /* Shadows and focus ring (light) */
   --print-rest: none;
@@ -240,6 +244,9 @@
   --status-interrupt: #FBBF24;
   --status-fail: #F87171;
   --status-busy: #52A8FF;
+  --attention: #FBBF24;
+  --attention-fg: #1C1917;
+  --attention-ring: transparent;
 
   /* Focus ring (dark) */
   --focus-ring: 0 0 0 2px var(--surface-canvas), 0 0 0 4px #52A8FF;

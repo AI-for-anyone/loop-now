@@ -32,8 +32,10 @@ import { WaitingForApproval } from '@/features/permissions/WaitingForApproval'
 import { t } from '@/i18n'
 import { copyText } from '@/lib/clipboard'
 import { segmentedClass } from '@/lib/segmented'
+import { usePhoneShell } from '@/lib/use-media-query'
 import { cn } from '@/lib/utils'
 import { NodeMessageComposer } from './NodeMessageComposer'
+import { QuestionDock } from './QuestionDock'
 import { NodeQueueList } from './NodeQueueList'
 import { StepPrompt, WithConversationBadge } from './StepPrompt'
 import { TaskActions } from './TaskActions'
@@ -180,7 +182,12 @@ export function NodeRecordPanel({
     onDraft(draft.text.trim() ? `${draft.text}\n${text}` : text)
     if (images.length) onImages?.([...(draft.images ?? []), ...images])
   }
-  const statusReason = node.reason || node.question?.text || node.sleep?.reason
+  // The phone shell docks the step's open question above the message box (options as big buttons) instead of in the status band.
+  const phone = usePhoneShell()
+  const openQuestion = current && node.question?.status === 'open' && node.question.canAnswer ? node.question : null
+  const questionMessage = phone && openQuestion ? inbox.data?.items.find((item) => item.message.id === openQuestion.messageId)?.message : undefined
+  const dockedQuestion = questionMessage && !replyTarget ? questionMessage : undefined
+  const statusReason = node.reason || (dockedQuestion ? null : node.question?.text) || node.sleep?.reason
   const questionFolder = useTaskNodeReplyFolder(node.question ? detail.task.id : undefined, node.question ? node.id : undefined)
 
   const capture = () => {
@@ -426,7 +433,7 @@ export function NodeRecordPanel({
         <TaskLarkSwitchController key={node.id} detail={detail} node={node} disabled={disabled}>
           {(lark) => (
             <>
-              {(hasActionRow || node.question) && (
+              {(hasActionRow || (node.question && !dockedQuestion)) && (
                 <div className="flex max-h-[38vh] min-h-0 flex-col gap-2 overflow-y-auto border-b border-hairline bg-surface-subtle/30 px-4 py-2.5 sm:px-5">
                   {hasActionRow && (
                     <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
@@ -460,7 +467,7 @@ export function NodeRecordPanel({
                       )}
                     </div>
                   )}
-                  {node.question && (
+                  {node.question && !dockedQuestion && (
                     <details className="text-[12.5px]">
                       <summary className="cursor-pointer font-semibold">
                         {t.tasks.question} · {t.tasks.questionState[node.question.status]}
@@ -547,6 +554,9 @@ export function NodeRecordPanel({
               </p>
             )}
             {permissionRequests.length > 0 && <WaitingForApproval requests={permissionRequests} />}
+            {dockedQuestion && (
+              <QuestionDock message={dockedQuestion} agentName={node.agentName} onWrite={() => setReplying({ nodeRunId: node.id, messageId: dockedQuestion.id })} />
+            )}
             <NodeMessageComposer
               key={node.id}
               taskId={detail.task.id}

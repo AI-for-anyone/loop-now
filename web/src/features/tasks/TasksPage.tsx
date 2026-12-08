@@ -1,4 +1,5 @@
-import { FolderIcon, GitForkIcon } from 'lucide-react'
+import { useState } from 'react'
+import { FolderIcon, GitForkIcon, SearchIcon } from 'lucide-react'
 import { Link } from 'react-router'
 import type { Schemas } from '@/api/client'
 import { useInboxPending } from '@/api/console-inbox'
@@ -13,12 +14,15 @@ import { ProjectTabs } from '@/features/projects/ProjectTabs'
 import { useScope } from '@/features/projects/scope-context'
 import { t } from '@/i18n'
 import { projectBase } from '@/lib/scope'
+import { usePhoneShell } from '@/lib/use-media-query'
 import { cn } from '@/lib/utils'
+import { barButtonClass } from '@/features/phone/phone-shell'
 import { TaskBadge } from './TaskBadge'
 import { TaskListBody, TaskListToolbar, TaskProgress } from './TaskList'
 import { branchParts } from './branch-name'
 import { TASK_GRID } from './task-filters'
 import { reasonText } from './task-reason'
+import { useNeedsYouTasks } from './needs-you'
 import { useTaskListView } from './useTaskListView'
 import { useTaskLive } from './useTaskLive'
 import { currentNodesOf } from './workflow-steps'
@@ -44,6 +48,9 @@ function ProjectTasks({ project }: { project: Schemas['Project'] }) {
   const agentOptions = (agents.data?.agents ?? []).map((agent) => ({ id: agent.id, name: agent.name }))
   const agentName = (id: string) => agents.data?.agents.find((agent) => agent.id === id)?.name ?? id
   const counts = view.query.data?.counts
+  const phone = usePhoneShell()
+  const [filtersOpen, setFiltersOpen] = useState(() => view.state.q !== '' || view.state.agent !== '')
+  const needsYou = useNeedsYouTasks(project.id, phone, view.state)
 
   return (
     <PageFrame>
@@ -51,15 +58,17 @@ function ProjectTasks({ project }: { project: Schemas['Project'] }) {
         crumbs={[{ label: project.name, to: projectBase(project.name) }]}
         title={t.tasks.title}
         actions={<ProjectTabs project={project} />}
+        phone={{ hideMeta: true, hideActions: true, right: <TaskFiltersButton open={filtersOpen} onToggle={() => setFiltersOpen((open) => !open)} /> }}
       >
         {counts && <TaskProgress counts={counts} />}
         <LiveDot state={connection === 'open' ? 'open' : connection === 'connecting' ? 'connecting' : 'reconnecting'} label={t.tasks.updating} />
       </PageHeader>
-      <TaskListToolbar view={view} agents={agentOptions} />
+      <TaskListToolbar view={view} agents={agentOptions} phone={phone} filtersOpen={filtersOpen} needsYou={phone ? needsYou.count : undefined} />
       <Sheet className="flex-1">
         <PageBody width="wide" innerClassName="pb-12">
           <TaskListBody
             view={view}
+            needsYou={phone ? needsYou : undefined}
             empty={
               <section className="flex flex-col items-start gap-3 py-8">
                 <p className="text-[13px] text-ink-500">{t.tasks.intro}</p>
@@ -96,6 +105,15 @@ function ProjectTasks({ project }: { project: Schemas['Project'] }) {
   )
 }
 
+// The top bar's search button in the phone shell: shows or hides the search box and the other filters under the status chips.
+export function TaskFiltersButton({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+  return (
+    <button type="button" aria-label={t.shell.phone.tasks.search} aria-pressed={open} onClick={onToggle} className={cn(barButtonClass, open && 'bg-surface-active')}>
+      <SearchIcon aria-hidden="true" className="size-[21px]" strokeWidth={2.2} />
+    </button>
+  )
+}
+
 // One row per task: shared CSS Grid on wide containers and compact 2-row stack on narrow screens.
 // Title wins width first; inline branch or Folder copy badge occupies remaining space and yields before the title truncates.
 export function TaskRow({
@@ -114,6 +132,87 @@ export function TaskRow({
   showProject?: boolean
   gridClass?: string
   stackBreak?: 'sm' | '@[780px]'
+}) {
+  const phone = usePhoneShell()
+  if (phone) return <PhoneTaskRow task={task} projectName={projectName} agentName={agentName} pending={pending} showProject={showProject} />
+  return <WideTaskRow task={task} projectName={projectName} agentName={agentName} pending={pending} showProject={showProject} gridClass={gridClass} stackBreak={stackBreak} />
+}
+
+// The phone shell's task row: the whole row opens the task; number, state and time on top, the title, then the step and who does it.
+function PhoneTaskRow({
+  task,
+  projectName,
+  agentName,
+  pending,
+  showProject,
+}: {
+  task: Task
+  projectName: string
+  agentName: (id: string) => string
+  pending?: Parameters<typeof PendingBadge>[0]['counts']
+  showProject: boolean
+}) {
+  const title = task.title || task.id
+  const current = currentNodesOf(task)
+  const steps = current.map((c) => c.stepTitle || c.stepId).join(' · ')
+  const agents = [...new Set(current.map((c) => c.agentId).filter(Boolean))]
+  return (
+    <li>
+      <Link
+        to={`${tasksPath(projectName)}/${task.id}`}
+        data-phone-task-row
+        className="flex min-w-0 flex-col gap-1 border-b border-hairline px-1 py-3 text-ink no-underline outline-none active:bg-surface-hover focus-visible:shadow-focus"
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="shrink-0 font-mono text-[13px] font-semibold text-ink-500 tabular-nums">{t.tasks.numberLabel(task.number)}</span>
+          <TaskBadge status={task.status} />
+          <PendingBadge counts={pending} />
+          {showProject && <span className="min-w-0 truncate text-[12.5px] font-medium text-ink-500">{projectName}</span>}
+          <time dateTime={task.updatedAt} className="ml-auto shrink-0 font-mono text-[12.5px] text-ink-500 tabular-nums">
+            {t.tasks.updatedAt(task.updatedAt)}
+          </time>
+        </span>
+        <span className="text-[16px] leading-[22px] font-semibold [overflow-wrap:anywhere]">{title}</span>
+        {task.reason && <span className={cn('text-[13px] font-medium', task.status === 'blocked' ? 'text-red-text' : 'text-ink-500')}>{reasonText(task)}</span>}
+        <span className="flex min-w-0 items-center gap-1.5 text-[13px] text-ink-700">
+          {agents.length > 0 ? (
+            <>
+              <span className="flex shrink-0 items-center -space-x-1.5">
+                {agents.slice(0, 3).map((id) => (
+                  <AgentAvatar key={id} size="sm" id={id} />
+                ))}
+              </span>
+              <span className="min-w-0 truncate font-medium">{steps}</span>
+              <span aria-hidden="true" className="text-ink-500">
+                ·
+              </span>
+              <span className="min-w-0 truncate text-ink-500">{agents.map(agentName).join(' · ')}</span>
+            </>
+          ) : (
+            <span className="min-w-0 truncate font-mono text-[12.5px] text-ink-500">{task.branch ?? t.tasks.none}</span>
+          )}
+        </span>
+      </Link>
+    </li>
+  )
+}
+
+function WideTaskRow({
+  task,
+  projectName,
+  agentName,
+  pending,
+  showProject,
+  gridClass,
+  stackBreak,
+}: {
+  task: Task
+  projectName: string
+  agentName: (id: string) => string
+  pending?: Parameters<typeof PendingBadge>[0]['counts']
+  showProject: boolean
+  gridClass: string
+  stackBreak: 'sm' | '@[780px]'
 }) {
   const title = task.title || task.id
   const current = currentNodesOf(task)

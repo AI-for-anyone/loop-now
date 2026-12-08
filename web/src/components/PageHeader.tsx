@@ -5,8 +5,10 @@ import { useSidebarControl } from '@/app/sidebar-context'
 import { mac } from '@/features/chat/composer-style'
 import { hasInsetTitleBar } from '@/features/desktop/desktop'
 import { ComputerSwitcher } from '@/features/devices/ComputerSwitcher'
+import { PhoneBar, type PhoneBarProps } from '@/features/phone/PhoneBar'
 import { t } from '@/i18n'
 import { sheetTitleClass } from '@/lib/page-title'
+import { usePhoneShell } from '@/lib/use-media-query'
 import { cn } from '@/lib/utils'
 
 export function SidebarExpandButton() {
@@ -36,8 +38,19 @@ export function PageFrame({ className, ...props }: ComponentProps<'div'>) {
   return <div className={cn('flex h-full min-h-0 flex-col', className)} {...props} />
 }
 
+// How a page header fits the phone shell's top bar: a way back instead of the menu, the bar's right-hand button, a subtitle other
+// than the nearest breadcrumb, and whether the meta info and actions stay in a strip under the bar.
+export interface PhoneHeader {
+  back?: PhoneBarProps['back']
+  right?: ReactNode
+  subtitle?: ReactNode
+  hideMeta?: boolean
+  hideActions?: boolean
+}
+
 // Page header: single-row 48px bar with inline breadcrumb trail, title, meta info and right-aligned actions
-// (plus an optional slim secondary band for `note`).
+// (plus an optional slim secondary band for `note`). In the phone shell the title and the nearest breadcrumb go into the top bar
+// and only the meta info, actions and note stay here, in a slim strip.
 export function PageHeader({
   crumbs,
   title,
@@ -47,6 +60,7 @@ export function PageHeader({
   note,
   children,
   className,
+  phone,
 }: {
   crumbs: Crumb[]
   title: string
@@ -56,7 +70,9 @@ export function PageHeader({
   note?: ReactNode
   children?: ReactNode
   className?: string
+  phone?: PhoneHeader
 }) {
+  const phoneShell = usePhoneShell()
   const heading = (
     <h1 className={cn(sheetTitleClass, 'truncate', lead ? 'min-w-0' : 'max-sm:basis-full')}>
       {title}
@@ -64,6 +80,53 @@ export function PageHeader({
   )
   const desktop = hasInsetTitleBar()
   const { collapsed } = useSidebarControl()
+  const noteBand = note && (
+    <div
+      data-page-note
+      className="relative border-b border-hairline bg-surface-subtle/50 px-4 py-2 text-[13.5px] text-ink-700 [overflow-wrap:anywhere] sm:px-6"
+    >
+      {note}
+    </div>
+  )
+  if (phoneShell) {
+    const meta = phone?.hideMeta ? null : children
+    const shownActions = phone?.hideActions ? null : actions
+    return (
+      <header data-page-header className={cn('@container relative flex shrink-0 flex-col', className)}>
+        <PhoneBar
+          title={
+            lead ? (
+              <span className="flex min-w-0 items-center gap-1.5">
+                {lead}
+                <span className="min-w-0 truncate">{title}</span>
+              </span>
+            ) : (
+              title
+            )
+          }
+          titleLabel={lead ? `${current === title ? '' : `${current} `}${title}` : undefined}
+          subtitle={phone?.subtitle ?? crumbs.at(-1)?.label}
+          back={phone?.back}
+          right={phone?.right}
+        />
+        {(meta || shownActions) && (
+          <div data-page-bar className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1.5 border-b border-hairline bg-surface-canvas px-4 py-2">
+            {meta && (
+              <div data-page-meta className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1.5 text-[13px] text-ink-500">
+                {meta}
+              </div>
+            )}
+            {shownActions && (
+              <div data-page-actions className="ml-auto flex min-w-0 flex-wrap items-center gap-2">
+                {shownActions}
+              </div>
+            )}
+          </div>
+        )}
+        {noteBand}
+      </header>
+    )
+  }
   return (
     <header data-page-header className={cn('@container relative flex shrink-0 flex-col', className)}>
       <div
@@ -129,14 +192,7 @@ export function PageHeader({
           <ComputerSwitcher placement="desktop" className={cn('shrink-0 max-nav:hidden', !actions && 'ml-auto')} />
         </div>
       </div>
-      {note && (
-        <div
-          data-page-note
-          className="relative border-b border-hairline bg-surface-subtle/50 px-4 py-2 text-[13.5px] text-ink-700 [overflow-wrap:anywhere] sm:px-6"
-        >
-          {note}
-        </div>
-      )}
+      {noteBand}
     </header>
   )
 }

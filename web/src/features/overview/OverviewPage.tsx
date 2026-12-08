@@ -91,6 +91,8 @@ function Header({
     <PageHeader
       crumbs={[{ label: scopeName }]}
       title={t.overview.title}
+      // Phone shell: creating and importing Agents are in the drawer and Settings; the scope toggle stays under the bar.
+      phone={{ hideActions: true }}
       actions={
         showActions ? (
           <>
