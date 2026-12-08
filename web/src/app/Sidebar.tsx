@@ -285,7 +285,7 @@ function ProjectTreeNode({
                     scope={scope}
                     current={current}
                     pending={pendingByAgent.get(agent.id)}
-                    approval={approvals?.has(agent.id)}
+                    approval={phone && approvals?.has(agent.id)}
                     tall={phone}
                     onSelect={onClose}
                     rowRef={current ? activeRowRef : undefined}
@@ -773,7 +773,7 @@ export function Sidebar({
                           scope={{ kind: 'platform' }}
                           current={current}
                           pending={pendingByAgent.get(agent.id)}
-                          approval={approvals.has(agent.id)}
+                          approval={phone && approvals.has(agent.id)}
                           tall={phone}
                           onSelect={onClose}
                           rowRef={current ? activeRowRef : undefined}

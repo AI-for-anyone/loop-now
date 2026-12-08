@@ -144,7 +144,8 @@ export function AgentRow({
           ) : (
             <PendingBadge sticker counts={pending} />
           )}
-          <RuntimeMark runtime={agent.runtime} />
+          {/* The phone drawer leaves the runtime mark out: the name and what waits matter more in its width. */}
+          {!tall && <RuntimeMark runtime={agent.runtime} />}
         </span>
       </Link>
     </li>
