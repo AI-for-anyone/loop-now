@@ -1832,7 +1832,9 @@ paths:
         Asked about first (a PermissionRequest of kind manage, see PermissionManage) unless the calling instance's
         permission mode is full; the call waits for the answer, also after the reply ended (a CLI may leave the command
         running). Rejected: 403 approval_denied; not answered before the call ended (the CLI stopped the command) or 9
-        minutes passed: 409 approval_timeout. In both cases nothing changes.
+        minutes passed: 409 approval_timeout. In both cases nothing changes. Once approved, it is checked again as it is
+        then: when what the card showed no longer holds (the caller's role or permission mode, the target, or a value it
+        changes changed meanwhile), nothing changes either: 412 precondition_failed; read it again and ask again.
       requestBody:
         required: true
         content:
@@ -1848,6 +1850,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
   /projects/{projectId}:
     parameters:
@@ -1879,7 +1882,9 @@ paths:
         Asked about first (a PermissionRequest of kind manage, see PermissionManage) unless the calling instance's
         permission mode is full; the call waits for the answer, also after the reply ended (a CLI may leave the command
         running). Rejected: 403 approval_denied; not answered before the call ended (the CLI stopped the command) or 9
-        minutes passed: 409 approval_timeout. In both cases nothing changes.
+        minutes passed: 409 approval_timeout. In both cases nothing changes. Once approved, it is checked again as it is
+        then: when what the card showed no longer holds (the caller's role or permission mode, the target, or a value it
+        changes changed meanwhile), nothing changes either: 412 precondition_failed; read it again and ask again.
       requestBody:
         required: true
         content:
@@ -1896,6 +1901,7 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
     delete:
       tags: [manage]
@@ -1908,7 +1914,9 @@ paths:
         Asked about first (a PermissionRequest of kind manage, see PermissionManage) unless the calling instance's
         permission mode is full; the call waits for the answer, also after the reply ended (a CLI may leave the command
         running). Rejected: 403 approval_denied; not answered before the call ended (the CLI stopped the command) or 9
-        minutes passed: 409 approval_timeout. In both cases nothing changes.
+        minutes passed: 409 approval_timeout. In both cases nothing changes. Once approved, it is checked again as it is
+        then: when what the card showed no longer holds (the caller's role or permission mode, the target, or a value it
+        changes changed meanwhile), nothing changes either: 412 precondition_failed; read it again and ask again.
       responses:
         "204":
           headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
@@ -1917,6 +1925,7 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
   /projects/{projectId}/manager:
     parameters:
@@ -1931,7 +1940,9 @@ paths:
         Asked about first (a PermissionRequest of kind manage, see PermissionManage) unless the calling instance's
         permission mode is full; the call waits for the answer, also after the reply ended (a CLI may leave the command
         running). Rejected: 403 approval_denied; not answered before the call ended (the CLI stopped the command) or 9
-        minutes passed: 409 approval_timeout. In both cases nothing changes.
+        minutes passed: 409 approval_timeout. In both cases nothing changes. Once approved, it is checked again as it is
+        then: when what the card showed no longer holds (the caller's role or permission mode, the target, or a value it
+        changes changed meanwhile), nothing changes either: 412 precondition_failed; read it again and ask again.
       requestBody:
         required: true
         content:
@@ -1948,6 +1959,7 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
     delete:
       tags: [manage]
@@ -1959,7 +1971,9 @@ paths:
         Asked about first (a PermissionRequest of kind manage, see PermissionManage) unless the calling instance's
         permission mode is full; the call waits for the answer, also after the reply ended (a CLI may leave the command
         running). Rejected: 403 approval_denied; not answered before the call ended (the CLI stopped the command) or 9
-        minutes passed: 409 approval_timeout. In both cases nothing changes.
+        minutes passed: 409 approval_timeout. In both cases nothing changes. Once approved, it is checked again as it is
+        then: when what the card showed no longer holds (the caller's role or permission mode, the target, or a value it
+        changes changed meanwhile), nothing changes either: 412 precondition_failed; read it again and ask again.
       responses:
         "200":
           headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
@@ -1971,6 +1985,7 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
   /projects/{projectId}/agents:
     parameters:
       - $ref: "#/components/parameters/ManagedProjectRef"
@@ -2007,7 +2022,9 @@ paths:
         Asked about first (a PermissionRequest of kind manage, see PermissionManage) unless the calling instance's
         permission mode is full; the call waits for the answer, also after the reply ended (a CLI may leave the command
         running). Rejected: 403 approval_denied; not answered before the call ended (the CLI stopped the command) or 9
-        minutes passed: 409 approval_timeout. In both cases nothing changes.
+        minutes passed: 409 approval_timeout. In both cases nothing changes. Once approved, it is checked again as it is
+        then: when what the card showed no longer holds (the caller's role or permission mode, the target, or a value it
+        changes changed meanwhile), nothing changes either: 412 precondition_failed; read it again and ask again.
       requestBody:
         required: true
         content:
@@ -2024,6 +2041,7 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
         "413": { $ref: "#/components/responses/PayloadTooLarge" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
   /platform/agents:
@@ -2056,7 +2074,9 @@ paths:
         Asked about first (a PermissionRequest of kind manage, see PermissionManage) unless the calling instance's
         permission mode is full; the call waits for the answer, also after the reply ended (a CLI may leave the command
         running). Rejected: 403 approval_denied; not answered before the call ended (the CLI stopped the command) or 9
-        minutes passed: 409 approval_timeout. In both cases nothing changes.
+        minutes passed: 409 approval_timeout. In both cases nothing changes. Once approved, it is checked again as it is
+        then: when what the card showed no longer holds (the caller's role or permission mode, the target, or a value it
+        changes changed meanwhile), nothing changes either: 412 precondition_failed; read it again and ask again.
       requestBody:
         required: true
         content:
@@ -2072,6 +2092,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
         "413": { $ref: "#/components/responses/PayloadTooLarge" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
   /agents:
@@ -2136,7 +2157,9 @@ paths:
         Asked about first (a PermissionRequest of kind manage, see PermissionManage) unless the calling instance's
         permission mode is full; the call waits for the answer, also after the reply ended (a CLI may leave the command
         running). Rejected: 403 approval_denied; not answered before the call ended (the CLI stopped the command) or 9
-        minutes passed: 409 approval_timeout. In both cases nothing changes.
+        minutes passed: 409 approval_timeout. In both cases nothing changes. Once approved, it is checked again as it is
+        then: when what the card showed no longer holds (the caller's role or permission mode, the target, or a value it
+        changes changed meanwhile), nothing changes either: 412 precondition_failed; read it again and ask again.
       requestBody:
         required: true
         content:
@@ -2170,7 +2193,9 @@ paths:
         Asked about first (a PermissionRequest of kind manage, see PermissionManage) unless the calling instance's
         permission mode is full; the call waits for the answer, also after the reply ended (a CLI may leave the command
         running). Rejected: 403 approval_denied; not answered before the call ended (the CLI stopped the command) or 9
-        minutes passed: 409 approval_timeout. In both cases nothing changes.
+        minutes passed: 409 approval_timeout. In both cases nothing changes. Once approved, it is checked again as it is
+        then: when what the card showed no longer holds (the caller's role or permission mode, the target, or a value it
+        changes changed meanwhile), nothing changes either: 412 precondition_failed; read it again and ask again.
       responses:
         "204":
           headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
@@ -2179,6 +2204,7 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
   /inbox/threads/{threadId}/read:
     {
       "parameters": [
@@ -2367,7 +2393,7 @@ components:
   responses:
     PreconditionFailed:
       headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
-      description: The Prompt edit version (expectedPromptVersion) is stale (`precondition_failed`)
+      description: The Prompt edit version (expectedPromptVersion) is stale, or what an approved manage card showed changed before it was made (`precondition_failed`)
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -2902,7 +2928,7 @@ components:
       {
         "description": "- not_found: the resource does not exist (404)
 - validation_failed: validation failed (422)
-- precondition_failed: a version precondition of the request does not match (If-Match or the Prompt edit version, 412)
+- precondition_failed: a version precondition of the request does not match (If-Match or the Prompt edit version), or what an approved manage card showed changed before it was made (412)
 - payload_too_large: exceeds the size limit (413)
 - agent_busy: the Agent is busy and the request chose neither interrupt nor queue (409)
 - runtime_in_use: a local ACP command cannot be removed while Agents run on it (409, details is RuntimeInUseDetails)
@@ -9753,7 +9779,9 @@ components:
         One thing that changes. Values are plain text: name and project are names; folder and workingDirectory absolute
         paths; model is `<provider>/<modelId>` (see ModelRef); permissionMode, thinkingLevel and serviceTier their enum
         values; manager the name of the project's Manager (from: the current one, to: the new one; null: none); prompt
-        the Prompt's text, at most 16 KiB (a longer one ends with "…"). null is none (a new value, a removed one).
+        the Prompt's text, at most 16 KiB; for a Prompt that changes (from and to both set) only the part that differs, with up to
+        three unchanged lines around it, so the change shows however long the Prompt is. Text left out at either end is
+        marked "…". A Prompt counts as changed when its full text differs. null is none (a new value, a removed one).
       type: object
       required: [field, from, to]
       additionalProperties: false

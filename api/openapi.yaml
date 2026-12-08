@@ -3365,7 +3365,9 @@ paths:
         description: |
           The file's absolute path without its leading `/`, one URL segment per folder level, each segment
           percent-encoded (for /Users/me/Loop Now/hello-world/index.html:
-          `Users/me/Loop%20Now/hello-world/index.html`).
+          `Users/me/Loop%20Now/hello-world/index.html`). On Windows the levels are separated by `/` too: C:\Users\me\x.html
+          is `C:/Users/me/x.html` and \\server\share\x.html is `server/share/x.html`; letter case is ignored there, as
+          Windows does.
         schema: { type: string, minLength: 1 }
     get:
       tags: [folders]
@@ -11368,7 +11370,7 @@ components:
       {
         "description": "- not_found: the resource does not exist (404)
 - validation_failed: validation failed (422)
-- precondition_failed: a version precondition of the request does not match (If-Match or the Prompt edit version, 412)
+- precondition_failed: a version precondition of the request does not match (If-Match or the Prompt edit version), or what an approved manage card showed changed before it was made (412)
 - payload_too_large: exceeds the size limit (413)
 - agent_busy: the Agent is busy and the request chose neither interrupt nor queue (409)
 - runtime_in_use: a local ACP command cannot be removed while Agents run on it (409, details is RuntimeInUseDetails)
@@ -13697,7 +13699,9 @@ components:
         One thing that changes. Values are plain text: name and project are names; folder and workingDirectory absolute
         paths; model is `<provider>/<modelId>` (see ModelRef); permissionMode, thinkingLevel and serviceTier their enum
         values; manager the name of the project's Manager (from: the current one, to: the new one; null: none); prompt
-        the Prompt's text, at most 16 KiB (a longer one ends with "…"). null is none (a new value, a removed one).
+        the Prompt's text, at most 16 KiB; for a Prompt that changes (from and to both set) only the part that differs, with up to
+        three unchanged lines around it, so the change shows however long the Prompt is. Text left out at either end is
+        marked "…". A Prompt counts as changed when its full text differs. null is none (a new value, a removed one).
       type: object
       required: [field, from, to]
       additionalProperties: false
