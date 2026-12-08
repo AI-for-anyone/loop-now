@@ -4,6 +4,79 @@
 
 User-facing changes in each version. The release pipeline takes the matching version's section as the GitHub Release notes (see `scripts/release/notes.sh`), followed by the Chinese section from CHANGELOG.zh-CN.md. A change does not edit this file: its notes are in its pull request description (see `.github/pull_request_template.md`), and `scripts/release/collect-pr-notes.sh` writes them into the version's section when a release is cut.
 
+## v0.6.0
+
+A new console now walks you in: it first gets an AI coding tool ready, then one sentence to the Guide sets up your first project, its Manager and a hello world task. Project Managers can create, change and delete their project's Agents, and global Agents can manage projects, each change behind a card you approve. Also new: a terminal of your computer inside Loop Now, a context ring next to Send with the speed of each model call, replies that keep everything the Agent said between its commands, a phone layout built like a chat app, updates that download only when you choose, account deletion and a demo for the mobile app, and the Android app on the website.
+
+### Context ring next to Send, with speed and time to first output (#230, #234)
+
+- In the message box's own row, just left of Send / Stop, a ring shows how full the context is with the percentage inside (blue, amber past 80%, red past 95%; a dashed ring with — before any figures). The same ring is in task step chats.
+- Hover the ring for the details of the reply's latest model call: output tokens per second (and end to end), time to first output, the context window used and left, cache hits of the call and of the conversation, replies, calls and time, and a table of the reply's calls. Click, Enter or Space keeps the card open, Esc closes it; on a phone, tap the ring to open it as a bottom sheet.
+- The figures update while the reply is written; a figure the CLI does not report shows as "—" and is never estimated.
+
+### The website counts its visits; the console never (#233)
+
+- loop-now.app now counts its page views with Cloudflare Web Analytics: no cookies, nothing kept in the browser, only totals. Its privacy page says what is counted.
+- The console marks its pages so Cloudflare leaves them as they are: opened at your computer's loop-now.app address, it is never counted.
+
+### Line breaks written as `<br>` in replies (#232)
+
+- A `<br>` in a reply, a task step conversation or a Markdown file preview now starts a new line instead of showing as text, so tables that put several lines in one cell read as intended.
+- Only `<br>`, `<br/>` and `<br />` count. Other HTML still shows as text, and `<br>` inside code stays as written.
+
+### The first run hands the hello world task to the Manager cleanly (#231)
+
+- The Guide gives the project's Manager the exact commands for the hello world task, and the Manager reports back when the task is created, done, or refused, so the first run asks only the three expected approvals and the Guide says only what has happened.
+- loopctl makes the action ID of a write when it is left out and prints it, so Agents no longer run `uuidgen` or write JSON files first; a small one-step task needs no plan file.
+- A task step's approval in Overview's "Needs you" opens its card on the task page; "New Agent" in the first run's next steps starts on the tool and model the Guide used; the Chinese name of the Supervised mode is the same everywhere (逐项批准).
+
+### Replies keep everything the Agent said between its commands (#229)
+
+- A Claude Code reply that talks between its commands now keeps every part, in order, after it ends — on reload and on the phone too. Before, only the last part was left.
+- Pi's reply shows a blank line between its parts while it streams, as it does once saved, and a part that starts with an indented code block stays a code block after the reply ends.
+
+### Delete your account in the app, a browser demo, and Sign in with Apple when it is on (#228)
+
+- The phone app's Settings › Account has **Delete account**: after two confirmations it deletes your Loop Now account on the relay (your computers' registrations and this phone's notifications go with it), then your sign-in account. If anything fails, the account is kept and the app says so.
+- **Try Loop Now without installing it**: loop-now.app/demo is the console on sample data (a computer, two Agents, a task in progress, an approval to answer) with canned replies; nothing runs. The home page has **Try it in your browser**, and the app's sign-in screen has **Look around first**.
+- The app's sign-in screen offers **Sign in with Apple** next to Google and GitHub once Apple sign-in is turned on for Loop Now; until then it is not shown.
+
+### Get started for new consoles, and Agents that manage projects and Agents (#227)
+
+- A console with no Agents opens **Get started**: it makes sure one AI coding tool (CLI) is ready, with the commands to install or log in, then offers one sentence to send (“Set up my first project and run a hello world”; Tab fills it in). That creates a global Agent, Guide, which sets up a project with a Manager and has the Manager run a hello world task; the page it writes opens in Loop Now, followed by buttons for what to do next. Get started stays in the account menu (and in Settings on a phone) until it is done; the account menu also shows AI coding tools and Chrome extension with their state.
+- Agents can manage through `loopctl`: a platform Agent creates, renames and deletes projects, sets or clears a project's Manager, and creates, changes and deletes Agents anywhere; a Manager does the same for its own project's Agents. Each change first asks you with an approval card that shows exactly what changes and who asks (on the phone too); an Agent in full mode is not asked, except for a delete, which always asks. An Agent never gives a looser permission mode than its own, and accounts, credentials and local CLI config stay yours. Answered changes stay in the conversation as one line.
+- A plain single `loopctl` command run by an Agent no longer needs the CLI's own command approval; the approval card above is the one gate.
+
+### A phone layout built like a chat app (#226)
+
+- On a phone (and in the Loop Now phone app) the console has one top bar: ☰, the current Agent with its project and state, and ✎ for a new session. The conversation fills the screen, and a request waiting for approval is docked above the message box with big Reject / Approve buttons and an in-place reason.
+- Tap the Agent's name for its menu: switch to another Agent of the project, model and approval mode, background tasks, terminal, a new session, its config, folder and inbox. The drawer (☰ or a swipe right) has the computer, a search over Agents, projects and tasks, the project tree with an "Approve" stamp on Agents waiting for you, and Tasks / Overview / Settings at the bottom.
+- Tasks, a task, the overview and settings have phone layouts: a "Needs you" filter for tasks waiting for you, a task's question docked with big buttons, Approve right from the overview, and settings as a list. Tablets and desktops look the same as before.
+
+### Updates download only when you choose "Download and Update" (#225)
+
+- A new version of the Mac app is offered first: the menu bar icon and the console's sidebar show **Download and Update**, and nothing is downloaded until you choose it. The sidebar then shows how far the download has got, says when a download did not finish, and offers **Restart and Update** once it is done.
+- **Download and Install Updates Automatically** is now off unless you turn it on; if you turn it on, new versions download in the background as before.
+- A version that is already downloaded stays offered for **Restart and Update**, also when a newer one turns up or it was downloaded before Loop Now last started.
+
+### Terminal in Loop Now (#223)
+
+- A Terminal page runs a real shell of your own user on this computer (vim, top, tmux, colours, resize, Chinese text), from the console here or remotely from your phone or another computer. Terminals keep running when the connection drops; opening the page again shows what scrolled by.
+- Off by default: turn it on in Settings › Terminal on this computer, confirmed with Touch ID or your login password. Devices paired through your Loop Now account may use it; a device paired with a code needs your permission, again confirmed on this computer. Settings shows when terminals were opened and closed, never what was typed.
+- On a phone: a key row above the keyboard (Esc, Tab, Ctrl, Alt, arrows, symbols, Paste), typing that keeps every character with Gboard, and Pinyin text sent only once you pick it. In the Android app the console now stays above the keyboard.
+
+### The Android app on the website (#222)
+
+- The home page at loop-now.app (English and Chinese) offers the Android app (APK) beside the Mac download, in the hero, the phone section, the closing section and the footer. The link always gets the newest release's `LoopNow-android.apk`.
+- The phone section now says the Android app is available and the iPhone app is on the way.
+- The README (English and Chinese) has a "Phone app" section: download, install, sign in, turn on Remote access.
+
+### A built-in Skill for project Managers (#220)
+
+- A project's Manager now gets a built-in Skill, `loop-now-manager`, on how to plan a task: a flow designed from the task's content (with a `Flow: … — because …` first line), how to make tasks finish sooner, checks that can really fail, and a chapter for code tasks. It works in every runtime, follows the Manager role when it moves to another Agent, and updates with Loop Now. Other Agents do not get it.
+- The Manager is told in its system prompt that it is the Manager and to read this Skill before it plans, creates or changes a task; the person's own instructions and the project's Prompt still come first.
+- `loop-now-manager`, like `loopctl`, is a reserved name: the Skills library and an Agent's own Skills cannot use it.
+
 ## v0.5.0
 
 The Android app now comes with every release as `LoopNow-android.apk`, signed with Loop Now's release key; a phone with the earlier test build uninstalls that once first. Agents upload files with the new `upload_file` browser tool instead of opening the macOS file window, and an Agent's screenshots and pop-ups no longer take your front tab (Chrome extension 0.3.3: reload it in `chrome://extensions` after updating). New Agent and **Settings › Runtimes** say when a CLI is installed but not logged in, with the login command to copy. The Chrome extension has Loop Now's icon, loop-now.app shows the newest release as soon as it is out, and the home page has the new introduction film. Coming from v0.4.0, the Mac app downloads this version by itself and installs it when you choose **Restart and Update** or quit. No database migrations.
