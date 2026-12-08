@@ -53,7 +53,7 @@ function syncCache(client: QueryClient, agentId: string, event: AgentEvent) {
       void client.invalidateQueries({ queryKey: keys.agents })
       void client.invalidateQueries({ queryKey: callStatsKeys.agent(agentId) })
       break
-    // A model call of a reply was kept (it began giving output, or ended): the line under the message box reads the figures again.
+    // A model call of a reply was kept (it began giving output, or ended): the context ring reads the figures again.
     case 'run.call':
       void client.invalidateQueries({ queryKey: callStatsKeys.agent(agentId) })
       break

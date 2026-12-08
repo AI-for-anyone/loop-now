@@ -1,26 +1,34 @@
 import { useId, useState, type ReactNode } from 'react'
 import { ChevronDownIcon } from 'lucide-react'
-import { BottomSheet } from '@/features/phone/BottomSheet'
 import { t } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { callRow, contextLevel, percent, perSecond, seconds, tokens, type CallFigures } from './call-stats'
-import { formatCount, levelStroke, levelText, none, ringText } from './call-stats-view'
+import { formatCount, levelStroke, levelText, none, ringFigure } from './call-stats-view'
 
-// How full the context is, as a small ring: blue, then a warning colour past 80% and red past 95%; a dashed ring when the
-// share is not known.
-export function ContextRing({ figures, size = 18, className }: { figures: CallFigures; size?: number; className?: string }) {
-  const level = contextLevel(figures.share)
-  const r = 7
+// How full the context is, as a ring with the share written inside: blue, then a warning colour past 80% and red past 95%;
+// a dashed ring with — when the share is not known. size: its width in px.
+export function ContextRing({ figures, size = 28, className }: { figures: CallFigures; size?: number; className?: string }) {
+  const share = figures.share
+  const known = share !== null
+  const level = contextLevel(share)
+  const r = 14
   const length = 2 * Math.PI * r
-  const shown = figures.share === null ? 0 : Math.min(1, Math.max(figures.share, 0.02))
+  // The arc is as long as the share (none at 0%); its round ends keep a small share visible as a dot.
+  const shown = share === null ? 0 : Math.min(1, share)
+  const figure = ringFigure(share)
+  // Three characters (100, <1) are drawn a little smaller so they stay inside the ring.
+  const text = Math.round(size * (figure.length > 2 ? 0.3 : 0.36) * 2) / 2
   return (
-    <svg aria-hidden="true" data-context-ring={level} viewBox="0 0 20 20" width={size} height={size} className={cn('shrink-0 -rotate-90', className)}>
-      <circle cx="10" cy="10" r={r} fill="none" strokeWidth="3" className="stroke-hairline-strong" strokeDasharray={figures.share === null ? '2 2.4' : undefined} />
-      {figures.share !== null && (
-        <circle cx="10" cy="10" r={r} fill="none" strokeWidth="3" strokeLinecap="round" className={levelStroke[level]}
-          strokeDasharray={`${shown * length} ${length}`} />
-      )}
-    </svg>
+    <span aria-hidden="true" data-context-ring={known ? level : 'none'} className={cn('relative inline-flex shrink-0 items-center justify-center', className)} style={{ width: size, height: size }}>
+      <svg viewBox="0 0 32 32" width={size} height={size} className="absolute inset-0 -rotate-90">
+        <circle cx="16" cy="16" r={r} fill="none" strokeWidth="2.75" className="stroke-hairline-strong" strokeDasharray={known ? undefined : '2.4 2.6'} />
+        {shown > 0 && <circle data-ring-arc cx="16" cy="16" r={r} fill="none" strokeWidth="2.75" strokeLinecap="round" className={levelStroke[level]} strokeDasharray={`${shown * length} ${length}`} />}
+      </svg>
+      <span className={cn('relative font-mono leading-none font-semibold tracking-[-0.04em] tabular-nums', known ? (level === 'calm' ? 'text-ink' : levelText[level]) : 'text-ink-500')} style={{ fontSize: text }}>
+        {figure}
+        {known && <span className="text-[0.72em] font-medium">%</span>}
+      </span>
+    </span>
   )
 }
 
@@ -101,6 +109,7 @@ export function CallStatsCard({ figures: f, className }: { figures: CallFigures;
         ))}
       </dl>
       )}
+      {f.call && f.context === null && <p data-context-missing className="text-[12.5px] leading-snug text-ink-500">{c.notGiven}</p>}
       {f.context !== null && (
       <div className="flex flex-col gap-1.5">
         <div className="flex items-baseline justify-between gap-2 text-[13px]">
@@ -192,37 +201,5 @@ export function CallStatsCard({ figures: f, className }: { figures: CallFigures;
         </div>
       )}
     </div>
-  )
-}
-
-// Phone: the ring and two figures (context, speed) in one row under the composer; a tap opens the card as a bottom sheet.
-export function CallStatsPhone({ figures, live }: { figures: CallFigures; live: boolean }) {
-  const [open, setOpen] = useState(false)
-  const c = t.callStats
-  const level = contextLevel(figures.share)
-  return (
-    <>
-      <button
-        type="button"
-        data-call-stats-phone
-        aria-label={`${ringText(figures)} · ${c.lineLabel}`}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        onClick={() => setOpen(true)}
-        className="mx-auto flex min-h-7 max-w-full cursor-pointer items-center gap-1.5 rounded-full px-2.5 font-mono text-[12px] text-ink-700 tabular-nums outline-none active:bg-surface-hover focus-visible:shadow-focus"
-      >
-        <ContextRing figures={figures} size={16} />
-        <span className={cn('font-semibold', figures.share !== null && levelText[level])}>
-          {figures.context === null ? none() : `${tokens(figures.context)}${figures.window === null ? '' : `/${tokens(figures.window)}`}`}
-          {figures.share !== null && ` · ${percent(figures.share)}`}
-        </span>
-        <span aria-hidden="true" className="text-ink-500/60">·</span>
-        <span>{c.speed(figures.speed === null ? none() : perSecond(figures.speed))}</span>
-        {live && <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-riso-blue motion-reduce:animate-none" />}
-      </button>
-      <BottomSheet open={open} onOpenChange={setOpen} title={c.sheetTitle}>
-        <CallStatsCard figures={figures} className="px-4 pt-1 pb-[max(16px,env(safe-area-inset-bottom))]" />
-      </BottomSheet>
-    </>
   )
 }

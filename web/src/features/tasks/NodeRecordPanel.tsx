@@ -9,8 +9,7 @@ import { useTaskNodePermissionRequests } from '@/api/permissions'
 import { useContextInfo } from '@/api/queries'
 import { useNodeCallStats } from '@/api/call-stats'
 import { useCallFigures } from '@/features/chat/useCallFigures'
-import { CallStatsPhone } from '@/features/chat/CallStats'
-import { useCallStatsBar } from '@/features/chat/useCallStatsBar'
+import { ContextMeter } from '@/features/chat/ContextMeter'
 import { useTaskInboxMessages } from '@/api/task-inbox'
 import { nodeMessagesUnsupported, useNodeMessageCapability } from '@/api/task-node-capability'
 import { stopTaskNodeRun, useTaskNodeQueue } from '@/api/task-node-queue'
@@ -165,12 +164,11 @@ export function NodeRecordPanel({
     (error) => nodeConflictNotice(error, 'stop'),
   )
   const refreshMessages = () => void client.invalidateQueries({ queryKey: taskKeys.messages(detail.task.id, node.id) })
-  // The figures of the node's model calls under its message box (the window of a call the CLI gives none for comes from
+  // The figures of the node's model calls for its context ring (the window of a call the CLI gives none for comes from
   // the model list, for the model that call used).
   const callStats = useNodeCallStats(detail.task.id, node.id)
   const callsLive = activeRunId !== undefined && callStats.data?.runId === activeRunId
   const callNumbers = useCallFigures(callStats.data, !callsLive)
-  const callBar = useCallStatsBar(callNumbers, activeRunId !== undefined)
 
   // Background tasks the node's turns started: the turn waits for them, so the node shows them (with Stop) while they run, and its Stop
   // ends them with the turn.
@@ -601,7 +599,7 @@ export function NodeRecordPanel({
               stop={current && !unsupported && activeRunId ? stop.control(activeRunId, refreshMessages) : undefined}
               stopAlso={backgroundTasks.length}
               background={<BackgroundTasksMark tasks={backgroundTasks} stopper={backgroundStopper} hint={t.background.nodeHint} />}
-              calls={phone ? { ring: <CallStatsPhone figures={callNumbers} live={activeRunId !== undefined} /> } : callBar}
+              contextMeter={<ContextMeter figures={callNumbers} phone={phone} size={32} />}
               reply={current && replyTarget ? { message: replyTarget, name: node.agentName, maxBytes: context.data?.limits.maxInboxMessage, onCancel: () => setReplying(null), onDone: () => setReplying(null) } : undefined}
             />
             {draft.text && !current && (

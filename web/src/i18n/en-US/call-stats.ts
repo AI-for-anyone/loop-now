@@ -1,13 +1,7 @@
-// The line under the message box about the reply's model calls (speed, time to first output, context, output), the context
-// ring in the toolbar, and the card they open. Figures the CLI does not give show as —.
+// The context ring next to Send about the reply's model calls, and the card it opens (latest call, speed, context, cache).
+// Figures the CLI does not give show as —.
 export const callStats = {
   none: '—',
-  speed: (value: string) => `${value} tok/s`,
-  firstToken: (value: string) => `TTFT ${value}`,
-  context: (used: string, window: string | null, share: string | null) => `ctx ${used}${window ? `/${window}` : ''}${share ? ` (${share})` : ''}`,
-  output: (value: string) => `out ${value}`,
-  lineLabel: 'Figures of the latest model call of this reply; open for details',
-  live: 'Replying; updates as it goes',
   ring: (used: string, window: string, share: string) => `Context ${used} / ${window} (${share})`,
   ringNoWindow: (used: string) => `Context ${used} (window unknown)`,
   ringNone: 'No context figures yet',

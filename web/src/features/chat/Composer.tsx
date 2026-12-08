@@ -80,9 +80,9 @@ interface ComposerProps {
   runner?: ReactNode
   // The running background tasks (a shell mark with the count), right after the runner chip.
   background?: ReactNode
-  // The model call figures: the context ring after the background mark and the line at the foot of the card; on the phone
-  // only the line, a row under the card.
-  calls?: { ring?: ReactNode; line?: ReactNode }
+  // The context ring of the model calls (ContextMeter): in the toolbar's right end, or the phone's one row, just left of
+  // Interrupt / Send / Stop.
+  contextMeter?: ReactNode
   reply?: QuestionReply
   // One line above the input box that the next message needs to say first (the next message restarts the CLI and stops its background
   // tasks).
@@ -118,7 +118,7 @@ function composerMaxHeight() {
 const inputClass =
   'field-sizing-fixed min-h-[32px] max-h-[min(160px,26dvh)] w-full flex-none resize-none overflow-y-hidden rounded-none border-0 bg-transparent pl-3.5 pr-2.5 py-0 pt-2 pb-0.5 text-[15.5px] leading-[1.45] shadow-none [scrollbar-color:var(--scrollbar-thumb)_transparent] [scrollbar-width:thin] focus-visible:shadow-none disabled:bg-transparent max-nav:text-base'
 
-export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBytes, imageLimits, imagesRefused = false, onSent, onCommand, queue, status, connection, stop, reply, runner, background, calls, notice, stopAlso = 0, phone }: ComposerProps) {
+export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBytes, imageLimits, imagesRefused = false, onSent, onCommand, queue, status, connection, stop, reply, runner, background, contextMeter, notice, stopAlso = 0, phone }: ComposerProps) {
   const client = useQueryClient()
   const send = useSendMessage(agentId)
   const [draftState, setDraftState] = useState(() => {
@@ -393,7 +393,7 @@ export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBy
     aria-autocomplete="list" aria-haspopup="listbox" aria-expanded={menuItems.length > 0} aria-controls={menuItems.length > 0 ? listId : undefined} aria-activedescendant={menuItems.length > 0 ? optionId(active) : undefined} />
   // Unified floating composer card: upper region holds ReplyChip, attached image thumbnails and the borderless auto-sizing editor;
   // integrated bottom toolbar holds image attach + RunnerChip + BackgroundTasksMark + busy status on the left,
-  // and degraded connection + Stop / Interrupt / Send on the right.
+  // and degraded connection + the context ring + Stop / Interrupt / Send on the right.
   const input = (addButton?: ReactNode, strip?: ReactNode) => (
     <SlashCommandMenu
       runtimeName={listRuntime?.name}
@@ -434,6 +434,7 @@ export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBy
               <PlusIcon aria-hidden="true" className="size-[21px]" strokeWidth={2.2} />
             </button>
             <div className="min-w-0 flex-1 self-center">{editor}</div>
+            {contextMeter}
             {showInterrupt && (
               <Button
                 type="button"
@@ -505,13 +506,13 @@ export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBy
             )}
             {runner}
             {background}
-            {calls?.ring}
             {status}
             {/* Warn before stopping or interrupting when the runtime's stop also terminates running background tasks. */}
             {busy && stopAlso > 0 && <StopAlsoWarning count={stopAlso} />}
           </div>
           <div className="ml-auto flex shrink-0 items-center gap-1.5">
             {connection}
+            {contextMeter}
             {showInterrupt && (
               <Button
                 type="button"
@@ -555,7 +556,6 @@ export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBy
             )}
           </div>
         </div>
-        {calls?.line}
       </div>
       )}
     </SlashCommandMenu>
@@ -667,7 +667,6 @@ export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBy
             input()
           )}
         </div>
-        {phone && calls?.line}
       </div>
       {plusSheet}
       <ConfirmDialog

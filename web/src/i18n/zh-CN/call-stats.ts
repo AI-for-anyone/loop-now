@@ -1,14 +1,7 @@
-// The line under the message box about the reply's model calls (speed, time to first output, context, output), the context
-// ring in the toolbar, and the card they open. Figures the CLI does not give show as —.
+// The context ring next to Send about the reply's model calls, and the card it opens (latest call, speed, context, cache).
+// Figures the CLI does not give show as —.
 export const callStats = {
   none: '—',
-  // The line: one figure each of the reply's latest call. Units stay as they are written in the tools (tok/s, k).
-  speed: (value: string) => `${value} tok/s`,
-  firstToken: (value: string) => `首字时间 ${value}`,
-  context: (used: string, window: string | null, share: string | null) => `上下文 ${used}${window ? `/${window}` : ''}${share ? `（${share}）` : ''}`,
-  output: (value: string) => `输出 ${value}`,
-  lineLabel: '这轮回复最新一次模型调用的数字，点开看详情',
-  live: '回复中，跟着更新',
   // The ring.
   ring: (used: string, window: string, share: string) => `上下文 ${used} / ${window}（${share}）`,
   ringNoWindow: (used: string) => `上下文 ${used}（不知道窗口多大）`,

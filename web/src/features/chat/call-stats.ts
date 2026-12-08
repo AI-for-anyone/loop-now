@@ -3,7 +3,7 @@ import type { Schemas } from '@/api/client'
 type Call = Schemas['ModelCallStat']
 type Stats = Schemas['CallStats']
 
-// What the line under the message box and its card say about the model's calls, from what the CLI reported: a figure it
+// What the context ring and its card say about the model's calls, from what the CLI reported: a figure it
 // did not give stays null (shown as —), none is guessed.
 export interface CallFigures {
   // Whether there is a latest reply at all, and whether it has ended (a call of it with no end then never ended).
@@ -62,7 +62,7 @@ const span = (from: string | null, to: string | null) => {
 const rate = (tokens: number | null, millis: number | null) => (tokens === null || millis === null || millis <= 0 ? null : (tokens * 1000) / millis)
 const ratio = (part: number | null, whole: number | null) => (part === null || whole === null || whole <= 0 ? null : part / whole)
 
-// The call the line shows: the reply's latest call, still writing or ended.
+// The call the card shows: the reply's latest call, still writing or ended.
 export function latestCall(calls: readonly Call[]): Call | null {
   return calls.at(-1) ?? null
 }
@@ -136,7 +136,7 @@ export function callRow(call: Call) {
   }
 }
 
-// Token counts for the line: 421, 1.5k, 17k, 512k, 1.05M (the same in every language).
+// Token counts: 421, 1.5k, 17k, 512k, 1.05M (the same in every language).
 export function tokens(value: number): string {
   if (value < 1000) return String(Math.round(value))
   if (value < 1_000_000) {
@@ -148,7 +148,7 @@ export function tokens(value: number): string {
 }
 const trim = (s: string) => s.replace(/\.?0+$/, '')
 
-// Seconds for the line: 850ms, 10.9s (digits: decimals of seconds), 1m05s.
+// Seconds: 850ms, 10.9s (digits: decimals of seconds), 1m05s.
 export function seconds(millis: number, digits = 1): string {
   if (millis < 1000) return `${Math.round(millis)}ms`
   if (millis < 60_000) return `${(millis / 1000).toFixed(digits)}s`
