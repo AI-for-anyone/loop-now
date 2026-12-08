@@ -44,8 +44,9 @@ export interface RelayClient {
   ): Promise<RegisteredPushToken>
   unregisterPushToken(token: string, options?: UnregisterPushTokenOptions): Promise<void>
   // DELETE /v1/app/account: the relay forgets this person's account, its computers' registrations and
-  // its phones. Resolves on 204 (also when there was nothing to delete); retries a busy computer and a
-  // Cloudflare hiccup a few times, then throws the last RelayApiError.
+  // its phones. Resolves on 204 only (also when there was nothing to delete); any other status, another
+  // 2xx included, throws. Retries a busy computer and a Cloudflare hiccup a few times, then throws the
+  // last RelayApiError.
   deleteAccount(): Promise<void>
 }
 
@@ -200,6 +201,8 @@ export function createRelayClient(options: RelayClientOptions): RelayClient {
       signal?: AbortSignal
       initialSkipCache?: boolean
       suppressUnauthorizedCallback?: boolean
+      // The only success status the caller accepts; any other 2xx is an error (code unknown).
+      expectStatus?: number
     },
   ): Promise<unknown> {
     const notifyUnauthorized = () => {
@@ -269,6 +272,13 @@ export function createRelayClient(options: RelayClientOptions): RelayClient {
     const parsed = await parseJsonSafe(response)
     if (!response.ok) {
       throw toRelayApiError(response.status, parsed, response.headers)
+    }
+    if (init.expectStatus !== undefined && response.status !== init.expectStatus) {
+      throw new RelayApiError({
+        status: response.status,
+        code: 'unknown',
+        serverMessage: `Expected ${init.expectStatus} from the relay, got ${response.status}.`,
+      })
     }
     return parsed
   }
@@ -364,8 +374,10 @@ export function createRelayClient(options: RelayClientOptions): RelayClient {
       const sleep = options.sleep ?? defaultSleep
       for (let attempt = 1; ; attempt += 1) {
         try {
-          // A session token fetched right before each call, as the contract asks.
-          await requestJson('/v1/app/account', { method: 'DELETE', initialSkipCache: true })
+          // A session token fetched right before each call, as the contract asks. Only 204 means the
+          // relay forgot the account: any other answer, 2xx included, keeps the Clerk user (an error,
+          // not retried).
+          await requestJson('/v1/app/account', { method: 'DELETE', initialSkipCache: true, expectStatus: 204 })
           return
         } catch (error) {
           const delay = deleteAccountRetryDelayMs(error, attempt)

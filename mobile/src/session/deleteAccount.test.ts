@@ -1,4 +1,5 @@
 import { enUS } from '../i18n/en-US'
+import { createRelayClient } from '../relay/client'
 import { RelayApiError } from '../relay/types'
 import { DeleteAccountError, describeDeleteAccountError, performDeleteAccount } from './deleteAccount'
 
@@ -17,6 +18,29 @@ describe('deleting the account', () => {
       },
     })
     expect(order).toEqual(['relay', 'clerk', 'sign-out'])
+  })
+
+  // With the real relay client: the Clerk user goes only after the relay answered exactly 204.
+  it.each([
+    [204, true],
+    [200, false],
+    [202, false],
+    [503, false],
+  ])('with the relay answering %d, deletes the Clerk user: %s', async (status, deleted) => {
+    const relay = createRelayClient({
+      getToken: async () => 'tok',
+      fetchImpl: (async () => new Response(null, { status })) as unknown as typeof fetch,
+      sleep: async () => {},
+    })
+    const deleteClerkUser = jest.fn(async () => {})
+    const finishSignOut = jest.fn(async () => {})
+
+    const run = performDeleteAccount({ deleteRelayAccount: () => relay.deleteAccount(), deleteClerkUser, finishSignOut })
+
+    if (deleted) await expect(run).resolves.toBeUndefined()
+    else await expect(run).rejects.toMatchObject({ stage: 'relay' })
+    expect(deleteClerkUser).toHaveBeenCalledTimes(deleted ? 1 : 0)
+    expect(finishSignOut).toHaveBeenCalledTimes(deleted ? 1 : 0)
   })
 
   it('keeps the Clerk user and stays signed in when the relay refuses', async () => {

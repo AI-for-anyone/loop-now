@@ -503,6 +503,20 @@ describe('relay client: delete the account', () => {
     expect(sleep).not.toHaveBeenCalled()
   })
 
+  it.each([200, 202])('refuses a %d: only 204 means the relay deleted the account, and it is not retried', async (status) => {
+    const sleep = jest.fn(async () => {})
+    const fetchMock = jest.fn(async () => new Response(null, { status }))
+    const client = createRelayClient({
+      getToken: async () => 'tok',
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      sleep,
+    })
+
+    await expect(client.deleteAccount()).rejects.toMatchObject({ status, code: 'unknown' })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(sleep).not.toHaveBeenCalled()
+  })
+
   it('treats a refused fresh token as signed out, without a retry', async () => {
     const onUnauthorized = jest.fn()
     const fetchMock = jest.fn(async () => errorResponse(401, 'unauthorized'))
