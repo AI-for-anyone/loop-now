@@ -30,9 +30,16 @@ import { lastChat, resetLaunchForTests } from './last-chat'
 const defaultMatchMedia = window.matchMedia
 const defaultUserAgent = Object.getOwnPropertyDescriptor(window.navigator, 'userAgent')
 
+// The queries that match: an upright phone (every "(width < …)" query) by default; a phone turned sideways matches only the
+// phone shell's short-touch-screen part (it is wider than the drawer breakpoint).
+let sideways = false
+const matchesQuery = (query: string) =>
+  sideways ? query.includes('(max-height: 31.25rem) and (pointer: coarse)') : query.startsWith('(width <')
+
 beforeEach(() => {
+  sideways = false
   window.matchMedia = ((query: string) => ({
-    matches: query.startsWith('(width <'),
+    matches: matchesQuery(query),
     media: query,
     onchange: null,
     addListener: () => {},
@@ -241,6 +248,52 @@ describe('phone shell', () => {
     expect(filters).toHaveClass('hidden')
     await user.click(within(await bar()).getByRole('button', { name: 'Search and filter' }))
     expect(filters).not.toHaveClass('hidden')
+  })
+
+  it('"Needs you" comes right after All and lists the tasks waiting for a reply', async () => {
+    const base = makeTaskDetail(defaultProject.id, defaultProject.name).task
+    const tasks: Schemas['TaskSummary'][] = [
+      { ...base, id: '00000000-0000-7000-8000-000000000511', number: 51, title: 'Phone shell', status: 'running', reason: null, reasonCode: null },
+      { ...base, id: '00000000-0000-7000-8000-000000000512', number: 52, title: 'Mock-ups', status: 'waiting', reason: null, reasonCode: null },
+    ]
+    const seen: URLSearchParams[] = []
+    server.use(...baseHandlers([agent]), http.get(projectsUrl, () => HttpResponse.json({ projects: [defaultProject] })), taskListHandler(tasks, seen))
+    const user = userEvent.setup()
+    renderRoutes(routes, tasksPath(defaultProject.name))
+    await screen.findByText('Phone shell')
+    const chips = within(screen.getByRole('group', { name: 'Status filter' })).getAllByRole('button')
+    expect(chips.map((chip) => chip.textContent)).toEqual(['All2', 'Needs you1', 'In progress2', 'Blocked0', 'Completed0', 'Cancelled0'])
+    await user.click(chips[1])
+    await waitFor(() => expect(screen.queryByText('Phone shell')).toBeNull())
+    expect(screen.getByText('Mock-ups')).toBeInTheDocument()
+    expect(seen.at(-1)?.getAll('status')).toEqual(['waiting'])
+  })
+
+  it("the drawer's search finds tasks by title too", async () => {
+    const base = makeTaskDetail(defaultProject.id, defaultProject.name).task
+    const tasks: Schemas['TaskSummary'][] = [
+      { ...base, id: '00000000-0000-7000-8000-000000000521', number: 175, title: 'Download updates on click', status: 'completed', reason: null, reasonCode: null },
+    ]
+    const seen: URLSearchParams[] = []
+    const { user } = await renderChat({ agent, handlers: [peers, http.get(projectsUrl, () => HttpResponse.json({ projects: [defaultProject] })), taskListHandler(tasks, seen)] })
+    await user.click(await within(await bar()).findByRole('button', { name: /Open navigation/ }))
+    const drawer = await screen.findByRole('navigation', { name: 'Main navigation' })
+    await user.type(within(drawer).getByRole('searchbox', { name: 'Search Agents, projects and tasks' }), 'updates on')
+    const found = await within(drawer).findByRole('link', { name: /Download updates on click/ })
+    expect(found).toHaveAttribute('href', `${tasksPath(defaultProject.name)}/${tasks[0].id}`)
+    expect(seen.at(-1)?.get('q')).toBe('updates on')
+    expect(within(drawer).queryByText('No matching Agents, projects or tasks')).toBeNull()
+  })
+
+  it('a phone turned sideways keeps the phone shell: one bar, the drawer, and the message box on screen', async () => {
+    sideways = true
+    const { user } = await renderChat({ agent, handlers: [peers] })
+    const top = await bar()
+    await waitFor(() => expect(within(top).getByRole('heading', { level: 1 })).toHaveTextContent('Coordinator'))
+    expect(document.querySelector('[data-mobile-header]')).toBeNull()
+    expect(document.querySelector('[data-phone-composer]')).toBeInTheDocument()
+    await user.click(within(top).getByRole('button', { name: /Open navigation/ }))
+    expect(await screen.findByRole('navigation', { name: 'Main navigation' })).toBeVisible()
   })
 
   it('"Needs you" leads the overview with Approve right on an approval', async () => {

@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button'
 import { t } from '@/i18n'
 import { segmentedClass } from '@/lib/segmented'
 import { cn } from '@/lib/utils'
-import { pageWindow, TASK_SORTS, TASK_TABS, tabCount, type TaskSortOption } from './task-list-params'
+import { pageWindow, PHONE_TASK_TABS, TASK_SORTS, TASK_TABS, tabCount, type TaskSortOption } from './task-list-params'
 import type { TaskListView } from './useTaskListView'
 
 // An Agent the responsible-Agent menu offers; hint tells same-named Agents of different projects apart.
@@ -61,7 +61,7 @@ export function TaskListToolbar({
             : cn(segmentedClass, 'inline-flex h-8 max-w-full shrink-0 items-center gap-0.5 overflow-x-auto rounded-input border-hairline bg-surface-subtle p-0.5 no-scrollbar'),
         )}
       >
-        {TASK_TABS.map((item) => {
+        {(phone ? PHONE_TASK_TABS : TASK_TABS).map((item) => {
           const active = item === state.status
           return (
             <button

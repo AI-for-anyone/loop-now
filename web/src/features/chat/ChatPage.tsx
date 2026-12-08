@@ -317,9 +317,9 @@ export function ChatPage() {
     // On narrow screens (below nav: 901px) the conversation gets a fixed viewport height and scrolls with the whole page;
     // at nav: and wider it locks cleanly to the viewport height matching AppLayout's nav:h-screen.
     // In the phone shell the conversation takes all the room between the top bar and the message box.
-    <div className="flex h-full min-h-0 flex-col max-sm:overflow-hidden nav:overflow-hidden">
+    <div className="flex h-full min-h-0 flex-col phone:overflow-hidden nav:overflow-hidden">
       {phoneParts}
-      <div className="flex h-[clamp(28rem,80dvh,48rem)] min-w-0 shrink-0 flex-col max-sm:h-auto max-sm:min-h-0 max-sm:flex-1 max-sm:shrink nav:h-auto nav:min-h-0 nav:flex-1 nav:shrink">
+      <div className="flex h-[clamp(28rem,80dvh,48rem)] min-w-0 shrink-0 flex-col phone:h-auto phone:min-h-0 phone:flex-1 phone:shrink nav:h-auto nav:min-h-0 nav:flex-1 nav:shrink">
         {/* Notice bars sit above the message area, centered with the conversation column. */}
         <div className="mx-auto flex w-full max-w-[960px] shrink-0 flex-col px-4 sm:px-6 empty:hidden">
           {notFound && (

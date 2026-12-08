@@ -20,11 +20,14 @@ export const narrowQuery = '(width < 56.3125rem)'
 // Phone and compact screens, where multi-column overview tables switch to stacked cards (matches Tailwind's max-md).
 export const phoneQuery = '(width < 48rem)'
 
-// Phones held upright, where the console switches to its phone shell: one top bar, the drawer, docked approvals (matches
-// Tailwind's max-sm).
-export const phoneShellQuery = '(width < 40rem)'
+// Phones, where the console switches to its phone shell (one top bar, the drawer, docked approvals): held upright (narrower than
+// 640px) or turned sideways (a touch screen less than 500px high). Matches the phone: variant in index.css.
+export const phoneShellQuery = '(width < 40rem), (max-height: 31.25rem) and (pointer: coarse)'
 
 // Whether the phone shell is in use.
 export function usePhoneShell(): boolean {
   return useMediaQuery(phoneShellQuery)
 }
+
+// A short screen (a phone turned sideways, or the keyboard up): docked cards keep only what fits. Matches the short: variant.
+export const shortQuery = '(max-height: 31.25rem)'

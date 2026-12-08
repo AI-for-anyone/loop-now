@@ -10,7 +10,7 @@ export function ApprovalDock({ requests, agentName }: { requests: Schemas['Permi
   const first = requests[0]
   if (!first) return null
   return (
-    <div data-approval-dock className="flex min-w-0 flex-col">
+    <div data-approval-dock className="flex min-w-0 flex-col tiny:hidden">
       <PermissionRequestCard key={first.id} request={first} agentName={agentName} layout="dock" position={{ index: 1, total: requests.length }} />
     </div>
   )

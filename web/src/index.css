@@ -142,6 +142,22 @@
     --breakpoint-nav: 56.3125rem;
 }
 
+/* The phone shell (see phoneShellQuery in src/lib/use-media-query.ts): a phone held upright (narrower than 640px), or a phone turned
+   sideways (a touch screen less than 500px high). The class prefix is phone:. */
+/* A short screen: a phone turned sideways, or the keyboard up. Docked cards there keep only what fits. */
+@custom-variant short (@media (max-height: 31.25rem));
+/* Hardly any room (a phone turned sideways with the keyboard up): only the message box stays. */
+@custom-variant tiny (@media (max-height: 12.5rem));
+
+@custom-variant phone {
+    @media (width < 40rem) {
+        @slot;
+    }
+    @media (max-height: 31.25rem) and (pointer: coarse) {
+        @slot;
+    }
+}
+
 @layer base {
   * {
     @apply border-border;

@@ -5,7 +5,7 @@ import { ChevronRight, Folder, FolderOpen, LayoutGridIcon, ListChecksIcon, MoreH
 import { reachability, type Schemas } from '@/api/client'
 import { pendingTotal, useInboxPending, type PendingCounts } from '@/api/console-inbox'
 import { useAgents, useScopeAgentsList } from '@/api/queries'
-import { tasksPath, useAllProjectTaskCounts } from '@/api/tasks'
+import { tasksPath, useAllProjectTaskCounts, useTaskList } from '@/api/tasks'
 import { useTerminalAccess } from '@/api/terminal'
 import { BrandWordmark } from '@/components/BrandWordmark'
 import { ErrorAlert } from '@/components/ErrorAlert'
@@ -20,6 +20,7 @@ import { UpdateNotice } from '@/features/desktop/UpdateNotice'
 import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
 import { PhoneComputerCard } from '@/features/phone/PhoneComputerCard'
 import { ActiveTaskBadge } from '@/features/tasks/ActiveTaskBadge'
+import { TaskBadge } from '@/features/tasks/TaskBadge'
 import { t } from '@/i18n'
 import { isUnreachable } from '@/lib/errors'
 import { navAddClass, navGroupClass, navRowClass } from '@/lib/nav-row'
@@ -506,8 +507,22 @@ export function Sidebar({
       .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
   }, [projectList, projectAgentQueries, persistedExpanded, searching, keyword, search])
 
-  const anySearchLoading = searching && (projectAgentQueries.some((q) => q.isPending) || platformAgentsQuery.isPending)
-  const noSearchMatches = searching && !anySearchLoading && visibleProjects.length === 0 && shownPlatformAgents.length === 0
+  // The phone drawer's search also finds tasks (by title, number or branch, in every project), as the task list's search does.
+  const [taskQuery, setTaskQuery] = useState('')
+  useEffect(() => {
+    // Ask once typing pauses, not on every key.
+    const timer = window.setTimeout(() => setTaskQuery(phone ? search.trim() : ''), 250)
+    return () => window.clearTimeout(timer)
+  }, [phone, search])
+  const taskSearch = useTaskList({ q: taskQuery, sort: 'updated', order: 'desc', page: 1, pageSize: 6 }, phone && taskQuery !== '')
+  const foundTasks = phone && searching && taskQuery !== '' ? (taskSearch.data?.tasks ?? []) : []
+  const projectNames = useMemo(() => new Map(projectList.map((project) => [project.id, project.name])), [projectList])
+
+  const anySearchLoading =
+    searching &&
+    (projectAgentQueries.some((q) => q.isPending) || platformAgentsQuery.isPending || (phone && (taskQuery !== search.trim() || taskSearch.isFetching)))
+  const noSearchMatches =
+    searching && !anySearchLoading && visibleProjects.length === 0 && shownPlatformAgents.length === 0 && foundTasks.length === 0
 
   const offline = (!reachable && !projects) || (!projects && isUnreachable(projectsError))
   const desktop = hasInsetTitleBar()
@@ -555,7 +570,7 @@ export function Sidebar({
             <input
               ref={searchRef}
               type="search"
-              aria-label={text.search.global}
+              aria-label={text.phone.search}
               placeholder={text.phone.search}
               value={search}
               onChange={(event) => setSearch(event.target.value)}
@@ -677,7 +692,7 @@ export function Sidebar({
           <>
             {noSearchMatches && (
               <p role="status" className="mt-3 px-2.5 text-[13.5px] text-sidebar-muted">
-                {text.search.noMatch}
+                {phone ? text.phone.noMatch : text.search.noMatch}
               </p>
             )}
 
@@ -782,6 +797,38 @@ export function Sidebar({
                     })}
                   </ul>
                 )}
+              </section>
+            )}
+
+            {foundTasks.length > 0 && (
+              <section aria-label={text.items.tasks} data-drawer-tasks className="flex flex-col gap-0.5">
+                <div className={navGroupClass}>
+                  <h2 className="min-w-0 truncate font-semibold">{text.items.tasks}</h2>
+                </div>
+                <ul className="flex flex-col gap-0.5">
+                  {foundTasks.map((task) => {
+                    const projectName = projectNames.get(task.projectId)
+                    if (!projectName) return null
+                    return (
+                      <li key={task.id} className="min-w-0">
+                        <Link
+                          to={`${tasksPath(projectName)}/${task.id}`}
+                          onClick={onClose}
+                          className="flex min-h-11 min-w-0 flex-col justify-center gap-0.5 rounded-ticket px-2 py-1.5 text-sidebar-fg outline-none hover:bg-sidebar-hover focus-visible:shadow-focus"
+                        >
+                          <span className="flex min-w-0 items-center gap-2">
+                            <span className="shrink-0 font-mono text-[12px] font-semibold text-sidebar-muted tabular-nums">{t.tasks.numberLabel(task.number)}</span>
+                            <span className="min-w-0 flex-1 truncate text-[15px] font-medium">{task.title || task.id}</span>
+                          </span>
+                          <span className="flex min-w-0 items-center gap-2 pl-0.5 text-[12px] text-sidebar-muted">
+                            <TaskBadge status={task.status} />
+                            <span className="min-w-0 truncate">{projectName}</span>
+                          </span>
+                        </Link>
+                      </li>
+                    )
+                  })}
+                </ul>
               </section>
             )}
           </>

@@ -587,14 +587,14 @@ export function MessageList({
             data-jump-bottom
             onClick={jumpToBottom}
             className={cn(
-              'pointer-events-auto inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-[12.5px] font-semibold shadow-floating outline-none focus-visible:shadow-focus max-sm:size-10 max-sm:justify-center max-sm:px-0',
+              'pointer-events-auto inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-[12.5px] font-semibold shadow-floating outline-none focus-visible:shadow-focus phone:size-10 phone:justify-center phone:px-0',
               hasNewBelow
                 ? 'border-transparent bg-cta-bg text-cta-fg hover:bg-cta-hover'
                 : 'border-hairline-strong bg-surface-elevated text-ink hover:bg-surface-hover',
             )}
           >
-            <ArrowDownIcon aria-hidden="true" className="size-3.5 shrink-0 max-sm:size-5" strokeWidth={2.5} />
-            <span className="max-sm:sr-only">{hasNewBelow ? t.chat.newOutput : t.chat.backToLatest}</span>
+            <ArrowDownIcon aria-hidden="true" className="size-3.5 shrink-0 phone:size-5" strokeWidth={2.5} />
+            <span className="phone:sr-only">{hasNewBelow ? t.chat.newOutput : t.chat.backToLatest}</span>
           </button>
         </div>
       )}

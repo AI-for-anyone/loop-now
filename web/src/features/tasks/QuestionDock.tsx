@@ -47,7 +47,7 @@ export function QuestionDock({ message, agentName, onWrite }: { message: Schemas
     <section
       data-question-dock
       aria-label={text.label}
-      className="flex min-w-0 flex-col overflow-hidden rounded-card border border-hairline-strong bg-surface-elevated shadow-dialog"
+      className="flex min-w-0 flex-col overflow-hidden rounded-card border border-hairline-strong bg-surface-elevated shadow-dialog tiny:hidden"
     >
       <div className="flex items-center gap-2 border-b border-hairline bg-tint-yellow px-3.5 py-2">
         <span className="riso-tilt inline-flex shrink-0 items-center rounded-stamp px-2 text-[12.5px] leading-[22px] font-semibold text-pink-text [--tilt-bg:var(--surface-elevated)] [--tilt-shadow:inset_0_0_0_1px_var(--hairline-strong)]">
@@ -56,7 +56,7 @@ export function QuestionDock({ message, agentName, onWrite }: { message: Schemas
         <span className="min-w-0 flex-1 truncate text-[14px] font-semibold">{text.asks(agentName)}</span>
       </div>
       <div className="flex min-w-0 flex-col gap-2.5 px-3.5 pt-2.5 pb-2">
-        <p className="max-h-[96px] overflow-y-auto text-[15.5px] leading-[23px] font-semibold whitespace-pre-wrap [overflow-wrap:anywhere]">{message.text}</p>
+        <p className="max-h-[96px] overflow-y-auto text-[15.5px] leading-[23px] font-semibold whitespace-pre-wrap [overflow-wrap:anywhere] short:max-h-[46px]">{message.text}</p>
         {options.length > 0 &&
           (pair ? (
             <div className="grid grid-cols-[1fr_1.6fr] gap-2.5">
@@ -70,7 +70,7 @@ export function QuestionDock({ message, agentName, onWrite }: { message: Schemas
         <button
           type="button"
           onClick={onWrite}
-          className="h-10 w-full cursor-pointer rounded-ticket text-center text-[14px] font-medium text-ink-500 outline-none active:bg-surface-hover focus-visible:shadow-focus"
+          className="h-10 w-full cursor-pointer rounded-ticket text-center text-[14px] font-medium text-ink-500 outline-none active:bg-surface-hover focus-visible:shadow-focus short:h-8"
         >
           {text.write}
         </button>

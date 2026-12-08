@@ -27,7 +27,7 @@ import {
   maxSidebarWidth,
   sidebarWidth,
 } from '@/lib/sidebar-width'
-import { usePhoneShell } from '@/lib/use-media-query'
+import { phoneShellQuery, usePhoneShell } from '@/lib/use-media-query'
 import { cn } from '@/lib/utils'
 import { useTheme } from '@/theme/store'
 import { CommandPalette } from './CommandPalette'
@@ -83,6 +83,35 @@ export function AppLayout() {
       <AppLayoutShell />
     </RelayHostsProvider>
   )
+}
+
+// The height the phone shell gets: what the on-screen keyboard leaves visible, when the browser lays the page out behind the keyboard
+// instead of making it shorter (iOS; browsers without interactive-widget=resizes-content). The page is kept at the top meanwhile, so
+// the top bar stays in view. Null when nothing is hidden (the shell is 100dvh).
+function subscribeVisible(onChange: () => void) {
+  const viewport = window.visualViewport
+  if (!viewport) return () => {}
+  const handle = () => {
+    if (window.innerHeight - viewport.height > 1 && (window.scrollY !== 0 || viewport.offsetTop !== 0)) window.scrollTo(0, 0)
+    onChange()
+  }
+  viewport.addEventListener('resize', handle)
+  viewport.addEventListener('scroll', handle)
+  return () => {
+    viewport.removeEventListener('resize', handle)
+    viewport.removeEventListener('scroll', handle)
+  }
+}
+
+function visibleHeight(): number | null {
+  const viewport = window.visualViewport
+  if (!viewport) return null
+  return window.innerHeight - viewport.height > 1 ? Math.round(viewport.height) : null
+}
+
+function useVisibleHeight(enabled: boolean): number | null {
+  const height = useSyncExternalStore(subscribeVisible, visibleHeight, () => null)
+  return enabled ? height : null
 }
 
 // A swipe to the right opens the phone drawer (as in ChatGPT's app). It may start anywhere: phones keep the very edge for their own
@@ -156,8 +185,9 @@ function closeSwipe(onClose: () => void) {
 }
 
 // The authenticated console frame: the draggable, collapsible unified sidebar tree plus the main area.
-// At widths ≤ 900 the sidebar folds into a drawer. Below 640 (a phone held upright) the frame is the phone shell: one top bar
-// that pages fill in, the drawer from the left edge, and the main area as the only thing that scrolls.
+// At widths ≤ 900 the sidebar folds into a drawer. On a phone (narrower than 640, or turned sideways) the frame is the phone shell: one
+// top bar that pages fill in, the drawer from the left, and the main area as the only thing that scrolls; it is as tall as what the
+// keyboard leaves visible, so the bar and the message box both stay on screen while typing.
 function AppLayoutShell() {
   const location = useLocation()
   const navigate = useNavigate()
@@ -178,6 +208,7 @@ function AppLayoutShell() {
   // The phone app opens the console at its root: go to the conversation the person had open last instead (once per load).
   const [launchTarget] = useState(() => takeLaunchTarget(location.pathname, location.search, location.hash))
   const { skin, resolvedTheme } = useTheme()
+  const visibleHeight = useVisibleHeight(phone)
 
   // Tell the phone app whether this console draws its own top bar, so the app hides its header and matches the status bar.
   useEffect(() => {
@@ -220,11 +251,13 @@ function AppLayoutShell() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [navigate, setCollapsed])
 
-  // Close the drawer when the window becomes wide enough for the permanent sidebar, so no invisible overlay is left behind.
+  // Close the drawer when the window becomes wide enough for the permanent sidebar, so no invisible overlay is left behind. A phone
+  // turned sideways can be that wide and keeps its drawer.
   useEffect(() => {
     const query = window.matchMedia(wide)
+    const phoneQuery = window.matchMedia(phoneShellQuery)
     const onChange = () => {
-      if (query.matches) setDrawerAt(null)
+      if (query.matches && !phoneQuery.matches) setDrawerAt(null)
     }
     query.addEventListener('change', onChange)
     return () => query.removeEventListener('change', onChange)
@@ -250,10 +283,12 @@ function AppLayoutShell() {
     <SidebarContext.Provider value={sidebarControl}>
       <PhoneShellContext.Provider value={phoneShell}>
       <div
+        data-phone-shell={phone ? '' : undefined}
         className={cn('riso-paper flex text-ink', phone ? 'h-dvh overflow-hidden' : 'min-h-screen nav:h-screen')}
+        style={phone && visibleHeight !== null ? { height: visibleHeight } : undefined}
         onTouchStart={phone && !drawerOpen ? openSwipe(openDrawer) : undefined}
       >
-        {!sidebarCollapsed && (
+        {!sidebarCollapsed && !phone && (
           <div style={{ width: currentSidebarWidth }} className="sticky top-0 z-20 h-screen shrink-0 self-start max-nav:hidden">
             <Sidebar
               projects={list}
@@ -280,12 +315,12 @@ function AppLayoutShell() {
         )}
         <DialogPrimitive.Root open={drawerOpen} onOpenChange={(open) => setDrawerAt(open ? location.key : null)}>
           <DialogPrimitive.Portal>
-            <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-black/40 nav:hidden" />
+            <DialogPrimitive.Overlay className={cn('fixed inset-0 z-40 bg-black/40', !phone && 'nav:hidden')} />
             <DialogPrimitive.Content
               aria-describedby={undefined}
               data-phone-drawer={phone ? '' : undefined}
               onTouchStart={phone ? closeSwipe(() => setDrawerAt(null)) : undefined}
-              className={cn('fixed inset-y-0 left-0 z-50 shadow-dialog outline-none nav:hidden', phone ? 'w-[min(318px,84vw)]' : 'w-[min(272px,86vw)]')}
+              className={cn('fixed inset-y-0 left-0 z-50 shadow-dialog outline-none', phone ? 'w-[min(318px,84vw)]' : 'w-[min(272px,86vw)] nav:hidden')}
             >
               <DialogPrimitive.Title className="sr-only">{text.nav}</DialogPrimitive.Title>
               <Sidebar

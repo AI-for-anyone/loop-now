@@ -20,7 +20,7 @@ export function PhoneBarFrame({ slotRef }: { slotRef: (element: HTMLElement | nu
   return (
     <header
       data-phone-bar
-      className="relative z-30 flex h-[52px] shrink-0 items-center border-b border-hairline bg-surface-canvas px-1 text-ink"
+      className="relative z-30 flex h-[52px] shrink-0 items-center border-b border-hairline bg-surface-canvas px-1 text-ink tiny:hidden"
     >
       <div ref={slotRef} className="flex h-full min-w-0 flex-1 items-center gap-0.5" />
       {top === null && (

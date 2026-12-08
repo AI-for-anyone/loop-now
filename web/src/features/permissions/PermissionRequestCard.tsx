@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { t } from '@/i18n'
 import { useRuntimeLookup } from '@/lib/runtime'
+import { shortQuery, useMediaQuery } from '@/lib/use-media-query'
 import { cn } from '@/lib/utils'
 import { PermissionDetail } from './PermissionDetail'
 import { PermissionModeIcon } from './PermissionModePicker'
@@ -124,7 +125,7 @@ export function PermissionRequestCard({
           </time>
         )}
       </div>
-      <div className={cn('flex min-w-0 flex-col gap-2.5 py-2.5', dock ? 'px-3.5 pb-2' : 'px-4')}>
+      <div className={cn('flex min-w-0 flex-col gap-2.5 py-2.5', dock ? 'px-3.5 pb-2 short:gap-1.5 short:py-1.5' : 'px-4')}>
         {browser ? (
           <p className="text-[13px] font-medium text-ink-700 [overflow-wrap:anywhere]">{copy.browser.site(browser.site)}</p>
         ) : (
@@ -132,7 +133,7 @@ export function PermissionRequestCard({
         )}
         {dock ? (
           // Only a few lines show; the rest scrolls inside the card, so the buttons stay where the thumb is.
-          <div data-dock-detail className="max-h-[112px] min-w-0 overflow-y-auto overscroll-contain">
+          <div data-dock-detail className="max-h-[112px] min-w-0 overflow-y-auto overscroll-contain short:max-h-[46px]">
             {request.detail && request.detail !== request.title ? (
               <PermissionDetail kind={request.kind} detail={request.detail} />
             ) : (
@@ -261,6 +262,7 @@ function DockAnswers({
   submitReason: (event: FormEvent) => void
 }) {
   const spinner = <LoaderCircleIcon aria-hidden="true" className="riso-spin motion-reduce:animate-none" strokeWidth={3} />
+  const short = useMediaQuery(shortQuery)
   if (showReason) {
     return (
       <form onSubmit={submitReason} className="flex min-w-0 flex-col gap-2">
@@ -290,14 +292,26 @@ function DockAnswers({
       </form>
     )
   }
+  const reasonClass =
+    'cursor-pointer rounded-ticket text-center text-[14px] font-medium text-ink-500 outline-none active:bg-surface-hover focus-visible:shadow-focus disabled:opacity-40'
+  const openReason = () => {
+    setShowReason(true)
+    queueMicrotask(() => reasonInput.current?.focus())
+  }
+  // On a short screen (a phone turned sideways) "Reject and say why…" joins the buttons' row.
   return (
     <div className="flex min-w-0 flex-col">
-      <div className="grid grid-cols-[1fr_1.6fr] gap-2.5">
-        <Button type="button" variant="danger-outline" className="h-12 text-[16px]" disabled={sending !== null} onClick={() => answer('reject')}>
+      <div className={cn('grid gap-2.5', short ? 'grid-cols-[auto_1fr_1.6fr]' : 'grid-cols-[1fr_1.6fr]')}>
+        {short && (
+          <button type="button" disabled={sending !== null} onClick={openReason} className={cn(reasonClass, 'inline-flex items-center px-2')}>
+            {`${copy.rejectWithReason}…`}
+          </button>
+        )}
+        <Button type="button" variant="danger-outline" className="h-12 text-[16px] short:h-10" disabled={sending !== null} onClick={() => answer('reject')}>
           {sending === 'reject' ? spinner : <XIcon aria-hidden="true" className="size-[18px]" strokeWidth={3} />}
           {sending === 'reject' ? copy.rejecting : copy.reject}
         </Button>
-        <Button type="button" className="h-12 text-[16px]" disabled={sending !== null} onClick={() => answer('approve')}>
+        <Button type="button" className="h-12 text-[16px] short:h-10" disabled={sending !== null} onClick={() => answer('approve')}>
           {sending === 'approve' ? spinner : <CheckIcon aria-hidden="true" className="size-[18px]" strokeWidth={3} />}
           {sending === 'approve' ? (browser ? copy.browser.approving : copy.approving) : browser ? copy.browser.approve : copy.approve}
         </Button>
@@ -306,7 +320,7 @@ function DockAnswers({
         <Button
           type="button"
           variant="secondary"
-          className="mt-2 h-11 text-[15px]"
+          className="mt-2 h-11 text-[15px] short:h-9"
           disabled={sending !== null}
           title={copy.browser.approveSiteHint(browser.site)}
           onClick={() => answer('approve_site')}
@@ -315,17 +329,11 @@ function DockAnswers({
           {sending === 'approve_site' ? copy.browser.approvingSite : copy.browser.approveSite}
         </Button>
       )}
-      <button
-        type="button"
-        disabled={sending !== null}
-        onClick={() => {
-          setShowReason(true)
-          queueMicrotask(() => reasonInput.current?.focus())
-        }}
-        className="mt-1 h-10 w-full cursor-pointer rounded-ticket text-center text-[14px] font-medium text-ink-500 outline-none active:bg-surface-hover focus-visible:shadow-focus disabled:opacity-40"
-      >
-        {`${copy.rejectWithReason}…`}
-      </button>
+      {!short && (
+        <button type="button" disabled={sending !== null} onClick={openReason} className={cn(reasonClass, 'mt-1 h-10 w-full')}>
+          {`${copy.rejectWithReason}…`}
+        </button>
+      )}
     </div>
   )
 }
