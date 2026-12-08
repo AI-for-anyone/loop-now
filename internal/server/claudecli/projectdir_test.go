@@ -58,3 +58,34 @@ func TestTranscriptPathFallsBackToRawName(t *testing.T) {
 		t.Fatalf("subdirectory name as given: %q, want %q", got, p)
 	}
 }
+
+// TestProjectDirNamesOfARemovedFolder covers a working directory that is not on disk any more: its nearest existing
+// parent is resolved and the rest appended, so the resolved name is the one claude used while the folder existed.
+func TestProjectDirNamesOfARemovedFolder(t *testing.T) {
+	gone := func(p string) (string, error) {
+		if p == filepath.FromSlash("/link") {
+			return "/real", nil
+		}
+		return "", &os.PathError{Op: "lstat", Path: p, Err: os.ErrNotExist}
+	}
+	if got := projectDirNames("/link/task/app", gone); !slices.Equal(got, []string{"-real-task-app", "-link-task-app"}) {
+		t.Fatalf("removed folder under a symlink: %v", got)
+	}
+	nothing := func(p string) (string, error) { return "", &os.PathError{Op: "lstat", Path: p, Err: os.ErrNotExist} }
+	if got := projectDirNames("/a/b", nothing); !slices.Equal(got, []string{"-a-b"}) {
+		t.Fatalf("nothing on disk: %v", got)
+	}
+	real := t.TempDir()
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Skip("symlinks are not available here:", err)
+	}
+	resolved, err := filepath.EvalSymlinks(real)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cwd := filepath.Join(link, "task", "app")
+	if got := ProjectDirNames(cwd); len(got) != 2 || got[0] != EncodeProjectDir(filepath.Join(resolved, "task", "app")) || got[1] != EncodeProjectDir(cwd) {
+		t.Fatalf("removed folder on disk: %v", got)
+	}
+}

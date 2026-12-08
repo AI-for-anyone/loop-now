@@ -223,14 +223,14 @@ func branchWorkspaceBlock(w taskmodel.Workspace, b taskmodel.WorkspaceBranch, jo
 }
 
 // instanceWorkspace is where the task instance of the Agent works in the task's workspace: its branch's worktree or
-// copy for an Agent that works in a branch (while that exists, unless all is true), else the task's worktree or copy.
-func instanceWorkspace(r *taskmodel.Record, agent uuid.UUID, all bool) string {
+// copy for an Agent that works in a branch (while that exists), else the task's worktree or copy.
+func instanceWorkspace(r *taskmodel.Record, agent uuid.UUID) string {
 	w := r.View.Workspace
 	if w == nil {
 		return ""
 	}
 	if branch := r.View.Workflow.AgentBranch(agent); branch != "" {
-		if b := w.Branch(branch); b != nil && (all || b.State == taskmodel.WorkspaceStateActive) {
+		if b := w.Branch(branch); b != nil && b.State == taskmodel.WorkspaceStateActive {
 			return b.Path
 		}
 	}

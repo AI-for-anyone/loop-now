@@ -403,7 +403,7 @@ func TestForkGitWorktreesMergeAtJoin(t *testing.T) {
 	seen := map[string]string{}
 	f.begin(t, func(ctx context.Context, n taskmodel.NodeRun, r taskmodel.Record) (*string, string, bool) {
 		if n.Branch != nil {
-			path := instanceWorkspace(&r, n.AgentID, false)
+			path := instanceWorkspace(&r, n.AgentID)
 			mu.Lock()
 			seen[n.StepID] = path
 			mu.Unlock()
@@ -452,7 +452,7 @@ func TestForkGitConflictGoesToTheJoinStep(t *testing.T) {
 	f.begin(t, func(ctx context.Context, n taskmodel.NodeRun, r taskmodel.Record) (*string, string, bool) {
 		switch {
 		case n.Branch != nil:
-			commitIn(t, git, instanceWorkspace(&r, n.AgentID, false), "README", "from "+n.StepID+"\n")
+			commitIn(t, git, instanceWorkspace(&r, n.AgentID), "README", "from "+n.StepID+"\n")
 		case n.StepID == "verify":
 			text := nodeText(t, f.s, n.ID)
 			if !strings.Contains(text, "Merging branch web (task/1-forked--web) into the task branch stopped on a conflict in: README") || !strings.Contains(text, "Already merged: server (task/1-forked--server)") ||
@@ -512,7 +512,7 @@ func TestForkCopyWorkspaces(t *testing.T) {
 	setWorkspace(t, f.s, f.id, &taskmodel.Workspace{Mode: taskmodel.WorkspaceModeCopy, Folder: src, Path: path, State: taskmodel.WorkspaceStateActive, Copy: &taskmodel.WorkspaceCopy{Files: 1, Bytes: 6}})
 	f.begin(t, func(ctx context.Context, n taskmodel.NodeRun, r taskmodel.Record) (*string, string, bool) {
 		if n.Branch != nil {
-			dir := instanceWorkspace(&r, n.AgentID, false)
+			dir := instanceWorkspace(&r, n.AgentID)
 			if _, err := os.Stat(filepath.Join(dir, "notes.md")); err != nil {
 				t.Errorf("the branch's copy lacks the task's files: %v", err)
 			}

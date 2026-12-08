@@ -213,7 +213,7 @@ func (s *Source) workspaceSnapshot(ctx context.Context, inst store.TaskInstance,
 		return nil
 	}
 	// A step in a parallel branch works in its branch's own worktree or copy.
-	path := instanceWorkspace(r, inst.AgentID, false)
+	path := instanceWorkspace(r, inst.AgentID)
 	if !within(s.WorktreeRoot(), path) {
 		return errors.New("the task's workspace is not under Loop Now's worktree folder")
 	}
