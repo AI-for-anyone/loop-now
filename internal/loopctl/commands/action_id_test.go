@@ -60,8 +60,9 @@ func TestActionIDMadeWhenLeftOut(t *testing.T) {
 			r := e.run(tc.args...)
 			r.ok(t)
 			id := sentAction(t, s)
-			if !commands.IsUUID(id) {
-				t.Fatalf("no actionId was made: %q", id)
+			// A UUID version 7 of the RFC 9562 variant.
+			if !commands.IsUUID(id) || id[14] != '7' || !strings.ContainsRune("89ab", rune(id[19])) {
+				t.Fatalf("no UUID v7 actionId was made: %q", id)
 			}
 			if r.Env.Meta.ActionID != id {
 				t.Fatalf("meta.actionId %q is not the one sent (%q): %s", r.Env.Meta.ActionID, id, r.Stdout)

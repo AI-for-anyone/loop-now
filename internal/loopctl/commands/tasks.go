@@ -2,19 +2,21 @@ package commands
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode/utf8"
-
-	"github.com/google/uuid"
 
 	"loop-now/internal/loopctl/cli"
 	"loop-now/internal/loopctl/conn"
@@ -232,12 +234,17 @@ func taskAction(inv *cli.Invocation) (string, error) {
 	return usedAction(inv, id), nil
 }
 
-// newActionID makes the actionId of a write whose caller left it out.
+// newActionID makes the actionId of a write whose caller left it out: a UUID version 7 (the time in milliseconds, then random bits),
+// made with the standard library only, as loopctl depends on no third-party package.
 func newActionID() string {
-	if id, err := uuid.NewV7(); err == nil {
-		return id.String()
-	}
-	return uuid.NewString()
+	var b [16]byte
+	rand.Read(b[6:])
+	var ms [8]byte
+	binary.BigEndian.PutUint64(ms[:], uint64(time.Now().UnixMilli()))
+	copy(b[:6], ms[2:])
+	b[6] = b[6]&0x0f | 0x70
+	b[8] = b[8]&0x3f | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
 }
 
 // usedAction records the actionId a write sends, for the output's meta.
@@ -254,9 +261,9 @@ func actionResult(id string) func(any, error) (any, error) {
 	return func(data any, err error) (any, error) {
 		var e *output.Error
 		if id != "" && errors.As(err, &e) && unknownOutcome(e) {
-			copy := *e
-			copy.Message += " It may have been done anyway: check before resending. To resend this same action, give actionId " + id + " again."
-			return data, &copy
+			noted := *e
+			noted.Message += " It may have been done anyway: check before resending. To resend this same action, give actionId " + id + " again."
+			return data, &noted
 		}
 		return data, err
 	}
