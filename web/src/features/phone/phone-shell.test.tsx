@@ -14,11 +14,13 @@ import {
   makePermissionRequest,
   makeRun,
   makeStatus,
+  platformAgentsUrl,
   toListItem,
 } from '@/test/api'
 import { renderChat } from '@/test/chat'
 import { agentParty, consoleParty, makeInboxMessage, pendingOf } from '@/test/inbox'
 import { tasksPath } from '@/api/tasks'
+import { agentPath } from '@/lib/scope'
 import { defaultProject, projectsUrl } from '@/test/api'
 import { makeTaskDetail, taskListHandler } from '@/test/tasks'
 import { renderRoutes } from '@/test/render'
@@ -113,6 +115,45 @@ describe('phone shell', () => {
     await waitFor(() => expect(answers).toEqual([{ id: push.id, body: { decision: 'approve' } }]))
   })
 
+  it('a request to change projects or Agents docks too: what changes scrolls in a few lines, and Approve answers it', async () => {
+    const createLead = makePermissionRequest({
+      agentId: agent.id,
+      runId: running.id,
+      kind: 'manage',
+      title: 'Coordinator wants to create the Agent lead in the project hello-world as its Manager',
+      detail: null,
+      manage: {
+        action: 'create_agent',
+        target: { kind: 'agent', id: null, name: 'lead', projectId: defaultProject.id, projectName: 'hello-world' },
+        asker: { agentId: agent.id, name: 'Coordinator', projectId: null, projectName: null, isManager: false, permissionMode: 'supervised' },
+        changes: [
+          { field: 'name', from: null, to: 'lead' },
+          { field: 'project', from: null, to: 'hello-world' },
+          { field: 'manager', from: null, to: 'lead' },
+        ],
+        createsFolder: false,
+      },
+    })
+    const answers: string[] = []
+    const answer = http.post(apiUrl('/permission-requests/:id/answer'), ({ params }) => {
+      answers.push(String(params.id))
+      return HttpResponse.json({ ...createLead, state: 'approved', answeredAt: '2026-10-12T08:01:00Z', answeredVia: 'this_computer' })
+    })
+    const { user, emit } = await renderChat({ agent, messages: [makeMessage({ text: 'Set up a project', run: running })], handlers: [answer, peers] })
+    await emit('snapshot', snapshot([createLead]))
+    const dock = await waitFor(() => {
+      const element = document.querySelector<HTMLElement>('[data-approval-dock]')
+      if (!element) throw new Error('nothing docked')
+      return element
+    })
+    const card = dock.querySelector<HTMLElement>('[data-manage]')!
+    expect(card).toHaveAttribute('data-layout', 'dock')
+    expect(within(card.querySelector<HTMLElement>('[data-dock-detail]')!).getByText('hello-world')).toBeInTheDocument()
+    expect(document.querySelectorAll('[data-permission-request]')).toHaveLength(1)
+    await user.click(within(dock).getByRole('button', { name: 'Approve' }))
+    await waitFor(() => expect(answers).toEqual([createLead.id]))
+  })
+
   it("the docked request is rejected with a reason in place", async () => {
     const answers: Schemas['PermissionAnswer'][] = []
     const answer = http.post(apiUrl('/permission-requests/:id/answer'), async ({ request }) => {
@@ -201,6 +242,26 @@ describe('phone shell', () => {
     const back = await within(await bar()).findByRole('link', { name: 'Settings' })
     expect(back).toHaveAttribute('href', '/settings')
     expect(router.state.location.pathname).toBe('/settings/general')
+  })
+
+  it('Settings offers Get started while the first run is not done: it leads back to the Guide, and is gone once the first run is done', async () => {
+    const guide = makeAgent({ id: '00000000-0000-7000-8000-00000000a009', scope: 'platform', projectId: null, name: 'Guide' })
+    server.use(http.get(platformAgentsUrl, () => HttpResponse.json({ agents: [toListItem(guide)] })), http.get(agentsUrl, () => HttpResponse.json({ agents: [] })), ...baseHandlers([guide]))
+    window.localStorage.setItem('loop-now.firstRun', JSON.stringify({ guideId: guide.id }))
+    const user = userEvent.setup()
+    const first = renderRoutes(routes, '/settings')
+    const start = await screen.findByRole('link', { name: /Get started/ })
+    expect(start).toHaveAttribute('href', '/start')
+    // An AI coding tool is ready and the Guide exists; seeing the Guide's last reply is the step left.
+    await waitFor(() => expect(start).toHaveTextContent('1 step left'))
+    await user.click(start)
+    await waitFor(() => expect(first.router.state.location.pathname).toBe(agentPath({ kind: 'platform' }, guide.id, 'chat')))
+    first.unmount()
+
+    window.localStorage.setItem('loop-now.firstRun', JSON.stringify({ guideId: guide.id, done: true }))
+    renderRoutes(routes, '/settings')
+    await screen.findByRole('region', { name: 'Platform' })
+    expect(screen.queryByRole('link', { name: /Get started/ })).toBeNull()
   })
 
   it('inside the phone app the console tells the app it draws its own bar and offers the app actions', async () => {

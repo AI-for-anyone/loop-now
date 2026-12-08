@@ -11,7 +11,7 @@ The hierarchy is **Organization → Project → Agent**, plus platform-wide agen
 - A project can designate a **Manager**. The Manager is a regular agent with a coordination role: you talk to it, and it delegates through the project's task workflow.
 - Every agent gets the built-in Skill `loopctl` (the Inbox, tasks and the rest of the platform's commands). The Manager also gets `loop-now-manager`, on how to plan a task's flow from its content, finish it sooner and check it well; it moves with the role and updates with Loop Now.
 
-People configure permissions; a Manager can only choose agents that are already configured and cannot grant new access on the fly.
+Agents can manage too, each change approved by you. A **platform agent** can create, rename and delete projects, set or clear a project's Manager, and create, change and delete agents anywhere; a **Manager** can create, change and delete the agents of its own project. Each change asks you first with a card that shows exactly what changes (name, project, folder, CLI and model, permission mode, working folder, role, Prompt) and who asks; an agent in full mode is not asked, except for a delete, which always asks. Answered changes stay in the conversation as one line, which is also the record of who changed what. An agent never gives another agent (or itself) a looser permission mode than its own, and accounts, credentials, "use local config" and Chrome access stay yours to give.
 
 ## Conversations and context
 

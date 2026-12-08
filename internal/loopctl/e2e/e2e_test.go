@@ -83,8 +83,9 @@ func TestAgentIdentity(t *testing.T) {
 	// An address that cannot be resolved, and an address with #taskID (not supported in the first version).
 	ag.run("inbox", "send", "Default project/missing", "--text", "x").fails(t, "not_found", 7)
 	ag.run("inbox", "send", "Default project/Review assistant#0192f1a2", "--text", "x").fails(t, "not_found", 7)
-	// The Agent identity cannot use admin commands, and cannot view by thread either.
-	ag.run("agent", "list", "--platform").fails(t, "command_not_allowed", 2)
+	// An Agent that is neither a platform Agent nor a Manager is refused the manage operations by the server, and
+	// cannot view by thread either.
+	ag.run("agent", "list", "--platform").fails(t, "forbidden", 6)
 	ag.run("inbox", "threads").fails(t, "command_not_allowed", 2)
 }
 

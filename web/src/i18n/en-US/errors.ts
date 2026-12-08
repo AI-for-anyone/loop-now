@@ -74,6 +74,8 @@ export const errors = {
     background_task_not_found: 'No such background task',
     background_task_ended: 'This background task has already ended',
     permission_request_answered: 'This request has already been answered',
+    approval_denied: 'The person rejected this change',
+    approval_timeout: 'No one answered in time, so nothing changed',
     task_workspace_not_kept: 'This worktree is no longer kept, or the task has not ended',
     internal_error: 'Internal server error',
   },

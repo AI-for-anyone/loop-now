@@ -5,7 +5,7 @@ export const settings = {
   tabs: {
     nav: 'Global settings sections',
     general: 'General & Appearance',
-    runtimes: 'Runtimes',
+    runtimes: 'AI coding tools',
     workspace: 'Workspace & Local Mode',
     devices: 'Remote access',
     terminal: 'Terminal',

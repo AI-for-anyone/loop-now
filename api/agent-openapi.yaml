@@ -26,6 +26,7 @@ tags:
   - name: sleep
   - name: conversation
   - name: browser
+  - name: manage
 
 paths:
   /agents/status:
@@ -1820,6 +1821,390 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+    post:
+      tags: [manage]
+      operationId: createManagedProject
+      x-agent-only: true
+      summary: Create a project (with its folder)
+      description: |
+        Platform Agents only (403 for any other Agent). A folder is bound as the project's local directory and created when missing, as part of the
+        approved action (ProjectCreate.folder).
+        Asked about first (a PermissionRequest of kind manage, see PermissionManage) unless the calling instance's
+        permission mode is full; the call waits for the answer, also after the reply ended (a CLI may leave the command
+        running). Rejected: 403 approval_denied; not answered before the call ended (the CLI stopped the command) or 9
+        minutes passed: 409 approval_timeout. In both cases nothing changes. Once approved, it is checked again as it is
+        then: when what the card showed no longer holds (the caller's role or permission mode, the target, or a value it
+        changes changed meanwhile), nothing changes either: 412 precondition_failed; read it again and ask again.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProjectCreate" }
+      responses:
+        "201":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+  /projects/{projectId}:
+    parameters:
+      - $ref: "#/components/parameters/ManagedProjectRef"
+    get:
+      tags: [manage]
+      operationId: getManagedProject
+      x-agent-only: true
+      summary: Show a project
+      description: |
+        A platform Agent any project; a project's Manager its own.
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The project
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [manage]
+      operationId: renameManagedProject
+      x-agent-only: true
+      summary: Rename a project; the addresses of its Agents change with it
+      description: |
+        Platform Agents only (403 for any other Agent).
+        Asked about first (a PermissionRequest of kind manage, see PermissionManage) unless the calling instance's
+        permission mode is full; the call waits for the answer, also after the reply ended (a CLI may leave the command
+        running). Rejected: 403 approval_denied; not answered before the call ended (the CLI stopped the command) or 9
+        minutes passed: 409 approval_timeout. In both cases nothing changes. Once approved, it is checked again as it is
+        then: when what the card showed no longer holds (the caller's role or permission mode, the target, or a value it
+        changes changed meanwhile), nothing changes either: 412 precondition_failed; read it again and ask again.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProjectUpdate" }
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The renamed project
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+    delete:
+      tags: [manage]
+      operationId: deleteManagedProject
+      x-agent-only: true
+      summary: Delete a project whose Agents are all idle (as deleteProject)
+      description: |
+        Platform Agents only (403 for any other Agent). Always asked about, also in full mode; 409 agent_not_idle as deleteProject, checked before asking
+        and again when approved.
+        Asked about first (a PermissionRequest of kind manage, see PermissionManage) unless the calling instance's
+        permission mode is full; the call waits for the answer, also after the reply ended (a CLI may leave the command
+        running). Rejected: 403 approval_denied; not answered before the call ended (the CLI stopped the command) or 9
+        minutes passed: 409 approval_timeout. In both cases nothing changes. Once approved, it is checked again as it is
+        then: when what the card showed no longer holds (the caller's role or permission mode, the target, or a value it
+        changes changed meanwhile), nothing changes either: 412 precondition_failed; read it again and ask again.
+      responses:
+        "204":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: Deleted
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+  /projects/{projectId}/manager:
+    parameters:
+      - $ref: "#/components/parameters/ManagedProjectRef"
+    put:
+      tags: [manage]
+      operationId: setManagedProjectManager
+      x-agent-only: true
+      summary: Make an Agent of the project its Manager
+      description: |
+        Platform Agents only (403 for any other Agent).
+        Asked about first (a PermissionRequest of kind manage, see PermissionManage) unless the calling instance's
+        permission mode is full; the call waits for the answer, also after the reply ended (a CLI may leave the command
+        running). Rejected: 403 approval_denied; not answered before the call ended (the CLI stopped the command) or 9
+        minutes passed: 409 approval_timeout. In both cases nothing changes. Once approved, it is checked again as it is
+        then: when what the card showed no longer holds (the caller's role or permission mode, the target, or a value it
+        changes changed meanwhile), nothing changes either: 412 precondition_failed; read it again and ask again.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProjectManagerSet" }
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The project
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+    delete:
+      tags: [manage]
+      operationId: clearManagedProjectManager
+      x-agent-only: true
+      summary: Remove the project's Manager
+      description: |
+        Platform Agents only (403 for any other Agent).
+        Asked about first (a PermissionRequest of kind manage, see PermissionManage) unless the calling instance's
+        permission mode is full; the call waits for the answer, also after the reply ended (a CLI may leave the command
+        running). Rejected: 403 approval_denied; not answered before the call ended (the CLI stopped the command) or 9
+        minutes passed: 409 approval_timeout. In both cases nothing changes. Once approved, it is checked again as it is
+        then: when what the card showed no longer holds (the caller's role or permission mode, the target, or a value it
+        changes changed meanwhile), nothing changes either: 412 precondition_failed; read it again and ask again.
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The project
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
+  /projects/{projectId}/agents:
+    parameters:
+      - $ref: "#/components/parameters/ManagedProjectRef"
+    get:
+      tags: [manage]
+      operationId: listManagedProjectAgents
+      x-agent-only: true
+      summary: List the project's Agents
+      description: |
+        A platform Agent any project; a project's Manager its own.
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The Agents, by name
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ManagedAgentList" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [manage]
+      operationId: createManagedProjectAgent
+      x-agent-only: true
+      summary: Create an Agent in the project
+      description: |
+        A platform Agent may do this in any project and on the platform; a project's current Manager only in its own
+        project (403 otherwise, and for platform Agents). A task instance is authorized as its Agent is now, and asks in its
+        own permission mode.
+        manager: true also makes it the project's Manager in the same action (platform Agents only).
+        Without permissionMode the new Agent gets the default, or the caller's mode when the default is looser.
+        Limits: the permission mode the Agent ends up with is never looser than the caller's (403); useLocalConfig and
+        chromeAccess, accounts, credentials and CLI selections stay the person's (403 when given).
+        Asked about first (a PermissionRequest of kind manage, see PermissionManage) unless the calling instance's
+        permission mode is full; the call waits for the answer, also after the reply ended (a CLI may leave the command
+        running). Rejected: 403 approval_denied; not answered before the call ended (the CLI stopped the command) or 9
+        minutes passed: 409 approval_timeout. In both cases nothing changes. Once approved, it is checked again as it is
+        then: when what the card showed no longer holds (the caller's role or permission mode, the target, or a value it
+        changes changed meanwhile), nothing changes either: 412 precondition_failed; read it again and ask again.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AgentCreate" }
+      responses:
+        "201":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ManagedAgent" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+  /platform/agents:
+    get:
+      tags: [manage]
+      operationId: listManagedPlatformAgents
+      x-agent-only: true
+      summary: List the platform's Agents
+      description: |
+        Platform Agents only (403 for any other Agent).
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The Agents, by name
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ManagedAgentList" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [manage]
+      operationId: createManagedPlatformAgent
+      x-agent-only: true
+      summary: Create a platform Agent
+      description: |
+        Platform Agents only (403 for any other Agent).
+        Without permissionMode the new Agent gets the default, or the caller's mode when the default is looser.
+        Limits: the permission mode the Agent ends up with is never looser than the caller's (403); useLocalConfig and
+        chromeAccess, accounts, credentials and CLI selections stay the person's (403 when given).
+        Asked about first (a PermissionRequest of kind manage, see PermissionManage) unless the calling instance's
+        permission mode is full; the call waits for the answer, also after the reply ended (a CLI may leave the command
+        running). Rejected: 403 approval_denied; not answered before the call ended (the CLI stopped the command) or 9
+        minutes passed: 409 approval_timeout. In both cases nothing changes. Once approved, it is checked again as it is
+        then: when what the card showed no longer holds (the caller's role or permission mode, the target, or a value it
+        changes changed meanwhile), nothing changes either: 412 precondition_failed; read it again and ask again.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AgentCreate" }
+      responses:
+        "201":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ManagedAgent" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+  /agents:
+    get:
+      tags: [manage]
+      operationId: findManagedAgents
+      x-agent-only: true
+      summary: Find an Agent the caller may manage by its address; 0 or 1 item
+      description: |
+        The address is written as an Inbox recipient address (a short name is looked up in the caller's project, or on
+        the platform for a platform Agent); an ID is also accepted. Agents the caller may not manage are not listed.
+      parameters:
+        - name: address
+          in: query
+          required: true
+          schema: { type: string, minLength: 1 }
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: Matching Agents
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ManagedAgentList" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+  /agents/{agentId}:
+    parameters:
+      - $ref: "#/components/parameters/ManagedAgentId"
+    get:
+      tags: [manage]
+      operationId: getManagedAgent
+      x-agent-only: true
+      summary: Show an Agent the caller may manage
+      description: |
+        A platform Agent may do this in any project and on the platform; a project's current Manager only in its own
+        project (403 otherwise, and for platform Agents). A task instance is authorized as its Agent is now, and asks in its
+        own permission mode.
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The Agent
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ManagedAgent" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [manage]
+      operationId: updateManagedAgent
+      x-agent-only: true
+      summary: Change an Agent's name, model, Prompt, working folder, permission mode, thinking level or service tier
+      description: |
+        A platform Agent may do this in any project and on the platform; a project's current Manager only in its own
+        project (403 otherwise, and for platform Agents). A task instance is authorized as its Agent is now, and asks in its
+        own permission mode.
+        A Prompt change needs expectedPromptVersion as updateAgent (412 when stale).
+        Limits: the permission mode the Agent ends up with is never looser than the caller's (403); useLocalConfig and
+        chromeAccess, accounts, credentials and CLI selections stay the person's (403 when given). An Agent whose mode is looser than
+        the caller's cannot be changed by it at all.
+        Asked about first (a PermissionRequest of kind manage, see PermissionManage) unless the calling instance's
+        permission mode is full; the call waits for the answer, also after the reply ended (a CLI may leave the command
+        running). Rejected: 403 approval_denied; not answered before the call ended (the CLI stopped the command) or 9
+        minutes passed: 409 approval_timeout. In both cases nothing changes. Once approved, it is checked again as it is
+        then: when what the card showed no longer holds (the caller's role or permission mode, the target, or a value it
+        changes changed meanwhile), nothing changes either: 412 precondition_failed; read it again and ask again.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AgentUpdate" }
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The changed Agent
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ManagedAgent" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+    delete:
+      tags: [manage]
+      operationId: deleteManagedAgent
+      x-agent-only: true
+      summary: Delete an idle Agent (as deleteAgent)
+      description: |
+        A platform Agent may do this in any project and on the platform; a project's current Manager only in its own
+        project (403 otherwise, and for platform Agents). A task instance is authorized as its Agent is now, and asks in its
+        own permission mode. An Agent never deletes itself, and a Manager never removes itself.
+        Always asked about, also in full mode; 409 agent_not_idle when it is busy, checked before asking and again when
+        approved.
+        Asked about first (a PermissionRequest of kind manage, see PermissionManage) unless the calling instance's
+        permission mode is full; the call waits for the answer, also after the reply ended (a CLI may leave the command
+        running). Rejected: 403 approval_denied; not answered before the call ended (the CLI stopped the command) or 9
+        minutes passed: 409 approval_timeout. In both cases nothing changes. Once approved, it is checked again as it is
+        then: when what the card showed no longer holds (the caller's role or permission mode, the target, or a value it
+        changes changed meanwhile), nothing changes either: 412 precondition_failed; read it again and ask again.
+      responses:
+        "204":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: Deleted
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
   /inbox/threads/{threadId}/read:
     {
       "parameters": [
@@ -1960,6 +2345,17 @@ components:
       schema: { type: string, minLength: 1 }
 
   parameters:
+    ManagedProjectRef:
+      name: projectId
+      in: path
+      required: true
+      description: The project's ID or its name
+      schema: { type: string, minLength: 1 }
+    ManagedAgentId:
+      name: agentId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
     ThreadId:
       {
         "in": "path",
@@ -1995,6 +2391,12 @@ components:
       schema: { type: integer, minimum: 1, default: 20 }
 
   responses:
+    PreconditionFailed:
+      headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+      description: The Prompt edit version (expectedPromptVersion) is stale, or what an approved manage card showed changed before it was made (`precondition_failed`)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
     Conflict:
       headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
       description: |
@@ -2526,7 +2928,7 @@ components:
       {
         "description": "- not_found: the resource does not exist (404)
 - validation_failed: validation failed (422)
-- precondition_failed: a version precondition of the request does not match (If-Match or the Prompt edit version, 412)
+- precondition_failed: a version precondition of the request does not match (If-Match or the Prompt edit version), or what an approved manage card showed changed before it was made (412)
 - payload_too_large: exceeds the size limit (413)
 - agent_busy: the Agent is busy and the request chose neither interrupt nor queue (409)
 - runtime_in_use: a local ACP command cannot be removed while Agents run on it (409, details is RuntimeInUseDetails)
@@ -2547,6 +2949,8 @@ components:
 - background_task_not_found: the Agent has no background task with this id (404)
 - background_task_ended: the background task to stop has already ended (409, details is BackgroundTaskEndedDetails)
 - permission_request_answered: the permission request has already been answered or cancelled (409, details is PermissionRequestAnsweredDetails)
+- approval_denied: the person rejected what an Agent asked to change in projects or Agents (a manage permission request); nothing was changed (403; the message carries the reason they typed)
+- approval_timeout: no one answered what an Agent asked to change before the wait ended (the call ended, or 9 minutes passed); nothing was changed (409)
 - task_workspace_not_kept: the task's workspace can be removed only after the task has ended and when the workspace was kept (409)
 - action_conflict: the same actionId was used for an action with different content (409)
 - plugin_source_failed: the plugin source could not be fetched, or installing its dependencies failed (422)
@@ -2642,7 +3046,9 @@ components:
           "background_task_not_found",
           "background_task_ended",
           "permission_request_answered",
-          "task_workspace_not_kept"
+          "task_workspace_not_kept",
+          "approval_denied",
+          "approval_timeout"
         ],
         "type": "string"
       }
@@ -9236,7 +9642,7 @@ components:
         answer counts. Stopping the reply, the reply ending otherwise or the runtime's process exiting cancels the
         requests still pending (the runtime is told no).
       type: object
-      required: [id, agentId, runId, taskId, nodeRunId, runtime, kind, title, detail, createdAt, state, answeredAt, reason, browser]
+      required: [id, agentId, runId, taskId, nodeRunId, runtime, kind, title, detail, createdAt, state, answeredAt, answeredVia, reason, browser, manage]
       additionalProperties: false
       properties:
         id: { type: string, format: uuid }
@@ -9247,9 +9653,9 @@ components:
         runtime: { $ref: "#/components/schemas/AgentRuntime" }
         kind:
           type: string
-          enum: [command, file_change, tool, network, other]
-          description: command, a shell command; file_change, changing files; tool, another tool (an MCP tool, a web fetch); network, network access outside the sandbox; other, anything else
-        title: { type: string, description: "What is asked, in a short line (as the runtime says it)" }
+          enum: [command, file_change, tool, network, other, manage]
+          description: command, a shell command; file_change, changing files; tool, another tool (an MCP tool, a web fetch); network, network access outside the sandbox; other, anything else; manage, an Agent creating, changing or deleting a project or an Agent through loopctl (see manage)
+        title: { type: string, description: "What is asked, in a short line (as the runtime says it; for manage, as Loop Now says it)" }
         detail:
           type: [string, "null"]
           description: |
@@ -9267,13 +9673,27 @@ components:
           type: string
           enum: [pending, approved, rejected, cancelled]
         answeredAt: { type: [string, "null"], format: date-time }
+        answeredVia:
+          description: |
+            How it was answered: this_computer, in the console on this computer; remote, in the console through remote
+            access (a phone or another paired device); inbox, as its Inbox question; full_mode, approved without asking
+            because the Agent's permission mode is full (only manage requests are recorded that way, so the record of
+            who changed what stays complete). null while pending, when cancelled, and for requests answered before
+            Loop Now recorded it.
+          type: [string, "null"]
+          enum: [this_computer, remote, inbox, full_mode, null]
         reason:
           type: [string, "null"]
-          description: On a rejected request, what the person typed, which the runtime was given; on a cancelled one, why (reply_stopped, reply_ended, process_exited); null otherwise
+          description: On a rejected request, what the person typed, which the runtime was given; on a cancelled one, why (reply_stopped, reply_ended, process_exited, or for manage call_ended when the loopctl call ended and timed_out when no one answered in time); null otherwise
         browser:
           description: For a browser action (Loop Now's browser tools), what it does and on which site; it can then also be answered with approve_site. null for anything else.
           anyOf:
             - $ref: "#/components/schemas/PermissionBrowserAction"
+            - type: "null"
+        manage:
+          description: For kind manage, exactly what the Agent asks to change; null for anything else.
+          anyOf:
+            - $ref: "#/components/schemas/PermissionManage"
             - type: "null"
 
     PermissionBrowserAction:
@@ -9294,6 +9714,296 @@ components:
         site: { type: string, description: "The site it acts on (see BrowserSiteGrant.site); approve_site remembers it" }
         pageTitle: { type: [string, "null"], description: "The title of the tab it acts on; null when it opens a new tab" }
 
+    PermissionManage:
+      description: |
+        What an Agent asks to change in projects and Agents (a permission request of kind manage). A platform Agent may
+        create, rename and delete projects, set and clear their Manager, and create, change and delete Agents in any
+        project and on the platform; a project's current Manager may create, change and delete Agents in its own project
+        (see the Agent API's manage operations). Each action is asked about with such a request and waits for the
+        answer, unless the asking Agent's permission mode is full; deleting is always asked about. An action done in full
+        mode is still recorded, approved, with answeredVia full_mode. Loop Now checks that the Agent may do it before it
+        asks, and does it only when approved.
+      type: object
+      required: [action, target, asker, changes, createsFolder]
+      additionalProperties: false
+      properties:
+        action:
+          type: string
+          enum: [create_project, rename_project, delete_project, set_manager, clear_manager, create_agent, update_agent, delete_agent]
+        target: { $ref: "#/components/schemas/PermissionManageTarget" }
+        asker: { $ref: "#/components/schemas/PermissionManageAsker" }
+        changes:
+          description: |
+            What changes, in this order: name, project, folder, model, permissionMode, workingDirectory, thinkingLevel,
+            serviceTier, manager, prompt. A create lists what the new project or Agent gets (from null); an update only
+            what changes (from, to); a delete what goes (to null).
+          type: array
+          items: { $ref: "#/components/schemas/PermissionManageChange" }
+        createsFolder:
+          type: boolean
+          description: For create_project with a folder, true when the folder does not exist yet and is created on approval; false otherwise
+
+    PermissionManageTarget:
+      description: The project or Agent the action is about
+      type: object
+      required: [kind, id, name, projectId, projectName]
+      additionalProperties: false
+      properties:
+        kind: { type: string, enum: [project, agent] }
+        id:
+          type: [string, "null"]
+          format: uuid
+          description: Its ID; for a create, null until it is approved and done
+        name: { type: string, description: "Its name (for a rename, the current name)" }
+        projectId:
+          type: [string, "null"]
+          format: uuid
+          description: For an Agent, its project; null for a platform Agent, and for kind project its own ID
+        projectName: { type: [string, "null"], description: "For an Agent, its project's name; null for a platform Agent, and for kind project its own name" }
+
+    PermissionManageAsker:
+      description: The Agent that asks, as it is when it asks
+      type: object
+      required: [agentId, name, projectId, projectName, isManager, permissionMode]
+      additionalProperties: false
+      properties:
+        agentId: { type: string, format: uuid }
+        name: { type: string }
+        projectId: { type: [string, "null"], format: uuid, description: "Its project; null for a platform Agent" }
+        projectName: { type: [string, "null"] }
+        isManager: { type: boolean, description: "Whether it is its project's Manager" }
+        permissionMode: { $ref: "#/components/schemas/PermissionMode" }
+
+    PermissionManageChange:
+      description: |
+        One thing that changes. Values are plain text: name and project are names; folder and workingDirectory absolute
+        paths; model is `<provider>/<modelId>` (see ModelRef); permissionMode, thinkingLevel and serviceTier their enum
+        values; manager the name of the project's Manager (from: the current one, to: the new one; null: none); prompt
+        the Prompt's text, at most 16 KiB; for a Prompt that changes (from and to both set) only the part that differs, with up to
+        three unchanged lines around it, so the change shows however long the Prompt is. Text left out at either end is
+        marked "…". A Prompt counts as changed when its full text differs. null is none (a new value, a removed one).
+      type: object
+      required: [field, from, to]
+      additionalProperties: false
+      properties:
+        field:
+          type: string
+          enum: [name, project, folder, model, permissionMode, workingDirectory, thinkingLevel, serviceTier, manager, prompt]
+        from: { type: [string, "null"] }
+        to: { type: [string, "null"] }
+
+    ManagedAgent:
+      description: An Agent as the Agent API's manage operations show it (no credentials, accounts or CLI selections)
+      type: object
+      required: [id, scope, projectId, projectName, isManager, name, address, model, runtime, prompt, promptVersion, workingDirectory, useLocalConfig, chromeAccess, permissionMode, thinkingLevel, serviceTier, busy, createdAt, updatedAt]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        scope: { $ref: "#/components/schemas/AgentScope" }
+        projectId: { type: [string, "null"], format: uuid }
+        projectName: { type: [string, "null"] }
+        isManager: { type: boolean }
+        name: { type: string }
+        address: { type: [string, "null"], description: "Inbox address, as Agent.address" }
+        model: { $ref: "#/components/schemas/ModelRef" }
+        runtime: { $ref: "#/components/schemas/AgentRuntime" }
+        prompt: { type: string }
+        promptVersion: { type: integer, format: int64, minimum: 1 }
+        workingDirectory: { type: [string, "null"] }
+        useLocalConfig: { type: boolean }
+        chromeAccess: { type: boolean }
+        permissionMode: { $ref: "#/components/schemas/PermissionMode" }
+        thinkingLevel:
+          anyOf:
+            - $ref: "#/components/schemas/ThinkingLevel"
+            - type: "null"
+        serviceTier:
+          anyOf:
+            - $ref: "#/components/schemas/CodexServiceTier"
+            - type: "null"
+        busy: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    ManagedAgentList:
+      type: object
+      required: [agents]
+      additionalProperties: false
+      properties:
+        agents:
+          type: array
+          items: { $ref: "#/components/schemas/ManagedAgent" }
+
+    Project:
+      type: object
+      required: [id, organizationId, name, isDefault, managerAgentId, agentCount, createdAt, updatedAt]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        organizationId: { type: string, format: uuid }
+        name: { type: string }
+        isDefault:
+          description: The default project can be renamed but not deleted
+          type: boolean
+        managerAgentId:
+          description: The Agent acting as Manager; null when none is set
+          type: [string, "null"]
+          format: uuid
+        agentCount:
+          description: Number of non-deleted Agents in the project
+          type: integer
+          minimum: 0
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    ProjectCreate:
+      description: The project name is unique among the organization's non-deleted projects, and a duplicate returns 409 name_conflict; names of deleted projects can be reused
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name: { $ref: "#/components/schemas/EntityName" }
+        folder:
+          type: string
+          minLength: 1
+          description: |
+            A folder on this computer bound as the project's first local directory (see putProjectLocalDirectories):
+            an absolute path, or one starting with `~/` for the home folder of the person running Loop Now. It is
+            created, with its parents, when it does not exist yet. A path that is not absolute, that exists and is not a
+            folder, or that a local directory may not be (see putProjectLocalDirectories, for example one with a control
+            character) returns 422 (field folder), checked before an Agent's request is asked about. The project, its local
+            directory and the folder are made together or not at all; folders made for a create that fails are removed
+            again (a folder that was there before is left alone). Omitted: the project gets no local directory.
+
+    ProjectUpdate:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name: { $ref: "#/components/schemas/EntityName" }
+
+    ProjectManagerSet:
+      type: object
+      required: [agentId]
+      additionalProperties: false
+      properties:
+        agentId: { type: string, format: uuid }
+
+    EntityName:
+      description: |
+        Rules shared by organization, project and Agent names (they make up Inbox addresses):
+        - 1 to 100 characters (counted in Unicode code points);
+        - no `/` or `#`, and no control characters (U+0000–U+001F, U+007F–U+009F);
+        - does not start with `@`;
+        - no leading or trailing whitespace, where whitespace means U+0009–U+000D, U+0020, U+0085, U+00A0, U+1680,
+          U+2000–U+200A, U+2028, U+2029, U+202F, U+205F, U+3000;
+        - not a hexadecimal UUID in 8-4-4-4-12 form (case-insensitive).
+        A name that breaks these rules returns 422 validation_failed with a field-level error on `name`.
+        pattern uses only syntax that means the same in Go RE2 and ECMA-262.
+      type: string
+      minLength: 1
+      maxLength: 100
+      pattern: "^[^\\x00-\\x1F\\x7F-\\x9F \u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000/#@](?:[^\\x00-\\x1F\\x7F-\\x9F/#]*[^\\x00-\\x1F\\x7F-\\x9F \u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000/#])?$"
+      not:
+        pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+
+    AgentScope:
+      description: Where the Agent belongs; project means a project, platform means owned by the platform (not in any organization or project)
+      type: string
+      enum: [project, platform]
+
+    AgentCreate:
+      description: The Agent name is unique within its scope (this project or the platform), and a duplicate returns 409 name_conflict; deleted Agents do not hold their names; the scope comes from the request path and cannot change after creation
+      type: object
+      required: [name, model]
+      additionalProperties: false
+      properties:
+        name: { $ref: "#/components/schemas/EntityName" }
+        model: { $ref: "#/components/schemas/ModelRef" }
+        serviceTier:
+          description: Only openai-codex accepts a non-null value; null means Standard. Omitting it on create is the same as null; omitting it on update keeps the current value, and null resets it. For regular (non-task) runs it takes effect from the next turn; new tasks capture the concrete value, and older snapshots that lack it keep their original behavior.
+          anyOf:
+            - $ref: "#/components/schemas/CodexServiceTier"
+            - type: "null"
+        thinkingLevel:
+          description: null means the current model's official clamp(medium) default. Omitting it on create is the same as null, omitting it on update keeps the current value, and an explicit level must be supported by the model. For regular (non-task) runs it takes effect from the next turn; new tasks capture the resolved value, and existing tasks are not rewritten.
+          anyOf:
+            - $ref: "#/components/schemas/ThinkingLevel"
+            - type: "null"
+        prompt: { type: string }
+        workingDirectory:
+          type: [string, "null"]
+          description: See Agent.workingDirectory. Omitting it on create is the same as null; omitting it on update keeps the current value. Not allowed (422) on a runtime without RuntimeCapabilities.workingDirectory, including a switch to one of an Agent that has a folder.
+        useLocalConfig:
+          type: boolean
+          description: See Agent.useLocalConfig. Omitting it on create is the same as false; omitting it on update keeps the current value.
+        chromeAccess:
+          type: boolean
+          description: See Agent.chromeAccess. Omitting it on create is the same as false; omitting it on update keeps the current value.
+        permissionMode:
+          $ref: "#/components/schemas/PermissionMode"
+          description: >-
+            Omitting it on create takes the default (GET /permission-settings) where the model's runtime offers that
+            mode, else supervised where the runtime can ask, else full. Omitting it on update keeps the current value. A
+            mode the runtime lacks is kept and runs as supervised. A change applies from the next message.
+        manager:
+          type: boolean
+          description: >-
+            true makes the new Agent its project's Manager in the same action, replacing the current Manager if there
+            is one. Only for an Agent in a project (422, field manager, on the platform). Omitted: false.
+
+    AgentUpdate:
+      description: |
+        Changing model.provider to one that another runtime runs switches the runtime (see AgentRuntime). It is
+        accepted at any time, also while the Agent is replying, and applies from the next message dispatched. The new
+        runtime starts its own session and is given a selection of the saved conversation with its first message
+        (Run.contextHandoff); the session number does not change, sleeps are kept, and the old runtime's session is
+        neither migrated nor deleted. When the runtime is changed back before any message has reached the new one (a
+        message that failed to start there, for example because it is not installed or not logged in, does not count),
+        the earlier session simply continues and nothing is handed over. A change of provider or model within one runtime
+        keeps that runtime's session. Records from before this behaviour show a session reset with reason
+        runtime_changed at each change of runtime. The working folder and the permission mode move with it, as every
+        runtime can work in a folder and ask before acting (a mode the new runtime lacks runs as supervised).
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      dependentRequired:
+        prompt: [expectedPromptVersion]
+      properties:
+        name: { $ref: "#/components/schemas/EntityName" }
+        model: { $ref: "#/components/schemas/ModelRef" }
+        serviceTier:
+          description: Only openai-codex accepts a non-null value; null means Standard. Omitting it on create is the same as null; omitting it on update keeps the current value, and null resets it. For regular (non-task) runs it takes effect from the next turn; new tasks capture the concrete value, and older snapshots that lack it keep their original behavior.
+          anyOf:
+            - $ref: "#/components/schemas/CodexServiceTier"
+            - type: "null"
+        thinkingLevel:
+          description: null means the current model's official clamp(medium) default. Omitting it on create is the same as null, omitting it on update keeps the current value, and an explicit level must be supported by the model. For regular (non-task) runs it takes effect from the next turn; new tasks capture the resolved value, and existing tasks are not rewritten.
+          anyOf:
+            - $ref: "#/components/schemas/ThinkingLevel"
+            - type: "null"
+        prompt: { type: string }
+        expectedPromptVersion:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Required when prompt is present (including empty text and unchanged text); independent of configVersion, and a stale value returns 412.
+        workingDirectory:
+          type: [string, "null"]
+          description: See Agent.workingDirectory. Omitting it on create is the same as null; omitting it on update keeps the current value. Not allowed (422) on a runtime without RuntimeCapabilities.workingDirectory, including a switch to one of an Agent that has a folder.
+        useLocalConfig:
+          type: boolean
+          description: See Agent.useLocalConfig. Omitting it on create is the same as false; omitting it on update keeps the current value.
+        chromeAccess:
+          type: boolean
+          description: See Agent.chromeAccess. Omitting it on create is the same as false; omitting it on update keeps the current value.
+        permissionMode:
+          $ref: "#/components/schemas/PermissionMode"
+          description: >-
+            Omitting it on create takes the default (GET /permission-settings) where the model's runtime offers that
+            mode, else supervised where the runtime can ask, else full. Omitting it on update keeps the current value. A
+            mode the runtime lacks is kept and runs as supervised. A change applies from the next message.
+
     PermissionRequestAnsweredDetails:
       description: Details for permission_request_answered, the request as it was answered
       type: object
@@ -9305,17 +10015,23 @@ components:
     TimelinePermissionRequest:
       description: A permission request of this run (see PermissionRequest); at is when it was asked, answeredAt when it was answered or cancelled
       type: object
-      required: [type, at, requestId, kind, title, state, answeredAt, reason]
+      required: [type, at, requestId, kind, title, state, answeredAt, answeredVia, reason, manage]
       additionalProperties: false
       properties:
         type: { type: string, enum: [permission_request] }
         at: { type: string, format: date-time }
         requestId: { type: string, format: uuid }
-        kind: { type: string, enum: [command, file_change, tool, network, other] }
+        kind: { type: string, enum: [command, file_change, tool, network, other, manage] }
         title: { type: string }
         state: { type: string, enum: [pending, approved, rejected, cancelled] }
         answeredAt: { type: [string, "null"], format: date-time }
+        answeredVia: { type: [string, "null"], enum: [this_computer, remote, inbox, full_mode, null] }
         reason: { type: [string, "null"] }
+        manage:
+          description: For kind manage, what it changes (see PermissionRequest.manage); the console keeps an answered one in the reply as one line
+          anyOf:
+            - $ref: "#/components/schemas/PermissionManage"
+            - type: "null"
 
     BackgroundTask:
       description: |
@@ -9468,6 +10184,13 @@ components:
       required: [id, status, phase, endReason, errorCode, errorMessage, configVersion, whenBusy, queuedAt, startedAt, runningAt, abortRequestedAt, endedAt, tools, usage, usageReported, model, selection, backgroundTasks]
       additionalProperties: false
       properties:
+        manageRequests:
+          description: |
+            The turn's manage permission requests (an Agent changing projects or Agents, see PermissionManage) that were
+            answered or cancelled, oldest first; the console keeps each in the reply as one line (pending ones are in
+            AgentStatus.permissionRequests). Omitted when there are none.
+          type: array
+          items: { $ref: "#/components/schemas/PermissionRequest" }
         triggerInboxMessageId:
           description: ID of the original Inbox message that triggered this turn's platform reminder; omitted for history without a triggering message and for ordinary sources
           type: string

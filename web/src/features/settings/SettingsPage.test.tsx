@@ -25,7 +25,7 @@ describe('Global settings tabs and routing', () => {
     const nav = screen.getByRole('navigation', { name: 'Global settings sections' })
     expect(within(nav).getAllByRole('link').map((link) => link.textContent)).toEqual([
       'General & Appearance',
-      'Runtimes',
+      'AI coding tools',
       'Workspace & Local Mode',
       'Remote access',
       'Terminal',

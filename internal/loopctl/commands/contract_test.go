@@ -80,6 +80,21 @@ func agentSamples() map[string]clitest.Sample {
 		"POST /inbox/messages":                   {Status: 201, Body: inboxMessage(me, consoleParticipant())},
 		"POST /inbox/messages/{messageId}/read":  {Status: 200, Body: inboxMessage(consoleParticipant(), me)},
 		"POST /inbox/messages/{messageId}/reply": {Status: 201, Body: inboxMessage(me, consoleParticipant())},
+		// The manage operations.
+		"POST /projects":                       {Status: 201, Body: project()},
+		"GET /projects/{projectId}":            {Status: 200, Body: project()},
+		"PATCH /projects/{projectId}":          {Status: 200, Body: project()},
+		"DELETE /projects/{projectId}":         {Status: 204},
+		"PUT /projects/{projectId}/manager":    {Status: 200, Body: project()},
+		"DELETE /projects/{projectId}/manager": {Status: 200, Body: project()},
+		"GET /projects/{projectId}/agents":     {Status: 200, Body: map[string]any{"agents": []any{managedAgent()}}},
+		"POST /projects/{projectId}/agents":    {Status: 201, Body: managedAgent()},
+		"GET /platform/agents":                 {Status: 200, Body: map[string]any{"agents": []any{managedAgent()}}},
+		"POST /platform/agents":                {Status: 201, Body: managedAgent()},
+		"GET /agents":                          {Status: 200, Body: map[string]any{"agents": []any{managedAgent()}}},
+		"GET /agents/{agentId}":                {Status: 200, Body: managedAgent()},
+		"PATCH /agents/{agentId}":              {Status: 200, Body: managedAgent()},
+		"DELETE /agents/{agentId}":             {Status: 204},
 	}
 	for op, sample := range taskSamples() {
 		samples[op] = sample

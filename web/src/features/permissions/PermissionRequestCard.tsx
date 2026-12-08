@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from 'react'
 import { CheckCheckIcon, CheckIcon, LoaderCircleIcon, XIcon } from 'lucide-react'
-import { answerPermissionRequest } from '@/api/permissions'
-import { ApiError, type Schemas } from '@/api/client'
+import type { Schemas } from '@/api/client'
 import { ErrorAlert } from '@/components/ErrorAlert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -9,20 +8,13 @@ import { t } from '@/i18n'
 import { useRuntimeLookup } from '@/lib/runtime'
 import { sidewaysQuery, useMediaQuery } from '@/lib/use-media-query'
 import { cn } from '@/lib/utils'
+import { ManageRequestCard } from './ManageRequestCard'
 import { PermissionDetail } from './PermissionDetail'
 import { PermissionModeIcon } from './PermissionModePicker'
+import { usePermissionAnswer, type Decision } from './usePermissionAnswer'
 
 type Request = Schemas['PermissionRequest']
 const copy = t.permissions.request
-
-// The request as it was answered, when an answer came back 409 permission_request_answered (answered in the Inbox, or by someone else).
-function answeredElsewhere(error: unknown): Request | null {
-  if (!(error instanceof ApiError) || error.code !== 'permission_request_answered') return null
-  const details = error.details as { request?: Request } | undefined
-  return details?.request ?? null
-}
-
-type Decision = 'approve' | 'approve_site' | 'reject'
 
 // What a browser action asks, in the person's words: "leader wants to click “Publish”".
 function browserAsks(agentName: string, browser: NonNullable<Request['browser']>): string {
@@ -33,53 +25,40 @@ function browserAsks(agentName: string, browser: NonNullable<Request['browser']>
 
 const outcomeOf = (request: Pick<Request, 'state' | 'reason'>) => (request.reason && request.state === 'rejected' ? `${copy.states[request.state]} · ${copy.reason(request.reason)}` : copy.states[request.state])
 
-// A request an Agent sent before acting (a command, a file change, a tool…), waiting for a person: what it wants to do, the command or
-// change itself, and Approve / Reject; a typed reason rejects it and tells the Agent why. The same question is in the Inbox; whichever
-// answer comes first counts, and the other side is told so. Once answered here it shows how until the list drops it.
 // layout dock: the phone shell's card docked above the message box, with thumb-sized buttons (Approve on the right) and, when
 // several wait, which one this is.
-export function PermissionRequestCard({
-  request,
-  agentName,
-  layout = 'inline',
-  position,
-}: {
+type CardProps = {
   request: Request
   agentName: string
   layout?: 'inline' | 'dock'
   position?: { index: number; total: number }
-}) {
+}
+
+// A request waiting for a person. An Agent changing projects or Agents (kind manage) has a card of its own that shows exactly what changes.
+export function PermissionRequestCard(props: CardProps) {
+  const { request } = props
+  if (request.kind === 'manage' && request.manage) return <ManageRequestCard request={request} manage={request.manage} layout={props.layout} />
+  return <ActionRequestCard {...props} />
+}
+
+// A request an Agent sent before acting (a command, a file change, a tool…), waiting for a person: what it wants to do, the command or
+// change itself, and Approve / Reject; a typed reason rejects it and tells the Agent why. The same question is in the Inbox; whichever
+// answer comes first counts, and the other side is told so. Once answered here it shows how until the list drops it.
+function ActionRequestCard({ request, agentName, layout = 'inline', position }: CardProps) {
   const dock = layout === 'dock'
   const runtimes = useRuntimeLookup()
-  const [sending, setSending] = useState<Decision | null>(null)
   const browser = request.browser
-  const [answered, setAnswered] = useState<Request | null>(null)
-  const [elsewhere, setElsewhere] = useState<Request | null>(null)
-  const [error, setError] = useState<unknown>(null)
+  const { sending, done, elsewhere, error, answer } = usePermissionAnswer(request)
   const [reason, setReason] = useState('')
   const [showReason, setShowReason] = useState(false)
   const reasonInput = useRef<HTMLInputElement>(null)
   const ids = { title: useId(), reason: useId() }
-  const done = answered ?? elsewhere
   // The buttons go once it is answered: focus moves to how it was answered, so it is not lost and the outcome is read out.
   const outcome = useRef<HTMLParagraphElement>(null)
   const settled = done !== null
   useEffect(() => {
     if (settled && document.activeElement === document.body) outcome.current?.focus()
   }, [settled])
-  const answer = (decision: Decision, text?: string) => {
-    if (sending || done) return
-    setSending(decision)
-    setError(null)
-    answerPermissionRequest(request.id, text ? { decision, reason: text } : { decision })
-      .then(setAnswered)
-      .catch((cause: unknown) => {
-        const stored = answeredElsewhere(cause)
-        if (stored) setElsewhere(stored)
-        else setError(cause)
-      })
-      .finally(() => setSending(null))
-  }
   const submitReason = (event: FormEvent) => {
     event.preventDefault()
     if (reason.trim()) answer('reject', reason.trim())

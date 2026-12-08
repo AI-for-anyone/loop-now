@@ -81,10 +81,10 @@ func TestAgentPromptCLIWithApp(t *testing.T) {
 	if again["promptVersion"] != float64(3) {
 		t.Fatal("same-empty save moved version")
 	}
-	// Agent tokens keep their previous lack of configuration authority.
+	// An Agent that is neither a platform Agent nor its project's Manager cannot change Agents.
 	agent := testTaskClient(t, s, id)
 	agent.stdin = "attempt"
-	agent.run("agent", "update", id, "--prompt-file", "-", "--expected-prompt-version", "3").fails(t, "command_not_allowed", 2)
+	agent.run("agent", "update", id, "--prompt-file", "-", "--expected-prompt-version", "3").fails(t, "forbidden", 6)
 	// No new project Prompt write capability is granted to this external token.
 	encoded, _ := json.Marshal(map[string]any{"prompt": "unauthorized", "expectedPromptVersion": 1})
 	denied := credentialAppRequest(t, client, s.ext+"/api/v1/projects/"+s.defaultProject()+"/prompt", token, "PUT", string(encoded), 403)

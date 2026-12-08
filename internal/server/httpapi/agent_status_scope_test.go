@@ -57,9 +57,17 @@ func TestProjectAgentStatusHTTPAndCLI(t *testing.T) {
 			t.Fatal("invalid CLI projection", err)
 		}
 	}
-	for _, argv := range [][]string{{"agent", "get", target.ID.String()}, {"agent", "history", target.ID.String()}, {"agent", "list", "--platform"}, {"agent", "session", "reset", target.ID.String(), "--yes"}} {
+	for _, argv := range [][]string{{"agent", "history", target.ID.String()}, {"agent", "session", "reset", target.ID.String(), "--yes"}} {
 		code, raw := runCLI(observer, argv...)
 		if code == 0 || !bytes.Contains(raw, []byte("command_not_allowed")) {
+			t.Fatalf("management allowed: %v %d %s", argv, code, raw)
+		}
+	}
+	// The manage commands are loopctl's for every Agent; the server refuses one that is neither a platform Agent nor a
+	// Manager.
+	for _, argv := range [][]string{{"agent", "get", target.ID.String()}, {"agent", "list", "--platform"}} {
+		code, raw := runCLI(observer, argv...)
+		if code != 6 || !bytes.Contains(raw, []byte(`"code":"forbidden"`)) {
 			t.Fatalf("management allowed: %v %d %s", argv, code, raw)
 		}
 	}
@@ -152,12 +160,15 @@ func TestProjectAgentStatusHTTPAndCLI(t *testing.T) {
 	}
 	_, secret := e.identity("external-status")
 	e.external(secret).expect(200, "GET", "/agents/"+target.ID.String()+"/status", nil)
-	// No Agent route for directory/config/history/reset or the old status route.
+	// No Agent route for history/reset or the old status route; the manage operations refuse an Agent that is not a
+	// Manager.
 	rawCaller := observer
 	rawCaller.client = e.srv.Client()
-	for _, path := range []string{"/agents", "/agents/" + target.ID.String(), "/agents/" + target.ID.String() + "/messages", "/agents/" + target.ID.String() + "/status"} {
+	for _, path := range []string{"/agents/" + target.ID.String() + "/messages", "/agents/" + target.ID.String() + "/status"} {
 		rawCaller.expect(404, "GET", path, nil)
 	}
+	rawCaller.expect(403, "GET", "/agents/"+target.ID.String(), nil)
+	rawCaller.expect(422, "GET", "/agents", nil)
 	for _, ref := range []string{target.ID.String(), "worker"} {
 		code, raw := runCLI(observer, "agent", "status", ref+"#"+uuid.NewString())
 		if code == 0 || !bytes.Contains(raw, []byte("validation_failed")) {

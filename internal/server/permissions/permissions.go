@@ -52,6 +52,12 @@ func (s *Service) log() *slog.Logger {
 // AskPermission records the request, asks the console and waits for the first answer, or cancels the request when ctx
 // ends.
 func (s *Service) AskPermission(ctx context.Context, q executor.PermissionAsk) executor.PermissionAnswer {
+	if (q.Kind == executor.PermissionCommand || q.Kind == executor.PermissionNetwork) && executor.PlainLoopctl(q.Command) {
+		// One plain loopctl call: what it changes is asked about by Loop Now itself (a manage request), so the CLI's own
+		// command card would only ask twice.
+		s.log().Debug("allowed a plain loopctl call without asking", "agentId", q.AgentID, "runId", q.RunID, "runtime", q.Runtime)
+		return executor.PermissionAnswer{Approved: true}
+	}
 	req, err := s.create(ctx, q)
 	if err != nil {
 		s.log().Warn("could not record a permission request", "agentId", q.AgentID, "runId", q.RunID, "err", err)
@@ -101,7 +107,20 @@ func (s *Service) AskPermission(ctx context.Context, q executor.PermissionAsk) e
 // create records the request: on the run of a regular Agent, or on the task turn (and its task and node) of a task
 // instance, whose Agent is the one the instance runs.
 func (s *Service) create(ctx context.Context, q executor.PermissionAsk) (store.PermissionRequest, error) {
-	r := store.PermissionRequest{ID: uuid.Must(uuid.NewV7()), AgentID: q.AgentID, Runtime: q.Runtime, Kind: q.Kind, Title: q.Title}
+	r, err := s.build(ctx, q)
+	if err != nil {
+		return r, err
+	}
+	return s.Store.CreatePermissionRequest(ctx, r)
+}
+
+// build is the request to record for q, on its run or task turn.
+func (s *Service) build(ctx context.Context, q executor.PermissionAsk) (store.PermissionRequest, error) {
+	id := q.ID
+	if id == uuid.Nil {
+		id = uuid.Must(uuid.NewV7())
+	}
+	r := store.PermissionRequest{ID: id, AgentID: q.AgentID, Runtime: q.Runtime, Kind: q.Kind, Title: q.Title}
 	if r.Title == "" {
 		r.Title = "Use a tool"
 	}
@@ -112,6 +131,7 @@ func (s *Service) create(ctx context.Context, q executor.PermissionAsk) (store.P
 	if b := q.Browser; b != nil {
 		r.Browser = &store.PermissionBrowser{Action: b.Action, Target: b.Target, Site: b.Site, PageTitle: b.PageTitle}
 	}
+	r.Manage = q.Manage
 	inst, err := s.Store.TaskInstance(ctx, q.AgentID)
 	switch {
 	case store.IsNotFound(err):
@@ -131,13 +151,29 @@ func (s *Service) create(ctx context.Context, q executor.PermissionAsk) (store.P
 			r.NodeRunID = &node
 		}
 	}
-	return s.Store.CreatePermissionRequest(ctx, r)
+	return r, nil
 }
 
-// Answer answers a pending request once, from the chat (or anything but the Inbox, which answers its question): it
-// answers the request's Inbox question as the console would, so both show the same answer. A request no longer pending
-// is a conflict carrying it.
-func (s *Service) Answer(ctx context.Context, id uuid.UUID, approve bool, reason string) (store.PermissionRequest, error) {
+// Record records a manage action done without asking (the Agent's permission mode is full): approved, answered via
+// full_mode, so the trail of who changed what stays complete.
+func (s *Service) Record(ctx context.Context, q executor.PermissionAsk) (store.PermissionRequest, error) {
+	r, err := s.build(ctx, q)
+	if err != nil {
+		return r, err
+	}
+	via := executor.AnsweredFullMode
+	r.State, r.AnsweredVia = "approved", &via
+	out, err := s.Store.CreatePermissionRequest(ctx, r)
+	if err == nil {
+		s.changed(out)
+	}
+	return out, err
+}
+
+// Answer answers a pending request once, from the chat (or anything but the Inbox, which answers its question), via
+// this computer or remote: it answers the request's Inbox question as the console would, so both show the same answer.
+// A request no longer pending is a conflict carrying it.
+func (s *Service) Answer(ctx context.Context, id uuid.UUID, approve bool, reason, via string) (store.PermissionRequest, error) {
 	r, err := s.Store.GetPermissionRequest(ctx, id)
 	if err != nil {
 		return r, err
@@ -152,12 +188,15 @@ func (s *Service) Answer(ctx context.Context, id uuid.UUID, approve bool, reason
 			}
 			return r, err
 		}
+		if err := s.Store.SetPermissionAnsweredVia(ctx, id, via); err != nil {
+			s.log().Warn("could not record how a permission request was answered", "request", id, "err", err)
+		}
 	} else {
 		var why *string
 		if reason = strings.TrimSpace(reason); reason != "" {
 			why = &reason
 		}
-		if _, err := s.Store.AnswerPermissionRequest(ctx, id, approve, why); err != nil {
+		if _, err := s.Store.AnswerPermissionRequest(ctx, id, approve, why, via); err != nil {
 			var done *store.PermissionAnsweredError
 			if errors.As(err, &done) {
 				return done.Request, Answered(done.Request)
@@ -178,7 +217,7 @@ func (s *Service) Answer(ctx context.Context, id uuid.UUID, approve bool, reason
 // ApproveSite approves a pending browser action and lets its Agent act on the action's site without asking from now
 // on (in its chat and its task steps): the grant is stored first, so the Agent's next action on the site is not asked
 // about. A request that is not a browser action is a validation error; one no longer pending is a conflict carrying it.
-func (s *Service) ApproveSite(ctx context.Context, id uuid.UUID) (store.PermissionRequest, error) {
+func (s *Service) ApproveSite(ctx context.Context, id uuid.UUID, via string) (store.PermissionRequest, error) {
 	r, err := s.Store.GetPermissionRequest(ctx, id)
 	if err != nil {
 		return r, err
@@ -193,7 +232,7 @@ func (s *Service) ApproveSite(ctx context.Context, id uuid.UUID) (store.Permissi
 		return r, err
 	}
 	s.log().Info("allowed an Agent on a site in the browser", "agentId", r.AgentID, "site", r.Browser.Site, "request", r.ID)
-	return s.Answer(ctx, id, true, "")
+	return s.Answer(ctx, id, true, "", via)
 }
 
 // Answered is the conflict of answering a request that is no longer pending, carrying it as it is.
@@ -213,7 +252,7 @@ func (s *Service) CancelLeftOver(ctx context.Context) error {
 }
 
 func answerOf(r store.PermissionRequest) executor.PermissionAnswer {
-	a := executor.PermissionAnswer{Approved: r.State == "approved"}
+	a := executor.PermissionAnswer{Approved: r.State == "approved", Cancelled: r.State == "cancelled"}
 	if r.State == "rejected" && r.Reason != nil {
 		a.Reason = *r.Reason
 	}

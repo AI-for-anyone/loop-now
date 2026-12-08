@@ -7,7 +7,7 @@ export const settings = {
   tabs: {
     nav: '全局设置分组',
     general: '常规与外观',
-    runtimes: '运行时',
+    runtimes: 'AI 编程工具',
     workspace: '工作区与本机模式',
     devices: '远程访问',
     terminal: '终端',

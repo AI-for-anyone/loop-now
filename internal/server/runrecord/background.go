@@ -68,7 +68,7 @@ func permissionEntries(requests []store.PermissionRequest) []taskNodeTimelineIte
 	for _, r := range requests {
 		out = append(out, taskNodeTimelineItem{id: r.ID, at: r.CreatedAt, value: apitypes.TimelinePermissionRequestEntry{
 			TimelineBase: base(apitypes.TimelinePermissionRequest, r.CreatedAt), RequestID: r.ID, Kind: r.Kind, Title: r.Title, State: r.State,
-			AnsweredAt: r.AnsweredAt, Reason: r.Reason}})
+			AnsweredAt: r.AnsweredAt, AnsweredVia: r.AnsweredVia, Reason: r.Reason, Manage: apitypes.ManageOut(r.Manage)}})
 	}
 	return out
 }

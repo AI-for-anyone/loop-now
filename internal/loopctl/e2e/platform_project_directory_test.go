@@ -128,7 +128,9 @@ func TestPlatformProjectDirectoryWithApp(t *testing.T) {
 	if !matched {
 		t.Fatal("rename did not update current locator")
 	}
-	plat.run("project", "get", project.ID.String()).fails(t, "command_not_allowed", 2)
+	if got := plat.run("project", "get", project.ID.String()).ok(t); got["name"] != "Renamed shared project" {
+		t.Fatalf("a platform Agent reads projects through the manage operations: %v", got)
+	}
 	// Production process shutdown invalidates its token, no forged Principal.
 	if err = s.a.Executor.Release(ctx, uuid.MustParse(platformID)); err != nil {
 		t.Fatal(err)

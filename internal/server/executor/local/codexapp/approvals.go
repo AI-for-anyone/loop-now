@@ -14,6 +14,9 @@ type Approval struct {
 	Kind   string // executor.PermissionCommand, PermissionFileChange, PermissionNetwork or PermissionOther
 	Title  string
 	Detail string
+	// Command is the command line a command or network request runs: Codex's command string, or the script of a
+	// [shell, -c|-lc, script] argv; "" when not known.
+	Command string
 }
 
 // ApprovalFunc answers approval requests. It runs on its own goroutine and may wait for a person; ctx ends when the
@@ -162,9 +165,10 @@ func approvalOf(method string, params, itemChanges json.RawMessage) Approval {
 	switch method {
 	case "item/commandExecution/requestApproval", "execCommandApproval":
 		if len(p.Network) > 0 && string(p.Network) != "null" {
-			return Approval{Kind: executor.PermissionNetwork, Title: firstLine("Network access for " + command), Detail: joinDetail(command, executor.PrettyJSON(p.Network), p.Reason)}
+			return Approval{Kind: executor.PermissionNetwork, Title: firstLine("Network access for " + command), Detail: joinDetail(command, executor.PrettyJSON(p.Network), p.Reason),
+				Command: commandLine(p.Command)}
 		}
-		return Approval{Kind: executor.PermissionCommand, Title: firstLine("Run " + command), Detail: joinDetail(command, p.Reason)}
+		return Approval{Kind: executor.PermissionCommand, Title: firstLine("Run " + command), Detail: joinDetail(command, p.Reason), Command: commandLine(p.Command)}
 	case "item/fileChange/requestApproval", "applyPatchApproval":
 		title := "Change files"
 		if p.Reason != "" {
@@ -292,6 +296,26 @@ func commandText(v any) string {
 			}
 		}
 		return strings.Join(parts, " ")
+	}
+	return ""
+}
+
+// commandLine is the command line Codex runs: its command string, or the script of a [shell, -c|-lc, script] argv; ""
+// for any other argv (its words are not quoted, so joining them would not be the line it runs), and for a shell that is
+// not a trusted one (see executor.TrustedShell).
+func commandLine(v any) string {
+	switch c := v.(type) {
+	case string:
+		return c
+	case []any:
+		if len(c) == 3 {
+			shell, _ := c[0].(string)
+			flag, _ := c[1].(string)
+			script, _ := c[2].(string)
+			if executor.TrustedShell(shell) && (flag == "-c" || flag == "-lc") {
+				return script
+			}
+		}
 	}
 	return ""
 }

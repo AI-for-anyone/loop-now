@@ -108,8 +108,11 @@ type Server struct {
 	ConvImport *convimport.Service
 	// Permissions answers permission requests; nil leaves answering failing.
 	Permissions *permissions.Service
-	Tasks       *tasks.Service
-	Log         *slog.Logger
+	// Instances finds the live process of a running instance (the executor), for the manage operations, which ask in
+	// the reply the call comes from; nil: they cannot ask.
+	Instances Instances
+	Tasks     *tasks.Service
+	Log       *slog.Logger
 }
 
 // Access is the set of identities a route allows; the zero value is console only, so new routes are not externally open
@@ -241,6 +244,7 @@ func (s *Server) Routes() []Route {
 		{"DELETE", "/terminals/{terminalId}", "closeTerminal", ConsoleOnly, s.closeTerminal},
 		{"GET", "/terminals/{terminalId}/attach", "attachTerminal", ConsoleOnly, s.attachTerminal},
 		{"GET", "/projects/{projectId}/local-directories", "getProjectLocalDirectories", ConsoleOnly, s.getProjectLocalDirectories},
+		{"GET", "/projects/{projectId}/local-directories/raw/{path...}", "getProjectLocalDirectoryRawFile", ConsoleOnly, s.rawFile(s.projectLocalFile)},
 		{"PUT", "/projects/{projectId}/local-directories", "putProjectLocalDirectories", ConsoleOnly, s.putProjectLocalDirectories},
 		{"GET", "/agents/{agentId}/local-directories", "getAgentLocalDirectories", ConsoleOnly, s.getAgentLocalDirectories},
 		{"PUT", "/agents/{agentId}/local-directories", "putAgentLocalDirectories", ConsoleOnly, s.putAgentLocalDirectories},
@@ -425,6 +429,20 @@ func (s *Server) AgentRoutes() []Route {
 	return []Route{
 		{"GET", "/agents/status", "getProjectAgentStatus", ConsoleOnly, s.getProjectAgentStatus},
 		{"GET", "/projects", "listPlatformProjects", ConsoleOnly, s.listPlatformProjects},
+		{"POST", "/projects", "createManagedProject", ConsoleOnly, s.createManagedProject},
+		{"GET", "/projects/{projectId}", "getManagedProject", ConsoleOnly, s.getManagedProject},
+		{"PATCH", "/projects/{projectId}", "renameManagedProject", ConsoleOnly, s.renameManagedProject},
+		{"DELETE", "/projects/{projectId}", "deleteManagedProject", ConsoleOnly, s.deleteManagedProject},
+		{"PUT", "/projects/{projectId}/manager", "setManagedProjectManager", ConsoleOnly, s.setManagedProjectManager},
+		{"DELETE", "/projects/{projectId}/manager", "clearManagedProjectManager", ConsoleOnly, s.clearManagedProjectManager},
+		{"GET", "/projects/{projectId}/agents", "listManagedProjectAgents", ConsoleOnly, s.listManagedProjectAgents},
+		{"POST", "/projects/{projectId}/agents", "createManagedProjectAgent", ConsoleOnly, s.createManagedProjectAgent},
+		{"GET", "/platform/agents", "listManagedPlatformAgents", ConsoleOnly, s.listManagedPlatformAgents},
+		{"POST", "/platform/agents", "createManagedPlatformAgent", ConsoleOnly, s.createManagedPlatformAgent},
+		{"GET", "/agents", "findManagedAgents", ConsoleOnly, s.findManagedAgents},
+		{"GET", "/agents/{agentId}", "getManagedAgent", ConsoleOnly, s.getManagedAgent},
+		{"PATCH", "/agents/{agentId}", "updateManagedAgent", ConsoleOnly, s.updateManagedAgent},
+		{"DELETE", "/agents/{agentId}", "deleteManagedAgent", ConsoleOnly, s.deleteManagedAgent},
 		{"POST", "/sleep", "requestSleep", ConsoleOnly, s.requestSleep},
 		{"GET", "/sleep", "getSleepState", ConsoleOnly, s.getSleepState},
 		{"GET", "/tasks", "listManagerTasks", ConsoleOnly, s.listManagerTasks},

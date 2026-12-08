@@ -179,7 +179,7 @@ func TestReminderCommand(t *testing.T) {
 func TestTemplateReferenceChecked(t *testing.T) {
 	orig := skillTemplate
 	t.Cleanup(func() { skillTemplate = orig })
-	for _, ref := range []string{`{{cmd "inbox archive"}}`, `{{cmd "agent list"}}`} {
+	for _, ref := range []string{`{{cmd "inbox archive"}}`, `{{cmd "agent history"}}`} {
 		skillTemplate = orig + ref
 		if _, err := Render("x"); err == nil {
 			t.Errorf("rendering should fail when the template refers to %s", ref)

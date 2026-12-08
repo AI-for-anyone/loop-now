@@ -79,6 +79,10 @@ export const server = setupServer(
   http.get(apiUrl('/relay/hosts'), () => HttpResponse.json({ hosts: [] })),
   http.get(apiUrl('/relay/open-link'), () => HttpResponse.json({ url: null })),
   http.get(apiUrl('/remote-access'), () => HttpResponse.json({ enabled: false, port: null, state: 'off', url: null, error: null })),
+  // Loop Now's Chrome extension: not connected, no Agent tabs (the account menu reads it while open).
+  http.get(apiUrl('/browser'), () =>
+    HttpResponse.json({ extension: { connected: false, version: null, bundledVersion: '0.4.0', source: null, chrome: null }, storeUrl: null, nativeHost: { installed: false, browsers: [] }, folder: null, agents: [], tabs: [], siteGrants: [] }),
+  ),
   http.get(apiUrl('/relay-account'), () =>
     HttpResponse.json({
       relayUrl: 'https://relay.loop-now.app',

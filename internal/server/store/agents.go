@@ -177,6 +177,8 @@ type AgentSettings struct {
 	UseLocalConfig   bool
 	PermissionMode   string
 	ChromeAccess     bool
+	// Manager makes the new Agent its project's Manager in the same transaction (a project Agent only).
+	Manager bool
 }
 
 // CreateAgentWithSettings is CreateAgent with the Agent's working folder, configuration and permission mode.
@@ -201,7 +203,13 @@ func (s *Store) CreateAgentWithSettings(ctx context.Context, scope Scope, name, 
 		if err != nil {
 			return agentNameConflict(err, name)
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO agent_sessions (agent_id) VALUES ($1)`, a.ID)
+		if _, err = tx.Exec(ctx, `INSERT INTO agent_sessions (agent_id) VALUES ($1)`, a.ID); err != nil || !settings.Manager {
+			return err
+		}
+		if scope.Platform {
+			return apperr.Invalid("manager", "Only an Agent in a project can be its Manager.")
+		}
+		_, err = tx.Exec(ctx, `UPDATE projects SET manager_agent_id = $2, updated_at = $3 WHERE id = $1`, scope.ProjectID, a.ID, tx.Now())
 		return err
 	})
 	return a, err

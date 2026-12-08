@@ -121,8 +121,8 @@ var agentClearConstraints = []cli.Constraint{
 func addAgent(r *cli.Registry) {
 	r.Add(&cli.Command{
 		Path:        []string{"agent", "list"},
-		Summary:     "List the undeleted Agents of a project or of the platform; --project or --platform is required",
-		Identities:  externalOnly,
+		Summary:     "List the undeleted Agents of a project or of the platform; --project or --platform is required. An Agent: a platform Agent any, a project's Manager its own project's",
+		Identities:  both,
 		Network:     true,
 		Retry:       true,
 		Flags:       scopeFlags,
@@ -138,8 +138,8 @@ func addAgent(r *cli.Registry) {
 	})
 	r.Add(&cli.Command{
 		Path:       []string{"agent", "get"},
-		Summary:    "Show an Agent's configuration details (credentials as metadata only)",
-		Identities: externalOnly,
+		Summary:    "Show an Agent's configuration details (credentials as metadata only; an Agent sees no credentials, and only Agents it may manage)",
+		Identities: both,
 		Network:    true,
 		Retry:      true,
 		Args:       []cli.Arg{agentArg},
@@ -150,8 +150,8 @@ func addAgent(r *cli.Registry) {
 	})
 	r.Add(&cli.Command{
 		Path:       []string{"agent", "create"},
-		Summary:    "Create a regular Agent in a project or on the platform; --project or --platform is required, and it cannot be moved after creation",
-		Identities: externalOnly,
+		Summary:    "Create a regular Agent in a project or on the platform; --project or --platform is required, and it cannot be moved after creation. " + manageNote + ". An Agent never gives a looser permission mode than its own (without --permission-mode the new Agent gets the default, or the caller's mode when that is stricter), and cannot set --use-local-config",
+		Identities: both,
 		Network:    true,
 		Stdin:      true,
 		Flags: append([]cli.Flag{
@@ -160,6 +160,7 @@ func addAgent(r *cli.Registry) {
 			{Name: "provider", Type: cli.TypeString, Required: true, Description: "Model provider ID, from model providers"},
 			{Name: "model", Type: cli.TypeString, Required: true, Description: "Model ID, from model list <provider>"},
 			{Name: "prompt-file", Type: cli.TypePathOrStdin, Description: "Read the Prompt from a file; - means standard input"},
+			{Name: "manager", Type: cli.TypeBool, Description: "Also make the new Agent its project's Manager, in the same action (with --project; for an Agent, platform Agents only)"},
 		}, agentSettingFlags...),
 		Constraints: []cli.Constraint{scopeRequired},
 		Output:      "Agent",
@@ -168,17 +169,20 @@ func addAgent(r *cli.Registry) {
 			if err != nil {
 				return nil, err
 			}
+			if inv.Bool("manager") {
+				body["manager"] = true
+			}
 			path, err := scopePath(ctx, inv)
 			if err != nil {
 				return nil, err
 			}
-			return send(ctx, inv, http.MethodPost, body, path...)
+			return manageSend(ctx, inv, http.MethodPost, body, path...)
 		},
 	})
 	r.Add(&cli.Command{
 		Path:       []string{"agent", "update"},
-		Summary:    "Change an Agent's name, model, Prompt, working folder, local configuration, permission mode, thinking level or service tier; only the settings given are sent. A change that includes the Prompt (including clearing it or the same text) must explicitly give the promptVersion from agent get, a version conflict exits with 8, and it does not read the new version and retry automatically; creating, or a change without the Prompt, is not subject to this. Takes effect at the next dispatch",
-		Identities: externalOnly,
+		Summary:    "Change an Agent's name, model, Prompt, working folder, local configuration, permission mode, thinking level or service tier; only the settings given are sent. A change that includes the Prompt (including clearing it or the same text) must explicitly give the promptVersion from agent get, a version conflict exits with 8, and it does not read the new version and retry automatically; creating, or a change without the Prompt, is not subject to this. Takes effect at the next dispatch. " + manageNote,
+		Identities: both,
 		Network:    true,
 		Stdin:      true,
 		Args:       []cli.Arg{agentArg},
@@ -203,19 +207,19 @@ func addAgent(r *cli.Registry) {
 			if inv.Has("prompt-file") {
 				body["expectedPromptVersion"] = inv.Int("expected-prompt-version")
 			}
-			return send(ctx, inv, http.MethodPatch, body, "agents", id)
+			return manageSend(ctx, inv, http.MethodPatch, body, "agents", id)
 		}),
 	})
 	r.Add(&cli.Command{
 		Path:        []string{"agent", "delete"},
-		Summary:     "Soft-delete an idle Agent; shared project accounts are kept and private platform credentials are deleted; busy and task constraints are verified by the server",
-		Identities:  externalOnly,
+		Summary:     "Soft-delete an idle Agent; shared project accounts are kept and private platform credentials are deleted; busy and task constraints are verified by the server. " + manageNote + "; deleting is always asked about, and an Agent never deletes itself",
+		Identities:  both,
 		Network:     true,
 		Destructive: true,
 		Args:        []cli.Arg{agentArg},
 		Output:      "null",
 		Run: withAgent(func(ctx context.Context, inv *cli.Invocation, id string) (any, error) {
-			return send(ctx, inv, http.MethodDelete, nil, "agents", id)
+			return manageSend(ctx, inv, http.MethodDelete, nil, "agents", id)
 		}),
 	})
 	r.Add(&cli.Command{

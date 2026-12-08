@@ -318,6 +318,8 @@ const ERROR_CODES: Record<ErrorCode, true> = {
   background_task_ended: true,
   task_workspace_not_kept: true,
   permission_request_answered: true,
+  approval_denied: true,
+  approval_timeout: true,
   cli_auth_in_progress: true,
   credential_selection_mode_conflict: true,
 }

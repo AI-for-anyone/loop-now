@@ -26,6 +26,7 @@ import {
 import { SettingsPage } from '@/features/settings/SettingsPage'
 import { PairPage } from '@/features/devices/PairPage'
 import { ImportPage } from '@/features/importing/ImportPage'
+import { StartPage } from '@/features/onboarding/StartPage'
 import { AgentFolderTab, ProjectFolderPage } from '@/features/folders/FolderSections'
 import { NewSkillSheet, SkillDetailSheet, SkillsPage } from '@/features/skills-library/SkillsPage'
 import { StatsPage } from '@/features/stats/StatsPage'
@@ -76,9 +77,12 @@ export const routes: RouteObject[] = [
         element: <PlatformScopeRoute />,
         children: [{ index: true, element: <ScopeIndexRedirect /> }, agentsRoute()],
       },
-      // Old URLs without a project: rewrite to the last-used project or the platform, or to where the Agent actually lives.
-      // Importing conversations from the CLIs on this computer (opens by itself on a fresh install with no Agents).
+      // The first run: an AI coding tool, then one sentence to the Guide (opens by itself on a console with no Agents, and from the
+      // account menu's Get started).
+      { path: 'start', element: <StartPage /> },
+      // Importing conversations from the CLIs on this computer.
       { path: 'import', element: <ImportPage /> },
+      // Old URLs without a project: rewrite to the last-used project or the platform, or to where the Agent actually lives.
       { path: 'agents', element: <LegacyAgentsRedirect /> },
       { path: 'tasks', element: <AllTasksPage /> },
       { path: 'agents/:agentId/*', element: <LegacyAgentRedirect /> },

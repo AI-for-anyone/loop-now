@@ -1,7 +1,7 @@
-import { useSyncExternalStore } from 'react'
+import { useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { DropdownMenu } from 'radix-ui'
-import { Settings, Smartphone, Sun } from 'lucide-react'
+import { ListChecks, Puzzle, Settings, Smartphone, SquareTerminal, Sun } from 'lucide-react'
 import { serverVersionStore } from '@/api/client'
 import { useComputer, useRelayAccount } from '@/api/devices'
 import { useContextInfo } from '@/api/queries'
@@ -9,6 +9,7 @@ import { NavIcon, type NavIconName } from '@/components/NavIcon'
 import { mac } from '@/features/chat/composer-style'
 import { accountIdentity, maskEmail } from '@/features/devices/account-identity'
 import { useRelayHostsContext } from '@/features/devices/relay-hosts-context'
+import { useFirstRunMenu } from '@/features/onboarding/menu-state'
 import { t } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { useTheme } from '@/theme/store'
@@ -28,6 +29,16 @@ function avatarInitial(name: string): string {
   return (match?.[0] ?? 'L').toUpperCase()
 }
 
+// A short state after a menu entry, with a dot: green when it is on or ready.
+function Hint({ on, children }: { on: boolean; children: ReactNode }) {
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1.5 text-[12px] text-ink-500">
+      <span aria-hidden="true" className={cn('size-[7px] rounded-full', on ? 'bg-green' : 'bg-ink-500/40')} />
+      {children}
+    </span>
+  )
+}
+
 const menuItemClass = (active: boolean) =>
   cn(
     'flex h-[34px] w-full cursor-pointer items-center gap-2.5 rounded-ticket px-2.5 text-[14px] transition-colors outline-none select-none data-[highlighted]:bg-surface-hover data-[highlighted]:text-ink',
@@ -37,7 +48,8 @@ const menuItemClass = (active: boolean) =>
 // Bottom-left account row and upward-opening menu (replaces ScopeSwitcher + Settings gear).
 // Shows the signed-in Loop Now account by name, else by email (masked on the row, which stays on screen; in full in the
 // opened menu), else as "Loop Now account" (never its id); when not signed in, this computer's name and "Not signed in",
-// paired with the live connection dot. Names and emails are shown isolated (<bdi>), as they may run right to left. Opens Settings, Remote access, Appearance, Platform management
+// paired with the live connection dot. Names and emails are shown isolated (<bdi>), as they may run right to left. Opens Get started
+// (while the first run is not done, with how far it got), Settings, AI coding tools, Chrome extension, Remote access, Appearance, Platform management
 // (Plugin market, Skills library, Stats, External identities), and a connection + server version footer.
 export function UserMenu({ onNavigate }: { onNavigate?: () => void }) {
   const navigate = useNavigate()
@@ -50,6 +62,9 @@ export function UserMenu({ onNavigate }: { onNavigate?: () => void }) {
   const { hosts } = useRelayHostsContext()
   const version = useSyncExternalStore(serverVersionStore.subscribe, serverVersionStore.get)
   const { skin, mode, supportsDark } = useTheme()
+  const [open, setOpen] = useState(false)
+  const firstRun = useFirstRunMenu(open, isLocal)
+  const onboarding = t.onboarding.menu
 
   const selfHost = hosts.find((host) => host.self)
   const computerName = computer.data?.name || selfHost?.name || selfHost?.hostname || t.devices.switcher.thisComputer
@@ -92,7 +107,7 @@ export function UserMenu({ onNavigate }: { onNavigate?: () => void }) {
   }
 
   return (
-    <DropdownMenu.Root>
+    <DropdownMenu.Root open={open} onOpenChange={setOpen}>
       <DropdownMenu.Trigger asChild>
         <button
           type="button"
@@ -149,15 +164,44 @@ export function UserMenu({ onNavigate }: { onNavigate?: () => void }) {
             </div>
           </div>
 
+          {firstRun.start && (
+            <>
+              <DropdownMenu.Item onSelect={() => go('/start')} className={cn(menuItemClass(pathname === '/start'), 'h-auto flex-wrap gap-y-1.5 bg-tint-blue py-2 data-[highlighted]:bg-tint-blue')}>
+                <ListChecks aria-hidden="true" className="size-4 shrink-0 text-riso-blue" strokeWidth={2} />
+                <span className="min-w-0 flex-1 truncate font-semibold text-ink">{onboarding.start}</span>
+                <span className="shrink-0 text-[12px] font-medium text-riso-blue">{onboarding.startLeft(firstRun.start.left)}</span>
+                <span aria-hidden="true" className="ml-[26px] flex basis-full gap-1">
+                  {firstRun.start.steps.map((done, index) => (
+                    <span key={index} className={cn('h-1 flex-1 rounded-full', done ? 'bg-riso-blue' : 'bg-riso-blue/20')} />
+                  ))}
+                </span>
+              </DropdownMenu.Item>
+              <DropdownMenu.Separator className="my-1.5 h-px bg-hairline" />
+            </>
+          )}
+
           <DropdownMenu.Item onSelect={() => go('/settings')} className={menuItemClass(pathname === '/settings')}>
             <Settings aria-hidden="true" className="size-4 shrink-0 text-ink-500" strokeWidth={1.8} />
             <span className="min-w-0 flex-1 truncate">{text.userMenu.settings}</span>
             <kbd className="shrink-0 font-sans text-[11.5px] text-ink-500">{text.settingsShortcut(mac)}</kbd>
           </DropdownMenu.Item>
 
+          <DropdownMenu.Item onSelect={() => go('/settings/runtimes')} className={menuItemClass(pathname === '/settings/runtimes')}>
+            <SquareTerminal aria-hidden="true" className="size-4 shrink-0 text-ink-500" strokeWidth={1.8} />
+            <span className="min-w-0 flex-1 truncate">{onboarding.tools}</span>
+            {firstRun.tools !== undefined && <Hint on={firstRun.tools !== null}>{firstRun.tools ? onboarding.toolsReady(firstRun.tools) : onboarding.toolsNone}</Hint>}
+          </DropdownMenu.Item>
+
+          <DropdownMenu.Item onSelect={() => go('/settings/browser')} className={menuItemClass(pathname === '/settings/browser')}>
+            <Puzzle aria-hidden="true" className="size-4 shrink-0 text-ink-500" strokeWidth={1.8} />
+            <span className="min-w-0 flex-1 truncate">{onboarding.chrome}</span>
+            {firstRun.chrome !== undefined && <Hint on={firstRun.chrome}>{firstRun.chrome ? onboarding.chromeOn : onboarding.chromeOff}</Hint>}
+          </DropdownMenu.Item>
+
           <DropdownMenu.Item onSelect={() => go('/settings/devices')} className={menuItemClass(pathname === '/settings/devices')}>
             <Smartphone aria-hidden="true" className="size-4 shrink-0 text-ink-500" strokeWidth={1.8} />
             <span className="min-w-0 flex-1 truncate">{t.devices.title}</span>
+            {firstRun.remote !== undefined && <Hint on={firstRun.remote}>{firstRun.remote ? onboarding.remoteOn : onboarding.remoteOff}</Hint>}
           </DropdownMenu.Item>
 
           <DropdownMenu.Item onSelect={() => go('/settings#settings-appearance')} className={menuItemClass(false)}>

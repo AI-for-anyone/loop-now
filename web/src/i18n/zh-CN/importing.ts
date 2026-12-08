@@ -8,8 +8,6 @@ type Schemas = components['schemas']
 export const importing = {
   title: '导入对话',
   intro: '把这台电脑上 Claude Code 和 Codex 的对话接到 Loop Now 里继续：每个文件夹成为一个项目，每段对话成为项目里的一个 Agent。',
-  firstRun: '第一次打开 Loop Now。可以先把终端里的对话接过来，也可以跳过，以后在设置里再打开这一页。',
-  skip: '先跳过',
   // The original keeps working; the Agent continues a copy.
   keepRunning: '导入不会改动终端里的原会话，它照常能用；Agent 从一份副本接着说。',
   sameFolder: '别让终端里的会话和 Agent 同时在同一个文件夹里干活。',

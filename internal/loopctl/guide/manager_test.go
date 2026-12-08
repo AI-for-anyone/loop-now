@@ -100,7 +100,7 @@ func TestManagerSkillLength(t *testing.T) {
 func TestManagerTemplateReferenceChecked(t *testing.T) {
 	orig := managerTemplate
 	t.Cleanup(func() { managerTemplate = orig })
-	for _, ref := range []string{`{{cmd "inbox archive"}}`, `{{cmd "agent list"}}`} {
+	for _, ref := range []string{`{{cmd "inbox archive"}}`, `{{cmd "agent history"}}`} {
 		managerTemplate = orig + ref
 		if _, err := RenderManager(); err == nil {
 			t.Errorf("rendering should fail when the template refers to %s", ref)
