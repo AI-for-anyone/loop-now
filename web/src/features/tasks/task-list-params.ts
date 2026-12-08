@@ -61,8 +61,9 @@ export function writeTaskListState(state: TaskListState, previous?: URLSearchPar
   return next
 }
 
+// Needs you is not a status: the list reads every task, and the phone list shows the ones waiting for the person (see needs-you.ts).
 export function statusesOf(tab: TaskTab): Schemas['TaskStatus'][] | undefined {
-  if (tab === 'all') return undefined
+  if (tab === 'all' || tab === 'waiting') return undefined
   return tab === 'active' ? ACTIVE : [tab]
 }
 

@@ -7,6 +7,7 @@ import { PageBody, Sheet } from '@/components/Sheet'
 import { t } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { type AgentOption, TaskListBody, TaskListToolbar, TaskProgress } from './TaskList'
+import { useNeedsYouTasks } from './needs-you'
 import { TaskFiltersButton, TaskRow } from './TasksPage'
 import { usePhoneShell } from '@/lib/use-media-query'
 import { ALL_TASKS_GRID } from './task-filters'
@@ -44,6 +45,7 @@ export function AllTasksPage() {
   const counts = view.query.data?.counts
   const phone = usePhoneShell()
   const [filtersOpen, setFiltersOpen] = useState(() => view.state.q !== '' || view.state.agent !== '' || view.state.project !== '')
+  const needsYou = useNeedsYouTasks(view.selectedProject?.id, phone)
 
   return (
     <PageFrame>
@@ -55,12 +57,13 @@ export function AllTasksPage() {
         {counts && <TaskProgress counts={counts} />}
         {projectIds.length > 0 && <LiveDot state={connection} label={t.tasks.updating} />}
       </PageHeader>
-      <TaskListToolbar view={view} projects={projects ?? []} agents={agentOptions} phone={phone} filtersOpen={filtersOpen} />
+      <TaskListToolbar view={view} projects={projects ?? []} agents={agentOptions} phone={phone} filtersOpen={filtersOpen} needsYou={phone ? needsYou.count : undefined} />
       <Sheet className="flex-1">
         <PageBody width="wide" innerClassName="pb-12">
           <ErrorAlert error={projectsQuery.error} />
           <TaskListBody
             view={view}
+            needsYou={phone ? needsYou : undefined}
             className="@container min-w-0"
             empty={
               <section className="flex flex-col items-start gap-2.5 py-8">

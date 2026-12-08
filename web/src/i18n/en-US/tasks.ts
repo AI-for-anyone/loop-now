@@ -179,6 +179,7 @@ export const tasks = {
   filters: { label: 'Status filter', all: 'All', waiting: 'Needs you', active: 'In progress', blocked: 'Blocked', completed: 'Completed', cancelled: 'Cancelled' },
   list: {
     agentFilter: 'Responsible Agent', allAgents: 'All Agents',
+    nothingNeedsYou: 'No task is waiting for you',
     search: 'Search tasks', searchPlaceholder: 'Title, number, branch', clearSearch: 'Clear search',
     sort: 'Sort',
     sorts: {

@@ -95,7 +95,7 @@ export function PermissionRequestCard({
         dock ? 'shadow-dialog' : 'shadow-floating',
       )}
     >
-      <div className={cn('flex items-center gap-x-2.5 gap-y-1 border-b border-hairline bg-tint-yellow py-2', dock ? 'px-3.5' : 'flex-wrap px-4')}>
+      <div className={cn('flex items-center gap-x-2.5 gap-y-1 border-b border-hairline bg-tint-yellow py-2', dock ? 'px-3.5 tiny:hidden' : 'flex-wrap px-4')}>
         {/* The status badge: subtle amber chip in mono skin, tilted pink stamp in Plate skin; once answered, uses the outcome's color. */}
         <span
           className={cn(
@@ -133,7 +133,7 @@ export function PermissionRequestCard({
         )}
         {dock ? (
           // Only a few lines show; the rest scrolls inside the card, so the buttons stay where the thumb is.
-          <div data-dock-detail className="max-h-[112px] min-w-0 overflow-y-auto overscroll-contain short:max-h-[46px]">
+          <div data-dock-detail className="max-h-[112px] min-w-0 overflow-y-auto overscroll-contain short:max-h-[46px] tiny:hidden">
             {request.detail && request.detail !== request.title ? (
               <PermissionDetail kind={request.kind} detail={request.detail} />
             ) : (
@@ -276,11 +276,13 @@ function DockAnswers({
           onChange={(event) => setReason(event.target.value)}
           placeholder={placeholder}
           maxLength={4000}
+          enterKeyHint="send"
           disabled={sending !== null}
-          className="h-12 min-w-0 border-2 border-ink text-base"
+          className="h-12 min-w-0 border-2 border-ink text-base short:h-10"
         />
-        {reasonNotTold && <p className="text-[13px] font-medium text-ink-700">{reasonNotTold}</p>}
-        <div className="grid grid-cols-[1fr_1.6fr] gap-2.5">
+        {reasonNotTold && <p className="text-[13px] font-medium text-ink-700 tiny:hidden">{reasonNotTold}</p>}
+        {/* With almost no room only the field shows; the keyboard's send key submits it. */}
+        <div className="grid grid-cols-[1fr_1.6fr] gap-2.5 tiny:hidden">
           <Button type="button" variant="secondary" className="h-12 text-[16px]" disabled={sending !== null} onClick={() => setShowReason(false)}>
             {t.shell.phone.newChat.cancel}
           </Button>

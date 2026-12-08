@@ -410,7 +410,7 @@ export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBy
           data-chat-composer
           data-chat-input
           data-phone-composer
-          className="flex min-w-0 flex-col rounded-[26px] border border-hairline-strong bg-surface-elevated shadow-floating transition-colors focus-within:border-riso-blue/50"
+          className="flex min-w-0 flex-col rounded-[26px] border border-hairline-strong bg-surface-elevated shadow-floating transition-colors focus-within:border-riso-blue/50 tiny:[[data-chat-bar]:has([data-approval-dock]:focus-within)_&]:hidden"
         >
           {(reply || strip) && (
             <div className="flex min-w-0 flex-col gap-1 px-3 pt-2.5">

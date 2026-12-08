@@ -96,6 +96,7 @@ export const tasks = {
   // The task list's other filters, its order and its pages (both tasks pages).
   list: {
     agentFilter: '负责 Agent', allAgents: '全部 Agent',
+    nothingNeedsYou: '没有等你处理的任务',
     search: '搜索任务', searchPlaceholder: '标题、编号、分支', clearSearch: '清空搜索',
     sort: '排序',
     sorts: {

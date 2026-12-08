@@ -22,6 +22,7 @@ import { TaskListBody, TaskListToolbar, TaskProgress } from './TaskList'
 import { branchParts } from './branch-name'
 import { TASK_GRID } from './task-filters'
 import { reasonText } from './task-reason'
+import { useNeedsYouTasks } from './needs-you'
 import { useTaskListView } from './useTaskListView'
 import { useTaskLive } from './useTaskLive'
 import { currentNodesOf } from './workflow-steps'
@@ -49,6 +50,7 @@ function ProjectTasks({ project }: { project: Schemas['Project'] }) {
   const counts = view.query.data?.counts
   const phone = usePhoneShell()
   const [filtersOpen, setFiltersOpen] = useState(() => view.state.q !== '' || view.state.agent !== '')
+  const needsYou = useNeedsYouTasks(project.id, phone)
 
   return (
     <PageFrame>
@@ -61,11 +63,12 @@ function ProjectTasks({ project }: { project: Schemas['Project'] }) {
         {counts && <TaskProgress counts={counts} />}
         <LiveDot state={connection === 'open' ? 'open' : connection === 'connecting' ? 'connecting' : 'reconnecting'} label={t.tasks.updating} />
       </PageHeader>
-      <TaskListToolbar view={view} agents={agentOptions} phone={phone} filtersOpen={filtersOpen} />
+      <TaskListToolbar view={view} agents={agentOptions} phone={phone} filtersOpen={filtersOpen} needsYou={phone ? needsYou.count : undefined} />
       <Sheet className="flex-1">
         <PageBody width="wide" innerClassName="pb-12">
           <TaskListBody
             view={view}
+            needsYou={phone ? needsYou : undefined}
             empty={
               <section className="flex flex-col items-start gap-3 py-8">
                 <p className="text-[13px] text-ink-500">{t.tasks.intro}</p>

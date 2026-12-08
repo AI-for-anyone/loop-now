@@ -32,12 +32,15 @@ export function TaskListToolbar({
   agents,
   phone = false,
   filtersOpen = true,
+  needsYou,
 }: {
   view: TaskListView
   projects?: Schemas['Project'][]
   agents: AgentOption[]
   phone?: boolean
   filtersOpen?: boolean
+  // How many tasks wait for the person (the Needs you chip); undefined while it is being worked out.
+  needsYou?: number
 }) {
   const { state, update, query } = view
   const counts = query.data?.counts
@@ -84,7 +87,7 @@ export function TaskListToolbar({
             >
               {t.tasks.filters[item]}
               <span className={cn('font-mono text-[11px] tabular-nums', phone ? (active ? 'opacity-75' : 'text-ink-500') : active ? 'text-ink-700' : 'text-ink-500')}>
-                {counts ? tabCount(item, counts) : ''}
+                {item === 'waiting' ? (needsYou ?? '') : counts ? tabCount(item, counts) : ''}
               </span>
             </button>
           )
@@ -260,14 +263,18 @@ export function TaskListBody({
   rows,
   empty,
   className,
+  needsYou,
 }: {
   view: TaskListView
   header: ReactNode
   rows: (tasks: Schemas['TaskSummary'][]) => ReactNode
   empty: ReactNode
   className?: string
+  // The tasks waiting for the person, shown instead of the page when the Needs you chip is chosen (the phone list).
+  needsYou?: { tasks: Schemas['TaskSummary'][]; loading: boolean; error: unknown }
 }) {
   const { query, filtered, clear } = view
+  if (needsYou && view.state.status === 'waiting') return <NeedsYouList view={view} needsYou={needsYou} rows={rows} />
   const data = query.data
   return (
     <>
@@ -289,6 +296,38 @@ export function TaskListBody({
           <TaskListPager view={view} total={data.total} />
         </div>
       )}
+    </>
+  )
+}
+
+// The Needs you list: every task waiting for the person (there are few, so no pages), narrowed by the search and the Agent filter.
+function NeedsYouList({
+  view,
+  needsYou,
+  rows,
+}: {
+  view: TaskListView
+  needsYou: { tasks: Schemas['TaskSummary'][]; loading: boolean; error: unknown }
+  rows: (tasks: Schemas['TaskSummary'][]) => ReactNode
+}) {
+  const q = view.state.q.trim().toLowerCase()
+  const number = /^#?(\d+)$/.exec(q)?.[1]
+  const agent = view.state.agent
+  const tasks = needsYou.tasks.filter(
+    (task) =>
+      (!q || task.title.toLowerCase().includes(q) || (task.branch ?? '').toLowerCase().includes(q) || (number !== undefined && task.number === Number(number))) &&
+      (!agent || task.currentAgentId === agent || task.currentNodes.some((node) => node.agentId === agent)),
+  )
+  return (
+    <>
+      <ErrorAlert error={needsYou.error} />
+      {needsYou.loading && tasks.length === 0 && <p className="text-[13.5px] text-ink-500">{t.tasks.loading}</p>}
+      {!needsYou.loading && tasks.length === 0 && (
+        <p role="status" className="py-8 text-center text-[14.5px] text-ink-500">
+          {t.tasks.list.nothingNeedsYou}
+        </p>
+      )}
+      {tasks.length > 0 && rows(tasks)}
     </>
   )
 }

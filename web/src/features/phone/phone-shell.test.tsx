@@ -250,23 +250,54 @@ describe('phone shell', () => {
     expect(filters).not.toHaveClass('hidden')
   })
 
-  it('"Needs you" comes right after All and lists the tasks waiting for a reply', async () => {
+  it('"Needs you" comes right after All and lists the tasks waiting for the person: an open question or an approval, not a timer', async () => {
     const base = makeTaskDetail(defaultProject.id, defaultProject.name).task
-    const tasks: Schemas['TaskSummary'][] = [
-      { ...base, id: '00000000-0000-7000-8000-000000000511', number: 51, title: 'Phone shell', status: 'running', reason: null, reasonCode: null },
-      { ...base, id: '00000000-0000-7000-8000-000000000512', number: 52, title: 'Mock-ups', status: 'waiting', reason: null, reasonCode: null },
-    ]
-    const seen: URLSearchParams[] = []
-    server.use(...baseHandlers([agent]), http.get(projectsUrl, () => HttpResponse.json({ projects: [defaultProject] })), taskListHandler(tasks, seen))
+    const task = (n: number, title: string, status: Schemas['TaskStatus']): Schemas['TaskSummary'] => ({
+      ...base,
+      id: `00000000-0000-7000-8000-0000000005${n}`,
+      number: n,
+      title,
+      status,
+      reason: null,
+      reasonCode: null,
+      currentNodeRunId: `00000000-0000-7000-8000-0000000006${n}`,
+      currentNodes: [{ nodeRunId: `00000000-0000-7000-8000-0000000006${n}`, stepId: 'work', stepTitle: 'Work', agentId: agent.id, branch: null }],
+    })
+    const tasks = [task(51, 'Phone shell', 'running'), task(52, 'Timer only', 'waiting'), task(53, 'Mock-ups', 'waiting'), task(54, 'Approval needed', 'running')]
+    // #53 asked the person a question; #54's step waits for an approval; #52 only sleeps until a time; #51 just runs.
+    const question = makeInboxMessage({
+      from: agentParty(agent),
+      to: consoleParty,
+      text: 'Build from these mock-ups?',
+      task: { taskId: tasks[2].id, nodeRunId: tasks[2].currentNodes[0].nodeRunId, runtimeId: '00000000-0000-7000-8000-000000000999' },
+      question: { options: [{ id: '1', label: 'Yes' }, { id: '2', label: 'No' }], expiresAt: '2026-10-13T08:00:00Z', state: 'open', answer: null },
+    })
+    const approvalNode = tasks[3].currentNodes[0].nodeRunId
+    server.use(
+      ...baseHandlers([agent]),
+      http.get(projectsUrl, () => HttpResponse.json({ projects: [defaultProject] })),
+      http.get(apiUrl('/inbox/pending'), () => HttpResponse.json(pendingOf([question], () => defaultProject.id))),
+      http.get(apiUrl('/tasks/:taskId/nodes/:nodeRunId/permission-requests'), ({ params }) =>
+        HttpResponse.json({
+          taskId: String(params.taskId),
+          nodeRunId: String(params.nodeRunId),
+          runtimeId: '00000000-0000-7000-8000-000000000999',
+          requests: params.nodeRunId === approvalNode ? [makePermissionRequest({ taskId: tasks[3].id, nodeRunId: approvalNode, title: 'make deploy' })] : [],
+        }),
+      ),
+      taskListHandler(tasks),
+    )
     const user = userEvent.setup()
     renderRoutes(routes, tasksPath(defaultProject.name))
     await screen.findByText('Phone shell')
-    const chips = within(screen.getByRole('group', { name: 'Status filter' })).getAllByRole('button')
-    expect(chips.map((chip) => chip.textContent)).toEqual(['All2', 'Needs you1', 'In progress2', 'Blocked0', 'Completed0', 'Cancelled0'])
-    await user.click(chips[1])
+    const group = screen.getByRole('group', { name: 'Status filter' })
+    await waitFor(() => expect(within(group).getAllByRole('button')[1]).toHaveTextContent('Needs you2'))
+    expect(within(group).getAllByRole('button').map((chip) => chip.textContent)).toEqual(['All4', 'Needs you2', 'In progress4', 'Blocked0', 'Completed0', 'Cancelled0'])
+    await user.click(within(group).getAllByRole('button')[1])
     await waitFor(() => expect(screen.queryByText('Phone shell')).toBeNull())
     expect(screen.getByText('Mock-ups')).toBeInTheDocument()
-    expect(seen.at(-1)?.getAll('status')).toEqual(['waiting'])
+    expect(screen.getByText('Approval needed')).toBeInTheDocument()
+    expect(screen.queryByText('Timer only')).toBeNull()
   })
 
   it("the drawer's search finds tasks by title too", async () => {
