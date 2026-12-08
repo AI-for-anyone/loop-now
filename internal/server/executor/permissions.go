@@ -22,6 +22,17 @@ const (
 	PermissionTool       = "tool"
 	PermissionNetwork    = "network"
 	PermissionOther      = "other"
+	// PermissionManage is an Agent creating, changing or deleting a project or an Agent through loopctl; Loop Now asks
+	// it itself (PermissionAsk.Manage), not a runtime.
+	PermissionManage = "manage"
+)
+
+// How a request was answered (PermissionRequest.answeredVia).
+const (
+	AnsweredThisComputer = "this_computer"
+	AnsweredRemote       = "remote"
+	AnsweredInbox        = "inbox"
+	AnsweredFullMode     = "full_mode"
 )
 
 // MaxPermissionDetail is how much of a request's detail (a command line, a diff, a tool's input) is kept.
@@ -38,6 +49,48 @@ type PermissionAsk struct {
 	Detail         string
 	// Browser is set for a browser action (Loop Now's browser tools): what it does and on which site.
 	Browser *PermissionBrowser
+	// Command is the exact command line a command (or network) request would run, when the runtime gives it whole: a
+	// plain single loopctl call is approved without asking (see PlainLoopctl). "" when not known.
+	Command string
+	// Manage is set for kind manage: what the Agent asks to change in projects and Agents.
+	Manage *Manage
+	// ID is the request's ID when the caller picks it (to find the request later); uuid.Nil: a new one.
+	ID uuid.UUID
+}
+
+// Manage is what an Agent asks to change in projects and Agents (the PermissionManage schema).
+type Manage struct {
+	Action        string         `json:"action"`
+	Target        ManageTarget   `json:"target"`
+	Asker         ManageAsker    `json:"asker"`
+	Changes       []ManageChange `json:"changes"`
+	CreatesFolder bool           `json:"createsFolder"`
+}
+
+// ManageTarget is the project or Agent a manage request is about.
+type ManageTarget struct {
+	Kind        string     `json:"kind"` // project or agent
+	ID          *uuid.UUID `json:"id"`
+	Name        string     `json:"name"`
+	ProjectID   *uuid.UUID `json:"projectId"`
+	ProjectName *string    `json:"projectName"`
+}
+
+// ManageAsker is the Agent that asks.
+type ManageAsker struct {
+	AgentID        uuid.UUID  `json:"agentId"`
+	Name           string     `json:"name"`
+	ProjectID      *uuid.UUID `json:"projectId"`
+	ProjectName    *string    `json:"projectName"`
+	IsManager      bool       `json:"isManager"`
+	PermissionMode string     `json:"permissionMode"`
+}
+
+// ManageChange is one thing a manage request changes; nil is none.
+type ManageChange struct {
+	Field string  `json:"field"`
+	From  *string `json:"from"`
+	To    *string `json:"to"`
 }
 
 // PermissionBrowser is a browser action asked about; empty Target and PageTitle are not known.
@@ -45,10 +98,12 @@ type PermissionBrowser struct {
 	Action, Target, Site, PageTitle string
 }
 
-// PermissionAnswer is a person's answer; Reason goes with a rejection (what the runtime is told).
+// PermissionAnswer is a person's answer; Reason goes with a rejection (what the runtime is told). Cancelled: no one
+// answered (the request was cancelled), which is also not approved.
 type PermissionAnswer struct {
-	Approved bool
-	Reason   string
+	Approved  bool
+	Reason    string
+	Cancelled bool
 }
 
 // PermissionAsker records requests and waits for their answers.
@@ -69,6 +124,9 @@ var (
 	CancelReplyStopped  = &PermissionCancel{Reason: "reply_stopped"}
 	CancelReplyEnded    = &PermissionCancel{Reason: "reply_ended"}
 	CancelProcessExited = &PermissionCancel{Reason: "process_exited"}
+	// CancelCallEnded and CancelTimedOut end a manage request: its loopctl call ended, or no one answered in time.
+	CancelCallEnded = &PermissionCancel{Reason: "call_ended"}
+	CancelTimedOut  = &PermissionCancel{Reason: "timed_out"}
 )
 
 // CancelReason is the reason a request waiting on ctx is cancelled for: the PermissionCancel cause, else reply_ended.

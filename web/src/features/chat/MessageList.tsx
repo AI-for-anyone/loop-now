@@ -15,6 +15,7 @@ import type { ReplyFolderContext } from './local-images'
 import { Cursor, Markdown } from './Markdown'
 import { RunRecord } from './RunRecord'
 import { PermissionRequestCard } from '@/features/permissions/PermissionRequestCard'
+import { ManageRecord } from '@/features/permissions/ManageRequestCard'
 import { ApprovalPointer } from '@/features/permissions/ApprovalDock'
 import { FailureNote, RunStatusBadge, ToolList } from './RunStatus'
 import { unfinishedTool } from './tool-state'
@@ -29,6 +30,8 @@ import { turnPreview, useVisibleTurns } from './ruler'
 import { getChatScrollTop, setChatScrollTop } from './draft-store'
 import { FoldToggleContext } from './long-message-fold'
 import { LocatedTaskContext } from './tool-list-context'
+import { readFirstRunDone } from '@/features/onboarding/done-marker'
+import { NextSteps } from '@/features/onboarding/NextSteps'
 
 function UserBubble({ message, run }: { message: Schemas['Message']; run: Schemas['Run'] }) {
   return <UserChatBubble foldKey={message.id} images={<MessageImages images={message.images} />} text={message.text} time={t.chat.time(message.createdAt)} interrupted={run.whenBusy === 'interrupt'} wakeSleepId={run.wakeSleepId} />
@@ -99,6 +102,8 @@ function ReplyBubble({
   const command = run.piCommand?.handled === true && run.status === 'completed' && (!reply || reply.text === '') ? run.piCommand : null
   const backgroundTools = new Set((run.backgroundTasks ?? []).flatMap((task) => (task.toolCallId ? [task.toolCallId] : [])))
   const toolNames = new Map(run.tools.map((tool) => [tool.toolCallId, tool.toolName]))
+  // The Guide's last reply of the first run ends with a line for the console: the page and the next steps go under the reply instead.
+  const firstRun = reply ? readFirstRunDone(reply.text, streaming) : null
   return (
     <AgentChatReply
       agent={agent}
@@ -107,9 +112,10 @@ function ReplyBubble({
       metadata={<>{ended && <span>{t.chat.time(run.endedAt ?? runStartedAt(run))}</span>}<RunStatusBadge run={run} /></>}
     >
       <FailureNote run={run} runtime={agent.runtime} />
-      {reply && reply.text !== '' ? (
+      {reply && firstRun && reply.text !== '' ? (
         <div className={cn('max-w-none', ended && run.status !== 'completed' && 'text-ink-500')}>
-          <Markdown text={reply.text} cursor={streaming} folder={folder} />
+          <Markdown text={firstRun.text} cursor={streaming} folder={folder} />
+          {firstRun.done && <NextSteps done={firstRun.done} replyId={run.id} />}
         </div>
       ) : command ? (
         (command.notices ?? []).length > 0 ? (
@@ -139,6 +145,10 @@ function ReplyBubble({
           ) : undefined
         }
       />
+      {/* What an Agent changed in projects and Agents (or was refused): one line each, after it was answered. */}
+      {run.manageRequests
+        ?.filter((answered) => !requests.some((pending) => pending.id === answered.id))
+        .map((answered) => <ManageRecord key={answered.id} request={answered} />)}
       {/* What the reply waits for a person to approve, where it asked. */}
       {approvalsDocked
         ? requests.length > 0 && <ApprovalPointer />

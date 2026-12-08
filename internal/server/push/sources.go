@@ -77,6 +77,8 @@ func approvalLabel(kind string) string {
 		return "Use the network"
 	case executor.PermissionTool:
 		return "Use a tool"
+	case executor.PermissionManage:
+		return "Change projects or Agents"
 	}
 	return ""
 }

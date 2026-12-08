@@ -332,8 +332,9 @@
     },
     {
       "path": "agent create",
-      "summary": "Create a regular Agent in a project or on the platform; --project or --platform is required, and it cannot be moved after creation",
+      "summary": "Create a regular Agent in a project or on the platform; --project or --platform is required, and it cannot be moved after creation. An Agent (a platform Agent; a project's Manager for its own project's Agents) waits until the person approves it (a manage card), unless it runs in full mode: rejected is approval_denied (exit 6), no answer within 9 minutes approval_timeout (exit 8), and then nothing changes; run it with your shell's longest timeout. An Agent never gives a looser permission mode than its own (without --permission-mode the new Agent gets the default, or the caller's mode when that is stricter), and cannot set --use-local-config",
       "identities": [
+        "agent",
         "external"
       ],
       "network": true,
@@ -380,6 +381,13 @@
           "required": false,
           "repeatable": false,
           "description": "Read the Prompt from a file; - means standard input"
+        },
+        {
+          "name": "manager",
+          "type": "bool",
+          "required": false,
+          "repeatable": false,
+          "description": "Also make the new Agent its project's Manager, in the same action (with --project; for an Agent, platform Agents only)"
         },
         {
           "name": "working-dir",
@@ -769,8 +777,9 @@
     },
     {
       "path": "agent delete",
-      "summary": "Soft-delete an idle Agent; shared project accounts are kept and private platform credentials are deleted; busy and task constraints are verified by the server",
+      "summary": "Soft-delete an idle Agent; shared project accounts are kept and private platform credentials are deleted; busy and task constraints are verified by the server. An Agent (a platform Agent; a project's Manager for its own project's Agents) waits until the person approves it (a manage card), unless it runs in full mode: rejected is approval_denied (exit 6), no answer within 9 minutes approval_timeout (exit 8), and then nothing changes; run it with your shell's longest timeout; deleting is always asked about, and an Agent never deletes itself",
       "identities": [
+        "agent",
         "external"
       ],
       "network": true,
@@ -796,8 +805,9 @@
     },
     {
       "path": "agent get",
-      "summary": "Show an Agent's configuration details (credentials as metadata only)",
+      "summary": "Show an Agent's configuration details (credentials as metadata only; an Agent sees no credentials, and only Agents it may manage)",
       "identities": [
+        "agent",
         "external"
       ],
       "network": true,
@@ -874,8 +884,9 @@
     },
     {
       "path": "agent list",
-      "summary": "List the undeleted Agents of a project or of the platform; --project or --platform is required",
+      "summary": "List the undeleted Agents of a project or of the platform; --project or --platform is required. An Agent: a platform Agent any, a project's Manager its own project's",
       "identities": [
+        "agent",
         "external"
       ],
       "network": true,
@@ -1145,8 +1156,9 @@
     },
     {
       "path": "agent update",
-      "summary": "Change an Agent's name, model, Prompt, working folder, local configuration, permission mode, thinking level or service tier; only the settings given are sent. A change that includes the Prompt (including clearing it or the same text) must explicitly give the promptVersion from agent get, a version conflict exits with 8, and it does not read the new version and retry automatically; creating, or a change without the Prompt, is not subject to this. Takes effect at the next dispatch",
+      "summary": "Change an Agent's name, model, Prompt, working folder, local configuration, permission mode, thinking level or service tier; only the settings given are sent. A change that includes the Prompt (including clearing it or the same text) must explicitly give the promptVersion from agent get, a version conflict exits with 8, and it does not read the new version and retry automatically; creating, or a change without the Prompt, is not subject to this. Takes effect at the next dispatch. An Agent (a platform Agent; a project's Manager for its own project's Agents) waits until the person approves it (a manage card), unless it runs in full mode: rejected is approval_denied (exit 6), no answer within 9 minutes approval_timeout (exit 8), and then nothing changes; run it with your shell's longest timeout",
       "identities": [
+        "agent",
         "external"
       ],
       "network": true,
@@ -2468,8 +2480,9 @@
     },
     {
       "path": "project create",
-      "summary": "Create a project in the default organization; the name is unique among undeleted projects, and a duplicate returns name_conflict",
+      "summary": "Create a project in the default organization; the name is unique among undeleted projects, and a duplicate returns name_conflict. An Agent (a platform Agent; a project's Manager for its own project's Agents) waits until the person approves it (a manage card), unless it runs in full mode: rejected is approval_denied (exit 6), no answer within 9 minutes approval_timeout (exit 8), and then nothing changes; run it with your shell's longest timeout",
       "identities": [
+        "agent",
         "external"
       ],
       "network": true,
@@ -2479,7 +2492,15 @@
           "description": "Project name, 1 to 100 characters; cannot contain / or #, cannot start with @, and cannot be in UUID format"
         }
       ],
-      "flags": [],
+      "flags": [
+        {
+          "name": "folder",
+          "type": "string",
+          "required": false,
+          "repeatable": false,
+          "description": "A folder bound as the project's local directory, created when missing: an absolute path, or \"~/…\" (quoted) for the home folder of the person running Loop Now"
+        }
+      ],
       "destructive": false,
       "stdin": false,
       "retry": false,
@@ -2487,8 +2508,9 @@
     },
     {
       "path": "project delete",
-      "summary": "Soft-delete a project: all its Agents must be idle, otherwise agent_not_idle; the default project cannot be deleted. Its Agents are handled as deleted Agents, the Manager is removed, and the name can be reused",
+      "summary": "Soft-delete a project: all its Agents must be idle, otherwise agent_not_idle; the default project cannot be deleted. Its Agents are handled as deleted Agents, the Manager is removed, and the name can be reused. An Agent (a platform Agent; a project's Manager for its own project's Agents) waits until the person approves it (a manage card), unless it runs in full mode: rejected is approval_denied (exit 6), no answer within 9 minutes approval_timeout (exit 8), and then nothing changes; run it with your shell's longest timeout Deleting is always asked about",
       "identities": [
+        "agent",
         "external"
       ],
       "network": true,
@@ -2514,8 +2536,9 @@
     },
     {
       "path": "project get",
-      "summary": "Show a project: whether it is the default project, its Manager and its number of Agents",
+      "summary": "Show a project: whether it is the default project, its Manager and its number of Agents; an Agent: a platform Agent any project, a project's Manager its own",
       "identities": [
+        "agent",
         "external"
       ],
       "network": true,
@@ -2548,8 +2571,9 @@
     },
     {
       "path": "project manager clear",
-      "summary": "Remove the project Manager; succeeds even when there was none",
+      "summary": "Remove the project Manager; succeeds even when there was none. An Agent (a platform Agent; a project's Manager for its own project's Agents) waits until the person approves it (a manage card), unless it runs in full mode: rejected is approval_denied (exit 6), no answer within 9 minutes approval_timeout (exit 8), and then nothing changes; run it with your shell's longest timeout",
       "identities": [
+        "agent",
         "external"
       ],
       "network": true,
@@ -2567,8 +2591,9 @@
     },
     {
       "path": "project manager set",
-      "summary": "Assign or change the project Manager; it must be an undeleted Agent in this project",
+      "summary": "Assign or change the project Manager; it must be an undeleted Agent in this project. An Agent (a platform Agent; a project's Manager for its own project's Agents) waits until the person approves it (a manage card), unless it runs in full mode: rejected is approval_denied (exit 6), no answer within 9 minutes approval_timeout (exit 8), and then nothing changes; run it with your shell's longest timeout",
       "identities": [
+        "agent",
         "external"
       ],
       "network": true,
@@ -2590,8 +2615,9 @@
     },
     {
       "path": "project rename",
-      "summary": "Rename a project; the addresses of its Agents change with it, and it can be renamed even while Agents are busy",
+      "summary": "Rename a project; the addresses of its Agents change with it, and it can be renamed even while Agents are busy. An Agent (a platform Agent; a project's Manager for its own project's Agents) waits until the person approves it (a manage card), unless it runs in full mode: rejected is approval_denied (exit 6), no answer within 9 minutes approval_timeout (exit 8), and then nothing changes; run it with your shell's longest timeout",
       "identities": [
+        "agent",
         "external"
       ],
       "network": true,

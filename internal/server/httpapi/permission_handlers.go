@@ -4,8 +4,11 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/google/uuid"
+
 	"loop-now/internal/server/apitypes"
 	"loop-now/internal/server/apperr"
+	"loop-now/internal/server/executor"
 	"loop-now/internal/server/store"
 )
 
@@ -95,11 +98,16 @@ func (s *Server) answerPermissionRequest(w http.ResponseWriter, r *http.Request)
 			reason = *in.Reason
 		}
 	}
+	// How it was answered: here, or through remote access (a request at the remote door comes from a paired device).
+	via := executor.AnsweredThisComputer
+	if principal(r).Device != uuid.Nil {
+		via = executor.AnsweredRemote
+	}
 	var out store.PermissionRequest
 	if in.Decision == apitypes.DecisionApproveSite {
-		out, err = s.Permissions.ApproveSite(r.Context(), id)
+		out, err = s.Permissions.ApproveSite(r.Context(), id, via)
 	} else {
-		out, err = s.Permissions.Answer(r.Context(), id, in.Decision == apitypes.DecisionApprove, reason)
+		out, err = s.Permissions.Answer(r.Context(), id, in.Decision == apitypes.DecisionApprove, reason, via)
 	}
 	if err != nil {
 		s.fail(w, r, err)

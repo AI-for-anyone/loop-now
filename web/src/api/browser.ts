@@ -5,12 +5,13 @@ import { api, ApiError, call, type Schemas } from './client'
 // page is open.
 export const browserKeys = { state: ['browser'] as const }
 
-export function useBrowser() {
+export function useBrowser(enabled = true) {
   return useQuery({
     queryKey: browserKeys.state,
     queryFn: ({ signal }) => call(api.GET('/browser', { signal })),
     refetchInterval: 3000,
     refetchOnWindowFocus: true,
+    enabled,
   })
 }
 

@@ -112,6 +112,8 @@ type AgentSettings struct {
 	UseLocalConfig   *bool
 	PermissionMode   *string
 	ChromeAccess     *bool
+	// Manager makes the new Agent its project's Manager in the same write.
+	Manager bool
 }
 
 // CreateAgentWithSettings is CreateAgent with the Agent's working folder, configuration and permission mode.
@@ -123,7 +125,7 @@ func (s *Service) CreateAgentWithSettings(ctx context.Context, scope store.Scope
 	if err != nil {
 		return store.Agent{}, err
 	}
-	stored := store.AgentSettings{WorkingDirectory: settings.WorkingDirectory, PermissionMode: mode}
+	stored := store.AgentSettings{WorkingDirectory: settings.WorkingDirectory, PermissionMode: mode, Manager: settings.Manager}
 	if settings.UseLocalConfig != nil {
 		stored.UseLocalConfig = *settings.UseLocalConfig
 	}
@@ -144,6 +146,9 @@ func (s *Service) CreateAgentWithSettings(ctx context.Context, scope store.Scope
 	a, err := s.Store.CreateAgentWithSettings(ctx, scope, name, provider, modelID, prompt, level, tier, stored)
 	if err == nil && s.AgentChanged != nil {
 		s.AgentChanged(a.ID)
+	}
+	if err == nil && settings.Manager {
+		s.managerChanged(ctx, scope.ProjectID)
 	}
 	return a, err
 }

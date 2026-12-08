@@ -130,9 +130,10 @@ export function useRuntimes(enabled = true) {
 
 // The fixed definition of each runtime: name, model providers, capabilities. Reading it checks nothing on this machine and it changes
 // only when the server is upgraded or a local ACP command is added, changed or removed (api/acp-commands.ts reads it again then), so it
-// is read once. Components use it through useRuntimeLookup (lib/runtime.ts).
-export function useRuntimeDefinitions() {
-  return useQuery({ queryKey: keys.runtimeDefinitions, queryFn: () => call(api.GET('/runtime-definitions')), staleTime: Infinity })
+// is read once. Components use it through useRuntimeLookup (lib/runtime.ts); nothing is read while enabled is false (the account menu
+// reads it only while open).
+export function useRuntimeDefinitions(enabled = true) {
+  return useQuery({ queryKey: keys.runtimeDefinitions, queryFn: () => call(api.GET('/runtime-definitions')), staleTime: Infinity, enabled })
 }
 
 // Re-check without the server's cache (refresh=true) and put the result straight into the useRuntimes cache. A CLI installed or logged in

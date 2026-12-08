@@ -353,3 +353,70 @@ func TestSetManagerVsDeleteAgent(t *testing.T) {
 		}
 	}
 }
+
+// A project is created with its local directories in one write; ready's undo runs only when that write did not commit,
+// and ready does not run at all for a create refused before it (a taken name).
+func TestCreateProjectWithDirectoriesUndo(t *testing.T) {
+	e := newProjEnv(t)
+	dirs := []store.LocalDirectoryEntry{{Path: "/tmp/somewhere"}}
+	var readies, undone int
+	ready := func() (func(), error) {
+		readies++
+		return func() { undone++ }, nil
+	}
+	p, err := e.s.CreateProjectWithDirectories(e.ctx, e.dc.Organization.ID, "made", dirs, ready)
+	if err != nil || readies != 1 || undone != 0 {
+		t.Fatalf("created: %v, readies %d, undone %d", err, readies, undone)
+	}
+	if got, err := e.s.ProjectLocalDirectories(e.ctx, p.ID); err != nil || len(got.Directories) != 1 || got.Directories[0].Path != "/tmp/somewhere" {
+		t.Fatalf("directories: %+v %v", got, err)
+	}
+
+	// The name is taken: refused before ready, so nothing is undone (another create's folder is not this one's).
+	_, err = e.s.CreateProjectWithDirectories(e.ctx, e.dc.Organization.ID, "made", dirs, ready)
+	wantErrCode(t, err, apperr.CodeNameConflict)
+	if readies != 1 || undone != 0 {
+		t.Fatalf("taken name: readies %d, undone %d", readies, undone)
+	}
+
+	// ready fails: the write rolls back and its undo runs.
+	_, err = e.s.CreateProjectWithDirectories(e.ctx, e.dc.Organization.ID, "broken", dirs, func() (func(), error) {
+		return func() { undone++ }, apperr.Invalid("folder", "cannot make it")
+	})
+	wantErrCode(t, err, apperr.CodeValidationFailed)
+	if undone != 1 {
+		t.Fatalf("failed ready: undone %d", undone)
+	}
+	if list, err := e.s.ListProjects(e.ctx, e.dc.Organization.ID); err != nil || len(list) != 2 {
+		t.Fatalf("projects: %+v %v", list, err)
+	}
+}
+
+// A create that fails after making its folder undoes it before any other write can start: a retry of the same project
+// waiting meanwhile commits only after the undo returned, so the undo never removes the retry's folder.
+func TestCreateProjectWithDirectoriesUndoBeforeARetry(t *testing.T) {
+	e := newProjEnv(t)
+	dirs := []store.LocalDirectoryEntry{{Path: "/tmp/hello-world"}}
+	var wg sync.WaitGroup
+	var undoneAt, retriedAt time.Time
+	var retryErr error
+	_, err := e.s.CreateProjectWithDirectories(e.ctx, e.dc.Organization.ID, "hello-world", dirs, func() (func(), error) {
+		return func() {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				_, retryErr = e.s.CreateProjectWithDirectories(e.ctx, e.dc.Organization.ID, "hello-world", dirs, nil)
+				retriedAt = time.Now()
+			}()
+			time.Sleep(50 * time.Millisecond)
+			undoneAt = time.Now()
+		}, context.Canceled
+	})
+	wg.Wait()
+	if err == nil || retryErr != nil {
+		t.Fatalf("first: %v, retry: %v", err, retryErr)
+	}
+	if !retriedAt.After(undoneAt) {
+		t.Fatalf("the retry committed before the failed create's undo returned (undo %v, retry %v)", undoneAt, retriedAt)
+	}
+}

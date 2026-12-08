@@ -10,8 +10,6 @@ const plural = (count: number, one: string, many: string) => `${count} ${count =
 export const importing = {
   title: 'Import conversations',
   intro: 'Continue your Claude Code and Codex conversations from this computer in Loop Now: each folder becomes a project, each conversation an Agent in it.',
-  firstRun: 'This is the first time Loop Now is open. Bring your terminal conversations over now, or skip and open this page later from Settings.',
-  skip: 'Skip for now',
   keepRunning: 'Importing does not change the session in your terminal; it keeps working. The Agent continues from a copy.',
   sameFolder: "Don't let the terminal session and the Agent work in the same folder at the same time.",
   infoBar: "Importing copies terminal sessions without changing them. Don't run both in the same folder at once.",

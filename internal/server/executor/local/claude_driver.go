@@ -508,7 +508,7 @@ func (cd claudeDriver) attach(p *proc) {
 					return ccstream.ToolDecision{Allow: true}
 				}
 				kind, title, detail := claudeToolRequest(t)
-				a := cd.e.askPermission(ctx, p, kind, title, detail)
+				a := cd.e.askPermission(ctx, p, kind, title, detail, commandOf(kind, detail))
 				if a.Approved {
 					return ccstream.ToolDecision{Allow: true}
 				}

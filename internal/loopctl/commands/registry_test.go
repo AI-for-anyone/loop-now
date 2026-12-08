@@ -338,7 +338,10 @@ func TestAgentIdentityRestrictions(t *testing.T) {
 			t.Errorf("%s: sent a request although the Agent identity was refused", c.Name())
 		}
 	}
-	want := map[string]bool{"agent status": true, "conversation": true, "inbox list": true, "inbox read": true, "inbox send": true, "inbox reply": true, "project list": true, "whoami": true, "version": true, "schema": true}
+	want := map[string]bool{"agent status": true, "conversation": true, "inbox list": true, "inbox read": true, "inbox send": true, "inbox reply": true, "project list": true, "whoami": true, "version": true, "schema": true,
+		// The manage operations: the server decides who may (platform Agents; a project's Manager for its own Agents).
+		"project get": true, "project create": true, "project rename": true, "project delete": true, "project manager set": true, "project manager clear": true,
+		"agent list": true, "agent get": true, "agent create": true, "agent update": true, "agent delete": true}
 	for _, c := range all() {
 		if c.Path[0] == "task" || c.Path[0] == "sleep" {
 			want[c.Name()] = true
@@ -523,8 +526,8 @@ func TestNoForbiddenCommands(t *testing.T) {
 			}
 			// Project write operations are limited to this allowlist: creating, renaming and deleting a project and
 			// its Manager, plus writing shared accounts/OAuth.
-			credentialPath := strings.TrimPrefix(path, "/api/v1/projects/"+sampleArg("project"))
-			governance := path == "/api/v1/projects" || credentialPath == "" || credentialPath == "/manager"
+			credentialPath := strings.TrimPrefix(strings.TrimPrefix(path, "/agent/v1/projects/"+sampleArg("project")), "/api/v1/projects/"+sampleArg("project"))
+			governance := path == "/api/v1/projects" || path == "/agent/v1/projects" || credentialPath == "" || credentialPath == "/manager"
 			credentialWrite := credentialPath == "/credential-accounts" || credentialPath == "/credential-accounts/"+sampleArg("accountId") || credentialPath == "/credential-accounts/"+sampleArg("accountId")+"/credential"
 			credentialWrite = credentialWrite || credentialPath == "/cli-auth/operations" || credentialPath == "/cli-auth/operations/"+sampleArg("operationId")+"/cancel"
 			if strings.Contains(path, "/projects") && r.method != http.MethodGet && !strings.HasSuffix(path, "/agents") && !credentialWrite && !governance {

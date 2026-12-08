@@ -32,12 +32,25 @@ func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
-	var in apitypes.ProjectCreate
+	var in struct {
+		Name   string  `json:"name"`
+		Folder *string `json:"folder"`
+	}
 	if err := readJSON(w, r, jsonLimit, &in); err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	p, err := s.Config.CreateProject(r.Context(), in.Name)
+	var folder string
+	if in.Folder != nil {
+		// The folder is checked first, so a bad one leaves no project behind.
+		f, _, err := s.checkNewProject(r.Context(), in.Name, in.Folder)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		folder = f
+	}
+	p, err := s.createProjectWithFolder(r.Context(), in.Name, folder)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -196,6 +209,8 @@ func (s *Server) createAgentIn(w http.ResponseWriter, r *http.Request, scope sto
 		UseLocalConfig   *bool   `json:"useLocalConfig"`
 		PermissionMode   *string `json:"permissionMode"`
 		ChromeAccess     *bool   `json:"chromeAccess"`
+		// Manager: the new Agent becomes its project's Manager too.
+		Manager *bool `json:"manager"`
 	}
 	if err := readJSON(w, r, jsonLimit, &in); err != nil {
 		s.fail(w, r, err)
@@ -203,6 +218,11 @@ func (s *Server) createAgentIn(w http.ResponseWriter, r *http.Request, scope sto
 	}
 	if in.Model == nil {
 		in.Model = &modelInput{}
+	}
+	manager := in.Manager != nil && *in.Manager
+	if manager && scope.Platform {
+		s.fail(w, r, apperr.Invalid("manager", "Only an Agent in a project can be its Manager."))
+		return
 	}
 	var thinking *string
 	if len(in.ThinkingLevel) > 0 {
@@ -220,7 +240,7 @@ func (s *Server) createAgentIn(w http.ResponseWriter, r *http.Request, scope sto
 	}
 	a, err := s.Config.CreateAgentWithSettings(r.Context(), scope, in.Name, in.Model.Provider, in.Model.ModelID, in.Prompt, thinking, tier,
 		agentconfig.AgentSettings{WorkingDirectory: in.WorkingDirectory, UseLocalConfig: in.UseLocalConfig, PermissionMode: in.PermissionMode,
-			ChromeAccess: in.ChromeAccess})
+			ChromeAccess: in.ChromeAccess, Manager: manager})
 	if err != nil {
 		s.fail(w, r, err)
 		return

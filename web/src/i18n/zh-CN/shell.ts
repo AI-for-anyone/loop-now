@@ -46,7 +46,7 @@ export const shell = {
     settings: '设置',
     signedInLine: (online: boolean, stateLabel: string) => (online ? 'Loop Now 账号 · 本机在线' : `Loop Now 账号 · ${stateLabel}`),
     signedInHeader: '已登录 Loop Now 账号',
-    notSignedIn: '未登录',
+    notSignedIn: '没登录 Loop Now 账号',
     connectedLocal: '已连接本机服务',
   },
   update: {

@@ -56,6 +56,37 @@ func (s *Store) CreateProject(ctx context.Context, orgID uuid.UUID, name string)
 	return s.GetProject(ctx, id)
 }
 
+// CreateProjectWithDirectories creates a project with its local directories in one transaction. ready, when set, runs
+// inside it once the rows are written (to make a folder the project needs); its error rolls everything back. The undo
+// it returns runs when the transaction does not commit (ready's own error, a cancel or a failed commit), before the
+// write connection is released, so no other create can take the folder before it is undone; it never runs after a
+// commit. A create refused before ready (a taken name) undoes nothing, so it never removes what another create made.
+func (s *Store) CreateProjectWithDirectories(ctx context.Context, orgID uuid.UUID, name string, dirs []LocalDirectoryEntry, ready func() (undo func(), err error)) (Project, error) {
+	id := uuid.Must(uuid.NewV7())
+	err := s.inTx(ctx, func(tx *db.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO projects (id, organization_id, name) VALUES ($1, $2, $3)`, id, orgID, name); err != nil {
+			return projectNameConflict(err, name)
+		}
+		if len(dirs) > 0 {
+			if _, err := tx.Exec(ctx, `INSERT INTO `+projectLocalDirectories.table+` (`+projectLocalDirectories.column+`, directories) VALUES ($1, $2)`, id, dirs); err != nil {
+				return err
+			}
+		}
+		if ready != nil {
+			undo, err := ready()
+			if undo != nil {
+				tx.OnRollback(undo)
+			}
+			return err
+		}
+		return nil
+	})
+	if err != nil {
+		return Project{}, err
+	}
+	return s.GetProject(ctx, id)
+}
+
 // RenameProject renames a project. Addresses are built from the names, so Agent addresses change with it and no other
 // data needs to change.
 func (s *Store) RenameProject(ctx context.Context, id uuid.UUID, name string) (Project, error) {

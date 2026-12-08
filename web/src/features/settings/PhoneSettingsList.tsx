@@ -8,6 +8,7 @@ import {
   GlobeIcon,
   HandIcon,
   LanguagesIcon,
+  ListChecksIcon,
   MonitorSmartphoneIcon,
   PaletteIcon,
   ServerIcon,
@@ -17,8 +18,10 @@ import { serverVersionStore } from '@/api/client'
 import { usePermissionSettings } from '@/api/permissions'
 import { NavIcon, type NavIconName } from '@/components/NavIcon'
 import { PageFrame, PageHeader } from '@/components/PageHeader'
+import { useFirstRunStart } from '@/features/onboarding/menu-state'
 import { t } from '@/i18n'
 import { locale, localeNames } from '@/i18n/locale'
+import { cn } from '@/lib/utils'
 import { useTheme } from '@/theme/store'
 
 const text = t.shell.phone.settings
@@ -34,8 +37,10 @@ const icon = (Icon: typeof CpuIcon) => <Icon aria-hidden="true" className="size-
 const navIcon = (name: NavIconName) => <NavIcon name={name} className="size-[17px] [stroke-width:1.9]" />
 
 // The phone shell's Settings: grouped rows, one setting or page each, opening the tab that holds it (as a phone's own settings
-// do). It also holds what the desktop keeps in the account menu: remote access, appearance and the platform pages.
+// do). It also holds what the desktop keeps in the account menu: Get started while the first run is not done, remote access,
+// appearance and the platform pages.
 export function PhoneSettingsList() {
+  const { start } = useFirstRunStart(true)
   const version = useSyncExternalStore(serverVersionStore.subscribe, serverVersionStore.get)
   const permissions = usePermissionSettings()
   const { skin, mode, supportsDark } = useTheme()
@@ -88,6 +93,26 @@ export function PhoneSettingsList() {
     <PageFrame>
       <PageHeader crumbs={[{ label: t.shell.global }]} title={t.settings.title} />
       <div data-phone-settings className="min-h-0 flex-1 bg-surface-subtle px-3.5 pt-3 pb-8">
+        {start && (
+          <section aria-label={t.onboarding.menu.start} className="mb-4">
+            <Link
+              to="/start"
+              className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-card border border-riso-blue/35 bg-tint-blue px-3.5 py-2.5 text-ink no-underline outline-none focus-visible:shadow-focus"
+            >
+              <span aria-hidden="true" className="inline-flex size-8 shrink-0 items-center justify-center rounded-ticket bg-riso-blue text-white">
+                <ListChecksIcon className="size-[17px]" strokeWidth={2} />
+              </span>
+              <span className="min-w-0 flex-1 truncate text-[15.5px] font-semibold">{t.onboarding.menu.start}</span>
+              <span className="shrink-0 text-[14px] font-medium text-riso-blue">{t.onboarding.menu.startLeft(start.left)}</span>
+              <ChevronRightIcon aria-hidden="true" className="size-4 shrink-0 text-riso-blue" strokeWidth={2.4} />
+              <span aria-hidden="true" className="ml-11 flex basis-full gap-1">
+                {start.steps.map((done, index) => (
+                  <span key={index} className={cn('h-1 flex-1 rounded-full', done ? 'bg-riso-blue' : 'bg-riso-blue/20')} />
+                ))}
+              </span>
+            </Link>
+          </section>
+        )}
         {groups.map((group) => (
           <section key={group.title} aria-label={group.title} className="mb-4">
             <h2 className="mb-1.5 px-1 text-[12.5px] font-semibold tracking-[0.04em] text-ink-500 uppercase">{group.title}</h2>

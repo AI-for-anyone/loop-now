@@ -54,7 +54,7 @@ func (pd piDriver) piPermissions(p *proc) pirpc.Permissions {
 		Ask: func(ctx context.Context, r pirpc.PermissionRequest) pirpc.PermissionAnswer {
 			kind, title, detail := piToolRequest(r)
 			p.log.Info("Pi asks for permission", "tool", r.ToolName, "why", r.Why, "detail", r.Detail)
-			a := pd.e.askPermission(ctx, p, kind, title, detail)
+			a := pd.e.askPermission(ctx, p, kind, title, detail, commandOf(kind, detail))
 			if a.Approved {
 				return pirpc.PermissionAnswer{Approved: true}
 			}

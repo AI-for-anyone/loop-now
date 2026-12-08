@@ -629,7 +629,7 @@ func (ad acpDriver) attach(p *proc) {
 					return true
 				}
 				kind, title, detail := acpPermission(r)
-				return ad.e.askPermission(ctx, p, kind, title, detail).Approved
+				return ad.e.askPermission(ctx, p, kind, title, detail, commandOf(kind, detail)).Approved
 			})
 		}
 	}

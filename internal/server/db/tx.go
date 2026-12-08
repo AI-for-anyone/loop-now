@@ -30,6 +30,7 @@ type Tx struct {
 	readOnly bool
 	before   []func(context.Context, *Tx) error
 	after    []func()
+	rollback []func()
 	done     bool
 	values   map[any]any
 	hook     *QueryHook
@@ -74,6 +75,9 @@ func (d *DB) InTx(ctx context.Context, fn func(*Tx) error) (err error) {
 // when fnErr is nil it runs the before-commit hooks and the global write hook and commits, otherwise it rolls back;
 // either way it returns the write connection. end may be called only once.
 func (d *DB) beginWrite(ctx context.Context) (*Tx, func(error) error, error) {
+	if insideGuard(ctx) {
+		return nil, nil, ErrWriteInGuard
+	}
 	c, release, err := d.acquireWriter(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -82,6 +86,14 @@ func (d *DB) beginWrite(ctx context.Context) (*Tx, func(error) error, error) {
 	if err != nil {
 		release()
 		return nil, nil, fmt.Errorf("db: begin the write transaction: %w", err)
+	}
+	// A write guard (WithWriteGuard) checks while this transaction holds the write connection.
+	if g := pendingGuard(ctx); g != nil {
+		if err := g.run(ctx); err != nil {
+			_ = stx.Rollback()
+			release()
+			return nil, nil, err
+		}
 	}
 	t := &Tx{tx: stx, now: d.now(), hook: d.queryHook.Load()}
 	d.writeTxNow.Store(t.now.UnixMicro())
@@ -96,10 +108,12 @@ func (d *DB) beginWrite(ctx context.Context) (*Tx, func(error) error, error) {
 			// back again then reports "no transaction is active", which is safe to ignore.
 			t.done = true
 			_ = stx.Rollback()
+			t.runRollback()
 			return fnErr
 		}
 		t.done = true
 		if err := stx.Commit(); err != nil {
+			t.runRollback()
 			return fmt.Errorf("db: commit: %w", err)
 		}
 		for _, f := range t.after {
@@ -193,6 +207,19 @@ func (t *Tx) Now() time.Time { return t.now }
 // state at commit time, or checking that a binding group is complete).
 func (t *Tx) BeforeCommit(fn func(context.Context, *Tx) error) {
 	t.before = append(t.before, fn)
+}
+
+// OnRollback registers a hook that runs when the transaction does not commit, before the write connection is
+// released, so no other write starts until it returns: it undoes what the transaction did outside the database (a
+// folder it made) before anyone can build on it. The hook cannot fail and should be short.
+func (t *Tx) OnRollback(fn func()) {
+	t.rollback = append(t.rollback, fn)
+}
+
+func (t *Tx) runRollback() {
+	for _, f := range t.rollback {
+		f()
+	}
 }
 
 // AfterCommit registers a hook that runs only after a successful commit (for example waking the plugin host),

@@ -30,6 +30,16 @@ export const taskNodeFolderContentURL = (taskId: string, nodeRunId: string, path
 export const taskNodeFolderRawURL = (taskId: string, nodeRunId: string, path: string) =>
   `${config.apiBase}/tasks/${encodeURIComponent(taskId)}/nodes/${encodeURIComponent(nodeRunId)}/folder/raw/${encodeRawPath(path)}`
 
+// A file inside one of a project's local directories, by its absolute path on this computer, one URL segment per folder level (GET
+// /projects/{projectId}/local-directories/raw/{path}): served sandboxed like the Agent folder's raw files.
+// The path is written with "/" between levels and without the slashes in front, also a Windows path (C:\x is C:/x, \\server\share\x is
+// server/share/x); elsewhere a backslash is part of a name.
+export const isWindowsPath = (path: string) => /^([A-Za-z]:[\\/]|\\\\)/.test(path)
+export const projectLocalDirectoryRawURL = (projectId: string, absolutePath: string) => {
+  const path = isWindowsPath(absolutePath) ? absolutePath.replace(/\\/g, '/') : absolutePath
+  return `${config.apiBase}/projects/${encodeURIComponent(projectId)}/local-directories/raw/${encodeRawPath(path.replace(/^\/+/, ''))}`
+}
+
 // Check whether a folder-relative path is a directory inside an Agent's folder.
 export async function checkAgentFolderDirectory(
   agentId: string,
