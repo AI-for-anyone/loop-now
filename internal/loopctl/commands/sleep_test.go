@@ -71,7 +71,8 @@ func TestSleepInvalidZeroRequests(t *testing.T) {
 		}
 		cases = append(cases, a)
 	}
-	for _, name := range []string{"run", "seconds", "action-id"} {
+	// --action-id may be left out: loopctl makes one (TestSleepActionIDMadeWhenLeftOut).
+	for _, name := range []string{"run", "seconds"} {
 		a := sleepArgs()
 		for i := 1; i < len(a); i += 2 {
 			if a[i] == "--"+name {

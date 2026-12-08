@@ -14,12 +14,13 @@ import (
 // permissionQuestionTTL: a permission question does not expire while its request is pending; it closes with it.
 const permissionQuestionTTL = 10 * 365 * 24 * time.Hour
 
-// AskPermission asks the console about permission request requestID, as a question from agentID (the Agent; for a task
-// instance, the Agent it runs): Approve or Reject, where a typed reply rejects and is the reason. Answering it answers
-// the request; its answer does not remind the Agent.
-func (s *Service) AskPermission(ctx context.Context, agentID, requestID uuid.UUID, text string) (uuid.UUID, error) {
-	p := auth.Principal{Kind: auth.KindAgent, ID: agentID}
-	msg := store.NewInboxMessage{ID: uuid.Must(uuid.NewV7()), From: store.AgentParty(agentID), To: store.ConsoleParty, Text: text}
+// AskPermission asks the console about permission request requestID, as a question from the Agent that asks (from: its
+// party; for a task step, the task instance, so the question belongs to the task and its node): Approve or Reject, where a
+// typed reply rejects and is the reason. Answering it answers the request; its answer does not remind the Agent. It is
+// never the task node's own question (a step may ask one of those besides).
+func (s *Service) AskPermission(ctx context.Context, from store.Party, requestID uuid.UUID, text string) (uuid.UUID, error) {
+	p := auth.Principal{Kind: auth.KindAgent, ID: from.ID}
+	msg := store.NewInboxMessage{ID: uuid.Must(uuid.NewV7()), From: from, To: store.ConsoleParty, Text: text}
 	q, err := s.questionDeliver(ctx, p, msg, QuestionInput{Options: []string{"Approve", "Reject"}, ExpiresIn: permissionQuestionTTL, Permission: &requestID})
 	return q.ID, err
 }

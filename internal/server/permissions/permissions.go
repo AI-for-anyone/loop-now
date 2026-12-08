@@ -19,9 +19,10 @@ import (
 	"loop-now/internal/server/store"
 )
 
-// Inbox asks the console about a request and answers that question as the console.
+// Inbox asks the console about a request (from: the asking Agent's party, the task instance for a task step) and answers
+// that question as the console.
 type Inbox interface {
-	AskPermission(ctx context.Context, agentID, requestID uuid.UUID, text string) (uuid.UUID, error)
+	AskPermission(ctx context.Context, from store.Party, requestID uuid.UUID, text string) (uuid.UUID, error)
 	AnswerPermission(ctx context.Context, questionID uuid.UUID, approve bool, reason string) error
 }
 
@@ -67,7 +68,12 @@ func (s *Service) AskPermission(ctx context.Context, q executor.PermissionAsk) e
 	defer s.unregister(req.ID)
 	s.changed(req)
 	if s.Inbox != nil {
-		if _, err := s.Inbox.AskPermission(context.WithoutCancel(ctx), req.AgentID, req.ID, questionText(req)); err != nil {
+		// A task step asks as its task instance (q.AgentID), so the question belongs to the task and its node.
+		from := store.AgentParty(req.AgentID)
+		if req.TaskTurnID != nil {
+			from.RuntimeID = q.AgentID
+		}
+		if _, err := s.Inbox.AskPermission(context.WithoutCancel(ctx), from, req.ID, questionText(req)); err != nil {
 			s.log().Warn("could not ask the console about a permission request", "request", req.ID, "err", err)
 		}
 	}

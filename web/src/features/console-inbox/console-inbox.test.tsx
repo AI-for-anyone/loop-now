@@ -182,6 +182,26 @@ describe('Needs you', () => {
     expect(preview).not.toHaveClass('sm:basis-auto')
   })
 
+  it("a task step's approval links to its card on the task page, not to the Agent's own chat", async () => {
+    const detail = makeTaskDetail(defaultProject.id)
+    const agent = makeAgent({ name: 'lead' })
+    const approval = makeInboxMessage({
+      from: agentParty(agent),
+      to: consoleParty,
+      text: 'Permission request (in a task step, file change): Write index.html',
+      whenBusy: null,
+      question: { kind: 'permission', permissionRequestId: crypto.randomUUID(), options: [], expiresAt: '2099-01-01T00:00:00Z', state: 'open', answer: null },
+      task: { taskId, nodeRunId: nodeId, runtimeId: detail.nodes[1].runtimeId },
+    })
+    const { snapshot } = await renderOverview({
+      handlers: [http.get(apiUrl('/inbox/pending'), () => HttpResponse.json(pendingOf([approval], () => defaultProject.id))), http.get(apiUrl(`/tasks/${taskId}`), () => HttpResponse.json(detail))],
+    })
+    await snapshot([makeAgentOverview({ agentId: agent.id, name: agent.name })])
+    const section = await screen.findByRole('region', { name: 'Needs you' })
+    const row = await within(section).findByRole('link', { name: /Write index\.html/ })
+    await waitFor(() => expect(row).toHaveAttribute('href', `/p/${encodeURIComponent(defaultProject.name)}/tasks/${taskId}?record=${nodeId}`))
+  })
+
   it('compact attention strip: “Needs you” sits above the KPI strip and caps default display to 3 items with an inline expand toggle', async () => {
     const { agent } = chatSetup()
     const messages = [1, 2, 3, 4, 5].map((n) =>

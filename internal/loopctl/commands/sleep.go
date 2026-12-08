@@ -20,12 +20,14 @@ func addSleep(r *cli.Registry) {
 			{Name: "reason", Type: cli.TypeString, Description: "Optional note, subject to the server's message text length limit"},
 		}, Output: "SleepReceipt",
 		Run: func(ctx context.Context, inv *cli.Invocation) (any, error) {
-			for _, name := range []string{"run", "action-id"} {
-				if !IsUUID(inv.String(name)) {
-					return nil, output.Errorf(output.CodeInvalidArgument, "--%s must be a UUID.", name)
-				}
+			if !IsUUID(inv.String("run")) {
+				return nil, output.Errorf(output.CodeInvalidArgument, "--run must be a UUID.")
 			}
-			body := map[string]any{"runId": inv.String("run"), "actionId": inv.String("action-id"), "seconds": inv.Int("seconds")}
+			action, err := taskAction(inv)
+			if err != nil {
+				return nil, err
+			}
+			body := map[string]any{"runId": inv.String("run"), "actionId": action, "seconds": inv.Int("seconds")}
 			if inv.Has("reason") {
 				body["reason"] = inv.String("reason")
 			}
@@ -33,7 +35,7 @@ func addSleep(r *cli.Registry) {
 			var e *output.Error
 			if errors.As(err, &e) && e.HTTPStatus == 0 && (e.Code == output.CodeTimeout || e.Code == output.CodeConnectionFailed) {
 				copy := *e
-				copy.Message += " The sleep may already be registered. Run loopctl sleep status first. When resending by hand, keep the same action-id, run and content."
+				copy.Message += " The sleep may already be registered. Run loopctl sleep status first. When resending by hand, keep the same --action-id " + action + ", run and content."
 				err = &copy
 			}
 			return data, err

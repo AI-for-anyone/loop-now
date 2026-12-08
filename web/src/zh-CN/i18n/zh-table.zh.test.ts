@@ -13,6 +13,12 @@ describe('the Chinese copy table', () => {
     expect(t.common.save).toBe('保存')
   })
 
+  // The composer's chip and the approval card name the Supervised mode the same way as the Agent settings (“逐项批准”).
+  it('names the Supervised permission mode one way everywhere', () => {
+    expect(t.runtime.picker.menus.shortPermission.supervised).toBe(t.permissions.modes.supervised.name)
+    expect(t.permissions.modes.supervised.name).toBe('逐项批准')
+  })
+
   it('error codes and failure reasons have Chinese text', () => {
     expect(t.errors.code.agent_busy).toBe('Agent 正忙')
     expect(t.chat.runError.pi_exited).toBe('Agent 进程异常退出')

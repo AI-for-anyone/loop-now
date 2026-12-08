@@ -22,6 +22,7 @@ import { firstRunFeatured, firstRunModel, firstRunOrder, runtimeModelCount, runt
 import { agentPath, PLATFORM } from '@/lib/scope'
 import { cn } from '@/lib/utils'
 import { markFirstRunShown, updateFirstRun, useFirstRun } from './first-run'
+import { personForPrompt } from './guide-values'
 
 const copy = t.onboarding
 type Mode = Schemas['PermissionMode']
@@ -375,7 +376,7 @@ function ModeChip({ mode, runtime, onChange }: { mode: Mode; runtime: RuntimeDef
 function usePersonName(): string | null {
   const local = useContextInfo().data?.door === 'local'
   const account = useRelayAccount(local)
-  return local ? accountIdentity(account.data).name : null
+  return local ? personForPrompt(accountIdentity(account.data).name) : null
 }
 
 const planIcons = [FolderPlusIcon, UserRoundPlusIcon, ListChecksIcon]

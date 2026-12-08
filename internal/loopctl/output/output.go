@@ -223,6 +223,8 @@ type Meta struct {
 	ServerVersion string `json:"serverVersion,omitempty"`
 	RequestID     string `json:"requestId,omitempty"`
 	Attempts      int    `json:"attempts,omitempty"`
+	// ActionID is the actionId a write action sent: the one the caller gave, or the one loopctl made when it was left out.
+	ActionID string `json:"actionId,omitempty"`
 }
 
 type success struct {

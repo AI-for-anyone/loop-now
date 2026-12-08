@@ -6,7 +6,7 @@
     "description": "Each call writes exactly one newline-terminated JSON object to standard output; nothing is written to standard error",
     "error": "When the server returns an error, code, message, details and fields are taken from the server as is, and httpStatus is added; the category follows the HTTP status code",
     "failure": "{\"ok\":false,\"error\":{code,category,message,httpStatus?,details?,fields?},\"warnings\":[...],\"meta\":{...}}",
-    "meta": "clientVersion is always present; identity when an identity was selected; profile when a profile from the config file was used; serverVersion, requestId and attempts when a request was sent",
+    "meta": "clientVersion is always present; identity when an identity was selected; profile when a profile from the config file was used; serverVersion, requestId and attempts when a request was sent; actionId when a write action was sent (the one given, or the one loopctl made when it was left out), also on errors",
     "success": "{\"ok\":true,\"data\":<JSON>,\"warnings\":[{code,message,details?}],\"meta\":{...}}"
   },
   "exitCodes": [
@@ -2878,9 +2878,9 @@
         {
           "name": "action-id",
           "type": "string",
-          "required": true,
+          "required": false,
           "repeatable": false,
-          "description": "UUID of this action; when resending the same action by hand keep the same ID and content, and never reuse it for another action"
+          "description": "UUID of this action; leave it out and loopctl makes one, printed as meta.actionId; give that one again only to resend the same action with the same content, and never reuse it for another action"
         },
         {
           "name": "reason",
@@ -2994,9 +2994,9 @@
         {
           "name": "action-id",
           "type": "string",
-          "required": true,
+          "required": false,
           "repeatable": false,
-          "description": "UUID of this action; when resending the same action by hand keep the same ID and content, and never reuse it for another action"
+          "description": "UUID of this action; leave it out and loopctl makes one, printed as meta.actionId; give that one again only to resend the same action with the same content, and never reuse it for another action"
         },
         {
           "name": "file",
@@ -3043,9 +3043,9 @@
         {
           "name": "action-id",
           "type": "string",
-          "required": true,
+          "required": false,
           "repeatable": false,
-          "description": "UUID of this action; when resending the same action by hand keep the same ID and content, and never reuse it for another action"
+          "description": "UUID of this action; leave it out and loopctl makes one, printed as meta.actionId; give that one again only to resend the same action with the same content, and never reuse it for another action"
         },
         {
           "name": "yes",
@@ -3074,7 +3074,7 @@
           "type": "path-or-stdin",
           "required": true,
           "repeatable": false,
-          "description": "Formal TaskCreateInput/TaskSubmitInput JSON file; - reads standard input; contains the caller-generated actionId"
+          "description": "Formal TaskCreateInput/TaskSubmitInput JSON file; - reads standard input; leave actionId out and loopctl adds one, printed as meta.actionId; give that one again only to resend the same action"
         }
       ],
       "destructive": false,
@@ -3117,9 +3117,9 @@
         {
           "name": "action-id",
           "type": "string",
-          "required": true,
+          "required": false,
           "repeatable": false,
-          "description": "UUID of this action; when resending the same action by hand keep the same ID and content, and never reuse it for another action"
+          "description": "UUID of this action; leave it out and loopctl makes one, printed as meta.actionId; give that one again only to resend the same action with the same content, and never reuse it for another action"
         },
         {
           "name": "run",
@@ -3253,9 +3253,9 @@
         {
           "name": "action-id",
           "type": "string",
-          "required": true,
+          "required": false,
           "repeatable": false,
-          "description": "UUID of this action; when resending the same action by hand keep the same ID and content, and never reuse it for another action"
+          "description": "UUID of this action; leave it out and loopctl makes one, printed as meta.actionId; give that one again only to resend the same action with the same content, and never reuse it for another action"
         },
         {
           "name": "expected-node-run",
@@ -3307,7 +3307,7 @@
           "type": "path-or-stdin",
           "required": true,
           "repeatable": false,
-          "description": "Formal TaskCreateInput/TaskSubmitInput JSON file; - reads standard input; contains the caller-generated actionId"
+          "description": "Formal TaskCreateInput/TaskSubmitInput JSON file; - reads standard input; leave actionId out and loopctl adds one, printed as meta.actionId; give that one again only to resend the same action"
         },
         {
           "name": "run",

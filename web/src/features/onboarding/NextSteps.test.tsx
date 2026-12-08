@@ -3,7 +3,10 @@ import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { agentPath } from '@/lib/scope'
 import { apiUrl, defaultProject, makeAgent, makeMessage, makeProject, makeRun, projectsUrl, toListItem } from '@/test/api'
+import type { Schemas } from '@/api/client'
 import { renderChat } from '@/test/chat'
+import { catalogHandlers, withClaudeCode } from '@/test/config'
+import { runnerTab } from '@/test/model-picker'
 
 const hello = makeProject({ id: '00000000-0000-7000-8000-00000000b001', name: 'hello-world', managerAgentId: '00000000-0000-7000-8000-00000000a002', agentCount: 1 })
 const lead = makeAgent({ id: '00000000-0000-7000-8000-00000000a002', projectId: hello.id, isManager: true, name: 'lead' })
@@ -11,8 +14,8 @@ const folder = '/Users/alex/Loop Now/hello-world'
 const pageUrl = apiUrl(`/projects/${hello.id}/local-directories/raw/Users/alex/Loop%20Now/hello-world/index.html`)
 
 // The Guide's conversation after the first run: the person's message and the Guide's last reply, which ends with the line for the console.
-function lastReply(text = 'Done: lead wrote the page at `~/Loop Now/hello-world/index.html`.\n\nYour first project works. Things to try next:') {
-  const run = makeRun({ id: '00000000-0000-7000-8000-00000000c001' })
+function lastReply(text = 'Done: lead wrote the page at `~/Loop Now/hello-world/index.html`.\n\nYour first project works. Things to try next:', selection: Schemas['RunSelection'] | null = null) {
+  const run = makeRun({ id: '00000000-0000-7000-8000-00000000c001', selection })
   return [
     makeMessage({ role: 'user', text: 'Set up my first project and run a hello world', run }),
     makeMessage({ role: 'assistant', text: `${text}\n\n<!-- loop-now:first-run-done project="hello-world" page="index.html" task="12" -->`, run }),
@@ -52,6 +55,17 @@ describe("The Guide's last reply of the first run", () => {
     await user.click(within(next).getByRole('button', { name: /New Agent/ }))
     expect(await screen.findByRole('dialog', { name: 'New Agent' })).toBeInTheDocument()
     expect(JSON.parse(window.localStorage.getItem('loop-now.firstRun')!)).toMatchObject({ done: true, pageShown: '00000000-0000-7000-8000-00000000c001' })
+  })
+
+  it("New Agent starts on the AI coding tool and model the Guide ran on, not the first tool in the list", async () => {
+    window.localStorage.setItem('loop-now.firstRun', JSON.stringify({ done: true, pageShown: '00000000-0000-7000-8000-00000000c001' }))
+    const ranOn = { runtime: 'claude-code', provider: 'claude-code', modelId: 'sonnet', thinkingLevel: null } as const
+    const { user } = await renderChat({ messages: lastReply(undefined, ranOn), handlers: [http.get(apiUrl('/model-providers'), () => HttpResponse.json(withClaudeCode)), ...catalogHandlers, ...handlers] })
+    const next = await screen.findByRole('region', { name: 'Next steps' })
+    await user.click(within(next).getByRole('button', { name: /New Agent/ }))
+    const dialog = await screen.findByRole('dialog', { name: 'New Agent' })
+    await waitFor(async () => expect(await runnerTab(dialog, 'Claude Code')).toHaveAttribute('aria-selected', 'true'))
+    expect(await within(dialog).findByRole('treeitem', { name: /Claude Sonnet \(latest\)/ })).toHaveAttribute('aria-selected', 'true')
   })
 
   it('does not open the page by itself a second time; its button opens it again', async () => {

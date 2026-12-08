@@ -113,9 +113,32 @@ describe('The first run', () => {
     // The Guide's Prompt carries its own model and mode for the Manager it creates, and no name it does not know.
     expect(created[0].prompt).toContain('--provider claude-code --model sonnet --permission-mode supervised')
     expect(created[0].prompt).toContain('“Hello, world”')
-    expect(created[0].prompt).toContain('<!-- loop-now:first-run-done project="hello-world" page="index.html" task="<task number>" -->')
+    expect(created[0].prompt).toContain('<!-- loop-now:first-run-done project="hello-world" page="index.html" task="<number>" -->')
     expect(sent).toEqual([{ agentId: guideId, text: 'Set up my first project and run a hello world' }])
     expect(JSON.parse(window.localStorage.getItem('loop-now.firstRun')!)).toMatchObject({ guideId })
+  })
+
+  it("greets the signed-in person by their exact name, even with quotes in it, in the hello world task's JSON", async () => {
+    const { created } = backend()
+    const name = 'Alex "AJ" Lee'
+    server.use(
+      http.get(apiUrl('/relay-account'), () =>
+        HttpResponse.json({ relayUrl: 'https://relay.loop-now.app', signedIn: true, accountId: 'c73ac00f-1d2e-4f5a-8b9c-0d1e2f3a4b5c', account: { email: null, name }, signedInAt: '2026-11-29T10:00:00Z', signIn: null, error: null }),
+      ),
+    )
+    const user = userEvent.setup()
+    renderRoutes(routes, '/start')
+    const box = await composer()
+    box.focus()
+    await user.keyboard('{Tab}')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled())
+    // The account is read while the page opens; send once it is in.
+    await waitFor(async () => expect(await fetch(apiUrl('/relay-account')).then((r) => r.json())).toMatchObject({ signedIn: true }))
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(created).toHaveLength(1))
+    const line = created[0].prompt!.split('\n').find((candidate) => candidate.trimStart().startsWith('{"title": "hello world"'))
+    const task = JSON.parse(line!)
+    expect(task.workflow.steps[0].prompt).toContain(`Hello, ${name}`)
   })
 
   it('Shift+Enter starts a new line, and Tab moves on once something is typed', async () => {

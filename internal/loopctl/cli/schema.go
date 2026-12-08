@@ -134,7 +134,7 @@ func Full(r *Registry, version string, filter Identity) FullSchema {
 			"description": "Each call writes exactly one newline-terminated JSON object to standard output; nothing is written to standard error",
 			"success":     `{"ok":true,"data":<JSON>,"warnings":[{code,message,details?}],"meta":{...}}`,
 			"failure":     `{"ok":false,"error":{code,category,message,httpStatus?,details?,fields?},"warnings":[...],"meta":{...}}`,
-			"meta":        "clientVersion is always present; identity when an identity was selected; profile when a profile from the config file was used; serverVersion, requestId and attempts when a request was sent",
+			"meta":        "clientVersion is always present; identity when an identity was selected; profile when a profile from the config file was used; serverVersion, requestId and attempts when a request was sent; actionId when a write action was sent (the one given, or the one loopctl made when it was left out), also on errors",
 			"data":        "For commands that call a server API directly, data is the server's response body, or null for 204",
 			"error":       "When the server returns an error, code, message, details and fields are taken from the server as is, and httpStatus is added; the category follows the HTTP status code",
 		},

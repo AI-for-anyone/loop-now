@@ -120,6 +120,60 @@ func TestTaskCLIWithFakePi(t *testing.T) {
 	node.run("task", "current").fails(t, "unauthenticated", 5)
 }
 
+// A Manager that leaves actionId out gets one made by loopctl and printed as meta.actionId; resending with that one is the same
+// action (the same task, not a second one), and a submit without one works too.
+func TestTaskCLIMadeActionID(t *testing.T) {
+	w := newWorld(t, false)
+	s := w.start(nil)
+	defer s.stop()
+	agent := s.createAgent("Action Manager")
+	s.console(200, "PUT", "/projects/"+s.defaultProject()+"/manager", map[string]any{"agentId": agent})
+	manager := testTaskClient(t, s, agent)
+	input := taskCLIRequest(agent, "!sleep=2s")
+	b, err := json.Marshal(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var withoutID map[string]any
+	json.Unmarshal(b, &withoutID)
+	delete(withoutID, "actionId")
+	b, _ = json.Marshal(withoutID)
+	manager.stdin = string(b)
+	first := manager.run("task", "create", "--from-file", "-")
+	created := first.ok(t)
+	made := first.Meta.ActionID
+	if _, err := uuid.Parse(made); err != nil {
+		t.Fatalf("no actionId printed: %s", first.Stdout)
+	}
+	id := created["task"].(map[string]any)["id"].(string)
+	withoutID["actionId"] = made
+	b, _ = json.Marshal(withoutID)
+	manager.stdin = string(b)
+	again := manager.run("task", "create", "--from-file", "-")
+	if again.ok(t)["task"].(map[string]any)["id"] != id || again.Meta.ActionID != made {
+		t.Fatalf("resending with the printed actionId created another task: %s", again.Stdout)
+	}
+	if page := manager.run("task", "list", "--limit", "5").ok(t); len(page["tasks"].([]any)) != 1 {
+		t.Fatal(page)
+	}
+	running := waitCLITask(t, s, id, func(d taskmodel.Detail) bool {
+		return d.Task.Status == "running" && s.a.Executor.Process(d.Nodes[0].RuntimeID).State == "busy"
+	})
+	n := running.Nodes[0]
+	node := testTaskClient(t, s, n.RuntimeID.String())
+	file := filepath.Join(t.TempDir(), "result.txt")
+	if err := os.WriteFile(file, []byte("made action IDs"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	artifact := node.run("task", "artifact", "put", id, n.ID.String(), "--file", file).ok(t)
+	node.stdin = `{"output":{"file":{"artifactId":"` + artifact["id"].(string) + `"}},"edgeId":null}`
+	submitted := node.run("task", "submit", id, n.ID.String(), "--from-file", "-")
+	if submitted.ok(t)["status"] != "submitted" || submitted.Meta.ActionID == "" {
+		t.Fatal(submitted.Stdout)
+	}
+	waitCLITask(t, s, id, func(d taskmodel.Detail) bool { return d.Task.Status == "completed" })
+}
+
 func TestTaskCLIBlockRetryCancel(t *testing.T) {
 	w := newWorld(t, false)
 	s := w.start(nil)

@@ -199,8 +199,7 @@ func TestShellWords(t *testing.T) {
 // not end up with an invalid workflow.
 func TestTaskJSONExamplesMatchContract(t *testing.T) {
 	doc := clitest.Load(t, "agent-openapi.yaml")
-	md := strings.ReplaceAll(render(t), "<new action UUID>", "0192f1a2-0000-7000-8000-000000000053")
-	md = strings.ReplaceAll(md, "<executor Agent ID>", "0192f1a2-0000-7000-8000-000000000001")
+	md := strings.ReplaceAll(render(t), "<executor Agent ID>", "0192f1a2-0000-7000-8000-000000000001")
 	md = strings.ReplaceAll(md, "<implementing Agent ID>", "0192f1a2-0000-7000-8000-000000000001")
 	md = strings.ReplaceAll(md, "<verifying Agent ID>", "0192f1a2-0000-7000-8000-000000000002")
 	md = strings.ReplaceAll(md, "<server Agent ID>", "0192f1a2-0000-7000-8000-000000000003")
@@ -212,10 +211,15 @@ func TestTaskJSONExamplesMatchContract(t *testing.T) {
 		t.Fatalf("expected create, submit, git workspace, copy workspace and fork JSON examples, got %d", len(blocks))
 	}
 	for i, name := range []string{"TaskCreateInput", "TaskSubmitInput", "TaskCreateInput", "TaskCreateInput", "TaskCreateInput"} {
-		var body any
+		var body map[string]any
 		if err := json.Unmarshal([]byte(blocks[i][1]), &body); err != nil {
 			t.Fatal(err)
 		}
+		// The examples leave actionId out, as an Agent should: loopctl adds one before it sends the input.
+		if _, given := body["actionId"]; given {
+			t.Errorf("example %d (%s) gives an actionId; leave it out, loopctl makes one", i, name)
+		}
+		body["actionId"] = "0192f1a2-0000-7000-8000-000000000053"
 		if err := doc.Components.Schemas[name].Value.VisitJSON(body, openapi3.EnableJSONSchema2020()); err != nil {
 			t.Fatalf("example %d (%s) violates contract: %v", i, name, err)
 		}
@@ -224,7 +228,8 @@ func TestTaskJSONExamplesMatchContract(t *testing.T) {
 		}
 		// The flow itself passes the server's workflow checks (edges, loops and their caps, input mappings).
 		var in taskmodel.CreateInput
-		if err := json.Unmarshal([]byte(blocks[i][1]), &in); err != nil {
+		withAction, _ := json.Marshal(body)
+		if err := json.Unmarshal(withAction, &in); err != nil {
 			t.Fatal(err)
 		}
 		if err := in.Workflow.Validate(workflow.Limits{MaxSteps: 100, MaxEdges: 300}); err != nil {
@@ -275,5 +280,47 @@ func checkFlowEnds(t *testing.T, i int, d workflow.Definition) {
 	}
 	if !walk(d.StartStepID) {
 		t.Errorf("example %d: no step without outgoing edges is reachable from the start, so the task cannot end", i)
+	}
+}
+
+// The task and sleep commands the Skill shows send their text on standard input (a quoted heredoc), never through a file
+// written first, and leave the actionId to loopctl: each extra file or command would ask the person once more.
+func TestTaskCommandsInGuideUseStdinAndNoActionID(t *testing.T) {
+	md := render(t)
+	texts := map[string]string{"task create": "--from-file", "task submit": "--from-file", "task fail": "--reason-file", "task retry": "--note-file"}
+	shown := map[string]bool{}
+	for _, l := range commandLines(md) {
+		argv := shellWords(l)[1:]
+		for _, name := range []string{"task create", "task submit", "task fail", "task retry", "task cancel", "task artifact put", "sleep"} {
+			n := len(strings.Fields(name))
+			if len(argv) < n || strings.Join(argv[:n], " ") != name || (name == "sleep" && len(argv) > 1 && argv[1] == "status") {
+				continue
+			}
+			shown[name] = true
+			for j, word := range argv {
+				if word == "--action-id" {
+					t.Errorf("%q passes --action-id; leave it out, loopctl makes one", l)
+				}
+				// The command reference's usage lines show the option's name as a placeholder (<from-file>).
+				if flag, ok := texts[name]; ok && word == flag && (j+1 >= len(argv) || argv[j+1] != "-" && argv[j+1] != "<"+flag[2:]+">") {
+					t.Errorf("%q reads %s from a file; give it on standard input with - and a quoted heredoc", l, flag)
+				}
+			}
+		}
+	}
+	for _, name := range []string{"task create", "task submit", "task fail", "sleep"} {
+		if !shown[name] {
+			t.Errorf("the Skill shows no %s command", name)
+		}
+	}
+	for _, heredoc := range []string{"loopctl task create --from-file - <<'EOF'", " --from-file - <<'EOF'"} {
+		if strings.Count(md, heredoc) < 1 {
+			t.Errorf("the Skill does not show %q", heredoc)
+		}
+	}
+	for _, file := range []string{"task.json", "output.json", "reason.txt", "note.txt"} {
+		if strings.Contains(md, file) {
+			t.Errorf("the Skill still names %s, a file written first", file)
+		}
 	}
 }

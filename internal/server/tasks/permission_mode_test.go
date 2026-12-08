@@ -8,8 +8,10 @@ import (
 
 	"loop-now/internal/server/apitypes"
 	"loop-now/internal/server/auth"
+	"loop-now/internal/server/coord"
 	"loop-now/internal/server/db"
 	"loop-now/internal/server/executor"
+	"loop-now/internal/server/inbox"
 	"loop-now/internal/server/permissions"
 	"loop-now/internal/server/prompts"
 	"loop-now/internal/server/store"
@@ -130,5 +132,55 @@ func TestTaskStepPermissionRequestOnNode(t *testing.T) {
 	}
 	if _, err := s.NodePermissionRequests(ctx, auth.Principal{Kind: auth.KindAgent, ID: p.ID}, id, tt.NodeRunID); err == nil {
 		t.Fatal("only the console reads a node's requests")
+	}
+}
+
+// A task step's permission request asks the console in the Inbox as the task instance: the question belongs to the task and
+// its node (so "Needs you" links to the card on the task page, not to the Agent's own chat), names the Agent it runs, and is
+// not the node's own question (a step may still ask one). Answering it in the Inbox gives the step the answer.
+func TestTaskStepPermissionQuestionBelongsToTheTask(t *testing.T) {
+	s, id, p := fixture(t, false)
+	ctx := context.Background()
+	tt := turn(t, s, id)
+	in := &inbox.Service{St: s.Store, Tasks: s, Co: coord.New(coord.Options{StreamMaxLen: 100}), O: inbox.Options{MaxMessage: 65536, PreviewChars: 100}}
+	svc := &permissions.Service{Store: s.Store, Inbox: in, Poll: 10 * time.Millisecond}
+	answer := make(chan executor.PermissionAnswer, 1)
+	go func() {
+		answer <- svc.AskPermission(ctx, executor.PermissionAsk{AgentID: p.RuntimeID, RunID: tt.ID, Runtime: "claude-code", Kind: "file_change", Title: "Write index.html"})
+	}()
+	var questions []store.InboxMessage
+	for deadline := time.Now().Add(5 * time.Second); len(questions) == 0 && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		var err error
+		if questions, _, err = in.Pending(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(questions) != 1 {
+		t.Fatalf("pending questions: %+v", questions)
+	}
+	q := questions[0]
+	if q.Question == nil || q.Question.Kind != "permission" {
+		t.Fatalf("not a permission question: %+v", q.Question)
+	}
+	if q.Task == nil || q.Task.TaskID != id || q.Task.RuntimeID != p.RuntimeID || q.Task.NodeRunID == nil || *q.Task.NodeRunID != tt.NodeRunID {
+		t.Fatalf("the question does not belong to the task's node: %+v", q.Task)
+	}
+	if q.From.Kind != "agent" || q.From.ID != p.ID {
+		t.Fatalf("the question is not from the Agent the instance runs: %+v", q.From)
+	}
+	record := current(t, s, id)
+	if node := record.Current(); node.Question != nil {
+		t.Fatalf("the permission question became the node's own question: %+v", node.Question)
+	}
+	if err := in.AnswerPermission(ctx, q.ID, true, ""); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case a := <-answer:
+		if !a.Approved {
+			t.Fatalf("answer: %+v", a)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the step got no answer")
 	}
 }
