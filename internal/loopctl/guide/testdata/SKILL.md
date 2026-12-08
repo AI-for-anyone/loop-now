@@ -687,11 +687,11 @@ Usage: `loopctl schema`
 
 Register a sleep for yourself; it takes effect only after the current turn then ends normally; on a network failure it may already be registered, so check the status first
 
-Usage: `loopctl sleep --run <run> --seconds 1 --action-id <action-id>`
+Usage: `loopctl sleep --run <run> --seconds 1`
 
 - `--run <string>`: The run UUID from the platform's prompt for this turn; it is not queried or replaced with another run
 - `--seconds <int>`: Seconds to wait, 1..2147483647; counted from when the current turn finishes successfully
-- `--action-id <string>`: UUID of this action; when resending the same action by hand keep the same ID and content, and never reuse it for another action
+- `--action-id <string>`: UUID of this action; leave it out and loopctl makes one, printed as meta.actionId; give that one again only to resend the same action with the same content, and never reuse it for another action
 - `--reason <string>`: Optional note, subject to the server's message text length limit
 
 ### loopctl sleep status
@@ -728,11 +728,11 @@ Usage: `loopctl task artifact list <taskId>`
 
 For the current node: explicitly save a file artifact and return a platform-held reference; does not submit the node automatically
 
-Usage: `loopctl task artifact put <taskId> <nodeRunId> --action-id <action-id> --file <file>`
+Usage: `loopctl task artifact put <taskId> <nodeRunId> --file <file>`
 
 - `<taskId>`: Task ID, from the result of task create/get/current
 - `<nodeRunId>`: Node run ID, from the current task; after a retry or loop, the new ID must be used
-- `--action-id <string>`: UUID of this action; when resending the same action by hand keep the same ID and content, and never reuse it for another action
+- `--action-id <string>`: UUID of this action; leave it out and loopctl makes one, printed as meta.actionId; give that one again only to resend the same action with the same content, and never reuse it for another action
 - `--file <path>`: Local artifact file
 - `--name <string>`: Artifact name; defaults to the local file name
 - `--content-type <string>`: Artifact MIME type
@@ -741,10 +741,10 @@ Usage: `loopctl task artifact put <taskId> <nodeRunId> --action-id <action-id> -
 
 For the current project Manager: cancel the task; ends the execution, closes unanswered questions and keeps the history
 
-Usage: `loopctl task cancel <taskId> --action-id <action-id>`
+Usage: `loopctl task cancel <taskId>`
 
 - `<taskId>`: Task ID, from the result of task create/get/current
-- `--action-id <string>`: UUID of this action; when resending the same action by hand keep the same ID and content, and never reuse it for another action
+- `--action-id <string>`: UUID of this action; leave it out and loopctl makes one, printed as meta.actionId; give that one again only to resend the same action with the same content, and never reuse it for another action
 - `--yes`: Confirm a deletion or overwrite; without it no request is sent
 
 ### loopctl task create
@@ -753,7 +753,7 @@ For the Manager: create a task with a fixed workflow; after a timeout it may alr
 
 Usage: `loopctl task create --from-file <from-file>`
 
-- `--from-file <path-or-stdin>`: Formal TaskCreateInput/TaskSubmitInput JSON file; - reads standard input; contains the caller-generated actionId
+- `--from-file <path-or-stdin>`: Formal TaskCreateInput/TaskSubmitInput JSON file; - reads standard input; leave actionId out and loopctl adds one, printed as meta.actionId; give that one again only to resend the same action
 
 ### loopctl task current
 
@@ -765,11 +765,11 @@ Usage: `loopctl task current`
 
 Declare that the current node failed, keeping the reason; the task blocks until a person or the Manager handles it
 
-Usage: `loopctl task fail <taskId> <nodeRunId> --action-id <action-id> --reason-file <reason-file>`
+Usage: `loopctl task fail <taskId> <nodeRunId> --reason-file <reason-file>`
 
 - `<taskId>`: Task ID, from the result of task create/get/current
 - `<nodeRunId>`: Node run ID, from the current task; after a retry or loop, the new ID must be used
-- `--action-id <string>`: UUID of this action; when resending the same action by hand keep the same ID and content, and never reuse it for another action
+- `--action-id <string>`: UUID of this action; leave it out and loopctl makes one, printed as meta.actionId; give that one again only to resend the same action with the same content, and never reuse it for another action
 - `--run <string>`: The exact run UUID given in the platform's prompt for this turn; required for the dedicated recovery node; it does not read the latest run or retry automatically
 - `--run-id <string>`: The exact run UUID for this turn; synonym of --run, and the two cannot be given together; required for the dedicated recovery node
 - `--reason-file <path-or-stdin>`: UTF-8 file with the failure reason; - reads standard input; cannot be empty
@@ -806,10 +806,10 @@ Usage: `loopctl task list`
 
 For the current project Manager: retry the blocked node; reuses the task copy/session/snapshot (a lost session, sessionLost on the node, is replaced by a new one) and closes the last unanswered question
 
-Usage: `loopctl task retry <taskId> --action-id <action-id> --expected-node-run <expected-node-run>`
+Usage: `loopctl task retry <taskId> --expected-node-run <expected-node-run>`
 
 - `<taskId>`: Task ID, from the result of task create/get/current
-- `--action-id <string>`: UUID of this action; when resending the same action by hand keep the same ID and content, and never reuse it for another action
+- `--action-id <string>`: UUID of this action; leave it out and loopctl makes one, printed as meta.actionId; give that one again only to resend the same action with the same content, and never reuse it for another action
 - `--expected-node-run <string>`: UUID of the expected blocked node run; the server refuses if the node has changed
 - `--note-file <path-or-stdin>`: Optional retry note; - reads standard input
 - `--yes`: Confirm a deletion or overwrite; without it no request is sent
@@ -822,7 +822,7 @@ Usage: `loopctl task submit <taskId> <nodeRunId> --from-file <from-file>`
 
 - `<taskId>`: Task ID, from the result of task create/get/current
 - `<nodeRunId>`: Node run ID, from the current task; after a retry or loop, the new ID must be used
-- `--from-file <path-or-stdin>`: Formal TaskCreateInput/TaskSubmitInput JSON file; - reads standard input; contains the caller-generated actionId
+- `--from-file <path-or-stdin>`: Formal TaskCreateInput/TaskSubmitInput JSON file; - reads standard input; leave actionId out and loopctl adds one, printed as meta.actionId; give that one again only to resend the same action
 - `--run <string>`: The exact run UUID given in the platform's prompt for this turn; required for the dedicated recovery node; it does not read the latest run or retry automatically
 - `--run-id <string>`: The exact run UUID for this turn; synonym of --run, and the two cannot be given together; required for the dedicated recovery node
 

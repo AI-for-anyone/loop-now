@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -12,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/google/uuid"
 
 	"loop-now/internal/loopctl/cli"
 	"loop-now/internal/loopctl/conn"
@@ -21,8 +24,8 @@ import (
 var (
 	taskArg        = cli.Arg{Name: "taskId", Description: "Task ID, from the result of task create/get/current"}
 	taskNodeArg    = cli.Arg{Name: "nodeRunId", Description: "Node run ID, from the current task; after a retry or loop, the new ID must be used"}
-	taskActionFlag = cli.Flag{Name: "action-id", Type: cli.TypeString, Required: true, Description: "UUID of this action; when resending the same action by hand keep the same ID and content, and never reuse it for another action"}
-	taskInputFlag  = cli.Flag{Name: "from-file", Type: cli.TypePathOrStdin, Required: true, Description: "Formal TaskCreateInput/TaskSubmitInput JSON file; - reads standard input; contains the caller-generated actionId"}
+	taskActionFlag = cli.Flag{Name: "action-id", Type: cli.TypeString, Description: "UUID of this action; leave it out and loopctl makes one, printed as meta.actionId; give that one again only to resend the same action with the same content, and never reuse it for another action"}
+	taskInputFlag  = cli.Flag{Name: "from-file", Type: cli.TypePathOrStdin, Required: true, Description: "Formal TaskCreateInput/TaskSubmitInput JSON file; - reads standard input; leave actionId out and loopctl adds one, printed as meta.actionId; give that one again only to resend the same action"}
 	taskRunFlag    = cli.Flag{Name: "run", Type: cli.TypeString, Description: "The exact run UUID given in the platform's prompt for this turn; required for the dedicated recovery node; it does not read the latest run or retry automatically"}
 	taskRunIDFlag  = cli.Flag{Name: "run-id", Type: cli.TypeString, Description: "The exact run UUID for this turn; synonym of --run, and the two cannot be given together; required for the dedicated recovery node"}
 )
@@ -122,7 +125,7 @@ func addTasks(r *cli.Registry) {
 			if id, present := explicitTaskRun(inv); present {
 				body["runId"] = id
 			}
-			return send(ctx, inv, http.MethodPost, body, "tasks", inv.Args[0], "nodes", inv.Args[1], "fail")
+			return actionResult(action)(send(ctx, inv, http.MethodPost, body, "tasks", inv.Args[0], "nodes", inv.Args[1], "fail"))
 		}})
 	add(&cli.Command{
 		Path:        []string{"task", "retry"},
@@ -149,7 +152,7 @@ func addTasks(r *cli.Registry) {
 				}
 				body["note"] = note
 			}
-			return send(ctx, inv, http.MethodPost, body, "tasks", inv.Args[0], "retry")
+			return actionResult(action)(send(ctx, inv, http.MethodPost, body, "tasks", inv.Args[0], "retry"))
 		}})
 	add(&cli.Command{
 		Path:        []string{"task", "cancel"},
@@ -163,7 +166,7 @@ func addTasks(r *cli.Registry) {
 			if err != nil {
 				return nil, err
 			}
-			return send(ctx, inv, http.MethodPost, map[string]any{"actionId": action}, "tasks", inv.Args[0], "cancel")
+			return actionResult(action)(send(ctx, inv, http.MethodPost, map[string]any{"actionId": action}, "tasks", inv.Args[0], "cancel"))
 		}})
 	add(&cli.Command{
 		Path:    []string{"task", "artifact", "put"},
@@ -186,7 +189,7 @@ func addTasks(r *cli.Registry) {
 				name = filepath.Base(path)
 			}
 			q := url.Values{"actionId": {action}, "nodeRunId": {inv.Args[1]}, "name": {name}, "contentType": {inv.String("content-type")}}
-			return call(ctx, inv, conn.Request{Method: http.MethodPost, Path: []string{"tasks", inv.Args[0], "artifacts"}, Query: q, Body: data, ContentType: "application/octet-stream"})
+			return actionResult(action)(call(ctx, inv, conn.Request{Method: http.MethodPost, Path: []string{"tasks", inv.Args[0], "artifacts"}, Query: q, Body: data, ContentType: "application/octet-stream"}))
 		}})
 	add(&cli.Command{
 		Path:    []string{"task", "artifact", "list"},
@@ -216,12 +219,52 @@ func addTasks(r *cli.Registry) {
 		Run:     taskArtifactGet})
 }
 
+// taskAction returns the actionId of a write: the one given with --action-id, or a new one when it was left out. Either way the
+// output prints it as meta.actionId, so the same action can be resent with it.
 func taskAction(inv *cli.Invocation) (string, error) {
+	if !inv.Has("action-id") {
+		return usedAction(inv, newActionID()), nil
+	}
 	id := inv.String("action-id")
 	if !IsUUID(id) {
 		return "", output.Errorf(output.CodeInvalidArgument, "--action-id must be a UUID.")
 	}
-	return id, nil
+	return usedAction(inv, id), nil
+}
+
+// newActionID makes the actionId of a write whose caller left it out.
+func newActionID() string {
+	if id, err := uuid.NewV7(); err == nil {
+		return id.String()
+	}
+	return uuid.NewString()
+}
+
+// usedAction records the actionId a write sends, for the output's meta.
+func usedAction(inv *cli.Invocation, id string) string {
+	if inv.Meta != nil {
+		inv.Meta.ActionID = id
+	}
+	return id
+}
+
+// actionResult passes a write's result on; when no answer came (a timeout or a failed connection) the action may have been done
+// anyway, so the error says to check first and which actionId resends this same action.
+func actionResult(id string) func(any, error) (any, error) {
+	return func(data any, err error) (any, error) {
+		var e *output.Error
+		if id != "" && errors.As(err, &e) && unknownOutcome(e) {
+			copy := *e
+			copy.Message += " It may have been done anyway: check before resending. To resend this same action, give actionId " + id + " again."
+			return data, &copy
+		}
+		return data, err
+	}
+}
+
+// unknownOutcome reports whether a write ended without an answer from the server, so it may or may not have been carried out.
+func unknownOutcome(e *output.Error) bool {
+	return e.HTTPStatus == 0 && (e.Code == output.CodeTimeout || e.Code == output.CodeConnectionFailed)
 }
 
 func taskText(inv *cli.Invocation, flag string) (string, error) {
@@ -247,14 +290,29 @@ func taskJSON(ctx context.Context, inv *cli.Invocation, path ...string) (any, er
 	if !utf8.Valid(b) || json.Unmarshal(b, &obj) != nil || obj == nil {
 		return nil, output.Errorf(output.CodeInvalidArgument, "--from-file must contain one UTF-8 JSON object.")
 	}
+	changed := false
 	if id, present := explicitTaskRun(inv); present {
 		if _, exists := obj["runId"]; exists {
 			return nil, output.Errorf(output.CodeInvalidArgument, "Give the run with --run/--run-id or as runId in the input JSON, not both.")
 		}
 		obj["runId"], _ = json.Marshal(id)
+		changed = true
+	}
+	// An actionId left out (missing, null or empty) is made here; a given one is sent as written.
+	var action string
+	if raw, present := obj["actionId"]; !present || string(raw) == "null" || string(raw) == `""` {
+		action = usedAction(inv, newActionID())
+		obj["actionId"], _ = json.Marshal(action)
+		changed = true
+	} else if json.Unmarshal(raw, &action) == nil && IsUUID(action) {
+		usedAction(inv, action)
+	} else {
+		action = ""
+	}
+	if changed {
 		b, _ = json.Marshal(obj)
 	}
-	return call(ctx, inv, conn.Request{Method: http.MethodPost, Path: path, Body: b, ContentType: "application/json"})
+	return actionResult(action)(call(ctx, inv, conn.Request{Method: http.MethodPost, Path: path, Body: b, ContentType: "application/json"}))
 }
 
 func taskRun(inv *cli.Invocation) error {
