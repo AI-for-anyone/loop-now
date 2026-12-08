@@ -11390,7 +11390,7 @@ components:
 - background_task_ended: the background task to stop has already ended (409, details is BackgroundTaskEndedDetails)
 - permission_request_answered: the permission request has already been answered or cancelled (409, details is PermissionRequestAnsweredDetails)
 - approval_denied: the person rejected what an Agent asked to change in projects or Agents (a manage permission request); nothing was changed (403; the message carries the reason they typed)
-- approval_timeout: no one answered what an Agent asked to change before the wait ended (the reply ended or was stopped, the call ended, or 9 minutes passed); nothing was changed (409)
+- approval_timeout: no one answered what an Agent asked to change before the wait ended (the call ended, or 9 minutes passed); nothing was changed (409)
 - task_workspace_not_kept: the task's workspace can be removed only after the task has ended and when the workspace was kept (409)
 - action_conflict: the same actionId was used for an action with different content (409)
 - plugin_source_failed: the plugin source could not be fetched, or installing its dependencies failed (422)

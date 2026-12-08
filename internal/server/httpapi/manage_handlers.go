@@ -46,11 +46,10 @@ type manageCaller struct {
 	agent     store.Agent
 	isManager bool
 	instance  uuid.UUID
-	live      bool // the instance is in a reply: it can ask, and mode, runtime, run and done are set
+	live      bool // the instance is in a reply: it can ask, and mode, runtime and run are set
 	mode      string
 	runtime   string
 	run       uuid.UUID
-	done      <-chan struct{}
 }
 
 func (c manageCaller) platform() bool { return c.agent.ProjectID == nil }
@@ -101,7 +100,7 @@ func (s *Server) manageCaller(r *http.Request) (manageCaller, error) {
 		if live, ok := s.Instances.BrowserCaller(c.instance); ok {
 			c.mode, c.runtime = live.Mode, live.Runtime
 			if live.RunID != uuid.Nil {
-				c.live, c.run, c.done = true, live.RunID, live.Done
+				c.live, c.run = true, live.RunID
 			}
 		}
 	}
@@ -191,7 +190,9 @@ var errPersonOnly = apperr.Forbidden("Running with the person's own CLI configur
 
 // ask asks the person about m (always: even in full mode, as for a delete) and returns the request's ID when approved:
 // in full mode, unless always, it is recorded approved without asking. Rejected is approval_denied; no answer before
-// the reply ended, the call ended or manageWait passed is approval_timeout.
+// the call ended or manageWait passed is approval_timeout. The wait is the loopctl call's, not the reply's: a CLI may
+// leave a long command running after its reply ends (Codex does after about 10 seconds), and the person can still
+// answer; the CLI then reads the result as it reads any command that ran on.
 func (s *Server) ask(ctx context.Context, c manageCaller, m executor.Manage, always bool) (uuid.UUID, error) {
 	if !c.live || s.Permissions == nil {
 		return uuid.Nil, apperr.Forbidden("This can only be asked for during a reply: the person is asked to approve it, and the call waits for the answer.")
@@ -211,8 +212,6 @@ func (s *Server) ask(ctx context.Context, c manageCaller, m executor.Manage, alw
 		select {
 		case <-ctx.Done():
 			cancel(executor.CancelCallEnded)
-		case <-c.done:
-			cancel(executor.CancelReplyEnded)
 		case <-wait.Done():
 		}
 	}()
@@ -221,12 +220,9 @@ func (s *Server) ask(ctx context.Context, c manageCaller, m executor.Manage, alw
 	case answer.Approved:
 		return q.ID, nil
 	case answer.Cancelled || wait.Err() != nil:
-		why := "the reply ended"
-		switch executor.CancelReason(wait) {
-		case executor.CancelTimedOut.Reason:
+		why := "the call ended"
+		if executor.CancelReason(wait) == executor.CancelTimedOut.Reason {
 			why = fmt.Sprintf("%d minutes passed", int(manageWait.Minutes()))
-		case executor.CancelCallEnded.Reason:
-			why = "the call ended"
 		}
 		return uuid.Nil, &apperr.Error{Status: http.StatusConflict, Code: codeApprovalTimeout,
 			Message: "No one answered before " + why + ", so nothing changed. Ask again when the person can answer."}

@@ -85,13 +85,24 @@ function rowsOf(manage: Manage): Row[] {
   })
 }
 
+// The columns of the rows (one on a phone; two, or three from lg, when there are more), and the last row stretched over what its line
+// leaves empty, so no empty cell shows.
+function columns(count: number): { grid: string; last: string } {
+  if (count <= 1) return { grid: '', last: '' }
+  if (count === 2 || count === 4) return { grid: 'sm:grid-cols-2', last: '' }
+  const sm = count % 2 === 1 ? 'sm:col-span-2' : ''
+  const lg = ['lg:col-span-1', 'lg:col-span-3', 'lg:col-span-2'][count % 3]
+  return { grid: 'sm:grid-cols-2 lg:grid-cols-3', last: cn(sm, sm || count % 3 !== 0 ? lg : '') }
+}
+
 function Rows({ rows }: { rows: Row[] }) {
   const short = rows.filter((row) => !row.wide)
   const wide = rows.filter((row) => row.wide)
+  const layout = columns(short.length)
   return (
-    <dl className="grid min-w-0 gap-px overflow-hidden rounded-input border border-hairline bg-hairline text-[14px] sm:grid-cols-2 lg:grid-cols-3">
-      {short.map((row) => (
-        <div key={row.field} data-field={row.field} className="grid min-w-0 content-start gap-0.5 bg-surface-subtle px-3 py-2">
+    <dl className={cn('grid min-w-0 gap-px overflow-hidden rounded-input border border-hairline bg-hairline text-[14px]', layout.grid)}>
+      {short.map((row, index) => (
+        <div key={row.field} data-field={row.field} className={cn('grid min-w-0 content-start gap-0.5 bg-surface-subtle px-3 py-2', index === short.length - 1 && layout.last)}>
           <dt className="text-[12px] font-medium text-ink-500">{row.label}</dt>
           <dd className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
             {row.from !== undefined && (
@@ -106,7 +117,7 @@ function Rows({ rows }: { rows: Row[] }) {
         </div>
       ))}
       {wide.map((row) => (
-        <div key={row.field} data-field={row.field} className="grid min-w-0 content-start gap-0.5 bg-surface-subtle px-3 py-2 sm:col-span-2 lg:col-span-3">
+        <div key={row.field} data-field={row.field} className="col-span-full grid min-w-0 content-start gap-0.5 bg-surface-subtle px-3 py-2">
           <dt className="text-[12px] font-medium text-ink-500">{row.label}</dt>
           <dd className="max-h-40 min-w-0 overflow-auto font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap text-ink-700 [overflow-wrap:anywhere]">{row.to}</dd>
         </div>

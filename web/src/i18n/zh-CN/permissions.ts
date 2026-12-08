@@ -95,7 +95,7 @@ export const permissions = {
       replaces: (name: string) => `替换 ${name}`,
       none: '没有',
       folderNew: '（还没有，会新建）',
-      modeSame: (who: string) => `和${who}一样`,
+      modeSame: (who: string) => `和 ${who} 一样`,
       who: '谁要做：',
       whoPlatform: (name: string) => `${name} · 全局 Agent`,
       whoManager: (name: string, project: string) => `${name} · ${project} 的 Manager`,

@@ -456,3 +456,27 @@ func TestProjectLocalDirectoryRawFile(t *testing.T) {
 		}
 	}
 }
+
+// A call that ends while it waits (the CLI killed loopctl) cancels its request as call_ended; nothing is made.
+func TestManageCallEndedCancels(t *testing.T) {
+	m := newManageEnv(t)
+	guide := m.caller(store.PlatformScope(), "Guide", executor.ModeSupervised, true)
+	j, _ := json.Marshal(map[string]any{"name": "gone"})
+	req, _ := http.NewRequest("POST", m.srv.URL+"/agent/v1/projects", bytes.NewReader(j))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+guide.token)
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	if _, err := http.DefaultClient.Do(req.WithContext(ctx)); err == nil {
+		t.Fatal("the call should have been cut")
+	}
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if rs := m.requests(guide); len(rs) == 1 && rs[0].State == "cancelled" {
+			if rs[0].Reason == nil || *rs[0].Reason != "call_ended" {
+				t.Fatalf("reason: %v", rs[0].Reason)
+			}
+			return
+		}
+	}
+	t.Fatalf("not cancelled: %+v", m.requests(guide))
+}
