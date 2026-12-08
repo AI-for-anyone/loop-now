@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"loop-now/internal/server/agentruntime"
 	"loop-now/internal/server/claudecli"
 	"loop-now/internal/server/store"
+	"loop-now/internal/server/taskmodel"
 	"loop-now/internal/server/taskruntime"
 )
 
@@ -128,10 +130,7 @@ func (s *Service) cleanup(ctx context.Context, id uuid.UUID) (err error) {
 	if err != nil {
 		return err
 	}
-	worktree := ""
-	if w := record.View.Workspace; w != nil && within(s.Source.WorktreeRoot(), w.Path) {
-		worktree = w.Path
-	}
+	folders := s.Source.taskFolders(record)
 	for _, inst := range instances {
 		if inst.Retired {
 			continue
@@ -174,7 +173,7 @@ func (s *Service) cleanup(ctx context.Context, id uuid.UUID) (err error) {
 		if exists {
 			continue
 		}
-		data, e := s.Source.archiveSession(ctx, inst, instanceWorkspace(&record, inst.AgentID, true))
+		data, e := s.Source.archiveSession(ctx, inst, folders)
 		if e != nil {
 			return e
 		}
@@ -213,15 +212,9 @@ func (s *Service) cleanup(ctx context.Context, id uuid.UUID) (err error) {
 			return err
 		}
 	}
-	// Every step has been released: what Claude Code keeps for the worktree (the steps' session records, archived
+	// Every step has been released: what Claude Code keeps for the worktrees (the steps' session records, archived
 	// above) belongs to this task alone.
-	if worktree != "" && s.Source.PurgeClaudeFolder != nil {
-		folders := []string{worktree}
-		for _, b := range record.View.Workspace.Branches {
-			if within(s.Source.WorktreeRoot(), b.Path) {
-				folders = append(folders, b.Path)
-			}
-		}
+	if s.Source.PurgeClaudeFolder != nil {
 		for _, folder := range folders {
 			if e := s.Source.PurgeClaudeFolder(ctx, folder); e != nil && s.Log != nil {
 				s.Log.Warn("could not clean up Claude Code's data for the task's worktree", "task_id", id, "error", e)
@@ -250,15 +243,37 @@ func (s *Service) cleanup(ctx context.Context, id uuid.UUID) (err error) {
 	return err
 }
 
+// taskFolders are the folders of the task's workspace its steps can have worked in: the task's worktree or copy and
+// every branch's, only those under Loop Now's worktree folder; none for a task without a workspace.
+func (s *Source) taskFolders(r taskmodel.Record) []string {
+	w := r.View.Workspace
+	if w == nil || !within(s.WorktreeRoot(), w.Path) {
+		return nil
+	}
+	folders := []string{w.Path}
+	for _, b := range w.Branches {
+		if within(s.WorktreeRoot(), b.Path) {
+			folders = append(folders, b.Path)
+		}
+	}
+	return folders
+}
+
+// errSessionGone is a recorded session file that is not on disk any more (removed by a person, or by the runtime's own
+// clean-up of old sessions): nothing brings it back.
+var errSessionGone = errors.New("the task session file is not on disk any more")
+
 // archiveSession reads a task instance's session for archiving: Pi's is in the instance's own sessions directory;
-// Claude Code's is the one <session ID>.jsonl that claude left for this instance's workspace, or for the task's
-// worktree (only the instance's own recorded file in the subdirectory of claude's session record directory that
-// corresponds to that folder is accepted; the task's other steps keep theirs beside it). A runtime
-// that keeps its sessions itself (Codex) is not read: the archive records its runtime and session reference, and the
-// runtime keeps the session (the executor archives it there when the instance is released). A session the runtime
-// found gone (state "missing") does not fail the archive: it is archived with state "missing" and the session content
-// when the recorded file can still be read, none otherwise.
-func (s *Source) archiveSession(ctx context.Context, inst store.TaskInstance, worktree string) ([]byte, error) {
+// Claude Code's is the one <session ID>.jsonl that claude left for this instance's workspace or for one of the task's
+// folders (taskFolders): a step keeps the session it began in one folder when it goes on in another, for example a
+// branch's step that began it in the task's worktree before its branch started. Only the instance's own recorded file,
+// in the subdirectory of claude's session record directory that corresponds to one of these folders, is accepted; the
+// task's other steps keep theirs beside it. A runtime that keeps its sessions itself (Codex) is not read: the archive
+// records its runtime and session reference, and the runtime keeps the session (the executor archives it there when the
+// instance is released). A session the runtime found gone (state "missing") does not fail the archive: it is archived
+// with state "missing" and the session content when the recorded file can still be read, none otherwise; nor does a
+// recorded file that is not on disk any more: it is archived with state "missing" and no content.
+func (s *Source) archiveSession(ctx context.Context, inst store.TaskInstance, folders []string) ([]byte, error) {
 	if runtime := s.keptSessionRuntime(inst); runtime != "" {
 		return json.Marshal(struct {
 			RuntimeID  uuid.UUID `json:"runtimeId"`
@@ -268,43 +283,49 @@ func (s *Source) archiveSession(ctx context.Context, inst store.TaskInstance, wo
 			Session    []byte    `json:"session"`
 		}{inst.ID, inst.SessionState, runtime, *inst.SessionFile, nil})
 	}
-	data, err := s.readSession(ctx, inst, worktree)
+	state := inst.SessionState
+	data, err := s.readSession(ctx, inst, folders)
 	if err != nil {
-		if inst.SessionState != "missing" {
+		if state != "missing" && !errors.Is(err, errSessionGone) {
 			return nil, err
 		}
-		// The runtime already found this session gone (MarkSessionMissing) and nothing brings it back, so keeping the
-		// instance's directory for a repair would only block the cleanup forever: the directory holds what Loop Now
-		// generated for the runtime and the instance's copy of its Agent folder, which a cleanup always removes. The
-		// archive records the session as missing, without its content.
-		data = nil
+		// The session is gone and nothing brings it back, so keeping the instance's directory for a repair would only
+		// block the cleanup forever: the directory holds what Loop Now generated for the runtime and the instance's
+		// copy of its Agent folder, which a cleanup always removes. The archive records the session as missing,
+		// without its content.
+		data, state = nil, "missing"
 	}
 	return json.Marshal(struct {
 		RuntimeID uuid.UUID `json:"runtimeId"`
 		State     string    `json:"state"`
 		Session   []byte    `json:"session"`
-	}{inst.ID, inst.SessionState, data})
+	}{inst.ID, state, data})
 }
 
-// readSession reads and checks the session file the instance recorded, if any (see archiveSession).
-func (s *Source) readSession(ctx context.Context, inst store.TaskInstance, worktree string) ([]byte, error) {
+// readSession reads and checks the session file the instance recorded, if any (see archiveSession). A recorded file
+// that is not on disk any more is errSessionGone.
+func (s *Source) readSession(ctx context.Context, inst store.TaskInstance, folders []string) ([]byte, error) {
 	var data []byte
 	if inst.SessionFile != nil {
 		base := filepath.Join(s.WorkRoot, "agents", inst.ID.String(), "sessions")
 		rel, err := filepath.Rel(base, *inst.SessionFile)
 		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
-			base, rel = s.claudeInstanceSession(ctx, inst, *inst.SessionFile, worktree)
+			base, rel = s.claudeInstanceSession(ctx, inst, *inst.SessionFile, folders)
 			if base == "" {
 				return nil, errors.New("the task session is not in the instance's directory")
 			}
 		}
 		root, err := os.OpenRoot(base)
-		if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, errSessionGone
+		} else if err != nil {
 			return nil, err
 		}
 		defer root.Close()
 		info, err := root.Lstat(rel)
-		if err != nil || !info.Mode().IsRegular() {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, errSessionGone
+		} else if err != nil || !info.Mode().IsRegular() {
 			return nil, errors.New("the task session is not a regular file")
 		}
 		f, err := root.Open(rel)
@@ -346,9 +367,10 @@ func (s *Source) keptSessionRuntime(inst store.TaskInstance) string {
 }
 
 // claudeInstanceSession decides whether file is a session record claude left for this task instance's workspace, or
-// for the task's worktree (worktree, empty when there is none): if so it returns the session record directory and the
-// relative path, otherwise both are empty. file is the instance's own recorded session, never another step's.
-func (s *Source) claudeInstanceSession(ctx context.Context, inst store.TaskInstance, file, worktree string) (string, string) {
+// for one of the task's folders (folders, see taskFolders): if so it returns the session record directory and the
+// relative path, otherwise both are empty. file is the instance's own recorded session, never another step's. A
+// folder that is not on disk any more (a worktree removed by hand) still has its names (claudecli.ProjectDirNames).
+func (s *Source) claudeInstanceSession(ctx context.Context, inst store.TaskInstance, file string, folders []string) (string, string) {
 	if s.ClaudeProjects == nil {
 		return "", ""
 	}
@@ -359,12 +381,8 @@ func (s *Source) claudeInstanceSession(ctx context.Context, inst store.TaskInsta
 	if inst.SessionFile == nil || *inst.SessionFile != file {
 		return "", ""
 	}
-	folders := []string{filepath.Join(s.WorkRoot, "agents", inst.ID.String(), "workspace")}
-	if worktree != "" {
-		folders = append(folders, worktree)
-	}
 	owned := false
-	for _, folder := range folders {
+	for _, folder := range append([]string{filepath.Join(s.WorkRoot, "agents", inst.ID.String(), "workspace")}, folders...) {
 		for _, name := range claudecli.ProjectDirNames(folder) {
 			owned = owned || filepath.Dir(file) == filepath.Join(projects, name)
 		}

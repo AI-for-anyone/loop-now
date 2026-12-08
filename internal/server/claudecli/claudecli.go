@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -219,18 +220,36 @@ func EncodeProjectDir(path string) string { return nonAlnum.ReplaceAllString(pat
 // ProjectDirNames returns the session transcript subdirectory names the working directory cwd may map to: first the
 // resolved one (symlinks; on Windows 8.3 short names are also expanded to long names), then the one as given; when
 // the two are equal there is only one. On macOS claude was observed to use the resolved one (/tmp is recorded as
-// /private/tmp); which one it uses on Windows has not been verified, so both are accepted. Callers only look at these
-// one or two known paths and never scan.
+// /private/tmp); which one it uses on Windows has not been verified, so both are accepted. A cwd that is not on disk
+// any more (a removed worktree) is resolved through its nearest parent that is, so it keeps the name claude used while
+// it existed. Callers only look at these one or two known paths and never scan.
 func ProjectDirNames(cwd string) []string { return projectDirNames(cwd, filepath.EvalSymlinks) }
 
 func projectDirNames(cwd string, resolve func(string) (string, error)) []string {
 	raw := EncodeProjectDir(filepath.Clean(cwd))
-	if real, err := resolve(cwd); err == nil {
+	if real, err := resolveGone(filepath.Clean(cwd), resolve); err == nil {
 		if resolved := EncodeProjectDir(filepath.Clean(real)); resolved != raw {
 			return []string{resolved, raw}
 		}
 	}
 	return []string{raw}
+}
+
+// resolveGone resolves path; when path does not exist, it resolves the nearest parent that does and appends the rest.
+func resolveGone(path string, resolve func(string) (string, error)) (string, error) {
+	rest := []string{}
+	for {
+		real, err := resolve(path)
+		if err == nil {
+			return filepath.Join(append([]string{real}, rest...)...), nil
+		}
+		parent := filepath.Dir(path)
+		if !errors.Is(err, fs.ErrNotExist) || parent == path {
+			return "", err
+		}
+		rest = append([]string{filepath.Base(path)}, rest...)
+		path = parent
+	}
 }
 
 // ProjectDirName is the first of ProjectDirNames (the resolved one).
