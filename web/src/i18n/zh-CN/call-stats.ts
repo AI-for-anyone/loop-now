@@ -3,7 +3,7 @@
 export const callStats = {
   none: '—',
   // The ring.
-  ring: (used: string, window: string, share: string) => `上下文 ${used} / ${window}（${share}）`,
+  ring: (used: string, window: string, share: string) => `上下文 ${share}（${used} / ${window}）`,
   ringNoWindow: (used: string) => `上下文 ${used}（不知道窗口多大）`,
   ringNone: '还没有上下文的数字',
   // How full the context is, taken from an earlier call while the latest one gave no figure.

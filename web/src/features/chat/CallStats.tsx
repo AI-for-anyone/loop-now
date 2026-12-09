@@ -3,31 +3,33 @@ import { ChevronDownIcon } from 'lucide-react'
 import { t } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { callRow, contextLevel, percent, perSecond, seconds, tokens, type CallFigures } from './call-stats'
-import { formatCount, levelStroke, levelText, none, ringFigure } from './call-stats-view'
+import { formatCount, levelStroke, levelText, none } from './call-stats-view'
 
-// How full the context is, as a ring with the share written inside: blue, then a warning colour past 80% and red past 95%;
-// a dashed ring with — when the share is not known. size: its width in px.
-export function ContextRing({ figures, size = 28, className }: { figures: CallFigures; size?: number; className?: string }) {
+// The ring's stroke and radius on a 16-unit square, as measured on the person's reference: a 16 px ring with a 2.25 px stroke.
+const RING_STROKE = 2.25
+const RING_R = 8 - RING_STROKE / 2
+const RING_LENGTH = 2 * Math.PI * RING_R
+// The track of an unknown share: ten even dashes.
+const RING_DASHES = `${RING_LENGTH / 20} ${RING_LENGTH / 20}`
+
+// How full the context is, as a slim progress ring with nothing written inside: a light track, and an arc as long as the
+// share from the top, clockwise, with round ends; blue, then a warning colour past 80% and red past 95%. When the share is not
+// known, a dashed track alone. The share itself is in the meter's name, its tooltip and the card. size: its width in px.
+export function ContextRing({ figures, size = 16, className }: { figures: CallFigures; size?: number; className?: string }) {
   const share = figures.share
   const known = share !== null
   const level = contextLevel(share)
-  const r = 14
-  const length = 2 * Math.PI * r
   // The arc is as long as the share (none at 0%); its round ends keep a small share visible as a dot.
   const shown = share === null ? 0 : Math.min(1, share)
-  const figure = ringFigure(share)
-  // Three characters (100, <1) are drawn a little smaller so they stay inside the ring.
-  const text = Math.round(size * (figure.length > 2 ? 0.3 : 0.36) * 2) / 2
   return (
-    <span aria-hidden="true" data-context-ring={known ? level : 'none'} className={cn('relative inline-flex shrink-0 items-center justify-center', className)} style={{ width: size, height: size }}>
-      <svg viewBox="0 0 32 32" width={size} height={size} className="absolute inset-0 -rotate-90">
-        <circle cx="16" cy="16" r={r} fill="none" strokeWidth="2.75" className="stroke-hairline-strong" strokeDasharray={known ? undefined : '2.4 2.6'} />
-        {shown > 0 && <circle data-ring-arc cx="16" cy="16" r={r} fill="none" strokeWidth="2.75" strokeLinecap="round" className={levelStroke[level]} strokeDasharray={`${shown * length} ${length}`} />}
+    <span aria-hidden="true" data-context-ring={known ? level : 'none'} className={cn('inline-flex shrink-0', className)} style={{ width: size, height: size }}>
+      <svg viewBox="0 0 16 16" width={size} height={size} className="-rotate-90">
+        <circle cx="8" cy="8" r={RING_R} fill="none" strokeWidth={RING_STROKE} className="stroke-ink/20" strokeDasharray={known ? undefined : RING_DASHES} />
+        {shown > 0 && (
+          <circle data-ring-arc cx="8" cy="8" r={RING_R} fill="none" strokeWidth={RING_STROKE} strokeLinecap="round" className={levelStroke[level]}
+            strokeDasharray={`${shown * RING_LENGTH} ${RING_LENGTH}`} />
+        )}
       </svg>
-      <span className={cn('relative font-mono leading-none font-semibold tracking-[-0.04em] tabular-nums', known ? (level === 'calm' ? 'text-ink' : levelText[level]) : 'text-ink-500')} style={{ fontSize: text }}>
-        {figure}
-        {known && <span className="text-[0.72em] font-medium">%</span>}
-      </span>
     </span>
   )
 }

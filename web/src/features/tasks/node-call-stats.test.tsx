@@ -32,8 +32,11 @@ describe('model call figures of a task node', () => {
     )
     renderRoutes(routes, `${tasksPath(defaultProject.name)}/${taskId}`)
     // The ring sits in the box's row, just left of its buttons (Stop while the turn runs); no line under the box.
-    const meter = await screen.findByRole('button', { name: 'Context 17k / 200k (9%)' })
-    expect(meter).toHaveTextContent(/^9%$/)
+    const meter = await screen.findByRole('button', { name: 'Context 9% (17k / 200k)' })
+    // The same slim ring as an Agent's chat, nothing inside, in the row's 32 px button.
+    expect(meter.textContent).toBe('')
+    expect(meter).toHaveStyle({ width: '32px', height: '32px' })
+    expect(meter.querySelector('[data-context-ring]')).toHaveStyle({ width: '16px', height: '16px' })
     expect(meter.nextElementSibling).toBe(screen.getByRole('button', { name: 'Stop the current reply' }))
     expect(document.querySelectorAll('[data-context-meter]')).toHaveLength(1)
     expect(document.querySelector('[data-call-stats-line]')).toBeNull()
@@ -41,7 +44,7 @@ describe('model call figures of a task node', () => {
     calls = [calls[0], makeCall({ seq: 2, context: 190_000, contextWindow: 200_000 })]
     const events = FakeEventSource.instances.find((source) => source.url.endsWith(`/tasks/${taskId}/events`))!
     act(() => events.emit('task.node.call.updated', { taskId, nodeRunId: nodeId, runId, call: calls[1] }, '30'))
-    expect(await screen.findByRole('button', { name: 'Context 190k / 200k (95%) · The context is nearly full' })).toHaveTextContent(/^95%$/)
+    await screen.findByRole('button', { name: 'Context 95% (190k / 200k) · The context is nearly full' })
     expect(document.querySelector('[data-context-meter] [data-context-ring]')).toHaveAttribute('data-context-ring', 'warning')
   })
 })
