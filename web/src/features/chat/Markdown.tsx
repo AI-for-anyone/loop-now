@@ -10,7 +10,7 @@ import { ImagePreviewDialog } from '@/features/images/ImagePreview'
 import { cn } from '@/lib/utils'
 import { FileCardList, LocalFileCardStrip, MediaCard, MissingFileCard } from './FileCards'
 import { MermaidBlock } from './MermaidBlock'
-import { createLocalProbeStore, useLocalEntryStatus, type LocalProbeStore } from './local-files'
+import { cardGivesWay, createLocalProbeStore, useLocalEntryStatus, type LocalProbeStore } from './local-files'
 import { useLocalFolderImage, useLocalFolderImages, type ReplyFolderContext } from './local-images'
 import { rehypeImageRows } from './rehype-image-rows'
 import { rehypeLeadLabel } from './rehype-lead-label'
@@ -51,6 +51,23 @@ type MarkdownCodeBlockProps = ComponentProps<'pre'> & ExtraProps & {
   'data-md-fenced-certain'?: string
   'data-md-fenced-duplicate'?: string
   'data-md-fenced-anchored'?: string
+  'data-md-fenced-shadow'?: string
+}
+
+// The shadow of a bare fenced path (FileCardCandidate.shadowOwn / shadowAt), from its data attribute.
+function parseFencedShadow(raw: string | undefined): { shadowOwn?: boolean; shadowAt?: string[] } {
+  if (!raw) return {}
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (typeof parsed !== 'object' || parsed === null) return {}
+    const { shadowOwn, shadowAt } = parsed as Record<string, unknown>
+    return {
+      shadowOwn: shadowOwn === true,
+      shadowAt: Array.isArray(shadowAt) ? shadowAt.filter((item): item is string => typeof item === 'string') : undefined,
+    }
+  } catch {
+    return {}
+  }
 }
 
 function FencedPathCodeBlock({
@@ -58,6 +75,7 @@ function FencedPathCodeBlock({
   certain,
   duplicate,
   anchored,
+  shadow,
   language,
   preProps,
 }: {
@@ -65,6 +83,7 @@ function FencedPathCodeBlock({
   certain: boolean
   duplicate: boolean
   anchored: boolean
+  shadow: { shadowOwn?: boolean; shadowAt?: string[] }
   language: string | null
   preProps: ComponentProps<'pre'>
 }) {
@@ -74,6 +93,8 @@ function FencedPathCodeBlock({
   const status = useLocalEntryStatus(folder, relativePath, false, streaming, store, anchored)
 
   if (!streaming && status !== 'loading' && folder) {
+    // A bare name naming a file the reply also names by its path: that mention has the file's card.
+    if ((status.kind === 'file' || status.kind === 'missing') && cardGivesWay(folder, shadow, status)) return null
     if (status.kind === 'file' && folder.rawURL) {
       if (duplicate) return null
       return <FileCardList cards={[{ relativePath: status.at ?? relativePath, state: 'ready', size: status.size }]} folder={folder} />
@@ -121,6 +142,7 @@ function CodeBlock(allProps: MarkdownCodeBlockProps) {
     'data-md-fenced-certain': fencedCertain,
     'data-md-fenced-duplicate': fencedDuplicate,
     'data-md-fenced-anchored': fencedAnchored,
+    'data-md-fenced-shadow': fencedShadow,
     ...props
   } = withoutNode(allProps)
   if (language?.toLowerCase() === 'mermaid') {
@@ -139,6 +161,7 @@ function CodeBlock(allProps: MarkdownCodeBlockProps) {
         certain={fencedCertain === '1'}
         duplicate={fencedDuplicate === '1'}
         anchored={fencedAnchored === '1'}
+        shadow={parseFencedShadow(fencedShadow)}
         language={language}
         preProps={props}
       />

@@ -508,17 +508,19 @@ export function useLocalEntryStatus(
   return state.status
 }
 
-// Probe a batch of folder-relative paths through the shared reply ProbeStore; those in anchored are asked of their own folder only.
+// Probe a batch of reply paths through the shared reply ProbeStore, one status per entry in order; an anchored entry is asked of its
+// own folder only (the same path may come twice, written both ways).
 export function useLocalEntryStatuses(
   folder: ReplyFolderContext | undefined,
-  paths: readonly string[],
+  entries: readonly { relativePath: string; anchored?: boolean }[],
   streaming: boolean,
   store: LocalProbeStore | null,
-  anchored: ReadonlySet<string> = new Set(),
-): Record<string, 'loading' | LocalEntryStatus> {
+): ('loading' | LocalEntryStatus)[] {
   const waiting = streaming || folder?.rootsReady === false
   const keys = folder && !waiting
-    ? paths.map((path) => (store ? store.keyOf(folder, path, false, anchored.has(path)) : probeKey(folder, path, false, anchored.has(path))))
+    ? entries.map(({ relativePath, anchored = false }) =>
+        store ? store.keyOf(folder, relativePath, false, anchored) : probeKey(folder, relativePath, false, anchored),
+      )
     : []
   const batchKey = keys.join('\n')
   const [state, setState] = useState<{ batchKey: string; results: Record<string, LocalEntryStatus> }>({ batchKey: '', results: {} })
@@ -527,18 +529,18 @@ export function useLocalEntryStatuses(
     if (!folder || waiting || !batchKey) return
     let active = true
     const controller = store ? undefined : new AbortController()
-    for (let i = 0; i < paths.length; i++) {
-      const path = paths[i]!
+    for (let i = 0; i < entries.length; i++) {
+      const { relativePath, anchored = false } = entries[i]!
       const key = keys[i]!
       if (store?.peek(key)) continue
       const run = store
-        ? store.probe(folder, path, false, anchored.has(path))
-        : probeLocalFolderEntry(folder, path, false, controller!.signal, anchored.has(path))
+        ? store.probe(folder, relativePath, false, anchored)
+        : probeLocalFolderEntry(folder, relativePath, false, controller!.signal, anchored)
       void run.then((status) => {
         if (!active) return
         setState((prev) => ({
           batchKey,
-          results: prev.batchKey === batchKey ? { ...prev.results, [path]: status } : { [path]: status },
+          results: prev.batchKey === batchKey ? { ...prev.results, [key]: status } : { [key]: status },
         }))
       })
     }
@@ -549,17 +551,28 @@ export function useLocalEntryStatuses(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [batchKey, folder, waiting, store])
 
-  const out: Record<string, 'loading' | LocalEntryStatus> = {}
-  for (let i = 0; i < paths.length; i++) {
-    const path = paths[i]!
-    if (!folder) {
-      out[path] = { kind: 'unavailable' }
-    } else if (waiting) {
-      out[path] = 'loading'
-    } else {
-      const cached = store?.peek(keys[i]!)
-      out[path] = cached ?? (state.batchKey === batchKey ? state.results[path] : undefined) ?? 'loading'
-    }
-  }
-  return out
+  return entries.map((_, i) => {
+    if (!folder) return { kind: 'unavailable' }
+    if (waiting) return 'loading'
+    const key = keys[i]!
+    return store?.peek(key) ?? (state.batchKey === batchKey ? state.results[key] : undefined) ?? 'loading'
+  })
+}
+
+// Whether a bare name's card gives way to the card of a mention that names the same file by its path (see FileCardCandidate): the
+// name is in the own folder (or missing everywhere) and the reply names that own file by its path, or the name opens in a further
+// folder at an absolute path the reply names.
+export function cardGivesWay(
+  folder: ReplyFolderContext,
+  shadow: { shadowOwn?: boolean; shadowAt?: readonly string[] },
+  status: LocalEntryStatus,
+): boolean {
+  const at = 'at' in status ? status.at : undefined
+  if (at === undefined) return Boolean(shadow.shadowOwn)
+  const target = replyPathTarget(folder, at)
+  if (!target) return false
+  return (shadow.shadowAt ?? []).some((path) => {
+    const named = replyPathTarget(folder, path)
+    return named !== null && named.other === target.other && named.path === target.path
+  })
 }
