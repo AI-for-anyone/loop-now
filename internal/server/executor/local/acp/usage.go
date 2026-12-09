@@ -25,7 +25,8 @@ type Usage struct {
 }
 
 // Observer receives the usage an agent reports for each prompt (during the prompt, before it ends). Calls must return
-// quickly.
+// quickly. One that is also a runturn.CompactionObserver hears of the compactions the agent reports doing by itself
+// (Grok's auto_compact_completed).
 type Observer interface {
 	Usage(u Usage)
 }

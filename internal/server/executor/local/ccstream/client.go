@@ -60,7 +60,8 @@ type Options struct {
 
 // Observer receives usage and events whether or not a turn is in progress; inTurn tells whether it happened during a
 // turn. Calls happen on the reader goroutine; implementations must return quickly and must not call Client methods
-// synchronously from a callback.
+// synchronously from a callback. One that is also a runturn.CompactionObserver hears of the compactions Claude Code
+// reports.
 type Observer interface {
 	// Usage is the per-model usage given at the end of a turn (model_usage_since_last_result in result, one per model).
 	Usage(u Usage, inTurn bool)
@@ -128,11 +129,25 @@ type Command struct {
 	Builtin      bool     `json:"builtin"`
 }
 
-// Compaction is what Claude Code says of a compaction it did (system/compact_boundary): the context before and after.
+// Compaction is what Claude Code says of a compaction it did (system/compact_boundary): its trigger (manual for
+// /compact, auto for one it did by itself) and the context before and after.
 type Compaction struct {
 	Trigger    string `json:"trigger"`
 	PreTokens  int64  `json:"pre_tokens"`
 	PostTokens *int64 `json:"post_tokens"`
+}
+
+// report is the compaction as the platform records it; a trigger other than manual is Claude Code's own doing.
+func (c Compaction) report() runturn.Compaction {
+	out := runturn.Compaction{Reason: runturn.CompactionAuto, TokensAfter: c.PostTokens}
+	if c.Trigger == runturn.CompactionManual {
+		out.Reason = runturn.CompactionManual
+	}
+	if c.PreTokens > 0 {
+		before := c.PreTokens
+		out.TokensBefore = &before
+	}
+	return out
 }
 
 // controlReply is Claude Code's answer to a control request: success with its response, or the error it gave.

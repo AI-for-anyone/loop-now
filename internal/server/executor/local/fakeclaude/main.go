@@ -48,6 +48,9 @@
 //	                   A <cmd> of then:<dur2> has that turn of its own start another background task for <dur2> and end
 //	                   after it has ended; Claude Code then replies by itself once more about it, 0.5 s after that turn
 //	                   (as claude 2.1.332 did with a watcher that failed at once).
+//	fake:autocompact   compact the context by itself in the middle of the turn, as Claude Code does near the window's
+//	                   end: call Bash, then a compacting status, the boundary (trigger auto, the context before and
+//	                   after) and the summary as a user message, then reply compacted
 //	fake:wait <dur>    reply waited after <dur>
 //	fake:model         reply model=<the model this turn runs on> effort=<the effort it runs with, empty for the default>
 //	fake:ask <cmd>     ask the host to use the Bash tool on <cmd> (a can_use_tool control request, as with
@@ -763,6 +766,16 @@ func turn(f flags, sess *session, model, text string, images, prior int, lines c
 		usage = map[string]any{model: map[string]any{"inputTokens": 150, "outputTokens": 67, "cacheReadInputTokens": 30950, "cacheCreationInputTokens": 800, "contextWindow": 200000}}
 		result(map[string]any{"subtype": "success", "is_error": false, "result": lastReply, "terminal_reason": "completed", "modelUsage": usage}, usage)
 		return
+	case "fake:autocompact":
+		id := "toolu_fake_ac"
+		emit(map[string]any{"type": "assistant", "parent_tool_use_id": nil, "message": map[string]any{"id": "msg_ac", "model": model, "content": []any{map[string]any{"type": "tool_use", "id": id, "name": "Bash", "input": map[string]any{"command": "true"}}}}})
+		emit(map[string]any{"type": "user", "parent_tool_use_id": nil, "message": map[string]any{"role": "user", "content": []any{map[string]any{"type": "tool_result", "tool_use_id": id, "content": "ok", "is_error": false}}}})
+		emit(map[string]any{"type": "system", "subtype": "status", "status": "compacting", "session_id": sess.id})
+		emit(map[string]any{"type": "system", "subtype": "status", "status": nil, "compact_result": "success", "session_id": sess.id})
+		emit(map[string]any{"type": "system", "subtype": "compact_boundary", "session_id": sess.id,
+			"compact_metadata": map[string]any{"trigger": "auto", "pre_tokens": 160000, "post_tokens": 15000}})
+		emit(map[string]any{"type": "user", "parent_tool_use_id": nil, "message": map[string]any{"role": "user", "content": "Summary: the work so far"}})
+		reply(model, "compacted")
 	case "fake:usage2":
 		usage["claude-helper-fake"] = map[string]any{"inputTokens": 1, "outputTokens": 1, "cacheReadInputTokens": 0, "cacheCreationInputTokens": 0, "thinkingTokens": 7}
 		reply(model, "two models")

@@ -93,9 +93,22 @@ func (s *sink) String() string {
 }
 
 type observer struct {
-	mu     sync.Mutex
-	usages []ccstream.Usage
-	limits []map[string]any
+	mu          sync.Mutex
+	usages      []ccstream.Usage
+	limits      []map[string]any
+	compactions []string
+}
+
+func (o *observer) Compaction(c runturn.Compaction, inTurn bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	n := func(v *int64) string {
+		if v == nil {
+			return "-"
+		}
+		return fmt.Sprint(*v)
+	}
+	o.compactions = append(o.compactions, fmt.Sprintf("%s %s>%s inTurn=%v", c.Reason, n(c.TokensBefore), n(c.TokensAfter), inTurn))
 }
 
 func (o *observer) Usage(u ccstream.Usage, inTurn bool) {
@@ -187,6 +200,29 @@ func TestUsageCallsPerModel(t *testing.T) {
 	}
 	if next.Model != "claude-haiku-fake" || calls(next) != "0/0" {
 		t.Fatalf("calls of the turn before do not carry over: %+v %s", next, calls(next))
+	}
+}
+
+// Every compaction Claude Code reports (system/compact_boundary) reaches the observer with its trigger and the context
+// before and after: one it does by itself in the middle of a turn (auto), and /compact (manual). The latest is also kept
+// for TakeCompaction.
+func TestCompactionsReported(t *testing.T) {
+	c := start(t, ccstream.Options{})
+	obs := &observer{}
+	c.SetObserver(obs)
+	if res, err := c.Prompt(ctx(t), "fake:autocompact", nil); err != nil || res.Text != "compacted" {
+		t.Fatalf("auto compaction turn: %+v %v", res, err)
+	}
+	if res, err := c.Prompt(ctx(t), "/compact keep the names", nil); err != nil || res.Outcome != runturn.OutcomeCompleted {
+		t.Fatalf("manual compaction: %+v %v", res, err)
+	}
+	if cm := c.TakeCompaction(); cm == nil || cm.Trigger != "manual" || cm.PreTokens != 9000 {
+		t.Fatalf("latest compaction: %+v", cm)
+	}
+	obs.mu.Lock()
+	defer obs.mu.Unlock()
+	if got := strings.Join(obs.compactions, "; "); got != "auto 160000>15000 inTurn=true; manual 9000>1200 inTurn=true" {
+		t.Fatalf("compactions: %s", got)
 	}
 }
 

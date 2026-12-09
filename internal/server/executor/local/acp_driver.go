@@ -772,6 +772,9 @@ func (o acpObserver) Usage(u acp.Usage) {
 	o.e.usage(o.p, o.f.usageRecord(u, o.p.provider, o.p.choice.Load().model), true)
 }
 
+// Compaction records a compaction the agent reported doing by itself (Grok's auto_compact_completed).
+func (o acpObserver) Compaction(c runturn.Compaction, inTurn bool) { o.e.compaction(o.p, c, inTurn) }
+
 // TaskStarted lists a command the agent moved to the background, labelled with the command.
 func (o acpObserver) TaskStarted(t acp.Task) {
 	label := t.Command

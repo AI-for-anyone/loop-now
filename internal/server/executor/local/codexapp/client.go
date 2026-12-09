@@ -53,7 +53,8 @@ type Options struct {
 }
 
 // Observer receives usage and rate limits whether or not a turn is in progress; inTurn tells whether it happened during
-// a turn. Calls happen on the reader goroutine and must return quickly.
+// a turn. Calls happen on the reader goroutine and must return quickly. One that is also a runturn.CompactionObserver
+// hears of the compactions Codex reports.
 type Observer interface {
 	// Usage is the usage of one model call (thread/tokenUsage/updated, its last breakdown).
 	Usage(u Usage, inTurn bool)
@@ -505,6 +506,9 @@ func (c *Client) notification(method string, params json.RawMessage, at time.Tim
 		}
 		return
 	}
+	if method == "item/completed" {
+		c.compacted(params)
+	}
 	if c.ownTurnEvent(method, params) {
 		return
 	}
@@ -524,6 +528,35 @@ func (c *Client) notification(method string, params json.RawMessage, at time.Tim
 	if method == "turn/started" {
 		c.stopOwnTurn(params, obs)
 	}
+}
+
+// compacted reports a compaction Codex did (its contextCompaction item ending; the older thread/compacted notification
+// it also sends is not counted again): manual in the turn the client asked for one (thread/compact/start), otherwise
+// Codex's own (auto), in a turn of the client's or not. Codex gives no context counts for it.
+func (c *Client) compacted(params json.RawMessage) {
+	var p struct {
+		ThreadID string `json:"threadId"`
+		TurnID   string `json:"turnId"`
+		Item     struct {
+			Type string `json:"type"`
+		} `json:"item"`
+	}
+	if json.Unmarshal(params, &p) != nil || p.Item.Type != "contextCompaction" {
+		return
+	}
+	c.mu.Lock()
+	t, obs := c.turn, c.observer
+	c.mu.Unlock()
+	co, ok := obs.(runturn.CompactionObserver)
+	if !ok {
+		return
+	}
+	inTurn := t != nil && !t.over() && t.owns(p.ThreadID, p.TurnID)
+	reason := runturn.CompactionAuto
+	if inTurn && t.compact {
+		reason = runturn.CompactionManual
+	}
+	co.Compaction(runturn.Compaction{Reason: reason}, inTurn)
 }
 
 // ownTurnEvent reports whether a notification is about a turn of Codex's own the client stopped: what it does goes to

@@ -63,6 +63,11 @@
 //	fake:slow         stream a dot every 50ms until cancelled
 //	fake:noack        the same, but ignore session/cancel
 //	fake:refusal      stop with refusal
+//	fake:autocompact  Grok: compact the context by itself in the middle of the prompt, as Grok 2.0.5 says it does over
+//	                  stdio: _x.ai/session_notification auto_compact_started (tokens_used 170000, context_window 200000,
+//	                  percentage 85), then auto_compact_completed (tokens_before 170000, tokens_after 21000), first for
+//	                  a sub-agent's session, then for this one; agy says nothing of its compactions. Then reply
+//	                  compacted
 //	fake:exit         stream a little text, then exit with code 3
 //	fake:commands <names>
 //	                  advertise these commands instead (available_commands_update), then reply listed
@@ -908,6 +913,15 @@ func (s *server) prompt(id json.RawMessage, ss *session, p map[string]any, cance
 	case "fake:refusal":
 		stop("refusal")
 		return
+	case "fake:autocompact":
+		if flavor() != "agy" {
+			for _, sid := range []string{"subagent-" + ss.ID, ss.ID} {
+				s.xai("_x.ai/session_notification", sid, map[string]any{"sessionUpdate": "auto_compact_started", "tokens_used": 170000, "context_window": 200000, "percentage": 85})
+				s.xai("_x.ai/session_notification", sid, map[string]any{"sessionUpdate": "auto_compact_completed", "tokens_before": 170000, "tokens_after": 21000,
+					"summary_preview": "the work so far", "compaction_recorded": true})
+			}
+		}
+		reply("compacted")
 	case "fake:commands":
 		var list []any
 		for _, name := range strings.Fields(arg) {

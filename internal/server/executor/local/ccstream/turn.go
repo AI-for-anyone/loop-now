@@ -443,6 +443,11 @@ func (c *Client) handleLine(line []byte) {
 				cm := *m.CompactMetadata
 				c.compaction = &cm
 				c.mu.Unlock()
+				// The session's own compactions are reported, in a turn or between turns; a sub-Agent's context is not
+				// the session's.
+				if co, ok := obs.(runturn.CompactionObserver); ok && m.ParentToolUseID == nil {
+					co.Compaction(cm.report(), t != nil)
+				}
 			}
 		}
 		c.background(m, obs)
