@@ -4,6 +4,24 @@
 
 User-facing changes in each version. The release pipeline takes the matching version's section as the GitHub Release notes (see `scripts/release/notes.sh`), followed by the Chinese section from CHANGELOG.zh-CN.md. A change does not edit this file: its notes are in its pull request description (see `.github/pull_request_template.md`), and `scripts/release/collect-pr-notes.sh` writes them into the version's section when a release is cut.
 
+## v0.6.1
+
+A small release: links in a reply to files in the project's shared folders now open, the context ring next to Send is a slim progress ring with the percentage in its tooltip, and tasks with parallel Claude Code steps finish their cleanup, including ones already stuck. The Android app (`LoopNow-android.apk`) now signs in with Loop Now's production sign-in: if you are signed in you stay signed in, and the next time you sign in you keep the same account, computers and notifications. Coming from v0.6.0, choose **Download and Update** in the menu bar or the console sidebar. No database migrations.
+
+### Reply links open files in the project's shared folders (#239)
+
+- A file an Agent links in a reply now opens when it sits in the project context folder (the global one for a platform Agent), in one of the project's local directories, or in the task workspace a step works in, not only in the Agent's own folder. Before, such links said "Outside this folder; cannot be opened".
+- A bare file name the Agent's folder does not have is also looked up in the project context folder (and, for a task step, first in its task workspace). A directory of a context folder opens that folder's page at the directory.
+
+### The context ring is a slim progress ring (#238)
+
+- The context ring next to Send is now a small, thin progress ring with nothing written inside: a light grey track and an arc that covers the used share, from the top and clockwise. A gap stays in the ring until the context is 100% full. The percentage is in its tooltip ("Context 3% (17k / 512k)") and in the card, which opens on hover or click as before; when the figure comes from an earlier call, the card's "Context now" row now shows the percentage too.
+
+### Tasks with parallel steps finish their cleanup (#236)
+
+- A task with parallel steps run by Claude Code no longer stays at "Archiving or reclaiming failed; records kept" with its folders left behind and a retry every hour: its records are archived and its copies and worktrees reclaimed. Tasks already stuck this way clean themselves up after the update.
+- A step's session record that is no longer on disk no longer blocks a task's cleanup: it is archived as missing.
+
 ## v0.6.0
 
 A new console now walks you in: it first gets an AI coding tool ready, then one sentence to the Guide sets up your first project, its Manager and a hello world task. Project Managers can create, change and delete their project's Agents, and global Agents can manage projects, each change behind a card you approve. Also new: a terminal of your computer inside Loop Now, a context ring next to Send with the speed of each model call, replies that keep everything the Agent said between its commands, a phone layout built like a chat app, updates that download only when you choose, account deletion and a demo for the mobile app, and the Android app on the website.
