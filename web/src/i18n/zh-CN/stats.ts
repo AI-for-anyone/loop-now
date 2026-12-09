@@ -113,6 +113,9 @@ export const stats = {
     compactions: (n: number) => `压缩 ${grouped(n)} 次`,
     manualCompactions: (n: number) => `压缩 ${grouped(n)} 次（只含手动）`,
     manualTitle: '它用的工具不报告自己做的自动压缩，这里只数了手动 /compact。',
+    partlyManualCompactions: (n: number) => `压缩 ${grouped(n)} 次（部分只含手动）`,
+    partlyManualTitle: '这段时间它有一部分回复用的工具不报告自己做的自动压缩，那部分只数了手动 /compact。',
+    noRepliesTitle: '这段时间它没有回复，只有压缩。',
     reopen: '该重开',
     reopenTitle: '平均上下文超过 120K token',
     note: '超过 120K 就该考虑让它重开会话；压缩次数越多，说明它越常把早先的东西忘掉。',
@@ -210,6 +213,7 @@ export const stats = {
       cache: '缓存命中',
     },
     manualOnly: '仅手动',
+    partlyManualOnly: '部分仅手动',
     none: '这段时间没有 Agent 在工作。',
   },
 

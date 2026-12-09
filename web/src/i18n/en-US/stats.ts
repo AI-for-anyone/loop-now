@@ -112,6 +112,10 @@ export const stats = {
     compactions: (count: number) => n(count, 'compaction', 'compactions'),
     manualCompactions: (count: number) => `${n(count, 'compaction', 'compactions')} (manual only)`,
     manualTitle: 'Its CLI does not report the compactions it does by itself, so only manual /compact runs are counted.',
+    partlyManualCompactions: (count: number) => `${n(count, 'compaction', 'compactions')} (partly manual only)`,
+    partlyManualTitle:
+      'Some of its replies in this period ran on a CLI that does not report the compactions it does by itself; for those only manual /compact runs are counted.',
+    noRepliesTitle: 'No replies in this period, only compactions.',
     reopen: 'New session due',
     reopenTitle: 'Average context above 120K tokens',
     note: 'Above 120K, consider having it start a new session. More compactions mean it forgets earlier context more often.',
@@ -207,6 +211,7 @@ export const stats = {
       cache: 'Cache hits',
     },
     manualOnly: 'manual only',
+    partlyManualOnly: 'partly manual only',
     none: 'No Agents worked in this period.',
   },
 

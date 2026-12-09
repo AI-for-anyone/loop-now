@@ -257,9 +257,9 @@ describe('Stats layout & styling', () => {
           context: {
             ...report.context,
             agents: [
-              { ...refs.web, name: 'loop-now-orchestrator-very-long-agent-name', calls: 1200, avgInputPerCall: 4_800_000, compactions: 12_345, compactionsManualOnly: false },
-              { ...refs.server, name: 'loop-now-backend', calls: 900, avgInputPerCall: 3_700_000, compactions: 0, compactionsManualOnly: false },
-              { ...refs.cli, name: 'cli', calls: 12, avgInputPerCall: 999, compactions: 1, compactionsManualOnly: false },
+              { ...refs.web, name: 'loop-now-orchestrator-very-long-agent-name', replied: true, calls: 1200, avgInputPerCall: 4_800_000, compactions: 12_345, compactionCoverage: 'all' },
+              { ...refs.server, name: 'loop-now-backend', replied: true, calls: 900, avgInputPerCall: 3_700_000, compactions: 0, compactionCoverage: 'all' },
+              { ...refs.cli, name: 'cli', replied: true, calls: 12, avgInputPerCall: 999, compactions: 1, compactionCoverage: 'all' },
             ],
           },
         }
@@ -303,10 +303,10 @@ describe('Stats layout & styling', () => {
           context: {
             ...report.context,
             agents: [
-              { ...refs.web, name: 'loop-now-main', calls: 100, avgInputPerCall: 4_800_000, compactions: 0, compactionsManualOnly: false },
-              { ...refs.server, name: 'loop-now-server', calls: 90, avgInputPerCall: 3_200_000, compactions: 12, compactionsManualOnly: false },
-              { ...refs.test, name: 'loop-now-web', calls: 80, avgInputPerCall: 3_100_000, compactions: 1, compactionsManualOnly: false },
-              { ...refs.cli, name: 'loop-now-cli', calls: 40, avgInputPerCall: 80_000, compactions: 3, compactionsManualOnly: false },
+              { ...refs.web, name: 'loop-now-main', replied: true, calls: 100, avgInputPerCall: 4_800_000, compactions: 0, compactionCoverage: 'all' },
+              { ...refs.server, name: 'loop-now-server', replied: true, calls: 90, avgInputPerCall: 3_200_000, compactions: 12, compactionCoverage: 'all' },
+              { ...refs.test, name: 'loop-now-web', replied: true, calls: 80, avgInputPerCall: 3_100_000, compactions: 1, compactionCoverage: 'all' },
+              { ...refs.cli, name: 'loop-now-cli', replied: true, calls: 40, avgInputPerCall: 80_000, compactions: 3, compactionCoverage: 'all' },
             ],
           },
         }
@@ -351,8 +351,8 @@ describe('Stats layout & styling', () => {
           context: {
             ...report.context,
             agents: [
-              { ...refs.web, name: 'loop-now-main', calls: 50, avgInputPerCall: 90_000, compactions: 0, compactionsManualOnly: false },
-              { ...refs.server, name: 'loop-now-server', calls: 40, avgInputPerCall: 60_000, compactions: 4, compactionsManualOnly: false },
+              { ...refs.web, name: 'loop-now-main', replied: true, calls: 50, avgInputPerCall: 90_000, compactions: 0, compactionCoverage: 'all' },
+              { ...refs.server, name: 'loop-now-server', replied: true, calls: 40, avgInputPerCall: 60_000, compactions: 4, compactionCoverage: 'all' },
             ],
           },
         }
@@ -374,8 +374,8 @@ describe('Stats layout & styling', () => {
             ...report.context,
             avgInputPerCall: 150_000,
             agents: [
-              { ...refs.web, name: 'loop-now-main', calls: 40, avgInputPerCall: 150_000, compactions: 2, compactionsManualOnly: false },
-              { ...refs.server, name: 'loop-now-agy', calls: 0, avgInputPerCall: null, compactions: 0, compactionsManualOnly: false },
+              { ...refs.web, name: 'loop-now-main', replied: true, calls: 40, avgInputPerCall: 150_000, compactions: 2, compactionCoverage: 'all' },
+              { ...refs.server, name: 'loop-now-agy', replied: true, calls: 0, avgInputPerCall: null, compactions: 0, compactionCoverage: 'all' },
             ],
           },
         }
@@ -400,15 +400,18 @@ describe('Stats layout & styling', () => {
           ...report,
           context: {
             ...report.context,
-            compactions: 5,
+            compactions: 9,
             agents: [
-              { ...refs.web, name: 'loop-now-main', calls: 50, avgInputPerCall: 90_000, compactions: 3, compactionsManualOnly: false },
-              { ...refs.server, name: 'loop-now-agy', calls: 40, avgInputPerCall: 60_000, compactions: 2, compactionsManualOnly: true },
+              { ...refs.web, name: 'loop-now-main', replied: true, calls: 50, avgInputPerCall: 90_000, compactions: 3, compactionCoverage: 'all' },
+              { ...refs.server, name: 'loop-now-agy', replied: true, calls: 40, avgInputPerCall: 60_000, compactions: 2, compactionCoverage: 'manualOnly' },
+              { ...refs.test, name: 'loop-now-moved', replied: true, calls: 30, avgInputPerCall: 50_000, compactions: 3, compactionCoverage: 'partlyManualOnly' },
+              { ...refs.cli, name: 'loop-now-quiet', replied: false, calls: 0, avgInputPerCall: null, compactions: 1, compactionCoverage: 'all' },
             ],
           },
           agents: [
-            { ...report.agents[0], name: 'loop-now-main', compactions: 3, compactionsManualOnly: false },
-            { ...report.agents[1], name: 'loop-now-agy', compactions: 2, compactionsManualOnly: true },
+            { ...report.agents[0], name: 'loop-now-main', compactions: 3, compactionCoverage: 'all' },
+            { ...report.agents[1], name: 'loop-now-agy', compactions: 2, compactionCoverage: 'manualOnly' },
+            { ...report.agents[2], name: 'loop-now-moved', compactions: 3, compactionCoverage: 'partlyManualOnly' },
           ],
         }
       },
@@ -416,16 +419,29 @@ describe('Stats layout & styling', () => {
     const manualTitle = 'Its CLI does not report the compactions it does by itself, so only manual /compact runs are counted.'
     const kpis = await screen.findByRole('region', { name: 'Key metrics' })
     const tile = within(kpis).getByText('Avg context per reply').parentElement!.parentElement!
-    expect(tile).toHaveTextContent('5 compactions (some manual only), 3 by loop-now-main')
-    expect(within(tile).getByText('5 compactions (some manual only), 3 by loop-now-main')).toHaveAttribute(
+    // The note may need two lines in a narrow tile: it wraps instead of being cut off.
+    const delta = within(tile).getByText('9 compactions (some manual only), 3 by loop-now-main')
+    expect(delta).toHaveAttribute(
       'title',
       "Some Agents' CLIs do not report the compactions they do by themselves; for those only manual /compact runs are counted.",
     )
+    expect(delta).toHaveClass('line-clamp-2')
+    expect(delta).not.toHaveClass('truncate')
+    expect(within(kpis).getByText(/at API list prices/)).toHaveClass('truncate')
 
-    const rows = within(region('Context per reply')).getAllByRole('listitem')
-    expect(rows[0]).toHaveTextContent('loop-now-main90K3 compactions')
-    expect(within(rows[0]).getByText('3 compactions')).not.toHaveAttribute('title')
-    expect(within(rows[1]).getByText('2 compactions (manual only)')).toHaveAttribute('title', manualTitle)
+    const card = region('Context per reply')
+    const row = (name: string) => within(card).getByText(name).closest('li')!
+    expect(row('loop-now-main')).toHaveTextContent('loop-now-main90K3 compactions')
+    expect(within(row('loop-now-main')).getByText('3 compactions')).not.toHaveAttribute('title')
+    expect(within(row('loop-now-agy')).getByText('2 compactions (manual only)')).toHaveAttribute('title', manualTitle)
+    expect(within(row('loop-now-moved')).getByText('3 compactions (partly manual only)')).toHaveAttribute(
+      'title',
+      'Some of its replies in this period ran on a CLI that does not report the compactions it does by itself; for those only manual /compact runs are counted.',
+    )
+    // Listed for a /compact with no reply: no average, and it says why.
+    const quiet = row('loop-now-quiet')
+    expect(quiet).toHaveTextContent('loop-now-quiet—1 compaction')
+    expect(within(quiet).getByText('—')).toHaveAttribute('title', 'No replies in this period, only compactions.')
 
     await userEvent.click(tab('Diagnostics'))
     const health = await screen.findByRole('region', { name: 'Agent health' })
@@ -434,6 +450,8 @@ describe('Stats layout & styling', () => {
     expect(manualCell).toHaveTextContent('2manual only')
     expect(manualCell).toHaveAttribute('title', manualTitle)
     expect(within(within(health).getByRole('link', { name: 'loop-now-main' }).closest('tr')!).queryByText('manual only')).toBeNull()
+    const movedCell = within(within(health).getByRole('link', { name: 'loop-now-moved' }).closest('tr')!).getByText('partly manual only').closest('td')!
+    expect(movedCell).toHaveTextContent('3partly manual only')
   })
 
   it('the context tile says the count is manual only when every Agent counts manual compactions only', async () => {
@@ -445,7 +463,7 @@ describe('Stats layout & styling', () => {
           context: {
             ...report.context,
             compactions: 0,
-            agents: [{ ...refs.server, name: 'loop-now-agy', calls: 40, avgInputPerCall: 60_000, compactions: 0, compactionsManualOnly: true }],
+            agents: [{ ...refs.server, name: 'loop-now-agy', replied: true, calls: 40, avgInputPerCall: 60_000, compactions: 0, compactionCoverage: 'manualOnly' }],
           },
         }
       },

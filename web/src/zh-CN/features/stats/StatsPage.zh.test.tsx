@@ -66,8 +66,8 @@ function largeStatsReport(refs: Record<StatsAgentName, StatsAgentRef>): Schemas[
       avgInputPerCall: 102 * WAN,
       compactions: 0,
       agents: [
-        { ...refs.web, name: 'loop-now-main', calls: 120, avgInputPerCall: 446 * WAN, compactions: 0, compactionsManualOnly: false },
-        { ...refs.cli, name: 'cli', calls: 10, avgInputPerCall: 999, compactions: 0, compactionsManualOnly: false },
+        { ...refs.web, name: 'loop-now-main', replied: true, calls: 120, avgInputPerCall: 446 * WAN, compactions: 0, compactionCoverage: 'all' },
+        { ...refs.cli, name: 'cli', replied: true, calls: 10, avgInputPerCall: 999, compactions: 0, compactionCoverage: 'all' },
       ],
     },
     agents: [
@@ -190,15 +190,18 @@ describe('Stats page Chinese compaction counts', () => {
           ...report,
           context: {
             ...report.context,
-            compactions: 5,
+            compactions: 9,
             agents: [
-              { ...refs.web, name: 'loop-now-main', calls: 50, avgInputPerCall: 90_000, compactions: 3, compactionsManualOnly: false },
-              { ...refs.server, name: 'manager', calls: 40, avgInputPerCall: 60_000, compactions: 2, compactionsManualOnly: true },
+              { ...refs.web, name: 'loop-now-main', replied: true, calls: 50, avgInputPerCall: 90_000, compactions: 3, compactionCoverage: 'all' },
+              { ...refs.server, name: 'manager', replied: true, calls: 40, avgInputPerCall: 60_000, compactions: 2, compactionCoverage: 'manualOnly' },
+              { ...refs.test, name: 'leader', replied: true, calls: 30, avgInputPerCall: 50_000, compactions: 3, compactionCoverage: 'partlyManualOnly' },
+              { ...refs.cli, name: 'worker', replied: false, calls: 0, avgInputPerCall: null, compactions: 1, compactionCoverage: 'all' },
             ],
           },
           agents: [
-            { ...report.agents[0], name: 'loop-now-main', compactions: 3, compactionsManualOnly: false },
-            { ...report.agents[1], name: 'manager', compactions: 2, compactionsManualOnly: true },
+            { ...report.agents[0], name: 'loop-now-main', compactions: 3, compactionCoverage: 'all' },
+            { ...report.agents[1], name: 'manager', compactions: 2, compactionCoverage: 'manualOnly' },
+            { ...report.agents[2], name: 'leader', compactions: 3, compactionCoverage: 'partlyManualOnly' },
           ],
         }
       },
@@ -206,18 +209,26 @@ describe('Stats page Chinese compaction counts', () => {
     const manualTitle = '它用的工具不报告自己做的自动压缩，这里只数了手动 /compact。'
     const kpis = await screen.findByRole('region', { name: '关键指标' })
     const tile = within(kpis).getByText('每次回复平均上下文').parentElement!.parentElement!
-    expect(within(tile).getByText('压缩 5 次（部分只含手动），loop-now-main 占 3')).toHaveAttribute(
+    expect(within(tile).getByText('压缩 9 次（部分只含手动），loop-now-main 占 3')).toHaveAttribute(
       'title',
       '有的 Agent 用的工具不报告自己做的自动压缩，它们只数了手动 /compact。',
     )
-    const rows = within(region('每次回复吃多少上下文')).getAllByRole('listitem')
-    expect(within(rows[0]).getByText('压缩 3 次')).not.toHaveAttribute('title')
-    expect(within(rows[1]).getByText('压缩 2 次（只含手动）')).toHaveAttribute('title', manualTitle)
+    const card = region('每次回复吃多少上下文')
+    const row = (name: string) => within(card).getByText(name).closest('li')!
+    expect(within(row('loop-now-main')).getByText('压缩 3 次')).not.toHaveAttribute('title')
+    expect(within(row('manager')).getByText('压缩 2 次（只含手动）')).toHaveAttribute('title', manualTitle)
+    expect(within(row('leader')).getByText('压缩 3 次（部分只含手动）')).toHaveAttribute(
+      'title',
+      '这段时间它有一部分回复用的工具不报告自己做的自动压缩，那部分只数了手动 /compact。',
+    )
+    expect(within(row('worker')).getByText('—')).toHaveAttribute('title', '这段时间它没有回复，只有压缩。')
 
     fireEvent.click(screen.getByRole('tab', { name: '排查与诊断' }))
     const health = await screen.findByRole('region', { name: 'Agent 体检' })
     const managerRow = within(health).getByRole('link', { name: 'manager' }).closest('tr')!
     expect(within(managerRow).getByText('仅手动').closest('td')).toHaveAttribute('title', manualTitle)
+    const leaderRow = within(health).getByRole('link', { name: 'leader' }).closest('tr')!
+    expect(within(leaderRow).getByText('部分仅手动')).toBeInTheDocument()
   })
 
   it('says the whole count is manual only when every Agent counts manual compactions only', async () => {
@@ -226,7 +237,7 @@ describe('Stats page Chinese compaction counts', () => {
         const report = statsFixture(refs)
         return {
           ...report,
-          context: { ...report.context, compactions: 0, agents: [{ ...refs.server, name: 'manager', calls: 40, avgInputPerCall: 60_000, compactions: 0, compactionsManualOnly: true }] },
+          context: { ...report.context, compactions: 0, agents: [{ ...refs.server, name: 'manager', replied: true, calls: 40, avgInputPerCall: 60_000, compactions: 0, compactionCoverage: 'manualOnly' }] },
         }
       },
     })
