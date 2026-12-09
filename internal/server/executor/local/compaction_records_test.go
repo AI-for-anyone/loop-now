@@ -23,8 +23,8 @@ func (h *harness) compactNow(id uuid.UUID) uuid.UUID {
 	return runID
 }
 
-// compactions lists the Agent's compaction events as "<reason> <before>><after> <result> <run>", the run named by
-// runs (a run not in it is "other", none is "-").
+// compactions lists the Agent's compaction events as "<reason> <before>><after> <result> <run> <runtime>", the run
+// named by runs (a run not in it is "other", none is "-").
 func (h *harness) compactions(id uuid.UUID, runs map[uuid.UUID]string) string {
 	h.t.Helper()
 	var out []string
@@ -42,7 +42,7 @@ func (h *harness) compactions(id uuid.UUID, runs map[uuid.UUID]string) string {
 				run = name
 			}
 		}
-		out = append(out, fmt.Sprintf("%s %s>%s %s %s", n("reason"), n("tokensBefore"), n("estimatedTokensAfter"), n("result"), run))
+		out = append(out, fmt.Sprintf("%s %s>%s %s %s %s", n("reason"), n("tokensBefore"), n("estimatedTokensAfter"), n("result"), run, n("runtime")))
 	}
 	return strings.Join(out, "; ")
 }
@@ -58,7 +58,7 @@ func TestClaudeCompactionsRecorded(t *testing.T) {
 		t.Fatalf("turn: %+v", res)
 	}
 	compact := h.compactNow(id)
-	if got := h.compactions(id, map[uuid.UUID]string{turn: "turn", compact: "compact"}); got != "auto 160000>15000 succeeded turn; manual 9000>1200 succeeded compact" {
+	if got := h.compactions(id, map[uuid.UUID]string{turn: "turn", compact: "compact"}); got != "auto 160000>15000 succeeded turn claude-code; manual 9000>1200 succeeded compact claude-code" {
 		t.Fatalf("compactions: %s", got)
 	}
 }
@@ -73,7 +73,7 @@ func TestCodexCompactionsRecorded(t *testing.T) {
 		t.Fatalf("turn: %+v", res)
 	}
 	compact := h.compactNow(id)
-	if got := h.harness.compactions(id, map[uuid.UUID]string{turn: "turn", compact: "compact"}); got != "auto ->- succeeded turn; manual ->- succeeded compact" {
+	if got := h.harness.compactions(id, map[uuid.UUID]string{turn: "turn", compact: "compact"}); got != "auto ->- succeeded turn codex; manual ->- succeeded compact codex" {
 		t.Fatalf("compactions: %s", got)
 	}
 }
@@ -82,8 +82,8 @@ func TestCodexCompactionsRecorded(t *testing.T) {
 // neither reports is recorded once by the platform when it completes, as a manual compaction without counts.
 func TestACPCompactionsRecorded(t *testing.T) {
 	for flavor, want := range map[string]string{
-		"grok": "auto 170000>21000 succeeded turn; manual ->- succeeded compact",
-		"agy":  "manual ->- succeeded compact",
+		"grok": "auto 170000>21000 succeeded turn grok; manual ->- succeeded compact grok",
+		"agy":  "manual ->- succeeded compact antigravity",
 	} {
 		t.Run(flavor, func(t *testing.T) {
 			h := newACPHarness(t, flavor, nil)
@@ -121,7 +121,7 @@ func TestPiManualCompactionRecordedOnce(t *testing.T) {
 	if res, _ := h.e.Execute(context.Background(), executor.Request{AgentID: id, RunID: uuid.Must(uuid.NewV7()), Origin: executor.OriginConsoleCompact}, newSink()); res.Compaction == nil || res.Compaction.Skipped == "" {
 		t.Fatalf("a skipped compaction: %+v", res)
 	}
-	if got := h.compactions(id, map[uuid.UUID]string{compact: "compact"}); got != "manual 4200>350 succeeded compact; manual ->- failed other" {
+	if got := h.compactions(id, map[uuid.UUID]string{compact: "compact"}); got != "manual 4200>350 succeeded compact pi; manual ->- failed other pi" {
 		t.Fatalf("compactions: %s", got)
 	}
 }

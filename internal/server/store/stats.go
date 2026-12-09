@@ -111,12 +111,47 @@ type StatsContext struct {
 // not say how many calls a turn made or its records are from before calls were kept.
 type StatsAgentContext struct {
 	StatsAgent
+	// Replied is false for an Agent listed for its compactions only (no usage of kind assistant in the window).
+	Replied         bool     `json:"replied"`
 	Calls           int64    `json:"calls"`
 	AvgInputPerCall *float64 `json:"avgInputPerCall"`
-	// Compactions are the Agent's compactions in the window; CompactionsManualOnly says its runtime does not report
-	// its own automatic ones, so they are its manual compactions only.
-	Compactions           int64 `json:"compactions"`
-	CompactionsManualOnly bool  `json:"compactionsManualOnly"`
+	// Compactions are the Agent's compactions in the window; CompactionCoverage says which of them they can include.
+	Compactions        int64                   `json:"compactions"`
+	CompactionCoverage StatsCompactionCoverage `json:"compactionCoverage"`
+}
+
+// StatsCompactionCoverage says which of an Agent's compactions in a window are counted, by the runtimes it ran on then:
+// all of them, only the manual ones (no runtime it ran on reports its own), or only the manual ones for part of the
+// window.
+type StatsCompactionCoverage string
+
+const (
+	CompactionCoverageAll              StatsCompactionCoverage = "all"
+	CompactionCoverageManualOnly       StatsCompactionCoverage = "manualOnly"
+	CompactionCoveragePartlyManualOnly StatsCompactionCoverage = "partlyManualOnly"
+)
+
+// compactionRuntimes records, for one Agent, whether it ran in the window on a runtime that reports its own automatic
+// compactions and on one that does not.
+type compactionRuntimes struct{ reporting, silent bool }
+
+func (c *compactionRuntimes) add(reports bool) {
+	if reports {
+		c.reporting = true
+	} else {
+		c.silent = true
+	}
+}
+
+// coverage is the coverage of what was seen; nowReports decides when nothing was.
+func (c compactionRuntimes) coverage(nowReports bool) StatsCompactionCoverage {
+	switch {
+	case c.reporting && c.silent:
+		return CompactionCoveragePartlyManualOnly
+	case c.silent || !c.reporting && !nowReports:
+		return CompactionCoverageManualOnly
+	}
+	return CompactionCoverageAll
 }
 
 type StatsQuestions struct {
@@ -177,10 +212,10 @@ type StatsAgentHealth struct {
 	WakeTokens     int64    `json:"wakeTokens"`
 	AvgContext     *float64 `json:"avgContext"`
 	Compactions    int64    `json:"compactions"`
-	// CompactionsManualOnly: see StatsAgentContext.
-	CompactionsManualOnly bool     `json:"compactionsManualOnly"`
-	Tokens                int64    `json:"tokens"`
-	CacheHitRate          *float64 `json:"cacheHitRate"`
+	// CompactionCoverage: see StatsAgentContext.
+	CompactionCoverage StatsCompactionCoverage `json:"compactionCoverage"`
+	Tokens             int64                   `json:"tokens"`
+	CacheHitRate       *float64                `json:"cacheHitRate"`
 }
 
 type StatsTools struct {
@@ -288,9 +323,18 @@ func (s *Store) Stats(ctx context.Context, f ScopeFilter, from, to time.Time, st
 		input, cacheRead, total, calls, ctx, replies, wakeTokens int64
 	}
 	agents := map[uuid.UUID]StatsAgent{}
-	// manualOnly are the Agents whose runtime does not report its own automatic compactions; compactions are the
-	// compactions of each Agent.
-	manualOnly := map[uuid.UUID]bool{}
+	// reportsNow says whether each Agent's current runtime reports its own automatic compactions; ranOn are the kinds
+	// of runtime each ran on in the window (by its usage and its compactions); compactions are its compactions.
+	reportsNow := map[uuid.UUID]bool{}
+	ranOn := map[uuid.UUID]*compactionRuntimes{}
+	ran := func(agent uuid.UUID, reports bool) {
+		r := ranOn[agent]
+		if r == nil {
+			r = &compactionRuntimes{}
+			ranOn[agent] = r
+		}
+		r.add(reports)
+	}
 	compactions := map[uuid.UUID]int64{}
 	usage := map[uuid.UUID]*agentUsage{}
 	runs := map[uuid.UUID]*statsRuns{}
@@ -306,7 +350,7 @@ func (s *Store) Stats(ctx context.Context, f ScopeFilter, from, to time.Time, st
 		var agentProvider string
 		if _, err := db.ForEachRow(rows, []any{&a.AgentID, &a.Name, &a.ProjectID, &agentProvider}, func() error {
 			agents[a.AgentID] = a
-			manualOnly[a.AgentID] = !agentruntime.ForProvider(agentProvider).Capabilities.ReportsAutoCompaction
+			reportsNow[a.AgentID] = agentruntime.ForProvider(agentProvider).Capabilities.ReportsAutoCompaction
 			return nil
 		}); err != nil {
 			return err
@@ -356,6 +400,7 @@ func (s *Store) Stats(ctx context.Context, f ScopeFilter, from, to time.Time, st
 			k := modelKey{hasProvider: provider != nil, hasModel: model != nil}
 			if provider != nil {
 				k.provider = *provider
+				ran(agent, agentruntime.ForProvider(*provider).Capabilities.ReportsAutoCompaction)
 			}
 			if model != nil {
 				k.model = *model
@@ -394,18 +439,25 @@ func (s *Store) Stats(ctx context.Context, f ScopeFilter, from, to time.Time, st
 		}
 
 		// Compactions: the run record's compaction events that succeeded, automatic and manual, of regular runs and task
-		// turns alike (a task instance's events are its Agent's), by event time. Usage of kind compaction is only the
-		// tokens a compaction cost (Pi's), not a count of its own.
-		rows, err = tx.Query(ctx, `SELECT e.agent_id, count(*) FROM lifecycle_events e JOIN agents a ON a.id = e.agent_id
+		// turns alike (a task instance's events are its Agent's), by event time, with the runtime that did them (none in
+		// Pi's from before it was recorded). Usage of kind compaction is only the tokens a compaction cost (Pi's), not a
+		// count of its own.
+		rows, err = tx.Query(ctx, `SELECT e.agent_id, e.data ->> 'runtime', count(*) FROM lifecycle_events e JOIN agents a ON a.id = e.agent_id
 			WHERE `+statsScope+` AND e.at >= $3 AND e.at < $4 AND e.type = '`+EventContextCompaction+`' AND e.data ->> 'result' = 'succeeded'
-			GROUP BY e.agent_id`, args[:4]...)
+			GROUP BY 1, 2`, args[:4]...)
 		if err != nil {
 			return err
 		}
 		var done int64
-		_, err = db.ForEachRow(rows, []any{&agent, &done}, func() error {
-			compactions[agent] = done
+		var runtimeID *string
+		_, err = db.ForEachRow(rows, []any{&agent, &runtimeID, &done}, func() error {
+			compactions[agent] += done
 			out.Context.Compactions += done
+			if runtimeID != nil {
+				// A runtime no longer registered (a local ACP command removed since) reports none.
+				r, ok := agentruntime.ByID(*runtimeID)
+				ran(agent, ok && r.Capabilities.ReportsAutoCompaction)
+			}
 			return nil
 		})
 		if err != nil {
@@ -670,15 +722,20 @@ func (s *Store) Stats(ctx context.Context, f ScopeFilter, from, to time.Time, st
 			out.Wakes = append(out.Wakes, w)
 		}
 		avgCtx := statsRatio(float64(u.ctx), float64(u.calls))
-		if u.replies > 0 {
-			out.Context.Agents = append(out.Context.Agents, StatsAgentContext{StatsAgent: a, Calls: u.calls, AvgInputPerCall: avgCtx,
-				Compactions: compactions[id], CompactionsManualOnly: manualOnly[id]})
+		coverage := compactionRuntimes{}
+		if r := ranOn[id]; r != nil {
+			coverage = *r
+		}
+		covered := coverage.coverage(reportsNow[id])
+		if u.replies > 0 || compactions[id] > 0 {
+			out.Context.Agents = append(out.Context.Agents, StatsAgentContext{StatsAgent: a, Replied: u.replies > 0, Calls: u.calls, AvgInputPerCall: avgCtx,
+				Compactions: compactions[id], CompactionCoverage: covered})
 		}
 		if r.count > 0 || u.total > 0 {
 			out.Agents = append(out.Agents, StatsAgentHealth{StatsAgent: a, Runs: r.outcome.ended(),
 				CompletionRate: statsRatio(float64(r.outcome.Completed), float64(r.outcome.ended())),
 				WaitP90:        statsPercentile(r.waits, 0.9), DurationP50: statsPercentile(r.durations, 0.5), Wakes: r.wakes, WakeTokens: u.wakeTokens, AvgContext: avgCtx,
-				Compactions: compactions[id], CompactionsManualOnly: manualOnly[id], Tokens: u.total, CacheHitRate: statsRatio(float64(u.cacheRead), float64(u.input+u.cacheRead))})
+				Compactions: compactions[id], CompactionCoverage: covered, Tokens: u.total, CacheHitRate: statsRatio(float64(u.cacheRead), float64(u.input+u.cacheRead))})
 		}
 	}
 	byName := func(a, b StatsAgent) int {

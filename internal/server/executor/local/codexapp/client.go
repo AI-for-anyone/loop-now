@@ -530,9 +530,11 @@ func (c *Client) notification(method string, params json.RawMessage, at time.Tim
 	}
 }
 
-// compacted reports a compaction Codex did (its contextCompaction item ending; the older thread/compacted notification
-// it also sends is not counted again): manual in the turn the client asked for one (thread/compact/start), otherwise
-// Codex's own (auto), in a turn of the client's or not. Codex gives no context counts for it.
+// compacted reports a compaction Codex did in the turn of the client's in progress (its contextCompaction item ending,
+// of the turn's thread and turn; the older thread/compacted notification it also sends is not counted again): manual
+// in a turn that asked for one (thread/compact/start), otherwise Codex's own (auto). Another thread's compaction on
+// this app-server (a review's) is not the session's, and Codex's own turns outside the client's are stopped at once.
+// Codex gives no context counts for it.
 func (c *Client) compacted(params json.RawMessage) {
 	var p struct {
 		ThreadID string `json:"threadId"`
@@ -551,12 +553,14 @@ func (c *Client) compacted(params json.RawMessage) {
 	if !ok {
 		return
 	}
-	inTurn := t != nil && !t.over() && t.owns(p.ThreadID, p.TurnID)
+	if t == nil || t.over() || p.ThreadID == "" || !t.owns(p.ThreadID, p.TurnID) {
+		return
+	}
 	reason := runturn.CompactionAuto
-	if inTurn && t.compact {
+	if t.compact {
 		reason = runturn.CompactionManual
 	}
-	co.Compaction(runturn.Compaction{Reason: reason}, inTurn)
+	co.Compaction(runturn.Compaction{Reason: reason}, true)
 }
 
 // ownTurnEvent reports whether a notification is about a turn of Codex's own the client stopped: what it does goes to

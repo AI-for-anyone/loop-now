@@ -1290,9 +1290,11 @@ func (e *Executor) noticeOf(p *proc, n runturn.Notice, runID *uuid.UUID) {
 	case runturn.NoticeRetryEnded:
 		typ = store.EventModelRetryEnded
 	case runturn.NoticeCompaction:
+		// The runtime that compacted is kept with it: the usage stats judge by it which compactions a window can count.
 		typ = store.EventContextCompaction
+		n.Data = maps.Clone(n.Data)
+		n.Data["runtime"] = p.drv.runtime()
 		if p.compacting.Load() && n.Data["reason"] == runturn.CompactionAuto {
-			n.Data = maps.Clone(n.Data)
 			n.Data["reason"] = runturn.CompactionManual
 		}
 		if n.Data["result"] == compactionSucceeded {
