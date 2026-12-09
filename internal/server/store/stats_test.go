@@ -154,6 +154,7 @@ func TestStatsAttributionWaitAndPendingQuestions(t *testing.T) {
 
 	e.usage(A, 1*h+30*sec, "assistant", &r1, nil, nil, 100, 50, 900, 0)
 	e.usage(A, 1*h+40*sec, "compaction", &r1, nil, nil, 1000, 0, 0, 0)
+	e.event(A, 1*h+40*sec, "context.compaction", map[string]any{"reason": "threshold", "result": "succeeded"}) // Pi records both
 	e.usage(A, 4*h+10*sec, "assistant", &r5, nil, nil, 10, 10, 0, 0)
 	e.usage(A, 5*h+10*sec, "assistant", &r6, nil, nil, 0, 100, 500, 0)
 	e.usage(A, 9*h+10*sec, "assistant", &r7, nil, nil, 100, 0, 0, 0)
@@ -424,5 +425,80 @@ func TestStatsBackgroundCountsAsConsole(t *testing.T) {
 	}
 	if got := r.ByOrigin.Totals; got.Console != 420 || got.Other != 0 {
 		t.Fatalf("a follow-up counts as console: %+v", got)
+	}
+}
+
+// Compactions are counted from the run record's compaction events, whoever's CLI did them: automatic and manual ones
+// of regular runs and task turns alike, succeeded only, within the window. An Agent whose runtime does not report its
+// own automatic compactions is marked so its count reads as manual only; a usage record of kind compaction alone (its
+// tokens) is not a compaction of its own.
+func TestStatsCountsCompactionEvents(t *testing.T) {
+	s := sqlitetest.NewStore(t)
+	ctx := context.Background()
+	dc, err := s.EnsureDefaults(ctx, "org", "project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent := func(name, provider string) uuid.UUID {
+		a, err := s.CreateAgent(ctx, store.ProjectScope(dc.Project.ID), name, provider, "model-x", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a.ID
+	}
+	claude, agy, pi, quiet := agent("claude", "claude-code"), agent("agy", "antigravity-cli"), agent("pi", "anthropic"), agent("quiet", "codex-cli")
+	e := statsSeed{t: t, s: s, base: time.Date(2026, 1, 5, 0, 0, 0, 0, time.UTC)}
+	h := time.Hour
+	for _, id := range []uuid.UUID{claude, agy, pi, quiet} {
+		r := e.run(id, "console", "completed", h, time.Second, time.Minute, nil, nil, nil, nil)
+		e.usage(id, h+time.Second, "assistant", &r, nil, nil, 100, 10, 0, 0)
+	}
+	compaction := func(agent uuid.UUID, at time.Duration, reason, result string) {
+		e.event(agent, at, "context.compaction", map[string]any{"reason": reason, "result": result})
+	}
+	compaction(claude, 2*h, "auto", "succeeded")
+	compaction(claude, 3*h, "manual", "succeeded")
+	compaction(claude, 4*h, "auto", "failed")
+	compaction(claude, -h, "auto", "succeeded")   // before the window
+	compaction(claude, 25*h, "auto", "succeeded") // after it
+	compaction(agy, 2*h, "manual", "succeeded")
+	compaction(pi, 2*h, "threshold", "succeeded")
+	compaction(pi, 3*h, "manual", "aborted")
+	e.usage(pi, 5*h, "compaction", nil, nil, nil, 500, 0, 0, 0) // tokens only
+
+	// A task instance of claude compacts in a task turn: its event is the Agent's.
+	task, runtime := uuid.New(), uuid.New()
+	doc, _ := json.Marshal(map[string]any{"view": map[string]any{"task": map[string]any{"status": "running", "version": 1}}})
+	mustExec(t, s, `INSERT INTO task_records(id,project_id,status,document,version) VALUES($1,$2,'running',json_set($3,'$.view.task.number',(SELECT coalesce(max(number),0)+1 FROM task_records WHERE project_id=$2)),1)`, task, dc.Project.ID, json.RawMessage(doc))
+	snapshot := []byte(`{}`)
+	mustExec(t, s, `INSERT INTO task_instances(id,task_id,agent_id,agent_name,snapshot,snapshot_sha) VALUES($1,$2,$3,'claude',$4,$5)`, runtime, task, claude, snapshot, fmt.Sprintf("%x", sha256.Sum256(snapshot)))
+	turn := e.turn(task, runtime, "task_node", "completed", 6*h, 100*time.Second, nil, nil)
+	mustExec(t, s, `INSERT INTO lifecycle_events(id,at,agent_id,type,data,instance_id,task_id,task_turn_id) VALUES($1,$2,$3,'context.compaction','{"reason":"auto","result":"succeeded"}',$4,$5,$6)`,
+		uuid.New(), e.at(6*h+time.Minute), claude, runtime, task, turn)
+
+	got, err := s.Stats(ctx, store.ScopeFilter{}, e.base, e.at(24*h), 24*h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Context.Compactions != 5 {
+		t.Fatalf("total compactions: %d", got.Context.Compactions)
+	}
+	type count struct {
+		n          int64
+		manualOnly bool
+	}
+	want := map[uuid.UUID]count{claude: {3, false}, agy: {1, true}, pi: {1, false}, quiet: {0, false}}
+	if len(got.Context.Agents) != 4 || len(got.Agents) != 4 {
+		t.Fatalf("agents: %+v %+v", got.Context.Agents, got.Agents)
+	}
+	for _, a := range got.Context.Agents {
+		if w := want[a.AgentID]; a.Compactions != w.n || a.CompactionsManualOnly != w.manualOnly {
+			t.Fatalf("context agent %s: %+v, want %+v", a.Name, a, w)
+		}
+	}
+	for _, a := range got.Agents {
+		if w := want[a.AgentID]; a.Compactions != w.n || a.CompactionsManualOnly != w.manualOnly {
+			t.Fatalf("health agent %s: %+v, want %+v", a.Name, a, w)
+		}
 	}
 }
