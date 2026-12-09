@@ -33,17 +33,23 @@ const folderPage = (base: string, hash = '') => (path: string) => `${base}${path
 // while that is not known yet, 'none' when there are none to wait for.
 type FolderScope = { projectId: string | null; localDirectories: readonly Schemas['LocalDirectory'][] } | 'pending' | 'none'
 
+const NO_DIRECTORIES: readonly Schemas['LocalDirectory'][] = []
+
 // The further folders of a reply (ReplyFolderContext.others): the project's context folder (the global one on the platform), where a
 // bare name is also looked for after the reply's own folder, then the project's local directories that are there, by absolute path.
 function useScopeFolders(scope: FolderScope): { folders: ReplyOtherFolder[]; ready: boolean } {
-  const known = typeof scope === 'object' ? scope : null
-  const location = useContextFolderLocation(known ? known.projectId : undefined)
+  const known = typeof scope === 'object'
+  const none = scope === 'none'
+  // undefined while not known; null for the platform.
+  const scopeProjectId = typeof scope === 'object' ? scope.projectId : undefined
+  const localDirectories = typeof scope === 'object' ? scope.localDirectories : NO_DIRECTORIES
+  const location = useContextFolderLocation(scopeProjectId)
   const projects = useProjects()
-  const projectId = known?.projectId ?? null
-  const projectName = projectId ? projects.data?.projects.find((project) => project.id === projectId)?.name : undefined
+  const projectName = scopeProjectId ? projects.data?.projects.find((project) => project.id === scopeProjectId)?.name : undefined
   const settled = location.isSuccess || location.isError
   return useMemo(() => {
-    if (!known) return { folders: [], ready: scope === 'none' }
+    if (!known) return { folders: [], ready: none }
+    const projectId = scopeProjectId ?? null
     const folders: ReplyOtherFolder[] = []
     if (location.data) {
       const where = projectId ? ({ kind: 'project', projectId } as const) : ({ kind: 'global' } as const)
@@ -61,7 +67,7 @@ function useScopeFolders(scope: FolderScope): { folders: ReplyOtherFolder[]; rea
       })
     }
     if (projectId) {
-      for (const directory of known.localDirectories) {
+      for (const directory of localDirectories) {
         if (directory.status !== 'ok') continue
         const raw = (path: string) =>
           projectLocalDirectoryRawURL(projectId, path ? `${directory.path.replace(/[/\\]+$/, '')}/${path}` : directory.path)
@@ -69,8 +75,7 @@ function useScopeFolders(scope: FolderScope): { folders: ReplyOtherFolder[]; rea
       }
     }
     return { folders, ready: settled }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scope === 'none', known?.projectId, known?.localDirectories, location.data, settled, projectName])
+  }, [known, none, scopeProjectId, localDirectories, location.data, settled, projectName])
 }
 
 // The folder context of an Agent conversation: the Agent's own folder, then its project's context folder (the global one for a
@@ -136,7 +141,7 @@ export function useTaskNodeReplyFolder(
       ? 'pending'
       : directories.data
         ? { projectId, localDirectories: directories.data.directories }
-        : directories.isError ? { projectId, localDirectories: [] } : 'pending'
+        : directories.isError ? { projectId, localDirectories: NO_DIRECTORIES } : 'pending'
   const project = useScopeFolders(scope)
   const workspaceReady = task.isSuccess ? !hasWorkspace || workspace.isSuccess || workspace.isError : !enabled || task.isError
   return useMemo<ReplyFolderContext | undefined>(() => {
