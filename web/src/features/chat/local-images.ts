@@ -5,21 +5,103 @@ import { blobToImageUrl } from '@/features/images/blob-url'
 // Default preview limit (20 MiB, matching LOOP_NOW_TEXT_EDIT_MAX on the server) until Context.limits loads.
 export const DEFAULT_IMAGE_PREVIEW_MAX_BYTES = 20 << 20
 
-export interface ReplyFolderContext {
-  // Absolute path(s) of the Agent's (or task instance's) folder on this computer: FolderLocation.path and FolderLocation.realPath.
-  roots: readonly string[]
-  // True once the folder location has resolved (or was provided statically); while false, absolute paths wait before marking outside.
-  rootsReady?: boolean
+// One folder a reply's paths can open files in, by paths relative to it.
+export interface ReplyFolderTarget {
   // Folder content API URL for a validated folder-relative path (raw bytes, same checks as the Folder tab).
   contentURL: (relativePath: string) => string
   // Sandboxed raw file URL for opening one file in a new browser tab.
   rawURL?: (relativePath: string) => string
-  // Console URL that opens a directory in the Agent's Folder tab; omitted for task node conversations, which have no Folder tab.
-  folderLink?: (relativePath: string) => string
+  // Console URL that opens a directory in the folder's page; omitted for folders without one (task node folders, task workspaces,
+  // local directories), and undefined for a path whose folder has none.
+  folderLink?: (relativePath: string) => string | undefined
   // Check whether a folder-relative path is a directory; omitted when entries cannot be listed (e.g. task node folders).
   checkDirectory?: (relativePath: string, signal?: AbortSignal) => Promise<'dir' | 'not-dir' | 'missing'>
+}
+
+// A further folder a reply may point into besides its own: the project context folder (the global one for a platform Agent), the
+// project's local directories, the task workspace a step works in.
+export interface ReplyOtherFolder extends ReplyFolderTarget {
+  // Absolute path(s) of the folder on this computer: FolderLocation.path and realPath, or a local directory's path.
+  roots: readonly string[]
+  rawURL: (relativePath: string) => string
+  // Where a bare relative name is also looked for: 'before' the reply's own folder (the task workspace, a step CLI's working
+  // directory) or 'after' it (the context folder). Omitted: only absolute paths reach this folder.
+  relativeNames?: 'before' | 'after'
+}
+
+export interface ReplyFolderContext extends ReplyFolderTarget {
+  // Absolute path(s) of the Agent's (or task instance's) folder on this computer: FolderLocation.path and FolderLocation.realPath.
+  roots: readonly string[]
+  // True once the folder locations have resolved (or were provided statically); while false, absolute paths wait before marking
+  // outside, and file checks wait.
+  rootsReady?: boolean
   // Maximum file size in bytes allowed for preview (Context.limits.textEdit.maxBytes).
   maxBytes: number
+  // Further folders, in lookup order. A path inside one of them is kept as its absolute path (a "reply path"); contentURL, rawURL and
+  // folderLink above take such a path too and open it in its folder (see withOtherFolders).
+  others?: readonly ReplyOtherFolder[]
+}
+
+// The absolute paths of a reply's further folders, for matching paths in its text.
+export const otherRootsOf = (folder: Pick<ReplyFolderContext, 'others'>): readonly string[] =>
+  (folder.others ?? []).flatMap((other) => other.roots)
+
+// A reply path is relative to the reply's own folder, or absolute (with / separators) inside one of its further folders.
+export const isAbsoluteReplyPath = (path: string) => path.startsWith('/') || /^[a-zA-Z]:\//.test(path)
+
+// The folder a reply path opens in and the path within it: an absolute path goes to the first further folder that contains it (''
+// for that folder itself); any other path is the reply's own. null for an absolute path in none of them.
+export function replyPathTarget(
+  folder: ReplyFolderContext,
+  path: string,
+): { folder: ReplyFolderTarget; path: string; other?: ReplyOtherFolder } | null {
+  if (!isAbsoluteReplyPath(path)) return { folder, path }
+  const candidate = normalizeAbsoluteForMatch(path)
+  if (!candidate) return null
+  for (const other of folder.others ?? []) {
+    for (const root of other.roots) {
+      const norm = normalizeAbsoluteForMatch(root)
+      if (!norm) continue
+      if (candidate.key === norm.key) return { folder: other, path: '', other }
+      if (!candidate.key.startsWith(`${norm.key}/`)) continue
+      const rel = normalizeRelativePath(candidate.normalized.slice(norm.normalized.length + 1))
+      if (rel) return { folder: other, path: rel, other }
+    }
+  }
+  return null
+}
+
+// The reply folder with its further folders: contentURL, rawURL and folderLink open a reply path in the folder it belongs to;
+// checkDirectory stays the own folder's (probes find a path's folder with replyPathTarget). rootsReady is false until both the own
+// folder and the further folders are known.
+export function withOtherFolders(
+  own: ReplyFolderContext,
+  others: readonly ReplyOtherFolder[],
+  othersReady: boolean,
+): ReplyFolderContext {
+  const rootsReady = (own.rootsReady ?? true) && othersReady
+  if (others.length === 0) return { ...own, rootsReady }
+  const context: ReplyFolderContext = { ...own, rootsReady, others }
+  const route = (path: string) => (isAbsoluteReplyPath(path) ? replyPathTarget(context, path) : null)
+  context.contentURL = (path) => {
+    const target = route(path)
+    return target ? target.folder.contentURL(target.path) : own.contentURL(path)
+  }
+  if (own.rawURL) {
+    const ownRaw = own.rawURL
+    context.rawURL = (path) => {
+      const target = route(path)
+      return target?.folder.rawURL ? target.folder.rawURL(target.path) : ownRaw(path)
+    }
+  }
+  if (own.folderLink || others.some((other) => other.folderLink)) {
+    context.folderLink = (path) => {
+      if (!isAbsoluteReplyPath(path)) return own.folderLink?.(path)
+      const target = route(path)
+      return target?.folder.folderLink?.(target.path)
+    }
+  }
+  return context
 }
 
 const MIME_BY_EXT: Record<string, string> = {
@@ -141,10 +223,11 @@ function normalizeAbsoluteForMatch(raw: string): NormalizedAbsolute | null {
 }
 
 // If raw is an absolute path (or file:// URL) inside or equal to one of roots, return its normalized folder-relative POSIX path
-// (or 'root' when equal to a root itself); else null.
-export function resolveAbsoluteOrRoot(raw: string, roots: readonly string[]): string | 'root' | null {
+// (or 'root' when equal to a root itself); else, inside or equal to one of others (the further folders' roots), the normalized
+// absolute path itself (a reply path, see ReplyFolderContext.others); else null.
+export function resolveAbsoluteOrRoot(raw: string, roots: readonly string[], others: readonly string[] = []): string | 'root' | null {
   const trimmed = raw.trim()
-  if (!trimmed || roots.length === 0) return null
+  if (!trimmed || (roots.length === 0 && others.length === 0)) return null
   const unwrapped = stripFileUrl(trimmed) ?? trimmed
   const candidate = normalizeAbsoluteForMatch(unwrapped)
   if (!candidate) return null
@@ -161,17 +244,22 @@ export function resolveAbsoluteOrRoot(raw: string, roots: readonly string[]): st
     const clean = normalizeRelativePath(rel)
     if (clean) return clean
   }
+  for (const other of others) {
+    const root = normalizeAbsoluteForMatch(other)
+    if (root && (candidate.key === root.key || candidate.key.startsWith(`${root.key}/`))) return candidate.normalized
+  }
   return null
 }
 
-// If raw is an absolute path (or file:// URL) strictly inside one of roots, return its normalized folder-relative POSIX path; else null.
-export function resolveAbsoluteInsideRoots(raw: string, roots: readonly string[]): string | null {
-  const result = resolveAbsoluteOrRoot(raw, roots)
+// If raw is an absolute path (or file:// URL) strictly inside one of roots, return its normalized folder-relative POSIX path (inside
+// one of others, its normalized absolute path); else null.
+export function resolveAbsoluteInsideRoots(raw: string, roots: readonly string[], others: readonly string[] = []): string | null {
+  const result = resolveAbsoluteOrRoot(raw, roots, others)
   return result && result !== 'root' ? result : null
 }
 
-export function resolveAbsoluteLocalImage(raw: string, roots: readonly string[]): string | null {
-  const rel = resolveAbsoluteInsideRoots(raw, roots)
+export function resolveAbsoluteLocalImage(raw: string, roots: readonly string[], others: readonly string[] = []): string | null {
+  const rel = resolveAbsoluteInsideRoots(raw, roots, others)
   return rel && isReplyImagePath(rel) ? rel : null
 }
 
@@ -190,14 +278,15 @@ function embeddable(rel: string | null): MarkdownImageSource | null {
 
 // Decide how a Markdown image's src should be handled when rendering inside an Agent or task node reply:
 // - http(s): / data: and other non-file URI schemes stay on task #10's normal path (urlTransform blocks javascript: etc.).
-// - file://, absolute paths, and relative paths resolve only to image, video, or audio files inside the Agent's folder (video and
-//   audio become players); outside paths or other extensions become 'blocked' so the browser never makes a request for them.
-export function classifyMarkdownImageSource(rawSrc: string, roots: readonly string[]): MarkdownImageSource {
+// - file://, absolute paths, and relative paths resolve only to image, video, or audio files inside the Agent's folder (absolute
+//   paths also inside its further folders, others); video and audio become players; outside paths or other extensions become
+//   'blocked' so the browser never makes a request for them.
+export function classifyMarkdownImageSource(rawSrc: string, roots: readonly string[], others: readonly string[] = []): MarkdownImageSource {
   const src = rawSrc.trim()
   if (!src) return { kind: 'external' }
   if (/^(?:https?:|data:)/i.test(src)) return { kind: 'external' }
   if (/^file:\/\//i.test(src)) {
-    return embeddable(resolveAbsoluteInsideRoots(src, roots)) ?? { kind: 'blocked' }
+    return embeddable(resolveAbsoluteInsideRoots(src, roots, others)) ?? { kind: 'blocked' }
   }
   const windowsAbs = /^[a-zA-Z]:[/\\]/.test(src)
   if (!windowsAbs && /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(src)) return { kind: 'external' }
@@ -205,8 +294,8 @@ export function classifyMarkdownImageSource(rawSrc: string, roots: readonly stri
   const decoded = decodePercent(src)
   if (src.startsWith('/') || windowsAbs) {
     return (
-      embeddable(resolveAbsoluteInsideRoots(decoded, roots)) ??
-      embeddable(resolveAbsoluteInsideRoots(src, roots)) ??
+      embeddable(resolveAbsoluteInsideRoots(decoded, roots, others)) ??
+      embeddable(resolveAbsoluteInsideRoots(src, roots, others)) ??
       { kind: 'blocked' }
     )
   }
@@ -241,10 +330,10 @@ export const CJK_PUNCT = '\\uFF0C\\u3002\\uFF1B\\uFF1A\\uFF01\\uFF1F\\u3001\\uFF
 // Split a plain text node around bare absolute paths (or bare file:// paths) that point to supported image files inside roots.
 // Matching by the known folder roots supports spaces in the root directory itself (e.g. "Application Support/Loop Now") while
 // rejecting paths that sit outside the folder or continue into another extension (e.g. .png.bak).
-export function splitBareLocalImagePaths(text: string, roots: readonly string[]): BareTextPart[] {
-  if (!text || roots.length === 0) return [{ kind: 'text', value: text }]
+export function splitBareLocalImagePaths(text: string, roots: readonly string[], others: readonly string[] = []): BareTextPart[] {
+  if (!text || (roots.length === 0 && others.length === 0)) return [{ kind: 'text', value: text }]
   const patterns = [...new Set(
-    [...roots]
+    [...roots, ...others]
       .sort((a, b) => b.length - a.length)
       .map(rootPattern)
       .filter((pattern): pattern is string => pattern !== null),
@@ -262,7 +351,7 @@ export function splitBareLocalImagePaths(text: string, roots: readonly string[])
     const start = match.index
     const raw = match[0]!
     if (start > 0 && /[A-Za-z0-9_./\\-]/.test(text[start - 1]!)) continue
-    const relativePath = resolveAbsoluteLocalImage(raw, roots)
+    const relativePath = resolveAbsoluteLocalImage(raw, roots, others)
     if (!relativePath) continue
     if (start > last) parts.push({ kind: 'text', value: text.slice(last, start) })
     parts.push({ kind: 'image', raw, relativePath })

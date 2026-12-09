@@ -100,6 +100,7 @@ export function classifyFencedPath(
   roots: readonly string[],
   rootsReady = true,
   language?: string | null,
+  others: readonly string[] = [],
 ): FencedPathCandidate {
   if (language?.toLowerCase() === 'mermaid') return { kind: 'none' }
   const trimmed = rawText.trim()
@@ -107,7 +108,7 @@ export function classifyFencedPath(
   if (/["'`<>|*{}();&=]/.test(trimmed)) return { kind: 'none' }
   if (!/^file:\/\//i.test(trimmed) && /\?/.test(trimmed)) return { kind: 'none' }
 
-  const classified = classifyInlineCodePath(trimmed, roots, rootsReady)
+  const classified = classifyInlineCodePath(trimmed, roots, rootsReady, others)
   if (classified.kind !== 'local' || classified.trailingSlash) return { kind: 'none' }
   if (isReplyImagePath(classified.relativePath)) return { kind: 'none' }
   if (/\s--?[A-Za-z0-9]/.test(classified.relativePath)) return { kind: 'none' }

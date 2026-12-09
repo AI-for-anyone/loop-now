@@ -67,6 +67,16 @@ export const server = setupServer(
   http.head(apiUrl('/tasks/:taskId/nodes/:nodeRunId/folder/raw/*'), () => new HttpResponse(null, { status: 404 })),
   http.get(apiUrl('/projects/:projectId/context-folder/entries'), ({ request }) => HttpResponse.json({ path: new URL(request.url).searchParams.get('path') ?? '', entries: [], nextCursor: null })),
   http.get(apiUrl('/context-folder/entries'), ({ request }) => HttpResponse.json({ path: new URL(request.url).searchParams.get('path') ?? '', entries: [], nextCursor: null })),
+  // Context folders: a synthetic location, empty; a task has no workspace unless a test gives it one.
+  http.get(apiUrl('/projects/:projectId/context-folder'), ({ params }) => {
+    const path = `/test-context/projects/${String(params.projectId)}`
+    return HttpResponse.json({ path, realPath: path })
+  }),
+  http.get(apiUrl('/context-folder'), () => HttpResponse.json({ path: '/test-context/global', realPath: '/test-context/global' })),
+  http.head(apiUrl('/projects/:projectId/context-folder/raw/*'), () => new HttpResponse(null, { status: 404 })),
+  http.head(apiUrl('/context-folder/raw/*'), () => new HttpResponse(null, { status: 404 })),
+  http.get(apiUrl('/tasks/:taskId/nodes/:nodeRunId/workspace'), () => HttpResponse.json(errorBody('not_found'), { status: 404 })),
+  http.head(apiUrl('/tasks/:taskId/nodes/:nodeRunId/workspace/raw/*'), () => new HttpResponse(null, { status: 404 })),
   http.get(apiUrl('/agents/:agentId/folder/git-pulls'), () => HttpResponse.json({ pulls: [] })),
   // Usage: empty by default (ProjectHomePage reads today's usage; overview and stats tests override as needed).
   http.get(apiUrl('/usage'), () => HttpResponse.json({ from: null, to: null, rows: [] })),

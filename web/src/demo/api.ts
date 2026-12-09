@@ -171,6 +171,8 @@ const get: [string, Handler][] = [
   ['/projects/:projectId/credential-accounts', (r) => json({ projectId: r.params.projectId, credentialsRevision: 1, accounts: [] })],
   ['/projects/:projectId/context-folder/entries', (r) => json(noEntries(r))],
   ['/context-folder/entries', (r) => json(noEntries(r))],
+  ['/projects/:projectId/context-folder', () => json(folder('~/Loop Now/context/project'))],
+  ['/context-folder', () => json(folder('~/Loop Now/context/global'))],
   ['/agents/:agentId', (r) => {
     const state = agentOf(r)
     return state ? json({ ...state.agent, busy: state.current !== null }) : notFound()
@@ -242,6 +244,10 @@ const get: [string, Handler][] = [
   // The console asks whether a file named in a reply exists, to link it: the demo's folders are empty.
   ['/agents/:agentId/folder/raw/*', () => notFound()],
   ['/tasks/:taskId/nodes/:nodeRunId/folder/raw/*', () => notFound()],
+  ['/tasks/:taskId/nodes/:nodeRunId/workspace', () => notFound()],
+  ['/tasks/:taskId/nodes/:nodeRunId/workspace/raw/*', () => notFound()],
+  ['/projects/:projectId/context-folder/raw/*', () => notFound()],
+  ['/context-folder/raw/*', () => notFound()],
   ['/inbox/pending', () => json({ questions: [], unread: [], byAgent: [], byTask: [] } satisfies Schemas['InboxPending'])],
   ['/usage', () => json({ from: null, to: null, rows: usageRows() })],
   ['/anomalies', () => json({ items: [], total: 0, nextCursor: null })],

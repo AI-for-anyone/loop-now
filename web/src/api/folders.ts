@@ -30,6 +30,20 @@ export const taskNodeFolderContentURL = (taskId: string, nodeRunId: string, path
 export const taskNodeFolderRawURL = (taskId: string, nodeRunId: string, path: string) =>
   `${config.apiBase}/tasks/${encodeURIComponent(taskId)}/nodes/${encodeURIComponent(nodeRunId)}/folder/raw/${encodeRawPath(path)}`
 
+export const contextFolderContentURL = (scope: Exclude<FolderScope, { kind: 'agent' }>, path: string) => contentURL(scope, path)
+
+// A file of the project or global context folder, sandboxed like the Agent folder's raw files (getProjectContextFolderRawFile,
+// getGlobalContextFolderRawFile).
+export const contextFolderRawURL = (scope: Exclude<FolderScope, { kind: 'agent' }>, path: string) =>
+  `${config.apiBase}${prefixOf(scope)}/raw/${encodeRawPath(path)}`
+
+// The task workspace a node's step works in (getTaskNodeWorkspaceFileContent, getTaskNodeWorkspaceRawFile).
+export const taskNodeWorkspaceContentURL = (taskId: string, nodeRunId: string, path: string) =>
+  `${config.apiBase}/tasks/${encodeURIComponent(taskId)}/nodes/${encodeURIComponent(nodeRunId)}/workspace/content?${new URLSearchParams({ path })}`
+
+export const taskNodeWorkspaceRawURL = (taskId: string, nodeRunId: string, path: string) =>
+  `${config.apiBase}/tasks/${encodeURIComponent(taskId)}/nodes/${encodeURIComponent(nodeRunId)}/workspace/raw/${encodeRawPath(path)}`
+
 // A file inside one of a project's local directories, by its absolute path on this computer, one URL segment per folder level (GET
 // /projects/{projectId}/local-directories/raw/{path}): served sandboxed like the Agent folder's raw files.
 // The path is written with "/" between levels and without the slashes in front, also a Windows path (C:\x is C:/x, \\server\share\x is
@@ -41,12 +55,16 @@ export const projectLocalDirectoryRawURL = (projectId: string, absolutePath: str
 }
 
 // Check whether a folder-relative path is a directory inside an Agent's folder.
-export async function checkAgentFolderDirectory(
-  agentId: string,
+export const checkAgentFolderDirectory = (agentId: string, path: string, signal?: AbortSignal) =>
+  checkFolderDirectory({ kind: 'agent', agentId }, path, signal)
+
+// Check whether a folder-relative path is a directory inside an Agent's folder or a context folder.
+export async function checkFolderDirectory(
+  scope: FolderScope,
   path: string,
   signal?: AbortSignal,
 ): Promise<'dir' | 'not-dir' | 'missing'> {
-  const url = `${config.apiBase}/agents/${encodeURIComponent(agentId)}/folder/entries?${new URLSearchParams({ path, limit: '1' })}`
+  const url = `${config.apiBase}${prefixOf(scope)}/entries?${new URLSearchParams({ path, limit: '1' })}`
   try {
     const response = await fetch(url, { signal })
     if (response.ok) return 'dir'
@@ -74,6 +92,29 @@ export function useTaskNodeFolderLocation(taskId: string | undefined, nodeRunId:
   return useQuery({
     queryKey: ['folder-location', 'task-node', taskId, nodeRunId] as const,
     queryFn: () => call(api.GET('/tasks/{taskId}/nodes/{nodeRunId}/folder', { params: { path: { taskId: taskId!, nodeRunId: nodeRunId! } } })),
+    enabled: Boolean(taskId && nodeRunId),
+    staleTime: Infinity,
+  })
+}
+
+// Where the project context folder (projectId) or the global one (null) is; no request while undefined.
+export function useContextFolderLocation(projectId: string | null | undefined) {
+  return useQuery({
+    queryKey: ['folder-location', 'context', projectId ?? 'global'] as const,
+    queryFn: () =>
+      projectId
+        ? call(api.GET('/projects/{projectId}/context-folder', { params: { path: { projectId } } }))
+        : call(api.GET('/context-folder')),
+    enabled: projectId !== undefined,
+    staleTime: Infinity,
+  })
+}
+
+// Where the task workspace a node's step works in is; 404 (an error) for a task without one.
+export function useTaskNodeWorkspaceLocation(taskId: string | undefined, nodeRunId: string | undefined) {
+  return useQuery({
+    queryKey: ['folder-location', 'task-node-workspace', taskId, nodeRunId] as const,
+    queryFn: () => call(api.GET('/tasks/{taskId}/nodes/{nodeRunId}/workspace', { params: { path: { taskId: taskId!, nodeRunId: nodeRunId! } } })),
     enabled: Boolean(taskId && nodeRunId),
     staleTime: Infinity,
   })

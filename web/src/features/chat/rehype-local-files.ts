@@ -8,6 +8,7 @@ import {
 import {
   classifyMarkdownImageSource,
   isReplyImagePath,
+  otherRootsOf,
   resolveAbsoluteLocalImage,
   type ReplyFolderContext,
 } from './local-images'
@@ -103,11 +104,12 @@ function takeNewFileCards(paths: string[], state: ReplyCardState): FileCardCandi
 // certainty even when an earlier mention of the same file used a bare relative filename.
 function collectCertainFilePaths(tree: HastNode, folder: ReplyFolderContext): Set<string> {
   const rootsReady = folder.rootsReady ?? true
+  const others = otherRootsOf(folder)
   const certain = new Set<string>()
   const walk = (node: HastNode, inLink: boolean) => {
     if (node.type === 'text') {
       if (inLink || !node.value) return
-      for (const part of splitBareLocalPaths(node.value, folder.roots, rootsReady)) {
+      for (const part of splitBareLocalPaths(node.value, folder.roots, rootsReady, others)) {
         if (part.kind === 'local' && part.certain && !part.trailingSlash && !isReplyImagePath(part.relativePath)) {
           certain.add(part.relativePath)
         }
@@ -120,13 +122,13 @@ function collectCertainFilePaths(tree: HastNode, folder: ReplyFolderContext): Se
     }
     const tag = node.tagName ?? ''
     if (tag === 'pre') {
-      const classified = classifyFencedPath(textOf(node), folder.roots, rootsReady, preLanguage(node))
+      const classified = classifyFencedPath(textOf(node), folder.roots, rootsReady, preLanguage(node), others)
       if (classified.kind === 'file' && classified.certain) certain.add(classified.relativePath)
       return
     }
     if (tag === 'code') {
       if (!inLink) {
-        const classified = classifyInlineCodePath(textOf(node), folder.roots, rootsReady)
+        const classified = classifyInlineCodePath(textOf(node), folder.roots, rootsReady, others)
         if (classified.kind === 'local' && classified.certain && !classified.trailingSlash && !isReplyImagePath(classified.relativePath)) {
           certain.add(classified.relativePath)
         }
@@ -135,7 +137,7 @@ function collectCertainFilePaths(tree: HastNode, folder: ReplyFolderContext): Se
     }
     if (tag === 'a') {
       const href = typeof node.properties?.href === 'string' ? node.properties.href : ''
-      const classified = classifyMarkdownLinkHref(href, folder.roots, rootsReady)
+      const classified = classifyMarkdownLinkHref(href, folder.roots, rootsReady, others)
       if (classified.kind === 'local' && !classified.trailingSlash && !isReplyImagePath(classified.relativePath)) {
         certain.add(classified.relativePath)
       }
@@ -151,12 +153,13 @@ function collectCertainFilePaths(tree: HastNode, folder: ReplyFolderContext): Se
 // Pre-pass: video and audio files embedded (![](clip.mp4)) anywhere in the reply outside links. Their player stands where the
 // embed is, so a mention in text (before or after it) adds no player card of its own.
 function collectEmbeddedMedia(tree: HastNode, folder: ReplyFolderContext): Set<string> {
+  const others = otherRootsOf(folder)
   const embedded = new Set<string>()
   const walk = (node: HastNode, inLink: boolean) => {
     if (isElement(node, 'img')) {
       if (inLink) return
       const src = typeof node.properties?.src === 'string' ? node.properties.src : ''
-      const classified = classifyMarkdownImageSource(src, folder.roots)
+      const classified = classifyMarkdownImageSource(src, folder.roots, others)
       if (classified.kind === 'local-media') embedded.add(classified.relativePath)
       return
     }
@@ -197,6 +200,7 @@ function transformInlineChildren(
   inLink: boolean,
 ): HastNode[] {
   const rootsReady = folder.rootsReady ?? true
+  const others = otherRootsOf(folder)
   const out: HastNode[] = []
   for (const child of children) {
     if (child.type === 'text') {
@@ -204,7 +208,7 @@ function transformInlineChildren(
         out.push(child)
         continue
       }
-      const parts = splitBareLocalPaths(child.value, folder.roots, rootsReady)
+      const parts = splitBareLocalPaths(child.value, folder.roots, rootsReady, others)
       if (parts.length === 1 && parts[0]!.kind === 'text') {
         out.push(child)
         continue
@@ -213,7 +217,7 @@ function transformInlineChildren(
         if (part.kind === 'text') {
           out.push({ type: 'text', value: part.value })
         } else if (part.kind === 'local') {
-          const imageRel = resolveAbsoluteLocalImage(part.raw, folder.roots)
+          const imageRel = resolveAbsoluteLocalImage(part.raw, folder.roots, others)
           if (imageRel) collected.textPaths.push(imageRel)
           if (!part.trailingSlash && !isReplyImagePath(part.relativePath)) {
             collected.filePaths.push(part.relativePath)
@@ -258,7 +262,7 @@ function transformInlineChildren(
 
     if (tag === 'img') {
       const rawSrc = typeof child.properties?.src === 'string' ? child.properties.src : ''
-      const classified = classifyMarkdownImageSource(rawSrc, folder.roots)
+      const classified = classifyMarkdownImageSource(rawSrc, folder.roots, others)
       if (classified.kind === 'local') {
         collected.markdownImagePaths.add(classified.relativePath)
         child.properties = { ...(child.properties ?? {}), src: '', dataMdLocalPath: classified.relativePath }
@@ -293,9 +297,9 @@ function transformInlineChildren(
     if (tag === 'code') {
       if (!inLink) {
         const rawText = textOf(child)
-        const classified = classifyInlineCodePath(rawText, folder.roots, rootsReady)
+        const classified = classifyInlineCodePath(rawText, folder.roots, rootsReady, others)
         if (classified.kind === 'local') {
-          const imageRel = resolveAbsoluteLocalImage(rawText, folder.roots)
+          const imageRel = resolveAbsoluteLocalImage(rawText, folder.roots, others)
           if (imageRel) collected.textPaths.push(imageRel)
           if (!classified.trailingSlash && !isReplyImagePath(classified.relativePath)) {
             collected.filePaths.push(classified.relativePath)
@@ -331,7 +335,7 @@ function transformInlineChildren(
 
     if (tag === 'a') {
       const href = typeof child.properties?.href === 'string' ? child.properties.href : ''
-      const classified = classifyMarkdownLinkHref(href, folder.roots, rootsReady)
+      const classified = classifyMarkdownLinkHref(href, folder.roots, rootsReady, others)
       if (classified.kind === 'local') {
         if (!classified.trailingSlash && !isReplyImagePath(classified.relativePath)) {
           collected.filePaths.push(classified.relativePath)
@@ -373,7 +377,7 @@ function transformInlineChildren(
 
 function markFencedPath(node: HastNode, folder: ReplyFolderContext, state: ReplyCardState) {
   const rootsReady = folder.rootsReady ?? true
-  const classified = classifyFencedPath(textOf(node), folder.roots, rootsReady, preLanguage(node))
+  const classified = classifyFencedPath(textOf(node), folder.roots, rootsReady, preLanguage(node), otherRootsOf(folder))
   if (classified.kind !== 'file') return
   const duplicate = state.emittedCards.has(classified.relativePath)
   const certain = classified.certain || state.certainPaths.has(classified.relativePath)
@@ -536,6 +540,7 @@ function transformBlockContainer(parent: HastNode, folder: ReplyFolderContext, s
 }
 
 // Resolve local folder files, directories, and images in an Agent or task node reply:
+// - Paths resolve against the reply's own folder and, for absolute paths, its further folders (ReplyFolderContext.others);
 // - Markdown images pointing inside the folder load through the folder content endpoint (outside paths become plain alt text);
 // - Links, inline code, and bare paths inside the folder are marked for opening in the sandboxed raw view in a new tab (or the
 //   Folder tab for directories), while paths outside the folder become non-clickable text with a tooltip;

@@ -73,7 +73,7 @@ function FencedPathCodeBlock({
   if (!streaming && status !== 'loading' && folder) {
     if (status.kind === 'file' && folder.rawURL) {
       if (duplicate) return null
-      return <FileCardList cards={[{ relativePath, state: 'ready', size: status.size }]} folder={folder} />
+      return <FileCardList cards={[{ relativePath: status.at ?? relativePath, state: 'ready', size: status.size }]} folder={folder} />
     }
     if (status.kind === 'missing' && certain) {
       if (duplicate) return null
@@ -188,10 +188,10 @@ function LocalDirLink({
 }) {
   const folder = useContext(ReplyFolder)
   const inRouter = useInRouterContext()
-  if (!folder?.folderLink) {
+  const href = folder?.folderLink?.(relativePath)
+  if (href === undefined) {
     return fromLink ? <span {...blockedLinkProps('unavailable', true)}>{children}</span> : <span>{children}</span>
   }
-  const href = folder.folderLink(relativePath)
   const tooltip = title ?? t.folders.openInFolder
   const body = <InsideLink.Provider value={true}>{children}</InsideLink.Provider>
   if (inRouter) {
@@ -224,22 +224,24 @@ function LocalFileLink({
 
   if (status === 'loading') return <span>{children}</span>
   if (status.kind === 'file' && folder?.rawURL) {
-    const href = `${folder.rawURL(relativePath)}${suffix}`
+    const at = status.at ?? relativePath
+    const href = `${folder.rawURL(at)}${suffix}`
     return (
       <a
         href={href}
         target="_blank"
         rel="noopener noreferrer"
         title={title ?? t.folders.openInNewTab}
-        data-md-raw-link={relativePath}
+        data-md-raw-link={at}
       >
         <InsideLink.Provider value={true}>{children}</InsideLink.Provider>
       </a>
     )
   }
   if (status.kind === 'dir') {
-    if (folder?.folderLink) {
-      return <LocalDirLink relativePath={relativePath} title={title} fromLink={fromLink}>{children}</LocalDirLink>
+    const at = status.at ?? relativePath
+    if (folder?.folderLink?.(at) !== undefined) {
+      return <LocalDirLink relativePath={at} title={title} fromLink={fromLink}>{children}</LocalDirLink>
     }
     return certain ? <span {...blockedLinkProps('unavailable', fromLink)}>{children}</span> : <span>{children}</span>
   }
@@ -428,7 +430,7 @@ function LocalMediaEmbed(allProps: MarkdownMediaProps) {
   const status = useLocalEntryStatus(folder, relativePath ?? '', false, streaming, store)
   if (relativePath === undefined || !folder || streaming || status === 'loading') return null
   if (status.kind === 'file' && folder.rawURL) {
-    return <MediaCard relativePath={relativePath} size={status.size} label={title} folder={folder} />
+    return <MediaCard relativePath={status.at ?? relativePath} size={status.size} label={title} folder={folder} />
   }
   if (status.kind === 'missing') return <MissingFileCard relativePath={relativePath} />
   return title ? <span>{title}</span> : null

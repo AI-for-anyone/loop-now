@@ -344,7 +344,10 @@ export function LocalFileCardStrip({
     const status = statuses[item.relativePath]
     if (!status || status === 'loading') continue
     if (status.kind === 'file' && folder.rawURL) {
-      resolved.push({ relativePath: item.relativePath, state: 'ready', size: status.size })
+      // A bare name found in a further folder may be the same file the reply also names by its absolute path: one card.
+      const at = status.at ?? item.relativePath
+      if (resolved.some((card) => card.relativePath === at)) continue
+      resolved.push({ relativePath: at, state: 'ready', size: status.size })
     } else if (status.kind === 'missing' && item.certain) {
       resolved.push({ relativePath: item.relativePath, state: 'missing' })
     }
