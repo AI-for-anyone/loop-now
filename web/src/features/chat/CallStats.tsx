@@ -11,15 +11,24 @@ const RING_R = 8 - RING_STROKE / 2
 const RING_LENGTH = 2 * Math.PI * RING_R
 // The track of an unknown share: ten even dashes.
 const RING_DASHES = `${RING_LENGTH / 20} ${RING_LENGTH / 20}`
+// The least of the track left between the arc's round ends while the share is short of 100%, so 97% does not read as full.
+const RING_GAP = 1.5
+
+// The arc's dash for a share (0–1): each round end reaches half a stroke past the dash, so the dash takes the share of the
+// ring less both ends and the least gap, which keeps the arc with its ends about as long as the share; 100% closes the ring.
+function ringDash(shown: number): number {
+  return shown >= 1 ? RING_LENGTH : shown * (RING_LENGTH - RING_STROKE - RING_GAP)
+}
 
 // How full the context is, as a slim progress ring with nothing written inside: a light track, and an arc as long as the
-// share from the top, clockwise, with round ends; blue, then a warning colour past 80% and red past 95%. When the share is not
-// known, a dashed track alone. The share itself is in the meter's name, its tooltip and the card. size: its width in px.
+// share from the top, clockwise, with round ends, leaving a gap until the share reaches 100%; blue, then a warning colour past
+// 80% and red past 95%. When the share is not known, a dashed track alone. The share itself is in the meter's name, its
+// tooltip and the card. size: its width in px.
 export function ContextRing({ figures, size = 16, className }: { figures: CallFigures; size?: number; className?: string }) {
   const share = figures.share
   const known = share !== null
   const level = contextLevel(share)
-  // The arc is as long as the share (none at 0%); its round ends keep a small share visible as a dot.
+  // No arc at 0%; the round ends keep a small share visible as a dot.
   const shown = share === null ? 0 : Math.min(1, share)
   return (
     <span aria-hidden="true" data-context-ring={known ? level : 'none'} className={cn('inline-flex shrink-0', className)} style={{ width: size, height: size }}>
@@ -27,7 +36,7 @@ export function ContextRing({ figures, size = 16, className }: { figures: CallFi
         <circle cx="8" cy="8" r={RING_R} fill="none" strokeWidth={RING_STROKE} className="stroke-ink/20" strokeDasharray={known ? undefined : RING_DASHES} />
         {shown > 0 && (
           <circle data-ring-arc cx="8" cy="8" r={RING_R} fill="none" strokeWidth={RING_STROKE} strokeLinecap="round" className={levelStroke[level]}
-            strokeDasharray={`${shown * RING_LENGTH} ${RING_LENGTH}`} />
+            strokeDasharray={`${ringDash(shown)} ${RING_LENGTH}`} />
         )}
       </svg>
     </span>
@@ -114,14 +123,22 @@ export function CallStatsCard({ figures: f, className }: { figures: CallFigures;
       {f.call && f.context === null && <p data-context-missing className="text-[12.5px] leading-snug text-ink-500">{c.notGiven}</p>}
       {f.context !== null && (
       <div className="flex flex-col gap-1.5">
+        {/* The figures stay on one line; on a narrow card the earlier-call note moves whole under the title. */}
         <div className="flex items-baseline justify-between gap-2 text-[13px]">
-          <span className="font-semibold">
-            {c.currentContext}
-            {f.contextFromEarlier && <span data-context-earlier className="ml-1.5 text-[12px] font-medium text-ink-500">{c.earlierCall}</span>}
+          <span className="min-w-0 font-semibold">
+            <span className="mr-1.5 whitespace-nowrap">{c.currentContext}</span>
+            {f.contextFromEarlier && <span data-context-earlier className="inline-block text-[12px] font-medium whitespace-nowrap text-ink-500">{c.earlierCall}</span>}
           </span>
-          <span className="font-mono tabular-nums text-ink-500">
+          <span className="shrink-0 font-mono whitespace-nowrap tabular-nums text-ink-500">
             <b className="font-semibold text-ink">{f.context === null ? none() : formatCount(f.context)}</b>
             {f.window !== null && ` / ${tokens(f.window)}`}
+            {/* Taken from an earlier call, the share has no tile above; it is here, as the ring stands for it. */}
+            {f.contextFromEarlier && f.share !== null && (
+              <span data-context-share>
+                {' · '}
+                <b className="font-semibold text-ink">{percent(f.share)}</b>
+              </span>
+            )}
           </span>
         </div>
         <div aria-hidden="true" data-context-bar className="flex h-2 overflow-hidden rounded-full bg-ink/[0.08]">

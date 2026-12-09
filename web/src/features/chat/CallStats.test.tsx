@@ -148,6 +148,7 @@ describe('model call figures in the message box', () => {
     expect(opened).toHaveTextContent('75.0%') // 90,000 of 120,000 read from the cache
     expect(opened).toHaveTextContent('this call 93.8%')
     expect(opened).toHaveTextContent('17,052 / 512k')
+    expect(opened).not.toHaveTextContent('17,052 / 512k · 3%')
     expect(opened).toHaveTextContent('new 1,052')
     expect(opened).toHaveTextContent('cache 16,000 (93.8%)')
     expect(opened).toHaveTextContent('3 replies · 7 calls · 41.23s in all')
@@ -193,7 +194,8 @@ describe('model call figures in the message box', () => {
     const opened = await card()
     expect(opened).toHaveTextContent('This reply made 3 model calls; the CLI gave no figures for each.')
     expect(opened).toHaveTextContent('Context nowfrom an earlier call')
-    expect(opened).toHaveTextContent('17,052 / 512k')
+    // The share the ring stands for is in the card too, so a phone (no tooltip) shows it.
+    expect(opened).toHaveTextContent('17,052 / 512k · 3%')
     expect(opened).toHaveTextContent('2 replies · 5 calls')
     expect(within(opened).queryByRole('button', { name: 'Show calls' })).toBeNull()
   })
@@ -210,7 +212,7 @@ describe('model call figures in the message box', () => {
     expect(opened).toHaveTextContent('90.0%') // the conversation's cache hit
     expect(opened).not.toHaveTextContent('this call 90.0%')
     expect(opened).toHaveTextContent('Context now' + 'from an earlier call')
-    expect(opened).toHaveTextContent('1,000 / 512k')
+    expect(opened).toHaveTextContent('1,000 / 512k · 0.2%')
   })
 
   it('names a share under one percent as it is and draws it as a dot', async () => {
@@ -259,12 +261,35 @@ describe('the context ring', () => {
     expect(drawn).toBeNull()
   })
 
-  it('draws the arc as long as the share: 2% is a fiftieth of the ring, longer than 0.2%', () => {
-    const two = arc(10_240).arc!.getAttribute('stroke-dasharray')!.split(' ').map(Number)
-    expect(two[0] / two[1]).toBeCloseTo(0.02)
-    const small = arc(1_000).arc!.getAttribute('stroke-dasharray')!.split(' ').map(Number)
-    expect(small[0]).toBeGreaterThan(0)
-    expect(small[0]).toBeLessThan(two[0])
+  // The arc's dash, the ring's length and the stroke (each round end reaches half a stroke past the dash).
+  const drawn = (share: number) => {
+    const { arc: circle } = arc(Math.round(share * 512_000))
+    const [dash, length] = circle!.getAttribute('stroke-dasharray')!.split(' ').map(Number)
+    return { dash, length, stroke: Number(circle!.getAttribute('stroke-width')) }
+  }
+  // What the round ends leave of the track between the arc's end and its start.
+  const gap = (share: number) => {
+    const { dash, length, stroke } = drawn(share)
+    return length - dash - stroke
+  }
+
+  it('draws the arc with its round ends about as long as the share; a small share is a dot that grows with it', () => {
+    const forty = drawn(0.4)
+    expect((forty.dash + forty.stroke) / forty.length).toBeCloseTo(0.4, 1)
+    const two = drawn(0.02).dash
+    const small = drawn(0.002).dash
+    expect(small).toBeGreaterThan(0)
+    expect(small).toBeLessThan(two)
+  })
+
+  it('leaves a gap in the track short of 100%, so 97% does not read as full; 100% and past it close the ring', () => {
+    expect(gap(0.97)).toBeGreaterThanOrEqual(1.5)
+    expect(gap(0.999)).toBeGreaterThanOrEqual(1.5)
+    expect(gap(0.85)).toBeGreaterThan(gap(0.97))
+    for (const share of [1, 1.2]) {
+      const full = drawn(share)
+      expect(full.dash).toBeGreaterThanOrEqual(full.length)
+    }
   })
 })
 
