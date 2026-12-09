@@ -132,6 +132,19 @@ describe('Navigation', () => {
     assert.equal(classifyNavigation('http://127.0.0.1:8781/api/v1/agents/0192f1a2/folder/raw/a.html', origin), 'external')
   })
 
+  test('Files of the other folders a reply links (task workspace, context folders, local directories) open in the system browser too', () => {
+    for (const path of [
+      '/api/v1/tasks/0192f1a2/nodes/0192f1a3/workspace/raw/web/index.html',
+      '/api/v1/projects/0192f1a2/context-folder/raw/report.md',
+      '/api/v1/context-folder/raw/notes/a.html',
+      '/api/v1/projects/0192f1a2/local-directories/raw/Users/me/site/index.html',
+    ]) {
+      assert.equal(classifyNavigation(`http://127.0.0.1:8780${path}`, origin), 'external', path)
+    }
+    assert.equal(classifyNavigation('http://127.0.0.1:8780/api/v1/projects/0192f1a2/context-folder/content?path=a.html', origin), 'app')
+    assert.equal(classifyNavigation('http://127.0.0.1:8780/p/demo/folder?path=raw/a.html', origin), 'app')
+  })
+
   test('An authorization popup is handed off once: did-start-navigation and will-navigate of the same navigation open one page, and about:blank does not count', () => {
     const opened: string[] = []
     const handOff = handOffOnce((url) => opened.push(url))

@@ -25,7 +25,7 @@ import (
 const RawFileSandbox = "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads"
 
 // rawFilePaths are the parts of the URL path the raw file endpoints have; rawHeaders recognises them by them.
-var rawFilePaths = []string{"/folder/raw/", "/local-directories/raw/"}
+var rawFilePaths = []string{"/folder/raw/", "/context-folder/raw/", "/workspace/raw/", "/local-directories/raw/"}
 
 // rawHeaders puts the sandbox headers on every response of the raw file endpoints, including the errors other
 // middleware writes before the handler runs, so nothing at such a URL is ever shown without them; only rawFolderFile
@@ -100,10 +100,10 @@ func looksLikeText(b []byte) bool {
 	return true
 }
 
-// rawFolderFile serves one file of a folder as itself for a browser tab (getAgentFolderRawFile and
-// getTaskNodeFolderRawFile). The path comes from the URL path, so a page's relative URLs resolve beside it; the folder's
-// own rules keep it inside the folder (no "..", no symlink out), and files above the preview limit are refused, except
-// video and audio.
+// rawFolderFile serves one file of a folder as itself for a browser tab (getAgentFolderRawFile,
+// getTaskNodeFolderRawFile, getTaskNodeWorkspaceRawFile and the context folders' raw views). The path comes from the
+// URL path, so a page's relative URLs resolve beside it; the folder's own rules keep it inside the folder (no "..", no
+// symlink out), and files above the preview limit are refused, except video and audio.
 func (s *Server) rawFolderFile(of folderOf) http.HandlerFunc {
 	return s.rawFile(func(r *http.Request) (folders.Folder, string, error) {
 		f, err := of(r)
