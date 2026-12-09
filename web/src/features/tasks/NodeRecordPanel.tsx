@@ -477,6 +477,7 @@ export function NodeRecordPanel({
                   node.question && !dockedQuestion
                     ? {
                         label: `${t.tasks.question} · ${t.tasks.questionState[node.question.status]}`,
+                        state: t.tasks.questionState[node.question.status],
                         panel: <PendingQuestion question={node.question} folder={questionFolder} />,
                         toggle: !askingYou,
                       }

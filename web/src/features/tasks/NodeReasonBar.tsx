@@ -41,9 +41,10 @@ export function NodeReasonBar({
   line: NodeReasonLine | null
   // Reaches the open question in the conversation; false when it is not there, and the bar then shows the question itself.
   onAnswer?: () => boolean
-  // The step's question, shown under the line: from a toggle on the line when it is not waiting on you (answered, closed,
-  // or one you can't answer), or when “Go answer” finds it missing from the conversation.
-  question?: { label: string; panel: ReactNode; toggle: boolean }
+  // The step's question, shown under the line: from a small toggle on the line when it is not waiting on you (answered,
+  // closed, or one you can't answer), showing only its state and named by label; or when “Go answer” finds it missing
+  // from the conversation.
+  question?: { label: string; state: string; panel: ReactNode; toggle: boolean }
   actions?: ReactNode
 }) {
   const [open, setOpen] = useState<'reason' | 'question' | null>(null)
@@ -57,6 +58,10 @@ export function NodeReasonBar({
   const Icon = tone === 'question' ? MessageCircleQuestionIcon : tone === 'red' ? CircleAlertIcon : InfoIcon
   const toggle = (which: 'reason' | 'question') => setOpen((value) => (value === which ? null : which))
   const full = line?.kind === 'session-lost' ? t.tasks.sessionLostBody : line?.kind === 'reason' ? line.full : ''
+  // The toggle after the text: Expand/Collapse for a reason; for the question waiting on you, only Collapse, when “Go
+  // answer” had to show the question under the line.
+  const textOpen = line?.kind === 'question' ? open === 'question' : open === 'reason'
+  const textToggle = line?.kind === 'question' ? textOpen : more || textOpen
 
   return (
     <div className="flex min-h-0 flex-col">
@@ -89,16 +94,16 @@ export function NodeReasonBar({
                 </>
               )}
             </p>
-            {(more || open === 'reason') && (
+            {textToggle && (
               <button
                 type="button"
-                aria-expanded={open === 'reason'}
-                aria-controls={open === 'reason' ? panelId : undefined}
-                onClick={() => toggle('reason')}
+                aria-expanded={textOpen}
+                aria-controls={textOpen ? panelId : undefined}
+                onClick={() => (line.kind === 'question' ? setOpen(null) : toggle('reason'))}
                 className="inline-flex shrink-0 cursor-pointer items-center gap-0.5 rounded-stamp px-1 text-[11.5px] font-semibold underline decoration-current/40 underline-offset-3 outline-none hover:decoration-current focus-visible:shadow-focus"
               >
-                <ChevronRightIcon aria-hidden="true" className={cn('size-3 transition-transform', open === 'reason' && 'rotate-90')} strokeWidth={2.4} />
-                {open === 'reason' ? t.tasks.page.collapse : t.tasks.page.expand}
+                <ChevronRightIcon aria-hidden="true" className={cn('size-3 transition-transform', textOpen && 'rotate-90')} strokeWidth={2.4} />
+                {textOpen ? t.tasks.page.collapse : t.tasks.page.expand}
               </button>
             )}
           </div>
@@ -111,9 +116,7 @@ export function NodeReasonBar({
               <Button
                 size="xs"
                 variant="ink"
-                onClick={() => {
-                  if (!onAnswer?.()) setOpen('question')
-                }}
+                onClick={() => setOpen(onAnswer?.() ? null : 'question')}
               >
                 {t.tasks.answer}
               </Button>
@@ -122,13 +125,15 @@ export function NodeReasonBar({
             {question?.toggle && (
               <button
                 type="button"
+                aria-label={question.label}
+                title={question.label}
                 aria-expanded={open === 'question'}
                 aria-controls={open === 'question' ? panelId : undefined}
                 onClick={() => toggle('question')}
-                className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-stamp border border-hairline-strong bg-surface-control px-2 text-[12px] font-semibold text-ink outline-none hover:bg-surface-hover focus-visible:shadow-focus"
+                className="inline-flex cursor-pointer items-center gap-1 rounded-stamp border border-hairline-strong bg-surface-control font-semibold text-ink outline-none hover:bg-surface-hover focus-visible:shadow-focus aria-expanded:border-ink aria-expanded:bg-surface-hover"
               >
-                <ChevronRightIcon aria-hidden="true" className={cn('size-3 shrink-0 text-ink-500 transition-transform', open === 'question' && 'rotate-90')} strokeWidth={2.4} />
-                <span>{question.label}</span>
+                <MessageCircleQuestionIcon aria-hidden="true" className="size-3.5 shrink-0" strokeWidth={2.2} />
+                <span>{question.state}</span>
               </button>
             )}
           </div>

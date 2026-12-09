@@ -21,7 +21,7 @@ const longQuestion = [
   'Should I keep going with the remaining services or roll back?',
 ].join('\n')
 
-function setup(change: (node: Schemas['TaskNodeRun'], detail: Schemas['TaskDetail']) => void, withQuestion = false) {
+function setup(change: (node: Schemas['TaskNodeRun'], detail: Schemas['TaskDetail']) => void, withQuestion = false, gate?: Promise<void>) {
   const detail = makeTaskDetail(defaultProject.id, defaultProject.name)
   const node = detail.nodes[1]
   const from: Schemas['InboxParticipant'] = { kind: 'agent', id: node.agentId, name: node.agentName, address: `test-project/${node.agentName}#${taskId}`, deleted: false, pluginId: null, channelId: null }
@@ -37,7 +37,7 @@ function setup(change: (node: Schemas['TaskNodeRun'], detail: Schemas['TaskDetai
     http.get(apiUrl(`/tasks/${taskId}`), () => HttpResponse.json(detail)),
     http.get(apiUrl(`/tasks/${taskId}/nodes/:node/message-capability`), ({ params }) => HttpResponse.json({ taskId, nodeRunId: params.node, agentId: node.agentId, runtimeId: node.runtimeId, canSend: true, reason: null, handlingHint: null })),
     http.get(apiUrl(`/tasks/${taskId}/nodes/:node/messages`), () => HttpResponse.json({ messages: [], nextCursor: null })),
-    http.get(apiUrl(`/tasks/${taskId}/nodes/:node/inbox-messages`), ({ params }) => HttpResponse.json({ items: params.node === nodeId && withQuestion ? [{ taskId, nodeRunId: nodeId, agentId: node.agentId, runtimeId: node.runtimeId, message: inbox.messages.find((m) => m.id === question.id)!, runLinks: [], notExecuted: null }] : [], nextCursor: null })),
+    http.get(apiUrl(`/tasks/${taskId}/nodes/:node/inbox-messages`), async ({ params }) => { await gate; return HttpResponse.json({ items: params.node === nodeId && withQuestion ? [{ taskId, nodeRunId: nodeId, agentId: node.agentId, runtimeId: node.runtimeId, message: inbox.messages.find((m) => m.id === question.id)!, runLinks: [], notExecuted: null }] : [], nextCursor: null }) }),
   )
   renderRoutes(routes, `${tasksPath(defaultProject.name)}/${taskId}?step=check&record=${nodeId}`)
   return { detail, node, question }
@@ -138,4 +138,60 @@ it('a running step with no reason and no question shows no status line', async (
   await screen.findByRole('heading', { level: 2, name: 'Quality check' })
   expect(reasonLine()).toBeNull()
   expect(within(statusBand()).queryByRole('note')).toBeNull()
+})
+
+it('Go answer before the question has loaded shows it under the line with Collapse; once it is in the conversation, Go answer closes that and reaches it', async () => {
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  const { question } = setup((node) => {
+    node.status = 'waiting'
+    node.reason = null
+    node.output = null
+  }, true, gate)
+  await screen.findByRole('heading', { level: 1, name: 'General task acceptance' })
+  const line = await waitFor(() => {
+    const el = reasonLine()
+    if (!el) throw new Error('no reason line yet')
+    return el
+  })
+  const user = userEvent.setup()
+
+  await user.click(within(line).getByRole('button', { name: 'Go answer' }))
+  expect(within(statusBand()).getByText(/Should I keep going/)).toBeVisible()
+  await user.click(within(line).getByRole('button', { name: 'Collapse' }))
+  expect(within(statusBand()).queryByText(/Should I keep going/)).toBeNull()
+  expect(within(line).queryByRole('button', { name: 'Collapse' })).toBeNull()
+
+  await user.click(within(line).getByRole('button', { name: 'Go answer' }))
+  expect(within(statusBand()).getByText(/Should I keep going/)).toBeVisible()
+  release()
+  const message = await waitFor(() => {
+    const el = document.querySelector<HTMLElement>(`[data-console-message-id="${question.id}"]`)
+    if (!el) throw new Error('question not in the conversation yet')
+    return el
+  })
+  const scrolled = vi.spyOn(message, 'scrollIntoView')
+  await user.click(within(line).getByRole('button', { name: 'Go answer' }))
+  expect(within(statusBand()).queryByText(/Should I keep going/)).toBeNull()
+  await waitFor(() => expect(scrolled).toHaveBeenCalled())
+})
+
+it('a question that is not waiting on you is a small toggle on the line that shows only its state and is named for the question', async () => {
+  setup((node) => {
+    node.status = 'blocked'
+    node.reason = 'The release checks stopped half way.'
+  }, true)
+  await screen.findByRole('heading', { level: 1, name: 'General task acceptance' })
+  const line = await waitFor(() => {
+    const el = reasonLine()
+    if (!el) throw new Error('no reason line yet')
+    return el
+  })
+  const toggle = within(line).getByRole('button', { name: 'Open question · Open' })
+  expect(toggle).toHaveTextContent(/^Open$/)
+  expect(toggle).toHaveAttribute('title', 'Open question · Open')
+  expect(within(line).getByRole('button', { name: 'Retry current node' })).toBeVisible()
+  await userEvent.click(toggle)
+  expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  expect(within(statusBand()).getByText(/Should I keep going/)).toBeVisible()
 })
