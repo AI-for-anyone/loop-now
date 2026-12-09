@@ -205,7 +205,13 @@ export function ContextCard({ report }: { report: Report }) {
                 )}
                 {/* Below @lg, compactions and the reopen tag wrap together under the bar; at @lg they dissolve into separate subgrid columns. */}
                 <span className="col-span-full flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[12.5px] text-ink-700 @lg:contents">
-                  <span className="justify-self-start whitespace-nowrap">{text.context.compactions(agent.compactions)}</span>
+                  {agent.compactionsManualOnly ? (
+                    <span title={text.context.manualTitle} className="justify-self-start whitespace-nowrap">
+                      {text.context.manualCompactions(agent.compactions)}
+                    </span>
+                  ) : (
+                    <span className="justify-self-start whitespace-nowrap">{text.context.compactions(agent.compactions)}</span>
+                  )}
                   {(agent.avgInputPerCall ?? 0) > REOPEN_CONTEXT && (
                     <span
                       title={text.context.reopenTitle}
@@ -547,7 +553,14 @@ export function HealthCard({ report, scopeOf }: { report: Report; scopeOf: Scope
                     <td className={cell}>{agent.wakes}</td>
                     <td className={cell}>{agent.wakes ? text.wan(agent.wakeTokens) : text.none}</td>
                     <td className={cell}>{agent.avgContext === null ? text.none : text.wan(agent.avgContext)}</td>
-                    <td className={cell}>{agent.compactions}</td>
+                    {agent.compactionsManualOnly ? (
+                      <td className={cell} title={text.context.manualTitle}>
+                        {agent.compactions}
+                        <span className="ml-1 text-[11.5px] text-ink-500">{text.health.manualOnly}</span>
+                      </td>
+                    ) : (
+                      <td className={cell}>{agent.compactions}</td>
+                    )}
                     <td className={cell}>{text.wan(agent.tokens)}</td>
                     <td className={cell}>{agent.cacheHitRate === null ? text.none : text.wholePercent(agent.cacheHitRate)}</td>
                   </tr>

@@ -67,6 +67,8 @@ interface MetricItem {
   label: string
   value: string
   delta: string
+  // deltaTitle explains the delta on hover.
+  deltaTitle?: string
   bad?: boolean
   spark?: (number | null)[]
 }
@@ -89,7 +91,7 @@ function MetricStrip({ label, items }: { label: string; items: MetricItem[] }) {
           <span className="font-display-latin text-[22px] leading-[1.15] font-semibold text-ink tabular-nums [overflow-wrap:anywhere]">
             {item.value}
           </span>
-          <span className={cn('truncate text-[12.5px] leading-snug', item.bad ?'font-medium text-red-text':'text-ink-500')}>
+          <span title={item.deltaTitle} className={cn('truncate text-[12.5px] leading-snug', item.bad ?'font-medium text-red-text':'text-ink-500')}>
             {item.delta}
           </span>
         </div>
@@ -102,6 +104,8 @@ function usageMetrics(report: Report): MetricItem[] {
   const { tokens, byOrigin, context } = report
   const wakes = report.wakes.reduce((sum, w) => sum + w.count, 0)
   const topCompactions = [...context.agents].sort((a, b) => b.compactions - a.compactions)[0]
+  const manualAgents = context.agents.filter((a) => a.compactionsManualOnly).length
+  const manualOnly = manualAgents === 0 ? 'none' : manualAgents === context.agents.length ? 'all' : 'some'
   const cost = estimateCost(tokens)
   const totalInput = tokens.totals.input + tokens.totals.cacheRead
   return [
@@ -124,7 +128,8 @@ function usageMetrics(report: Report): MetricItem[] {
     {
       label: text.kpis.context,
       value: context.avgInputPerCall === null ? text.none : text.wan(context.avgInputPerCall),
-      delta: text.kpis.contextDelta(context.compactions, topCompactions?.compactions ? topCompactions : null),
+      delta: text.kpis.contextDelta(context.compactions, topCompactions?.compactions ? topCompactions : null, manualOnly),
+      deltaTitle: manualOnly === 'none' ? undefined : text.kpis.contextManualTitle(manualOnly === 'all'),
       bad: context.agents.some((a) => (a.avgInputPerCall ?? 0) > REOPEN_CONTEXT),
       spark: context.series,
     },
