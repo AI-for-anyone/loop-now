@@ -74,7 +74,7 @@ export function NodeReasonBar({
         )}
       >
         {line && (
-          <div className="flex min-w-[min(100%,15rem)] flex-1 items-center gap-2">
+          <div className="flex min-w-0 flex-[1_1_16rem] items-center gap-2">
             <Icon aria-hidden="true" className="size-3.5 shrink-0" strokeWidth={2.2} />
             <p ref={textRef} className="min-w-0 flex-1 truncate">
               <strong className="font-semibold">
@@ -104,12 +104,13 @@ export function NodeReasonBar({
           </div>
         )}
         {(line?.kind === 'question' || question?.toggle || actions) && (
-          <div className="ml-auto flex shrink-0 flex-wrap items-center gap-2 [&_[data-lark-switch-toggle]]:h-7 [&_[data-lark-switch-toggle]]:px-2.5 [&_[data-lark-switch-toggle]]:text-[13px]">
+          // The buttons keep to one row, small like the line: when they don't fit beside the text they move under it, and
+          // scroll sideways rather than wrap again, so a phone shows two lines at most.
+          <div className="-m-0.5 flex max-w-[calc(100%+4px)] max-sm:pl-6 sm:ml-auto min-w-0 items-center gap-2 overflow-x-auto p-0.5 [scrollbar-width:none] [&_button]:h-6 [&_button]:px-2.5 [&_button]:text-[12px] [&>*]:shrink-0 [&>div]:flex-nowrap">
             {line?.kind === 'question' && (
               <Button
                 size="xs"
                 variant="ink"
-                className="h-6 px-2.5 text-[12px]"
                 onClick={() => {
                   if (!onAnswer?.()) setOpen('question')
                 }}
@@ -117,6 +118,7 @@ export function NodeReasonBar({
                 {t.tasks.answer}
               </Button>
             )}
+            {actions}
             {question?.toggle && (
               <button
                 type="button"
@@ -129,7 +131,6 @@ export function NodeReasonBar({
                 <span>{question.label}</span>
               </button>
             )}
-            {actions}
           </div>
         )}
       </div>

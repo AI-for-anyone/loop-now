@@ -309,7 +309,9 @@ export function NodeRecordPanel({
     if (!target) return false
     setTab('conversation')
     requestAnimationFrame(() => {
-      target.scrollIntoView({ block: 'center' })
+      // A question taller than the conversation shows its end, where its options and the reply are.
+      const fits = target.offsetHeight <= (conversation.current?.clientHeight ?? 0)
+      target.scrollIntoView({ block: fits ? 'center' : 'end' })
       target.classList.add('locate-flash')
       window.setTimeout(() => target.classList.remove('locate-flash'), 2000)
     })
