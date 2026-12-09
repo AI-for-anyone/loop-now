@@ -4,7 +4,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { nameOf } from '@/features/folders/folder-source'
 import { t } from '@/i18n'
 import { fileCardAppearance, formatFileCardSize, type FileCardGlyph } from './file-cards'
-import { useLocalEntryStatuses, type LocalProbeStore } from './local-files'
+import { cardGivesWay, useLocalEntryStatuses, type LocalProbeStore } from './local-files'
 import { replyMediaKind, type ReplyFolderContext } from './local-images'
 import type { FileCardCandidate } from './rehype-local-files'
 
@@ -335,20 +335,23 @@ export function LocalFileCardStrip({
   store: LocalProbeStore | null
   inline?: boolean
 }) {
-  const paths = candidates.map((item) => item.relativePath)
-  const statuses = useLocalEntryStatuses(folder, paths, streaming, store)
+  const statuses = useLocalEntryStatuses(folder, candidates, streaming, store)
   if (!folder || streaming || candidates.length === 0) return null
 
   const resolved: ResolvedFileCard[] = []
-  for (const item of candidates) {
-    const status = statuses[item.relativePath]
-    if (!status || status === 'loading') continue
+  candidates.forEach((item, i) => {
+    const status = statuses[i]
+    if (!status || status === 'loading') return
+    // A bare name gives way to the card of a mention naming the same file by its path: one card per file.
+    if (cardGivesWay(folder, item, status)) return
+    const at = status.kind === 'file' ? (status.at ?? item.relativePath) : item.relativePath
+    if (resolved.some((card) => card.relativePath === at)) return
     if (status.kind === 'file' && folder.rawURL) {
-      resolved.push({ relativePath: item.relativePath, state: 'ready', size: status.size })
+      resolved.push({ relativePath: at, state: 'ready', size: status.size })
     } else if (status.kind === 'missing' && item.certain) {
-      resolved.push({ relativePath: item.relativePath, state: 'missing' })
+      resolved.push({ relativePath: at, state: 'missing' })
     }
-  }
+  })
 
   return <FileCardList cards={resolved} folder={folder} inline={inline} />
 }

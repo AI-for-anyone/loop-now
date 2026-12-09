@@ -115,27 +115,33 @@ func (s *Server) taskNode(w http.ResponseWriter, r *http.Request) (taskmodel.Nod
 
 // findTaskNode returns the node run named by the taskId and nodeRunId of the path, as the caller may see it.
 func (s *Server) findTaskNode(r *http.Request) (taskmodel.NodeRun, error) {
+	_, n, e := s.findTaskDetailNode(r)
+	return n, e
+}
+
+// findTaskDetailNode is the task in the path and its node run.
+func (s *Server) findTaskDetailNode(r *http.Request) (taskmodel.Detail, taskmodel.NodeRun, error) {
 	if s.Tasks == nil {
-		return taskmodel.NodeRun{}, apperr.NotFound("Task service")
+		return taskmodel.Detail{}, taskmodel.NodeRun{}, apperr.NotFound("Task service")
 	}
 	id, e := pathUUID(r, "taskId")
 	if e != nil {
-		return taskmodel.NodeRun{}, e
+		return taskmodel.Detail{}, taskmodel.NodeRun{}, e
 	}
 	node, e := pathUUID(r, "nodeRunId")
 	if e != nil {
-		return taskmodel.NodeRun{}, e
+		return taskmodel.Detail{}, taskmodel.NodeRun{}, e
 	}
 	d, e := s.Tasks.Get(r.Context(), principal(r), id)
 	if e != nil {
-		return taskmodel.NodeRun{}, e
+		return taskmodel.Detail{}, taskmodel.NodeRun{}, e
 	}
 	for _, n := range d.Nodes {
 		if n.ID == node {
-			return n, nil
+			return d, n, nil
 		}
 	}
-	return taskmodel.NodeRun{}, apperr.NotFound("Node run")
+	return taskmodel.Detail{}, taskmodel.NodeRun{}, apperr.NotFound("Node run")
 }
 func (s *Server) getTaskNode(w http.ResponseWriter, r *http.Request) {
 	if !s.taskReady(w, r) {

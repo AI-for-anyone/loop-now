@@ -10,9 +10,11 @@ import (
 	"loop-now/internal/server/apitypes"
 	"loop-now/internal/server/apperr"
 	"loop-now/internal/server/folders"
+	"loop-now/internal/server/taskmodel"
 )
 
-// folderOf resolves the folder a request operates on (an Agent folder, or the project or global context folder).
+// folderOf resolves the folder a request operates on (an Agent folder, a task instance's folder or workspace, or the
+// project or global context folder).
 type folderOf func(r *http.Request) (folders.Folder, error)
 
 func (s *Server) agentFolder(r *http.Request) (folders.Folder, error) {
@@ -30,6 +32,35 @@ func (s *Server) taskNodeFolder(r *http.Request) (folders.Folder, error) {
 		return folders.Folder{}, err
 	}
 	return s.Folders.TaskInstanceFolder(n.RuntimeID), nil
+}
+
+// taskNodeWorkspace is the task workspace the node's step works in: its parallel branch's worktree or copy until
+// that is removed, else the task's worktree or copy. It is only read, never created; 404 for a task without one.
+func (s *Server) taskNodeWorkspace(r *http.Request) (folders.Folder, error) {
+	d, n, err := s.findTaskDetailNode(r)
+	if err != nil {
+		return folders.Folder{}, err
+	}
+	w := d.Workspace
+	if w == nil || w.Path == "" {
+		return folders.Folder{}, apperr.NotFound("Task workspace")
+	}
+	dir := w.Path
+	if n.Branch != nil {
+		if b := w.Branch(*n.Branch); b != nil && b.Path != "" && b.State != taskmodel.WorkspaceStateRemoved {
+			dir = b.Path
+		}
+	}
+	return folders.Folder{Dir: dir, Existing: true}, nil
+}
+
+// readOnly is the folder of of, only read: a missing folder is 404 and is never created.
+func readOnly(of folderOf) folderOf {
+	return func(r *http.Request) (folders.Folder, error) {
+		f, err := of(r)
+		f.Existing = true
+		return f, err
+	}
 }
 
 // folderLocation answers where the folder is on this computer.

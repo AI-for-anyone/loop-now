@@ -10,7 +10,7 @@ import { ImagePreviewDialog } from '@/features/images/ImagePreview'
 import { cn } from '@/lib/utils'
 import { FileCardList, LocalFileCardStrip, MediaCard, MissingFileCard } from './FileCards'
 import { MermaidBlock } from './MermaidBlock'
-import { createLocalProbeStore, useLocalEntryStatus, type LocalProbeStore } from './local-files'
+import { cardGivesWay, createLocalProbeStore, useLocalEntryStatus, type LocalProbeStore } from './local-files'
 import { useLocalFolderImage, useLocalFolderImages, type ReplyFolderContext } from './local-images'
 import { rehypeImageRows } from './rehype-image-rows'
 import { rehypeLeadLabel } from './rehype-lead-label'
@@ -50,30 +50,54 @@ type MarkdownCodeBlockProps = ComponentProps<'pre'> & ExtraProps & {
   'data-md-fenced-file'?: string
   'data-md-fenced-certain'?: string
   'data-md-fenced-duplicate'?: string
+  'data-md-fenced-anchored'?: string
+  'data-md-fenced-shadow'?: string
+}
+
+// The shadow of a bare fenced path (FileCardCandidate.shadowOwn / shadowAt), from its data attribute.
+function parseFencedShadow(raw: string | undefined): { shadowOwn?: boolean; shadowAt?: string[] } {
+  if (!raw) return {}
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (typeof parsed !== 'object' || parsed === null) return {}
+    const { shadowOwn, shadowAt } = parsed as Record<string, unknown>
+    return {
+      shadowOwn: shadowOwn === true,
+      shadowAt: Array.isArray(shadowAt) ? shadowAt.filter((item): item is string => typeof item === 'string') : undefined,
+    }
+  } catch {
+    return {}
+  }
 }
 
 function FencedPathCodeBlock({
   relativePath,
   certain,
   duplicate,
+  anchored,
+  shadow,
   language,
   preProps,
 }: {
   relativePath: string
   certain: boolean
   duplicate: boolean
+  anchored: boolean
+  shadow: { shadowOwn?: boolean; shadowAt?: string[] }
   language: string | null
   preProps: ComponentProps<'pre'>
 }) {
   const folder = useContext(ReplyFolder)
   const { streaming } = useContext(MarkdownSource)
   const store = useContext(ProbeStore)
-  const status = useLocalEntryStatus(folder, relativePath, false, streaming, store)
+  const status = useLocalEntryStatus(folder, relativePath, false, streaming, store, anchored)
 
   if (!streaming && status !== 'loading' && folder) {
+    // A bare name naming a file the reply also names by its path: that mention has the file's card.
+    if ((status.kind === 'file' || status.kind === 'missing') && cardGivesWay(folder, shadow, status)) return null
     if (status.kind === 'file' && folder.rawURL) {
       if (duplicate) return null
-      return <FileCardList cards={[{ relativePath, state: 'ready', size: status.size }]} folder={folder} />
+      return <FileCardList cards={[{ relativePath: status.at ?? relativePath, state: 'ready', size: status.size }]} folder={folder} />
     }
     if (status.kind === 'missing' && certain) {
       if (duplicate) return null
@@ -117,6 +141,8 @@ function CodeBlock(allProps: MarkdownCodeBlockProps) {
     'data-md-fenced-file': fencedFile,
     'data-md-fenced-certain': fencedCertain,
     'data-md-fenced-duplicate': fencedDuplicate,
+    'data-md-fenced-anchored': fencedAnchored,
+    'data-md-fenced-shadow': fencedShadow,
     ...props
   } = withoutNode(allProps)
   if (language?.toLowerCase() === 'mermaid') {
@@ -134,6 +160,8 @@ function CodeBlock(allProps: MarkdownCodeBlockProps) {
         relativePath={fencedFile}
         certain={fencedCertain === '1'}
         duplicate={fencedDuplicate === '1'}
+        anchored={fencedAnchored === '1'}
+        shadow={parseFencedShadow(fencedShadow)}
         language={language}
         preProps={props}
       />
@@ -150,6 +178,7 @@ type MarkdownLinkProps = ComponentProps<'a'> & ExtraProps & {
   'data-md-local-dir'?: string
   'data-md-local-origin'?: LocalOrigin
   'data-md-local-trailing-slash'?: string
+  'data-md-local-anchored'?: string
   'data-md-local-suffix'?: string
   'data-md-local-outside'?: string
   'data-md-local-pending'?: string
@@ -188,10 +217,10 @@ function LocalDirLink({
 }) {
   const folder = useContext(ReplyFolder)
   const inRouter = useInRouterContext()
-  if (!folder?.folderLink) {
+  const href = folder?.folderLink?.(relativePath)
+  if (href === undefined) {
     return fromLink ? <span {...blockedLinkProps('unavailable', true)}>{children}</span> : <span>{children}</span>
   }
-  const href = folder.folderLink(relativePath)
   const tooltip = title ?? t.folders.openInFolder
   const body = <InsideLink.Provider value={true}>{children}</InsideLink.Provider>
   if (inRouter) {
@@ -203,6 +232,7 @@ function LocalDirLink({
 function LocalFileLink({
   relativePath,
   trailingSlash,
+  anchored,
   suffix,
   origin,
   title,
@@ -210,6 +240,8 @@ function LocalFileLink({
 }: {
   relativePath: string
   trailingSlash: boolean
+  // Written as an absolute path or file:// URL: checked in its own folder only.
+  anchored: boolean
   suffix: string
   origin: LocalOrigin
   title?: string
@@ -218,28 +250,30 @@ function LocalFileLink({
   const folder = useContext(ReplyFolder)
   const { streaming } = useContext(MarkdownSource)
   const store = useContext(ProbeStore)
-  const status = useLocalEntryStatus(folder, relativePath, trailingSlash, streaming, store)
+  const status = useLocalEntryStatus(folder, relativePath, trailingSlash, streaming, store, anchored)
   const fromLink = origin === 'link'
   const certain = origin === 'link' || origin === 'code-certain' || origin === 'bare-certain'
 
   if (status === 'loading') return <span>{children}</span>
   if (status.kind === 'file' && folder?.rawURL) {
-    const href = `${folder.rawURL(relativePath)}${suffix}`
+    const at = status.at ?? relativePath
+    const href = `${folder.rawURL(at)}${suffix}`
     return (
       <a
         href={href}
         target="_blank"
         rel="noopener noreferrer"
         title={title ?? t.folders.openInNewTab}
-        data-md-raw-link={relativePath}
+        data-md-raw-link={at}
       >
         <InsideLink.Provider value={true}>{children}</InsideLink.Provider>
       </a>
     )
   }
   if (status.kind === 'dir') {
-    if (folder?.folderLink) {
-      return <LocalDirLink relativePath={relativePath} title={title} fromLink={fromLink}>{children}</LocalDirLink>
+    const at = status.at ?? relativePath
+    if (folder?.folderLink?.(at) !== undefined) {
+      return <LocalDirLink relativePath={at} title={title} fromLink={fromLink}>{children}</LocalDirLink>
     }
     return certain ? <span {...blockedLinkProps('unavailable', fromLink)}>{children}</span> : <span>{children}</span>
   }
@@ -263,6 +297,7 @@ function Link(allProps: MarkdownLinkProps) {
     'data-md-local-dir': localDir,
     'data-md-local-origin': localOrigin,
     'data-md-local-trailing-slash': trailingSlash,
+    'data-md-local-anchored': localAnchored,
     'data-md-local-suffix': suffix,
     'data-md-local-outside': localOutside,
     'data-md-local-pending': localPending,
@@ -282,6 +317,7 @@ function Link(allProps: MarkdownLinkProps) {
       <LocalFileLink
         relativePath={localFile}
         trailingSlash={trailingSlash !== undefined}
+        anchored={localAnchored !== undefined}
         suffix={suffix ?? ''}
         origin={localOrigin ?? 'link'}
         title={props.title}
@@ -416,19 +452,22 @@ function LocalFolderImage({
   )
 }
 
-type MarkdownMediaProps = (ComponentProps<'video'> | ComponentProps<'audio'>) & ExtraProps & { 'data-md-local-media'?: string }
+type MarkdownMediaProps = (ComponentProps<'video'> | ComponentProps<'audio'>) & ExtraProps & {
+  'data-md-local-media'?: string
+  'data-md-local-anchored'?: string
+}
 
 // A local video or audio embed (![](clip.mp4)), marked by rehypeLocalFiles: its player stands where the embed is, once the file is
 // known to exist; a missing file shows the not-found card, and nothing is mounted while the reply streams.
 function LocalMediaEmbed(allProps: MarkdownMediaProps) {
-  const { 'data-md-local-media': relativePath, title } = withoutNode(allProps)
+  const { 'data-md-local-media': relativePath, 'data-md-local-anchored': anchored, title } = withoutNode(allProps)
   const folder = useContext(ReplyFolder)
   const { streaming } = useContext(MarkdownSource)
   const store = useContext(ProbeStore)
-  const status = useLocalEntryStatus(folder, relativePath ?? '', false, streaming, store)
+  const status = useLocalEntryStatus(folder, relativePath ?? '', false, streaming, store, anchored !== undefined)
   if (relativePath === undefined || !folder || streaming || status === 'loading') return null
   if (status.kind === 'file' && folder.rawURL) {
-    return <MediaCard relativePath={relativePath} size={status.size} label={title} folder={folder} />
+    return <MediaCard relativePath={status.at ?? relativePath} size={status.size} label={title} folder={folder} />
   }
   if (status.kind === 'missing') return <MissingFileCard relativePath={relativePath} />
   return title ? <span>{title}</span> : null

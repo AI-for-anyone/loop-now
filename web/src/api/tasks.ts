@@ -103,9 +103,9 @@ export function useAllProjectTaskCounts(projectIds: readonly string[]) {
     isPending: results.some((result) => result.isPending),
   }
 }
-export function useTask(taskId: string) {
+export function useTask(taskId: string, enabled = true) {
   const client = useQueryClient()
-  return useQuery({ queryKey: taskKeys.detail(taskId), queryFn: async ({ signal }) => {
+  return useQuery({ queryKey: taskKeys.detail(taskId), enabled, queryFn: async ({ signal }) => {
     const store = sleepProjections(client)
     const read = () => call(api.GET('/tasks/{taskId}', { signal, params: { path: { taskId } } }))
     let detail = await read()

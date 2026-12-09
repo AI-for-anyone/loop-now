@@ -3,11 +3,14 @@ import { extensionOf, nameOf } from '@/features/folders/folder-source'
 import {
   CJK_PUNCT,
   decodePercent,
+  isAbsoluteReplyPath,
   normalizeRelativeOrRoot,
+  replyPathTarget,
   resolveAbsoluteOrRoot,
   rootPattern,
   stripFileUrl,
   type ReplyFolderContext,
+  type ReplyFolderTarget,
 } from './local-images'
 
 // Common file extensions used to recognize relative file paths in inline code and bare text without matching domain names
@@ -95,28 +98,29 @@ function looksLikeOutsidePosixPath(value: string): boolean {
 // Classify a Markdown link's href inside an Agent or task node reply:
 // - http(s), mailto, in-page anchors (#...), and other non-file URI schemes stay on Markdown's normal link path
 //   (react-markdown's urlTransform still blocks dangerous schemes such as javascript:).
-// - file://, POSIX/Windows absolute paths, and relative paths are resolved against the folder roots; paths inside the folder
-//   become 'local' (or 'local-dir' for the folder root itself), while paths outside or escaping via '..' become 'outside' so they
-//   never navigate the console.
+// - file://, POSIX/Windows absolute paths, and relative paths are resolved against the folder roots (absolute paths also against the
+//   further folders' roots, others, as absolute reply paths); paths inside become 'local' (or 'local-dir' for the folder root
+//   itself), while paths outside or escaping via '..' become 'outside' so they never navigate the console. While the roots are not
+//   all known (rootsReady false), an absolute path in none of them is 'pending-root'.
 export function classifyMarkdownLinkHref(
   rawHref: string,
   roots: readonly string[],
   rootsReady = true,
+  others: readonly string[] = [],
 ): LocalLinkTarget {
   const href = rawHref.trim()
   if (!href || href.startsWith('#')) return { kind: 'external' }
   if (/^(?:https?:\/\/|mailto:)/i.test(href)) return { kind: 'external' }
 
   if (/^file:\/\//i.test(href)) {
-    if (!rootsReady && roots.length === 0) return { kind: 'pending-root' }
     const { pathPart, suffix } = splitPathAndSuffix(href)
     const unwrapped = stripFileUrl(pathPart)
-    if (!unwrapped) return { kind: 'outside' }
+    if (!unwrapped) return rootsReady ? { kind: 'outside' } : { kind: 'pending-root' }
     const trailingSlash = /[/\\]$/.test(unwrapped)
-    const resolved = resolveAbsoluteOrRoot(unwrapped, roots)
+    const resolved = resolveAbsoluteOrRoot(unwrapped, roots, others)
     if (resolved === 'root') return { kind: 'local-dir', relativePath: '' }
     if (resolved) return { kind: 'local', relativePath: resolved, trailingSlash, suffix }
-    return { kind: 'outside' }
+    return rootsReady ? { kind: 'outside' } : { kind: 'pending-root' }
   }
 
   const windowsAbs = /^[a-zA-Z]:[/\\]/.test(href)
@@ -127,11 +131,10 @@ export function classifyMarkdownLinkHref(
   const trailingSlash = /[/\\]$/.test(pathPart)
 
   if (href.startsWith('/') || windowsAbs) {
-    if (!rootsReady && roots.length === 0) return { kind: 'pending-root' }
-    const resolved = resolveAbsoluteOrRoot(decoded, roots) ?? resolveAbsoluteOrRoot(pathPart, roots)
+    const resolved = resolveAbsoluteOrRoot(decoded, roots, others) ?? resolveAbsoluteOrRoot(pathPart, roots, others)
     if (resolved === 'root') return { kind: 'local-dir', relativePath: '' }
     if (resolved) return { kind: 'local', relativePath: resolved, trailingSlash, suffix }
-    return { kind: 'outside' }
+    return rootsReady ? { kind: 'outside' } : { kind: 'pending-root' }
   }
 
   const rel = normalizeRelativeOrRoot(decoded) ?? normalizeRelativeOrRoot(pathPart)
@@ -145,25 +148,26 @@ export function classifyMarkdownLinkHref(
 // - Explicit relative paths starting with './' are certain local paths.
 // - Other plausible relative paths (nested paths or known file extensions) are uncertain local candidates: they become clickable
 //   links only when the file/directory actually exists, and stay untouched plain code on 404.
-// - Outside absolute paths, file:// URLs, Windows paths, and '../' escapes become 'outside'.
+// - Outside absolute paths, file:// URLs, Windows paths, and '../' escapes become 'outside' ('pending-root' while the roots are not
+//   all known). Absolute paths inside the further folders (others) are certain local reply paths.
 export function classifyInlineCodePath(
   rawCode: string,
   roots: readonly string[],
   rootsReady = true,
+  others: readonly string[] = [],
 ): InlineCodePath {
   const text = rawCode.trim()
   if (!text || /[\r\n]/.test(text)) return { kind: 'none' }
 
   if (/^file:\/\//i.test(text)) {
-    if (!rootsReady && roots.length === 0) return { kind: 'pending-root' }
     const { pathPart } = splitPathAndSuffix(text)
     const unwrapped = stripFileUrl(pathPart)
-    if (!unwrapped) return { kind: 'outside' }
+    if (!unwrapped) return rootsReady ? { kind: 'outside' } : { kind: 'pending-root' }
     const trailingSlash = /[/\\]$/.test(unwrapped)
-    const resolved = resolveAbsoluteOrRoot(unwrapped, roots)
+    const resolved = resolveAbsoluteOrRoot(unwrapped, roots, others)
     if (resolved === 'root') return { kind: 'local-dir', relativePath: '' }
     if (resolved) return { kind: 'local', relativePath: resolved, trailingSlash, certain: true }
-    return { kind: 'outside' }
+    return rootsReady ? { kind: 'outside' } : { kind: 'pending-root' }
   }
 
   const windowsAbs = /^[a-zA-Z]:[/\\]/.test(text)
@@ -171,23 +175,20 @@ export function classifyInlineCodePath(
 
   if (windowsAbs) {
     if (/["'`<>|*?]/.test(text)) return { kind: 'none' }
-    if (!rootsReady && roots.length === 0) return { kind: 'pending-root' }
     const trailingSlash = /[/\\]$/.test(text)
-    const resolved = resolveAbsoluteOrRoot(text, roots)
+    const resolved = resolveAbsoluteOrRoot(text, roots, others)
     if (resolved === 'root') return { kind: 'local-dir', relativePath: '' }
     if (resolved) return { kind: 'local', relativePath: resolved, trailingSlash, certain: true }
-    return { kind: 'outside' }
+    return rootsReady ? { kind: 'outside' } : { kind: 'pending-root' }
   }
 
   if (text.startsWith('/')) {
     const trailingSlash = /\/$/.test(text)
-    if (roots.length > 0) {
-      const resolved = resolveAbsoluteOrRoot(text, roots)
-      if (resolved === 'root') return { kind: 'local-dir', relativePath: '' }
-      if (resolved) return { kind: 'local', relativePath: resolved, trailingSlash, certain: true }
-    }
-    if (!rootsReady && roots.length === 0 && looksLikeOutsidePosixPath(text)) return { kind: 'pending-root' }
-    return looksLikeOutsidePosixPath(text) ? { kind: 'outside' } : { kind: 'none' }
+    const resolved = resolveAbsoluteOrRoot(text, roots, others)
+    if (resolved === 'root') return { kind: 'local-dir', relativePath: '' }
+    if (resolved) return { kind: 'local', relativePath: resolved, trailingSlash, certain: true }
+    if (!looksLikeOutsidePosixPath(text)) return { kind: 'none' }
+    return rootsReady ? { kind: 'outside' } : { kind: 'pending-root' }
   }
 
   if (/^(?:\.\.[/\\])+/.test(text)) {
@@ -234,11 +235,12 @@ export function splitBareLocalPaths(
   text: string,
   roots: readonly string[],
   rootsReady = true,
+  others: readonly string[] = [],
 ): BareLocalPart[] {
   if (!text) return [{ kind: 'text', value: text }]
 
   const rootPatterns = [...new Set(
-    [...roots]
+    [...roots, ...others]
       .sort((a, b) => b.length - a.length)
       .map(rootPattern)
       .filter((pattern): pattern is string => pattern !== null),
@@ -286,12 +288,12 @@ export function splitBareLocalPaths(
         part = { kind: 'outside', raw }
       } else {
         const trailingSlash = /[/\\]$/.test(unwrapped)
-        const resolved = resolveAbsoluteOrRoot(unwrapped, roots)
+        const resolved = resolveAbsoluteOrRoot(unwrapped, roots, others)
         if (resolved === 'root') {
           part = { kind: 'local-dir', raw, relativePath: '' }
         } else if (resolved) {
           part = { kind: 'local', raw, relativePath: resolved, trailingSlash, suffix, certain: true }
-        } else if (!rootsReady && roots.length === 0) {
+        } else if (!rootsReady) {
           part = { kind: 'pending-root', raw }
         } else {
           part = { kind: 'outside', raw }
@@ -317,18 +319,61 @@ export function splitBareLocalPaths(
   return parts
 }
 
+// at: the reply path where a bare relative name was found, when that is in another of the reply's folders (an absolute path, see
+// ReplyFolderContext.others); open the entry by it.
 export type LocalEntryStatus =
-  | { kind: 'file'; size?: number }
-  | { kind: 'dir' }
+  | { kind: 'file'; size?: number; at?: string }
+  | { kind: 'dir'; at?: string }
   | { kind: 'missing' }
-  | { kind: 'too-large' }
+  | { kind: 'too-large'; at?: string }
   | { kind: 'outside' }
   | { kind: 'unavailable' }
 
-// Probe whether a folder-relative path exists as a readable file, a directory, is missing, is over the preview limit, or escapes
-// the folder via a symlink. Uses HEAD on the raw endpoint (no file bytes transferred) and falls back to checkDirectory on 422.
+// Whether a path in a reply names its place itself (an absolute path or a file:// URL), so it belongs to the folder it resolves to
+// and is never looked for elsewhere.
+export function isAnchoredPath(raw: string): boolean {
+  const text = raw.trim()
+  return /^file:\/\//i.test(text) || text.startsWith('/') || /^[a-zA-Z]:[/\\]/.test(text)
+}
+
+// Probe whether a reply path exists as a readable file, a directory, is missing, is over the preview limit, or escapes its folder
+// via a symlink, in the folder it belongs to. A relative path the reply's own folder does not have is looked for in the further
+// folders that take bare names too, those marked 'before' first: the first that has it wins, and its status says where (at). An
+// anchored path (written as the own folder's absolute path or file:// URL, see isAnchoredPath) is asked of the own folder only.
 export async function probeLocalFolderEntry(
   folder: ReplyFolderContext,
+  relativePath: string,
+  trailingSlash: boolean,
+  signal?: AbortSignal,
+  anchored = false,
+): Promise<LocalEntryStatus> {
+  if (isAbsoluteReplyPath(relativePath)) {
+    const target = replyPathTarget(folder, relativePath)
+    return target ? probeFolderEntry(target.folder, target.path, trailingSlash, signal) : { kind: 'outside' }
+  }
+  if (anchored) return probeFolderEntry(folder, relativePath, trailingSlash, signal)
+  const named = (where: 'before' | 'after') => (folder.others ?? []).filter((other) => other.relativeNames === where)
+  let own: LocalEntryStatus | null = null
+  for (const candidate of [...named('before'), null, ...named('after')]) {
+    if (candidate === null) {
+      own = await probeFolderEntry(folder, relativePath, trailingSlash, signal)
+      if (own.kind !== 'missing') return own
+      continue
+    }
+    const found = await probeFolderEntry(candidate, relativePath, trailingSlash, signal)
+    if (found.kind === 'file' || found.kind === 'dir' || found.kind === 'too-large') {
+      const root = candidate.roots[0]!
+      const at = relativePath === '' ? root : `${root.replace(/[/\\]+$/, '').replace(/\\/g, '/')}/${relativePath}`
+      return { ...found, at }
+    }
+  }
+  return own ?? { kind: 'missing' }
+}
+
+// Probe one folder by a path relative to it. Uses HEAD on the raw endpoint (no file bytes transferred) and falls back to
+// checkDirectory on 422.
+async function probeFolderEntry(
+  folder: ReplyFolderTarget,
   relativePath: string,
   trailingSlash: boolean,
   signal?: AbortSignal,
@@ -372,9 +417,9 @@ export async function probeLocalFolderEntry(
 
 // Per-Markdown probe cache: deduplicates repeated paths inside one reply and aborts in-flight checks when the reply unmounts.
 export interface LocalProbeStore {
-  probe: (folder: ReplyFolderContext, relativePath: string, trailingSlash: boolean) => Promise<LocalEntryStatus>
+  probe: (folder: ReplyFolderContext, relativePath: string, trailingSlash: boolean, anchored?: boolean) => Promise<LocalEntryStatus>
   peek: (key: string) => LocalEntryStatus | undefined
-  keyOf: (folder: ReplyFolderContext, relativePath: string, trailingSlash: boolean) => string
+  keyOf: (folder: ReplyFolderContext, relativePath: string, trailingSlash: boolean, anchored?: boolean) => string
   activate: () => void
   abort: () => void
 }
@@ -384,20 +429,20 @@ export function createLocalProbeStore(): LocalProbeStore {
   const inflight = new Map<string, Promise<LocalEntryStatus>>()
   const settled = new Map<string, LocalEntryStatus>()
 
-  const keyOf = (folder: ReplyFolderContext, relativePath: string, trailingSlash: boolean) =>
-    `${folder.rawURL?.(relativePath) ?? ''}\0${relativePath}\0${trailingSlash ? '1' : '0'}\0${folder.checkDirectory ? '1' : '0'}`
+  const keyOf = (folder: ReplyFolderContext, relativePath: string, trailingSlash: boolean, anchored = false) =>
+    `${probeKey(folder, relativePath, trailingSlash, anchored)}\0${folder.checkDirectory ? '1' : '0'}`
 
   return {
     keyOf,
     peek: (key) => settled.get(key),
-    probe: (folder, relativePath, trailingSlash) => {
-      const key = keyOf(folder, relativePath, trailingSlash)
+    probe: (folder, relativePath, trailingSlash, anchored = false) => {
+      const key = keyOf(folder, relativePath, trailingSlash, anchored)
       const done = settled.get(key)
       if (done) return Promise.resolve(done)
       const pending = inflight.get(key)
       if (pending) return pending
       const active = controller
-      const run = probeLocalFolderEntry(folder, relativePath, trailingSlash, active.signal).then((result) => {
+      const run = probeLocalFolderEntry(folder, relativePath, trailingSlash, active.signal, anchored).then((result) => {
         if (!active.signal.aborted) settled.set(key, result)
         if (inflight.get(key) === run) inflight.delete(key)
         return result
@@ -415,24 +460,38 @@ export function createLocalProbeStore(): LocalProbeStore {
   }
 }
 
+// What a probe's answer depends on: the path's raw URL, the path, and, for a relative path that is not anchored, the further folders
+// a bare name may also be found in (so an anchored and a bare mention of a path share one probe when there are none).
+function probeKey(folder: ReplyFolderContext, relativePath: string, trailingSlash: boolean, anchored: boolean): string {
+  const others = anchored || isAbsoluteReplyPath(relativePath)
+    ? ''
+    : (folder.others ?? []).filter((other) => other.relativeNames).map((other) => `${other.relativeNames}:${other.roots.join('|')}`).join(';')
+  return `${folder.rawURL?.(relativePath) ?? ''}\0${relativePath}\0${trailingSlash ? '1' : '0'}\0${others}`
+}
+
 export function useLocalEntryStatus(
   folder: ReplyFolderContext | undefined,
   relativePath: string,
   trailingSlash: boolean,
   streaming: boolean,
   store: LocalProbeStore | null,
+  anchored = false,
 ): 'loading' | LocalEntryStatus {
-  const key = folder && !streaming ? (store ? store.keyOf(folder, relativePath, trailingSlash) : `${folder.rawURL?.(relativePath) ?? ''}\0${relativePath}\0${trailingSlash ? '1' : '0'}`) : ''
+  // Probes wait until every folder of the reply is known, so a name found only in a further folder does not show missing first.
+  const waiting = streaming || folder?.rootsReady === false
+  const key = folder && !waiting
+    ? (store ? store.keyOf(folder, relativePath, trailingSlash, anchored) : probeKey(folder, relativePath, trailingSlash, anchored))
+    : ''
   const cached = key && store ? store.peek(key) : undefined
   const [state, setState] = useState<{ key: string; status: LocalEntryStatus } | null>(null)
 
   useEffect(() => {
-    if (!folder || streaming || !key || cached) return
+    if (!folder || waiting || !key || cached) return
     let active = true
     const controller = store ? undefined : new AbortController()
     const run = store
-      ? store.probe(folder, relativePath, trailingSlash)
-      : probeLocalFolderEntry(folder, relativePath, trailingSlash, controller!.signal)
+      ? store.probe(folder, relativePath, trailingSlash, anchored)
+      : probeLocalFolderEntry(folder, relativePath, trailingSlash, controller!.signal, anchored)
     void run.then((status) => {
       if (active) setState({ key, status })
     })
@@ -440,44 +499,48 @@ export function useLocalEntryStatus(
       active = false
       controller?.abort()
     }
-  }, [folder, relativePath, trailingSlash, streaming, store, key, cached])
+  }, [folder, relativePath, trailingSlash, waiting, store, key, cached, anchored])
 
   if (!folder) return { kind: 'unavailable' }
-  if (streaming) return 'loading'
+  if (waiting) return 'loading'
   if (cached) return cached
   if (state?.key !== key) return 'loading'
   return state.status
 }
 
-// Probe a batch of folder-relative paths through the shared reply ProbeStore.
+// Probe a batch of reply paths through the shared reply ProbeStore, one status per entry in order; an anchored entry is asked of its
+// own folder only (the same path may come twice, written both ways).
 export function useLocalEntryStatuses(
   folder: ReplyFolderContext | undefined,
-  paths: readonly string[],
+  entries: readonly { relativePath: string; anchored?: boolean }[],
   streaming: boolean,
   store: LocalProbeStore | null,
-): Record<string, 'loading' | LocalEntryStatus> {
-  const keys = folder && !streaming
-    ? paths.map((path) => (store ? store.keyOf(folder, path, false) : `${folder.rawURL?.(path) ?? ''}\0${path}\u00000`))
+): ('loading' | LocalEntryStatus)[] {
+  const waiting = streaming || folder?.rootsReady === false
+  const keys = folder && !waiting
+    ? entries.map(({ relativePath, anchored = false }) =>
+        store ? store.keyOf(folder, relativePath, false, anchored) : probeKey(folder, relativePath, false, anchored),
+      )
     : []
   const batchKey = keys.join('\n')
   const [state, setState] = useState<{ batchKey: string; results: Record<string, LocalEntryStatus> }>({ batchKey: '', results: {} })
 
   useEffect(() => {
-    if (!folder || streaming || !batchKey) return
+    if (!folder || waiting || !batchKey) return
     let active = true
     const controller = store ? undefined : new AbortController()
-    for (let i = 0; i < paths.length; i++) {
-      const path = paths[i]!
+    for (let i = 0; i < entries.length; i++) {
+      const { relativePath, anchored = false } = entries[i]!
       const key = keys[i]!
       if (store?.peek(key)) continue
       const run = store
-        ? store.probe(folder, path, false)
-        : probeLocalFolderEntry(folder, path, false, controller!.signal)
+        ? store.probe(folder, relativePath, false, anchored)
+        : probeLocalFolderEntry(folder, relativePath, false, controller!.signal, anchored)
       void run.then((status) => {
         if (!active) return
         setState((prev) => ({
           batchKey,
-          results: prev.batchKey === batchKey ? { ...prev.results, [path]: status } : { [path]: status },
+          results: prev.batchKey === batchKey ? { ...prev.results, [key]: status } : { [key]: status },
         }))
       })
     }
@@ -486,19 +549,30 @@ export function useLocalEntryStatuses(
       controller?.abort()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [batchKey, folder, streaming, store])
+  }, [batchKey, folder, waiting, store])
 
-  const out: Record<string, 'loading' | LocalEntryStatus> = {}
-  for (let i = 0; i < paths.length; i++) {
-    const path = paths[i]!
-    if (!folder) {
-      out[path] = { kind: 'unavailable' }
-    } else if (streaming) {
-      out[path] = 'loading'
-    } else {
-      const cached = store?.peek(keys[i]!)
-      out[path] = cached ?? (state.batchKey === batchKey ? state.results[path] : undefined) ?? 'loading'
-    }
-  }
-  return out
+  return entries.map((_, i) => {
+    if (!folder) return { kind: 'unavailable' }
+    if (waiting) return 'loading'
+    const key = keys[i]!
+    return store?.peek(key) ?? (state.batchKey === batchKey ? state.results[key] : undefined) ?? 'loading'
+  })
+}
+
+// Whether a bare name's card gives way to the card of a mention that names the same file by its path (see FileCardCandidate): the
+// name is in the own folder (or missing everywhere) and the reply names that own file by its path, or the name opens in a further
+// folder at an absolute path the reply names.
+export function cardGivesWay(
+  folder: ReplyFolderContext,
+  shadow: { shadowOwn?: boolean; shadowAt?: readonly string[] },
+  status: LocalEntryStatus,
+): boolean {
+  const at = 'at' in status ? status.at : undefined
+  if (at === undefined) return Boolean(shadow.shadowOwn)
+  const target = replyPathTarget(folder, at)
+  if (!target) return false
+  return (shadow.shadowAt ?? []).some((path) => {
+    const named = replyPathTarget(folder, path)
+    return named !== null && named.other === target.other && named.path === target.path
+  })
 }

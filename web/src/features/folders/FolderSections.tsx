@@ -37,17 +37,21 @@ export function AgentFolderTab() {
 }
 
 // Shared folder embedded inside project settings and global settings: one sentence of explanation plus a compact 2-pane file manager
-// (no Pull from Git).
+// (no Pull from Git). ?path= opens it at a directory (a directory link in a reply).
 export function ContextFolderBody({ scope }: { scope: { kind: 'project'; projectId: string } | { kind: 'global' } }) {
   const context = useContextInfo()
+  const [searchParams] = useSearchParams()
+  const initialPath = folderPath(searchParams.get('path') ?? '') || undefined
   const source = useMemo(() => folderSource(scope), [scope.kind === 'project' ? scope.projectId : 'global']) // eslint-disable-line react-hooks/exhaustive-deps
   const copy = t.folders[scope.kind]
   return (
     <>
       <p className="text-[13.5px] text-ink-700">{copy.intro}</p>
       <FileManager
+        key={initialPath ?? ''}
         variant="panel"
         source={source}
+        initialPath={initialPath}
         rootLabel={t.folders.rootLabel[scope.kind]}
         limits={context.data?.limits.textEdit}
         maxUpload={context.data?.limits.maxFolderUpload}
@@ -58,10 +62,13 @@ export function ContextFolderBody({ scope }: { scope: { kind: 'project'; project
 }
 
 // The page opened by Project folder in the sidebar: the folder shared by the Agents in the project. The header is the shared page
-// title (breadcrumbs, title and description); the folder fills the sheet below in the same 2-pane explorer layout.
+// title (breadcrumbs, title and description); the folder fills the sheet below in the same 2-pane explorer layout. ?path= opens it
+// at a directory (a directory link in a reply).
 export function ProjectFolderPage() {
   const scope = useScope()
   const context = useContextInfo()
+  const [searchParams] = useSearchParams()
+  const initialPath = folderPath(searchParams.get('path') ?? '') || undefined
   const project = scope.kind === 'project' ? scope.project : null
   const projectId = project?.id ?? null
   const source = useMemo(() => (projectId ? folderSource({ kind: 'project', projectId }) : null), [projectId])
@@ -77,9 +84,10 @@ export function ProjectFolderPage() {
       </PageHeader>
       <Sheet className="h-[clamp(28rem,80dvh,56rem)] shrink-0 nav:h-auto nav:min-h-0 nav:flex-1 nav:shrink">
         <FileManager
-          key={projectId}
+          key={`${projectId}\0${initialPath ?? ''}`}
           variant="sheet"
           source={source}
+          initialPath={initialPath}
           rootLabel={t.folders.rootLabel.project}
           limits={context.data?.limits.textEdit}
           maxUpload={context.data?.limits.maxFolderUpload}

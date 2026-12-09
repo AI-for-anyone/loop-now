@@ -1994,6 +1994,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/projects/{projectId}/context-folder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Where the project context folder is on this computer
+         * @description The absolute path of the project context folder, the root that the other project context folder endpoints take
+         *     relative paths from. The console uses it to turn an absolute path an Agent of the project wrote in a reply into a
+         *     path within the folder. Reading it does not create the folder.
+         */
+        get: operations["getProjectContextFolder"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/projects/{projectId}/context-folder/entries": {
         parameters: {
             query?: never;
@@ -2050,6 +2074,36 @@ export interface paths {
          *     by one by relative path.
          */
         put: operations["putProjectContextFolderFileContent"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{projectId}/context-folder/raw/{path}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+                /**
+                 * @description Relative path within the folder, such as `site/index.html`. It may span several URL segments (one per folder
+                 *     level, each percent-encoded); it must not be empty, contain `..` or start with `/`.
+                 */
+                path: components["parameters"]["FolderRawPath"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Open a file of the project context folder in a browser tab, sandboxed
+         * @description Serves one file of the project context folder as getAgentFolderRawFile does: the same content types, the same
+         *     path rules (inside the folder only, no `..`, no way out through a symlink; a directory answers 422), the sandbox
+         *     headers on every response, the size limit, video and audio, Range and conditional requests. Read only; reading
+         *     does not create the folder. The console opens files the Agents of the project link in their replies with it.
+         */
+        get: operations["getProjectContextFolderRawFile"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -2199,6 +2253,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/context-folder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Where the global context folder is on this computer
+         * @description The absolute path of the global context folder, the root that the other global context folder endpoints take
+         *     relative paths from. The console uses it to turn an absolute path a platform Agent wrote in a reply into a path
+         *     within the folder. Reading it does not create the folder.
+         */
+        get: operations["getGlobalContextFolder"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/context-folder/entries": {
         parameters: {
             query?: never;
@@ -2250,6 +2326,35 @@ export interface paths {
          *     by one by relative path.
          */
         put: operations["putGlobalContextFolderFileContent"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/context-folder/raw/{path}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Relative path within the folder, such as `site/index.html`. It may span several URL segments (one per folder
+                 *     level, each percent-encoded); it must not be empty, contain `..` or start with `/`.
+                 */
+                path: components["parameters"]["FolderRawPath"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Open a file of the global context folder in a browser tab, sandboxed
+         * @description Serves one file of the global context folder as getAgentFolderRawFile does: the same content types, the same
+         *     path rules (inside the folder only, no `..`, no way out through a symlink; a directory answers 422), the sandbox
+         *     headers on every response, the size limit, video and audio, Range and conditional requests. Read only; reading
+         *     does not create the folder. The console opens files platform Agents link in their replies with it.
+         */
+        get: operations["getGlobalContextFolderRawFile"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -4161,6 +4266,87 @@ export interface paths {
          *     reclaimed.
          */
         get: operations["getTaskNodeFolderRawFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{taskId}/nodes/{nodeRunId}/workspace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: string;
+                nodeRunId: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Where the task workspace a node's step works in is on this computer
+         * @description The absolute path of the task workspace (TaskWorkspace) this node's step works in: for a step in a parallel
+         *     branch, its branch's own worktree or copy while that is there (TaskWorkspaceBranch.path, until it is removed),
+         *     otherwise the task's worktree or copy (TaskWorkspace.path). The path is given even when the workspace is already
+         *     gone; its content then answers 404. 404 for a task without a workspace.
+         */
+        get: operations["getTaskNodeWorkspace"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{taskId}/nodes/{nodeRunId}/workspace/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: string;
+                nodeRunId: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Download a file from the task workspace a node's step works in (raw bytes)
+         * @description Read only, with the same checks and Range support as getAgentFolderFileContent, in the workspace that getTaskNodeWorkspace names. 404 when the file or the workspace does not exist, for example after the task ended and its workspace was removed, and for a task without a workspace.
+         */
+        get: operations["getTaskNodeWorkspaceFileContent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{taskId}/nodes/{nodeRunId}/workspace/raw/{path}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: string;
+                nodeRunId: string;
+                /**
+                 * @description Relative path within the folder, such as `site/index.html`. It may span several URL segments (one per folder
+                 *     level, each percent-encoded); it must not be empty, contain `..` or start with `/`.
+                 */
+                path: components["parameters"]["FolderRawPath"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Open a file of the task workspace a node's step works in, in a browser tab, sandboxed
+         * @description Serves one file of the workspace that getTaskNodeWorkspace names as getTaskNodeFolderRawFile does: the same
+         *     content types, the same path rules (inside the workspace only, no `..`, no way out through a symlink; a
+         *     directory answers 422), the sandbox headers on every response, the size limit, video and audio, Range and
+         *     conditional requests. Read only. 404 when the file or the workspace does not exist, and for a task without a
+         *     workspace. The console opens files a step links in its replies with it.
+         */
+        get: operations["getTaskNodeWorkspaceRawFile"];
         put?: never;
         post?: never;
         delete?: never;
@@ -15120,6 +15306,33 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    getProjectContextFolder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The folder's location */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderLocation"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     listProjectContextFolderEntries: {
         parameters: {
             query?: {
@@ -15258,6 +15471,69 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            422: components["responses"]["ValidationFailed"];
+        };
+    };
+    getProjectContextFolderRawFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+                /**
+                 * @description Relative path within the folder, such as `site/index.html`. It may span several URL segments (one per folder
+                 *     level, each percent-encoded); it must not be empty, contain `..` or start with `/`.
+                 */
+                path: components["parameters"]["FolderRawPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    "Content-Security-Policy": components["headers"]["RawFileSandbox"];
+                    "X-Content-Type-Options": components["headers"]["RawFileNoSniff"];
+                    "Referrer-Policy": components["headers"]["RawFileNoReferrer"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string;
+                };
+            };
+            /** @description The requested byte range */
+            206: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    "Content-Security-Policy": components["headers"]["RawFileSandbox"];
+                    "X-Content-Type-Options": components["headers"]["RawFileNoSniff"];
+                    "Referrer-Policy": components["headers"]["RawFileNoReferrer"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string;
+                };
+            };
+            /** @description Not modified since the time the client sent */
+            304: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    "Content-Security-Policy": components["headers"]["RawFileSandbox"];
+                    "X-Content-Type-Options": components["headers"]["RawFileNoSniff"];
+                    "Referrer-Policy": components["headers"]["RawFileNoReferrer"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             413: components["responses"]["PayloadTooLarge"];
             422: components["responses"]["ValidationFailed"];
         };
@@ -15514,6 +15790,30 @@ export interface operations {
             422: components["responses"]["ValidationFailed"];
         };
     };
+    getGlobalContextFolder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The folder's location */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderLocation"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
     listGlobalContextFolderEntries: {
         parameters: {
             query?: {
@@ -15644,6 +15944,68 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            422: components["responses"]["ValidationFailed"];
+        };
+    };
+    getGlobalContextFolderRawFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Relative path within the folder, such as `site/index.html`. It may span several URL segments (one per folder
+                 *     level, each percent-encoded); it must not be empty, contain `..` or start with `/`.
+                 */
+                path: components["parameters"]["FolderRawPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    "Content-Security-Policy": components["headers"]["RawFileSandbox"];
+                    "X-Content-Type-Options": components["headers"]["RawFileNoSniff"];
+                    "Referrer-Policy": components["headers"]["RawFileNoReferrer"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string;
+                };
+            };
+            /** @description The requested byte range */
+            206: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    "Content-Security-Policy": components["headers"]["RawFileSandbox"];
+                    "X-Content-Type-Options": components["headers"]["RawFileNoSniff"];
+                    "Referrer-Policy": components["headers"]["RawFileNoReferrer"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string;
+                };
+            };
+            /** @description Not modified since the time the client sent */
+            304: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    "Content-Security-Policy": components["headers"]["RawFileSandbox"];
+                    "X-Content-Type-Options": components["headers"]["RawFileNoSniff"];
+                    "Referrer-Policy": components["headers"]["RawFileNoReferrer"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             413: components["responses"]["PayloadTooLarge"];
             422: components["responses"]["ValidationFailed"];
         };
@@ -18923,6 +19285,144 @@ export interface operations {
         };
     };
     getTaskNodeFolderRawFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: string;
+                nodeRunId: string;
+                /**
+                 * @description Relative path within the folder, such as `site/index.html`. It may span several URL segments (one per folder
+                 *     level, each percent-encoded); it must not be empty, contain `..` or start with `/`.
+                 */
+                path: components["parameters"]["FolderRawPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    "Content-Security-Policy": components["headers"]["RawFileSandbox"];
+                    "X-Content-Type-Options": components["headers"]["RawFileNoSniff"];
+                    "Referrer-Policy": components["headers"]["RawFileNoReferrer"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string;
+                };
+            };
+            /** @description The requested byte range */
+            206: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    "Content-Security-Policy": components["headers"]["RawFileSandbox"];
+                    "X-Content-Type-Options": components["headers"]["RawFileNoSniff"];
+                    "Referrer-Policy": components["headers"]["RawFileNoReferrer"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string;
+                };
+            };
+            /** @description Not modified since the time the client sent */
+            304: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    "Content-Security-Policy": components["headers"]["RawFileSandbox"];
+                    "X-Content-Type-Options": components["headers"]["RawFileNoSniff"];
+                    "Referrer-Policy": components["headers"]["RawFileNoReferrer"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            422: components["responses"]["ValidationFailed"];
+        };
+    };
+    getTaskNodeWorkspace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: string;
+                nodeRunId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The workspace's location */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderLocation"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getTaskNodeWorkspaceFileContent: {
+        parameters: {
+            query: {
+                /** @description Relative path within the folder, such as `docs/intro.md`; must not be empty, contain `..` or start with `/` */
+                path: components["parameters"]["FolderEntryPath"];
+            };
+            header?: never;
+            path: {
+                taskId: string;
+                nodeRunId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description File content */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description The requested byte range */
+            206: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+        };
+    };
+    getTaskNodeWorkspaceRawFile: {
         parameters: {
             query?: never;
             header?: never;
