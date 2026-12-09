@@ -202,6 +202,37 @@ describe('Stats page', () => {
     expect(screen.queryByRole('region', { name: 'Daily usage by trigger' })).toBeNull()
     expect(screen.getByRole('main').querySelector('svg[width]')).toBeNull()
   })
+
+  it('shows a compaction that finishes in the period when its run started earlier', async () => {
+    renderStats({
+      report: (refs) => {
+        const report = emptyStatsFixture()
+        report.context.compactions = 1
+        report.context.agents = [
+          { ...refs.cli, name: 'cli', replied: false, calls: 0, avgInputPerCall: null, compactions: 1, compactionCoverage: 'all' },
+        ]
+        return report
+      },
+    })
+    const context = await screen.findByRole('region', { name: 'Context per reply' })
+    expect(within(context).getByText('1 compaction')).toBeInTheDocument()
+  })
+
+  it('qualifies the total when the only active Agent reports neither automatic compactions nor reply usage', async () => {
+    renderStats({
+      report: (refs) => {
+        const report = emptyStatsFixture()
+        report.outcomes.totals.completed = 1
+        report.agents = [{
+          ...refs.cli, name: 'cli', runs: 1, completionRate: 1, waitP90: 0, durationP50: 1, wakes: 0, wakeTokens: 0,
+          avgContext: null, compactions: 0, compactionCoverage: 'manualOnly', tokens: 0, cacheHitRate: null,
+        }]
+        return report
+      },
+    })
+    const metrics = await screen.findByRole('region', { name: 'Key metrics' })
+    expect(within(metrics).getByText('0 compactions (manual only)')).toBeInTheDocument()
+  })
 })
 
 describe('Stats layout & styling', () => {
