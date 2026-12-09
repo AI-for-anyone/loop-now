@@ -3,6 +3,7 @@ import { classifyFencedPath } from './file-cards'
 import {
   classifyInlineCodePath,
   classifyMarkdownLinkHref,
+  isAnchoredPath,
   splitBareLocalPaths,
 } from './local-files'
 import {
@@ -18,6 +19,8 @@ type HastNode = { type: string; tagName?: string; value?: string; properties?: R
 export interface FileCardCandidate {
   relativePath: string
   certain: boolean
+  // Named somewhere in the reply by an absolute path or file:// URL: checked in its own folder only (see isAnchoredPath).
+  anchored?: boolean
 }
 
 const HEADINGS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6'])
@@ -84,6 +87,8 @@ function uniqueNew(paths: string[], exclude: ReadonlySet<string>): string[] {
 interface ReplyCardState {
   // Paths referenced with certainty (explicit link, absolute/file:// inside folder, or ./ path) anywhere in this reply.
   certainPaths: ReadonlySet<string>
+  // Paths named by an absolute path or file:// URL anywhere in this reply (never looked for in another folder).
+  anchoredPaths: ReadonlySet<string>
   // Paths that have already claimed their single card slot in this reply.
   emittedCards: Set<string>
   // Video and audio files whose embed already became this reply's one player for them.
@@ -95,23 +100,29 @@ function takeNewFileCards(paths: string[], state: ReplyCardState): FileCardCandi
   for (const relativePath of paths) {
     if (state.emittedCards.has(relativePath)) continue
     state.emittedCards.add(relativePath)
-    out.push({ relativePath, certain: state.certainPaths.has(relativePath) })
+    out.push({ relativePath, certain: state.certainPaths.has(relativePath), ...(state.anchoredPaths.has(relativePath) ? { anchored: true } : {}) })
   }
   return out
 }
 
 // Pre-pass: gather all non-image local paths that appear with certainty anywhere in the reply so reply-wide dedupe keeps
-// certainty even when an earlier mention of the same file used a bare relative filename.
-function collectCertainFilePaths(tree: HastNode, folder: ReplyFolderContext): Set<string> {
+// certainty even when an earlier mention of the same file used a bare relative filename; and those named by an absolute path or
+// file:// URL (anchored), so their one card is checked in their own folder only.
+function collectCertainFilePaths(tree: HastNode, folder: ReplyFolderContext): { certain: Set<string>; anchored: Set<string> } {
   const rootsReady = folder.rootsReady ?? true
   const others = otherRootsOf(folder)
   const certain = new Set<string>()
+  const anchored = new Set<string>()
+  const add = (relativePath: string, raw: string) => {
+    certain.add(relativePath)
+    if (isAnchoredPath(raw)) anchored.add(relativePath)
+  }
   const walk = (node: HastNode, inLink: boolean) => {
     if (node.type === 'text') {
       if (inLink || !node.value) return
       for (const part of splitBareLocalPaths(node.value, folder.roots, rootsReady, others)) {
         if (part.kind === 'local' && part.certain && !part.trailingSlash && !isReplyImagePath(part.relativePath)) {
-          certain.add(part.relativePath)
+          add(part.relativePath, part.raw)
         }
       }
       return
@@ -122,15 +133,17 @@ function collectCertainFilePaths(tree: HastNode, folder: ReplyFolderContext): Se
     }
     const tag = node.tagName ?? ''
     if (tag === 'pre') {
-      const classified = classifyFencedPath(textOf(node), folder.roots, rootsReady, preLanguage(node), others)
-      if (classified.kind === 'file' && classified.certain) certain.add(classified.relativePath)
+      const text = textOf(node)
+      const classified = classifyFencedPath(text, folder.roots, rootsReady, preLanguage(node), others)
+      if (classified.kind === 'file' && classified.certain) add(classified.relativePath, text)
       return
     }
     if (tag === 'code') {
       if (!inLink) {
-        const classified = classifyInlineCodePath(textOf(node), folder.roots, rootsReady, others)
+        const text = textOf(node)
+        const classified = classifyInlineCodePath(text, folder.roots, rootsReady, others)
         if (classified.kind === 'local' && classified.certain && !classified.trailingSlash && !isReplyImagePath(classified.relativePath)) {
-          certain.add(classified.relativePath)
+          add(classified.relativePath, text)
         }
       }
       return
@@ -139,7 +152,7 @@ function collectCertainFilePaths(tree: HastNode, folder: ReplyFolderContext): Se
       const href = typeof node.properties?.href === 'string' ? node.properties.href : ''
       const classified = classifyMarkdownLinkHref(href, folder.roots, rootsReady, others)
       if (classified.kind === 'local' && !classified.trailingSlash && !isReplyImagePath(classified.relativePath)) {
-        certain.add(classified.relativePath)
+        add(classified.relativePath, href)
       }
       for (const child of node.children ?? []) walk(child, true)
       return
@@ -147,7 +160,7 @@ function collectCertainFilePaths(tree: HastNode, folder: ReplyFolderContext): Se
     for (const child of node.children ?? []) walk(child, inLink)
   }
   walk(tree, false)
-  return certain
+  return { certain, anchored }
 }
 
 // Pre-pass: video and audio files embedded (![](clip.mp4)) anywhere in the reply outside links. Their player stands where the
@@ -227,6 +240,7 @@ function transformInlineChildren(
               {
                 dataMdLocalFile: part.relativePath,
                 dataMdLocalOrigin: part.certain ? 'bare-certain' : 'bare-maybe',
+                ...(isAnchoredPath(part.raw) ? { dataMdLocalAnchored: '' } : {}),
                 ...(part.trailingSlash ? { dataMdLocalTrailingSlash: '' } : {}),
                 ...(part.suffix ? { dataMdLocalSuffix: part.suffix } : {}),
               },
@@ -275,13 +289,16 @@ function transformInlineChildren(
         if (inLink) {
           if (alt) out.push(altText(alt))
         } else if (collected.placedMedia.has(rel)) {
-          out.push(makeMarkerLink({ dataMdLocalFile: rel, dataMdLocalOrigin: 'link' }, [{ type: 'text', value: alt || nameOf(rel) }]))
+          out.push(makeMarkerLink(
+            { dataMdLocalFile: rel, dataMdLocalOrigin: 'link', ...(isAnchoredPath(rawSrc) ? { dataMdLocalAnchored: '' } : {}) },
+            [{ type: 'text', value: alt || nameOf(rel) }],
+          ))
         } else {
           collected.placedMedia.add(rel)
           out.push({
             type: 'element',
             tagName: classified.media,
-            properties: { dataMdLocalMedia: rel, ...(alt ? { title: alt } : {}) },
+            properties: { dataMdLocalMedia: rel, ...(isAnchoredPath(rawSrc) ? { dataMdLocalAnchored: '' } : {}), ...(alt ? { title: alt } : {}) },
             children: [],
           })
         }
@@ -309,6 +326,7 @@ function transformInlineChildren(
               {
                 dataMdLocalFile: classified.relativePath,
                 dataMdLocalOrigin: classified.certain ? 'code-certain' : 'code-maybe',
+                ...(isAnchoredPath(rawText) ? { dataMdLocalAnchored: '' } : {}),
                 ...(classified.trailingSlash ? { dataMdLocalTrailingSlash: '' } : {}),
               },
               [child],
@@ -345,6 +363,7 @@ function transformInlineChildren(
           href: '',
           dataMdLocalFile: classified.relativePath,
           dataMdLocalOrigin: 'link',
+          ...(isAnchoredPath(href) ? { dataMdLocalAnchored: '' } : {}),
           ...(classified.trailingSlash ? { dataMdLocalTrailingSlash: '' } : {}),
           ...(classified.suffix ? { dataMdLocalSuffix: classified.suffix } : {}),
         }
@@ -377,15 +396,18 @@ function transformInlineChildren(
 
 function markFencedPath(node: HastNode, folder: ReplyFolderContext, state: ReplyCardState) {
   const rootsReady = folder.rootsReady ?? true
-  const classified = classifyFencedPath(textOf(node), folder.roots, rootsReady, preLanguage(node), otherRootsOf(folder))
+  const text = textOf(node)
+  const classified = classifyFencedPath(text, folder.roots, rootsReady, preLanguage(node), otherRootsOf(folder))
   if (classified.kind !== 'file') return
   const duplicate = state.emittedCards.has(classified.relativePath)
   const certain = classified.certain || state.certainPaths.has(classified.relativePath)
+  const anchored = isAnchoredPath(text) || state.anchoredPaths.has(classified.relativePath)
   if (!duplicate) state.emittedCards.add(classified.relativePath)
   node.properties = {
     ...(node.properties ?? {}),
     dataMdFencedFile: classified.relativePath,
     dataMdFencedCertain: certain ? '1' : '0',
+    ...(anchored ? { dataMdFencedAnchored: '1' } : {}),
     ...(duplicate ? { dataMdFencedDuplicate: '1' } : {}),
   }
 }
@@ -551,8 +573,10 @@ function transformBlockContainer(parent: HastNode, folder: ReplyFolderContext, s
 //   in the strip instead, unless the reply embeds it somewhere.
 export function rehypeLocalFiles(folder: ReplyFolderContext) {
   return (tree: HastNode) => {
+    const { certain, anchored } = collectCertainFilePaths(tree, folder)
     const state: ReplyCardState = {
-      certainPaths: collectCertainFilePaths(tree, folder),
+      certainPaths: certain,
+      anchoredPaths: anchored,
       emittedCards: collectEmbeddedMedia(tree, folder),
       placedMedia: new Set(),
     }

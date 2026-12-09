@@ -50,25 +50,28 @@ type MarkdownCodeBlockProps = ComponentProps<'pre'> & ExtraProps & {
   'data-md-fenced-file'?: string
   'data-md-fenced-certain'?: string
   'data-md-fenced-duplicate'?: string
+  'data-md-fenced-anchored'?: string
 }
 
 function FencedPathCodeBlock({
   relativePath,
   certain,
   duplicate,
+  anchored,
   language,
   preProps,
 }: {
   relativePath: string
   certain: boolean
   duplicate: boolean
+  anchored: boolean
   language: string | null
   preProps: ComponentProps<'pre'>
 }) {
   const folder = useContext(ReplyFolder)
   const { streaming } = useContext(MarkdownSource)
   const store = useContext(ProbeStore)
-  const status = useLocalEntryStatus(folder, relativePath, false, streaming, store)
+  const status = useLocalEntryStatus(folder, relativePath, false, streaming, store, anchored)
 
   if (!streaming && status !== 'loading' && folder) {
     if (status.kind === 'file' && folder.rawURL) {
@@ -117,6 +120,7 @@ function CodeBlock(allProps: MarkdownCodeBlockProps) {
     'data-md-fenced-file': fencedFile,
     'data-md-fenced-certain': fencedCertain,
     'data-md-fenced-duplicate': fencedDuplicate,
+    'data-md-fenced-anchored': fencedAnchored,
     ...props
   } = withoutNode(allProps)
   if (language?.toLowerCase() === 'mermaid') {
@@ -134,6 +138,7 @@ function CodeBlock(allProps: MarkdownCodeBlockProps) {
         relativePath={fencedFile}
         certain={fencedCertain === '1'}
         duplicate={fencedDuplicate === '1'}
+        anchored={fencedAnchored === '1'}
         language={language}
         preProps={props}
       />
@@ -150,6 +155,7 @@ type MarkdownLinkProps = ComponentProps<'a'> & ExtraProps & {
   'data-md-local-dir'?: string
   'data-md-local-origin'?: LocalOrigin
   'data-md-local-trailing-slash'?: string
+  'data-md-local-anchored'?: string
   'data-md-local-suffix'?: string
   'data-md-local-outside'?: string
   'data-md-local-pending'?: string
@@ -203,6 +209,7 @@ function LocalDirLink({
 function LocalFileLink({
   relativePath,
   trailingSlash,
+  anchored,
   suffix,
   origin,
   title,
@@ -210,6 +217,8 @@ function LocalFileLink({
 }: {
   relativePath: string
   trailingSlash: boolean
+  // Written as an absolute path or file:// URL: checked in its own folder only.
+  anchored: boolean
   suffix: string
   origin: LocalOrigin
   title?: string
@@ -218,7 +227,7 @@ function LocalFileLink({
   const folder = useContext(ReplyFolder)
   const { streaming } = useContext(MarkdownSource)
   const store = useContext(ProbeStore)
-  const status = useLocalEntryStatus(folder, relativePath, trailingSlash, streaming, store)
+  const status = useLocalEntryStatus(folder, relativePath, trailingSlash, streaming, store, anchored)
   const fromLink = origin === 'link'
   const certain = origin === 'link' || origin === 'code-certain' || origin === 'bare-certain'
 
@@ -265,6 +274,7 @@ function Link(allProps: MarkdownLinkProps) {
     'data-md-local-dir': localDir,
     'data-md-local-origin': localOrigin,
     'data-md-local-trailing-slash': trailingSlash,
+    'data-md-local-anchored': localAnchored,
     'data-md-local-suffix': suffix,
     'data-md-local-outside': localOutside,
     'data-md-local-pending': localPending,
@@ -284,6 +294,7 @@ function Link(allProps: MarkdownLinkProps) {
       <LocalFileLink
         relativePath={localFile}
         trailingSlash={trailingSlash !== undefined}
+        anchored={localAnchored !== undefined}
         suffix={suffix ?? ''}
         origin={localOrigin ?? 'link'}
         title={props.title}
@@ -418,16 +429,19 @@ function LocalFolderImage({
   )
 }
 
-type MarkdownMediaProps = (ComponentProps<'video'> | ComponentProps<'audio'>) & ExtraProps & { 'data-md-local-media'?: string }
+type MarkdownMediaProps = (ComponentProps<'video'> | ComponentProps<'audio'>) & ExtraProps & {
+  'data-md-local-media'?: string
+  'data-md-local-anchored'?: string
+}
 
 // A local video or audio embed (![](clip.mp4)), marked by rehypeLocalFiles: its player stands where the embed is, once the file is
 // known to exist; a missing file shows the not-found card, and nothing is mounted while the reply streams.
 function LocalMediaEmbed(allProps: MarkdownMediaProps) {
-  const { 'data-md-local-media': relativePath, title } = withoutNode(allProps)
+  const { 'data-md-local-media': relativePath, 'data-md-local-anchored': anchored, title } = withoutNode(allProps)
   const folder = useContext(ReplyFolder)
   const { streaming } = useContext(MarkdownSource)
   const store = useContext(ProbeStore)
-  const status = useLocalEntryStatus(folder, relativePath ?? '', false, streaming, store)
+  const status = useLocalEntryStatus(folder, relativePath ?? '', false, streaming, store, anchored !== undefined)
   if (relativePath === undefined || !folder || streaming || status === 'loading') return null
   if (status.kind === 'file' && folder.rawURL) {
     return <MediaCard relativePath={status.at ?? relativePath} size={status.size} label={title} folder={folder} />

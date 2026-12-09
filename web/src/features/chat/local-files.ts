@@ -329,19 +329,29 @@ export type LocalEntryStatus =
   | { kind: 'outside' }
   | { kind: 'unavailable' }
 
+// Whether a path in a reply names its place itself (an absolute path or a file:// URL), so it belongs to the folder it resolves to
+// and is never looked for elsewhere.
+export function isAnchoredPath(raw: string): boolean {
+  const text = raw.trim()
+  return /^file:\/\//i.test(text) || text.startsWith('/') || /^[a-zA-Z]:[/\\]/.test(text)
+}
+
 // Probe whether a reply path exists as a readable file, a directory, is missing, is over the preview limit, or escapes its folder
 // via a symlink, in the folder it belongs to. A relative path the reply's own folder does not have is looked for in the further
-// folders that take bare names too, those marked 'before' first: the first that has it wins, and its status says where (at).
+// folders that take bare names too, those marked 'before' first: the first that has it wins, and its status says where (at). An
+// anchored path (written as the own folder's absolute path or file:// URL, see isAnchoredPath) is asked of the own folder only.
 export async function probeLocalFolderEntry(
   folder: ReplyFolderContext,
   relativePath: string,
   trailingSlash: boolean,
   signal?: AbortSignal,
+  anchored = false,
 ): Promise<LocalEntryStatus> {
   if (isAbsoluteReplyPath(relativePath)) {
     const target = replyPathTarget(folder, relativePath)
     return target ? probeFolderEntry(target.folder, target.path, trailingSlash, signal) : { kind: 'outside' }
   }
+  if (anchored) return probeFolderEntry(folder, relativePath, trailingSlash, signal)
   const named = (where: 'before' | 'after') => (folder.others ?? []).filter((other) => other.relativeNames === where)
   let own: LocalEntryStatus | null = null
   for (const candidate of [...named('before'), null, ...named('after')]) {
@@ -407,9 +417,9 @@ async function probeFolderEntry(
 
 // Per-Markdown probe cache: deduplicates repeated paths inside one reply and aborts in-flight checks when the reply unmounts.
 export interface LocalProbeStore {
-  probe: (folder: ReplyFolderContext, relativePath: string, trailingSlash: boolean) => Promise<LocalEntryStatus>
+  probe: (folder: ReplyFolderContext, relativePath: string, trailingSlash: boolean, anchored?: boolean) => Promise<LocalEntryStatus>
   peek: (key: string) => LocalEntryStatus | undefined
-  keyOf: (folder: ReplyFolderContext, relativePath: string, trailingSlash: boolean) => string
+  keyOf: (folder: ReplyFolderContext, relativePath: string, trailingSlash: boolean, anchored?: boolean) => string
   activate: () => void
   abort: () => void
 }
@@ -419,20 +429,20 @@ export function createLocalProbeStore(): LocalProbeStore {
   const inflight = new Map<string, Promise<LocalEntryStatus>>()
   const settled = new Map<string, LocalEntryStatus>()
 
-  const keyOf = (folder: ReplyFolderContext, relativePath: string, trailingSlash: boolean) =>
-    `${probeKey(folder, relativePath, trailingSlash)}\0${folder.checkDirectory ? '1' : '0'}`
+  const keyOf = (folder: ReplyFolderContext, relativePath: string, trailingSlash: boolean, anchored = false) =>
+    `${probeKey(folder, relativePath, trailingSlash, anchored)}\0${folder.checkDirectory ? '1' : '0'}`
 
   return {
     keyOf,
     peek: (key) => settled.get(key),
-    probe: (folder, relativePath, trailingSlash) => {
-      const key = keyOf(folder, relativePath, trailingSlash)
+    probe: (folder, relativePath, trailingSlash, anchored = false) => {
+      const key = keyOf(folder, relativePath, trailingSlash, anchored)
       const done = settled.get(key)
       if (done) return Promise.resolve(done)
       const pending = inflight.get(key)
       if (pending) return pending
       const active = controller
-      const run = probeLocalFolderEntry(folder, relativePath, trailingSlash, active.signal).then((result) => {
+      const run = probeLocalFolderEntry(folder, relativePath, trailingSlash, active.signal, anchored).then((result) => {
         if (!active.signal.aborted) settled.set(key, result)
         if (inflight.get(key) === run) inflight.delete(key)
         return result
@@ -450,9 +460,12 @@ export function createLocalProbeStore(): LocalProbeStore {
   }
 }
 
-// What a probe's answer depends on: the path's raw URL, the path, and the further folders a bare name may also be found in.
-function probeKey(folder: ReplyFolderContext, relativePath: string, trailingSlash: boolean): string {
-  const others = (folder.others ?? []).map((other) => `${other.relativeNames ?? ''}:${other.roots.join('|')}`).join(';')
+// What a probe's answer depends on: the path's raw URL, the path, and, for a relative path that is not anchored, the further folders
+// a bare name may also be found in (so an anchored and a bare mention of a path share one probe when there are none).
+function probeKey(folder: ReplyFolderContext, relativePath: string, trailingSlash: boolean, anchored: boolean): string {
+  const others = anchored || isAbsoluteReplyPath(relativePath)
+    ? ''
+    : (folder.others ?? []).filter((other) => other.relativeNames).map((other) => `${other.relativeNames}:${other.roots.join('|')}`).join(';')
   return `${folder.rawURL?.(relativePath) ?? ''}\0${relativePath}\0${trailingSlash ? '1' : '0'}\0${others}`
 }
 
@@ -462,10 +475,13 @@ export function useLocalEntryStatus(
   trailingSlash: boolean,
   streaming: boolean,
   store: LocalProbeStore | null,
+  anchored = false,
 ): 'loading' | LocalEntryStatus {
   // Probes wait until every folder of the reply is known, so a name found only in a further folder does not show missing first.
   const waiting = streaming || folder?.rootsReady === false
-  const key = folder && !waiting ? (store ? store.keyOf(folder, relativePath, trailingSlash) : probeKey(folder, relativePath, trailingSlash)) : ''
+  const key = folder && !waiting
+    ? (store ? store.keyOf(folder, relativePath, trailingSlash, anchored) : probeKey(folder, relativePath, trailingSlash, anchored))
+    : ''
   const cached = key && store ? store.peek(key) : undefined
   const [state, setState] = useState<{ key: string; status: LocalEntryStatus } | null>(null)
 
@@ -474,8 +490,8 @@ export function useLocalEntryStatus(
     let active = true
     const controller = store ? undefined : new AbortController()
     const run = store
-      ? store.probe(folder, relativePath, trailingSlash)
-      : probeLocalFolderEntry(folder, relativePath, trailingSlash, controller!.signal)
+      ? store.probe(folder, relativePath, trailingSlash, anchored)
+      : probeLocalFolderEntry(folder, relativePath, trailingSlash, controller!.signal, anchored)
     void run.then((status) => {
       if (active) setState({ key, status })
     })
@@ -483,7 +499,7 @@ export function useLocalEntryStatus(
       active = false
       controller?.abort()
     }
-  }, [folder, relativePath, trailingSlash, waiting, store, key, cached])
+  }, [folder, relativePath, trailingSlash, waiting, store, key, cached, anchored])
 
   if (!folder) return { kind: 'unavailable' }
   if (waiting) return 'loading'
@@ -492,16 +508,17 @@ export function useLocalEntryStatus(
   return state.status
 }
 
-// Probe a batch of folder-relative paths through the shared reply ProbeStore.
+// Probe a batch of folder-relative paths through the shared reply ProbeStore; those in anchored are asked of their own folder only.
 export function useLocalEntryStatuses(
   folder: ReplyFolderContext | undefined,
   paths: readonly string[],
   streaming: boolean,
   store: LocalProbeStore | null,
+  anchored: ReadonlySet<string> = new Set(),
 ): Record<string, 'loading' | LocalEntryStatus> {
   const waiting = streaming || folder?.rootsReady === false
   const keys = folder && !waiting
-    ? paths.map((path) => (store ? store.keyOf(folder, path, false) : probeKey(folder, path, false)))
+    ? paths.map((path) => (store ? store.keyOf(folder, path, false, anchored.has(path)) : probeKey(folder, path, false, anchored.has(path))))
     : []
   const batchKey = keys.join('\n')
   const [state, setState] = useState<{ batchKey: string; results: Record<string, LocalEntryStatus> }>({ batchKey: '', results: {} })
@@ -515,8 +532,8 @@ export function useLocalEntryStatuses(
       const key = keys[i]!
       if (store?.peek(key)) continue
       const run = store
-        ? store.probe(folder, path, false)
-        : probeLocalFolderEntry(folder, path, false, controller!.signal)
+        ? store.probe(folder, path, false, anchored.has(path))
+        : probeLocalFolderEntry(folder, path, false, controller!.signal, anchored.has(path))
       void run.then((status) => {
         if (!active) return
         setState((prev) => ({

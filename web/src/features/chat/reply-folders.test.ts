@@ -125,6 +125,9 @@ describe('Reply paths in further folders', () => {
     expect(await probeLocalFolderEntry(agentChat, 'report.md', false)).toEqual({ kind: 'file', size: 12, at: `${CONTEXT}/report.md` })
     expect(await probeLocalFolderEntry(agentChat, 'big.log', false)).toEqual({ kind: 'too-large', at: `${CONTEXT}/big.log` })
     expect(await probeLocalFolderEntry(agentChat, 'gone.md', false)).toEqual({ kind: 'missing' })
+    // A path written as the own folder's absolute path or file:// URL (anchored) is asked of the own folder only.
+    expect(await probeLocalFolderEntry(agentChat, 'report.md', false, undefined, true)).toEqual({ kind: 'missing' })
+    expect(await probeLocalFolderEntry(agentChat, 'notes.md', false, undefined, true)).toEqual({ kind: 'file', size: 12 })
     // Absolute paths are asked of their own folder only.
     asked.length = 0
     expect(await probeLocalFolderEntry(agentChat, `${CONTEXT}/report.md`, false)).toEqual({ kind: 'file', size: 12 })
@@ -133,6 +136,8 @@ describe('Reply paths in further folders', () => {
 
     const step = withOtherFolders(own, [workspace, contextFolder], true)
     expect(await probeLocalFolderEntry(step, 'AGENTS.md', false)).toEqual({ kind: 'file', size: 12, at: `${WORKSPACE}/AGENTS.md` })
+    expect(await probeLocalFolderEntry(step, 'AGENTS.md', false, undefined, true)).toEqual({ kind: 'file', size: 12 })
+    expect(await probeLocalFolderEntry(step, 'web/app.ts', false, undefined, true)).toEqual({ kind: 'missing' })
     expect(await probeLocalFolderEntry(step, 'both.md', false)).toEqual({ kind: 'file', size: 12 })
     expect(await probeLocalFolderEntry(step, 'report.md', false)).toEqual({ kind: 'file', size: 12, at: `${CONTEXT}/report.md` })
     expect(step.rawURL!(`${WORKSPACE}/web/app.ts`)).toBe(apiUrl('/tasks/t1/nodes/n1/workspace/raw/web/app.ts'))

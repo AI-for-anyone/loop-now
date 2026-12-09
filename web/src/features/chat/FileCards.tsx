@@ -336,7 +336,8 @@ export function LocalFileCardStrip({
   inline?: boolean
 }) {
   const paths = candidates.map((item) => item.relativePath)
-  const statuses = useLocalEntryStatuses(folder, paths, streaming, store)
+  const anchored = new Set(candidates.filter((item) => item.anchored).map((item) => item.relativePath))
+  const statuses = useLocalEntryStatuses(folder, paths, streaming, store, anchored)
   if (!folder || streaming || candidates.length === 0) return null
 
   const resolved: ResolvedFileCard[] = []

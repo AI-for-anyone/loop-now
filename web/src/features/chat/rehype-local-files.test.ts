@@ -52,7 +52,8 @@ describe('rehypeLocalFiles file card placement, dedupe, and fenced-path replacem
     const blocks = elementChildren(tree)
     expect(blocks.map((b) => b.tagName)).toEqual(['p', 'div', 'p'])
     expect(parseCards(blocks[1]!)).toEqual([
-      { relativePath: 'pelican.html', certain: true },
+      // Named by its absolute path: checked in the own folder only (anchored); bare and ./ names are not.
+      { relativePath: 'pelican.html', certain: true, anchored: true },
       { relativePath: 'README.md', certain: false },
       { relativePath: 'sales.csv', certain: true },
     ])
@@ -68,8 +69,8 @@ describe('rehypeLocalFiles file card placement, dedupe, and fenced-path replacem
     ].join('\n'))
     const blocks = elementChildren(tree)
     expect(blocks.map((b) => b.tagName)).toEqual(['p', 'div', 'p', 'div', 'p'])
-    // First mention wins placement and inherits certain:true from the later explicit link.
-    expect(parseCards(blocks[1]!)).toEqual([{ relativePath: 'pelican-bike.html', certain: true }])
+    // First mention wins placement and inherits certain:true (and anchored, by its absolute path) from the later explicit link.
+    expect(parseCards(blocks[1]!)).toEqual([{ relativePath: 'pelican-bike.html', certain: true, anchored: true }])
     expect(parseCards(blocks[3]!)).toEqual([{ relativePath: 'report.pdf', certain: false }])
   })
 
@@ -86,6 +87,7 @@ describe('rehypeLocalFiles file card placement, dedupe, and fenced-path replacem
     expect(standaloneBlocks[1]!.properties).toMatchObject({
       dataMdFencedFile: 'pelican-night-ride.html',
       dataMdFencedCertain: '1',
+      dataMdFencedAnchored: '1',
     })
     expect(standaloneBlocks[1]!.properties?.dataMdFencedDuplicate).toBeUndefined()
 
@@ -99,7 +101,7 @@ describe('rehypeLocalFiles file card placement, dedupe, and fenced-path replacem
     ].join('\n'))
     const linkedBlocks = elementChildren(withEarlierLink)
     expect(linkedBlocks.map((b) => b.tagName)).toEqual(['p', 'div', 'pre'])
-    expect(parseCards(linkedBlocks[1]!)).toEqual([{ relativePath: 'pelican-night-ride.html', certain: true }])
+    expect(parseCards(linkedBlocks[1]!)).toEqual([{ relativePath: 'pelican-night-ride.html', certain: true, anchored: true }])
     expect(linkedBlocks[2]!.properties).toMatchObject({
       dataMdFencedFile: 'pelican-night-ride.html',
       dataMdFencedCertain: '1',
@@ -115,8 +117,8 @@ describe('rehypeLocalFiles file card placement, dedupe, and fenced-path replacem
     const multiBlocks = elementChildren(multiList)
     expect(multiBlocks.map((b) => b.tagName)).toEqual(['ul', 'div'])
     expect(parseCards(multiBlocks[1]!)).toEqual([
-      { relativePath: 'report.pdf', certain: true },
-      { relativePath: 'sales.csv', certain: true },
+      { relativePath: 'report.pdf', certain: true, anchored: true },
+      { relativePath: 'sales.csv', certain: true, anchored: true },
     ])
 
     const singleList = runRehype([
@@ -129,7 +131,7 @@ describe('rehypeLocalFiles file card placement, dedupe, and fenced-path replacem
     const firstChildren = elementChildren(items[0]!)
     expect(firstChildren.at(-1)?.tagName).toBe('div')
     expect(firstChildren.at(-1)?.properties?.dataMdFileCardsInline).toBe('')
-    expect(parseCards(firstChildren.at(-1)!)).toEqual([{ relativePath: 'report.pdf', certain: true }])
+    expect(parseCards(firstChildren.at(-1)!)).toEqual([{ relativePath: 'report.pdf', certain: true, anchored: true }])
     expect(elementChildren(items[1]!)).toHaveLength(0)
 
     const tableTree = runRehype([
@@ -139,7 +141,7 @@ describe('rehypeLocalFiles file card placement, dedupe, and fenced-path replacem
     ].join('\n'))
     const tableBlocks = elementChildren(tableTree)
     expect(tableBlocks.map((b) => b.tagName)).toEqual(['table', 'div'])
-    expect(parseCards(tableBlocks[1]!)).toEqual([{ relativePath: 'build.zip', certain: true }])
+    expect(parseCards(tableBlocks[1]!)).toEqual([{ relativePath: 'build.zip', certain: true, anchored: true }])
   })
 
   it('excludes reply images, directories, outside paths, and HTTP links from file cards', () => {

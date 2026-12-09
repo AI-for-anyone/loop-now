@@ -38,6 +38,13 @@ describe('Reply links into the project context folder, local directories and the
       `Site: \`${LOCAL}/index.html\` · Folder: [Reports](<${CONTEXT}/reports/>)`,
       '',
       `Missing: [Gone](gone.md) · Outside: [Hosts](/etc/hosts) · [Up](<${CONTEXT}/../other/x.md>) · [Rel](../x.md) · [Unlisted](/Users/me/projects/other/a.md)`,
+      '',
+      // The Agent's own folder named explicitly: a file only the context folder has is missing there, never opened from elsewhere.
+      `Own by path: [Pinned](${own}/context-only.md) · [Pinned URL](file://${own}/context-only.md) · \`${own}/context-only.md\``,
+      '',
+      '```',
+      `${own}/context-only.md`,
+      '```',
     ].join('\n')
     const { user, router } = await renderChat({
       agent,
@@ -57,7 +64,7 @@ describe('Reply links into the project context folder, local directories and the
         ),
         http.get(apiUrl(`/projects/${defaultProject.id}/context-folder`), () => HttpResponse.json({ path: CONTEXT, realPath: CONTEXT })),
         rawHead(`/agents/${agent.id}/folder`, ['notes.md']),
-        rawHead(`/projects/${defaultProject.id}/context-folder`, ['release plan.md', 'report.md'], ['reports']),
+        rawHead(`/projects/${defaultProject.id}/context-folder`, ['release plan.md', 'report.md', 'context-only.md'], ['reports']),
         http.get(apiUrl(`/projects/${defaultProject.id}/context-folder/entries`), ({ request }) =>
           new URL(request.url).searchParams.get('path') === 'reports'
             ? HttpResponse.json({ path: 'reports', entries: [], nextCursor: null })
@@ -81,6 +88,14 @@ describe('Reply links into the project context folder, local directories and the
       expect(link, name).toHaveAttribute('target', '_blank')
     }
     await waitFor(() => expect(screen.getByText('Gone').closest('[title]')).toHaveAttribute('title', MISSING))
+    for (const name of ['Pinned', 'Pinned URL', `${own}/context-only.md`]) {
+      await waitFor(() => expect(screen.getAllByText(name)[0]!.closest('[title]'), name).toHaveAttribute('title', MISSING))
+      expect(screen.queryByRole('link', { name }), name).toBeNull()
+    }
+    // Its card is the own folder's missing file, not the context folder's file; the bare name's card is the context folder's.
+    await waitFor(() => expect(document.querySelector('[data-md-file-card="context-only.md"]')).toHaveAttribute('data-md-file-card-state', 'missing'))
+    expect(document.querySelector(`[data-md-file-card="${CONTEXT}/context-only.md"]`)).toBeNull()
+    expect(document.querySelector(`[data-md-file-card="${CONTEXT}/report.md"]`)).toHaveAttribute('data-md-file-card-state', 'ready')
     for (const name of ['Hosts', 'Up', 'Rel', 'Unlisted']) {
       expect(screen.queryByRole('link', { name }), name).toBeNull()
       expect(screen.getByText(name).closest('[title]'), name).toHaveAttribute('title', OUTSIDE)
@@ -139,7 +154,7 @@ describe('Reply links into the project context folder, local directories and the
       http.get(apiUrl(`/tasks/${taskId}/nodes/:node/messages`), ({ params }) => {
         const node = String(params.node)
         const text = node === nodeId
-          ? `See \`AGENTS.md\`, \`web/app.ts\`, [Notes](notes.md), [Report](report.md), [Page](<${workspace}/web/index.html>) and [Escape](<${workspace}/../../secret.md>).`
+          ? `See \`AGENTS.md\`, \`web/app.ts\`, [Notes](notes.md), [Report](report.md), [Page](<${workspace}/web/index.html>), [Escape](<${workspace}/../../secret.md>), [Pinned](${instance}/report.md) and [Pinned agents](${instance}/AGENTS.md).`
           : 'Earlier reply'
         return HttpResponse.json({ messages: [makeTaskMessage(node, text)], nextCursor: null })
       }),
@@ -158,5 +173,9 @@ describe('Reply links into the project context folder, local directories and the
     }
     expect(screen.queryByRole('link', { name: 'Escape' })).toBeNull()
     expect(screen.getByText('Escape').closest('[title]')).toHaveAttribute('title', OUTSIDE)
+    // The instance folder named explicitly: its own file opens there (not the workspace's), and one it lacks is missing.
+    expect(await screen.findByRole('link', { name: 'Pinned agents' })).toHaveAttribute('href', taskNodeFolderRawURL(taskId, nodeId, 'AGENTS.md'))
+    await waitFor(() => expect(screen.getByText('Pinned').closest('[title]')).toHaveAttribute('title', MISSING))
+    expect(screen.queryByRole('link', { name: 'Pinned' })).toBeNull()
   })
 })
