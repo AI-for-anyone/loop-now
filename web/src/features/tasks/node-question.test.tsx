@@ -48,6 +48,7 @@ it('a node question shows as “For you” and clicking an option answers that o
   expect(within(message).getByText('For you')).toBeVisible()
   expect(within(message).getByText('Do all 12 cases have to pass for acceptance?')).toBeVisible()
   expect(document.querySelector('a[href^="/inbox"]')).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Open question · Open' }))
   expect(screen.getByRole('button', { name: 'Answer in the conversation' })).toBeInTheDocument()
   await user.click(within(message).getByRole('button', { name: 'Allow 1 known failure' }))
   await waitFor(() => expect(inbox.sent).toEqual([{ optionId: '2', whenBusy: 'queue', replyTo: question.id }]))

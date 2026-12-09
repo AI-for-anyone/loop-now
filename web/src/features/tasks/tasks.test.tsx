@@ -216,9 +216,10 @@ describe('control actions', () => {
     detail.task = { ...detail.task, reason, reasonCode: 'turn_ended_without_result' }
     setup(detail); renderRoutes(routes, detailPath())
     const head = await screen.findByText('This step ended without a result or an open question', { selector: 'strong' })
-    const note = head.parentElement!
-    expect(within(note).getByText(reason, { selector: 'details p' })).toBeInTheDocument()
-    expect(within(note).queryByText(reason, { selector: 'strong' })).not.toBeInTheDocument()
+    const line = head.closest<HTMLElement>('[data-node-reason]')!
+    expect(within(line).queryByText(reason)).not.toBeInTheDocument()
+    await userEvent.click(within(line).getByRole('button', { name: 'Expand' }))
+    expect(document.querySelector('[data-node-reason-full]')).toHaveTextContent(reason)
   })
   it('a node blocked with a lost session explains why, says retry starts a new session in both the node and dialog, and marks the retried node', async () => {
     const detail = makeTaskDetail(defaultProject.id, defaultProject.name)

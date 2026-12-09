@@ -18,7 +18,6 @@ import { AgentAvatar } from '@/components/AgentAvatar'
 import { CutLine } from '@/components/CutLine'
 import { ErrorAlert } from '@/components/ErrorAlert'
 import { ScrollRuler } from '@/components/PrecisionRuler'
-import { StickyNote } from '@/components/StickyNote'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { config } from '@/config'
@@ -40,6 +39,7 @@ import { cn } from '@/lib/utils'
 import { NodeMessageComposer } from './NodeMessageComposer'
 import { QuestionDock } from './QuestionDock'
 import { NodeQueueList } from './NodeQueueList'
+import { NodeReasonBar, type NodeReasonLine } from './NodeReasonBar'
 import { StepPrompt, WithConversationBadge } from './StepPrompt'
 import { TaskActions } from './TaskActions'
 import { TaskBadge } from './TaskBadge'
@@ -287,7 +287,34 @@ export function NodeRecordPanel({
 
   const showRetryAction = current && (node.status === 'blocked' || (currentNodes.length === 1 && detail.task.status === 'blocked'))
   const showLarkAction = !node.branch && detail.task.status === 'blocked' && detail.task.currentNodeRunId === node.id && detail.task.currentAgentId === node.agentId
-  const hasActionRow = Boolean(node.sessionLost || statusReason || showRetryAction || showLarkAction)
+  // The step waits on your answer to its question: the line names the question and leads to it in the conversation, where
+  // its full text and its options are.
+  const askingYou =
+    !dockedQuestion && openQuestion && !node.sessionLost && node.status !== 'blocked' && (!node.reason || node.reason === openQuestion.text) ? openQuestion : null
+  const reasonLine: NodeReasonLine | null = node.sessionLost
+    ? { kind: 'session-lost' }
+    : askingYou
+      ? { kind: 'question', text: askingYou.text }
+      : statusReason
+        ? {
+            kind: 'reason',
+            head: reasonHead,
+            rest: reasonRest.map((part) => part.trim()).filter(Boolean).join(' '),
+            full: statusReason,
+            red: node.status === 'blocked',
+          }
+        : null
+  const goAnswer = () => {
+    const target = askingYou && conversation.current?.querySelector<HTMLElement>(`[data-console-message-id="${askingYou.messageId}"]`)
+    if (!target) return false
+    setTab('conversation')
+    requestAnimationFrame(() => {
+      target.scrollIntoView({ block: 'center' })
+      target.classList.add('locate-flash')
+      window.setTimeout(() => target.classList.remove('locate-flash'), 2000)
+    })
+    return true
+  }
   const targetPlaceholder = `${t.tasks.draftPlaceholder(draft.agentName)} · ${number} ${stepTitle} (${t.tasks.page.version(node.visit, node.attempt)})`
   const targetDetailsToggle = (
     <details className="text-[11.5px] text-ink-500">
@@ -441,50 +468,27 @@ export function NodeRecordPanel({
         <TaskLarkSwitchController key={node.id} detail={detail} node={node} disabled={disabled}>
           {(lark) => (
             <>
-              {(hasActionRow || (node.question && !dockedQuestion)) && (
-                <div className="flex max-h-[38vh] min-h-0 flex-col gap-2 overflow-y-auto border-b border-hairline bg-surface-subtle/30 px-4 py-2.5 sm:px-5">
-                  {hasActionRow && (
-                    <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
-                      {node.sessionLost ? (
-                        <StickyNote
-                          tone="red"
-                          data-session-lost
-                          className="min-w-0 flex-[1_1_320px] items-start py-2 text-[13px] leading-[1.55] font-normal [&>svg]:mt-[3px]"
-                        >
-                          <strong className="block font-semibold [overflow-wrap:anywhere]">{t.tasks.sessionLostTitle}</strong>
-                          <p className="mt-0.5 text-ink [overflow-wrap:anywhere]">{t.tasks.sessionLostBody}</p>
-                        </StickyNote>
-                      ) : statusReason ? (
-                        <StickyNote
-                          tone={node.status === 'blocked' ? 'red' : 'yellow'}
-                          className="min-w-0 flex-[1_1_320px] items-start py-2 text-[13px] leading-[1.55] font-normal [&>svg]:mt-[3px]"
-                        >
-                          <strong className="block font-semibold [overflow-wrap:anywhere]">{reasonHead}</strong>
-                          {reasonRest.length > 0 && <span className="line-clamp-2 text-ink [overflow-wrap:anywhere]">{reasonRest.join('\n')}</span>}
-                          <details className="mt-0.5">
-                            <summary className="cursor-pointer font-semibold underline underline-offset-3">{t.tasks.details}</summary>
-                            <p className="mt-1 whitespace-pre-wrap text-ink [overflow-wrap:anywhere]">{statusReason}</p>
-                          </details>
-                        </StickyNote>
-                      ) : null}
-                      {(showRetryAction || showLarkAction) && (
-                        <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                          <TaskActions task={detail.task} node={node} showRetry={showRetryAction} showCancel={false} disabled={disabled} />
-                          {lark.toggle}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                  {node.question && !dockedQuestion && (
-                    <details className="text-[12.5px]">
-                      <summary className="cursor-pointer font-semibold">
-                        {t.tasks.question} · {t.tasks.questionState[node.question.status]}
-                      </summary>
-                      <PendingQuestion question={node.question} folder={questionFolder} />
-                    </details>
-                  )}
-                </div>
-              )}
+              <NodeReasonBar
+                line={reasonLine}
+                onAnswer={goAnswer}
+                question={
+                  node.question && !dockedQuestion
+                    ? {
+                        label: `${t.tasks.question} · ${t.tasks.questionState[node.question.status]}`,
+                        panel: <PendingQuestion question={node.question} folder={questionFolder} />,
+                        toggle: !askingYou,
+                      }
+                    : undefined
+                }
+                actions={
+                  showRetryAction || showLarkAction ? (
+                    <>
+                      <TaskActions task={detail.task} node={node} showRetry={showRetryAction} showCancel={false} disabled={disabled} />
+                      {lark.toggle}
+                    </>
+                  ) : undefined
+                }
+              />
               <div className="[&:has([data-lark-switch-panel]:not([hidden]))]:max-h-[42vh] [&:has([data-lark-switch-panel]:not([hidden]))]:overflow-y-auto [&:has([data-lark-switch-panel]:not([hidden]))]:border-b [&:has([data-lark-switch-panel]:not([hidden]))]:border-hairline [&:has([data-lark-switch-panel]:not([hidden]))]:px-4 [&:has([data-lark-switch-panel]:not([hidden]))]:py-2.5 sm:[&:has([data-lark-switch-panel]:not([hidden]))]:px-5">
                 {lark.panel}
               </div>
