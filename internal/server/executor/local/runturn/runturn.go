@@ -58,3 +58,24 @@ const (
 	NoticeRetryEnded   = "retry_ended"
 	NoticeCompaction   = "compaction"
 )
+
+// Compaction is a context compaction a runtime's CLI reported having done: Reason is CompactionManual (a person asked
+// for it, /compact) or CompactionAuto (the CLI did it by itself), as far as the CLI tells; the context before and after
+// are set when the CLI gives them.
+type Compaction struct {
+	Reason       string
+	TokensBefore *int64
+	TokensAfter  *int64
+}
+
+// Compaction reasons.
+const (
+	CompactionManual = "manual"
+	CompactionAuto   = "auto"
+)
+
+// CompactionObserver is an observer of a runtime's client that also hears of the compactions its CLI reports, during
+// a turn (inTurn) or between turns.
+type CompactionObserver interface {
+	Compaction(c Compaction, inTurn bool)
+}

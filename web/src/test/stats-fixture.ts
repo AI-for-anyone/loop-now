@@ -56,7 +56,7 @@ export function statsFixture(agents: Record<StatsAgentName, StatsAgentRef>, now:
     compactions: number,
     tokens: number,
     cacheHitRate: number,
-  ): Schemas['StatsAgentHealth'] => ({ ...ref(name), runs, completionRate, waitP90, durationP50, wakes, wakeTokens, avgContext, compactions, tokens, cacheHitRate })
+  ): Schemas['StatsAgentHealth'] => ({ ...ref(name), runs, completionRate, waitP90, durationP50, wakes, wakeTokens, avgContext, compactions, compactionCoverage: 'all', tokens, cacheHitRate })
 
   return {
     from: from.toISOString(),
@@ -85,12 +85,12 @@ export function statsFixture(agents: Record<StatsAgentName, StatsAgentRef>, now:
       compactions: 55,
       series: [72_000, 78_000, 81_000, 86_000, 88_000, 94_000, 91_000],
       agents: [
-        { ...ref('web'), calls: 980, avgInputPerCall: 142_000, compactions: 21 },
-        { ...ref('test'), calls: 520, avgInputPerCall: 98_000, compactions: 9 },
-        { ...ref('server'), calls: 870, avgInputPerCall: 76_000, compactions: 12 },
-        { ...ref('worker'), calls: 410, avgInputPerCall: 51_000, compactions: 6 },
-        { ...ref('manager'), calls: 600, avgInputPerCall: 23_000, compactions: 4 },
-        { ...ref('cli'), calls: 230, avgInputPerCall: 19_000, compactions: 3 },
+        { ...ref('web'), replied: true, calls: 980, avgInputPerCall: 142_000, compactions: 21, compactionCoverage: 'all' },
+        { ...ref('test'), replied: true, calls: 520, avgInputPerCall: 98_000, compactions: 9, compactionCoverage: 'all' },
+        { ...ref('server'), replied: true, calls: 870, avgInputPerCall: 76_000, compactions: 12, compactionCoverage: 'all' },
+        { ...ref('worker'), replied: true, calls: 410, avgInputPerCall: 51_000, compactions: 6, compactionCoverage: 'all' },
+        { ...ref('manager'), replied: true, calls: 600, avgInputPerCall: 23_000, compactions: 4, compactionCoverage: 'all' },
+        { ...ref('cli'), replied: true, calls: 230, avgInputPerCall: 19_000, compactions: 3, compactionCoverage: 'all' },
       ],
     },
     questions: {

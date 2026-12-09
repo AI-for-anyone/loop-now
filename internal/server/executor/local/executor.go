@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -216,6 +217,10 @@ type proc struct {
 	selfTurn *followUp
 	// task: it runs a task instance.
 	task bool
+	// compacting: a manual compaction (/compact) runs on it; compactions counts the compactions recorded for it (see
+	// Executor.notice).
+	compacting  atomic.Bool
+	compactions atomic.Int64
 }
 
 // modelChoice is what a process runs its turns on: the model, the thinking level and the service tier, and the config
@@ -1266,8 +1271,18 @@ func waitDone(p *proc, d time.Duration) bool {
 }
 
 // notice records a runtime notice (see runturn.Notice) as a run event: one during a turn is tied to the current run,
-// the rest only to the Agent.
+// the rest only to the Agent. A compaction its CLI calls its own while a manual compaction runs is the one a person
+// asked for; the compactions that succeeded are counted on the process (see Executor.compact).
 func (e *Executor) notice(p *proc, n runturn.Notice, inTurn bool) {
+	var runID *uuid.UUID
+	if inTurn {
+		runID = p.curRun.Load()
+	}
+	e.noticeOf(p, n, runID)
+}
+
+// noticeOf records a runtime notice as an event of the run runID (nil: of the Agent only).
+func (e *Executor) noticeOf(p *proc, n runturn.Notice, runID *uuid.UUID) {
 	typ := ""
 	switch n.Type {
 	case runturn.NoticeRetryStarted:
@@ -1275,15 +1290,40 @@ func (e *Executor) notice(p *proc, n runturn.Notice, inTurn bool) {
 	case runturn.NoticeRetryEnded:
 		typ = store.EventModelRetryEnded
 	case runturn.NoticeCompaction:
+		// The runtime that compacted is kept with it: the usage stats judge by it which compactions a window can count.
 		typ = store.EventContextCompaction
+		n.Data = maps.Clone(n.Data)
+		n.Data["runtime"] = p.drv.runtime()
+		if p.compacting.Load() && n.Data["reason"] == runturn.CompactionAuto {
+			n.Data["reason"] = runturn.CompactionManual
+		}
+		if n.Data["result"] == compactionSucceeded {
+			p.compactions.Add(1)
+		}
 	default:
 		return
 	}
-	var runID *uuid.UUID
-	if inTurn {
-		runID = p.curRun.Load()
-	}
 	e.event(p.agentID, runID, typ, n.Data)
+}
+
+// compactionSucceeded is the result of a compaction that was done (store.EventContextCompaction data result).
+const compactionSucceeded = "succeeded"
+
+// compaction records a compaction a runtime's CLI reported having done, as Pi's are recorded (see notice).
+func (e *Executor) compaction(p *proc, c runturn.Compaction, inTurn bool) {
+	e.notice(p, compactionNotice(c), inTurn)
+}
+
+// compactionNotice is the notice of a compaction that was done, with the data Pi's compaction_end gives.
+func compactionNotice(c runturn.Compaction) runturn.Notice {
+	data := map[string]any{"reason": c.Reason, "result": compactionSucceeded}
+	if c.TokensBefore != nil {
+		data["tokensBefore"] = *c.TokensBefore
+	}
+	if c.TokensAfter != nil {
+		data["estimatedTokensAfter"] = *c.TokensAfter
+	}
+	return runturn.Notice{Type: runturn.NoticeCompaction, Data: data}
 }
 
 // ---- Interrupt / Release / state / shutdown ----

@@ -57,9 +57,23 @@ func (s *sink) ToolQuery(id, name, query string) {
 }
 
 type observer struct {
-	mu     sync.Mutex
-	usage  []codexapp.Usage
-	limits []map[string]any
+	mu          sync.Mutex
+	usage       []codexapp.Usage
+	limits      []map[string]any
+	compactions []string
+}
+
+func (o *observer) Compaction(c runturn.Compaction, inTurn bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if c.TokensBefore != nil || c.TokensAfter != nil {
+		o.compactions = append(o.compactions, "with counts")
+	}
+	if inTurn {
+		o.compactions = append(o.compactions, c.Reason+" in turn")
+	} else {
+		o.compactions = append(o.compactions, c.Reason)
+	}
 }
 
 func (o *observer) Usage(u codexapp.Usage, inTurn bool) {
@@ -291,6 +305,29 @@ func TestUsageAndImages(t *testing.T) {
 	r, err := c.Turn(ctx(t), "fake:images", codexapp.TurnOptions{ThreadID: thread, Images: []messageimage.Content{messageimage.Encode("image/png", []byte("png")), messageimage.Encode("image/png", []byte("png"))}}, &sink{})
 	if err != nil || r.Text != "images=2" {
 		t.Fatalf("images: %+v %v", r, err)
+	}
+}
+
+// Each compaction of the thread reaches the observer once (its contextCompaction item; the older thread/compacted
+// notification is not counted again): one Codex does by itself in a turn is auto, the one thread/compact/start asks
+// for is manual. Codex gives no context counts for either.
+func TestCompactionsReported(t *testing.T) {
+	h := newHarness(t)
+	c := h.start()
+	o := &observer{}
+	c.SetObserver(o)
+	thread, _ := c.StartThread(ctx(t), codexapp.ThreadOptions{Cwd: h.home})
+	if r := turn(t, c, thread, "fake:autocompact", nil); r.Text != "compacted" {
+		t.Fatalf("auto compaction turn: %+v", r)
+	}
+	if r, err := c.Compact(ctx(t), thread); err != nil || r.Outcome != runturn.OutcomeCompleted {
+		t.Fatalf("manual compaction: %+v %v", r, err)
+	}
+	turn(t, c, thread, "hello", nil)
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if got := strings.Join(o.compactions, ", "); got != "auto in turn, manual in turn" {
+		t.Fatalf("compactions: %s", got)
 	}
 }
 

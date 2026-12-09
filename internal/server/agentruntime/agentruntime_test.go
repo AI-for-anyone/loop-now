@@ -211,6 +211,21 @@ func TestPermissionAsksByOwnRules(t *testing.T) {
 	}
 }
 
+// Pi, Claude Code, Codex and Grok report the compactions their CLI does by itself; Antigravity and a local ACP command
+// do not, so only their manual compactions can be counted.
+func TestReportsAutoCompaction(t *testing.T) {
+	want := map[string]bool{Pi: true, ClaudeCode: true, Codex: true, Grok: true, Antigravity: false}
+	for id, reports := range want {
+		r, _ := ByID(id)
+		if r.Capabilities.ReportsAutoCompaction != reports {
+			t.Errorf("%s: reportsAutoCompaction %v, want %v", id, r.Capabilities.ReportsAutoCompaction, reports)
+		}
+	}
+	if cmd := LocalCommandRuntime(uuid.New(), "Mine", LocalCommand{Command: "/bin/true"}); cmd.Capabilities.ReportsAutoCompaction {
+		t.Error("a local ACP command reports no automatic compactions")
+	}
+}
+
 // Every runtime can use the person's Chrome through Loop Now's browser tools: Claude Code and Codex since stage 1,
 // Pi, Grok, Antigravity and a local ACP command since stage 2.
 func TestChromeCapability(t *testing.T) {

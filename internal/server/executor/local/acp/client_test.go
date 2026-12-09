@@ -585,6 +585,45 @@ func TestPromptReportsUsage(t *testing.T) {
 	}
 }
 
+// compactionObserver keeps the compactions the client passes on, besides the usage.
+type compactionObserver struct {
+	usageObserver
+	compactions []string
+}
+
+func (o *compactionObserver) Compaction(c runturn.Compaction, inTurn bool) {
+	n := func(v *int64) string {
+		if v == nil {
+			return "-"
+		}
+		return fmt.Sprint(*v)
+	}
+	o.mu.Lock()
+	o.compactions = append(o.compactions, fmt.Sprintf("%s %s>%s inTurn=%v", c.Reason, n(c.TokensBefore), n(c.TokensAfter), inTurn))
+	o.mu.Unlock()
+}
+
+// Grok reports a compaction it does by itself (_x.ai/session_notification auto_compact_completed) with the context
+// before and after; it reaches the observer once, as the session's (a sub-agent's session is not this one).
+// Antigravity says nothing of its compactions.
+func TestAutoCompactionReported(t *testing.T) {
+	for flavor, want := range map[string]string{"grok": "auto 170000>21000 inTurn=true", "agy": ""} {
+		h := newHarness(t, flavor)
+		c, _ := h.start(acp.Options{})
+		obs := &compactionObserver{}
+		c.SetObserver(obs)
+		if r := prompt(t, c, newSession(t, c, h), "fake:autocompact", nil); r.Text != "compacted" {
+			t.Fatalf("%s: %+v", flavor, r)
+		}
+		obs.mu.Lock()
+		got := strings.Join(obs.compactions, "; ")
+		obs.mu.Unlock()
+		if got != want {
+			t.Fatalf("%s: compactions %q", flavor, got)
+		}
+	}
+}
+
 // Text the agent sends on both sides of a tool call is two paragraphs: the agent gives no break between them.
 func TestTextAroundToolCall(t *testing.T) {
 	h := newHarness(t, "grok")

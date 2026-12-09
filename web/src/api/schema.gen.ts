@@ -7969,14 +7969,14 @@ export interface components {
             /** @description Average interval between consecutive wakes ((last − first) ÷ (count − 1)); null when there was only one */
             avgIntervalSeconds: number | null;
         };
-        /** @description Context sent into each model call (input + cacheRead + cacheWrite), counting only usage with kind assistant whose model calls are known. A usage record of a whole turn (Claude Code, Grok) counts the calls it covers; one that does not say how many calls it covers (Antigravity, or records from before call counts were kept) is left out of the averages, though its tokens count everywhere else. compactions is the number of usage records with kind compaction */
+        /** @description Context sent into each model call (input + cacheRead + cacheWrite), counting only usage with kind assistant whose model calls are known. A usage record of a whole turn (Claude Code, Grok) counts the calls it covers; one that does not say how many calls it covers (Antigravity, or records from before call counts were kept) is left out of the averages, though its tokens count everywhere else. compactions is the number of context compactions done in the time window, automatic and manual (/compact): the run record events of type compaction (TimelineCompaction) with result succeeded. Pi's have been recorded all along; Claude Code's, Codex's and the Agent Client Protocol runtimes' only since the release that added StatsAgentContext.compactionCoverage, so earlier ones are missing. An Agent that ran on a runtime that does not report its own automatic compactions adds only its manual ones there (see StatsAgentContext.compactionCoverage) */
         StatsContext: {
             /** @description null when no model call in the time window is known */
             avgInputPerCall: number | null;
             compactions: number;
             /** @description avgInputPerCall of each bucket; null when the bucket has no known calls */
             series: (number | null)[];
-            /** @description Agents with usage of kind assistant in the time window: those with an avgInputPerCall in descending order of it, then those without one (none of their calls known), by name */
+            /** @description Agents with usage of kind assistant or compactions in the time window: those with an avgInputPerCall in descending order of it, then those without one (none of their calls known, or no replies), by name */
             agents: components["schemas"]["StatsAgentContext"][];
         };
         StatsAgentContext: {
@@ -7985,12 +7985,21 @@ export interface components {
             name: string;
             /** Format: uuid */
             projectId: string | null;
+            /** @description false when the Agent has no usage of kind assistant in the time window and is listed for its compactions only (a /compact with no reply); calls is 0 and avgInputPerCall null then */
+            replied: boolean;
             /** @description Model calls whose context is known */
             calls: number;
-            /** @description null when none of the Agent's model calls in the time window are known: its runtime does not say how many calls a turn made (Antigravity), or its usage records are from before call counts were kept */
+            /** @description null when none of the Agent's model calls in the time window are known: its runtime does not say how many calls a turn made (Antigravity), or its usage records are from before call counts were kept, or it did not reply (replied false) */
             avgInputPerCall: number | null;
+            /** @description The Agent's compactions in the time window (see StatsContext.compactions) */
             compactions: number;
+            compactionCoverage: components["schemas"]["StatsCompactionCoverage"];
         };
+        /**
+         * @description Which of the Agent's compactions in the time window compactions covers, judged by the runtimes it ran on then (its usage and its compactions in the window; its current runtime when it has neither): all, automatic and manual (Pi, Claude Code, Codex, Grok report the compactions they do by themselves); manualOnly, only manual compactions (/compact), because every runtime it ran on does not report its own (Antigravity, local Agent Client Protocol commands); partlyManualOnly, it ran on both kinds, so for part of the window only manual ones are counted. Changing the Agent's runtime later does not change it for a window whose replies ran on the earlier one
+         * @enum {string}
+         */
+        StatsCompactionCoverage: "all" | "manualOnly" | "partlyManualOnly";
         /** @description Questions sent to `@console` by Agents (including task instances) */
         StatsQuestions: {
             /** @description Number of questions sent in the time window */
@@ -8072,7 +8081,9 @@ export interface components {
             wakeTokens: number;
             /** @description Same as context.agents[].avgInputPerCall */
             avgContext: number | null;
+            /** @description Same as context.agents[].compactions */
             compactions: number;
+            compactionCoverage: components["schemas"]["StatsCompactionCoverage"];
             tokens: number;
             cacheHitRate: number | null;
         };
@@ -8492,6 +8503,7 @@ export interface components {
             type: "compaction";
             /** Format: date-time */
             at: string;
+            /** @description Why the context was compacted: manual for a compaction a person asked for (/compact); auto for one the runtime's CLI did by itself (Claude Code, Codex, Grok); Pi gives its own reason for those (threshold, overflow) */
             reason: string;
             /** @enum {string} */
             result: "succeeded" | "failed" | "aborted";

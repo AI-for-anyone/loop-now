@@ -24,6 +24,9 @@
 //	fake:noack          the same, but ignore turn/interrupt
 //	fake:error <kind>   end the turn failed, with codexErrorInfo <kind>
 //	fake:retry          report an error that will be retried, then reply ok
+//	fake:autocompact    compact the thread's context by itself in the middle of the turn, as Codex does near the
+//	                    window's end: a contextCompaction item (started, completed) and the older thread/compacted
+//	                    notification the protocol still lists, then reply compacted
 //	fake:usage          report token usage and rate limits, then reply usage
 //	fake:calls          two model calls as codex 0.172 reports them: an empty reasoning item 40 ms after the turn started,
 //	                    its first summary text 60 ms later, and a
@@ -479,6 +482,7 @@ func (s *server) request(id json.RawMessage, method string, raw json.RawMessage)
 			item := map[string]any{"type": "contextCompaction", "id": newID()}
 			s.notify("item/started", map[string]any{"threadId": tid, "turnId": turnID, "item": item, "startedAtMs": 0})
 			s.notify("item/completed", map[string]any{"threadId": tid, "turnId": turnID, "item": item})
+			s.notify("thread/compacted", map[string]any{"threadId": tid, "turnId": turnID})
 			s.notify("turn/completed", map[string]any{"threadId": tid, "turn": map[string]any{"id": turnID, "items": []any{}, "status": "completed"}})
 		}()
 	case "thread/settings/update":
@@ -715,6 +719,12 @@ func (s *server) turn(t *thread, turnID string, p map[string]any, stop chan stru
 		s.notify("error", map[string]any{"threadId": tid, "turnId": turnID, "willRetry": false, "error": turnErr})
 		done("failed", turnErr)
 		return
+	case "fake:autocompact":
+		item := map[string]any{"type": "contextCompaction", "id": newID()}
+		s.notify("item/started", map[string]any{"threadId": tid, "turnId": turnID, "item": item, "startedAtMs": 0})
+		s.notify("item/completed", map[string]any{"threadId": tid, "turnId": turnID, "item": item})
+		s.notify("thread/compacted", map[string]any{"threadId": tid, "turnId": turnID})
+		reply("compacted")
 	case "fake:retry":
 		s.notify("error", map[string]any{"threadId": tid, "turnId": turnID, "willRetry": true, "error": map[string]any{"message": "retrying", "codexErrorInfo": "serverOverloaded"}})
 		reply("ok")

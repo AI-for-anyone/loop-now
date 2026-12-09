@@ -57,7 +57,8 @@ func (c *Client) KillTask(ctx context.Context, sessionID, taskID string) error {
 
 // xai handles the agent's _x.ai notifications that matter: background tasks starting and ending, a prompt the agent
 // begins by itself (_x.ai/queue/changed with a running prompt while no prompt of the client is open) and its end
-// (turn_completed, with its usage).
+// (turn_completed, with its usage), and a compaction it did by itself (auto_compact_completed, with the context before
+// and after).
 func (c *Client) xai(method string, params json.RawMessage) {
 	var p struct {
 		SessionID       string          `json:"sessionId"`
@@ -75,6 +76,8 @@ func (c *Client) xai(method string, params json.RawMessage) {
 		Description   string `json:"description"`
 		PromptID      string `json:"prompt_id"`
 		StopReason    string `json:"stop_reason"`
+		TokensBefore  *int64 `json:"tokens_before"`
+		TokensAfter   *int64 `json:"tokens_after"`
 		Snapshot      *struct {
 			TaskID           string  `json:"task_id"`
 			Output           *string `json:"output"`
@@ -110,6 +113,13 @@ func (c *Client) xai(method string, params json.RawMessage) {
 		}
 	case method == "_x.ai/session_notification" && u.SessionUpdate == "turn_completed" && u.PromptID != "":
 		c.endSelfTurn(u.PromptID, u.StopReason, p.Update)
+	case method == "_x.ai/session_notification" && u.SessionUpdate == "auto_compact_completed":
+		if co, ok := obs.(runturn.CompactionObserver); ok {
+			c.mu.Lock()
+			inTurn := c.turn != nil
+			c.mu.Unlock()
+			co.Compaction(runturn.Compaction{Reason: runturn.CompactionAuto, TokensBefore: u.TokensBefore, TokensAfter: u.TokensAfter}, inTurn)
+		}
 	}
 }
 

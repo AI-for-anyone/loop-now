@@ -169,6 +169,26 @@ export function WakesCard({ report, scopeOf }: { report: Report; scopeOf: ScopeO
 
 // 2. How much context is sent with each model call, per Agent; an average above 120K gets marked "New session due". An
 // Agent whose model calls are not known (the server lists it last) has no average: "Not reported".
+// coverageTitle says why an Agent's compaction count leaves out automatic compactions; none when it does not.
+function coverageTitle(coverage: Schemas['StatsCompactionCoverage']) {
+  return coverage === 'manualOnly' ? text.context.manualTitle : coverage === 'partlyManualOnly' ? text.context.partlyManualTitle : undefined
+}
+
+// CompactionCount is an Agent's compactions in the context card, saying when they are manual ones only.
+function CompactionCount({ agent }: { agent: Schemas['StatsAgentContext'] }) {
+  const count =
+    agent.compactionCoverage === 'manualOnly'
+      ? text.context.manualCompactions(agent.compactions)
+      : agent.compactionCoverage === 'partlyManualOnly'
+        ? text.context.partlyManualCompactions(agent.compactions)
+        : text.context.compactions(agent.compactions)
+  return (
+    <span title={coverageTitle(agent.compactionCoverage)} className="justify-self-start whitespace-nowrap">
+      {count}
+    </span>
+  )
+}
+
 export function ContextCard({ report }: { report: Report }) {
   const agents = report.context.agents.slice(0, 6)
   const max = agents[0]?.avgInputPerCall ?? 0
@@ -194,7 +214,11 @@ export function ContextCard({ report }: { report: Report }) {
                   {agent.name}
                 </span>
                 <Bar value={agent.avgInputPerCall ?? 0} max={max} color={COLOR.blue} />
-                {agent.avgInputPerCall === null ? (
+                {!agent.replied ? (
+                  <span title={text.context.noRepliesTitle} className="text-right text-[13px] whitespace-nowrap text-ink-700">
+                    {text.none}
+                  </span>
+                ) : agent.avgInputPerCall === null ? (
                   <span title={text.context.notReportedTitle} className="text-right text-[13px] whitespace-nowrap text-ink-700">
                     {text.context.notReported}
                   </span>
@@ -205,7 +229,7 @@ export function ContextCard({ report }: { report: Report }) {
                 )}
                 {/* Below @lg, compactions and the reopen tag wrap together under the bar; at @lg they dissolve into separate subgrid columns. */}
                 <span className="col-span-full flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[12.5px] text-ink-700 @lg:contents">
-                  <span className="justify-self-start whitespace-nowrap">{text.context.compactions(agent.compactions)}</span>
+                  <CompactionCount agent={agent} />
                   {(agent.avgInputPerCall ?? 0) > REOPEN_CONTEXT && (
                     <span
                       title={text.context.reopenTitle}
@@ -547,7 +571,14 @@ export function HealthCard({ report, scopeOf }: { report: Report; scopeOf: Scope
                     <td className={cell}>{agent.wakes}</td>
                     <td className={cell}>{agent.wakes ? text.wan(agent.wakeTokens) : text.none}</td>
                     <td className={cell}>{agent.avgContext === null ? text.none : text.wan(agent.avgContext)}</td>
-                    <td className={cell}>{agent.compactions}</td>
+                    <td className={cell} title={coverageTitle(agent.compactionCoverage)}>
+                      {agent.compactions}
+                      {agent.compactionCoverage !== 'all' && (
+                        <span className="ml-1 text-[11.5px] text-ink-500">
+                          {agent.compactionCoverage === 'manualOnly' ? text.health.manualOnly : text.health.partlyManualOnly}
+                        </span>
+                      )}
+                    </td>
                     <td className={cell}>{text.wan(agent.tokens)}</td>
                     <td className={cell}>{agent.cacheHitRate === null ? text.none : text.wholePercent(agent.cacheHitRate)}</td>
                   </tr>

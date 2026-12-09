@@ -58,15 +58,20 @@ function axisOf(report: Report, range: StatsRange): Axis {
   return { labels, shortLabels, titles: labels, hourly, rangeLabel: text.ranges[range] }
 }
 
+// A compaction counts as something recorded: one can end in the period of a run that started before it, with no other
+// usage in the period.
 const isEmpty = (report: Report) =>
   report.tokens.totals.total === 0 &&
   report.outcomes.totals.completed + report.outcomes.totals.interrupted + report.outcomes.totals.failed === 0 &&
-  report.questions.asked === 0
+  report.questions.asked === 0 &&
+  report.context.compactions === 0
 
 interface MetricItem {
   label: string
   value: string
   delta: string
+  // deltaTitle explains the delta on hover; a delta that has one may take two lines rather than lose its end.
+  deltaTitle?: string
   bad?: boolean
   spark?: (number | null)[]
 }
@@ -89,7 +94,10 @@ function MetricStrip({ label, items }: { label: string; items: MetricItem[] }) {
           <span className="font-display-latin text-[22px] leading-[1.15] font-semibold text-ink tabular-nums [overflow-wrap:anywhere]">
             {item.value}
           </span>
-          <span className={cn('truncate text-[12.5px] leading-snug', item.bad ?'font-medium text-red-text':'text-ink-500')}>
+          <span
+            title={item.deltaTitle}
+            className={cn(item.deltaTitle ? 'line-clamp-2' : 'truncate', 'text-[12.5px] leading-snug', item.bad ? 'font-medium text-red-text' : 'text-ink-500')}
+          >
             {item.delta}
           </span>
         </div>
@@ -102,6 +110,10 @@ function usageMetrics(report: Report): MetricItem[] {
   const { tokens, byOrigin, context } = report
   const wakes = report.wakes.reduce((sum, w) => sum + w.count, 0)
   const topCompactions = [...context.agents].sort((a, b) => b.compactions - a.compactions)[0]
+  // How many Agents' counts leave out automatic compactions, for all or part of the period: those in the context card and
+  // those that only ran (a reply whose CLI reported no usage lists the Agent in health alone).
+  const coverage = [...new Map([...report.agents, ...context.agents].map((a) => [a.agentId, a.compactionCoverage])).values()]
+  const manualOnly = coverage.length > 0 && coverage.every((c) => c === 'manualOnly') ? 'all' : coverage.some((c) => c !== 'all') ? 'some' : 'none'
   const cost = estimateCost(tokens)
   const totalInput = tokens.totals.input + tokens.totals.cacheRead
   return [
@@ -124,7 +136,8 @@ function usageMetrics(report: Report): MetricItem[] {
     {
       label: text.kpis.context,
       value: context.avgInputPerCall === null ? text.none : text.wan(context.avgInputPerCall),
-      delta: text.kpis.contextDelta(context.compactions, topCompactions?.compactions ? topCompactions : null),
+      delta: text.kpis.contextDelta(context.compactions, topCompactions?.compactions ? topCompactions : null, manualOnly),
+      deltaTitle: manualOnly === 'none' ? undefined : text.kpis.contextManualTitle(manualOnly === 'all'),
       bad: context.agents.some((a) => (a.avgInputPerCall ?? 0) > REOPEN_CONTEXT),
       spark: context.series,
     },

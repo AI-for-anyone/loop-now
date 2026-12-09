@@ -594,6 +594,9 @@ func (o codexObserver) Usage(u codexapp.Usage, inTurn bool) {
 		Input: max(u.Input-u.CachedInput, 0), Output: u.Output, CacheRead: u.CachedInput, Reasoning: &reasoning}.WithCalls(1))
 }
 
+// Compaction records a compaction Codex reported (its contextCompaction item).
+func (o codexObserver) Compaction(c runturn.Compaction, inTurn bool) { o.e.compaction(o.p, c, inTurn) }
+
 func (o codexObserver) RateLimit(info map[string]any, inTurn bool) {
 	o.e.event(o.p.agentID, o.runID(inTurn), store.EventModelRateLimit, map[string]any{"info": info})
 }

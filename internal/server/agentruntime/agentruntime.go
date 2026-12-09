@@ -66,6 +66,10 @@ type Capabilities struct {
 	// CompactIfListed: compact works only when the CLI lists a command of its own named compact (an ACP agent compacts
 	// with the /compact it advertises).
 	CompactIfListed bool `json:"-"`
+	// ReportsAutoCompaction: the CLI reports the context compactions it does by itself (Pi's compaction_end, Claude
+	// Code's compact_boundary, Codex's contextCompaction item, Grok's auto_compact_completed), so the usage stats count
+	// them; without it they count only the manual ones (/compact).
+	ReportsAutoCompaction bool `json:"-"`
 	// CommandPrefix is an older way to type the CLI's commands on the conversation page, /<prefix>:<name>, sent to the
 	// CLI as /<name> (Pi's /pi:); empty when there is none.
 	CommandPrefix string `json:"-"`
@@ -284,7 +288,8 @@ var registry = []Runtime{
 		ID:   Pi,
 		Name: "Pi",
 		Capabilities: Capabilities{NativeCommands: true, TypedCommands: true, SessionCommands: SessionCommands, TaskFork: true, ReadsEntryFile: true,
-			PermissionModes: allModes(), CommandPrefix: "pi", WorkingDirectory: true, LocalConfig: true, Chrome: true, ModelSwitch: true},
+			PermissionModes: allModes(), CommandPrefix: "pi", WorkingDirectory: true, LocalConfig: true, Chrome: true, ModelSwitch: true,
+			ReportsAutoCompaction: true},
 		Setup:      piSetup,
 		MinVersion: "1.5.1",
 	},
@@ -293,7 +298,8 @@ var registry = []Runtime{
 		Name:      "Claude Code",
 		Providers: []string{ClaudeCodeProvider},
 		Capabilities: Capabilities{RealHome: true, TaskFork: true, PermissionModes: allModes(), WorkingDirectory: true,
-			LocalConfig: true, Chrome: true, NativeCommands: true, TypedCommands: true, SessionCommands: []string{CommandCompact}, ModelSwitch: true},
+			LocalConfig: true, Chrome: true, NativeCommands: true, TypedCommands: true, SessionCommands: []string{CommandCompact}, ModelSwitch: true,
+			ReportsAutoCompaction: true},
 		Setup:          claudeCodeSetup,
 		TextGeneration: &TextGeneration{Rank: 1, Models: []string{"haiku"}},
 	},
@@ -304,7 +310,8 @@ var registry = []Runtime{
 		Name:      "Codex",
 		Providers: []string{CodexProvider},
 		Capabilities: Capabilities{SessionCommands: []string{CommandCompact}, TaskFork: true,
-			ReadsEntryFile: true, PermissionModes: allModes(), WorkingDirectory: true, LocalConfig: true, Chrome: true, NativeCommands: true, ModelSwitch: true},
+			ReadsEntryFile: true, PermissionModes: allModes(), WorkingDirectory: true, LocalConfig: true, Chrome: true, NativeCommands: true, ModelSwitch: true,
+			ReportsAutoCompaction: true},
 		Setup:          codexSetup,
 		MinVersion:     "0.167.0",
 		TextGeneration: &TextGeneration{Rank: 2, Models: []string{"luna", "-mini"}, Level: "low"},
@@ -317,7 +324,7 @@ var registry = []Runtime{
 		Providers: []string{GrokProvider},
 		Capabilities: Capabilities{RealHome: true, StopEndsBackgroundTasks: true,
 			PermissionModes: allModes(), PermissionAsksByOwnRules: true, WorkingDirectory: true, Chrome: true, NativeCommands: true, TypedCommands: true,
-			SessionCommands: []string{CommandCompact}, CompactIfListed: true, ModelSwitch: true},
+			SessionCommands: []string{CommandCompact}, CompactIfListed: true, ModelSwitch: true, ReportsAutoCompaction: true},
 		Setup:          grokSetup,
 		MinVersion:     "1.0.88",
 		TextGeneration: &TextGeneration{Rank: 4},

@@ -32,10 +32,14 @@ func maintenanceErr(err error) error {
 }
 
 // compact runs a manual compaction inside the current real run, reusing the interrupt, event, usage and session record
-// chain. The caller has checked that the driver is a compactor.
+// chain. The caller has checked that the driver is a compactor. A compaction the runtime's CLI does not report as it
+// goes (an ACP agent's /compact) is recorded once it has completed.
 func (e *Executor) compact(ctx context.Context, p *proc, r *run, req executor.Request, snap agentconfig.Snapshot) executor.Result {
 	runID := req.RunID
+	reported := p.compactions.Load()
+	p.compacting.Store(true)
 	result, err := p.drv.(compactor).compact(ctx, p, req.Message)
+	p.compacting.Store(false)
 	if errors.Is(err, runturn.ErrExited) {
 		e.discard(p, &runID)
 	}
@@ -74,6 +78,13 @@ func (e *Executor) compact(ctx context.Context, p *proc, r *run, req executor.Re
 	}
 	res.Outcome = executor.OutcomeCompleted
 	res.Compaction = &result
+	if result.Skipped == "" && p.compactions.Load() == reported {
+		c := runturn.Compaction{Reason: runturn.CompactionManual}
+		if !result.NoCounts {
+			c.TokensBefore, c.TokensAfter = &result.TokensBefore, &result.EstimatedTokensAfter
+		}
+		e.noticeOf(p, compactionNotice(c), &runID)
+	}
 	return res
 }
 

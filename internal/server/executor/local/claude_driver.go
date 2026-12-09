@@ -851,6 +851,9 @@ func outputTail(path string) *string {
 	return &out
 }
 
+// Compaction records a compaction Claude Code reported (compact_boundary).
+func (o claudeObserver) Compaction(c runturn.Compaction, inTurn bool) { o.e.compaction(o.p, c, inTurn) }
+
 func (o claudeObserver) RateLimit(info map[string]any, inTurn bool) {
 	o.e.event(o.p.agentID, o.runID(inTurn), store.EventModelRateLimit, map[string]any{"info": info})
 }

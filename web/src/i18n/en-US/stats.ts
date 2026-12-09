@@ -55,8 +55,15 @@ export const stats = {
     unrequested: 'Spend nobody asked for',
     unrequestedDelta: (wakes: number, tokens: string) => `${n(wakes, 'scheduled wake', 'scheduled wakes')}, ${tokens}`,
     context: 'Avg context per reply',
-    contextDelta: (compactions: number, top: { name: string; compactions: number } | null) =>
-      top ? `${n(compactions, 'compaction', 'compactions')}, ${grouped(top.compactions)} by ${top.name}` : n(compactions, 'compaction', 'compactions'),
+    // manualOnly: how many of the Agents count manual compactions only (their CLI does not report its own ones).
+    contextDelta: (compactions: number, top: { name: string; compactions: number } | null, manualOnly: 'none' | 'some' | 'all') => {
+      const count = `${n(compactions, 'compaction', 'compactions')}${manualOnly === 'all' ? ' (manual only)' : manualOnly === 'some' ? ' (some manual only)' : ''}`
+      return top ? `${count}, ${grouped(top.compactions)} by ${top.name}` : count
+    },
+    contextManualTitle: (all: boolean) =>
+      all
+        ? "These Agents' CLIs do not report the compactions they do by themselves; only manual /compact runs are counted."
+        : "Some Agents' CLIs do not report the compactions they do by themselves; for those only manual /compact runs are counted.",
     wait: 'Time to first reply, p50',
     waitDelta: (p90: string) => `p90 ${p90}`,
     failures: 'Failed + interrupted',
@@ -103,6 +110,12 @@ export const stats = {
     title: 'Context per reply',
     unit: 'Input sent with each model call, including cache reads and writes (tokens)',
     compactions: (count: number) => n(count, 'compaction', 'compactions'),
+    manualCompactions: (count: number) => `${n(count, 'compaction', 'compactions')} (manual only)`,
+    manualTitle: 'Its CLI does not report the compactions it does by itself, so only manual /compact runs are counted.',
+    partlyManualCompactions: (count: number) => `${n(count, 'compaction', 'compactions')} (partly manual only)`,
+    partlyManualTitle:
+      'Some of its replies in this period ran on a CLI that does not report the compactions it does by itself; for those only manual /compact runs are counted.',
+    noRepliesTitle: 'No replies in this period, only compactions.',
     reopen: 'New session due',
     reopenTitle: 'Average context above 120K tokens',
     note: 'Above 120K, consider having it start a new session. More compactions mean it forgets earlier context more often.',
@@ -197,6 +210,8 @@ export const stats = {
       tokens: 'Tokens',
       cache: 'Cache hits',
     },
+    manualOnly: 'manual only',
+    partlyManualOnly: 'partly manual only',
     none: 'No Agents worked in this period.',
   },
 

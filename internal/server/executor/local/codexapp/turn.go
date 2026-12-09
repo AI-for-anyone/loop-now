@@ -84,6 +84,8 @@ type turn struct {
 	calls    *runturn.Calls
 	targeted map[string]bool // items whose target was reported
 	failure  *TurnError
+	// compact: the turn compacts the thread because the client asked (thread/compact/start); set before it starts.
+	compact bool
 }
 
 // Turn sends one message (turn/start) and waits until the turn ends (turn/completed). It returns ErrExited when the
@@ -109,7 +111,9 @@ func (c *Client) Turn(ctx context.Context, text string, o TurnOptions, sink runt
 
 // Compact compacts the thread's context (thread/compact/start); Codex runs it as a turn.
 func (c *Client) Compact(ctx context.Context, threadID string) (runturn.Result, error) {
-	return c.runTurn(ctx, c.newTurn(threadID, nil), "thread/compact/start", map[string]any{"threadId": threadID})
+	t := c.newTurn(threadID, nil)
+	t.compact = true
+	return c.runTurn(ctx, t, "thread/compact/start", map[string]any{"threadId": threadID})
 }
 
 // ReviewTarget is what a review looks at: the uncommitted changes (Type uncommittedChanges), the changes against a base
