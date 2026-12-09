@@ -58,10 +58,13 @@ function axisOf(report: Report, range: StatsRange): Axis {
   return { labels, shortLabels, titles: labels, hourly, rangeLabel: text.ranges[range] }
 }
 
+// A compaction counts as something recorded: one can end in the period of a run that started before it, with no other
+// usage in the period.
 const isEmpty = (report: Report) =>
   report.tokens.totals.total === 0 &&
   report.outcomes.totals.completed + report.outcomes.totals.interrupted + report.outcomes.totals.failed === 0 &&
-  report.questions.asked === 0
+  report.questions.asked === 0 &&
+  report.context.compactions === 0
 
 interface MetricItem {
   label: string
@@ -107,8 +110,9 @@ function usageMetrics(report: Report): MetricItem[] {
   const { tokens, byOrigin, context } = report
   const wakes = report.wakes.reduce((sum, w) => sum + w.count, 0)
   const topCompactions = [...context.agents].sort((a, b) => b.compactions - a.compactions)[0]
-  // How many Agents' counts leave out automatic compactions, for all or part of the period.
-  const coverage = context.agents.map((a) => a.compactionCoverage)
+  // How many Agents' counts leave out automatic compactions, for all or part of the period: those in the context card and
+  // those that only ran (a reply whose CLI reported no usage lists the Agent in health alone).
+  const coverage = [...new Map([...report.agents, ...context.agents].map((a) => [a.agentId, a.compactionCoverage])).values()]
   const manualOnly = coverage.length > 0 && coverage.every((c) => c === 'manualOnly') ? 'all' : coverage.some((c) => c !== 'all') ? 'some' : 'none'
   const cost = estimateCost(tokens)
   const totalInput = tokens.totals.input + tokens.totals.cacheRead

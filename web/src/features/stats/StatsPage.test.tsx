@@ -496,6 +496,7 @@ describe('Stats layout & styling', () => {
             compactions: 0,
             agents: [{ ...refs.server, name: 'loop-now-agy', replied: true, calls: 40, avgInputPerCall: 60_000, compactions: 0, compactionCoverage: 'manualOnly' }],
           },
+          agents: [{ ...report.agents[1], name: 'loop-now-agy', compactions: 0, compactionCoverage: 'manualOnly' }],
         }
       },
     })

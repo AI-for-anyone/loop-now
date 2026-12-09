@@ -238,6 +238,7 @@ describe('Stats page Chinese compaction counts', () => {
         return {
           ...report,
           context: { ...report.context, compactions: 0, agents: [{ ...refs.server, name: 'manager', replied: true, calls: 40, avgInputPerCall: 60_000, compactions: 0, compactionCoverage: 'manualOnly' }] },
+          agents: [{ ...report.agents[1], name: 'manager', compactions: 0, compactionCoverage: 'manualOnly' }],
         }
       },
     })
