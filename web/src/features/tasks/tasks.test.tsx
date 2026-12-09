@@ -147,7 +147,7 @@ describe('node records and updates', () => {
   })
   it('a closed question cannot be answered, artifact downloads use the platform path, and the archive state shows on its own', async () => {
     const d = makeTaskDetail(defaultProject.id); d.cleanup = 'archived'; d.task.status = 'cancelled'; d.nodes[1].question = { id: nodeId, threadId: taskId, messageId: oldNodeId, text: 'Confirm the result?', status: 'closed', canAnswer: false }
-    setup(d); renderRoutes(routes, detailPath()); await screen.findByRole('heading', { name: 'General task acceptance' }); await userEvent.click(screen.getByText('Open question · Closed')); expect(screen.getByText('Confirm the result?')).toBeVisible()
+    setup(d); renderRoutes(routes, detailPath()); await screen.findByRole('heading', { name: 'General task acceptance' }); await userEvent.click(screen.getByRole('button', { name: 'Open question · Closed' })); expect(screen.getByText('Confirm the result?')).toBeVisible()
     expect(screen.queryByRole('link', { name: 'Go answer' })).not.toBeInTheDocument()
     expect(screen.getByText('Records archived; Agent copies reclaimed')).toBeVisible()
     await userEvent.click(screen.getByRole('tab', { name: 'Node materials' })); await userEvent.click(screen.getByText('Visit 1 · attempt 1')); expect(screen.getByRole('link', { name: 'Download' })).toHaveAttribute('href', apiUrl(d.artifacts[0].downloadPath))
@@ -216,9 +216,10 @@ describe('control actions', () => {
     detail.task = { ...detail.task, reason, reasonCode: 'turn_ended_without_result' }
     setup(detail); renderRoutes(routes, detailPath())
     const head = await screen.findByText('This step ended without a result or an open question', { selector: 'strong' })
-    const note = head.parentElement!
-    expect(within(note).getByText(reason, { selector: 'details p' })).toBeInTheDocument()
-    expect(within(note).queryByText(reason, { selector: 'strong' })).not.toBeInTheDocument()
+    const line = head.closest<HTMLElement>('[data-node-reason]')!
+    expect(within(line).queryByText(reason)).not.toBeInTheDocument()
+    await userEvent.click(within(line).getByRole('button', { name: 'Expand' }))
+    expect(document.querySelector('[data-node-reason-full]')).toHaveTextContent(reason)
   })
   it('a node blocked with a lost session explains why, says retry starts a new session in both the node and dialog, and marks the retried node', async () => {
     const detail = makeTaskDetail(defaultProject.id, defaultProject.name)
@@ -548,7 +549,7 @@ it('the waiting state keeps the platform facts, the fixed reason and the origina
   const status = document.querySelector('[data-node-status]') as HTMLElement
   expect(within(status).getByText('Waiting for reply')).toBeVisible()
   expect(within(status).getAllByText('Waiting for the Manager to confirm the original question')[0]).toBeVisible()
-  await userEvent.click(within(status).getByText('Open question · Open'))
+  await userEvent.click(within(status).getByRole('button', { name: 'Open question · Open' }))
   expect(within(status).getByText('Your current identity can\'t answer this question.')).toBeVisible()
   expect(screen.queryByRole('link', { name: 'Go answer' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Retry current node' })).not.toBeInTheDocument()
