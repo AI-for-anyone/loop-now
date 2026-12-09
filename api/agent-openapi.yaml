@@ -9295,7 +9295,11 @@ components:
       properties:
         type: { type: string, enum: [compaction] }
         at: { type: string, format: date-time }
-        reason: { type: string }
+        reason:
+          description: >-
+            Why the context was compacted: manual for a compaction a person asked for (/compact); auto for one the
+            runtime's CLI did by itself (Claude Code, Codex, Grok); Pi gives its own reason for those (threshold, overflow)
+          type: string
         result: { type: string, enum: [succeeded, failed, aborted] }
         tokensBefore: { type: [integer, "null"] }
         estimatedTokensAfter: { type: [integer, "null"] }
