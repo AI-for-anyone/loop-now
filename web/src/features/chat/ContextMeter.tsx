@@ -40,10 +40,11 @@ function useHoverOpen() {
   }
 }
 
-// The context ring of the message box's row, just left of Send: how full the context is, the share written inside. Its name
-// says the context and, past 80%, that it is filling up. size: the ring's width in px. phone: a tap opens the card as a
-// bottom sheet; otherwise the card opens above the ring on hover (after a short wait), or on a click or Enter, which keeps it
-// open until a second click, Esc or a click elsewhere.
+// The context ring of the message box's row, just left of Send: how full the context is, as a slim ring with nothing inside.
+// Its name (and, on a desktop, its tooltip) says the share and, past 80%, that the context is filling up. size: the button's
+// width in px, around a 16 px ring (20 px on a phone) so it stays easy to hit. phone: a tap opens the card as a bottom sheet;
+// otherwise the card opens above the ring on hover (after a short wait), or on a click or Enter, which keeps it open until a
+// second click, Esc or a click elsewhere.
 export function ContextMeter({ figures, size = 28, phone = false }: { figures: CallFigures; size?: number; phone?: boolean }) {
   const c = t.callStats
   const level = contextLevel(figures.share)
@@ -66,6 +67,7 @@ function HoverMeter({ figures, size, label }: { figures: CallFigures; size: numb
           type="button"
           data-context-meter
           aria-label={label}
+          title={label}
           onClick={(event) => {
             // The ring pins the card itself (Radix would only toggle it).
             event.preventDefault()
@@ -76,7 +78,7 @@ function HoverMeter({ figures, size, label }: { figures: CallFigures; size: numb
           className={cn(meterClass, 'hover:bg-surface-hover data-[state=open]:bg-surface-hover')}
           style={{ width: size, height: size }}
         >
-          <ContextRing figures={figures} size={size} />
+          <ContextRing figures={figures} />
         </button>
       </PopoverPrimitive.Trigger>
       <PopoverPrimitive.Portal>
@@ -125,7 +127,7 @@ function SheetMeter({ figures, size, label }: { figures: CallFigures; size: numb
         className={cn(meterClass, 'active:bg-surface-hover')}
         style={{ width: size, height: size }}
       >
-        <ContextRing figures={figures} size={size} />
+        <ContextRing figures={figures} size={20} />
       </button>
       <BottomSheet open={open} onOpenChange={setOpen} title={t.callStats.sheetTitle}>
         <CallStatsCard figures={figures} className="px-4 pt-1 pb-[max(16px,env(safe-area-inset-bottom))]" />

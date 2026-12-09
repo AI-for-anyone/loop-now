@@ -37,10 +37,15 @@ const card = () => screen.findByRole('dialog', { name: 'Latest call of this repl
 const noCard = () => waitFor(() => expect(screen.queryByRole('dialog', { name: 'Latest call of this reply' })).toBeNull())
 
 describe('model call figures in the message box', () => {
-  it('shows the share of the window inside a ring just left of Send, and no line under the box', async () => {
+  it('draws how full the context is as a slim ring just left of Send, the share in its name and tooltip, and no line under the box', async () => {
     await open(() => makeCallStats(RUN))
-    const meter = await ring('Context 17k / 512k (3%)')
-    expect(meter).toHaveTextContent(/^3%$/)
+    const meter = await ring('Context 3% (17k / 512k)')
+    // Nothing is written inside the ring; the share is in its name, its tooltip and the card.
+    expect(meter.textContent).toBe('')
+    expect(meter).toHaveAttribute('title', 'Context 3% (17k / 512k)')
+    // A 16 px ring in a 28 px button, so it stays easy to hit.
+    expect(meter).toHaveStyle({ width: '28px', height: '28px' })
+    expect(meter.querySelector('[data-context-ring]')).toHaveStyle({ width: '16px', height: '16px' })
     expect(meter.querySelector('[data-context-ring]')).toHaveAttribute('data-context-ring', 'calm')
     expect(meter.closest('[data-chat-toolbar]')).not.toBeNull()
     expect(meter.nextElementSibling).toBe(screen.getByRole('button', { name: 'Send' }))
@@ -51,30 +56,30 @@ describe('model call figures in the message box', () => {
   it('takes the window the CLI states over the model list', async () => {
     await open(() => makeCallStats(RUN, [makeCall({ input: null, cacheRead: null, cacheWrite: null, output: null, context: 12_000, contextWindow: 1_048_576 })],
       { context: null, cacheRead: null }))
-    expect(await ring('Context 12k / 1.05M (1%)')).toHaveTextContent(/^1%$/)
+    expect(await ring('Context 1% (12k / 1.05M)')).toHaveAttribute('title', 'Context 1% (12k / 1.05M)')
   })
 
   it('turns the ring to a warning past 80% and danger past 95%, following each call event', async () => {
     let context = 256_000
     const { emit, reads } = await open(() => makeCallStats(RUN, [makeCall({ context })]))
     const meter = () => document.querySelector('[data-context-meter]')!
-    expect(await ring('Context 256k / 512k (50%)')).toHaveTextContent(/^50%$/)
+    await ring('Context 50% (256k / 512k)')
     expect(meter().querySelector('[data-context-ring]')).toHaveAttribute('data-context-ring', 'calm')
     const before = reads.count
     context = 435_200
     await emit('run.call', { runId: RUN, call: makeCall({ context }) })
-    expect(await ring('Context 435k / 512k (85%) · The context is nearly full')).toHaveTextContent(/^85%$/)
+    await ring('Context 85% (435k / 512k) · The context is nearly full')
     expect(meter().querySelector('[data-context-ring]')).toHaveAttribute('data-context-ring', 'warning')
     expect(reads.count).toBeGreaterThan(before)
     context = 496_640
     await emit('run.call', { runId: RUN, call: makeCall({ context }) })
-    expect(await ring('Context 497k / 512k (97%) · The context is almost full; the CLI may compact the conversation')).toHaveTextContent(/^97%$/)
+    await ring('Context 97% (497k / 512k) · The context is almost full; the CLI may compact the conversation')
     expect(meter().querySelector('[data-context-ring]')).toHaveAttribute('data-context-ring', 'danger')
   })
 
   it('opens the card on hover, keeps it while the pointer is on the card, and closes once the pointer leaves', async () => {
     const { user } = await open(() => makeCallStats(RUN, [makeCall({ context: 435_200 })]))
-    const meter = await ring('Context 435k / 512k (85%) · The context is nearly full')
+    const meter = await ring('Context 85% (435k / 512k) · The context is nearly full')
     await user.hover(meter)
     const opened = await card()
     expect(opened).toHaveTextContent('The context is nearly full')
@@ -90,7 +95,7 @@ describe('model call figures in the message box', () => {
     const { user } = await open(() => makeCallStats(RUN))
     const box = screen.getByRole('textbox', { name: 'Message' })
     await user.type(box, 'x')
-    const meter = await ring('Context 17k / 512k (3%)')
+    const meter = await ring('Context 3% (17k / 512k)')
     await user.hover(meter)
     await card()
     await user.unhover(meter)
@@ -104,7 +109,7 @@ describe('model call figures in the message box', () => {
 
   it('puts the focus back on the ring when Escape closes the card while the focus is inside it', async () => {
     const { user } = await open(() => makeCallStats(RUN))
-    const meter = await ring('Context 17k / 512k (3%)')
+    const meter = await ring('Context 3% (17k / 512k)')
     await user.click(meter)
     await user.click(within(await card()).getByRole('button', { name: 'Show calls' }))
     await user.keyboard('{Escape}')
@@ -114,7 +119,7 @@ describe('model call figures in the message box', () => {
 
   it('opens the card from the keyboard and closes it with Escape', async () => {
     const { user } = await open(() => makeCallStats(RUN))
-    const meter = await ring('Context 17k / 512k (3%)')
+    const meter = await ring('Context 3% (17k / 512k)')
     meter.focus()
     await user.keyboard('{Enter}')
     await card()
@@ -133,7 +138,7 @@ describe('model call figures in the message box', () => {
       makeCall({ seq: 2, startedAt: '2026-12-08T10:00:05.000Z', firstTokenAt: '2026-12-08T10:00:06.000Z', endedAt: '2026-12-08T10:00:08.000Z', output: 300, input: 1_052, cacheRead: 16_000, cacheWrite: 0, context: 17_052 }),
     ]
     const { user } = await open(() => makeCallStats(RUN, calls, { replies: 3, calls: 7, durationMs: 41_230, context: 120_000, cacheRead: 90_000 }))
-    await user.click(await ring('Context 17k / 512k (3%)'))
+    await user.click(await ring('Context 3% (17k / 512k)'))
     const opened = await card()
     expect(opened).toHaveTextContent('Call #2')
     expect(opened).toHaveTextContent('150.0tok/s') // 300 out over 2 s
@@ -143,6 +148,7 @@ describe('model call figures in the message box', () => {
     expect(opened).toHaveTextContent('75.0%') // 90,000 of 120,000 read from the cache
     expect(opened).toHaveTextContent('this call 93.8%')
     expect(opened).toHaveTextContent('17,052 / 512k')
+    expect(opened).not.toHaveTextContent('17,052 / 512k · 3%')
     expect(opened).toHaveTextContent('new 1,052')
     expect(opened).toHaveTextContent('cache 16,000 (93.8%)')
     expect(opened).toHaveTextContent('3 replies · 7 calls · 41.23s in all')
@@ -152,7 +158,7 @@ describe('model call figures in the message box', () => {
     expect(rows[1]).toHaveTextContent('12.0s4.0s2k14k10050.0')
     expect(rows[2]).toHaveTextContent('21.0s3.0s1.1k16k300150')
     // A second click on the ring closes the card it pinned open.
-    await user.click(screen.getByRole('button', { name: 'Context 17k / 512k (3%)' }))
+    await user.click(screen.getByRole('button', { name: 'Context 3% (17k / 512k)' }))
     await noCard()
   })
 
@@ -160,7 +166,7 @@ describe('model call figures in the message box', () => {
     const calls = [makeCall({ seq: 1 }), makeCall({ seq: 2, startedAt: '2026-12-08T10:00:20.000Z', firstTokenAt: '2026-12-08T10:00:21.000Z', endedAt: null, output: null })]
     const running = { busy: true, currentRun: makeRun({ id: RUN, status: 'running', endedAt: null }) }
     const { user } = await open(() => makeCallStats(RUN, calls), 512_000, running)
-    await user.click(await ring('Context 17k / 512k (3%)'))
+    await user.click(await ring('Context 3% (17k / 512k)'))
     const opened = await card()
     expect(opened).toHaveTextContent('Call #2')
     expect(opened).toHaveTextContent('Still writing')
@@ -171,7 +177,7 @@ describe('model call figures in the message box', () => {
   it('says a call of an ended reply that never ended did not end', async () => {
     const calls = [makeCall({ seq: 1 }), makeCall({ seq: 2, endedAt: null, output: null })]
     const { user } = await open(() => makeCallStats(RUN, calls))
-    await user.click(await ring('Context 17k / 512k (3%)'))
+    await user.click(await ring('Context 3% (17k / 512k)'))
     const opened = await card()
     expect(opened).not.toHaveTextContent('Still writing')
     await user.click(within(opened).getByRole('button', { name: 'Show calls' }))
@@ -182,13 +188,14 @@ describe('model call figures in the message box', () => {
     const earlier = makeCall({ seq: 4, context: 17_052 })
     const { user } = await open(() => makeCallStats(RUN, [], { replies: 2, calls: 5 }, { reportedCalls: 3, lastContextCall: earlier }))
     // This reply has no calls kept; the ring keeps how full the context is, saying where from.
-    const meter = await ring('Context 17k / 512k (3%), from an earlier call')
-    expect(meter).toHaveTextContent(/^3%$/)
+    const meter = await ring('Context 3% (17k / 512k), from an earlier call')
+    expect(meter).toHaveAttribute('title', 'Context 3% (17k / 512k), from an earlier call')
     await user.click(meter)
     const opened = await card()
     expect(opened).toHaveTextContent('This reply made 3 model calls; the CLI gave no figures for each.')
     expect(opened).toHaveTextContent('Context nowfrom an earlier call')
-    expect(opened).toHaveTextContent('17,052 / 512k')
+    // The share the ring stands for is in the card too, so a phone (no tooltip) shows it.
+    expect(opened).toHaveTextContent('17,052 / 512k · 3%')
     expect(opened).toHaveTextContent('2 replies · 5 calls')
     expect(within(opened).queryByRole('button', { name: 'Show calls' })).toBeNull()
   })
@@ -198,19 +205,21 @@ describe('model call figures in the message box', () => {
     const earlier = makeCall({ seq: 1, input: 100, cacheRead: 900, cacheWrite: 0, context: 1_000, output: 20 })
     const partial = makeCall({ seq: 2, input: 999, cacheRead: null, cacheWrite: null, context: null, output: 23 })
     const { user } = await open(() => makeCallStats(RUN, [earlier, partial], { context: 1_000, cacheRead: 900 }, { lastContextCall: earlier }))
-    await user.click(await ring('Context 1k / 512k (0.2%), from an earlier call'))
+    await user.click(await ring('Context 0.2% (1k / 512k), from an earlier call'))
     const opened = await card()
     expect(opened).toHaveTextContent('Call #2')
     expect(opened).toHaveTextContent('this call —')
     expect(opened).toHaveTextContent('90.0%') // the conversation's cache hit
     expect(opened).not.toHaveTextContent('this call 90.0%')
     expect(opened).toHaveTextContent('Context now' + 'from an earlier call')
-    expect(opened).toHaveTextContent('1,000 / 512k')
+    expect(opened).toHaveTextContent('1,000 / 512k · 0.2%')
   })
 
-  it('writes <1% in the ring for a share under one percent', async () => {
+  it('names a share under one percent as it is and draws it as a dot', async () => {
     await open(() => makeCallStats(RUN, [makeCall({ context: 1_000 })]))
-    expect(await ring('Context 1k / 512k (0.2%)')).toHaveTextContent(/^<1%$/)
+    const meter = await ring('Context 0.2% (1k / 512k)')
+    expect(meter.textContent).toBe('')
+    expect(meter.querySelector('[data-ring-arc]')).not.toBeNull()
   })
 
   it('takes the window of the model the call used, not the one the Agent runs now', async () => {
@@ -222,17 +231,18 @@ describe('model call figures in the message box', () => {
         http.get(apiUrl('/model-providers/anthropic/models'), () => HttpResponse.json({ providerId: 'anthropic', models: [model(200_000), { ...model(32_000), id: 'tiny-32k' }] })),
       ],
     })
-    const meter = await ring('Context 170k / 200k (85%) · The context is nearly full')
-    expect(meter).toHaveTextContent(/^85%$/)
+    const meter = await ring('Context 85% (170k / 200k) · The context is nearly full')
+    expect(meter.querySelector('[data-context-ring]')).toHaveAttribute('data-context-ring', 'warning')
     await user.click(meter)
     expect(await card()).toHaveTextContent('30k left of 200k')
   })
 
-  it('shows an empty ring with — when the conversation has no call figures yet, and the card says so', async () => {
+  it('shows the track alone when the conversation has no call figures yet, and the card says so', async () => {
     const { user } = await open(() => ({ runId: null, calls: [], reportedCalls: null, lastContextCall: null, totals: { replies: 0, calls: 0, durationMs: null, context: null, cacheRead: null } }))
     const meter = await ring('No context figures yet')
-    expect(meter).toHaveTextContent(/^—$/)
+    expect(meter.textContent).toBe('')
     expect(meter.querySelector('[data-context-ring]')).toHaveAttribute('data-context-ring', 'none')
+    expect(meter.querySelector('[data-ring-arc]')).toBeNull()
     await user.click(meter)
     expect(await screen.findByText('No model call figures in this conversation yet.')).toBeInTheDocument()
   })
@@ -246,17 +256,40 @@ describe('the context ring', () => {
 
   it('draws no arc at 0%, unlike the dashed ring of an unknown share', () => {
     const { ring, arc: drawn } = arc(0)
-    expect(ring).toHaveTextContent(/^0%$/)
+    expect(ring!.textContent).toBe('')
     expect(ring).toHaveAttribute('data-context-ring', 'calm')
     expect(drawn).toBeNull()
   })
 
-  it('draws the arc as long as the share: 2% is a fiftieth of the ring, longer than 0.2%', () => {
-    const two = arc(10_240).arc!.getAttribute('stroke-dasharray')!.split(' ').map(Number)
-    expect(two[0] / two[1]).toBeCloseTo(0.02)
-    const small = arc(1_000).arc!.getAttribute('stroke-dasharray')!.split(' ').map(Number)
-    expect(small[0]).toBeGreaterThan(0)
-    expect(small[0]).toBeLessThan(two[0])
+  // The arc's dash, the ring's length and the stroke (each round end reaches half a stroke past the dash).
+  const drawn = (share: number) => {
+    const { arc: circle } = arc(Math.round(share * 512_000))
+    const [dash, length] = circle!.getAttribute('stroke-dasharray')!.split(' ').map(Number)
+    return { dash, length, stroke: Number(circle!.getAttribute('stroke-width')) }
+  }
+  // What the round ends leave of the track between the arc's end and its start.
+  const gap = (share: number) => {
+    const { dash, length, stroke } = drawn(share)
+    return length - dash - stroke
+  }
+
+  it('draws the arc with its round ends about as long as the share; a small share is a dot that grows with it', () => {
+    const forty = drawn(0.4)
+    expect((forty.dash + forty.stroke) / forty.length).toBeCloseTo(0.4, 1)
+    const two = drawn(0.02).dash
+    const small = drawn(0.002).dash
+    expect(small).toBeGreaterThan(0)
+    expect(small).toBeLessThan(two)
+  })
+
+  it('leaves a gap in the track short of 100%, so 97% does not read as full; 100% and past it close the ring', () => {
+    expect(gap(0.97)).toBeGreaterThanOrEqual(1.5)
+    expect(gap(0.999)).toBeGreaterThanOrEqual(1.5)
+    expect(gap(0.85)).toBeGreaterThan(gap(0.97))
+    for (const share of [1, 1.2]) {
+      const full = drawn(share)
+      expect(full.dash).toBeGreaterThanOrEqual(full.length)
+    }
   })
 })
 
@@ -272,8 +305,11 @@ describe('on a phone', () => {
 
   it('shows the ring just left of Send in the one-row composer, and the card as a bottom sheet', async () => {
     const { user } = await open(() => makeCallStats(RUN))
-    const meter = await ring('Context 17k / 512k (3%)')
-    expect(meter).toHaveTextContent(/^3%$/)
+    const meter = await ring('Context 3% (17k / 512k)')
+    expect(meter.textContent).toBe('')
+    // A slightly larger ring than on a desktop, still nothing inside, in a 40 px button.
+    expect(meter).toHaveStyle({ width: '40px', height: '40px' })
+    expect(meter.querySelector('[data-context-ring]')).toHaveStyle({ width: '20px', height: '20px' })
     expect(meter.closest('[data-phone-composer]')).not.toBeNull()
     expect(meter.nextElementSibling).toBe(screen.getByRole('button', { name: 'Send' }))
     expect(document.querySelectorAll('[data-context-meter]')).toHaveLength(1)

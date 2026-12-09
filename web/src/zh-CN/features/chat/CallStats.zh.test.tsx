@@ -10,7 +10,9 @@ describe('model call figures (Chinese UI)', () => {
   it('names the ring by the context and writes the card in plain words: 首字时间, 上下文, 缓存命中', async () => {
     const figures = callFigures(makeCallStats('01a254fa-0000-7000-8000-0000000000aa'), true, () => 512_000)
     render(<ContextMeter figures={figures} />)
-    expect(screen.getByRole('button', { name: '上下文 17k / 512k（3%）' })).toHaveTextContent(/^3%$/)
+    const meter = screen.getByRole('button', { name: '上下文 3%（17k / 512k）' })
+    expect(meter).toHaveAttribute('title', '上下文 3%（17k / 512k）')
+    expect(meter.textContent).toBe('')
     render(<CallStatsCard figures={figures} />)
     const card = document.querySelector('[data-call-stats-card]')!
     for (const text of ['本轮最新调用', '第 1 次', '生成速度', '端到端 30.9', '上下文窗口', '余 495k / 512k', '累计缓存命中', '本次 0.0%', '当前上下文', '新增 17,052', '缓存 0（0.0%）', '1 轮 · 1 次 · 耗时 13.63s']) {
@@ -20,11 +22,11 @@ describe('model call figures (Chinese UI)', () => {
     expect(screen.getByRole('columnheader', { name: '首字时间' })).toBeInTheDocument()
   })
 
-  it('shows an empty ring with — when the CLI gives no context, and the card says why', async () => {
+  it('shows the track alone when the CLI gives no context, and the card says why', async () => {
     const figures = callFigures(makeCallStats('01a254fa-0000-7000-8000-0000000000aa', [makeCall({ output: null, context: null, cacheRead: null })]), true)
     render(<ContextMeter figures={figures} />)
     const meter = screen.getByRole('button', { name: '还没有上下文的数字' })
-    expect(meter).toHaveTextContent(/^—$/)
+    expect(meter.textContent).toBe('')
     expect(meter.querySelector('[data-context-ring]')).toHaveAttribute('data-context-ring', 'none')
     await userEvent.setup().click(meter)
     expect(await screen.findByRole('dialog', { name: '本轮最新调用' })).toHaveTextContent('有些 CLI 不报某些数字，这里写 —，不会估算。')

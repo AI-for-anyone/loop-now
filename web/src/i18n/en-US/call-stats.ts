@@ -2,7 +2,7 @@
 // Figures the CLI does not give show as —.
 export const callStats = {
   none: '—',
-  ring: (used: string, window: string, share: string) => `Context ${used} / ${window} (${share})`,
+  ring: (used: string, window: string, share: string) => `Context ${share} (${used} / ${window})`,
   ringNoWindow: (used: string) => `Context ${used} (window unknown)`,
   ringNone: 'No context figures yet',
   fromEarlier: (text: string) => `${text}, from an earlier call`,
