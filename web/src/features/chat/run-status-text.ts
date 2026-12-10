@@ -1,8 +1,10 @@
 import type { Schemas } from '@/api/client'
+import { useModels } from '@/api/queries'
 import { t } from '@/i18n'
 import { useRuntimeLookup, type AgentRuntime } from '@/lib/runtime'
 
 type Run = Schemas['Run']
+type Selection = Schemas['RunSelection']
 
 // Why a run failed, in words. The runtime_* failures name the runtime that failed (runtimeName; "the runtime" when it isn't known).
 export function runErrorText(code: string | null, runtimeName: string | null = null): string {
@@ -22,14 +24,30 @@ export function useRunRuntimeName(fallback?: AgentRuntime | null) {
   }
 }
 
+// The model a run was handed (Run.selection) as a person picks it: its name in the catalog (modelName; its id while the catalog isn't read
+// or no longer has it), with the thinking level when the Agent chose one.
+export function runModelLabel(selection: Selection, modelName: string | null = null): string {
+  const name = modelName ?? selection.modelId
+  const level = selection.thinkingLevel
+  return level && level !== 'off' ? t.chat.modelAtLevel(name, t.config.basic.thinking.levels[level] ?? level) : name
+}
+
+// The catalog's name of the model a failed run was handed, when its runtime didn't offer the model (model_not_listed), for naming it in the
+// failure. The provider's models are read only for such a run; null until they are, or when the catalog doesn't have the model.
+export function useRunModelName(run: Pick<Run, 'status' | 'errorCode' | 'selection'>): string | null {
+  const selection = run.status === 'failed' && run.errorCode === 'model_not_listed' ? run.selection : null
+  const models = useModels(selection?.provider ?? null)
+  return (selection && models.data?.models.find((model) => model.id === selection.modelId)?.name) || null
+}
+
 // Turns voided while still queued that never ran (withdrawn, all messages turned into interrupts, messages already read or cancelled, a
 // follow-up after background work that went into a reply starting at the same moment): hidden in the conversation flow, shown as usual
 // in the run record.
 const VOIDED: ReadonlySet<Run['endReason']> = new Set(['user_cancelled', 'merged_into_interrupt', 'no_pending_messages', 'merged_into_reply'])
 export const isVoidedRun = (run: Run) => VOIDED.has(run.endReason)
 
-// Status text of a reply. A completed reply shows no status.
-export function runStatusText(run: Run, runtimeName: string | null = null): string | null {
+// Status text of a reply. A completed reply shows no status. modelName is the catalog's name of the run's model (useRunModelName).
+export function runStatusText(run: Run, runtimeName: string | null = null, modelName: string | null = null): string | null {
   switch (run.status) {
     case 'queued':
       return t.chat.queuedTag
@@ -41,6 +59,11 @@ export function runStatusText(run: Run, runtimeName: string | null = null): stri
     case 'completed':
       return null
     case 'failed': {
+      // A model the runtime doesn't offer is named in one sentence with where to choose another; the server's message (in English, with the
+      // CLI's own answer) stays in the run record.
+      if (run.errorCode === 'model_not_listed' && run.selection) {
+        return t.chat.failure(t.chat.modelNotOffered(runtimeName, runModelLabel(run.selection, modelName)), null)
+      }
       return t.chat.failure(runErrorText(run.errorCode, runtimeName), run.errorMessage)
     }
     case 'interrupted':

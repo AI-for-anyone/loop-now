@@ -5,6 +5,10 @@
 // found.") or, for agy, succeeds empty, as the real ones do. FAKEACP_LOAD_SILENT=1 replays a session's history but
 // never answers session/load (as Grok sometimes does). $FAKEACP_HOME/.logged-out makes models report logged out and
 // prompts fail with auth_required. $FAKEACP_HOME/.agy-models replaces the lines (id, tab, name) agy models lists.
+// While $FAKEACP_HOME/.agy-unloaded exists, agy has no model list, as agy 1.5.20 when it cannot fetch it from its
+// service: session/set_model answers -32602 "Unknown model ID: <id>" and agy models fails. $FAKEACP_HOME/.agy-refused
+// lists the model ids agy's session/set_model refuses (-32602), one per line, each with agy's message after a tab, or
+// "Unknown model ID: <id>" without one.
 // FAKEACP_ARGS_FILE gets one line per start (JSON: arguments and environment).
 // With FAKEACP_NATIVE_HOME every new session also leaves the records the real CLI keeps under its HOME, even with no
 // prompt: agy .gemini/antigravity-cli/conversations/<id>.db (with -wal) and brain/<id>/, Grok
@@ -128,6 +132,35 @@ func loggedOut() bool {
 	return err == nil
 }
 
+// agyUnloaded reports whether agy has no model list now ($FAKEACP_HOME/.agy-unloaded).
+func agyUnloaded() bool {
+	_, err := os.Stat(filepath.Join(home(), ".agy-unloaded"))
+	return err == nil
+}
+
+// agyRefusal is agy's answer to session/set_model for a model id it does not take: "Unknown model ID: <id>" while it
+// has no model list, or what $FAKEACP_HOME/.agy-refused says for the id; empty when it takes the id.
+func agyRefusal(id string) string {
+	if agyUnloaded() {
+		return "Unknown model ID: " + id
+	}
+	b, err := os.ReadFile(filepath.Join(home(), ".agy-refused"))
+	if err != nil {
+		return ""
+	}
+	for line := range strings.Lines(string(b)) {
+		refused, msg, _ := strings.Cut(strings.TrimRight(line, "\r\n"), "\t")
+		if refused != id {
+			continue
+		}
+		if msg == "" {
+			msg = "Unknown model ID: " + id
+		}
+		return msg
+	}
+	return ""
+}
+
 func main() {
 	if f := os.Getenv("FAKEACP_ARGS_FILE"); f != "" {
 		env := map[string]string{}
@@ -163,6 +196,11 @@ func main() {
 		if flavor() == "agy" {
 			if loggedOut() {
 				fmt.Fprintln(os.Stderr, "Error: not logged in")
+				os.Exit(1)
+			}
+			if agyUnloaded() {
+				fmt.Println("Fetching available models...")
+				fmt.Fprintln(os.Stderr, `Error: failed to get load code assist response: Post "https://cloudcode.invalid/v1internal:loadCodeAssist": EOF`)
 				os.Exit(1)
 			}
 			list := "fake-high\tFake (High)\nfake-low\tFake (Low)\n"
@@ -635,6 +673,10 @@ func (s *server) request(id json.RawMessage, method string, p map[string]any) {
 		s.mu.Unlock()
 		s.result(id, map[string]any{})
 	case "session/set_model":
+		if msg := agyRefusal(str("modelId")); flavor() == "agy" && msg != "" {
+			s.fail(id, -32602, msg, nil)
+			return
+		}
 		if s.refuseSwitch() {
 			s.fail(id, -32602, "Invalid params", map[string]any{"modelId": str("modelId")})
 			return

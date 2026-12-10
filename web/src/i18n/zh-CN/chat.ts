@@ -61,6 +61,9 @@ export const chat = {
     sleep_invalidated: 'sleep 到期安排已失效',
   },
   failure: (reason: string, message: string | null) => (message ? `失败：${reason}（${message}）` : `失败：${reason}`),
+  // A model the runtime doesn't offer now (model_not_listed of a turn whose model is known), named with its thinking level.
+  modelNotOffered: (name: string | null, model: string) => `${spaced(name, false)}现在不提供 ${model}，请在 Agent 设置里换个模型或思考等级`,
+  modelAtLevel: (model: string, level: string) => `${model}（思考等级：${level}）`,
   runError: {
     credential_unavailable: '凭证不可用',
     cli_install_failed: 'CLI 安装失败',

@@ -121,6 +121,9 @@ type Options struct {
 	// BrowserRelease is told when an Agent or a task instance is released (deleted, or its task ended), so its browser
 	// tabs close; nil does nothing.
 	BrowserRelease func(id uuid.UUID)
+	// ModelRetryWait waits before a start tries again a model its runtime did not know yet (see acpModelRetryDelays);
+	// nil waits for the time, or until ctx ends (tests pass their own).
+	ModelRetryWait func(ctx context.Context, d time.Duration) error
 }
 
 // TokenIssuer issues and revokes Agent tokens. A token is issued before Pi starts and revoked when the process stops,

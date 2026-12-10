@@ -633,3 +633,22 @@ func TestTextAroundToolCall(t *testing.T) {
 		t.Fatalf("%+v %q", r, s.String())
 	}
 }
+
+// An unknown model is agy's invalid-params answer that says so, also when wrapped; other answers are not.
+func TestIsUnknownModel(t *testing.T) {
+	for _, c := range []struct {
+		err  error
+		want bool
+	}{
+		{&acp.RPCError{Code: -32602, Message: "Unknown model ID: gemini-4-neon-xhigh"}, true},
+		{fmt.Errorf("choosing the model: %w", &acp.RPCError{Code: -32602, Message: "unknown model: x"}), true},
+		{&acp.RPCError{Code: -32602, Message: "Invalid params"}, false},
+		{&acp.RPCError{Code: -32603, Message: "Unknown model ID: x"}, false},
+		{errors.New("Unknown model ID: x (-32602)"), false},
+		{nil, false},
+	} {
+		if got := acp.IsUnknownModel(c.err); got != c.want {
+			t.Errorf("IsUnknownModel(%v) = %v", c.err, got)
+		}
+	}
+}
