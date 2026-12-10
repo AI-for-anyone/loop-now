@@ -260,21 +260,22 @@ func TestSleepCLIRealAppRestart(t *testing.T) {
 	}
 }
 
+// Every turn this test acts in is held until it has acted, and a sleep's deadline comes when the test moves it: no
+// step races the length of a turn or of a sleep.
 func TestSleepCLIRealAppNormal(t *testing.T) {
 	for _, mode := range []string{"queued_before_settled", "early_queue", "deadline_resleep"} {
 		t.Run(mode, func(t *testing.T) {
 			w := newSleepWorld(t)
+			// The hold decides when a turn ends, so no turn needs a fixed length.
+			t.Setenv("FAKEPI_PROMPT_DELAY", "")
+			turns := holdTurns(t, w)
 			s := w.start(sleepFixtureConfig)
 			defer s.stop()
 			id := s.createAgent("sleep normal")
 			l := testTaskClient(t, s, id)
-			s.console(202, "POST", "/agents/"+id+"/messages", map[string]any{"text": " !sleep=800ms !text=source"})
+			s.console(202, "POST", "/agents/"+id+"/messages", map[string]any{"text": " !text=source"})
 			st := waitRunningSleepCLI(t, s, l, false, uuid.Nil)
-			seconds := 120
-			if mode == "deadline_resleep" || mode == "early_queue" {
-				seconds = 1
-			}
-			a, first := requestSleepCLI(t, l, *st.CurrentRunID, seconds, " !sleep=800ms !text=timer")
+			a, first := requestSleepCLI(t, l, *st.CurrentRunID, 120, " !text=timer")
 			if status := s.console(200, "GET", "/agents/"+id+"/status", nil); status["busy"] != true || status["sleep"] != nil {
 				t.Fatal("requested falsely idle", status)
 			}
@@ -282,23 +283,29 @@ func TestSleepCLIRealAppNormal(t *testing.T) {
 			changed := append([]string{}, a...)
 			changed[4] = "121"
 			l.run(changed...).fails(t, "sleep_conflict", 8)
-			var originalWake *time.Time
 			if mode == "queued_before_settled" {
 				s.console(202, "POST", "/agents/"+id+"/messages", map[string]any{"text": "real queued work", "whenBusy": "queue"})
+				turns.release(t)
 			} else {
+				turns.release(t)
 				st = waitSleepCLI(t, l, func(st sleepmodel.State) bool { return st.Sleep != nil && st.Sleep.State == "sleeping" })
 				if st.CurrentRunID != nil || st.Sleep.ID != first.Sleep.ID || st.Sleep.WakeAt == nil {
 					t.Fatal(st)
 				}
-				originalWake = st.Sleep.WakeAt
 				if mode == "early_queue" {
 					s.console(201, "POST", "/inbox/messages", map[string]any{"to": "Default project/sleep normal", "text": "real Inbox wakes", "whenBusy": "queue"})
 				} else {
+					// The deadline comes now: the timer's turn is held until the next sleep is registered from it.
+					turns.hold(t)
+					if _, err := s.a.Store.Pool.Exec(context.Background(), `UPDATE agent_sleeps SET wake_at=now()-1000000 WHERE id=$1`, first.Sleep.ID); err != nil {
+						t.Fatal(err)
+					}
 					st = waitRunningSleepCLI(t, s, l, false, first.Sleep.SourceRunID)
 					_, second := requestSleepCLI(t, l, *st.CurrentRunID, 120, "")
 					if second.Sleep.Revision <= first.Sleep.Revision {
 						t.Fatal("scope revision reset")
 					}
+					turns.release(t)
 					waitSleepCLI(t, l, func(st sleepmodel.State) bool {
 						return st.Sleep != nil && st.Sleep.ID == second.Sleep.ID && st.Sleep.State == "sleeping"
 					})
@@ -306,8 +313,12 @@ func TestSleepCLIRealAppNormal(t *testing.T) {
 			}
 			s.waitIdle(id)
 			if mode == "early_queue" {
-				if delay := time.Until(*originalWake) + 100*time.Millisecond; delay > 0 {
-					time.Sleep(delay)
+				// The original deadline passes after the early wake: a scheduler pass then starts no timer turn.
+				if _, err := s.a.Store.Pool.Exec(context.Background(), `UPDATE agent_sleeps SET wake_at=now()-1000000 WHERE id=$1`, first.Sleep.ID); err != nil {
+					t.Fatal(err)
+				}
+				if err := s.a.Store.ReconcileSleeps(context.Background(), 100); err != nil {
+					t.Fatal(err)
 				}
 			}
 			sleepNativeTurns(t, waitCLISessionPath(t, w, uuid.MustParse(id)), 2)
