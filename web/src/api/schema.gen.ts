@@ -1994,6 +1994,85 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/agents/{agentId}/working-folder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agentId: components["parameters"]["AgentId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Where an Agent's working folder is on this computer
+         * @description The Agent's working folder (Agent.workingDirectory), the folder on this computer the person picked for it, where
+         *     its CLI works in its regular conversation; the root that getAgentWorkingFolderFileContent and
+         *     getAgentWorkingFolderRawFile take relative paths from. The console uses it to open the files the Agent links in
+         *     its replies, by an absolute path or by a name relative to where its CLI works. The path is given even when the
+         *     folder is gone; its files then answer 404. 404 for an Agent without a working folder.
+         */
+        get: operations["getAgentWorkingFolder"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agents/{agentId}/working-folder/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agentId: components["parameters"]["AgentId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Download a file from an Agent's working folder (raw bytes)
+         * @description Read only, with the same checks and Range support as getAgentFolderFileContent, in the folder that getAgentWorkingFolder names. 404 when the file or the folder does not exist, and for an Agent without a working folder.
+         */
+        get: operations["getAgentWorkingFolderFileContent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agents/{agentId}/working-folder/raw/{path}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agentId: components["parameters"]["AgentId"];
+                /**
+                 * @description Relative path within the folder, such as `site/index.html`. It may span several URL segments (one per folder
+                 *     level, each percent-encoded); it must not be empty, contain `..` or start with `/`.
+                 */
+                path: components["parameters"]["FolderRawPath"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Open a file of an Agent's working folder in a browser tab, sandboxed
+         * @description Serves one file of the folder that getAgentWorkingFolder names as getAgentFolderRawFile does: the same content
+         *     types, the same path rules (inside the folder only, no `..`, no way out through a symlink; a directory answers
+         *     422), the sandbox headers on every response, the size limit, video and audio, Range and conditional requests.
+         *     Read only; reading never creates the folder. 404 when the file or the folder does not exist, and for an Agent
+         *     without a working folder. The console opens files the Agent links in its replies with it.
+         */
+        get: operations["getAgentWorkingFolderRawFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/projects/{projectId}/context-folder": {
         parameters: {
             query?: never;
@@ -15316,6 +15395,138 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    getAgentWorkingFolder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agentId: components["parameters"]["AgentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The folder's location */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderLocation"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getAgentWorkingFolderFileContent: {
+        parameters: {
+            query: {
+                /** @description Relative path within the folder, such as `docs/intro.md`; must not be empty, contain `..` or start with `/` */
+                path: components["parameters"]["FolderEntryPath"];
+            };
+            header?: never;
+            path: {
+                agentId: components["parameters"]["AgentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description File content */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description The requested byte range */
+            206: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationFailed"];
+        };
+    };
+    getAgentWorkingFolderRawFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agentId: components["parameters"]["AgentId"];
+                /**
+                 * @description Relative path within the folder, such as `site/index.html`. It may span several URL segments (one per folder
+                 *     level, each percent-encoded); it must not be empty, contain `..` or start with `/`.
+                 */
+                path: components["parameters"]["FolderRawPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    "Content-Security-Policy": components["headers"]["RawFileSandbox"];
+                    "X-Content-Type-Options": components["headers"]["RawFileNoSniff"];
+                    "Referrer-Policy": components["headers"]["RawFileNoReferrer"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string;
+                };
+            };
+            /** @description The requested byte range */
+            206: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    "Content-Security-Policy": components["headers"]["RawFileSandbox"];
+                    "X-Content-Type-Options": components["headers"]["RawFileNoSniff"];
+                    "Referrer-Policy": components["headers"]["RawFileNoReferrer"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string;
+                };
+            };
+            /** @description Not modified since the time the client sent */
+            304: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    "Content-Security-Policy": components["headers"]["RawFileSandbox"];
+                    "X-Content-Type-Options": components["headers"]["RawFileNoSniff"];
+                    "Referrer-Policy": components["headers"]["RawFileNoReferrer"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["PayloadTooLarge"];
+            422: components["responses"]["ValidationFailed"];
         };
     };
     getProjectContextFolder: {
