@@ -67,6 +67,19 @@ describe("a tab's side of the shared streams", () => {
     expect(w.sent.at(-1)).toEqual({ kind: 'unsubscribe', sub: 2 })
   })
 
+  it('a state that comes late for a stream the tab already left goes nowhere; the stream it moved to gets its own', () => {
+    const w = fakeWorker()
+    const s = streams({ connect: () => w.worker })
+    const left = recorder(), next = recorder()
+    s.subscribe('agent:a1', AGENT_EVENT_NAMES, left.options)()
+    s.subscribe('agent:a2', AGENT_EVENT_NAMES, next.options)
+    w.say({ kind: 'state', sub: 1, state: 'open' })
+    expect(left.states).toEqual(['connecting'])
+    expect(next.states).toEqual(['connecting'])
+    w.say({ kind: 'state', sub: 2, state: 'open' })
+    expect(next.states).toEqual(['connecting', 'open'])
+  })
+
   it('a stream closed for good asks the caller whether to retry; one that declines is closed', async () => {
     const w = fakeWorker()
     const s = streams({ connect: () => w.worker })

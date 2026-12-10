@@ -55,8 +55,9 @@ interface Connection {
   endpoint: string
   entries: Map<string, Entry>
   source: EventSource | null
-  // The streams the current connection carries.
-  carried: Set<string>
+  // The streams the current connection carries, each with the entry it was asked for: a stream left and asked for again since then
+  // has a new entry, which the connection doesn't carry yet (it joins with the next set change and starts with a snapshot).
+  carried: Map<string, Entry>
   change: ReturnType<typeof setTimeout> | null
 }
 
@@ -64,6 +65,7 @@ interface Connection {
 // the new list and each stream's position as the cursor: streams in both sets go on where they were, new ones start with their
 // snapshot, and the subscribers of the streams that go on see nothing of the swap. The browser's own reconnect resumes every stream
 // (the SSE id is the combined cursor). A stream.error closes that stream alone; the connection closing for good closes all of them.
+// An event of a stream means its connection is open, so it reports open too (once: states are reported when they change).
 export class MultiplexedTransport implements StreamTransport {
   private connections = new Map<string, Connection>()
 
@@ -72,7 +74,7 @@ export class MultiplexedTransport implements StreamTransport {
   open(request: StreamRequest, sink: StreamSink) {
     let connection = this.connections.get(request.endpoint)
     if (!connection) {
-      connection = { endpoint: request.endpoint, entries: new Map(), source: null, carried: new Set(), change: null }
+      connection = { endpoint: request.endpoint, entries: new Map(), source: null, carried: new Map(), change: null }
       this.connections.set(request.endpoint, connection)
     }
     connection.entries.set(request.stream, { request, sink, status: 'active', position: null, reported: null, started: false, retries: 0, timer: null })
@@ -172,27 +174,34 @@ export class MultiplexedTransport implements StreamTransport {
     return url.href
   }
 
+  // The entry the current connection carries for a stream, while it is still the one wanted for it.
+  private carriedEntry(connection: Connection, stream: string) {
+    const entry = connection.carried.get(stream)
+    return entry !== undefined && connection.entries.get(stream) === entry ? entry : undefined
+  }
+
   private connect(connection: Connection) {
     if (this.connections.get(connection.endpoint) !== connection) return
     const wanted = [...connection.entries.values()].filter((entry) => entry.status === 'active').slice(0, MAX_STREAMS)
     const names = wanted.map((entry) => entry.request.stream)
-    const same = connection.source !== null && names.length === connection.carried.size && names.every((name) => connection.carried.has(name))
+    // The same entries, not only the same names: a stream left and asked for again within one set change is new to the connection.
+    const same = connection.source !== null && wanted.length === connection.carried.size && wanted.every((entry) => connection.carried.get(entry.request.stream) === entry)
     if (same) return
     connection.source?.close()
     connection.source = null
     const before = connection.carried
-    connection.carried = new Set(names)
+    connection.carried = new Map(wanted.map((entry) => [entry.request.stream, entry]))
     if (wanted.length === 0) return
     const cursor = wanted.flatMap((entry) => (entry.position === null ? [] : [`${entry.request.stream}=${entry.position}`])).join(';')
     for (const entry of wanted) {
       if (entry.position === null) entry.sink.restart()
       // A stream that goes on over the new connection keeps its state; one that joins it is connecting.
-      if (!before.has(entry.request.stream) || entry.reported !== 'open') this.report(entry, entry.started ? 'reconnecting' : 'connecting')
+      if (before.get(entry.request.stream) !== entry || entry.reported !== 'open') this.report(entry, entry.started ? 'reconnecting' : 'connecting')
       entry.started = true
     }
     const es = this.create(this.url(connection.endpoint, names, cursor))
     connection.source = es
-    const carriedEntries = () => [...connection.carried].flatMap((name) => connection.entries.get(name) ?? [])
+    const carriedEntries = () => [...connection.carried.keys()].flatMap((name) => this.carriedEntry(connection, name) ?? [])
     es.onopen = () => {
       if (connection.source !== es) return
       for (const entry of carriedEntries()) this.report(entry, 'open')
@@ -206,25 +215,26 @@ export class MultiplexedTransport implements StreamTransport {
       es.close()
       connection.source = null
       const closed = carriedEntries()
-      connection.carried = new Set()
+      connection.carried = new Map()
       for (const entry of closed) this.closeEntry(entry)
     }
     es.addEventListener('event', (message) => {
       if (connection.source !== es) return
       const event = parse((message as MessageEvent<string>).data)
-      const entry = event && connection.carried.has(event.stream) ? connection.entries.get(event.stream) : undefined
+      const entry = event ? this.carriedEntry(connection, event.stream) : undefined
       if (!event || !entry || entry.status !== 'active') return
       entry.position = event.id
       entry.retries = 0
+      this.report(entry, 'open')
       if (entry.request.names.includes(event.event)) entry.sink.event(event.event, event.id, JSON.stringify(event.data))
     })
     es.addEventListener('stream.error', (message) => {
       if (connection.source !== es) return
       const stream = (parseObject((message as MessageEvent<string>).data) as { stream?: unknown } | null)?.stream
-      const entry = typeof stream === 'string' && connection.carried.has(stream) ? connection.entries.get(stream) : undefined
+      const entry = typeof stream === 'string' ? this.carriedEntry(connection, stream) : undefined
       if (!entry) return
       // The server no longer follows it on this connection.
-      connection.carried.delete(stream as string)
+      connection.carried.delete(entry.request.stream)
       this.closeEntry(entry)
     })
   }
