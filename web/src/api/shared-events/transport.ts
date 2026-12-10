@@ -46,7 +46,9 @@ interface Entry {
   // The stream's own id of the last event received: where it resumes; null when it starts with a snapshot.
   position: string | null
   reported: 'connecting' | 'open' | 'reconnecting' | null
-  started: boolean
+  // Whether a new connection for it is a reconnect: it has been open, or a connection for it failed, before. Until then it is
+  // connecting, however often the set of streams changes while the server hasn't answered yet.
+  reconnects: boolean
   retries: number
   timer: ReturnType<typeof setTimeout> | null
 }
@@ -77,7 +79,7 @@ export class MultiplexedTransport implements StreamTransport {
       connection = { endpoint: request.endpoint, entries: new Map(), source: null, carried: new Map(), change: null }
       this.connections.set(request.endpoint, connection)
     }
-    connection.entries.set(request.stream, { request, sink, status: 'active', position: null, reported: null, started: false, retries: 0, timer: null })
+    connection.entries.set(request.stream, { request, sink, status: 'active', position: null, reported: null, reconnects: false, retries: 0, timer: null })
     this.schedule(connection)
   }
 
@@ -162,6 +164,7 @@ export class MultiplexedTransport implements StreamTransport {
   }
 
   private report(entry: Entry, state: 'connecting' | 'open' | 'reconnecting') {
+    if (state !== 'connecting') entry.reconnects = true
     if (entry.reported === state) return
     entry.reported = state
     entry.sink.state(state)
@@ -196,8 +199,7 @@ export class MultiplexedTransport implements StreamTransport {
     for (const entry of wanted) {
       if (entry.position === null) entry.sink.restart()
       // A stream that goes on over the new connection keeps its state; one that joins it is connecting.
-      if (before.get(entry.request.stream) !== entry || entry.reported !== 'open') this.report(entry, entry.started ? 'reconnecting' : 'connecting')
-      entry.started = true
+      if (before.get(entry.request.stream) !== entry || entry.reported !== 'open') this.report(entry, entry.reconnects ? 'reconnecting' : 'connecting')
     }
     const es = this.create(this.url(connection.endpoint, names, cursor))
     connection.source = es
@@ -243,6 +245,7 @@ export class MultiplexedTransport implements StreamTransport {
     entry.status = 'closed'
     entry.position = null
     entry.reported = 'reconnecting'
+    entry.reconnects = true
     entry.sink.closed()
   }
 }
