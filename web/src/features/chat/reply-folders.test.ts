@@ -126,6 +126,18 @@ describe('Reply paths in further folders', () => {
     }
   })
 
+  it('gives an absolute path to the most specific folder that holds it, the own folder included: a working folder inside it is its own', () => {
+    const INNER = `${OWN}/cn-site`
+    expect(classifyMarkdownLinkHref(`${INNER}/nested.md`, [OWN], true, [INNER])).toEqual({ kind: 'local', relativePath: `${INNER}/nested.md`, trailingSlash: false, suffix: '' })
+    expect(classifyMarkdownLinkHref(`file://${INNER}/nested.md`, [OWN], true, [INNER])).toMatchObject({ kind: 'local', relativePath: `${INNER}/nested.md` })
+    expect(classifyInlineCodePath(`${INNER}/nested.md`, [OWN], true, [INNER])).toMatchObject({ kind: 'local', relativePath: `${INNER}/nested.md` })
+    expect(classifyMarkdownImageSource(`${INNER}/shot.png`, [OWN], [INNER])).toEqual({ kind: 'local', relativePath: `${INNER}/shot.png` })
+    expect(classifyMarkdownLinkHref(INNER, [OWN], true, [INNER])).toMatchObject({ kind: 'local', relativePath: INNER })
+    // The rest of the own folder stays its own, and so does the own folder inside a further folder.
+    expect(classifyMarkdownLinkHref(`${OWN}/cn-site2/a.md`, [OWN], true, [INNER])).toMatchObject({ kind: 'local', relativePath: 'cn-site2/a.md' })
+    expect(classifyMarkdownLinkHref(`${OWN}/notes.md`, [OWN], true, ['/var/work'])).toMatchObject({ kind: 'local', relativePath: 'notes.md' })
+  })
+
   it('looks a bare name up in the task workspace first, then the own folder, then the context folder; the first that has it wins', async () => {
     const files: Record<string, string[]> = {
       '/tasks/t1/nodes/n1/workspace': ['AGENTS.md', 'web/app.ts'],

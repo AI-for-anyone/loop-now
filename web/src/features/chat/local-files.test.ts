@@ -147,6 +147,29 @@ describe('local reply file link classification', () => {
     ])
   })
 
+  it('keeps a file name that mixes Chinese and ASCII whole in text, so a name is never cut to its ASCII tail', () => {
+    const name = 'CN站-Roadmap.md' // check-english: zh (the reported file name)
+    const local = (raw: string) => ({ kind: 'local', raw, relativePath: raw, trailingSlash: false, suffix: '', certain: false })
+    // After Chinese punctuation, after a space and right after Chinese prose: the name starts where its ASCII part does.
+    expect(splitBareLocalPaths(`只写文件名：${name}；在 ${name}，见报告${name}。`, ROOTS)).toEqual([ // check-english: zh (Chinese prose around the name)
+      { kind: 'text', value: '只写文件名：' }, // check-english: zh (Chinese prose around the name)
+      local(name),
+      { kind: 'text', value: '；在 ' }, // check-english: zh (Chinese prose around the name)
+      local(name),
+      { kind: 'text', value: '，见报告' }, // check-english: zh (Chinese prose around the name)
+      local(name),
+      { kind: 'text', value: '。' }, // check-english: zh (Chinese prose around the name)
+    ])
+    // Chinese after the ASCII part, and a Chinese name with an ASCII tail after a space or punctuation: the whole name.
+    expect(splitBareLocalPaths('Roadmap-站.md and 清单-v2.md、计划_v3.md', ROOTS)).toEqual([ // check-english: zh (Chinese file names)
+      local('Roadmap-站.md'), // check-english: zh (Chinese file names)
+      { kind: 'text', value: ' and ' },
+      local('清单-v2.md'), // check-english: zh (Chinese file names)
+      { kind: 'text', value: '、' }, // check-english: zh (Chinese punctuation)
+      local('计划_v3.md'), // check-english: zh (Chinese file names)
+    ])
+  })
+
   it('probes raw HEAD and directory entries to distinguish files, directories, missing files, oversized files, and escaping symlinks', async () => {
     server.use(
       http.head(apiUrl('/agents/a1/folder/raw/*'), ({ request }) => {

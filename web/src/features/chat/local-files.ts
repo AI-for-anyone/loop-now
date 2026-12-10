@@ -223,6 +223,23 @@ export function classifyInlineCodePath(
 
 const TRAILING_PUNCT = /[.,;!?]+$/
 
+// Chinese, Japanese and Korean letters (kana, CJK ideographs, Hangul). A bare relative name may contain them after its first
+// character: Chinese prose has no spaces, so ASCII right after Chinese prose starts a name (prose, then pelican.html), while ASCII
+// followed by Chinese letters stays one name (CN, an ideograph, -Roadmap.md).
+const CJK_LETTERS = '\\u3040-\\u30FF\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uF900-\\uFAFF\\uAC00-\\uD7AF'
+const CJK_LETTER = new RegExp(`[${CJK_LETTERS}]`)
+const NAME_CHAR = new RegExp(`[A-Za-z0-9._~+${CJK_LETTERS}-]`)
+const NAME_SEGMENT = `[A-Za-z0-9._~+-][A-Za-z0-9._~+${CJK_LETTERS}-]*`
+
+// Where a bare relative name found at start really starts: a name that begins with a separator (-, _, ., ~, +) right after CJK
+// letters continues to the left (two ideographs, then -v2.md), over those letters and the ASCII name characters, not before from.
+function bareNameStart(text: string, start: number, from: number): number {
+  if (start <= from || /^[A-Za-z0-9]/.test(text[start]!) || !CJK_LETTER.test(text[start - 1]!)) return start
+  let at = start
+  while (at > from && NAME_CHAR.test(text[at - 1]!)) at--
+  return at
+}
+
 function trimBareRaw(raw: string): string {
   let trimmed = raw.replace(TRAILING_PUNCT, '')
   if (trimmed.endsWith(':') && !/^[a-zA-Z]:$/.test(trimmed)) trimmed = trimmed.slice(0, -1)
@@ -257,16 +274,21 @@ export function splitBareLocalPaths(
   branches.push(`[A-Za-z]:[/\\\\][^\\s"'\`<>()[\\]{}${CJK_PUNCT}]+`)
   branches.push(`/(?:${OUTSIDE_POSIX_ROOT_PATTERN})/[^\\s"'\`<>()[\\]{}${CJK_PUNCT}]+`)
   branches.push(`(?:\\.\\.[/\\\\])+[A-Za-z0-9._~+/-]+`)
-  branches.push(`(?:\\./)?(?:[A-Za-z0-9._~+-]+/)*[A-Za-z0-9._~+-]+\\.(?:${KNOWN_FILE_EXT_PATTERN})(?=$|[\\s,;!?\\)\\]}'"\`<>:${CJK_PUNCT}]|\\.(?![A-Za-z0-9_/-]))`)
+  branches.push(`(?:\\./)?(?:${NAME_SEGMENT}/)*${NAME_SEGMENT}\\.(?:${KNOWN_FILE_EXT_PATTERN})(?=$|[\\s,;!?\\)\\]}'"\`<>:${CJK_PUNCT}]|\\.(?![A-Za-z0-9_/-]))`)
 
   const regex = new RegExp(branches.join('|'), 'gi')
   const parts: BareLocalPart[] = []
   let last = 0
 
   for (const match of text.matchAll(regex)) {
-    const start = match.index
-    const raw = trimBareRaw(match[0]!)
+    let start = match.index
+    let raw = trimBareRaw(match[0]!)
     if (!raw) continue
+    if (!/^(?:file:\/\/|[/\\]|[A-Za-z]:|\.\.?[/\\])/i.test(raw)) {
+      const from = bareNameStart(text, start, last)
+      raw = text.slice(from, start) + raw
+      start = from
+    }
 
     // Check left boundary: do not match inside a longer word, email, URL, or path prefix.
     if (start > 0) {

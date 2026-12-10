@@ -204,6 +204,8 @@ describe('Reply links into the project context folder, local directories and the
     const reply = [
       `The notes are in [${name}](${WORK}/${name}); as a URL [file](${encodeURI(`file://${WORK}/${name}`)})`,
       '',
+      `只写文件名：${name}；`, // check-english: zh (the name in Chinese prose, as the Agent wrote it)
+      '',
       `By name: \`${name}\` · [Named](${name}) · [Same](same.md) · [Notes](notes.md) · [Report](report.md) · [Local](local-only.md)`,
       '',
       `Nested: [Plan](<${WORK}/docs/plan.md>) · beside it: [Sibling](<${PARENT}/other/a.md>) · own by path: [Pinned](${own}/same.md)`,
@@ -233,7 +235,7 @@ describe('Reply links into the project context folder, local directories and the
           }),
         ),
         http.get(apiUrl(`/projects/${defaultProject.id}/context-folder`), () => HttpResponse.json({ path: CONTEXT, realPath: CONTEXT })),
-        rawHead(`/agents/${agent.id}/working-folder`, [name, 'same.md', 'docs/plan.md', 'shot.png', 'own.png']),
+        rawHead(`/agents/${agent.id}/working-folder`, [name, '-Roadmap.md', 'same.md', 'docs/plan.md', 'shot.png', 'own.png']),
         rawHead(`/agents/${agent.id}/folder`, ['same.md', 'notes.md', 'shot.png', 'own.png']),
         rawHead(`/projects/${defaultProject.id}/context-folder`, ['notes.md', 'report.md']),
         rawHead(`/projects/${defaultProject.id}/local-directories`, [`${LOCAL.slice(1)}/local-only.md`, `${PARENT.slice(1)}/other/a.md`]),
@@ -260,6 +262,8 @@ describe('Reply links into the project context folder, local directories and the
       const links = await screen.findAllByRole('link', { name: text })
       for (const link of links) expect(link, text).toHaveAttribute('href', href)
     }
+    // The whole name in prose opens it, never a file named by its ASCII tail.
+    expect(document.querySelector(`a[href="${agentWorkingFolderRawURL(agent.id, '-Roadmap.md')}"]`)).toBeNull()
     for (const text of ['Gone', 'Gone by path']) {
       await waitFor(() => expect(screen.getByText(text).closest('[title]'), text).toHaveAttribute('title', MISSING))
     }
@@ -272,6 +276,39 @@ describe('Reply links into the project context folder, local directories and the
     await waitFor(() => expect(imageFetches).toContain('folder:own.png'))
     expect(imageFetches).not.toContain('folder:shot.png')
     expect(imageFetches).not.toContain('working-folder:own.png')
+  })
+
+  it("opens a working folder inside the Agent's own folder as the working folder, by path and by name alike, with one card per file", async () => {
+    const agent = makeAgent({ name: 'manager', projectId: defaultProject.id })
+    const own = `/var/work/agents/${agent.id}/workspace`
+    const inner = `${own}/cn-site`
+    const named = { ...agent, workingDirectory: inner }
+    const run = makeRun()
+    const reply = [`[ByPath](${inner}/nested.md)`, '', '[ByName](nested.md)', '', `Text: ${inner}/nested.md and nested.md`].join('\n')
+    const { container } = await renderChat({
+      agent: named,
+      messages: [makeMessage({ text: 'Where is it?', run }), makeMessage({ role: 'assistant', text: reply, run })],
+      handlers: [
+        http.get(apiUrl(`/agents/${agent.id}/folder`), () => HttpResponse.json({ path: own, realPath: own })),
+        http.get(apiUrl(`/agents/${agent.id}/working-folder`), () => HttpResponse.json({ path: inner, realPath: inner })),
+        http.get(apiUrl(`/agents/${agent.id}/local-directories`), () =>
+          HttpResponse.json({ revision: 0, directories: [], projectId: defaultProject.id, inherited: [] }),
+        ),
+        http.get(apiUrl(`/projects/${defaultProject.id}/context-folder`), () => HttpResponse.json({ path: CONTEXT, realPath: CONTEXT })),
+        rawHead(`/agents/${agent.id}/working-folder`, ['nested.md']),
+        rawHead(`/agents/${agent.id}/folder`, ['cn-site/nested.md']),
+      ],
+    })
+    const href = agentWorkingFolderRawURL(agent.id, 'nested.md')
+    expect(await screen.findByRole('link', { name: 'ByPath' })).toHaveAttribute('href', href)
+    expect(await screen.findByRole('link', { name: 'ByName' })).toHaveAttribute('href', href)
+    for (const link of await screen.findAllByRole('link', { name: `${inner}/nested.md` })) expect(link).toHaveAttribute('href', href)
+    await waitFor(() => expect(container.querySelectorAll(`[data-md-file-card="${inner}/nested.md"]`)).toHaveLength(1))
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    expect(container.querySelectorAll('[data-md-file-card]')).toHaveLength(1)
+    expect(container.querySelector(`a[href="${agentFolderRawURL(agent.id, 'cn-site/nested.md')}"]`)).toBeNull()
   })
 
   it('never asks for a working folder of an Agent without one, and its bare names keep their order', async () => {

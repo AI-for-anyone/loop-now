@@ -227,9 +227,10 @@ function normalizeAbsoluteForMatch(raw: string): NormalizedAbsolute | null {
   return { normalized: prefix + suffix, key: keyPrefix + suffix }
 }
 
-// If raw is an absolute path (or file:// URL) inside or equal to one of roots, return its normalized folder-relative POSIX path
-// (or 'root' when equal to a root itself); else, inside or equal to one of others (the further folders' roots), the normalized
-// absolute path itself (a reply path, see ReplyFolderContext.others); else null.
+// If raw is an absolute path (or file:// URL) in the reply's folders, the folder with the most specific root that holds it decides
+// (the own folder on a tie; one may lie inside another, as a working folder inside the Agent's own folder): inside or equal to one of
+// roots, its normalized folder-relative POSIX path (or 'root' when equal to a root itself); inside or equal to one of others (the
+// further folders' roots), the normalized absolute path itself (a reply path, see ReplyFolderContext.others); else null.
 export function resolveAbsoluteOrRoot(raw: string, roots: readonly string[], others: readonly string[] = []): string | 'root' | null {
   const trimmed = raw.trim()
   if (!trimmed || (roots.length === 0 && others.length === 0)) return null
@@ -237,23 +238,19 @@ export function resolveAbsoluteOrRoot(raw: string, roots: readonly string[], oth
   const candidate = normalizeAbsoluteForMatch(unwrapped)
   if (!candidate) return null
 
-  const normalizedRoots = roots
-    .map(normalizeAbsoluteForMatch)
-    .filter((item): item is NormalizedAbsolute => item !== null)
-    .sort((a, b) => b.key.length - a.key.length)
+  const holds = (root: NormalizedAbsolute) => candidate.key === root.key || candidate.key.startsWith(`${root.key}/`)
+  const normalize = (list: readonly string[]) =>
+    list.map(normalizeAbsoluteForMatch).filter((item): item is NormalizedAbsolute => item !== null && holds(item))
+  const own = normalize(roots).sort((a, b) => b.key.length - a.key.length)
+  const further = Math.max(-1, ...normalize(others).map((root) => root.key.length))
 
-  for (const root of normalizedRoots) {
+  for (const root of own) {
+    if (root.key.length < further) break
     if (candidate.key === root.key) return 'root'
-    if (!candidate.key.startsWith(`${root.key}/`)) continue
-    const rel = candidate.normalized.slice(root.normalized.length + 1)
-    const clean = normalizeRelativePath(rel)
+    const clean = normalizeRelativePath(candidate.normalized.slice(root.normalized.length + 1))
     if (clean) return clean
   }
-  for (const other of others) {
-    const root = normalizeAbsoluteForMatch(other)
-    if (root && (candidate.key === root.key || candidate.key.startsWith(`${root.key}/`))) return candidate.normalized
-  }
-  return null
+  return further >= 0 ? candidate.normalized : null
 }
 
 // If raw is an absolute path (or file:// URL) strictly inside one of roots, return its normalized folder-relative POSIX path (inside
