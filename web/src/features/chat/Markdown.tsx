@@ -10,8 +10,8 @@ import { ImagePreviewDialog } from '@/features/images/ImagePreview'
 import { cn } from '@/lib/utils'
 import { FileCardList, LocalFileCardStrip, MediaCard, MissingFileCard } from './FileCards'
 import { MermaidBlock } from './MermaidBlock'
-import { cardGivesWay, createLocalProbeStore, useLocalEntryStatus, type LocalProbeStore } from './local-files'
-import { useLocalFolderImage, useLocalFolderImages, type ReplyFolderContext } from './local-images'
+import { cardGivesWay, createLocalProbeStore, useLocalEntryStatus, type LocalProbeStore, type ShorterName } from './local-files'
+import { isAbsoluteReplyPath, useLocalFolderImage, useLocalFolderImages, type ReplyFolderContext } from './local-images'
 import { rehypeImageRows } from './rehype-image-rows'
 import { rehypeLeadLabel } from './rehype-lead-label'
 import { rehypeLocalFiles, type FileCardCandidate } from './rehype-local-files'
@@ -180,6 +180,8 @@ type MarkdownLinkProps = ComponentProps<'a'> & ExtraProps & {
   'data-md-local-trailing-slash'?: string
   'data-md-local-anchored'?: string
   'data-md-local-suffix'?: string
+  'data-md-local-lead'?: string
+  'data-md-local-shorter'?: string
   'data-md-local-outside'?: string
   'data-md-local-pending'?: string
 }
@@ -236,6 +238,7 @@ function LocalFileLink({
   suffix,
   origin,
   title,
+  shorter,
   children,
 }: {
   relativePath: string
@@ -245,6 +248,9 @@ function LocalFileLink({
   suffix: string
   origin: LocalOrigin
   title?: string
+  // A bare name's shorter reading (see ShorterName): when the whole name is not a file or folder, its lead stays text and the rest
+  // links as that name.
+  shorter?: ShorterName
   children: ReactNode
 }) {
   const folder = useContext(ReplyFolder)
@@ -255,6 +261,18 @@ function LocalFileLink({
   const certain = origin === 'link' || origin === 'code-certain' || origin === 'bare-certain'
 
   if (status === 'loading') return <span>{children}</span>
+  if (shorter && status.kind !== 'file' && status.kind !== 'dir' && status.kind !== 'too-large') {
+    const text = typeof children === 'string' ? children : Array.isArray(children) && typeof children[0] === 'string' ? children.join('') : null
+    const rest = text?.startsWith(shorter.lead) ? text.slice(shorter.lead.length) : shorter.relativePath
+    return (
+      <>
+        {shorter.lead}
+        <LocalFileLink relativePath={shorter.relativePath} trailingSlash={false} anchored={false} suffix={suffix} origin={origin} title={title}>
+          {rest}
+        </LocalFileLink>
+      </>
+    )
+  }
   if (status.kind === 'file' && folder?.rawURL) {
     const at = status.at ?? relativePath
     const href = `${folder.rawURL(at)}${suffix}`
@@ -299,6 +317,8 @@ function Link(allProps: MarkdownLinkProps) {
     'data-md-local-trailing-slash': trailingSlash,
     'data-md-local-anchored': localAnchored,
     'data-md-local-suffix': suffix,
+    'data-md-local-lead': localLead,
+    'data-md-local-shorter': localShorter,
     'data-md-local-outside': localOutside,
     'data-md-local-pending': localPending,
     ...props
@@ -321,6 +341,7 @@ function Link(allProps: MarkdownLinkProps) {
         suffix={suffix ?? ''}
         origin={localOrigin ?? 'link'}
         title={props.title}
+        shorter={localLead !== undefined && localShorter !== undefined ? { lead: localLead, relativePath: localShorter } : undefined}
       >
         {children}
       </LocalFileLink>
@@ -340,7 +361,11 @@ function Link(allProps: MarkdownLinkProps) {
   return <a {...props} href={href}>{body}</a>
 }
 
-type MarkdownImageProps = ComponentProps<'img'> & ExtraProps & { 'data-md-block-image'?: string; 'data-md-local-path'?: string }
+type MarkdownImageProps = ComponentProps<'img'> & ExtraProps & {
+  'data-md-block-image'?: string
+  'data-md-local-path'?: string
+  'data-md-local-anchored'?: string
+}
 
 // Shared clickable thumbnail + lightbox preview used by both external Markdown images and local folder images.
 function ReplyImageThumbnail({
@@ -416,26 +441,37 @@ function ReplyImageThumbnail({
   )
 }
 
-// Local Markdown image loaded through the Agent or task node folder content endpoint: missing files, outside paths, or files over the
-// preview limit show no thumbnail (keeping alt text only when present).
+// Local Markdown image loaded through the content endpoint of the folder it is in: missing files, outside paths, or files over the
+// preview limit show no thumbnail (keeping alt text only when present). A bare name (not anchored, see isAnchoredPath) waits until the
+// reply's folders are known and, when further folders take bare names, is looked for as links are: the first folder that has it is
+// where it loads from. Its name is complete once the image is parsed, so it is looked for while the reply still streams.
 function LocalFolderImage({
   relativePath,
+  anchored,
   alt,
   title,
   className,
   block,
 }: {
   relativePath: string
+  anchored: boolean
   alt: string
   title?: string
   className?: string
   block: boolean
 }) {
   const folder = useContext(ReplyFolder)
-  const { status, src, contentURL } = useLocalFolderImage(folder, relativePath)
+  const store = useContext(ProbeStore)
+  const bare = !anchored && !isAbsoluteReplyPath(relativePath)
+  const lookup = bare && Boolean(folder && (folder.rootsReady === false || folder.others?.some((other) => other.relativeNames)))
+  const found = useLocalEntryStatus(lookup ? folder : undefined, relativePath, false, false, store)
+  const waiting = lookup && found === 'loading'
+  const missing = lookup && found !== 'loading' && found.kind === 'missing'
+  const path = lookup && found !== 'loading' && 'at' in found && found.at ? found.at : relativePath
+  const { status, src, contentURL } = useLocalFolderImage(waiting || missing ? undefined : folder, path)
   const [brokenSrc, setBrokenSrc] = useState<string | null>(null)
 
-  if (status === 'loading') return null
+  if (waiting || status === 'loading') return null
   if (status === 'error' || !src || brokenSrc === src) {
     return alt ? <span>{alt}</span> : null
   }
@@ -446,7 +482,7 @@ function LocalFolderImage({
       title={title}
       className={className}
       block={block}
-      originalHref={folder?.rawURL?.(relativePath) ?? contentURL ?? undefined}
+      originalHref={folder?.rawURL?.(path) ?? contentURL ?? undefined}
       onError={() => setBrokenSrc(src)}
     />
   )
@@ -579,12 +615,30 @@ function MarkdownDiv(allProps: MarkdownDivProps) {
 // Reply images render as rounded thumbnails capped at 240px high and 360px wide, keeping aspect ratio; click or Enter opens the shared
 // preview dialog. Images that fail to load (or have a blocked URL) show their alt text in a small box instead of an empty frame.
 function Image(allProps: MarkdownImageProps) {
-  const { src, alt = '', title, className, 'data-md-block-image': blockAttr, 'data-md-local-path': localPath, ...props } = withoutNode(allProps)
+  const {
+    src,
+    alt = '',
+    title,
+    className,
+    'data-md-block-image': blockAttr,
+    'data-md-local-path': localPath,
+    'data-md-local-anchored': localAnchored,
+    ...props
+  } = withoutNode(allProps)
   const block = blockAttr !== undefined
   const [failedSrc, setFailedSrc] = useState<string | null>(null)
 
   if (localPath !== undefined) {
-    return <LocalFolderImage relativePath={localPath} alt={alt} title={title} className={className} block={block} />
+    return (
+      <LocalFolderImage
+        relativePath={localPath}
+        anchored={localAnchored !== undefined}
+        alt={alt}
+        title={title}
+        className={className}
+        block={block}
+      />
+    )
   }
 
   const failed = !src || failedSrc === src

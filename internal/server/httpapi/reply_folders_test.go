@@ -213,3 +213,56 @@ func TestTaskNodeWorkspace(t *testing.T) {
 	e.expect(200, "GET", at(withWorkspace, inBranch), nil)
 	e.expect(404, "GET", at(withWorkspace, inBranch)+"/raw/branch.txt", nil)
 }
+
+// An Agent's working folder (the folder its CLI works in) tells where it is and serves its files read only, with the
+// same rules as the Agent folder; an Agent without one answers 404, still sandboxed.
+func TestAgentWorkingFolder(t *testing.T) {
+	e := newEnv(t)
+	dir := t.TempDir()
+	model := map[string]string{"provider": "anthropic", "modelId": "claude-x"}
+	with := decode[apitypes.Agent](t, e.expect(201, "POST", e.agents(), map[string]any{"name": "Site", "model": model, "workingDirectory": dir}))
+	without := decode[apitypes.Agent](t, e.expect(201, "POST", e.agents(), map[string]any{"name": "Plain", "model": model}))
+	at := func(a uuid.UUID) string { return "/agents/" + a.String() + "/working-folder" }
+
+	loc := decode[apitypes.FolderLocation](t, e.expect(200, "GET", at(with.ID), nil))
+	if real, _ := filepath.EvalSymlinks(dir); loc.Path != dir || loc.RealPath != real {
+		t.Fatalf("location: %+v, want %q", loc, dir)
+	}
+	checkReadOnlyRawFolder(t, e, at(with.ID), dir)
+	if _, body, _ := e.do("GET", at(with.ID)+"/content?path=sub/style.css", nil); string(body) != "body{color:red}" {
+		t.Fatalf("content: %q", body)
+	}
+	e.expect(422, "GET", at(with.ID)+"/content?path=../x", nil)
+	e.expect(422, "GET", at(with.ID)+"/content?path=escape.txt", nil)
+
+	// No working folder, an unknown Agent: 404, still sandboxed.
+	e.expect(404, "GET", at(without.ID), nil)
+	e.expect(404, "GET", at(without.ID)+"/content?path=a.txt", nil)
+	for _, p := range []string{at(without.ID) + "/raw/a.txt", at(uuid.New()) + "/raw/a.txt"} {
+		code, _, h := e.do("GET", p, nil)
+		if code != 404 {
+			t.Errorf("%s: %d", p, code)
+		}
+		checkRawHeaders(t, p, h)
+	}
+
+	// A working folder that was deleted answers 404 for its files, and reading never creates it; cleared, it is gone.
+	gone := filepath.Join(t.TempDir(), "gone")
+	if err := os.Mkdir(gone, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	moved := decode[apitypes.Agent](t, e.expect(200, "PATCH", "/agents/"+with.ID.String(), map[string]any{"workingDirectory": gone}))
+	if moved.WorkingDirectory == nil || *moved.WorkingDirectory != gone {
+		t.Fatalf("moved: %+v", moved.WorkingDirectory)
+	}
+	if err := os.Remove(gone); err != nil {
+		t.Fatal(err)
+	}
+	e.expect(200, "GET", at(with.ID), nil)
+	e.expect(404, "GET", at(with.ID)+"/raw/page.html", nil)
+	if _, err := os.Stat(gone); !os.IsNotExist(err) {
+		t.Fatalf("reading created the working folder: %v", err)
+	}
+	e.expect(200, "PATCH", "/agents/"+with.ID.String(), map[string]any{"workingDirectory": nil})
+	e.expect(404, "GET", at(with.ID), nil)
+}

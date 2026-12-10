@@ -25,6 +25,23 @@ func (s *Server) agentFolder(r *http.Request) (folders.Folder, error) {
 	return s.Folders.AgentFolder(r.Context(), id)
 }
 
+// agentWorkingFolder is the working folder the person picked for the Agent (Agent.workingDirectory), where its CLI
+// works in its regular conversation. It is only read, never created; 404 for an Agent without one.
+func (s *Server) agentWorkingFolder(r *http.Request) (folders.Folder, error) {
+	id, err := pathUUID(r, "agentId")
+	if err != nil {
+		return folders.Folder{}, err
+	}
+	a, err := s.Store.GetAgent(r.Context(), id)
+	if err != nil {
+		return folders.Folder{}, err
+	}
+	if a.WorkingDirectory == nil || *a.WorkingDirectory == "" {
+		return folders.Folder{}, apperr.NotFound("Working folder")
+	}
+	return folders.Folder{Dir: *a.WorkingDirectory, Existing: true}, nil
+}
+
 // taskNodeFolder is the folder of the task instance that runs the node in the path.
 func (s *Server) taskNodeFolder(r *http.Request) (folders.Folder, error) {
 	n, err := s.findTaskNode(r)
