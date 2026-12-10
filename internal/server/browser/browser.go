@@ -612,6 +612,7 @@ func (s *Service) ServeExtension(w http.ResponseWriter, r *http.Request) {
 		old.close()
 	}
 	s.log().Info("the browser extension connected", "version", hello.Version, "chrome", hello.Chrome, "origin", r.Header.Get("Origin"), "source", hello.Source, "tabs", len(hello.Tabs))
+	// Reading starts only now that calls go to conn, so a ping answered on it shows that (tests wait on it).
 	conn.readLoop(s)
 	s.mu.Lock()
 	if s.conn == conn {
