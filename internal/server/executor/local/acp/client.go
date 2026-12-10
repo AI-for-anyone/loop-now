@@ -82,6 +82,13 @@ func IsAuthRequired(err error) bool {
 	return errors.As(err, &e) && (e.Code == -32000 || strings.Contains(strings.ToLower(e.Message), "auth"))
 }
 
+// IsUnknownModel reports whether err says the agent does not know the model it was asked for (invalid params,
+// -32602, "Unknown model ID: <id>" as agy 1.5.20 answers session/set_model, also while it has no model list).
+func IsUnknownModel(err error) bool {
+	var e *RPCError
+	return errors.As(err, &e) && e.Code == -32602 && strings.Contains(strings.ToLower(e.Message), "unknown model")
+}
+
 type wire struct {
 	ID     *json.RawMessage `json:"id,omitempty"`
 	Method string           `json:"method,omitempty"`

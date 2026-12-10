@@ -919,8 +919,8 @@ func (ad acpDriver) ready(ctx context.Context, p *proc, spec startSpec) error {
 		}
 	}
 	if ad.f.modelInSession && snap.ModelID != modelcatalog.LocalCommandDefaultModel {
-		if err := ap.SetModel(ctx, ap.sessionID, acpSessionModel(snap)); err != nil {
-			return ad.startFailure(p, err)
+		if err := ad.chooseModel(ctx, p, spec); err != nil {
+			return err
 		}
 	}
 	// The permission mode is the agent's own session mode, when its session offers it; otherwise it stays in the mode
@@ -960,6 +960,129 @@ func (ad acpDriver) startFailure(p *proc, err error) error {
 		return fail(executor.ErrRuntimeStartFailed, "%s %s exited while starting. %s", ad.name(), ap.version, strings.TrimSpace(ap.Stderr()))
 	}
 	return fail(executor.ErrRuntimeStartFailed, "%s %s did not start: %v", ad.name(), ap.version, err)
+}
+
+// acpModelRetryDelays are the waits before a new session tries its model again when the agent does not know it. agy
+// 1.5.20 answers session/set_model with "Unknown model ID" (-32602) while it has no model list: it fetches the list
+// from its service when it starts and again on each set_model (its log, when that fetch failed: "failed to get model
+// config: failed to get load code assist response: ... EOF"). 15 s of waiting in all, as long as acpModelReadReserve of
+// the start's time is left for reading the model list afresh after the last try.
+var acpModelRetryDelays = []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second}
+
+const acpModelReadReserve = 10 * time.Second
+
+// chooseModel chooses the model in the new session (session/set_model, by the id for the Agent's level). A model the
+// agent does not know is tried again after each of acpModelRetryDelays, each try recorded in the run record
+// (model.retry_started and model.retry_ended, with the agent's own answer); one it still does not know fails the start
+// as modelRefused says. A live switch it refuses restarts the process (see Executor.acquire), so the new session
+// chooses the model here.
+func (ad acpDriver) chooseModel(ctx context.Context, p *proc, spec startSpec) error {
+	ap, snap := acpOf(p), spec.snap
+	id := acpSessionModel(snap)
+	err := ap.SetModel(ctx, ap.sessionID, id)
+	attempt := 0
+	for _, delay := range acpModelRetryDelays {
+		if !acp.IsUnknownModel(err) {
+			break
+		}
+		if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) < delay+acpModelReadReserve {
+			break
+		}
+		attempt++
+		ad.e.event(snap.AgentID, &spec.runID, store.EventModelRetryStarted, map[string]any{
+			"attempt": attempt, "maxAttempts": len(acpModelRetryDelays), "delayMs": delay.Milliseconds(), "errorMessage": err.Error()})
+		if werr := ad.e.modelRetryWait(ctx, delay); werr != nil {
+			err = werr
+			break
+		}
+		err = ap.SetModel(ctx, ap.sessionID, id)
+	}
+	if attempt > 0 {
+		data := map[string]any{"success": err == nil, "attempt": attempt}
+		if err != nil {
+			data["finalError"] = err.Error()
+		}
+		ad.e.event(snap.AgentID, &spec.runID, store.EventModelRetryEnded, data)
+	}
+	switch {
+	case err == nil:
+		return nil
+	case acp.IsUnknownModel(err):
+		return ad.modelRefused(ctx, p, snap, err)
+	}
+	return ad.startFailure(p, err)
+}
+
+// modelRetryWait waits d before a start tries its model again (see acpModelRetryDelays), or until ctx ends.
+func (e *Executor) modelRetryWait(ctx context.Context, d time.Duration) error {
+	if e.o.ModelRetryWait != nil {
+		return e.o.ModelRetryWait(ctx, d)
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// modelRefused is the failure of a start whose model the agent still does not know after the tries. Its model list,
+// read afresh, tells why: a list without the model means the runtime does not offer it now (model_not_listed, naming
+// the model and level as the catalog does); a list that cannot be read means the agent may have none now (as when it
+// cannot reach its service). When the list has the model after all, the agent's own answer is the failure.
+func (ad acpDriver) modelRefused(ctx context.Context, p *proc, snap agentconfig.Snapshot, refusal error) error {
+	ap := acpOf(p)
+	id := acpSessionModel(snap)
+	listed, err := ad.listsModel(ctx, ap.binary, id)
+	switch {
+	case err != nil:
+		return fail(executor.ErrRuntimeStartFailed, "%s %s did not start: it did not know the model %s, and its model list cannot be read now (%s). Try again shortly.",
+			ad.name(), ap.version, id, firstLine(err.Error()))
+	case !listed:
+		return fail(executor.ErrModelNotListed, "%s does not offer %s right now; choose another model or thinking level in the Agent's settings.", ad.name(), ad.modelLabel(snap))
+	}
+	return ad.startFailure(p, refusal)
+}
+
+// listsModel reads the agent's model list afresh and reports whether it has id. The runtime that chooses its model in
+// the session (Antigravity) lists its models with agy models, which asks its service; an empty list counts as one that
+// cannot be read.
+func (ad acpDriver) listsModel(ctx context.Context, bin, id string) (bool, error) {
+	env := ad.e.ACPHelperEnv(ctx)
+	if env == nil {
+		return false, errors.New("the real home directory cannot be read")
+	}
+	list, err := acpcli.AntigravityModels(ctx, bin, env)
+	if err == nil && len(list) == 0 {
+		err = errors.New("it listed no models")
+	}
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(list, func(m acpcli.Model) bool { return m.ID == id }), nil
+}
+
+// modelLabel names snap's model as the catalog does ("Gemini 4 Neon"; its id when the catalog does not have it), with
+// the thinking level when the level is part of the id the session runs it by.
+func (ad acpDriver) modelLabel(snap agentconfig.Snapshot) string {
+	name := snap.ModelID
+	if ad.e.o.Models != nil {
+		if c := ad.e.o.Models.Snapshot(); c != nil {
+			if p, ok := c.Provider(snap.Provider); ok {
+				for _, m := range p.Models {
+					if m.ID == snap.ModelID && m.Name != "" {
+						name = m.Name
+					}
+				}
+			}
+		}
+	}
+	if snap.ThinkingLevel != nil && acpSessionModel(snap) != snap.ModelID {
+		return name + " at thinking level " + *snap.ThinkingLevel
+	}
+	return name
 }
 
 func (ad acpDriver) loginMessage() string {
