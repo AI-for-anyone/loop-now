@@ -67,6 +67,19 @@ describe("a tab's side of the shared streams", () => {
     expect(w.sent.at(-1)).toEqual({ kind: 'unsubscribe', sub: 2 })
   })
 
+  it('a state that comes late for a stream the tab already left goes nowhere; the stream it moved to gets its own', () => {
+    const w = fakeWorker()
+    const s = streams({ connect: () => w.worker })
+    const left = recorder(), next = recorder()
+    s.subscribe('agent:a1', AGENT_EVENT_NAMES, left.options)()
+    s.subscribe('agent:a2', AGENT_EVENT_NAMES, next.options)
+    w.say({ kind: 'state', sub: 1, state: 'open' })
+    expect(left.states).toEqual(['connecting'])
+    expect(next.states).toEqual(['connecting'])
+    w.say({ kind: 'state', sub: 2, state: 'open' })
+    expect(next.states).toEqual(['connecting', 'open'])
+  })
+
   it('a stream closed for good asks the caller whether to retry; one that declines is closed', async () => {
     const w = fakeWorker()
     const s = streams({ connect: () => w.worker })
@@ -185,6 +198,140 @@ describe('tabs through one hub', () => {
     expect(new URL(reconnected.url).searchParams.get('cursor')).toBe('agent:a1=12-0')
     closeB()
     await vi.waitFor(() => expect(reconnected.readyState).toBe(FakeEventSource.CLOSED))
+  })
+
+  // The states one after another, a state said twice in a row counted once (the tab says connecting itself as it subscribes).
+  const changes = (states: ConnectionState[]) => states.filter((state, i) => state !== states[i - 1])
+  const fake = (url: string) => new FakeEventSource(url) as unknown as EventSource
+  const carrying = (stream: string) => FakeEventSource.instances.findLast((source) => new URL(source.url).searchParams.getAll('stream').includes(stream))
+  // The newest connection that carries the stream, once it is there and not the one it was carried on before.
+  const nextCarrier = (stream: string, after?: FakeEventSource) =>
+    vi.waitFor(
+      () => {
+        const found = carrying(stream)
+        if (!found || found === after) throw new Error(`no new connection carries ${stream}`)
+        return found
+      },
+      { timeout: SET_CHANGE_MS * 5 },
+    )
+
+  it('a stream left and asked for again at once (the chat mounting again on the same Agent) opens again, with a fresh snapshot', async () => {
+    const hub = new EventHub(new MultiplexedTransport(fake))
+    const tab = wire(hub)
+    // The console's tab keeps other streams open meanwhile (the Inbox's), so the connection stays.
+    tab.subscribe('inbox', INBOX_EVENT_NAMES, recorder<InboxEvent>().options)
+    const first = recorder()
+    const close = tab.subscribe('agent:a1', AGENT_EVENT_NAMES, first.options)
+    const source = await nextCarrier('agent:a1')
+    source.open()
+    emit(source, 'inbox', 'snapshot', { unreadTotal: 0 }, '3-0')
+    emit(source, 'agent:a1', 'snapshot', { status: {} }, '10-0')
+    await vi.waitFor(() => expect(first.events).toHaveLength(1))
+    expect(changes(first.states)).toEqual(['connecting', 'open'])
+    close()
+    const again = recorder()
+    tab.subscribe('agent:a1', AGENT_EVENT_NAMES, again.options)
+    const next = await nextCarrier('agent:a1', source)
+    expect(new URL(next.url).searchParams.getAll('stream')).toEqual(['inbox', 'agent:a1'])
+    expect(new URL(next.url).searchParams.get('cursor')).toBe('inbox=3-0')
+    next.open()
+    emit(next, 'agent:a1', 'snapshot', { status: {} }, '12-0')
+    emit(next, 'agent:a1', 'run.text', { runId: 'r', delta: 'hi' }, '13-0')
+    await vi.waitFor(() => expect(again.events).toHaveLength(2))
+    expect(changes(again.states)).toEqual(['connecting', 'open'])
+    expect(again.events.map((e) => `${e.type} ${e.id}`)).toEqual(['snapshot 12-0', 'run.text 13-0'])
+    expect(first.events).toHaveLength(1)
+  })
+
+  it('switching to another Agent and straight back opens the first again; switching for good opens the other', async () => {
+    const hub = new EventHub(new MultiplexedTransport(fake))
+    const tab = wire(hub)
+    tab.subscribe('inbox', INBOX_EVENT_NAMES, recorder<InboxEvent>().options)
+    const a = recorder()
+    const closeA = tab.subscribe('agent:a1', AGENT_EVENT_NAMES, a.options)
+    const first = await nextCarrier('agent:a1')
+    first.open()
+    emit(first, 'agent:a1', 'snapshot', { status: {} }, '10-0')
+    await vi.waitFor(() => expect(changes(a.states)).toEqual(['connecting', 'open']))
+    // To the second Agent and back to the first before the set changes.
+    closeA()
+    const away = recorder()
+    tab.subscribe('agent:a2', AGENT_EVENT_NAMES, away.options)()
+    const back = recorder()
+    const closeBack = tab.subscribe('agent:a1', AGENT_EVENT_NAMES, back.options)
+    const second = await nextCarrier('agent:a1', first)
+    expect(new URL(second.url).searchParams.getAll('stream')).toEqual(['inbox', 'agent:a1'])
+    second.open()
+    emit(second, 'agent:a1', 'snapshot', { status: {} }, '11-0')
+    await vi.waitFor(() => expect(back.events).toHaveLength(1))
+    expect(changes(back.states)).toEqual(['connecting', 'open'])
+    expect(away.events).toEqual([])
+    // To the second Agent for good.
+    closeBack()
+    const b = recorder()
+    tab.subscribe('agent:a2', AGENT_EVENT_NAMES, b.options)
+    const third = await nextCarrier('agent:a2')
+    expect(new URL(third.url).searchParams.getAll('stream')).toEqual(['inbox', 'agent:a2'])
+    third.open()
+    await vi.waitFor(() => expect(changes(b.states)).toEqual(['connecting', 'open']))
+  })
+
+  it('a tab joining a stream another tab has open is open at once; a real drop reports reconnecting to both, then open again', async () => {
+    const hub = new EventHub(new MultiplexedTransport(fake))
+    const one = wire(hub), two = wire(hub)
+    const a = recorder(), b = recorder()
+    one.subscribe('agent:a1', AGENT_EVENT_NAMES, a.options)
+    const source = await nextCarrier('agent:a1')
+    source.open()
+    emit(source, 'agent:a1', 'snapshot', { status: {} }, '10-0')
+    await vi.waitFor(() => expect(a.events).toHaveLength(1))
+    two.subscribe('agent:a1', AGENT_EVENT_NAMES, b.options)
+    await vi.waitFor(() => expect(b.events).toHaveLength(1))
+    expect(changes(b.states)).toEqual(['connecting', 'open'])
+    source.interrupt()
+    await vi.waitFor(() => expect(b.states.at(-1)).toBe('reconnecting'))
+    expect(a.states.at(-1)).toBe('reconnecting')
+    source.open()
+    await vi.waitFor(() => expect(b.states.at(-1)).toBe('open'))
+    expect(changes(a.states)).toEqual(['connecting', 'open', 'reconnecting', 'open'])
+    expect(changes(b.states)).toEqual(['connecting', 'open', 'reconnecting', 'open'])
+    expect(FakeEventSource.instances).toHaveLength(1)
+  })
+
+  it('a tab whose stream waits for its first connection stays connecting while another tab opens another stream', async () => {
+    const hub = new EventHub(new MultiplexedTransport(fake))
+    const one = wire(hub), two = wire(hub)
+    const a = recorder(), b = recorder()
+    one.subscribe('agent:a1', AGENT_EVENT_NAMES, a.options)
+    const first = await nextCarrier('agent:a1')
+    // The server has not answered yet when the second tab opens another Agent.
+    two.subscribe('agent:a2', AGENT_EVENT_NAMES, b.options)
+    const second = await nextCarrier('agent:a2')
+    expect(first.readyState).toBe(FakeEventSource.CLOSED)
+    await new Promise((resolve) => setTimeout(resolve, SET_CHANGE_MS))
+    expect(changes(a.states)).toEqual(['connecting'])
+    expect(changes(b.states)).toEqual(['connecting'])
+    second.open()
+    await vi.waitFor(() => expect(a.states.at(-1)).toBe('open'))
+    await vi.waitFor(() => expect(b.states.at(-1)).toBe('open'))
+    expect(changes(a.states)).toEqual(['connecting', 'open'])
+    expect(changes(b.states)).toEqual(['connecting', 'open'])
+  })
+
+  it('a connection closed for good reports reconnecting until the retried connection opens', async () => {
+    const hub = new EventHub(new MultiplexedTransport(fake))
+    const tab = wire(hub)
+    const a = recorder()
+    tab.subscribe('agent:a1', AGENT_EVENT_NAMES, { ...a.options, retryMinMs: 10, retryMaxMs: 20 })
+    const source = await nextCarrier('agent:a1')
+    source.open()
+    await vi.waitFor(() => expect(changes(a.states)).toEqual(['connecting', 'open']))
+    source.fail()
+    const next = await nextCarrier('agent:a1', source)
+    expect(a.states.at(-1)).toBe('reconnecting')
+    next.open()
+    await vi.waitFor(() => expect(a.states.at(-1)).toBe('open'))
+    expect(changes(a.states)).toEqual(['connecting', 'open', 'reconnecting', 'open'])
   })
 
   it("without a shared worker a tab still opens one GET /events for its streams (the hub runs in the page)", async () => {
