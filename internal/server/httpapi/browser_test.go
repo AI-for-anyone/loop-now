@@ -49,8 +49,14 @@ func (e *env) connectExtensionWith(o browsertest.Options) *browsertest.Extension
 	if x.Welcome.Type != "welcome" {
 		e.t.Fatalf("refused: %+v", x.Welcome)
 	}
+	// The server switches its calls to a new connection only after the welcome, and starts reading it after that: an
+	// extension it replaces still shows as connected meanwhile, so wait for a ping answered on this one.
+	pongs := x.Pongs()
+	if err := x.Ping(); err != nil {
+		e.t.Fatal(err)
+	}
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
-		if decode[apitypes.BrowserState](e.t, e.expect(200, "GET", "/browser", nil)).Extension.Connected {
+		if x.Pongs() > pongs && decode[apitypes.BrowserState](e.t, e.expect(200, "GET", "/browser", nil)).Extension.Connected {
 			return x
 		}
 	}
