@@ -137,10 +137,10 @@ describe('local reply file link classification', () => {
       { kind: 'text', value: ' stays outside.' },
     ])
 
-    // Chinese prose directly before an ASCII relative filename or around a bare path keeps Chinese text intact.
+    // Chinese prose directly before an ASCII relative filename may be part of the name or not: the whole run is tried first, then the
+    // name from its first ASCII letter (shorter); Chinese text around a bare path stays intact.
     expect(splitBareLocalPaths('我写了pelican.html，外部是/tmp/secret.html。', ROOTS)).toEqual([ // check-english: zh (bare paths bounded by Chinese text and punctuation)
-      { kind: 'text', value: '我写了' }, // check-english: zh (bare paths bounded by Chinese text and punctuation)
-      { kind: 'local', raw: 'pelican.html', relativePath: 'pelican.html', trailingSlash: false, suffix: '', certain: false },
+      { kind: 'local', raw: '我写了pelican.html', relativePath: '我写了pelican.html', trailingSlash: false, suffix: '', certain: false, shorter: { lead: '我写了', relativePath: 'pelican.html' } }, // check-english: zh (Chinese prose before the name)
       { kind: 'text', value: '，外部是' }, // check-english: zh (bare paths bounded by Chinese text and punctuation)
       { kind: 'outside', raw: '/tmp/secret.html' },
       { kind: 'text', value: '。' }, // check-english: zh (bare paths bounded by Chinese text and punctuation)
@@ -149,16 +149,30 @@ describe('local reply file link classification', () => {
 
   it('keeps a file name that mixes Chinese and ASCII whole in text, so a name is never cut to its ASCII tail', () => {
     const name = 'CN站-Roadmap.md' // check-english: zh (the reported file name)
-    const local = (raw: string) => ({ kind: 'local', raw, relativePath: raw, trailingSlash: false, suffix: '', certain: false })
+    const local = (raw: string, shorter?: { lead: string; relativePath: string }) =>
+      ({ kind: 'local', raw, relativePath: raw, trailingSlash: false, suffix: '', certain: false, ...(shorter ? { shorter } : {}) })
     // After Chinese punctuation, after a space and right after Chinese prose: the name starts where its ASCII part does.
     expect(splitBareLocalPaths(`只写文件名：${name}；在 ${name}，见报告${name}。`, ROOTS)).toEqual([ // check-english: zh (Chinese prose around the name)
       { kind: 'text', value: '只写文件名：' }, // check-english: zh (Chinese prose around the name)
       local(name),
       { kind: 'text', value: '；在 ' }, // check-english: zh (Chinese prose around the name)
       local(name),
-      { kind: 'text', value: '，见报告' }, // check-english: zh (Chinese prose around the name)
-      local(name),
+      { kind: 'text', value: '，' }, // check-english: zh (Chinese punctuation)
+      local(`见报告${name}`, { lead: '见报告', relativePath: name }), // check-english: zh (Chinese prose before the name)
       { kind: 'text', value: '。' }, // check-english: zh (Chinese prose around the name)
+    ])
+    // A name that starts with Chinese, between punctuation: the whole name, and the ASCII rest only if that is not a file.
+    expect(splitBareLocalPaths('对照文件：站点Roadmap.md；路线图.md。', ROOTS)).toEqual([ // check-english: zh (the names verify reported)
+      { kind: 'text', value: '对照文件：' }, // check-english: zh (Chinese prose)
+      local('站点Roadmap.md', { lead: '站点', relativePath: 'Roadmap.md' }), // check-english: zh (a Chinese-led name)
+      { kind: 'text', value: '；' }, // check-english: zh (Chinese punctuation)
+      local('路线图.md'), // check-english: zh (a Chinese name)
+      { kind: 'text', value: '。' }, // check-english: zh (Chinese punctuation)
+    ])
+    // A Chinese run is never a folder of a path that follows it.
+    expect(splitBareLocalPaths('说明docs/a.md', ROOTS)).toEqual([ // check-english: zh (Chinese prose before a path)
+      { kind: 'text', value: '说明' }, // check-english: zh (Chinese prose)
+      local('docs/a.md'),
     ])
     // Chinese after the ASCII part, and a Chinese name with an ASCII tail after a space or punctuation: the whole name.
     expect(splitBareLocalPaths('Roadmap-站.md and 清单-v2.md、计划_v3.md', ROOTS)).toEqual([ // check-english: zh (Chinese file names)

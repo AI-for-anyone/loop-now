@@ -27,12 +27,16 @@ export interface FileCardCandidate {
   // in this name. Which one applies is known once the probe says where the name is (see cardGivesWay).
   shadowOwn?: boolean
   shadowAt?: string[]
+  // The card of a bare name's shorter reading (see ShorterName), used when the whole name is not a file.
+  shorter?: Omit<FileCardCandidate, 'shorter'>
 }
 
-// One mention of a file that may get a card: its reply path, and whether it was written as an absolute path or file:// URL.
+// One mention of a file that may get a card: its reply path, and whether it was written as an absolute path or file:// URL;
+// shorter: the shorter reading of a bare name (see ShorterName).
 interface FileMention {
   relativePath: string
   anchored: boolean
+  shorter?: string
 }
 
 const HEADINGS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6'])
@@ -138,7 +142,17 @@ function takeNewFileCards(mentions: FileMention[], state: ReplyCardState): FileC
     const key = cardKey(mention, state.fallback)
     if (state.emittedCards.has(key)) continue
     state.emittedCards.add(key)
-    out.push(cardCandidate(mention, state))
+    const candidate = cardCandidate(mention, state)
+    // The shorter reading takes its card slot too, unless a mention elsewhere names it with certainty (that one has the card).
+    if (mention.shorter) {
+      const shorter: FileMention = { relativePath: mention.shorter, anchored: false }
+      const shorterKey = cardKey(shorter, state.fallback)
+      if (!state.emittedCards.has(shorterKey) && !state.certainCards.has(shorterKey)) {
+        state.emittedCards.add(shorterKey)
+        candidate.shorter = cardCandidate(shorter, state)
+      }
+    }
+    out.push(candidate)
   }
   return out
 }
@@ -283,13 +297,18 @@ function transformInlineChildren(
           const imageRel = resolveAbsoluteLocalImage(part.raw, folder.roots, others)
           if (imageRel) collected.textPaths.push(imageRel)
           if (!part.trailingSlash && !isReplyImagePath(part.relativePath)) {
-            collected.filePaths.push({ relativePath: part.relativePath, anchored: isAnchoredPath(part.raw) })
+            collected.filePaths.push({
+              relativePath: part.relativePath,
+              anchored: isAnchoredPath(part.raw),
+              ...(part.shorter && !isReplyImagePath(part.shorter.relativePath) ? { shorter: part.shorter.relativePath } : {}),
+            })
           }
           out.push(
             makeMarkerLink(
               {
                 dataMdLocalFile: part.relativePath,
                 dataMdLocalOrigin: part.certain ? 'bare-certain' : 'bare-maybe',
+                ...(part.shorter ? { dataMdLocalLead: part.shorter.lead, dataMdLocalShorter: part.shorter.relativePath } : {}),
                 ...(isAnchoredPath(part.raw) ? { dataMdLocalAnchored: '' } : {}),
                 ...(part.trailingSlash ? { dataMdLocalTrailingSlash: '' } : {}),
                 ...(part.suffix ? { dataMdLocalSuffix: part.suffix } : {}),

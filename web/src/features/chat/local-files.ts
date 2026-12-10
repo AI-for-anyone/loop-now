@@ -58,10 +58,27 @@ export type InlineCodePath =
 
 export type BareLocalPart =
   | { kind: 'text'; value: string }
-  | { kind: 'local'; raw: string; relativePath: string; trailingSlash: boolean; suffix: string; certain: boolean }
+  | {
+      kind: 'local'
+      raw: string
+      relativePath: string
+      trailingSlash: boolean
+      suffix: string
+      certain: boolean
+      // A bare name that starts with CJK letters and goes on in ASCII (Chinese prose glued to pelican.html, or a Chinese-led name
+      // such as two ideographs then Roadmap.md) may be prose followed by a name: the name from its first ASCII letter, used only
+      // when the whole one is not a file (see ShorterName).
+      shorter?: ShorterName
+    }
   | { kind: 'local-dir'; raw: string; relativePath: string }
   | { kind: 'outside'; raw: string }
   | { kind: 'pending-root'; raw: string }
+
+// The shorter reading of a bare name: lead is the CJK letters in front, relativePath the rest.
+export interface ShorterName {
+  lead: string
+  relativePath: string
+}
 
 function splitPathAndSuffix(value: string): { pathPart: string; suffix: string } {
   const q = value.indexOf('?')
@@ -223,13 +240,15 @@ export function classifyInlineCodePath(
 
 const TRAILING_PUNCT = /[.,;!?]+$/
 
-// Chinese, Japanese and Korean letters (kana, CJK ideographs, Hangul). A bare relative name may contain them after its first
-// character: Chinese prose has no spaces, so ASCII right after Chinese prose starts a name (prose, then pelican.html), while ASCII
-// followed by Chinese letters stays one name (CN, an ideograph, -Roadmap.md).
+// Chinese, Japanese and Korean letters (kana, CJK ideographs, Hangul). They may be anywhere in a bare relative file name, not at the
+// start of a folder name in front of it: Chinese prose has no spaces, so the run of letters before a name is looked at in two ways
+// (see ShorterName), and prose before a path (folder/name) is never taken for a folder.
 const CJK_LETTERS = '\\u3040-\\u30FF\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uF900-\\uFAFF\\uAC00-\\uD7AF'
 const CJK_LETTER = new RegExp(`[${CJK_LETTERS}]`)
+const CJK_LEAD = new RegExp(`^[${CJK_LETTERS}]+(?=[A-Za-z0-9])`)
 const NAME_CHAR = new RegExp(`[A-Za-z0-9._~+${CJK_LETTERS}-]`)
-const NAME_SEGMENT = `[A-Za-z0-9._~+-][A-Za-z0-9._~+${CJK_LETTERS}-]*`
+const FOLDER_SEGMENT = `[A-Za-z0-9._~+-][A-Za-z0-9._~+${CJK_LETTERS}-]*`
+const NAME_SEGMENT = `[A-Za-z0-9._~+${CJK_LETTERS}-]+`
 
 // Where a bare relative name found at start really starts: a name that begins with a separator (-, _, ., ~, +) right after CJK
 // letters continues to the left (two ideographs, then -v2.md), over those letters and the ASCII name characters, not before from.
@@ -274,7 +293,7 @@ export function splitBareLocalPaths(
   branches.push(`[A-Za-z]:[/\\\\][^\\s"'\`<>()[\\]{}${CJK_PUNCT}]+`)
   branches.push(`/(?:${OUTSIDE_POSIX_ROOT_PATTERN})/[^\\s"'\`<>()[\\]{}${CJK_PUNCT}]+`)
   branches.push(`(?:\\.\\.[/\\\\])+[A-Za-z0-9._~+/-]+`)
-  branches.push(`(?:\\./)?(?:${NAME_SEGMENT}/)*${NAME_SEGMENT}\\.(?:${KNOWN_FILE_EXT_PATTERN})(?=$|[\\s,;!?\\)\\]}'"\`<>:${CJK_PUNCT}]|\\.(?![A-Za-z0-9_/-]))`)
+  branches.push(`(?:\\./)?(?:${FOLDER_SEGMENT}/)*${NAME_SEGMENT}\\.(?:${KNOWN_FILE_EXT_PATTERN})(?=$|[\\s,;!?\\)\\]}'"\`<>:${CJK_PUNCT}]|\\.(?![A-Za-z0-9_/-]))`)
 
   const regex = new RegExp(branches.join('|'), 'gi')
   const parts: BareLocalPart[] = []
@@ -327,6 +346,9 @@ export function splitBareLocalPaths(
       const rel = normalizeRelativeOrRoot(raw)
       if (rel && rel !== 'root') {
         part = { kind: 'local', raw, relativePath: rel, trailingSlash: false, suffix: '', certain: raw.startsWith('./') }
+        const lead = CJK_LEAD.exec(raw)?.[0]
+        const shorter = lead ? normalizeRelativeOrRoot(raw.slice(lead.length)) : null
+        if (lead && shorter && shorter !== 'root') part.shorter = { lead, relativePath: shorter }
       }
     }
 

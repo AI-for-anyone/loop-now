@@ -278,6 +278,47 @@ describe('Reply links into the project context folder, local directories and the
     expect(imageFetches).not.toContain('working-folder:own.png')
   })
 
+  it('opens a name that starts with Chinese whole in text, and the name after the Chinese prose only when the whole one is not a file', async () => {
+    const agent = makeAgent({ name: 'manager', projectId: defaultProject.id, workingDirectory: WORK })
+    const own = `/var/work/agents/${agent.id}/workspace`
+    const run = makeRun()
+    const led = '站点Roadmap.md' // check-english: zh (the file names verify reported)
+    const chinese = '路线图.md' // check-english: zh (the file names verify reported)
+    const reply = [
+      `对照文件：${led}；${chinese}。`, // check-english: zh (the reply verify wrote)
+      '',
+      '好的，我写了pelican.html，打开 pelican.html 看看。', // check-english: zh (Chinese prose right before an ASCII name)
+    ].join('\n')
+    const { container } = await renderChat({
+      agent,
+      messages: [makeMessage({ text: 'Where is it?', run }), makeMessage({ role: 'assistant', text: reply, run })],
+      handlers: [
+        http.get(apiUrl(`/agents/${agent.id}/folder`), () => HttpResponse.json({ path: own, realPath: own })),
+        http.get(apiUrl(`/agents/${agent.id}/working-folder`), () => HttpResponse.json({ path: WORK, realPath: WORK })),
+        http.get(apiUrl(`/agents/${agent.id}/local-directories`), () =>
+          HttpResponse.json({ revision: 0, directories: [], projectId: defaultProject.id, inherited: [] }),
+        ),
+        http.get(apiUrl(`/projects/${defaultProject.id}/context-folder`), () => HttpResponse.json({ path: CONTEXT, realPath: CONTEXT })),
+        rawHead(`/agents/${agent.id}/working-folder`, [led, 'Roadmap.md', chinese, 'pelican.html']),
+      ],
+    })
+    expect(await screen.findByRole('link', { name: led })).toHaveAttribute('href', agentWorkingFolderRawURL(agent.id, led))
+    expect(await screen.findByRole('link', { name: chinese })).toHaveAttribute('href', agentWorkingFolderRawURL(agent.id, chinese))
+    // The prose stays text; the name after it opens.
+    await waitFor(() => expect(screen.getAllByRole('link', { name: 'pelican.html' })).toHaveLength(2))
+    for (const link of screen.getAllByRole('link', { name: 'pelican.html' })) {
+      expect(link).toHaveAttribute('href', agentWorkingFolderRawURL(agent.id, 'pelican.html'))
+    }
+    expect(screen.getAllByRole('link', { name: 'pelican.html' })[0]!.closest('p')).toHaveTextContent('好的，我写了pelican.html，打开 pelican.html 看看。') // check-english: zh (the prose around the links)
+    expect(container.querySelector(`a[href="${agentWorkingFolderRawURL(agent.id, 'Roadmap.md')}"]`)).toBeNull()
+    // Cards: the files the links open, none for the shorter reading of a name that is a file itself.
+    await waitFor(() =>
+      expect([...container.querySelectorAll('[data-md-file-card]')].map((card) => card.getAttribute('data-md-file-card')).sort()).toEqual(
+        [`${WORK}/${chinese}`, `${WORK}/${led}`, `${WORK}/pelican.html`].sort(),
+      ),
+    )
+  })
+
   it("opens a working folder inside the Agent's own folder as the working folder, by path and by name alike, with one card per file", async () => {
     const agent = makeAgent({ name: 'manager', projectId: defaultProject.id })
     const own = `/var/work/agents/${agent.id}/workspace`

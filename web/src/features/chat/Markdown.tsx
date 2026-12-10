@@ -10,7 +10,7 @@ import { ImagePreviewDialog } from '@/features/images/ImagePreview'
 import { cn } from '@/lib/utils'
 import { FileCardList, LocalFileCardStrip, MediaCard, MissingFileCard } from './FileCards'
 import { MermaidBlock } from './MermaidBlock'
-import { cardGivesWay, createLocalProbeStore, useLocalEntryStatus, type LocalProbeStore } from './local-files'
+import { cardGivesWay, createLocalProbeStore, useLocalEntryStatus, type LocalProbeStore, type ShorterName } from './local-files'
 import { isAbsoluteReplyPath, useLocalFolderImage, useLocalFolderImages, type ReplyFolderContext } from './local-images'
 import { rehypeImageRows } from './rehype-image-rows'
 import { rehypeLeadLabel } from './rehype-lead-label'
@@ -180,6 +180,8 @@ type MarkdownLinkProps = ComponentProps<'a'> & ExtraProps & {
   'data-md-local-trailing-slash'?: string
   'data-md-local-anchored'?: string
   'data-md-local-suffix'?: string
+  'data-md-local-lead'?: string
+  'data-md-local-shorter'?: string
   'data-md-local-outside'?: string
   'data-md-local-pending'?: string
 }
@@ -236,6 +238,7 @@ function LocalFileLink({
   suffix,
   origin,
   title,
+  shorter,
   children,
 }: {
   relativePath: string
@@ -245,6 +248,9 @@ function LocalFileLink({
   suffix: string
   origin: LocalOrigin
   title?: string
+  // A bare name's shorter reading (see ShorterName): when the whole name is not a file or folder, its lead stays text and the rest
+  // links as that name.
+  shorter?: ShorterName
   children: ReactNode
 }) {
   const folder = useContext(ReplyFolder)
@@ -255,6 +261,18 @@ function LocalFileLink({
   const certain = origin === 'link' || origin === 'code-certain' || origin === 'bare-certain'
 
   if (status === 'loading') return <span>{children}</span>
+  if (shorter && status.kind !== 'file' && status.kind !== 'dir' && status.kind !== 'too-large') {
+    const text = typeof children === 'string' ? children : Array.isArray(children) && typeof children[0] === 'string' ? children.join('') : null
+    const rest = text?.startsWith(shorter.lead) ? text.slice(shorter.lead.length) : shorter.relativePath
+    return (
+      <>
+        {shorter.lead}
+        <LocalFileLink relativePath={shorter.relativePath} trailingSlash={false} anchored={false} suffix={suffix} origin={origin} title={title}>
+          {rest}
+        </LocalFileLink>
+      </>
+    )
+  }
   if (status.kind === 'file' && folder?.rawURL) {
     const at = status.at ?? relativePath
     const href = `${folder.rawURL(at)}${suffix}`
@@ -299,6 +317,8 @@ function Link(allProps: MarkdownLinkProps) {
     'data-md-local-trailing-slash': trailingSlash,
     'data-md-local-anchored': localAnchored,
     'data-md-local-suffix': suffix,
+    'data-md-local-lead': localLead,
+    'data-md-local-shorter': localShorter,
     'data-md-local-outside': localOutside,
     'data-md-local-pending': localPending,
     ...props
@@ -321,6 +341,7 @@ function Link(allProps: MarkdownLinkProps) {
         suffix={suffix ?? ''}
         origin={localOrigin ?? 'link'}
         title={props.title}
+        shorter={localLead !== undefined && localShorter !== undefined ? { lead: localLead, relativePath: localShorter } : undefined}
       >
         {children}
       </LocalFileLink>

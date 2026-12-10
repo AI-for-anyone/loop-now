@@ -335,13 +335,23 @@ export function LocalFileCardStrip({
   store: LocalProbeStore | null
   inline?: boolean
 }) {
-  const statuses = useLocalEntryStatuses(folder, candidates, streaming, store)
+  // A bare name's shorter reading is probed beside it and stands in when the whole name is not a file.
+  const entries = candidates.flatMap((item) => (item.shorter ? [item, item.shorter] : [item]))
+  const statuses = useLocalEntryStatuses(folder, entries, streaming, store)
   if (!folder || streaming || candidates.length === 0) return null
 
   const resolved: ResolvedFileCard[] = []
-  candidates.forEach((item, i) => {
-    const status = statuses[i]
+  let next = 0
+  candidates.forEach((whole) => {
+    let item: Omit<FileCardCandidate, 'shorter'> = whole
+    let status: (typeof statuses)[number] | undefined = statuses[next++]
+    const shorterStatus = whole.shorter ? statuses[next++] : undefined
     if (!status || status === 'loading') return
+    if (whole.shorter && status.kind !== 'file' && status.kind !== 'dir' && status.kind !== 'too-large') {
+      item = whole.shorter
+      status = shorterStatus
+      if (!status || status === 'loading') return
+    }
     // A bare name gives way to the card of a mention naming the same file by its path: one card per file.
     if (cardGivesWay(folder, item, status)) return
     const at = status.kind === 'file' ? (status.at ?? item.relativePath) : item.relativePath
