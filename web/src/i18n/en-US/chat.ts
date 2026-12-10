@@ -51,6 +51,9 @@ export const chat = {
     sleep_invalidated: 'Scheduled wake no longer valid',
   },
   failure: (reason: string, message: string | null) => (message ? `Failed: ${reason} (${message})` : `Failed: ${reason}`),
+  // A model the runtime doesn't offer now (model_not_listed of a turn whose model is known), named with its thinking level.
+  modelNotOffered: (name: string | null, model: string) => `${name ?? 'The runtime'} doesn't offer ${model} right now: choose another model or thinking level in the Agent's settings`,
+  modelAtLevel: (model: string, level: string) => `${model} (thinking level: ${level})`,
   runError: {
     credential_unavailable: 'Credential unavailable',
     cli_install_failed: 'CLI install failed',

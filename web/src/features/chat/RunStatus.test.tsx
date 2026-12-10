@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { Schemas } from '@/api/client'
 import { apiUrl, makeRun } from '@/test/api'
 import { renderWithQuery } from '@/test/render'
-import { withCodex } from '@/test/runtimes'
+import { withAllRuntimes, withCodex } from '@/test/runtimes'
 import { server } from '@/test/server'
 import { resetThemeForTest, setSkin } from '@/theme/store'
 import { FailureNote, RunStatusBadge, ToolList } from './RunStatus'
@@ -173,10 +173,55 @@ describe('outcome stamp of a reply', () => {
     ['runtime_start_failed', 'claude 2.1.0: exit status 1', "Failed: Claude Code couldn't start (claude 2.1.0: exit status 1)"],
     ['runtime_exited', 'signal: killed', 'Failed: The Claude Code process exited unexpectedly during this turn (signal: killed)'],
     ['runtime_error', 'usage limit reached', 'Failed: Claude Code reported an error for this turn (usage limit reached)'],
-    ['model_not_listed', 'Claude Code does not list opus-9 right now; try again shortly or choose another model.', "Failed: Claude Code doesn't list this model right now: try again shortly, or choose another model (Claude Code does not list opus-9 right now; try again shortly or choose another model.)"],
   ] as const)('a runtime failure %s names the runtime the turn was handed to, with the server\'s message', async (errorCode, errorMessage, text) => {
     renderWithQuery(<FailureNote run={makeRun({ status: 'failed', errorCode, errorMessage, selection: onClaudeCode })} />)
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(text))
+  })
+
+  it("a model the runtime doesn't offer is named with its thinking level in one sentence, without the server's message", async () => {
+    let reads = 0
+    server.use(
+      http.get(apiUrl('/runtime-definitions'), () => HttpResponse.json(withAllRuntimes())),
+      http.get(apiUrl('/model-providers/:providerId/models'), ({ params }) => {
+        reads++
+        const neon: Schemas['Model'] = { id: 'gemini-4-neon', name: 'Gemini 4 Neon', reasoning: true, thinkingLevels: ['high', 'xhigh'], contextWindow: 1048576, maxTokens: 65536, input: ['text', 'image'] }
+        return HttpResponse.json({ providerId: String(params.providerId), models: [neon] })
+      }),
+    )
+    const errorMessage = "Antigravity does not offer Gemini 4 Neon at thinking level xhigh right now; choose another model or thinking level in the Agent's settings. Its answer: acp: Unknown model ID: gemini-4-neon-xhigh (-32602)"
+    const selection: Schemas['RunSelection'] = { runtime: 'antigravity', provider: 'antigravity-cli', modelId: 'gemini-4-neon', thinkingLevel: 'xhigh' }
+    const { unmount } = renderWithQuery(<FailureNote run={makeRun({ status: 'failed', errorCode: 'model_not_listed', errorMessage, selection })} />)
+    await waitFor(() =>
+      expect(screen.getByRole('status').textContent).toBe(
+        "Failed: Antigravity doesn't offer Gemini 4 Neon (thinking level: Extra high) right now: choose another model or thinking level in the Agent's settings",
+      ),
+    )
+    unmount()
+    // A model the catalog doesn't have is named by its id; with no level chosen, by the model alone.
+    renderWithQuery(<FailureNote run={makeRun({ status: 'failed', errorCode: 'model_not_listed', errorMessage, selection: { ...selection, modelId: 'gone', thinkingLevel: null } })} />)
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe("Failed: Antigravity doesn't offer gone right now: choose another model or thinking level in the Agent's settings"))
+    expect(reads).toBeGreaterThan(0)
+  })
+
+  it("a model_not_listed failure recorded without the model keeps the general reason and the server's message; other failures read no models", async () => {
+    let reads = 0
+    server.use(
+      http.get(apiUrl('/model-providers/:providerId/models'), ({ params }) => {
+        reads++
+        return HttpResponse.json({ providerId: String(params.providerId), models: [] })
+      }),
+    )
+    const errorMessage = 'Claude Code does not list opus-9 right now; try again shortly or choose another model.'
+    const { unmount } = renderWithQuery(<FailureNote run={makeRun({ status: 'failed', errorCode: 'model_not_listed', errorMessage, selection: null })} runtime="claude-code" />)
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent(
+        "Failed: Claude Code doesn't list this model right now: try again shortly, or choose another model (Claude Code does not list opus-9 right now; try again shortly or choose another model.)",
+      ),
+    )
+    unmount()
+    renderWithQuery(<FailureNote run={makeRun({ status: 'failed', errorCode: 'runtime_error', errorMessage: 'usage limit reached', selection: onClaudeCode })} />)
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Failed: Claude Code reported an error for this turn (usage limit reached)'))
+    expect(reads).toBe(0)
   })
 
   it("a turn that failed before it began names the Agent's runtime; with no runtime known it says “the runtime”", async () => {

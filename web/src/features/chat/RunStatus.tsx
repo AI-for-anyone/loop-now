@@ -7,7 +7,7 @@ import { isInProgress } from './live-state'
 import type { AgentRuntime } from '@/lib/runtime'
 import { cn } from '@/lib/utils'
 import { useSkin } from '@/theme/store'
-import { runStatusText, useRunRuntimeName } from './run-status-text'
+import { runStatusText, useRunModelName, useRunRuntimeName } from './run-status-text'
 import { ToolListLeadingContext } from './tool-list-context'
 import { groupTools, shownState, type ShownToolState, type UnfinishedTool } from './tool-state'
 
@@ -45,11 +45,12 @@ export function RunStatusBadge({ run }: { run: Run }) {
 // server. runtime: the Agent's runtime, named when the turn failed before it began.
 export function FailureNote({ run, runtime }: { run: Run; runtime?: AgentRuntime }) {
   const runtimeName = useRunRuntimeName(runtime)
+  const modelName = useRunModelName(run)
   if (run.status !== 'failed') return null
   return (
     <div role="status" className="flex items-start gap-2.5 self-start rounded-input bg-tint-red px-4 py-3 text-[15.5px] leading-[1.7]">
       <CircleAlertIcon aria-hidden="true" className="mt-1 size-4 shrink-0 text-red-text" />
-      <span className="font-black [overflow-wrap:anywhere] text-red-text">{runStatusText(run, runtimeName(run))}</span>
+      <span className="font-black [overflow-wrap:anywhere] text-red-text">{runStatusText(run, runtimeName(run), modelName)}</span>
     </div>
   )
 }

@@ -10,7 +10,7 @@ import { useNow } from '@/lib/use-now'
 import { cn } from '@/lib/utils'
 import { useSkin } from '@/theme/store'
 import { scrollParent } from './long-message-fold'
-import { isVoidedRun, runStatusText, useRunRuntimeName } from './run-status-text'
+import { isVoidedRun, runStatusText, useRunModelName, useRunRuntimeName } from './run-status-text'
 import { buildSteps, runDurationMs } from './timeline-steps'
 import { TimelineSteps, UsageBlock } from './TimelineBody'
 
@@ -21,6 +21,7 @@ const ENDED: ReadonlySet<Run['status']> = new Set(['completed', 'failed', 'inter
 // Outcome: quiet status footer driven by semantic theme tokens.
 function Result({ run }: { run: Run }) {
   const runtimeName = useRunRuntimeName()
+  const modelName = useRunModelName(run)
   if (!ENDED.has(run.status)) return null
   const restart = run.status === 'interrupted' && run.endReason === 'server_restart'
   const stopped = run.status === 'interrupted' && run.endReason === 'user_stopped'
@@ -51,7 +52,7 @@ function Result({ run }: { run: Run }) {
       </span>
       <span className="font-mono text-[11.5px] text-ink-500/85 [overflow-wrap:anywhere]">{field}</span>
       <span className="text-[12.5px] text-ink-500 [overflow-wrap:anywhere]">
-        {runStatusText(run, runtimeName(run)) ?? t.timeline.detail.completed}
+        {runStatusText(run, runtimeName(run), modelName) ?? t.timeline.detail.completed}
       </span>
     </div>
   )
