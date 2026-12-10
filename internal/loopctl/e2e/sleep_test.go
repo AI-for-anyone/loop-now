@@ -114,6 +114,15 @@ func requestSleepCLI(t *testing.T, l *loopctl, run uuid.UUID, seconds int, reaso
 	return a, receipt
 }
 
+// checkSleepDeadline checks that a sleeping sleep wakes the requested number of seconds after it began (both times
+// are the server's), before a test moves its deadline.
+func checkSleepDeadline(t *testing.T, sleep *sleepmodel.Record, seconds int64) {
+	t.Helper()
+	if sleep == nil || sleep.Seconds != seconds || sleep.EnteredAt == nil || sleep.WakeAt == nil || sleep.WakeAt.Sub(*sleep.EnteredAt) != time.Duration(seconds)*time.Second {
+		t.Fatalf("the deadline is not %d s after the sleep began: %+v", seconds, sleep)
+	}
+}
+
 func sleepFixtureConfig(c *config.Config) {
 	c.SleepScanInterval = 50 * time.Millisecond
 	c.SleepScanBatch = 100
@@ -289,9 +298,10 @@ func TestSleepCLIRealAppNormal(t *testing.T) {
 			} else {
 				turns.release(t)
 				st = waitSleepCLI(t, l, func(st sleepmodel.State) bool { return st.Sleep != nil && st.Sleep.State == "sleeping" })
-				if st.CurrentRunID != nil || st.Sleep.ID != first.Sleep.ID || st.Sleep.WakeAt == nil {
+				if st.CurrentRunID != nil || st.Sleep.ID != first.Sleep.ID {
 					t.Fatal(st)
 				}
+				checkSleepDeadline(t, st.Sleep, 120)
 				if mode == "early_queue" {
 					s.console(201, "POST", "/inbox/messages", map[string]any{"to": "Default project/sleep normal", "text": "real Inbox wakes", "whenBusy": "queue"})
 				} else {
@@ -306,9 +316,10 @@ func TestSleepCLIRealAppNormal(t *testing.T) {
 						t.Fatal("scope revision reset")
 					}
 					turns.release(t)
-					waitSleepCLI(t, l, func(st sleepmodel.State) bool {
+					st = waitSleepCLI(t, l, func(st sleepmodel.State) bool {
 						return st.Sleep != nil && st.Sleep.ID == second.Sleep.ID && st.Sleep.State == "sleeping"
 					})
+					checkSleepDeadline(t, st.Sleep, 120)
 				}
 			}
 			s.waitIdle(id)
