@@ -91,6 +91,45 @@ describe('one GET /events connection for every stream', () => {
     expect(FakeEventSource.instances).toHaveLength(2)
   })
 
+  it('a stream left and asked for again before the set changes is new to the connection: it reconnects, starts from a snapshot and opens; the others go on', () => {
+    const t = setup()
+    const agent = sink(), inbox = sink(), again = sink()
+    t.open(request('agent:a1'), agent.sink)
+    t.open(request('inbox'), inbox.sink)
+    settle()
+    const first = FakeEventSource.latest()
+    first.open()
+    emit(first, 'agent:a1', 'snapshot', {}, '10-0')
+    emit(first, 'inbox', 'snapshot', {}, '5-0')
+    inbox.clear()
+    // The page showing the Agent unmounts and mounts again at once (a click on the Agent it already shows): its stream leaves
+    // and joins within one set change, under the same name but for a new subscriber.
+    t.close(streamKey(request('agent:a1')))
+    t.open(request('agent:a1'), again.sink)
+    // Until the new connection, the old one's events of that stream belong to nobody.
+    emit(first, 'agent:a1', 'run.text', {}, '11-0')
+    settle()
+    expect(FakeEventSource.instances).toHaveLength(2)
+    expect(first.readyState).toBe(FakeEventSource.CLOSED)
+    const second = FakeEventSource.latest()
+    expect(streamsOf(second)).toEqual(['inbox', 'agent:a1'])
+    expect(cursorOf(second)).toBe('inbox=5-0')
+    second.open()
+    emit(second, 'agent:a1', 'snapshot', { s: 2 }, '11-0')
+    expect(again.seen).toEqual(['restart', 'state:connecting', 'state:open', 'snapshot 11-0 {"s":2}'])
+    expect(inbox.seen).toEqual([])
+    expect(agent.seen).toEqual(['restart', 'state:connecting', 'state:open', 'snapshot 10-0 {}'])
+  })
+
+  it('an event of a stream counts as the connection being open', () => {
+    const t = setup()
+    const agent = sink()
+    t.open(request('agent:a1'), agent.sink)
+    settle()
+    emit(FakeEventSource.latest(), 'agent:a1', 'snapshot', {}, '10-0')
+    expect(agent.seen).toEqual(['restart', 'state:connecting', 'state:open', 'snapshot 10-0 {}'])
+  })
+
   it('a stream.error closes that stream alone; when retried after its backoff, it comes back with a snapshot and the others resume', () => {
     const t = setup()
     const agent = sink(), inbox = sink()
