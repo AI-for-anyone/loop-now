@@ -3177,6 +3177,99 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /agents/{agentId}/working-folder:
+    parameters:
+      - $ref: "#/components/parameters/AgentId"
+    get:
+      tags: [folders]
+      operationId: getAgentWorkingFolder
+      x-access: console
+      summary: Where an Agent's working folder is on this computer
+      description: |
+        The Agent's working folder (Agent.workingDirectory), the folder on this computer the person picked for it, where
+        its CLI works in its regular conversation; the root that getAgentWorkingFolderFileContent and
+        getAgentWorkingFolderRawFile take relative paths from. The console uses it to open the files the Agent links in
+        its replies, by an absolute path or by a name relative to where its CLI works. The path is given even when the
+        folder is gone; its files then answer 404. 404 for an Agent without a working folder.
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The folder's location
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FolderLocation" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /agents/{agentId}/working-folder/content:
+    parameters:
+      - $ref: "#/components/parameters/AgentId"
+    get:
+      tags: [folders]
+      operationId: getAgentWorkingFolderFileContent
+      x-access: console
+      summary: Download a file from an Agent's working folder (raw bytes)
+      description: Read only, with the same checks and Range support as getAgentFolderFileContent, in the folder that
+        getAgentWorkingFolder names. 404 when the file or the folder does not exist, and for an Agent without a working
+        folder.
+      parameters:
+        - $ref: "#/components/parameters/FolderEntryPath"
+      responses:
+        "200":
+          description: File content
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "206":
+          description: The requested byte range
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /agents/{agentId}/working-folder/raw/{path}:
+    parameters:
+      - $ref: "#/components/parameters/AgentId"
+      - $ref: "#/components/parameters/FolderRawPath"
+    get:
+      tags: [folders]
+      operationId: getAgentWorkingFolderRawFile
+      x-access: console
+      summary: Open a file of an Agent's working folder in a browser tab, sandboxed
+      description: |
+        Serves one file of the folder that getAgentWorkingFolder names as getAgentFolderRawFile does: the same content
+        types, the same path rules (inside the folder only, no `..`, no way out through a symlink; a directory answers
+        422), the sandbox headers on every response, the size limit, video and audio, Range and conditional requests.
+        Read only; reading never creates the folder. 404 when the file or the folder does not exist, and for an Agent
+        without a working folder. The console opens files the Agent links in its replies with it.
+      responses:
+        "200":
+          description: The file
+          headers: *rawHeaders
+          content:
+            "*/*":
+              schema: { type: string, format: binary }
+        "206":
+          description: The requested byte range
+          headers: *rawHeaders
+          content:
+            "*/*":
+              schema: { type: string, format: binary }
+        "304":
+          description: Not modified since the time the client sent
+          headers: *rawHeaders
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
   /projects/{projectId}/context-folder:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
