@@ -319,6 +319,36 @@ describe('Reply links into the project context folder, local directories and the
     )
   })
 
+  it('gives a Chinese-led name and the shorter name written on its own their own cards, in either order', async () => {
+    const led = '站点Roadmap.md' // check-english: zh (the file names verify reported)
+    for (const line of [`附件清单：${led}；Roadmap.md。`, `附件清单：Roadmap.md；${led}。`]) { // check-english: zh (the reply verify wrote)
+      const agent = makeAgent({ name: 'manager', projectId: defaultProject.id, workingDirectory: WORK })
+      const own = `/var/work/agents/${agent.id}/workspace`
+      const run = makeRun()
+      const { container, unmount } = await renderChat({
+        agent,
+        messages: [makeMessage({ text: 'Where is it?', run }), makeMessage({ role: 'assistant', text: line, run })],
+        handlers: [
+          http.get(apiUrl(`/agents/${agent.id}/folder`), () => HttpResponse.json({ path: own, realPath: own })),
+          http.get(apiUrl(`/agents/${agent.id}/working-folder`), () => HttpResponse.json({ path: WORK, realPath: WORK })),
+          http.get(apiUrl(`/agents/${agent.id}/local-directories`), () =>
+            HttpResponse.json({ revision: 0, directories: [], projectId: defaultProject.id, inherited: [] }),
+          ),
+          http.get(apiUrl(`/projects/${defaultProject.id}/context-folder`), () => HttpResponse.json({ path: CONTEXT, realPath: CONTEXT })),
+          rawHead(`/agents/${agent.id}/working-folder`, [led, 'Roadmap.md']),
+        ],
+      })
+      expect(await screen.findByRole('link', { name: led }), line).toHaveAttribute('href', agentWorkingFolderRawURL(agent.id, led))
+      expect(await screen.findByRole('link', { name: 'Roadmap.md' }), line).toHaveAttribute('href', agentWorkingFolderRawURL(agent.id, 'Roadmap.md'))
+      await waitFor(() =>
+        expect([...container.querySelectorAll('[data-md-file-card]')].map((card) => card.getAttribute('data-md-file-card')).sort(), line).toEqual(
+          [`${WORK}/Roadmap.md`, `${WORK}/${led}`].sort(),
+        ),
+      )
+      unmount()
+    }
+  })
+
   it("opens a working folder inside the Agent's own folder as the working folder, by path and by name alike, with one card per file", async () => {
     const agent = makeAgent({ name: 'manager', projectId: defaultProject.id })
     const own = `/var/work/agents/${agent.id}/workspace`

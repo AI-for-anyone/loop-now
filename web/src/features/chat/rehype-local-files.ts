@@ -109,6 +109,9 @@ interface ReplyCardState {
   // in further folders.
   namedOwn: ReadonlySet<string>
   namedAbs: readonly string[]
+  // Card keys of every file the reply names as a whole (in text, code or a link, certain or not): a bare name's shorter reading
+  // that is also named on its own leaves the card to that mention.
+  mentioned: ReadonlySet<string>
   // Card keys that have already claimed their single card slot in this reply.
   emittedCards: Set<string>
   // Video and audio files whose embed already became this reply's one player for them.
@@ -143,11 +146,11 @@ function takeNewFileCards(mentions: FileMention[], state: ReplyCardState): FileC
     if (state.emittedCards.has(key)) continue
     state.emittedCards.add(key)
     const candidate = cardCandidate(mention, state)
-    // The shorter reading takes its card slot too, unless a mention elsewhere names it with certainty (that one has the card).
+    // The shorter reading takes its card slot too, unless the reply names it on its own somewhere (that mention has the card).
     if (mention.shorter) {
       const shorter: FileMention = { relativePath: mention.shorter, anchored: false }
       const shorterKey = cardKey(shorter, state.fallback)
-      if (!state.emittedCards.has(shorterKey) && !state.certainCards.has(shorterKey)) {
+      if (!state.emittedCards.has(shorterKey) && !state.mentioned.has(shorterKey)) {
         state.emittedCards.add(shorterKey)
         candidate.shorter = cardCandidate(shorter, state)
       }
@@ -158,20 +161,23 @@ function takeNewFileCards(mentions: FileMention[], state: ReplyCardState): FileC
 }
 
 // Pre-pass: gather the card keys of all non-image local paths that appear with certainty anywhere in the reply, so reply-wide dedupe
-// keeps certainty even when an earlier mention of the same file used a bare relative filename; and the files named by their path
-// (an absolute path or file:// URL), whose cards a bare name's card gives way to.
+// keeps certainty even when an earlier mention of the same file used a bare relative filename; the files named by their path
+// (an absolute path or file:// URL), whose cards a bare name's card gives way to; and the card keys of every file named at all.
 function collectCertainFilePaths(
   tree: HastNode,
   folder: ReplyFolderContext,
-): { certain: Set<string>; namedOwn: Set<string>; namedAbs: string[] } {
+): { certain: Set<string>; namedOwn: Set<string>; namedAbs: string[]; mentioned: Set<string> } {
   const rootsReady = folder.rootsReady ?? true
   const others = otherRootsOf(folder)
   const fallback = hasFallback(folder)
   const certain = new Set<string>()
   const namedOwn = new Set<string>()
   const namedAbs = new Set<string>()
+  const mentioned = new Set<string>()
+  const mention = (relativePath: string, raw: string) => mentioned.add(cardKey({ relativePath, anchored: isAnchoredPath(raw) }, fallback))
   const add = (relativePath: string, raw: string) => {
     const anchored = isAnchoredPath(raw)
+    mention(relativePath, raw)
     certain.add(cardKey({ relativePath, anchored }, fallback))
     if (isAbsoluteReplyPath(relativePath)) namedAbs.add(relativePath)
     else if (anchored) namedOwn.add(relativePath)
@@ -180,8 +186,9 @@ function collectCertainFilePaths(
     if (node.type === 'text') {
       if (inLink || !node.value) return
       for (const part of splitBareLocalPaths(node.value, folder.roots, rootsReady, others)) {
-        if (part.kind === 'local' && part.certain && !part.trailingSlash && !isReplyImagePath(part.relativePath)) {
-          add(part.relativePath, part.raw)
+        if (part.kind === 'local' && !part.trailingSlash && !isReplyImagePath(part.relativePath)) {
+          if (part.certain) add(part.relativePath, part.raw)
+          else mention(part.relativePath, part.raw)
         }
       }
       return
@@ -194,15 +201,19 @@ function collectCertainFilePaths(
     if (tag === 'pre') {
       const text = textOf(node)
       const classified = classifyFencedPath(text, folder.roots, rootsReady, preLanguage(node), others)
-      if (classified.kind === 'file' && classified.certain) add(classified.relativePath, text)
+      if (classified.kind === 'file') {
+        if (classified.certain) add(classified.relativePath, text)
+        else mention(classified.relativePath, text)
+      }
       return
     }
     if (tag === 'code') {
       if (!inLink) {
         const text = textOf(node)
         const classified = classifyInlineCodePath(text, folder.roots, rootsReady, others)
-        if (classified.kind === 'local' && classified.certain && !classified.trailingSlash && !isReplyImagePath(classified.relativePath)) {
-          add(classified.relativePath, text)
+        if (classified.kind === 'local' && !classified.trailingSlash && !isReplyImagePath(classified.relativePath)) {
+          if (classified.certain) add(classified.relativePath, text)
+          else mention(classified.relativePath, text)
         }
       }
       return
@@ -219,7 +230,7 @@ function collectCertainFilePaths(
     for (const child of node.children ?? []) walk(child, inLink)
   }
   walk(tree, false)
-  return { certain, namedOwn, namedAbs: [...namedAbs] }
+  return { certain, namedOwn, namedAbs: [...namedAbs], mentioned }
 }
 
 // Pre-pass: the card keys of video and audio files embedded (![](clip.mp4)) anywhere in the reply outside links. Their player stands
@@ -652,12 +663,13 @@ function transformBlockContainer(parent: HastNode, folder: ReplyFolderContext, s
 //   in the strip instead, unless the reply embeds it somewhere.
 export function rehypeLocalFiles(folder: ReplyFolderContext) {
   return (tree: HastNode) => {
-    const { certain, namedOwn, namedAbs } = collectCertainFilePaths(tree, folder)
+    const { certain, namedOwn, namedAbs, mentioned } = collectCertainFilePaths(tree, folder)
     const state: ReplyCardState = {
       fallback: hasFallback(folder),
       certainCards: certain,
       namedOwn,
       namedAbs,
+      mentioned,
       emittedCards: collectEmbeddedMedia(tree, folder),
       placedMedia: new Set(),
     }
