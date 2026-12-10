@@ -121,7 +121,10 @@ func (h *acpHarness) sessionModel(res executor.Result) string {
 	return cfg.Model
 }
 
-const agyUnknown = "acp: Unknown model ID: fake-high (-32602)"
+const (
+	agyUnknown    = "acp: Unknown model ID: fake-high (-32602)"
+	agyUnreadable = `Antigravity 1.5.14 did not start: it did not know the model fake-high (` + agyUnknown + `), and its model list cannot be read now (Error: failed to get load code assist response: Post "https://cloudcode.invalid/v1internal:loadCodeAssist": EOF). Try again shortly.`
+)
 
 // agy answers set_model "Unknown model ID" while it has no model list (it could not fetch it from its service): the start
 // waits 1 s, then 2 s, ... and tries again, and once agy knows the model the reply runs on it. Each try is in the run
@@ -172,7 +175,7 @@ func TestAntigravityModelNotOfferedFailsClearly(t *testing.T) {
 	id := h.acpAgent(nil)
 	runID, res := h.execRun(id, "hello")
 	if res.Outcome != executor.OutcomeFailed || res.ErrorCode != executor.ErrModelNotListed ||
-		res.ErrorMessage != "Antigravity does not offer Fake Model at thinking level high right now; choose another model or thinking level in the Agent's settings." {
+		res.ErrorMessage != "Antigravity does not offer Fake Model at thinking level high right now; choose another model or thinking level in the Agent's settings. Its answer: "+agyUnknown {
 		t.Fatalf("result: %+v", res)
 	}
 	if got := w.got(); !slices.Equal(got, []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second}) {
@@ -191,7 +194,7 @@ func TestAntigravityModelNotOfferedFailsClearly(t *testing.T) {
 	h.src.updateModel(id, func(s *agentconfig.Snapshot) { s.ModelID = "gone" })
 	h.agyFile(".agy-refused", "gone-high\n")
 	if _, res := h.execRun(id, "hello"); res.ErrorCode != executor.ErrModelNotListed ||
-		res.ErrorMessage != "Antigravity does not offer gone at thinking level high right now; choose another model or thinking level in the Agent's settings." {
+		res.ErrorMessage != "Antigravity does not offer gone at thinking level high right now; choose another model or thinking level in the Agent's settings. Its answer: acp: Unknown model ID: gone-high (-32602)" {
 		t.Fatalf("result: %+v", res)
 	}
 }
@@ -204,7 +207,7 @@ func TestAntigravityModelListUnreadable(t *testing.T) {
 	id := h.acpAgent(nil)
 	runID, res := h.execRun(id, "hello")
 	if res.Outcome != executor.OutcomeFailed || res.ErrorCode != executor.ErrRuntimeStartFailed ||
-		res.ErrorMessage != `Antigravity 1.5.14 did not start: it did not know the model fake-high, and its model list cannot be read now (Error: failed to get load code assist response: Post "https://cloudcode.invalid/v1internal:loadCodeAssist": EOF). Try again shortly.` {
+		res.ErrorMessage != agyUnreadable {
 		t.Fatalf("result: %+v", res)
 	}
 	if got := h.modelRetries(id, runID); len(w.got()) != 4 || len(got) != 5 || got[4] != (modelRetry{typ: store.EventModelRetryEnded, attempt: 4, finalError: agyUnknown}) {
@@ -256,13 +259,21 @@ func TestAntigravitySwitchWaitsForItsModelList(t *testing.T) {
 }
 
 // A start keeps time to read the model list after its tries: with less of it left than the next wait and that reserve,
-// it does not wait any more.
+// it does not wait any more. Its failure still has agy's answer, as there is no try in the run record to keep it.
 func TestAntigravityModelTriesKeepToTheStartTime(t *testing.T) {
 	h, w := newAgyModelHarness(t, 10*time.Second)
 	h.agyFile(".agy-unloaded", "")
 	id := h.acpAgent(nil)
 	runID, res := h.execRun(id, "hello")
-	if res.ErrorCode != executor.ErrRuntimeStartFailed || len(w.got()) != 0 || len(h.modelRetries(id, runID)) != 0 {
+	if res.ErrorCode != executor.ErrRuntimeStartFailed || res.ErrorMessage != agyUnreadable || len(w.got()) != 0 || len(h.modelRetries(id, runID)) != 0 {
 		t.Fatalf("no tries within a 10 s start: %+v, waits %v", res, w.got())
+	}
+	h.removeAgyFile(".agy-unloaded")
+	h.agyFile(".agy-models", "fake-low\tFake Model (Low)\n")
+	h.agyFile(".agy-refused", "fake-high\n")
+	runID, res = h.execRun(id, "hello")
+	if res.ErrorCode != executor.ErrModelNotListed || len(w.got()) != 0 || len(h.modelRetries(id, runID)) != 0 ||
+		res.ErrorMessage != "Antigravity does not offer Fake Model at thinking level high right now; choose another model or thinking level in the Agent's settings. Its answer: "+agyUnknown {
+		t.Fatalf("a model not offered, no tries: %+v, waits %v", res, w.got())
 	}
 }

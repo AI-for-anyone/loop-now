@@ -1031,17 +1031,19 @@ func (e *Executor) modelRetryWait(ctx context.Context, d time.Duration) error {
 // modelRefused is the failure of a start whose model the agent still does not know after the tries. Its model list,
 // read afresh, tells why: a list without the model means the runtime does not offer it now (model_not_listed, naming
 // the model and level as the catalog does); a list that cannot be read means the agent may have none now (as when it
-// cannot reach its service). When the list has the model after all, the agent's own answer is the failure.
+// cannot reach its service). When the list has the model after all, the agent's own answer is the failure. Each
+// message keeps the agent's answer (refusal), so the run record has it also when there was no time to try again.
 func (ad acpDriver) modelRefused(ctx context.Context, p *proc, snap agentconfig.Snapshot, refusal error) error {
 	ap := acpOf(p)
 	id := acpSessionModel(snap)
 	listed, err := ad.listsModel(ctx, ap.binary, id)
 	switch {
 	case err != nil:
-		return fail(executor.ErrRuntimeStartFailed, "%s %s did not start: it did not know the model %s, and its model list cannot be read now (%s). Try again shortly.",
-			ad.name(), ap.version, id, firstLine(err.Error()))
+		return fail(executor.ErrRuntimeStartFailed, "%s %s did not start: it did not know the model %s (%v), and its model list cannot be read now (%s). Try again shortly.",
+			ad.name(), ap.version, id, refusal, firstLine(err.Error()))
 	case !listed:
-		return fail(executor.ErrModelNotListed, "%s does not offer %s right now; choose another model or thinking level in the Agent's settings.", ad.name(), ad.modelLabel(snap))
+		return fail(executor.ErrModelNotListed, "%s does not offer %s right now; choose another model or thinking level in the Agent's settings. Its answer: %v",
+			ad.name(), ad.modelLabel(snap), refusal)
 	}
 	return ad.startFailure(p, refusal)
 }
