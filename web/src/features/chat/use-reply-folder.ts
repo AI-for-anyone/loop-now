@@ -4,6 +4,8 @@ import type { Schemas } from '@/api/client'
 import {
   agentFolderContentURL,
   agentFolderRawURL,
+  agentWorkingFolderContentURL,
+  agentWorkingFolderRawURL,
   checkAgentFolderDirectory,
   checkFolderDirectory,
   contextFolderContentURL,
@@ -15,12 +17,14 @@ import {
   taskNodeWorkspaceContentURL,
   taskNodeWorkspaceRawURL,
   useAgentFolderLocation,
+  useAgentWorkingFolderLocation,
   useContextFolderLocation,
   useTaskNodeFolderLocation,
   useTaskNodeWorkspaceLocation,
 } from '@/api/folders'
+import { api, call } from '@/api/client'
 import { getAgentLocalDirectories, getProjectLocalDirectories, localModeKeys } from '@/api/local-mode'
-import { useContextInfo, useProjects } from '@/api/queries'
+import { keys, useContextInfo, useProjects } from '@/api/queries'
 import { useTask } from '@/api/tasks'
 import { projectBase } from '@/lib/scope'
 import { DEFAULT_IMAGE_PREVIEW_MAX_BYTES, withOtherFolders, type ReplyFolderContext, type ReplyOtherFolder } from './local-images'
@@ -35,8 +39,8 @@ type FolderScope = { projectId: string | null; localDirectories: readonly Schema
 
 const NO_DIRECTORIES: readonly Schemas['LocalDirectory'][] = []
 
-// The further folders of a reply (ReplyFolderContext.others): the project's context folder (the global one on the platform), where a
-// bare name is also looked for after the reply's own folder, then the project's local directories that are there, by absolute path.
+// The further folders of a reply (ReplyFolderContext.others): the project's context folder (the global one on the platform), then the
+// project's local directories that are there; a bare name is also looked for in them, in that order, after the reply's own folder.
 function useScopeFolders(scope: FolderScope): { folders: ReplyOtherFolder[]; ready: boolean } {
   const known = typeof scope === 'object'
   const none = scope === 'none'
@@ -71,15 +75,46 @@ function useScopeFolders(scope: FolderScope): { folders: ReplyOtherFolder[]; rea
         if (directory.status !== 'ok') continue
         const raw = (path: string) =>
           projectLocalDirectoryRawURL(projectId, path ? `${directory.path.replace(/[/\\]+$/, '')}/${path}` : directory.path)
-        folders.push({ roots: [directory.path], contentURL: raw, rawURL: raw })
+        folders.push({ roots: [directory.path], contentURL: raw, rawURL: raw, relativeNames: 'after' })
       }
     }
     return { folders, ready: settled }
   }, [known, none, scopeProjectId, localDirectories, location.data, settled, projectName])
 }
 
-// The folder context of an Agent conversation: the Agent's own folder, then its project's context folder (the global one for a
-// platform Agent) and the project's local directories.
+// An Agent's working folder (Agent.workingDirectory, the folder the person picked) as a further folder of a reply; none while the Agent
+// is not known, when it has none or cannot be read. relativeNames: where a bare name is looked for in it (omitted: absolute paths
+// only). ready once that is known.
+function useWorkingFolder(
+  agentId: string | undefined,
+  relativeNames: ReplyOtherFolder['relativeNames'],
+): { folder: ReplyOtherFolder | null; ready: boolean } {
+  // The same query as the Agent's page (useAgent).
+  const agent = useQuery({
+    queryKey: keys.agent(agentId ?? ''),
+    queryFn: () => call(api.GET('/agents/{agentId}', { params: { path: { agentId: agentId! } } })),
+    enabled: Boolean(agentId),
+  })
+  const workingDirectory = agent.data?.workingDirectory ?? null
+  const location = useAgentWorkingFolderLocation(agentId, workingDirectory)
+  const ready = agent.isError || (agent.isSuccess && (!workingDirectory || location.isSuccess || location.isError))
+  return useMemo(() => {
+    if (!agentId || !workingDirectory || !location.data) return { folder: null, ready }
+    return {
+      folder: {
+        roots: folderRoots(location.data),
+        contentURL: (path) => agentWorkingFolderContentURL(agentId, path),
+        rawURL: (path) => agentWorkingFolderRawURL(agentId, path),
+        ...(relativeNames ? { relativeNames } : {}),
+      },
+      ready,
+    }
+  }, [agentId, workingDirectory, location.data, relativeNames, ready])
+}
+
+// The folder context of an Agent conversation: the Agent's own folder; its working folder when it has one (where its CLI works, so a bare
+// name is looked for there first); then its project's context folder (the global one for a platform Agent) and the project's local
+// directories.
 export function useAgentReplyFolder(
   agentId: string | undefined,
   folderTabPath?: string,
@@ -98,7 +133,8 @@ export function useAgentReplyFolder(
   const scope: FolderScope = directories.data
     ? { projectId: directories.data.projectId, localDirectories: directories.data.inherited }
     : directories.isError ? 'none' : 'pending'
-  const others = useScopeFolders(scope)
+  const project = useScopeFolders(scope)
+  const working = useWorkingFolder(agentId, 'before')
   return useMemo<ReplyFolderContext | undefined>(() => {
     if (!agentId) return undefined
     const own: ReplyFolderContext = {
@@ -110,12 +146,14 @@ export function useAgentReplyFolder(
       checkDirectory: (path, signal) => checkAgentFolderDirectory(agentId, path, signal),
       maxBytes,
     }
-    return withOtherFolders(own, others.folders, others.ready)
-  }, [agentId, folderLocation.data, rootsReady, folderTabPath, maxBytes, others])
+    const others = working.folder ? [working.folder, ...project.folders] : project.folders
+    return withOtherFolders(own, others, working.ready && project.ready)
+  }, [agentId, folderLocation.data, rootsReady, folderTabPath, maxBytes, project, working])
 }
 
 // The folder context of a task step conversation: the task instance's folder, then the task workspace the step works in (where a
-// bare name is looked for first: it is the step CLI's working directory), the project's context folder and its local directories.
+// bare name is looked for first: it is the step CLI's working directory), its Agent's working folder (by absolute path only: a step
+// never works there), the project's context folder and its local directories.
 export function useTaskNodeReplyFolder(
   taskId: string | undefined,
   nodeRunId: string | undefined,
@@ -143,7 +181,10 @@ export function useTaskNodeReplyFolder(
         ? { projectId, localDirectories: directories.data.directories }
         : directories.isError ? { projectId, localDirectories: NO_DIRECTORIES } : 'pending'
   const project = useScopeFolders(scope)
+  const baseAgentId = task.data?.nodes.find((node) => node.id === nodeRunId)?.agentId
+  const working = useWorkingFolder(baseAgentId, undefined)
   const workspaceReady = task.isSuccess ? !hasWorkspace || workspace.isSuccess || workspace.isError : !enabled || task.isError
+  const workingReady = !task.isSuccess || !baseAgentId || working.ready
   return useMemo<ReplyFolderContext | undefined>(() => {
     if (!taskId || !nodeRunId) return undefined
     const own: ReplyFolderContext = {
@@ -162,9 +203,10 @@ export function useTaskNodeReplyFolder(
         relativeNames: 'before',
       })
     }
+    if (working.folder) others.push(working.folder)
     others.push(...project.folders)
-    return withOtherFolders(own, others, workspaceReady && project.ready)
-  }, [taskId, nodeRunId, folderLocation.data, rootsReady, maxBytes, workspace.data, workspaceReady, project])
+    return withOtherFolders(own, others, workspaceReady && workingReady && project.ready)
+  }, [taskId, nodeRunId, folderLocation.data, rootsReady, maxBytes, workspace.data, workspaceReady, working, workingReady, project])
 }
 
 // Resolve the folder context for a read-only Inbox message:

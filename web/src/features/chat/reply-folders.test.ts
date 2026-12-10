@@ -103,6 +103,29 @@ describe('Reply paths in further folders', () => {
     expect(withOtherFolders(own, [contextFolder], true).rootsReady).toBe(true)
   })
 
+  it("opens an absolute path in the most specific further folder that holds it, whatever their order (an Agent's working folder inside a local directory)", () => {
+    const WORK = '/Users/me/projects/o-d/cn-site'
+    const PARENT = '/Users/me/projects/o-d'
+    const workingFolder: ReplyOtherFolder = {
+      roots: [WORK],
+      contentURL: content('/agents/a1/working-folder'),
+      rawURL: raw('/agents/a1/working-folder'),
+      relativeNames: 'before',
+    }
+    const parent: ReplyOtherFolder = {
+      roots: [PARENT],
+      contentURL: (rel) => apiUrl(`/projects/p1/local-directories/raw${PARENT}/${rel}`),
+      rawURL: (rel) => apiUrl(`/projects/p1/local-directories/raw${PARENT}/${rel}`),
+    }
+    for (const others of [[workingFolder, contextFolder, parent], [contextFolder, parent, workingFolder]]) {
+      const folder = withOtherFolders(own, others, true)
+      expect(replyPathTarget(folder, `${WORK}/docs/plan.md`)).toMatchObject({ folder: workingFolder, path: 'docs/plan.md' })
+      expect(replyPathTarget(folder, WORK)).toMatchObject({ folder: workingFolder, path: '' })
+      expect(replyPathTarget(folder, `${PARENT}/other/a.md`)).toMatchObject({ folder: parent, path: 'other/a.md' })
+      expect(folder.rawURL!(`${WORK}/docs/plan.md`)).toBe(apiUrl('/agents/a1/working-folder/raw/docs/plan.md'))
+    }
+  })
+
   it('looks a bare name up in the task workspace first, then the own folder, then the context folder; the first that has it wins', async () => {
     const files: Record<string, string[]> = {
       '/tasks/t1/nodes/n1/workspace': ['AGENTS.md', 'web/app.ts'],

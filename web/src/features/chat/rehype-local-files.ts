@@ -329,7 +329,12 @@ function transformInlineChildren(
       const classified = classifyMarkdownImageSource(rawSrc, folder.roots, others)
       if (classified.kind === 'local') {
         collected.markdownImagePaths.add(classified.relativePath)
-        child.properties = { ...(child.properties ?? {}), src: '', dataMdLocalPath: classified.relativePath }
+        child.properties = {
+          ...(child.properties ?? {}),
+          src: '',
+          dataMdLocalPath: classified.relativePath,
+          ...(isAnchoredPath(rawSrc) ? { dataMdLocalAnchored: '' } : {}),
+        }
         out.push(child)
       } else if (classified.kind === 'local-media') {
         // The first embed of a file becomes its player (a <video> or <audio> marker the Markdown components render); a

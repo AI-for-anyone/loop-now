@@ -76,6 +76,11 @@ export const server = setupServer(
   http.head(apiUrl('/projects/:projectId/context-folder/raw/*'), () => new HttpResponse(null, { status: 404 })),
   http.head(apiUrl('/context-folder/raw/*'), () => new HttpResponse(null, { status: 404 })),
   http.get(apiUrl('/tasks/:taskId/nodes/:nodeRunId/workspace'), () => HttpResponse.json(errorBody('not_found'), { status: 404 })),
+  // An Agent a test does not serve is unknown (a task step's reply folder reads its Agent for the working folder), and has no working
+  // folder.
+  http.get(apiUrl('/agents/:agentId'), () => HttpResponse.json(errorBody('not_found'), { status: 404 })),
+  http.get(apiUrl('/agents/:agentId/working-folder'), () => HttpResponse.json(errorBody('not_found'), { status: 404 })),
+  http.head(apiUrl('/agents/:agentId/working-folder/raw/*'), () => new HttpResponse(null, { status: 404 })),
   http.head(apiUrl('/tasks/:taskId/nodes/:nodeRunId/workspace/raw/*'), () => new HttpResponse(null, { status: 404 })),
   http.get(apiUrl('/agents/:agentId/folder/git-pulls'), () => HttpResponse.json({ pulls: [] })),
   // Usage: empty by default (ProjectHomePage reads today's usage; overview and stats tests override as needed).

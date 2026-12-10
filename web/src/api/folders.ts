@@ -24,6 +24,14 @@ export const agentFolderContentURL = (agentId: string, path: string) =>
 export const agentFolderRawURL = (agentId: string, path: string) =>
   `${config.apiBase}/agents/${encodeURIComponent(agentId)}/folder/raw/${encodeRawPath(path)}`
 
+// The working folder the person picked for an Agent, where its CLI works (getAgentWorkingFolderFileContent,
+// getAgentWorkingFolderRawFile).
+export const agentWorkingFolderContentURL = (agentId: string, path: string) =>
+  `${config.apiBase}/agents/${encodeURIComponent(agentId)}/working-folder/content?${new URLSearchParams({ path })}`
+
+export const agentWorkingFolderRawURL = (agentId: string, path: string) =>
+  `${config.apiBase}/agents/${encodeURIComponent(agentId)}/working-folder/raw/${encodeRawPath(path)}`
+
 export const taskNodeFolderContentURL = (taskId: string, nodeRunId: string, path: string) =>
   `${config.apiBase}/tasks/${encodeURIComponent(taskId)}/nodes/${encodeURIComponent(nodeRunId)}/folder/content?${new URLSearchParams({ path })}`
 
@@ -84,6 +92,17 @@ export function useAgentFolderLocation(agentId: string | undefined) {
     queryKey: ['folder-location', 'agent', agentId] as const,
     queryFn: () => call(api.GET('/agents/{agentId}/folder', { params: { path: { agentId: agentId! } } })),
     enabled: Boolean(agentId),
+    staleTime: Infinity,
+  })
+}
+
+// Where an Agent's working folder (workingDirectory, the folder it was given) is; no request without one. The folder is in the key, so
+// a new one is asked for again.
+export function useAgentWorkingFolderLocation(agentId: string | undefined, workingDirectory: string | null | undefined) {
+  return useQuery({
+    queryKey: ['folder-location', 'agent-working-folder', agentId, workingDirectory] as const,
+    queryFn: () => call(api.GET('/agents/{agentId}/working-folder', { params: { path: { agentId: agentId! } } })),
+    enabled: Boolean(agentId && workingDirectory),
     staleTime: Infinity,
   })
 }

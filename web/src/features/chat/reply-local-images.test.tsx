@@ -210,7 +210,9 @@ describe('Local folder links and images in regular chat, task nodes, and Inbox',
     reclaimed = true
     const second = renderRoutes(routes, `${tasksPath(defaultProject.name)}/${taskId}`)
     expect(await screen.findByText(`${instanceRoot}/shots/chart.svg`)).toBeInTheDocument()
-    await waitFor(() => expect(requested.length).toBeGreaterThanOrEqual(4))
+    await waitFor(() => expect(requested.filter((rel) => rel === 'shots/chart.svg')).toHaveLength(2))
+    // The picture by name is looked for first (the folders a bare name may be in), so a file that is gone is never downloaded.
+    expect(requested.filter((rel) => rel === 'shots/check.png')).toHaveLength(1)
     await waitFor(() => expect(screen.getByText('Open report').closest('[title]')).toHaveAttribute('title', 'This file no longer exists in the folder'))
     expect(screen.queryByRole('link', { name: 'Open report' })).toBeNull()
     expect(screen.queryByRole('link', { name: `${instanceRoot}/shots/chart.svg` })).toBeNull()

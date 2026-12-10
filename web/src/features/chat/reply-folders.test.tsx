@@ -2,7 +2,14 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { routes } from '@/app/routes'
-import { agentFolderRawURL, contextFolderRawURL, projectLocalDirectoryRawURL, taskNodeFolderRawURL, taskNodeWorkspaceRawURL } from '@/api/folders'
+import {
+  agentFolderRawURL,
+  agentWorkingFolderRawURL,
+  contextFolderRawURL,
+  projectLocalDirectoryRawURL,
+  taskNodeFolderRawURL,
+  taskNodeWorkspaceRawURL,
+} from '@/api/folders'
 import { tasksPath } from '@/api/tasks'
 import { apiUrl, defaultProject, makeAgent, makeMessage, makeRun, projectsUrl } from '@/test/api'
 import { renderChat } from '@/test/chat'
@@ -13,6 +20,10 @@ import { makeTaskDetail, makeTaskMessage, makeTaskWorkspace, nodeId, taskId } fr
 
 const CONTEXT = `/Users/me/Library/Application Support/Loop Now/default/context/projects/${defaultProject.id}`
 const LOCAL = '/Users/me/projects/site'
+// The Agent's working folder (the reported one: a folder the person picked), inside a registered local directory.
+const WORK = '/Users/me/projects/o-d/cn-site'
+const PARENT = '/Users/me/projects/o-d'
+const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 const OUTSIDE = 'Outside this folder; cannot be opened'
 const MISSING = 'This file no longer exists in the folder'
 
@@ -183,6 +194,147 @@ describe('Reply links into the project context folder, local directories and the
       const links = await screen.findAllByRole('link', { name: text })
       for (const link of links) expect(link, text).toHaveAttribute('href', href)
     }
+  })
+
+  it("opens files of the Agent's working folder: a bare name where its CLI works first, then its own folder, the context folder and the local directories", async () => {
+    const name = 'CN站-Roadmap.md' // check-english: zh (the file name of the reported reply)
+    const agent = makeAgent({ name: 'manager', projectId: defaultProject.id, workingDirectory: WORK })
+    const own = `/var/work/agents/${agent.id}/workspace`
+    const run = makeRun()
+    const reply = [
+      `The notes are in [${name}](${WORK}/${name}); as a URL [file](${encodeURI(`file://${WORK}/${name}`)})`,
+      '',
+      `By name: \`${name}\` · [Named](${name}) · [Same](same.md) · [Notes](notes.md) · [Report](report.md) · [Local](local-only.md)`,
+      '',
+      `Nested: [Plan](<${WORK}/docs/plan.md>) · beside it: [Sibling](<${PARENT}/other/a.md>) · own by path: [Pinned](${own}/same.md)`,
+      '',
+      `Missing: [Gone](gone.md) · [Gone by path](${WORK}/gone.md) · Outside: [Up](<${WORK}/../../../secret.md>) · [Hosts](/etc/hosts)`,
+      '',
+      '![Shot](shot.png)',
+      '',
+      `![Own](${own}/own.png)`,
+    ].join('\n')
+    const imageFetches: string[] = []
+    await renderChat({
+      agent,
+      messages: [makeMessage({ text: 'Where is it?', run }), makeMessage({ role: 'assistant', text: reply, run })],
+      handlers: [
+        http.get(apiUrl(`/agents/${agent.id}/folder`), () => HttpResponse.json({ path: own, realPath: own })),
+        http.get(apiUrl(`/agents/${agent.id}/working-folder`), () => HttpResponse.json({ path: WORK, realPath: WORK })),
+        http.get(apiUrl(`/agents/${agent.id}/local-directories`), () =>
+          HttpResponse.json({
+            revision: 0,
+            directories: [],
+            projectId: defaultProject.id,
+            inherited: [
+              { path: PARENT, note: '', status: 'ok' },
+              { path: LOCAL, note: '', status: 'ok' },
+            ],
+          }),
+        ),
+        http.get(apiUrl(`/projects/${defaultProject.id}/context-folder`), () => HttpResponse.json({ path: CONTEXT, realPath: CONTEXT })),
+        rawHead(`/agents/${agent.id}/working-folder`, [name, 'same.md', 'docs/plan.md', 'shot.png', 'own.png']),
+        rawHead(`/agents/${agent.id}/folder`, ['same.md', 'notes.md', 'shot.png', 'own.png']),
+        rawHead(`/projects/${defaultProject.id}/context-folder`, ['notes.md', 'report.md']),
+        rawHead(`/projects/${defaultProject.id}/local-directories`, [`${LOCAL.slice(1)}/local-only.md`, `${PARENT.slice(1)}/other/a.md`]),
+        http.get(apiUrl('/agents/:agentId/:folder/content'), ({ request, params }) => {
+          imageFetches.push(`${String(params.folder)}:${new URL(request.url).searchParams.get('path')}`)
+          return new HttpResponse(PNG_BYTES, { headers: { 'Content-Type': 'application/octet-stream' } })
+        }),
+      ],
+    })
+
+    const context = { kind: 'project', projectId: defaultProject.id } as const
+    for (const [text, href] of [
+      [name, agentWorkingFolderRawURL(agent.id, name)],
+      ['file', agentWorkingFolderRawURL(agent.id, name)],
+      ['Named', agentWorkingFolderRawURL(agent.id, name)],
+      ['Same', agentWorkingFolderRawURL(agent.id, 'same.md')],
+      ['Notes', agentFolderRawURL(agent.id, 'notes.md')],
+      ['Report', contextFolderRawURL(context, 'report.md')],
+      ['Local', projectLocalDirectoryRawURL(defaultProject.id, `${LOCAL}/local-only.md`)],
+      ['Plan', agentWorkingFolderRawURL(agent.id, 'docs/plan.md')],
+      ['Sibling', projectLocalDirectoryRawURL(defaultProject.id, `${PARENT}/other/a.md`)],
+      ['Pinned', agentFolderRawURL(agent.id, 'same.md')],
+    ] as const) {
+      const links = await screen.findAllByRole('link', { name: text })
+      for (const link of links) expect(link, text).toHaveAttribute('href', href)
+    }
+    for (const text of ['Gone', 'Gone by path']) {
+      await waitFor(() => expect(screen.getByText(text).closest('[title]'), text).toHaveAttribute('title', MISSING))
+    }
+    for (const text of ['Up', 'Hosts']) {
+      expect(screen.queryByRole('link', { name: text }), text).toBeNull()
+      expect(screen.getByText(text).closest('[title]'), text).toHaveAttribute('title', OUTSIDE)
+    }
+    // A picture by name loads from where the CLI works too; one named by the Agent folder's own path loads from there.
+    await waitFor(() => expect(imageFetches).toContain('working-folder:shot.png'))
+    await waitFor(() => expect(imageFetches).toContain('folder:own.png'))
+    expect(imageFetches).not.toContain('folder:shot.png')
+    expect(imageFetches).not.toContain('working-folder:own.png')
+  })
+
+  it('never asks for a working folder of an Agent without one, and its bare names keep their order', async () => {
+    const agent = makeAgent({ name: 'manager', projectId: defaultProject.id })
+    const own = `/var/work/agents/${agent.id}/workspace`
+    const run = makeRun()
+    const asked: string[] = []
+    await renderChat({
+      agent,
+      messages: [makeMessage({ text: 'Where is it?', run }), makeMessage({ role: 'assistant', text: '[Notes](notes.md) · [Report](report.md)', run })],
+      handlers: [
+        http.get(apiUrl(`/agents/${agent.id}/folder`), () => HttpResponse.json({ path: own, realPath: own })),
+        http.get(apiUrl(`/agents/${agent.id}/working-folder`), ({ request }) => {
+          asked.push(request.url)
+          return new HttpResponse(null, { status: 404 })
+        }),
+        http.get(apiUrl(`/agents/${agent.id}/local-directories`), () =>
+          HttpResponse.json({ revision: 0, directories: [], projectId: defaultProject.id, inherited: [] }),
+        ),
+        http.get(apiUrl(`/projects/${defaultProject.id}/context-folder`), () => HttpResponse.json({ path: CONTEXT, realPath: CONTEXT })),
+        rawHead(`/agents/${agent.id}/folder`, ['notes.md']),
+        rawHead(`/projects/${defaultProject.id}/context-folder`, ['notes.md', 'report.md']),
+      ],
+    })
+    expect(await screen.findByRole('link', { name: 'Notes' })).toHaveAttribute('href', agentFolderRawURL(agent.id, 'notes.md'))
+    expect(await screen.findByRole('link', { name: 'Report' })).toHaveAttribute(
+      'href',
+      contextFolderRawURL({ kind: 'project', projectId: defaultProject.id }, 'report.md'),
+    )
+    expect(asked).toEqual([])
+  })
+
+  it("opens a step reply's files in its Agent's working folder by absolute path only: a bare name keeps the workspace first", async () => {
+    const detail = { ...makeTaskDetail(defaultProject.id, defaultProject.name), workspace: makeTaskWorkspace() }
+    const workspace = detail.workspace.path
+    const base = detail.nodes[1].agentId
+    const instance = `/work/tasks/${taskId}/instances/${detail.nodes[1].runtimeId}/workspace`
+    server.use(
+      ...baseHandlers([]),
+      http.get(projectsUrl, () => HttpResponse.json({ projects: [defaultProject] })),
+      http.get(apiUrl(`/tasks/${taskId}`), () => HttpResponse.json(detail)),
+      http.get(apiUrl(`/tasks/${taskId}/nodes/:node/message-capability`), ({ params }) =>
+        HttpResponse.json({ taskId, nodeRunId: String(params.node), agentId: base, runtimeId: detail.nodes[1].runtimeId, canSend: false, reason: 'Blocked', handlingHint: '' }),
+      ),
+      http.get(apiUrl(`/agents/${base}`), () => HttpResponse.json(makeAgent({ id: base, projectId: defaultProject.id, workingDirectory: WORK }))),
+      http.get(apiUrl(`/agents/${base}/working-folder`), () => HttpResponse.json({ path: WORK, realPath: WORK })),
+      http.get(apiUrl(`/tasks/${taskId}/nodes/:node/folder`), () => HttpResponse.json({ path: instance, realPath: instance })),
+      http.get(apiUrl(`/tasks/${taskId}/nodes/:node/workspace`), () => HttpResponse.json({ path: workspace, realPath: workspace })),
+      rawHead(`/tasks/${taskId}/nodes/${nodeId}/workspace`, ['same.md']),
+      rawHead(`/agents/${base}/working-folder`, ['same.md', 'main-only.md']),
+      http.get(apiUrl(`/tasks/${taskId}/nodes/:node/messages`), ({ params }) => {
+        const node = String(params.node)
+        const text = node === nodeId
+          ? `[ByName](same.md) · [Main](${WORK}/main-only.md) · [OnlyThere](main-only.md)`
+          : 'Earlier reply'
+        return HttpResponse.json({ messages: [makeTaskMessage(node, text)], nextCursor: null })
+      }),
+    )
+    renderRoutes(routes, `${tasksPath(defaultProject.name)}/${taskId}`)
+
+    expect(await screen.findByRole('link', { name: 'ByName' })).toHaveAttribute('href', taskNodeWorkspaceRawURL(taskId, nodeId, 'same.md'))
+    expect(await screen.findByRole('link', { name: 'Main' })).toHaveAttribute('href', agentWorkingFolderRawURL(base, 'main-only.md'))
+    await waitFor(() => expect(screen.getByText('OnlyThere').closest('[title]')).toHaveAttribute('title', MISSING))
   })
 
   it('opens a step reply\'s files in its task workspace (a bare name there first), its own folder and the project context folder', async () => {

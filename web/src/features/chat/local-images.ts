@@ -49,8 +49,9 @@ export const otherRootsOf = (folder: Pick<ReplyFolderContext, 'others'>): readon
 // A reply path is relative to the reply's own folder, or absolute (with / separators) inside one of its further folders.
 export const isAbsoluteReplyPath = (path: string) => path.startsWith('/') || /^[a-zA-Z]:\//.test(path)
 
-// The folder a reply path opens in and the path within it: an absolute path goes to the first further folder that contains it (''
-// for that folder itself); any other path is the reply's own. null for an absolute path in none of them.
+// The folder a reply path opens in and the path within it: an absolute path goes to the further folder with the most specific root that
+// contains it ('' for that folder itself; one folder may lie inside another, as an Agent's working folder in a local directory); any
+// other path is the reply's own. null for an absolute path in none of them.
 export function replyPathTarget(
   folder: ReplyFolderContext,
   path: string,
@@ -58,17 +59,21 @@ export function replyPathTarget(
   if (!isAbsoluteReplyPath(path)) return { folder, path }
   const candidate = normalizeAbsoluteForMatch(path)
   if (!candidate) return null
+  let best: { other: ReplyOtherFolder; path: string; length: number } | null = null
   for (const other of folder.others ?? []) {
     for (const root of other.roots) {
       const norm = normalizeAbsoluteForMatch(root)
-      if (!norm) continue
-      if (candidate.key === norm.key) return { folder: other, path: '', other }
+      if (!norm || (best && best.length >= norm.key.length)) continue
+      if (candidate.key === norm.key) {
+        best = { other, path: '', length: norm.key.length }
+        continue
+      }
       if (!candidate.key.startsWith(`${norm.key}/`)) continue
       const rel = normalizeRelativePath(candidate.normalized.slice(norm.normalized.length + 1))
-      if (rel) return { folder: other, path: rel, other }
+      if (rel) best = { other, path: rel, length: norm.key.length }
     }
   }
-  return null
+  return best ? { folder: best.other, path: best.path, other: best.other } : null
 }
 
 // The reply folder with its further folders: contentURL, rawURL and folderLink open a reply path in the folder it belongs to;
