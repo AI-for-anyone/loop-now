@@ -121,6 +121,47 @@ describe('one GET /events connection for every stream', () => {
     expect(agent.seen).toEqual(['restart', 'state:connecting', 'state:open', 'snapshot 10-0 {}'])
   })
 
+  it('a stream whose first connection has not opened yet stays connecting when the set changes; it is reconnecting only after a real drop', () => {
+    const t = setup()
+    const agent = sink(), other = sink()
+    t.open(request('agent:a1'), agent.sink)
+    settle()
+    const first = FakeEventSource.latest()
+    // Another tab asks for another stream while the first connection waits for the server.
+    t.open(request('agent:a2'), other.sink)
+    settle()
+    expect(first.readyState).toBe(FakeEventSource.CLOSED)
+    const second = FakeEventSource.latest()
+    expect(streamsOf(second)).toEqual(['agent:a1', 'agent:a2'])
+    expect(agent.seen).toEqual(['restart', 'state:connecting', 'restart'])
+    second.open()
+    emit(second, 'agent:a1', 'snapshot', {}, '10-0')
+    expect(agent.seen).toEqual(['restart', 'state:connecting', 'restart', 'state:open', 'snapshot 10-0 {}'])
+    expect(other.seen).toEqual(['restart', 'state:connecting', 'state:open'])
+    // Once open, a drop is a drop, also when the set changes before the browser's reconnect opens again.
+    agent.clear()
+    second.interrupt()
+    t.close(streamKey(request('agent:a2')))
+    settle()
+    expect(cursorOf(FakeEventSource.latest())).toBe('agent:a1=10-0')
+    FakeEventSource.latest().open()
+    expect(agent.seen).toEqual(['state:reconnecting', 'state:open'])
+  })
+
+  it('a stream closed for good before it ever opened is reconnecting from then on', () => {
+    const t = setup()
+    const agent = sink()
+    t.open(request('agent:a1'), agent.sink)
+    settle()
+    FakeEventSource.latest().fail()
+    expect(agent.seen).toEqual(['restart', 'state:connecting', 'closed'])
+    t.retry(streamKey(request('agent:a1')))
+    vi.advanceTimersByTime(100 + SET_CHANGE_MS)
+    expect(agent.seen).toEqual(['restart', 'state:connecting', 'closed', 'restart'])
+    FakeEventSource.latest().open()
+    expect(agent.seen.at(-1)).toBe('state:open')
+  })
+
   it('an event of a stream counts as the connection being open', () => {
     const t = setup()
     const agent = sink()

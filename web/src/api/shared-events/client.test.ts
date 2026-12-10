@@ -298,6 +298,26 @@ describe('tabs through one hub', () => {
     expect(FakeEventSource.instances).toHaveLength(1)
   })
 
+  it('a tab whose stream waits for its first connection stays connecting while another tab opens another stream', async () => {
+    const hub = new EventHub(new MultiplexedTransport(fake))
+    const one = wire(hub), two = wire(hub)
+    const a = recorder(), b = recorder()
+    one.subscribe('agent:a1', AGENT_EVENT_NAMES, a.options)
+    const first = await nextCarrier('agent:a1')
+    // The server has not answered yet when the second tab opens another Agent.
+    two.subscribe('agent:a2', AGENT_EVENT_NAMES, b.options)
+    const second = await nextCarrier('agent:a2')
+    expect(first.readyState).toBe(FakeEventSource.CLOSED)
+    await new Promise((resolve) => setTimeout(resolve, SET_CHANGE_MS))
+    expect(changes(a.states)).toEqual(['connecting'])
+    expect(changes(b.states)).toEqual(['connecting'])
+    second.open()
+    await vi.waitFor(() => expect(a.states.at(-1)).toBe('open'))
+    await vi.waitFor(() => expect(b.states.at(-1)).toBe('open'))
+    expect(changes(a.states)).toEqual(['connecting', 'open'])
+    expect(changes(b.states)).toEqual(['connecting', 'open'])
+  })
+
   it('a connection closed for good reports reconnecting until the retried connection opens', async () => {
     const hub = new EventHub(new MultiplexedTransport(fake))
     const tab = wire(hub)
