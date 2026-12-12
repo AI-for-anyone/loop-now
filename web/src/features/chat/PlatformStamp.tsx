@@ -102,9 +102,9 @@ export function SleepWakeStamp({ text, at, agentName, sleepId, slept }: { text: 
   return <PlatformStamp kind="wake" icon={AlarmClockIcon} label={t.chat.platformNote.timeUp(agentName)} sentence={sentence} at={at} tip={tip} extra={slept === undefined ? undefined : t.sleep.slept(slept)} />
 }
 
-// The Agent's CLI updated itself on this computer since its idle process started, so the platform restarted the process on the new
-// version before this turn, in the same conversation: "Codex updated to 0.177.3; restarted on the new version", both versions in
-// the tooltip.
+// The Agent's CLI updated itself on this computer, and this turn's process was restarted on the new version (before the turn, for the
+// update or a change of settings), in the same conversation: "Codex updated to 0.177.3; restarted on the new version", both versions
+// in the tooltip.
 export function CLIUpdateStamp({ runtimeName, update, at }: { runtimeName: string; update: NonNullable<Schemas['RunSelection']['cliUpdate']>; at: string }) {
   const tip = update.fromVersion && update.toVersion ? t.chat.platformNote.cliUpdatedTip(update.fromVersion, update.toVersion) : undefined
   return <PlatformStamp kind="cli-update" icon={RefreshCwIcon} label={t.chat.platformNote.cliUpdated(runtimeName, update.toVersion)} at={at} tip={tip} />
