@@ -365,6 +365,16 @@ type Selection struct {
 	Provider      string
 	ModelID       string
 	ThinkingLevel *string
+	// CLIUpdate is set when the turn's idle process was replaced by one on the runtime's CLI found now, because that
+	// CLI changed on this computer since the old process started (it updated itself); nil otherwise.
+	CLIUpdate *CLIUpdate
+}
+
+// CLIUpdate names the versions of a runtime's CLI before and after it changed on this computer: the ones read when the
+// old and the new process started, empty when the runtime's version is not read (a local command).
+type CLIUpdate struct {
+	FromVersion string
+	ToVersion   string
 }
 
 // Executor runs Agent messages.

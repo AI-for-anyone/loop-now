@@ -13,6 +13,7 @@ import (
 
 	"loop-now/internal/server/claudecli"
 	"loop-now/internal/testutil/fakeclaudebin"
+	"loop-now/internal/testutil/fakerelease"
 )
 
 // TestFind: Find looks for claude in the given directories in order, skips non-executable files and returns the path
@@ -120,5 +121,20 @@ func TestTranscriptPaths(t *testing.T) {
 	}
 	if strings.ContainsAny(claudecli.ProjectDirName("/a b/c.d"), " /.") {
 		t.Fatal("every non-alphanumeric character should become -")
+	}
+}
+
+// The cached version follows the file the executable leads to: when claude updates itself (its link moves to a new
+// release), the new release's version is read, not the cached one of the old.
+func TestProbeVersionFollowsTheLink(t *testing.T) {
+	cli := fakerelease.New(t, fakeclaudebin.Path(t), "claude", "2.1.332", "2.1.333")
+	env := claudecli.Env(claudecli.EnvOptions{Home: t.TempDir(), User: "tester", Path: []string{"/usr/bin", "/bin"}})
+	var probe claudecli.Probe
+	if v, err := probe.Version(context.Background(), cli.Path, env); err != nil || v != "2.1.332" {
+		t.Fatalf("%q %v", v, err)
+	}
+	cli.Update("2.1.333")
+	if v, err := probe.Version(context.Background(), cli.Path, env); err != nil || v != "2.1.333" {
+		t.Fatalf("after the update: %q %v", v, err)
 	}
 }

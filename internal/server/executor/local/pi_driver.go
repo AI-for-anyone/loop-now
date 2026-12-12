@@ -164,7 +164,13 @@ func (pd piDriver) start(ctx context.Context, spec startSpec) (started, error) {
 		e.snapshotLog(snap).Warn("Pi process is not under group management; stopping can only end the process itself", "pid", client.Pid(), "err", err)
 	}
 	client.SetPermissionMarker(gate.marker)
-	return started{rt: client}, nil
+	return started{rt: client, binary: found.Path, version: version}, nil
+}
+
+// locate finds pi as start does.
+func (pd piDriver) locate(ctx context.Context) (string, error) {
+	found, err := pd.e.piBinary(ctx)
+	return found.Path, err
 }
 
 // piSessionHeaderLimit bounds how much of a session file is read to find its header line.

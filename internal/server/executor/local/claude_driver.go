@@ -444,8 +444,11 @@ func (cd claudeDriver) start(ctx context.Context, spec startSpec) (started, erro
 		e.snapshotLog(snap).Warn("Claude Code process is not under group management; stopping can only end the process itself", "pid", client.Pid(), "err", err)
 	}
 	projects := e.claude.ProjectsDir(ctx, bin, e.claudeHelperEnv(ctx, home), home)
-	return started{rt: &claudeProcess{Client: client, binary: bin, version: version, sessionID: sessionID, projects: projects}}, nil
+	return started{rt: &claudeProcess{Client: client, binary: bin, version: version, sessionID: sessionID, projects: projects}, binary: bin, version: version}, nil
 }
+
+// locate finds claude as start does.
+func (cd claudeDriver) locate(ctx context.Context) (string, error) { return cd.e.claudeBinary(ctx) }
 
 // claudeRegularMemory is the auto memory folder of the base Agent's regular conversation, for a step of a task with a
 // worktree: <Claude projects dir>/<record folder name of the regular working folder>/memory, where the regular folder

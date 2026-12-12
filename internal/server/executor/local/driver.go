@@ -68,6 +68,10 @@ type driver interface {
 	// start starts the process. spec holds the common environment, directories and session to continue that the
 	// executor prepared; on failure start releases what it created itself; expected failures are *failure.
 	start(ctx context.Context, spec startSpec) (started, error)
+	// locate finds the executable start would run now, without running it: before a turn on a live process the
+	// executor compares it with the one the process was started from (see started.binary), so a CLI that updated
+	// itself is restarted on its new release.
+	locate(ctx context.Context) (string, error)
 	// attach is called after the process is registered with the executor and before the pid file is written: it hooks
 	// up run record, dialog and other callbacks.
 	attach(p *proc)
@@ -178,6 +182,9 @@ type startSpec struct {
 // started is the process a driver started, plus the resources that come with it.
 type started struct {
 	rt runtimeProcess
+	// binary is the executable it was started from, as locate found it; version is the version read from it (empty
+	// when the runtime's version is not read).
+	binary, version string
 }
 
 // drivers builds each runtime's driver, by runtime id. A test checks that every runtime in the registry has one.

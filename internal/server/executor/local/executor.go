@@ -179,6 +179,12 @@ type proc struct {
 	localIdentity      string // fingerprint of local mode (directory and PATH switches); a change means restart with the new config
 	credentialIdentity string
 	provider           string // the model provider: a change of it restarts the process
+	// cli is the executable it was started from: a turn finding the runtime's CLI changed since restarts it while it
+	// is idle (see Executor.renewal).
+	cli cliFile
+	// startModels are the models listed for its provider when it started (nil: not known); a switch to another one
+	// restarts it (see Executor.renewal).
+	startModels map[string]bool
 	// choice is the model, thinking level and service tier its turns run on; it changes when the process switches to
 	// another in place (see modelSwitcher). Read from any goroutine.
 	choice      atomic.Pointer[modelChoice]
@@ -262,6 +268,9 @@ type run struct {
 	mu          sync.Mutex
 	proc        *proc
 	prompting   bool
+	// cliUpdate is set when its process was started in place of an idle one because the runtime's CLI changed on this
+	// computer (see Executor.renewal); the turn reports it with its selection.
+	cliUpdate *executor.CLIUpdate
 }
 
 // stopCause says why a process is stopped; an empty reason means no stop event is recorded (for example when startup
@@ -291,12 +300,16 @@ const (
 	stopConsoleReload  = "console_reload"
 	stopSessionResumed = "session_resumed"
 	stopConsoleExport  = "console_export"
+	// stopCLIUpdated: before a turn, the idle process was found running a CLI that has changed on this computer since
+	// it started (it updated itself); the turn starts a new process on the CLI found now. It is also the start reason
+	// of that process.
+	stopCLIUpdated = "cli_updated"
 )
 
 // StopReasons are all the reasons pi.stopped can carry; ProcessExit.reason and TimelinePiStopped.reason in openapi must
 // list them all (checked by the api contract test).
 var StopReasons = []string{stopIdleTimeout, stopConfigChanged, stopEvicted, stopReleased, stopShutdown, stopAbortTimeout, stopForkSnapshot,
-	stopSessionReset, stopConsoleReload, stopSessionResumed, stopConsoleExport}
+	stopSessionReset, stopConsoleReload, stopSessionResumed, stopConsoleExport, stopCLIUpdated}
 
 // idleStopReasons are the reasons StopIdle accepts.
 var idleStopReasons = []string{stopSessionReset, stopConsoleReload, stopSessionResumed}
@@ -440,7 +453,8 @@ func (e *Executor) Execute(ctx context.Context, req executor.Request, sink execu
 	}
 	r.prompting = true
 	r.mu.Unlock()
-	sink.Running(snap.ConfigVersion, executor.Selection{Runtime: p.drv.runtime(), Provider: snap.Provider, ModelID: snap.ModelID, ThinkingLevel: snap.ThinkingLevel})
+	sink.Running(snap.ConfigVersion, executor.Selection{Runtime: p.drv.runtime(), Provider: snap.Provider, ModelID: snap.ModelID, ThinkingLevel: snap.ThinkingLevel,
+		CLIUpdate: r.cliUpdate})
 	if req.Origin == executor.OriginConsoleCompact {
 		return e.compact(ctx, p, r, req, snap), nil
 	}
@@ -641,15 +655,29 @@ func (a sinkAdapter) BackgroundWaitTimedOut(limit time.Duration) {
 }
 
 // acquire returns a process usable for the Agent: it reuses the live process when nothing that needs a restart changed
-// (switching it to another model, thinking level or service tier in place when its driver can), or else starts a new
-// one within the slot limit.
+// (switching it to another model, thinking level or service tier in place when its driver can) and nothing makes it
+// renew an idle one (see renewal), or else starts a new one within the slot limit.
 func (e *Executor) acquire(ctx context.Context, r *run, snap agentconfig.Snapshot, sink executor.Sink) (*proc, error) {
 	waitingReported := false
 	startReason := "no_process"
+	// The CLI a live process would be compared with, found before taking the lock (it reads the file system).
+	var cliNow cliFile
+	e.mu.Lock()
+	live := e.procs[snap.AgentID] != nil
+	e.mu.Unlock()
+	if live {
+		cliNow = e.cliNow(ctx, snap)
+	}
+	var updatedFrom *cliFile // the file of the process stopped for an update of its CLI
 	for {
 		e.mu.Lock()
 		if p := e.procs[snap.AgentID]; p != nil {
-			if how := e.reuseOf(p, snap); how != reuseNone {
+			how := e.reuseOf(p, snap)
+			renew := ""
+			if how != reuseNone && !p.bgBusyLocked() {
+				renew = e.renewal(p, snap, how, cliNow)
+			}
+			if how != reuseNone && renew == "" {
 				p.busy = true
 				if p.idleTimer != nil {
 					p.idleTimer.Stop()
@@ -693,11 +721,22 @@ func (e *Executor) acquire(ctx context.Context, r *run, snap agentconfig.Snapsho
 				p.sessionStale.Store(true)
 			}
 			e.mu.Unlock()
-			if !alive(p) {
+			switch {
+			case !alive(p):
 				// The process has exited but watch has not removed it yet: record the unexpected exit, then clean up.
 				e.recordExit(p, nil)
 				e.stop(p, stopCause{})
-			} else {
+			case renew == stopCLIUpdated:
+				p.log.Info(p.drv.name()+" on this computer changed since its process started; restarting it on the one found now",
+					"pid", p.rt.Pid(), "version", p.cli.version, "binary", p.cli.path, "now", cliNow.path)
+				e.stop(p, stopCause{reason: stopCLIUpdated, runID: &r.id})
+				startReason, updatedFrom = stopCLIUpdated, &p.cli
+			case renew != "":
+				p.log.Info(p.drv.name()+" did not list the model when its process started; restarting it with the model", "pid", p.rt.Pid(),
+					"model", snap.ModelID, "from", p.choice.Load().model)
+				e.stop(p, stopCause{reason: renew, runID: &r.id})
+				startReason = renew
+			default:
 				// The config changed: stop the old process, then restart with the new config.
 				e.stop(p, stopCause{reason: stopConfigChanged, runID: &r.id})
 				startReason = stopConfigChanged
@@ -751,6 +790,9 @@ func (e *Executor) acquire(ctx context.Context, r *run, snap agentconfig.Snapsho
 	if err != nil {
 		e.wakeOne()
 		return nil, err
+	}
+	if updatedFrom != nil {
+		r.cliUpdate = cliUpdateOf(*updatedFrom, p)
 	}
 	go e.watch(p)
 	e.obs.ProcessChanged(snap.AgentID)
@@ -853,7 +895,7 @@ func (e *Executor) removeWaiter(ch chan struct{}) {
 	}
 }
 
-// launch prepares the config and starts the Pi process; startReason is no_process or config_changed.
+// launch prepares the config and starts the Pi process; startReason is no_process, config_changed or cli_updated.
 func (e *Executor) launch(ctx context.Context, snap agentconfig.Snapshot, sink executor.Sink, runID uuid.UUID, startReason string) (result *proc, err error) {
 	d := e.dirs(snap.AgentID)
 	sink.Phase(executor.PhasePreparing, e.driverFor(snap).runtime())
@@ -931,6 +973,7 @@ func (e *Executor) launch(ctx context.Context, snap agentconfig.Snapshot, sink e
 		startedAt: begin, dirs: d, cwd: workDir(snap, d), mode: permissionMode(snap), ownConfig: localConfig(snap), chrome: chromeAccess(snap), lastUsed: time.Now(), recorded: snap.Session.SessionFile, tokenID: tokenID, stopDone: make(chan struct{}), openTools: newOpenTools(),
 		task: snap.TaskID != uuid.Nil}
 	p.choice.Store(choiceOf(snap))
+	p.cli, p.startModels = readCLIFile(st.binary, st.version), e.listedModels(snap)
 	if identity, identityErr := readRecoveryProcess(client.Pid()); identityErr == nil && validRecoveryProcess(&identity) {
 		p.recoveryIdentity = &identity
 	}

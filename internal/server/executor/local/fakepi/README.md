@@ -6,7 +6,7 @@ A test double that imitates the part of the Pi CLI/RPC the platform uses (writte
 
 ```bash
 go build -o /tmp/fakepi ./internal/server/executor/local/fakepi
-/tmp/fakepi --version                      # prints $FAKEPI_VERSION, 1.5.1 by default (the oldest version the platform supports)
+/tmp/fakepi --version                      # prints $FAKEPI_VERSION, 1.5.1 by default (the oldest version the platform supports); a release fakerelease laid out prints its own
 /tmp/fakepi --mode rpc --session-dir /tmp/s  # RPC mode, JSONL on stdin/stdout
 ```
 
@@ -65,6 +65,7 @@ Words in the prompt text that start with `!`, separated by whitespace. The defau
 | `!nosession` | Do not write the session file this turn (imitates a first turn that fails before it is saved) |
 | `!model` | Reply `model=<provider>/<model> thinking=<level>`: the model and thinking level this turn runs with |
 | `!cwd` | Reply `cwd=<folder>`: the folder the session works in |
+| `!version` | Reply `version=<v>`: the version this process plays (see `--version`) |
 | `!usage=I,O[,CR[,CW[,R]]]` | Every finished assistant message this turn carries this usage (input, output, cache read, cache write, reasoning); all 0 by default |
 | `!respmodel=<name>` | Assistant messages carry `responseModel` |
 | `!toolusage=I,O[,CR[,CW]]` | Tool result messages carry this usage |

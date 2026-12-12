@@ -287,15 +287,19 @@ func InProjects(projects, path string) bool {
 	return len(parts) == 2 && parts[0] != "." && parts[0] != ".." && strings.HasSuffix(parts[1], ".jsonl") && ValidSessionID(strings.TrimSuffix(parts[1], ".jsonl"))
 }
 
-// Probe caches claude's version (keyed by the executable's path, size and modification time) and its projects
-// directory, so they are not run again on every start.
+// Probe caches claude's version (keyed by the executable's path after symlinks, size and modification time) and its
+// projects directory, so they are not run again on every start.
 type Probe struct {
 	mu       sync.Mutex
 	versions map[string]string
 	projects map[string]string
 }
 
+// fileKey names the file bin runs: a link moved to a new release (claude updating itself) is another file.
 func fileKey(bin string) string {
+	if real, err := filepath.EvalSymlinks(bin); err == nil {
+		bin = real
+	}
 	info, err := os.Stat(bin)
 	if err != nil {
 		return bin

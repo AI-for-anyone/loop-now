@@ -14,6 +14,7 @@
 // prompt: agy .gemini/antigravity-cli/conversations/<id>.db (with -wal) and brain/<id>/, Grok
 // .grok/sessions/<escaped cwd>/<id>/; Grok also appends each prompt to .grok/sessions/<escaped cwd>/prompt_history.jsonl.
 // FAKEACP_SLOW (a duration) delays --version and models; FAKEACP_HANG=grok or agy makes them hang for that flavor.
+// It plays agy 1.5.14 or Grok 1.0.88, or the version of the release fakerelease laid it out as.
 //
 // The first "fake:" word of a prompt decides the reply:
 //
@@ -75,6 +76,7 @@
 //	fake:exit         stream a little text, then exit with code 3
 //	fake:commands <names>
 //	                  advertise these commands instead (available_commands_update), then reply listed
+//	fake:version      reply version=<the version this process plays>
 //	anything else     reply echo: <text>
 //
 // Commands: an opened or loaded session advertises its commands right after the answer (available_commands_update), as
@@ -107,6 +109,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"loop-now/internal/testutil/fakerelease"
 )
 
 func flavor() string {
@@ -161,6 +165,20 @@ func agyRefusal(id string) string {
 	return ""
 }
 
+// released is the version of the release this process was started from, read once (see fakerelease.Version).
+var released = fakerelease.Version()
+
+// version is the version it plays: its release's, else agy 1.5.14 or Grok 1.0.88.
+func version() string {
+	switch {
+	case released != "":
+		return released
+	case flavor() == "agy":
+		return "1.5.14"
+	}
+	return "1.0.88"
+}
+
 func main() {
 	if f := os.Getenv("FAKEACP_ARGS_FILE"); f != "" {
 		env := map[string]string{}
@@ -188,9 +206,9 @@ func main() {
 	switch {
 	case len(args) > 0 && args[0] == "--version":
 		if flavor() == "agy" {
-			fmt.Println("1.5.14")
+			fmt.Println(version())
 		} else {
-			fmt.Println("grok 1.0.88 (fake)")
+			fmt.Println("grok " + version() + " (fake)")
 		}
 	case len(args) > 0 && args[0] == "models":
 		if flavor() == "agy" {
@@ -628,7 +646,7 @@ func (s *server) request(id json.RawMessage, method string, p map[string]any) {
 	case "initialize":
 		res := map[string]any{"protocolVersion": 1, "agentCapabilities": map[string]any{"loadSession": true, "promptCapabilities": map[string]any{"image": true}}}
 		if flavor() != "agy" {
-			res["_meta"] = map[string]any{"agentVersion": "1.0.88", "modelState": models(), "availableCommands": fakeCommands()}
+			res["_meta"] = map[string]any{"agentVersion": version(), "modelState": models(), "availableCommands": fakeCommands()}
 		}
 		s.result(id, res)
 	case "session/new":
@@ -807,6 +825,8 @@ func (s *server) prompt(id json.RawMessage, ss *session, p map[string]any, cance
 	switch cmd {
 	case "fake:history":
 		reply(fmt.Sprintf("history=%d", prior))
+	case "fake:version":
+		reply("version=" + version())
 	case "fake:config":
 		s.mu.Lock()
 		b, _ := json.Marshal(map[string]any{"cwd": ss.Cwd, "mcp": ss.MCP, "mcpServers": ss.Servers, "model": ss.Model, "effort": ss.Effort, "args": s.args, "mode": ss.Mode})
