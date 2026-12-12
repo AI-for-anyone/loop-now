@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -86,27 +87,70 @@ type CallTotals struct {
 
 // CallStats are the calls of a conversation's latest reply that reached its runtime (RunID nil when none has; its calls
 // may be none), how many calls its runtime reported (nil when it gives no count), the latest call of the conversation
-// that gave its context, and the totals over its replies.
+// that gave its context, the latest compaction of its context after that call (nil when none), and the totals over its
+// replies.
 type CallStats struct {
 	RunID           *uuid.UUID
 	Calls           []ModelCall
 	ReportedCalls   *int64
 	LastContextCall *ModelCall
+	Compaction      *ContextCompaction
 	Totals          CallTotals
 }
 
+// ContextCompaction is a compaction of a conversation's context that succeeded, as its run record has it (an
+// EventContextCompaction): Reason is manual, auto or Pi's own; the counts are nil when the CLI gave none.
+type ContextCompaction struct {
+	At                        time.Time
+	Reason                    string
+	TokensBefore, TokensAfter *int64
+}
+
+// ContextCompactionOf reads a compaction from the data of an EventContextCompaction; false when the event is not one
+// that succeeded.
+func ContextCompactionOf(at time.Time, data map[string]any) (ContextCompaction, bool) {
+	if data["result"] != "succeeded" {
+		return ContextCompaction{}, false
+	}
+	c := ContextCompaction{At: at}
+	c.Reason, _ = data["reason"].(string)
+	count := func(key string) *int64 {
+		var n int64
+		switch v := data[key].(type) {
+		case int64:
+			n = v
+		case int:
+			n = int64(v)
+		case float64:
+			n = int64(v)
+		default:
+			return nil
+		}
+		return &n
+	}
+	c.TokensBefore, c.TokensAfter = count("tokensBefore"), count("estimatedTokensAfter")
+	return c, true
+}
+
 // callScope is a conversation: replies selects the id and queue time of its replies that reached their runtime ($1 is
-// the Agent or the node run); owner is the column of model_calls and usage_records that names a reply.
+// the Agent or the node run); owner is the column of model_calls and usage_records that names a reply; compactions
+// selects the conversation's compaction events (lifecycle_events e, $1 as above).
 type callScope struct {
-	replies, owner string
+	replies, owner, compactions string
 }
 
 // agentCalls is the Agent's current session: its runs that reached the runtime whose message has the session's epoch.
+// Its compactions are the Agent's own, in a reply, a /compact run or between them; the events of task turns it works
+// in are the task's (they name the task). One of an earlier session comes before that session's calls.
 var agentCalls = callScope{owner: "run_id", replies: `SELECT r.id, r.queued_at FROM runs r JOIN conversation_messages m ON m.id = r.user_message_id
-	WHERE r.agent_id = $1 AND r.running_at IS NOT NULL AND m.session_epoch = coalesce((SELECT epoch FROM agent_sessions WHERE agent_id = $1), 1)`}
+	WHERE r.agent_id = $1 AND r.running_at IS NOT NULL AND m.session_epoch = coalesce((SELECT epoch FROM agent_sessions WHERE agent_id = $1), 1)`,
+	compactions: `SELECT e.at, e.data FROM lifecycle_events e WHERE e.agent_id = $1 AND e.task_id IS NULL AND e.task_turn_id IS NULL`}
 
-// nodeCalls is a task node's turns that started.
-var nodeCalls = callScope{owner: "task_turn_id", replies: `SELECT t.id, t.queued_at FROM task_turns t WHERE t.node_run_id = $1 AND t.started_at IS NOT NULL`}
+// nodeCalls is a task node's turns that started, and the compactions in them (events of its instance's Agent, which
+// name the turn).
+var nodeCalls = callScope{owner: "task_turn_id", replies: `SELECT t.id, t.queued_at FROM task_turns t WHERE t.node_run_id = $1 AND t.started_at IS NOT NULL`,
+	compactions: `SELECT e.at, e.data FROM lifecycle_events e WHERE e.agent_id IN (SELECT i.agent_id FROM task_turns t
+		JOIN task_instances i ON i.id = t.runtime_id WHERE t.node_run_id = $1) AND e.task_turn_id IN (SELECT id FROM task_turns WHERE node_run_id = $1)`}
 
 // AgentCallStats are the call figures of the Agent's current conversation (its current session).
 func (s *Store) AgentCallStats(ctx context.Context, agentID uuid.UUID) (CallStats, error) {
@@ -150,15 +194,41 @@ func (s *Store) callStats(ctx context.Context, sc callScope, scope uuid.UUID) (C
 	if out.Calls, err = s.ModelCalls(ctx, run); err != nil {
 		return out, err
 	}
-	last, err := scanModelCall(s.Pool.QueryRow(ctx, `WITH replies AS (`+sc.replies+`)
+	// The last call's mark is when it was under way: its first output, else its end (its start may come before a
+	// compaction that ended just before it, as the tool result it follows), else when it was kept.
+	var last ModelCall
+	var mark time.Time
+	err = s.Pool.QueryRow(ctx, `WITH replies AS (`+sc.replies+`)
 		SELECT c.agent_id, coalesce(c.run_id, c.task_turn_id), c.seq, coalesce(c.provider, ''), coalesce(c.model_id, ''), c.started_at,
-			c.first_token_at, c.ended_at, c.input, c.cache_read, c.cache_write, c.output, c.context, c.context_window FROM model_calls c JOIN replies ON replies.id = c.`+o+`
-		WHERE c.context IS NOT NULL ORDER BY replies.queued_at DESC, replies.id DESC, c.seq DESC LIMIT 1`, scope))
+			c.first_token_at, c.ended_at, c.input, c.cache_read, c.cache_write, c.output, c.context, c.context_window,
+			coalesce(c.first_token_at, c.ended_at, c.started_at, c.updated_at) FROM model_calls c JOIN replies ON replies.id = c.`+o+`
+		WHERE c.context IS NOT NULL ORDER BY replies.queued_at DESC, replies.id DESC, c.seq DESC LIMIT 1`, scope).Scan(&last.AgentID, &last.RunOrTurn,
+		&last.Seq, &last.Provider, &last.ModelID, &last.StartedAt, &last.FirstTokenAt, &last.EndedAt, &last.Input, &last.CacheRead, &last.CacheWrite,
+		&last.Output, &last.Context, &last.Window, &mark)
 	switch {
-	case err == nil:
-		out.LastContextCall = &last
-	case !errors.Is(err, db.ErrNoRows):
+	case errors.Is(err, db.ErrNoRows):
+		return out, nil
+	case err != nil:
 		return out, err
+	}
+	out.LastContextCall = &last
+	// A compaction that succeeded after it: no call has given the context since.
+	var at time.Time
+	var raw []byte
+	err = s.Pool.QueryRow(ctx, `SELECT * FROM (`+sc.compactions+` AND e.type = '`+EventContextCompaction+`'
+		AND e.data ->> 'result' = 'succeeded' AND e.at > $2) e ORDER BY e.at DESC LIMIT 1`, scope, mark).Scan(&at, &raw)
+	switch {
+	case errors.Is(err, db.ErrNoRows):
+		return out, nil
+	case err != nil:
+		return out, err
+	}
+	var data map[string]any
+	if err := json.Unmarshal(raw, &data); err != nil {
+		return out, err
+	}
+	if c, ok := ContextCompactionOf(at, data); ok {
+		out.Compaction = &c
 	}
 	return out, nil
 }

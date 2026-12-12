@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"loop-now/internal/server/apitypes"
 	"loop-now/internal/server/executor"
 	"loop-now/internal/server/store"
 )
@@ -34,9 +35,11 @@ func (o *Observer) Event(runtime uuid.UUID, run *uuid.UUID, e executor.Event) {
 	}
 	var node *string
 	var trigger *uuid.UUID
+	var turn store.TaskTurn
 	if run != nil {
-		turn, e := o.Store.TaskTurn(ctx, *run)
-		if e != nil || turn.RuntimeID != runtime {
+		var err error
+		turn, err = o.Store.TaskTurn(ctx, *run)
+		if err != nil || turn.RuntimeID != runtime {
 			o.failed(runtime, run, errors.New("the task turn does not match the runtime instance or cannot be read"))
 			return
 		}
@@ -46,10 +49,12 @@ func (o *Observer) Event(runtime uuid.UUID, run *uuid.UUID, e executor.Event) {
 		}
 		trigger = turn.TriggerInboxID
 	}
+	// Kept in microseconds: what the task's stream says is what call-stats read back.
 	at := e.At
 	if at.IsZero() {
 		at = time.Now().UTC()
 	}
+	at = at.Truncate(time.Microsecond)
 	data := e.Data
 	if data == nil {
 		data = map[string]any{}
@@ -62,6 +67,17 @@ func (o *Observer) Event(runtime uuid.UUID, run *uuid.UUID, e executor.Event) {
 	_, err = o.Store.Pool.Exec(ctx, `INSERT INTO lifecycle_events(id,at,agent_id,type,data,instance_id,task_id,workflow_node,task_turn_id,inbox_message_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, uuid.Must(uuid.NewV7()), at, inst.AgentID, e.Type, json.RawMessage(encoded), o.Store.InstanceID, inst.TaskID, node, run, trigger)
 	if err != nil {
 		o.failed(runtime, run, err)
+		return
+	}
+	// A compaction of a node's context in one of its turns is said on the task's stream: the node's call figures change.
+	if e.Type != store.EventContextCompaction || node == nil {
+		return
+	}
+	if c, ok := store.ContextCompactionOf(at, data); ok {
+		ev := apitypes.TaskNodeContextCompacted{TaskID: turn.TaskID, NodeRunID: turn.NodeRunID, RunID: turn.ID, Compaction: apitypes.FromContextCompaction(c)}
+		if err := o.Store.AppendTaskEvent(ctx, turn.TaskID, apitypes.EventNodeContextCompacted, ev); err != nil {
+			o.failed(runtime, run, err)
+		}
 	}
 }
 func (o *Observer) Usage(runtime uuid.UUID, run *uuid.UUID, u executor.Usage) {

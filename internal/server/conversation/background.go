@@ -127,6 +127,15 @@ func (s *Service) CallChanged(agentID, runID uuid.UUID, c store.ModelCall) {
 	s.emit(s.ctx, agentID, apitypes.EventRunCall, apitypes.SseRunCall{RunID: runID, Call: apitypes.FromModelCall(c)})
 }
 
+// Compacted is called after a compaction of the Agent's context was kept: the Agent's stream says so, and the console
+// reads its call figures again.
+func (s *Service) Compacted(agentID uuid.UUID, runID *uuid.UUID, c store.ContextCompaction) {
+	if s.ctx.Err() != nil {
+		return
+	}
+	s.emit(s.ctx, agentID, apitypes.EventContextCompacted, apitypes.SseContextCompacted{RunID: runID, Compaction: apitypes.FromContextCompaction(c)})
+}
+
 // executeFollowUp records the reply the runtime's CLI gives (or gave) by itself as the run of origin background: nothing
 // is sent to the runtime. An interrupt stops that reply as it would any other.
 func (s *Service) executeFollowUp(ctx context.Context, agentID uuid.UUID, run store.Run) executor.Result {
