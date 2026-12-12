@@ -12,6 +12,38 @@ import (
 
 func count(v int64) *int64 { return &v }
 
+// A CLI can complete a reply without reporting its context, then give the first context figure at /compact.
+func TestCallStatsFirstContextFromManualCompaction(t *testing.T) {
+	e := newRecEnv(t)
+	reply := e.send(true, "")
+	if err := e.s.SetRunRunningWith(e.ctx, reply.ID, 1, store.RunStart{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.RecordSessionFile(e.ctx, e.agent, "test-session"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := e.s.FinishRun(e.ctx, reply.ID, store.RunEnd{Status: "completed", Text: "hello"}); err != nil {
+		t.Fatal(err)
+	}
+	run, err := e.s.InsertConsoleCompactRun(e.ctx, e.agent, uuid.Must(uuid.NewV7()), *e.s.InstanceID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.AddEvent(e.ctx, store.LifecycleEvent{
+		AgentID: e.agent, RunID: &run.ID, Type: store.EventContextCompaction,
+		Data: map[string]any{"reason": "manual", "result": "succeeded", "tokensBefore": 9000, "estimatedTokensAfter": 1200},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	stats, err := e.s.AgentCallStats(e.ctx, e.agent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := stats.Compaction; c == nil || c.TokensAfter == nil || *c.TokensAfter != 1200 {
+		t.Fatalf("expected the first context estimate of 1200 after compaction, got %+v", c)
+	}
+}
+
 // A call is kept when it starts giving output and again when it ends; the later report adds what it has and keeps
 // what it lacks. The conversation's figures are about its latest reply that reached the runtime, whether or not it has
 // calls kept, with the latest call that gave its context and the totals over the current session's replies; a new
