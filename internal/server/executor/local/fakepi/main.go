@@ -764,14 +764,23 @@ func (s *server) compact(id json.RawMessage, instructions string) {
 		if value := os.Getenv("FAKEPI_COMPACT_USAGE"); value != "" {
 			usage = parseUsage(value)
 		}
+		// As in Pi, the response comes once the compaction is over and Pi is idle again: a prompt sent as soon as it
+		// arrives is taken.
+		idle := func() {
+			s.mu.Lock()
+			s.cur = nil
+			s.mu.Unlock()
+		}
 		// FAKEPI_COMPACT_ERROR makes compact fail with this text (as in Pi: for example "Nothing to compact (session
 		// too small)", "Already compacted").
 		if fail := os.Getenv("FAKEPI_COMPACT_ERROR"); fail != "" && !aborted {
 			s.emit(map[string]any{"type": "compaction_end", "reason": "manual", "aborted": false, "willRetry": false, "errorMessage": "Compaction failed: " + fail})
+			idle()
 			s.fail(id, "compact", fail)
 		} else if aborted {
 			// As in Pi: a cancelled compaction fails with "Compaction cancelled".
 			s.emit(map[string]any{"type": "compaction_end", "reason": "manual", "aborted": true, "willRetry": false})
+			idle()
 			s.fail(id, "compact", "Compaction cancelled")
 		} else {
 			s.addUsage(*usage)
@@ -781,12 +790,10 @@ func (s *server) compact(id json.RawMessage, instructions string) {
 			s.emit(map[string]any{"type": "compaction_end", "reason": "manual", "aborted": false, "willRetry": false,
 				"result": map[string]any{"summary": "fakepi summary", "firstKeptEntryId": shortID(), "tokensBefore": before, "estimatedTokensAfter": after,
 					"usage": usage.wire(), "details": map[string]any{}}})
+			idle()
 			s.emit(response{ID: id, Type: "response", Command: "compact", Success: true,
 				Data: map[string]any{"tokensBefore": before, "estimatedTokensAfter": after}})
 		}
-		s.mu.Lock()
-		s.cur = nil
-		s.mu.Unlock()
 		close(r.done)
 	}()
 }
