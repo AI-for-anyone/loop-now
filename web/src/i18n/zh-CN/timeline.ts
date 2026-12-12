@@ -103,7 +103,7 @@ export const timeline = {
       failed: (path: string, error: string | null) => (error ? `${path}：失败（${error}）` : `${path}：失败`),
     },
     processStarted: (runtime: string, pid: number, reason: string) => `启动新的 ${runtime} 进程，PID ${pid}（${reason}）。`,
-    piStartReason: { no_process: '没有存活的进程', config_changed: '配置修改后重启' } as Record<string, string>,
+    piStartReason: { no_process: '没有存活的进程', config_changed: '配置修改后重启', cli_updated: 'CLI 更新后用新版本重启' } as Record<string, string>,
     processReused: (runtime: string, pid: number) => `复用常驻的 ${runtime} 进程，PID ${pid}。`,
     processStopped: (pid: number, reason: string, uptime: string) => `PID ${pid}，${reason}，运行了 ${uptime}。`,
     processExited: (pid: number, exit: string, uptime: string) => `PID ${pid}，${exit}，运行了 ${uptime}。`,

@@ -98,7 +98,7 @@ export const timeline = {
       failed: (path: string, error: string | null) => (error ? `${path}: failed (${error})` : `${path}: failed`),
     },
     processStarted: (runtime: string, pid: number, reason: string) => `Started a new ${runtime} process, PID ${pid} (${reason}).`,
-    piStartReason: { no_process: 'no live process', config_changed: 'restart after a config change' } as Record<string, string>,
+    piStartReason: { no_process: 'no live process', config_changed: 'restart after a config change', cli_updated: 'restart on the updated CLI' } as Record<string, string>,
     processReused: (runtime: string, pid: number) => `Reused the resident ${runtime} process, PID ${pid}.`,
     processStopped: (pid: number, reason: string, uptime: string) => `PID ${pid}, ${reason}, ran for ${uptime}.`,
     processExited: (pid: number, exit: string, uptime: string) => `PID ${pid}, ${exit}, ran for ${uptime}.`,

@@ -1,6 +1,6 @@
 // Command fakepi is a test double that simulates the subset of the Pi CLI/RPC the platform uses (written from the Pi
 // 1.1.0 source; --version reports 1.5.1, the oldest version the platform supports, by default; FAKEPI_VERSION changes
-// it). get_available_models lists defaultModels, or the JSON array in the file FAKEPI_MODELS names (read at each call).
+// it, and a release laid out by fakerelease plays its own). get_available_models lists defaultModels, or the JSON array in the file FAKEPI_MODELS names (read at each call).
 // Reply behavior is controlled by '!' directives in the prompt text, see README.md.
 package main
 
@@ -17,9 +17,25 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"loop-now/internal/testutil/fakerelease"
 )
 
 const defaultVersion = "1.5.1"
+
+// released is the version of the release this process was started from, read once (see fakerelease.Version).
+var released = fakerelease.Version()
+
+// version is the version it plays: its release's, else FAKEPI_VERSION, else defaultVersion.
+func version() string {
+	if released != "" {
+		return released
+	}
+	if v := os.Getenv("FAKEPI_VERSION"); v != "" {
+		return v
+	}
+	return defaultVersion
+}
 
 // neutral is the neutral mode used when FAKEPI_NEUTRAL=1 (for screenshots): replies do not carry the
 // “本轮运行ID” ("Run ID for this turn") line the platform adds and do not echo directive words.
@@ -109,11 +125,7 @@ func run(args []string) int {
 	neutral = os.Getenv("FAKEPI_NEUTRAL") == "1"
 	o := parseArgs(args)
 	if o.version {
-		v := os.Getenv("FAKEPI_VERSION")
-		if v == "" {
-			v = defaultVersion
-		}
-		fmt.Println(v)
+		fmt.Println(version())
 		return 0
 	}
 	if o.export != "" {
@@ -996,6 +1008,9 @@ func (s *server) runTurn(r *turnRun, msg string, d directives, images []json.Raw
 		if d.showCwd {
 			reply = "cwd=" + s.sess.cwd
 		}
+		if d.showVersion {
+			reply = "version=" + version()
+		}
 		if d.errorMsg != "" && !d.hasText {
 			reply = "" // on error with no text given, output no content
 		}
@@ -1294,6 +1309,7 @@ type directives struct {
 	gateBad      bool     // !gatebad: the gate's dialog carries a request that cannot be read
 	showModel    bool     // !model: reply with the model and thinking level this turn runs with
 	showCwd      bool     // !cwd: reply with the folder the session works in
+	showVersion  bool     // !version: reply with the version this process plays
 	found        bool     // whether any directive appeared
 	rest         []string // non-directive words
 }
@@ -1341,6 +1357,8 @@ func parseDirectives(msg string) directives {
 			d.showModel = true
 		case tok == "!cwd":
 			d.showCwd = true
+		case tok == "!version":
+			d.showVersion = true
 		case key == "!ask" && hasVal:
 			d.ask = val
 		case key == "!bash" && hasVal:

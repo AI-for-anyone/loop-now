@@ -595,8 +595,12 @@ func (ad acpDriver) start(ctx context.Context, spec startSpec) (started, error) 
 	if err := procgroup.Started(cmd); err != nil {
 		e.snapshotLog(snap).Warn(ad.name()+" process is not under group management; stopping can only end the process itself", "pid", client.Pid(), "err", err)
 	}
-	return started{rt: &acpProcess{Client: client, f: ad.f, binary: bin, version: version, instructionsFile: d.acpInstructions, advertisedSeen: make(chan struct{})}}, nil
+	return started{rt: &acpProcess{Client: client, f: ad.f, binary: bin, version: version, instructionsFile: d.acpInstructions, advertisedSeen: make(chan struct{})},
+		binary: bin, version: version}, nil
 }
+
+// locate finds the CLI as start does.
+func (ad acpDriver) locate(ctx context.Context) (string, error) { return ad.e.acpBinary(ctx, ad.f) }
 
 // acpEnv is the environment given to the agent: the platform's common environment without Pi's directory variables and
 // without API keys, so only this computer's login is used.

@@ -1,11 +1,13 @@
 import type { ReactNode } from 'react'
-import { AlarmClockIcon, type LucideIcon } from 'lucide-react'
+import { AlarmClockIcon, RefreshCwIcon, type LucideIcon } from 'lucide-react'
+import type { Schemas } from '@/api/client'
 import { sleepWakeNote } from '@/features/sleep/wake-text'
 import { t } from '@/i18n'
 import { stampSentence } from './stamp-sentence'
 
-// message: an Inbox message started the turn; message-woke: it also woke a sleep early; wake: a sleep ended on its own time.
-export type PlatformStampKind = 'message' | 'message-woke' | 'wake'
+// message: an Inbox message started the turn; message-woke: it also woke a sleep early; wake: a sleep ended on its own time;
+// cli-update: the turn's CLI process was restarted on the CLI's new version.
+export type PlatformStampKind = 'message' | 'message-woke' | 'wake' | 'cli-update'
 
 // A button at the end of the stamp that unfolds something under it (the message that started the turn): expanded says whether it is
 // unfolded, controls is the id of what it unfolds while that is shown.
@@ -98,4 +100,12 @@ export function SleepWakeStamp({ text, at, agentName, sleepId, slept }: { text: 
   const tip = [parsed ? parsed.note : text, sleepId && t.sleep.idTip(sleepId)].filter(Boolean).join('\n')
   const sentence = stampSentence(t.chat.platformNote.timeUp, [<StampName>{agentName}</StampName>])
   return <PlatformStamp kind="wake" icon={AlarmClockIcon} label={t.chat.platformNote.timeUp(agentName)} sentence={sentence} at={at} tip={tip} extra={slept === undefined ? undefined : t.sleep.slept(slept)} />
+}
+
+// The Agent's CLI updated itself on this computer, and this turn's process was restarted on the new version (before the turn, for the
+// update or a change of settings), in the same conversation: "Codex updated to 0.177.3; restarted on the new version", both versions
+// in the tooltip.
+export function CLIUpdateStamp({ runtimeName, update, at }: { runtimeName: string; update: NonNullable<Schemas['RunSelection']['cliUpdate']>; at: string }) {
+  const tip = update.fromVersion && update.toVersion ? t.chat.platformNote.cliUpdatedTip(update.fromVersion, update.toVersion) : undefined
+  return <PlatformStamp kind="cli-update" icon={RefreshCwIcon} label={t.chat.platformNote.cliUpdated(runtimeName, update.toVersion)} at={at} tip={tip} />
 }

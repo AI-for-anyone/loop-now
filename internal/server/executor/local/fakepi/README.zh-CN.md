@@ -6,7 +6,7 @@
 
 ```bash
 go build -o /tmp/fakepi ./internal/server/executor/local/fakepi
-/tmp/fakepi --version                      # 输出 $FAKEPI_VERSION，默认 1.5.1（平台支持的最低版本）
+/tmp/fakepi --version                      # 输出 $FAKEPI_VERSION，默认 1.5.1（平台支持的最低版本）；fakerelease 摆好的版本输出它自己的
 /tmp/fakepi --mode rpc --session-dir /tmp/s  # RPC 模式，stdin/stdout 为 JSONL
 ```
 
@@ -64,6 +64,7 @@ prompt 文本中以 `!` 开头、以空白分隔的词。默认回复 `echo: <�
 | `!nosession` | 本轮不写会话文件（模拟首轮在落盘前失败） |
 | `!model` | 回复 `model=<provider>/<model> thinking=<level>`：本轮用的模型和思考强度 |
 | `!cwd` | 回复 `cwd=<文件夹>`：会话在哪个文件夹里干活 |
+| `!version` | 回复 `version=<v>`：这个进程扮演的版本（同 `--version`） |
 | `!usage=I,O[,CR[,CW[,R]]]` | 本轮每条已结束的助手消息带这份用量（输入、输出、缓存读、缓存写、推理）；默认全为 0 |
 | `!respmodel=<name>` | 助手消息带 `responseModel` |
 | `!toolusage=I,O[,CR[,CW]]` | 工具结果消息带这份用量 |

@@ -28,6 +28,7 @@
 //	fake:noack         same, but do not answer the interrupt control message, so only SIGINT works
 //	fake:exit [<text>] print a little text, then exit with exit code 3; with <text>, first say it and call the Bash tool
 //	fake:ratelimit     print a rate_limit_event first, then reply
+//	fake:version       reply version=<the version this process plays>
 //	fake:usage2        result carries usage for two models
 //	fake:calls         make three model calls of the session (each assistant message carries its usage, as claude 2.1.332
 //	                   prints it: the first repeated for each of its two content blocks), with a sub-Agent's call and a
@@ -82,7 +83,8 @@
 // nothing; anything else replies echo: <message>. Without --no-session-persistence it writes a session record, as the
 // real one does.
 //
-// Environment variables: FAKECLAUDE_VERSION changes the version; FAKECLAUDE_EXIT_AT_START=1 reports an unknown option
+// Environment variables: FAKECLAUDE_VERSION changes the version (a release laid out by fakerelease plays its own
+// instead); FAKECLAUDE_EXIT_AT_START=1 reports an unknown option
 // and exits right at startup; FAKECLAUDE_NO_INIT=1 prints nothing even when a message arrives; FAKECLAUDE_LOGGED_IN=0,
 // or a .fakeclaude-logged-out file under HOME, makes auth status report logged out; FAKECLAUDE_AUTH_FAIL=1 makes auth
 // status fail; FAKECLAUDE_NO_TRANSCRIPT=1 writes no session record (simulating the platform not finding it);
@@ -106,6 +108,7 @@ import (
 	"time"
 
 	"loop-now/internal/server/claudecli"
+	"loop-now/internal/testutil/fakerelease"
 )
 
 var (
@@ -138,7 +141,13 @@ func emit(v any) {
 	out.Flush()
 }
 
+// released is the version of the release this process was started from, read once (see fakerelease.Version).
+var released = fakerelease.Version()
+
 func version() string {
+	if released != "" {
+		return released
+	}
 	if v := os.Getenv("FAKECLAUDE_VERSION"); v != "" {
 		return v
 	}
@@ -578,6 +587,8 @@ func turn(f flags, sess *session, model, text string, images, prior int, lines c
 	switch cmd {
 	case "fake:history":
 		reply(model, fmt.Sprintf("history=%d", prior))
+	case "fake:version":
+		reply(model, "version="+version())
 	case "fake:env":
 		reply(model, envReport())
 	case "fake:args":

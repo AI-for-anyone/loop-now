@@ -36,6 +36,15 @@ type RunSelection struct {
 	Provider      string  `json:"provider"`
 	ModelID       string  `json:"modelId"`
 	ThinkingLevel *string `json:"thinkingLevel"`
+	// CLIUpdate is set when the turn's process was restarted on the runtime's CLI found then, because it had changed on
+	// this computer (see executor.CLIUpdate).
+	CLIUpdate *CLIUpdate `json:"cliUpdate,omitempty"`
+}
+
+// CLIUpdate names the versions of a runtime's CLI before and after it changed on this computer.
+type CLIUpdate struct {
+	FromVersion string `json:"fromVersion"`
+	ToVersion   string `json:"toVersion"`
 }
 
 // HandoffRecord is the selection of the saved conversation a turn carried to a new runtime (runs.context_handoff).

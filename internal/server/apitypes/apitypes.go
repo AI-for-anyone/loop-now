@@ -131,10 +131,17 @@ func FromBackgroundTasks(ts []store.BackgroundTask) []BackgroundTask {
 
 // RunSelection mirrors the RunSelection schema.
 type RunSelection struct {
-	Runtime       string  `json:"runtime"`
-	Provider      string  `json:"provider"`
-	ModelID       string  `json:"modelId"`
-	ThinkingLevel *string `json:"thinkingLevel"`
+	Runtime       string        `json:"runtime"`
+	Provider      string        `json:"provider"`
+	ModelID       string        `json:"modelId"`
+	ThinkingLevel *string       `json:"thinkingLevel"`
+	CLIUpdate     *RunCLIUpdate `json:"cliUpdate,omitempty"`
+}
+
+// RunCLIUpdate mirrors RunSelection.cliUpdate.
+type RunCLIUpdate struct {
+	FromVersion string `json:"fromVersion"`
+	ToVersion   string `json:"toVersion"`
 }
 
 // ContextHandoff mirrors the ContextHandoff schema.
@@ -407,6 +414,9 @@ func FromRun(r store.Run) Run {
 	out.Compaction = CompactionOf(r)
 	if sel := r.SelectionInfo(); sel != nil {
 		out.Selection = &RunSelection{Runtime: sel.Runtime, Provider: sel.Provider, ModelID: sel.ModelID, ThinkingLevel: sel.ThinkingLevel}
+		if u := sel.CLIUpdate; u != nil {
+			out.Selection.CLIUpdate = &RunCLIUpdate{FromVersion: u.FromVersion, ToVersion: u.ToVersion}
+		}
 	}
 	if h := r.HandoffInfo(); h != nil {
 		out.ContextHandoff = &ContextHandoff{Reason: h.ReasonOrDefault(), FromRuntime: h.FromRuntime, ToRuntime: h.ToRuntime, IncludedMessages: h.IncludedMessages,

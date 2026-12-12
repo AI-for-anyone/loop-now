@@ -169,6 +169,11 @@ export const chat = {
     newMessage: 'New Inbox message',
     newMessageWoke: (agent: string) => `A new message woke ${agent} early`,
     timeUp: (agent: string) => `Time's up: ${agent} is back on it`,
+    // The Agent's CLI updated itself on this computer, and the idle process was restarted on the new version before this turn; the
+    // version is empty when the CLI's is not read (a local command).
+    cliUpdated: (runtime: string, version: string) =>
+      version ? `${runtime} updated to ${version}; restarted on the new version` : `${runtime} changed on this computer; restarted on the new one`,
+    cliUpdatedTip: (from: string, to: string) => `${from} → ${to}`,
     viewMessage: 'View message',
     // The same button once the message is unfolded under the stamp.
     hideMessage: 'Hide',

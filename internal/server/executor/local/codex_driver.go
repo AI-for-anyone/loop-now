@@ -248,8 +248,11 @@ func (cd codexDriver) start(ctx context.Context, spec startSpec) (started, error
 	if err := procgroup.Started(cmd); err != nil {
 		e.snapshotLog(snap).Warn("Codex process is not under group management; stopping can only end the process itself", "pid", client.Pid(), "err", err)
 	}
-	return started{rt: &codexProcess{Client: client, binary: bin, version: version, model: snap.ModelID, effort: codexEffort(snap)}}, nil
+	return started{rt: &codexProcess{Client: client, binary: bin, version: version, model: snap.ModelID, effort: codexEffort(snap)}, binary: bin, version: version}, nil
 }
+
+// locate finds codex as start does.
+func (cd codexDriver) locate(ctx context.Context) (string, error) { return cd.e.codexBinary(ctx) }
 
 // codexEnv is the environment given to codex: the platform's common environment without Pi's directory variables and
 // without OpenAI or Codex variables (passed through, from CLI credentials or from plugins), plus CODEX_HOME pointing at

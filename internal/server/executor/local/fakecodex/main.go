@@ -45,6 +45,7 @@
 //	                    a turn of its own for it that streams a dot every 50ms until interrupted, and for dur more
 //	                    (300ms when not given) after that before it completes
 //	fake:ownturns       reply interrupted=<number of such turns of its own that were interrupted>
+//	fake:version        reply version=<the version this process plays>
 //	anything else       reply echo: <text>
 //
 // As Codex 0.172 does, a turn/start while a turn runs adds nothing of its own: it answers with the running turn (Codex
@@ -71,7 +72,8 @@
 // waits until it is killed; fake:empty replies nothing; anything else replies echo: <message>. Without --ephemeral it
 // saves the session under $CODEX_HOME/sessions, as the real one does.
 //
-// Environment: FAKECODEX_VERSION changes the version; FAKECODEX_ARGS_FILE gets one line per start (JSON: arguments
+// Environment: FAKECODEX_VERSION changes the version (a release laid out by fakerelease plays its own instead);
+// FAKECODEX_ARGS_FILE gets one line per start (JSON: arguments
 // and environment); login status reports logged out when $CODEX_HOME/.fakecodex-logged-out exists, and answers
 // something it does not recognize when $CODEX_HOME/.fakecodex-login-unclear exists;
 // FAKECODEX_MODELS (JSON array) replaces the model list, and so does $CODEX_HOME/.fakecodex-models.json; when
@@ -93,9 +95,17 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"loop-now/internal/testutil/fakerelease"
 )
 
+// released is the version of the release this process was started from, read once (see fakerelease.Version).
+var released = fakerelease.Version()
+
 func version() string {
+	if released != "" {
+		return released
+	}
 	if v := os.Getenv("FAKECODEX_VERSION"); v != "" {
 		return v
 	}
@@ -614,6 +624,8 @@ func (s *server) turn(t *thread, turnID string, p map[string]any, stop chan stru
 	switch cmd {
 	case "fake:history":
 		reply(fmt.Sprintf("history=%d", prior))
+	case "fake:version":
+		reply("version=" + version())
 	case "fake:env":
 		env := map[string]string{}
 		for _, k := range []string{"CODEX_HOME", "HOME", "OPENAI_API_KEY", "OPENAI_BASE_URL", "CODEX_API_KEY", "CODEX_SANDBOX"} {

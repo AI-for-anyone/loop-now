@@ -830,6 +830,9 @@ func (k *runSink) Running(configVersion int64, sel executor.Selection) {
 	var start store.RunStart
 	if sel.Runtime != "" {
 		start.Selection = &store.RunSelection{Runtime: sel.Runtime, Provider: sel.Provider, ModelID: sel.ModelID, ThinkingLevel: sel.ThinkingLevel}
+		if u := sel.CLIUpdate; u != nil {
+			start.Selection.CLIUpdate = &store.CLIUpdate{FromVersion: u.FromVersion, ToVersion: u.ToVersion}
+		}
 	}
 	if k.handoff != nil && sel.Runtime != "" {
 		carried := *k.handoff

@@ -7487,6 +7487,19 @@ export interface components {
             modelId: string;
             /** @description The Agent's thinking level when the turn began; null means the model's default */
             thinkingLevel: components["schemas"]["ThinkingLevel"] | null;
+            /**
+             * @description Present only on a turn whose new process replaced the Agent's previous one of the same runtime and runs
+             *     another file of its CLI than that one did (the CLI updated itself, or the login shell's PATH now finds
+             *     another one), continuing the same session. The platform stops an idle process for this before a turn
+             *     (cli_updated); a restart for another reason (a change of settings) names the update the same way. fromVersion
+             *     and toVersion are the versions read when each process started; empty when the runtime's version is not read
+             *     (a local command). A new file of the same version (a reinstall) restarts the process the same way but leaves
+             *     this out. Omitted on every other turn.
+             */
+            cliUpdate?: {
+                fromVersion: string;
+                toVersion: string;
+            };
         };
         /**
          * @description A selection of the saved conversation, given to a new runtime with the first message after the Agent's runtime
@@ -7848,10 +7861,11 @@ export interface components {
              * @description Why it stopped; an unexpected exit is unexpected_exit. session_reset, console_reload and session_resumed are
              *     the platform commands /new, /reload and /resume stopping an idle process; console_export is a process that
              *     the earlier /export html started temporarily for an export, stopped once it was done (exports no longer
-             *     start a process, so it appears only in old records).
+             *     start a process, so it appears only in old records). cli_updated is an idle process stopped before a turn
+             *     because its CLI changed on this computer since it started (see RunSelection.cliUpdate).
              * @enum {string}
              */
-            reason: "idle_timeout" | "config_changed" | "evicted" | "released" | "fork_snapshot" | "shutdown" | "abort_timeout" | "session_reset" | "console_reload" | "session_resumed" | "console_export" | "unexpected_exit";
+            reason: "idle_timeout" | "config_changed" | "evicted" | "released" | "fork_snapshot" | "shutdown" | "abort_timeout" | "session_reset" | "console_reload" | "session_resumed" | "console_export" | "cli_updated" | "unexpected_exit";
         };
         AgentOverview: {
             /** Format: uuid */
@@ -8336,10 +8350,12 @@ export interface components {
             /** @description Time from starting the process until Pi was ready */
             startupMs: number;
             /**
-             * @description no_process means there was no live process; config_changed means a restart after a config change
+             * @description no_process means there was no live process; config_changed means a restart after a config change;
+             *     cli_updated means a restart on the CLI found now, after it changed on this computer since the idle process
+             *     started (see RunSelection.cliUpdate)
              * @enum {string}
              */
-            reason: "no_process" | "config_changed";
+            reason: "no_process" | "config_changed" | "cli_updated";
             configVersion: number;
             /** @description Runtime of this process (Claude Code processes are recorded in these event types too). Records written before it was recorded get pi when read; this rule applies to those old records only. */
             runtime: components["schemas"]["AgentRuntime"];
@@ -8373,7 +8389,7 @@ export interface components {
              * @description Same meaning as ProcessExit.reason
              * @enum {string}
              */
-            reason: "idle_timeout" | "config_changed" | "evicted" | "released" | "fork_snapshot" | "shutdown" | "abort_timeout" | "session_reset" | "console_reload" | "session_resumed" | "console_export";
+            reason: "idle_timeout" | "config_changed" | "evicted" | "released" | "fork_snapshot" | "shutdown" | "abort_timeout" | "session_reset" | "console_reload" | "session_resumed" | "console_export" | "cli_updated";
             uptimeMs: number;
             /** @description Runtime of this process (Claude Code processes are recorded in these event types too). Records written before it was recorded get pi when read; this rule applies to those old records only. */
             runtime: components["schemas"]["AgentRuntime"];

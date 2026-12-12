@@ -179,6 +179,10 @@ func (f *fakeExec) Execute(ctx context.Context, req executor.Request, sink execu
 	defer func() { f.mu.Lock(); delete(f.running, req.AgentID); delete(f.runIDs, req.AgentID); f.mu.Unlock() }()
 	f.started <- req.Message
 
+	if strings.Contains(body, "cliupdate") {
+		// As the local executor reports a turn whose idle process it restarted on the CLI's new release.
+		sel.CLIUpdate = &executor.CLIUpdate{FromVersion: "0.172.0", ToVersion: "0.177.3"}
+	}
 	sink.Phase(executor.PhasePreparing, sel.Runtime)
 	sink.Running(1, sel)
 	sink.Tool("call-1", "bash", executor.ToolStarted)

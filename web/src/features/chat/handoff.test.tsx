@@ -81,6 +81,28 @@ describe('changes of who runs it, in the conversation', () => {
     expect(follows(dividers[0], screen.getByText('On GPT'))).toBe(true)
   })
 
+  it('a turn whose CLI process was restarted on the updated CLI has a platform stamp before it, after the change of model', async () => {
+    const updated: Selection = { ...claude('opus'), cliUpdate: { fromVersion: '2.1.332', toVersion: '2.1.333' } }
+    await renderChat({ messages: [...turn('On the old one', claude('sonnet')), ...turn('On the new one', updated), ...turn('Later', claude('opus'))] })
+    const stamps = screen.getAllByRole('note', { name: /restarted/ })
+    expect(stamps).toHaveLength(1)
+    expect(stamps[0]).toHaveAttribute('data-platform-stamp', 'cli-update')
+    expect(stamps[0]).toHaveAccessibleName('Claude Code updated to 2.1.333; restarted on the new version')
+    expect(stamps[0]).toHaveTextContent('Platform')
+    expect(stamps[0].querySelector('[title]')).toHaveAttribute('title', '2.1.332 → 2.1.333')
+    const change = screen.getByRole('separator', { name: /^Model changed/ })
+    expect(follows(screen.getByText('On the old one'), change)).toBe(true)
+    expect(follows(change, stamps[0])).toBe(true)
+    expect(follows(stamps[0], screen.getByText('On the new one'))).toBe(true)
+  })
+
+  it('a CLI whose version is not read says it changed, without a version', async () => {
+    await renderChat({ messages: [...turn('Before', claude('sonnet')), ...turn('After', { ...claude('sonnet'), cliUpdate: { fromVersion: '', toVersion: '' } })] })
+    const stamp = screen.getByRole('note', { name: /restarted/ })
+    expect(stamp).toHaveAccessibleName('Claude Code changed on this computer; restarted on the new one')
+    expect(stamp.querySelector('[title]')).toBeNull()
+  })
+
   it('the run record lists the handover as a step, named by why it happened', () => {
     const steps = buildSteps(null, [{ type: 'context_handoff', at: '2026-11-23T08:00:00Z', ...handoff() }], runtimeName)
     expect(steps.map((step) => [step.label, step.detail])).toEqual([['Conversation handed over', 'Pi → Claude Code · 12 messages went along, 30 left out, 2 images not carried · 9.8K of a 16K budget']])
