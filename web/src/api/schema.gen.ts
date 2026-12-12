@@ -8562,7 +8562,9 @@ export interface components {
             /**
              * @description The latest compaction of the conversation's context that came after lastContextCall (no call has given a
              *     context since): the context is now smaller than lastContextCall says, and is tokensAfter when the CLI gave
-             *     it. null when there is no such compaction, or no lastContextCall.
+             *     it. While no call of the conversation has given a context (lastContextCall null), the latest compaction of
+             *     it: for an Agent, since its current session began (a new or resumed session starts without one). null when
+             *     there is no such compaction.
              */
             compaction: components["schemas"]["ContextCompactionStat"] | null;
             totals: components["schemas"]["CallTotals"];
