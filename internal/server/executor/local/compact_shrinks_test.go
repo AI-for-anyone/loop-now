@@ -104,6 +104,8 @@ func TestCompactTheCLIDidNotDoFails(t *testing.T) {
 		{"agy cancels it", "fake:cancelled", acp("agy")},
 		{"grok reaches its token limit", "fake:limit max_tokens", acp("grok")},
 		{"agy reaches its turn request limit", "fake:limit max_turn_requests", acp("agy")},
+		{"grok omits the stop reason", "fake:omit-reason", acp("grok")},
+		{"agy gives an empty stop reason", "fake:limit", acp("agy")},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

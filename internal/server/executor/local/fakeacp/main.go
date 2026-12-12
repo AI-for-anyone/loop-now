@@ -69,6 +69,7 @@
 //	fake:refusal      stop with refusal
 //	fake:cancelled    stop with cancelled, though the client did not cancel (with /compact: no compaction)
 //	fake:limit <reason> stop at an ACP token or turn-request limit without compacting
+//	fake:omit-reason  answer session/prompt without a stopReason and leave the session uncompressed
 //	fake:autocompact  Grok: compact the context by itself in the middle of the prompt, as Grok 2.0.5 says it does over
 //	                  stdio: _x.ai/session_notification auto_compact_started (tokens_used 170000, context_window 200000,
 //	                  percentage 85), then auto_compact_completed (tokens_before 170000, tokens_after 21000), first for
@@ -966,6 +967,9 @@ func (s *server) prompt(id json.RawMessage, ss *session, p map[string]any, cance
 		return
 	case "fake:limit":
 		stop(arg)
+		return
+	case "fake:omit-reason":
+		s.result(id, map[string]any{})
 		return
 	case "fake:autocompact":
 		if flavor() != "agy" {
