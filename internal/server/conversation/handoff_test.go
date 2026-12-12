@@ -2,6 +2,7 @@ package conversation_test
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"sync"
 	"testing"
@@ -236,5 +237,33 @@ func TestRuntimeChangeBetweenDispatchAndStart(t *testing.T) {
 	got := e.turnTo("what was the word?")
 	if !strings.Contains(got, "remember the word apple") || !strings.Contains(got, "Reply: racing message") || !strings.HasSuffix(got, "what was the word?") {
 		t.Fatalf("the next message carries the conversation, including the racing turn:\n%s", got)
+	}
+}
+
+// A turn whose process was restarted on the CLI's new release keeps the versions with who ran it, for the note in the
+// conversation; the turns before and after carry none.
+func TestTurnRecordsTheCLIUpdate(t *testing.T) {
+	e := newEnv(t)
+	e.ex.sessions = e.st
+	e.switchModel("codex-cli", "gpt-test")
+	e.turnTo("hello")
+	e.turnTo("cliupdate")
+	e.turnTo("and again")
+	h := e.history()
+	updated := h[3].Run
+	if s := updated.Selection; s == nil || s.Runtime != "codex" || s.CLIUpdate == nil || *s.CLIUpdate != (apitypes.RunCLIUpdate{FromVersion: "0.172.0", ToVersion: "0.177.3"}) {
+		t.Fatalf("the turn records the update: %+v", updated.Selection)
+	}
+	b, err := json.Marshal(updated.Selection)
+	if err != nil || !strings.Contains(string(b), `"cliUpdate":{"fromVersion":"0.172.0","toVersion":"0.177.3"}`) {
+		t.Fatalf("as the contract names it: %s %v", b, err)
+	}
+	for _, i := range []int{1, 5} {
+		if s := h[i].Run.Selection; s == nil || s.CLIUpdate != nil {
+			t.Fatalf("turn %d carries no update: %+v", i, s)
+		}
+		if b, _ := json.Marshal(h[i].Run.Selection); strings.Contains(string(b), "cliUpdate") {
+			t.Fatalf("left out when there is none: %s", b)
+		}
 	}
 }
