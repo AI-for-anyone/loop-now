@@ -1512,10 +1512,18 @@ func (ad acpDriver) runtimeCommands(commands []acp.Command) []executor.RuntimeCo
 // acpCompactCommand is the command an agent advertises to compact its session.
 const acpCompactCommand = "compact"
 
+// Stop reasons of an ACP prompt that completes: the agent ended it, or it reached a limit first.
+const (
+	acpEndTurn         = "end_turn"
+	acpMaxTokens       = "max_tokens"
+	acpMaxTurnRequests = "max_turn_requests"
+)
+
 // compact sends the agent its own /compact (with the instructions after it), when it advertised one; the agent reports
 // no token counts. In a process that has just started it waits a little for the first advertisement, which comes as
-// the session opens. A prompt the agent ends as cancelled did not compact: a failure (a stop asked for here is told
-// apart by the run, which reports it as interrupted).
+// the session opens. Only a prompt the agent ends of its own accord (end_turn) compacted: one it ends as cancelled, or
+// at its token or request limit, is a failure (a stop asked for here is told apart by the run, which reports it as
+// interrupted).
 func (ad acpDriver) compact(ctx context.Context, p *proc, instructions string) (executor.CompactionResult, error) {
 	ap := acpOf(p)
 	if ap == nil {
@@ -1534,14 +1542,22 @@ func (ad acpDriver) compact(ctx context.Context, p *proc, instructions string) (
 	if instructions = strings.TrimSpace(instructions); instructions != "" {
 		text += " " + instructions
 	}
-	r, err := ap.Client.Prompt(ctx, ap.sessionID, text, nil)
+	r, stop, err := ap.Client.PromptStop(ctx, ap.sessionID, text, nil)
 	if err != nil {
 		return executor.CompactionResult{}, err
 	}
 	switch r.Outcome {
 	case runturn.OutcomeCompleted:
 		ap.started.Store(true)
-		return executor.CompactionResult{NoCounts: true}, nil
+		switch stop {
+		case "", acpEndTurn:
+			return executor.CompactionResult{NoCounts: true}, nil
+		case acpMaxTokens:
+			return executor.CompactionResult{}, fail(executor.ErrRuntimeError, "%s reached its token limit while compacting (max_tokens), so the conversation was not compacted.", ad.name())
+		case acpMaxTurnRequests:
+			return executor.CompactionResult{}, fail(executor.ErrRuntimeError, "%s reached its limit of model requests while compacting (max_turn_requests), so the conversation was not compacted.", ad.name())
+		}
+		return executor.CompactionResult{}, fail(executor.ErrRuntimeError, "%s ended the compaction with stop reason %q, so the conversation was not compacted.", ad.name(), stop)
 	case runturn.OutcomeAborted:
 		ap.started.Store(true)
 		return executor.CompactionResult{}, fail(executor.ErrRuntimeError, "%s stopped the compaction before it ended, so the conversation was not compacted.", ad.name())
