@@ -79,6 +79,8 @@ export const overview = {
       console_reload: '重新加载（/reload）时停止',
       session_resumed: '恢复会话（/resume）后停止',
       console_export: '导出会话用完后停止',
+      // Its CLI updated itself on this computer; the next message started it again on the new version.
+      cli_updated: 'CLI 更新了，停下换新版本',
       unexpected_exit: '意外退出',
     } satisfies Record<S['ProcessExit']['reason'], string>,
   },

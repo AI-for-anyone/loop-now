@@ -77,6 +77,8 @@ export const overview = {
       console_reload: 'Stopped for a reload (/reload)',
       session_resumed: 'Stopped after a session was resumed (/resume)',
       console_export: 'Stopped after exporting the session',
+      // Its CLI updated itself on this computer; the next message started it again on the new version.
+      cli_updated: 'Stopped to run the updated CLI',
       unexpected_exit: 'Exited unexpectedly',
     },
   },

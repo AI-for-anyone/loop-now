@@ -193,6 +193,10 @@ export const chat = {
     newMessage: '收到新消息',
     newMessageWoke: (agent: string) => `新消息提前叫醒了 ${agent}`,
     timeUp: (agent: string) => `到点了，${agent} 醒来继续`,
+    // The Agent's CLI updated itself on this computer, and the idle process was restarted on the new version before this turn; the
+    // version is empty when the CLI's is not read (a local command).
+    cliUpdated: (runtime: string, version: string) => (version ? `${runtime} 已更新到 ${version}，已用新版本重新启动` : `${runtime} 在这台电脑上换了新版本，已重新启动`),
+    cliUpdatedTip: (from: string, to: string) => `${from} → ${to}`,
     viewMessage: '看消息',
     // The same button once the message is unfolded under the stamp.
     hideMessage: '收起',

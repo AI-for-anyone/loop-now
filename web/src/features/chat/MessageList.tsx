@@ -2,7 +2,7 @@ import { ArrowDownIcon, HistoryIcon, ScissorsIcon, ZapIcon } from 'lucide-react'
 import { CutLine } from '@/components/CutLine'
 import { MessageImages } from '@/features/images/MessageImages'
 import { UserChatBubble, AgentChatReply } from './ChatBubble'
-import { SleepWakeStamp } from './PlatformStamp'
+import { CLIUpdateStamp, SleepWakeStamp } from './PlatformStamp'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Schemas } from '@/api/client'
 import { Button } from '@/components/ui/button'
@@ -190,12 +190,21 @@ function interruptedBy(previous: Turn, turn: Turn) {
   return turn.run.whenBusy === 'interrupt' && previous.run.status === 'interrupted' && previous.run.endReason === 'user_interrupt'
 }
 
-// Dividers between turns: session switch, interrupt, runtime handoff, or model change.
+// Dividers between turns: session switch, interrupt, runtime handoff, or model change; then, when the turn's CLI process was restarted on
+// the CLI's new version, a platform stamp saying so.
 function TurnChange({ previous, turn }: { previous: Turn | undefined; turn: Turn }) {
+  const runtimes = useRuntimeLookup()
   const handoff = handoffBefore(previous, turn)
-  if (handoff) return <HandoffRow handoff={handoff} />
-  const change = modelChangeBefore(previous, turn)
-  return change ? <ModelChangeLine from={change.from} to={change.to} /> : null
+  const change = handoff ? null : modelChangeBefore(previous, turn)
+  const selection = turn.run.selection
+  const update = selection?.cliUpdate
+  if (!handoff && !change && !update) return null
+  return (
+    <>
+      {handoff ? <HandoffRow handoff={handoff} /> : change && <ModelChangeLine from={change.from} to={change.to} />}
+      {selection && update && <CLIUpdateStamp runtimeName={runtimes.name(selection.runtime)} update={update} at={turn.run.runningAt ?? runStartedAt(turn.run)} />}
+    </>
+  )
 }
 
 // A located reply's tint lasts this long, unless the person scrolls or clicks away first; a located background task's mark is shorter.

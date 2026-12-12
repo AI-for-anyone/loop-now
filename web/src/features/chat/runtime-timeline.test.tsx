@@ -43,6 +43,17 @@ describe('process entries in the run log name the runtime', () => {
     expect(steps[0].detail).toBe('Started a new Pi process, PID 1 (restart after a config change).')
   })
 
+  it('a process stopped and started again because its CLI updated itself says so on both steps', () => {
+    const steps = buildSteps(null, [
+      { type: 'pi_stopped', at: at(0), pid: 1, reason: 'cli_updated', uptimeMs: 60_000, runtime: 'claude-code' },
+      { type: 'phase', at: at(1), phase: 'launching', runtime: 'claude-code' },
+      { type: 'pi_started', at: at(2), pid: 2, startupMs: 10, reason: 'cli_updated', configVersion: 1, runtime: 'claude-code' },
+    ], runtimeName)
+    expect(steps.map((step) => step.label)).toEqual(['Claude Code process stopped', 'Claude Code start'])
+    expect(steps[0].detail).toContain('Stopped to run the updated CLI')
+    expect(steps[1].detail).toBe('Started a new Claude Code process, PID 2 (restart on the updated CLI).')
+  })
+
   it('failed before starting, with no process entry: the start phase names the runtime recorded on it, whatever the error', () => {
     const failed = (errorCode: Schemas['RunErrorCode'], runtime: Schemas['AgentRuntime']): Entry[] => [
       { type: 'phase', at: at(0), phase: 'launching', runtime },
