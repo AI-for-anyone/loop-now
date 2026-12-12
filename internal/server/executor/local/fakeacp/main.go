@@ -67,11 +67,16 @@
 //	fake:slow         stream a dot every 50ms until cancelled
 //	fake:noack        the same, but ignore session/cancel
 //	fake:refusal      stop with refusal
+//	fake:cancelled    stop with cancelled, though the client did not cancel (with /compact: no compaction)
 //	fake:autocompact  Grok: compact the context by itself in the middle of the prompt, as Grok 2.0.5 says it does over
 //	                  stdio: _x.ai/session_notification auto_compact_started (tokens_used 170000, context_window 200000,
 //	                  percentage 85), then auto_compact_completed (tokens_before 170000, tokens_after 21000), first for
 //	                  a sub-agent's session, then for this one; agy says nothing of its compactions. Then reply
 //	                  compacted
+//	fake:context      reply context=<tokens>, one model call whose context is the session's, as its saved prompts have it
+//	                  (10000 tokens for each prompt, a /compact leaving 1000 for all before it), reported in each
+//	                  flavor's shape (agy: a usage_update and the result's usage; Grok: modelCalls 1 in the result's
+//	                  usage), the whole context as input with no cache reads
 //	fake:exit         stream a little text, then exit with code 3
 //	fake:commands <names>
 //	                  advertise these commands instead (available_commands_update), then reply listed
@@ -955,6 +960,9 @@ func (s *server) prompt(id json.RawMessage, ss *session, p map[string]any, cance
 	case "fake:refusal":
 		stop("refusal")
 		return
+	case "fake:cancelled":
+		stop("cancelled")
+		return
 	case "fake:autocompact":
 		if flavor() != "agy" {
 			for _, sid := range []string{"subagent-" + ss.ID, ss.ID} {
@@ -975,10 +983,46 @@ func (s *server) prompt(id json.RawMessage, ss *session, p map[string]any, cance
 		reply("partial")
 		time.Sleep(50 * time.Millisecond)
 		os.Exit(3)
+	case "fake:context":
+		tokens := ss.context()
+		reply(fmt.Sprintf("context=%d", tokens))
+		s.result(id, s.contextUsage(ss.ID, promptID, tokens))
+		return
 	default:
 		reply("echo: " + text)
 	}
 	ended()
+}
+
+// context is the context of the session's next model call (fake:context), from its saved prompts: 10000 tokens for each,
+// a /compact leaving 1000 for all before it (one with a fake: word does what that says instead).
+func (ss *session) context() int {
+	n, base := 0, 0
+	for _, p := range ss.Prompts {
+		if strings.HasPrefix(strings.TrimSpace(p), "/compact") && !strings.Contains(p, "fake:") {
+			n, base = 0, 1000
+			continue
+		}
+		n++
+	}
+	return base + 10000*n
+}
+
+// contextUsage is the result of a prompt whose one model call used tokens of context (fake:context), in the shapes of
+// promptUsage: the whole context as input, no cache reads.
+func (s *server) contextUsage(sid, promptID string, tokens int) map[string]any {
+	if flavor() == "agy" {
+		s.update(sid, map[string]any{"sessionUpdate": "usage_update", "used": tokens, "size": 1048576})
+		return map[string]any{"stopReason": "end_turn", "usage": map[string]any{"inputTokens": tokens, "outputTokens": 5, "cachedReadTokens": 0,
+			"cachedWriteTokens": 0, "thoughtTokens": 0, "totalTokens": tokens + 5}}
+	}
+	u := map[string]any{"inputTokens": tokens, "outputTokens": 5, "totalTokens": tokens + 5, "cachedReadTokens": 0, "cacheCreationTokens": 0,
+		"reasoningTokens": 0, "modelCalls": 1}
+	u["modelUsage"] = map[string]any{"fake-1-build": maps.Clone(u)}
+	s.write(map[string]any{"jsonrpc": "2.0", "method": "_x.ai/session_notification", "params": map[string]any{"sessionId": sid,
+		"update": map[string]any{"sessionUpdate": "turn_completed", "prompt_id": promptID, "usage": u}}})
+	return map[string]any{"stopReason": "end_turn", "_meta": map[string]any{"usage": u, "totalTokens": tokens + 5, "modelId": "fake-1", "inputTokens": tokens,
+		"promptId": promptID, "outputTokens": 5}}
 }
 
 // promptUsage is the result of a prompt that ends normally, with its token usage as the real CLIs report it (numbers

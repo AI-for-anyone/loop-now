@@ -200,6 +200,38 @@ type session struct {
 	flushed   bool   // whether the file is already on disk
 	lastID    string
 	messages  int
+	// users counts the user messages since the session was last compacted (all of them when it never was).
+	users     int
+	compacted bool
+}
+
+// context is the context of the session's next model call (!context): 10000 tokens for each user message, a compaction
+// leaving 1000 for all before it.
+func (s *session) context() int64 {
+	if s.compacted {
+		return 1000 + 10000*int64(s.users)
+	}
+	return 10000 * int64(s.users)
+}
+
+// compactedNow keeps a manual compaction in the session file, as Pi does (a compaction entry).
+func (s *session) compactedNow(tokensBefore int64) {
+	s.users, s.compacted = 0, true
+	if s.file == "" || !s.flushed {
+		return
+	}
+	id := shortID()
+	var parent any
+	if s.lastID != "" {
+		parent = s.lastID
+	}
+	line, _ := json.Marshal(map[string]any{"type": "compaction", "id": id, "parentId": parent, "timestamp": isoNow(), "summary": "fakepi summary",
+		"firstKeptEntryId": s.lastID, "tokensBefore": tokensBefore})
+	if f, err := os.OpenFile(s.file, os.O_WRONLY|os.O_APPEND, 0o600); err == nil {
+		_, _ = f.Write(append(line, '\n'))
+		_ = f.Close()
+		s.lastID = id
+	}
 }
 
 func openSession(o options, cwd string) (*session, error) {
@@ -284,9 +316,12 @@ func (s *session) load() error {
 	}
 	for _, line := range bytes.Split(b, []byte{'\n'}) {
 		var e struct {
-			Type string `json:"type"`
-			ID   string `json:"id"`
-			Cwd  string `json:"cwd"`
+			Type    string `json:"type"`
+			ID      string `json:"id"`
+			Cwd     string `json:"cwd"`
+			Message struct {
+				Role string `json:"role"`
+			} `json:"message"`
 		}
 		if json.Unmarshal(line, &e) != nil {
 			continue
@@ -296,8 +331,14 @@ func (s *session) load() error {
 			continue
 		}
 		s.lastID = e.ID
-		if e.Type == "message" {
+		switch {
+		case e.Type == "compaction":
+			s.users, s.compacted = 0, true
+		case e.Type == "message":
 			s.messages++
+			if e.Message.Role == "user" {
+				s.users++
+			}
 		}
 	}
 	if s.id == "" {
@@ -327,6 +368,9 @@ func defaultSessionDir(cwd string) string {
 // append appends one message entry; the first write creates the file and writes the session header.
 func (s *session) append(msg map[string]any) error {
 	s.messages++
+	if msg["role"] == "user" {
+		s.users++
+	}
 	if s.file == "" {
 		return nil
 	}
@@ -731,6 +775,9 @@ func (s *server) compact(id json.RawMessage, instructions string) {
 			s.fail(id, "compact", "Compaction cancelled")
 		} else {
 			s.addUsage(*usage)
+			s.mu.Lock()
+			s.sess.compactedNow(before)
+			s.mu.Unlock()
 			s.emit(map[string]any{"type": "compaction_end", "reason": "manual", "aborted": false, "willRetry": false,
 				"result": map[string]any{"summary": "fakepi summary", "firstKeptEntryId": shortID(), "tokensBefore": before, "estimatedTokensAfter": after,
 					"usage": usage.wire(), "details": map[string]any{}}})
@@ -838,6 +885,11 @@ func (s *server) runTurn(r *turnRun, msg string, d directives, images []json.Raw
 	s.emit(map[string]any{"type": "message_end", "message": user})
 	s.persist(d, user)
 	s.count(func(st *sessionStats) { st.userMessages++ })
+	if d.context {
+		s.mu.Lock()
+		r.dir.usage = &usageSpec{input: s.sess.context(), output: 5}
+		s.mu.Unlock()
+	}
 
 	// endAssistant ends an assistant message and records it.
 	endAssistant := func(m map[string]any, toolResults []any) {
@@ -1283,6 +1335,7 @@ type directives struct {
 	handled      bool
 	noSession    bool
 	usage        *usageSpec // usage carried by each finished assistant message
+	context      bool       // !context: that usage is the session's context as input (see session.context)
 	respModel    string
 	toolUsage    *usageSpec
 	compact      *usageSpec
@@ -1351,6 +1404,8 @@ func parseDirectives(msg string) directives {
 			d.gateBad = true
 		case key == "!usage" && hasVal:
 			d.usage = parseUsage(val)
+		case key == "!context" && !hasVal:
+			d.context = true
 		case key == "!respmodel" && hasVal:
 			d.respModel = val
 		case key == "!toolusage" && hasVal:
