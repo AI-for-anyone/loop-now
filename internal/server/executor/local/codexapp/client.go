@@ -506,8 +506,8 @@ func (c *Client) notification(method string, params json.RawMessage, at time.Tim
 		}
 		return
 	}
-	if method == "item/completed" {
-		c.compacted(params)
+	if method == "item/completed" || method == "thread/compacted" {
+		c.compacted(method, params)
 	}
 	if c.ownTurnEvent(method, params) {
 		return
@@ -534,8 +534,8 @@ func (c *Client) notification(method string, params json.RawMessage, at time.Tim
 // of the turn's thread and turn; the older thread/compacted notification it also sends is not counted again): manual
 // in a turn that asked for one (thread/compact/start), otherwise Codex's own (auto). Another thread's compaction on
 // this app-server (a review's) is not the session's, and Codex's own turns outside the client's are stopped at once.
-// Codex gives no context counts for it.
-func (c *Client) compacted(params json.RawMessage) {
+// Codex gives no context counts for it. Either notification tells a turn that asked for a compaction that it was done.
+func (c *Client) compacted(method string, params json.RawMessage) {
 	var p struct {
 		ThreadID string `json:"threadId"`
 		TurnID   string `json:"turnId"`
@@ -543,17 +543,22 @@ func (c *Client) compacted(params json.RawMessage) {
 			Type string `json:"type"`
 		} `json:"item"`
 	}
-	if json.Unmarshal(params, &p) != nil || p.Item.Type != "contextCompaction" {
+	if json.Unmarshal(params, &p) != nil || method == "item/completed" && p.Item.Type != "contextCompaction" {
 		return
 	}
 	c.mu.Lock()
 	t, obs := c.turn, c.observer
 	c.mu.Unlock()
-	co, ok := obs.(runturn.CompactionObserver)
-	if !ok {
+	if t == nil || t.over() || p.ThreadID == "" || !t.owns(p.ThreadID, p.TurnID) {
 		return
 	}
-	if t == nil || t.over() || p.ThreadID == "" || !t.owns(p.ThreadID, p.TurnID) {
+	if t.compact {
+		t.mu.Lock()
+		t.compacted = true
+		t.mu.Unlock()
+	}
+	co, ok := obs.(runturn.CompactionObserver)
+	if !ok || method != "item/completed" {
 		return
 	}
 	reason := runturn.CompactionAuto

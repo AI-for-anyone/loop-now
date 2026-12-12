@@ -1514,7 +1514,8 @@ const acpCompactCommand = "compact"
 
 // compact sends the agent its own /compact (with the instructions after it), when it advertised one; the agent reports
 // no token counts. In a process that has just started it waits a little for the first advertisement, which comes as
-// the session opens.
+// the session opens. A prompt the agent ends as cancelled did not compact: a failure (a stop asked for here is told
+// apart by the run, which reports it as interrupted).
 func (ad acpDriver) compact(ctx context.Context, p *proc, instructions string) (executor.CompactionResult, error) {
 	ap := acpOf(p)
 	if ap == nil {
@@ -1538,9 +1539,12 @@ func (ad acpDriver) compact(ctx context.Context, p *proc, instructions string) (
 		return executor.CompactionResult{}, err
 	}
 	switch r.Outcome {
-	case runturn.OutcomeCompleted, runturn.OutcomeAborted:
+	case runturn.OutcomeCompleted:
 		ap.started.Store(true)
 		return executor.CompactionResult{NoCounts: true}, nil
+	case runturn.OutcomeAborted:
+		ap.started.Store(true)
+		return executor.CompactionResult{}, fail(executor.ErrRuntimeError, "%s stopped the compaction before it ended, so the conversation was not compacted.", ad.name())
 	}
 	if r.ErrorCode == executor.ErrRuntimeExited {
 		return executor.CompactionResult{}, runturn.ErrExited

@@ -397,15 +397,16 @@ func (codexDriver) crashMessage(p *proc, stderrTail string) string {
 	return strings.TrimSpace("Codex " + version + " process exited unexpectedly. " + stderrTail)
 }
 
-// compact compacts the thread's context (/compact). Codex takes no instructions for it and reports no token counts.
+// compact compacts the thread's context (/compact). Codex takes no instructions for it and reports no token counts; a
+// compaction turn in which Codex did not say it compacted fails (Client.Compact). A stop asked for here is told apart
+// by the run (Compact reports it as interrupted).
 func (codexDriver) compact(ctx context.Context, p *proc, _ string) (executor.CompactionResult, error) {
 	cp := codexOf(p)
 	r, err := cp.Compact(ctx, cp.threadID)
 	if err != nil {
 		return executor.CompactionResult{}, err
 	}
-	switch r.Outcome {
-	case runturn.OutcomeCompleted, runturn.OutcomeAborted:
+	if r.Outcome == runturn.OutcomeCompleted {
 		return executor.CompactionResult{NoCounts: true}, nil
 	}
 	if r.ErrorCode == executor.ErrRuntimeExited {
