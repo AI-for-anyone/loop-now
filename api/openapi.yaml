@@ -14801,12 +14801,13 @@ components:
             - type: "null"
         cliUpdate:
           description: |
-            Present only on a turn whose message found the runtime's CLI changed on this computer since the Agent's idle
-            process started (the CLI updated itself, or the login shell's PATH now finds another one): the platform
-            stopped that process before the turn and started a new one on the CLI found now, continuing the same
-            session. fromVersion and toVersion are the versions read when each process started; empty when the runtime's
-            version is not read (a local command). A change that kept the same version (a reinstall) restarts the
-            process the same way but leaves this out. Omitted on every other turn.
+            Present only on a turn whose new process replaced the Agent's previous one of the same runtime and runs
+            another file of its CLI than that one did (the CLI updated itself, or the login shell's PATH now finds
+            another one), continuing the same session. The platform stops an idle process for this before a turn
+            (cli_updated); a restart for another reason (a change of settings) names the update the same way. fromVersion
+            and toVersion are the versions read when each process started; empty when the runtime's version is not read
+            (a local command). A new file of the same version (a reinstall) restarts the process the same way but leaves
+            this out. Omitted on every other turn.
           type: object
           required: [fromVersion, toVersion]
           additionalProperties: false
