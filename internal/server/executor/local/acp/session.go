@@ -276,7 +276,8 @@ func (c *Client) Prompt(ctx context.Context, sessionID, text string, sink runtur
 
 // PromptStop is Prompt that also gives the stop reason the prompt's result named (end_turn, max_tokens,
 // max_turn_requests, refusal, cancelled; empty when the prompt ended otherwise or the agent named none): a prompt that
-// stopped at a limit still completes, which a command that must finish (a compaction) tells apart by it.
+// stopped at a limit, or named no reason, still completes, which a command that must finish (a compaction) tells apart
+// by it.
 func (c *Client) PromptStop(ctx context.Context, sessionID, text string, sink runturn.Sink) (runturn.Result, string, error) {
 	return c.prompt(ctx, sessionID, text, sink)
 }

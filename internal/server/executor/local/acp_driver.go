@@ -1521,9 +1521,9 @@ const (
 
 // compact sends the agent its own /compact (with the instructions after it), when it advertised one; the agent reports
 // no token counts. In a process that has just started it waits a little for the first advertisement, which comes as
-// the session opens. Only a prompt the agent ends of its own accord (end_turn) compacted: one it ends as cancelled, or
-// at its token or request limit, is a failure (a stop asked for here is told apart by the run, which reports it as
-// interrupted).
+// the session opens. Only a prompt the agent says it ended of its own accord (stop reason end_turn) compacted: one it
+// ends as cancelled, at its token or request limit, or without the stop reason the protocol requires, is a failure (a
+// stop asked for here is told apart by the run, which reports it as interrupted).
 func (ad acpDriver) compact(ctx context.Context, p *proc, instructions string) (executor.CompactionResult, error) {
 	ap := acpOf(p)
 	if ap == nil {
@@ -1550,8 +1550,10 @@ func (ad acpDriver) compact(ctx context.Context, p *proc, instructions string) (
 	case runturn.OutcomeCompleted:
 		ap.started.Store(true)
 		switch stop {
-		case "", acpEndTurn:
+		case acpEndTurn:
 			return executor.CompactionResult{NoCounts: true}, nil
+		case "":
+			return executor.CompactionResult{}, fail(executor.ErrRuntimeError, "%s ended the compaction without a stop reason, so Loop Now cannot tell it compacted the conversation.", ad.name())
 		case acpMaxTokens:
 			return executor.CompactionResult{}, fail(executor.ErrRuntimeError, "%s reached its token limit while compacting (max_tokens), so the conversation was not compacted.", ad.name())
 		case acpMaxTurnRequests:
