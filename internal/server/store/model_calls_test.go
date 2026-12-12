@@ -181,9 +181,9 @@ func TestModelCallTotalsWhileReplying(t *testing.T) {
 	}
 }
 
-// A compaction of the conversation's context that succeeded after its latest call that gave a context is said with
-// the call figures (the latest of them, with the counts the CLI gave); one before that call, one that failed, a task's
-// and one of an earlier session are not.
+// A compaction of the conversation's context that succeeded after its latest call that gave a context, or while no call
+// has given one, is said with the call figures (the latest of them, with the counts the CLI gave); one before that
+// call, one that failed, a task's and one of an earlier session are not.
 func TestCallStatsCompactionAfterLastContext(t *testing.T) {
 	e := newRecEnv(t)
 	base := time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)
@@ -236,9 +236,10 @@ func TestCallStatsCompactionAfterLastContext(t *testing.T) {
 		}
 	}
 
-	// No call has given a context: there is nothing a compaction makes stale.
-	compacted(nil, 0, map[string]any{"reason": "manual", "result": "succeeded"})
-	compaction("none")
+	// No call has given a context yet, and no reply has reached the runtime (a session just imported): a compaction
+	// is still the latest word on the context.
+	compacted(nil, 0, map[string]any{"reason": "manual", "result": "succeeded", "tokensBefore": 5000, "estimatedTokensAfter": 700})
+	compaction("manual 0 5000>700")
 
 	first := reply()
 	save(store.ModelCall{RunOrTurn: first.ID, Seq: 1, StartedAt: ts(1000), FirstTokenAt: ts(1500), EndedAt: ts(2000), Context: count(150000)})
@@ -283,9 +284,18 @@ func TestCallStatsCompactionAfterLastContext(t *testing.T) {
 	compacted(nil, 9000, map[string]any{"reason": "manual", "result": "succeeded"})
 	compaction("manual 9000 ->-")
 
-	// A new session starts with no context figure, whatever was compacted before.
+	// A new session starts with no context figure, whatever was compacted before; a compaction in it is said, though
+	// none of its replies has given a context.
 	if _, err := e.s.ResetSession(e.ctx, e.agent); err != nil {
 		t.Fatal(err)
 	}
 	compaction("none")
+	third := reply()
+	save(store.ModelCall{RunOrTurn: third.ID, Seq: 1, StartedAt: ts(10000), FirstTokenAt: ts(10500), EndedAt: ts(11000)})
+	finish(third)
+	compaction("none")
+	compacted(nil, int(time.Since(base).Milliseconds())+1000, map[string]any{"reason": "manual", "result": "succeeded"})
+	if got, err := e.s.AgentCallStats(e.ctx, e.agent); err != nil || got.Compaction == nil || got.Compaction.Reason != "manual" || got.LastContextCall != nil {
+		t.Fatalf("a compaction of the new session: %+v %v", got, err)
+	}
 }

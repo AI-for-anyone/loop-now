@@ -33,8 +33,8 @@ export interface CallFigures {
   // How full the context is now (the ring, the card's current context): the latest call's when it gave one, else the
   // conversation's latest call that did (contextFromEarlier), with its window, what is left, the share, and its cache
   // reads and the new part (context − cache reads). After a compaction no call has given a context since, it is the
-  // context after it as the CLI gave it (contextAfterCompaction; no cache split), with the window of the call before it,
-  // or unknown when the CLI gave none.
+  // context after it as the CLI gave it (contextAfterCompaction; no cache split), with the window of the call before it
+  // (of the latest call when none has given a context), or unknown when the CLI gave none.
   context: number | null
   window: number | null
   left: number | null
@@ -105,10 +105,10 @@ export function callFigures(stats: Stats | undefined, replyEnded: boolean, model
   const open = call !== null && call.endedAt === null && !replyEnded
   const callContext = call?.context ?? null
   const callWindow = windowOf(call, modelWindow)
-  // A compaction after the conversation's latest context figure: that figure is stale, the context is what the CLI
-  // said it is after it (the same model's window), or not known yet.
+  // A compaction after the conversation's latest context figure (or while it has none): that figure is stale, the
+  // context is what the CLI said it is after it (the same model's window), or not known yet.
   const compaction = stats?.compaction ?? null
-  const contextCall = compaction !== null ? (stats?.lastContextCall ?? null) : callContext !== null ? call : (stats?.lastContextCall ?? null)
+  const contextCall = compaction !== null ? (stats?.lastContextCall ?? call) : callContext !== null ? call : (stats?.lastContextCall ?? null)
   const window = windowOf(contextCall, modelWindow)
   const context = compaction !== null ? compaction.tokensAfter : (contextCall?.context ?? null)
   const cacheRead = compaction !== null ? null : (contextCall?.cacheRead ?? null)

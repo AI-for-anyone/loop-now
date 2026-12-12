@@ -280,6 +280,29 @@ describe('model call figures in the message box', () => {
     expect(opened).toHaveTextContent('before compaction')
   })
 
+  // Verify's case: the first reply's CLI gave no context; /compact gives the session's first figure.
+  it('shows a compaction’s figure when no call of the conversation has given a context', async () => {
+    const hello = makeCall({ seq: 1, input: null, cacheRead: null, cacheWrite: null, context: null, output: null })
+    const compaction = { at: callAt(20_000), reason: 'manual', tokensBefore: 9_000, tokensAfter: 1_200 }
+    const { user } = await open(() => ({ ...makeCallStats(RUN, [hello]), compaction }))
+    const meter = await ring('Context 0.2% (1.2k / 512k, estimated after compaction)')
+    await user.click(meter)
+    const opened = await card()
+    expect(opened).toHaveTextContent('Context now' + 'estimated after compaction')
+    expect(opened).toHaveTextContent('1,200 / 512k · 0.2%')
+    expect(opened.querySelector('[data-context-missing]')).toBeNull()
+  })
+
+  it('says a session with no reply yet was compacted', async () => {
+    const compaction = { at: callAt(20_000), reason: 'manual', tokensBefore: null, tokensAfter: null }
+    const { user } = await open(() => ({ runId: null, calls: [], reportedCalls: null, lastContextCall: null, compaction, totals: { replies: 0, calls: 0, durationMs: null, context: null, cacheRead: null } }))
+    const meter = await ring('Compacted; the new context shows after the next reply')
+    expect(meter.querySelector('[data-context-ring]')).toHaveAttribute('data-context-ring', 'compacted')
+    await user.click(meter)
+    expect(await screen.findByText('No model call figures in this conversation yet.')).toBeInTheDocument()
+    expect(document.querySelector('[data-context-compacted]')).toHaveTextContent('Compacted; the new context shows after the next reply')
+  })
+
   it('shows the track alone when the conversation has no call figures yet, and the card says so', async () => {
     const { user } = await open(() => ({ runId: null, calls: [], reportedCalls: null, lastContextCall: null, compaction: null, totals: { replies: 0, calls: 0, durationMs: null, context: null, cacheRead: null } }))
     const meter = await ring('No context figures yet')

@@ -3,7 +3,7 @@ import { ChevronDownIcon } from 'lucide-react'
 import { t } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { callBefore, callRow, contextLevel, percent, perSecond, seconds, tokens, type CallFigures } from './call-stats'
-import { formatCount, levelStroke, levelText, none } from './call-stats-view'
+import { formatCount, levelStroke, levelText, none, ringText } from './call-stats-view'
 
 // The ring's stroke and radius on a 16-unit square, as measured on the person's reference: a 16 px ring with a 2.25 px stroke.
 const RING_STROKE = 2.25
@@ -61,10 +61,15 @@ export function CallStatsCard({ figures: f, className }: { figures: CallFigures;
   const level = contextLevel(f.share)
   const callLevel = contextLevel(f.callShare)
   if (!f.hasReply) {
+    // A session with no reply yet (just imported or resumed) may have been compacted: the card says what the ring does.
     return (
       <div data-call-stats-card className={cn('flex flex-col gap-1.5 p-4 text-[13px] leading-snug', className)}>
         <p className="font-semibold text-ink">{c.empty}</p>
-        <p className="text-ink-500">{c.notGiven}</p>
+        {f.compaction !== null ? (
+          <p data-context-compacted className="font-semibold text-riso-blue">{ringText(f)}</p>
+        ) : (
+          <p className="text-ink-500">{c.notGiven}</p>
+        )}
       </div>
     )
   }

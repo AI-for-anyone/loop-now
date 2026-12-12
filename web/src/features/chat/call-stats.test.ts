@@ -102,6 +102,17 @@ describe('call figures', () => {
     expect(f.compaction).not.toBeNull()
   })
 
+  // Verify's case: a reply whose CLI gave no context, then /compact giving the first figure of the session.
+  it('takes the first context from a compaction, with the window of the latest call’s model', () => {
+    const hello = call({ seq: 1, input: null, cacheRead: null, cacheWrite: null, context: null, output: null })
+    const compaction = { at: at(20_000), reason: 'manual', tokensBefore: 9_000, tokensAfter: 1_200 }
+    const f = callFigures(stats([hello], {}, { lastContextCall: null, compaction }), true, windows)
+    expect([f.context, f.window, f.left, f.contextAfterCompaction, f.contextFromEarlier, f.callBeforeCompaction]).toEqual([1_200, 512_000, 510_800, true, false, true])
+    // No reply at all yet (a resumed session): the context is the figure alone.
+    const bare = callFigures({ ...stats([], {}, { compaction }), runId: null }, true, windows)
+    expect([bare.hasReply, bare.context, bare.window, bare.share]).toEqual([false, 1_200, null, null])
+  })
+
   it('places a call against a compaction by its first output, else its end, to the microsecond', () => {
     const compaction = { at: '2026-12-08T10:23:38.181016Z', reason: 'auto', tokensBefore: null, tokensAfter: null }
     expect(callBefore(call({ firstTokenAt: '2026-12-08T10:23:38.181015Z' }), compaction)).toBe(true)

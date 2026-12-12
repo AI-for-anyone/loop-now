@@ -134,17 +134,19 @@ func ContextCompactionOf(at time.Time, data map[string]any) (ContextCompaction, 
 
 // callScope is a conversation: replies selects the id and queue time of its replies that reached their runtime ($1 is
 // the Agent or the node run); owner is the column of model_calls and usage_records that names a reply; compactions
-// selects the conversation's compaction events (lifecycle_events e, $1 as above).
+// selects the conversation's compaction events (lifecycle_events e, $1 as above); began selects when the conversation
+// began (NULL when it has been the same from the start; empty: never begins anew).
 type callScope struct {
-	replies, owner, compactions string
+	replies, owner, compactions, began string
 }
 
 // agentCalls is the Agent's current session: its runs that reached the runtime whose message has the session's epoch.
 // Its compactions are the Agent's own, in a reply, a /compact run or between them; the events of task turns it works
-// in are the task's (they name the task). One of an earlier session comes before that session's calls.
+// in are the task's (they name the task). A new or resumed session (its session.reset) begins it anew.
 var agentCalls = callScope{owner: "run_id", replies: `SELECT r.id, r.queued_at FROM runs r JOIN conversation_messages m ON m.id = r.user_message_id
 	WHERE r.agent_id = $1 AND r.running_at IS NOT NULL AND m.session_epoch = coalesce((SELECT epoch FROM agent_sessions WHERE agent_id = $1), 1)`,
-	compactions: `SELECT e.at, e.data FROM lifecycle_events e WHERE e.agent_id = $1 AND e.task_id IS NULL AND e.task_turn_id IS NULL`}
+	compactions: `SELECT e.at, e.data FROM lifecycle_events e WHERE e.agent_id = $1 AND e.task_id IS NULL AND e.task_turn_id IS NULL`,
+	began:       `SELECT max(at) FROM lifecycle_events WHERE agent_id = $1 AND type = '` + EventSessionReset + `' AND task_id IS NULL`}
 
 // nodeCalls is a task node's turns that started, and the compactions in them (events of its instance's Agent, which
 // name the turn).
@@ -173,7 +175,12 @@ func (s *Store) callStats(ctx context.Context, sc callScope, scope uuid.UUID) (C
 	err := s.Pool.QueryRow(ctx, perReply+`
 		SELECT count(*), coalesce(sum(max(coalesce(reported.n, 0), coalesce(kept.n, 0))), 0) FROM replies
 			LEFT JOIN kept ON kept.id = replies.id LEFT JOIN reported ON reported.id = replies.id`, scope).Scan(&out.Totals.Replies, &out.Totals.Calls)
-	if err != nil || out.Totals.Replies == 0 {
+	if err != nil {
+		return out, err
+	}
+	if out.Totals.Replies == 0 {
+		// No reply yet (a session just imported or resumed): a compaction is still the latest word on the context.
+		out.Compaction, err = s.compactionSince(ctx, sc, scope, nil)
 		return out, err
 	}
 	err = s.Pool.QueryRow(ctx, `WITH replies AS (`+sc.replies+`)
@@ -207,28 +214,48 @@ func (s *Store) callStats(ctx context.Context, sc callScope, scope uuid.UUID) (C
 		&last.Output, &last.Context, &last.Window, &mark)
 	switch {
 	case errors.Is(err, db.ErrNoRows):
-		return out, nil
+		// No call has given a context: a compaction is the only word on it (the CLI's count after it, if any).
+		out.Compaction, err = s.compactionSince(ctx, sc, scope, nil)
+		return out, err
 	case err != nil:
 		return out, err
 	}
 	out.LastContextCall = &last
 	// A compaction that succeeded after it: no call has given the context since.
+	out.Compaction, err = s.compactionSince(ctx, sc, scope, &mark)
+	return out, err
+}
+
+// compactionSince is the conversation's latest compaction that succeeded after the moment given, or, with none given,
+// since the conversation began; nil when there is none.
+func (s *Store) compactionSince(ctx context.Context, sc callScope, scope uuid.UUID, after *time.Time) (*ContextCompaction, error) {
+	if after == nil && sc.began != "" {
+		if err := s.Pool.QueryRow(ctx, sc.began, scope).Scan(&after); err != nil {
+			return nil, err
+		}
+	}
+	query := sc.compactions + ` AND e.type = '` + EventContextCompaction + `' AND e.data ->> 'result' = 'succeeded'`
+	args := []any{scope}
+	if after != nil {
+		query += ` AND e.at > $2`
+		args = append(args, *after)
+	}
 	var at time.Time
 	var raw []byte
-	err = s.Pool.QueryRow(ctx, `SELECT * FROM (`+sc.compactions+` AND e.type = '`+EventContextCompaction+`'
-		AND e.data ->> 'result' = 'succeeded' AND e.at > $2) e ORDER BY e.at DESC LIMIT 1`, scope, mark).Scan(&at, &raw)
+	err := s.Pool.QueryRow(ctx, `SELECT * FROM (`+query+`) e ORDER BY e.at DESC LIMIT 1`, args...).Scan(&at, &raw)
 	switch {
 	case errors.Is(err, db.ErrNoRows):
-		return out, nil
+		return nil, nil
 	case err != nil:
-		return out, err
+		return nil, err
 	}
 	var data map[string]any
 	if err := json.Unmarshal(raw, &data); err != nil {
-		return out, err
+		return nil, err
 	}
-	if c, ok := ContextCompactionOf(at, data); ok {
-		out.Compaction = &c
+	c, ok := ContextCompactionOf(at, data)
+	if !ok {
+		return nil, nil
 	}
-	return out, nil
+	return &c, nil
 }
