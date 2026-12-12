@@ -2,6 +2,7 @@ import type { Schemas } from '@/api/client'
 
 type Call = Schemas['ModelCallStat']
 type Stats = Schemas['CallStats']
+type Compaction = Schemas['ContextCompactionStat']
 
 // What the context ring and its card say about the model's calls, from what the CLI reported: a figure it
 // did not give stays null (shown as —), none is guessed.
@@ -31,7 +32,9 @@ export interface CallFigures {
   callCacheHit: number | null
   // How full the context is now (the ring, the card's current context): the latest call's when it gave one, else the
   // conversation's latest call that did (contextFromEarlier), with its window, what is left, the share, and its cache
-  // reads and the new part (context − cache reads).
+  // reads and the new part (context − cache reads). After a compaction no call has given a context since, it is the
+  // context after it as the CLI gave it (contextAfterCompaction; no cache split), with the window of the call before it
+  // (of the latest call when none has given a context), or unknown when the CLI gave none.
   context: number | null
   window: number | null
   left: number | null
@@ -39,6 +42,11 @@ export interface CallFigures {
   cacheRead: number | null
   fresh: number | null
   contextFromEarlier: boolean
+  // That compaction (null when none), and whether the context is its after-figure.
+  compaction: Compaction | null
+  contextAfterCompaction: boolean
+  // Whether the latest call came before that compaction: its own figures are from before it.
+  callBeforeCompaction: boolean
   // Cache hit rate of the conversation (cache reads / context), 0–1.
   totalCacheHit: number | null
   output: number | null
@@ -58,6 +66,17 @@ const span = (from: string | null, to: string | null) => {
   const [a, aPart] = timeParts(from)
   const [b, bPart] = timeParts(to)
   return Number.isNaN(a) || Number.isNaN(b) ? null : Math.max(0, b - a + (bPart - aPart))
+}
+// When a call was under way, to place it against a compaction: its first output, else its end, else its start (a call's
+// start may come before a compaction that ended just before it).
+const callMark = (call: Call) => call.firstTokenAt ?? call.endedAt ?? call.startedAt
+// Whether a call came before a compaction (a call with no time at all is taken to have), to the microsecond.
+export function callBefore(call: Call, compaction: Compaction): boolean {
+  const mark = callMark(call)
+  if (mark === null) return true
+  const [a, aPart] = timeParts(mark)
+  const [b, bPart] = timeParts(compaction.at)
+  return a !== b ? a < b : aPart < bPart
 }
 const rate = (tokens: number | null, millis: number | null) => (tokens === null || millis === null || millis <= 0 ? null : (tokens * 1000) / millis)
 const ratio = (part: number | null, whole: number | null) => (part === null || whole === null || whole <= 0 ? null : part / whole)
@@ -86,10 +105,13 @@ export function callFigures(stats: Stats | undefined, replyEnded: boolean, model
   const open = call !== null && call.endedAt === null && !replyEnded
   const callContext = call?.context ?? null
   const callWindow = windowOf(call, modelWindow)
-  const contextCall = callContext !== null ? call : (stats?.lastContextCall ?? null)
+  // A compaction after the conversation's latest context figure (or while it has none): that figure is stale, the
+  // context is what the CLI said it is after it (the same model's window), or not known yet.
+  const compaction = stats?.compaction ?? null
+  const contextCall = compaction !== null ? (stats?.lastContextCall ?? call) : callContext !== null ? call : (stats?.lastContextCall ?? null)
   const window = windowOf(contextCall, modelWindow)
-  const context = contextCall?.context ?? null
-  const cacheRead = contextCall?.cacheRead ?? null
+  const context = compaction !== null ? compaction.tokensAfter : (contextCall?.context ?? null)
+  const cacheRead = compaction !== null ? null : (contextCall?.cacheRead ?? null)
   const totals = stats?.totals ?? null
   return {
     hasReply: stats?.runId != null,
@@ -112,7 +134,10 @@ export function callFigures(stats: Stats | undefined, replyEnded: boolean, model
     share: ratio(context, window),
     cacheRead,
     fresh: context !== null && cacheRead !== null ? Math.max(0, context - cacheRead) : null,
-    contextFromEarlier: contextCall !== null && contextCall !== call,
+    contextFromEarlier: compaction === null && contextCall !== null && contextCall !== call,
+    compaction,
+    contextAfterCompaction: compaction !== null && context !== null,
+    callBeforeCompaction: compaction !== null && call !== null && callBefore(call, compaction),
     totalCacheHit: totals ? ratio(totals.cacheRead, totals.context) : null,
     output: call?.output ?? null,
     totals,

@@ -42,6 +42,32 @@ func TestAgentCallStatsContract(t *testing.T) {
 	if c := stats.LastContextCall; c == nil || c.Seq != 2 || *c.Context != 18000 {
 		t.Fatalf("last context call: %+v", stats.LastContextCall)
 	}
+	if stats.Compaction != nil {
+		t.Fatalf("no compaction yet: %+v", stats.Compaction)
+	}
+
+	// /compact after that reply: the Agent's stream says so, and the figures say the context after it.
+	ch, stop := readSSE(t, e, a, "")
+	next(t, ch)
+	after := end.Add(time.Second)
+	if err := e.st.AddEvent(ctx, store.LifecycleEvent{AgentID: agent.ID, Type: store.EventContextCompaction, At: after,
+		Data: map[string]any{"reason": "manual", "result": "succeeded", "tokensBefore": 18000, "estimatedTokensAfter": 2100}}); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := store.ContextCompactionOf(after, map[string]any{"reason": "manual", "result": "succeeded", "tokensBefore": int64(18000), "estimatedTokensAfter": int64(2100)})
+	e.conv.Compacted(agent.ID, nil, c)
+	ev := next(t, ch)
+	stop()
+	e.v.ValidateSSE(ev.event, []byte(ev.data))
+	if said := decode[apitypes.SseContextCompacted](t, []byte(ev.data)); ev.event != apitypes.EventContextCompacted || said.RunID != nil ||
+		said.Compaction.Reason != "manual" || *said.Compaction.TokensAfter != 2100 {
+		t.Fatalf("compaction event: %+v", ev)
+	}
+	stats = decode[apitypes.CallStats](t, e.expect(200, "GET", a+"/call-stats", nil))
+	if c := stats.Compaction; c == nil || !c.At.Equal(after) || c.Reason != "manual" || *c.TokensBefore != 18000 || *c.TokensAfter != 2100 {
+		t.Fatalf("compaction: %+v", stats.Compaction)
+	}
+
 	tl := decode[apitypes.RunTimeline](t, e.expect(200, "GET", a+"/runs/"+runID.String()+"/timeline", nil))
 	if len(tl.Calls) != 2 || *tl.Calls[0].Output != 421 {
 		t.Fatalf("timeline calls: %+v", tl.Calls)

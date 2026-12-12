@@ -67,6 +67,7 @@ Words in the prompt text that start with `!`, separated by whitespace. The defau
 | `!cwd` | Reply `cwd=<folder>`: the folder the session works in |
 | `!version` | Reply `version=<v>`: the version this process plays (see `--version`) |
 | `!usage=I,O[,CR[,CW[,R]]]` | Every finished assistant message this turn carries this usage (input, output, cache read, cache write, reasoning); all 0 by default |
+| `!context` | Every finished assistant message this turn carries the session's context as its input (10000 tokens for each user message in the session file, a manual compaction, which `compact` writes into it, leaving 1000 for all before it) and output 5 |
 | `!respmodel=<name>` | Assistant messages carry `responseModel` |
 | `!toolusage=I,O[,CR[,CW]]` | Tool result messages carry this usage |
 | `!compact=I,O[,CR[,CW]]` | Before the final reply, output `compaction_start`/`compaction_end` with this usage in `result.usage` |

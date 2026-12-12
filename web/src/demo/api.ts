@@ -46,7 +46,7 @@ function error(status: number, code: Schemas['ErrorCode'], message: string, deta
 }
 
 const notFound = () => error(404, 'not_found', 'Not found')
-const noCallStats: Schemas['CallStats'] = { runId: null, calls: [], reportedCalls: null, lastContextCall: null, totals: { replies: 0, calls: 0, durationMs: null, context: null, cacheRead: null } }
+const noCallStats: Schemas['CallStats'] = { runId: null, calls: [], reportedCalls: null, lastContextCall: null, compaction: null, totals: { replies: 0, calls: 0, durationMs: null, context: null, cacheRead: null } }
 const demoOnly = () => error(403, 'forbidden', `${t.app.demo.label}: ${t.app.demo.body}`)
 
 const emptyTaskCounts = { preparing: 0, running: 0, waiting: 0, blocked: 0 }

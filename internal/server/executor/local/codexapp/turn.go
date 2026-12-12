@@ -85,7 +85,8 @@ type turn struct {
 	targeted map[string]bool // items whose target was reported
 	failure  *TurnError
 	// compact: the turn compacts the thread because the client asked (thread/compact/start); set before it starts.
-	compact bool
+	// compacted: Codex said in it that it compacted the thread.
+	compact, compacted bool
 }
 
 // Turn sends one message (turn/start) and waits until the turn ends (turn/completed). It returns ErrExited when the
@@ -109,11 +110,26 @@ func (c *Client) Turn(ctx context.Context, text string, o TurnOptions, sink runt
 	return c.runTurn(ctx, c.newTurn(o.ThreadID, sink), "turn/start", params)
 }
 
-// Compact compacts the thread's context (thread/compact/start); Codex runs it as a turn.
+// Compact compacts the thread's context (thread/compact/start); Codex runs it as a turn. It succeeds only when Codex
+// said it compacted the thread (its contextCompaction item, or the older thread/compacted): a turn that ended or
+// stopped without either is a failure, not a compaction.
 func (c *Client) Compact(ctx context.Context, threadID string) (runturn.Result, error) {
 	t := c.newTurn(threadID, nil)
 	t.compact = true
-	return c.runTurn(ctx, t, "thread/compact/start", map[string]any{"threadId": threadID})
+	r, err := c.runTurn(ctx, t, "thread/compact/start", map[string]any{"threadId": threadID})
+	if err != nil || r.Outcome == runturn.OutcomeFailed {
+		return r, err
+	}
+	t.mu.Lock()
+	compacted := t.compacted
+	t.mu.Unlock()
+	switch {
+	case compacted:
+		return runturn.Result{Outcome: runturn.OutcomeCompleted}, nil
+	case r.Outcome == runturn.OutcomeAborted:
+		return runturn.Result{Outcome: runturn.OutcomeFailed, ErrorCode: executor.ErrRuntimeError, ErrorMessage: "Codex stopped the compaction before it compacted the conversation."}, nil
+	}
+	return runturn.Result{Outcome: runturn.OutcomeFailed, ErrorCode: executor.ErrRuntimeError, ErrorMessage: "Codex ended the compaction without compacting the conversation."}, nil
 }
 
 // ReviewTarget is what a review looks at: the uncommitted changes (Type uncommittedChanges), the changes against a base

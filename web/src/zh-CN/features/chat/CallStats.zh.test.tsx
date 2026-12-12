@@ -22,6 +22,21 @@ describe('model call figures (Chinese UI)', () => {
     expect(screen.getByRole('columnheader', { name: '首字时间' })).toBeInTheDocument()
   })
 
+  it('says the context after a compaction as estimated, or that it was compacted when the CLI gave no figure', async () => {
+    const run = '01a254fa-0000-7000-8000-0000000000aa'
+    const compaction = { at: '2026-12-08T10:00:20.000Z', reason: 'manual', tokensBefore: 440_000, tokensAfter: 31_000 }
+    const after = callFigures(makeCallStats(run, [makeCall({ context: 440_000 })], {}, { compaction }), true, () => 512_000)
+    const { unmount } = render(<ContextMeter figures={after} />)
+    expect(screen.getByRole('button', { name: '上下文 6%（31k / 512k，压缩后估算）' })).toBeInTheDocument()
+    unmount()
+    render(<CallStatsCard figures={after} />)
+    const card = document.querySelector('[data-call-stats-card]')!
+    for (const text of ['压缩前', '第 1 次', '当前上下文压缩后估算', '31,000 / 512k · 6%']) expect(card).toHaveTextContent(text)
+    const none = callFigures(makeCallStats(run, [makeCall({ context: 440_000 })], {}, { compaction: { ...compaction, tokensBefore: null, tokensAfter: null } }), true, () => 512_000)
+    render(<ContextMeter figures={none} />)
+    expect(screen.getByRole('button', { name: '已压缩，下一条回复后显示新的上下文' })).toBeInTheDocument()
+  })
+
   it('shows the track alone when the CLI gives no context, and the card says why', async () => {
     const figures = callFigures(makeCallStats('01a254fa-0000-7000-8000-0000000000aa', [makeCall({ output: null, context: null, cacheRead: null })]), true)
     render(<ContextMeter figures={figures} />)

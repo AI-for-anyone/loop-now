@@ -52,6 +52,9 @@
 //	fake:autocompact   compact the context by itself in the middle of the turn, as Claude Code does near the window's
 //	                   end: call Bash, then a compacting status, the boundary (trigger auto, the context before and
 //	                   after) and the summary as a user message, then reply compacted
+//	fake:context       make one model call (streamed) whose context is the session's, as the session record has it:
+//	                   10000 tokens for each user message, a /compact leaving 1000 for all before it; reply
+//	                   context=<tokens>
 //	fake:wait <dur>    reply waited after <dur>
 //	fake:model         reply model=<the model this turn runs on> effort=<the effort it runs with, empty for the default>
 //	fake:ask <cmd>     ask the host to use the Bash tool on <cmd> (a can_use_tool control request, as with
@@ -403,6 +406,30 @@ func (s *session) record(text string) {
 	s.count++
 }
 
+// context is the context of the session's next model call (fake:context), from its record: 10000 tokens for each user
+// message, a /compact leaving 1000 for all before it. Without a record it counts the messages of this process.
+func (s *session) context() int {
+	b, err := os.ReadFile(s.path)
+	if err != nil {
+		return 10000 * s.count
+	}
+	n, base := 0, 0
+	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		var m struct {
+			Text string `json:"text"`
+		}
+		if json.Unmarshal([]byte(line), &m) != nil {
+			continue
+		}
+		if strings.HasPrefix(m.Text, "/compact") {
+			n, base = 0, 1000
+			continue
+		}
+		n++
+	}
+	return base + 10000*n
+}
+
 func openSession(f flags) *session {
 	s := &session{id: f.sessionID}
 	if f.resume != "" {
@@ -743,6 +770,16 @@ func turn(f flags, sess *session, model, text string, images, prior int, lines c
 		dur, _ := time.ParseDuration(arg)
 		time.Sleep(dur)
 		reply(model, "waited")
+	case "fake:context":
+		tokens := sess.context()
+		lastReply = fmt.Sprintf("context=%d", tokens)
+		stream(nil, map[string]any{"type": "message_start", "message": map[string]any{"id": "msg_context", "model": model,
+			"usage": map[string]any{"input_tokens": tokens, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 1}}})
+		stream(nil, map[string]any{"type": "content_block_start", "index": 0, "content_block": map[string]any{"type": "text", "text": ""}})
+		stream(nil, map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": "text_delta", "text": lastReply}})
+		emit(map[string]any{"type": "assistant", "parent_tool_use_id": nil, "message": map[string]any{"id": "msg_context", "model": model, "content": []any{map[string]any{"type": "text", "text": lastReply}}}})
+		stream(nil, map[string]any{"type": "message_delta", "delta": map[string]any{"stop_reason": "end_turn"}, "usage": map[string]any{"output_tokens": 5}})
+		stream(nil, map[string]any{"type": "message_stop"})
 	case "fake:model":
 		reply(model, "model="+model+" effort="+f.effort)
 	case "fake:streamcalls":

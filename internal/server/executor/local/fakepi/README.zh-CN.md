@@ -66,6 +66,7 @@ prompt 文本中以 `!` 开头、以空白分隔的词。默认回复 `echo: <�
 | `!cwd` | 回复 `cwd=<文件夹>`：会话在哪个文件夹里干活 |
 | `!version` | 回复 `version=<v>`：这个进程扮演的版本（同 `--version`） |
 | `!usage=I,O[,CR[,CW[,R]]]` | 本轮每条已结束的助手消息带这份用量（输入、输出、缓存读、缓存写、推理）；默认全为 0 |
+| `!context` | 本轮每条已结束的助手消息把会话的上下文作为输入用量（会话文件里每条用户消息算 10000，手动压缩（`compact` 会把它写进会话文件）把之前的全部算成 1000），输出为 5 |
 | `!respmodel=<name>` | 助手消息带 `responseModel` |
 | `!toolusage=I,O[,CR[,CW]]` | 工具结果消息带这份用量 |
 | `!compact=I,O[,CR[,CW]]` | 最终回复前输出 `compaction_start`/`compaction_end`，`result.usage` 为这份用量 |

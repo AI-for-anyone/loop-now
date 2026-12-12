@@ -1,9 +1,9 @@
-import { useId, useState, type ReactNode } from 'react'
+import { Fragment, useId, useState, type ReactNode } from 'react'
 import { ChevronDownIcon } from 'lucide-react'
 import { t } from '@/i18n'
 import { cn } from '@/lib/utils'
-import { callRow, contextLevel, percent, perSecond, seconds, tokens, type CallFigures } from './call-stats'
-import { formatCount, levelStroke, levelText, none } from './call-stats-view'
+import { callBefore, callRow, contextLevel, percent, perSecond, seconds, tokens, type CallFigures } from './call-stats'
+import { formatCount, levelStroke, levelText, none, ringText } from './call-stats-view'
 
 // The ring's stroke and radius on a 16-unit square, as measured on the person's reference: a 16 px ring with a 2.25 px stroke.
 const RING_STROKE = 2.25
@@ -22,18 +22,19 @@ function ringDash(shown: number): number {
 
 // How full the context is, as a slim progress ring with nothing written inside: a light track, and an arc as long as the
 // share from the top, clockwise, with round ends, leaving a gap until the share reaches 100%; blue, then a warning colour past
-// 80% and red past 95%. When the share is not known, a dashed track alone. The share itself is in the meter's name, its
-// tooltip and the card. size: its width in px.
+// 80% and red past 95%. When the share is not known, a dashed track alone: blue just after a compaction (its new size comes
+// with the next reply), else grey. The share itself is in the meter's name, its tooltip and the card. size: its width in px.
 export function ContextRing({ figures, size = 16, className }: { figures: CallFigures; size?: number; className?: string }) {
   const share = figures.share
   const known = share !== null
   const level = contextLevel(share)
+  const compacted = !known && figures.compaction !== null
   // No arc at 0%; the round ends keep a small share visible as a dot.
   const shown = share === null ? 0 : Math.min(1, share)
   return (
-    <span aria-hidden="true" data-context-ring={known ? level : 'none'} className={cn('inline-flex shrink-0', className)} style={{ width: size, height: size }}>
+    <span aria-hidden="true" data-context-ring={known ? level : compacted ? 'compacted' : 'none'} className={cn('inline-flex shrink-0', className)} style={{ width: size, height: size }}>
       <svg viewBox="0 0 16 16" width={size} height={size} className="-rotate-90">
-        <circle cx="8" cy="8" r={RING_R} fill="none" strokeWidth={RING_STROKE} className="stroke-ink/20" strokeDasharray={known ? undefined : RING_DASHES} />
+        <circle cx="8" cy="8" r={RING_R} fill="none" strokeWidth={RING_STROKE} className={compacted ? 'stroke-riso-blue/60' : 'stroke-ink/20'} strokeDasharray={known ? undefined : RING_DASHES} />
         {shown > 0 && (
           <circle data-ring-arc cx="8" cy="8" r={RING_R} fill="none" strokeWidth={RING_STROKE} strokeLinecap="round" className={levelStroke[level]}
             strokeDasharray={`${ringDash(shown)} ${RING_LENGTH}`} />
@@ -60,10 +61,15 @@ export function CallStatsCard({ figures: f, className }: { figures: CallFigures;
   const level = contextLevel(f.share)
   const callLevel = contextLevel(f.callShare)
   if (!f.hasReply) {
+    // A session with no reply yet (just imported or resumed) may have been compacted: the card says what the ring does.
     return (
       <div data-call-stats-card className={cn('flex flex-col gap-1.5 p-4 text-[13px] leading-snug', className)}>
         <p className="font-semibold text-ink">{c.empty}</p>
-        <p className="text-ink-500">{c.notGiven}</p>
+        {f.compaction !== null ? (
+          <p data-context-compacted className="font-semibold text-riso-blue">{ringText(f)}</p>
+        ) : (
+          <p className="text-ink-500">{c.notGiven}</p>
+        )}
       </div>
     )
   }
@@ -89,6 +95,10 @@ export function CallStatsCard({ figures: f, className }: { figures: CallFigures;
   ]
   const share = (part: number | null) => (part === null || f.window === null ? 0 : Math.min(100, (part / f.window) * 100))
   const totals = f.totals
+  // The reply's calls before a compaction that came after some of them: the table marks where it came.
+  const beforeCompaction = f.compaction === null ? 0 : f.calls.filter((call) => callBefore(call, f.compaction!)).length
+  // The share the ring stands for has no tile above when it is not the latest call's own: it is in the context row.
+  const shareInRow = f.contextFromEarlier || f.contextAfterCompaction
   return (
     <div data-call-stats-card className={cn('flex flex-col gap-3 p-4 text-ink', className)}>
       <div className="flex items-center justify-between gap-3">
@@ -101,7 +111,12 @@ export function CallStatsCard({ figures: f, className }: { figures: CallFigures;
             </span>
           )}
         </span>
-        {f.call && <span className="rounded-stamp bg-surface-active px-2 font-mono text-[12px] leading-6 font-semibold text-ink-700">{c.callNumber(f.call.seq)}</span>}
+        {f.call && (
+          <span className="flex shrink-0 items-center gap-1.5">
+            {f.callBeforeCompaction && <span data-call-before-compaction className="text-[12px] font-medium whitespace-nowrap text-ink-500">{c.beforeCompaction}</span>}
+            <span className="rounded-stamp bg-surface-active px-2 font-mono text-[12px] leading-6 font-semibold text-ink-700">{c.callNumber(f.call.seq)}</span>
+          </span>
+        )}
       </div>
       {note && (
         <p data-calls-note className="flex flex-col gap-0.5 text-[13px] leading-snug">
@@ -120,7 +135,10 @@ export function CallStatsCard({ figures: f, className }: { figures: CallFigures;
         ))}
       </dl>
       )}
-      {f.call && f.context === null && <p data-context-missing className="text-[12.5px] leading-snug text-ink-500">{c.notGiven}</p>}
+      {f.compaction !== null && f.context === null && (
+        <p data-context-compacted className="text-[13px] leading-snug font-semibold text-riso-blue">{c.compacted}</p>
+      )}
+      {f.call && f.compaction === null && f.context === null && <p data-context-missing className="text-[12.5px] leading-snug text-ink-500">{c.notGiven}</p>}
       {f.context !== null && (
       <div className="flex flex-col gap-1.5">
         {/* The figures stay on one line; on a narrow card the earlier-call note moves whole under the title. */}
@@ -128,12 +146,13 @@ export function CallStatsCard({ figures: f, className }: { figures: CallFigures;
           <span className="min-w-0 font-semibold">
             <span className="mr-1.5 whitespace-nowrap">{c.currentContext}</span>
             {f.contextFromEarlier && <span data-context-earlier className="inline-block text-[12px] font-medium whitespace-nowrap text-ink-500">{c.earlierCall}</span>}
+            {f.contextAfterCompaction && <span data-context-after-compaction className="inline-block text-[12px] font-medium whitespace-nowrap text-ink-500">{c.afterCompaction}</span>}
           </span>
           <span className="shrink-0 font-mono whitespace-nowrap tabular-nums text-ink-500">
             <b className="font-semibold text-ink">{f.context === null ? none() : formatCount(f.context)}</b>
             {f.window !== null && ` / ${tokens(f.window)}`}
-            {/* Taken from an earlier call, the share has no tile above; it is here, as the ring stands for it. */}
-            {f.contextFromEarlier && f.share !== null && (
+            {/* Taken from an earlier call or a compaction, the share has no tile above; it is here, as the ring stands for it. */}
+            {shareInRow && f.share !== null && (
               <span data-context-share>
                 {' · '}
                 <b className="font-semibold text-ink">{percent(f.share)}</b>
@@ -199,11 +218,12 @@ export function CallStatsCard({ figures: f, className }: { figures: CallFigures;
               </tr>
             </thead>
             <tbody>
-              {f.calls.map((call) => {
+              {f.calls.map((call, i) => {
                 const row = callRow(call)
                 const count = (v: number | null) => (v === null ? none() : tokens(v))
                 return (
-                  <tr key={call.seq} className={cn('border-t border-hairline', call.seq === f.call?.seq && 'bg-tint-blue/60')}>
+                  <Fragment key={call.seq}>
+                  <tr className={cn('border-t border-hairline', call.seq === f.call?.seq && 'bg-tint-blue/60')}>
                     <td className="px-1 py-1 font-semibold">{call.seq}</td>
                     <td className="px-1 py-1 text-right">{row.firstTokenMs === null ? none() : seconds(row.firstTokenMs)}</td>
                     <td className="px-1 py-1 text-right">{call.endedAt === null ? (f.replyEnded ? c.unfinished : c.giving) : row.durationMs === null ? none() : seconds(row.durationMs)}</td>
@@ -212,6 +232,12 @@ export function CallStatsCard({ figures: f, className }: { figures: CallFigures;
                     <td className="px-1 py-1 text-right">{count(call.output)}</td>
                     <td className="px-1 py-1 text-right">{row.speed === null ? none() : perSecond(row.speed)}</td>
                   </tr>
+                  {i === beforeCompaction - 1 && (
+                    <tr data-compaction-row className="border-t border-dashed border-riso-blue/60">
+                      <td colSpan={Object.keys(c.columns).length} className="px-1 py-1 text-center font-sans font-semibold text-riso-blue">{c.compactedRow}</td>
+                    </tr>
+                  )}
+                  </Fragment>
                 )
               })}
             </tbody>

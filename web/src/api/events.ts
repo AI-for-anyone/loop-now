@@ -12,6 +12,7 @@ export interface AgentEventDataMap {
   'run.text': Schemas['SseRunText']
   'run.tool': Schemas['SseRunTool']
   'run.call': Schemas['SseRunCall']
+  'context.compacted': Schemas['SseContextCompacted']
   'run.ended': Schemas['SseRunEnded']
   'session.updated': Schemas['SseSessionUpdated']
   'sleep.updated': Schemas['SseSleepUpdated']
@@ -29,6 +30,7 @@ export const AGENT_EVENT_NAMES = [
   'run.text',
   'run.tool',
   'run.call',
+  'context.compacted',
   'run.ended',
   'session.updated',
   'sleep.updated',

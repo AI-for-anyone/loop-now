@@ -2819,6 +2819,9 @@ export interface paths {
          *
          *     `run.call` carries one model call of a reply whenever it is kept: when it starts giving output and when it ends
          *     (an upsert by runId and seq).
+         *
+         *     `context.compacted` says the conversation's context was compacted: a /compact, or one the runtime's CLI did by
+         *     itself, in a reply or between replies. The context ring reads GET /agents/{agentId}/call-stats again then.
          */
         get: operations["streamAgentEvents"];
         put?: never;
@@ -2868,8 +2871,8 @@ export interface paths {
          * @description The model calls of the latest reply of the Agent's current conversation (its current session) that reached its
          *     runtime, with the totals of the conversation's replies. A reply's calls are kept as each one starts giving
          *     output and when it ends (see ModelCallStat); `run.call` on the Agent's event stream carries each change, after
-         *     which the console reads this again. Replies from before calls were kept, and replies whose runtime gives no
-         *     per-call figures, have no calls.
+         *     which the console reads this again, as it does after `context.compacted`. Replies from before calls were kept,
+         *     and replies whose runtime gives no per-call figures, have no calls.
          */
         get: operations["getAgentCallStats"];
         put?: never;
@@ -4537,7 +4540,7 @@ export interface paths {
         };
         /**
          * Task SSE, with snapshot and task/node/artifact updates
-         * @description Sends a snapshot on first connect or when the position is invalid; the snapshot is atomic with an event ID, and only events after that ID follow. A valid Last-Event-ID resumes after that event; IDs are decimal sequence numbers of persisted events. A change to a node's question sends node.updated; any task or cleanup change sends task.updated, after which the client re-fetches the details; message.created is a full upsert by ID; a cleanup failure also sends task.updated. task.inbox.updated is a persisted link record, upserted in full by Inbox message.id and resumed by PG event ID; a partial page is not a deletion list. task.node.queue.updated fully replaces a node's queue (one entry per message; same structure as GET …/nodes/{nodeRunId}/queue) and is pushed only when the queue changes. task.node.background_tasks.updated fully replaces a node's running background tasks (same structure as GET …/nodes/{nodeRunId}/background-tasks) whenever one starts, ends or is asked to stop. task.node.permission_requests.updated fully replaces a node's pending permission requests (same structure as GET …/nodes/{nodeRunId}/permission-requests) whenever one is asked, answered or cancelled. task.node.call.updated carries one model call of a node's turn whenever it is kept (an upsert by runId and seq; see GET …/nodes/{nodeRunId}/call-stats).
+         * @description Sends a snapshot on first connect or when the position is invalid; the snapshot is atomic with an event ID, and only events after that ID follow. A valid Last-Event-ID resumes after that event; IDs are decimal sequence numbers of persisted events. A change to a node's question sends node.updated; any task or cleanup change sends task.updated, after which the client re-fetches the details; message.created is a full upsert by ID; a cleanup failure also sends task.updated. task.inbox.updated is a persisted link record, upserted in full by Inbox message.id and resumed by PG event ID; a partial page is not a deletion list. task.node.queue.updated fully replaces a node's queue (one entry per message; same structure as GET …/nodes/{nodeRunId}/queue) and is pushed only when the queue changes. task.node.background_tasks.updated fully replaces a node's running background tasks (same structure as GET …/nodes/{nodeRunId}/background-tasks) whenever one starts, ends or is asked to stop. task.node.permission_requests.updated fully replaces a node's pending permission requests (same structure as GET …/nodes/{nodeRunId}/permission-requests) whenever one is asked, answered or cancelled. task.node.call.updated carries one model call of a node's turn whenever it is kept (an upsert by runId and seq; see GET …/nodes/{nodeRunId}/call-stats); task.node.context.compacted says the context was compacted in a turn of the node, after which the node's call-stats are read again.
          */
         get: operations["streamTaskEvents"];
         put?: never;
@@ -5085,7 +5088,8 @@ export interface paths {
         /**
          * Model call figures of a node's conversation, for the line under its message box
          * @description As GET /agents/{agentId}/call-stats, for the turns of this node: the calls of its latest turn that started,
-         *     and the totals over its turns. task.node.call.updated on the task's event stream carries each change.
+         *     and the totals over its turns. task.node.call.updated on the task's event stream carries each change, and
+         *     task.node.context.compacted each compaction of the context in a turn of the node.
          */
         get: operations["getTaskNodeCallStats"];
         put?: never;
@@ -7837,6 +7841,14 @@ export interface components {
             runId: string;
             call: components["schemas"]["ModelCallStat"];
         };
+        SseContextCompacted: {
+            /**
+             * Format: uuid
+             * @description The reply, or the /compact run, it happened in; null for one between replies
+             */
+            runId: string | null;
+            compaction: components["schemas"]["ContextCompactionStat"];
+        };
         SseRunEnded: {
             run: components["schemas"]["Run"];
             /** @description This run's reply; its text is the final reply */
@@ -8563,7 +8575,29 @@ export interface components {
              *     context is while the latest reply has no context figure yet; null when no call has given one.
              */
             lastContextCall: components["schemas"]["ModelCallStat"] | null;
+            /**
+             * @description The latest compaction of the conversation's context that came after lastContextCall (no call has given a
+             *     context since): the context is now smaller than lastContextCall says, and is tokensAfter when the CLI gave
+             *     it. While no call of the conversation has given a context (lastContextCall null), the latest compaction of
+             *     it: for an Agent, since its current session began (a new or resumed session starts without one). null when
+             *     there is no such compaction.
+             */
+            compaction: components["schemas"]["ContextCompactionStat"] | null;
             totals: components["schemas"]["CallTotals"];
+        };
+        /** @description A compaction of a conversation's context that succeeded, as its run record has it (TimelineCompaction) */
+        ContextCompactionStat: {
+            /** Format: date-time */
+            at: string;
+            /** @description manual for a compaction a person asked for (/compact); auto for one the runtime's CLI did by itself; Pi gives its own reason for those (threshold, overflow) */
+            reason: string;
+            /** @description The context before it, as the CLI reported; null when it gives none (Codex, Antigravity) */
+            tokensBefore: number | null;
+            /**
+             * @description The context after it, as the CLI reported or estimated it (Claude Code's post_tokens, Pi's estimate, Grok's
+             *     tokens_after); null when it gives none (Codex, Antigravity)
+             */
+            tokensAfter: number | null;
         };
         TimelineModelRetryStarted: {
             /**
@@ -10570,6 +10604,18 @@ export interface components {
              */
             runId: string;
             call: components["schemas"]["ModelCallStat"];
+        };
+        TaskNodeContextCompacted: {
+            /** Format: uuid */
+            taskId: string;
+            /** Format: uuid */
+            nodeRunId: string;
+            /**
+             * Format: uuid
+             * @description The task turn it happened in
+             */
+            runId: string;
+            compaction: components["schemas"]["ContextCompactionStat"];
         };
         TaskNodeQueueActionInput: {
             /** Format: uuid */

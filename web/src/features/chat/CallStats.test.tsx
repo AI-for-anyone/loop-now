@@ -5,7 +5,7 @@ import type { Schemas } from '@/api/client'
 import { apiUrl, makeAgent, makeRun } from '@/test/api'
 import { callFigures } from './call-stats'
 import { ContextRing } from './CallStats'
-import { makeCall, makeCallStats } from '@/test/call-stats'
+import { callAt, makeCall, makeCallStats } from '@/test/call-stats'
 import { renderChat } from '@/test/chat'
 
 const RUN = '01a254fa-0000-7000-8000-0000000000aa'
@@ -237,8 +237,74 @@ describe('model call figures in the message box', () => {
     expect(await card()).toHaveTextContent('30k left of 200k')
   })
 
+  // The person said /compact had no effect: the ring kept the call before it until the next reply.
+  it('shows the context after a compaction at once, as estimated, and the calls before it as such', async () => {
+    let compaction: Schemas['ContextCompactionStat'] | null = null
+    const calls = [
+      makeCall({ seq: 1, firstTokenAt: callAt(2_000), endedAt: callAt(4_000), context: 430_000 }),
+      makeCall({ seq: 2, startedAt: callAt(5_000), firstTokenAt: callAt(6_000), endedAt: callAt(8_000), context: 440_000 }),
+    ]
+    const { emit, reads, user } = await open(() => makeCallStats(RUN, calls, {}, { compaction }))
+    await ring('Context 86% (440k / 512k) · The context is nearly full')
+    const before = reads.count
+    compaction = { at: callAt(20_000), reason: 'manual', tokensBefore: 440_000, tokensAfter: 31_000 }
+    await emit('context.compacted', { runId: null, compaction })
+    const meter = await ring('Context 6% (31k / 512k, estimated after compaction)')
+    expect(reads.count).toBeGreaterThan(before)
+    expect(meter.querySelector('[data-context-ring]')).toHaveAttribute('data-context-ring', 'calm')
+    await user.click(meter)
+    const opened = await card()
+    expect(opened.querySelector('[data-call-before-compaction]')).toHaveTextContent('before compaction')
+    expect(opened).toHaveTextContent('Call #2')
+    expect(opened).toHaveTextContent('Context now' + 'estimated after compaction')
+    expect(opened).toHaveTextContent('31,000 / 512k · 6%')
+    expect(opened.querySelector('[data-context-warning]')).toBeNull()
+    await user.click(within(opened).getByRole('button', { name: 'Show calls' }))
+    const rows = within(opened).getAllByRole('row')
+    expect(rows.map((row) => row.hasAttribute('data-compaction-row'))).toEqual([false, false, false, true])
+    expect(rows[3]).toHaveTextContent('Compacted')
+  })
+
+  it('says the context was compacted when the CLI gave no figure for after it, with a ring of its own', async () => {
+    const calls = [makeCall({ seq: 1, context: 440_000 })]
+    const { user } = await open(() => makeCallStats(RUN, calls, {}, { compaction: { at: callAt(20_000), reason: 'auto', tokensBefore: null, tokensAfter: null } }))
+    const meter = await ring('Compacted; the new context shows after the next reply')
+    expect(meter).toHaveAttribute('title', 'Compacted; the new context shows after the next reply')
+    expect(meter.querySelector('[data-context-ring]')).toHaveAttribute('data-context-ring', 'compacted')
+    expect(meter.querySelector('[data-ring-arc]')).toBeNull()
+    await user.click(meter)
+    const opened = await card()
+    expect(opened.querySelector('[data-context-compacted]')).toHaveTextContent('Compacted; the new context shows after the next reply')
+    expect(opened.querySelector('[data-context-missing]')).toBeNull()
+    expect(opened.querySelector('[data-context-bar]')).toBeNull()
+    expect(opened).toHaveTextContent('before compaction')
+  })
+
+  // Verify's case: the first reply's CLI gave no context; /compact gives the session's first figure.
+  it('shows a compaction’s figure when no call of the conversation has given a context', async () => {
+    const hello = makeCall({ seq: 1, input: null, cacheRead: null, cacheWrite: null, context: null, output: null })
+    const compaction = { at: callAt(20_000), reason: 'manual', tokensBefore: 9_000, tokensAfter: 1_200 }
+    const { user } = await open(() => ({ ...makeCallStats(RUN, [hello]), compaction }))
+    const meter = await ring('Context 0.2% (1.2k / 512k, estimated after compaction)')
+    await user.click(meter)
+    const opened = await card()
+    expect(opened).toHaveTextContent('Context now' + 'estimated after compaction')
+    expect(opened).toHaveTextContent('1,200 / 512k · 0.2%')
+    expect(opened.querySelector('[data-context-missing]')).toBeNull()
+  })
+
+  it('says a session with no reply yet was compacted', async () => {
+    const compaction = { at: callAt(20_000), reason: 'manual', tokensBefore: null, tokensAfter: null }
+    const { user } = await open(() => ({ runId: null, calls: [], reportedCalls: null, lastContextCall: null, compaction, totals: { replies: 0, calls: 0, durationMs: null, context: null, cacheRead: null } }))
+    const meter = await ring('Compacted; the new context shows after the next reply')
+    expect(meter.querySelector('[data-context-ring]')).toHaveAttribute('data-context-ring', 'compacted')
+    await user.click(meter)
+    expect(await screen.findByText('No model call figures in this conversation yet.')).toBeInTheDocument()
+    expect(document.querySelector('[data-context-compacted]')).toHaveTextContent('Compacted; the new context shows after the next reply')
+  })
+
   it('shows the track alone when the conversation has no call figures yet, and the card says so', async () => {
-    const { user } = await open(() => ({ runId: null, calls: [], reportedCalls: null, lastContextCall: null, totals: { replies: 0, calls: 0, durationMs: null, context: null, cacheRead: null } }))
+    const { user } = await open(() => ({ runId: null, calls: [], reportedCalls: null, lastContextCall: null, compaction: null, totals: { replies: 0, calls: 0, durationMs: null, context: null, cacheRead: null } }))
     const meter = await ring('No context figures yet')
     expect(meter.textContent).toBe('')
     expect(meter.querySelector('[data-context-ring]')).toHaveAttribute('data-context-ring', 'none')

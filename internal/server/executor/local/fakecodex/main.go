@@ -28,6 +28,9 @@
 //	                    window's end: a contextCompaction item (started, completed) and the older thread/compacted
 //	                    notification the protocol still lists, then reply compacted
 //	fake:usage          report token usage and rate limits, then reply usage
+//	fake:context        reply context=<tokens>, then the call's usage with the thread's context as its input (as the
+//	                    saved thread has it: 10000 tokens for each turn, thread/compact/start leaving 1000 for all before
+//	                    it)
 //	fake:calls          two model calls as codex 0.172 reports them: an empty reasoning item 40 ms after the turn started,
 //	                    its first summary text 60 ms later, and a
 //	                    command item, the call's usage (thread/tokenUsage/updated with its last breakdown and
@@ -176,9 +179,11 @@ type savedTurn struct {
 }
 
 type thread struct {
-	ID                    string         `json:"id"`
-	Cwd                   string         `json:"cwd"`
-	Turns                 []savedTurn    `json:"turns"`
+	ID    string      `json:"id"`
+	Cwd   string      `json:"cwd"`
+	Turns []savedTurn `json:"turns"`
+	// CompactedAt is how many turns the thread had when it was last compacted; nil when it never was.
+	CompactedAt           *int           `json:"compactedAt,omitempty"`
 	Model                 string         `json:"-"`
 	DeveloperInstructions string         `json:"-"`
 	Config                map[string]any `json:"-"`
@@ -205,6 +210,15 @@ type goal struct {
 func (g *goal) json(threadID string) map[string]any {
 	return map[string]any{"threadId": threadID, "objective": g.Objective, "status": g.Status, "tokenBudget": nil,
 		"tokensUsed": 100 * g.Turns, "timeUsedSeconds": g.Turns, "createdAt": 1, "updatedAt": 2}
+}
+
+// context is the context of the thread's next model call (fake:context): 10000 tokens for each turn, a compaction
+// leaving 1000 for all before it.
+func (t *thread) context() int {
+	if t.CompactedAt == nil {
+		return 10000 * len(t.Turns)
+	}
+	return 1000 + 10000*(len(t.Turns)-*t.CompactedAt)
 }
 
 func threadPath(id string) string { return filepath.Join(codexHome(), "fake-threads", id+".json") }
@@ -485,6 +499,28 @@ func (s *server) request(id json.RawMessage, method string, raw json.RawMessage)
 		go s.turn(t, turnID, p, stop)
 	case "thread/compact/start":
 		tid := str("threadId")
+		// FAKECODEX_COMPACT=none ends the compaction turn without compacting, interrupted stops it as Codex would by
+		// itself, before it compacts.
+		if mode := os.Getenv("FAKECODEX_COMPACT"); mode == "none" || mode == "interrupted" {
+			s.result(id, map[string]any{})
+			turnID := newID()
+			status := map[string]string{"none": "completed", "interrupted": "interrupted"}[mode]
+			go func() {
+				s.notify("turn/started", map[string]any{"threadId": tid, "turn": map[string]any{"id": turnID, "items": []any{}, "status": "inProgress"}})
+				s.notify("turn/completed", map[string]any{"threadId": tid, "turn": map[string]any{"id": turnID, "items": []any{}, "status": status}})
+			}()
+			return
+		}
+		// The compaction is kept with the thread, as Codex keeps it in the rollout (a thread with no turn is not saved).
+		s.mu.Lock()
+		if t := s.threads[tid]; t != nil {
+			at := len(t.Turns)
+			t.CompactedAt = &at
+			if at > 0 {
+				t.save()
+			}
+		}
+		s.mu.Unlock()
 		s.result(id, map[string]any{})
 		turnID := newID()
 		go func() {
@@ -777,6 +813,13 @@ func (s *server) turn(t *thread, turnID string, p map[string]any, stop chan stru
 		usage(5200, 5000, 30)
 		s.notify("thread/tokenUsage/updated", map[string]any{"threadId": "other-thread", "turnId": "other-turn", "tokenUsage": map[string]any{
 			"last": map[string]any{"inputTokens": 98765, "cachedInputTokens": 2345, "outputTokens": 999}, "modelContextWindow": 200000}})
+	case "fake:context":
+		tokens := t.context()
+		reply(fmt.Sprintf("context=%d", tokens))
+		s.notify("thread/tokenUsage/updated", map[string]any{"threadId": tid, "turnId": turnID, "tokenUsage": map[string]any{
+			"last":               map[string]any{"inputTokens": tokens, "cachedInputTokens": 0, "outputTokens": 5, "reasoningOutputTokens": 0, "totalTokens": tokens + 5},
+			"total":              map[string]any{"inputTokens": tokens, "cachedInputTokens": 0, "outputTokens": 5, "reasoningOutputTokens": 0, "totalTokens": tokens + 5},
+			"modelContextWindow": 258400}})
 	case "fake:partialusage":
 		reply("partial")
 		s.notify("thread/tokenUsage/updated", map[string]any{"threadId": tid, "turnId": turnID, "tokenUsage": map[string]any{

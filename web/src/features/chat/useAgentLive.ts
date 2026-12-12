@@ -57,6 +57,10 @@ function syncCache(client: QueryClient, agentId: string, event: AgentEvent) {
     case 'run.call':
       void client.invalidateQueries({ queryKey: callStatsKeys.agent(agentId) })
       break
+    // The context was compacted: the ring shows the context after it at once, not the call before it.
+    case 'context.compacted':
+      void client.invalidateQueries({ queryKey: callStatsKeys.agent(agentId) })
+      break
     case 'session.updated':
       // A new session (/new) starts the conversation's call figures anew.
       void client.invalidateQueries({ queryKey: callStatsKeys.agent(agentId) })

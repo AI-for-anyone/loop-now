@@ -246,6 +246,8 @@ type turn struct {
 	// calls times the model calls of the prompt (nil: none kept); a call is reported once it ended (usage_update), as
 	// an agent may make calls it never reports one by one.
 	calls *runturn.Calls
+	// stopReason is the stop reason the prompt's result gave (empty when it gave none, or ended otherwise).
+	stopReason string
 }
 
 // ownReply marks a turn that is a reply the agent gives by itself with no prompt of its own (Antigravity's after a
@@ -268,6 +270,19 @@ type openTool struct {
 // the process has already exited; when the process exits during the turn the result is failed with runtime_exited. When
 // ctx ends it stops waiting.
 func (c *Client) Prompt(ctx context.Context, sessionID, text string, sink runturn.Sink, images ...messageimage.Content) (runturn.Result, error) {
+	r, _, err := c.prompt(ctx, sessionID, text, sink, images...)
+	return r, err
+}
+
+// PromptStop is Prompt that also gives the stop reason the prompt's result named (end_turn, max_tokens,
+// max_turn_requests, refusal, cancelled; empty when the prompt ended otherwise or the agent named none): a prompt that
+// stopped at a limit, or named no reason, still completes, which a command that must finish (a compaction) tells apart
+// by it.
+func (c *Client) PromptStop(ctx context.Context, sessionID, text string, sink runturn.Sink) (runturn.Result, string, error) {
+	return c.prompt(ctx, sessionID, text, sink)
+}
+
+func (c *Client) prompt(ctx context.Context, sessionID, text string, sink runturn.Sink, images ...messageimage.Content) (runturn.Result, string, error) {
 	blocks := []any{map[string]any{"type": "text", "text": text}}
 	for _, img := range images {
 		blocks = append(blocks, map[string]any{"type": "image", "data": img.Data, "mimeType": img.MimeType})
@@ -278,7 +293,7 @@ func (c *Client) Prompt(ctx context.Context, sessionID, text string, sink runtur
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
-		return runturn.Result{}, ErrExited
+		return runturn.Result{}, "", ErrExited
 	}
 	c.session = sessionID
 	if c.turn != nil && c.turn.self != "" {
@@ -289,13 +304,13 @@ func (c *Client) Prompt(ctx context.Context, sessionID, text string, sink runtur
 		select {
 		case <-self.done:
 		case <-ctx.Done():
-			return runturn.Result{}, ctx.Err()
+			return runturn.Result{}, "", ctx.Err()
 		}
-		return c.Prompt(ctx, sessionID, text, sink, images...)
+		return c.prompt(ctx, sessionID, text, sink, images...)
 	}
 	if c.turn != nil {
 		c.mu.Unlock()
-		return runturn.Result{}, errors.New("acp: a prompt is already in progress")
+		return runturn.Result{}, "", errors.New("acp: a prompt is already in progress")
 	}
 	c.turn = t
 	c.mu.Unlock()
@@ -309,7 +324,7 @@ func (c *Client) Prompt(ctx context.Context, sessionID, text string, sink runtur
 	}()
 	ch, err := c.request("session/prompt", map[string]any{"sessionId": sessionID, "prompt": blocks})
 	if err != nil {
-		return runturn.Result{}, err
+		return runturn.Result{}, "", err
 	}
 	for {
 		select {
@@ -329,6 +344,9 @@ func (c *Client) Prompt(ctx context.Context, sessionID, text string, sink runtur
 					StopReason string `json:"stopReason"`
 				}
 				_ = json.Unmarshal(r.result, &out)
+				t.mu.Lock()
+				t.stopReason = out.StopReason
+				t.mu.Unlock()
 				c.observe(r.result)
 				c.promptCalls(t, r.result, r.at)
 				c.stopped(t, out.StopReason)
@@ -336,9 +354,9 @@ func (c *Client) Prompt(ctx context.Context, sessionID, text string, sink runtur
 		case <-t.done:
 			t.mu.Lock()
 			defer t.mu.Unlock()
-			return t.result, nil
+			return t.result, t.stopReason, nil
 		case <-ctx.Done():
-			return runturn.Result{}, ctx.Err()
+			return runturn.Result{}, "", ctx.Err()
 		}
 	}
 }

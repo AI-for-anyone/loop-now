@@ -30,6 +30,9 @@ type Recorder struct {
 	BackgroundChanged func(agentID, runID uuid.UUID)
 	// CallChanged is called after a model call of a run of the Agent was kept, with the call as kept; may be nil.
 	CallChanged func(agentID, runID uuid.UUID, c store.ModelCall)
+	// Compacted is called after a compaction of the Agent's context that succeeded was kept, with the run it happened
+	// in (nil between runs); may be nil.
+	Compacted func(agentID uuid.UUID, runID *uuid.UUID, c store.ContextCompaction)
 }
 
 var (
@@ -70,13 +73,26 @@ func (s *Service) CallStats(ctx context.Context, agentID uuid.UUID) (apitypes.Ca
 	return apitypes.FromCallStats(stats), nil
 }
 
-// Event implements executor.Observer.
+// Event implements executor.Observer: a compaction that succeeded is also said (Compacted).
 func (r *Recorder) Event(agentID uuid.UUID, runID *uuid.UUID, e executor.Event) {
 	ctx, cancel := context.WithTimeout(context.Background(), writeTimeout)
 	defer cancel()
-	err := r.Store.AddEvent(ctx, store.LifecycleEvent{AgentID: agentID, RunID: runID, Type: e.Type, At: e.At, Data: e.Data})
+	// Kept in microseconds: what is said is what call-stats read back.
+	at := e.At
+	if at.IsZero() {
+		at = time.Now()
+	}
+	at = at.Truncate(time.Microsecond)
+	err := r.Store.AddEvent(ctx, store.LifecycleEvent{AgentID: agentID, RunID: runID, Type: e.Type, At: at, Data: e.Data})
 	if err != nil {
 		r.Log.Warn("failed to write the run record", "agentId", agentID, "runId", runID, "type", e.Type, "err", err)
+		return
+	}
+	if e.Type != store.EventContextCompaction || r.Compacted == nil {
+		return
+	}
+	if c, ok := store.ContextCompactionOf(at, e.Data); ok {
+		r.Compacted(agentID, runID, c)
 	}
 }
 

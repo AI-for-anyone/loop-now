@@ -73,6 +73,12 @@ export function useTaskLive(id: string, project: boolean) {
           void client.invalidateQueries({ queryKey: callStatsKeys.node(id, event.data.nodeRunId) })
           return
         }
+        // A node's context was compacted in one of its turns: its ring shows the context after it at once.
+        if (!project && event.type === 'task.node.context.compacted') {
+          if (event.data.taskId !== id) return
+          void client.invalidateQueries({ queryKey: callStatsKeys.node(id, event.data.nodeRunId) })
+          return
+        }
         // A node's waiting permission requests are replaced whole; its run records say how each one was answered.
         if (!project && event.type === 'task.node.permission_requests.updated') {
           if (event.data.taskId !== id) return
