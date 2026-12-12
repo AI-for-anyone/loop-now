@@ -120,7 +120,8 @@ func (c *CLI) releasePath(version string) string {
 }
 
 // release writes version's release: a hard link to the built fake when the file system allows (a file of its own name
-// but no new copy to check, see preRun), else a copy.
+// but no new copy to check, see preRun), else a copy. Windows gets a copy: a link to an executable some other test is
+// running cannot be removed there, and the test's folder could not be cleaned up.
 func (c *CLI) release(version string) {
 	c.t.Helper()
 	p := c.releasePath(version)
@@ -130,7 +131,7 @@ func (c *CLI) release(version string) {
 	if err := os.WriteFile(filepath.Join(filepath.Dir(p), versionFile), []byte(version+"\n"), 0o644); err != nil {
 		c.t.Fatal(err)
 	}
-	if os.Link(c.built, p) == nil {
+	if runtime.GOOS != "windows" && os.Link(c.built, p) == nil {
 		return
 	}
 	c.copyTo(p)

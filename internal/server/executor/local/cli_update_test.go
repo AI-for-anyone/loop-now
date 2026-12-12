@@ -67,6 +67,13 @@ func cliRuntimes() []cliRuntime {
 	}
 }
 
+// sessionOf is the session reference last recorded for the Agent.
+func (h *harness) sessionOf(id uuid.UUID) string {
+	h.src.mu.Lock()
+	defer h.src.mu.Unlock()
+	return h.src.recorded[id]
+}
+
 // reasons are the reasons of the Agent's process events of type typ, in order.
 func (h *harness) reasons(id uuid.UUID, typ string) []any {
 	var out []any
@@ -91,7 +98,7 @@ func TestIdleProcessRestartsOnUpdatedCLI(t *testing.T) {
 				}
 			}
 			pid := h.pid(id)
-			session, _ := h.recordedSession(id)
+			session := h.sessionOf(id)
 			if session == "" || len(h.obs.eventsOf(id, store.EventPiStarted)) != 1 {
 				t.Fatalf("one process with a session: %q, %d starts", session, len(h.obs.eventsOf(id, store.EventPiStarted)))
 			}
@@ -110,7 +117,7 @@ func TestIdleProcessRestartsOnUpdatedCLI(t *testing.T) {
 			if got := h.reasons(id, store.EventPiStarted); len(got) != 2 || got[1] != stopCLIUpdated {
 				t.Fatalf("the new process is started for the update: %v", got)
 			}
-			if now, _ := h.recordedSession(id); now != session {
+			if now := h.sessionOf(id); now != session {
 				t.Fatalf("the session goes on: %q, was %q", now, session)
 			}
 			if rt.history != "" {
@@ -136,7 +143,7 @@ func TestPiRestartOnUpdatedCLIResumesTheSessionFile(t *testing.T) {
 	h.env["FAKEPI_DUMP"] = dumpPath
 	id := h.agent(nil)
 	h.exec(id, "one")
-	session, _ := h.recordedSession(id)
+	session := h.sessionOf(id)
 	cli.Update("1.6.0")
 	if res, _ := h.exec(id, "!version"); res.Text != "version=1.6.0" {
 		t.Fatalf("%+v", res)
@@ -207,7 +214,11 @@ func TestCLIUpdateWaitsForTheTurnInProgress(t *testing.T) {
 	id := h.codexAgent(nil)
 	h.exec(id, "hello")
 	pid := h.pid(id)
-	done := h.startTurn(id, "fake:sleep 600ms")
+	done := make(chan executor.Result, 1)
+	go func() {
+		res, _ := h.e.Execute(context.Background(), executor.Request{AgentID: id, RunID: uuid.Must(uuid.NewV7()), Message: "fake:sleep 600ms"}, newSink())
+		done <- res
+	}()
 	waitTurn(t, h.harness, id)
 	cli.Update("0.177.3")
 	if res := <-done; res.Outcome != executor.OutcomeCompleted || res.Text != "slept" || h.pid(id) != pid {
