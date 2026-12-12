@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"loop-now/internal/server/agentconfig"
+	"loop-now/internal/server/agentruntime"
 	"loop-now/internal/server/executor"
 	"loop-now/internal/server/modelcatalog"
 	"loop-now/internal/server/store"
@@ -339,5 +340,108 @@ func TestSwitchToAModelListedSinceStartRestarts(t *testing.T) {
 	h.src.updateModel(id, func(s *agentconfig.Snapshot) { s.ModelID = "gpt-test" })
 	if res, sink := h.exec(id, "fake:history"); res.Text != "history=2" || h.pid(id) != pid || sink.selection.ModelID != "gpt-test" {
 		t.Fatalf("a model listed at its start switches in place: %+v %+v", res, sink.selection)
+	}
+}
+
+// An update that comes with a change needing a restart anyway (Codex cannot drop the effort in place, so going to a
+// level with none restarts it) still names the update on the turn: the new process runs the new release.
+func TestCLIUpdateWithARestartingChangeNamesTheUpdate(t *testing.T) {
+	cli := fakerelease.New(t, fakecodexbin.Path(t), "codex", "0.172.0", "0.177.3")
+	h := newCodexHarness(t, func(o *Options) { o.CodexBin = cli.Path })
+	id := h.codexAgent(nil)
+	h.exec(id, "hello")
+	pid := h.pid(id)
+	cli.Update("0.177.3")
+	h.src.updateModel(id, func(s *agentconfig.Snapshot) { s.ModelID, s.ThinkingLevel = "gpt-off", level("off") })
+	res, sink := h.exec(id, "fake:history")
+	if res.Text != "history=1" || h.pid(id) == pid || sink.selection.ModelID != "gpt-off" {
+		t.Fatalf("restarted with the new model, the thread going on: %+v %+v", res, sink.selection)
+	}
+	if u := sink.selection.CLIUpdate; u == nil || u.FromVersion != "0.172.0" || u.ToVersion != "0.177.3" {
+		t.Fatalf("the turn names the update: %+v", u)
+	}
+	if res, _ := h.exec(id, "fake:version"); res.Text != "version=0.177.3" {
+		t.Fatalf("on the new release: %q", res.Text)
+	}
+	// A change needing a restart with the same CLI names none.
+	h.src.updateModel(id, func(s *agentconfig.Snapshot) { s.ModelID, s.ThinkingLevel = "gpt-test", level("high") })
+	h.src.updateModel(id, func(s *agentconfig.Snapshot) { s.ThinkingLevel = level("off") })
+	if _, sink := h.exec(id, "fake:history"); sink.selection.CLIUpdate != nil {
+		t.Fatalf("no update without a new CLI: %+v", sink.selection.CLIUpdate)
+	}
+}
+
+// Claude Code replaced in place by a new file that keeps the old one's size and time: the new process reads the new
+// version, and the turn names the update.
+func TestClaudeReplacedInPlaceNamesTheUpdate(t *testing.T) {
+	skipOnWindows(t, "Windows does not let a running executable be replaced")
+	cli := fakerelease.NewFile(t, fakeclaudebin.Path(t), "claude", "2.1.332")
+	h := newClaudeHarness(t, func(o *Options) { o.ClaudeBin = cli.Path })
+	id := h.claudeAgent(nil)
+	h.exec(id, "hello")
+	pid := h.pid(id)
+	old, err := os.Stat(cli.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cli.Replace("2.1.333")
+	if err := os.Chtimes(cli.Path, old.ModTime(), old.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	res, sink := h.exec(id, "fake:version")
+	if res.Text != "version=2.1.333" || h.pid(id) == pid {
+		t.Fatalf("restarted on the new file: %+v", res)
+	}
+	if u := sink.selection.CLIUpdate; u == nil || u.FromVersion != "2.1.332" || u.ToVersion != "2.1.333" {
+		t.Fatalf("the turn names the update: %+v", u)
+	}
+}
+
+// A change of runtime replaces the process with another CLI's: that is no update, and the turn names none.
+func TestRuntimeChangeNamesNoUpdate(t *testing.T) {
+	h := newClaudeHarness(t, nil)
+	id := h.agent(nil)
+	if res, _ := h.exec(id, "pi turn"); res.Outcome != executor.OutcomeCompleted {
+		t.Fatalf("Pi: %+v", res)
+	}
+	h.src.update(id, func(s *agentconfig.Snapshot) { s.Provider, s.ModelID = "claude-code", "haiku" })
+	res, sink := h.exec(id, "claude turn")
+	if res.Outcome != executor.OutcomeCompleted || sink.selection.Runtime != "claude-code" || sink.selection.CLIUpdate != nil {
+		t.Fatalf("Claude Code, no update: %+v %+v", res, sink.selection)
+	}
+}
+
+// A local ACP command has no version read: a restart for a change of settings on the same program names no update,
+// and one after the program changed names it without versions.
+func TestLocalCommandUpdateWithoutVersions(t *testing.T) {
+	cli := fakerelease.New(t, fakeacpbin.Path(t), "agy-local", "1.5.14", "1.5.20")
+	h := newACPHarness(t, "agy", nil)
+	cmdID := uuid.Must(uuid.NewV7())
+	agentruntime.SetLocalCommands([]agentruntime.Runtime{agentruntime.LocalCommandRuntime(cmdID, "My Agent",
+		agentruntime.LocalCommand{Command: cli.Path, Args: []string{"acp"}})})
+	t.Cleanup(func() { agentruntime.SetLocalCommands(nil) })
+	id := h.agent(func(s *agentconfig.Snapshot) {
+		s.Provider, s.ModelID = agentruntime.LocalCommandRuntimeID(cmdID), "default"
+	})
+	h.exec(id, "hello")
+	pid := h.pid(id)
+
+	h.src.update(id, func(s *agentconfig.Snapshot) { s.Prompt = "Be brief." })
+	res, sink := h.exec(id, "fake:version")
+	if res.Text != "version=1.5.14" || h.pid(id) == pid || sink.selection.CLIUpdate != nil {
+		t.Fatalf("a settings restart on the same program names no update: %+v %+v", res, sink.selection.CLIUpdate)
+	}
+
+	pid = h.pid(id)
+	cli.Update("1.5.20")
+	res, sink = h.exec(id, "fake:version")
+	if res.Text != "version=1.5.20" || h.pid(id) == pid {
+		t.Fatalf("restarted on the new program: %+v", res)
+	}
+	if u := sink.selection.CLIUpdate; u == nil || u.FromVersion != "" || u.ToVersion != "" {
+		t.Fatalf("named without versions: %+v", u)
+	}
+	if got := h.reasons(id, store.EventPiStopped); len(got) != 2 || got[0] != stopConfigChanged || got[1] != stopCLIUpdated {
+		t.Fatalf("stops: %v", got)
 	}
 }

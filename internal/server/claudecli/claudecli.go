@@ -287,67 +287,83 @@ func InProjects(projects, path string) bool {
 	return len(parts) == 2 && parts[0] != "." && parts[0] != ".." && strings.HasSuffix(parts[1], ".jsonl") && ValidSessionID(strings.TrimSuffix(parts[1], ".jsonl"))
 }
 
-// Probe caches claude's version (keyed by the executable's path after symlinks, size and modification time) and its
-// projects directory, so they are not run again on every start.
+// Probe caches claude's version and its projects directory per executable, so they are not run again on every start.
+// An entry holds only while the executable is the same file: claude updating itself moves its link to a new release,
+// and a package manager writes a new file over the old one, sometimes with the old size and time.
 type Probe struct {
 	mu       sync.Mutex
-	versions map[string]string
-	projects map[string]string
+	versions map[string]probed
+	projects map[string]probed
 }
 
-// fileKey names the file bin runs: a link moved to a new release (claude updating itself) is another file.
-func fileKey(bin string) string {
+// probed is a value read from claude, with the file it was read from.
+type probed struct {
+	info  os.FileInfo
+	value string
+}
+
+// probeFile is the file bin runs: its path after symlinks, and the file there now (nil when it cannot be read).
+func probeFile(bin string) (string, os.FileInfo) {
 	if real, err := filepath.EvalSymlinks(bin); err == nil {
 		bin = real
 	}
 	info, err := os.Stat(bin)
 	if err != nil {
-		return bin
+		return bin, nil
 	}
-	return fmt.Sprintf("%s|%d|%d", bin, info.Size(), info.ModTime().UnixNano())
+	return bin, info
 }
 
-// Version returns the version number of bin, cached by file identity.
-func (p *Probe) Version(ctx context.Context, bin string, env []string) (string, error) {
-	key := fileKey(bin)
+// cached is m's value for key while info is still the file it was read from.
+func (p *Probe) cached(m *map[string]probed, key string, info os.FileInfo) (string, bool) {
 	p.mu.Lock()
-	v, ok := p.versions[key]
-	p.mu.Unlock()
-	if ok {
+	defer p.mu.Unlock()
+	e, ok := (*m)[key]
+	if !ok || info == nil || !os.SameFile(e.info, info) || e.info.Size() != info.Size() || !e.info.ModTime().Equal(info.ModTime()) {
+		return "", false
+	}
+	return e.value, true
+}
+
+// keep stores value for key, read from the file info; a file that could not be read is not cached.
+func (p *Probe) keep(m *map[string]probed, key string, info os.FileInfo, value string) {
+	if info == nil {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if *m == nil {
+		*m = map[string]probed{}
+	}
+	(*m)[key] = probed{info: info, value: value}
+}
+
+// Version returns the version number of bin, cached while bin is the same file.
+func (p *Probe) Version(ctx context.Context, bin string, env []string) (string, error) {
+	key, info := probeFile(bin)
+	if v, ok := p.cached(&p.versions, key, info); ok {
 		return v, nil
 	}
 	v, err := Version(ctx, bin, env)
 	if err != nil {
 		return "", err
 	}
-	p.mu.Lock()
-	if p.versions == nil {
-		p.versions = map[string]string{}
-	}
-	p.versions[key] = v
-	p.mu.Unlock()
+	p.keep(&p.versions, key, info, v)
 	return v, nil
 }
 
 // ProjectsDir returns the directory where claude keeps session transcripts: the projectsDirectory reported by claude
 // auth status wins, and when that is unavailable it is derived by the default rule.
 func (p *Probe) ProjectsDir(ctx context.Context, bin string, env []string, home string) string {
-	key := fileKey(bin) + "|" + home
-	p.mu.Lock()
-	dir, ok := p.projects[key]
-	p.mu.Unlock()
-	if ok {
+	path, info := probeFile(bin)
+	key := path + "|" + home
+	if dir, ok := p.cached(&p.projects, key, info); ok {
 		return dir
 	}
-	dir = DefaultProjectsDir(home)
+	dir := DefaultProjectsDir(home)
 	if a, err := AuthStatus(ctx, bin, env); err == nil && a.ProjectsDirectory != "" {
 		dir = a.ProjectsDirectory
 	}
-	p.mu.Lock()
-	if p.projects == nil {
-		p.projects = map[string]string{}
-	}
-	p.projects[key] = dir
-	p.mu.Unlock()
+	p.keep(&p.projects, key, info, dir)
 	return dir
 }

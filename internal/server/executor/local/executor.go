@@ -668,7 +668,9 @@ func (e *Executor) acquire(ctx context.Context, r *run, snap agentconfig.Snapsho
 	if live {
 		cliNow = e.cliNow(ctx, snap)
 	}
-	var updatedFrom *cliFile // the file of the process stopped for an update of its CLI
+	// replaced is the file of the Agent's process this turn's new one replaces, whatever the reason: when the CLI changed
+	// since, the turn names the update (see cliUpdateOf).
+	var replaced *cliFile
 	for {
 		e.mu.Lock()
 		if p := e.procs[snap.AgentID]; p != nil {
@@ -719,6 +721,8 @@ func (e *Executor) acquire(ctx context.Context, r *run, snap agentconfig.Snapsho
 				// The runtime changed: the session has been reset in the database, so the old process must not record
 				// its session file back when it stops.
 				p.sessionStale.Store(true)
+			} else {
+				replaced = &p.cli // another runtime's CLI is no update of this one's
 			}
 			e.mu.Unlock()
 			switch {
@@ -730,7 +734,7 @@ func (e *Executor) acquire(ctx context.Context, r *run, snap agentconfig.Snapsho
 				p.log.Info(p.drv.name()+" on this computer changed since its process started; restarting it on the one found now",
 					"pid", p.rt.Pid(), "version", p.cli.version, "binary", p.cli.path, "now", cliNow.path)
 				e.stop(p, stopCause{reason: stopCLIUpdated, runID: &r.id})
-				startReason, updatedFrom = stopCLIUpdated, &p.cli
+				startReason = stopCLIUpdated
 			case renew != "":
 				p.log.Info(p.drv.name()+" did not list the model when its process started; restarting it with the model", "pid", p.rt.Pid(),
 					"model", snap.ModelID, "from", p.choice.Load().model)
@@ -791,8 +795,8 @@ func (e *Executor) acquire(ctx context.Context, r *run, snap agentconfig.Snapsho
 		e.wakeOne()
 		return nil, err
 	}
-	if updatedFrom != nil {
-		r.cliUpdate = cliUpdateOf(*updatedFrom, p)
+	if replaced != nil {
+		r.cliUpdate = cliUpdateOf(*replaced, p)
 	}
 	go e.watch(p)
 	e.obs.ProcessChanged(snap.AgentID)

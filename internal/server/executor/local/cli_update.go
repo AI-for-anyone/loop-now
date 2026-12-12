@@ -91,10 +91,12 @@ func (e *Executor) renewal(p *proc, snap agentconfig.Snapshot, how reuse, cliNow
 	return ""
 }
 
-// cliUpdateOf is what a turn reports after its process was replaced for an update of the CLI (from, the old process's
-// file) by p; nil when the new file is of the same version (a reinstall): the restart is in the process records only.
+// cliUpdateOf is what a turn reports when its new process p replaced one started from the file from: the update, when
+// p runs another file, whatever stopped the old process (an update found before the turn, or a change of settings that
+// restarts it anyway); nil when it runs the same file, or a new file of the same version (a reinstall: the restart is
+// in the process records only).
 func cliUpdateOf(from cliFile, p *proc) *executor.CLIUpdate {
-	if from.version != "" && from.version == p.cli.version {
+	if !from.replacedBy(p.cli) || from.version != "" && from.version == p.cli.version {
 		return nil
 	}
 	return &executor.CLIUpdate{FromVersion: from.version, ToVersion: p.cli.version}
