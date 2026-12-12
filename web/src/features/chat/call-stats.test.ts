@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Schemas } from '@/api/client'
-import { callFigures, contextLevel, latestCall, percent, perSecond, seconds, tokens, type ModelWindow } from './call-stats'
+import { callBefore, callFigures, contextLevel, latestCall, percent, perSecond, seconds, tokens, type ModelWindow } from './call-stats'
 
 type Call = Schemas['ModelCallStat']
 const at = (ms: number) => new Date(Date.UTC(2026, 11, 8, 10, 0, 0) + ms).toISOString()
@@ -9,7 +9,7 @@ const call = (over: Partial<Call>): Call => ({
   context: 17_052, contextWindow: null, ...over,
 })
 const stats = (calls: Call[], totals: Partial<Schemas['CallTotals']> = {}, extra: Partial<Schemas['CallStats']> = {}): Schemas['CallStats'] => ({
-  runId: '01a254fa-0000-7000-8000-000000000001', calls, reportedCalls: null, lastContextCall: null,
+  runId: '01a254fa-0000-7000-8000-000000000001', calls, reportedCalls: null, lastContextCall: null, compaction: null,
   totals: { replies: 1, calls: calls.length, durationMs: 13_627, context: 17_052, cacheRead: 0, ...totals }, ...extra,
 })
 // The model list: pi/big has a 512k window, pi/small a 32k one.
@@ -80,6 +80,41 @@ describe('call figures', () => {
     expect([f.call, f.speed, f.output, f.reportedCalls, f.callContext]).toEqual([null, null, null, 3, null])
     expect([f.context, f.window, f.cacheRead, f.fresh, f.contextFromEarlier]).toEqual([200_000, 1_000_000, 150_000, 50_000, true])
     expect(f.share).toBeCloseTo(0.2, 9)
+  })
+
+  // The person said /compact had no effect: the ring kept the call before it.
+  it('takes the context after a compaction no call has given one since, with the window of the call before it', () => {
+    const before = call({ seq: 2, context: 400_000, cacheRead: 390_000 })
+    const compaction = { at: at(20_000), reason: 'manual', tokensBefore: 400_000, tokensAfter: 30_000 }
+    const f = callFigures(stats([before], {}, { lastContextCall: before, compaction }), true, windows)
+    expect([f.context, f.window, f.left, f.cacheRead, f.fresh]).toEqual([30_000, 512_000, 482_000, null, null])
+    expect([f.contextFromEarlier, f.contextAfterCompaction, f.callBeforeCompaction, f.compaction]).toEqual([false, true, true, compaction])
+    expect(f.share).toBeCloseTo(30_000 / 512_000, 9)
+    expect(contextLevel(f.share)).toBe('calm')
+    // The latest call's own figures stay its own, from before the compaction.
+    expect([f.callContext, f.callShare]).toEqual([400_000, 400_000 / 512_000])
+  })
+
+  it('knows no context after a compaction the CLI gave no figure for (Codex, Antigravity)', () => {
+    const before = call({ seq: 2, context: 400_000 })
+    const f = callFigures(stats([before], {}, { lastContextCall: before, compaction: { at: at(20_000), reason: 'auto', tokensBefore: null, tokensAfter: null } }), true, windows)
+    expect([f.context, f.share, f.left, f.contextAfterCompaction, f.contextFromEarlier, f.callBeforeCompaction]).toEqual([null, null, null, false, false, true])
+    expect(f.compaction).not.toBeNull()
+  })
+
+  it('places a call against a compaction by its first output, else its end, to the microsecond', () => {
+    const compaction = { at: '2026-12-08T10:23:38.181016Z', reason: 'auto', tokensBefore: null, tokensAfter: null }
+    expect(callBefore(call({ firstTokenAt: '2026-12-08T10:23:38.181015Z' }), compaction)).toBe(true)
+    expect(callBefore(call({ firstTokenAt: '2026-12-08T10:23:38.181016Z' }), compaction)).toBe(false)
+    // The next call started before the compaction (the tool result it follows) but gave its output after it.
+    expect(callBefore(call({ startedAt: '2026-12-08T10:23:37Z', firstTokenAt: '2026-12-08T10:23:39Z', endedAt: null }), compaction)).toBe(false)
+    expect(callBefore(call({ firstTokenAt: null, endedAt: '2026-12-08T10:23:38Z' }), compaction)).toBe(true)
+    expect(callBefore(call({ startedAt: null, firstTokenAt: null, endedAt: null }), compaction)).toBe(true)
+    // Codex's next call after it, with no context yet: the ring keeps the compaction, the tiles are that call's own.
+    const before = call({ seq: 1, context: 400_000, firstTokenAt: '2026-12-08T10:23:30Z' })
+    const next = call({ seq: 2, context: null, firstTokenAt: '2026-12-08T10:23:40Z', endedAt: null, output: null })
+    const f = callFigures(stats([before, next], {}, { lastContextCall: before, compaction }), false, windows)
+    expect([f.call?.seq, f.callBeforeCompaction, f.context]).toEqual([2, false, null])
   })
 
   it('keeps the microseconds of the times: a call shorter than a millisecond still has a speed', () => {

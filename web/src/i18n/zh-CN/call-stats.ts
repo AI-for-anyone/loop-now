@@ -9,6 +9,14 @@ export const callStats = {
   // How full the context is, taken from an earlier call while the latest one gave no figure.
   fromEarlier: (text: string) => `${text}，来自较早的一次调用`,
   earlierCall: '来自较早的一次调用',
+  // After a compaction no call has given a context since: the context after it as the CLI gave it, or that it is not
+  // known until the next reply; the latest call's own figures and the calls in the table are from before it.
+  ringAfterCompaction: (used: string, window: string, share: string) => `上下文 ${share}（${used} / ${window}，压缩后估算）`,
+  ringAfterCompactionNoWindow: (used: string) => `上下文 ${used}（压缩后估算，不知道窗口多大）`,
+  compacted: '已压缩，下一条回复后显示新的上下文',
+  afterCompaction: '压缩后估算',
+  beforeCompaction: '压缩前',
+  compactedRow: '压缩',
   ringWarning: '上下文快满了',
   ringDanger: '上下文几乎满了，CLI 可能会压缩对话',
   // The card.

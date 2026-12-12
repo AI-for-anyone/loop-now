@@ -19,6 +19,7 @@ describe('model call figures of a task node', () => {
     const node = detail.nodes[1]
     const reply: Schemas['TaskMessage'] = { ...makeTaskMessage(nodeId, 'Working.'), status: 'running', runId }
     let calls = [makeCall({ seq: 1, contextWindow: 200_000 })]
+    let compaction: Schemas['ContextCompactionStat'] | null = null
     server.use(
       ...baseHandlers([]),
       http.get(projectsUrl, () => HttpResponse.json({ projects: [defaultProject] })),
@@ -28,7 +29,7 @@ describe('model call figures of a task node', () => {
       http.get(apiUrl(`/tasks/${taskId}/nodes/:node/queue`), ({ params }) => HttpResponse.json({ taskId, nodeRunId: params.node, items: [] })),
       http.get(apiUrl(`/tasks/${taskId}/nodes/:node/runs/:run/timeline`), () => HttpResponse.json(taskRunTimeline())),
       http.get(apiUrl(`/tasks/${taskId}/nodes/:node/call-stats`), ({ params }) =>
-        HttpResponse.json(params.node === nodeId ? makeCallStats(runId, calls) : { runId: null, calls: [], totals: { replies: 0, calls: 0, durationMs: null, context: null, cacheRead: null } })),
+        HttpResponse.json(params.node === nodeId ? makeCallStats(runId, calls, {}, { compaction }) : { runId: null, calls: [], totals: { replies: 0, calls: 0, durationMs: null, context: null, cacheRead: null } })),
     )
     renderRoutes(routes, `${tasksPath(defaultProject.name)}/${taskId}`)
     // The ring sits in the box's row, just left of its buttons (Stop while the turn runs); no line under the box.
@@ -46,5 +47,11 @@ describe('model call figures of a task node', () => {
     act(() => events.emit('task.node.call.updated', { taskId, nodeRunId: nodeId, runId, call: calls[1] }, '30'))
     await screen.findByRole('button', { name: 'Context 95% (190k / 200k) · The context is nearly full' })
     expect(document.querySelector('[data-context-meter] [data-context-ring]')).toHaveAttribute('data-context-ring', 'warning')
+
+    // The CLI compacts the context by itself in the turn: the ring shows the context after it at once.
+    compaction = { at: '2026-12-08T10:00:20.000Z', reason: 'auto', tokensBefore: 190_000, tokensAfter: 21_000 }
+    act(() => events.emit('task.node.context.compacted', { taskId, nodeRunId: nodeId, runId, compaction }, '31'))
+    await screen.findByRole('button', { name: 'Context 11% (21k / 200k, estimated after compaction)' })
+    expect(document.querySelector('[data-context-meter] [data-context-ring]')).toHaveAttribute('data-context-ring', 'calm')
   })
 })

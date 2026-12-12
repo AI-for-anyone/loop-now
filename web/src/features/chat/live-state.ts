@@ -195,8 +195,9 @@ function applyEvent(state: LiveState, event: AgentEvent): LiveState {
       return { ...state, backgroundTasks: event.data.tasks }
     case 'permission_requests.updated':
       return { ...state, permissionRequests: event.data.requests }
-    // A model call changes the call figures, read through their own query (see useAgentLive).
+    // A model call or a compaction changes the call figures, read through their own query (see useAgentLive).
     case 'run.call':
+    case 'context.compacted':
       return state
   }
 }
