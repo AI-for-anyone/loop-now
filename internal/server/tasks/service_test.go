@@ -320,12 +320,8 @@ func TestCleanupArchivesBeforeDeletingAndPreservesOnFailure(t *testing.T) {
 	if _, e = os.Stat(dir); !os.IsNotExist(e) {
 		t.Fatal("successful cleanup retained directory", e)
 	}
-	var archived []byte
-	if e = s.Store.Pool.QueryRow(ctx, `SELECT b.data FROM task_archives a JOIN blobs b ON b.sha256=a.blob_sha256 WHERE a.runtime_id=$1`, inst.ID).Scan(&archived); e != nil {
-		t.Fatal(e)
-	}
-	var payload struct{ Session []byte }
-	if e = json.Unmarshal(archived, &payload); e != nil || !bytes.Equal(payload.Session, data) {
+	payload, e := s.Store.TaskArchiveOf(ctx, inst.ID)
+	if e != nil || !bytes.Equal(payload.Session, data) {
 		t.Fatal("archive lost full session", e)
 	}
 	if r = current(t, s, id); r.View.Cleanup != "archived" {

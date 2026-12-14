@@ -85,6 +85,7 @@ func (s *Service) driveInbox(ctx context.Context, runtime uuid.UUID) error {
 		}
 		sink := &turnSink{service: s, ctx: ctx, turn: turn}
 		result, e := s.executeTurn(ctx, turn, sink)
+		sink.finish()
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}

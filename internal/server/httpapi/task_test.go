@@ -149,6 +149,49 @@ func TestTaskSSECheckpointAndResume(t *testing.T) {
 	}
 }
 
+// Task events older than a day are pruned: a reader that comes back with a position before what is kept starts from a
+// snapshot again instead of silently skipping the pruned events; one at the oldest kept event still resumes.
+func TestTaskSSEResumeAfterPruneStartsFromSnapshot(t *testing.T) {
+	e, _, d := taskEnv(t)
+	ctx := context.Background()
+	path := "/tasks/" + d.Task.ID.String()
+	e.expect(200, "POST", path+"/cancel", map[string]any{"actionId": uuid.New()})
+	var first, last int64
+	if err := e.st.Pool.QueryRow(ctx, `SELECT min(id),max(id) FROM task_events WHERE task_id=$1`, d.Task.ID).Scan(&first, &last); err != nil || last <= first {
+		t.Fatalf("need two events to prune one: %d %d %v", first, last, err)
+	}
+	if _, err := e.st.Pool.Exec(ctx, `UPDATE task_events SET created_at=$2 WHERE id<$1`, last, time.Now().Add(-48*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := e.st.PruneTaskEvents(ctx, time.Now().Add(-store.TaskEventKeep), store.PruneTaskEventsOptions{}); err != nil || n == 0 {
+		t.Fatalf("pruned %d %v", n, err)
+	}
+	open := func(cursor int64) string {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		req, _ := http.NewRequestWithContext(ctx, "GET", e.srv.URL+"/api/v1"+path+"/events", nil)
+		req.Header.Set("Last-Event-ID", fmt.Sprint(cursor))
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		line := make([]byte, 1<<16)
+		n, err := resp.Body.Read(line)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(line[:n])
+	}
+	if got := open(first); !strings.Contains(got, "event: snapshot") {
+		t.Fatal("a position before the pruned events resumed without a snapshot:", got)
+	}
+	if got := open(last - 1); strings.Contains(got, "event: snapshot") || !strings.Contains(got, fmt.Sprintf("id: %d", last)) {
+		t.Fatal("a position at the oldest kept event should resume:", got)
+	}
+}
+
 func TestTaskSnapshotKeepsOldCredentialsAfterConfigRemoval(t *testing.T) {
 	e, manager, d := taskEnv(t)
 	ctx := context.Background()

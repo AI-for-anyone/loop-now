@@ -28,47 +28,24 @@ type backgroundKeeper interface {
 	KeepBackgroundTask(agentID uuid.UUID, t executor.BackgroundTask) error
 }
 
-// backgroundRetries are the waits before each new try to keep a background task's state that could not be kept: a
-// start, stop or end that is lost leaves the task recorded as running (until a list read finds no process follows
-// it). Trying again with the same state is safe: only the first recorded end counts.
-var backgroundRetries = []time.Duration{time.Second, 3 * time.Second, 10 * time.Second, 30 * time.Second}
-
 // BackgroundTask implements executor.BackgroundObserver: a task of a task instance is kept on the task turn that
 // started it, and the node's running list goes to the task's event stream; other tasks take the regular path. A state
-// that could not be kept (the database did not answer in time) is tried again in the background (backgroundRetries).
+// that could not be kept (the database did not answer in time) is tried again in the background (Observer.Retries): a
+// start, stop or end that is lost leaves the task recorded as running (until a list read finds no process follows it).
+// Trying again with the same state is safe: only the first recorded end counts.
 func (o *Observer) BackgroundTask(runtime uuid.UUID, t executor.BackgroundTask) {
-	err := o.keepBackgroundTask(runtime, t)
-	if err == nil {
-		return
-	}
-	o.failed(runtime, &t.RunID, err)
-	retries := o.BackgroundRetries
-	if retries == nil {
-		retries = backgroundRetries
-	}
-	go func() {
-		for i, wait := range retries {
-			time.Sleep(wait)
-			err := o.keepBackgroundTask(runtime, t)
-			if err == nil {
-				if o.Log != nil {
-					o.Log.Info("kept the background task on a later try", "runtimeId", runtime, "taskId", t.ID, "status", t.Status, "try", i+2)
-				}
-				return
-			}
-			if i == len(retries)-1 && o.Log != nil {
-				o.Log.Warn("gave up keeping the background task", "runtimeId", runtime, "taskId", t.ID, "status", t.Status, "err", err)
-			}
-		}
-	}()
+	o.keep(runtime, &t.RunID, "background task "+t.Status, func(ctx context.Context) error {
+		return o.keepBackgroundTask(ctx, runtime, t)
+	})
 }
 
 // keepBackgroundTask keeps the task's state once; an error says it was not kept.
-func (o *Observer) keepBackgroundTask(runtime uuid.UUID, t executor.BackgroundTask) error {
-	ctx, cancel := context.WithTimeout(context.Background(), o.Timeout)
-	defer cancel()
-	_, err := o.Store.TaskInstance(ctx, runtime)
-	if store.IsNotFound(err) {
+func (o *Observer) keepBackgroundTask(ctx context.Context, runtime uuid.UUID, t executor.BackgroundTask) error {
+	inst, err := o.instance(ctx, runtime)
+	if err != nil {
+		return err
+	}
+	if inst == nil {
 		switch b := o.Normal.(type) {
 		case backgroundKeeper:
 			return b.KeepBackgroundTask(runtime, t)
@@ -77,13 +54,7 @@ func (o *Observer) keepBackgroundTask(runtime uuid.UUID, t executor.BackgroundTa
 		}
 		return nil
 	}
-	if err != nil {
-		return err
-	}
-	turn, err := o.Store.TaskTurn(ctx, t.RunID)
-	if err == nil && turn.RuntimeID != runtime {
-		err = errors.New("the task turn does not match the runtime instance")
-	}
+	turn, err := o.turn(ctx, runtime, t.RunID)
 	if err != nil {
 		return err
 	}
@@ -98,41 +69,43 @@ func (o *Observer) keepBackgroundTask(runtime uuid.UUID, t executor.BackgroundTa
 var _ executor.CallObserver = (*Observer)(nil)
 
 // ModelCall implements executor.CallObserver: a call of a task instance's turn is kept on the turn and goes to the
-// task's event stream; other calls take the regular path.
+// task's event stream; other calls take the regular path. A call is kept by its turn and number, so a later try
+// (Observer.Retries) writes the same row.
 func (o *Observer) ModelCall(runtime, run uuid.UUID, c executor.ModelCall) {
 	ctx, cancel := context.WithTimeout(context.Background(), o.Timeout)
-	defer cancel()
-	inst, err := o.Store.TaskInstance(ctx, runtime)
-	if store.IsNotFound(err) {
+	inst, err := o.instance(ctx, runtime)
+	cancel()
+	if err == nil && inst == nil {
 		if co, ok := o.Normal.(executor.CallObserver); ok {
 			co.ModelCall(runtime, run, c)
 		}
 		return
 	}
-	if err != nil {
-		o.failed(runtime, &run, err)
-		return
-	}
-	turn, err := o.Store.TaskTurn(ctx, run)
-	if err == nil && turn.RuntimeID != runtime {
-		err = errors.New("the task turn does not match the runtime instance")
-	}
-	if err != nil {
-		o.failed(runtime, &run, err)
-		return
-	}
-	call := runrecord.StoredModelCall(inst.AgentID, turn.ID, c)
-	if err := o.Store.SaveModelCall(ctx, call, true); err != nil {
-		o.failed(runtime, &run, err)
-		return
-	}
-	if turn.NodeRunID == uuid.Nil {
-		return
-	}
-	ev := apitypes.TaskNodeCallUpdated{TaskID: turn.TaskID, NodeRunID: turn.NodeRunID, RunID: turn.ID, Call: apitypes.FromModelCall(call)}
-	if err := o.Store.AppendTaskEvent(ctx, turn.TaskID, apitypes.EventNodeCall, ev); err != nil {
-		o.failed(runtime, &run, err)
-	}
+	o.keep(runtime, &run, "model call", func(ctx context.Context) error {
+		inst, err := o.instance(ctx, runtime)
+		if err != nil {
+			return err
+		}
+		if inst == nil {
+			if co, ok := o.Normal.(executor.CallObserver); ok {
+				co.ModelCall(runtime, run, c)
+			}
+			return nil
+		}
+		turn, err := o.turn(ctx, runtime, run)
+		if err != nil {
+			return err
+		}
+		call := runrecord.StoredModelCall(inst.agent, turn.ID, c)
+		if err := o.Store.SaveModelCall(ctx, call, true); err != nil {
+			return err
+		}
+		if turn.NodeRunID == uuid.Nil {
+			return nil
+		}
+		ev := apitypes.TaskNodeCallUpdated{TaskID: turn.TaskID, NodeRunID: turn.NodeRunID, RunID: turn.ID, Call: apitypes.FromModelCall(call)}
+		return o.Store.AppendTaskEvent(ctx, turn.TaskID, apitypes.EventNodeCall, ev)
+	})
 }
 
 // NodeCallStats are the call figures of a node's conversation (its turns), for the console.

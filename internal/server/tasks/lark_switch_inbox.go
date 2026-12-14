@@ -13,6 +13,15 @@ import (
 // runtime after its handoff is conclusively terminal. Notification delivery
 // and the marker commit together; no read, new message or Manager fallback.
 func (s *Service) ReconcileTaskLarkInbox(ctx context.Context, task uuid.UUID) error {
+	// Reconcile runs every second for every open task; almost always nothing is deferred, so look first on a read
+	// connection and leave the write connection (and the task document) alone.
+	var deferred bool
+	if err := s.Store.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM task_lark_deferred_inbox WHERE task_id=$1 AND delivered_at IS NULL)`, task).Scan(&deferred); err != nil {
+		return err
+	}
+	if !deferred {
+		return nil
+	}
 	runtimes := map[uuid.UUID]bool{}
 	_, err := s.Store.MutateTask(ctx, task, nil, func(m *store.TaskMutation) (any, error) {
 		m.Unchanged()

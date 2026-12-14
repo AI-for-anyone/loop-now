@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"strconv"
 	"time"
 
@@ -251,6 +252,62 @@ func (s *Store) UpdateTaskTurnTx(ctx context.Context, m *TaskMutation, turnID uu
 		return TaskTurn{}, e
 	}
 	return t, m.Emit("message.created", taskMessage(t, true))
+}
+
+// SaveTaskTurnText keeps the text a starting or running task turn has streamed so far, and tells the task's live
+// streams with one message.created event for its reply that takes the place of the turn's previous one (replaced, 0
+// for none, removed in any case): an event carries the whole text, so only the newest is worth reading, and however
+// long a reply streams it leaves one such row behind, not one per chunk. It reads and writes only the turn and its
+// events, never the task's document, so it does not change the task's version. It returns the new event's position, or
+// 0 when no event was written: the turn or its task has ended (the turn's end writes its final text), or the turn
+// belongs to no node.
+func (s *Store) SaveTaskTurnText(ctx context.Context, taskID, turnID uuid.UUID, text string, replaced int64) (int64, error) {
+	var event int64
+	err := s.inTx(ctx, func(tx *db.Tx) error {
+		event = 0
+		if replaced != 0 {
+			if _, err := tx.Exec(ctx, `DELETE FROM task_events WHERE id=$1 AND task_id=$2 AND type='message.created'`, replaced, taskID); err != nil {
+				return err
+			}
+		}
+		t, err := scanTaskTurn(tx.QueryRow(ctx, `UPDATE task_turns SET reply=$3 WHERE id=$1 AND task_id=$2 AND status IN ('starting','running','aborting')
+ AND NOT EXISTS(SELECT 1 FROM task_records r WHERE r.id=$2 AND r.ended_at IS NOT NULL) RETURNING `+taskTurnColumns, turnID, taskID, text))
+		if db.IsNoRows(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if t.NodeRunID == uuid.Nil {
+			return nil
+		}
+		data, err := json.Marshal(taskMessage(t, true))
+		if err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `INSERT INTO task_events(task_id,project_id,type,data) SELECT id,project_id,'message.created',$2 FROM task_records WHERE id=$1 RETURNING id`, taskID, json.RawMessage(data)).Scan(&event)
+	})
+	return event, err
+}
+
+// TouchTask records that the task changed now (its version and update time, with a task.updated event), unless it
+// has ended. A reply that keeps streaming text does so now and then (tasks.Options.TaskTouchInterval): the text is not
+// part of the task's document, but the task list sorts by the time of the last change and shows it.
+func (s *Store) TouchTask(ctx context.Context, id uuid.UUID) error {
+	_, err := s.MutateTask(ctx, id, nil, func(m *TaskMutation) (any, error) {
+		if m.Record.Ended() {
+			m.Unchanged()
+		}
+		return nil, nil
+	})
+	return err
+}
+
+// DropTaskTurnTextEvent removes the last event SaveTaskTurnText wrote for a turn once the turn's end has written its
+// final text.
+func (s *Store) DropTaskTurnTextEvent(ctx context.Context, taskID uuid.UUID, event int64) error {
+	_, err := s.Pool.Exec(ctx, `DELETE FROM task_events WHERE id=$1 AND task_id=$2 AND type='message.created'`, event, taskID)
+	return err
 }
 
 func (s *Store) TaskTurn(ctx context.Context, id uuid.UUID) (TaskTurn, error) {

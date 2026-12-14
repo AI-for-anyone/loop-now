@@ -3,7 +3,6 @@ package tasks
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -94,19 +93,13 @@ func (f *cleanupFixture) write(t *testing.T, data string) {
 		t.Fatal(e)
 	}
 }
-func (f *cleanupFixture) archive(t *testing.T) (payload struct {
-	State   string
-	Session []byte
-}) {
+func (f *cleanupFixture) archive(t *testing.T) store.TaskArchive {
 	t.Helper()
-	var archived []byte
-	if e := f.s.Store.Pool.QueryRow(context.Background(), `SELECT b.data FROM task_archives a JOIN blobs b ON b.sha256=a.blob_sha256 WHERE a.runtime_id=$1`, f.inst.ID).Scan(&archived); e != nil {
+	a, e := f.s.Store.TaskArchiveOf(context.Background(), f.inst.ID)
+	if e != nil {
 		t.Fatal(e)
 	}
-	if e := json.Unmarshal(archived, &payload); e != nil {
-		t.Fatal(e)
-	}
-	return payload
+	return a
 }
 func (f *cleanupFixture) lines(match string) int {
 	n := 0

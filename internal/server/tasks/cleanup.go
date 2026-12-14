@@ -173,16 +173,11 @@ func (s *Service) cleanup(ctx context.Context, id uuid.UUID) (err error) {
 		if exists {
 			continue
 		}
-		data, e := s.Source.archiveSession(ctx, inst, folders)
+		archive, e := s.Source.archiveSession(ctx, inst, folders)
 		if e != nil {
 			return e
 		}
-		sha, e := s.Store.PutBlob(ctx, data)
-		if e != nil {
-			return e
-		}
-		_, e = s.Store.Pool.Exec(ctx, `INSERT INTO task_archives(runtime_id,blob_sha256) VALUES($1,$2) ON CONFLICT DO NOTHING`, inst.ID, sha)
-		if e != nil {
+		if e = s.Store.SaveTaskArchive(ctx, archive); e != nil {
 			return e
 		}
 	}
@@ -273,21 +268,15 @@ var errSessionGone = errors.New("the task session file is not on disk any more")
 // instance is released). A session the runtime found gone (state "missing") does not fail the archive: it is archived
 // with state "missing" and the session content when the recorded file can still be read, none otherwise; nor does a
 // recorded file that is not on disk any more: it is archived with state "missing" and no content.
-func (s *Source) archiveSession(ctx context.Context, inst store.TaskInstance, folders []string) ([]byte, error) {
+func (s *Source) archiveSession(ctx context.Context, inst store.TaskInstance, folders []string) (store.TaskArchive, error) {
 	if runtime := s.keptSessionRuntime(inst); runtime != "" {
-		return json.Marshal(struct {
-			RuntimeID  uuid.UUID `json:"runtimeId"`
-			State      string    `json:"state"`
-			Runtime    string    `json:"runtime"`
-			SessionRef string    `json:"sessionRef"`
-			Session    []byte    `json:"session"`
-		}{inst.ID, inst.SessionState, runtime, *inst.SessionFile, nil})
+		return store.TaskArchive{RuntimeID: inst.ID, State: inst.SessionState, Runtime: runtime, SessionRef: *inst.SessionFile}, nil
 	}
 	state := inst.SessionState
 	data, err := s.readSession(ctx, inst, folders)
 	if err != nil {
 		if state != "missing" && !errors.Is(err, errSessionGone) {
-			return nil, err
+			return store.TaskArchive{}, err
 		}
 		// The session is gone and nothing brings it back, so keeping the instance's directory for a repair would only
 		// block the cleanup forever: the directory holds what Loop Now generated for the runtime and the instance's
@@ -295,11 +284,7 @@ func (s *Source) archiveSession(ctx context.Context, inst store.TaskInstance, fo
 		// without its content.
 		data, state = nil, "missing"
 	}
-	return json.Marshal(struct {
-		RuntimeID uuid.UUID `json:"runtimeId"`
-		State     string    `json:"state"`
-		Session   []byte    `json:"session"`
-	}{inst.ID, state, data})
+	return store.TaskArchive{RuntimeID: inst.ID, State: state, Session: data}, nil
 }
 
 // readSession reads and checks the session file the instance recorded, if any (see archiveSession). A recorded file

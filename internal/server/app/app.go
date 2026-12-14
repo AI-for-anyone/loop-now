@@ -280,6 +280,14 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 	if err = a.Store.Migrate(ctx, log); err != nil {
 		return a, err
 	}
+	// Once old task events are pruned (maintenance) most of a long-used data.db can be free pages, which SQLite never
+	// gives back to the disk: rewrite it once at start, before anything else uses it, when that is so. Not fatal.
+	compactStart := time.Now()
+	if r, err := a.Store.Pool.CompactIfMostlyFree(ctx, db.DefaultCompactLimits); err != nil {
+		log.Warn("could not rewrite the database without its free space", "err", err)
+	} else if r.Ran {
+		log.Info("rewrote the database without its free space", "beforeBytes", r.Before, "afterBytes", r.After, "durationMs", time.Since(compactStart).Milliseconds())
+	}
 	defaults, err := a.Store.EnsureDefaults(ctx, cfg.DefaultOrgName, cfg.DefaultProjectName)
 	if err != nil {
 		return a, err

@@ -270,7 +270,7 @@ func TestBackgroundTaskStateIsTriedAgain(t *testing.T) {
 	}{{"kept on the third try", 2, 3}, {"given up", 9, 4}} {
 		t.Run(c.name, func(t *testing.T) {
 			keeper := &flakyKeeper{fails: c.fails}
-			obs := &Observer{Store: s.Store, Normal: keeper, Timeout: 5 * time.Second, BackgroundRetries: []time.Duration{10 * time.Millisecond, 10 * time.Millisecond, 10 * time.Millisecond}}
+			obs := &Observer{Store: s.Store, Normal: keeper, Timeout: 5 * time.Second, Retries: []time.Duration{10 * time.Millisecond, 10 * time.Millisecond, 10 * time.Millisecond}}
 			task := executor.BackgroundTask{Key: uuid.Must(uuid.NewV7()), ID: "b1", Runtime: "claude-code", Kind: "command", Label: "sleep 60", RunID: uuid.Must(uuid.NewV7()),
 				StartedAt: time.Now().UTC(), Status: "completed"}
 			obs.BackgroundTask(uuid.New(), task) // not a task instance: the regular path

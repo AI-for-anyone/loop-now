@@ -107,20 +107,9 @@ func runGrokTask(t *testing.T, extra workflow.Step) (string, *server, uuid.UUID)
 	}
 	taskWait(t, s, created.Task.ID, func(d taskmodel.Detail) bool { return d.Task.Status == "completed" && d.Cleanup == "archived" })
 
-	var sha string
-	if err = s.a.Store.Pool.QueryRow(ctx, `SELECT blob_sha256 FROM task_archives WHERE runtime_id=$1`, node.RuntimeID).Scan(&sha); err != nil {
-		t.Fatal("task archive missing", err)
-	}
-	data, err := s.a.Store.ReadBlob(ctx, sha)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var archive struct {
-		Runtime    string `json:"runtime"`
-		SessionRef string `json:"sessionRef"`
-	}
-	if err = json.Unmarshal(data, &archive); err != nil || archive.Runtime != "grok" || archive.SessionRef == "" {
-		t.Fatalf("the archive records the Grok session: %s %v", data, err)
+	archive, err := s.a.Store.TaskArchiveOf(ctx, node.RuntimeID)
+	if err != nil || archive.Runtime != "grok" || archive.SessionRef == "" {
+		t.Fatalf("the archive records the Grok session: %+v %v", archive, err)
 	}
 	b, err := os.ReadFile(filepath.Join(realHome, ".fakeacp", "sessions", archive.SessionRef+".json"))
 	if err != nil {

@@ -124,3 +124,72 @@ func (d *DB) BackupTo(ctx context.Context, dir string) error {
 	}
 	return nil
 }
+
+// CompactLimits decide when CompactIfMostlyFree rewrites data.db.
+type CompactLimits struct {
+	// MinFree is how many bytes of free pages there must at least be, and they must be at least half the file.
+	MinFree int64
+	// MaxLive is how many bytes the pages in use may at most take: the rewrite runs while the server starts (which the
+	// desktop app waits 90 s for), and went at about 200 MB of pages in use a second (550 MB in 2.7 s on a Mac).
+	MaxLive int64
+}
+
+// DefaultCompactLimits rewrite data.db when at least 1 GiB and half of it are free and at most 2 GiB are in use.
+var DefaultCompactLimits = CompactLimits{MinFree: 1 << 30, MaxLive: 2 << 30}
+
+// CompactResult says whether data.db was rewritten and its size before and after, in bytes.
+type CompactResult struct {
+	Ran           bool
+	Before, After int64
+	Free, Live    int64
+}
+
+// CompactIfMostlyFree rewrites data.db without its free pages (VACUUM) when the limits say so; otherwise it only reads
+// the page counts. Deleting rows leaves their pages free inside the file: SQLite reuses them for new rows but never
+// gives them back to the disk, so after a large clean-up the file keeps its old size until it is rewritten. The
+// rewrite holds the write connection for its whole duration, so it is meant for start-up, before anything else uses
+// the database. Its temporary copy goes to a file, not to memory. It changes nothing when it fails.
+func (d *DB) CompactIfMostlyFree(ctx context.Context, limits CompactLimits) (CompactResult, error) {
+	var r CompactResult
+	c, release, err := d.acquireWriter(ctx)
+	if err != nil {
+		return r, err
+	}
+	defer release()
+	counts := func() (size, free int64, err error) {
+		var pageSize, pages, freePages int64
+		for p, v := range map[string]*int64{"page_size": &pageSize, "page_count": &pages, "freelist_count": &freePages} {
+			if err := c.QueryRowContext(ctx, "PRAGMA main."+p).Scan(v); err != nil {
+				return 0, 0, fmt.Errorf("db: read %s: %w", p, err)
+			}
+		}
+		return pages * pageSize, freePages * pageSize, nil
+	}
+	if r.Before, r.Free, err = counts(); err != nil {
+		return r, err
+	}
+	r.Live, r.After = r.Before-r.Free, r.Before
+	if r.Free < limits.MinFree || r.Free*2 < r.Before || r.Live > limits.MaxLive {
+		return r, nil
+	}
+	bg := context.WithoutCancel(ctx)
+	if _, err := c.ExecContext(bg, "PRAGMA temp_store=FILE"); err != nil {
+		return r, err
+	}
+	defer func() {
+		if _, err := c.ExecContext(bg, "PRAGMA temp_store=MEMORY"); err != nil {
+			_ = c.Raw(func(any) error { return driver.ErrBadConn })
+		}
+	}()
+	if _, err := c.ExecContext(ctx, "VACUUM main"); err != nil {
+		return r, fmt.Errorf("db: rewrite %s: %w", DataFile, err)
+	}
+	r.Ran = true
+	if _, err := c.ExecContext(bg, "PRAGMA main.wal_checkpoint(TRUNCATE)"); err != nil {
+		return r, fmt.Errorf("db: checkpoint after the rewrite: %w", err)
+	}
+	if r.After, _, err = counts(); err != nil {
+		return r, err
+	}
+	return r, nil
+}
