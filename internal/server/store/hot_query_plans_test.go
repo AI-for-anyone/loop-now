@@ -14,11 +14,11 @@ import (
 	"loop-now/internal/testutil/sqlitetest"
 )
 
-// The statements checked here read only tables that grow with every reply; a plan line "SCAN <table or alias>" (with
-// or without an index) reads one of them from end to end, which gets slower as history grows.
 var placeholder = regexp.MustCompile(`\$(\d+)`)
 
-// assertIndexed runs EXPLAIN QUERY PLAN on each captured statement and fails on a full scan of a hot table.
+// assertIndexed runs EXPLAIN QUERY PLAN on each statement and fails on a full scan. The statements checked read only
+// tables that grow with every reply; a plan line "SCAN <table or alias>" (with or without an index) reads one of them
+// from end to end, which gets slower as history grows.
 func assertIndexed(t *testing.T, s *store.Store, queries []string) {
 	t.Helper()
 	if len(queries) == 0 {
