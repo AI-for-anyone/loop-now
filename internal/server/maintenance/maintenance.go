@@ -1,5 +1,7 @@
 // Package maintenance maintains the local databases on a schedule:
 //   - a passive checkpoint every 5 minutes, logging a warning when a WAL exceeds the threshold;
+//   - every 10 minutes (the first time one minute after start), deleting task events older than store.TaskEventKeep in
+//     short transactions;
 //   - once a day a truncating checkpoint, PRAGMA optimize, deleting logs older than 90 days from events.db and terminal
 //     usage entries older than 30 days, and a backup with VACUUM INTO, keeping only the most recent few.
 //
@@ -37,6 +39,7 @@ type Options struct {
 	BackupKeep int
 
 	CheckpointInterval time.Duration // interval of passive checkpoints, default 5 minutes
+	TaskEventInterval  time.Duration // interval of task event pruning, default 10 minutes; the first runs after StartDelay
 	DailyInterval      time.Duration // interval of daily maintenance, default 24 hours
 	StartDelay         time.Duration // minimum wait after start before the first daily maintenance, default 1 minute
 	LogRetention       time.Duration // how long events.db logs are kept, default 90 days
@@ -48,6 +51,9 @@ type Options struct {
 func (o *Options) defaults() {
 	if o.CheckpointInterval <= 0 {
 		o.CheckpointInterval = 5 * time.Minute
+	}
+	if o.TaskEventInterval <= 0 {
+		o.TaskEventInterval = 10 * time.Minute
 	}
 	if o.DailyInterval <= 0 {
 		o.DailyInterval = 24 * time.Hour
@@ -108,12 +114,17 @@ func (s *Service) loop(ctx context.Context) {
 	defer checkpoint.Stop()
 	daily := time.NewTimer(s.untilDaily())
 	defer daily.Stop()
+	events := time.NewTimer(s.o.StartDelay)
+	defer events.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-checkpoint.C:
 			s.Passive(ctx)
+		case <-events.C:
+			s.PruneTaskEvents(ctx)
+			events.Reset(s.o.TaskEventInterval)
 		case <-daily.C:
 			if err := s.Daily(ctx); err != nil && ctx.Err() == nil {
 				s.log.Error("daily database maintenance failed", "err", err)
@@ -141,6 +152,21 @@ func (s *Service) Passive(ctx context.Context) {
 		s.log.Warn("passive checkpoint failed", "err", err)
 	}
 	s.warnWAL()
+}
+
+// PruneTaskEvents deletes the task events older than store.TaskEventKeep. On a database that kept every event (before
+// this pruning existed) the first pass can take minutes; its transactions stay short, so other writes go on meanwhile.
+func (s *Service) PruneTaskEvents(ctx context.Context) {
+	began := time.Now()
+	before := s.o.Now().Add(-store.TaskEventKeep)
+	n, err := s.st.PruneTaskEvents(ctx, before, store.PruneTaskEventsOptions{})
+	if err != nil && ctx.Err() == nil {
+		s.log.Warn("pruning old task events failed", "rows", n, "err", err)
+		return
+	}
+	if n > 0 {
+		s.log.Info("pruned old task events", "rows", n, "before", before, "durationMs", time.Since(began).Milliseconds())
+	}
 }
 
 func (s *Service) warnWAL() {

@@ -185,7 +185,15 @@ func (s *Server) openTaskStream(ctx context.Context, p auth.Principal, taskID, p
 	resume := false
 	if cursor != "" {
 		if parsed, err := strconv.ParseInt(cursor, 10, 64); err == nil && parsed >= 0 && parsed <= position {
-			at, resume = parsed, true
+			// Events older than store.TaskEventKeep are pruned: a cursor before the oldest kept event (by more than
+			// one) may have missed some, so that reader starts from a snapshot again.
+			first, err := s.Store.FirstTaskEvent(ctx)
+			if err != nil {
+				return liveStream{}, err
+			}
+			if first == 0 || parsed >= first-1 {
+				at, resume = parsed, true
+			}
 		}
 	}
 	ls := liveStream{position: strconv.FormatInt(at, 10)}
