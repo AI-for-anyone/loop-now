@@ -249,3 +249,32 @@ func TestConfirmedStopOutlastsTheBound(t *testing.T) {
 		t.Fatalf("the other task goes on: %+v", last)
 	}
 }
+
+// The executor follows the tasks running on the Agent's live processes, also on one taken out of the process table that
+// is still to be stopped (its tasks end as it stops); not the ones that ended, nor another Agent's.
+func TestFollowedBackgroundIsWhatLiveProcessesRun(t *testing.T) {
+	h, _, id, p := newBgHarness(t)
+	run := uuid.Must(uuid.NewV7())
+	p.curRun.Store(&run)
+	h.e.bgStarted(p, executor.BackgroundTask{ID: "a", Kind: executor.BackgroundCommand, Label: "sleep 9"})
+	h.e.bgStarted(p, executor.BackgroundTask{ID: "b", Kind: executor.BackgroundCommand, Label: "sleep 9"})
+	h.e.bgEnded(p, "b", executor.BackgroundEnd{Status: executor.BackgroundCompleted})
+	a := h.e.bgRunning(p)[0]
+	if got := h.e.FollowedBackground(id); len(got) != 1 || !got[a.Key] {
+		t.Fatalf("followed: %v", got)
+	}
+	if got := h.e.FollowedBackground(uuid.New()); len(got) != 0 {
+		t.Fatalf("another Agent's: %v", got)
+	}
+	h.e.mu.Lock()
+	delete(h.e.procs, id)
+	h.e.mu.Unlock()
+	t.Cleanup(func() { h.e.stop(p, stopCause{reason: stopConfigChanged}) }) // also when the test fails before it does
+	if got := h.e.FollowedBackground(id); !got[a.Key] {
+		t.Fatalf("a process still to be stopped follows its tasks: %v", got)
+	}
+	h.e.stop(p, stopCause{reason: stopConfigChanged})
+	if got := h.e.FollowedBackground(id); len(got) != 0 {
+		t.Fatalf("a stopped process follows nothing: %v", got)
+	}
+}
