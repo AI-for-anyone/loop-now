@@ -18,6 +18,20 @@ import (
 // bgTask records a background task the run started, the way the run recorder keeps the executor's reports.
 func (e *env) bgTask(run uuid.UUID, native, status string) store.BackgroundTask {
 	e.t.Helper()
+	return e.saveTask(run, native, status, status == "running")
+}
+
+// lostTask records a background task as running that no runtime process follows: its process went away and its end
+// was never recorded.
+func (e *env) lostTask(run uuid.UUID, native string) store.BackgroundTask {
+	e.t.Helper()
+	return e.saveTask(run, native, "running", false)
+}
+
+// saveTask records a background task; followed: the runtime's process follows it, from before it is recorded (as the
+// executor has a task it reports).
+func (e *env) saveTask(run uuid.UUID, native, status string, followed bool) store.BackgroundTask {
+	e.t.Helper()
 	t := store.BackgroundTask{Key: uuid.Must(uuid.NewV7()), AgentID: e.agent, RunID: &run, NativeID: native, Runtime: "claude-code",
 		Kind: "command", Label: "sleep 20; echo " + native, StartedAt: time.Now().UTC(), Status: "running"}
 	if status != "running" {
@@ -25,22 +39,26 @@ func (e *env) bgTask(run uuid.UUID, native, status string) store.BackgroundTask 
 		code := int64(0)
 		t.Status, t.EndedAt, t.ExitCode = status, &at, &code
 	}
+	if followed {
+		e.ex.follow(e.agent, t.Key)
+	}
 	if err := e.st.SaveBackgroundTask(context.Background(), t); err != nil {
 		e.t.Fatal(err)
-	}
-	if status == "running" {
-		e.ex.follow(e.agent, t.Key)
 	}
 	return t
 }
 
-// lostTask records a background task as running that no runtime process follows: its process went away and its end
-// was never recorded.
-func (e *env) lostTask(run uuid.UUID, native string) store.BackgroundTask {
+// waitStatusPushes waits until no push of the Agent's status is under way: one reads the running list, and so settles
+// the tasks no process follows, as any read does.
+func (e *env) waitStatusPushes() {
 	e.t.Helper()
-	t := e.bgTask(run, native, "running")
-	e.ex.unfollow(e.agent, t.Key)
-	return t
+	deadline := time.Now().Add(5 * time.Second)
+	for !e.svc.StatusPushesIdle() {
+		if time.Now().After(deadline) {
+			e.t.Fatal("status pushes still under way")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 func execTask(t store.BackgroundTask) executor.BackgroundTask {
@@ -309,6 +327,8 @@ func TestUnfollowedBackgroundTasksAreSettled(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 
+	// A status push still under way (after the list was sent again) would settle the next lost task as unknown first.
+	e.waitStatusPushes()
 	one := e.lostTask(run, "one")
 	out, err := e.svc.StopBackgroundTask(ctx, e.agent, "one", uuid.New())
 	var got apitypes.BackgroundTask
@@ -319,6 +339,7 @@ func TestUnfollowedBackgroundTasksAreSettled(t *testing.T) {
 	if stored, _ := e.st.BackgroundTaskByKey(ctx, one.Key); stored.Status != "stopped" {
 		t.Fatalf("its record: %+v", stored)
 	}
+	e.waitStatusPushes()
 	e.lostTask(run, "two")
 	all, err := e.svc.StopAllBackgroundTasks(ctx, e.agent, uuid.New())
 	var list apitypes.BackgroundTaskList
