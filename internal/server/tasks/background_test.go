@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -227,5 +228,60 @@ func TestNodeUnfollowedBackgroundTasksAreSettled(t *testing.T) {
 		if task.Status != "stopped" {
 			t.Fatalf("both end as stopped: %s", all)
 		}
+	}
+}
+
+// flakyKeeper is a regular observer whose database does not answer in time for the first fails tries.
+type flakyKeeper struct {
+	executor.NopObserver
+	mu    sync.Mutex
+	fails int
+	tries []string
+}
+
+func (k *flakyKeeper) KeepBackgroundTask(_ uuid.UUID, t executor.BackgroundTask) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.tries = append(k.tries, t.Status)
+	if len(k.tries) <= k.fails {
+		return context.DeadlineExceeded
+	}
+	return nil
+}
+
+func (k *flakyKeeper) BackgroundTask(uuid.UUID, executor.BackgroundTask) {
+	panic("the observer asks the keeper, which says whether it kept the task")
+}
+
+func (k *flakyKeeper) triesNow() []string {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return append([]string(nil), k.tries...)
+}
+
+// A background task's state that could not be kept (the database did not answer in time) is tried again in the
+// background until it is kept, and not after; one that never can be is given up after the last try.
+func TestBackgroundTaskStateIsTriedAgain(t *testing.T) {
+	s, _, _ := fixture(t, false)
+	for _, c := range []struct {
+		name  string
+		fails int
+		want  int
+	}{{"kept on the third try", 2, 3}, {"given up", 9, 4}} {
+		t.Run(c.name, func(t *testing.T) {
+			keeper := &flakyKeeper{fails: c.fails}
+			obs := &Observer{Store: s.Store, Normal: keeper, Timeout: 5 * time.Second, BackgroundRetries: []time.Duration{10 * time.Millisecond, 10 * time.Millisecond, 10 * time.Millisecond}}
+			task := executor.BackgroundTask{Key: uuid.Must(uuid.NewV7()), ID: "b1", Runtime: "claude-code", Kind: "command", Label: "sleep 60", RunID: uuid.Must(uuid.NewV7()),
+				StartedAt: time.Now().UTC(), Status: "completed"}
+			obs.BackgroundTask(uuid.New(), task) // not a task instance: the regular path
+			deadline := time.Now().Add(5 * time.Second)
+			for len(keeper.triesNow()) < c.want && time.Now().Before(deadline) {
+				time.Sleep(10 * time.Millisecond)
+			}
+			time.Sleep(100 * time.Millisecond)
+			if got := keeper.triesNow(); len(got) != c.want || got[len(got)-1] != "completed" {
+				t.Fatalf("tries: %v, want %d", got, c.want)
+			}
+		})
 	}
 }

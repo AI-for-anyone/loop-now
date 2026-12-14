@@ -278,3 +278,28 @@ func TestFollowedBackgroundIsWhatLiveProcessesRun(t *testing.T) {
 		t.Fatalf("a stopped process follows nothing: %v", got)
 	}
 }
+
+// A Claude Code process whose background command still runs is not stopped as idle, however long it waits; once
+// Claude Code reports the command ended, the idle process stops.
+func TestClaudeIdleTimeoutKeepsAProcessWithABackgroundTask(t *testing.T) {
+	obs := &bgObs{}
+	h := newClaudeHarness(t, func(o *Options) { o.Observer, o.IdleTimeout = obs, 200*time.Millisecond })
+	h.e.SetFollowUps(newFollowUpHost())
+	id := h.claudeAgent(nil)
+	h.execRunWith(id, "fake:background 1500ms sleep 60")
+	pid := h.pid(id)
+	time.Sleep(time.Second)
+	if h.pid(id) != pid || lastReport(t, obs, "b1").Status != executor.BackgroundRunning {
+		t.Fatal("the process with a running background command was stopped as idle")
+	}
+	if end := waitEnded(t, obs, "b1"); end.Status != executor.BackgroundCompleted {
+		t.Fatalf("ended as Claude Code reported: %+v", end)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for h.pid(id) != 0 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if h.pid(id) != 0 {
+		t.Fatal("once the command ended, the idle process stops")
+	}
+}

@@ -23,39 +23,76 @@ const EventNodeBackgroundTasks = "task.node.background_tasks.updated"
 
 var _ executor.BackgroundObserver = (*Observer)(nil)
 
+// backgroundKeeper is a regular observer that says whether it kept a background task (runrecord.Recorder).
+type backgroundKeeper interface {
+	KeepBackgroundTask(agentID uuid.UUID, t executor.BackgroundTask) error
+}
+
+// backgroundRetries are the waits before each new try to keep a background task's state that could not be kept: a
+// start, stop or end that is lost leaves the task recorded as running (until a list read finds no process follows
+// it). Trying again with the same state is safe: only the first recorded end counts.
+var backgroundRetries = []time.Duration{time.Second, 3 * time.Second, 10 * time.Second, 30 * time.Second}
+
 // BackgroundTask implements executor.BackgroundObserver: a task of a task instance is kept on the task turn that
-// started it, and the node's running list goes to the task's event stream; other tasks take the regular path.
+// started it, and the node's running list goes to the task's event stream; other tasks take the regular path. A state
+// that could not be kept (the database did not answer in time) is tried again in the background (backgroundRetries).
 func (o *Observer) BackgroundTask(runtime uuid.UUID, t executor.BackgroundTask) {
+	err := o.keepBackgroundTask(runtime, t)
+	if err == nil {
+		return
+	}
+	o.failed(runtime, &t.RunID, err)
+	retries := o.BackgroundRetries
+	if retries == nil {
+		retries = backgroundRetries
+	}
+	go func() {
+		for i, wait := range retries {
+			time.Sleep(wait)
+			err := o.keepBackgroundTask(runtime, t)
+			if err == nil {
+				if o.Log != nil {
+					o.Log.Info("kept the background task on a later try", "runtimeId", runtime, "taskId", t.ID, "status", t.Status, "try", i+2)
+				}
+				return
+			}
+			if i == len(retries)-1 && o.Log != nil {
+				o.Log.Warn("gave up keeping the background task", "runtimeId", runtime, "taskId", t.ID, "status", t.Status, "err", err)
+			}
+		}
+	}()
+}
+
+// keepBackgroundTask keeps the task's state once; an error says it was not kept.
+func (o *Observer) keepBackgroundTask(runtime uuid.UUID, t executor.BackgroundTask) error {
 	ctx, cancel := context.WithTimeout(context.Background(), o.Timeout)
 	defer cancel()
 	_, err := o.Store.TaskInstance(ctx, runtime)
 	if store.IsNotFound(err) {
-		if b, ok := o.Normal.(executor.BackgroundObserver); ok {
+		switch b := o.Normal.(type) {
+		case backgroundKeeper:
+			return b.KeepBackgroundTask(runtime, t)
+		case executor.BackgroundObserver:
 			b.BackgroundTask(runtime, t)
 		}
-		return
+		return nil
 	}
 	if err != nil {
-		o.failed(runtime, &t.RunID, err)
-		return
+		return err
 	}
 	turn, err := o.Store.TaskTurn(ctx, t.RunID)
 	if err == nil && turn.RuntimeID != runtime {
 		err = errors.New("the task turn does not match the runtime instance")
 	}
 	if err != nil {
-		o.failed(runtime, &t.RunID, err)
-		return
+		return err
 	}
 	stored := runrecord.StoredBackgroundTask(runtime, t)
 	stored.TaskTurnID = &turn.ID
 	if err := o.Store.SaveBackgroundTask(ctx, stored); err != nil {
-		o.failed(runtime, &t.RunID, err)
-		return
+		return err
 	}
-	if err := EmitNodeBackgroundTasks(ctx, o.Store, turn); err != nil {
-		o.failed(runtime, &t.RunID, err)
-	}
+	return EmitNodeBackgroundTasks(ctx, o.Store, turn)
 }
 
 var _ executor.CallObserver = (*Observer)(nil)

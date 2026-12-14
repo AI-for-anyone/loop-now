@@ -16,18 +16,26 @@ var _ executor.BackgroundObserver = (*Recorder)(nil)
 // BackgroundTask implements executor.BackgroundObserver: it keeps the task's state on the run that started it, then
 // calls BackgroundChanged.
 func (r *Recorder) BackgroundTask(agentID uuid.UUID, t executor.BackgroundTask) {
+	if err := r.KeepBackgroundTask(agentID, t); err != nil {
+		r.Log.Warn("failed to keep the background task", "agentId", agentID, "runId", t.RunID, "taskId", t.ID, "err", err)
+	}
+}
+
+// KeepBackgroundTask is BackgroundTask, with the error when the task's state could not be kept (BackgroundChanged is
+// then not called).
+func (r *Recorder) KeepBackgroundTask(agentID uuid.UUID, t executor.BackgroundTask) error {
 	ctx, cancel := context.WithTimeout(context.Background(), writeTimeout)
 	defer cancel()
 	stored := StoredBackgroundTask(agentID, t)
 	run := t.RunID
 	stored.RunID = &run
 	if err := r.Store.SaveBackgroundTask(ctx, stored); err != nil {
-		r.Log.Warn("failed to keep the background task", "agentId", agentID, "runId", t.RunID, "taskId", t.ID, "err", err)
-		return
+		return err
 	}
 	if r.BackgroundChanged != nil {
 		r.BackgroundChanged(agentID, t.RunID)
 	}
+	return nil
 }
 
 // SettleUnfollowed ends the tasks among running (recorded as running) that no runtime process follows any more,

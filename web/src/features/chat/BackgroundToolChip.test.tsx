@@ -255,7 +255,7 @@ describe('BackgroundToolChips in mono skin', () => {
 
     await user.click(screen.getByRole('button', { name: 'Bash Outcome unknown: sleep 700' }))
     const lostDialog = await screen.findByRole('dialog', { name: 'Background task' })
-    expect(lostDialog).toHaveTextContent('The CLI exited unexpectedly or Loop Now restarted')
+    expect(lostDialog).toHaveTextContent('The CLI exited unexpectedly, Loop Now restarted, or its end could not be recorded')
   })
 
   it('treats background_task_ended as already stopped without showing an error alert', async () => {

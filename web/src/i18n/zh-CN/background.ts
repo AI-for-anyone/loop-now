@@ -52,7 +52,7 @@ export const background = {
       shutdown: 'Loop Now 退出时停止',
       task_limit: '超过等待上限，自动停止',
     } satisfies Record<NonNullable<Task['stopReason']>, string>,
-    unknownHint: 'CLI 意外退出或 Loop Now 重启过，不知道它最后怎样了',
+    unknownHint: 'CLI 意外退出、Loop Now 重启过，或它的结束没能记下，不知道它最后怎样了',
     // Ended as unknown after a stop was asked for: the CLI never confirmed the task ended.
     stopUnknown: '停止结果未知',
     stopUnknownHint: '已经要求停止，但 CLI 30 秒内没有确认它停下了',
