@@ -102,3 +102,37 @@ func TestStreamedTurnTextIsWrittenInFewRows(t *testing.T) {
 		t.Fatalf("after the reply: %d text events, last %q", rows, last)
 	}
 }
+
+// A reply that keeps streaming text marks its task as changed now and then (TaskTouchInterval), not once per chunk: the
+// task list sorts by the time of the last change and shows it.
+func TestStreamingTurnTouchesItsTaskNowAndThen(t *testing.T) {
+	s, id, p := fixture(t, false)
+	ctx := context.Background()
+	s.Options.TextWriteInterval = 10 * time.Millisecond
+	s.Options.TaskTouchInterval = 100 * time.Millisecond
+	if e := s.blockTask(ctx, id, uuid.Nil, taskmodel.ReasonRunFailed, "needs a retry"); e != nil {
+		t.Fatal(e)
+	}
+	if e := s.DeliverInbox(ctx, store.NewInboxMessage{ID: uuid.New(), From: store.ConsoleParty, To: store.Party{Kind: "agent", ID: p.ID, RuntimeID: p.RuntimeID}, Text: "Explain where things stand", WhenBusy: "queue"}); e != nil {
+		t.Fatal(e)
+	}
+	var running, streamed taskmodel.Record
+	s.Executor = &controlledExecutor{execute: func(ctx context.Context, r executor.Request, sink executor.Sink) (executor.Result, error) {
+		sink.Running(1, executor.Selection{})
+		running = current(t, s, id)
+		for range 100 {
+			sink.TextDelta("more ")
+			time.Sleep(5 * time.Millisecond)
+		}
+		time.Sleep(50 * time.Millisecond)
+		streamed = current(t, s, id)
+		return executor.Result{Outcome: "completed", Text: strings.Repeat("more ", 100)}, nil
+	}}
+	if e := s.driveInbox(ctx, p.RuntimeID); e != nil {
+		t.Fatal(e)
+	}
+	touches := streamed.View.Task.Version - running.View.Task.Version
+	if touches < 2 || touches > 10 || !streamed.View.Task.UpdatedAt.After(running.View.Task.UpdatedAt) {
+		t.Fatalf("half a second of streaming marked the task changed %d times (updated %v -> %v)", touches, running.View.Task.UpdatedAt, streamed.View.Task.UpdatedAt)
+	}
+}

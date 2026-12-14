@@ -45,6 +45,16 @@ type Options struct {
 	ReconcileInterval             time.Duration
 	// TextWriteInterval is the shortest time between two writes of a running turn's streamed text; 0 means 250 ms.
 	TextWriteInterval time.Duration
+	// TaskTouchInterval is how often a turn that keeps streaming text marks its task as changed (store.TouchTask); 0
+	// means 30 seconds.
+	TaskTouchInterval time.Duration
+}
+
+func (o Options) taskTouchInterval() time.Duration {
+	if o.TaskTouchInterval > 0 {
+		return o.TaskTouchInterval
+	}
+	return 30 * time.Second
 }
 
 func (o Options) textWriteInterval() time.Duration {

@@ -647,9 +647,11 @@ type turnSink struct {
 	turn    store.TaskTurn
 	mu      sync.Mutex
 	text    string
-	// saved is the text last written, at lastWrite, with its event (0 for none).
+	// saved is the text last written, at lastWrite, with its event (0 for none); lastTouch is when the task was last
+	// marked as changed for it.
 	saved     string
 	lastWrite time.Time
+	lastTouch time.Time
 	textEvent int64
 	writing   bool
 	finished  bool
@@ -722,12 +724,27 @@ func (t *turnSink) writeText() {
 		event, err := t.service.Store.SaveTaskTurnText(ctx, t.turn.TaskID, t.turn.ID, text, replaced)
 		cancel()
 		t.mu.Lock()
+		touch := false
 		if err == nil {
 			t.saved, t.textEvent = text, event
+			// The turn's start already marked the task as changed; a reply that goes on streaming marks it again
+			// now and then, so the task list keeps showing it as busy.
+			if t.lastTouch.IsZero() {
+				t.lastTouch = time.Now()
+			} else if event != 0 && time.Since(t.lastTouch) >= t.service.Options.taskTouchInterval() {
+				t.lastTouch, touch = time.Now(), true
+			}
 		}
 		t.mu.Unlock()
 		if err != nil && t.ctx.Err() == nil {
 			t.warn(err)
+		}
+		if touch {
+			ctx, cancel := context.WithTimeout(t.ctx, t.service.Options.recordTimeout())
+			if err := t.service.Store.TouchTask(ctx, t.turn.TaskID); err != nil && t.ctx.Err() == nil {
+				t.warn(err)
+			}
+			cancel()
 		}
 	}
 }

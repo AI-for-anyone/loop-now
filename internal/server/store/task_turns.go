@@ -290,6 +290,19 @@ func (s *Store) SaveTaskTurnText(ctx context.Context, taskID, turnID uuid.UUID, 
 	return event, err
 }
 
+// TouchTask records that the task changed now (its version and update time, with a task.updated event), unless it
+// has ended. A reply that keeps streaming text does so now and then (tasks.Options.TaskTouchInterval): the text is not
+// part of the task's document, but the task list sorts by the time of the last change and shows it.
+func (s *Store) TouchTask(ctx context.Context, id uuid.UUID) error {
+	_, err := s.MutateTask(ctx, id, nil, func(m *TaskMutation) (any, error) {
+		if m.Record.Ended() {
+			m.Unchanged()
+		}
+		return nil, nil
+	})
+	return err
+}
+
 // DropTaskTurnTextEvent removes the last event SaveTaskTurnText wrote for a turn once the turn's end has written its
 // final text.
 func (s *Store) DropTaskTurnTextEvent(ctx context.Context, taskID uuid.UUID, event int64) error {
