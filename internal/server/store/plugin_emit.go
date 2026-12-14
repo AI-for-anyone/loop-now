@@ -428,11 +428,21 @@ func (e *pluginEmitter) lifecycle(ctx context.Context, id uuid.UUID) error {
 				status = text("outcome")
 			}
 			var in, out, read, write, total int64
-			if err := e.tx.QueryRow(ctx, `SELECT coalesce(sum(input), 0), coalesce(sum(output), 0), coalesce(sum(cache_read), 0),
-					coalesce(sum(cache_write), 0), coalesce(sum(total), 0)
-				FROM usage_records u WHERE ($1 IS NOT NULL AND u.run_id = $1) OR ($1 IS NULL AND u.task_turn_id = $2)`, runID, turn).
-				Scan(&in, &out, &read, &write, &total); err != nil {
-				return err
+			// One statement per owner, so each reads its index (usage_records_by_run or usage_records_by_turn) inside
+			// this write transaction instead of every usage row.
+			const sums = `SELECT coalesce(sum(input), 0), coalesce(sum(output), 0), coalesce(sum(cache_read), 0),
+					coalesce(sum(cache_write), 0), coalesce(sum(total), 0) FROM usage_records u `
+			var row *db.Row
+			switch {
+			case runID != nil:
+				row = e.tx.QueryRow(ctx, sums+`WHERE u.run_id = $1`, *runID)
+			case turn != nil:
+				row = e.tx.QueryRow(ctx, sums+`WHERE u.task_turn_id = $1`, *turn)
+			}
+			if row != nil {
+				if err := row.Scan(&in, &out, &read, &write, &total); err != nil {
+					return err
+				}
 			}
 			data["status"] = status
 			data["endReason"] = value("endReason")

@@ -589,8 +589,24 @@ func (s *Store) TaskCleanupStates(ctx context.Context, statuses []string) ([]Tas
 	})
 }
 
+// TaskEvents returns up to limit events after the position after, in order: a task's (taskID), a project's (projectID)
+// or every task's (both nil). Each shape is its own statement so it reads its index (task_events_task,
+// task_events_project or the row id) from the position on; one statement with "$1 IS NULL OR task_id=$1" read every
+// later row of every task instead, which on a large table took seconds for a stream of a quiet task.
 func (s *Store) TaskEvents(ctx context.Context, taskID, projectID *uuid.UUID, after int64, limit int) ([]TaskEvent, error) {
-	rows, err := s.Pool.Query(ctx, `SELECT id,task_id,project_id,type,data,created_at FROM task_events WHERE ($1 IS NULL OR task_id=$1) AND ($2 IS NULL OR project_id=$2) AND id>$3 ORDER BY id LIMIT $4`, taskID, projectID, after, limit)
+	const columns = `SELECT id,task_id,project_id,type,data,created_at FROM task_events `
+	var rows *db.Rows
+	var err error
+	switch {
+	case taskID != nil && projectID != nil:
+		rows, err = s.Pool.Query(ctx, columns+`WHERE task_id=$1 AND project_id=$2 AND id>$3 ORDER BY id LIMIT $4`, *taskID, *projectID, after, limit)
+	case taskID != nil:
+		rows, err = s.Pool.Query(ctx, columns+`WHERE task_id=$1 AND id>$2 ORDER BY id LIMIT $3`, *taskID, after, limit)
+	case projectID != nil:
+		rows, err = s.Pool.Query(ctx, columns+`WHERE project_id=$1 AND id>$2 ORDER BY id LIMIT $3`, *projectID, after, limit)
+	default:
+		rows, err = s.Pool.Query(ctx, columns+`WHERE id>$1 ORDER BY id LIMIT $2`, after, limit)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -600,9 +616,23 @@ func (s *Store) TaskEvents(ctx context.Context, taskID, projectID *uuid.UUID, af
 		return e, err
 	})
 }
+
+// TaskEventPosition returns the position of the last event of a task, of a project, or of every task (both nil); 0
+// when there is none. Like TaskEvents, each shape is its own statement so it reads the last entry of its index.
 func (s *Store) TaskEventPosition(ctx context.Context, taskID, projectID *uuid.UUID) (int64, error) {
+	var row *db.Row
+	switch {
+	case taskID != nil && projectID != nil:
+		row = s.Pool.QueryRow(ctx, `SELECT coalesce(max(id),0) FROM task_events WHERE task_id=$1 AND project_id=$2`, *taskID, *projectID)
+	case taskID != nil:
+		row = s.Pool.QueryRow(ctx, `SELECT coalesce(max(id),0) FROM task_events WHERE task_id=$1`, *taskID)
+	case projectID != nil:
+		row = s.Pool.QueryRow(ctx, `SELECT coalesce(max(id),0) FROM task_events WHERE project_id=$1`, *projectID)
+	default:
+		row = s.Pool.QueryRow(ctx, `SELECT coalesce(max(id),0) FROM task_events`)
+	}
 	var pos int64
-	err := s.Pool.QueryRow(ctx, `SELECT coalesce(max(id),0) FROM task_events WHERE ($1 IS NULL OR task_id=$1) AND ($2 IS NULL OR project_id=$2)`, taskID, projectID).Scan(&pos)
+	err := row.Scan(&pos)
 	return pos, err
 }
 func TaskEventID(e TaskEvent) string { return strconv.FormatInt(e.ID, 10) }
@@ -614,18 +644,27 @@ func decodeTaskJSON(raw []byte, out any) error {
 }
 func encodeTaskJSON(value any) ([]byte, error) { return json.Marshal(value) }
 
-// TaskSnapshot reads the task aggregate's snapshot and the event checkpoint under a lock, so that two independent
-// queries cannot miss a concurrent update.
+// TaskSnapshot reads the task's detail and the position of its last event in one read transaction, so the two cannot
+// miss a change committed between them; it does not take the write connection.
 func (s *Store) TaskSnapshot(ctx context.Context, id uuid.UUID) (taskmodel.Detail, int64, error) {
 	var detail taskmodel.Detail
 	var position int64
-	_, err := s.MutateTask(ctx, id, nil, func(m *TaskMutation) (any, error) {
-		m.Unchanged()
-		detail = m.Record.View
-		if err := s.ProjectTaskSleepsTx(ctx, m.Tx, &detail); err != nil {
-			return nil, err
+	err := s.Pool.ReadTx(ctx, func(tx *db.Tx) error {
+		var raw []byte
+		var name string
+		if err := tx.QueryRow(ctx, `SELECT t.document,p.name FROM task_records t JOIN projects p ON p.id=t.project_id WHERE t.id=$1`, id).Scan(&raw, &name); err != nil {
+			return notFoundIfNoRows(err, "Task")
 		}
-		return nil, m.Tx.QueryRow(ctx, `SELECT coalesce(max(id),0) FROM task_events WHERE task_id=$1`, id).Scan(&position)
+		var r taskmodel.Record
+		if err := decodeTaskJSON(raw, &r); err != nil {
+			return err
+		}
+		r.View.Task.Link = taskLink(name, id)
+		detail = r.View
+		if err := s.ProjectTaskSleepsTx(ctx, tx, &detail); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `SELECT coalesce(max(id),0) FROM task_events WHERE task_id=$1`, id).Scan(&position)
 	})
 	return detail, position, err
 }
