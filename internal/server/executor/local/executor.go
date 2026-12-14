@@ -111,6 +111,9 @@ type Options struct {
 	// BackgroundStopWait is how long stopping background tasks waits for the runtime to report their end before
 	// returning them as they are; 0 means 3 seconds.
 	BackgroundStopWait time.Duration
+	// BackgroundStopSettle is how long after a stop was asked for a background task still running ends as unknown:
+	// the runtime did not confirm the end (or did not answer); 0 means 30 seconds.
+	BackgroundStopSettle time.Duration
 	// ACPBackgroundWait is how long a task instance's turn that waits for its background tasks (after its prompt has
 	// returned, on any runtime) may hear nothing from the runtime before it stops them (task_limit) and ends; 0 means 30
 	// minutes.

@@ -23,39 +23,76 @@ const EventNodeBackgroundTasks = "task.node.background_tasks.updated"
 
 var _ executor.BackgroundObserver = (*Observer)(nil)
 
+// backgroundKeeper is a regular observer that says whether it kept a background task (runrecord.Recorder).
+type backgroundKeeper interface {
+	KeepBackgroundTask(agentID uuid.UUID, t executor.BackgroundTask) error
+}
+
+// backgroundRetries are the waits before each new try to keep a background task's state that could not be kept: a
+// start, stop or end that is lost leaves the task recorded as running (until a list read finds no process follows
+// it). Trying again with the same state is safe: only the first recorded end counts.
+var backgroundRetries = []time.Duration{time.Second, 3 * time.Second, 10 * time.Second, 30 * time.Second}
+
 // BackgroundTask implements executor.BackgroundObserver: a task of a task instance is kept on the task turn that
-// started it, and the node's running list goes to the task's event stream; other tasks take the regular path.
+// started it, and the node's running list goes to the task's event stream; other tasks take the regular path. A state
+// that could not be kept (the database did not answer in time) is tried again in the background (backgroundRetries).
 func (o *Observer) BackgroundTask(runtime uuid.UUID, t executor.BackgroundTask) {
+	err := o.keepBackgroundTask(runtime, t)
+	if err == nil {
+		return
+	}
+	o.failed(runtime, &t.RunID, err)
+	retries := o.BackgroundRetries
+	if retries == nil {
+		retries = backgroundRetries
+	}
+	go func() {
+		for i, wait := range retries {
+			time.Sleep(wait)
+			err := o.keepBackgroundTask(runtime, t)
+			if err == nil {
+				if o.Log != nil {
+					o.Log.Info("kept the background task on a later try", "runtimeId", runtime, "taskId", t.ID, "status", t.Status, "try", i+2)
+				}
+				return
+			}
+			if i == len(retries)-1 && o.Log != nil {
+				o.Log.Warn("gave up keeping the background task", "runtimeId", runtime, "taskId", t.ID, "status", t.Status, "err", err)
+			}
+		}
+	}()
+}
+
+// keepBackgroundTask keeps the task's state once; an error says it was not kept.
+func (o *Observer) keepBackgroundTask(runtime uuid.UUID, t executor.BackgroundTask) error {
 	ctx, cancel := context.WithTimeout(context.Background(), o.Timeout)
 	defer cancel()
 	_, err := o.Store.TaskInstance(ctx, runtime)
 	if store.IsNotFound(err) {
-		if b, ok := o.Normal.(executor.BackgroundObserver); ok {
+		switch b := o.Normal.(type) {
+		case backgroundKeeper:
+			return b.KeepBackgroundTask(runtime, t)
+		case executor.BackgroundObserver:
 			b.BackgroundTask(runtime, t)
 		}
-		return
+		return nil
 	}
 	if err != nil {
-		o.failed(runtime, &t.RunID, err)
-		return
+		return err
 	}
 	turn, err := o.Store.TaskTurn(ctx, t.RunID)
 	if err == nil && turn.RuntimeID != runtime {
 		err = errors.New("the task turn does not match the runtime instance")
 	}
 	if err != nil {
-		o.failed(runtime, &t.RunID, err)
-		return
+		return err
 	}
 	stored := runrecord.StoredBackgroundTask(runtime, t)
 	stored.TaskTurnID = &turn.ID
 	if err := o.Store.SaveBackgroundTask(ctx, stored); err != nil {
-		o.failed(runtime, &t.RunID, err)
-		return
+		return err
 	}
-	if err := EmitNodeBackgroundTasks(ctx, o.Store, turn); err != nil {
-		o.failed(runtime, &t.RunID, err)
-	}
+	return EmitNodeBackgroundTasks(ctx, o.Store, turn)
 }
 
 var _ executor.CallObserver = (*Observer)(nil)
@@ -175,7 +212,23 @@ func (s *Service) NodeBackgroundTasks(ctx context.Context, p auth.Principal, tas
 	if err != nil {
 		return apitypes.TaskNodeBackgroundTasks{}, err
 	}
-	return NodeBackgroundTasks(ctx, s.Store, task, node, target.RuntimeID)
+	running, err := s.Store.RunningNodeBackgroundTasks(ctx, node)
+	if err != nil {
+		return apitypes.TaskNodeBackgroundTasks{}, err
+	}
+	// Those no runtime process follows any more (their process went away without their end being recorded) end now as
+	// unknown.
+	kept, ended, err := runrecord.SettleUnfollowed(ctx, s.Store, s.Executor, running, executor.BackgroundUnknown, nil, false)
+	if err != nil {
+		return apitypes.TaskNodeBackgroundTasks{}, err
+	}
+	out := apitypes.TaskNodeBackgroundTasks{TaskID: task, NodeRunID: node, RuntimeID: target.RuntimeID, Tasks: apitypes.FromBackgroundTasks(kept)}
+	if len(ended) > 0 {
+		if err := s.Store.AppendTaskEvent(ctx, task, EventNodeBackgroundTasks, out); err != nil {
+			return apitypes.TaskNodeBackgroundTasks{}, err
+		}
+	}
+	return out, nil
 }
 
 // StopNodeBackgroundTask stops one background task a node's turns started, for a person; the node's turn goes on.
@@ -215,11 +268,29 @@ func (s *Service) StopAllNodeBackgroundTasks(ctx context.Context, p auth.Princip
 }
 
 // stopNodeTask asks the executor to stop a task on the node's instance and answers it as its record keeps it then; a
-// task that ended meanwhile answers its end.
+// task that ended meanwhile answers its end. One that no runtime process follows any more ends at once, as stopped by
+// the person, and the node's list goes to the task's event stream.
 func (s *Service) stopNodeTask(ctx context.Context, target store.TaskConsoleLineage, t store.BackgroundTask) (apitypes.BackgroundTask, error) {
 	if stopper, ok := s.Executor.(executor.BackgroundStopper); ok {
-		if _, err := stopper.StopBackground(ctx, target.RuntimeID, t.NativeID, executor.StopByPerson); err != nil && !errors.Is(err, executor.ErrBackgroundNotFound) {
+		_, err := stopper.StopBackground(ctx, target.RuntimeID, t.NativeID, executor.StopByPerson)
+		if err != nil && !errors.Is(err, executor.ErrBackgroundNotFound) {
 			return apitypes.BackgroundTask{}, err
+		}
+		if err != nil {
+			reason := executor.StopByPerson
+			_, ended, err := runrecord.SettleUnfollowed(ctx, s.Store, s.Executor, []store.BackgroundTask{t}, executor.BackgroundStopped, &reason, true)
+			if err != nil {
+				return apitypes.BackgroundTask{}, err
+			}
+			if len(ended) > 0 && t.TaskTurnID != nil {
+				turn, err := s.Store.TaskTurn(ctx, *t.TaskTurnID)
+				if err == nil {
+					err = EmitNodeBackgroundTasks(ctx, s.Store, turn)
+				}
+				if err != nil {
+					return apitypes.BackgroundTask{}, err
+				}
+			}
 		}
 	}
 	stored, err := s.Store.BackgroundTaskByKey(ctx, t.Key)

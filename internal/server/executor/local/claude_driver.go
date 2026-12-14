@@ -678,19 +678,32 @@ func firstLine(s string) string {
 	return s
 }
 
-// stopBackground asks Claude Code to stop each task (control request stop_task).
-func (cd claudeDriver) stopBackground(ctx context.Context, p *proc, ids []string) error {
+// stopBackground asks Claude Code to stop each task (control request stop_task). A task it does not have running is
+// gone: completed or failed when it says the task ended so, otherwise stopped.
+func (cd claudeDriver) stopBackground(ctx context.Context, p *proc, ids []string) (map[string]string, error) {
 	cp := claudeOf(p)
 	if cp == nil {
-		return nil
+		return nil, nil
 	}
+	gone := map[string]string{}
 	var errs []error
 	for _, id := range ids {
-		if err := cp.StopTask(ctx, id); err != nil {
+		err := cp.StopTask(ctx, id)
+		var notRunning *ccstream.TaskNotRunningError
+		switch {
+		case errors.As(err, &notRunning):
+			gone[id] = executor.BackgroundStopped
+			switch notRunning.Status {
+			case "completed":
+				gone[id] = executor.BackgroundCompleted
+			case "failed":
+				gone[id] = executor.BackgroundFailed
+			}
+		case err != nil:
 			errs = append(errs, err)
 		}
 	}
-	return errors.Join(errs...)
+	return gone, errors.Join(errs...)
 }
 
 // savedSession is the transcript claude writes for the process's session, once it is on disk: claude writes it as the

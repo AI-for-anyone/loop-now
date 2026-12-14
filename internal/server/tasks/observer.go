@@ -19,6 +19,9 @@ type Observer struct {
 	Normal  executor.Observer
 	Timeout time.Duration
 	Log     *slog.Logger
+	// BackgroundRetries are the waits before each new try to keep a background task's state; nil means
+	// backgroundRetries.
+	BackgroundRetries []time.Duration
 }
 
 func (o *Observer) Event(runtime uuid.UUID, run *uuid.UUID, e executor.Event) {

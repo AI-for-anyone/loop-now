@@ -68,6 +68,8 @@ describe('groupBackgroundTasks', () => {
     expect(shownBackgroundState({ status: 'running', stopRequestedAt: null })).toBe('running')
     expect(shownBackgroundState({ status: 'running', stopRequestedAt: '2026-10-12T08:01:00Z' })).toBe('stopping')
     expect(shownBackgroundState({ status: 'completed', stopRequestedAt: '2026-10-12T08:01:00Z' })).toBe('completed')
+    expect(shownBackgroundState({ status: 'unknown', stopRequestedAt: null })).toBe('unknown')
+    expect(shownBackgroundState({ status: 'unknown', stopRequestedAt: '2026-10-12T08:01:00Z' })).toBe('stopUnknown')
 
     expect(backgroundStatusText('running')).toBe('Running in the background')
     expect(backgroundStatusText('stopping')).toBe('Stopping…')
@@ -75,5 +77,6 @@ describe('groupBackgroundTasks', () => {
     expect(backgroundStatusText('failed')).toBe('Failed in the background')
     expect(backgroundStatusText('stopped')).toBe('Stopped')
     expect(backgroundStatusText('unknown')).toBe('Outcome unknown')
+    expect(backgroundStatusText('stopUnknown')).toBe('Stop not confirmed')
   })
 })

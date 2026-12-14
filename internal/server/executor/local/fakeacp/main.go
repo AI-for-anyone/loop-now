@@ -50,6 +50,10 @@
 //	                  task-completed-<task id>, text "background done", turn_completed with its usage) once no prompt of
 //	                  the client runs. With none running, that prompt is announced before the task's end, as the real one
 //	                  does.
+//	fake:losetasks    Grok forgets its background tasks without a word (no task_completed; killing one answers outcome
+//	                  not_found, as grok 2.0.5 does for a task it does not have), then reply lost. FAKEACP_KILL_SILENT=1
+//	                  leaves _x.ai/task/kill unanswered and the task running; =<command> does so only for the task
+//	                  running that command.
 //	fake:calls        two model calls, each ended by usage_update as agy 1.5.14 sends them (used 12000 then 12500, size
 //	                  1048576): a thought 40 ms after the prompt, an execute tool call, the first usage_update 80 ms on,
 //	                  the tool's end 60 ms after it; 40 ms on the reply, streamed over 80 ms, and the second
@@ -381,6 +385,19 @@ func (s *server) grokTaskList(sid string, ended *grokTask, exit any) map[string]
 		list = append(list, map[string]any{"task_id": ended.id, "command": ended.command, "description": "Run it", "kind": "bash", "status": "completed", "exit_code": exit})
 	}
 	return map[string]any{"sessionUpdate": "background_tasks", "tasks": list}
+}
+
+// killSilent reports whether _x.ai/task/kill of the task id goes unanswered (FAKEACP_KILL_SILENT: 1 for every task, or
+// the command of the one task).
+func (s *server) killSilent(id string) bool {
+	silent := os.Getenv("FAKEACP_KILL_SILENT")
+	if silent == "1" {
+		return true
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t := s.tasks[id]
+	return silent != "" && t != nil && t.command == silent
 }
 
 // endGrokTask ends a background task, by its time or killed, and has Grok reply by itself once no prompt runs.
@@ -740,6 +757,9 @@ func (s *server) request(id json.RawMessage, method string, p map[string]any) {
 		s.mu.Unlock()
 		s.result(id, map[string]any{"configOptions": opts})
 	case "_x.ai/task/kill":
+		if s.killSilent(str("taskId")) {
+			return // no answer, and the task goes on
+		}
 		sid, task := str("sessionId"), str("taskId")
 		s.mu.Lock()
 		known := s.sessions[sid] != nil
@@ -906,6 +926,14 @@ func (s *server) prompt(id json.RawMessage, ss *session, p map[string]any, cance
 		}
 		reply("backgrounded")
 		s.update(ss.ID, usage())
+	case "fake:losetasks":
+		s.mu.Lock()
+		for id, t := range s.tasks {
+			t.timer.Stop()
+			delete(s.tasks, id)
+		}
+		s.mu.Unlock()
+		reply("lost")
 	case "fake:bgtask":
 		durText, command, _ := strings.Cut(arg, " ")
 		dur, _ := time.ParseDuration(durText)

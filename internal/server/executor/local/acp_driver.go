@@ -738,29 +738,35 @@ func acpInputChange(raw json.RawMessage) (string, bool) {
 	return "", false
 }
 
-// stopBackground stops tasks with the agent's means: Grok kills each (_x.ai/task/kill); Antigravity has no means to
-// stop one, so session/cancel ends all of the session's background commands, each recorded with the reason of this
-// stop.
-func (ad acpDriver) stopBackground(ctx context.Context, p *proc, ids []string) error {
+// stopBackground stops tasks with the agent's means: Grok kills each (_x.ai/task/kill), and one it does not have is
+// gone, as stopped; Antigravity has no means to stop one, so session/cancel ends all of the session's background
+// commands, each recorded with the reason of this stop.
+func (ad acpDriver) stopBackground(ctx context.Context, p *proc, ids []string) (map[string]string, error) {
 	ap := acpOf(p)
 	if ap == nil || len(ids) == 0 {
-		return nil
+		return nil, nil
 	}
 	if ad.f.background != nil {
 		reason := p.bgStopReason(ids[0])
 		for _, t := range ad.e.bgRunning(p) {
 			p.bgSetStopReason(t.ID, reason)
 		}
-		return ap.CancelBackground(ap.sessionID)
+		return nil, ap.CancelBackground(ap.sessionID)
 	}
+	gone := map[string]string{}
 	var errs []error
 	for _, id := range ids {
-		if err := ap.KillTask(ctx, ap.sessionID, id); err != nil {
+		if has, err := ap.KillTask(ctx, ap.sessionID, id); err != nil {
 			errs = append(errs, err)
+		} else if !has {
+			gone[id] = executor.BackgroundStopped
 		}
 	}
-	return errors.Join(errs...)
+	return gone, errors.Join(errs...)
 }
+
+// stopsAllAtOnce: Antigravity's only means, session/cancel, ends all of the session's background commands.
+func (ad acpDriver) stopsAllAtOnce(*proc) bool { return ad.f.background != nil }
 
 // acpObserver records the usage an ACP agent reports with each prompt's result as one record of the turn, which covers
 // the model calls the agent says the prompt made (Grok does, Antigravity does not). Only what the agent sends is used:

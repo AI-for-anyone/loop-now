@@ -18,6 +18,20 @@ import (
 // bgTask records a background task the run started, the way the run recorder keeps the executor's reports.
 func (e *env) bgTask(run uuid.UUID, native, status string) store.BackgroundTask {
 	e.t.Helper()
+	return e.saveTask(run, native, status, status == "running")
+}
+
+// lostTask records a background task as running that no runtime process follows: its process went away and its end
+// was never recorded.
+func (e *env) lostTask(run uuid.UUID, native string) store.BackgroundTask {
+	e.t.Helper()
+	return e.saveTask(run, native, "running", false)
+}
+
+// saveTask records a background task; followed: the runtime's process follows it, from before it is recorded (as the
+// executor has a task it reports).
+func (e *env) saveTask(run uuid.UUID, native, status string, followed bool) store.BackgroundTask {
+	e.t.Helper()
 	t := store.BackgroundTask{Key: uuid.Must(uuid.NewV7()), AgentID: e.agent, RunID: &run, NativeID: native, Runtime: "claude-code",
 		Kind: "command", Label: "sleep 20; echo " + native, StartedAt: time.Now().UTC(), Status: "running"}
 	if status != "running" {
@@ -25,10 +39,26 @@ func (e *env) bgTask(run uuid.UUID, native, status string) store.BackgroundTask 
 		code := int64(0)
 		t.Status, t.EndedAt, t.ExitCode = status, &at, &code
 	}
+	if followed {
+		e.ex.follow(e.agent, t.Key)
+	}
 	if err := e.st.SaveBackgroundTask(context.Background(), t); err != nil {
 		e.t.Fatal(err)
 	}
 	return t
+}
+
+// waitStatusPushes waits until no push of the Agent's status is under way: one reads the running list, and so settles
+// the tasks no process follows, as any read does.
+func (e *env) waitStatusPushes() {
+	e.t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !e.svc.StatusPushesIdle() {
+		if time.Now().After(deadline) {
+			e.t.Fatal("status pushes still under way")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 func execTask(t store.BackgroundTask) executor.BackgroundTask {
@@ -255,5 +285,68 @@ func TestRestartOnNextMessageFlag(t *testing.T) {
 	e.ex.restart.Store(false)
 	if st, err := e.svc.Status(context.Background(), e.agent); err != nil || st.RestartOnNextMessage {
 		t.Fatalf("a task runs, the settings are the same: %+v %v", st, err)
+	}
+}
+
+// A task recorded as running that no runtime process follows any more (its process went away and its end was never
+// recorded) is settled the first time it is listed: it ends as unknown, leaves the running list, and the list and its
+// run are sent again. One a person stops ends as stopped by the person at once, alone or with the others.
+func TestUnfollowedBackgroundTasksAreSettled(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.mustSend("start them", "")
+	e.waitStarted("start them")
+	e.waitIdle()
+	run := e.history()[0].Run.ID
+	e.bgTask(run, "live", "running")
+	lost := e.lostTask(run, "lost")
+	st, err := e.svc.Status(ctx, e.agent)
+	if err != nil || len(st.BackgroundTasks) != 1 || st.BackgroundTasks[0].ID != "live" {
+		t.Fatalf("only the followed task is listed: %+v %v", st.BackgroundTasks, err)
+	}
+	if got, err := e.st.BackgroundTaskByKey(ctx, lost.Key); err != nil || got.Status != "unknown" || got.EndedAt == nil || got.StopReason != nil {
+		t.Fatalf("the unfollowed task ended as unknown: %+v %v", got, err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var list *apitypes.SseBackgroundTasksUpdated
+		for _, ev := range e.newestEvents() {
+			if ev.Type == apitypes.EventBackgroundTasksUpdated && list == nil {
+				list = &apitypes.SseBackgroundTasksUpdated{}
+				if err := json.Unmarshal(ev.Data, list); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if list != nil && len(list.Tasks) == 1 && list.Tasks[0].ID == "live" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the running list is sent again: %+v", list)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	// A status push still under way (after the list was sent again) would settle the next lost task as unknown first.
+	e.waitStatusPushes()
+	one := e.lostTask(run, "one")
+	out, err := e.svc.StopBackgroundTask(ctx, e.agent, "one", uuid.New())
+	var got apitypes.BackgroundTask
+	if err != nil || json.Unmarshal(out, &got) != nil || got.ID != "one" || got.Status != "stopped" || got.StopReason == nil || *got.StopReason != "person" ||
+		got.StopRequestedAt == nil || got.EndedAt == nil {
+		t.Fatalf("a stop of an unfollowed task ends it as stopped: %s %v", out, err)
+	}
+	if stored, _ := e.st.BackgroundTaskByKey(ctx, one.Key); stored.Status != "stopped" {
+		t.Fatalf("its record: %+v", stored)
+	}
+	e.waitStatusPushes()
+	e.lostTask(run, "two")
+	all, err := e.svc.StopAllBackgroundTasks(ctx, e.agent, uuid.New())
+	var list apitypes.BackgroundTaskList
+	if err != nil || json.Unmarshal(all, &list) != nil || len(list.Tasks) != 1 || list.Tasks[0].ID != "two" || list.Tasks[0].Status != "stopped" {
+		t.Fatalf("stop all ends the unfollowed tasks too: %s %v", all, err)
+	}
+	if st, err := e.svc.Status(ctx, e.agent); err != nil || len(st.BackgroundTasks) != 1 || st.BackgroundTasks[0].ID != "live" {
+		t.Fatalf("left running: %+v %v", st.BackgroundTasks, err)
 	}
 }

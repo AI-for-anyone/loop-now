@@ -54,7 +54,7 @@ export function latestBackgroundTasks(lists: Schemas['BackgroundTask'][][]): Sch
   return [...byId.values()].sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt))
 }
 
-export type ShownBackgroundState = Schemas['BackgroundTask']['status'] | 'stopping'
+export type ShownBackgroundState = Schemas['BackgroundTask']['status'] | 'stopping' | 'stopUnknown'
 
 export interface BackgroundToolGroup {
   key: string
@@ -64,13 +64,18 @@ export interface BackgroundToolGroup {
   tasks: Schemas['BackgroundTask'][]
 }
 
-// A running task with a pending stop request shows as stopping so it stays separate from tasks still running freely.
+// A running task with a pending stop request shows as stopping so it stays separate from tasks still running freely; an unknown end
+// after a stop request is a stop the CLI never confirmed.
 export function shownBackgroundState(task: Pick<Schemas['BackgroundTask'], 'status' | 'stopRequestedAt'>): ShownBackgroundState {
-  return task.status === 'running' && task.stopRequestedAt ? 'stopping' : task.status
+  if (task.stopRequestedAt && task.status === 'running') return 'stopping'
+  if (task.stopRequestedAt && task.status === 'unknown') return 'stopUnknown'
+  return task.status
 }
 
 export function backgroundStatusText(state: ShownBackgroundState): string {
-  return state === 'stopping' ? t.background.stopping : t.background.card.status[state]
+  if (state === 'stopping') return t.background.stopping
+  if (state === 'stopUnknown') return t.background.card.stopUnknown
+  return t.background.card.status[state]
 }
 
 export function backgroundTaskName(

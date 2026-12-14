@@ -47,6 +47,8 @@ type fakeExec struct {
 	stopBackground func(agentID uuid.UUID, id, reason string) (executor.BackgroundTask, error)
 	// restart is what RestartOnNextMessage answers.
 	restart atomic.Bool
+	// followed are the background tasks (record keys) each Agent's runtime process follows.
+	followed map[uuid.UUID]map[uuid.UUID]bool
 	// listed are the commands each Agent's CLI reported (the fake then implements executor.CommandReader); commandsSent
 	// are the names of the CLI commands it was sent. store gives a list the Agent's restart version when it is
 	// reported, as a CLI started with the Agent's current settings reports it.
@@ -90,6 +92,34 @@ func (f *fakeExec) listOld(agentID uuid.UUID, runtime string, at time.Time, comm
 
 func (f *fakeExec) RestartOnNextMessage(context.Context, uuid.UUID) (bool, error) {
 	return f.restart.Load(), nil
+}
+
+func (f *fakeExec) follow(agentID, key uuid.UUID) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.followed == nil {
+		f.followed = map[uuid.UUID]map[uuid.UUID]bool{}
+	}
+	if f.followed[agentID] == nil {
+		f.followed[agentID] = map[uuid.UUID]bool{}
+	}
+	f.followed[agentID][key] = true
+}
+
+func (f *fakeExec) unfollow(agentID, key uuid.UUID) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.followed[agentID], key)
+}
+
+func (f *fakeExec) FollowedBackground(agentID uuid.UUID) map[uuid.UUID]bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := map[uuid.UUID]bool{}
+	for k := range f.followed[agentID] {
+		out[k] = true
+	}
+	return out
 }
 
 func (f *fakeExec) StopBackground(_ context.Context, agentID uuid.UUID, id, reason string) (executor.BackgroundTask, error) {

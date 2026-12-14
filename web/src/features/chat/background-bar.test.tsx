@@ -104,7 +104,7 @@ describe('A background tool in a reply is a compact chip', () => {
   it.each([
     ['completed', { status: 'completed', exitCode: 0 }, 'Finished in the background', 'exit code 0'],
     ['stopped', { status: 'stopped', stopReason: 'settings_changed' }, 'Stopped', 'stopped when a settings change restarted the CLI'],
-    ['unknown', { status: 'unknown' }, 'Outcome unknown', 'Loop Now restarted, so how it ended is unknown'],
+    ['unknown', { status: 'unknown' }, 'Outcome unknown', 'its end could not be recorded, so how it ended is unknown'],
   ] as const)('an ended task (%s) says how it ended on the chip and why in its details', async (_, change, status, detail) => {
     const task = makeBackgroundTask({ label: 'tail -f app.log', ...change, endedAt: '2026-10-12T08:01:00Z' })
     const { user } = await renderChat({ messages: turn('Go', 'Started.', makeRun({ backgroundTasks: [task] })) })

@@ -90,13 +90,17 @@ type bgCommand struct {
 }
 
 // TerminateCommand stops a command running in the background (thread/backgroundTerminals/terminate) and reports
-// whether Codex terminated it; its end comes as usual. A command not running in the background is not terminated.
+// whether Codex terminated it (false: the app-server does not run it any more); its end comes as usual. A command not
+// running in the background is not terminated; one Codex gave no process id cannot be (an error).
 func (c *Client) TerminateCommand(ctx context.Context, itemID string) (bool, error) {
 	c.mu.Lock()
 	b := c.background[itemID]
 	c.mu.Unlock()
-	if b == nil || b.ProcessID == "" {
+	if b == nil {
 		return false, nil
+	}
+	if b.ProcessID == "" {
+		return false, errors.New("codexapp: Codex gave command " + itemID + " no process id to terminate it by")
 	}
 	var out struct {
 		Terminated bool `json:"terminated"`

@@ -62,3 +62,10 @@ func SetTestHookAfterRunEndPublished(h func(runID uuid.UUID)) {
 
 // ReconcileForTest runs one reconciliation right away.
 func (s *Service) ReconcileForTest(ctx context.Context) { s.reconcile(ctx) }
+
+// StatusPushesIdle reports whether no push of an Agent's status is under way.
+func (s *Service) StatusPushesIdle() bool {
+	s.overviewMu.Lock()
+	defer s.overviewMu.Unlock()
+	return len(s.overviewWorkers) == 0
+}

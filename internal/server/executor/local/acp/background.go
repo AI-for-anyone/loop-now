@@ -41,18 +41,23 @@ func (c *Client) SetSelfTurns(f func(about string) runturn.SelfTurn) {
 	c.mu.Unlock()
 }
 
-// KillTask stops one background task of the session (Grok's _x.ai/task/kill); its end comes as usual.
-func (c *Client) KillTask(ctx context.Context, sessionID, taskID string) error {
+// KillTask stops one background task of the session (Grok's _x.ai/task/kill); its end comes as usual. It reports false
+// when the agent does not have the task (outcome not_found, as grok 2.0.5 answers; its other outcomes are killed and
+// already_finished, whose end comes as usual).
+func (c *Client) KillTask(ctx context.Context, sessionID, taskID string) (bool, error) {
 	var out struct {
+		Result *struct {
+			Outcome string `json:"outcome"`
+		} `json:"result"`
 		Error *string `json:"error"`
 	}
 	if err := c.Call(ctx, "_x.ai/task/kill", map[string]any{"sessionId": sessionID, "taskId": taskID}, &out); err != nil {
-		return err
+		return false, err
 	}
 	if out.Error != nil && *out.Error != "" {
-		return errors.New("acp: the agent did not kill task " + taskID + ": " + *out.Error)
+		return false, errors.New("acp: the agent did not kill task " + taskID + ": " + *out.Error)
 	}
-	return nil
+	return out.Result == nil || out.Result.Outcome != "not_found", nil
 }
 
 // xai handles the agent's _x.ai notifications that matter: background tasks starting and ending, a prompt the agent

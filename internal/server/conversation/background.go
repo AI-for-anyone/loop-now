@@ -15,6 +15,7 @@ import (
 	"loop-now/internal/server/db"
 	"loop-now/internal/server/executor"
 	"loop-now/internal/server/reqid"
+	"loop-now/internal/server/runrecord"
 	"loop-now/internal/server/store"
 )
 
@@ -119,6 +120,46 @@ func (s *Service) BackgroundChanged(agentID, runID uuid.UUID) {
 	s.emitRun(ctx, agentID, runID)
 }
 
+// runningBackground returns the Agent's running background tasks. Those no runtime process follows any more (their
+// process went away without their end being recorded) end now as unknown, and the running list and their runs are sent
+// again.
+func (s *Service) runningBackground(ctx context.Context, agentID uuid.UUID) ([]store.BackgroundTask, error) {
+	running, err := s.st.RunningBackgroundTasks(ctx, agentID)
+	if err != nil {
+		return nil, err
+	}
+	kept, ended, err := runrecord.SettleUnfollowed(ctx, s.st, s.ex, running, executor.BackgroundUnknown, nil, false)
+	if err != nil {
+		return nil, err
+	}
+	s.backgroundSettled(agentID, ended)
+	return kept, nil
+}
+
+// stopUnfollowed ends, as stopped by the person, the tasks among running that no runtime process follows any more: a
+// stop of one has nothing to ask, and it ends at once.
+func (s *Service) stopUnfollowed(ctx context.Context, agentID uuid.UUID, running []store.BackgroundTask) ([]store.BackgroundTask, error) {
+	reason := executor.StopByPerson
+	_, ended, err := runrecord.SettleUnfollowed(ctx, s.st, s.ex, running, executor.BackgroundStopped, &reason, true)
+	if err != nil {
+		return nil, err
+	}
+	s.backgroundSettled(agentID, ended)
+	return ended, nil
+}
+
+// backgroundSettled sends the running list and the runs of the tasks that ended without a process to follow them.
+func (s *Service) backgroundSettled(agentID uuid.UUID, ended []store.BackgroundTask) {
+	runs := map[uuid.UUID]bool{}
+	for _, t := range ended {
+		s.log.Warn("a background task no runtime process follows any more has ended", "agentId", agentID, "taskId", t.NativeID, "status", t.Status)
+		if t.RunID != nil && !runs[*t.RunID] {
+			runs[*t.RunID] = true
+			s.BackgroundChanged(agentID, *t.RunID)
+		}
+	}
+}
+
 // CallChanged is called after a model call of a run of the Agent was kept: the Agent's stream gets the call.
 func (s *Service) CallChanged(agentID, runID uuid.UUID, c store.ModelCall) {
 	if s.ctx.Err() != nil {
@@ -171,8 +212,12 @@ func (s *Service) StopBackgroundTask(ctx context.Context, agentID uuid.UUID, id 
 			case lerr != nil:
 				return nil, lerr
 			case last.Status == executor.BackgroundRunning:
-				// Kept as running but not on the runtime's process any more (it is gone): nothing to stop.
-				return nil, apperr.NotFoundCode(apperr.CodeBackgroundTaskNotFound, "Background task "+id+" no longer runs on this Agent's runtime.")
+				// Kept as running but on no runtime process any more (it is gone): there is nothing to ask, and it ends
+				// now. A process that is stopping still follows it: it ends as that process stops.
+				if _, err := s.stopUnfollowed(ctx, agentID, []store.BackgroundTask{last}); err != nil {
+					return nil, err
+				}
+				return s.storedTask(ctx, executor.BackgroundTask{Key: last.Key})
 			}
 			e := apperr.Conflict(apperr.CodeBackgroundTaskEnded, "Background task "+id+" has already ended.")
 			e.Details = apitypes.BackgroundTaskEndedDetails{Task: apitypes.FromBackgroundTask(last)}
@@ -201,6 +246,16 @@ func (s *Service) StopAllBackgroundTasks(ctx context.Context, agentID, actionID 
 			}
 			out.Tasks = append(out.Tasks, v)
 		}
+		// The tasks still recorded as running that no runtime process follows any more end now.
+		running, err := s.st.RunningBackgroundTasks(ctx, agentID)
+		if err != nil {
+			return nil, err
+		}
+		ended, err := s.stopUnfollowed(ctx, agentID, running)
+		if err != nil {
+			return nil, err
+		}
+		out.Tasks = append(out.Tasks, apitypes.FromBackgroundTasks(ended)...)
 		return out, nil
 	})
 }

@@ -203,6 +203,14 @@ type BackgroundStopper interface {
 	StopAllBackground(ctx context.Context, agentID uuid.UUID, reason string) ([]BackgroundTask, error)
 }
 
+// BackgroundFollower is implemented by executors that follow background tasks on their runtimes' processes.
+// FollowedBackground returns the record keys (BackgroundTask.Key) of the Agent's tasks running on a runtime process it
+// follows: a task recorded as running that is not among them is followed by no process any more (its process went
+// away without its end being recorded). agentID is the executor's Agent (for a task instance, its runtime id).
+type BackgroundFollower interface {
+	FollowedBackground(agentID uuid.UUID) map[uuid.UUID]bool
+}
+
 // RestartChecker is implemented by executors that can tell whether an Agent's next message restarts its runtime
 // process (its settings changed since the process started).
 type RestartChecker interface {

@@ -235,6 +235,29 @@ describe('BackgroundToolChips in mono skin', () => {
     expect(classes).toContain('focus-visible:ring-riso-blue')
   })
 
+  it('tells a stop the CLI never confirmed apart from an end lost with the process', async () => {
+    const user = userEvent.setup()
+    const tasks = [
+      makeBackgroundTask({ id: 'u1', toolCallId: 'c1', kind: 'command', label: 'sleep 600', startedAt: '2026-10-12T08:00:00Z', status: 'unknown', stopRequestedAt: '2026-10-12T08:01:00Z', endedAt: '2026-10-12T08:01:30Z' }),
+      makeBackgroundTask({ id: 'u2', toolCallId: 'c2', kind: 'command', label: 'sleep 700', startedAt: '2026-10-12T08:00:10Z', status: 'unknown', endedAt: '2026-10-12T08:01:40Z' }),
+    ]
+    const names = new Map([
+      ['c1', 'Bash'],
+      ['c2', 'Bash'],
+    ])
+    render(<ToolList tools={[]} after={<BackgroundToolChips tasks={tasks} toolNames={names} onStop={vi.fn()} />} />)
+
+    await user.click(screen.getByRole('button', { name: 'Bash Stop not confirmed: sleep 600' }))
+    const stopDialog = await screen.findByRole('dialog', { name: 'Background task' })
+    expect(stopDialog).toHaveTextContent('A stop was asked for, but the CLI did not confirm within 30 seconds that it ended')
+    expect(stopDialog).not.toHaveTextContent('Loop Now restarted')
+    await user.keyboard('{Escape}')
+
+    await user.click(screen.getByRole('button', { name: 'Bash Outcome unknown: sleep 700' }))
+    const lostDialog = await screen.findByRole('dialog', { name: 'Background task' })
+    expect(lostDialog).toHaveTextContent('The CLI exited unexpectedly, Loop Now restarted, or its end could not be recorded')
+  })
+
   it('treats background_task_ended as already stopped without showing an error alert', async () => {
     const user = userEvent.setup()
     const onStop = vi.fn(async () => {

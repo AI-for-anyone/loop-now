@@ -148,6 +148,35 @@ func (s *Store) LinkFollowUp(ctx context.Context, runID uuid.UUID, keys []uuid.U
 	return err
 }
 
+// EndRunningBackgroundTasks ends the tasks keys still recorded as running, at at, with status (and stopReason, for
+// stopped ones); stopRequested also records that a stop was asked for at at, unless one was before. Only the first
+// recorded end counts: tasks that have ended are left as they are. It returns the tasks it ended.
+func (s *Store) EndRunningBackgroundTasks(ctx context.Context, keys []uuid.UUID, status string, stopReason *string, stopRequested bool, at time.Time) ([]BackgroundTask, error) {
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	var requested *time.Time
+	if stopRequested {
+		requested = &at
+	}
+	rows, err := s.Pool.Query(ctx, `UPDATE background_tasks SET status = $2, ended_at = $3, stop_reason = $4,
+			stop_requested_at = coalesce(stop_requested_at, $5)
+		WHERE status = 'running' AND id IN (SELECT value FROM json_each($1)) RETURNING `+backgroundTaskColumns, keys, status, at, stopReason, requested)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []BackgroundTask
+	for rows.Next() {
+		t, err := scanBackgroundTask(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
 // MarkBackgroundTasksUnknown runs at server startup: no runtime process of an earlier server is followed any more, so
 // every task still recorded as running becomes unknown, ended at at. It returns those tasks.
 func (s *Store) MarkBackgroundTasksUnknown(ctx context.Context, at time.Time) ([]BackgroundTask, error) {
