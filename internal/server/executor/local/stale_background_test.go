@@ -303,3 +303,88 @@ func TestClaudeIdleTimeoutKeepsAProcessWithABackgroundTask(t *testing.T) {
 		t.Fatal("once the command ended, the idle process stops")
 	}
 }
+
+// wantMixedStopAll stops all of the Agent's tasks at once: lost is one the CLI no longer has, silent one whose stop it
+// never answers, normal one it stops as usual. Each settles on its own: lost and normal end within the stop wait
+// (normal with its output, when the runtime gives one), and silent alone waits for the bound, then ends as unknown.
+func wantMixedStopAll(t *testing.T, h *harness, obs *bgObs, id uuid.UUID, lost, silent, normal string, withOutput bool) {
+	t.Helper()
+	all, err := h.e.StopAllBackground(context.Background(), id, executor.StopByPerson)
+	if err != nil || len(all) != 3 {
+		t.Fatalf("stop all: %+v %v", all, err)
+	}
+	byID := map[string]executor.BackgroundTask{}
+	for _, task := range all {
+		byID[task.ID] = task
+	}
+	for _, task := range []string{lost, normal} {
+		got := byID[task]
+		if got.Status != executor.BackgroundStopped || got.StopReason != executor.StopByPerson || got.EndedAt == nil || got.StopRequestedAt == nil {
+			t.Fatalf("%s ends within the stop wait, held up by no other task: %+v", task, got)
+		}
+		if took := got.EndedAt.Sub(*got.StopRequestedAt); took > 250*time.Millisecond {
+			t.Fatalf("%s ended %v after the stop was asked for", task, took)
+		}
+	}
+	if withOutput && byID[normal].Output == nil {
+		t.Fatalf("the task stopped as usual keeps its output: %+v", byID[normal])
+	}
+	if got := byID[silent]; got.Status != executor.BackgroundRunning || got.StopRequestedAt == nil {
+		t.Fatalf("the unanswered stop is still under way: %+v", got)
+	}
+	if end := waitEnded(t, obs, silent); end.Status != executor.BackgroundUnknown || end.StopRequestedAt == nil {
+		t.Fatalf("the unanswered stop ends as unknown at the bound: %+v", end)
+	}
+	if last := lastReport(t, obs, normal); last.Status != executor.BackgroundStopped {
+		t.Fatalf("the stopped task keeps its end: %+v", last)
+	}
+}
+
+// Stop all with Claude Code: b1 forgotten, b2's stop_task unanswered, b3 stopped as usual.
+func TestClaudeStopAllSettlesEachTaskOnItsOwn(t *testing.T) {
+	obs := &bgObs{}
+	h := newClaudeHarness(t, bound(obs, "FAKECLAUDE_STOP_SILENT"))
+	h.env["FAKECLAUDE_STOP_SILENT"] = "sleep 62"
+	h.e.SetFollowUps(newFollowUpHost())
+	id := h.claudeAgent(nil)
+	for _, cmd := range []string{"sleep 61", "sleep 62", "sleep 63"} {
+		h.execRunWith(id, "fake:background 30s "+cmd)
+	}
+	h.execRunWith(id, "fake:lose b1")
+	wantMixedStopAll(t, h.harness, obs, id, "b1", "b2", "b3", true)
+}
+
+// Stop all with Codex: the first command forgotten, the second's terminate unanswered, the third terminated.
+func TestCodexStopAllSettlesEachTaskOnItsOwn(t *testing.T) {
+	obs := &bgObs{}
+	h := newCodexHarness(t, bound(obs, "FAKECODEX_TERMINATE_SILENT"))
+	h.env["FAKECODEX_TERMINATE_SILENT"] = "sleep 62"
+	id := h.codexAgent(nil)
+	var tasks []string
+	h.exec(id, "fake:background 30s sleep 61")
+	tasks = append(tasks, lastItem(t, obs))
+	h.exec(id, "fake:lose")
+	for _, cmd := range []string{"sleep 62", "sleep 63"} {
+		h.exec(id, "fake:background 30s "+cmd)
+		tasks = append(tasks, lastItem(t, obs))
+	}
+	wantMixedStopAll(t, h.harness, obs, id, tasks[0], tasks[1], tasks[2], true)
+}
+
+// Stop all with Grok: the first task forgotten, the second's kill unanswered, the third killed.
+func TestGrokStopAllSettlesEachTaskOnItsOwn(t *testing.T) {
+	obs := &bgObs{}
+	h := newACPHarness(t, "grok", bound(obs, "FAKEACP_KILL_SILENT"))
+	h.env["FAKEACP_KILL_SILENT"] = "sleep 62"
+	h.e.SetFollowUps(newFollowUpHost())
+	id := h.acpAgent(nil)
+	var tasks []string
+	h.exec(id, "fake:bgtask 30s sleep 61")
+	tasks = append(tasks, lastItem(t, obs))
+	h.exec(id, "fake:losetasks")
+	for _, cmd := range []string{"sleep 62", "sleep 63"} {
+		h.exec(id, "fake:bgtask 30s "+cmd)
+		tasks = append(tasks, lastItem(t, obs))
+	}
+	wantMixedStopAll(t, h.harness, obs, id, tasks[0], tasks[1], tasks[2], false)
+}

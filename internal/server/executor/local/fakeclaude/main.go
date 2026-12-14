@@ -81,8 +81,9 @@
 // The control request stop_task (request.task_id) stops a background task: it ends as stopped (killed), and Claude Code
 // replies by itself as after any end. For a task that is not running it answers an error, as claude 2.1.337 words it:
 // "Task <id> is not running (status: <status>)" for one it knows has ended, "No task found with ID: <id>. …" for one it
-// does not know. FAKECLAUDE_STOP_SILENT=1 leaves stop_task unanswered and the task running. set_model (request.model) switches the model of the next turn and answers it, as
-// claude 2.1.333 does ({"model": <full name>}); apply_flag_settings with settings.effortLevel switches the effort (null:
+// does not know. FAKECLAUDE_STOP_SILENT=1 leaves stop_task unanswered and the task running; FAKECLAUDE_STOP_SILENT=<command>
+// does so only for the task running that command. set_model (request.model) switches the model of the next turn and
+// answers it, as claude 2.1.333 does ({"model": <full name>}); apply_flag_settings with settings.effortLevel switches the effort (null:
 // the model's default). FAKECLAUDE_REFUSE_SWITCH=1 refuses both (subtype error, as claude does for an unknown model).
 // Every other control request is answered with success.
 //
@@ -541,7 +542,7 @@ func run(args []string) {
 						f.effort, _ = v.(string)
 					}
 					emit(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": in.RequestID}})
-				case sub == "stop_task" && os.Getenv("FAKECLAUDE_STOP_SILENT") == "1":
+				case sub == "stop_task" && stopSilent(in.Request.TaskID):
 					// No answer, and the task goes on.
 				case sub == "stop_task":
 					if refusal := stopRefusal(in.Request.TaskID); refusal != "" {
@@ -1030,6 +1031,19 @@ func loseTask(id, status string) {
 	if status != "" {
 		endedTasks[id] = status
 	}
+}
+
+// stopSilent reports whether stop_task of the task id goes unanswered (FAKECLAUDE_STOP_SILENT: 1 for every task, or
+// the command of the one task).
+func stopSilent(id string) bool {
+	silent := os.Getenv("FAKECLAUDE_STOP_SILENT")
+	if silent == "1" {
+		return true
+	}
+	tasksMu.Lock()
+	defer tasksMu.Unlock()
+	t := tasks[id]
+	return silent != "" && t != nil && t.command == silent
 }
 
 // stopRefusal is the error stop_task answers for a task that is not running, as claude 2.1.337 words it; empty for a

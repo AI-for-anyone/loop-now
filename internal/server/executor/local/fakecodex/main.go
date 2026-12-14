@@ -45,7 +45,9 @@
 //	                    start a command item (processId pty-<n>) and complete the turn while it runs; the item completes
 //	                    after <dur> (exit code 0, its output in aggregatedOutput), with no turn of its own
 //	fake:lose           the app-server forgets the commands running in the background without a word (no item/completed;
-//	                    terminating one answers terminated false), then reply lost
+//	                    terminating one answers terminated false), then reply lost. FAKECODEX_TERMINATE_SILENT=1 leaves
+//	                    thread/backgroundTerminals/terminate unanswered and the command running; =<command line> does so
+//	                    only for that command.
 //	fake:ownturn [dur]  reply ownturn next; once the turn has completed, give the thread an active goal "own" and start
 //	                    a turn of its own for it that streams a dot every 50ms until interrupted, and for dur more
 //	                    (300ms when not given) after that before it completes
@@ -579,7 +581,7 @@ func (s *server) request(id json.RawMessage, method string, raw json.RawMessage)
 			s.fail(id, -32600, "thread/backgroundTerminals/terminate requires experimentalApi capability")
 			return
 		}
-		if os.Getenv("FAKECODEX_TERMINATE_SILENT") == "1" {
+		if s.terminateSilent(str("processId")) {
 			return // no answer, and the command goes on
 		}
 		s.result(id, map[string]any{"terminated": s.endTerminal(str("processId"), true)})
@@ -954,6 +956,19 @@ func execTurn(args []string) {
 		reply("echo: " + strings.TrimSpace(text))
 	}
 	event(map[string]any{"type": "turn.completed", "usage": map[string]any{"input_tokens": 10, "output_tokens": 5}})
+}
+
+// terminateSilent reports whether thread/backgroundTerminals/terminate of the command pty goes unanswered
+// (FAKECODEX_TERMINATE_SILENT: 1 for every command, or the one command line).
+func (s *server) terminateSilent(pty string) bool {
+	silent := os.Getenv("FAKECODEX_TERMINATE_SILENT")
+	if silent == "1" {
+		return true
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t := s.terminals[pty]
+	return silent != "" && t != nil && t.item["command"] == silent
 }
 
 // endTerminal ends a command running in the background: it completes (its time is up) or is terminated; it reports
