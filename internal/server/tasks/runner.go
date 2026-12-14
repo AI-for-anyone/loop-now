@@ -322,6 +322,7 @@ func (s *Service) runTurn(ctx context.Context, id, project uuid.UUID, n *taskmod
 	}
 	sink := &turnSink{service: s, ctx: ctx, turn: turn}
 	result, e := s.executeTurn(ctx, turn, sink)
+	sink.finish()
 	if ctx.Err() != nil {
 		return false, ctx.Err()
 	}
@@ -636,12 +637,24 @@ func (s *Service) interruptOldTurns(ctx context.Context, id uuid.UUID) {
 	}
 }
 
+// turnSink writes what a running task turn reports. Streamed text is kept in memory and written at most once per
+// TextWriteInterval by one writer goroutine (SaveTaskTurnText), never once per chunk: a chunk used to rewrite the whole
+// task document and leave three events holding the whole text so far, so a long reply wrote its text over and over and
+// held the single write connection for every chunk. finish stops the writer before the turn's end writes the final text.
 type turnSink struct {
 	service *Service
 	ctx     context.Context
 	turn    store.TaskTurn
 	mu      sync.Mutex
 	text    string
+	// saved is the text last written, at lastWrite, with its event (0 for none).
+	saved     string
+	lastWrite time.Time
+	textEvent int64
+	writing   bool
+	finished  bool
+	wake      chan struct{}
+	writer    sync.WaitGroup
 }
 
 func (t *turnSink) Phase(phase, runtime string) {
@@ -666,8 +679,82 @@ func (t *turnSink) TextDelta(delta string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.text += delta
-	_, err := t.service.Store.UpdateTaskTurn(t.ctx, t.turn.TaskID, t.turn.ID, "running", t.text, nil, nil)
-	t.warn(err)
+	if t.writing || t.finished {
+		return
+	}
+	t.writing = true
+	if t.wake == nil {
+		t.wake = make(chan struct{})
+	}
+	t.writer.Add(1)
+	go t.writeText()
+}
+
+// writeText writes the streamed text until it has caught up, waiting TextWriteInterval after each write; a failed write
+// is tried again with the newer text at the next turn of the loop, so nothing streamed is lost while the turn runs.
+func (t *turnSink) writeText() {
+	defer t.writer.Done()
+	interval := t.service.Options.textWriteInterval()
+	for {
+		t.mu.Lock()
+		wait := interval - time.Since(t.lastWrite)
+		wake := t.wake
+		t.mu.Unlock()
+		if wait > 0 {
+			timer := time.NewTimer(wait)
+			select {
+			case <-timer.C:
+			case <-wake:
+			case <-t.ctx.Done():
+			}
+			timer.Stop()
+		}
+		t.mu.Lock()
+		if t.finished || t.ctx.Err() != nil || t.text == t.saved {
+			t.writing = false
+			t.mu.Unlock()
+			return
+		}
+		text, replaced := t.text, t.textEvent
+		t.lastWrite = time.Now()
+		t.mu.Unlock()
+		ctx, cancel := context.WithTimeout(t.ctx, t.service.Options.recordTimeout())
+		event, err := t.service.Store.SaveTaskTurnText(ctx, t.turn.TaskID, t.turn.ID, text, replaced)
+		cancel()
+		t.mu.Lock()
+		if err == nil {
+			t.saved, t.textEvent = text, event
+		}
+		t.mu.Unlock()
+		if err != nil && t.ctx.Err() == nil {
+			t.warn(err)
+		}
+	}
+}
+
+// finish stops writing streamed text: called once the executor has returned, before the turn's end writes the final
+// text. It waits for a write in progress and removes the turn's last text event, which the final one replaces.
+func (t *turnSink) finish() {
+	t.mu.Lock()
+	if t.finished {
+		t.mu.Unlock()
+		return
+	}
+	t.finished = true
+	if t.wake != nil {
+		close(t.wake)
+	}
+	t.mu.Unlock()
+	t.writer.Wait()
+	t.mu.Lock()
+	event := t.textEvent
+	t.textEvent = 0
+	t.mu.Unlock()
+	if event != 0 {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.ctx), t.service.Options.recordTimeout())
+		defer cancel()
+		_ = t.service.Store.DropTaskTurnTextEvent(ctx, t.turn.TaskID, event)
+	}
 }
 func (t *turnSink) Tool(id, name, state string) {
 	t.event("tool.changed", map[string]any{"toolCallId": id, "toolName": name, "state": state})
