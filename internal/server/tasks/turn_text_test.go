@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"loop-now/internal/server/coord"
 	"loop-now/internal/server/executor"
 	"loop-now/internal/server/store"
 	"loop-now/internal/server/taskmodel"
@@ -134,5 +135,29 @@ func TestStreamingTurnTouchesItsTaskNowAndThen(t *testing.T) {
 	touches := streamed.View.Task.Version - running.View.Task.Version
 	if touches < 2 || touches > 10 || !streamed.View.Task.UpdatedAt.After(running.View.Task.UpdatedAt) {
 		t.Fatalf("half a second of streaming marked the task changed %d times (updated %v -> %v)", touches, running.View.Task.UpdatedAt, streamed.View.Task.UpdatedAt)
+	}
+}
+
+// After a start the relay goes on from the newest task event: events kept from before are not read into memory again.
+func TestEventRelayStartsFromTheNewestEvent(t *testing.T) {
+	s, id, _ := fixture(t, false)
+	ctx := context.Background()
+	s.Coord = coord.New(coord.Options{StreamMaxLen: 100})
+	before, err := s.Store.TaskEventPosition(ctx, nil, nil)
+	if err != nil || before == 0 {
+		t.Fatalf("the fixture should have events: %d %v", before, err)
+	}
+	s.mirrorEvents()
+	if err := s.Store.AppendTaskEvent(ctx, id, "task.node.call.updated", map[string]any{"taskId": id}); err != nil {
+		t.Fatal(err)
+	}
+	s.mirrorEvents()
+	events, err := s.Coord.ReadEvents(ctx, coord.TaskStream(id.String()), "0-0", 1000, 0)
+	if err != nil || len(events) != 1 {
+		t.Fatalf("relayed %d events %v, want only the one written after the start", len(events), err)
+	}
+	var relayed StreamEvent
+	if err := json.Unmarshal(events[0].Data, &relayed); err != nil || relayed.ID <= before {
+		t.Fatalf("relayed %+v %v", relayed, err)
 	}
 }

@@ -90,6 +90,7 @@ type Service struct {
 	queueMu          sync.Mutex
 	eventsMu         sync.Mutex
 	eventPosition    int64
+	eventsMirrored   bool
 	Coord            *coord.Coord
 	Store            *store.Store
 	Config           *agentconfig.Service

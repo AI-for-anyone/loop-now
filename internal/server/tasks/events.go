@@ -28,6 +28,15 @@ func (s *Service) mirrorEvents() {
 	}
 	ctx, cancel := context.WithTimeout(s.ctx, timeout)
 	defer cancel()
+	// The relay only wakes live stream readers, which read the events from the database themselves: start from the
+	// newest event instead of relaying every event ever kept into memory after each start.
+	if !s.eventsMirrored {
+		position, e := s.Store.TaskEventPosition(ctx, nil, nil)
+		if e != nil {
+			return
+		}
+		s.eventPosition, s.eventsMirrored = position, true
+	}
 	for ctx.Err() == nil {
 		events, e := s.Store.TaskEvents(ctx, nil, nil, s.eventPosition, 100)
 		if e != nil {
