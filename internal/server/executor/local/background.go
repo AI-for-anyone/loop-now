@@ -120,11 +120,27 @@ func (e *Executor) bgEnd(p *proc, id string, end executor.BackgroundEnd, replyFo
 	if replyFollows {
 		p.bg.replyDue = true
 	}
-	e.endTaskLocked(p, t, end, time.Now())
+	e.endTaskLocked(p, t, end, time.Now(), true)
 	return true
 }
 
-func (e *Executor) endTaskLocked(p *proc, t *executor.BackgroundTask, end executor.BackgroundEnd, at time.Time) {
+// bgEndUntold records the end of a running task that the runtime does not tell about (it no longer ran the task when a
+// stop was asked for, or never confirmed the stop): no reply of the CLI's is about it, so it is not among the tasks
+// ended since the last message and a held turn does not wait for such a reply. It reports whether it counted.
+func (e *Executor) bgEndUntold(p *proc, id string, end executor.BackgroundEnd) bool {
+	p.bg.mu.Lock()
+	defer p.bg.mu.Unlock()
+	t := p.bg.running[id]
+	if t == nil {
+		return false
+	}
+	delete(p.bg.running, id)
+	e.endTaskLocked(p, t, end, time.Now(), false)
+	return true
+}
+
+// endTaskLocked records the end of t, taken out of the running tasks; told: the CLI tells about it (in its next reply).
+func (e *Executor) endTaskLocked(p *proc, t *executor.BackgroundTask, end executor.BackgroundEnd, at time.Time, told bool) {
 	t.Status, t.EndedAt, t.ExitCode = end.Status, &at, end.ExitCode
 	if end.Status == executor.BackgroundStopped {
 		t.StopReason = end.StopReason
@@ -134,8 +150,10 @@ func (e *Executor) endTaskLocked(p *proc, t *executor.BackgroundTask, end execut
 		t.Output = &tail
 	}
 	e.reportBackground(p, *t)
-	p.bg.ended = append(p.bg.ended, *t)
-	p.bg.ends++
+	if told {
+		p.bg.ended = append(p.bg.ended, *t)
+		p.bg.ends++
+	}
 	if p.bg.done == nil {
 		p.bg.done = map[string]executor.BackgroundTask{}
 	}
@@ -224,15 +242,40 @@ func (e *Executor) bgLook(p *proc, about string) bgView {
 }
 
 // backgroundStopper is a driver that can ask its runtime to stop background tasks (each by the runtime's id). It returns
-// once the request is made; the ends come as the runtime reports them.
+// once the runtime has answered: gone are the tasks it said it no longer runs (it did not know them, or they had ended
+// without a word), each with the status it ended with (stopped when the runtime does not say); the other ends come as
+// the runtime reports them.
 type backgroundStopper interface {
-	stopBackground(ctx context.Context, p *proc, ids []string) error
+	stopBackground(ctx context.Context, p *proc, ids []string) (gone map[string]string, err error)
 }
 
 var (
-	_ executor.BackgroundStopper = (*Executor)(nil)
-	_ executor.RestartChecker    = (*Executor)(nil)
+	_ executor.BackgroundStopper  = (*Executor)(nil)
+	_ executor.BackgroundFollower = (*Executor)(nil)
+	_ executor.RestartChecker     = (*Executor)(nil)
 )
+
+// FollowedBackground implements executor.BackgroundFollower: the record keys of the tasks running on the Agent's live
+// runtime processes, those being stopped included (their tasks end as they stop).
+func (e *Executor) FollowedBackground(agentID uuid.UUID) map[uuid.UUID]bool {
+	e.mu.Lock()
+	var procs []*proc
+	for p := range e.live {
+		if p.agentID == agentID {
+			procs = append(procs, p)
+		}
+	}
+	e.mu.Unlock()
+	out := map[uuid.UUID]bool{}
+	for _, p := range procs {
+		p.bg.mu.Lock()
+		for _, t := range p.bg.running {
+			out[t.Key] = true
+		}
+		p.bg.mu.Unlock()
+	}
+	return out
+}
 
 // StopBackground implements executor.BackgroundStopper.
 func (e *Executor) StopBackground(ctx context.Context, agentID uuid.UUID, id, reason string) (executor.BackgroundTask, error) {
@@ -274,6 +317,7 @@ func (e *Executor) liveProc(agentID uuid.UUID) *proc {
 
 // stopTasks asks the runtime to stop the tasks ids, waits up to BackgroundStopWait for them to end and returns each as
 // it is then. A task that ends on its own meanwhile keeps that end. reason is what a stopped task is recorded with.
+// Every stop is settled, also after the return (settleStop).
 func (e *Executor) stopTasks(ctx context.Context, p *proc, ids []string, reason string) []executor.BackgroundTask {
 	now := time.Now()
 	for _, id := range ids {
@@ -287,11 +331,7 @@ func (e *Executor) stopTasks(ctx context.Context, p *proc, ids []string, reason 
 		p.bg.stopReasons[id] = reason
 	}
 	p.bg.mu.Unlock()
-	if s, ok := p.drv.(backgroundStopper); ok {
-		if err := s.stopBackground(ctx, p, ids); err != nil {
-			p.log.Warn("the runtime could not be asked to stop background tasks", "tasks", ids, "err", err)
-		}
-	}
+	go e.settleStop(p, ids, reason)
 	wait := e.o.BackgroundStopWait
 	if wait <= 0 {
 		wait = 3 * time.Second
@@ -310,6 +350,54 @@ func (e *Executor) stopTasks(ctx context.Context, p *proc, ids []string, reason 
 			return out
 		case <-ctx.Done():
 			return out
+		}
+	}
+}
+
+// settleStop asks the runtime to stop the tasks ids and sees that each stop ends, whatever the runtime does: a task the
+// runtime says it no longer runs ends at once, as it says (else stopped for reason); one still running
+// BackgroundStopSettle after the stop was asked for ends as unknown, also when the runtime has not answered by then.
+// Neither is an end the CLI tells about.
+func (e *Executor) settleStop(p *proc, ids []string, reason string) {
+	settle := e.o.BackgroundStopSettle
+	if settle <= 0 {
+		settle = 30 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), settle)
+	defer cancel()
+	if s, ok := p.drv.(backgroundStopper); ok {
+		gone, err := s.stopBackground(ctx, p, ids)
+		if err != nil {
+			p.log.Warn("the runtime could not be asked to stop background tasks", "tasks", ids, "err", err)
+		}
+		for _, id := range ids {
+			status, ok := gone[id]
+			if !ok {
+				continue
+			}
+			end := executor.BackgroundEnd{Status: status}
+			if status == executor.BackgroundStopped {
+				end.StopReason = reason
+			}
+			if e.bgEndUntold(p, id, end) {
+				p.log.Info("the runtime no longer ran a background task asked to stop; it ended as the runtime said", "taskId", id, "status", status)
+			}
+		}
+	}
+	for {
+		changed := p.bgChanged()
+		if _, pending := e.tasksNow(p, ids); !pending {
+			return
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			for _, id := range ids {
+				if e.bgEndUntold(p, id, executor.BackgroundEnd{Status: executor.BackgroundUnknown}) {
+					p.log.Warn("the runtime did not confirm the stop of a background task in time; it ends as unknown", "taskId", id, "after", settle)
+				}
+			}
+			return
 		}
 	}
 }
@@ -390,7 +478,7 @@ func (e *Executor) bgEndAll(p *proc, reason string) {
 	defer p.bg.mu.Unlock()
 	for _, t := range e.bgRunningLocked(p) {
 		delete(p.bg.running, t.ID)
-		e.endTaskLocked(p, &t, end, now)
+		e.endTaskLocked(p, &t, end, now, true)
 	}
 }
 

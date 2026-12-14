@@ -2,6 +2,7 @@ package runrecord
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -27,6 +28,35 @@ func (r *Recorder) BackgroundTask(agentID uuid.UUID, t executor.BackgroundTask) 
 	if r.BackgroundChanged != nil {
 		r.BackgroundChanged(agentID, t.RunID)
 	}
+}
+
+// SettleUnfollowed ends the tasks among running (recorded as running) that no runtime process follows any more,
+// as ex (the executor) says: their process went away without their end being recorded. They end at once with status
+// (and stopReason, for stopped ones); stopRequested records the stop a person asked for. It returns the tasks still
+// followed and those it ended. An executor that does not follow background tasks leaves them all.
+func SettleUnfollowed(ctx context.Context, st *store.Store, ex any, running []store.BackgroundTask, status string, stopReason *string,
+	stopRequested bool) (kept, ended []store.BackgroundTask, err error) {
+	follower, ok := ex.(executor.BackgroundFollower)
+	if !ok || len(running) == 0 {
+		return running, nil, nil
+	}
+	followed := map[uuid.UUID]map[uuid.UUID]bool{}
+	var lost []uuid.UUID
+	for _, t := range running {
+		if followed[t.AgentID] == nil {
+			followed[t.AgentID] = follower.FollowedBackground(t.AgentID)
+		}
+		if followed[t.AgentID][t.Key] {
+			kept = append(kept, t)
+		} else {
+			lost = append(lost, t.Key)
+		}
+	}
+	if len(lost) == 0 {
+		return kept, nil, nil
+	}
+	ended, err = st.EndRunningBackgroundTasks(ctx, lost, status, stopReason, stopRequested, time.Now().UTC())
+	return kept, ended, err
 }
 
 // StoredBackgroundTask is the record of a task the executor reported for agentID (the executor's Agent); the caller says

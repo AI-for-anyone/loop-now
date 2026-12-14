@@ -631,21 +631,23 @@ func (o codexObserver) CommandEnded(c codexapp.Command, status string, exitCode 
 // noFollowUp: Codex does not reply by itself after a command running in the background ended.
 func (codexDriver) noFollowUp() {}
 
-// stopBackground terminates each command (thread/backgroundTerminals/terminate).
-func (codexDriver) stopBackground(ctx context.Context, p *proc, ids []string) error {
+// stopBackground terminates each command (thread/backgroundTerminals/terminate). A command the app-server does not
+// terminate (it no longer runs it) is gone, as stopped.
+func (codexDriver) stopBackground(ctx context.Context, p *proc, ids []string) (map[string]string, error) {
 	cp := codexOf(p)
 	if cp == nil {
-		return nil
+		return nil, nil
 	}
+	gone := map[string]string{}
 	var errs []error
 	for _, id := range ids {
 		if ok, err := cp.TerminateCommand(ctx, id); err != nil {
 			errs = append(errs, err)
 		} else if !ok {
-			errs = append(errs, fmt.Errorf("codex did not terminate command %s", id))
+			gone[id] = executor.BackgroundStopped
 		}
 	}
-	return errors.Join(errs...)
+	return gone, errors.Join(errs...)
 }
 
 // codexTextConfig are the -c overrides of a Codex text run: no plugins, apps or connectors and no hooks, besides not

@@ -96,6 +96,15 @@ func (s *stubStopper) StopBackground(ctx context.Context, agentID uuid.UUID, id,
 	return executor.BackgroundTask{Key: t.Key, ID: id, Status: "stopped"}, nil
 }
 
+// FollowedBackground: the tasks it runs are followed, by any instance.
+func (s *stubStopper) FollowedBackground(uuid.UUID) map[uuid.UUID]bool {
+	out := map[uuid.UUID]bool{}
+	for _, t := range s.running {
+		out[t.Key] = true
+	}
+	return out
+}
+
 func (s *stubStopper) StopAllBackground(ctx context.Context, agentID uuid.UUID, reason string) ([]executor.BackgroundTask, error) {
 	return nil, errors.New("the node stops its own tasks one by one")
 }
@@ -164,5 +173,59 @@ func TestNodeBackgroundTasksStop(t *testing.T) {
 	}
 	if _, err := s.NodeBackgroundTasks(ctx, p, id, tt.NodeRunID); !apperr.Is(err, apperr.CodeForbidden) {
 		t.Fatalf("only the console: %v", err)
+	}
+}
+
+// A node's task recorded as running that no runtime process follows any more (its process went away and its end was
+// never recorded) ends as unknown when the node's list is read, and the emptied list goes to the task's event stream;
+// one a person stops ends at once as stopped by the person, alone or with the others.
+func TestNodeUnfollowedBackgroundTasksAreSettled(t *testing.T) {
+	s, id, p := fixture(t, false)
+	ctx := context.Background()
+	tt := turn(t, s, id)
+	keep := func(native string) store.BackgroundTask {
+		turnID := tt.ID
+		b := store.BackgroundTask{Key: uuid.Must(uuid.NewV7()), AgentID: p.RuntimeID, TaskTurnID: &turnID, NativeID: native, Runtime: "claude-code",
+			Kind: "command", Label: "npm test", StartedAt: time.Now().UTC(), Status: "running"}
+		if err := s.Store.SaveBackgroundTask(ctx, b); err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	live, lost := keep("live"), keep("lost")
+	stopper := &stubStopper{st: s.Store, running: map[string]store.BackgroundTask{"live": live}}
+	s.Executor = stopper
+	console := auth.Principal{Kind: auth.KindConsole}
+	list, err := s.NodeBackgroundTasks(ctx, console, id, tt.NodeRunID)
+	if err != nil || len(list.Tasks) != 1 || list.Tasks[0].ID != "live" {
+		t.Fatalf("only the followed task is listed: %+v %v", list, err)
+	}
+	if got, err := s.Store.BackgroundTaskByKey(ctx, lost.Key); err != nil || got.Status != "unknown" || got.EndedAt == nil {
+		t.Fatalf("the unfollowed task ended as unknown: %+v %v", got, err)
+	}
+	if lists := nodeListEvents(t, s.Store, id); len(lists) == 0 || len(lists[len(lists)-1].Tasks) != 1 || lists[len(lists)-1].Tasks[0].ID != "live" {
+		t.Fatalf("the node's list goes to the task's stream: %+v", lists)
+	}
+	keep("one")
+	in := taskmodel.TaskNodeQueueActionInput{ActionID: uuid.New(), ExpectedAgentID: p.ID, ExpectedRuntimeID: p.RuntimeID}
+	out, err := s.StopNodeBackgroundTask(ctx, console, id, tt.NodeRunID, "one", in)
+	var got apitypes.BackgroundTask
+	if err != nil || json.Unmarshal(out, &got) != nil || got.Status != "stopped" || got.StopReason == nil || *got.StopReason != "person" || got.StopRequestedAt == nil {
+		t.Fatalf("a stop of an unfollowed task ends it as stopped: %s %v", out, err)
+	}
+	if lists := nodeListEvents(t, s.Store, id); len(lists[len(lists)-1].Tasks) != 1 {
+		t.Fatalf("the node's list without it: %+v", lists[len(lists)-1])
+	}
+	keep("two")
+	in.ActionID = uuid.New()
+	all, err := s.StopAllNodeBackgroundTasks(ctx, console, id, tt.NodeRunID, in)
+	var stopped apitypes.BackgroundTaskList
+	if err != nil || json.Unmarshal(all, &stopped) != nil || len(stopped.Tasks) != 2 {
+		t.Fatalf("stop all: %s %v", all, err)
+	}
+	for _, task := range stopped.Tasks {
+		if task.Status != "stopped" {
+			t.Fatalf("both end as stopped: %s", all)
+		}
 	}
 }

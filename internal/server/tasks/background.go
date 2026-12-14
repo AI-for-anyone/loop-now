@@ -175,7 +175,23 @@ func (s *Service) NodeBackgroundTasks(ctx context.Context, p auth.Principal, tas
 	if err != nil {
 		return apitypes.TaskNodeBackgroundTasks{}, err
 	}
-	return NodeBackgroundTasks(ctx, s.Store, task, node, target.RuntimeID)
+	running, err := s.Store.RunningNodeBackgroundTasks(ctx, node)
+	if err != nil {
+		return apitypes.TaskNodeBackgroundTasks{}, err
+	}
+	// Those no runtime process follows any more (their process went away without their end being recorded) end now as
+	// unknown.
+	kept, ended, err := runrecord.SettleUnfollowed(ctx, s.Store, s.Executor, running, executor.BackgroundUnknown, nil, false)
+	if err != nil {
+		return apitypes.TaskNodeBackgroundTasks{}, err
+	}
+	out := apitypes.TaskNodeBackgroundTasks{TaskID: task, NodeRunID: node, RuntimeID: target.RuntimeID, Tasks: apitypes.FromBackgroundTasks(kept)}
+	if len(ended) > 0 {
+		if err := s.Store.AppendTaskEvent(ctx, task, EventNodeBackgroundTasks, out); err != nil {
+			return apitypes.TaskNodeBackgroundTasks{}, err
+		}
+	}
+	return out, nil
 }
 
 // StopNodeBackgroundTask stops one background task a node's turns started, for a person; the node's turn goes on.
@@ -215,11 +231,29 @@ func (s *Service) StopAllNodeBackgroundTasks(ctx context.Context, p auth.Princip
 }
 
 // stopNodeTask asks the executor to stop a task on the node's instance and answers it as its record keeps it then; a
-// task that ended meanwhile answers its end.
+// task that ended meanwhile answers its end. One that no runtime process follows any more ends at once, as stopped by
+// the person, and the node's list goes to the task's event stream.
 func (s *Service) stopNodeTask(ctx context.Context, target store.TaskConsoleLineage, t store.BackgroundTask) (apitypes.BackgroundTask, error) {
 	if stopper, ok := s.Executor.(executor.BackgroundStopper); ok {
-		if _, err := stopper.StopBackground(ctx, target.RuntimeID, t.NativeID, executor.StopByPerson); err != nil && !errors.Is(err, executor.ErrBackgroundNotFound) {
+		_, err := stopper.StopBackground(ctx, target.RuntimeID, t.NativeID, executor.StopByPerson)
+		if err != nil && !errors.Is(err, executor.ErrBackgroundNotFound) {
 			return apitypes.BackgroundTask{}, err
+		}
+		if err != nil {
+			reason := executor.StopByPerson
+			_, ended, err := runrecord.SettleUnfollowed(ctx, s.Store, s.Executor, []store.BackgroundTask{t}, executor.BackgroundStopped, &reason, true)
+			if err != nil {
+				return apitypes.BackgroundTask{}, err
+			}
+			if len(ended) > 0 && t.TaskTurnID != nil {
+				turn, err := s.Store.TaskTurn(ctx, *t.TaskTurnID)
+				if err == nil {
+					err = EmitNodeBackgroundTasks(ctx, s.Store, turn)
+				}
+				if err != nil {
+					return apitypes.BackgroundTask{}, err
+				}
+			}
 		}
 	}
 	stored, err := s.Store.BackgroundTaskByKey(ctx, t.Key)

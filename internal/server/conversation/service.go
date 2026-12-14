@@ -1213,7 +1213,7 @@ func (s *Service) Status(ctx context.Context, agentID uuid.UUID) (apitypes.Agent
 	if err != nil {
 		return out, err
 	}
-	running, err := s.st.RunningBackgroundTasks(ctx, agentID)
+	running, err := s.runningBackground(ctx, agentID)
 	if err != nil {
 		return out, err
 	}

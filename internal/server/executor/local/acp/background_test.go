@@ -102,20 +102,24 @@ func TestGrokBackgroundTaskAndSelfTurn(t *testing.T) {
 	}
 }
 
-// _x.ai/task/kill stops one background task: it ends as killed.
+// _x.ai/task/kill stops one background task: it ends as killed. A task Grok does not have (any more) is reported as
+// such (outcome not_found).
 func TestGrokKillTask(t *testing.T) {
 	c, sid, obs, _ := grokWithTasks(t)
 	prompt(t, c, sid, "fake:bgtask 30s sleep 60", nil)
 	obs.mu.Lock()
 	task := obs.started[0].ID
 	obs.mu.Unlock()
-	if err := c.KillTask(ctx(t), sid, task); err != nil {
-		t.Fatal(err)
+	if has, err := c.KillTask(ctx(t), sid, task); err != nil || !has {
+		t.Fatalf("killed: %v %v", has, err)
 	}
 	if end := recv(t, obs.ended, "the end"); end.ID != task || !end.Killed || end.ExitCode != nil {
 		t.Fatalf("killed: %+v", end)
 	}
-	if err := c.KillTask(ctx(t), "no-such-session", task); err == nil {
+	if has, err := c.KillTask(ctx(t), sid, task); err != nil || has {
+		t.Fatalf("a task Grok does not have: %v %v", has, err)
+	}
+	if _, err := c.KillTask(ctx(t), "no-such-session", task); err == nil {
 		t.Fatal("an unknown session is an error")
 	}
 }

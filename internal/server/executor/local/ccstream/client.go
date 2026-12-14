@@ -13,8 +13,10 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"regexp"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -319,14 +321,47 @@ func (c *Client) SetSelfTurns(f func() runturn.SelfTurn) {
 }
 
 // StopTask asks Claude Code to stop a background task (control request stop_task) and waits for its answer; the end
-// is reported to the observer as Claude Code gives it.
+// is reported to the observer as Claude Code gives it. A task Claude Code does not have running is a
+// *TaskNotRunningError.
 func (c *Client) StopTask(ctx context.Context, taskID string) error {
 	r, err := c.control(ctx, "loop-now-stop-task-", map[string]any{"subtype": "stop_task", "task_id": taskID})
 	if err != nil {
 		return err
 	}
 	if !r.ok {
-		return fmt.Errorf("ccstream: Claude Code refused to stop task %s", taskID)
+		if e := taskNotRunning(taskID, r.err); e != nil {
+			return e
+		}
+		return fmt.Errorf("ccstream: Claude Code refused to stop task %s: %s", taskID, r.err)
+	}
+	return nil
+}
+
+// TaskNotRunningError is Claude Code's answer to a stop of a background task it does not have running: it does not
+// know the task (Status empty), or the task has ended without a word to the client (Status is how, as Claude Code keeps
+// it: completed, failed, killed).
+type TaskNotRunningError struct {
+	ID, Status string
+}
+
+func (e *TaskNotRunningError) Error() string {
+	if e.Status == "" {
+		return "ccstream: Claude Code does not know task " + e.ID
+	}
+	return "ccstream: task " + e.ID + " is not running in Claude Code (status: " + e.Status + ")"
+}
+
+// notRunningStatus finds the status in Claude Code's refusal of a stop of a task that has ended.
+var notRunningStatus = regexp.MustCompile(`is not running \(status: ([A-Za-z_]+)\)`)
+
+// taskNotRunning reads Claude Code's refusal of a stop (as claude 2.1.337 words it: "No task found with ID: <id>. …",
+// "Task <id> is not running (status: <status>)"); nil for any other refusal.
+func taskNotRunning(id, refusal string) error {
+	if m := notRunningStatus.FindStringSubmatch(refusal); m != nil {
+		return &TaskNotRunningError{ID: id, Status: m[1]}
+	}
+	if strings.Contains(refusal, "No task found with ID") {
+		return &TaskNotRunningError{ID: id}
 	}
 	return nil
 }

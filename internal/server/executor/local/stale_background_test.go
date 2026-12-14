@@ -131,3 +131,121 @@ func TestProcessGoneEndsItsTasks(t *testing.T) {
 		})
 	}
 }
+
+// wantUnknownAfterTheBound checks a stop the runtime never confirms: the answer comes after the stop wait with the task
+// still running and the stop asked for, and once the bound has passed the task ends as unknown, the stop kept, as an end
+// the CLI does not tell about.
+func wantUnknownAfterTheBound(t *testing.T, h *harness, obs *bgObs, id uuid.UUID, task string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	begin := time.Now()
+	got, err := h.e.StopBackground(ctx, id, task, executor.StopByPerson)
+	if err != nil || got.Status != executor.BackgroundRunning || got.StopRequestedAt == nil || time.Since(begin) > 2*time.Second {
+		t.Fatalf("still being stopped after the stop wait: %+v %v (%v)", got, err, time.Since(begin))
+	}
+	end := waitEnded(t, obs, task)
+	if end.Status != executor.BackgroundUnknown || end.StopRequestedAt == nil || end.EndedAt == nil || end.StopReason != "" {
+		t.Fatalf("unknown once the bound has passed: %+v", end)
+	}
+	if took := end.EndedAt.Sub(*end.StopRequestedAt); took < 700*time.Millisecond || took > 3*time.Second {
+		t.Fatalf("ended %v after the stop was asked for", took)
+	}
+	p := h.e.liveProc(id)
+	if p == nil {
+		t.Fatal("the process goes on")
+	}
+	if ended := h.e.bgTakeEnded(p); len(ended) != 0 {
+		t.Fatalf("no reply of the CLI's is about it: %+v", ended)
+	}
+}
+
+// bound sets a short stop wait and settle bound, and passes env to the fake.
+func bound(obs *bgObs, env ...string) func(o *Options) {
+	return func(o *Options) {
+		o.Observer, o.BackgroundStopWait, o.BackgroundStopSettle = obs, 300*time.Millisecond, time.Second
+		o.Passthrough = append(o.Passthrough, env...)
+	}
+}
+
+// Claude Code that never answers stop_task (and goes on with the task).
+func TestClaudeUnansweredStopEndsUnknownAfterTheBound(t *testing.T) {
+	obs := &bgObs{}
+	h := newClaudeHarness(t, bound(obs, "FAKECLAUDE_STOP_SILENT"))
+	h.env["FAKECLAUDE_STOP_SILENT"] = "1"
+	id := h.claudeAgent(nil)
+	h.execRunWith(id, "fake:background 30s sleep 60")
+	wantUnknownAfterTheBound(t, h.harness, obs, id, "b1")
+}
+
+// Codex that never answers thread/backgroundTerminals/terminate.
+func TestCodexUnansweredStopEndsUnknownAfterTheBound(t *testing.T) {
+	obs := &bgObs{}
+	h := newCodexHarness(t, bound(obs, "FAKECODEX_TERMINATE_SILENT"))
+	h.env["FAKECODEX_TERMINATE_SILENT"] = "1"
+	id := h.codexAgent(nil)
+	h.exec(id, "fake:background 30s sleep 60")
+	wantUnknownAfterTheBound(t, h.harness, obs, id, lastItem(t, obs))
+}
+
+// Grok that never answers _x.ai/task/kill.
+func TestGrokUnansweredStopEndsUnknownAfterTheBound(t *testing.T) {
+	obs := &bgObs{}
+	h := newACPHarness(t, "grok", bound(obs, "FAKEACP_KILL_SILENT"))
+	h.env["FAKEACP_KILL_SILENT"] = "1"
+	id := h.acpAgent(nil)
+	h.exec(id, "fake:bgtask 30s sleep 60")
+	wantUnknownAfterTheBound(t, h.harness, obs, id, lastItem(t, obs))
+}
+
+// agy refuses to stop its background commands while a reply runs (session/cancel would stop the reply): the stop asked
+// for then ends as unknown after the bound.
+func TestAntigravityRefusedStopEndsUnknownAfterTheBound(t *testing.T) {
+	obs := &bgObs{}
+	h := newACPHarness(t, "agy", bound(obs))
+	id := h.acpAgent(nil)
+	h.exec(id, "fake:background 30s")
+	task := lastItem(t, obs)
+	replied := make(chan struct{})
+	go func() {
+		defer close(replied)
+		h.exec(id, "fake:sleep 3s")
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		h.e.mu.Lock()
+		p := h.e.procs[id]
+		busy := p != nil && p.busy
+		h.e.mu.Unlock()
+		if busy {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the reply did not start")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	wantUnknownAfterTheBound(t, h.harness, obs, id, task)
+	<-replied
+}
+
+// A stop the runtime confirms keeps its end after the bound, and a task that is not stopped goes on.
+func TestConfirmedStopOutlastsTheBound(t *testing.T) {
+	obs := &bgObs{}
+	h := newClaudeHarness(t, bound(obs))
+	h.e.SetFollowUps(newFollowUpHost())
+	id := h.claudeAgent(nil)
+	h.execRunWith(id, "fake:background 30s sleep 60")
+	h.execRunWith(id, "fake:background 30s sleep 70")
+	got, err := h.e.StopBackground(context.Background(), id, "b1", executor.StopByPerson)
+	if err != nil || got.Status != executor.BackgroundStopped || got.StopReason != executor.StopByPerson {
+		t.Fatalf("stopped: %+v %v", got, err)
+	}
+	time.Sleep(1500 * time.Millisecond)
+	if last := lastReport(t, obs, "b1"); last.Status != executor.BackgroundStopped || last.StopReason != executor.StopByPerson {
+		t.Fatalf("the confirmed end stays: %+v", last)
+	}
+	if last := lastReport(t, obs, "b2"); last.Status != executor.BackgroundRunning || last.StopRequestedAt != nil {
+		t.Fatalf("the other task goes on: %+v", last)
+	}
+}
