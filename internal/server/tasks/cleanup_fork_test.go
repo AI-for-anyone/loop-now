@@ -2,7 +2,6 @@ package tasks
 
 import (
 	"context"
-	"encoding/json"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -85,16 +84,9 @@ func TestCleanupArchivesABranchSessionKeptUnderTheTaskWorktree(t *testing.T) {
 			if strings.Contains(logs.String(), "task cleanup failed") {
 				t.Fatalf("cleanup failed first:\n%s", logs.String())
 			}
-			var data []byte
-			if err := f.s.Store.Pool.QueryRow(context.Background(), `SELECT b.data FROM task_archives a JOIN blobs b ON b.sha256=a.blob_sha256 WHERE a.runtime_id=$1`, server).Scan(&data); err != nil {
-				t.Fatal(err)
-			}
-			var archived struct {
-				State   string
-				Session []byte
-			}
-			if err := json.Unmarshal(data, &archived); err != nil || archived.State != "active" || string(archived.Session) != content {
-				t.Fatalf("archive of the server step: %s %v", data, err)
+			archived, err := f.s.Store.TaskArchiveOf(context.Background(), server)
+			if err != nil || archived.State != "active" || string(archived.Session) != content {
+				t.Fatalf("archive of the server step: %+v %v", archived, err)
 			}
 			for _, inst := range instances {
 				if _, err := os.Stat(filepath.Join(f.s.Source.WorkRoot, "agents", inst.ID.String())); !os.IsNotExist(err) {

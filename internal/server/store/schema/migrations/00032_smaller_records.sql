@@ -9,7 +9,13 @@ CREATE INDEX ev.lifecycle_events_by_turn ON lifecycle_events (task_turn_id) WHER
 CREATE INDEX ev.lifecycle_events_by_time ON lifecycle_events (at);
 CREATE INDEX ev.run_tool_events_by_time ON run_tool_events (at);
 
+-- task_archives.format: 1 is the archive as JSON with the session base64 inside (every archive kept so far); 2 is gzip
+-- of the archive's JSON line followed by the session as it was. Clean-up writes format 2; maintenance rewrites the
+-- archives of format 1 one at a time in the background.
+ALTER TABLE task_archives ADD COLUMN format INTEGER NOT NULL DEFAULT 1 CHECK (format IN (1, 2));
+
 -- +goose Down
+ALTER TABLE task_archives DROP COLUMN format;
 DROP INDEX ev.run_tool_events_by_time;
 DROP INDEX ev.lifecycle_events_by_time;
 DROP INDEX ev.lifecycle_events_by_turn;

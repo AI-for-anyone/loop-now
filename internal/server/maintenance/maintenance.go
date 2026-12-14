@@ -1,7 +1,8 @@
 // Package maintenance maintains the local databases on a schedule:
 //   - a passive checkpoint every 5 minutes, logging a warning when a WAL exceeds the threshold;
 //   - every 10 minutes (the first time one minute after start), deleting task events older than store.TaskEventKeep in
-//     short transactions;
+//     short transactions, and rewriting session archives still kept as JSON with base64 in them compressed, one at a
+//     time;
 //   - once a day a truncating checkpoint, PRAGMA optimize, deleting logs older than 90 days from events.db and terminal
 //     usage entries older than 30 days, and a backup with VACUUM INTO, keeping only the most recent few.
 //
@@ -124,6 +125,7 @@ func (s *Service) loop(ctx context.Context) {
 			s.Passive(ctx)
 		case <-events.C:
 			s.PruneTaskEvents(ctx)
+			s.CompactTaskArchives(ctx)
 			events.Reset(s.o.TaskEventInterval)
 		case <-daily.C:
 			if err := s.Daily(ctx); err != nil && ctx.Err() == nil {
@@ -166,6 +168,20 @@ func (s *Service) PruneTaskEvents(ctx context.Context) {
 	}
 	if n > 0 {
 		s.log.Info("pruned old task events", "rows", n, "before", before, "durationMs", time.Since(began).Milliseconds())
+	}
+}
+
+// CompactTaskArchives rewrites the session archives kept before compression existed; once they are all rewritten a
+// pass only looks and finds none.
+func (s *Service) CompactTaskArchives(ctx context.Context) {
+	began := time.Now()
+	n, saved, err := s.st.CompactTaskArchives(ctx, 0)
+	if err != nil && ctx.Err() == nil {
+		s.log.Warn("compressing task session archives failed", "archives", n, "err", err)
+		return
+	}
+	if n > 0 {
+		s.log.Info("compressed task session archives", "archives", n, "savedBytes", saved, "durationMs", time.Since(began).Milliseconds())
 	}
 }
 

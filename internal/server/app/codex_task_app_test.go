@@ -73,22 +73,9 @@ func TestCodexTaskEndsAndIsCleanedUp(t *testing.T) {
 	}
 	taskWait(t, s, created.Task.ID, func(d taskmodel.Detail) bool { return d.Task.Status == "completed" && d.Cleanup == "archived" })
 
-	var sha string
-	if err = s.a.Store.Pool.QueryRow(ctx, `SELECT blob_sha256 FROM task_archives WHERE runtime_id=$1`, node.RuntimeID).Scan(&sha); err != nil {
-		t.Fatal("task archive missing", err)
-	}
-	data, err := s.a.Store.ReadBlob(ctx, sha)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var archive struct {
-		RuntimeID  uuid.UUID `json:"runtimeId"`
-		Runtime    string    `json:"runtime"`
-		SessionRef string    `json:"sessionRef"`
-		Session    []byte    `json:"session"`
-	}
-	if err = json.Unmarshal(data, &archive); err != nil || archive.RuntimeID != node.RuntimeID || archive.Runtime != "codex" || archive.SessionRef == "" || archive.Session != nil {
-		t.Fatalf("the archive records the Codex thread: %s %v", data, err)
+	archive, err := s.a.Store.TaskArchiveOf(ctx, node.RuntimeID)
+	if err != nil || archive.RuntimeID != node.RuntimeID || archive.Runtime != "codex" || archive.SessionRef == "" || archive.Session != nil {
+		t.Fatalf("the archive records the Codex thread: %+v %v", archive, err)
 	}
 	if _, err = os.Stat(filepath.Join(w.cfg.WorkRoot, "agents", node.RuntimeID.String())); !os.IsNotExist(err) {
 		t.Fatal("task directory not reclaimed", err)

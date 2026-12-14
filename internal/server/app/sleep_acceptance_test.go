@@ -252,14 +252,8 @@ func TestSleepAppRetireAndOwnerDeletionRejectOldTimer(t *testing.T) {
 		if _, e = s.a.Store.RequestSleep(ctx, p, sleepmodel.Input{ActionID: uuid.New(), RunID: source.ID, Seconds: 1}, 1000); e == nil {
 			t.Fatal("retired source accepted")
 		}
-		var archive []byte
-		if e = s.a.Store.Pool.QueryRow(ctx, `SELECT b.data FROM task_archives a JOIN blobs b ON b.sha256=a.blob_sha256 WHERE a.runtime_id=$1`, p.RuntimeID).Scan(&archive); e != nil {
-			t.Fatal(e)
-		}
-		var archived struct {
-			Session []byte `json:"session"`
-		}
-		if e = json.Unmarshal(archive, &archived); e != nil {
+		archived, e := s.a.Store.TaskArchiveOf(ctx, p.RuntimeID)
+		if e != nil {
 			t.Fatal(e)
 		}
 		if n := sleepNativeData(archived.Session); n != 1 {
@@ -628,14 +622,8 @@ func TestSleepAppQueuedTaskTimerCannotSurviveRetirement(t *testing.T) {
 	if e != nil || turn.Status != "interrupted" {
 		t.Fatal("queued timer revived after retirement", turn, e)
 	}
-	var archived struct {
-		Session []byte `json:"session"`
-	}
-	var data []byte
-	if e = s.a.Store.Pool.QueryRow(ctx, `SELECT b.data FROM task_archives a JOIN blobs b ON b.sha256=a.blob_sha256 WHERE a.runtime_id=$1`, p.RuntimeID).Scan(&data); e != nil {
-		t.Fatal(e)
-	}
-	if e = json.Unmarshal(data, &archived); e != nil {
+	archived, e := s.a.Store.TaskArchiveOf(ctx, p.RuntimeID)
+	if e != nil {
 		t.Fatal(e)
 	}
 	if n := sleepNativeData(archived.Session); n != 1 {

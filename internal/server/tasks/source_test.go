@@ -3,7 +3,6 @@ package tasks
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -54,12 +53,9 @@ func TestArchiveClaudeSession(t *testing.T) {
 	}
 	own := write(claudecli.ProjectDirName(workspace))
 	inst.SessionFile = &own
-	data, err := src.archiveSession(context.Background(), inst, nil)
-	var archived struct {
-		Session []byte `json:"session"`
-	}
-	if err != nil || json.Unmarshal(data, &archived) != nil || string(archived.Session) != "{\"type\":\"user\"}\n" {
-		t.Fatalf("archive: %s %v", data, err)
+	archived, err := src.archiveSession(context.Background(), inst, nil)
+	if err != nil || string(archived.Session) != "{\"type\":\"user\"}\n" {
+		t.Fatalf("archive: %+v %v", archived, err)
 	}
 	// Also accepted when claude encodes the working directory path as is (not verified on Windows).
 	if names := claudecli.ProjectDirNames(workspace); len(names) > 1 {
@@ -94,12 +90,9 @@ func TestArchiveClaudeSessionInTheWorktree(t *testing.T) {
 	first, second := record(`{"step":"implement"}`), record(`{"step":"verify"}`)
 	for file, want := range map[string]string{first: `{"step":"implement"}`, second: `{"step":"verify"}`} {
 		inst := store.TaskInstance{ID: uuid.New(), TaskID: uuid.New(), AgentID: uuid.New(), SessionState: "active", SessionFile: &file}
-		data, err := src.archiveSession(context.Background(), inst, []string{worktree})
-		var archived struct {
-			Session []byte `json:"session"`
-		}
-		if err != nil || json.Unmarshal(data, &archived) != nil || string(archived.Session) != want+"\n" {
-			t.Fatalf("archive of %s: %s %v", file, data, err)
+		archived, err := src.archiveSession(context.Background(), inst, []string{worktree})
+		if err != nil || string(archived.Session) != want+"\n" {
+			t.Fatalf("archive of %s: %+v %v", file, archived, err)
 		}
 		if _, err := src.archiveSession(context.Background(), inst, nil); err == nil {
 			t.Fatal("without the task's worktree, a record under its name is not this instance's")
@@ -181,13 +174,9 @@ func TestArchiveGoneSessionAsMissing(t *testing.T) {
 		filepath.Join(work, "agents", inst.ID.String(), "sessions", "session.jsonl"),
 	} {
 		inst.SessionFile = &file
-		data, err := src.archiveSession(context.Background(), inst, []string{task})
-		var archived struct {
-			State   string
-			Session []byte
-		}
-		if err != nil || json.Unmarshal(data, &archived) != nil || archived.State != "missing" || archived.Session != nil {
-			t.Fatalf("archive of %s: %s %v", file, data, err)
+		archived, err := src.archiveSession(context.Background(), inst, []string{task})
+		if err != nil || archived.State != "missing" || archived.Session != nil {
+			t.Fatalf("archive of %s: %+v %v", file, archived, err)
 		}
 	}
 }
