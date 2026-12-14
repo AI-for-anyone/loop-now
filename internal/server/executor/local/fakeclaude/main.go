@@ -49,6 +49,10 @@
 //	                   A <cmd> of then:<dur2> has that turn of its own start another background task for <dur2> and end
 //	                   after it has ended; Claude Code then replies by itself once more about it, 0.5 s after that turn
 //	                   (as claude 2.1.332 did with a watcher that failed at once).
+//	fake:lose <id> [status]
+//	                   the background task <id> ends without a word to the host (no task_updated, task_notification or
+//	                   background_tasks_changed), then reply lost: with a status (completed, failed, killed) Claude Code
+//	                   still knows it as ended that way, without one it has forgotten it
 //	fake:autocompact   compact the context by itself in the middle of the turn, as Claude Code does near the window's
 //	                   end: call Bash, then a compacting status, the boundary (trigger auto, the context before and
 //	                   after) and the summary as a user message, then reply compacted
@@ -75,7 +79,9 @@
 // success with an empty result and num_turns 0); a message that came meanwhile is handled after it.
 //
 // The control request stop_task (request.task_id) stops a background task: it ends as stopped (killed), and Claude Code
-// replies by itself as after any end. set_model (request.model) switches the model of the next turn and answers it, as
+// replies by itself as after any end. For a task that is not running it answers an error, as claude 2.1.337 words it:
+// "Task <id> is not running (status: <status>)" for one it knows has ended, "No task found with ID: <id>. …" for one it
+// does not know. FAKECLAUDE_STOP_SILENT=1 leaves stop_task unanswered and the task running. set_model (request.model) switches the model of the next turn and answers it, as
 // claude 2.1.333 does ({"model": <full name>}); apply_flag_settings with settings.effortLevel switches the effort (null:
 // the model's default). FAKECLAUDE_REFUSE_SWITCH=1 refuses both (subtype error, as claude does for an unknown model).
 // Every other control request is answered with success.
@@ -126,6 +132,9 @@ var (
 	nextBg  int
 	// waiting are the tasks started in the turn for a message being written: their time runs once it has ended.
 	waiting []*bgTask
+	// endedTasks are the tasks that have ended and that Claude Code still knows, by task id: how they ended, as stop_task
+	// answers it (completed, killed, or what fake:lose said).
+	endedTasks = map[string]string{}
 )
 
 type bgTask struct {
@@ -532,11 +541,17 @@ func run(args []string) {
 						f.effort, _ = v.(string)
 					}
 					emit(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": in.RequestID}})
+				case sub == "stop_task" && os.Getenv("FAKECLAUDE_STOP_SILENT") == "1":
+					// No answer, and the task goes on.
+				case sub == "stop_task":
+					if refusal := stopRefusal(in.Request.TaskID); refusal != "" {
+						emit(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "error", "request_id": in.RequestID, "error": refusal}})
+						break
+					}
+					emit(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": in.RequestID, "response": map[string]any{}}})
+					go endTask(in.Request.TaskID, false, sess, model)
 				default:
 					emit(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": in.RequestID, "response": map[string]any{}}})
-					if sub == "stop_task" {
-						go endTask(in.Request.TaskID, false, sess, model)
-					}
 				}
 			case "user":
 				if os.Getenv("FAKECLAUDE_NO_INIT") == "1" {
@@ -766,6 +781,10 @@ func turn(f flags, sess *session, model, text string, images, prior int, lines c
 			time.Sleep(d)
 		}
 		reply(model, "started")
+	case "fake:lose":
+		id, status, _ := strings.Cut(arg, " ")
+		loseTask(id, status)
+		reply(model, "lost")
 	case "fake:wait":
 		dur, _ := time.ParseDuration(arg)
 		time.Sleep(dur)
@@ -994,12 +1013,52 @@ func backgroundList() []any {
 	return list
 }
 
+// loseTask has a background task end without a word, as a task Loop Now was not told about: with no status Claude Code
+// forgets it, otherwise it keeps it as ended with that status.
+func loseTask(id, status string) {
+	tasksMu.Lock()
+	defer tasksMu.Unlock()
+	t := tasks[id]
+	delete(tasks, id)
+	if t == nil {
+		return
+	}
+	if t.timer != nil {
+		t.timer.Stop()
+	}
+	waiting = slices.DeleteFunc(waiting, func(w *bgTask) bool { return w == t })
+	if status != "" {
+		endedTasks[id] = status
+	}
+}
+
+// stopRefusal is the error stop_task answers for a task that is not running, as claude 2.1.337 words it; empty for a
+// running task.
+func stopRefusal(id string) string {
+	tasksMu.Lock()
+	defer tasksMu.Unlock()
+	if tasks[id] != nil {
+		return ""
+	}
+	if status, ok := endedTasks[id]; ok {
+		return "Task " + id + " is not running (status: " + status + ")"
+	}
+	return "No task found with ID: " + id + ". An ID of this shape is not looked up as an agent's name: send the agent's task ID."
+}
+
 // endTask ends a background task, completed (its time is up) or stopped (killed), as Claude Code reports it; when no
 // turn is going on, Claude Code then replies by itself.
 func endTask(id string, completed bool, sess *session, model string) {
+	patch, status := "completed", "completed"
+	if !completed {
+		patch, status = "killed", "stopped"
+	}
 	tasksMu.Lock()
 	t := tasks[id]
 	delete(tasks, id)
+	if t != nil {
+		endedTasks[id] = patch
+	}
 	list := backgroundList()
 	tasksMu.Unlock()
 	if t == nil {
@@ -1007,10 +1066,6 @@ func endTask(id string, completed bool, sess *session, model string) {
 	}
 	if t.timer != nil {
 		t.timer.Stop()
-	}
-	patch, status := "completed", "completed"
-	if !completed {
-		patch, status = "killed", "stopped"
 	}
 	_ = os.WriteFile(t.outFile, []byte(strings.Repeat("noise\n", 1000)+"finished\n"), 0o600)
 	emit(map[string]any{"type": "system", "subtype": "task_updated", "task_id": t.id, "patch": map[string]any{"status": patch, "end_time": time.Now().UnixMilli()}, "session_id": sess.id})

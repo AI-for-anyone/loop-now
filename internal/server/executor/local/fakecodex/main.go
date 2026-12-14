@@ -44,6 +44,8 @@
 //	fake:background <dur> <cmd>
 //	                    start a command item (processId pty-<n>) and complete the turn while it runs; the item completes
 //	                    after <dur> (exit code 0, its output in aggregatedOutput), with no turn of its own
+//	fake:lose           the app-server forgets the commands running in the background without a word (no item/completed;
+//	                    terminating one answers terminated false), then reply lost
 //	fake:ownturn [dur]  reply ownturn next; once the turn has completed, give the thread an active goal "own" and start
 //	                    a turn of its own for it that streams a dot every 50ms until interrupted, and for dur more
 //	                    (300ms when not given) after that before it completes
@@ -577,6 +579,9 @@ func (s *server) request(id json.RawMessage, method string, raw json.RawMessage)
 			s.fail(id, -32600, "thread/backgroundTerminals/terminate requires experimentalApi capability")
 			return
 		}
+		if os.Getenv("FAKECODEX_TERMINATE_SILENT") == "1" {
+			return // no answer, and the command goes on
+		}
 		s.result(id, map[string]any{"terminated": s.endTerminal(str("processId"), true)})
 	case "turn/interrupt":
 		s.mu.Lock()
@@ -853,6 +858,14 @@ func (s *server) turn(t *thread, turnID string, p map[string]any, stop chan stru
 		n := t.OwnInterrupted
 		s.mu.Unlock()
 		reply(fmt.Sprintf("interrupted=%d", n))
+	case "fake:lose":
+		s.mu.Lock()
+		for pty, term := range s.terminals {
+			term.timer.Stop()
+			delete(s.terminals, pty)
+		}
+		s.mu.Unlock()
+		reply("lost")
 	case "fake:background":
 		durText, command, _ := strings.Cut(arg, " ")
 		dur, _ := time.ParseDuration(durText)
