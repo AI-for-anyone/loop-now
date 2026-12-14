@@ -3017,7 +3017,10 @@ export interface paths {
          *     the command's process group; the reply that started it and the Agent's current reply go on. Returns once the end
          *     is recorded, or after a few seconds with the task still running and stopRequestedAt set when the runtime has not
          *     confirmed the end yet (the end then comes with background_tasks.updated). The task ends as stopped with
-         *     stopReason person, unless it ended by itself first. 404 `background_task_not_found` when the Agent has no task
+         *     stopReason person, unless it ended by itself first. Every stop is settled: when the runtime answers that it no
+         *     longer runs the task, or no runtime process follows the task any more, it ends at once (as stopped with
+         *     stopReason person, or as the runtime says it ended); when the runtime has not confirmed the end 30 seconds after
+         *     the stop was asked for, it ends as unknown. 404 `background_task_not_found` when the Agent has no task
          *     with this id; 409 `background_task_ended` (details BackgroundTaskEndedDetails) when it has already ended. Asking
          *     again while it is being stopped returns it as it is. actionId rules are the same as for stopping a reply.
          */
@@ -7126,7 +7129,8 @@ export interface components {
          *     ends when the CLI ends it; the task is listed until it ends. It belongs to the run that started it, and its end
          *     is recorded on that run even when other replies came in between. When the CLI replies by itself after the end,
          *     that reply is a run of origin background. Tasks do not outlive the runtime's process: when the process exits
-         *     unexpectedly, or the server restarts, the ones still running become unknown.
+         *     unexpectedly, or the server restarts, the ones still running become unknown; so does one still recorded as
+         *     running that no runtime process follows any more, when it is next listed or stopped.
          */
         BackgroundTask: {
             /** @description The runtime's own id of the task (for Codex, the id of the command's item); unique among an Agent's running tasks */
@@ -7149,9 +7153,12 @@ export interface components {
             /** Format: date-time */
             startedAt: string;
             /**
-             * @description running until the runtime reports the end. completed and failed are as the runtime reported them; stopped
-             *     means it was stopped (stopReason says why); unknown means it can no longer be followed (the runtime's
-             *     process exited or the server restarted while it ran) and the runtime never said how it ended.
+             * @description running until the runtime reports the end. completed and failed are as the runtime reported them, by itself
+             *     or in its answer to a stop; stopped means it was stopped (stopReason says why), also when the runtime
+             *     answered a stop saying it no longer ran the task (it did not know it, or it had ended without saying so);
+             *     unknown means it can no longer be followed (the runtime's process exited or the server restarted while it
+             *     ran, or no runtime process follows it any more) and the runtime never said how it ended, or that a stop was
+             *     asked for (stopRequestedAt is set) and the runtime did not confirm the end within 30 seconds.
              * @enum {string}
              */
             status: "running" | "completed" | "failed" | "stopped" | "unknown";
@@ -7174,7 +7181,8 @@ export interface components {
             stopReason: "person" | "reply_stopped" | "settings_changed" | "runtime_switched" | "session_reset" | "agent_deleted" | "task_started" | "shutdown" | "task_limit" | null;
             /**
              * Format: date-time
-             * @description When a stop was asked for; while the task is still running it is being stopped
+             * @description When a stop was asked for; while the task is still running it is being stopped, for at most 30 seconds (then
+             *     it ends as unknown when the runtime has not confirmed the end)
              */
             stopRequestedAt: string | null;
             /**

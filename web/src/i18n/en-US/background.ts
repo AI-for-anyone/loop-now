@@ -53,6 +53,9 @@ export const background = {
       task_limit: 'stopped at the waiting limit',
     } satisfies Record<NonNullable<Task['stopReason']>, string>,
     unknownHint: 'The CLI exited unexpectedly or Loop Now restarted, so how it ended is unknown',
+    // Ended as unknown after a stop was asked for: the CLI never confirmed the task ended.
+    stopUnknown: 'Stop not confirmed',
+    stopUnknownHint: 'A stop was asked for, but the CLI did not confirm within 30 seconds that it ended',
   },
   followUp: {
     heading: (runtime: string) => `After background work ended, ${runtime} went on:`,

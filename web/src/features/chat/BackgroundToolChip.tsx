@@ -80,7 +80,7 @@ function StopTaskButton({ task, control, className }: { task: Task; control: Tas
 // (its end time is only when Loop Now found it gone); it says why instead.
 function endFacts(task: Task): string[] {
   const card = t.background.card
-  if (task.status === 'unknown') return [card.unknownHint]
+  if (task.status === 'unknown') return [task.stopRequestedAt ? card.stopUnknownHint : card.unknownHint]
   const took = task.endedAt ? Date.parse(task.endedAt) - Date.parse(task.startedAt) : NaN
   return [
     task.exitCode !== null ? card.exitCode(task.exitCode) : null,

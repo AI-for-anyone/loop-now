@@ -53,6 +53,9 @@ export const background = {
       task_limit: '超过等待上限，自动停止',
     } satisfies Record<NonNullable<Task['stopReason']>, string>,
     unknownHint: 'CLI 意外退出或 Loop Now 重启过，不知道它最后怎样了',
+    // Ended as unknown after a stop was asked for: the CLI never confirmed the task ended.
+    stopUnknown: '停止结果未知',
+    stopUnknownHint: '已经要求停止，但 CLI 30 秒内没有确认它停下了',
   },
   // The heading of a reply the CLI wrote by itself after background work ended (no person's message above it).
   // The ended tasks follow as compact chips; when there are more than two, “+N” opens the rest.
