@@ -39,3 +39,16 @@ func TestCompactIfMostlyFree(t *testing.T) {
 	// The write connection still works after the rewrite.
 	mustExec(t, d, `INSERT INTO t (id, v) VALUES (1000, 'after')`)
 }
+
+// Every connection bounds how much ANALYZE (run by the daily PRAGMA optimize) reads.
+func TestConnectionsLimitAnalysis(t *testing.T) {
+	d := openTest(t)
+	ctx := context.Background()
+	var limit int
+	if err := d.QueryRow(ctx, `PRAGMA analysis_limit`).Scan(&limit); err != nil || limit != 1000 {
+		t.Fatalf("read connection analysis_limit = %d %v", limit, err)
+	}
+	if err := d.InTx(ctx, func(tx *Tx) error { return tx.QueryRow(ctx, `PRAGMA analysis_limit`).Scan(&limit) }); err != nil || limit != 1000 {
+		t.Fatalf("write connection analysis_limit = %d %v", limit, err)
+	}
+}

@@ -122,10 +122,13 @@ var ErrNestedWrite = errors.New("db: write through *DB inside a write transactio
 const busyTimeoutMS = 10000
 
 // connPragmas are set on every connection. busy_timeout must be set first; the driver puts it at the front.
+// analysis_limit bounds how many rows of each index the daily PRAGMA optimize reads (on the write connection), as
+// SQLite recommends: without it a large table is read in full while every write waits.
 var connPragmas = []string{
 	fmt.Sprintf("busy_timeout(%d)", busyTimeoutMS),
 	"foreign_keys(1)",
 	"temp_store(MEMORY)",
+	"analysis_limit(1000)",
 }
 
 // schemaPragmas are set on each database (main and ev) separately.
