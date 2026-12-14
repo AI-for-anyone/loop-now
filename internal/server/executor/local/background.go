@@ -317,7 +317,7 @@ func (e *Executor) liveProc(agentID uuid.UUID) *proc {
 
 // stopTasks asks the runtime to stop the tasks ids, waits up to BackgroundStopWait for them to end and returns each as
 // it is then. A task that ends on its own meanwhile keeps that end. reason is what a stopped task is recorded with.
-// Every stop is settled, also after the return (settleStop).
+// Every stop is settled, also after the return: each request (stopGroups) by itself (settleStop).
 func (e *Executor) stopTasks(ctx context.Context, p *proc, ids []string, reason string) []executor.BackgroundTask {
 	now := time.Now()
 	for _, id := range ids {
@@ -331,7 +331,9 @@ func (e *Executor) stopTasks(ctx context.Context, p *proc, ids []string, reason 
 		p.bg.stopReasons[id] = reason
 	}
 	p.bg.mu.Unlock()
-	go e.settleStop(p, ids, reason)
+	for _, group := range stopGroups(p, ids) {
+		go e.settleStop(p, group, reason)
+	}
 	wait := e.o.BackgroundStopWait
 	if wait <= 0 {
 		wait = 3 * time.Second
@@ -352,6 +354,25 @@ func (e *Executor) stopTasks(ctx context.Context, p *proc, ids []string, reason 
 			return out
 		}
 	}
+}
+
+// allAtOnceStopper is a driver whose runtime may stop all of its background tasks at once only (agy's session/cancel):
+// a stop of several is one request.
+type allAtOnceStopper interface {
+	stopsAllAtOnce(p *proc) bool
+}
+
+// stopGroups are the requests a stop of the tasks ids takes: one per task, so that one the runtime is slow to answer
+// (or never answers) holds up no other; one for all where the runtime stops them all at once.
+func stopGroups(p *proc, ids []string) [][]string {
+	if s, ok := p.drv.(allAtOnceStopper); ok && s.stopsAllAtOnce(p) {
+		return [][]string{ids}
+	}
+	out := make([][]string, 0, len(ids))
+	for _, id := range ids {
+		out = append(out, []string{id})
+	}
+	return out
 }
 
 // settleStop asks the runtime to stop the tasks ids and sees that each stop ends, whatever the runtime does: a task the

@@ -388,3 +388,30 @@ func TestGrokStopAllSettlesEachTaskOnItsOwn(t *testing.T) {
 	}
 	wantMixedStopAll(t, h.harness, obs, id, tasks[0], tasks[1], tasks[2], false)
 }
+
+// A stop of several tasks is one request per task, so that none holds up another; agy, which stops all of its
+// commands at once only, gets one request for all.
+func TestStopGroupsPerRuntime(t *testing.T) {
+	for _, c := range []struct {
+		flavor, msg string
+		groups      int
+	}{{"grok", "fake:bgtask 30s sleep 61", 2}, {"agy", "fake:background 30s", 1}} {
+		t.Run(c.flavor, func(t *testing.T) {
+			h := newACPHarness(t, c.flavor, func(o *Options) { o.Observer = &bgObs{} })
+			id := h.acpAgent(nil)
+			h.exec(id, c.msg)
+			h.exec(id, c.msg)
+			p := h.e.liveProc(id)
+			var ids []string
+			for _, task := range h.e.bgRunning(p) {
+				ids = append(ids, task.ID)
+			}
+			if len(ids) != 2 {
+				t.Fatalf("two tasks: %v", ids)
+			}
+			if got := stopGroups(p, ids); len(got) != c.groups {
+				t.Fatalf("requests: %v", got)
+			}
+		})
+	}
+}

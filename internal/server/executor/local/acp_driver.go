@@ -765,6 +765,9 @@ func (ad acpDriver) stopBackground(ctx context.Context, p *proc, ids []string) (
 	return gone, errors.Join(errs...)
 }
 
+// stopsAllAtOnce: Antigravity's only means, session/cancel, ends all of the session's background commands.
+func (ad acpDriver) stopsAllAtOnce(*proc) bool { return ad.f.background != nil }
+
 // acpObserver records the usage an ACP agent reports with each prompt's result as one record of the turn, which covers
 // the model calls the agent says the prompt made (Grok does, Antigravity does not). Only what the agent sends is used:
 // Antigravity's own replies after its background commands end with usage_update, which has the context's size and no
