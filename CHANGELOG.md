@@ -4,6 +4,65 @@
 
 User-facing changes in each version. The release pipeline takes the matching version's section as the GitHub Release notes (see `scripts/release/notes.sh`), followed by the Chinese section from CHANGELOG.zh-CN.md. A change does not edit this file: its notes are in its pull request description (see `.github/pull_request_template.md`), and `scripts/release/collect-pr-notes.sh` writes them into the version's section when a release is cut.
 
+## v0.6.2
+
+A fix release: the database stops growing by about a gigabyte a day and the server stays quiet while idle; background tasks no longer hang on "Stopping…"; the context ring follows /compact; Agents restart on a CLI that updated itself; reply links open files in the Agent's working folder; Antigravity waits for its model list instead of failing with "Unknown model ID"; "Connecting…" no longer sticks next to the message box; a step's status takes one line; and the usage page counts every compaction. Coming from v0.6.0 or v0.6.1, choose **Download and Update** in the menu bar or the console sidebar. One database migration (32): the first start backs up the whole database before it runs, so with a large database that first start takes longer.
+
+### The database stops growing by about a gigabyte a day, and run records are no longer dropped (#250)
+
+- A task step's reply is saved a few times a second while it streams, instead of saving the whole task and all the text so far for every chunk: a long step reply now adds about 0.2 MB to the database instead of 25 MB.
+- Task stream events older than a day are deleted, task step session archives are kept compressed (about 6× smaller), and when most of the database file has become free the server shrinks it once at the next start; the daily backups get smaller with it.
+- Run records (tool steps, usage, model calls) the database cannot take in time are written again a moment later instead of being lost, and open task pages no longer slow down everything else that writes.
+
+### The server stays quiet when Agents have slept before (#251)
+
+- Loop Now's server no longer re-checks, every second, every task and Agent that has ever used `loopctl sleep`. With many finished tasks it used most of a CPU core while idle and kept hitting the single database write connection; now it stays near zero.
+
+### Background tasks no longer hang on "Stopping…" (#249)
+
+- Stopping a background task the CLI had already lost (it forgot the task, or the task ended without telling Loop Now) now ends it at once, instead of showing "Stopping…" forever.
+- A stop the CLI never confirms ends after 30 seconds as "Stop not confirmed", and the count under the message box goes down.
+- A task still listed as running after its CLI process went away is cleared the next time the list is read, and a busy database no longer loses a task's end.
+
+### The context ring follows /compact (#248)
+
+- After `/compact`, or a compaction the CLI does by itself, the context ring and its card show the context after it when the CLI gives that figure ("Context 6% (31k / 512k, estimated after compaction)"); when it does not (Codex, Antigravity), the ring turns to a blue dashed ring and says "Compacted; the new context shows after the next reply" — no longer the full figure from before.
+- The card marks the latest call as "before compaction" and shows where the compaction came among the reply's calls.
+- A `/compact` that Codex, Grok or Antigravity ended without compacting (stopped at a token or request limit, or gave no stop reason) now fails instead of counting as done.
+
+### Agents pick up a CLI that updated itself (#247)
+
+- When Codex, Claude Code, Pi, Grok or Antigravity updates itself on this computer, an Agent's idle CLI process is restarted on the new version before its next message, continuing the same conversation. A model the update brought (for example a new Codex model) now works without /reload.
+- The conversation shows a short platform note, such as "Codex updated to 0.177.3; restarted on the new version". A reply in progress or background work is never cut off: the restart waits until the process is idle.
+- Switching to a model that was not in the CLI's list when its process started also restarts the process with it.
+
+### Reply links open files in the Agent's working folder (#246)
+
+- A file an Agent links in a reply now opens when it is in the Agent's working folder (the folder you picked for it), by its full path or by its name alone. Before, such links said "Outside this folder; cannot be opened".
+- A file named without a path is looked for where the Agent's CLI works first (its working folder, or its own folder when it has none; a task step's workspace), then its own folder, the project's shared folder and the project's local directories. Pictures named that way load from the same place.
+- A file name with Chinese in it written in plain text (such as CN站-Roadmap.md, 站点Roadmap.md or 路线图.md) is now recognized whole, instead of only its English end; Chinese text right before an English name (我写了pelican.html) still links just the name when the whole is not a file.
+
+### Antigravity waits for its model list instead of failing (#244)
+
+- When Antigravity has not loaded its model list yet (for example its connection to its service dropped), a reply no longer fails at once with "Unknown model ID": Loop Now tries the model again for about 15 seconds, and each try shows in the run record as a model auto-retry.
+- A model or thinking level a runtime does not offer now fails with one sentence that names it and says where to choose another ("Antigravity doesn't offer Gemini 4 Neon (thinking level: Extra high) right now: choose another model or thinking level in the Agent's settings"); the CLI's own answer stays in the run record.
+
+### "Connecting…" no longer stays next to the message box while the connection works (#243)
+
+- After clicking the Agent a chat already shows (or the chat opening again on the same Agent), the message box no longer keeps saying "Connecting…" while the reply streams live, and the chat gets the Agent's current state again.
+- A page still waiting for its first connection no longer shows "Connection lost, reconnecting…" when another tab opens another Agent; that message is kept for real drops.
+
+### The usage page counts every compaction (#242)
+
+- "Compactions" on the usage page (per Agent and in the context tile) now count the compactions of Claude Code, Codex and Grok Agents too, automatic and manual (/compact), in regular conversations and tasks; before, only Pi's were counted, so the others always showed 0.
+- Antigravity and local ACP agents do not report the compactions they do by themselves: an Agent that ran on one shows "(manual only)", or "(partly manual only)" when it also ran on another runtime in the period, with a tooltip; switching an Agent's runtime later does not change what an earlier period shows.
+- An Agent that only compacted in a period (a /compact without a reply) is listed too. Counts for Claude Code, Codex and the ACP runtimes start with this version; earlier compactions are not filled in.
+
+### A step's status above its conversation takes one line (#241)
+
+- A step waiting on your answer no longer copies the question into a note above the conversation: one line says "Waiting for your answer", the start of the question, and "Go answer", which brings you to the question in the conversation.
+- Any other status (blocked, session lost, waiting on something else) shows the head of its reason on one line, with the Retry and Lark buttons on the same line; "Expand" shows the full text. On a phone the line takes two rows at most.
+
 ## v0.6.1
 
 A small release: links in a reply to files in the project's shared folders now open, the context ring next to Send is a slim progress ring with the percentage in its tooltip, and tasks with parallel Claude Code steps finish their cleanup, including ones already stuck. The Android app (`LoopNow-android.apk`) now signs in with Loop Now's production sign-in: if you are signed in you stay signed in, and the next time you sign in you keep the same account, computers and notifications. Coming from v0.6.0, choose **Download and Update** in the menu bar or the console sidebar. No database migrations.
