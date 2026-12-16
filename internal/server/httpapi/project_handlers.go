@@ -31,6 +31,26 @@ func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+// setProjectOrder puts the projects in the order given (each of them once) and answers with the list in that order.
+func (s *Server) setProjectOrder(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ProjectIDs []uuid.UUID `json:"projectIds"`
+	}
+	if err := readJSON(w, r, jsonLimit, &in); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if in.ProjectIDs == nil {
+		s.fail(w, r, apperr.Invalid("projectIds", "Required. List the ID of every project in the order to show them."))
+		return
+	}
+	if err := s.Config.SetProjectOrder(r.Context(), in.ProjectIDs); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.listProjects(w, r)
+}
+
 func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Name   string  `json:"name"`
@@ -173,6 +193,40 @@ func (s *Server) createProjectAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.createAgentIn(w, r, store.ProjectScope(id))
+}
+
+func (s *Server) setProjectAgentOrder(w http.ResponseWriter, r *http.Request) {
+	id, err := pathUUID(r, "projectId")
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.setAgentOrder(w, r, store.ProjectScope(id))
+}
+
+func (s *Server) setPlatformAgentOrder(w http.ResponseWriter, r *http.Request) {
+	s.setAgentOrder(w, r, store.PlatformScope())
+}
+
+// setAgentOrder puts the Agents of a scope in the order given (each of them once) and answers with the list in that
+// order.
+func (s *Server) setAgentOrder(w http.ResponseWriter, r *http.Request, scope store.Scope) {
+	var in struct {
+		AgentIDs []uuid.UUID `json:"agentIds"`
+	}
+	if err := readJSON(w, r, jsonLimit, &in); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if in.AgentIDs == nil {
+		s.fail(w, r, apperr.Invalid("agentIds", "Required. List the ID of every Agent of the list in the order to show them."))
+		return
+	}
+	if err := s.Store.SetAgentOrder(r.Context(), scope, in.AgentIDs); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.writeAgentList(w, r, scope)
 }
 
 func (s *Server) listPlatformAgents(w http.ResponseWriter, r *http.Request) {

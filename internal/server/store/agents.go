@@ -196,8 +196,8 @@ func (s *Store) CreateAgentWithSettings(ctx context.Context, scope Scope, name, 
 		}
 		var err error
 		a, err = scanAgent(tx.QueryRow(ctx, `INSERT INTO agents (id, project_id, name, model_provider, model_id, prompt, thinking_level, service_tier,
-				working_directory, use_local_config, permission_mode, chrome_access)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING `+agentColumns,
+				working_directory, use_local_config, permission_mode, chrome_access, sort_order)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, `+nextAgentPlace+`) RETURNING `+agentColumns,
 			uuid.Must(uuid.NewV7()), scope.projectArg(), name, provider, modelID, prompt, level, tier, settings.WorkingDirectory, settings.UseLocalConfig, mode,
 			settings.ChromeAccess))
 		if err != nil {
@@ -221,7 +221,8 @@ func (s *Store) GetAgent(ctx context.Context, id uuid.UUID) (Agent, error) {
 	return a, notFoundIfNoRows(err, "Agent")
 }
 
-// ListAgents lists the non-deleted Agents in a scope, with whether each is busy and its session state.
+// ListAgents lists the non-deleted Agents in a scope in the order set for them (SetAgentOrder), with whether each is
+// busy and its session state.
 func (s *Store) ListAgents(ctx context.Context, scope Scope) ([]AgentListItem, error) {
 	return s.listAgents(ctx, `agents.project_id IS $1`, scope.projectArg())
 }
@@ -239,7 +240,8 @@ func (s *Store) GetAgentListItem(ctx context.Context, id uuid.UUID) (AgentListIt
 }
 
 // ListAgentsFiltered lists, by filter, the non-deleted Agents in all non-deleted projects and on the platform (used by
-// the overview).
+// the overview): project by project in the projects' order, each project's Agents in their order, the platform's
+// Agents last, as the console's sidebar shows them.
 func (s *Store) ListAgentsFiltered(ctx context.Context, f ScopeFilter) ([]AgentListItem, error) {
 	pid, platform := f.args()
 	return s.listAgents(ctx, `($1 IS NULL OR agents.project_id = $1) AND (NOT $2 OR agents.project_id IS NULL)
@@ -251,9 +253,9 @@ func (s *Store) listAgents(ctx context.Context, where string, args ...any) ([]Ag
 			EXISTS (SELECT 1 FROM runs r WHERE r.agent_id = agents.id AND r.status IN `+activeRunStatuses+`),
 			coalesce(sess.state, 'none'),
 			(SELECT count(*) FROM background_tasks b WHERE b.agent_id = agents.id AND b.status = 'running')
-		FROM agents LEFT JOIN agent_sessions sess ON sess.agent_id = agents.id
+		FROM agents LEFT JOIN agent_sessions sess ON sess.agent_id = agents.id LEFT JOIN projects p ON p.id = agents.project_id
 		WHERE agents.deleted_at IS NULL AND `+where+`
-		ORDER BY agents.created_at, agents.id`, args...)
+		ORDER BY agents.project_id IS NULL, `+projectOrder+`, `+agentOrder, args...)
 	if err != nil {
 		return nil, err
 	}

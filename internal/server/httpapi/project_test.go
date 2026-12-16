@@ -2,7 +2,10 @@ package httpapi_test
 
 import (
 	"context"
+	"slices"
 	"testing"
+
+	"github.com/google/uuid"
 
 	"loop-now/internal/server/apitypes"
 	"loop-now/internal/server/contracttest"
@@ -166,4 +169,73 @@ func TestOverviewScopeFilter(t *testing.T) {
 		}
 		done = !st.Status.Busy && st.LastRun != nil && st.LastRun.Status == "completed"
 	}
+}
+
+// Ordering projects and the Agents of a project or of the platform: the whole list in one call, answered with the list
+// in its new order; a list that is out of date is refused and changes nothing; console only.
+func TestOrderAPI(t *testing.T) {
+	e := newEnv(t)
+	model := map[string]string{"provider": "anthropic", "modelId": "claude-x"}
+	def := e.dc.Project.ID
+	b := decode[apitypes.Project](t, e.expect(201, "POST", "/projects", map[string]any{"name": "B"}))
+	a := decode[apitypes.Project](t, e.expect(201, "POST", "/projects", map[string]any{"name": "A"}))
+	projectIDs := func(l apitypes.ProjectList) []uuid.UUID {
+		var ids []uuid.UUID
+		for _, p := range l.Projects {
+			ids = append(ids, p.ID)
+		}
+		return ids
+	}
+	if got := projectIDs(decode[apitypes.ProjectList](t, e.expect(200, "GET", "/projects", nil))); !slices.Equal(got, []uuid.UUID{def, b.ID, a.ID}) {
+		t.Fatalf("new projects come last: %v", got)
+	}
+	order := []uuid.UUID{a.ID, def, b.ID}
+	if got := projectIDs(decode[apitypes.ProjectList](t, e.expect(200, "PUT", "/projects/order", map[string]any{"projectIds": order}))); !slices.Equal(got, order) {
+		t.Fatalf("answer of setProjectOrder: %v", got)
+	}
+	if got := projectIDs(decode[apitypes.ProjectList](t, e.expect(200, "GET", "/projects", nil))); !slices.Equal(got, order) {
+		t.Fatalf("listProjects after setProjectOrder: %v", got)
+	}
+	e.expectError(412, "precondition_failed", "PUT", "/projects/order", map[string]any{"projectIds": []uuid.UUID{b.ID, a.ID}})
+	e.expectError(422, "validation_failed", "PUT", "/projects/order", map[string]any{"projectIds": []uuid.UUID{b.ID, a.ID, a.ID}})
+	if missing := decode[apitypes.ErrorBody](t, e.expect(422, "PUT", "/projects/order", map[string]any{}, "X-Contract-Invalid-Request", "1")); len(missing.Error.Fields) != 1 || missing.Error.Fields[0].Field != "projectIds" {
+		t.Fatalf("a missing list points at projectIds: %+v", missing)
+	}
+	if got := projectIDs(decode[apitypes.ProjectList](t, e.expect(200, "GET", "/projects", nil))); !slices.Equal(got, order) {
+		t.Fatalf("refused orders change nothing: %v", got)
+	}
+
+	pa := "/projects/" + a.ID.String() + "/agents"
+	x := decode[apitypes.Agent](t, e.expect(201, "POST", pa, map[string]any{"name": "X", "model": model}))
+	y := decode[apitypes.Agent](t, e.expect(201, "POST", pa, map[string]any{"name": "Y", "model": model}))
+	inB := decode[apitypes.Agent](t, e.expect(201, "POST", "/projects/"+b.ID.String()+"/agents", map[string]any{"name": "Z", "model": model}))
+	p1 := decode[apitypes.Agent](t, e.expect(201, "POST", "/platform/agents", map[string]any{"name": "P1", "model": model}))
+	p2 := decode[apitypes.Agent](t, e.expect(201, "POST", "/platform/agents", map[string]any{"name": "P2", "model": model}))
+	agentIDs := func(l apitypes.AgentList) []uuid.UUID {
+		var ids []uuid.UUID
+		for _, it := range l.Agents {
+			ids = append(ids, it.ID)
+		}
+		return ids
+	}
+	if got := agentIDs(decode[apitypes.AgentList](t, e.expect(200, "PUT", pa+"/order", map[string]any{"agentIds": []uuid.UUID{y.ID, x.ID}}))); !slices.Equal(got, []uuid.UUID{y.ID, x.ID}) {
+		t.Fatalf("answer of setProjectAgentOrder: %v", got)
+	}
+	if got := agentIDs(decode[apitypes.AgentList](t, e.expect(200, "GET", pa, nil))); !slices.Equal(got, []uuid.UUID{y.ID, x.ID}) {
+		t.Fatalf("listProjectAgents after setProjectAgentOrder: %v", got)
+	}
+	// An Agent of another project cannot be ordered into this one.
+	e.expectError(412, "precondition_failed", "PUT", pa+"/order", map[string]any{"agentIds": []uuid.UUID{y.ID, x.ID, inB.ID}})
+	e.expectError(412, "precondition_failed", "PUT", pa+"/order", map[string]any{"agentIds": []uuid.UUID{inB.ID, x.ID}})
+	e.expectError(404, "not_found", "PUT", "/projects/"+uuid.Must(uuid.NewV7()).String()+"/agents/order", map[string]any{"agentIds": []uuid.UUID{}})
+	if got := agentIDs(decode[apitypes.AgentList](t, e.expect(200, "PUT", "/platform/agents/order", map[string]any{"agentIds": []uuid.UUID{p2.ID, p1.ID}}))); !slices.Equal(got, []uuid.UUID{p2.ID, p1.ID}) {
+		t.Fatalf("answer of setPlatformAgentOrder: %v", got)
+	}
+	if got := agentIDs(decode[apitypes.AgentList](t, e.expect(200, "GET", "/platform/agents", nil))); !slices.Equal(got, []uuid.UUID{p2.ID, p1.ID}) {
+		t.Fatalf("listPlatformAgents after setPlatformAgentOrder: %v", got)
+	}
+	e.expectError(412, "precondition_failed", "PUT", "/platform/agents/order", map[string]any{"agentIds": []uuid.UUID{p2.ID}})
+
+	_, tok := e.identity("order-bot")
+	e.external(tok).expectError(403, "forbidden", "PUT", "/projects/order", map[string]any{"projectIds": order})
 }

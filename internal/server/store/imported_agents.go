@@ -66,8 +66,8 @@ func (s *Store) CreateImportedAgent(ctx context.Context, in NewImportedAgent) (A
 			mode = PermissionModeFull
 		}
 		a, err = scanAgent(tx.QueryRow(ctx, `INSERT INTO agents (id, project_id, name, model_provider, model_id, prompt, working_directory, use_local_config,
-				permission_mode, imported_cli, imported_session_id, imported_path, imported_capture, imported_at)
-			VALUES ($1, $2, $3, $4, $5, '', $6, 1, $7, $8, $9, $10, $11, $12) RETURNING `+agentColumns,
+				permission_mode, imported_cli, imported_session_id, imported_path, imported_capture, imported_at, sort_order)
+			VALUES ($1, $2, $3, $4, $5, '', $6, 1, $7, $8, $9, $10, $11, $12, `+nextAgentPlace+`) RETURNING `+agentColumns,
 			in.ID, in.ProjectID, name, in.Provider, in.ModelID, in.WorkingDirectory, mode, in.From.CLI, in.From.SessionID, in.From.Path, in.From.Capture, in.From.ImportedAt))
 		if err != nil {
 			if isUniqueViolation(err, "agents_imported_once") {

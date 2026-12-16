@@ -31,10 +31,10 @@ type ProjectNotIdleDetails struct {
 	Agents []ProjectBusyAgent `json:"agents"`
 }
 
-// ListProjects lists the non-deleted projects of an organization: the default project first, the rest sorted by name.
+// ListProjects lists the non-deleted projects of an organization in the order set for them (SetProjectOrder).
 func (s *Store) ListProjects(ctx context.Context, orgID uuid.UUID) ([]Project, error) {
 	rows, err := s.Pool.Query(ctx, `SELECT `+projectColumns+` FROM projects p
-		WHERE p.organization_id = $1 AND p.deleted_at IS NULL ORDER BY p.is_default DESC, p.name COLLATE NOCASE, p.name, p.id`, orgID)
+		WHERE p.organization_id = $1 AND p.deleted_at IS NULL ORDER BY `+projectOrder, orgID)
 	if err != nil {
 		return nil, err
 	}
@@ -50,7 +50,7 @@ func (s *Store) GetProject(ctx context.Context, id uuid.UUID) (Project, error) {
 // CreateProject creates a project in an organization.
 func (s *Store) CreateProject(ctx context.Context, orgID uuid.UUID, name string) (Project, error) {
 	id := uuid.Must(uuid.NewV7())
-	if _, err := s.Pool.Exec(ctx, `INSERT INTO projects (id, organization_id, name) VALUES ($1, $2, $3)`, id, orgID, name); err != nil {
+	if _, err := s.Pool.Exec(ctx, `INSERT INTO projects (id, organization_id, name, sort_order) VALUES ($1, $2, $3, `+nextProjectPlace+`)`, id, orgID, name); err != nil {
 		return Project{}, projectNameConflict(err, name)
 	}
 	return s.GetProject(ctx, id)
@@ -64,7 +64,7 @@ func (s *Store) CreateProject(ctx context.Context, orgID uuid.UUID, name string)
 func (s *Store) CreateProjectWithDirectories(ctx context.Context, orgID uuid.UUID, name string, dirs []LocalDirectoryEntry, ready func() (undo func(), err error)) (Project, error) {
 	id := uuid.Must(uuid.NewV7())
 	err := s.inTx(ctx, func(tx *db.Tx) error {
-		if _, err := tx.Exec(ctx, `INSERT INTO projects (id, organization_id, name) VALUES ($1, $2, $3)`, id, orgID, name); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO projects (id, organization_id, name, sort_order) VALUES ($1, $2, $3, `+nextProjectPlace+`)`, id, orgID, name); err != nil {
 			return projectNameConflict(err, name)
 		}
 		if len(dirs) > 0 {

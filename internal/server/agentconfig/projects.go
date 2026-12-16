@@ -15,6 +15,12 @@ func (s *Service) ListProjects(ctx context.Context) ([]store.Project, error) {
 	return s.Store.ListProjects(ctx, s.OrgID)
 }
 
+// SetProjectOrder puts the projects of the default organization in the order of ids, which names each of them once
+// (see store.SetProjectOrder).
+func (s *Service) SetProjectOrder(ctx context.Context, ids []uuid.UUID) error {
+	return s.Store.SetProjectOrder(ctx, s.OrgID, ids)
+}
+
 // CreateProject creates a project in the default organization.
 func (s *Service) CreateProject(ctx context.Context, name string) (store.Project, error) {
 	if err := validateProjectName(name); err != nil {
