@@ -1604,6 +1604,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/projects/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set the order of the projects, as the console's sidebar shows them
+         * @description `projectIds` lists every non-deleted project of the default organization exactly once, in the new order. A list
+         *     that misses a project, names one that is deleted or unknown, or was read before a project was created or
+         *     deleted returns 412 `precondition_failed` and changes nothing: read the list again and send the full order. An ID
+         *     given twice returns 422 (field `projectIds`). Every list of projects (listProjects, the overview) follows the
+         *     order; a project created later comes after the others.
+         */
+        put: operations["setProjectOrder"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/projects/{projectId}": {
         parameters: {
             query?: never;
@@ -1695,6 +1719,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/projects/{projectId}/agents/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set the order of the project's Agents, as the console's sidebar shows them
+         * @description `agentIds` lists every non-deleted Agent of the project exactly once, in the new order; Agents only change places
+         *     within their project. A list that misses an Agent, names one that is deleted, unknown or in another project, or
+         *     was read before an Agent was created or deleted returns 412 `precondition_failed` and changes nothing: read the
+         *     list again and send the full order. An ID given twice returns 422 (field `agentIds`); a deleted project returns
+         *     404. Every list of the project's Agents (listProjectAgents, the overview) follows the order; an Agent created
+         *     later comes after the others.
+         */
+        put: operations["setProjectAgentOrder"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/platform/agents": {
         parameters: {
             query?: never;
@@ -1707,6 +1758,28 @@ export interface paths {
         put?: never;
         /** Create a regular Agent held by the platform; the name is unique on the platform, and the address is the name */
         post: operations["createPlatformAgent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/platform/agents/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set the order of the platform's Agents, as the console's sidebar shows them
+         * @description As setProjectAgentOrder, for the Agents held by the platform: `agentIds` lists each of them exactly once, in the
+         *     new order; an out-of-date list returns 412 `precondition_failed` and changes nothing, an ID given twice 422
+         *     (field `agentIds`).
+         */
+        put: operations["setPlatformAgentOrder"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -6286,6 +6359,16 @@ export interface components {
         ProjectManagerSet: {
             /** Format: uuid */
             agentId: string;
+        };
+        /** @description The new order of the projects (setProjectOrder) */
+        ProjectOrder: {
+            /** @description Every non-deleted project, each exactly once, first to last */
+            projectIds: string[];
+        };
+        /** @description The new order of the Agents of one list, a project's or the platform's (setProjectAgentOrder, setPlatformAgentOrder) */
+        AgentOrder: {
+            /** @description Every non-deleted Agent of the list, each exactly once, first to last */
+            agentIds: string[];
         };
         /** @description When deleting a project is rejected, lists the Agents that are not idle */
         ProjectNotIdleDetails: {
@@ -14595,7 +14678,10 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Project list; the default project first, the rest sorted by name */
+            /**
+             * @description Project list, in the order set with setProjectOrder; a new project comes after the others. Before any order
+             *     was set: the default project first, the rest sorted by name.
+             */
             200: {
                 headers: {
                     "Loop-Now-Request-Id": components["headers"]["RequestId"];
@@ -14639,6 +14725,38 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+        };
+    };
+    setProjectOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectOrder"];
+            };
+        };
+        responses: {
+            /** @description The projects in their new order, as listProjects returns them */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        projects: components["schemas"]["Project"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            412: components["responses"]["PreconditionFailed"];
             422: components["responses"]["ValidationFailed"];
         };
     };
@@ -14858,7 +14976,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Agent list */
+            /** @description Agent list, in the order set with setProjectAgentOrder; a new Agent comes after the others (before any order was set, by creation time) */
             200: {
                 headers: {
                     "Loop-Now-Request-Id": components["headers"]["RequestId"];
@@ -14908,6 +15026,39 @@ export interface operations {
             422: components["responses"]["ValidationFailed"];
         };
     };
+    setProjectAgentOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentOrder"];
+            };
+        };
+        responses: {
+            /** @description The project's Agents in their new order, as listProjectAgents returns them */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            412: components["responses"]["PreconditionFailed"];
+            422: components["responses"]["ValidationFailed"];
+        };
+    };
     listPlatformAgents: {
         parameters: {
             query?: never;
@@ -14917,7 +15068,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Agent list */
+            /** @description Agent list, in the order set with setPlatformAgentOrder; a new Agent comes after the others (before any order was set, by creation time) */
             200: {
                 headers: {
                     "Loop-Now-Request-Id": components["headers"]["RequestId"];
@@ -14960,6 +15111,36 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
             413: components["responses"]["PayloadTooLarge"];
+            422: components["responses"]["ValidationFailed"];
+        };
+    };
+    setPlatformAgentOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentOrder"];
+            };
+        };
+        responses: {
+            /** @description The platform's Agents in their new order, as listPlatformAgents returns them */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            412: components["responses"]["PreconditionFailed"];
             422: components["responses"]["ValidationFailed"];
         };
     };

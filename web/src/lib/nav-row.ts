@@ -25,3 +25,9 @@ export const navGroupClass =
 // The "+" on the right of a group heading: borderless ghost icon button matching sidebar controls.
 export const navAddClass =
   'ml-auto inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-ticket border-0 bg-transparent text-sidebar-muted transition-colors outline-none hover:bg-sidebar-hover hover:text-sidebar-fg focus-visible:shadow-focus disabled:pointer-events-none disabled:opacity-40'
+
+// The ⋯ menus of sidebar rows (a project's actions, an Agent's Move up / Move down): the floating panel and its items.
+export const navMenuContentClass =
+  'z-[60] min-w-[184px] rounded-card border border-hairline-strong bg-surface-elevated p-1 text-ink shadow-floating outline-none'
+export const navMenuItemClass =
+  'flex h-[32px] w-full cursor-pointer items-center gap-2 rounded-ticket px-2.5 text-[13.5px] font-medium text-ink-700 transition-colors outline-none select-none data-[highlighted]:bg-surface-hover data-[highlighted]:text-ink data-[disabled]:pointer-events-none data-[disabled]:opacity-40'
