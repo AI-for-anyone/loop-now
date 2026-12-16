@@ -12,6 +12,7 @@ import { phoneQuery, useMediaQuery } from '@/lib/use-media-query'
 import { useNow } from '@/lib/use-now'
 import { cn } from '@/lib/utils'
 import { rowState, summarize, type AgentRowState, type OverviewState } from './overview-state'
+import { useSidebarOrder } from './sidebar-order'
 
 type AgentOverview = Schemas['AgentOverview']
 
@@ -477,6 +478,7 @@ function TableSkeleton() {
 // Run status table on desktop and stacked Agent cards below the phone breakpoint: updated live from the overview event stream.
 export function RunStatusSection({ live }: { live: OverviewState }) {
   const phone = useMediaQuery(phoneQuery)
+  const agents = useSidebarOrder(live.agents)
   return (
     <section aria-label={t.overview.run.title} className="flex min-w-0 flex-col gap-2">
       {live.synced && live.lastChangeAt && (
@@ -484,7 +486,7 @@ export function RunStatusSection({ live }: { live: OverviewState }) {
           <span className="font-mono text-[11px] text-ink-500">{t.overview.run.lastChange(live.lastChangeAt)}</span>
         </div>
       )}
-      {live.synced ? (phone ? <AgentCardList agents={live.agents} /> : <AgentTable agents={live.agents} />) : <TableSkeleton />}
+      {live.synced ? (phone ? <AgentCardList agents={agents} /> : <AgentTable agents={agents} />) : <TableSkeleton />}
     </section>
   )
 }

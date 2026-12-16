@@ -1,10 +1,21 @@
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent, type ReactNode, type Ref } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { DropdownMenu } from 'radix-ui'
-import { ChevronRight, Folder, FolderOpen, LayoutGridIcon, ListChecksIcon, MoreHorizontal, PanelLeftClose, SettingsIcon } from 'lucide-react'
-import { reachability, type Schemas } from '@/api/client'
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  ChevronRight,
+  Folder,
+  FolderOpen,
+  LayoutGridIcon,
+  ListChecksIcon,
+  MoreHorizontal,
+  PanelLeftClose,
+  SettingsIcon,
+} from 'lucide-react'
+import { reachability, type ApiError, type Schemas } from '@/api/client'
 import { pendingTotal, useInboxPending, type PendingCounts } from '@/api/console-inbox'
-import { useAgents, useScopeAgentsList } from '@/api/queries'
+import { moveItem, useAgents, useReorderAgents, useReorderProjects, useScopeAgentsList } from '@/api/queries'
 import { tasksPath, useAllProjectTaskCounts, useTaskList } from '@/api/tasks'
 import { useTerminalAccess } from '@/api/terminal'
 import { BrandWordmark } from '@/components/BrandWordmark'
@@ -23,10 +34,12 @@ import { ActiveTaskBadge } from '@/features/tasks/ActiveTaskBadge'
 import { TaskBadge } from '@/features/tasks/TaskBadge'
 import { t } from '@/i18n'
 import { isUnreachable } from '@/lib/errors'
-import { navAddClass, navGroupClass, navRowClass } from '@/lib/nav-row'
-import { PLATFORM, projectBase, urlProjectName, type Scope } from '@/lib/scope'
+import { navAddClass, navGroupClass, navMenuContentClass, navMenuItemClass, navRowClass } from '@/lib/nav-row'
+import { PLATFORM, projectBase, urlProjectName, type Scope, type ScopeKey } from '@/lib/scope'
+import { toastStore } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import { ConnectionStatus } from './ConnectionStatus'
+import { dragHandleProps, isNoMove, useSidebarDrag, type SidebarDrag } from './sidebar-drag'
 import { readExpandedProjects, writeExpandedProjects } from './sidebar-tree-state'
 import { UserMenu } from './UserMenu'
 
@@ -79,11 +92,59 @@ const sumPending = (rows: readonly PendingCounts[]): PendingCounts => ({
   unread: rows.reduce((total, row) => total + row.unread, 0),
 })
 
-const projectMenuItemClass =
-  'flex h-[32px] w-full cursor-pointer items-center gap-2 rounded-ticket px-2.5 text-[13.5px] font-medium text-ink-700 transition-colors outline-none select-none data-[highlighted]:bg-surface-hover data-[highlighted]:text-ink'
+// Reordering the tree: the drag in progress, whether a drag (a computer, not while searching, the server reachable) or a move from a ⋯
+// menu (not while searching, the server reachable) can start, and the move itself. The lists are the projects (PROJECTS) and each
+// project's or the platform's Agents (agentList).
+type SidebarReorder = {
+  drag: SidebarDrag | null
+  canDrag: boolean
+  canMove: boolean
+  start: (event: PointerEvent<HTMLElement>, list: string, index: number) => void
+  move: (list: string, from: number, to: number) => void
+}
+
+const PROJECTS = 'projects'
+const AGENTS = 'agents:'
+const agentList = (scope: ScopeKey) => AGENTS + scope
+
+// Where the dragged row would land: a line between two rows of its list (the list element is positioned).
+function DropLine({ drag, list }: { drag: SidebarDrag | null; list: string }) {
+  if (!drag || drag.list !== list || isNoMove(drag)) return null
+  return (
+    <li
+      aria-hidden="true"
+      data-drop-line
+      style={{ top: drag.lineTop - 1 }}
+      className="pointer-events-none absolute inset-x-0.5 z-10 h-0.5 rounded-full bg-sidebar-fg before:absolute before:-top-[3px] before:-left-1 before:size-2 before:rounded-full before:border-2 before:border-sidebar-fg before:bg-sidebar-bg"
+    />
+  )
+}
+
+// Move up / Move down in a row's ⋯ menu: the way to reorder from the keyboard and on a phone.
+function MoveItems({ reorder, list, index, count }: { reorder: SidebarReorder; list: string; index: number; count: number }) {
+  return (
+    <>
+      <DropdownMenu.Item disabled={!reorder.canMove || index <= 0} onSelect={() => reorder.move(list, index, index - 1)} className={navMenuItemClass}>
+        <ArrowUpIcon aria-hidden="true" className="size-4 text-ink-500" strokeWidth={1.9} />
+        <span>{text.tree.moveUp}</span>
+      </DropdownMenu.Item>
+      <DropdownMenu.Item
+        disabled={!reorder.canMove || index >= count - 1}
+        onSelect={() => reorder.move(list, index, index + 1)}
+        className={navMenuItemClass}
+      >
+        <ArrowDownIcon aria-hidden="true" className="size-4 text-ink-500" strokeWidth={1.9} />
+        <span>{text.tree.moveDown}</span>
+      </DropdownMenu.Item>
+    </>
+  )
+}
 
 function ProjectTreeNode({
   project,
+  index,
+  count,
+  reorder,
   expanded,
   isCurrentProject,
   currentAgentId,
@@ -102,6 +163,10 @@ function ProjectTreeNode({
   onClose,
 }: {
   project: Schemas['Project']
+  // Its place among the projects, and how many there are.
+  index: number
+  count: number
+  reorder: SidebarReorder
   expanded: boolean
   isCurrentProject: boolean
   currentAgentId: string | null
@@ -127,6 +192,7 @@ function ProjectTreeNode({
   const scope: Scope = { kind: 'project', project }
   const hasPending = pendingTotal(projectPending) > 0
   const showRestingIndicator = phone ? hasPending : hasPending || !expanded
+  const agentsListKey = agentList(project.id)
 
   const go = (to: string) => {
     onClose?.()
@@ -134,8 +200,9 @@ function ProjectTreeNode({
   }
 
   return (
-    <li className="min-w-0">
+    <li data-reorder-item className={cn('min-w-0', reorder.drag?.list === PROJECTS && reorder.drag.from === index && 'opacity-40')}>
       <div
+        {...dragHandleProps(reorder.canDrag, (event) => reorder.start(event, PROJECTS, index))}
         className={cn(
           'group/proj relative flex min-w-0 items-center gap-1 rounded-ticket border border-transparent pr-1.5 pl-1 transition-colors',
           phone ? 'h-11' : 'h-[34px]',
@@ -234,34 +301,26 @@ function ProjectTreeNode({
               </button>
             </DropdownMenu.Trigger>
             <DropdownMenu.Portal>
-              <DropdownMenu.Content
-                side="bottom"
-                align="end"
-                sideOffset={4}
-                collisionPadding={8}
-                className="z-[60] min-w-[184px] rounded-card border border-hairline-strong bg-surface-elevated p-1 text-ink shadow-floating outline-none"
-              >
-                <DropdownMenu.Item onSelect={() => go(tasksPath(project.name))} className={projectMenuItemClass}>
+              <DropdownMenu.Content side="bottom" align="end" sideOffset={4} collisionPadding={8} className={navMenuContentClass}>
+                <DropdownMenu.Item onSelect={() => go(tasksPath(project.name))} className={navMenuItemClass}>
                   <NavIcon name="tasks" className="size-4 text-ink-500 [stroke-width:1.9]" />
                   <span>{text.items.tasks}</span>
                 </DropdownMenu.Item>
-                <DropdownMenu.Item onSelect={() => go(`${projectBase(project.name)}/folder`)} className={projectMenuItemClass}>
+                <DropdownMenu.Item onSelect={() => go(`${projectBase(project.name)}/folder`)} className={navMenuItemClass}>
                   <NavIcon name="folder" className="size-4 text-ink-500 [stroke-width:1.9]" />
                   <span>{text.items.folder}</span>
                 </DropdownMenu.Item>
-                <DropdownMenu.Item onSelect={() => go(`${projectBase(project.name)}/settings`)} className={projectMenuItemClass}>
+                <DropdownMenu.Item onSelect={() => go(`${projectBase(project.name)}/settings`)} className={navMenuItemClass}>
                   <NavIcon name="projectSettings" className="size-4 text-ink-500 [stroke-width:1.9]" />
                   <span>{text.items.projectSettings}</span>
                 </DropdownMenu.Item>
                 <DropdownMenu.Separator className="my-1 h-px bg-hairline" />
-                <DropdownMenu.Item
-                  disabled={!reachable}
-                  onSelect={() => onCreateAgent(project)}
-                  className={cn(projectMenuItemClass, 'data-[disabled]:pointer-events-none data-[disabled]:opacity-40')}
-                >
+                <DropdownMenu.Item disabled={!reachable} onSelect={() => onCreateAgent(project)} className={navMenuItemClass}>
                   <NavIcon name="plus" className="size-4 text-ink-500 [stroke-width:2.2]" />
                   <span>{t.agents.create}</span>
                 </DropdownMenu.Item>
+                <DropdownMenu.Separator className="my-1 h-px bg-hairline" />
+                <MoveItems reorder={reorder} list={PROJECTS} index={index} count={count} />
               </DropdownMenu.Content>
             </DropdownMenu.Portal>
           </DropdownMenu.Root>
@@ -276,8 +335,8 @@ function ProjectTreeNode({
             <p className="px-2 py-1 text-[13px] text-sidebar-muted">{t.agents.empty}</p>
           )}
           {agents.length > 0 && (
-            <ul aria-label={text.tree.projectAgents(project.name)} className="flex flex-col gap-0.5">
-              {agents.map((agent) => {
+            <ul aria-label={text.tree.projectAgents(project.name)} className="relative flex flex-col gap-0.5">
+              {agents.map((agent, agentIndex) => {
                 const current = agent.id === currentAgentId
                 return (
                   <AgentRow
@@ -290,9 +349,13 @@ function ProjectTreeNode({
                     tall={phone}
                     onSelect={onClose}
                     rowRef={current ? activeRowRef : undefined}
+                    dragging={reorder.drag?.list === agentsListKey && reorder.drag.from === agentIndex}
+                    handle={dragHandleProps(reorder.canDrag, (event) => reorder.start(event, agentsListKey, agentIndex))}
+                    menu={<MoveItems reorder={reorder} list={agentsListKey} index={agentIndex} count={agents.length} />}
                   />
                 )
               })}
+              <DropLine drag={reorder.drag} list={agentsListKey} />
             </ul>
           )}
         </div>
@@ -524,6 +587,25 @@ export function Sidebar({
   const noSearchMatches =
     searching && !anySearchLoading && visibleProjects.length === 0 && shownPlatformAgents.length === 0 && foundTasks.length === 0
 
+  // Reordering: a drag on a computer, or Move up / Move down in a row's ⋯ menu; neither while searching (the tree then shows only some
+  // rows). The list changes at once and goes back, with a short message, when saving fails.
+  const treeRef = useRef<HTMLDivElement | null>(null)
+  const reorderProjects = useReorderProjects()
+  const reorderAgents = useReorderAgents()
+  const reorderFailed = (error: ApiError) => toastStore.show(error.status === 412 ? text.tree.reorderStale : text.tree.reorderFailed)
+  const listAgents = (scope: ScopeKey) =>
+    scope === PLATFORM ? platformAgents : (projectAgentQueries[projectList.findIndex((p) => p.id === scope)]?.data?.agents ?? [])
+  const move = (list: string, from: number, to: number) => {
+    const ids = list === PROJECTS ? projectList.map((p) => p.id) : listAgents(list.slice(AGENTS.length)).map((agent) => agent.id)
+    if (from === to || from < 0 || to < 0 || from >= ids.length || to >= ids.length) return
+    const next = moveItem(ids, from, to)
+    if (list === PROJECTS) reorderProjects.mutate(next, { onError: reorderFailed })
+    else reorderAgents.mutate({ scope: list.slice(AGENTS.length), agentIds: next }, { onError: reorderFailed })
+  }
+  const { drag, start } = useSidebarDrag(treeRef, move)
+  const reorder: SidebarReorder = { drag, canDrag: !phone && !searching && reachable, canMove: !searching && reachable, start, move }
+  const platformList = agentList(PLATFORM)
+
   const offline = (!reachable && !projects) || (!projects && isUnreachable(projectsError))
   const desktop = hasInsetTitleBar()
   const paletteShortcut = text.paletteShortcut(mac)
@@ -680,6 +762,7 @@ export function Sidebar({
 
       {/* Scrollable tree: positioned so sr-only descriptions inside badges scroll with the list instead of stretching the page. */}
       <div
+        ref={treeRef}
         data-sidebar-scroll
         onScroll={(event) => setTreeScrolled(event.currentTarget.scrollTop > 0)}
         className="relative flex min-h-0 flex-1 flex-col gap-0.5 overflow-x-hidden overflow-y-auto px-3 pb-3 [scrollbar-color:var(--hairline-strong)_transparent] [scrollbar-width:thin]"
@@ -722,13 +805,16 @@ export function Sidebar({
                 )}
 
                 {visibleProjects.length > 0 && (
-                  <ul aria-labelledby={projectsHeadingId} className="flex flex-col gap-0.5">
-                    {visibleProjects.map((entry) => {
+                  <ul aria-labelledby={projectsHeadingId} className="relative flex flex-col gap-0.5">
+                    {visibleProjects.map((entry, index) => {
                       const isCurrentProject = here.projectName === entry.project.name && here.projectAgentId === null
                       return (
                         <ProjectTreeNode
                           key={entry.project.id}
                           project={entry.project}
+                          index={index}
+                          count={visibleProjects.length}
+                          reorder={reorder}
                           expanded={entry.expanded}
                           isCurrentProject={isCurrentProject}
                           currentAgentId={here.projectName === entry.project.name ? here.projectAgentId : null}
@@ -748,6 +834,7 @@ export function Sidebar({
                         />
                       )
                     })}
+                    <DropLine drag={drag} list={PROJECTS} />
                   </ul>
                 )}
               </section>
@@ -778,8 +865,8 @@ export function Sidebar({
                   <p className="px-2.5 text-[13px] text-sidebar-muted">{t.agents.empty}</p>
                 )}
                 {shownPlatformAgents.length > 0 && (
-                  <ul aria-labelledby={platformHeadingId} className="flex flex-col gap-0.5">
-                    {shownPlatformAgents.map((agent) => {
+                  <ul aria-labelledby={platformHeadingId} className="relative flex flex-col gap-0.5">
+                    {shownPlatformAgents.map((agent, index) => {
                       const current = agent.id === here.platformAgentId
                       return (
                         <AgentRow
@@ -792,9 +879,13 @@ export function Sidebar({
                           tall={phone}
                           onSelect={onClose}
                           rowRef={current ? activeRowRef : undefined}
+                          dragging={drag?.list === platformList && drag.from === index}
+                          handle={dragHandleProps(reorder.canDrag, (event) => start(event, platformList, index))}
+                          menu={<MoveItems reorder={reorder} list={platformList} index={index} count={shownPlatformAgents.length} />}
                         />
                       )
                     })}
+                    <DropLine drag={drag} list={platformList} />
                   </ul>
                 )}
               </section>

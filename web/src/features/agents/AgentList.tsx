@@ -1,6 +1,7 @@
-import { HandIcon, MoonIcon, SquareTerminalIcon } from 'lucide-react'
-import { type Ref } from 'react'
+import { HandIcon, MoonIcon, MoreHorizontal, SquareTerminalIcon } from 'lucide-react'
+import { useState, type DragEvent, type PointerEvent, type ReactNode, type Ref } from 'react'
 import { Link } from 'react-router'
+import { DropdownMenu } from 'radix-ui'
 import { AgentAvatar } from '@/components/AgentAvatar'
 import { ManagerFlag } from '@/components/ManagerBadge'
 import { RuntimeMark } from '@/components/RuntimeBadge'
@@ -8,7 +9,7 @@ import type { Schemas } from '@/api/client'
 import type { PendingCounts } from '@/api/console-inbox'
 import { PendingBadge } from '@/features/console-inbox/PendingBadge'
 import { t } from '@/i18n'
-import { navRowClass } from '@/lib/nav-row'
+import { navMenuContentClass, navRowClass } from '@/lib/nav-row'
 import { agentPath, type Scope } from '@/lib/scope'
 import { cn } from '@/lib/utils'
 
@@ -94,7 +95,8 @@ export function SidebarSkeleton() {
   )
 }
 
-// Single Agent navigation row used both inside project tree nodes and in the Platform Agents group.
+// Single Agent navigation row used both inside project tree nodes and in the Platform Agents group. The li is a row of a reorderable list
+// (data-reorder-item, see app/sidebar-drag.ts).
 export function AgentRow({
   agent,
   scope,
@@ -104,6 +106,9 @@ export function AgentRow({
   tall = false,
   onSelect,
   rowRef,
+  dragging = false,
+  handle,
+  menu,
 }: {
   agent: Schemas['AgentListItem']
   scope: Scope
@@ -115,15 +120,29 @@ export function AgentRow({
   tall?: boolean
   onSelect?: () => void
   rowRef?: Ref<HTMLAnchorElement>
+  // The row is being dragged to a new place.
+  dragging?: boolean
+  // What the row's link does when the row can be dragged (dragHandleProps).
+  handle?: { onPointerDown?: (event: PointerEvent<HTMLElement>) => void; onDragStart?: (event: DragEvent) => void }
+  // The items of the row's ⋯ menu; without them the row has no ⋯ button.
+  menu?: ReactNode
 }) {
+  const [menuOpen, setMenuOpen] = useState(false)
   return (
-    <li className="min-w-0">
+    <li data-reorder-item className={cn('group/agent relative min-w-0', menu && tall && 'flex items-center gap-0.5', dragging && 'opacity-40')}>
       <Link
         ref={rowRef}
         to={agentPath(scope, agent.id)}
         onClick={onSelect}
         aria-current={current ? 'page' : undefined}
-        className={cn(navRowClass(current, 'agent'), tall && 'h-11 rounded-ticket text-[15px]')}
+        {...handle}
+        className={cn(
+          navRowClass(current, 'agent'),
+          tall && 'h-11 rounded-ticket text-[15px]',
+          menu && tall && 'min-w-0 flex-1',
+          // The ⋯ button sits over the row's right end on a computer: the row keeps its hover look while the pointer is on the button.
+          menu && !tall && !current && (menuOpen ? 'bg-sidebar-hover text-sidebar-fg' : 'group-hover/agent:bg-sidebar-hover group-hover/agent:text-sidebar-fg'),
+        )}
       >
         <AgentAvatar size="sm" id={agent.id} busy={agent.busy} sleeping={!agent.busy && agent.sleep?.state === 'sleeping'} />
         <span title={agent.name} className="min-w-0 flex-1 truncate">
@@ -148,6 +167,34 @@ export function AgentRow({
           {!tall && <RuntimeMark runtime={agent.runtime} />}
         </span>
       </Link>
+      {menu && (
+        <DropdownMenu.Root open={menuOpen} onOpenChange={setMenuOpen}>
+          <DropdownMenu.Trigger asChild>
+            <button
+              type="button"
+              aria-label={text.tree.agentActions(agent.name)}
+              title={text.tree.agentActions(agent.name)}
+              className={cn(
+                'inline-flex cursor-pointer items-center justify-center rounded-sm text-sidebar-muted transition-colors outline-none hover:bg-sidebar-control-bg/80 hover:text-sidebar-fg focus-visible:shadow-focus',
+                tall
+                  ? 'size-9 shrink-0'
+                  : cn(
+                      'absolute top-1/2 right-1.5 size-6 -translate-y-1/2',
+                      current ? 'bg-sidebar-active-bg text-sidebar-active-fg' : 'bg-sidebar-hover',
+                      menuOpen ? 'opacity-100' : 'opacity-0 group-hover/agent:opacity-100 group-focus-within/agent:opacity-100',
+                    ),
+              )}
+            >
+              <MoreHorizontal aria-hidden="true" className="size-3.5" strokeWidth={2.2} />
+            </button>
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Portal>
+            <DropdownMenu.Content side="bottom" align="end" sideOffset={4} collisionPadding={8} className={navMenuContentClass}>
+              {menu}
+            </DropdownMenu.Content>
+          </DropdownMenu.Portal>
+        </DropdownMenu.Root>
+      )}
     </li>
   )
 }

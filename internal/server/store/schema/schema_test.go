@@ -133,7 +133,7 @@ func TestBaselineShape(t *testing.T) {
 }
 
 // latestVersion is the version of the last migration; update it when adding a migration.
-const latestVersion = 32
+const latestVersion = 33
 
 // TestMigrateToBaseline: when importing an old database, first migrate only to the baseline (without the tables added
 // after the baseline), then to the latest.
@@ -535,11 +535,11 @@ func TestTaskNumberMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := st.CreateProject(ctx, defaults.Organization.ID, "Another")
+	other, err := oldProject(ctx, d, defaults.Organization.ID, "Another")
 	if err != nil {
 		t.Fatal(err)
 	}
-	empty, err := st.CreateProject(ctx, defaults.Organization.ID, "No tasks")
+	empty, err := oldProject(ctx, d, defaults.Organization.ID, "No tasks")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -833,6 +833,13 @@ func TestBackgroundTasksMigration(t *testing.T) {
 
 // oldAgent creates an Agent and its session row the way any schema version takes them (today's store reads columns an
 // older schema lacks).
+// oldProject writes a project the way older schemas hold one (the store writes columns they do not have yet).
+func oldProject(ctx context.Context, d *db.DB, orgID uuid.UUID, name string) (struct{ ID uuid.UUID }, error) {
+	p := struct{ ID uuid.UUID }{ID: uuid.Must(uuid.NewV7())}
+	_, err := d.Exec(ctx, `INSERT INTO projects (id, organization_id, name) VALUES ($1, $2, $3)`, p.ID, orgID, name)
+	return p, err
+}
+
 func oldAgent(ctx context.Context, d *db.DB, projectID uuid.UUID) (struct{ ID uuid.UUID }, error) {
 	a := struct{ ID uuid.UUID }{ID: uuid.Must(uuid.NewV7())}
 	if _, err := d.Exec(ctx, `INSERT INTO agents (id, project_id, name, model_provider, model_id, prompt) VALUES ($1, $2, 'a', 'anthropic', 'm', '')`, a.ID, projectID); err != nil {
@@ -1140,7 +1147,7 @@ func TestTaskNumberCounterMigration(t *testing.T) {
 			}
 			project := func(name string) uuid.UUID {
 				t.Helper()
-				p, err := st.CreateProject(ctx, defaults.Organization.ID, name)
+				p, err := oldProject(ctx, d, defaults.Organization.ID, name)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -1356,5 +1363,118 @@ func TestRestartVersionMigration(t *testing.T) {
 	}
 	if _, err := d.Exec(ctx, `SELECT restart_version FROM agents`); err == nil {
 		t.Fatal("rolling back removes restart_version")
+	}
+}
+
+// TestSidebarOrderMigration: migration 33 gives the projects and Agents that exist the order their lists had until
+// then (projects: the default project first, then by name ignoring case; Agents by creation time, per project and on
+// the platform), so nothing moves on upgrade; a project or Agent created afterwards comes last. Rolling back removes
+// the places.
+func TestSidebarOrderMigration(t *testing.T) {
+	ctx := context.Background()
+	log := slog.New(slog.DiscardHandler)
+	d, err := db.Open(ctx, db.Options{Dir: t.TempDir(), Logger: log})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	if err := schema.MigrateTo(ctx, d, log, 32); err != nil {
+		t.Fatal(err)
+	}
+	st := store.New(d)
+	defaults, err := st.EnsureDefaults(ctx, "o", "Default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	org := defaults.Organization.ID
+	project := func(name string, deleted bool) uuid.UUID {
+		id := uuid.Must(uuid.NewV7())
+		if _, err := d.Exec(ctx, `INSERT INTO projects (id, organization_id, name, deleted_at) VALUES ($1, $2, $3, CASE WHEN $4 THEN now() END)`, id, org, name, deleted); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	zeta := project("Zeta", false)
+	project("beta", false)
+	project("Gone", true)
+	project("Alpha", false)
+	var now int64
+	if err := d.QueryRow(ctx, `SELECT now()`).Scan(&now); err != nil {
+		t.Fatal(err)
+	}
+	// Agents written out of creation order, so the order can only come from created_at.
+	agent := func(projectID *uuid.UUID, name string, age int64) uuid.UUID {
+		id := uuid.Must(uuid.NewV7())
+		if _, err := d.Exec(ctx, `INSERT INTO agents (id, project_id, name, model_provider, model_id, created_at) VALUES ($1, $2, $3, 'anthropic', 'm', $4)`,
+			id, projectID, name, now-age); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := d.Exec(ctx, `INSERT INTO agent_sessions (agent_id) VALUES ($1)`, id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	newer := agent(&zeta, "Newer", 1000)
+	older := agent(&zeta, "Older", 3000)
+	middle := agent(&zeta, "Middle", 2000)
+	platNewer := agent(nil, "Plat newer", 1000)
+	platOlder := agent(nil, "Plat older", 5000)
+	if err := schema.Migrate(ctx, d, log); err != nil {
+		t.Fatal(err)
+	}
+
+	ps, err := st.ListProjects(ctx, org)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, p := range ps {
+		names = append(names, p.Name)
+	}
+	if want := []string{"Default", "Alpha", "beta", "Zeta"}; !slices.Equal(names, want) {
+		t.Fatalf("projects after the migration: %v, want %v", names, want)
+	}
+	agentIDs := func(scope store.Scope) []uuid.UUID {
+		items, err := st.ListAgents(ctx, scope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []uuid.UUID
+		for _, it := range items {
+			ids = append(ids, it.ID)
+		}
+		return ids
+	}
+	if got, want := agentIDs(store.ProjectScope(zeta)), []uuid.UUID{older, middle, newer}; !slices.Equal(got, want) {
+		t.Fatalf("project Agents after the migration: %v, want %v", got, want)
+	}
+	if got, want := agentIDs(store.PlatformScope()), []uuid.UUID{platOlder, platNewer}; !slices.Equal(got, want) {
+		t.Fatalf("platform Agents after the migration: %v, want %v", got, want)
+	}
+
+	// Created afterwards: last, whatever the name.
+	aaa, err := st.CreateProject(ctx, org, "Aaa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ps, err = st.ListProjects(ctx, org); err != nil || ps[len(ps)-1].ID != aaa.ID {
+		t.Fatalf("a new project comes last: %v %v", ps, err)
+	}
+	first, err := st.CreateAgent(ctx, store.ProjectScope(zeta), "Aaa", "anthropic", "m", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := agentIDs(store.ProjectScope(zeta)), []uuid.UUID{older, middle, newer, first.ID}; !slices.Equal(got, want) {
+		t.Fatalf("a new Agent comes last: %v, want %v", got, want)
+	}
+
+	if err := schema.MigrateDownTo(ctx, d, log, 32); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Exec(ctx, `SELECT sort_order FROM projects`); err == nil {
+		t.Fatal("rolling back removes projects.sort_order")
+	}
+	if _, err := d.Exec(ctx, `SELECT sort_order FROM agents`); err == nil {
+		t.Fatal("rolling back removes agents.sort_order")
 	}
 }

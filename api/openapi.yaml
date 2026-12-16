@@ -2488,7 +2488,9 @@ paths:
       responses:
         "200":
           headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
-          description: Project list; the default project first, the rest sorted by name
+          description: |
+            Project list, in the order set with setProjectOrder; a new project comes after the others. Before any order
+            was set: the default project first, the rest sorted by name.
           content:
             application/json:
               schema:
@@ -2521,6 +2523,42 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /projects/order:
+    put:
+      tags: [projects]
+      operationId: setProjectOrder
+      x-access: console
+      summary: Set the order of the projects, as the console's sidebar shows them
+      description: |
+        `projectIds` lists every non-deleted project of the default organization exactly once, in the new order. A list
+        that misses a project, names one that is deleted or unknown, or was read before a project was created or
+        deleted returns 412 `precondition_failed` and changes nothing: read the list again and send the full order. An ID
+        given twice returns 422 (field `projectIds`). Every list of projects (listProjects, the overview) follows the
+        order; a project created later comes after the others.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProjectOrder" }
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The projects in their new order, as listProjects returns them
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [projects]
+                additionalProperties: false
+                properties:
+                  projects:
+                    type: array
+                    items: { $ref: "#/components/schemas/Project" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
 
   /projects/{projectId}:
@@ -2679,7 +2717,7 @@ paths:
       responses:
         "200":
           headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
-          description: Agent list
+          description: Agent list, in the order set with setProjectAgentOrder; a new Agent comes after the others (before any order was set, by creation time)
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AgentList" }
@@ -2710,6 +2748,39 @@ paths:
         "422": { $ref: "#/components/responses/ValidationFailed" }
         "413": { $ref: "#/components/responses/PayloadTooLarge" }
 
+  /projects/{projectId}/agents/order:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    put:
+      tags: [agents]
+      operationId: setProjectAgentOrder
+      x-access: console
+      summary: Set the order of the project's Agents, as the console's sidebar shows them
+      description: |
+        `agentIds` lists every non-deleted Agent of the project exactly once, in the new order; Agents only change places
+        within their project. A list that misses an Agent, names one that is deleted, unknown or in another project, or
+        was read before an Agent was created or deleted returns 412 `precondition_failed` and changes nothing: read the
+        list again and send the full order. An ID given twice returns 422 (field `agentIds`); a deleted project returns
+        404. Every list of the project's Agents (listProjectAgents, the overview) follows the order; an Agent created
+        later comes after the others.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AgentOrder" }
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The project's Agents in their new order, as listProjectAgents returns them
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentList" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
   /platform/agents:
     get:
       tags: [agents]
@@ -2720,7 +2791,7 @@ paths:
       responses:
         "200":
           headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
-          description: Agent list
+          description: Agent list, in the order set with setPlatformAgentOrder; a new Agent comes after the others (before any order was set, by creation time)
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AgentList" }
@@ -2748,6 +2819,33 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
         "413": { $ref: "#/components/responses/PayloadTooLarge" }
+
+  /platform/agents/order:
+    put:
+      tags: [agents]
+      operationId: setPlatformAgentOrder
+      x-access: console
+      summary: Set the order of the platform's Agents, as the console's sidebar shows them
+      description: |
+        As setProjectAgentOrder, for the Agents held by the platform: `agentIds` lists each of them exactly once, in the
+        new order; an out-of-date list returns 412 `precondition_failed` and changes nothing, an ID given twice 422
+        (field `agentIds`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AgentOrder" }
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The platform's Agents in their new order, as listPlatformAgents returns them
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentList" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
 
   /agents:
     get:
@@ -13274,6 +13372,28 @@ components:
       additionalProperties: false
       properties:
         agentId: { type: string, format: uuid }
+
+    ProjectOrder:
+      description: The new order of the projects (setProjectOrder)
+      type: object
+      required: [projectIds]
+      additionalProperties: false
+      properties:
+        projectIds:
+          description: Every non-deleted project, each exactly once, first to last
+          type: array
+          items: { type: string, format: uuid }
+
+    AgentOrder:
+      description: The new order of the Agents of one list, a project's or the platform's (setProjectAgentOrder, setPlatformAgentOrder)
+      type: object
+      required: [agentIds]
+      additionalProperties: false
+      properties:
+        agentIds:
+          description: Every non-deleted Agent of the list, each exactly once, first to last
+          type: array
+          items: { type: string, format: uuid }
 
     ProjectNotIdleDetails:
       description: When deleting a project is rejected, lists the Agents that are not idle

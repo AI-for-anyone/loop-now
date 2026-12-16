@@ -40,6 +40,11 @@ export const shell = {
     newAgentIn: (name: string) => `New Agent in ${name}`,
     newPlatformAgent: 'New platform Agent',
     projectActions: (name: string) => `Actions for ${name}`,
+    agentActions: (name: string) => `Actions for ${name}`,
+    moveUp: 'Move up',
+    moveDown: 'Move down',
+    reorderFailed: 'The new order was not saved. Try again.',
+    reorderStale: 'The list changed elsewhere, so the new order was not saved. It now shows the current order.',
   },
   userMenu: {
     trigger: (name: string) => `Account and settings: ${name}`,

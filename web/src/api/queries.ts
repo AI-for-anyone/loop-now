@@ -178,7 +178,8 @@ export function useCliTemplates() {
   return useQuery({ queryKey: keys.cliTemplates, queryFn: () => call(api.GET('/cli-templates')) })
 }
 
-// Projects that are not deleted, the default project first and the rest sorted by name (the server's order). Polled like the Agent list.
+// Projects that are not deleted, in the order the person gave them in the sidebar (the server's order; a new project comes last). Polled
+// like the Agent list.
 export function useProjects() {
   return useQuery({
     queryKey: keys.projects,
@@ -509,6 +510,67 @@ function useManagerMutation<TVariables>(projectId: string, fn: (variables: TVari
         client.invalidateQueries({ queryKey: ['agent'] }),
       ])
     },
+  })
+}
+
+// ---- Order of the sidebar ----
+
+// The list with the item at from moved to to (indexes in the list before the move).
+export function moveItem<T>(list: readonly T[], from: number, to: number): T[] {
+  const next = [...list]
+  const [item] = next.splice(from, 1)
+  next.splice(to, 0, item)
+  return next
+}
+
+// items sorted as ids lists them; items that ids leaves out keep their order after the rest.
+function inOrder<T extends { id: string }>(items: readonly T[], ids: readonly string[]): T[] {
+  const place = new Map(ids.map((id, index) => [id, index]))
+  return items
+    .map((item, index) => ({ item, key: place.get(item.id) ?? ids.length + index }))
+    .sort((a, b) => a.key - b.key)
+    .map(({ item }) => item)
+}
+
+// Reorder projects: the list takes the new order at once and keeps the server's answer; when saving fails (another console changed the
+// list, the server cannot be reached) it goes back to how it was and is read again, so it shows the real order. The caller says why.
+export function useReorderProjects() {
+  const client = useQueryClient()
+  return useMutation<{ projects: Schemas['Project'][] }, ApiError, string[], { previous?: { projects: Schemas['Project'][] } }>({
+    mutationFn: (projectIds) => call(api.PUT('/projects/order', { body: { projectIds } })),
+    onMutate: async (projectIds) => {
+      await client.cancelQueries({ queryKey: keys.projects })
+      const previous = client.getQueryData<{ projects: Schemas['Project'][] }>(keys.projects)
+      if (previous) client.setQueryData(keys.projects, { projects: inOrder(previous.projects, projectIds) })
+      return { previous }
+    },
+    onError: (_error, _ids, context) => {
+      if (context?.previous) client.setQueryData(keys.projects, context.previous)
+      void client.invalidateQueries({ queryKey: keys.projects })
+    },
+    onSuccess: (data) => client.setQueryData(keys.projects, data),
+  })
+}
+
+// Reorder the Agents of one project or of the platform, as useReorderProjects does.
+export function useReorderAgents() {
+  const client = useQueryClient()
+  return useMutation<Schemas['AgentList'], ApiError, { scope: ScopeKey; agentIds: string[] }, { previous?: Schemas['AgentList'] }>({
+    mutationFn: ({ scope, agentIds }) =>
+      scope === PLATFORM
+        ? call(api.PUT('/platform/agents/order', { body: { agentIds } }))
+        : call(api.PUT('/projects/{projectId}/agents/order', { params: { path: { projectId: scope } }, body: { agentIds } })),
+    onMutate: async ({ scope, agentIds }) => {
+      await client.cancelQueries({ queryKey: keys.scopeAgents(scope) })
+      const previous = client.getQueryData<Schemas['AgentList']>(keys.scopeAgents(scope))
+      if (previous) client.setQueryData(keys.scopeAgents(scope), { ...previous, agents: inOrder(previous.agents, agentIds) })
+      return { previous }
+    },
+    onError: (_error, { scope }, context) => {
+      if (context?.previous) client.setQueryData(keys.scopeAgents(scope), context.previous)
+      void client.invalidateQueries({ queryKey: keys.scopeAgents(scope) })
+    },
+    onSuccess: (data, { scope }) => client.setQueryData(keys.scopeAgents(scope), sleepProjections(client).list(data)),
   })
 }
 

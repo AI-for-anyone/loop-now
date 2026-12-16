@@ -40,6 +40,11 @@ export const shell = {
     newAgentIn: (name: string) => `在 ${name} 中新建 Agent`,
     newPlatformAgent: '新建平台 Agent',
     projectActions: (name: string) => `${name} 更多操作`,
+    agentActions: (name: string) => `${name} 更多操作`,
+    moveUp: '上移',
+    moveDown: '下移',
+    reorderFailed: '新顺序没有保存，可以再试一次。',
+    reorderStale: '列表在别处改过了，新顺序没有保存，现在显示的是最新顺序。',
   },
   userMenu: {
     trigger: (name: string) => `账号与设置：${name}`,

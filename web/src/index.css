@@ -173,6 +173,11 @@
     outline: none;
     box-shadow: var(--focus-ring);
   }
+  /* While a sidebar row is dragged (app/sidebar-drag.ts): the grabbing hand everywhere, and no text selection. */
+  :root[data-sidebar-dragging] * {
+    cursor: grabbing !important;
+    user-select: none !important;
+  }
 }
 
 @layer utilities {

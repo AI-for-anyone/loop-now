@@ -36,6 +36,13 @@ export function projectBackend(init: { projects?: Schemas['Project'][]; agents?:
     return HttpResponse.json(agentOut(agent), { status: 201 })
   }
   const project = (id: string) => state.projects.find((p) => p.id === id)
+  // Reorder per the contract: the body must list every item exactly once, else 412 and nothing changes.
+  const reorder = <T extends { id: string }>(items: T[], ids: string[], put: (sorted: T[]) => void) => {
+    if (ids.length !== items.length || new Set(ids).size !== ids.length || !items.every((item) => ids.includes(item.id)))
+      return HttpResponse.json(errorBody('precondition_failed'), { status: 412 })
+    put(ids.map((id) => items.find((item) => item.id === id)!))
+    return null
+  }
 
   const handlers = [
     http.get(apiUrl('/context'), () => HttpResponse.json(context)),
@@ -47,6 +54,27 @@ export function projectBackend(init: { projects?: Schemas['Project'][]; agents?:
       const created: Schemas['Project'] = { ...defaultProject, id: crypto.randomUUID(), name, isDefault: false, managerAgentId: null }
       state.projects.push(created)
       return HttpResponse.json(withCounts(created), { status: 201 })
+    }),
+    http.put(apiUrl('/projects/order'), async ({ request }) => {
+      await record(request)
+      const { projectIds } = (await request.json()) as Schemas['ProjectOrder']
+      const refused = reorder(state.projects, projectIds, (sorted) => (state.projects = sorted))
+      return refused ?? HttpResponse.json({ projects: state.projects.map(withCounts) })
+    }),
+    http.put(apiUrl('/projects/:projectId/agents/order'), async ({ request, params }) => {
+      await record(request)
+      if (!project(String(params.projectId))) return notFound()
+      const { agentIds } = (await request.json()) as Schemas['AgentOrder']
+      const inList = state.agents.filter((a) => a.projectId === params.projectId)
+      const refused = reorder(inList, agentIds, (sorted) => (state.agents = [...state.agents.filter((a) => a.projectId !== params.projectId), ...sorted]))
+      return refused ?? HttpResponse.json({ agents: state.agents.filter((a) => a.projectId === params.projectId).map((a) => toListItem(agentOut(a))) })
+    }),
+    http.put(apiUrl('/platform/agents/order'), async ({ request }) => {
+      await record(request)
+      const { agentIds } = (await request.json()) as Schemas['AgentOrder']
+      const inList = state.agents.filter((a) => a.scope === 'platform')
+      const refused = reorder(inList, agentIds, (sorted) => (state.agents = [...state.agents.filter((a) => a.scope !== 'platform'), ...sorted]))
+      return refused ?? HttpResponse.json({ agents: state.agents.filter((a) => a.scope === 'platform').map((a) => toListItem(agentOut(a))) })
     }),
     http.patch(apiUrl('/projects/:projectId'), async ({ request, params }) => {
       await record(request)
