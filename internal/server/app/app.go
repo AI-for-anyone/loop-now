@@ -287,6 +287,9 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 		log.Warn("could not rewrite the database without its free space", "err", err)
 	} else if r.Ran {
 		log.Info("rewrote the database without its free space", "beforeBytes", r.Before, "afterBytes", r.After, "durationMs", time.Since(compactStart).Milliseconds())
+	} else if r.Free >= db.DefaultCompactLimits.MinFree {
+		log.Info("did not rewrite the database without its free space", "limit", r.Skipped, "fileBytes", r.Before, "freeBytes", r.Free, "liveBytes", r.Live,
+			"minFreeBytes", db.DefaultCompactLimits.MinFree, "maxLiveBytes", db.DefaultCompactLimits.MaxLive)
 	}
 	defaults, err := a.Store.EnsureDefaults(ctx, cfg.DefaultOrgName, cfg.DefaultProjectName)
 	if err != nil {

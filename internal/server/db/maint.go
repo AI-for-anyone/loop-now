@@ -129,17 +129,39 @@ func (d *DB) BackupTo(ctx context.Context, dir string) error {
 type CompactLimits struct {
 	// MinFree is how many bytes of free pages there must at least be, and they must be at least half the file.
 	MinFree int64
-	// MaxLive is how many bytes the pages in use may at most take: the rewrite runs while the server starts (which the
-	// desktop app waits 90 s for), and went at about 200 MB of pages in use a second (550 MB in 2.7 s on a Mac).
+	// MaxLive is how many bytes the pages in use may at most take: the rewrite runs while the server starts, which the
+	// desktop app waits 90 s for before it stops the server (and a stopped rewrite is rolled back, to run again at the
+	// next start).
 	MaxLive int64
 }
 
-// DefaultCompactLimits rewrite data.db when at least 1 GiB and half of it are free and at most 2 GiB are in use.
-var DefaultCompactLimits = CompactLimits{MinFree: 1 << 30, MaxLive: 2 << 30}
+// DefaultCompactLimits rewrite data.db when at least 1 GiB and half of it are free and at most 3 GiB are in use.
+//
+// The rewrite takes about as long as the pages in use take to copy three times (a temporary file, the WAL, the file).
+// Measured on an M5 Pro Mac with about 8 GiB free: 2.4 GiB in use took 17.8 s, 3 GiB 23.2 s, 4 GiB 37.5 s and
+// 4.7 GiB 48 s; files with rows deleted all over were slower (4 GiB in 49.6 s, 3.2 GiB in 36.6 s); a real 2.4 GiB one
+// took 20 s with the sqlite3 shell. A new version's first start also copies the databases before migrating them
+// (VACUUM INTO, 11 s to 21 s for 3 GiB). At 3 GiB the start therefore stays under about 55 s on that Mac, which leaves
+// room for a slower disk; at 4 GiB it could reach about 73 s, too close to the 90 s.
+var DefaultCompactLimits = CompactLimits{MinFree: 1 << 30, MaxLive: 3 << 30}
+
+// CompactSkip names the limit that kept CompactIfMostlyFree from rewriting data.db.
+type CompactSkip string
+
+const (
+	// CompactSkipMinFree: fewer than MinFree bytes are free.
+	CompactSkipMinFree CompactSkip = "minFree"
+	// CompactSkipHalfFree: less than half the file is free.
+	CompactSkipHalfFree CompactSkip = "halfFree"
+	// CompactSkipMaxLive: more than MaxLive bytes are in use.
+	CompactSkipMaxLive CompactSkip = "maxLive"
+)
 
 // CompactResult says whether data.db was rewritten and its size before and after, in bytes.
 type CompactResult struct {
-	Ran           bool
+	Ran bool
+	// Skipped is the limit that stopped the rewrite; empty when it ran.
+	Skipped       CompactSkip
 	Before, After int64
 	Free, Live    int64
 }
@@ -169,7 +191,15 @@ func (d *DB) CompactIfMostlyFree(ctx context.Context, limits CompactLimits) (Com
 		return r, err
 	}
 	r.Live, r.After = r.Before-r.Free, r.Before
-	if r.Free < limits.MinFree || r.Free*2 < r.Before || r.Live > limits.MaxLive {
+	switch {
+	case r.Free < limits.MinFree:
+		r.Skipped = CompactSkipMinFree
+	case r.Free*2 < r.Before:
+		r.Skipped = CompactSkipHalfFree
+	case r.Live > limits.MaxLive:
+		r.Skipped = CompactSkipMaxLive
+	}
+	if r.Skipped != "" {
 		return r, nil
 	}
 	bg := context.WithoutCancel(ctx)
