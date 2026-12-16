@@ -137,9 +137,23 @@ type CompactLimits struct {
 // DefaultCompactLimits rewrite data.db when at least 1 GiB and half of it are free and at most 2 GiB are in use.
 var DefaultCompactLimits = CompactLimits{MinFree: 1 << 30, MaxLive: 2 << 30}
 
+// CompactSkip names the limit that kept CompactIfMostlyFree from rewriting data.db.
+type CompactSkip string
+
+const (
+	// CompactSkipMinFree: fewer than MinFree bytes are free.
+	CompactSkipMinFree CompactSkip = "minFree"
+	// CompactSkipHalfFree: less than half the file is free.
+	CompactSkipHalfFree CompactSkip = "halfFree"
+	// CompactSkipMaxLive: more than MaxLive bytes are in use.
+	CompactSkipMaxLive CompactSkip = "maxLive"
+)
+
 // CompactResult says whether data.db was rewritten and its size before and after, in bytes.
 type CompactResult struct {
-	Ran           bool
+	Ran bool
+	// Skipped is the limit that stopped the rewrite; empty when it ran.
+	Skipped       CompactSkip
 	Before, After int64
 	Free, Live    int64
 }
@@ -169,7 +183,15 @@ func (d *DB) CompactIfMostlyFree(ctx context.Context, limits CompactLimits) (Com
 		return r, err
 	}
 	r.Live, r.After = r.Before-r.Free, r.Before
-	if r.Free < limits.MinFree || r.Free*2 < r.Before || r.Live > limits.MaxLive {
+	switch {
+	case r.Free < limits.MinFree:
+		r.Skipped = CompactSkipMinFree
+	case r.Free*2 < r.Before:
+		r.Skipped = CompactSkipHalfFree
+	case r.Live > limits.MaxLive:
+		r.Skipped = CompactSkipMaxLive
+	}
+	if r.Skipped != "" {
 		return r, nil
 	}
 	bg := context.WithoutCancel(ctx)
