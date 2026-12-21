@@ -261,3 +261,64 @@ func TestCleanupWorkspaceIsIdempotent(t *testing.T) {
 		t.Fatal("the repository must be untouched")
 	}
 }
+
+// The worktree of an ended task whose pull request was squash-merged, its branch deleted on the remote, is removed:
+// its changes are on the remote. The local branch stays, since its commits are not in the base.
+func TestCleanupWorkspaceRemovesASquashMergedWorktree(t *testing.T) {
+	s, id, _ := fixture(t, false)
+	ctx := context.Background()
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git is not installed")
+	}
+	work, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Source = &Source{Store: s.Store, WorkRoot: work, GitBin: git}
+	sh := func(dir string, args ...string) {
+		t.Helper()
+		cmd := exec.Command(git, args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t",
+			"GIT_COMMITTER_EMAIL=t@example.com", "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	repo, remote, side := filepath.Join(work, "repo"), filepath.Join(work, "origin.git"), filepath.Join(work, "remote-side")
+	sh(work, "init", "-q", "--bare", "-b", "main", remote)
+	sh(work, "init", "-q", "-b", "main", repo)
+	sh(repo, "commit", "-q", "--allow-empty", "-m", "init")
+	sh(repo, "remote", "add", "origin", remote)
+	sh(repo, "push", "-q", "origin", "main")
+	path := filepath.Join(s.Source.WorktreeRoot(), id.String(), "repo")
+	res, err := gitworkspace.Create(ctx, git, gitworkspace.Spec{Repository: repo, Path: path, Branch: "task/1-x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(path, "a"), []byte("a\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sh(path, "add", ".")
+	sh(path, "commit", "-q", "-m", "a")
+	sh(path, "push", "-q", "origin", "task/1-x")
+	// The pull request is squash-merged and its branch deleted; the person's repository prunes it.
+	sh(work, "clone", "-q", remote, side)
+	sh(side, "merge", "-q", "--squash", "origin/task/1-x")
+	sh(side, "commit", "-q", "-m", "a (#1)")
+	sh(side, "push", "-q", "origin", "main")
+	sh(side, "push", "-q", "origin", "--delete", "task/1-x")
+	sh(repo, "fetch", "-q", "--prune", "origin")
+	setWorkspace(t, s, id, &taskmodel.Workspace{Mode: taskmodel.WorkspaceModeGit, Folder: repo, Path: path, State: taskmodel.WorkspaceStateActive, Git: &taskmodel.WorkspaceGit{Repository: repo, Branch: "task/1-x", BaseBranch: res.BaseBranch, BaseCommit: &res.BaseCommit}})
+	if err := s.cleanupWorkspace(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if w := current(t, s, id).View.Workspace; w.State != taskmodel.WorkspaceStateRemoved || w.Kept != nil {
+		t.Fatalf("workspace %+v", w)
+	}
+	if _, err := os.Stat(filepath.Dir(path)); !os.IsNotExist(err) {
+		t.Fatalf("the task's worktree folder is still there: %v", err)
+	}
+	sh(repo, "rev-parse", "--verify", "--quiet", "refs/heads/task/1-x")
+}
