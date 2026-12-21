@@ -321,8 +321,9 @@ func shortCommit(c string) string {
 }
 
 // cleanupWorkspace settles the worktree of an ended task once its steps are released: removed when that loses
-// nothing (no uncommitted or untracked changes, every commit merged into the base on the remote or on the branch's
-// own remote ref), with the local branch deleted only when merged; otherwise kept, with what removing it would lose.
+// nothing (no uncommitted or untracked changes, every commit on a branch of the remote or its change squash- or
+// rebase-merged there; see gitworkspace.Inspect), with the local branch deleted only when every commit of it is in the
+// base; otherwise kept, with what removing it would lose.
 // A missing folder counts as removed. Running it again changes nothing; a git failure is returned (cleanup failed,
 // retried later).
 func (s *Service) cleanupWorkspace(ctx context.Context, id uuid.UUID) error {
