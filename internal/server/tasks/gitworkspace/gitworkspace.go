@@ -53,8 +53,9 @@ type Result struct {
 type Status struct {
 	// UncommittedFiles counts files with uncommitted changes, untracked files included and ignored ones not.
 	UncommittedFiles int
-	// UnpushedCommits counts commits of the worktree's HEAD that are neither in the base on the remote nor on the
-	// branch's own remote ref (without a remote: not in the local base).
+	// UnpushedCommits counts commits of the worktree's HEAD that are on no branch of the remote and not on the branch's
+	// upstream (without a remote: not in the local base). It is 0 as well when HEAD is on a branch whose changes are on
+	// the remote's base or another of its branches as copies made since HEAD's commit: squash- or rebase-merged.
 	UnpushedCommits int
 	// Merged reports that every commit of HEAD is in the base (on the remote when there is one).
 	Merged bool
@@ -87,25 +88,81 @@ func subcommand(args []string) []string {
 }
 
 func run(ctx context.Context, git string, args ...string) (string, error) {
+	return runInput(ctx, git, "", args...)
+}
+
+// runInput runs git with input on its standard input (none when input is empty).
+func runInput(ctx context.Context, git, input string, args ...string) (string, error) {
 	if observe != nil {
 		observe(args)
 	}
 	ctx, cancel := context.WithTimeout(ctx, Timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, git, args...)
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
+	cmd := command(ctx, git, args)
+	if input != "" {
+		cmd.Stdin = strings.NewReader(input)
+	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := procgroup.Run(cmd); err != nil {
+		return "", failed(ctx, args, stderr.String(), err)
+	}
+	return strings.TrimRight(stdout.String(), "\n"), nil
+}
+
+func command(ctx context.Context, git string, args []string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, git, args...)
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
 	// A fetch starts helpers (ssh, credential helpers): a timeout ends the whole group, not only git.
 	cmd.Cancel = procgroup.Cancel(cmd)
 	cmd.WaitDelay = 10 * time.Second
-	if err := procgroup.Run(cmd); err != nil {
-		if ctx.Err() != nil {
-			err = fmt.Errorf("timed out after %s: %w", Timeout, ctx.Err())
-		}
-		return "", &Error{Args: args, Output: stderr.String(), Err: err}
+	return cmd
+}
+
+func failed(ctx context.Context, args []string, output string, err error) error {
+	if ctx.Err() != nil {
+		err = fmt.Errorf("timed out after %s: %w", Timeout, ctx.Err())
 	}
-	return strings.TrimRight(stdout.String(), "\n"), nil
+	return &Error{Args: args, Output: output, Err: err}
+}
+
+// pipe runs git with the arguments first, input on its standard input, into git with the arguments second, and returns
+// what the second printed. The two are connected by an operating system pipe, so a large output is never held whole.
+func pipe(ctx context.Context, git, input string, first, second []string) (string, error) {
+	if observe != nil {
+		observe(first)
+		observe(second)
+	}
+	ctx, cancel := context.WithTimeout(ctx, Timeout)
+	defer cancel()
+	r, w, err := os.Pipe()
+	if err != nil {
+		return "", err
+	}
+	a, b := command(ctx, git, first), command(ctx, git, second)
+	var errA, errB, out bytes.Buffer
+	a.Stdin, a.Stdout, a.Stderr = strings.NewReader(input), w, &errA
+	b.Stdin, b.Stdout, b.Stderr = r, &out, &errB
+	if err := procgroup.Start(a); err != nil {
+		_, _ = r.Close(), w.Close()
+		return "", failed(ctx, first, "", err)
+	}
+	_ = w.Close() // the first git holds its own copy; the second sees the end of its input when the first exits
+	if err := procgroup.Start(b); err != nil {
+		_ = r.Close()
+		cancel()
+		_ = a.Wait()
+		return "", failed(ctx, second, "", err)
+	}
+	_ = r.Close()
+	waitA, waitB := a.Wait(), b.Wait()
+	switch {
+	case waitB != nil: // the first then fails only because nobody reads it
+		return "", failed(ctx, second, errB.String(), waitB)
+	case waitA != nil:
+		return "", failed(ctx, first, errA.String(), waitA)
+	}
+	return strings.TrimRight(out.String(), "\n"), nil
 }
 
 // ok runs a git command whose exit status is its answer (show-ref --verify, merge-base --is-ancestor).
@@ -386,7 +443,8 @@ func recorded(ctx context.Context, git, path string) (Result, error) {
 }
 
 // Inspect says what removing the worktree at path would lose. With a remote it fetches first; when the fetch fails it
-// counts with what is known locally, which can only make it keep more.
+// counts with what is known locally, which can only make it keep more. It only reads the repository: besides that
+// fetch, nothing is written to it.
 func Inspect(ctx context.Context, git, path, baseBranch string) (Status, error) {
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 		return Status{Missing: true}, nil
@@ -408,14 +466,17 @@ func Inspect(ctx context.Context, git, path, baseBranch string) (Status, error) 
 	if err != nil {
 		return Status{}, err
 	}
-	var baseRef string
+	var baseRef, branch string
 	var own []string
+	if b, e := run(ctx, git, "-C", path, "symbolic-ref", "--quiet", "--short", "HEAD"); e == nil {
+		branch = b // "" for a detached HEAD
+	}
 	if r == "" {
 		baseRef = "refs/heads/" + baseBranch
 	} else {
 		_, _ = run(ctx, git, "-C", path, "fetch", "--quiet", "--no-tags", r)
 		baseRef = "refs/remotes/" + r + "/" + baseBranch
-		if branch, e := run(ctx, git, "-C", path, "symbolic-ref", "--quiet", "--short", "HEAD"); e == nil {
+		if branch != "" {
 			own = append(own, "refs/remotes/"+r+"/"+branch)
 			if up, e := run(ctx, git, "-C", path, "rev-parse", "--symbolic-full-name", "--verify", "--quiet", "@{upstream}"); e == nil && up != "" {
 				own = append(own, up)
@@ -429,6 +490,8 @@ func Inspect(ctx context.Context, git, path, baseBranch string) (Status, error) 
 		return Status{}, err
 	} else if found {
 		notIn = append(notIn, baseRef)
+	} else {
+		baseRef = ""
 	}
 	merged, err := count(ctx, git, path, notIn)
 	if err != nil {
@@ -442,13 +505,29 @@ func Inspect(ctx context.Context, git, path, baseBranch string) (Status, error) 
 			notIn = append(notIn, ref)
 		}
 	}
+	if r != "" {
+		// A commit on any branch of the remote is pushed: a pull request merged into another branch than the base
+		// (and its own branch deleted) loses nothing either. Without a remote only the base counts, never another
+		// local branch.
+		notIn = append(notIn, "--remotes="+r)
+	}
 	if st.UnpushedCommits, err = count(ctx, git, path, notIn); err != nil {
 		return Status{}, err
+	}
+	if st.UnpushedCommits > 0 && branch != "" {
+		// A detached HEAD is left out: its commits are on no branch at all.
+		found, err := copied(ctx, git, path, r, baseRef, branch, notIn)
+		if err != nil {
+			return Status{}, err
+		}
+		if found {
+			st.UnpushedCommits = 0
+		}
 	}
 	return st, nil
 }
 
-// count counts the commits of HEAD that are in none of refs.
+// count counts the commits of HEAD that are in none of refs (refs or --remotes=<remote>).
 func count(ctx context.Context, git, path string, refs []string) (int, error) {
 	args := append([]string{"-C", path, "rev-list", "--count", "HEAD"}, "--not")
 	args = append(args, refs...)
@@ -457,6 +536,204 @@ func count(ctx context.Context, git, path string, refs []string) (int, error) {
 		return 0, err
 	}
 	return strconv.Atoi(strings.TrimSpace(out))
+}
+
+// Bounds of the search for copies of unpushed commits. They keep it quick in a large repository; a copy beyond them
+// is not found, which only keeps a worktree.
+const (
+	maxTargets    = 30  // branches looked in, the most recently updated first
+	maxUnpushed   = 200 // unpushed commits; with more, no copy is looked for
+	maxPaths      = 200 // paths that pick the candidate commits on a branch
+	maxCandidates = 200 // candidate commits looked at on one branch
+)
+
+// copied reports whether the changes of HEAD's unpushed commits (those of HEAD in none of notIn) are on a target
+// branch as copies: one commit holding the change of the whole branch since it forked from the target (a squash
+// merge), or one commit with the change of each unpushed commit (a rebase merge). The targets are the base and the
+// remote's other branches updated since HEAD's commit, the branch's own remote ref aside; without a remote only the
+// local base. A copy counts only when it was committed no earlier than HEAD, so a commit added after the merge keeps
+// the worktree even when its change is empty. An empty change never matches. Changes are compared by their patch ids,
+// which git computes from diffs without writing anything.
+func copied(ctx context.Context, git, path, r, baseRef, branch string, notIn []string) (bool, error) {
+	out, err := run(ctx, git, append([]string{"-C", path, "rev-list", "--topo-order", "--timestamp", "--parents", "HEAD", "--not"}, notIn...)...)
+	if err != nil || out == "" {
+		return false, err
+	}
+	lines := strings.Split(out, "\n")
+	if len(lines) > maxUnpushed {
+		return false, nil
+	}
+	// In topological order HEAD comes first: every other unpushed commit is its ancestor.
+	since, _, _ := strings.Cut(lines[0], " ")
+	if _, err := strconv.ParseInt(since, 10, 64); err != nil {
+		return false, fmt.Errorf("unexpected rev-list output %q", lines[0])
+	}
+	var single []string // the unpushed commits with one parent: those a rebase copies
+	for _, line := range lines {
+		f := strings.Fields(line)
+		if len(f) == 3 {
+			single = append(single, f[1])
+		}
+	}
+	if len(single) == 0 {
+		return false, nil
+	}
+	targets, err := copyTargets(ctx, git, path, r, baseRef, branch, since)
+	if err != nil || len(targets) == 0 {
+		return false, err
+	}
+	// The candidates on a target change one of the paths the unpushed commits change.
+	out, err = runInput(ctx, git, strings.Join(single, "\n")+"\n",
+		"-C", path, "diff-tree", "--stdin", "--no-commit-id", "-r", "--name-only", "--no-renames", "-z")
+	if err != nil {
+		return false, err
+	}
+	var paths []string
+	for _, p := range strings.Split(out, "\x00") {
+		if p != "" && !strings.Contains(p, "\n") && !slices.Contains(paths, p) && len(paths) < maxPaths {
+			paths = append(paths, p)
+		}
+	}
+	if len(paths) == 0 {
+		return false, nil
+	}
+	// The paths go on standard input, so their number is not limited by a command line; git before 2.42 takes no
+	// options there, hence ^HEAD rather than --not.
+	pathspec := "--\n" + strings.Join(paths, "\n") + "\n"
+	candidates := map[string][]string{} // target → its candidates, newest first
+	bases := map[string]string{}        // target → where HEAD forked from it
+	for _, t := range targets {
+		// Commits of the target that HEAD does not have, made since HEAD's commit, each changing one of the paths.
+		out, err := runInput(ctx, git, t+"\n^HEAD\n"+pathspec, "-C", path, "--literal-pathspecs", "rev-list", "--stdin",
+			"--no-merges", "--full-history", "--max-age="+since, "--max-count="+strconv.Itoa(maxCandidates))
+		if err != nil {
+			return false, err
+		}
+		if out == "" {
+			continue
+		}
+		base, err := run(ctx, git, "-C", path, "merge-base", t, "HEAD")
+		var exit *exec.ExitError
+		if e, isGit := err.(*Error); isGit && errors.As(e.Err, &exit) && exit.ExitCode() == 1 {
+			continue // no common history
+		} else if err != nil {
+			return false, err
+		}
+		candidates[t], bases[t] = strings.Split(out, "\n"), base
+	}
+	if len(candidates) == 0 {
+		return false, nil
+	}
+	// The change of the branch since each fork point is a diff of two trees.
+	var forks []string
+	for _, t := range targets {
+		if b, found := bases[t]; found && !slices.Contains(forks, b) {
+			forks = append(forks, b)
+		}
+	}
+	args := []string{"-C", path, "rev-parse", "HEAD^{tree}"}
+	for _, b := range forks {
+		args = append(args, b+"^{tree}")
+	}
+	out, err = run(ctx, git, args...)
+	if err != nil {
+		return false, err
+	}
+	trees := strings.Split(out, "\n")
+	if len(trees) != len(forks)+1 {
+		return false, fmt.Errorf("unexpected rev-parse output %q", out)
+	}
+	head, forkTree := trees[0], map[string]string{}
+	var input strings.Builder
+	seen := map[string]bool{}
+	for i, b := range forks {
+		forkTree[b] = trees[i+1]
+		if trees[i+1] != head && !seen[trees[i+1]] {
+			seen[trees[i+1]] = true
+			input.WriteString(trees[i+1] + " " + head + "\n")
+		}
+	}
+	for _, t := range targets {
+		for _, c := range candidates[t] {
+			if !seen[c] {
+				seen[c] = true
+				input.WriteString(c + "\n")
+			}
+		}
+	}
+	for _, c := range single {
+		input.WriteString(c + "\n")
+	}
+	out, err = pipe(ctx, git, input.String(),
+		[]string{"-C", path, "diff-tree", "--stdin", "-r", "-p", "--no-renames", "--full-index", "--no-color"},
+		[]string{"-C", path, "patch-id", "--stable"})
+	if err != nil {
+		return false, err
+	}
+	ids := map[string]string{} // commit, or tree of a fork point → patch id of its change
+	for _, line := range strings.Split(out, "\n") {
+		if id, of, found := strings.Cut(line, " "); found && strings.Trim(id, "0") != "" {
+			ids[of] = id
+		}
+	}
+	rebase := len(single) == len(lines)
+	for _, t := range targets {
+		if len(candidates[t]) == 0 {
+			continue
+		}
+		on := map[string]bool{}
+		for _, c := range candidates[t] {
+			if id := ids[c]; id != "" {
+				on[id] = true
+			}
+		}
+		if id := ids[forkTree[bases[t]]]; id != "" && on[id] {
+			return true, nil // squash merge
+		}
+		all := rebase
+		for _, c := range single {
+			all = all && ids[c] != "" && on[ids[c]]
+		}
+		if all {
+			return true, nil // rebase merge
+		}
+	}
+	return false, nil
+}
+
+// copyTargets lists the branches copied looks in: the base first, then the remote's branches whose tip was committed
+// no earlier than since (HEAD's commit time), the branch's own remote ref aside; without a remote only the base.
+func copyTargets(ctx context.Context, git, path, r, baseRef, branch, since string) ([]string, error) {
+	var targets []string
+	if baseRef != "" {
+		targets = append(targets, baseRef)
+	}
+	if r == "" {
+		return targets, nil
+	}
+	out, err := run(ctx, git, "-C", path, "for-each-ref", "--sort=-committerdate", "--format=%(committerdate:raw) %(refname)", "refs/remotes/"+r+"/")
+	if err != nil {
+		return nil, err
+	}
+	after, _ := strconv.ParseInt(since, 10, 64)
+	for _, line := range strings.Split(out, "\n") {
+		f := strings.Fields(line)
+		if len(f) != 3 {
+			continue
+		}
+		if when, err := strconv.ParseInt(f[0], 10, 64); err != nil || when < after {
+			break // sorted newest first
+		}
+		ref := f[2]
+		if ref == "refs/remotes/"+r+"/HEAD" || ref == "refs/remotes/"+r+"/"+branch || slices.Contains(targets, ref) {
+			continue
+		}
+		if len(targets) >= maxTargets {
+			break
+		}
+		targets = append(targets, ref)
+	}
+	return targets, nil
 }
 
 // SaveDetached keeps the commits of a worktree whose HEAD is detached and holds commits that are not on its task

@@ -7,9 +7,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 var (
@@ -581,4 +583,317 @@ func TestInspectWithoutAKnownBase(t *testing.T) {
 	if got, err := Inspect(ctx, f.git, path, ""); err != nil || got != (Status{Merged: true}) || res.BaseBranch != "main" {
 		t.Fatalf("Inspect = %+v, %v", got, err)
 	}
+}
+
+// clock gives the commits the test makes from now on dates a minute apart, after every commit made so far, on each call
+// (git keeps whole seconds): whether a copy was made after HEAD's commit then never depends on timing.
+func clock(t *testing.T) func() {
+	t.Helper()
+	at := time.Now().Add(time.Minute).Truncate(time.Second)
+	return func() {
+		at = at.Add(time.Minute)
+		date := strconv.FormatInt(at.Unix(), 10) + " +0000"
+		t.Setenv("GIT_AUTHOR_DATE", date)
+		t.Setenv("GIT_COMMITTER_DATE", date)
+	}
+}
+
+// remoteSide is a clone of the remote standing for the hosting service: pull requests are merged there.
+func (f fixture) remoteSide(t *testing.T, into string) string {
+	t.Helper()
+	clone := filepath.Join(f.root, "remote-side")
+	if _, err := os.Stat(clone); err != nil {
+		sh(t, f.root, "clone", "-q", f.remote, clone)
+	}
+	sh(t, clone, "fetch", "-q", "--prune", "origin")
+	sh(t, clone, "checkout", "-q", "-B", into, "origin/"+into)
+	return clone
+}
+
+// merged finishes a pull request merged on the remote: the merge is pushed to into, the pull request's branch is
+// deleted on the remote and pruned from the person's repository.
+func (f fixture) merged(t *testing.T, clone, branch, into string) {
+	t.Helper()
+	sh(t, clone, "push", "-q", "origin", into)
+	sh(t, clone, "push", "-q", "origin", "--delete", branch)
+	sh(t, f.repo, "fetch", "-q", "--prune", "origin")
+}
+
+// squash merges branch into into on the remote as "Squash and merge" does: one new commit with all of its change.
+func (f fixture) squash(t *testing.T, branch, into string) string {
+	t.Helper()
+	clone := f.remoteSide(t, into)
+	sh(t, clone, "merge", "-q", "--squash", "origin/"+branch)
+	sh(t, clone, "commit", "-q", "-m", "squash "+branch)
+	f.merged(t, clone, branch, into)
+	return sh(t, clone, "rev-parse", "HEAD")
+}
+
+// rebase merges branch into into on the remote as "Rebase and merge" does: a new copy of each of its commits.
+func (f fixture) rebase(t *testing.T, branch, into string) {
+	t.Helper()
+	clone := f.remoteSide(t, into)
+	sh(t, clone, "cherry-pick", "origin/"+into+"..origin/"+branch)
+	f.merged(t, clone, branch, into)
+}
+
+// mergeCommit merges branch into into on the remote with a merge commit.
+func (f fixture) mergeCommit(t *testing.T, branch, into string) {
+	t.Helper()
+	clone := f.remoteSide(t, into)
+	sh(t, clone, "merge", "-q", "--no-ff", "-m", "merge "+branch, "origin/"+branch)
+	f.merged(t, clone, branch, into)
+}
+
+// objects lists the files under the repository's object store.
+func objects(t *testing.T, repo string) []string {
+	t.Helper()
+	var list []string
+	root := filepath.Join(repo, ".git", "objects")
+	if err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			list = append(list, p)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return list
+}
+
+func inspect(t *testing.T, f fixture, path, base string, want Status) {
+	t.Helper()
+	if got, err := Inspect(context.Background(), f.git, path, base); err != nil || got != want {
+		t.Fatalf("Inspect = %+v, %v; want %+v", got, err, want)
+	}
+}
+
+// A pull request squash-merged into the base, its branch deleted on the remote: nothing is lost, and Inspect writes
+// nothing into the repository to find that out. Later commits on the base changing the same file do not hide it.
+func TestInspectSquashMerged(t *testing.T) {
+	f := newRepo(t, true)
+	tick := clock(t)
+	path := f.path("t1")
+	if _, err := Create(context.Background(), f.git, Spec{Repository: f.repo, Path: path, Branch: "task/1-x"}); err != nil {
+		t.Fatal(err)
+	}
+	tick()
+	commit(t, path, "a", "a from the task\n")
+	tick()
+	commit(t, path, "README", "hello\nworld\n")
+	sh(t, path, "push", "-q", "origin", "task/1-x")
+	inspect(t, f, path, "main", Status{})
+	tick()
+	f.pushFromClone(t, "main", "other") // the base moves on before the merge
+	tick()
+	f.squash(t, "task/1-x", "main")
+	sh(t, f.repo, "fetch", "-q", "origin")
+	before, refs := objects(t, f.repo), sh(t, f.repo, "for-each-ref")
+	inspect(t, f, path, "main", Status{})
+	if after := objects(t, f.repo); !slices.Equal(before, after) {
+		t.Fatalf("Inspect wrote into the object store:\nbefore %v\nafter  %v", before, after)
+	}
+	if sh(t, f.repo, "for-each-ref") != refs {
+		t.Fatal("Inspect changed a ref")
+	}
+	tick()
+	f.pushFromClone(t, "main", "README")
+	tick()
+	f.pushFromClone(t, "main", "a")
+	inspect(t, f, path, "main", Status{})
+	if sh(t, f.repo, "branch", "--list", "task/1-x") == "" {
+		t.Fatal("the local branch must stay")
+	}
+}
+
+// A task based on main whose pull request went to cn-test, after merging cn-test into the task branch: squash-merged
+// there while cn-test moved on, nothing is lost.
+func TestInspectSquashMergedIntoAnotherBranch(t *testing.T) {
+	f := newRepo(t, true)
+	tick := clock(t)
+	sh(t, f.repo, "push", "-q", "origin", "main:cn-test")
+	tick()
+	f.pushFromClone(t, "cn-test", "cn-only")
+	tick()
+	f.pushFromClone(t, "main", "main-only")
+	path := f.path("t1")
+	if _, err := Create(context.Background(), f.git, Spec{Repository: f.repo, Path: path, Branch: "task/1-x"}); err != nil {
+		t.Fatal(err)
+	}
+	tick()
+	commit(t, path, "a", "a\n")
+	tick()
+	sh(t, path, "merge", "-q", "--no-edit", "origin/cn-test")
+	tick()
+	commit(t, path, "b", "b\n")
+	sh(t, path, "push", "-q", "origin", "task/1-x")
+	tick()
+	f.pushFromClone(t, "cn-test", "cn-later") // another pull request lands on cn-test first
+	tick()
+	f.squash(t, "task/1-x", "cn-test")
+	inspect(t, f, path, "main", Status{})
+}
+
+// A pull request merged with a merge commit into another branch than the base, its branch deleted: its commits are
+// on the remote, though not in the base.
+func TestInspectMergedIntoAnotherBranch(t *testing.T) {
+	f := newRepo(t, true)
+	tick := clock(t)
+	sh(t, f.repo, "push", "-q", "origin", "main:cn-test")
+	tick()
+	f.pushFromClone(t, "cn-test", "cn-only")
+	path := f.path("t1")
+	if _, err := Create(context.Background(), f.git, Spec{Repository: f.repo, Path: path, Branch: "task/1-x"}); err != nil {
+		t.Fatal(err)
+	}
+	tick()
+	commit(t, path, "a", "a\n")
+	sh(t, path, "push", "-q", "origin", "task/1-x")
+	tick()
+	f.mergeCommit(t, "task/1-x", "cn-test")
+	inspect(t, f, path, "main", Status{})
+	tick()
+	commit(t, path, "b", "b\n")
+	inspect(t, f, path, "main", Status{UnpushedCommits: 1})
+}
+
+// A pull request rebase-merged (each commit copied onto the target), its branch deleted: nothing is lost; a commit
+// added after that is.
+func TestInspectRebaseMerged(t *testing.T) {
+	for _, into := range []string{"main", "cn-test"} {
+		t.Run(into, func(t *testing.T) {
+			f := newRepo(t, true)
+			tick := clock(t)
+			sh(t, f.repo, "push", "-q", "origin", "main:cn-test")
+			path := f.path("t1")
+			if _, err := Create(context.Background(), f.git, Spec{Repository: f.repo, Path: path, Branch: "task/1-x"}); err != nil {
+				t.Fatal(err)
+			}
+			tick()
+			commit(t, path, "a", "a\n")
+			tick()
+			commit(t, path, "README", "hello\nagain\n")
+			tick()
+			commit(t, path, "b", "b\n")
+			sh(t, path, "push", "-q", "origin", "task/1-x")
+			tick()
+			f.pushFromClone(t, into, "moved-on")
+			tick()
+			f.rebase(t, "task/1-x", into)
+			inspect(t, f, path, "main", Status{})
+			tick()
+			commit(t, path, "c", "c\n")
+			inspect(t, f, path, "main", Status{UnpushedCommits: 4})
+		})
+	}
+}
+
+// Without a remote only the local base counts: a squash merge into it loses nothing, one into another local branch
+// does not make the commits safe.
+func TestInspectWithoutRemoteSquashMerged(t *testing.T) {
+	f := newRepo(t, false)
+	tick := clock(t)
+	path := f.path("t1")
+	if _, err := Create(context.Background(), f.git, Spec{Repository: f.repo, Path: path, Branch: "task/1-x"}); err != nil {
+		t.Fatal(err)
+	}
+	tick()
+	commit(t, path, "a", "a\n")
+	tick()
+	commit(t, path, "b", "b\n")
+	tick()
+	sh(t, f.repo, "checkout", "-q", "-b", "other")
+	sh(t, f.repo, "merge", "-q", "--squash", "task/1-x")
+	sh(t, f.repo, "commit", "-q", "-m", "squash into other")
+	sh(t, f.repo, "checkout", "-q", "main")
+	inspect(t, f, path, "main", Status{UnpushedCommits: 2})
+	tick()
+	sh(t, f.repo, "merge", "-q", "--squash", "task/1-x")
+	sh(t, f.repo, "commit", "-q", "-m", "squash into main")
+	inspect(t, f, path, "main", Status{})
+}
+
+// What exists only in the worktree keeps it, however the pull request was merged.
+func TestInspectKeepsWhatIsOnlyHere(t *testing.T) {
+	// squashed makes a task branch with one commit of a, pushed, squash-merged into main and deleted on the remote.
+	squashed := func(t *testing.T) (fixture, string, func()) {
+		f := newRepo(t, true)
+		tick := clock(t)
+		path := f.path("t1")
+		if _, err := Create(context.Background(), f.git, Spec{Repository: f.repo, Path: path, Branch: "task/1-x"}); err != nil {
+			t.Fatal(err)
+		}
+		tick()
+		commit(t, path, "a", "a\n")
+		sh(t, path, "push", "-q", "origin", "task/1-x")
+		tick()
+		f.squash(t, "task/1-x", "main")
+		inspect(t, f, path, "main", Status{})
+		tick()
+		return f, path, tick
+	}
+	t.Run("a commit after the merge", func(t *testing.T) {
+		f, path, _ := squashed(t)
+		commit(t, path, "b", "b\n")
+		inspect(t, f, path, "main", Status{UnpushedCommits: 2})
+	})
+	t.Run("an empty commit after the merge", func(t *testing.T) {
+		f, path, _ := squashed(t)
+		sh(t, path, "commit", "-q", "--allow-empty", "-m", "empty")
+		inspect(t, f, path, "main", Status{UnpushedCommits: 2})
+	})
+	t.Run("a change and its revert after the merge", func(t *testing.T) {
+		f, path, tick := squashed(t)
+		commit(t, path, "b", "b\n")
+		tick()
+		sh(t, path, "revert", "--no-edit", "HEAD")
+		inspect(t, f, path, "main", Status{UnpushedCommits: 3})
+	})
+	t.Run("uncommitted and untracked files", func(t *testing.T) {
+		f, path, _ := squashed(t)
+		write(t, filepath.Join(path, "a"), "changed\n")
+		write(t, filepath.Join(path, "new"), "new\n")
+		inspect(t, f, path, "main", Status{UncommittedFiles: 2})
+	})
+	t.Run("a detached HEAD", func(t *testing.T) {
+		f, path, _ := squashed(t)
+		sh(t, path, "checkout", "-q", "--detach")
+		inspect(t, f, path, "main", Status{UnpushedCommits: 1})
+	})
+	t.Run("commits never pushed", func(t *testing.T) {
+		f := newRepo(t, true)
+		tick := clock(t)
+		path := f.path("t1")
+		if _, err := Create(context.Background(), f.git, Spec{Repository: f.repo, Path: path, Branch: "task/1-x"}); err != nil {
+			t.Fatal(err)
+		}
+		tick()
+		sh(t, path, "commit", "-q", "--allow-empty", "-m", "empty")
+		inspect(t, f, path, "main", Status{UnpushedCommits: 1})
+		tick()
+		commit(t, path, "a", "a\n")
+		tick()
+		sh(t, path, "revert", "--no-edit", "HEAD")
+		inspect(t, f, path, "main", Status{UnpushedCommits: 3})
+		tick()
+		commit(t, path, "b", "b\n")
+		inspect(t, f, path, "main", Status{UnpushedCommits: 4})
+	})
+	t.Run("an unpushed merge of the base", func(t *testing.T) {
+		f := newRepo(t, true)
+		tick := clock(t)
+		path := f.path("t1")
+		if _, err := Create(context.Background(), f.git, Spec{Repository: f.repo, Path: path, Branch: "task/1-x"}); err != nil {
+			t.Fatal(err)
+		}
+		tick()
+		commit(t, path, "a", "a\n")
+		sh(t, path, "push", "-q", "origin", "task/1-x")
+		tick()
+		f.pushFromClone(t, "main", "later")
+		tick()
+		sh(t, path, "fetch", "-q", "origin")
+		sh(t, path, "merge", "-q", "--no-edit", "origin/main")
+		inspect(t, f, path, "main", Status{UnpushedCommits: 1})
+	})
 }
