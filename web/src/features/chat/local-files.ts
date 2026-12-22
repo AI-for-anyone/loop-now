@@ -88,6 +88,21 @@ function splitPathAndSuffix(value: string): { pathPart: string; suffix: string }
   return { pathPart: value.slice(0, cut), suffix: value.slice(cut) }
 }
 
+// An address written in a document (ReplyFolderContext.document) as the same one written in a reply, where a relative path starts at the
+// folder's root: the document's directory goes in front of it. A path that leads above the own folder becomes absolute, since it may lie
+// in one of the further folders. Anything but a relative path stays as it is.
+export function documentAddress(raw: string, folder: ReplyFolderContext): string {
+  const address = raw.trim()
+  if (!folder.document || !address || /^(?:[/\\#?]|[a-zA-Z][a-zA-Z0-9+.-]*:)/.test(address)) return raw
+  const { directory } = folder.document
+  // The address is percent-encoded, a directory is not.
+  const encode = (path: string) => path.split('/').map((part) => (/^[a-zA-Z]:$/.test(part) ? part : encodeURIComponent(part))).join('/')
+  const joined = directory ? `${encode(directory)}/${address}` : address
+  const root = folder.roots[0]
+  if (isAbsoluteReplyPath(directory) || root === undefined || normalizeRelativeOrRoot(splitPathAndSuffix(joined).pathPart) !== null) return joined
+  return `${encode(root.replace(/\\/g, '/').replace(/\/+$/, ''))}/${joined}`
+}
+
 function hasKnownFileExtension(path: string): boolean {
   const ext = extensionOf(nameOf(path))
   return ext !== '' && KNOWN_FILE_EXTENSIONS.has(ext)

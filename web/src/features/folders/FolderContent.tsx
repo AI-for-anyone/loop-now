@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { BookOpenTextIcon, DownloadIcon, LoaderCircleIcon, PencilIcon } from 'lucide-react'
 import { ApiError } from '@/api/client'
 import { Button } from '@/components/ui/button'
@@ -8,10 +8,10 @@ import { Markdown } from '@/features/chat/Markdown'
 import { blobToImageUrl } from '@/features/images/blob-url'
 import { t } from '@/i18n'
 import { cn } from '@/lib/utils'
-import { ENTRY_FILE, extensionOf, isEntryFile, isImage, isMarkdown, languageOf, linksOutside, nameOf, type FolderEntry, type FolderSource, type TextEditLimits, type TextFormat } from './folder-source'
+import { ENTRY_FILE, extensionOf, isEntryFile, isImage, isMarkdown, linksOutside, nameOf, type FolderEntry, type FolderSource, type TextEditLimits, type TextFormat } from './folder-source'
+import { CodeView } from './CodeView'
 import { useFolderFile, useFolderList } from './folder-queries'
 import { EntryBadge, EntryIcon, EntryMenu, ToolButton, type EntryActions } from './FolderParts'
-import { highlightCode } from './highlight'
 
 // ---------- Folder ----------
 
@@ -232,24 +232,6 @@ function MarkdownPreview({ text }: { text: string }) {
     <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-6 py-5 text-[14.5px]">
         <Markdown text={text} leadLabels={false} />
-      </div>
-      <ScrollRuler targetRef={scrollRef} />
-    </div>
-  )
-}
-
-// Read-only code view: line numbers plus highlighting, no wrapping, long lines scroll horizontally.
-function CodeView({ path, text }: { path: string; text: string }) {
-  const scrollRef = useRef<HTMLDivElement>(null)
-  const html = useMemo(() => highlightCode(text, languageOf(path)), [text, path])
-  const count = Math.max(1, text.split('\n').length - (text.endsWith('\n') ? 1 : 0))
-  return (
-    <div className="relative flex min-h-0 flex-1 overflow-hidden">
-      <div ref={scrollRef} className="code-view flex min-h-0 flex-1 overflow-auto bg-surface-control font-mono text-[12.5px] leading-5">
-        <div aria-hidden="true" className="sticky left-0 shrink-0 border-r border-hairline bg-surface-subtle py-3 pr-3 pl-4 text-right text-ink-500/70 tabular-nums select-none">
-          {Array.from({ length: count }, (_, index) => <div key={index}>{index + 1}</div>)}
-        </div>
-        <pre className="min-w-0 flex-1 py-3 pr-6 pl-4"><code className="hljs" dangerouslySetInnerHTML={{ __html: html }} /></pre>
       </div>
       <ScrollRuler targetRef={scrollRef} />
     </div>

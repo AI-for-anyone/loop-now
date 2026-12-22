@@ -3,6 +3,7 @@ import { classifyFencedPath } from './file-cards'
 import {
   classifyInlineCodePath,
   classifyMarkdownLinkHref,
+  documentAddress,
   isAnchoredPath,
   splitBareLocalPaths,
 } from './local-files'
@@ -281,6 +282,79 @@ function newInlineCollection(state: ReplyCardState): InlineCollection {
   return { textPaths: [], markdownImagePaths: new Set(), filePaths: [], placedMedia: state.placedMedia }
 }
 
+// A Markdown image: marked for loading from its folder, as a player for video and audio, or replaced by its alt text.
+function resolveImage(node: HastNode, folder: ReplyFolderContext, collected: InlineCollection, inLink: boolean): HastNode[] {
+  const written = typeof node.properties?.src === 'string' ? node.properties.src : ''
+  // A document's picture is the file beside it, whatever follows the path (GitHub's ?raw=true).
+  const rawSrc = folder.document ? documentAddress(written, folder).replace(/^(?!https?:|data:)([^?#]*)[?#].*$/i, '$1') : written
+  // A document's own paths are known places; a reply's bare names may be in several folders.
+  const anchored = folder.document !== undefined || isAnchoredPath(rawSrc)
+  const classified = classifyMarkdownImageSource(rawSrc, folder.roots, otherRootsOf(folder))
+  if (classified.kind === 'external') return [node]
+  const alt = altOf(node)
+  if (classified.kind === 'blocked') return alt ? [altText(alt)] : []
+  const rel = classified.relativePath
+  if (classified.kind === 'local') {
+    collected.markdownImagePaths.add(rel)
+    node.properties = { ...(node.properties ?? {}), src: '', dataMdLocalPath: rel, ...(anchored ? { dataMdLocalAnchored: '' } : {}) }
+    return [node]
+  }
+  // The first embed of a video or audio file becomes its player (a <video> or <audio> marker the Markdown components render); a
+  // repeated embed links to the file instead, and inside a link (where a player cannot go) only the alt text stays.
+  if (inLink) return alt ? [altText(alt)] : []
+  if (collected.placedMedia.has(rel)) {
+    return [makeMarkerLink(
+      { dataMdLocalFile: rel, dataMdLocalOrigin: 'link', ...(anchored ? { dataMdLocalAnchored: '' } : {}) },
+      [{ type: 'text', value: alt || nameOf(rel) }],
+    )]
+  }
+  collected.placedMedia.add(rel)
+  return [{
+    type: 'element',
+    tagName: classified.media,
+    properties: { dataMdLocalMedia: rel, ...(anchored ? { dataMdLocalAnchored: '' } : {}), ...(alt ? { title: alt } : {}) },
+    children: [],
+  }]
+}
+
+// A Markdown link: marked when it names a file or directory on this computer.
+function resolveLink(node: HastNode, folder: ReplyFolderContext, collected: InlineCollection) {
+  const written = typeof node.properties?.href === 'string' ? node.properties.href : ''
+  const href = documentAddress(written, folder)
+  const anchored = folder.document !== undefined || isAnchoredPath(href)
+  const classified = classifyMarkdownLinkHref(href, folder.roots, folder.rootsReady ?? true, otherRootsOf(folder))
+  if (classified.kind === 'local') {
+    if (!classified.trailingSlash && !isReplyImagePath(classified.relativePath)) {
+      collected.filePaths.push({ relativePath: classified.relativePath, anchored })
+    }
+    node.properties = {
+      ...(node.properties ?? {}),
+      href: '',
+      dataMdLocalFile: classified.relativePath,
+      dataMdLocalOrigin: 'link',
+      ...(anchored ? { dataMdLocalAnchored: '' } : {}),
+      ...(classified.trailingSlash ? { dataMdLocalTrailingSlash: '' } : {}),
+      ...(classified.suffix ? { dataMdLocalSuffix: classified.suffix } : {}),
+    }
+  } else if (classified.kind === 'local-dir') {
+    node.properties = { ...(node.properties ?? {}), href: '', dataMdLocalDir: classified.relativePath, dataMdLocalOrigin: 'link' }
+  } else if (classified.kind === 'outside') {
+    node.properties = { ...(node.properties ?? {}), href: '', dataMdLocalOutside: 'link' }
+  } else if (classified.kind === 'pending-root') {
+    node.properties = { ...(node.properties ?? {}), href: '', dataMdLocalPending: '' }
+  }
+}
+
+// A document's links and pictures, wherever they stand; its text stays as it is.
+function resolveDocument(node: HastNode, folder: ReplyFolderContext, collected: InlineCollection, inLink = false) {
+  node.children = node.children?.flatMap((child) => {
+    if (isElement(child, 'img')) return resolveImage(child, folder, collected, inLink)
+    if (isElement(child, 'a')) resolveLink(child, folder, collected)
+    resolveDocument(child, folder, collected, inLink || isElement(child, 'a'))
+    return [child]
+  })
+}
+
 function transformInlineChildren(
   children: HastNode[],
   folder: ReplyFolderContext,
@@ -355,44 +429,7 @@ function transformInlineChildren(
     }
 
     if (tag === 'img') {
-      const rawSrc = typeof child.properties?.src === 'string' ? child.properties.src : ''
-      const classified = classifyMarkdownImageSource(rawSrc, folder.roots, others)
-      if (classified.kind === 'local') {
-        collected.markdownImagePaths.add(classified.relativePath)
-        child.properties = {
-          ...(child.properties ?? {}),
-          src: '',
-          dataMdLocalPath: classified.relativePath,
-          ...(isAnchoredPath(rawSrc) ? { dataMdLocalAnchored: '' } : {}),
-        }
-        out.push(child)
-      } else if (classified.kind === 'local-media') {
-        // The first embed of a file becomes its player (a <video> or <audio> marker the Markdown components render); a
-        // repeated embed links to the file instead, and inside a link (where a player cannot go) only the alt text stays.
-        const alt = altOf(child)
-        const rel = classified.relativePath
-        if (inLink) {
-          if (alt) out.push(altText(alt))
-        } else if (collected.placedMedia.has(rel)) {
-          out.push(makeMarkerLink(
-            { dataMdLocalFile: rel, dataMdLocalOrigin: 'link', ...(isAnchoredPath(rawSrc) ? { dataMdLocalAnchored: '' } : {}) },
-            [{ type: 'text', value: alt || nameOf(rel) }],
-          ))
-        } else {
-          collected.placedMedia.add(rel)
-          out.push({
-            type: 'element',
-            tagName: classified.media,
-            properties: { dataMdLocalMedia: rel, ...(isAnchoredPath(rawSrc) ? { dataMdLocalAnchored: '' } : {}), ...(alt ? { title: alt } : {}) },
-            children: [],
-          })
-        }
-      } else if (classified.kind === 'blocked') {
-        const alt = altOf(child)
-        if (alt) out.push(altText(alt))
-      } else {
-        out.push(child)
-      }
+      out.push(...resolveImage(child, folder, collected, inLink))
       continue
     }
 
@@ -437,33 +474,7 @@ function transformInlineChildren(
     }
 
     if (tag === 'a') {
-      const href = typeof child.properties?.href === 'string' ? child.properties.href : ''
-      const classified = classifyMarkdownLinkHref(href, folder.roots, rootsReady, others)
-      if (classified.kind === 'local') {
-        if (!classified.trailingSlash && !isReplyImagePath(classified.relativePath)) {
-          collected.filePaths.push({ relativePath: classified.relativePath, anchored: isAnchoredPath(href) })
-        }
-        child.properties = {
-          ...(child.properties ?? {}),
-          href: '',
-          dataMdLocalFile: classified.relativePath,
-          dataMdLocalOrigin: 'link',
-          ...(isAnchoredPath(href) ? { dataMdLocalAnchored: '' } : {}),
-          ...(classified.trailingSlash ? { dataMdLocalTrailingSlash: '' } : {}),
-          ...(classified.suffix ? { dataMdLocalSuffix: classified.suffix } : {}),
-        }
-      } else if (classified.kind === 'local-dir') {
-        child.properties = {
-          ...(child.properties ?? {}),
-          href: '',
-          dataMdLocalDir: classified.relativePath,
-          dataMdLocalOrigin: 'link',
-        }
-      } else if (classified.kind === 'outside') {
-        child.properties = { ...(child.properties ?? {}), href: '', dataMdLocalOutside: 'link' }
-      } else if (classified.kind === 'pending-root') {
-        child.properties = { ...(child.properties ?? {}), href: '', dataMdLocalPending: '' }
-      }
+      resolveLink(child, folder, collected)
       if (child.children) {
         child.children = transformInlineChildren(child.children, folder, collected, true)
       }
@@ -661,8 +672,13 @@ function transformBlockContainer(parent: HastNode, folder: ReplyFolderContext, s
 //   replacement by a card or suppression when already shown earlier in the reply);
 // - Video and audio embeds become players where they stand, one per file; a media file only named in text gets a player card
 //   in the strip instead, unless the reply embeds it somewhere.
+// In a document (ReplyFolderContext.document) only links and images are resolved, from the document's own directory.
 export function rehypeLocalFiles(folder: ReplyFolderContext) {
   return (tree: HastNode) => {
+    if (folder.document) {
+      resolveDocument(tree, folder, { textPaths: [], markdownImagePaths: new Set(), filePaths: [], placedMedia: new Set() })
+      return
+    }
     const { certain, namedOwn, namedAbs, mentioned } = collectCertainFilePaths(tree, folder)
     const state: ReplyCardState = {
       fallback: hasFallback(folder),
