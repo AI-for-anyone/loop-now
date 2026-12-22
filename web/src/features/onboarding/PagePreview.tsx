@@ -6,6 +6,7 @@ import { getProjectLocalDirectories, localModeKeys } from '@/api/local-mode'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
+import { PageFrame } from '@/features/file-panel/viewers/HtmlViewer'
 import { t } from '@/i18n'
 import type { FirstRunDone } from './done-marker'
 
@@ -39,8 +40,8 @@ function usePageThere(url: string | null) {
 }
 
 // The page the hello world task wrote, opened in Loop Now: a drawer beside the Guide's conversation (the whole screen on a phone) with
-// the page in a frame. The file is served sandboxed (GET /projects/{projectId}/local-directories/raw/{path}), so it can never act as the
-// console.
+// the page in the file panel's frame. The file is served sandboxed (GET /projects/{projectId}/local-directories/raw/{path}), so it can
+// never act as the console.
 export function PagePreview({ done, project, open, onOpenChange }: { done: FirstRunDone; project: Schemas['Project'] | undefined; open: boolean; onOpenChange: (open: boolean) => void }) {
   const { path, gone } = usePagePath(project, done.page)
   const url = project && path ? projectLocalDirectoryRawURL(project.id, path) : null
@@ -72,11 +73,10 @@ export function PagePreview({ done, project, open, onOpenChange }: { done: First
             <p role="alert" className="text-[13.5px] text-ink-700">{copy.missing}</p>
           ) : (
             url && (
-              <iframe
+              <PageFrame
                 title={copy.label(name)}
                 src={url}
-                sandbox="allow-scripts"
-                className="h-full min-h-[420px] w-full flex-1 rounded-card border border-hairline-strong bg-white shadow-surface"
+                className="min-h-[420px] rounded-card border border-hairline-strong bg-white shadow-surface"
               />
             )
           )}

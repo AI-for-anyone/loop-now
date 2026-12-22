@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { agentPath } from '@/lib/scope'
@@ -39,7 +39,15 @@ describe("The Guide's last reply of the first run", () => {
     expect(within(drawer).getByText(`${folder}/index.html`)).toBeInTheDocument()
     const frame = await within(drawer).findByTitle('Page index.html')
     expect(frame).toHaveAttribute('src', pageUrl)
-    expect(frame).toHaveAttribute('sandbox', 'allow-scripts')
+    // The file panel's frame: sandboxed, and a link to another site asks first.
+    expect(frame).toHaveAttribute('sandbox', 'allow-scripts allow-forms')
+    act(() => {
+      const data = { type: 'loop-now:leave', url: 'https://example.com/more' }
+      window.dispatchEvent(new MessageEvent('message', { data, source: (frame as HTMLIFrameElement).contentWindow }))
+    })
+    expect(await screen.findByRole('alertdialog', { name: 'Open example.com?' })).toHaveTextContent('https://example.com/more')
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
     expect(within(drawer).getByRole('link', { name: 'Open in a new tab' })).toHaveAttribute('href', pageUrl)
     await user.click(within(drawer).getByRole('button', { name: 'Close' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
