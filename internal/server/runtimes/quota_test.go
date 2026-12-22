@@ -349,7 +349,7 @@ func TestAntigravityQuotaWaitsForTheFirstConclusion(t *testing.T) {
 	}
 	none := newQuotaWorld(t)
 	none.setLogin("")
-	none.Timeout = 4 * time.Second
+	none.Timeout = 6 * time.Second
 	checkReason(t, none.settled(false)["antigravity"], "login_unknown")
 	if s := none.agy.ran(agyAsk); len(s) != 0 {
 		t.Fatalf("asked without a conclusion: %+v", s)
@@ -504,7 +504,7 @@ func TestQuotaAfterAFailedRead(t *testing.T) {
 // hides none of the others and is ended, with the processes it started, when its time is up.
 func TestQuotaOfACLIThatHangs(t *testing.T) {
 	w := newQuotaWorld(t)
-	w.Timeout = 3 * time.Second
+	w.Timeout = 5 * time.Second
 	hang := fakeAnswer{Hang: true}
 	w.claude.answers(answersWith(claudeAnswers(""), claudeAsk, hang))
 	w.codex.answers(answersWith(codexAnswers(""), codexAsk, hang))

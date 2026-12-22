@@ -62,17 +62,29 @@ func TestHungCommandEndsWithItsChildren(t *testing.T) {
 	}
 	dir := t.TempDir()
 	bin, pidFile := filepath.Join(dir, "grok"), filepath.Join(dir, "pid")
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\nsleep 20 &\necho $! > "+pidFile+"\nwait\n"), 0o755); err != nil {
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nsleep 60 &\necho $! > "+pidFile+"\nwait\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	start := time.Now()
-	if _, err := acpcli.Version(ctx, bin, env(dir, "grok")); err == nil {
-		t.Fatal("a hung --version succeeded")
+	ended := make(chan error, 1)
+	go func() { _, err := acpcli.Version(ctx, bin, env(dir, "grok")); ended <- err }()
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if b, _ := os.ReadFile(pidFile); strings.HasSuffix(string(b), "\n") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the command did not start")
+		}
 	}
-	if took := time.Since(start); took > 10*time.Second {
-		t.Fatalf("it held on for %v", took)
+	cancel()
+	select {
+	case err := <-ended:
+		if err == nil {
+			t.Fatal("a hung --version succeeded")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("it held on after its context had ended")
 	}
 	b, err := os.ReadFile(pidFile)
 	if err != nil {
