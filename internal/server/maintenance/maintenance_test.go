@@ -1,11 +1,13 @@
 package maintenance
 
 import (
+	"bytes"
 	"context"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,8 +19,8 @@ import (
 	"loop-now/internal/testutil/sqlitetest"
 )
 
-// Daily maintenance deletes logs outside the retention period, writes a complete backup that can be opened, and keeps
-// only the most recent few; it does not touch anything else in the backup directory.
+// Daily maintenance deletes logs outside the retention period, writes a complete backup that can be opened, and by
+// default keeps only the newest 2; it does not touch anything else in the backup directory.
 func TestDailyPrunesBacksUpAndKeepsNewest(t *testing.T) {
 	ctx := context.Background()
 	st := sqlitetest.NewStore(t)
@@ -58,7 +60,7 @@ func TestDailyPrunesBacksUpAndKeepsNewest(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "README"), []byte("not a backup"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s := &Service{st: st, o: Options{BackupDir: dir, BackupKeep: 7, PruneBatch: 1, Now: func() time.Time { return now }}, log: slog.New(slog.DiscardHandler)}
+	s := &Service{st: st, o: Options{BackupDir: dir, PruneBatch: 1, Now: func() time.Time { return now }}, log: slog.New(slog.DiscardHandler)}
 	s.o.defaults()
 	if err := s.Daily(ctx); err != nil {
 		t.Fatal(err)
@@ -79,8 +81,8 @@ func TestDailyPrunesBacksUpAndKeepsNewest(t *testing.T) {
 		t.Fatal(err)
 	}
 	newest := now.Format(backupLayout)
-	if want := append(slices.Clone(existing[2:]), newest); !slices.Equal(names, want) {
-		t.Fatalf("only the latest 7 should be kept: %v, want %v", names, want)
+	if want := []string{existing[7], newest}; !slices.Equal(names, want) {
+		t.Fatalf("only the latest 2 should be kept by default: %v, want %v", names, want)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "README")); err != nil {
 		t.Fatal("cleaning up backups should not touch other files", err)
@@ -94,6 +96,90 @@ func TestDailyPrunesBacksUpAndKeepsNewest(t *testing.T) {
 	var agents, kept int
 	if err := restored.QueryRow(ctx, `SELECT (SELECT count(*) FROM agents),(SELECT count(*) FROM lifecycle_events WHERE type='pi.started')`).Scan(&agents, &kept); err != nil || agents != 1 || kept != 1 {
 		t.Fatalf("unexpected backup contents: %d %d %v", agents, kept, err)
+	}
+}
+
+// makeBackups creates n empty backup directories a day apart, the newest one hour before now, plus a file, an unfinished
+// backup and a directory with another name that pruning must leave alone. It returns the backups' names, oldest first.
+func makeBackups(t *testing.T, dir string, n int, now time.Time) []string {
+	t.Helper()
+	var names []string
+	for i := range n {
+		names = append(names, now.Add(-time.Hour-time.Duration(n-1-i)*24*time.Hour).Format(backupLayout))
+	}
+	for _, name := range append(slices.Clone(names), partialPrefix+now.Add(-90*24*time.Hour).Format(backupLayout), "by-hand") {
+		if err := os.Mkdir(filepath.Join(dir, name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "README"), []byte("not a backup"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return names
+}
+
+// checkBackups checks which backups are left in dir, and that what makeBackups put beside them is still there.
+func checkBackups(t *testing.T, dir string, want []string) {
+	t.Helper()
+	names, err := backups(dir)
+	if err != nil || !slices.Equal(names, want) {
+		t.Fatalf("backups left: %v, want %v (%v)", names, want, err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != len(want)+3 {
+		t.Fatalf("pruning backups should not touch anything else: %v %v", entries, err)
+	}
+}
+
+// A configured number of backups is kept as configured, not the default.
+func TestDailyKeepsConfiguredNumber(t *testing.T) {
+	st := sqlitetest.NewStore(t)
+	now := time.Date(2026, 11, 2, 3, 0, 0, 0, time.UTC)
+	for _, keep := range []int{1, 4} {
+		dir := t.TempDir()
+		names := append(makeBackups(t, dir, 6, now), now.Format(backupLayout))
+		s := &Service{st: st, o: Options{BackupDir: dir, BackupKeep: keep, Now: func() time.Time { return now }}, log: slog.New(slog.DiscardHandler)}
+		s.o.defaults()
+		if err := s.Daily(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		checkBackups(t, dir, names[len(names)-keep:])
+	}
+}
+
+// Backups beyond the limit (left by a version that kept more) are removed in the background once StartDelay has passed,
+// without waiting for the next daily maintenance; Start itself removes nothing.
+func TestStartTrimsExcessBackups(t *testing.T) {
+	st := sqlitetest.NewStore(t)
+	now := time.Date(2026, 11, 2, 3, 0, 0, 0, time.UTC)
+	dir := t.TempDir()
+	names := makeBackups(t, dir, 6, now)
+	start := func(delay time.Duration, log *slog.Logger) *Service {
+		return Start(st, Options{BackupDir: dir, StartDelay: delay, Now: func() time.Time { return now }}, log)
+	}
+	stop := func(s *Service) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := s.Stop(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	stop(start(time.Hour, slog.New(slog.DiscardHandler)))
+	checkBackups(t, dir, names)
+
+	var logs bytes.Buffer
+	s := start(10*time.Millisecond, slog.New(slog.NewTextHandler(&logs, nil)))
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		if left, err := backups(dir); err != nil || len(left) <= 2 {
+			break
+		}
+	}
+	stop(s)
+	checkBackups(t, dir, names[4:])
+	if !strings.Contains(logs.String(), "level=INFO msg=\"removed old backups\" removed=4 keep=2") {
+		t.Fatalf("removing backups should be logged: %s", logs.String())
 	}
 }
 
