@@ -100,6 +100,14 @@ describe('a link to another site', () => {
     other.remove()
   })
 
+  it('asks again at once when the person follows another link', async () => {
+    const { container } = render(<FileBody {...props()} />)
+    post(frames(container)[0]!, leave('https://example.com/one'))
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
+    post(frames(container)[0]!, leave('https://example.org/two'))
+    expect(await screen.findByRole('alertdialog', { name: 'Open example.org?' })).toBeInTheDocument()
+  })
+
   it('asks one question at a time, and a page that keeps asking gets no new one right after an answer', async () => {
     const { container } = render(<FileBody {...props()} />)
     const [frame] = frames(container)

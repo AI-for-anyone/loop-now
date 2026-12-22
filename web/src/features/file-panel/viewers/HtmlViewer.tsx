@@ -19,7 +19,8 @@ import { ViewerNote } from './ViewerNote'
 const FRAME_NAME = 'loop-now-preview'
 // A new version takes over when it has loaded, or after this long: a page may wait for another server for a minute.
 const PATIENCE_MS = 2500
-// A page that asks again right after an answer gets no new question, so the person can always get out.
+// A page that goes on asking while the question is open, which a person cannot do, gets no new one for this long after the answer: there
+// is always time to get out.
 const QUIET_MS = 1000
 
 // The address in a message of the added script. The page itself can send such a message too: all it gets is a question to the person.
@@ -53,7 +54,7 @@ export function PageFrame({ src, title, revision = '', className }: { src: strin
   const [left, setLeft] = useState<{ id: string; site: string } | null>(null)
   const [question, setQuestion] = useState<URL | null>(null)
   const area = useRef<HTMLDivElement>(null)
-  const quietUntil = useRef(0)
+  const asking = useRef({ open: false, pushy: false, quietUntil: 0 })
   const stopped = useRef<{ site: string; at: number } | null>(null)
 
   useEffect(() => {
@@ -67,7 +68,12 @@ export function PageFrame({ src, title, revision = '', className }: { src: strin
       const frames = [...(area.current?.querySelectorAll('iframe') ?? [])]
       if (!event.source || !frames.some((frame) => frame.contentWindow === event.source)) return
       const address = askedAddress(event.data)
-      if (address && performance.now() >= quietUntil.current) setQuestion((open) => open ?? address)
+      if (!address) return
+      if (asking.current.open) asking.current.pushy = true
+      else if (performance.now() >= asking.current.quietUntil) {
+        asking.current = { open: true, pushy: false, quietUntil: 0 }
+        setQuestion(address)
+      }
     }
     // The browser stopped a frame of the console from going to another site; its error page loads in that frame right after.
     const onStopped = (event: SecurityPolicyViolationEvent) => {
@@ -87,7 +93,7 @@ export function PageFrame({ src, title, revision = '', className }: { src: strin
     if (id === wanted) setShown({ id, src })
   }
   const closeQuestion = () => {
-    quietUntil.current = performance.now() + QUIET_MS
+    asking.current = { open: false, pushy: false, quietUntil: asking.current.pushy ? performance.now() + QUIET_MS : 0 }
     setQuestion(null)
   }
 
