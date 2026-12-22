@@ -371,7 +371,7 @@ describe('Agent list', () => {
     server.use(...baseHandlers([a, b]))
     renderRoutes(routes, defaultAgentsPath)
     const list = await findProjectAgentsList()
-    await waitFor(() => expect(within(list).getAllByRole('link').map((link) => link.textContent)).toEqual(['dev-helper', 'Test Assistant']))
+    await waitFor(() => expect(within(list).getAllByRole('link').map((link) => (link.querySelector(':scope > span[title]') ?? link).textContent)).toEqual(['dev-helper', 'Test Assistant']))
   })
 
   // jsdom does no layout, so we can only confirm that the scroll area is a positioning container; that the whole
