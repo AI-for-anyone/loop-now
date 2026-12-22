@@ -645,13 +645,14 @@ func (f fixture) mergeCommit(t *testing.T, branch, into string) {
 	f.merged(t, clone, branch, into)
 }
 
-// objects lists the files under the repository's object store.
+// objects lists the files under the repository's object store, without the lock git's own maintenance, which a fetch may
+// start in the background, holds there for a moment.
 func objects(t *testing.T, repo string) []string {
 	t.Helper()
 	var list []string
 	root := filepath.Join(repo, ".git", "objects")
 	if err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
-		if err == nil && !d.IsDir() {
+		if err == nil && !d.IsDir() && d.Name() != "maintenance.lock" {
 			list = append(list, p)
 		}
 		return err

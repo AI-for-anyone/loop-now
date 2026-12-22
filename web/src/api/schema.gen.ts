@@ -317,6 +317,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/runtime-quotas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How much of each CLI's plan is left
+         * @description What is left of the plan each CLI is logged in with on this computer, and when it resets. One entry per built-in
+         *     runtime that can tell it (claude-code, codex, grok, antigravity), installed or not, in the order of
+         *     GET /runtime-definitions; pi and the local ACP commands are not listed.
+         *
+         *     The figures come only from running the CLI's own usage command: the platform reads no credentials and sends the
+         *     vendor no request of its own, and a read uses nothing of the plan, opens no window and leaves no conversation. The
+         *     figures are kept in memory only, not in the database or the log.
+         *
+         *     A CLI is asked only because of a call to this operation, never on a timer. The call never waits for a CLI: it
+         *     answers at once with what the last reads gave, and starts a read of each CLI whose last read ended 5 minutes ago or
+         *     longer, or that was not read yet. reading is true while a read is under way; call again (without refresh) about
+         *     once a second until no entry is reading to get the new figures, each as its CLI answers. One read of a CLI runs
+         *     at a time, whoever asks, and it is ended after 30 seconds (read_failed).
+         */
+        get: operations["listRuntimeQuotas"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/runtime-definitions": {
         parameters: {
             query?: never;
@@ -5704,6 +5736,51 @@ export interface components {
             authMethod: string | null;
             /** @description Subscription type, such as max */
             subscriptionType: string | null;
+        };
+        RuntimeQuotaList: {
+            quotas: components["schemas"]["RuntimeQuota"][];
+        };
+        /** @description What is left of the plan a runtime's CLI is logged in with on this computer */
+        RuntimeQuota: {
+            runtime: components["schemas"]["AgentRuntime"];
+            /** @description A read of this CLI is under way; the other fields are still those of the read before it (reason and readAt null and windows empty when there was none) */
+            reading: boolean;
+            /**
+             * @description Why the last read gave no figures; null when it gave them, and before the first read has ended.
+             *     not_found: the CLI is not on the login shell's PATH; version_unsupported: this version of the CLI cannot tell
+             *     its plan (or it is older than RuntimeDefinition.minVersion); logged_out: the CLI is not logged in;
+             *     login_unknown: whether it is logged in is not known, and this version is not asked then because it could open
+             *     a sign-in page; no_plan: the CLI answered, but its login has no plan with limits (such as an API key);
+             *     read_failed: the CLI failed, took too long or gave an answer that was not understood
+             * @enum {string|null}
+             */
+            reason: "not_found" | "version_unsupported" | "logged_out" | "login_unknown" | "no_plan" | "read_failed" | null;
+            /**
+             * Format: date-time
+             * @description When windows were read; null when windows is empty. With read_failed, windows and readAt stay those of the last read that worked, so they can be old; any other reason clears them.
+             */
+            readAt: string | null;
+            /** @description The limits of the plan, in the order the CLI gives them */
+            windows: components["schemas"]["RuntimeQuotaWindow"][];
+        };
+        /** @description One limit of a plan, on what is used within a period */
+        RuntimeQuotaWindow: {
+            /**
+             * @description How long the period is; other when it is of another length or the CLI does not say
+             * @enum {string}
+             */
+            period: "five_hours" | "week" | "month" | "other";
+            /** @description The CLI's own label when the limit covers only some models, such as Fable or Gemini Models, shown as is in every language; null when it covers everything */
+            scope: string | null;
+            /** @description The CLI's own words on what the scope covers, such as the names of the models, shown as is; null when it gives none */
+            detail: string | null;
+            /** @description What is LEFT, in percent of the limit, not rounded; 0 when it is used up (also when the CLI reports more than 100 percent used) */
+            remainingPercent: number;
+            /**
+             * Format: date-time
+             * @description When the limit is full again; null when the CLI gives no time
+             */
+            resetsAt: string | null;
         };
         /** @description A runtime model chosen to write with AI */
         TextGenerationSelection: {
@@ -13005,6 +13082,34 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RuntimeList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
+        };
+    };
+    listRuntimeQuotas: {
+        parameters: {
+            query?: {
+                /** @description When true, start a read of every CLI now, except one whose last read ended less than 30 seconds ago */
+                refresh?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What is known now of each CLI's plan */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuntimeQuotaList"];
                 };
             };
             401: components["responses"]["Unauthenticated"];

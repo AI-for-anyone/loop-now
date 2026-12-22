@@ -174,6 +174,16 @@ export const runtime = {
     },
     // The foot line for a local ACP command a person added.
     addedNote: (name: string) => `${name} 是你在全局设置里添加的 ACP 命令，用它自己在本机的设置和登录。`,
+    // Plan remaining shown in the runner rail (Variant A).
+    quota: {
+      week: (pct: number) => `本周剩 ${pct}%`,
+      fiveHours: (pct: number) => `5 小时剩 ${pct}%`,
+      month: (pct: number) => `本月剩 ${pct}%`,
+      other: (pct: number) => `剩 ${pct}%`,
+      aged: (label: string, age: string) => `${label} · ${age}`,
+      low: (label: string) => `${label} · 偏低`,
+      empty: (label: string) => `${label} · 用完`,
+    },
   },
   // Local ACP commands a person added (global settings, under the runtimes): any program on this computer that speaks the Agent Client
   // Protocol becomes a runtime of its own.

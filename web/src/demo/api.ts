@@ -252,6 +252,34 @@ const get: [string, Handler][] = [
   ['/usage', () => json({ from: null, to: null, rows: usageRows() })],
   ['/anomalies', () => json({ items: [], total: 0, nextCursor: null })],
   ['/runtimes', () => json({ runtimes: [runtimeStatus('pi', '1.6.0'), runtimeStatus('claude-code', '2.1.0'), runtimeStatus('codex', '0.170.0')] })],
+  [
+    '/runtime-quotas',
+    () =>
+      json({
+        quotas: [
+          {
+            runtime: 'claude-code',
+            reading: false,
+            reason: null,
+            readAt: new Date(Date.now() - 2 * 60_000).toISOString(),
+            windows: [
+              { period: 'week', scope: null, detail: null, remainingPercent: 68, resetsAt: new Date(Date.now() + 3 * 86_400_000).toISOString() },
+              { period: 'five_hours', scope: null, detail: null, remainingPercent: 85, resetsAt: new Date(Date.now() + 2 * 3_600_000).toISOString() },
+            ],
+          },
+          {
+            runtime: 'codex',
+            reading: false,
+            reason: null,
+            readAt: new Date(Date.now() - 2 * 60_000).toISOString(),
+            windows: [
+              { period: 'week', scope: null, detail: null, remainingPercent: 82, resetsAt: new Date(Date.now() + 4 * 86_400_000).toISOString() },
+              { period: 'five_hours', scope: null, detail: null, remainingPercent: 94, resetsAt: new Date(Date.now() + 3 * 3_600_000).toISOString() },
+            ],
+          },
+        ],
+      } satisfies Schemas['RuntimeQuotaList']),
+  ],
   ['/runtime-definitions', () => json(runtimeDefinitions)],
   ['/model-providers', () => json({ providers: providers.map(({ id, runtime, models }) => ({ id, name: null, runtime, modelCount: models.length })) })],
   ['/model-providers/:providerId/models', (r) => json({ providerId: r.params.providerId, models: providers.find((provider) => provider.id === r.params.providerId)?.models ?? [] } satisfies Schemas['ModelList'])],
