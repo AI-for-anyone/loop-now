@@ -1,9 +1,11 @@
 import { useRef, type KeyboardEvent, type ReactNode } from 'react'
+import { AlertTriangle, Ban } from 'lucide-react'
 import { t } from '@/i18n'
+import { formatQuotaPercent, primaryQuotaWindow, quotaLevel } from '@/lib/quota'
 import type { AgentRuntime } from '@/lib/runtime'
 import { cn } from '@/lib/utils'
 import { RuntimeMark } from './RuntimeMark'
-import { problemStamp, stateText, type RailEntry } from './rail-entry'
+import { problemStamp, quotaLabelForWindow, stateText, type RailEntry } from './rail-entry'
 
 // The rail's first entry when it has one that is not a runtime (RunnerPicker's lead).
 export interface RailLead {
@@ -59,6 +61,53 @@ export function RunnerState({ entry }: { entry: RailEntry }) {
   }
   if (readiness.state !== 'ready') {
     return <span className="text-[11.5px] leading-tight font-normal text-ink-500">{readiness.state === 'checking' ? copy.checking : copy.unknown}</span>
+  }
+  const primary = primaryQuotaWindow(entry.quota)
+  if (primary) {
+    const pct = formatQuotaPercent(primary.remainingPercent)
+    const level = quotaLevel(primary.remainingPercent)
+    const label = quotaLabelForWindow(primary)
+    return (
+      <span
+        data-quota-level={level}
+        title={entry.version ? `${label} · ${entry.version}` : label}
+        className="flex min-w-0 flex-1 flex-col gap-1"
+      >
+        <span className="flex min-w-0 items-center gap-1 text-[11.5px] leading-none font-normal tabular-nums">
+          {level === 'empty' ? (
+            <>
+              <Ban aria-hidden="true" className="size-3 shrink-0 text-red-text" />
+              <span className="truncate font-medium text-red-text">{label}</span>
+            </>
+          ) : level === 'low' ? (
+            <>
+              <AlertTriangle aria-hidden="true" className="size-3 shrink-0 text-pink-text" />
+              <span className="truncate font-medium text-pink-text">{label}</span>
+            </>
+          ) : (
+            <>
+              <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-green" />
+              <span className="truncate text-ink-500">{label}</span>
+            </>
+          )}
+        </span>
+        <span
+          aria-hidden="true"
+          data-quota-bar=""
+          className={cn(
+            'h-[3px] w-full overflow-hidden rounded-full',
+            level === 'empty' ? 'bg-tint-red ring-1 ring-red/30' : 'bg-hairline',
+          )}
+        >
+          {pct > 0 && (
+            <span
+              className={cn('block h-full rounded-full', level === 'low' ? 'bg-attention' : 'bg-riso-blue')}
+              style={{ width: `${Math.max(pct, 4)}%` }}
+            />
+          )}
+        </span>
+      </span>
+    )
   }
   return (
     <span className="inline-flex min-w-0 items-center gap-1 text-[11.5px] leading-tight font-normal text-ink-500">
@@ -203,7 +252,7 @@ function RailTab({ id, register, label, selected, inUse, panelId, onClick, onKey
             />
           )}
         </span>
-        <span className="flex min-w-0 items-center">{state}</span>
+        <span className="flex min-h-[19px] min-w-0 items-center">{state}</span>
       </span>
     </button>
   )

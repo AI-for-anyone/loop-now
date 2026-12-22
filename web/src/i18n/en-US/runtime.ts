@@ -144,6 +144,14 @@ export const runtime = {
       editCommand: 'Edit this command in Global settings',
     },
     addedNote: (name: string) => `${name} is an ACP command you added in Global settings; it uses its own settings and login on this computer.`,
+    quota: {
+      week: (pct: number) => `${pct}% left / wk`,
+      fiveHours: (pct: number) => `${pct}% left / 5h`,
+      month: (pct: number) => `${pct}% left / mo`,
+      other: (pct: number) => `${pct}% left`,
+      low: (label: string) => `${label} · Low`,
+      empty: (label: string) => `${label} · Out`,
+    },
   },
   commands: {
     title: 'ACP commands you added',

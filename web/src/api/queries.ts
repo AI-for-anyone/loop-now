@@ -12,6 +12,7 @@ export const keys = {
   modelProviders: ['modelProviders'] as const,
   allModels: ['modelProviders', 'models'] as const,
   runtimes: ['runtimes'] as const,
+  runtimeQuotas: ['runtimeQuotas'] as const,
   runtimeDefinitions: ['runtimeDefinitions'] as const,
   models: (providerId: string) => ['models', providerId] as const,
   cliTemplates: ['cliTemplates'] as const,
@@ -126,6 +127,31 @@ export function useAllModels(enabled: boolean) {
 // 30 seconds; nothing is read while enabled is false (model selection only needs it when such a runtime is chosen).
 export function useRuntimes(enabled = true) {
   return useQuery({ queryKey: keys.runtimes, queryFn: () => call(api.GET('/runtimes')), staleTime: 30_000, enabled })
+}
+
+// How much of each local CLI's plan is left. Read only while shown (enabled); not re-read within 5 minutes unless an entry is
+// still reading, in which case plain GET /runtime-quotas (without refresh) polls about once a second until every entry settles.
+export function useRuntimeQuotas(enabled = true) {
+  return useQuery({
+    queryKey: keys.runtimeQuotas,
+    queryFn: () => call(api.GET('/runtime-quotas')),
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+    refetchInterval: (query) => (query.state.data?.quotas.some((q) => q.reading) ? 1000 : false),
+    enabled,
+  })
+}
+
+// Triggers one refresh=true read and puts the immediate snapshot into the useRuntimeQuotas cache; any entry that returns
+// reading=true is then followed by useRuntimeQuotas's plain 1-second poll.
+export function useRefreshRuntimeQuotas() {
+  const client = useQueryClient()
+  return useMutation<Schemas['RuntimeQuotaList'], ApiError, void>({
+    mutationFn: () => call(api.GET('/runtime-quotas', { params: { query: { refresh: true } } })),
+    onSuccess: (data) => {
+      client.setQueryData(keys.runtimeQuotas, data)
+    },
+  })
 }
 
 // The fixed definition of each runtime: name, model providers, capabilities. Reading it checks nothing on this machine and it changes
