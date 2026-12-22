@@ -170,7 +170,7 @@ type Config struct {
 	// DataDir is the data root: the database files are under DataDir/db (see DBDir). It defaults to .loop_now in the
 	// HOME of the server process's user, computed once at startup.
 	DataDir string
-	// BackupDir is the directory for daily backups, default DataDir/backups; BackupKeep is how many to keep.
+	// BackupDir is the directory for daily backups, default DataDir/backups; BackupKeep is how many to keep, default 2.
 	BackupDir    string
 	BackupKeep   int
 	ListenAddr   string
@@ -440,7 +440,7 @@ func Load(getenv func(string) string) (*Config, error) {
 	if !filepath.IsAbs(c.BackupDir) || filepath.Clean(c.BackupDir) != c.BackupDir || c.BackupDir == string(filepath.Separator) {
 		p.fail(EnvBackupDir, "Must be a clean absolute path (got %q; when unset, backups under the data root is used).", c.BackupDir)
 	}
-	c.BackupKeep = p.integer(EnvBackupKeep, 7)
+	c.BackupKeep = p.integer(EnvBackupKeep, 2)
 	if c.BackupKeep < 1 {
 		p.fail(EnvBackupKeep, "Must be at least 1.")
 	}

@@ -4,7 +4,9 @@
 //     short transactions, and rewriting session archives still kept as JSON with base64 in them compressed, one at a
 //     time;
 //   - once a day a truncating checkpoint, PRAGMA optimize, deleting logs older than 90 days from events.db and terminal
-//     usage entries older than 30 days, and a backup with VACUUM INTO, keeping only the most recent few.
+//     usage entries older than 30 days, and a backup with VACUUM INTO, keeping only the most recent few;
+//   - once, one minute after start, removing the backups beyond that number (left by a version or a setting that kept
+//     more), without waiting for the next daily maintenance.
 //
 // Daily maintenance is scheduled from the time of the last backup: it is not skipped when the service restarts often,
 // and it is not repeated right after a backup.
@@ -37,12 +39,12 @@ const partialPrefix = ".partial-"
 // Options configures maintenance; zero fields take their defaults (tests can make them smaller).
 type Options struct {
 	BackupDir  string
-	BackupKeep int
+	BackupKeep int // how many of the newest backups are kept, default 2
 
 	CheckpointInterval time.Duration // interval of passive checkpoints, default 5 minutes
 	TaskEventInterval  time.Duration // interval of task event pruning, default 10 minutes; the first runs after StartDelay
 	DailyInterval      time.Duration // interval of daily maintenance, default 24 hours
-	StartDelay         time.Duration // minimum wait after start before the first daily maintenance, default 1 minute
+	StartDelay         time.Duration // minimum wait after start before the first maintenance work, default 1 minute
 	LogRetention       time.Duration // how long events.db logs are kept, default 90 days
 	WALWarnBytes       int64         // warn when a single WAL exceeds this many bytes, default db.WALWarnBytes
 	PruneBatch         int           // maximum rows deleted per delete transaction, default 10000
@@ -72,7 +74,7 @@ func (o *Options) defaults() {
 		o.PruneBatch = 10000
 	}
 	if o.BackupKeep <= 0 {
-		o.BackupKeep = 7
+		o.BackupKeep = 2
 	}
 	if o.Now == nil {
 		o.Now = time.Now
@@ -113,6 +115,9 @@ func (s *Service) loop(ctx context.Context) {
 	defer close(s.done)
 	checkpoint := time.NewTicker(s.o.CheckpointInterval)
 	defer checkpoint.Stop()
+	// Set before the other timers: when they are due at the same moment, the space is freed before a new backup is written.
+	trim := time.NewTimer(s.o.StartDelay)
+	defer trim.Stop()
 	daily := time.NewTimer(s.untilDaily())
 	defer daily.Stop()
 	events := time.NewTimer(s.o.StartDelay)
@@ -123,6 +128,8 @@ func (s *Service) loop(ctx context.Context) {
 			return
 		case <-checkpoint.C:
 			s.Passive(ctx)
+		case <-trim.C:
+			s.trimBackups()
 		case <-events.C:
 			s.PruneTaskEvents(ctx)
 			s.CompactTaskArchives(ctx)
@@ -185,6 +192,20 @@ func (s *Service) CompactTaskArchives(ctx context.Context) {
 	}
 }
 
+// trimBackups removes the backups beyond BackupKeep that are there when the server starts.
+func (s *Service) trimBackups() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n, err := prune(s.o.BackupDir, s.o.BackupKeep)
+	if err != nil {
+		s.log.Warn("removing old backups failed", "removed", n, "keep", s.o.BackupKeep, "err", err)
+		return
+	}
+	if n > 0 {
+		s.log.Info("removed old backups", "removed", n, "keep", s.o.BackupKeep)
+	}
+}
+
 func (s *Service) warnWAL() {
 	data, events := s.st.Pool.WALSize()
 	if data > s.o.WALWarnBytes || events > s.o.WALWarnBytes {
@@ -226,7 +247,7 @@ func (s *Service) Daily(ctx context.Context) error {
 		errs = append(errs, fmt.Errorf("back up the databases: %w", err))
 	} else {
 		s.log.Info("backed up the database", "dir", path)
-		if err := prune(s.o.BackupDir, s.o.BackupKeep); err != nil {
+		if _, err := prune(s.o.BackupDir, s.o.BackupKeep); err != nil {
 			errs = append(errs, fmt.Errorf("prune old backups: %w", err))
 		}
 	}
@@ -311,18 +332,22 @@ func lastBackup(dir string) (time.Time, bool) {
 	return t, err == nil
 }
 
-// prune keeps only the newest keep backups; it does not touch directories and files whose names are not backup times.
-func prune(dir string, keep int) error {
+// prune keeps only the newest keep backups and returns how many it removed; it does not touch directories and files
+// whose names are not backup times.
+func prune(dir string, keep int) (int, error) {
 	names, err := backups(dir)
 	if err != nil {
-		return err
+		return 0, err
 	}
+	removed := 0
 	var errs []error
 	for len(names) > keep {
 		if err := os.RemoveAll(filepath.Join(dir, names[0])); err != nil {
 			errs = append(errs, err)
+		} else {
+			removed++
 		}
 		names = names[1:]
 	}
-	return errors.Join(errs...)
+	return removed, errors.Join(errs...)
 }

@@ -30,7 +30,7 @@ The database is SQLite: `data.db` holds platform state and credentials (in plain
 | --- | --- |
 | `LOOP_NOW_DATA_DIR` | Data directory; `~/.loop_now` of the server user |
 | `LOOP_NOW_BACKUP_DIR` | Where daily backups go, one dated subdirectory each; `<data directory>/backups` |
-| `LOOP_NOW_BACKUP_KEEP` | How many daily backups to keep; `7` |
+| `LOOP_NOW_BACKUP_KEEP` | How many daily backups to keep; `2` |
 
 `loop-server backup <directory>` writes a backup on demand, also while the server runs. `loop-server import-postgres` moves an installation from a PostgreSQL-based release once (see [Getting started](/guide/getting-started#moving-from-a-postgresql-based-release)).
 

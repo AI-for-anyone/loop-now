@@ -446,8 +446,8 @@ func TestDataDirDefaultAndDBDir(t *testing.T) {
 	if c.DataDir != "/home/fixture/.loop_now" || DBDir(c.DataDir) != "/home/fixture/.loop_now/db" {
 		t.Fatalf("the default data root should be .loop_now under HOME, with the database in its db subdirectory: %q", c.DataDir)
 	}
-	if c.BackupDir != "/home/fixture/.loop_now/backups" || c.BackupKeep != 7 {
-		t.Fatalf("default backups go under backups in the data root, keeping 7: %q %d", c.BackupDir, c.BackupKeep)
+	if c.BackupDir != "/home/fixture/.loop_now/backups" || c.BackupKeep != 2 {
+		t.Fatalf("default backups go under backups in the data root, keeping 2: %q %d", c.BackupDir, c.BackupKeep)
 	}
 	env[EnvDataDir] = "/srv/loop-now"
 	if c, err = Load(envOf(env)); err != nil || c.DataDir != "/srv/loop-now" || c.BackupDir != "/srv/loop-now/backups" {

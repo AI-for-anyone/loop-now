@@ -30,7 +30,7 @@
 | --- | --- |
 | `LOOP_NOW_DATA_DIR` | 数据目录；默认为服务端用户的 `~/.loop_now` |
 | `LOOP_NOW_BACKUP_DIR` | 每日备份的目录，每份一个以时刻命名的子目录；默认 `<数据目录>/backups` |
-| `LOOP_NOW_BACKUP_KEEP` | 保留几份每日备份；默认 `7` |
+| `LOOP_NOW_BACKUP_KEEP` | 保留几份每日备份；默认 `2` |
 
 `loop-server backup <目录>` 随时写一份备份，服务运行中也可以。`loop-server import-postgres` 用于一次性从基于 PostgreSQL 的版本迁移（见[快速上手](/zh/guide/getting-started#moving-from-a-postgresql-based-release)）。
 
