@@ -11,7 +11,7 @@ import (
 )
 
 // claudeUsageVersion is the first Claude Code whose headless /usage carries the structured report (usage_report, Agent
-// SDK 0.3.273). An older one is not asked: before it had a headless /usage, it took the text for a prompt.
+// SDK 0.3.273). An older one is not asked: it answers with text alone, or might take /usage for a prompt to the model.
 const claudeUsageVersion = "2.1.273"
 
 // claudeUsageArgs ask Claude Code for its /usage report: no model turn, no session kept, none of the person's settings,

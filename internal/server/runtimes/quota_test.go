@@ -366,7 +366,7 @@ func TestAntigravityQuotaAnswers(t *testing.T) {
 		reason string
 		want   []runtimes.QuotaWindow
 	}{
-		// agy leaves a figure of 0 out of its JSON; its text then says 0%.
+		// agy's JSON may leave out a figure of 0 (its fields are optional); its text then says 0%.
 		"used up": {fakeAnswer{Stdout: usage("Gemini Models\tWeekly Limit Remaining\t0%\t2026-12-27T02:36:05Z\nGemini Models\tFive Hour Limit Remaining\t40%\t2026-12-22T11:45:44Z\n",
 			`{"id":"w","name":"Weekly Limit Remaining","window":"weekly","reset_time":"2026-12-27T02:36:05Z"},{"id":"h","name":"Five Hour Limit Remaining","window":"5h","remaining_fraction":0.4}`)}, "",
 			[]runtimes.QuotaWindow{window("week", "Gemini Models", "", 0, "2026-12-27T02:36:05Z"), window("five_hours", "Gemini Models", "", 40, "")}},
@@ -377,7 +377,9 @@ func TestAntigravityQuotaAnswers(t *testing.T) {
 		"a turn of a model":  {fakeAnswer{Stdout: `{"status":"SUCCESS","response":"/usage shows ...","num_turns":1}`}, "read_failed", nil},
 		"an error":           {fakeAnswer{Stdout: `{"status":"ERROR","error":"quota service unavailable"}`, Exit: 1}, "read_failed", nil},
 		"no summary (newer)": {fakeAnswer{Stderr: "Error: no quota summary is available for this account\n", Exit: 1}, "no_plan", nil},
-		"garbage":            {fakeAnswer{Stdout: "<html>"}, "read_failed", nil},
+		// The kept conclusion said logged in, and the login has ended since.
+		"wants a sign-in": {fakeAnswer{Stderr: "Authentication required. Please visit the URL to sign in\n", Exit: 1}, "logged_out", nil},
+		"garbage":         {fakeAnswer{Stdout: "<html>"}, "read_failed", nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

@@ -70,6 +70,8 @@ func (c *Checker) antigravityQuota(ctx context.Context, dir string) quotaAnswer 
 		switch said := strings.ToLower(stdout + "\n" + stderr); {
 		case strings.Contains(said, "no quota summary is available"):
 			return noQuota(ReasonNoPlan)
+		case strings.Contains(said, "authentication required"):
+			return noQuota(ReasonLoggedOut) // the login ended after the conclusion was kept
 		case strings.Contains(said, "please sign in") && login != acpcli.LoggedIn:
 			// It says the same when it could not renew a login that is there.
 			return noQuota(ReasonLoggedOut)
@@ -159,8 +161,8 @@ func agyWindows(stdout string) quotaAnswer {
 	return quotaWindows(windows)
 }
 
-// saysUsedUp reports whether the answer's text gives a limit as 0%: agy leaves a figure of 0 out of the JSON. The text
-// has a line per limit: group, name, percent left and reset time, with tabs between them.
+// saysUsedUp reports whether the answer's text gives a limit as 0%: the figure is optional in agy's JSON, so one of 0 may
+// be left out there. The text has a line per limit: group, name, percent left and reset time, with tabs between them.
 func (a agyAnswer) saysUsedUp(group, name string) bool {
 	for line := range strings.Lines(a.Response) {
 		if f := strings.Split(strings.TrimSpace(line), "\t"); len(f) >= 3 && f[0] == group && f[1] == name {
