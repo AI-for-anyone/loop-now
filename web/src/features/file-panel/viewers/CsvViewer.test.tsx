@@ -72,6 +72,14 @@ describe('a CSV file', () => {
     expect(screen.getAllByRole('columnheader')).toHaveLength(201)
   })
 
+  it('gives a header, which is bold, more room than the same text in a row', async () => {
+    const { file } = testFolder({ 'sales.csv': 'Quarterly amount,x\ny,Quarterly amount\n' })
+    const { container } = render(view({ file: file('sales.csv'), revision: '1', mode: 'preview' }))
+    await screen.findByRole('table')
+    const [, header, row] = [...container.querySelectorAll('col')].map((col) => parseFloat(col.style.width))
+    expect(header).toBeGreaterThan(row!)
+  })
+
   it('says when it has no rows', async () => {
     const { file } = testFolder({ 'blank.csv': '\n\n' })
     render(view({ file: file('blank.csv'), revision: '1', mode: 'preview' }))

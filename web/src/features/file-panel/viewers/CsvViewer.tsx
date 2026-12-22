@@ -30,13 +30,13 @@ function columnsOf(table: CsvTable): Column[] {
     table.row(index).slice(0, count).forEach((cell, at) => {
       const column = columns[at]!
       const longest = Math.max(...cell.split('\n', MAX_LINES).map((line) => line.length + (line.match(WIDE)?.length ?? 0)))
-      column.width = Math.max(column.width, longest)
+      column.width = Math.max(column.width, longest * (index === 0 ? 8.6 : 7.6)) // the header is bold
       if (index === 0 || cell.trim() === '') return
       if (NUMBER.test(cell.trim())) column.numeric = true
       else column.words = true
     })
   }
-  return columns.map(({ width, numeric, words }) => ({ width: Math.min(Math.max(width * 7.6 + 25, 56), 380), numeric: numeric && !words }))
+  return columns.map(({ width, numeric, words }) => ({ width: Math.min(Math.max(width + 25, 56), 380), numeric: numeric && !words }))
 }
 
 // Where each row after the header starts, and where the last one ends.
