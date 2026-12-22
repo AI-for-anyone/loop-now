@@ -47,7 +47,7 @@ export const folders = {
     },
     missing: 'No longer in folder',
     showInFolder: 'Show in folder',
-    openInNewTab: 'Open in new tab',
+    openInNewTab: 'Open in browser',
     more: (n: number) => count(n, 'more file', 'more files'),
     openLabel: (name: string, detail: string) => `${name}, ${detail}, open in new tab`,
     media: {

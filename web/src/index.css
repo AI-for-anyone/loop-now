@@ -891,3 +891,56 @@
 .code-view .hljs-name { color: var(--ink); font-weight: 600; }
 .code-view .hljs-deletion { color: var(--red-text); }
 .code-view .hljs-addition { color: var(--green-text); }
+
+/* Right-side file panel (features/file-panel): tonal separation with a whisper-thin seam instead of a heavy rule. */
+:root {
+  --file-panel-bg: #FFFFFF;
+  --file-panel-chrome: #F7F7F8;
+  --file-panel-seam: rgb(0 0 0 / 0.08);
+  --file-panel-hairline: rgb(0 0 0 / 0.06);
+  --file-panel-shadow: -12px 0 32px -18px rgb(0 0 0 / 0.08);
+  --file-panel-seg-bg: rgb(0 0 0 / 0.05);
+  --file-panel-seg-active: #FFFFFF;
+  --file-panel-seg-shadow: 0 1px 2px rgb(0 0 0 / 0.08), 0 0 0 1px rgb(0 0 0 / 0.05);
+}
+:root[data-skin="mono"][data-theme="dark"],
+:root.dark[data-skin="mono"] {
+  --file-panel-bg: #0A0B0E;
+  --file-panel-chrome: #0E1015;
+  --file-panel-seam: rgb(255 255 255 / 0.08);
+  --file-panel-hairline: rgb(255 255 255 / 0.07);
+  --file-panel-shadow: -16px 0 36px -16px rgb(0 0 0 / 0.72);
+  --file-panel-seg-bg: rgb(255 255 255 / 0.06);
+  --file-panel-seg-active: #1C1F28;
+  --file-panel-seg-shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 0 0 1px rgb(255 255 255 / 0.08);
+}
+:root[data-skin="plate"] {
+  --file-panel-bg: #FCFBF8;
+  --file-panel-chrome: #F7F4EC;
+  --file-panel-seam: rgb(24 38 94 / 0.09);
+  --file-panel-hairline: rgb(24 38 94 / 0.08);
+  --file-panel-shadow: -12px 0 32px -18px rgb(24 38 94 / 0.10);
+  --file-panel-seg-bg: rgb(24 38 94 / 0.055);
+  --file-panel-seg-active: #FFFFFF;
+  --file-panel-seg-shadow: 0 1px 3px rgb(24 38 94 / 0.10), 0 0 0 1px rgb(24 38 94 / 0.06);
+}
+.file-panel-surface {
+  background-color: var(--file-panel-bg);
+  box-shadow: var(--file-panel-shadow);
+}
+.file-panel-chrome {
+  background-color: var(--file-panel-chrome);
+}
+.file-panel-seg {
+  background-color: var(--file-panel-seg-bg);
+}
+.file-panel-seg-active {
+  background-color: var(--file-panel-seg-active);
+  box-shadow: var(--file-panel-seg-shadow);
+}
+.file-panel-tablist {
+  scrollbar-width: none;
+}
+.file-panel-tablist::-webkit-scrollbar {
+  display: none;
+}

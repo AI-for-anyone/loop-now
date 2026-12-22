@@ -1,6 +1,8 @@
-import { useState, type FocusEvent } from 'react'
+import { useState, type FocusEvent, type MouseEvent } from 'react'
 import { Link as RouterLink, useInRouterContext } from 'react-router'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
+import { isPlainClick, useOpenFile } from '@/features/file-panel/open-file'
+import { panelFile } from '@/features/file-panel/types'
 import { nameOf } from '@/features/folders/folder-source'
 import { t } from '@/i18n'
 import { fileCardAppearance, formatFileCardSize, type FileCardGlyph } from './file-cards'
@@ -187,6 +189,7 @@ export function FileCard({
   folder: ReplyFolderContext
 }) {
   const inRouter = useInRouterContext()
+  const openFile = useOpenFile()
   const [focused, setFocused] = useState(false)
   const name = nameOf(card.relativePath)
   const appearance = fileCardAppearance(card.relativePath)
@@ -200,6 +203,14 @@ export function FileCard({
   const folderHref = folder.folderLink?.(card.relativePath)
   const kindLabel = copy.kinds[appearance.kind]
   const subline = card.size !== undefined ? `${kindLabel} · ${formatFileCardSize(card.size)}` : kindLabel
+
+  const onMainClick = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (!openFile || !isPlainClick(event)) return
+    const target = panelFile(folder, card.relativePath)
+    if (!target) return
+    event.preventDefault()
+    openFile(target)
+  }
 
   const onBlur = (event: FocusEvent<HTMLDivElement>) => {
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
@@ -224,6 +235,7 @@ export function FileCard({
         className="md-file-card-main"
         aria-label={copy.openLabel(name, subline)}
         title={card.relativePath}
+        onClick={onMainClick}
       >
         <span className="md-file-card-icon" style={{ backgroundColor: appearance.color }} aria-hidden="true">
           <FileCardGlyphIcon glyph={appearance.glyph} />
