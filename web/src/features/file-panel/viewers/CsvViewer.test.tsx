@@ -80,6 +80,19 @@ describe('a CSV file', () => {
     expect(header).toBeGreaterThan(row!)
   })
 
+  it('makes a column wide enough for what comes further down in a long file', async () => {
+    const rows = (from: number) => Array.from({ length: 5000 }, (_, i) => `${from + i},x`).join('\n')
+    const { file } = testFolder({ 'growing.csv': `id,name\n${rows(1)}\n${rows(1_000_000_000)}\n`, 'long.csv': `id,name\n${rows(1_000_000_000)}\n` })
+    const width = async (path: string) => {
+      const { container, unmount } = render(view({ file: file(path), revision: '1', mode: 'preview' }))
+      await screen.findByRole('table')
+      const found = container.querySelectorAll('col')[1]!.style.width
+      unmount()
+      return found
+    }
+    expect(await width('growing.csv')).toBe(await width('long.csv'))
+  })
+
   it('says when it has no rows', async () => {
     const { file } = testFolder({ 'blank.csv': '\n\n' })
     render(view({ file: file('blank.csv'), revision: '1', mode: 'preview' }))

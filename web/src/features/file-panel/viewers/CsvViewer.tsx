@@ -22,11 +22,13 @@ interface Column {
   numeric: boolean
 }
 
-// How wide each column is and whether it holds numbers, from the first rows.
+// How wide each column is and whether it holds numbers, from the header and rows spread over the whole file.
 function columnsOf(table: CsvTable): Column[] {
   const count = Math.min(table.columns, MAX_COLUMNS)
   const columns = Array.from({ length: count }, () => ({ width: 0, numeric: false, words: false }))
-  for (let index = 0; index < Math.min(table.rows, SAMPLE_ROWS); index++) {
+  const samples = Math.min(table.rows, SAMPLE_ROWS)
+  for (let sample = 0; sample < samples; sample++) {
+    const index = Math.round((sample * (table.rows - 1)) / Math.max(samples - 1, 1))
     table.row(index).slice(0, count).forEach((cell, at) => {
       const column = columns[at]!
       const longest = Math.max(...cell.split('\n', MAX_LINES).map((line) => line.length + (line.match(WIDE)?.length ?? 0)))
@@ -36,7 +38,11 @@ function columnsOf(table: CsvTable): Column[] {
       else column.words = true
     })
   }
-  return columns.map(({ width, numeric, words }) => ({ width: Math.min(Math.max(width + 25, 56), 380), numeric: numeric && !words }))
+  return columns.map(({ width, numeric, words }) => {
+    const numbers = numeric && !words
+    // Digits that line up are wider than most letters.
+    return { width: Math.min(Math.max(width * (numbers ? 1.12 : 1) + 25, 56), 380), numeric: numbers }
+  })
 }
 
 // Where each row after the header starts, and where the last one ends.
