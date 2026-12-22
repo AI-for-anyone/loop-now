@@ -40,6 +40,7 @@
     "mermaid": "12.2.0",
     "micromark-core-commonmark": "2.0.4",
     "openapi-fetch": "0.17.0",
+    "pdfjs-dist": "6.5.438",
     "radix-ui": "1.6.7",
     "react": "19.3.0",
     "react-dom": "19.3.0",

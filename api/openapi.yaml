@@ -3109,6 +3109,17 @@ paths:
         without `Last-Modified`: a browser that cached it sandboxed under an older version revalidates with a date, which
         never matches (`If-Modified-Since` is ignored, a date `If-Range` serves the whole file), so it gets the file again
         with the current headers instead of keeping the cached sandbox.
+
+        An HTML file requested for a frame (`Sec-Fetch-Dest: iframe`), which is how the console previews it, has a small
+        script added at its end, so that a link to another site does not replace the preview: the script catches clicks on
+        such links and `window.open`, and posts the address to the page around the frame, which asks the person. It runs
+        inside the sandbox and gives the page nothing it could not do itself. HTML responses carry `Vary: Sec-Fetch-Dest`;
+        for every other request (a tab of its own, `fetch`) an HTML file is byte for byte the file on disk, as every other
+        kind of file always is.
+
+        Every file has a strong `ETag` made of its modification time in nanoseconds and its size, so two versions written
+        within one second differ. `HEAD` answers the headers without the content; the console asks for them to notice that
+        a file it shows has changed.
       responses:
         "200":
           description: The file
@@ -3343,9 +3354,9 @@ paths:
       description: |
         Serves one file of the folder that getAgentWorkingFolder names as getAgentFolderRawFile does: the same content
         types, the same path rules (inside the folder only, no `..`, no way out through a symlink; a directory answers
-        422), the sandbox headers on every response, the size limit, video and audio, Range and conditional requests.
-        Read only; reading never creates the folder. 404 when the file or the folder does not exist, and for an Agent
-        without a working folder. The console opens files the Agent links in its replies with it.
+        422), the sandbox headers on every response, the size limit, video and audio, HTML in a frame, the ETag, Range and
+        conditional requests. Read only; reading never creates the folder. 404 when the file or the folder does not exist,
+        and for an Agent without a working folder. The console opens files the Agent links in its replies with it.
       responses:
         "200":
           description: The file
@@ -3527,8 +3538,9 @@ paths:
       description: |
         Serves one file of the project context folder as getAgentFolderRawFile does: the same content types, the same
         path rules (inside the folder only, no `..`, no way out through a symlink; a directory answers 422), the sandbox
-        headers on every response, the size limit, video and audio, Range and conditional requests. Read only; reading
-        does not create the folder. The console opens files the Agents of the project link in their replies with it.
+        headers on every response, the size limit, video and audio, HTML in a frame, the ETag, Range and conditional
+        requests. Read only; reading does not create the folder. The console opens files the Agents of the project link in
+        their replies with it.
       responses:
         "200":
           description: The file
@@ -3626,12 +3638,12 @@ paths:
       summary: Open a file of one of a project's local directories in a browser tab, sandboxed
       description: |
         Serves one file as getAgentFolderRawFile does (the same content types, sandbox headers on every response, size
-        limit, video and audio, Range and conditional requests), for a file inside one of the project's local
-        directories whose status is ok (see getProjectLocalDirectories). The path is absolute; a path in none of those
-        directories, or with a `..` segment, answers 404, as a file that does not exist; inside a directory the rules of
-        getAgentFolderRawFile apply (no way out through a symlink; a directory answers 422). The console opens pages an Agent wrote into a project's folder with it, such as
-        the first run's hello world page, and links absolute paths inside a project's local directories in replies to
-        it.
+        limit, video and audio, HTML in a frame, the ETag, Range and conditional requests), for a file inside one of the
+        project's local directories whose status is ok (see getProjectLocalDirectories). The path is absolute; a path in
+        none of those directories, or with a `..` segment, answers 404, as a file that does not exist; inside a directory
+        the rules of getAgentFolderRawFile apply (no way out through a symlink; a directory answers 422). The console opens
+        pages an Agent wrote into a project's folder with it, such as the first run's hello world page, and links absolute
+        paths inside a project's local directories in replies to it.
       responses:
         "200":
           description: The file
@@ -3906,8 +3918,9 @@ paths:
       description: |
         Serves one file of the global context folder as getAgentFolderRawFile does: the same content types, the same
         path rules (inside the folder only, no `..`, no way out through a symlink; a directory answers 422), the sandbox
-        headers on every response, the size limit, video and audio, Range and conditional requests. Read only; reading
-        does not create the folder. The console opens files platform Agents link in their replies with it.
+        headers on every response, the size limit, video and audio, HTML in a frame, the ETag, Range and conditional
+        requests. Read only; reading does not create the folder. The console opens files platform Agents link in their
+        replies with it.
       responses:
         "200":
           description: The file
@@ -7185,6 +7198,17 @@ paths:
         never matches (`If-Modified-Since` is ignored, a date `If-Range` serves the whole file), so it gets the file again
         with the current headers instead of keeping the cached sandbox.
 
+        An HTML file requested for a frame (`Sec-Fetch-Dest: iframe`), which is how the console previews it, has a small
+        script added at its end, so that a link to another site does not replace the preview: the script catches clicks on
+        such links and `window.open`, and posts the address to the page around the frame, which asks the person. It runs
+        inside the sandbox and gives the page nothing it could not do itself. HTML responses carry `Vary: Sec-Fetch-Dest`;
+        for every other request (a tab of its own, `fetch`) an HTML file is byte for byte the file on disk, as every other
+        kind of file always is.
+
+        Every file has a strong `ETag` made of its modification time in nanoseconds and its size, so two versions written
+        within one second differ. `HEAD` answers the headers without the content; the console asks for them to notice that
+        a file it shows has changed.
+
         Read only. 404 when the file or the folder does not exist, for example after the task ended and its folder was
         reclaimed.
       responses:
@@ -7284,9 +7308,9 @@ paths:
       description: |
         Serves one file of the workspace that getTaskNodeWorkspace names as getTaskNodeFolderRawFile does: the same
         content types, the same path rules (inside the workspace only, no `..`, no way out through a symlink; a
-        directory answers 422), the sandbox headers on every response, the size limit, video and audio, Range and
-        conditional requests. Read only. 404 when the file or the workspace does not exist, and for a task without a
-        workspace. The console opens files a step links in its replies with it.
+        directory answers 422), the sandbox headers on every response, the size limit, video and audio, HTML in a frame,
+        the ETag, Range and conditional requests. Read only. 404 when the file or the workspace does not exist, and for a
+        task without a workspace. The console opens files a step links in its replies with it.
       responses:
         "200":
           description: The file

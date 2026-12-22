@@ -13,6 +13,8 @@ import { config } from './config'
 import { credentials } from './credentials'
 import { devices } from './devices'
 import { errors } from './errors'
+import { filePanel } from './file-panel'
+import { fileViewers } from './file-viewers'
 import { folders } from './folders'
 import { identities } from './identities'
 import { overview } from './overview'
@@ -73,4 +75,6 @@ export const zhCN = {
   runtime,
   browser,
   terminal,
+  filePanel,
+  fileViewers,
 } as const
