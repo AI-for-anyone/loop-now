@@ -72,3 +72,8 @@ func (s *Server) listRuntimes(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"runtimes": list})
 }
+
+// listRuntimeQuotas answers an empty list for now: nothing reads the CLIs' plans yet.
+func (s *Server) listRuntimeQuotas(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"quotas": []any{}})
+}

@@ -182,6 +182,7 @@ func (s *Server) Routes() []Route {
 		{"POST", "/plugin-host/restart", "restartPluginHost", ConsoleAndExternal, s.restartPluginHost},
 		{"GET", "/local-mode-settings", "getLocalModeSettings", ConsoleOnly, s.getLocalModeSettings},
 		{"GET", "/runtimes", "listRuntimes", ConsoleOnly, s.listRuntimes},
+		{"GET", "/runtime-quotas", "listRuntimeQuotas", ConsoleOnly, s.listRuntimeQuotas},
 		{"GET", "/runtime-definitions", "listRuntimeDefinitions", ConsoleOnly, s.listRuntimeDefinitions},
 		{"GET", "/acp-commands", "listAcpCommands", ConsoleOnly, s.listACPCommands},
 		{"POST", "/acp-commands", "createAcpCommand", ConsoleOnly, s.createACPCommand},
