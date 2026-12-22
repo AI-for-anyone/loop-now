@@ -55,6 +55,27 @@ func TestVersionLoginAndModels(t *testing.T) {
 	}
 }
 
+// Grok words a missing login differently from version to version.
+func TestGrokLoggedOutWordings(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in is a shell script")
+	}
+	for said, want := range map[string]string{
+		"You are not logged in.":                               acpcli.LoggedOut,
+		"You are not authenticated.\n\nDefault model: default": acpcli.LoggedOut,
+		"Default model: default":                               acpcli.Unknown,
+	} {
+		dir := t.TempDir()
+		bin := filepath.Join(dir, "grok")
+		if err := os.WriteFile(bin, []byte("#!/bin/sh\nprintf '"+said+"\\n'\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if got := acpcli.GrokLogin(context.Background(), bin, env(dir, "grok")); got != want {
+			t.Errorf("%q: %s, want %s", said, got, want)
+		}
+	}
+}
+
 // A command that hangs ends with its context, and the process it started, which holds its output open, ends with it.
 func TestHungCommandEndsWithItsChildren(t *testing.T) {
 	if runtime.GOOS == "windows" {
