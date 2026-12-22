@@ -4,13 +4,13 @@ import type { Schemas } from '@/api/client'
 import { t } from '@/i18n'
 import { useRuntimeLookup } from '@/lib/runtime'
 
-// The Agent's runtime marker: Agents on a runtime other than the default one (Pi) are marked, so the rows and headers of Pi Agents stay
-// as they are. Nothing is shown until the runtime definitions have been read.
-// The Agent header uses a pill with the runtime's mark and name; a sidebar row is narrow, so it gets only the 16 px mark (hover and
-// screen readers give the full name). Every runtime shares the same ink frame with its one-color shape inside (lib/runtime.ts).
+// The Agent's runtime marker: every runtime whose definition is known is marked; nothing is shown until the runtime definitions have
+// been read, or for an unknown runtime id.
+// The badge uses a pill with the runtime's mark and name; the mark alone is 16 px for tighter places like a sidebar row or Agent
+// header (hover and screen readers give the full name). Every runtime shares the same ink frame with its one-color shape inside
+// (lib/runtime.ts).
 function useMarkedRuntime(runtime: Schemas['AgentRuntime']) {
-  const definition = useRuntimeLookup().get(runtime)
-  return definition && !definition.isDefault ? definition : undefined
+  return useRuntimeLookup().get(runtime)
 }
 
 export function RuntimeBadge({ runtime }: { runtime: Schemas['AgentRuntime'] }) {

@@ -113,7 +113,7 @@ describe('Background refresh failure', () => {
 })
 
 describe('Runtime mark in the header', () => {
-  it('a Claude Code Agent shows the sidebar runtime mark next to the name with no text badge; a Pi Agent shows no mark', async () => {
+  it('both Claude Code and Pi Agents show the sidebar runtime mark next to the name with no text badge', async () => {
     const claude = makeAgent({ name: 'Local assistant', model: { provider: 'claude-code', modelId: 'sonnet' }, runtime: 'claude-code' })
     const pi = makeAgent({ name: 'Pi assistant' })
     server.use(...baseHandlers([claude, pi]))
@@ -125,7 +125,10 @@ describe('Runtime mark in the header', () => {
     expect(within(header).queryByText('Claude Code')).toBeNull()
     await act(() => router.navigate(defaultAgentPath(pi.id, 'config')))
     const piHeader = (await heading('Pi assistant')).closest('header')!
-    expect(within(piHeader).queryByTitle('Runtime: Claude Code on this computer')).toBeNull()
+    const piMark = within(piHeader).getByTitle('Runtime: Pi on this computer')
+    expect(piMark.querySelector('svg')).toHaveAttribute('data-logo', 'pi')
+    expect(piMark).not.toHaveAttribute('data-slot', 'badge')
+    expect(within(piHeader).queryByText('Pi')).toBeNull()
   })
 })
 

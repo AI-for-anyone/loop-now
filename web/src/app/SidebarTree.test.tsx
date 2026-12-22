@@ -89,8 +89,8 @@ describe('Codex-style sidebar tree', () => {
 
     // Platform Agents appear in their own group, outside any project.
     const platformList = await within(nav).findByRole('list', { name: 'Platform Agents' })
-    expect(await within(platformList).findByRole('link', { name: 'notes-writer' })).toBeInTheDocument()
-    expect(within(platformList).getByRole('link', { name: 'daily-digest' })).toBeInTheDocument()
+    expect(await within(platformList).findByRole('link', { name: /^notes-writer/ })).toBeInTheDocument()
+    expect(within(platformList).getByRole('link', { name: /^daily-digest/ })).toBeInTheDocument()
   })
 
   it('keeps the logo, search, Overview, Tasks and account fixed; only the tree below scrolls, with a hairline once scrolled', async () => {

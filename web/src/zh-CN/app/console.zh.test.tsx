@@ -33,13 +33,14 @@ describe('Chinese console', () => {
     const user = userEvent.setup()
     renderRoutes(routes, defaultAgentPath(agent.id, 'config'))
     const list = await within(sidebar()).findByRole('list', { name: 'test-project 的 Agent' })
-    await within(list).findByRole('link', { name: 'dev-helper' })
+    const agentLink = await within(list).findByRole('link', { name: /^dev-helper/ })
+    await within(agentLink).findByTitle('运行时：本机的 Pi')
     expect(sidebarLinks().map((link) => link.textContent)).toEqual([
       'LOOP NOW',
       '概览',
       '任务',
       'test-project',
-      'dev-helper',
+      'dev-helper运行时：本机的 Pi',
     ])
     const accountBtn = within(sidebar()).getByRole('button', { name: /^账号与设置：/ })
     expect(accountBtn).toBeInTheDocument()
