@@ -1,11 +1,14 @@
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { Link as RouterLink, useInRouterContext } from 'react-router'
-import { AlertTriangle, ChevronLeft, ExternalLink, Folder, Maximize2, Minimize2, RotateCw, X } from 'lucide-react'
+import { AlertTriangle, ChevronDown, ChevronLeft, ExternalLink, Folder, Maximize2, Minimize2, RotateCw, X } from 'lucide-react'
+import { useSidebarControl } from '@/app/sidebar-context'
 import { fileCardAppearance } from '@/features/chat/file-cards'
+import { hasInsetTitleBar } from '@/features/desktop/desktop'
+import { BottomSheet } from '@/features/phone/BottomSheet'
 import { t } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { FilePanelResizeHandle } from './FilePanelResizeHandle'
-import { useFilePanel, type PanelViewMode } from './panel-context'
+import { useFilePanel, type PanelTab, type PanelViewMode } from './panel-context'
 import {
   FILE_PANEL_WIDTH_DEFAULT,
   FILE_PANEL_WIDTH_MIN,
@@ -18,7 +21,10 @@ import { hasSource, viewerKind } from './types'
 import { useFileWatch } from './use-file-watch'
 import { FileBody } from './viewers'
 
+// Marks the history entry a phone's panel adds, so the system Back closes the panel instead of leaving the page.
 const PHONE_HISTORY_FLAG = '__loopNowFilePanel'
+
+const onPanelEntry = (): boolean => (window.history.state as Record<string, unknown> | null)?.[PHONE_HISTORY_FLAG] === true
 
 function ModeToggle({
   mode,
@@ -103,46 +109,133 @@ function PanelNote({
   )
 }
 
+// The open files on a phone: a chip that says which one of them this is, and a sheet to change to another one or close one. With one file
+// left there is nothing to choose, and both go away.
+function PhoneTabs({
+  tabs,
+  activeIndex,
+  onSelect,
+  onClose,
+}: {
+  tabs: readonly PanelTab[]
+  activeIndex: number
+  onSelect: (rawURL: string) => void
+  onClose: (rawURL: string) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const copy = t.filePanel
+  return (
+    <>
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen(true)}
+        className="file-panel-seg-active inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full pr-2.5 pl-3 text-[13px] font-medium text-ink outline-none focus-visible:shadow-focus"
+      >
+        {copy.tabCount(activeIndex + 1, tabs.length)}
+        <ChevronDown className="size-3.5" strokeWidth={2} aria-hidden="true" />
+      </button>
+      <BottomSheet open={open} onOpenChange={setOpen} title={copy.label} showTitle>
+        <ul className="flex flex-col pb-1">
+          {tabs.map(({ file }, index) => (
+            <li key={file.rawURL} className="flex items-center gap-1 border-b border-hairline last:border-b-0">
+              <button
+                type="button"
+                aria-current={index === activeIndex ? 'true' : undefined}
+                onClick={() => {
+                  onSelect(file.rawURL)
+                  setOpen(false)
+                }}
+                className="flex min-h-14 min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-ticket px-1 text-left outline-none focus-visible:shadow-focus"
+              >
+                <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: fileCardAppearance(file.path).color }} aria-hidden="true" />
+                <span className="min-w-0">
+                  <span className={cn('block truncate text-[15px] text-ink', index === activeIndex && 'font-semibold')}>{file.name}</span>
+                  <span className="block truncate font-mono text-[12px] text-ink-500">{file.path}</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                aria-label={copy.closeTab(file.name)}
+                onClick={() => onClose(file.rawURL)}
+                className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-ticket text-ink-500 outline-none focus-visible:shadow-focus"
+              >
+                <X className="size-4" strokeWidth={2} aria-hidden="true" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      </BottomSheet>
+    </>
+  )
+}
+
 export function FilePanel({
   mainWidth,
   phone,
+  topBar = 48,
 }: {
   mainWidth: number
   phone: boolean
+  // The height of the bar over the main area in windows without the sidebar.
+  topBar?: number
 }) {
   const panel = useFilePanel()
   const inRouter = useInRouterContext()
+  const { collapsed: sidebarCollapsed } = useSidebarControl()
+  const desktop = hasInsetTitleBar()
   const [preferredWidth, setPreferredWidth] = useState<number>(() => filePanelWidth.read())
   const [dragWidth, setDragWidth] = useState<number | null>(null)
+  const panelRef = useRef<HTMLElement>(null)
+  const tabStripRef = useRef<HTMLDivElement>(null)
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([])
-  const pushedPhoneHistoryRef = useRef(false)
 
   const open = (panel?.tabs.length ?? 0) > 0
   const activeTab = panel?.activeTab ?? null
   const activeFile = activeTab?.file ?? null
   const watch = useFileWatch(activeFile, open)
 
-  // On a phone, push a history entry when opening so the system Back button closes the panel instead of leaving the page.
+  // Opening a file moves focus into the panel, so Escape closes it.
+  const focusRequest = panel?.focusRequest ?? 0
+  const answeredRequest = useRef(focusRequest)
   useEffect(() => {
-    if (!phone || !open || !panel) return
-    if (!pushedPhoneHistoryRef.current) {
+    if (answeredRequest.current === focusRequest) return
+    answeredRequest.current = focusRequest
+    panelRef.current?.focus({ preventScroll: true })
+  }, [focusRequest])
+
+  // With many files open the strip scrolls; the tab of the file that is shown is always in view.
+  const activeUrl = activeFile?.rawURL
+  const tabCount = panel?.tabs.length ?? 0
+  useEffect(() => {
+    const strip = tabStripRef.current
+    const tab = strip?.querySelector('[role="tab"][aria-selected="true"]')?.parentElement
+    if (!strip || !tab) return
+    const view = strip.getBoundingClientRect()
+    const box = tab.getBoundingClientRect()
+    if (box.left < view.left) strip.scrollLeft -= view.left - box.left
+    else if (box.right > view.right) strip.scrollLeft += box.right - view.right
+  }, [activeUrl, tabCount])
+
+  // On a phone the open panel has its own history entry. The entry itself is marked, so the panel of another page, or of a page that
+  // was left and opened again, gets its own.
+  const closePanel = panel?.closePanel
+  useEffect(() => {
+    if (!phone || !open || !closePanel) return
+    if (!onPanelEntry()) {
       try {
-        const nextState = { ...(typeof window.history.state === 'object' && window.history.state !== null ? window.history.state : {}), [PHONE_HISTORY_FLAG]: true }
-        window.history.pushState(nextState, '')
-        pushedPhoneHistoryRef.current = true
+        window.history.pushState({ ...(window.history.state as object | null), [PHONE_HISTORY_FLAG]: true }, '')
       } catch {
         // Ignore restricted history environments.
       }
     }
     const onPopState = () => {
-      pushedPhoneHistoryRef.current = false
-      panel.closePanel()
+      if (!onPanelEntry()) closePanel()
     }
     window.addEventListener('popstate', onPopState)
-    return () => {
-      window.removeEventListener('popstate', onPopState)
-    }
-  }, [phone, open, panel])
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [phone, open, closePanel])
 
   if (!panel || !open || !activeTab || !activeFile) return null
 
@@ -159,15 +252,14 @@ export function FilePanel({
   const currentWidth = clampFilePanelWidth(dragWidth ?? preferredWidth, mainWidth)
 
   const handleClosePanel = () => {
-    if (phone && pushedPhoneHistoryRef.current) {
-      pushedPhoneHistoryRef.current = false
-      try {
-        window.history.back()
-      } catch {
-        // Fallback below closes directly.
-      }
-    }
+    const leaveEntry = phone && onPanelEntry()
     panel.closePanel()
+    if (leaveEntry) window.history.back()
+  }
+
+  const handleCloseTab = (rawURL: string) => {
+    if (multi) panel.closeTab(rawURL)
+    else handleClosePanel()
   }
 
   const onPanelKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
@@ -198,47 +290,73 @@ export function FilePanel({
     panel.tabs.findIndex((tab) => tab.file.rawURL === activeFile.rawURL),
   )
 
-  const iconBtnClass =
-    'inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[7px] text-ink-500 transition-colors outline-none hover:bg-surface-hover hover:text-ink focus-visible:shadow-focus'
+  const iconBtnClass = cn(
+    'inline-flex shrink-0 cursor-pointer items-center justify-center rounded-[7px] text-ink-500 transition-colors outline-none hover:bg-surface-hover hover:text-ink focus-visible:shadow-focus',
+    phone ? 'size-9' : 'size-7',
+  )
+  const iconClass = phone ? 'size-[17px]' : 'size-[15px]'
 
-  const renderFolderAction = () => {
-    if (!activeFile.folderLink) return null
-    if (inRouter) {
-      return (
-        <RouterLink
-          to={activeFile.folderLink}
-          aria-label={copy.showInFolder}
-          title={copy.showInFolder}
-          className={iconBtnClass}
-        >
-          <Folder className="size-[15px]" strokeWidth={1.75} aria-hidden="true" />
-        </RouterLink>
-      )
-    }
-    return (
+  const folderProps = { 'aria-label': copy.showInFolder, title: copy.showInFolder, className: iconBtnClass }
+  const folderIcon = <Folder className={iconClass} strokeWidth={1.75} aria-hidden="true" />
+  const fileTools = (
+    <>
+      <button type="button" onClick={watch.reload} aria-label={copy.reload} title={copy.reload} className={iconBtnClass}>
+        <RotateCw className={iconClass} strokeWidth={1.75} aria-hidden="true" />
+      </button>
+      {activeFile.folderLink &&
+        (inRouter ? (
+          <RouterLink to={activeFile.folderLink} {...folderProps}>{folderIcon}</RouterLink>
+        ) : (
+          <a href={activeFile.folderLink} {...folderProps}>{folderIcon}</a>
+        ))}
       <a
-        href={activeFile.folderLink}
-        aria-label={copy.showInFolder}
-        title={copy.showInFolder}
+        href={rawHref}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label={copy.openInBrowser}
+        title={copy.openInBrowser}
         className={iconBtnClass}
       >
-        <Folder className="size-[15px]" strokeWidth={1.75} aria-hidden="true" />
+        <ExternalLink className={iconClass} strokeWidth={1.75} aria-hidden="true" />
       </a>
-    )
-  }
+    </>
+  )
+  const expandLabel = panel.expanded ? copy.restore : copy.expand
+  const ExpandIcon = panel.expanded ? Minimize2 : Maximize2
+  const panelTools = (
+    <>
+      {canDock && (
+        <button type="button" onClick={panel.toggleExpanded} aria-label={expandLabel} title={expandLabel} className={iconBtnClass}>
+          <ExpandIcon className={iconClass} strokeWidth={1.75} aria-hidden="true" />
+        </button>
+      )}
+      <button type="button" onClick={handleClosePanel} aria-label={copy.close} title={copy.close} className={iconBtnClass}>
+        <X className={iconClass} strokeWidth={1.75} aria-hidden="true" />
+      </button>
+    </>
+  )
+  // In the desktop app the panel's top bar is where the window's title bar is: it moves the window, and leaves room for the window's
+  // buttons when nothing is to the left of it.
+  const titleBarClass = cn(desktop && 'window-drag', desktop && sidebarCollapsed && layout === 'overlay' && 'nav:pl-[84px]')
 
   return (
     <aside
+      ref={panelRef}
       role="region"
+      tabIndex={-1}
       aria-label={copy.label}
       data-file-panel=""
       data-layout={layout}
       onKeyDown={onPanelKeyDown}
-      style={layout === 'docked' ? { width: currentWidth } : undefined}
+      // The phone shell's swipe for its drawer does not start on a file.
+      onTouchStart={phone ? (event) => event.stopPropagation() : undefined}
+      style={{ '--file-panel-top': `${topBar}px`, ...(layout === 'docked' && { width: currentWidth }) } as CSSProperties}
       className={cn(
-        'file-panel-surface flex min-w-0 flex-col text-ink',
-        layout === 'docked' && 'relative h-full shrink-0 border-l border-[var(--file-panel-seam)]',
-        layout === 'overlay' && 'absolute inset-0 z-20',
+        'file-panel-surface window-no-drag flex min-w-0 flex-col text-ink outline-none',
+        // Without the sidebar the page scrolls as a whole and is as tall as what is in it: the panel is as tall as the window then.
+        layout === 'docked' &&
+          'relative h-full shrink-0 border-l border-[var(--file-panel-seam)] max-nav:sticky max-nav:top-[var(--file-panel-top)] max-nav:h-[calc(100dvh-var(--file-panel-top))] max-nav:self-start',
+        layout === 'overlay' && 'absolute inset-0 z-20 max-nav:fixed max-nav:top-[var(--file-panel-top)]',
         layout === 'phone' && 'fixed inset-0 z-40 h-dvh',
       )}
     >
@@ -279,25 +397,7 @@ export function FilePanel({
               </div>
               <div className="truncate font-mono text-[11px] text-ink-500">{activeFile.path}</div>
             </div>
-            <button
-              type="button"
-              onClick={watch.reload}
-              aria-label={copy.reload}
-              title={copy.reload}
-              className={iconBtnClass}
-            >
-              <RotateCw className="size-[15px]" strokeWidth={1.75} aria-hidden="true" />
-            </button>
-            <a
-              href={rawHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label={copy.openInBrowser}
-              title={copy.openInBrowser}
-              className={iconBtnClass}
-            >
-              <ExternalLink className="size-[15px]" strokeWidth={1.75} aria-hidden="true" />
-            </a>
+            <div className="flex shrink-0 items-center">{fileTools}</div>
           </div>
 
           {(canToggleSource || multi) && (
@@ -307,45 +407,16 @@ export function FilePanel({
               ) : (
                 <span />
               )}
-              {multi && (
-                <div
-                  role="tablist"
-                  aria-label={copy.tabsLabel}
-                  className="file-panel-tablist flex min-w-0 items-center gap-1 overflow-x-auto py-0.5"
-                >
-                  {panel.tabs.map((tab, idx) => {
-                    const selected = tab.file.rawURL === activeFile.rawURL
-                    return (
-                      <button
-                        key={tab.file.rawURL}
-                        ref={(el) => {
-                          tabRefs.current[idx] = el
-                        }}
-                        type="button"
-                        role="tab"
-                        aria-selected={selected}
-                        tabIndex={selected ? 0 : -1}
-                        onClick={() => panel.selectTab(tab.file.rawURL)}
-                        onKeyDown={(e) => onTabKeyDown(e, idx)}
-                        className={cn(
-                          'max-w-[140px] shrink-0 truncate rounded-full px-2.5 py-1 text-[12px] font-medium outline-none focus-visible:shadow-focus',
-                          selected ? 'file-panel-seg-active font-semibold text-ink' : 'text-ink-500',
-                        )}
-                      >
-                        {tab.file.name}
-                      </button>
-                    )
-                  })}
-                </div>
-              )}
+              {multi && <PhoneTabs tabs={panel.tabs} activeIndex={activeIndex} onSelect={panel.selectTab} onClose={handleCloseTab} />}
             </div>
           )}
         </header>
       ) : (
         <header className="shrink-0 border-b border-[var(--file-panel-hairline)]">
           {multi && (
-            <div className="file-panel-chrome flex h-10 items-center gap-1.5 border-b border-[var(--file-panel-hairline)] pr-2.5 pl-3">
+            <div className={cn('file-panel-chrome flex h-10 items-center gap-1.5 border-b border-[var(--file-panel-hairline)] pr-2.5 pl-3', titleBarClass)}>
               <div
+                ref={tabStripRef}
                 role="tablist"
                 aria-label={copy.tabsLabel}
                 className="file-panel-tablist flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-0.5"
@@ -384,7 +455,7 @@ export function FilePanel({
                       <button
                         type="button"
                         aria-label={copy.closeTab(tab.file.name)}
-                        onClick={() => panel.closeTab(tab.file.rawURL)}
+                        onClick={() => handleCloseTab(tab.file.rawURL)}
                         className="ml-0.5 inline-flex size-[18px] shrink-0 cursor-pointer items-center justify-center rounded-[5px] text-ink-500 opacity-65 hover:bg-surface-hover hover:text-ink hover:opacity-100 focus-visible:opacity-100 focus-visible:shadow-focus"
                       >
                         <X className="size-3" strokeWidth={2} aria-hidden="true" />
@@ -393,36 +464,11 @@ export function FilePanel({
                   )
                 })}
               </div>
-              <div className="flex shrink-0 items-center gap-0.5">
-                {canDock && (
-                  <button
-                    type="button"
-                    onClick={panel.toggleExpanded}
-                    aria-label={panel.expanded ? copy.restore : copy.expand}
-                    title={panel.expanded ? copy.restore : copy.expand}
-                    className={iconBtnClass}
-                  >
-                    {panel.expanded ? (
-                      <Minimize2 className="size-[15px]" strokeWidth={1.75} aria-hidden="true" />
-                    ) : (
-                      <Maximize2 className="size-[15px]" strokeWidth={1.75} aria-hidden="true" />
-                    )}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={handleClosePanel}
-                  aria-label={copy.close}
-                  title={copy.close}
-                  className={iconBtnClass}
-                >
-                  <X className="size-[15px]" strokeWidth={1.75} aria-hidden="true" />
-                </button>
-              </div>
+              <div className="flex shrink-0 items-center gap-0.5">{panelTools}</div>
             </div>
           )}
 
-          <div className={cn('flex items-center gap-2.5 pr-3 pl-4', multi ? 'h-10' : 'h-[46px]')}>
+          <div className={cn('flex items-center gap-2.5 pr-3 pl-4', multi ? 'h-10' : ['h-[46px]', titleBarClass])}>
             <div className="flex min-w-0 flex-1 items-center gap-2">
               {!multi && (
                 <>
@@ -448,53 +494,11 @@ export function FilePanel({
             )}
 
             <div className="flex shrink-0 items-center gap-0.5">
-              <button
-                type="button"
-                onClick={watch.reload}
-                aria-label={copy.reload}
-                title={copy.reload}
-                className={iconBtnClass}
-              >
-                <RotateCw className="size-[15px]" strokeWidth={1.75} aria-hidden="true" />
-              </button>
-              {renderFolderAction()}
-              <a
-                href={rawHref}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label={copy.openInBrowser}
-                title={copy.openInBrowser}
-                className={iconBtnClass}
-              >
-                <ExternalLink className="size-[15px]" strokeWidth={1.75} aria-hidden="true" />
-              </a>
+              {fileTools}
               {!multi && (
                 <>
                   <span className="mx-1 h-3.5 w-px bg-[var(--file-panel-seam)]" aria-hidden="true" />
-                  {canDock && (
-                    <button
-                      type="button"
-                      onClick={panel.toggleExpanded}
-                      aria-label={panel.expanded ? copy.restore : copy.expand}
-                      title={panel.expanded ? copy.restore : copy.expand}
-                      className={iconBtnClass}
-                    >
-                      {panel.expanded ? (
-                        <Minimize2 className="size-[15px]" strokeWidth={1.75} aria-hidden="true" />
-                      ) : (
-                        <Maximize2 className="size-[15px]" strokeWidth={1.75} aria-hidden="true" />
-                      )}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={handleClosePanel}
-                    aria-label={copy.close}
-                    title={copy.close}
-                    className={iconBtnClass}
-                  >
-                    <X className="size-[15px]" strokeWidth={1.75} aria-hidden="true" />
-                  </button>
+                  {panelTools}
                 </>
               )}
             </div>
@@ -510,10 +514,7 @@ export function FilePanel({
         <PanelNote message={copy.notes.unreachable} href={rawHref} onReload={watch.reload} />
       )}
 
-      <div
-        className="flex min-h-0 flex-1 flex-col overflow-hidden"
-        data-active-tab-index={activeIndex}
-      >
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         {watch.status !== 'too-large' && (
           <FileBody key={activeFile.rawURL} file={activeFile} revision={watch.revision} mode={effectiveMode} />
         )}

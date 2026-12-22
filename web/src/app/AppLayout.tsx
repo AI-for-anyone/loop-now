@@ -394,7 +394,7 @@ function AppLayoutShell() {
             <main className={cn('min-h-0 min-w-0 flex-1', phone && 'relative overflow-y-auto overscroll-contain')}>
               {launchTarget && location.pathname === '/' ? <Navigate to={launchTarget} replace /> : <Outlet />}
             </main>
-            <FilePanel mainWidth={mainWidth} phone={phone} />
+            <FilePanel mainWidth={mainWidth} phone={phone} topBar={embedded ? 42 : 48} />
           </div>
         </div>
         <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} projects={list} />

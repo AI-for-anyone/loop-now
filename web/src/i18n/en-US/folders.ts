@@ -49,10 +49,12 @@ export const folders = {
     showInFolder: 'Show in folder',
     openInNewTab: 'Open in browser',
     more: (n: number) => count(n, 'more file', 'more files'),
-    openLabel: (name: string, detail: string) => `${name}, ${detail}, open in new tab`,
+    openLabel: (name: string, detail: string) => `${name}, ${detail}, open in browser`,
+    previewLabel: (name: string, detail: string) => `${name}, ${detail}, open preview`,
     media: {
       open: 'Open',
       openLabel: (name: string) => `Open ${name} in a new tab`,
+      previewLabel: (name: string) => `Open a preview of ${name}`,
       cannotPlay: "This browser can't play it; open it in a new tab",
     },
   },

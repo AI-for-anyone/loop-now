@@ -134,7 +134,7 @@ describe('Reply file cards', () => {
     expect(cards[5]!.querySelector<HTMLElement>('.md-file-card-icon')).toHaveStyle({ backgroundColor: '#475569' })
 
     // Primary card link carries an accessible name, full path tooltip, and sandboxed raw URL.
-    const primaryLink = within(cards[5]!).getByRole('link', { name: 'app.ts, Code · 4 KB, open in new tab' })
+    const primaryLink = within(cards[5]!).getByRole('link', { name: 'app.ts, Code · 4 KB, open in browser' })
     expect(primaryLink).toHaveAttribute('href', folder.rawURL!('src/app.ts'))
     expect(primaryLink).toHaveAttribute('target', '_blank')
     expect(primaryLink).toHaveAttribute('rel', 'noopener noreferrer')
@@ -233,7 +233,7 @@ describe('Reply file cards', () => {
     expect(actionsWrap).toHaveAttribute('data-md-file-card-actions', 'hover')
 
     // Focusing the card via keyboard Tab reveals the two action controls and keeps them reachable by Tab.
-    const mainLink = within(card).getByRole('link', { name: 'spec.pdf, PDF · 512 KB, open in new tab' })
+    const mainLink = within(card).getByRole('link', { name: 'spec.pdf, PDF · 512 KB, open in browser' })
     await user.tab()
     // First Tab lands on the inline Markdown link "Spec"; second Tab lands on the card itself.
     expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Spec' }))
@@ -337,6 +337,12 @@ describe('Reply file cards', () => {
       return el!
     })
     const zipCard = container.querySelector<HTMLElement>('[data-md-file-card="bundle.zip"]')!
+
+    // Names say what a click does: a preview here, the browser for what the panel cannot show.
+    expect(screen.getByRole('link', { name: 'Plan' })).toHaveAttribute('title', 'plans/plan.md')
+    expect(screen.getByRole('link', { name: 'Bundle' })).toHaveAttribute('title', 'Open in new tab')
+    expect(planCard.querySelector('a.md-file-card-main')).toHaveAccessibleName('plan.md, Markdown · 2 KB, open preview')
+    expect(zipCard.querySelector('a.md-file-card-main')).toHaveAccessibleName('bundle.zip, Archive · 4 KB, open in browser')
 
     // Plain click on the inline Markdown link opens the panel with the #section-2 suffix.
     await user.click(screen.getByRole('link', { name: 'Plan' }))

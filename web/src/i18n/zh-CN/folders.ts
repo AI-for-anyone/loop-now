@@ -49,10 +49,12 @@ export const folders = {
     showInFolder: '在文件夹中显示',
     openInNewTab: '用浏览器打开',
     more: (count: number) => `还有 ${count} 个文件`,
-    openLabel: (name: string, detail: string) => `${name}，${detail}，新标签页打开`,
+    openLabel: (name: string, detail: string) => `${name}，${detail}，用浏览器打开`,
+    previewLabel: (name: string, detail: string) => `${name}，${detail}，打开预览`,
     media: {
       open: '打开',
       openLabel: (name: string) => `新标签页打开 ${name}`,
+      previewLabel: (name: string) => `打开 ${name} 的预览`,
       cannotPlay: '浏览器播放不了，可在新标签页打开',
     },
   },

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { viewerKind, type PanelFile } from './types'
 
 export const FILE_WATCH_INTERVAL_MS = 2000
+// A request that takes longer counts as no answer. Until then the next one waits, so a slow connection still gets its answers.
+export const FILE_WATCH_TIMEOUT_MS = 15_000
 
 export type FileWatchStatus = 'ok' | 'deleted' | 'too-large' | 'unreachable'
 
@@ -19,8 +21,9 @@ function headerFingerprint(headers: Headers): string {
   ].join('|')
 }
 
-// Polls HEAD on the active file's rawURL every 2s while the panel is open and the page is visible. Bumps revision when ETag,
-// Last-Modified or Content-Length changes, or when the person presses reload. Video and audio have no size limit on the server.
+// Asks for the active file's headers (HEAD on rawURL) every 2 s while the panel is open and the page is visible. Bumps revision when ETag,
+// Last-Modified or Content-Length changes, when the file is back, or when the person presses reload. Video and audio have no size limit
+// on the server.
 export function useFileWatch(file: PanelFile | null, enabled: boolean): FileWatchState {
   const rawURL = file?.rawURL ?? null
   const maxBytes = file?.maxBytes ?? 0
@@ -32,164 +35,102 @@ export function useFileWatch(file: PanelFile | null, enabled: boolean): FileWatc
     status: 'ok',
     seq: 1,
   })
-  const fingerprintRef = useRef<string | null>(null)
-  const lastStatusRef = useRef<FileWatchStatus>('ok')
   const checkRef = useRef<(() => void) | null>(null)
 
-  const currentStatus: FileWatchStatus = state.url === rawURL ? state.status : 'ok'
-  const currentSeq = state.url === rawURL ? state.seq : 1
+  const status: FileWatchStatus = state.url === rawURL ? state.status : 'ok'
+  const seq = state.url === rawURL ? state.seq : 1
 
   useEffect(() => {
-    fingerprintRef.current = null
-    lastStatusRef.current = 'ok'
-    if (!rawURL || !enabled) {
-      checkRef.current = null
-      return
-    }
+    if (!rawURL || !enabled) return
 
-    let cancelled = false
+    let fingerprint: string | null = null
+    let lastStatus: FileWatchStatus = 'ok'
     let inFlight: AbortController | null = null
     let timer: ReturnType<typeof setInterval> | null = null
 
-    const runHead = async () => {
-      if (cancelled || document.visibilityState === 'hidden') return
-      inFlight?.abort()
+    const settle = (next: FileWatchStatus, changed = false) => {
+      lastStatus = next
+      setState((prev) => {
+        const base = prev.url === rawURL ? prev.seq : 1
+        return { url: rawURL, status: next, seq: changed ? base + 1 : base }
+      })
+    }
+
+    const statusOf = (res: Response): FileWatchStatus => {
+      if (res.status === 404 || res.status === 410) return 'deleted'
+      if (res.status === 413) return 'too-large'
+      if (!res.ok) return 'unreachable'
+      const bytes = Number(res.headers.get('content-length') ?? Number.NaN)
+      return checkSizeLimit && bytes > maxBytes ? 'too-large' : 'ok'
+    }
+
+    const check = async () => {
       const controller = new AbortController()
       inFlight = controller
-
+      let timedOut = false
+      const timeout = setTimeout(() => {
+        timedOut = true
+        controller.abort()
+      }, FILE_WATCH_TIMEOUT_MS)
       try {
-        const res = await fetch(rawURL, {
-          method: 'HEAD',
-          cache: 'no-store',
-          signal: controller.signal,
-        })
-        if (cancelled) return
-
-        if (res.status === 404 || res.status === 410) {
-          lastStatusRef.current = 'deleted'
-          setState((prev) => ({
-            url: rawURL,
-            status: 'deleted',
-            seq: prev.url === rawURL ? prev.seq : 1,
-          }))
+        const res = await fetch(rawURL, { method: 'HEAD', cache: 'no-store', signal: controller.signal })
+        if (controller.signal.aborted) return
+        const next = statusOf(res)
+        if (next !== 'ok') {
+          settle(next)
           return
         }
-
-        if (res.status === 413) {
-          lastStatusRef.current = 'too-large'
-          setState((prev) => ({
-            url: rawURL,
-            status: 'too-large',
-            seq: prev.url === rawURL ? prev.seq : 1,
-          }))
-          return
-        }
-
-        if (!res.ok) {
-          lastStatusRef.current = 'unreachable'
-          setState((prev) => ({
-            url: rawURL,
-            status: 'unreachable',
-            seq: prev.url === rawURL ? prev.seq : 1,
-          }))
-          return
-        }
-
-        if (checkSizeLimit) {
-          const lengthHeader = res.headers.get('content-length')
-          const bytes = lengthHeader ? Number(lengthHeader) : Number.NaN
-          if (Number.isFinite(bytes) && bytes > maxBytes) {
-            lastStatusRef.current = 'too-large'
-            setState((prev) => ({
-              url: rawURL,
-              status: 'too-large',
-              seq: prev.url === rawURL ? prev.seq : 1,
-            }))
-            return
-          }
-        }
-
-        const nextFp = headerFingerprint(res.headers)
-        const prevFp = fingerprintRef.current
-        const prevStatus = lastStatusRef.current
-        fingerprintRef.current = nextFp
-        lastStatusRef.current = 'ok'
-
-        const changed = (prevFp !== null && nextFp !== prevFp) || prevStatus !== 'ok'
-        setState((prev) => {
-          const baseSeq = prev.url === rawURL ? prev.seq : 1
-          return {
-            url: rawURL,
-            status: 'ok',
-            seq: changed ? baseSeq + 1 : baseSeq,
-          }
-        })
-      } catch (err) {
-        if (cancelled || (err instanceof DOMException && err.name === 'AbortError')) return
-        lastStatusRef.current = 'unreachable'
-        setState((prev) => ({
-          url: rawURL,
-          status: 'unreachable',
-          seq: prev.url === rawURL ? prev.seq : 1,
-        }))
+        const seen = headerFingerprint(res.headers)
+        const changed = lastStatus !== 'ok' || (fingerprint !== null && seen !== fingerprint)
+        fingerprint = seen
+        settle('ok', changed)
+      } catch {
+        if (!controller.signal.aborted || timedOut) settle('unreachable')
+      } finally {
+        clearTimeout(timeout)
+        if (inFlight === controller) inFlight = null
       }
     }
 
-    const startTimer = () => {
-      if (timer !== null) return
+    const start = () => {
+      void check()
       timer = setInterval(() => {
-        void runHead()
+        if (!inFlight) void check()
       }, FILE_WATCH_INTERVAL_MS)
     }
 
-    const stopTimer = () => {
-      if (timer === null) return
-      clearInterval(timer)
+    const stop = () => {
+      if (timer !== null) clearInterval(timer)
       timer = null
+      inFlight?.abort()
+      inFlight = null
     }
 
     const onVisibility = () => {
-      if (document.visibilityState === 'hidden') {
-        stopTimer()
-        inFlight?.abort()
-      } else {
-        void runHead()
-        startTimer()
-      }
+      stop()
+      if (document.visibilityState !== 'hidden') start()
     }
 
     checkRef.current = () => {
-      void runHead()
+      inFlight?.abort()
+      void check()
     }
-
-    if (document.visibilityState !== 'hidden') {
-      void runHead()
-      startTimer()
-    }
+    onVisibility()
     document.addEventListener('visibilitychange', onVisibility)
 
     return () => {
-      cancelled = true
       checkRef.current = null
-      stopTimer()
-      inFlight?.abort()
+      stop()
       document.removeEventListener('visibilitychange', onVisibility)
     }
   }, [rawURL, enabled, maxBytes, checkSizeLimit])
 
+  // Loads the file again. A file that is gone or out of reach is only asked for again: the content that is shown stays until it is back.
   const reload = useCallback(() => {
     if (!rawURL) return
-    setState((prev) => ({
-      url: rawURL,
-      status: prev.url === rawURL ? prev.status : 'ok',
-      seq: (prev.url === rawURL ? prev.seq : 1) + 1,
-    }))
+    if (status === 'ok') setState((prev) => ({ url: rawURL, status: 'ok', seq: (prev.url === rawURL ? prev.seq : 1) + 1 }))
     checkRef.current?.()
-  }, [rawURL])
+  }, [rawURL, status])
 
-  return {
-    status: currentStatus,
-    revision: `${rawURL ?? ''}:${currentSeq}`,
-    reload,
-  }
+  return { status, revision: `${rawURL ?? ''}:${seq}`, reload }
 }

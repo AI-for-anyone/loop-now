@@ -10,9 +10,11 @@ export interface PanelTab {
 
 export interface FilePanelContextValue {
   tabs: readonly PanelTab[]
-  activeUrl: string | null
   activeTab: PanelTab | null
   expanded: boolean
+  // Grows when the person opened a file or closed one of several: the panel takes focus then, so Escape closes it. Coming back to a
+  // page with an open panel does not move focus.
+  focusRequest: number
   openFile: (file: PanelFile) => void
   selectTab: (rawURL: string) => void
   closeTab: (rawURL: string) => void

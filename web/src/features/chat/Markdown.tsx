@@ -6,8 +6,7 @@ import rehypeHighlight from 'rehype-highlight'
 import remarkCjkFriendly from 'remark-cjk-friendly/parseOnly'
 import remarkCjkFriendlyGfmStrikethrough from 'remark-cjk-friendly-gfm-strikethrough/parseOnly'
 import remarkGfm from 'remark-gfm'
-import { isPlainClick, useOpenFile } from '@/features/file-panel/open-file'
-import { panelFile } from '@/features/file-panel/types'
+import { panelClick, useOpenFile } from '@/features/file-panel/open-file'
 import { ImagePreviewDialog } from '@/features/images/ImagePreview'
 import { cn } from '@/lib/utils'
 import { FileCardList, LocalFileCardStrip, MediaCard, MissingFileCard } from './FileCards'
@@ -279,20 +278,15 @@ function LocalFileLink({
   if (status.kind === 'file' && folder?.rawURL) {
     const at = status.at ?? relativePath
     const href = `${folder.rawURL(at)}${suffix}`
+    const openInPanel = panelClick(openFile, folder, at, suffix)
     return (
       <a
         href={href}
         target="_blank"
         rel="noopener noreferrer"
-        title={title ?? t.folders.openInNewTab}
+        title={title ?? (openInPanel ? at : t.folders.openInNewTab)}
         data-md-raw-link={at}
-        onClick={(event) => {
-          if (!openFile || !isPlainClick(event)) return
-          const target = panelFile(folder, at, suffix)
-          if (!target) return
-          event.preventDefault()
-          openFile(target)
-        }}
+        onClick={openInPanel}
       >
         <InsideLink.Provider value={true}>{children}</InsideLink.Provider>
       </a>
@@ -314,8 +308,9 @@ function LocalFileLink({
 }
 
 // Links: once urlTransform has emptied a dangerous protocol, the link is shown as text; only absolute http(s) and mailto links open in
-// a new tab, while in-page anchors (e.g. footnotes) jump within the current page. Local folder files open the sandboxed raw view in a
-// new tab, directories navigate via React Router into the Folder tab, and outside/missing paths stay non-clickable text with a tooltip.
+// a new tab, while in-page anchors (e.g. footnotes) jump within the current page. Local folder files open in the panel beside the
+// conversation, or as their sandboxed raw view in a new tab where there is no panel or it has no viewer for them; directories navigate
+// via React Router into the Folder tab, and outside/missing paths stay non-clickable text with a tooltip.
 function Link(allProps: MarkdownLinkProps) {
   const {
     href,

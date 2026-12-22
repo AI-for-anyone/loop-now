@@ -865,32 +865,33 @@
   font-weight: 700;
 }
 
-/* The file manager's code view: uses current theme tokens so it stays legible in both light and dark modes. */
-.code-view .hljs { color: var(--ink); }
-.code-view .hljs-keyword,
-.code-view .hljs-selector-tag,
-.code-view .hljs-literal,
-.code-view .hljs-type { color: var(--riso-blue); font-weight: 600; }
-.code-view .hljs-string,
-.code-view .hljs-regexp,
-.code-view .hljs-symbol,
-.code-view .hljs-template-tag { color: var(--green-text); }
-.code-view .hljs-number,
-.code-view .hljs-variable,
-.code-view .hljs-template-variable,
-.code-view .hljs-attr,
-.code-view .hljs-attribute { color: var(--pink-text); }
-.code-view .hljs-built_in,
-.code-view .hljs-selector-class,
-.code-view .hljs-selector-id { color: var(--ink-700); font-weight: 600; }
-.code-view .hljs-comment,
-.code-view .hljs-quote,
-.code-view .hljs-meta { color: var(--ink-500); font-style: italic; }
-.code-view .hljs-title,
-.code-view .hljs-section,
-.code-view .hljs-name { color: var(--ink); font-weight: 600; }
-.code-view .hljs-deletion { color: var(--red-text); }
-.code-view .hljs-addition { color: var(--green-text); }
+/* A file's source on the page's own surface (Folder page, file panel): current theme tokens, so it stays legible in both light and dark
+   modes. The attribute lets these rules win over the skins' colors, which are made for the dark code blocks in replies. */
+:root[data-skin] .code-view .hljs { color: var(--ink); }
+:root[data-skin] .code-view .hljs-keyword,
+:root[data-skin] .code-view .hljs-selector-tag,
+:root[data-skin] .code-view .hljs-literal,
+:root[data-skin] .code-view .hljs-type { color: var(--riso-blue); font-weight: 600; }
+:root[data-skin] .code-view .hljs-string,
+:root[data-skin] .code-view .hljs-regexp,
+:root[data-skin] .code-view .hljs-symbol,
+:root[data-skin] .code-view .hljs-template-tag { color: var(--green-text); }
+:root[data-skin] .code-view .hljs-number,
+:root[data-skin] .code-view .hljs-variable,
+:root[data-skin] .code-view .hljs-template-variable,
+:root[data-skin] .code-view .hljs-attr,
+:root[data-skin] .code-view .hljs-attribute { color: var(--pink-text); }
+:root[data-skin] .code-view .hljs-built_in,
+:root[data-skin] .code-view .hljs-selector-class,
+:root[data-skin] .code-view .hljs-selector-id { color: var(--ink-700); font-weight: 600; }
+:root[data-skin] .code-view .hljs-comment,
+:root[data-skin] .code-view .hljs-quote,
+:root[data-skin] .code-view .hljs-meta { color: var(--ink-500); font-style: italic; }
+:root[data-skin] .code-view .hljs-title,
+:root[data-skin] .code-view .hljs-section,
+:root[data-skin] .code-view .hljs-name { color: var(--ink); font-weight: 600; }
+:root[data-skin] .code-view .hljs-deletion { color: var(--red-text); }
+:root[data-skin] .code-view .hljs-addition { color: var(--green-text); }
 
 /* Right-side file panel (features/file-panel): tonal separation with a whisper-thin seam instead of a heavy rule. */
 :root {

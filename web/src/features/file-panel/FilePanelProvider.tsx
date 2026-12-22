@@ -6,9 +6,20 @@ import { hasSource, viewerKind, type PanelFile } from './types'
 interface PagePanelState {
   tabs: PanelTab[]
   activeUrl: string | null
+  // The panel fills the area.
+  expanded: boolean
 }
 
-const EMPTY_PAGE: PagePanelState = { tabs: [], activeUrl: null }
+type Pages = Record<string, PagePanelState>
+
+const EMPTY_PAGE: PagePanelState = { tabs: [], activeUrl: null, expanded: false }
+
+const without = (pages: Pages, key: string): Pages => {
+  if (!(key in pages)) return pages
+  const next = { ...pages }
+  delete next[key]
+  return next
+}
 
 // Holds the open files for everything inside it, scoped per pageKey so leaving a page hides its panel and returning restores it.
 // Nothing is persisted across reloads here (panel width lives in FilePanel via localStorage).
@@ -19,9 +30,17 @@ export function FilePanelProvider({
   pageKey?: string
   children: ReactNode
 }) {
-  const [pages, setPages] = useState<Record<string, PagePanelState>>({})
-  const [expanded, setExpanded] = useState(false)
-  const returnFocusRef = useRef<Map<string, HTMLElement | null>>(new Map())
+  const [pages, setPages] = useState<Pages>({})
+  // The latest pages, for handlers: they decide what else to do (where focus goes) from the state they change.
+  const latest = useRef(pages)
+  const [focusRequest, setFocusRequest] = useState(0)
+  // What had focus when a page's panel opened; closing the panel gives it back.
+  const returnFocus = useRef(new Map<string, HTMLElement>())
+
+  const update = useCallback((next: Pages) => {
+    latest.current = next
+    setPages(next)
+  }, [])
 
   const current = pages[pageKey] ?? EMPTY_PAGE
   const activeTab = useMemo(
@@ -29,111 +48,81 @@ export function FilePanelProvider({
     [current.tabs, current.activeUrl],
   )
 
-  const restoreFocus = useCallback((key: string) => {
-    const target = returnFocusRef.current.get(key)
-    returnFocusRef.current.delete(key)
-    if (target && target.isConnected) {
-      target.focus()
-    }
-  }, [])
-
   const openFile = useCallback(
     (file: PanelFile) => {
-      setPages((prev) => {
-        const page = prev[pageKey] ?? EMPTY_PAGE
-        if (page.tabs.length === 0 && typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
-          returnFocusRef.current.set(pageKey, document.activeElement)
-        }
-        const existingIndex = page.tabs.findIndex((tab) => tab.file.rawURL === file.rawURL)
-        if (existingIndex >= 0) {
-          const nextTabs = page.tabs.slice()
-          nextTabs[existingIndex] = { ...nextTabs[existingIndex], file }
-          return { ...prev, [pageKey]: { tabs: nextTabs, activeUrl: file.rawURL } }
-        }
-        const nextTabs: PanelTab[] = [...page.tabs, { file, mode: 'preview' }]
-        return { ...prev, [pageKey]: { tabs: nextTabs, activeUrl: file.rawURL } }
-      })
+      const page = latest.current[pageKey] ?? EMPTY_PAGE
+      const focused = document.activeElement
+      if (page.tabs.length === 0 && focused instanceof HTMLElement && focused !== document.body) {
+        returnFocus.current.set(pageKey, focused)
+      }
+      const known = page.tabs.some((tab) => tab.file.rawURL === file.rawURL)
+      const tabs: PanelTab[] = known
+        ? page.tabs.map((tab) => (tab.file.rawURL === file.rawURL ? { ...tab, file } : tab))
+        : [...page.tabs, { file, mode: 'preview' }]
+      update({ ...latest.current, [pageKey]: { ...page, tabs, activeUrl: file.rawURL } })
+      setFocusRequest((count) => count + 1)
     },
-    [pageKey],
+    [pageKey, update],
   )
 
   const selectTab = useCallback(
     (rawURL: string) => {
-      setPages((prev) => {
-        const page = prev[pageKey]
-        if (!page || !page.tabs.some((tab) => tab.file.rawURL === rawURL)) return prev
-        return { ...prev, [pageKey]: { ...page, activeUrl: rawURL } }
-      })
+      const page = latest.current[pageKey]
+      if (!page?.tabs.some((tab) => tab.file.rawURL === rawURL)) return
+      update({ ...latest.current, [pageKey]: { ...page, activeUrl: rawURL } })
     },
-    [pageKey],
-  )
-
-  const closeTab = useCallback(
-    (rawURL: string) => {
-      let becameEmpty = false
-      setPages((prev) => {
-        const page = prev[pageKey]
-        if (!page) return prev
-        const idx = page.tabs.findIndex((tab) => tab.file.rawURL === rawURL)
-        if (idx < 0) return prev
-        const nextTabs = page.tabs.filter((tab) => tab.file.rawURL !== rawURL)
-        if (nextTabs.length === 0) {
-          becameEmpty = true
-          const next = { ...prev }
-          delete next[pageKey]
-          return next
-        }
-        const nextActive =
-          page.activeUrl === rawURL ? (nextTabs[idx] ?? nextTabs[idx - 1] ?? nextTabs[0]).file.rawURL : page.activeUrl
-        return { ...prev, [pageKey]: { tabs: nextTabs, activeUrl: nextActive } }
-      })
-      if (becameEmpty) {
-        setExpanded(false)
-        restoreFocus(pageKey)
-      }
-    },
-    [pageKey, restoreFocus],
+    [pageKey, update],
   )
 
   const closePanel = useCallback(() => {
-    setPages((prev) => {
-      if (!(pageKey in prev)) return prev
-      const next = { ...prev }
-      delete next[pageKey]
-      return next
-    })
-    setExpanded(false)
-    restoreFocus(pageKey)
-  }, [pageKey, restoreFocus])
+    update(without(latest.current, pageKey))
+    const target = returnFocus.current.get(pageKey)
+    returnFocus.current.delete(pageKey)
+    // Without scrolling: the conversation may have moved on since the file was opened.
+    if (target?.isConnected) target.focus({ preventScroll: true })
+  }, [pageKey, update])
+
+  const closeTab = useCallback(
+    (rawURL: string) => {
+      const page = latest.current[pageKey]
+      const index = page?.tabs.findIndex((tab) => tab.file.rawURL === rawURL) ?? -1
+      if (!page || index < 0) return
+      const tabs = page.tabs.filter((tab) => tab.file.rawURL !== rawURL)
+      if (tabs.length === 0) {
+        closePanel()
+        return
+      }
+      const activeUrl = page.activeUrl === rawURL ? (tabs[index] ?? tabs[index - 1]).file.rawURL : page.activeUrl
+      update({ ...latest.current, [pageKey]: { ...page, tabs, activeUrl } })
+      // The button that was pressed is gone with its tab: focus stays in the panel.
+      setFocusRequest((count) => count + 1)
+    },
+    [pageKey, update, closePanel],
+  )
 
   const setMode = useCallback(
     (rawURL: string, mode: PanelViewMode) => {
-      setPages((prev) => {
-        const page = prev[pageKey]
-        if (!page) return prev
-        const idx = page.tabs.findIndex((tab) => tab.file.rawURL === rawURL)
-        if (idx < 0) return prev
-        const tab = page.tabs[idx]
-        const effectiveMode: PanelViewMode = hasSource(viewerKind(tab.file.path)) ? mode : 'preview'
-        if (tab.mode === effectiveMode) return prev
-        const nextTabs = page.tabs.slice()
-        nextTabs[idx] = { ...tab, mode: effectiveMode }
-        return { ...prev, [pageKey]: { ...page, tabs: nextTabs } }
-      })
+      const page = latest.current[pageKey]
+      if (!page) return
+      const tabs = page.tabs.map((tab) =>
+        tab.file.rawURL === rawURL ? { ...tab, mode: hasSource(viewerKind(tab.file.path)) ? mode : 'preview' } : tab,
+      )
+      update({ ...latest.current, [pageKey]: { ...page, tabs } })
     },
-    [pageKey],
+    [pageKey, update],
   )
 
   const toggleExpanded = useCallback(() => {
-    setExpanded((prev) => !prev)
-  }, [])
+    const page = latest.current[pageKey]
+    if (page) update({ ...latest.current, [pageKey]: { ...page, expanded: !page.expanded } })
+  }, [pageKey, update])
 
   const contextValue = useMemo<FilePanelContextValue>(
     () => ({
       tabs: current.tabs,
-      activeUrl: activeTab?.file.rawURL ?? null,
       activeTab,
-      expanded,
+      expanded: current.expanded,
+      focusRequest,
       openFile,
       selectTab,
       closeTab,
@@ -141,7 +130,7 @@ export function FilePanelProvider({
       setMode,
       toggleExpanded,
     }),
-    [current.tabs, activeTab, expanded, openFile, selectTab, closeTab, closePanel, setMode, toggleExpanded],
+    [current.tabs, current.expanded, activeTab, focusRequest, openFile, selectTab, closeTab, closePanel, setMode, toggleExpanded],
   )
 
   return (

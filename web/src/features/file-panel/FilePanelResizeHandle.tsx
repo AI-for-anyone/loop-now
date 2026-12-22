@@ -166,6 +166,8 @@ export function FilePanelResizeHandle({
       onKeyDown={onKeyDown}
       className="window-no-drag group absolute inset-y-0 -left-[5px] z-30 w-[10px] cursor-col-resize touch-none select-none outline-none focus-visible:shadow-none"
     >
+      {/* Over everything while dragging: a web page or a PDF in the panel would take the pointer's moves for itself. */}
+      {dragging && <span aria-hidden="true" data-drag-shield="" className="fixed inset-0 z-50 cursor-col-resize" />}
       <span
         aria-hidden="true"
         className={cn(

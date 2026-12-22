@@ -45,8 +45,9 @@ function StatusDot({ state }: { state: AgentStickerState }) {
       )}
     >
       <span aria-hidden="true" className={cn('size-[7px] shrink-0 rounded-full', tone === 'busy' ? 'bg-status-busy' : 'bg-green')} />
-      <span className="shrink-0">{label}</span>
-      {phase && <span className="min-w-0 truncate font-medium text-ink-700">{phase}</span>}
+      {/* Beside an open file panel the bar can be too narrow for the words: the dot keeps saying it. */}
+      <span className="shrink-0 nav:@max-[540px]:sr-only">{label}</span>
+      {phase && <span className="min-w-0 truncate font-medium text-ink-700 nav:@max-[540px]:sr-only">{phase}</span>}
     </span>
   )
 }
@@ -164,7 +165,7 @@ function AgentDetailView({
       <header
         data-agent-header
         className={cn(
-          'grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 border-b border-hairline bg-surface-canvas px-3.5 py-1.5 nav:flex nav:h-12 nav:flex-nowrap nav:items-center nav:gap-3 nav:px-6 nav:py-0',
+          '@container grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 border-b border-hairline bg-surface-canvas px-3.5 py-1.5 nav:flex nav:h-12 nav:flex-nowrap nav:items-center nav:gap-3 nav:px-6 nav:py-0',
           desktop && 'window-drag',
           collapsed && desktop && 'nav:pl-[84px]',
           phone && 'hidden',
@@ -190,7 +191,7 @@ function AgentDetailView({
             { key: 'inbox', label: t.agents.tabs.inbox, to: agentPath(scope, agent.id, 'inbox') },
           ]}
         />
-        <ComputerSwitcher placement="desktop" className="max-nav:hidden nav:shrink-0" />
+        <ComputerSwitcher placement="desktop" className="max-nav:hidden nav:shrink-0 nav:@max-[540px]:hidden" />
         <AgentHeaderMenu key={agent.id} agent={agent} scope={scope} className="window-no-drag col-start-2 row-start-1 nav:shrink-0" />
       </header>
       {phone && otherTab && (
