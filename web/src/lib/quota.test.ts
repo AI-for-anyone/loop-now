@@ -27,7 +27,6 @@ describe('quota helpers', () => {
   it('classifies remaining percent into ok, low (<=20), and empty (<=0)', () => {
     expect(quotaLevel(100)).toBe('ok')
     expect(quotaLevel(21)).toBe('ok')
-    expect(quotaLevel(20.4)).toBe('ok')
     expect(quotaLevel(20)).toBe('low')
     expect(quotaLevel(8)).toBe('low')
     expect(quotaLevel(1)).toBe('low')
@@ -40,6 +39,19 @@ describe('quota helpers', () => {
     expect(formatQuotaPercent(53.6)).toBe(54)
     expect(formatQuotaPercent(-3)).toBe(0)
     expect(formatQuotaPercent(112)).toBe(100)
+  })
+
+  it('judges the percentage it shows, so the same figure is never low in one place and fine in another', () => {
+    for (const [left, shown, level] of [
+      [20.6, 21, 'ok'],
+      [20.4, 20, 'low'],
+      [19.6, 20, 'low'],
+      [0.3, 1, 'low'],
+    ] as const) {
+      expect(formatQuotaPercent(left)).toBe(shown)
+      expect(quotaLevel(left)).toBe(level)
+      expect(quotaLevel(shown)).toBe(level)
+    }
   })
 
   it('never shows a limit that still has something left as 0%', () => {

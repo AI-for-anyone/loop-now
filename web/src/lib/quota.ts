@@ -40,11 +40,11 @@ export function staleQuotaAge(quota: RuntimeQuota | null | undefined, now: numbe
   return old ? quotaAge(quota.readAt, now) : null
 }
 
-// Thresholds for non-colour cues: 0% is empty, <=20% is low, above 20% is ok.
+// 0% is empty, up to 20% is low, above that is ok. It goes by the whole percentage shown: a figure that reads 20% is low everywhere.
 export function quotaLevel(remainingPercent: number): QuotaLevel {
-  if (!Number.isFinite(remainingPercent) || remainingPercent <= 0) return 'empty'
-  if (remainingPercent <= 20) return 'low'
-  return 'ok'
+  const shown = formatQuotaPercent(remainingPercent)
+  if (shown === 0) return 'empty'
+  return shown <= 20 ? 'low' : 'ok'
 }
 
 // Primary window shown in the narrow runner rail: overall weekly window first, then the lowest scoped weekly window,

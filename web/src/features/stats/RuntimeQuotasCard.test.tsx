@@ -189,6 +189,31 @@ describe('StatsPage runtime quotas block', () => {
     expect(screen.getByText('33% left')).toBeInTheDocument()
   })
 
+  it('never colours a bar as low without the mark beside its figure', async () => {
+    setupStats([
+      {
+        runtime: 'antigravity',
+        reading: false,
+        reason: null,
+        readAt: new Date(Date.now() - 60_000).toISOString(),
+        windows: [
+          { period: 'week', scope: 'Gemini Models', detail: null, remainingPercent: 20.4, resetsAt: null },
+          { period: 'five_hours', scope: 'Gemini Models', detail: null, remainingPercent: 20.4, resetsAt: null },
+          { period: 'week', scope: 'Claude and GPT models', detail: null, remainingPercent: 20.6, resetsAt: null },
+          { period: 'five_hours', scope: 'Claude and GPT models', detail: null, remainingPercent: 20.6, resetsAt: null },
+        ],
+      },
+    ])
+
+    const { container } = renderStats('/stats?tab=usage')
+
+    expect(await screen.findByText('20% left this week')).toBeInTheDocument()
+    expect(screen.getByText('21% left this week')).toBeInTheDocument()
+    expect(container.querySelectorAll('.bg-attention')).toHaveLength(2)
+    expect(container.querySelectorAll('[data-quota-level="low"] svg')).toHaveLength(2)
+    expect(container.querySelectorAll('.bg-riso-blue')).toHaveLength(2)
+  })
+
   it('sends one refresh=true call on Refresh and then polls plain GET until reading is false', async () => {
     const requests: Array<string | null> = []
     let afterRefreshPolls = 0

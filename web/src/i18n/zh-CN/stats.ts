@@ -279,7 +279,7 @@ export const stats = {
     resetsDate: (time: string) => `${formatMonthDayClock(time)} 重置`,
     resetsDayTime: (day: string, time: string) => `${day} ${time} 重置`,
     weekdays: ['周日', '周一', '周二', '周三', '周四', '周五', '周六'] as readonly string[],
-    readFailedStale: (age: string) => `本次读取失败，以下为 ${age}的结果`,
+    readFailedStale: (age: string) => `本次读取失败，以下为旧结果（${age}）`,
     reasons: {
       logged_out: '本机未登录，在终端登录后可查看。',
       login_unknown: '无法确认本机登录状态，暂不读取。',

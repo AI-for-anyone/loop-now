@@ -248,3 +248,24 @@ describe('Stats page Chinese compaction counts', () => {
   })
 })
 
+describe('CLI plan figures in Chinese', () => {
+  it('says how old the figures are that a failed read left', async () => {
+    const refs = Object.fromEntries(NAMES.map((name) => [name, { agentId: name, projectId: null }])) as Record<StatsAgentName, StatsAgentRef>
+    const quota = (runtime: 'claude-code' | 'codex', minutes: number): Schemas['RuntimeQuota'] => ({
+      runtime,
+      reading: false,
+      reason: 'read_failed',
+      readAt: new Date(Date.now() - minutes * 60_000 - 5_000).toISOString(),
+      windows: [{ period: 'week', scope: null, detail: null, remainingPercent: 53, resetsAt: null }],
+    })
+    server.use(
+      ...baseHandlers(),
+      http.get(apiUrl('/stats'), () => HttpResponse.json(statsFixture(refs))),
+      http.get(apiUrl('/runtime-quotas'), () => HttpResponse.json({ quotas: [quota('claude-code', 0), quota('codex', 2)] })),
+    )
+    renderRoutes(routes, '/stats?tab=usage')
+
+    expect(await screen.findByText('本次读取失败，以下为旧结果（刚刚）')).toBeInTheDocument()
+    expect(screen.getByText('本次读取失败，以下为旧结果（2 分钟前）')).toBeInTheDocument()
+  })
+})

@@ -93,8 +93,7 @@ function StatusStamp({ level }: { level: QuotaLevel }) {
   )
 }
 
-function MeterBar({ pct, height = 'h-2' }: { pct: number; height?: string }) {
-  const level = quotaLevel(pct)
+function MeterBar({ pct, level, height = 'h-2' }: { pct: number; level: QuotaLevel; height?: string }) {
   return (
     <div
       aria-hidden="true"
@@ -287,7 +286,7 @@ export function RuntimeQuotasCard({ hideWhenEmpty = false }: { hideWhenEmpty?: b
                                     <span className="ml-auto text-[12px] text-ink-500">{formatReset(win.resetsAt, win.period, now)}</span>
                                   )}
                                 </div>
-                                <MeterBar pct={formatQuotaPercent(win.remainingPercent)} />
+                                <MeterBar pct={formatQuotaPercent(win.remainingPercent)} level={level} />
                               </div>
                             )
                           })}
@@ -319,7 +318,7 @@ export function RuntimeQuotasCard({ hideWhenEmpty = false }: { hideWhenEmpty?: b
                                   </span>
                                 )}
                               </div>
-                              <MeterBar pct={fivePct} height="h-1.5" />
+                              <MeterBar pct={fivePct} level={fiveLevel} height="h-1.5" />
                             </>
                           ) : (
                             <span className="text-[12px] text-ink-500">{t.stats.none}</span>
