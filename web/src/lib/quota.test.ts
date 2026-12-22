@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Schemas } from '@/api/client'
-import { formatQuotaPercent, groupQuotaScopes, primaryQuotaWindow, quotaLevel, visibleQuotas } from './quota'
+import { formatQuotaPercent, groupQuotaScopes, primaryQuotaWindow, quotaLevel, staleQuotaAge, visibleQuotas } from './quota'
 
 type RuntimeQuota = Schemas['RuntimeQuota']
 type RuntimeQuotaWindow = Schemas['RuntimeQuotaWindow']
@@ -40,6 +40,23 @@ describe('quota helpers', () => {
     expect(formatQuotaPercent(53.6)).toBe(54)
     expect(formatQuotaPercent(-3)).toBe(0)
     expect(formatQuotaPercent(112)).toBe(100)
+  })
+
+  it('never shows a limit that still has something left as 0%', () => {
+    expect(formatQuotaPercent(0.3)).toBe(1)
+    expect(quotaLevel(0.3)).toBe('low')
+    expect(formatQuotaPercent(0)).toBe(0)
+  })
+
+  it('gives the age of figures that are not current: kept after a failed read, or read long ago', () => {
+    const now = Date.parse('2026-12-22T08:00:00Z')
+    const readAt = (minutes: number) => new Date(now - minutes * 60_000).toISOString()
+    const windows = [win()]
+    expect(staleQuotaAge(quota({ windows, readAt: readAt(4) }), now)).toBeNull()
+    expect(staleQuotaAge(quota({ windows, readAt: readAt(6), reason: 'read_failed' }), now)).toBe('6m ago')
+    expect(staleQuotaAge(quota({ windows, readAt: readAt(180), reading: true }), now)).toBe('3h ago')
+    expect(staleQuotaAge(quota({ windows: [], readAt: null, reason: 'read_failed' }), now)).toBeNull()
+    expect(staleQuotaAge(null, now)).toBeNull()
   })
 
   it('picks the overall weekly window first, then the lowest scoped weekly window, then other periods', () => {

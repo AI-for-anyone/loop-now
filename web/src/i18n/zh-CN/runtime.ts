@@ -180,6 +180,7 @@ export const runtime = {
       fiveHours: (pct: number) => `5 小时剩 ${pct}%`,
       month: (pct: number) => `本月剩 ${pct}%`,
       other: (pct: number) => `剩 ${pct}%`,
+      aged: (label: string, age: string) => `${label} · ${age}`,
       low: (label: string) => `${label} · 偏低`,
       empty: (label: string) => `${label} · 用完`,
     },

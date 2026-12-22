@@ -1,4 +1,5 @@
 import type { Schemas } from '@/api/client'
+import { t } from '@/i18n'
 
 export type RuntimeQuota = Schemas['RuntimeQuota']
 export type RuntimeQuotaWindow = Schemas['RuntimeQuotaWindow']
@@ -13,10 +14,30 @@ export interface QuotaScopeRow {
   other: RuntimeQuotaWindow[]
 }
 
-// Clamped whole percentage (0-100) for display.
+// Clamped whole percentage (0-100) for display. What is left of a limit that is almost used up shows as 1%: 0% means used up.
 export function formatQuotaPercent(remainingPercent: number): number {
   if (!Number.isFinite(remainingPercent)) return 0
+  if (remainingPercent > 0 && remainingPercent < 1) return 1
   return Math.max(0, Math.min(100, Math.round(remainingPercent)))
+}
+
+// How long ago figures were read, in words.
+export function quotaAge(readAt: string, now: number): string {
+  const copy = t.stats.quotas
+  const minutes = Math.floor(Math.max(0, now - new Date(readAt).getTime()) / 60_000)
+  if (minutes < 1) return copy.ageJustNow
+  return minutes < 60 ? copy.ageMinutes(minutes) : copy.ageHours(Math.floor(minutes / 60))
+}
+
+// The server asks a CLI again after 5 minutes, so figures much older than that are not current.
+const CURRENT_FOR = 10 * 60_000
+
+// The age to show beside figures that must not pass for current ones (the last read failed, or they were read long ago); null when they
+// are current or there are none.
+export function staleQuotaAge(quota: RuntimeQuota | null | undefined, now: number): string | null {
+  if (!quota?.readAt || quota.windows.length === 0) return null
+  const old = quota.reason === 'read_failed' || now - new Date(quota.readAt).getTime() > CURRENT_FOR
+  return old ? quotaAge(quota.readAt, now) : null
 }
 
 // Thresholds for non-colour cues: 0% is empty, <=20% is low, above 20% is ok.

@@ -5,7 +5,7 @@ import { formatQuotaPercent, primaryQuotaWindow, quotaLevel } from '@/lib/quota'
 import type { AgentRuntime } from '@/lib/runtime'
 import { cn } from '@/lib/utils'
 import { RuntimeMark } from './RuntimeMark'
-import { problemStamp, quotaLabelForWindow, stateText, type RailEntry } from './rail-entry'
+import { problemStamp, quotaLabels, stateText, type RailEntry } from './rail-entry'
 
 // The rail's first entry when it has one that is not a runtime (RunnerPicker's lead).
 export interface RailLead {
@@ -66,11 +66,11 @@ export function RunnerState({ entry }: { entry: RailEntry }) {
   if (primary) {
     const pct = formatQuotaPercent(primary.remainingPercent)
     const level = quotaLevel(primary.remainingPercent)
-    const label = quotaLabelForWindow(primary)
+    const { short: label, full } = quotaLabels(primary, entry.quotaAge)
     return (
       <span
         data-quota-level={level}
-        title={entry.version ? `${label} · ${entry.version}` : label}
+        title={entry.version ? `${full} · ${entry.version}` : full}
         className="flex min-w-0 flex-1 flex-col gap-1"
       >
         <span className="flex min-w-0 items-center gap-1 text-[11.5px] leading-none font-normal tabular-nums">
@@ -97,6 +97,7 @@ export function RunnerState({ entry }: { entry: RailEntry }) {
           className={cn(
             'h-[3px] w-full overflow-hidden rounded-full',
             level === 'empty' ? 'bg-tint-red ring-1 ring-red/30' : 'bg-hairline',
+            entry.quotaAge && 'opacity-50',
           )}
         >
           {pct > 0 && (

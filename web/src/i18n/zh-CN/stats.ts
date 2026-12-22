@@ -1,4 +1,4 @@
-import { formatCompact, formatCount as grouped } from './format'
+import { formatCompact, formatCount as grouped, formatMonthDayClock } from './format'
 
 // Stats page (second design draft). How numbers and durations are written lives here too: tokens
 // use K / M / B (matching the English UI), durations switch to seconds, minutes or hours depending on size.
@@ -276,9 +276,10 @@ export const stats = {
     ageMinutes: (n: number) => `${n} 分钟前`,
     ageHours: (n: number) => `${n} 小时前`,
     resetsTime: (time: string) => `${time} 重置`,
+    resetsDate: (time: string) => `${formatMonthDayClock(time)} 重置`,
     resetsDayTime: (day: string, time: string) => `${day} ${time} 重置`,
     weekdays: ['周日', '周一', '周二', '周三', '周四', '周五', '周六'] as readonly string[],
-    readFailedStale: (age: string) => `本次读取失败，以下为 ${age} 的结果`,
+    readFailedStale: (age: string) => `本次读取失败，以下为 ${age}的结果`,
     reasons: {
       logged_out: '本机未登录，在终端登录后可查看。',
       login_unknown: '无法确认本机登录状态，暂不读取。',

@@ -4,7 +4,7 @@ import { useRefreshRuntimeQuotas, useRuntimeQuotas } from '@/api/queries'
 import { RuntimeMark } from '@/components/runner-picker/RuntimeMark'
 import { Button } from '@/components/ui/button'
 import { t } from '@/i18n'
-import { formatQuotaPercent, groupQuotaScopes, quotaLevel, visibleQuotas, type QuotaLevel, type RuntimeQuota, type RuntimeQuotaWindow } from '@/lib/quota'
+import { formatQuotaPercent, groupQuotaScopes, quotaAge, quotaLevel, visibleQuotas, type QuotaLevel, type RuntimeQuota, type RuntimeQuotaWindow } from '@/lib/quota'
 import { useRuntimeLookup, type RuntimeDefinition } from '@/lib/runtime'
 import { useNow } from '@/lib/use-now'
 import { cn } from '@/lib/utils'
@@ -18,14 +18,6 @@ function barFillClass(level: QuotaLevel): string {
   return 'bg-riso-blue'
 }
 
-function formatAge(iso: string, nowMs: number): string {
-  const diffMs = Math.max(0, nowMs - new Date(iso).getTime())
-  const mins = Math.floor(diffMs / 60_000)
-  if (mins < 1) return copy.ageJustNow
-  if (mins < 60) return copy.ageMinutes(mins)
-  return copy.ageHours(Math.floor(mins / 60))
-}
-
 function formatReadAt(iso: string, nowMs: number): string {
   const diffMs = Math.max(0, nowMs - new Date(iso).getTime())
   const mins = Math.floor(diffMs / 60_000)
@@ -34,10 +26,14 @@ function formatReadAt(iso: string, nowMs: number): string {
   return copy.hoursAgo(Math.floor(mins / 60))
 }
 
-function formatReset(iso: string | null, period: RuntimeQuotaWindow['period']): string {
+// The time alone for a 5-hour limit and the weekday for one within the coming days; a reset further away, or already past (figures kept
+// after a failed read), gets its date.
+function formatReset(iso: string | null, period: RuntimeQuotaWindow['period'], nowMs: number): string {
   if (!iso) return ''
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return ''
+  const ahead = date.getTime() - nowMs
+  if (ahead < 0 || ahead > 6 * 86_400_000) return copy.resetsDate(iso)
   const hh = String(date.getHours()).padStart(2, '0')
   const mm = String(date.getMinutes()).padStart(2, '0')
   const time = `${hh}:${mm}`
@@ -57,6 +53,20 @@ function windowLabel(window: RuntimeQuotaWindow): string {
 function reasonText(reason: NonNullable<RuntimeQuota['reason']>): string {
   if (reason === 'not_found') return ''
   return copy.reasons[reason]
+}
+
+const levelText = { empty: 'text-red-text', low: 'text-pink-text' } as const
+
+// The narrow 5-hour column has no room for a stamp: an icon, with its word for screen readers.
+function LevelIcon({ level }: { level: QuotaLevel }) {
+  if (level === 'ok') return null
+  const Icon = level === 'empty' ? Ban : AlertTriangle
+  return (
+    <span data-quota-level={level} title={level === 'empty' ? copy.depleted : copy.low} className="inline-flex shrink-0">
+      <Icon aria-hidden="true" className="size-3" />
+      <span className="sr-only">{level === 'empty' ? copy.depleted : copy.low}</span>
+    </span>
+  )
 }
 
 function StatusStamp({ level }: { level: QuotaLevel }) {
@@ -211,16 +221,14 @@ export function RuntimeQuotasCard({ hideWhenEmpty = false }: { hideWhenEmpty?: b
                 {q.reason === 'read_failed' && q.readAt && (
                   <p role="status" className="flex items-center gap-1.5 text-[12px] font-medium text-pink-text">
                     <AlertTriangle aria-hidden="true" className="size-3.5 shrink-0" />
-                    <span>{copy.readFailedStale(formatAge(q.readAt, now))}</span>
+                    <span>{copy.readFailedStale(quotaAge(q.readAt, now))}</span>
                   </p>
                 )}
                 {rows.map((row, idx) => {
                   const isFirst = idx === 0
                   const showCliHeaderOnTop = isFirst && allScoped
                   const isIndentedScope = row.scope !== null
-                  const mainWin = row.week ?? row.month ?? row.other[0] ?? null
-                  const mainPct = mainWin ? formatQuotaPercent(mainWin.remainingPercent) : null
-                  const mainLevel = mainWin ? quotaLevel(mainWin.remainingPercent) : 'ok'
+                  const mainWins = [row.week, row.month, ...row.other].filter((w) => w !== null)
                   const fivePct = row.fiveHours ? formatQuotaPercent(row.fiveHours.remainingPercent) : null
                   const fiveLevel = row.fiveHours ? quotaLevel(row.fiveHours.remainingPercent) : 'ok'
 
@@ -232,69 +240,64 @@ export function RuntimeQuotasCard({ hideWhenEmpty = false }: { hideWhenEmpty?: b
                           <span className="text-[14px] font-semibold text-ink">{def.name}</span>
                         </div>
                       )}
-                      <div className="grid grid-cols-1 items-center gap-2 sm:grid-cols-[190px_minmax(0,1fr)_220px] sm:gap-4">
+                      <div className="grid grid-cols-1 items-center sm:grid-cols-[190px_minmax(0,1fr)_220px] sm:gap-x-4">
                         {/* Left: CLI or scope name */}
                         <div
                           className={cn(
-                            'flex min-w-0 items-center gap-2',
+                            'flex min-w-0 items-center gap-2 self-stretch',
                             isIndentedScope && 'ml-2 border-l-2 border-hairline pl-3',
                           )}
                         >
                           {isFirst && !showCliHeaderOnTop && (
                             <RuntimeMark runtime={def} className="size-5 shrink-0" />
                           )}
-                          <div className="flex min-w-0 flex-col">
-                            <span
-                              className={cn(
-                                'truncate leading-snug',
-                                row.scope ? 'text-[13px] font-medium text-ink-700' : 'text-[14px] font-semibold text-ink',
-                              )}
-                            >
-                              {row.scope ?? def.name}
-                            </span>
-                            {row.detail && (
-                              <span className="truncate text-[11.5px] leading-snug text-ink-500" title={row.detail}>
-                                {row.detail}
-                              </span>
+                          <span
+                            className={cn(
+                              'truncate leading-snug',
+                              row.scope ? 'text-[13px] font-medium text-ink-700' : 'text-[14px] font-semibold text-ink',
                             )}
-                          </div>
+                          >
+                            {row.scope ?? def.name}
+                          </span>
                         </div>
 
+                        {/* The CLI's words on what the scope covers, in full: a line of its own, under the name on a phone and under
+                            the bars on a wide page */}
+                        {row.detail && (
+                          <p
+                            className={cn(
+                              'min-w-0 pt-1 text-[11.5px] leading-snug [overflow-wrap:anywhere] text-ink-500 sm:order-last sm:col-span-3',
+                              isIndentedScope && 'ml-2 border-l-2 border-hairline pl-3',
+                            )}
+                          >
+                            {row.detail}
+                          </p>
+                        )}
+
                         {/* Middle: Weekly (or month/other) remaining */}
-                        <div className="flex min-w-0 flex-col gap-1">
-                          {mainWin && mainPct !== null ? (
-                            <>
-                              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] tabular-nums">
-                                <span
-                                  className={cn(
-                                    'font-semibold',
-                                    mainLevel === 'empty'
-                                      ? 'text-red-text'
-                                      : mainLevel === 'low'
-                                        ? 'text-pink-text'
-                                        : 'text-ink',
+                        <div className="mt-2 flex min-w-0 flex-col gap-2 sm:mt-0">
+                          {mainWins.map((win, i) => {
+                            const level = quotaLevel(win.remainingPercent)
+                            return (
+                              <div key={i} className="flex min-w-0 flex-col gap-1">
+                                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] tabular-nums">
+                                  <span className={cn('font-semibold', level === 'ok' ? 'text-ink' : levelText[level])}>{windowLabel(win)}</span>
+                                  <StatusStamp level={level} />
+                                  {win.resetsAt && (
+                                    <span className="ml-auto text-[12px] text-ink-500">{formatReset(win.resetsAt, win.period, now)}</span>
                                   )}
-                                >
-                                  {windowLabel(mainWin)}
-                                </span>
-                                <StatusStamp level={mainLevel} />
-                                {mainWin.resetsAt && (
-                                  <span className="ml-auto text-[12px] text-ink-500">
-                                    {formatReset(mainWin.resetsAt, mainWin.period)}
-                                  </span>
-                                )}
+                                </div>
+                                <MeterBar pct={formatQuotaPercent(win.remainingPercent)} />
                               </div>
-                              <MeterBar pct={mainPct} />
-                            </>
-                          ) : (
-                            <span className="text-[12.5px] text-ink-500">{t.stats.none}</span>
-                          )}
+                            )
+                          })}
+                          {mainWins.length === 0 && <span className="text-[12.5px] text-ink-500">{t.stats.none}</span>}
                         </div>
 
                         {/* Right: 5-hour remaining */}
                         <div
                           className={cn(
-                            'min-w-0 flex-col gap-1 sm:flex sm:border-l sm:border-hairline sm:pl-4',
+                            'mt-2 min-w-0 flex-col gap-1 sm:mt-0 sm:flex sm:border-l sm:border-hairline sm:pl-4',
                             row.fiveHours ? 'flex' : 'hidden',
                           )}
                         >
@@ -303,19 +306,16 @@ export function RuntimeQuotasCard({ hideWhenEmpty = false }: { hideWhenEmpty?: b
                               <div className="flex items-center justify-between gap-2 text-[12.5px] tabular-nums">
                                 <span
                                   className={cn(
-                                    'font-medium',
-                                    fiveLevel === 'empty'
-                                      ? 'text-red-text'
-                                      : fiveLevel === 'low'
-                                        ? 'text-pink-text'
-                                        : 'text-ink-700',
+                                    'inline-flex items-center gap-1 font-medium',
+                                    fiveLevel === 'ok' ? 'text-ink-700' : levelText[fiveLevel],
                                   )}
                                 >
+                                  <LevelIcon level={fiveLevel} />
                                   {windowLabel(row.fiveHours)}
                                 </span>
                                 {row.fiveHours.resetsAt && (
                                   <span className="text-[11.5px] text-ink-500">
-                                    {formatReset(row.fiveHours.resetsAt, 'five_hours')}
+                                    {formatReset(row.fiveHours.resetsAt, 'five_hours', now)}
                                   </span>
                                 )}
                               </div>

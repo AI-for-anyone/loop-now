@@ -149,6 +149,7 @@ export const runtime = {
       fiveHours: (pct: number) => `${pct}% left / 5h`,
       month: (pct: number) => `${pct}% left / mo`,
       other: (pct: number) => `${pct}% left`,
+      aged: (label: string, age: string) => `${label} · ${age}`,
       low: (label: string) => `${label} · Low`,
       empty: (label: string) => `${label} · Out`,
     },

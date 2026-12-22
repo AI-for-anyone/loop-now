@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import type { Schemas } from '@/api/client'
+import { t } from '@/i18n'
 import { apiUrl } from '@/test/api'
 import { renderRoutes } from '@/test/render'
 import { withAllRuntimes } from '@/test/runtimes'
@@ -154,6 +155,38 @@ describe('StatsPage runtime quotas block', () => {
     expect(screen.getByText('The installed version is too old to report plan limits.')).toBeInTheDocument()
     expect(container.querySelector('[data-quota-level="low"] svg')).toBeInTheDocument()
     expect(container.querySelector('[data-quota-level="empty"] svg')).toBeInTheDocument()
+  })
+
+  it('dates a reset the weekday alone would misplace, marks a low 5-hour limit by more than colour, and shows every limit', async () => {
+    const reset = new Date(Date.now() + 20 * 86_400_000)
+    setupStats([
+      {
+        runtime: 'grok',
+        reading: false,
+        reason: null,
+        readAt: new Date(Date.now() - 60_000).toISOString(),
+        windows: [{ period: 'month', scope: null, detail: null, remainingPercent: 40, resetsAt: reset.toISOString() }],
+      },
+      {
+        runtime: 'codex',
+        reading: false,
+        reason: null,
+        readAt: new Date(Date.now() - 60_000).toISOString(),
+        windows: [
+          { period: 'five_hours', scope: null, detail: null, remainingPercent: 14, resetsAt: null },
+          { period: 'week', scope: null, detail: null, remainingPercent: 79, resetsAt: null },
+          { period: 'other', scope: null, detail: null, remainingPercent: 33, resetsAt: null },
+        ],
+      },
+    ])
+
+    renderStats('/stats?tab=usage')
+
+    expect(await screen.findByText(t.stats.quotas.resetsDate(reset.toISOString()))).toBeInTheDocument()
+    expect(screen.getByText('Low').parentElement?.querySelector('svg')).toBeInTheDocument()
+    expect(screen.getByText('14% left (5h)', { exact: false })).toBeInTheDocument()
+    expect(screen.getByText('79% left this week')).toBeInTheDocument()
+    expect(screen.getByText('33% left')).toBeInTheDocument()
   })
 
   it('sends one refresh=true call on Refresh and then polls plain GET until reading is false', async () => {

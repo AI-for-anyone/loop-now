@@ -9,6 +9,8 @@ import { acpStatus, codexStatus, runtimeStatus, withAllRuntimes } from '@/test/r
 import { server } from '@/test/server'
 import { RunnerPicker } from './RunnerPicker'
 
+const justNow = () => new Date(Date.now() - 60_000).toISOString()
+
 function setupRuntimes(quotas: Schemas['RuntimeQuota'][]) {
   server.use(
     http.get(apiUrl('/runtime-definitions'), () => HttpResponse.json(withAllRuntimes())),
@@ -44,7 +46,7 @@ describe('RunnerPicker quota display', () => {
         runtime: 'claude-code',
         reading: false,
         reason: null,
-        readAt: '2026-12-22T07:40:00Z',
+        readAt: justNow(),
         windows: [
           { period: 'week', scope: null, detail: null, remainingPercent: 53, resetsAt: '2026-12-26T08:00:00Z' },
           { period: 'week', scope: 'Fable', detail: null, remainingPercent: 30, resetsAt: '2026-12-26T08:00:00Z' },
@@ -54,14 +56,14 @@ describe('RunnerPicker quota display', () => {
         runtime: 'codex',
         reading: false,
         reason: null,
-        readAt: '2026-12-22T07:40:00Z',
+        readAt: justNow(),
         windows: [{ period: 'week', scope: null, detail: null, remainingPercent: 79, resetsAt: '2026-12-28T00:00:00Z' }],
       },
       {
         runtime: 'antigravity',
         reading: false,
         reason: null,
-        readAt: '2026-12-22T07:40:00Z',
+        readAt: justNow(),
         windows: [
           { period: 'week', scope: 'Gemini Models', detail: 'Gemini 3 Pro', remainingPercent: 97, resetsAt: null },
           { period: 'week', scope: 'Claude and GPT models', detail: 'Claude Sonnet 4.6', remainingPercent: 100, resetsAt: null },
@@ -94,14 +96,14 @@ describe('RunnerPicker quota display', () => {
         runtime: 'claude-code',
         reading: false,
         reason: null,
-        readAt: '2026-12-22T07:40:00Z',
+        readAt: justNow(),
         windows: [{ period: 'week', scope: null, detail: null, remainingPercent: 8, resetsAt: null }],
       },
       {
         runtime: 'codex',
         reading: false,
         reason: null,
-        readAt: '2026-12-22T07:40:00Z',
+        readAt: justNow(),
         windows: [{ period: 'week', scope: null, detail: null, remainingPercent: 0, resetsAt: null }],
       },
     ])
@@ -119,6 +121,39 @@ describe('RunnerPicker quota display', () => {
     expect(screen.getByText('0% left / wk · Out')).toBeInTheDocument()
     expect(container.querySelector('[data-quota-level="low"] svg')).toBeInTheDocument()
     expect(container.querySelector('[data-quota-level="empty"] svg')).toBeInTheDocument()
+  })
+
+  it('says how old figures are that a failed read left, instead of passing them off as current', async () => {
+    setupRuntimes([
+      {
+        runtime: 'claude-code',
+        reading: false,
+        reason: 'read_failed',
+        readAt: new Date(Date.now() - 26 * 3_600_000).toISOString(),
+        windows: [{ period: 'week', scope: null, detail: null, remainingPercent: 8, resetsAt: null }],
+      },
+      {
+        runtime: 'codex',
+        reading: false,
+        reason: null,
+        readAt: justNow(),
+        windows: [{ period: 'week', scope: null, detail: null, remainingPercent: 79, resetsAt: null }],
+      },
+    ])
+
+    const { container } = renderWithQuery(
+      <RunnerPicker
+        value={{ provider: 'claude-code', modelId: 'claude-opus-4-6' }}
+        thinkingLevel={null}
+        onChoose={vi.fn()}
+        onThinkingChange={vi.fn()}
+      />,
+    )
+
+    expect(await screen.findByText('8% left / wk · 26h ago')).toBeInTheDocument()
+    expect(container.querySelector('[data-quota-level="low"] svg')).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /^Claude Code, 8% left \/ wk · Low · 26h ago/ })).toBeInTheDocument()
+    expect(screen.getByText('79% left / wk')).toBeInTheDocument()
   })
 
   it('polls plain GET /runtime-quotas while any entry is reading and stops once reading is false', async () => {
@@ -150,7 +185,7 @@ describe('RunnerPicker quota display', () => {
               runtime: 'claude-code',
               reading: false,
               reason: null,
-              readAt: '2026-12-22T07:40:00Z',
+              readAt: justNow(),
               windows: [{ period: 'week', scope: null, detail: null, remainingPercent: 64, resetsAt: null }],
             },
           ],

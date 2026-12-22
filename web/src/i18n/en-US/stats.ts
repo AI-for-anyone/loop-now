@@ -1,6 +1,6 @@
 import type { Messages } from '..'
 import { plural } from '../format'
-import { formatCompact, formatCount as grouped } from './format'
+import { formatCompact, formatCount as grouped, formatMonthDayClock } from './format'
 
 const oneDecimal = (value: number) => grouped(Math.round(value * 10) / 10)
 const n = (count: number, one: string, other: string) => `${grouped(count)} ${plural('en-US', count, { one, other })}`
@@ -274,6 +274,7 @@ export const stats = {
     ageMinutes: (n: number) => `${n}m ago`,
     ageHours: (n: number) => `${n}h ago`,
     resetsTime: (time: string) => `Resets ${time}`,
+    resetsDate: (time: string) => `Resets ${formatMonthDayClock(time)}`,
     resetsDayTime: (day: string, time: string) => `Resets ${day} ${time}`,
     weekdays: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as readonly string[],
     readFailedStale: (age: string) => `Refresh failed; showing figures from ${age}`,
