@@ -1,7 +1,7 @@
 // pdf.js itself, in one place. The build for older browsers: the other one uses functions that phones may not have yet. pdf_viewer.mjs
 // reads what pdf.mjs leaves on globalThis, so the order of these two imports matters.
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs'
-import { EventBus, LinkTarget, PDFLinkService, PDFViewer } from 'pdfjs-dist/legacy/web/pdf_viewer.mjs'
+import { EventBus, LinkTarget, PDFLinkService, PDFViewer, RenderingStates } from 'pdfjs-dist/legacy/web/pdf_viewer.mjs'
 import workerURL from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
 import { t } from '@/i18n'
 import './pdf.css'
@@ -110,7 +110,13 @@ export async function openPdf(host: HTMLElement, bytes: ArrayBuffer, { like, lin
 
   const place = (): PdfPlace => ({ page: viewer.currentPageNumber, scale: viewer.currentScale, fit: viewer.currentScaleValue === FIT })
   const visible = () => container.clientWidth > 0
-  // The same page at the same height as in the version before, at the same size.
+  // Where to begin: where the link says, or at the same page, height and size as the version before.
+  const begin = () => {
+    if (!visible()) return
+    viewer.currentScaleValue ||= FIT
+    takeOver()
+    if (link) links.setHash(link)
+  }
   const takeOver = () => {
     const before = like && areas.get(like)
     if (!before || !before.container.clientWidth) return
@@ -121,34 +127,54 @@ export async function openPdf(host: HTMLElement, bytes: ArrayBuffer, { like, lin
     container.scrollTop = to.div.offsetTop + before.container.scrollTop - from.div.offsetTop
     container.scrollLeft = before.container.scrollLeft
   }
+  // When every page in view is drawn. In a panel that is not shown there is none.
+  const drawn = () =>
+    new Promise<void>((resolve) => {
+      const check = () => {
+        const { scrollTop, clientHeight } = container
+        const inView = Array.from({ length: viewer.pagesCount }, (_, index) => viewer.getPageView(index)).filter(
+          ({ div }) => div.offsetHeight > 0 && div.offsetTop < scrollTop + clientHeight && div.offsetTop + div.offsetHeight > scrollTop,
+        )
+        if (inView.length === 0 || inView.some((page) => page.renderingState !== RenderingStates.FINISHED)) return
+        eventBus.off('pagerendered', check)
+        resolve()
+      }
+      eventBus.on('pagerendered', check)
+      check()
+    })
   const observer = new ResizeObserver(() => {
     if (done || !viewer.pdfDocument || !visible()) return
     if (!viewer.currentScaleValue || viewer.currentScaleValue === FIT) viewer.currentScaleValue = FIT
     else viewer.update()
   })
 
+  const aborted = new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }))
   try {
-    const drawn = new Promise<void>((resolve, reject) => {
-      signal.addEventListener('abort', () => reject(signal.reason), { once: true })
-      loading.promise.then((pdf) => {
-        if (signal.aborted) return
-        eventBus.on('pagesinit', () => {
-          // It would answer a copy of the whole console page with the text of this document.
-          container.querySelector('#hiddenCopyElement')?.remove()
-          for (const page of pages.querySelectorAll('.page')) page.setAttribute('aria-label', t.fileViewers.pdf.sheet(Number(page.getAttribute('data-page-number'))))
-          if (visible()) viewer.currentScaleValue = FIT
-          container.scrollTop = 0 // pdf.js goes to the edge of the first page; there is some space above it
-          takeOver()
-          if (link) links.setHash(link)
-          observer.observe(container)
-        })
-        eventBus.on('pagerendered', () => resolve())
-        links.setDocument(pdf)
-        viewer.setDocument(pdf)
-        viewer.firstPagePromise?.catch(reject)
-      }, reject)
+    const pdf = await Promise.race([loading.promise, aborted])
+    const laidOut = new Promise<void>((resolve) => {
+      eventBus.on('pagesinit', () => {
+        // It would answer a copy of the whole console page with the text of this document.
+        container.querySelector('#hiddenCopyElement')?.remove()
+        for (const page of pages.querySelectorAll('.page')) page.setAttribute('aria-label', t.fileViewers.pdf.sheet(Number(page.getAttribute('data-page-number'))))
+        begin()
+        // pdf.js goes to the edge of the first page; there is some space above it.
+        if (!like && !link) container.scrollTop = 0
+        observer.observe(container)
+        resolve()
+      })
     })
-    await drawn
+    links.setDocument(pdf)
+    viewer.setDocument(pdf)
+    // Settles when the size of every page is known, and fails when the first page cannot be read. It takes all pages for as large as
+    // the first one until then, so a place further down is found only now.
+    const sizes = viewer.pagesPromise!
+    await Promise.race([laidOut, sizes, aborted])
+    await Promise.race([drawn(), aborted])
+    if (like || link) {
+      await Promise.race([sizes, aborted])
+      begin()
+      await Promise.race([drawn(), aborted])
+    }
   } catch (error) {
     destroy()
     throw error
