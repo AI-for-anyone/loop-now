@@ -6,8 +6,12 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 
+	"loop-now/internal/procgroup"
 	"loop-now/internal/server/acpcli"
 	"loop-now/internal/testutil/fakeacpbin"
 )
@@ -48,6 +52,40 @@ func TestVersionLoginAndModels(t *testing.T) {
 	}
 	if got := acpcli.AntigravityLogin(ctx, bin, env(home, "agy")); got != acpcli.LoggedOut {
 		t.Fatalf("agy logged out: %s", got)
+	}
+}
+
+// A command that hangs ends with its context, and the process it started, which holds its output open, ends with it.
+func TestHungCommandEndsWithItsChildren(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in is a shell script")
+	}
+	dir := t.TempDir()
+	bin, pidFile := filepath.Join(dir, "grok"), filepath.Join(dir, "pid")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nsleep 20 &\necho $! > "+pidFile+"\nwait\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	start := time.Now()
+	if _, err := acpcli.Version(ctx, bin, env(dir, "grok")); err == nil {
+		t.Fatal("a hung --version succeeded")
+	}
+	if took := time.Since(start); took > 10*time.Second {
+		t.Fatalf("it held on for %v", took)
+	}
+	b, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); procgroup.ProcessAlive(pid); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("its child %d is still running", pid)
+		}
 	}
 }
 
