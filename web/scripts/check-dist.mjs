@@ -1,8 +1,9 @@
 // Check dist/ after npm run build: no external font URLs may appear, @font-face may only reference same-origin files,
-// and every font's OFL.txt ships with the build output.
+// and every font's OFL.txt ships with the build output, as do the files pdf.js loads while it shows a PDF.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { pdfjsFiles } from './pdfjs-files.ts'
 
 const webDir = fileURLToPath(new URL('../', import.meta.url))
 const distDir = join(webDir, 'dist')
@@ -37,8 +38,12 @@ for (const font of lock.fonts) {
   if (!existsSync(join(distDir, 'fonts', font.id, 'OFL.txt'))) problems.push(`fonts/${font.id}/OFL.txt is missing from the build output`)
 }
 
+for (const name of pdfjsFiles().keys()) {
+  if (!existsSync(join(distDir, name))) problems.push(`${name} is missing from the build output`)
+}
+
 if (problems.length > 0) {
   for (const problem of problems) console.error(`check-dist: ${problem}`)
   process.exit(1)
 }
-console.log('check-dist: no external font URLs in the build output, and all license files are present')
+console.log('check-dist: no external font URLs in the build output, and all license files and pdf.js files are present')
