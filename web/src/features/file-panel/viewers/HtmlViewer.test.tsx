@@ -63,6 +63,14 @@ describe('a link to another site', () => {
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
   })
 
+  it('names a file of the folder that the frame cannot show, and opens it the same way', async () => {
+    const { container } = render(<FileBody {...props()} />)
+    const address = new URL(file('site/季度 report.pdf').rawURL, window.location.href).href // check-english: zh (a Chinese file name)
+    post(frames(container)[0]!, leave(address))
+    expect(await screen.findByRole('alertdialog', { name: 'Open 季度 report.pdf?' })).toBeInTheDocument() // check-english: zh (a Chinese file name)
+    expect(screen.getByRole('link', { name: 'Open in browser' })).toHaveAttribute('href', address)
+  })
+
   it('writes to a mail address the same way', async () => {
     const { container } = render(<FileBody {...props()} />)
     post(frames(container)[0]!, leave('mailto:ann@example.com?subject=Hi'))

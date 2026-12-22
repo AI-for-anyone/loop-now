@@ -31,12 +31,20 @@ function askedAddress(data: unknown): URL | null {
   return ['http:', 'https:', 'mailto:'].includes(address.protocol) ? address : null
 }
 
+// What the question calls an address in the page at src: a file of a folder by its name, a site by its host.
+function nameOf(address: URL, src: string): string {
+  if (address.protocol === 'mailto:') return decodePercent(address.pathname)
+  const file = address.origin === new URL(src, window.location.href).origin && /\/raw\/(?:.*\/)?([^/]+)$/.exec(address.pathname)?.[1]
+  return file ? decodePercent(file) : address.host
+}
+
 export function HtmlViewer({ file, revision }: { file: PanelFile; revision: string }) {
   return <PageFrame src={file.rawURL + file.suffix} title={file.name} revision={revision} className="bg-white" />
 }
 
 // A web page of a folder, running in a frame. It cannot touch the console: the sandbox makes it an origin of its own, and the console's
-// policy (frame-src 'self', internal/server/webui) keeps the frame from showing another site. A link to another site asks the person.
+// policy (frame-src 'self', internal/server/webui) keeps the frame from showing another site. A link that is not to another page of the
+// folder asks the person.
 export function PageFrame({ src, title, revision = '', className }: { src: string; title: string; revision?: string; className?: string }) {
   const [attempt, setAttempt] = useState(0)
   const wanted = `${revision}\n${attempt}\n${src}`
@@ -108,12 +116,12 @@ export function PageFrame({ src, title, revision = '', className }: { src: strin
           style={frame.id === visible ? undefined : { visibility: 'hidden' }}
         />
       ))}
-      <LeaveQuestion address={question} onClose={closeQuestion} />
+      <LeaveQuestion address={question} src={src} onClose={closeQuestion} />
     </div>
   )
 }
 
-function LeaveQuestion({ address, onClose }: { address: URL | null; onClose: () => void }) {
+function LeaveQuestion({ address, src, onClose }: { address: URL | null; src: string; onClose: () => void }) {
   // The address stays while the dialog closes.
   const [last, setLast] = useState(address)
   if (address && address !== last) setLast(address)
@@ -124,7 +132,7 @@ function LeaveQuestion({ address, onClose }: { address: URL | null; onClose: () 
         <AlertDialogContent kind="confirm" className="data-[size=default]:sm:max-w-[470px]" paperClassName="gap-3.5">
           <AlertDialogHeader className="gap-3">
             <AlertDialogTitle className="pr-12 leading-[1.2] break-words">
-              {last.protocol === 'mailto:' ? copy.writeTo(decodePercent(last.pathname)) : copy.openSite(last.host)}
+              {last.protocol === 'mailto:' ? copy.writeTo(nameOf(last, src)) : copy.open(nameOf(last, src))}
             </AlertDialogTitle>
             <AlertDialogDescription className="text-[14.5px] leading-[1.75]">{copy.leaves}</AlertDialogDescription>
           </AlertDialogHeader>
@@ -132,7 +140,7 @@ function LeaveQuestion({ address, onClose }: { address: URL | null; onClose: () 
           <AlertDialogFooter className="mt-2">
             <AlertDialogCancel>{t.common.cancel}</AlertDialogCancel>
             <Button asChild>
-              <a href={last.href} target="_blank" rel="noopener noreferrer" onClick={onClose}>{copy.open}</a>
+              <a href={last.href} target="_blank" rel="noopener noreferrer" onClick={onClose}>{copy.inBrowser}</a>
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>
