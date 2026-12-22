@@ -14,6 +14,7 @@ import { segmentedClass, segmentedItemClass } from '@/lib/segmented'
 import { cn } from '@/lib/utils'
 import { Spark } from './charts'
 import { estimateCost } from './pricing'
+import { RuntimeQuotasCard } from './RuntimeQuotasCard'
 import {
   BusyCard,
   ContextCard,
@@ -340,12 +341,15 @@ function StatsBody({
   const report = stats.data
   if (isEmpty(report)) {
     return (
-      <p
-        role="status"
-        className="rounded-card border border-hairline-strong bg-surface-subtle px-5 py-8 text-center text-[15px] font-medium text-ink-700"
-      >
-        {text.empty}
-      </p>
+      <div id={`stats-panel-${tab}`} role="tabpanel" className="flex flex-col gap-4">
+        {tab === 'usage' && <RuntimeQuotasCard hideWhenEmpty />}
+        <p
+          role="status"
+          className="rounded-card border border-hairline-strong bg-surface-subtle px-5 py-8 text-center text-[15px] font-medium text-ink-700"
+        >
+          {text.empty}
+        </p>
+      </div>
     )
   }
 
@@ -359,6 +363,7 @@ function StatsBody({
     >
       {tab === 'usage' && (
         <>
+          <RuntimeQuotasCard />
           <MetricStrip label={text.kpis.label} items={usageMetrics(report)} />
           <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
             <OriginsCard report={report} axis={axis} />

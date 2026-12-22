@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"loop-now/internal/procgroup"
 	"loop-now/internal/server/codexcli"
 )
 
@@ -95,9 +96,11 @@ func run(ctx context.Context, bin string, env []string, args ...string) ([]byte,
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Env = env
 	cmd.Dir = os.TempDir()
+	cmd.Cancel = procgroup.Cancel(cmd)
+	cmd.WaitDelay = 5 * time.Second
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
+	if err := procgroup.Run(cmd); err != nil {
 		if msg := strings.TrimSpace(stderr.String() + "\n" + stdout.String()); msg != "" {
 			return stdout.Bytes(), errors.New(msg)
 		}
@@ -138,12 +141,16 @@ func GrokLogin(ctx context.Context, bin string, env []string) string {
 	switch {
 	case strings.Contains(first, "You are logged in"):
 		return LoggedIn
-	case strings.Contains(strings.ToLower(first), "not logged in"):
-		return LoggedOut
-	case err != nil && strings.Contains(strings.ToLower(err.Error()), "not logged in"):
+	case saysLoggedOut(first), err != nil && saysLoggedOut(err.Error()):
 		return LoggedOut
 	}
 	return Unknown
+}
+
+// saysLoggedOut knows Grok's words for a missing login: "not logged in", and "not authenticated" in newer versions.
+func saysLoggedOut(said string) bool {
+	said = strings.ToLower(said)
+	return strings.Contains(said, "not logged in") || strings.Contains(said, "not authenticated")
 }
 
 // Model is one model agy models lists.

@@ -1,6 +1,6 @@
 import type { Messages } from '..'
 import { plural } from '../format'
-import { formatCompact, formatCount as grouped } from './format'
+import { formatCompact, formatCount as grouped, formatMonthDayClock } from './format'
 
 const oneDecimal = (value: number) => grouped(Math.round(value * 10) / 10)
 const n = (count: number, one: string, other: string) => `${grouped(count)} ${plural('en-US', count, { one, other })}`
@@ -252,5 +252,38 @@ export const stats = {
     peak: (hour: number, value: string) => `${hour}:00 · ${value}`,
     value: (value: number) => oneDecimal(value),
     label: (peak: string | null) => `Average concurrent replies by hour${peak ? `; peak at ${peak}` : ''}`,
+  },
+
+  quotas: {
+    title: 'Local CLI plan left',
+    scopeNote: 'Logins on this computer; unaffected by project or period',
+    refresh: 'Refresh',
+    refreshing: 'Reading…',
+    reading: 'Reading…',
+    empty: 'No CLI that reports plan limits is installed on this computer.',
+    week: (pct: number) => `${pct}% left this week`,
+    fiveHours: (pct: number) => `${pct}% left (5h)`,
+    month: (pct: number) => `${pct}% left this month`,
+    other: (pct: number) => `${pct}% left`,
+    low: 'Low',
+    depleted: 'None left',
+    justNow: 'Read just now',
+    minutesAgo: (n: number) => `Read ${n}m ago`,
+    hoursAgo: (n: number) => `Read ${n}h ago`,
+    ageJustNow: 'just now',
+    ageMinutes: (n: number) => `${n}m ago`,
+    ageHours: (n: number) => `${n}h ago`,
+    resetsTime: (time: string) => `Resets ${time}`,
+    resetsDate: (time: string) => `Resets ${formatMonthDayClock(time)}`,
+    resetsDayTime: (day: string, time: string) => `Resets ${day} ${time}`,
+    weekdays: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as readonly string[],
+    readFailedStale: (age: string) => `Refresh failed; showing figures from ${age}`,
+    reasons: {
+      logged_out: 'Not signed in on this computer; sign in from a terminal to check.',
+      login_unknown: 'Sign-in status on this computer is unknown, so it was not checked.',
+      no_plan: 'This sign-in has no periodic plan limits.',
+      version_unsupported: 'The installed version is too old to report plan limits.',
+      read_failed: 'Could not read right now; click Refresh to try again.',
+    },
   },
 } satisfies Messages['stats']

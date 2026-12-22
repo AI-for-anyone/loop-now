@@ -3,7 +3,7 @@ import { setupServer } from 'msw/node'
 import { apiUrl, context, defaultProject, errorBody, projectsUrl, unknownEndpointBody } from './api'
 import { emptyProjectCredentialHandlers } from './project-credentials'
 import { commandList } from './commands'
-import { runtimeDefinitions, runtimeList } from './runtimes'
+import { runtimeDefinitions, runtimeList, runtimeQuotaList } from './runtimes'
 import { automaticSettings } from './text-generation'
 import { emptyCallStats } from './call-stats'
 
@@ -19,6 +19,8 @@ export const server = setupServer(
   http.get(apiUrl('/agents/:agentId/commands'), () => HttpResponse.json(commandList())),
   // Runtimes: by default Pi and Claude Code are installed and logged in.
   http.get(apiUrl('/runtimes'), () => HttpResponse.json(runtimeList())),
+  // Runtime plan quotas: empty by default; quota tests override with server.use.
+  http.get(apiUrl('/runtime-quotas'), () => HttpResponse.json(runtimeQuotaList())),
   // A provider's models: none by default (the message box's runner chip reads those of the Agent's provider); tests that need models
   // register catalogHandlers or their own.
   http.get(apiUrl('/model-providers/:providerId/models'), ({ params }) => HttpResponse.json({ providerId: String(params.providerId), models: [] })),

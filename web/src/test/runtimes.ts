@@ -14,6 +14,11 @@ export function runtimeList(claudeCode: Partial<Schemas['RuntimeStatus']> = {}, 
   return { runtimes: [runtimeStatus('pi', pi), runtimeStatus('claude-code', claudeCode)] }
 }
 
+// Default fixture for GET /runtime-quotas: empty list so existing tests do not depend on quota figures unless they override it.
+export function runtimeQuotaList(quotas: Schemas['RuntimeQuota'][] = []): Schemas['RuntimeQuotaList'] {
+  return { quotas }
+}
+
 // Fixture for GET /runtime-definitions: the two runtimes as the server defines them. Pi is a CLI on this computer like Claude Code, with
 // its own login; it runs every model provider no other runtime lists (isDefault).
 export function runtimeDefinitions(): Schemas['RuntimeDefinitionList'] {

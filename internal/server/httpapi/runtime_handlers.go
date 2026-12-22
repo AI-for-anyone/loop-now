@@ -49,14 +49,10 @@ func (s *Server) listRuntimeDefinitions(w http.ResponseWriter, _ *http.Request) 
 
 // listRuntimes reports whether each Agent runtime is available on this machine; refresh=true bypasses the cache.
 func (s *Server) listRuntimes(w http.ResponseWriter, r *http.Request) {
-	refresh := false
-	if v := r.URL.Query().Get("refresh"); v != "" {
-		b, err := strconv.ParseBool(v)
-		if err != nil {
-			s.fail(w, r, apperr.Invalid("refresh", "Must be true or false."))
-			return
-		}
-		refresh = b
+	refresh, err := refreshParam(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
 	}
 	switch {
 	case refresh && s.RefreshLocalModels != nil:
@@ -71,4 +67,32 @@ func (s *Server) listRuntimes(w http.ResponseWriter, r *http.Request) {
 		list = s.Runtimes.List(r.Context(), refresh)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"runtimes": list})
+}
+
+// listRuntimeQuotas answers what is known of how much of each CLI's plan is left, and has the CLIs that are due asked in
+// the background; refresh=true makes them due sooner. It never waits for a CLI.
+func (s *Server) listRuntimeQuotas(w http.ResponseWriter, r *http.Request) {
+	refresh, err := refreshParam(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	list := []runtimes.Quota{}
+	if s.RuntimeQuotas != nil {
+		list = s.RuntimeQuotas.List(refresh)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"quotas": list})
+}
+
+// refreshParam reads the refresh query parameter; false when it is not given.
+func refreshParam(r *http.Request) (bool, error) {
+	v := r.URL.Query().Get("refresh")
+	if v == "" {
+		return false, nil
+	}
+	refresh, err := strconv.ParseBool(v)
+	if err != nil {
+		return false, apperr.Invalid("refresh", "Must be true or false.")
+	}
+	return refresh, nil
 }
