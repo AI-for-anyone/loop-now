@@ -3,7 +3,9 @@ package httpapi_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
+	"time"
 
 	"loop-now/internal/server/acpcli"
 	"loop-now/internal/server/claudecli"
@@ -122,5 +124,39 @@ func TestRuntimesRefreshReadsModelsAgain(t *testing.T) {
 	e.expect(200, "GET", "/runtimes?refresh=true", nil)
 	if calls != 1 {
 		t.Fatalf("refresh=true reads the models again: %d", calls)
+	}
+}
+
+// GET /runtime-quotas is console only: per the contract it lists the CLIs that can tell their plan, in the registry's
+// order, and does not wait for them; refresh must be a boolean.
+func TestListRuntimeQuotas(t *testing.T) {
+	e := newEnv(t)
+	type list struct {
+		Quotas []runtimes.Quota `json:"quotas"`
+	}
+	if got := decode[list](t, e.expect(200, "GET", "/runtime-quotas", nil)); len(got.Quotas) != 0 {
+		t.Fatalf("without a reader: %+v", got)
+	}
+	e.api.RuntimeQuotas = &runtimes.Quotas{TempDir: t.TempDir(), Checker: &runtimes.Checker{UserPath: func(context.Context) []string { return []string{t.TempDir()} }}}
+	t.Cleanup(func() { e.api.RuntimeQuotas.Close(context.Background()) })
+	e.expect(422, "GET", "/runtime-quotas?refresh=maybe", nil, "X-Contract-Invalid-Request", "1")
+	got := decode[list](t, e.expect(200, "GET", "/runtime-quotas?refresh=true", nil))
+	var ids []string
+	for _, q := range got.Quotas {
+		ids = append(ids, q.Runtime)
+	}
+	if fmt.Sprint(ids) != "[claude-code codex grok antigravity]" {
+		t.Fatalf("listed: %v", ids)
+	}
+	for deadline := time.Now().Add(10 * time.Second); slices.ContainsFunc(got.Quotas, func(q runtimes.Quota) bool { return q.Reading }); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("still reading: %+v", got)
+		}
+		got = decode[list](t, e.expect(200, "GET", "/runtime-quotas", nil))
+	}
+	for _, q := range got.Quotas {
+		if q.Reason == nil || *q.Reason != "not_found" {
+			t.Fatalf("%s is not installed: %+v", q.Runtime, q)
+		}
 	}
 }

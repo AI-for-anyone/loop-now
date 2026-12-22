@@ -580,6 +580,7 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 			CodexEnv: a.Executor.CodexHelperEnv, CodexBin: o.CodexBin, ACPEnv: a.Executor.ACPHelperEnv, GrokBin: o.GrokBin, AntigravityBin: o.AntigravityBin,
 			PiEnv: a.Executor.PiHelperEnv, PiBin: o.PiBin, PiLogin: a.Executor.PiLoginState},
 	}
+	a.API.RuntimeQuotas = &runtimes.Quotas{Checker: a.API.Runtimes, Log: log}
 	// Writing with AI uses the local CLIs' own logins, their status (with its cache) and their live model lists, which
 	// are read again in the background when they have grown old, as on GET /runtimes.
 	a.API.TextGeneration = &textgen.Service{Store: a.Store, Models: models, Runner: a.Executor, Log: log,
@@ -830,6 +831,10 @@ func (a *App) Shutdown(ctx context.Context) error {
 		if err := a.http.Shutdown(ctx); err != nil {
 			_ = a.http.Close()
 		}
+	}
+	if a.API != nil && a.API.RuntimeQuotas != nil {
+		// Reads of the CLIs' plans outlive the requests that started them; their processes end here.
+		a.API.RuntimeQuotas.Close(ctx)
 	}
 	if a.PluginHost != nil {
 		errs = append(errs, a.PluginHost.Stop(ctx))

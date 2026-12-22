@@ -3,6 +3,8 @@ package codexapp
 import (
 	"context"
 	"errors"
+	"maps"
+	"slices"
 )
 
 // InitializeResult is what initialize reports.
@@ -241,4 +243,66 @@ func (c *Client) ListModels(ctx context.Context) ([]Model, error) {
 		cursor = *page.NextCursor
 	}
 	return out, nil
+}
+
+// RateLimitWindow is one window of a limit of the login's plan: how much of it is used, how long it is and when it
+// starts anew (Unix seconds); the last two are nil when Codex does not say.
+type RateLimitWindow struct {
+	UsedPercent        float64 `json:"usedPercent"`
+	WindowDurationMins *int64  `json:"windowDurationMins"`
+	ResetsAt           *int64  `json:"resetsAt"`
+}
+
+// RateLimit is one limit of the login's plan with its windows, in Codex's order (primary, then secondary). Name is empty
+// when Codex gives the limit none; Main is the one Codex shows as the login's own, besides which it may have others.
+type RateLimit struct {
+	ID, Name string
+	Main     bool
+	Windows  []RateLimitWindow
+}
+
+// RateLimits returns the limits of the login's plan (account/rateLimits/read), the main one first and the others by id.
+// It uses nothing of the plan. A login without a ChatGPT plan is an *RPCError.
+func (c *Client) RateLimits(ctx context.Context) ([]RateLimit, error) {
+	type snapshot struct {
+		LimitID   *string          `json:"limitId"`
+		LimitName *string          `json:"limitName"`
+		Primary   *RateLimitWindow `json:"primary"`
+		Secondary *RateLimitWindow `json:"secondary"`
+	}
+	var out struct {
+		RateLimits          *snapshot            `json:"rateLimits"`
+		RateLimitsByLimitID map[string]*snapshot `json:"rateLimitsByLimitId"`
+	}
+	if err := c.Call(ctx, "account/rateLimits/read", nil, &out); err != nil {
+		return nil, err
+	}
+	if out.RateLimits == nil {
+		return nil, errors.New("codexapp: the account/rateLimits/read response has no rateLimits")
+	}
+	limit := func(id string, s *snapshot) RateLimit {
+		l := RateLimit{ID: id}
+		if s.LimitName != nil {
+			l.Name = *s.LimitName
+		}
+		for _, w := range []*RateLimitWindow{s.Primary, s.Secondary} {
+			if w != nil {
+				l.Windows = append(l.Windows, *w)
+			}
+		}
+		return l
+	}
+	mainID := "codex"
+	if out.RateLimits.LimitID != nil && *out.RateLimits.LimitID != "" {
+		mainID = *out.RateLimits.LimitID
+	}
+	first := limit(mainID, out.RateLimits)
+	first.Main = true
+	limits := []RateLimit{first}
+	for _, id := range slices.Sorted(maps.Keys(out.RateLimitsByLimitID)) {
+		if s := out.RateLimitsByLimitID[id]; id != mainID && s != nil {
+			limits = append(limits, limit(id, s))
+		}
+	}
+	return limits, nil
 }

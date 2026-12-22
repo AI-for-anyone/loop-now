@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"loop-now/internal/procgroup"
 	"loop-now/internal/server/codexcli"
 )
 
@@ -95,6 +96,9 @@ func run(ctx context.Context, bin string, env []string, args ...string) ([]byte,
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Env = env
 	cmd.Dir = os.TempDir()
+	cmd.Cancel = procgroup.Cancel(cmd)
+	cmd.WaitDelay = 5 * time.Second
+	procgroup.Configure(cmd)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {

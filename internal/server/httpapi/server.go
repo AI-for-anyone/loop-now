@@ -63,6 +63,8 @@ type Options struct {
 type Server struct {
 	// Runtimes reports whether Agent runtimes are available on this machine; when nil the list is empty.
 	Runtimes *runtimes.Checker
+	// RuntimeQuotas reads how much of each CLI's plan is left; when nil the list is empty.
+	RuntimeQuotas *runtimes.Quotas
 	// RefreshLocalModels reads the model lists of the local CLIs again (the models the local Codex lists); GET
 	// /runtimes?refresh=true calls it first. nil does nothing.
 	RefreshLocalModels func(ctx context.Context)
