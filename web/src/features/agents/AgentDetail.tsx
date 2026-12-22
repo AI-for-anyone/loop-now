@@ -45,9 +45,8 @@ function StatusDot({ state }: { state: AgentStickerState }) {
       )}
     >
       <span aria-hidden="true" className={cn('size-[7px] shrink-0 rounded-full', tone === 'busy' ? 'bg-status-busy' : 'bg-green')} />
-      {/* Beside an open file panel the bar can be too narrow for the words: the dot keeps saying it. */}
-      <span className="shrink-0 nav:@max-[540px]:sr-only">{label}</span>
-      {phase && <span className="min-w-0 truncate font-medium text-ink-700 nav:@max-[540px]:sr-only">{phase}</span>}
+      <span className="shrink-0">{label}</span>
+      {phase && <span className="min-w-0 truncate font-medium text-ink-700">{phase}</span>}
     </span>
   )
 }
@@ -159,19 +158,20 @@ function AgentDetailView({
 
   return (
     // One thin header bar (48px on wide screens) directly above the full-bleed sheet shared by all four tabs.
-    // On phone width it becomes two short lines (name + status + "..." on row 1; horizontally scrollable tabs on row 2),
-    // while keeping DOM and keyboard focus order as: name area, tabs, "...".
+    // On phone width, and where an open file panel leaves the bar too little room, it becomes two short lines (name + status + "..." on
+    // row 1; horizontally scrollable tabs on row 2), while keeping DOM and keyboard focus order as: name area, tabs, "...".
     <div className="flex h-full min-h-0 flex-col">
+      <div className="@container shrink-0">
       <header
         data-agent-header
         className={cn(
-          '@container grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 border-b border-hairline bg-surface-canvas px-3.5 py-1.5 nav:flex nav:h-12 nav:flex-nowrap nav:items-center nav:gap-3 nav:px-6 nav:py-0',
+          'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 border-b border-hairline bg-surface-canvas px-3.5 py-1.5 nav:@min-[540px]:flex nav:@min-[540px]:h-12 nav:@min-[540px]:flex-nowrap nav:@min-[540px]:gap-3 nav:@min-[540px]:px-6 nav:@min-[540px]:py-0',
           desktop && 'window-drag',
           collapsed && desktop && 'nav:pl-[84px]',
           phone && 'hidden',
         )}
       >
-        <div data-agent-identity className="col-start-1 row-start-1 flex min-w-0 items-center gap-2 nav:flex-1">
+        <div data-agent-identity className="col-start-1 row-start-1 flex min-w-0 items-center gap-2 nav:@min-[540px]:flex-1">
           <SidebarExpandButton />
           <RuntimeMark runtime={agent.runtime} />
           <h1 title={agent.name} className="min-w-0 truncate text-[16px] leading-6 font-semibold tracking-[-0.01em] text-ink">
@@ -183,7 +183,7 @@ function AgentDetailView({
         <HeaderTabs
           aria-label={agent.name}
           data-agent-tabs=""
-          className="col-span-2 row-start-2 flex nav:inline-flex"
+          className="col-span-2 row-start-2 flex nav:@min-[540px]:inline-flex"
           items={[
             { key: 'chat', label: t.agents.tabs.chat, to: agentPath(scope, agent.id, 'chat') },
             { key: 'config', label: t.agents.tabs.config, to: agentPath(scope, agent.id, 'config') },
@@ -191,9 +191,10 @@ function AgentDetailView({
             { key: 'inbox', label: t.agents.tabs.inbox, to: agentPath(scope, agent.id, 'inbox') },
           ]}
         />
-        <ComputerSwitcher placement="desktop" className="max-nav:hidden nav:shrink-0 nav:@max-[540px]:hidden" />
+        <ComputerSwitcher placement="desktop" className="hidden nav:@min-[540px]:inline-flex nav:shrink-0" />
         <AgentHeaderMenu key={agent.id} agent={agent} scope={scope} className="window-no-drag col-start-2 row-start-1 nav:shrink-0" />
       </header>
+      </div>
       {phone && otherTab && (
         <>
           <PhoneBar

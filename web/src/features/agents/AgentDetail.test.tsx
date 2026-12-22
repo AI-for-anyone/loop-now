@@ -213,7 +213,7 @@ describe('Header bar and tabs', () => {
   it('shows the Agent name in normal semibold text (no display font, no shadow), Manager chip, status dot and four compact tabs, with no breadcrumb, model tag, runtime badge or overprint deco', async () => {
     const agent = makeAgent({ name: 'manager', isManager: true, runtime: 'claude-code', model: { provider: 'claude-code', modelId: 'opus' }, address: 'test-org/test-project/manager' })
     const { title, header } = await open(agent)
-    expect(header).toHaveClass('nav:flex', 'nav:h-12', 'nav:items-center')
+    expect(header).toHaveClass('nav:@min-[540px]:flex', 'nav:@min-[540px]:h-12', 'items-center')
     expect(title).toHaveClass('text-[16px]', 'font-semibold', 'text-ink')
     expect(title).not.toHaveClass('font-display-cn')
     expect(title.className).not.toMatch(/text-shadow/)
@@ -280,13 +280,15 @@ describe('Header bar and tabs', () => {
     }
   })
 
-  it('phone layout: two short lines with identity + More on row 1 and horizontally scrollable tabs on row 2', async () => {
+  it('phone layout, also beside an open file panel that leaves little room: two short lines with identity + More on row 1 and horizontally scrollable tabs on row 2', async () => {
     const { title, header } = await open(makeAgent({ name: 'Agent A' }))
     const identity = title.closest('[data-agent-identity]')!
     const tabs = within(header).getByRole('navigation', { name: 'Agent A' })
     const more = within(header).getByRole('button', { name: 'More' })
 
-    expect(header).toHaveClass('grid', 'grid-cols-[minmax(0,1fr)_auto]', 'nav:flex', 'nav:h-12')
+    expect(header).toHaveClass('grid', 'grid-cols-[minmax(0,1fr)_auto]', 'nav:@min-[540px]:flex', 'nav:@min-[540px]:h-12')
+    // The room is that of the page beside the panel, not of the window.
+    expect(header.parentElement).toHaveClass('@container')
     expect(identity).toHaveClass('col-start-1', 'row-start-1')
     expect(tabs).toHaveClass('col-span-2', 'row-start-2', 'max-nav:overflow-x-auto')
     expect(more).toHaveClass('col-start-2', 'row-start-1')
@@ -355,12 +357,12 @@ describe('Header bar and tabs', () => {
   it('the sheet starts directly under the bar with no outer margin, thick border or drop shadow; the bar is outside the sheet and keeps phone two-row layout', async () => {
     const { header } = await open(makeAgent({ name: 'Agent A' }))
     const tabs = within(header).getByRole('navigation', { name: 'Agent A' })
-    const frame = header.parentElement as HTMLElement
+    const frame = header.parentElement!.parentElement as HTMLElement
     expect(frame).toHaveClass('flex', 'h-full', 'min-h-0', 'flex-col')
     expect(frame).not.toHaveClass('px-[clamp(14px,2.4vw,34px)]', 'pb-[26px]', 'max-nav:pb-4')
-    expect(header).toHaveClass('px-3.5', 'nav:px-6', 'grid-cols-[minmax(0,1fr)_auto]')
+    expect(header).toHaveClass('px-3.5', 'nav:@min-[540px]:px-6', 'grid-cols-[minmax(0,1fr)_auto]')
     expect(header).not.toHaveClass('mr-1.5')
-    const sheet = header.nextElementSibling as HTMLElement
+    const sheet = header.parentElement!.nextElementSibling as HTMLElement
     expect(sheet).toHaveAttribute('data-sheet')
     expect(sheet).toHaveClass('bg-surface-canvas', 'riso-grain')
     expect(sheet).not.toHaveClass('border-2', 'rounded-panel', 'shadow-print-dialog', 'mr-1.5')
@@ -372,7 +374,7 @@ describe('Header bar and tabs', () => {
 
   it('the conversation panel under the bar uses a centered 960px message column', async () => {
     const { header } = await open(makeAgent({ name: 'Agent A' }), 'chat')
-    const sheet = header.nextElementSibling as HTMLElement
+    const sheet = header.parentElement!.nextElementSibling as HTMLElement
     const log = await within(sheet).findByRole('log', { name: 'Conversation' })
     const column = log.querySelector('[data-message-column]')!
     expect(column).toHaveClass('mx-auto', 'w-full', 'max-w-[960px]', 'px-4', 'pt-4', 'pb-6', 'sm:px-6')

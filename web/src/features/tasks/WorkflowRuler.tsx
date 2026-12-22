@@ -747,8 +747,8 @@ function StepChip({
   )
 }
 
-// Narrow screens (< lg, when the left step rail is hidden): horizontally scrollable step chips plus inline visit/attempt pills
-// for the selected step so narrow screens retain full visit switching.
+// Where the left step rail is hidden (screens < lg, or a page with an open file panel beside it): horizontally scrollable step chips plus inline visit/attempt pills
+// for the selected step so full visit switching stays available.
 export function WorkflowChips({
   detail,
   selected,
@@ -768,7 +768,7 @@ export function WorkflowChips({
   }, [selected])
 
   return (
-    <div className="flex shrink-0 flex-col gap-1.5 border-b border-hairline bg-surface-subtle/30 px-3 py-2 lg:hidden">
+    <div className="flex shrink-0 flex-col gap-1.5 border-b border-hairline bg-surface-subtle/30 px-3 py-2">
       <nav ref={row} aria-label={t.tasks.workflow} data-workflow-chips className="flex shrink-0 items-center gap-1.5 overflow-x-auto no-scrollbar">
         {layout.items.map((item) => {
           if (item.kind === 'step') {

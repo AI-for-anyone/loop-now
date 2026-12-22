@@ -14,6 +14,7 @@ import { TaskInstanceSleeps } from '@/features/sleep/TaskInstanceSleeps'
 import { t } from '@/i18n'
 import { isNotFound } from '@/lib/errors'
 import { projectBase } from '@/lib/scope'
+import { useElementWidth } from '@/lib/use-element-width'
 import { narrowQuery, useMediaQuery, usePhoneShell } from '@/lib/use-media-query'
 import { BottomSheet } from '@/features/phone/BottomSheet'
 import { barButtonClass } from '@/features/phone/phone-shell'
@@ -24,11 +25,13 @@ import { TaskActions } from './TaskActions'
 import { TaskBadge } from './TaskBadge'
 import { TaskWorkspace } from './TaskWorkspace'
 import { useTaskLive } from './useTaskLive'
-import { currentNodesOf, stepNumber, taskEnded } from './workflow-steps'
+import { currentNodesOf, stepNumber, taskEnded, workflowRailWidth } from './workflow-steps'
 import { WorkflowChips, WorkflowRuler } from './WorkflowRuler'
 
 // Breakpoint matching Tailwind's lg (1024px) where the 216px left step rail collapses to horizontal WorkflowChips.
 const compactRailQuery = '(width < 64rem)'
+// The least width of a step's record beside the rail. With less (an open file panel takes its part) the rail gives way to the chips too.
+const RECORD_MIN = 340
 
 export function TaskDetail() {
   const { taskId = '' } = useParams()
@@ -38,7 +41,7 @@ export function TaskDetail() {
   const agents = useAgents(scope.kind === 'project' ? scope.project.id : null)
   const belowLg = useMediaQuery(compactRailQuery)
   const belowNav = useMediaQuery(narrowQuery)
-  const narrow = belowLg || belowNav
+  const [page, pageWidth] = useElementWidth<HTMLDivElement>()
   // Phone shell: the task's title and state in the top bar with a way back to the list; its actions and workspace behind ⋯.
   const phone = usePhoneShell()
   const [moreOpen, setMoreOpen] = useState(false)
@@ -146,8 +149,11 @@ export function TaskDetail() {
     </>
   )
 
+  const railGivesWay = pageWidth !== null && pageWidth < workflowRailWidth(detail) + RECORD_MIN
+  const narrow = belowLg || belowNav || railGivesWay
+
   return (
-    <PageFrame>
+    <PageFrame ref={page}>
       <PageHeader
         crumbs={[
           { label: project.name, to: projectBase(project.name) },
@@ -273,7 +279,7 @@ export function TaskDetail() {
         </button>
       )}
       <Sheet className="min-h-0 flex-1 flex-row">
-        <WorkflowRuler detail={detail} selected={step} record={node?.id} onSelect={select} onRecord={viewRecord} agentName={agentName} />
+        {!railGivesWay && <WorkflowRuler detail={detail} selected={step} record={node?.id} onSelect={select} onRecord={viewRecord} agentName={agentName} />}
         {explicitRecord && !node ? (
           <EmptyPane>
             <p role="alert">{t.tasks.invalidRecord}</p>

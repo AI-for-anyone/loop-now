@@ -167,6 +167,12 @@ export function workflowSteps(detail: Detail): StepView[] {
   })
 }
 
+// The least width of the left step rail for a task's flow, in pixels (WorkflowRuler's railWidth).
+export function workflowRailWidth(detail: Detail): number {
+  const layout = workflowLayout(detail)
+  return !layout.hasForks ? 216 : layout.maxLanes === 2 ? 344 : 396
+}
+
 // Compute the structured layout of a workflow: sequential steps when there are no forks, or trunk steps interleaved with
 // side-by-side parallel ForkBlocks when workflow.forks is present. Mirrors internal/server/workflow/fork.go.
 export function workflowLayout(detail: Detail): WorkflowLayout {
