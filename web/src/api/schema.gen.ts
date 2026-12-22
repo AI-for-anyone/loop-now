@@ -1958,8 +1958,9 @@ export interface paths {
          *     with the current headers instead of keeping the cached sandbox.
          *
          *     An HTML file requested for a frame (`Sec-Fetch-Dest: iframe`), which is how the console previews it, has a small
-         *     script added at its end, so that a link to another site does not replace the preview: the script catches clicks on
-         *     such links and `window.open`, and posts the address to the page around the frame, which asks the person. It runs
+         *     script added at its end, so that a link to anything but another page of the folder (another site, a file the frame
+         *     cannot show or save) does not replace the preview: the script catches clicks on such links and `window.open`, and
+         *     posts the address to the page around the frame, which asks the person. It runs
          *     inside the sandbox and gives the page nothing it could not do itself; in a frame that is not the console's preview,
          *     such as one inside another page, it does nothing. That page has an `ETag` of its own and no `Last-Modified`. HTML
          *     responses carry `Vary: Sec-Fetch-Dest`; for every other request (a tab of its own, `fetch`) an HTML file is byte for
@@ -4435,8 +4436,9 @@ export interface paths {
          *     with the current headers instead of keeping the cached sandbox.
          *
          *     An HTML file requested for a frame (`Sec-Fetch-Dest: iframe`), which is how the console previews it, has a small
-         *     script added at its end, so that a link to another site does not replace the preview: the script catches clicks on
-         *     such links and `window.open`, and posts the address to the page around the frame, which asks the person. It runs
+         *     script added at its end, so that a link to anything but another page of the folder (another site, a file the frame
+         *     cannot show or save) does not replace the preview: the script catches clicks on such links and `window.open`, and
+         *     posts the address to the page around the frame, which asks the person. It runs
          *     inside the sandbox and gives the page nothing it could not do itself; in a frame that is not the console's preview,
          *     such as one inside another page, it does nothing. That page has an `ETag` of its own and no `Last-Modified`. HTML
          *     responses carry `Vary: Sec-Fetch-Dest`; for every other request (a tab of its own, `fetch`) an HTML file is byte for
