@@ -6,6 +6,8 @@ import rehypeHighlight from 'rehype-highlight'
 import remarkCjkFriendly from 'remark-cjk-friendly/parseOnly'
 import remarkCjkFriendlyGfmStrikethrough from 'remark-cjk-friendly-gfm-strikethrough/parseOnly'
 import remarkGfm from 'remark-gfm'
+import { isPlainClick, useOpenFile } from '@/features/file-panel/open-file'
+import { panelFile } from '@/features/file-panel/types'
 import { ImagePreviewDialog } from '@/features/images/ImagePreview'
 import { cn } from '@/lib/utils'
 import { FileCardList, LocalFileCardStrip, MediaCard, MissingFileCard } from './FileCards'
@@ -256,6 +258,7 @@ function LocalFileLink({
   const folder = useContext(ReplyFolder)
   const { streaming } = useContext(MarkdownSource)
   const store = useContext(ProbeStore)
+  const openFile = useOpenFile()
   const status = useLocalEntryStatus(folder, relativePath, trailingSlash, streaming, store, anchored)
   const fromLink = origin === 'link'
   const certain = origin === 'link' || origin === 'code-certain' || origin === 'bare-certain'
@@ -283,6 +286,13 @@ function LocalFileLink({
         rel="noopener noreferrer"
         title={title ?? t.folders.openInNewTab}
         data-md-raw-link={at}
+        onClick={(event) => {
+          if (!openFile || !isPlainClick(event)) return
+          const target = panelFile(folder, at, suffix)
+          if (!target) return
+          event.preventDefault()
+          openFile(target)
+        }}
       >
         <InsideLink.Provider value={true}>{children}</InsideLink.Provider>
       </a>

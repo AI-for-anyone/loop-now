@@ -2,7 +2,8 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { OpenFileContext } from '@/features/file-panel/open-file'
 import { apiUrl } from '@/test/api'
 import { server } from '@/test/server'
 import type { ReplyFolderContext } from './local-images'
@@ -242,7 +243,7 @@ describe('Reply file cards', () => {
     expect(actionsWrap).toHaveAttribute('data-md-file-card-actions', 'visible')
 
     const folderBtn = within(card).getByRole('link', { name: 'Show in folder' })
-    const openBtn = within(card).getByRole('link', { name: 'Open in new tab' })
+    const openBtn = within(card).getByRole('link', { name: 'Open in browser' })
     expect(folderBtn).toHaveAttribute('href', folder.folderLink!('docs/spec.pdf'))
     expect(openBtn).toHaveAttribute('href', folder.rawURL!('docs/spec.pdf'))
     expect(openBtn).toHaveAttribute('target', '_blank')
@@ -276,7 +277,7 @@ describe('Reply file cards', () => {
       return el!
     })
     expect(within(card).queryByRole('link', { name: 'Show in folder' })).toBeNull()
-    expect(within(card).getByRole('link', { name: 'Open in new tab' })).toHaveAttribute('href', folder.rawURL!('report.html'))
+    expect(within(card).getByRole('link', { name: 'Open in browser' })).toHaveAttribute('href', folder.rawURL!('report.html'))
   })
 
   it('collapses more than 6 cards in one place and expands when clicking the remaining-count button', async () => {
@@ -313,5 +314,57 @@ describe('Reply file cards', () => {
 
     rerender(<Markdown folder={folder} cursor={false} text={`Working on [Pelican](${ROOT}/pelican.html)`} />)
     await waitFor(() => expect(container.querySelectorAll('[data-md-file-card]')).toHaveLength(1))
+  })
+
+  it('opens viewable cards and links in the file panel on plain click, while modifier clicks, archives and the browser button stay external', async () => {
+    mockRawFiles({ 'plans/plan.md': 2048, 'bundle.zip': 4096 })
+    const folder = makeFolder()
+    const openFile = vi.fn()
+    const user = userEvent.setup()
+
+    const { container } = render(
+      <OpenFileContext.Provider value={openFile}>
+        <Markdown
+          folder={folder}
+          text={`See [Plan](${ROOT}/plans/plan.md#section-2) and [Bundle](${ROOT}/bundle.zip).`}
+        />
+      </OpenFileContext.Provider>,
+    )
+
+    const planCard = await waitFor(() => {
+      const el = container.querySelector<HTMLElement>('[data-md-file-card="plans/plan.md"]')
+      expect(el).not.toBeNull()
+      return el!
+    })
+    const zipCard = container.querySelector<HTMLElement>('[data-md-file-card="bundle.zip"]')!
+
+    // Plain click on the inline Markdown link opens the panel with the #section-2 suffix.
+    await user.click(screen.getByRole('link', { name: 'Plan' }))
+    expect(openFile).toHaveBeenCalledTimes(1)
+    expect(openFile).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        path: 'plans/plan.md',
+        rawURL: folder.rawURL!('plans/plan.md'),
+        suffix: '#section-2',
+      }),
+    )
+
+    // Plain click on the file card opens the panel.
+    await user.click(planCard.querySelector('a.md-file-card-main')!)
+    expect(openFile).toHaveBeenCalledTimes(2)
+
+    // Cmd/Ctrl click leaves the click to the browser.
+    await user.keyboard('{Control>}')
+    await user.click(planCard.querySelector('a.md-file-card-main')!)
+    await user.keyboard('{/Control}')
+    expect(openFile).toHaveBeenCalledTimes(2)
+
+    // The "Open in browser" action button always leaves it to the browser.
+    await user.click(within(planCard).getByRole('link', { name: 'Open in browser' }))
+    expect(openFile).toHaveBeenCalledTimes(2)
+
+    // Non-viewable archives (.zip) are never opened in the panel.
+    await user.click(zipCard.querySelector('a.md-file-card-main')!)
+    expect(openFile).toHaveBeenCalledTimes(2)
   })
 })
