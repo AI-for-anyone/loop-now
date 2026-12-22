@@ -30,7 +30,7 @@ const overviewHandlers = () => [
 
 const project = `/p/${encodeURIComponent('test-project')}`
 const hrefs = () => sidebarLinks().map((link) => link.getAttribute('href'))
-const names = () => sidebarLinks().map((link) => link.textContent)
+const names = () => sidebarLinks().map((link) => (link.querySelector(':scope > span[title]') ?? link).textContent)
 
 describe('sidebar and page structure', () => {
   it('the root address is the overview of all projects: Overview is current, followed by Tasks, Projects tree, Platform Agents, and the bottom-left account menu', async () => {
@@ -39,7 +39,7 @@ describe('sidebar and page structure', () => {
     const user = userEvent.setup()
     renderRoutes(routes, '/')
     expect(await screen.findByRole('heading', { name: 'Overview', level: 1 })).toBeInTheDocument()
-    await within(sidebar()).findByRole('link', { name: 'Inspector' })
+    await within(sidebar()).findByRole('link', { name: /^Inspector/ })
     expect(names()).toEqual(['LOOP NOW', 'Overview', 'Tasks', 'test-project', 'Inspector'])
     expect(hrefs()).toEqual(['/', '/', '/tasks', project, `/platform/agents/${platform.id}`])
     expect(currentSidebarLinks().map((link) => link.textContent)).toEqual(['Overview'])
@@ -86,7 +86,7 @@ describe('sidebar and page structure', () => {
     server.use(...baseHandlers([agent]))
     renderRoutes(routes, defaultAgentPath(agent.id, 'config'))
     const list = await findProjectAgentsList()
-    await waitFor(() => expect(within(list).getByRole('link', { name: 'dev-helper' })).toHaveAttribute('aria-current', 'page'))
+    await waitFor(() => expect(within(list).getByRole('link', { name: /^dev-helper/ })).toHaveAttribute('aria-current', 'page'))
     expect(names()).toEqual(['LOOP NOW', 'Overview', 'Tasks', 'test-project', 'dev-helper'])
     expect(hrefs()).toEqual(['/', '/', '/tasks', project, `${project}/agents/${agent.id}`])
     expect(within(sidebar()).queryByRole('link', { name: /Inbox/ })).toBeNull()
@@ -106,7 +106,7 @@ describe('sidebar and page structure', () => {
     server.use(...baseHandlers([agent]))
     const user = userEvent.setup()
     const { router } = renderRoutes(routes, defaultAgentPath(agent.id, 'chat'))
-    await within(sidebar()).findByRole('link', { name: 'dev-helper' })
+    await within(sidebar()).findByRole('link', { name: /^dev-helper/ })
 
     await user.click(userMenuButton())
     await user.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Plugin market' }))
@@ -124,7 +124,7 @@ describe('sidebar and page structure', () => {
     server.use(http.get(platformAgentsUrl, () => HttpResponse.json({ agents: [toListItem(platform)] })), ...baseHandlers([platform]))
     renderRoutes(routes, `/platform/agents/${platform.id}/chat`)
     const list = await within(sidebar()).findByRole('list', { name: 'Platform Agents' })
-    await waitFor(() => expect(within(list).getByRole('link', { name: 'Inspector' })).toHaveAttribute('aria-current', 'page'))
+    await waitFor(() => expect(within(list).getByRole('link', { name: /^Inspector/ })).toHaveAttribute('aria-current', 'page'))
     expect(within(sidebar()).getByRole('list', { name: 'Projects' })).toHaveTextContent('test-project')
     expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull()
     expect(await screen.findByRole('heading', { name: 'Inspector', level: 1 })).toBeInTheDocument()
@@ -227,13 +227,13 @@ describe('sidebar and page structure', () => {
     server.use(...baseHandlers([agent]))
     const user = userEvent.setup()
     const { router } = renderRoutes(routes, defaultAgentPath(agent.id, 'chat'))
-    await within(sidebar()).findByRole('link', { name: 'dev-helper' })
+    await within(sidebar()).findByRole('link', { name: /^dev-helper/ })
     const menu = screen.getByRole('button', { name: 'Open navigation' })
     expect(menu).toHaveAttribute('aria-expanded', 'false')
     await user.click(menu)
     const drawer = await screen.findByRole('dialog', { name: 'Main navigation' })
     expect(menu).toHaveAttribute('aria-expanded', 'true')
-    expect(await within(drawer).findByRole('link', { name: 'dev-helper' })).toHaveAttribute('aria-current', 'page')
+    expect(await within(drawer).findByRole('link', { name: /^dev-helper/ })).toHaveAttribute('aria-current', 'page')
     await user.click(within(drawer).getByRole('link', { name: 'test-project' }))
     expect(router.state.location.pathname).toBe(project)
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Main navigation' })).toBeNull())
@@ -249,7 +249,7 @@ describe('sidebar and page structure', () => {
     server.use(...overviewHandlers(), ...projectBackend({ projects: [defaultProject, other], agents: [helper, writer] }).handlers)
     const user = userEvent.setup()
     const { router } = renderRoutes(routes, defaultAgentPath(helper.id, 'chat'))
-    await within(sidebar()).findByRole('link', { name: 'dev-helper' })
+    await within(sidebar()).findByRole('link', { name: /^dev-helper/ })
 
     // Open with ⌘K and jump directly to an Agent in another project
     await user.keyboard('{Meta>}k{/Meta}')
@@ -406,11 +406,13 @@ describe('Agent list', () => {
     const itemB = within(list).getByRole('link', { name: /^B/ })
     expect(within(itemA).getByText('Replying')).toBeInTheDocument()
     // The server carries a lost session into a new one, so an older list row that still says missing shows nothing.
-    expect(itemB).toHaveTextContent(/^B$/)
+    expect(itemB.querySelector('[data-status]')).toBeNull()
+    expect(itemB).toHaveTextContent(/^B(Runtime: Pi on this computer)?$/)
     busy = false
     focusManager.setFocused(false)
     focusManager.setFocused(true)
-    await waitFor(() => expect(itemA).toHaveTextContent(/^A$/))
+    await waitFor(() => expect(within(itemA).queryByText('Replying')).toBeNull())
+    expect(itemA.querySelector('[data-status]')).toBeNull()
     focusManager.setFocused(undefined)
   })
 

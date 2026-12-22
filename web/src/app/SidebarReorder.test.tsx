@@ -53,7 +53,7 @@ function dragTo(target: HTMLElement, from: number, y: number) {
 }
 
 const names = (list: HTMLElement) =>
-  [...list.children].filter((el) => el.hasAttribute('data-reorder-item')).map((el) => el.querySelector('a')?.textContent?.trim() ?? '')
+  [...list.children].filter((el) => el.hasAttribute('data-reorder-item')).map((el) => (el.querySelector('a > span[title]') ?? el.querySelector('a'))?.textContent?.trim() ?? '')
 
 describe('reordering the sidebar', () => {
   it('drags a project to the top with a drop line, saves the order, and a plain click still opens a row', async () => {
@@ -90,11 +90,11 @@ describe('reordering the sidebar', () => {
     const { state, loopNow, web, main, verify } = setupTree()
     renderRoutes(routes, `/p/${loopNow.name}`)
     const list = await within(sidebar()).findByRole('list', { name: t.shell.tree.projectAgents('loop-now') })
-    await within(list).findByRole('link', { name: 'loop-now-verify' })
+    await within(list).findByRole('link', { name: /^loop-now-verify/ })
     layOut(list)
 
     // Far below its project (over the projects after it): it lands last in its own list.
-    dragTo(within(list).getByRole('link', { name: 'loop-now-web' }), 0, 900)
+    dragTo(within(list).getByRole('link', { name: /^loop-now-web/ }), 0, 900)
     expect(list.querySelector('[data-drop-line]')).not.toBeNull()
     fireEvent(window, pointer('pointerup', 900))
     await waitFor(() => expect(names(list)).toEqual(['loop-now-main', 'loop-now-verify', 'loop-now-web']))
@@ -106,7 +106,7 @@ describe('reordering the sidebar', () => {
 
     // Last to first, then Escape: nothing moves, nothing is sent.
     layOut(list)
-    dragTo(within(list).getByRole('link', { name: 'loop-now-web' }), 2, 2)
+    dragTo(within(list).getByRole('link', { name: /^loop-now-web/ }), 2, 2)
     expect(list.querySelector('[data-drop-line]')).not.toBeNull()
     fireEvent.keyDown(window, { key: 'Escape' })
     expect(list.querySelector('[data-drop-line]')).toBeNull()
@@ -145,7 +145,7 @@ describe('reordering the sidebar', () => {
     renderRoutes(routes, `/p/${loopNow.name}`)
     const nav = sidebar()
     const agents = await within(nav).findByRole('list', { name: t.shell.tree.projectAgents('loop-now') })
-    await within(agents).findByRole('link', { name: 'loop-now-verify' })
+    await within(agents).findByRole('link', { name: /^loop-now-verify/ })
 
     await user.click(within(agents).getByRole('button', { name: t.shell.tree.agentActions('loop-now-web') }))
     expect(await screen.findByRole('menuitem', { name: 'Move up' })).toHaveAttribute('data-disabled')
@@ -154,7 +154,7 @@ describe('reordering the sidebar', () => {
     expect(state.requests).toContainEqual({ method: 'PUT', path: `/api/v1/projects/${loopNow.id}/agents/order`, body: { agentIds: [main.id, web.id, verify.id] } })
 
     const platform = await within(nav).findByRole('list', { name: 'Platform Agents' })
-    await within(platform).findByRole('link', { name: 'daily-digest' })
+    await within(platform).findByRole('link', { name: /^daily-digest/ })
     await user.click(within(platform).getByRole('button', { name: t.shell.tree.agentActions('daily-digest') }))
     expect(await screen.findByRole('menuitem', { name: 'Move down' })).toHaveAttribute('data-disabled')
     await user.click(screen.getByRole('menuitem', { name: 'Move up' }))

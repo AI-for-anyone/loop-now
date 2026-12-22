@@ -13,13 +13,28 @@ const codex = { ...runtimeDefinitions().runtimes[1], id: 'codex', name: 'Codex',
 const codexId = 'codex' as Schemas['AgentRuntime']
 
 describe('runtime badge and sidebar mark', () => {
-  it('mark a runtime other than the default one (Pi) with its name, and nothing before the definitions are read', async () => {
+  it('mark every known runtime with its name and logo, and nothing before the definitions are read or for an unknown id', async () => {
     server.use(http.get(apiUrl('/runtime-definitions'), () => HttpResponse.json({ runtimes: [...runtimeDefinitions().runtimes, codex] })))
-    const { container } = renderWithQuery(<><RuntimeBadge runtime={codexId} /><RuntimeMark runtime={codexId} /><RuntimeBadge runtime="pi" /><RuntimeMark runtime="pi" /></>)
+    const { container } = renderWithQuery(
+      <>
+        <RuntimeBadge runtime={codexId} />
+        <RuntimeMark runtime={codexId} />
+        <RuntimeBadge runtime="pi" />
+        <RuntimeMark runtime="pi" />
+        <RuntimeBadge runtime={'unknown' as Schemas['AgentRuntime']} />
+        <RuntimeMark runtime={'unknown' as Schemas['AgentRuntime']} />
+      </>,
+    )
     expect(container).toBeEmptyDOMElement()
     expect(await screen.findByText('Codex')).toHaveAttribute('title', 'Runtime: Codex on this computer')
     expect(screen.getAllByTitle('Runtime: Codex on this computer')).toHaveLength(2)
-    expect(container).toHaveTextContent(/^CodexRuntime: Codex on this computer$/)
+    expect(screen.getByText('Pi')).toHaveAttribute('title', 'Runtime: Pi on this computer')
+    const piMarks = screen.getAllByTitle('Runtime: Pi on this computer')
+    expect(piMarks).toHaveLength(2)
+    for (const mark of piMarks) {
+      expect(mark.querySelector('svg')).toHaveAttribute('data-logo', 'pi')
+    }
+    expect(container).toHaveTextContent(/^CodexRuntime: Codex on this computerPiRuntime: Pi on this computer$/)
   })
 })
 

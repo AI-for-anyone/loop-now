@@ -129,7 +129,8 @@ describe('Look and status of the Agent rows in the sidebar', () => {
     expect(spinner).toHaveClass('rounded-full', 'border-2', 'motion-safe:animate-spin')
     expect(spinner).toHaveAttribute('aria-hidden', 'true')
     expect(within(busyMark).getByText('Replying')).toHaveClass('sr-only')
-    expect(itemA).toHaveTextContent(/^AReplying$/)
+    await within(itemA).findByTitle('Runtime: Pi on this computer')
+    expect(itemA).toHaveTextContent(/^AReplyingRuntime: Pi on this computer$/)
 
     // Background tasks: high-contrast pill with shell glyph and count; full words in tooltip and sr-only.
     const itemB = within(list).getByRole('link', { name: /^B/ })
@@ -157,9 +158,9 @@ describe('Look and status of the Agent rows in the sidebar', () => {
     expect(within(managerMark).getByText('Project Manager')).toHaveClass('sr-only')
 
     // Idle: no status symbol at all.
-    const itemE = within(list).getByRole('link', { name: /^E$/ })
+    const itemE = within(list).getByRole('link', { name: /^E/ })
     expect(itemE.querySelector('[data-status]')).toBeNull()
-    expect(itemE).toHaveTextContent(/^E$/)
+    expect(itemE).toHaveTextContent(/^ERuntime: Pi on this computer$/)
 
     const create = within(sidebar()).getByRole('button', { name: `New Agent in ${defaultProject.name}` })
     expect(create).toHaveTextContent('')
@@ -196,13 +197,19 @@ describe('Look and status of the Agent rows in the sidebar', () => {
     expect(await statusOf('OnlyMgr')).toEqual(['manager'])
   })
 
-  it('a Claude Code Agent has a 16px runtime icon at the right after its status; a Pi Agent does not', async () => {
+  it('both Pi and Claude Code Agents have a 16px runtime icon at the right after their status', async () => {
     setup([makeAgent({ name: 'Pi assistant' }), makeAgent({ name: 'Local assistant', model: { provider: 'claude-code', modelId: 'sonnet' }, runtime: 'claude-code', busy: true })])
     const list = await findProjectAgentsList()
     const claude = await within(list).findByRole('link', { name: /^Local assistant/ })
     expect(claude).toHaveTextContent(/^Local assistantReplyingRuntime: Claude Code on this computer$/)
-    expect(within(claude).getByTitle('Runtime: Claude Code on this computer').querySelector('svg')).toHaveClass('size-4')
-    expect(within(list).getByRole('link', { name: /^Pi assistant/ })).toHaveTextContent(/^Pi assistant$/)
+    const claudeMark = within(claude).getByTitle('Runtime: Claude Code on this computer').querySelector('svg')
+    expect(claudeMark).toHaveClass('size-4')
+    expect(claudeMark).toHaveAttribute('data-logo', 'claude')
+    const pi = within(list).getByRole('link', { name: /^Pi assistant/ })
+    expect(pi).toHaveTextContent(/^Pi assistantRuntime: Pi on this computer$/)
+    const piMark = within(pi).getByTitle('Runtime: Pi on this computer').querySelector('svg')
+    expect(piMark).toHaveClass('size-4')
+    expect(piMark).toHaveAttribute('data-logo', 'pi')
   })
 
   it('questions and messages sent to you and not yet handled show a “Needs your reply” sticker on the row', async () => {
@@ -319,7 +326,7 @@ describe('Sidebar styling', () => {
     expect(marks).toHaveClass('shrink-0')
     expect(marks).not.toContainElement(name)
     // Unselected rows use the same single-line layout.
-    const unselected = within(sidebar()).getByRole('link', { name: longIdle.name })
+    const unselected = within(sidebar()).getByRole('link', { name: new RegExp(`^${longIdle.name}`) })
     expect(unselected).toHaveClass('h-[34px]')
     expect(unselected.querySelector('.flex-wrap')).toBeNull()
     expect(within(unselected).getByText(longIdle.name)).toHaveAttribute('title', longIdle.name)
