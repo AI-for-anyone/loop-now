@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { OpenFileContext } from '@/features/file-panel/open-file'
 import { apiUrl } from '@/test/api'
 import { server } from '@/test/server'
 import type { ReplyFolderContext } from './local-images'
@@ -219,5 +221,24 @@ describe('Reply video and audio players', () => {
     expect(card.querySelector('video')).toBeNull()
     expect(card).toHaveTextContent("This browser can't play it")
     expect(within(card as HTMLElement).getByRole('link', { name: 'Open hevc.mov in a new tab' })).toHaveAttribute('href', folder.rawURL!('hevc.mov'))
+  })
+
+  it('Open shows the file in the panel where there is one, and in the browser once this browser failed to play it', async () => {
+    mockRawFiles({ 'clip.mp4': 8 * MB })
+    const folder = makeFolder()
+    const openFile = vi.fn()
+    const user = userEvent.setup()
+    const { container } = render(
+      <OpenFileContext.Provider value={openFile}>
+        <Markdown folder={folder} text="![Clip](clip.mp4)" />
+      </OpenFileContext.Provider>,
+    )
+
+    await user.click(await screen.findByRole('link', { name: 'Open a preview of clip.mp4' }))
+    expect(openFile).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ path: 'clip.mp4', rawURL: folder.rawURL!('clip.mp4') }))
+
+    fireEvent.error(container.querySelector('video')!)
+    await user.click(screen.getByRole('link', { name: 'Open clip.mp4 in a new tab' }))
+    expect(openFile).toHaveBeenCalledTimes(1)
   })
 })

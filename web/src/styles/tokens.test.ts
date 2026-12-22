@@ -203,6 +203,24 @@ describe('Design token contrast — Plate skin', () => {
   })
 })
 
+// How specific a selector is, for selectors made of classes, attributes and pseudo-classes only.
+const specificity = (selector: string) => (selector.replace(/:not\(([^)]*)\)/g, '$1').match(/\.[\w-]+|\[[^\]]+\]|:[\w-]+/g) ?? []).length
+
+describe('Code colors on a page surface', () => {
+  // The skins color code for the dark blocks in replies: white in the plate skin. A file's source stands on the page's light surface.
+  it('the rules of the code view win over the colors of every skin', () => {
+    const selectorsOf = (css: string, pattern: RegExp) =>
+      [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{/g)].flatMap(([, list]) => list.split(',').map((one) => one.trim())).filter((one) => pattern.test(one))
+    const skins = [plateCss, monoCss].flatMap((css) => selectorsOf(css, /\.hljs/))
+    const view = selectorsOf(indexCss, /\.code-view \.hljs/)
+    expect(skins.length).toBeGreaterThan(20)
+    expect(view.length).toBeGreaterThan(20)
+    const strongest = Math.max(...skins.map(specificity))
+    // index.css comes after the skins, so a tie is enough.
+    for (const selector of view) expect(specificity(selector), selector).toBeGreaterThanOrEqual(strongest)
+  })
+})
+
 describe('Design token contrast — Mono skin (light)', () => {
   it.each(monoPairs)('%s: at least 4.5:1', (_name, foreground, background) => {
     expect(contrastFrom(monoLightTokens, foreground, background)).toBeGreaterThanOrEqual(4.5)

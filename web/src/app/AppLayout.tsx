@@ -14,6 +14,8 @@ import { UpdateQuestion } from '@/features/desktop/UpdateQuestion'
 import { ComputerSwitcher } from '@/features/devices/ComputerSwitcher'
 import { RelayHostsProvider } from '@/features/devices/RelayHostsProvider'
 import { PairPage } from '@/features/devices/PairPage'
+import { FilePanel } from '@/features/file-panel/FilePanel'
+import { FilePanelProvider } from '@/features/file-panel/FilePanelProvider'
 import { useInboxLive } from '@/features/inbox/useInboxLive'
 import { postToApp } from '@/features/mobile/app-bridge'
 import { inMobileApp } from '@/features/mobile/mobile-app'
@@ -280,10 +282,13 @@ function AppLayoutShell() {
   const [dragWidth, setDragWidth] = useState<number | null>(null)
   const maxWidth = maxSidebarWidth(viewportWidth)
   const currentSidebarWidth = clampSidebarWidth(dragWidth ?? preferredWidth, viewportWidth)
+  const sidebarShown = !sidebarCollapsed && !phone && viewportWidth >= 901
+  const mainWidth = Math.max(0, viewportWidth - (sidebarShown ? currentSidebarWidth : 0))
 
   return (
     <SidebarContext.Provider value={sidebarControl}>
       <PhoneShellContext.Provider value={phoneShell}>
+      <FilePanelProvider pageKey={location.pathname}>
       <div
         data-phone-shell={phone ? '' : undefined}
         className={cn('riso-paper flex text-ink', phone ? 'h-dvh overflow-hidden' : 'min-h-screen nav:h-screen')}
@@ -385,14 +390,18 @@ function AppLayoutShell() {
           )}
           {config.demo && <DemoBanner />}
           <ConnectionBanner />
-          <main className={cn('min-h-0 flex-1', phone && 'relative overflow-y-auto overscroll-contain')}>
-            {launchTarget && location.pathname === '/' ? <Navigate to={launchTarget} replace /> : <Outlet />}
-          </main>
+          <div className="relative flex min-h-0 flex-1">
+            <main className={cn('min-h-0 min-w-0 flex-1', phone && 'relative overflow-y-auto overscroll-contain')}>
+              {launchTarget && location.pathname === '/' ? <Navigate to={launchTarget} replace /> : <Outlet />}
+            </main>
+            <FilePanel mainWidth={mainWidth} phone={phone} topBar={embedded ? 42 : 48} />
+          </div>
         </div>
         <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} projects={list} />
         <UpdateQuestion />
         <Toasts />
       </div>
+      </FilePanelProvider>
       </PhoneShellContext.Provider>
     </SidebarContext.Provider>
   )

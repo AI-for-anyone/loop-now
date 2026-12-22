@@ -1,6 +1,7 @@
 import { useState, type FocusEvent } from 'react'
 import { Link as RouterLink, useInRouterContext } from 'react-router'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
+import { panelClick, useOpenFile } from '@/features/file-panel/open-file'
 import { nameOf } from '@/features/folders/folder-source'
 import { t } from '@/i18n'
 import { fileCardAppearance, formatFileCardSize, type FileCardGlyph } from './file-cards'
@@ -81,6 +82,16 @@ function NewTabActionIcon() {
   )
 }
 
+// A window with a column on its right: the file opens in the panel.
+function PanelActionIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M14 4v16" />
+    </svg>
+  )
+}
+
 export interface ResolvedFileCard {
   relativePath: string
   state: 'ready' | 'missing'
@@ -90,7 +101,8 @@ export interface ResolvedFileCard {
 // A video or audio file of the reply folder in the browser's own player, streamed from the raw view by byte ranges. Built
 // from spans (plus <video>, <audio> and <a>, all phrasing content) so an embed can stand inside its paragraph. It never plays
 // by itself: only metadata loads (first frame, duration), with no autoplay or loop, so sound comes only after the person
-// presses play. When the browser cannot play the file, the player gives way to a note and the Open action stays.
+// presses play. When the browser cannot play the file, the player gives way to a note and the Open action stays: it opens the panel, or
+// the browser when the file cannot be played here.
 export function MediaCard({
   relativePath,
   size,
@@ -102,6 +114,7 @@ export function MediaCard({
   label?: string
   folder: ReplyFolderContext
 }) {
+  const openFile = useOpenFile()
   const [failedSrc, setFailedSrc] = useState<string | null>(null)
   const media = replyMediaKind(relativePath)
   const src = folder.rawURL?.(relativePath)
@@ -111,6 +124,7 @@ export function MediaCard({
   const copy = t.folders.fileCards
   const kindLabel = copy.kinds[appearance.kind]
   const failed = failedSrc === src
+  const openInPanel = failed ? undefined : panelClick(openFile, folder, relativePath)
   const subline = failed ? copy.media.cannotPlay : size !== undefined ? `${kindLabel} · ${formatFileCardSize(size)}` : kindLabel
   const playerProps = {
     // iPhone Safari ignores preload and leaves a video black until it plays; a media fragment makes it draw the first frame.
@@ -145,10 +159,11 @@ export function MediaCard({
           target="_blank"
           rel="noopener noreferrer"
           className="md-media-open"
-          aria-label={copy.media.openLabel(name)}
+          aria-label={openInPanel ? copy.media.previewLabel(name) : copy.media.openLabel(name)}
           data-md-media-open={relativePath}
+          onClick={openInPanel}
         >
-          <NewTabActionIcon />
+          {openInPanel ? <PanelActionIcon /> : <NewTabActionIcon />}
           <span>{copy.media.open}</span>
         </a>
       </span>
@@ -187,6 +202,7 @@ export function FileCard({
   folder: ReplyFolderContext
 }) {
   const inRouter = useInRouterContext()
+  const openFile = useOpenFile()
   const [focused, setFocused] = useState(false)
   const name = nameOf(card.relativePath)
   const appearance = fileCardAppearance(card.relativePath)
@@ -200,6 +216,8 @@ export function FileCard({
   const folderHref = folder.folderLink?.(card.relativePath)
   const kindLabel = copy.kinds[appearance.kind]
   const subline = card.size !== undefined ? `${kindLabel} · ${formatFileCardSize(card.size)}` : kindLabel
+
+  const openInPanel = panelClick(openFile, folder, card.relativePath)
 
   const onBlur = (event: FocusEvent<HTMLDivElement>) => {
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
@@ -222,8 +240,9 @@ export function FileCard({
         target="_blank"
         rel="noopener noreferrer"
         className="md-file-card-main"
-        aria-label={copy.openLabel(name, subline)}
+        aria-label={openInPanel ? copy.previewLabel(name, subline) : copy.openLabel(name, subline)}
         title={card.relativePath}
+        onClick={openInPanel}
       >
         <span className="md-file-card-icon" style={{ backgroundColor: appearance.color }} aria-hidden="true">
           <FileCardGlyphIcon glyph={appearance.glyph} />

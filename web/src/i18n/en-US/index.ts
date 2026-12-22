@@ -14,6 +14,8 @@ import { consoleInbox } from './console-inbox'
 import { credentials } from './credentials'
 import { devices } from './devices'
 import { errors } from './errors'
+import { filePanel } from './file-panel'
+import { fileViewers } from './file-viewers'
 import { folders } from './folders'
 import { identities } from './identities'
 import { images } from './images'
@@ -73,4 +75,6 @@ export const enUS: Messages = {
   runtime,
   browser,
   terminal,
+  filePanel,
+  fileViewers,
 }

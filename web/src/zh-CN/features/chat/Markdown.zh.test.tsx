@@ -233,7 +233,7 @@ describe('Markdown rendering and safety', () => {
 
     const pelicanCard = container.querySelector<HTMLElement>('[data-md-file-card="pelican-night-ride.html"]')!
     expect(within(pelicanCard).getByRole('link', { name: '在文件夹中显示' })).toHaveAttribute('href', folder.folderLink!('pelican-night-ride.html'))
-    expect(within(pelicanCard).getByRole('link', { name: '新标签页打开' })).toHaveAttribute('href', folder.rawURL!('pelican-night-ride.html'))
+    expect(within(pelicanCard).getByRole('link', { name: '用浏览器打开' })).toHaveAttribute('href', folder.rawURL!('pelican-night-ride.html'))
 
     // Third block has 7 cards -> shows 6 plus "还有 1 个文件".
     await waitFor(() => expect(container.querySelector('[data-md-file-card="README.md"]')).toHaveTextContent('Markdown · 3 KB'))

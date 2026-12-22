@@ -1,0 +1,178 @@
+/* The rules of pdf.js's own pdf_viewer.css (Apache-2.0, Mozilla) that reading a document needs: pages, the text over them that can be
+   selected, and links. That file is 168 KB and also styles buttons and dialogs of the whole page. Update it with pdfjs-dist. */
+
+.pdf-scroll {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  outline: none;
+  background: var(--surface-subtle);
+}
+
+.pdf-scroll:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--ink-500);
+}
+
+.pdfViewer {
+  --scale-factor: 1;
+  padding-block: 12px 2px;
+
+  .page {
+    --user-unit: 1;
+    --total-scale-factor: calc(var(--scale-factor) * var(--user-unit));
+    --scale-round-x: 1px;
+    --scale-round-y: 1px;
+
+    position: relative;
+    box-sizing: content-box;
+    width: 816px;
+    height: 1056px;
+    margin: 0 auto 12px;
+    direction: ltr;
+    /* Paper is white in the dark theme too. */
+    background: #fff;
+    box-shadow: 0 0 0 1px rgb(0 0 0 / 0.12);
+  }
+
+  .canvasWrapper {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+
+    canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      display: block;
+      width: 100%;
+      height: 100%;
+      max-width: none;
+      margin: 0;
+      contain: content;
+
+      .structTree {
+        contain: strict;
+      }
+    }
+  }
+
+  [data-main-rotation='90'] {
+    transform: rotate(90deg) translateY(-100%);
+  }
+  [data-main-rotation='180'] {
+    transform: rotate(180deg) translate(-100%, -100%);
+  }
+  [data-main-rotation='270'] {
+    transform: rotate(270deg) translateX(-100%);
+  }
+
+  .textLayer {
+    --min-font-size: 1;
+    --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+    --min-font-size-inv: calc(1 / var(--min-font-size));
+
+    color-scheme: only light;
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    overflow: clip;
+    text-align: initial;
+    line-height: 1;
+    letter-spacing: normal;
+    word-spacing: normal;
+    -webkit-text-size-adjust: none;
+    text-size-adjust: none;
+    forced-color-adjust: none;
+    transform-origin: 0 0;
+
+    :is(span, br) {
+      position: absolute;
+      color: transparent;
+      white-space: pre;
+      cursor: text;
+      transform-origin: 0% 0%;
+      -webkit-user-select: text;
+      user-select: text;
+    }
+
+    > :not(.markedContent),
+    .markedContent span:not(.markedContent) {
+      --font-height: 0;
+      --scale-x: 1;
+      --rotate: 0deg;
+
+      z-index: 1;
+      font-size: calc(var(--text-scale-factor) * var(--font-height));
+      transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+    }
+
+    .markedContent {
+      display: contents;
+    }
+
+    span[role='img'] {
+      cursor: default;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+
+    ::selection {
+      background: rgb(0 90 255 / 0.28);
+      color: transparent;
+    }
+
+    br::selection {
+      background: transparent;
+    }
+
+    .endOfContent {
+      position: absolute;
+      inset: 100% 0 0;
+      z-index: 0;
+      display: block;
+      cursor: default;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+
+    &.selecting .endOfContent {
+      top: 0;
+    }
+  }
+
+  .annotationLayer {
+    color-scheme: only light;
+    position: absolute;
+    top: 0;
+    left: 0;
+    pointer-events: none;
+    transform-origin: 0 0;
+
+    section {
+      position: absolute;
+      box-sizing: border-box;
+      text-align: initial;
+      pointer-events: auto;
+      transform-origin: 0 0;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+
+    .linkAnnotation > a {
+      position: absolute;
+      inset: 0;
+    }
+
+    .linkAnnotation > a:hover {
+      background: rgb(255 255 0 / 0.2);
+    }
+
+    /* A note's text would need the rest of that file; its mark is drawn with the page. */
+    .popupAnnotation,
+    .textAnnotation {
+      display: none;
+    }
+  }
+}

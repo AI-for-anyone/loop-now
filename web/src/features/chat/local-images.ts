@@ -40,6 +40,10 @@ export interface ReplyFolderContext extends ReplyFolderTarget {
   // Further folders, in lookup order. A path inside one of them is kept as its absolute path (a "reply path"); contentURL, rawURL and
   // folderLink above take such a path too and open it in its folder (see withOtherFolders).
   others?: readonly ReplyOtherFolder[]
+  // Set for a document (a Markdown file shown in the file panel) instead of a reply: the reply path of the directory it is in ('' for the
+  // folder's root). Its relative links and pictures start there, and its text gets no links and no cards. revision changes when its
+  // pictures are to be loaded again.
+  document?: { directory: string; revision: string }
 }
 
 // The absolute paths of a reply's further folders, for matching paths in its text.
@@ -371,12 +375,13 @@ export async function loadLocalFolderImage(
   relativePath: string,
   maxBytes: number,
   signal?: AbortSignal,
+  cache?: RequestCache,
 ): Promise<{ url: string; revoke: () => void } | null> {
   const mime = mimeTypeForImagePath(relativePath)
   if (!mime) return null
   let response: Response
   try {
-    response = await fetch(url, { signal })
+    response = await fetch(url, { signal, cache })
   } catch {
     return null
   }
@@ -441,13 +446,15 @@ export function useLocalFolderImage(folder: ReplyFolderContext | undefined, rela
   const contentURL = folder ? folder.contentURL(relativePath) : null
   const maxBytes = folder?.maxBytes ?? DEFAULT_IMAGE_PREVIEW_MAX_BYTES
   const key = contentURL ? `${contentURL}\0${relativePath}\0${maxBytes}` : ''
+  // Not part of the key: the picture of the last revision stays until the new one is there.
+  const revision = folder?.document?.revision
   const [state, setState] = useState<{ key: string; status: 'ready' | 'error'; src: string | null } | null>(null)
 
   useEffect(() => {
     if (!contentURL || !key) return
     const controller = new AbortController()
     let revoke: (() => void) | null = null
-    void loadLocalFolderImage(contentURL, relativePath, maxBytes, controller.signal).then((loaded) => {
+    void loadLocalFolderImage(contentURL, relativePath, maxBytes, controller.signal, revision === undefined ? undefined : 'no-cache').then((loaded) => {
       if (controller.signal.aborted) {
         loaded?.revoke()
         return
@@ -463,7 +470,7 @@ export function useLocalFolderImage(folder: ReplyFolderContext | undefined, rela
       controller.abort()
       revoke?.()
     }
-  }, [contentURL, relativePath, maxBytes, key])
+  }, [contentURL, relativePath, maxBytes, key, revision])
 
   if (!key) return { status: 'error' as const, src: null, contentURL: null }
   if (state?.key !== key) return { status: 'loading' as const, src: null, contentURL }

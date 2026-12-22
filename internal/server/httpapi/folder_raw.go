@@ -1,7 +1,11 @@
 package httpapi
 
 import (
+	"bytes"
+	"crypto/sha256"
+	_ "embed"
 	"fmt"
+	"io"
 	"mime"
 	"net/http"
 	"path"
@@ -86,6 +90,25 @@ func rawContentType(name string, head []byte) string {
 // the remote door) refuse, and the video stays at 0:00.
 func playsInPlayer(contentType string) bool {
 	return strings.HasPrefix(contentType, "video/") || strings.HasPrefix(contentType, "audio/")
+}
+
+//go:embed folder_raw_frame.js
+var frameScriptSource string
+
+// frameScript is what an HTML file has at its end when a frame asks for it (see folder_raw_frame.js), and
+// frameScriptTag its part of that page's ETag, so a new version of the script reaches a browser that holds the page.
+var (
+	frameScript    = "<script>" + frameScriptSource + "</script>"
+	frameScriptTag = fmt.Sprintf("%x", sha256.Sum256([]byte(frameScript)))[:8]
+)
+
+// askedByFrame reports whether a browser asks for the file to show it in a frame.
+func askedByFrame(r *http.Request) bool { return r.Header.Get("Sec-Fetch-Dest") == "iframe" }
+
+// isUTF16 reports whether a page starts with a UTF-16 byte order mark, which a browser believes over the charset of the
+// Content-Type.
+func isUTF16(head []byte) bool {
+	return bytes.HasPrefix(head, []byte{0xff, 0xfe}) || bytes.HasPrefix(head, []byte{0xfe, 0xff})
 }
 
 // looksLikeText reports whether b is UTF-8 without NUL bytes; a character cut at the end of b does not count against it.
@@ -190,15 +213,33 @@ func (s *Server) rawFile(of func(r *http.Request) (folders.Folder, string, error
 		// The file may change while its tab is open; reloading shows the current content.
 		w.Header().Set("Cache-Control", "no-cache")
 		modTime := info.ModTime()
+		// Two versions written within one second have the same date but not the same ETag.
+		version := fmt.Sprintf("%x-%x", modTime.UnixNano(), info.Size())
+		var content io.ReadSeeker = file
 		if playsInPlayer(contentType) {
 			w.Header().Del("Content-Security-Policy")
 			// Earlier versions served video and audio sandboxed, with a Last-Modified date, and a browser keeps the
 			// cached headers when a revalidation answers 304 (or 206 to its If-Range), sandbox included. So these are
 			// validated by ETag only: without a date, ServeContent ignores If-Modified-Since and answers a date
 			// If-Range with the whole file, and such a cached copy is replaced.
-			w.Header().Set("ETag", fmt.Sprintf(`"%x-%x"`, modTime.UnixNano(), info.Size()))
 			modTime = time.Time{}
 		}
-		http.ServeContent(w, r, "", modTime, file)
+		if strings.HasPrefix(contentType, "text/html") {
+			w.Header().Add("Vary", "Sec-Fetch-Dest")
+			if askedByFrame(r) && !isUTF16(head[:n]) {
+				page, err := io.ReadAll(file)
+				if err != nil {
+					s.fail(w, r, err)
+					return
+				}
+				content = bytes.NewReader(append(page, frameScript...))
+				// The page has an ETag of its own, and no date: earlier versions gave frames the file without the
+				// script, and a 304 to such a copy's date would keep it.
+				version += "-" + frameScriptTag
+				modTime = time.Time{}
+			}
+		}
+		w.Header().Set("ETag", `"`+version+`"`)
+		http.ServeContent(w, r, "", modTime, content)
 	}
 }

@@ -56,6 +56,17 @@ func TestHandlerServesSinglePageApp(t *testing.T) {
 	}
 }
 
+// The console shows an Agent's page in a frame on its own host. Such a page cannot send the frame to another site: the
+// browser refuses every frame that is not the console's own origin.
+func TestConsoleFramesOnlyItself(t *testing.T) {
+	h := webui.Handler(fstest.MapFS{"index.html": {Data: []byte("<title>console</title>")}})
+	for _, target := range []string{"/", "/p/x/tasks/1", "/index.html"} {
+		if got := serve(t, h, "GET", target).Header().Get("Content-Security-Policy"); got != "frame-src 'self'" {
+			t.Errorf("%s: Content-Security-Policy %q", target, got)
+		}
+	}
+}
+
 // Without console files the response explains how to provide them; a directory without index.html gets no fallback.
 func TestHandlerWithoutConsole(t *testing.T) {
 	if rec := serve(t, webui.Handler(nil), "GET", "/"); rec.Code != 404 || !strings.Contains(rec.Body.String(), "LOOP_NOW_WEB_DIR") {

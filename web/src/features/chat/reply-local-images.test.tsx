@@ -104,7 +104,7 @@ describe('Local folder links and images in regular chat, task nodes, and Inbox',
     await waitFor(() => expect(screen.getByText('Deleted').closest('[title]')).toHaveAttribute('title', 'This file no longer exists in the folder'))
 
     // Non-image files produce file cards (missing file shows a gray card; images keep thumbnails without cards).
-    expect(await screen.findByRole('link', { name: 'pelican-night-ride.html, Web page · 18 KB, open in new tab' })).toHaveAttribute(
+    expect(await screen.findByRole('link', { name: 'pelican-night-ride.html, Web page · 18 KB, open preview' })).toHaveAttribute(
       'href',
       agentFolderRawURL(agent.id, 'pelican-night-ride.html'),
     )

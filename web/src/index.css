@@ -865,29 +865,83 @@
   font-weight: 700;
 }
 
-/* The file manager's code view: uses current theme tokens so it stays legible in both light and dark modes. */
-.code-view .hljs { color: var(--ink); }
-.code-view .hljs-keyword,
-.code-view .hljs-selector-tag,
-.code-view .hljs-literal,
-.code-view .hljs-type { color: var(--riso-blue); font-weight: 600; }
-.code-view .hljs-string,
-.code-view .hljs-regexp,
-.code-view .hljs-symbol,
-.code-view .hljs-template-tag { color: var(--green-text); }
-.code-view .hljs-number,
-.code-view .hljs-variable,
-.code-view .hljs-template-variable,
-.code-view .hljs-attr,
-.code-view .hljs-attribute { color: var(--pink-text); }
-.code-view .hljs-built_in,
-.code-view .hljs-selector-class,
-.code-view .hljs-selector-id { color: var(--ink-700); font-weight: 600; }
-.code-view .hljs-comment,
-.code-view .hljs-quote,
-.code-view .hljs-meta { color: var(--ink-500); font-style: italic; }
-.code-view .hljs-title,
-.code-view .hljs-section,
-.code-view .hljs-name { color: var(--ink); font-weight: 600; }
-.code-view .hljs-deletion { color: var(--red-text); }
-.code-view .hljs-addition { color: var(--green-text); }
+/* A file's source on the page's own surface (Folder page, file panel): current theme tokens, so it stays legible in both light and dark
+   modes. The attribute lets these rules win over the skins' colors, which are made for the dark code blocks in replies. */
+:root[data-skin] .code-view .hljs { color: var(--ink); }
+:root[data-skin] .code-view .hljs-keyword,
+:root[data-skin] .code-view .hljs-selector-tag,
+:root[data-skin] .code-view .hljs-literal,
+:root[data-skin] .code-view .hljs-type { color: var(--riso-blue); font-weight: 600; }
+:root[data-skin] .code-view .hljs-string,
+:root[data-skin] .code-view .hljs-regexp,
+:root[data-skin] .code-view .hljs-symbol,
+:root[data-skin] .code-view .hljs-template-tag { color: var(--green-text); }
+:root[data-skin] .code-view .hljs-number,
+:root[data-skin] .code-view .hljs-variable,
+:root[data-skin] .code-view .hljs-template-variable,
+:root[data-skin] .code-view .hljs-attr,
+:root[data-skin] .code-view .hljs-attribute { color: var(--pink-text); }
+:root[data-skin] .code-view .hljs-built_in,
+:root[data-skin] .code-view .hljs-selector-class,
+:root[data-skin] .code-view .hljs-selector-id { color: var(--ink-700); font-weight: 600; }
+:root[data-skin] .code-view .hljs-comment,
+:root[data-skin] .code-view .hljs-quote,
+:root[data-skin] .code-view .hljs-meta { color: var(--ink-500); font-style: italic; }
+:root[data-skin] .code-view .hljs-title,
+:root[data-skin] .code-view .hljs-section,
+:root[data-skin] .code-view .hljs-name { color: var(--ink); font-weight: 600; }
+:root[data-skin] .code-view .hljs-deletion { color: var(--red-text); }
+:root[data-skin] .code-view .hljs-addition { color: var(--green-text); }
+
+/* Right-side file panel (features/file-panel): tonal separation with a whisper-thin seam instead of a heavy rule. */
+:root {
+  --file-panel-bg: #FFFFFF;
+  --file-panel-chrome: #F7F7F8;
+  --file-panel-seam: rgb(0 0 0 / 0.08);
+  --file-panel-hairline: rgb(0 0 0 / 0.06);
+  --file-panel-shadow: -12px 0 32px -18px rgb(0 0 0 / 0.08);
+  --file-panel-seg-bg: rgb(0 0 0 / 0.05);
+  --file-panel-seg-active: #FFFFFF;
+  --file-panel-seg-shadow: 0 1px 2px rgb(0 0 0 / 0.08), 0 0 0 1px rgb(0 0 0 / 0.05);
+}
+:root[data-skin="mono"][data-theme="dark"],
+:root.dark[data-skin="mono"] {
+  --file-panel-bg: #0A0B0E;
+  --file-panel-chrome: #0E1015;
+  --file-panel-seam: rgb(255 255 255 / 0.08);
+  --file-panel-hairline: rgb(255 255 255 / 0.07);
+  --file-panel-shadow: -16px 0 36px -16px rgb(0 0 0 / 0.72);
+  --file-panel-seg-bg: rgb(255 255 255 / 0.06);
+  --file-panel-seg-active: #1C1F28;
+  --file-panel-seg-shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 0 0 1px rgb(255 255 255 / 0.08);
+}
+:root[data-skin="plate"] {
+  --file-panel-bg: #FCFBF8;
+  --file-panel-chrome: #F7F4EC;
+  --file-panel-seam: rgb(24 38 94 / 0.09);
+  --file-panel-hairline: rgb(24 38 94 / 0.08);
+  --file-panel-shadow: -12px 0 32px -18px rgb(24 38 94 / 0.10);
+  --file-panel-seg-bg: rgb(24 38 94 / 0.055);
+  --file-panel-seg-active: #FFFFFF;
+  --file-panel-seg-shadow: 0 1px 3px rgb(24 38 94 / 0.10), 0 0 0 1px rgb(24 38 94 / 0.06);
+}
+.file-panel-surface {
+  background-color: var(--file-panel-bg);
+  box-shadow: var(--file-panel-shadow);
+}
+.file-panel-chrome {
+  background-color: var(--file-panel-chrome);
+}
+.file-panel-seg {
+  background-color: var(--file-panel-seg-bg);
+}
+.file-panel-seg-active {
+  background-color: var(--file-panel-seg-active);
+  box-shadow: var(--file-panel-seg-shadow);
+}
+.file-panel-tablist {
+  scrollbar-width: none;
+}
+.file-panel-tablist::-webkit-scrollbar {
+  display: none;
+}

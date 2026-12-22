@@ -3,7 +3,7 @@ import { t } from '@/i18n'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { routes } from '@/app/routes'
 import { renderRoutes, renderHookWithQuery } from '@/test/render'
 import { agentsUrl, apiUrl, defaultProject, errorBody, makeAgent, projectsUrl, toListItem, unknownEndpointBody } from '@/test/api'
@@ -352,6 +352,36 @@ it('steps on the workflow ruler can be selected with the keyboard; the canvas dr
   for (const name of ['Fit view', 'Locate current', 'Zoom in', 'Zoom out']) expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
   expect(screen.queryByLabelText('Workflow canvas; drag or use the arrow keys to pan')).not.toBeInTheDocument()
   expect(within(after).getAllByRole('button')).toHaveLength(3)
+})
+it('beside an open file panel the step rail gives way to the step tags when the page has no room for both', async () => {
+  let width = 1008
+  const clientWidth = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => width)
+  const observers: Array<() => void> = []
+  const original = globalThis.ResizeObserver
+  globalThis.ResizeObserver = class {
+    constructor(callback: ResizeObserverCallback) { observers.push(() => callback([], this)) }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  try {
+    setup(); renderRoutes(routes, detailPath())
+    await screen.findByRole('heading', { name: 'General task acceptance' })
+    const flow = () => screen.getByRole('navigation', { name: 'Workflow' })
+    expect(flow()).toHaveAttribute('data-workflow-rail')
+    const record = screen.getByRole('tablist', { name: 'Node record' })
+    width = 428
+    act(() => observers.forEach((notify) => notify()))
+    expect(flow()).toHaveAttribute('data-workflow-chips')
+    // The step's record stays the same element: a draft in it is kept.
+    expect(screen.getByRole('tablist', { name: 'Node record' })).toBe(record)
+    width = 1008
+    act(() => observers.forEach((notify) => notify()))
+    expect(flow()).toHaveAttribute('data-workflow-rail')
+  } finally {
+    globalThis.ResizeObserver = original
+    clientWidth.mockRestore()
+  }
 })
 it('on narrow screens (left rail hidden), a row of small step tags and visit pills sits above the node workspace, and clicks select steps and visits', async () => {
   const original = window.matchMedia
