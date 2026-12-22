@@ -4,6 +4,60 @@
 
 User-facing changes in each version. The release pipeline takes the matching version's section as the GitHub Release notes (see `scripts/release/notes.sh`), followed by the Chinese section from CHANGELOG.zh-CN.md. A change does not edit this file: its notes are in its pull request description (see `.github/pull_request_template.md`), and `scripts/release/collect-pr-notes.sh` writes them into the version's section when a release is cut.
 
+## v0.7.0
+
+A feature release: files an Agent names open beside the conversation, laid out, including PDF and CSV tables; you see how much of each CLI's plan is left before you choose who runs a message; and projects and Agents can be dragged into your own order in the sidebar. Loop Now also takes less disk space: 2 database backups are kept instead of 7, the worktrees of squash-merged tasks are removed, and a large database file shrinks at start-up more often. The cost estimate in Stats knows the recent models. Coming from v0.6.x, choose **Download and Update** in the menu bar or the console sidebar. About a minute after the first start, database backups beyond the newest 2 are deleted; to keep more, set `LOOP_NOW_BACKUP_KEEP` first. One database migration (33): the first start backs up the whole database before it runs, so with a large database that first start takes longer.
+
+### Files an Agent names open beside the conversation (#261)
+
+- Click a file card or a file link in a reply and the file opens on the right, laid out: Markdown with pictures and diagrams, web pages, code, pictures, video and audio, PDF, and CSV tables. It no longer opens a browser tab. ⌘-click and "Open in browser" still do.
+- When the Agent changes the file, the panel shows the new version within a few seconds and stays where you were reading. If the file is deleted, the last content stays, with a note.
+- Several files become tabs. Drag the edge to change the width, or let the panel fill the area; Escape closes it. Markdown, web pages and tables can also be shown as source.
+- It works in chats, in a task's step records and in messages an Agent sends you, in the desktop app and the browser. On a phone the file fills the screen, and Back returns to the conversation.
+- A web page is shown sandboxed: its scripts run, but it cannot touch Loop Now. A link to another site asks first and shows the full address.
+
+### Code in the Folder page is readable in the Classic look (#261)
+
+- In the Classic (Risograph) look, most of a source file's text was white on white. It is dark now.
+
+### Updated model prices in Stats (#260)
+
+- Added list prices for recent Claude, OpenAI, Gemini, DeepSeek, and xAI models in the Stats cost estimate, corrected two outdated entries, and stopped listing the same unpriced model name twice across providers.
+
+### See what is left of each CLI's plan (#259)
+
+- The runner picker shows how much of the week is left for Claude Code, Codex, Antigravity and Grok, before you choose who runs a message.
+- Stats → the first tab lists every limit with what is left, when it resets and when it was read: the week, the 5 hours, and separate limits for some models.
+- The figures come only from the CLIs' own usage commands on your computer. Loop Now reads no login, spends nothing of the plan and asks only while one of these two places is open, at most every five minutes.
+
+### A signed-out Grok is no longer shown as ready (#259)
+
+- Newer versions of Grok word a missing login differently; Loop Now now understands them. A Grok or Antigravity command that hangs no longer holds up the check of which CLIs are installed.
+
+### Show the Pi runtime mark on Pi Agents (#258)
+
+- Agents running on Pi now display the Pi mark in the sidebar, Agent header, phone Agent menu, project home page, and browser settings, matching every other CLI runtime.
+
+### Backups take less space (#256)
+
+- Loop Now keeps the newest 2 database backups by default instead of 7; `LOOP_NOW_BACKUP_KEEP` still changes the number (at least 1).
+- Older backups beyond that number are removed in the background about a minute after Loop Now starts. Other files in the backup folder are left alone.
+
+### Worktrees of squash-merged tasks are removed (#255)
+
+- When a task with a git worktree ends and its pull request was squash-merged, rebase-merged, or merged into another branch than the task's base (its branch deleted on the remote), Loop Now now removes the worktree instead of keeping it as if it had unpushed commits. Worktrees with uncommitted files, commits found nowhere on the remote, or commits on a detached HEAD are still kept.
+
+### Drag projects and Agents to reorder them in the sidebar (#254)
+
+- Drag a project, or an Agent within its project (platform Agents among themselves), up or down in the sidebar; a line shows where it lands.
+- The order is saved in Loop Now, so other browsers, the desktop app and the phone show the same order, and the overview follows it; new projects and Agents appear at the end.
+- On the phone (and from the keyboard), use **Move up / Move down** in a row's ⋯ menu.
+
+### A large data.db shrinks at start-up more often, and the log says when it does not (#253)
+
+- When a restart finds data.db mostly empty space, it now rewrites it while up to 3 GiB of it is in use (was 2 GiB), so a 10 GB file holding 2.4 GiB of data shrinks to about 2.4 GB.
+- When a restart leaves a file with at least 1 GiB of empty space as it is, server.log now says why in one line, with the file, free and in-use sizes.
+
 ## v0.6.2
 
 A fix release: the database stops growing by about a gigabyte a day and the server stays quiet while idle; background tasks no longer hang on "Stopping…"; the context ring follows /compact; Agents restart on a CLI that updated itself; reply links open files in the Agent's working folder; Antigravity waits for its model list instead of failing with "Unknown model ID"; "Connecting…" no longer sticks next to the message box; a step's status takes one line; and the usage page counts every compaction. Coming from v0.6.0 or v0.6.1, choose **Download and Update** in the menu bar or the console sidebar. One database migration (32): the first start backs up the whole database before it runs, so with a large database that first start takes longer.
