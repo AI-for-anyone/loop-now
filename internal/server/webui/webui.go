@@ -23,12 +23,16 @@ func Embedded() fs.FS { return embedded() }
 //   - other existing files and index.html are not cached, so a reload picks up an update;
 //   - other missing paths fall back to index.html and are handled by the front-end router.
 //
+// Frames show the console's own origin only: a page of an Agent folder in the console's preview (httpapi's raw file
+// endpoints) cannot send its frame to another site, whatever it does.
+//
 // Only GET and HEAD are accepted. When fsys is nil every request gets a 404 explaining how to provide the console.
 func Handler(fsys fs.FS) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
+		h.Set("Content-Security-Policy", "frame-src 'self'")
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			h.Set("Allow", "GET, HEAD")
 			http.Error(w, "Only GET and HEAD are supported.", http.StatusMethodNotAllowed)
