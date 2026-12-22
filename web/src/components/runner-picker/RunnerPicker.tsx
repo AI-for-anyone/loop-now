@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type ReactNode } from 'react'
 import type { Schemas } from '@/api/client'
-import { useAllModels, useModelProviders, useModelsOf, useRuntimes } from '@/api/queries'
+import { useAllModels, useModelProviders, useModelsOf, useRuntimeQuotas, useRuntimes } from '@/api/queries'
 import { t } from '@/i18n'
 import { describeError } from '@/lib/errors'
 import { canRun, railOrder, runtimeModelCount, runtimeReadiness, statusOf, useRuntimeLookup, type AgentRuntime, type RuntimeDefinition } from '@/lib/runtime'
@@ -66,6 +66,8 @@ export function RunnerPicker({ value, thinkingLevel, onChoose, onThinkingChange,
   const lookup = useRuntimeLookup()
   const catalog = useModelProviders()
   const statuses = useRuntimes()
+  const quotas = useRuntimeQuotas()
+  const quotasByRuntime = new Map((quotas.data?.quotas ?? []).map((q) => [q.runtime, q]))
   const panelId = useId(), tabBase = useId()
   const tabId = (id: AgentRuntime) => `${tabBase}-${id}`
   const searchRef = useRef<HTMLInputElement>(null)
@@ -85,7 +87,13 @@ export function RunnerPicker({ value, thinkingLevel, onChoose, onThinkingChange,
   const entries: RailEntry[] = railOrder(offered, readinessOf).map((definition) => {
     const readiness = readinessOf(definition)
     // A runtime that can't run here says so first; only one that can is held back for the Agent's settings.
-    return { definition, readiness, version: statusFor(definition)?.version ?? null, hold: canRun(readiness) ? (hold?.(definition) ?? null) : null }
+    return {
+      definition,
+      readiness,
+      version: statusFor(definition)?.version ?? null,
+      hold: canRun(readiness) ? (hold?.(definition) ?? null) : null,
+      quota: quotasByRuntime.get(definition.id) ?? null,
+    }
   })
 
   // The runtime being looked at: the one picked in the rail, otherwise the one in use, otherwise the first in the rail that can run, otherwise
