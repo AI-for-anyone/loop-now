@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"math"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -34,6 +35,12 @@ const (
 {"kind":"weekly_scoped","group":"weekly","percent":70,"resets_at":"2026-12-25T22:00:00+00:00","scope":{"model":{"display_name":"Fable"},"surface":null},"severity":"normal","is_active":true}
 ],"extra_usage":{"is_enabled":false}}}}
 {"type":"result","subtype":"success","is_error":false,"num_turns":0,"total_cost_usd":0,"result":"You are currently using your subscription"}
+`
+	// claudeUsageNotFetched is what Claude Code 2.1.356 answered with no network: the rows are null, its text repeats the
+	// percentages it knew before, and it ends as if all went well.
+	claudeUsageNotFetched = `{"type":"system","subtype":"init","model":"claude-opus-5-6","tools":[]}
+{"type":"assistant","message":{"model":"<synthetic>","role":"assistant","type":"message","content":[{"type":"text","text":"You are currently using your subscription to power your Claude Code usage\n\nCurrent week (all models): 48% used"}]},"local_command_run":{"command":"usage","args":""},"parent_tool_use_id":null,"usage_report":{"session":{"total_cost_usd":0},"rate_limits":{"limits":null,"extra_usage":{"is_enabled":false,"monthly_limit":null,"used_credits":null,"utilization":null,"currency":null}}}}
+{"type":"result","subtype":"success","is_error":false,"num_turns":0,"total_cost_usd":0,"result":"You are currently using your subscription to power your Claude Code usage"}
 `
 	codexUsage = `{"ordinaryUsageAllowed":true,"rateLimits":{"limitId":"codex","limitName":null,"primary":{"usedPercent":21,"windowDurationMins":10080,"resetsAt":1798361443},"secondary":null,"credits":{"hasCredits":false},"planType":"pro"},
 "rateLimitsByLimitId":{"codex":{"limitId":"codex","limitName":null,"primary":{"usedPercent":21,"windowDurationMins":10080,"resetsAt":1798361443},"secondary":null,"planType":"pro"}}}`
@@ -197,7 +204,8 @@ func TestClaudeQuotaReasons(t *testing.T) {
 		"logged out":            {answersWith(claudeAnswers(claudeUsage), "auth status --json", fakeAnswer{Stdout: `{"loggedIn":false,"authMethod":"none"}`, Exit: 1}), "logged_out", 0},
 		"an API key":            {claudeAnswers(`{"type":"assistant","message":{"model":"<synthetic>"}}` + "\n" + `{"type":"result","num_turns":0}`), "no_plan", 1},
 		"no limits":             {claudeAnswers(report(`{"limits":[]}`)), "no_plan", 1},
-		"limits null":           {claudeAnswers(report(`{"limits":null}`)), "no_plan", 1},
+		"limits null":           {claudeAnswers(claudeUsageNotFetched), "read_failed", 1},
+		"limits missing":        {claudeAnswers(report(`{"extra_usage":{"is_enabled":false}}`)), "read_failed", 1},
 		"could not get them":    {claudeAnswers(report(`null`)), "read_failed", 1},
 		"rows without a figure": {claudeAnswers(report(`{"limits":[{"kind":"weekly_all"}]}`)), "read_failed", 1},
 		"garbage":               {claudeAnswers("\x00\x01 not JSON\n"), "read_failed", 1},
@@ -497,6 +505,33 @@ func TestQuotaAfterAFailedRead(t *testing.T) {
 	w.advance(time.Hour)
 	if q := w.settled(false)["claude-code"]; q.Reason != nil || len(q.Windows) != 3 {
 		t.Fatalf("once it works again: %+v", q)
+	}
+}
+
+// A Claude Code that could not fetch its figures this time leaves the ones read before, with their time, until a read
+// gets them again.
+func TestClaudeQuotaStaysWhenItCouldNotBeFetched(t *testing.T) {
+	w := newQuotaWorld(t)
+	before := w.settled(false)["claude-code"]
+	checkWindows(t, before, window("five_hours", "", "", 92, "2026-12-22T11:59:59.5Z"), window("week", "", "", 52.5, "2026-12-25T22:00:00Z"),
+		window("week", "Fable", "", 30, "2026-12-25T22:00:00Z"))
+	w.claude.answers(claudeAnswers(claudeUsageNotFetched))
+	w.advance(time.Minute)
+	kept := w.settled(true)["claude-code"]
+	if kept.Reason == nil || *kept.Reason != "read_failed" {
+		t.Fatalf("after an answer without figures: %+v", kept)
+	}
+	if n := len(w.claude.ran(claudeAsk)); n != 2 {
+		t.Fatalf("asked %d times, want 2", n)
+	}
+	kept.Reason = nil
+	if !reflect.DeepEqual(kept, before) {
+		t.Fatalf("the figures read before: got %+v, want %+v", kept, before)
+	}
+	w.claude.answers(claudeAnswers(claudeUsage))
+	w.advance(time.Minute)
+	if q := w.settled(true)["claude-code"]; q.Reason != nil || len(q.Windows) != 3 || !q.ReadAt.Equal(w.clock()) {
+		t.Fatalf("once they can be fetched again: %+v", q)
 	}
 }
 
