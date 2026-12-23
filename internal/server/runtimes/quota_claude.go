@@ -81,7 +81,9 @@ func (c *Checker) claudeQuota(ctx context.Context, dir string) quotaAnswer {
 		return answered // anything else is a turn of a model, which would use the plan
 	}, claudeUsageArgs...)
 	switch {
-	case report != nil && report.UsageReport.RateLimits == nil:
+	case report != nil && (report.UsageReport.RateLimits == nil || report.UsageReport.RateLimits.Limits == nil):
+		// It ends well also when it could not fetch the figures: its limits are then null. Only an empty list means that
+		// the login has none.
 		return quotaFailed(errors.New("Claude Code could not get the plan's usage"))
 	case report != nil:
 		return claudeWindows(report.UsageReport.RateLimits.Limits)
