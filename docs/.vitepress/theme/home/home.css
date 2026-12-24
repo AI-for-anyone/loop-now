@@ -58,7 +58,7 @@ html:has(.lnh) {
   overflow-x: clip;
   background: var(--bg);
   color: var(--ink);
-  font: 400 17px/1.6 'LN Text', var(--cjk), system-ui, sans-serif;
+  font: 400 16px/1.6 'LN Text', var(--cjk), system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
@@ -148,10 +148,10 @@ html:has(.lnh) {
   margin: 0 -0.22em 0 -0.06em;
 }
 .lnh h1 {
-  font-size: clamp(2.5rem, min(6.1vw, 11.2svh), 6.4rem);
+  font-size: clamp(2.1rem, min(3.5vw, 6.8svh), 3.5rem);
 }
 .lnh-h2 {
-  font-size: clamp(2rem, 4.1vw, 3.9rem);
+  font-size: clamp(1.55rem, 2.2vw, 2.2rem);
 }
 .lnh-zh .lnh-display {
   letter-spacing: -0.02em;
@@ -161,12 +161,12 @@ html:has(.lnh) {
   overflow-wrap: anywhere;
 }
 .lnh-zh h1 {
-  font-size: clamp(3rem, min(7.4vw, 12.6svh), 7.6rem);
+  font-size: clamp(2.25rem, min(3.6vw, 7svh), 3.6rem);
 }
 .lnh-lead {
   max-width: 34em;
   color: var(--dim);
-  font-size: clamp(1.06rem, 1.35vw, 1.22rem);
+  font-size: clamp(1rem, 1.05vw, 1.06rem);
   line-height: 1.55;
   text-wrap: pretty;
 }
@@ -179,14 +179,17 @@ html:has(.lnh) {
 .lnh-head {
   display: grid;
   gap: 0 48px;
-  align-items: end;
+  align-items: baseline;
 }
 @media (min-width: 960px) {
+  .lnh {
+    font-size: 15px;
+  }
   .lnh-head {
     grid-template-columns: 1.25fr 1fr;
   }
   .lnh-head .lnh-lead {
-    margin: 0 0 6px;
+    margin: 0;
   }
 }
 
@@ -206,9 +209,9 @@ html:has(.lnh) {
   align-items: center;
   justify-content: center;
   gap: 10px;
-  min-height: 54px;
-  padding: 0 24px;
-  border-radius: 17px;
+  min-height: 48px;
+  padding: 0 20px;
+  border-radius: 15px;
   background: var(--plate-hi);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.1);
   font-weight: 600;
@@ -242,7 +245,7 @@ html:has(.lnh) {
 .lnh-meta,
 .lnh-note {
   color: var(--dim);
-  font-size: 0.88rem;
+  font-size: 0.82rem;
 }
 /* The points of a version number need a little air. */
 .lnh-meta {
@@ -308,7 +311,7 @@ html:has(.lnh) {
   align-items: center;
   gap: 11px;
   min-height: 44px;
-  font: 600 1.06rem/1 'LN Display', system-ui, sans-serif;
+  font: 600 1rem/1 'LN Display', system-ui, sans-serif;
   letter-spacing: -0.02em;
   white-space: nowrap;
 }
@@ -327,7 +330,7 @@ html:has(.lnh) {
   padding: 0 13px;
   border-radius: 12px;
   color: #c9d0da !important;
-  font-size: 0.95rem;
+  font-size: 0.9rem;
   white-space: nowrap;
 }
 @media (hover: hover) {
@@ -388,7 +391,7 @@ html:has(.lnh) {
   left: 0;
   opacity: 0;
   color: var(--ink);
-  font: 600 1.12rem/1 'LN Display', system-ui, sans-serif;
+  font: 600 0.95rem/1 'LN Display', system-ui, sans-serif;
   letter-spacing: -0.02em;
   white-space: nowrap;
   will-change: transform, opacity;
@@ -471,14 +474,20 @@ html:has(.lnh) {
   .lnh .lnh-names {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px 16px;
+    gap: 4px 12px;
     margin-top: 16px;
-    font: 600 0.98rem/1.5 'LN Display', system-ui, sans-serif;
+    font: 600 0.88rem/1.5 'LN Display', system-ui, sans-serif;
     letter-spacing: -0.02em;
   }
   .lnh-agents .lnh-points {
     gap: 8px;
     margin-top: 16px;
+  }
+}
+@media (max-width: 599px) {
+  /* The English headline's own lines are too long for a phone. */
+  .lnh:not(.lnh-zh) h1 br {
+    display: none;
   }
 }
 @media (max-width: 480px) {
@@ -727,22 +736,22 @@ html:has(.lnh) {
 }
 .lnh-step .lnh-step-name {
   fill: var(--ink);
-  font: 600 23px 'LN Display', var(--cjk), system-ui, sans-serif;
+  font: 600 20px 'LN Display', var(--cjk), system-ui, sans-serif;
   letter-spacing: -0.02em;
 }
 .lnh-step-by {
   fill: var(--dim);
-  font-size: 17px;
+  font-size: 15px;
 }
 .lnh-flow-note {
   fill: var(--dim);
-  font-size: 17px;
+  font-size: 15px;
 }
 .lnh-flow-tall .lnh-step-name {
-  font-size: 18px !important;
+  font-size: 16.5px !important;
 }
 .lnh-flow-tall :is(.lnh-step-by, .lnh-flow-note) {
-  font-size: 13.5px;
+  font-size: 13px;
 }
 .lnh-block rect {
   fill: var(--gold);
@@ -1005,7 +1014,7 @@ html:has(.lnh) {
 }
 .lnh-prompt pre {
   overflow-x: auto;
-  font: 400 clamp(0.84rem, 1.05vw, 0.98rem) / 1.8 var(--mono);
+  font: 400 clamp(0.8rem, 0.92vw, 0.88rem) / 1.8 var(--mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -1024,7 +1033,7 @@ html:has(.lnh) {
   justify-content: center;
   gap: 9px;
   width: calc(var(--notch) - var(--air));
-  font-size: 1rem;
+  font-size: 0.94rem;
   font-weight: 600;
 }
 
@@ -1072,7 +1081,7 @@ html:has(.lnh) {
   border-bottom: 1px solid var(--line);
 }
 .lnh-sheet dt {
-  font: 600 1.1rem/1.5 'LN Display', var(--cjk), system-ui, sans-serif;
+  font: 600 1rem/1.5 'LN Display', var(--cjk), system-ui, sans-serif;
   letter-spacing: -0.02em;
 }
 .lnh-zh .lnh-sheet dt {
@@ -1108,7 +1117,7 @@ html:has(.lnh) {
   object-fit: contain;
 }
 .lnh-final-title {
-  font-size: clamp(2.5rem, 7.4vw, 7rem);
+  font-size: clamp(2.1rem, 3.5vw, 3.5rem);
 }
 .lnh-final .lnh-cta {
   justify-content: center;
@@ -1131,18 +1140,18 @@ html:has(.lnh) {
   grid-column: 1 / -1;
   max-width: 21em;
   color: var(--dim);
-  font-size: 0.95rem;
+  font-size: 0.9rem;
 }
 .lnh-footer-brand b {
   display: block;
   margin-bottom: 8px;
   color: var(--ink);
-  font: 600 1.1rem/1.2 'LN Display', system-ui, sans-serif;
+  font: 600 1rem/1.2 'LN Display', system-ui, sans-serif;
   letter-spacing: -0.02em;
 }
 .lnh-footer h2 {
   margin-bottom: 6px;
-  font-size: 0.95rem;
+  font-size: 0.9rem;
   font-weight: 600;
 }
 .lnh-footer nav a {
@@ -1150,7 +1159,7 @@ html:has(.lnh) {
   align-items: center;
   min-height: 44px;
   color: var(--dim);
-  font-size: 0.95rem;
+  font-size: 0.9rem;
 }
 .lnh-footer-end {
   display: flex;
@@ -1159,7 +1168,7 @@ html:has(.lnh) {
   gap: 0 28px;
   margin-top: 40px !important;
   color: var(--dim);
-  font-size: 0.88rem;
+  font-size: 0.82rem;
 }
 .lnh-footer-end a {
   display: inline-flex;
