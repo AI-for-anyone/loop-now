@@ -113,7 +113,7 @@ export const homeCopy: Record<HomeLocale, HomeCopy> = {
       computers: 'My computers'
     },
     hero: {
-      title: ['Your coding', 'agents, one', 'workspace.'],
+      title: ['Your coding agents,', 'one workspace.'],
       lead: 'Claude Code, Codex, Antigravity, Grok and Pi work as one team on your own computer, with your own logins. Check on them from your phone.',
       download: 'Download for Mac',
       tryDemo: 'Try it in your browser',
@@ -265,7 +265,7 @@ export const homeCopy: Record<HomeLocale, HomeCopy> = {
       computers: '我的电脑'
     },
     hero: {
-      title: ['你的编程', 'Agent，', '组队干活'],
+      title: ['你的编程 Agent，', '组队干活'],
       lead: 'Claude Code、Codex、Antigravity、Grok 和 Pi，在你自己的电脑上组成一个团队，用你自己的登录。人不在电脑前，用手机也能管。',
       download: '下载 Mac 版',
       tryDemo: '在浏览器里试试',
