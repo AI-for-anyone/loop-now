@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { dirname, join, relative, resolve } from 'node:path'
+import { copyFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { defineConfig, type HeadConfig, type Plugin } from 'vitepress'
+import { defineConfig, type HeadConfig } from 'vitepress'
 import { MermaidMarkdown } from 'vitepress-plugin-mermaid'
 import { writeHeadersFile } from '../../site/scripts/headers'
 import { withVisitCounter } from '../../site/scripts/visit-counter'
@@ -48,62 +48,6 @@ function latestRelease(): string | null {
 }
 const release = latestRelease()
 if (!release) console.warn('docs: no vX.Y.Z tag found; the home page shows "Latest release" without a version')
-
-// The home page's @font-face rules, taken from the console's font list (web/src/styles/fonts.css, the same self-hosted
-// files): the slices that hold a character of the home page's own files, except Noto Sans SC's Chinese slices. Chinese
-// body text uses the system's Chinese face (PingFang, Noto Sans CJK, YaHei; see home.css), which saves a phone about a
-// megabyte of fonts; the Chinese display face stays a web font, mostly from its own small cut (below). Imported as
-// 'virtual:home-fonts.css'.
-function homeFonts(): Plugin {
-  const homeDir = join(here, 'theme/home')
-  const fontsCss = join(repoRoot, 'web/src/styles/fonts.css')
-  // A path beside the home files, so the font URLs below resolve relative to it; the file itself never exists.
-  const id = join(homeDir, 'fonts.virtual.css')
-  const inRange = (range: string, code: number) =>
-    range.split(',').some((part) => {
-      const [lo, hi = lo] = part.trim().replace(/^U\+/i, '').split('-')
-      const low = parseInt(lo.replace(/\?/g, '0'), 16)
-      const high = parseInt((hi === lo ? lo.replace(/\?/g, 'F') : hi), 16)
-      return code >= low && code <= high
-    })
-  return {
-    name: 'loop-now-home-fonts',
-    enforce: 'pre',
-    resolveId: (source) => (source === 'virtual:home-fonts.css' ? id : undefined),
-    load(path) {
-      if (path !== id) return
-      const used = new Set<number>()
-      for (const file of readdirSync(homeDir)) {
-        const path = join(homeDir, file)
-        if (!statSync(path).isFile()) continue
-        this.addWatchFile(path)
-        for (const ch of readFileSync(path, 'utf8')) used.add(ch.codePointAt(0)!)
-      }
-      this.addWatchFile(fontsCss)
-      const fontsDir = relative(homeDir, join(repoRoot, 'web/src/assets/fonts'))
-      const faces = readFileSync(fontsCss, 'utf8').match(/@font-face\s*{[^}]*}/g) ?? []
-      const kept = faces.filter((face) => {
-        if (face.includes("'Noto Sans SC'") && !face.includes('noto-sans-sc-latin')) return false
-        const range = /unicode-range:\s*([^;]+);/.exec(face)?.[1]
-        return !range || [...used].some((code) => inRange(range, code))
-      })
-      // Last, so it wins for its characters: the Chinese headings' own cut of the display face (docs/scripts/
-      // home-display-font.mjs). Characters it lacks still come from the slices above.
-      const subsetInfo = join(homeDir, 'fonts/zcool-home.json')
-      this.addWatchFile(subsetInfo)
-      const subset = JSON.parse(readFileSync(subsetInfo, 'utf8')) as { unicodeRange: string }
-      const headings = `@font-face {
-  font-family: 'ZCOOL QingKe HuangYou';
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url('./fonts/zcool-home.woff') format('woff');
-  unicode-range: ${subset.unicodeRange};
-}`
-      return [...kept.map((face) => face.replace(/url\('\.\.\/assets\/fonts\//g, `url('${fontsDir}/`)), headings].join('\n')
-    }
-  }
-}
 
 // The site description per language, also the sharing description of pages without their own.
 const descriptions = {
@@ -164,7 +108,6 @@ export default defineConfig({
   },
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: `${base}favicon.svg` }],
-    ['meta', { name: 'theme-color', content: '#2443B5' }],
     ['meta', { property: 'og:type', content: 'website' }],
     ['meta', { property: 'og:site_name', content: 'Loop Now' }],
     ['meta', { name: 'twitter:card', content: 'summary_large_image' }]
@@ -177,13 +120,10 @@ export default defineConfig({
     }
   },
   vite: {
-    plugins: [homeFonts()],
     define: {
       __LOOP_NOW_RELEASE__: JSON.stringify(release),
       __LOOP_NOW_SITE__: JSON.stringify(site.target)
-    },
-    // The home page uses the console's self-hosted fonts from web/src/assets/fonts.
-    server: { fs: { allow: [repoRoot] } }
+    }
   },
   // Sharing tags per page, kept in the page's own head data so the client swaps them on every in-site navigation (a
   // transformHead tag would stay from the first page loaded): the page's title and description; the home pages also
@@ -194,6 +134,8 @@ export default defineConfig({
     const title = pageData.frontmatter.titleTemplate === false ? pageData.title : `${pageData.title} | Loop Now`
     const description = pageData.description || (zh ? descriptions.zh : descriptions.en)
     const head: HeadConfig[] = [
+      // The colour round the page on a phone: the home pages are dark, the docs carry the brand blue.
+      ['meta', { name: 'theme-color', content: home ? '#08090B' : '#2443B5' }],
       ['meta', { property: 'og:title', content: title }],
       ['meta', { property: 'og:description', content: description }],
       ['meta', { property: 'og:image', content: `${siteUrl}${home ? home.image : 'og-console.png'}` }]
@@ -214,10 +156,13 @@ export default defineConfig({
     }
     pageData.frontmatter.head = [...(pageData.frontmatter.head ?? []), ...head]
   },
-  // The home pages use no Inter, so they skip the default theme's preload of it. On Cloudflare every page counts its
-  // visits (site/scripts/visit-counter.ts); this runs only when the pages are built, never in `vitepress dev`.
-  transformHtml(code, _id, { pageData }) {
-    const html = homes[pageData.relativePath] ? code.replace(/<link rel="preload" href="[^"]*inter-roman-latin[^"]*"[^>]*>/, '') : code
+  // The home pages preload the fonts of their first screen in place of the default theme's Inter, so the text appears in
+  // them at once. On Cloudflare every page counts its visits (site/scripts/visit-counter.ts). This runs only when the pages
+  // are built, never in `vitepress dev`.
+  transformHtml(code, _id, { pageData, assets }) {
+    const first = pageData.relativePath.startsWith('zh/') ? /\/ln-(latin|han)-[^/]*\.woff2$/ : /\/ln-latin-[^/]*\.woff2$/
+    const fonts = assets.filter((file) => first.test(file)).map((file) => `<link rel="preload" href="${file}" as="font" type="font/woff2" crossorigin="">`)
+    const html = homes[pageData.relativePath] ? code.replace(/<link rel="preload" href="[^"]*inter-roman-latin[^"]*"[^>]*>/, fonts.join('')) : code
     return site.target === 'cloudflare' ? withVisitCounter(html) : html
   },
   // Also publish the agent install guide as plain text at /install.md (the home page's prompt points at it), a
