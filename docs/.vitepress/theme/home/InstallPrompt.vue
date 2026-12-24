@@ -2,6 +2,7 @@
 // The "let your agent install it" prompt card with a copy button that says "Copied" for two seconds.
 import { computed, onBeforeUnmount, ref } from 'vue'
 import type { HomeCopy } from './copy'
+import HomeIcon from './HomeIcon.vue'
 
 const props = defineProps<{ copy: HomeCopy['install']; url: string }>()
 
@@ -52,14 +53,11 @@ onBeforeUnmount(() => clearTimeout(timer))
 </script>
 
 <template>
-  <div class="lnh-prompt">
-    <div class="lnh-prompt-hd">
-      <span id="lnh-prompt-title">{{ copy.card }}</span>
-      <span class="lnh-nav-sp"></span>
-      <button type="button" class="lnh-copy" :class="{ 'is-done': state === 'copied' }" aria-describedby="lnh-prompt-title" @click="copyPrompt">
-        <span aria-hidden="true">{{ state === 'copied' ? '✓ ' : '' }}</span>{{ state === 'copied' ? copy.copied : copy.copy }}
-      </button>
-    </div>
+  <div class="lnh-plate lnh-prompt">
+    <p id="lnh-prompt-title" class="lnh-prompt-title">{{ copy.card }}</p>
+    <button type="button" class="lnh-corner lnh-copy" aria-describedby="lnh-prompt-title" @click="copyPrompt">
+      <HomeIcon :name="state === 'copied' ? 'check' : 'copy'" /><span>{{ state === 'copied' ? copy.copied : copy.copy }}</span>
+    </button>
     <pre ref="pre" aria-labelledby="lnh-prompt-title">{{ copy.prompt.before }} <a :href="url">{{ url }}</a>{{ copy.prompt.after }}</pre>
     <span class="lnh-sr" role="status">{{ state === 'copied' ? copy.copied : state === 'failed' ? copy.copyFailed : '' }}</span>
   </div>
