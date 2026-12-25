@@ -1,5 +1,6 @@
 // Text of the home page, one table per language. Keys match on both sides; HomePage.vue renders whichever table the page
 // asks for.
+import type { AskId, StepId } from './flow'
 
 export type HomeLocale = 'en' | 'zh'
 
@@ -41,9 +42,18 @@ export interface HomeCopy {
     points: string[]
     /** What the moving picture shows, for people who cannot see it. */
     alt: string
-    steps: { plan: string; backend: string; web: string; review: string; fix: string; merge: string }
-    back: string
-    pass: string
+    /** What the task in the drawing (flow.ts) is about, and the names of its steps. */
+    job: string
+    steps: Record<StepId, string>
+    /** The agent line of a step that waits for the person. */
+    you: string
+    /** What happens now, one line for each of flow.ts's captionTimes; the last one counts the steps, agents and questions. */
+    captions: string[]
+    /** The first answer is the one given. */
+    asks: Record<AskId, { question: string; options: [string, string] }>
+    /** Under the two figures: steps done, agents at work. */
+    done: string
+    working: string
   }
   phone: {
     title: string
@@ -159,16 +169,62 @@ export const homeCopy: Record<HomeLocale, HomeCopy> = {
     },
     tasks: {
       title: 'Hand over a big job and watch it move.',
-      lead: 'The Manager writes the workflow and gives each step to an agent. Steps that don’t wait for each other run at the same time.',
+      lead: 'The Manager shapes the workflow to the job. Steps that can run together do, failed checks go back, and it stops to ask you when the call is yours.',
       points: [
         'Each task works in its own git worktree; parallel steps get their own branches.',
         'Failed checks go back for rework, and the trail stays.',
         'See who is running and who is waiting for you.'
       ],
-      alt: 'A task moving through its workflow: the plan splits into a backend and a web step that run together, the review sends the work back once to be fixed, then it is merged',
-      steps: { plan: 'Plan', backend: 'Backend', web: 'Web page', review: 'Review', fix: 'Fix', merge: 'Merge' },
-      back: 'needs a fix',
-      pass: 'approved'
+      alt: 'A 23-step task as a bundle of light. Three agents look into the job, you pick the approach, five branches build at the same time and one of them reworks its part. Four agents check the result, a problem sends the whole part back once, and after your go-ahead it ships and one agent keeps watching',
+      job: 'Example: add live collaboration to a notes app',
+      steps: {
+        split: 'Break it down',
+        code: 'Read the code',
+        options: 'Compare options',
+        feedback: 'Read feedback',
+        plan: 'Plan',
+        pick: 'Pick one',
+        contract: 'Agree on the API',
+        sync: 'Sync service',
+        load: 'Load test',
+        database: 'Database',
+        upgrade: 'Try the upgrade',
+        cursors: 'Live cursors',
+        look: 'Check the look',
+        mobile: 'Phone layout',
+        guide: 'Write the guide',
+        translate: 'Translate it',
+        join: 'Merge branches',
+        together: 'Edit together',
+        offline: 'Go offline',
+        security: 'Security',
+        speed: 'Speed',
+        verdict: 'Verdict',
+        launch: 'Go-ahead',
+        ship: 'Ship it',
+        watch: 'Watch a day'
+      },
+      you: 'you',
+      captions: [
+        'First, break the job down',
+        'Three look into it together',
+        'Not sure? It stops and asks you',
+        'Agree on how the parts fit',
+        'Five branches build at once',
+        'Load test failed: this branch reworks its part',
+        'Five branches become one',
+        'Four check it at the same time',
+        'A problem turns up: the whole part goes back',
+        'It ships when you say so',
+        'Live now, and one keeps watching',
+        '23 steps, 19 agents, 2 questions for you'
+      ],
+      asks: {
+        pick: { question: 'Which way to sync edits?', options: ['CRDT', 'OT'] },
+        launch: { question: 'All checks pass. Go live?', options: ['Go live', 'Not yet'] }
+      },
+      done: 'steps done',
+      working: 'agents working'
     },
     phone: {
       title: 'Leave your desk. Keep them going.',
@@ -299,16 +355,62 @@ export const homeCopy: Record<HomeLocale, HomeCopy> = {
     },
     tasks: {
       title: '大活交出去，每一步都看得见',
-      lead: 'Manager 写好流程，把每一步交给合适的 Agent。互相不用等的几步，会同时做。',
+      lead: 'Manager 照着这件活设计流程：能一起做的一起做，没过的打回去，该你拿主意的停下来问你。',
       points: [
         '每个任务在自己的 git worktree 里干，并行的几步各开一个分支。',
         '验证不过就打回去返工，过程都留着。',
         '谁在跑、谁在等你，一眼看清。'
       ],
-      alt: '一个任务走完流程：计划之后，后端和网页两步同时做；审查打回去返工一次，通过后合并',
-      steps: { plan: '计划', backend: '后端', web: '网页', review: '审查', fix: '返工', merge: '合并' },
-      back: '打回去',
-      pass: '通过'
+      alt: '一个 23 步的任务，画成一束光：三个 Agent 分头摸底，你来选方案，五路同时开工，其中一路自己返工；四个 Agent 一起检查，查出问题后整段打回重来一次，你点头后上线，还有一个 Agent 接着盯',
+      job: '例子：给笔记应用加上多人协作',
+      steps: {
+        split: '拆任务',
+        code: '读现有代码',
+        options: '比几种方案',
+        feedback: '翻用户反馈',
+        plan: '定方案',
+        pick: '选方案',
+        contract: '定接口',
+        sync: '写同步服务',
+        load: '压测',
+        database: '改数据库',
+        upgrade: '试升级',
+        cursors: '做多人光标',
+        look: '截图对比',
+        mobile: '适配手机',
+        guide: '写说明',
+        translate: '翻成英文',
+        join: '合到一起',
+        together: '两人同时改',
+        offline: '断网再连',
+        security: '查安全',
+        speed: '量速度',
+        verdict: '汇总结论',
+        launch: '点头上线',
+        ship: '合并上线',
+        watch: '盯一天'
+      },
+      you: '你',
+      captions: [
+        '先把活拆开',
+        '三路一起摸底',
+        '拿不准的，停下来问你',
+        '先说好怎么对接',
+        '五路同时开工',
+        '没过压测，这一路自己返工',
+        '五路合到一起',
+        '四路一起检查',
+        '查出问题，整段打回重来',
+        '你点头，才上线',
+        '上线以后，接着盯',
+        '23 步，19 个 Agent，问了你 2 次'
+      ],
+      asks: {
+        pick: { question: '实时同步用哪种方案？', options: ['CRDT', 'OT'] },
+        launch: { question: '检查全过了，现在上线？', options: ['上线', '先放着'] }
+      },
+      done: '步已做完',
+      working: '个 Agent 正在做'
     },
     phone: {
       title: '人离开电脑，活不用停',

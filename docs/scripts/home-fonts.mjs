@@ -46,11 +46,14 @@ async function pinned({ file, url, sha256 }) {
 }
 
 // The Chinese characters of the page, and those of the texts set in the heavier cut: headings, buttons, tabs and names.
-const heavy = /\.(title|name|download|tryDemo|star|copy|copied|agent|android|iphone|product|docs|community)(\.\d+)?$|\.steps\./
+// What the pictures show, written for screen readers, is not set in any font.
+const unseen = /\.(tabs\.\d+|tasks|phone)\.alt$/
+const heavy = /\.(title|name|download|tryDemo|star|copy|copied|agent|android|iphone|product|docs|community)(\.\d+)?$|\.(steps|captions|asks)\./
 const all = new Set()
 const strong = new Set()
 ;(function collect(value, path) {
   if (typeof value === 'object') return Object.entries(value).forEach(([key, inner]) => collect(inner, `${path}.${key}`))
+  if (unseen.test(path)) return
   for (const character of value) {
     if (character.codePointAt(0) < 0x2e80) continue
     all.add(character)

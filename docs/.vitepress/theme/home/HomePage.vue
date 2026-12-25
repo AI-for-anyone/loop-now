@@ -132,15 +132,17 @@ const demo = computed(() => `${links.demo}?lang=${zh.value ? 'zh-CN' : 'en-US'}`
         </div>
       </section>
 
-      <section class="lnh-tasks lnh-in" aria-labelledby="lnh-tasks-title">
-        <div class="lnh-head">
+      <section class="lnh-tasks" aria-labelledby="lnh-tasks-title">
+        <div class="lnh-head lnh-in">
           <h2 id="lnh-tasks-title" class="lnh-display lnh-h2"><Phrases :text="t.tasks.title" /></h2>
           <p class="lnh-lead">{{ t.tasks.lead }}</p>
         </div>
         <HomeFlow :copy="t.tasks" />
-        <ul class="lnh-points lnh-points-row">
-          <li v-for="point in t.tasks.points" :key="point">{{ point }}</li>
-        </ul>
+        <div class="lnh-in">
+          <ul class="lnh-points lnh-points-row">
+            <li v-for="point in t.tasks.points" :key="point">{{ point }}</li>
+          </ul>
+        </div>
       </section>
 
       <section id="phone" class="lnh-phone lnh-in" aria-labelledby="lnh-phone-title">
