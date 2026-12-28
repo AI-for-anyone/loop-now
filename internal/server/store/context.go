@@ -26,7 +26,9 @@ type Project struct {
 	IsDefault      bool
 	ManagerAgentID *uuid.UUID
 	AgentCount     int
-	UpdatedAt      time.Time
+	// FirstAgentIDs are the project's first Agents in the order set for them, at most three.
+	FirstAgentIDs []uuid.UUID
+	UpdatedAt     time.Time
 }
 
 // DefaultContext is the default organization and default project used by the first closed loop.

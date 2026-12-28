@@ -30,7 +30,7 @@ type Project struct {
 	IsDefault      bool       `json:"isDefault"`
 	ManagerAgentID *uuid.UUID `json:"managerAgentId"`
 	AgentCount     int        `json:"agentCount"`
-	// FirstAgentIDs are the project's first Agents in their order, at most three; not filled in yet.
+	// FirstAgentIDs are the project's first Agents in their order, at most three.
 	FirstAgentIDs []uuid.UUID `json:"firstAgentIds"`
 	CreatedAt     time.Time   `json:"createdAt"`
 	UpdatedAt     time.Time   `json:"updatedAt"`
@@ -59,5 +59,5 @@ type ProjectManagerSet struct {
 // FromProject converts a project.
 func FromProject(p store.Project) Project {
 	return Project{ID: p.ID, OrganizationID: p.OrganizationID, Name: p.Name, IsDefault: p.IsDefault, ManagerAgentID: p.ManagerAgentID,
-		AgentCount: p.AgentCount, FirstAgentIDs: []uuid.UUID{}, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt}
+		AgentCount: p.AgentCount, FirstAgentIDs: append([]uuid.UUID{}, p.FirstAgentIDs...), CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt}
 }

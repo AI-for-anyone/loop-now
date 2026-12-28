@@ -10,13 +10,15 @@ import (
 	"loop-now/internal/server/db"
 )
 
-// projectColumns returns the project and the number of its non-deleted Agents.
+// projectColumns returns the project, the number of its non-deleted Agents and the first three of them in their order.
 const projectColumns = `p.id, p.organization_id, p.name, p.created_at, p.is_default, p.manager_agent_id, p.updated_at,
-	(SELECT count(*) FROM agents ca WHERE ca.project_id = p.id AND ca.deleted_at IS NULL)`
+	(SELECT count(*) FROM agents ca WHERE ca.project_id = p.id AND ca.deleted_at IS NULL),
+	(SELECT json_group_array(id) FROM (SELECT agents.id FROM agents WHERE agents.project_id = p.id AND agents.deleted_at IS NULL
+		ORDER BY ` + agentOrder + ` LIMIT 3))`
 
 func scanProject(row db.Scanner) (Project, error) {
 	var p Project
-	err := row.Scan(&p.ID, &p.OrganizationID, &p.Name, &p.CreatedAt, &p.IsDefault, &p.ManagerAgentID, &p.UpdatedAt, &p.AgentCount)
+	err := row.Scan(&p.ID, &p.OrganizationID, &p.Name, &p.CreatedAt, &p.IsDefault, &p.ManagerAgentID, &p.UpdatedAt, &p.AgentCount, &p.FirstAgentIDs)
 	return p, err
 }
 
