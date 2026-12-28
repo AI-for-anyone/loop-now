@@ -4,6 +4,32 @@
 
 User-facing changes in each version. The release pipeline takes the matching version's section as the GitHub Release notes (see `scripts/release/notes.sh`), followed by the Chinese section from CHANGELOG.zh-CN.md. A change does not edit this file: its notes are in its pull request description (see `.github/pull_request_template.md`), and `scripts/release/collect-pr-notes.sh` writes them into the version's section when a release is cut.
 
+## v0.8.0
+
+A feature release: the left side of the console is new. What waits for you stands on top and is answered on the spot, every Agent says in one line what it is doing, running tasks show how far they are, and Agents are little monsters whose faces show how they are doing. Overview, Tasks and Terminal are now in the menu at the bottom left. Coming from v0.7.0 or v0.6.x, choose **Download and Update** in the menu bar or the console sidebar; the database is updated by itself at the first start.
+
+### A new left side: what waits for you comes first (#267)
+
+- Approvals and questions sit on top of the left side. Click one, or press ⌘J, and a card opens beside it: approve, reject with a reason, pick an answer or write your own, without leaving the page you are on.
+- Every Agent has a line under its name: what it is doing right now, what it waits for, or what it said last. A green dot means finished and not read yet; it goes away when you open the conversation.
+- Running tasks stand with their project. The small ring has one piece per step, so you see how far a task is, which steps run at the same time, and whether it waits for you.
+- In a conversation or a task's step, an approval or a question is now one block with the message box: click an answer, or type and send.
+- Overview, Tasks and Terminal moved to the menu at the bottom left, and are still in search (⌘K). New (⌘N in the desktop app) writes to the project's Manager or creates an Agent or a project.
+
+### Agents have faces (#267)
+
+- Each Agent is a little monster, 16 kinds in 10 colors, always the same one. Its face shows how it is doing: at work, waiting for you, just finished, resting or asleep.
+
+### A new home page for loop-now.app (#264)
+
+- The home page is rebuilt around the Loop Now mark, drawn in 3D as you scroll: it comes together, stands apart beside the five agents it runs, and closes again. One drawing shows a task splitting into parallel work and coming together again.
+- It opens faster: about 240 KB on a computer (was about 700 KB).
+- Without WebGL a picture takes the 3D mark's place, and people who ask their system for less motion get still frames.
+
+### Claude Code's plan no longer reads as "no plan" when its figures could not be fetched (#263)
+
+- When Claude Code cannot get its usage figures for a moment (no network, for example), the Stats page and the runner picker keep the figures read before and mark them as old. If there are none yet, the card says that this read failed and can be refreshed. Before, it said that the login has no plan with limits, and the figures were gone.
+
 ## v0.7.0
 
 A feature release: files an Agent names open beside the conversation, laid out, including PDF and CSV tables; you see how much of each CLI's plan is left before you choose who runs a message; and projects and Agents can be dragged into your own order in the sidebar. Loop Now also takes less disk space: 2 database backups are kept instead of 7, the worktrees of squash-merged tasks are removed, and a large database file shrinks at start-up more often. The cost estimate in Stats knows the recent models. Coming from v0.6.x, choose **Download and Update** in the menu bar or the console sidebar. About a minute after the first start, database backups beyond the newest 2 are deleted; to keep more, set `LOOP_NOW_BACKUP_KEEP` first. One database migration (33): the first start backs up the whole database before it runs, so with a large database that first start takes longer.
