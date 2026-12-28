@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"loop-now/internal/server/agentactivity"
 	"loop-now/internal/server/db"
 	"loop-now/internal/server/naming"
 )
@@ -80,18 +81,30 @@ func (s *Store) CreateImportedAgent(ctx context.Context, in NewImportedAgent) (A
 		if _, err = tx.Exec(ctx, `INSERT INTO agent_sessions (agent_id) VALUES ($1)`, a.ID); err != nil {
 			return err
 		}
+		var last *Message
 		for _, turn := range in.Turns {
-			if err := insertImportedTurn(ctx, tx, a, turn, in.From.ImportedAt); err != nil {
+			reply, err := insertImportedTurn(ctx, tx, a, turn, in.From.ImportedAt)
+			if err != nil {
 				return err
 			}
+			if reply != nil {
+				last = reply
+			}
 		}
-		return nil
+		if last == nil {
+			return nil
+		}
+		// The person has read it where it was written: it is seen.
+		_, err = tx.Exec(ctx, `INSERT INTO agent_activity (agent_id, run_id, state, ended_at, text, reply_seq, seen_seq) VALUES ($1, $2, $3, $4, $5, $6, $6)`,
+			a.ID, last.RunID, agentactivity.StateDone, last.CreatedAt, clipRunes(last.Text, activityTextRunes), last.Seq)
+		return err
 	})
 	return a, err
 }
 
-// insertImportedTurn writes one imported turn as a completed run with its prompt and reply.
-func insertImportedTurn(ctx context.Context, tx *db.Tx, a Agent, turn ImportedTurn, fallback time.Time) error {
+// insertImportedTurn writes one imported turn as a completed run with its prompt and reply, and returns the reply; nil
+// when the turn has none.
+func insertImportedTurn(ctx context.Context, tx *db.Tx, a Agent, turn ImportedTurn, fallback time.Time) (*Message, error) {
 	promptAt := turn.PromptAt
 	if promptAt.IsZero() {
 		promptAt = fallback
@@ -102,30 +115,30 @@ func insertImportedTurn(ctx context.Context, tx *db.Tx, a Agent, turn ImportedTu
 	}
 	queueSeq, err := tx.NextSeq(ctx, "runs.queue_seq")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	runID, msgID := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
 	if _, err := tx.Exec(ctx, `INSERT INTO runs (id, agent_id, user_message_id, config_version, priority, status, queued_at, started_at, ended_at, origin, queue_seq)
 		VALUES ($1, $2, $3, $4, 1, 'completed', $5, $5, $6, 'imported', $7)`, runID, a.ID, msgID, a.ConfigVersion, promptAt, replyAt, queueSeq); err != nil {
-		return err
+		return nil, err
 	}
 	seq, err := tx.NextSeq(ctx, "conversation_messages.seq")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO conversation_messages (id, agent_id, role, text, run_id, session_epoch, seq, created_at)
 		VALUES ($1, $2, 'user', $3, $4, 1, $5, $6)`, msgID, a.ID, turn.Prompt, runID, seq, promptAt); err != nil {
-		return err
+		return nil, err
 	}
 	if turn.Reply == "" {
-		return nil
+		return nil, nil
 	}
 	if seq, err = tx.NextSeq(ctx, "conversation_messages.seq"); err != nil {
-		return err
+		return nil, err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO conversation_messages (id, agent_id, role, text, run_id, session_epoch, seq, created_at)
-		VALUES ($1, $2, 'assistant', $3, $4, 1, $5, $6)`, uuid.Must(uuid.NewV7()), a.ID, turn.Reply, runID, seq, replyAt)
-	return err
+	reply, err := scanMessage(tx.QueryRow(ctx, `INSERT INTO conversation_messages (id, agent_id, role, text, run_id, session_epoch, seq, created_at)
+		VALUES ($1, $2, 'assistant', $3, $4, 1, $5, $6) RETURNING `+messageColumns, uuid.Must(uuid.NewV7()), a.ID, turn.Reply, runID, seq, replyAt))
+	return &reply, err
 }
 
 // freeAgentName is name, or name with " (n)" added, that no live Agent of the project has.

@@ -602,6 +602,9 @@ func (s *Store) FinishRun(ctx context.Context, runID uuid.UUID, end RunEnd) (Run
 				return err
 			}
 			msg = &m
+			if err := saveLastReplyTx(ctx, tx, run, end.Text, seq); err != nil {
+				return err
+			}
 		}
 		data := map[string]any{"status": end.Status}
 		if run.EndReason != "" {
@@ -619,6 +622,7 @@ func (s *Store) FinishRun(ctx context.Context, runID uuid.UUID, end RunEnd) (Run
 		_, err = s.FinishSleepTx(ctx, tx, nil, run.ID, end.Status)
 		return err
 	})
+	s.Work.End(runID)
 	if err == nil {
 		err = s.fillRuns(ctx, &run)
 	}
@@ -627,6 +631,7 @@ func (s *Store) FinishRun(ctx context.Context, runID uuid.UUID, end RunEnd) (Run
 
 // AddToolEvent records one tool status.
 func (s *Store) AddToolEvent(ctx context.Context, runID uuid.UUID, ev ToolEvent) error {
+	s.Work.Tool(runID, ev.ToolCallID, ev.ToolName, ev.State)
 	_, err := s.Pool.Exec(ctx, `INSERT INTO run_tool_events (run_id, seq, tool_call_id, tool_name, state, at)
 		VALUES ($1, coalesce((SELECT max(seq) FROM run_tool_events WHERE run_id = $1), 0) + 1, $2, $3, $4, $5)`,
 		runID, ev.ToolCallID, ev.ToolName, ev.State, ev.At)

@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"loop-now/internal/server/agentactivity"
 	"loop-now/internal/server/db"
 	"loop-now/internal/server/executor"
 	"loop-now/internal/server/store"
@@ -142,5 +143,21 @@ func TestObserverRemembersInstancesAndTurns(t *testing.T) {
 		if strings.Contains(q, "snapshot") || strings.Contains(q, "reply") {
 			t.Fatalf("a lookup reads large columns: %s", q)
 		}
+	}
+}
+
+// What a step's tool works on is known at once (Store.Work), whether or not its record could be written.
+func TestObserverSaysWhatAStepsToolWorksOn(t *testing.T) {
+	s, id, p := fixture(t, false)
+	tt := turn(t, s, id)
+	obs := &Observer{Store: s.Store, Normal: executor.NopObserver{}, Timeout: 50 * time.Millisecond, Retries: []time.Duration{}}
+	s.Store.Work.Begin(tt.ID)
+	s.Store.Work.Tool(tt.ID, "1", "shell", executor.ToolStarted)
+	obs.Event(p.RuntimeID, nil, executor.Event{Type: "pi.started"})
+	release := holdWriter(t, s)
+	defer release()
+	obs.Event(p.RuntimeID, &tt.ID, executor.Event{Type: agentactivity.EventCommand, Data: map[string]any{"toolCallId": "1", "toolName": "shell", "command": "make test"}})
+	if kind, text := s.Store.Work.Now(tt.ID); kind != agentactivity.KindCommand || text != "make test" {
+		t.Fatalf("%q %q", kind, text)
 	}
 }
