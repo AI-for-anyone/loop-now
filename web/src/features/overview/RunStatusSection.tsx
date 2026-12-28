@@ -1,7 +1,7 @@
 import { Link } from 'react-router'
 import { ArrowRightIcon } from 'lucide-react'
 import type { Schemas } from '@/api/client'
-import { AgentAvatar } from '@/components/AgentAvatar'
+import { AgentAvatar, type AgentMood } from '@/components/AgentAvatar'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { BackgroundCountTag } from '@/features/chat/BackgroundTasks'
 import { runErrorText, runPhaseText, runStatusText, useRunRuntimeName } from '@/features/chat/run-status-text'
@@ -15,6 +15,13 @@ import { rowState, summarize, type AgentRowState, type OverviewState } from './o
 import { useSidebarOrder } from './sidebar-order'
 
 type AgentOverview = Schemas['AgentOverview']
+
+// The overview knows an Agent by its live status, which says nothing about questions or unseen replies: approvals, work and sleep.
+function statusMood({ busy, permissionRequests, sleep }: Schemas['AgentStatus']): AgentMood {
+  if (permissionRequests.length > 0) return 'wait'
+  if (busy) return 'busy'
+  return sleep?.state === 'sleeping' ? 'sleep' : 'idle'
+}
 
 const elapsedSince = (time: string, now: number) => t.overview.elapsed(now - Date.parse(time))
 
@@ -327,11 +334,7 @@ function AgentTable({ agents }: { agents: AgentOverview[] }) {
             >
               <TableCell className="py-2 pl-1 align-middle">
                 <Link to={`/agents/${agent.agentId}/chat`} className="group flex min-w-0 items-center gap-2.5 rounded-ticket text-ink">
-                  <AgentAvatar
-                    size="sm"
-                    id={agent.agentId}
-                    mood={agent.status.busy ? 'busy' : agent.status.sleep?.state === 'sleeping' ? 'sleep' : 'idle'}
-                  />
+                  <AgentAvatar id={agent.agentId} mood={statusMood(agent.status)} />
                   <span className="flex min-w-0 flex-col leading-[1.3]">
                     <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
                       <span className="truncate text-[13.5px] font-semibold group-hover:underline">
@@ -416,11 +419,7 @@ function AgentCardList({ agents }: { agents: AgentOverview[] }) {
                 to={`/agents/${agent.agentId}/chat`}
                 className="group flex min-w-0 items-center gap-2.5 rounded-ticket text-ink no-underline outline-none after:absolute after:inset-0 after:rounded-card focus-visible:after:shadow-focus"
               >
-                <AgentAvatar
-                  size="sm"
-                  id={agent.agentId}
-                  mood={agent.status.busy ? 'busy' : sleeping ? 'sleep' : 'idle'}
-                />
+                <AgentAvatar id={agent.agentId} mood={statusMood(agent.status)} />
                 <span className="flex min-w-0 flex-1 flex-col leading-[1.3]">
                   <span title={agent.name} className="truncate text-[14px] font-semibold group-hover:underline">
                     {agent.name}

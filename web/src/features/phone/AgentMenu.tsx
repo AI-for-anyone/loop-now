@@ -12,6 +12,7 @@ import { RuntimeMark } from '@/components/RuntimeBadge'
 import { AgentAddress } from '@/features/agents/AgentAddress'
 import { BackgroundTaskList, type BackgroundStopper, type TaskOrigin } from '@/features/chat/BackgroundTasks'
 import { t } from '@/i18n'
+import { agentMood } from '@/lib/agent-mood'
 import { useRuntimeLookup } from '@/lib/runtime'
 import { agentPath, PLATFORM, type AgentTab, type Scope } from '@/lib/scope'
 import { cn } from '@/lib/utils'
@@ -70,6 +71,7 @@ export function AgentMenu({
     (pending?.questions ?? []).flatMap((item) => (item.message.task === null && item.message.from.kind === 'agent' && item.message.from.id ? [item.message.from.id] : [])),
   )
   const others = (peers.data?.agents ?? []).filter((peer) => peer.id !== agent.id)
+  const listed = peers.data?.agents.find((peer) => peer.id === agent.id)
   const close = () => onOpenChange(false)
   const tasks = background?.tasks ?? []
   const pages: { key: AgentTab; label: string; icon: ReactNode }[] = [
@@ -97,7 +99,7 @@ export function AgentMenu({
         >
           <div className="min-h-0 overflow-y-auto overscroll-contain">
             <div className="flex items-center gap-3 px-4 pt-3.5 pb-3">
-              <AgentAvatar id={agent.id} size="lg" mood={agent.busy ? 'busy' : 'idle'} />
+              <AgentAvatar id={agent.id} size="lg" mood={listed ? agentMood(listed) : agent.busy ? 'busy' : 'idle'} />
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <DialogPrimitive.Title className="truncate text-[17px] leading-6 font-semibold">{agent.name}</DialogPrimitive.Title>
                 <span className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-ink-500">
@@ -126,7 +128,7 @@ export function AgentMenu({
                         onClick={close}
                         className="inline-flex h-9 items-center gap-2 rounded-full border border-hairline-strong bg-surface-control pr-3 pl-2 text-[14px] font-medium text-ink no-underline outline-none active:bg-surface-active focus-visible:shadow-focus"
                       >
-                        <AgentAvatar id={peer.id} size="sm" mood={peer.busy ? 'busy' : 'idle'} />
+                        <AgentAvatar id={peer.id} size="sm" mood={agentMood(peer)} />
                         <span className="max-w-[160px] truncate">{peer.name}</span>
                         {waiting.has(peer.id) && (
                           <span className="size-2 shrink-0 rounded-full bg-attention [box-shadow:0_0_0_1.5px_var(--attention-ring)]">

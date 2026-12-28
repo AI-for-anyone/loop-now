@@ -165,14 +165,14 @@ export function ReadonlyMessage({ owner, message, layout = 'card', located = fal
   )
 }
 
-// The sender's small avatar in a row: an Agent gets two circles (same as its avatar in chat); the platform,
+// The sender's small avatar in a row: an Agent gets its face (same as its avatar in chat); the platform,
 // the console and external identities get a small square with an envelope inside.
 function SenderMark({ party }: { party: Schemas['InboxParticipant'] }) {
   if (party.kind === 'agent' && party.id) {
     return <AgentAvatar id={party.id} size="sm" className={cn(party.deleted && 'opacity-50')} />
   }
   return (
-    <span aria-hidden="true" className={cn('flex h-[22px] w-[26px] shrink-0 items-center justify-center rounded-[6px] border border-hairline bg-surface-subtle text-ink', party.deleted && 'opacity-50')}>
+    <span aria-hidden="true" className={cn('flex size-6 shrink-0 items-center justify-center rounded-[6px] border border-hairline bg-surface-subtle text-ink', party.deleted && 'opacity-50')}>
       <MailIcon className="size-[13px]" strokeWidth={2.4} />
     </span>
   )

@@ -23,6 +23,7 @@ import { sumUsage, usageRangeStart } from '@/features/overview/usage'
 import { TaskBadge } from '@/features/tasks/TaskBadge'
 import { currentNodesOf } from '@/features/tasks/workflow-steps'
 import { t } from '@/i18n'
+import { agentMood } from '@/lib/agent-mood'
 import { agentPath } from '@/lib/scope'
 import { cn } from '@/lib/utils'
 import { ProjectTabs } from './ProjectTabs'
@@ -321,11 +322,7 @@ function ProjectHomeView({ project }: { project: Schemas['Project'] }) {
                         to={agentPath(projectScope, agent.id, 'chat')}
                         className="flex items-center gap-3 px-4 py-3 text-[14.5px] text-ink no-underline transition-colors outline-none hover:bg-surface-hover/50 focus-visible:shadow-focus"
                       >
-                        <AgentAvatar
-                          size="sm"
-                          id={agent.id}
-                          mood={agent.busy ? 'busy' : sleeping ? 'sleep' : 'idle'}
-                        />
+                        <AgentAvatar size="sm" id={agent.id} mood={agentMood(agent)} />
                         <span title={agent.name} className="min-w-0 shrink truncate font-semibold">
                           {agent.name}
                         </span>

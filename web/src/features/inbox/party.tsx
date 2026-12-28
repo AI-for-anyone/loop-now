@@ -5,7 +5,7 @@ import { t } from '@/i18n'
 import { cn } from '@/lib/utils'
 import type { Participant } from './participants'
 
-// Avatar: an Agent gets two overprinted circles (colors picked by ID); external identities and the console get a navy circle
+// Avatar: an Agent gets its face; external identities and the console get a navy circle
 // with a yellow @ and a pink shadow. Deleted ones are faded.
 export function PartyAvatar({ party, className }: { party: Participant; className?: string }) {
   if (party.kind === 'agent' && party.id) {

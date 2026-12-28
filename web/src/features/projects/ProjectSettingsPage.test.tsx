@@ -130,6 +130,7 @@ describe('Delete project', () => {
     const alert = await within(danger).findByRole('alert')
     expect(alert).toHaveTextContent('Some Agents in the project aren\'t idle, so the project wasn\'t deleted.')
     expect(within(alert).getByRole('link', { name: 'Open chat with "dev-helper"' })).toHaveAttribute('href', `${base('model-access')}/agents/${dev.id}/chat`)
+    expect(alert.querySelector('[data-agent-face]')).toHaveAttribute('data-mood', 'busy')
     expect(router.state.location.pathname).toBe(`${base('model-access')}/settings/danger`)
 
     state.busy.clear()

@@ -1,72 +1,13 @@
-// The fixed color pairs for Plate avatars: blue/pink, green/blue, pink/yellow, yellow/blue.
-export const AVATAR_PAIRS = [
-  ['var(--riso-blue)', 'var(--riso-pink)'],
-  ['var(--green)', 'var(--riso-blue)'],
-  ['var(--riso-pink)', 'var(--riso-yellow)'],
-  ['var(--riso-yellow)', 'var(--riso-blue)'],
+// The characters of Agents: little monsters, drawn in components/agent-face. Adding, removing or moving an entry of either list
+// gives every Agent another face.
+export const AGENT_KINDS = [
+  'ghost', 'cat', 'bear', 'frog', 'bunny', 'cactus', 'cyclops', 'alien',
+  'chick', 'mushroom', 'cloud', 'urchin', 'dragon', 'drop', 'penguin', 'bull',
 ] as const
+export const AGENT_COLORS = ['coral', 'amber', 'lime', 'mint', 'sky', 'blue', 'violet', 'pink', 'sand', 'slate'] as const
 
-export interface TranslucentAvatarPair {
-  name: string
-  light: readonly [back: string, front: string]
-  dark: readonly [back: string, front: string]
-}
-
-// Curated translucent optical-lens palettes for the default mono skin (10 harmonious pairs).
-// Each circle carries alpha transparency so the overlapping Venn lens naturally blends into a
-// luminous third tone on both pure white light surfaces and obsidian dark surfaces.
-export const TRANSLUCENT_AVATAR_PAIRS: readonly TranslucentAvatarPair[] = [
-  {
-    name: 'cobalt-coral',
-    light: ['rgba(59, 130, 246, 0.72)', 'rgba(244, 63, 94, 0.68)'],
-    dark: ['rgba(96, 165, 250, 0.76)', 'rgba(251, 113, 133, 0.72)'],
-  },
-  {
-    name: 'emerald-cyan',
-    light: ['rgba(16, 185, 129, 0.72)', 'rgba(6, 182, 212, 0.68)'],
-    dark: ['rgba(52, 211, 153, 0.76)', 'rgba(34, 211, 238, 0.72)'],
-  },
-  {
-    name: 'violet-rose',
-    light: ['rgba(139, 92, 246, 0.72)', 'rgba(236, 72, 153, 0.68)'],
-    dark: ['rgba(167, 139, 250, 0.76)', 'rgba(244, 114, 182, 0.72)'],
-  },
-  {
-    name: 'amber-vermilion',
-    light: ['rgba(245, 158, 11, 0.74)', 'rgba(239, 68, 68, 0.68)'],
-    dark: ['rgba(251, 191, 36, 0.78)', 'rgba(248, 113, 113, 0.72)'],
-  },
-  {
-    name: 'indigo-teal',
-    light: ['rgba(99, 102, 241, 0.72)', 'rgba(20, 184, 166, 0.68)'],
-    dark: ['rgba(129, 140, 248, 0.76)', 'rgba(45, 212, 191, 0.72)'],
-  },
-  {
-    name: 'magenta-amber',
-    light: ['rgba(217, 70, 239, 0.70)', 'rgba(245, 158, 11, 0.72)'],
-    dark: ['rgba(232, 121, 249, 0.74)', 'rgba(251, 191, 36, 0.76)'],
-  },
-  {
-    name: 'sky-indigo',
-    light: ['rgba(14, 165, 233, 0.72)', 'rgba(79, 70, 229, 0.68)'],
-    dark: ['rgba(56, 189, 248, 0.76)', 'rgba(129, 140, 248, 0.72)'],
-  },
-  {
-    name: 'lime-emerald',
-    light: ['rgba(132, 204, 22, 0.74)', 'rgba(16, 185, 129, 0.68)'],
-    dark: ['rgba(163, 230, 53, 0.78)', 'rgba(52, 211, 153, 0.72)'],
-  },
-  {
-    name: 'tangerine-orchid',
-    light: ['rgba(249, 115, 22, 0.72)', 'rgba(168, 85, 247, 0.68)'],
-    dark: ['rgba(251, 146, 60, 0.76)', 'rgba(192, 132, 252, 0.72)'],
-  },
-  {
-    name: 'slate-cobalt',
-    light: ['rgba(100, 116, 139, 0.68)', 'rgba(37, 99, 235, 0.70)'],
-    dark: ['rgba(148, 163, 184, 0.72)', 'rgba(96, 165, 250, 0.76)'],
-  },
-] as const
+export type AgentKind = (typeof AGENT_KINDS)[number]
+export type AgentColor = (typeof AGENT_COLORS)[number]
 
 function fnv1a(id: string): number {
   let hash = 0x811c9dc5
@@ -77,23 +18,14 @@ function fnv1a(id: string): number {
   return hash
 }
 
-// FNV-1a hash of the Agent ID mapped to a stable Plate variant index (0..3).
-export function avatarVariant(id: string): 0 | 1 | 2 | 3 {
-  return (fnv1a(id) % AVATAR_PAIRS.length) as 0 | 1 | 2 | 3
-}
-
-// The same ID always gets the same Plate color pair.
-export function avatarPair(id: string): (typeof AVATAR_PAIRS)[number] {
-  return AVATAR_PAIRS[avatarVariant(id)]
-}
-
-// The same ID always gets the same curated translucent color pair for mono light/dark themes.
-export function translucentAvatarPalette(id: string): TranslucentAvatarPair {
-  return TRANSLUCENT_AVATAR_PAIRS[fnv1a(id) % TRANSLUCENT_AVATAR_PAIRS.length]
-}
-
-export function translucentAvatarPair(id: string, theme: 'light' | 'dark'): readonly [back: string, front: string] {
-  return translucentAvatarPalette(id)[theme]
+// Which character an Agent is, from its id alone: the same everywhere and for good. One number out of all the pairs, so that a kind
+// comes in every color; the last bits of FNV-1a depend only on the last bits of each character, so they are mixed first.
+export function agentFace(id: string): { kind: AgentKind; color: AgentColor } {
+  let hash = fnv1a(id)
+  hash = Math.imul(hash ^ (hash >>> 16), 0x85ebca6b)
+  hash = Math.imul(hash ^ (hash >>> 13), 0xc2b2ae35)
+  const pair = ((hash ^ (hash >>> 16)) >>> 0) % (AGENT_KINDS.length * AGENT_COLORS.length)
+  return { kind: AGENT_KINDS[pair % AGENT_KINDS.length], color: AGENT_COLORS[Math.floor(pair / AGENT_KINDS.length)] }
 }
 
 export interface ProjectAvatarPalette {
