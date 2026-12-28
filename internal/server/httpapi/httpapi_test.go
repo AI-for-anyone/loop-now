@@ -104,9 +104,14 @@ func (q *quickExec) Execute(ctx context.Context, req executor.Request, sink exec
 	defer func() { q.mu.Lock(); delete(q.running, req.AgentID); q.mu.Unlock() }()
 	sink.Phase(executor.PhaseLaunching, "pi")
 	sink.Running(1, executor.Selection{})
+	if strings.Contains(req.Message, "then go on") {
+		sink.TextDelta("Hello")
+	}
 	sink.Tool("t1", "bash", executor.ToolStarted)
-	sink.TextDelta("Hel")
-	sink.TextDelta("lo")
+	if !strings.Contains(req.Message, "then go on") {
+		sink.TextDelta("Hel")
+		sink.TextDelta("lo")
+	}
 	if strings.Contains(req.Message, "block") {
 		select {
 		case <-ch:
@@ -116,6 +121,10 @@ func (q *quickExec) Execute(ctx context.Context, req executor.Request, sink exec
 		}
 	}
 	sink.Tool("t1", "bash", executor.ToolSucceeded)
+	if strings.Contains(req.Message, "then go on") {
+		sink.TextDelta("\n\n**It works.** Two files changed.")
+		return executor.Result{Outcome: executor.OutcomeCompleted, Text: "Hello\n\n**It works.** Two files changed.", ConfigVersion: 1}, nil
+	}
 	if strings.Contains(req.Message, "fail") {
 		return executor.Result{Outcome: executor.OutcomeFailed, Text: "Hello", ErrorCode: executor.ErrWorkspaceSyncFailed,
 			ErrorMessage: "source app: clone failed", ConfigVersion: 1}, nil

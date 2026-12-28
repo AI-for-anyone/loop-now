@@ -17,8 +17,11 @@ const (
 
 const toolStarted = "started"
 
-// Work remembers which tools are in use in the replies being worked on now, so a list can say it without reading run
-// records. It is kept in memory only: after a server restart no reply is being worked on. The zero value is ready.
+// maxWords is about how many bytes are kept of what a reply says after its last tool call: its first line is made of them.
+const maxWords = 16 << 10
+
+// Work remembers which tools are in use in the replies being worked on now, and what a reply said last, so a list can say
+// it without reading run records. It is kept in memory only: after a server restart no reply is being worked on. The zero value is ready.
 type Work struct {
 	mu sync.Mutex
 	// turns are the runs and task turns between Begin and End; what is told of any other is dropped.
@@ -28,6 +31,9 @@ type Work struct {
 type turnWork struct {
 	calls   map[string]*toolCall
 	started int // how many calls have started, for their order
+	// said is the beginning of what the reply has said since saidAfter calls had started.
+	said      []byte
+	saidAfter int
 }
 
 // toolCall is a tool call that has not ended.
@@ -113,6 +119,42 @@ func (t *turnWork) call(id string) *toolCall {
 		t.calls[id] = c
 	}
 	return c
+}
+
+// Words follows the text of the turn's reply as it is written.
+func (w *Work) Words(turn uuid.UUID, text string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	t := w.turns[turn]
+	if t == nil {
+		return
+	}
+	if t.saidAfter != t.started {
+		// The first words after a tool call begin anew; a break between them says nothing yet.
+		if strings.TrimSpace(text) == "" {
+			return
+		}
+		t.said, t.saidAfter = t.said[:0], t.started
+	}
+	if len(t.said) < maxWords {
+		t.said = append(t.said, text...)
+	}
+}
+
+// LastWords is the part of the turn's reply after its last tool call: what an Agent says before and between its tools
+// is on the way, not what came of it. It is the whole reply when that is not known.
+func (w *Work) LastWords(turn uuid.UUID, reply string) string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	t := w.turns[turn]
+	if t == nil {
+		return reply
+	}
+	said := strings.TrimSpace(string(t.said))
+	if at := strings.LastIndex(reply, said); said != "" && at >= 0 {
+		return reply[at:]
+	}
+	return reply
 }
 
 // Now is the tool in use in the turn, the one that started last: its command, or its name and what it works on. Both

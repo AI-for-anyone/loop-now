@@ -103,6 +103,47 @@ func TestActivityOfTheLastReply(t *testing.T) {
 	e.wantActivity("seen with what came after it", restarted)
 }
 
+// The line of a reply is the first line of what it says after its last tool call, not of what it said before it began to work.
+func TestActivityOfAReplyWithTools(t *testing.T) {
+	e := newRecEnv(t)
+	say := func(run uuid.UUID, deltas ...string) {
+		for _, d := range deltas {
+			e.s.Work.Words(run, d)
+		}
+	}
+	use := func(run uuid.UUID, id string) {
+		t.Helper()
+		for _, state := range []string{"started", "succeeded"} {
+			if err := e.s.AddToolEvent(e.ctx, run, store.ToolEvent{ToolCallID: id, ToolName: "Bash", State: state, At: time.Now()}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	begin := func() store.Run {
+		t.Helper()
+		run := e.send(true, "")
+		if err := e.s.SetRunRunning(e.ctx, run.ID, 1); err != nil {
+			t.Fatal(err)
+		}
+		return run
+	}
+	run := begin()
+	say(run.ID, "Let me look ", "at the notes.")
+	use(run.ID, "1")
+	say(run.ID, "\n\nNow the ", "second one.")
+	use(run.ID, "2")
+	say(run.ID, "\n\n**Two pages** ", "moved.\n\nThe rest tomorrow.")
+	e.end(run.ID, store.RunEnd{Status: "completed", Text: "Let me look at the notes.\n\nNow the second one.\n\n**Two pages** moved.\n\nThe rest tomorrow."})
+	e.wantActivity("what it said last", agentactivity.Activity{State: agentactivity.StateDone, Text: "Two pages moved.", RunID: &run.ID, Unseen: true})
+
+	quiet := begin()
+	say(quiet.ID, "I send it now.")
+	use(quiet.ID, "1")
+	say(quiet.ID, "\n\n")
+	e.end(quiet.ID, store.RunEnd{Status: "completed", Text: "I send it now.\n\n"})
+	e.wantActivity("nothing said after the tool", agentactivity.Activity{State: agentactivity.StateDone, Text: "I send it now.", RunID: &quiet.ID, Unseen: true})
+}
+
 // What the person saw while the Agent was still working is not the end of the reply.
 func TestSeenWhileWorkingIsUnseenWhenItEnds(t *testing.T) {
 	e := newRecEnv(t)

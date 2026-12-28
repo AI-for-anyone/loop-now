@@ -93,3 +93,41 @@ func TestWorkNowHidesAndCuts(t *testing.T) {
 	w.Tool(turn, "5", "", "started")
 	wantNow(t, &w, turn, "a tool without a name", "", "")
 }
+
+func TestWorkLastWords(t *testing.T) {
+	var w Work
+	turn := uuid.New()
+	w.Words(turn, "Not begun.")
+	if got := w.LastWords(turn, "The reply."); got != "The reply." {
+		t.Fatalf("a turn that is not worked on: %q", got)
+	}
+	w.Begin(turn)
+	if got := w.LastWords(turn, "The reply."); got != "The reply." {
+		t.Fatalf("nothing said: %q", got)
+	}
+	w.Words(turn, "First. ")
+	w.Tool(turn, "1", "Read", "started")
+	w.Tool(turn, "1", "Read", "succeeded")
+	w.Words(turn, "\n\nThen ")
+	w.Tool(turn, "1", "Read", "started") // said again: not a new start
+	w.Words(turn, "this.")
+	if got := w.LastWords(turn, "First. \n\nThen this.\n"); got != "Then this.\n" {
+		t.Fatalf("after the tool: %q", got)
+	}
+	// The runtime's own final text wins when it says something else.
+	if got := w.LastWords(turn, "Something else."); got != "Something else." {
+		t.Fatalf("another final text: %q", got)
+	}
+	// Only the beginning of long words is kept: enough to find them again.
+	w.Tool(turn, "2", "Read", "started")
+	w.Words(turn, "At last:")
+	more := strings.Repeat("长", 3000)
+	for range 5 {
+		w.Words(turn, more)
+	}
+	last := "At last:" + strings.Repeat(more, 5)
+	if got := w.LastWords(turn, "First.\n\n"+last); got != last || len(w.turns[turn].said) > maxWords+len(more) {
+		t.Fatalf("long words: %d bytes, want %d; %d kept", len(got), len(last), len(w.turns[turn].said))
+	}
+	w.End(turn)
+}

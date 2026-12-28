@@ -61,6 +61,13 @@ func TestAgentActivityInTheLists(t *testing.T) {
 		t.Fatal("seen, but the list says it is not")
 	}
 
+	// Of a reply with tools the line is what it said after them.
+	e.expect(202, "POST", a+"/messages", map[string]any{"text": "look, then go on"})
+	e.waitAgentIdle(a)
+	if last := e.listedActivity(agent.ID); last.State != apitypes.ActivityDone || text(last.Text) != "It works. Two files changed." {
+		t.Fatalf("a reply with tools: %q %+v", text(last.Text), last)
+	}
+
 	e.expect(202, "POST", a+"/messages", map[string]any{"text": "fail please"})
 	e.waitAgentIdle(a)
 	failed := e.listedActivity(agent.ID)

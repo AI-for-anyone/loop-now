@@ -20,8 +20,8 @@ const restartedText = "The server restarted before the reply ended."
 // activityTextRunes is how much of a reply or an error agent_activity keeps, for the one line made from it.
 const activityTextRunes = 2000
 
-// saveLastReplyTx keeps the reply that just ended as the Agent's last one (agent_activity). seq is its place in the
-// conversation. A turn that never ran is no reply.
+// saveLastReplyTx keeps the reply that just ended as the Agent's last one (agent_activity): reply is what it said last,
+// seq its place in the conversation. A turn that never ran is no reply.
 func saveLastReplyTx(ctx context.Context, tx *db.Tx, run Run, reply string, seq int64) error {
 	if run.EndReason == "no_pending_messages" || run.EndReason == "merged_into_reply" {
 		return nil

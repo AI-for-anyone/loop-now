@@ -6458,9 +6458,10 @@ export interface components {
             at: string | null;
             /**
              * @description One line of plain text, without Markdown, cut to 160 characters (Unicode code points), not worded for a
-             *     language: what is asked for; the command, tool or file in use now; the first line of the reply; or why it
-             *     failed, in the server's English words. It hides what the run record hides (a command with credentials). Null
-             *     when there is nothing to say (while busy: the model is thinking or writing).
+             *     language: what is asked for; the command, tool or file in use now; the first line of what the reply says
+             *     after its last tool call (its result, not what it said on the way); or why it failed, in the server's
+             *     English words. It hides what the run record hides (a command with credentials). Null when there is nothing
+             *     to say (while busy: the model is thinking or writing).
              *     A plugin token without the scope runs.read always reads null here.
              */
             text: string | null;

@@ -602,7 +602,7 @@ func (s *Store) FinishRun(ctx context.Context, runID uuid.UUID, end RunEnd) (Run
 				return err
 			}
 			msg = &m
-			if err := saveLastReplyTx(ctx, tx, run, end.Text, seq); err != nil {
+			if err := saveLastReplyTx(ctx, tx, run, s.Work.LastWords(run.ID, end.Text), seq); err != nil {
 				return err
 			}
 		}

@@ -846,6 +846,7 @@ func (k *runSink) Running(configVersion int64, sel executor.Selection) {
 }
 
 func (k *runSink) TextDelta(delta string) {
+	k.s.st.Work.Words(k.runID, delta)
 	data, _ := json.Marshal(apitypes.SseRunText{RunID: k.runID, Delta: delta})
 	if _, err := k.s.co.AppendText(k.s.ctx, k.agentID.String(), k.runID.String(), delta, apitypes.EventRunText, data); err != nil {
 		k.s.log.Warn("failed to write the text delta", "runId", k.runID, "agentId", k.agentID, "err", err)
