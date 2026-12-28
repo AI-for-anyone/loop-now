@@ -2,12 +2,6 @@
 export const shell = {
   nav: '主导航',
   global: '全局',
-  search: {
-    global: '搜索项目与 Agent',
-    placeholder: '搜索',
-    noMatch: '没有匹配的项目或 Agent',
-    shortcut: '⌘K',
-  },
   items: {
     overview: '概览',
     tasks: '任务',

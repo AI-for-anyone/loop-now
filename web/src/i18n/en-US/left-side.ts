@@ -70,7 +70,6 @@ export const leftSide: Messages['leftSide'] = {
   project: {
     waits: 'Something in it waits for you',
     agents: (count) => (count === 1 ? '1 Agent' : `${count} Agents`),
-    busy: (count) => `${count} working`,
   },
   create: {
     button: 'New',
@@ -85,7 +84,6 @@ export const leftSide: Messages['leftSide'] = {
   },
   search: 'Search',
   ask: {
-    label: 'Waiting for you',
     wants: {
       command: 'Wants to run a command',
       file_change: 'Wants to edit files',
@@ -103,10 +101,7 @@ export const leftSide: Messages['leftSide'] = {
     write: 'Or write your own answer',
     writeOnly: 'Write your answer',
     send: 'Send',
-    sending: 'Sending…',
     position: (index, total) => `${index} / ${total}`,
-    next: 'Next',
-    close: 'Close',
     loading: 'Loading…',
     gone: 'This no longer waits for you.',
     elsewhere: 'Already answered elsewhere.',

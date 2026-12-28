@@ -1,0 +1,388 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { http, HttpResponse, type HttpHandler } from 'msw'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import type { Schemas } from '@/api/client'
+import { routes } from '@/app/routes'
+import { SIDEBAR_EXPANDED_PROJECTS_KEY } from '@/app/sidebar-tree-state'
+import { agentsUrl, apiUrl, defaultProject, errorBody, makeActivity, makeAgent, makeMessage, makeMessagePage, makePermissionRequest, makeProject, makeRun, makeStatus, projectsUrl, toListItem } from '@/test/api'
+import { agentParty, consoleParty, externalParty, fakeInbox, makeIdentity, makeInboxMessage } from '@/test/inbox'
+import { renderRoutes } from '@/test/render'
+import { server } from '@/test/server'
+import { baseHandlers, findProjectAgentsList, sidebar, userMenuButton } from '@/test/shell'
+import { makeTaskDetail, taskListHandler } from '@/test/tasks'
+
+type Message = Schemas['InboxMessage']
+type Task = Schemas['TaskSummary']
+
+const main = makeAgent({ name: 'loop-now-main', isManager: true, runtime: 'claude-code', model: { provider: 'claude-code', modelId: 'opus' } })
+const web = makeAgent({ name: 'loop-now-web' })
+const project = { ...defaultProject, managerAgentId: main.id, agentCount: 2, firstAgentIds: [main.id, web.id] }
+
+const ask = (text: string, options: string[], from = main, task: Message['task'] = null) =>
+  makeInboxMessage({ from: agentParty(from), to: consoleParty, text, whenBusy: null, task, question: { options: options.map((label, i) => ({ id: String(i + 1), label })), expiresAt: '2099-01-01T00:00:00Z', state: 'open', answer: null } })
+
+function makeTask(number: number, title: string, overrides: Partial<Task> = {}): Task {
+  return { ...makeTaskDetail(project.id, project.name).task, id: `00000000-0000-7000-8000-0000000007${String(number).padStart(2, '0')}`, number, title, status: 'running', reason: null, ...overrides }
+}
+
+function setup({
+  path = '/skills',
+  messages = [],
+  agents = [toListItem(main), toListItem(web)],
+  tasks = [],
+  projects = [project],
+  expanded = [project.id],
+  handlers = [],
+}: { path?: string; messages?: Message[]; agents?: Schemas['AgentListItem'][]; tasks?: Task[]; projects?: Schemas['Project'][]; expanded?: string[]; handlers?: HttpHandler[] } = {}) {
+  window.localStorage.setItem(SIDEBAR_EXPANDED_PROJECTS_KEY, JSON.stringify(expanded))
+  const inbox = fakeInbox({ messages })
+  const state = { agents, tasks }
+  server.use(
+    ...handlers,
+    http.get(projectsUrl, () => HttpResponse.json({ projects })),
+    http.get(agentsUrl, () => HttpResponse.json({ agents: state.agents })),
+    taskListHandler(() => state.tasks),
+    ...inbox.handlers,
+    ...baseHandlers([main, web]),
+  )
+  const user = userEvent.setup()
+  const view = renderRoutes(routes, path)
+  return { user, inbox, state, ...view }
+}
+
+const waitingList = () => screen.findByRole('list', { name: /waits? for you$/ })
+const card = () => screen.getByRole('dialog')
+const press = (user: ReturnType<typeof userEvent.setup>) => user.keyboard('{Meta>}j{/Meta}')
+
+describe('Rows of Agents', () => {
+  const at = '2026-10-12T08:00:00Z'
+  const row = async (activity: Partial<Schemas['AgentActivity']>, overrides: Partial<Schemas['AgentListItem']> = {}, messages: Message[] = []) => {
+    setup({ agents: [{ ...toListItem(main), ...overrides, activity: makeActivity({ at, ...activity }) }], messages })
+    return within(await findProjectAgentsList()).findByRole('link', { name: /^loop-now-main/ })
+  }
+
+  it('say who, one status and what it does, in words a screen reader reads too; the runtime is a quiet mark', async () => {
+    const link = await row({ state: 'busy', kind: 'command', text: 'npm test' }, { busy: true })
+    expect(link).toHaveAttribute('data-tone', 'busy')
+    expect(link).toHaveAccessibleName('loop-now-main · Manager · Working · Running npm test · Claude Code')
+    expect(link.querySelector('[data-row-line]')).toHaveTextContent('Running npm test')
+    expect(link.querySelectorAll('[data-status]')).toHaveLength(1)
+    expect(link.querySelector('[data-status-spinner]')).toHaveClass('motion-safe:animate-spin')
+    expect(within(link).getByTitle('Project Manager')).toBeInTheDocument()
+    expect(link.querySelector('[data-runtime]')).toHaveAttribute('title', expect.stringContaining('Claude Code'))
+  })
+
+  it('amber while it waits for the person, with what for', async () => {
+    const link = await row({ state: 'waiting', kind: 'approval', text: 'git push' })
+    expect(link).toHaveAttribute('data-tone', 'wait')
+    expect(link.querySelector('[data-row-line]')).toHaveTextContent('Stopped for your approval')
+    expect(link.querySelector('[data-dot]')).not.toBeNull()
+  })
+
+  it('a reply not seen yet is green, a failed one red; once seen the row is quiet', async () => {
+    const { state, client } = setup({ agents: [
+      { ...toListItem(main), activity: makeActivity({ state: 'done', at, text: 'Merged.', unseen: true }) },
+      { ...toListItem(web), activity: makeActivity({ state: 'failed', at, text: 'Out of quota', unseen: true }) },
+    ] })
+    const list = await findProjectAgentsList()
+    const link = (name: string) => within(list).getByRole('link', { name: new RegExp(`^${name}`) })
+    await waitFor(() => expect(link('loop-now-main')).toHaveAttribute('data-tone', 'fresh'))
+    expect(link('loop-now-web')).toHaveAttribute('data-tone', 'failed')
+    expect(link('loop-now-web')).toHaveTextContent('Not finished: Out of quota')
+    state.agents = state.agents.map((agent) => ({ ...agent, activity: { ...agent.activity, unseen: false } }))
+    await client.invalidateQueries({ queryKey: ['agents'] })
+    await waitFor(() => expect(link('loop-now-main')).toHaveAttribute('data-tone', 'rest'))
+    expect(link('loop-now-main').querySelector('[data-dot]')).toBeNull()
+  })
+
+  it('a message to the person that was not read makes the row green with its first line', async () => {
+    const note = makeInboxMessage({ from: agentParty(main), to: consoleParty, text: 'The release is out', whenBusy: null })
+    const link = await row({}, {}, [note])
+    await waitFor(() => expect(link).toHaveAttribute('data-tone', 'fresh'))
+    expect(link.querySelector('[data-row-line]')).toHaveTextContent('The release is out')
+  })
+})
+
+describe('Rows of tasks', () => {
+  it('come before the Agents, open the task, and say who does which step and how far it is', async () => {
+    const task = makeTask(7, 'The new left side', { currentAgentId: web.id, currentNodes: [{ nodeRunId: 'n1', stepId: 'build', stepTitle: 'Build', agentId: web.id, branch: null }], steps: [{ id: 'plan', state: 'done' }, { id: 'build', state: 'current' }, { id: 'check', state: 'todo' }] })
+    const { user, router } = setup({ tasks: [task] })
+    const list = await screen.findByRole('list', { name: `Active tasks of ${project.name}` })
+    const link = within(list).getByRole('link', { name: /^#7 The new left side/ })
+    await waitFor(() => expect(link).toHaveTextContent('loop-now-web: Build'))
+    expect(link).toHaveAccessibleName(expect.stringContaining('1 of 3 steps done'))
+    expect(list.compareDocumentPosition(await findProjectAgentsList()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await user.click(link)
+    expect(router.state.location.pathname).toBe(`/p/${project.name}/tasks/${task.id}`)
+  })
+
+  it('show five; the rest is a link to the project’s tasks', async () => {
+    setup({ tasks: Array.from({ length: 7 }, (_, i) => makeTask(i + 1, `Task ${i + 1}`)) })
+    const list = await screen.findByRole('list', { name: `Active tasks of ${project.name}` })
+    expect(within(list).getAllByRole('link', { name: /^#\d/ })).toHaveLength(5)
+    expect(within(list).getByRole('link', { name: '2 more tasks' })).toHaveAttribute('href', `/p/${project.name}/tasks`)
+  })
+})
+
+describe('A folded project', () => {
+  it('shows the faces of its first Agents and an amber dot while something in it waits', async () => {
+    const other = makeProject({ name: 'quiet', agentCount: 4 })
+    const question = ask('Release today?', ['Yes'])
+    setup({ projects: [project, other], expanded: [], handlers: [http.get(apiUrl('/inbox/pending'), () => HttpResponse.json({ questions: [{ message: question, projectId: project.id }], unread: [], agents: [], tasks: [], unreadTotal: 1 }))] })
+    const list = await within(sidebar()).findByRole('list', { name: 'Projects' })
+    const [mine, quiet] = within(list).getAllByRole('listitem')
+    expect(mine.querySelector('[data-project-faces]')!.children).toHaveLength(3)
+    expect(mine).toHaveTextContent('2 Agents')
+    await waitFor(() => expect(within(mine).getByText('Something in it waits for you')).toBeInTheDocument())
+    expect(quiet.querySelector('[data-project-waits]')).toBeNull()
+    expect(quiet).toHaveTextContent('4')
+  })
+})
+
+describe('What waits for the person', () => {
+  it('is on top of the left side, four rows and the rest behind one; with nothing there is no block', async () => {
+    const { user } = setup({ messages: Array.from({ length: 6 }, (_, i) => ask(`Question ${i + 1}?`, [])) })
+    const list = await waitingList()
+    expect(within(list).getAllByRole('button')).toHaveLength(4)
+    expect(screen.getByRole('heading', { name: /6 things wait for you/ })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '2 more' }))
+    expect(within(list).getAllByRole('button')).toHaveLength(6)
+    await user.click(screen.getByRole('button', { name: 'Show fewer' }))
+    expect(within(list).getAllByRole('button')).toHaveLength(4)
+  })
+
+  it('no block while nothing waits', async () => {
+    setup()
+    await findProjectAgentsList()
+    expect(document.querySelector('[data-waiting]')).toBeNull()
+  })
+
+  it('a click opens its card beside the page, which stays; an option answers it, the card closes and the row goes', async () => {
+    const question = ask('Release today?', ['Yes', 'Tomorrow'])
+    const { user, inbox, router } = setup({ messages: [question] })
+    const rowButton = within(await waitingList()).getByRole('button', { name: /^Release today\?/ })
+    await user.click(rowButton)
+    expect(rowButton).toHaveAttribute('aria-expanded', 'true')
+    expect(router.state.location.pathname).toBe('/skills')
+    await user.click(await within(card()).findByRole('button', { name: /Tomorrow/ }))
+    await waitFor(() => expect(inbox.sent).toEqual([{ optionId: '2', whenBusy: 'queue', replyTo: question.id }]))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(document.querySelector('[data-waiting]')).toBeNull()
+  })
+
+  it('⌘J opens the first and then the next; Escape and a click outside close the card', async () => {
+    const { user } = setup({ messages: [ask('First?', []), ask('Second?', [])] })
+    const rows = within(await waitingList()).getAllByRole('button').map((button) => button.getAttribute('data-waiting-row'))
+    const openId = () => card().getAttribute('data-waiting-card')
+    await press(user)
+    expect(openId()).toBe(rows[0])
+    await press(user)
+    expect(openId()).toBe(rows[1])
+    await press(user)
+    expect(openId()).toBe(rows[0])
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await press(user)
+    await user.click(document.querySelector('main')!)
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('number keys pick an option, but not while a text field has the focus', async () => {
+    const question = ask('Release today?', ['Yes', 'Tomorrow'])
+    const { user, inbox } = setup({ messages: [question] })
+    await waitingList()
+    await press(user)
+    const field = await within(card()).findByRole('textbox', { name: 'Or write your own answer' })
+    await user.type(field, '2 days later')
+    expect(inbox.sent).toEqual([])
+    expect(field).toHaveValue('2 days later')
+    await user.clear(field)
+    card().focus()
+    await user.keyboard('2')
+    await waitFor(() => expect(inbox.sent).toEqual([{ optionId: '2', whenBusy: 'queue', replyTo: question.id }]))
+  })
+
+  it('an answer in own words is kept when the card is closed, and when sending fails', async () => {
+    const question = ask('Which name?', [])
+    let fail = true
+    const { user, inbox } = setup({ messages: [question], handlers: [http.post(apiUrl(`/inbox/messages/${question.id}/reply`), () => (fail ? HttpResponse.json(errorBody('internal_error', 'The database is locked'), { status: 500 }) : undefined))] })
+    await waitingList()
+    await press(user)
+    await user.type(await within(card()).findByRole('textbox', { name: 'Write your answer' }), 'left-side')
+    await user.keyboard('{Escape}')
+    await press(user)
+    const field = await within(card()).findByRole('textbox', { name: 'Write your answer' })
+    expect(field).toHaveValue('left-side')
+    await user.type(field, '{Enter}')
+    expect(await within(card()).findByRole('alert')).toBeInTheDocument()
+    expect(field).toHaveValue('left-side')
+    fail = false
+    await user.type(field, '{Enter}')
+    await waitFor(() => expect(inbox.sent).toEqual([{ text: 'left-side', whenBusy: 'queue', replyTo: question.id }]))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('answered in another window while the card is open: it closes and says how', async () => {
+    const question = ask('Release today?', ['Yes', 'Tomorrow'])
+    const { user, inbox, client } = setup({ messages: [question] })
+    await waitingList()
+    await press(user)
+    await within(card()).findByRole('button', { name: /Yes/ })
+    const stored = inbox.messages.find(({ id }) => id === question.id)!
+    stored.question = { ...stored.question!, state: 'answered', answer: { messageId: 'a', optionId: '1', optionLabel: 'Yes', textPreview: 'Yes', by: consoleParty, at: question.createdAt } }
+    await client.invalidateQueries({ queryKey: ['inbox'] })
+    await client.invalidateQueries()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(await screen.findByText('Already answered elsewhere: Yes.')).toBeInTheDocument()
+  })
+})
+
+describe('Approving on the card', () => {
+  const request = makePermissionRequest({ agentId: main.id, title: 'git push origin main', detail: 'git push origin main --force-with-lease' })
+  const asked = () =>
+    makeInboxMessage({ from: agentParty(main), to: consoleParty, whenBusy: null, text: 'Permission request (in a reply, command): git push origin main\nAnswer it in the console.', question: { kind: 'permission', permissionRequestId: request.id, options: [], expiresAt: '2099-01-01T00:00:00Z', state: 'open', answer: null } })
+  const open = async (reply: (body: Schemas['PermissionAnswer']) => Response = (body) => HttpResponse.json({ ...request, state: body.decision === 'reject' ? 'rejected' : 'approved', reason: body.reason ?? null, answeredAt: '2026-10-12T08:01:00Z' })) => {
+    const answers: Schemas['PermissionAnswer'][] = []
+    const view = setup({
+      messages: [asked()],
+      handlers: [
+        http.get(apiUrl(`/agents/${main.id}/status`), () => HttpResponse.json(makeStatus(main.id, { permissionRequests: [request] }))),
+        http.post(apiUrl(`/permission-requests/${request.id}/answer`), async ({ request: sent }) => {
+          const body = (await sent.json()) as Schemas['PermissionAnswer']
+          answers.push(body)
+          return reply(body)
+        }),
+      ],
+    })
+    expect(within(await waitingList()).getByRole('button', { name: /^Run a command · loop-now-main · git push origin main/ })).toBeInTheDocument()
+    await press(view.user)
+    await within(card()).findByRole('button', { name: 'Approve' })
+    return { ...view, answers }
+  }
+
+  it('shows the command in full; Enter and Space on the opened card approve nothing, the button does', async () => {
+    const { user, answers } = await open()
+    expect(within(card()).getByText('git push origin main --force-with-lease')).toBeInTheDocument()
+    expect(card()).toHaveFocus()
+    await user.keyboard('{Enter} 1')
+    expect(answers).toEqual([])
+    await user.click(within(card()).getByRole('button', { name: 'Approve' }))
+    await waitFor(() => expect(answers).toEqual([{ decision: 'approve' }]))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('a text sent, or typed before Reject is pressed, goes with the rejection', async () => {
+    const { user, answers } = await open()
+    const field = within(card()).getByRole('textbox', { name: 'Not this? Tell it what to do instead' })
+    await user.type(field, 'Open a pull request')
+    expect(within(card()).getByText('Sending rejects it and tells the Agent this')).toBeInTheDocument()
+    await user.click(within(card()).getByRole('button', { name: 'Reject' }))
+    await waitFor(() => expect(answers).toEqual([{ decision: 'reject', reason: 'Open a pull request' }]))
+  })
+
+  it('a failed answer keeps the card and says why; one answered elsewhere closes it and says how', async () => {
+    let elsewhere = false
+    const { user } = await open(() =>
+      elsewhere
+        ? HttpResponse.json(errorBody('permission_request_answered', 'Already answered.', { details: { request: { ...request, state: 'rejected', answeredAt: '2026-10-12T08:01:00Z' } } }), { status: 409 })
+        : HttpResponse.json(errorBody('internal_error', 'The database is locked'), { status: 500 }),
+    )
+    await user.click(within(card()).getByRole('button', { name: 'Approve' }))
+    expect(await within(card()).findByRole('alert')).toBeInTheDocument()
+    elsewhere = true
+    await user.click(within(card()).getByRole('button', { name: 'Approve' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(await screen.findByText('Already answered elsewhere: Rejected.')).toBeInTheDocument()
+  })
+})
+
+describe('New', () => {
+  it('writes to the project’s Manager with the cursor in the message box', async () => {
+    const { user, router } = setup({ path: `/p/${project.name}/settings` })
+    await findProjectAgentsList()
+    await user.click(within(sidebar()).getByRole('button', { name: /^New…/ }))
+    const items = within(await screen.findByRole('menu')).getAllByRole('menuitem')
+    expect(items.map((item) => item.textContent)).toEqual([`Message loop-now-mainManager of ${project.name}`, `New AgentIn ${project.name}`, 'New project'])
+    await user.click(items[0])
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/p/${project.name}/agents/${main.id}/chat`))
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus())
+  })
+
+  it('⌘N opens it in the desktop app only; a browser keeps the key', async () => {
+    const { user, unmount } = setup()
+    await findProjectAgentsList()
+    await user.keyboard('{Meta>}n{/Meta}')
+    expect(screen.queryByRole('menu')).toBeNull()
+    unmount()
+
+    window.loopNowDesktop = { platform: 'darwin', onNavigate: () => () => {} } as unknown as typeof window.loopNowDesktop
+    onTestFinished(() => {
+      delete window.loopNowDesktop
+    })
+    setup()
+    await findProjectAgentsList()
+    await user.keyboard('{Meta>}n{/Meta}')
+    expect(await screen.findByRole('menuitem', { name: 'New project' })).toBeInTheDocument()
+  })
+})
+
+describe('The account and the palette', () => {
+  it('messages from outside identities put a dot on the account and a count on Overview', async () => {
+    const outside = makeInboxMessage({ from: externalParty(makeIdentity({ name: 'ci-bot' })), to: consoleParty, text: 'Build failed', whenBusy: null })
+    const { user } = setup({ messages: [outside] })
+    await waitFor(() => expect(userMenuButton()).toHaveAccessibleName(/1 new message from outside$/))
+    expect(userMenuButton().querySelector('[data-outside-dot]')).not.toBeNull()
+    await user.click(userMenuButton())
+    expect(await screen.findByRole('menuitem', { name: /^Overview/ })).toHaveTextContent('1')
+  })
+
+  it('⌘K finds a task by its number and opens it', async () => {
+    const { user, router } = setup({ tasks: [makeTask(7, 'The new left side'), makeTask(8, 'Faces')] })
+    await findProjectAgentsList()
+    await user.keyboard('{Meta>}k{/Meta}')
+    const palette = await screen.findByRole('dialog', { name: 'Command palette' })
+    await user.type(within(palette).getByRole('combobox'), 'left side')
+    await user.click(await within(palette).findByRole('option', { name: /#7 The new left side/ }))
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/p/${project.name}/tasks/${makeTask(7, '').id}`))
+  })
+})
+
+describe('A reply is seen', () => {
+  const run = { id: '00000000-0000-7000-8000-00000000aa01' }
+  const openChat = async (focused: boolean) => {
+    vi.spyOn(document, 'hasFocus').mockReturnValue(focused)
+    onTestFinished(() => void vi.restoreAllMocks())
+    const seen: unknown[] = []
+    const done = makeRun({ id: run.id })
+    setup({
+      path: `/p/${project.name}/agents/${main.id}/chat`,
+      agents: [{ ...toListItem(main), activity: makeActivity({ state: 'done', at: '2026-10-12T08:00:00Z', text: 'Merged.', runId: run.id, unseen: true }) }],
+      handlers: [
+        http.get(apiUrl(`/agents/${main.id}/messages`), () => HttpResponse.json(makeMessagePage([makeMessage({ text: 'Merge it', run: done }), makeMessage({ role: 'assistant', text: 'Merged.', run: done })]))),
+        http.post(apiUrl(`/agents/${main.id}/seen`), async ({ request }) => {
+          seen.push(await request.json())
+          return new HttpResponse(null, { status: 204 })
+        }),
+      ],
+    })
+    await within(await screen.findByRole('log')).findByText('Merged.')
+    return { seen, link: () => within(sidebar()).getByRole('link', { name: /^loop-now-main/ }) }
+  }
+
+  it('once its conversation is open in the focused window: the server is told once and the green mark goes', async () => {
+    const { seen, link } = await openChat(true)
+    await waitFor(() => expect(seen).toEqual([{ runId: run.id }]))
+    await waitFor(() => expect(link()).toHaveAttribute('data-tone', 'rest'))
+  })
+
+  it('not while the window is in the background; coming back to it counts', async () => {
+    const { seen, link } = await openChat(false)
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(seen).toEqual([])
+    expect(link()).toHaveAttribute('data-tone', 'fresh')
+    vi.mocked(document.hasFocus).mockReturnValue(true)
+    window.dispatchEvent(new Event('focus'))
+    await waitFor(() => expect(seen).toEqual([{ runId: run.id }]))
+  })
+})

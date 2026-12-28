@@ -4,12 +4,6 @@ import { plural } from '../format'
 export const shell = {
   nav: 'Main navigation',
   global: 'Global',
-  search: {
-    global: 'Search projects and Agents',
-    placeholder: 'Search',
-    noMatch: 'No matching projects or Agents',
-    shortcut: '⌘K',
-  },
   items: {
     overview: 'Overview',
     tasks: 'Tasks',

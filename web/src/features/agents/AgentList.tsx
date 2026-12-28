@@ -242,7 +242,7 @@ export function PhoneAgentRow({
         to={agentPath(scope, agent.id)}
         onClick={onSelect}
         aria-current={current ? 'page' : undefined}
-        className={cn(navRowClass(current, 'agent'), 'h-11 min-w-0 flex-1 rounded-ticket text-[15px]')}
+        className={cn(navRowClass(current), 'h-11 min-w-0 flex-1 rounded-ticket text-[15px]')}
       >
         <AgentAvatar size="md" id={agent.id} mood={agentMood(agent)} />
         <span title={agent.name} className="min-w-0 flex-1 truncate">

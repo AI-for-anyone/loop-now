@@ -33,10 +33,33 @@ function counts(initial: Schemas['TaskCounts'], pending: Schemas['InboxPending']
   return state
 }
 
-// The drawer of the phone; on a computer the left side lists the tasks themselves.
-beforeEach(() => actAsPhone())
+// One task running, three waiting for a reply and one blocked: four in progress.
+function fourInProgress() {
+  server.use(
+    ...projectBackend({ projects: [defaultProject] }).handlers,
+    http.get(apiUrl(`/projects/${defaultProject.id}/local-directories`), () => HttpResponse.json({ revision: 1, directories: [] })),
+    http.get(apiUrl(`/projects/${defaultProject.id}/tasks/counts`), () =>
+      HttpResponse.json({ preparing: 0, running: 1, waiting: 3, blocked: 1 }),
+    ),
+    http.get(apiUrl(`/projects/${defaultProject.id}/tasks`), () => HttpResponse.json({ tasks: [], nextCursor: null })),
+    // The tasks pages count from the list itself: the same tasks the counts above describe.
+    taskListHandler(
+      (['running', 'waiting', 'waiting', 'waiting', 'blocked'] as const).map((status, index) => ({
+        ...makeTaskDetail(defaultProject.id, defaultProject.name).task,
+        id: `00000000-0000-7000-8000-00000000b00${index}`,
+        number: index + 1,
+        status,
+      })),
+    ),
+    http.get(apiUrl('/inbox/pending'), () => HttpResponse.json(noPending)),
+    http.get(apiUrl('/usage'), () => HttpResponse.json(usagePage([]))),
+  )
+}
 
+// Only the drawer of the phone has it; on a computer the left side lists the tasks themselves.
 describe('in-progress count next to “Tasks” in the phone drawer', () => {
+  beforeEach(() => actAsPhone())
+
   it('counts preparing, running and waiting for a reply, not blocked; screen readers read how many run and how many wait', async () => {
     counts({ preparing: 2, running: 3, waiting: 4, blocked: 1 })
     renderRoutes(routes, folderPath)
@@ -112,48 +135,28 @@ describe('in-progress count next to “Tasks” in the phone drawer', () => {
     await waitFor(() => expect(tasksLink()).toHaveAccessibleName(/^Tasks\s*5 tasks in progress \(2 running, 3 waiting for a reply\)$/))
   })
 
-  it('the drawer, the project home page, the project tasks page and the all-tasks page show the same number in progress', async () => {
-    server.use(
-      ...projectBackend({ projects: [defaultProject] }).handlers,
-      http.get(apiUrl(`/projects/${defaultProject.id}/local-directories`), () => HttpResponse.json({ revision: 1, directories: [] })),
-      http.get(apiUrl(`/projects/${defaultProject.id}/tasks/counts`), () =>
-        HttpResponse.json({ preparing: 0, running: 1, waiting: 3, blocked: 1 }),
-      ),
-      http.get(apiUrl(`/projects/${defaultProject.id}/tasks`), () => HttpResponse.json({ tasks: [], nextCursor: null })),
-      // The tasks pages count from the list itself: the same tasks the counts above describe.
-      taskListHandler(
-        (['running', 'waiting', 'waiting', 'waiting', 'blocked'] as const).map((status, index) => ({
-          ...makeTaskDetail(defaultProject.id, defaultProject.name).task,
-          id: `00000000-0000-7000-8000-00000000b00${index}`,
-          number: index + 1,
-          status,
-        })),
-      ),
-      http.get(apiUrl('/inbox/pending'), () => HttpResponse.json(noPending)),
-      http.get(apiUrl('/usage'), () => HttpResponse.json(usagePage([]))),
-    )
-    const badge = /^Tasks\s*4 tasks in progress \(1 running, 3 waiting for a reply\)$/
-
-    const home = renderRoutes(routes, `/p/${encodeURIComponent(defaultProject.name)}`)
-
+  it('shows the number the pages show', async () => {
+    fourInProgress()
+    renderRoutes(routes, '/tasks')
     await openPhoneDrawer(userEvent.setup())
-    await waitFor(() => expect(tasksLink()).toHaveAccessibleName(badge))
+    await waitFor(() => expect(tasksLink()).toHaveAccessibleName(/^Tasks\s*4 tasks in progress \(1 running, 3 waiting for a reply\)$/))
+  })
+})
+
+describe('in-progress count on the pages', () => {
+  it('the project home page, the project tasks page and the all-tasks page show the same number in progress', async () => {
+    fourInProgress()
+    const home = renderRoutes(routes, `/p/${encodeURIComponent(defaultProject.name)}`)
     const card = within(await screen.findByRole('region', { name: 'Project summary' })).getByRole('link', { name: /Active tasks/ })
     await waitFor(() => expect(card.lastElementChild).toHaveTextContent(/^4$/))
     home.unmount()
 
     const projectTasks = renderRoutes(routes, tasksPath(defaultProject.name))
-
-    await openPhoneDrawer(userEvent.setup())
-    await waitFor(() => expect(tasksLink()).toHaveAccessibleName(badge))
     const header = (await screen.findByRole('heading', { level: 1, name: 'Tasks' })).closest('header')!
     await waitFor(() => expect(within(header).getByText('in progress').previousElementSibling).toHaveTextContent(/^4$/))
     projectTasks.unmount()
 
     renderRoutes(routes, '/tasks')
-
-    await openPhoneDrawer(userEvent.setup())
-    await waitFor(() => expect(tasksLink()).toHaveAccessibleName(badge))
     const filters = await screen.findByRole('group', { name: 'Status filter' })
     await waitFor(() => expect(within(filters).getByRole('button', { name: /In progress/ })).toHaveTextContent(/^In progress4$/))
   })

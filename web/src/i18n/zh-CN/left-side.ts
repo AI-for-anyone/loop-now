@@ -73,7 +73,6 @@ export const leftSide = {
   project: {
     waits: '里面有事在等你',
     agents: (count: number) => `${count} 个 Agent`,
-    busy: (count: number) => `${count} 个在忙`,
   },
   create: {
     button: '新建',
@@ -89,7 +88,6 @@ export const leftSide = {
   search: '搜索',
   // The card beside the left side, and the ask on top of the message box.
   ask: {
-    label: '等你处理',
     wants: { command: '想运行一条命令', file_change: '想修改文件', tool: '想使用一个工具', network: '想访问网络', other: '想做一件事', manage: '想改项目或 Agent' },
     ago: (ms: number) => (ms < minute ? '刚刚' : ms < hour ? `${Math.floor(ms / minute)} 分钟前` : ms < day ? `${Math.floor(ms / hour)} 小时前` : `${Math.floor(ms / day)} 天前`),
     inTask: (who: string, number: number, title: string) => `${who} · #${number} ${title}`,
@@ -100,10 +98,7 @@ export const leftSide = {
     write: '或者自己写一句',
     writeOnly: '写下你的回答',
     send: '发送',
-    sending: '正在发送…',
     position: (index: number, total: number) => `${index} / ${total}`,
-    next: '下一个',
-    close: '关闭',
     loading: '正在读取…',
     gone: '这件事已经不用你管了。',
     elsewhere: '已经在别处处理了。',
