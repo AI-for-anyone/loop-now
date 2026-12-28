@@ -67,6 +67,8 @@ export const leftSide: Messages['leftSide'] = {
     blocked: 'Blocked',
     more: (count) => (count === 1 ? '1 more task' : `${count} more tasks`),
     steps: (done, total) => `${done} of ${total} steps done`,
+    status: { wait: 'Waits for you', busy: 'Working', failed: 'Blocked', fresh: 'New message, not seen yet', rest: 'Waiting' },
+    created: (time) => `Created: ${time}`,
   },
   project: {
     waits: 'Something in it waits for you',

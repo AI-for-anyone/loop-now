@@ -96,6 +96,8 @@ describe('The first run', () => {
     const box = await composer()
     expect(screen.queryByRole('heading', { name: 'First, get an AI coding tool ready' })).toBeNull()
     expect(box).toHaveAttribute('placeholder', 'Set up my first project and run a hello world')
+    // The sentence is an example to read, so it has the color of quiet text, not of a mark.
+    expect(screen.getByText(/^Set up my first project and run a hello world/)).toHaveClass('text-ink-500')
     // Preselected: the ready tool with the first run's model, asking before acting.
     expect(await screen.findByRole('button', { name: /^Guide's AI coding tool and model: Claude Code · Sonnet/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /^Whether Guide asks before acting: Supervised/ })).toBeInTheDocument()

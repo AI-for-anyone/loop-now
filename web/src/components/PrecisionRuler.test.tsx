@@ -209,6 +209,14 @@ describe('PrecisionRuler', () => {
     expect(staticTotal.tagName).toBe('DIV')
     expect(staticTotal).toHaveTextContent('42')
   })
+
+  it('at rest the ticks are faded, the total is not: it is text', () => {
+    render(<PrecisionRuler items={sampleItems} onSelect={vi.fn()} label="Turns" total={42} />)
+    const nav = screen.getByRole('navigation', { name: 'Turns' })
+    const faded = (el: Element) => [...el.classList].some((name) => /^opacity-\d/.test(name) && name !== 'opacity-100')
+    expect(faded(within(nav).getByRole('list'))).toBe(true)
+    for (let el = nav.querySelector('[data-ruler-total]'); el && el !== nav.parentElement; el = el.parentElement) expect(faded(el), el.className).toBe(false)
+  })
 })
 
 describe('PageRuler and useSectionRuler', () => {

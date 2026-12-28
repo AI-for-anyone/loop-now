@@ -159,7 +159,8 @@ export function AgentRow({
 }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const runtime = useRuntimeLookup().get(agent.runtime)
-  const label = [agent.name, agent.isManager && t.agents.manager, statusLabel(state, now, agent.backgroundTaskCount), state.line, runtime?.name].filter(Boolean).join(' · ')
+  const status = statusLabel(state, now, agent.backgroundTaskCount)
+  const label = [agent.name, agent.isManager && t.agents.manager, status, state.line, runtime?.name].filter(Boolean).join(' · ')
   return (
     <li data-reorder-item className={cn('group/agent relative min-w-0', dragging && 'opacity-40')}>
       <Link
@@ -192,7 +193,7 @@ export function AgentRow({
           current={current}
         />
         <RowEnd>
-          <RowStatus state={state} now={now} count={agent.backgroundTaskCount} />
+          <RowStatus state={state} now={now} label={status} count={agent.backgroundTaskCount} />
           {runtime && (
             <span data-runtime title={t.runtime.badgeTitle(runtime.name)} className={cn('transition-opacity group-hover/agent:opacity-0 group-focus-within/agent:opacity-0', menuOpen && 'opacity-0')}>
               <BareRuntimeMark runtime={runtime} className="size-3" />

@@ -36,7 +36,7 @@ export function QuestionOptions({ options, sending, numbered = false, onChoose }
           {sending === option.id ? (
             <LoaderCircleIcon aria-hidden="true" className="riso-spin motion-reduce:animate-none" strokeWidth={3} />
           ) : (
-            numbered && index < 9 && <kbd aria-hidden="true" className="font-sans text-[12px] leading-4 opacity-60">{index + 1}</kbd>
+            numbered && index < 9 && <kbd aria-hidden="true" className="font-sans text-[12px] leading-4 opacity-70">{index + 1}</kbd>
           )}
           {option.label}
         </Button>

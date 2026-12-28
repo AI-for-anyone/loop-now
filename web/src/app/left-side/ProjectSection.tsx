@@ -232,9 +232,9 @@ export function ProjectSection({
       {expanded && (
         <div id={panelId} className="grid min-w-0 gap-3">
           {children}
-          {loading && <p className="px-2 pl-[52px] text-[12px] leading-4 text-sidebar-muted">{t.common.loading}</p>}
+          {loading && <p className="px-2 pt-2 pl-[52px] text-[12px] leading-4 text-sidebar-muted">{t.common.loading}</p>}
           {error ? <ErrorAlert error={error} className="text-[13px]" /> : null}
-          {empty && <p className="px-2 pl-[52px] text-[12px] leading-4 text-sidebar-muted">{t.agents.empty}</p>}
+          {empty && <p className="px-2 pt-2 pl-[52px] text-[12px] leading-4 text-sidebar-muted">{t.agents.empty}</p>}
         </div>
       )}
     </li>

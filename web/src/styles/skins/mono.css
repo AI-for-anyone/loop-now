@@ -90,7 +90,7 @@
   --pink-text: #92400E;
   --riso-yellow: #E8F1FE;
   --green: #0D9488;
-  --green-text: #0F766E;
+  --green-text: #0E7069;
   --red: #DC2626;
   --red-text: #B91C1C;
   --tint-pink: #F4F0FF;
@@ -236,7 +236,7 @@
   --diff-del-fg: var(--red-text);
   --diff-hunk-bg: var(--tint-blue);
   --diff-hunk-fg: var(--ink-500);
-  --ink-faint: #6B7280;
+  --ink-faint: #787F8E;
   --file-card-gone-icon: #4A4A4A;
 
   /* Semantic ink, accent and tinted wash tokens (dark) */

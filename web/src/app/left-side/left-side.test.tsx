@@ -129,6 +129,25 @@ describe('Rows of tasks', () => {
     expect(within(await waitingList()).getByRole('button', { name: /^How many\? · .* · #7 The new left side/ })).toBeInTheDocument()
   })
 
+  it('a blocked one says that it is stuck, never that it was not seen: opening a task does not change that', async () => {
+    const task = makeTask(7, 'The new left side', { status: 'blocked', reason: 'Could not merge' })
+    setup({ tasks: [task], path: `/p/${project.name}/tasks/${makeTask(7, '').id}` })
+    const link = await screen.findByRole('link', { name: /^#7 The new left side/ })
+    expect(link).toHaveAttribute('data-tone', 'failed')
+    expect(link).toHaveAccessibleName(expect.stringMatching(/^#7 The new left side · Blocked · Created: .+ · Could not merge/))
+    expect(link).not.toHaveAccessibleName(expect.stringContaining('seen'))
+    expect(link.querySelector('[data-status]')).toHaveAttribute('title', expect.stringMatching(/^Blocked · Created: /))
+  })
+
+  it('the time is when it was created, and is called that whatever the task does', async () => {
+    setup({ tasks: [makeTask(1, 'Runs'), makeTask(2, 'Waits', { status: 'waiting' }), makeTask(3, 'Stuck', { status: 'blocked' })] })
+    const list = await screen.findByRole('list', { name: `Active tasks of ${project.name}` })
+    const names = within(list).getAllByRole('link', { name: /^#\d/ }).map((link) => link.getAttribute('aria-label')!)
+    expect(names.map((name) => name.split(' · ')[1])).toEqual(['Working', 'Waiting', 'Blocked'])
+    for (const name of names) expect(name).toMatch(/ · Created: /)
+    expect(names[2].match(/Blocked/g)).toHaveLength(1) // without a reason the line says the same: read once
+  })
+
   it('show five; the rest is a link to the project’s tasks', async () => {
     setup({ tasks: Array.from({ length: 7 }, (_, i) => makeTask(i + 1, `Task ${i + 1}`)) })
     const list = await screen.findByRole('list', { name: `Active tasks of ${project.name}` })

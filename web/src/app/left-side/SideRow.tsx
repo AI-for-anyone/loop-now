@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { MoonIcon, SquareTerminalIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { RowState, RowTone } from './row-state'
-import { statusLabel, statusTime } from './side-row'
+import { statusTime } from './side-row'
 
 // The two lines of a row. A row where nothing happens is quiet: its name steps back too.
 export function RowText({ title, line, tone, current }: { title: ReactNode; line: string; tone: RowTone; current: boolean }) {
@@ -38,14 +38,14 @@ export function Spinner({ className }: { className?: string }) {
 }
 
 // One status: a spinner while it works, else a dot in the color of what it means and the time. quiet: only the time, where the row
-// already shows the color.
-export function RowStatus({ state, now, count = 0, quiet = false }: { state: RowState; now: number; count?: number; quiet?: boolean }) {
+// already shows the color. label: the status in words.
+export function RowStatus({ state, now, label, count = 0, quiet = false }: { state: RowState; now: number; label: string; count?: number; quiet?: boolean }) {
   const time = statusTime(state, now)
   const { tone } = state
   return (
     <span
       data-status={tone}
-      title={statusLabel(state, now, count) || undefined}
+      title={label || undefined}
       className={cn('flex items-center gap-1 text-[12px] leading-4 whitespace-nowrap tabular-nums', !quiet && toneClass[tone])}
     >
       {tone === 'background' ? (

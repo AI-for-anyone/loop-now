@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from 'node:fs'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
@@ -137,7 +137,7 @@ const monoPairs: [string, string, string][] = [
   ['Sidebar group heading', 'sidebar-group', 'sidebar-bg'],
   ['Sidebar active row', 'sidebar-active-fg', 'sidebar-active-bg'],
   ['Sidebar control', 'sidebar-control-fg', 'sidebar-control-bg'],
-  ...(['sidebar-bg', 'sidebar-active-bg', 'sidebar-wait'] as const).flatMap((ground): [string, string, string][] => [
+  ...(['sidebar-bg', 'sidebar-hover', 'sidebar-active-bg', 'sidebar-wait'] as const).flatMap((ground): [string, string, string][] => [
     [`Row: line and time on ${ground}`, 'sidebar-group', ground],
     [`Row: line of what stands out on ${ground}`, 'sidebar-muted', ground],
     [`Row: waits for you on ${ground}`, 'attention-text', ground],
@@ -174,6 +174,12 @@ const monoPairs: [string, string, string][] = [
   ['Error text on elevated', 'red-text', 'surface-elevated'],
   ['Success text on elevated', 'green-text', 'surface-elevated'],
 ]
+
+// Colored text on what is chosen or pointed at: the status of the chosen step, an Agent's status on its project's page. (In the plate skin
+// what is chosen is yellow; its green has never reached 4.5 there.)
+const monoColorPairs = (['surface-active', 'surface-hover'] as const).flatMap((ground) =>
+  (['green-text', 'red-text', 'pink-text', 'busy-text', 'attention-text', 'ink-700', 'ink-500'] as const).map((color): [string, string, string] => [`${color} on ${ground}`, color, ground]),
+)
 
 const plateHljsColors = [...plateCss.slice(plateCss.indexOf(':root[data-skin="plate"] .hljs {')).matchAll(/color:\s*(#[0-9A-Fa-f]{6})/g)].map(([, hex]) => hex)
 const monoLightHljsSlice = monoCss.slice(
@@ -221,6 +227,35 @@ describe('Design token contrast — Plate skin', () => {
   })
 })
 
+describe('Text is not faded', () => {
+  // A color at 80% has less contrast than its token, and nobody measures it: when a ground changes, the text gets too faint. Quiet text
+  // is ink-500. Only marks (hidden from screen readers) and what cannot be used may be fainter.
+  it('no text color has an opacity, but for marks and disabled parts', () => {
+    const files = readdirSync(resolve(process.cwd(), 'src'), { recursive: true, encoding: 'utf8' }).filter((file) => file.endsWith('.tsx') && !file.endsWith('.test.tsx'))
+    expect(files.length).toBeGreaterThan(100)
+    const faded = files.flatMap((file) =>
+      readFileSync(resolve(process.cwd(), 'src', file), 'utf8')
+        .split('\n')
+        .map((line, index) => ({ at: `${file}:${index + 1}`, line }))
+        .filter(({ line }) => /(?<!disabled:)\btext-(?:ink|ink-\d+|[a-z]+-text)\/\d+/.test(line) && !/aria-hidden="true"|aria-disabled|select-none/.test(line)),
+    )
+    expect(faded.map(({ at }) => at)).toEqual([])
+  })
+
+  it('small text in the code font is not faded as a block either', () => {
+    const files = readdirSync(resolve(process.cwd(), 'src'), { recursive: true, encoding: 'utf8' }).filter((file) => file.endsWith('.tsx') && !file.endsWith('.test.tsx'))
+    const faded = files.filter((file) => /className="[^"]*(?:font-mono[^"]* opacity-[1-9]\d?(?!\d)|(?<=["\s])opacity-[1-9]\d?(?!\d)[^"]*font-mono)/.test(readFileSync(resolve(process.cwd(), 'src', file), 'utf8')))
+    expect(faded).toEqual([])
+  })
+
+  // The blue of links is for the page: on what is chosen it has 4.36 in the light mono skin. An Agent at work there is busy-text.
+  it('the blue of links does not stand on what is chosen', () => {
+    const files = readdirSync(resolve(process.cwd(), 'src'), { recursive: true, encoding: 'utf8' }).filter((file) => file.endsWith('.tsx') && !file.endsWith('.test.tsx'))
+    const wrong = files.filter((file) => /(?<![:\w-])bg-surface-active(?!\/)[^'"`\n]*(?<!:)\btext-riso-blue|(?<!:)\btext-riso-blue\b[^'"`\n]*(?<![:\w-])bg-surface-active(?!\/)/.test(readFileSync(resolve(process.cwd(), 'src', file), 'utf8')))
+    expect(wrong).toEqual([])
+  })
+})
+
 // How specific a selector is, for selectors made of classes, attributes and pseudo-classes only.
 const specificity = (selector: string) => (selector.replace(/:not\(([^)]*)\)/g, '$1').match(/\.[\w-]+|\[[^\]]+\]|:[\w-]+/g) ?? []).length
 
@@ -240,7 +275,7 @@ describe('Code colors on a page surface', () => {
 })
 
 describe('Design token contrast — Mono skin (light)', () => {
-  it.each(monoPairs)('%s: at least 4.5:1', (_name, foreground, background) => {
+  it.each([...monoPairs, ...monoColorPairs])('%s: at least 4.5:1', (_name, foreground, background) => {
     expect(contrastFrom(monoLightTokens, foreground, background)).toBeGreaterThanOrEqual(4.5)
   })
 
@@ -251,7 +286,7 @@ describe('Design token contrast — Mono skin (light)', () => {
 })
 
 describe('Design token contrast — Mono skin (dark)', () => {
-  it.each(monoPairs)('%s: at least 4.5:1', (_name, foreground, background) => {
+  it.each([...monoPairs, ...monoColorPairs])('%s: at least 4.5:1', (_name, foreground, background) => {
     expect(contrastFrom(monoDarkTokens, foreground, background)).toBeGreaterThanOrEqual(4.5)
   })
 

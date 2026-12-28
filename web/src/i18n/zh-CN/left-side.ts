@@ -70,6 +70,9 @@ export const leftSide = {
     blocked: '卡住了',
     more: (count: number) => `还有 ${count} 个任务`,
     steps: (done: number, total: number) => `共 ${total} 步，做完 ${done} 步`,
+    // The status in words, for screen readers and tooltips, and the time beside it.
+    status: { wait: '在等你', busy: '在做', failed: '卡住了', fresh: '有新消息，还没看', rest: '在等' },
+    created: (time: string) => `创建：${time}`,
   },
   project: {
     waits: '里面有事在等你',

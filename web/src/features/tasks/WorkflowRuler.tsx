@@ -742,7 +742,7 @@ function StepChip({
           <span className="sr-only"> · {t.tasks.withConversation}</span>
         </span>
       )}
-      {view.records.length > 1 && <span className="font-mono text-[10.5px] opacity-70">×{view.records.length}</span>}
+      {view.records.length > 1 && <span className="font-mono text-[10.5px]">×{view.records.length}</span>}
     </button>
   )
 }

@@ -304,7 +304,7 @@ function ProjectHomeView({ project }: { project: Schemas['Project'] }) {
                   const pill = hasPending
                     ? { label: copy.agentStates.needsReply, className: 'bg-tint-red text-red-text' }
                     : agent.busy
-                      ? { label: copy.agentStates.replying, className: 'bg-surface-active text-riso-blue' }
+                      ? { label: copy.agentStates.replying, className: 'bg-surface-active text-busy-text' }
                       : sleeping
                         ? { label: copy.agentStates.sleeping, className: 'bg-surface-subtle text-ink-700' }
                         : { label: copy.agentStates.idle, className: 'bg-surface-subtle text-ink-700' }

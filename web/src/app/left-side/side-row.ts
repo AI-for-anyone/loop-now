@@ -1,6 +1,6 @@
 import { t } from '@/i18n'
 import { cn } from '@/lib/utils'
-import type { RowState } from './row-state'
+import type { RowState, TaskRowState } from './row-state'
 
 const text = t.leftSide
 
@@ -19,10 +19,16 @@ export function statusTime({ tone, at }: RowState, now: number): string | null {
   return tone === 'wait' ? text.since(Math.max(0, now - Date.parse(at))) : text.when(at, now)
 }
 
-// The status in words, for screen readers and tooltips.
+// An Agent's status in words, for screen readers and tooltips.
 export function statusLabel(state: RowState, now: number, count = 0): string {
   const time = statusTime(state, now)
   if (state.tone === 'background') return t.background.listTitle(count)
   if (state.tone === 'rest') return time ? text.status.ago(time) : ''
   return [text.status[state.tone], time].filter(Boolean).join(' ')
+}
+
+// A task's: its time is when it was created, and nobody has to see it, so it has words of its own.
+export function taskStatusLabel(state: TaskRowState, now: number): string {
+  const time = statusTime(state, now)
+  return [text.task.status[state.tone], time && text.task.created(time)].filter(Boolean).join(' · ')
 }

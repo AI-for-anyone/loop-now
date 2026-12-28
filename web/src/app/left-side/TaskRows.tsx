@@ -4,7 +4,7 @@ import type { Schemas } from '@/api/client'
 import { tasksPath } from '@/api/tasks'
 import { t } from '@/i18n'
 import { taskRowState, type UnreadNote } from './row-state'
-import { sideRowClass, statusLabel } from './side-row'
+import { sideRowClass, taskStatusLabel } from './side-row'
 import { RowEnd, RowStatus, RowText } from './SideRow'
 import { StepRing } from './StepRing'
 
@@ -44,6 +44,7 @@ export function TaskRows({
         const state = taskRowState(task, nameOf, asking.has(task.id), unread.get(task.id))
         const title = text.task.label(task.number, task.title)
         const current = task.id === currentTaskId
+        const status = taskStatusLabel(state, now)
         const done = task.steps.filter((step) => step.state === 'done').length
         return (
           <li key={task.id} className="min-w-0">
@@ -52,14 +53,14 @@ export function TaskRows({
               to={`${tasksPath(project.name)}/${task.id}`}
               onClick={onSelect}
               aria-current={current ? 'page' : undefined}
-              aria-label={[title, statusLabel(state, now), state.line, task.steps.length > 0 && text.task.steps(done, task.steps.length)].filter(Boolean).join(' · ')}
+              aria-label={[title, status, state.line !== text.task.status[state.tone] && state.line, task.steps.length > 0 && text.task.steps(done, task.steps.length)].filter(Boolean).join(' · ')}
               data-tone={state.tone}
               className={sideRowClass(current)}
             >
               <StepRing steps={task.steps} tone={state.tone} />
               <RowText title={<span title={title} className="min-w-0 truncate">{title}</span>} line={state.line} tone={state.tone === 'rest' ? 'busy' : state.tone} current={current} />
               <RowEnd>
-                <RowStatus state={state} now={now} quiet={state.tone === 'wait'} />
+                <RowStatus state={state} now={now} label={status} quiet={state.tone === 'wait'} />
               </RowEnd>
             </Link>
           </li>

@@ -49,7 +49,7 @@ function Step({ step, last }: { step: TimelineStep; last: boolean }) {
       data-tone={step.tone}
       className="grid grid-cols-[minmax(0,78px)_14px_minmax(0,1fr)_max-content] gap-x-2"
     >
-      <span className="pt-[2px] font-mono text-[11.5px] tabular-nums text-ink-500/85">
+      <span className="pt-[2px] font-mono text-[11.5px] tabular-nums text-ink-500">
         {t.timeline.clock(step.at)}
       </span>
       <span aria-hidden="true" className="flex flex-col items-center">
@@ -78,7 +78,7 @@ function Step({ step, last }: { step: TimelineStep; last: boolean }) {
           >
             {step.label}
           </span>
-          {step.field && <span className="font-mono text-[11.5px] text-ink-500/85">{step.field}</span>}
+          {step.field && <span className="font-mono text-[11.5px] text-ink-500">{step.field}</span>}
         </span>
         {code && <StepCode text={code} />}
         {step.detail && <span className="text-[12.5px] text-ink-500 [overflow-wrap:anywhere]">{step.detail}</span>}
@@ -131,7 +131,7 @@ export function UsageBlock({ usage, reported = true }: { usage: Schemas['UsageTo
       <div className="flex flex-col gap-0.5 border-t border-hairline px-3 py-2">
         <span className="flex items-baseline gap-2">
           <span className="text-[11.5px] font-medium text-ink-700">{t.timeline.usage.title}</span>
-          <span className="font-mono text-[10.5px] text-ink-500/85">{t.timeline.usage.field}</span>
+          <span className="font-mono text-[10.5px] text-ink-500">{t.timeline.usage.field}</span>
           <span aria-hidden="true" className="ml-auto font-mono text-[12px] text-ink-500">—</span>
         </span>
         <span className="text-[11.5px] text-ink-500">{t.timeline.usage.unreported}</span>
@@ -142,7 +142,7 @@ export function UsageBlock({ usage, reported = true }: { usage: Schemas['UsageTo
     <div className="flex flex-col gap-1.5 border-t border-hairline px-3 py-2">
       <span className="flex items-baseline gap-2">
         <span className="text-[11.5px] font-medium text-ink-700">{t.timeline.usage.title}</span>
-        <span className="font-mono text-[10.5px] text-ink-500/85">{t.timeline.usage.field}</span>
+        <span className="font-mono text-[10.5px] text-ink-500">{t.timeline.usage.field}</span>
         <span className="ml-auto font-mono text-[12px] font-medium tabular-nums text-ink">
           {t.overview.tokens(usage.total)}
         </span>
