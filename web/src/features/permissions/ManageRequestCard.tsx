@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input'
 import { t } from '@/i18n'
 import { useRuntimeLookup } from '@/lib/runtime'
 import { cn } from '@/lib/utils'
+import { isDelete, manageTitle } from './approval-words'
 import { PermissionModeIcon } from './PermissionModePicker'
 import { promptDiff, type DiffLine } from './prompt-diff'
 import { usePermissionAnswer } from './usePermissionAnswer'
@@ -18,23 +19,6 @@ type Change = Schemas['PermissionManageChange']
 type Mode = Schemas['PermissionMode']
 const copy = t.permissions.request
 const m = copy.manage
-
-const isDelete = (manage: Manage) => manage.action === 'delete_agent' || manage.action === 'delete_project'
-const makesManager = (manage: Manage) => manage.action === 'create_agent' && manage.changes.some((change) => change.field === 'manager')
-
-// The card's heading: who wants to do what, in the person's words.
-function titleOf(manage: Manage): string {
-  const who = manage.asker.name
-  const name = manage.target.name
-  switch (manage.action) {
-    case 'create_project':
-      return m.titles.create_project(who)
-    case 'create_agent':
-      return makesManager(manage) ? m.titles.create_manager(who) : m.titles.create_agent(who)
-    default:
-      return m.titles[manage.action](who, name)
-  }
-}
 
 // Who asks: a global Agent, a project's Manager, or another Agent of a project.
 function askerOf(manage: Manage): string {
@@ -150,6 +134,21 @@ function Rows({ rows }: { rows: Row[] }) {
   )
 }
 
+// Exactly what the Agent asks to change, and what a delete takes with it. For the card beside the left side and the ask on the message
+// box, which have no room for more than two columns.
+export function ManageDetail({ manage }: { manage: Manage }) {
+  return (
+    <div data-manage={manage.action} className="grid min-w-0 gap-2 [&>dl]:grid-cols-1!">
+      <Rows rows={rowsOf(manage)} />
+      <p className="text-[12px] leading-4 text-ink-500">
+        <b className="block font-semibold text-ink-700">{askerOf(manage)}</b>
+        {m.teach}
+      </p>
+      {isDelete(manage) && <p className="text-[12px] leading-4 text-red-text">{manage.action === 'delete_project' ? m.deleteProjectNote : m.deleteNote}</p>}
+    </div>
+  )
+}
+
 // What an answered request did, in a few words.
 function doneOf(manage: Manage): string {
   return m.done[manage.action](manage.target.name)
@@ -216,7 +215,7 @@ export function ManageRequestCard({ request, manage, layout = 'inline' }: { requ
   const del = isDelete(manage)
   const submitReason = (event: FormEvent) => {
     event.preventDefault()
-    if (reason.trim()) answer('reject', reason.trim())
+    if (reason.trim()) void answer('reject', reason.trim())
   }
   return (
     <section
@@ -248,7 +247,7 @@ export function ManageRequestCard({ request, manage, layout = 'inline' }: { requ
           {copy.label}
         </span>
         <h3 id={ids.title} className={cn('min-w-0 font-semibold', dock ? 'flex-1 truncate text-[14px]' : 'text-[15px] [overflow-wrap:anywhere]')}>
-          {titleOf(manage)}
+          {manageTitle(manage)}
         </h3>
         {!dock && (
           <time dateTime={request.createdAt} className="ml-auto shrink-0 text-[13px] font-medium text-ink-500">
@@ -266,7 +265,7 @@ export function ManageRequestCard({ request, manage, layout = 'inline' }: { requ
         )}
         {del && <p className="text-[13px] leading-relaxed text-red-text">{manage.action === 'delete_project' ? m.deleteProjectNote : m.deleteNote}</p>}
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" size="sm" variant={del ? 'destructive' : 'default'} disabled={sending !== null} onClick={() => answer('approve')}>
+          <Button type="button" size="sm" variant={del ? 'destructive' : 'default'} disabled={sending !== null} onClick={() => void answer('approve')}>
             {sending === 'approve' ? (
               <LoaderCircleIcon aria-hidden="true" className="riso-spin motion-reduce:animate-none" strokeWidth={3} />
             ) : del ? (
@@ -276,7 +275,7 @@ export function ManageRequestCard({ request, manage, layout = 'inline' }: { requ
             )}
             {sending === 'approve' ? (del ? m.deleting : copy.approving) : del ? m.deleteApprove : copy.approve}
           </Button>
-          <Button type="button" size="sm" variant={del ? 'secondary' : 'danger-outline'} disabled={sending !== null} onClick={() => answer('reject', reason.trim() || undefined)}>
+          <Button type="button" size="sm" variant={del ? 'secondary' : 'danger-outline'} disabled={sending !== null} onClick={() => void answer('reject', reason.trim() || undefined)}>
             {sending === 'reject' ? <LoaderCircleIcon aria-hidden="true" className="riso-spin motion-reduce:animate-none" strokeWidth={3} /> : <XIcon aria-hidden="true" strokeWidth={3} />}
             {sending === 'reject' ? copy.rejecting : copy.reject}
           </Button>

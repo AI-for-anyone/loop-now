@@ -33,6 +33,19 @@
     --color-sidebar-group: var(--sidebar-group);
     --color-sidebar-control-bg: var(--sidebar-control-bg);
     --color-sidebar-control-fg: var(--sidebar-control-fg);
+    --color-sheet-edge: var(--sheet-edge);
+    --color-sidebar-raised: var(--sidebar-raised);
+    --color-sidebar-raised-hover: var(--sidebar-raised-hover);
+    --color-sidebar-wait: var(--sidebar-wait);
+    --color-sidebar-wait-hover: var(--sidebar-wait-hover);
+    --color-surface-float: var(--surface-float);
+    --color-surface-raised: var(--surface-raised);
+    --color-surface-well: var(--surface-well);
+    --color-attention-text: var(--attention-text);
+    --color-busy-text: var(--busy-text);
+    --color-busy-soft: var(--busy-soft);
+    --color-fresh-text: var(--fresh-text);
+    --color-ring-rest: var(--ring-rest);
     --color-hairline: var(--hairline);
     --color-hairline-strong: var(--hairline-strong);
     --color-cta-bg: var(--cta-bg);
@@ -181,6 +194,24 @@
 }
 
 @layer utilities {
+  /* A sheet on the desk (the page, the file panel): round corners and a fine edge drawn over what is in it, so nothing covers it. In the
+     narrow layouts the page is the whole window and has neither. */
+  @media (width >= 56.3125rem) {
+    .desk-sheet {
+      position: relative;
+      overflow: clip;
+      border-radius: 12px;
+    }
+    .desk-sheet::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: 25;
+      border-radius: inherit;
+      box-shadow: inset 0 0 0 1px var(--sheet-edge);
+      pointer-events: none;
+    }
+  }
   .riso-paper {
     background-color: var(--surface-canvas);
   }
@@ -906,13 +937,13 @@
 }
 :root[data-skin="mono"][data-theme="dark"],
 :root.dark[data-skin="mono"] {
-  --file-panel-bg: #0A0B0E;
-  --file-panel-chrome: #0E1015;
+  --file-panel-bg: #121317;
+  --file-panel-chrome: #181A1F;
   --file-panel-seam: rgb(255 255 255 / 0.08);
   --file-panel-hairline: rgb(255 255 255 / 0.07);
   --file-panel-shadow: -16px 0 36px -16px rgb(0 0 0 / 0.72);
   --file-panel-seg-bg: rgb(255 255 255 / 0.06);
-  --file-panel-seg-active: #1C1F28;
+  --file-panel-seg-active: #272A32;
   --file-panel-seg-shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 0 0 1px rgb(255 255 255 / 0.08);
 }
 :root[data-skin="plate"] {

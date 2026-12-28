@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { tasksPath } from '@/api/tasks'
 import { routes } from '@/app/routes'
 import { locale } from '@/i18n/locale'
-import { agentsUrl, apiUrl, context, defaultAgentPath, defaultProject, makeAgent, makeProject, projectsUrl, toListItem } from '@/test/api'
+import { agentsUrl, apiUrl, context, defaultAgentPath, defaultProject, makeActivity, makeAgent, makeProject, projectsUrl, toListItem } from '@/test/api'
 import { makeSleep } from '@/test/sleep'
 import { FakeEventSource } from '@/test/fake-event-source'
 import { projectBackend } from '@/test/projects'
@@ -35,19 +35,13 @@ describe('Chinese console', () => {
     const list = await within(sidebar()).findByRole('list', { name: 'test-project 的 Agent' })
     const agentLink = await within(list).findByRole('link', { name: /^dev-helper/ })
     await within(agentLink).findByTitle('运行时：本机的 Pi')
-    expect(sidebarLinks().map((link) => link.textContent)).toEqual([
-      'LOOP NOW',
-      '概览',
-      '任务',
-      'test-project',
-      'dev-helper运行时：本机的 Pi',
-    ])
+    expect(sidebarLinks().map((link) => link.textContent)).toEqual(['LOOP NOW', 'test-project', 'dev-helper还没干过活'])
     const accountBtn = within(sidebar()).getByRole('button', { name: /^账号与设置：/ })
     expect(accountBtn).toBeInTheDocument()
     expect(screen.getByRole('separator', { name: '调整侧边栏宽度' })).toBeInTheDocument()
     await user.click(accountBtn)
     const menu = await screen.findByRole('menu')
-    for (const label of ['设置', '远程访问', '外观', '插件市场', 'Skills 库', '统计', '外部身份']) {
+    for (const label of ['概览', '任务', '设置', '远程访问', '外观', '插件市场', 'Skills 库', '统计', '外部身份']) {
       expect(within(menu).getByRole('menuitem', { name: new RegExp(label) })).toBeInTheDocument()
     }
   })
@@ -61,19 +55,19 @@ describe('Chinese console', () => {
     server.use(
       http.get(agentsUrl, () =>
         HttpResponse.json({
-          agents: [toListItem(busy), toListItem(bg), { ...toListItem(sleeping), sleep, sleepRevision: sleep.revision }, toListItem(manager)],
+          agents: [{ ...toListItem(busy), activity: makeActivity({ state: 'busy', kind: 'command', text: 'npm test' }) }, toListItem(bg), { ...toListItem(sleeping), sleep, sleepRevision: sleep.revision }, toListItem(manager)],
         }),
       ),
       ...baseHandlers([busy, bg, sleeping, manager]),
     )
     renderRoutes(routes, defaultAgentPath(busy.id, 'config'))
     const list = await within(sidebar()).findByRole('list', { name: 'test-project 的 Agent' })
-    expect(within(await within(list).findByRole('link', { name: /^a-busy/ })).getByTitle('回复中')).toHaveTextContent('回复中')
-    expect(within(within(list).getByRole('link', { name: /^b-bg/ })).getByTitle('空闲，2 个后台任务还在运行')).toHaveTextContent('空闲，2 个后台任务还在运行')
-    const sleepMark = within(list).getByRole('link', { name: /^c-sleep/ }).querySelector<HTMLElement>('[data-status="sleeping"]')!
-    expect(sleepMark.getAttribute('title')).toMatch(/^sleep 至 .+ · 等待确认$/)
-    expect(sleepMark.querySelector('.sr-only')?.textContent).toBe(sleepMark.getAttribute('title'))
-    expect(within(within(list).getByRole('link', { name: /^d-mgr/ })).getByTitle('项目 Manager')).toHaveTextContent('项目 Manager')
+    expect(await within(list).findByRole('link', { name: /^a-busy · / })).toHaveAccessibleName(/^a-busy · 在忙 · 在跑 npm test/)
+    const row = (name: string) => within(list).getByRole('link', { name: new RegExp(`^${name}`) })
+    expect(within(row('b-bg')).getByTitle(/2 个后台任务还在运行/)).toHaveAttribute('data-status', 'background')
+    expect(row('c-sleep').querySelector('[data-row-line]')).toHaveTextContent(/睡/)
+    expect(row('c-sleep').querySelector('[data-status="sleep"]')).not.toBeNull()
+    expect(within(row('d-mgr')).getByTitle('项目 Manager')).toBeInTheDocument()
   })
 
   it('overview sections and run status summary', async () => {

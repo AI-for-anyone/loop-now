@@ -8,6 +8,7 @@ import { t } from '@/i18n'
 import { useRuntimeLookup } from '@/lib/runtime'
 import { sidewaysQuery, useMediaQuery } from '@/lib/use-media-query'
 import { cn } from '@/lib/utils'
+import { browserAsks } from './approval-words'
 import { ManageRequestCard } from './ManageRequestCard'
 import { PermissionDetail } from './PermissionDetail'
 import { PermissionModeIcon } from './PermissionModePicker'
@@ -15,13 +16,6 @@ import { usePermissionAnswer, type Decision } from './usePermissionAnswer'
 
 type Request = Schemas['PermissionRequest']
 const copy = t.permissions.request
-
-// What a browser action asks, in the person's words: "leader wants to click “Publish”".
-function browserAsks(agentName: string, browser: NonNullable<Request['browser']>): string {
-  const asks = copy.browser.asks[browser.action]
-  if (browser.target && asks) return asks(agentName, browser.target)
-  return copy.browser.asksPlain[browser.action]?.(agentName) ?? copy.asks(agentName, copy.kinds.tool)
-}
 
 const outcomeOf = (request: Pick<Request, 'state' | 'reason'>) => (request.reason && request.state === 'rejected' ? `${copy.states[request.state]} · ${copy.reason(request.reason)}` : copy.states[request.state])
 
@@ -61,7 +55,7 @@ function ActionRequestCard({ request, agentName, layout = 'inline', position }: 
   }, [settled])
   const submitReason = (event: FormEvent) => {
     event.preventDefault()
-    if (reason.trim()) answer('reject', reason.trim())
+    if (reason.trim()) void answer('reject', reason.trim())
   }
   return (
     <section
@@ -145,19 +139,19 @@ function ActionRequestCard({ request, agentName, layout = 'inline', position }: 
         ) : (
           <>
             <div className="flex flex-wrap items-center gap-2">
-              <Button type="button" size="sm" disabled={sending !== null} onClick={() => answer('approve')}>
+              <Button type="button" size="sm" disabled={sending !== null} onClick={() => void answer('approve')}>
                 {sending === 'approve' ? <LoaderCircleIcon aria-hidden="true" className="riso-spin motion-reduce:animate-none" strokeWidth={3} /> : <CheckIcon aria-hidden="true" strokeWidth={3} />}
                 {sending === 'approve' ? (browser ? copy.browser.approving : copy.approving) : browser ? copy.browser.approve : copy.approve}
               </Button>
               {/* A browser action can be allowed for its whole site: the Agent's next actions there are not asked about. */}
               {browser && (
-                <Button type="button" size="sm" variant="secondary" disabled={sending !== null} title={copy.browser.approveSiteHint(browser.site)} onClick={() => answer('approve_site')}>
+                <Button type="button" size="sm" variant="secondary" disabled={sending !== null} title={copy.browser.approveSiteHint(browser.site)} onClick={() => void answer('approve_site')}>
                   {sending === 'approve_site' ? <LoaderCircleIcon aria-hidden="true" className="riso-spin motion-reduce:animate-none" strokeWidth={3} /> : <CheckCheckIcon aria-hidden="true" strokeWidth={3} />}
                   {sending === 'approve_site' ? copy.browser.approvingSite : copy.browser.approveSite}
                 </Button>
               )}
               {/* Reject takes the reason when one is typed: it is never dropped on the way. */}
-              <Button type="button" size="sm" variant="danger-outline" disabled={sending !== null} onClick={() => answer('reject', reason.trim() || undefined)}>
+              <Button type="button" size="sm" variant="danger-outline" disabled={sending !== null} onClick={() => void answer('reject', reason.trim() || undefined)}>
                 {sending === 'reject' ? <LoaderCircleIcon aria-hidden="true" className="riso-spin motion-reduce:animate-none" strokeWidth={3} /> : <XIcon aria-hidden="true" strokeWidth={3} />}
                 {sending === 'reject' ? copy.rejecting : copy.reject}
               </Button>
@@ -237,7 +231,7 @@ function DockAnswers({
   reasonInput: RefObject<HTMLInputElement | null>
   placeholder: string
   reasonNotTold: string | null
-  answer: (decision: Decision, text?: string) => void
+  answer: (decision: Decision, text?: string) => Promise<boolean>
   submitReason: (event: FormEvent) => void
 }) {
   const spinner = <LoaderCircleIcon aria-hidden="true" className="riso-spin motion-reduce:animate-none" strokeWidth={3} />
@@ -288,11 +282,11 @@ function DockAnswers({
             {`${copy.rejectWithReason}…`}
           </button>
         )}
-        <Button type="button" variant="danger-outline" className="h-12 text-[16px] short:h-10" disabled={sending !== null} onClick={() => answer('reject')}>
+        <Button type="button" variant="danger-outline" className="h-12 text-[16px] short:h-10" disabled={sending !== null} onClick={() => void answer('reject')}>
           {sending === 'reject' ? spinner : <XIcon aria-hidden="true" className="size-[18px]" strokeWidth={3} />}
           {sending === 'reject' ? copy.rejecting : copy.reject}
         </Button>
-        <Button type="button" className="h-12 text-[16px] short:h-10" disabled={sending !== null} onClick={() => answer('approve')}>
+        <Button type="button" className="h-12 text-[16px] short:h-10" disabled={sending !== null} onClick={() => void answer('approve')}>
           {sending === 'approve' ? spinner : <CheckIcon aria-hidden="true" className="size-[18px]" strokeWidth={3} />}
           {sending === 'approve' ? (browser ? copy.browser.approving : copy.approving) : browser ? copy.browser.approve : copy.approve}
         </Button>
@@ -304,7 +298,7 @@ function DockAnswers({
           className="mt-2 h-11 text-[15px] short:h-9"
           disabled={sending !== null}
           title={copy.browser.approveSiteHint(browser.site)}
-          onClick={() => answer('approve_site')}
+          onClick={() => void answer('approve_site')}
         >
           {sending === 'approve_site' ? spinner : <CheckCheckIcon aria-hidden="true" strokeWidth={3} />}
           {sending === 'approve_site' ? copy.browser.approvingSite : copy.browser.approveSite}

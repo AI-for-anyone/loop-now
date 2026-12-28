@@ -114,7 +114,7 @@ describe('Project prompt: separate saving and leaving', () => {
     await user.clear(input); await user.click(screen.getByRole('button', { name: 'Save project prompt' })); await waitFor(() => expect(requests).toHaveLength(2))
     expect(requests[1]).toEqual({ prompt: '', expectedPromptVersion: 2 })
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save project prompt' })).toBeDisabled())
-    await user.type(input, 'Unsaved'); await user.click(within(sidebar()).getByRole('link', { name: 'Tasks' }))
+    await user.type(input, 'Unsaved'); await user.click(within(sidebar()).getByRole('link', { name: 'LOOP NOW' }))
     await screen.findByRole('alertdialog'); expect(router.state.location.pathname).toMatch(/\/settings\/context$/)
   })
   it('a rename with the same projectId normalizes the URL, keeps the prompt draft and does not wrongly show the leave confirmation', async () => {

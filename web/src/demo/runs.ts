@@ -1,7 +1,7 @@
 import type { Schemas } from '@/api/client'
 import { publish } from './bus'
 import { sample } from './i18n'
-import { agentOverview, agents, ids, makeRun, newId, now, queueItems, type AgentState } from './world'
+import { agentOverview, agents, ids, makeRun, newId, now, pendingQuestions, queueItems, type AgentState } from './world'
 
 // The replies of the demo: a message sent to an Agent gets a canned answer, written out bit by bit as a real reply would be
 // (run.updated, run.tool, run.text, run.ended on the Agent's stream), and answering builder's approval finishes the reply
@@ -149,9 +149,11 @@ export function answerPermission(id: string, answer: Schemas['PermissionAnswer']
     if (!request) continue
     const approved = answer.decision !== 'reject'
     const answered: Schemas['PermissionRequest'] = { ...request, state: approved ? 'approved' : 'rejected', answeredAt: now(), answeredVia: 'this_computer', reason: answer.reason ?? null }
+    const asked = pendingQuestions().questions.find(({ message }) => message.id === id)?.message
     state.permissionRequests = state.permissionRequests.filter((item) => item.id !== id)
     publish(agentStream(state), 'permission_requests.updated', { requests: state.permissionRequests })
     publishStatus(state)
+    if (asked) publish('inbox', 'inbox.question.updated', { message: asked, unreadTotal: 0 })
     const run = state.current
     if (run && run.id === request.runId) {
       const pending = run.tools.find((tool) => tool.state === 'started')

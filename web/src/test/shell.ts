@@ -1,5 +1,7 @@
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
+import type { UserEvent } from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
+import { onTestFinished } from 'vitest'
 import type { Schemas } from '@/api/client'
 import { t } from '@/i18n'
 import { agentsUrl, apiUrl, context, defaultProject, makeAgent, makeMessagePage, makeStatus, toListItem } from './api'
@@ -34,3 +36,35 @@ export const getProjectAgentsList = (projectName = defaultProject.name) =>
   within(sidebar()).getByRole('list', { name: t.shell.tree.projectAgents(projectName) })
 export const userMenuButton = (nav: HTMLElement = sidebar()) =>
   within(nav).getByRole('button', { name: /^Account and settings:/ })
+
+// The console as on an upright phone (every "(width < …)" query matches) until the test ends.
+export function actAsPhone() {
+  const original = window.matchMedia
+  window.matchMedia = ((query: string) => ({
+    matches: query.startsWith('(width <'),
+    media: query,
+    onchange: null,
+    addListener: () => {},
+    removeListener: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => false,
+  })) as typeof window.matchMedia
+  onTestFinished(() => {
+    window.matchMedia = original
+  })
+}
+
+// Opens the phone's drawer and gives its navigation. A page puts its own top bar up once it has loaded, so the button is pressed again when
+// it was replaced meanwhile.
+export async function openPhoneDrawer(user: UserEvent) {
+  return waitFor(
+    async () => {
+      const open = screen.queryByRole('navigation', { name: t.shell.nav })
+      if (open) return open
+      await user.click(screen.getByRole('button', { name: /^Open navigation/ }))
+      return screen.getByRole('navigation', { name: t.shell.nav })
+    },
+    { timeout: 3000 },
+  )
+}

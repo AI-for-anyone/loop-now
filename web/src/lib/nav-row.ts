@@ -1,18 +1,10 @@
 import { cn } from './utils'
 
-// A sidebar row: single-line across every nav, compact and Agent entry so long names truncate cleanly across dragged sidebar widths.
+// An Agent's row in the phone's drawer: one line, a long name is cut.
 // Unselected rows keep a transparent border of matching width so text does not shift when selection changes.
-export const navRowClass = (current: boolean, kind: 'nav' | 'agent' | 'compact' = 'nav') =>
+export const navRowClass = (current: boolean) =>
   cn(
-    'flex min-w-0 items-center border border-transparent px-2 transition-colors outline-none focus-visible:shadow-focus',
-    kind === 'agent' ? 'gap-2' : 'gap-2.5',
-    kind === 'compact'
-      ? 'h-[34px] rounded-ticket text-[14px]'
-      : kind === 'agent'
-        ? current
-          ? 'h-[38px] rounded-input text-[14.5px]'
-          : 'h-[34px] rounded-ticket text-[14.5px]'
-        : 'h-[34px] rounded-ticket text-[14.5px]',
+    'flex min-w-0 items-center gap-2 border border-transparent px-2 transition-colors outline-none focus-visible:shadow-focus',
     current
       ? 'bg-sidebar-active-bg font-semibold text-sidebar-active-fg shadow-surface'
       : 'font-medium text-sidebar-muted hover:bg-sidebar-hover hover:text-sidebar-fg',

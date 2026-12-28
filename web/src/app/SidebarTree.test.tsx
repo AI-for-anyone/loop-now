@@ -1,14 +1,13 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
 import { routes } from '@/app/routes'
 import { apiUrl, context, defaultProject, makeAgent, makeProject, toListItem } from '@/test/api'
-import { agentParty, consoleParty, makeInboxMessage, pendingOf } from '@/test/inbox'
 import { projectBackend } from '@/test/projects'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
-import { sidebar, userMenuButton } from '@/test/shell'
+import { actAsPhone, openPhoneDrawer, sidebar, userMenuButton } from '@/test/shell'
 import { emptyStatsFixture } from '@/test/stats-fixture'
 import { makeTaskDetail, taskListHandler } from '@/test/tasks'
 import { SIDEBAR_EXPANDED_PROJECTS_KEY } from './sidebar-tree-state'
@@ -49,86 +48,41 @@ function setupTree() {
 }
 
 describe('Codex-style sidebar tree', () => {
-  it('renders all projects and Platform Agents separately with aggregated Overview/Tasks badges and no ScopeSwitcher', async () => {
-    const { loopNow, openDesign, webAgent, designAgent } = setupTree()
-    const q1 = makeInboxMessage({ from: agentParty(webAgent), to: consoleParty, text: 'Approve deploy?' })
-    const q2 = makeInboxMessage({ from: agentParty(designAgent), to: consoleParty, text: 'Check palette?' })
-    const pending = pendingOf([q1, q2], (msg) => (msg.from.id === webAgent.id ? loopNow.id : openDesign.id))
-    pending.byTask = [{ taskId: crypto.randomUUID(), projectId: loopNow.id, questions: 1, unread: 0 }]
-
-    server.use(
-      http.get(apiUrl('/inbox/pending'), () => HttpResponse.json(pending)),
-      http.get(apiUrl(`/projects/${loopNow.id}/tasks/counts`), () => HttpResponse.json({ preparing: 0, running: 2, waiting: 0, blocked: 0 })),
-      http.get(apiUrl(`/projects/${openDesign.id}/tasks/counts`), () => HttpResponse.json({ preparing: 0, running: 1, waiting: 0, blocked: 0 })),
-    )
-
-    renderRoutes(routes, '/')
+  it('renders all projects and Platform Agents separately; Overview and Tasks are in the account menu', async () => {
+    setupTree()
+    const user = userEvent.setup()
+    const { router } = renderRoutes(routes, '/')
     const nav = sidebar()
-
-    // No ScopeSwitcher button remains anywhere in the sidebar.
-    expect(within(nav).queryByRole('button', { name: /Switch scope/i })).toBeNull()
-
-    // Top Overview & Tasks aggregate across all projects.
-    const overviewLink = within(nav).getByRole('link', { name: /^Overview/ })
-    expect(overviewLink).toHaveAttribute('href', '/')
-    expect(overviewLink).toHaveAttribute('aria-current', 'page')
-    await waitFor(() => expect(overviewLink).toHaveTextContent('2'))
-
-    const tasksLink = within(nav).getByRole('link', { name: /^Tasks/ })
-    expect(tasksLink).toHaveAttribute('href', '/tasks')
-    await waitFor(() => {
-      expect(tasksLink).toHaveTextContent('3 tasks in progress (3 running)')
-      expect(tasksLink).toHaveTextContent('1')
-    })
-
-    // All projects appear under the Projects group.
     const projectsList = await within(nav).findByRole('list', { name: 'Projects' })
     for (const name of ['test-project', 'loop-now', 'open-design', 'sandbox']) {
       expect(within(projectsList).getByRole('link', { name })).toBeInTheDocument()
     }
-
-    // Platform Agents appear in their own group, outside any project.
     const platformList = await within(nav).findByRole('list', { name: 'Platform Agents' })
     expect(await within(platformList).findByRole('link', { name: /^notes-writer/ })).toBeInTheDocument()
     expect(within(platformList).getByRole('link', { name: /^daily-digest/ })).toBeInTheDocument()
+
+    expect(within(nav).queryByRole('link', { name: /^(Overview|Tasks)/ })).toBeNull()
+    await user.click(userMenuButton(nav))
+    const items = within(await screen.findByRole('menu')).getAllByRole('menuitem').map((item) => item.textContent)
+    expect(items.slice(0, 2)).toEqual(['Overview', 'Tasks'])
+    await user.click(screen.getByRole('menuitem', { name: 'Tasks' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/tasks'))
   })
 
-  it('keeps the logo, search, Overview, Tasks and account fixed; only the tree below scrolls, with a hairline once scrolled', async () => {
+  it('keeps the top and the account fixed; only what is between them scrolls', async () => {
     setupTree()
     renderRoutes(routes, '/')
     const nav = sidebar()
     const projectsList = await within(nav).findByRole('list', { name: 'Projects' })
     const platformList = await within(nav).findByRole('list', { name: 'Platform Agents' })
-
-    const scroller = nav.querySelector<HTMLElement>('[data-sidebar-scroll]')
-    expect(scroller).not.toBeNull()
-    if (!scroller) return
-    expect(scroller).toHaveClass('overflow-y-auto')
-    // The tree is the only scrolling part of the sidebar.
+    const scroller = nav.querySelector<HTMLElement>('[data-sidebar-scroll]')!
     expect(nav.querySelectorAll('.overflow-y-auto')).toHaveLength(1)
+    expect(scroller).toHaveClass('overflow-y-auto')
     expect(scroller).toContainElement(projectsList)
     expect(scroller).toContainElement(platformList)
-
-    const overviewLink = within(nav).getByRole('link', { name: /^Overview/ })
-    const tasksLink = within(nav).getByRole('link', { name: /^Tasks/ })
-    for (const fixed of [overviewLink, tasksLink, within(nav).getByRole('searchbox'), userMenuButton(nav)]) {
+    for (const fixed of [within(nav).getByRole('button', { name: /^New…/ }), within(nav).getByRole('button', { name: 'Open command palette' }), userMenuButton(nav)]) {
       expect(scroller).not.toContainElement(fixed)
     }
-    // Overview and Tasks come before the tree, so focus order stays logo, search, Overview, Tasks, tree, account.
-    expect(tasksLink.compareDocumentPosition(scroller) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-
-    const pinned = nav.querySelector<HTMLElement>('[data-sidebar-pinned]')
-    expect(pinned).toContainElement(overviewLink)
-    expect(pinned).toContainElement(tasksLink)
-    expect(pinned).not.toHaveAttribute('data-scrolled')
-
-    scroller.scrollTop = 120
-    fireEvent.scroll(scroller)
-    await waitFor(() => expect(pinned).toHaveAttribute('data-scrolled', 'true'))
-
-    scroller.scrollTop = 0
-    fireEvent.scroll(scroller)
-    await waitFor(() => expect(pinned).not.toHaveAttribute('data-scrolled'))
   })
 
   it('defaults to expanded for the current page project and collapsed for the rest, persists expand/collapse, and chevron never navigates', async () => {
@@ -203,14 +157,15 @@ describe('Codex-style sidebar tree', () => {
     await waitFor(() => expect(scrollSpy).toHaveBeenCalled())
   })
 
-  it('supports project hover/focus actions (+ New Agent, ⋯ menu with Escape focus return), Projects +, and Platform Agents +', async () => {
+  it('supports project hover/focus actions (+ New Agent, ⋯ menu with Escape focus return), New, and Platform Agents +', async () => {
     const { loopNow } = setupTree()
     const user = userEvent.setup()
     const { router } = renderRoutes(routes, '/')
     const nav = sidebar()
 
-    // Projects "+" opens CreateProjectDialog.
-    await user.click(await within(nav).findByRole('button', { name: 'New project' }))
+    // "New" opens CreateProjectDialog.
+    await user.click(await within(nav).findByRole('button', { name: /^New…/ }))
+    await user.click(await screen.findByRole('menuitem', { name: 'New project' }))
     expect(await screen.findByRole('dialog', { name: 'New project' })).toBeInTheDocument()
     await user.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New project' })).toBeNull())
@@ -244,16 +199,17 @@ describe('Codex-style sidebar tree', () => {
     expect(await screen.findByRole('dialog', { name: 'New Agent' })).toBeInTheDocument()
   })
 
-  it('search filters the whole tree and temporarily expands collapsed projects with matching Agents without mutating saved state', async () => {
+  it('the search of the phone drawer filters the whole tree and temporarily expands collapsed projects with matching Agents without mutating saved state', async () => {
     setupTree()
     window.localStorage.setItem(SIDEBAR_EXPANDED_PROJECTS_KEY, JSON.stringify([]))
+    actAsPhone()
     const user = userEvent.setup()
-    renderRoutes(routes, '/')
-    const nav = sidebar()
+    renderRoutes(routes, '/skills')
+    const nav = await openPhoneDrawer(user)
     await within(nav).findByRole('link', { name: 'open-design' })
     expect(within(nav).queryByRole('link', { name: /design-critic/ })).toBeNull()
 
-    const search = within(nav).getByRole('searchbox', { name: 'Search projects and Agents' })
+    const search = within(nav).getByRole('searchbox', { name: 'Search Agents, projects and tasks' })
     await user.type(search, 'critic')
 
     // Collapsed project open-design visually expands to reveal design-critic; unrelated projects hide.
@@ -273,7 +229,7 @@ describe('Codex-style sidebar tree', () => {
     // No match anywhere shows a status message.
     await user.clear(search)
     await user.type(search, 'zzz-no-match')
-    const emptyMsg = await within(nav).findByText('No matching projects or Agents')
+    const emptyMsg = await within(nav).findByText('No matching Agents, projects or tasks')
     expect(emptyMsg).toHaveAttribute('role', 'status')
   })
 
@@ -489,7 +445,7 @@ describe('Codex-style sidebar tree', () => {
     expect(await screen.findByRole('link', { name: detail.task.title })).toBeInTheDocument()
   })
 
-  it('renders the same tree and bottom user menu inside the phone drawer and closes the drawer on navigation', async () => {
+  it('renders the same tree and bottom user menu inside the drawer of a narrow window and closes the drawer on navigation', async () => {
     setupTree()
     server.use(http.get(apiUrl('/stats'), () => HttpResponse.json(emptyStatsFixture())))
     const user = userEvent.setup()
@@ -499,11 +455,8 @@ describe('Codex-style sidebar tree', () => {
     await user.click(screen.getByRole('button', { name: 'Open navigation' }))
     const drawer = await screen.findByRole('dialog', { name: 'Main navigation' })
     expect(within(drawer).getByRole('link', { name: 'loop-now' })).toBeInTheDocument()
-    // Same rule in the drawer: Overview and Tasks stay above the scrolling tree.
     const drawerScroller = drawer.querySelector<HTMLElement>('[data-sidebar-scroll]')
     expect(drawerScroller).toContainElement(within(drawer).getByRole('link', { name: 'loop-now' }))
-    expect(drawerScroller).not.toContainElement(within(drawer).getByRole('link', { name: /^Overview/ }))
-    expect(drawerScroller).not.toContainElement(within(drawer).getByRole('link', { name: /^Tasks/ }))
     const userBtn = await within(drawer).findByRole('button', { name: /Test Mac/ })
     await user.click(userBtn)
     await user.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Stats' }))

@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
+import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { routes } from '@/app/routes'
 import type { Schemas } from '@/api/client'
@@ -10,19 +11,21 @@ import { makeAgentOverview, renderOverview } from '@/test/overview'
 import { renderRoutes } from '@/test/render'
 import { withAllRuntimes } from '@/test/runtimes'
 import { server } from '@/test/server'
-import { baseHandlers } from '@/test/shell'
+import { actAsPhone, baseHandlers, openPhoneDrawer } from '@/test/shell'
 
 function snapshot(agentId: string, status: Partial<Schemas['AgentStatus']>) {
   return { status: makeStatus(agentId, status), currentText: null, queuedRuns: [], queueItems: [] }
 }
 
 describe('An idle Agent whose background tasks still run is marked in the lists', () => {
-  it('the sidebar row shows a compact shell-and-count pill with the full status in the tooltip; replying still comes first', async () => {
+  it('the row in the phone drawer shows a compact shell-and-count pill with the full status in the tooltip; replying still comes first', async () => {
     const idle = makeAgent({ name: 'Builder', backgroundTaskCount: 2 })
     const busy = makeAgent({ name: 'Runner', busy: true, backgroundTaskCount: 1 })
     const quiet = makeAgent({ name: 'Quiet' })
     server.use(http.get(agentsUrl, () => HttpResponse.json({ agents: [idle, busy, quiet].map((agent) => toListItem(agent)) })), ...baseHandlers([idle, busy, quiet]))
+    actAsPhone()
     renderRoutes(routes, defaultAgentsPath)
+    await openPhoneDrawer(userEvent.setup())
     const list = await screen.findByRole('list', { name: `Agents in ${defaultProject.name}` })
     const builder = await within(list).findByRole('link', { name: /Builder/ })
     const row = (name: string) => within(list).getByRole('link', { name: new RegExp(name) })

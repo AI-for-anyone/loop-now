@@ -3,23 +3,31 @@ import { useLocation, useNavigate } from 'react-router'
 import { Dialog as DialogPrimitive } from 'radix-ui'
 import type { Schemas } from '@/api/client'
 import { useAgents, useScopeAgentsList } from '@/api/queries'
-import { tasksPath } from '@/api/tasks'
-import { AgentAvatar } from '@/components/AgentAvatar'
+import { tasksPath, useTaskList } from '@/api/tasks'
+import { useTerminalAccess } from '@/api/terminal'
+import { AgentAvatar, type AgentMood } from '@/components/AgentAvatar'
 import { NavIcon, type NavIconName } from '@/components/NavIcon'
+import { StepRing } from './left-side/StepRing'
+import { taskTone } from './left-side/row-state'
 import { t } from '@/i18n'
+import { agentMood } from '@/lib/agent-mood'
 import { agentPath, PLATFORM, projectBase, urlProjectName } from '@/lib/scope'
 import { cn } from '@/lib/utils'
 
 const text = t.shell
 
+type Group = 'projects' | 'agents' | 'tasks' | 'pages'
+
 type PaletteItem = {
   id: string
-  group: 'projects' | 'agents' | 'pages'
+  group: Group
   label: string
   meta?: string
   keywords: string[]
   icon?: NavIconName
   agentId?: string
+  mood?: AgentMood
+  task?: Schemas['TaskSummary']
   isCurrent?: boolean
   select: () => void
 }
@@ -45,6 +53,7 @@ function CommandPaletteBody({
   const groupIds = {
     projects: `${listId}-group-projects`,
     agents: `${listId}-group-agents`,
+    tasks: `${listId}-group-tasks`,
     pages: `${listId}-group-pages`,
   }
 
@@ -56,6 +65,7 @@ function CommandPaletteBody({
   )
   const projectAgentQueries = useScopeAgentsList(projectAgentEntries)
   const platformAgents = useAgents(PLATFORM)
+  const terminal = useTerminalAccess().data?.allowed === true
 
   const allItems = useMemo<PaletteItem[]>(() => {
     const items: PaletteItem[] = []
@@ -93,6 +103,7 @@ function CommandPaletteBody({
           meta: statusMeta ? `${project.name} · ${statusMeta}` : project.name,
           keywords: [project.name, ...(address ? [address] : [])],
           agentId: agent.id,
+          mood: agentMood(agent),
           select: () => go(agentPath(scope, agent.id, 'chat')),
         })
       }
@@ -106,6 +117,7 @@ function CommandPaletteBody({
         meta: agent.busy ? `${t.projects.overview.platform} · ${text.chips.busy}` : t.projects.overview.platform,
         keywords: [t.projects.overview.platform, ...(address ? [address] : [])],
         agentId: agent.id,
+        mood: agentMood(agent),
         select: () => go(agentPath({ kind: 'platform' }, agent.id, 'chat')),
       })
     }
@@ -114,6 +126,7 @@ function CommandPaletteBody({
     const pages: { id: string; label: string; to: string; icon: NavIconName; keywords?: string[] }[] = [
       { id: 'page:overview', label: text.items.overview, to: '/', icon: 'overview' },
       { id: 'page:tasks', label: text.items.tasks, to: '/tasks', icon: 'tasks' },
+      ...(terminal ? [{ id: 'page:terminal', label: text.items.terminal, to: '/terminal', icon: 'terminal' as const }] : []),
       ...(currentProjectName
         ? [
             { id: 'page:project-tasks', label: `${currentProjectName} · ${text.items.tasks}`, to: tasksPath(currentProjectName), icon: 'tasks' as const },
@@ -142,10 +155,42 @@ function CommandPaletteBody({
     }
 
     return items
-  }, [currentProjectName, navigate, onClose, platformAgents.data?.agents, projectAgentQueries, projectList])
+  }, [currentProjectName, navigate, onClose, platformAgents.data?.agents, projectAgentQueries, projectList, terminal])
 
   const keyword = query.trim().toLowerCase()
-  const filtered = useMemo(() => allItems.filter((item) => matchesQuery(item, keyword)), [allItems, keyword])
+  // Tasks are found by the server, by number, title or branch in every project; asked once typing pauses, not on every key.
+  const [taskQuery, setTaskQuery] = useState('')
+  useEffect(() => {
+    const timer = window.setTimeout(() => setTaskQuery(query.trim()), 200)
+    return () => window.clearTimeout(timer)
+  }, [query])
+  const found = useTaskList({ q: taskQuery, sort: 'updated', order: 'desc', page: 1, pageSize: 6 }, taskQuery !== '')
+  const searchingTasks = keyword !== '' && (taskQuery !== query.trim() || found.isFetching)
+  const tasks = keyword !== '' && taskQuery !== '' ? found.data?.tasks : undefined
+  const filtered = useMemo(() => {
+    const items = allItems.filter((item) => matchesQuery(item, keyword))
+    const taskItems = (tasks ?? []).flatMap((task): PaletteItem[] => {
+      const project = projectList.find(({ id }) => id === task.projectId)
+      if (!project) return []
+      return [
+        {
+          id: `task:${task.id}`,
+          group: 'tasks',
+          label: t.leftSide.task.label(task.number, task.title || task.id),
+          meta: `${project.name} · ${t.tasks.statuses[task.status]}`,
+          keywords: [],
+          task,
+          select: () => {
+            onClose()
+            void navigate(`${tasksPath(project.name)}/${task.id}`)
+          },
+        },
+      ]
+    })
+    // The rows are numbered in the order they show: tasks before the pages.
+    const pages = items.findIndex((item) => item.group === 'pages')
+    return pages < 0 ? [...items, ...taskItems] : [...items.slice(0, pages), ...taskItems, ...items.slice(pages)]
+  }, [allItems, keyword, navigate, onClose, projectList, tasks])
   const activeIndex = filtered.length === 0 ? -1 : Math.min(active, filtered.length - 1)
   const optionId = (index: number) => `${listId}-opt-${index}`
 
@@ -167,9 +212,10 @@ function CommandPaletteBody({
     }
   }
 
-  const groups: { key: 'projects' | 'agents' | 'pages'; heading: string; entries: { item: PaletteItem; index: number }[] }[] = [
+  const groups: { key: Group; heading: string; entries: { item: PaletteItem; index: number }[] }[] = [
     { key: 'projects', heading: text.palette.groups.projects, entries: [] },
     { key: 'agents', heading: text.palette.groups.agents, entries: [] },
+    { key: 'tasks', heading: text.palette.groups.tasks, entries: [] },
     { key: 'pages', heading: text.palette.groups.pages, entries: [] },
   ]
   const byKey = new Map(groups.map((group) => [group.key, group]))
@@ -219,7 +265,7 @@ function CommandPaletteBody({
       <div id={listId} role="listbox" aria-label={text.palette.title} className="riso-scrollbar max-h-[min(380px,55vh)] overflow-y-auto p-2">
         {visibleGroups.length === 0 ? (
           <p role="status" className="px-3 py-8 text-center text-[13.5px] text-ink-500">
-            {text.palette.empty}
+            {searchingTasks ? t.common.loading : text.palette.empty}
           </p>
         ) : (
           <div className="flex flex-col gap-1.5">
@@ -250,7 +296,9 @@ function CommandPaletteBody({
                       )}
                     >
                       {item.agentId ? (
-                        <AgentAvatar size="sm" id={item.agentId} />
+                        <AgentAvatar size="sm" id={item.agentId} mood={item.mood} />
+                      ) : item.task ? (
+                        <span className="-mx-1 shrink-0 [&>svg]:size-6"><StepRing steps={item.task.steps} tone={taskTone(item.task)} /></span>
                       ) : (
                         item.icon && <NavIcon name={item.icon} className="size-4 shrink-0 text-ink-500" />
                       )}
@@ -288,7 +336,7 @@ function CommandPaletteBody({
 }
 
 // Command palette opened with ⌘K / Ctrl+K (or the sidebar shortcut button).
-// Searches all projects, all Agents (projects + platform), and navigation pages with full keyboard navigation.
+// Searches all projects, all Agents (projects + platform), tasks by number or title, and navigation pages with full keyboard navigation.
 export function CommandPalette({
   open,
   onOpenChange,

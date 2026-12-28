@@ -10,6 +10,7 @@ import { ErrorAlert } from '@/components/ErrorAlert'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { KeyHint, StopAlsoWarning, StopMark, type QuestionReply, type StopControl } from '@/features/chat/Composer'
+import { useBoxAsk, type BoxAsk } from '@/features/chat/box-ask'
 import { barKbdClass, mac } from '@/features/chat/composer-style'
 import { ReplyChip } from '@/features/console-inbox/ConsoleMessage'
 import { useAnswerQuestion } from '@/features/console-inbox/useAnswerQuestion'
@@ -40,6 +41,7 @@ type Props = {
   queue?: ReactNode
   stop?: StopControl
   reply?: QuestionReply
+  ask?: BoxAsk
   stopAlso?: number
   background?: ReactNode
   contextMeter?: ReactNode
@@ -50,6 +52,7 @@ type Props = {
 // queue: the node's queue tray, attached to the top of the input.
 // stop: given while the node has a reply in progress; with an empty draft the send button becomes stop.
 // reply: answering a question the node asked you; the text goes out as that answer (an Inbox reply), not as a node message.
+// ask: what waits for the person (an approval, the step's question), on top of the text in one block with it; text sent answers it.
 // stopAlso: the background tasks this node's turns started; stopping or interrupting the turn stops them too, and the box says so.
 // background: the mark for those tasks (a shell glyph and the count), first in the line below the box.
 // contextMeter: the context ring of the node's turns (ContextMeter), in the box's row just left of Stop / Interrupt / Send.
@@ -69,6 +72,7 @@ export function NodeMessageComposer({
   queue,
   stop,
   reply,
+  ask,
   stopAlso = 0,
   background,
   contextMeter,
@@ -222,17 +226,32 @@ export function NodeMessageComposer({
       setAnswering(false)
     }
   }
+  const asked = useBoxAsk(reply ? undefined : ask, text, Boolean(draft.images?.length))
+  const answerAsk = async (answerWith: NonNullable<BoxAsk['answer']>) => {
+    if (answering || busy.current || !text.trim()) return
+    const sent = text
+    busy.current = true
+    setAnswering(true)
+    try {
+      // When it does not go through, the ask says why and the text stays.
+      if ((await answerWith(sent.trim())) && latestText.current.startsWith(sent)) onChange(latestText.current.slice(sent.length))
+    } finally {
+      busy.current = false
+      setAnswering(false)
+    }
+  }
   const keyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return
     event.preventDefault()
     const whenBusy = event.metaKey || event.ctrlKey ? 'interrupt' : 'queue'
     if (reply) void answerQuestion(reply, whenBusy)
+    else if (asked?.answer) void answerAsk(asked.answer)
     else if (!unknown) void submit(whenBusy)
   }
   const editor = (
     <Textarea
       aria-label={t.tasks.draft}
-      placeholder={reply ? t.consoleInbox.replyPlaceholder : (placeholder ?? t.tasks.draftPlaceholder(draft.agentName))}
+      placeholder={reply ? t.consoleInbox.replyPlaceholder : asked ? asked.placeholder : (placeholder ?? t.tasks.draftPlaceholder(draft.agentName))}
       value={text}
       readOnly={!current}
       onChange={(event) => onChange(event.target.value)}
@@ -244,7 +263,7 @@ export function NodeMessageComposer({
   const sendLabel = pending || answering ? t.tasks.sending : t.chat.send
   const hasDraft = Boolean(text.trim() || draft.images?.length)
   const showStop = current && stop !== undefined
-  const showInterrupt = current && stop !== undefined && canSend && hasDraft && !reply && !unknown
+  const showInterrupt = current && stop !== undefined && canSend && hasDraft && !reply && !asked && !unknown
   const showSend = current && (!showStop || hasDraft || reply !== undefined || unknown)
   const stopLabel = stop?.pending ? t.chat.stopping : stop?.retry ? t.chat.retryStop : stopAlso > 0 ? t.background.stopWithTasks(stopAlso) : t.chat.stop
 
@@ -260,6 +279,7 @@ export function NodeMessageComposer({
           (strip || reply) && 'pt-1.5',
         )}
       >
+        {ask && <div data-box-ask className="-mx-3.5 min-w-0 border-b border-hairline">{ask.node}</div>}
         {reply && <ReplyChip name={reply.name} preview={reply.message.preview} onCancel={reply.onCancel} />}
         {strip}
         {editor}
@@ -301,8 +321,8 @@ export function NodeMessageComposer({
             className="size-8 rounded-full border border-transparent bg-cta-bg text-cta-fg shadow-none hover:bg-cta-hover"
             aria-label={sendLabel}
             title={sendLabel}
-            disabled={reply ? answering : !canSend || pending || unknown}
-            onClick={() => void (reply ? answerQuestion(reply, 'queue') : submit())}
+            disabled={reply || asked ? answering : !canSend || pending || unknown}
+            onClick={() => void (reply ? answerQuestion(reply, 'queue') : asked?.answer ? answerAsk(asked.answer) : submit())}
           >
             <ArrowUpIcon aria-hidden="true" className="size-4" strokeWidth={2.6} />
           </Button>

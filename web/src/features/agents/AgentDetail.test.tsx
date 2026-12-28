@@ -369,7 +369,8 @@ describe('Header bar and tabs', () => {
     expect(sheet).toContainElement(await screen.findByRole('heading', { name: 'Basics' }))
     expect(sheet).not.toContainElement(header)
     expect(sheet).not.toContainElement(tabs)
-    expect(header.closest('[data-sheet]')).toBeNull()
+    // The whole page is one sheet on the desk, bar and all.
+    expect(header.closest('.desk-sheet')).toContainElement(sheet)
   })
 
   it('the conversation panel under the bar uses a centered 960px message column', async () => {

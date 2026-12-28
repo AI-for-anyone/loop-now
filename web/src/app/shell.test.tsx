@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { keys } from '@/api/queries'
 import { config } from '@/config'
 import { localeStorageKey, page as browserPage } from '@/i18n/locale'
-import { agentsUrl, apiUrl, defaultAgentPath, defaultAgentsPath, defaultProject, errorBody, makeAgent, makeProject, platformAgentsUrl, toListItem } from '@/test/api'
+import { agentsUrl, apiUrl, defaultAgentPath, defaultAgentsPath, defaultProject, errorBody, makeActivity, makeAgent, makeProject, platformAgentsUrl, toListItem } from '@/test/api'
 import { projectBackend } from '@/test/projects'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
@@ -30,41 +30,38 @@ const overviewHandlers = () => [
 
 const project = `/p/${encodeURIComponent('test-project')}`
 const hrefs = () => sidebarLinks().map((link) => link.getAttribute('href'))
-const names = () => sidebarLinks().map((link) => (link.querySelector(':scope > span[title]') ?? link).textContent)
+const names = () => sidebarLinks().map((link) => (link.querySelector('span[title]') ?? link).textContent)
 
 describe('sidebar and page structure', () => {
-  it('the root address is the overview of all projects: Overview is current, followed by Tasks, Projects tree, Platform Agents, and the bottom-left account menu', async () => {
+  it('the root address is the overview of all projects: no row is current; projects, Platform Agents, and the bottom-left account menu', async () => {
     const platform = makeAgent({ name: 'Inspector', scope: 'platform', projectId: null })
     server.use(...overviewHandlers(), http.get(platformAgentsUrl, () => HttpResponse.json({ agents: [toListItem(platform)] })), ...baseHandlers([makeAgent()]))
     const user = userEvent.setup()
     renderRoutes(routes, '/')
     expect(await screen.findByRole('heading', { name: 'Overview', level: 1 })).toBeInTheDocument()
     await within(sidebar()).findByRole('link', { name: /^Inspector/ })
-    expect(names()).toEqual(['LOOP NOW', 'Overview', 'Tasks', 'test-project', 'Inspector'])
-    expect(hrefs()).toEqual(['/', '/', '/tasks', project, `/platform/agents/${platform.id}`])
-    expect(currentSidebarLinks().map((link) => link.textContent)).toEqual(['Overview'])
+    expect(names()).toEqual(['LOOP NOW', 'test-project', 'Inspector'])
+    expect(hrefs()).toEqual(['/', project, `/platform/agents/${platform.id}`])
+    expect(currentSidebarLinks()).toEqual([])
     expect(within(sidebar()).getByRole('list', { name: 'Platform Agents' })).toBeInTheDocument()
 
     // Platform management and Settings live inside the bottom-left account menu.
     await user.click(userMenuButton())
     const menu = await screen.findByRole('menu')
-    for (const label of ['Settings', 'Remote access', 'Plugin market', 'Skills library', 'Stats', 'External identities']) {
+    for (const label of ['Overview', 'Tasks', 'Settings', 'Remote access', 'Plugin market', 'Skills library', 'Stats', 'External identities']) {
       expect(within(menu).getByRole('menuitem', { name: new RegExp(label) })).toBeInTheDocument()
     }
   })
 
-  it('the main area has a layer of paper grain and the sidebar has a right border without grain; pages use a clean full-bleed sheet', async () => {
+  it('the page is a sheet with paper grain on the desk of the left side, which has no grain and no border', async () => {
     server.use(...overviewHandlers(), http.get(platformAgentsUrl, () => HttpResponse.json({ agents: [] })), ...baseHandlers([makeAgent()]))
     renderRoutes(routes, '/')
     await screen.findByRole('heading', { name: 'Overview', level: 1 })
     const contentColumn = screen.getByRole('main').closest('.riso-grain')!
     expect(contentColumn).not.toBeNull()
-    expect(sidebar()).toHaveClass('border-r', 'border-sidebar-border')
+    expect(contentColumn).toHaveClass('desk-sheet', 'bg-surface-canvas')
+    expect(sidebar()).not.toHaveClass('border-r')
     expect(sidebar().closest('.riso-grain')).toBeNull()
-    // Other pages using the shared PageFrame + Sheet use the same clean full-bleed sheet with no outer margin or shadow.
-    const sheet = document.querySelector('[data-sheet]')!
-    expect(sheet).toHaveClass('bg-surface-canvas', 'riso-grain')
-    expect(sheet).not.toHaveClass('border-2', 'rounded-panel', 'shadow-print-dialog', 'mr-1.5', 'mt-2')
   })
 
   it('an address that does not exist goes back to the overview', async () => {
@@ -87,8 +84,8 @@ describe('sidebar and page structure', () => {
     renderRoutes(routes, defaultAgentPath(agent.id, 'config'))
     const list = await findProjectAgentsList()
     await waitFor(() => expect(within(list).getByRole('link', { name: /^dev-helper/ })).toHaveAttribute('aria-current', 'page'))
-    expect(names()).toEqual(['LOOP NOW', 'Overview', 'Tasks', 'test-project', 'dev-helper'])
-    expect(hrefs()).toEqual(['/', '/', '/tasks', project, `${project}/agents/${agent.id}`])
+    expect(names()).toEqual(['LOOP NOW', 'test-project', 'dev-helper'])
+    expect(hrefs()).toEqual(['/', project, `${project}/agents/${agent.id}`])
     expect(within(sidebar()).queryByRole('link', { name: /Inbox/ })).toBeNull()
     expect(await screen.findByRole('link', { name: 'Config' })).toHaveAttribute('aria-current', 'page')
     // Agent page header is one thin bar with no breadcrumb; details and back-to-project link live in the More menu.
@@ -276,7 +273,7 @@ describe('sidebar and page structure', () => {
     const dialog3 = await screen.findByRole('dialog', { name: 'Command palette' })
     const input3 = within(dialog3).getByRole('combobox')
     await user.type(input3, 'no-such-match-xyz')
-    expect(within(dialog3).getByRole('status')).toHaveTextContent('No matching results')
+    await waitFor(() => expect(within(dialog3).getByRole('status')).toHaveTextContent('No matching results'))
 
     await user.clear(input3)
     await user.type(input3, 'plugins')
@@ -300,7 +297,7 @@ describe('sidebar and page structure', () => {
     server.use(...baseHandlers([makeAgent({ name: 'dev-helper' })]))
     const user = userEvent.setup()
     renderRoutes(routes, defaultAgentsPath)
-    await within(sidebar()).findByRole('link', { name: 'dev-helper' })
+    await within(sidebar()).findByRole('link', { name: /^dev-helper/ })
 
     // Collapse via header button
     await user.click(within(sidebar()).getByRole('button', { name: 'Collapse navigation' }))
@@ -313,15 +310,14 @@ describe('sidebar and page structure', () => {
     expect(window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY)).toBe('false')
 
     // Skip ⌘B while typing in an input
-    const search = within(sidebar()).getByRole('searchbox', { name: 'Search projects and Agents' })
-    await user.click(search)
-    expect(search).toHaveFocus()
+    const field = document.body.appendChild(document.createElement('input'))
+    field.focus()
     await user.keyboard('{Meta>}b{/Meta}')
     expect(sidebar()).toBeInTheDocument()
     expect(window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY)).toBe('false')
 
     // Toggle with ⌘B when not focused in an editable element
-    search.blur()
+    field.remove()
     await user.keyboard('{Meta>}b{/Meta}')
     expect(screen.queryByRole('navigation', { name: 'Main navigation' })).toBeNull()
     expect(window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY)).toBe('true')
@@ -332,7 +328,7 @@ describe('sidebar and page structure', () => {
     expect(window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY)).toBe('false')
   })
 
-  it('project tree rows, nav items, group headings and user menu row stay on one line with truncation and tooltips', async () => {
+  it('project headings, group headings and the user menu row stay on one line with truncation and tooltips', async () => {
     const longProject = { ...defaultProject, name: 'very-long-project-name-for-narrow-sidebar-testing' }
     const platform = makeAgent({ name: 'Inspector', scope: 'platform', projectId: null })
     server.use(
@@ -345,22 +341,18 @@ describe('sidebar and page structure', () => {
 
     const projectsList = await within(sidebar()).findByRole('list', { name: 'Projects' })
     const projectLink = await within(projectsList).findByRole('link', { name: longProject.name })
-    expect(projectLink.parentElement).toHaveClass('h-[34px]')
+    expect(projectLink.parentElement).toHaveClass('h-8')
     expect(projectLink.parentElement).not.toHaveClass('flex-wrap')
     const projectLabel = within(projectLink).getByText(longProject.name)
     expect(projectLabel).toHaveClass('min-w-0', 'flex-1', 'truncate')
     expect(projectLabel).toHaveAttribute('title', longProject.name)
-
-    const overviewEntry = within(sidebar()).getByRole('link', { name: 'Overview' })
-    expect(overviewEntry).toHaveClass('h-[34px]')
-    expect(within(overviewEntry).getByText('Overview')).toHaveClass('min-w-0', 'flex-1', 'truncate')
 
     const platformHeading = within(sidebar()).getByRole('heading', { name: 'Platform Agents' })
     expect(platformHeading).toHaveClass('min-w-0', 'truncate')
     expect(within(sidebar()).getByRole('button', { name: 'New platform Agent' })).toHaveClass('shrink-0')
 
     const accountButton = userMenuButton()
-    expect(accountButton).toHaveClass('h-[46px]', 'min-w-0')
+    expect(accountButton).toHaveClass('h-14', 'min-w-0')
   })
 })
 
@@ -371,7 +363,7 @@ describe('Agent list', () => {
     server.use(...baseHandlers([a, b]))
     renderRoutes(routes, defaultAgentsPath)
     const list = await findProjectAgentsList()
-    await waitFor(() => expect(within(list).getAllByRole('link').map((link) => (link.querySelector(':scope > span[title]') ?? link).textContent)).toEqual(['dev-helper', 'Test Assistant']))
+    await waitFor(() => expect(within(list).getAllByRole('link').map((link) => (link.querySelector('span[title]') ?? link).textContent)).toEqual(['dev-helper', 'Test Assistant']))
   })
 
   // jsdom does no layout, so we can only confirm that the scroll area is a positioning container; that the whole
@@ -390,13 +382,13 @@ describe('Agent list', () => {
     expect(await findProjectAgentsList()).toBeInTheDocument()
   })
 
-  it('shows Replying; after a refresh the label goes away (idle shows no label), and a lost session is no state of its own any more', async () => {
+  it('an Agent at work shows a spinner; after a refresh it goes, and a lost session is no state of its own', async () => {
     const a = makeAgent({ name: 'A', busy: true })
     const b = makeAgent({ name: 'B' })
     let busy = true
     server.use(
       http.get(agentsUrl, () =>
-        HttpResponse.json({ agents: [{ ...toListItem(a), busy }, toListItem(b, 'missing')] }),
+        HttpResponse.json({ agents: [{ ...toListItem(a), busy, activity: makeActivity(busy ? { state: 'busy', at: a.createdAt } : {}) }, toListItem(b, 'missing')] }),
       ),
       ...baseHandlers([a, b]),
     )
@@ -404,15 +396,16 @@ describe('Agent list', () => {
     const list = await findProjectAgentsList()
     const itemA = await within(list).findByRole('link', { name: /^A/ })
     const itemB = within(list).getByRole('link', { name: /^B/ })
-    expect(within(itemA).getByText('Replying')).toBeInTheDocument()
+    expect(itemA).toHaveAccessibleName(/^A · Working · Thinking/)
+    expect(itemA.querySelector('[data-status-spinner]')).not.toBeNull()
     // The server carries a lost session into a new one, so an older list row that still says missing shows nothing.
-    expect(itemB.querySelector('[data-status]')).toBeNull()
-    expect(itemB).toHaveTextContent(/^B(Runtime: Pi on this computer)?$/)
+    expect(itemB).toHaveAttribute('data-tone', 'rest')
+    expect(itemB).toHaveTextContent('No work yet')
     busy = false
     focusManager.setFocused(false)
     focusManager.setFocused(true)
-    await waitFor(() => expect(within(itemA).queryByText('Replying')).toBeNull())
-    expect(itemA.querySelector('[data-status]')).toBeNull()
+    await waitFor(() => expect(itemA).toHaveAttribute('data-tone', 'rest'))
+    expect(itemA.querySelector('[data-status-spinner]')).toBeNull()
     focusManager.setFocused(undefined)
   })
 

@@ -41,16 +41,25 @@ const item = (question: Schemas['InboxMessage']) => {
   return el
 }
 
-it('a node question shows as “For you” and clicking an option answers that original question; the question block in the status bar only jumps to the conversation and no longer links to the inbox', async () => {
+// The question on top of the step's message box.
+const findDock = () =>
+  waitFor(() => {
+    const el = document.querySelector<HTMLElement>('[data-box-ask] [data-question-dock]')
+    if (!el) throw new Error('no question on the message box')
+    return el
+  })
+const draftBox = () => screen.getByRole('textbox', { name: 'Message draft' })
+
+it('a node question is one block with the message box of the step and an option answers that original question; the conversation shows it as “For you” and points down to it', async () => {
   const { question, inbox } = setup()
   const user = userEvent.setup()
-  const message = await waitFor(() => item(question))
-  expect(within(message).getByText('For you')).toBeVisible()
-  expect(within(message).getByText('Do all 12 cases have to pass for acceptance?')).toBeVisible()
+  const dock = await findDock()
+  expect(within(dock).getByRole('heading', { name: 'Do all 12 cases have to pass for acceptance?' })).toBeVisible()
+  expect(within(item(question)).getByText('For you')).toBeVisible()
+  expect(within(item(question)).getByText('Waiting for your answer below')).toBeVisible()
+  expect(within(item(question)).queryByRole('button', { name: 'All pass' })).toBeNull()
   expect(document.querySelector('a[href^="/inbox"]')).toBeNull()
-  await user.click(screen.getByRole('button', { name: 'Open question · Open' }))
-  expect(screen.getByRole('button', { name: 'Answer in the conversation' })).toBeInTheDocument()
-  await user.click(within(message).getByRole('button', { name: 'Allow 1 known failure' }))
+  await user.click(within(dock).getByRole('button', { name: 'Allow 1 known failure' }))
   await waitFor(() => expect(inbox.sent).toEqual([{ optionId: '2', whenBusy: 'queue', replyTo: question.id }]))
 })
 
@@ -63,24 +72,24 @@ it('when the task says the current identity cannot answer, only the state shows,
   expect(inbox.sent).toEqual([])
 })
 
-it('when the task closes the question while you are viewing it, the options become unclickable', async () => {
+it('when the task closes the question while you are viewing it, it leaves the message box and its options in the conversation cannot be clicked', async () => {
   const { question, detail } = setup()
-  const message = await waitFor(() => item(question))
-  expect(within(message).getByRole('button', { name: 'All pass' })).toBeEnabled()
+  await findDock()
   detail.nodes[1].question = { ...detail.nodes[1].question!, status: 'closed', canAnswer: false }
   const es = FakeEventSource.instances.find((s) => s.url.endsWith(`/tasks/${taskId}/events`))!
   act(() => es.emit('node.updated', { node: detail.nodes[1] }, '5'))
   await waitFor(() => expect(within(item(question)).getByRole('button', { name: 'All pass' })).toBeDisabled())
+  expect(document.querySelector('[data-box-ask]')).toBeNull()
 })
 
-it('“Reply to this question” puts the node input in reply mode: the text goes out as the answer to the original question, not as a node message', async () => {
+it('text sent from the message box goes out as the answer to the original question, not as a node message', async () => {
   const { question, inbox, nodePosts } = setup()
   const user = userEvent.setup()
-  await user.click(within(await waitFor(() => item(question))).getByRole('button', { name: 'Reply to this question' }))
-  expect(screen.getByText("Replying to task-checker's question")).toBeVisible()
-  await user.type(screen.getByRole('textbox', { name: 'Message draft' }), 'Allow one, note it in the conclusion{Enter}')
+  await findDock()
+  expect(draftBox()).toHaveAttribute('placeholder', 'Or write your own answer')
+  await user.type(draftBox(), 'Allow one, note it in the conclusion{Enter}')
   await waitFor(() => expect(inbox.sent).toEqual([{ text: 'Allow one, note it in the conclusion', whenBusy: 'queue', replyTo: question.id }]))
-  await waitFor(() => expect(screen.queryByText("Replying to task-checker's question")).toBeNull())
+  await waitFor(() => expect(draftBox()).toHaveValue(''))
   expect(nodePosts()).toBe(0)
 })
 
