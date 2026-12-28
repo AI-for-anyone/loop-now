@@ -1,3 +1,9 @@
+---
+title: Loop Now architecture and task execution
+titleTemplate: false
+description: Trace a task through the local server and agent runtime. Find the relevant repository directories and understand the limits of this edition.
+---
+
 # Architecture
 
 Loop Now is one **local installation**: a Go server, a React console, a SQLite database in a local data directory, per-agent runtime processes (the CLIs installed on the computer: Claude Code, Codex, Pi, Antigravity, Grok), and a shared Node plugin host. The components below form a single working system; the diagram does not imply independently scalable services.

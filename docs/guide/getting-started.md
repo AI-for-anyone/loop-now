@@ -1,3 +1,9 @@
+---
+title: Install Loop Now and run your first coding agent
+titleTemplate: false
+description: Choose the Mac app, a Linux or macOS server bundle, or a source build. Connect an installed coding CLI and run your first hello world task.
+---
+
 # Getting started
 
 Run Loop Now as the **desktop app** (macOS Apple Silicon, nothing else to install), from a **server release bundle** (Linux and macOS), or from a **source installation**; the [README](https://github.com/AI-for-anyone/loop-now#getting-started) also covers Docker Compose. macOS Apple Silicon is the primary validated environment. Some components target Linux, but equivalent full-system coverage is not yet established; the Lark user CLI runtime is currently macOS arm64 only.
@@ -199,3 +205,5 @@ The first time the console opens with no Agents, **Get started** opens by itself
 5. When you want collaboration, add specialist agents and designate a project Manager.
 
 Start with one agent and a small task before adding a longer workflow. Next, read [Concepts](/guide/concepts) to understand how organization, projects, agents, Inbox, and tasks fit together.
+
+Two worked examples to copy: [Codex reviews what Claude Code wrote](/guide/claude-code-codex-review) and [two agents work on one repository in parallel](/guide/parallel-agents-git-worktree).

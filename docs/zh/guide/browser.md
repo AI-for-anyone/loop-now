@@ -1,3 +1,8 @@
+---
+title: 让编程 Agent 在 Chrome 中操作网页
+description: 安装 Loop Now 扩展，连接本机应用，给指定 Agent 开通 Chrome 权限。了解它能操作哪些标签页、怎样上传文件。
+---
+
 # Agent 在你的 Chrome 里干活
 
 打开“可以使用 Chrome”后，Agent 就能在你自己的 Chrome 里开网页、读页面、点击、输入、上传文件、截图，用的是你已经登录的网站，而且不占你的屏幕：你正在看的标签一直在前面，点上传按钮也不会弹出选文件的窗口。它通过 Loop Now 的 Chrome 扩展干活，这个扩展只和这台电脑上的 Loop Now 说话。各种运行时的 Agent 都能用：Claude Code、Codex、Antigravity、Grok、Pi 和本机 ACP 命令。

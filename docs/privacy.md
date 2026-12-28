@@ -1,6 +1,7 @@
 ---
-title: Privacy
-description: "What Loop Now's Chrome extension does with your data: it talks only to Loop Now on your own computer and sends nothing anywhere else. And how this website counts its visits."
+title: Privacy in the Loop Now extension and website
+titleTemplate: false
+description: Find out what the Chrome extension handles and stores, how it connects to Loop Now and what the website measures.
 ---
 
 # Privacy

@@ -71,6 +71,32 @@ const homes: Record<string, { path: string; image: string; alt: string; locale: 
   }
 }
 
+// The install guide is also published word for word as /install.md, for agents to read, so its title and description for
+// search engines stand here and not in the file.
+const installGuide = {
+  title: 'Install Loop Now with a coding agent',
+  description:
+    'Instructions for a coding agent to select a release for your computer, check the download, launch Loop Now and report how to open the console.'
+}
+
+// A page's address on the site, as the sitemap names it.
+const pageUrl = (file: string) => siteUrl + file.replace(/(^|\/)index\.md$/, '$1').replace(/\.md$/, '')
+
+// The address search engines keep for a page, and the same page in the other language where there is one.
+function searchLinks(file: string): HeadConfig[] {
+  const en = file.replace(/^zh\//, '')
+  const zh = `zh/${en}`
+  const links: HeadConfig[] = [['link', { rel: 'canonical', href: pageUrl(file) }]]
+  if (existsSync(join(docsRoot, en)) && existsSync(join(docsRoot, zh))) {
+    links.push(
+      ['link', { rel: 'alternate', hreflang: 'en', href: pageUrl(en) }],
+      ['link', { rel: 'alternate', hreflang: 'zh-CN', href: pageUrl(zh) }],
+      ['link', { rel: 'alternate', hreflang: 'x-default', href: pageUrl(en) }]
+    )
+  }
+  return links
+}
+
 // The demo console at /demo/ (loop-now.app/demo, linked from the home pages and the app's sign-in screen): the console
 // from web/ built in demo mode (web/vite.demo.config.ts), which runs on sample data inside the page and calls no server.
 // Only the Cloudflare site has it, and the site's visit counter is added to its page here, so web/ itself never counts.
@@ -126,10 +152,14 @@ export default defineConfig({
     }
   },
   // Sharing tags per page, kept in the page's own head data so the client swaps them on every in-site navigation (a
-  // transformHead tag would stay from the first page loaded): the page's title and description; the home pages also
-  // get their own card image, canonical address and language alternates.
+  // transformHead tag would stay from the first page loaded): the page's title and description, its canonical address
+  // and its language alternates; the home pages also get their own card image.
   transformPageData(pageData) {
     const home = homes[pageData.relativePath]
+    if (pageData.relativePath === 'install.md') {
+      Object.assign(pageData, installGuide, { titleTemplate: false })
+      pageData.frontmatter.titleTemplate = false
+    }
     const zh = pageData.relativePath.startsWith('zh/')
     const title = pageData.frontmatter.titleTemplate === false ? pageData.title : `${pageData.title} | Loop Now`
     const description = pageData.description || (zh ? descriptions.zh : descriptions.en)
@@ -138,7 +168,8 @@ export default defineConfig({
       ['meta', { name: 'theme-color', content: home ? '#08090B' : '#2443B5' }],
       ['meta', { property: 'og:title', content: title }],
       ['meta', { property: 'og:description', content: description }],
-      ['meta', { property: 'og:image', content: `${siteUrl}${home ? home.image : 'og-console.png'}` }]
+      ['meta', { property: 'og:image', content: `${siteUrl}${home ? home.image : 'og-console.png'}` }],
+      ...searchLinks(pageData.relativePath)
     ]
     if (home) {
       const url = `${siteUrl}${home.path}`
@@ -147,11 +178,7 @@ export default defineConfig({
         ['meta', { property: 'og:image:height', content: '630' }],
         ['meta', { property: 'og:image:alt', content: home.alt }],
         ['meta', { property: 'og:url', content: url }],
-        ['meta', { property: 'og:locale', content: home.locale }],
-        ['link', { rel: 'canonical', href: url }],
-        ['link', { rel: 'alternate', hreflang: 'en', href: siteUrl }],
-        ['link', { rel: 'alternate', hreflang: 'zh-CN', href: `${siteUrl}zh/` }],
-        ['link', { rel: 'alternate', hreflang: 'x-default', href: siteUrl }]
+        ['meta', { property: 'og:locale', content: home.locale }]
       )
     }
     pageData.frontmatter.head = [...(pageData.frontmatter.head ?? []), ...head]
@@ -195,7 +222,9 @@ export default defineConfig({
               { text: 'Getting started', link: '/guide/getting-started' },
               { text: 'Concepts', link: '/guide/concepts' },
               { text: 'Architecture', link: '/guide/architecture' },
-              { text: 'Agents in your Chrome', link: '/guide/browser' }
+              { text: 'Agents in your Chrome', link: '/guide/browser' },
+              { text: 'Codex reviews Claude Code', link: '/guide/claude-code-codex-review' },
+              { text: 'Two agents in parallel', link: '/guide/parallel-agents-git-worktree' }
             ]
           },
           { text: 'Plugins', link: '/plugins/' },
@@ -215,7 +244,9 @@ export default defineConfig({
               { text: 'Getting started', link: '/guide/getting-started' },
               { text: 'Concepts', link: '/guide/concepts' },
               { text: 'Architecture', link: '/guide/architecture' },
-              { text: 'Agents in your Chrome', link: '/guide/browser' }
+              { text: 'Agents in your Chrome', link: '/guide/browser' },
+              { text: 'Codex reviews Claude Code', link: '/guide/claude-code-codex-review' },
+              { text: 'Two agents in parallel', link: '/guide/parallel-agents-git-worktree' }
             ]
           },
           {
@@ -260,7 +291,9 @@ export default defineConfig({
               { text: '快速上手', link: '/zh/guide/getting-started' },
               { text: '核心概念', link: '/zh/guide/concepts' },
               { text: '架构', link: '/zh/guide/architecture' },
-              { text: 'Agent 用你的 Chrome', link: '/zh/guide/browser' }
+              { text: 'Agent 用你的 Chrome', link: '/zh/guide/browser' },
+              { text: '让 Codex 审 Claude Code', link: '/zh/guide/claude-code-codex-review' },
+              { text: '两个 Agent 并行开发', link: '/zh/guide/parallel-agents-git-worktree' }
             ]
           },
           { text: '插件', link: '/zh/plugins/' },
@@ -280,7 +313,9 @@ export default defineConfig({
               { text: '快速上手', link: '/zh/guide/getting-started' },
               { text: '核心概念', link: '/zh/guide/concepts' },
               { text: '架构', link: '/zh/guide/architecture' },
-              { text: 'Agent 用你的 Chrome', link: '/zh/guide/browser' }
+              { text: 'Agent 用你的 Chrome', link: '/zh/guide/browser' },
+              { text: '让 Codex 审 Claude Code', link: '/zh/guide/claude-code-codex-review' },
+              { text: '两个 Agent 并行开发', link: '/zh/guide/parallel-agents-git-worktree' }
             ]
           },
           {

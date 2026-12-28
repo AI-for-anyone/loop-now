@@ -97,6 +97,8 @@ export interface HomeCopy {
     concepts: string
     architecture: string
     plugin: string
+    review: string
+    parallel: string
     community: string
     issues: string
     contributing: string
@@ -297,6 +299,8 @@ export const homeCopy: Record<HomeLocale, HomeCopy> = {
       concepts: 'Concepts',
       architecture: 'Architecture',
       plugin: 'Write a plugin',
+      review: 'Code review',
+      parallel: 'Parallel work',
       community: 'Community',
       issues: 'Issues',
       contributing: 'Contributing',
@@ -476,6 +480,8 @@ export const homeCopy: Record<HomeLocale, HomeCopy> = {
       concepts: '概念',
       architecture: '架构',
       plugin: '写一个插件',
+      review: '代码审查',
+      parallel: '并行开发',
       community: '社区',
       issues: '提问题',
       contributing: '参与贡献',

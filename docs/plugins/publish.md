@@ -1,3 +1,9 @@
+---
+title: Publish a plugin to the Loop Now market
+titleTemplate: false
+description: Follow the Slack plugin example to prepare a market listing, understand how review works and see what happens after publication.
+---
+
 # Publishing to the market
 
 The official plugin market is a Git repository: [`AI-for-anyone/loop-now-market`](https://github.com/AI-for-anyone/loop-now-market). The Loop Now server reads its index file — `loop-now-market.json` on the `main` branch — every time the market page opens or an install begins, so a merged entry is immediately installable for every user.

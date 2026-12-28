@@ -1,3 +1,9 @@
+---
+title: Loop Now 服务端环境变量和默认值
+titleTemplate: false
+description: 查找监听地址、数据目录、插件路径、并发进程数量和空闲超时等配置项的用途与默认值。
+---
+
 # 配置项
 
 服务端的全部选项与默认值定义在 [`internal/server/config/config.go`](https://github.com/AI-for-anyone/loop-now/blob/main/internal/server/config/config.go)。服务端读取进程环境变量，不会自动加载 `.env` 文件。

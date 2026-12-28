@@ -1,6 +1,7 @@
 ---
-title: 隐私说明
-description: "Loop Now 的 Chrome 扩展怎么处理你的数据：它只和你自己电脑上的 Loop Now 说话，不往别处发任何东西。还有本网站怎么统计访问量。"
+title: Loop Now 浏览器扩展和网站的隐私说明
+titleTemplate: false
+description: 查看 Chrome 扩展会处理和保存什么、如何找到本机的 Loop Now，以及官网如何统计访问。
 ---
 
 # 隐私说明

@@ -244,6 +244,8 @@ const demo = computed(() => `${links.demo}?lang=${zh.value ? 'zh-CN' : 'en-US'}`
           <a :href="local('/guide/concepts')">{{ t.footer.concepts }}</a>
           <a :href="local('/guide/architecture')">{{ t.footer.architecture }}</a>
           <a :href="local('/plugins/')">{{ t.footer.plugin }}</a>
+          <a :href="local('/guide/claude-code-codex-review')">{{ t.footer.review }}</a>
+          <a :href="local('/guide/parallel-agents-git-worktree')">{{ t.footer.parallel }}</a>
         </nav>
         <nav :aria-label="t.footer.community">
           <h2>{{ t.footer.community }}</h2>

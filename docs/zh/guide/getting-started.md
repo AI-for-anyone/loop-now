@@ -1,3 +1,9 @@
+---
+title: 安装 Loop Now，跑通第一个编程 Agent
+titleTemplate: false
+description: 从 Mac 桌面版、Linux 或 macOS 服务端包和源码安装中选一种，检查本机的 Claude Code 或 Codex，再让向导带你跑通第一个任务。
+---
+
 # 快速上手
 
 可以用**桌面版**（macOS Apple Silicon，什么都不用另装）、**服务端发行包**（Linux、macOS），也可以**从源码安装**；Docker Compose 一体化启动见 [README](https://github.com/AI-for-anyone/loop-now/blob/main/README.zh-CN.md#开始使用)。macOS Apple Silicon 是主要验证环境，部分组件支持 Linux，但尚未建立等效的整系统覆盖；飞书用户 CLI 运行时目前仅支持 macOS arm64。
@@ -199,3 +205,5 @@ export LOOP_NOW_WEB_NODE_BIN="$(dirname "$(command -v node)")"
 5. 想要协作时，添加专业 Agent 并指定项目的 Manager。
 
 先用一个 Agent 和一个小任务起步，再扩展更长的流程。接下来可以阅读[核心概念](/zh/guide/concepts)，了解组织、项目、Agent、Inbox 和任务如何配合。
+
+想照着做一遍，有两个例子：[Claude Code 写完让 Codex 审](/zh/guide/claude-code-codex-review)，[两个 Agent 并行改一个仓库](/zh/guide/parallel-agents-git-worktree)。

@@ -1,3 +1,8 @@
+---
+title: Connect your coding agents to Chrome
+description: Install the Loop Now Chrome extension, connect it to your local app, and choose which agents may use browser tabs and upload files.
+---
+
 # Agents in your Chrome
 
 With **Can use Chrome** on, an Agent opens pages, reads them, clicks, types, uploads files and takes screenshots in your

@@ -1,3 +1,9 @@
+---
+title: Loop Now plugin manifest reference
+titleTemplate: false
+description: Look up the sections of a plugin manifest, check validation rules and prepare a rollout for your Loop Now plugin.
+---
+
 # Specification
 
 The canonical plugin contract lives in the repository and is versioned with the code:
