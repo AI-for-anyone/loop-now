@@ -269,6 +269,9 @@ func (s *Service) questionDeliverOnce(ctx context.Context, p auth.Principal, msg
 			if _, err := scope.Tx.Exec(ctx, `INSERT INTO inbox_questions(message_id,options,expires_at)VALUES($1,$2,$3)`, msg.ID, json.RawMessage(data), time.Now().UTC().Add(ttl)); err != nil {
 				return err
 			}
+			if err := store.SetAskingRunTx(ctx, scope.Tx, msg.ID, msg.From); err != nil {
+				return err
+			}
 			if input.Permission != nil {
 				if err := store.LinkPermissionQuestionTx(ctx, scope.Tx, *input.Permission, msg.ID); err != nil {
 					return err

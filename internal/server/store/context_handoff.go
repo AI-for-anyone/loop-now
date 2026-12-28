@@ -296,6 +296,7 @@ func (s *Store) SetRunRunningWith(ctx context.Context, runID uuid.UUID, configVe
 		if err != nil {
 			return err
 		}
+		s.Work.Begin(runID)
 		if err := s.insertEvent(ctx, tx, LifecycleEvent{AgentID: agentID, RunID: &runID, Type: EventRunRunning, At: runningAt,
 			Data: map[string]any{"configVersion": configVersion}}); err != nil {
 			return err

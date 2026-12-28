@@ -40,6 +40,10 @@ func (s *Store) taskLifecycle(ctx context.Context, q execer, t TaskTurn, kind st
 
 // RecordTaskObservation records non-state observations. Callers warn on failure.
 func (s *Store) RecordTaskObservation(ctx context.Context, t TaskTurn, kind string, data map[string]any) error {
+	if kind == "tool.changed" {
+		str := func(key string) string { v, _ := data[key].(string); return v }
+		s.Work.Tool(t.ID, str("toolCallId"), str("toolName"), str("state"))
+	}
 	return s.taskLifecycle(ctx, s.Pool, t, kind, data)
 }
 
@@ -49,6 +53,9 @@ func (s *Store) MarkTaskRunning(ctx context.Context, t TaskTurn, version int64) 
 		old, e := scanTaskTurn(m.Tx.QueryRow(ctx, `SELECT `+taskTurnColumns+` FROM task_turns WHERE id=$1 AND task_id=$2`, t.ID, t.TaskID))
 		if e != nil {
 			return nil, e
+		}
+		if old.EndedAt == nil {
+			s.Work.Begin(old.ID)
 		}
 		if old.Status != "starting" {
 			m.Unchanged()

@@ -86,9 +86,10 @@ func TestBaselineShape(t *testing.T) {
 	// with AI, migration 16 background tasks, migration 18 permission settings and requests, migration 19 the remote
 	// door setting and device sessions; migration 20 drops the plugin grants and the extension dialogs; migration 26
 	// drops the six model account tables and adds model_accounts_retired; migration 27 adds browser_site_grants and
-	// migration 28 tool_images; migration 29 terminal_settings and terminal_usage; migration 31 model_calls.
-	if len(ts) != 98 {
-		t.Errorf("%d tables in total, want 98", len(ts))
+	// migration 28 tool_images; migration 29 terminal_settings and terminal_usage; migration 31 model_calls; migration 34
+	// agent_activity.
+	if len(ts) != 99 {
+		t.Errorf("%d tables in total, want 99", len(ts))
 	}
 	for _, name := range eventsTables {
 		var n int
@@ -133,7 +134,7 @@ func TestBaselineShape(t *testing.T) {
 }
 
 // latestVersion is the version of the last migration; update it when adding a migration.
-const latestVersion = 33
+const latestVersion = 34
 
 // TestMigrateToBaseline: when importing an old database, first migrate only to the baseline (without the tables added
 // after the baseline), then to the latest.
@@ -1476,5 +1477,163 @@ func TestSidebarOrderMigration(t *testing.T) {
 	}
 	if _, err := d.Exec(ctx, `SELECT sort_order FROM agents`); err == nil {
 		t.Fatal("rolling back removes agents.sort_order")
+	}
+}
+
+// Migration 34 gives every Agent that has replied its last reply, already seen, so an upgrade marks nothing as new; and
+// the questions still open say which run asked them.
+func TestAgentActivityMigration(t *testing.T) {
+	ctx := context.Background()
+	log := slog.New(slog.DiscardHandler)
+	d, err := db.Open(ctx, db.Options{Dir: t.TempDir(), Logger: log})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	if err := schema.MigrateTo(ctx, d, log, 33); err != nil {
+		t.Fatal(err)
+	}
+	st := store.New(d)
+	defaults, err := st.EnsureDefaults(ctx, "o", "Default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := d.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(sql, err)
+		}
+	}
+	agent := func(name string) uuid.UUID {
+		t.Helper()
+		a, err := st.CreateAgent(ctx, store.ProjectScope(defaults.Project.ID), name, "anthropic", "m", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a.ID
+	}
+	var seq, clock int64 = 0, 1_700_000_000_000_000
+	// run writes a run with its message and, unless reply is nil, its reply, as releases before 34 left them.
+	run := func(agent uuid.UUID, origin, status string, endReason, errorMessage, reply *string) uuid.UUID {
+		t.Helper()
+		id := uuid.Must(uuid.NewV7())
+		var msg any = uuid.Must(uuid.NewV7())
+		if origin == "console_compact" {
+			msg = nil
+		}
+		seq++
+		clock += 10_000_000
+		var ended any
+		if status != "running" {
+			ended = clock + 5_000_000
+		}
+		exec(`INSERT INTO runs (id, agent_id, user_message_id, config_version, priority, status, end_reason, error_message, queued_at, started_at, ended_at, origin, queue_seq)
+			VALUES ($1, $2, $3, 1, 1, $4, $5, $6, $7, $7, $8, $9, $10)`, id, agent, msg, status, endReason, errorMessage, clock, ended, origin, seq)
+		if origin == "console_compact" {
+			return id
+		}
+		seq++
+		exec(`INSERT INTO conversation_messages (id, agent_id, role, text, run_id, session_epoch, seq) VALUES ($1, $2, 'user', 'go', $3, 1, $4)`, msg, agent, id, seq)
+		if reply != nil {
+			seq++
+			exec(`INSERT INTO conversation_messages (id, agent_id, role, text, run_id, session_epoch, seq) VALUES ($1, $2, 'assistant', $3, $4, 1, $5)`, uuid.Must(uuid.NewV7()), agent, *reply, id, seq)
+		}
+		return id
+	}
+	s := func(v string) *string { return &v }
+
+	// Its last reply is the second one: neither the messages that never ran nor /compact are replies.
+	replied := agent("replied")
+	run(replied, "console", "completed", nil, nil, s("An older reply"))
+	last := run(replied, "console", "completed", nil, nil, s("**All** three pages are done.\n\nMore below."))
+	run(replied, "console", "interrupted", s("no_pending_messages"), nil, s(""))
+	run(replied, "console", "interrupted", s("user_cancelled"), nil, nil)
+	run(replied, "console_compact", "completed", nil, nil, nil)
+	failed := agent("failed")
+	failedRun := run(failed, "console", "failed", nil, s("Usage limit reached.\nTry later."), s("Half a"))
+	restarted := agent("restarted")
+	restartedRun := run(restarted, "console", "interrupted", s("server_restart"), nil, s("Half a"))
+	stopped := agent("stopped")
+	stoppedRun := run(stopped, "console", "interrupted", s("user_stopped"), nil, s(""))
+	imported := agent("imported")
+	importedRun := run(imported, "imported", "completed", nil, nil, s("From the terminal"))
+	fresh := agent("fresh")
+
+	// One question asked by a run still open, one asked between runs, one asked by a run of a task's step.
+	question := func(from uuid.UUID, runtime any, at int64) uuid.UUID {
+		t.Helper()
+		id := uuid.Must(uuid.NewV7())
+		exec(`INSERT INTO inbox_messages (id, thread_id, from_kind, from_agent_id, from_runtime_id, to_kind, text, created_at) VALUES ($1, $1, 'agent', $2, $3, 'console', 'Merge now?', $4)`, id, from, runtime, at)
+		exec(`INSERT INTO inbox_questions (message_id, options, expires_at) VALUES ($1, '[]', now() + 3600000000)`, id)
+		return id
+	}
+	asking := agent("asking")
+	asked := run(asking, "console", "completed", nil, nil, s("I asked you"))
+	during, between := question(asking, nil, clock+1_000_000), question(asking, nil, clock+9_000_000)
+	task, runtime, turn := uuid.New(), uuid.New(), uuid.New()
+	exec(`INSERT INTO task_records (id, project_id, status, document, version) VALUES ($1, $2, 'waiting', json_object('view', json_object('task', json_object('number', 1, 'status', 'waiting', 'version', 1))), 1)`, task, defaults.Project.ID)
+	exec(`INSERT INTO task_instances (id, task_id, agent_id, agent_name, snapshot, snapshot_sha, sources) VALUES ($1, $2, $3, 'asking', x'00', $4, '[]')`, runtime, task, asking, strings.Repeat("0", 64))
+	exec(`INSERT INTO task_turns (id, task_id, runtime_id, node_run_id, user_message_id, assistant_message_id, origin, text, status, queued_at, started_at, ended_at, queue_seq)
+		VALUES ($1, $2, $3, $4, $5, $6, 'task_node', 'go', 'completed', $7, $7, $8, 1)`, turn, task, runtime, uuid.New(), uuid.New(), uuid.New(), clock, clock+5_000_000)
+	inStep := question(asking, runtime, clock+2_000_000)
+
+	if err := schema.Migrate(ctx, d, log); err != nil {
+		t.Fatal(err)
+	}
+	type row struct {
+		run          uuid.UUID
+		state, text  string
+		reply, seen  int64
+		endedAtMatch bool
+	}
+	read := func(agent uuid.UUID) row {
+		t.Helper()
+		var r row
+		if err := d.QueryRow(ctx, `SELECT a.run_id, a.state, coalesce(a.text, ''), a.reply_seq, a.seen_seq, a.ended_at = r.ended_at FROM agent_activity a JOIN runs r ON r.id = a.run_id WHERE a.agent_id = $1`, agent).
+			Scan(&r.run, &r.state, &r.text, &r.reply, &r.seen, &r.endedAtMatch); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	for name, c := range map[string]struct {
+		agent, run  uuid.UUID
+		state, text string
+	}{
+		"replied":   {replied, last, "done", "**All** three pages are done.\n\nMore below."},
+		"failed":    {failed, failedRun, "failed", "Usage limit reached.\nTry later."},
+		"restarted": {restarted, restartedRun, "failed", "The server restarted before the reply ended."},
+		"stopped":   {stopped, stoppedRun, "done", ""},
+		"imported":  {imported, importedRun, "done", "From the terminal"},
+	} {
+		got := read(c.agent)
+		if got.run != c.run || got.state != c.state || got.text != c.text || !got.endedAtMatch || got.reply == 0 || got.reply != got.seen {
+			t.Errorf("%s: %+v, want run %s, %s %q, seen", name, got, c.run, c.state, c.text)
+		}
+	}
+	var n int
+	if err := d.QueryRow(ctx, `SELECT count(*) FROM agent_activity WHERE agent_id = $1`, fresh).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("an Agent that never replied has a row: %d %v", n, err)
+	}
+	for name, c := range map[string]struct {
+		question uuid.UUID
+		run      *uuid.UUID
+	}{"during a run": {during, &asked}, "between runs": {between, nil}, "in a task's step": {inStep, &turn}} {
+		var got *uuid.UUID
+		if err := d.QueryRow(ctx, `SELECT asked_run_id FROM inbox_questions WHERE message_id = $1`, c.question).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if (got == nil) != (c.run == nil) || got != nil && *got != *c.run {
+			t.Errorf("the question asked %s: run %v, want %v", name, got, c.run)
+		}
+	}
+
+	if err := schema.MigrateDownTo(ctx, d, log, 33); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Exec(ctx, `SELECT 1 FROM agent_activity`); err == nil {
+		t.Fatal("rolling back removes agent_activity")
+	}
+	if _, err := d.Exec(ctx, `SELECT asked_run_id FROM inbox_questions`); err == nil {
+		t.Fatal("rolling back removes inbox_questions.asked_run_id")
 	}
 }

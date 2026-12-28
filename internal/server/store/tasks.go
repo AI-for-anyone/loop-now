@@ -101,6 +101,7 @@ func recordAction(ctx context.Context, tx *db.Tx, a TaskAction, taskID uuid.UUID
 }
 func saveTask(ctx context.Context, tx *db.Tx, r *taskmodel.Record) error {
 	r.SettleForkStatus()
+	r.View.SettleSteps()
 	r.View.Task.Version++
 	r.View.Task.UpdatedAt = time.Now().UTC()
 	b, err := json.Marshal(r)
@@ -354,6 +355,7 @@ func (s *Store) CreateTask(ctx context.Context, projectID, managerID uuid.UUID, 
 			// The build named the workspace branch after the number it expected.
 			return fmt.Errorf("task number %d assigned, %d expected", r.View.Task.Number, predicted)
 		}
+		r.View.SettleSteps()
 		encoded, err := json.Marshal(r)
 		if err != nil {
 			return err

@@ -28,7 +28,7 @@ type Summary struct {
 	// CurrentNodes are every current node, in the order they became current: one outside a fork, one per branch
 	// with a node inside a fork. The Current* fields above name the current node when there is exactly one.
 	CurrentNodes []CurrentNode `json:"currentNodes"`
-	// Steps are the workflow's steps in its order, each with how far it is; not filled in yet.
+	// Steps are the workflow's steps in its order, each with how far it is (SettleSteps).
 	Steps  []SummaryStep `json:"steps"`
 	Reason *string       `json:"reason"`
 	// ReasonCode names what happened when the platform wrote Reason (one of ReasonCodes); nil when there is no reason
@@ -179,8 +179,34 @@ const (
 	WorkspaceStateKept    = "kept"
 )
 
-// UnmarshalJSON also fills task.workspaceMode for views stored before it existed (stage 1, git mode only), and
-// task.currentStepTitle from the workflow for views stored before that existed.
+// SettleSteps works out task.steps from the workflow, the current nodes and the nodes so far. The storage layer calls it
+// whenever it saves a task, and UnmarshalJSON when one is read; a stored value is never trusted.
+func (d *Detail) SettleSteps() {
+	latest := make(map[string]*NodeRun, len(d.Workflow.Steps))
+	status := make(map[uuid.UUID]string, len(d.Nodes))
+	for i := range d.Nodes {
+		n := &d.Nodes[i]
+		latest[n.StepID], status[n.ID] = n, n.Status
+	}
+	current := make(map[string]bool, len(d.Task.CurrentNodes))
+	for _, c := range d.Task.CurrentNodes {
+		// The node that ended the task stays its current node, completed.
+		current[c.StepID] = current[c.StepID] || status[c.NodeRunID] != "completed"
+	}
+	d.Task.Steps = make([]SummaryStep, 0, len(d.Workflow.Steps))
+	for _, step := range d.Workflow.Steps {
+		state := StepTodo
+		if current[step.ID] {
+			state = StepCurrent
+		} else if n := latest[step.ID]; n != nil && n.Status == "completed" {
+			state = StepDone
+		}
+		d.Task.Steps = append(d.Task.Steps, SummaryStep{ID: step.ID, State: state})
+	}
+}
+
+// UnmarshalJSON also fills task.workspaceMode for views stored before it existed (stage 1, git mode only),
+// task.currentStepTitle from the workflow for views stored before that existed, and task.steps, always worked out again.
 func (d *Detail) UnmarshalJSON(b []byte) error {
 	type plain Detail
 	if err := json.Unmarshal(b, (*plain)(d)); err != nil {
@@ -205,6 +231,7 @@ func (d *Detail) UnmarshalJSON(b []byte) error {
 			c.StepTitle = *t
 		}
 	}
+	d.SettleSteps()
 	return nil
 }
 

@@ -6434,7 +6434,7 @@ export interface components {
          *     steps it does in tasks, and is the first of these that is true:
          *     - `waiting`: an approval or a question of the Agent is open and waits for the person; of several, the one asked
          *       first;
-         *     - `busy`: its conversation works on a reply; else a task's step does;
+         *     - `busy`: its conversation works on a reply or on `/compact`; else a task's step does;
          *     - `failed` or `done`: how the last reply of its conversation ended. `failed` is a reply that ended with an error
          *       or was cut off by a server restart; every other end is `done`, also a reply the person stopped or a new
          *       message interrupted. `/compact` and queued messages that never ran are no replies; how a task's step ended is
@@ -6459,8 +6459,8 @@ export interface components {
             /**
              * @description One line of plain text, without Markdown, cut to 160 characters (Unicode code points), not worded for a
              *     language: what is asked for; the command, tool or file in use now; the first line of the reply; or why it
-             *     failed. It hides what the run record hides (a command with credentials). Null when there is nothing to say
-             *     (while busy: the model is thinking or writing).
+             *     failed, in the server's English words. It hides what the run record hides (a command with credentials). Null
+             *     when there is nothing to say (while busy: the model is thinking or writing).
              *     A plugin token without the scope runs.read always reads null here.
              */
             text: string | null;
@@ -9617,7 +9617,7 @@ export interface components {
             /** @description The step's id in the task's workflow. */
             id: string;
             /**
-             * @description current: one of the task's current nodes (currentNodes) is on this step, several inside a fork; a step done before and visited again is current again. done: its latest visit was completed. todo: not reached yet.
+             * @description current: one of the task's current nodes (currentNodes) is on this step, several inside a fork; a step done before and visited again is current again. done: its latest visit was completed, also the step that ended the task. todo: not reached yet.
              * @enum {string}
              */
             state: "done" | "current" | "todo";

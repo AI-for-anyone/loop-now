@@ -138,6 +138,9 @@ func (s *Store) insertEvent(ctx context.Context, q execer, ev LifecycleEvent) er
 
 // AddEvent writes one run record event.
 func (s *Store) AddEvent(ctx context.Context, ev LifecycleEvent) error {
+	if ev.RunID != nil {
+		s.Work.Detail(*ev.RunID, ev.Type, ev.Data)
+	}
 	return s.insertEvent(ctx, s.Pool, ev)
 }
 

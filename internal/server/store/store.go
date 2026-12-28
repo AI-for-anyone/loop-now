@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"loop-now/internal/server/agentactivity"
 	"loop-now/internal/server/db"
 	"loop-now/internal/server/store/schema"
 	"loop-now/internal/server/taskmodel"
@@ -36,6 +37,10 @@ type Store struct {
 	// InstanceID is written into run record events to show which server instance recorded them (reserved for multiple
 	// instances); nothing is recorded when it is nil.
 	InstanceID *uuid.UUID
+	// Work follows which tools are in use in the replies being worked on now (AgentActivities).
+	Work agentactivity.Work
+	// activityTasks remembers the tasks AgentActivities named.
+	activityTasks activityTasks
 	// pluginWake is called after a transaction that wrote plugin events commits; see SetPluginEventsCommitted.
 	pluginWake atomic.Pointer[func()]
 }

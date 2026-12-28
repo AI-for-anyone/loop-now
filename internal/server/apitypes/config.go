@@ -5,6 +5,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"loop-now/internal/server/agentactivity"
 	"loop-now/internal/server/agentconfig"
 	"loop-now/internal/server/agentruntime"
 	"loop-now/internal/server/clitemplate"
@@ -194,19 +195,19 @@ type AgentListItem struct {
 
 // States of an Agent's activity (AgentActivity.state).
 const (
-	ActivityWaiting = "waiting"
-	ActivityBusy    = "busy"
-	ActivityFailed  = "failed"
-	ActivityDone    = "done"
-	ActivityNone    = "none"
+	ActivityWaiting = agentactivity.StateWaiting
+	ActivityBusy    = agentactivity.StateBusy
+	ActivityFailed  = agentactivity.StateFailed
+	ActivityDone    = agentactivity.StateDone
+	ActivityNone    = agentactivity.StateNone
 )
 
 // What the text of an Agent's activity names (AgentActivity.kind).
 const (
-	ActivityApproval = "approval"
-	ActivityQuestion = "question"
-	ActivityCommand  = "command"
-	ActivityTool     = "tool"
+	ActivityApproval = agentactivity.KindApproval
+	ActivityQuestion = agentactivity.KindQuestion
+	ActivityCommand  = agentactivity.KindCommand
+	ActivityTool     = agentactivity.KindTool
 )
 
 // AgentActivity mirrors the AgentActivity schema: what an Agent does now or did last.
@@ -226,6 +227,15 @@ type AgentActivityTask struct {
 	Number    int64     `json:"number"`
 	Title     string    `json:"title"`
 	StepTitle string    `json:"stepTitle"`
+}
+
+// FromAgentActivity converts an Agent's activity.
+func FromAgentActivity(a agentactivity.Activity) AgentActivity {
+	out := AgentActivity{State: a.State, Kind: nonEmpty(a.Kind), At: a.At, Text: nonEmpty(a.Text), RunID: a.RunID, Unseen: a.Unseen}
+	if a.Task != nil {
+		out.Task = &AgentActivityTask{ID: a.Task.ID, Number: a.Task.Number, Title: a.Task.Title, StepTitle: a.Task.StepTitle}
+	}
+	return out
 }
 
 // AgentSeen mirrors the AgentSeen schema (markAgentSeen).
@@ -358,11 +368,11 @@ func AgentAddress(a store.Agent) *string {
 	return nil
 }
 
-// FromAgentListItem converts a list item. The activity is not filled in yet: every Agent reads as having none.
-func FromAgentListItem(a store.AgentListItem) AgentListItem {
+// FromAgentListItem converts a list item with what the Agent does now or did last.
+func FromAgentListItem(a store.AgentListItem, activity agentactivity.Activity) AgentListItem {
 	return AgentListItem{Sleep: a.Sleep, SleepRevision: a.SleepRevision, ID: a.ID, Scope: ScopeOf(a.ProjectID), ProjectID: a.ProjectID, IsManager: a.IsManager,
 		Name: a.Name, Address: AgentAddress(a.Agent), Model: ModelRef{a.ModelProvider, a.ModelID}, Runtime: agentruntime.ForProvider(a.ModelProvider).ID, ConfigVersion: a.ConfigVersion, ThinkingLevel: a.ThinkingLevel, ServiceTier: a.ServiceTier,
-		Busy: a.Busy, BackgroundTaskCount: a.BackgroundTasks, Activity: AgentActivity{State: ActivityNone}, SessionState: a.SessionState, CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt}
+		Busy: a.Busy, BackgroundTaskCount: a.BackgroundTasks, Activity: FromAgentActivity(activity), SessionState: a.SessionState, CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt}
 }
 
 // FromAgentDetail converts Agent details.
