@@ -97,7 +97,7 @@ export function AgentMenu({
         >
           <div className="min-h-0 overflow-y-auto overscroll-contain">
             <div className="flex items-center gap-3 px-4 pt-3.5 pb-3">
-              <AgentAvatar id={agent.id} size="lg" busy={agent.busy} />
+              <AgentAvatar id={agent.id} size="lg" mood={agent.busy ? 'busy' : 'idle'} />
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <DialogPrimitive.Title className="truncate text-[17px] leading-6 font-semibold">{agent.name}</DialogPrimitive.Title>
                 <span className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-ink-500">
@@ -126,7 +126,7 @@ export function AgentMenu({
                         onClick={close}
                         className="inline-flex h-9 items-center gap-2 rounded-full border border-hairline-strong bg-surface-control pr-3 pl-2 text-[14px] font-medium text-ink no-underline outline-none active:bg-surface-active focus-visible:shadow-focus"
                       >
-                        <AgentAvatar id={peer.id} size="sm" busy={peer.busy} />
+                        <AgentAvatar id={peer.id} size="sm" mood={peer.busy ? 'busy' : 'idle'} />
                         <span className="max-w-[160px] truncate">{peer.name}</span>
                         {waiting.has(peer.id) && (
                           <span className="size-2 shrink-0 rounded-full bg-attention [box-shadow:0_0_0_1.5px_var(--attention-ring)]">

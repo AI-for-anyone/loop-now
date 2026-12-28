@@ -2854,6 +2854,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/agents/{agentId}/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agentId: components["parameters"]["AgentId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The person has seen the Agent's conversation up to a reply
+         * @description Sent when the conversation is open in a window that has the focus and its newest reply is on screen. The replies up to runId
+         *     then count as seen in every console (AgentActivity.unseen). A runId older than what is already stored changes nothing.
+         *     404 `not_found` when the Agent does not exist or its conversation has no such run (a task's runs are not part of it).
+         */
+        post: operations["markAgentSeen"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/agents/{agentId}/session/reset": {
         parameters: {
             query?: never;
@@ -6398,11 +6422,74 @@ export interface components {
             busy: boolean;
             /** @description How many background tasks run on the Agent's runtime process (see AgentStatus.backgroundTasks); the Agent can be idle while they run */
             backgroundTaskCount: number;
+            activity: components["schemas"]["AgentActivity"];
             sessionState: components["schemas"]["SessionState"];
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
+        };
+        /**
+         * @description What an Agent does now or did last, enough for one line in a list. It covers the Agent's conversation and the
+         *     steps it does in tasks, and is the first of these that is true:
+         *     - `waiting`: an approval or a question of the Agent is open and waits for the person; of several, the one asked
+         *       first;
+         *     - `busy`: its conversation works on a reply; else a task's step does;
+         *     - `failed` or `done`: how the last reply of its conversation ended. `failed` is a reply that ended with an error
+         *       or was cut off by a server restart; every other end is `done`, also a reply the person stopped or a new
+         *       message interrupted. `/compact` and queued messages that never ran are no replies; how a task's step ended is
+         *       not shown here (see the task);
+         *     - `none`: it has no reply yet.
+         */
+        AgentActivity: {
+            /** @enum {string} */
+            state: "waiting" | "busy" | "failed" | "done" | "none";
+            /**
+             * @description What text names, so the console can word the line around it. While waiting: approval (a permission request)
+             *     or question. While busy: command (a shell command) or tool (any other tool or a file), and null when there is
+             *     no text. Null in every other state.
+             * @enum {string|null}
+             */
+            kind: "approval" | "question" | "command" | "tool" | null;
+            /**
+             * Format: date-time
+             * @description When it was asked (waiting), started (busy) or ended (failed, done); null for none
+             */
+            at: string | null;
+            /**
+             * @description One line of plain text, without Markdown, cut to 160 characters (Unicode code points), not worded for a
+             *     language: what is asked for; the command, tool or file in use now; the first line of the reply; or why it
+             *     failed. It hides what the run record hides (a command with credentials). Null when there is nothing to say
+             *     (while busy: the model is thinking or writing).
+             *     A plugin token without the scope runs.read always reads null here.
+             */
+            text: string | null;
+            /**
+             * Format: uuid
+             * @description The run that asked, works or ended; for a task's step, the run of that step's turn. Null for none, and for a question that no run asked.
+             */
+            runId: string | null;
+            /** @description The task whose step this is about; null when it is about the conversation. A plugin token without the scope tasks.read always reads null here. */
+            task: components["schemas"]["AgentActivityTask"] | null;
+            /** @description The last reply (state failed or done) ended after what the person has seen of the conversation (markAgentSeen). False in every other state. */
+            unseen: boolean;
+        };
+        /** @description The task, and its step, that an Agent's activity is about */
+        AgentActivityTask: {
+            /** Format: uuid */
+            id: string;
+            /** @description The task's number (TaskSummary.number) */
+            number: number;
+            title: string;
+            stepTitle: string;
+        };
+        /** @description How far the person has seen an Agent's conversation (markAgentSeen) */
+        AgentSeen: {
+            /**
+             * Format: uuid
+             * @description The newest reply of the conversation that was on screen
+             */
+            runId: string;
         };
         /**
          * @description Rules shared by organization, project and Agent names (they make up Inbox addresses):
@@ -6439,6 +6526,8 @@ export interface components {
             managerAgentId: string | null;
             /** @description Number of non-deleted Agents in the project */
             agentCount: number;
+            /** @description The first Agents of the project in the order set for them (setProjectAgentOrder), at most three; empty when it has none */
+            firstAgentIds: string[];
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -9502,6 +9591,8 @@ export interface components {
             currentAgentId: string | null;
             /** @description Every current node of the task, in the order they became current: the one step outside a fork; inside a fork, one per branch whose step is running, waiting or blocked (a branch that has arrived at the join, or has not started yet, has none). currentNodeRunId, currentStepId, currentStepTitle and currentAgentId name the current node when there is exactly one and are null when there are several. Empty for a moment while a fork's branches start or a join merges them; kept as they were when the task ended. */
             currentNodes: components["schemas"]["TaskCurrentNode"][];
+            /** @description The steps of the task's workflow in the order the workflow lists them, each with how far it is: enough to draw the task's progress without its details. */
+            steps: components["schemas"]["TaskSummaryStep"][];
             reason: string | null;
             /** @description What happened when the platform wrote reason (TaskReasonCode), so the console can say it in the reader's language; null when there is no reason or it is an Agent's own words (loopctl task fail). A code the console does not know means: show reason as written. */
             reasonCode: components["schemas"]["TaskReasonCode"] | null;
@@ -9520,6 +9611,16 @@ export interface components {
              * @enum {string|null}
              */
             workspaceMode: "git" | "copy" | null;
+        };
+        /** @description A step of the task's workflow and how far it is. */
+        TaskSummaryStep: {
+            /** @description The step's id in the task's workflow. */
+            id: string;
+            /**
+             * @description current: one of the task's current nodes (currentNodes) is on this step, several inside a fork; a step done before and visited again is current again. done: its latest visit was completed. todo: not reached yet.
+             * @enum {string}
+             */
+            state: "done" | "current" | "todo";
         };
         /** @description A current node of the task. */
         TaskCurrentNode: {
@@ -17270,6 +17371,36 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    markAgentSeen: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agentId: components["parameters"]["AgentId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentSeen"];
+            };
+        };
+        responses: {
+            /** @description Stored, or already seen */
+            204: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationFailed"];
         };
     };
     resetSession: {

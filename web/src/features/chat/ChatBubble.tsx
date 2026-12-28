@@ -111,7 +111,7 @@ export function AgentChatReply({
   return (
     <article className="flex min-w-0 flex-col gap-2" aria-label={t.chat.agent}>
       <div className="flex flex-wrap items-center gap-2 text-[13px] font-medium text-ink-500">
-        <AgentAvatar id={agent.id} name={agent.name} size="sm" />
+        <AgentAvatar id={agent.id} size="sm" />
         <span className="text-[14.5px] font-semibold text-ink">{agent.name}</span>
         <span aria-hidden="true">{t.chat.metaSeparator}</span>
         {metadata}

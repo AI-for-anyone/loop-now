@@ -9,6 +9,7 @@ import type { Schemas } from '@/api/client'
 import type { PendingCounts } from '@/api/console-inbox'
 import { PendingBadge } from '@/features/console-inbox/PendingBadge'
 import { t } from '@/i18n'
+import { agentMood } from '@/lib/agent-mood'
 import { navMenuContentClass, navRowClass } from '@/lib/nav-row'
 import { agentPath, type Scope } from '@/lib/scope'
 import { cn } from '@/lib/utils'
@@ -144,7 +145,7 @@ export function AgentRow({
           menu && !tall && !current && (menuOpen ? 'bg-sidebar-hover text-sidebar-fg' : 'group-hover/agent:bg-sidebar-hover group-hover/agent:text-sidebar-fg'),
         )}
       >
-        <AgentAvatar size="sm" id={agent.id} busy={agent.busy} sleeping={!agent.busy && agent.sleep?.state === 'sleeping'} />
+        <AgentAvatar size="sm" id={agent.id} mood={agentMood(agent)} />
         <span title={agent.name} className="min-w-0 flex-1 truncate">
           {agent.name}
         </span>

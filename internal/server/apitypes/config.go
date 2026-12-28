@@ -185,10 +185,52 @@ type AgentListItem struct {
 	ConfigVersion int64              `json:"configVersion"`
 	Busy          bool               `json:"busy"`
 	// BackgroundTaskCount is how many background tasks run on the Agent's runtime process.
-	BackgroundTaskCount int       `json:"backgroundTaskCount"`
-	SessionState        string    `json:"sessionState"`
-	CreatedAt           time.Time `json:"createdAt"`
-	UpdatedAt           time.Time `json:"updatedAt"`
+	BackgroundTaskCount int           `json:"backgroundTaskCount"`
+	Activity            AgentActivity `json:"activity"`
+	SessionState        string        `json:"sessionState"`
+	CreatedAt           time.Time     `json:"createdAt"`
+	UpdatedAt           time.Time     `json:"updatedAt"`
+}
+
+// States of an Agent's activity (AgentActivity.state).
+const (
+	ActivityWaiting = "waiting"
+	ActivityBusy    = "busy"
+	ActivityFailed  = "failed"
+	ActivityDone    = "done"
+	ActivityNone    = "none"
+)
+
+// What the text of an Agent's activity names (AgentActivity.kind).
+const (
+	ActivityApproval = "approval"
+	ActivityQuestion = "question"
+	ActivityCommand  = "command"
+	ActivityTool     = "tool"
+)
+
+// AgentActivity mirrors the AgentActivity schema: what an Agent does now or did last.
+type AgentActivity struct {
+	State  string             `json:"state"`
+	Kind   *string            `json:"kind"`
+	At     *time.Time         `json:"at"`
+	Text   *string            `json:"text"`
+	RunID  *uuid.UUID         `json:"runId"`
+	Task   *AgentActivityTask `json:"task"`
+	Unseen bool               `json:"unseen"`
+}
+
+// AgentActivityTask mirrors the AgentActivityTask schema.
+type AgentActivityTask struct {
+	ID        uuid.UUID `json:"id"`
+	Number    int64     `json:"number"`
+	Title     string    `json:"title"`
+	StepTitle string    `json:"stepTitle"`
+}
+
+// AgentSeen mirrors the AgentSeen schema (markAgentSeen).
+type AgentSeen struct {
+	RunID uuid.UUID `json:"runId"`
 }
 
 // Agent mirrors the Agent schema.
@@ -316,11 +358,11 @@ func AgentAddress(a store.Agent) *string {
 	return nil
 }
 
-// FromAgentListItem converts a list item.
+// FromAgentListItem converts a list item. The activity is not filled in yet: every Agent reads as having none.
 func FromAgentListItem(a store.AgentListItem) AgentListItem {
 	return AgentListItem{Sleep: a.Sleep, SleepRevision: a.SleepRevision, ID: a.ID, Scope: ScopeOf(a.ProjectID), ProjectID: a.ProjectID, IsManager: a.IsManager,
 		Name: a.Name, Address: AgentAddress(a.Agent), Model: ModelRef{a.ModelProvider, a.ModelID}, Runtime: agentruntime.ForProvider(a.ModelProvider).ID, ConfigVersion: a.ConfigVersion, ThinkingLevel: a.ThinkingLevel, ServiceTier: a.ServiceTier,
-		Busy: a.Busy, BackgroundTaskCount: a.BackgroundTasks, SessionState: a.SessionState, CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt}
+		Busy: a.Busy, BackgroundTaskCount: a.BackgroundTasks, Activity: AgentActivity{State: ActivityNone}, SessionState: a.SessionState, CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt}
 }
 
 // FromAgentDetail converts Agent details.

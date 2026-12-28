@@ -18,7 +18,7 @@ const (
 
 func project() map[string]any {
 	return map[string]any{"id": projectUUID, "organizationId": "0192f1a2-0000-7000-8000-0000000000a0", "name": "Default project",
-		"isDefault": true, "managerAgentId": nil, "agentCount": 1, "createdAt": now, "updatedAt": now}
+		"isDefault": true, "managerAgentId": nil, "agentCount": 1, "firstAgentIds": []any{agentUUID}, "createdAt": now, "updatedAt": now}
 }
 
 // managedAgent is an Agent as the Agent API's manage operations show it.
@@ -31,7 +31,8 @@ func managedAgent() map[string]any {
 
 func agentListItem() map[string]any {
 	return map[string]any{"id": agentUUID, "scope": "project", "projectId": projectUUID, "isManager": false, "address": agentAddress, "name": "dev", "model": modelRef, "runtime": "pi", "configVersion": 1, "busy": false,
-		"backgroundTaskCount": 0, "sessionState": "active", "sleep": nil, "sleepRevision": 0, "createdAt": now, "updatedAt": now}
+		"backgroundTaskCount": 0, "activity": map[string]any{"state": "none", "kind": nil, "at": nil, "text": nil, "runId": nil, "task": nil, "unseen": false},
+		"sessionState": "active", "sleep": nil, "sleepRevision": 0, "createdAt": now, "updatedAt": now}
 }
 
 func agentDetail() map[string]any {

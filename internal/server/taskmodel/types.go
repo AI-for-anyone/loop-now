@@ -28,7 +28,9 @@ type Summary struct {
 	// CurrentNodes are every current node, in the order they became current: one outside a fork, one per branch
 	// with a node inside a fork. The Current* fields above name the current node when there is exactly one.
 	CurrentNodes []CurrentNode `json:"currentNodes"`
-	Reason       *string       `json:"reason"`
+	// Steps are the workflow's steps in its order, each with how far it is; not filled in yet.
+	Steps  []SummaryStep `json:"steps"`
+	Reason *string       `json:"reason"`
 	// ReasonCode names what happened when the platform wrote Reason (one of ReasonCodes); nil when there is no reason
 	// or it is an Agent's own words.
 	ReasonCode *string    `json:"reasonCode"`
@@ -69,13 +71,29 @@ var ReasonCodes = []string{ReasonServerRestarted, ReasonStoppedByPerson, ReasonS
 // ClearReason removes the task's reason and its code.
 func (t *Summary) ClearReason() { t.Reason, t.ReasonCode = nil, nil }
 
-// MarshalJSON writes currentNodes as a list, empty when there is no current node.
+// MarshalJSON writes currentNodes and steps as lists, empty when there are none.
 func (t Summary) MarshalJSON() ([]byte, error) {
 	type plain Summary
 	if t.CurrentNodes == nil {
 		t.CurrentNodes = []CurrentNode{}
 	}
+	if t.Steps == nil {
+		t.Steps = []SummaryStep{}
+	}
 	return json.Marshal(plain(t))
+}
+
+// States of a step in a task's summary (TaskSummaryStep.state).
+const (
+	StepDone    = "done"
+	StepCurrent = "current"
+	StepTodo    = "todo"
+)
+
+// SummaryStep is a step of the task's workflow and how far it is (TaskSummaryStep).
+type SummaryStep struct {
+	ID    string `json:"id"`
+	State string `json:"state"`
 }
 
 // CurrentNode is a current node of a task (TaskCurrentNode).

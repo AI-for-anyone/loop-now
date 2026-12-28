@@ -404,6 +404,7 @@ func (s *Server) Routes() []Route {
 		{"POST", "/agents/{agentId}/inbox-messages/{messageId}/cancel", "cancelAgentInboxMessage", ConsoleOnly, s.queueAction("messageId", s.Conv.CancelInboxMessage)},
 		{"GET", "/agents/{agentId}/status", "getAgentStatus", ConsoleAndExternal, s.getAgentStatus},
 		{"POST", "/agents/{agentId}/session/reset", "resetSession", ConsoleAndExternal, s.resetSession},
+		{"POST", "/agents/{agentId}/seen", "markAgentSeen", ConsoleOnly, s.markAgentSeen},
 		{"GET", "/agents/{agentId}/session/export", "exportAgentSession", ConsoleOnly, s.exportSession},
 		{"GET", "/agents/{agentId}/events", "streamAgentEvents", ConsoleOnly, s.streamEvents},
 		{"GET", "/agents/{agentId}/runs/{runId}/timeline", "getRunTimeline", ConsoleAndExternal, s.getRunTimeline},

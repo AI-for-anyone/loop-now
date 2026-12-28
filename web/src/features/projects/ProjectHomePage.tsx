@@ -324,8 +324,7 @@ function ProjectHomeView({ project }: { project: Schemas['Project'] }) {
                         <AgentAvatar
                           size="sm"
                           id={agent.id}
-                          busy={agent.busy}
-                          sleeping={Boolean(sleeping)}
+                          mood={agent.busy ? 'busy' : sleeping ? 'sleep' : 'idle'}
                         />
                         <span title={agent.name} className="min-w-0 shrink truncate font-semibold">
                           {agent.name}

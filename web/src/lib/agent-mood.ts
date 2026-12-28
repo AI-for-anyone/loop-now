@@ -1,0 +1,11 @@
+import type { Schemas } from '@/api/client'
+import type { AgentMood } from '@/components/AgentAvatar'
+
+// The face of an Agent of a list: waiting for the person first, then at work (its conversation or a task's step), then a finished
+// reply the person has not seen, then asleep. A failed reply has no face of its own; the row says it.
+export function agentMood({ activity, busy, sleep }: Pick<Schemas['AgentListItem'], 'activity' | 'busy' | 'sleep'>): AgentMood {
+  if (activity.state === 'waiting') return 'wait'
+  if (busy || activity.state === 'busy') return 'busy'
+  if (activity.state === 'done' && activity.unseen) return 'happy'
+  return sleep?.state === 'sleeping' ? 'sleep' : 'idle'
+}

@@ -167,6 +167,38 @@ func (s *Server) getAgentStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, st)
 }
 
+// markAgentSeen says the person has seen the Agent's conversation up to a reply. Only the request is checked so far;
+// nothing is stored yet, so every Agent's activity reads as seen.
+func (s *Server) markAgentSeen(w http.ResponseWriter, r *http.Request) {
+	id, err := pathUUID(r, "agentId")
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	var in apitypes.AgentSeen
+	if err = readJSON(w, r, 4096, &in); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if in.RunID == uuid.Nil {
+		s.fail(w, r, apperr.Invalid("runId", "Required. Give the ID of the newest reply the person has seen."))
+		return
+	}
+	if _, err = s.Store.GetAgent(r.Context(), id); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	run, err := s.Store.GetRun(r.Context(), in.RunID)
+	if err == nil && run.AgentID != id {
+		err = apperr.NotFound("Run")
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *Server) resetSession(w http.ResponseWriter, r *http.Request) {
 	id, err := pathUUID(r, "agentId")
 	if err != nil {

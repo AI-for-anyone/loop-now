@@ -330,8 +330,7 @@ function AgentTable({ agents }: { agents: AgentOverview[] }) {
                   <AgentAvatar
                     size="sm"
                     id={agent.agentId}
-                    busy={agent.status.busy}
-                    sleeping={!agent.status.busy && agent.status.sleep?.state === 'sleeping'}
+                    mood={agent.status.busy ? 'busy' : agent.status.sleep?.state === 'sleeping' ? 'sleep' : 'idle'}
                   />
                   <span className="flex min-w-0 flex-col leading-[1.3]">
                     <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
@@ -420,8 +419,7 @@ function AgentCardList({ agents }: { agents: AgentOverview[] }) {
                 <AgentAvatar
                   size="sm"
                   id={agent.agentId}
-                  busy={agent.status.busy}
-                  sleeping={Boolean(sleeping)}
+                  mood={agent.status.busy ? 'busy' : sleeping ? 'sleep' : 'idle'}
                 />
                 <span className="flex min-w-0 flex-1 flex-col leading-[1.3]">
                   <span title={agent.name} className="truncate text-[14px] font-semibold group-hover:underline">

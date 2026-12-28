@@ -131,7 +131,7 @@ func TestTaskReasonCodeContract(t *testing.T) {
 			}
 		}
 		summary := map[string]any{"id": uuid.NewString(), "projectId": uuid.NewString(), "number": 1, "title": "t", "status": "blocked",
-			"currentNodeRunId": nil, "currentStepId": nil, "currentStepTitle": nil, "currentAgentId": nil, "currentNodes": []any{},
+			"currentNodeRunId": nil, "currentStepId": nil, "currentStepTitle": nil, "currentAgentId": nil, "currentNodes": []any{}, "steps": []any{map[string]any{"id": "work", "state": "current"}},
 			"reason": "The task reached its limit of node visits.", "reasonCode": "visit_limit_reached", "createdAt": "2026-12-01T00:00:00Z",
 			"updatedAt": "2026-12-01T00:00:00Z", "endedAt": nil, "link": "/p/x/tasks/1", "version": 1, "branch": nil, "workspaceMode": nil}
 		if err := doc.Components.Schemas["TaskSummary"].Value.VisitJSON(summary, openapi3.EnableJSONSchema2020()); err != nil {

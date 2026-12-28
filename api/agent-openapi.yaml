@@ -3480,6 +3480,7 @@ components:
         - currentStepTitle
         - currentAgentId
         - currentNodes
+        - steps
         - reason
         - reasonCode
         - createdAt
@@ -3528,6 +3529,11 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/TaskCurrentNode'
+        steps:
+          description: "The steps of the task's workflow in the order the workflow lists them, each with how far it is: enough to draw the task's progress without its details."
+          type: array
+          items:
+            $ref: '#/components/schemas/TaskSummaryStep'
         reason:
           type:
             - string
@@ -3568,6 +3574,24 @@ components:
             - copy
             - null
       description: currentAgentId is the Agent responsible for the current node; it is kept while waiting or blocked and does not mean Pi is running. For what is actually running, see the node's messages and run status.
+    TaskSummaryStep:
+      type: object
+      additionalProperties: false
+      description: A step of the task's workflow and how far it is.
+      required:
+        - id
+        - state
+      properties:
+        id:
+          description: The step's id in the task's workflow.
+          type: string
+        state:
+          description: "current: one of the task's current nodes (currentNodes) is on this step, several inside a fork; a step done before and visited again is current again. done: its latest visit was completed. todo: not reached yet."
+          type: string
+          enum:
+            - done
+            - current
+            - todo
     TaskCurrentNode:
       type: object
       additionalProperties: false
@@ -9904,7 +9928,7 @@ components:
 
     Project:
       type: object
-      required: [id, organizationId, name, isDefault, managerAgentId, agentCount, createdAt, updatedAt]
+      required: [id, organizationId, name, isDefault, managerAgentId, agentCount, firstAgentIds, createdAt, updatedAt]
       additionalProperties: false
       properties:
         id: { type: string, format: uuid }
@@ -9921,6 +9945,11 @@ components:
           description: Number of non-deleted Agents in the project
           type: integer
           minimum: 0
+        firstAgentIds:
+          description: The first Agents of the project in the order set for them (setProjectAgentOrder), at most three; empty when it has none
+          type: array
+          maxItems: 3
+          items: { type: string, format: uuid }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
 
