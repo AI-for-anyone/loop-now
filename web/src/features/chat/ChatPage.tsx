@@ -37,7 +37,7 @@ import { useAgentCallStats } from '@/api/call-stats'
 import { useCallFigures } from './useCallFigures'
 import { ContextMeter } from './ContextMeter'
 import { stopAllBackgroundTasks, stopBackgroundTask } from '@/api/background-tasks'
-import { WaitingForApproval } from '@/features/permissions/WaitingForApproval'
+import { useApprovalAsk, useQuestionAskOnBox } from './waiting-ask'
 import { ApprovalDock } from '@/features/permissions/ApprovalDock'
 import { CreateAgentDialog } from '@/features/agents/CreateAgentDialog'
 import { inMobileApp } from '@/features/mobile/mobile-app'
@@ -61,6 +61,7 @@ function runFromHash(hash: string): string | null {
 interface ChatLocationState {
   backgroundTask?: string
   located?: boolean
+  focusMessage?: boolean
 }
 const chatState = (state: unknown): ChatLocationState => (typeof state === 'object' && state !== null ? state : {})
 const LOCATED: ChatLocationState = { located: true }
@@ -140,6 +141,11 @@ export function ChatPage() {
       void navigate({ pathname: location.pathname, search: location.search }, { replace: true, state: LOCATED })
     }
   }, [hashRun, current, locatedKey, location.key, location.pathname, location.search, navigate])
+  // Someone chose to write to this Agent from elsewhere ("New" on the left side): the cursor goes to the message box.
+  const focusMessage = chatState(location.state).focusMessage === true
+  useEffect(() => {
+    if (focusMessage) composer.current?.focus()
+  }, [focusMessage, location.key])
   // Turn numbering (contract MessagePage): how many turns come before the earliest loaded page (the last of pages); the turns are
   // numbered on from there. Unknown while the history hasn't been fetched yet.
   const turnsBefore = messages.data?.pages.at(-1)?.turnsBefore
@@ -164,12 +170,21 @@ export function ChatPage() {
   // Slash (/) commands claimed by the platform or a plugin are placed by time only in the conversation as opened this time
   // (the server keeps no command messages), and are cleared when switching Agents.
   const [commands, setCommands] = useState<{ agentId: string; id: number; at: string; command: string; result: Schemas['ConsoleCommandResult']; copyFailed: boolean }[]>([])
+  const synced = live.snapshots > 0
+  // Requests waiting for an approval: the first is docked with the message box, the others follow; the replies that asked point to them.
+  const permissionRequests = (synced ? live.permissionRequests : (status.data?.permissionRequests ?? [])).filter((request) => request.taskId === null)
+  // The newest question still open is docked with the message box unless an approval is; the conversation then only points to it.
+  const phone = usePhoneShell()
+  const openQuestion = toYou.findLast((message) => message.question?.state === 'open')
+  const boxQuestion = !phone && permissionRequests.length === 0 ? openQuestion : undefined
+  const approvalAsk = useApprovalAsk(phone ? [] : permissionRequests, agent.name)
+  const questionAsk = useQuestionAskOnBox(boxQuestion, agent.name, replyFolder)
   const inserts = [
     ...(compactionRun ? [{ key: `compaction:${compactionRun.id}`, at: runStartedAt(compactionRun), node: <CompactionNote agentId={agent.id} run={compactionRun} /> }] : []),
     ...toYou.map((message) => ({
       key: `console:${message.id}`,
       at: message.createdAt,
-      node: <ConsoleMessage message={message} agent={agent} folder={replyFolder} onReply={(m) => setReplying({ agentId: agent.id, messageId: m.id })} />,
+      node: <ConsoleMessage message={message} agent={agent} folder={replyFolder} docked={message.id === boxQuestion?.id} onReply={(m) => setReplying({ agentId: agent.id, messageId: m.id })} />,
     })),
     ...commands
       .filter((item) => item.agentId === agent.id)
@@ -177,7 +192,6 @@ export function ChatPage() {
   ]
 
   // Before a snapshot arrives, busy/idle comes from the status API and the Agent details.
-  const synced = live.snapshots > 0
   const busy = synced ? isBusy(live) : (status.data?.busy ?? agent.busy)
   // Per-item queue list: before a snapshot arrives it comes from the queue API; after that, snapshots and queue.updated are authoritative.
   const initialQueue = useAgentQueue(agent.id, !synced)
@@ -191,8 +205,6 @@ export function ChatPage() {
   const runningTasks = synced ? live.backgroundTasks : (status.data?.backgroundTasks ?? [])
   const running = runningTasks.length
   const restartNotice = running > 0 && status.data?.restartOnNextMessage ? <RestartNotice runtimeName={runtimes.name(runningTasks[0]?.runtime ?? agent.runtime)} count={running} /> : null
-  // Requests waiting for an approval: as cards in the replies that asked, and one line above the message box that leads to the first.
-  const permissionRequests = (synced ? live.permissionRequests : (status.data?.permissionRequests ?? [])).filter((request) => request.taskId === null)
   const replyRuntime = (synced ? live.current?.run : status.data?.currentRun)?.selection?.runtime ?? agent.runtime
   const stopAlso = runtimes.get(replyRuntime)?.capabilities.stopEndsBackgroundTasks ? running : 0
   const sleep = newerSleep(live, status.data ?? { sleep: null, sleepRevision: 0 }).sleep
@@ -226,7 +238,6 @@ export function ChatPage() {
 
   // The phone shell: the Agent's name and state in the top bar (its menu drops from there), ✎ for a new session, the waiting request
   // docked above the message box. Inside the phone app, this conversation is where the app opens next time.
-  const phone = usePhoneShell()
   const menuId = useId()
   const [menuOpen, setMenuOpen] = useState(false)
   const [newOpen, setNewOpen] = useState(false)
@@ -368,7 +379,7 @@ export function ChatPage() {
               onLocated={setLocatedKey}
               inserts={inserts}
               permissionRequests={permissionRequests}
-              approvalsDocked={phone}
+              approvalsDocked
               turnsBefore={turnsBefore}
               turnsTotal={turnsTotal}
               hasNewer={messages.hasPreviousPage}
@@ -407,14 +418,10 @@ export function ChatPage() {
           background={phone ? undefined : background}
           contextMeter={<ContextMeter figures={figures} phone={phone} size={phone ? 40 : 28} />}
           phone={phone ? { folderPath: folderTabPath } : undefined}
+          ask={approvalAsk ?? questionAsk}
           notice={
             <>
-              {permissionRequests.length > 0 &&
-                (phone ? (
-                  <ApprovalDock requests={permissionRequests} agentName={agent.name} />
-                ) : (
-                  <WaitingForApproval requests={permissionRequests} onLocate={(runId) => void navigate(`${location.pathname}#run-${encodeURIComponent(runId)}`)} />
-                ))}
+              {phone && permissionRequests.length > 0 && <ApprovalDock requests={permissionRequests} agentName={agent.name} />}
               {restartNotice}
             </>
           }

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { Schemas } from '@/api/client'
-import { agentParty, makeInboxMessage } from '@/test/inbox'
+import { agentParty, consoleParty, makeInboxMessage } from '@/test/inbox'
 import { firstLine, waitingThing } from './waiting'
 
 const item = (over: Partial<Schemas['InboxMessage']>): Schemas['InboxPendingItem'] => {
-  const message = makeInboxMessage({ from: agentParty('builder'), ...over })
+  const message = makeInboxMessage({ from: agentParty({ id: 'a1', name: 'builder', address: 'default/web/builder' }), to: consoleParty, ...over })
   return { message: { ...message, preview: message.text }, projectId: null }
 }
 const permission = { kind: 'permission' as const, permissionRequestId: 'p1', options: [], expiresAt: '2026-12-29T00:00:00Z', state: 'open' as const, answer: null }

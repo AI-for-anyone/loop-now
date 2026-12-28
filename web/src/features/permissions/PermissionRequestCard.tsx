@@ -8,6 +8,7 @@ import { t } from '@/i18n'
 import { useRuntimeLookup } from '@/lib/runtime'
 import { sidewaysQuery, useMediaQuery } from '@/lib/use-media-query'
 import { cn } from '@/lib/utils'
+import { browserAsks } from './approval-words'
 import { ManageRequestCard } from './ManageRequestCard'
 import { PermissionDetail } from './PermissionDetail'
 import { PermissionModeIcon } from './PermissionModePicker'
@@ -15,13 +16,6 @@ import { usePermissionAnswer, type Decision } from './usePermissionAnswer'
 
 type Request = Schemas['PermissionRequest']
 const copy = t.permissions.request
-
-// What a browser action asks, in the person's words: "leader wants to click “Publish”".
-export function browserAsks(agentName: string, browser: NonNullable<Request['browser']>): string {
-  const asks = copy.browser.asks[browser.action]
-  if (browser.target && asks) return asks(agentName, browser.target)
-  return copy.browser.asksPlain[browser.action]?.(agentName) ?? copy.asks(agentName, copy.kinds.tool)
-}
 
 const outcomeOf = (request: Pick<Request, 'state' | 'reason'>) => (request.reason && request.state === 'rejected' ? `${copy.states[request.state]} · ${copy.reason(request.reason)}` : copy.states[request.state])
 

@@ -1,9 +1,34 @@
 import type { Schemas } from '@/api/client'
 import { t } from '@/i18n'
-import { manageTitle } from './ManageRequestCard'
-import { browserAsks } from './PermissionRequestCard'
 
 type Request = Schemas['PermissionRequest']
+type Manage = Schemas['PermissionManage']
+const copy = t.permissions.request
+const m = copy.manage
+
+export const isDelete = (manage: Manage) => manage.action === 'delete_agent' || manage.action === 'delete_project'
+const makesManager = (manage: Manage) => manage.action === 'create_agent' && manage.changes.some((change) => change.field === 'manager')
+
+// The card's heading: who wants to do what, in the person's words.
+export function manageTitle(manage: Manage): string {
+  const who = manage.asker.name
+  const name = manage.target.name
+  switch (manage.action) {
+    case 'create_project':
+      return m.titles.create_project(who)
+    case 'create_agent':
+      return makesManager(manage) ? m.titles.create_manager(who) : m.titles.create_agent(who)
+    default:
+      return m.titles[manage.action](who, name)
+  }
+}
+
+// What a browser action asks, in the person's words: "leader wants to click “Publish”".
+export function browserAsks(agentName: string, browser: NonNullable<Request['browser']>): string {
+  const asks = copy.browser.asks[browser.action]
+  if (browser.target && asks) return asks(agentName, browser.target)
+  return copy.browser.asksPlain[browser.action]?.(agentName) ?? copy.asks(agentName, copy.kinds.tool)
+}
 
 // What the Agent wants, in the person's words.
 export function approvalTitle(request: Request, agentName: string): string {

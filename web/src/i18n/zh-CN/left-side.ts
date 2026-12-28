@@ -110,6 +110,7 @@ export const leftSide = {
     elsewhereAs: (outcome: string) => `已经在别处处理了：${outcome}。`,
     boxHint: '发送就是不批准，并把这句话告诉它',
     chooseHint: '选一个，或者在下面写一句',
+    questionPointer: '在下面等你回答',
     writeHint: '在下面写你的回答',
   },
   // The account menu: a dot on its row while messages from outside wait.

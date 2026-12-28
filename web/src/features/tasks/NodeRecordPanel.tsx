@@ -37,6 +37,7 @@ import { segmentedClass } from '@/lib/segmented'
 import { usePhoneShell } from '@/lib/use-media-query'
 import { cn } from '@/lib/utils'
 import { NodeMessageComposer } from './NodeMessageComposer'
+import { useApprovalAsk, useQuestionAskOnBox } from '@/features/chat/waiting-ask'
 import { QuestionDock } from './QuestionDock'
 import { NodeQueueList } from './NodeQueueList'
 import { NodeReasonBar, type NodeReasonLine } from './NodeReasonBar'
@@ -190,13 +191,18 @@ export function NodeRecordPanel({
     onDraft(draft.text.trim() ? `${draft.text}\n${text}` : text)
     if (images.length) onImages?.([...(draft.images ?? []), ...images])
   }
-  // The phone shell docks the step's open question above the message box (options as big buttons) instead of in the status band.
+  // The step's open question is docked at the message box instead of in the status band: on top of the box in one block with it, or in
+  // the phone shell above it with its options as big buttons. An approval goes first there.
   const phone = usePhoneShell()
   const openQuestion = current && node.question?.status === 'open' && node.question.canAnswer ? node.question : null
-  const questionMessage = phone && openQuestion ? inbox.data?.items.find((item) => item.message.id === openQuestion.messageId)?.message : undefined
+  const questionMessage = openQuestion && (phone || permissionRequests.length === 0) ? inbox.data?.items.find((item) => item.message.id === openQuestion.messageId)?.message : undefined
   const dockedQuestion = questionMessage && !replyTarget ? questionMessage : undefined
+  const boxRequests = phone ? [] : permissionRequests
+  const approvalAsk = useApprovalAsk(boxRequests, node.agentName)
   const statusReason = node.reason || (dockedQuestion ? null : node.question?.text) || node.sleep?.reason
   const questionFolder = useTaskNodeReplyFolder(node.question ? detail.task.id : undefined, node.question ? node.id : undefined)
+  const questionAsk = useQuestionAskOnBox(phone ? undefined : dockedQuestion, node.agentName, questionFolder)
+  const ask = approvalAsk ?? questionAsk
 
   const capture = () => {
     const el = conversation.current
@@ -521,6 +527,8 @@ export function NodeRecordPanel({
                     node={record}
                     maxImageBytes={context.data?.limits.textEdit.maxBytes ?? DEFAULT_IMAGE_PREVIEW_MAX_BYTES}
                     requests={record.id === node.id ? permissionRequests : []}
+                    requestsDocked={!phone}
+                    dockedQuestionId={phone ? undefined : dockedQuestion?.id}
                     suppressInboxError={current && record.id === node.id}
                     onMaterials={() => showMaterials(record.id)}
                     onReply={current && record.id === node.id ? (message) => setReplying({ nodeRunId: node.id, messageId: message.id }) : undefined}
@@ -548,7 +556,7 @@ export function NodeRecordPanel({
         )}
         {/* Input area: streamlined composer bar without the redundant "To:" banner; target lives in placeholder + compact details toggle. */}
         <div
-          className="flex max-h-[42dvh] min-h-0 shrink-0 flex-col overflow-y-auto border-t border-hairline bg-surface-canvas px-4 py-2.5 sm:px-5"
+          className={cn('flex min-h-0 shrink-0 flex-col overflow-y-auto border-t border-hairline bg-surface-canvas px-4 py-2.5 sm:px-5', ask ? 'max-h-[64dvh]' : 'max-h-[42dvh]')}
           data-node-draft
         >
           <div data-node-draft-inner className="mx-auto flex w-full max-w-[960px] min-w-0 flex-col gap-1.5">
@@ -568,8 +576,8 @@ export function NodeRecordPanel({
                 {t.tasks.draftChanged}
               </p>
             )}
-            {permissionRequests.length > 0 && <WaitingForApproval requests={permissionRequests} />}
-            {dockedQuestion && (
+            {phone && permissionRequests.length > 0 && <WaitingForApproval requests={permissionRequests} />}
+            {phone && dockedQuestion && (
               <QuestionDock message={dockedQuestion} agentName={node.agentName} onWrite={() => setReplying({ nodeRunId: node.id, messageId: dockedQuestion.id })} />
             )}
             <NodeMessageComposer
@@ -607,6 +615,7 @@ export function NodeRecordPanel({
               stopAlso={backgroundTasks.length}
               background={<BackgroundTasksMark tasks={backgroundTasks} stopper={backgroundStopper} hint={t.background.nodeHint} />}
               contextMeter={<ContextMeter figures={callNumbers} phone={phone} size={32} />}
+              ask={current ? ask : undefined}
               reply={current && replyTarget ? { message: replyTarget, name: node.agentName, maxBytes: context.data?.limits.maxInboxMessage, onCancel: () => setReplying(null), onDone: () => setReplying(null) } : undefined}
             />
             {draft.text && !current && (
@@ -832,6 +841,8 @@ function MessageSegment({
   suppressInboxError,
   onReply,
   requests,
+  requestsDocked,
+  dockedQuestionId,
 }: {
   detail: Schemas['TaskDetail']
   node: Node
@@ -840,6 +851,8 @@ function MessageSegment({
   suppressInboxError: boolean
   onReply?: (message: Schemas['InboxMessage']) => void
   requests: Schemas['PermissionRequest'][]
+  requestsDocked: boolean
+  dockedQuestionId?: string
 }) {
   const messages = useTaskMessages(detail.task.id, node.id)
   const inbox = useTaskInboxMessages(detail.task.id, node.id, node.agentId, node.runtimeId)
@@ -870,6 +883,7 @@ function MessageSegment({
           runtimeId={inbox.data && !nodeMessagesUnsupported(inbox.error) ? node.runtimeId : undefined}
           folder={replyFolder}
           requests={message.role === 'assistant' ? requests.filter((request) => request.runId === message.runId) : []}
+          requestsDocked={requestsDocked}
         />
       ),
     })),
@@ -907,6 +921,7 @@ function MessageSegment({
                 agent={{ id: node.agentId, name: node.agentName }}
                 folder={replyFolder}
                 answerable={answerableFor(node, record.message)}
+                docked={record.message.id === dockedQuestionId}
                 onReply={onReply}
                 meta={<Badge tone="info">{record.message.inReplyTo ? inboxCopy.reply : inboxCopy.message}</Badge>}
               >

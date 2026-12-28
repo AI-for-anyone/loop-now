@@ -1,4 +1,4 @@
-import { useImperativeHandle, useRef, useState, type Ref } from 'react'
+import { useImperativeHandle, useRef, type Ref } from 'react'
 import { CircleQuestionMarkIcon, LoaderCircleIcon } from 'lucide-react'
 import type { Schemas } from '@/api/client'
 import { ErrorAlert } from '@/components/ErrorAlert'
@@ -7,33 +7,14 @@ import type { BoxAskHandle } from '@/features/chat/box-ask'
 import type { ReplyFolderContext } from '@/features/chat/local-images'
 import { Markdown } from '@/features/chat/Markdown'
 import { MessageImages } from '@/features/images/MessageImages'
-import { askButtonClass } from '@/features/permissions/ApprovalAsk'
+import { askButtonClass, askChoiceClass } from '@/features/permissions/ApprovalAsk'
 import { t } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { isOneLine } from './question-words'
-import { isTerminalAnswerError, useAnswerQuestion, useReadOnView } from './useAnswerQuestion'
+import { useReadOnView } from './useAnswerQuestion'
+import { useQuestionAsk } from './useQuestionAsk'
 
 type Message = Schemas['InboxMessage']
-
-// Answering one question, by an option or in own words. answer resolves with whether it is settled now (answered here, or it can no
-// longer be answered); a failed send keeps it open, with the error.
-export function useQuestionAsk(message: Message) {
-  const { submit, error } = useAnswerQuestion()
-  const [sending, setSending] = useState<string | null>(null)
-  const answer = async (input: { optionId?: string; text?: string }): Promise<'answered' | 'closed' | 'failed'> => {
-    if (sending !== null) return 'failed'
-    setSending(input.optionId ?? '')
-    try {
-      await submit(message, input)
-      return 'answered'
-    } catch (cause) {
-      return isTerminalAnswerError(cause) ? 'closed' : 'failed'
-    } finally {
-      setSending(null)
-    }
-  }
-  return { sending, error, answer }
-}
 
 // The question in full: its text as Markdown, and its images.
 export function QuestionText({ message, folder, className }: { message: Message; folder?: ReplyFolderContext; className?: string }) {
@@ -50,7 +31,7 @@ export function QuestionOptions({ options, sending, numbered = false, onChoose }
   return (
     <>
       {options.map((option, index) => (
-        <Button key={option.id} type="button" size="sm" variant="secondary" disabled={sending !== null} onClick={() => onChoose(option.id)} className={cn(askButtonClass, 'h-auto min-h-8 max-w-full py-1.5 text-left whitespace-normal [overflow-wrap:anywhere]')}>
+        <Button key={option.id} type="button" size="sm" variant="secondary" disabled={sending !== null} onClick={() => onChoose(option.id)} className={cn(askButtonClass, askChoiceClass, 'h-auto min-h-8 max-w-full py-1.5 text-left whitespace-normal [overflow-wrap:anywhere]')}>
           {sending === option.id ? (
             <LoaderCircleIcon aria-hidden="true" className="riso-spin motion-reduce:animate-none" strokeWidth={3} />
           ) : (
@@ -73,7 +54,7 @@ export function QuestionBoxAsk({ ref, message, agentName, folder }: { ref?: Ref<
   const options = message.question?.options ?? []
   const short = isOneLine(message)
   return (
-    <section ref={box} aria-label={t.leftSide.waiting.kinds.question} data-question-dock={message.id} className="grid grid-cols-[32px_minmax(0,1fr)] gap-x-3 gap-y-2 p-4">
+    <section ref={box} aria-label={t.leftSide.waiting.kinds.question} data-question-dock={message.id} className="grid grid-cols-[32px_minmax(0,1fr)] gap-x-3 gap-y-2 px-3.5 py-4">
       <span aria-hidden="true" className="grid size-8 place-items-center rounded-[8px] bg-attention text-attention-fg">
         <CircleQuestionMarkIcon className="size-4" strokeWidth={2} />
       </span>

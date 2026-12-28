@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
@@ -12,7 +12,8 @@ import { AgentAvatar } from '@/components/AgentAvatar'
 import { ErrorAlert } from '@/components/ErrorAlert'
 import { Button } from '@/components/ui/button'
 import { isOneLine } from '@/features/console-inbox/question-words'
-import { QuestionOptions, QuestionText, useQuestionAsk } from '@/features/console-inbox/QuestionAsk'
+import { QuestionOptions, QuestionText } from '@/features/console-inbox/QuestionAsk'
+import { useQuestionAsk } from '@/features/console-inbox/useQuestionAsk'
 import { ApprovalButtons, ApprovalDetail, askButtonClass } from '@/features/permissions/ApprovalAsk'
 import { approvalTitle } from '@/features/permissions/approval-words'
 import { usePermissionAnswer } from '@/features/permissions/usePermissionAnswer'
@@ -99,7 +100,7 @@ function WriteField({ label, value, disabled, hint, onChange, onSend }: { label:
 }
 
 const OpenButton = ({ task, onOpen }: { task: boolean; onOpen: () => void }) => (
-  <Button type="button" size="sm" variant="ghost" onClick={onOpen} className={`${askButtonClass} ml-auto`}>
+  <Button type="button" size="sm" variant="ghost" onClick={onOpen} className={`${askButtonClass} -mr-2 ml-auto px-2`}>
     {task ? text.openTask : text.openChat}
   </Button>
 )
@@ -144,11 +145,12 @@ function FoundApproval({ requests, error, fetching, queryKey, ...props }: CardPr
   if (found && !request) setRequest(found)
   const [asked, setAsked] = useState(false)
   const missing = requests !== undefined && !request
+  const asking = useRef(false)
   useEffect(() => {
-    if (!missing || asked) return
-    setAsked(true)
-    void client.invalidateQueries({ queryKey })
-  }, [missing, asked, client, queryKey])
+    if (!missing || asking.current) return
+    asking.current = true
+    void client.invalidateQueries({ queryKey }).finally(() => setAsked(true))
+  }, [missing, client, queryKey])
   if (request) return <RequestCard {...props} request={request} />
   return <CardNote {...props}>{error ? <ErrorAlert error={error} /> : missing && asked && !fetching ? text.gone : text.loading}</CardNote>
 }
@@ -187,7 +189,7 @@ function QuestionCard(props: CardProps) {
 
 function OpenQuestion({ thing, task, draft, onDraft, onSettled, onSending, onOpen, titleId, message }: CardProps & { message: Schemas['InboxMessage'] }) {
   const { sending, error, answer } = useQuestionAsk(message)
-  const options = message.question?.options ?? []
+  const options = useMemo(() => message.question?.options ?? [], [message])
   useEffect(() => onSending(sending !== null), [sending, onSending])
   const send = (input: { optionId?: string; text?: string }) =>
     void answer(input).then((result) => {

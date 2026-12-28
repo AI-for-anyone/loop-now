@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ArrowUpIcon, FileIcon, ImageIcon, PlusIcon, SlashIcon, TriangleAlertIcon, ZapIcon } from 'lucide-react'
-import { Link, useLocation } from 'react-router'
+import { Link } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { ErrorAlert } from '@/components/ErrorAlert'
@@ -32,6 +32,7 @@ import { SlashCommandMenu } from './SlashCommandMenu'
 export interface ComposerHandle {
   refill: (text: string, images: ImageDraft[]) => void
   resume: (sessionId: string) => void
+  focus: () => void
 }
 
 // Stop the current reply: when busy and the input box is empty, the send button turns into a stop button.
@@ -228,12 +229,6 @@ export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBy
   useEffect(() => {
     if (replyId) editorRef.current?.focus()
   }, [replyId])
-  // Someone chose to write to this Agent from elsewhere ("New" on the left side): the cursor is in the box.
-  const { key: locationKey, state: locationState } = useLocation()
-  const focusMessage = typeof locationState === 'object' && locationState !== null && 'focusMessage' in locationState
-  useEffect(() => {
-    if (focusMessage) editorRef.current?.focus()
-  }, [focusMessage, locationKey])
 
   useImperativeHandle(ref, () => ({
     refill: (value, drafts) => {
@@ -250,6 +245,7 @@ export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBy
       setCaret(Number.MAX_SAFE_INTEGER)
       setConfirmResume(true)
     },
+    focus: () => editorRef.current?.focus(),
   }), [replyId, setImages, setText, text])
 
   // After completing a command, put the caret after the whitespace following the command.

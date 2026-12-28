@@ -222,6 +222,49 @@ export function agentStatus(state: AgentState): Schemas['AgentStatus'] {
   }
 }
 
+// What the Agent does or did, as its row on the left side says it.
+function agentActivity(state: AgentState): Schemas['AgentActivity'] {
+  const none = { kind: null, at: null, text: null, runId: null, task: null, unseen: false }
+  const request = state.permissionRequests[0]
+  if (request) return { ...none, state: 'waiting', kind: 'approval', at: request.createdAt, text: request.title, runId: request.runId }
+  if (state.current) return { ...none, state: 'busy', at: state.current.startedAt, runId: state.current.id }
+  for (const { task } of tasks.values()) {
+    const step = task.status === 'running' ? task.currentNodes.find(({ agentId }) => agentId === state.agent.id) : undefined
+    if (step) return { ...none, state: 'busy', at: task.updatedAt, task: { id: task.id, number: task.number, title: task.title, stepTitle: step.stepTitle } }
+  }
+  const last = state.messages.findLast(({ role }) => role === 'assistant')
+  if (!last) return { ...none, state: 'none' }
+  const line = last.text.split('\n').find((part) => part.trim())?.replace(/[*`#]/g, '').trim() ?? ''
+  return { ...none, state: 'done', at: last.run.endedAt, text: line.slice(0, 160) || null, runId: last.run.id }
+}
+
+// The approval builder waits for, as the question the server sends the person about it.
+export function pendingQuestions(): Schemas['InboxPending'] {
+  const asking = [...agents.values()].flatMap(({ agent, permissionRequests }) => permissionRequests.map((request) => ({ agent, request })))
+  return {
+    questions: asking.map(({ agent, request }) => ({
+      projectId: agent.projectId,
+      message: {
+        id: request.id,
+        threadId: request.id,
+        inReplyTo: null,
+        from: { kind: 'agent', id: agent.id, address: agent.address, name: agent.name, deleted: false, pluginId: null, channelId: null },
+        to: { kind: 'console', id: null, address: '@console', name: 'Console', deleted: false, pluginId: null, channelId: null },
+        preview: `Permission request (in a reply, command): ${request.title}`,
+        whenBusy: null,
+        createdAt: request.createdAt,
+        readAt: null,
+        cancelledAt: null,
+        question: { kind: 'permission', permissionRequestId: request.id, options: [], expiresAt: new Date(opened + 24 * 60 * 60_000).toISOString(), state: 'open', answer: null },
+        task: null,
+      },
+    })),
+    unread: [],
+    byAgent: asking.map(({ agent }) => ({ agentId: agent.id, projectId: agent.projectId, questions: 1, unread: 0 })),
+    byTask: [],
+  }
+}
+
 export function agentListItem(state: AgentState): Schemas['AgentListItem'] {
   const { agent } = state
   return {
@@ -238,7 +281,7 @@ export function agentListItem(state: AgentState): Schemas['AgentListItem'] {
     configVersion: agent.configVersion,
     busy: state.current !== null,
     backgroundTaskCount: 0,
-    activity: { state: 'none', kind: null, at: null, text: null, runId: null, task: null, unseen: false },
+    activity: agentActivity(state),
     sessionState: agent.session.state,
     createdAt: agent.createdAt,
     updatedAt: agent.updatedAt,
@@ -336,7 +379,7 @@ function currentTask(): Schemas['TaskDetail'] {
       currentStepTitle: t.reviewTitle,
       currentAgentId: ids.reviewer,
       currentNodes: [{ nodeRunId: ids.reviewNode, stepId: 'review', stepTitle: t.reviewTitle, agentId: ids.reviewer, branch: null }],
-      steps: [{ id: 'build', state: 'done' }, { id: 'review', state: 'current' }],
+      steps: [{ id: 'build', state: 'done' }, { id: 'review', state: 'current' }, { id: 'pr', state: 'todo' }],
       reason: null,
       reasonCode: null,
       createdAt: ago(43),

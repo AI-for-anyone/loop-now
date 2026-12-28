@@ -28,6 +28,7 @@ import { useRuntimeLookup } from '@/lib/runtime'
 import { MessageRuler } from './MessageRuler'
 import { turnPreview, useVisibleTurns } from './ruler'
 import { getChatScrollTop, setChatScrollTop } from './draft-store'
+import { useMarkSeen } from './use-mark-seen'
 import { FoldToggleContext } from './long-message-fold'
 import { LocatedTaskContext } from './tool-list-context'
 import { readFirstRunDone } from '@/features/onboarding/done-marker'
@@ -89,7 +90,7 @@ function ReplyBubble({
   openRecord: boolean
   turnNumber: number | null
   requests?: Schemas['PermissionRequest'][]
-  // The phone shell docks waiting requests above the message box: the reply only points to them.
+  // Waiting requests are docked with the message box: the reply only points to them.
   approvalsDocked?: boolean
   folder?: ReplyFolderContext
 }) {
@@ -259,7 +260,7 @@ interface MessageListProps {
   inserts?: TimelineInsert[]
   // Permission requests waiting for an answer; each shows in the reply that asked.
   permissionRequests?: Schemas['PermissionRequest'][]
-  // The requests are docked above the message box (the phone shell); replies only point to them.
+  // The requests are docked with the message box; replies only point to them.
   approvalsDocked?: boolean
   // Turn numbering (contract MessagePage): how many turns come before the first loaded turn, taken from turnsBefore of the earliest
   // loaded page; numbering here continues from it.
@@ -455,6 +456,11 @@ export function MessageList({
     setScrolledUp(true)
     if (targetRunId === null) setChatScrollTop(agent.id, el.scrollTop)
   }, [agent.id, targetRunId, hasNewer])
+
+  // Seen: after the scroll above, so the newest reply is where the person sees it.
+  const newest = turns.at(-1)
+  const ended = newest && !hasNewer && !imported(newest) && (newest.run.status === 'completed' || newest.run.status === 'failed' || newest.run.status === 'interrupted')
+  useMarkSeen(agent.id, ended ? newest.run.id : null, container, scrolledUp)
 
   const placed = placeInserts(turns, inserts, hasOlder, hasNewer)
   const firstNumber = turnsBefore === undefined ? null : turnsBefore + 1

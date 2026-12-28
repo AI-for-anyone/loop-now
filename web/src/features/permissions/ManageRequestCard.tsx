@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input'
 import { t } from '@/i18n'
 import { useRuntimeLookup } from '@/lib/runtime'
 import { cn } from '@/lib/utils'
+import { isDelete, manageTitle } from './approval-words'
 import { PermissionModeIcon } from './PermissionModePicker'
 import { promptDiff, type DiffLine } from './prompt-diff'
 import { usePermissionAnswer } from './usePermissionAnswer'
@@ -18,23 +19,6 @@ type Change = Schemas['PermissionManageChange']
 type Mode = Schemas['PermissionMode']
 const copy = t.permissions.request
 const m = copy.manage
-
-export const isDelete = (manage: Manage) => manage.action === 'delete_agent' || manage.action === 'delete_project'
-const makesManager = (manage: Manage) => manage.action === 'create_agent' && manage.changes.some((change) => change.field === 'manager')
-
-// The card's heading: who wants to do what, in the person's words.
-export function manageTitle(manage: Manage): string {
-  const who = manage.asker.name
-  const name = manage.target.name
-  switch (manage.action) {
-    case 'create_project':
-      return m.titles.create_project(who)
-    case 'create_agent':
-      return makesManager(manage) ? m.titles.create_manager(who) : m.titles.create_agent(who)
-    default:
-      return m.titles[manage.action](who, name)
-  }
-}
 
 // Who asks: a global Agent, a project's Manager, or another Agent of a project.
 function askerOf(manage: Manage): string {

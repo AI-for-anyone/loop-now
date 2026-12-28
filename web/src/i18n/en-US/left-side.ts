@@ -113,6 +113,7 @@ export const leftSide: Messages['leftSide'] = {
     elsewhereAs: (outcome) => `Already answered elsewhere: ${outcome}.`,
     boxHint: 'Sending rejects it and tells the Agent this',
     chooseHint: 'Pick one, or write below',
+    questionPointer: 'Waiting for your answer below',
     writeHint: 'Write your answer below',
   },
   outside: (count) => (count === 1 ? '1 new message from outside' : `${count} new messages from outside`),

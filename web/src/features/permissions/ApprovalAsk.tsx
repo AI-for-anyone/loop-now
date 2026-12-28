@@ -6,8 +6,8 @@ import { Button } from '@/components/ui/button'
 import type { BoxAskHandle } from '@/features/chat/box-ask'
 import { t } from '@/i18n'
 import { cn } from '@/lib/utils'
-import { approvalTitle, isShort, isSaidBy } from './approval-words'
-import { isDelete, ManageDetail } from './ManageRequestCard'
+import { approvalTitle, isDelete, isShort, isSaidBy } from './approval-words'
+import { ManageDetail } from './ManageRequestCard'
 import { PermissionDetail } from './PermissionDetail'
 import { usePermissionAnswer, type Decision, type PermissionAnswer } from './usePermissionAnswer'
 
@@ -15,6 +15,8 @@ type Request = Schemas['PermissionRequest']
 const copy = t.permissions.request
 
 export const askButtonClass = 'h-8 rounded-[8px] px-4 text-[13px] leading-5'
+// A choice next to the main one: a raised surface, without an outline.
+export const askChoiceClass = 'border-transparent bg-surface-raised shadow-none hover:border-transparent hover:bg-surface-active'
 
 // What is asked for in full: the command, the change to the files, the tool's input, or the change to an Agent or a project. It scrolls
 // inside itself, so the buttons stay in place.
@@ -52,7 +54,7 @@ export function ApprovalButtons({ request, answer, reason = '', approveLast = fa
       disabled={sending !== null}
       title={decision === 'approve_site' && browser ? copy.browser.approveSiteHint(browser.site) : undefined}
       onClick={() => void answer.answer(decision, decision === 'reject' ? reason.trim() || undefined : undefined)}
-      className={askButtonClass}
+      className={cn(askButtonClass, decision !== 'approve' && askChoiceClass)}
     >
       {sending === decision && <LoaderCircleIcon aria-hidden="true" className="riso-spin motion-reduce:animate-none" strokeWidth={3} />}
       {label(decision)}
@@ -77,7 +79,7 @@ export function ApprovalBoxAsk({ ref, request, agentName, position }: { ref?: Re
   const short = !request.manage && !request.browser && isShort(what)
   const why = !request.browser && !request.manage && !isSaidBy(what, request.title) ? request.title : null
   return (
-    <section aria-label={copy.label} data-approval-dock data-permission-request={request.id} data-state={done?.state ?? 'pending'} className="grid grid-cols-[32px_minmax(0,1fr)] gap-x-3 gap-y-3 p-4">
+    <section aria-label={copy.label} data-approval-dock data-permission-request={request.id} data-state={done?.state ?? 'pending'} className="grid grid-cols-[32px_minmax(0,1fr)] gap-x-3 gap-y-3 px-3.5 py-4">
       <span aria-hidden="true" className="grid size-8 place-items-center rounded-[8px] bg-attention text-attention-fg">
         <HandIcon className="size-4" strokeWidth={2} />
       </span>

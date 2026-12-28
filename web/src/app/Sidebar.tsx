@@ -66,7 +66,7 @@ export function Sidebar({
   const [creatingProject, setCreatingProject] = useState(false)
   const platformHeadingId = useId()
   const now = useNow(30_000)
-  const tree = useLeftTree(projects)
+  const { activeRowRef, treeRef, ...tree } = useLeftTree(projects)
   const { here, reachable, projectList, reorder } = tree
   const tasks = useActiveTasks().data
 
@@ -76,12 +76,9 @@ export function Sidebar({
   const waitingAgents = useMemo(() => new Set(waiting.flatMap(({ agentId }) => (agentId ? [agentId] : []))), [waiting])
   const waitingProjects = useMemo(() => new Set((pending?.questions ?? []).flatMap(({ projectId }) => (projectId ? [projectId] : []))), [pending])
 
-  const names = useMemo(() => {
-    const map = new Map<string, string>()
-    for (const { data } of tree.projectAgents) for (const agent of data?.agents ?? []) map.set(agent.id, agent.name)
-    for (const agent of tree.platformAgents) map.set(agent.id, agent.name)
-    return map
-  }, [tree.projectAgents, tree.platformAgents])
+  const names = new Map<string, string>()
+  for (const { data } of tree.projectAgents) for (const agent of data?.agents ?? []) names.set(agent.id, agent.name)
+  for (const agent of tree.platformAgents) names.set(agent.id, agent.name)
   const nameOf = (agentId: string) => names.get(agentId)
 
   const offline = !projects && (!reachable || isUnreachable(projectsError))
@@ -138,7 +135,7 @@ export function Sidebar({
       </div>
 
       {/* Positioned so sr-only text inside rows scrolls with the list instead of stretching the page. */}
-      <div ref={tree.treeRef} data-sidebar-scroll className="no-scrollbar relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-2 pb-4">
+      <div ref={treeRef} data-sidebar-scroll className="no-scrollbar relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-2 pb-4">
         {offline ? (
           <SidebarSkeleton />
         ) : (
@@ -186,7 +183,7 @@ export function Sidebar({
                       waits={waitingProjects.has(project.id)}
                       waitingAgents={waitingAgents}
                       reachable={reachable}
-                      rowRef={tree.activeRowRef}
+                      rowRef={activeRowRef}
                       onToggle={tree.toggleProject}
                       onCreateAgent={(target) => setCreatingAgent({ kind: 'project', project: target })}
                       onSelect={onClose}
@@ -199,7 +196,7 @@ export function Sidebar({
                         unread={unread.tasks}
                         now={now}
                         currentTaskId={mine ? here.taskId : null}
-                        rowRef={tree.activeRowRef}
+                        rowRef={activeRowRef}
                         onSelect={onClose}
                       />
                       {list.length > 0 && (
@@ -211,7 +208,7 @@ export function Sidebar({
                           unread={unread.agents}
                           now={now}
                           currentAgentId={mine ? here.projectAgentId : null}
-                          rowRef={tree.activeRowRef}
+                          rowRef={activeRowRef}
                           reorder={reorder}
                           onSelect={onClose}
                         />
@@ -251,7 +248,7 @@ export function Sidebar({
                   unread={unread.agents}
                   now={now}
                   currentAgentId={here.platformAgentId}
-                  rowRef={tree.activeRowRef}
+                  rowRef={activeRowRef}
                   reorder={reorder}
                   onSelect={onClose}
                 />
