@@ -4,14 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
 	"github.com/google/uuid"
 
+	"loop-now/internal/server/agentactivity"
 	"loop-now/internal/server/agentconfig"
 	"loop-now/internal/server/apitypes"
 	"loop-now/internal/server/apperr"
+	"loop-now/internal/server/auth"
 	"loop-now/internal/server/coord"
 	"loop-now/internal/server/store"
 )
@@ -243,11 +246,42 @@ func (s *Server) writeAgentList(w http.ResponseWriter, r *http.Request, scope st
 		s.fail(w, r, err)
 		return
 	}
-	out := apitypes.AgentList{Agents: make([]apitypes.AgentListItem, 0, len(items))}
-	for _, it := range items {
-		out.Agents = append(out.Agents, apitypes.FromAgentListItem(it))
+	out, err := s.agentList(r.Context(), items)
+	if err != nil {
+		s.fail(w, r, err)
+		return
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// agentList is the answer that lists the Agents, each with what it does now or did last. A plugin sees of that what its
+// scopes allow: the words of a run need runs.read, a task needs tasks.read.
+func (s *Server) agentList(ctx context.Context, items []store.AgentListItem) (apitypes.AgentList, error) {
+	ids := make([]uuid.UUID, len(items))
+	for i, it := range items {
+		ids[i] = it.ID
+	}
+	activities, err := s.Store.AgentActivities(ctx, ids)
+	if err != nil {
+		return apitypes.AgentList{}, err
+	}
+	p, _ := auth.From(ctx)
+	hidden := func(scope string) bool { return p.Kind == auth.KindPlugin && !slices.Contains(p.Scopes, scope) }
+	out := apitypes.AgentList{Agents: make([]apitypes.AgentListItem, 0, len(items))}
+	for _, it := range items {
+		a := activities[it.ID]
+		if hidden("runs.read") {
+			a.Text = ""
+			if a.State == agentactivity.StateBusy {
+				a.Kind = "" // it names what the text says
+			}
+		}
+		if hidden("tasks.read") {
+			a.Task = nil
+		}
+		out.Agents = append(out.Agents, apitypes.FromAgentListItem(it, a))
+	}
+	return out, nil
 }
 
 func (s *Server) createAgentIn(w http.ResponseWriter, r *http.Request, scope store.Scope) {
