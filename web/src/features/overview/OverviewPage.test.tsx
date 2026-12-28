@@ -14,7 +14,7 @@ const section = (name: string) => screen.getByRole('region', { name })
 const tab = (name: string | RegExp) => screen.getByRole('tab', { name })
 
 describe('Overview page entry', () => {
-  it('opening the root address shows the overview: KPI strip, SubNav tabs, the sidebar in the global scope, and “Overview” is current', async () => {
+  it('opening the root address shows the overview: KPI strip, SubNav tabs, the sidebar in the global scope, and no row of the left side is current', async () => {
     const { snapshot, user } = await renderOverview()
     await snapshot([makeAgentOverview()])
     expect(screen.getByRole('list', { name: 'Run status summary' })).toBeInTheDocument()
@@ -30,9 +30,7 @@ describe('Overview page entry', () => {
 
     expect(screen.queryByRole('button', { name: /Switch scope/i })).toBeNull()
     const links = within(screen.getByRole('navigation', { name: 'Main navigation' })).getAllByRole('link')
-    expect(links[1]).toHaveTextContent('Overview')
-    expect(links[1]).toHaveAttribute('aria-current', 'page')
-    expect(links.filter((link) => link.getAttribute('aria-current') === 'page')).toHaveLength(1)
+    expect(links.filter((link) => link.getAttribute('aria-current') === 'page')).toEqual([])
   })
 
   it('the overview content area does not show service health; the sidebar connection status shows as usual', async () => {

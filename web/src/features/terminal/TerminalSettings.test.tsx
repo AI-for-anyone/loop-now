@@ -8,7 +8,7 @@ import type { DesktopConfirmRequest, DesktopConfirmResult } from '@/features/des
 import { apiUrl, context, errorBody } from '@/test/api'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
-import { baseHandlers, sidebar } from '@/test/shell'
+import { baseHandlers, userMenuButton } from '@/test/shell'
 
 afterEach(() => {
   delete window.loopNowDesktop
@@ -59,14 +59,18 @@ describe('Settings › Terminal', () => {
     const toggle = await screen.findByRole('switch', { name: 'Allow the terminal' })
     expect(toggle).toHaveAttribute('aria-checked', 'false')
     expect(screen.getByText(/asks for Touch ID or your login password/)).toBeInTheDocument()
-    expect(within(sidebar()).queryByRole('link', { name: 'Terminal' })).toBeNull()
+    await user.click(userMenuButton())
+    await screen.findByRole('menuitem', { name: 'Tasks' })
+    expect(screen.queryByRole('menuitem', { name: 'Terminal' })).toBeNull()
+    await user.keyboard('{Escape}')
 
     await user.click(toggle)
     await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'true'))
     expect(confirm).toHaveBeenCalledWith({ action: 'enable_terminal' })
     expect(puts).toEqual([{ enabled: true, confirmation: 'ok-token' }])
-    // The sidebar gets its Terminal entry once it may be used.
-    expect(await within(sidebar()).findByRole('link', { name: 'Terminal' })).toHaveAttribute('href', '/terminal')
+    // The account menu gets its Terminal entry once it may be used.
+    await user.click(userMenuButton())
+    expect(await screen.findByRole('menuitem', { name: 'Terminal' })).toBeInTheDocument()
   })
 
   it('changes nothing when the confirmation is cancelled or did not come through', async () => {
