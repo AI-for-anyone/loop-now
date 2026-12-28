@@ -1,81 +1,207 @@
 <script setup lang="ts">
-// A task moving through its workflow: the gold block leaves the plan, splits in two for the steps that run together,
-// goes round once more when the review sends the work back, and ends in the merge. Two drawings of the same task, wide
-// and tall; home.css shows the one that fits and moves the blocks (offset-path, no script).
+// One big task from start to end (flow.ts), drawn as a bundle of light that splits, curls back and comes together
+// (flow3d.ts). This component keeps the clock, sets the steps' names over the drawing and the line below it. It runs
+// only while it is in sight. The drawing's script is fetched when the section comes near; without WebGL a picture takes
+// its place, and someone who asked for less motion gets one still moment.
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { withBase } from 'vitepress'
 import type { HomeCopy } from './copy'
+import { DONE, LENGTH, OUT, STILL, answered, captionTimes, stateOf, stepIds, steps, viewAt, worked, type AskId, type Step, type StepId, type StepState } from './flow'
+import type { Flow } from './flow3d'
 
-const props = defineProps<{ copy: HomeCopy['tasks'] }>()
+defineProps<{ copy: HomeCopy['tasks'] }>()
 
-interface Step {
-  id: keyof HomeCopy['tasks']['steps']
-  x: number
-  y: number
-  by: string
+const box = ref<HTMLElement>()
+const canvas = ref<HTMLCanvasElement>()
+const names = ref<HTMLElement[]>([])
+const icons = shallowRef<(typeof import('./cli-icons'))['cliIcons']>()
+const flat = ref(false)
+const ready = ref(false)
+
+const step = (id: StepId) => steps[id] as Step
+
+// What the words over and under the drawing say. It changes a few dozen times in a run; the names' places, on every
+// frame, are set without rendering the component again.
+interface Words {
+  states: Record<StepId, StepState>
+  caption: number
+  done: number
+  working: number
+  asked: AskId | ''
+  answered: boolean
 }
-interface Drawing {
-  kind: 'wide' | 'tall'
-  box: string
-  step: [width: number, height: number]
-  rails: string[]
-  steps: Step[]
-  back: [number, number]
-  pass: [number, number]
-}
-
-const drawings: Drawing[] = [
-  {
-    kind: 'wide',
-    box: '0 0 1240 470',
-    step: [190, 92],
-    rails: ['M120 200H200Q250 200 250 150V130Q250 80 300 80H560Q610 80 610 130V150Q610 200 660 200H1120', 'M120 200H200Q250 200 250 250V270Q250 320 300 320H560Q610 320 610 270V250Q610 200 660 200', 'M730 200V350Q730 390 770 390H860Q900 390 900 350V240Q900 200 860 200H730'],
-    steps: [
-      { id: 'plan', x: 120, y: 200, by: 'Claude Code' },
-      { id: 'backend', x: 430, y: 80, by: 'Codex' },
-      { id: 'web', x: 430, y: 320, by: 'Claude Code' },
-      { id: 'review', x: 730, y: 200, by: 'Grok' },
-      { id: 'fix', x: 815, y: 390, by: 'Codex' },
-      { id: 'merge', x: 1120, y: 200, by: 'Claude Code' }
-    ],
-    back: [815, 294],
-    pass: [962, 172]
-  },
-  {
-    kind: 'tall',
-    box: '0 0 360 640',
-    step: [150, 74],
-    rails: ['M180 50V90Q180 120 150 120H125Q95 120 95 150V230Q95 260 125 260H150Q180 260 180 290V590', 'M180 50V90Q180 120 210 120H235Q265 120 265 150V230Q265 260 235 260H210Q180 260 180 290', 'M180 340V430Q180 455 205 455H255Q280 455 280 430V365Q280 340 255 340H180'],
-    steps: [
-      { id: 'plan', x: 180, y: 50, by: 'Claude Code' },
-      { id: 'backend', x: 95, y: 190, by: 'Codex' },
-      { id: 'web', x: 265, y: 190, by: 'Claude Code' },
-      { id: 'review', x: 130, y: 340, by: 'Grok' },
-      { id: 'fix', x: 265, y: 455, by: 'Codex' },
-      { id: 'merge', x: 180, y: 590, by: 'Claude Code' }
-    ],
-    back: [160, 412],
-    pass: [160, 520]
+function wordsAt(time: number): Words {
+  const states = Object.fromEntries(stepIds.map((id) => [id, stateOf(id, time)])) as Record<StepId, StepState>
+  const open = (['pick', 'launch'] as const).find((id) => states[id] === 'busy')
+  return {
+    states,
+    caption: captionTimes.findLastIndex((from) => time >= from),
+    done: worked.filter((id) => states[id] === 'done' || states[id] === 'failed').length,
+    // An agent counts from the moment the work is on its way to it.
+    working: new Set(worked.filter((id) => step(id).runs.some((run) => time >= run.from - 0.45 && time < run.to)).map((id) => step(id).agent)).size,
+    asked: open ?? '',
+    answered: !!open && time >= answered[open]
   }
-]
+}
+const words = shallowRef(wordsAt(0))
+const said = (w: Words) => [Object.values(w.states).join(), w.caption, w.done, w.working, w.asked, w.answered].join()
+const asks = computed(() => stepIds.filter((id): id is AskId => id in answered))
+
+let flow: Flow | null = null
+let time = 0
+let last = 0
+let frame = 0
+let sharp = 1
+let slow = 0
+let calm = false
+let left = false
+const pointer = { x: 0, y: 0, nowX: 0, nowY: 0 }
+const undo: (() => void)[] = []
+
+function paint() {
+  if (!flow || !box.value) return
+  const { clientWidth: width, clientHeight: height } = canvas.value!
+  const view = viewAt(time, width, height)
+  view.turn += pointer.nowX * 0.16
+  view.tilt += pointer.nowY * 0.08
+  flow.draw(time, view)
+
+  const next = wordsAt(time)
+  if (said(next) !== said(words.value)) words.value = next
+  // The names leave before the camera moves away to show the whole task, and return with the next run.
+  const spoken = calm ? 1 : Math.min(1, time / 0.5) * Math.max(0, Math.min(1, DONE + 1 - time))
+  const rim = Math.min(90, width * 0.13)
+  names.value.forEach((name) => {
+    const id = name.dataset.step as StepId
+    const { x, y, scale } = flow!.place(id)
+    const shown = Math.max(0, Math.min(1, (Math.min(x, width - x) + 8) / rim))
+    name.style.opacity = shown.toFixed(2)
+    name.style.visibility = shown ? '' : 'hidden'
+    name.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) scale(${Math.max(0.85, Math.min(1.2, scale)).toFixed(3)})`
+    const now = step(id).runs.find((run) => time >= run.from && time < run.to)
+    if (now) name.style.setProperty('--done', ((time - now.from) / (now.to - now.from)).toFixed(3))
+  })
+  box.value.style.setProperty('--spoken', spoken.toFixed(2))
+}
+
+function tick(ms: number) {
+  frame = requestAnimationFrame(tick)
+  const passed = last ? (ms - last) / 1000 : 1 / 60
+  last = ms
+  // A device that cannot keep up gets fewer pixels rather than fewer frames.
+  slow = passed > 1 / 40 ? slow + 1 : Math.max(0, slow - 0.5)
+  if (slow > 24 && sharp > 0.5) {
+    sharp *= 0.75
+    slow = 0
+    flow!.resize(sharp)
+  }
+  time = (time + Math.min(passed, 0.1)) % LENGTH
+  pointer.nowX += (pointer.x - pointer.nowX) * 0.06
+  pointer.nowY += (pointer.y - pointer.nowY) * 0.06
+  paint()
+}
+function rest() {
+  cancelAnimationFrame(frame)
+  frame = last = slow = 0
+}
+
+async function begin() {
+  const [{ createFlow }, { cliIcons }] = await Promise.all([import('./flow3d'), import('./cli-icons')])
+  if (left || !canvas.value) return
+  const lost = () => {
+    rest()
+    flat.value = true
+    ready.value = false
+  }
+  flow = createFlow(canvas.value, { threads: window.innerWidth < 760 ? 60 : 90, onLost: lost })
+  if (!flow) return lost()
+  icons.value = cliIcons
+  ready.value = true
+  if (calm) words.value = wordsAt((time = STILL))
+  // Also runs once at the start, after the names are in the page.
+  const sized = new ResizeObserver(() => {
+    if (flat.value) return
+    flow!.resize(sharp)
+    if (!frame) paint()
+  })
+  sized.observe(canvas.value)
+  undo.push(() => sized.disconnect())
+  if (calm) return
+  const seen = new IntersectionObserver(
+    (entries) => {
+      rest()
+      if (entries[entries.length - 1]!.isIntersecting && !flat.value) frame = requestAnimationFrame(tick)
+    },
+    { threshold: 0.2 }
+  )
+  seen.observe(canvas.value)
+  undo.push(() => seen.disconnect())
+  if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
+    const point = (event: PointerEvent) => {
+      pointer.x = event.clientX / window.innerWidth - 0.5
+      pointer.y = event.clientY / window.innerHeight - 0.5
+    }
+    window.addEventListener('pointermove', point, { passive: true })
+    undo.push(() => window.removeEventListener('pointermove', point))
+  }
+}
+
+onMounted(() => {
+  calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const near = new IntersectionObserver(
+    ([entry]) => {
+      if (!entry!.isIntersecting) return
+      near.disconnect()
+      void begin()
+    },
+    { rootMargin: '100% 0px' }
+  )
+  near.observe(box.value!)
+  undo.push(() => near.disconnect())
+})
+onBeforeUnmount(() => {
+  left = true
+  rest()
+  for (const stop of undo) stop()
+  flow?.destroy()
+})
 </script>
 
 <template>
-  <div class="lnh-flow" role="img" :aria-label="props.copy.alt">
-    <svg v-for="d in drawings" :key="d.kind" :class="`lnh-flow-${d.kind}`" :viewBox="d.box" aria-hidden="true">
-      <g class="lnh-rails">
-        <path v-for="rail in d.rails" :key="`u${rail}`" :d="rail" class="lnh-rail-under" />
-        <path v-for="rail in d.rails" :key="rail" :d="rail" class="lnh-rail" />
-      </g>
-      <text :x="d.back[0]" :y="d.back[1]" class="lnh-flow-note" :text-anchor="d.kind === 'wide' ? 'middle' : 'end'">{{ copy.back }}</text>
-      <text :x="d.pass[0]" :y="d.pass[1]" class="lnh-flow-note" :text-anchor="d.kind === 'wide' ? 'middle' : 'end'">{{ copy.pass }}</text>
-      <g class="lnh-block lnh-block-a"><rect x="-13" y="-13" width="26" height="26" rx="8" /></g>
-      <g class="lnh-block lnh-block-b"><rect x="-13" y="-13" width="26" height="26" rx="8" /></g>
-      <g v-for="step in d.steps" :key="step.id" :class="['lnh-step', `lnh-step-${step.id}`]" :transform="`translate(${step.x - d.step[0] / 2} ${step.y - d.step[1] / 2})`">
-        <rect class="lnh-step-side" y="9" :width="d.step[0]" :height="d.step[1]" rx="20" />
-        <rect class="lnh-step-top" :width="d.step[0]" :height="d.step[1]" rx="20" />
-        <rect class="lnh-step-lit" :width="d.step[0]" :height="d.step[1]" rx="20" />
-        <text class="lnh-step-name" :x="d.kind === 'wide' ? 24 : 18" :y="d.kind === 'wide' ? 42 : 33">{{ copy.steps[step.id] }}</text>
-        <text class="lnh-step-by" :x="d.kind === 'wide' ? 24 : 18" :y="d.kind === 'wide' ? 68 : 55">{{ step.by }}</text>
-      </g>
-    </svg>
+  <div ref="box" class="lnh-flow">
+    <div class="lnh-flow-view" role="img" :aria-label="copy.alt">
+      <img v-if="flat" class="lnh-flow-flat" :src="withBase('/home/flow.webp')" alt="" width="1600" height="640" />
+      <canvas v-else ref="canvas"></canvas>
+      <div v-if="ready" class="lnh-flow-names" aria-hidden="true">
+        <div v-for="id in stepIds" :key="id" ref="names" :data-step="id" :class="['lnh-flow-step', `lnh-flow-${words.states[id]}`]">
+          <i class="lnh-flow-halo" />
+          <svg class="lnh-flow-ring" viewBox="0 0 34 34"><circle cx="17" cy="17" r="15" pathLength="100" /></svg>
+          <i class="lnh-flow-dot" />
+          <p>
+            <b>{{ copy.steps[id] }}</b>
+            <span v-if="step(id).cli"><svg :viewBox="icons![step(id).cli!].box"><path v-for="d in icons![step(id).cli!].paths" :key="d" :d="d" /></svg>{{ step(id).agent }}</span>
+            <span v-else>{{ copy.you }}</span>
+          </p>
+        </div>
+        <template v-for="id in asks" :key="id">
+          <div ref="names" :data-step="id" class="lnh-flow-step">
+            <div :class="['lnh-flow-ask', { 'lnh-flow-open': words.asked === id }]">
+              <p>{{ copy.asks[id].question }}</p>
+              <span v-for="(option, i) in copy.asks[id].options" :key="option" :class="{ 'lnh-flow-picked': !i && words.asked === id && words.answered }">{{ option }}</span>
+            </div>
+          </div>
+        </template>
+      </div>
+    </div>
+    <div v-if="!flat" class="lnh-flow-foot lnh-in" aria-hidden="true">
+      <div>
+        <p class="lnh-flow-job">{{ copy.job }}</p>
+        <p class="lnh-flow-caption"><span v-for="(line, i) in copy.captions" :key="line" :class="{ 'lnh-flow-said': i === words.caption }">{{ line }}</span></p>
+      </div>
+      <div class="lnh-flow-count">
+        <p><b>{{ words.done }} / {{ worked.length }}</b>{{ copy.done }}</p>
+        <p><b>{{ words.working }}</b>{{ copy.working }}</p>
+      </div>
+    </div>
   </div>
 </template>

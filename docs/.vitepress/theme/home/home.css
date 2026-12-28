@@ -691,168 +691,253 @@ html:has(.lnh) {
 
 /* --------------------------------------------------------------------------------------------------------------- the task */
 
+/* One big task as a bundle of light (HomeFlow.vue, flow3d.ts), from edge to edge. The names sit over the drawing, each
+   in a point the script moves; the canvas has the page's own colour, so it needs no frame. */
 .lnh-flow {
-  margin-block: clamp(28px, 4vw, 56px);
+  margin-block: clamp(12px, 2vw, 28px) clamp(44px, 4.5vw, 64px);
 }
-.lnh-flow svg {
+.lnh-flow-view {
+  position: relative;
+  height: clamp(470px, 70svh, 680px);
+  overflow: hidden;
+}
+.lnh-flow-view canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.lnh-flow-view::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, var(--bg), transparent 9%, transparent 91%, var(--bg)),
+    linear-gradient(var(--bg), transparent 9%, transparent 91%, var(--bg));
+  pointer-events: none;
+}
+.lnh-flow-names {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  opacity: var(--spoken, 0);
+}
+.lnh-flow-step {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  opacity: 0;
+}
+.lnh-flow-dot {
+  position: absolute;
+  inset: -5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #262b34;
+  box-shadow: 0 0 0 4px var(--bg);
+  transition: background 0.3s;
+}
+.lnh-flow-halo {
+  position: absolute;
+  inset: -90px;
+  width: 180px;
+  height: 180px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgb(255 205 95 / 0.5), rgb(242 191 69 / 0.13) 38%, transparent);
+  opacity: 0;
+  transition: opacity 0.45s;
+}
+.lnh-flow-ring {
+  position: absolute;
+  inset: -17px;
+  width: 34px;
+  height: 34px;
+  fill: none;
+  stroke: #ffd466;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: calc(var(--done, 0) * 100) 200;
+  opacity: 0;
+  transform: rotate(-90deg);
+  transition: opacity 0.3s;
+}
+.lnh-flow-step > p {
+  position: absolute;
+  top: 24px;
+  left: 0;
+  color: #7c8695;
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: center;
+  white-space: nowrap;
+  text-shadow:
+    0 0 6px var(--bg),
+    0 0 6px var(--bg),
+    0 0 14px var(--bg),
+    0 0 14px var(--bg);
+  transform: translateX(-50%);
+  transition: color 0.3s;
+}
+.lnh-flow-step b {
+  display: block;
+  color: #8f99a8;
+  font-size: 16px;
+  font-weight: 600;
+  transition: color 0.3s;
+}
+.lnh-flow-step p span {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.lnh-flow-step p svg {
+  width: 13px;
+  height: 13px;
+  fill: currentColor;
+}
+.lnh-flow-done .lnh-flow-dot {
+  background: #dfe5ee;
+}
+.lnh-flow-done b {
+  color: #d3d9e2;
+}
+.lnh-flow-busy .lnh-flow-dot {
+  background: #ffd466;
+}
+.lnh-flow-busy :is(.lnh-flow-halo, .lnh-flow-ring) {
+  opacity: 1;
+}
+.lnh-flow-busy b {
+  color: #fff;
+}
+.lnh-flow-busy > p {
+  color: var(--gold);
+}
+.lnh-flow-failed .lnh-flow-dot {
+  background: #f0907f;
+}
+.lnh-flow-failed :is(p, b) {
+  color: #f0907f;
+}
+.lnh-flow-ask {
+  position: absolute;
+  bottom: 36px;
+  left: 0;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: #16191f;
+  box-shadow:
+    inset 0 0 0 1px #3a4250,
+    0 24px 60px #000;
+  opacity: 0;
+  white-space: nowrap;
+  transform: translate(-50%, 10px) scale(0.96);
+  transition:
+    opacity 0.3s,
+    transform 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+.lnh-flow-open {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+.lnh-flow-ask p {
+  margin-bottom: 10px;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+.lnh-flow-ask span {
+  display: inline-block;
+  margin-right: 8px;
+  padding: 6px 14px;
+  border-radius: 99px;
+  color: #c9d0da;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.4;
+  box-shadow: inset 0 0 0 1px #3a4250;
+  transition: background 0.2s;
+}
+.lnh-flow-ask .lnh-flow-picked {
+  background: var(--gold);
+  color: var(--gold-ink);
+  box-shadow: none;
+}
+.lnh-flow-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 18px 40px;
+  margin-top: 8px;
+}
+.lnh-flow-job,
+.lnh-flow-count {
+  color: var(--dim);
+  font-size: 14px;
+}
+.lnh-flow-caption {
+  display: grid;
+  font: 600 23px/1.4 'LN Display', var(--cjk), system-ui, sans-serif;
+}
+.lnh-flow-caption span {
+  grid-area: 1 / 1;
+  align-self: start;
+  opacity: 0;
+  text-wrap: balance;
+  transform: translateY(8px);
+  transition:
+    opacity 0.25s,
+    transform 0.4s;
+}
+.lnh-flow-caption .lnh-flow-said {
+  opacity: 1;
+  transform: none;
+  transition-delay: 0.15s;
+}
+.lnh-flow-count {
+  display: flex;
+  flex: none;
+  gap: 34px;
+  text-align: right;
+}
+.lnh-flow-count b {
+  display: block;
+  color: var(--ink);
+  font: 600 23px/1.4 'LN Display', sans-serif;
+}
+@media (max-width: 760px) {
+  .lnh-flow-view {
+    height: clamp(480px, 60svh, 560px);
+  }
+  .lnh-flow-foot {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .lnh-flow-caption {
+    font-size: 20px;
+  }
+  .lnh-flow-count {
+    text-align: left;
+  }
+  .lnh-flow-count b {
+    font-size: 20px;
+  }
+}
+/* Without WebGL: a picture, in its own shape. */
+.lnh-flow .lnh-flow-view:has(.lnh-flow-flat) {
+  height: auto;
+}
+.lnh-flow-flat {
   display: block;
   width: 100%;
   height: auto;
-  overflow: visible;
 }
-.lnh .lnh-flow-tall {
-  display: none;
-  max-width: 420px;
-  margin-inline: auto;
-}
-.lnh-rail,
-.lnh-rail-under {
-  fill: none;
-  stroke-linecap: round;
-}
-.lnh-rail-under {
-  stroke: #20242b;
-  stroke-width: 34;
-}
-.lnh-rail {
-  stroke: #0c0e11;
-  stroke-width: 24;
-}
-.lnh-step-side {
-  fill: #0d0f12;
-}
-.lnh-step-top {
-  fill: #262b34;
-}
-.lnh-step-lit {
-  fill: none;
-  stroke: var(--gold);
-  stroke-width: 3;
-  opacity: 0;
-}
-.lnh-step text,
-.lnh-flow-note {
-  font-family: 'LN Text', var(--cjk), system-ui, sans-serif;
-}
-.lnh-step .lnh-step-name {
-  fill: var(--ink);
-  font: 600 20px 'LN Display', var(--cjk), system-ui, sans-serif;
-  letter-spacing: -0.02em;
-}
-.lnh-step-by {
-  fill: var(--dim);
-  font-size: 15px;
-}
-.lnh-flow-note {
-  fill: var(--dim);
-  font-size: 15px;
-}
-.lnh-flow-tall .lnh-step-name {
-  font-size: 16.5px !important;
-}
-.lnh-flow-tall :is(.lnh-step-by, .lnh-flow-note) {
-  font-size: 13px;
-}
-.lnh-block rect {
-  fill: var(--gold);
-  filter: drop-shadow(0 0 10px rgb(242 191 69 / 0.55));
-}
-.lnh-flow-wide .lnh-block-a {
-  offset-path: path('M120 200H200Q250 200 250 150V130Q250 80 300 80H430H560Q610 80 610 130V150Q610 200 660 200H730V350Q730 390 770 390H815H860Q900 390 900 350V240Q900 200 860 200H730H1120');
-}
-.lnh-flow-wide .lnh-block-b {
-  offset-path: path('M120 200H200Q250 200 250 250V270Q250 320 300 320H430H560Q610 320 610 270V250Q610 200 660 200H730');
-}
-.lnh-flow-tall .lnh-block-a {
-  offset-path: path('M180 50V90Q180 120 150 120H125Q95 120 95 150V190V230Q95 260 125 260H150Q180 260 180 290V340V430Q180 455 205 455H265Q280 455 280 430V365Q280 340 255 340H180V590');
-}
-.lnh-flow-tall .lnh-block-b {
-  offset-path: path('M180 50V90Q180 120 210 120H235Q265 120 265 150V190V230Q265 260 235 260H210Q180 260 180 290V340');
-}
-.lnh-block {
-  offset-rotate: 0deg;
-}
-.lnh-block-a {
-  --s1: 21.33%;
-  --s2: 42.11%;
-  --s3: 56.24%;
-  --s4: 78.80%;
-  offset-distance: var(--s2);
-}
-.lnh-flow-tall .lnh-block-a {
-  --s1: 18.94%;
-  --s2: 38.81%;
-  --s3: 56.64%;
-  --s4: 76.61%;
-}
-.lnh-block-b {
-  --s1: 50%;
-  opacity: 0;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .lnh-block-a {
-    animation: lnh-way-a 14s cubic-bezier(0.6, 0, 0.3, 1) infinite;
-  }
-  .lnh-block-b {
-    animation: lnh-way-b 14s cubic-bezier(0.6, 0, 0.3, 1) infinite;
-  }
-  .lnh-step-lit {
-    animation: 14s linear infinite;
-  }
-  .lnh-step-plan .lnh-step-lit {
-    animation-name: lnh-lit-plan;
-  }
-  .lnh-step-backend .lnh-step-lit {
-    animation-name: lnh-lit-backend;
-  }
-  .lnh-step-web .lnh-step-lit {
-    animation-name: lnh-lit-web;
-  }
-  .lnh-step-review .lnh-step-lit {
-    animation-name: lnh-lit-review;
-  }
-  .lnh-step-fix .lnh-step-lit {
-    animation-name: lnh-lit-fix;
-  }
-  .lnh-step-merge .lnh-step-lit {
-    animation-name: lnh-lit-merge;
-  }
-}
-/* A block is under a step's plate while the step works, so the lit edge shows where it is. */
-@keyframes lnh-way-a {
-  0% { offset-distance: 0%; opacity: 0; }
-  2%, 6% { offset-distance: 0%; opacity: 1; }
-  16%, 28% { offset-distance: var(--s1); }
-  37%, 47% { offset-distance: var(--s2); }
-  55%, 64% { offset-distance: var(--s3); }
-  72%, 80% { offset-distance: var(--s4); }
-  90%, 97% { offset-distance: 100%; opacity: 1; }
-  100% { offset-distance: 100%; opacity: 0; }
-}
-@keyframes lnh-way-b {
-  0% { offset-distance: 0%; opacity: 0; }
-  2%, 6% { offset-distance: 0%; opacity: 1; }
-  16%, 32% { offset-distance: var(--s1); }
-  41% { offset-distance: 100%; opacity: 1; }
-  42%, 100% { offset-distance: 100%; opacity: 0; }
-}
-@keyframes lnh-lit-plan { 0%, 8% { opacity: 1; } 10%, 98% { opacity: 0; } 100% { opacity: 1; } }
-@keyframes lnh-lit-backend { 0%, 13% { opacity: 0; } 15%, 30% { opacity: 1; } 32%, 100% { opacity: 0; } }
-@keyframes lnh-lit-web { 0%, 13% { opacity: 0; } 15%, 34% { opacity: 1; } 36%, 100% { opacity: 0; } }
-@keyframes lnh-lit-review { 0%, 34% { opacity: 0; } 36%, 49% { opacity: 1; } 51%, 69% { opacity: 0; } 71%, 82% { opacity: 1; } 84%, 100% { opacity: 0; } }
-@keyframes lnh-lit-fix { 0%, 52% { opacity: 0; } 54%, 66% { opacity: 1; } 68%, 100% { opacity: 0; } }
-@keyframes lnh-lit-merge { 0%, 87% { opacity: 0; } 89%, 98% { opacity: 1; } 100% { opacity: 0; } }
 .lnh-points-row {
   grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
   gap: 18px 40px;
-}
-@media (max-width: 760px) {
-  .lnh .lnh-flow-wide {
-    display: none;
-  }
-  .lnh .lnh-flow-tall {
-    display: block;
-  }
 }
 
 /* -------------------------------------------------------------------------------------------------------------- the phone */
