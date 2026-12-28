@@ -379,7 +379,6 @@ export function ChatPage() {
               onLocated={setLocatedKey}
               inserts={inserts}
               permissionRequests={permissionRequests}
-              approvalsDocked
               turnsBefore={turnsBefore}
               turnsTotal={turnsTotal}
               hasNewer={messages.hasPreviousPage}

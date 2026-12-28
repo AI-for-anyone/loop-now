@@ -19,7 +19,7 @@ type Message = Schemas['InboxMessage']
 // The question in full: its text as Markdown, and its images.
 export function QuestionText({ message, folder, className }: { message: Message; folder?: ReplyFolderContext; className?: string }) {
   return (
-    <div className={cn('min-w-0 overflow-y-auto text-[13px] leading-5 text-ink-700', className)}>
+    <div className={cn('min-w-0 overflow-y-auto text-[13px] leading-5 text-ink-700 [&_.markdown]:!text-[13px] [&_.markdown]:!leading-5', className)}>
       <Markdown text={message.text} folder={folder} />
       <MessageImages images={message.images} />
     </div>

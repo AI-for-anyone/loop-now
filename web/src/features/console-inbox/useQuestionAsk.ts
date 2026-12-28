@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import type { Schemas } from '@/api/client'
+import { t } from '@/i18n'
+import { toastStore } from '@/lib/toast'
 import { isTerminalAnswerError, useAnswerQuestion } from './useAnswerQuestion'
 
 type Message = Schemas['InboxMessage']
@@ -13,7 +15,9 @@ export function useQuestionAsk(message: Message) {
     if (sending !== null) return 'failed'
     setSending(input.optionId ?? '')
     try {
-      await submit(message, input)
+      const saved = await submit(message, input)
+      // Someone else's answer was first: the text is kept, but it did not count.
+      if (saved.answerTo?.messageId !== message.id) toastStore.show(t.inbox.question.ordinary)
       return 'answered'
     } catch (cause) {
       return isTerminalAnswerError(cause) ? 'closed' : 'failed'

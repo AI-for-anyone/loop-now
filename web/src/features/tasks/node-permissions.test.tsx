@@ -44,13 +44,22 @@ function setup(requests: Schemas['PermissionRequest'][], extra: HttpHandler[] = 
   return { user, node, answers, events }
 }
 
+// The request on top of the step's message box.
+const findDock = () =>
+  waitFor(() => {
+    const el = document.querySelector<HTMLElement>('[data-box-ask] [data-permission-request]')
+    if (!el) throw new Error('nothing waits on the message box')
+    return el
+  })
+
 describe('Approving in a task node', () => {
-  it('the node’s reply shows the requests its turn waits on, answered there; the task stream replaces the list', async () => {
+  it('the request a step waits on is one block with its message box and the reply only points to it; the task stream replaces the list', async () => {
     const push = makePermissionRequest({ runId, taskId, nodeRunId: nodeId, title: 'git push origin main' })
     const { user, node, answers, events } = setup([push])
-    const pushCard = (await screen.findByText('git push origin main')).closest('[data-permission-request]') as HTMLElement
-    expect(within(pushCard).getByRole('heading', { name: `${node.agentName} wants to run a command` })).toBeInTheDocument()
-    expect(screen.getByText('1 request is waiting for your approval; the reply waits here')).toBeInTheDocument()
+    const pushCard = await findDock()
+    expect(within(pushCard).getByRole('heading', { name: 'Wants to run a command' })).toBeInTheDocument()
+    expect(pushCard.closest('[data-node-draft]')).toContainElement(screen.getByRole('textbox', { name: 'Message draft' }))
+    expect(document.querySelectorAll('[data-approval-pointer]')).toHaveLength(1)
     // The approval question is the card, not a second message.
     expect(screen.queryByText('Approve: git push')).toBeNull()
 
@@ -58,7 +67,7 @@ describe('Approving in a task node', () => {
     await waitFor(() => expect(answers).toEqual([{ id: push.id, body: { decision: 'approve' } }]))
     act(() => events().emit('task.node.permission_requests.updated', { taskId, nodeRunId: nodeId, runtimeId: node.runtimeId, requests: [] }, '40'))
     await waitFor(() => expect(screen.queryByText('git push origin main')).toBeNull())
-    expect(screen.queryByText(/waiting for your approval/)).toBeNull()
+    expect(document.querySelector('[data-box-ask], [data-approval-pointer]')).toBeNull()
   })
 
   it('an event that comes while the list is being read wins over the older read', async () => {
@@ -89,7 +98,7 @@ describe('Approving in a task node', () => {
       detail: '/w/app.html\n-<p>before</p>\n+<p>after</p>',
     })
     setup([edit])
-    const editCard = (await screen.findByText('Edit /w/app.html')).closest('[data-permission-request]') as HTMLElement
+    const editCard = await findDock()
     const diffPre = editCard.querySelector('pre[data-diff]') as HTMLElement
     expect(diffPre).toBeTruthy()
     expect(within(diffPre).getByText('-<p>before</p>')).toHaveClass('bg-diff-del-bg', 'text-diff-del-fg')

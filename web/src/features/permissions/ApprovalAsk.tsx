@@ -25,7 +25,7 @@ export function ApprovalDetail({ request, className }: { request: Request; class
   const what = request.detail ?? request.title
   return (
     <div className={cn('grid min-w-0 gap-3 overflow-y-auto [&_pre]:max-h-none [&_pre]:rounded-[8px] [&_pre]:border-0 [&_pre]:bg-surface-well [&_pre]:px-3 [&_pre]:py-3 [&_pre]:text-[12px] [&_pre]:leading-4', className)}>
-      {request.browser && <p className="text-[13px] leading-5 text-ink-700 [overflow-wrap:anywhere]">{copy.browser.site(request.browser.site)}</p>}
+      {request.browser && <p className="text-[13px] leading-5 text-ink-700 [overflow-wrap:anywhere]">{[copy.browser.site(request.browser.site), request.browser.pageTitle].filter(Boolean).join(' · ')}</p>}
       {(!request.browser || request.detail) && <PermissionDetail kind={request.kind} detail={what} />}
       {!request.browser && !isSaidBy(what, request.title) && <p className="text-[13px] leading-5 text-ink-700 [overflow-wrap:anywhere]">{request.title}</p>}
     </div>
@@ -86,7 +86,7 @@ export function ApprovalBoxAsk({ ref, request, agentName, position }: { ref?: Re
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
         <div className="min-w-0 flex-[1_1_220px]">
           <h3 className="flex min-w-0 items-baseline gap-2 text-[13px] leading-5 font-semibold text-ink">
-            <span className="min-w-0 [overflow-wrap:anywhere]">{approvalTitle(request, agentName)}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">{approvalTitle(request, agentName)}</span>{' '}
             {position.total > 1 && <span className="shrink-0 text-[12px] font-normal text-ink-500 tabular-nums">{t.leftSide.ask.position(position.index, position.total)}</span>}
           </h3>
           {short && <p className="font-mono text-[12px] leading-4 text-ink-700 [overflow-wrap:anywhere]">{what}</p>}

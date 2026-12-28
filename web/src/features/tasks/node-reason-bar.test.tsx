@@ -5,12 +5,12 @@ import { expect, it, vi } from 'vitest'
 import { routes } from '@/app/routes'
 import type { Schemas } from '@/api/client'
 import { tasksPath } from '@/api/tasks'
-import { apiUrl, defaultProject, projectsUrl } from '@/test/api'
+import { apiUrl, defaultProject, makePermissionRequest, projectsUrl } from '@/test/api'
 import { consoleParty, fakeInbox, makeInboxMessage } from '@/test/inbox'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
 import { baseHandlers } from '@/test/shell'
-import { makeTaskDetail, nodeId, taskId } from '@/test/tasks'
+import { makeTaskDetail, nodeId, runId, taskId } from '@/test/tasks'
 
 // The status bar above a step's conversation takes one line: the reason (or the question waiting on you) shows its head,
 // and the full text opens on request, so the conversation keeps the room.
@@ -21,7 +21,7 @@ const longQuestion = [
   'Should I keep going with the remaining services or roll back?',
 ].join('\n')
 
-function setup(change: (node: Schemas['TaskNodeRun'], detail: Schemas['TaskDetail']) => void, withQuestion = false, gate?: Promise<void>) {
+function setup(change: (node: Schemas['TaskNodeRun'], detail: Schemas['TaskDetail']) => void, withQuestion = false, gate?: Promise<void>, requests: Schemas['PermissionRequest'][] = []) {
   const detail = makeTaskDetail(defaultProject.id, defaultProject.name)
   const node = detail.nodes[1]
   const from: Schemas['InboxParticipant'] = { kind: 'agent', id: node.agentId, name: node.agentName, address: `test-project/${node.agentName}#${taskId}`, deleted: false, pluginId: null, channelId: null }
@@ -32,6 +32,7 @@ function setup(change: (node: Schemas['TaskNodeRun'], detail: Schemas['TaskDetai
   detail.task = { ...detail.task, status: node.status === 'blocked' ? 'blocked' : node.status === 'waiting' ? 'waiting' : 'running', reason: node.reason, reasonCode: node.reasonCode }
   const inbox = fakeInbox({ messages: withQuestion ? [question] : [] })
   server.use(
+    http.get(apiUrl(`/tasks/${taskId}/nodes/:node/permission-requests`), ({ params }) => HttpResponse.json({ taskId, nodeRunId: params.node, runtimeId: node.runtimeId, requests: params.node === nodeId ? requests : [] })),
     ...inbox.handlers, ...baseHandlers([]),
     http.get(projectsUrl, () => HttpResponse.json({ projects: [defaultProject] })),
     http.get(apiUrl(`/tasks/${taskId}`), () => HttpResponse.json(detail)),
@@ -45,12 +46,12 @@ function setup(change: (node: Schemas['TaskNodeRun'], detail: Schemas['TaskDetai
 const statusBand = () => document.querySelector<HTMLElement>('[data-node-status]')!
 const reasonLine = () => statusBand().querySelector<HTMLElement>('[data-node-reason]')
 
-it('a step waiting on your answer shows one slim line with the start of the question and Go answer, and no reason note', async () => {
+it('while an approval is on the message box, a step also waiting on your answer shows one slim line with the start of the question and Go answer, and no reason note', async () => {
   const { question } = setup((node) => {
     node.status = 'waiting'
     node.reason = null
     node.output = null
-  }, true)
+  }, true, undefined, [makePermissionRequest({ runId, taskId, nodeRunId: nodeId })])
   await screen.findByRole('heading', { level: 1, name: 'General task acceptance' })
   const line = await waitFor(() => {
     const el = reasonLine()
@@ -77,6 +78,24 @@ it('a step waiting on your answer shows one slim line with the start of the ques
   const scrolled = vi.spyOn(message, 'scrollIntoView')
   await userEvent.click(within(line).getByRole('button', { name: 'Go answer' }))
   await waitFor(() => expect(scrolled).toHaveBeenCalled())
+})
+
+it('a step waiting on your answer has the question on its message box: no status line says it again, and the conversation points to it', async () => {
+  const { question } = setup((node) => {
+    node.status = 'waiting'
+    node.reason = null
+    node.output = null
+  }, true)
+  await screen.findByRole('heading', { level: 1, name: 'General task acceptance' })
+  const dock = await waitFor(() => {
+    const el = document.querySelector<HTMLElement>('[data-box-ask] [data-question-dock]')
+    if (!el) throw new Error('the question is not on the message box yet')
+    return el
+  })
+  expect(within(dock).getByText(/Should I keep going/)).toBeVisible()
+  expect(within(dock).getByRole('button', { name: 'Roll back' })).toBeEnabled()
+  expect(reasonLine()).toBeNull()
+  expect(document.querySelector(`[data-console-message-id="${question.id}"] [data-question-pointer]`)).not.toBeNull()
 })
 
 it('a blocked step shows its reason on one red line that expands to the full text and collapses again', async () => {
@@ -140,10 +159,10 @@ it('a running step with no reason and no question shows no status line', async (
   expect(within(statusBand()).queryByRole('note')).toBeNull()
 })
 
-it('Go answer before the question has loaded shows it under the line with Collapse; once it is in the conversation, Go answer closes that and reaches it', async () => {
+it('Go answer before the question has loaded shows it under the line with Collapse; once it is there, it is on the message box and the line goes', async () => {
   let release!: () => void
   const gate = new Promise<void>((resolve) => { release = resolve })
-  const { question } = setup((node) => {
+  setup((node) => {
     node.status = 'waiting'
     node.reason = null
     node.output = null
@@ -165,22 +184,16 @@ it('Go answer before the question has loaded shows it under the line with Collap
   await user.click(within(line).getByRole('button', { name: 'Go answer' }))
   expect(within(statusBand()).getByText(/Should I keep going/)).toBeVisible()
   release()
-  const message = await waitFor(() => {
-    const el = document.querySelector<HTMLElement>(`[data-console-message-id="${question.id}"]`)
-    if (!el) throw new Error('question not in the conversation yet')
-    return el
-  })
-  const scrolled = vi.spyOn(message, 'scrollIntoView')
-  await user.click(within(line).getByRole('button', { name: 'Go answer' }))
+  await waitFor(() => expect(document.querySelector('[data-box-ask] [data-question-dock]')).not.toBeNull())
+  expect(reasonLine()).toBeNull()
   expect(within(statusBand()).queryByText(/Should I keep going/)).toBeNull()
-  await waitFor(() => expect(scrolled).toHaveBeenCalled())
 })
 
 it('a question that is not waiting on you is a small toggle on the line that shows only its state and is named for the question', async () => {
   setup((node) => {
     node.status = 'blocked'
     node.reason = 'The release checks stopped half way.'
-  }, true)
+  }, true, undefined, [makePermissionRequest({ runId, taskId, nodeRunId: nodeId })])
   await screen.findByRole('heading', { level: 1, name: 'General task acceptance' })
   const line = await waitFor(() => {
     const el = reasonLine()

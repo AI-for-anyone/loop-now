@@ -140,6 +140,10 @@ export function ManageDetail({ manage }: { manage: Manage }) {
   return (
     <div data-manage={manage.action} className="grid min-w-0 gap-2 [&>dl]:grid-cols-1!">
       <Rows rows={rowsOf(manage)} />
+      <p className="text-[12px] leading-4 text-ink-500">
+        <b className="block font-semibold text-ink-700">{askerOf(manage)}</b>
+        {m.teach}
+      </p>
       {isDelete(manage) && <p className="text-[12px] leading-4 text-red-text">{manage.action === 'delete_project' ? m.deleteProjectNote : m.deleteNote}</p>}
     </div>
   )

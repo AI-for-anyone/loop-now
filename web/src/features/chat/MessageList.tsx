@@ -14,7 +14,6 @@ import { HandoffRow, ModelChangeLine } from './HandoffRow'
 import type { ReplyFolderContext } from './local-images'
 import { Cursor, Markdown } from './Markdown'
 import { RunRecord } from './RunRecord'
-import { PermissionRequestCard } from '@/features/permissions/PermissionRequestCard'
 import { ManageRecord } from '@/features/permissions/ManageRequestCard'
 import { ApprovalPointer } from '@/features/permissions/ApprovalDock'
 import { FailureNote, RunStatusBadge, ToolList } from './RunStatus'
@@ -81,7 +80,6 @@ function ReplyBubble({
   openRecord,
   turnNumber,
   requests = [],
-  approvalsDocked = false,
   folder,
 }: {
   turn: Turn
@@ -89,9 +87,8 @@ function ReplyBubble({
   // The run record starts open: this reply was located from the overview or an approval.
   openRecord: boolean
   turnNumber: number | null
-  requests?: Schemas['PermissionRequest'][]
   // Waiting requests are docked with the message box: the reply only points to them.
-  approvalsDocked?: boolean
+  requests?: Schemas['PermissionRequest'][]
   folder?: ReplyFolderContext
 }) {
   const { run, reply } = turn
@@ -151,9 +148,7 @@ function ReplyBubble({
         ?.filter((answered) => !requests.some((pending) => pending.id === answered.id))
         .map((answered) => <ManageRecord key={answered.id} request={answered} />)}
       {/* What the reply waits for a person to approve, where it asked. */}
-      {approvalsDocked
-        ? requests.length > 0 && <ApprovalPointer />
-        : requests.map((request) => <PermissionRequestCard key={request.id} request={request} agentName={agent.name} />)}
+      {requests.length > 0 && <ApprovalPointer />}
       {/* An imported turn is a copy of the terminal conversation: it has no record of its own. */}
       {!imported(turn) && <RunRecord agentId={agent.id} run={run} defaultOpen={openRecord || config.runRecordExpanded} />}
     </AgentChatReply>
@@ -258,10 +253,8 @@ interface MessageListProps {
   // Content that isn't part of a conversation turn and is placed into the conversation flow by time (messages and questions the
   // Agent sent you).
   inserts?: TimelineInsert[]
-  // Permission requests waiting for an answer; each shows in the reply that asked.
+  // Permission requests waiting for an answer. They are docked with the message box; the reply that asked points to them.
   permissionRequests?: Schemas['PermissionRequest'][]
-  // The requests are docked with the message box; replies only point to them.
-  approvalsDocked?: boolean
   // Turn numbering (contract MessagePage): how many turns come before the first loaded turn, taken from turnsBefore of the earliest
   // loaded page; numbering here continues from it.
   turnsBefore?: number
@@ -314,7 +307,6 @@ export function MessageList({
   turnsBefore,
   turnsTotal,
   permissionRequests = [],
-  approvalsDocked = false,
 }: MessageListProps) {
   const container = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
@@ -588,7 +580,6 @@ export function MessageList({
                         turnNumber={turnNumber}
                         folder={folder}
                         requests={permissionRequests.filter((request) => request.runId === turn.run.id)}
-                        approvalsDocked={approvalsDocked}
                       />
                     </LocatedTaskContext>
                   </div>

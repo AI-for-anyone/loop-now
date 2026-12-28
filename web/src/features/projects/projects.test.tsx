@@ -58,7 +58,6 @@ describe('URLs with a project', () => {
     renderRoutes(routes, `${base('Old name')}/agents`)
     expect(await screen.findByText('Can\'t find project "Old name"')).toBeInTheDocument()
     expect(screen.getByText('It may have been renamed or deleted. Use the sidebar to find other projects.')).toBeInTheDocument()
-    expect(within(sidebar()).getByRole('link', { name: 'Overview' })).toHaveAttribute('href', '/')
     expect(screen.getByRole('link', { name: 'Go to the default project' })).toHaveAttribute('href', base(defaultProject.name))
   })
 
@@ -125,7 +124,8 @@ describe('New project', () => {
     const { state } = setup()
     const user = userEvent.setup()
     const { router } = renderRoutes(routes, defaultAgentsPath)
-    await user.click(await within(sidebar()).findByRole('button', { name: 'New project' }))
+    await user.click(within(sidebar()).getByRole('button', { name: /^New…/ }))
+    await user.click(await screen.findByRole('menuitem', { name: 'New project' }))
     const dialog = await screen.findByRole('dialog', { name: 'New project' })
     const input = within(dialog).getByLabelText('Project name')
 

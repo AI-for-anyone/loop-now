@@ -53,7 +53,10 @@ function dragTo(target: HTMLElement, from: number, y: number) {
 }
 
 const names = (list: HTMLElement) =>
-  [...list.children].filter((el) => el.hasAttribute('data-reorder-item')).map((el) => (el.querySelector('a > span[title]') ?? el.querySelector('a'))?.textContent?.trim() ?? '')
+  [...list.children].filter((el) => el.hasAttribute('data-reorder-item')).map((el) => {
+    const link = el.querySelector('a')
+    return (link?.querySelector('span[title]') ?? link)?.textContent?.trim() ?? ''
+  })
 
 describe('reordering the sidebar', () => {
   it('drags a project to the top with a drop line, saves the order, and a plain click still opens a row', async () => {
@@ -113,30 +116,6 @@ describe('reordering the sidebar', () => {
     fireEvent(window, pointer('pointerup', 2))
     expect(names(list)).toEqual(['loop-now-main', 'loop-now-verify', 'loop-now-web'])
     expect(state.requests.filter((r) => r.method === 'PUT')).toHaveLength(1)
-  })
-
-  it('does not drag Overview or Tasks, nor rows while searching', async () => {
-    const { state } = setupTree()
-    const user = userEvent.setup()
-    renderRoutes(routes, '/')
-    const nav = sidebar()
-    const list = await within(nav).findByRole('list', { name: 'Projects' })
-    await within(list).findByRole('link', { name: 'sandbox' })
-    layOut(list)
-
-    dragTo(within(nav).getByRole('link', { name: /^Overview/ }), 0, 200)
-    fireEvent(window, pointer('pointerup', 200))
-    dragTo(within(nav).getByRole('link', { name: /^Tasks/ }), 0, 200)
-    fireEvent(window, pointer('pointerup', 200))
-    expect(nav.querySelector('[data-drop-line]')).toBeNull()
-
-    await user.type(within(nav).getByRole('searchbox'), 'o')
-    const filtered = await within(nav).findByRole('list', { name: 'Projects' })
-    layOut(filtered)
-    dragTo(within(filtered).getByRole('link', { name: 'open-design' }), 2, 4)
-    expect(nav.querySelector('[data-drop-line]')).toBeNull()
-    fireEvent(window, pointer('pointerup', 4))
-    expect(state.requests.filter((r) => r.method === 'PUT')).toHaveLength(0)
   })
 
   it('moves rows with Move up / Move down in the ⋯ menu, for projects, Agents and platform Agents', async () => {

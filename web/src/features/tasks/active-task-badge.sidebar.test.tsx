@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import type { Schemas } from '@/api/client'
 import { tasksPath } from '@/api/tasks'
 import { routes } from '@/app/routes'
@@ -11,7 +11,7 @@ import { usagePage } from '@/test/overview'
 import { projectBackend } from '@/test/projects'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
-import { baseHandlers, sidebar } from '@/test/shell'
+import { actAsPhone, baseHandlers, openPhoneDrawer, sidebar } from '@/test/shell'
 import { makeTaskDetail, taskListHandler } from '@/test/tasks'
 
 const folderPath = `/p/${encodeURIComponent(defaultProject.name)}/folder`
@@ -33,10 +33,14 @@ function counts(initial: Schemas['TaskCounts'], pending: Schemas['InboxPending']
   return state
 }
 
-describe('in-progress count next to “Tasks” in the sidebar', () => {
+// The drawer of the phone; on a computer the left side lists the tasks themselves.
+beforeEach(() => actAsPhone())
+
+describe('in-progress count next to “Tasks” in the phone drawer', () => {
   it('counts preparing, running and waiting for a reply, not blocked; screen readers read how many run and how many wait', async () => {
     counts({ preparing: 2, running: 3, waiting: 4, blocked: 1 })
     renderRoutes(routes, folderPath)
+    await openPhoneDrawer(userEvent.setup())
     await waitFor(() => expect(tasksLink()).toHaveAccessibleName(/^Tasks\s*9 tasks in progress \(5 running, 4 waiting for a reply\)$/))
     expect(within(tasksLink()).getByText('9')).toHaveAttribute('aria-hidden', 'true')
   })
@@ -44,12 +48,14 @@ describe('in-progress count next to “Tasks” in the sidebar', () => {
   it('shows when the tasks only wait for a reply', async () => {
     counts({ preparing: 0, running: 0, waiting: 2, blocked: 0 })
     renderRoutes(routes, folderPath)
+    await openPhoneDrawer(userEvent.setup())
     await waitFor(() => expect(tasksLink()).toHaveAccessibleName(/^Tasks\s*2 tasks in progress \(2 waiting for a reply\)$/))
   })
 
   it('not shown when no task is in progress, even with blocked tasks', async () => {
     const state = counts({ preparing: 0, running: 0, waiting: 0, blocked: 1 })
     renderRoutes(routes, folderPath)
+    await openPhoneDrawer(userEvent.setup())
     await waitFor(() => expect(state.reads).toBeGreaterThan(0))
     expect(tasksLink()).toHaveAccessibleName('Tasks')
     expect(tasksLink().textContent).toBe('Tasks')
@@ -61,6 +67,7 @@ describe('in-progress count next to “Tasks” in the sidebar', () => {
       { questions: [], unread: [], byAgent: [], byTask: [{ taskId: crypto.randomUUID(), projectId: defaultProject.id, questions: 1, unread: 0 }] },
     )
     renderRoutes(routes, folderPath)
+    await openPhoneDrawer(userEvent.setup())
     const link = await waitFor(() => {
       const found = tasksLink()
       expect(found).toHaveTextContent('2 tasks in progress (2 running)')
@@ -76,6 +83,7 @@ describe('in-progress count next to “Tasks” in the sidebar', () => {
     const detail = makeTaskDetail(defaultProject.id, defaultProject.name)
     server.use(http.get(apiUrl(`/projects/${defaultProject.id}/tasks`), () => HttpResponse.json({ tasks: [detail.task], nextCursor: null })))
     renderRoutes(routes, tasksPath(defaultProject.name))
+    await openPhoneDrawer(userEvent.setup())
     act(() => FakeEventSource.instances.forEach((source) => source.open()))
     await waitFor(() => expect(tasksLink()).toHaveAccessibleName(/^Tasks\s*1 task in progress \(1 running\)$/))
 
@@ -100,19 +108,11 @@ describe('in-progress count next to “Tasks” in the sidebar', () => {
       ),
     )
     renderRoutes(routes, '/settings')
+    await openPhoneDrawer(userEvent.setup())
     await waitFor(() => expect(tasksLink()).toHaveAccessibleName(/^Tasks\s*5 tasks in progress \(2 running, 3 waiting for a reply\)$/))
   })
 
-  it('shows in the narrow-screen drawer too', async () => {
-    counts({ preparing: 0, running: 4, waiting: 0, blocked: 0 })
-    renderRoutes(routes, folderPath)
-    await waitFor(() => expect(tasksLink()).toHaveAccessibleName(/^Tasks\s*4 tasks in progress \(4 running\)$/))
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Open navigation' }))
-    const drawer = await screen.findByRole('dialog', { name: 'Main navigation' })
-    expect(tasksLink(drawer)).toHaveAccessibleName(/^Tasks\s*4 tasks in progress \(4 running\)$/)
-  })
-
-  it('the sidebar, the project home page, the project tasks page and the all-tasks page show the same number in progress', async () => {
+  it('the drawer, the project home page, the project tasks page and the all-tasks page show the same number in progress', async () => {
     server.use(
       ...projectBackend({ projects: [defaultProject] }).handlers,
       http.get(apiUrl(`/projects/${defaultProject.id}/local-directories`), () => HttpResponse.json({ revision: 1, directories: [] })),
@@ -135,18 +135,24 @@ describe('in-progress count next to “Tasks” in the sidebar', () => {
     const badge = /^Tasks\s*4 tasks in progress \(1 running, 3 waiting for a reply\)$/
 
     const home = renderRoutes(routes, `/p/${encodeURIComponent(defaultProject.name)}`)
+
+    await openPhoneDrawer(userEvent.setup())
     await waitFor(() => expect(tasksLink()).toHaveAccessibleName(badge))
-    const card = within(screen.getByRole('region', { name: 'Project summary' })).getByRole('link', { name: /Active tasks/ })
+    const card = within(await screen.findByRole('region', { name: 'Project summary' })).getByRole('link', { name: /Active tasks/ })
     await waitFor(() => expect(card.lastElementChild).toHaveTextContent(/^4$/))
     home.unmount()
 
     const projectTasks = renderRoutes(routes, tasksPath(defaultProject.name))
+
+    await openPhoneDrawer(userEvent.setup())
     await waitFor(() => expect(tasksLink()).toHaveAccessibleName(badge))
     const header = (await screen.findByRole('heading', { level: 1, name: 'Tasks' })).closest('header')!
     await waitFor(() => expect(within(header).getByText('in progress').previousElementSibling).toHaveTextContent(/^4$/))
     projectTasks.unmount()
 
     renderRoutes(routes, '/tasks')
+
+    await openPhoneDrawer(userEvent.setup())
     await waitFor(() => expect(tasksLink()).toHaveAccessibleName(badge))
     const filters = await screen.findByRole('group', { name: 'Status filter' })
     await waitFor(() => expect(within(filters).getByRole('button', { name: /In progress/ })).toHaveTextContent(/^In progress4$/))

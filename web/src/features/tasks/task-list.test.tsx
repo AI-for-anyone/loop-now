@@ -176,10 +176,10 @@ describe('task reasons', () => {
       { ...plain, status: 'blocked', reason: 'Need the deploy key from a person', reasonCode: null },
       { ...unknown, status: 'cancelled', reason: 'Something new happened.', reasonCode: 'a_code_from_a_newer_server' as Schemas['TaskReasonCode'] },
     ])
-    const sentence = await screen.findByText('This step ended without a result or an open question')
+    const sentence = await within(await list()).findByText('This step ended without a result or an open question')
     expect(sentence).toHaveAttribute('title', "The node's turn ended without submitting a result or leaving an open question.")
     expect(screen.queryByText("The node's turn ended without submitting a result or leaving an open question.")).not.toBeInTheDocument()
-    expect(screen.getByText('Need the deploy key from a person')).toBeVisible()
-    expect(screen.getByText('Something new happened.')).toBeVisible()
+    expect(within(await list()).getByText('Need the deploy key from a person')).toBeVisible()
+    expect(within(await list()).getByText('Something new happened.')).toBeVisible()
   })
 })

@@ -1,14 +1,15 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { routes } from '@/app/routes'
 import type { Schemas } from '@/api/client'
 import { config } from '@/config'
-import { agentsUrl, apiUrl, defaultAgentPath, defaultAgentsPath, defaultProject, makeAgent, toListItem } from '@/test/api'
+import { agentsUrl, apiUrl, defaultAgentPath, defaultProject, makeAgent, toListItem } from '@/test/api'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
-import { baseHandlers, findProjectAgentsList, sidebar, userMenuButton } from '@/test/shell'
+import { SIDEBAR_EXPANDED_PROJECTS_KEY } from '@/app/sidebar-tree-state'
+import { actAsPhone, baseHandlers, findProjectAgentsList, openPhoneDrawer, sidebar } from '@/test/shell'
 import { makeSleep } from '@/test/sleep'
 
 const listLabel = `Agents in ${defaultProject.name}`
@@ -17,7 +18,15 @@ const names = () => {
   return list ? within(list).queryAllByRole('link').map((link) => link.textContent ?? '') : []
 }
 
-function setup(agents: Schemas['Agent'][], path = defaultAgentsPath) {
+// The Agents in the phone's drawer: its search, and the one-line rows with their status symbols. The rows of the left side on a computer are
+// tested in app/left-side/left-side.test.tsx.
+beforeEach(() => {
+  actAsPhone()
+  window.localStorage.setItem(SIDEBAR_EXPANDED_PROJECTS_KEY, JSON.stringify([defaultProject.id]))
+})
+const away = '/skills'
+
+async function setup(agents: Schemas['Agent'][], path = away) {
   let listCalls = 0
   const listed = [...agents]
   server.use(
@@ -28,7 +37,9 @@ function setup(agents: Schemas['Agent'][], path = defaultAgentsPath) {
     ...baseHandlers(agents),
   )
   const user = userEvent.setup()
-  return { user, listed, listCalls: () => listCalls, ...renderRoutes(routes, path) }
+  const view = renderRoutes(routes, path)
+  await openPhoneDrawer(user)
+  return { user, listed, listCalls: () => listCalls, ...view }
 }
 
 const review = makeAgent({ name: 'Code review assistant' })
@@ -37,10 +48,10 @@ const deploy = makeAgent({ name: 'Deploy Bot' })
 
 describe('Sidebar search', () => {
   it('matches names case-insensitively as a substring, trimming leading and trailing whitespace; clearing restores all', async () => {
-    const { user } = setup([review, writer, deploy])
+    const { user } = await setup([review, writer, deploy])
     await waitFor(() => expect(names()).toHaveLength(3))
-    const search = within(sidebar()).getByRole('searchbox', { name: 'Search projects and Agents' })
-    expect(search).toHaveAttribute('placeholder', 'Search')
+    const search = within(sidebar()).getByRole('searchbox', { name: 'Search Agents, projects and tasks' })
+    expect(search).toHaveAttribute('placeholder', 'Search Agents, projects and tasks')
 
     await user.type(search, '  deploy ')
     expect(names()).toEqual([expect.stringContaining('Deploy Bot')])
@@ -56,9 +67,9 @@ describe('Sidebar search', () => {
   it('matches by address: typing part of an address filters to that Agent; an Agent without an address matches by name only', async () => {
     const reviewer = makeAgent({ name: 'Review', address: 'test-org/test-project/Review' })
     const legacy = makeAgent({ name: 'old/bot', address: null })
-    const { user } = setup([reviewer, legacy, makeAgent({ name: 'Writing assistant', address: 'test-org/test-project/Writing assistant' })])
+    const { user } = await setup([reviewer, legacy, makeAgent({ name: 'Writing assistant', address: 'test-org/test-project/Writing assistant' })])
     await waitFor(() => expect(names()).toHaveLength(3))
-    const search = within(sidebar()).getByRole('searchbox', { name: 'Search projects and Agents' })
+    const search = within(sidebar()).getByRole('searchbox', { name: 'Search Agents, projects and tasks' })
     await user.type(search, 'test-project/Rev')
     expect(names()).toEqual([expect.stringContaining('Review')])
     await user.clear(search)
@@ -67,24 +78,22 @@ describe('Sidebar search', () => {
     expect(names().some((name) => name.includes('old/bot'))).toBe(false)
   })
 
-  it('when no Agent matches, says there are no matches and keeps the Agent open on the right unchanged', async () => {
-    const { user, router } = setup([review, writer, deploy], defaultAgentPath(review.id, 'config'))
+  it('when no Agent matches, says there are no matches and keeps the open Agent unchanged', async () => {
+    const { user, router } = await setup([review, writer, deploy], defaultAgentPath(review.id, 'config'))
     await waitFor(() => expect(names()).toHaveLength(3))
-    expect(await screen.findByRole('link', { name: 'Config' })).toHaveAttribute('aria-current', 'page')
 
-    await user.type(within(sidebar()).getByRole('searchbox', { name: 'Search projects and Agents' }), 'No such name')
-    expect(within(sidebar()).getByText('No matching projects or Agents')).toBeInTheDocument()
+    await user.type(within(sidebar()).getByRole('searchbox', { name: 'Search Agents, projects and tasks' }), 'No such name')
+    expect(await within(sidebar()).findByText('No matching Agents, projects or tasks')).toBeInTheDocument()
     expect(names()).toHaveLength(0)
     expect(router.state.location.pathname).toBe(defaultAgentPath(review.id, 'config'))
-    expect(screen.getByRole('link', { name: 'Config' })).toHaveAttribute('aria-current', 'page')
   })
 
   it('the periodic refresh keeps running during a search, and new matches show up', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
-      const { user, listed, listCalls } = setup([review, deploy])
+      const { user, listed, listCalls } = await setup([review, deploy])
       await waitFor(() => expect(names()).toHaveLength(2))
-      await user.type(within(sidebar()).getByRole('searchbox', { name: 'Search projects and Agents' }), 'DEPLOY')
+      await user.type(within(sidebar()).getByRole('searchbox', { name: 'Search Agents, projects and tasks' }), 'DEPLOY')
       expect(names()).toHaveLength(1)
 
       listed.push(makeAgent({ name: 'deploy staging' }))
@@ -94,7 +103,7 @@ describe('Sidebar search', () => {
       })
       await waitFor(() => expect(names()).toHaveLength(2))
       expect(listCalls()).toBeGreaterThan(before)
-      expect(within(sidebar()).getByRole('searchbox', { name: 'Search projects and Agents' })).toHaveValue('DEPLOY')
+      expect(within(sidebar()).getByRole('searchbox', { name: 'Search Agents, projects and tasks' })).toHaveValue('DEPLOY')
     } finally {
       vi.useRealTimers()
     }
@@ -118,7 +127,8 @@ describe('Look and status of the Agent rows in the sidebar', () => {
       ),
       ...baseHandlers([busy, bg, sleeping, manager, idle]),
     )
-    renderRoutes(routes, defaultAgentsPath)
+    renderRoutes(routes, away)
+    await openPhoneDrawer(userEvent.setup())
     const list = await findProjectAgentsList()
 
     // Replying: spinning indicator with reduced-motion respect.
@@ -129,8 +139,7 @@ describe('Look and status of the Agent rows in the sidebar', () => {
     expect(spinner).toHaveClass('rounded-full', 'border-2', 'motion-safe:animate-spin')
     expect(spinner).toHaveAttribute('aria-hidden', 'true')
     expect(within(busyMark).getByText('Replying')).toHaveClass('sr-only')
-    await within(itemA).findByTitle('Runtime: Pi on this computer')
-    expect(itemA).toHaveTextContent(/^AReplyingRuntime: Pi on this computer$/)
+    expect(itemA).toHaveTextContent(/^AReplying$/)
 
     // Background tasks: high-contrast pill with shell glyph and count; full words in tooltip and sr-only.
     const itemB = within(list).getByRole('link', { name: /^B/ })
@@ -160,7 +169,7 @@ describe('Look and status of the Agent rows in the sidebar', () => {
     // Idle: no status symbol at all.
     const itemE = within(list).getByRole('link', { name: /^E/ })
     expect(itemE.querySelector('[data-status]')).toBeNull()
-    expect(itemE).toHaveTextContent(/^ERuntime: Pi on this computer$/)
+    expect(itemE).toHaveTextContent(/^E$/)
 
     const create = within(sidebar()).getByRole('button', { name: `New Agent in ${defaultProject.name}` })
     expect(create).toHaveTextContent('')
@@ -185,7 +194,8 @@ describe('Look and status of the Agent rows in the sidebar', () => {
       ),
       ...baseHandlers([allFour, bgAndSleep, sleepAndMgr, onlyMgr]),
     )
-    renderRoutes(routes, defaultAgentsPath)
+    renderRoutes(routes, away)
+    await openPhoneDrawer(userEvent.setup())
     const list = await findProjectAgentsList()
     const statusOf = async (name: string) => {
       const link = await within(list).findByRole('link', { name: new RegExp(`^${name}`) })
@@ -197,35 +207,22 @@ describe('Look and status of the Agent rows in the sidebar', () => {
     expect(await statusOf('OnlyMgr')).toEqual(['manager'])
   })
 
-  it('both Pi and Claude Code Agents have a 16px runtime icon at the right after their status', async () => {
-    setup([makeAgent({ name: 'Pi assistant' }), makeAgent({ name: 'Local assistant', model: { provider: 'claude-code', modelId: 'sonnet' }, runtime: 'claude-code', busy: true })])
-    const list = await findProjectAgentsList()
-    const claude = await within(list).findByRole('link', { name: /^Local assistant/ })
-    expect(claude).toHaveTextContent(/^Local assistantReplyingRuntime: Claude Code on this computer$/)
-    const claudeMark = within(claude).getByTitle('Runtime: Claude Code on this computer').querySelector('svg')
-    expect(claudeMark).toHaveClass('size-4')
-    expect(claudeMark).toHaveAttribute('data-logo', 'claude')
-    const pi = within(list).getByRole('link', { name: /^Pi assistant/ })
-    expect(pi).toHaveTextContent(/^Pi assistantRuntime: Pi on this computer$/)
-    const piMark = within(pi).getByTitle('Runtime: Pi on this computer').querySelector('svg')
-    expect(piMark).toHaveClass('size-4')
-    expect(piMark).toHaveAttribute('data-logo', 'pi')
-  })
-
   it('questions and messages sent to you and not yet handled show a “Needs your reply” sticker on the row', async () => {
     const agent = makeAgent({ name: 'dev-helper' })
     server.use(
       http.get(apiUrl('/inbox/pending'), () => HttpResponse.json({ questions: [], unread: [], byAgent: [{ agentId: agent.id, projectId: null, questions: 1, unread: 2 }], byTask: [] })),
       ...baseHandlers([agent]),
     )
-    renderRoutes(routes, defaultAgentsPath)
+    renderRoutes(routes, away)
+    await openPhoneDrawer(userEvent.setup())
     const list = await findProjectAgentsList()
     expect(await within(list).findByRole('link', { name: /^dev-helper\s*Needs your reply: 1 question, 2 new messages/ })).toHaveTextContent('3')
   })
 
   it('when the server is unreachable, shows the skeleton and “Can\'t reach the server”', async () => {
     server.use(http.all(`${config.apiBase}/*`, () => HttpResponse.error()))
-    renderRoutes(routes, defaultAgentsPath)
+    renderRoutes(routes, away)
+    await openPhoneDrawer(userEvent.setup())
     await waitFor(() => {
       expect(within(sidebar()).getByText('Can\'t reach the server')).toBeInTheDocument()
       expect(sidebar().querySelectorAll('.riso-skeleton')).toHaveLength(3)
@@ -238,13 +235,11 @@ describe('Sidebar styling', () => {
   const manager = makeAgent({ name: 'manager', isManager: true })
   const other = makeAgent({ name: 'Researcher', isManager: true })
 
-  it('the bottom account button and the selected Agent row use semantic sidebar tokens', async () => {
-    setup([manager, other], defaultAgentPath(manager.id, 'config'))
+  it('the selected Agent row uses semantic sidebar tokens', async () => {
+    await setup([manager, other], defaultAgentPath(manager.id, 'config'))
     const row = await within(sidebar()).findByRole('link', { name: /manager/ })
     await waitFor(() => expect(row).toHaveAttribute('aria-current', 'page'))
     expect(row).toHaveClass('bg-sidebar-active-bg', 'font-semibold', 'text-sidebar-active-fg')
-    const account = userMenuButton()
-    expect(account).toHaveClass('h-[46px]', 'hover:bg-sidebar-hover')
     const unselected = within(sidebar()).getByRole('link', { name: /Researcher/ })
     expect(unselected).not.toHaveClass('bg-sidebar-active-bg')
   })
@@ -271,6 +266,7 @@ describe('Sidebar styling', () => {
         ...baseHandlers([selected, unselected]),
       )
       const view = renderRoutes(routes, defaultAgentPath(selected.id, 'config'))
+      await openPhoneDrawer(userEvent.setup())
       const selRow = await within(sidebar()).findByRole('link', { name: new RegExp(`^${selected.name}`) })
       await waitFor(() => expect(selRow).toHaveAttribute('aria-current', 'page'))
       const unselRow = within(sidebar()).getByRole('link', { name: new RegExp(`^${unselected.name}`) })
@@ -305,7 +301,7 @@ describe('Sidebar styling', () => {
     bsy.unmount()
   })
 
-  it('a long name with a busy status and runtime mark stays on one line: no wrapping, fixed row height, truncated name with full title', async () => {
+  it('a long name with a busy status stays on one line: no wrapping, fixed row height, truncated name with full title', async () => {
     const longBusy = makeAgent({
       name: 'loop-now-publicity-and-release-announcements',
       runtime: 'claude-code',
@@ -313,10 +309,10 @@ describe('Sidebar styling', () => {
       busy: true,
     })
     const longIdle = makeAgent({ name: 'loop-now-very-long-secondary-agent-name' })
-    setup([longBusy, longIdle], defaultAgentPath(longBusy.id, 'config'))
+    await setup([longBusy, longIdle], defaultAgentPath(longBusy.id, 'config'))
     const row = await within(sidebar()).findByRole('link', { name: /^loop-now-publicity/ })
     await waitFor(() => expect(row).toHaveAttribute('aria-current', 'page'))
-    expect(row).toHaveClass('h-[38px]')
+    expect(row).toHaveClass('h-11')
     expect(row).not.toHaveClass('flex-wrap')
     expect(row.querySelector('.flex-wrap')).toBeNull()
     const name = within(row).getByText(longBusy.name)
@@ -327,26 +323,16 @@ describe('Sidebar styling', () => {
     expect(marks).not.toContainElement(name)
     // Unselected rows use the same single-line layout.
     const unselected = within(sidebar()).getByRole('link', { name: new RegExp(`^${longIdle.name}`) })
-    expect(unselected).toHaveClass('h-[34px]')
+    expect(unselected).toHaveClass('h-11')
     expect(unselected.querySelector('.flex-wrap')).toBeNull()
     expect(within(unselected).getByText(longIdle.name)).toHaveAttribute('title', longIdle.name)
     expect(within(unselected).getByText(longIdle.name)).toHaveClass('min-w-0', 'flex-1', 'truncate')
   })
 
   it('the sidebar scroll area uses a thin hairline scrollbar', async () => {
-    setup([manager])
+    await setup([manager])
     const list = await findProjectAgentsList()
     const scroller = list.closest('.overflow-y-auto')!
     expect(scroller).toHaveClass('[scrollbar-width:thin]', '[scrollbar-color:var(--hairline-strong)_transparent]')
-  })
-
-  it('the search box is 34px tall; the shortcut hint has a thin border', async () => {
-    setup([manager])
-    const search = await within(sidebar()).findByRole('searchbox', { name: 'Search projects and Agents' })
-    const box = search.parentElement!
-    expect(box).toHaveClass('h-[34px]', 'border-sidebar-border', 'bg-sidebar-control-bg')
-    const kbd = box.querySelector('kbd')!
-    const shortcut = kbd.closest('button') ?? kbd
-    expect(shortcut).toHaveClass('border', 'border-sidebar-border')
   })
 })
