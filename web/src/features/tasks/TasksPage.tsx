@@ -5,7 +5,7 @@ import type { Schemas } from '@/api/client'
 import { useInboxPending } from '@/api/console-inbox'
 import { useAgents } from '@/api/queries'
 import { tasksPath } from '@/api/tasks'
-import { AgentAvatar } from '@/components/AgentAvatar'
+import { AgentAvatar, type AgentMood } from '@/components/AgentAvatar'
 import { LiveDot, PageFrame, PageHeader } from '@/components/PageHeader'
 import { PageBody, Sheet } from '@/components/Sheet'
 import { Button } from '@/components/ui/button'
@@ -138,6 +138,13 @@ export function TaskRow({
   return <WideTaskRow task={task} projectName={projectName} agentName={agentName} pending={pending} showProject={showProject} gridClass={gridClass} stackBreak={stackBreak} />
 }
 
+// The faces of the Agents at a task's current steps. A question for the person belongs to one of them; with several steps under way the
+// list does not know to which.
+function stepMood(task: Task, pending: Parameters<typeof PendingBadge>[0]['counts']): AgentMood {
+  if (pending && pending.questions > 0 && currentNodesOf(task).length === 1) return 'wait'
+  return task.status === 'running' ? 'busy' : 'idle'
+}
+
 // The phone shell's task row: the whole row opens the task; number, state and time on top, the title, then the step and who does it.
 function PhoneTaskRow({
   task,
@@ -156,6 +163,7 @@ function PhoneTaskRow({
   const current = currentNodesOf(task)
   const steps = current.map((c) => c.stepTitle || c.stepId).join(' · ')
   const agents = [...new Set(current.map((c) => c.agentId).filter(Boolean))]
+  const mood = stepMood(task, pending)
   return (
     <li>
       <Link
@@ -177,9 +185,9 @@ function PhoneTaskRow({
         <span className="flex min-w-0 items-center gap-1.5 text-[13px] text-ink-700">
           {agents.length > 0 ? (
             <>
-              <span className="flex shrink-0 items-center -space-x-1.5">
+              <span className="flex shrink-0 items-center -space-x-1">
                 {agents.slice(0, 3).map((id) => (
-                  <AgentAvatar key={id} size="sm" id={id} />
+                  <AgentAvatar key={id} size="xs" id={id} mood={mood} />
                 ))}
               </span>
               <span className="min-w-0 truncate font-medium">{steps}</span>
@@ -223,6 +231,7 @@ function WideTaskRow({
   const parallelSteps = current.map((c) => c.stepTitle || c.stepId).join(' · ')
   const parallelStepsTooltip = current.map((c) => (c.stepTitle && c.stepTitle !== c.stepId ? `${c.stepTitle} (${c.stepId})` : c.stepId)).join(' · ')
   const uniqueAgents = [...new Set(current.map((c) => c.agentId).filter(Boolean))]
+  const mood = stepMood(task, pending)
   const hasWorkspaceTag = Boolean(task.branch) || task.workspaceMode === 'copy'
   const contentsClass = stackBreak === 'sm' ? 'sm:contents' : '@[780px]:contents'
   const numWidthClass = stackBreak === 'sm' ? 'sm:w-auto' : '@[780px]:w-auto'
@@ -316,9 +325,9 @@ function WideTaskRow({
           <span className="sr-only">{t.tasks.responsible}</span>
           {uniqueAgents.length > 1 ? (
             <>
-              <span className="flex shrink-0 items-center -space-x-1.5">
+              <span className="flex shrink-0 items-center -space-x-1">
                 {uniqueAgents.slice(0, 3).map((id) => (
-                  <AgentAvatar key={id} size="sm" id={id} />
+                  <AgentAvatar key={id} size="xs" id={id} mood={mood} />
                 ))}
               </span>
               <span className="min-w-0 truncate" title={uniqueAgents.map(agentName).join(' · ')}>
@@ -327,7 +336,7 @@ function WideTaskRow({
             </>
           ) : uniqueAgents.length === 1 ? (
             <>
-              <AgentAvatar size="sm" id={uniqueAgents[0]} />
+              <AgentAvatar size="xs" id={uniqueAgents[0]} mood={mood} />
               <span className="min-w-0 truncate" title={agentName(uniqueAgents[0])}>
                 {agentName(uniqueAgents[0])}
               </span>

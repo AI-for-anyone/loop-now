@@ -163,7 +163,7 @@ function AgentMenu({ value, agents, onChange }: { value: string; agents: AgentOp
           </span>
           {value && (
             <>
-              <AgentAvatar size="sm" id={value} />
+              <AgentAvatar size="xs" id={value} />
               <span aria-hidden="true" className="max-w-[120px] min-w-0 truncate pr-[18px]">
                 {chosen?.name ?? value}
               </span>

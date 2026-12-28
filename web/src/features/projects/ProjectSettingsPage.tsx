@@ -19,6 +19,7 @@ import { ApiError, type Schemas } from '@/api/client'
 import { useAgents, useClearManager, useDeleteProject, useProjects, useRenameProject, useSetManager } from '@/api/queries'
 import { tasksPath } from '@/api/tasks'
 import { t } from '@/i18n'
+import { agentMood } from '@/lib/agent-mood'
 import { isAgentNameConflict, projectNameError, unmatchedFieldError } from '@/lib/errors'
 import { nameRuleError } from '@/lib/names'
 import { agentPath, agentsPath, projectBase, projectSettingsPath, type ProjectSettingsTab, type Scope } from '@/lib/scope'
@@ -283,7 +284,7 @@ function ManagerCard({ project, scope }: { project: Schemas['Project']; scope: S
       <p className="text-[14px] text-ink-700">{t.projects.settings.manager.intro}</p>
       {manager ? (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-card border border-hairline bg-surface-control px-4 py-3.5 shadow-surface">
-          <AgentAvatar id={manager.id} />
+          <AgentAvatar size="lg" id={manager.id} mood={agentMood(manager)} />
           <span className="flex min-w-0 flex-[1_1_220px] flex-col">
             <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
               <Link
@@ -391,7 +392,7 @@ function DangerCard({ project }: { project: Schemas['Project'] }) {
           <ul aria-label={t.projects.settings.danger.busyList} className="flex flex-col gap-2">
             {busy.map((agent) => (
               <li key={agent.id} className="flex items-center gap-3 rounded-ticket bg-error-field px-3 py-2">
-                <AgentAvatar id={agent.id} />
+                <AgentAvatar size="sm" id={agent.id} mood="busy" />
                 <span className="min-w-0 flex-1 truncate text-[14.5px] font-semibold">{agent.name}</span>
                 <Link
                   to={agentPath(scope, agent.id, 'chat')}

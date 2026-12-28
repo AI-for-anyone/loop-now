@@ -346,7 +346,7 @@ export function TaskDetail() {
                     {selectedStep.title || selectedStep.id}
                   </h2>
                   <span className="inline-flex shrink-0 items-center gap-1.5 text-[12.5px] font-medium text-ink-700">
-                    <AgentAvatar size="sm" id={selectedStep.agentId} />
+                    <AgentAvatar size="xs" id={selectedStep.agentId} />
                     <span className="max-w-[140px] truncate">{agentName(selectedStep.agentId)}</span>
                   </span>
                   {selectedStep.withConversation && <WithConversationBadge />}

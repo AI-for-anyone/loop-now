@@ -9,6 +9,7 @@ import {
   apiUrl,
   context,
   defaultAgentPath,
+  makeActivity,
   makeAgent,
   makeMessage,
   makePermissionRequest,
@@ -180,6 +181,21 @@ describe('phone shell', () => {
     await user.click(within(menu).getByRole('link', { name: 'Config' }))
     const back = await within(await bar()).findByRole('link', { name: 'Back to the conversation' })
     expect(back).toHaveAttribute('href', defaultAgentPath(agent.id, 'chat'))
+  })
+
+  it("the faces in the Agent's menu show how each Agent is doing", async () => {
+    const list = http.get(agentsUrl, () =>
+      HttpResponse.json({
+        agents: [
+          { ...toListItem(agent), activity: makeActivity({ state: 'done', unseen: true }) },
+          { ...toListItem(peer), activity: makeActivity({ state: 'waiting' }) },
+        ],
+      }),
+    )
+    const { user } = await renderChat({ agent, handlers: [list] })
+    await user.click(await within(await bar()).findByRole('button', { name: /^Coordinator: switch Agent/ }))
+    const menu = await screen.findByRole('dialog', { name: 'Coordinator' })
+    await waitFor(() => expect(Array.from(menu.querySelectorAll('[data-agent-face]'), (face) => face.getAttribute('data-mood'))).toEqual(['happy', 'wait']))
   })
 
   it('✎ starts a new session after asking once', async () => {
