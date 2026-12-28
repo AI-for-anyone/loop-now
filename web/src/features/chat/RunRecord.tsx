@@ -50,7 +50,7 @@ function Result({ run }: { run: Run }) {
         <span aria-hidden="true" className={cn('size-1.5 shrink-0 rounded-full', style.dot)} />
         {style.label}
       </span>
-      <span className="font-mono text-[11.5px] text-ink-500/85 [overflow-wrap:anywhere]">{field}</span>
+      <span className="font-mono text-[11.5px] text-ink-500 [overflow-wrap:anywhere]">{field}</span>
       <span className="text-[12.5px] text-ink-500 [overflow-wrap:anywhere]">
         {runStatusText(run, runtimeName(run), modelName) ?? t.timeline.detail.completed}
       </span>
@@ -72,7 +72,7 @@ function Timeline({ timeline }: { timeline: Schemas['RunTimeline'] }) {
     <>
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 border-b border-hairline px-3 py-2 text-[11.5px]">
         <span className="font-medium text-ink-700">{t.timeline.title}</span>
-        <span className="font-mono text-[10.5px] text-ink-500/85 [overflow-wrap:anywhere]">{run.id}</span>
+        <span className="font-mono text-[10.5px] text-ink-500 [overflow-wrap:anywhere]">{run.id}</span>
         <span className="text-[11px] text-ink-500">{meta}</span>
         {duration !== null && (
           <span className="ml-auto font-mono text-[11.5px] font-medium tabular-nums text-ink-700">
@@ -148,8 +148,8 @@ export function RunRecord({ agentId, run, defaultOpen = false }: RunRecordProps)
         title={!plate && done && run.usageReported ? label : undefined}
         onClick={() => setOpen((value) => !value)}
         className={cn(
-          'inline-flex max-w-full flex-wrap items-center gap-x-1.5 self-start rounded-stamp py-0.5 transition-colors outline-none hover:text-ink-700 focus-visible:shadow-focus',
-          plate ? 'mt-0.5 text-[12.5px] leading-5 text-ink-500' : 'text-[12.5px] leading-5 text-ink-500/80',
+          'inline-flex max-w-full flex-wrap items-center gap-x-1.5 self-start rounded-stamp py-0.5 text-[12.5px] leading-5 text-ink-500 transition-colors outline-none hover:text-ink-700 focus-visible:shadow-focus',
+          plate && 'mt-0.5',
         )}
       >
         <span className="sr-only">{label}</span>
@@ -169,7 +169,7 @@ export function RunRecord({ agentId, run, defaultOpen = false }: RunRecordProps)
           </span>
         ))}
         {/* Swap the icon instead of rotating it: elements inside buttons get no transforms either. */}
-        <span className="inline-flex items-center text-ink-500/70">
+        <span className="inline-flex items-center">
           {open ? (
             <ChevronUpIcon aria-hidden="true" strokeWidth={1.8} className="size-3" />
           ) : (

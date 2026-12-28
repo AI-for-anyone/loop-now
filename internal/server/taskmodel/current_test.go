@@ -72,7 +72,7 @@ func TestCurrentNodesOfAViewStoredBeforeForks(t *testing.T) {
 		t.Fatalf("no current node: %+v, %v", empty.Task.CurrentNodes, err)
 	}
 	b, _ := json.Marshal(Summary{})
-	if !strings.Contains(string(b), `"currentNodes":[]`) {
-		t.Fatalf("an empty list must be written as []: %s", b)
+	if !strings.Contains(string(b), `"currentNodes":[]`) || !strings.Contains(string(b), `"steps":[]`) {
+		t.Fatalf("empty lists must be written as []: %s", b)
 	}
 }

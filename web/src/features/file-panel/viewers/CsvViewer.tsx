@@ -137,7 +137,7 @@ export function CsvViewer({ file, text }: { file: PanelFile; text: string }) {
 }
 
 const cellClass = 'overflow-hidden border-b border-hairline px-3 py-[5px] align-top whitespace-pre text-ellipsis'
-const numberClass = 'sticky left-0 border-r border-b border-r-hairline border-b-hairline bg-surface-subtle py-[5px] pr-2.5 text-right align-top font-mono text-[11.5px] font-normal text-ink-500/80 tabular-nums select-none'
+const numberClass = 'sticky left-0 border-r border-b border-r-hairline border-b-hairline bg-surface-subtle py-[5px] pr-2.5 text-right align-top font-mono text-[11.5px] font-normal text-ink-500 tabular-nums select-none'
 
 const Row = memo(function Row({ table, index, columns }: { table: CsvTable; index: number; columns: Column[] }) {
   const cells = table.row(index)

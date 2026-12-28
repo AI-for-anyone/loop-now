@@ -179,6 +179,9 @@ func (o *Observer) Event(runtime uuid.UUID, run *uuid.UUID, e executor.Event) {
 		o.failed(runtime, run, encodeErr, "record", e.Type)
 		return
 	}
+	if run != nil {
+		o.Store.Work.Detail(*run, e.Type, data)
+	}
 	id := uuid.Must(uuid.NewV7())
 	o.keep(runtime, run, e.Type, func(ctx context.Context) error {
 		inst, err := o.instance(ctx, runtime)

@@ -4,12 +4,6 @@ import { plural } from '../format'
 export const shell = {
   nav: 'Main navigation',
   global: 'Global',
-  search: {
-    global: 'Search projects and Agents',
-    placeholder: 'Search',
-    noMatch: 'No matching projects or Agents',
-    shortcut: '⌘K',
-  },
   items: {
     overview: 'Overview',
     tasks: 'Tasks',
@@ -85,11 +79,12 @@ export const shell = {
   palette: {
     title: 'Command palette',
     open: 'Open command palette',
-    placeholder: 'Jump to project, Agent, or page…',
+    placeholder: 'Find a project, Agent, task or page…',
     empty: 'No matching results',
     groups: {
       projects: 'Projects',
       agents: 'Agents',
+      tasks: 'Tasks',
       pages: 'Pages',
     },
     hints: {

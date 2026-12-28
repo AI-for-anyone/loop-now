@@ -119,3 +119,53 @@ func TestTurnUsageAndLogPruneUseIndexes(t *testing.T) {
 		`SELECT rowid FROM run_tool_events WHERE at < $1 LIMIT 10`,
 	})
 }
+
+// Every open console reads the lists of Agents every few seconds: what the Agents do is read from the small indexes
+// over what is open or active now and from one row per Agent, never by walking runs, turns, messages or instances, and
+// a task's document is read once, not at every read.
+func TestAgentActivitiesReadOnlyWhatIsOpen(t *testing.T) {
+	e := newRecEnv(t)
+	e.turn("go", "completed", "One")
+	_, _, agent, _ := taskConsoleRecord(t, e.s)
+	var taskID uuid.UUID
+	if err := e.s.Pool.QueryRow(e.ctx, `SELECT task_id FROM task_instances WHERE agent_id = $1`, agent).Scan(&taskID); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, e.s, `UPDATE task_turns SET status = 'running', started_at = now()`)
+	read := func() []string {
+		return captureQueries(t, e.s, func() {
+			got, err := e.s.AgentActivities(e.ctx, []uuid.UUID{e.agent, agent})
+			if err != nil || got[agent].Task == nil || got[agent].Task.ID != taskID {
+				t.Fatalf("%+v %v", got, err)
+			}
+		})
+	}
+	read()
+	// The partial indexes over what is open now, which stay small however long the history is.
+	small := regexp.MustCompile(`^SCAN (json_each|q USING INDEX inbox_questions_expiry|t USING INDEX task_turns_one_active)\b`)
+	for _, q := range read() {
+		if strings.Contains(q, "task_records") {
+			t.Errorf("a known task is read again: %s", q)
+		}
+		rows, err := e.s.Pool.Query(e.ctx, `EXPLAIN QUERY PLAN `+q, `["`+agent.String()+`"]`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var plan []string
+		for rows.Next() {
+			var id, parent, unused int64
+			var detail string
+			if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+				t.Fatal(err)
+			}
+			plan = append(plan, detail)
+		}
+		rows.Close()
+		for _, line := range plan {
+			if strings.HasPrefix(line, "SCAN ") && !small.MatchString(line) {
+				t.Errorf("%s reads a whole table or index:\n%s", q, strings.Join(plan, "\n"))
+			}
+		}
+		t.Log(strings.Join(plan, " | "))
+	}
+}

@@ -438,7 +438,7 @@ export function FileManager({ source, initialPath, rootLabel, limits, maxUpload,
         {/* Narrow screens can't fit both parts: when there is a pull status, show only the status. */}
         <span className={cn('flex min-w-0 items-center gap-1.5 tabular-nums', pull && '@max-[40rem]:hidden')}>
           {statusSummary && <span className="truncate">{statusSummary}</span>}
-          <span title={tooltipText} className="inline-flex shrink-0 cursor-help items-center text-ink-500/80 hover:text-ink">
+          <span title={tooltipText} className="inline-flex shrink-0 cursor-help items-center text-ink-500 hover:text-ink">
             <InfoIcon aria-hidden="true" className="size-3.5" />
             <span className="sr-only">{note && <>{note} </>}{t.folders.concurrent}</span>
           </span>

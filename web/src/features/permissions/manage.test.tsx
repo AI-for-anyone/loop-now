@@ -50,7 +50,7 @@ const snapshot = (requests: Schemas['PermissionRequest'][]) => ({ status: makeSt
 const cardOf = (heading: string) => screen.getByRole('heading', { name: heading }).closest('[data-permission-request]') as HTMLElement
 
 describe('An Agent asking to change projects or Agents', () => {
-  it('shows exactly what changes, who asks, and why it asks; Approve leaves one line saying what was done and who approved it', async () => {
+  it('shows exactly what changes, who asks, and why it asks; Approve answers it and the block says so', async () => {
     const calls: unknown[] = []
     const answer = http.post(apiUrl('/permission-requests/:id/answer'), async ({ request }) => {
       calls.push(await request.json())
@@ -71,10 +71,7 @@ describe('An Agent asking to change projects or Agents', () => {
 
     await user.click(within(card).getByRole('button', { name: 'Approve' }))
     await waitFor(() => expect(calls).toEqual([{ decision: 'approve' }]))
-    const line = (await screen.findByText('Create the Agent lead')).closest('[data-manage-record]') as HTMLElement
-    expect(line).toHaveTextContent('Approved')
-    expect(line).toHaveTextContent('Create the Agent lead')
-    expect(line).toHaveTextContent('by you')
+    expect(await within(card).findByRole('status')).toHaveTextContent('Approved')
   })
 
   it('a Prompt that changes shows the lines removed and added, not only the new text', async () => {
@@ -102,7 +99,7 @@ describe('An Agent asking to change projects or Agents', () => {
     const { emit } = await renderChat({ agent: guide, messages: [makeMessage({ text: 'Tidy up', run: running })] })
     await emit('snapshot', snapshot([deleteAgent]))
     const card = cardOf('Guide wants to delete the Agent “old-helper”')
-    expect(card).toHaveAttribute('data-manage', 'delete_agent')
+    expect(card.querySelector('[data-manage]')).toHaveAttribute('data-manage', 'delete_agent')
     expect(within(card).getByText(/Deleting always asks you, even in full access/)).toBeInTheDocument()
     expect(within(card).getByRole('button', { name: 'Delete' })).toBeInTheDocument()
     expect(within(card).queryByRole('button', { name: 'Approve' })).toBeNull()

@@ -42,7 +42,10 @@ func (s *Server) findAgents(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err == nil {
-			out.Agents = append(out.Agents, apitypes.FromAgentListItem(it))
+			if out, err = s.agentList(r.Context(), []store.AgentListItem{it}); err != nil {
+				s.fail(w, r, err)
+				return
+			}
 		}
 	}
 	writeJSON(w, http.StatusOK, out)

@@ -420,7 +420,7 @@ export function BackgroundToolGroupButton({
             {group.name}
           </span>
           {group.tasks.length > 1 && (
-            <span className={cn('tabular-nums', group.status === 'failed' ? 'text-red-text/75' : 'text-ink-500/70')}>
+            <span className={cn('tabular-nums', group.status === 'failed' ? 'text-red-text' : 'text-ink-500')}>
               ×{group.tasks.length}
             </span>
           )}

@@ -132,3 +132,46 @@ func TestAgentOrder(t *testing.T) {
 	}
 	wantErrCode(t, e.s.SetAgentOrder(e.ctx, store.ProjectScope(other.ID), []uuid.UUID{}), apperr.CodeNotFound)
 }
+
+// TestProjectFirstAgents: a project names its first three Agents in the order the person gave them, wherever it is read;
+// deleted Agents and the platform's are not among them.
+func TestProjectFirstAgents(t *testing.T) {
+	e := newProjEnv(t)
+	p, other := e.project("Zeta"), e.project("Alpha")
+	want := func(what string, ids ...uuid.UUID) {
+		t.Helper()
+		got, err := e.s.GetProject(e.ctx, p.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.FirstAgentIDs == nil {
+			t.Fatalf("%s: nil, want a list", what)
+		}
+		wantOrder(t, what, got.FirstAgentIDs, ids)
+		all, err := e.s.ListProjects(e.ctx, e.dc.Organization.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, listed := range all {
+			if listed.ID == p.ID {
+				wantOrder(t, what+" (list)", listed.FirstAgentIDs, ids)
+			}
+		}
+	}
+	want("no Agents")
+	scope := store.ProjectScope(p.ID)
+	a, b := e.agent(scope, "a"), e.agent(scope, "b")
+	e.agent(store.ProjectScope(other.ID), "elsewhere")
+	e.agent(store.PlatformScope(), "platform")
+	want("two Agents", a.ID, b.ID)
+	c, d := e.agent(scope, "c"), e.agent(scope, "d")
+	want("three of four", a.ID, b.ID, c.ID)
+	if err := e.s.SetAgentOrder(e.ctx, scope, []uuid.UUID{d.ID, c.ID, a.ID, b.ID}); err != nil {
+		t.Fatal(err)
+	}
+	want("the person's order", d.ID, c.ID, a.ID)
+	if err := e.s.SoftDeleteAgent(e.ctx, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	want("one deleted", d.ID, a.ID, b.ID)
+}

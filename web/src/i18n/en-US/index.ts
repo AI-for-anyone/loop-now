@@ -19,6 +19,7 @@ import { fileViewers } from './file-viewers'
 import { folders } from './folders'
 import { identities } from './identities'
 import { images } from './images'
+import { leftSide } from './left-side'
 import { localMode } from './local-mode'
 import { agentInbox, inbox } from './inbox'
 import { overview } from './overview'
@@ -72,6 +73,7 @@ export const enUS: Messages = {
   shell,
   stats,
   localMode,
+  leftSide,
   runtime,
   browser,
   terminal,

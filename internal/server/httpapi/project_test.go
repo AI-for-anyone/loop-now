@@ -224,6 +224,15 @@ func TestOrderAPI(t *testing.T) {
 	if got := agentIDs(decode[apitypes.AgentList](t, e.expect(200, "GET", pa, nil))); !slices.Equal(got, []uuid.UUID{y.ID, x.ID}) {
 		t.Fatalf("listProjectAgents after setProjectAgentOrder: %v", got)
 	}
+	if got := decode[apitypes.Project](t, e.expect(200, "GET", "/projects/"+a.ID.String(), nil)).FirstAgentIDs; !slices.Equal(got, []uuid.UUID{y.ID, x.ID}) {
+		t.Fatalf("firstAgentIds of the project: %v", got)
+	}
+	for _, p := range decode[apitypes.ProjectList](t, e.expect(200, "GET", "/projects", nil)).Projects {
+		want := map[uuid.UUID][]uuid.UUID{a.ID: {y.ID, x.ID}, b.ID: {inB.ID}}[p.ID]
+		if want != nil && !slices.Equal(p.FirstAgentIDs, want) {
+			t.Fatalf("firstAgentIds of %s in the list: %v, want %v", p.Name, p.FirstAgentIDs, want)
+		}
+	}
 	// An Agent of another project cannot be ordered into this one.
 	e.expectError(412, "precondition_failed", "PUT", pa+"/order", map[string]any{"agentIds": []uuid.UUID{y.ID, x.ID, inB.ID}})
 	e.expectError(412, "precondition_failed", "PUT", pa+"/order", map[string]any{"agentIds": []uuid.UUID{inB.ID, x.ID}})

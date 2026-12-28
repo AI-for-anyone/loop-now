@@ -14,7 +14,7 @@ import { QuestionChoices } from '@/features/console-inbox/ConsoleMessage'
 
 const agent = makeAgent({ name: 'Coordinator', model: { provider: 'claude-code', modelId: 'opus' }, runtime: 'claude-code', permissionMode: 'supervised' })
 const running = makeRun({ status: 'running', endedAt: null })
-const push = makePermissionRequest({ agentId: agent.id, runId: running.id, title: 'git push origin main', detail: 'git push origin main --force-with-lease' })
+const push = makePermissionRequest({ agentId: agent.id, runId: running.id, title: 'Run git push origin main', detail: 'git push origin main --force-with-lease' })
 const edit = makePermissionRequest({ agentId: agent.id, runId: running.id, kind: 'file_change', title: 'Edit MAIN.md', detail: '-old\n+new' })
 
 const snapshot = (requests: Schemas['PermissionRequest'][]) => ({ status: makeStatus(agent.id, { busy: true, currentRun: running, permissionRequests: requests }), currentText: 'Pushing first.', queuedRuns: [], queueItems: [] })
@@ -32,90 +32,121 @@ function answers(reply: (body: Schemas['PermissionAnswer'], id: string) => Respo
   }
 }
 
-const card = (title: string) => screen.getByText(title).closest('[data-permission-request]') as HTMLElement
+// The request on top of the message box; the others wait behind it.
+const dock = () => {
+  const el = document.querySelector<HTMLElement>('[data-box-ask] [data-permission-request]')
+  if (!el) throw new Error('nothing waits on the message box')
+  return el
+}
+const box = () => screen.getByRole('textbox', { name: 'Message' })
+const sameList = (request: Schemas['PermissionRequest']) => (body: Schemas['PermissionAnswer']) =>
+  HttpResponse.json({ ...request, state: body.decision === 'reject' ? 'rejected' : 'approved', reason: body.reason ?? null, answeredAt: '2026-10-12T08:01:00Z' })
 
 describe('Approving in the chat', () => {
-  it('each waiting request is a card in the reply that asked, with the command; one line above the box says the reply waits', async () => {
+  it('the first waiting request is one block with the message box, with the command; the reply that asked only points down to it', async () => {
     const { emit } = await renderChat({ agent, messages: [makeMessage({ text: 'Push and update MAIN.md', run: running })] })
     await emit('snapshot', snapshot([push, edit]))
-    const pushCard = card('git push origin main')
-    expect(within(pushCard).getByRole('heading', { name: 'Coordinator wants to run a command' })).toBeInTheDocument()
-    expect(within(pushCard).getByText('git push origin main --force-with-lease')).toBeInTheDocument()
-    expect(within(card('Edit MAIN.md')).getByRole('heading', { name: 'Coordinator wants to change a file' })).toBeInTheDocument()
-    expect(screen.getByText('2 requests are waiting for your approval; the reply waits here')).toBeInTheDocument()
-    expect(screen.getByText('Stopping the reply rejects every request still waiting')).toBeInTheDocument()
+    expect(within(dock()).getByRole('heading', { name: 'Wants to run a command 1 / 2' })).toBeInTheDocument()
+    expect(within(dock()).getByText('git push origin main --force-with-lease')).toBeInTheDocument()
+    expect(within(dock()).queryByText(/^Run git push/)).toBeNull() // the title only says the command again
+    expect(document.querySelector('[data-agent-status]')).toHaveTextContent('Waiting for your approval')
+    expect(dock().closest('[data-chat-input]')).toContainElement(box())
+    expect(box()).toHaveAttribute('placeholder', 'Not this? Tell it what to do instead')
+    const log = screen.getByRole('log')
+    expect(log.querySelectorAll('[data-approval-pointer]')).toHaveLength(1)
+    expect(log.querySelector('[data-permission-request]')).toBeNull()
   })
 
-  it('Approve answers the request and the card says so; a typed reason rejects it with that reason', async () => {
-    const api = answers((body, id) => HttpResponse.json({ ...(id === push.id ? push : edit), state: body.decision === 'approve' ? 'approved' : 'rejected', reason: body.reason ?? null, answeredAt: '2026-10-12T08:01:00Z' }))
+  it('the face above the reply waits with it, works again once it is answered, and rests when the reply has ended', async () => {
+    const { emit } = await renderChat({ agent, messages: [makeMessage({ text: 'Push', run: running })] })
+    const mood = () => within(screen.getByRole('log')).getByRole('article', { name: 'Agent' }).querySelector('[data-agent-face]')?.getAttribute('data-mood')
+    await emit('snapshot', snapshot([push]))
+    expect(mood()).toBe('wait')
+    await emit('snapshot', snapshot([]))
+    expect(mood()).toBe('busy')
+    await emit('run.ended', { run: { ...running, status: 'completed', endedAt: '2026-10-12T08:02:00Z' }, message: makeMessage({ role: 'assistant', text: 'Pushed.', run: { ...running, status: 'completed', endedAt: '2026-10-12T08:02:00Z' } }) })
+    expect(mood()).toBe('idle')
+  })
+
+  it('Approve answers the request and the block says so; the next one follows once the list drops it', async () => {
+    const api = answers(sameList(push))
     const { user, emit } = await renderChat({ agent, messages: [makeMessage({ text: 'Go', run: running })], handlers: [api.handler] })
     await emit('snapshot', snapshot([push, edit]))
-    await user.click(within(card('git push origin main')).getByRole('button', { name: 'Approve' }))
+    await user.click(within(dock()).getByRole('button', { name: 'Approve' }))
     await waitFor(() => expect(api.calls).toEqual([{ id: push.id, body: { decision: 'approve' } }]))
-    expect(await within(card('git push origin main')).findByRole('status')).toHaveTextContent('Approved')
-
-    const editCard = card('Edit MAIN.md')
-    expect(within(editCard).queryByRole('textbox', { name: 'Reason to reject' })).toBeNull()
-    await user.click(within(editCard).getByRole('button', { name: 'Reject with reason…' }))
-    await user.type(within(editCard).getByRole('textbox', { name: 'Reason to reject' }), 'Wait until I read the diff')
-    await user.click(within(editCard).getByRole('button', { name: 'Reject with reason' }))
-    await waitFor(() => expect(api.calls[1]).toEqual({ id: edit.id, body: { decision: 'reject', reason: 'Wait until I read the diff' } }))
-    expect(await within(editCard).findByRole('status')).toHaveTextContent('Rejected · Reason: Wait until I read the diff')
+    const outcome = await within(dock()).findByRole('status')
+    expect(outcome).toHaveTextContent('Approved')
+    expect(outcome).toHaveFocus()
+    await emit('permission_requests.updated', { requests: [edit] })
+    expect(within(dock()).getByRole('heading', { name: 'Wants to edit files' })).toBeInTheDocument()
   })
 
-  it('Reject takes a typed reason too, so the Agent is told why', async () => {
-    const api = answers((body) => HttpResponse.json({ ...push, state: 'rejected', reason: body.reason ?? null, answeredAt: '2026-10-12T08:01:00Z' }))
+  it('text sent from the box rejects the request with that text, and says so while it is written', async () => {
+    const api = answers(sameList(push))
+    const { user, emit, sent } = await renderChat({ agent, messages: [makeMessage({ text: 'Go', run: running })], handlers: [api.handler] })
+    await emit('snapshot', snapshot([push]))
+    expect(screen.queryByText('Sending rejects it and tells the Agent this')).toBeNull()
+    await user.type(box(), 'Wait until I read the diff')
+    expect(screen.getByText('Sending rejects it and tells the Agent this')).toBeInTheDocument()
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(api.calls).toEqual([{ id: push.id, body: { decision: 'reject', reason: 'Wait until I read the diff' } }]))
+    await waitFor(() => expect(box()).toHaveValue(''))
+    expect(sent).toEqual([])
+  })
+
+  it('a message that was being written when the request came stays an ordinary message', async () => {
+    const api = answers(sameList(push))
+    const posts: unknown[] = []
+    const { user, emit } = await renderChat({ agent, messages: [makeMessage({ text: 'Go', run: running })], handlers: [api.handler, http.post(apiUrl(`/agents/${agent.id}/messages`), async ({ request }) => { posts.push(await request.json()); return HttpResponse.json({}, { status: 500 }) })] })
+    await user.type(box(), 'Also look at the README')
+    await emit('snapshot', snapshot([push]))
+    expect(screen.queryByText('Sending rejects it and tells the Agent this')).toBeNull()
+    await user.type(box(), '{Enter}')
+    await waitFor(() => expect(posts).toEqual([expect.objectContaining({ text: 'Also look at the README' })]))
+    expect(api.calls).toEqual([])
+  })
+
+  it('a rejection that fails says so on the block and keeps the text', async () => {
+    const api = answers(() => HttpResponse.json(errorBody('internal_error', 'The database is locked'), { status: 500 }))
     const { user, emit } = await renderChat({ agent, messages: [makeMessage({ text: 'Go', run: running })], handlers: [api.handler] })
     await emit('snapshot', snapshot([push]))
-    const pushCard = card('git push origin main')
-    await user.click(within(pushCard).getByRole('button', { name: 'Reject with reason…' }))
-    await user.type(within(pushCard).getByRole('textbox', { name: 'Reason to reject' }), 'Not on main')
-    await user.click(within(pushCard).getByRole('button', { name: 'Reject' }))
-    await waitFor(() => expect(api.calls).toEqual([{ id: push.id, body: { decision: 'reject', reason: 'Not on main' } }]))
-    expect(await within(pushCard).findByRole('status')).toHaveFocus()
+    await user.type(box(), 'Not on main{Enter}')
+    expect(await within(dock()).findByRole('alert')).toBeInTheDocument()
+    expect(box()).toHaveValue('Not on main')
+    expect(within(dock()).getByRole('button', { name: 'Approve' })).toBeEnabled()
   })
 
-  it('a runtime that is not told the reason says so under the field; Claude Code is told it', async () => {
+  it('where the runtime is not told a reason, the box stays an ordinary message box; Pi and Claude Code are told it', async () => {
     const codex = makePermissionRequest({ agentId: agent.id, runId: running.id, runtime: 'codex', title: 'npm publish' })
-    const { user, emit } = await renderChat({ agent, messages: [makeMessage({ text: 'Go', run: running })], handlers: [http.get(apiUrl('/runtime-definitions'), () => HttpResponse.json(withCodex()))] })
-    await emit('snapshot', snapshot([push, codex]))
-    await user.click(within(card('git push origin main')).getByRole('button', { name: 'Reject with reason…' }))
-    expect(within(card('git push origin main')).getByRole('textbox', { name: 'Reason to reject' })).toHaveAttribute('placeholder', 'A reason rejects the request and tells the Agent why')
-    expect(within(card('git push origin main')).queryByText(/isn't told the reason/)).toBeNull()
-    await user.click(within(card('npm publish')).getByRole('button', { name: 'Reject with reason…' }))
-    expect(within(card('npm publish')).getByRole('textbox', { name: 'Reason to reject' })).toHaveAttribute('placeholder', 'A typed reason rejects the request')
-    expect(within(card('npm publish')).getByText("Codex isn't told the reason; it is kept with the request here")).toBeInTheDocument()
-  })
-
-  it('Pi is told the reason too (its permission gate gives it to the model)', async () => {
     const pi = makePermissionRequest({ agentId: agent.id, runId: running.id, runtime: 'pi', title: 'Run make deploy' })
-    const { user, emit } = await renderChat({ agent, messages: [makeMessage({ text: 'Go', run: running })] })
-    await emit('snapshot', snapshot([pi]))
-    await user.click(within(card('Run make deploy')).getByRole('button', { name: 'Reject with reason…' }))
-    expect(within(card('Run make deploy')).getByRole('textbox', { name: 'Reason to reject' })).toHaveAttribute('placeholder', 'A reason rejects the request and tells the Agent why')
-    expect(within(card('Run make deploy')).queryByText(/isn't told the reason/)).toBeNull()
+    const { emit } = await renderChat({ agent, messages: [makeMessage({ text: 'Go', run: running })], handlers: [http.get(apiUrl('/runtime-definitions'), () => HttpResponse.json(withCodex()))] })
+    await emit('snapshot', snapshot([codex]))
+    expect(within(dock()).getByRole('button', { name: 'Reject' })).toBeInTheDocument()
+    expect(box()).not.toHaveAttribute('placeholder', 'Not this? Tell it what to do instead')
+    await emit('permission_requests.updated', { requests: [pi] })
+    expect(box()).toHaveAttribute('placeholder', 'Not this? Tell it what to do instead')
   })
 
   it('answered elsewhere first (the Inbox): 409 shows how it was answered, not an error', async () => {
     const api = answers(() => HttpResponse.json(errorBody('permission_request_answered', 'Already answered.', { details: { request: { ...push, state: 'rejected', reason: 'Not now', answeredAt: '2026-10-12T08:01:00Z' } } }), { status: 409 }))
     const { user, emit } = await renderChat({ agent, messages: [makeMessage({ text: 'Go', run: running })], handlers: [api.handler] })
     await emit('snapshot', snapshot([push]))
-    await user.click(within(card('git push origin main')).getByRole('button', { name: 'Approve' }))
-    expect(await within(card('git push origin main')).findByRole('status')).toHaveTextContent('Answered elsewhere: Rejected · Reason: Not now')
+    await user.click(within(dock()).getByRole('button', { name: 'Approve' }))
+    expect(await within(dock()).findByRole('status')).toHaveTextContent('Answered elsewhere: Rejected')
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
-  it('a request answered or cancelled leaves the list, and its card goes', async () => {
+  it('a request answered or cancelled leaves the box, and the pointer goes with the last one', async () => {
     const { emit } = await renderChat({ agent, messages: [makeMessage({ text: 'Go', run: running })] })
     await emit('snapshot', snapshot([push, edit]))
     await emit('permission_requests.updated', { requests: [edit] })
-    await waitFor(() => expect(screen.queryByText('git push origin main')).toBeNull())
-    expect(screen.getByText('1 request is waiting for your approval; the reply waits here')).toBeInTheDocument()
+    expect(dock()).toHaveAttribute('data-permission-request', edit.id)
+    expect(screen.queryByText('git push origin main --force-with-lease')).toBeNull()
     await emit('permission_requests.updated', { requests: [] })
-    await waitFor(() => expect(screen.queryByText(/waiting for your approval/)).toBeNull())
+    await waitFor(() => expect(document.querySelector('[data-box-ask], [data-approval-pointer]')).toBeNull())
   })
 
-  it('the approval question the Agent sent the console is the card, not a second message in the chat', async () => {
+  it('the approval question the Agent sent the console is the block on the box, not a second message in the chat', async () => {
     const asked = makeInboxMessage({ from: agentParty(agent), to: consoleParty, text: 'git push origin main', question: { kind: 'permission', permissionRequestId: push.id, options: [], expiresAt: '2026-12-01T00:00:00Z', state: 'open', answer: null } })
     const plain = makeInboxMessage({ from: agentParty(agent), to: consoleParty, text: 'FYI: the build is green' })
     const { emit } = await renderChat({
@@ -125,7 +156,8 @@ describe('Approving in the chat', () => {
     })
     await emit('snapshot', snapshot([push]))
     expect(await screen.findByText('FYI: the build is green')).toBeInTheDocument()
-    expect(screen.getAllByText('git push origin main')).toHaveLength(1)
+    expect(screen.queryByText('git push origin main')).toBeNull()
+    expect(screen.getAllByText('git push origin main --force-with-lease')).toHaveLength(1)
   })
 
   it('file changes render colored diff lines with real characters; commands, tools and JSON fallbacks stay plain', async () => {
@@ -172,12 +204,9 @@ describe('Approving in the chat', () => {
       detail: '{\n  "file_path": "/w/unknown",\n  "patch": "<x>"\n}',
     })
     const { emit } = await renderChat({ agent, messages: [makeMessage({ text: 'Update site', run: running })] })
-    await emit('snapshot', snapshot([htmlEdit, cmd, tool, fallback]))
-
-    const diffPre = card('Edit /w/site/index.html').querySelector('pre[data-diff]') as HTMLElement
-    expect(diffPre).toBeTruthy()
-    expect(diffPre).toHaveClass('bg-diff-bg', 'font-mono', 'text-[13.5px]', 'whitespace-pre-wrap', 'max-h-60', 'overflow-auto')
-    expect(within(card('Edit /w/site/index.html')).getByRole('heading', { name: 'Coordinator wants to change a file' })).toHaveClass('text-[15px]')
+    await emit('snapshot', snapshot([htmlEdit]))
+    const diffPre = dock().querySelector('pre[data-diff]') as HTMLElement
+    expect(diffPre).toHaveClass('bg-diff-bg', 'font-mono', 'whitespace-pre-wrap')
     const lines = [...diffPre.querySelectorAll('[data-diff-line]')]
     expect(lines.map((el) => [el.getAttribute('data-diff-line'), el.textContent])).toEqual([
       ['path', '/w/site/index.html'],
@@ -200,17 +229,18 @@ describe('Approving in the chat', () => {
     expect(lines[2]).toHaveClass('bg-diff-hunk-bg', 'text-diff-hunk-fg')
     expect(lines[1]).toHaveClass('text-diff-muted')
 
-    for (const title of ['Run curl', 'search', 'Edit /w/unknown']) {
-      const pre = card(title).querySelector('pre') as HTMLElement
-      expect(pre).toBeTruthy()
+    for (const request of [cmd, tool, fallback]) {
+      await emit('permission_requests.updated', { requests: [request] })
+      const pre = dock().querySelector('pre') as HTMLElement
       expect(pre).not.toHaveAttribute('data-diff')
       expect(pre.querySelector('[data-diff-line]')).toBeNull()
-      expect(pre).toHaveClass('bg-code-bg', 'text-code-fg')
+      // The block gives it its own ground, so also the text for that ground: a skin's code text can be white.
+      expect(pre.closest('[class*="[&_pre]:bg-surface-well"]')).toHaveClass('[&_pre:not([data-diff])]:text-ink')
+      if (request === tool) expect(pre).toHaveTextContent('"query": "<tag> & other"')
     }
-    expect(card('search').querySelector('pre')).toHaveTextContent('"query": "<tag> & other"')
   })
 
-  it('a long file edit stays clipped and scrollable inside the card', async () => {
+  it('a long file edit scrolls inside the block, and the buttons stay outside of what scrolls', async () => {
     const longDetail = [
       '/w/site/long.html',
       ...Array.from({ length: 40 }, (_, i) => `-<li>old item ${i + 1}</li>`),
@@ -226,18 +256,15 @@ describe('Approving in the chat', () => {
     })
     const { emit } = await renderChat({ agent, messages: [makeMessage({ text: 'Rewrite list', run: running })] })
     await emit('snapshot', snapshot([longEdit]))
-
-    const editCard = card('Edit /w/site/long.html')
-    const diffPre = editCard.querySelector('pre[data-diff]') as HTMLElement
-    expect(diffPre).toHaveClass('max-h-60', 'min-w-0', 'overflow-auto', 'whitespace-pre-wrap', '[overflow-wrap:anywhere]')
+    const diffPre = dock().querySelector('pre[data-diff]') as HTMLElement
     expect(diffPre.querySelectorAll('[data-diff-line="remove"]')).toHaveLength(40)
     expect(diffPre.querySelectorAll('[data-diff-line="add"]')).toHaveLength(40)
     const clippedNote = within(diffPre).getByText('… 120 more lines not shown')
     expect(clippedNote).toHaveAttribute('data-diff-line', 'note')
     expect(clippedNote).toHaveClass('text-diff-muted')
-    // Approval actions stay outside the scrolling detail box.
-    const approve = within(editCard).getByRole('button', { name: 'Approve' })
-    expect(diffPre.contains(approve)).toBe(false)
+    const scroller = diffPre.closest('.overflow-y-auto') as HTMLElement
+    expect(scroller).toHaveClass('max-h-[min(240px,32dvh)]')
+    expect(scroller).not.toContainElement(within(dock()).getByRole('button', { name: 'Approve' }))
   })
 
   it('a browser action says what it does on which page, and “Allow on this site” answers approve_site', async () => {
@@ -249,19 +276,17 @@ describe('Approving in the chat', () => {
       detail: 'click ref=e42 button "Publish"\non https://creator.example/publish',
       browser: { action: 'click', target: 'Publish', site: 'creator.example', pageTitle: 'Creator studio' },
     })
-    const api = answers((body) => HttpResponse.json({ ...click, state: 'approved', answeredAt: '2026-10-12T08:01:00Z', reason: null, browser: click.browser, ...(body.decision === 'reject' ? { state: 'rejected' } : {}) }))
+    const api = answers(sameList(click))
     const { user, emit } = await renderChat({ agent, messages: [makeMessage({ text: 'Publish it', run: running })], handlers: [api.handler] })
     await emit('snapshot', snapshot([click]))
-    const browserCard = screen.getByRole('heading', { name: 'Coordinator wants to click “Publish”' }).closest('[data-permission-request]') as HTMLElement
-    expect(within(browserCard).getByText('Chrome')).toBeInTheDocument()
-    expect(within(browserCard).getByText('Creator studio')).toBeInTheDocument()
-    expect(within(browserCard).getByText('Site: creator.example')).toBeInTheDocument()
-    expect(within(browserCard).getByText(/click ref=e42 button "Publish"/)).toBeInTheDocument()
-    expect(within(browserCard).getByRole('button', { name: 'Allow' })).toBeInTheDocument()
-    expect(within(browserCard).getByRole('button', { name: 'Reject' })).toBeInTheDocument()
-    await user.click(within(browserCard).getByRole('button', { name: 'Allow on this site' }))
+    expect(within(dock()).getByRole('heading', { name: 'Coordinator wants to click “Publish”' })).toBeInTheDocument()
+    expect(within(dock()).getByText('Site: creator.example · Creator studio')).toBeInTheDocument()
+    expect(within(dock()).getByText(/click ref=e42 button "Publish"/)).toBeInTheDocument()
+    expect(within(dock()).getByRole('button', { name: 'Allow' })).toBeInTheDocument()
+    expect(within(dock()).getByRole('button', { name: 'Reject' })).toBeInTheDocument()
+    await user.click(within(dock()).getByRole('button', { name: 'Allow on this site' }))
     await waitFor(() => expect(api.calls).toEqual([{ id: click.id, body: { decision: 'approve_site' } }]))
-    expect(await within(browserCard).findByRole('status')).toHaveTextContent('Approved')
+    expect(await within(dock()).findByRole('status')).toHaveTextContent('Approved')
   })
 
   it('an upload says which files go to which site', async () => {
@@ -275,16 +300,16 @@ describe('Approving in the chat', () => {
     })
     const { emit } = await renderChat({ agent, messages: [makeMessage({ text: 'Post the video', run: running })] })
     await emit('snapshot', snapshot([upload]))
-    const uploadCard = screen.getByRole('heading', { name: 'Coordinator wants to upload clip.mp4 (2.4 MB)' }).closest('[data-permission-request]') as HTMLElement
-    expect(within(uploadCard).getByText('Site: creator.example')).toBeInTheDocument()
-    expect(within(uploadCard).getByText(/\/Users\/me\/Movies\/clip\.mp4 \(2\.4 MB\)/)).toBeInTheDocument()
-    expect(within(uploadCard).getByRole('button', { name: 'Allow on this site' })).toBeInTheDocument()
+    expect(within(dock()).getByRole('heading', { name: 'Coordinator wants to upload clip.mp4 (2.4 MB)' })).toBeInTheDocument()
+    expect(within(dock()).getByText(/^Site: creator\.example/)).toBeInTheDocument()
+    expect(within(dock()).getByText(/\/Users\/me\/Movies\/clip\.mp4 \(2\.4 MB\)/)).toBeInTheDocument()
+    expect(within(dock()).getByRole('button', { name: 'Allow on this site' })).toBeInTheDocument()
   })
 
   it('a request that is not a browser action has no “Allow on this site”', async () => {
     const { emit } = await renderChat({ agent, messages: [makeMessage({ text: 'Push', run: running })] })
     await emit('snapshot', snapshot([push]))
-    expect(within(card('git push origin main')).queryByRole('button', { name: 'Allow on this site' })).toBeNull()
+    expect(within(dock()).queryByRole('button', { name: 'Allow on this site' })).toBeNull()
   })
 })
 

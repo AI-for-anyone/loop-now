@@ -2,12 +2,6 @@
 export const shell = {
   nav: '主导航',
   global: '全局',
-  search: {
-    global: '搜索项目与 Agent',
-    placeholder: '搜索',
-    noMatch: '没有匹配的项目或 Agent',
-    shortcut: '⌘K',
-  },
   items: {
     overview: '概览',
     tasks: '任务',
@@ -85,11 +79,12 @@ export const shell = {
   palette: {
     title: '命令面板',
     open: '打开命令面板',
-    placeholder: '跳转到项目、Agent 或页面…',
+    placeholder: '找项目、Agent、任务或页面…',
     empty: '没有匹配的结果',
     groups: {
       projects: '项目',
       agents: 'Agent',
+      tasks: '任务',
       pages: '页面',
     },
     hints: {

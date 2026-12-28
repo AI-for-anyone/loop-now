@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { routes } from '@/app/routes'
 import type { Schemas } from '@/api/client'
 import { keys } from '@/api/queries'
-import { agentsUrl, apiUrl, defaultAgentPath, defaultAgentsPath, errorBody, makeAgent, makeRun, makeStatus, platformAgentsUrl, toListItem } from '@/test/api'
+import { agentsUrl, apiUrl, defaultAgentPath, defaultAgentsPath, errorBody, makeAgent, makePermissionRequest, makeRun, makeStatus, platformAgentsUrl, toListItem } from '@/test/api'
 import { renderChat } from '@/test/chat'
 import { makeSleep } from '@/test/sleep'
 import { ghTemplate, providers } from '@/test/config'
@@ -148,6 +148,12 @@ describe('Status label in the header', () => {
     await renderConfigWith({ busy: true, currentRun: makeRun({ status: 'starting', phase: 'preparing' }) })
     await waitFor(() => expect(sticker()?.textContent).toBe('BusyPreparing the environment'))
     expect(sticker()).toHaveAttribute('data-tone', 'busy')
+  })
+
+  it('while an approval waits, says so instead of busy', async () => {
+    await renderConfigWith({ busy: true, currentRun: makeRun({ status: 'running' }), permissionRequests: [makePermissionRequest()] })
+    await waitFor(() => expect(sticker()?.textContent).toBe('Waiting for your approval'))
+    expect(sticker()).toHaveAttribute('data-tone', 'wait')
   })
 
   it('shows idle when idle', async () => {
@@ -369,7 +375,8 @@ describe('Header bar and tabs', () => {
     expect(sheet).toContainElement(await screen.findByRole('heading', { name: 'Basics' }))
     expect(sheet).not.toContainElement(header)
     expect(sheet).not.toContainElement(tabs)
-    expect(header.closest('[data-sheet]')).toBeNull()
+    // The whole page is one sheet on the desk, bar and all.
+    expect(header.closest('.desk-sheet')).toContainElement(sheet)
   })
 
   it('the conversation panel under the bar uses a centered 960px message column', async () => {

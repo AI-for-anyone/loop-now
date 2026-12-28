@@ -99,8 +99,8 @@ describe('Project Manager', () => {
     state.projects.find((p) => p.id === other.id)!.managerAgentId = dev.id
     renderRoutes(routes, `${base('model-access')}/agents/${dev.id}/config`)
     const list = await screen.findByRole('list', { name: 'Agents in model-access' })
-    await waitFor(() => expect(within(list).getByRole('link', { name: /dev-helper/ })).toHaveTextContent('Manager'))
-    expect(within(list).getByRole('link', { name: /Planning assistant/ })).not.toHaveTextContent('Manager')
+    await waitFor(() => expect(within(within(list).getByRole('link', { name: /dev-helper/ })).getByTitle('Project Manager')).toBeInTheDocument())
+    expect(within(within(list).getByRole('link', { name: /Planning assistant/ })).queryByTitle('Project Manager')).toBeNull()
     const heading = await screen.findByRole('heading', { level: 1, name: 'dev-helper' })
     expect(heading.parentElement).toHaveTextContent('Manager')
   })
@@ -130,6 +130,7 @@ describe('Delete project', () => {
     const alert = await within(danger).findByRole('alert')
     expect(alert).toHaveTextContent('Some Agents in the project aren\'t idle, so the project wasn\'t deleted.')
     expect(within(alert).getByRole('link', { name: 'Open chat with "dev-helper"' })).toHaveAttribute('href', `${base('model-access')}/agents/${dev.id}/chat`)
+    expect(alert.querySelector('[data-agent-face]')).toHaveAttribute('data-mood', 'busy')
     expect(router.state.location.pathname).toBe(`${base('model-access')}/settings/danger`)
 
     state.busy.clear()

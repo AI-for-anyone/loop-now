@@ -29,6 +29,7 @@ import { tasks } from './tasks'
 import { timeline } from './timeline'
 import { consoleInbox } from './console-inbox'
 import { images } from './images'
+import { leftSide } from './left-side'
 import { localMode } from './local-mode'
 import { shell } from './shell'
 import { stats } from './stats'
@@ -72,6 +73,7 @@ export const zhCN = {
   shell,
   stats,
   localMode,
+  leftSide,
   runtime,
   browser,
   terminal,

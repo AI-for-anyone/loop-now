@@ -107,7 +107,7 @@ export function BackgroundTaskList({ tasks, stopper, origin, onNavigate, control
               </div>
               <div className="flex flex-col items-end gap-1.5">
                 <span className="inline-flex items-center gap-1.5 font-mono text-[14px] leading-5 font-semibold tabular-nums text-ink" title={t.background.elapsedLabel(clock)}>
-                  <LoaderCircleIcon aria-hidden="true" className="riso-spin size-3.5 text-pink-text motion-reduce:animate-none" strokeWidth={2.6} />
+                  <LoaderCircleIcon aria-hidden="true" className="riso-spin size-3.5 text-busy-text motion-reduce:animate-none" strokeWidth={2.6} />
                   <span className="sr-only">{t.background.elapsedLabel(clock)}</span>
                   <span aria-hidden="true">{clock}</span>
                 </span>

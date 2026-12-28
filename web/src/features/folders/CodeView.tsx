@@ -15,7 +15,7 @@ export function CodeView({ path, text }: { path: string; text: string }) {
   return (
     <div className="relative flex min-h-0 flex-1 overflow-hidden">
       <div ref={scrollRef} className="code-view flex min-h-0 flex-1 overflow-auto bg-surface-control font-mono text-[12.5px] leading-5">
-        <div aria-hidden="true" className="sticky left-0 shrink-0 border-r border-hairline bg-surface-subtle py-3 pr-3 pl-4 text-right whitespace-pre text-ink-500/70 tabular-nums select-none">
+        <div aria-hidden="true" className="sticky left-0 shrink-0 border-r border-hairline bg-surface-subtle py-3 pr-3 pl-4 text-right whitespace-pre text-ink-500 tabular-nums select-none">
           {numbers}
         </div>
         <pre className="min-w-0 flex-1 py-3 pr-6 pl-4"><code className="hljs" dangerouslySetInnerHTML={{ __html: html }} /></pre>

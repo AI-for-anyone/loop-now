@@ -2,28 +2,44 @@
 
 :root,
 :root[data-skin="mono"] {
-  /* Core layered neutral surfaces (light): #FAFAFA canvas lifting crisp #FFFFFF cards */
-  --surface-canvas: #FAFAFA;
+  /* Core layered neutral surfaces (light): a white sheet on a gray desk */
+  --surface-canvas: #FFFFFF;
   --surface-subtle: #F3F4F6;
   --surface-elevated: #FFFFFF;
   --surface-control: #FFFFFF;
   --surface-hover: #ECEEF2;
-  --surface-active: #E8F1FE;
-  --segment-track: #F0F1F4;
+  --surface-active: #E6E8EC;
+  --segment-track: #ECEDF0;
   --segment-active: #FFFFFF;
   --switch-track: #D4D6DC;
 
   /* Sidebar chrome (light) */
-  --sidebar-bg: #FAFAFA;
-  --sidebar-fg: #171717;
-  --sidebar-muted: #525866;
+  --sidebar-bg: #ECEDF0;
+  --sidebar-fg: #16181C;
+  --sidebar-muted: #444A56;
   --sidebar-border: rgb(0 0 0 / 0.08);
-  --sidebar-hover: #EFEFF2;
-  --sidebar-active-bg: #EBF3FE;
-  --sidebar-active-fg: #0058C4;
-  --sidebar-group: #666E7C;
+  --sidebar-hover: #E3E5E9;
+  --sidebar-active-bg: #FFFFFF;
+  --sidebar-active-fg: #16181C;
+  --sidebar-group: #585F6D;
   --sidebar-control-bg: #FFFFFF;
-  --sidebar-control-fg: #171717;
+  --sidebar-control-fg: #16181C;
+
+  /* The left side is the desk; a page and the file panel are sheets on it. One color, one meaning in its rows: amber waits for the
+     person, blue works, green is new, red went wrong; what is selected is lighter. */
+  --sheet-edge: rgb(0 0 0 / 0.07);
+  --sidebar-raised: #FFFFFF;
+  --sidebar-raised-hover: #F8F8FA;
+  --sidebar-wait: #F8F8FA;
+  --sidebar-wait-hover: #E6E8EC;
+  --surface-float: #FFFFFF;
+  --surface-raised: #E6E8EC;
+  --surface-well: #ECEDF0;
+  --attention-text: #974408;
+  --busy-text: #0062CC;
+  --busy-soft: #9CC4F2;
+  --fresh-text: #086A5E;
+  --ring-rest: #CBCFD7;
 
   /* Hairlines and Geist micro-elevation shadows (light) */
   --hairline: rgb(0 0 0 / 0.08);
@@ -43,7 +59,7 @@
 
   /* Code blocks and inline code (light) */
   --code-bg: #F6F8FA;
-  --code-fg: #171717;
+  --code-fg: #16181C;
   --code-border: rgb(0 0 0 / 0.08);
   --code-muted: #59606D;
   --inline-code-bg: rgb(15 23 42 / 0.055);
@@ -62,19 +78,19 @@
   --file-card-gone-icon: #D4D4D4;
 
   /* Semantic ink, accent and tinted wash tokens (light) */
-  --paper: #FAFAFA;
+  --paper: #FFFFFF;
   --paper-raised: #FFFFFF;
   --paper-tab: #F3F4F6;
-  --ink: #171717;
-  --ink-700: #404652;
-  --ink-500: #59606D;
+  --ink: #16181C;
+  --ink-700: #444A56;
+  --ink-500: #585F6D;
   --riso-blue: #0066DB;
   --riso-blue-soft: #60A5FA;
   --riso-pink: #F4F0FF;
   --pink-text: #92400E;
   --riso-yellow: #E8F1FE;
   --green: #0D9488;
-  --green-text: #0F766E;
+  --green-text: #0E7069;
   --red: #DC2626;
   --red-text: #B91C1C;
   --tint-pink: #F4F0FF;
@@ -98,8 +114,8 @@
   --status-fail: #DC2626;
   --status-busy: #0066DB;
   /* Something waits for the person (an approval, a question): amber, with dark text on it. */
-  --attention: #F59E0B;
-  --attention-fg: #1C1917;
+  --attention: #FBBF24;
+  --attention-fg: #201600;
   --attention-ring: transparent;
 
   /* Shadows and focus ring (light) */
@@ -149,31 +165,46 @@
 
 :root[data-skin="mono"][data-theme="dark"],
 :root.dark[data-skin="mono"] {
-  /* Core layered neutral surfaces (dark): #000000 canvas with subtle lifted slate cards */
-  --surface-canvas: #000000;
-  --surface-subtle: #111216;
-  --surface-elevated: #0B0C0F;
-  --surface-control: #111216;
-  --surface-hover: #191B21;
-  --surface-active: #10213A;
-  --segment-track: #0A0B0E;
-  --segment-active: #1E2028;
-  --switch-track: #2B2E38;
+  /* Core layered neutral surfaces (dark): a sheet a step above the near-black desk, and raised cards on it */
+  --surface-canvas: #121317;
+  --surface-subtle: #181A1F;
+  --surface-elevated: #1C1E24;
+  --surface-control: #1C1E24;
+  --surface-hover: #23262D;
+  --surface-active: #272A32;
+  --segment-track: #0C0D10;
+  --segment-active: #272A32;
+  --switch-track: #30343D;
 
   /* Sidebar chrome (dark) */
-  --sidebar-bg: #08090B;
-  --sidebar-fg: #EDEDED;
-  --sidebar-muted: #939AA8;
+  --sidebar-bg: #070809;
+  --sidebar-fg: #F0F1F3;
+  --sidebar-muted: #B3B8C2;
   --sidebar-border: rgb(255 255 255 / 0.09);
-  --sidebar-hover: #16181E;
-  --sidebar-active-bg: #10213A;
-  --sidebar-active-fg: #7CC0FF;
-  --sidebar-group: #8A919E;
-  --sidebar-control-bg: #111216;
-  --sidebar-control-fg: #EDEDED;
+  --sidebar-hover: #15171B;
+  --sidebar-active-bg: #1E2026;
+  --sidebar-active-fg: #F0F1F3;
+  --sidebar-group: #8B919E;
+  --sidebar-control-bg: #1C1E24;
+  --sidebar-control-fg: #F0F1F3;
+
+  /* The desk, the sheets on it and the colors of the rows (dark) */
+  --sheet-edge: rgb(255 255 255 / 0.06);
+  --sidebar-raised: #1C1E24;
+  --sidebar-raised-hover: #272A32;
+  --sidebar-wait: #15171B;
+  --sidebar-wait-hover: #1C1E24;
+  --surface-float: #1F2128;
+  --surface-raised: #272A32;
+  --surface-well: #070809;
+  --attention-text: #FBBF24;
+  --busy-text: #5AABFF;
+  --busy-soft: #2F5F94;
+  --fresh-text: #4FDDC4;
+  --ring-rest: #30343D;
 
   /* Hairlines and edge-lit shadows (dark) */
-  --hairline: rgb(255 255 255 / 0.09);
+  --hairline: rgb(255 255 255 / 0.10);
   --hairline-strong: rgb(255 255 255 / 0.16);
   --scrollbar-thumb: color-mix(in srgb, var(--ink) 28%, transparent);
   --surface-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
@@ -181,16 +212,16 @@
   --dialog-shadow: 0 24px 56px rgb(0 0 0 / 0.84), 0 0 0 1px rgb(255 255 255 / 0.14);
 
   /* Geist Blue primary CTA and tooltips (dark) */
-  --cta-bg: #0068E1;
+  --cta-bg: #176CD9;
   --cta-fg: #FFFFFF;
-  --cta-hover: #1D7CF2;
+  --cta-hover: #1F76E6;
   --tooltip-bg: #EDEDED;
   --tooltip-fg: #0A0A0A;
   --tooltip-muted: #525252;
 
   /* Code blocks and inline code (dark) */
-  --code-bg: #0F1115;
-  --code-fg: #EDEDED;
+  --code-bg: #0C0D10;
+  --code-fg: #F0F1F3;
   --code-border: rgb(255 255 255 / 0.10);
   --code-muted: #8F98A8;
   --inline-code-bg: rgb(255 255 255 / 0.10);
@@ -205,17 +236,17 @@
   --diff-del-fg: var(--red-text);
   --diff-hunk-bg: var(--tint-blue);
   --diff-hunk-fg: var(--ink-500);
-  --ink-faint: #6B7280;
+  --ink-faint: #787F8E;
   --file-card-gone-icon: #4A4A4A;
 
   /* Semantic ink, accent and tinted wash tokens (dark) */
-  --paper: #000000;
-  --paper-raised: #0B0C0F;
-  --paper-tab: #14161C;
-  --ink: #EDEDED;
-  --ink-700: #B4BAC6;
-  --ink-500: #8F98A8;
-  --riso-blue: #52A8FF;
+  --paper: #121317;
+  --paper-raised: #1C1E24;
+  --paper-tab: #181A1F;
+  --ink: #F0F1F3;
+  --ink-700: #B3B8C2;
+  --ink-500: #8B919E;
+  --riso-blue: #5AABFF;
   --riso-blue-soft: #93C5FD;
   --riso-pink: #1D1533;
   --pink-text: #FBBF24;
@@ -223,29 +254,29 @@
   --green: #2DD4BF;
   --green-text: #5EEAD4;
   --red: #C81E1E;
-  --red-text: #F87171;
+  --red-text: #F98080;
   --tint-pink: #1D1533;
   --tint-pink-2: #2D1F08;
-  --tint-blue: #0E1F38;
-  --tint-green: #06281B;
-  --tint-red: #2E1012;
+  --tint-blue: #14233A;
+  --tint-green: #11291E;
+  --tint-red: #331A1E;
   --tint-yellow: #2B1F06;
-  --error-field: #2E1012;
+  --error-field: #331A1E;
 
   /* Geist multi-hue charts and status (dark) */
   --chart-blue: #3B9EFF;
   --chart-pink: #A855F7;
   --chart-ochre: #2DD4BF;
   --chart-other: #FBBF24;
-  --chart-grid: #1F222A;
+  --chart-grid: #272A32;
   --chart-bar-stroke: transparent;
-  --chart-point-stroke: #0B0C0F;
+  --chart-point-stroke: #1C1E24;
   --status-done: #2DD4BF;
   --status-interrupt: #FBBF24;
-  --status-fail: #F87171;
-  --status-busy: #52A8FF;
+  --status-fail: #F98080;
+  --status-busy: #5AABFF;
   --attention: #FBBF24;
-  --attention-fg: #1C1917;
+  --attention-fg: #201600;
   --attention-ring: transparent;
 
   /* Focus ring (dark) */

@@ -11,6 +11,7 @@ import {
   DEMO_VERSION,
   ids,
   now,
+  pendingQuestions,
   project,
   queueItems,
   taskMessages,
@@ -248,7 +249,7 @@ const get: [string, Handler][] = [
   ['/tasks/:taskId/nodes/:nodeRunId/workspace/raw/*', () => notFound()],
   ['/projects/:projectId/context-folder/raw/*', () => notFound()],
   ['/context-folder/raw/*', () => notFound()],
-  ['/inbox/pending', () => json({ questions: [], unread: [], byAgent: [], byTask: [] } satisfies Schemas['InboxPending'])],
+  ['/inbox/pending', () => json(pendingQuestions())],
   ['/usage', () => json({ from: null, to: null, rows: usageRows() })],
   ['/anomalies', () => json({ items: [], total: 0, nextCursor: null })],
   ['/runtimes', () => json({ runtimes: [runtimeStatus('pi', '1.6.0'), runtimeStatus('claude-code', '2.1.0'), runtimeStatus('codex', '0.170.0')] })],
@@ -308,6 +309,7 @@ const get: [string, Handler][] = [
 ]
 
 const post: [string, Handler][] = [
+  ['/agents/:agentId/seen', (r) => (agentOf(r) ? json(null, 204) : notFound())],
   ['/agents/:agentId/messages', (r) => {
     const state = agentOf(r)
     if (!state) return notFound()

@@ -3,15 +3,16 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { routes } from '@/app/routes'
+import { SIDEBAR_EXPANDED_PROJECTS_KEY } from '@/app/sidebar-tree-state'
 import type { Schemas } from '@/api/client'
-import { apiUrl, defaultAgentsPath, defaultProject, makeAgent, makeMessage, makeRun } from '@/test/api'
+import { apiUrl, errorBody, defaultProject, makeAgent, makeMessage, makeRun } from '@/test/api'
 import { renderChat } from '@/test/chat'
 import { agentParty, consoleParty, externalParty, fakeInbox, makeIdentity, makeInboxMessage, pendingOf, summaryOf } from '@/test/inbox'
 import { FakeIntersectionObserver } from '@/test/intersection-observer'
 import { makeAgentOverview, renderOverview } from '@/test/overview'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
-import { baseHandlers } from '@/test/shell'
+import { actAsPhone, baseHandlers, openPhoneDrawer } from '@/test/shell'
 import { makeTaskDetail, taskId, nodeId } from '@/test/tasks'
 import { InboxRedirect } from './InboxRedirect'
 
@@ -34,6 +35,14 @@ const consoleItem = (message: Message) => {
   if (!el) throw new Error('message not rendered yet')
   return el
 }
+
+// The question on top of the message box.
+const dock = () => {
+  const el = document.querySelector<HTMLElement>('[data-box-ask] [data-question-dock]')
+  if (!el) throw new Error('no question on the message box')
+  return el
+}
+const box = () => screen.getByRole('textbox', { name: 'Message' })
 
 describe('Messages for you in the Agent chat', () => {
   it('sorted into the chat by time, the name row has “For you” and an unread dot; messages you sent it are not repeated; the top bar has no inbox', async () => {
@@ -62,52 +71,98 @@ describe('Messages for you in the Agent chat', () => {
     expect(inbox.readMessages).toEqual([note.id])
   })
 
-  it('clicking an option submits it to the original question (queued, without text); after answering, the chosen option is highlighted and the others fade', async () => {
+  it('the open question is one block with the message box, and the chat only points down to it; an option answers the original question, and what was chosen then stays in the chat', async () => {
     const { agent, turn, question, inbox } = chatSetup()
     const { user } = await renderChat({ agent, messages: turn, handlers: inbox.handlers })
-    const item = await waitFor(() => consoleItem(question))
-    expect(within(item).getByText(/Question · Open until .+/)).toBeVisible()
-    await user.click(within(item).getByRole('button', { name: 'Keep the old table' }))
+    await waitFor(() => expect(dock()).toHaveAttribute('data-question-dock', question.id))
+    expect(dock().closest('[data-chat-input]')).toContainElement(box())
+    expect(within(dock()).getByRole('heading', { name: question.text })).toBeVisible()
+    expect(within(consoleItem(question)).getByText('Waiting for your answer below')).toBeVisible()
+    expect(within(consoleItem(question)).queryByRole('button', { name: 'Keep the old table' })).toBeNull()
+    await user.click(within(dock()).getByRole('button', { name: 'Keep the old table' }))
     await waitFor(() => expect(inbox.sent).toEqual([{ optionId: '2', whenBusy: 'queue', replyTo: question.id }]))
     await waitFor(() => expect(within(consoleItem(question)).getByRole('button', { name: 'Keep the old table' })).toHaveAttribute('aria-pressed', 'true'))
     expect(within(consoleItem(question)).getByRole('button', { name: 'Use the new v3 table' })).toBeDisabled()
     expect(within(consoleItem(question)).getByText(/You chose "Keep the old table" at .+/)).toBeVisible()
+    expect(document.querySelector('[data-box-ask]')).toBeNull()
   })
 
-  it('a late option (the question is already closed) is submitted only once, the buttons fade, and it does not turn into a plain message', async () => {
+  it('a late option (the question is already closed) is submitted only once, the block goes, and it does not turn into a plain message', async () => {
     const { agent, turn, question, inbox } = chatSetup()
     let calls = 0
     const closed = http.post(apiUrl(`/inbox/messages/${question.id}/reply`), () => {
       calls++
+      inbox.messages.find((m) => m.id === question.id)!.question!.state = 'closed'
       return HttpResponse.json({ error: { code: 'question_closed', message: 'The question is closed', details: { question: { ...question.question!, state: 'closed' } } } }, { status: 409 })
     })
     const { user } = await renderChat({ agent, messages: turn, handlers: [closed, ...inbox.handlers] })
-    const item = await waitFor(() => consoleItem(question))
-    await user.click(within(item).getByRole('button', { name: 'Use the new v3 table' }))
+    await user.click(await waitFor(() => within(dock()).getByRole('button', { name: 'Use the new v3 table' })))
     expect(await within(consoleItem(question)).findByText('Closed')).toBeVisible()
     expect(within(consoleItem(question)).getByRole('button', { name: 'Keep the old table' })).toBeDisabled()
     expect(within(consoleItem(question)).queryByRole('button', { name: 'Reply to this question' })).toBeNull()
+    expect(document.querySelector('[data-box-ask]')).toBeNull()
     expect(calls).toBe(1); expect(inbox.sent).toEqual([])
   })
 
-  it('“Reply to this question” puts the input in reply mode: the text is sent as the answer to the original question, not as a plain chat message; cancelling returns to normal sending', async () => {
+  it('text sent from the box answers the question, not as a plain chat message', async () => {
     const { agent, turn, question, inbox } = chatSetup()
-    let chatPosts = 0
-    const { user } = await renderChat({ agent, messages: turn, handlers: [...inbox.handlers, http.post(apiUrl(`/agents/${agent.id}/messages`), () => { chatPosts++; return HttpResponse.json({}, { status: 500 }) })] })
-    const item = await waitFor(() => consoleItem(question))
-    await user.click(within(item).getByRole('button', { name: 'Reply to this question' }))
+    const posts: Schemas['SendMessageInput'][] = []
+    const { user } = await renderChat({ agent, messages: turn, handlers: [...inbox.handlers, http.post(apiUrl(`/agents/${agent.id}/messages`), async ({ request }) => { posts.push((await request.json()) as Schemas['SendMessageInput']); return HttpResponse.json({}, { status: 500 }) })] })
+    await waitFor(() => expect(box()).toHaveAttribute('placeholder', 'Or write your own answer'))
+    await user.type(box(), 'Use the old table, leave pricing alone for now{Enter}')
+    await waitFor(() => expect(inbox.sent).toEqual([{ text: 'Use the old table, leave pricing alone for now', whenBusy: 'queue', replyTo: question.id }]))
+    await waitFor(() => expect(box()).toHaveValue(''))
+    expect(posts).toEqual([])
+  })
+
+  it('a “/” command written while a question waits is not taken as the answer', async () => {
+    const { agent, turn, inbox } = chatSetup()
+    const posts: Schemas['SendMessageInput'][] = []
+    const { user } = await renderChat({ agent, messages: turn, handlers: [...inbox.handlers, http.post(apiUrl(`/agents/${agent.id}/messages`), async ({ request }) => { posts.push((await request.json()) as Schemas['SendMessageInput']); return HttpResponse.json({}, { status: 500 }) })] })
+    await waitFor(() => expect(box()).toHaveAttribute('placeholder', 'Or write your own answer'))
+    await user.type(box(), '/review now{Enter}')
+    await waitFor(() => expect(posts).toEqual([expect.objectContaining({ text: '/review now' })]))
+    expect(inbox.sent).toEqual([])
+  })
+
+  it('an answer that does not go through says so on the block and keeps the text', async () => {
+    const { agent, turn, question, inbox } = chatSetup()
+    const failing = http.post(apiUrl(`/inbox/messages/${question.id}/reply`), () => HttpResponse.json(errorBody('internal_error', 'The database is locked'), { status: 500 }))
+    const { user } = await renderChat({ agent, messages: turn, handlers: [failing, ...inbox.handlers] })
+    await waitFor(() => expect(dock()).toBeTruthy())
+    await user.type(box(), 'Use the old table{Enter}')
+    expect(await within(dock()).findByRole('alert')).toBeInTheDocument()
+    expect(box()).toHaveValue('Use the old table')
+  })
+
+  it('with two questions open, the newest waits on the box; the older one keeps its buttons and “Reply to this question” in the chat', async () => {
+    const { agent, turn, question, note } = chatSetup()
+    const newer = makeInboxMessage({ from: agentParty(agent), to: consoleParty, text: 'Release today?', whenBusy: null, question: open(['Yes', 'Tomorrow']) })
+    const inbox = fakeInbox({ messages: [note, question, newer] })
+    const { user } = await renderChat({ agent, messages: turn, handlers: inbox.handlers })
+    await waitFor(() => expect(dock()).toHaveAttribute('data-question-dock', newer.id))
+    expect(within(consoleItem(question)).getByRole('button', { name: 'Keep the old table' })).toBeEnabled()
+    await user.click(within(consoleItem(question)).getByRole('button', { name: 'Reply to this question' }))
     expect(screen.getByText('Replying to dev-helper\'s question')).toBeVisible()
-    const editor = screen.getByRole('textbox', { name: 'Message' })
-    expect(editor).toHaveFocus()
-    expect(editor).toHaveAttribute('placeholder', 'Type your answer to this question…')
+    expect(box()).toHaveFocus()
+    expect(box()).toHaveAttribute('placeholder', 'Type your answer to this question…')
     await user.click(screen.getByRole('button', { name: 'Cancel replying to this question' }))
     expect(screen.queryByText('Replying to dev-helper\'s question')).toBeNull()
     await user.click(within(consoleItem(question)).getByRole('button', { name: 'Reply to this question' }))
-    await user.type(screen.getByRole('textbox', { name: 'Message' }), 'Use the old table, leave pricing alone for now{Enter}')
-    await waitFor(() => expect(inbox.sent).toEqual([{ text: 'Use the old table, leave pricing alone for now', whenBusy: 'queue', replyTo: question.id }]))
+    await user.type(box(), 'The old one{Enter}')
+    await waitFor(() => expect(inbox.sent).toEqual([{ text: 'The old one', whenBusy: 'queue', replyTo: question.id }]))
     await waitFor(() => expect(screen.queryByText('Replying to dev-helper\'s question')).toBeNull())
-    expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('')
-    expect(chatPosts).toBe(0)
+  })
+
+  it('on a phone the question stays in the chat with its buttons', async () => {
+    actAsPhone()
+    const { agent, turn, question, inbox } = chatSetup()
+    const { user } = await renderChat({ agent, messages: turn, handlers: inbox.handlers })
+    const item = await waitFor(() => consoleItem(question))
+    expect(within(item).getByText(/Question · Open until .+/)).toBeVisible()
+    expect(document.querySelector('[data-box-ask]')).toBeNull()
+    await user.click(within(item).getByRole('button', { name: 'Keep the old table' }))
+    await waitFor(() => expect(inbox.sent).toEqual([{ optionId: '2', whenBusy: 'queue', replyTo: question.id }]))
   })
 
   it('when the text is not recorded as an answer (the response answerTo is not the question), says it was saved as an ordinary note', async () => {
@@ -117,8 +172,8 @@ describe('Messages for you in the Agent chat', () => {
       return HttpResponse.json(makeInboxMessage({ from: consoleParty, to: question.from, threadId: question.threadId, inReplyTo: question.id, text: body.text!, answerTo: null }), { status: 201 })
     })
     const { user } = await renderChat({ agent, messages: turn, handlers: [ordinary, ...inbox.handlers] })
-    await user.click(within(await waitFor(() => consoleItem(question))).getByRole('button', { name: 'Reply to this question' }))
-    await user.type(screen.getByRole('textbox', { name: 'Message' }), 'Late text{Enter}')
+    await waitFor(() => expect(dock()).toBeTruthy())
+    await user.type(box(), 'Late text{Enter}')
     expect(await screen.findByText('Saved as an ordinary note, not recorded as an answer.')).toBeVisible()
   })
 })
@@ -156,11 +211,14 @@ describe('Old inbox addresses', () => {
 })
 
 describe('Needs you', () => {
-  it('the Agent list shows the number waiting for your reply, and screen readers hear how many are questions and how many new messages', async () => {
+  it('the Agent list of the phone drawer shows the number waiting for your reply, and screen readers hear how many are questions and how many new messages', async () => {
     const { agent, note, question } = chatSetup()
     const other = makeAgent({ name: 'Testing assistant' })
     server.use(http.get(apiUrl('/inbox/pending'), () => HttpResponse.json(pendingOf([note, question]))), ...baseHandlers([agent, other]))
-    renderRoutes(routes, defaultAgentsPath)
+    actAsPhone()
+    window.localStorage.setItem(SIDEBAR_EXPANDED_PROJECTS_KEY, JSON.stringify([defaultProject.id]))
+    renderRoutes(routes, '/skills')
+    await openPhoneDrawer(userEvent.setup())
     const list = await screen.findByRole('list', { name: `Agents in ${defaultProject.name}` })
     const row = await within(list).findByRole('link', { name: /dev-helper/ })
     expect(await within(row).findByText('Needs your reply: 1 question, 1 new message')).toBeInTheDocument()

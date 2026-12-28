@@ -14,7 +14,6 @@ import { HandoffRow, ModelChangeLine } from './HandoffRow'
 import type { ReplyFolderContext } from './local-images'
 import { Cursor, Markdown } from './Markdown'
 import { RunRecord } from './RunRecord'
-import { PermissionRequestCard } from '@/features/permissions/PermissionRequestCard'
 import { ManageRecord } from '@/features/permissions/ManageRequestCard'
 import { ApprovalPointer } from '@/features/permissions/ApprovalDock'
 import { FailureNote, RunStatusBadge, ToolList } from './RunStatus'
@@ -28,6 +27,7 @@ import { useRuntimeLookup } from '@/lib/runtime'
 import { MessageRuler } from './MessageRuler'
 import { turnPreview, useVisibleTurns } from './ruler'
 import { getChatScrollTop, setChatScrollTop } from './draft-store'
+import { useMarkSeen } from './use-mark-seen'
 import { FoldToggleContext } from './long-message-fold'
 import { LocatedTaskContext } from './tool-list-context'
 import { readFirstRunDone } from '@/features/onboarding/done-marker'
@@ -80,7 +80,6 @@ function ReplyBubble({
   openRecord,
   turnNumber,
   requests = [],
-  approvalsDocked = false,
   folder,
 }: {
   turn: Turn
@@ -88,9 +87,8 @@ function ReplyBubble({
   // The run record starts open: this reply was located from the overview or an approval.
   openRecord: boolean
   turnNumber: number | null
+  // Waiting requests are docked with the message box: the reply only points to them.
   requests?: Schemas['PermissionRequest'][]
-  // The phone shell docks waiting requests above the message box: the reply only points to them.
-  approvalsDocked?: boolean
   folder?: ReplyFolderContext
 }) {
   const { run, reply } = turn
@@ -107,6 +105,7 @@ function ReplyBubble({
   return (
     <AgentChatReply
       agent={agent}
+      mood={ended ? 'idle' : requests.length > 0 ? 'wait' : 'busy'}
       turnNumber={turnNumber}
       showTurnNumber
       metadata={<>{ended && <span>{t.chat.time(run.endedAt ?? runStartedAt(run))}</span>}<RunStatusBadge run={run} /></>}
@@ -150,9 +149,7 @@ function ReplyBubble({
         ?.filter((answered) => !requests.some((pending) => pending.id === answered.id))
         .map((answered) => <ManageRecord key={answered.id} request={answered} />)}
       {/* What the reply waits for a person to approve, where it asked. */}
-      {approvalsDocked
-        ? requests.length > 0 && <ApprovalPointer />
-        : requests.map((request) => <PermissionRequestCard key={request.id} request={request} agentName={agent.name} />)}
+      {requests.length > 0 && <ApprovalPointer />}
       {/* An imported turn is a copy of the terminal conversation: it has no record of its own. */}
       {!imported(turn) && <RunRecord agentId={agent.id} run={run} defaultOpen={openRecord || config.runRecordExpanded} />}
     </AgentChatReply>
@@ -257,10 +254,8 @@ interface MessageListProps {
   // Content that isn't part of a conversation turn and is placed into the conversation flow by time (messages and questions the
   // Agent sent you).
   inserts?: TimelineInsert[]
-  // Permission requests waiting for an answer; each shows in the reply that asked.
+  // Permission requests waiting for an answer. They are docked with the message box; the reply that asked points to them.
   permissionRequests?: Schemas['PermissionRequest'][]
-  // The requests are docked above the message box (the phone shell); replies only point to them.
-  approvalsDocked?: boolean
   // Turn numbering (contract MessagePage): how many turns come before the first loaded turn, taken from turnsBefore of the earliest
   // loaded page; numbering here continues from it.
   turnsBefore?: number
@@ -313,7 +308,6 @@ export function MessageList({
   turnsBefore,
   turnsTotal,
   permissionRequests = [],
-  approvalsDocked = false,
 }: MessageListProps) {
   const container = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
@@ -456,6 +450,11 @@ export function MessageList({
     if (targetRunId === null) setChatScrollTop(agent.id, el.scrollTop)
   }, [agent.id, targetRunId, hasNewer])
 
+  // Seen: after the scroll above, so the newest reply is where the person sees it.
+  const newest = turns.at(-1)
+  const ended = newest && !hasNewer && !imported(newest) && (newest.run.status === 'completed' || newest.run.status === 'failed' || newest.run.status === 'interrupted')
+  useMarkSeen(agent.id, ended ? newest.run.id : null, container, scrolledUp)
+
   const placed = placeInserts(turns, inserts, hasOlder, hasNewer)
   const firstNumber = turnsBefore === undefined ? null : turnsBefore + 1
 
@@ -582,7 +581,6 @@ export function MessageList({
                         turnNumber={turnNumber}
                         folder={folder}
                         requests={permissionRequests.filter((request) => request.runId === turn.run.id)}
-                        approvalsDocked={approvalsDocked}
                       />
                     </LocatedTaskContext>
                   </div>

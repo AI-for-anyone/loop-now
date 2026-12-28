@@ -30,10 +30,13 @@ import { lastChat } from '@/features/phone/last-chat'
 import { PhoneBar } from '@/features/phone/PhoneBar'
 import { usePhoneShell } from '@/lib/use-media-query'
 
-// Compact status indicator in the header bar: a colored dot plus Busy (and the current phase) or Idle.
+const toneClass = { wait: 'text-attention-text', busy: 'text-busy-text', success: 'text-green-text' }
+const dotClass = { wait: 'bg-attention', busy: 'bg-status-busy', success: 'bg-green' }
+
+// Compact status indicator in the header bar: a colored dot plus Waiting for your approval, Busy (and the current phase) or Idle.
 function StatusDot({ state }: { state: AgentStickerState }) {
-  const [tone, label] = state.busy ? (['busy', t.agents.busy] as const) : (['success', t.agents.idle] as const)
-  const phase = state.busy ? state.phase : null
+  const [tone, label] = state.asks ? (['wait', t.permissions.request.label] as const) : state.busy ? (['busy', t.agents.busy] as const) : (['success', t.agents.idle] as const)
+  const phase = tone === 'busy' ? state.phase : null
   return (
     <span
       role="status"
@@ -41,10 +44,10 @@ function StatusDot({ state }: { state: AgentStickerState }) {
       data-tone={tone}
       className={cn(
         'inline-flex min-w-0 shrink items-center gap-1.5 text-[13px] leading-5 font-semibold whitespace-nowrap',
-        tone === 'busy' ? 'text-pink-text' : 'text-green-text',
+        toneClass[tone],
       )}
     >
-      <span aria-hidden="true" className={cn('size-[7px] shrink-0 rounded-full', tone === 'busy' ? 'bg-status-busy' : 'bg-green')} />
+      <span aria-hidden="true" className={cn('size-[7px] shrink-0 rounded-full', dotClass[tone])} />
       <span className="shrink-0">{label}</span>
       {phase && <span className="min-w-0 truncate font-medium text-ink-700">{phase}</span>}
     </span>
@@ -143,9 +146,10 @@ function AgentDetailView({
     ? {
         busy: status.data.busy,
         phase: status.data.currentRun ? runPhaseText(status.data.currentRun) : null,
+        asks: status.data.permissionRequests.length > 0,
         sleep: status.data.sleep,
       }
-    : { busy: agent.busy, phase: null }
+    : { busy: agent.busy, phase: null, asks: false }
   const statusState = live ?? polled
   const sleeping = !statusState.busy && statusState.sleep?.state === 'sleeping' && statusState.sleep.wakeAt ? statusState.sleep : null
   // Phone shell: no header bar here. The chat tab fills the top bar itself; the other tabs show the Agent's name with a way back to

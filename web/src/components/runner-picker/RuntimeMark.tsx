@@ -67,4 +67,25 @@ export function RuntimeGlyph({ runtime, className }: { runtime: RuntimeDefinitio
   return <RuntimeMark runtime={runtime} className={cn('size-4', className)} />
 }
 
+// The product's one-color shape alone, in the color of the text around it, for a list where the framed mark would be too loud.
+export function BareRuntimeMark({ runtime, className }: { runtime: RuntimeDefinition; className?: string }) {
+  const logo = runtimeLogo(runtime.id)
+  const shape = logo ? shapes[logo] : null
+  return (
+    <svg viewBox={`${INSET} ${INSET} ${INNER} ${INNER}`} aria-hidden="true" data-logo={logo ?? undefined} fill="currentColor" className={cn('block size-3 shrink-0', className)}>
+      {shape ? (
+        <g transform={shape.transform}>
+          {shape.paths.map((d, index) => (
+            <path key={index} d={d} />
+          ))}
+        </g>
+      ) : (
+        <text x="16" y="23" textAnchor="middle" fontSize="20" fontWeight="700" fontFamily="var(--font-display-latin)">
+          {initial(runtime)}
+        </text>
+      )}
+    </svg>
+  )
+}
+
 const initial = (runtime: RuntimeDefinition) => runtime.name.trim().slice(0, 1).toUpperCase() || '?'

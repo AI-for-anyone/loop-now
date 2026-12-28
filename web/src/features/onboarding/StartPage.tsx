@@ -475,7 +475,7 @@ function ComposeStage({ tools }: { tools: Tool[] }) {
               className="relative z-[1] block min-h-[100px] w-full resize-none bg-transparent text-[18px] leading-[1.55] text-ink outline-none placeholder:text-transparent sm:min-h-[116px] sm:text-[19px]"
             />
             {text === '' && (
-              <p aria-hidden="true" className="pointer-events-none absolute inset-x-5 top-5 z-[2] text-[18px] leading-[1.55] text-[var(--ink-faint)] sm:inset-x-6 sm:text-[19px]">
+              <p aria-hidden="true" className="pointer-events-none absolute inset-x-5 top-5 z-[2] text-[18px] leading-[1.55] text-ink-500 sm:inset-x-6 sm:text-[19px]">
                 {copy.compose.ghost}
                 <span className="ml-2.5 hidden translate-y-[-2px] items-center gap-1.5 align-middle text-[12.5px] font-medium text-ink-500 sm:inline-flex">
                   <kbd className={kbdClass}>Tab</kbd>

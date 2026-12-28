@@ -189,11 +189,11 @@ export function PrecisionRuler({
         className,
       )}
     >
-      <div className="pointer-events-auto relative flex max-h-full w-full flex-col items-end gap-1.5 opacity-70 transition-opacity duration-150 hover:opacity-100 focus-within:opacity-100">
+      <div className="group/ruler pointer-events-auto relative flex max-h-full w-full flex-col items-end gap-1.5">
         <ol
           ref={listRef}
           onScroll={reposition}
-          className="no-scrollbar relative flex min-h-0 w-full flex-col overflow-x-hidden overflow-y-auto border-r border-hairline/70 py-1 pr-0.5"
+          className="no-scrollbar relative flex min-h-0 w-full flex-col overflow-x-hidden overflow-y-auto border-r border-hairline/70 py-1 pr-0.5 opacity-70 transition-opacity duration-150 group-focus-within/ruler:opacity-100 group-hover/ruler:opacity-100"
         >
           {items.map((item, index) => {
             const active = activeSet.has(item.id)

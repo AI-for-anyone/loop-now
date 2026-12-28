@@ -24,7 +24,7 @@ export function ConnectionStatus({ className, compact = false }: { className?: s
     >
       <span aria-hidden="true" className={cn('size-2 shrink-0 rounded-full', style.dot)} />
       <span className="shrink-0 whitespace-nowrap">{style.label}</span>
-      <span title={host} className="min-w-0 truncate font-mono text-[11px] font-normal opacity-80">
+      <span title={host} className="min-w-0 truncate font-mono text-[11px] font-normal">
         {host}
       </span>
     </div>

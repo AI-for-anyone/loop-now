@@ -40,15 +40,15 @@ afterEach(() => {
 })
 
 describe('desktop sidebar resizing', () => {
-  it('starts at the 272px default with vertical separator ARIA bounds on the desktop wrapper', async () => {
+  it('starts at the 296px default with vertical separator ARIA bounds on the desktop wrapper', async () => {
     renderShell(1440)
     await findProjectAgentsList()
     const handle = resizeHandle()
-    expect(desktopWrapper()).toHaveStyle({ width: '272px' })
+    expect(desktopWrapper()).toHaveStyle({ width: '296px' })
     expect(desktopWrapper()).toHaveClass('max-nav:hidden')
     expect(handle).toHaveAttribute('tabindex', '0')
     expect(handle).toHaveAttribute('aria-orientation', 'vertical')
-    expect(handle).toHaveAttribute('aria-valuenow', '272')
+    expect(handle).toHaveAttribute('aria-valuenow', '296')
     expect(handle).toHaveAttribute('aria-valuemin', '200')
     expect(handle).toHaveAttribute('aria-valuemax', '420')
     expect(handle).toHaveClass('cursor-col-resize')
@@ -60,10 +60,10 @@ describe('desktop sidebar resizing', () => {
     const handle = resizeHandle()
 
     // Non-primary mouse buttons must not start a drag.
-    fireEvent.pointerDown(handle, { clientX: 272, button: 2, pointerId: 1 })
+    fireEvent.pointerDown(handle, { clientX: 296, button: 2, pointerId: 1 })
     expect(handle).not.toHaveAttribute('data-dragging')
 
-    fireEvent.pointerDown(handle, { clientX: 272, button: 0, pointerId: 1 })
+    fireEvent.pointerDown(handle, { clientX: 296, button: 0, pointerId: 1 })
     expect(handle).toHaveAttribute('data-dragging', 'true')
     expect(document.body.style.cursor).toBe('col-resize')
     expect(document.body.style.userSelect).toBe('none')
@@ -95,7 +95,7 @@ describe('desktop sidebar resizing', () => {
     await findProjectAgentsList()
     const handle = resizeHandle()
 
-    fireEvent.mouseDown(handle, { clientX: 272, button: 0 })
+    fireEvent.mouseDown(handle, { clientX: 296, button: 0 })
     expect(handle).toHaveAttribute('data-dragging', 'true')
     fireEvent.mouseMove(window, { clientX: 340 })
     expect(desktopWrapper()).toHaveStyle({ width: '340px' })
@@ -177,13 +177,13 @@ describe('desktop sidebar resizing', () => {
     expect(handle).toHaveFocus()
 
     await user.keyboard('{ArrowRight}')
-    expect(desktopWrapper()).toHaveStyle({ width: '288px' })
-    expect(handle).toHaveAttribute('aria-valuenow', '288')
-    expect(window.localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY)).toBe('288')
+    expect(desktopWrapper()).toHaveStyle({ width: '312px' })
+    expect(handle).toHaveAttribute('aria-valuenow', '312')
+    expect(window.localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY)).toBe('312')
 
     await user.keyboard('{ArrowLeft}')
-    expect(desktopWrapper()).toHaveStyle({ width: '272px' })
-    expect(window.localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY)).toBe('272')
+    expect(desktopWrapper()).toHaveStyle({ width: '296px' })
+    expect(window.localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY)).toBe('296')
 
     await user.keyboard('{Home}')
     expect(desktopWrapper()).toHaveStyle({ width: '200px' })
@@ -225,15 +225,15 @@ describe('desktop sidebar resizing', () => {
       renderShell(1440)
       await findProjectAgentsList()
       const handle = resizeHandle()
-      expect(desktopWrapper()).toHaveStyle({ width: '272px' })
+      expect(desktopWrapper()).toHaveStyle({ width: '296px' })
 
-      fireEvent.pointerDown(handle, { clientX: 272, button: 0, pointerId: 1 })
-      fireEvent.pointerMove(window, { clientX: 300, pointerId: 1 })
-      fireEvent.pointerUp(window, { clientX: 300, pointerId: 1 })
-      expect(desktopWrapper()).toHaveStyle({ width: '300px' })
+      fireEvent.pointerDown(handle, { clientX: 296, button: 0, pointerId: 1 })
+      fireEvent.pointerMove(window, { clientX: 324, pointerId: 1 })
+      fireEvent.pointerUp(window, { clientX: 324, pointerId: 1 })
+      expect(desktopWrapper()).toHaveStyle({ width: '324px' })
 
       await user.dblClick(handle)
-      expect(desktopWrapper()).toHaveStyle({ width: '272px' })
+      expect(desktopWrapper()).toHaveStyle({ width: '296px' })
     } finally {
       getSpy.mockRestore()
       setSpy.mockRestore()
@@ -274,11 +274,9 @@ describe('desktop sidebar resizing', () => {
     const list = await findProjectAgentsList()
 
     // Group heading truncates so the "+" button never shrinks or clips off the right edge.
-    const heading = within(nav).getByRole('heading', { name: 'Projects' })
+    const heading = within(nav).getByRole('heading', { name: 'Platform Agents' })
     expect(heading).toHaveClass('min-w-0', 'truncate')
-    expect(heading.parentElement).toHaveClass('min-w-0', 'gap-2')
-    const createButton = within(nav).getByRole('button', { name: 'New project' })
-    expect(createButton).toHaveClass('shrink-0')
+    expect(within(nav).getByRole('button', { name: 'New platform Agent' })).toHaveClass('shrink-0')
 
     // User menu trigger allows its label to truncate without overflowing or squishing its icons.
     const accountButton = userMenuButton(nav)
@@ -288,17 +286,16 @@ describe('desktop sidebar resizing', () => {
     expect(accountName.tagName).toBe('BDI')
     expect(accountName.parentElement).toHaveClass('min-w-0', 'truncate')
 
-    // Agent row stays on one line: the name truncates while the compact right-side marks do not wrap.
+    // An Agent's row keeps its height: the name and the line under it are cut, the status at the right is not.
     const row = await within(list).findByRole('link', { name: /loop-now-publicity-with-very-long-name/ })
-    expect(within(row).getByText('loop-now-publicity-with-very-long-name')).toHaveClass('min-w-0', 'flex-1', 'truncate')
-    const marks = within(row).getByTitle('Project Manager').parentElement!
-    expect(marks).toHaveClass('shrink-0')
-    expect(marks).not.toHaveClass('flex-wrap')
+    expect(row).toHaveClass('h-12')
+    expect(within(row).getByText('loop-now-publicity-with-very-long-name')).toHaveClass('min-w-0', 'truncate')
+    expect(row.querySelector('[data-row-line]')).toHaveClass('truncate')
+    expect(within(row).getByTitle('Project Manager')).toHaveClass('shrink-0')
+    expect(row.querySelector('[data-status]')).toHaveClass('whitespace-nowrap')
 
-    // Nav labels truncate, search shortcut does not shrink, and connection status truncates its host inside the sidebar.
-    expect(within(within(nav).getByRole('link', { name: 'Overview' })).getByText('Overview')).toHaveClass('min-w-0', 'flex-1', 'truncate')
-    const searchKbd = within(nav).getByRole('searchbox', { name: 'Search projects and Agents' }).parentElement!.querySelector('kbd')!
-    expect(searchKbd.closest('button') ?? searchKbd).toHaveClass('shrink-0')
+    // The search button does not shrink, and connection status truncates its host inside the sidebar.
+    expect(within(nav).getByRole('button', { name: 'Open command palette' })).toHaveClass('shrink-0')
     const status = within(nav).getByRole('status', { name: 'Connection' })
     expect(status).toHaveClass('min-w-0')
     expect(within(status).getByText('127.0.0.1:8780')).toHaveClass('min-w-0', 'truncate')

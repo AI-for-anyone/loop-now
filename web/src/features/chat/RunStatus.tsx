@@ -35,7 +35,7 @@ export function RunStatusBadge({ run }: { run: Run }) {
     )
   }
   return (
-    <span role="status" className={isInProgress(run) ? 'text-pink-text' : undefined}>
+    <span role="status" className={isInProgress(run) ? 'text-busy-text' : undefined}>
       {text}
     </span>
   )
@@ -156,7 +156,7 @@ export function ToolList({ tools: events, unfinished = 'running', exclude, after
                   </span>
                   {group.state !== 'succeeded' && <span>{label}</span>}
                   {group.count > 1 && (
-                    <span className={cn('tabular-nums', group.state === 'failed' ? 'text-red-text/75' : 'text-ink-500/70')}>
+                    <span className={cn('tabular-nums', group.state === 'failed' ? 'text-red-text' : 'text-ink-500')}>
                       ×{group.count}
                     </span>
                   )}

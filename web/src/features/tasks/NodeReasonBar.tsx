@@ -88,7 +88,7 @@ export function NodeReasonBar({
               {(line.kind === 'question' || line.kind === 'session-lost' || line.rest) && (
                 <>
                   <span aria-hidden="true" className="px-1.5 opacity-50">·</span>
-                  <span className={tone === 'red' ? 'text-red-text/85' : 'text-ink-700'}>
+                  <span className={tone === 'red' ? 'text-red-text' : 'text-ink-700'}>
                     {line.kind === 'question' ? questionHead(line.text) : line.kind === 'session-lost' ? t.tasks.sessionLostBody : line.rest}
                   </span>
                 </>

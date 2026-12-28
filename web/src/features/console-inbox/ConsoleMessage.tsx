@@ -1,6 +1,7 @@
 import { useRef, type ReactNode } from 'react'
 import { CheckIcon, HandIcon, ReplyIcon, XIcon } from 'lucide-react'
 import type { Schemas } from '@/api/client'
+import { AskPointer } from '@/components/AskMarks'
 import { Badge } from '@/components/ui/badge'
 import { ErrorAlert } from '@/components/ErrorAlert'
 import { AgentChatReply } from '@/features/chat/ChatBubble'
@@ -22,9 +23,10 @@ type Message = Schemas['InboxMessage']
 // A question with options lists option buttons below the body. The message is marked read once most of it scrolls into view.
 // When answerable is false (for example, the task says the current identity can't answer), only the question's state is
 // shown; onReply puts the composer into the mode for replying to this question.
+// docked: the question waits on top of the message box, so only a line pointing there stays here.
 // meta goes at the end of the name line and children below the question (task nodes use these to show the Inbox source and
 // the linked run).
-export function ConsoleMessage({ message, agent, folder, answerable = true, onReply, meta, children }: { message: Message; agent: { id: string; name: string }; folder?: ReplyFolderContext; answerable?: boolean; onReply?: (message: Message) => void; meta?: ReactNode; children?: ReactNode }) {
+export function ConsoleMessage({ message, agent, folder, answerable = true, docked = false, onReply, meta, children }: { message: Message; agent: { id: string; name: string }; folder?: ReplyFolderContext; answerable?: boolean; docked?: boolean; onReply?: (message: Message) => void; meta?: ReactNode; children?: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
   useReadOnView(ref, message)
   const unread = message.to.kind === 'console' && !message.readAt && !message.cancelledAt
@@ -42,12 +44,18 @@ export function ConsoleMessage({ message, agent, folder, answerable = true, onRe
           </>
         }
       >
-        <div className="min-w-0">
-          <Markdown text={message.text} folder={folder} />
-          <MessageImages images={message.images} />
-          {message.notice && <InboxNotice notice={message.notice} />}
-        </div>
-        <QuestionChoices message={message} answerable={answerable} onReply={onReply} />
+        {docked ? (
+          <AskPointer approval={false}>{t.leftSide.ask.questionPointer}</AskPointer>
+        ) : (
+          <>
+            <div className="min-w-0">
+              <Markdown text={message.text} folder={folder} />
+              <MessageImages images={message.images} />
+              {message.notice && <InboxNotice notice={message.notice} />}
+            </div>
+            <QuestionChoices message={message} answerable={answerable} onReply={onReply} />
+          </>
+        )}
         {children}
       </AgentChatReply>
     </div>

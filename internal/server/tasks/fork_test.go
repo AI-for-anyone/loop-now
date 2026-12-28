@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -186,6 +187,14 @@ func TestForkRunsBranchesAtOnceAndJoinWaits(t *testing.T) {
 			t.Fatalf("branch node %s has branch %v", n.StepID, n.Branch)
 		}
 	}
+	steps := func(when string, want ...taskmodel.SummaryStep) {
+		t.Helper()
+		if got := f.record(t).View.Task.Steps; !slices.Equal(got, want) {
+			t.Fatalf("steps %s: %+v, want %+v", when, got, want)
+		}
+	}
+	const done, now, todo = taskmodel.StepDone, taskmodel.StepCurrent, taskmodel.StepTodo
+	steps("with both branches at work", taskmodel.SummaryStep{ID: "plan", State: done}, taskmodel.SummaryStep{ID: "server", State: now}, taskmodel.SummaryStep{ID: "web", State: now}, taskmodel.SummaryStep{ID: "verify", State: todo})
 	close(release["server"])
 	eventually(t, func() bool {
 		r := f.record(t)
@@ -197,6 +206,7 @@ func TestForkRunsBranchesAtOnceAndJoinWaits(t *testing.T) {
 	}
 	close(release["web"])
 	eventually(t, func() bool { return f.record(t).View.Task.Status == "completed" })
+	steps("of the completed task", taskmodel.SummaryStep{ID: "plan", State: done}, taskmodel.SummaryStep{ID: "server", State: done}, taskmodel.SummaryStep{ID: "web", State: done}, taskmodel.SummaryStep{ID: "verify", State: done})
 	r = f.record(t)
 	v := nodesOf(r, "verify")
 	if len(v) != 1 || v[0].Inputs["server"] != "server" || v[0].Inputs["web"] != "web" || v[0].Branch != nil || r.Fork != nil {

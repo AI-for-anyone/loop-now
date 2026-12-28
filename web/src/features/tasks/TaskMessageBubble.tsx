@@ -1,4 +1,5 @@
 import { TaskRunRecord } from './TaskRunRecord'
+import { ApprovalPointer } from '@/features/permissions/ApprovalDock'
 import { PermissionRequestCard } from '@/features/permissions/PermissionRequestCard'
 import { useRuntimeLookup } from '@/lib/runtime'
 import { turnErrorText } from './turn-error'
@@ -13,7 +14,7 @@ import { t } from '@/i18n'
 
 const copy = t.taskInbox
 
-export function TaskMessageBubble({ message, agent, taskId, nodeRunId, runtimeId, requests = [], folder }: { message: Schemas['TaskMessage']; agent: { id: string; name: string }; taskId?: string; nodeRunId?: string; runtimeId?: string; requests?: Schemas['PermissionRequest'][]; folder?: ReplyFolderContext }) {
+export function TaskMessageBubble({ message, agent, taskId, nodeRunId, runtimeId, requests = [], requestsDocked = false, folder }: { message: Schemas['TaskMessage']; agent: { id: string; name: string }; taskId?: string; nodeRunId?: string; runtimeId?: string; requests?: Schemas['PermissionRequest'][]; requestsDocked?: boolean; folder?: ReplyFolderContext }) {
   const runtimes = useRuntimeLookup()
   // A turn stopped by a person is labelled “已停止” (Stopped), not shown as an error.
   const stopped = message.status === 'interrupted' && message.errorCode === 'user_stopped'
@@ -25,10 +26,10 @@ export function TaskMessageBubble({ message, agent, taskId, nodeRunId, runtimeId
     if (message.origin === 'task_node') return <PlatformChatReminder text={message.text} label={t.tasks.user} wakeSleepId={message.wakeSleepId} />
     return <UserChatBubble foldKey={message.id} text={message.text} time={t.chat.time(message.createdAt)} wakeSleepId={message.wakeSleepId} />
   }
-  return <AgentChatReply agent={agent} metadata={<><Badge tone="info">{copy.workOutput}</Badge><time dateTime={message.createdAt}>{t.chat.time(message.createdAt)}</time>{message.status !== 'completed' && <Badge tone={message.status === 'failed' ? 'danger' : message.status === 'interrupted' ? 'interrupted' : 'busy'} role="status">{stopped ? t.chat.status.user_stopped : t.tasks.messageStatuses[message.status]}</Badge>}</>}>
+  return <AgentChatReply agent={agent} mood={requests.length > 0 ? 'wait' : message.status === 'starting' || message.status === 'running' ? 'busy' : 'idle'} metadata={<><Badge tone="info">{copy.workOutput}</Badge><time dateTime={message.createdAt}>{t.chat.time(message.createdAt)}</time>{message.status !== 'completed' && <Badge tone={message.status === 'failed' ? 'danger' : message.status === 'interrupted' ? 'interrupted' : 'busy'} role="status">{stopped ? t.chat.status.user_stopped : t.tasks.messageStatuses[message.status]}</Badge>}</>}>
     <Markdown text={message.text} cursor={message.status === 'running'} folder={folder} />
     {!stopped && (message.errorCode || message.errorMessage) && <p className="rounded-input bg-tint-red p-3 text-sm break-words text-red-text">{turnErrorText(message.errorCode ?? null, message.errorMessage ?? null, message.runtime ? runtimes.name(message.runtime) : null)}</p>}
-    {requests.map(request => <PermissionRequestCard key={request.id} request={request} agentName={agent.name} />)}
+    {requestsDocked && requests.length > 0 ? <ApprovalPointer /> : requests.map(request => <PermissionRequestCard key={request.id} request={request} agentName={agent.name} />)}
     {taskId && nodeRunId && runtimeId && <TaskRunRecord taskId={taskId} nodeRunId={nodeRunId} runId={message.runId} agentId={agent.id} runtimeId={runtimeId} />}
   </AgentChatReply>
 }

@@ -42,12 +42,27 @@
   --sidebar-fg: var(--ink);
   --sidebar-muted: var(--ink-700);
   --sidebar-border: rgb(24 38 94 / 0.16);
-  --sidebar-hover: rgb(24 38 94 / 0.08);
+  --sidebar-hover: #D9D5CC;
   --sidebar-active-bg: var(--riso-yellow);
   --sidebar-active-fg: var(--ink);
-  --sidebar-group: var(--ink-500);
+  --sidebar-group: #4F577F;
   --sidebar-control-bg: var(--paper-raised);
   --sidebar-control-fg: var(--ink);
+
+  /* The desk, the sheets on it and the colors of the rows */
+  --sheet-edge: rgb(24 38 94 / 0.22);
+  --sidebar-raised: var(--paper-raised);
+  --sidebar-raised-hover: #FFFFFF;
+  --sidebar-wait: var(--paper-raised);
+  --sidebar-wait-hover: var(--tint-yellow);
+  --surface-float: var(--paper-raised);
+  --surface-raised: var(--paper-tab);
+  --surface-well: var(--paper-tab);
+  --attention-text: var(--ink);
+  --busy-text: var(--riso-blue);
+  --busy-soft: #A9B6E4;
+  --fresh-text: #17663F;
+  --ring-rest: #CFC7B4;
 
   --hairline: rgb(24 38 94 / 0.18);
   --hairline-strong: var(--ink);

@@ -283,7 +283,7 @@ export function RunnerPicker({ value, thinkingLevel, onChoose, onThinkingChange,
               <p title={colophonTitle} className="flex min-w-0 items-center gap-1.5">
                 <span className="min-w-0 truncate">{colophon}</span>
                 {browsedStatus?.binaryPath && (
-                  <span className="max-w-[38%] shrink-0 truncate font-mono text-[11px] text-ink-500/80">{browsedStatus.binaryPath}</span>
+                  <span className="max-w-[38%] shrink-0 truncate font-mono text-[11px]">{browsedStatus.binaryPath}</span>
                 )}
               </p>
             )}

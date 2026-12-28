@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { AlarmClockIcon, ChevronDownIcon, ChevronUpIcon, MailIcon } from 'lucide-react'
-import { AgentAvatar } from '@/components/AgentAvatar'
+import { AgentAvatar, type AgentMood } from '@/components/AgentAvatar'
 import { t } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { useLongMessageFold } from './long-message-fold'
@@ -100,10 +100,13 @@ export function AgentChatReply({
   metadata,
   turnNumber,
   showTurnNumber = false,
+  mood,
   children,
 }: {
   agent: { id: string; name: string }
   metadata: ReactNode
+  // The face above a reply rests; one still being written passes busy, and one that waits for an approval wait.
+  mood?: AgentMood
   turnNumber?: number | null
   showTurnNumber?: boolean
   children: ReactNode
@@ -111,7 +114,7 @@ export function AgentChatReply({
   return (
     <article className="flex min-w-0 flex-col gap-2" aria-label={t.chat.agent}>
       <div className="flex flex-wrap items-center gap-2 text-[13px] font-medium text-ink-500">
-        <AgentAvatar id={agent.id} name={agent.name} size="sm" />
+        <AgentAvatar id={agent.id} size="sm" mood={mood} />
         <span className="text-[14.5px] font-semibold text-ink">{agent.name}</span>
         <span aria-hidden="true">{t.chat.metaSeparator}</span>
         {metadata}

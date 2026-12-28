@@ -1,0 +1,138 @@
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent } from 'react'
+import { useLocation } from 'react-router'
+import { reachability, type ApiError, type Schemas } from '@/api/client'
+import { moveItem, useAgents, useReorderAgents, useReorderProjects, useScopeAgentsList } from '@/api/queries'
+import { t } from '@/i18n'
+import { PLATFORM, urlProjectName, type ScopeKey } from '@/lib/scope'
+import { toastStore } from '@/lib/toast'
+import { useSidebarDrag, type SidebarDrag } from '../sidebar-drag'
+import { readExpandedProjects, writeExpandedProjects } from '../sidebar-tree-state'
+
+const text = t.shell
+
+// Parse where the current URL sits in the tree: top-level Overview/Tasks, a project page, a project Agent, a task, or a platform Agent.
+function routeLocation(pathname: string) {
+  const parts = pathname.split('/').filter(Boolean)
+  const projectName = urlProjectName(pathname)
+  const under = (page: string) => (projectName !== null && parts[2] === page ? (parts[3] ?? null) : null)
+  return {
+    overview: pathname === '/',
+    allTasks: pathname === '/tasks',
+    projectName,
+    projectAgentId: under('agents'),
+    taskId: under('tasks'),
+    platformAgentId: parts[0] === 'platform' && parts[1] === 'agents' ? (parts[2] ?? null) : null,
+  }
+}
+
+// Reordering the tree: the drag in progress, whether a drag (a computer, not while searching, the server reachable) or a move from a ⋯
+// menu (not while searching, the server reachable) can start, and the move itself. The lists are the projects (PROJECTS) and each
+// project's or the platform's Agents (agentList).
+export type SidebarReorder = {
+  drag: SidebarDrag | null
+  canDrag: boolean
+  canMove: boolean
+  start: (event: PointerEvent<HTMLElement>, list: string, index: number) => void
+  move: (list: string, from: number, to: number) => void
+}
+
+export const PROJECTS = 'projects'
+const AGENTS = 'agents:'
+export const agentList = (scope: ScopeKey) => AGENTS + scope
+
+// What the left side of a computer and the phone drawer share: where the current page sits in the tree, which projects are open (kept
+// in the browser), the Agents of the open ones (of all of them while searching), reordering, and scrolling the current row into view.
+export function useLeftTree(projects: Schemas['Project'][] | undefined, { searching = false, draggable = true }: { searching?: boolean; draggable?: boolean } = {}) {
+  const { pathname } = useLocation()
+  const here = routeLocation(pathname)
+  const reachable = useSyncExternalStore(reachability.subscribe, reachability.isReachable)
+  const [storedExpanded, setStoredExpanded] = useState<string[] | null>(readExpandedProjects)
+
+  const projectList = useMemo(() => projects ?? [], [projects])
+  const activeProject = useMemo(
+    () => (here.projectName !== null ? (projectList.find((p) => p.name === here.projectName) ?? null) : null),
+    [here.projectName, projectList],
+  )
+  const activeTargetKey = activeProject
+    ? `${activeProject.id}:${here.projectAgentId ?? here.taskId ?? 'project'}`
+    : here.platformAgentId
+      ? `platform:${here.platformAgentId}`
+      : null
+
+  // On first load (no saved expand state yet), expand only the project of the current page and collapse the rest.
+  const expanded = useMemo(() => {
+    if (storedExpanded !== null) return new Set(storedExpanded)
+    return new Set(activeProject ? [activeProject.id] : [])
+  }, [storedExpanded, activeProject])
+
+  // Auto-expand the active project whenever the user navigates to a new project or Agent target, without fighting manual collapses.
+  const lastAutoTargetRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (!activeProject || !activeTargetKey) {
+      lastAutoTargetRef.current = null
+      return
+    }
+    if (lastAutoTargetRef.current === activeTargetKey) return
+    lastAutoTargetRef.current = activeTargetKey
+    setStoredExpanded((prev) => {
+      if (prev === null) return prev
+      if (prev.includes(activeProject.id)) return prev
+      const next = [...prev, activeProject.id]
+      writeExpandedProjects(next)
+      return next
+    })
+  }, [activeProject, activeTargetKey])
+
+  const toggleProject = (projectId: string) => {
+    setStoredExpanded((prev) => {
+      const base = prev ?? (activeProject ? [activeProject.id] : [])
+      const next = base.includes(projectId) ? base.filter((id) => id !== projectId) : [...base, projectId]
+      writeExpandedProjects(next)
+      return next
+    })
+  }
+
+  const entries = useMemo(
+    () => projectList.map((project) => ({ scope: project.id, enabled: searching || expanded.has(project.id) })),
+    [projectList, searching, expanded],
+  )
+  const projectAgents = useScopeAgentsList(entries)
+  const platform = useAgents(PLATFORM)
+  const platformAgents = useMemo(() => platform.data?.agents ?? [], [platform.data?.agents])
+
+  // Scroll the active project or Agent row into view once it appears for a new route target.
+  const activeRowRef = useRef<HTMLAnchorElement | null>(null)
+  const scrolledTargetRef = useRef<string | null>(null)
+  const activeProjectIndex = activeProject ? projectList.findIndex((p) => p.id === activeProject.id) : -1
+  const activeProjectAgentsCount = activeProjectIndex >= 0 ? (projectAgents[activeProjectIndex]?.data?.agents.length ?? 0) : 0
+  useEffect(() => {
+    if (!activeTargetKey) {
+      scrolledTargetRef.current = null
+      return
+    }
+    if (scrolledTargetRef.current === activeTargetKey) return
+    if (activeRowRef.current) {
+      activeRowRef.current.scrollIntoView?.({ block: 'nearest' })
+      scrolledTargetRef.current = activeTargetKey
+    }
+  }, [activeTargetKey, expanded, activeProjectAgentsCount, platformAgents.length])
+
+  // Reordering: a drag on a computer, or Move up / Move down in a row's ⋯ menu; neither while searching (the tree then shows only some
+  // rows). The list changes at once and goes back, with a short message, when saving fails.
+  const treeRef = useRef<HTMLDivElement | null>(null)
+  const reorderProjects = useReorderProjects()
+  const reorderAgents = useReorderAgents()
+  const reorderFailed = (error: ApiError) => toastStore.show(error.status === 412 ? text.tree.reorderStale : text.tree.reorderFailed)
+  const listAgents = (scope: ScopeKey) => (scope === PLATFORM ? platformAgents : (projectAgents[projectList.findIndex((p) => p.id === scope)]?.data?.agents ?? []))
+  const move = (list: string, from: number, to: number) => {
+    const ids = list === PROJECTS ? projectList.map((p) => p.id) : listAgents(list.slice(AGENTS.length)).map((agent) => agent.id)
+    if (from === to || from < 0 || to < 0 || from >= ids.length || to >= ids.length) return
+    const next = moveItem(ids, from, to)
+    if (list === PROJECTS) reorderProjects.mutate(next, { onError: reorderFailed })
+    else reorderAgents.mutate({ scope: list.slice(AGENTS.length), agentIds: next }, { onError: reorderFailed })
+  }
+  const { drag, start } = useSidebarDrag(treeRef, move)
+  const reorder: SidebarReorder = { drag, canDrag: draggable && !searching && reachable, canMove: !searching && reachable, start, move }
+
+  return { pathname, here, reachable, projectList, activeProject, expanded, toggleProject, projectAgents, platform, platformAgents, activeRowRef, treeRef, reorder }
+}

@@ -14,7 +14,6 @@ import { sidebar } from '@/test/shell'
 const other = makeProject({ name: 'model-access' })
 const empty = makeProject({ name: 'Sandbox' })
 const base = (name: string) => `/p/${encodeURIComponent(name)}`
-const navLink = (name: string) => within(sidebar()).getByRole('link', { name })
 const scopeToggle = () => screen.getByRole('radiogroup', { name: 'Scope' })
 const overviewTab = (name: string | RegExp) => screen.getByRole('tab', { name })
 
@@ -64,7 +63,7 @@ describe('Overview filtering and project redirects', () => {
     expect(await screen.findByText('Can\'t find project "Old name"')).toBeInTheDocument()
   })
 
-  it('choosing Platform on Overview: requests carry platform=true and the URL is ?platform=1 while keeping Overview and Tasks in the sidebar', async () => {
+  it('choosing Platform on Overview: requests carry platform=true and the URL is ?platform=1', async () => {
     const { queries, handlers } = recordingHandlers()
     const { user, router } = await renderOverview({ handlers })
     await snapshot([makeAgentOverview()])
@@ -72,8 +71,6 @@ describe('Overview filtering and project redirects', () => {
     await user.click(within(scopeToggle()).getByRole('radio', { name: 'Platform' }))
     await waitFor(() => expect(router.state.location.search).toBe('?platform=1'))
     expect(within(scopeToggle()).getByRole('radio', { name: 'Platform' })).toHaveAttribute('aria-checked', 'true')
-    expect(navLink('Overview')).toHaveAttribute('href', '/')
-    expect(navLink('Tasks')).toHaveAttribute('href', '/tasks')
     await waitFor(() => expect(stream().url).toContain('platform=true'))
     await waitFor(() => expect(queries.usage.at(-1)?.get('platform')).toBe('true'))
     await waitFor(() => expect(queries.anomalies.at(-1)?.get('platform')).toBe('true'))
@@ -112,7 +109,6 @@ describe('Overview filtering and project redirects', () => {
     expect(within(scopeToggle()).getByRole('radio', { name: 'Platform' })).toHaveAttribute('aria-checked', 'true')
     const projectsList = await within(sidebar()).findByRole('list', { name: 'Projects' })
     expect(await within(projectsList).findByRole('link', { name: 'model-access' })).toHaveAttribute('href', base(other.name))
-    expect(navLink('Tasks')).toHaveAttribute('href', '/tasks')
   })
 
   it('the logo returns to the global overview from any project page', async () => {
