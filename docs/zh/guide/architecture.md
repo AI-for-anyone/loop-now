@@ -1,3 +1,9 @@
+---
+title: Loop Now 的架构与任务执行过程
+titleTemplate: false
+description: 沿着任务执行顺序认识本地服务和 Agent 运行时，查找各模块在仓库中的位置，了解当前版本的边界。
+---
+
 # 架构
 
 Loop Now 是**一个本地安装**：一个 Go 服务端、一个 React 控制台、本地数据目录里的 SQLite 数据库、按 Agent 划分的运行时进程（电脑上装好的 CLI：Claude Code、Codex、Pi、Antigravity、Grok），以及一个共享的 Node 插件宿主。下图的组件构成一个完整的工作系统，并不代表可独立扩展的服务。

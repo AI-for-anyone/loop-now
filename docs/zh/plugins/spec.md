@@ -1,3 +1,9 @@
+---
+title: Loop Now 插件清单与校验规范
+titleTemplate: false
+description: 查阅插件清单各部分的用途、校验规则和上线步骤，方便开发时逐项核对。
+---
+
 # 插件规范
 
 插件的权威契约随仓库代码一起版本化：

@@ -1,3 +1,8 @@
+---
+title: How agents, Managers and task workflows work
+description: Learn how a project Manager delegates work, how review loops and parallel Git worktrees fit together, and what carries over between task steps.
+---
+
 # Concepts
 
 Loop Now is built around a small set of ideas. This page explains how they fit together; the details live in the repository's [README](https://github.com/AI-for-anyone/loop-now) and specs.

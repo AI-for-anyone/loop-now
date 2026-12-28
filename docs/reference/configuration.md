@@ -1,3 +1,9 @@
+---
+title: Loop Now server configuration reference
+titleTemplate: false
+description: Check environment variables and defaults for local server addresses, data folders, plugins, process limits and idle timeouts.
+---
+
 # Configuration
 
 All server options and defaults are defined in [`internal/server/config/config.go`](https://github.com/AI-for-anyone/loop-now/blob/main/internal/server/config/config.go). The server reads process environment variables; it does not automatically load an `.env` file.

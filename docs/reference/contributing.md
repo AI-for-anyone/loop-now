@@ -1,3 +1,9 @@
+---
+title: Contribute to Loop Now
+titleTemplate: false
+description: Set up a local development environment for the backend, web app, plugins or documentation and find the checks to run before submitting a change.
+---
+
 # Contributing
 
 Bug reports, small fixes, plugin integrations, and documentation improvements are welcome. For larger behavior changes, [open an issue](https://github.com/AI-for-anyone/loop-now/issues) first so the scope is clear.

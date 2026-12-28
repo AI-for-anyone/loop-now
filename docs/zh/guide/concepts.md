@@ -1,3 +1,8 @@
+---
+title: 多 Agent 如何分工、审查和汇合
+description: 从项目 Manager 派活开始，了解任务如何分叉、汇合和返工，哪些对话会保留，以及 Git 工作区和普通文件夹的区别。
+---
+
 # 核心概念
 
 Loop Now 围绕少数几个核心概念构建。本页说明它们如何配合；细节以仓库中的 [README](https://github.com/AI-for-anyone/loop-now) 与规范为准。

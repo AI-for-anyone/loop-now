@@ -1,3 +1,9 @@
+---
+title: 如何把插件上架到 Loop Now 插件市场
+titleTemplate: false
+description: 用 Slack 插件作例子，按步骤准备上架资料，了解市场如何收录插件，以及上架后的维护流程。
+---
+
 # 发布到插件市场
 
 官方插件市场是一个 Git 仓库：[`AI-for-anyone/loop-now-market`](https://github.com/AI-for-anyone/loop-now-market)。Loop Now 服务端在每次打开市场页和安装时现场读取其索引文件（`main` 分支上的 `loop-now-market.json`），所以条目一旦合并，所有用户立刻可以免确认安装。

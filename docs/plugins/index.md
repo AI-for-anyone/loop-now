@@ -1,3 +1,9 @@
+---
+title: How Loop Now plugins work
+titleTemplate: false
+description: See what the plugin host provides, how to install a plugin and enable it for a project, and what to consider before trusting a plugin.
+---
+
 # Plugin system overview
 
 **Project-specific behavior around your agents belongs in plugins.** A plugin is one directory whose `package.json` is the manifest, and it is a **platform side**: code that runs in one long-lived Node plugin host next to the server. It subscribes to platform events, hooks into runs, tasks and the Inbox, keeps state, secrets and accounts, brings channels, console buttons and HTTP endpoints, and calls the platform API with a scoped plugin token.
