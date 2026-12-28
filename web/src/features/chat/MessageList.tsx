@@ -105,6 +105,7 @@ function ReplyBubble({
   return (
     <AgentChatReply
       agent={agent}
+      mood={ended ? 'idle' : requests.length > 0 ? 'wait' : 'busy'}
       turnNumber={turnNumber}
       showTurnNumber
       metadata={<>{ended && <span>{t.chat.time(run.endedAt ?? runStartedAt(run))}</span>}<RunStatusBadge run={run} /></>}

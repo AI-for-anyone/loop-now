@@ -323,6 +323,8 @@ export function NodeRecordPanel({
     })
     return true
   }
+  const asleep = current && node.sleep?.state === 'sleeping'
+  const mood = permissionRequests.length > 0 || openQuestion ? 'wait' : asleep ? 'sleep' : node.status === 'running' || node.status === 'submitted' ? 'busy' : 'idle'
   const targetPlaceholder = `${t.tasks.draftPlaceholder(draft.agentName)} · ${number} ${stepTitle} (${t.tasks.page.version(node.visit, node.attempt)})`
   const targetDetailsToggle = (
     <details className="text-[11.5px] text-ink-500">
@@ -353,7 +355,7 @@ export function NodeRecordPanel({
               {stepTitle}
             </h2>
             <span className="inline-flex shrink-0 items-center gap-1.5 text-[12.5px] font-medium text-ink-700">
-              <AgentAvatar size="sm" id={node.agentId} />
+              <AgentAvatar size="xs" id={node.agentId} mood={mood} />
               <span className="max-w-[140px] truncate">{node.agentName}</span>
             </span>
             {records.length > 1 && onSelectRecord ? (

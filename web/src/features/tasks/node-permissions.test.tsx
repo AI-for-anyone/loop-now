@@ -70,6 +70,20 @@ describe('Approving in a task node', () => {
     expect(document.querySelector('[data-box-ask], [data-approval-pointer]')).toBeNull()
   })
 
+  it('the faces at the head of the step and above its reply wait with it, and work again once it is answered', async () => {
+    const { node, events } = setup([makePermissionRequest({ runId, taskId, nodeRunId: nodeId })])
+    await findDock()
+    const moods = () => {
+      const head = document.querySelector('[data-node-status]')!
+      const reply = screen.getByRole('article', { name: 'Agent' })
+      return [head, reply].map((place) => place.querySelector('[data-agent-face]')?.getAttribute('data-mood'))
+    }
+    await waitFor(() => expect(moods()).toEqual(['wait', 'wait']))
+    act(() => events().emit('task.node.permission_requests.updated', { taskId, nodeRunId: nodeId, runtimeId: node.runtimeId, requests: [] }, '40'))
+    // The step of the fixture is blocked, so only its reply goes on.
+    await waitFor(() => expect(moods()).toEqual(['idle', 'busy']))
+  })
+
   it('an event that comes while the list is being read wins over the older read', async () => {
     const push = makePermissionRequest({ runId, taskId, nodeRunId: nodeId, title: 'git push origin main' })
     let release = () => {}

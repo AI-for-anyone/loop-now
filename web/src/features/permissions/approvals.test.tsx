@@ -55,6 +55,17 @@ describe('Approving in the chat', () => {
     expect(log.querySelector('[data-permission-request]')).toBeNull()
   })
 
+  it('the face above the reply waits with it, works again once it is answered, and rests when the reply has ended', async () => {
+    const { emit } = await renderChat({ agent, messages: [makeMessage({ text: 'Push', run: running })] })
+    const mood = () => within(screen.getByRole('log')).getByRole('article', { name: 'Agent' }).querySelector('[data-agent-face]')?.getAttribute('data-mood')
+    await emit('snapshot', snapshot([push]))
+    expect(mood()).toBe('wait')
+    await emit('snapshot', snapshot([]))
+    expect(mood()).toBe('busy')
+    await emit('run.ended', { run: { ...running, status: 'completed', endedAt: '2026-10-12T08:02:00Z' }, message: makeMessage({ role: 'assistant', text: 'Pushed.', run: { ...running, status: 'completed', endedAt: '2026-10-12T08:02:00Z' } }) })
+    expect(mood()).toBe('idle')
+  })
+
   it('Approve answers the request and the block says so; the next one follows once the list drops it', async () => {
     const api = answers(sameList(push))
     const { user, emit } = await renderChat({ agent, messages: [makeMessage({ text: 'Go', run: running })], handlers: [api.handler] })
