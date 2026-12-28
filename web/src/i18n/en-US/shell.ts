@@ -85,11 +85,12 @@ export const shell = {
   palette: {
     title: 'Command palette',
     open: 'Open command palette',
-    placeholder: 'Jump to project, Agent, or page…',
+    placeholder: 'Find a project, Agent, task or page…',
     empty: 'No matching results',
     groups: {
       projects: 'Projects',
       agents: 'Agents',
+      tasks: 'Tasks',
       pages: 'Pages',
     },
     hints: {

@@ -4,6 +4,7 @@ import { DropdownMenu } from 'radix-ui'
 import { ListChecks, Puzzle, Settings, Smartphone, SquareTerminal, Sun } from 'lucide-react'
 import { serverVersionStore } from '@/api/client'
 import { useComputer, useRelayAccount } from '@/api/devices'
+import { useTerminalAccess } from '@/api/terminal'
 import { useContextInfo } from '@/api/queries'
 import { NavIcon, type NavIconName } from '@/components/NavIcon'
 import { mac } from '@/features/chat/composer-style'
@@ -48,10 +49,12 @@ const menuItemClass = (active: boolean) =>
 // Bottom-left account row and upward-opening menu (replaces ScopeSwitcher + Settings gear).
 // Shows the signed-in Loop Now account by name, else by email (masked on the row, which stays on screen; in full in the
 // opened menu), else as "Loop Now account" (never its id); when not signed in, this computer's name and "Not signed in",
-// paired with the live connection dot. Names and emails are shown isolated (<bdi>), as they may run right to left. Opens Get started
+// paired with the live connection dot. Names and emails are shown isolated (<bdi>), as they may run right to left. Opens Overview
+// (with the unread messages from outside: plugins, outside identities, the platform; a dot on the row says that there are some), Tasks
+// and Terminal, Get started
 // (while the first run is not done, with how far it got), Settings, AI coding tools, Chrome extension, Remote access, Appearance, Platform management
 // (Plugin market, Skills library, Stats, External identities), and a connection + server version footer.
-export function UserMenu({ onNavigate }: { onNavigate?: () => void }) {
+export function UserMenu({ onNavigate, outside = 0 }: { onNavigate?: () => void; outside?: number }) {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const connection = useConnectionStatus()
@@ -62,6 +65,7 @@ export function UserMenu({ onNavigate }: { onNavigate?: () => void }) {
   const { hosts } = useRelayHostsContext()
   const version = useSyncExternalStore(serverVersionStore.subscribe, serverVersionStore.get)
   const { skin, mode, supportsDark } = useTheme()
+  const terminal = useTerminalAccess().data?.allowed === true
   const [open, setOpen] = useState(false)
   const firstRun = useFirstRunMenu(open, isLocal)
   const onboarding = t.onboarding.menu
@@ -111,12 +115,12 @@ export function UserMenu({ onNavigate }: { onNavigate?: () => void }) {
       <DropdownMenu.Trigger asChild>
         <button
           type="button"
-          aria-label={text.userMenu.trigger(primaryName)}
-          className="group flex h-[46px] w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-card px-2 text-left transition-colors outline-none hover:bg-sidebar-hover focus-visible:shadow-focus data-[state=open]:bg-sidebar-hover"
+          aria-label={[text.userMenu.trigger(primaryName), outside > 0 && t.leftSide.outside(outside)].filter(Boolean).join(' · ')}
+          className="group flex h-14 w-full min-w-0 cursor-pointer items-center gap-3 px-4 text-left transition-colors outline-none hover:bg-sidebar-hover focus-visible:shadow-focus data-[state=open]:bg-sidebar-hover"
         >
           <span
             aria-hidden="true"
-            className="relative inline-flex size-[30px] shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#0066DB] to-[#7C3AED] text-[13px] font-bold text-white [[data-skin=plate]_&]:bg-riso-blue [[data-skin=plate]_&]:bg-none [[data-skin=plate]_&]:ring-1 [[data-skin=plate]_&]:ring-ink"
+            className="relative inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-sidebar-raised text-[13px] font-semibold text-sidebar-fg [[data-skin=plate]_&]:bg-riso-blue [[data-skin=plate]_&]:text-white [[data-skin=plate]_&]:ring-1 [[data-skin=plate]_&]:ring-ink"
           >
             {initial}
             <span
@@ -127,14 +131,15 @@ export function UserMenu({ onNavigate }: { onNavigate?: () => void }) {
             />
           </span>
           <span className="flex min-w-0 flex-1 flex-col leading-tight">
-            <span title={primaryName} className="min-w-0 truncate text-[14px] font-semibold text-sidebar-fg">
+            <span title={primaryName} className="min-w-0 truncate text-[13px] leading-5 font-medium text-sidebar-fg">
               <bdi>{primaryName}</bdi>
             </span>
-            <span title={secondaryLine} className="min-w-0 truncate text-[12px] text-sidebar-muted">
+            <span title={secondaryLine} className="min-w-0 truncate text-[12px] leading-4 text-sidebar-group">
               {secondaryLine}
             </span>
           </span>
-          <NavIcon name="updown" className="size-4 shrink-0 text-sidebar-group" />
+          {outside > 0 && <span aria-hidden="true" data-outside-dot title={t.leftSide.outside(outside)} className="size-2 shrink-0 rounded-full bg-fresh-text" />}
+          <NavIcon name="updown" className="size-4 shrink-0 text-sidebar-group [stroke-width:1.75]" />
         </button>
       </DropdownMenu.Trigger>
 
@@ -163,6 +168,30 @@ export function UserMenu({ onNavigate }: { onNavigate?: () => void }) {
               </p>
             </div>
           </div>
+
+          <DropdownMenu.Item onSelect={() => go('/')} className={menuItemClass(pathname === '/')}>
+            <NavIcon name="overview" className="size-4 text-ink-500 [stroke-width:1.9]" />
+            <span className="min-w-0 flex-1 truncate">{text.items.overview}</span>
+            {outside > 0 && (
+              <span className="inline-flex shrink-0 items-center gap-1.5 text-[12px] text-fresh-text tabular-nums">
+                <span aria-hidden="true" className="size-2 rounded-full bg-current" />
+                <span aria-hidden="true">{outside}</span>
+                <span className="sr-only">{t.leftSide.outside(outside)}</span>
+              </span>
+            )}
+          </DropdownMenu.Item>
+          <DropdownMenu.Item onSelect={() => go('/tasks')} className={menuItemClass(pathname === '/tasks')}>
+            <NavIcon name="tasks" className="size-4 text-ink-500 [stroke-width:1.9]" />
+            <span className="min-w-0 flex-1 truncate">{text.items.tasks}</span>
+          </DropdownMenu.Item>
+          {/* Only when this console may use the terminal (the switch on, and at the remote door a device allowed to). */}
+          {terminal && (
+            <DropdownMenu.Item onSelect={() => go('/terminal')} className={menuItemClass(firstSegment === 'terminal')}>
+              <NavIcon name="terminal" className="size-4 text-ink-500 [stroke-width:1.9]" />
+              <span className="min-w-0 flex-1 truncate">{text.items.terminal}</span>
+            </DropdownMenu.Item>
+          )}
+          <DropdownMenu.Separator className="my-1.5 h-px bg-hairline" />
 
           {firstRun.start && (
             <>

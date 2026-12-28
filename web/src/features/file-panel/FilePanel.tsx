@@ -352,10 +352,10 @@ export function FilePanel({
       onTouchStart={phone ? (event) => event.stopPropagation() : undefined}
       style={{ '--file-panel-top': `${topBar}px`, ...(layout === 'docked' && { width: currentWidth }) } as CSSProperties}
       className={cn(
-        'file-panel-surface window-no-drag flex min-w-0 flex-col text-ink outline-none',
+        'group/panel window-no-drag flex min-w-0 flex-col text-ink outline-none',
         // Without the sidebar the page scrolls as a whole and is as tall as what is in it: the panel is as tall as the window then.
         layout === 'docked' &&
-          'relative h-full shrink-0 border-l border-[var(--file-panel-seam)] max-nav:sticky max-nav:top-[var(--file-panel-top)] max-nav:h-[calc(100dvh-var(--file-panel-top))] max-nav:self-start',
+          'relative h-full shrink-0 nav:ml-2 max-nav:sticky max-nav:border-l max-nav:border-[var(--file-panel-seam)] max-nav:top-[var(--file-panel-top)] max-nav:h-[calc(100dvh-var(--file-panel-top))] max-nav:self-start',
         layout === 'overlay' && 'absolute inset-0 z-20 max-nav:fixed max-nav:top-[var(--file-panel-top)]',
         layout === 'phone' && 'fixed inset-0 z-40 h-dvh',
       )}
@@ -379,6 +379,8 @@ export function FilePanel({
         />
       )}
 
+      {/* From the wide layout on, the panel is a sheet of its own beside the page's (or over it). */}
+      <div data-file-panel-sheet className={cn('file-panel-surface flex min-h-0 min-w-0 flex-1 flex-col group-focus-visible/panel:shadow-focus', !phone && 'desk-sheet')}>
       {phone ? (
         <header className="flex shrink-0 flex-col border-b border-[var(--file-panel-hairline)]">
           <div className="flex h-[52px] items-center gap-1.5 px-2.5">
@@ -518,6 +520,7 @@ export function FilePanel({
         {watch.status !== 'too-large' && (
           <FileBody key={activeFile.rawURL} file={activeFile} revision={watch.revision} mode={effectiveMode} />
         )}
+      </div>
       </div>
     </aside>
   )

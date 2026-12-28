@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ArrowUpIcon, FileIcon, ImageIcon, PlusIcon, SlashIcon, TriangleAlertIcon, ZapIcon } from 'lucide-react'
-import { Link } from 'react-router'
+import { Link, useLocation } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { ErrorAlert } from '@/components/ErrorAlert'
@@ -14,6 +14,7 @@ import { ImagePicker } from '@/features/images/ImagePicker'
 import { imageProblem, type ImageDraft, type ImageLimits, type ImageUploads } from '@/features/images/image-drafts'
 import { uploadMessageImages } from '@/api/message-images'
 import { cn } from '@/lib/utils'
+import { useBoxAsk, type BoxAsk } from './box-ask'
 import { useComposerHeight } from './composer-height'
 import { mac } from './composer-style'
 import { clearChatDraft, getChatDraft, setChatDraftImages, setChatDraftText } from './draft-store'
@@ -84,6 +85,8 @@ interface ComposerProps {
   // Interrupt / Send / Stop.
   contextMeter?: ReactNode
   reply?: QuestionReply
+  // What waits for the person, on top of the input box in one block with it (not in the phone shell).
+  ask?: BoxAsk
   // One line above the input box that the next message needs to say first (the next message restarts the CLI and stops its background
   // tasks).
   notice?: ReactNode
@@ -118,7 +121,7 @@ function composerMaxHeight() {
 const inputClass =
   'field-sizing-fixed min-h-[32px] max-h-[min(160px,26dvh)] w-full flex-none resize-none overflow-y-hidden rounded-none border-0 bg-transparent pl-3.5 pr-2.5 py-0 pt-2 pb-0.5 text-[15.5px] leading-[1.45] shadow-none [scrollbar-color:var(--scrollbar-thumb)_transparent] [scrollbar-width:thin] focus-visible:shadow-none disabled:bg-transparent max-nav:text-base'
 
-export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBytes, imageLimits, imagesRefused = false, onSent, onCommand, queue, status, connection, stop, reply, runner, background, contextMeter, notice, stopAlso = 0, phone }: ComposerProps) {
+export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBytes, imageLimits, imagesRefused = false, onSent, onCommand, queue, status, connection, stop, reply, runner, background, contextMeter, ask, notice, stopAlso = 0, phone }: ComposerProps) {
   const client = useQueryClient()
   const send = useSendMessage(agentId)
   const [draftState, setDraftState] = useState(() => {
@@ -160,6 +163,7 @@ export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBy
   const [resumeDraft, setResumeDraft] = useState<string | null>(null)
   const answer = useAnswerQuestion()
   const replyId = reply?.message.id
+  const asked = useBoxAsk(reply ? undefined : ask, text, images.length > 0)
   // The "/" menu: opens when the input starts with "/" and the caret is still in the first word, and filters commands by that word;
   // after Esc closes it, it reopens once that word changes. The menu isn't shown while answering a question.
   const [caret, setCaret] = useState(0)
@@ -224,6 +228,12 @@ export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBy
   useEffect(() => {
     if (replyId) editorRef.current?.focus()
   }, [replyId])
+  // Someone chose to write to this Agent from elsewhere ("New" on the left side): the cursor is in the box.
+  const { key: locationKey, state: locationState } = useLocation()
+  const focusMessage = typeof locationState === 'object' && locationState !== null && 'focusMessage' in locationState
+  useEffect(() => {
+    if (focusMessage) editorRef.current?.focus()
+  }, [focusMessage, locationKey])
 
   useImperativeHandle(ref, () => ({
     refill: (value, drafts) => {
@@ -265,6 +275,10 @@ export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBy
     }
     if (reply) {
       await answerQuestion(reply, whenBusy)
+      return
+    }
+    if (asked?.answer) {
+      await answerAsk(asked.answer)
       return
     }
     const sentAgentId = agentId
@@ -353,6 +367,20 @@ export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBy
     } finally { busyRequest.current = false; setSubmitting(false) }
   }
 
+  // Answering what waits on top of the box; when it does not go through, the ask says why and the text stays.
+  const answerAsk = async (send: NonNullable<BoxAsk['answer']>) => {
+    const sentAgentId = agentId
+    const sent = text
+    busyRequest.current = true; setSubmitting(true)
+    try {
+      if (!(await send(sent.trim()))) return
+      const latest = getChatDraft(sentAgentId)
+      const nextText = latest.text.startsWith(sent) ? latest.text.slice(sent.length) : latest.text
+      setChatDraftText(sentAgentId, nextText)
+      setDraftState((prev) => (prev.agentId === sentAgentId ? { ...prev, text: nextText } : prev))
+    } finally { busyRequest.current = false; setSubmitting(false) }
+  }
+
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     // Key presses during IME composition commit the composed text; they neither complete nor send.
     if (event.nativeEvent.isComposing || event.keyCode === 229) return
@@ -382,13 +410,13 @@ export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBy
     void submit(event.metaKey || event.ctrlKey ? 'interrupt' : 'queue')
   }
 
-  const sendLabel = busy ? t.chat.queueSend : t.chat.send
+  const sendLabel = busy && !asked ? t.chat.queueSend : t.chat.send
   const hasDraft = text.trim() !== '' || images.length > 0
   const showStop = busy && stop !== undefined
-  const showInterrupt = busy && !submitDisabled && hasDraft && !reply
+  const showInterrupt = busy && !submitDisabled && hasDraft && !reply && !asked
   const showSend = !showStop || hasDraft || reply !== undefined
   const stopLabel = stop?.pending ? t.chat.stopping : stop?.retry ? t.chat.retryStop : stopAlso > 0 ? t.background.stopWithTasks(stopAlso) : t.chat.stop
-  const editor = <Textarea ref={editorRef} aria-label={t.chat.inputLabel} placeholder={reply ? t.consoleInbox.replyPlaceholder : busy ? (phone ? t.shell.phone.busyPlaceholder : t.chat.busyPlaceholder(agentName)) : t.chat.inputPlaceholder(agentName)} value={text} disabled={inputDisabled}
+  const editor = <Textarea ref={editorRef} aria-label={t.chat.inputLabel} placeholder={reply ? t.consoleInbox.replyPlaceholder : asked ? asked.placeholder : busy ? (phone ? t.shell.phone.busyPlaceholder : t.chat.busyPlaceholder(agentName)) : t.chat.inputPlaceholder(agentName)} value={text} disabled={inputDisabled}
     onChange={event => { setText(event.target.value); setCaret(event.target.selectionStart) }} onSelect={event => setCaret(event.currentTarget.selectionStart)} onKeyDown={onKeyDown} rows={1} className={cn(inputClass, hasTopStrip && 'pt-1', phone && 'min-h-[40px] py-[9px] pr-1 pl-1.5')}
     aria-autocomplete="list" aria-haspopup="listbox" aria-expanded={menuItems.length > 0} aria-controls={menuItems.length > 0 ? listId : undefined} aria-activedescendant={menuItems.length > 0 ? optionId(active) : undefined} />
   // Unified floating composer card: upper region holds ReplyChip, attached image thumbnails and the borderless auto-sizing editor;
@@ -485,6 +513,7 @@ export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBy
         data-chat-input
         className="flex min-w-0 flex-col rounded-2xl border border-hairline-strong bg-surface-elevated shadow-surface transition-colors focus-within:border-riso-blue/50"
       >
+        {ask && <div data-box-ask className="min-w-0 border-b border-hairline">{ask.node}</div>}
         {(reply || strip) && (
           <div className="flex min-w-0 flex-col gap-1 px-2.5 pt-2">
             {reply && <ReplyChip name={reply.name} preview={reply.message.preview} onCancel={reply.onCancel} />}
@@ -492,7 +521,7 @@ export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBy
           </div>
         )}
         {/* Keep the textarea scrollbar inset from the rounded card corner so it never overlaps the border. */}
-        <div className={cn('min-w-0 pr-1', !hasTopStrip && 'overflow-hidden rounded-t-[15px]')}>
+        <div className={cn('min-w-0 pr-1', !hasTopStrip && !ask && 'overflow-hidden rounded-t-[15px]')}>
           {editor}
         </div>
         <div
@@ -507,6 +536,7 @@ export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBy
             {runner}
             {background}
             {status}
+            {asked?.hint && text.trim() !== '' && <span role="status" data-ask-hint className="px-1 text-[12px] leading-4 text-ink-500">{asked.hint}</span>}
             {/* Warn before stopping or interrupting when the runtime's stop also terminates running background tasks. */}
             {busy && stopAlso > 0 && <StopAlsoWarning count={stopAlso} />}
           </div>
@@ -534,7 +564,7 @@ export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBy
                 size="icon"
                 className="size-7 rounded-full border-0 bg-cta-bg text-cta-fg shadow-[0_1px_4px_rgb(0_102_219/0.30)] transition-[background-color,transform,box-shadow] hover:-translate-y-[0.5px] hover:bg-cta-hover active:scale-[0.94] disabled:translate-y-0 disabled:bg-ink/[0.08] disabled:text-ink/30 disabled:opacity-100 disabled:shadow-none"
                 aria-label={sendLabel}
-                title={busy ? t.chat.queueSendTitle : `${sendLabel} (${t.chat.barKeys.enter})`}
+                title={busy && !asked ? t.chat.queueSendTitle : `${sendLabel} (${t.chat.barKeys.enter})`}
                 disabled={submitDisabled || pending}
                 onClick={() => void submit()}
               >

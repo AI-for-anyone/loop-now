@@ -77,6 +77,9 @@ export function taskRowState(task: Task, nameOf: (agentId: string) => string | u
   return { tone: unread ? 'fresh' : 'busy', at, line: working() }
 }
 
+// The tone of a task where nothing else is known of it (search): done ones are quiet.
+export const taskTone = ({ status }: Pick<Task, 'status'>): TaskRowState['tone'] => (status === 'blocked' ? 'failed' : status === 'preparing' || status === 'running' ? 'busy' : 'rest')
+
 export const MAX_RING_PIECES = 12
 
 export interface RingPiece {

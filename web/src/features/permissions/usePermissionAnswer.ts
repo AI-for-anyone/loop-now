@@ -19,18 +19,24 @@ export function usePermissionAnswer(request: Request) {
   const [elsewhere, setElsewhere] = useState<Request | null>(null)
   const [error, setError] = useState<unknown>(null)
   const done = answered ?? elsewhere
-  const answer = (decision: Decision, text?: string) => {
-    if (sending || done) return
+  // Resolves with whether the request is answered now: by this answer, or already elsewhere.
+  const answer = async (decision: Decision, text?: string): Promise<boolean> => {
+    if (sending || done) return false
     setSending(decision)
     setError(null)
-    answerPermissionRequest(request.id, text ? { decision, reason: text } : { decision })
-      .then(setAnswered)
-      .catch((cause: unknown) => {
-        const stored = answeredElsewhere(cause)
-        if (stored) setElsewhere(stored)
-        else setError(cause)
-      })
-      .finally(() => setSending(null))
+    try {
+      setAnswered(await answerPermissionRequest(request.id, text ? { decision, reason: text } : { decision }))
+      return true
+    } catch (cause: unknown) {
+      const stored = answeredElsewhere(cause)
+      if (stored) setElsewhere(stored)
+      else setError(cause)
+      return stored !== null
+    } finally {
+      setSending(null)
+    }
   }
   return { sending, done, elsewhere, error, answer }
 }
+
+export type PermissionAnswer = ReturnType<typeof usePermissionAnswer>
