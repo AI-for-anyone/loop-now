@@ -3586,7 +3586,7 @@ components:
           description: The step's id in the task's workflow.
           type: string
         state:
-          description: "current: one of the task's current nodes (currentNodes) is on this step, several inside a fork; a step done before and visited again is current again. done: its latest visit was completed. todo: not reached yet."
+          description: "current: one of the task's current nodes (currentNodes) is on this step, several inside a fork; a step done before and visited again is current again. done: its latest visit was completed, also the step that ended the task. todo: not reached yet."
           type: string
           enum:
             - done
