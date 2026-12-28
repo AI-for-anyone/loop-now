@@ -152,6 +152,8 @@ const monoPairs: [string, string, string][] = [
   ['Card on the page: meta', 'ink-500', 'surface-float'],
   ['Card on the page: field', 'ink-500', 'surface-raised'],
   ['Card on the page: command', 'ink', 'surface-well'],
+  ['Card on the page: change to a file', 'diff-fg', 'surface-well'],
+  ['Card on the page: note in a change', 'diff-muted', 'surface-well'],
   ['Meta on a selected item', 'ink-500', 'surface-active'],
   ['Primary CTA', 'cta-fg', 'cta-bg'],
   ['Tooltip text', 'tooltip-fg', 'tooltip-bg'],

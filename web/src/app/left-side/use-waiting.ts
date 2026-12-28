@@ -12,7 +12,7 @@ export function useWaiting(enabled: boolean) {
   const pending = useInboxPending().data
   const tasks = useActiveTasks(enabled).data
   const things = useMemo(
-    () => (enabled ? (pending?.questions ?? []).map((item) => waitingThing(item, (id) => tasks?.byId.get(id)?.number)) : []),
+    () => (enabled ? (pending?.questions ?? []).map((item) => waitingThing(item, (id) => tasks?.byId.get(id))) : []),
     [enabled, pending, tasks],
   )
   const [open, setOpen] = useState<WaitingThing | null>(null)

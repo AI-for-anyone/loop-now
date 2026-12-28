@@ -17,8 +17,13 @@ describe('what waits for the person', () => {
 
   it('names the task of an approval in a step', () => {
     const task = { taskId: 't1', nodeRunId: 'n1', runtimeId: null } as unknown as Schemas['InboxTaskRef']
-    const thing = waitingThing(item({ text: 'Permission request (in a task step, command): npm test', question: permission, task }), () => 7)
+    const thing = waitingThing(item({ text: 'Permission request (in a task step, command): Run npm test', question: permission, task }), () => ({ number: 7, title: 'Pin notes' }))
     expect(thing).toMatchObject({ title: 'Run a command', sub: 'builder · #7 · npm test' })
+  })
+
+  it('names the task a question is about', () => {
+    const task = { taskId: 't1', nodeRunId: 'n1', runtimeId: null } as unknown as Schemas['InboxTaskRef']
+    expect(waitingThing(item({ text: 'How many?', task }), () => ({ number: 7, title: 'Pin notes' }))).toMatchObject({ title: 'How many?', sub: 'builder · #7 Pin notes' })
   })
 
   it('falls back to plain words when the text is not the known sentence', () => {

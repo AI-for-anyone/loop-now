@@ -21,8 +21,11 @@ export interface RowState {
 // A message to the person that is no question: it makes the row of its Agent or task green.
 export type UnreadNote = { at: string; preview: string }
 
+// The one reason the server words itself (restartedText in internal/server/store); the others come from the CLIs, as they are.
+const RESTARTED = 'The server restarted before the reply ended.'
+
 function lastLine({ state, text: said }: Agent['activity']): string {
-  if (state === 'failed') return text.line.failed(said)
+  if (state === 'failed') return said === RESTARTED ? text.line.restarted : text.line.failed(said)
   if (state === 'done') return said ?? text.line.done
   return text.line.never
 }

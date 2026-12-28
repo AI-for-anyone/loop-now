@@ -59,7 +59,7 @@ export function TaskRows({
               <StepRing steps={task.steps} tone={state.tone} />
               <RowText title={<span title={title} className="min-w-0 truncate">{title}</span>} line={state.line} tone={state.tone === 'rest' ? 'busy' : state.tone} current={current} />
               <RowEnd>
-                <RowStatus state={state} now={now} />
+                <RowStatus state={state} now={now} quiet={state.tone === 'wait'} />
               </RowEnd>
             </Link>
           </li>

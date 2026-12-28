@@ -120,7 +120,7 @@ export function UserMenu({ onNavigate, outside = 0 }: { onNavigate?: () => void;
         >
           <span
             aria-hidden="true"
-            className="relative inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-sidebar-raised text-[13px] font-semibold text-sidebar-fg [[data-skin=plate]_&]:bg-riso-blue [[data-skin=plate]_&]:text-white [[data-skin=plate]_&]:ring-1 [[data-skin=plate]_&]:ring-ink"
+            className="relative inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-sidebar-raised text-[13px] leading-5 font-semibold text-sidebar-fg [[data-skin=plate]_&]:bg-riso-blue [[data-skin=plate]_&]:text-white [[data-skin=plate]_&]:ring-1 [[data-skin=plate]_&]:ring-ink"
           >
             {initial}
             <span

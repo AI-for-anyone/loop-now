@@ -35,6 +35,7 @@ describe('agentRowState', () => {
     const ended = (state: 'failed' | 'done', unseen: boolean, text: string | null = 'All tests pass') => agentRowState(agent({ activity: makeActivity({ state, at, text, unseen }) }))
     expect(ended('failed', true, 'model not found')).toEqual({ tone: 'failed', at, line: 'Not finished: model not found' })
     expect(ended('failed', false, null)).toEqual({ tone: 'rest', at, line: 'Not finished' })
+    expect(ended('failed', true, 'The server restarted before the reply ended.').line).toBe('Cut off: the server restarted')
     expect(ended('done', true)).toEqual({ tone: 'fresh', at, line: 'All tests pass' })
     expect(ended('done', false)).toEqual({ tone: 'rest', at, line: 'All tests pass' })
     expect(ended('done', false, null).line).toBe('Done')
@@ -52,7 +53,7 @@ describe('agentRowState', () => {
   })
 
   it('an Agent that never replied says so', () => {
-    expect(agentRowState(agent())).toEqual({ tone: 'rest', at: null, line: 'No work yet' })
+    expect(agentRowState(agent())).toEqual({ tone: 'rest', at: null, line: 'No messages yet' })
   })
 })
 

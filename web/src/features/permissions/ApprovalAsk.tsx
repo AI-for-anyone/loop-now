@@ -1,6 +1,7 @@
 import { useEffect, useImperativeHandle, useRef, type Ref } from 'react'
-import { HandIcon, LoaderCircleIcon } from 'lucide-react'
+import { LoaderCircleIcon } from 'lucide-react'
 import type { Schemas } from '@/api/client'
+import { AskTile } from '@/components/AskMarks'
 import { ErrorAlert } from '@/components/ErrorAlert'
 import { Button } from '@/components/ui/button'
 import type { BoxAskHandle } from '@/features/chat/box-ask'
@@ -24,7 +25,7 @@ export function ApprovalDetail({ request, className }: { request: Request; class
   if (request.manage) return <div className={cn('overflow-y-auto', className)}><ManageDetail manage={request.manage} /></div>
   const what = request.detail ?? request.title
   return (
-    <div className={cn('grid min-w-0 gap-3 overflow-y-auto [&_pre]:max-h-none [&_pre]:rounded-[8px] [&_pre]:border-0 [&_pre]:bg-surface-well [&_pre]:px-3 [&_pre]:py-3 [&_pre]:text-[12px] [&_pre]:leading-4', className)}>
+    <div className={cn('grid min-w-0 gap-3 overflow-y-auto [&_pre]:max-h-none [&_pre]:rounded-[8px] [&_pre]:border-0 [&_pre]:bg-surface-well [&_pre:not([data-diff])]:text-ink [&_pre]:px-3 [&_pre]:py-3 [&_pre]:text-[12px] [&_pre]:leading-4', className)}>
       {request.browser && <p className="text-[13px] leading-5 text-ink-700 [overflow-wrap:anywhere]">{[copy.browser.site(request.browser.site), request.browser.pageTitle].filter(Boolean).join(' · ')}</p>}
       {(!request.browser || request.detail) && <PermissionDetail kind={request.kind} detail={what} />}
       {!request.browser && !isSaidBy(what, request.title) && <p className="text-[13px] leading-5 text-ink-700 [overflow-wrap:anywhere]">{request.title}</p>}
@@ -80,9 +81,7 @@ export function ApprovalBoxAsk({ ref, request, agentName, position }: { ref?: Re
   const why = !request.browser && !request.manage && !isSaidBy(what, request.title) ? request.title : null
   return (
     <section aria-label={copy.label} data-approval-dock data-permission-request={request.id} data-state={done?.state ?? 'pending'} className="grid grid-cols-[32px_minmax(0,1fr)] gap-x-3 gap-y-3 px-3.5 py-4">
-      <span aria-hidden="true" className="grid size-8 place-items-center rounded-[8px] bg-attention text-attention-fg">
-        <HandIcon className="size-4" strokeWidth={2} />
-      </span>
+      <AskTile approval />
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
         <div className="min-w-0 flex-[1_1_220px]">
           <h3 className="flex min-w-0 items-baseline gap-2 text-[13px] leading-5 font-semibold text-ink">

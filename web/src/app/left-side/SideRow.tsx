@@ -37,15 +37,16 @@ export function Spinner({ className }: { className?: string }) {
   return <span aria-hidden="true" data-status-spinner className={cn('block size-3 shrink-0 rounded-full border-2 border-busy-text/25 border-t-busy-text motion-safe:animate-spin', className)} />
 }
 
-// One status: a spinner while it works, else a dot in the color of what it means and the time.
-export function RowStatus({ state, now, count = 0 }: { state: RowState; now: number; count?: number }) {
+// One status: a spinner while it works, else a dot in the color of what it means and the time. quiet: only the time, where the row
+// already shows the color.
+export function RowStatus({ state, now, count = 0, quiet = false }: { state: RowState; now: number; count?: number; quiet?: boolean }) {
   const time = statusTime(state, now)
   const { tone } = state
   return (
     <span
       data-status={tone}
       title={statusLabel(state, now, count) || undefined}
-      className={cn('flex items-center gap-1 text-[12px] leading-4 whitespace-nowrap tabular-nums', toneClass[tone])}
+      className={cn('flex items-center gap-1 text-[12px] leading-4 whitespace-nowrap tabular-nums', !quiet && toneClass[tone])}
     >
       {tone === 'background' ? (
         <>
@@ -58,7 +59,7 @@ export function RowStatus({ state, now, count = 0 }: { state: RowState; now: num
         <Spinner />
       ) : (
         <>
-          {(tone === 'wait' || tone === 'fresh' || tone === 'failed') && <span aria-hidden="true" data-dot className="size-2 shrink-0 rounded-full bg-current" />}
+          {!quiet && (tone === 'wait' || tone === 'fresh' || tone === 'failed') && <span aria-hidden="true" data-dot className="size-2 shrink-0 rounded-full bg-current" />}
           {time}
         </>
       )}

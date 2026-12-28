@@ -1,6 +1,7 @@
 import { useRef, type ReactNode } from 'react'
-import { ArrowDownIcon, CheckIcon, CircleQuestionMarkIcon, HandIcon, ReplyIcon, XIcon } from 'lucide-react'
+import { CheckIcon, HandIcon, ReplyIcon, XIcon } from 'lucide-react'
 import type { Schemas } from '@/api/client'
+import { AskPointer } from '@/components/AskMarks'
 import { Badge } from '@/components/ui/badge'
 import { ErrorAlert } from '@/components/ErrorAlert'
 import { AgentChatReply } from '@/features/chat/ChatBubble'
@@ -44,7 +45,7 @@ export function ConsoleMessage({ message, agent, folder, answerable = true, dock
         }
       >
         {docked ? (
-          <QuestionPointer />
+          <AskPointer approval={false}>{t.leftSide.ask.questionPointer}</AskPointer>
         ) : (
           <>
             <div className="min-w-0">
@@ -58,17 +59,6 @@ export function ConsoleMessage({ message, agent, folder, answerable = true, dock
         {children}
       </AgentChatReply>
     </div>
-  )
-}
-
-// Where a docked question was asked in the conversation: one line pointing down to it.
-function QuestionPointer() {
-  return (
-    <p data-question-pointer className="inline-flex items-center gap-2 self-start rounded-full border border-hairline-strong bg-tint-yellow py-1 pr-3 pl-2 text-[13.5px] font-semibold text-ink">
-      <CircleQuestionMarkIcon aria-hidden="true" className="size-4 shrink-0" strokeWidth={2} />
-      {t.leftSide.ask.questionPointer}
-      <ArrowDownIcon aria-hidden="true" className="size-3.5 shrink-0" strokeWidth={2.6} />
-    </p>
   )
 }
 

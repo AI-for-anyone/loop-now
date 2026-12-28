@@ -9,6 +9,7 @@ import { taskNodePermissionKeys, useTaskNodePermissionRequests } from '@/api/per
 import { keys, useAgentStatus } from '@/api/queries'
 import { tasksPath } from '@/api/tasks'
 import { AgentAvatar } from '@/components/AgentAvatar'
+import { AskTile } from '@/components/AskMarks'
 import { ErrorAlert } from '@/components/ErrorAlert'
 import { Button } from '@/components/ui/button'
 import { isOneLine } from '@/features/console-inbox/question-words'
@@ -20,7 +21,6 @@ import { usePermissionAnswer } from '@/features/permissions/usePermissionAnswer'
 import { t } from '@/i18n'
 import { toastStore } from '@/lib/toast'
 import { useNow } from '@/lib/use-now'
-import { KindTile } from './WaitingBlock'
 import type { WaitingThing } from './waiting'
 
 const text = t.leftSide.ask
@@ -47,7 +47,7 @@ function CardHead({ thing, title, sub, titleId }: { thing: WaitingThing; title: 
   const now = useNow(30_000)
   return (
     <div className="flex min-w-0 shrink-0 items-start gap-3">
-      {thing.agentId ? <AgentAvatar id={thing.agentId} size="md" mood="wait" /> : <KindTile approval={thing.approval} />}
+      {thing.agentId ? <AgentAvatar id={thing.agentId} size="md" mood="wait" /> : <AskTile approval={thing.approval} />}
       <div className="min-w-0 flex-1">
         <h2 id={titleId} className="text-[13px] leading-5 font-semibold text-ink [overflow-wrap:anywhere]">
           {title}
@@ -70,7 +70,7 @@ function WriteField({ label, value, disabled, hint, onChange, onSend }: { label:
     if (value.trim() && !disabled) onSend()
   }
   return (
-    <form onSubmit={submit} className="mt-2 grid shrink-0 gap-1">
+    <form onSubmit={submit} className="mt-2 grid shrink-0 gap-2">
       <div className="relative">
         <input
           type="text"

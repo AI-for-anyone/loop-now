@@ -117,6 +117,18 @@ describe('Rows of tasks', () => {
     expect(router.state.location.pathname).toBe(`/p/${project.name}/tasks/${task.id}`)
   })
 
+  it('one that waits for the person has the amber in its ring; its age stays quiet', async () => {
+    const task = makeTask(7, 'The new left side', { status: 'waiting', currentAgentId: web.id, currentNodes: [{ nodeRunId: 'n1', stepId: 'review', stepTitle: 'Review', agentId: web.id, branch: null }], steps: [{ id: 'plan', state: 'done' }, { id: 'review', state: 'current' }] })
+    setup({ tasks: [task], messages: [ask('How many?', ['3'], web, { taskId: task.id, nodeRunId: 'n1', runtimeId: 'r1' })] })
+    const link = await screen.findByRole('link', { name: /^#7 The new left side/ })
+    await waitFor(() => expect(link).toHaveAttribute('data-tone', 'wait'))
+    expect(link).toHaveTextContent('Review waits for you')
+    expect(link.querySelector('[data-piece="current"]')).toHaveClass('stroke-attention-text')
+    expect(link.querySelector('[data-dot]')).toBeNull()
+    expect(link.querySelector('[data-status]')).not.toHaveClass('text-attention-text')
+    expect(within(await waitingList()).getByRole('button', { name: /^How many\? · .* · #7 The new left side/ })).toBeInTheDocument()
+  })
+
   it('show five; the rest is a link to the project’s tasks', async () => {
     setup({ tasks: Array.from({ length: 7 }, (_, i) => makeTask(i + 1, `Task ${i + 1}`)) })
     const list = await screen.findByRole('list', { name: `Active tasks of ${project.name}` })
@@ -239,9 +251,9 @@ describe('What waits for the person', () => {
 })
 
 describe('Approving on the card', () => {
-  const request = makePermissionRequest({ agentId: main.id, title: 'git push origin main', detail: 'git push origin main --force-with-lease' })
+  const request = makePermissionRequest({ agentId: main.id, title: 'Run git push origin main', detail: 'git push origin main --force-with-lease' })
   const asked = () =>
-    makeInboxMessage({ from: agentParty(main), to: consoleParty, whenBusy: null, text: 'Permission request (in a reply, command): git push origin main\nAnswer it in the console.', question: { kind: 'permission', permissionRequestId: request.id, options: [], expiresAt: '2099-01-01T00:00:00Z', state: 'open', answer: null } })
+    makeInboxMessage({ from: agentParty(main), to: consoleParty, whenBusy: null, text: 'Permission request (in a reply, command): Run git push origin main\nAnswer it in the console.', question: { kind: 'permission', permissionRequestId: request.id, options: [], expiresAt: '2099-01-01T00:00:00Z', state: 'open', answer: null } })
   const open = async (reply: (body: Schemas['PermissionAnswer']) => Response = (body) => HttpResponse.json({ ...request, state: body.decision === 'reject' ? 'rejected' : 'approved', reason: body.reason ?? null, answeredAt: '2026-10-12T08:01:00Z' })) => {
     const answers: Schemas['PermissionAnswer'][] = []
     const view = setup({
@@ -264,6 +276,7 @@ describe('Approving on the card', () => {
   it('shows the command in full; Enter and Space on the opened card approve nothing, the button does', async () => {
     const { user, answers } = await open()
     expect(within(card()).getByText('git push origin main --force-with-lease')).toBeInTheDocument()
+    expect(card()).not.toHaveTextContent('Run git push') // the title only says the command again
     expect(card()).toHaveFocus()
     await user.keyboard('{Enter} 1')
     expect(answers).toEqual([])

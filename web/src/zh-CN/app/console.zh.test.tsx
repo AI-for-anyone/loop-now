@@ -35,7 +35,7 @@ describe('Chinese console', () => {
     const list = await within(sidebar()).findByRole('list', { name: 'test-project 的 Agent' })
     const agentLink = await within(list).findByRole('link', { name: /^dev-helper/ })
     await within(agentLink).findByTitle('运行时：本机的 Pi')
-    expect(sidebarLinks().map((link) => link.textContent)).toEqual(['LOOP NOW', 'test-project', 'dev-helper还没干过活'])
+    expect(sidebarLinks().map((link) => link.textContent)).toEqual(['LOOP NOW', 'test-project', 'dev-helper还没聊过'])
     const accountBtn = within(sidebar()).getByRole('button', { name: /^账号与设置：/ })
     expect(accountBtn).toBeInTheDocument()
     expect(screen.getByRole('separator', { name: '调整侧边栏宽度' })).toBeInTheDocument()

@@ -14,7 +14,7 @@ import { QuestionChoices } from '@/features/console-inbox/ConsoleMessage'
 
 const agent = makeAgent({ name: 'Coordinator', model: { provider: 'claude-code', modelId: 'opus' }, runtime: 'claude-code', permissionMode: 'supervised' })
 const running = makeRun({ status: 'running', endedAt: null })
-const push = makePermissionRequest({ agentId: agent.id, runId: running.id, title: 'git push origin main', detail: 'git push origin main --force-with-lease' })
+const push = makePermissionRequest({ agentId: agent.id, runId: running.id, title: 'Run git push origin main', detail: 'git push origin main --force-with-lease' })
 const edit = makePermissionRequest({ agentId: agent.id, runId: running.id, kind: 'file_change', title: 'Edit MAIN.md', detail: '-old\n+new' })
 
 const snapshot = (requests: Schemas['PermissionRequest'][]) => ({ status: makeStatus(agent.id, { busy: true, currentRun: running, permissionRequests: requests }), currentText: 'Pushing first.', queuedRuns: [], queueItems: [] })
@@ -48,6 +48,8 @@ describe('Approving in the chat', () => {
     await emit('snapshot', snapshot([push, edit]))
     expect(within(dock()).getByRole('heading', { name: 'Wants to run a command 1 / 2' })).toBeInTheDocument()
     expect(within(dock()).getByText('git push origin main --force-with-lease')).toBeInTheDocument()
+    expect(within(dock()).queryByText(/^Run git push/)).toBeNull() // the title only says the command again
+    expect(document.querySelector('[data-agent-status]')).toHaveTextContent('Waiting for your approval')
     expect(dock().closest('[data-chat-input]')).toContainElement(box())
     expect(box()).toHaveAttribute('placeholder', 'Not this? Tell it what to do instead')
     const log = screen.getByRole('log')
@@ -232,6 +234,8 @@ describe('Approving in the chat', () => {
       const pre = dock().querySelector('pre') as HTMLElement
       expect(pre).not.toHaveAttribute('data-diff')
       expect(pre.querySelector('[data-diff-line]')).toBeNull()
+      // The block gives it its own ground, so also the text for that ground: a skin's code text can be white.
+      expect(pre.closest('[class*="[&_pre]:bg-surface-well"]')).toHaveClass('[&_pre:not([data-diff])]:text-ink')
       if (request === tool) expect(pre).toHaveTextContent('"query": "<tag> & other"')
     }
   })

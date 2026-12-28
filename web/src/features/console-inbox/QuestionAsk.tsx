@@ -1,6 +1,7 @@
 import { useImperativeHandle, useRef, type Ref } from 'react'
-import { CircleQuestionMarkIcon, LoaderCircleIcon } from 'lucide-react'
+import { LoaderCircleIcon } from 'lucide-react'
 import type { Schemas } from '@/api/client'
+import { AskTile } from '@/components/AskMarks'
 import { ErrorAlert } from '@/components/ErrorAlert'
 import { Button } from '@/components/ui/button'
 import type { BoxAskHandle } from '@/features/chat/box-ask'
@@ -31,7 +32,7 @@ export function QuestionOptions({ options, sending, numbered = false, onChoose }
   return (
     <>
       {options.map((option, index) => (
-        <Button key={option.id} type="button" size="sm" variant="secondary" disabled={sending !== null} onClick={() => onChoose(option.id)} className={cn(askButtonClass, askChoiceClass, 'h-auto min-h-8 max-w-full py-1.5 text-left whitespace-normal [overflow-wrap:anywhere]')}>
+        <Button key={option.id} type="button" size="sm" variant="secondary" disabled={sending !== null} onClick={() => onChoose(option.id)} className={cn(askButtonClass, askChoiceClass, 'h-auto min-h-8 max-w-full border-0 py-1.5 text-left whitespace-normal [overflow-wrap:anywhere]')}>
           {sending === option.id ? (
             <LoaderCircleIcon aria-hidden="true" className="riso-spin motion-reduce:animate-none" strokeWidth={3} />
           ) : (
@@ -55,9 +56,7 @@ export function QuestionBoxAsk({ ref, message, agentName, folder }: { ref?: Ref<
   const short = isOneLine(message)
   return (
     <section ref={box} aria-label={t.leftSide.waiting.kinds.question} data-question-dock={message.id} className="grid grid-cols-[32px_minmax(0,1fr)] gap-x-3 gap-y-2 px-3.5 py-4">
-      <span aria-hidden="true" className="grid size-8 place-items-center rounded-[8px] bg-attention text-attention-fg">
-        <CircleQuestionMarkIcon className="size-4" strokeWidth={2} />
-      </span>
+      <AskTile approval={false} />
       <div className="min-w-0 self-center">
         <h3 className="text-[13px] leading-5 font-semibold text-ink [overflow-wrap:anywhere]">{short ? message.text.trim() : t.shell.phone.question.asks(agentName)}</h3>
         <p className="text-[12px] leading-4 text-ink-500">{options.length > 0 ? t.leftSide.ask.chooseHint : t.leftSide.ask.writeHint}</p>

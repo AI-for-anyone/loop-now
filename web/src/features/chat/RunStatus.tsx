@@ -35,7 +35,7 @@ export function RunStatusBadge({ run }: { run: Run }) {
     )
   }
   return (
-    <span role="status" className={isInProgress(run) ? 'text-pink-text' : undefined}>
+    <span role="status" className={isInProgress(run) ? 'text-busy-text' : undefined}>
       {text}
     </span>
   )

@@ -40,5 +40,8 @@ export function approvalTitle(request: Request, agentName: string): string {
 // One line that fits under the title, instead of a block of its own.
 export const isShort = (what: string) => !what.includes('\n') && what.length <= 120
 
+// The server titles a command "Run <its first line>"; what is shown is the command.
+export const withoutRun = (title: string) => title.trim().replace(/^Run (?=\S)/, '')
+
 // The request's short line only says again what is shown in full.
-export const isSaidBy = (what: string, title: string) => title.trim() === '' || what.includes(title.trim())
+export const isSaidBy = (what: string, title: string) => what.includes(withoutRun(title).replace(/…$/, ''))

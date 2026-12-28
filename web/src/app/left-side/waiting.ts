@@ -1,5 +1,6 @@
 import type { Schemas } from '@/api/client'
 import { partyName } from '@/features/inbox/participants'
+import { withoutRun } from '@/features/permissions/approval-words'
 import { t } from '@/i18n'
 
 type Item = Schemas['InboxPendingItem']
@@ -46,12 +47,12 @@ export interface WaitingThing {
 }
 
 // What waits for the person, as the rows on top of the left side say it.
-export function waitingThing(item: Item, taskNumber: (taskId: string) => number | undefined): WaitingThing {
+export function waitingThing(item: Item, taskOf: (taskId: string) => { number: number; title: string } | undefined): WaitingThing {
   const { message } = item
   const approval = message.question?.kind === 'permission'
   const who = partyName(message.from)
-  const number = message.task ? taskNumber(message.task.taskId) : undefined
-  const asker = number === undefined ? who : text.waiting.inTask(who, number)
+  const task = message.task ? taskOf(message.task.taskId) : undefined
+  const asker = task ? text.waiting.inTask(who, task.number) : who
   const asked = approval ? readApproval(message.preview) : null
   return {
     id: message.id,
@@ -60,7 +61,7 @@ export function waitingThing(item: Item, taskNumber: (taskId: string) => number 
     who,
     agentId: message.from.kind === 'agent' ? (message.from.id ?? null) : null,
     title: asked ? (asked.kind ? text.waiting.wants[asked.kind] : text.waiting.kinds.approval) : firstLine(message.preview) || text.waiting.kinds.question,
-    sub: asked?.title ? text.waiting.from(asker, firstLine(asked.title)) : asker,
+    sub: asked?.title ? text.waiting.from(asker, firstLine(asked.kind === 'command' ? withoutRun(asked.title) : asked.title)) : task ? text.ask.inTask(who, task.number, task.title) : who,
     at: message.createdAt,
   }
 }

@@ -42,8 +42,9 @@ export const leftSide: Messages['leftSide'] = {
     thinking: 'Thinking',
     inTask: (number, step) => (step ? `#${number}: ${step}` : `Working on #${number}`),
     failed: (text) => (text ? `Not finished: ${text}` : 'Not finished'),
+    restarted: 'Cut off: the server restarted',
     done: 'Done',
-    never: 'No work yet',
+    never: 'No messages yet',
     sleeping: (at) => `Asleep until ${formatDayClock(at)}`,
   },
   status: {

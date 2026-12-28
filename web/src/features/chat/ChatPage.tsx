@@ -173,6 +173,7 @@ export function ChatPage() {
   const synced = live.snapshots > 0
   // Requests waiting for an approval: the first is docked with the message box, the others follow; the replies that asked point to them.
   const permissionRequests = (synced ? live.permissionRequests : (status.data?.permissionRequests ?? [])).filter((request) => request.taskId === null)
+  const asks = permissionRequests.length > 0
   // The newest question still open is docked with the message box unless an approval is; the conversation then only points to it.
   const phone = usePhoneShell()
   const openQuestion = toYou.findLast((message) => message.question?.state === 'open')
@@ -230,8 +231,8 @@ export function ChatPage() {
   // Once a snapshot has arrived, hand the live status to the header sticker; clear it when leaving the chat page so the header goes back
   // to the polled status.
   useEffect(() => {
-    if (synced) reportLiveStatus({ busy, phase, sleep })
-  }, [synced, busy, phase, sleep, reportLiveStatus])
+    if (synced) reportLiveStatus({ busy, phase, asks, sleep })
+  }, [synced, busy, phase, asks, sleep, reportLiveStatus])
   useEffect(() => () => reportLiveStatus(null), [reportLiveStatus])
 
   const connection = live.connection === 'closed' ? 'reconnecting' : live.connection
@@ -267,7 +268,7 @@ export function ChatPage() {
         {t.permissions.request.label}
       </span>
     ) : busy ? (
-      <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-pink-text">
+      <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-busy-text">
         <span aria-hidden="true" className="size-[7px] rounded-full bg-status-busy" />
         {t.shell.chips.busy}
       </span>

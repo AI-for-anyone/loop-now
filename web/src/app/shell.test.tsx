@@ -400,7 +400,7 @@ describe('Agent list', () => {
     expect(itemA.querySelector('[data-status-spinner]')).not.toBeNull()
     // The server carries a lost session into a new one, so an older list row that still says missing shows nothing.
     expect(itemB).toHaveAttribute('data-tone', 'rest')
-    expect(itemB).toHaveTextContent('No work yet')
+    expect(itemB).toHaveTextContent('No messages yet')
     busy = false
     focusManager.setFocused(false)
     focusManager.setFocused(true)
