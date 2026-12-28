@@ -121,7 +121,7 @@ func TestWorkLastWords(t *testing.T) {
 	// Only the beginning of long words is kept: enough to find them again.
 	w.Tool(turn, "2", "Read", "started")
 	w.Words(turn, "At last:")
-	more := strings.Repeat("长", 3000)
+	more := strings.Repeat("é", 3000)
 	for range 5 {
 		w.Words(turn, more)
 	}
