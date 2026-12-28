@@ -48,6 +48,14 @@ If the issue remains, stop and ask me. Do not push or merge.
 
 The screenshot shows a handoff inside one conversation. That works well when you want to continue coding. For a fresh review, put the acceptance criteria in the task and give Codex its own step. Each step starts with a clean conversation by default.
 
+I ran the task twice on December 28, 2026. With the text above, Claude Code spotted the bug itself, and Codex found nothing left to report. To watch the send-back happen, replace the Claude Code line with this one.
+
+```text
+Have Claude Code only run node check.mjs the first time and leave pinFirst as it is.
+```
+
+This time Codex came back with four notes whose input had changed from a, b, c, d to b, d, a, c. Claude Code fixed it once, and the second review passed.
+
 ## What makes the review useful?
 
 I look for a counterexample I can run. In this case `sort()` changes the array in place. Restore the second assertion and replace the implementation with these two lines.
