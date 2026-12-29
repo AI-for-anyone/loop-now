@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"loop-now/internal/server/agentruntime"
 	"loop-now/internal/server/apperr"
 	"loop-now/internal/server/auth"
 	"loop-now/internal/server/browser/ws"
@@ -513,8 +515,9 @@ func (s *Server) createTerminal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Cols *int `json:"cols"`
-		Rows *int `json:"rows"`
+		Cols    *int       `json:"cols"`
+		Rows    *int       `json:"rows"`
+		AgentID *uuid.UUID `json:"agentId"`
 	}
 	if r.ContentLength != 0 {
 		if err := readJSON(w, r, jsonLimit, &in); err != nil {
@@ -540,12 +543,43 @@ func (s *Server) createTerminal(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	info, err := svc.Create(c.actor, cols, rows)
+	start := terminal.Start{Cols: cols, Rows: rows, AgentID: in.AgentID}
+	if in.AgentID != nil {
+		dir, err := s.agentTerminalDir(r.Context(), *in.AgentID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		start.Dir = dir
+	}
+	info, err := svc.Create(c.actor, start)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, info)
+}
+
+// agentTerminalDir is the folder a terminal opened for an Agent starts in: where the Agent's CLI works in its regular
+// conversation, that is the folder the person picked, else the Agent's own. A picked folder that is gone is an error:
+// the shell never starts somewhere else instead.
+func (s *Server) agentTerminalDir(ctx context.Context, id uuid.UUID) (string, error) {
+	a, err := s.Store.GetAgent(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	if a.WorkingDirectory != nil && *a.WorkingDirectory != "" && agentruntime.ForProvider(a.ModelProvider).Capabilities.WorkingDirectory {
+		dir := *a.WorkingDirectory
+		if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+			return "", apperr.Conflict(apperr.CodeWorkingFolderMissing, "The Agent's working folder "+dir+" is not a folder on this computer any more. Pick another one on the Agent's settings page.")
+		}
+		return dir, nil
+	}
+	f, err := s.Folders.AgentFolder(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	return f.Dir, f.Ensure()
 }
 
 // cleanTerminalName trims a terminal's name and checks it: 1 to 64 characters, no control characters.
