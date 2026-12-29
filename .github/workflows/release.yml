@@ -206,7 +206,7 @@ jobs:
 
   # Desktop app (macOS arm64): put the whole darwin/arm64 server release from above into the app's Resources/server,
   # and produce the DMG, the zip used for updates, the blockmaps of both and latest-mac.yml (the update info electron-updater reads). x64 comes later.
-  # Made on an Intel Mac, which GitHub is seldom short of (see "Which Mac does what" at the top): no step here may start the arm64 app or its server.
+  # Made on an Intel Mac, which GitHub runs out of less often (see "Which Mac does what" at the top): no step here may start the arm64 app or its server.
   # The same job picks up a notarization (pick_up): it builds nothing then, and goes on from the state an earlier run saved
   # (see "When Apple is slow" at the top). result: done (the files are final), waiting (for Apple) or finished (a pick-up
   # found nothing left to do).
