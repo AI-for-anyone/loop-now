@@ -134,15 +134,15 @@ func TestAgentActivitiesReadOnlyWhatIsOpen(t *testing.T) {
 	mustExec(t, e.s, `UPDATE task_turns SET status = 'running', started_at = now()`)
 	read := func() []string {
 		return captureQueries(t, e.s, func() {
-			got, err := e.s.AgentActivities(e.ctx, []uuid.UUID{e.agent, agent})
-			if err != nil || got[agent].Task == nil || got[agent].Task.ID != taskID {
+			_, got, err := e.s.AgentActivities(e.ctx, []uuid.UUID{e.agent, agent})
+			if err != nil || len(got[agent]) != 1 || got[agent][0].TaskID != taskID {
 				t.Fatalf("%+v %v", got, err)
 			}
 		})
 	}
 	read()
 	// The partial indexes over what is open now, which stay small however long the history is.
-	small := regexp.MustCompile(`^SCAN (json_each|q USING INDEX inbox_questions_expiry|t USING INDEX task_turns_one_active)\b`)
+	small := regexp.MustCompile(`^SCAN (json_each|q USING INDEX inbox_questions_expiry|t USING INDEX task_turns_one_active|agent_sleeps USING INDEX agent_sleeps_due)\b`)
 	for _, q := range read() {
 		if strings.Contains(q, "task_records") {
 			t.Errorf("a known task is read again: %s", q)

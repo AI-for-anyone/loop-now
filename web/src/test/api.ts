@@ -135,9 +135,14 @@ export function makeAgent(overrides: Partial<Schemas['Agent']> = {}): Schemas['A
   }
 }
 
-// An Agent's activity; by default it has never replied.
+// What an Agent does or did last in its conversation; by default it has never replied.
 export function makeActivity(overrides: Partial<Schemas['AgentActivity']> = {}): Schemas['AgentActivity'] {
-  return { state: 'none', kind: null, at: null, text: null, runId: null, task: null, unseen: false, ...overrides }
+  return { state: 'none', kind: null, at: null, text: null, runId: null, unseen: false, ...overrides }
+}
+
+// A step the Agent has in a task now.
+export function makeTaskStep(overrides: Partial<Schemas['AgentTaskStep']> = {}): Schemas['AgentTaskStep'] {
+  return { taskId: 'task-7', number: 7, title: 'Pin notes', stepTitle: 'Review', waiting: false, ...overrides }
 }
 
 export function toListItem(agent: Schemas['Agent'], sessionState: Schemas['SessionState'] = agent.session.state): Schemas['AgentListItem'] {
@@ -154,6 +159,7 @@ export function toListItem(agent: Schemas['Agent'], sessionState: Schemas['Sessi
     busy: agent.busy,
     backgroundTaskCount: agent.backgroundTaskCount,
     activity: makeActivity(),
+    taskSteps: [],
     sessionState,
     sleep: null,
     sleepRevision: 0,

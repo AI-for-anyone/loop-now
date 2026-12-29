@@ -6765,6 +6765,13 @@ export interface components {
             /** @description How many background tasks run on the Agent's runtime process (see AgentStatus.backgroundTasks); the Agent can be idle while they run */
             backgroundTaskCount: number;
             activity: components["schemas"]["AgentActivity"];
+            /**
+             * @description The steps the Agent has in tasks now, one for each task, the lowest task number first: a step it works on, one
+             *     that sleeps, and one whose approval or question waits for the person. Only this tells of its work in tasks:
+             *     activity, busy, backgroundTaskCount and sleep are about its own conversation.
+             *     A plugin token without the scope tasks.read always reads an empty list here.
+             */
+            taskSteps: components["schemas"]["AgentTaskStep"][];
             sessionState: components["schemas"]["SessionState"];
             /** Format: date-time */
             createdAt: string;
@@ -6772,15 +6779,14 @@ export interface components {
             updatedAt: string;
         };
         /**
-         * @description What an Agent does now or did last, enough for one line in a list. It covers the Agent's conversation and the
-         *     steps it does in tasks, and is the first of these that is true:
-         *     - `waiting`: an approval or a question of the Agent is open and waits for the person; of several, the one asked
-         *       first;
-         *     - `busy`: its conversation works on a reply or on `/compact`; else a task's step does;
-         *     - `failed` or `done`: how the last reply of its conversation ended. `failed` is a reply that ended with an error
-         *       or was cut off by a server restart; every other end is `done`, also a reply the person stopped or a new
-         *       message interrupted. `/compact` and queued messages that never ran are no replies; how a task's step ended is
-         *       not shown here (see the task);
+         * @description What an Agent does now or did last in its own conversation, enough for one line in a list. What it does in tasks
+         *     is not part of it (see AgentListItem.taskSteps). It is the first of these that is true:
+         *     - `waiting`: an approval or a question of the conversation is open and waits for the person; of several, the one
+         *       asked first;
+         *     - `busy`: it works on a reply or on `/compact`;
+         *     - `failed` or `done`: how the last reply ended. `failed` is a reply that ended with an error or was cut off by a
+         *       server restart; every other end is `done`, also a reply the person stopped or a new message interrupted.
+         *       `/compact` and queued messages that never ran are no replies;
          *     - `none`: it has no reply yet.
          */
         AgentActivity: {
@@ -6809,22 +6815,23 @@ export interface components {
             text: string | null;
             /**
              * Format: uuid
-             * @description The run that asked, works or ended; for a task's step, the run of that step's turn. Null for none, and for a question that no run asked.
+             * @description The run that asked, works or ended. Null for none, and for a question that no run asked.
              */
             runId: string | null;
-            /** @description The task whose step this is about; null when it is about the conversation. A plugin token without the scope tasks.read always reads null here. */
-            task: components["schemas"]["AgentActivityTask"] | null;
             /** @description The last reply (state failed or done) ended after what the person has seen of the conversation (markAgentSeen). False in every other state. */
             unseen: boolean;
         };
-        /** @description The task, and its step, that an Agent's activity is about */
-        AgentActivityTask: {
+        /** @description A step an Agent has in a task now */
+        AgentTaskStep: {
             /** Format: uuid */
-            id: string;
+            taskId: string;
             /** @description The task's number (TaskSummary.number) */
             number: number;
+            /** @description The task's title */
             title: string;
             stepTitle: string;
+            /** @description An approval or a question of the step is open and waits for the person */
+            waiting: boolean;
         };
         /** @description How far the person has seen an Agent's conversation (markAgentSeen) */
         AgentSeen: {
