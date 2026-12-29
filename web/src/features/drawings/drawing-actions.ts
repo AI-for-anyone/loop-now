@@ -2,13 +2,14 @@ import type { QueryClient } from '@tanstack/react-query'
 import { createDrawing, deleteDrawing, undeleteDrawing } from '@/api/drawing-changes'
 import { drawingPath, forgetDrawing, keepDrawing, type Drawing } from '@/api/drawings'
 import { t } from '@/i18n'
+import { drawingText } from '@/i18n/drawing-parts'
 import { copyText } from '@/lib/clipboard'
 import { describeError } from '@/lib/errors'
 import { toastStore } from '@/lib/toast'
 import type { DrawingActions } from './actions'
 import { drawingNameOf, readScene } from './drawing-file'
 
-const text = t.drawings
+const text = drawingText
 
 export interface OpenDialog {
   kind: 'rename' | 'versions'
@@ -37,7 +38,7 @@ export function drawingActions(client: QueryClient, place: () => DrawingPlace, o
     }, failed(text.failed.undelete))
   return {
     open: (id) => place().onOpen(id),
-    create: (projectId) => void createDrawing(projectId, { name: text.untitled }).then(show, failed(text.failed.create)),
+    create: (projectId) => void createDrawing(projectId, { name: t.drawings.untitled }).then(show, failed(text.failed.create)),
     duplicate: (drawing) => void createDrawing(drawing.projectId, { copyOf: drawing.id }).then(show, failed(text.failed.create)),
     importFile: (projectId, file) => {
       const { maxBytes } = place()
@@ -51,7 +52,7 @@ export function drawingActions(client: QueryClient, place: () => DrawingPlace, o
           toastStore.show(text.failed.notADrawing(file.name))
           return
         }
-        return createDrawing(projectId, { name: drawingNameOf(file.name) ?? text.untitled, scene }).then(show, failed(text.failed.create))
+        return createDrawing(projectId, { name: drawingNameOf(file.name) ?? t.drawings.untitled, scene }).then(show, failed(text.failed.create))
       })
     },
     rename: (drawing) => openDialog({ kind: 'rename', drawing }),

@@ -13,7 +13,7 @@ const part = (name: Exclude<keyof Parts, 'drawingActions'>, failed: ComponentTyp
 
 const Failed = () => (
   <p role="status" className="grid h-full place-items-center p-8 text-center text-[13px] text-ink-500">
-    {t.drawings.state.failed}
+    {t.drawings.toolsFailed}
   </p>
 )
 

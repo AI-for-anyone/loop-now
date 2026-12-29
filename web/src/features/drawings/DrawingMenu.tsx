@@ -2,11 +2,11 @@ import type { ReactNode } from 'react'
 import { DropdownMenu } from 'radix-ui'
 import { CopyIcon, ExternalLinkIcon, HistoryIcon, LinkIcon, MoreHorizontal, PencilIcon, Trash2Icon, type LucideIcon } from 'lucide-react'
 import { drawingPath, type Drawing } from '@/api/drawings'
-import { t } from '@/i18n'
+import { drawingText } from '@/i18n/drawing-parts'
 import { navMenuContentClass, navMenuItemClass } from '@/lib/nav-row'
 import { useDrawingActions } from './actions'
 
-const text = t.drawings.menu
+const text = drawingText.menu
 
 const icon = (Icon: LucideIcon) => <Icon aria-hidden="true" className="size-4 text-ink-500" strokeWidth={1.9} />
 const separator = <DropdownMenu.Separator className="my-1 h-px bg-hairline" />

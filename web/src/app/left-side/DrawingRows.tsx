@@ -9,13 +9,13 @@ import { DrawingMenu } from '@/features/drawings/DrawingMenu'
 import { DrawingTabIcon } from '@/features/drawings/DrawingTabIcon'
 import { isPlainClick } from '@/features/file-panel/open-file'
 import { useFilePanel } from '@/features/file-panel/panel-context'
-import { t } from '@/i18n'
+import { drawingText } from '@/i18n/drawing-parts'
 import { navRowClass } from '@/lib/nav-row'
 import { cn } from '@/lib/utils'
 import { sideRowClass, treeItemClass, treeListClass } from './side-row'
 import { RowName } from './SideRow'
 
-const text = t.drawings
+const text = drawingText
 const DRAWINGS_SHOWN = 5
 
 const moreClass =

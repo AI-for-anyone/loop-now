@@ -7,10 +7,11 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { t } from '@/i18n'
+import { drawingText } from '@/i18n/drawing-parts'
 import { ApiError } from '@/api/client'
 import { fieldError } from '@/lib/errors'
 
-const text = t.drawings.rename
+const text = drawingText.rename
 
 // The rules of DrawingName that can be told apart here; the server has the last word.
 // eslint-disable-next-line no-control-regex

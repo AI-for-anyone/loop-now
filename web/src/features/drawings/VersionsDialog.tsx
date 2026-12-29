@@ -5,12 +5,12 @@ import type { Schemas } from '@/api/client'
 import { ErrorAlert } from '@/components/ErrorAlert'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { t } from '@/i18n'
+import { drawingText } from '@/i18n/drawing-parts'
 import { cn } from '@/lib/utils'
 import { DrawingNote, Loading } from './DrawingView'
 import SceneView from './editor/SceneView'
 
-const text = t.drawings.versions
+const text = drawingText.versions
 
 const madeBy = ({ kind, agentName }: Schemas['DrawingActor']) => (kind === 'agent' ? text.by.agent(agentName) : text.by[kind])
 

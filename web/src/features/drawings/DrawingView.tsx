@@ -2,11 +2,12 @@ import { lazy, Suspense, useEffect, useRef, type ReactNode } from 'react'
 import { useDrawing } from '@/api/drawings'
 import { Button } from '@/components/ui/button'
 import { t } from '@/i18n'
+import { drawingText } from '@/i18n/drawing-parts'
 import { usePhoneShell } from '@/lib/use-media-query'
 import { useDrawingActions } from './actions'
 import { useDrawingSession } from './sessions'
 
-const text = t.drawings.state
+const text = drawingText.state
 
 // In place of a drawing that is not there: what it is, why, and what can be done.
 export function DrawingNote({ title, hint, children }: { title: string; hint?: string; children?: ReactNode }) {
@@ -24,7 +25,7 @@ export function DrawingNote({ title, hint, children }: { title: string; hint?: s
 export const Loading = () => <p className="grid h-full place-items-center text-[13px] text-ink-500">{text.loading}</p>
 
 // The editor is large and comes with the first drawing that is opened.
-const DrawingEditor = lazy(() => import('./editor/DrawingEditor').catch(() => ({ default: () => <DrawingNote title={text.failed} /> })))
+const DrawingEditor = lazy(() => import('./editor/DrawingEditor').catch(() => ({ default: () => <DrawingNote title={t.drawings.toolsFailed} /> })))
 
 // One drawing, wherever it is shown: the editor, or what is to say in its place. On a phone, and in a window as narrow as one, drawings are
 // for looking. back: the way out of a page that has only the drawing.
@@ -76,7 +77,7 @@ export function DrawingSaveNote({ drawingId }: { drawingId: string }) {
   const { state } = useDrawingSession(drawingId)
   return (
     <span role="status" data-drawing-save={state.save} className="min-w-0 truncate text-[12px] font-medium text-attention-text empty:hidden">
-      {state.save !== 'ok' && t.drawings.save[state.save]}
+      {state.save !== 'ok' && drawingText.save[state.save]}
     </span>
   )
 }

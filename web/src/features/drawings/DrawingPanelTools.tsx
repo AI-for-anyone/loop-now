@@ -1,12 +1,12 @@
 import { ExternalLinkIcon } from 'lucide-react'
 import { drawingPath, type Drawing } from '@/api/drawings'
-import { t } from '@/i18n'
+import { drawingText } from '@/i18n/drawing-parts'
 import { DrawingMenu } from './DrawingMenu'
 import { DrawingSaveNote } from './DrawingView'
 
 // The panel's line over a drawing, as high as the one over a file: where it is, whether something is not saved, and its tools.
 export function DrawingPanelTools({ drawingId, drawing }: { drawingId: string; drawing: Drawing | null }) {
-  const text = t.drawings
+  const text = drawingText
   return (
     <div data-file-tools="" className="flex h-10 items-center gap-2.5 border-b border-hairline pr-2.5 pl-4">
       <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-ink-500" title={drawing?.path}>

@@ -6,14 +6,14 @@ import { useProjects } from '@/api/queries'
 import { Toasts } from '@/components/Toasts'
 import { Button } from '@/components/ui/button'
 import { PairPage } from '@/features/devices/PairPage'
-import { t } from '@/i18n'
+import { drawingText } from '@/i18n/drawing-parts'
 import { usePhoneShell } from '@/lib/use-media-query'
 import { projectBase } from '@/lib/scope'
 import { DrawingMenu } from './DrawingMenu'
 import { DrawingsProvider } from './DrawingsProvider'
 import { DrawingSaveNote, DrawingView } from './DrawingView'
 
-const text = t.drawings
+const text = drawingText
 
 // /drawings/<id>: one drawing with the whole browser tab for itself. A device without a session pairs first and is then here again.
 export function DrawingPage() {

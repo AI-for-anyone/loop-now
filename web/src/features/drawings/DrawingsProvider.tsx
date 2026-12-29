@@ -39,7 +39,7 @@ export function DrawingsProvider({ onOpen, onRemoved, children }: { onOpen: (dra
     const run = (use: (all: DrawingActions) => void) =>
       void loadParts().then(
         (parts) => use(parts.drawingActions(client, () => latest.current, setDialog)),
-        () => toastStore.show(t.drawings.state.failed),
+        () => toastStore.show(t.drawings.toolsFailed),
       )
     return {
       open: (id) => latest.current.onOpen(id),

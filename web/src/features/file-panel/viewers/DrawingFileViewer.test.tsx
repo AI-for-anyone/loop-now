@@ -1,6 +1,6 @@
 import { screen } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
-import { t } from '@/i18n'
+import { drawingText } from '@/i18n/drawing-parts'
 import { renderWithQuery } from '@/test/render'
 import { DrawingFileViewer } from './DrawingFileViewer'
 
@@ -15,5 +15,5 @@ it('shows what an .excalidraw file has', () => {
 
 it('says so when the file is no drawing', () => {
   renderWithQuery(<DrawingFileViewer name="Idea.excalidraw" text="not a drawing" />)
-  expect(screen.getByText(t.drawings.failed.notADrawing('Idea.excalidraw'))).toBeInTheDocument()
+  expect(screen.getByText(drawingText.failed.notADrawing('Idea.excalidraw'))).toBeInTheDocument()
 })

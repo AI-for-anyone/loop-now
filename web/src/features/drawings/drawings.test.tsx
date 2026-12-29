@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { routes } from '@/app/routes'
 import { SIDEBAR_EXPANDED_PROJECTS_KEY } from '@/app/sidebar-tree-state'
 import { t } from '@/i18n'
+import { drawingText } from '@/i18n/drawing-parts'
 import { defaultProject, makeAgent, projectsUrl } from '@/test/api'
 import { element, fakeDrawings, makeDrawing, person } from '@/test/drawings'
 import { FakeEventSource } from '@/test/fake-event-source'
@@ -38,7 +39,7 @@ vi.mock('./editor/DrawingEditor', () => ({
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [session])
     return (
-      <div role="group" aria-label={viewOnly ? t.drawings.view(name) : t.drawings.editor(name)} data-own-keys="">
+      <div role="group" aria-label={viewOnly ? drawingText.view(name) : drawingText.editor(name)} data-own-keys="">
         <textarea aria-label="canvas" className="excalidraw" />
         <button type="button" onClick={() => onImport(new File(['{"elements":[]}'], 'Dropped.excalidraw'))}>
           drop a file
@@ -50,13 +51,13 @@ vi.mock('./editor/DrawingEditor', () => ({
 
 vi.mock('./editor/SceneView', () => ({
   default: ({ scene, name }: { scene: { elements: unknown[] }; name: string }) => (
-    <div role="group" aria-label={t.drawings.view(name)}>
+    <div role="group" aria-label={drawingText.view(name)}>
       {scene.elements.length} shown
     </div>
   ),
 }))
 
-const text = t.drawings
+const text = { ...t.drawings, ...drawingText }
 const web = makeAgent({ name: 'loop-now-web' })
 const other = makeAgent({ name: 'loop-now-server' })
 const agentPage = `/p/${encodeURIComponent(defaultProject.name)}/agents/${web.id}`

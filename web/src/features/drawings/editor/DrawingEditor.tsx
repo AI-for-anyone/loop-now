@@ -6,7 +6,7 @@ import { Excalidraw, MainMenu } from '@excalidraw/excalidraw'
 import type { ExcalidrawImperativeAPI, ExcalidrawInitialDataState } from '@excalidraw/excalidraw/types'
 import type { Schemas } from '@/api/client'
 import { useContextInfo } from '@/api/queries'
-import { t } from '@/i18n'
+import { drawingText } from '@/i18n/drawing-parts'
 import { locale } from '@/i18n/locale'
 import { useTheme } from '@/theme/store'
 import { focusDrawing, keepFocus } from '../focus'
@@ -139,7 +139,7 @@ export default function DrawingEditor({ session, content, name, viewOnly, onImpo
     <div
       ref={root}
       role="group"
-      aria-label={viewOnly ? t.drawings.view(name) : t.drawings.editor(name)}
+      aria-label={viewOnly ? drawingText.view(name) : drawingText.editor(name)}
       data-own-keys=""
       data-drawing-editor=""
       data-view-only={viewOnly ? '' : undefined}
