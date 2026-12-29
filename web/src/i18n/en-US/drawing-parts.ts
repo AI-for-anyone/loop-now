@@ -43,7 +43,7 @@ export const drawingParts: DrawingMessages = {
     title: (name) => `Old versions of “${name}”`,
     empty: 'No old versions yet. One is kept every few minutes while someone draws.',
     list: 'Old versions',
-    by: { person: 'You', agent: (name) => name ?? 'An Agent', file: 'Changed outside' },
+    by: { person: 'You', agent: (name) => name ?? 'An Agent', file: 'Changed outside', platform: 'Loop Now' },
     at: (time) => formatDayClock(time),
     elements: (count) => (count === 1 ? '1 element' : `${count} elements`),
     restore: 'Go back to this version',
@@ -73,6 +73,8 @@ export const drawingParts: DrawingMessages = {
     toProject: (project) => `Open ${project} in Loop Now`,
     title: (name, project) => `${name} · ${project}`,
   },
+  // The slip about the task of a chosen card.
+  task: { label: 'The task of this card', gone: 'This task is not there any more.' },
   editor: (name) => `Drawing ${name}`,
   view: (name) => `Drawing ${name}, to look at`,
 }

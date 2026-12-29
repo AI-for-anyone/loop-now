@@ -43,7 +43,11 @@ func (s *Service) RenameProject(ctx context.Context, id uuid.UUID, name string) 
 	if err := validateProjectName(name); err != nil {
 		return store.Project{}, err
 	}
-	return s.Store.RenameProject(ctx, id, name)
+	p, err := s.Store.RenameProject(ctx, id, name)
+	if err == nil && s.ProjectRenamed != nil {
+		s.ProjectRenamed(id)
+	}
+	return p, err
 }
 
 // DeleteProject soft-deletes a project: each of its Agents is handled as a deleted Agent (stop Pi, delete credentials,

@@ -45,6 +45,7 @@ export function DrawingsProvider({ onOpen, onRemoved, children }: { onOpen: (dra
     return {
       open: (id) => latest.current.onOpen(id),
       create: (projectId) => run((all) => all.create(projectId)),
+      createProgress: (projectId) => run((all) => all.createProgress(projectId)),
       duplicate: (drawing) => run((all) => all.duplicate(drawing)),
       importFile: (projectId, file) => run((all) => all.importFile(projectId, file)),
       rename: (drawing) => run((all) => all.rename(drawing)),

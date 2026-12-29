@@ -8,6 +8,7 @@ type Element = Schemas['DrawingElement']
 let seq = 0
 export const person: Schemas['DrawingActor'] = { kind: 'person', agentId: null, agentName: null }
 export const agentActor = (name = 'loop-now-web'): Schemas['DrawingActor'] => ({ kind: 'agent', agentId: '00000000-0000-7000-8000-0000000000aa', agentName: name })
+export const platformActor: Schemas['DrawingActor'] = { kind: 'platform', agentId: null, agentName: null }
 
 export function makeDrawing(overrides: Partial<Drawing> = {}): Drawing {
   const number = ++seq
@@ -22,6 +23,7 @@ export function makeDrawing(overrides: Partial<Drawing> = {}): Drawing {
     updatedBy: person,
     elementCount: 1,
     readable: true,
+    progress: false,
     ...overrides,
   }
 }
@@ -70,6 +72,15 @@ export function fakeDrawings(initial: Drawing[] = []) {
       const drawing = makeDrawing({ projectId, name: freeName(input.name ?? find(input.copyOf)?.name ?? 'Untitled', projectId), elementCount: input.scene?.elements.length ?? 0 })
       state.drawings.unshift(drawing)
       return HttpResponse.json(drawing, { status: 201 })
+    }),
+    http.post(apiUrl('/projects/:projectId/progress-drawing'), ({ request, params }) => {
+      note(request)
+      const projectId = String(params.projectId)
+      const there = state.drawings.find((drawing) => drawing.projectId === projectId && drawing.progress)
+      if (there) return HttpResponse.json(there)
+      const drawing = makeDrawing({ projectId, name: freeName('Progress', projectId), progress: true, updatedBy: platformActor })
+      state.drawings.unshift(drawing)
+      return HttpResponse.json(drawing)
     }),
     http.get(apiUrl('/drawings/:id'), ({ request, params }) => {
       note(request)

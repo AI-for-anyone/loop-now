@@ -1,6 +1,6 @@
 ---
 name: {{skillName}}
-description: For the Manager of a Loop Now project. Read it before you plan a task (a plan file, its flow or the task's JSON) and before you create or change one. How to design a task's flow from what the task is, how to make tasks finish sooner, and how to make checks find real problems; with a chapter for code tasks.
+description: For the Manager of a Loop Now project. Read it before you plan a task (a plan file, its flow or the task's JSON) and before you create or change one. How to design a task's flow from what the task is, how to make tasks finish sooner, and how to make checks find real problems; with chapters for the project's progress drawing and for code tasks.
 ---
 
 # Managing tasks in Loop Now
@@ -95,6 +95,58 @@ The checker:
 - **Reports each finding with how to reproduce it.** It sends the task back to the part the finding concerns.
 - **Says what it did not check, and why.** A gap you know about is better than a pass that hides it.
 - **Needs a test for every bug it finds,** so that the bug cannot come back silently.
+
+## The progress drawing
+
+Loop Now keeps a drawing of how the project's work stands, the first of the project's drawings: a card for each task, in
+the column *Done*, *In progress* or *Next*, with the step it is at and what it waits for. It follows the tasks by itself,
+within a second, also while you sleep. So never draw it yourself, never correct what it says about a task, and never
+retell in words what it shows. Yours are the words, the rows, and what is planned.
+
+**When you create a task,** give its card words the person would use: what they get, not how it is built. They stand in the
+task's JSON beside `workspace`, and each of the three can be left out:
+
+```json
+{"progress": {"row": "Left side", "text": "Drag a project to another place", "card": "drag"}}
+```
+
+- `text`: without it the card has the task's title.
+- `row`: the topic it belongs to. One that is not there yet is made. Use rows once there are more than about six cards.
+- `card`: the planned card that becomes this task's (see below), so that there is not a second one.
+
+**Everything else** goes through `{{cmd "progress set"}} --from-file - <<'EOF'`, with the JSON on the lines after it. What you do not
+name stays as it is; a wrong field is refused with its name, and then nothing is changed. `rows` and `columns` are whole
+lists, in their order: one you leave out is gone, its cards are not.
+
+- **What is planned but not begun** goes into *Next* as soon as you and the person have agreed on it. Give the card an `id`,
+  which you name as `card` when you create its task:
+
+  ```json
+  {"rows": [{"id": "left", "title": "Left side"}, {"id": "site", "title": "Website"}],
+   "cards": [{"id": "drag", "text": "Drag a project to another place", "row": "left"}, {"task": 12, "row": "site"}]}
+  ```
+
+- **What has reached the person** (a release, a post that is live) gets a column of its own. Otherwise finished cards leave
+  after a week:
+
+  ```json
+  {"columns": [{"id": "v2", "title": "In version 2"}], "move": [{"from": "done", "to": "v2"}]}
+  ```
+
+- `title` and `note` (a line below the title) are there for the words above it, `language` (`zh`, `en`, `auto`) for Loop
+  Now's own words, `hidden` on a card to leave it out.
+
+**It is the person's drawing too.** They move cards, type other words, delete some, and write on it. All of that counts and
+stays; do not undo it. `{{cmd "progress get"}}` tells you what it says now: every card, whether someone `moved` or `deleted`
+it, and in `notes` what others wrote, who, and at which card. Read it before you plan a task: “this one first” beside a
+planned card is a request. If they deleted the whole drawing, it stays away until they want it back (`"create": true`).
+
+**Asked how things stand,** read it, then answer with the drawing itself and a sentence or two on what changed or what needs
+the person. Its id is in what you read; on a line of its own, this shows it in your reply:
+
+```text
+![Progress](/drawings/<id>)
+```
 
 ## Adding Agents to your project
 

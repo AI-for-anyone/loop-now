@@ -1,6 +1,7 @@
 package commands_test
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -96,8 +97,8 @@ func agentSamples() map[string]clitest.Sample {
 		"PATCH /agents/{agentId}":              {Status: 200, Body: managedAgent()},
 		"DELETE /agents/{agentId}":             {Status: 204},
 	}
-	for op, sample := range taskSamples() {
-		samples[op] = sample
+	for _, more := range []map[string]clitest.Sample{taskSamples(), progressSamples()} {
+		maps.Copy(samples, more)
 	}
 	return samples
 }

@@ -22,9 +22,10 @@ var FileTypes = []string{"image/png", "image/jpeg", "image/svg+xml", "image/gif"
 
 // The kinds of Actor.
 const (
-	ActorPerson = "person"
-	ActorAgent  = "agent"
-	ActorFile   = "file"
+	ActorPerson   = "person"
+	ActorAgent    = "agent"
+	ActorFile     = "file"
+	ActorPlatform = "platform"
 )
 
 // Actor is who changed a drawing (the DrawingActor schema).
@@ -42,6 +43,11 @@ func Agent(id uuid.UUID, name string) Actor {
 	return Actor{Kind: ActorAgent, AgentID: &id, AgentName: &name}
 }
 
+// Platform is Loop Now itself, which keeps the progress drawings (internal/server/progress). Its changes keep no old
+// versions, and an element somebody else changed stays that one's when the platform changes it too: what the platform
+// does follows from what others did.
+func Platform() Actor { return Actor{Kind: ActorPlatform} }
+
 // Drawing is a drawing without its content (the Drawing schema).
 type Drawing struct {
 	ID           uuid.UUID `json:"id"`
@@ -53,6 +59,7 @@ type Drawing struct {
 	UpdatedBy    Actor     `json:"updatedBy"`
 	ElementCount int       `json:"elementCount"`
 	Readable     bool      `json:"readable"`
+	Progress     bool      `json:"progress"`
 }
 
 // AppState are the settings kept with a drawing, by name (the DrawingAppState schema).
@@ -70,6 +77,8 @@ type Content struct {
 	// LastChanges says who changed each element last, by element id, the deleted ones included. It is not in the
 	// drawing's file; an element that has not been changed since the file was first seen has none.
 	LastChanges map[string]ElementChange `json:"-"`
+	// Restored is the revision with which the drawing last went back to an old version; 0 when it never did.
+	Restored int64 `json:"-"`
 
 	scene *scene // the same as it is in memory, for Change.From
 }
@@ -88,6 +97,8 @@ type Input struct {
 	Name   string          `json:"name"`
 	CopyOf *uuid.UUID      `json:"copyOf"`
 	Scene  json.RawMessage `json:"scene"`
+	// Progress makes it the project's progress drawing; the one it had, a deleted one, is an ordinary drawing from then on.
+	Progress bool `json:"-"`
 }
 
 // Change is what to change in a drawing (the DrawingChanges schema): whole elements, a deleted one with isDeleted true,

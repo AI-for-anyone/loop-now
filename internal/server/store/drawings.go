@@ -16,7 +16,7 @@ const (
 	DrawingTooLarge   = "too_large"
 )
 
-// DrawingBy is who changed a drawing: person, agent (with its id and its name then) or file.
+// DrawingBy is who changed a drawing: person, agent (with its id and its name then), file or platform.
 type DrawingBy struct {
 	Kind      string
 	AgentID   *uuid.UUID
@@ -39,15 +39,22 @@ type Drawing struct {
 	KeptPictures         []string
 	DeletedAt            *time.Time
 	Gone                 bool
+	// Worker is who changed it last apart from the platform, as kind and id; empty: nobody yet.
+	Worker string
+	// Restored is the revision with which it last went back to an old version, 0: never.
+	Restored int64
+	// Progress: it is the project's progress drawing, of which there is one, a deleted one too. It is set when the
+	// drawing is made; EndProgressDrawing takes it back.
+	Progress bool
 }
 
 const drawingColumns = `d.id, d.project_id, d.file, d.created_at, d.updated_at, d.by_kind, d.by_agent_id, d.by_agent_name, d.revision, d.element_count,
-	coalesce(d.problem, ''), d.file_size, d.file_time, d.ahead, d.kept_revision, d.kept_pictures, d.deleted_at, d.gone`
+	coalesce(d.problem, ''), d.file_size, d.file_time, d.ahead, d.kept_revision, d.kept_pictures, d.deleted_at, d.gone, d.worker, d.restored, d.progress`
 
 func scanDrawing(row db.Scanner) (Drawing, error) {
 	var d Drawing
 	err := row.Scan(&d.ID, &d.ProjectID, &d.File, &d.CreatedAt, &d.UpdatedAt, &d.By.Kind, &d.By.AgentID, &d.By.AgentName, &d.Revision, &d.ElementCount,
-		&d.Problem, &d.FileSize, &d.FileTime, &d.Ahead, &d.KeptRevision, &d.KeptPictures, &d.DeletedAt, &d.Gone)
+		&d.Problem, &d.FileSize, &d.FileTime, &d.Ahead, &d.KeptRevision, &d.KeptPictures, &d.DeletedAt, &d.Gone, &d.Worker, &d.Restored, &d.Progress)
 	return d, err
 }
 
@@ -90,6 +97,21 @@ func (s *Store) GoneDrawing(ctx context.Context, projectID uuid.UUID, file strin
 	return d, err == nil, err
 }
 
+// ProgressDrawing returns a project's progress drawing, a deleted one too; ok is false when there is none.
+func (s *Store) ProgressDrawing(ctx context.Context, projectID uuid.UUID) (d Drawing, ok bool, err error) {
+	d, err = scanDrawing(s.Pool.QueryRow(ctx, `SELECT `+drawingColumns+` FROM drawings d WHERE d.project_id = $1 AND d.progress = 1`, projectID))
+	if errors.Is(err, db.ErrNoRows) {
+		return Drawing{}, false, nil
+	}
+	return d, err == nil, err
+}
+
+// EndProgressDrawing makes a progress drawing an ordinary one.
+func (s *Store) EndProgressDrawing(ctx context.Context, id uuid.UUID) error {
+	_, err := s.Pool.Exec(ctx, `UPDATE drawings SET progress = 0 WHERE id = $1`, id)
+	return err
+}
+
 // DrawingProjects lists the projects that can have drawings: those that are not deleted.
 func (s *Store) DrawingProjects(ctx context.Context) ([]uuid.UUID, error) {
 	rows, err := s.Pool.Query(ctx, `SELECT id FROM projects WHERE deleted_at IS NULL ORDER BY id`)
@@ -113,8 +135,10 @@ type DrawingVersion struct {
 // DrawingSave is a drawing with what else changed in one step.
 type DrawingSave struct {
 	Drawing Drawing
-	New     bool     // the drawing has no row yet
-	Changed []string // the elements Drawing.By changed at Drawing.UpdatedAt with Drawing.Revision
+	New     bool // the drawing has no row yet
+	// Changed are the elements Drawing.By changed at Drawing.UpdatedAt with Drawing.Revision. The platform takes none over
+	// that somebody else changed: they stay that one's.
+	Changed []string
 	Purged  []string // the elements that are not in the drawing any more, not even as deleted ones
 	Version *DrawingVersion
 }
@@ -131,13 +155,21 @@ func (s *Store) SaveDrawing(ctx context.Context, in DrawingSave) error {
 	}
 	return s.inTx(ctx, func(tx *db.Tx) error {
 		statement := `UPDATE drawings SET project_id = $2, file = $3, created_at = $4, updated_at = $5, by_kind = $6, by_agent_id = $7, by_agent_name = $8, revision = $9,
-			element_count = $10, problem = $11, file_size = $12, file_time = $13, ahead = $14, kept_revision = $15, kept_pictures = $16, deleted_at = $17, gone = $18 WHERE id = $1`
+			element_count = $10, problem = $11, file_size = $12, file_time = $13, ahead = $14, kept_revision = $15, kept_pictures = $16, deleted_at = $17, gone = $18, worker = $19, restored = $20 WHERE id = $1`
+		args := []any{d.ID, d.ProjectID, d.File, d.CreatedAt, d.UpdatedAt, d.By.Kind, d.By.AgentID, d.By.AgentName, d.Revision, d.ElementCount, problem,
+			d.FileSize, d.FileTime, d.Ahead, d.KeptRevision, d.KeptPictures, d.DeletedAt, d.Gone, d.Worker, d.Restored}
 		if in.New {
+			if d.Progress {
+				if _, err := tx.Exec(ctx, `UPDATE drawings SET progress = 0 WHERE project_id = $1 AND progress = 1`, d.ProjectID); err != nil {
+					return err
+				}
+			}
 			statement = `INSERT INTO drawings (id, project_id, file, created_at, updated_at, by_kind, by_agent_id, by_agent_name, revision, element_count, problem, file_size, file_time,
-				ahead, kept_revision, kept_pictures, deleted_at, gone) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`
+				ahead, kept_revision, kept_pictures, deleted_at, gone, worker, restored, progress)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)`
+			args = append(args, d.Progress)
 		}
-		r, err := tx.Exec(ctx, statement, d.ID, d.ProjectID, d.File, d.CreatedAt, d.UpdatedAt, d.By.Kind, d.By.AgentID, d.By.AgentName, d.Revision, d.ElementCount, problem,
-			d.FileSize, d.FileTime, d.Ahead, d.KeptRevision, d.KeptPictures, d.DeletedAt, d.Gone)
+		r, err := tx.Exec(ctx, statement, args...)
 		if err != nil {
 			return err
 		}
@@ -153,7 +185,8 @@ func (s *Store) SaveDrawing(ctx context.Context, in DrawingSave) error {
 			if _, err := tx.Exec(ctx, `INSERT INTO drawing_elements (drawing_id, element_id, by_kind, by_agent_id, by_agent_name, changed_at, revision)
 				SELECT $1, value, $3, $4, $5, $6, $7 FROM json_each($2) WHERE true
 				ON CONFLICT (drawing_id, element_id) DO UPDATE SET by_kind = excluded.by_kind, by_agent_id = excluded.by_agent_id, by_agent_name = excluded.by_agent_name,
-					changed_at = excluded.changed_at, revision = excluded.revision`,
+					changed_at = excluded.changed_at, revision = excluded.revision
+				WHERE excluded.by_kind <> 'platform' OR drawing_elements.by_kind = 'platform'`,
 				d.ID, in.Changed, d.By.Kind, d.By.AgentID, d.By.AgentName, d.UpdatedAt, d.Revision); err != nil {
 				return err
 			}

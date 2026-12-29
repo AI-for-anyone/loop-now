@@ -2,12 +2,17 @@ package guide
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
+	"github.com/getkin/kin-openapi/openapi3"
+
 	"loop-now/internal/loopctl/cli"
+	"loop-now/internal/loopctl/clitest"
 	"loop-now/internal/loopctl/commands"
 	"loop-now/internal/server/content"
 )
@@ -85,6 +90,36 @@ func TestManagerSkillCommandsExist(t *testing.T) {
 		}
 		if !found.AllowedFor(cli.IdentityAgent) {
 			t.Errorf("the Manager's Skill names %q, which an Agent cannot run", l)
+		}
+	}
+}
+
+// A model copies the examples of the chapter about the progress drawing, so the Agent API has to accept them.
+func TestManagerSkillProgressExamples(t *testing.T) {
+	_, chapter, _ := strings.Cut(renderManager(t), "\n## The progress drawing\n")
+	chapter, _, _ = strings.Cut(chapter, "\n## ")
+	schemas := clitest.Load(t, "agent-openapi.yaml").Components.Schemas
+	examples := map[string]int{}
+	for _, block := range regexp.MustCompile("(?s)```json\n(.*?)```").FindAllStringSubmatch(chapter, -1) {
+		var body map[string]any
+		if err := json.Unmarshal([]byte(block[1]), &body); err != nil {
+			t.Fatalf("not JSON: %v\n%s", err, block[1])
+		}
+		schema, example := "ProgressChange", any(body)
+		if card, ok := body["progress"]; ok {
+			schema, example = "TaskProgressInput", card
+		}
+		examples[schema]++
+		if err := schemas[schema].Value.VisitJSON(example, openapi3.EnableJSONSchema2020()); err != nil {
+			t.Errorf("%s: %v\n%s", schema, err, block[1])
+		}
+	}
+	if examples["ProgressChange"] < 2 || examples["TaskProgressInput"] != 1 {
+		t.Errorf("the examples: %v", examples)
+	}
+	for _, needed := range []string{"loopctl progress get", "loopctl progress set", "](/drawings/<id>)"} {
+		if !strings.Contains(chapter, needed) {
+			t.Errorf("the chapter does not name %s", needed)
 		}
 	}
 }
