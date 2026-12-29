@@ -91,10 +91,17 @@ func (s *Service) tellRemoved(e *entry, d store.Drawing) {
 	s.tellList(e, EventRemoved, v)
 }
 
-// tellBack says that a drawing that was gone is there again.
+// tellBack says that a drawing that was gone is there again. The caller holds e.mu.
 func (s *Service) tellBack(e *entry, d store.Drawing) {
 	s.tell(e, EventSnapshot, Snapshot{Drawing: view(d), Revision: d.Revision, AgentsDrawing: e.agents()})
 	s.tellList(e, EventCreated, Changed{Drawing: view(d)})
+	s.cameBack(d)
+}
+
+func (s *Service) cameBack(d store.Drawing) {
+	if s.CameBack != nil {
+		s.CameBack(view(d))
+	}
 }
 
 // tellContent sends a change of the content.

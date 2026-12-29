@@ -36,6 +36,9 @@ type Service struct {
 	KeepDir    string       // where old versions and deleted drawings are kept (keep.go)
 	Log        *slog.Logger
 	Now        func() time.Time // time.Now when nil
+	// CameBack hears of a drawing that was deleted, or whose file was gone, and is there again, and of one that went back
+	// to an old version. It is called in the middle of that, so it must not wait for the Service.
+	CameBack func(Drawing)
 
 	mu           sync.Mutex
 	entries      map[uuid.UUID]*entry
@@ -104,7 +107,7 @@ func (s *Service) Open(ctx context.Context, id uuid.UUID) (Content, error) {
 		return Content{}, err
 	}
 	c := Content{Drawing: view(d), Revision: d.Revision, Elements: raws(e.scene.sorted(false)), DeletedElements: raws(e.scene.sorted(true)),
-		scene: e.scene, AppState: e.scene.appState, FileIDs: slices.AppendSeq([]string{}, maps.Keys(e.scene.pictures)), LastChanges: make(map[string]ElementChange, len(changes))}
+		scene: e.scene, AppState: e.scene.appState, Restored: d.Restored, FileIDs: slices.AppendSeq([]string{}, maps.Keys(e.scene.pictures)), LastChanges: make(map[string]ElementChange, len(changes))}
 	slices.Sort(c.FileIDs)
 	for element, change := range changes {
 		c.LastChanges[element] = ElementChange{By: actorOf(change.By), At: change.At, Revision: change.Revision}
@@ -162,7 +165,7 @@ func (s *Service) Create(ctx context.Context, projectID uuid.UUID, by Actor, in 
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	s.scanned(p, s.scan(ctx, p))
-	d := store.Drawing{ID: uuid.Must(uuid.NewV7()), ProjectID: projectID, CreatedAt: now, UpdatedAt: now, By: byOf(by), Revision: 1, ElementCount: sc.live()}
+	d := store.Drawing{ID: uuid.Must(uuid.NewV7()), ProjectID: projectID, CreatedAt: now, UpdatedAt: now, By: byOf(by), Worker: worker(byOf(by), ""), Revision: 1, ElementCount: sc.live(), Progress: in.Progress}
 	e := s.lock(d.ID)
 	defer s.unlock(e)
 	root, err := s.makeFolder(projectID)
@@ -581,7 +584,30 @@ func (s *Service) Restore(ctx context.Context, id uuid.UUID, versionID string, b
 		ed.restored = &versionID
 		return ed, len(ed.changed) > 0 || ed.settings, nil
 	})
+	if err == nil {
+		s.cameBack(d)
+	}
 	return Applied{Revision: d.Revision}, err
+}
+
+// LeaveAlone makes a progress drawing an ordinary one.
+func (s *Service) LeaveAlone(ctx context.Context, id uuid.UUID) error {
+	e := s.lock(id)
+	defer s.unlock(e)
+	d, err := s.Store.GetDrawing(ctx, id)
+	if err != nil || !d.Progress {
+		return err
+	}
+	if err := s.Store.EndProgressDrawing(ctx, id); err != nil {
+		return err
+	}
+	if d.Progress = false; e.row != nil {
+		e.row = &d
+	}
+	if d.DeletedAt == nil {
+		s.tellChanged(e, d)
+	}
+	return nil
 }
 
 // backTo is the change that makes of the scene now what it was in an old version: the elements become newer than what

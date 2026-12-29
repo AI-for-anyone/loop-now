@@ -150,6 +150,10 @@ func (s *Service) write(ctx context.Context, e *entry, d store.Drawing, root *os
 	if content {
 		save.Version, old = s.versionBefore(ctx, e, d, by, ed.restored != nil)
 		next.Revision, next.By, next.UpdatedAt, next.ElementCount = d.Revision+1, by, now, ed.scene.live()
+		next.Worker = worker(by, d.Worker)
+		if ed.restored != nil {
+			next.Restored = next.Revision
+		}
 		save.Changed = ids(ed.changed)
 	}
 	for id := range before.elements {

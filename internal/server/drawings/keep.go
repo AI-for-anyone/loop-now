@@ -173,7 +173,7 @@ func (s *Service) refreshCopy(ctx context.Context, e *entry) error {
 
 // oldVersion returns the version to keep before by changes the drawing d, and its content; nil when none is due.
 func (s *Service) oldVersion(ctx context.Context, e *entry, d store.Drawing, by store.DrawingBy, always bool) (*store.DrawingVersion, *scene, error) {
-	if e.scene == nil || e.scene.live() == 0 {
+	if e.scene == nil || e.scene.live() == 0 || (by.Kind == ActorPlatform && !always) {
 		return nil, nil, nil
 	}
 	if !e.lastRead {
@@ -193,7 +193,7 @@ func (s *Service) oldVersion(ctx context.Context, e *entry, d store.Drawing, by 
 		}
 		since = v.KeptAt
 	}
-	somebodyElse := who(by) != who(d.By) && now.Sub(e.workedAt[who(by)]) > atOnce
+	somebodyElse := d.Worker != "" && who(by) != d.Worker && now.Sub(e.workedAt[who(by)]) > atOnce
 	if !always && !somebodyElse && now.Sub(since) < versionEvery {
 		return nil, nil, nil
 	}
@@ -207,6 +207,14 @@ func who(by store.DrawingBy) string {
 		return by.Kind + " " + by.AgentID.String()
 	}
 	return by.Kind
+}
+
+// worker is who counts as the last one to work on a drawing after a change: the platform is nobody.
+func worker(by store.DrawingBy, before string) string {
+	if by.Kind == ActorPlatform {
+		return before
+	}
+	return who(by)
 }
 
 // tidyVersions forgets all but the newest versions. The caller holds the entry's lock.

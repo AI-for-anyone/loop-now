@@ -229,7 +229,7 @@ func (s *Service) adopt(ctx context.Context, p *project, root *os.Root, file str
 		return nil
 	}
 	at := fileChangedAt(r.at, time.Time{}, s.now())
-	d := store.Drawing{ID: uuid.Must(uuid.NewV7()), ProjectID: p.id, File: file, CreatedAt: at, UpdatedAt: at, By: byFile, Revision: 1, Problem: r.problem,
+	d := store.Drawing{ID: uuid.Must(uuid.NewV7()), ProjectID: p.id, File: file, CreatedAt: at, UpdatedAt: at, By: byFile, Worker: who(byFile), Revision: 1, Problem: r.problem,
 		FileSize: r.at.size, FileTime: r.at.time}
 	e := s.lock(d.ID)
 	defer s.unlock(e)
