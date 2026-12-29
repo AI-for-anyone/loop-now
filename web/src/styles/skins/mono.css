@@ -36,6 +36,7 @@
   --surface-raised: #E6E8EC;
   --surface-well: #ECEDF0;
   --attention-text: #974408;
+  --attention-dot: #D06A05;
   --busy-text: #0062CC;
   --busy-soft: #9CC4F2;
   --fresh-text: #086A5E;
@@ -198,6 +199,7 @@
   --surface-raised: #272A32;
   --surface-well: #070809;
   --attention-text: #FBBF24;
+  --attention-dot: #FBBF24;
   --busy-text: #5AABFF;
   --busy-soft: #2F5F94;
   --fresh-text: #4FDDC4;

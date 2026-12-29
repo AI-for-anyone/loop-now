@@ -8,7 +8,7 @@ import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
 import { baseHandlers } from '@/test/shell'
 
-describe('ComputerSwitcher in Chinese UI', () => {
+describe('Switching computers in the Chinese UI', () => {
   it('shows Chinese labels for this computer, online links, and offline computers', async () => {
     server.use(
       http.get(apiUrl('/usage'), () => HttpResponse.json({ from: null, to: null, rows: [] })),
@@ -55,16 +55,17 @@ describe('ComputerSwitcher in Chinese UI', () => {
     const user = userEvent.setup()
     renderRoutes(routes, '/')
 
-    const trigger = await screen.findByRole('button', { name: '切换电脑，当前：工作室 Mac' })
-    await user.click(trigger)
+    await screen.findByRole('heading', { level: 1 })
+    await user.click(screen.getByRole('button', { name: /^账号与设置：/ }))
 
-    const dialog = await screen.findByRole('dialog', { name: '你的电脑' })
-    expect(within(dialog).getByText('当前电脑')).toBeInTheDocument()
-    const online = within(dialog).getByRole('link', { name: /出差笔记本/ })
+    const computers = await screen.findByRole('group', { name: '你的电脑' })
+    expect(within(computers).getByText('当前电脑')).toBeInTheDocument()
+    const online = within(computers).getByRole('menuitem', { name: /出差笔记本/ })
     expect(online).toHaveAttribute('href', 'https://loop-now.app/open/host_other')
     expect(online).toHaveAttribute('target', '_blank')
     expect(online).toHaveTextContent('在线')
-    expect(within(dialog).queryByRole('link', { name: /家里 Mini/ })).toBeNull()
-    expect(within(dialog).getByText('离线')).toBeInTheDocument()
+    const offline = within(computers).getByRole('menuitem', { name: /家里 Mini/ })
+    expect(offline).not.toHaveAttribute('href')
+    expect(offline).toHaveTextContent(/上次在线/)
   })
 })

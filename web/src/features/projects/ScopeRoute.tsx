@@ -95,7 +95,7 @@ export function ProjectScopeRoute() {
 
 const platformScope: Scope = { kind: 'platform' }
 
-// /platform/...: Agents owned by the platform; they share the Agents page, Chat, Config, Folder and Inbox tabs with projects.
+// /platform/...: Agents owned by the platform; they share the Agents pages with projects.
 export function PlatformScopeRoute() {
   return (
     <ScopeContext.Provider value={platformScope}>
@@ -128,7 +128,7 @@ export function LegacyAgentRedirect() {
   return <Navigate replace to={`${agentsPath(scope)}/${agentId}${rest ? `/${rest}` : ''}${location.search}${location.hash}`} />
 }
 
-// /platform goes to the platform Agents page; /.../agents/<Agent ID> goes to the Chat tab.
+// /platform goes to the platform Agents page; /.../agents/<Agent ID> goes to its conversation.
 export function ScopeIndexRedirect() {
   const scope = useContext(ScopeContext)
   return scope ? <Navigate replace to={agentsPath(scope)} /> : null

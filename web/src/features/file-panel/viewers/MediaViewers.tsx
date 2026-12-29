@@ -6,8 +6,8 @@ import { t } from '@/i18n'
 import type { PanelFile } from '../types'
 import { ViewerNote } from './ViewerNote'
 
-// A picture as large as the panel allows, on the checkered ground of the Folder page. From the bytes, not the URL: a picture whose URL
-// stays the same is not loaded again.
+// A picture as large as the panel allows, with a checkered ground behind what is see-through in it. From the bytes, not the URL: a picture
+// whose URL stays the same is not loaded again.
 export function ImageViewer({ file, bytes }: { file: PanelFile; bytes: ArrayBuffer }) {
   const [url, setUrl] = useState<string | null>(null)
   const [broken, setBroken] = useState<string | null>(null)
@@ -29,8 +29,8 @@ export function ImageViewer({ file, bytes }: { file: PanelFile; bytes: ArrayBuff
   if (url === null) return <Pending />
   if (broken === url) return <ViewerNote>{t.fileViewers.image.broken}</ViewerNote>
   return (
-    <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-[repeating-conic-gradient(var(--surface-subtle)_0_25%,var(--surface-control)_0_50%)] bg-[length:16px_16px] p-6">
-      <img src={url} alt={file.name} onError={() => setBroken(url)} className="max-h-full max-w-full rounded-stamp shadow-surface" />
+    <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-6">
+      <img src={url} alt={file.name} onError={() => setBroken(url)} className="max-h-full max-w-full rounded-stamp bg-[repeating-conic-gradient(var(--surface-subtle)_0_25%,var(--surface-control)_0_50%)] bg-[length:16px_16px] shadow-surface" />
     </div>
   )
 }

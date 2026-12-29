@@ -10,7 +10,7 @@ import { acpDefaultModel, acpStatus, codexStatus, runtimeList, withAllRuntimes, 
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
 import { textGenerationBackend } from '@/test/text-generation'
-import { sidebar } from '@/test/shell'
+import { findPanelTab, sidebar } from '@/test/shell'
 import { chooseModel, chooseRunner, findRunnerPicker, openProvider, runnerTab } from '@/test/model-picker'
 import { chooseThinking, thinkingChoice, thinkingOptions } from '@/test/thinking'
 
@@ -148,7 +148,7 @@ describe('Creating an Agent', () => {
     await waitFor(() => expect(created).toEqual({ name: 'Speed assistant', model: { provider: 'openai-codex', modelId: 'gpt-a' }, thinkingLevel: 'high', serviceTier: 'ultrafast', prompt: 'Keep this draft' }))
   })
 
-  it('after a successful create, selects the new Agent and opens its Config page', async () => {
+  it('after a successful create, selects the new Agent and opens its config beside the conversation', async () => {
     let created: Schemas['AgentCreate'] | null = null
     const { user, router } = setup((body) => {
       created = body
@@ -157,7 +157,8 @@ describe('Creating an Agent', () => {
     const dialog = await fill(user, 'dev-helper')
     await user.click(within(dialog).getByRole('button', { name: 'Create' }))
     await waitFor(() => expect(created).toEqual({ name: 'dev-helper', model: { provider: 'anthropic', modelId: 'claude-sonnet-5-5' } }))
-    await waitFor(() => expect(router.state.location.pathname).toMatch(new RegExp(`^${defaultAgentsPath}/.+/config$`)))
+    await waitFor(() => expect(router.state.location.pathname).toMatch(new RegExp(`^${defaultAgentsPath}/.+/chat$`)))
+    expect(await findPanelTab('Config')).toHaveAttribute('aria-selected', 'true')
     const list = await screen.findByRole('list', { name: `Agents in ${defaultProject.name}` })
     await waitFor(() => expect(within(list).getByRole('link', { name: /dev-helper/ })).toHaveAttribute('aria-current', 'page'))
   })

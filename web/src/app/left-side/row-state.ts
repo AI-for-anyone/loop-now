@@ -8,17 +8,17 @@ type PendingItem = Schemas['InboxPending']['questions'][number]
 
 const text = t.leftSide
 
-// What a row's status is. One color, one meaning: wait is amber, busy blue, fresh green, failed red; the others are quiet.
+// What a row's status is. One color, one meaning: wait is amber, busy blue, failed red; the others are quiet.
 export type RowTone = 'wait' | 'busy' | 'failed' | 'fresh' | 'background' | 'sleep' | 'rest'
 
 export interface RowState {
   tone: RowTone
-  // The time shown at the right, or null when there is none (or a spinner stands there).
+  // Since when, for the words of the status; null when there is no time to tell.
   at: string | null
   line: string
 }
 
-// A message to the person that is no question: it makes the row of its Agent or task green.
+// A message to the person that is no question: it marks the row of its Agent or task as new.
 export type UnreadNote = { at: string; preview: string }
 
 // The one reason the server words itself (restartedText in internal/server/store); the others come from the CLIs, as they are.
@@ -82,28 +82,6 @@ export function taskRowState(task: Task, nameOf: (agentId: string) => string | u
 
 // The tone of a task where nothing else is known of it (search): done ones are quiet.
 export const taskTone = ({ status }: Pick<Task, 'status'>): TaskRowState['tone'] => (status === 'blocked' ? 'failed' : status === 'preparing' || status === 'running' ? 'busy' : 'rest')
-
-export const MAX_RING_PIECES = 12
-
-export interface RingPiece {
-  state: 'done' | 'current' | 'todo'
-  dash: string
-  offset: string
-}
-
-// The pieces of a task's ring, one per step, on a circle of radius r with a gap between them; more than 12 steps (or none known) give
-// one plain ring.
-export function ringPieces(steps: Task['steps'], r = 12.5, gap = 3): RingPiece[] {
-  const round = 2 * Math.PI * r
-  if (steps.length === 0 || steps.length > MAX_RING_PIECES) return [{ state: 'current', dash: `${round.toFixed(2)} 0`, offset: '0' }]
-  const between = steps.length > 1 ? gap : 0
-  const piece = round / steps.length
-  return steps.map(({ state }, index) => ({
-    state,
-    dash: `${(piece - between).toFixed(2)} ${round.toFixed(2)}`,
-    offset: (-index * piece - between / 2).toFixed(2),
-  }))
-}
 
 // Unread messages that are no questions, by Agent (its conversation) and by task, the newest of each; and how many came from outside
 // (plugins, external identities, the platform), which have no row here.

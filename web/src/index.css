@@ -42,10 +42,12 @@
     --color-surface-raised: var(--surface-raised);
     --color-surface-well: var(--surface-well);
     --color-attention-text: var(--attention-text);
+    --color-attention-dot: var(--attention-dot);
     --color-busy-text: var(--busy-text);
     --color-busy-soft: var(--busy-soft);
     --color-fresh-text: var(--fresh-text);
     --color-ring-rest: var(--ring-rest);
+    --color-tree-line: var(--ring-rest);
     --color-hairline: var(--hairline);
     --color-hairline-strong: var(--hairline-strong);
     --color-cta-bg: var(--cta-bg);
@@ -924,41 +926,28 @@
 :root[data-skin] .code-view .hljs-deletion { color: var(--red-text); }
 :root[data-skin] .code-view .hljs-addition { color: var(--green-text); }
 
-/* Right-side file panel (features/file-panel): tonal separation with a whisper-thin seam instead of a heavy rule. */
+/* Right-side file panel (features/file-panel): the same sheet as the page, parted by one line. */
 :root {
-  --file-panel-bg: #FFFFFF;
   --file-panel-chrome: #F7F7F8;
-  --file-panel-seam: rgb(0 0 0 / 0.08);
   --file-panel-hairline: rgb(0 0 0 / 0.06);
-  --file-panel-shadow: -12px 0 32px -18px rgb(0 0 0 / 0.08);
   --file-panel-seg-bg: rgb(0 0 0 / 0.05);
   --file-panel-seg-active: #FFFFFF;
   --file-panel-seg-shadow: 0 1px 2px rgb(0 0 0 / 0.08), 0 0 0 1px rgb(0 0 0 / 0.05);
 }
 :root[data-skin="mono"][data-theme="dark"],
 :root.dark[data-skin="mono"] {
-  --file-panel-bg: #121317;
   --file-panel-chrome: #181A1F;
-  --file-panel-seam: rgb(255 255 255 / 0.08);
   --file-panel-hairline: rgb(255 255 255 / 0.07);
-  --file-panel-shadow: -16px 0 36px -16px rgb(0 0 0 / 0.72);
   --file-panel-seg-bg: rgb(255 255 255 / 0.06);
   --file-panel-seg-active: #272A32;
   --file-panel-seg-shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 0 0 1px rgb(255 255 255 / 0.08);
 }
 :root[data-skin="plate"] {
-  --file-panel-bg: #FCFBF8;
   --file-panel-chrome: #F7F4EC;
-  --file-panel-seam: rgb(24 38 94 / 0.09);
   --file-panel-hairline: rgb(24 38 94 / 0.08);
-  --file-panel-shadow: -12px 0 32px -18px rgb(24 38 94 / 0.10);
   --file-panel-seg-bg: rgb(24 38 94 / 0.055);
   --file-panel-seg-active: #FFFFFF;
   --file-panel-seg-shadow: 0 1px 3px rgb(24 38 94 / 0.10), 0 0 0 1px rgb(24 38 94 / 0.06);
-}
-.file-panel-surface {
-  background-color: var(--file-panel-bg);
-  box-shadow: var(--file-panel-shadow);
 }
 .file-panel-chrome {
   background-color: var(--file-panel-chrome);

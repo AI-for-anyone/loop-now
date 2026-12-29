@@ -14,6 +14,7 @@ import { UpdateQuestion } from '@/features/desktop/UpdateQuestion'
 import { ComputerSwitcher } from '@/features/devices/ComputerSwitcher'
 import { RelayHostsProvider } from '@/features/devices/RelayHostsProvider'
 import { PairPage } from '@/features/devices/PairPage'
+import { agentPageRoot } from '@/features/agents/agent-pages'
 import { FilePanel } from '@/features/file-panel/FilePanel'
 import { FilePanelProvider } from '@/features/file-panel/FilePanelProvider'
 import { useInboxLive } from '@/features/inbox/useInboxLive'
@@ -320,7 +321,7 @@ function AppLayoutShell() {
   return (
     <SidebarContext.Provider value={sidebarControl}>
       <PhoneShellContext.Provider value={phoneShell}>
-      <FilePanelProvider pageKey={location.pathname}>
+      <FilePanelProvider pageKey={phone ? location.pathname : agentPageRoot(location.pathname)}>
       <div
         data-phone-shell={phone ? '' : undefined}
         className={cn('flex text-ink', phone ? 'riso-paper h-dvh overflow-hidden' : 'min-h-screen bg-sidebar-bg max-nav:bg-surface-canvas nav:h-screen')}
@@ -416,7 +417,7 @@ function AppLayoutShell() {
             </button>
             {!embedded && <BrandWordmark className="shrink-0" />}
             <div className="ml-auto flex min-w-0 items-center gap-2">
-              {!embedded && <ComputerSwitcher placement="mobile" tone="sidebar" />}
+              {!embedded && <ComputerSwitcher />}
               <Link
                 to="/settings"
                 aria-label={text.items.settings}
@@ -431,15 +432,18 @@ function AppLayoutShell() {
             </div>
           </header>
           )}
-          <div className="relative flex min-h-0 flex-1">
-            <div data-sheet className={cn('riso-grain relative flex min-h-0 min-w-0 flex-1 flex-col bg-surface-canvas', !phone && 'desk-sheet')}>
-              {config.demo && <DemoBanner />}
-              <ConnectionBanner />
-              <main className={cn('min-h-0 min-w-0 flex-1', phone && 'relative overflow-y-auto overscroll-contain')}>
-                {launchTarget && location.pathname === '/' ? <Navigate to={launchTarget} replace /> : <Outlet />}
-              </main>
+          {/* One sheet: the page, and beside it, parted by a line only, the panel. */}
+          <div data-desk-sheet className={cn('relative flex min-h-0 flex-1 flex-col', !phone && 'desk-sheet bg-surface-canvas')}>
+            {config.demo && <DemoBanner />}
+            <ConnectionBanner />
+            <div className="relative flex min-h-0 flex-1">
+              <div data-sheet className="riso-grain relative flex min-h-0 min-w-0 flex-1 flex-col bg-surface-canvas">
+                <main className={cn('min-h-0 min-w-0 flex-1', phone && 'relative overflow-y-auto overscroll-contain')}>
+                  {launchTarget && location.pathname === '/' ? <Navigate to={launchTarget} replace /> : <Outlet />}
+                </main>
+              </div>
+              <FilePanel mainWidth={mainWidth} phone={phone} topBar={embedded ? 42 : 48} />
             </div>
-            <FilePanel mainWidth={framed ? mainWidth - SHEET_MARGIN : mainWidth} phone={phone} topBar={embedded ? 42 : 48} />
           </div>
         </div>
         {waiting.open && !phone && (

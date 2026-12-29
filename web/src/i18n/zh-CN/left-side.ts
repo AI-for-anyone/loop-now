@@ -59,6 +59,7 @@ export const leftSide = {
     ago: (time: string) => `最近一次：${time}`,
   },
   task: {
+    heading: '任务',
     list: (name: string) => `${name} 正在做的任务`,
     label: (number: number, title: string) => `#${number} ${title}`,
     preparing: '在准备',

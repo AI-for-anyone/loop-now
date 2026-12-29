@@ -1,10 +1,10 @@
 import { useEffect, useRef } from 'react'
-import { useLocation, useNavigate, useSearchParams } from 'react-router'
 import { SubNav } from '@/components/IndexTabs'
 import { PageBody } from '@/components/Sheet'
 import { useAgentStatus } from '@/api/queries'
 import { config } from '@/config'
 import { useAgentContext } from '@/features/agents/agent-context'
+import { usePageAddress } from '@/features/file-panel/page-address'
 import { t } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { BasicSection } from './BasicSection'
@@ -23,9 +23,7 @@ import { useScope } from '@/features/projects/scope-context'
 export function ConfigPage() {
   const { agent } = useAgentContext()
   const scope = useScope()
-  const [searchParams] = useSearchParams()
-  const location = useLocation()
-  const navigate = useNavigate()
+  const address = usePageAddress()
   const bodyRef = useRef<HTMLDivElement | null>(null)
 
   // The config page has no event stream, so poll busy/idle at the Agent list's refresh interval; used for the config-takes-effect
@@ -38,20 +36,20 @@ export function ConfigPage() {
   const stale = current !== null && current.configVersion < agent.configVersion
 
   // Legacy #config-* hashes activate their owning sub-tab and scroll/focus the target section.
-  const hashTarget = resolveConfigHash(location.hash)
-  const activeTab: ConfigTab = hashTarget?.tab ?? parseConfigTab(searchParams.get('tab'))
+  const hashTarget = resolveConfigHash(address.hash)
+  const activeTab: ConfigTab = hashTarget?.tab ?? parseConfigTab(address.search.get('tab'))
 
   const targetSection = hashTarget?.section ?? null
   useEffect(() => {
     if (!targetSection) return
     document.getElementById(sectionId(targetSection))?.scrollIntoView({ block: 'start' })
     document.getElementById(sectionTitleId(targetSection))?.focus({ preventScroll: true })
-  }, [targetSection, location.hash])
+  }, [targetSection, address.hash, address.visit])
 
   const selectTab = (next: ConfigTab) => {
-    const params = new URLSearchParams(searchParams)
+    const params = new URLSearchParams(address.search)
     params.set('tab', next)
-    void navigate({ search: `?${params.toString()}`, hash: '' }, { replace: true })
+    address.replaceSearch(params)
     if (bodyRef.current) bodyRef.current.scrollTop = 0
   }
 

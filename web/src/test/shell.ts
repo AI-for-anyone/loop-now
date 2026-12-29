@@ -37,6 +37,24 @@ export const getProjectAgentsList = (projectName = defaultProject.name) =>
 export const userMenuButton = (nav: HTMLElement = sidebar()) =>
   within(nav).getByRole('button', { name: /^Account and settings:/ })
 
+// The panel at the right of an Agent's conversation, one of its tabs, and one of the Agent's pages opened there as a person does it: the
+// button at the far right of the bar (or the "+" beside the tabs), then the page's card.
+export const panel = () => screen.getByRole('region', { name: t.filePanel.label })
+export const findPanelTab = async (name: string) => within(await screen.findByRole('region', { name: t.filePanel.label })).findByRole('tab', { name })
+export async function openInPanel(user: UserEvent, page: string) {
+  await user.click(await waitFor(() => screen.queryByRole('button', { name: t.filePanel.newTab }) ?? screen.getByRole('button', { name: t.filePanel.show })))
+  await user.click(await within(panel()).findByRole('button', { name: new RegExp(`^${page}`) }))
+}
+
+// How wide the window is until the test ends (1024 px by default). Set it before the console is rendered.
+export function setWindowWidth(width: number) {
+  const original = window.innerWidth
+  window.innerWidth = width
+  onTestFinished(() => {
+    window.innerWidth = original
+  })
+}
+
 // The console as on an upright phone (every "(width < …)" query matches) until the test ends.
 export function actAsPhone() {
   const original = window.matchMedia

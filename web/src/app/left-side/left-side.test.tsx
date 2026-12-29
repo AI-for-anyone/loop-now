@@ -4,7 +4,7 @@ import { http, HttpResponse, type HttpHandler } from 'msw'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { Schemas } from '@/api/client'
 import { routes } from '@/app/routes'
-import { SIDEBAR_EXPANDED_PROJECTS_KEY } from '@/app/sidebar-tree-state'
+import { SIDEBAR_EXPANDED_PROJECTS_KEY, SIDEBAR_FOLDED_TASKS_KEY } from '@/app/sidebar-tree-state'
 import { agentsUrl, apiUrl, defaultProject, errorBody, makeActivity, makeAgent, makeMessage, makeMessagePage, makePermissionRequest, makeProject, makeRun, makeStatus, projectsUrl, toListItem } from '@/test/api'
 import { agentParty, consoleParty, externalParty, fakeInbox, makeIdentity, makeInboxMessage } from '@/test/inbox'
 import { renderRoutes } from '@/test/render'
@@ -62,25 +62,32 @@ describe('Rows of Agents', () => {
     return within(await findProjectAgentsList()).findByRole('link', { name: /^loop-now-main/ })
   }
 
-  it('say who, one status and what it does, in words a screen reader reads too; the runtime is a quiet mark', async () => {
+  it('say who and one status; what it does is in the tooltip and in the words a screen reader reads', async () => {
     const link = await row({ state: 'busy', kind: 'command', text: 'npm test' }, { busy: true })
     expect(link).toHaveAttribute('data-tone', 'busy')
     expect(link).toHaveAccessibleName('loop-now-main · Manager · Working · Running npm test · Claude Code')
-    expect(link.querySelector('[data-row-line]')).toHaveTextContent('Running npm test')
+    expect(link).toHaveTextContent(/^loop-now-main$/)
+    expect(link).toHaveAttribute('title', 'loop-now-main\nRunning npm test')
     expect(link.querySelectorAll('[data-status]')).toHaveLength(1)
     expect(link.querySelector('[data-status-spinner]')).toHaveClass('motion-safe:animate-spin')
+    expect(link.querySelector('[data-runtime]')).toBeNull()
     expect(within(link).getByTitle('Project Manager')).toBeInTheDocument()
-    expect(link.querySelector('[data-runtime]')).toHaveAttribute('title', expect.stringContaining('Claude Code'))
+  })
+
+  it('at rest the mark of its CLI stands in the place of the status', async () => {
+    const link = await row({ state: 'done', text: 'Merged.' })
+    expect(link).toHaveAttribute('data-tone', 'rest')
+    expect(within(link.querySelector<HTMLElement>('[data-status]')!).getByTitle(/Claude Code/)).toBeInTheDocument()
   })
 
   it('amber while it waits for the person, with what for', async () => {
     const link = await row({ state: 'waiting', kind: 'approval', text: 'git push' })
     expect(link).toHaveAttribute('data-tone', 'wait')
-    expect(link.querySelector('[data-row-line]')).toHaveTextContent('Stopped for your approval')
-    expect(link.querySelector('[data-dot]')).not.toBeNull()
+    expect(link).toHaveAccessibleName(/Stopped for your approval/)
+    expect(link.querySelector('[data-dot]')).toHaveClass('bg-attention-dot')
   })
 
-  it('a reply not seen yet is green, a failed one red; once seen the row is quiet', async () => {
+  it('a reply not seen yet is bold with a dot, a failed one has a red dot; once seen the row is quiet', async () => {
     const { state, client } = setup({ agents: [
       { ...toListItem(main), activity: makeActivity({ state: 'done', at, text: 'Merged.', unseen: true }) },
       { ...toListItem(web), activity: makeActivity({ state: 'failed', at, text: 'Out of quota', unseen: true }) },
@@ -88,19 +95,22 @@ describe('Rows of Agents', () => {
     const list = await findProjectAgentsList()
     const link = (name: string) => within(list).getByRole('link', { name: new RegExp(`^${name}`) })
     await waitFor(() => expect(link('loop-now-main')).toHaveAttribute('data-tone', 'fresh'))
+    expect(link('loop-now-main').querySelector('[data-row-name]')).toHaveClass('font-semibold')
     expect(link('loop-now-web')).toHaveAttribute('data-tone', 'failed')
-    expect(link('loop-now-web')).toHaveTextContent('Not finished: Out of quota')
+    expect(link('loop-now-web')).toHaveAccessibleName(/Not finished: Out of quota/)
+    expect(link('loop-now-web').querySelector('[data-dot]')).toHaveClass('bg-red-text')
     state.agents = state.agents.map((agent) => ({ ...agent, activity: { ...agent.activity, unseen: false } }))
     await client.invalidateQueries({ queryKey: ['agents'] })
     await waitFor(() => expect(link('loop-now-main')).toHaveAttribute('data-tone', 'rest'))
     expect(link('loop-now-main').querySelector('[data-dot]')).toBeNull()
+    expect(link('loop-now-main').querySelector('[data-row-name]')).not.toHaveClass('font-semibold')
   })
 
-  it('a message to the person that was not read makes the row green with its first line', async () => {
+  it('a message to the person that was not read marks the row as new, with its first line', async () => {
     const note = makeInboxMessage({ from: agentParty(main), to: consoleParty, text: 'The release is out', whenBusy: null })
     const link = await row({}, {}, [note])
     await waitFor(() => expect(link).toHaveAttribute('data-tone', 'fresh'))
-    expect(link.querySelector('[data-row-line]')).toHaveTextContent('The release is out')
+    expect(link).toHaveAttribute('title', 'loop-now-main\nThe release is out')
   })
 })
 
@@ -110,22 +120,22 @@ describe('Rows of tasks', () => {
     const { user, router } = setup({ tasks: [task] })
     const list = await screen.findByRole('list', { name: `Active tasks of ${project.name}` })
     const link = within(list).getByRole('link', { name: /^#7 The new left side/ })
-    await waitFor(() => expect(link).toHaveTextContent('loop-now-web: Build'))
-    expect(link).toHaveAccessibleName(expect.stringContaining('1 of 3 steps done'))
+    await waitFor(() => expect(link).toHaveAccessibleName(/loop-now-web: Build · 1 of 3 steps done$/))
+    expect(link).toHaveTextContent('1/3')
+    expect(link.querySelector('[data-step-ring]')).toHaveAttribute('data-step-ring', '1/3')
     expect(list.compareDocumentPosition(await findProjectAgentsList()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     await user.click(link)
     expect(router.state.location.pathname).toBe(`/p/${project.name}/tasks/${task.id}`)
   })
 
-  it('one that waits for the person has the amber in its ring; its age stays quiet', async () => {
+  it('one that waits for the person has an amber dot in the place of its steps', async () => {
     const task = makeTask(7, 'The new left side', { status: 'waiting', currentAgentId: web.id, currentNodes: [{ nodeRunId: 'n1', stepId: 'review', stepTitle: 'Review', agentId: web.id, branch: null }], steps: [{ id: 'plan', state: 'done' }, { id: 'review', state: 'current' }] })
     setup({ tasks: [task], messages: [ask('How many?', ['3'], web, { taskId: task.id, nodeRunId: 'n1', runtimeId: 'r1' })] })
     const link = await screen.findByRole('link', { name: /^#7 The new left side/ })
     await waitFor(() => expect(link).toHaveAttribute('data-tone', 'wait'))
-    expect(link).toHaveTextContent('Review waits for you')
-    expect(link.querySelector('[data-piece="current"]')).toHaveClass('stroke-attention-text')
-    expect(link.querySelector('[data-dot]')).toBeNull()
-    expect(link.querySelector('[data-status]')).not.toHaveClass('text-attention-text')
+    expect(link).toHaveAccessibleName(/Review waits for you/)
+    expect(link.querySelector('[data-dot]')).toHaveClass('bg-attention-dot')
+    expect(link).not.toHaveTextContent('1/2')
     expect(within(await waitingList()).getByRole('button', { name: /^How many\? · .* · #7 The new left side/ })).toBeInTheDocument()
   })
 
@@ -154,20 +164,57 @@ describe('Rows of tasks', () => {
     expect(within(list).getAllByRole('link', { name: /^#\d/ })).toHaveLength(5)
     expect(within(list).getByRole('link', { name: '2 more tasks' })).toHaveAttribute('href', `/p/${project.name}/tasks`)
   })
+
+  it('fold on their own, stay folded next time, and still say that one of them waits or is stuck', async () => {
+    const { user, state, client, unmount } = setup({ tasks: [makeTask(1, 'Runs'), makeTask(2, 'Stuck', { status: 'blocked' })] })
+    const list = `Active tasks of ${project.name}`
+    const fold = await screen.findByRole('button', { name: new RegExp(`^${list}`) })
+    expect(fold).toHaveAttribute('aria-expanded', 'true')
+    expect(fold).toHaveAccessibleName(`${list} · 2`)
+    await user.click(fold)
+    expect(fold).toHaveAttribute('aria-expanded', 'false')
+    expect(fold).toHaveAccessibleName(`${list} · 2 · Blocked`)
+    expect(fold.querySelector('[data-dot="failed"]')).not.toBeNull()
+    expect(screen.queryByRole('list', { name: list })).toBeNull()
+    expect(await findProjectAgentsList()).toBeInTheDocument() // the project's Agents stay
+
+    state.tasks = [makeTask(1, 'Runs')]
+    await client.invalidateQueries()
+    await waitFor(() => expect(fold).toHaveAccessibleName(`${list} · 1`))
+    expect(fold.querySelector('[data-dot]')).toBeNull()
+
+    expect(JSON.parse(window.localStorage.getItem(SIDEBAR_FOLDED_TASKS_KEY)!)).toEqual([project.id])
+    unmount()
+    setup({ tasks: [makeTask(1, 'Runs')] })
+    const again = await screen.findByRole('button', { name: new RegExp(`^${list}`) })
+    expect(again).toHaveAttribute('aria-expanded', 'false')
+    await user.click(again)
+    expect(within(screen.getByRole('list', { name: list })).getByRole('link', { name: /^#1 Runs/ })).toBeInTheDocument()
+  })
+
+  it('the project’s own row is marked while the task that is shown is folded away', async () => {
+    window.localStorage.setItem(SIDEBAR_FOLDED_TASKS_KEY, JSON.stringify([project.id]))
+    const task = makeTask(7, 'The new left side')
+    const { user } = setup({ tasks: [task], path: `/p/${project.name}/tasks/${task.id}` })
+    const heading = await within(sidebar()).findByRole('link', { name: project.name })
+    await waitFor(() => expect(heading).toHaveAttribute('aria-current', 'page'))
+    await user.click(await screen.findByRole('button', { name: /^Active tasks of/ }))
+    await waitFor(() => expect(heading).not.toHaveAttribute('aria-current'))
+    expect(screen.getByRole('link', { name: /^#7 The new left side/ })).toHaveAttribute('aria-current', 'page')
+  })
 })
 
 describe('A folded project', () => {
-  it('shows the faces of its first Agents and an amber dot while something in it waits', async () => {
+  it('shows how many Agents it has and an amber dot while something in it waits', async () => {
     const other = makeProject({ name: 'quiet', agentCount: 4 })
     const question = ask('Release today?', ['Yes'])
     setup({ projects: [project, other], expanded: [], handlers: [http.get(apiUrl('/inbox/pending'), () => HttpResponse.json({ questions: [{ message: question, projectId: project.id }], unread: [], agents: [], tasks: [], unreadTotal: 1 }))] })
     const list = await within(sidebar()).findByRole('list', { name: 'Projects' })
     const [mine, quiet] = within(list).getAllByRole('listitem')
-    expect(mine.querySelector('[data-project-faces]')!.children).toHaveLength(3)
-    expect(mine).toHaveTextContent('2 Agents')
+    expect(within(mine).getByTitle('2 Agents')).toHaveTextContent(/^2$/)
     await waitFor(() => expect(within(mine).getByText('Something in it waits for you')).toBeInTheDocument())
     expect(quiet.querySelector('[data-project-waits]')).toBeNull()
-    expect(quiet).toHaveTextContent('4')
+    expect(within(quiet).getByTitle('4 Agents')).toHaveTextContent(/^4$/)
   })
 })
 

@@ -4,7 +4,7 @@ import { t } from '@/i18n'
 import { makeActivity, makeAgent, toListItem } from '@/test/api'
 import { agentParty, consoleParty, externalParty, makeInboxMessage, summaryOf } from '@/test/inbox'
 import { makeTaskDetail } from '@/test/tasks'
-import { agentRowState, ringPieces, taskRowState, unreadNotes } from './row-state'
+import { agentRowState, taskRowState, unreadNotes } from './row-state'
 
 const at = '2026-10-12T08:00:00Z'
 const inTask = { id: 'task-7', number: 7, title: 'Pin notes', stepTitle: 'Review' }
@@ -75,24 +75,6 @@ describe('taskRowState', () => {
     expect(taskRowState(waiting, nameOf, false)).toMatchObject({ tone: 'rest', line: 'Review is waiting' })
     expect(taskRowState(task({ status: 'blocked', reason: 'Could not merge' }), nameOf, true)).toMatchObject({ tone: 'failed', line: 'Could not merge' })
     expect(taskRowState(task({ status: 'blocked', reasonCode: 'session_lost', reason: 'x' }), nameOf, false).line).toBe(t.tasks.reasons.session_lost)
-  })
-})
-
-describe('ringPieces', () => {
-  const steps = (count: number) => Array.from({ length: count }, (_, i) => ({ id: `s${i}`, state: i < 2 ? 'done' : i === 2 ? 'current' : 'todo' }) as Schemas['TaskSummaryStep'])
-
-  it('has one piece per step up to 12, and else one plain ring', () => {
-    expect(ringPieces(steps(7)).map((piece) => piece.state)).toEqual(['done', 'done', 'current', 'todo', 'todo', 'todo', 'todo'])
-    expect(ringPieces(steps(12))).toHaveLength(12)
-    expect(ringPieces(steps(13))).toHaveLength(1)
-    expect(ringPieces([])).toHaveLength(1)
-  })
-
-  it('the pieces and gaps fill the circle', () => {
-    const pieces = ringPieces(steps(7))
-    const round = 2 * Math.PI * 12.5
-    const drawn = pieces.reduce((sum, piece) => sum + Number(piece.dash.split(' ')[0]) + 3, 0)
-    expect(drawn).toBeCloseTo(round, 0)
   })
 })
 

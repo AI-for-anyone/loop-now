@@ -59,6 +59,7 @@
   --surface-raised: var(--paper-tab);
   --surface-well: var(--paper-tab);
   --attention-text: var(--ink);
+  --attention-dot: #C4570A;
   --busy-text: var(--riso-blue);
   --busy-soft: #A9B6E4;
   --fresh-text: #17663F;

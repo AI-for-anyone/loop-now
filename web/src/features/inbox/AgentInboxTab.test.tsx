@@ -187,11 +187,11 @@ describe('The inbox on the sheet', () => {
     expect(within(read).getByText('Please review the naming package')).not.toHaveClass('font-bold')
   })
 
-  it('wraps the message list in PageBody inside the sheet', async () => {
+  it('the message list scrolls in the panel', async () => {
     const { list } = await renderAgentInbox(received())
     const area = list.getAllByRole('listitem')[0].closest('[data-page-body]')!
     expect(area).toHaveClass('overflow-y-auto')
-    expect(area.closest('[data-sheet]')).toHaveClass('riso-scrollbar')
+    expect(area.closest('[data-file-panel-sheet]')).toHaveClass('riso-scrollbar')
   })
 
   it('with unread only selected, the All pill still counts all messages', async () => {

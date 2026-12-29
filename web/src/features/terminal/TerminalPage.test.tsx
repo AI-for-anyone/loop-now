@@ -4,10 +4,10 @@ import { http, HttpResponse } from 'msw'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Schemas } from '@/api/client'
 import { routes } from '@/app/routes'
-import { apiUrl, context } from '@/test/api'
+import { apiUrl, context, defaultAgentPath, makeAgent } from '@/test/api'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
-import { baseHandlers } from '@/test/shell'
+import { baseHandlers, openInPanel, panel } from '@/test/shell'
 import type { TerminalStatus } from './TerminalView'
 
 // The screen itself (xterm) cannot draw in jsdom: a stand-in shows which terminal it is and lets a test set its connection state.
@@ -58,6 +58,22 @@ function terminalServer(terminals: Schemas['Terminal'][], access: Schemas['Termi
 beforeEach(() => statusSetters.clear())
 
 describe('Terminal page', () => {
+  it('also opens beside a conversation, where the address stays that of the conversation', async () => {
+    const calls = terminalServer([make(1, { name: 'build' }), make(2, { name: 'logs' })])
+    const agent = makeAgent({ name: 'dev-helper' })
+    server.use(...baseHandlers([agent]), http.get(apiUrl('/terminal-access'), () => HttpResponse.json({ allowed: true, reason: null })))
+    const user = userEvent.setup()
+    const { router } = renderRoutes(routes, defaultAgentPath(agent.id, 'chat'))
+    await openInPanel(user, 'Terminal')
+    const side = within(panel())
+    expect(await side.findByRole('tab', { name: 'build', selected: true })).toBeInTheDocument()
+    await user.click(side.getByRole('tab', { name: 'logs' }))
+    expect(side.getByRole('tab', { name: 'logs', selected: true })).toBeInTheDocument()
+    expect(side.getByTestId('screen-01900000-0000-7000-8000-000000000002')).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe(defaultAgentPath(agent.id, 'chat'))
+    expect(calls.created).toHaveLength(0)
+  })
+
   it('says why it cannot be used, with the way to turn it on here', async () => {
     terminalServer([], { allowed: false, reason: 'off' })
     renderRoutes(routes, '/terminal')

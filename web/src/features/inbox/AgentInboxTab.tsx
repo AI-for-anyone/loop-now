@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
@@ -7,22 +6,29 @@ import { ErrorAlert } from '@/components/ErrorAlert'
 import { PageBody } from '@/components/Sheet'
 import { useAgentInbox } from '@/api/inbox'
 import { useAgentContext } from '@/features/agents/agent-context'
+import { usePageAddress } from '@/features/file-panel/page-address'
 import { t } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { InboxLiveStatus } from './party'
 import { ReadonlyMessage } from './ReadonlyMessage'
 
-// The Inbox tab of Agent details: a read-only view of the Inbox messages this Agent received, newest first, with counts embedded
+// The Agent's Inbox beside its conversation: a read-only view of the messages it received, newest first, with counts embedded
 // directly inside the filter pills so they remain visible at every viewport width.
 // Read state changes live with the inbox event stream; the console never marks messages read or unread on the Agent's behalf.
-// ?message=<id> (the chat's "View message") opens that message; older pages load until it is found, at most a few.
+// ?message=<id> (the chat's "View message") opens that message; older pages load until it is found, at most a few. Each such link starts
+// the page anew, also while it is open: with all messages, only that one unfolded.
 export function AgentInboxTab() {
+  const { search, visit } = usePageAddress()
+  const target = search.get('message')
+  return <AgentInbox key={target === null ? '' : visit} target={target} />
+}
+
+function AgentInbox({ target }: { target: string | null }) {
   const { agent } = useAgentContext()
   const [unreadOnly, setUnreadOnly] = useState(false)
   const all = useAgentInbox(agent.id, false)
   const inbox = useAgentInbox(agent.id, unreadOnly)
   const messages = inbox.data?.pages.flatMap((page) => page.messages) ?? []
-  const target = useSearchParams()[0].get('message')
   const found = target !== null && messages.some((message) => message.id === target)
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = all
   const loadedPages = all.data?.pages.length ?? 0

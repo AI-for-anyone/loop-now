@@ -56,6 +56,7 @@ export const leftSide: Messages['leftSide'] = {
     ago: (time) => `Last reply: ${time}`,
   },
   task: {
+    heading: 'Tasks',
     list: (name) => `Active tasks of ${name}`,
     label: (number, title) => `#${number} ${title}`,
     preparing: 'Getting ready',

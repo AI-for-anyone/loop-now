@@ -9,6 +9,7 @@ import { apiUrl, errorBody, makeAgent, makeMessage, makeRun, makeStatus } from '
 import { makeInboxMessage, consoleParty, externalParty, makeIdentity, agentParty, summaryOf } from '@/test/inbox'
 import { renderWithQuery } from '@/test/render'
 import { server } from '@/test/server'
+import { panel } from '@/test/shell'
 import { keys } from '@/api/queries'
 import { InboxReminder, InboxReminderLine } from './InboxReminder'
 import { renderChat } from '@/test/chat'
@@ -293,7 +294,7 @@ it('normal chat uses its run trigger and does not refetch the summary for stream
   expect({ gets, unreadGets, posts }).toEqual({ gets: 1, unreadGets: 0, posts: 0 })
 })
 
-it('View message in the chat unfolds the message in place; Open in Inbox still opens the Agent Inbox tab with that message open', async () => {
+it('View message in the chat unfolds the message in place; Open in Inbox opens the Agent Inbox beside the chat with that message open', async () => {
   const agent = makeAgent({ name: 'leader' }), dev = makeAgent({ name: 'dev' })
   const original = makeInboxMessage({ from: agentParty(dev), to: agentParty(agent), text: 'The 128 KiB change is pushed', preview: 'The 128 KiB change is pushed' })
   const other = makeInboxMessage({ from: consoleParty, to: agentParty(agent), text: 'Another message' })
@@ -310,10 +311,12 @@ it('View message in the chat unfolds the message in place; Open in Inbox still o
   expect(screen.getByRole('log')).toContainElement(card)
   expect(screen.getByText('On it')).toBeInTheDocument()
   await user.click(within(card).getByRole('link', { name: 'Open in Inbox' }))
-  const list = within(await screen.findByRole('list', { name: 'Messages received by leader' }))
+  const received = await within(panel()).findByRole('list', { name: 'Messages received by leader' })
+  const list = within(received)
   const row = list.getByRole('button', { name: /dev/ })
   expect(row).toHaveAttribute('aria-expanded', 'true')
-  expect(await screen.findByText('The 128 KiB change is pushed', { selector: 'p' })).toBeInTheDocument()
+  expect(await list.findByText('The 128 KiB change is pushed', { selector: 'p' })).toBeInTheDocument()
+  expect(card).toBeInTheDocument() // the chat stays as it was
   expect(list.getByRole('button', { name: /Console/ })).toHaveAttribute('aria-expanded', 'false')
 })
 

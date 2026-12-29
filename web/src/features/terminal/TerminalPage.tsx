@@ -59,13 +59,40 @@ function useVisibleHeight(ref: React.RefObject<HTMLElement | null>, enabled: boo
 // The Terminal page: tabs of the terminals, the screen of the chosen one, its ended or refused state, the text size, and on touch screens
 // the key row. Shown only when this console may use the terminal (GET /terminal-access); otherwise it says why.
 export function TerminalPage() {
+  const { terminalId } = useParams<{ terminalId?: string }>()
+  const navigate = useNavigate()
+  const go = useCallback((id: string | null, replace = false) => void navigate(id ? `/terminal/${id}` : '/terminal', { replace }), [navigate])
+  return (
+    <PageFrame>
+      <PageHeader crumbs={[{ label: t.shell.global }]} title={t.terminal.title} />
+      <TerminalBody terminalId={terminalId ?? null} onTerminal={go} />
+    </PageFrame>
+  )
+}
+
+// The same terminals in the panel beside a conversation, which remembers the chosen one itself.
+export function TerminalPanel() {
+  const [terminalId, setTerminalId] = useState<string | null>(null)
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <TerminalBody terminalId={terminalId} onTerminal={setTerminalId} />
+    </div>
+  )
+}
+
+interface Chosen {
+  terminalId: string | null
+  // replace: the terminal that was shown is gone, or none was chosen yet.
+  onTerminal: (id: string | null, replace?: boolean) => void
+}
+
+function TerminalBody(chosen: Chosen) {
   const access = useTerminalAccess()
   const allowed = access.data?.allowed === true
   const list = useTerminals(allowed)
 
   return (
-    <PageFrame>
-      <PageHeader crumbs={[{ label: t.shell.global }]} title={t.terminal.title} />
+    <>
       {access.isError && (
         <div className="p-4 sm:p-6">
           <ErrorAlert error={access.error} />
@@ -77,8 +104,8 @@ export function TerminalPage() {
           <ErrorAlert error={list.error} />
         </div>
       )}
-      {allowed && list.data && <Terminals terminals={list.data.terminals} max={list.data.max} />}
-    </PageFrame>
+      {allowed && list.data && <Terminals terminals={list.data.terminals} max={list.data.max} {...chosen} />}
+    </>
   )
 }
 
@@ -121,9 +148,7 @@ function PromptMark({ muted }: { muted?: boolean }) {
   )
 }
 
-function Terminals({ terminals, max }: { terminals: Terminal[]; max: number }) {
-  const { terminalId } = useParams<{ terminalId?: string }>()
-  const navigate = useNavigate()
+function Terminals({ terminals, max, terminalId, onTerminal }: { terminals: Terminal[]; max: number } & Chosen) {
   const queryClient = useQueryClient()
   const create = useCreateTerminal()
   const close = useCloseTerminal()
@@ -144,12 +169,12 @@ function Terminals({ terminals, max }: { terminals: Terminal[]; max: number }) {
   const running = shown.filter((item) => item.state === 'running').length
   const active = shown.find((item) => item.id === terminalId) ?? null
 
-  // Without a terminal in the address, open the first running one (else the first one).
+  // Without a chosen terminal, open the first running one (else the first one).
   useEffect(() => {
     if (active || shown.length === 0) return
     const first = shown.find((item) => item.state === 'running') ?? shown[0]
-    void navigate(`/terminal/${first.id}`, { replace: true })
-  }, [active, shown, navigate])
+    onTerminal(first.id, true)
+  }, [active, shown, onTerminal])
 
   // A tab's screen stays once opened, so going back to it needs no new replay.
   if (active && !visited.includes(active.id)) setVisited([...visited, active.id])
@@ -166,9 +191,7 @@ function Terminals({ terminals, max }: { terminals: Terminal[]; max: number }) {
     create.mutate(
       {},
       {
-        onSuccess: (terminal) => {
-          void navigate(`/terminal/${terminal.id}`)
-        },
+        onSuccess: (terminal) => onTerminal(terminal.id),
       },
     )
 
@@ -177,7 +200,7 @@ function Terminals({ terminals, max }: { terminals: Terminal[]; max: number }) {
     setVisited((ids) => ids.filter((item) => item !== id))
     if (id === active?.id) {
       const rest = shown.filter((item) => item.id !== id)
-      void navigate(rest.length > 0 ? `/terminal/${rest[0].id}` : '/terminal', { replace: true })
+      onTerminal(rest[0]?.id ?? null, true)
     }
   }
 
@@ -234,7 +257,7 @@ function Terminals({ terminals, max }: { terminals: Terminal[]; max: number }) {
               selected={terminal.id === active?.id}
               status={statuses[terminal.id]}
               screen={screen}
-              onSelect={() => void navigate(`/terminal/${terminal.id}`)}
+              onSelect={() => onTerminal(terminal.id)}
               onClose={() => (terminal.state === 'running' ? setClosing(terminal) : void closeTab(terminal))}
             />
           ))}

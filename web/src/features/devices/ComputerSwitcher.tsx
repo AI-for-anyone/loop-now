@@ -5,7 +5,6 @@ import type { Schemas } from '@/api/client'
 import { inMobileApp } from '@/features/mobile/mobile-app'
 import { t } from '@/i18n'
 import { narrowQuery, useMediaQuery } from '@/lib/use-media-query'
-import { cn } from '@/lib/utils'
 import { useRelayHostsContext } from './relay-hosts-context'
 import { isAllowedRelaySignInUrl } from './relayWindow'
 
@@ -13,19 +12,12 @@ function hostDisplayName(host: Schemas['RelayHost']): string {
   return host.name?.trim() || host.hostname
 }
 
-// Console header switcher for the Loop Now account's computers.
+// Switches between the Loop Now account's computers, in the top bar of a window too narrow for the left side; with the left side its
+// account menu does it (ComputerMenuGroup).
 // Hidden while signed out or when there are no other computers on the account.
 // Online computers link to https://loop-now.app/open/{id} in a new tab (which Electron's desktop shell hands off to the system browser);
 // offline computers stay visible with an offline indicator and cannot be opened.
-export function ComputerSwitcher({
-  placement,
-  tone = 'page',
-  className,
-}: {
-  placement?: 'desktop' | 'mobile'
-  tone?: 'page' | 'sidebar'
-  className?: string
-}) {
+export function ComputerSwitcher() {
   const copy = t.devices.switcher
   const narrow = useMediaQuery(narrowQuery)
   const embedded = inMobileApp()
@@ -33,9 +25,7 @@ export function ComputerSwitcher({
   const [open, setOpen] = useState(false)
 
   // Inside the Loop Now mobile app WebView, the native app bar owns switching computers.
-  if (embedded) return null
-  if (placement === 'desktop' && narrow) return null
-  if (placement === 'mobile' && !narrow) return null
+  if (embedded || !narrow) return null
 
   const others = hosts.filter((host) => !host.self)
   if (others.length === 0) return null
@@ -55,25 +45,11 @@ export function ComputerSwitcher({
         data-computer-switcher
         aria-label={copy.triggerLabel(currentName)}
         title={currentName}
-        className={cn(
-          'window-no-drag inline-flex h-8 min-w-0 cursor-pointer items-center gap-1.5 rounded-ticket border text-[13.5px] font-medium transition-colors outline-none focus-visible:shadow-focus',
-          tone === 'sidebar'
-            ? 'max-w-[160px] border-sidebar-border bg-sidebar-control-bg px-2 text-sidebar-control-fg hover:bg-sidebar-hover aria-expanded:bg-sidebar-hover'
-            : 'max-w-[200px] border-hairline bg-surface-control px-2.5 text-ink hover:border-hairline-strong hover:bg-surface-hover aria-expanded:bg-surface-active',
-          className,
-        )}
+        className="window-no-drag inline-flex h-8 max-w-[160px] min-w-0 cursor-pointer items-center gap-1.5 rounded-ticket border border-sidebar-border bg-sidebar-control-bg px-2 text-[13.5px] font-medium text-sidebar-control-fg transition-colors outline-none hover:bg-sidebar-hover focus-visible:shadow-focus aria-expanded:bg-sidebar-hover"
       >
-        <MonitorIcon
-          aria-hidden="true"
-          className={cn('size-3.5 shrink-0', tone === 'sidebar' ? 'text-sidebar-muted' : 'text-ink-500')}
-          strokeWidth={1.9}
-        />
+        <MonitorIcon aria-hidden="true" className="size-3.5 shrink-0 text-sidebar-muted" strokeWidth={1.9} />
         <span className="min-w-0 truncate">{currentName}</span>
-        <ChevronDownIcon
-          aria-hidden="true"
-          className={cn('size-3.5 shrink-0', tone === 'sidebar' ? 'text-sidebar-muted' : 'text-ink-500')}
-          strokeWidth={2}
-        />
+        <ChevronDownIcon aria-hidden="true" className="size-3.5 shrink-0 text-sidebar-muted" strokeWidth={2} />
       </PopoverPrimitive.Trigger>
       <PopoverPrimitive.Portal>
         <PopoverPrimitive.Content

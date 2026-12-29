@@ -9,7 +9,8 @@ import { useContextInfo } from '@/api/queries'
 import { NavIcon, type NavIconName } from '@/components/NavIcon'
 import { mac } from '@/features/chat/composer-style'
 import { accountIdentity, maskEmail } from '@/features/devices/account-identity'
-import { useRelayHostsContext } from '@/features/devices/relay-hosts-context'
+import { ComputerMenuGroup } from '@/features/devices/ComputerMenuGroup'
+import { hasOtherComputers, useRelayHostsContext } from '@/features/devices/relay-hosts-context'
 import { useFirstRunMenu } from '@/features/onboarding/menu-state'
 import { t } from '@/i18n'
 import { cn } from '@/lib/utils'
@@ -62,7 +63,7 @@ export function UserMenu({ onNavigate, outside = 0 }: { onNavigate?: () => void;
   const isLocal = context.data?.door === 'local'
   const computer = useComputer(isLocal)
   const relayAccount = useRelayAccount(isLocal)
-  const { hosts } = useRelayHostsContext()
+  const { hosts, refresh } = useRelayHostsContext()
   const version = useSyncExternalStore(serverVersionStore.subscribe, serverVersionStore.get)
   const { skin, mode, supportsDark } = useTheme()
   const terminal = useTerminalAccess().data?.allowed === true
@@ -80,8 +81,12 @@ export function UserMenu({ onNavigate, outside = 0 }: { onNavigate?: () => void;
     ? (account.name ?? (account.email ? maskEmail(account.email) : accountFallback))
     : computerName
   const headerName = signedIn ? (account.name ?? account.email ?? accountFallback) : computerName
+  // With more than one computer on the account the row says which one this is; the dot on the picture shows the connection.
+  const several = hasOtherComputers(hosts)
   const secondaryLine = signedIn
-    ? text.userMenu.signedInLine(connection.state === 'connected', connection.style.label)
+    ? several && connection.state === 'connected'
+      ? computerName
+      : text.userMenu.signedInLine(connection.state === 'connected', connection.style.label)
     : isLocal
       ? text.userMenu.notSignedIn
       : connection.style.label
@@ -111,7 +116,13 @@ export function UserMenu({ onNavigate, outside = 0 }: { onNavigate?: () => void;
   }
 
   return (
-    <DropdownMenu.Root open={open} onOpenChange={setOpen}>
+    <DropdownMenu.Root
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next)
+        if (next) refresh()
+      }}
+    >
       <DropdownMenu.Trigger asChild>
         <button
           type="button"
@@ -168,6 +179,8 @@ export function UserMenu({ onNavigate, outside = 0 }: { onNavigate?: () => void;
               </p>
             </div>
           </div>
+
+          <ComputerMenuGroup />
 
           <DropdownMenu.Item onSelect={() => go('/')} className={menuItemClass(pathname === '/')}>
             <NavIcon name="overview" className="size-4 text-ink-500 [stroke-width:1.9]" />

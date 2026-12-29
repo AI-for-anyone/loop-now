@@ -33,6 +33,8 @@ interface FileManagerProps {
   variant?: 'card' | 'sheet' | 'panel'
   // Optional context note surfaced in the status bar's info tooltip.
   note?: ReactNode
+  // Told whether a file is being edited and not saved.
+  onDirtyChange?: (dirty: boolean) => void
 }
 
 type Dialog =
@@ -47,7 +49,7 @@ const INTERNAL = 'application/x-loop-now-path'
 
 // File manager: full-bleed 2-pane IDE split with a collapsible file tree on the left, folder/file content on the right, a single
 // 40px contextual toolbar at the top, and a 28px status strip at the bottom.
-export function FileManager({ source, initialPath, rootLabel, limits, maxUpload, className, variant = 'card', note }: FileManagerProps) {
+export function FileManager({ source, initialPath, rootLabel, limits, maxUpload, className, variant = 'card', note, onDirtyChange }: FileManagerProps) {
   const sheet = variant !== 'card'
   const client = useQueryClient()
   // User navigation overrides initialPath once clicked; while waiting to resolve initialPath we look it up in its parent directory.
@@ -102,6 +104,10 @@ export function FileManager({ source, initialPath, rootLabel, limits, maxUpload,
 
   const currentDir = selection.type === 'dir' ? selection.path : parentOf(selection.path)
   const dirty = !!edit && edit.text !== edit.original
+  useEffect(() => {
+    onDirtyChange?.(dirty)
+    return () => onDirtyChange?.(false)
+  }, [onDirtyChange, dirty])
 
   const selectedEntry = selection.type !== 'dir' ? selection.entry : null
   const maxBytes = limits?.maxBytes ?? 20 << 20

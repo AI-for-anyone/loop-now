@@ -6,10 +6,8 @@ import { TasksPage } from '@/features/tasks/TasksPage'
 import { TaskDetail } from '@/features/tasks/TaskDetail'
 import { Navigate, type RouteObject } from 'react-router'
 import { AgentDetail } from '@/features/agents/AgentDetail'
+import { AgentPage } from '@/features/agents/AgentPage'
 import { AgentsIndex, AgentsPage } from '@/features/agents/AgentsPage'
-import { ConfigPage } from '@/features/agent-config/ConfigPage'
-import { ChatPage } from '@/features/chat/ChatPage'
-import { AgentInboxTab } from '@/features/inbox/AgentInboxTab'
 import { InboxRedirect } from '@/features/console-inbox/InboxRedirect'
 import { IdentitiesPage } from '@/features/identities/IdentitiesPage'
 import { OverviewPage } from '@/features/overview/OverviewPage'
@@ -27,7 +25,7 @@ import { SettingsPage } from '@/features/settings/SettingsPage'
 import { PairPage } from '@/features/devices/PairPage'
 import { ImportPage } from '@/features/importing/ImportPage'
 import { StartPage } from '@/features/onboarding/StartPage'
-import { AgentFolderTab, ProjectFolderPage } from '@/features/folders/FolderSections'
+import { ProjectFolderPage } from '@/features/folders/FolderSections'
 import { NewSkillSheet, SkillDetailSheet, SkillsPage } from '@/features/skills-library/SkillsPage'
 import { StatsPage } from '@/features/stats/StatsPage'
 import { LazyTerminalPage } from '@/features/terminal/LazyTerminalPage'
@@ -46,10 +44,10 @@ const agentsRoute = (): RouteObject => ({
       element: <AgentDetail />,
       children: [
         { index: true, element: <AgentIndexRedirect /> },
-        { path: 'chat', element: <ChatPage /> },
-        { path: 'config', element: <ConfigPage /> },
-        { path: 'folder', element: <AgentFolderTab /> },
-        { path: 'inbox', element: <AgentInboxTab /> },
+        { path: 'chat', element: <AgentPage /> },
+        { path: 'config', element: <AgentPage /> },
+        { path: 'folder', element: <AgentPage /> },
+        { path: 'inbox', element: <AgentPage /> },
       ],
     },
   ],

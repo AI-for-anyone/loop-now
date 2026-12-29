@@ -11,7 +11,7 @@ import { renderChat } from '@/test/chat'
 import { agentParty, makeInboxMessage, summaryOf } from '@/test/inbox'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
-import { baseHandlers } from '@/test/shell'
+import { baseHandlers, findPanelTab } from '@/test/shell'
 import { makeTaskDetail, makeTaskMessage, nodeId, taskId } from '@/test/tasks'
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
@@ -27,7 +27,7 @@ const entry = (path: string, type: Schemas['FolderEntry']['type'], size: number 
 })
 
 describe('Local folder links and images in regular chat, task nodes, and Inbox', () => {
-  it('opens local files in a new sandboxed tab, keeps image thumbnails, navigates directory links to the Folder tab, and blocks outside/missing paths in regular chat', async () => {
+  it('opens local files in a new sandboxed tab, keeps image thumbnails, opens directory links in the Folder tab beside the chat, and blocks outside/missing paths in regular chat', async () => {
     const agent = makeAgent({ name: 'designer' })
     const root = `/var/work/agents/${agent.id}/workspace`
     const realRoot = `/private/var/work/agents/${agent.id}/workspace`
@@ -122,10 +122,11 @@ describe('Local folder links and images in regular chat, task nodes, and Inbox',
     expect(within(dialog).getByRole('img', { name: 'concept.svg' }).tagName).toBe('IMG')
     await user.keyboard('{Escape}')
 
-    // Clicking a directory link keeps navigating in-app to the Agent's Folder tab.
+    // Clicking a directory link opens the Agent's folder at that place, beside the conversation.
     await user.click(await screen.findByRole('link', { name: 'Mascot folder' }))
-    await waitFor(() => expect(router.state.location.pathname).toMatch(new RegExp(`/agents/${agent.id}/folder$`)))
-    expect(new URLSearchParams(router.state.location.search).get('path')).toBe('assets/mascot')
+    expect(await findPanelTab('Folder')).toHaveAttribute('aria-selected', 'true')
+    expect(router.state.location.pathname).toMatch(new RegExp(`/agents/${agent.id}/chat$`))
+    expect(svgButton).toBeInTheDocument()
     const tree = await screen.findByRole('tree')
     await waitFor(() => expect(tree.querySelector('[data-path="assets/mascot"]')).toHaveAttribute('aria-selected', 'true'))
   })

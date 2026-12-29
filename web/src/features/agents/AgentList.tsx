@@ -7,8 +7,8 @@ import { ManagerFlag } from '@/components/ManagerBadge'
 import { BareRuntimeMark } from '@/components/runner-picker/RuntimeMark'
 import type { Schemas } from '@/api/client'
 import type { PendingCounts } from '@/api/console-inbox'
-import { RowEnd, RowStatus, RowText } from '@/app/left-side/SideRow'
-import { sideRowClass, statusLabel } from '@/app/left-side/side-row'
+import { RowName, RowStatus } from '@/app/left-side/SideRow'
+import { sideRowClass, statusLabel, treeItemClass } from '@/app/left-side/side-row'
 import type { RowState } from '@/app/left-side/row-state'
 import { PendingBadge } from '@/features/console-inbox/PendingBadge'
 import { t } from '@/i18n'
@@ -128,15 +128,17 @@ function RowMenu({ name, open, onOpenChange, className, children }: { name: stri
   )
 }
 
-// An Agent on the left side of a computer: its face, its name over one line on what it does now or did last, and at the right one status
-// over its CLI's mark. The row is always 48 px high, so nothing moves when a status changes. The ⋯ button takes the mark's place while the
-// pointer is on the row; the status stays. The li is a row of a reorderable list (data-reorder-item, see app/sidebar-drag.ts).
+// An Agent on the left side of a computer: its face, its name, and at the right one status, or its CLI's mark while there is nothing to
+// say. What it does now or did last is in the tooltip and in the row's name for screen readers. The face has its color only on the Agent
+// that is shown. The ⋯ button takes the place of the status while the pointer is on the row. The li is a row of a reorderable list
+// (data-reorder-item, see app/sidebar-drag.ts).
 export function AgentRow({
   agent,
   scope,
   state,
   now,
   current,
+  last,
   rowRef,
   onSelect,
   dragging = false,
@@ -148,6 +150,8 @@ export function AgentRow({
   state: RowState
   now: number
   current: boolean
+  // The last of its list: the line of the tree ends here.
+  last: boolean
   rowRef?: Ref<HTMLAnchorElement>
   onSelect?: () => void
   // The row is being dragged to a new place.
@@ -162,50 +166,47 @@ export function AgentRow({
   const status = statusLabel(state, now, agent.backgroundTaskCount)
   const label = [agent.name, agent.isManager && t.agents.manager, status, state.line, runtime?.name].filter(Boolean).join(' · ')
   return (
-    <li data-reorder-item className={cn('group/agent relative min-w-0', dragging && 'opacity-40')}>
+    <li data-reorder-item className={cn('group/agent', treeItemClass(last), dragging && 'opacity-40')}>
       <Link
         ref={rowRef}
         to={agentPath(scope, agent.id)}
         onClick={onSelect}
         aria-current={current ? 'page' : undefined}
         aria-label={label}
+        title={`${agent.name}\n${state.line}`}
         data-tone={state.tone}
         {...handle}
         className={cn(sideRowClass(current), !current && (menuOpen ? 'bg-sidebar-hover' : 'group-hover/agent:bg-sidebar-hover'))}
       >
-        {/* A message to the person makes the face happy too; the server's activity does not know of it. */}
-        <AgentAvatar size="md" id={agent.id} mood={state.tone === 'fresh' ? 'happy' : agentMood(agent)} />
-        <RowText
-          title={
-            <>
-              <span title={agent.name} className="min-w-0 truncate">
-                {agent.name}
-              </span>
-              {agent.isManager && (
-                <span data-manager title={t.agents.managerTitle} className="inline-flex shrink-0 text-sidebar-group">
-                  <ManagerFlag className="size-3" />
-                </span>
-              )}
-            </>
-          }
-          line={state.line}
-          tone={state.tone}
-          current={current}
-        />
-        <RowEnd>
-          <RowStatus state={state} now={now} label={status} count={agent.backgroundTaskCount} />
-          {runtime && (
-            <span data-runtime title={t.runtime.badgeTitle(runtime.name)} className={cn('transition-opacity group-hover/agent:opacity-0 group-focus-within/agent:opacity-0', menuOpen && 'opacity-0')}>
-              <BareRuntimeMark runtime={runtime} className="size-3" />
+        <AgentAvatar size="xs" id={agent.id} mood={agentMood(agent)} className={cn(!current && 'grayscale', !current && state.tone === 'rest' && 'opacity-75')} />
+        <RowName tone={state.tone} current={current}>
+          <span className="min-w-0 truncate">{agent.name}</span>
+          {agent.isManager && (
+            <span data-manager title={t.agents.managerTitle} className="inline-flex shrink-0 text-sidebar-group">
+              <ManagerFlag className="size-3" />
             </span>
           )}
-        </RowEnd>
+        </RowName>
+        <span className={cn('transition-opacity group-hover/agent:opacity-0 group-focus-within/agent:opacity-0', menuOpen && 'opacity-0')}>
+          <RowStatus
+            state={state}
+            label={status}
+            count={agent.backgroundTaskCount}
+            rest={
+              runtime && (
+                <span data-runtime title={t.runtime.badgeTitle(runtime.name)} className="opacity-60">
+                  <BareRuntimeMark runtime={runtime} className="size-3" />
+                </span>
+              )
+            }
+          />
+        </span>
       </Link>
       <RowMenu
         name={agent.name}
         open={menuOpen}
         onOpenChange={setMenuOpen}
-        className={cn('absolute right-1 bottom-[5px] h-[18px] w-6 rounded-[4px]', menuOpen ? 'opacity-100' : 'opacity-0 group-hover/agent:opacity-100 group-focus-within/agent:opacity-100')}
+        className={cn('absolute top-1 right-1 size-6 rounded-[4px]', menuOpen ? 'opacity-100' : 'opacity-0 group-hover/agent:opacity-100 group-focus-within/agent:opacity-100')}
       >
         {menu}
       </RowMenu>

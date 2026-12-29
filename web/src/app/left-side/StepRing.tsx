@@ -1,32 +1,27 @@
 import type { Schemas } from '@/api/client'
 import { cn } from '@/lib/utils'
-import { ringPieces, type TaskRowState } from './row-state'
+import type { TaskRowState } from './row-state'
 
-const current: Record<TaskRowState['tone'], string> = {
-  wait: 'stroke-attention-text',
+const R = 6
+const ROUND = 2 * Math.PI * R
+
+const arc: Record<TaskRowState['tone'], string> = {
+  wait: 'stroke-sidebar-group',
   busy: 'stroke-busy-text',
   fresh: 'stroke-busy-text',
-  failed: 'stroke-red-text',
+  failed: 'stroke-sidebar-group',
   rest: 'stroke-sidebar-group',
 }
 
-// A task's mark: one piece of a ring per step, so how far it is can be seen, not read.
+// A task's mark: a small ring, filled as far as its steps are done.
 export function StepRing({ steps, tone }: { steps: Schemas['TaskSummary']['steps']; tone: TaskRowState['tone'] }) {
+  const done = steps.filter(({ state }) => state === 'done').length
+  const share = steps.length > 0 ? done / steps.length : 0
   return (
-    <svg viewBox="0 0 32 32" aria-hidden="true" data-step-ring className="block size-8 shrink-0">
-      <g transform="rotate(-90 16 16)" fill="none" strokeWidth={3}>
-        {ringPieces(steps).map((piece, index) => (
-          <circle
-            key={index}
-            data-piece={piece.state}
-            cx={16}
-            cy={16}
-            r={12.5}
-            strokeDasharray={piece.dash}
-            strokeDashoffset={piece.offset}
-            className={cn(piece.state === 'current' ? current[tone] : piece.state === 'todo' ? 'stroke-ring-rest' : tone === 'wait' ? '[stroke:color-mix(in_srgb,var(--attention-text)_38%,var(--sidebar-bg))]' : 'stroke-busy-soft')}
-          />
-        ))}
+    <svg viewBox="0 0 20 20" aria-hidden="true" data-step-ring={`${done}/${steps.length}`} className="block size-5 shrink-0">
+      <g transform="rotate(-90 10 10)" fill="none" strokeWidth={2}>
+        <circle cx={10} cy={10} r={R} className="stroke-ring-rest" />
+        {share > 0 && <circle cx={10} cy={10} r={R} strokeDasharray={`${(share * ROUND).toFixed(2)} ${ROUND.toFixed(2)}`} className={cn(arc[tone])} />}
       </g>
     </svg>
   )
