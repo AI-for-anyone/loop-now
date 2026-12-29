@@ -2,6 +2,7 @@ import { useContext, useEffect, useState } from 'react'
 import { Link, Navigate, Outlet, useLocation, useNavigate, useParams, type Location } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { useAgent, useProjects } from '@/api/queries'
+import { BarlessTop } from '@/components/PageHeader'
 import { AgentsPlaceholder } from '@/features/agents/AgentsPage'
 import { t } from '@/i18n'
 import { isNotFound } from '@/lib/errors'
@@ -85,7 +86,12 @@ export function ProjectScopeRoute() {
   return (
     <ScopeContext.Provider value={{ kind: 'project', project: current }}>
       <div className="flex h-full min-h-0 flex-col">
-        {note && !note.dismissed && <RenamedNote from={note.from} to={note.to} onDismiss={() => setNote({ ...note, dismissed: true })} />}
+        {note && !note.dismissed && (
+          <>
+            <BarlessTop />
+            <RenamedNote from={note.from} to={note.to} onDismiss={() => setNote({ ...note, dismissed: true })} />
+          </>
+        )}
         <div className="min-h-0 flex-1">
           <Outlet />
         </div>

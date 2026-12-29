@@ -313,7 +313,7 @@ describe('Profiles', () => {
 describe('Platform differences', () => {
   test('Windows: system title bar, .ico tray icon, exe file names, taskbar overlay, PATH install; macOS: hiddenInset, template image, Dock badge, link', () => {
     assert.deepEqual(windowChrome('win32'), {})
-    assert.deepEqual(windowChrome('darwin'), { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 16 } })
+    assert.deepEqual(windowChrome('darwin'), { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 24 } })
     assert.deepEqual([trayIcon('win32'), trayIcon('darwin')], ['tray.ico', 'trayTemplate.png'])
     assert.deepEqual([serverBinary('win32'), serverBinary('darwin'), cliBinary('win32'), cliBinary('darwin')], ['loop-server.exe', 'loop-server', 'loopctl.exe', 'loopctl'])
     assert.deepEqual([badgeStyle('win32'), badgeStyle('darwin')], ['overlay', 'dock'])

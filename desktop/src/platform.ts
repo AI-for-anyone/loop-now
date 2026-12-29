@@ -23,11 +23,12 @@ export const cliBinary = (p: PlatformId) => (p === 'win32' ? 'loopctl.exe' : 'lo
 // area picks the size by DPI).
 export const trayIcon = (p: PlatformId) => (p === 'win32' ? 'tray.ico' : 'trayTemplate.png')
 
-// Window title bar: macOS hides the system title bar and puts the traffic lights into the 48px drag area at the top of the page
-// (web/src/app/Sidebar.tsx, static/status.html); Windows uses the default system title bar (minimize, maximize and close are all there),
-// and the page leaves no drag area.
+// Window title bar: macOS hides the system title bar and puts the traffic lights into the drag area at the top of the page. y is the space
+// above them: they are 16 px high, so their middle is 32 px from the top, like the middle of the console's page bar and of the button that
+// folds its left side (web/src/app/side-button.ts, static/status.html). Windows uses the default system title bar (minimize, maximize and
+// close are all there), and the page leaves no drag area.
 export const windowChrome = (p: PlatformId): { titleBarStyle?: 'hiddenInset'; trafficLightPosition?: { x: number; y: number } } =>
-  p === 'darwin' ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 16 } } : {}
+  p === 'darwin' ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 24 } } : {}
 
 // Unread count: a Dock badge on macOS; Windows has no Dock, so a dot overlay goes on the taskbar button, and the taskbar flashes once when
 // the number grows.

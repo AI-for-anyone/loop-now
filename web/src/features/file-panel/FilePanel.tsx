@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { Link as RouterLink, useInRouterContext } from 'react-router'
 import { AlertTriangle, ChevronDown, ChevronLeft, ExternalLink, Folder, Maximize2, Minimize2, PanelRight, Plus, RotateCw, X } from 'lucide-react'
-import { useSidebarControl } from '@/app/sidebar-context'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { mac } from '@/features/chat/composer-style'
 import { fileCardAppearance } from '@/features/chat/file-cards'
@@ -252,7 +251,6 @@ export function FilePanel({
 }) {
   const panel = useFilePanel()
   const inRouter = useInRouterContext()
-  const { collapsed: sidebarCollapsed } = useSidebarControl()
   const desktop = hasInsetTitleBar()
   const [preferredWidth, setPreferredWidth] = useState<number>(() => filePanelWidth.read())
   const [dragWidth, setDragWidth] = useState<number | null>(null)
@@ -494,14 +492,14 @@ export function FilePanel({
         </header>
       ) : (
         <header className="shrink-0">
-          {/* In the desktop app this line is where the window's title bar is: it moves the window, and leaves room for the window's buttons
-              when nothing is to the left of it. */}
+          {/* In the desktop app this line is where the window's title bar is: it moves the window. Over the whole page it is the page's first
+              bar, and leaves the same room at its left. */}
           <div
             data-panel-bar=""
             className={cn(
               'flex h-12 items-center gap-1 border-b border-hairline px-2.5',
               desktop && 'window-drag',
-              desktop && sidebarCollapsed && layout === 'overlay' && 'nav:pl-[84px]',
+              layout === 'overlay' && 'side-room nav:pl-[max(10px,var(--side-room))]',
             )}
           >
             <div ref={tabStripRef} role="tablist" aria-label={copy.tabsLabel} className="file-panel-tablist flex min-w-0 items-center gap-1 overflow-x-auto py-1">

@@ -12,6 +12,14 @@ contextBridge.exposeInMainWorld('loopNowDesktop', {
   notify: (notification: unknown) => ipcRenderer.send('loop-now:notify', notification),
   setBadge: (count: unknown) => ipcRenderer.send('loop-now:badge', count),
   setAppearance: (appearance: unknown) => ipcRenderer.send('loop-now:appearance', appearance),
+  // Whether the window is in full screen, where macOS puts away its three round buttons: told right away and at every change (see
+  // window.ts).
+  onFullScreen: (listener: (on: boolean) => void) => {
+    const handler = (_event: IpcRendererEvent, on: boolean) => listener(on)
+    ipcRenderer.on('loop-now:full-screen', handler)
+    ipcRenderer.send('loop-now:full-screen')
+    return () => void ipcRenderer.removeListener('loop-now:full-screen', handler)
+  },
   // Shows the system's own dialog for a folder or file and resolves to the full path, or null when cancelled (see pick-path.ts; the
   // sandboxed preload can't import the channel name from there).
   pickPath: (request: unknown) => ipcRenderer.invoke('loop-now:pick-path', request),

@@ -4,6 +4,7 @@ import { Link } from 'react-router'
 import { ArrowLeftIcon, ChevronDownIcon } from 'lucide-react'
 import { BrandWordmark } from '@/components/BrandWordmark'
 import { NavIcon } from '@/components/NavIcon'
+import { hasInsetTitleBar } from '@/features/desktop/desktop'
 import { t } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { barButtonClass, enterBar, PhoneShellContext, subscribeBar, topBarEntry, useWaitingElsewhere } from './phone-shell'
@@ -14,17 +15,22 @@ const text = t.shell.phone
 // wins (an Agent's chat over the Agent page, which is over a plain page header), and the latest of equals. With none, the
 // bar shows the menu button and the wordmark.
 
-// The bar element itself, placed by the shell at the top of the screen.
-export function PhoneBarFrame({ slotRef }: { slotRef: (element: HTMLElement | null) => void }) {
+// The bar element itself, placed by the shell at the top of the screen. In a window of the desktop app this narrow, the window's own
+// buttons stand at its left (macOS), and it moves the window.
+export function PhoneBarFrame({ slotRef, windowButtons }: { slotRef: (element: HTMLElement | null) => void; windowButtons: boolean }) {
   const top = useSyncExternalStore(subscribeBar, topBarEntry, () => null)
   return (
     <header
       data-phone-bar
-      className="relative z-30 flex h-[52px] shrink-0 items-center border-b border-hairline bg-surface-canvas px-1 text-ink tiny:hidden"
+      className={cn(
+        'relative z-30 flex h-[52px] shrink-0 items-center border-b border-hairline bg-surface-canvas px-1 text-ink tiny:hidden',
+        windowButtons && 'pl-[78px]',
+        hasInsetTitleBar() && 'window-drag',
+      )}
     >
       <div ref={slotRef} className="flex h-full min-w-0 flex-1 items-center gap-0.5" />
       {top === null && (
-        <div className="absolute inset-0 flex items-center gap-0.5 px-1">
+        <div className={cn('absolute inset-0 flex items-center gap-0.5 px-1', windowButtons && 'pl-[78px]')}>
           <PhoneMenuButton />
           <Link to="/" className="ml-1 rounded-sm outline-none focus-visible:shadow-focus">
             <BrandWordmark />

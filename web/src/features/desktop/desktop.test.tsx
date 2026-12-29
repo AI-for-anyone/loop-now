@@ -117,7 +117,7 @@ describe('Desktop shell notifications and the Dock unread count', () => {
     await openInboxStream(0)
     await screen.findByRole('heading', { name: 'Reviewer', level: 1 })
     const nav = screen.getByRole('navigation', { name: 'Main navigation' })
-    expect(nav.firstElementChild).toHaveClass('window-drag', 'pl-[84px]')
+    expect(nav.firstElementChild).toHaveClass('window-drag')
     expect(screen.getByRole('button', { name: 'Open navigation' }).closest('header')).toHaveClass('window-drag')
     expect(document.querySelector('[data-agent-header]')).toHaveClass('window-drag')
     unmount()

@@ -298,12 +298,12 @@ describe('sidebar and page structure', () => {
     renderRoutes(routes, defaultAgentsPath)
     await within(sidebar()).findByRole('link', { name: /^dev-helper/ })
 
-    // Collapse via header button
-    await user.click(within(sidebar()).getByRole('button', { name: 'Collapse navigation' }))
+    // Collapse via the button at the top left
+    await user.click(screen.getByRole('button', { name: 'Collapse navigation' }))
     expect(screen.queryByRole('navigation', { name: 'Main navigation' })).toBeNull()
     expect(window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY)).toBe('true')
 
-    // Expand via top-left expand button
+    // Expand via the same button
     await user.click(screen.getByRole('button', { name: 'Expand navigation' }))
     expect(sidebar()).toBeInTheDocument()
     expect(window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY)).toBe('false')
