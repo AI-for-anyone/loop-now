@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
+import { DrawingLinksContext } from '@/features/drawings/links'
 import { OpenFileContext } from '@/features/file-panel/open-file'
 import { apiUrl } from '@/test/api'
 import { server } from '@/test/server'
@@ -314,6 +315,33 @@ describe('Reply file cards', () => {
 
     rerender(<Markdown folder={folder} cursor={false} text={`Working on [Pelican](${ROOT}/pelican.html)`} />)
     await waitFor(() => expect(container.querySelectorAll('[data-md-file-card]')).toHaveLength(1))
+  })
+
+  it('one of the project’s drawings opens as that drawing, and any other .excalidraw file to look at', async () => {
+    mockRawFiles({ 'drawings/Plan.excalidraw': 2048, 'old/Idea.excalidraw': 2048 })
+    const folder = makeFolder()
+    const openFile = vi.fn()
+    const openDrawing = vi.fn()
+    const user = userEvent.setup()
+    const idAt = (rawURL: string) => (rawURL === folder.rawURL!('drawings/Plan.excalidraw') ? 'd1' : null)
+    const { container } = render(
+      <DrawingLinksContext value={{ idAt, open: openDrawing }}>
+        <OpenFileContext.Provider value={openFile}>
+          <Markdown folder={folder} text={`See [Plan](${ROOT}/drawings/Plan.excalidraw) and [Idea](${ROOT}/old/Idea.excalidraw).`} />
+        </OpenFileContext.Provider>
+      </DrawingLinksContext>,
+    )
+    await user.click(await screen.findByRole('link', { name: 'Plan' }))
+    expect(screen.getByRole('link', { name: 'Plan' })).toHaveAttribute('href', '/drawings/d1')
+    expect(openDrawing).toHaveBeenLastCalledWith('d1')
+    const card = container.querySelector('[data-md-file-card="drawings/Plan.excalidraw"] a.md-file-card-main')!
+    expect(card).toHaveAttribute('href', '/drawings/d1')
+    await user.click(card)
+    expect(openDrawing).toHaveBeenCalledTimes(2)
+    expect(openFile).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('link', { name: 'Idea' }))
+    expect(openFile).toHaveBeenLastCalledWith(expect.objectContaining({ path: 'old/Idea.excalidraw' }))
   })
 
   it('opens viewable cards and links in the file panel on plain click, while modifier clicks, archives and the browser button stay external', async () => {

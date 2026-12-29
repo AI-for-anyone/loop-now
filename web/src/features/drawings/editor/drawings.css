@@ -1,0 +1,111 @@
+/* The drawing editor inside Loop Now. Its own style sheet stands outside of the layers, so it wins over the console's wherever it says
+   something; where it says nothing it counts on the browser's own style, which the console's reset takes away. */
+@layer base {
+  .excalidraw,
+  .excalidraw *,
+  .excalidraw *::before,
+  .excalidraw *::after {
+    all: revert-layer;
+  }
+}
+
+/* The editor puts its tools in front of each other by large numbers. Those count among themselves only: a window of Loop Now lies over all
+   of them. */
+.loop-now-drawing {
+  isolation: isolate;
+}
+
+.loop-now-drawing .excalidraw,
+.excalidraw.excalidraw-modal-container {
+  font-size: 16px;
+  line-height: normal;
+  letter-spacing: normal;
+  -webkit-font-smoothing: auto;
+}
+
+/* Loop Now's colors, corners and type for the editor's buttons and menus. What is drawn keeps Excalidraw's colors. */
+.excalidraw.excalidraw,
+.excalidraw.excalidraw.theme--dark {
+  --ui-font: var(--skin-font-sans);
+
+  --color-primary: var(--riso-blue);
+  --color-primary-hover: var(--cta-hover);
+  --color-primary-darker: var(--cta-hover);
+  --color-primary-darkest: var(--cta-hover);
+  --color-primary-light: var(--surface-active);
+  --color-primary-light-darker: var(--surface-active);
+  --color-brand-hover: var(--cta-hover);
+  --color-brand-active: var(--cta-hover);
+  --color-surface-primary-container: var(--surface-active);
+  --color-on-primary-container: var(--ink);
+  --color-selection: var(--riso-blue);
+  --select-highlight-color: var(--riso-blue);
+  --focus-highlight-color: var(--riso-blue-soft);
+
+  --color-on-surface: var(--ink);
+  --text-primary-color: var(--ink);
+  --popup-text-color: var(--ink);
+  --input-label-color: var(--ink-700);
+  --keybinding-color: var(--ink-500);
+  --icon-fill-color: var(--ink);
+  --link-color: var(--riso-blue);
+
+  --island-bg-color: var(--surface-float);
+  --popup-bg-color: var(--surface-float);
+  --popup-secondary-bg-color: var(--surface-subtle);
+  --sidebar-bg-color: var(--surface-float);
+  --default-bg-color: var(--surface-canvas);
+  --input-bg-color: var(--surface-control);
+  --input-border-color: var(--hairline-strong);
+  --input-hover-bg-color: var(--surface-hover);
+  --color-surface-lowest: var(--surface-float);
+  --color-surface-low: var(--surface-subtle);
+  --color-surface-mid: var(--surface-subtle);
+  --color-surface-high: var(--surface-hover);
+  --button-hover-bg: var(--surface-hover);
+  --button-active-bg: var(--surface-active);
+  --default-border-color: var(--hairline);
+  --dialog-border-color: var(--hairline);
+  --sidebar-border-color: var(--hairline);
+  --color-border-outline-variant: var(--hairline-strong);
+
+  --border-radius-md: var(--skin-radius-ticket);
+  --border-radius-lg: var(--skin-radius-card);
+  --shadow-island: 0 0 0 1px var(--hairline), 0 1px 3px rgb(0 0 0 / 0.06);
+  --modal-shadow: var(--dialog-shadow);
+}
+
+/* Shape libraries, and the links to Excalidraw's own sites. */
+.excalidraw .default-sidebar-trigger,
+.excalidraw .HelpDialog__header {
+  display: none;
+}
+
+/* The tool that puts a web page into the drawing: nothing of other sites. The entry for Mermaid carries the same test id and comes last. */
+.excalidraw [data-testid='toolbar-embeddable']:has(+ [data-testid]) {
+  display: none;
+}
+
+/* The heading above that last entry exists in English only: a line in its place. */
+.excalidraw .App-toolbar__extra-tools-dropdown .dropdown-menu-container > div[style*='font-weight'] {
+  height: 1px;
+  overflow: hidden;
+  font-size: 0 !important;
+  background: var(--hairline);
+}
+
+/* The menu of a narrow editor is kept inside of the window; the panel ends a little before that. */
+.excalidraw .App-toolbar__extra-tools-dropdown.dropdown-menu--mobile {
+  width: auto;
+  margin-inline-end: 16px;
+}
+
+/* The keys in the list of shortcuts: quiet, not in the color of what is chosen. */
+.excalidraw .HelpDialog__key {
+  background: var(--surface-subtle);
+}
+
+/* Only to look at: a narrow editor shows its menu even without the rest of its tools. */
+.loop-now-drawing[data-view-only] .main-menu-trigger {
+  display: none;
+}

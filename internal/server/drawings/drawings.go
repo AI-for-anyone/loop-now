@@ -1,8 +1,6 @@
 // Package drawings keeps the drawings of the projects: Excalidraw files in the folder "drawings" of a project's context
 // folder, which people in the console, Agents and other programs change at the same time. The console's requests
 // (httpapi) and the Agents' tools use the same Service.
-//
-// So far this is the interface only: there are no drawings, and Create fails.
 package drawings
 
 import (

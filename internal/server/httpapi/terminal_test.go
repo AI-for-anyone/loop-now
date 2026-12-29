@@ -10,6 +10,8 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -359,6 +361,73 @@ func TestTheTerminalAtTheLocalDoor(t *testing.T) {
 	}
 	if code, reason := refusal(t, e.expect(403, "GET", "/terminals", nil)); code != "terminal_unavailable" || reason != "off" {
 		t.Fatalf("list while off: %s %s", code, reason)
+	}
+}
+
+// TestATerminalOfAnAgentStartsInItsFolder: in the folder the person picked, else the Agent's own (made when it is not
+// there yet); a picked folder that is gone is an error, never another folder.
+func TestATerminalOfAnAgentStartsInItsFolder(t *testing.T) {
+	e := newEnv(t)
+	e.enableTerminal(withTerminal(t, e, true, httpapi.TerminalSetup{}))
+	picked, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	picked = filepath.Join(picked, "site")
+	if err := os.Mkdir(picked, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	model := map[string]any{"provider": "anthropic", "modelId": "claude-x"}
+	with := decode[apitypes.Agent](t, e.expect(201, "POST", e.agents(), map[string]any{"name": "with", "model": model, "workingDirectory": picked}))
+	without := decode[apitypes.Agent](t, e.expect(201, "POST", e.agents(), map[string]any{"name": "without", "model": model}))
+	own := decode[apitypes.FolderLocation](t, e.expect(200, "GET", "/agents/"+without.ID.String()+"/folder", nil))
+	if err := os.RemoveAll(own.Path); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		agent uuid.UUID
+		dir   string
+	}{{with.ID, picked}, {without.ID, own.Path}} {
+		info := decode[terminal.Info](t, e.expect(201, "POST", "/terminals", map[string]any{"agentId": c.agent}))
+		if info.AgentID == nil || *info.AgentID != c.agent {
+			t.Fatalf("whose terminal: %+v", info)
+		}
+		client, err := dialTerminal(t, e.srv.URL, info.ID, http.Header{"Origin": {e.srv.URL}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		real, err := filepath.EvalSymlinks(c.dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := client.conn.WriteBinary([]byte("echo \"at=$(pwd -P)=\"\n")); err != nil {
+			t.Fatal(err)
+		}
+		client.waitOutput("at=" + regexp.QuoteMeta(real) + "=")
+	}
+	if plain := decode[terminal.Info](t, e.expect(201, "POST", "/terminals", nil)); plain.AgentID != nil {
+		t.Fatalf("a terminal of nobody: %+v", plain)
+	}
+
+	e.expect(404, "POST", "/terminals", map[string]any{"agentId": uuid.New()})
+	e.expect(422, "POST", "/terminals", map[string]any{"agentId": "/etc"}, "X-Contract-Invalid-Request", "1")
+	// A file in its place is no folder either.
+	if err := os.RemoveAll(picked); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if code, _ := refusal(t, e.expect(409, "POST", "/terminals", map[string]any{"agentId": with.ID})); code != "working_folder_missing" {
+			t.Fatalf("folder gone: %s", code)
+		}
+		if err := os.WriteFile(picked, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list := decode[struct {
+		Terminals []terminal.Info `json:"terminals"`
+	}](t, e.expect(200, "GET", "/terminals", nil))
+	if len(list.Terminals) != 3 {
+		t.Fatalf("nothing opened somewhere else: %+v", list)
 	}
 }
 

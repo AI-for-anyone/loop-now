@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { taskMessageProjection, taskMessageRows } from '@/features/tasks/message-projection'
-import { type InfiniteData, keepPreviousData, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { type InfiniteData, keepPreviousData, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient, type QueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { api, call, type Schemas } from './client'
 import type { paths } from './schema.gen'
 import { sleepProjections } from '@/features/sleep/projection'
@@ -103,9 +103,8 @@ export function useAllProjectTaskCounts(projectIds: readonly string[]) {
     isPending: results.some((result) => result.isPending),
   }
 }
-export function useTask(taskId: string, enabled = true) {
-  const client = useQueryClient()
-  return useQuery({ queryKey: taskKeys.detail(taskId), enabled, queryFn: async ({ signal }) => {
+function taskQuery(client: QueryClient, taskId: string) {
+  return { queryKey: taskKeys.detail(taskId), queryFn: async ({ signal }: { signal: AbortSignal }) => {
     const store = sleepProjections(client)
     const read = () => call(api.GET('/tasks/{taskId}', { signal, params: { path: { taskId } } }))
     let detail = await read()
@@ -113,8 +112,19 @@ export function useTask(taskId: string, enabled = true) {
     // instead of inventing workflow state from an instance sleep projection.
     if (detail.task.version < store.taskVersion(taskId) && !store.currentTask(taskId)) detail = await read()
     return store.task(detail)
-  } })
+  } }
 }
+export function useTask(taskId: string, enabled = true) {
+  const client = useQueryClient()
+  return useQuery({ ...taskQuery(client, taskId), enabled })
+}
+// The number and title of a few tasks, also of those that have ended (the lists of tasks under way leave them out).
+export function useTaskNames(taskIds: readonly string[]): ReadonlyMap<string, Pick<Schemas['TaskSummary'], 'number' | 'title'>> {
+  const client = useQueryClient()
+  return useQueries({ queries: [...new Set(taskIds)].map((taskId) => taskQuery(client, taskId)), combine: taskNames })
+}
+const taskNames = (results: UseQueryResult<Schemas['TaskDetail']>[]) =>
+  new Map(results.flatMap(({ data }) => (data ? [[data.task.id, { number: data.task.number, title: data.task.title }] as const] : [])))
 type MessageHistory = InfiniteData<Schemas['TaskMessagePage'], string | null> & { retainedMessages: Schemas['TaskMessage'][] }
 // A partial HTTP page is not a deletion list. Retain previously observed IDs,
 // updating their full entity only from the next serialized HTTP result.

@@ -1,4 +1,4 @@
-import { useImperativeHandle, useRef, type Ref } from 'react'
+import { useImperativeHandle, useRef, type ReactNode, type Ref } from 'react'
 import { LoaderCircleIcon } from 'lucide-react'
 import type { Schemas } from '@/api/client'
 import { AskTile } from '@/components/AskMarks'
@@ -17,12 +17,13 @@ import { useQuestionAsk } from './useQuestionAsk'
 
 type Message = Schemas['InboxMessage']
 
-// The question in full: its text as Markdown, and its images.
-export function QuestionText({ message, folder, className }: { message: Message; folder?: ReplyFolderContext; className?: string }) {
+// The question (or a message that asks nothing) in full: its text as Markdown, its images, and what else belongs to it.
+export function QuestionText({ message, folder, className, children }: { message: Message; folder?: ReplyFolderContext; className?: string; children?: ReactNode }) {
   return (
     <div className={cn('min-w-0 overflow-y-auto text-[13px] leading-5 text-ink-700 [&_.markdown]:!text-[13px] [&_.markdown]:!leading-5', className)}>
       <Markdown text={message.text} folder={folder} />
       <MessageImages images={message.images} />
+      {children}
     </div>
   )
 }

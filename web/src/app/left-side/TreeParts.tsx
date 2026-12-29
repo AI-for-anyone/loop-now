@@ -20,7 +20,7 @@ export function DropLine({ drag, list }: { drag: SidebarDrag | null; list: strin
   )
 }
 
-// Move up / Move down in a row's ⋯ menu: the way to reorder from the keyboard and on a phone.
+// Move up / Move down in a row's ⋯ menu, where a row cannot be dragged: on a phone and on any other touch screen.
 export function MoveItems({ reorder, list, index, count }: { reorder: SidebarReorder; list: string; index: number; count: number }) {
   return (
     <>

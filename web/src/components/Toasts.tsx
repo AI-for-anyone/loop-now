@@ -37,6 +37,18 @@ export function Toasts() {
               </>
             )}
           </p>
+          {toast.action && (
+            <button
+              type="button"
+              onClick={() => {
+                toast.action?.run()
+                toastStore.dismiss(toast.id)
+              }}
+              className="shrink-0 cursor-pointer rounded-[4px] font-semibold text-riso-blue outline-none hover:underline hover:underline-offset-2 focus-visible:shadow-focus"
+            >
+              {toast.action.label}
+            </button>
+          )}
           <button
             type="button"
             aria-label={t.common.close}

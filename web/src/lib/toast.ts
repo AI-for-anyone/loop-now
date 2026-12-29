@@ -1,6 +1,6 @@
 // Toast: a short message in the top right that disappears on its own after a few seconds (e.g. the result returned by a plugin action
 // button). Hovering pauses auto-dismiss, and the stack is capped to avoid covering the viewport.
-export type Toast = { id: number; text: string; link?: { href: string; label: string } }
+export type Toast = { id: number; text: string; link?: { href: string; label: string }; action?: { label: string; run: () => void } }
 
 const LIFETIME_MS = 6000
 const MAX_VISIBLE = 5
@@ -40,9 +40,9 @@ export const toastStore = {
       listeners.delete(listener)
     }
   },
-  show(text: string, link?: Toast['link']) {
+  show(text: string, link?: Toast['link'], action?: Toast['action']) {
     const id = nextId++
-    const next = [...toasts, { id, text, ...(link ? { link } : {}) }]
+    const next = [...toasts, { id, text, ...(link ? { link } : {}), ...(action ? { action } : {}) }]
     if (next.length > MAX_VISIBLE) {
       const evicted = next.slice(0, next.length - MAX_VISIBLE)
       for (const item of evicted) clearTimer(item.id)

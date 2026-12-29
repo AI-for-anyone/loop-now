@@ -602,7 +602,8 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 	// own); it works on macOS in a logged-in desktop session.
 	a.API.PathPicker = &pathpicker.Picker{Log: log}
 	a.API.Browser = a.Browser
-	a.API.Drawings = &drawings.Service{Store: a.Store}
+	a.API.Drawings = &drawings.Service{Store: a.Store, Events: a.Coord, ContextDir: contextDir, KeepDir: filepath.Join(platformDir, "drawings"), Log: log}
+	a.Config.ProjectRemoved = a.API.Drawings.ProjectDeleted
 	a.API.DrawingActions = &drawingactions.Service{Store: a.Store}
 	// Importing conversations reads only Claude Code's and Codex's conversation records on this computer.
 	a.API.ConvImport = &convimport.Service{Store: a.Store, ClaudeProjects: a.Executor.ClaudeProjectsDir, CodexHome: a.Executor.CodexHome,
@@ -721,6 +722,7 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 	if err = a.Tasks.Start(ctx); err != nil {
 		return a, err
 	}
+	a.API.Drawings.Start()
 	a.Maintenance = maintenance.Start(a.Store, maintenance.Options{BackupDir: cfg.BackupDir, BackupKeep: cfg.BackupKeep}, log)
 
 	a.Conv.StartSleepMaintenance(cfg.SleepScanInterval, cfg.SleepScanBatch, func(id uuid.UUID) {
@@ -882,6 +884,9 @@ func (a *App) Shutdown(ctx context.Context) error {
 	}
 	if a.Executor != nil {
 		errs = append(errs, a.Executor.Shutdown(ctx))
+	}
+	if a.API != nil && a.API.Drawings != nil {
+		a.API.Drawings.Close(ctx) // after the Agents, who draw too
 	}
 	if a.readyWritten {
 		_ = os.Remove(a.Cfg.ReadyFile)

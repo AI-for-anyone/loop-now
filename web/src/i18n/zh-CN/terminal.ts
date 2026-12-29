@@ -22,7 +22,9 @@ export const terminal = {
   empty: {
     title: '还没有打开的终端',
     body: '终端在这台电脑上运行你的登录 shell，就像 SSH 登录进来。断了线它还在，再打开就接上；24 小时没人连着才自动结束。',
+    bodyAgent: '终端开在这个 Agent 的工作文件夹里，用的是你的登录 shell。断了线它还在，再打开就接上；24 小时没人连着才自动结束。',
     open: '打开终端',
+    all: '看所有终端',
   },
   status: {
     connecting: '正在连接…',

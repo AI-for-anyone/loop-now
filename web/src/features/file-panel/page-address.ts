@@ -5,6 +5,7 @@ import type { PanelPageAddress } from './panel-context'
 export interface PanelPage {
   address: PanelPageAddress
   visit: number
+  opened: number
   setAddress: (address: PanelPageAddress) => void
 }
 
@@ -23,6 +24,8 @@ export function usePageAddress() {
     // Another one for each link that opened the page, also the same link again. In the panel the page stays open, so this is what tells
     // it that it was asked to go somewhere.
     visit: page ? String(page.visit) : location.key,
+    // How often the page was opened in the panel; 0 where it has the window's address.
+    opened: page?.opened ?? 0,
     // Replaces ?search; the #section goes.
     replaceSearch: (next: URLSearchParams) => {
       const text = `?${next.toString()}`

@@ -47,6 +47,11 @@ export function installOutput(hooks: OutputHooks): Output {
   const rawErr = process.stderr.write.bind(process.stderr) as (s: string, cb?: WriteCallback) => boolean
   const partial = new Map<string, string>()
 
+  // Both pipes lead to the server; when one of them fails, the server is gone and there is nobody left to tell. End
+  // without a word: reported like any other error, the failure would be written to the broken pipe, fail again, and so
+  // on for ever.
+  for (const stream of [process.stdout, process.stderr]) stream.on('error', () => process.exit(1))
+
   const pluginWrite = (plugin: string, text: string) => {
     const lines = ((partial.get(plugin) ?? '') + text).split('\n')
     const rest = lines.pop() ?? ''

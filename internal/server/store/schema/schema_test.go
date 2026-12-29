@@ -87,9 +87,9 @@ func TestBaselineShape(t *testing.T) {
 	// door setting and device sessions; migration 20 drops the plugin grants and the extension dialogs; migration 26
 	// drops the six model account tables and adds model_accounts_retired; migration 27 adds browser_site_grants and
 	// migration 28 tool_images; migration 29 terminal_settings and terminal_usage; migration 31 model_calls; migration 34
-	// agent_activity.
-	if len(ts) != 99 {
-		t.Errorf("%d tables in total, want 99", len(ts))
+	// agent_activity; migration 36 drawings, drawing_elements and drawing_versions.
+	if len(ts) != 102 {
+		t.Errorf("%d tables in total, want 102", len(ts))
 	}
 	for _, name := range eventsTables {
 		var n int

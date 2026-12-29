@@ -28,21 +28,25 @@ export const leftSide = {
     more: (count: number) => `还有 ${count} 个`,
     less: '收起',
     shortcut: (mac: boolean) => (mac ? '⌘J' : 'Ctrl+J'),
-    kinds: { approval: '要你批准', question: '问你' },
+    kinds: { approval: '要你批准', question: '问你', message: '一条消息' },
     wants: { command: '想运行命令', file_change: '想改文件', tool: '想用工具', network: '想访问网络', other: '想做一件事', manage: '想改项目或 Agent' },
     inTask: (who: string, number: number) => `${who} · #${number}`,
     from: (who: string, what: string) => `${who} · ${what}`,
+    // The second line of a message that asks nothing, which tells it from a question. In its row the words stand on their own, so that
+    // a long name is cut and not they.
+    wroteWords: '发来消息',
+    wrote: (who: string, task: string | null) => (task ? `${who} 发来消息 · ${task}` : `${who} 发来消息`),
   },
   // One line on what an Agent does now or did last.
   line: {
     approval: '停住了，要你批准',
-    approvalInTask: (number: number) => `停在 #${number}，要你批准`,
     question: '等你回答',
-    questionInTask: (number: number) => `停在 #${number}，等你回答`,
     command: (text: string) => `在跑 ${text}`,
     tool: (text: string) => `在用 ${text}`,
     thinking: '在想',
+    // What it does in a task, for the tooltip.
     inTask: (number: number, step: string) => (step ? `在做 #${number}：${step}` : `在做 #${number}`),
+    waitsInTask: (number: number, step: string) => (step ? `停在 #${number}：${step}，等你` : `停在 #${number}，等你`),
     failed: (text: string | null) => (text ? `没做完：${text}` : '没做完'),
     restarted: '服务重启，回复断了',
     done: '做完了',
@@ -103,6 +107,11 @@ export const leftSide = {
     write: '或者自己写一句',
     writeOnly: '写下你的回答',
     send: '发送',
+    wrote: (who: string) => `${who} 发来消息`,
+    writeBack: '回一句',
+    gotIt: '知道了',
+    sent: (words: string) => `已发送：${words}`,
+    stepClosed: '这一步现在收不到消息，这句话没有发出去。',
     position: (index: number, total: number) => `${index} / ${total}`,
     loading: '正在读取…',
     gone: '这件事已经不用你管了。',
@@ -113,6 +122,4 @@ export const leftSide = {
     questionPointer: '在下面等你回答',
     writeHint: '在下面写你的回答',
   },
-  // The account menu: a dot on its row while messages from outside wait.
-  outside: (count: number) => `外面来了 ${count} 条新消息`,
 } as const
