@@ -24,9 +24,8 @@ name: release
 # electron-builder packs and signs the arm64 app without starting it. What an Intel Mac cannot do is start the arm64 server: the job
 # smoke-mac has that done, once, with the finished archive, while the app is packaged. It runs on Linux and starts smoke-mac.yml, which
 # asks GitHub for an arm64 Mac, again and again until one came (scripts/release/smoke-mac.sh): nobody has to re-run anything. There is no
-# Release without it. When GitHub had no machine for another job, let the run end, then
-#   gh run rerun <run id> --failed
-# runs that job and the ones after it, and nothing that has already succeeded.
+# Release without it. When GitHub had no machine for another job, the job "no machine came" has that job and the ones after it run again
+# once the run has ended (release-again.yml), up to five times; what has already succeeded does not run again.
 #
 # When Apple is slow. Apple can take hours to notarize, a day for a new team. The macOS job sends the signed app to Apple and
 # waits at most 20 minutes for each answer (desktop/scripts/notarize.js). Without one it ends "waiting for Apple": the run
@@ -456,6 +455,30 @@ jobs:
             sleep 30
           done
           echo "::notice title=Waiting for Apple::The macOS files of $version wait for Apple's notarization; what was signed and sent is saved. Do not re-run this run: it started notarization-check.yml, which asks Apple every hour about $version and starts the pick-up once Apple answers. By hand: $by_hand"
+
+  # GitHub had no machine for one of the jobs and cancelled it after 15 minutes (see "Which Mac does what" at the top): release-again.yml has
+  # it run again once this run has ended. Not when a job failed: that is for a person to look at. A pick-up that got no Mac too.
+  again:
+    name: no machine came
+    needs: [notes, build, smoke-mac, desktop-mac, desktop-win, android]
+    if: ${{ !cancelled() && contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'failure') && github.run_attempt < 6 }}
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ github.ref_name }}
+        run: |
+          for attempt in 1 2 3; do
+            if gh workflow run release-again.yml --repo "$GITHUB_REPOSITORY" --ref "$REF" -f run="$GITHUB_RUN_ID"; then break; fi
+            if [ "$attempt" = 3 ]; then
+              echo "::error::GitHub had no machine for a job, and release-again.yml could not be started. Run it again: gh run rerun $GITHUB_RUN_ID --failed"
+              exit 1
+            fi
+            sleep 30
+          done
+          echo "::notice title=No machine came::GitHub had no machine for a job of this run. It runs again by itself once this run has ended."
 
   # Desktop app (Windows x64): put the windows/amd64 server release (the loop-server.exe set) into resources\server and produce the NSIS installer,
   # its blockmap and latest.yml (the update info electron-updater reads on Windows). Unsigned: SmartScreen shows "Run anyway".
