@@ -70,7 +70,7 @@ export function DrawingView({ drawingId, shown = true, back }: { drawingId: stri
   if (!session || !state.content) return state.phase === 'waiting' ? <DrawingNote title={text.waiting} /> : <Loading />
   if (!editor) return <Loading />
   return (
-    <div className="relative h-full">
+    <div className="group/view relative h-full">
       <editor.default
         session={session}
         content={state.content}
@@ -85,9 +85,10 @@ export function DrawingView({ drawingId, shown = true, back }: { drawingId: stri
           <AgentsDrawing agents={state.agentsDrawing} />
         </div>
       </div>
+      {/* Above what the editor has at its bottom: two rows of tools when it is narrow, else buttons in both corners. */}
       {taskId && (
         <div className="@container pointer-events-none absolute inset-x-0 bottom-0 z-10">
-          <div className={cn('flex justify-center px-3 pb-3', !phone && 'pb-[68px] @min-[1100px]:pb-4')}>
+          <div className={cn('flex justify-center px-3 pb-3', !phone && 'pb-[68px] group-has-[.excalidraw--mobile]/view:pb-[126px] @min-[1100px]:pb-4')}>
             <TaskSlip key={taskId} taskId={taskId} changedAt={drawing?.updatedBy.kind === 'platform' ? drawing.updatedAt : undefined} />
           </div>
         </div>

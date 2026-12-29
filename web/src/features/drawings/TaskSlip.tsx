@@ -63,8 +63,8 @@ export function TaskSlip({ taskId, changedAt }: { taskId: string; changedAt?: st
           <StepRing steps={data.task.status === 'completed' ? steps.map((step) => ({ ...step, state: 'done' })) : steps} tone={state.tone} />
           <div className="min-w-0">
             <p className="text-[13px] leading-5 font-medium [overflow-wrap:anywhere]">{words.label(data.task.number, data.task.title)}</p>
-            <p className={cn('flex min-w-0 items-center gap-1.5 text-[12px] leading-4 text-ink-500', state.tone === 'wait' && 'text-attention-text', state.tone === 'failed' && 'text-red-text')}>
-              {(state.tone === 'wait' || state.tone === 'failed') && <AlarmDot tone={state.tone} />}
+            <p className={cn('flex min-w-0 items-baseline gap-1.5 text-[12px] leading-4 text-ink-500', state.tone === 'wait' && 'text-attention-text', state.tone === 'failed' && 'text-red-text')}>
+              {(state.tone === 'wait' || state.tone === 'failed') && <AlarmDot tone={state.tone} className="mt-1 self-start" />}
               {data.task.endedAt === null && steps.length > 0 && (
                 <span title={words.steps(done, steps.length)} className="shrink-0 tabular-nums">
                   {done}/{steps.length}
