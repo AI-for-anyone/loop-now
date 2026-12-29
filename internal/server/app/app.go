@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -43,6 +44,7 @@ import (
 	"loop-now/internal/server/db"
 	"loop-now/internal/server/devices"
 	"loop-now/internal/server/drawingactions"
+	"loop-now/internal/server/drawinghelper"
 	"loop-now/internal/server/drawings"
 	"loop-now/internal/server/executor/local"
 	"loop-now/internal/server/folders"
@@ -110,6 +112,8 @@ type App struct {
 	// entry point is configured, and is nil otherwise.
 	Plugins    *plugins.Service
 	PluginHost *pluginhost.Supervisor
+	// DrawingHelper is the program that draws for Agents and makes pictures of drawings; it runs while it is needed.
+	DrawingHelper *drawinghelper.Helper
 
 	listener net.Listener
 	// readyWritten records that this process wrote the ready file, which must be removed on exit.
@@ -569,6 +573,7 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 	} else {
 		log.Info("no console files on the server; serving the API only (use vite in development, or set " + config.EnvWebDir + ")")
 	}
+	a.DrawingHelper = newDrawingHelper(cfg, res, console, log)
 	a.API = &httpapi.Server{Hooks: appHooks{a}, CLIImport: a.CLIImport, CLIVerification: a.CLIVerification, CLIAuth: a.CLIAuth, ProjectCredentials: projectCredentials,
 		O: httpapi.Options{
 			AllowedHosts: cfg.AllowedHosts, ConsoleOrigins: cfg.ConsoleOrigins, Console: webui.Handler(console), SSEKeepalive: cfg.SSEKeepalive, TaskEventPoll: cfg.TaskEventPoll, Defaults: defaults,
@@ -860,6 +865,9 @@ func (a *App) Shutdown(ctx context.Context) error {
 	if a.PluginHost != nil {
 		errs = append(errs, a.PluginHost.Stop(ctx))
 	}
+	if a.DrawingHelper != nil {
+		errs = append(errs, a.DrawingHelper.Stop(ctx))
+	}
 	if a.Tasks != nil {
 		errs = append(errs, a.Tasks.Stop(ctx))
 	}
@@ -995,6 +1003,19 @@ func (a *App) assemblePlugins(cfg *config.Config, res *preflight.Resolved, log *
 		Specs: a.Plugins.Specs, Log: log.With("component", "plugin-host")})
 	a.Plugins.Host = a.PluginHost
 	return nil
+}
+
+// newDrawingHelper prepares the program that draws for Agents; it starts with the first request. Like the plugin host it
+// has a folder of its own under the work root and little of the server's environment. console has the editor's fonts.
+func newDrawingHelper(cfg *config.Config, res *preflight.Resolved, console fs.FS, log *slog.Logger) *drawinghelper.Helper {
+	dir := filepath.Join(res.WorkRoot, "platform", "drawing-helper")
+	o := drawinghelper.Options{Dir: dir, Env: append(execenv.Base(dir, ""), "HOME="+dir, "LANG=C.UTF-8"), Console: console, Log: log.With("component", "drawing-helper")}
+	if cfg.DrawingHelper == "" {
+		log.Info("no drawing program configured; Agents cannot draw", "env", config.EnvDrawingHelper)
+	} else {
+		o.Command = drawinghelper.Command(res.NodeBin, cfg.DrawingHelper)
+	}
+	return drawinghelper.New(o)
 }
 
 // agentURL returns the address of the Agent-only API injected into Pi. Pi and the server run on the same machine: when
