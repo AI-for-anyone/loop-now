@@ -184,6 +184,7 @@ func (s *Service) write(ctx context.Context, e *entry, d store.Drawing, root *os
 		}
 		e.was.note(before, ed.changed, settings, now)
 		s.tellContent(e, next, ed)
+		s.broughtBack(next, before, ed.changed)
 		s.draws(e, actorOf(by))
 	}
 	return next, nil

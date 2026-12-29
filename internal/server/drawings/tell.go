@@ -104,6 +104,20 @@ func (s *Service) cameBack(d store.Drawing) {
 	}
 }
 
+// broughtBack tells CameBack when a change of somebody else than the platform brought deleted elements of a progress drawing
+// back: they are as they were when they were deleted.
+func (s *Service) broughtBack(d store.Drawing, before *scene, changed []*element) {
+	if !d.Progress || d.By.Kind == ActorPlatform || before == nil {
+		return
+	}
+	for _, e := range changed {
+		if old := before.elements[e.id]; old != nil && old.deleted && !e.deleted {
+			s.cameBack(d)
+			return
+		}
+	}
+}
+
 // tellContent sends a change of the content.
 func (s *Service) tellContent(e *entry, d store.Drawing, change edit) {
 	v := ContentChanged{Revision: d.Revision, ClientID: change.client, By: actorOf(d.By), RestoredVersionID: change.restored, Elements: raws(change.changed)}

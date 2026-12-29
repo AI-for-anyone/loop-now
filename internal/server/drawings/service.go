@@ -37,7 +37,8 @@ type Service struct {
 	Log        *slog.Logger
 	Now        func() time.Time // time.Now when nil
 	// CameBack hears of a drawing that was deleted, or whose file was gone or could not be read, and is there again, and
-	// of one that went back to an old version. It is called in the middle of that, so it must not wait for the Service.
+	// of one that went back to an old version. Of a progress drawing it also hears when somebody brings back a deleted
+	// element, as undo does. It is called in the middle of that, so it must not wait for the Service.
 	CameBack func(Drawing)
 
 	mu           sync.Mutex

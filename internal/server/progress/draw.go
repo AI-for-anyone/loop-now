@@ -421,6 +421,19 @@ func (st *state) allTiles(f facts) []*tile {
 	return out
 }
 
+// saidInChinese reports whether what the Manager said of the drawing itself is in Chinese. It counts as long as no card
+// tells the language.
+func (st *state) saidInChinese() bool {
+	texts := []string{st.Note}
+	if st.Title != nil {
+		texts = append(texts, *st.Title)
+	}
+	for _, h := range slices.Concat(st.Columns, st.Rows) {
+		texts = append(texts, h.Title)
+	}
+	return slices.ContainsFunc(texts, hasChinese)
+}
+
 // table says what is to be drawn.
 func (st *state) table(f facts) *table {
 	t := &table{}
@@ -438,7 +451,7 @@ func (st *state) table(f facts) *table {
 		}
 	}
 	if !st.LanguageSet {
-		if len(words) == 0 && st.Language == "" && f.Chinese {
+		if len(words) == 0 && st.Language == "" && (f.Chinese || st.saidInChinese()) {
 			st.Language = "zh"
 		} else {
 			st.Language = language(st.Language, words)

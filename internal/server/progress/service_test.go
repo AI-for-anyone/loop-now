@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -260,6 +261,16 @@ func TestNotMadeForThePast(t *testing.T) {
 	e.look()
 	if e.element("progress-task-20") != nil || e.element("progress-task-26") == nil {
 		t.Error("finished cards of more than a week ago are still there")
+	}
+}
+
+// Without any card yet the rows the Manager named say which language it is. check-english: zh (a Chinese row)
+func TestChineseRowsWithoutCards(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.set(`{"rows":[{"id":"r","title":"外观"}],"create":true}`)
+	if name := e.all()[0].Name; name != "进度" {
+		t.Errorf("its name is %q", name)
 	}
 }
 
@@ -835,6 +846,40 @@ func TestUnreadableFile(t *testing.T) {
 	e.look()
 	if e.element("progress-task-2") == nil || back != 1 {
 		t.Errorf("it does not go on (told %d times that it is back)", back)
+	}
+}
+
+// Someone deletes a card, its task goes on, and undo brings the card back as it was: it says at once how the task stands.
+func TestCardComesBack(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	r := e.task("One")
+	e.task("Two")
+	e.look()
+	pieces := []string{"progress-task-1", "progress-words-task-1", "progress-step-task-1"}
+	var before []json.RawMessage
+	for _, id := range pieces {
+		f := maps.Clone(e.element(id).f)
+		f["version"] = 100.0
+		before = append(before, encode(f))
+		e.change(id, values{"isDeleted": true})
+	}
+	r.View.Nodes[0].StepID, r.View.Task.CurrentNodes[0].StepID = "check", "check"
+	e.write(r, false)
+	e.look()
+
+	e.s.ctx, e.s.every = nil, 50*time.Millisecond
+	e.s.Start()
+	defer e.s.Stop()
+	time.Sleep(200 * time.Millisecond) // the look at the start
+	e.d.CameBack = e.s.CameBack
+	if _, err := e.d.Apply(ctx, e.drawing().ID, drawings.Person(), drawings.Change{ClientID: "w", Elements: before}); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(10 * time.Second); !strings.Contains(e.element(pieces[2]).text("text"), "Check it"); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("the card says %q", e.element(pieces[2]).text("text"))
+		}
 	}
 }
 

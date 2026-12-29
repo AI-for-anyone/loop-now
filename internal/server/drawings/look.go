@@ -266,6 +266,7 @@ func (s *Service) takeFile(ctx context.Context, e *entry, d store.Drawing, root 
 	}
 	if changed {
 		s.tellContent(e, next, edit{scene: m.scene, changed: m.changed, settings: m.settings})
+		s.broughtBack(next, prior, m.changed)
 	}
 	return nil
 }
