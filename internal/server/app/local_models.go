@@ -22,8 +22,8 @@ func runtimeListsProvider(runtime, provider string) bool {
 	return agentruntime.ForProvider(provider).ID == runtime
 }
 
-// piFirstReadTimeout bounds the read of Pi's model list at startup, before anything is dispatched.
-const piFirstReadTimeout = 15 * time.Second
+// firstReadTimeout bounds the wait for Pi's and Claude Code's model lists at startup, before anything is dispatched.
+const firstReadTimeout = 15 * time.Second
 
 // localModelRefresher reads a local CLI's model list once at startup (unless it was read already), then every interval
 // until ctx ends (an interval of 0 reads it only once).
@@ -64,6 +64,24 @@ func (a *App) readCodexModels(ctx context.Context, models *modelcatalog.Registry
 			"loginRejected", list.LoginRejected)
 	}
 	return list.Cached
+}
+
+// readClaudeModels reads the models the local Claude Code offers its login once and puts them in the catalog, first
+// without the sizes that are not known yet, then with them; listed is called once the list is there, or cannot be read.
+// On failure (Claude Code not installed, signed out, too old) the catalog keeps the list it had: at startup the names
+// that follow the newest version.
+func (a *App) readClaudeModels(ctx context.Context, models *modelcatalog.Registry, listed func()) bool {
+	defer listed()
+	c, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	err := a.Executor.ClaudeModels(c, func(p modelcatalog.Provider) {
+		a.logListChange(agentruntime.ClaudeCode, models.SetLocalProviders(agentruntime.ClaudeCode, []modelcatalog.Provider{p}))
+		listed()
+	})
+	if err != nil {
+		a.Log.Debug("could not read the models of the local Claude Code", "err", err)
+	}
+	return false
 }
 
 // readPiModels reads the models the local Pi lists for its own login once and puts them in the catalog, one provider per
@@ -157,10 +175,10 @@ func (a *App) adoptLevelModels(ctx context.Context, provider string, list []mode
 	}
 }
 
-// localModelReader decides when a local CLI's model list (Codex's, Grok's, Antigravity's) is read again. Besides the reads at startup and on the timer, a read
+// localModelReader decides when a local CLI's model list is read again. Besides the reads at startup and on the timer, a read
 // of the model lists (the console opening a model picker) starts one in the background when the list is older than
 // maxAge, or than staleAge when the last read said it may be out of date; that read of the lists gets the list as it
-// is, the next one the new list. Only one read of Codex's list runs at a time.
+// is, the next one the new list. Only one read of a CLI's list runs at a time.
 type localModelReader struct {
 	maxAge, staleAge time.Duration
 	now              func() time.Time

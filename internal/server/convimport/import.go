@@ -404,8 +404,9 @@ func cutAfterLastTurn(path string) (bool, error) {
 	return true, f.Truncate(cut)
 }
 
-// model is the Agent's model: the conversation's last one when the runtime lists it (for Claude Code, the alias of its
-// family, such as opus for claude-opus-5-5), else the first model the runtime lists.
+// model is the Agent's model: for Claude Code the name of the family the conversation last ran on (opus for
+// claude-opus-5-5), which follows the newest version, since nobody chose to stay on that one; else the conversation's
+// last model when the runtime lists it, else the first model the runtime lists.
 func (s *Service) model(c Conversation) (string, string, error) {
 	rt, ok := agentruntime.ForImportedCLI(c.CLI)
 	if !ok || len(rt.Providers) == 0 {
@@ -420,17 +421,17 @@ func (s *Service) model(c Conversation) (string, string, error) {
 		return "", "", fmt.Errorf("%s lists no models on this computer; check that it is installed and signed in, then import again", runtime)
 	}
 	if c.Model != "" {
-		for _, m := range p.Models {
-			if m.ID == c.Model {
-				return provider, m.ID, nil
-			}
-		}
 		if c.CLI == CLIClaude {
 			parts := strings.Split(c.Model, "-")
 			for _, m := range p.Models {
-				if slices.Contains(parts, m.ID) {
+				if m.FollowsLatest != nil && slices.Contains(parts, m.ID) {
 					return provider, m.ID, nil
 				}
+			}
+		}
+		for _, m := range p.Models {
+			if m.ID == c.Model {
+				return provider, m.ID, nil
 			}
 		}
 	}

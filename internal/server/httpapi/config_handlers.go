@@ -101,6 +101,12 @@ func modelsOf(p modelcatalog.Provider) []apitypes.Model {
 	for _, m := range p.Models {
 		model := apitypes.Model{ID: m.ID, Name: m.Name, Reasoning: m.Reasoning, ContextWindow: m.ContextWindow, MaxTokens: m.MaxTokens, Input: m.Input, ThinkingLevels: m.ThinkingLevels, DefaultThinkingLevel: m.DefaultThinkingLevel,
 			DefaultServiceTier: m.DefaultServiceTier}
+		if f := m.FollowsLatest; f != nil {
+			model.FollowsLatest = &apitypes.ModelFollowsLatest{}
+			if f.Now != nil {
+				model.FollowsLatest.Now = &apitypes.ModelVersion{ID: f.Now.ID, Name: f.Now.Name}
+			}
+		}
 		for _, t := range m.ServiceTiers {
 			tier := apitypes.ModelServiceTier{ID: t.ID}
 			if t.Description != "" {

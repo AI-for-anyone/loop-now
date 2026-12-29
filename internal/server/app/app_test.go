@@ -82,7 +82,8 @@ func (w *world) start(mutate func(c *config.Config)) *server {
 	if logTo == nil {
 		logTo = io.Discard
 	}
-	opts := app.Options{Listener: ln, HomeDirs: []string{"/nonexistent-home"}, PiBin: w.piBin}
+	// Without a claude of the test's own there is none: never the one of the computer the test runs on.
+	opts := app.Options{Listener: ln, HomeDirs: []string{"/nonexistent-home"}, PiBin: w.piBin, ClaudeBin: filepath.Join(w.t.TempDir(), "no-claude")}
 	if w.options != nil {
 		w.options(&opts)
 	}
