@@ -103,6 +103,15 @@ export function actAsPhone() {
   })
 }
 
+// A computer: its main pointer is a mouse or a trackpad, which can drag. Until the test ends; no other media query matches.
+export function actAsComputer() {
+  const original = window.matchMedia
+  window.matchMedia = ((query: string) => ({ matches: query === '(pointer: fine)', media: query, addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia
+  onTestFinished(() => {
+    window.matchMedia = original
+  })
+}
+
 // Opens the phone's drawer and gives its navigation. A page puts its own top bar up once it has loaded, so the button is pressed again when
 // it was replaced meanwhile.
 export async function openPhoneDrawer(user: UserEvent) {

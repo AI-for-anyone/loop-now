@@ -521,6 +521,33 @@ describe('A message to the person that asks nothing', () => {
       expect(new URL(link.getAttribute('href')!, window.location.href).pathname).toMatch(new RegExp(`${raw}$`))
     })
 
+    // A text file has a viewer in the panel; 1300 px leave room for the panel beside the page, 950 px do not.
+    const inWindow = async (width: number, text = '[Notes](notes.md)') => {
+      setWindowWidth(width)
+      const message = note(text)
+      const view = setup({ path: `/p/${project.name}/agents/${web.id}/chat`, messages: [message], handlers: [http.get(apiUrl(`/agents/${main.id}/folder/raw/*`), () => new HttpResponse('# Notes', { headers: { 'Content-Type': 'text/plain' } })), ...agentFiles] })
+      await waitingList()
+      await press(view.user)
+      return { ...view, message }
+    }
+
+    it('where the file lies over the page, the card closes when it opens one; the message still waits', async () => {
+      const { user, message, inbox } = await inWindow(950)
+      await user.click(await within(card()).findByRole('link', { name: 'Notes' }))
+      expect(await screen.findByRole('region', { name: 'Side panel' })).toBeInTheDocument()
+      expect(document.querySelector('[data-waiting-card]')).toBeNull()
+      expect(rowOf(message)).toBeInTheDocument()
+      expect(inbox.messages.find(({ id }) => id === message.id)!.readAt).toBeNull()
+    })
+
+    it('where the file stands beside the page, the card stays', async () => {
+      const { user, message } = await inWindow(1300)
+      await user.click(await within(card()).findByRole('link', { name: 'Notes' }))
+      expect(await screen.findByRole('region', { name: 'Side panel' })).toBeInTheDocument()
+      expect(document.querySelector('[data-waiting-card]')).toBeInTheDocument()
+      expect(rowOf(message)).toBeInTheDocument()
+    })
+
     it('a picture seen large lies over the card: closing it, or a click in it, leaves the card open', async () => {
       const { user } = setup({ messages: [note('![The overview](pic.png)')], handlers: agentFiles })
       await waitingList()
@@ -719,6 +746,20 @@ describe('A message to the person that asks nothing', () => {
     expect(await within(card()).findByRole('button', { name: 'Got it' })).toBeInTheDocument()
     expect(within(card()).queryByRole('textbox')).toBeNull()
     expect(within(card()).queryByRole('button', { name: /^Open/ })).toBeNull()
+  })
+
+  it('from outside: a path is text, a page of the console opens behind the card, which closes', async () => {
+    const message = note(`The build is done.\n\n[Report](report.html) · [Notes](/Users/me/notes.md) · [Tasks](/p/${project.name}/tasks)`, { from: externalParty(makeIdentity({ name: 'ci-bot' })) })
+    const { user, router } = setup({ messages: [message] })
+    await waitingList()
+    await press(user)
+    const link = await within(card()).findByRole('link', { name: 'Tasks' })
+    expect(within(card()).getAllByRole('link')).toEqual([link])
+    expect(within(card()).getByText('Notes')).toHaveAttribute('title', '/Users/me/notes.md')
+    await user.click(link)
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/p/${project.name}/tasks`))
+    expect(document.querySelector('[data-waiting-card]')).toBeNull()
+    expect(rowOf(message)).toBeInTheDocument()
   })
 
   it('one that arrives on the page it stands on is read there: the block does not come and go; not seen there, it comes after a while', async () => {

@@ -1,13 +1,14 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { reachability } from '@/api/client'
 import { routes } from '@/app/routes'
 import { apiUrl, defaultProject, errorBody, makeAgent, makeProject } from '@/test/api'
 import { projectBackend } from '@/test/projects'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
-import { sidebar } from '@/test/shell'
+import { actAsComputer, actAsPhone, openPhoneDrawer, sidebar } from '@/test/shell'
 import { t } from '@/i18n'
 
 const ROW = 36
@@ -118,7 +119,7 @@ describe('reordering the sidebar', () => {
     expect(state.requests.filter((r) => r.method === 'PUT')).toHaveLength(1)
   })
 
-  it('moves rows with Move up / Move down in the ⋯ menu, for projects, Agents and platform Agents', async () => {
+  it('on a touch screen wide enough for the left side, moves rows with Move up / Move down in the ⋯ menu, for projects, Agents and platform Agents', async () => {
     const { state, loopNow, web, main, verify, notes, digest } = setupTree()
     const user = userEvent.setup()
     renderRoutes(routes, `/p/${loopNow.name}`)
@@ -175,5 +176,153 @@ describe('reordering the sidebar', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'Move up' }))
     expect(await screen.findByText(t.shell.tree.reorderFailed)).toBeInTheDocument()
     await waitFor(() => expect(names(projects)).toEqual(['test-project', 'loop-now', 'open-design', 'sandbox']))
+  })
+
+  const itemsOf = async (user: ReturnType<typeof userEvent.setup>, button: HTMLElement) => {
+    await user.click(button)
+    const menu = await screen.findByRole('menu')
+    const items = [...menu.children].map((child) => (child.getAttribute('role') === 'separator' ? '—' : child.textContent))
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    return items
+  }
+  const MOVES = ['—', 'Move up', 'Move down']
+
+  it('on a computer the ⋯ menus do not offer what dragging does, and end without a line', async () => {
+    actAsComputer()
+    const { loopNow } = setupTree()
+    const user = userEvent.setup()
+    renderRoutes(routes, `/p/${loopNow.name}`)
+    const nav = sidebar()
+    expect(await itemsOf(user, await within(nav).findByRole('button', { name: 'Actions for loop-now-web' }))).toEqual(['Folder', 'Config', 'Inbox'])
+    expect(await itemsOf(user, await within(nav).findByRole('button', { name: 'Actions for notes-writer' }))).toEqual(['Folder', 'Config', 'Inbox'])
+    expect(await itemsOf(user, within(nav).getByRole('button', { name: 'Actions for sandbox' }))).toEqual(['Tasks', 'Project folder', 'Project settings', '—', 'New Agent'])
+  })
+
+  it.each([
+    ['the drawer of a phone', actAsPhone],
+    ['the drawer of a narrow window on a computer', actAsComputer],
+  ])('%s offers them for Agents, platform Agents and projects', async (_, actAs) => {
+    actAs()
+    const { loopNow } = setupTree()
+    const user = userEvent.setup()
+    renderRoutes(routes, `/p/${loopNow.name}`)
+    if (actAs === actAsComputer) await user.click(await screen.findByRole('button', { name: 'Open navigation' }))
+    const drawer = actAs === actAsPhone ? await openPhoneDrawer(user) : await screen.findByRole('dialog', { name: 'Main navigation' })
+    for (const name of ['loop-now-web', 'notes-writer', 'sandbox']) {
+      const items = await itemsOf(user, await within(drawer).findByRole('button', { name: `Actions for ${name}` }))
+      expect(items.slice(-3)).toEqual(MOVES)
+    }
+  })
+
+  describe('by keyboard, with the focus on a row', () => {
+    const said = () => sidebar().querySelector('[aria-live="polite"][data-moved]')!
+
+    it('⌥↓ and ⌥↑ move an Agent by one place, keep the focus and say the new place; at the ends nothing happens', async () => {
+      actAsComputer()
+      const { state, loopNow, web, main, verify } = setupTree()
+      const user = userEvent.setup()
+      const { router } = renderRoutes(routes, `/p/${loopNow.name}`)
+      const list = await within(sidebar()).findByRole('list', { name: t.shell.tree.projectAgents('loop-now') })
+      const row = await within(list).findByRole('link', { name: /^loop-now-web/ })
+      expect(row).toHaveAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown')
+      const puts = () => state.requests.filter((r) => r.method === 'PUT')
+      act(() => row.focus())
+      await user.keyboard('{Alt>}{ArrowUp}{/Alt}')
+      expect(said()).toBeEmptyDOMElement()
+
+      await user.keyboard('{Alt>}{ArrowDown}{/Alt}')
+      await waitFor(() => expect(names(list)).toEqual(['loop-now-main', 'loop-now-web', 'loop-now-verify']))
+      expect(said()).toHaveTextContent('loop-now-web is now 2 of 3')
+      expect(within(list).getByRole('link', { name: /^loop-now-web/ })).toHaveFocus()
+      await user.keyboard('{Alt>}{ArrowDown}{/Alt}')
+      await waitFor(() => expect(names(list)).toEqual(['loop-now-main', 'loop-now-verify', 'loop-now-web']))
+      expect(said()).toHaveTextContent('loop-now-web is now 3 of 3')
+      await user.keyboard('{Alt>}{ArrowDown}{/Alt}')
+      await user.keyboard('{Alt>}{ArrowUp}{/Alt}')
+      await waitFor(() => expect(names(list)).toEqual(['loop-now-main', 'loop-now-web', 'loop-now-verify']))
+      expect(within(list).getByRole('link', { name: /^loop-now-web/ })).toHaveFocus()
+      await waitFor(() =>
+        expect(puts().map((r) => r.body)).toEqual([
+          { agentIds: [main.id, web.id, verify.id] },
+          { agentIds: [main.id, verify.id, web.id] },
+          { agentIds: [main.id, web.id, verify.id] },
+        ]),
+      )
+      expect(router.state.location.pathname).toBe('/p/loop-now')
+
+      // Without ⌥, or with another key beside it, the arrows are not for the row.
+      await user.keyboard('{ArrowDown}{Shift>}{Alt>}{ArrowDown}{/Alt}{/Shift}')
+      expect(puts()).toHaveLength(3)
+    })
+
+    it('moves a platform Agent and a project too', async () => {
+      const { state, sandbox, loopNow, openDesign, notes, digest } = setupTree()
+      const user = userEvent.setup()
+      renderRoutes(routes, '/')
+      const platform = await within(sidebar()).findByRole('list', { name: 'Platform Agents' })
+      act(() => within(platform).getByRole('link', { name: /^daily-digest/ }).focus())
+      await user.keyboard('{Alt>}{ArrowUp}{/Alt}')
+      await waitFor(() => expect(state.requests).toContainEqual({ method: 'PUT', path: '/api/v1/platform/agents/order', body: { agentIds: [digest.id, notes.id] } }))
+
+      const projects = within(sidebar()).getByRole('list', { name: 'Projects' })
+      const row = within(projects).getByRole('link', { name: 'sandbox' })
+      expect(row).toHaveAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown')
+      act(() => row.focus())
+      await user.keyboard('{Alt>}{ArrowUp}{/Alt}')
+      await waitFor(() => expect(names(projects)).toEqual(['test-project', 'loop-now', 'sandbox', 'open-design']))
+      expect(said()).toHaveTextContent('sandbox is now 3 of 4')
+      expect(within(projects).getByRole('link', { name: 'sandbox' })).toHaveFocus()
+      await waitFor(() => expect(state.requests).toContainEqual({ method: 'PUT', path: '/api/v1/projects/order', body: { projectIds: [defaultProject.id, loopNow.id, sandbox.id, openDesign.id] } }))
+    })
+
+    it('pressed faster than the server answers, every press counts and the last order stays', async () => {
+      const { state, loopNow, openDesign, sandbox } = setupTree()
+      const waiting: (() => void)[] = []
+      const orders: string[][] = []
+      server.use(
+        http.put(apiUrl('/projects/order'), async ({ request }) => {
+          const { projectIds } = (await request.json()) as { projectIds: string[] }
+          orders.push(projectIds)
+          await new Promise<void>((resolve) => waiting.push(resolve))
+          state.projects = projectIds.map((id) => state.projects.find((project) => project.id === id)!)
+          return HttpResponse.json({ projects: state.projects })
+        }),
+      )
+      const user = userEvent.setup()
+      renderRoutes(routes, '/')
+      const projects = await within(sidebar()).findByRole('list', { name: 'Projects' })
+      act(() => within(projects).getByRole('link', { name: 'test-project' }).focus())
+      await user.keyboard('{Alt>}{ArrowDown}{/Alt}')
+      await waitFor(() => expect(names(projects)).toEqual(['loop-now', 'test-project', 'open-design', 'sandbox']))
+      await user.keyboard('{Alt>}{ArrowDown}{/Alt}')
+      await waitFor(() => expect(names(projects)).toEqual(['loop-now', 'open-design', 'test-project', 'sandbox']))
+
+      // The first answer comes only now, with the order the first press asked for.
+      await waitFor(() => expect(waiting).toHaveLength(1))
+      waiting[0]()
+      await waitFor(() => expect(waiting).toHaveLength(2))
+      expect(names(projects)).toEqual(['loop-now', 'open-design', 'test-project', 'sandbox'])
+      waiting[1]()
+      await waitFor(() => expect(state.projects.map(({ name }) => name)).toEqual(['loop-now', 'open-design', 'test-project', 'sandbox']))
+      expect(orders).toEqual([
+        [loopNow.id, defaultProject.id, openDesign.id, sandbox.id],
+        [loopNow.id, openDesign.id, defaultProject.id, sandbox.id],
+      ])
+      expect(names(projects)).toEqual(['loop-now', 'open-design', 'test-project', 'sandbox'])
+    })
+
+    it('does nothing while the server cannot be reached', async () => {
+      const reachable = vi.spyOn(reachability, 'isReachable').mockReturnValue(false)
+      onTestFinished(() => reachable.mockRestore())
+      const { state } = setupTree()
+      const user = userEvent.setup()
+      renderRoutes(routes, '/')
+      const projects = await within(sidebar()).findByRole('list', { name: 'Projects' })
+      act(() => within(projects).getByRole('link', { name: 'sandbox' }).focus())
+      await user.keyboard('{Alt>}{ArrowUp}{/Alt}')
+      expect(said()).toBeEmptyDOMElement()
+      expect(state.requests.filter((r) => r.method === 'PUT')).toHaveLength(0)
+    })
   })
 })

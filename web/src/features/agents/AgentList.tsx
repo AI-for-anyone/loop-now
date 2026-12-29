@@ -1,5 +1,5 @@
 import { HandIcon, MoonIcon, MoreHorizontal, SquareTerminalIcon } from 'lucide-react'
-import { useRef, useState, type DragEvent, type PointerEvent, type ReactNode, type Ref } from 'react'
+import { useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { DropdownMenu } from 'radix-ui'
 import { AgentAvatar } from '@/components/AgentAvatar'
@@ -102,7 +102,12 @@ export function SidebarSkeleton() {
   )
 }
 
-type RowHandle = { onPointerDown?: (event: PointerEvent<HTMLElement>) => void; onDragStart?: (event: DragEvent) => void }
+type RowHandle = {
+  onPointerDown?: (event: PointerEvent<HTMLElement>) => void
+  onDragStart?: (event: DragEvent) => void
+  onKeyDown?: (event: KeyboardEvent<HTMLElement>) => void
+  'aria-keyshortcuts'?: string
+}
 
 // The Agent's own pages in its row's menu.
 function PageItems({ onChoose }: { onChoose: (page: PanelPageKind) => void }) {
@@ -168,8 +173,12 @@ function RowMenu({
       <DropdownMenu.Portal>
         <DropdownMenu.Content side="bottom" align="end" sideOffset={4} collisionPadding={8} onCloseAutoFocus={onClosed} className={navMenuContentClass}>
           <PageItems onChoose={(page) => (chosen.current = page)} />
-          <DropdownMenu.Separator className="my-1 h-px bg-hairline" />
-          {children}
+          {children && (
+            <>
+              <DropdownMenu.Separator className="my-1 h-px bg-hairline" />
+              {children}
+            </>
+          )}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
@@ -180,7 +189,7 @@ function RowMenu({
 // say. All of it is about the Agent's own conversation. The status in words, what it does now or did last, and the tasks it works in are in
 // the tooltip and in the row's name for screen readers. The face has its color only while the Agent works on a reply, together with the
 // spinner at the right; which Agent is shown is told by the row's ground alone. The ⋯ button takes the place of the status while the pointer
-// is on the row, or the focus by keyboard. The li is a row of a reorderable list (data-reorder-item, see app/sidebar-drag.ts).
+// is on the row, or the focus by keyboard; on a touch screen it is always there, beside the status. The li is a row of a reorderable list (data-reorder-item, see app/sidebar-drag.ts).
 export function AgentRow({
   agent,
   scope,
@@ -205,10 +214,10 @@ export function AgentRow({
   onSelect?: () => void
   // The row is being dragged to a new place.
   dragging?: boolean
-  // What the row's link does when the row can be dragged (dragHandleProps).
+  // What the row's link does to move the row: dragging (dragHandleProps) and keys (moveKeyProps).
   handle?: RowHandle
-  // What the row's ⋯ menu has below the Agent's own pages.
-  menu: ReactNode
+  // What the row's ⋯ menu has below the Agent's own pages, if anything.
+  menu?: ReactNode
 }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const runtime = useRuntimeLookup().get(agent.runtime)
@@ -227,7 +236,7 @@ export function AgentRow({
         title={words.join('\n')}
         data-tone={state.tone}
         {...handle}
-        className={cn(sideRowClass(current), !current && (menuOpen ? 'bg-sidebar-hover' : 'group-hover/agent:bg-sidebar-hover'))}
+        className={cn(sideRowClass(current), 'pointer-coarse:pr-8', !current && (menuOpen ? 'bg-sidebar-hover' : 'group-hover/agent:bg-sidebar-hover'))}
       >
         <AgentAvatar size="xs" id={agent.id} mood={agentMood(agent)} className={cn(state.tone !== 'busy' && 'grayscale', !current && state.tone === 'rest' && 'opacity-75')} />
         <RowName tone={state.tone} current={current}>
@@ -238,7 +247,7 @@ export function AgentRow({
             </span>
           )}
         </RowName>
-        <span className={cn('transition-opacity group-hover/agent:opacity-0 group-has-[:focus-visible]/agent:opacity-0', menuOpen && 'opacity-0')}>
+        <span className={cn('transition-opacity not-pointer-coarse:group-hover/agent:opacity-0 not-pointer-coarse:group-has-[:focus-visible]/agent:opacity-0', menuOpen && 'not-pointer-coarse:opacity-0')}>
           <RowStatus
             state={state}
             count={agent.backgroundTaskCount}
@@ -258,7 +267,7 @@ export function AgentRow({
         open={menuOpen}
         onOpenChange={setMenuOpen}
         onSelect={onSelect}
-        className={cn('absolute top-1 right-1 size-6 rounded-[4px]', menuOpen ? 'opacity-100' : 'opacity-0 group-hover/agent:opacity-100 group-has-[:focus-visible]/agent:opacity-100')}
+        className={cn('absolute top-1 right-1 size-6 rounded-[4px]', menuOpen ? 'opacity-100' : 'opacity-0 pointer-coarse:opacity-100 group-hover/agent:opacity-100 group-has-[:focus-visible]/agent:opacity-100')}
       >
         {menu}
       </RowMenu>
