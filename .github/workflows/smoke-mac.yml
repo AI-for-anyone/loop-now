@@ -1,0 +1,49 @@
+name: smoke test on a Mac
+
+# Starts the macOS arm64 server of a run of release.yml once (scripts/release/smoke.sh), on an arm64 Mac. The job "smoke test
+# (darwin/arm64)" of that run starts this workflow and waits for it (scripts/release/smoke-mac.sh). It is a workflow of its own because
+# GitHub often has no arm64 Mac and cancels the job after 15 minutes: a job cannot be started again while its own run goes on, a run of
+# this workflow can, until there was a Mac. It asks for a Mac of each kind at once; the first that starts the server is enough.
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: The run of release.yml that built the server
+        required: true
+      server:
+        description: The server's artifact in that run, loop-now-<version>-darwin-arm64
+        required: true
+
+run-name: smoke test of ${{ inputs.server }}
+
+permissions:
+  contents: read
+  # The server archive of the other run.
+  actions: read
+
+jobs:
+  smoke:
+    name: ${{ matrix.mac }}
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-15, macos-26]
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.server }}
+          path: ${{ runner.temp }}/server
+          run-id: ${{ inputs.run }}
+          github-token: ${{ github.token }}
+      # scripts/release/smoke-mac.sh knows this step by its name: once it has begun, a job that did not pass is a server that did not start.
+      - name: start the server
+        env:
+          SERVER: ${{ inputs.server }}
+        run: |
+          cd "$RUNNER_TEMP/server"
+          shasum -a 256 -c "$SERVER.tar.gz.sha256"
+          tar -xzf "$SERVER.tar.gz"
+          "$GITHUB_WORKSPACE/scripts/release/smoke.sh" "$SERVER"
