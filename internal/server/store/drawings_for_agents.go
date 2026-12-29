@@ -74,3 +74,20 @@ func (s *Store) ShownDrawing(ctx context.Context, agent, instance uuid.UUID) (*u
 	}
 	return shown, err
 }
+
+// DrawingSeen returns the revision of a drawing after an Agent's last change of it; 0 when it never changed it.
+func (s *Store) DrawingSeen(ctx context.Context, drawing, agent uuid.UUID) (int64, error) {
+	var revision int64
+	err := s.Pool.QueryRow(ctx, `SELECT revision FROM drawing_agents WHERE drawing_id = $1 AND agent_id = $2`, drawing, agent).Scan(&revision)
+	if errors.Is(err, db.ErrNoRows) {
+		return 0, nil
+	}
+	return revision, err
+}
+
+// SetDrawingSeen keeps that revision.
+func (s *Store) SetDrawingSeen(ctx context.Context, drawing, agent uuid.UUID, revision int64) error {
+	_, err := s.Pool.Exec(ctx, `INSERT INTO drawing_agents (drawing_id, agent_id, revision) VALUES ($1, $2, $3)
+		ON CONFLICT (drawing_id, agent_id) DO UPDATE SET revision = max(revision, excluded.revision)`, drawing, agent, revision)
+	return err
+}
