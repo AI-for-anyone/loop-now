@@ -2,6 +2,7 @@ import { Navigate, useParams, useSearchParams } from 'react-router'
 import { counterpartOf, useConsoleThread } from '@/api/console-inbox'
 import { useProjects } from '@/api/queries'
 import { tasksPath, useTask } from '@/api/tasks'
+import { BarlessTop } from '@/components/PageHeader'
 import { currentNodesOf } from '@/features/tasks/workflow-steps'
 import { t } from '@/i18n'
 
@@ -17,18 +18,27 @@ export function InboxRedirect() {
   const taskId = search.get('task') ?? ref?.taskId ?? null
   if (!threadId) return <Navigate replace to="/" />
   if (taskId) return <TaskRedirect taskId={taskId} nodeRunId={ref?.taskId === taskId ? ref.nodeRunId : null} />
-  if (thread.isPending) return <p className="p-6 text-[14px] text-ink-500">{t.common.loading}</p>
+  if (thread.isPending) return <Loading />
   const party = counterpartOf(thread.data?.messages ?? [])
   if (party?.kind === 'agent' && party.id) return <Navigate replace to={`/agents/${party.id}/chat`} />
   if (party?.kind === 'external' && party.id) return <Navigate replace to={`/identities/${party.id}`} />
   return <Navigate replace to="/" />
 }
 
+function Loading() {
+  return (
+    <>
+      <BarlessTop />
+      <p className="p-6 text-[14px] text-ink-500">{t.common.loading}</p>
+    </>
+  )
+}
+
 function TaskRedirect({ taskId, nodeRunId }: { taskId: string; nodeRunId: string | null }) {
   const task = useTask(taskId)
   const projects = useProjects()
   if (task.isError || projects.isError) return <Navigate replace to="/" />
-  if (!task.data || !projects.data) return <p className="p-6 text-[14px] text-ink-500">{t.common.loading}</p>
+  if (!task.data || !projects.data) return <Loading />
   const project = projects.data.projects.find((p) => p.id === task.data.task.projectId)
   if (!project) return <Navigate replace to="/" />
   const targetNodeId = nodeRunId ?? currentNodesOf(task.data.task)[0]?.nodeRunId

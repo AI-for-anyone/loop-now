@@ -6,11 +6,11 @@ import { pendingTotal, useInboxPending } from '@/api/console-inbox'
 import { useProjectLocalDirectories } from '@/api/local-mode'
 import { useAgents, useUsage } from '@/api/queries'
 import { activeTaskCount, tasksPath, useProjectTaskCounts, useProjectTasks } from '@/api/tasks'
-import { useSidebarControl } from '@/app/sidebar-context'
+import { barLeadClass } from '@/app/side-button'
 import { AgentAvatar } from '@/components/AgentAvatar'
 import { ErrorAlert } from '@/components/ErrorAlert'
 import { ManagerBadge } from '@/components/ManagerBadge'
-import { PageFrame, SidebarExpandButton } from '@/components/PageHeader'
+import { PageFrame } from '@/components/PageHeader'
 import { RuntimeMark } from '@/components/RuntimeBadge'
 import { PageBody, Sheet } from '@/components/Sheet'
 import { Button } from '@/components/ui/button'
@@ -46,7 +46,6 @@ export function ProjectHomePage() {
 
 function ProjectHomeView({ project }: { project: Schemas['Project'] }) {
   const copy = t.projects.home
-  const { collapsed } = useSidebarControl()
   const desktop = hasInsetTitleBar()
   const reachable = useSyncExternalStore(reachability.subscribe, reachability.isReachable)
   const [creating, setCreating] = useState(false)
@@ -137,11 +136,10 @@ function ProjectHomeView({ project }: { project: Schemas['Project'] }) {
         className={cn(
           'grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 border-b border-hairline bg-surface-canvas px-3.5 py-1.5 nav:flex nav:h-12 nav:flex-nowrap nav:items-center nav:gap-3 nav:px-6 nav:py-0',
           desktop && 'window-drag',
-          collapsed && desktop && 'nav:pl-[84px]',
+          barLeadClass,
         )}
       >
         <div className="col-start-1 row-start-1 flex min-w-0 items-center gap-2 nav:flex-1">
-          <SidebarExpandButton />
           <FolderOpenIcon aria-hidden="true" className="size-4 shrink-0 text-ink-500" strokeWidth={1.9} />
           <span title={project.name} className="min-w-0 truncate text-[15.5px] leading-6 font-semibold tracking-[-0.01em] text-ink">
             {project.name}

@@ -7,7 +7,9 @@ import { useContextInfo, useHealth } from '@/api/queries'
 import { absoluteApiBase } from '@/config'
 import { t } from '@/i18n'
 import { isUnreachable } from '@/lib/errors'
+import { cn } from '@/lib/utils'
 import { isRemoteDoorConnection } from './connection-status'
+import { barLeadClass } from './side-button'
 
 const failedToConnect = (query: Query) => isUnreachable(query.state.error)
 
@@ -45,7 +47,7 @@ export function ConnectionBanner() {
   return (
     <div
       role="alert"
-      className="riso-halftone-red flex shrink-0 flex-wrap items-center gap-x-4 gap-y-3 border-b border-red-text/25 bg-tint-red px-4 py-3.5 text-ink sm:px-6"
+      className={cn('riso-halftone-red flex shrink-0 flex-wrap items-center gap-x-4 gap-y-3 border-b border-red-text/25 bg-tint-red px-4 py-3.5 text-ink sm:px-6', barLeadClass)}
     >
       <span
         aria-hidden="true"

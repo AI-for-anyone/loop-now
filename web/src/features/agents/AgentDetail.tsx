@@ -4,10 +4,10 @@ import { ArrowLeftIcon, EllipsisIcon } from 'lucide-react'
 import { Popover as PopoverPrimitive } from 'radix-ui'
 import { ErrorAlert } from '@/components/ErrorAlert'
 import { ManagerBadge } from '@/components/ManagerBadge'
-import { SidebarExpandButton } from '@/components/PageHeader'
+import { BarlessTop } from '@/components/PageHeader'
 import { RuntimeMark } from '@/components/RuntimeBadge'
 import { Sheet } from '@/components/Sheet'
-import { useSidebarControl } from '@/app/sidebar-context'
+import { barLeadClass } from '@/app/side-button'
 import { hasInsetTitleBar } from '@/features/desktop/desktop'
 import type { Schemas } from '@/api/client'
 import { useAgent, useAgentStatus, useProjects } from '@/api/queries'
@@ -138,7 +138,6 @@ function AgentDetailView({
   live: AgentStickerState | null
   reportLiveStatus: (state: AgentStickerState | null) => void
 }) {
-  const { collapsed } = useSidebarControl()
   const desktop = hasInsetTitleBar()
   // The live status handed over by the conversation takes precedence; without it, use the periodically polled status endpoint,
   // and until that arrives, the busy/idle state from the Agent details.
@@ -169,12 +168,11 @@ function AgentDetailView({
         className={cn(
           'flex h-12 shrink-0 items-center gap-3 border-b border-hairline bg-surface-canvas px-3.5 nav:px-6',
           desktop && 'window-drag',
-          collapsed && desktop && 'nav:pl-[84px]',
+          barLeadClass,
           phone && 'hidden',
         )}
       >
         <div data-agent-identity className="flex min-w-0 flex-1 items-center gap-2">
-          <SidebarExpandButton />
           <RuntimeMark runtime={agent.runtime} />
           <h1 title={agent.name} className="min-w-0 truncate text-[16px] leading-6 font-semibold tracking-[-0.01em] text-ink">
             {agent.name}
@@ -229,13 +227,24 @@ export function AgentDetail() {
   if (isNotFound(agent.error)) {
     // The phone app would open on it again next time.
     lastChat.clear(location.pathname)
-    return <p className="px-6 py-7 text-[15px] text-ink-500" role="status">{t.agents.notFound}</p>
+    return (
+      <>
+        <BarlessTop />
+        <p className="px-6 py-7 text-[15px] text-ink-500" role="status">
+          {t.agents.notFound}
+        </p>
+      </>
+    )
   }
   // Once data exists, a failed background refresh is only reported above the tab panel; the tab content is not unmounted, so
   // unsaved edits are not lost.
   if (!agent.data) {
-    if (agent.isError) return <ErrorAlert error={agent.error} className="mx-6 my-7 w-auto" />
-    return <p className="px-6 py-7 text-[15px] text-ink-500">{t.common.loading}</p>
+    return (
+      <>
+        <BarlessTop />
+        {agent.isError ? <ErrorAlert error={agent.error} className="mx-6 my-7 w-auto" /> : <p className="px-6 py-7 text-[15px] text-ink-500">{t.common.loading}</p>}
+      </>
+    )
   }
 
   // When the project or platform in the URL doesn't match where the Agent actually belongs, switch to the URL where it actually

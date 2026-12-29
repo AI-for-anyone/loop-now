@@ -2,6 +2,7 @@ package tasks
 
 import (
 	"context"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -198,6 +199,35 @@ func TestImportedCaptureForWorkspaceTasks(t *testing.T) {
 	}
 	if _, err := src.importedCapture(ctx, inst, none, claude); err == nil {
 		t.Fatal("a missing capture must fail the preparation, not start a step without its conversation")
+	}
+}
+
+// A task whose repository's remote refuses says so at once, and the server's log names the task.
+func TestPrepareWorkspaceLogsAFailedTry(t *testing.T) {
+	s, id, _ := fixture(t, false)
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git is not installed")
+	}
+	work, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := &syncBuffer{}
+	s.Log = slog.New(slog.NewTextHandler(log, nil))
+	s.Source = &Source{Store: s.Store, WorkRoot: work, GitBin: git}
+	repo := filepath.Join(work, "repo")
+	for _, args := range [][]string{{"init", "-q", "-b", "main", repo}, {"-C", repo, "remote", "add", "origin", filepath.Join(work, "gone.git")}} {
+		if out, err := exec.Command(git, args...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	setWorkspace(t, s, id, &taskmodel.Workspace{Mode: taskmodel.WorkspaceModeGit, Folder: repo, Path: filepath.Join(s.Source.WorktreeRoot(), id.String(), "repo"), State: taskmodel.WorkspaceStatePending, Git: &taskmodel.WorkspaceGit{Repository: repo, Branch: "task/1-x"}})
+	if _, err := s.prepareWorkspace(context.Background(), current(t, s, id)); err == nil || !strings.Contains(err.Error(), "git fetch") {
+		t.Fatalf("prepareWorkspace = %v, want git's reason", err)
+	}
+	if got := log.String(); strings.Count(got, "could not reach the repository's remote") != 1 || !strings.Contains(got, "task_id="+id.String()) {
+		t.Fatalf("log = %q, want one line that names the task", got)
 	}
 }
 

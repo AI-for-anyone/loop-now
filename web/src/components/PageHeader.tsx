@@ -1,8 +1,6 @@
 import { Fragment, type ComponentProps, type ReactNode } from 'react'
 import { Link } from 'react-router'
-import { PanelLeftOpen } from 'lucide-react'
-import { useSidebarControl } from '@/app/sidebar-context'
-import { mac } from '@/features/chat/composer-style'
+import { barLeadClass } from '@/app/side-button'
 import { hasInsetTitleBar } from '@/features/desktop/desktop'
 import { PhoneBar, type PhoneBarProps } from '@/features/phone/PhoneBar'
 import { t } from '@/i18n'
@@ -10,20 +8,10 @@ import { sheetTitleClass } from '@/lib/page-title'
 import { usePhoneShell } from '@/lib/use-media-query'
 import { cn } from '@/lib/utils'
 
-export function SidebarExpandButton() {
-  const { collapsed, expand } = useSidebarControl()
-  if (!collapsed) return null
-  return (
-    <button
-      type="button"
-      aria-label={t.shell.expandNav}
-      title={`${t.shell.expandNav} (${t.shell.sidebarShortcut(mac)})`}
-      onClick={expand}
-      className="window-no-drag inline-flex size-7 shrink-0 items-center justify-center rounded-ticket text-ink-500 transition-colors outline-none hover:bg-surface-hover hover:text-ink focus-visible:shadow-focus max-nav:hidden"
-    >
-      <PanelLeftOpen className="size-4" strokeWidth={1.8} />
-    </button>
-  )
+// The line at the top of a page that has no bar of its own: as high as a bar while the left side is folded, when its button stands there,
+// and else not there.
+export function BarlessTop() {
+  return <div aria-hidden="true" data-barless-top className={cn('side-room h-[clamp(0px,calc(var(--side-room)*2),48px)] shrink-0 max-nav:hidden', hasInsetTitleBar() && 'window-drag')} />
 }
 
 export interface Crumb {
@@ -78,7 +66,6 @@ export function PageHeader({
     </h1>
   )
   const desktop = hasInsetTitleBar()
-  const { collapsed } = useSidebarControl()
   const noteBand = note && (
     <div
       data-page-note
@@ -132,9 +119,9 @@ export function PageHeader({
         data-page-bar
         className={cn(
           'relative flex min-h-12 flex-col items-stretch gap-y-1.5 border-b border-hairline bg-surface-canvas px-4 py-2 sm:flex-row sm:flex-wrap sm:items-center sm:px-6 sm:py-1.5 nav:min-h-12 nav:py-1',
-          (crumbs.length > 0 || collapsed) && 'sm:gap-x-1.5',
+          barLeadClass,
+          crumbs.length > 0 && 'sm:gap-x-1.5',
           desktop && 'window-drag',
-          collapsed && desktop && 'nav:pl-[84px]',
         )}
       >
         <div
@@ -144,7 +131,6 @@ export function PageHeader({
             crumbs.length === 0 && 'max-nav:hidden',
           )}
         >
-          <SidebarExpandButton />
           <nav aria-label={t.shell.breadcrumb} className="min-w-0 shrink-0">
             <ol className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-[12px] leading-4 font-medium text-ink-500 sm:text-[13.5px] nav:leading-4">
               {crumbs.map((crumb, index) => (

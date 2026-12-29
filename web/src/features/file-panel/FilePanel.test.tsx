@@ -2,7 +2,6 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useEffect } from 'react'
-import { SidebarContext } from '@/app/sidebar-context'
 import type { ReplyFolderContext } from '@/features/chat/local-images'
 import { t } from '@/i18n'
 import { FilePanel } from './FilePanel'
@@ -63,16 +62,14 @@ function OffersPages() {
   return null
 }
 
-function tree({ pageKey = '/p/proj/agents/a1', mainWidth = 1200, phone = false, collapsed = false, offers = false } = {}) {
+function tree({ pageKey = '/p/proj/agents/a1', mainWidth = 1200, phone = false, offers = false } = {}) {
   return (
     <MemoryRouter>
-      <SidebarContext.Provider value={{ collapsed, expand: () => {} }}>
-        <FilePanelProvider pageKey={pageKey}>
-          <Triggers />
-          {offers && <OffersPages />}
-          <FilePanel mainWidth={mainWidth} phone={phone} />
-        </FilePanelProvider>
-      </SidebarContext.Provider>
+      <FilePanelProvider pageKey={pageKey}>
+        <Triggers />
+        {offers && <OffersPages />}
+        <FilePanel mainWidth={mainWidth} phone={phone} />
+      </FilePanelProvider>
     </MemoryRouter>
   )
 }
@@ -244,20 +241,18 @@ describe('FilePanel', () => {
     }
   })
 
-  it('in the desktop app its top bar moves the window and leaves room for the window buttons when it covers them', async () => {
+  it('over the whole page its top bar leaves room for the button of the folded left side; in the desktop app the bar moves the window', async () => {
     const before = window.loopNowDesktop
     window.loopNowDesktop = { platform: 'darwin', notify: vi.fn(), setBadge: vi.fn(), onNavigate: () => () => {} }
     try {
-      const { rerender } = renderPanel({ collapsed: true })
+      renderPanel()
       await openByName('Open MD')
       // What is under the panel does not take its clicks.
       expect(region()).toHaveClass('window-no-drag')
       const bar = () => region().querySelector('.window-drag')!
-      expect(bar()).not.toHaveClass('nav:pl-[84px]')
+      expect(bar()).not.toHaveClass('nav:pl-[max(10px,var(--side-room))]')
       fireEvent.click(within(region()).getByRole('button', { name: t.filePanel.expand }))
-      expect(bar()).toHaveClass('nav:pl-[84px]')
-      rerender(tree({ collapsed: false }))
-      expect(bar()).not.toHaveClass('nav:pl-[84px]')
+      expect(bar()).toHaveClass('nav:pl-[max(10px,var(--side-room))]')
     } finally {
       window.loopNowDesktop = before
     }

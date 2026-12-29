@@ -244,7 +244,18 @@ function PhoneTile({ to, icon, label, current, badge, onClick }: { to: string; i
 
 // The phone's left drawer: the computer and search on top, the project tree with taller rows, and Tasks / Overview / Settings at the
 // bottom under the thumb.
-export function PhoneDrawer({ projects, projectsError, onClose }: { projects: Schemas['Project'][] | undefined; projectsError?: unknown; onClose: () => void }) {
+export function PhoneDrawer({
+  projects,
+  projectsError,
+  windowButtons,
+  onClose,
+}: {
+  projects: Schemas['Project'][] | undefined
+  projectsError?: unknown
+  // The desktop app's window is this narrow, and its own three buttons stand in its top left corner (macOS): the drawer begins below them.
+  windowButtons: boolean
+  onClose: () => void
+}) {
   const [search, setSearch] = useState('')
   const [creatingAgent, setCreatingAgent] = useState<Scope | null>(null)
   const [creatingProject, setCreatingProject] = useState(false)
@@ -352,7 +363,7 @@ export function PhoneDrawer({ projects, projectsError, onClose }: { projects: Sc
       aria-label={text.nav}
       className="flex h-full w-full flex-col border-r border-sidebar-border bg-sidebar-bg text-sidebar-fg"
     >
-        <div className="flex shrink-0 flex-col gap-2.5 px-3 pt-[max(12px,env(safe-area-inset-top))] pb-2">
+        <div className={cn('flex shrink-0 flex-col gap-2.5 px-3 pt-[max(12px,env(safe-area-inset-top))] pb-2', windowButtons && 'window-drag pt-[52px]')}>
           <PhoneComputerCard onNavigate={onClose} />
           <div className="flex h-10 items-center gap-2 rounded-full border border-sidebar-border bg-sidebar-control-bg px-3.5 text-sidebar-control-fg transition-colors focus-within:border-hairline-strong">
             <NavIcon name="search" className="size-4 shrink-0 text-sidebar-muted" />

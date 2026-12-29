@@ -1,7 +1,6 @@
-import { render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
-import { SidebarContext } from '@/app/sidebar-context'
 import { LiveDot, PageFrame, PageHeader } from './PageHeader'
 
 // "Printed sheet" redesign, step 3: the page title shared by project and global pages (not the Agent page header).
@@ -82,21 +81,18 @@ describe('Page title', () => {
     expect(screen.getByRole('banner').querySelector('[data-page-bar]')).toHaveClass('px-4', 'sm:px-6')
   })
 
-  it('keeps SidebarExpandButton clickable inside the window-drag bar with macOS traffic-light offset when collapsed in desktop mode', () => {
+  it('leaves room for the button of the folded left side; in the desktop app it drags the window', () => {
+    renderHeader()
+    const bar = () => screen.getByRole('banner').querySelector('[data-page-bar]')!
+    expect(bar()).toHaveClass('nav:pl-[max(24px,var(--side-room))]')
+    expect(bar()).not.toHaveClass('window-drag')
+    cleanup()
+
     const prev = window.loopNowDesktop
     window.loopNowDesktop = { platform: 'darwin', notify: vi.fn(), setBadge: vi.fn(), onNavigate: () => () => {} }
     try {
-      render(
-        <MemoryRouter>
-          <SidebarContext.Provider value={{ collapsed: true, expand: vi.fn() }}>
-            <PageHeader crumbs={[{ label: 'Demo', to: '/?project=Demo' }]} title="Tasks" />
-          </SidebarContext.Provider>
-        </MemoryRouter>,
-      )
-      const bar = screen.getByRole('banner').querySelector('[data-page-bar]')!
-      expect(bar).toHaveClass('window-drag', 'nav:pl-[84px]')
-      const expand = within(bar as HTMLElement).getByRole('button', { name: 'Expand navigation' })
-      expect(expand).toHaveClass('window-no-drag')
+      renderHeader()
+      expect(bar()).toHaveClass('nav:pl-[max(24px,var(--side-room))]', 'window-drag')
     } finally {
       window.loopNowDesktop = prev
     }

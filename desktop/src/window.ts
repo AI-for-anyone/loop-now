@@ -114,6 +114,11 @@ export class MainWindow {
     if (this.consoleURL !== undefined && this.win && !this.win.isDestroyed()) this.win.webContents.send(channel, value)
   }
 
+  // Tells the console page whether the window is in full screen: there the window's own buttons are put away, and the page uses their place.
+  tellFullScreen(): void {
+    if (this.win && !this.win.isDestroyed()) this.send('loop-now:full-screen', this.win.isFullScreen())
+  }
+
   showConsole(url: string): void {
     const win = this.ensure()
     if (this.consoleURL === url) return
@@ -132,8 +137,8 @@ export class MainWindow {
       show: false,
       title: this.o.profile ? `Loop Now · ${this.o.profile}` : 'Loop Now',
       // No system title bar on macOS: the page extends to the top of the window and the system clips the corners to rounded ones. The
-      // traffic lights sit in the middle of the 48px drag strip at the top of the page, left-aligned with the logo in the console's left
-      // sidebar (web/src/app/Sidebar.tsx, static/status.html). Windows uses the system title bar (see platform.ts).
+      // traffic lights sit in the page's top left corner, in one line with the console's button for its left side and its page bar
+      // (web/src/app/side-button.ts, static/status.html). Windows uses the system title bar (see platform.ts).
       ...windowChrome(this.o.platform ?? current),
       // In development, the Windows window icon comes from the exe (Electron's); once packaged, the exe carries the app's icon. It is given
       // again here so the taskbar and the title bar both use it.
@@ -151,6 +156,8 @@ export class MainWindow {
     })
     win.once('ready-to-show', () => this.opened && win.show())
     win.once('show', () => this.o.onFirstShow?.(win))
+    win.on('enter-full-screen', () => this.tellFullScreen())
+    win.on('leave-full-screen', () => this.tellFullScreen())
     win.on('close', (event) => {
       if (this.o.quitting()) return
       event.preventDefault()
