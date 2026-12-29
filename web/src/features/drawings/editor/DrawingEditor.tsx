@@ -33,7 +33,7 @@ const VIEW_SAVE_MS = 400
 // Color, width, font and so on, chosen for what is drawn next: the same in every drawing.
 const pensOf = (state: AppState) => Object.fromEntries(Object.entries(state).filter(([name]) => name.startsWith('currentItem')))
 
-const startOf = (content: Schemas['DrawingContent']) => {
+const startOf = (content: Schemas['DrawingContent'], viewOnly: boolean) => {
   const seen = readView(content.drawing.id)
   return {
     data: {
@@ -46,8 +46,8 @@ const startOf = (content: Schemas['DrawingContent']) => {
         ...(seen && { zoom: { value: seen.zoom } }),
       },
     } as unknown as ExcalidrawInitialDataState,
-    // What the person saw last; the first time all of it.
-    state: seen ? middleInView(seen) : allInView(content.elements, { ui: true }),
+    // What the person saw last; the first time all of it, beside the tools that come when something in it is chosen.
+    state: seen ? middleInView(seen) : allInView(content.elements, { ui: viewOnly ? true : { reserve: { stylesPanel: true } } }),
   }
 }
 
@@ -55,7 +55,7 @@ const startOf = (content: Schemas['DrawingContent']) => {
 // other sites, no files on disk, no AI, no libraries.
 export default function DrawingEditor({ session, content, name, viewOnly, onImport }: DrawingEditorProps) {
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null)
-  const [start] = useState(() => startOf(content))
+  const [start] = useState(() => startOf(content, viewOnly))
   const { resolvedTheme } = useTheme()
   const maxPicture = useContextInfo().data?.limits.drawing.maxFileBytes
   const root = useRef<HTMLDivElement>(null)
