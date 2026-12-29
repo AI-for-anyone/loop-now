@@ -2,6 +2,7 @@ import { useId, useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { LayersIcon, SearchIcon, XIcon } from 'lucide-react'
 import type { Schemas } from '@/api/client'
+import { useDrawings } from '@/api/drawings'
 import { useInboxPending } from '@/api/console-inbox'
 import { BrandWordmark } from '@/components/BrandWordmark'
 import { ErrorAlert } from '@/components/ErrorAlert'
@@ -11,6 +12,8 @@ import { CreateAgentDialog } from '@/features/agents/CreateAgentDialog'
 import { mac } from '@/features/chat/composer-style'
 import { hasInsetTitleBar } from '@/features/desktop/desktop'
 import { UpdateNotice } from '@/features/desktop/UpdateNotice'
+import { useDrawingActions } from '@/features/drawings/actions'
+import { DrawingRows } from '@/features/drawings/lazy'
 import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
 import { t } from '@/i18n'
 import { isUnreachable } from '@/lib/errors'
@@ -26,6 +29,7 @@ import { DropLine } from './left-side/TreeParts'
 import { useActiveTasks } from './left-side/use-active-tasks'
 import { PROJECTS, useLeftTree } from './left-side/use-left-tree'
 import { headingClass } from './left-side/side-row'
+import { useSteadyScroll } from './left-side/steady-scroll'
 import { besideSideButton, sideButtonLeft } from './side-button'
 import type { WaitingThing } from './left-side/waiting'
 import { WaitingBlock } from './left-side/WaitingBlock'
@@ -37,8 +41,8 @@ const iconButton =
 
 // The left side of the console on a computer (and in the drawer of a narrow window): the desk the page lies on.
 // - Top (fixed): the brand, New and search. The button that folds this side stands over it, left of the brand (AppLayout).
-// - Middle (the only part that scrolls): what waits for the person, then each project with its tasks under way and its Agents, then the
-//   platform's Agents.
+// - What waits for the person (fixed, only while something does): a sheet of its own above the list.
+// - Middle (the part that scrolls): each project with its tasks under way, its Agents and its drawings, then the platform's Agents.
 // - Bottom (fixed): the connection while it is not well, the desktop app's update, and the account with the pages that belong to no project.
 export function Sidebar({
   projects,
@@ -79,12 +83,22 @@ export function Sidebar({
   const asking = useMemo(() => new Set((pending?.questions ?? []).flatMap(({ message }) => (message.task ? [message.task.taskId] : []))), [pending])
   const waitingProjects = useMemo(() => new Set((pending?.questions ?? []).flatMap(({ projectId }) => (projectId ? [projectId] : []))), [pending])
 
+  const drawings = useDrawings()
+  const { create } = useDrawingActions()
+  const createDrawing = (projectId: string) => {
+    onClose?.()
+    tree.showDrawings(projectId, true)
+    create(projectId)
+  }
+
   const names = new Map<string, string>()
   for (const { data } of tree.projectAgents) for (const agent of data?.agents ?? []) names.set(agent.id, agent.name)
   for (const agent of tree.platformAgents) names.set(agent.id, agent.name)
   const nameOf = (agentId: string) => names.get(agentId)
 
   const offline = !projects && (!reachable || isUnreachable(projectsError))
+  const showWaiting = !offline && waiting.length > 0
+  useSteadyScroll(treeRef, showWaiting ? waiting.length : 0)
   const desktop = hasInsetTitleBar()
   const newProject = tree.activeProject ?? projectList.find((project) => project.isDefault) ?? projectList[0] ?? null
 
@@ -115,7 +129,7 @@ export function Sidebar({
         {brand}
       </div>
 
-      <div className="flex shrink-0 gap-1 px-2 pb-4">
+      <div className={cn('flex shrink-0 gap-1 px-2', showWaiting && 'pb-3')}>
         <NewMenu
           project={newProject}
           reachable={reachable}
@@ -130,14 +144,19 @@ export function Sidebar({
         </button>
       </div>
 
+      {showWaiting && (
+        <div className="shrink-0 px-2">
+          <WaitingBlock things={waiting} now={now} openId={openWaitingId} onOpen={onOpenWaiting} />
+        </div>
+      )}
+
+      {/* Its rows fade out at both ends; the scroll padding keeps a row that is brought into view clear of that. */}
       {/* Positioned so sr-only text inside rows scrolls with the list instead of stretching the page. */}
-      <div ref={treeRef} data-sidebar-scroll className="no-scrollbar relative min-h-0 flex-1 scroll-pb-8 overflow-x-hidden overflow-y-auto px-2 pb-6 [mask-image:linear-gradient(to_bottom,#000_calc(100%-24px),transparent)]">
+      <div ref={treeRef} data-sidebar-scroll className="no-scrollbar relative min-h-0 flex-1 scroll-pt-6 scroll-pb-8 overflow-x-hidden overflow-y-auto px-2 pt-4 pb-6 [mask-image:linear-gradient(to_bottom,transparent,#000_16px,#000_calc(100%-24px),transparent)]">
         {offline ? (
           <SidebarSkeleton />
         ) : (
           <>
-            <WaitingBlock things={waiting} now={now} openId={openWaitingId} onOpen={onOpenWaiting} />
-
             {!projects && !projectsError && <p className="px-2 text-[12px] leading-4 text-sidebar-muted">{t.common.loading}</p>}
             {!projects && projectsError ? <ErrorAlert error={projectsError} className="text-[13px]" /> : null}
             {projects?.length === 0 && (
@@ -163,6 +182,7 @@ export function Sidebar({
                   const list = agents?.data?.agents ?? []
                   const expanded = tree.expanded.has(project.id)
                   const projectTasks = tasks?.projects.get(project.id) ?? []
+                  const projectDrawings = drawings?.filter(({ projectId }) => projectId === project.id) ?? []
                   const tasksFolded = tree.foldedTasks.includes(project.id)
                   const taskShown = mine && !tasksFolded && projectTasks.slice(0, TASKS_SHOWN).some((task) => task.id === here.taskId)
                   return (
@@ -173,7 +193,7 @@ export function Sidebar({
                       count={projectList.length}
                       reorder={reorder}
                       expanded={expanded}
-                      apart={expanded || (index > 0 && tree.expanded.has(projectList[index - 1].id))}
+                      apart={index > 0 && tree.expanded.has(projectList[index - 1].id)}
                       current={mine && here.projectAgentId === null && !(expanded && taskShown)}
                       loading={expanded && (agents?.isPending ?? false)}
                       error={agents?.isError ? agents.error : null}
@@ -183,13 +203,14 @@ export function Sidebar({
                       rowRef={activeRowRef}
                       onToggle={tree.toggleProject}
                       onCreateAgent={(target) => setCreatingAgent({ kind: 'project', project: target })}
+                      onCreateDrawing={createDrawing}
                       onSelect={onClose}
                     >
                       <TaskRows
                         project={project}
                         tasks={projectTasks}
                         folded={tasksFolded}
-                        last={list.length === 0}
+                        last={list.length === 0 && projectDrawings.length === 0}
                         onFold={tree.toggleTasks}
                         nameOf={nameOf}
                         asking={asking}
@@ -208,11 +229,21 @@ export function Sidebar({
                           unread={unread.agents}
                           now={now}
                           currentAgentId={mine ? here.projectAgentId : null}
+                          last={projectDrawings.length === 0}
                           rowRef={activeRowRef}
                           reorder={reorder}
                           onSelect={onClose}
                         />
                       )}
+                      <DrawingRows
+                        project={project}
+                        drawings={projectDrawings}
+                        open={tree.openDrawings.includes(project.id)}
+                        reachable={reachable}
+                        onOpenChange={tree.showDrawings}
+                        onCreate={createDrawing}
+                        onSelect={onClose}
+                      />
                     </ProjectSection>
                   )
                 })}

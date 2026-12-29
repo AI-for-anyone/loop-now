@@ -50,6 +50,14 @@ func taskConsoleRecordWith(t *testing.T, s *store.Store, provider string) (uuid.
 	if _, err = s.SetProjectManager(ctx, d.Project.ID, a.ID); err != nil {
 		t.Fatal(err)
 	}
+	id, node, turn := taskConsoleRecordOf(t, s, a, provider)
+	return id, node, a.ID, turn
+}
+
+// taskConsoleRecordOf is a task of one step, "work", that the Agent does; its first turn is queued.
+func taskConsoleRecordOf(t *testing.T, s *store.Store, a store.Agent, provider string) (uuid.UUID, uuid.UUID, store.TaskTurn) {
+	t.Helper()
+	ctx := context.Background()
 	id, node, runtime := uuid.New(), uuid.New(), uuid.New()
 	now := time.Now().UTC()
 	scope, _ := taskruntime.TaskScope(a.ID, id)
@@ -62,8 +70,8 @@ func taskConsoleRecordWith(t *testing.T, s *store.Store, provider string) (uuid.
 		t.Fatal(err)
 	}
 	n := taskmodel.NodeRun{ID: node, TaskID: id, StepID: "work", AgentID: a.ID, AgentName: a.Name, RuntimeID: runtime, Visit: 1, Attempt: 1, Status: "running", Inputs: map[string]any{}, InputVersions: []workflow.InputVersion{}, RunIDs: []uuid.UUID{}}
-	r := taskmodel.Record{View: taskmodel.Detail{Task: taskmodel.Summary{ID: id, ProjectID: d.Project.ID, Status: "preparing", Title: "fixture", Version: 1, CreatedAt: now, UpdatedAt: now, CurrentNodeRunID: &node}, Request: map[string]any{}, Workflow: workflow.Definition{StartStepID: "work", Steps: []workflow.Step{{ID: "work", Title: "work", AgentID: a.ID}}, Edges: []workflow.Edge{}}, Nodes: []taskmodel.NodeRun{n}, Artifacts: []taskmodel.Artifact{}, Cleanup: "none"}, EdgeCounts: map[string]int{}}
-	_, err = s.CreateTask(ctx, d.Project.ID, a.ID, store.TaskAction{ActorKey: a.ID.String(), ID: uuid.New(), Operation: "fixture", Body: []byte(`{}`)}, func(*db.Tx) (taskmodel.Record, []store.TaskInstance, error) {
+	r := taskmodel.Record{View: taskmodel.Detail{Task: taskmodel.Summary{ID: id, ProjectID: *a.ProjectID, Status: "preparing", Title: "fixture", Version: 1, CreatedAt: now, UpdatedAt: now, CurrentNodeRunID: &node}, Request: map[string]any{}, Workflow: workflow.Definition{StartStepID: "work", Steps: []workflow.Step{{ID: "work", Title: "work", AgentID: a.ID}}, Edges: []workflow.Edge{}}, Nodes: []taskmodel.NodeRun{n}, Artifacts: []taskmodel.Artifact{}, Cleanup: "none"}, EdgeCounts: map[string]int{}}
+	_, err = s.CreateTask(ctx, *a.ProjectID, a.ID, store.TaskAction{ActorKey: a.ID.String(), ID: uuid.New(), Operation: "fixture", Body: []byte(`{}`)}, func(*db.Tx) (taskmodel.Record, []store.TaskInstance, error) {
 		return r, []store.TaskInstance{{ID: runtime, TaskID: id, AgentID: a.ID, AgentName: a.Name, Snapshot: encoded, Sources: []store.TaskFrozenSource{}, Prepared: true}}, nil
 	})
 	if err != nil {
@@ -82,7 +90,7 @@ func taskConsoleRecordWith(t *testing.T, s *store.Store, provider string) (uuid.
 	if err != nil {
 		t.Fatal(err)
 	}
-	return id, node, a.ID, turn
+	return id, node, turn
 }
 
 func TestTaskConsoleMarkerCausalityAndLegacy(t *testing.T) {

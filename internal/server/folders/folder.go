@@ -73,6 +73,9 @@ func cleanPath(field, p string, allowRoot bool) (string, error) {
 	return clean, nil
 }
 
+// Ensure makes the folder when it is not there yet, as every use of it does.
+func (f Folder) Ensure() error { return os.MkdirAll(f.Dir, 0o700) }
+
 func (f Folder) open() (*os.Root, error) {
 	if f.Existing {
 		root, err := os.OpenRoot(f.Dir)
@@ -81,7 +84,7 @@ func (f Folder) open() (*os.Root, error) {
 		}
 		return root, err
 	}
-	if err := os.MkdirAll(f.Dir, 0o700); err != nil {
+	if err := f.Ensure(); err != nil {
 		return nil, err
 	}
 	return os.OpenRoot(f.Dir)

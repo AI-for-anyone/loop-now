@@ -33,6 +33,7 @@ export function AgentRows({
   unread,
   now,
   currentAgentId,
+  last = true,
   rowRef,
   reorder,
   onSelect,
@@ -45,6 +46,8 @@ export function AgentRows({
   unread: ReadonlyMap<string, UnreadNote>
   now: number
   currentAgentId: string | null
+  // Nothing comes after them: the line of the tree ends with the last one.
+  last?: boolean
   rowRef: Ref<HTMLAnchorElement>
   reorder: SidebarReorder
   onSelect?: () => void
@@ -62,7 +65,7 @@ export function AgentRows({
             state={agentRowState(agent, unread.get(agent.id))}
             now={now}
             current={current}
-            last={index === agents.length - 1}
+            last={last && index === agents.length - 1}
             onSelect={onSelect}
             rowRef={current ? rowRef : undefined}
             dragging={reorder.drag?.list === list && reorder.drag.from === index}
@@ -76,7 +79,8 @@ export function AgentRows({
   )
 }
 
-// A project on the left side: its heading (the arrow folds it, the name opens its home), then its tasks under way and its Agents.
+// A project on the left side: its heading (the arrow folds it, the name opens its home), then its tasks under way, its Agents and its
+// drawings.
 // Folded, it shows how many Agents it has, and an amber dot while something in it waits for the person.
 export function ProjectSection({
   project,
@@ -94,6 +98,7 @@ export function ProjectSection({
   rowRef,
   onToggle,
   onCreateAgent,
+  onCreateDrawing,
   onSelect,
   children,
 }: {
@@ -103,7 +108,7 @@ export function ProjectSection({
   count: number
   reorder: SidebarReorder
   expanded: boolean
-  // Space above it: it or the project before it is open. Folded projects in a row stand together.
+  // A little space above it: the project before it is open, and its last Agent is not one of this heading's rows.
   apart: boolean
   // The page is the project's own (not an Agent's or a task's row).
   current: boolean
@@ -116,6 +121,7 @@ export function ProjectSection({
   rowRef: Ref<HTMLAnchorElement>
   onToggle: (projectId: string) => void
   onCreateAgent: (project: Schemas['Project']) => void
+  onCreateDrawing: (projectId: string) => void
   onSelect?: () => void
   children: ReactNode
 }) {
@@ -128,7 +134,7 @@ export function ProjectSection({
   }
   const Chevron = expanded ? ChevronDownIcon : ChevronRightIcon
   return (
-    <li data-reorder-item className={cn('min-w-0 first:pt-0', apart && 'pt-5', reorder.drag?.list === PROJECTS && reorder.drag.from === index && 'opacity-40')}>
+    <li data-reorder-item className={cn('min-w-0', apart && 'pt-2', reorder.drag?.list === PROJECTS && reorder.drag.from === index && 'opacity-40')}>
       <div
         {...dragHandleProps(reorder.canDrag, (event) => reorder.start(event, PROJECTS, index))}
         className={cn('group/proj relative', headingClass, current ? 'bg-sidebar-active-bg' : menuOpen ? 'bg-sidebar-hover' : 'hover:bg-sidebar-hover')}
@@ -213,6 +219,10 @@ export function ProjectSection({
                 <DropdownMenu.Item disabled={!reachable} onSelect={() => onCreateAgent(project)} className={navMenuItemClass}>
                   <NavIcon name="plus" className="size-4 text-ink-500 [stroke-width:2.2]" />
                   <span>{t.agents.create}</span>
+                </DropdownMenu.Item>
+                <DropdownMenu.Item disabled={!reachable} onSelect={() => onCreateDrawing(project.id)} className={navMenuItemClass}>
+                  <NavIcon name="plus" className="size-4 text-ink-500 [stroke-width:2.2]" />
+                  <span>{t.drawings.create}</span>
                 </DropdownMenu.Item>
                 <DropdownMenu.Separator className="my-1 h-px bg-hairline" />
                 <MoveItems reorder={reorder} list={PROJECTS} index={index} count={count} />

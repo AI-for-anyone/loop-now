@@ -6,6 +6,7 @@ import rehypeHighlight from 'rehype-highlight'
 import remarkCjkFriendly from 'remark-cjk-friendly/parseOnly'
 import remarkCjkFriendlyGfmStrikethrough from 'remark-cjk-friendly-gfm-strikethrough/parseOnly'
 import remarkGfm from 'remark-gfm'
+import { useDrawingLink } from '@/features/drawings/links'
 import { panelClick, useOpenFile } from '@/features/file-panel/open-file'
 import { ImagePreviewDialog } from '@/features/images/ImagePreview'
 import { cn } from '@/lib/utils'
@@ -259,6 +260,7 @@ function LocalFileLink({
   const store = useContext(ProbeStore)
   const openFile = useOpenFile()
   const status = useLocalEntryStatus(folder, relativePath, trailingSlash, streaming, store, anchored)
+  const drawing = useDrawingLink(status !== 'loading' && status.kind === 'file' ? folder?.rawURL?.(status.at ?? relativePath) : undefined)
   const fromLink = origin === 'link'
   const certain = origin === 'link' || origin === 'code-certain' || origin === 'bare-certain'
 
@@ -277,8 +279,8 @@ function LocalFileLink({
   }
   if (status.kind === 'file' && folder?.rawURL) {
     const at = status.at ?? relativePath
-    const href = `${folder.rawURL(at)}${suffix}`
-    const openInPanel = panelClick(openFile, folder, at, suffix)
+    const href = drawing?.href ?? `${folder.rawURL(at)}${suffix}`
+    const openInPanel = drawing?.onClick ?? panelClick(openFile, folder, at, suffix)
     return (
       <a
         href={href}

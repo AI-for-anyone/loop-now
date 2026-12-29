@@ -75,6 +75,25 @@ export type InboxEvent = {
   [K in InboxEventName]: { type: K; id: string; data: InboxEventDataMap[K] }
 }[InboxEventName]
 
+// Which drawings there are in all projects, and what happens to one drawing: /drawings/events and /drawings/{drawingId}/events.
+export interface DrawingListEventDataMap {
+  snapshot: Schemas['SseDrawingListSnapshot']
+  'drawing.created': Schemas['SseDrawingCreated']
+  'drawing.changed': Schemas['SseDrawingChanged']
+  'drawing.removed': Schemas['SseDrawingRemoved']
+}
+export type DrawingListEvent = { [K in keyof DrawingListEventDataMap]: { type: K; id: string; data: DrawingListEventDataMap[K] } }[keyof DrawingListEventDataMap]
+export const DRAWING_LIST_EVENT_NAMES = ['snapshot', 'drawing.created', 'drawing.changed', 'drawing.removed'] as const satisfies readonly DrawingListEvent['type'][]
+
+export interface DrawingEventDataMap {
+  snapshot: Schemas['SseDrawingSnapshot']
+  'content.changed': Schemas['SseDrawingContentChanged']
+  'drawing.changed': Schemas['SseDrawingChanged']
+  'drawing.removed': Schemas['SseDrawingRemoved']
+}
+export type DrawingEvent = { [K in keyof DrawingEventDataMap]: { type: K; id: string; data: DrawingEventDataMap[K] } }[keyof DrawingEventDataMap]
+export const DRAWING_EVENT_NAMES = ['snapshot', 'content.changed', 'drawing.changed', 'drawing.removed'] as const satisfies readonly DrawingEvent['type'][]
+
 export type ConnectionState = 'connecting' | 'open' | 'reconnecting' | 'closed'
 
 export interface StreamOptions<E> {
@@ -146,6 +165,11 @@ export function inboxEventsUrl(): string {
 export function connectInboxEvents(options: InboxEventsOptions): () => void {
   return connectEventStream(inboxEventsTarget(), INBOX_EVENT_NAMES, options)
 }
+
+export const connectDrawingListEvents = (options: StreamOptions<DrawingListEvent>) =>
+  connectEventStream({ url: `${config.apiBase}/drawings/events`, stream: 'drawings' }, DRAWING_LIST_EVENT_NAMES, options)
+export const connectDrawingEvents = (drawingId: string, options: StreamOptions<DrawingEvent>) =>
+  connectEventStream({ url: `${config.apiBase}/drawings/${encodeURIComponent(drawingId)}/events`, stream: `drawing:${drawingId}` }, DRAWING_EVENT_NAMES, options)
 
 // Each stream on an EventSource of its own, at its own endpoint, instead of one GET /events for all: for the tests of the views,
 // which drive those endpoints' events directly (the shared path has tests of its own in shared-events/).

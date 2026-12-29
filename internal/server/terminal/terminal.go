@@ -93,6 +93,7 @@ type Info struct {
 	CreatedAt  time.Time  `json:"createdAt"`
 	LastUsedAt time.Time  `json:"lastUsedAt"`
 	OpenedBy   Actor      `json:"openedBy"`
+	AgentID    *uuid.UUID `json:"agentId"`
 	Viewers    int        `json:"viewers"`
 	Cols       int        `json:"cols"`
 	Rows       int        `json:"rows"`
@@ -130,7 +131,7 @@ type Event struct {
 type Options struct {
 	// Shell is the login shell to run; empty: LoginShell().
 	Shell string
-	// Home is the home folder (the shell's working folder and HOME); User the user name (USER, LOGNAME). Empty: the
+	// Home is the home folder (HOME, and the shell's working folder unless Start.Dir names another one); User the user name (USER, LOGNAME). Empty: the
 	// user the server runs as.
 	Home, User string
 	// Locale is LANG and LC_* for the shell ("NAME=value"); nil: Locale().
@@ -245,8 +246,22 @@ func limitError() error {
 	return apperr.Conflict(apperr.CodeTerminalLimit, "The most terminals that may run at once are running. Close one first.")
 }
 
-// Create starts a terminal of cols × rows (80 × 24 when 0), opened by by.
-func (s *Service) Create(by Actor, cols, rows int) (Info, error) {
+// Start is what a new terminal starts with.
+type Start struct {
+	// Cols and Rows are its size; 80 × 24 when 0.
+	Cols, Rows int
+	// Dir is the folder its shell starts in; empty: the home folder.
+	Dir string
+	// AgentID is the Agent it is opened for (Dir is that Agent's folder then); nil: none.
+	AgentID *uuid.UUID
+}
+
+// Create starts a terminal, opened by by.
+func (s *Service) Create(by Actor, start Start) (Info, error) {
+	cols, rows, dir := start.Cols, start.Rows, start.Dir
+	if dir == "" {
+		dir = s.home()
+	}
 	if cols <= 0 {
 		cols = 80
 	}
@@ -272,13 +287,13 @@ func (s *Service) Create(by Actor, cols, rows int) (Info, error) {
 	s.next++
 	number := s.next
 	now := s.now()
-	t := &term{s: s, id: uuid.Must(uuid.NewV7()), number: number, createdAt: now, lastUsed: now, openedBy: by, cols: cols, rows: rows,
+	t := &term{s: s, id: uuid.Must(uuid.NewV7()), number: number, createdAt: now, lastUsed: now, openedBy: by, agentID: start.AgentID, cols: cols, rows: rows,
 		viewers: map[*viewer]struct{}{}, done: make(chan struct{}), readDone: make(chan struct{}), lastAttach: map[uuid.UUID]time.Time{}}
 	// Reserve the slot while the shell starts.
 	s.terms[t.id] = t
 	s.mu.Unlock()
 
-	cmd, master, err := startShell(shellConfig{shell: s.shell(), home: s.home(), env: s.env(), cols: cols, rows: rows})
+	cmd, master, err := startShell(shellConfig{shell: s.shell(), dir: dir, env: s.env(), cols: cols, rows: rows})
 	if err != nil {
 		s.mu.Lock()
 		delete(s.terms, t.id)
@@ -453,9 +468,9 @@ var errUnsupported = errors.New("terminals are not supported on this system")
 
 // shellConfig is what startShell needs.
 type shellConfig struct {
-	shell, home string
-	env         []string
-	cols, rows  int
+	shell, dir string
+	env        []string
+	cols, rows int
 }
 
 // exitCode is the shell's exit status when it exited by itself; nil when a signal ended it.

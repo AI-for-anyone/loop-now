@@ -46,7 +46,7 @@ function terminalServer(initial: Schemas['TerminalSettings'], extra: { terminals
 
 const running: Schemas['Terminal'] = {
   id: '01900000-0000-7000-8000-0000000000a1', number: 2, name: 'build', title: null, state: 'running', createdAt: '2026-12-07T08:00:00Z',
-  lastUsedAt: '2026-12-07T08:30:00Z', openedBy: { kind: 'device', deviceId: '01900000-0000-7000-8000-000000000001', deviceName: 'Pixel · App' },
+  lastUsedAt: '2026-12-07T08:30:00Z', openedBy: { kind: 'device', deviceId: '01900000-0000-7000-8000-000000000001', deviceName: 'Pixel · App' }, agentId: null,
   viewers: 1, cols: 80, rows: 24, endedAt: null, endReason: null, exitCode: null,
 }
 

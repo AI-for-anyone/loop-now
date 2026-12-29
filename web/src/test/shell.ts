@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import type { UserEvent } from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { onTestFinished } from 'vitest'
+import { expect, onTestFinished } from 'vitest'
 import type { Schemas } from '@/api/client'
 import { t } from '@/i18n'
 import { agentsUrl, apiUrl, context, defaultProject, makeAgent, makeMessagePage, makeStatus, toListItem } from './api'
@@ -37,13 +37,14 @@ export const getProjectAgentsList = (projectName = defaultProject.name) =>
 export const userMenuButton = (nav: HTMLElement = sidebar()) =>
   within(nav).getByRole('button', { name: /^Account and settings:/ })
 
-// The panel at the right of an Agent's conversation, one of its tabs, and one of the Agent's pages opened there as a person does it: the
-// button at the far right of the bar (or the "+" beside the tabs), then the page's card.
+// The panel at the right of an Agent's conversation, one of its tabs, and one of the Agent's pages opened there as a person does it: in
+// the menu beside the Agent's name.
 export const panel = () => screen.getByRole('region', { name: t.filePanel.label })
 export const findPanelTab = async (name: string) => within(await screen.findByRole('region', { name: t.filePanel.label })).findByRole('tab', { name })
 export async function openInPanel(user: UserEvent, page: string) {
-  await user.click(await waitFor(() => screen.queryByRole('button', { name: t.filePanel.newTab }) ?? screen.getByRole('button', { name: t.filePanel.show })))
-  await user.click(await within(panel()).findByRole('button', { name: new RegExp(`^${page}`) }))
+  await user.click(await screen.findByRole('button', { name: t.agents.menu.label }))
+  await user.click(await within(await screen.findByRole('dialog', { name: t.agents.menu.title })).findByRole('button', { name: page }))
+  await waitFor(async () => expect(await findPanelTab(page)).toHaveAttribute('aria-selected', 'true'))
 }
 
 // How wide the window is until the test ends (1024 px by default). Set it before the console is rendered.

@@ -1,6 +1,6 @@
 import type { AgentTab } from '@/lib/scope'
 
-const agentAddress = /^(\/(?:p\/[^/]+|platform)\/agents\/([^/]+))(?:\/(chat|config|folder|inbox))?\/?$/
+const agentAddress = /^(\/(?:p\/[^/]+|platform)\/agents\/([^/]+))(?:\/(chat|config|folder|inbox|terminal))?\/?$/
 
 export interface AgentPageAddress {
   // The address of the Agent itself.

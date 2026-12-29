@@ -7,7 +7,7 @@ export const agents = {
   notFound: "This Agent doesn't exist or was deleted.",
   busy: 'Busy',
   idle: 'Idle',
-  tabs: { chat: 'Chat', config: 'Config', folder: 'Folder', inbox: 'Inbox' },
+  tabs: { chat: 'Chat', config: 'Config', folder: 'Folder', inbox: 'Inbox', terminal: 'Terminal' },
   address: {
     label: 'Address',
     copy: 'Copy address',

@@ -1,8 +1,9 @@
 name: release
 
-# Release build: each platform runs scripts/release/build.sh on a machine of that architecture (so the smoke test can
-# start the result), starts the result once, then uploads the archive and its checksum as
-# artifacts. macOS arm64 also wraps the server release in the desktop shell and produces a DMG plus the zip used for
+# Release build: scripts/release/build.sh builds each platform's server release and starts it once (the smoke test,
+# scripts/release/smoke.sh) on a machine of that architecture; the archive and its checksum are uploaded as artifacts.
+# macOS arm64 is built on an Intel Mac, and its archive is started on an arm64 Mac afterwards, see "Which Mac does what".
+# macOS arm64 also wraps the server release in the desktop shell and produces a DMG plus the zip used for
 # updates. With the signing secrets (CSC_LINK, CSC_KEY_PASSWORD, APPLE_API_KEY_P8, APPLE_API_KEY_ID, APPLE_API_ISSUER;
 # see scripts/release/macos-signing.sh) the app and the DMG are signed with the Developer ID, notarized and stapled, so
 # they open without "Open Anyway", on a manual run too; without them (forks) they are ad-hoc signed and not notarized.
@@ -17,12 +18,22 @@ name: release
 # Unreleased previews them.
 # A manual run only builds; it does not create a Release (except with existing_tag, or a pick-up of such a run, below).
 #
+# Which Mac does what. GitHub has too few arm64 Macs (December 2026, actions/runner-images issue 15291): a job often waits 5 or 10 minutes
+# for one, and is cancelled when none came within 15; an Intel Mac (macos-15-intel, offered until August 2027) mostly comes within
+# seconds, now and then after 5 minutes. So what is made on a Mac is made on an Intel Mac, for arm64 too: Go builds for the other architecture, Node is downloaded, and
+# electron-builder packs and signs the arm64 app without starting it. What an Intel Mac cannot do is start the arm64 server: the job
+# smoke-mac has that done, once, with the finished archive, while the app is packaged. It runs on Linux and starts smoke-mac.yml, which
+# asks GitHub for an arm64 Mac, again and again until one came (scripts/release/smoke-mac.sh): nobody has to re-run anything. There is no
+# Release without it. When GitHub had no machine for another job, the job "no machine came" has that job and the ones after it run again
+# once the run has ended (release-again.yml), up to five times; what has already succeeded does not run again.
+#
 # When Apple is slow. Apple can take hours to notarize, a day for a new team. The macOS job sends the signed app to Apple and
 # waits at most 20 minutes for each answer (desktop/scripts/notarize.js). Without one it ends "waiting for Apple": the run
 # is green, a job named "waiting for Apple" says so, and no Release is created yet. What it signed and the submission ids
 # are saved as the artifacts mac-notarization-<version> and mac-notarization-files-<version> (kept 90 days; nothing secret
-# in them). Do not re-run that run: it would sign and send new files, and Apple's wait would start over (a build of a
-# version that waits for Apple stops and says so). Pick it up instead, hours or days later:
+# in them). Do not re-run all jobs of that run: it would sign and send new files, and Apple's wait would start over (a build
+# of a version that waits for Apple stops and says so); its failed jobs (--failed) can be run again. Pick it up instead,
+# hours or days later:
 #   gh workflow run release.yml --ref main -f version=<version> -f pick_up=true
 # The run starts that by itself: its job "waiting for Apple" starts notarization-check.yml for the version, which asks Apple every hour
 # and starts the pick-up once Apple has answered. A pick-up asks Apple first:
@@ -37,8 +48,8 @@ name: release
 # A tag whose own run cannot finish because it was cut before this workflow could wait for Apple: do not re-run that run; start
 #   gh workflow run release.yml --ref main -f version=<version> -f existing_tag=true
 # It builds the tag's source with this workflow and this commit's desktop/scripts/notarize.js,
-# desktop/electron-builder.config.js and scripts/release/macos-signing.sh, publishes the Release to the existing tag, and
-# is picked up like any other run when Apple is slow.
+# desktop/electron-builder.config.js, scripts/release/macos-signing.sh and scripts/release/smoke.sh (for smoke-mac), publishes
+# the Release to the existing tag, and is picked up like any other run when Apple is slow.
 on:
   workflow_dispatch:
     inputs:
@@ -105,10 +116,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { runner: macos-15, target: darwin/arm64 }
-          - { runner: macos-15-intel, target: darwin/amd64 }
-          - { runner: ubuntu-24.04, target: linux/amd64 }
-          - { runner: ubuntu-24.04-arm, target: linux/arm64 }
+          # An Intel Mac cannot start this one: smoke-mac has it done, on an arm64 Mac.
+          - { runner: macos-15-intel, target: darwin/arm64 }
+          - { runner: macos-15-intel, target: darwin/amd64, smoke: --smoke }
+          - { runner: ubuntu-24.04, target: linux/amd64, smoke: --smoke }
+          - { runner: ubuntu-24.04-arm, target: linux/arm64, smoke: --smoke }
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
@@ -132,7 +144,7 @@ jobs:
           echo "artifact=loop-now-$v-$(echo '${{ matrix.target }}' | tr / -)" >> "$GITHUB_OUTPUT"
       # The desktop app is made from the darwin/arm64 bundle. Its macOS loopctl binaries must be signed with the Developer ID
       # before their manifest is written (the server checks them against it), so with the signing secrets this job imports
-      # the certificate and build.sh signs them (LOOP_NOW_CODESIGN_IDENTITY); the smoke test then starts the server on them.
+      # the certificate and build.sh signs them (LOOP_NOW_CODESIGN_IDENTITY); smoke-mac then starts the server on them.
       - name: signing
         id: signing
         if: matrix.target == 'darwin/arm64'
@@ -149,8 +161,8 @@ jobs:
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
         run: scripts/release/macos-signing.sh keychain
-      - name: build and smoke test
-        run: scripts/release/build.sh --only ${{ matrix.target }} --smoke "${{ steps.version.outputs.version }}" out
+      - name: ${{ matrix.smoke && 'build and smoke test' || 'build' }}
+        run: scripts/release/build.sh --only ${{ matrix.target }} ${{ matrix.smoke }} "${{ steps.version.outputs.version }}" out
       - name: remove the signing keychain
         if: always() && steps.signing.outputs.enabled == 'true'
         run: scripts/release/macos-signing.sh cleanup
@@ -162,8 +174,29 @@ jobs:
             out/*.tar.gz.sha256
           if-no-files-found: error
 
+  # The smoke test of the darwin/arm64 server, the one thing here that needs an arm64 Mac (see "Which Mac does what" at the top): has the
+  # finished archive started once, the one the desktop app is made from and the Release publishes. The packaging does not wait for it, the
+  # Release does. It succeeds only when the server started on a Mac, and fails at once when it did not start; without a Mac it asks again.
+  smoke-mac:
+    name: smoke test (darwin/arm64)
+    needs: build
+    if: ${{ !inputs.pick_up }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      # Starting smoke-mac.yml.
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: start the server on an arm64 Mac
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version || github.ref_name }}
+        run: scripts/release/smoke-mac.sh "loop-now-${VERSION#v}-darwin-arm64"
+
   # Desktop app (macOS arm64): put the whole darwin/arm64 server release from above into the app's Resources/server,
   # and produce the DMG, the zip used for updates, the blockmaps of both and latest-mac.yml (the update info electron-updater reads). x64 comes later.
+  # Made on an Intel Mac, which GitHub runs out of less often (see "Which Mac does what" at the top): no step here may start the arm64 app or its server.
   # The same job picks up a notarization (pick_up): it builds nothing then, and goes on from the state an earlier run saved
   # (see "When Apple is slow" at the top). result: done (the files are final), waiting (for Apple) or finished (a pick-up
   # found nothing left to do).
@@ -171,7 +204,7 @@ jobs:
     name: desktop (darwin/arm64)
     needs: build
     if: ${{ !cancelled() && (needs.build.result == 'success' || (inputs.pick_up && needs.build.result == 'skipped')) }}
-    runs-on: macos-15
+    runs-on: macos-15-intel
     # One run at a time signs, sends or picks up a version, so a pick-up never meets a state that is being written.
     concurrency:
       group: mac-notarization-${{ github.event_name == 'push' && github.ref_name || format('v{0}', inputs.version) }}
@@ -309,9 +342,12 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: node scripts/notarize.js not-waiting "$VERSION"
       # With the zip target rather than --dir: electron-builder writes Resources/app-update.yml (the update feed electron-updater reads)
-      # only when it packs for a dmg or zip target. This zip holds the app before notarization; the next step makes the final one.
+      # only when it packs for a dmg or zip target. This zip holds the app before notarization; the next step makes the final one, so this one
+      # is not compressed: that took 3 minutes.
       - name: sign the app
         if: ${{ !inputs.pick_up && steps.signing.outputs.enabled == 'true' }}
+        env:
+          ELECTRON_BUILDER_COMPRESSION_LEVEL: 0
         run: node_modules/.bin/electron-builder --config electron-builder.config.js --mac zip --arm64 --publish never
       - name: notarize, and make the DMG and the zip
         id: notarize
@@ -422,6 +458,38 @@ jobs:
             sleep 30
           done
           echo "::notice title=Waiting for Apple::The macOS files of $version wait for Apple's notarization; what was signed and sent is saved. Do not re-run this run: it started notarization-check.yml, which asks Apple every hour about $version and starts the pick-up once Apple answers. By hand: $by_hand"
+
+  # GitHub had no machine for one of the jobs and gave up on it after 15 minutes (see "Which Mac does what" at the top): release-again.yml
+  # has it run again once this run has ended, a pick-up's too. Not when another job failed: that is for a person to look at.
+  # The result "abandoned" is not in GitHub's documentation; it is what needs says for such a job, which the page and the API call cancelled.
+  again:
+    name: no machine came
+    needs: [notes, build, smoke-mac, desktop-mac, desktop-win, android]
+    if: ${{ !cancelled() && contains(needs.*.result, 'abandoned') && github.run_attempt < 6 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ github.ref_name }}
+        run: |
+          count='[.jobs[] | select(.conclusion == "failure")] | length'
+          until failed="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" --jq "$count")"; do sleep 10; done
+          if [ "$failed" != 0 ]; then
+            echo "::notice::GitHub had no machine for a job, but another job failed: this run does not run again by itself."
+            exit 0
+          fi
+          for attempt in 1 2 3; do
+            if gh workflow run release-again.yml --repo "$GITHUB_REPOSITORY" --ref "$REF" -f run="$GITHUB_RUN_ID"; then
+              echo "::notice title=No machine came::GitHub had no machine for a job of this run. It runs again by itself once this run has ended."
+              exit 0
+            fi
+            sleep 30
+          done
+          echo "::error::GitHub had no machine for a job, and release-again.yml could not be started. Run it again: gh run rerun $GITHUB_RUN_ID --failed"
+          exit 1
 
   # Desktop app (Windows x64): put the windows/amd64 server release (the loop-server.exe set) into resources\server and produce the NSIS installer,
   # its blockmap and latest.yml (the update info electron-updater reads on Windows). Unsigned: SmartScreen shows "Run anyway".
@@ -568,18 +636,33 @@ jobs:
   # Collect: all artifacts (the server packages of the four platforms; the desktop DMG, zip, blockmaps and latest-mac.yml; the Android app LoopNow-android.apk; once enabled, the Windows exe and latest.yml)
   # go flat into one directory; the single checksums written during the builds are verified and merged into SHA256SUMS (not published separately); on a tag push every file in the directory is attached to the GitHub Release.
   # Collects as usual when desktop-win was skipped (its result is skipped). Only once the Mac files are final: not while they wait for Apple.
+  # Only when the darwin/arm64 server was started on an arm64 Mac (smoke-mac), in a pick-up too.
   # A pick-up takes the server packages, the Android app (and a Windows app) from the run that built them, and the Mac files from its own; it publishes
   # when that run was a release (a tag push, or existing_tag).
   release:
     name: release
-    needs: [notes, build, desktop-mac, desktop-win, android]
-    if: ${{ !cancelled() && needs.desktop-mac.result == 'success' && needs.desktop-mac.outputs.result == 'done' && (inputs.pick_up || (needs.notes.result == 'success' && needs.build.result == 'success' && needs.android.result == 'success' && (needs.desktop-win.result == 'success' || needs.desktop-win.result == 'skipped'))) }}
+    needs: [notes, build, smoke-mac, desktop-mac, desktop-win, android]
+    if: ${{ !cancelled() && needs.desktop-mac.result == 'success' && needs.desktop-mac.outputs.result == 'done' && (inputs.pick_up || (needs.notes.result == 'success' && needs.build.result == 'success' && needs.smoke-mac.result == 'success' && needs.android.result == 'success' && (needs.desktop-win.result == 'success' || needs.desktop-win.result == 'skipped'))) }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
       actions: read
     steps:
       - uses: actions/checkout@v4
+      # A pick-up publishes the server packages of an earlier run. Its smoke-mac may still ask GitHub for a Mac: wait for it. When it
+      # failed, re-run that job, and this one: a new pick-up finds the Mac files finished and publishes nothing.
+      - name: the macOS arm64 server passed its smoke test
+        if: inputs.pick_up
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RUN: ${{ needs.desktop-mac.outputs.build_run }}
+        run: |
+          job='.jobs[] | select(.name == "smoke test (darwin/arm64)") | .conclusion // "pending"'
+          until smoke="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN/jobs?per_page=100" --jq "$job")" && [ "$smoke" != pending ]; do sleep 60; done
+          if [ "$smoke" != success ]; then
+            echo "::error::The macOS arm64 server was not started on an arm64 Mac: the job \"smoke test (darwin/arm64)\" of run $BUILD_RUN ended with '${smoke:-nothing}'. Re-run that run's failed jobs (gh run rerun $BUILD_RUN --failed), then this run's (gh run rerun $GITHUB_RUN_ID --failed)."
+            exit 1
+          fi
       - uses: actions/download-artifact@v4
         if: inputs.pick_up
         with:

@@ -1,4 +1,5 @@
 import { mergeConfig, type Plugin } from 'vite'
+import { EXCALIDRAW_FONTS } from './scripts/excalidraw-files.ts'
 import base from './vite.config.ts'
 
 // The demo console (`npm run build:demo`, served at loop-now.app/demo by the website Worker with the docs): the same console
@@ -23,7 +24,10 @@ function demoEntry(): Plugin {
   }
 }
 
-export default mergeConfig(base, {
+// The demo has no drawings, so it does not carry the editor's 12 MB of fonts.
+const plugins = base.plugins?.filter((plugin) => !(plugin && 'name' in plugin && plugin.name === EXCALIDRAW_FONTS))
+
+export default mergeConfig({ ...base, plugins }, {
   base: DEMO_BASE,
   plugins: [demoEntry()],
   define: {

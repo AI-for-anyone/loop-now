@@ -2,10 +2,11 @@ import { fileURLToPath, URL } from 'node:url'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
+import { excalidrawCode, excalidrawFonts } from './scripts/excalidraw-files.ts'
 import { pdfjsAssets } from './scripts/pdfjs-files.ts'
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), pdfjsAssets()],
+  plugins: [react(), tailwindcss(), pdfjsAssets(), excalidrawCode(), excalidrawFonts()],
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },
@@ -13,5 +14,10 @@ export default defineConfig({
   // automatically.
   server: { host: 'localhost', port: 5173, strictPort: true },
   // Font subsets are downloaded on demand by unicode-range, not inlined into the CSS.
-  build: { assetsInlineLimit: (file) => (file.endsWith('.woff2') ? false : undefined) },
+  build: {
+    assetsInlineLimit: (file) => (file.endsWith('.woff2') ? false : undefined),
+    // What every page needs stays in one file. The drawing editor's package uses a top-level await, for which Rolldown leaves every part
+    // that is shared with it on its own: five more files to load, and larger ones.
+    rolldownOptions: { output: { codeSplitting: { groups: [{ name: 'console', tags: ['$initial'] }] } } },
+  },
 })

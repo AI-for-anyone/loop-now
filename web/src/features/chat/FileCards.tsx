@@ -1,6 +1,7 @@
 import { useState, type FocusEvent } from 'react'
 import { Link as RouterLink, useInRouterContext } from 'react-router'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
+import { useDrawingLink } from '@/features/drawings/links'
 import { panelClick, useOpenFile } from '@/features/file-panel/open-file'
 import { nameOf } from '@/features/folders/folder-source'
 import { t } from '@/i18n'
@@ -203,6 +204,7 @@ export function FileCard({
 }) {
   const inRouter = useInRouterContext()
   const openFile = useOpenFile()
+  const drawing = useDrawingLink(folder.rawURL?.(card.relativePath))
   const [focused, setFocused] = useState(false)
   const name = nameOf(card.relativePath)
   const appearance = fileCardAppearance(card.relativePath)
@@ -217,7 +219,7 @@ export function FileCard({
   const kindLabel = copy.kinds[appearance.kind]
   const subline = card.size !== undefined ? `${kindLabel} · ${formatFileCardSize(card.size)}` : kindLabel
 
-  const openInPanel = panelClick(openFile, folder, card.relativePath)
+  const openInPanel = drawing?.onClick ?? panelClick(openFile, folder, card.relativePath)
 
   const onBlur = (event: FocusEvent<HTMLDivElement>) => {
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
@@ -236,7 +238,7 @@ export function FileCard({
       onBlur={onBlur}
     >
       <a
-        href={rawHref}
+        href={drawing?.href ?? rawHref}
         target="_blank"
         rel="noopener noreferrer"
         className="md-file-card-main"
@@ -284,7 +286,7 @@ export function FileCard({
         <Tooltip>
           <TooltipTrigger asChild>
             <a
-              href={rawHref}
+              href={drawing?.href ?? rawHref}
               target="_blank"
               rel="noopener noreferrer"
               className="md-file-card-action"

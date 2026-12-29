@@ -20,7 +20,9 @@ export const terminal: Messages['terminal'] = {
   empty: {
     title: 'No terminal open',
     body: 'A terminal runs your login shell on this computer, as if you had logged in over SSH. It keeps running when you disconnect, and you pick it up when you come back; it ends by itself after 24 hours with nobody connected.',
+    bodyAgent: "A terminal starts in this Agent's working folder and runs your login shell. It keeps running when you disconnect, and you pick it up when you come back; it ends by itself after 24 hours with nobody connected.",
     open: 'Open a terminal',
+    all: 'See all terminals',
   },
   status: {
     connecting: 'Connecting…',

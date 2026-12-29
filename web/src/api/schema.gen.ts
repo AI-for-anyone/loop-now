@@ -1200,7 +1200,9 @@ export interface paths {
         /**
          * Open a terminal
          * @description Starts the login shell of the user the server runs as ($SHELL, else /bin/zsh on macOS and /bin/bash on Linux),
-         *     as a login shell in the home folder, on a pseudo-terminal of cols × rows (80 × 24 when omitted). Its
+         *     as a login shell on a pseudo-terminal of cols × rows (80 × 24 when omitted). It starts in the home folder, or
+         *     with agentId in the folder that Agent's CLI works in: the one the person picked (Agent.workingDirectory; 409
+         *     `working_folder_missing` when it is gone), else the Agent's own. Its
          *     environment is built from scratch (HOME, USER, LOGNAME, SHELL, a default PATH, TERM=xterm-256color,
          *     COLORTERM=truecolor, LANG from the person's locale or en_US.UTF-8); nothing of the server's own environment
          *     reaches it, and the login shell adds the rest from the person's profile. It runs in its own session and keeps
@@ -5724,10 +5726,10 @@ export interface components {
             };
         };
         /**
-         * @description - not_found: the resource does not exist (404) - validation_failed: validation failed (422) - precondition_failed: a version precondition of the request does not match (If-Match or the Prompt edit version), or what an approved manage card showed changed before it was made (412) - payload_too_large: exceeds the size limit (413) - agent_busy: the Agent is busy and the request chose neither interrupt nor queue (409) - runtime_in_use: a local ACP command cannot be removed while Agents run on it (409, details is RuntimeInUseDetails) - agent_not_idle: an operation that needs the Agent to be idle (deleting an Agent, deleting a project, reopening the session, the platform commands /new /reload /compact /resume, exporting the session) was rejected because it is busy (409) - session_missing: the Agent's session is missing, and reopening the session must be confirmed first (409) - session_none: there is no Pi session yet to compact or export (409) - console_command_failed: the platform command ran but could not finish (409) - template_deleted: the source template has been deleted and cannot be copied again (409) - name_conflict: duplicate name (409): an Agent name already used in the project or on the platform, a duplicate project name, a duplicate Skill name or the name of a built-in Skill (`loopctl`, `loop-now-manager`), a duplicate external identity name, or the name of another drawing of the project - path_conflict: folder source subdirectories duplicate or contain each other (409) - forbidden_origin: the Origin is not on the allowlist (403) - invalid_host: the Host is not on the allowlist (403) - unauthenticated: the token is missing, invalid, expired or revoked, or its identity has been deleted (401) - forbidden: the identity is valid but not allowed to do this (403) - sleep_conflict: the run is stale, the action content conflicts, the node has already been submitted, or a different active sleep already exists (409) - run_not_queued: the queued item to promote to an interrupt, withdraw or cancel is no longer in the queue: its run has been picked up, started or finished, or the message has been read or cancelled (409) - run_not_active: when stopping a reply, this run has already ended (409) - background_task_not_found: the Agent has no background task with this id (404) - background_task_ended: the background task to stop has already ended (409, details is BackgroundTaskEndedDetails) - permission_request_answered: the permission request has already been answered or cancelled (409, details is PermissionRequestAnsweredDetails) - approval_denied: the person rejected what an Agent asked to change in projects or Agents (a manage permission request); nothing was changed (403; the message carries the reason they typed) - approval_timeout: no one answered what an Agent asked to change before the wait ended (the call ended, or 9 minutes passed); nothing was changed (409) - task_workspace_not_kept: the task's workspace can be removed only after the task has ended and when the workspace was kept (409) - action_conflict: the same actionId was used for an action with different content (409) - plugin_source_failed: the plugin source could not be fetched, or installing its dependencies failed (422) - plugin_confirmation_required: installing or updating a plugin from an unofficial source must be confirmed (409) - plugin_version_conflict: the same plugin is already installed with the same version number but different content (409) - plugin_not_enabled: the plugin is not enabled in the project, or is disabled globally (409) - plugin_blocked: a blocking Hook of a plugin stopped this operation; message carries the plugin id and the reason (409) - plugin_failed: the plugin reported an error while handling the request; message carries the reason the plugin gave (502) - plugin_timeout: the plugin did not respond in time (504) - text_generation_unavailable: no runtime that writes with AI is ready on this computer; the message says how to set one up (409) - text_generation_failed: the CLI writing with AI failed, tried to use a tool, ran over its time or returned nothing; the message carries its reason (502) - path_picker_unavailable: this computer cannot show its own dialog to choose a path (not macOS, no logged-in desktop session, or the dialog failed to open); the message says why (409) - path_picker_busy: a dialog to choose a path is already open (409) - browser_not_connected: Loop Now's browser extension is not connected to this server (Chrome is closed, or the extension is not loaded or is off) (409) - browser_stop_unconfirmed: Stop all (POST /browser/stop) closed the tabs, or asked to, but the browser extension did not say which Agent tabs it has left (an error, no answer in time, a disconnect first, or no list in time from an extension older than 0.3.1); the message says why (502) - remote_access_off: a pairing code needs the remote door to be listening (409) - pairing_code_invalid: the pairing code is wrong, has expired or was already used (403) - rate_limited: too many attempts; try again in a minute (429) - relay_signed_in: this computer is already signed in to a Loop Now account; sign out first (409) - relay_signed_out: this needs a signed-in Loop Now account (409) - relay_failed: the Loop Now relay refused the request or could not be reached; the message carries its reason (502) - terminal_unavailable: this console may not use the terminal now: the switch is off, this server cannot run terminals, or this device may not use them (403, details is TerminalUnavailableDetails) - confirmation_required: turning the terminal on or allowing a device needs a fresh confirmation by the person at this computer; the request had none, or one that is wrong, expired, used or made for something else (403) - terminal_limit: the most terminals that may run at once (8) are running (409) - drawing_unreadable: the file of the drawing cannot be read as a drawing now (it is something else, or only half written); it was left as it is (409) - internal_error: internal server error (500)
+         * @description - not_found: the resource does not exist (404) - validation_failed: validation failed (422) - precondition_failed: a version precondition of the request does not match (If-Match or the Prompt edit version), or what an approved manage card showed changed before it was made (412) - payload_too_large: exceeds the size limit (413) - agent_busy: the Agent is busy and the request chose neither interrupt nor queue (409) - runtime_in_use: a local ACP command cannot be removed while Agents run on it (409, details is RuntimeInUseDetails) - agent_not_idle: an operation that needs the Agent to be idle (deleting an Agent, deleting a project, reopening the session, the platform commands /new /reload /compact /resume, exporting the session) was rejected because it is busy (409) - session_missing: the Agent's session is missing, and reopening the session must be confirmed first (409) - session_none: there is no Pi session yet to compact or export (409) - console_command_failed: the platform command ran but could not finish (409) - template_deleted: the source template has been deleted and cannot be copied again (409) - name_conflict: duplicate name (409): an Agent name already used in the project or on the platform, a duplicate project name, a duplicate Skill name or the name of a built-in Skill (`loopctl`, `loop-now-manager`), a duplicate external identity name, or the name of another drawing of the project - path_conflict: folder source subdirectories duplicate or contain each other (409) - forbidden_origin: the Origin is not on the allowlist (403) - invalid_host: the Host is not on the allowlist (403) - unauthenticated: the token is missing, invalid, expired or revoked, or its identity has been deleted (401) - forbidden: the identity is valid but not allowed to do this (403) - sleep_conflict: the run is stale, the action content conflicts, the node has already been submitted, or a different active sleep already exists (409) - run_not_queued: the queued item to promote to an interrupt, withdraw or cancel is no longer in the queue: its run has been picked up, started or finished, or the message has been read or cancelled (409) - run_not_active: when stopping a reply, this run has already ended (409) - background_task_not_found: the Agent has no background task with this id (404) - background_task_ended: the background task to stop has already ended (409, details is BackgroundTaskEndedDetails) - permission_request_answered: the permission request has already been answered or cancelled (409, details is PermissionRequestAnsweredDetails) - approval_denied: the person rejected what an Agent asked to change in projects or Agents (a manage permission request); nothing was changed (403; the message carries the reason they typed) - approval_timeout: no one answered what an Agent asked to change before the wait ended (the call ended, or 9 minutes passed); nothing was changed (409) - task_workspace_not_kept: the task's workspace can be removed only after the task has ended and when the workspace was kept (409) - action_conflict: the same actionId was used for an action with different content (409) - plugin_source_failed: the plugin source could not be fetched, or installing its dependencies failed (422) - plugin_confirmation_required: installing or updating a plugin from an unofficial source must be confirmed (409) - plugin_version_conflict: the same plugin is already installed with the same version number but different content (409) - plugin_not_enabled: the plugin is not enabled in the project, or is disabled globally (409) - plugin_blocked: a blocking Hook of a plugin stopped this operation; message carries the plugin id and the reason (409) - plugin_failed: the plugin reported an error while handling the request; message carries the reason the plugin gave (502) - plugin_timeout: the plugin did not respond in time (504) - text_generation_unavailable: no runtime that writes with AI is ready on this computer; the message says how to set one up (409) - text_generation_failed: the CLI writing with AI failed, tried to use a tool, ran over its time or returned nothing; the message carries its reason (502) - path_picker_unavailable: this computer cannot show its own dialog to choose a path (not macOS, no logged-in desktop session, or the dialog failed to open); the message says why (409) - path_picker_busy: a dialog to choose a path is already open (409) - browser_not_connected: Loop Now's browser extension is not connected to this server (Chrome is closed, or the extension is not loaded or is off) (409) - browser_stop_unconfirmed: Stop all (POST /browser/stop) closed the tabs, or asked to, but the browser extension did not say which Agent tabs it has left (an error, no answer in time, a disconnect first, or no list in time from an extension older than 0.3.1); the message says why (502) - remote_access_off: a pairing code needs the remote door to be listening (409) - pairing_code_invalid: the pairing code is wrong, has expired or was already used (403) - rate_limited: too many attempts; try again in a minute (429) - relay_signed_in: this computer is already signed in to a Loop Now account; sign out first (409) - relay_signed_out: this needs a signed-in Loop Now account (409) - relay_failed: the Loop Now relay refused the request or could not be reached; the message carries its reason (502) - terminal_unavailable: this console may not use the terminal now: the switch is off, this server cannot run terminals, or this device may not use them (403, details is TerminalUnavailableDetails) - confirmation_required: turning the terminal on or allowing a device needs a fresh confirmation by the person at this computer; the request had none, or one that is wrong, expired, used or made for something else (403) - terminal_limit: the most terminals that may run at once (8) are running (409) - drawing_unreadable: the file of the drawing cannot be read as a drawing now (it is something else, or only half written); it was left as it is (409) - working_folder_missing: the folder the person picked for the Agent (Agent.workingDirectory) is not a folder on this computer any more (409) - internal_error: internal server error (500)
          * @enum {string}
          */
-        ErrorCode: "verification_in_progress" | "verification_operation_conflict" | "verification_unsupported" | "already_answered" | "question_expired" | "question_closed" | "not_found" | "validation_failed" | "precondition_failed" | "payload_too_large" | "agent_busy" | "agent_not_idle" | "session_missing" | "session_none" | "console_command_failed" | "template_deleted" | "name_conflict" | "path_conflict" | "forbidden_origin" | "invalid_host" | "unauthenticated" | "forbidden" | "internal_error" | "sleep_conflict" | "task_conflict" | "run_not_queued" | "run_not_active" | "action_conflict" | "task_not_idle" | "credential_selection_required" | "cli_auth_in_progress" | "credential_selection_mode_conflict" | "credential_account_deleted" | "credential_scope_mismatch" | "project_credential_required" | "import_operation_conflict" | "import_in_progress" | "import_scan_expired" | "import_source_conflict" | "import_provenance_key_changed" | "import_duplicate_source" | "import_source_changed" | "plugin_source_failed" | "plugin_confirmation_required" | "plugin_version_conflict" | "plugin_not_enabled" | "plugin_blocked" | "plugin_failed" | "plugin_timeout" | "runtime_in_use" | "text_generation_unavailable" | "text_generation_failed" | "path_picker_unavailable" | "path_picker_busy" | "browser_not_connected" | "browser_stop_unconfirmed" | "remote_access_off" | "pairing_code_invalid" | "rate_limited" | "relay_signed_in" | "relay_signed_out" | "relay_failed" | "terminal_unavailable" | "confirmation_required" | "terminal_limit" | "drawing_unreadable" | "background_task_not_found" | "background_task_ended" | "permission_request_answered" | "task_workspace_not_kept" | "approval_denied" | "approval_timeout";
+        ErrorCode: "verification_in_progress" | "verification_operation_conflict" | "verification_unsupported" | "already_answered" | "question_expired" | "question_closed" | "not_found" | "validation_failed" | "precondition_failed" | "payload_too_large" | "agent_busy" | "agent_not_idle" | "session_missing" | "session_none" | "console_command_failed" | "template_deleted" | "name_conflict" | "path_conflict" | "forbidden_origin" | "invalid_host" | "unauthenticated" | "forbidden" | "internal_error" | "sleep_conflict" | "task_conflict" | "run_not_queued" | "run_not_active" | "action_conflict" | "task_not_idle" | "credential_selection_required" | "cli_auth_in_progress" | "credential_selection_mode_conflict" | "credential_account_deleted" | "credential_scope_mismatch" | "project_credential_required" | "import_operation_conflict" | "import_in_progress" | "import_scan_expired" | "import_source_conflict" | "import_provenance_key_changed" | "import_duplicate_source" | "import_source_changed" | "plugin_source_failed" | "plugin_confirmation_required" | "plugin_version_conflict" | "plugin_not_enabled" | "plugin_blocked" | "plugin_failed" | "plugin_timeout" | "runtime_in_use" | "text_generation_unavailable" | "text_generation_failed" | "path_picker_unavailable" | "path_picker_busy" | "browser_not_connected" | "browser_stop_unconfirmed" | "remote_access_off" | "pairing_code_invalid" | "rate_limited" | "relay_signed_in" | "relay_signed_out" | "relay_failed" | "terminal_unavailable" | "confirmation_required" | "terminal_limit" | "drawing_unreadable" | "working_folder_missing" | "background_task_not_found" | "background_task_ended" | "permission_request_answered" | "task_workspace_not_kept" | "approval_denied" | "approval_timeout";
         /**
          * @description - credential_unavailable: the credential is unavailable (it must be entered again, or it has become invalid)
          *     - cli_install_failed: installing the CLI failed
@@ -6365,6 +6367,11 @@ export interface components {
              */
             lastUsedAt: string;
             openedBy: components["schemas"]["TerminalActor"];
+            /**
+             * Format: uuid
+             * @description The Agent it was opened for, in whose folder its shell started; null for none. The Agent may be deleted by now
+             */
+            agentId: string | null;
             /** @description Connections attached now */
             viewers: number;
             cols: number;
@@ -6383,6 +6390,11 @@ export interface components {
         TerminalCreate: {
             cols?: number;
             rows?: number;
+            /**
+             * Format: uuid
+             * @description The Agent it is opened for: its shell starts in the folder that Agent's CLI works in; omitted, in the home folder
+             */
+            agentId?: string;
         };
         TerminalPatch: {
             /** @description The new name; null goes back to the title or "Terminal <number>" */
@@ -6765,6 +6777,13 @@ export interface components {
             /** @description How many background tasks run on the Agent's runtime process (see AgentStatus.backgroundTasks); the Agent can be idle while they run */
             backgroundTaskCount: number;
             activity: components["schemas"]["AgentActivity"];
+            /**
+             * @description The steps the Agent has in tasks now, one for each task, the lowest task number first: a step it works on, one
+             *     that sleeps, and one whose approval or question waits for the person. Only this tells of its work in tasks:
+             *     activity, busy, backgroundTaskCount and sleep are about its own conversation.
+             *     A plugin token without the scope tasks.read always reads an empty list here.
+             */
+            taskSteps: components["schemas"]["AgentTaskStep"][];
             sessionState: components["schemas"]["SessionState"];
             /** Format: date-time */
             createdAt: string;
@@ -6772,15 +6791,14 @@ export interface components {
             updatedAt: string;
         };
         /**
-         * @description What an Agent does now or did last, enough for one line in a list. It covers the Agent's conversation and the
-         *     steps it does in tasks, and is the first of these that is true:
-         *     - `waiting`: an approval or a question of the Agent is open and waits for the person; of several, the one asked
-         *       first;
-         *     - `busy`: its conversation works on a reply or on `/compact`; else a task's step does;
-         *     - `failed` or `done`: how the last reply of its conversation ended. `failed` is a reply that ended with an error
-         *       or was cut off by a server restart; every other end is `done`, also a reply the person stopped or a new
-         *       message interrupted. `/compact` and queued messages that never ran are no replies; how a task's step ended is
-         *       not shown here (see the task);
+         * @description What an Agent does now or did last in its own conversation, enough for one line in a list. What it does in tasks
+         *     is not part of it (see AgentListItem.taskSteps). It is the first of these that is true:
+         *     - `waiting`: an approval or a question of the conversation is open and waits for the person; of several, the one
+         *       asked first;
+         *     - `busy`: it works on a reply or on `/compact`;
+         *     - `failed` or `done`: how the last reply ended. `failed` is a reply that ended with an error or was cut off by a
+         *       server restart; every other end is `done`, also a reply the person stopped or a new message interrupted.
+         *       `/compact` and queued messages that never ran are no replies;
          *     - `none`: it has no reply yet.
          */
         AgentActivity: {
@@ -6809,22 +6827,23 @@ export interface components {
             text: string | null;
             /**
              * Format: uuid
-             * @description The run that asked, works or ended; for a task's step, the run of that step's turn. Null for none, and for a question that no run asked.
+             * @description The run that asked, works or ended. Null for none, and for a question that no run asked.
              */
             runId: string | null;
-            /** @description The task whose step this is about; null when it is about the conversation. A plugin token without the scope tasks.read always reads null here. */
-            task: components["schemas"]["AgentActivityTask"] | null;
             /** @description The last reply (state failed or done) ended after what the person has seen of the conversation (markAgentSeen). False in every other state. */
             unseen: boolean;
         };
-        /** @description The task, and its step, that an Agent's activity is about */
-        AgentActivityTask: {
+        /** @description A step an Agent has in a task now */
+        AgentTaskStep: {
             /** Format: uuid */
-            id: string;
+            taskId: string;
             /** @description The task's number (TaskSummary.number) */
             number: number;
+            /** @description The task's title */
             title: string;
             stepTitle: string;
+            /** @description An approval or a question of the step is open and waits for the person */
+            waiting: boolean;
         };
         /** @description How far the person has seen an Agent's conversation (markAgentSeen) */
         AgentSeen: {
@@ -12571,7 +12590,7 @@ export interface components {
          *     project, otherwise no details), `session_missing`, `template_deleted`, `name_conflict`, `path_conflict`,
          *     `runtime_in_use` (details is RuntimeInUseDetails), `text_generation_unavailable`, `path_picker_unavailable`,
          *     `path_picker_busy`, `remote_access_off`, `relay_signed_in`, `relay_signed_out`, `browser_not_connected`,
-         *     `terminal_limit`, `drawing_unreadable`.
+         *     `terminal_limit`, `drawing_unreadable`, `working_folder_missing`.
          */
         Conflict: {
             headers: {
@@ -14930,6 +14949,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["ValidationFailed"];
         };

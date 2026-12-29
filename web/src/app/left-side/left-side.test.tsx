@@ -5,11 +5,11 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { Schemas } from '@/api/client'
 import { routes } from '@/app/routes'
 import { SIDEBAR_EXPANDED_PROJECTS_KEY, SIDEBAR_FOLDED_TASKS_KEY } from '@/app/sidebar-tree-state'
-import { agentsUrl, apiUrl, defaultProject, errorBody, makeActivity, makeAgent, makeMessage, makeMessagePage, makePermissionRequest, makeProject, makeRun, makeStatus, projectsUrl, toListItem } from '@/test/api'
+import { agentsUrl, apiUrl, defaultProject, errorBody, makeActivity, makeAgent, makeMessage, makeMessagePage, makePermissionRequest, makeProject, makeRun, makeStatus, makeTaskStep, projectsUrl, toListItem } from '@/test/api'
 import { agentParty, consoleParty, externalParty, fakeInbox, makeIdentity, makeInboxMessage } from '@/test/inbox'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
-import { baseHandlers, findProjectAgentsList, setWindowWidth, sidebar, userMenuButton } from '@/test/shell'
+import { baseHandlers, findProjectAgentsList, openInPanel, setWindowWidth, sidebar, userMenuButton } from '@/test/shell'
 import { makeTaskDetail, taskListHandler } from '@/test/tasks'
 
 type Message = Schemas['InboxMessage']
@@ -124,6 +124,33 @@ describe('Rows of Agents', () => {
     expect(face('loop-now-web')).toHaveClass('grayscale')
   })
 
+  it('work in tasks turns the rows of the tasks, not the Agent’s: its tooltip names every task it is in', async () => {
+    const [seven, nine] = [makeTask(7, 'Pin notes'), makeTask(9, 'Share notes')]
+    const agents = [{ ...toListItem(main), taskSteps: [makeTaskStep({ taskId: seven.id }), makeTaskStep({ taskId: nine.id, number: 9, stepTitle: 'Merge' })] }]
+    setup({ agents, tasks: [seven, nine] })
+    const link = await within(await findProjectAgentsList()).findByRole('link', { name: /^loop-now-main/ })
+    expect(link).toHaveAttribute('data-tone', 'rest')
+    expect(link.querySelector('[data-status-spinner]')).toBeNull()
+    expect(link.querySelector('[data-agent-face]')).toHaveClass('grayscale')
+    expect(link.querySelector('[data-agent-face]')).toHaveAttribute('data-mood', 'idle')
+    expect(link).toHaveAttribute('title', 'loop-now-main\nManager\nNo messages yet\nWorking on #7: Review\nWorking on #9: Merge\nClaude Code')
+    expect(link).toHaveAccessibleName('loop-now-main · Manager · No messages yet · Working on #7: Review · Working on #9: Merge · Claude Code')
+    for (const name of [/^#7 Pin notes/, /^#9 Share notes/]) expect(await screen.findByRole('link', { name })).toHaveAttribute('data-tone', 'busy')
+  })
+
+  it('a reply not seen yet keeps its dot, and a reply being written its spinner, while the Agent works in a task', async () => {
+    const taskSteps = [makeTaskStep()]
+    const { state, client } = setup({ agents: [{ ...toListItem(main), taskSteps, activity: makeActivity({ state: 'done', at, text: 'Merged.', unseen: true }) }] })
+    const link = await within(await findProjectAgentsList()).findByRole('link', { name: /^loop-now-main/ })
+    expect(link).toHaveAttribute('data-tone', 'fresh')
+    expect(link).toHaveAccessibleName(/New reply, not seen yet .+ · Merged\. · Working on #7: Review · /)
+    state.agents = [{ ...toListItem(main), taskSteps, busy: true, activity: makeActivity({ state: 'busy', at }) }]
+    await client.invalidateQueries({ queryKey: ['agents'] })
+    await waitFor(() => expect(link).toHaveAttribute('data-tone', 'busy'))
+    expect(link).toHaveAccessibleName('loop-now-main · Manager · Working · Thinking · Working on #7: Review · Claude Code')
+    expect(link.querySelector('[data-agent-face]')).not.toHaveClass('grayscale')
+  })
+
   it('a message to the person that was not read marks the row as new, with its first line', async () => {
     const note = makeInboxMessage({ from: agentParty(main), to: consoleParty, text: 'The release is out', whenBusy: null })
     const link = await row({}, {}, [note])
@@ -172,9 +199,14 @@ describe('Rows of tasks', () => {
 
   it('one that waits for the person has an amber dot in the place of its steps', async () => {
     const task = makeTask(7, 'The new left side', { status: 'waiting', currentAgentId: web.id, currentNodes: [{ nodeRunId: 'n1', stepId: 'review', stepTitle: 'Review', agentId: web.id, branch: null }], steps: [{ id: 'plan', state: 'done' }, { id: 'review', state: 'current' }] })
-    setup({ tasks: [task], messages: [ask('How many?', ['3'], web, { taskId: task.id, nodeRunId: 'n1', runtimeId: 'r1' })] })
+    const asks = { ...toListItem(web), taskSteps: [makeTaskStep({ taskId: task.id, waiting: true })] }
+    setup({ tasks: [task], agents: [toListItem(main), asks], messages: [ask('How many?', ['3'], web, { taskId: task.id, nodeRunId: 'n1', runtimeId: 'r1' })] })
     const link = await screen.findByRole('link', { name: /^#7 The new left side/ })
     await waitFor(() => expect(link).toHaveAttribute('data-tone', 'wait'))
+    // Its Agent's conversation has nothing to answer.
+    const agent = await within(await findProjectAgentsList()).findByRole('link', { name: /^loop-now-web/ })
+    expect(agent).toHaveAttribute('data-tone', 'rest')
+    expect(agent).toHaveAccessibleName(/Waits for you in #7: Review/)
     expect(link).toHaveAccessibleName(/Review waits for you/)
     expect(link.querySelector('[data-dot]')).toHaveClass('bg-attention-dot')
     expect(link).not.toHaveTextContent('1/2')
@@ -293,6 +325,22 @@ describe('Rows of tasks', () => {
   })
 })
 
+describe('Projects under each other', () => {
+  it('an open one stands right under a folded one; only what comes after an open one keeps a little distance', async () => {
+    const names = ['folded-1', 'open-1', 'folded-2', 'open-2', 'open-3']
+    const projects = names.map((name) => makeProject({ name }))
+    setup({
+      projects,
+      expanded: projects.filter((one) => one.name.startsWith('open')).map((one) => one.id),
+      handlers: projects.map((one) => http.get(apiUrl(`/projects/${one.id}/agents`), () => HttpResponse.json({ agents: [] }))),
+    })
+    const list = await within(sidebar()).findByRole('list', { name: 'Projects' })
+    await waitFor(() => expect(list.querySelectorAll(':scope > li')).toHaveLength(5))
+    const items = [...list.querySelectorAll(':scope > li')]
+    expect(items.map((item) => /(?:^| )pt-(\d+)/.exec(item.className)?.[1] ?? '0')).toEqual(['0', '0', '2', '0', '2'])
+  })
+})
+
 describe('A folded project', () => {
   it('shows how many Agents it has and an amber dot while something in it waits', async () => {
     const other = makeProject({ name: 'quiet', agentCount: 4 })
@@ -308,17 +356,27 @@ describe('A folded project', () => {
 })
 
 describe('What waits for the person', () => {
-  it('is on top of the left side, four rows and the rest behind one; with nothing there is no block', async () => {
+  it('stands above the list, which scrolls without it: three rows and the rest behind one', async () => {
     const { user } = setup({ messages: Array.from({ length: 6 }, (_, i) => ask(`Question ${i + 1}?`, [])) })
     const list = await waitingList()
-    expect(within(list).getAllByRole('button')).toHaveLength(4)
+    const tree = document.querySelector('[data-sidebar-scroll]')!
+    expect(tree).toContainElement(await findProjectAgentsList())
+    expect(tree).not.toContainElement(list)
+    expect(list.compareDocumentPosition(tree) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(within(list).getAllByRole('button')).toHaveLength(3)
     // Both lines may be cut off in a narrow left side.
     expect(within(list).getAllByRole('button')[0]).toHaveAttribute('title', expect.stringMatching(/^Question \d\?\n.*loop-now-main.*\n/))
     expect(screen.getByRole('heading', { name: /6 things wait for you/ })).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '2 more' }))
+    await user.click(screen.getByRole('button', { name: '3 more' }))
     expect(within(list).getAllByRole('button')).toHaveLength(6)
     await user.click(screen.getByRole('button', { name: 'Show fewer' }))
-    expect(within(list).getAllByRole('button')).toHaveLength(4)
+    expect(within(list).getAllByRole('button')).toHaveLength(3)
+  })
+
+  it('three things need no button for the rest', async () => {
+    setup({ messages: [ask('First?', []), ask('Second?', []), ask('Third?', [])] })
+    expect(within(await waitingList()).getAllByRole('button')).toHaveLength(3)
+    expect(screen.queryByRole('button', { name: /\d more$/ })).toBeNull()
   })
 
   it('no block while nothing waits', async () => {
@@ -560,7 +618,7 @@ describe('A reply is seen', () => {
     setWindowWidth(1600)
     const { seen } = await openChat(false)
     const press = async (name: string) => userEvent.click(await screen.findByRole('button', { name }))
-    await press('Open side panel')
+    await openInPanel(userEvent.setup(), 'Config')
     await press('Fill area')
     vi.mocked(document.hasFocus).mockReturnValue(true)
     window.dispatchEvent(new Event('focus'))
