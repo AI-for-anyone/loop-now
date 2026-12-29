@@ -6,6 +6,7 @@ import { deviceAuth, reachability, serverVersionStore } from '@/api/client'
 import { resetPairingRedemptions } from '@/api/devices'
 import { inboxConnection, inboxUnread } from '@/api/inbox-store'
 import { useOwnEventStreams } from '@/api/events'
+import { resetPlatformFoldForTest } from '@/app/left-side/use-platform-fold'
 import { resetThemeForTest } from '@/theme/store'
 import { FakeEventSource } from './fake-event-source'
 import { FakeIntersectionObserver } from './intersection-observer'
@@ -53,6 +54,7 @@ afterEach(() => {
   // The recently used project or platform is remembered in browser storage and must not carry over to the next test.
   window.localStorage.clear()
   window.sessionStorage.clear()
+  resetPlatformFoldForTest()
   resetThemeForTest()
 })
 afterAll(() => server.close())
