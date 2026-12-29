@@ -20,7 +20,7 @@ name: release
 #
 # Which Mac does what. GitHub has too few arm64 Macs (December 2026, actions/runner-images issue 15291): a job often waits 5 or 10 minutes
 # for one, and is cancelled when none came within 15; an Intel Mac (macos-15-intel, offered until August 2027) mostly comes within
-# seconds. So what is made on a Mac is made on an Intel Mac, for arm64 too: Go builds for the other architecture, Node is downloaded, and
+# seconds, now and then after 5 minutes. So what is made on a Mac is made on an Intel Mac, for arm64 too: Go builds for the other architecture, Node is downloaded, and
 # electron-builder packs and signs the arm64 app without starting it. What an Intel Mac cannot do is start the arm64 server: the job
 # smoke-mac has that done, once, with the finished archive, while the app is packaged. It runs on Linux and starts smoke-mac.yml, which
 # asks GitHub for an arm64 Mac, again and again until one came (scripts/release/smoke-mac.sh): nobody has to re-run anything. There is no
