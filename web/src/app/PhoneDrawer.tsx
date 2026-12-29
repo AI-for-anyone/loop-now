@@ -477,7 +477,8 @@ export function PhoneDrawer({
                     onClick={togglePlatform}
                     className="absolute inset-0 cursor-pointer rounded-ticket outline-none focus-visible:shadow-focus disabled:cursor-default"
                   />
-                  <span aria-hidden="true" className="inline-flex size-5 shrink-0 items-center justify-center">
+                  {/* Turned, the arrow is painted over the button: a tap on it goes through to the button. */}
+                  <span aria-hidden="true" data-platform-arrow className="pointer-events-none inline-flex size-5 shrink-0 items-center justify-center">
                     <ChevronRight className={cn('size-3.5 transition-transform duration-150', platformOpen && 'rotate-90')} strokeWidth={2} />
                   </span>
                   <h2 id={platformHeadingId} className="min-w-0 truncate font-semibold">

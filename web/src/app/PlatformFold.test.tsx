@@ -150,6 +150,8 @@ describe('the platform Agents in the drawer of a phone', () => {
     renderRoutes(routes, '/skills')
     const nav = await openPhoneDrawer(user)
     await within(nav).findByRole('link', { name: /watcher/ })
+    // The turned arrow lies over the button; without this a tap on it does nothing (jsdom does no layout).
+    expect(nav.querySelector('[data-platform-arrow]')).toHaveClass('pointer-events-none')
     await user.click(await fold(nav))
     expect(list(nav)).toBeNull()
     expect(count(nav)).toHaveTextContent(/^3$/)
