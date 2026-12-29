@@ -1,3 +1,5 @@
+import { formatDayClock } from './format'
+
 // The drawings of a project: the line on the left side, the menus, a drawing in the panel and on a page of its own.
 export const drawings = {
   heading: '画板',
@@ -43,6 +45,7 @@ export const drawings = {
     empty: '还没有历史版本。画的时候，每隔几分钟会留一份。',
     list: '历史版本',
     by: { person: '你', agent: (name: string | null) => name ?? '一个 Agent', file: '从外面改的' },
+    at: (time: string) => formatDayClock(time),
     elements: (count: number) => `${count} 个元素`,
     restore: '恢复到这一版',
     restoring: '正在恢复…',

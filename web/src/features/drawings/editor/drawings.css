@@ -74,3 +74,32 @@
 .excalidraw .HelpDialog__header {
   display: none;
 }
+
+/* The tool that puts a web page into the drawing: nothing of other sites. The entry for Mermaid carries the same test id and comes last. */
+.excalidraw [data-testid='toolbar-embeddable']:has(+ [data-testid]) {
+  display: none;
+}
+
+/* The heading above that last entry exists in English only: a line in its place. */
+.excalidraw .App-toolbar__extra-tools-dropdown .dropdown-menu-container > div[style*='font-weight'] {
+  height: 1px;
+  overflow: hidden;
+  font-size: 0 !important;
+  background: var(--hairline);
+}
+
+/* The menu of a narrow editor is kept inside of the window; the panel ends a little before that. */
+.excalidraw .App-toolbar__extra-tools-dropdown.dropdown-menu--mobile {
+  width: auto;
+  margin-inline-end: 16px;
+}
+
+/* The keys in the list of shortcuts: quiet, not in the color of what is chosen. */
+.excalidraw .HelpDialog__key {
+  background: var(--surface-subtle);
+}
+
+/* Only to look at: a narrow editor shows its menu even without the rest of its tools. */
+.loop-now-drawing[data-view-only] .main-menu-trigger {
+  display: none;
+}

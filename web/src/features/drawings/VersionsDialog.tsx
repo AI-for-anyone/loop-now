@@ -5,7 +5,6 @@ import { ErrorAlert } from '@/components/ErrorAlert'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { t } from '@/i18n'
-import { useNow } from '@/lib/use-now'
 import { cn } from '@/lib/utils'
 import { DrawingNote, Loading } from './DrawingView'
 import SceneView from './editor/SceneView'
@@ -22,10 +21,9 @@ export function VersionsDialog({ drawing, onClose }: { drawing: Drawing; onClose
   const shown = list.find(({ id }) => id === picked) ?? list[0] ?? null
   const version = useDrawingVersion(drawing.id, shown?.id ?? null)
   const restore = useRestoreDrawingVersion(drawing.id)
-  const now = useNow(30_000)
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-[920px]" onKeyDown={(event) => event.stopPropagation()}>
+      <DialogContent kind="view" className="sm:max-w-[920px]" onKeyDown={(event) => event.stopPropagation()}>
         <DialogHeader>
           <DialogTitle className="[overflow-wrap:anywhere]">{text.title(drawing.name)}</DialogTitle>
         </DialogHeader>
@@ -49,7 +47,7 @@ export function VersionsDialog({ drawing, onClose }: { drawing: Drawing; onClose
                         onClick={() => setPicked(one.id)}
                         className={cn('grid w-full cursor-pointer gap-0.5 rounded-ticket px-2.5 py-2 text-left outline-none focus-visible:shadow-focus', current ? 'bg-surface-active' : 'hover:bg-surface-hover')}
                       >
-                        <span className="text-[13px] leading-5 font-medium text-ink tabular-nums">{t.leftSide.when(one.updatedAt, now)}</span>
+                        <span className="text-[13px] leading-5 font-medium text-ink tabular-nums">{text.at(one.updatedAt)}</span>
                         <span className="truncate text-[12px] leading-4 text-ink-500">
                           {madeBy(one.updatedBy)} · {text.elements(one.elementCount)}
                         </span>

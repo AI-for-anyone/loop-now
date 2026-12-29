@@ -38,6 +38,8 @@ const startOf = (content: Schemas['DrawingContent']): ExcalidrawInitialDataState
     appState: {
       ...readPens(),
       ...content.appState,
+      // A narrow editor would begin with the lasso, made for fingers; the panel is narrow on a computer too.
+      preferredSelectionTool: { type: 'selection', initialized: true },
       ...(view && { scrollX: view.scrollX, scrollY: view.scrollY, zoom: { value: view.zoom } }),
     } as ExcalidrawInitialDataState['appState'],
   }
@@ -137,6 +139,7 @@ export default function DrawingEditor({ session, content, name, viewOnly, onImpo
       aria-label={viewOnly ? t.drawings.view(name) : t.drawings.editor(name)}
       data-own-keys=""
       data-drawing-editor=""
+      data-view-only={viewOnly ? '' : undefined}
       className="loop-now-drawing h-full w-full"
       onKeyDownCapture={onKeyDownCapture}
       onDropCapture={onDropCapture}

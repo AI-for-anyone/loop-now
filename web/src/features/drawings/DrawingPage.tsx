@@ -55,7 +55,7 @@ function OwnPage({ drawingId }: { drawingId: string }) {
             <span className="min-w-0 truncate font-medium" title={drawing.name}>
               {drawing.name}
             </span>
-            {project && <span className="max-w-[40%] shrink-0 truncate font-normal text-ink-500">{project.name}</span>}
+            {project && <span className="min-w-0 truncate font-normal text-ink-500">{project.name}</span>}
           </h1>
         )}
         <span className="ml-auto flex min-w-0 items-center gap-2">

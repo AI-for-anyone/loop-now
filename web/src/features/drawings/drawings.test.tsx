@@ -7,7 +7,7 @@ import { routes } from '@/app/routes'
 import { SIDEBAR_EXPANDED_PROJECTS_KEY } from '@/app/sidebar-tree-state'
 import { t } from '@/i18n'
 import { defaultProject, makeAgent, projectsUrl } from '@/test/api'
-import { element, fakeDrawings, makeDrawing } from '@/test/drawings'
+import { element, fakeDrawings, makeDrawing, person } from '@/test/drawings'
 import { FakeEventSource } from '@/test/fake-event-source'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
@@ -45,6 +45,14 @@ vi.mock('./editor/DrawingEditor', () => ({
       </div>
     )
   },
+}))
+
+vi.mock('./editor/SceneView', () => ({
+  default: ({ scene, name }: { scene: { elements: unknown[] }; name: string }) => (
+    <div role="group" aria-label={t.drawings.view(name)}>
+      {scene.elements.length} shown
+    </div>
+  ),
 }))
 
 const text = t.drawings
@@ -203,6 +211,31 @@ describe('the menu of a drawing', () => {
     expect(within(sidebar()).queryByRole('link', { name: 'Plan' })).toBeNull()
     await user.click(screen.getByRole('button', { name: text.undo }))
     expect(await editor('Plan')).toBeInTheDocument()
+  })
+})
+
+describe('the old versions of a drawing', () => {
+  it('are listed with day and time, shown one at a time, and one is restored', async () => {
+    const drawing = makeDrawing({ name: 'Plan' })
+    const { user, fake } = await setup({ drawings: [drawing] })
+    const version = (id: string, updatedAt: string, count: number) => ({
+      version: { id, updatedAt, updatedBy: person, elementCount: count },
+      file: { type: 'excalidraw' as const, version: 2, elements: Array.from({ length: count }, (_, at) => element(`${id}-${at}`)), appState: {}, files: {} },
+    })
+    fake.state.versions.set(drawing.id, [version('late', '2026-10-12T10:00:00Z', 3), version('early', '2026-10-11T09:30:00Z', 2)])
+    await user.click(await within(sidebar()).findByRole('button', { name: text.actions('Plan') }))
+    await user.click(await screen.findByRole('menuitem', { name: text.menu.versions }))
+    const dialog = await screen.findByRole('dialog', { name: text.versions.title('Plan') })
+    const list = await within(dialog).findByRole('list', { name: text.versions.list })
+    const [late, early] = within(list).getAllByRole('button')
+    expect(early).toHaveTextContent(text.versions.at('2026-10-11T09:30:00Z'))
+    expect(late).toHaveAttribute('aria-pressed', 'true')
+    expect(await within(dialog).findByText('3 shown')).toBeInTheDocument()
+    await user.click(early!)
+    expect(await within(dialog).findByText('2 shown')).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: text.versions.restore }))
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+    expect(fake.state.requests).toContain(`POST /drawings/${drawing.id}/versions/early/restore`)
   })
 })
 

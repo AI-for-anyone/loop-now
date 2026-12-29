@@ -143,6 +143,15 @@ describe('demo replies', () => {
   })
 })
 
+describe('drawings', () => {
+  it('there are none, and none can be made', async () => {
+    const demo = await import('./api')
+    expect(demo.snapshot('drawings')).toEqual({ drawings: [] })
+    expect(await demo.handle('GET', '/drawings', new URLSearchParams(), null).json()).toEqual({ drawings: [] })
+    expect(demo.handle('POST', '/projects/x/drawings', new URLSearchParams(), { name: 'x' }).ok).toBe(false)
+  })
+})
+
 describe('installDemo', () => {
   it('answers the API in the page, refuses other sites and leaves no shared worker', async () => {
     vi.useRealTimers()

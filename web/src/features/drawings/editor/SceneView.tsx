@@ -20,7 +20,7 @@ export default function SceneView({ scene, name }: { scene: Schemas['DrawingFile
     }
   })
   return (
-    <div role="group" aria-label={t.drawings.view(name)} data-own-keys="" className="loop-now-drawing h-full w-full">
+    <div role="group" aria-label={t.drawings.view(name)} data-own-keys="" data-view-only="" className="loop-now-drawing h-full w-full">
       <Excalidraw initialData={start.data} initialState={start.view} name={name} theme={resolvedTheme} langCode={locale === 'zh-CN' ? 'zh-CN' : 'en'} viewModeEnabled ui={false} handleKeyboardGlobally={false} aiEnabled={false} validateEmbeddable={false} />
     </div>
   )

@@ -1,4 +1,5 @@
 import type { Messages } from '..'
+import { formatDayClock } from './format'
 
 // The drawings of a project: the line on the left side, the menus, a drawing in the panel and on a page of its own.
 export const drawings: Messages['drawings'] = {
@@ -45,6 +46,7 @@ export const drawings: Messages['drawings'] = {
     empty: 'No old versions yet. One is kept every few minutes while someone draws.',
     list: 'Old versions',
     by: { person: 'You', agent: (name) => name ?? 'An Agent', file: 'Changed outside' },
+    at: (time) => formatDayClock(time),
     elements: (count) => (count === 1 ? '1 element' : `${count} elements`),
     restore: 'Go back to this version',
     restoring: 'Going back…',
