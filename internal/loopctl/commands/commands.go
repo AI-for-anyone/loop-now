@@ -45,6 +45,7 @@ func Registry() *cli.Registry {
 	r.Group("anomaly", "Failed and interrupted replies")
 	r.Group("task", "Task queries, creation and node actions for in-platform Agents; permissions are verified by the server")
 	r.Group("task artifact", "Explicitly save and download task file artifacts")
+	r.Group("progress", "The project's progress drawing, which follows its tasks by itself; for the project's Manager")
 	r.Group("plugin", "Plugins: install, update, uninstall and list (external identities); validate and pack plugin directories locally")
 	addLocal(r)
 	addInbox(r)
@@ -60,6 +61,7 @@ func Registry() *cli.Registry {
 	addTasks(r)
 	addSleep(r)
 	addConversation(r)
+	addProgress(r)
 	addPlugins(r)
 	return r
 }
