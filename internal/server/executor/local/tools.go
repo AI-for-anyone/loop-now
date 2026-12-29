@@ -14,8 +14,12 @@ import (
 	"loop-now/internal/server/executor/local/acp"
 )
 
+// identityVars are the variables of an Agent's CLI that carry the Agent's identity to loopctl.
+var identityVars = []string{"LOOPCTL_AGENT_URL", "LOOPCTL_AGENT_TOKEN"}
+
 // toolServer is one of Loop Now's own MCP servers (`loopctl browser mcp`, `loopctl drawing mcp`), which an Agent's CLI
-// starts. It carries the Agent's identity in the LOOPCTL_AGENT_URL and LOOPCTL_AGENT_TOKEN of the CLI's environment.
+// starts. It acts as the Agent by the identityVars, which it has from the CLI's environment; a CLI that does not pass its
+// environment on is told to (Codex) or given them with the session (see acpToolServers).
 // Loop Now's server decides what a call may do, and asks the person where one has to be asked, so no CLI asks about these
 // tools itself: one action never shows two cards.
 type toolServer struct {
@@ -97,7 +101,7 @@ func codexToolServers(loopctl string, servers []toolServer) map[string]any {
 	for _, s := range servers {
 		out["mcp_servers."+s.name] = map[string]any{
 			"command": loopctl, "args": s.args,
-			"env_vars":                    []string{"LOOPCTL_AGENT_URL", "LOOPCTL_AGENT_TOKEN"},
+			"env_vars":                    identityVars,
 			"default_tools_approval_mode": "approve",
 			"startup_timeout_sec":         30,
 			"tool_timeout_sec":            s.timeout,
@@ -106,13 +110,25 @@ func codexToolServers(loopctl string, servers []toolServer) map[string]any {
 	return out
 }
 
-// acpToolServers are the servers an ACP session is given (session/new and session/load), with no variables of their own:
-// the agent's environment, which its MCP servers inherit, carries the Agent's identity. Variables given here would be
-// kept with the session (agy 1.5.20 writes them into its conversation database), and the token must not be.
-func acpToolServers(loopctl string, servers []toolServer) []acp.MCPServer {
+// acpToolServers are the servers an ACP session is given (session/new and session/load). They have no variables of their
+// own when the agent starts them with its environment, which has the Agent's identity: an agent may keep what a session
+// is given (agy 1.5.20 writes it into its conversation database), and the token must not be kept. For an agent that
+// starts them without it (acpFlavor.bareServers), identity is the variables they need (identityOf).
+func acpToolServers(loopctl string, servers []toolServer, identity map[string]string) []acp.MCPServer {
 	var out []acp.MCPServer
 	for _, s := range servers {
-		out = append(out, acp.MCPServer{Name: s.name, Command: loopctl, Args: s.args})
+		out = append(out, acp.MCPServer{Name: s.name, Command: loopctl, Args: s.args, Env: identity})
+	}
+	return out
+}
+
+// identityOf are the identityVars an environment has.
+func identityOf(env []string) map[string]string {
+	out := map[string]string{}
+	for _, v := range env {
+		if name, value, _ := strings.Cut(v, "="); slices.Contains(identityVars, name) {
+			out[name] = value
+		}
 	}
 	return out
 }

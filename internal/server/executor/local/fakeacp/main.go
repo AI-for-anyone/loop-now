@@ -70,6 +70,10 @@
 //	                  loop-now-browser__<tool>; kind other), then reply permission=<chosen option>
 //	fake:askdrawing <tool>
 //	                  the same for Loop Now's drawing tool <tool> (server loop-now-drawings)
+//	fake:mcp <server> <tool>
+//	                  start the session's MCP server <server> as the CLI does, call its tool <tool> without arguments and
+//	                  reply with the text of the answer. Grok gives a server only HOME, PATH, SHELL and USER of its own
+//	                  environment (measured on 2.0.25), agy all of it; both add the variables given with the session.
 //	fake:sleep <dur>  wait for the duration (the word after it), or until cancelled, then reply slept
 //	fake:slow         stream a dot every 50ms until cancelled
 //	fake:noack        the same, but ignore session/cancel
@@ -117,6 +121,7 @@ import (
 	"maps"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -266,6 +271,64 @@ type mcpServer struct {
 	Command string   `json:"command"`
 	Args    []string `json:"args"`
 	Env     []string `json:"env"` // the names of its variables
+	vars    []string // the variables, as name=value
+}
+
+// call starts the server as the CLI does, calls its tool without arguments and returns the text of the answer (see
+// fake:mcp).
+func (m mcpServer) call(tool string) string {
+	env := os.Environ()
+	if flavor() != "agy" {
+		env = []string{}
+		for _, k := range []string{"HOME", "PATH", "SHELL", "USER"} {
+			if v, ok := os.LookupEnv(k); ok {
+				env = append(env, k+"="+v)
+			}
+		}
+	}
+	cmd := exec.Command(m.Command, m.Args...)
+	cmd.Env, cmd.Stderr = append(env, m.vars...), os.Stderr
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		return err.Error()
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return err.Error()
+	}
+	if err := cmd.Start(); err != nil {
+		return err.Error()
+	}
+	defer cmd.Wait()
+	defer in.Close()
+	fmt.Fprintf(in, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"fakeacp","version":"1"}}}
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":%q,"arguments":{}}}
+`, tool)
+	answers := bufio.NewScanner(out)
+	answers.Buffer(nil, 1<<24)
+	for answers.Scan() {
+		var a struct {
+			ID     int `json:"id"`
+			Result struct {
+				Content []struct {
+					Text string `json:"text"`
+				} `json:"content"`
+			} `json:"result"`
+			Error struct {
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if json.Unmarshal(answers.Bytes(), &a) != nil || a.ID != 2 {
+			continue
+		}
+		text := a.Error.Message
+		for _, c := range a.Result.Content {
+			text += c.Text
+		}
+		return text
+	}
+	return "the MCP server ended without an answer"
 }
 
 type session struct {
@@ -656,13 +719,15 @@ func (s *server) request(id json.RawMessage, method string, p map[string]any) {
 				Command string   `json:"command"`
 				Args    []string `json:"args"`
 				Env     []struct {
-					Name string `json:"name"`
+					Name  string `json:"name"`
+					Value string `json:"value"`
 				} `json:"env"`
 			}
 			json.Unmarshal(b, &in)
 			srv := mcpServer{Name: in.Name, Command: in.Command, Args: in.Args, Env: []string{}}
 			for _, v := range in.Env {
 				srv.Env = append(srv.Env, v.Name)
+				srv.vars = append(srv.vars, v.Name+"="+v.Value)
 			}
 			out = append(out, srv)
 		}
@@ -981,6 +1046,14 @@ func (s *server) prompt(id json.RawMessage, ss *session, p map[string]any, cance
 		}
 		json.Unmarshal(r, &out)
 		reply("permission=" + out.Outcome.OptionID)
+	case "fake:mcp":
+		name, tool, _ := strings.Cut(arg, " ")
+		i := slices.IndexFunc(ss.Servers, func(m mcpServer) bool { return m.Name == name })
+		if i < 0 {
+			reply("no MCP server " + name)
+			break
+		}
+		reply(ss.Servers[i].call(tool))
 	case "fake:sleep":
 		var d time.Duration
 		if f := strings.Fields(arg); len(f) > 0 {
