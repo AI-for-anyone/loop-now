@@ -61,7 +61,9 @@ module.exports = {
     // them here would change their contents and the server would then refuse to start: the macOS ones are signed before the manifest is
     // written (with the same Developer ID in release builds, see LOOP_NOW_CODESIGN_IDENTITY in scripts/release/build.sh; otherwise only by
     // the Go linker). Resources/bin/loopctl is a link to one of them, and signing it would follow the link and modify the original file.
-    signIgnore: ['/Contents/Resources/server/loopctl-dist/', '/Contents/Resources/bin/'],
+    // The .pak files are Electron's texts, data and no programs: the signatures around them (the framework's, the app's) cover their contents.
+    // Signed one by one as well, they asked Apple's timestamp service 669 times: minutes of a release, and it fails when one answer is lost.
+    signIgnore: ['/Contents/Resources/server/loopctl-dist/', '/Contents/Resources/bin/', '\\.pak$'],
     // Checked after the DMG is notarized too (release.yml), rather than here before notarization.
     gatekeeperAssess: false,
     // electron-builder's own notarization gives up on the first network error during Apple's wait, which can last hours, and has no way
