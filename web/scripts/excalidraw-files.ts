@@ -1,12 +1,14 @@
 // The drawing editor's package (features/drawings) in the build: its fonts, served from Loop Now's own address, and its code without the
-// one other address it would ask when a font is missing here. The folder carries the version, so the files may be cached forever.
+// one other address it would ask when a font is missing here and without the pages a drawing can carry. The folder carries the version, so
+// the files may be cached forever.
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Plugin } from 'vite'
 
 const webDir = join(import.meta.dirname, '..')
 export const packageDir = join(webDir, 'node_modules/@excalidraw/excalidraw')
-const fontsDir = join(packageDir, 'dist/prod/fonts')
+const codeDir = join(packageDir, 'dist/prod')
+const fontsDir = join(codeDir, 'fonts')
 
 // Who made each font, as the font files say; the package itself brings no license files. All but two are under the Open Font License.
 const openFonts: Record<string, string> = {
@@ -63,13 +65,38 @@ export function withoutOtherSites(code: string): string {
   return own.replaceAll(otherSite, '/')
 }
 
+// A frame that Excalidraw's AI has filled carries its page in the drawing, and the editor shows it, with its scripts, as soon as the
+// drawing is open. Loop Now does not make such frames; one in a drawing from somebody else stays empty.
+export function withoutStrangersPages(code: string): string {
+  if (!code.includes('srcDoc:')) return code
+  const own = code.replace(/srcDoc:([\w$]+)\?\.type==="document"\?\1\.srcdoc\(this\.state\.theme\):void 0/, 'srcDoc:void 0')
+  if (own === code) throw new Error('@excalidraw/excalidraw fills the srcDoc of a frame in a new way: change withoutStrangersPages (scripts/excalidraw-files.ts)')
+  return own
+}
+
+// The files of the package that its background workers load and the editor does too. In the build they have to stay in a file of their own:
+// together with the editor, a worker would load the editor as well, which needs a page, and not start.
+export function workerBase(): string[] {
+  const importsOf = (name: string) => [...readFileSync(join(codeDir, name), 'utf8').matchAll(/(?:\bfrom|\bimport)\s*"\.\/([^"]+)"/g)].map((match) => match[1]!)
+  const workers = readdirSync(codeDir).filter((name) => name.endsWith('-worker.chunk.js'))
+  const editor = importsOf('index.js')
+  return [...new Set(workers.flatMap(importsOf))].filter((name) => editor.includes(name))
+}
+
+const inPackage = (id: string) => /\/@excalidraw\/excalidraw\/dist\/prod\/(.+)$/.exec(id)?.[1]
+
+export function isWorkerBase(): (id: string) => boolean {
+  const names = new Set(workerBase())
+  return (id) => names.has(inPackage(id) ?? '')
+}
+
 export function excalidrawCode(): Plugin {
   return {
     name: 'loop-now-excalidraw-code',
     config: () => ({ define: { 'import.meta.env.VITE_LOOP_NOW_DRAWING_FILES': JSON.stringify(excalidrawFolder) } }),
     transform(code, id) {
-      if (!id.includes('/@excalidraw/excalidraw/dist/prod/')) return null
-      const own = withoutOtherSites(code)
+      if (inPackage(id) === undefined) return null
+      const own = withoutStrangersPages(withoutOtherSites(code))
       return own === code ? null : { code: own, map: null }
     },
   }

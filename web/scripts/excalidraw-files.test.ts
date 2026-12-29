@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { excalidrawFiles, packageDir, withoutOtherSites } from './excalidraw-files.ts'
+import { excalidrawFiles, packageDir, withoutOtherSites, withoutStrangersPages, workerBase } from './excalidraw-files.ts'
 
 const files = excalidrawFiles()
 const names = [...files.keys()]
@@ -29,11 +29,13 @@ describe('the fonts of the drawing editor', () => {
   })
 })
 
+const dist = join(packageDir, 'dist/prod')
+const codeFiles = readdirSync(dist).filter((name) => name.endsWith('.js'))
+const code = (name: string) => readFileSync(join(dist, name), 'utf8')
+
 describe('the code of the drawing editor', () => {
   it('asks no other site for a font it cannot find here', () => {
-    const dist = join(packageDir, 'dist/prod')
-    const code = readdirSync(dist).filter((name) => /^(index|chunk-).*\.js$/.test(name)).map((name) => readFileSync(join(dist, name), 'utf8'))
-    const asking = code.filter((text) => text.includes('https://esm.sh/'))
+    const asking = codeFiles.map(code).filter((text) => text.includes('https://esm.sh/'))
     expect(asking).toHaveLength(1)
     const changed = withoutOtherSites(asking[0]!)
     expect(changed).not.toContain('esm.sh')
@@ -42,11 +44,31 @@ describe('the code of the drawing editor', () => {
     expect(asking[0]!.length - changed!.length).toBeLessThan(200)
   })
 
-  it('stops the build when the package no longer has the place that is changed', () => {
-    expect(() => withoutOtherSites('const x="https://esm.sh/a"')).toThrow(/esm\.sh/)
+  it('shows no page that came with a drawing: its scripts would run', () => {
+    const showing = codeFiles.map(code).filter((text) => /srcdoc/i.test(text))
+    expect(showing).toHaveLength(1)
+    const changed = withoutStrangersPages(showing[0]!)
+    expect(changed).not.toMatch(/\.srcdoc\(/)
+    expect(changed.match(/srcDoc:/g)).toEqual(['srcDoc:'])
+    expect(changed).toContain('srcDoc:void 0')
+    expect(showing[0]!.length - changed.length).toBeLessThan(100)
   })
 
-  it('is left alone where it names no other site', () => {
+  it('stops the build when the package no longer has the places that are changed', () => {
+    expect(() => withoutOtherSites('const x="https://esm.sh/a"')).toThrow(/esm\.sh/)
+    expect(() => withoutStrangersPages('f("iframe",{srcDoc:page(html)})')).toThrow(/srcDoc/)
+  })
+
+  it('is left alone where it has neither', () => {
     expect(withoutOtherSites('const x=1')).toBe('const x=1')
+    expect(withoutStrangersPages('const x=1')).toBe('const x=1')
+  })
+
+  it('shares with its background workers only what does without a page', () => {
+    const shared = workerBase()
+    expect(shared.length).toBeGreaterThan(0)
+    // Nothing else comes with them, least of all the editor.
+    for (const name of shared) expect(code(name), name).not.toMatch(/\b(import|from)\s*["']/)
+    for (const name of codeFiles.filter((file) => file.endsWith('-worker.chunk.js'))) for (const part of shared) expect(code(name), name).toContain(`"./${part}"`)
   })
 })
