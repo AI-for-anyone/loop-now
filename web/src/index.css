@@ -719,6 +719,9 @@
     outline: none;
     transition: border-color 120ms ease;
   }
+  .markdown .md-drawing-card + .md-drawing-card {
+    margin-top: 12px;
+  }
   .markdown a.md-drawing-card:hover {
     border-color: var(--hairline-strong);
   }
