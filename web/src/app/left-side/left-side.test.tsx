@@ -9,7 +9,7 @@ import { agentsUrl, apiUrl, defaultProject, errorBody, makeActivity, makeAgent, 
 import { agentParty, consoleParty, externalParty, fakeInbox, makeIdentity, makeInboxMessage } from '@/test/inbox'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
-import { baseHandlers, findProjectAgentsList, setWindowWidth, sidebar, userMenuButton } from '@/test/shell'
+import { baseHandlers, findProjectAgentsList, openInPanel, setWindowWidth, sidebar, userMenuButton } from '@/test/shell'
 import { makeTaskDetail, taskListHandler } from '@/test/tasks'
 
 type Message = Schemas['InboxMessage']
@@ -325,6 +325,22 @@ describe('Rows of tasks', () => {
   })
 })
 
+describe('Projects under each other', () => {
+  it('an open one stands right under a folded one; only what comes after an open one keeps a little distance', async () => {
+    const names = ['folded-1', 'open-1', 'folded-2', 'open-2', 'open-3']
+    const projects = names.map((name) => makeProject({ name }))
+    setup({
+      projects,
+      expanded: projects.filter((one) => one.name.startsWith('open')).map((one) => one.id),
+      handlers: projects.map((one) => http.get(apiUrl(`/projects/${one.id}/agents`), () => HttpResponse.json({ agents: [] }))),
+    })
+    const list = await within(sidebar()).findByRole('list', { name: 'Projects' })
+    await waitFor(() => expect(list.querySelectorAll(':scope > li')).toHaveLength(5))
+    const items = [...list.querySelectorAll(':scope > li')]
+    expect(items.map((item) => /(?:^| )pt-(\d+)/.exec(item.className)?.[1] ?? '0')).toEqual(['0', '0', '2', '0', '2'])
+  })
+})
+
 describe('A folded project', () => {
   it('shows how many Agents it has and an amber dot while something in it waits', async () => {
     const other = makeProject({ name: 'quiet', agentCount: 4 })
@@ -602,7 +618,7 @@ describe('A reply is seen', () => {
     setWindowWidth(1600)
     const { seen } = await openChat(false)
     const press = async (name: string) => userEvent.click(await screen.findByRole('button', { name }))
-    await press('Open side panel')
+    await openInPanel(userEvent.setup(), 'Config')
     await press('Fill area')
     vi.mocked(document.hasFocus).mockReturnValue(true)
     window.dispatchEvent(new Event('focus'))

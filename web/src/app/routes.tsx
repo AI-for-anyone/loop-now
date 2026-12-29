@@ -31,7 +31,7 @@ import { LazyTerminalPage } from '@/features/terminal/LazyTerminalPage'
 import { AppLayout } from './AppLayout'
 import { RouteErrorBoundary } from './RouteErrorBoundary'
 
-// The Agent page shared by projects and the platform: the selected Agent's conversation, config, folder and inbox (the Agent list is in
+// The Agent page shared by projects and the platform: the selected Agent's conversation, config, folder, inbox and terminal (the Agent list is in
 // the sidebar).
 const agentsRoute = (): RouteObject => ({
   path: 'agents',
@@ -47,6 +47,7 @@ const agentsRoute = (): RouteObject => ({
         { path: 'config', element: <AgentPage /> },
         { path: 'folder', element: <AgentPage /> },
         { path: 'inbox', element: <AgentPage /> },
+        { path: 'terminal', element: <AgentPage /> },
       ],
     },
   ],

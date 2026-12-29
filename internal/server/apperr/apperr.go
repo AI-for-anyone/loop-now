@@ -67,6 +67,7 @@ const (
 	CodeTerminalUnavailable             = "terminal_unavailable"
 	CodeConfirmationRequired            = "confirmation_required"
 	CodeTerminalLimit                   = "terminal_limit"
+	CodeWorkingFolderMissing            = "working_folder_missing"
 )
 
 // FieldError is a field-level error.

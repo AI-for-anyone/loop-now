@@ -230,4 +230,4 @@ export const agentsUrl = projectAgentsUrl(context.project.id)
 
 // Console path of the default project, with the project name encoded, the same as the path the console generates itself.
 export const defaultAgentsPath = `/p/${encodeURIComponent(context.project.name)}/agents`
-export const defaultAgentPath = (agentId: string, tab: 'chat' | 'config' | 'folder' | 'inbox') => `${defaultAgentsPath}/${agentId}/${tab}`
+export const defaultAgentPath = (agentId: string, tab: 'chat' | 'config' | 'folder' | 'inbox' | 'terminal') => `${defaultAgentsPath}/${agentId}/${tab}`

@@ -6,14 +6,6 @@ import { formatBytes } from './format'
 export const filePanel: Messages['filePanel'] = {
   label: 'Side panel',
   tabsLabel: 'Side panel tabs',
-  newTab: 'New tab',
-  open: 'Open',
-  pages: {
-    folder: 'See and edit its files',
-    terminal: 'Run commands on this computer',
-    config: 'Prompt, model and tools',
-    inbox: 'Messages sent to it',
-  },
   show: 'Open side panel',
   hide: 'Hide side panel',
   toggleShortcut: (mac: boolean) => (mac ? '⇧⌘B' : 'Ctrl+Shift+B'),

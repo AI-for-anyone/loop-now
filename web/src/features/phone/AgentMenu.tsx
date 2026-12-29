@@ -173,8 +173,8 @@ export function AgentMenu({
                   )}
                 </>
               )}
-              {terminal.data?.allowed && (
-                <Link to="/terminal" onClick={close} className={rowClass}>
+              {terminal.data?.allowed && tab !== 'terminal' && (
+                <Link to={agentPath(scope, agent.id, 'terminal')} onClick={close} className={rowClass}>
                   <RowIcon>
                     <SquareTerminalIcon className="size-[17px]" strokeWidth={2} />
                   </RowIcon>
