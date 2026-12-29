@@ -17,8 +17,8 @@ const plist = (version: string) =>
 // For what must come: a slow computer may take long, and waitFor returns as soon as it is there.
 const longWaitMs = 60_000
 
-// The words in the file, or undefined when there are none in time. An empty file is not there yet: the fakes below write with
-// "printf … > file", and the shell creates or empties the file before the words are in it.
+// The words in the file, or undefined when there are none in time. An empty file is not there yet: the fake launchctl below writes
+// with "printf … > file", and the shell creates or empties the file before the words are in it.
 const waitFor = async (file: string, ms: number) => {
   const deadline = Date.now() + ms
   while (Date.now() < deadline) {
@@ -43,7 +43,8 @@ describe('Reopening after an update', () => {
 
   // A bundle with an Info.plist, a fake launchctl that reports Squirrel's installer job (<bundle id>.ShipIt) as running while a marker
   // file exists, and a fake open that records its arguments. launchctl looks for the marker before it notes what it was asked, so a
-  // test that has seen the note and then takes the marker away knows that this round still reports the installer as running.
+  // test that has seen the note and then takes the marker away knows that this round still reports the installer as running. open
+  // writes one line at a time, so its file gets its name only once all of them are in it.
   function scene(name: string, version = '0.3.9') {
     const root = join(dir, name)
     const bundle = join(root, 'Loop Now.app')
@@ -60,7 +61,7 @@ describe('Reopening after an update', () => {
     )
     const opened = join(root, 'opened.txt')
     const opener = join(root, 'open.sh')
-    writeFileSync(opener, `#!/bin/sh\nprintf '%s\\n' "$@" > '${opened}'\n`, { mode: 0o755 })
+    writeFileSync(opener, `#!/bin/sh\nprintf '%s\\n' "$@" > '${opened}.part'\nmv '${opened}.part' '${opened}'\n`, { mode: 0o755 })
     const log = join(root, 'shell.log')
     const installerRuns = (running: boolean) => (running ? writeFileSync(installer, '') : rmSync(installer, { force: true }))
     return { bundle, setVersion, installerRuns, asked, launchctl, opener, opened, log }
