@@ -4,6 +4,23 @@
 
 User-facing changes in each version. The release pipeline takes the matching version's section as the GitHub Release notes (see `scripts/release/notes.sh`), followed by the Chinese section from CHANGELOG.zh-CN.md. A change does not edit this file: its notes are in its pull request description (see `.github/pull_request_template.md`), and `scripts/release/collect-pr-notes.sh` writes them into the version's section when a release is cut.
 
+## v0.9.0
+
+A feature release: Agents on Codex can run at Fast. The speed stands in the thinking menu under the message box, and `/fast` switches it too; an Agent for which you choose nothing keeps following your own Codex settings. Coming from v0.8.x, v0.7.0 or v0.6.x, choose **Download and Update** in the menu bar or the console sidebar; the database is backed up and updated by itself at the first start.
+
+### Codex: see and switch the speed (Fast) (#271)
+
+- Under the message box of an Agent on Codex you now see whether the next message runs at Standard or Fast (or Ultrafast, where the model has it), and switch it there, by typing `/fast`, `/fast on` or `/fast off`, or in Config; a small flash marks a faster speed. A new Agent can be given its speed when you create it. It holds from the next message on, in the same conversation, and for the tasks the Agent starts afterwards.
+- As long as you choose nothing, an Agent keeps following your own Codex settings, now also when you change them while it runs. Loop Now never writes to those settings.
+
+### The marks at the edge of a page no longer cover its buttons (#275)
+
+- With Config or another page open beside a conversation, the small marks at its right edge lay over the ends of fields and of the Save button. They are shorter there now and stay in the margin.
+
+### Drop-down fields show their arrow again (#274)
+
+- The choices on an Agent's config page, in a project's accounts and in plugin settings looked like plain text fields. They have the arrow at the right again, and a field with a wrong choice turns red.
+
 ## v0.8.1
 
 The console is calmer. The left side is a tree with thin lines, one line per row, and color only for what is at work or needs you. An Agent's config, folder, inbox and terminal open as tabs beside its conversation, together with the files a reply names, so the conversation stays on the screen. Coming from v0.8.0, v0.7.0 or v0.6.x, choose **Download and Update** in the menu bar or the console sidebar. Nothing changes in the database since v0.8.0.
