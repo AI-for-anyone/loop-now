@@ -241,7 +241,6 @@ func (s *Store) UpdateTaskTurnTx(ctx context.Context, m *TaskMutation, turnID uu
 		return TaskTurn{}, e
 	}
 	if t.EndedAt != nil {
-		s.Work.End(t.ID)
 		if e = s.taskEndedEvent(ctx, m, t); e != nil {
 			return TaskTurn{}, e
 		}
