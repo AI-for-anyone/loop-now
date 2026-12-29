@@ -3895,6 +3895,8 @@ paths:
 
         `drawing.changed` is about the drawing itself: its name, or whether its file can be read. The stream stays open when the
         drawing is removed; when it comes back, another snapshot is sent.
+
+        `agents.drawing` says which Agents are drawing in it now, whenever that changes.
       parameters:
         - name: Last-Event-ID
           in: header
@@ -3913,8 +3915,59 @@ paths:
       x-sse-events:
         snapshot: { $ref: "#/components/schemas/SseDrawingSnapshot" }
         content.changed: { $ref: "#/components/schemas/SseDrawingContentChanged" }
+        agents.drawing: { $ref: "#/components/schemas/SseDrawingAgents" }
         drawing.changed: { $ref: "#/components/schemas/SseDrawingChanged" }
         drawing.removed: { $ref: "#/components/schemas/SseDrawingRemoved" }
+
+  /drawings/{drawingId}/picture.svg:
+    parameters:
+      - $ref: "#/components/parameters/DrawingId"
+      - name: theme
+        in: query
+        required: false
+        schema: { type: string, enum: [light, dark], default: light }
+    get:
+      tags: [drawings]
+      operationId: getDrawingPicture
+      x-access: console
+      summary: A drawing as a picture, as it is now
+      description: |
+        The whole drawing with a small margin, on its own background, texts as outlines, so it looks the same everywhere and
+        needs no fonts; an empty drawing gives an empty picture. `theme` dark is the drawing as the editor shows it in dark.
+
+        It has an `ETag`, which changes with the content, and `Cache-Control: private, no-cache`: the browser keeps it and asks
+        whether it is still the one, which costs little. Whoever shows it loads it again after a `drawing.changed` of
+        `GET /drawings/events`; an `<img>` does so only for another address, for example with the drawing's `updatedAt` as
+        one more query parameter, which is ignored here.
+
+        It is served such that nothing in it runs and nothing is loaded from elsewhere, as a picture of a drawing is. Returns
+        409 `drawing_unreadable` when the drawing's file cannot be read as a drawing now.
+      responses:
+        "200":
+          headers: &drawingPictureHeaders
+            Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }
+            Loop-Now-Version: { $ref: "#/components/headers/Version" }
+            ETag: { required: true, schema: { type: string }, description: For the If-None-Match of the next request }
+            Content-Security-Policy: { $ref: "#/components/headers/DrawingFilePolicy" }
+            X-Content-Type-Options: { $ref: "#/components/headers/RawFileNoSniff" }
+          description: The picture
+          content:
+            image/svg+xml:
+              schema: { type: string, format: binary }
+        "304":
+          description: The picture the client has (If-None-Match) is still the one
+          headers: *drawingPictureHeaders
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The picture could not be made (`internal_error`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
 
   /drawings/{drawingId}/files/{fileId}:
     parameters:
@@ -15831,7 +15884,7 @@ components:
           format: int64
           minimum: 0
 
-    SendMessageInput: {"type":"object","required":["text"],"additionalProperties":false,"properties":{"text":{"type":"string"},"whenBusy":{"$ref":"#/components/schemas/WhenBusy"},"imageIds":{"type":"array","uniqueItems":true,"items":{"type":"string","format":"uuid"},"description":"IDs of images uploaded beforehand in the current session; must not be reused across Agents, tasks or nodes. For an image-only message send text as an empty string; the maximum count comes from context.limits."}},"allOf":[{"anyOf":[{"properties":{"text":{"pattern":"\\S"}}},{"required":["imageIds"],"properties":{"imageIds":{"minItems":1}}}]}]}
+    SendMessageInput: {"type":"object","required":["text"],"additionalProperties":false,"properties":{"text":{"type":"string"},"whenBusy":{"$ref":"#/components/schemas/WhenBusy"},"imageIds":{"type":"array","uniqueItems":true,"items":{"type":"string","format":"uuid"},"description":"IDs of images uploaded beforehand in the current session; must not be reused across Agents, tasks or nodes. For an image-only message send text as an empty string; the maximum count comes from context.limits."},"shownDrawingId":{"type":"string","format":"uuid","description":"The drawing shown beside the conversation when the message is sent; left out when none is. The Agent is told its name and address in that turn when it is another one than with the last message. One that is gone or of another project does not count, and the message is sent all the same."}},"allOf":[{"anyOf":[{"properties":{"text":{"pattern":"\\S"}}},{"required":["imageIds"],"properties":{"imageIds":{"minItems":1}}}]}]}
     SendMessageResult:
       type: object
       required: [message, run]
@@ -16946,7 +16999,7 @@ components:
         info: { type: object }
 
     TimelineTool:
-      description: One tool call; at is the start time. A shell command may include its length-bounded, redacted command; a file tool its file and a search tool its pattern or query as target. No other arguments and no output are included, except the images Loop Now kept of the call (images, such as browser screenshots)
+      description: One tool call; at is the start time. A shell command may include its length-bounded, redacted command; a file tool its file and a search tool its pattern or query as target. No other arguments and no output are included, except what a call of a drawing tool did (drawing) and the images Loop Now kept of the call (images, such as browser screenshots)
       type: object
       required: [type, at, toolCallId, toolName, state, endedAt, durationMs]
       additionalProperties: false
@@ -16967,9 +17020,23 @@ components:
         endedAt: { type: [string, "null"], format: date-time }
         durationMs: { type: [integer, "null"] }
         images:
-          description: The images the call returned that Loop Now kept (Loop Now's browser screenshots), in the order they came; omitted when there are none
+          description: The images the call returned that Loop Now kept (Loop Now's browser screenshots, the pictures its drawing tools gave), in the order they came; omitted when there are none
           type: array
           items: { $ref: "#/components/schemas/ToolImage" }
+        drawing:
+          description: Set for a call of one of Loop Now's drawing tools
+          $ref: "#/components/schemas/ToolDrawing"
+
+    ToolDrawing:
+      description: What a call of one of Loop Now's drawing tools was about, and what it did
+      type: object
+      required: [tool, drawingId, name, count]
+      additionalProperties: false
+      properties:
+        tool: { $ref: "#/components/schemas/DrawingTool" }
+        drawingId: { type: [string, "null"], format: uuid, description: "The drawing; null when the call was about none (list_drawings) or did not find it" }
+        name: { type: [string, "null"], description: "The drawing's name when the call ended; null with drawingId" }
+        count: { type: [integer, "null"], minimum: 0, description: "How many elements the call added, changed or deleted, one with its label being one; null for a tool that changes none and for a call that failed" }
 
     ToolImage:
       description: An image a tool call returned that Loop Now kept, such as a browser screenshot; GET /tool-images/{imageId} gives its bytes
@@ -17387,7 +17454,7 @@ components:
           type: string
           format: uuid
 
-    InboxMessageSummary: {"type":"object","required":["id","threadId","inReplyTo","from","to","preview","whenBusy","createdAt","readAt","cancelledAt","task"],"additionalProperties":false,"properties":{"id":{"type":"string","format":"uuid"},"threadId":{"description":"Thread ID; equals the ID of the first message in the thread","type":"string","format":"uuid"},"inReplyTo":{"description":"The message this one replies to; null for the first message of a thread","type":["string","null"],"format":"uuid"},"from":{"$ref":"#/components/schemas/InboxParticipant"},"to":{"$ref":"#/components/schemas/InboxParticipant"},"preview":{"description":"The first characters of the text (200 by default, configurable)","type":"string"},"whenBusy":{"description":"interrupt or queue for messages to an Agent; null for messages to a person","oneOf":[{"$ref":"#/components/schemas/WhenBusy"},{"type":"null"}]},"createdAt":{"type":"string","format":"date-time"},"readAt":{"description":"When the recipient first read it; null while unread","type":["string","null"],"format":"date-time"},"cancelledAt":{"description":"When a person cancelled it; null if not cancelled. A cancelled message no longer counts as unread; when the recipient Agent reads or lists it, text and preview hold a cancellation notice and images is empty, while the sender and the console still see the full text","type":["string","null"],"format":"date-time"},"question":{"oneOf":[{"$ref":"#/components/schemas/InboxQuestion"},{"type":"null"}]},"answerTo":{"oneOf":[{"$ref":"#/components/schemas/InboxAnswerTo"},{"type":"null"}]},"notice":{"oneOf":[{"$ref":"#/components/schemas/InboxNotice"},{"type":"null"}]},"images":{"type":"array","items":{"$ref":"#/components/schemas/MessageImage"}},"task":{"description":"The task instance the message belongs to; null when it is not related to a task instance","oneOf":[{"$ref":"#/components/schemas/InboxTaskRef"},{"type":"null"}]}}}
+    InboxMessageSummary: {"type":"object","required":["id","threadId","inReplyTo","from","to","preview","whenBusy","createdAt","readAt","cancelledAt","task"],"additionalProperties":false,"properties":{"id":{"type":"string","format":"uuid"},"threadId":{"description":"Thread ID; equals the ID of the first message in the thread","type":"string","format":"uuid"},"inReplyTo":{"description":"The message this one replies to; null for the first message of a thread","type":["string","null"],"format":"uuid"},"from":{"$ref":"#/components/schemas/InboxParticipant"},"to":{"$ref":"#/components/schemas/InboxParticipant"},"preview":{"description":"The first characters of the text (200 by default, configurable); a drawing in it (`![name](/drawings/<id>)`) is only its name","type":"string"},"whenBusy":{"description":"interrupt or queue for messages to an Agent; null for messages to a person","oneOf":[{"$ref":"#/components/schemas/WhenBusy"},{"type":"null"}]},"createdAt":{"type":"string","format":"date-time"},"readAt":{"description":"When the recipient first read it; null while unread","type":["string","null"],"format":"date-time"},"cancelledAt":{"description":"When a person cancelled it; null if not cancelled. A cancelled message no longer counts as unread; when the recipient Agent reads or lists it, text and preview hold a cancellation notice and images is empty, while the sender and the console still see the full text","type":["string","null"],"format":"date-time"},"question":{"oneOf":[{"$ref":"#/components/schemas/InboxQuestion"},{"type":"null"}]},"answerTo":{"oneOf":[{"$ref":"#/components/schemas/InboxAnswerTo"},{"type":"null"}]},"notice":{"oneOf":[{"$ref":"#/components/schemas/InboxNotice"},{"type":"null"}]},"images":{"type":"array","items":{"$ref":"#/components/schemas/MessageImage"}},"task":{"description":"The task instance the message belongs to; null when it is not related to a task instance","oneOf":[{"$ref":"#/components/schemas/InboxTaskRef"},{"type":"null"}]}}}
     InboxMessage: {"description":"Full message: all fields of InboxMessageSummary plus text","type":"object","required":["id","threadId","inReplyTo","from","to","preview","whenBusy","createdAt","readAt","text","cancelledAt","task"],"additionalProperties":false,"properties":{"id":{"type":"string","format":"uuid"},"threadId":{"type":"string","format":"uuid"},"inReplyTo":{"type":["string","null"],"format":"uuid"},"from":{"$ref":"#/components/schemas/InboxParticipant"},"to":{"$ref":"#/components/schemas/InboxParticipant"},"preview":{"type":"string"},"whenBusy":{"oneOf":[{"$ref":"#/components/schemas/WhenBusy"},{"type":"null"}]},"createdAt":{"type":"string","format":"date-time"},"readAt":{"type":["string","null"],"format":"date-time"},"text":{"type":"string"},"cancelledAt":{"description":"When a person cancelled it; null if not cancelled. A cancelled message no longer counts as unread; when the recipient Agent reads or lists it, text and preview hold a cancellation notice and images is empty, while the sender and the console still see the full text","type":["string","null"],"format":"date-time"},"question":{"oneOf":[{"$ref":"#/components/schemas/InboxQuestion"},{"type":"null"}]},"answerTo":{"oneOf":[{"$ref":"#/components/schemas/InboxAnswerTo"},{"type":"null"}]},"notice":{"oneOf":[{"$ref":"#/components/schemas/InboxNotice"},{"type":"null"}]},"images":{"type":"array","items":{"$ref":"#/components/schemas/MessageImage"}},"task":{"description":"The task instance the message belongs to; null when it is not related to a task instance","oneOf":[{"$ref":"#/components/schemas/InboxTaskRef"},{"type":"null"}]}}}
 
     InboxMessagePage:
@@ -17939,6 +18006,22 @@ components:
       properties:
         drawing: { $ref: "#/components/schemas/Drawing" }
         revision: { type: integer, format: int64, minimum: 0, description: "The revision of its content, see `DrawingContent`" }
+        agentsDrawing:
+          description: The Agents drawing in it now (`SseDrawingAgents`); left out when there are none
+          type: array
+          items: { $ref: "#/components/schemas/DrawingActor" }
+
+    SseDrawingAgents:
+      description: |
+        The Agents drawing in the drawing now, all of them, the one that began first at the front. An Agent is one from a change
+        it makes with its drawing tools until ten seconds after its last one; the list is empty when nobody draws any more.
+      type: object
+      required: [agents]
+      additionalProperties: false
+      properties:
+        agents:
+          type: array
+          items: { $ref: "#/components/schemas/DrawingActor" }
 
     SseDrawingContentChanged:
       description: One change of a drawing's content
@@ -17959,6 +18042,45 @@ components:
           oneOf:
             - $ref: "#/components/schemas/DrawingAppState"
             - type: "null"
+
+    DrawingTool:
+      description: A drawing tool, as loopctl's drawings MCP server lists it (its input schema is there)
+      type: string
+      enum: [list_drawings, create_drawing, get_drawing, add_elements, add_mermaid, update_elements, delete_elements, get_image, rename_drawing, save_picture]
+
+    DrawingActionRequest:
+      type: object
+      required: [tool, input]
+      additionalProperties: false
+      properties:
+        tool: { $ref: "#/components/schemas/DrawingTool" }
+        input: { type: object, description: "The tool's arguments" }
+        toolCallId:
+          type: string
+          maxLength: 256
+          description: The CLI's id of the tool call, as in BrowserActionRequest; what the call did, and the picture get_image gave, are kept with that tool call in the run record (TimelineTool.drawing and images)
+
+    DrawingActionResult:
+      type: object
+      required: [content, isError]
+      additionalProperties: false
+      properties:
+        content:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/DrawingActionContent" }
+        isError: { type: boolean, description: "The tool did not do what was asked; the text says why" }
+
+    DrawingActionContent:
+      description: One part of a result, as MCP tool results have them - text, or an image (the picture of a drawing)
+      type: object
+      required: [type]
+      additionalProperties: false
+      properties:
+        type: { type: string, enum: [text, image] }
+        text: { type: string, description: "For text" }
+        data: { type: string, contentEncoding: base64, description: "For image, the image's bytes" }
+        mimeType: { type: string, description: "For image, such as image/png" }
 
     MultiplexedEvent:
       description: One event of a stream carried by GET /events
@@ -24052,7 +24174,7 @@ components:
         },
         "type": "string"
       }
-    TaskNodeInboxInput: {"additionalProperties":false,"properties":{"actionId":{"type":"string","format":"uuid","pattern":"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$","not":{"const":"00000000-0000-0000-0000-000000000000"}},"expectedAgentId":{"type":"string","format":"uuid","pattern":"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$","not":{"const":"00000000-0000-0000-0000-000000000000"}},"expectedRuntimeId":{"type":"string","format":"uuid","pattern":"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$","not":{"const":"00000000-0000-0000-0000-000000000000"}},"text":{"type":"string"},"whenBusy":{"default":"queue","enum":["queue","interrupt"],"type":"string"},"imageIds":{"type":"array","uniqueItems":true,"items":{"type":"string","format":"uuid"},"description":"IDs of images uploaded beforehand in the current session; must not be reused across Agents, tasks or nodes. For an image-only message send text as an empty string; the maximum count comes from context.limits."}},"required":["actionId","expectedAgentId","expectedRuntimeId","text"],"type":"object","description":"A real Inbox send pinned to the original node's target; the body follows the server's configured Inbox size limit. Replaying an actionId with the same content only returns the original acceptance snapshot, without reminding or interrupting again.","allOf":[{"anyOf":[{"properties":{"text":{"pattern":"\\S"}}},{"required":["imageIds"],"properties":{"imageIds":{"minItems":1}}}]}]}
+    TaskNodeInboxInput: {"additionalProperties":false,"properties":{"actionId":{"type":"string","format":"uuid","pattern":"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$","not":{"const":"00000000-0000-0000-0000-000000000000"}},"expectedAgentId":{"type":"string","format":"uuid","pattern":"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$","not":{"const":"00000000-0000-0000-0000-000000000000"}},"expectedRuntimeId":{"type":"string","format":"uuid","pattern":"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$","not":{"const":"00000000-0000-0000-0000-000000000000"}},"text":{"type":"string"},"whenBusy":{"default":"queue","enum":["queue","interrupt"],"type":"string"},"imageIds":{"type":"array","uniqueItems":true,"items":{"type":"string","format":"uuid"},"description":"IDs of images uploaded beforehand in the current session; must not be reused across Agents, tasks or nodes. For an image-only message send text as an empty string; the maximum count comes from context.limits."},"shownDrawingId":{"type":"string","format":"uuid","description":"As in SendMessageInput: the drawing shown beside the conversation when the message is sent."}},"required":["actionId","expectedAgentId","expectedRuntimeId","text"],"type":"object","description":"A real Inbox send pinned to the original node's target; the body follows the server's configured Inbox size limit. Replaying an actionId with the same content only returns the original acceptance snapshot, without reminding or interrupting again.","allOf":[{"anyOf":[{"properties":{"text":{"pattern":"\\S"}}},{"required":["imageIds"],"properties":{"imageIds":{"minItems":1}}}]}]}
     TaskNodeInboxReceipt:
       {
         "type": "object",

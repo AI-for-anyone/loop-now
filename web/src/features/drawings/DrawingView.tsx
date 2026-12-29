@@ -5,8 +5,10 @@ import { t } from '@/i18n'
 import { drawingText } from '@/i18n/drawing-parts'
 import { usePhoneShell } from '@/lib/use-media-query'
 import { useDrawingActions } from './actions'
+import { AgentsDrawing } from './AgentsDrawing'
 import { later } from './later'
 import { useDrawingSession } from './sessions'
+import { useLookAtDrawing } from './use-seen-drawings'
 
 const text = drawingText.state
 
@@ -29,13 +31,14 @@ export const Loading = () => <p className="grid h-full place-items-center text-[
 const useEditor = later(() => import('./editor/DrawingEditor'))
 
 // One drawing, wherever it is shown: the editor, or what is to say in its place. On a phone, and in a window as narrow as one, drawings are
-// for looking. back: the way out of a page that has only the drawing.
-export function DrawingView({ drawingId, back }: { drawingId: string; back?: ReactNode }) {
+// for looking. shown: false while it is kept out of sight. back: the way out of a page that has only the drawing.
+export function DrawingView({ drawingId, shown = true, back }: { drawingId: string; shown?: boolean; back?: ReactNode }) {
   const { session, state } = useDrawingSession(drawingId)
   const editor = useEditor()
   const listed = useDrawing(drawingId)
   const actions = useDrawingActions()
   const phone = usePhoneShell()
+  useLookAtDrawing(listed, shown)
 
   // One that was gone and is in the list again (undone here or elsewhere, its file moved back) opens again.
   const there = listed !== undefined
@@ -64,13 +67,21 @@ export function DrawingView({ drawingId, back }: { drawingId: string; back?: Rea
   if (!session || !state.content) return state.phase === 'waiting' ? <DrawingNote title={text.waiting} /> : <Loading />
   if (!editor) return <Loading />
   return (
-    <editor.default
-      session={session}
-      content={state.content}
-      name={drawing?.name ?? state.content.drawing.name}
-      viewOnly={phone}
-      onImport={(file) => actions.importFile(state.content!.drawing.projectId, file)}
-    />
+    <div className="relative h-full">
+      <editor.default
+        session={session}
+        content={state.content}
+        name={drawing?.name ?? state.content.drawing.name}
+        viewOnly={phone}
+        onImport={(file) => actions.importFile(state.content!.drawing.projectId, file)}
+      />
+      {/* At the top right; below the editor's toolbar and its hint where they, in the middle, leave too little room beside it. */}
+      <div className="@container pointer-events-none absolute inset-x-0 top-0 z-10">
+        <div className="flex justify-end px-3 pt-3 @min-[600px]:pt-24 @min-[1000px]:pt-3">
+          <AgentsDrawing agents={state.agentsDrawing} />
+        </div>
+      </div>
+    </div>
   )
 }
 

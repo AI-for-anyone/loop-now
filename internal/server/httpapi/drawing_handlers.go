@@ -1,12 +1,18 @@
 package httpapi
 
 import (
+	"fmt"
 	"net/http"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
 
+	"loop-now/internal/buildinfo"
+	"loop-now/internal/server/apitypes"
 	"loop-now/internal/server/apperr"
+	"loop-now/internal/server/auth"
+	"loop-now/internal/server/drawingactions"
 	"loop-now/internal/server/drawings"
 )
 
@@ -146,6 +152,58 @@ func (s *Server) changeDrawing(w http.ResponseWriter, r *http.Request, id uuid.U
 	return nil
 }
 
+// getDrawingPicture is GET /drawings/{drawingId}/picture.svg. It is made anew for each request that has none yet: a browser
+// keeps it by its ETag, the drawing's revision, and also the version of Loop Now, which may draw differently.
+func (s *Server) getDrawingPicture(w http.ResponseWriter, r *http.Request, id uuid.UUID) error {
+	theme := r.URL.Query().Get("theme")
+	switch theme {
+	case "":
+		theme = "light"
+	case "light", "dark":
+	default:
+		return apperr.Invalid("theme", "Must be light or dark.")
+	}
+	if s.DrawingActions == nil {
+		return errNoDrawings
+	}
+	d, revision, err := s.Drawings.Get(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	tag := func(revision int64) string { return fmt.Sprintf(`"%d-%s-%s"`, revision, theme, buildinfo.Version()) }
+	h := w.Header()
+	head := func(tag string) {
+		h.Set("Content-Type", "image/svg+xml")
+		h.Set("ETag", tag)
+		h.Set("Cache-Control", "private, no-cache")
+		h.Set("Content-Security-Policy", DrawingFilePolicy)
+		h.Set("X-Content-Type-Options", "nosniff")
+	}
+	if now := tag(revision); d.Readable && hasTag(r.Header.Get("If-None-Match"), now) {
+		head(now)
+		w.WriteHeader(http.StatusNotModified)
+		return nil
+	}
+	svg, revision, err := s.DrawingActions.SVG(r.Context(), id, theme == "dark")
+	if err != nil {
+		return err
+	}
+	head(tag(revision))
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(svg)
+	return nil
+}
+
+// hasTag reports whether an If-None-Match header names an ETag.
+func hasTag(header, tag string) bool {
+	for one := range strings.SplitSeq(header, ",") {
+		if one = strings.TrimSpace(one); one == "*" || strings.TrimPrefix(one, "W/") == tag {
+			return true
+		}
+	}
+	return false
+}
+
 // getDrawingFile is GET /drawings/{drawingId}/files/{fileId}.
 func (s *Server) getDrawingFile(w http.ResponseWriter, r *http.Request, id uuid.UUID) error {
 	f, err := s.Drawings.File(r.Context(), id, r.PathValue("fileId"))
@@ -203,6 +261,37 @@ func (s *Server) restoreDrawingVersion(w http.ResponseWriter, r *http.Request, i
 	}
 	writeJSON(w, http.StatusOK, out)
 	return nil
+}
+
+// drawingActionBody is the limit for the request of one drawing tool: thousands of elements.
+const drawingActionBody = 4 << 20
+
+// runDrawingAction is the Agent API's POST /drawings/actions: one drawing tool for the calling instance.
+func (s *Server) runDrawingAction(w http.ResponseWriter, r *http.Request) {
+	if s.DrawingActions == nil {
+		s.fail(w, r, apperr.Forbidden("This server keeps no drawings."))
+		return
+	}
+	p, ok := auth.From(r.Context())
+	if !ok || p.Kind != auth.KindAgent {
+		s.fail(w, r, apperr.Forbidden("Only an Agent uses the drawing tools."))
+		return
+	}
+	var in apitypes.DrawingActionRequest
+	if err := readJSON(w, r, drawingActionBody, &in); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	who := drawingactions.Who{Instance: p.ID, Agent: p.ID, ToolCallID: in.ToolCallID}
+	if p.RuntimeID != uuid.Nil {
+		who.Instance = p.RuntimeID
+	}
+	out, err := s.DrawingActions.Run(r.Context(), who, in.Tool, in.Input)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // streamDrawingList is GET /drawings/events: which drawings there are, in all projects.

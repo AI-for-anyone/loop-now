@@ -114,6 +114,9 @@ type Service struct {
 	started             bool
 	QuestionMaintenance func(context.Context) error
 	SystemNotice        func(context.Context, uuid.UUID, uuid.UUID, string) error
+	// DrawingNote is the line that tells an Agent a drawing is open beside its conversation; "" for one that is gone or
+	// not its project's. nil: nothing is told.
+	DrawingNote func(ctx context.Context, agentID, drawingID uuid.UUID) string
 	// InboxCancelled is called after a queued node message has been cancelled by a person and the transaction has
 	// committed (it appends an Inbox event); when nil, nothing is pushed.
 	InboxCancelled func(context.Context, store.InboxMessage)

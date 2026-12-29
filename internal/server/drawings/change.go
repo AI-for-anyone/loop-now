@@ -108,6 +108,21 @@ func (c parsed) mergeInto(sc *scene, now time.Time) (ed edit, outdated []string)
 	return ed, outdated
 }
 
+// changedSince returns the elements of a change that are not in the scene now what they were in the one it was made from.
+func (c parsed) changedSince(from, now *scene) []string {
+	var out []string
+	for _, e := range c.elements {
+		before, current := from.elements[e.id], now.elements[e.id]
+		if before == current {
+			continue
+		}
+		if before == nil || current == nil || before.version != current.version || before.nonce != current.nonce {
+			out = append(out, e.id)
+		}
+	}
+	return out
+}
+
 // near reports whether a time in milliseconds is within an hour of now.
 func near(ms float64, now time.Time) bool {
 	return ms > float64(millis(now.Add(-time.Hour))) && ms < float64(millis(now.Add(time.Hour)))
@@ -167,6 +182,7 @@ func (s *Service) write(ctx context.Context, e *entry, d store.Drawing, root *os
 		}
 		e.was.note(before, ed.changed, settings, now)
 		s.tellContent(e, next, ed)
+		s.draws(e, actorOf(by))
 	}
 	return next, nil
 }

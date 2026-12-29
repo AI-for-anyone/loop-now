@@ -99,7 +99,7 @@ it('the event names and schemas of drawings match the contract', () => {
   expect(list).toEqual({ snapshot: 'SseDrawingListSnapshot', 'drawing.created': 'SseDrawingCreated', 'drawing.changed': 'SseDrawingChanged', 'drawing.removed': 'SseDrawingRemoved' })
   const one = sseEventsFromContract('/drawings/{drawingId}/events')
   expect([...DRAWING_EVENT_NAMES].sort()).toEqual(Object.keys(one).sort())
-  expect(one).toEqual({ snapshot: 'SseDrawingSnapshot', 'content.changed': 'SseDrawingContentChanged', 'drawing.changed': 'SseDrawingChanged', 'drawing.removed': 'SseDrawingRemoved' })
+  expect(one).toEqual({ snapshot: 'SseDrawingSnapshot', 'content.changed': 'SseDrawingContentChanged', 'agents.drawing': 'SseDrawingAgents', 'drawing.changed': 'SseDrawingChanged', 'drawing.removed': 'SseDrawingRemoved' })
 })
 
 describe('the contract parser keeps strictly to the target GET', () => {

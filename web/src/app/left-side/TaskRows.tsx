@@ -94,7 +94,14 @@ export function PhoneTaskRows({ open, onOpenChange, ...props }: TaskRowsProps & 
   if (tasks.length === 0) return null
   const { shown, more, alarm, alarmInMore } = rowsOf(props, !open)
   return (
-    <PhoneFold list={text.task.list(project.name)} heading={text.task.heading} count={tasks.length} alarm={alarm} open={open} onOpenChange={(next) => onOpenChange(project.id, next)}>
+    <PhoneFold
+      list={text.task.list(project.name)}
+      heading={text.task.heading}
+      count={tasks.length}
+      mark={alarm && { dot: <AlarmDot tone={alarm} />, words: text.task.status[alarm] }}
+      open={open}
+      onOpenChange={(next) => onOpenChange(project.id, next)}
+    >
       {shown.map((row) => (
         <li key={row.task.id} className="min-w-0">
           <TaskRow {...props} {...row} phone />

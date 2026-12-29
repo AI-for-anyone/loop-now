@@ -35,6 +35,10 @@ func TestTaskNodeInboxFormalContract(t *testing.T) {
 		bad[key] = nil
 		check("TaskNodeInboxInput", bad, false)
 	}
+	shown := clone(input)
+	shown["shownDrawingId"] = id
+	check("TaskNodeInboxInput", shown, true)
+	check("TaskNodeMessageInput", shown, false)
 	for _, key := range []string{"options", "optionId", "answerTo", "taskVersion", "runId"} {
 		bad := clone(input)
 		bad[key] = nil

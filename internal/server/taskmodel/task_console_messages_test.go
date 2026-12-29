@@ -14,7 +14,13 @@ func TestTaskConsoleMessageInput(t *testing.T) {
 	if err := json.Unmarshal([]byte("{"+base+`,"whenBusy":"interrupt"}`), &in); err != nil || in.WhenBusy != "interrupt" {
 		t.Fatal("explicit interrupt lost", err)
 	}
-	for _, extra := range []string{`,"whenBusy":null`, `,"whenBusy":1`, `,"options":[]`, `,"answerTo":"synthetic"`, `,"recipient":"@console"`} {
+	if in.ShownDrawingID != nil {
+		t.Fatal("a shown drawing out of nowhere", in.ShownDrawingID)
+	}
+	if err := json.Unmarshal([]byte("{"+base+`,"shownDrawingId":"0192f1a2-0000-7000-8000-000000000004"}`), &in); err != nil || in.ShownDrawingID == nil || in.ShownDrawingID.String() != "0192f1a2-0000-7000-8000-000000000004" {
+		t.Fatal("the shown drawing lost", in.ShownDrawingID, err)
+	}
+	for _, extra := range []string{`,"shownDrawingId":"Plan"`, `,"whenBusy":null`, `,"whenBusy":1`, `,"options":[]`, `,"answerTo":"synthetic"`, `,"recipient":"@console"`} {
 		if err := json.Unmarshal([]byte("{"+base+extra+"}"), &in); err == nil {
 			t.Fatal("invalid or question field accepted", extra)
 		}

@@ -41,6 +41,9 @@ func TestTypesMatchTheContract(t *testing.T) {
 		{"SseDrawingChanged", drawings.Changed{Drawing: d}},
 		{"SseDrawingRemoved", drawings.Removed{DrawingID: d.ID, ProjectID: d.ProjectID}},
 		{"SseDrawingSnapshot", drawings.Snapshot{Drawing: d, Revision: 2}},
+		{"SseDrawingSnapshot", drawings.Snapshot{Drawing: d, Revision: 2, AgentsDrawing: []drawings.Actor{byAgent.UpdatedBy}}},
+		{"SseDrawingAgents", drawings.AgentsDrawing{Agents: []drawings.Actor{byAgent.UpdatedBy}}},
+		{"SseDrawingAgents", drawings.AgentsDrawing{Agents: []drawings.Actor{}}},
 		{"SseDrawingContentChanged", drawings.ContentChanged{Revision: 3, ClientID: &window, By: drawings.Person(), Elements: elements, AppState: settings}},
 		{"SseDrawingContentChanged", drawings.ContentChanged{Revision: 3, By: byAgent.UpdatedBy, RestoredVersionID: &version}},
 	} {

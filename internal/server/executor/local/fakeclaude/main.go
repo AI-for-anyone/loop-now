@@ -66,6 +66,7 @@
 //	                   <message>; an interrupt while waiting cancels the request (control_cancel_request) and ends the
 //	                   turn interrupted. Without --permission-prompt-tool stdio it replies sandbox-denied at once.
 //	fake:askbrowser <url>  the same for Loop Now's browser tool opening <url> (mcp__loop-now-browser__tabs_create).
+//	fake:askdrawing <tool> the same for Loop Now's drawing tool <tool> (mcp__loop-now-drawings__<tool>).
 //	anything else      reply echo: <text>
 //
 // FAKECLAUDE_FOLLOWUP_NO_RESULT=1 leaves out the result of such a turn of its own.
@@ -789,7 +790,7 @@ func turn(f flags, sess *session, model, text string, images, prior int, lines c
 	case "fake:notloggedin":
 		result(map[string]any{"subtype": "success", "is_error": true, "result": "Not logged in · Please run /login", "terminal_reason": "api_error", "api_error_status": nil}, map[string]any{})
 		return
-	case "fake:ask", "fake:askbrowser":
+	case "fake:ask", "fake:askbrowser", "fake:askdrawing":
 		if f.promptTool != "stdio" {
 			reply(model, "sandbox-denied")
 			break
@@ -800,6 +801,11 @@ func turn(f flags, sess *session, model, text string, images, prior int, lines c
 		if cmd == "fake:askbrowser" {
 			req = map[string]any{"subtype": "can_use_tool", "tool_name": "mcp__loop-now-browser__tabs_create", "display_name": "tabs_create",
 				"input": map[string]any{"url": arg}, "description": "loop-now-browser - tabs_create (MCP)", "decision_reason_type": "other",
+				"tool_use_id": "toolu_ask"}
+		}
+		if cmd == "fake:askdrawing" {
+			req = map[string]any{"subtype": "can_use_tool", "tool_name": "mcp__loop-now-drawings__" + arg, "display_name": arg,
+				"input": map[string]any{}, "description": "loop-now-drawings - " + arg + " (MCP)", "decision_reason_type": "other",
 				"tool_use_id": "toolu_ask"}
 		}
 		emit(map[string]any{"type": "control_request", "request_id": "perm-1", "request": req})

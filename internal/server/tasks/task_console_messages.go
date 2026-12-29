@@ -91,6 +91,9 @@ func (s *Service) SendConsoleMessage(ctx context.Context, p auth.Principal, task
 	if in.ImageIDsPresent || len(in.ImageIDs) > 0 {
 		return nil, apperr.Invalid("imageIds", "Images can only be sent through the current node's Inbox endpoint.")
 	}
+	if in.ShownDrawingID != nil {
+		return nil, apperr.Invalid("shownDrawingId", "The shown drawing can only be sent through the current node's Inbox endpoint.")
+	}
 	if p.Kind != auth.KindConsole {
 		return nil, apperr.Forbidden("Only the console can send strict node messages.")
 	}

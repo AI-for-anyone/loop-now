@@ -14,6 +14,7 @@ import { useBoxAsk, type BoxAsk } from '@/features/chat/box-ask'
 import { barKbdClass, mac } from '@/features/chat/composer-style'
 import { ReplyChip } from '@/features/console-inbox/ConsoleMessage'
 import { useAnswerQuestion } from '@/features/console-inbox/useAnswerQuestion'
+import { useShownDrawing } from '@/features/drawings/use-shown-drawing'
 import { ImagePicker } from '@/features/images/ImagePicker'
 import { imageProblem, type ImageDraft, type ImageLimits, type ImageUploads } from '@/features/images/image-drafts'
 import { t } from '@/i18n'
@@ -79,6 +80,7 @@ export function NodeMessageComposer({
   placeholder,
   details,
 }: Props) {
+  const shownDrawingId = useShownDrawing()
   const client = useQueryClient(),
     busy = useRef(false)
   const [localError, setLocalError] = useState(''),
@@ -145,6 +147,7 @@ export function NodeMessageComposer({
             text,
             whenBusy,
             ...(images.length ? { imageIds: images.map((image) => image.id) } : {}),
+            ...(shownDrawingId ? { shownDrawingId } : {}),
           }
     // Capture the callbacks and exact record before the request. A node switch
     // cannot redirect a late receipt into the newly selected record's draft.

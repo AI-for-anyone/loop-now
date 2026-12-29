@@ -14,6 +14,7 @@ import (
 
 	"loop-now/internal/browsertools"
 	"loop-now/internal/loopctl/browsermcp"
+	"loop-now/internal/loopctl/toolmcp"
 )
 
 // session runs a server on pipes and lets the test send requests and read answers.
@@ -23,11 +24,11 @@ type session struct {
 	out *bufio.Scanner
 }
 
-func start(t *testing.T, caller browsermcp.Caller) *session {
+func start(t *testing.T, caller toolmcp.Caller) *session {
 	t.Helper()
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
-	s := &browsermcp.Server{Caller: caller, Version: "9.9.9"}
+	s := &toolmcp.Server{Tools: browsermcp.Tools(), Caller: caller, Version: "9.9.9"}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -85,7 +86,7 @@ type fakeCaller struct {
 	ended chan error
 }
 
-func (f *fakeCaller) Call(ctx context.Context, tool string, input json.RawMessage, toolCallID string) (browsermcp.Result, error) {
+func (f *fakeCaller) Call(ctx context.Context, tool string, input json.RawMessage, toolCallID string) (toolmcp.Result, error) {
 	f.mu.Lock()
 	f.calls = append(f.calls, strings.TrimSpace(tool+" "+string(input)+" "+toolCallID))
 	f.mu.Unlock()
@@ -94,16 +95,16 @@ func (f *fakeCaller) Call(ctx context.Context, tool string, input json.RawMessag
 		case <-f.block:
 		case <-ctx.Done():
 			f.ended <- ctx.Err()
-			return browsermcp.Result{}, ctx.Err()
+			return toolmcp.Result{}, ctx.Err()
 		}
 	}
 	if tool == "screenshot" {
-		return browsermcp.Result{Content: []browsermcp.Content{{Type: "text", Text: "shot"}, {Type: "image", Data: "AAA=", MimeType: "image/jpeg"}}}, nil
+		return toolmcp.Result{Content: []toolmcp.Content{{Type: "text", Text: "shot"}, {Type: "image", Data: "AAA=", MimeType: "image/jpeg"}}}, nil
 	}
 	if tool == "tabs_create" {
-		return browsermcp.Result{Content: []browsermcp.Content{{Type: "text", Text: "Chrome has no window open"}}, IsError: true, Code: "browser_no_window"}, nil
+		return toolmcp.Result{Content: []toolmcp.Content{{Type: "text", Text: "Chrome has no window open"}}, IsError: true, Code: "browser_no_window"}, nil
 	}
-	return browsermcp.Result{Content: []browsermcp.Content{{Type: "text", Text: "did " + tool}}}, nil
+	return toolmcp.Result{Content: []toolmcp.Content{{Type: "text", Text: "did " + tool}}}, nil
 }
 
 func TestInitializeListAndCall(t *testing.T) {
@@ -156,7 +157,7 @@ func TestInitializeListAndCall(t *testing.T) {
 	s.send(map[string]any{"jsonrpc": "2.0", "id": "a", "method": "tools/call", "params": map[string]any{"name": "screenshot", "arguments": map[string]any{"tabId": 4},
 		"_meta": map[string]any{"claudecode/toolUseId": "toolu_9", "progressToken": 2}}})
 	a := s.read()
-	var res browsermcp.Result
+	var res toolmcp.Result
 	if err := json.Unmarshal(a.Result, &res); err != nil || string(a.ID) != `"a"` {
 		t.Fatalf("%s %v", a.Result, err)
 	}

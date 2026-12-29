@@ -1,4 +1,5 @@
 import { agentInbox, inbox } from './inbox'
+import { agentDrawings } from './agent-drawings'
 import { agents, createAgent } from './agents'
 import { background } from './background'
 import { browser } from './browser'
@@ -61,6 +62,7 @@ export const zhCN = {
   settings,
   inbox,
   tasks,
+  agentDrawings,
   agentInbox,
   identities,
   overview,

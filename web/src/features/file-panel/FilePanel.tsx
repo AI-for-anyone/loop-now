@@ -7,6 +7,8 @@ import { fileCardAppearance } from '@/features/chat/file-cards'
 import { DrawingListContext } from '@/features/drawings/actions'
 import { DrawingTabIcon } from '@/features/drawings/DrawingTabIcon'
 import { DrawingPanelTools } from '@/features/drawings/lazy'
+import { UnseenDot } from '@/features/drawings/UnseenDot'
+import { useUnseenDrawing } from '@/features/drawings/use-seen-drawings'
 import { hasInsetTitleBar } from '@/features/desktop/desktop'
 import { BottomSheet } from '@/features/phone/BottomSheet'
 import { t } from '@/i18n'
@@ -119,12 +121,14 @@ function PanelNote({
 function PhoneTabs({
   tabs,
   nameOf,
+  unseen,
   activeIndex,
   onSelect,
   onClose,
 }: {
   tabs: readonly PanelTab[]
   nameOf: (tab: PanelTab) => string
+  unseen: (tab: PanelTab) => boolean
   activeIndex: number
   onSelect: (id: string) => void
   onClose: (id: string) => void
@@ -150,6 +154,7 @@ function PhoneTabs({
               <button
                 type="button"
                 aria-current={index === activeIndex ? 'true' : undefined}
+                aria-label={unseen(tab) ? t.agentDrawings.unseen(nameOf(tab)) : undefined}
                 onClick={() => {
                   onSelect(tab.id)
                   setOpen(false)
@@ -165,6 +170,7 @@ function PhoneTabs({
                   <span className={cn('block truncate text-[15px] text-ink', index === activeIndex && 'font-semibold')}>{nameOf(tab)}</span>
                   {tab.kind === 'file' && <span className="block truncate font-mono text-[12px] text-ink-500">{tab.file.path}</span>}
                 </span>
+                {unseen(tab) && <UnseenDot />}
               </button>
               <button
                 type="button"
@@ -186,6 +192,7 @@ function PhoneTabs({
 function PanelTabItem({
   tab,
   name,
+  unseen,
   selected,
   buttonRef,
   onSelect,
@@ -194,6 +201,8 @@ function PanelTabItem({
 }: {
   tab: PanelTab
   name: string
+  // A drawing an Agent changed and the person has not looked at.
+  unseen: boolean
   selected: boolean
   buttonRef: (element: HTMLButtonElement | null) => void
   onSelect: (event: ReactMouseEvent) => void
@@ -214,6 +223,7 @@ function PanelTabItem({
         role="tab"
         aria-selected={selected}
         tabIndex={selected ? 0 : -1}
+        aria-label={unseen ? t.agentDrawings.unseen(name) : undefined}
         title={tab.kind === 'file' ? tab.file.path : undefined}
         onClick={onSelect}
         onKeyDown={onKeyDown}
@@ -225,6 +235,7 @@ function PanelTabItem({
           <span className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: fileCardAppearance(tab.file.path).color }} aria-hidden="true" />
         )}
         <span className="truncate">{name}</span>
+        {unseen && <UnseenDot />}
       </button>
       <button
         type="button"
@@ -283,6 +294,8 @@ export function FilePanel({
   const { tabs, activeTab, open, canDock, layout } = usePanelView(mainWidth, phone)
   const drawings = useContext(DrawingListContext)
   const nameOf = (tab: PanelTab) => (tab.kind === 'drawing' ? drawings?.find(({ id }) => id === tab.drawingId)?.name : undefined) ?? tabName(tab)
+  const isUnseen = useUnseenDrawing()
+  const unseen = (tab: PanelTab) => tab.kind === 'drawing' && !(open && tab === activeTab) && (drawings?.some((drawing) => drawing.id === tab.drawingId && isUnseen(drawing)) ?? false)
   const fileTab = activeTab?.kind === 'file' ? activeTab : null
   const activeFile = fileTab?.file ?? null
   const watch = useFileWatch(activeFile, open)
@@ -509,7 +522,7 @@ export function FilePanel({
               ) : (
                 <span />
               )}
-              {multi && <PhoneTabs tabs={tabs} nameOf={nameOf} activeIndex={activeIndex} onSelect={panel.selectTab} onClose={handleCloseTab} />}
+              {multi && <PhoneTabs tabs={tabs} nameOf={nameOf} unseen={unseen} activeIndex={activeIndex} onSelect={panel.selectTab} onClose={handleCloseTab} />}
             </div>
           )}
         </header>
@@ -531,6 +544,7 @@ export function FilePanel({
                   key={tab.id}
                   tab={tab}
                   name={nameOf(tab)}
+                  unseen={unseen(tab)}
                   selected={tab.id === activeTab.id}
                   buttonRef={(element) => {
                     tabRefs.current[index] = element

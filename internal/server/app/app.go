@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -42,6 +43,8 @@ import (
 	"loop-now/internal/server/coord"
 	"loop-now/internal/server/db"
 	"loop-now/internal/server/devices"
+	"loop-now/internal/server/drawingactions"
+	"loop-now/internal/server/drawinghelper"
 	"loop-now/internal/server/drawings"
 	"loop-now/internal/server/executor/local"
 	"loop-now/internal/server/folders"
@@ -109,6 +112,8 @@ type App struct {
 	// entry point is configured, and is nil otherwise.
 	Plugins    *plugins.Service
 	PluginHost *pluginhost.Supervisor
+	// DrawingHelper is the program that draws for Agents and makes pictures of drawings; it runs while it is needed.
+	DrawingHelper *drawinghelper.Helper
 
 	listener net.Listener
 	// readyWritten records that this process wrote the ready file, which must be removed on exit.
@@ -442,7 +447,7 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 	a.Executor = local.New(local.Options{Models: models, Hooks: appHooks{a}, Permissions: permissionSvc, LarkFactory: larkFactory, GoogleResolver: googleCoordinator, GoogleRuntimeEntry: filepath.Join(authRoot, "google_runtime.py"),
 		CodexServiceTierExtension: filepath.Join(authRoot, "codex-service-tier.mjs"),
 		PiPermissionGateExtension: filepath.Join(authRoot, "pi-permission-gate.mjs"),
-		PiBrowserExtension:        filepath.Join(authRoot, "pi-browser-tools.mjs"),
+		PiToolsExtension:          filepath.Join(authRoot, "pi-loop-now-tools.mjs"),
 		WorkRoot:                  res.WorkRoot, PiBin: o.PiBin, GitBin: res.GitBin, ExecBasePath: res.ExecBasePath, Passthrough: cfg.ExecEnvPassthrough,
 		Username: username, MaxProcesses: cfg.PiMaxProcesses, IdleTimeout: cfg.PiIdleTimeout, StartTimeout: cfg.PiStartTimeout,
 		StopGrace: cfg.PiStopGrace, AbortTimeout: cfg.AbortTimeout, ACPBackgroundWait: cfg.ACPBackgroundWait, CloneTimeout: cfg.GitCloneTimeout, InstanceID: a.InstanceID, Hostname: host,
@@ -571,6 +576,7 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 	} else {
 		log.Info("no console files on the server; serving the API only (use vite in development, or set " + config.EnvWebDir + ")")
 	}
+	a.DrawingHelper = newDrawingHelper(cfg, res, console, log)
 	a.API = &httpapi.Server{Hooks: appHooks{a}, CLIImport: a.CLIImport, CLIVerification: a.CLIVerification, CLIAuth: a.CLIAuth, ProjectCredentials: projectCredentials,
 		O: httpapi.Options{
 			AllowedHosts: cfg.AllowedHosts, ConsoleOrigins: cfg.ConsoleOrigins, Console: webui.Handler(console), SSEKeepalive: cfg.SSEKeepalive, TaskEventPoll: cfg.TaskEventPoll, Defaults: defaults,
@@ -601,6 +607,8 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 	a.API.Browser = a.Browser
 	a.API.Drawings = &drawings.Service{Store: a.Store, Events: a.Coord, ContextDir: contextDir, KeepDir: filepath.Join(platformDir, "drawings"), Log: log}
 	a.Config.ProjectRemoved = a.API.Drawings.ProjectDeleted
+	a.API.DrawingActions = &drawingactions.Service{Store: a.Store, Drawings: a.API.Drawings, Program: a.DrawingHelper, Callers: a.Executor, ContextDir: contextDir, Log: log.With("component", "drawings")}
+	a.Conv.DrawingNote, a.Tasks.DrawingNote = a.API.DrawingActions.ShownNote, a.API.DrawingActions.ShownNote
 	// Importing conversations reads only Claude Code's and Codex's conversation records on this computer.
 	a.API.ConvImport = &convimport.Service{Store: a.Store, ClaudeProjects: a.Executor.ClaudeProjectsDir, CodexHome: a.Executor.CodexHome,
 		Models: models, WorkRoot: res.WorkRoot, OrgID: defaults.Organization.ID, AgentCreated: a.Conv.EmitAgentStatus, DefaultMode: a.Store.PermissionDefaultMode,
@@ -880,6 +888,9 @@ func (a *App) Shutdown(ctx context.Context) error {
 	if a.PluginHost != nil {
 		errs = append(errs, a.PluginHost.Stop(ctx))
 	}
+	if a.DrawingHelper != nil {
+		errs = append(errs, a.DrawingHelper.Stop(ctx))
+	}
 	if a.Tasks != nil {
 		errs = append(errs, a.Tasks.Stop(ctx))
 	}
@@ -1018,6 +1029,19 @@ func (a *App) assemblePlugins(cfg *config.Config, res *preflight.Resolved, log *
 		Specs: a.Plugins.Specs, Log: log.With("component", "plugin-host")})
 	a.Plugins.Host = a.PluginHost
 	return nil
+}
+
+// newDrawingHelper prepares the program that draws for Agents; it starts with the first request. Like the plugin host it
+// has a folder of its own under the work root and little of the server's environment. console has the editor's fonts.
+func newDrawingHelper(cfg *config.Config, res *preflight.Resolved, console fs.FS, log *slog.Logger) *drawinghelper.Helper {
+	dir := filepath.Join(res.WorkRoot, "platform", "drawing-helper")
+	o := drawinghelper.Options{Dir: dir, Env: append(execenv.Base(dir, ""), "HOME="+dir, "LANG=C.UTF-8"), Console: console, Log: log.With("component", "drawing-helper")}
+	if cfg.DrawingHelper == "" {
+		log.Info("no drawing program configured; Agents cannot draw", "env", config.EnvDrawingHelper)
+	} else {
+		o.Command = drawinghelper.Command(res.NodeBin, cfg.DrawingHelper)
+	}
+	return drawinghelper.New(o)
 }
 
 // agentURL returns the address of the Agent-only API injected into Pi. Pi and the server run on the same machine: when

@@ -25,7 +25,8 @@ func TestTaskConsoleRejectsBeforeStore(t *testing.T) {
 			t.Fatal("capability identity accepted", err)
 		}
 	}
-	for _, input := range []taskmodel.TaskNodeMessageInput{{}, func() taskmodel.TaskNodeMessageInput { v := valid; v.WhenBusy = "invalid"; return v }(), func() taskmodel.TaskNodeMessageInput { v := valid; v.Text = " \n "; return v }()} {
+	drawing := uuid.New()
+	for _, input := range []taskmodel.TaskNodeMessageInput{{}, func() taskmodel.TaskNodeMessageInput { v := valid; v.ShownDrawingID = &drawing; return v }(), func() taskmodel.TaskNodeMessageInput { v := valid; v.WhenBusy = "invalid"; return v }(), func() taskmodel.TaskNodeMessageInput { v := valid; v.Text = " \n "; return v }()} {
 		if _, err := s.SendConsoleMessage(ctx, auth.Console(), task, node, input, 4096); !apperr.Is(err, apperr.CodeValidationFailed) {
 			t.Fatal("invalid input reached Store", err)
 		}

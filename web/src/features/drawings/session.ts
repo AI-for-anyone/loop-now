@@ -24,9 +24,13 @@ export interface DrawingSessionState {
   drawing: Schemas['Drawing'] | null
   // What an editor that opens now begins with.
   content: Schemas['DrawingContent'] | null
+  // The Agents drawing in it now, as far as the server tells.
+  agentsDrawing: readonly Schemas['DrawingActor'][]
   // Whether what was drawn here is saved. retrying: not yet, sent again and again. too_large, refused: not, until it changes. picture: all but a picture.
   save: 'ok' | 'retrying' | 'too_large' | 'refused' | 'picture'
 }
+
+const NOBODY: DrawingSessionState['agentsDrawing'] = []
 
 interface Timing {
   sendMs: number
@@ -52,7 +56,7 @@ interface Unsaved {
 // (GET /drawings/{drawingId}/events tells how revisions are compared), and sends what the person draws in small groups. It outlives
 // its editor for as long as something is not saved.
 export class DrawingSession {
-  private state: DrawingSessionState = { phase: 'loading', drawing: null, content: null, save: 'ok' }
+  private state: DrawingSessionState = { phase: 'loading', drawing: null, content: null, agentsDrawing: NOBODY, save: 'ok' }
   private listeners = new Set<() => void>()
   private readonly clientId = randomId()
   private readonly timing: Timing
@@ -110,7 +114,10 @@ export class DrawingSession {
   private connect() {
     this.disconnect = connectDrawingEvents(this.id, {
       onEvent: this.receive,
-      onState: () => {},
+      // Without the connection nobody knows who draws; the next snapshot tells.
+      onState: (state) => {
+        if (state !== 'open') this.set({ agentsDrawing: NOBODY })
+      },
       onClosed: async () => {
         if (deviceAuth.door() !== 'local' && !(await checkDeviceSession())) return false
         // A drawing that is not there has no events; asking for it says which it is.
@@ -123,7 +130,7 @@ export class DrawingSession {
   private receive = (event: DrawingEvent) => {
     switch (event.type) {
       case 'snapshot':
-        this.set({ drawing: event.data.drawing })
+        this.set({ drawing: event.data.drawing, agentsDrawing: event.data.agentsDrawing ?? NOBODY })
         if (this.state.phase !== 'ready' || event.data.revision !== this.revision) void this.load()
         // The connection was away and is back: what could not be sent goes now.
         if (this.state.save === 'retrying') void this.send()
@@ -131,6 +138,9 @@ export class DrawingSession {
       case 'content.changed':
         this.waiting.push(event)
         this.drain()
+        return
+      case 'agents.drawing':
+        this.set({ agentsDrawing: event.data.agents.length > 0 ? event.data.agents : NOBODY })
         return
       case 'drawing.changed': {
         const { drawing } = event.data
@@ -140,7 +150,7 @@ export class DrawingSession {
       }
       case 'drawing.removed':
         this.revision = null
-        this.set({ phase: 'gone' })
+        this.set({ phase: 'gone', agentsDrawing: NOBODY })
     }
   }
 
