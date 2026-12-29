@@ -6,7 +6,7 @@ import { EventEmitter } from 'node:events'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, test } from 'node:test'
+import { describe, test, type TestContext } from 'node:test'
 import { AppUpdater } from 'electron-updater'
 import { DownloadedUpdateHelper } from 'electron-updater/out/DownloadedUpdateHelper'
 import { GenericProvider } from 'electron-updater/out/providers/GenericProvider'
@@ -404,6 +404,171 @@ describe('Updating by itself', () => {
     }
     await checker.check()
     assert.deepEqual(notes, ['Update check failed: Cannot find latest-mac.yml'])
+  })
+})
+
+describe('When it checks', () => {
+  const minute = 60_000
+
+  // A started checker on a clock the test moves (after). Each check finds the version given, if any; back: the person comes back.
+  const started = (t: TestContext, version?: string, automatic?: boolean) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] })
+    const all = setup('auto', '0.3.9', automatic)
+    all.updater.checkForUpdates = async () => {
+      all.updater.checks++
+      if (version) all.updater.emit('update-available', { version })
+    }
+    all.checker.start()
+    const after = async (ms: number) => {
+      t.mock.timers.tick(ms)
+      await settle()
+    }
+    const back = async () => {
+      all.checker.checkOnReturn()
+      await settle()
+    }
+    return { ...all, after, back }
+  }
+
+  test('Ten seconds after start and then every hour', async (t) => {
+    const { updater, after } = started(t)
+    await after(9_999)
+    assert.equal(updater.checks, 0)
+    await after(1)
+    assert.equal(updater.checks, 1)
+    await after(60 * minute - 10_001)
+    assert.equal(updater.checks, 1)
+    await after(1)
+    assert.equal(updater.checks, 2)
+    await after(60 * minute)
+    assert.equal(updater.checks, 3)
+  })
+
+  test('When the person comes back, unless a check got an answer in the last ten minutes', async (t) => {
+    const { updater, after, back } = started(t)
+    // The first check is about to come.
+    await back()
+    assert.equal(updater.checks, 0)
+    await after(10_000)
+    await back()
+    await after(10 * minute)
+    await back()
+    assert.equal(updater.checks, 1)
+    await after(1)
+    await back()
+    assert.equal(updater.checks, 2)
+    await back()
+    assert.equal(updater.checks, 2)
+  })
+
+  test('A check that failed does not count: the next return tries again', async (t) => {
+    const { updater, after, back } = started(t)
+    const online = updater.checkForUpdates
+    updater.checkForUpdates = async () => {
+      updater.checks++
+      throw new Error('net::ERR_INTERNET_DISCONNECTED')
+    }
+    await after(10_000)
+    await back()
+    await back()
+    assert.equal(updater.checks, 3)
+    updater.checkForUpdates = online
+    await back()
+    await back()
+    assert.equal(updater.checks, 4)
+  })
+
+  test('Not while another check is still running', async (t) => {
+    const { updater, after, back } = started(t)
+    let answer: (() => void) | undefined
+    updater.checkForUpdates = () => {
+      updater.checks++
+      return new Promise<void>((resolve) => (answer = resolve))
+    }
+    await after(10_000)
+    await after(30 * minute)
+    await back()
+    assert.equal(updater.checks, 1)
+    answer?.()
+    await settle()
+    await after(10 * minute + 1)
+    await back()
+    assert.equal(updater.checks, 2)
+  })
+
+  test('Not while a version downloads', async (t) => {
+    const { updater, native, checker, after, back } = started(t, '0.4.0')
+    await after(10_000)
+    checker.download()
+    await after(30 * minute)
+    await back()
+    assert.equal(updater.checks, 1)
+    updater.emit('update-downloaded', { version: '0.4.0' })
+    native.emit('update-downloaded')
+    await back()
+    assert.equal(updater.checks, 2)
+  })
+
+  test('Checking again leaves an offer, its failed download, a download under way and a downloaded version as they are', async (t) => {
+    const { updater, native, checker, seen, after, back } = started(t, '0.4.0')
+    const checkAgain = async (by: () => Promise<void>) => {
+      const [checks, changes, downloads] = [updater.checks, seen.length, updater.downloads]
+      const status = checker.status
+      await by()
+      assert.equal(updater.checks, checks + 1)
+      assert.deepEqual([checker.status, seen.length, updater.downloads], [status, changes, downloads])
+    }
+    const later = async () => {
+      await after(11 * minute)
+      await back()
+    }
+    await after(10_000)
+    assert.deepEqual(checker.status, { state: 'downloadable', version: '0.4.0' })
+    await checkAgain(later)
+    updater.failDownload = new Error('net::ERR_CONNECTION_RESET')
+    checker.download()
+    await settle()
+    assert.deepEqual(checker.status, { state: 'downloadable', version: '0.4.0', failed: true })
+    await checkAgain(later)
+    updater.failDownload = undefined
+    checker.download()
+    updater.emit('download-progress', { percent: 40 })
+    assert.deepEqual(checker.status, { state: 'downloading', version: '0.4.0', percent: 40 })
+    await checkAgain(() => after(60 * minute - 22 * minute - 10_000))
+    updater.emit('update-downloaded', { version: '0.4.0' })
+    native.emit('update-downloaded')
+    assert.deepEqual(checker.status, { state: 'downloaded', version: '0.4.0' })
+    await checkAgain(later)
+  })
+
+  test('A newer version takes the place of the one offered', async (t) => {
+    const { updater, checker, after, back } = started(t, '0.4.0')
+    await after(10_000)
+    updater.checkForUpdates = async () => {
+      updater.emit('update-available', { version: '0.5.0' })
+    }
+    await after(11 * minute)
+    await back()
+    assert.deepEqual(checker.status, { state: 'downloadable', version: '0.5.0' })
+  })
+
+  test('A version Squirrel.Mac refused is not handed over again each time the person comes back, only by the hourly check', async (t) => {
+    const { updater, native, checker, after, back } = started(t, '0.4.0', true)
+    await after(10_000)
+    native.emit('error', new Error('Code signature did not match'))
+    assert.deepEqual(checker.status, { state: 'available', version: '0.4.0' })
+    await after(11 * minute)
+    await back()
+    assert.equal(updater.downloads, 1)
+    await after(49 * minute)
+    assert.equal(updater.downloads, 2)
+  })
+
+  test('Never before it was started', async () => {
+    const { updater, checker } = setup('auto')
+    checker.checkOnReturn()
+    await settle()
+    assert.equal(updater.checks, 0)
   })
 })
 

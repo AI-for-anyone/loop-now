@@ -218,6 +218,10 @@ function run(): void {
     checker.on('installFailed', (version, err) => void installFailed(version, err))
     updates = checker
     checker.start()
+    const back = () => checker.checkOnReturn()
+    app.on('browser-window-focus', back)
+    powerMonitor.on('resume', back)
+    powerMonitor.on('unlock-screen', back)
   }
 
   // "重启并更新" (Restart and Update), from the menu bar or the console: say how many Agents and task steps the restart interrupts and ask
