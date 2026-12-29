@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Schemas } from '@/api/client'
-import { formatQuotaPercent, groupQuotaScopes, primaryQuotaWindow, quotaLevel, staleQuotaAge, visibleQuotas } from './quota'
+import { foldQuota, formatQuotaPercent, groupQuotaScopes, primaryQuotaWindow, quotaLevel, staleQuotaAge, visibleQuotas } from './quota'
 
 type RuntimeQuota = Schemas['RuntimeQuota']
 type RuntimeQuotaWindow = Schemas['RuntimeQuotaWindow']
@@ -125,5 +125,45 @@ describe('quota helpers', () => {
     ]
     const visible = visibleQuotas(list)
     expect(visible.map((q) => q.runtime)).toEqual(['claude-code', 'grok', 'antigravity'])
+  })
+
+  it('heads a CLI with the week that covers everything and folds the rest in its order', () => {
+    const week = win({ remainingPercent: 77 })
+    const fable = win({ scope: 'Fable', remainingPercent: 40 })
+    const five = win({ period: 'five_hours', remainingPercent: 90 })
+    const fold = foldQuota([fable, five, week])
+    expect(fold?.head).toBe(week)
+    expect(fold?.folded).toEqual([
+      { scope: null, detail: null, windows: [five] },
+      { scope: 'Fable', detail: null, windows: [fable] },
+    ])
+  })
+
+  it('heads a CLI whose limits all cover some models with its first week, and folds what the scope covers', () => {
+    const gemini = win({ scope: 'Gemini Models', detail: 'Gemini 3 Pro', remainingPercent: 94 })
+    const claude = win({ scope: 'Claude and GPT models', detail: 'Claude Sonnet', remainingPercent: 10 })
+    const fold = foldQuota([gemini, claude])
+    expect(fold?.head).toBe(gemini)
+    expect(fold?.folded).toEqual([
+      { scope: 'Gemini Models', detail: 'Gemini 3 Pro', windows: [] },
+      { scope: 'Claude and GPT models', detail: 'Claude Sonnet', windows: [claude] },
+    ])
+  })
+
+  it('never folds the only figure: the month, another period, then the five hours', () => {
+    const month = win({ period: 'month' })
+    const other = win({ period: 'other' })
+    const five = win({ period: 'five_hours' })
+    expect(foldQuota([five, other, month])?.head).toBe(month)
+    expect(foldQuota([five, other])?.head).toBe(other)
+    expect(foldQuota([five])).toEqual({ head: five, folded: [] })
+    expect(foldQuota([win()])?.folded).toEqual([])
+    expect(foldQuota([])).toBeNull()
+  })
+
+  it('keeps a second limit of the same scope and period in the fold', () => {
+    const first = win({ remainingPercent: 60 })
+    const second = win({ remainingPercent: 5 })
+    expect(foldQuota([first, second])).toEqual({ head: first, folded: [{ scope: null, detail: null, windows: [second] }] })
   })
 })
