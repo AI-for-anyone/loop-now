@@ -38,6 +38,7 @@ import (
 	"loop-now/internal/server/localmode"
 	"loop-now/internal/server/modelcatalog"
 	"loop-now/internal/server/plugins"
+	"loop-now/internal/server/progress"
 	"loop-now/internal/server/projectaccounts"
 	"loop-now/internal/server/runrecord"
 	"loop-now/internal/server/store"
@@ -249,6 +250,7 @@ func newEnv(t *testing.T) *env {
 		Drawings:  &drawings.Service{Store: st, Events: co, ContextDir: filepath.Join(drawingDirs, "context"), KeepDir: filepath.Join(drawingDirs, "kept"), Log: log},
 	}
 	api.DrawingActions = &drawingactions.Service{Store: st, Drawings: api.Drawings, Program: &drawingactionstest.Paper{}, ContextDir: api.Drawings.ContextDir, Log: log}
+	api.Progress = &progress.Service{Store: st, Drawings: api.Drawings, Log: log}
 	cfg.ProjectRemoved = api.Drawings.ProjectDeleted
 	t.Cleanup(func() { api.Drawings.Close(context.Background()) })
 	api.Plugins = &plugins.Service{Store: st, Root: filepath.Join(t.TempDir(), "plugins"), GitBin: "git", PlatformVersion: "dev", Log: log}

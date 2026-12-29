@@ -62,6 +62,8 @@ func (c *call) whoIs(a drawings.Actor) string {
 		return "the Agent " + *a.AgentName
 	case a.Kind == drawings.ActorFile:
 		return "another program"
+	case a.Kind == drawings.ActorPlatform:
+		return "Loop Now"
 	}
 	return "the person"
 }
@@ -69,7 +71,7 @@ func (c *call) whoIs(a drawings.Actor) string {
 func (c *call) isMine(a drawings.Actor) bool { return a.AgentID != nil && *a.AgentID == c.agent.ID }
 
 // get is get_drawing: the elements, one on a line, with a mark on those that others changed since this Agent last changed
-// the drawing. Of a drawing it never changed nothing is marked.
+// the drawing. Of a drawing it never changed nothing is marked, and what Loop Now itself changes is no news.
 func (c *call) get(ctx context.Context, d drawings.Drawing) (apitypes.DrawingActionResult, error) {
 	content, err := c.Drawings.Open(ctx, d.ID)
 	if err != nil {
@@ -81,7 +83,7 @@ func (c *call) get(ctx context.Context, d drawings.Drawing) (apitypes.DrawingAct
 	}
 	changed, by := []string{}, map[string]bool{}
 	for id, change := range content.LastChanges {
-		if since > 0 && change.Revision > since && !c.isMine(change.By) {
+		if since > 0 && change.Revision > since && !c.isMine(change.By) && change.By.Kind != drawings.ActorPlatform {
 			changed = append(changed, id)
 			by[c.whoIs(change.By)] = true
 		}

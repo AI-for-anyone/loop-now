@@ -116,7 +116,10 @@ func (st *state) hear(f facts) {
 		}
 		var c *card
 		if t.Asked.Card != "" {
-			if c = st.cardByID(t.Asked.Card); c != nil && c.Task == 0 {
+			taken := func(c *card) bool {
+				return c.Task != 0 && slices.ContainsFunc(f.Tasks, func(t task) bool { return t.Number == c.Task })
+			}
+			if c = st.cardByID(t.Asked.Card); c != nil && !taken(c) {
 				id := t.ID
 				if c.Task, c.TaskID = t.Number, &id; slices.Contains(platformColumns, c.Column) {
 					c.Column = ""

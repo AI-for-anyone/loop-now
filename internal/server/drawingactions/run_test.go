@@ -300,6 +300,19 @@ func TestReadingMarksWhatOthersChanged(t *testing.T) {
 	hasNot(t, other.Content[0].Text, "changed", "Deleted")
 }
 
+// What Loop Now itself draws, in a project's progress drawing, is no news; the lists name it.
+func TestThePlatformIsNoNews(t *testing.T) {
+	e := newEnv(t)
+	d := e.drawing(e.project, "Plan", box("a", 1), box("b", 1))
+	in := `{"drawing":"Plan"}`
+	e.does("update_elements", `{"drawing":"Plan","updates":[{"id":"a","x":5}]}`)
+	if _, err := e.s.Drawings.Apply(ctx, d.ID, drawings.Platform(), drawings.Change{Elements: []json.RawMessage{json.RawMessage(box("c", 1))}}); err != nil {
+		t.Fatal(err)
+	}
+	hasNot(t, e.does("get_drawing", in), "changed")
+	has(t, e.does("list_drawings", `{}`), "by Loop Now")
+}
+
 func TestAnAgentChangesADrawing(t *testing.T) {
 	e := newEnv(t)
 	d := e.drawing(e.project, "Plan", box("a", 1))

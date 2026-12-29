@@ -71,6 +71,11 @@ func (b *board) address() *Address {
 func (s *Service) Board(ctx context.Context, projectID uuid.UUID) (out Board, err error) {
 	ctx = context.WithoutCancel(ctx)
 	err = s.with(ctx, projectID, func(b *board) error {
+		if b.d == nil { // it may be due, and nobody has looked yet
+			if err := b.follow(ctx, false); err != nil {
+				return err
+			}
+		}
 		var p *page
 		if b.d != nil {
 			if p, err = b.draw(ctx); err != nil {

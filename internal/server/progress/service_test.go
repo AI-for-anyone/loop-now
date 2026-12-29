@@ -16,6 +16,7 @@ import (
 
 	"loop-now/internal/server/apperr"
 	"loop-now/internal/server/coord"
+	"loop-now/internal/server/db"
 	"loop-now/internal/server/drawings"
 	"loop-now/internal/server/store"
 	"loop-now/internal/server/taskmodel"
@@ -427,6 +428,91 @@ func TestHearsTheManager(t *testing.T) {
 	}
 	if one, three := e.element("progress-plan-1"), e.element("progress-task-3"); one.number("x") != three.number("x") || three.number("y") < one.number("y") {
 		t.Error("the planned card does not stand with the others that are under way")
+	}
+}
+
+// A planned card whose task was cancelled is free for the next one.
+func TestPlannedCardOfACancelledTask(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.set(`{"rows":[{"id":"a","title":"Left side"}],"cards":[{"id":"later","text":"Night mode","row":"a"}]}`)
+	later := func(r *taskmodel.Record) { r.Progress = &taskmodel.ProgressInput{Card: new("later")} }
+	first := e.task("Implement it", later)
+	e.look()
+	e.wantSays("progress-words-plan-1", "#1 Night mode")
+	at := e.now().UTC()
+	first.View.Task.Status, first.View.Task.EndedAt, first.View.Task.CurrentNodes = "cancelled", &at, nil
+	e.write(first, false)
+	second := e.task("Implement it again", later)
+	e.look()
+	e.wantSays("progress-words-plan-1", "#2 Night mode")
+	custom, _ := e.element("progress-plan-1").f["customData"].(map[string]any)["loopNow"].(map[string]any)
+	if custom["task"] != second.View.Task.ID.String() {
+		t.Errorf("customData: %v", custom)
+	}
+	if e.element("progress-words-task-2") != nil {
+		t.Error("the task has a second card")
+	}
+}
+
+// What the Manager says about the card is checked when the task is made.
+func TestCheckInput(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	rows := make([]string, mostRows-1)
+	for i := range rows {
+		rows[i] = fmt.Sprintf(`{"id":"r%d","title":"Row %d"}`, i, i)
+	}
+	e.set(`{"rows":[` + strings.Join(rows, ",") + `],"cards":[{"id":"free","text":"One"},{"id":"taken","text":"Two"},{"id":"cancelled","text":"Three"}]}`)
+	e.task("Takes it", func(r *taskmodel.Record) { r.Progress = &taskmodel.ProgressInput{Card: new("taken")} })
+	cancelled := e.task("Cancelled", func(r *taskmodel.Record) { r.Progress = &taskmodel.ProgressInput{Card: new("cancelled")} })
+	e.look()
+	at := e.now().UTC()
+	cancelled.View.Task.Status, cancelled.View.Task.EndedAt = "cancelled", &at
+	e.write(cancelled, false)
+
+	check := func(row, words, card *string) (*taskmodel.ProgressInput, error) {
+		in := &taskmodel.ProgressInput{Row: row, Text: words, Card: card}
+		var out *taskmodel.ProgressInput
+		err := e.st.Pool.InTx(ctx, func(tx *db.Tx) (err error) {
+			out, err = CheckInput(ctx, tx, e.project, in)
+			return err
+		})
+		return out, err
+	}
+	if out, err := check(new(" A  new\nrow "), new("  Some words "), new(" free ")); err != nil || *out.Row != "A new row" || *out.Text != "Some words" || *out.Card != "free" {
+		t.Errorf("a good one: %+v, %v", out, err)
+	}
+	for _, card := range []string{"cancelled", "free"} {
+		if _, err := check(nil, nil, &card); err != nil {
+			t.Errorf("%s: %v", card, err)
+		}
+	}
+	if _, err := check(new("Row 3"), nil, nil); err != nil {
+		t.Error(err)
+	}
+	e.set(`{"cards":[{"id":"free","row":"The last one"}]}`)
+	for name, c := range map[string]struct {
+		row, words, card *string
+		field, says      string
+	}{
+		"unknown card":  {card: new("nothing"), field: "progress.card", says: "no planned card"},
+		"taken card":    {card: new("taken"), field: "progress.card", says: "#1"},
+		"empty card":    {card: new(" "), field: "progress.card", says: "empty"},
+		"empty text":    {words: new(""), field: "progress.text", says: "empty"},
+		"empty row":     {row: new("\n"), field: "progress.row", says: "empty"},
+		"long text":     {words: new(strings.Repeat("a", 201)), field: "progress.text", says: "200"},
+		"long row":      {row: new(strings.Repeat("a", 61)), field: "progress.row", says: "60"},
+		"too many rows": {row: new("One more"), field: "progress.row", says: "30"},
+	} {
+		_, err := check(c.row, c.words, c.card)
+		var problem *apperr.Error
+		if !errors.As(err, &problem) || len(problem.Fields) != 1 || problem.Fields[0].Field != c.field || !strings.Contains(problem.Message, c.says) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if out, err := CheckInput(ctx, nil, e.project, nil); out != nil || err != nil {
+		t.Errorf("nothing said: %v, %v", out, err)
 	}
 }
 

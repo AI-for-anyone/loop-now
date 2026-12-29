@@ -23,6 +23,7 @@ import (
 	"loop-now/internal/server/dbcli"
 	"loop-now/internal/server/executor"
 	"loop-now/internal/server/pluginhost"
+	"loop-now/internal/server/progress"
 	"loop-now/internal/server/prompts"
 	"loop-now/internal/server/reqid"
 	"loop-now/internal/server/sleepmodel"
@@ -220,7 +221,10 @@ func (s *Service) Create(ctx context.Context, p auth.Principal, in taskmodel.Cre
 	}
 	action := bodyAction(p, in.ActionID, "createTask", in)
 	out, err := s.Store.CreateTask(ctx, *a.ProjectID, p.ID, *action, func(tx *db.Tx) (taskmodel.Record, []store.TaskInstance, error) {
-
+		card, err := progress.CheckInput(ctx, tx, *a.ProjectID, in.Progress)
+		if err != nil {
+			return taskmodel.Record{}, nil, err
+		}
 		id := uuid.Must(uuid.NewV7())
 		if in.SourceInboxMessageID != nil {
 			var runtime *uuid.UUID
@@ -347,7 +351,7 @@ func (s *Service) Create(ctx context.Context, p auth.Principal, in taskmodel.Cre
 		if id, e := uuid.Parse(reqid.From(ctx)); e == nil {
 			requestID = &id
 		}
-		r := taskmodel.Record{CreationRequestID: requestID, SourceInboxMessageID: in.SourceInboxMessageID, View: view, EdgeCounts: map[string]int{}}
+		r := taskmodel.Record{CreationRequestID: requestID, SourceInboxMessageID: in.SourceInboxMessageID, View: view, EdgeCounts: map[string]int{}, Progress: card}
 		if in.Workspace != nil {
 			// The generated branch carries the task's number. Write transactions are serialized, so the next number
 			// read here is the one the store assigns; the store checks that it is.
