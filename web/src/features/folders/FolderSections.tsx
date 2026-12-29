@@ -3,7 +3,8 @@ import { useSearchParams } from 'react-router'
 import { folderSource } from '@/api/folders'
 import { useContextInfo } from '@/api/queries'
 import { useAgentContext } from '@/features/agents/agent-context'
-import { usePageAddress, useUnsavedInPanel } from '@/features/file-panel/page-address'
+import { usePageAddress } from '@/features/file-panel/page-address'
+import { useReportUnsaved } from '@/features/prompts/draft-navigation'
 import { ProjectTabs } from '@/features/projects/ProjectTabs'
 import { useScope } from '@/features/projects/scope-context'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
@@ -29,7 +30,7 @@ export function AgentFolderTab() {
   const [opened, setOpened] = useState({ link, path })
   const [declined, setDeclined] = useState<string | null>(null)
   const [dirty, setDirty] = useState(false)
-  useUnsavedInPanel(dirty)
+  useReportUnsaved(dirty)
   const asked = link !== opened.link && link !== declined
   if (asked && !dirty) setOpened({ link, path })
   return (

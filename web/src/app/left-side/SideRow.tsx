@@ -24,11 +24,12 @@ export function Spinner({ className }: { className?: string }) {
 const dot: Partial<Record<RowTone, string>> = { wait: 'bg-attention-dot', failed: 'bg-red-text', fresh: 'bg-sidebar-fg' }
 
 // The one thing at the right of a row: amber waits for the person, a blue spinner works, red went wrong, a plain dot is new; what goes on
-// without the person (background work, sleep) is gray. rest: what stands there while there is nothing to say.
-export function RowStatus({ state, label, count = 0, rest = null }: { state: RowState; label: string; count?: number; rest?: ReactNode }) {
+// without the person (background work, sleep) is gray. rest: what stands there while there is nothing to say. Its words are in the tooltip
+// and the name of the whole row.
+export function RowStatus({ state, count = 0, rest = null }: { state: RowState; count?: number; rest?: ReactNode }) {
   const { tone } = state
   return (
-    <span data-status={tone} title={label || undefined} className="flex h-5 min-w-4 items-center justify-center gap-1 text-[12px] leading-4 whitespace-nowrap text-sidebar-group tabular-nums">
+    <span data-status={tone} className="flex h-5 min-w-4 items-center justify-center gap-1 text-[12px] leading-4 whitespace-nowrap text-sidebar-group tabular-nums">
       {tone === 'busy' ? (
         <Spinner />
       ) : tone === 'background' ? (

@@ -129,9 +129,9 @@ function RowMenu({ name, open, onOpenChange, className, children }: { name: stri
 }
 
 // An Agent on the left side of a computer: its face, its name, and at the right one status, or its CLI's mark while there is nothing to
-// say. What it does now or did last is in the tooltip and in the row's name for screen readers. The face has its color only on the Agent
-// that is shown. The ⋯ button takes the place of the status while the pointer is on the row. The li is a row of a reorderable list
-// (data-reorder-item, see app/sidebar-drag.ts).
+// say. The status in words, and what it does now or did last, are in the tooltip and in the row's name for screen readers. The face has its
+// color only on the Agent that is shown. The ⋯ button takes the place of the status while the pointer is on the row, or the focus by
+// keyboard. The li is a row of a reorderable list (data-reorder-item, see app/sidebar-drag.ts).
 export function AgentRow({
   agent,
   scope,
@@ -164,16 +164,18 @@ export function AgentRow({
   const [menuOpen, setMenuOpen] = useState(false)
   const runtime = useRuntimeLookup().get(agent.runtime)
   const status = statusLabel(state, now, agent.backgroundTaskCount)
-  const label = [agent.name, agent.isManager && t.agents.manager, status, state.line, runtime?.name].filter(Boolean).join(' · ')
+  const words = [agent.name, agent.isManager && t.agents.manager, status, state.line, runtime?.name].filter(Boolean)
   return (
     <li data-reorder-item className={cn('group/agent', treeItemClass(last), dragging && 'opacity-40')}>
       <Link
         ref={rowRef}
         to={agentPath(scope, agent.id)}
+        // The Agent that is shown leads to where the person is: no step to go back.
+        replace={current}
         onClick={onSelect}
         aria-current={current ? 'page' : undefined}
-        aria-label={label}
-        title={`${agent.name}\n${state.line}`}
+        aria-label={words.join(' · ')}
+        title={words.join('\n')}
         data-tone={state.tone}
         {...handle}
         className={cn(sideRowClass(current), !current && (menuOpen ? 'bg-sidebar-hover' : 'group-hover/agent:bg-sidebar-hover'))}
@@ -182,19 +184,18 @@ export function AgentRow({
         <RowName tone={state.tone} current={current}>
           <span className="min-w-0 truncate">{agent.name}</span>
           {agent.isManager && (
-            <span data-manager title={t.agents.managerTitle} className="inline-flex shrink-0 text-sidebar-group">
+            <span data-manager className="inline-flex shrink-0 text-sidebar-group">
               <ManagerFlag className="size-3" />
             </span>
           )}
         </RowName>
-        <span className={cn('transition-opacity group-hover/agent:opacity-0 group-focus-within/agent:opacity-0', menuOpen && 'opacity-0')}>
+        <span className={cn('transition-opacity group-hover/agent:opacity-0 group-has-[:focus-visible]/agent:opacity-0', menuOpen && 'opacity-0')}>
           <RowStatus
             state={state}
-            label={status}
             count={agent.backgroundTaskCount}
             rest={
               runtime && (
-                <span data-runtime title={t.runtime.badgeTitle(runtime.name)} className="opacity-60">
+                <span data-runtime className="opacity-60">
                   <BareRuntimeMark runtime={runtime} className="size-3" />
                 </span>
               )
@@ -206,7 +207,7 @@ export function AgentRow({
         name={agent.name}
         open={menuOpen}
         onOpenChange={setMenuOpen}
-        className={cn('absolute top-1 right-1 size-6 rounded-[4px]', menuOpen ? 'opacity-100' : 'opacity-0 group-hover/agent:opacity-100 group-focus-within/agent:opacity-100')}
+        className={cn('absolute top-1 right-1 size-6 rounded-[4px]', menuOpen ? 'opacity-100' : 'opacity-0 group-hover/agent:opacity-100 group-has-[:focus-visible]/agent:opacity-100')}
       >
         {menu}
       </RowMenu>

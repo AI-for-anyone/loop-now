@@ -53,8 +53,6 @@
   --sheet-edge: rgb(24 38 94 / 0.22);
   --sidebar-raised: var(--paper-raised);
   --sidebar-raised-hover: #FFFFFF;
-  --sidebar-wait: var(--paper-raised);
-  --sidebar-wait-hover: var(--tint-yellow);
   --surface-float: var(--paper-raised);
   --surface-raised: var(--paper-tab);
   --surface-well: var(--paper-tab);

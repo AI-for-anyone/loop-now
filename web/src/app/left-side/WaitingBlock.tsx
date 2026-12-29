@@ -15,28 +15,30 @@ export function WaitingBlock({ things, now, openId, onOpen }: { things: WaitingT
   if (things.length === 0) return null
   const shown = all ? things : things.slice(0, SHOWN)
   return (
-    <section aria-labelledby={headingId} data-waiting className="pb-5">
+    <section aria-labelledby={headingId} data-waiting className="@container pb-5">
       <div className={headingClass}>
         <span aria-hidden="true" className="size-2 place-self-center rounded-full bg-attention-dot" />
-        <h2 id={headingId}>
+        <h2 id={headingId} className="truncate">
           <span aria-hidden="true">
             {text.waiting.title} <span className="ml-1 font-normal text-sidebar-group tabular-nums">{things.length}</span>
           </span>
           <span className="sr-only">{text.waiting.count(things.length)}</span>
         </h2>
-        <kbd className="font-sans text-[12px] leading-4 font-normal text-sidebar-group">{text.waiting.shortcut(mac)}</kbd>
+        <kbd className="hidden font-sans text-[12px] leading-4 font-normal text-sidebar-group @[216px]:block">{text.waiting.shortcut(mac)}</kbd>
       </div>
       <ul aria-labelledby={headingId}>
         {shown.map((thing) => {
           const time = text.since(Math.max(0, now - Date.parse(thing.at)))
           const open = thing.id === openId
+          const words = [thing.title, thing.sub, time]
           return (
             <li key={thing.id}>
               <button
                 type="button"
                 aria-haspopup="dialog"
                 aria-expanded={open}
-                aria-label={[thing.title, thing.sub, time].join(' · ')}
+                aria-label={words.join(' · ')}
+                title={words.join('\n')}
                 data-waiting-row={thing.id}
                 onClick={() => onOpen(thing.id)}
                 className={cn(

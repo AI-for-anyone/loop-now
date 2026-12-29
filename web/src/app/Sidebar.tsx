@@ -67,9 +67,9 @@ export function Sidebar({
   const [creatingProject, setCreatingProject] = useState(false)
   const platformHeadingId = useId()
   const now = useNow(30_000)
-  const { activeRowRef, treeRef, ...tree } = useLeftTree(projects)
+  const { data: tasks, isPending: tasksPending } = useActiveTasks()
+  const { activeRowRef, treeRef, ...tree } = useLeftTree(projects, { loading: tasksPending })
   const { here, reachable, projectList, reorder } = tree
-  const tasks = useActiveTasks().data
 
   const pending = useInboxPending().data
   const unread = useMemo(() => unreadNotes(pending?.unread ?? []), [pending])
@@ -135,7 +135,7 @@ export function Sidebar({
       </div>
 
       {/* Positioned so sr-only text inside rows scrolls with the list instead of stretching the page. */}
-      <div ref={treeRef} data-sidebar-scroll className="no-scrollbar relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-2 pb-6 [mask-image:linear-gradient(to_bottom,#000_calc(100%-24px),transparent)]">
+      <div ref={treeRef} data-sidebar-scroll className="no-scrollbar relative min-h-0 flex-1 scroll-pb-8 overflow-x-hidden overflow-y-auto px-2 pb-6 [mask-image:linear-gradient(to_bottom,#000_calc(100%-24px),transparent)]">
         {offline ? (
           <SidebarSkeleton />
         ) : (

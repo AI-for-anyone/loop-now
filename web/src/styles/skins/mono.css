@@ -30,13 +30,11 @@
   --sheet-edge: rgb(0 0 0 / 0.07);
   --sidebar-raised: #FFFFFF;
   --sidebar-raised-hover: #F8F8FA;
-  --sidebar-wait: #F8F8FA;
-  --sidebar-wait-hover: #E6E8EC;
   --surface-float: #FFFFFF;
   --surface-raised: #E6E8EC;
   --surface-well: #ECEDF0;
   --attention-text: #974408;
-  --attention-dot: #D06A05;
+  --attention-dot: #C86304;
   --busy-text: #0062CC;
   --busy-soft: #9CC4F2;
   --fresh-text: #086A5E;
@@ -193,8 +191,6 @@
   --sheet-edge: rgb(255 255 255 / 0.06);
   --sidebar-raised: #1C1E24;
   --sidebar-raised-hover: #272A32;
-  --sidebar-wait: #15171B;
-  --sidebar-wait-hover: #1C1E24;
   --surface-float: #1F2128;
   --surface-raised: #272A32;
   --surface-well: #070809;

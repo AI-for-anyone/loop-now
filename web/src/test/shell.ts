@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import type { UserEvent } from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { onTestFinished } from 'vitest'
@@ -53,6 +53,35 @@ export function setWindowWidth(width: number) {
   onTestFinished(() => {
     window.innerWidth = original
   })
+}
+
+// A window whose width can change during a test: media queries on the width follow it. Call it before the console is rendered; it returns
+// what makes the window another width.
+export function resizableWindow(width: number) {
+  const original = window.matchMedia
+  setWindowWidth(width)
+  const queries = new Set<{ query: string; onChange: (event: { matches: boolean }) => void }>()
+  const rem = (query: string, pattern: RegExp) => Number(pattern.exec(query)?.[1] ?? NaN) * 16
+  const matches = (query: string) => query.split(',').some((part) => window.innerWidth < rem(part, /^\s*\(width < ([\d.]+)rem\)/) || window.innerWidth >= rem(part, /^\s*\(min-width: ([\d.]+)rem\)/))
+  window.matchMedia = ((query: string) => ({
+    get matches() {
+      return matches(query)
+    },
+    media: query,
+    addEventListener: (_: string, onChange: (event: { matches: boolean }) => void) => queries.add({ query, onChange }),
+    removeEventListener: (_: string, onChange: (event: { matches: boolean }) => void) => {
+      for (const entry of queries) if (entry.onChange === onChange) queries.delete(entry)
+    },
+  })) as unknown as typeof window.matchMedia
+  onTestFinished(() => {
+    window.matchMedia = original
+  })
+  return (next: number) =>
+    act(() => {
+      window.innerWidth = next
+      for (const { query, onChange } of [...queries]) onChange({ matches: matches(query) })
+      window.dispatchEvent(new Event('resize'))
+    })
 }
 
 // The console as on an upright phone (every "(width < …)" query matches) until the test ends.

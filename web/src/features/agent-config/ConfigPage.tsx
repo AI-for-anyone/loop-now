@@ -18,11 +18,9 @@ import { AgentPromptSection } from '@/features/prompts/AgentPromptSection'
 import { AgentLocalDirectoriesSection } from '@/features/local-mode/LocalDirectories'
 import { DraftNavigationGuard } from '@/features/prompts/DraftNavigationGuard'
 import { PagePluginActions } from '@/features/plugins/PluginActions'
-import { useScope } from '@/features/projects/scope-context'
 
 export function ConfigPage() {
   const { agent } = useAgentContext()
-  const scope = useScope()
   const address = usePageAddress()
   const bodyRef = useRef<HTMLDivElement | null>(null)
 
@@ -56,7 +54,7 @@ export function ConfigPage() {
   const panelClass = (tab: ConfigTab) => cn('flex min-w-0 flex-col gap-6', activeTab !== tab && 'hidden')
 
   return (
-    <DraftNavigationGuard key={agent.id} projectName={scope.kind === 'project' ? scope.project.name : undefined}>
+    <DraftNavigationGuard key={agent.id}>
       <div className="flex h-full min-h-0 flex-col">
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 border-b border-hairline bg-surface-canvas px-4 sm:px-6">
           <SubNav

@@ -66,6 +66,7 @@ describe('Switching computers in the Chinese UI', () => {
     expect(online).toHaveTextContent('在线')
     const offline = within(computers).getByRole('menuitem', { name: /家里 Mini/ })
     expect(offline).not.toHaveAttribute('href')
-    expect(offline).toHaveTextContent(/上次在线/)
+    expect(offline).toHaveTextContent(/离线$/)
+    expect(offline).toHaveAttribute('title', expect.stringMatching(/^家里 Mini · 上次在线 /))
   })
 })

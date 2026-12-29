@@ -42,7 +42,11 @@ export const agentList = (scope: ScopeKey) => AGENTS + scope
 
 // What the left side of a computer and the phone drawer share: where the current page sits in the tree, which projects are open (kept
 // in the browser), the Agents of the open ones (of all of them while searching), reordering, and scrolling the current row into view.
-export function useLeftTree(projects: Schemas['Project'][] | undefined, { searching = false, draggable = true }: { searching?: boolean; draggable?: boolean } = {}) {
+// loading: something else that has rows in the tree is not there yet.
+export function useLeftTree(
+  projects: Schemas['Project'][] | undefined,
+  { searching = false, draggable = true, loading = false }: { searching?: boolean; draggable?: boolean; loading?: boolean } = {},
+) {
   const { pathname } = useLocation()
   const here = routeLocation(pathname)
   const reachable = useSyncExternalStore(reachability.subscribe, reachability.isReachable)
@@ -107,22 +111,17 @@ export function useLeftTree(projects: Schemas['Project'][] | undefined, { search
   const platform = useAgents(PLATFORM)
   const platformAgents = useMemo(() => platform.data?.agents ?? [], [platform.data?.agents])
 
-  // Scroll the active project or Agent row into view once it appears for a new route target.
+  // The row of the page that is shown (a project, an Agent or a task) comes into view, and is kept there while lists still come in and push
+  // it down. After that the tree moves by itself only when the person goes to another page.
   const activeRowRef = useRef<HTMLAnchorElement | null>(null)
-  const scrolledTargetRef = useRef<string | null>(null)
-  const activeProjectIndex = activeProject ? projectList.findIndex((p) => p.id === activeProject.id) : -1
-  const activeProjectAgentsCount = activeProjectIndex >= 0 ? (projectAgents[activeProjectIndex]?.data?.agents.length ?? 0) : 0
+  const broughtIntoView = useRef<string | null>(null)
+  const settled = projects !== undefined && !loading && !platform.isPending && projectAgents.every((list, index) => !entries[index].enabled || !list.isPending)
   useEffect(() => {
-    if (!activeTargetKey) {
-      scrolledTargetRef.current = null
-      return
-    }
-    if (scrolledTargetRef.current === activeTargetKey) return
-    if (activeRowRef.current) {
-      activeRowRef.current.scrollIntoView?.({ block: 'nearest' })
-      scrolledTargetRef.current = activeTargetKey
-    }
-  }, [activeTargetKey, expanded, activeProjectAgentsCount, platformAgents.length])
+    if (!activeTargetKey) broughtIntoView.current = null
+    if (!activeRowRef.current || broughtIntoView.current === activeTargetKey) return
+    activeRowRef.current.scrollIntoView?.({ block: 'nearest' })
+    if (settled) broughtIntoView.current = activeTargetKey
+  })
 
   // Reordering: a drag on a computer, or Move up / Move down in a row's ⋯ menu; neither while searching (the tree then shows only some
   // rows). The list changes at once and goes back, with a short message, when saving fails.

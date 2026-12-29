@@ -166,7 +166,7 @@ describe('Sub-tab navigation and deep links', () => {
     expect(basic).not.toHaveClass('shadow-print-rest', 'bg-paper-raised')
     expect(within(basic).getByRole('heading', { level: 2, name: 'Basics' })).toHaveClass('text-[16px]', 'font-semibold')
     expect(basic.querySelector('[data-section-number]')).toBeNull()
-    expect(within(basic).getByLabelText('Display name').closest('.grid')!.parentElement).toHaveClass('sm:items-start')
+    expect(within(basic).getByLabelText('Display name').closest('.grid')!.parentElement).toHaveClass('@[560px]:items-start')
 
     const danger = region('Delete Agent')
     expect(within(danger).getByRole('heading', { level: 2, name: 'Delete Agent' })).toHaveClass('text-red-text')

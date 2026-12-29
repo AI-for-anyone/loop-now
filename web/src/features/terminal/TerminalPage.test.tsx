@@ -1,21 +1,28 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
+import { useEffect, useRef } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Schemas } from '@/api/client'
 import { routes } from '@/app/routes'
 import { apiUrl, context, defaultAgentPath, makeAgent } from '@/test/api'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
-import { baseHandlers, openInPanel, panel } from '@/test/shell'
+import { baseHandlers, openInPanel, panel, setWindowWidth, sidebar } from '@/test/shell'
 import type { TerminalStatus } from './TerminalView'
 
 // The screen itself (xterm) cannot draw in jsdom: a stand-in shows which terminal it is and lets a test set its connection state.
 const statusSetters = new Map<string, (status: TerminalStatus) => void>()
 vi.mock('./TerminalView', () => ({
-  TerminalView: ({ terminal, onStatus }: { terminal: Schemas['Terminal']; onStatus: (status: TerminalStatus) => void }) => {
+  TerminalView: ({ terminal, active, takesFocus, onStatus }: { terminal: Schemas['Terminal']; active: boolean; takesFocus: () => boolean; onStatus: (status: TerminalStatus) => void }) => {
     statusSetters.set(terminal.id, onStatus)
-    return <div data-testid={`screen-${terminal.id}`} />
+    const shell = useRef<HTMLTextAreaElement>(null)
+    // As the real one: once it is the chosen terminal.
+    useEffect(() => {
+      if (active && takesFocus()) shell.current?.focus()
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [active])
+    return <textarea ref={shell} aria-label="shell" data-testid={`screen-${terminal.id}`} />
   },
 }))
 
@@ -72,6 +79,45 @@ describe('Terminal page', () => {
     expect(side.getByTestId('screen-01900000-0000-7000-8000-000000000002')).toBeInTheDocument()
     expect(router.state.location.pathname).toBe(defaultAgentPath(agent.id, 'chat'))
     expect(calls.created).toHaveLength(0)
+  })
+
+  it('beside a conversation the shell gets the cursor when its tab is opened, and not when one comes back to the Agent, which still shows the terminal that was chosen', async () => {
+    setWindowWidth(1600)
+    terminalServer([make(1, { name: 'build' }), make(2, { name: 'logs' })])
+    const agents = [makeAgent({ name: 'dev-helper' }), makeAgent({ name: 'second' })]
+    server.use(...baseHandlers(agents), http.get(apiUrl('/terminal-access'), () => HttpResponse.json({ allowed: true, reason: null })))
+    const user = userEvent.setup()
+    const { router } = renderRoutes(routes, defaultAgentPath(agents[0].id, 'chat'))
+    await openInPanel(user, 'Terminal')
+    const shell = (number: number) => within(panel()).findByTestId(`screen-01900000-0000-7000-8000-00000000000${number}`)
+    await waitFor(async () => expect(await shell(1)).toHaveFocus())
+    await user.click(within(panel()).getByRole('tab', { name: 'logs' }))
+    expect(await shell(2)).toHaveFocus()
+
+    const row = (name: string) => within(sidebar()).getByRole('link', { name: new RegExp(`^${name}`) })
+    await user.click(row('second'))
+    await screen.findByRole('heading', { level: 1, name: 'second' })
+    await user.click(row('dev-helper'))
+    await shell(2)
+    expect(row('dev-helper')).toHaveFocus()
+    expect(within(panel()).getByRole('tab', { name: 'logs', selected: true })).toBeInTheDocument()
+
+    await user.click(row('second'))
+    await screen.findByRole('heading', { level: 1, name: 'second' })
+    await act(() => router.navigate(defaultAgentPath(agents[0].id, 'chat'), { state: { focusMessage: true } }))
+    await shell(2)
+    expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus()
+  })
+
+  it('beside a conversation the first terminal gets the cursor, though its button is gone', async () => {
+    terminalServer([])
+    const agent = makeAgent({ name: 'dev-helper' })
+    server.use(...baseHandlers([agent]), http.get(apiUrl('/terminal-access'), () => HttpResponse.json({ allowed: true, reason: null })))
+    const user = userEvent.setup()
+    renderRoutes(routes, defaultAgentPath(agent.id, 'chat'))
+    await openInPanel(user, 'Terminal')
+    await user.click(await within(panel()).findByRole('button', { name: 'Open a terminal' }))
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'shell' })).toHaveFocus())
   })
 
   it('says why it cannot be used, with the way to turn it on here', async () => {

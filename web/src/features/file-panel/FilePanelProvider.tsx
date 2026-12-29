@@ -1,7 +1,8 @@
-import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { OpenFileContext } from './open-file'
 import {
   FilePanelContext,
+  isPageTab,
   type FilePanelContextValue,
   type PageTab,
   type PanelPageAddress,
@@ -44,9 +45,12 @@ const withTab = (tabs: readonly PanelTab[], tab: PanelTab, activeId: string | nu
 // Nothing is persisted across reloads here (panel width lives in FilePanel via localStorage).
 export function FilePanelProvider({
   pageKey = 'default',
+  agentKey = pageKey,
   children,
 }: {
   pageKey?: string
+  // Whose own pages are open. It is another key than pageKey in a phone's window, where each address has files of its own.
+  agentKey?: string
   children: ReactNode
 }) {
   const [pages, setPages] = useState<Pages>({})
@@ -66,6 +70,8 @@ export function FilePanelProvider({
   }, [])
 
   const current = pages[pageKey] ?? EMPTY_PAGE
+  const agentTabs = (pages[agentKey] ?? EMPTY_PAGE).tabs
+  const agentPages = useMemo(() => agentTabs.filter(isPageTab), [agentTabs])
   const activeTab = useMemo(
     () => current.tabs.find((tab) => tab.id === current.activeId) ?? current.tabs[0] ?? null,
     [current.tabs, current.activeId],
@@ -85,11 +91,22 @@ export function FilePanelProvider({
     [pageKey, update],
   )
 
-  const giveFocusBack = useCallback(() => {
-    const target = returnFocus.current.get(pageKey)
-    returnFocus.current.delete(pageKey)
+  // The focus goes back when the page is drawn without the panel: until then the panel may lie over what had it.
+  const [closed, setClosed] = useState<{ key: string } | null>(null)
+  useEffect(() => {
+    if (!closed) return
+    const had = returnFocus.current.get(closed.key)
+    returnFocus.current.delete(closed.key)
+    // The button that shows the panel is not there while the panel is, so by now it is another one.
+    const target = had?.isConnected ? had : document.querySelector<HTMLElement>('[data-panel-show]')
     // Without scrolling: the conversation may have moved on since the panel was opened.
-    if (target?.isConnected) target.focus({ preventScroll: true })
+    target?.focus({ preventScroll: true })
+  }, [closed])
+  const giveFocusBack = useCallback(() => {
+    const focused = document.activeElement
+    // Someone who writes in the page while the panel goes keeps the cursor.
+    if (focused && focused !== document.body && !focused.closest('[data-file-panel]')) returnFocus.current.delete(pageKey)
+    else setClosed({ key: pageKey })
   }, [pageKey])
 
   const openFile = useCallback(
@@ -117,15 +134,20 @@ export function FilePanelProvider({
     [show],
   )
 
+  const putAway = useCallback(() => {
+    const page = latest.current[pageKey]
+    if (page) update({ ...latest.current, [pageKey]: { ...page, hidden: true } })
+  }, [pageKey, update])
+
   const togglePanel = useCallback(() => {
     const page = latest.current[pageKey] ?? EMPTY_PAGE
     if (page.tabs.length === 0) openNew()
     else if (page.hidden) show(() => ({}))
     else {
-      update({ ...latest.current, [pageKey]: { ...page, hidden: true } })
+      putAway()
       giveFocusBack()
     }
-  }, [pageKey, openNew, show, update, giveFocusBack])
+  }, [pageKey, openNew, show, putAway, giveFocusBack])
 
   const selectTab = useCallback(
     (id: string) => {
@@ -198,6 +220,7 @@ export function FilePanelProvider({
     () => ({
       tabs: current.tabs,
       activeTab,
+      pages: agentPages,
       open: current.tabs.length > 0 && !current.hidden,
       expanded: current.expanded,
       offersPages: offers > 0,
@@ -209,6 +232,7 @@ export function FilePanelProvider({
       closeTab,
       closePanel,
       togglePanel,
+      putAway,
       setMode,
       setAddress,
       setDirty,
@@ -218,7 +242,7 @@ export function FilePanelProvider({
       pageSlot,
       setPageSlot,
     }),
-    [current.tabs, current.hidden, current.expanded, activeTab, offers, focusRequest, openFile, openPage, openNew, selectTab, closeTab, closePanel, togglePanel, setMode, setAddress, setDirty, isDirty, toggleExpanded, offerPages, pageSlot],
+    [current.tabs, current.hidden, current.expanded, activeTab, agentPages, offers, focusRequest, openFile, openPage, openNew, selectTab, closeTab, closePanel, togglePanel, putAway, setMode, setAddress, setDirty, isDirty, toggleExpanded, offerPages, pageSlot],
   )
 
   return (

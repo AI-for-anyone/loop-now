@@ -21,6 +21,7 @@ import { agentPath, agentScope, projectBase, sameScope, type Scope } from '@/lib
 import { cn } from '@/lib/utils'
 import { PanelShowButton } from '@/features/file-panel/PanelShowButton'
 import type { AgentOutletContext, AgentStickerState } from './agent-context'
+import { agentPageOf } from './agent-pages'
 import { AgentAddress } from './AgentAddress'
 import { SleepUntil } from '@/features/sleep/SleepUntil'
 import { RunnerChip } from '@/features/chat/RunnerChip'
@@ -41,14 +42,15 @@ function StatusDot({ state }: { state: AgentStickerState }) {
       role="status"
       data-agent-status
       data-tone={tone}
+      title={[label, phase].filter(Boolean).join(' · ')}
       className={cn(
         'inline-flex min-w-0 shrink items-center gap-1.5 text-[13px] leading-5 font-semibold whitespace-nowrap',
         toneClass[tone],
       )}
     >
       <span aria-hidden="true" className={cn('size-[7px] shrink-0 rounded-full', dotClass[tone])} />
-      <span className="shrink-0">{label}</span>
-      {phase && <span className="min-w-0 truncate font-medium text-ink-700">{phase}</span>}
+      <span className="min-w-0 truncate">{label}</span>
+      {phase && <span className="min-w-0 shrink-[100] truncate font-medium text-ink-700">{phase}</span>}
     </span>
   )
 }
@@ -154,10 +156,9 @@ function AgentDetailView({
   // Phone shell: no header bar here. The chat tab fills the top bar itself; the other tabs show the Agent's name with a way back to
   // the conversation, and its menu.
   const phone = usePhoneShell()
-  const { pathname } = useLocation()
-  const tab = pathname.split('/').at(-1)
+  const page = agentPageOf(useLocation().pathname)?.page ?? 'chat'
   const [menuOpen, setMenuOpen] = useState(false)
-  const otherTab = tab === 'config' || tab === 'folder' || tab === 'inbox' ? tab : null
+  const otherTab = page === 'chat' ? null : page
 
   return (
     // One thin header bar (48px) over the conversation: the name with its menu, the status, and at the far right the button that opens the
@@ -240,9 +241,8 @@ export function AgentDetail() {
   // When the project or platform in the URL doesn't match where the Agent actually belongs, switch to the URL where it actually
   // lives, keeping the tab, query parameters and hash unchanged.
   const actual = projects.data ? agentScope(agent.data, projects.data.projects) : null
-  const tab = location.pathname.split('/').at(-1)
   if (actual && !sameScope(actual, scope)) {
-    const target = agentPath(actual, agentId, tab === 'chat' || tab === 'config' || tab === 'folder' || tab === 'inbox' ? tab : undefined)
+    const target = agentPath(actual, agentId, agentPageOf(location.pathname)?.page ?? undefined)
     return <Navigate replace to={`${target}${location.search}${location.hash}`} />
   }
 

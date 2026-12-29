@@ -4,11 +4,13 @@ import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { routes } from '@/app/routes'
 import type { Schemas } from '@/api/client'
-import { apiUrl, defaultAgentPath, defaultProject, makeAgent } from '@/test/api'
+import { keys } from '@/api/queries'
+import { apiUrl, defaultAgentPath, defaultProject, errorBody, makeAgent } from '@/test/api'
 import { agentParty, consoleParty, makeInboxMessage, summaryOf } from '@/test/inbox'
+import { projectBackend } from '@/test/projects'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
-import { actAsPhone, baseHandlers, findPanelTab, openInPanel, panel, sidebar } from '@/test/shell'
+import { actAsPhone, baseHandlers, findPanelTab, openInPanel, panel, resizableWindow, setWindowWidth, sidebar } from '@/test/shell'
 
 type Tab = 'chat' | 'config' | 'folder' | 'inbox'
 
@@ -229,6 +231,28 @@ describe("An Agent's pages beside its conversation", () => {
     expect(hidden()).toBe(true)
   })
 
+  it('the panel can lie over the conversation, which then cannot be reached; someone who comes to write or for one reply finds it free', async () => {
+    setWindowWidth(1600)
+    const { user, router, chatPath } = setup('config')
+    const input = await composer()
+    await findPanelTab('Config')
+    const covered = () => input.closest('[inert]') !== null
+    expect(covered()).toBe(false)
+    const expand = () => user.click(within(panel()).getByRole('button', { name: 'Fill area' }))
+    await expand()
+    expect(covered()).toBe(true)
+    await act(() => router.navigate(chatPath, { state: { focusMessage: true } }))
+    expect(hidden()).toBe(true)
+    expect(covered()).toBe(false)
+    expect(input).toHaveFocus()
+
+    await user.keyboard(toggle)
+    expect(covered()).toBe(true)
+    await act(() => router.navigate(`${chatPath}#run-00000000-0000-7000-8000-00000000aa01`))
+    expect(hidden()).toBe(true)
+    expect(tabNames).toThrow()
+  })
+
   it('on a phone each address is a page of its own', async () => {
     actAsPhone()
     const { router, agent } = setup('inbox')
@@ -236,5 +260,166 @@ describe("An Agent's pages beside its conversation", () => {
     expect(router.state.location.pathname).toBe(defaultAgentPath(agent.id, 'inbox'))
     expect(hidden()).toBe(true)
     expect(screen.queryByRole('textbox', { name: 'Message' })).toBeNull()
+  })
+})
+
+describe('What is open beside the conversation is not lost', () => {
+  const entry = { name: 'todo.md', path: 'todo.md', type: 'file', size: 5, modifiedAt: '2026-10-12T08:00:00Z', symlinkTarget: null }
+  const withFile = () =>
+    server.use(
+      http.get(apiUrl('/agents/:agentId/folder/entries'), () => HttpResponse.json({ path: '', entries: [entry], nextCursor: null })),
+      http.get(apiUrl('/agents/:agentId/folder/content'), () => HttpResponse.text('Words')),
+    )
+  const editFile = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(await within(panel()).findByRole('treeitem', { name: /todo\.md/ }))
+    await user.click(await within(panel()).findByRole('button', { name: 'Edit' }))
+    const editor = await within(await within(panel()).findByRole('region', { name: 'Files' })).findByRole('textbox')
+    await user.type(editor, ' more')
+    return editor as HTMLTextAreaElement
+  }
+  const row = (name: string) => within(sidebar()).getByRole('link', { name: new RegExp(`^${name}`) })
+
+  it("a click on the Agent's own row changes nothing: not the conversation, not a form or a file that is not saved", async () => {
+    const { user, router, chatPath } = setup('config')
+    withFile()
+    const name = await screen.findByLabelText('Display name')
+    await user.type(name, ' two')
+    await openInPanel(user, 'Folder')
+    const editor = await editFile(user)
+    const input = await composer()
+    await user.click(row('Agent A'))
+    await waitFor(() => expect(router.state.location.pathname).toBe(chatPath))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(input).toBeInTheDocument()
+    expect(name).toBeInTheDocument()
+    expect(name).toHaveValue('Agent A two')
+    expect(editor).toBeInTheDocument()
+    expect(editor.value).toContain(' more')
+  })
+
+  it('a file that is not saved is asked about before the Agent is left', async () => {
+    const [a, b] = [makeAgent({ name: 'Agent A' }), makeAgent({ name: 'Agent B' })]
+    const { user, router, chatPath } = setup('folder', { agents: [a, b] })
+    withFile()
+    await findPanelTab('Folder')
+    const editor = await editFile(user)
+    await user.click(row('Agent B'))
+    const dialog = await screen.findByRole('alertdialog')
+    expect(dialog).toHaveTextContent('You have unsaved changes')
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(router.state.location.pathname).toBe(chatPath)
+    expect(editor.value).toContain(' more')
+    await user.click(row('Agent B'))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Leave' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Agent B' })).toBeInTheDocument()
+  })
+
+  it('the project gets another name meanwhile: the tabs and the form stay', async () => {
+    const agent = makeAgent({ name: 'Agent A' })
+    const { state, handlers } = projectBackend({ projects: [{ ...defaultProject }], agents: [agent] })
+    server.use(...handlers)
+    const user = userEvent.setup()
+    const { router, client } = renderRoutes(routes, defaultAgentPath(agent.id, 'config'))
+    const name = await screen.findByLabelText('Display name')
+    await user.type(name, ' two')
+    state.projects[0].name = 'Another name'
+    await act(() => client.invalidateQueries({ queryKey: ['projects'] }))
+    await waitFor(() => expect(row('Agent A')).toHaveAttribute('aria-current', 'page'))
+    expect(router.state.location.pathname).toBe(`/p/Another%20name/agents/${agent.id}/chat`)
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(tabNames()).toEqual(['Config'])
+    expect(name).toBeInTheDocument()
+    expect(name).toHaveValue('Agent A two')
+  })
+
+  it('a window made as narrow as a phone and wide again shows the same conversation and the same form', async () => {
+    const resize = resizableWindow(1280)
+    const { user, router, agent, chatPath } = setup('config')
+    const name = await screen.findByLabelText('Display name')
+    await user.type(name, ' two')
+    const conversation = await screen.findByRole('log')
+    await resize(600)
+    expect(hidden()).toBe(true)
+    expect(conversation).toBeInTheDocument()
+    // The page of its own there is the same form.
+    await act(() => router.navigate(defaultAgentPath(agent.id, 'config')))
+    expect(await screen.findByLabelText('Display name')).toBe(name)
+    expect(name).toHaveValue('Agent A two')
+    expect(screen.queryByRole('textbox', { name: 'Message' })).toBeNull()
+    await resize(1280)
+    await waitFor(() => expect(router.state.location.pathname).toBe(chatPath))
+    expect(tabNames()).toEqual(['Config'])
+    expect(panel()).toContainElement(name)
+    expect(name).toHaveValue('Agent A two')
+    expect(await composer()).toBeInTheDocument()
+  })
+
+  it('an Agent that is gone leaves no empty tabs behind', async () => {
+    const agent = makeAgent({ name: 'Agent A' })
+    let gone = false
+    server.use(...baseHandlers([agent]))
+    server.use(http.get(apiUrl(`/agents/${agent.id}`), () => (gone ? HttpResponse.json(errorBody('not_found'), { status: 404 }) : HttpResponse.json(agent))))
+    const { client } = renderRoutes(routes, defaultAgentPath(agent.id, 'config'))
+    await findPanelTab('Config')
+    gone = true
+    await act(() => client.invalidateQueries({ queryKey: keys.agent(agent.id) }))
+    expect(await screen.findByText("This Agent doesn't exist or was deleted.")).toBeInTheDocument()
+    expect(hidden()).toBe(true)
+  })
+})
+
+describe('Going to one of its pages', () => {
+  it('is no step of its own: Back leads to where the person was before the conversation', async () => {
+    const { user, router, chatPath } = setup()
+    await composer()
+    await act(() => router.navigate(`/p/${defaultProject.name}`))
+    await act(() => router.navigate(chatPath))
+    await composer()
+    for (const page of ['folder?path=docs', 'config#config-prompt', 'inbox']) {
+      await act(() => router.navigate(chatPath.replace(/chat$/, page)))
+      await waitFor(() => expect(router.state.location.pathname).toBe(chatPath))
+    }
+    expect(tabNames()).toEqual(['Folder', 'Config', 'Inbox'])
+    await user.click(within(sidebar()).getByRole('link', { name: /^Agent A/ }))
+    await waitFor(() => expect(router.state.location.pathname).toBe(chatPath))
+    await act(() => router.navigate(-1))
+    expect(router.state.location.pathname).toBe(`/p/${defaultProject.name}`)
+  })
+
+  it('works with a slash at the end of the address', async () => {
+    const { router, agent, chatPath } = setup()
+    await composer()
+    await act(() => router.navigate(`${defaultAgentPath(agent.id, 'config')}/`))
+    await findPanelTab('Config')
+    expect(router.state.location.pathname).toBe(chatPath)
+  })
+
+  it('a link to a section of the settings puts the focus there, also when they are open', async () => {
+    const { router, agent } = setup()
+    await composer()
+    const follow = async (section: string, title: string) => {
+      await act(() => router.navigate(`${defaultAgentPath(agent.id, 'config')}#config-${section}`))
+      await waitFor(() => expect(screen.getByRole('heading', { name: title })).toHaveFocus())
+    }
+    await follow('prompt', 'Prompt')
+    await follow('clis', 'Available CLIs')
+  })
+
+  it('after the panel is hidden the focus is on the button that shows it, and stays in the message box for someone who writes', async () => {
+    const { user } = setup()
+    const input = await composer()
+    const show = () => screen.getByRole('button', { name: 'Open side panel' })
+    show().focus()
+    await user.keyboard('{Enter}')
+    expect(panel()).toHaveFocus()
+    await user.keyboard('{Escape}')
+    expect(hidden()).toBe(true)
+    expect(show()).toHaveFocus()
+
+    await user.keyboard('{Enter}')
+    await user.click(input)
+    await user.keyboard(`Hello${toggle}`)
+    expect(hidden()).toBe(true)
+    expect(input).toHaveFocus()
   })
 })

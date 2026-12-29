@@ -14,7 +14,6 @@ import { OverviewPage } from '@/features/overview/OverviewPage'
 import { ProjectHomePage } from '@/features/projects/ProjectHomePage'
 import { ProjectSettingsPage } from '@/features/projects/ProjectSettingsPage'
 import {
-  AgentIndexRedirect,
   LegacyAgentRedirect,
   LegacyAgentsRedirect,
   PlatformScopeRoute,
@@ -43,7 +42,7 @@ const agentsRoute = (): RouteObject => ({
       path: ':agentId',
       element: <AgentDetail />,
       children: [
-        { index: true, element: <AgentIndexRedirect /> },
+        { index: true, element: <AgentPage /> },
         { path: 'chat', element: <AgentPage /> },
         { path: 'config', element: <AgentPage /> },
         { path: 'folder', element: <AgentPage /> },

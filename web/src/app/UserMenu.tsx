@@ -160,7 +160,7 @@ export function UserMenu({ onNavigate, outside = 0 }: { onNavigate?: () => void;
           align="start"
           sideOffset={8}
           collisionPadding={8}
-          className="z-[60] w-[min(280px,calc(100vw-24px))] rounded-panel border border-hairline-strong bg-surface-elevated p-1.5 text-ink shadow-floating outline-none"
+          className="riso-scrollbar z-[60] max-h-(--radix-dropdown-menu-content-available-height) w-[min(280px,calc(100vw-24px))] overflow-y-auto overscroll-contain rounded-panel border border-hairline-strong bg-surface-elevated p-1.5 text-ink shadow-floating outline-none"
         >
           {/* Account header */}
           <div className="mb-1 flex items-center gap-2.5 border-b border-hairline px-2.5 pt-2 pb-3">

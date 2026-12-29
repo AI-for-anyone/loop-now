@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { SquarePenIcon } from 'lucide-react'
-import { useLocation, useNavigate } from 'react-router'
+import { useNavigate } from 'react-router'
 import { stopAgentRun, useAgentQueue } from '@/api/agent-queue'
 import { isCommandResult, useAgentStatus, useContextInfo, useMessages, useModels, useRunTimeline, useSendMessage } from '@/api/queries'
 import { ErrorAlert } from '@/components/ErrorAlert'
@@ -12,7 +12,10 @@ import { isNotFound } from '@/lib/errors'
 import { agentPath } from '@/lib/scope'
 import { cn } from '@/lib/utils'
 import { useAgentContext } from '@/features/agents/agent-context'
+import { useFilePanel } from '@/features/file-panel/panel-context'
+import { usePageCovered } from '@/features/file-panel/panel-view'
 import { useScope } from '@/features/projects/scope-context'
+import { useChatLocation } from './chat-location'
 import { CompactionNote } from './CompactionNote'
 import { Composer, type ComposerHandle } from './Composer'
 import { isBusy } from './live-state'
@@ -80,7 +83,7 @@ interface Located {
 export function ChatPage() {
   const { agent, reportLiveStatus } = useAgentContext()
   const scope = useScope()
-  const location = useLocation()
+  const location = useChatLocation()
   const navigate = useNavigate()
   const { live, recordSent, recordQueueAction } = useAgentLive(agent.id)
   const composer = useRef<ComposerHandle>(null)
@@ -141,11 +144,22 @@ export function ChatPage() {
       void navigate({ pathname: location.pathname, search: location.search }, { replace: true, state: LOCATED })
     }
   }, [hashRun, current, locatedKey, location.key, location.pathname, location.search, navigate])
-  // Someone chose to write to this Agent from elsewhere ("New" on the left side): the cursor goes to the message box.
+  // Someone comes to write to this Agent ("New" on the left side), and the cursor goes to the message box; or they come for one reply. A panel
+  // that lies over the conversation is put away first.
+  const covered = usePageCovered()
+  const putAway = useFilePanel()?.putAway
   const focusMessage = chatState(location.state).focusMessage === true
+  const wanted = focusMessage || hashRun !== null ? location.key : null
+  const answered = useRef<string | null>(null)
   useEffect(() => {
+    if (wanted === null || answered.current === wanted) return
+    if (covered) {
+      putAway?.()
+      return
+    }
+    answered.current = wanted
     if (focusMessage) composer.current?.focus()
-  }, [focusMessage, location.key])
+  }, [wanted, focusMessage, covered, putAway])
   // Turn numbering (contract MessagePage): how many turns come before the earliest loaded page (the last of pages); the turns are
   // numbered on from there. Unknown while the history hasn't been fetched yet.
   const turnsBefore = messages.data?.pages.at(-1)?.turnsBefore

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { Link as RouterLink, useInRouterContext } from 'react-router'
 import { AlertTriangle, ChevronDown, ChevronLeft, ExternalLink, Folder, Maximize2, Minimize2, PanelRight, Plus, RotateCw, X } from 'lucide-react'
 import { useSidebarControl } from '@/app/sidebar-context'
@@ -11,12 +11,12 @@ import { t } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { FilePanelResizeHandle } from './FilePanelResizeHandle'
 import { NewTabPage } from './NewTabPage'
-import { useFilePanel, type FileTab, type PanelTab, type PanelViewMode } from './panel-context'
+import { isFileTab, useFilePanel, type FileTab, type PanelTab, type PanelViewMode } from './panel-context'
 import { panelPageIcon, panelPageName } from './panel-pages'
+import { usePanelView } from './panel-view'
 import {
   FILE_PANEL_WIDTH_DEFAULT,
   FILE_PANEL_WIDTH_MIN,
-  canDockFilePanel,
   clampFilePanelWidth,
   filePanelWidth,
   maxFilePanelWidth,
@@ -237,7 +237,6 @@ function PageSlot({ shown, onSlot }: { shown: boolean; onSlot: (slot: HTMLElemen
 }
 
 const tabName = (tab: PanelTab): string => (tab.kind === 'file' ? tab.file.name : tab.kind === 'page' ? panelPageName(tab.id) : t.filePanel.newTab)
-const isFileTab = (tab: PanelTab): tab is FileTab => tab.kind === 'file'
 
 // The right side of the page's sheet: tabs with files, the Agent's own pages, and a page to open one of them. Its first line is as high as
 // the page's own bar, so the two read as one. On a phone it shows files only, over the whole screen.
@@ -263,18 +262,16 @@ export function FilePanel({
   const tabStripRef = useRef<HTMLDivElement>(null)
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([])
 
-  const tabs: readonly PanelTab[] = phone ? (panel?.tabs.filter(isFileTab) ?? []) : (panel?.tabs ?? [])
-  const present = tabs.length > 0
-  const open = present && panel?.open === true
-  const activeTab = tabs.find((tab) => tab.id === panel?.activeTab?.id) ?? tabs[0] ?? null
+  const { tabs, activeTab, open, canDock, layout } = usePanelView(mainWidth, phone)
   const fileTab = activeTab?.kind === 'file' ? activeTab : null
   const activeFile = fileTab?.file ?? null
   const watch = useFileWatch(activeFile, open)
 
-  // Opening something moves focus into the panel, so Escape works in it.
+  // Opening something moves focus into the panel, so Escape works in it. Before the effects of what was opened, which may put it on one of
+  // its own parts.
   const focusRequest = panel?.focusRequest ?? 0
   const answeredRequest = useRef(focusRequest)
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (answeredRequest.current === focusRequest) return
     answeredRequest.current = focusRequest
     panelRef.current?.focus({ preventScroll: true })
@@ -332,15 +329,13 @@ export function FilePanel({
     return () => window.removeEventListener('popstate', onPopState)
   }, [phone, open, closePanel])
 
-  if (!panel || !present || !activeTab) return null
+  if (!panel || !activeTab) return null
 
   const copy = t.filePanel
   const canToggleSource = activeFile !== null && hasSource(viewerKind(activeFile.path))
   const effectiveMode: PanelViewMode = fileTab && canToggleSource ? fileTab.mode : 'preview'
   const rawHref = activeFile ? `${activeFile.rawURL}${activeFile.suffix}` : ''
   const multi = tabs.length > 1
-  const canDock = !phone && canDockFilePanel(mainWidth)
-  const layout: 'phone' | 'overlay' | 'docked' = phone ? 'phone' : panel.expanded || !canDock ? 'overlay' : 'docked'
   const maxWidth = maxFilePanelWidth(mainWidth)
   const currentWidth = clampFilePanelWidth(dragWidth ?? preferredWidth, mainWidth)
 

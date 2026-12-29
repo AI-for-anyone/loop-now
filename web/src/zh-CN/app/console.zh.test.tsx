@@ -1,4 +1,4 @@
-import { act, screen, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
@@ -34,7 +34,7 @@ describe('Chinese console', () => {
     renderRoutes(routes, defaultAgentPath(agent.id, 'config'))
     const list = await within(sidebar()).findByRole('list', { name: 'test-project 的 Agent' })
     const agentLink = await within(list).findByRole('link', { name: /^dev-helper · 还没聊过/ })
-    await within(agentLink).findByTitle('运行时：本机的 Pi')
+    await waitFor(() => expect(agentLink).toHaveAttribute('title', 'dev-helper\n还没聊过\nPi'))
     expect(sidebarLinks().map((link) => link.textContent)).toEqual(['LOOP NOW', 'test-project', 'dev-helper'])
     const accountBtn = within(sidebar()).getByRole('button', { name: /^账号与设置：/ })
     expect(accountBtn).toBeInTheDocument()
@@ -64,10 +64,12 @@ describe('Chinese console', () => {
     const list = await within(sidebar()).findByRole('list', { name: 'test-project 的 Agent' })
     expect(await within(list).findByRole('link', { name: /^a-busy · / })).toHaveAccessibleName(/^a-busy · 在忙 · 在跑 npm test/)
     const row = (name: string) => within(list).getByRole('link', { name: new RegExp(`^${name}`) })
-    expect(within(row('b-bg')).getByTitle(/2 个后台任务还在运行/)).toHaveAttribute('data-status', 'background')
+    expect(row('b-bg')).toHaveAttribute('title', expect.stringMatching(/^b-bg\n空闲，2 个后台任务还在运行\n/))
+    expect(row('b-bg').querySelector('[data-status="background"]')).not.toBeNull()
     expect(row('c-sleep')).toHaveAccessibleName(/睡/)
     expect(row('c-sleep').querySelector('[data-status="sleep"]')).not.toBeNull()
-    expect(within(row('d-mgr')).getByTitle('项目 Manager')).toBeInTheDocument()
+    expect(row('d-mgr')).toHaveAccessibleName(/^d-mgr · Manager · /)
+    expect(row('d-mgr').querySelector('[data-manager]')).not.toBeNull()
   })
 
   it('overview sections and run status summary', async () => {

@@ -5,7 +5,7 @@ import { useAgent, useProjects } from '@/api/queries'
 import { AgentsPlaceholder } from '@/features/agents/AgentsPage'
 import { t } from '@/i18n'
 import { isNotFound } from '@/lib/errors'
-import { agentPath, agentScope, agentsPath, defaultProjectScope, projectBase, renamedHere, type Scope } from '@/lib/scope'
+import { agentScope, agentsPath, defaultProjectScope, projectBase, renamedHere, type Scope } from '@/lib/scope'
 import { ScopeContext } from './scope-context'
 
 // Replace the project name in the URL with the new name, keeping the rest of the path, the query parameters and the hash unchanged.
@@ -129,15 +129,8 @@ export function LegacyAgentRedirect() {
   return <Navigate replace to={`${agentsPath(scope)}/${agentId}${rest ? `/${rest}` : ''}${location.search}${location.hash}`} />
 }
 
-// /platform goes to the platform Agents page; /.../agents/<Agent ID> goes to its conversation.
+// /platform goes to the platform Agents page.
 export function ScopeIndexRedirect() {
   const scope = useContext(ScopeContext)
   return scope ? <Navigate replace to={agentsPath(scope)} /> : null
-}
-
-export function AgentIndexRedirect() {
-  const scope = useContext(ScopeContext)
-  const { agentId = '' } = useParams()
-  const location = useLocation()
-  return scope ? <Navigate replace to={`${agentPath(scope, agentId, 'chat')}${location.search}${location.hash}`} /> : null
 }

@@ -9,6 +9,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { ErrorAlert } from '@/components/ErrorAlert'
 import { PageFrame, PageHeader } from '@/components/PageHeader'
 import { Button } from '@/components/ui/button'
+import { usePageAddress } from '@/features/file-panel/page-address'
 import { t } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { useSkin } from '@/theme/store'
@@ -65,17 +66,24 @@ export function TerminalPage() {
   return (
     <PageFrame>
       <PageHeader crumbs={[{ label: t.shell.global }]} title={t.terminal.title} />
-      <TerminalBody terminalId={terminalId ?? null} onTerminal={go} />
+      <TerminalBody terminalId={terminalId ?? null} onTerminal={go} takesFocus={() => true} />
     </PageFrame>
   )
 }
 
-// The same terminals in the panel beside a conversation, which remembers the chosen one itself.
+const CHOSEN = 'terminal'
+
+// The same terminals in the panel beside a conversation. Its tab keeps which one is chosen, also while the person is at another Agent, and
+// a screen that comes up takes the cursor only from the panel: someone who comes back to the Agent may be writing to it already.
 export function TerminalPanel() {
-  const [terminalId, setTerminalId] = useState<string | null>(null)
+  const { search, replaceSearch } = usePageAddress()
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <TerminalBody terminalId={terminalId} onTerminal={setTerminalId} />
+      <TerminalBody
+        terminalId={search.get(CHOSEN)}
+        onTerminal={(id) => replaceSearch(new URLSearchParams(id ? { [CHOSEN]: id } : {}))}
+        takesFocus={() => document.activeElement?.closest('[data-file-panel]') != null}
+      />
     </div>
   )
 }
@@ -84,6 +92,8 @@ interface Chosen {
   terminalId: string | null
   // replace: the terminal that was shown is gone, or none was chosen yet.
   onTerminal: (id: string | null, replace?: boolean) => void
+  // Whether a terminal that nobody has just chosen takes the cursor as it comes up.
+  takesFocus: () => boolean
 }
 
 function TerminalBody(chosen: Chosen) {
@@ -148,7 +158,7 @@ function PromptMark({ muted }: { muted?: boolean }) {
   )
 }
 
-function Terminals({ terminals, max, terminalId, onTerminal }: { terminals: Terminal[]; max: number } & Chosen) {
+function Terminals({ terminals, max, terminalId, onTerminal, takesFocus }: { terminals: Terminal[]; max: number } & Chosen) {
   const queryClient = useQueryClient()
   const create = useCreateTerminal()
   const close = useCloseTerminal()
@@ -176,6 +186,18 @@ function Terminals({ terminals, max, terminalId, onTerminal }: { terminals: Term
     onTerminal(first.id, true)
   }, [active, shown, onTerminal])
 
+  // The person chose this one: it gets the cursor, also when the button they pressed is gone by then.
+  const asked = useRef(false)
+  const choose = (id: string | null, replace?: boolean) => {
+    asked.current = id !== active?.id
+    onTerminal(id, replace)
+  }
+  const takeFocus = () => {
+    const own = asked.current
+    asked.current = false
+    return own || takesFocus()
+  }
+
   // A tab's screen stays once opened, so going back to it needs no new replay.
   if (active && !visited.includes(active.id)) setVisited([...visited, active.id])
 
@@ -191,7 +213,7 @@ function Terminals({ terminals, max, terminalId, onTerminal }: { terminals: Term
     create.mutate(
       {},
       {
-        onSuccess: (terminal) => onTerminal(terminal.id),
+        onSuccess: (terminal) => choose(terminal.id),
       },
     )
 
@@ -200,7 +222,7 @@ function Terminals({ terminals, max, terminalId, onTerminal }: { terminals: Term
     setVisited((ids) => ids.filter((item) => item !== id))
     if (id === active?.id) {
       const rest = shown.filter((item) => item.id !== id)
-      onTerminal(rest[0]?.id ?? null, true)
+      choose(rest[0]?.id ?? null, true)
     }
   }
 
@@ -257,7 +279,7 @@ function Terminals({ terminals, max, terminalId, onTerminal }: { terminals: Term
               selected={terminal.id === active?.id}
               status={statuses[terminal.id]}
               screen={screen}
-              onSelect={() => onTerminal(terminal.id)}
+              onSelect={() => choose(terminal.id)}
               onClose={() => (terminal.state === 'running' ? setClosing(terminal) : void closeTab(terminal))}
             />
           ))}
@@ -305,6 +327,7 @@ function Terminals({ terminals, max, terminalId, onTerminal }: { terminals: Term
               <TerminalView
                 terminal={terminal}
                 active={id === active?.id}
+                takesFocus={takeFocus}
                 touch={touch}
                 fontSize={fontSize}
                 modifiers={modifiers}

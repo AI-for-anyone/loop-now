@@ -149,12 +149,16 @@ export function ProjectSection({
           onClick={onSelect}
           aria-current={current ? 'page' : undefined}
           title={project.name}
-          className="min-w-0 truncate rounded-[4px] outline-none focus-visible:shadow-focus"
+          // The buttons that come up at the right leave it the rest of the heading.
+          className={cn(
+            'min-w-0 truncate rounded-[4px] outline-none focus-visible:shadow-focus group-hover/proj:pr-[52px] group-has-[:focus-visible]/proj:pr-[52px]',
+            menuOpen && 'pr-[52px]',
+          )}
         >
           {project.name}
         </Link>
         {!expanded && (
-          <span className={cn('flex items-center gap-2 group-hover/proj:invisible group-focus-within/proj:invisible', menuOpen && 'invisible')}>
+          <span className={cn('flex items-center gap-2 group-hover/proj:hidden group-has-[:focus-visible]/proj:hidden', menuOpen && 'hidden')}>
             {waits && (
               <span data-project-waits title={words.project.waits} className="inline-flex">
                 <span aria-hidden="true" className="size-2 rounded-full bg-attention-dot" />
@@ -171,7 +175,7 @@ export function ProjectSection({
         <div
           className={cn(
             'absolute top-1 right-1 flex items-center transition-opacity',
-            menuOpen ? 'opacity-100' : 'pointer-events-none opacity-0 group-hover/proj:pointer-events-auto group-hover/proj:opacity-100 group-focus-within/proj:pointer-events-auto group-focus-within/proj:opacity-100',
+            menuOpen ? 'opacity-100' : 'pointer-events-none opacity-0 group-hover/proj:pointer-events-auto group-hover/proj:opacity-100 group-has-[:focus-visible]/proj:pointer-events-auto group-has-[:focus-visible]/proj:opacity-100',
             current ? 'bg-sidebar-active-bg' : 'bg-sidebar-hover',
           )}
         >

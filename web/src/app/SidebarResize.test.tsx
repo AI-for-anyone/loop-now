@@ -290,7 +290,7 @@ describe('desktop sidebar resizing', () => {
     const row = await within(list).findByRole('link', { name: /loop-now-publicity-with-very-long-name/ })
     expect(row).toHaveClass('h-8')
     expect(within(row).getByText('loop-now-publicity-with-very-long-name')).toHaveClass('min-w-0', 'truncate')
-    expect(within(row).getByTitle('Project Manager')).toHaveClass('shrink-0')
+    expect(row.querySelector('[data-manager]')).toHaveClass('shrink-0')
     expect(row.querySelector('[data-status]')).toHaveClass('whitespace-nowrap')
 
     // The search button does not shrink, and connection status truncates its host inside the sidebar.

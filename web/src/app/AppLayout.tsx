@@ -14,9 +14,10 @@ import { UpdateQuestion } from '@/features/desktop/UpdateQuestion'
 import { ComputerSwitcher } from '@/features/devices/ComputerSwitcher'
 import { RelayHostsProvider } from '@/features/devices/RelayHostsProvider'
 import { PairPage } from '@/features/devices/PairPage'
-import { agentPageRoot } from '@/features/agents/agent-pages'
+import { panelKey } from '@/features/agents/agent-pages'
 import { FilePanel } from '@/features/file-panel/FilePanel'
 import { FilePanelProvider } from '@/features/file-panel/FilePanelProvider'
+import { PageBesidePanel } from '@/features/file-panel/PageBesidePanel'
 import { useInboxLive } from '@/features/inbox/useInboxLive'
 import { postToApp } from '@/features/mobile/app-bridge'
 import { inMobileApp } from '@/features/mobile/mobile-app'
@@ -310,6 +311,7 @@ function AppLayoutShell() {
   // From the wide layout on, the page is a sheet with a margin of 8 px on the desk.
   const framed = !phone && viewportWidth >= 901
   const mainWidth = Math.max(0, viewportWidth - (sidebarShown ? currentSidebarWidth : framed ? SHEET_MARGIN : 0) - (framed ? SHEET_MARGIN : 0))
+  const agentKey = panelKey(location.pathname)
   const sidebarWaiting = {
     waiting: waiting.things,
     openWaitingId: waiting.open?.id ?? null,
@@ -321,7 +323,7 @@ function AppLayoutShell() {
   return (
     <SidebarContext.Provider value={sidebarControl}>
       <PhoneShellContext.Provider value={phoneShell}>
-      <FilePanelProvider pageKey={phone ? location.pathname : agentPageRoot(location.pathname)}>
+      <FilePanelProvider pageKey={phone ? location.pathname : agentKey} agentKey={agentKey}>
       <div
         data-phone-shell={phone ? '' : undefined}
         className={cn('flex text-ink', phone ? 'riso-paper h-dvh overflow-hidden' : 'min-h-screen bg-sidebar-bg max-nav:bg-surface-canvas nav:h-screen')}
@@ -437,11 +439,11 @@ function AppLayoutShell() {
             {config.demo && <DemoBanner />}
             <ConnectionBanner />
             <div className="relative flex min-h-0 flex-1">
-              <div data-sheet className="riso-grain relative flex min-h-0 min-w-0 flex-1 flex-col bg-surface-canvas">
+              <PageBesidePanel mainWidth={mainWidth} phone={phone}>
                 <main className={cn('min-h-0 min-w-0 flex-1', phone && 'relative overflow-y-auto overscroll-contain')}>
                   {launchTarget && location.pathname === '/' ? <Navigate to={launchTarget} replace /> : <Outlet />}
                 </main>
-              </div>
+              </PageBesidePanel>
               <FilePanel mainWidth={mainWidth} phone={phone} topBar={embedded ? 42 : 48} />
             </div>
           </div>

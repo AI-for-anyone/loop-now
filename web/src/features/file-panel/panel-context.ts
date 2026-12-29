@@ -35,9 +35,14 @@ export interface NewTab {
 
 export type PanelTab = FileTab | PageTab | NewTab
 
+export const isFileTab = (tab: PanelTab): tab is FileTab => tab.kind === 'file'
+export const isPageTab = (tab: PanelTab): tab is PageTab => tab.kind === 'page'
+
 export interface FilePanelContextValue {
   tabs: readonly PanelTab[]
   activeTab: PanelTab | null
+  // The Agent's own pages that are open in its panel. In a phone's window the panel shows files only; these wait until it is wide again.
+  pages: readonly PageTab[]
   // Whether the panel is shown. A hidden panel keeps its tabs.
   open: boolean
   expanded: boolean
@@ -56,6 +61,8 @@ export interface FilePanelContextValue {
   closePanel: () => void
   // Shows or hides the panel; showing one without tabs opens a new tab.
   togglePanel: () => void
+  // Hides the panel for someone who goes on in the page beside it: the focus stays where it is.
+  putAway: () => void
   setMode: (id: string, mode: PanelViewMode) => void
   setAddress: (page: PanelPageKind, address: PanelPageAddress) => void
   // A page with changes that are not saved: closing its tab asks first.

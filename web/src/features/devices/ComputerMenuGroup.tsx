@@ -40,7 +40,7 @@ export function ComputerMenuGroup() {
             </span>
           )
           return href ? (
-            <DropdownMenu.Item key={host.id} asChild className={cn(rowClass, 'cursor-pointer font-medium text-ink-700 data-[highlighted]:bg-surface-hover data-[highlighted]:text-ink')}>
+            <DropdownMenu.Item key={host.id} asChild title={nameOf(host)} className={cn(rowClass, 'cursor-pointer font-medium text-ink-700 data-[highlighted]:bg-surface-hover data-[highlighted]:text-ink')}>
               <a href={href} target="_blank" rel="noopener noreferrer">
                 {dot}
                 {name}
@@ -49,10 +49,15 @@ export function ComputerMenuGroup() {
               </a>
             </DropdownMenu.Item>
           ) : (
-            <DropdownMenu.Item key={host.id} disabled className={cn(rowClass, 'cursor-default text-ink-500')}>
+            <DropdownMenu.Item
+              key={host.id}
+              disabled
+              title={[nameOf(host), host.lastSeenAt && copy.lastSeen(host.lastSeenAt)].filter(Boolean).join(' · ')}
+              className={cn(rowClass, 'cursor-default text-ink-500')}
+            >
               {dot}
               {name}
-              <span className="shrink-0 text-[12px]">{host.lastSeenAt ? copy.lastSeen(host.lastSeenAt) : copy.offline}</span>
+              <span className="shrink-0 text-[12px]">{copy.offline}</span>
             </DropdownMenu.Item>
           )
         })}

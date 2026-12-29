@@ -144,7 +144,8 @@ describe('Switching computers', () => {
     const offline = within(computers).getByRole('menuitem', { name: /mini98765432\.loop-now\.app/ })
     expect(offline).toHaveAttribute('aria-disabled', 'true')
     expect(offline).not.toHaveAttribute('href')
-    expect(offline).toHaveTextContent(/Last seen/)
+    expect(offline).toHaveTextContent(/Offline$/)
+    expect(offline).toHaveAttribute('title', expect.stringMatching(/ · Last seen /))
     expect(offline.querySelector('[data-online="false"]')).not.toBeNull()
   })
 
