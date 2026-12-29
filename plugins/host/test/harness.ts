@@ -215,6 +215,36 @@ export class HostHarness {
     return result
   }
 
+  /** Ends the host's standard input, as the death of the server does. */
+  endInput(): void {
+    this.child.stdin!.end()
+  }
+
+  /** Nobody reads the host's standard output and standard error any more: its next write fails with EPIPE. */
+  breakPipes(): void {
+    this.child.stdout!.destroy()
+    this.child.stderr!.destroy()
+  }
+
+  /** Stops reading without closing: once the pipes are full, the host's writes never finish. */
+  stopReading(): void {
+    this.child.stdout!.pause()
+    this.child.stderr!.pause()
+  }
+
+  /** How the host exited, or undefined when it is still running after timeoutMs. */
+  async exitWithin(timeoutMs: number): Promise<{ code: number | null; signal: NodeJS.Signals | null } | undefined> {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const late = new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => resolve(undefined), timeoutMs)
+    })
+    try {
+      return await Promise.race([this.exited, late])
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
   async close(): Promise<void> {
     if (this.child.exitCode === null && this.child.signalCode === null) {
       this.child.kill('SIGKILL')
