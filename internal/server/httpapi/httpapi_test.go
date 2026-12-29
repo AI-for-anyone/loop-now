@@ -29,6 +29,7 @@ import (
 	"loop-now/internal/server/conversation"
 	"loop-now/internal/server/coord"
 	"loop-now/internal/server/drawingactions"
+	"loop-now/internal/server/drawingactions/drawingactionstest"
 	"loop-now/internal/server/drawings"
 	"loop-now/internal/server/executor"
 	"loop-now/internal/server/folders"
@@ -243,11 +244,11 @@ func newEnv(t *testing.T) *env {
 		Store: st, Coord: co, Records: &runrecord.Service{Store: st}, Log: log,
 		Inbox: &inbox.Service{St: st, Co: co, Conv: conv, Log: log, O: inbox.Options{MaxMessage: limits.MaxInboxMessage, PreviewChars: 200,
 			PageDefault: 20, PageMax: 100, DefaultOrgID: dc.Organization.ID}},
-		Folders:        folders.New(st, nil, folders.Options{WorkRoot: t.TempDir(), ContextDir: t.TempDir(), MaxUpload: limits.MaxFolderUpload, GitBin: "git", CloneTimeout: time.Minute}, log),
-		LocalMode:      &localmode.Service{Store: st},
-		Drawings:       &drawings.Service{Store: st, Events: co, ContextDir: filepath.Join(drawingDirs, "context"), KeepDir: filepath.Join(drawingDirs, "kept"), Log: log},
-		DrawingActions: &drawingactions.Service{Store: st},
+		Folders:   folders.New(st, nil, folders.Options{WorkRoot: t.TempDir(), ContextDir: t.TempDir(), MaxUpload: limits.MaxFolderUpload, GitBin: "git", CloneTimeout: time.Minute}, log),
+		LocalMode: &localmode.Service{Store: st},
+		Drawings:  &drawings.Service{Store: st, Events: co, ContextDir: filepath.Join(drawingDirs, "context"), KeepDir: filepath.Join(drawingDirs, "kept"), Log: log},
 	}
+	api.DrawingActions = &drawingactions.Service{Store: st, Drawings: api.Drawings, Program: &drawingactionstest.Paper{}, ContextDir: api.Drawings.ContextDir, Log: log}
 	cfg.ProjectRemoved = api.Drawings.ProjectDeleted
 	t.Cleanup(func() { api.Drawings.Close(context.Background()) })
 	api.Plugins = &plugins.Service{Store: st, Root: filepath.Join(t.TempDir(), "plugins"), GitBin: "git", PlatformVersion: "dev", Log: log}

@@ -65,8 +65,8 @@ func TestDrawingRequestsWithoutDrawings(t *testing.T) {
 	e.expect(413, "PUT", d+"/files/f1", make([]byte, drawings.MaxFileBytes+1), "Content-Type", "image/png")
 }
 
-// Every Agent of a project can call every drawing tool, and is told that they cannot draw yet. A tool or an input that
-// the list of tools does not have is refused before that, and so is an Agent of the platform.
+// Every Agent of a project can call every drawing tool. A tool or an input that the list of tools does not have is
+// refused, and so is an Agent of the platform.
 func TestDrawingToolsOverTheAgentAPI(t *testing.T) {
 	e := newEnv(t)
 	agent, _ := e.newAgent("painter")
@@ -76,19 +76,35 @@ func TestDrawingToolsOverTheAgentAPI(t *testing.T) {
 		drawingtools.ListDrawings:   {},
 		drawingtools.CreateDrawing:  {"name": "Login"},
 		drawingtools.GetDrawing:     {"drawing": "Login"},
-		drawingtools.AddElements:    {"drawing": "Login", "elements": []any{map[string]any{"type": "rectangle", "label": "API"}}},
+		drawingtools.AddElements:    {"drawing": "Login", "elements": []any{map[string]any{"type": "rectangle", "id": "a", "label": "API"}, map[string]any{"type": "rectangle", "id": "b"}}},
 		drawingtools.AddMermaid:     {"drawing": "Login", "mermaid": "flowchart LR\n a --> b"},
-		drawingtools.UpdateElements: {"drawing": "Login", "updates": []any{map[string]any{"id": "a", "x": 1}}},
+		drawingtools.UpdateElements: {"drawing": "Login", "updates": []any{map[string]any{"id": "b", "x": 1}}},
 		drawingtools.DeleteElements: {"drawing": "Login", "ids": []string{"a"}},
 		drawingtools.GetImage:       {"drawing": "Login"},
 		drawingtools.RenameDrawing:  {"drawing": "Login", "name": "Sign in"},
-		drawingtools.SavePicture:    {"drawing": "Login"},
+		drawingtools.SavePicture:    {"drawing": "Sign in"},
 	}
 	for _, tool := range drawingtools.List() {
 		out := decode[apitypes.DrawingActionResult](t, painter.expect(200, "POST", actions, map[string]any{"tool": tool.Name, "input": inputs[tool.Name], "toolCallId": "call-1"}))
-		if !out.IsError || len(out.Content) != 1 || out.Content[0].Type != "text" || !strings.Contains(out.Content[0].Text, "yet") {
+		if out.IsError || len(out.Content) == 0 || out.Content[0].Type != "text" || out.Content[0].Text == "" {
 			t.Errorf("%s: %+v", tool.Name, out)
 		}
+		if picture := len(out.Content) == 2 && out.Content[1].Type == "image"; picture != (tool.Name == drawingtools.GetImage) {
+			t.Errorf("%s: a picture is %v", tool.Name, picture)
+		}
+	}
+	list := decode[drawings.ListSnapshot](t, e.expect(200, "GET", "/drawings", nil)).Drawings
+	if len(list) != 1 || list[0].Name != "Sign in" || list[0].ElementCount == 0 || *list[0].UpdatedBy.AgentName != "painter" {
+		t.Fatalf("made %+v", list)
+	}
+
+	// Who opens it now sees that the Agent is drawing.
+	read, stop := openMux(t, e, "", "drawing:"+list[0].ID.String())
+	defer stop()
+	first := read()
+	var snapshot drawings.Snapshot
+	if err := json.Unmarshal(first.Data, &snapshot); err != nil || first.Event != drawings.EventSnapshot || len(snapshot.AgentsDrawing) != 1 || *snapshot.AgentsDrawing[0].AgentID != agent.ID {
+		t.Errorf("the first event: %s %s", first.Event, first.Data)
 	}
 
 	invalid := []string{"X-Contract-Invalid-Request", "1"}

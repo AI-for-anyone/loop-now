@@ -604,7 +604,8 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 	a.API.Browser = a.Browser
 	a.API.Drawings = &drawings.Service{Store: a.Store, Events: a.Coord, ContextDir: contextDir, KeepDir: filepath.Join(platformDir, "drawings"), Log: log}
 	a.Config.ProjectRemoved = a.API.Drawings.ProjectDeleted
-	a.API.DrawingActions = &drawingactions.Service{Store: a.Store}
+	a.API.DrawingActions = &drawingactions.Service{Store: a.Store, Drawings: a.API.Drawings, Program: a.DrawingHelper, Callers: a.Executor, ContextDir: contextDir, Log: log.With("component", "drawings")}
+	a.Conv.DrawingNote, a.Tasks.DrawingNote = a.API.DrawingActions.ShownNote, a.API.DrawingActions.ShownNote
 	// Importing conversations reads only Claude Code's and Codex's conversation records on this computer.
 	a.API.ConvImport = &convimport.Service{Store: a.Store, ClaudeProjects: a.Executor.ClaudeProjectsDir, CodexHome: a.Executor.CodexHome,
 		Models: models, WorkRoot: res.WorkRoot, OrgID: defaults.Organization.ID, AgentCreated: a.Conv.EmitAgentStatus, DefaultMode: a.Store.PermissionDefaultMode,
