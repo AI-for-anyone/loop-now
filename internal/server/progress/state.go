@@ -85,12 +85,12 @@ type drawn struct {
 	Gone   map[string]bool       `json:"gone,omitempty"`   // those someone deleted, by element id
 	Off    map[string][2]float64 `json:"off,omitempty"`    // how far someone moved a piece that is no card
 	Origin [2]float64            `json:"origin,omitempty"` // how far someone moved all of it
-	With   map[string]anchor     `json:"with,omitempty"`   // what went with a card, by the id of its first element
+	With   map[string]anchor     `json:"with,omitempty"`   // what went with a card or lies behind several, by the id of its first element
 	At     int64                 `json:"at,omitempty"`     // the time it says, in milliseconds since 1970
 }
 
 // anchor is the card something of others' stands at, and how far from its upper left corner. Between two cards it stays with
-// the one it was with, until someone moves one of the two.
+// the one it was with, until someone moves one of the two. Without a card it is where something behind several cards is.
 type anchor struct {
 	Card string  `json:"card"`
 	X    float64 `json:"x"`

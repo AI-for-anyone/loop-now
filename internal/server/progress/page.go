@@ -91,6 +91,11 @@ func (b box) moved(dx, dy float64) box {
 }
 func (b box) middle() (x, y float64) { return (b.left + b.right) / 2, (b.top + b.bottom) / 2 }
 
+// near reports whether it is the same place, but for what rounding leaves.
+func (b box) near(o box) bool {
+	return max(math.Abs(b.left-o.left), math.Abs(b.top-o.top), math.Abs(b.right-o.right), math.Abs(b.bottom-o.bottom)) < 0.05
+}
+
 // gap is how far two boxes are apart, across or down, whichever is more; below 0 when one lies on the other.
 func (b box) gap(o box) float64 {
 	return max(b.left-o.right, o.left-b.right, b.top-o.bottom, o.top-b.bottom)
@@ -128,6 +133,17 @@ func (p *page) alive(id string) *element {
 		return e
 	}
 	return nil
+}
+
+// unit is the element that tells where another one is: the card for the words on it, the shape for its text.
+func (p *page) unit(id string) string {
+	if card := cardBox(id); p.alive(card) != nil {
+		return card
+	}
+	if shape := p.elements[id].text("containerId"); p.alive(shape) != nil {
+		return shape
+	}
+	return id
 }
 
 // set changes fields of an element, or makes it.

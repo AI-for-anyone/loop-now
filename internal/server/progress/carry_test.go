@@ -129,6 +129,196 @@ func TestSomethingBehindTheCards(t *testing.T) {
 	d.wantAt("around", 350, 60)
 }
 
+// frame draws a frame of the editor. What lies in it as a whole belongs to it from then on.
+func (d *desk) frame(id string, b box) {
+	d.t.Helper()
+	d.draw(id, "frame", b, values{"name": nil})
+	for _, other := range slices.Clone(d.order) {
+		if f := d.elements[other]; other != id && d.there(other) && f["type"] != "frame" && f["frameId"] == nil && b.with(d.at(d.unitOf(other))) == b {
+			d.change(other, values{"frameId": id})
+		}
+	}
+}
+
+// unitOf is what an element belongs to: the card for the words on it.
+func (d *desk) unitOf(id string) string {
+	if card := cardBox(id); card != "" && d.there(card) {
+		return card
+	}
+	if shape, _ := d.elements[id]["containerId"].(string); d.there(shape) {
+		return shape
+	}
+	return id
+}
+
+// frameAt is the frame at a place, the last one drawn; nil for none.
+func (d *desk) frameAt(x, y float64) any {
+	for _, id := range slices.Backward(d.order) {
+		if d.there(id) && d.elements[id]["type"] == "frame" && d.at(id).gap(box{x, y, x, y}) < 0 {
+			return id
+		}
+	}
+	return nil
+}
+
+// cut are the elements of which the editor shows only a part or nothing: it cuts off what belongs to a frame where that ends.
+func (d *desk) cut() []string {
+	var out []string
+	for _, id := range d.order {
+		if frame, _ := d.elements[id]["frameId"].(string); d.there(id) && d.there(frame) {
+			if b := d.at(frame); b.with(d.at(d.unitOf(id))) != b {
+				out = append(out, id)
+			}
+		}
+	}
+	return out
+}
+
+// A frame around several cards is like anything else behind them, but what leaves it must not belong to it any more, or
+// nobody would see it: neither the card nor the note that goes with it.
+func TestCardLeavesTheFrame(t *testing.T) {
+	d := newDesk(t)
+	d.task(1, "One")
+	d.task(2, "Two")
+	d.look()
+	one, two := d.at(rectOf(1)), d.at(rectOf(2))
+	d.draw("note", "text", box4(one.right+10, one.top+5, 60, 20), nil)
+	d.draw("far", "text", box4(two.right+60, two.top+5, 60, 20), nil)
+	d.arrow("tie", "far", rectOf(1), [2]float64{two.right + 60, two.top + 15}, [2]float64{one.right + 1, one.top + 40})
+	d.draw("sketch", "ellipse", box4(two.left, two.bottom+60, 60, 40), nil)
+	around := box{one.left - 20, one.top - 14, two.right + 140, two.bottom + 120}
+	d.frame("around", around)
+	first := []string{rectOf(1), "progress-words-task-1", "progress-step-task-1", "note", "tie"}
+	second := []string{rectOf(2), "progress-words-task-2", "progress-step-task-2", "far", "sketch"}
+	for _, id := range append(slices.Clone(first), second...) {
+		d.want(id, "frameId", "around")
+	}
+
+	d.finish(1)
+	d.look()
+	now := d.at(rectOf(1))
+	d.wantAt("note", now.right+10, now.top+5)
+	for _, id := range first {
+		if d.there(id) {
+			d.want(id, "frameId", nil)
+		}
+	}
+	for _, id := range second {
+		d.want(id, "frameId", "around")
+	}
+	d.wantAt("around", around.left, around.top)
+	if cut := d.cut(); len(cut) > 0 {
+		t.Errorf("cut off: %v", cut)
+	}
+	d.quiet("nothing new")
+}
+
+// A frame around one card goes with it, and all of the card stays in it: the small line it gets later too.
+func TestFrameAroundOneCard(t *testing.T) {
+	d := newDesk(t)
+	d.task(1, "One")
+	c := d.st.addPlanned("later")
+	c.Text = "Later"
+	d.look()
+	at := d.at(c.box())
+	d.draw("under", "text", box4(at.left+20, at.bottom+10, 60, 20), nil)
+	d.frame("around", box{at.left - 15, at.top - 15, at.right + 15, at.bottom + 40})
+	c = d.st.cardByID("later")
+	c.Column, c.Text = columnDoing, "Later, with so many words that the card has to be a line higher"
+	d.look()
+	at = d.at(c.box())
+	d.wantAt("under", at.left+20, at.bottom+10)
+	d.want("under", "frameId", nil) // the frame is as high as it was
+	d.wantAt("around", at.left-15, at.top-15)
+	for _, id := range []string{c.box(), c.words()} {
+		d.want(id, "frameId", "around")
+	}
+
+	one := d.at(rectOf(1))
+	d.on(1).State, d.on(1).Ended = stateDone, d.now
+	d.look()
+	one = d.at(rectOf(1))
+	d.frame("another", box{one.left - 15, one.top - 15, one.right + 15, one.bottom + 40})
+	d.on(1).State = stateDoing // taken up again
+	d.look()
+	one = d.at(rectOf(1))
+	d.wantAt("another", one.left-15, one.top-15)
+	d.want("progress-step-task-1", "frameId", "another")
+}
+
+// A frame with no card in it goes with its row, and what is in it with the frame.
+func TestFrameWithoutCards(t *testing.T) {
+	d := newDesk(t)
+	d.st.Rows = []heading{{"a", "A"}, {"b", "B"}}
+	for n, row := range []string{"a", "b"} {
+		d.task(int64(n+1), "One")
+		d.st.addTask(int64(n+1), d.on(int64(n+1)).ID).Row = row
+	}
+	d.look()
+	line := d.at("progress-line-b").top
+	d.draw("sketch", "ellipse", box4(200, line+30, 100, 30), nil)
+	d.draw("another", "ellipse", box4(320, line+80, 100, 30), nil)
+	d.frame("around", box4(170, line+20, 270, 120))
+	d.task(3, "One more")
+	d.st.addTask(3, d.on(3).ID).Row = "a"
+	d.look()
+	now := d.at("progress-line-b").top
+	if now < line+50 {
+		t.Fatalf("the row did not grow: %.1f, %.1f", line, now)
+	}
+	d.wantAt("around", 170, now+20)
+	d.wantAt("sketch", 200, now+30)
+	d.wantAt("another", 320, now+80)
+	d.want("sketch", "frameId", "around")
+	d.want("another", "frameId", "around")
+}
+
+// Someone frames all of the board: what grows out of the frame is seen in full, the rest stays in it.
+func TestFrameAroundAll(t *testing.T) {
+	d := newDesk(t)
+	d.st.Rows = []heading{{"a", "A"}, {"b", "B"}}
+	for n, row := range []string{"a", "b"} {
+		d.task(int64(n+1), "One")
+		d.st.addTask(int64(n+1), d.on(int64(n+1)).ID).Row = row
+	}
+	d.look()
+	end := d.at("progress-end")
+	d.frame("around", box{-30, -150, end.right + 30, end.bottom + 30})
+	d.want("progress-title", "frameId", "around")
+	d.want("progress-heading-doing", "frameId", "around")
+	d.want("progress-end", "frameId", "around")
+	for n := range int64(3) {
+		d.task(n+3, "One more")
+		d.st.addTask(n+3, d.on(n+3).ID).Row = "a"
+	}
+	d.st.addPlanned("later").Text = "Later"
+	d.look()
+	d.want("progress-title", "frameId", "around")
+	d.want("progress-heading-doing", "frameId", "around")
+	d.want(rectOf(1), "frameId", "around")
+	for _, id := range []string{rectOf(2), "progress-words-task-2", "progress-step-task-2", "progress-line-b", "progress-row-b", "progress-end"} {
+		d.want(id, "frameId", nil)
+	}
+	if cut := d.cut(); len(cut) > 0 {
+		t.Errorf("cut off: %v", cut)
+	}
+}
+
+// What a person has put half into a frame stays as they see it.
+func TestCardHalfInAFrame(t *testing.T) {
+	d := newDesk(t)
+	d.task(1, "One")
+	d.look()
+	one := d.at(rectOf(1))
+	d.frame("around", box{one.left + 100, one.top - 20, one.right + 100, one.bottom + 20})
+	for _, id := range []string{rectOf(1), "progress-words-task-1", "progress-step-task-1"} {
+		d.change(id, values{"frameId": "around"})
+	}
+	d.on(1).State = stateBlocked
+	d.look()
+	d.want(rectOf(1), "frameId", "around")
+}
+
 // covered are the pairs of things of which one lies on the other: of what others drew and the cards, by their ids.
 func (d *desk) covered(others []string) map[string]bool {
 	out := map[string]bool{}
@@ -144,7 +334,7 @@ func (d *desk) covered(others []string) map[string]bool {
 }
 
 // Whatever people put wherever, and whatever the tasks do: nothing comes to lie on anything it did not lie on before, what
-// others drew keeps its size, and a second look changes nothing.
+// others drew keeps its size, nothing that was seen is cut off by a frame, and a second look changes nothing.
 func TestNothingIsCovered(t *testing.T) {
 	for seed := range uint64(100) {
 		r := rand.New(rand.NewPCG(seed, 1))
@@ -168,18 +358,29 @@ func TestNothingIsCovered(t *testing.T) {
 		}
 		d.look()
 		for round := range 12 {
-			switch r.IntN(4) {
+			switch r.IntN(5) {
 			case 0:
 				id := fmt.Sprint("note ", len(others))
 				x, y := float64(r.IntN(1300)-50), float64(r.IntN(700)-150)
-				d.draw(id, "rectangle", box4(x, y, float64(20+r.IntN(200)), float64(15+r.IntN(80))), nil)
+				d.draw(id, "rectangle", box4(x, y, float64(20+r.IntN(200)), float64(15+r.IntN(80))), values{"frameId": d.frameAt(x, y)})
 				others = append(others, id)
 			case 1:
 				if cards := d.cards(); len(cards) > 0 {
-					d.drag(cards[r.IntN(len(cards))][len("progress-"):], float64(r.IntN(400)-200), float64(r.IntN(400)-200))
+					card := cards[r.IntN(len(cards))]
+					d.drag(card[len("progress-"):], float64(r.IntN(400)-200), float64(r.IntN(400)-200))
+					for _, id := range slices.Clone(d.order) {
+						if d.there(id) && d.unitOf(id) == card {
+							d.change(id, values{"frameId": d.frameAt(d.at(card).left, d.at(card).top)})
+						}
+					}
+				}
+			case 2:
+				if cards := d.cards(); len(cards) > 0 {
+					at := d.at(cards[r.IntN(len(cards))])
+					d.frame(fmt.Sprint("frame ", round), box4(at.left-15, at.top-10, float64(300+r.IntN(500)), float64(60+r.IntN(400))))
 				}
 			}
-			before, kept := d.covered(others), d.cards()
+			before, kept, cut := d.covered(others), d.cards(), d.cut()
 			for range 1 + r.IntN(3) {
 				i := r.IntN(len(d.f.Tasks) + 1)
 				switch {
@@ -207,6 +408,11 @@ func TestNothingIsCovered(t *testing.T) {
 			for pair := range d.covered(others) {
 				if !before[pair] {
 					t.Fatalf("seed %d, round %d: %s lie on each other (cards before: %v)", seed, round, pair, kept)
+				}
+			}
+			for _, id := range d.cut() {
+				if !slices.Contains(cut, id) {
+					t.Fatalf("seed %d, round %d: %s is cut off by its frame", seed, round, id)
 				}
 			}
 			for i := range others {

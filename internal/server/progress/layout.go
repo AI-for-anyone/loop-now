@@ -89,9 +89,9 @@ type solid struct {
 	*mover
 }
 
-// mover is what goes one way as a whole: a card with what stands at it, or a thing of others'.
+// mover is what goes one way as a whole: a card with what stands at it, or a thing of others', a frame with what is in it.
 type mover struct {
-	tile   *tile // nil for a thing alone
+	tile   *tile // nil for things alone
 	things []*thing
 	inside bool    // it was within its row
 	lost   bool    // its column is gone
@@ -105,8 +105,11 @@ type thing struct {
 	members []*element
 	old     box
 	dx, dy  float64
-	card    string // the box of the card it goes with; empty for none
-	behind  bool   // it lies behind several cards, like a frame around them
+	card    string   // the box of the card it goes with; empty for none
+	behind  bool     // it lies behind several cards, like a frame around them
+	frame   string   // the frame it is in; empty for none
+	holds   []*thing // for a frame: what goes with it
+	held    bool     // it is one of those
 }
 
 const (
@@ -126,15 +129,24 @@ type layout struct {
 	placed []solid
 	behind []solid               // things behind the cards: nothing makes room for them
 	from   map[string][2]float64 // where the platform's elements were
+	framed map[string]box        // where all that belongs to a frame was (page.unit), and the frames
 
 	right, bottom float64
 }
 
 func newLayout(st *state, t *table, p *page) *layout {
-	l := &layout{st: st, t: t, p: p, was: newGeometry(st), from: map[string][2]float64{}}
+	l := &layout{st: st, t: t, p: p, was: newGeometry(st), from: map[string][2]float64{}, framed: map[string]box{}}
 	for _, id := range p.order {
-		if e := p.alive(id); e != nil && isOurs(id) {
+		e := p.alive(id)
+		if e == nil {
+			continue
+		}
+		if isOurs(id) {
 			l.from[id] = [2]float64{e.number("x"), e.number("y")}
+		}
+		if frame := p.alive(e.text("frameId")); frame != nil {
+			unit := p.alive(p.unit(id))
+			l.framed[unit.id], l.framed[frame.id] = unit.place(), frame.place()
 		}
 	}
 	x := st.Origin[0]
@@ -240,14 +252,11 @@ func (l *layout) gather() {
 				tie(e.id, card)
 			}
 		}
-		for _, other := range []string{container, e.text("frameId")} {
-			if other == "" || p.alive(other) == nil {
-				continue
-			}
-			if card := cardBox(other); card != "" {
+		if p.alive(container) != nil {
+			if card := cardBox(container); card != "" {
 				tie(e.id, card)
-			} else if !isOurs(other) {
-				join(e.id, other)
+			} else if !isOurs(container) {
+				join(e.id, container)
 			}
 		}
 	}
@@ -265,6 +274,9 @@ func (l *layout) gather() {
 			l.things = append(l.things, t)
 		}
 		t.members, t.old = append(t.members, e), t.old.with(e.place())
+		if frame := p.alive(e.text("frameId")); frame != nil {
+			t.frame = frame.id
+		}
 		maps.Copy(cardsOf[t], ties[e.id])
 	}
 	thingOf := l.thingOf()
@@ -288,20 +300,14 @@ func (l *layout) gather() {
 		}
 	}
 	ids := slices.Sorted(maps.Keys(cards))
-	for _, t := range l.things {
-		on, around := 0, false
+	find := func(t *thing) {
 		nearest, distance := "", besideCard
 		for _, id := range ids {
-			gap := t.old.gap(cards[id])
-			if gap <= 0 {
-				on++
-				around = around || t.old.with(cards[id]) == t.old
-			}
-			if gap < distance {
+			if gap := t.old.gap(cards[id]); gap < distance {
 				nearest, distance = id, gap
 			}
 		}
-		t.behind = on > 1 && around
+		t.behind = l.isBehind(t.members[0].id, t.old, cards)
 		x, y := t.old.middle()
 		inTable := len(l.was.columns) > 0 && l.was.rowAt(y) != nil && x < l.was.right+columnGap/2 && x >= l.was.columns[0].from-namesWidth
 		switch only := func(m map[string]bool) string {
@@ -317,6 +323,8 @@ func (l *layout) gather() {
 		case t.behind:
 		case nearest != "":
 			t.card = nearest
+		case thingOf[t.frame] != nil && !thingOf[t.frame].behind:
+			t.card = thingOf[t.frame].card
 		case inTable:
 			t.card = only(byArrow[t])
 		}
@@ -324,6 +332,36 @@ func (l *layout) gather() {
 			t.card = ""
 		}
 	}
+	for _, inFrames := range []bool{false, true} { // the frames before what is in them
+		for _, t := range l.things {
+			if (t.frame != "") == inFrames {
+				find(t)
+			}
+		}
+	}
+	// What is in a frame and goes with no card goes with the frame. Not when that is behind several cards: then all that is
+	// in it goes its own way, as the cards do.
+	for _, t := range l.things {
+		if frame := thingOf[t.frame]; frame != nil && !frame.behind && frame.card == "" && t.card == "" && !t.behind {
+			frame.holds, t.held = append(frame.holds, t), true
+		}
+	}
+}
+
+// isBehind reports whether something lies behind several cards, or did and is where it was: of the cards in a frame, the last
+// one does not take the frame along.
+func (l *layout) isBehind(id string, at box, cards map[string]box) bool {
+	if was, there := l.st.With[id]; there && was.Card == "" && math.Abs(at.left-was.X) <= 0.5 && math.Abs(at.top-was.Y) <= 0.5 {
+		return true
+	}
+	on, around := 0, false
+	for _, card := range cards {
+		if at.gap(card) <= 0 {
+			on++
+			around = around || at.with(card) == at
+		}
+	}
+	return on > 1 && around
 }
 
 // stillWith is the card a thing was with, if it stands there as it did.
@@ -336,10 +374,13 @@ func (l *layout) stillWith(t *thing, cards map[string]box) string {
 	return was.Card
 }
 
-// remember notes which things went with which card.
+// remember notes which things went with which card, and which lie behind several.
 func (l *layout) remember() {
 	l.st.With = map[string]anchor{}
 	for _, t := range l.things {
+		if t.behind && t.card == "" {
+			l.st.With[t.members[0].id] = anchor{"", round(t.old.left + t.dx), round(t.old.top + t.dy)}
+		}
 		if e := l.p.alive(t.card); e != nil {
 			l.st.With[t.members[0].id] = anchor{t.card, round(t.old.left + t.dx - e.number("x")), round(t.old.top + t.dy - e.number("y"))}
 		}
@@ -407,11 +448,15 @@ func (l *layout) place(solids []solid) []solid {
 	return solids
 }
 
-// solidsOf are a mover at a place: its card, whose upper left corner is at x and y, or its one thing.
+// solidsOf are a mover at a place: its card, whose upper left corner is at x and y, or what others drew.
 func (l *layout) solidsOf(m *mover, old map[string]box, x, y float64) []solid {
 	if m.tile == nil {
-		t := m.things[0]
-		return []solid{{at: box4(x, y, t.old.right-t.old.left, t.old.bottom-t.old.top), old: t.old, had: true, mover: m}}
+		var out []solid
+		first := m.things[0].old
+		for _, t := range m.things {
+			out = append(out, solid{at: t.old.moved(x-first.left, y-first.top), old: t.old, had: true, mover: m})
+		}
+		return out
 	}
 	was, had := old[m.tile.card.box()]
 	at := box4(x, y, m.tile.width, m.tile.height)
@@ -481,8 +526,8 @@ func (l *layout) arrange() {
 	for _, t := range l.things {
 		if t.card != "" {
 			with[t.card] = append(with[t.card], t)
-		} else {
-			stay(&mover{things: []*thing{t}}, t.old)
+		} else if !t.held {
+			stay(&mover{things: append([]*thing{t}, t.holds...)}, t.old)
 		}
 	}
 	flows := map[[2]string][]*mover{}
@@ -550,7 +595,11 @@ func (l *layout) arrange() {
 			}
 		}
 		for _, m := range loose[r.ID] {
-			holds(l.place(l.solidsOf(m, old, from[m].x, r.top+rowPad)), rowPad)
+			if solids := l.solidsOf(m, old, from[m].x, r.top+rowPad); m.behind() {
+				l.behind = append(l.behind, solids...)
+			} else {
+				holds(l.place(solids), rowPad)
+			}
 		}
 		y = r.bottom
 	}
@@ -673,6 +722,32 @@ func (l *layout) carry() (bent []string) {
 		bent = append(bent, a.id)
 	}
 	return bent
+}
+
+// unframe takes what left its frame out of it: the editor cuts off what belongs to a frame where that ends. What stands in
+// the frame as it did stays in it, also when a part of it is cut off.
+func (l *layout) unframe() {
+	thingOf := l.thingOf()
+	for _, id := range l.p.order {
+		e := l.p.alive(id)
+		if e == nil {
+			continue
+		}
+		frame := l.p.alive(e.text("frameId"))
+		unit := l.p.alive(l.p.unit(id))
+		was, framed := l.framed[unit.id]
+		if frame == nil || !framed {
+			continue
+		}
+		at, now := unit.place(), frame.place()
+		if t := thingOf[id]; t != nil { // what belongs together leaves together
+			was, at = t.old, t.old.moved(t.dx, t.dy)
+		}
+		before := l.framed[frame.id]
+		if stayed := at.near(was.moved(now.left-before.left, now.top-before.top)); !stayed && now.with(at) != now {
+			l.p.set(id, values{"frameId": nil})
+		}
+	}
 }
 
 func (l *layout) label(arrow *element) *element {

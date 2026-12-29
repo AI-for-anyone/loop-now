@@ -89,6 +89,7 @@ func (st *state) redraw(f facts, p *page) result {
 	l.arrange()
 	st.write(t, l, p)
 	bent := l.carry()
+	l.unframe()
 	l.remember()
 	if at := p.now.UnixMilli(); st.At == 0 {
 		st.At = at
@@ -601,6 +602,9 @@ func (st *state) write(t *table, l *layout, p *page) {
 		if tile.line != "" {
 			s := st.words(p, c.step(), 0, tile.at.top+wordsPad+w["height"].(float64)+3, tile.line, []string{tile.line}, stepSize, tile.look.line)
 			s["x"] = round(tile.at.left + (tile.width-s["width"].(float64))/2)
+			if box := p.alive(c.box()); box != nil {
+				s["frameId"] = box.f["frameId"] // for a new one: all of the card is in its frame
+			}
 			put(c.step(), common(s))
 		}
 	}
