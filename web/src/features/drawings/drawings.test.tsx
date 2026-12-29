@@ -8,7 +8,7 @@ import { SIDEBAR_EXPANDED_PROJECTS_KEY } from '@/app/sidebar-tree-state'
 import { t } from '@/i18n'
 import { drawingText } from '@/i18n/drawing-parts'
 import { agentsUrl, defaultProject, makeAgent, projectsUrl } from '@/test/api'
-import { element, fakeDrawings, makeDrawing, person } from '@/test/drawings'
+import { agentActor, element, fakeDrawings, makeDrawing, person } from '@/test/drawings'
 import { FakeEventSource } from '@/test/fake-event-source'
 import { consoleParty, externalParty, fakeInbox, makeIdentity, makeInboxMessage } from '@/test/inbox'
 import { renderRoutes } from '@/test/render'
@@ -187,7 +187,7 @@ describe('a link to a drawing in a message that waits', () => {
     const { user, router } = await setup({ drawings: [drawing], handlers: fakeInbox({ messages: [message], projectOf: () => defaultProject.id }).handlers })
     await screen.findByRole('list', { name: /waits? for you$/ })
     await user.keyboard('{Meta>}j{/Meta}')
-    await user.click(await within(screen.getByRole('dialog')).findByRole('link', { name: 'Plan' }))
+    await user.click(await within(screen.getByRole('dialog')).findByRole('link', { name: t.agentDrawings.card.open('Plan') }))
     expect(await editor('Plan')).toBeInTheDocument()
     expect(router.state.location.pathname).toContain(web.id)
     expect(document.querySelectorAll('[data-waiting-card]')).toHaveLength(cards)
@@ -366,6 +366,66 @@ describe('in the panel', () => {
     await user.click(within(await editor('Plan')).getByRole('button', { name: 'drop a file' }))
     expect(await editor('Dropped')).toBeInTheDocument()
     expect(fake.state.created).toHaveLength(1)
+  })
+})
+
+describe('a drawing an Agent changed', () => {
+  const words = t.agentDrawings
+  const byAgent = (drawing: ReturnType<typeof makeDrawing>, minute: number) => ({ drawing: { ...drawing, updatedBy: agentActor(), updatedAt: `2026-10-12T09:${String(minute).padStart(2, '0')}:00Z` } })
+  const dots = (within: HTMLElement) => within.querySelectorAll('[data-unseen-dot]').length
+
+  it('has a dot on its row and on the folded line until the person opens it', async () => {
+    const drawing = makeDrawing({ name: 'Plan' })
+    const { user, send } = await setup({ drawings: [drawing, makeDrawing({ name: 'Flow' })] })
+    expect(dots(sidebar())).toBe(0)
+    await send('drawing.changed', byAgent(drawing, 1))
+    expect(await row(words.unseen('Plan'))).toBeInTheDocument()
+    expect(dots(sidebar())).toBe(1)
+    expect(screen.queryByRole('group', { name: text.editor('Plan') })).toBeNull()
+    await user.click(await line())
+    expect(await line()).toHaveAccessibleName(new RegExp(words.unseenInside))
+    expect(dots(sidebar())).toBe(1)
+    await user.click(await line())
+    await user.click(await row(words.unseen('Plan')))
+    await editor('Plan')
+    expect(dots(sidebar())).toBe(0)
+    // What it changes while the person looks on is no news either, also after they leave.
+    await send('drawing.changed', byAgent(drawing, 2))
+    await user.click(await row('Flow'))
+    await editor('Flow')
+    expect(dots(document.body)).toBe(0)
+  })
+
+  it('has a dot on its tab while another one is shown', async () => {
+    const drawing = makeDrawing({ name: 'Plan' })
+    const { user, send } = await setup({ drawings: [drawing, makeDrawing({ name: 'Flow' })] })
+    await user.click(await row('Plan'))
+    await editor('Plan')
+    await user.click(await row('Flow'))
+    await editor('Flow')
+    await send('drawing.changed', byAgent(drawing, 1))
+    await user.click(await within(panel()).findByRole('tab', { name: words.unseen('Plan') }))
+    expect(within(panel()).getByRole('tab', { name: 'Plan' })).toHaveAttribute('aria-selected', 'true')
+    expect(dots(document.body)).toBe(0)
+  })
+
+  it('has none for what a person changed', async () => {
+    const drawing = makeDrawing({ name: 'Plan' })
+    const { send } = await setup({ drawings: [drawing] })
+    await send('drawing.changed', { drawing: { ...drawing, updatedAt: '2026-10-12T09:00:00Z', updatedBy: person } })
+    expect(dots(document.body)).toBe(0)
+  })
+
+  it('says in the open drawing who draws, for as long as the server says so', async () => {
+    const drawing = makeDrawing({ name: 'Plan' })
+    const { user } = await setup({ drawings: [drawing] })
+    await user.click(await row('Plan'))
+    await editor('Plan')
+    const stream = await sourceOf(`/drawings/${drawing.id}/events`)
+    await act(async () => stream.emit('agents.drawing', { agents: [agentActor('loop-now-web')] }))
+    expect(within(panel()).getByText(words.now.one('loop-now-web'))).toBeInTheDocument()
+    await act(async () => stream.emit('agents.drawing', { agents: [] }))
+    expect(within(panel()).queryByText(words.now.one('loop-now-web'))).toBeNull()
   })
 })
 

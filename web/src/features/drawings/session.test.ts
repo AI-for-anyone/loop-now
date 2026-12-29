@@ -404,3 +404,29 @@ it('tells who listens about each change of its state, and no more after it ended
   source.emit('drawing.changed', { drawing: { ...drawing, name: 'B' } })
   expect(heard).toHaveBeenCalledTimes(1)
 })
+
+describe('the Agents drawing in it', () => {
+  const agent = agentActor()
+
+  it('are those the server tells of, from the first moment on', async () => {
+    const { session, source, drawing } = await open()
+    expect(session.getState().agentsDrawing).toEqual([])
+    source.emit('agents.drawing', { agents: [agent] })
+    expect(session.getState().agentsDrawing).toEqual([agent])
+    source.emit('agents.drawing', { agents: [] })
+    expect(session.getState().agentsDrawing).toEqual([])
+    source.emit('snapshot', { drawing, revision: 1, agentsDrawing: [agent] })
+    expect(session.getState().agentsDrawing).toEqual([agent])
+  })
+
+  it('are nobody once the connection is lost or the drawing is gone', async () => {
+    const { session, source, drawing } = await open()
+    source.emit('agents.drawing', { agents: [agent] })
+    source.fail()
+    expect(session.getState().agentsDrawing).toEqual([])
+    const again = await open()
+    again.source.emit('agents.drawing', { agents: [agent] })
+    again.source.emit('drawing.removed', { drawingId: again.drawing.id, projectId: drawing.projectId })
+    expect(again.session.getState().agentsDrawing).toEqual([])
+  })
+})

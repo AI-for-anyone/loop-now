@@ -45,6 +45,8 @@ export function createSeenDrawings() {
       write({ ...Object.fromEntries(Object.entries(seen ?? {}).filter(([other]) => present?.has(other) ?? true)), [id]: updatedAt })
     },
     unseen: ({ id, updatedAt, updatedBy }: Changed) => seen !== null && updatedBy.kind === 'agent' && seen[id] !== updatedAt,
+    // Another one after every change, for useSyncExternalStore.
+    state: () => seen,
     subscribe(listener: () => void) {
       listeners.add(listener)
       return () => {

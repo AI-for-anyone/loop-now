@@ -35,7 +35,7 @@ if (typeof window !== 'undefined') {
   })
 }
 
-const loading: DrawingSessionState = { phase: 'loading', drawing: null, content: null, save: 'ok' }
+const loading: DrawingSessionState = { phase: 'loading', drawing: null, content: null, agentsDrawing: [], save: 'ok' }
 
 // The session of a drawing for as long as a component shows it.
 export function useDrawingSession(drawingId: string): { session: DrawingSession | null; state: DrawingSessionState } {

@@ -19,6 +19,7 @@ export const agentDrawings: Messages['agentDrawings'] = {
     names: (names) => names.join(', '),
   },
   unseen: (name) => `${name}, drawn by an Agent, not looked at yet`,
+  unseenInside: 'some drawn by an Agent, not looked at yet',
   record: {
     step: (name, what) => (name === null ? `Drawing · ${what}` : `Drawing · ${name}, ${what}`),
     done: {

@@ -24,6 +24,7 @@ export const agentDrawings = {
   },
   // The mark on a drawing an Agent changed and the person has not looked at yet.
   unseen: (name: string) => `${name}，Agent 画过，还没看`,
+  unseenInside: '有 Agent 画过、还没看的',
   record: {
     // name: null when the call was about no drawing, or did not find it.
     step: (name: string | null, what: string) => (name === null ? `画图 · ${what}` : `画图 · ${name}，${what}`),
