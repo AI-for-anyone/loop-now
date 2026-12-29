@@ -201,6 +201,33 @@ describe('remove', () => {
   })
 })
 
+// Who merges takes the higher version, and the editor's undo takes two states with the same versionNonce for one.
+describe('the state of a changed element', () => {
+  it('is newer than the one before, with a versionNonce of its own', async () => {
+    const inFrame = { type: 'frame', id: 'frame', children: ['ask', 'kind'] }
+    const drawing = await change([], { do: 'add', add: [...flow, inFrame] })
+    const requests = [
+      { do: 'add', add: [{ type: 'rectangle', id: 'new', x: 0, y: 900 }, { type: 'arrow', start: 'ask', end: 'new' }] },
+      { do: 'add', add: [{ type: 'frame', id: 'outer', children: ['ask'] }], layer: 'bottom' },
+      { do: 'update', updates: [{ id: 'ask', x: 50, y: 300, label: 'Longer than it was before, by far' }] },
+      { do: 'update', updates: [{ id: 'to', end: '', label: '' }] },
+      { do: 'update', updates: [{ id: 'frame', x: -100 }, { id: 'kind', strokeColor: '#e03131', opacity: 40 }] },
+      { do: 'remove', ids: ['ask'] },
+      { do: 'remove', all: true },
+    ]
+    for (const request of requests) {
+      const { changed } = await helper.ask({ elements: drawing, ...request })
+      const was = byId(drawing)
+      const again = changed.filter((element: Json) => was.has(element.id))
+      assert.ok(again.length > 0, JSON.stringify(request))
+      for (const element of again) {
+        const { version, versionNonce } = was.get(element.id)
+        assert.ok(element.version > version && element.versionNonce !== versionNonce, `${element.id} after ${JSON.stringify(request)}: ${version} ${versionNonce} → ${element.version} ${element.versionNonce}`)
+      }
+    }
+  })
+})
+
 describe('elements that are none', () => {
   it('leaves them out and works with the others', async () => {
     const good = await change([], { do: 'add', add: flow })
