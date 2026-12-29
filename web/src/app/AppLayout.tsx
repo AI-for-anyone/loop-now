@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties, type TouchEvent as ReactTouchEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type TouchEvent as ReactTouchEvent } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Link, Navigate, Outlet, useLocation, useNavigate } from 'react-router'
 import { Dialog as DialogPrimitive } from 'radix-ui'
 import { PanelLeft, Settings } from 'lucide-react'
 import { deviceAuth } from '@/api/client'
+import { drawingKeys, type Drawing } from '@/api/drawings'
 import { useProjects } from '@/api/queries'
 import { config } from '@/config'
 import { BrandWordmark } from '@/components/BrandWordmark'
@@ -15,8 +17,11 @@ import { ComputerSwitcher } from '@/features/devices/ComputerSwitcher'
 import { RelayHostsProvider } from '@/features/devices/RelayHostsProvider'
 import { PairPage } from '@/features/devices/PairPage'
 import { panelKey } from '@/features/agents/agent-pages'
+import { DrawingHosts } from '@/features/drawings/DrawingHosts'
+import { DrawingsProvider } from '@/features/drawings/DrawingsProvider'
 import { FilePanel } from '@/features/file-panel/FilePanel'
 import { FilePanelProvider } from '@/features/file-panel/FilePanelProvider'
+import { useFilePanel } from '@/features/file-panel/panel-context'
 import { PageBesidePanel } from '@/features/file-panel/PageBesidePanel'
 import { useInboxLive } from '@/features/inbox/useInboxLive'
 import { postToApp } from '@/features/mobile/app-bridge'
@@ -214,6 +219,18 @@ function closeSwipe(onClose: () => void) {
   }
 }
 
+// In the console a drawing opens in the panel beside the page.
+function DrawingsInPanel({ children }: { children: ReactNode }) {
+  const client = useQueryClient()
+  const panel = useFilePanel()!
+  const { openDrawing, dropDrawing } = panel
+  const open = useCallback(
+    (id: string) => openDrawing({ id, name: client.getQueryData<Drawing[]>(drawingKeys.list)?.find((drawing) => drawing.id === id)?.name ?? t.drawings.untitled }),
+    [client, openDrawing],
+  )
+  return <DrawingsProvider onOpen={open} onRemoved={dropDrawing}>{children}</DrawingsProvider>
+}
+
 // The authenticated console frame: the draggable, collapsible unified sidebar tree plus the main area.
 // At widths ≤ 900 the sidebar folds into a drawer. On a phone (narrower than 640, or turned sideways) the frame is the phone shell: one
 // top bar that pages fill in, the drawer from the left, and the main area as the only thing that scrolls; it is as tall as what the
@@ -269,6 +286,8 @@ function AppLayoutShell() {
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return
       const key = event.key.toLowerCase()
       if (key === 'k') {
+        // While a drawing has the focus its keys are the editor's own.
+        if (event.target instanceof Element && event.target.closest('[data-own-keys]')) return
         event.preventDefault()
         setDrawerAt(null)
         closeWaiting()
@@ -344,6 +363,7 @@ function AppLayoutShell() {
   return (
     <PhoneShellContext.Provider value={phoneShell}>
       <FilePanelProvider pageKey={phone ? location.pathname : agentKey} agentKey={agentKey}>
+      <DrawingsInPanel>
       <div
         data-phone-shell={phone ? '' : undefined}
         className={cn('flex text-ink', phone ? 'riso-paper h-dvh overflow-hidden' : 'relative min-h-screen bg-sidebar-bg max-nav:bg-surface-canvas nav:h-screen')}
@@ -515,6 +535,8 @@ function AppLayoutShell() {
         <UpdateQuestion />
         <Toasts />
       </div>
+      <DrawingHosts />
+      </DrawingsInPanel>
       </FilePanelProvider>
     </PhoneShellContext.Provider>
   )

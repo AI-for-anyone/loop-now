@@ -1,11 +1,12 @@
 import { classifyFileCardKind } from '@/features/chat/file-cards'
 import { isReplyImagePath, type ReplyFolderContext } from '@/features/chat/local-images'
+import { isDrawingFile } from '@/features/drawings/drawing-file'
 import { extensionOf, languageOf, nameOf } from '@/features/folders/folder-source'
 
 // The file panel shows the files a reply names beside the conversation. This file is what its two halves share: the panel (tabs, tools,
 // refresh) and the viewers (what a file looks like inside it, in viewers/).
 
-export type ViewerKind = 'markdown' | 'html' | 'code' | 'image' | 'video' | 'audio' | 'pdf' | 'csv'
+export type ViewerKind = 'markdown' | 'html' | 'code' | 'image' | 'video' | 'audio' | 'pdf' | 'csv' | 'drawing'
 
 // Text files that are known by their whole name.
 const TEXT_NAMES = new Set(['makefile', 'dockerfile', 'license', 'notice', 'readme', '.gitignore', '.env'])
@@ -14,6 +15,7 @@ const TEXT_NAMES = new Set(['makefile', 'dockerfile', 'license', 'notice', 'read
 // unknown extension).
 export function viewerKind(path: string): ViewerKind | null {
   if (isReplyImagePath(path)) return 'image'
+  if (isDrawingFile(path)) return 'drawing'
   const name = nameOf(path)
   const extension = extensionOf(name)
   const kind = classifyFileCardKind(path)

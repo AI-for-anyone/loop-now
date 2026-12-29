@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react'
-import { isFileTab, useFilePanel, type PanelTab } from './panel-context'
+import { isDrawingTab, isFileTab, useFilePanel, type PanelTab } from './panel-context'
 import { canDockFilePanel } from './panel-width'
 
 export interface PanelView {
@@ -12,11 +12,11 @@ export interface PanelView {
 }
 
 // What the panel shows in this window, and where. On a phone, and beside a page that offers no pages of its own (an Agent that is gone),
-// it has files only.
+// it has files and drawings only.
 export function usePanelView(mainWidth: number, phone: boolean): PanelView {
   const panel = useFilePanel()
   const all = panel?.tabs ?? []
-  const tabs = phone || !panel?.offersPages ? all.filter(isFileTab) : all
+  const tabs = phone || !panel?.offersPages ? all.filter((tab) => isFileTab(tab) || isDrawingTab(tab)) : all
   const canDock = !phone && canDockFilePanel(mainWidth)
   return {
     tabs,

@@ -1,0 +1,174 @@
+import './assets'
+import '@excalidraw/excalidraw/index.css'
+import './drawings.css'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { Excalidraw, getCommonBounds, MainMenu } from '@excalidraw/excalidraw'
+import type { ExcalidrawImperativeAPI, ExcalidrawInitialDataState } from '@excalidraw/excalidraw/types'
+import type { Schemas } from '@/api/client'
+import { useContextInfo } from '@/api/queries'
+import { t } from '@/i18n'
+import { locale } from '@/i18n/locale'
+import { useTheme } from '@/theme/store'
+import { readPens, readView, writePens, writeView } from '../remembered-view'
+import type { DrawingSession } from '../session'
+import { isFileKey, sortDrop } from './own-events'
+import { editorPort } from './port'
+
+export interface DrawingEditorProps {
+  session: DrawingSession
+  content: Schemas['DrawingContent']
+  name: string
+  // To look at: no tools, nothing can be changed.
+  viewOnly: boolean
+  // An .excalidraw file was dropped on the drawing.
+  onImport: (file: File) => void
+}
+
+type AppState = ReturnType<ExcalidrawImperativeAPI['getAppState']>
+
+const VIEW_SAVE_MS = 400
+
+// Color, width, font and so on, chosen for what is drawn next: the same in every drawing.
+const pensOf = (state: AppState) => Object.fromEntries(Object.entries(state).filter(([name]) => name.startsWith('currentItem')))
+
+const startOf = (content: Schemas['DrawingContent']): ExcalidrawInitialDataState => {
+  const view = readView(content.drawing.id)
+  return {
+    elements: [...content.elements, ...content.deletedElements] as unknown as ExcalidrawInitialDataState['elements'],
+    appState: {
+      ...readPens(),
+      ...content.appState,
+      ...(view && { scrollX: view.scrollX, scrollY: view.scrollY, zoom: { value: view.zoom } }),
+    } as ExcalidrawInitialDataState['appState'],
+  }
+}
+
+// The editor of one drawing. The session feeds it and saves what is drawn; this knows how Excalidraw is set up in Loop Now: nothing of
+// other sites, no files on disk, no AI, no libraries.
+export default function DrawingEditor({ session, content, name, viewOnly, onImport }: DrawingEditorProps) {
+  const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null)
+  const [start] = useState(() => startOf(content))
+  const [view] = useState(() => {
+    const seen = readView(content.drawing.id)
+    // The first time all of it is in view; an empty drawing begins where it begins.
+    if (seen || content.elements.length === 0) return undefined
+    return { viewport: { target: getCommonBounds(content.elements as unknown as Parameters<typeof getCommonBounds>[0]), fit: 'scale-down' as const, offsets: { ui: true as const } } }
+  })
+  const { resolvedTheme } = useTheme()
+  const maxPicture = useContextInfo().data?.limits.drawing.maxFileBytes
+  const root = useRef<HTMLDivElement>(null)
+
+  // Before the editor is taken down: what is not saved is read from it.
+  useLayoutEffect(() => (api ? session.attach(editorPort(api)) : undefined), [api, session])
+
+  // Someone who opened the drawing can go on with the keys; someone who writes elsewhere meanwhile is left alone.
+  useEffect(() => {
+    if (!api) return
+    const panel = root.current?.closest('[data-file-panel]')
+    if (document.activeElement === document.body || document.activeElement === panel) root.current?.querySelector<HTMLElement>('.excalidraw')?.focus({ preventScroll: true })
+  }, [api])
+
+  const viewTimer = useRef<{ timer: ReturnType<typeof setTimeout>; save: () => void } | null>(null)
+  const { id } = content.drawing
+  const onScrollChange = useCallback(
+    (scrollX: number, scrollY: number, zoom: { value: number }) => {
+      if (viewTimer.current) clearTimeout(viewTimer.current.timer)
+      const save = () => {
+        viewTimer.current = null
+        writeView(id, { scrollX, scrollY, zoom: zoom.value })
+      }
+      viewTimer.current = { save, timer: setTimeout(save, VIEW_SAVE_MS) }
+    },
+    [id],
+  )
+  useEffect(
+    () => () => {
+      if (!viewTimer.current) return
+      clearTimeout(viewTimer.current.timer)
+      viewTimer.current.save()
+    },
+    [],
+  )
+
+  const pens = useRef<string | null>(null)
+  const onChange = useCallback(
+    (_elements: unknown, state: AppState) => {
+      session.changed()
+      const next = pensOf(state)
+      const text = JSON.stringify(next)
+      if (pens.current !== null && pens.current !== text) writePens(next)
+      pens.current = text
+    },
+    [session],
+  )
+
+  const onKeyDownCapture = (event: ReactKeyboardEvent) => {
+    if (!isFileKey(event)) return
+    event.preventDefault()
+    event.stopPropagation()
+  }
+
+  const inserting = useRef(false)
+  const onDropCapture = (event: ReactDragEvent) => {
+    if (inserting.current) return
+    const files = [...event.dataTransfer.files]
+    const { drawings, rest } = sortDrop(files)
+    if (rest === 'insert' && (files.length === 0 || event.shiftKey)) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (rest === 'ignore') {
+      drawings.forEach(onImport)
+      return
+    }
+    // With the shift key the editor puts what a file holds into the drawing; without it a picture that carries a drawing takes the place
+    // of everything.
+    inserting.current = true
+    try {
+      event.target.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: event.dataTransfer, clientX: event.clientX, clientY: event.clientY, shiftKey: true }))
+    } finally {
+      inserting.current = false
+    }
+  }
+
+  return (
+    <div
+      ref={root}
+      role="group"
+      aria-label={viewOnly ? t.drawings.view(name) : t.drawings.editor(name)}
+      data-own-keys=""
+      data-drawing-editor=""
+      className="loop-now-drawing h-full w-full"
+      onKeyDownCapture={onKeyDownCapture}
+      onDropCapture={onDropCapture}
+    >
+      <Excalidraw
+        initialData={start}
+        initialState={view}
+        onInitialize={setApi}
+        onChange={onChange}
+        onScrollChange={onScrollChange}
+        name={name}
+        theme={resolvedTheme}
+        langCode={locale === 'zh-CN' ? 'zh-CN' : 'en'}
+        viewModeEnabled={viewOnly}
+        ui={!viewOnly}
+        interaction={true}
+        handleKeyboardGlobally={false}
+        aiEnabled={false}
+        validateEmbeddable={false}
+        imageOptions={maxPicture === undefined ? undefined : { maxFileSizeBytes: maxPicture }}
+        UIOptions={uiOptions}
+      >
+        <MainMenu>
+          <MainMenu.DefaultItems.SaveAsImage />
+          <MainMenu.DefaultItems.SearchMenu />
+          <MainMenu.DefaultItems.Help />
+          <MainMenu.Separator />
+          <MainMenu.DefaultItems.ChangeCanvasBackground />
+        </MainMenu>
+      </Excalidraw>
+    </div>
+  )
+}
+
+const uiOptions = { canvasActions: { loadScene: false, saveToActiveFile: false, export: false, clearCanvas: false, toggleTheme: false } } as const

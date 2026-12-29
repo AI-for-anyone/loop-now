@@ -12,6 +12,7 @@ import { common } from './common'
 import { config } from './config'
 import { credentials } from './credentials'
 import { devices } from './devices'
+import { drawings } from './drawings'
 import { errors } from './errors'
 import { filePanel } from './file-panel'
 import { fileViewers } from './file-viewers'
@@ -79,4 +80,5 @@ export const zhCN = {
   terminal,
   filePanel,
   fileViewers,
+  drawings,
 } as const

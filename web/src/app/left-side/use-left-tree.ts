@@ -6,7 +6,7 @@ import { t } from '@/i18n'
 import { PLATFORM, urlProjectName, type ScopeKey } from '@/lib/scope'
 import { toastStore } from '@/lib/toast'
 import { useSidebarDrag, type SidebarDrag } from '../sidebar-drag'
-import { readExpandedProjects, readFoldedTasks, writeExpandedProjects, writeFoldedTasks } from '../sidebar-tree-state'
+import { readExpandedProjects, readFoldedTasks, readOpenDrawings, writeExpandedProjects, writeFoldedTasks, writeOpenDrawings } from '../sidebar-tree-state'
 
 const text = t.shell
 
@@ -103,6 +103,13 @@ export function useLeftTree(
     writeFoldedTasks(next)
   }
 
+  const [openDrawings, setOpenDrawings] = useState<string[]>(readOpenDrawings)
+  const showDrawings = (projectId: string, shown: boolean) => {
+    const next = [...openDrawings.filter((id) => id !== projectId), ...(shown ? [projectId] : [])]
+    setOpenDrawings(next)
+    writeOpenDrawings(next)
+  }
+
   const entries = useMemo(
     () => projectList.map((project) => ({ scope: project.id, enabled: searching || expanded.has(project.id) })),
     [projectList, searching, expanded],
@@ -140,5 +147,5 @@ export function useLeftTree(
   const { drag, start } = useSidebarDrag(treeRef, move)
   const reorder: SidebarReorder = { drag, canDrag: draggable && !searching && reachable, canMove: !searching && reachable, start, move }
 
-  return { pathname, here, reachable, projectList, activeProject, expanded, toggleProject, foldedTasks, toggleTasks, projectAgents, platform, platformAgents, activeRowRef, treeRef, reorder }
+  return { pathname, here, reachable, projectList, activeProject, expanded, toggleProject, foldedTasks, toggleTasks, openDrawings, showDrawings, projectAgents, platform, platformAgents, activeRowRef, treeRef, reorder }
 }

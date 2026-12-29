@@ -1,0 +1,316 @@
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { http, HttpResponse } from 'msw'
+import { useLayoutEffect } from 'react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { routes } from '@/app/routes'
+import { SIDEBAR_EXPANDED_PROJECTS_KEY } from '@/app/sidebar-tree-state'
+import { t } from '@/i18n'
+import { defaultProject, makeAgent, projectsUrl } from '@/test/api'
+import { element, fakeDrawings, makeDrawing } from '@/test/drawings'
+import { FakeEventSource } from '@/test/fake-event-source'
+import { renderRoutes } from '@/test/render'
+import { server } from '@/test/server'
+import { actAsPhone, baseHandlers, openPhoneDrawer, panel, setWindowWidth, sidebar } from '@/test/shell'
+import type { DrawingEditorProps } from './editor/DrawingEditor'
+import type { EditorPort } from './session'
+
+// The real editor needs a canvas and is checked in a browser. This one has what the pages around it live on: it attaches to the session, has
+// the focus, and is mounted once for as long as a drawing stays open.
+const mounted = vi.hoisted(() => ({ ports: new Map<string, unknown>(), count: 0 }))
+vi.mock('./editor/DrawingEditor', () => ({
+  default: function Editor({ session, content, name, viewOnly, onImport }: DrawingEditorProps) {
+    useLayoutEffect(() => {
+      const elements = [...content.elements]
+      const port: EditorPort = {
+        elements: () => elements,
+        appState: () => ({}),
+        files: () => ({}),
+        apply: ({ elements: changed }) => {
+          elements.push(...changed)
+        },
+        addFiles: () => {},
+      }
+      mounted.count++
+      mounted.ports.set(session.id, port)
+      return session.attach(port)
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [session])
+    return (
+      <div role="group" aria-label={viewOnly ? t.drawings.view(name) : t.drawings.editor(name)} data-own-keys="">
+        <textarea aria-label="canvas" />
+        <button type="button" onClick={() => onImport(new File(['{"elements":[]}'], 'Dropped.excalidraw'))}>
+          drop a file
+        </button>
+      </div>
+    )
+  },
+}))
+
+const text = t.drawings
+const web = makeAgent({ name: 'loop-now-web' })
+const other = makeAgent({ name: 'loop-now-server' })
+const agentPage = `/p/${encodeURIComponent(defaultProject.name)}/agents/${web.id}`
+
+const sourceOf = (path: string) => waitFor(() => {
+  const source = FakeEventSource.instances.findLast(({ url, readyState }) => url.endsWith(path) && readyState !== FakeEventSource.CLOSED)
+  if (!source) throw new Error(`no connection to ${path}`)
+  return source
+})
+
+async function setup({ drawings = [makeDrawing({ name: 'Plan' })], path = agentPage, open = true }: { drawings?: ReturnType<typeof makeDrawing>[]; path?: string; open?: boolean } = {}) {
+  window.localStorage.setItem(SIDEBAR_EXPANDED_PROJECTS_KEY, JSON.stringify([defaultProject.id]))
+  const fake = fakeDrawings(drawings)
+  server.use(...fake.handlers, http.get(projectsUrl, () => HttpResponse.json({ projects: [defaultProject] })), ...baseHandlers([web, other]))
+  // A drawing's own events begin with where it stands; there are none for one that is not there.
+  vi.stubGlobal(
+    'EventSource',
+    class extends FakeEventSource {
+      constructor(url: string) {
+        super(url)
+        const id = /\/drawings\/([^/]+)\/events$/.exec(url)?.[1]
+        if (!id) return
+        setTimeout(() =>
+          act(() => {
+            const drawing = fake.state.drawings.find((one) => one.id === id)
+            if (!drawing) return this.fail()
+            this.open()
+            this.emit('snapshot', { drawing, revision: fake.contentOf(id).revision })
+          }),
+        )
+      }
+    },
+  )
+  const user = userEvent.setup()
+  const view = renderRoutes(routes, path)
+  const list = await sourceOf('/drawings/events')
+  const send = (type: string, data: unknown) => act(async () => list.emit(type, data))
+  await act(async () => list.open())
+  await send('snapshot', { drawings })
+  if (open && drawings.length > 0 && !path.startsWith('/drawings')) await user.click(await line())
+  return { user, fake, send, ...view }
+}
+
+const line = () => within(sidebar()).findByRole('button', { name: new RegExp(`^${text.list(defaultProject.name)}`) })
+const rows = () => within(within(sidebar()).getByRole('list', { name: text.list(defaultProject.name) })).getAllByRole('link').map((link) => link.textContent)
+const row = (name: string) => within(sidebar()).findByRole('link', { name })
+const editor = (name: string) => screen.findByRole('group', { name: text.editor(name) })
+
+beforeEach(() => {
+  mounted.ports.clear()
+  mounted.count = 0
+  setWindowWidth(1400)
+})
+
+describe('the left side', () => {
+  it('has a line with the number of drawings, folded at first and remembered', async () => {
+    const { user } = await setup({ open: false, drawings: [makeDrawing({ name: 'Plan' }), makeDrawing({ name: 'Flow' })] })
+    expect(await line()).toHaveAttribute('aria-expanded', 'false')
+    expect(await line()).toHaveTextContent(`${text.heading}2`)
+    await user.click(await line())
+    expect(await line()).toHaveAttribute('aria-expanded', 'true')
+    expect(JSON.parse(window.localStorage.getItem('loop-now.sidebar-open-drawings')!)).toEqual([defaultProject.id])
+  })
+
+  it('is without the line when the project has none; a new one is in the project’s menu', async () => {
+    const { user, fake } = await setup({ drawings: [] })
+    expect(within(sidebar()).queryByText(text.heading)).toBeNull()
+    await user.click(await within(sidebar()).findByRole('button', { name: t.shell.tree.projectActions(defaultProject.name) }))
+    await user.click(await screen.findByRole('menuitem', { name: text.create }))
+    expect(await editor(text.untitled)).toBeInTheDocument()
+    expect(fake.state.created).toEqual([{ name: text.untitled }])
+    expect(within(panel()).getByRole('tab', { name: text.untitled })).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it('shows five, last changed first, and the rest in place', async () => {
+    const drawings = Array.from({ length: 7 }, (_, index) => makeDrawing({ name: `D${index}`, updatedAt: `2026-10-12T08:0${index}:00Z` }))
+    const { user } = await setup({ drawings })
+    expect(rows()).toEqual(['D6', 'D5', 'D4', 'D3', 'D2'])
+    await user.click(within(sidebar()).getByRole('button', { name: text.more(2) }))
+    expect(rows()).toHaveLength(7)
+    await user.click(within(sidebar()).getByRole('button', { name: text.less }))
+    expect(rows()).toHaveLength(5)
+  })
+
+  it('opens a drawing beside the page and marks its row', async () => {
+    const { user, router } = await setup()
+    await user.click(await row('Plan'))
+    expect(await editor('Plan')).toBeInTheDocument()
+    expect(router.state.location.pathname).toContain(web.id)
+    expect(await row('Plan')).toHaveAttribute('aria-current', 'true')
+    expect(await row('Plan')).toHaveAttribute('href', expect.stringMatching(/^\/drawings\//))
+    await user.click(within(panel()).getByRole('button', { name: t.filePanel.closeTab('Plan') }))
+    expect(await row('Plan')).not.toHaveAttribute('aria-current')
+  })
+
+  it('makes a drawing of a file dropped on the line', async () => {
+    const { fake } = await setup()
+    const dropped = new File(['{"type":"excalidraw","elements":[{"id":"a","type":"ellipse"}]}'], 'Sketch.excalidraw')
+    fireEvent.drop(await line(), { dataTransfer: { files: [dropped], types: ['Files'] } })
+    expect(await editor('Sketch')).toBeInTheDocument()
+    expect(fake.state.created).toEqual([{ name: 'Sketch', scene: { type: 'excalidraw', elements: [{ id: 'a', type: 'ellipse' }] } }])
+  })
+
+  it('says so when a dropped file is no drawing', async () => {
+    const { fake } = await setup()
+    fireEvent.drop(await line(), { dataTransfer: { files: [new File(['hello'], 'Sketch.excalidraw')], types: ['Files'] } })
+    expect(await screen.findByText(text.failed.notADrawing('Sketch.excalidraw'))).toBeInTheDocument()
+    expect(fake.state.created).toEqual([])
+  })
+})
+
+describe('the menu of a drawing', () => {
+  const choose = async (user: ReturnType<typeof userEvent.setup>, item: string) => {
+    await user.click(within(sidebar()).getByRole('button', { name: text.actions('Plan') }))
+    await user.click(await screen.findByRole('menuitem', { name: item }))
+  }
+
+  it('renames it', async () => {
+    const { user } = await setup()
+    await choose(user, text.menu.rename)
+    const name = await screen.findByRole('textbox', { name: text.rename.name })
+    await user.clear(name)
+    await user.type(name, 'a/b')
+    await user.click(screen.getByRole('button', { name: text.rename.submit }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(text.rename.rules)
+    await user.clear(name)
+    await user.type(name, 'Roadmap{Enter}')
+    expect(await row('Roadmap')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('duplicates it and shows the copy', async () => {
+    const { user, fake } = await setup()
+    await choose(user, text.menu.duplicate)
+    expect(await editor('Plan 2')).toBeInTheDocument()
+    expect(fake.state.created).toEqual([{ copyOf: fake.state.drawings.find(({ name }) => name === 'Plan')!.id }])
+  })
+
+  it('copies its address', async () => {
+    const { user, fake } = await setup()
+    await choose(user, text.menu.copyLink)
+    expect(await screen.findByText(text.linkCopied)).toBeInTheDocument()
+    expect(await navigator.clipboard.readText()).toBe(`${window.location.origin}/drawings/${fake.state.drawings[0]!.id}`)
+  })
+
+  it('deletes it with its tab, and undo brings both back', async () => {
+    const { user } = await setup()
+    await user.click(await row('Plan'))
+    await editor('Plan')
+    await choose(user, text.menu.delete)
+    expect(await screen.findByText(text.deleted('Plan'))).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: text.editor('Plan') })).toBeNull()
+    expect(within(sidebar()).queryByRole('link', { name: 'Plan' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: text.undo }))
+    expect(await editor('Plan')).toBeInTheDocument()
+  })
+})
+
+describe('in the panel', () => {
+  it('keeps the last three open ones as they are, and takes the others down', async () => {
+    const drawings = ['A', 'B', 'C', 'D'].map((name) => makeDrawing({ name }))
+    const { user } = await setup({ drawings })
+    for (const name of ['A', 'B', 'C']) {
+      await user.click(await row(name))
+      await editor(name)
+    }
+    await user.click(await row('A'))
+    await user.click(await row('C'))
+    expect(mounted.count).toBe(3)
+    await user.click(await row('D'))
+    await editor('D')
+    await user.click(await row('B'))
+    await editor('B')
+    expect(mounted.count).toBe(5)
+  })
+
+  it('stays as it is while the person goes to another Agent and back', async () => {
+    const { user, router } = await setup()
+    await user.click(await row('Plan'))
+    await editor('Plan')
+    await act(() => router.navigate(agentPage.replace(web.id, other.id)))
+    expect(screen.queryByRole('tab', { name: 'Plan' })).toBeNull()
+    await act(() => router.navigate(agentPage))
+    expect(await screen.findByRole('tab', { name: 'Plan' })).toBeInTheDocument()
+    expect(mounted.count).toBe(1)
+  })
+
+  it('leaves its keys to the editor: Escape does not close the panel and ⌘K is not the palette', async () => {
+    const { user } = await setup()
+    await user.click(await row('Plan'))
+    await user.click(within(await editor('Plan')).getByRole('textbox', { name: 'canvas' }))
+    await user.keyboard('{Escape}')
+    expect(panel()).toBeVisible()
+    await user.keyboard('{Meta>}k{/Meta}')
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('says that something is not saved only while that is so', async () => {
+    const { user, fake } = await setup()
+    await user.click(await row('Plan'))
+    await editor('Plan')
+    const id = fake.state.drawings[0]!.id
+    const port = mounted.ports.get(id) as EditorPort
+    fake.state.refuse = () => new Response(null, { status: 503 })
+    ;(port.elements() as unknown[]).push(element('new'))
+    const { openSession, closeSession } = await import('./sessions')
+    const session = openSession(id)
+    act(() => session.changed())
+    expect(await within(panel()).findByText(text.save.retrying)).toBeInTheDocument()
+    fake.state.refuse = null
+    await waitFor(() => expect(within(panel()).queryByText(text.save.retrying)).toBeNull(), { timeout: 4000 })
+    closeSession(session)
+  })
+
+  it('a drawing deleted elsewhere says so and can be brought back', async () => {
+    const drawing = makeDrawing({ name: 'Plan' })
+    const { user, fake, send } = await setup({ drawings: [drawing] })
+    await user.click(await row('Plan'))
+    await editor('Plan')
+    fake.state.drawings.length = 0
+    fake.state.deleted.set(drawing.id, drawing)
+    await send('drawing.removed', { drawingId: drawing.id, projectId: drawing.projectId })
+    const stream = await sourceOf(`/drawings/${drawing.id}/events`)
+    await act(async () => stream.emit('drawing.removed', { drawingId: drawing.id, projectId: drawing.projectId }))
+    expect(await within(panel()).findByText(text.state.gone)).toBeInTheDocument()
+    await user.click(within(panel()).getByRole('button', { name: text.state.bringBack }))
+    expect(await editor('Plan')).toBeInTheDocument()
+  })
+
+  it('a file dropped on it becomes another drawing', async () => {
+    const { user, fake } = await setup()
+    await user.click(await row('Plan'))
+    await user.click(within(await editor('Plan')).getByRole('button', { name: 'drop a file' }))
+    expect(await editor('Dropped')).toBeInTheDocument()
+    expect(fake.state.created).toHaveLength(1)
+  })
+})
+
+describe('a page of its own', () => {
+  it('has the drawing, its project and the way there', async () => {
+    const drawing = makeDrawing({ name: 'Plan' })
+    await setup({ drawings: [drawing], path: `/drawings/${drawing.id}` })
+    expect(await editor('Plan')).toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: t.shell.nav })).toBeNull()
+    expect(await screen.findByRole('link', { name: text.page.toProject(defaultProject.name) })).toHaveAttribute('href', `/p/${defaultProject.name}`)
+    await waitFor(() => expect(document.title).toBe(text.page.title('Plan', defaultProject.name)))
+  })
+
+  it('says when the drawing is gone, with a way back', async () => {
+    await setup({ drawings: [], path: '/drawings/00000000-0000-7000-8000-0000000000ff' })
+    expect(await screen.findByText(text.state.gone)).toBeInTheDocument()
+    expect(within(screen.getByRole('main')).getByRole('link', { name: text.state.toConsole })).toHaveAttribute('href', '/')
+  })
+})
+
+describe('on a phone', () => {
+  it('the drawer has the rows, and a drawing is there to look at', async () => {
+    actAsPhone()
+    const { user } = await setup({ open: false })
+    const drawer = await openPhoneDrawer(user)
+    await user.click(await within(drawer).findByRole('button', { name: new RegExp(`^${text.list(defaultProject.name)}`) }))
+    await user.click(await within(drawer).findByRole('link', { name: 'Plan' }))
+    expect(await screen.findByRole('group', { name: text.view('Plan') })).toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: t.shell.nav })).toBeNull()
+  })
+})

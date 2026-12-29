@@ -19,6 +19,14 @@ const PdfViewer = lazy(() =>
   ),
 )
 
+// The drawing editor is large too.
+const DrawingFileViewer = lazy(() =>
+  import('./DrawingFileViewer').then(
+    (module) => ({ default: module.DrawingFileViewer }),
+    () => ({ default: () => <ViewerNote>{t.fileViewers.failed}</ViewerNote> }),
+  ),
+)
+
 // The inside of the panel for one file: it takes the height that is left in a flex column and scrolls by itself.
 export function FileBody({ file, revision, mode }: ViewerProps) {
   const kind = viewerKind(file.path)
@@ -45,6 +53,7 @@ function TextFile({ file, revision, mode, kind, bytes }: ViewerProps & { kind: V
   const text = useMemo(() => fileText(bytes), [bytes])
   if (text === null) return <ViewerNote>{t.fileViewers.notText}</ViewerNote>
   if (text.trim() === '') return <ViewerNote>{t.fileViewers.empty}</ViewerNote>
+  if (kind === 'drawing') return <Suspense fallback={<Pending />}><DrawingFileViewer text={text} name={file.name} /></Suspense>
   if (mode === 'preview' && kind === 'csv') return <CsvViewer file={file} text={text} />
   if (mode === 'preview' && kind === 'markdown') return <MarkdownViewer file={file} revision={revision} text={text} size={bytes.byteLength} />
   return <CodeView path={file.path} text={text} />

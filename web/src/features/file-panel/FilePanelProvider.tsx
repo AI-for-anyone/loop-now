@@ -2,7 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { OpenFileContext } from './open-file'
 import {
   FilePanelContext,
+  isDrawingTab,
   isPageTab,
+  type DrawingSlot,
+  type DrawingTab,
   type FilePanelContextValue,
   type PageTab,
   type PanelPageAddress,
@@ -59,6 +62,7 @@ export function FilePanelProvider({
   const [focusRequest, setFocusRequest] = useState(0)
   const [offers, setOffers] = useState(0)
   const [pageSlot, setPageSlot] = useState<HTMLElement | null>(null)
+  const [drawingSlot, setDrawingSlot] = useState<DrawingSlot | null>(null)
   // What had focus when a page's panel opened; closing or hiding the panel gives it back.
   const returnFocus = useRef(new Map<string, HTMLElement>())
   // The pages in the panel with changes that are not saved. Only asked when a tab is closed, so nothing renders for it.
@@ -114,6 +118,15 @@ export function FilePanelProvider({
       show(({ tabs, activeId }) => {
         const open = tabs.find((tab) => tab.id === file.rawURL)
         return { tabs: withTab(tabs, { id: file.rawURL, kind: 'file', file, mode: open?.kind === 'file' ? open.mode : 'preview' }, activeId), activeId: file.rawURL }
+      }),
+    [show],
+  )
+
+  const openDrawing = useCallback(
+    ({ id, name }: { id: string; name: string }) =>
+      show(({ tabs, activeId }) => {
+        const tab: DrawingTab = { id: `drawing:${id}`, kind: 'drawing', drawingId: id, name }
+        return { tabs: withTab(tabs, tab, activeId), activeId: tab.id }
       }),
     [show],
   )
@@ -181,6 +194,24 @@ export function FilePanelProvider({
     [pageKey, update, closePanel],
   )
 
+  const dropDrawing = useCallback(
+    (drawingId: string) => {
+      const id: DrawingTab['id'] = `drawing:${drawingId}`
+      const here = latest.current[pageKey]
+      const wasShown = here !== undefined && !here.hidden && (here.tabs.find((tab) => tab.id === here.activeId) ?? here.tabs[0])?.id === id
+      const elsewhere = Object.entries(latest.current).flatMap(([key, page]) => {
+        const tabs = key === pageKey ? page.tabs : page.tabs.filter((tab) => tab.id !== id)
+        return tabs.length > 0 ? [[key, tabs.length === page.tabs.length ? page : { ...page, tabs }] as const] : []
+      })
+      update(Object.fromEntries(elsewhere))
+      closeTab(id)
+      return wasShown
+    },
+    [pageKey, update, closeTab],
+  )
+
+  const openDrawings = useMemo(() => new Set(Object.values(pages).flatMap(({ tabs }) => tabs.filter(isDrawingTab).map((tab) => tab.drawingId))), [pages])
+
   const changeTabs = useCallback(
     (change: (tab: PanelTab) => PanelTab) => {
       const page = latest.current[pageKey]
@@ -226,6 +257,9 @@ export function FilePanelProvider({
       offersPages: offers > 0,
       focusRequest,
       openFile,
+      openDrawing,
+      dropDrawing,
+      openDrawings,
       openPage,
       openNew,
       selectTab,
@@ -241,8 +275,10 @@ export function FilePanelProvider({
       offerPages,
       pageSlot,
       setPageSlot,
+      drawingSlot,
+      setDrawingSlot,
     }),
-    [current.tabs, current.hidden, current.expanded, activeTab, agentPages, offers, focusRequest, openFile, openPage, openNew, selectTab, closeTab, closePanel, togglePanel, putAway, setMode, setAddress, setDirty, isDirty, toggleExpanded, offerPages, pageSlot],
+    [current.tabs, current.hidden, current.expanded, activeTab, agentPages, offers, focusRequest, openFile, openDrawing, dropDrawing, openDrawings, openPage, openNew, selectTab, closeTab, closePanel, togglePanel, putAway, setMode, setAddress, setDirty, isDirty, toggleExpanded, offerPages, pageSlot, drawingSlot],
   )
 
   return (
