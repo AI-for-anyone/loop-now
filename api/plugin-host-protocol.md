@@ -8,6 +8,9 @@ The stdio protocol between the Go server and the plugin host (a long-running Nod
 
 - Go starts the host as `node <host entry>` with the working directory `<work root>/platform/plugins/`, in its own
   process group; when it exits or is stopped, the whole process group ends with it.
+- The host never outlives the server. When its standard input ends, it does what it does on `shutdown`, and it is gone
+  within 5 seconds even if a plugin does not finish unloading. When it can no longer write to standard output or standard
+  error, nobody is reading any more, and it exits at once with a code other than 0.
 - **Standard output carries protocol lines only.** A plugin's `console.log` and similar output must go to standard error
   or to `log` messages; otherwise it breaks the protocol.
 - Standard error goes line by line into the platform log and the plugin log (level warn). Lines produced by a plugin are
