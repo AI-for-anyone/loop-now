@@ -571,7 +571,7 @@ func (s *Server) agentTerminalDir(ctx context.Context, id uuid.UUID) (string, er
 	if a.WorkingDirectory != nil && *a.WorkingDirectory != "" && agentruntime.ForProvider(a.ModelProvider).Capabilities.WorkingDirectory {
 		dir := *a.WorkingDirectory
 		if info, err := os.Stat(dir); err != nil || !info.IsDir() {
-			return "", apperr.Conflict(apperr.CodeWorkingFolderMissing, "The Agent's working folder "+dir+" is not a folder on this computer any more. Pick another one on the Agent's settings page.")
+			return "", apperr.Conflict(apperr.CodeWorkingFolderMissing, "There is no folder "+dir+" on this computer any more.")
 		}
 		return dir, nil
 	}

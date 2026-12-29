@@ -170,7 +170,7 @@ function AgentHeaderMenu({ agent, scope, className }: { agent: Schemas['Agent'];
               onClick={() => setOpen(false)}
               className={menuItemClass}
             >
-              <ArrowLeftIcon aria-hidden="true" className="size-3.5 shrink-0 text-ink-500" strokeWidth={2.2} />
+              <ArrowLeftIcon aria-hidden="true" className="size-4 shrink-0 text-ink-500" strokeWidth={1.9} />
               <span className="min-w-0 truncate">{backLabel}</span>
             </Link>
           </div>
