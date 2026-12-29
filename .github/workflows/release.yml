@@ -18,14 +18,14 @@ name: release
 # Unreleased previews them.
 # A manual run only builds; it does not create a Release (except with existing_tag, or a pick-up of such a run, below).
 #
-# Which Mac does what. GitHub has too few arm64 Macs (December 2026): a job often waits 5 or 10 minutes for one, and is
-# cancelled when none came within 15. An Intel Mac (macos-15-intel, offered until August 2027) is there in seconds. So what is
-# made on a Mac is made on an Intel Mac, for arm64 too: Go builds for the other architecture, Node is downloaded, and
-# electron-builder packs and signs the arm64 app without starting it. What an Intel Mac cannot do is start the arm64 server:
-# the job smoke-mac does that, once, with the finished archive, on an arm64 Mac, while the app is packaged. There is no Release
-# without it. When GitHub had no Mac for it, let the run end, then
+# Which Mac does what. GitHub has too few Macs (December 2026, actions/runner-images issue 15291): a job for an arm64 Mac often
+# waits 5 or 10 minutes, and is cancelled when none came within 15; an Intel Mac (macos-15-intel, offered until August 2027)
+# mostly comes within seconds. So what is made on a Mac is made on an Intel Mac, for arm64 too: Go builds for the other
+# architecture, Node is downloaded, and electron-builder packs and signs the arm64 app without starting it. What an Intel Mac
+# cannot do is start the arm64 server: the job smoke-mac does that, once, with the finished archive, on an arm64 Mac, while the
+# app is packaged. There is no Release without it. When GitHub had no Mac for a job, let the run end, then
 #   gh run rerun <run id> --failed
-# runs that job and the Release, and nothing that has already succeeded.
+# runs that job and the ones after it, and nothing that has already succeeded.
 #
 # When Apple is slow. Apple can take hours to notarize, a day for a new team. The macOS job sends the signed app to Apple and
 # waits at most 20 minutes for each answer (desktop/scripts/notarize.js). Without one it ends "waiting for Apple": the run
@@ -206,7 +206,7 @@ jobs:
 
   # Desktop app (macOS arm64): put the whole darwin/arm64 server release from above into the app's Resources/server,
   # and produce the DMG, the zip used for updates, the blockmaps of both and latest-mac.yml (the update info electron-updater reads). x64 comes later.
-  # Made on an Intel Mac, because GitHub has one at once (see "Which Mac does what" at the top): no step here may start the arm64 app or its server.
+  # Made on an Intel Mac, which GitHub is seldom short of (see "Which Mac does what" at the top): no step here may start the arm64 app or its server.
   # The same job picks up a notarization (pick_up): it builds nothing then, and goes on from the state an earlier run saved
   # (see "When Apple is slow" at the top). result: done (the files are final), waiting (for Apple) or finished (a pick-up
   # found nothing left to do).
