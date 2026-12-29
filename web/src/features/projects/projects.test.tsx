@@ -80,6 +80,8 @@ describe('URLs with a project', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe(`${base('Model adapters')}/agents/${a.id}/chat`))
     expect(router.state.historyAction).toBe('REPLACE')
     const note = await screen.findByText('Project "model-access" was renamed to "Model adapters" elsewhere; the address has been updated.')
+    // It stands below the line where the folded left side's button is.
+    expect(note.closest('[role="status"]')!.previousElementSibling).toHaveAttribute('data-barless-top')
     expect(await screen.findByRole('log')).toBeInTheDocument()
     await userEvent.setup().click(within(note.parentElement!).getByRole('button', { name: 'Got it' }))
     await waitFor(() => expect(screen.queryByText(/was renamed to/)).toBeNull())

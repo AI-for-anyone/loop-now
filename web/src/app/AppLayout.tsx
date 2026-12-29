@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type TouchEvent as ReactTouchEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties, type TouchEvent as ReactTouchEvent } from 'react'
 import { Link, Navigate, Outlet, useLocation, useNavigate } from 'react-router'
 import { Dialog as DialogPrimitive } from 'radix-ui'
-import { Settings } from 'lucide-react'
+import { PanelLeft, Settings } from 'lucide-react'
 import { deviceAuth } from '@/api/client'
 import { useProjects } from '@/api/queries'
 import { config } from '@/config'
@@ -9,7 +9,7 @@ import { BrandWordmark } from '@/components/BrandWordmark'
 import { NavIcon } from '@/components/NavIcon'
 import { Toasts } from '@/components/Toasts'
 import { mac } from '@/features/chat/composer-style'
-import { hasInsetTitleBar, inDesktopWindow, useDesktopNavigation } from '@/features/desktop/desktop'
+import { hasInsetTitleBar, inDesktopWindow, useDesktopNavigation, useWindowButtons } from '@/features/desktop/desktop'
 import { UpdateQuestion } from '@/features/desktop/UpdateQuestion'
 import { ComputerSwitcher } from '@/features/devices/ComputerSwitcher'
 import { RelayHostsProvider } from '@/features/devices/RelayHostsProvider'
@@ -32,7 +32,7 @@ import {
   maxSidebarWidth,
   sidebarWidth,
 } from '@/lib/sidebar-width'
-import { phoneShellQuery, usePhoneShell } from '@/lib/use-media-query'
+import { phoneShellQuery, useMediaQuery, usePhoneShell } from '@/lib/use-media-query'
 import { cn } from '@/lib/utils'
 import { useTheme } from '@/theme/store'
 import { CommandPalette } from './CommandPalette'
@@ -42,8 +42,8 @@ import { useWaiting } from './left-side/use-waiting'
 import { WaitingCard } from './left-side/WaitingCard'
 import { PhoneDrawer } from './PhoneDrawer'
 import { Sidebar } from './Sidebar'
-import { SidebarContext } from './sidebar-context'
 import { SidebarResizeHandle } from './SidebarResizeHandle'
+import { besideSideButton, sideButtonLeft } from './side-button'
 
 const text = t.shell
 
@@ -83,6 +83,25 @@ function isEditableElement(el: Element | null): boolean {
 const wide = '(min-width: 56.3125rem)'
 
 const SHEET_MARGIN = 8
+
+// How long the page takes to slide over the left side, or off it.
+const SLIDE_MS = 200
+
+// Whether the left side was folded or opened a moment ago: the page is sliding over it or off it, and it is still there under the page.
+// For people who want no motion it comes and goes at once.
+function useSlide(folded: boolean): boolean {
+  const moves = useMediaQuery('(prefers-reduced-motion: no-preference)')
+  const [at, setAt] = useState<boolean | 'between'>(folded)
+  const next = moves ? 'between' : folded
+  if (at !== folded && at !== next) setAt(next)
+  useEffect(() => {
+    if (at !== 'between') return
+    // The first frame of the slide may come a little late.
+    const timer = window.setTimeout(() => setAt(folded), SLIDE_MS + 50)
+    return () => window.clearTimeout(timer)
+  }, [at, folded])
+  return at === 'between'
+}
 
 // The console's frame: replaces the shell with the pairing gate as soon as the remote door rejects requests as unauthenticated (401),
 // unmounting live streams and polls until the device pairs again.
@@ -211,6 +230,8 @@ function AppLayoutShell() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const desktop = hasInsetTitleBar()
+  const windowButtons = useWindowButtons()
+  const sliding = useSlide(sidebarCollapsed)
   const embedded = inMobileApp()
   const phone = usePhoneShell()
   const [barSlot, setBarSlot] = useState<HTMLElement | null>(null)
@@ -292,11 +313,6 @@ function AppLayoutShell() {
     return () => query.removeEventListener('change', onChange)
   }, [])
 
-  const sidebarControl = useMemo(
-    () => ({ collapsed: sidebarCollapsed, expand: () => setCollapsed(false) }),
-    [sidebarCollapsed, setCollapsed],
-  )
-
   // Open one inbox event stream on entering the console; messages sent to you, the "needs you" summary and every inbox view rely on it for
   // live updates.
   useInboxLive()
@@ -311,6 +327,11 @@ function AppLayoutShell() {
   // From the wide layout on, the page is a sheet with a margin of 8 px on the desk.
   const framed = !phone && viewportWidth >= 901
   const mainWidth = Math.max(0, viewportWidth - (sidebarShown ? currentSidebarWidth : framed ? SHEET_MARGIN : 0) - (framed ? SHEET_MARGIN : 0))
+  // Where the page's sheet begins, and the room its first bar leaves for the left side's button.
+  const place = {
+    '--side': `${sidebarShown ? currentSidebarWidth : SHEET_MARGIN}px`,
+    '--side-room': `${sidebarCollapsed ? besideSideButton(windowButtons) - SHEET_MARGIN : 0}px`,
+  } as CSSProperties
   const agentKey = panelKey(location.pathname)
   const sidebarWaiting = {
     waiting: waiting.things,
@@ -321,22 +342,39 @@ function AppLayoutShell() {
   }
 
   return (
-    <SidebarContext.Provider value={sidebarControl}>
-      <PhoneShellContext.Provider value={phoneShell}>
+    <PhoneShellContext.Provider value={phoneShell}>
       <FilePanelProvider pageKey={phone ? location.pathname : agentKey} agentKey={agentKey}>
       <div
         data-phone-shell={phone ? '' : undefined}
-        className={cn('flex text-ink', phone ? 'riso-paper h-dvh overflow-hidden' : 'min-h-screen bg-sidebar-bg max-nav:bg-surface-canvas nav:h-screen')}
+        className={cn('flex text-ink', phone ? 'riso-paper h-dvh overflow-hidden' : 'relative min-h-screen bg-sidebar-bg max-nav:bg-surface-canvas nav:h-screen')}
         style={phone && visibleHeight !== null ? { height: visibleHeight } : undefined}
         onTouchStart={phone && !drawerOpen ? openSwipe(openDrawer) : undefined}
       >
-        {!sidebarCollapsed && !phone && (
-          <div style={{ width: currentSidebarWidth }} className="sticky top-0 z-20 h-screen shrink-0 self-start max-nav:hidden">
+        {!phone && (
+          <button
+            type="button"
+            data-side-button
+            aria-label={sidebarCollapsed ? text.expandNav : text.collapseNav}
+            title={`${sidebarCollapsed ? text.expandNav : text.collapseNav} (${text.sidebarShortcut(mac)})`}
+            onClick={() => setCollapsed((prev) => !prev)}
+            style={{ left: sideButtonLeft(windowButtons) }}
+            className={cn(
+              'window-no-drag absolute top-[18px] z-[26] inline-flex size-7 cursor-pointer items-center justify-center rounded-[7px] outline-none focus-visible:shadow-focus max-nav:hidden',
+              sidebarCollapsed ? 'text-ink-500 hover:bg-surface-hover hover:text-ink' : 'text-sidebar-group hover:bg-sidebar-hover hover:text-sidebar-fg',
+              !windowButtons && 'motion-safe:transition-[left] motion-safe:duration-200',
+            )}
+          >
+            <PanelLeft aria-hidden="true" className="size-4" strokeWidth={1.75} />
+          </button>
+        )}
+        {(!sidebarCollapsed || sliding) && !phone && (
+          // It stays where it is; the page slides over it. At rest its right edge lies over the page's, so that it can be dragged.
+          <div inert={sidebarCollapsed} style={{ width: currentSidebarWidth }} className={cn('absolute inset-y-0 left-0 max-nav:hidden', !sliding && 'z-20')}>
             <Sidebar
               projects={list}
               projectsError={projects.error}
+              windowButtons={windowButtons}
               {...sidebarWaiting}
-              onCollapse={() => setCollapsed(true)}
               onOpenPalette={() => setPaletteOpen(true)}
             />
             <SidebarResizeHandle
@@ -367,11 +405,12 @@ function AppLayoutShell() {
             >
               <DialogPrimitive.Title className="sr-only">{text.nav}</DialogPrimitive.Title>
               {phone ? (
-                <PhoneDrawer projects={list} projectsError={projects.error} onClose={() => setDrawerAt(null)} />
+                <PhoneDrawer projects={list} projectsError={projects.error} windowButtons={windowButtons} onClose={() => setDrawerAt(null)} />
               ) : (
                 <Sidebar
                   projects={list}
                   projectsError={projects.error}
+                  windowButtons={windowButtons}
                   {...sidebarWaiting}
                   onOpenWaiting={(id) => {
                     setDrawerAt(null)
@@ -389,20 +428,28 @@ function AppLayoutShell() {
         </DialogPrimitive.Root>
         <div
           data-sidebar-collapsed={sidebarCollapsed ? 'true' : undefined}
-          className={cn('relative flex min-w-0 flex-1 flex-col nav:min-h-0', !phone && 'nav:py-2 nav:pr-2', !phone && sidebarCollapsed && 'nav:pl-2')}
+          // Not when the window's own buttons come back from full screen: they are there at once.
+          data-side-room-glides={sliding || !windowButtons ? '' : undefined}
+          style={phone ? undefined : place}
+          className={cn(
+            'relative flex min-w-0 flex-1 flex-col nav:min-h-0',
+            !phone && 'nav:ml-(--side) nav:py-2 nav:pr-2',
+            sliding && 'nav:z-10 nav:bg-sidebar-bg nav:transition-[margin-left] nav:duration-200 nav:ease-[cubic-bezier(0.2,0.8,0.2,1)]',
+          )}
         >
           {/* On macOS the strip above the sheets drags the window, like the one above the left side. */}
           {desktop && <span aria-hidden="true" data-sheet-strip className="window-drag absolute inset-x-0 top-0 h-2 max-nav:hidden" />}
           {phone ? (
-            <PhoneBarFrame slotRef={setBarSlot} />
+            <PhoneBarFrame slotRef={setBarSlot} windowButtons={windowButtons} />
           ) : (
           <header
             data-mobile-header
             data-embedded={embedded ? 'true' : undefined}
             className={cn(
               'sticky top-0 z-30 flex shrink-0 items-center border-b border-sidebar-border bg-sidebar-bg text-sidebar-fg nav:hidden',
-              embedded ? 'h-[42px] justify-between gap-2 px-3 pt-0.5 pb-1.5' : 'h-12 gap-2.5 px-3.5',
-              desktop && 'window-drag pl-[84px]',
+              embedded ? 'h-[42px] justify-between gap-2 px-3 pt-0.5 pb-1.5' : 'gap-2.5 px-3.5',
+              !embedded && (windowButtons ? 'h-16 pl-[84px]' : 'h-12'),
+              desktop && 'window-drag',
             )}
           >
             <button
@@ -444,7 +491,7 @@ function AppLayoutShell() {
                   {launchTarget && location.pathname === '/' ? <Navigate to={launchTarget} replace /> : <Outlet />}
                 </main>
               </PageBesidePanel>
-              <FilePanel mainWidth={mainWidth} phone={phone} topBar={embedded ? 42 : 48} />
+              <FilePanel mainWidth={mainWidth} phone={phone} topBar={embedded ? 42 : windowButtons ? 64 : 48} />
             </div>
           </div>
         </div>
@@ -461,12 +508,14 @@ function AppLayoutShell() {
             onClose={closeWaiting}
           />
         )}
+        {/* The button does not drag the window. Of areas that lie over each other the last one in the page counts, and the bars that drag it
+            come after the button. */}
+        {desktop && <span aria-hidden="true" data-side-button-area style={{ left: sideButtonLeft(windowButtons) }} className="window-no-drag pointer-events-none absolute top-[18px] size-7 max-nav:hidden" />}
         <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} projects={list} />
         <UpdateQuestion />
         <Toasts />
       </div>
       </FilePanelProvider>
-      </PhoneShellContext.Provider>
-    </SidebarContext.Provider>
+    </PhoneShellContext.Provider>
   )
 }

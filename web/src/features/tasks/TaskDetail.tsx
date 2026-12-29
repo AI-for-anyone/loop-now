@@ -5,7 +5,7 @@ import { useAgents } from '@/api/queries'
 import { tasksPath, useTask } from '@/api/tasks'
 import { AgentAvatar } from '@/components/AgentAvatar'
 import { ErrorAlert } from '@/components/ErrorAlert'
-import { LiveDot, PageFrame, PageHeader } from '@/components/PageHeader'
+import { BarlessTop, LiveDot, PageFrame, PageHeader } from '@/components/PageHeader'
 import { Sheet } from '@/components/Sheet'
 import { PagePluginActions } from '@/features/plugins/PluginActions'
 import { useScope } from '@/features/projects/scope-context'
@@ -81,22 +81,16 @@ export function TaskDetail() {
 
   if (scope.kind !== 'project') return null
   const agentName = (id: string) => agents.data?.agents.find((agent) => agent.id === id)?.name ?? id
-  if (isNotFound(task.error)) return <p className="p-6">{t.tasks.missing}</p>
+  if (isNotFound(task.error)) return <InPlaceOfTask>{t.tasks.missing}</InPlaceOfTask>
   if (!detail) {
     return (
-      <div className="p-6">
+      <InPlaceOfTask>
         <ErrorAlert error={task.error} />
         {!task.isError && t.tasks.loading}
-      </div>
+      </InPlaceOfTask>
     )
   }
-  if (detail.task.projectId !== scope.project.id) {
-    return (
-      <p role="alert" className="p-6">
-        {t.tasks.wrongProject}
-      </p>
-    )
-  }
+  if (detail.task.projectId !== scope.project.id) return <InPlaceOfTask role="alert">{t.tasks.wrongProject}</InPlaceOfTask>
 
   const viewRecord = (stepId: string, recordId?: string) =>
     setParams((previous) => {
@@ -365,6 +359,18 @@ export function TaskDetail() {
         )}
       </Sheet>
     </PageFrame>
+  )
+}
+
+// What is said while there is no task to show. The page has no bar then.
+function InPlaceOfTask({ role, children }: { role?: 'alert'; children: ReactNode }) {
+  return (
+    <>
+      <BarlessTop />
+      <div role={role} className="p-6">
+        {children}
+      </div>
+    </>
   )
 }
 

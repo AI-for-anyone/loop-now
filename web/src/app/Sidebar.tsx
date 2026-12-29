@@ -1,6 +1,6 @@
 import { useId, useMemo, useState } from 'react'
 import { Link } from 'react-router'
-import { LayersIcon, PanelLeftClose, SearchIcon, XIcon } from 'lucide-react'
+import { LayersIcon, SearchIcon, XIcon } from 'lucide-react'
 import type { Schemas } from '@/api/client'
 import { useInboxPending } from '@/api/console-inbox'
 import { BrandWordmark } from '@/components/BrandWordmark'
@@ -26,6 +26,7 @@ import { DropLine } from './left-side/TreeParts'
 import { useActiveTasks } from './left-side/use-active-tasks'
 import { PROJECTS, useLeftTree } from './left-side/use-left-tree'
 import { headingClass } from './left-side/side-row'
+import { besideSideButton, sideButtonLeft } from './side-button'
 import type { WaitingThing } from './left-side/waiting'
 import { WaitingBlock } from './left-side/WaitingBlock'
 import { UserMenu } from './UserMenu'
@@ -35,32 +36,34 @@ const iconButton =
   'inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-[8px] text-sidebar-group outline-none hover:bg-sidebar-hover hover:text-sidebar-fg focus-visible:shadow-focus'
 
 // The left side of the console on a computer (and in the drawer of a narrow window): the desk the page lies on.
-// - Top (fixed): the brand, New and search.
+// - Top (fixed): the brand, New and search. The button that folds this side stands over it, left of the brand (AppLayout).
 // - Middle (the only part that scrolls): what waits for the person, then each project with its tasks under way and its Agents, then the
 //   platform's Agents.
 // - Bottom (fixed): the connection while it is not well, the desktop app's update, and the account with the pages that belong to no project.
 export function Sidebar({
   projects,
   projectsError,
+  windowButtons,
   waiting,
   openWaitingId,
   onOpenWaiting,
   newOpen,
   onNewOpenChange,
   onClose,
-  onCollapse,
   onOpenPalette,
 }: {
   projects: Schemas['Project'][] | undefined
   projectsError?: unknown
+  // The window's own three buttons stand in its top left corner (macOS).
+  windowButtons: boolean
   waiting: WaitingThing[]
   // The thing whose card is open.
   openWaitingId: string | null
   onOpenWaiting: (id: string) => void
   newOpen: boolean
   onNewOpenChange: (open: boolean) => void
+  // In the drawer of a narrow window: closes it.
   onClose?: () => void
-  onCollapse?: () => void
   onOpenPalette: () => void
 }) {
   const [creatingAgent, setCreatingAgent] = useState<Scope | null>(null)
@@ -90,33 +93,26 @@ export function Sidebar({
       <BrandWordmark />
     </Link>
   )
-  const fold = onClose ? (
+  const close = onClose && (
     <button type="button" aria-label={text.closeMenu} title={text.closeMenu} onClick={onClose} className={iconButton}>
       <XIcon aria-hidden="true" className="size-4" strokeWidth={1.75} />
     </button>
-  ) : (
-    onCollapse && (
-      <button type="button" aria-label={text.collapseNav} title={`${text.collapseNav} (${text.sidebarShortcut(mac)})`} onClick={onCollapse} className={iconButton}>
-        <PanelLeftClose aria-hidden="true" className="size-4" strokeWidth={1.75} />
-      </button>
-    )
   )
 
   return (
     <nav aria-label={text.nav} className="flex h-full w-full flex-col bg-sidebar-bg text-sidebar-fg">
-      {/* On macOS the traffic lights are in this strip: the button and the brand stand right of them, and it drags the window. */}
-      <div className={cn('flex h-14 shrink-0 items-center pr-2', desktop ? 'window-drag gap-2 pl-[84px]' : 'justify-between pl-4')}>
-        {desktop ? (
-          <>
-            {fold}
-            {brand}
-          </>
-        ) : (
-          <>
-            {brand}
-            {fold}
-          </>
+      {/* In line with the page's bar. On macOS it drags the window, whose own buttons are in it. */}
+      <div
+        style={{ paddingLeft: close ? (windowButtons ? sideButtonLeft(true) : 16) : besideSideButton(windowButtons) }}
+        className={cn(
+          'flex h-14 shrink-0 items-center gap-2 pt-2 pr-2',
+          desktop && 'window-drag',
+          close && !windowButtons && 'flex-row-reverse justify-between',
+          !windowButtons && 'motion-safe:transition-[padding] motion-safe:duration-200',
         )}
+      >
+        {close}
+        {brand}
       </div>
 
       <div className="flex shrink-0 gap-1 px-2 pb-4">

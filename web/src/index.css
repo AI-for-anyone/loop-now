@@ -202,6 +202,22 @@
       overflow: clip;
       border-radius: 12px;
     }
+    /* The room for the left side's button at the left of the page's first bar (AppLayout sets it while the left side is folded). Only what
+       is on top stands beside the button: below a notice or an empty line nothing needs room. */
+    :root,
+    .desk-sheet > * + *,
+    [data-barless-top] ~ * {
+      --side-room: 0px;
+    }
+    /* That bar moves by itself, in step with the page. A transition of --side-room, which everything in the page inherits, would work out
+       the styles of the whole page anew for every frame. */
+    @media (prefers-reduced-motion: no-preference) {
+      [data-side-room-glides] .side-room {
+        transition:
+          padding-left 200ms cubic-bezier(0.2, 0.8, 0.2, 1),
+          height 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+      }
+    }
     .desk-sheet::after {
       content: '';
       position: absolute;

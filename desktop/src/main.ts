@@ -538,6 +538,7 @@ function run(): void {
     })
     ipcMain.handle(updateDownloadChannel, (event) => (window.trusts(event) ? downloadUpdate() : 'unavailable'))
     ipcMain.handle(updateAutomaticChannel, (event, on: unknown) => (window.trusts(event) && typeof on === 'boolean' ? setAutoUpdate(on) : undefined))
+    ipcMain.on('loop-now:full-screen', (event) => window.trusts(event) && window.tellFullScreen())
     ipcMain.on('loop-now:appearance', (event, raw) => {
       if (!window.trusts(event)) return
       const appearance = parseAppearance(raw)

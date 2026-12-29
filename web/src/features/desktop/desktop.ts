@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useLayoutEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import type { QueryClient } from '@tanstack/react-query'
 import { api, call, type Schemas } from '@/api/client'
@@ -79,6 +79,8 @@ export type DesktopBridge = {
   notify: (notification: DesktopNotification) => void
   setBadge: (count: number) => void
   onNavigate: (listener: (path: string) => void) => () => void
+  // Tells whether the window is in full screen: right away and at every change. Absent in older shells.
+  onFullScreen?: (listener: (on: boolean) => void) => () => void
   // Shows the system's own dialog for a folder or file and resolves to its full path, or null when cancelled. The shell starts the dialog
   // at defaultPath only when it is an absolute path. Absent in shells older than this call.
   pickPath?: (request: PickPathRequest) => Promise<string | null>
@@ -189,6 +191,15 @@ export const inDesktopWindow = () => window.loopNowDesktop !== undefined
 export const hasInsetTitleBar = () => {
   const bridge = window.loopNowDesktop
   return bridge !== undefined && (bridge.platform === undefined || bridge.platform === 'darwin')
+}
+
+// Whether the window's own three buttons stand in the page's top left corner: on macOS, except in full screen, where the system puts them
+// away. A shell older than onFullScreen never says so, and their place stays free.
+export function useWindowButtons(): boolean {
+  const [fullScreen, setFullScreen] = useState(false)
+  // Before the first frame, so that nothing moves over when a page loads in full screen.
+  useLayoutEffect(() => window.loopNowDesktop?.onFullScreen?.(setFullScreen), [])
+  return hasInsetTitleBar() && !fullScreen
 }
 
 // The shell's system dialog for a folder or file; undefined in a browser (a browser never gives a page a full path, so paths are typed
