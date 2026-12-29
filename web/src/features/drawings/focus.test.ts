@@ -50,7 +50,20 @@ it('goes to a window of the editor that opened without it, so that Escape closes
   expect(document.querySelector('.Modal__content')).toHaveFocus()
 })
 
+it('leaves the drawing for a window that opened over it: a key would change what is behind the window', async () => {
+  drawing.focus()
+  press(drawing)
+  await frames()
+  expect(document.querySelector('.Modal__content')).toHaveFocus()
+  const button = document.querySelector('button')!
+  button.focus()
+  press(button)
+  await frames()
+  expect(button).toHaveFocus()
+})
+
 it('stays where the person is: in a field of the editor, or in their message', async () => {
+  document.querySelector('.excalidraw-modal-container')!.remove()
   field.focus()
   press(field)
   await frames()

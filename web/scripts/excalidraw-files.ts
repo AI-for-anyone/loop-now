@@ -1,9 +1,10 @@
 // The drawing editor's package (features/drawings) in the build: its fonts, served from Loop Now's own address, and its code without the
-// one other address it would ask when a font is missing here and without the pages a drawing can carry. The folder carries the version, so
-// the files may be cached forever.
+// one other address it would ask when a font is missing here and without the pages a drawing can carry, and with windows that fit into Loop
+// Now. The folder carries the version, so the files may be cached forever.
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Plugin } from 'vite'
+import { drawingEditorTexts } from '../src/i18n/zh-CN/drawing-editor.ts'
 
 const webDir = join(import.meta.dirname, '..')
 export const packageDir = join(webDir, 'node_modules/@excalidraw/excalidraw')
@@ -74,6 +75,42 @@ export function withoutStrangersPages(code: string): string {
   return own
 }
 
+// The window with the shortcuts begins with links to Excalidraw's own sites, and has nothing to close it with. A button for that comes in
+// place of the links. They cannot just be hidden: a window gives the keys to the second thing in it that can be pressed, and when that is a
+// hidden link they stay with the drawing behind the window, where Backspace deletes what is chosen. Two names of keys are in it in English
+// only.
+export function withOwnHelp(code: string): string {
+  if (!code.includes('className:"HelpDialog"')) return code
+  const links = /([\w$]+)=\(\)=>[\w$]+\("div",\{className:"HelpDialog__header"/.exec(code)?.[1]
+  const [start, text, first] = /([\w$]+)\("helpDialog\.title"\),className:"HelpDialog",children:\[[\w$]+\(([\w$]+),\{\}\),/.exec(code) ?? []
+  if (!start || !links || first !== links) throw new Error('@excalidraw/excalidraw builds its help window in a new way: change withOwnHelp (scripts/excalidraw-files.ts)')
+  return code
+    .replace(start, `${text}("helpDialog.title"),className:"HelpDialog",showCloseButton:!0,children:[`)
+    .replaceAll('+Arrow Key")', `+"+${text}("keys.arrows",null,"Arrow Key"))`)
+    .replace('`Wheel+${', `\`\${${text}("keys.wheel",null,"Wheel")}+\${`)
+}
+
+// As the editor tells a phone, but of the page.
+const smallPage = 'matchMedia("(max-width: 599px), (max-height: 499px) and (max-width: 999px)").matches'
+
+// A narrow editor takes on the look of a phone, and gives it to its windows. But those lie over the whole page, which is wide when the
+// editor is in the panel beside a conversation: a small question would fill the screen.
+export function withWindowsForThePage(code: string): string {
+  if (!code.includes('"Dialog--fullscreen"')) return code
+  const own = code
+    .replace(/([\w$]+)=[\w$]+\(\)\.formFactor==="phone"(?=;(?:(?!formFactor)[\s\S])*?\{"Dialog--fullscreen":\1\})/, `$&&&${smallPage}`)
+    .replace(/classList\.toggle\("excalidraw--mobile",[\w$]+\.formFactor==="phone"/, `$&&&${smallPage}`)
+  if (own.split(smallPage).length !== 3) throw new Error('@excalidraw/excalidraw sizes its windows in a new way: change withWindowsForThePage (scripts/excalidraw-files.ts)')
+  return own
+}
+
+// The package's Chinese, with the texts it lacks.
+export function withAllChinese(code: string): string {
+  const texts = /([\w$]+) as default\b/.exec(code)?.[1]
+  if (!texts) throw new Error('@excalidraw/excalidraw keeps its Chinese in a new way: change withAllChinese (scripts/excalidraw-files.ts)')
+  return `${code}\n;(function fill(into,from){for(const key in from)typeof from[key]==="string"?into[key]||=from[key]:fill(into[key]||={},from[key])})(${texts},${JSON.stringify(drawingEditorTexts)});`
+}
+
 // The files of the package that its background workers load and the editor does too. In the build they have to stay in a file of their own:
 // together with the editor, a worker would load the editor as well, which needs a page, and not start.
 export function workerBase(): string[] {
@@ -95,8 +132,9 @@ export function excalidrawCode(): Plugin {
     name: 'loop-now-excalidraw-code',
     config: () => ({ define: { 'import.meta.env.VITE_LOOP_NOW_DRAWING_FILES': JSON.stringify(excalidrawFolder) } }),
     transform(code, id) {
-      if (inPackage(id) === undefined) return null
-      const own = withoutStrangersPages(withoutOtherSites(code))
+      const file = inPackage(id)
+      if (file === undefined) return null
+      const own = file.startsWith('locales/zh-CN-') ? withAllChinese(code) : [withoutOtherSites, withoutStrangersPages, withOwnHelp, withWindowsForThePage].reduce((text, change) => change(text), code)
       return own === code ? null : { code: own, map: null }
     },
   }
