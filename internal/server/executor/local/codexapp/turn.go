@@ -70,12 +70,15 @@ type turn struct {
 	finished      bool
 	// goal: this follows the thread's goal (see Client.RunGoal). goalSet reports that Codex answered the request that
 	// set it, goalStatus is its status since then, grace waits for Codex's next turn and pausing reports that a stop
-	// asked Codex to pause the goal.
+	// asked Codex to pause the goal. Until Codex has answered that (unpaused), the turn does not end: held is how it
+	// will, once it is over.
 	goal        bool
 	goalSet     bool
 	goalStatus  string
 	grace       *time.Timer
 	pausing     bool
+	unpaused    bool
+	held        *runturn.Result
 	result      runturn.Result
 	text        strings.Builder
 	lastMessage string          // the agent message item text was last streamed for
@@ -274,11 +277,10 @@ func (c *Client) Interrupt() error {
 	}
 	t.interruptWanted = true
 	sent := t.sent
-	// A stopped goal is paused even when Codex ends the interrupted turn before the pause goes out: Codex leaves the
-	// goal of an interrupted turn active.
+	// Codex leaves the goal of an interrupted turn active, so a stopped goal is paused too, whenever its turn ends.
 	pause := t.goal && sent && !t.pausing
 	if pause {
-		t.pausing = true
+		t.pausing, t.unpaused = true, true
 	}
 	if !sent {
 		// Its request has not gone out yet, and now will not.
@@ -288,10 +290,11 @@ func (c *Client) Interrupt() error {
 	if !sent {
 		return nil
 	}
-	t.sendInterrupt()
+	// The pause goes first: Codex may end the turn before this goroutine goes on from sending the interrupt.
 	if pause {
 		t.pauseGoal()
 	}
+	t.sendInterrupt()
 	return nil
 }
 
@@ -351,7 +354,7 @@ func (t *turn) started(id string, active bool) {
 // sendInterrupt sends turn/interrupt, once for each turn of Codex, when it is wanted and the turn's id is known.
 func (t *turn) sendInterrupt() {
 	t.mu.Lock()
-	if !t.interruptWanted || t.interruptedID == t.id || t.id == "" || t.finished {
+	if !t.interruptWanted || t.interruptedID == t.id || t.id == "" || t.finished || t.held != nil {
 		t.mu.Unlock()
 		return
 	}
@@ -644,14 +647,20 @@ func (t *turn) fail(code, msg string) {
 
 // exited ends the turn when the process exits during it.
 func (t *turn) exited() {
+	t.mu.Lock()
+	t.unpaused = false // there will be no answer
+	if t.held != nil {
+		t.finishLocked(*t.held)
+	}
+	t.mu.Unlock()
 	t.fail(executor.ErrRuntimeExited, "The Codex process exited.")
 }
 
-// over reports that the turn has ended.
+// over reports that the turn has ended, also when its reply still waits for the goal to be paused.
 func (t *turn) over() bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return t.finished
+	return t.finished || t.held != nil
 }
 
 func (t *turn) finish(r runturn.Result) {
@@ -660,9 +669,16 @@ func (t *turn) finish(r runturn.Result) {
 	t.finishLocked(r)
 }
 
-// finishLocked is finish with t.mu held.
+// finishLocked is finish with t.mu held. The reply to a stopped goal ends once Codex has paused the goal: whatever is
+// sent after the reply finds it paused.
 func (t *turn) finishLocked(r runturn.Result) {
 	if t.finished {
+		return
+	}
+	if t.unpaused {
+		if t.held == nil {
+			t.held = &r
+		}
 		return
 	}
 	t.finished = true
