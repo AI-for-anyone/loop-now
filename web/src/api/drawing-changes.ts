@@ -11,6 +11,7 @@ const keys = {
 const at = (drawingId: string) => ({ params: { path: { drawingId } } })
 
 export const createDrawing = (projectId: string, body: Schemas['DrawingInput']) => call(api.POST('/projects/{projectId}/drawings', { params: { path: { projectId } }, body }))
+export const createProgressDrawing = (projectId: string) => call(api.POST('/projects/{projectId}/progress-drawing', { params: { path: { projectId } } }))
 export const deleteDrawing = (drawingId: string) => call(api.DELETE('/drawings/{drawingId}', at(drawingId)))
 export const undeleteDrawing = (drawingId: string) => call(api.POST('/drawings/{drawingId}/undelete', at(drawingId)))
 

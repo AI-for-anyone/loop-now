@@ -5,6 +5,8 @@ import type { Drawing } from '@/api/drawings'
 export interface DrawingActions {
   open: (drawingId: string) => void
   create: (projectId: string) => void
+  // The progress drawing of a project that has none.
+  createProgress: (projectId: string) => void
   // Makes a drawing of a dropped .excalidraw file.
   importFile: (projectId: string, file: File) => void
   duplicate: (drawing: Drawing) => void

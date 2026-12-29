@@ -1,13 +1,15 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useDrawing } from '@/api/drawings'
 import { Button } from '@/components/ui/button'
 import { t } from '@/i18n'
 import { drawingText } from '@/i18n/drawing-parts'
 import { usePhoneShell } from '@/lib/use-media-query'
+import { cn } from '@/lib/utils'
 import { useDrawingActions } from './actions'
 import { AgentsDrawing } from './AgentsDrawing'
 import { later } from './later'
 import { useDrawingSession } from './sessions'
+import { TaskSlip } from './TaskSlip'
 import { useLookAtDrawing } from './use-seen-drawings'
 
 const text = drawingText.state
@@ -38,6 +40,7 @@ export function DrawingView({ drawingId, shown = true, back }: { drawingId: stri
   const listed = useDrawing(drawingId)
   const actions = useDrawingActions()
   const phone = usePhoneShell()
+  const [taskId, setTaskId] = useState<string | null>(null)
   useLookAtDrawing(listed, shown)
 
   // One that was gone and is in the list again (undone here or elsewhere, its file moved back) opens again.
@@ -74,6 +77,7 @@ export function DrawingView({ drawingId, shown = true, back }: { drawingId: stri
         name={drawing?.name ?? state.content.drawing.name}
         viewOnly={phone}
         onImport={(file) => actions.importFile(state.content!.drawing.projectId, file)}
+        onTask={setTaskId}
       />
       {/* At the top right; below the editor's toolbar and its hint where they, in the middle, leave too little room beside it. */}
       <div className="@container pointer-events-none absolute inset-x-0 top-0 z-10">
@@ -81,6 +85,13 @@ export function DrawingView({ drawingId, shown = true, back }: { drawingId: stri
           <AgentsDrawing agents={state.agentsDrawing} />
         </div>
       </div>
+      {taskId && (
+        <div className="@container pointer-events-none absolute inset-x-0 bottom-0 z-10">
+          <div className={cn('flex justify-center px-3 pb-3', !phone && 'pb-[68px] @min-[1100px]:pb-4')}>
+            <TaskSlip key={taskId} taskId={taskId} changedAt={drawing?.updatedBy.kind === 'platform' ? drawing.updatedAt : undefined} />
+          </div>
+        </div>
+      )}
     </div>
   )
 }

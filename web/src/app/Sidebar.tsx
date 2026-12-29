@@ -85,12 +85,14 @@ export function Sidebar({
   const asking = useMemo(() => askingTasks(pending?.questions ?? []), [pending])
   const waitingProjects = useMemo(() => new Set((pending?.questions ?? []).flatMap(({ projectId }) => (projectId ? [projectId] : []))), [pending])
 
-  const { create } = useDrawingActions()
-  const createDrawing = (projectId: string) => {
+  const { create, createProgress } = useDrawingActions()
+  const makeWith = (make: (projectId: string) => void) => (projectId: string) => {
     onClose?.()
     tree.showDrawings(projectId, true)
-    create(projectId)
+    make(projectId)
   }
+  const createDrawing = makeWith(create)
+  const createProgressDrawing = makeWith(createProgress)
 
   const offline = !projects && (!reachable || isUnreachable(projectsError))
   const showWaiting = !offline && waiting.length > 0
@@ -199,6 +201,7 @@ export function Sidebar({
                       onToggle={tree.toggleProject}
                       onCreateAgent={(target) => setCreatingAgent({ kind: 'project', project: target })}
                       onCreateDrawing={createDrawing}
+                      onCreateProgress={tree.lacksProgress(project.id) ? createProgressDrawing : undefined}
                       onSelect={onClose}
                     >
                       <TaskRows

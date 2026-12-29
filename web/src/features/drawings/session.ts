@@ -13,7 +13,8 @@ export interface EditorPort {
   elements: () => readonly DrawingElement[]
   appState: () => DrawingAppState
   files: () => Readonly<Record<string, { mimeType: string; dataURL: string }>>
-  // Merges what others changed, element by element. Undoable: ⌘Z takes it back.
+  // Merges what others changed, element by element. Undoable: ⌘Z takes it back. So it does with what Agents and programs did, not with
+  // what another person drew, and not with what Loop Now keeps up to date itself.
   apply: (change: { elements: readonly DrawingElement[]; appState: DrawingAppState | null; undoable: boolean }) => void
   addFiles: (files: PictureFile[]) => void
 }
@@ -229,7 +230,7 @@ export class DrawingSession {
       }
       this.revision = data.revision
       if (data.clientId === this.clientId) data.elements.forEach((element) => this.savedElements.set(element.id, keyOf(element)))
-      else this.apply(data.elements, data.appState, data.by.kind !== 'person' || data.restoredVersionId !== null)
+      else this.apply(data.elements, data.appState, data.by.kind === 'agent' || data.by.kind === 'file' || data.restoredVersionId !== null)
     }
   }
 

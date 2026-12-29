@@ -72,6 +72,8 @@ export const drawingParts = {
     toProject: (project: string) => `在 Loop Now 打开 ${project}`,
     title: (name: string, project: string) => `${name} · ${project}`,
   },
+  // The slip about the task of a chosen card.
+  task: { label: '这张卡片的任务', gone: '这个任务已经不在了。' },
   editor: (name: string) => `画板 ${name}`,
   view: (name: string) => `画板 ${name}，只能看`,
 }

@@ -116,6 +116,12 @@ function PanelNote({
   )
 }
 
+// The mark of the drawing in a tab.
+function DrawingIcon({ tab, className }: { tab: PanelTab; className: string }) {
+  const drawings = useContext(DrawingListContext)
+  return <DrawingTabIcon progress={tab.kind === 'drawing' && drawings?.some(({ id, progress }) => id === tab.drawingId && progress)} className={className} />
+}
+
 // The open files on a phone: a chip that says which one of them this is, and a sheet to change to another one or close one. With one file
 // left there is nothing to choose, and both go away.
 function PhoneTabs({
@@ -164,7 +170,7 @@ function PhoneTabs({
                 {tab.kind === 'file' ? (
                   <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: fileCardAppearance(tab.file.path).color }} aria-hidden="true" />
                 ) : (
-                  <DrawingTabIcon className="-mx-1 size-4 text-ink-500" />
+                  <DrawingIcon tab={tab} className="-mx-1 size-4 text-ink-500" />
                 )}
                 <span className="min-w-0">
                   <span className={cn('block truncate text-[15px] text-ink', index === activeIndex && 'font-semibold')}>{nameOf(tab)}</span>
@@ -230,7 +236,7 @@ function PanelTabItem({
         className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-[6px] text-left text-[13px] font-medium outline-none focus-visible:shadow-focus"
       >
         {Icon && <Icon className="size-[15px] shrink-0" strokeWidth={1.75} aria-hidden="true" />}
-        {tab.kind === 'drawing' && <DrawingTabIcon className="size-[15px]" />}
+        {tab.kind === 'drawing' && <DrawingIcon tab={tab} className="size-[15px]" />}
         {tab.kind === 'file' && (
           <span className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: fileCardAppearance(tab.file.path).color }} aria-hidden="true" />
         )}

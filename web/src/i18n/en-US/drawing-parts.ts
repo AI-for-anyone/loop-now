@@ -73,6 +73,8 @@ export const drawingParts: DrawingMessages = {
     toProject: (project) => `Open ${project} in Loop Now`,
     title: (name, project) => `${name} · ${project}`,
   },
+  // The slip about the task of a chosen card.
+  task: { label: 'The task of this card', gone: 'This task is not there any more.' },
   editor: (name) => `Drawing ${name}`,
   view: (name) => `Drawing ${name}, to look at`,
 }
