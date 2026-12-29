@@ -446,7 +446,7 @@
             "priority",
             "ultrafast"
           ],
-          "description": "Codex speed tier (default is Standard, priority is Fast); only openai-codex models take it"
+          "description": "Speed of a Codex Agent (default is Standard, priority is Fast); a codex-cli model takes the ones it lists (serviceTiers in model list), an openai-codex model any"
         }
       ],
       "constraints": [
@@ -1262,7 +1262,7 @@
             "priority",
             "ultrafast"
           ],
-          "description": "Codex speed tier (default is Standard, priority is Fast); only openai-codex models take it"
+          "description": "Speed of a Codex Agent (default is Standard, priority is Fast); a codex-cli model takes the ones it lists (serviceTiers in model list), an openai-codex model any"
         },
         {
           "name": "clear-working-dir",
@@ -1283,7 +1283,7 @@
           "type": "bool",
           "required": false,
           "repeatable": false,
-          "description": "Go back to Standard"
+          "description": "Choose no speed: codex-cli runs at the one in the person's own Codex settings, openai-codex at Standard"
         }
       ],
       "constraints": [

@@ -102,14 +102,14 @@ var agentSettingFlags = []cli.Flag{
 	{Name: "use-local-config", Type: cli.TypeEnum, Values: []string{"true", "false"}, Description: "Whether the CLI uses this computer's own configuration and login (true) or Loop Now's (false)"},
 	{Name: "permission-mode", Type: cli.TypeEnum, Values: permissionModes, Description: "How much the runtime may do without asking; a Pi model only takes full; without it, create takes the default from permission settings"},
 	{Name: "thinking-level", Type: cli.TypeEnum, Values: thinkingLevels, Description: "Thinking level; it must be one the model supports (checked by the server); without it, create uses the model's default"},
-	{Name: "service-tier", Type: cli.TypeEnum, Values: serviceTiers, Description: "Codex speed tier (default is Standard, priority is Fast); only openai-codex models take it"},
+	{Name: "service-tier", Type: cli.TypeEnum, Values: serviceTiers, Description: "Speed of a Codex Agent (default is Standard, priority is Fast); a codex-cli model takes the ones it lists (serviceTiers in model list), an openai-codex model any"},
 }
 
 // agentClearFlags reset a setting on agent update, sending null.
 var agentClearFlags = []cli.Flag{
 	{Name: "clear-working-dir", Type: cli.TypeBool, Description: "Remove the working folder"},
 	{Name: "clear-thinking-level", Type: cli.TypeBool, Description: "Go back to the model's default thinking level"},
-	{Name: "clear-service-tier", Type: cli.TypeBool, Description: "Go back to Standard"},
+	{Name: "clear-service-tier", Type: cli.TypeBool, Description: "Choose no speed: codex-cli runs at the one in the person's own Codex settings, openai-codex at Standard"},
 }
 
 var agentClearConstraints = []cli.Constraint{
