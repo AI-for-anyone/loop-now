@@ -54,7 +54,8 @@ describe('Layout', () => {
     const basic = region('Basics')
     await user.click(within(basic).getByRole('button', { name: 'Copy' }))
     await expect(navigator.clipboard.readText()).resolves.toBe(agent.id)
-    expect(within(basic).getByRole('button', { name: 'Copied' })).toBeInTheDocument()
+    // The page redraws after the clipboard has the text, not in the same moment.
+    expect(await within(basic).findByRole('button', { name: 'Copied' })).toBeInTheDocument()
   })
 
   // jsdom does no layout, so we can only confirm that the scroll area is a positioning

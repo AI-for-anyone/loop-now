@@ -48,7 +48,8 @@ it('Source swaps the drawing for the source code in place and back; Copy copies 
 
   await user.click(screen.getByRole('button', { name: 'Copy' }))
   await expect(navigator.clipboard.readText()).resolves.toBe(source)
-  expect(screen.getByRole('button', { name: 'Copied' })).toBeVisible()
+  // The page redraws after the clipboard has the text, not in the same moment.
+  expect(await screen.findByRole('button', { name: 'Copied' })).toBeVisible()
 })
 
 it('draws at its natural size and never wider; a wide diagram shrinks to 70% at most, then scrolls sideways', async () => {
