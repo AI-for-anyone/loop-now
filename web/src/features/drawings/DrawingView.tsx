@@ -1,10 +1,11 @@
-import { lazy, Suspense, useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { useDrawing } from '@/api/drawings'
 import { Button } from '@/components/ui/button'
 import { t } from '@/i18n'
 import { drawingText } from '@/i18n/drawing-parts'
 import { usePhoneShell } from '@/lib/use-media-query'
 import { useDrawingActions } from './actions'
+import { later } from './later'
 import { useDrawingSession } from './sessions'
 
 const text = drawingText.state
@@ -24,13 +25,14 @@ export function DrawingNote({ title, hint, children }: { title: string; hint?: s
 
 export const Loading = () => <p className="grid h-full place-items-center text-[13px] text-ink-500">{text.loading}</p>
 
-// The editor is large and comes with the first drawing that is opened.
-const DrawingEditor = lazy(() => import('./editor/DrawingEditor').catch(() => ({ default: () => <DrawingNote title={t.drawings.toolsFailed} /> })))
+// The editor is large and comes with the first drawing that is opened, at the same time as what is in it.
+const useEditor = later(() => import('./editor/DrawingEditor'))
 
 // One drawing, wherever it is shown: the editor, or what is to say in its place. On a phone, and in a window as narrow as one, drawings are
 // for looking. back: the way out of a page that has only the drawing.
 export function DrawingView({ drawingId, back }: { drawingId: string; back?: ReactNode }) {
   const { session, state } = useDrawingSession(drawingId)
+  const editor = useEditor()
   const listed = useDrawing(drawingId)
   const actions = useDrawingActions()
   const phone = usePhoneShell()
@@ -58,17 +60,17 @@ export function DrawingView({ drawingId, back }: { drawingId: string; back?: Rea
     )
   if (state.phase === 'unreadable') return <DrawingNote title={text.unreadable} hint={drawing ? text.unreadableHint(drawing.path) : undefined}>{back}</DrawingNote>
   if (state.phase === 'too_large') return <DrawingNote title={text.tooLarge} hint={drawing ? text.tooLargeHint(drawing.path) : undefined}>{back}</DrawingNote>
+  if (editor === 'failed') return <DrawingNote title={t.drawings.toolsFailed}>{back}</DrawingNote>
   if (!session || !state.content) return state.phase === 'waiting' ? <DrawingNote title={text.waiting} /> : <Loading />
+  if (!editor) return <Loading />
   return (
-    <Suspense fallback={<Loading />}>
-      <DrawingEditor
-        session={session}
-        content={state.content}
-        name={drawing?.name ?? state.content.drawing.name}
-        viewOnly={phone}
-        onImport={(file) => actions.importFile(state.content!.drawing.projectId, file)}
-      />
-    </Suspense>
+    <editor.default
+      session={session}
+      content={state.content}
+      name={drawing?.name ?? state.content.drawing.name}
+      viewOnly={phone}
+      onImport={(file) => actions.importFile(state.content!.drawing.projectId, file)}
+    />
   )
 }
 
