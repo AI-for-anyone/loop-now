@@ -2424,6 +2424,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/projects/{projectId}/progress-drawing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The project's progress drawing, which is made when there is none
+         * @description Loop Now makes it by itself with the project's first task and then keeps it in step with the tasks. This is for a
+         *     project without tasks, and for one whose progress drawing was deleted: Loop Now does not make that again by itself. The
+         *     rows, the words and the planned cards are those from before. It is called Progress, or the Chinese word for
+         *     it when most of its words are Chinese; a taken name gets a number.
+         */
+        post: operations["makeProgressDrawing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/drawings/{drawingId}": {
         parameters: {
             query?: never;
@@ -9819,10 +9844,10 @@ export interface components {
         /** @description Who changed a drawing */
         DrawingActor: {
             /**
-             * @description person, someone in the console; agent, an Agent with its drawing tools; file, the file was changed from outside (an Agent's other tools, git, another program)
+             * @description person, someone in the console; agent, an Agent with its drawing tools; file, the file was changed from outside (an Agent's other tools, git, another program); platform, Loop Now itself, which keeps the project's progress drawing (Drawing.progress)
              * @enum {string}
              */
-            kind: "person" | "agent" | "file";
+            kind: "person" | "agent" | "file" | "platform";
             /**
              * Format: uuid
              * @description The Agent when kind is agent
@@ -9859,6 +9884,11 @@ export interface components {
              *     Such a file is never written. It can be renamed and deleted, which moves it as it is.
              */
             readable: boolean;
+            /**
+             * @description This is the project's progress drawing: Loop Now keeps it in step with the project's tasks. A project has at most
+             *     one. It is a drawing like any other, for people and Agents; a copy of it is an ordinary one.
+             */
+            progress: boolean;
         };
         DrawingList: {
             /** @description Last changed first */
@@ -9900,6 +9930,20 @@ export interface components {
             isDeleted?: boolean;
             /** @description When it was last changed, in milliseconds since 1970 */
             updated?: number;
+            /**
+             * @description What programs keep with an element; the editor keeps it as it is, also in a copy. `loopNow.task` is on every element of
+             *     the card of a task: the task's id.
+             */
+            customData?: ({
+                loopNow?: {
+                    /** Format: uuid */
+                    task?: string;
+                } & {
+                    [key: string]: unknown;
+                };
+            } & {
+                [key: string]: unknown;
+            }) | null;
         } & {
             [key: string]: unknown;
         };
@@ -9978,6 +10022,133 @@ export interface components {
             /** @description Who changed it last */
             updatedBy: components["schemas"]["DrawingActor"];
             elementCount: number;
+        };
+        /** @description The drawing the progress is drawn in; `![<name>](<address>)` on a line of its own shows it in a reply */
+        ProgressDrawing: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @description `/drawings/<id>` */
+            address: string;
+        };
+        ProgressHeading: {
+            /** @description A name for it that stays when its title changes */
+            id: string;
+            /** @description As it reads in the drawing, without a count */
+            title: string;
+        };
+        /** @description A card of the progress drawing, as it reads there now */
+        ProgressCard: {
+            /** @description The id the Manager gave it as a planned card; null for one that came with its task */
+            id: string | null;
+            /** @description The number of its task; null for a card without one */
+            task: number | null;
+            /** Format: uuid */
+            taskId: string | null;
+            /**
+             * @description Of its task: doing, under way; waiting, a question or an approval waits for the person; blocked; done. planned, a card without a task.
+             * @enum {string}
+             */
+            state: "doing" | "waiting" | "blocked" | "done" | "planned";
+            /** @description Its words, without the task's number */
+            text: string;
+            /** @description The id of its row; null when it stands in none */
+            row: string | null;
+            /** @description The id of its column: one of the Manager's own, or done, doing or next */
+            column: string;
+            /** @description Someone moved it; it stays there until its column changes */
+            moved: boolean;
+            /** @description Someone deleted it in the drawing; it is not drawn again */
+            deleted: boolean;
+            /** @description The Manager hid it */
+            hidden: boolean;
+        };
+        /** @description A text somebody else than the platform wrote on the progress drawing */
+        ProgressNote: {
+            text: string;
+            by: components["schemas"]["DrawingActor"];
+            /** @description The id of the planned card it stands at */
+            card: string | null;
+            /** @description The number of the task whose card it stands at */
+            task: number | null;
+            /** @description The id of the row it stands in; null when it stands in none, or outside of the table */
+            row: string | null;
+            /** @description The id of the column it stands in; null when it stands outside of the table */
+            column: string | null;
+        };
+        /** @description What the project's progress drawing says */
+        ProgressBoard: {
+            /** @description Null when there is none, because the project had no task yet or because it was deleted. Loop Now does not make a deleted one again by itself (ProgressChange.create does). */
+            drawing: null | components["schemas"]["ProgressDrawing"];
+            title: string;
+            /** @description The words before the time in the line below the title; empty without any */
+            note: string;
+            /**
+             * @description The language of the platform's own words in it
+             * @enum {string}
+             */
+            language: "zh" | "en";
+            /** @description From left to right: the Manager's own, then done, doing and next, which are always there */
+            columns: components["schemas"]["ProgressHeading"][];
+            rows: components["schemas"]["ProgressHeading"][];
+            cards: components["schemas"]["ProgressCard"][];
+            notes: components["schemas"]["ProgressNote"][];
+        };
+        /**
+         * @description What to change about one card, named by `task` or by `id`. An `id` that is not there yet makes a planned card, which
+         *     has to have a text and stands in next unless `column` says otherwise. What is not given stays.
+         */
+        ProgressCardInput: {
+            /** @description The number of a task of the project */
+            task?: number;
+            /** @description The id of a planned card */
+            id?: string;
+            /** @description Its words, without the task's number; empty gives a task's card the task's title again */
+            text?: string;
+            /** @description By its title or its id; one that is not there is made, as the last. Empty takes the card out of its row. */
+            row?: string;
+            /**
+             * @description The id of a column of the Manager's own, or for a card without a task also done, doing or next. Empty: the column
+             *     its state belongs to.
+             */
+            column?: string;
+            /** @description Whether it is left out of the drawing; false also draws one again that someone deleted there */
+            hidden?: boolean;
+            /** @description Forget a card without a task */
+            remove?: boolean;
+        };
+        /** @description Puts all cards of one column into another. From a column of the Manager's own to done means that they stand where their state belongs. */
+        ProgressMove: {
+            from: string;
+            to: string;
+        };
+        /** @description What to change on the progress drawing; what is not named stays */
+        ProgressChange: {
+            /** @description Empty: the project's name and the word for progress */
+            title?: string;
+            /** @description Stands before the time in the line below the title; empty: none */
+            note?: string;
+            /**
+             * @description Of the platform's own words; auto, the default, follows the words on the cards
+             * @enum {string}
+             */
+            language?: "zh" | "en" | "auto";
+            /**
+             * @description The Manager's own columns, from left to right, all of them: one that is not in the list goes, and its cards stand where
+             *     their state belongs. done, doing and next, which always follow them, may be in it at the end to give them a title; an
+             *     empty title gives them their own again. At most 6 of the Manager's own.
+             */
+            columns?: components["schemas"]["ProgressHeading"][];
+            /** @description All rows from top to bottom; the cards of one that is not in the list stand in none */
+            rows?: components["schemas"]["ProgressHeading"][];
+            cards?: components["schemas"]["ProgressCardInput"][];
+            move?: components["schemas"]["ProgressMove"][];
+            /** @description true makes the drawing again after it was deleted; without any effect while there is one */
+            create?: boolean;
+        };
+        ProgressResult: {
+            /** @description The drawing, up to date with the change; null when it was deleted and create was not given (the change is kept) */
+            drawing: null | components["schemas"]["ProgressDrawing"];
         };
         DrawingVersionList: {
             /** @description Newest first */
@@ -10663,6 +10834,16 @@ export interface components {
             /** Format: uuid */
             sourceInboxMessageId?: string | null;
             workspace?: null | components["schemas"]["TaskWorkspaceInput"];
+            progress?: null | components["schemas"]["TaskProgressInput"];
+        };
+        /** @description The task's card in the project's progress drawing; saved together with the task. Without it the card has the task's title and stands in no row. */
+        TaskProgressInput: {
+            /** @description The row the card stands in, by its title or its id. One that is not there is made, as the last. */
+            row?: string;
+            /** @description The words on the card, without the task's number */
+            text?: string;
+            /** @description The id of a planned card (ProgressCardInput.id), which becomes this task's. It keeps its row and its words unless row or text say something else. */
+            card?: string;
         };
         /** @description A workspace for the task, made while the task prepares; every step works in it. A folder inside a git work tree gets a git worktree on a new branch (git mode); any other folder is copied and the copy is worked in, so the original is never written (copy mode). */
         TaskWorkspaceInput: {
@@ -17099,6 +17280,34 @@ export interface operations {
             409: components["responses"]["Conflict"];
             413: components["responses"]["PayloadTooLarge"];
             422: components["responses"]["ValidationFailed"];
+        };
+    };
+    makeProgressDrawing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The progress drawing */
+            200: {
+                headers: {
+                    "Loop-Now-Request-Id": components["headers"]["RequestId"];
+                    "Loop-Now-Version": components["headers"]["Version"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Drawing"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     getDrawing: {

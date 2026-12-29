@@ -22,6 +22,7 @@ export function makeDrawing(overrides: Partial<Drawing> = {}): Drawing {
     updatedBy: person,
     elementCount: 1,
     readable: true,
+    progress: false,
     ...overrides,
   }
 }

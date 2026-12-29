@@ -42,7 +42,7 @@ export const drawingParts = {
     title: (name: string) => `“${name}”的历史版本`,
     empty: '还没有历史版本。画的时候，每隔几分钟会留一份。',
     list: '历史版本',
-    by: { person: '你', agent: (name: string | null) => name ?? '一个 Agent', file: '从外面改的' },
+    by: { person: '你', agent: (name: string | null) => name ?? '一个 Agent', file: '从外面改的', platform: 'Loop Now' },
     at: (time: string) => formatDayClock(time),
     elements: (count: number) => `${count} 个元素`,
     restore: '恢复到这一版',
