@@ -189,7 +189,7 @@ function RowMenu({
 // say. All of it is about the Agent's own conversation. The status in words, what it does now or did last, and the tasks it works in are in
 // the tooltip and in the row's name for screen readers. The face has its color only while the Agent works on a reply, together with the
 // spinner at the right; which Agent is shown is told by the row's ground alone. The ⋯ button takes the place of the status while the pointer
-// is on the row, or the focus by keyboard. The li is a row of a reorderable list (data-reorder-item, see app/sidebar-drag.ts).
+// is on the row, or the focus by keyboard; on a touch screen it is always there, beside the status. The li is a row of a reorderable list (data-reorder-item, see app/sidebar-drag.ts).
 export function AgentRow({
   agent,
   scope,
@@ -236,7 +236,7 @@ export function AgentRow({
         title={words.join('\n')}
         data-tone={state.tone}
         {...handle}
-        className={cn(sideRowClass(current), !current && (menuOpen ? 'bg-sidebar-hover' : 'group-hover/agent:bg-sidebar-hover'))}
+        className={cn(sideRowClass(current), 'pointer-coarse:pr-8', !current && (menuOpen ? 'bg-sidebar-hover' : 'group-hover/agent:bg-sidebar-hover'))}
       >
         <AgentAvatar size="xs" id={agent.id} mood={agentMood(agent)} className={cn(state.tone !== 'busy' && 'grayscale', !current && state.tone === 'rest' && 'opacity-75')} />
         <RowName tone={state.tone} current={current}>
@@ -247,7 +247,7 @@ export function AgentRow({
             </span>
           )}
         </RowName>
-        <span className={cn('transition-opacity group-hover/agent:opacity-0 group-has-[:focus-visible]/agent:opacity-0', menuOpen && 'opacity-0')}>
+        <span className={cn('transition-opacity not-pointer-coarse:group-hover/agent:opacity-0 not-pointer-coarse:group-has-[:focus-visible]/agent:opacity-0', menuOpen && 'not-pointer-coarse:opacity-0')}>
           <RowStatus
             state={state}
             count={agent.backgroundTaskCount}
@@ -267,7 +267,7 @@ export function AgentRow({
         open={menuOpen}
         onOpenChange={setMenuOpen}
         onSelect={onSelect}
-        className={cn('absolute top-1 right-1 size-6 rounded-[4px]', menuOpen ? 'opacity-100' : 'opacity-0 group-hover/agent:opacity-100 group-has-[:focus-visible]/agent:opacity-100')}
+        className={cn('absolute top-1 right-1 size-6 rounded-[4px]', menuOpen ? 'opacity-100' : 'opacity-0 pointer-coarse:opacity-100 group-hover/agent:opacity-100 group-has-[:focus-visible]/agent:opacity-100')}
       >
         {menu}
       </RowMenu>

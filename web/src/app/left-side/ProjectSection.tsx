@@ -138,7 +138,8 @@ export function ProjectSection({
     <li data-reorder-item className={cn('min-w-0', apart && 'pt-2', reorder.drag?.list === PROJECTS && reorder.drag.from === index && 'opacity-40')}>
       <div
         {...dragHandleProps(reorder.canDrag, (event) => reorder.start(event, PROJECTS, index))}
-        className={cn('group/proj relative', headingClass, current ? 'bg-sidebar-active-bg' : menuOpen ? 'bg-sidebar-hover' : 'hover:bg-sidebar-hover')}
+        // On a touch screen, where nothing hovers, the buttons are always there and have room of their own.
+        className={cn('group/proj relative pointer-coarse:pr-[60px]', headingClass, current ? 'bg-sidebar-active-bg' : menuOpen ? 'bg-sidebar-hover' : 'hover:bg-sidebar-hover')}
       >
         <button
           type="button"
@@ -183,8 +184,8 @@ export function ProjectSection({
         <div
           className={cn(
             'absolute top-1 right-1 flex items-center transition-opacity',
-            menuOpen ? 'opacity-100' : 'pointer-events-none opacity-0 group-hover/proj:pointer-events-auto group-hover/proj:opacity-100 group-has-[:focus-visible]/proj:pointer-events-auto group-has-[:focus-visible]/proj:opacity-100',
-            current ? 'bg-sidebar-active-bg' : 'bg-sidebar-hover',
+            menuOpen ? 'opacity-100' : 'pointer-events-none opacity-0 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 group-hover/proj:pointer-events-auto group-hover/proj:opacity-100 group-has-[:focus-visible]/proj:pointer-events-auto group-has-[:focus-visible]/proj:opacity-100',
+            current ? 'bg-sidebar-active-bg' : 'bg-sidebar-hover pointer-coarse:bg-transparent',
           )}
         >
           <button
