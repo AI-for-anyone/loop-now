@@ -65,13 +65,15 @@ function CardHead({ thing, title, sub, titleId }: { thing: WaitingThing; title: 
   return (
     <div className="flex min-w-0 shrink-0 items-start gap-3">
       <Face thing={thing} />
-      <div className="min-w-0 flex-1">
+      <div className={`min-w-0 flex-1 ${sub ? '' : 'self-center'}`}>
         <h2 id={titleId} className="text-[13px] leading-5 font-semibold text-ink [overflow-wrap:anywhere]">
           {title}
         </h2>
-        <p title={sub} className="truncate text-[12px] leading-4 text-ink-500">
-          {sub}
-        </p>
+        {sub && (
+          <p title={sub} className="truncate text-[12px] leading-4 text-ink-500">
+            {sub}
+          </p>
+        )}
       </div>
       <time dateTime={thing.at} className="shrink-0 text-[12px] leading-5 text-ink-500 tabular-nums">
         {text.ago(Math.max(0, now - Date.parse(thing.at)))}
@@ -324,9 +326,11 @@ function OpenMessage({ thing, task, draft, onDraft, onSettled, onOpen, titleId, 
   }
 
   const short = isOneLine(message) && !message.notice
+  // The title already names who wrote.
+  const inTask = task ? `#${task.number} ${task.title}` : ''
   return (
     <>
-      <CardHead thing={thing} title={short ? message.text.trim() : text.wrote(thing.who)} sub={subOf(thing, task)} titleId={titleId} />
+      <CardHead thing={thing} title={short ? message.text.trim() : text.wrote(thing.who)} sub={short ? subOf(thing, task) : inTask} titleId={titleId} />
       {!short && (
         <QuestionText message={message} className="mt-3 min-h-0 flex-1">
           {message.notice && <InboxNotice notice={message.notice} />}

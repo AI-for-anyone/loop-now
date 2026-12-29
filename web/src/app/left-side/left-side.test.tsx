@@ -491,6 +491,7 @@ describe('A message to the person that asks nothing', () => {
     await press(user)
     expect(await within(card()).findByText('the last line')).toBeInTheDocument()
     expect(within(card()).getByRole('heading', { name: 'loop-now-main wrote to you' })).toBeInTheDocument()
+    expect(within(card()).getAllByText(/loop-now-main/)).toHaveLength(1)
     await user.keyboard('{Escape}')
     await press(user)
     await user.click(document.querySelector('main')!)
