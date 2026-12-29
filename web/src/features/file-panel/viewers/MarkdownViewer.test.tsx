@@ -65,7 +65,8 @@ describe('a Markdown file', () => {
     const { file } = testFolder({ 'plan.md': '# One\n\n## Part two\n\n## Part two\n' })
     render(view({ file: file('plan.md', '#part-two-1'), revision: '1', mode: 'preview' }))
     const headings = await screen.findAllByRole('heading', { name: 'Part two' })
-    expect(scrolled.mock.contexts).toEqual([headings[1]])
+    // It scrolls after the headings are there: on a slow machine a moment later.
+    await waitFor(() => expect(scrolled.mock.contexts).toEqual([headings[1]]))
   })
 
   it('shows its source first when it is over 1 MiB, and is laid out when the person says so', async () => {
