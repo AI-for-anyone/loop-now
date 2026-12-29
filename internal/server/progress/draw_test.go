@@ -1,6 +1,8 @@
 package progress
 
 import (
+	"fmt"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
@@ -284,6 +286,154 @@ func TestMovedCardStays(t *testing.T) {
 	d.quiet("nothing new")
 }
 
+// offTheirCards are the words and small lines that do not lie on their card.
+func (d *desk) offTheirCards() []string {
+	d.t.Helper()
+	var out []string
+	for _, id := range d.cards() {
+		key, card := strings.TrimPrefix(id, "progress-"), d.at(id)
+		for _, part := range []string{"progress-words-" + key, "progress-step-" + key} {
+			if !d.there(part) {
+				continue
+			}
+			if b := d.at(part); b.left < card.left-1 || b.top < card.top-1 || b.right > card.right+1 || b.bottom > card.bottom+1 {
+				out = append(out, fmt.Sprintf("%s at %v, its card at %v", part, b, card))
+			}
+		}
+	}
+	return out
+}
+
+// Someone drags a card, and the next thing that happens is that its task is done: its words go where the card goes, also
+// when they are to be where they were before.
+func TestWordsGoWithAMovedCard(t *testing.T) {
+	for _, way := range [][2]float64{{0, 220}, {40, 220}, {200, 0}, {-366, 0}} {
+		d := newDesk(t)
+		d.task(1, "One")
+		d.look()
+		d.drag(taskKey(1), way[0], way[1])
+		d.finish(1)
+		d.look()
+		for _, off := range d.offTheirCards() {
+			t.Errorf("dragged by %v: %s", way, off)
+		}
+	}
+}
+
+// The same for a heading: dragged to the left by as much as the rows that come then move it to the right.
+func TestWordsGoWithAMovedHeading(t *testing.T) {
+	d := newDesk(t)
+	d.task(1, "One")
+	d.look()
+	head, words := d.elements["progress-column-doing"], d.elements["progress-heading-doing"]
+	d.change("progress-column-doing", values{"x": head["x"].(float64) - namesWidth})
+	d.change("progress-heading-doing", values{"x": words["x"].(float64) - namesWidth})
+	d.st.Rows = []heading{{"a", "A"}}
+	d.look()
+	if b, w := d.at("progress-column-doing"), d.at("progress-heading-doing"); b.with(w) != b {
+		t.Errorf("the heading is at %v, its words at %v", b, w)
+	}
+}
+
+// Someone moves only the small line of a card, or an Agent only its words: they stay there, also when the card is dragged,
+// until the platform puts the card somewhere else.
+func TestOnlyTheWordsMoved(t *testing.T) {
+	for _, part := range []string{"progress-words-task-1", "progress-step-task-1"} {
+		for _, dragged := range []float64{0, 380} {
+			d := newDesk(t)
+			d.task(1, "One")
+			d.task(2, "Two")
+			d.look()
+			was := d.at(part)
+			d.change(part, values{"y": was.top + 90})
+			d.quiet(part + " was moved")
+			d.drag(taskKey(1), dragged, 0)
+			d.look()
+			d.wantAt(part, was.left+dragged, was.top+90)
+			if part == "progress-words-task-1" { // a card that is done has no small line
+				d.finish(1)
+			} else {
+				d.on(1).State = stateWaiting
+			}
+			d.look()
+			for _, off := range d.offTheirCards() {
+				t.Errorf("dragged by %v: %s", dragged, off)
+			}
+		}
+	}
+}
+
+// Whatever people move, write and pull wider while tasks go on: the words of a card lie on it, and what was written stays.
+func TestWordsStayOnTheirCards(t *testing.T) {
+	bad := 0
+	for seed := range uint64(300) {
+		r := rand.New(rand.NewPCG(seed, 9))
+		d := newDesk(t)
+		if r.IntN(2) == 0 {
+			d.st.Rows = []heading{{"a", "A"}, {"b", "B"}}
+		}
+		for n := range 2 + r.IntN(4) {
+			d.task(int64(n+1), fmt.Sprint("Task ", n))
+		}
+		d.look()
+		done, said := "", map[string]string{}
+		for range 8 {
+			cards := d.cards()
+			id := cards[r.IntN(len(cards))]
+			key, words := strings.TrimPrefix(id, "progress-"), strings.Replace(id, "progress-", "progress-words-", 1)
+			n := int64(1 + r.IntN(len(d.f.Tasks)))
+			switch r.IntN(6) {
+			case 0, 1:
+				dx, dy := float64(r.IntN(3)-1)*float64(r.IntN(300)), float64(r.IntN(3)-1)*float64(r.IntN(300))
+				d.drag(key, dx, dy)
+				done += fmt.Sprintf("drag %s %v %v; ", key, dx, dy)
+				continue
+			case 2: // as the editor writes it
+				card, text := d.at(id), fmt.Sprintf("#%s said %d", strings.TrimPrefix(key, "task-"), r.IntN(90))
+				width := float64(len(text)) * 9
+				d.change(words, values{"text": text, "originalText": text, "width": width, "height": 22.5, "x": (card.left + card.right - width) / 2})
+				said[words] = text
+				done += fmt.Sprintf("write %q; ", text)
+				continue
+			case 3: // at the left side, or at the top: the editor puts the words where they belong, not the small line
+				card, w := d.at(id), d.at(words)
+				if more := float64(r.IntN(120)); r.IntN(2) == 0 {
+					d.change(id, values{"x": card.left - more, "width": card.right - card.left + more})
+					d.change(words, values{"x": w.left - more/2})
+					done += fmt.Sprintf("%s wider by %v; ", key, more)
+				} else {
+					d.change(id, values{"y": card.top - more, "height": card.bottom - card.top + more})
+					d.change(words, values{"y": w.top - more})
+					done += fmt.Sprintf("%s higher by %v; ", key, more)
+				}
+				continue
+			case 4:
+				d.on(n).State = []string{stateDoing, stateWaiting, stateBlocked}[r.IntN(3)]
+				done += fmt.Sprintf("#%d is %s; ", n, d.on(n).State)
+			default:
+				d.finish(n)
+				done += fmt.Sprintf("#%d is done; ", n)
+			}
+			d.look()
+			wrong := d.offTheirCards()
+			for words, text := range said {
+				if got := strings.ReplaceAll(d.says(words), "\n", " "); got != text {
+					wrong = append(wrong, fmt.Sprintf("%s says %q, not %q", words, got, text))
+				}
+			}
+			if len(wrong) > 0 {
+				if bad++; bad <= 4 {
+					t.Errorf("seed %d after %s%v", seed, done, wrong)
+				}
+				break
+			}
+		}
+	}
+	if bad > 0 {
+		t.Errorf("%d went wrong", bad)
+	}
+}
+
 // Someone typed other words: they are the card's from then on, the number is not part of them.
 func TestTypedWords(t *testing.T) {
 	d := newDesk(t)
@@ -371,6 +521,39 @@ func TestDeletedStaysDeleted(t *testing.T) {
 	d.look()
 	if d.there("progress-column-done") {
 		t.Error("the heading is back")
+	}
+}
+
+// Someone writes something and deletes it before the platform has looked: undo brings it back with what they wrote.
+func TestWrittenAndDeleted(t *testing.T) {
+	d := newDesk(t)
+	d.task(1, "One")
+	d.task(2, "Two")
+	d.st.Rows = []heading{{"a", "A"}}
+	d.look()
+	written := map[string]string{"progress-words-task-1": "my own words", "progress-heading-doing": "Now", "progress-title": "My board", "progress-row-a": "First"}
+	gone := []string{rectOf(1), "progress-step-task-1", "progress-column-doing"}
+	for id, text := range written {
+		d.change(id, values{"text": text, "originalText": text, "width": float64(len(text)) * 9})
+		gone = append(gone, id)
+	}
+	d.delete(gone...)
+	d.finish(2)
+	d.look()
+	d.on(1).Done = 1
+	d.look()
+	for _, id := range gone {
+		if d.there(id) {
+			t.Errorf("%s is back by itself", id)
+		}
+		d.change(id, values{"isDeleted": false})
+	}
+	d.look()
+	for id, text := range written {
+		d.wantSays(id, text)
+	}
+	for _, off := range d.offTheirCards() {
+		t.Error(off)
 	}
 }
 

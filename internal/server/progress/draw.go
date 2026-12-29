@@ -172,8 +172,11 @@ func (st *state) takeOver(p *page) {
 		}
 	}
 	for _, id := range slices.Sorted(maps.Keys(st.Last)) {
-		last, e := st.Last[id], p.alive(id)
-		if e == nil {
+		last, e, c := st.Last[id], p.elements[id], byElement[id]
+		if e == nil || e.deleted {
+			if e != nil && !st.Gone[id] { // undo brings it back with what they wrote before they deleted it
+				st.takeWritten(id, c, e, last)
+			}
 			st.Gone[id] = true
 			continue
 		}
@@ -183,7 +186,13 @@ func (st *state) takeOver(p *page) {
 		x, y := e.number("x"), e.number("y")
 		dx, dy := x-last["x"].(float64), y-last["y"].(float64)
 		moved := math.Abs(dx) >= 1 || math.Abs(dy) >= 1
-		c := byElement[id]
+		// along: a text went with what it is on. Where someone put the text itself is not taken over: it stays there until the
+		// platform has another place for it.
+		along := func(text string) {
+			if last := st.Last[text]; last != nil && !back[text] {
+				last["x"], last["y"] = last["x"].(float64)+dx, last["y"].(float64)+dy
+			}
+		}
 		switch {
 		case c != nil && id == c.box():
 			if moved {
@@ -203,24 +212,47 @@ func (st *state) takeOver(p *page) {
 			if h := e.number("height"); !same(h, last["height"]) && (words == nil || st.Last[c.words()] == nil || same(words.f["text"], st.Last[c.words()]["text"])) {
 				c.Height = h
 			}
+			resized := !same(e.number("width"), last["width"]) || !same(e.number("height"), last["height"])
+			for _, text := range []string{c.words(), c.step()} {
+				if on, last := p.alive(text), st.Last[text]; resized && on != nil && last != nil {
+					last["x"], last["y"] = on.number("x"), on.number("y") // not every text went with the edge: it gets its place again
+				} else {
+					along(text)
+				}
+			}
 			last["x"], last["y"], last["width"], last["height"] = x, y, e.number("width"), e.number("height")
-		case c != nil:
-			st.takeWords(c, e, last)
-		case strings.HasPrefix(id, "progress-step-"):
-		case strings.HasPrefix(id, "progress-heading-"):
-			if words, other := typed(e, last); other {
-				st.nameColumn(strings.TrimPrefix(id, "progress-heading-"), words)
+		case c != nil, strings.HasPrefix(id, "progress-step-"), strings.HasPrefix(id, "progress-heading-"):
+		case moved:
+			if column, is := strings.CutPrefix(id, "progress-column-"); is {
+				along("progress-heading-" + column)
 			}
-		default:
-			if moved {
-				off := st.Off[id]
-				st.Off[id] = [2]float64{round(off[0] + dx), round(off[1] + dy)}
-				last["x"], last["y"] = x, y
-			}
-			if words, other := typed(e, last); other {
-				st.takeText(id, words)
-			}
+			off := st.Off[id]
+			st.Off[id] = [2]float64{round(off[0] + dx), round(off[1] + dy)}
+			last["x"], last["y"] = x, y
 		}
+		st.takeWritten(id, c, e, last)
+	}
+}
+
+// takeWritten takes over what others wrote in a text; c is the card it is of.
+func (st *state) takeWritten(id string, c *card, e *element, last values) {
+	if c != nil {
+		if id == c.words() {
+			st.takeWords(c, e, last)
+		}
+		return
+	}
+	if strings.HasPrefix(id, "progress-step-") {
+		return
+	}
+	words, other := typed(e, last)
+	if !other {
+		return
+	}
+	if column, is := strings.CutPrefix(id, "progress-heading-"); is {
+		st.nameColumn(column, words)
+	} else {
+		st.takeText(id, words)
 	}
 }
 
@@ -706,6 +738,13 @@ func (st *state) put(p *page, id string, want values) {
 		}
 		if !same(v, e.f[name]) {
 			news[name] = v
+		}
+		if name == "x" || name == "y" { // a new place is both: someone may have moved it the other way
+			for _, name := range []string{"x", "y"} {
+				if !same(want[name], e.f[name]) {
+					news[name] = want[name]
+				}
+			}
 		}
 	}
 	_, words := news["text"]
