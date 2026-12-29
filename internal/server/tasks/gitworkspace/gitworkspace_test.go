@@ -390,7 +390,7 @@ func TestInspect(t *testing.T) {
 	}
 	check := func(want Status) {
 		t.Helper()
-		got, err := Inspect(ctx, f.git, path, "main")
+		got, err := Inspect(ctx, f.git, path, "main", nil)
 		if err != nil || got != want {
 			t.Fatalf("Inspect = %+v, %v; want %+v", got, err, want)
 		}
@@ -431,11 +431,11 @@ func TestInspectWithoutRemote(t *testing.T) {
 	write(t, filepath.Join(path, "a"), "a")
 	sh(t, path, "add", ".")
 	sh(t, path, "commit", "-q", "-m", "a")
-	if got, err := Inspect(ctx, f.git, path, "main"); err != nil || got != (Status{UnpushedCommits: 1}) {
+	if got, err := Inspect(ctx, f.git, path, "main", nil); err != nil || got != (Status{UnpushedCommits: 1}) {
 		t.Fatalf("Inspect = %+v, %v", got, err)
 	}
 	sh(t, f.repo, "merge", "-q", "--ff-only", "task/1-x")
-	if got, err := Inspect(ctx, f.git, path, "main"); err != nil || got != (Status{Merged: true}) {
+	if got, err := Inspect(ctx, f.git, path, "main", nil); err != nil || got != (Status{Merged: true}) {
 		t.Fatalf("Inspect after merging into the local base = %+v, %v", got, err)
 	}
 }
@@ -451,7 +451,7 @@ func TestInspectDetachedHeadCountsItsCommits(t *testing.T) {
 	write(t, filepath.Join(path, "a"), "a")
 	sh(t, path, "add", ".")
 	sh(t, path, "commit", "-q", "-m", "a")
-	if got, err := Inspect(ctx, f.git, path, "main"); err != nil || got.UnpushedCommits != 1 {
+	if got, err := Inspect(ctx, f.git, path, "main", nil); err != nil || got.UnpushedCommits != 1 {
 		t.Fatalf("Inspect = %+v, %v; commits on a detached HEAD exist only here", got, err)
 	}
 }
@@ -534,11 +534,11 @@ func TestInspectCountsChangesInsideASubmodule(t *testing.T) {
 		t.Fatal(err)
 	}
 	sh(t, path, "-c", "protocol.file.allow=always", "submodule", "update", "-q", "--init")
-	if got, err := Inspect(ctx, f.git, path, "main"); err != nil || got != (Status{Merged: true}) {
+	if got, err := Inspect(ctx, f.git, path, "main", nil); err != nil || got != (Status{Merged: true}) {
 		t.Fatalf("Inspect with a clean submodule = %+v, %v", got, err)
 	}
 	write(t, filepath.Join(path, "lib", "x"), "changed")
-	if got, err := Inspect(ctx, f.git, path, "main"); err != nil || got.UncommittedFiles != 1 {
+	if got, err := Inspect(ctx, f.git, path, "main", nil); err != nil || got.UncommittedFiles != 1 {
 		t.Fatalf("Inspect with a changed submodule = %+v, %v; the change exists only here", got, err)
 	}
 }
@@ -580,7 +580,7 @@ func TestInspectWithoutAKnownBase(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The base the worktree recorded is used when the caller does not know it.
-	if got, err := Inspect(ctx, f.git, path, ""); err != nil || got != (Status{Merged: true}) || res.BaseBranch != "main" {
+	if got, err := Inspect(ctx, f.git, path, "", nil); err != nil || got != (Status{Merged: true}) || res.BaseBranch != "main" {
 		t.Fatalf("Inspect = %+v, %v", got, err)
 	}
 }
@@ -664,7 +664,7 @@ func objects(t *testing.T, repo string) []string {
 
 func inspect(t *testing.T, f fixture, path, base string, want Status) {
 	t.Helper()
-	if got, err := Inspect(context.Background(), f.git, path, base); err != nil || got != want {
+	if got, err := Inspect(context.Background(), f.git, path, base, nil); err != nil || got != want {
 		t.Fatalf("Inspect = %+v, %v; want %+v", got, err, want)
 	}
 }

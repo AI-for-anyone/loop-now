@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -41,6 +42,8 @@ type Spec struct {
 	BaseBranch string
 	// BranchGiven allows Branch to exist already (when no work tree has it checked out): it is then used as it is.
 	BranchGiven bool
+	// Log gets one line for each failed try to reach the remote; nil for none.
+	Log *slog.Logger
 }
 
 // Result is the base a worktree was created from.
@@ -68,6 +71,8 @@ type Error struct {
 	Args   []string
 	Output string
 	Err    error
+	// Took is how long a command run on its own took.
+	Took time.Duration
 }
 
 func (e *Error) Error() string {
@@ -104,8 +109,11 @@ func runInput(ctx context.Context, git, input string, args ...string) (string, e
 	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	began := time.Now()
 	if err := procgroup.Run(cmd); err != nil {
-		return "", failed(ctx, args, stderr.String(), err)
+		e := failed(ctx, args, stderr.String(), err)
+		e.Took = time.Since(began)
+		return "", e
 	}
 	return strings.TrimRight(stdout.String(), "\n"), nil
 }
@@ -119,7 +127,7 @@ func command(ctx context.Context, git string, args []string) *exec.Cmd {
 	return cmd
 }
 
-func failed(ctx context.Context, args []string, output string, err error) error {
+func failed(ctx context.Context, args []string, output string, err error) *Error {
 	if ctx.Err() != nil {
 		err = fmt.Errorf("timed out after %s: %w", Timeout, ctx.Err())
 	}
@@ -364,11 +372,22 @@ func base(ctx context.Context, git, repository, branch string) (Result, error) {
 
 // Create creates the worktree at spec.Path on spec.Branch, starting from the base. When spec.Path is already a work tree
 // of the repository on spec.Branch (a preparation run again after a restart), it returns the base recorded when it was
-// created, without touching it.
+// created, without touching it. When the remote cannot be reached it tries again for a while (see reach).
 func Create(ctx context.Context, git string, spec Spec) (Result, error) {
 	if !filepath.IsAbs(spec.Path) || !ValidBranch(spec.Branch) || spec.BaseBranch != "" && !ValidBranch(spec.BaseBranch) {
 		return Result{}, fmt.Errorf("invalid worktree request")
 	}
+	var res Result
+	err := reach(ctx, spec.Log, func() (err error) {
+		res, err = create(ctx, git, spec)
+		return err
+	})
+	return res, err
+}
+
+// create is one try of Create. It holds the repository's lock and looks at everything anew: other tasks may have
+// changed the repository since an earlier try.
+func create(ctx context.Context, git string, spec Spec) (Result, error) {
 	defer lock(spec.Repository)()
 	trees, err := worktrees(ctx, git, spec.Repository)
 	if err != nil {
@@ -442,10 +461,11 @@ func recorded(ctx context.Context, git, path string) (Result, error) {
 	return Result{BaseBranch: lines[0], BaseCommit: lines[1]}, nil
 }
 
-// Inspect says what removing the worktree at path would lose. With a remote it fetches first; when the fetch fails it
-// counts with what is known locally, which can only make it keep more. It only reads the repository: besides that
-// fetch, nothing is written to it.
-func Inspect(ctx context.Context, git, path, baseBranch string) (Status, error) {
+// Inspect says what removing the worktree at path would lose. With a remote it fetches first, trying again for a while
+// when the remote cannot be reached (see reach; log gets a line for each failed try, nil for none); when the fetch
+// fails it counts with what is known locally, which can only make it keep more. It only reads the repository: besides
+// that fetch, nothing is written to it.
+func Inspect(ctx context.Context, git, path, baseBranch string, log *slog.Logger) (Status, error) {
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 		return Status{Missing: true}, nil
 	} else if err != nil {
@@ -474,7 +494,10 @@ func Inspect(ctx context.Context, git, path, baseBranch string) (Status, error) 
 	if r == "" {
 		baseRef = "refs/heads/" + baseBranch
 	} else {
-		_, _ = run(ctx, git, "-C", path, "fetch", "--quiet", "--no-tags", r)
+		_ = reach(ctx, log, func() error {
+			_, err := run(ctx, git, "-C", path, "fetch", "--quiet", "--no-tags", r)
+			return err
+		})
 		baseRef = "refs/remotes/" + r + "/" + baseBranch
 		if branch != "" {
 			own = append(own, "refs/remotes/"+r+"/"+branch)
