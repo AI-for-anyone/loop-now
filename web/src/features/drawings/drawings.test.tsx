@@ -396,4 +396,22 @@ describe('on a phone', () => {
     expect(await screen.findByRole('group', { name: text.view('Plan') })).toBeInTheDocument()
     expect(screen.queryByRole('navigation', { name: t.shell.nav })).toBeNull()
   })
+
+  it('the line stands with the Agents, and the drawings hang one level below it', async () => {
+    actAsPhone()
+    const { user } = await setup({ open: false, drawings: Array.from({ length: 6 }, (_, index) => makeDrawing({ name: `Plan ${index}` })) })
+    const drawer = await openPhoneDrawer(user)
+    const fold = await within(drawer).findByRole('button', { name: new RegExp(`^${text.list(defaultProject.name)}`) })
+    await user.click(fold)
+    const agents = within(drawer).getByRole('list', { name: t.shell.tree.projectAgents(defaultProject.name) })
+    const drawings = within(drawer).getByRole('list', { name: text.list(defaultProject.name) })
+    expect(fold.parentElement).toBe(agents.parentElement)
+    expect(agents).not.toHaveClass('border-l')
+    // Under the middle of the chevron: the row's padding of 8px, half of the chevron's 24px, less the line itself.
+    expect(fold).toHaveClass('px-2')
+    expect(fold.firstElementChild).toHaveClass('w-6')
+    expect(drawings).toHaveClass('ml-[19px]', 'border-l', 'pl-2.5')
+    expect(within(drawings).getAllByRole('link')).toHaveLength(5)
+    expect(within(drawings).getByRole('button', { name: text.more(1) })).toBeInTheDocument()
+  })
 })
