@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Which parts of the repository a change touches, so CI runs only the jobs that check them (.github/workflows/ci.yml).
-# Prints one line per job for $GITHUB_OUTPUT: server=, importer=, web=, plugins=, mobile=, extension=, site=, each true or false. When it
-# cannot decide it prints true for all of them: when in doubt, everything runs.
+# Prints one line per job for $GITHUB_OUTPUT: server=, importer=, web=, plugins=, drawing=, mobile=, extension=, site=, each
+# true or false. When it cannot decide it prints true for all of them: when in doubt, everything runs.
 #
 #   scripts/ci/changed-parts.sh diff <base> <head>   the files changed from base to head (git diff); a commit missing
 #                                                    from a shallow checkout is fetched from origin first
@@ -13,7 +13,7 @@
 # commit that cannot be found and a failing git diff mean everything.
 set -euo pipefail
 
-parts=(server importer web plugins mobile extension site)
+parts=(server importer web plugins drawing mobile extension site)
 
 usage() {
 	sed -n '2,9p' "$0" >&2
@@ -52,6 +52,7 @@ classify() {
 	*.go) out="server importer" ;;
 	esac
 	case "$1" in
+	internal/server/drawinghelper/*) out="$out server importer drawing" ;;
 	go.mod | go.sum | cmd/* | internal/* | auth-helper/*) out="$out server importer" ;;
 	api/*) out="$out server importer web" ;;
 	# The website's docs build also builds the demo console from web/ (loop-now.app/demo), and its home page uses the
@@ -59,6 +60,7 @@ classify() {
 	web/*) out="$out web site" ;;
 	desktop/*) out="$out web" ;;
 	plugins/*) out="$out plugins web" ;;
+	drawing-helper/*) out="$out drawing web" ;;
 	mobile/*) out="$out mobile" ;;
 	extension/*) out="$out extension web" ;;
 	site/* | docs/*) out="$out site" ;;

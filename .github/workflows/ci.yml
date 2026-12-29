@@ -36,6 +36,11 @@ jobs:
   #   desktop/**                                  web                     web's check:text checks desktop's comments
   #                                                                       and test strings; no other job checks it
   #   plugins/**                                  plugins, web            web's check:text checks plugins too
+  #   drawing-helper/**                           drawing, web            web's check:text checks its comments and
+  #                                                                       test strings, and a web test that the
+  #                                                                       console has the same editor
+  #   internal/server/drawinghelper/**            server, importer,       its tests run with the real program in
+  #                                               drawing                 the drawing job
   #   mobile/**                                   mobile                  self-contained: no shared types or files
   #   extension/**                                extension, web          web's check:text checks its comments and
   #                                                                       test strings
@@ -58,6 +63,7 @@ jobs:
       importer: ${{ steps.parts.outputs.importer }}
       web: ${{ steps.parts.outputs.web }}
       plugins: ${{ steps.parts.outputs.plugins }}
+      drawing: ${{ steps.parts.outputs.drawing }}
       mobile: ${{ steps.parts.outputs.mobile }}
       extension: ${{ steps.parts.outputs.extension }}
       site: ${{ steps.parts.outputs.site }}
@@ -235,6 +241,37 @@ jobs:
           for dir in official/*/; do
             node host/dist/main.js validate "$dir"
           done
+
+  # The program that draws for Agents: its own tests (its pictures compared with the editor's), then the server's side of it
+  # with the built program, which has the fonts next to it as in the Docker image.
+  # Not a required check in branch protection yet.
+  drawing:
+    name: drawing helper (typecheck, test, with the server)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.drawing != 'false' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+          cache: npm
+          cache-dependency-path: drawing-helper/package-lock.json
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: drawing-helper
+      - run: npm run typecheck
+        working-directory: drawing-helper
+      - run: npm test
+        working-directory: drawing-helper
+      - run: npm run build -- --with-fonts
+        working-directory: drawing-helper
+      - run: go test -count=1 -run '^TestRealHelper' ./internal/server/drawinghelper
+        env:
+          LOOP_NOW_DRAWING_HELPER: ${{ github.workspace }}/drawing-helper/dist/main.js
 
   # Mobile app JS checks (typecheck, lint, unit tests; native builds stay local).
   # Not a required check in branch protection yet.

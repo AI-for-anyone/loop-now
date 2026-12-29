@@ -4,13 +4,15 @@
 #   loop-server               the server, with the console embedded
 #   loopctl-dist/<version>/   loopctl for every platform, with its SHA256SUMS and manifest.json
 #   plugins/host/main.js      the plugin host; plugins/official/ holds the official plugins
+#   drawing-helper/           the program that draws for Agents, run with the bundled Node; it takes the editor's fonts
+#                             from the console inside loop-server, so they are in the archive once
 #   loop-now-browser-host     Chrome's native messaging helper: the server registers it (desktop app, or
 #                             `loop-server browser-host install`) so the extension from the Chrome Web Store finds it
 #   browser-extension/        Loop Now's Chrome extension, for development: the server keeps a copy in its data folder
 #                             to load unpacked (Settings › Browser › For development)
-#   runtime/node/             the official Node (with npm), for Loop Now's own work: the plugin host, plugin npm and
-#                             CLI verification. No Agent runtime is bundled: Pi, Claude Code, Codex and the others are
-#                             CLIs the person installs.
+#   runtime/node/             the official Node (with npm), for Loop Now's own work: the plugin host, plugin npm, the
+#                             drawing program and CLI verification. No Agent runtime is bundled: Pi, Claude Code, Codex
+#                             and the others are CLIs the person installs.
 # Unless configured otherwise, loop-server uses these bundled files (see Bundled* in internal/server/config), so it
 # runs as soon as the archive is unpacked.
 #
@@ -21,8 +23,8 @@
 # LOOP_NOW_CODESIGN_IDENTITY (macOS only): sign the macOS loopctl binaries with this identity before their manifest is
 # written (release.yml sets it to the Developer ID Application identity when the signing secrets are there; the desktop
 # app's packaging signs everything else in the bundle). Unset: they keep the linker's ad-hoc signature.
-# Needs: Go, Node 24.21.0 (to build the console, the plugin host and the Chrome extension), git, curl, and network
-# access (to download Node and install the dependencies).
+# Needs: Go, Node 24.21.0 (to build the console, the plugin host, the drawing program and the Chrome extension), git,
+# curl, and network access (to download Node and install the dependencies).
 set -euo pipefail
 
 NODE_VERSION=24.21.0
@@ -70,6 +72,9 @@ cp -R "$root/web/dist" "$root/internal/server/webui/dist"
 step "Build the plugin host"
 (cd "$root/plugins" && npm ci --ignore-scripts --no-audit --no-fund && npm run build)
 
+step "Build the drawing program"
+(cd "$root/drawing-helper" && npm ci --ignore-scripts --no-audit --no-fund && npm run build)
+
 step "Build the Chrome extension"
 (cd "$root/extension" && npm ci --no-audit --no-fund && npm run build)
 
@@ -92,6 +97,15 @@ mkdir -p "$bundle/plugins/host"
 cp "$root/plugins/host/dist/main.js" "$bundle/plugins/host/main.js"
 tar -C "$root/plugins" --exclude node_modules -cf - official | tar -C "$bundle/plugins" -xf -
 cp -R "$root/extension/dist" "$bundle/browser-extension"
+
+# With the fonts of the console, where the server takes them from: a picture with texts, a PNG and a WebP.
+step "Add the drawing program and let it make a picture"
+cp -R "$root/drawing-helper/dist" "$bundle/drawing-helper"
+fonts="$(find "$root/web/dist/assets" -type d -path '*/excalidraw-*/fonts')"
+[ -n "$fonts" ] || fail "The console has no fonts of the drawing editor (assets/excalidraw-*/fonts)."
+node -e 'const { elements, files } = JSON.parse(fs.readFileSync(process.argv[1])); console.log(JSON.stringify({ id: 1, do: "picture", format: "png", elements, files }))' \
+	"$root/drawing-helper/test/drawings/pictures.excalidraw" | node "$bundle/drawing-helper/main.js" --fonts "$fonts" | grep '"ok":true' >/dev/null ||
+	fail "The drawing program does not work from the release directory."
 
 # fetch <file> <url>: a build machine can be without network for a moment, so it tries again for a few minutes.
 fetch() {
