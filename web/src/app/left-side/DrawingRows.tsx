@@ -109,12 +109,10 @@ export function DrawingRows({
             )}
           >
             <Chevron aria-hidden="true" className="size-3.5 justify-self-center" strokeWidth={2} />
-            <span className="flex min-w-0 items-center gap-1.5">
-              <span className="truncate">{dropping ? text.dropHere : text.heading}</span>
+            <span className="truncate">{dropping ? text.dropHere : text.heading}</span>
+            <span aria-hidden="true" className="flex items-center gap-2">
               {foldDot && !dropping && <UnseenDot />}
-            </span>
-            <span aria-hidden="true" className="min-w-4 text-center tabular-nums not-pointer-coarse:group-hover/line:opacity-0 not-pointer-coarse:group-has-[:focus-visible]/line:opacity-0">
-              {drawings.length}
+              <span className="min-w-4 text-center tabular-nums not-pointer-coarse:group-hover/line:opacity-0 not-pointer-coarse:group-has-[:focus-visible]/line:opacity-0">{drawings.length}</span>
             </span>
           </button>
           {!dropping && (
