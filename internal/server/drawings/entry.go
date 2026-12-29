@@ -40,6 +40,8 @@ type entry struct {
 	keptAt      time.Time
 	newPictures bool // that are not in the copy
 
+	atWork []agentAtWork // the Agents that draw in it now (agents_drawing.go)
+
 	announced time.Time   // when the list's stream last had it
 	waiting   *time.Timer // it will have it again
 }

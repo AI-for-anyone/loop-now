@@ -41,7 +41,8 @@ type Service struct {
 	entries      map[uuid.UUID]*entry
 	projects     map[uuid.UUID]*project
 	listWatchers int
-	running      bool // the watching (watch.go)
+	running      bool          // the watching (watch.go)
+	drawingFor   time.Duration // instead of the constant, for tests
 	closed       bool
 	stop         chan struct{}
 	loops        sync.WaitGroup
@@ -103,7 +104,7 @@ func (s *Service) Open(ctx context.Context, id uuid.UUID) (Content, error) {
 		return Content{}, err
 	}
 	c := Content{Drawing: view(d), Revision: d.Revision, Elements: raws(e.scene.sorted(false)), DeletedElements: raws(e.scene.sorted(true)),
-		AppState: e.scene.appState, FileIDs: slices.AppendSeq([]string{}, maps.Keys(e.scene.pictures)), LastChanges: make(map[string]ElementChange, len(changes))}
+		scene: e.scene, AppState: e.scene.appState, FileIDs: slices.AppendSeq([]string{}, maps.Keys(e.scene.pictures)), LastChanges: make(map[string]ElementChange, len(changes))}
 	slices.Sort(c.FileIDs)
 	for element, change := range changes {
 		c.LastChanges[element] = ElementChange{By: actorOf(change.By), At: change.At, Revision: change.Revision}
@@ -187,6 +188,7 @@ func (s *Service) Create(ctx context.Context, projectID uuid.UUID, by Actor, in 
 	e.scene, e.row, e.used, e.keptAt = sc, &d, now, now
 	e.workedAt[who(d.By)] = now
 	s.tellList(e, EventCreated, Changed{Drawing: view(d)})
+	s.draws(e, by)
 	return view(d), nil
 }
 
@@ -242,6 +244,11 @@ func (s *Service) Apply(ctx context.Context, id uuid.UUID, by Actor, change Chan
 	defer s.unlock(e)
 	var outdated []string
 	d, err := s.change(ctx, e, by, func(store.Drawing) (edit, bool, error) {
+		if change.From != nil {
+			if outdated = in.changedSince(change.From.scene, e.scene); len(outdated) > 0 {
+				return edit{}, false, nil
+			}
+		}
 		var ed edit
 		ed, outdated = in.mergeInto(e.scene, s.now())
 		return ed, len(ed.changed) > 0 || ed.settings, nil

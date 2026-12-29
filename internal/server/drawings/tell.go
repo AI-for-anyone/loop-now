@@ -93,7 +93,7 @@ func (s *Service) tellRemoved(e *entry, d store.Drawing) {
 
 // tellBack says that a drawing that was gone is there again.
 func (s *Service) tellBack(e *entry, d store.Drawing) {
-	s.tell(e, EventSnapshot, Snapshot{Drawing: view(d), Revision: d.Revision})
+	s.tell(e, EventSnapshot, Snapshot{Drawing: view(d), Revision: d.Revision, AgentsDrawing: e.agents()})
 	s.tellList(e, EventCreated, Changed{Drawing: view(d)})
 }
 
