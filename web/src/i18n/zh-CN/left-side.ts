@@ -36,13 +36,13 @@ export const leftSide = {
   // One line on what an Agent does now or did last.
   line: {
     approval: '停住了，要你批准',
-    approvalInTask: (number: number) => `停在 #${number}，要你批准`,
     question: '等你回答',
-    questionInTask: (number: number) => `停在 #${number}，等你回答`,
     command: (text: string) => `在跑 ${text}`,
     tool: (text: string) => `在用 ${text}`,
     thinking: '在想',
+    // What it does in a task, for the tooltip.
     inTask: (number: number, step: string) => (step ? `在做 #${number}：${step}` : `在做 #${number}`),
+    waitsInTask: (number: number, step: string) => (step ? `停在 #${number}：${step}，等你` : `停在 #${number}，等你`),
     failed: (text: string | null) => (text ? `没做完：${text}` : '没做完'),
     restarted: '服务重启，回复断了',
     done: '做完了',
