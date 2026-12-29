@@ -10,7 +10,7 @@ import { agentParty, consoleParty, makeInboxMessage, summaryOf } from '@/test/in
 import { projectBackend } from '@/test/projects'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
-import { actAsPhone, baseHandlers, findPanelTab, openInPanel, openPhoneDrawer, panel, resizableWindow, setWindowWidth, sidebar } from '@/test/shell'
+import { actAsComputer, actAsPhone, baseHandlers, findPanelTab, openInPanel, openPhoneDrawer, panel, resizableWindow, setWindowWidth, sidebar } from '@/test/shell'
 
 type Tab = 'chat' | 'config' | 'folder' | 'inbox'
 
@@ -444,15 +444,16 @@ describe("The menu of an Agent's row", () => {
   const items = async () => (await screen.findAllByRole('menuitem')).map((item) => item.textContent)
   const two = () => [makeAgent({ name: 'Agent A' }), makeAgent({ name: 'Agent B' })]
 
-  it('offers its pages first, the terminal only where it may be used', async () => {
+  it('offers its pages and nothing else on a computer, the terminal only where it may be used', async () => {
+    actAsComputer()
     const first = setup()
     await first.user.click(await dots('Agent A'))
-    expect(await items()).toEqual(['Folder', 'Config', 'Inbox', 'Move up', 'Move down'])
+    expect(await items()).toEqual(['Folder', 'Config', 'Inbox'])
     first.unmount()
     const second = setup('chat', { terminal: true })
     await composer()
     await second.user.click(await dots('Agent A'))
-    expect(await items()).toEqual(['Folder', 'Terminal', 'Config', 'Inbox', 'Move up', 'Move down'])
+    expect(await items()).toEqual(['Folder', 'Terminal', 'Config', 'Inbox'])
   })
 
   it.each(['Folder', 'Config', 'Inbox'])('%s opens beside the conversation of the Agent whose row it is, one step in the history', async (page) => {

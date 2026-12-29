@@ -26,7 +26,8 @@ function routeLocation(pathname: string) {
 }
 
 // Reordering the tree: the drag in progress, whether a drag (a computer, not while searching, the server reachable) or a move from a ⋯
-// menu (not while searching, the server reachable) can start, and the move itself. The lists are the projects (PROJECTS) and each
+// menu or by keyboard (not while searching, the server reachable) can start, and the move itself. moveByKey: the same for the row that has
+// the focus, which stays in view and whose new place is said (`moved`). The lists are the projects (PROJECTS) and each
 // project's or the platform's Agents (agentList).
 export type SidebarReorder = {
   drag: SidebarDrag | null
@@ -34,6 +35,7 @@ export type SidebarReorder = {
   canMove: boolean
   start: (event: PointerEvent<HTMLElement>, list: string, index: number) => void
   move: (list: string, from: number, to: number) => void
+  moveByKey: (list: string, from: number, to: number) => void
 }
 
 export const PROJECTS = 'projects'
@@ -123,22 +125,41 @@ export function useLeftTree(
     if (settled) broughtIntoView.current = activeTargetKey
   })
 
-  // Reordering: a drag on a computer, or Move up / Move down in a row's ⋯ menu; neither while searching (the tree then shows only some
-  // rows). The list changes at once and goes back, with a short message, when saving fails.
+  // Reordering: a drag or ⌥↑ / ⌥↓ on a computer, or Move up / Move down in a row's ⋯ menu; none while searching (the tree then shows only
+  // some rows). The list changes at once and goes back, with a short message, when saving fails.
   const treeRef = useRef<HTMLDivElement | null>(null)
   const reorderProjects = useReorderProjects()
   const reorderAgents = useReorderAgents()
   const reorderFailed = (error: ApiError) => toastStore.show(error.status === 412 ? text.tree.reorderStale : text.tree.reorderFailed)
   const listAgents = (scope: ScopeKey) => (scope === PLATFORM ? platformAgents : (projectAgents[projectList.findIndex((p) => p.id === scope)]?.data?.agents ?? []))
+  const rowsOf = (list: string): { id: string; name: string }[] => (list === PROJECTS ? projectList : listAgents(list.slice(AGENTS.length)))
+  const canLand = (count: number, from: number, to: number) => from !== to && from >= 0 && to >= 0 && from < count && to < count
   const move = (list: string, from: number, to: number) => {
-    const ids = list === PROJECTS ? projectList.map((p) => p.id) : listAgents(list.slice(AGENTS.length)).map((agent) => agent.id)
-    if (from === to || from < 0 || to < 0 || from >= ids.length || to >= ids.length) return
+    const ids = rowsOf(list).map(({ id }) => id)
+    if (!canLand(ids.length, from, to)) return
     const next = moveItem(ids, from, to)
     if (list === PROJECTS) reorderProjects.mutate(next, { onError: reorderFailed })
     else reorderAgents.mutate({ scope: list.slice(AGENTS.length), agentIds: next }, { onError: reorderFailed })
   }
   const { drag, start } = useSidebarDrag(treeRef, move)
-  const reorder: SidebarReorder = { drag, canDrag: draggable && !searching && reachable, canMove: !searching && reachable, start, move }
+  const [moved, setMoved] = useState('')
+  const follow = useRef(false)
+  const moveByKey = (list: string, from: number, to: number) => {
+    const rows = rowsOf(list)
+    if (!canLand(rows.length, from, to)) return
+    move(list, from, to)
+    follow.current = true
+    setMoved(text.tree.moved(rows[from].name, to + 1, rows.length))
+  }
+  // The row keeps the focus where it goes, and is brought back when it left the part of the tree that is shown.
+  const order = [projectList, platformAgents, ...projectAgents.map(({ data }) => data?.agents ?? [])].map((rows) => rows.map(({ id }) => id).join()).join(';')
+  useEffect(() => {
+    if (!follow.current) return
+    follow.current = false
+    const focused = document.activeElement
+    if (treeRef.current?.contains(focused)) focused?.scrollIntoView?.({ block: 'nearest' })
+  }, [order])
+  const reorder: SidebarReorder = { drag, canDrag: draggable && !searching && reachable, canMove: !searching && reachable, start, move, moveByKey }
 
-  return { pathname, here, reachable, projectList, activeProject, expanded, toggleProject, foldedTasks, toggleTasks, projectAgents, platform, platformAgents, activeRowRef, treeRef, reorder }
+  return { pathname, here, reachable, projectList, activeProject, expanded, toggleProject, foldedTasks, toggleTasks, projectAgents, platform, platformAgents, activeRowRef, treeRef, reorder, moved }
 }

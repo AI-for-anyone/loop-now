@@ -1,5 +1,5 @@
 import { HandIcon, MoonIcon, MoreHorizontal, SquareTerminalIcon } from 'lucide-react'
-import { useRef, useState, type DragEvent, type PointerEvent, type ReactNode, type Ref } from 'react'
+import { useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { DropdownMenu } from 'radix-ui'
 import { AgentAvatar } from '@/components/AgentAvatar'
@@ -102,7 +102,12 @@ export function SidebarSkeleton() {
   )
 }
 
-type RowHandle = { onPointerDown?: (event: PointerEvent<HTMLElement>) => void; onDragStart?: (event: DragEvent) => void }
+type RowHandle = {
+  onPointerDown?: (event: PointerEvent<HTMLElement>) => void
+  onDragStart?: (event: DragEvent) => void
+  onKeyDown?: (event: KeyboardEvent<HTMLElement>) => void
+  'aria-keyshortcuts'?: string
+}
 
 // The Agent's own pages in its row's menu.
 function PageItems({ onChoose }: { onChoose: (page: PanelPageKind) => void }) {
@@ -168,8 +173,12 @@ function RowMenu({
       <DropdownMenu.Portal>
         <DropdownMenu.Content side="bottom" align="end" sideOffset={4} collisionPadding={8} onCloseAutoFocus={onClosed} className={navMenuContentClass}>
           <PageItems onChoose={(page) => (chosen.current = page)} />
-          <DropdownMenu.Separator className="my-1 h-px bg-hairline" />
-          {children}
+          {children && (
+            <>
+              <DropdownMenu.Separator className="my-1 h-px bg-hairline" />
+              {children}
+            </>
+          )}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
@@ -205,10 +214,10 @@ export function AgentRow({
   onSelect?: () => void
   // The row is being dragged to a new place.
   dragging?: boolean
-  // What the row's link does when the row can be dragged (dragHandleProps).
+  // What the row's link does to move the row: dragging (dragHandleProps) and keys (moveKeyProps).
   handle?: RowHandle
-  // What the row's ⋯ menu has below the Agent's own pages.
-  menu: ReactNode
+  // What the row's ⋯ menu has below the Agent's own pages, if anything.
+  menu?: ReactNode
 }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const runtime = useRuntimeLookup().get(agent.runtime)

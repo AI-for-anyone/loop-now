@@ -8,6 +8,7 @@ import remarkCjkFriendlyGfmStrikethrough from 'remark-cjk-friendly-gfm-strikethr
 import remarkGfm from 'remark-gfm'
 import { panelClick, useOpenFile } from '@/features/file-panel/open-file'
 import { ImagePreviewDialog } from '@/features/images/ImagePreview'
+import { isConsoleAddress } from '@/lib/console-address'
 import { cn } from '@/lib/utils'
 import { FileCardList, LocalFileCardStrip, MediaCard, MissingFileCard } from './FileCards'
 import { MermaidBlock } from './MermaidBlock'
@@ -310,7 +311,8 @@ function LocalFileLink({
 // Links: once urlTransform has emptied a dangerous protocol, the link is shown as text; only absolute http(s) and mailto links open in
 // a new tab, while in-page anchors (e.g. footnotes) jump within the current page. Local folder files open in the panel beside the
 // conversation, or as their sandboxed raw view in a new tab where there is no panel or it has no viewer for them; directories navigate
-// via React Router into the Folder tab, and outside/missing paths stay non-clickable text with a tooltip.
+// via React Router into the Folder tab, and outside/missing paths stay non-clickable text with a tooltip. So does any path in a text
+// without a folder, unless it is a page of the console, which opens in place.
 function Link(allProps: MarkdownLinkProps) {
   const {
     href,
@@ -363,7 +365,20 @@ function Link(allProps: MarkdownLinkProps) {
     return <a {...props} href={href} title={title} data-md-folder-link={folderLinkAttr}>{body}</a>
   }
   if (/^(https?:\/\/|mailto:)/i.test(href)) return <a {...props} href={href} target="_blank" rel="noopener noreferrer">{body}</a>
-  return <a {...props} href={href}>{body}</a>
+  if (href.startsWith('#') || /^[a-z][a-z0-9+.-]*:/i.test(href)) return <a {...props} href={href}>{body}</a>
+  if (isConsoleAddress(href)) {
+    return inRouter ? <RouterLink {...props} to={href} data-md-console-link>{body}</RouterLink> : <a {...props} href={href}>{body}</a>
+  }
+  return <span title={props.title ?? readablePath(href)}>{children}</span>
+}
+
+// The path as it was written: Markdown percent-encodes the characters that an address cannot have.
+function readablePath(href: string): string {
+  try {
+    return decodeURI(href)
+  } catch {
+    return href
+  }
 }
 
 type MarkdownImageProps = ComponentProps<'img'> & ExtraProps & {

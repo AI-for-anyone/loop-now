@@ -506,6 +506,7 @@ function AppLayoutShell() {
             task={waiting.taskOf(waiting.open)}
             projects={list ?? []}
             left={sidebarShown ? currentSidebarWidth : 0}
+            mainWidth={mainWidth}
             draft={waiting.draft}
             onDraft={waiting.setDraft}
             reply={waiting.reply}

@@ -18,6 +18,8 @@ import { useInboxMessageReplyFolder } from '@/features/chat/use-reply-folder'
 import { isOneLine } from '@/features/console-inbox/question-words'
 import { QuestionOptions, QuestionText } from '@/features/console-inbox/QuestionAsk'
 import { useQuestionAsk } from '@/features/console-inbox/useQuestionAsk'
+import { OpenFileContext, useOpenFile, type OpenFile } from '@/features/file-panel/open-file'
+import { usePanelView } from '@/features/file-panel/panel-view'
 import { InboxNotice } from '@/features/inbox/InboxNotice'
 import { ApprovalButtons, ApprovalDetail, askButtonClass, askChoiceClass } from '@/features/permissions/ApprovalAsk'
 import { approvalTitle } from '@/features/permissions/approval-words'
@@ -374,6 +376,7 @@ export function WaitingCard({
   task,
   projects,
   left,
+  mainWidth,
   draft,
   onDraft,
   reply,
@@ -388,6 +391,8 @@ export function WaitingCard({
   projects: Project[]
   // Where the left side ends.
   left: number
+  // The room of the page and the panel beside it.
+  mainWidth: number
   draft: string
   onDraft: (value: string) => void
   // How far an answer to a message is.
@@ -470,6 +475,18 @@ export function WaitingCard({
     }
   }, [])
 
+  // Where a file opens over the page, not beside it, the card would lie on the file: it closes.
+  const openInPanel = useOpenFile()
+  const filesCoverPage = usePanelView(mainWidth, false).layout !== 'docked'
+  const openFile = useMemo<OpenFile | null>(
+    () =>
+      openInPanel && ((file) => {
+        openInPanel(file)
+        if (filesCoverPage) close.current()
+      }),
+    [openInPanel, filesCoverPage],
+  )
+
   const place = placeOf(thing.item, projects)
   const props: CardProps = {
     thing,
@@ -493,15 +510,21 @@ export function WaitingCard({
       role="dialog"
       aria-labelledby={titleId}
       tabIndex={-1}
+      // A link to a page of the console opened it behind the card.
+      onClick={(event) => {
+        if (event.defaultPrevented && event.target instanceof Element && event.target.closest('[data-md-console-link]')) onClose()
+      }}
       data-waiting-card={thing.id}
       style={{ left: `min(${left + 8}px, calc(100vw - min(400px, 100vw - 16px) - 8px))` }}
       className="window-no-drag fixed top-28 z-30 flex max-h-[calc(100dvh-128px)] w-[min(400px,calc(100vw-16px))] flex-col rounded-[16px] bg-surface-float p-4 text-ink shadow-dialog outline-none"
     >
-      {thing.kind === 'approval' ? (
-        <ApprovalCard {...props} />
-      ) : (
-        <FullText {...props}>{(full) => (message ? <OpenMessage {...props} message={full} listed={listed} reply={reply} onReply={onReply} /> : <OpenQuestion {...props} message={full} />)}</FullText>
-      )}
+      <OpenFileContext.Provider value={openFile}>
+        {thing.kind === 'approval' ? (
+          <ApprovalCard {...props} />
+        ) : (
+          <FullText {...props}>{(full) => (message ? <OpenMessage {...props} message={full} listed={listed} reply={reply} onReply={onReply} /> : <OpenQuestion {...props} message={full} />)}</FullText>
+        )}
+      </OpenFileContext.Provider>
     </div>,
     document.body,
   )
