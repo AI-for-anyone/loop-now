@@ -130,6 +130,11 @@ export const runtime = {
       harnessLabel: (name: string) => `Harness：${name}。点开更换`,
       modelLabel: (name: string) => `模型：${name}。点开更换`,
       thinkingLabel: (level: string) => `思考等级：${level}。点开更换`,
+      speedTitle: '速度',
+      speedLabel: (speed: string) => `速度：${speed}。点开更换`,
+      thinkingSpeedLabel: (level: string, speed: string) => `思考等级：${level}，速度：${speed}。点开更换`,
+      // What the CLI says about a faster speed, in its own words.
+      speedNote: (speed: string, words: string) => `${speed}：${words}`,
       permissionsLabel: (mode: string) => `权限模式：${mode}。点开更换`,
       shortPermission: {
         supervised: '逐项批准',

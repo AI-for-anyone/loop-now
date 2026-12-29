@@ -148,6 +148,26 @@ describe('Creating an Agent', () => {
     await waitFor(() => expect(created).toEqual({ name: 'Speed assistant', model: { provider: 'openai-codex', modelId: 'gpt-a' }, thinkingLevel: 'high', serviceTier: 'ultrafast', prompt: 'Keep this draft' }))
   })
 
+  it('a new Agent on the Codex CLI: none chosen sends no speed, Standard is sent as a choice', async () => {
+    const created: Schemas['AgentCreate'][] = []
+    const { user } = setup(body => { created.push(body); return HttpResponse.json(errorBody('validation_failed', 'no'), { status: 422 }) })
+    server.use(
+      http.get(apiUrl('/runtime-definitions'), () => HttpResponse.json(withCodex())),
+      http.get(apiUrl('/model-providers'), () => HttpResponse.json({ ...providers, providers: [...providers.providers, { id: 'codex-cli', name: 'Codex', runtime: 'codex', modelCount: 1 }] })),
+      http.get(apiUrl('/model-providers/codex-cli/models'), () => HttpResponse.json({ providerId: 'codex-cli', models: [{ id: 'astra', name: 'astra', reasoning: true, contextWindow: 100, maxTokens: 100, input: ['text'], serviceTiers: [{ id: 'priority', description: null }], defaultServiceTier: 'priority' }] })),
+    )
+    const dialog = await fill(user, 'Codex assistant', false)
+    await chooseModel(user, dialog, 'astra', { runtime: 'Codex' })
+    const speed = await within(dialog).findByLabelText('Codex speed')
+    expect(within(speed).getAllByRole('option').map((option) => option.textContent)).toEqual(['Default (Fast)', 'Standard', 'Fast'])
+    await user.click(within(dialog).getByRole('button', { name: 'Create' }))
+    await waitFor(() => expect(created).toHaveLength(1))
+    expect(created[0]).not.toHaveProperty('serviceTier')
+    await user.selectOptions(speed, 'Standard')
+    await user.click(within(dialog).getByRole('button', { name: 'Create' }))
+    await waitFor(() => expect(created[1]).toHaveProperty('serviceTier', 'default'))
+  })
+
   it('after a successful create, selects the new Agent and opens its Config page', async () => {
     let created: Schemas['AgentCreate'] | null = null
     const { user, router } = setup((body) => {

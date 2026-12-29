@@ -1,7 +1,7 @@
-import { memo, useEffect, useId, useRef, useState } from 'react'
+import { memo, useId, useRef, useState } from 'react'
 import { Popover as PopoverPrimitive } from 'radix-ui'
 import { useQueryClient } from '@tanstack/react-query'
-import { CheckIcon, ChevronDownIcon } from 'lucide-react'
+import { CheckIcon, ChevronDownIcon, ZapIcon } from 'lucide-react'
 import type { Schemas } from '@/api/client'
 import { keys, useAllModels, useModelProviders, useModels, useModelsOf, useRuntimes, useUpdateAgent } from '@/api/queries'
 import { ErrorAlert } from '@/components/ErrorAlert'
@@ -17,14 +17,16 @@ import { t } from '@/i18n'
 import { shortModelName } from '@/lib/model-name'
 import { PERMISSION_MODES, runBlock } from '@/lib/permissions'
 import { canRun, railOrder, runtimeModelCount, runtimeReadiness, statusOf, useRuntimeLookup, type AgentRuntime, type RuntimeDefinition } from '@/lib/runtime'
+import { keptTier, speedInEffect } from '@/lib/service-tier'
 import { choosableLevels } from '@/lib/thinking'
 import { cn } from '@/lib/utils'
+import { SpeedChoice } from './SpeedChoice'
+import { useSavedNotice } from './use-saved-notice'
 
 type OpenMenu = 'harness' | 'model' | 'thinking' | 'permissions' | null
 type ThinkingLevel = Schemas['ThinkingLevel']
 type PermissionMode = Schemas['PermissionMode']
 
-const SAVED_MS = 4000
 const MODEL_LIMIT = 200
 
 const TRIGGER_CLASS =
@@ -64,10 +66,11 @@ function ThinkingBars({ level }: { level: string | null }) {
 // Four independent compact inline menus docked inside the chat composer toolbar:
 // 1) Harness (runtime with single-color ink-frame logo; collapses to logo + chevron on narrow screens)
 // 2) Model (searchable provider/model dropdown with concise short model names)
-// 3) Thinking level (shown when the chosen model supports selectable thinking levels)
+// 3) Thinking level and speed (shown when the chosen model has thinking levels or speeds to choose from; a flash marks a faster speed)
 // 4) Permissions (4 permission modes with runtime constraints)
 // Every choice saves immediately via PATCH /agents/{id} and applies from the next message.
-export const RunnerChip = memo(function RunnerChip({ agent }: { agent: Schemas['Agent'] }) {
+// saved: a choice made elsewhere (/fast in the input box) was just saved, said the same way as one made here.
+export const RunnerChip = memo(function RunnerChip({ agent, saved = false }: { agent: Schemas['Agent']; saved?: boolean }) {
   const lookup = useRuntimeLookup()
   const client = useQueryClient()
   const update = useUpdateAgent(agent.id)
@@ -95,12 +98,7 @@ export const RunnerChip = memo(function RunnerChip({ agent }: { agent: Schemas['
   const inFlight = useRef(0)
   const latest = useRef(0)
   const [failure, setFailure] = useState<unknown>(null)
-  const [savedAt, setSavedAt] = useState<number | null>(null)
-  useEffect(() => {
-    if (savedAt === null) return
-    const timer = setTimeout(() => setSavedAt(null), SAVED_MS)
-    return () => clearTimeout(timer)
-  }, [savedAt])
+  const [savedHere, showSaved] = useSavedNotice()
 
   const ref = draft.model ?? agent.model
   const level = 'thinkingLevel' in draft ? (draft.thinkingLevel ?? null) : (agent.thinkingLevel ?? null)
@@ -111,6 +109,13 @@ export const RunnerChip = memo(function RunnerChip({ agent }: { agent: Schemas['
   const levels = choosableLevels(currentModel)
   const shownLevel = level ?? currentModel?.defaultThinkingLevel ?? null
   const levelText = shownLevel && (!currentModel || levels.length > 0) ? (t.config.basic.thinking.levels[shownLevel] ?? shownLevel) : null
+
+  const tier = 'serviceTier' in draft ? draft.serviceTier : agent.serviceTier
+  const speed = speedInEffect(tier, currentModel)
+  const speedText = speed ? t.config.basic.serviceTier.levels[speed] : null
+  const faster = speed !== null && speed !== 'default'
+  // The model has levels to choose, speeds, or both.
+  const effortText = levels.length > 0 && levelText ? levelText : speedText
 
   const runtimeName = runtime?.name ?? agent.runtime
   const modelShort = shortModelName(currentModel ?? ref.modelId)
@@ -177,7 +182,7 @@ export const RunnerChip = memo(function RunnerChip({ agent }: { agent: Schemas['
       .mutateAsync(body)
       .then((next) => {
         if (turn === latest.current) client.setQueryData(keys.agent(agent.id), next)
-        setSavedAt(Date.now())
+        showSaved()
         if (closeOnSuccess) {
           setMenu(null)
           setBrowsedRuntime(null)
@@ -194,11 +199,11 @@ export const RunnerChip = memo(function RunnerChip({ agent }: { agent: Schemas['
   const chooseModel = (provider: Schemas['ModelProvider'], model: Schemas['Model']) => {
     const nextLevels = choosableLevels(model)
     const nextThinking: ThinkingLevel | null = level && nextLevels.includes(level) ? level : null
-    // Only openai-codex takes a speed: leaving it clears the speed the Agent had.
-    const tier = provider.id !== 'openai-codex' && agent.serviceTier && agent.serviceTier !== 'default' ? { serviceTier: null } : {}
+    // A speed the new model does not have, or another provider's, goes in the same save as the model.
+    const cleared = tier && keptTier(tier, ref.provider, provider.id, model) === null ? { serviceTier: null } : {}
     // A runtime whose switch to Full access was confirmed: both go in the same save as its model.
     const full = fullFor !== null && provider.runtime === fullFor ? { permissionMode: 'full' as const } : {}
-    save({ model: { provider: provider.id, modelId: model.id }, thinkingLevel: nextThinking, ...tier, ...full }, true)
+    save({ model: { provider: provider.id, modelId: model.id }, thinkingLevel: nextThinking, ...cleared, ...full }, true)
   }
 
   const toggleProvider = (providerId: string) =>
@@ -447,7 +452,7 @@ export const RunnerChip = memo(function RunnerChip({ agent }: { agent: Schemas['
               onChoose={chooseModel}
               onRail={() => setMenu('harness')}
               onThinking={() => {
-                if (levels.length > 0) setMenu('thinking')
+                if (effortText) setMenu('thinking')
               }}
               autoFocus
               listMaxHeightClass="max-h-[240px]"
@@ -462,58 +467,65 @@ export const RunnerChip = memo(function RunnerChip({ agent }: { agent: Schemas['
         </PopoverPrimitive.Portal>
       </PopoverPrimitive.Root>
 
-      {/* 3. Thinking level menu (shown only when the chosen model has choosable thinking levels) */}
-      {levels.length > 0 && levelText && (
+      {/* 3. Thinking level and speed menu (shown only when the chosen model has levels or speeds to choose from) */}
+      {effortText && (
         <PopoverPrimitive.Root open={openMenu === 'thinking'} onOpenChange={(next) => openChange('thinking', next)}>
           <PopoverPrimitive.Trigger
             type="button"
             data-composer-menu-trigger="thinking"
-            aria-label={menus.thinkingLabel(levelText)}
+            aria-label={levels.length === 0 ? menus.speedLabel(effortText) : speedText ? menus.thinkingSpeedLabel(effortText, speedText) : menus.thinkingLabel(effortText)}
             className={TRIGGER_CLASS}
           >
-            <ThinkingBars level={shownLevel} />
-            <span className="truncate">{levelText}</span>
+            {levels.length > 0 && <ThinkingBars level={shownLevel} />}
+            <span className="truncate">{effortText}</span>
+            {faster && <ZapIcon aria-hidden="true" data-speed-mark className="-mx-0.5 size-3 shrink-0 fill-current" strokeWidth={0} />}
             <ChevronDownIcon aria-hidden="true" className="size-3 shrink-0 opacity-50" />
           </PopoverPrimitive.Trigger>
           <PopoverPrimitive.Portal>
             <PopoverPrimitive.Content
               role="dialog"
-              aria-label={menus.thinkingTitle}
+              aria-label={levels.length > 0 ? menus.thinkingTitle : menus.speedTitle}
               side="top"
               align="start"
               sideOffset={8}
               collisionPadding={12}
               onCloseAutoFocus={keepFocusOnSwitch}
               onInteractOutside={ignoreSiblingTrigger}
-              className={cn(POPOVER_CLASS, 'w-[208px]')}
+              className={cn(POPOVER_CLASS, 'max-h-[var(--radix-popover-content-available-height)] w-[208px]')}
             >
-              <span id={thinkLabelId} className="px-2.5 pt-2 pb-1 text-[11px] font-semibold text-ink-500">
-                {menus.thinkingTitle}
-              </span>
-              <div role="radiogroup" aria-labelledby={thinkLabelId} className="flex flex-col gap-0.5 p-1 pt-0">
-                {thinkingMarks.map((mark) => {
-                  const selected = (level === null && mark.value === '__default__') || level === mark.value
-                  return (
-                    <button
-                      key={mark.value}
-                      type="button"
-                      role="radio"
-                      aria-checked={selected}
-                      onClick={() => save({ thinkingLevel: mark.value === '__default__' ? null : (mark.value as ThinkingLevel) }, true)}
-                      className={cn(
-                        'flex w-full cursor-pointer items-center gap-2 rounded-ticket px-2 py-1.5 text-left text-[12.5px] font-medium text-ink transition-colors outline-none hover:bg-surface-hover focus-visible:shadow-focus',
-                        selected && 'bg-surface-active',
-                      )}
-                    >
-                      <ThinkingBars level={mark.level} />
-                      <span className="min-w-0 flex-1 truncate">{mark.text}</span>
-                      {selected && <CheckIcon aria-hidden="true" className="size-3.5 shrink-0 text-riso-blue" strokeWidth={2.5} />}
-                    </button>
-                  )
-                })}
-              </div>
+              {levels.length > 0 && (
+                <>
+                  <span id={thinkLabelId} className="shrink-0 px-2.5 pt-2 pb-1 text-[11px] font-semibold text-ink-500">
+                    {menus.thinkingTitle}
+                  </span>
+                  <div role="radiogroup" aria-labelledby={thinkLabelId} className="flex min-h-0 flex-col gap-0.5 overflow-y-auto p-1 pt-0">
+                    {thinkingMarks.map((mark) => {
+                      const selected = (level === null && mark.value === '__default__') || level === mark.value
+                      return (
+                        <button
+                          key={mark.value}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          onClick={() => save({ thinkingLevel: mark.value === '__default__' ? null : (mark.value as ThinkingLevel) }, true)}
+                          className={cn(
+                            'flex w-full shrink-0 cursor-pointer items-center gap-2 rounded-ticket px-2 py-1.5 text-left text-[12.5px] font-medium text-ink transition-colors outline-none hover:bg-surface-hover focus-visible:shadow-focus',
+                            selected && 'bg-surface-active',
+                          )}
+                        >
+                          <ThinkingBars level={mark.level} />
+                          <span className="min-w-0 flex-1 truncate">{mark.text}</span>
+                          {selected && <CheckIcon aria-hidden="true" className="size-3.5 shrink-0 text-riso-blue" strokeWidth={2.5} />}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </>
+              )}
+              {levels.length > 0 && speed && <div aria-hidden="true" className="h-px shrink-0 bg-hairline" />}
+              {currentModel && speed && <SpeedChoice model={currentModel} value={speed} onChoose={(next) => save({ serviceTier: next }, true)} />}
               {failure !== null && (
-                <div className="border-t border-hairline px-2.5 py-2">
+                <div className="shrink-0 border-t border-hairline px-2.5 py-2">
                   <ErrorAlert error={failure} />
                 </div>
               )}
@@ -595,7 +607,7 @@ export const RunnerChip = memo(function RunnerChip({ agent }: { agent: Schemas['
         </PopoverPrimitive.Portal>
       </PopoverPrimitive.Root>
 
-      {savedAt !== null && (
+      {(savedHere || saved) && (
         <span role="status" className="ml-1 text-[11.5px] font-medium whitespace-nowrap text-green-text">
           {copy.saved}
         </span>

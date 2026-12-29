@@ -140,6 +140,12 @@ export const chat = {
       separator: '；',
     },
     keys: '↑↓ 选择 · Enter 或 Tab 补全 · Esc 关闭',
+    // /fast on Codex, run by the console: it changes the Agent's speed and sends nothing.
+    fast: {
+      description: '切换 Fast 速度，从下一条消息起生效',
+      refused: '/fast 后面只能写 on 或 off，或者什么都不写',
+      saved: (speed: string) => `速度：${speed}，下一条消息起生效`,
+    },
     platform: '平台命令',
     noReply: '命令已执行',
     session: (session: S['ConsoleSessionStatus']) => `会话 ${{ none: '无会话', active: '活动', missing: '丢失' }[session.status.session.state]} · epoch ${session.status.session.epoch} · 模型 ${session.model.provider}/${session.model.modelId} · 思考 ${session.thinkingLevel} · 进程 ${{ stopped: '已停止', starting: '启动中', idle: '空闲', busy: '忙碌' }[session.status.processState]} · 排队 ${session.status.queued.normal + session.status.queued.interrupt}`,

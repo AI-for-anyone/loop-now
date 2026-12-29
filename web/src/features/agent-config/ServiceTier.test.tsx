@@ -7,6 +7,7 @@ import { apiUrl, errorBody, makeAgent } from '@/test/api'
 import { codexProvider, providers, renderConfig } from '@/test/config'
 import { chooseModel } from '@/test/model-picker'
 import { thinkingChoice, thinkingPicker } from '@/test/thinking'
+import { codexStatus, withCodex } from '@/test/runtimes'
 
 const catalog: Schemas['Model'][] = ['gpt-a', 'gpt-b'].map(id => ({ id, name: id, reasoning: true, contextWindow: 100, maxTokens: 100, input: ['text'], thinkingLevels: ['low', 'medium', 'high'], defaultThinkingLevel: 'medium' }))
 const basic = () => screen.getByRole('region', { name: 'Basics' })
@@ -94,4 +95,47 @@ it('a server refresh updates an untouched speed; an edited draft is kept and a c
   changeServer('default'); await client.invalidateQueries({ queryKey: keys.agent(agent.id) })
   await waitFor(() => expect(within(basic()).getByText(/The server's config was updated/)).toBeInTheDocument())
   expect(picker()).toHaveValue('ultrafast'); expect(save()).toBeEnabled()
+})
+const fastTier = { id: 'priority' as const, description: '2x speed, increased usage' }
+const codexCatalog: Schemas['Model'][] = [
+  { ...catalog[0], id: 'sol', name: 'sol', serviceTiers: [fastTier, { id: 'ultrafast', description: null }], defaultServiceTier: 'priority' },
+  { ...catalog[0], id: 'astra', name: 'astra', serviceTiers: [fastTier], defaultServiceTier: 'priority' },
+]
+async function setupCodex(tier: Schemas['CodexServiceTier'] | null) {
+  let current = makeAgent({ model: { provider: 'codex-cli', modelId: 'sol' }, runtime: 'codex', serviceTier: tier, thinkingLevel: 'high' })
+  const agent = current, writes: Schemas['AgentUpdate'][] = []
+  const view = await renderConfig({ agent, handlers: [
+    http.get(apiUrl('/runtime-definitions'), () => HttpResponse.json(withCodex())),
+    http.get(apiUrl('/runtimes'), () => HttpResponse.json({ runtimes: [codexStatus()] })),
+    http.get(apiUrl('/model-providers'), () => HttpResponse.json({ providers: [...providers.providers, { id: 'codex-cli', name: 'Codex', runtime: 'codex', modelCount: 2 }] })),
+    http.get(apiUrl('/model-providers/codex-cli/models'), () => HttpResponse.json({ providerId: 'codex-cli', models: codexCatalog })),
+    http.get(apiUrl(`/agents/${agent.id}`), () => HttpResponse.json(current)),
+    http.patch(apiUrl(`/agents/${agent.id}`), async ({ request }) => {
+      const body = await request.json() as Schemas['AgentUpdate']; writes.push(body)
+      current = { ...current, ...body }; return HttpResponse.json(current)
+    }),
+  ] })
+  await within(basic()).findByLabelText('Codex speed')
+  return { ...view, writes }
+}
+it('for the Codex CLI, Default follows the Codex settings and names their speed; Standard is a choice of its own', async () => {
+  const { user, writes } = await setupCodex(null)
+  expect(picker()).toHaveDisplayValue('Default (Fast)')
+  expect(within(picker()).getAllByRole('option').map(option => option.textContent)).toEqual(['Default (Fast)', 'Standard', 'Fast', 'Ultrafast'])
+  expect(within(basic()).getByRole('button', { name: /^Runs on/ })).toHaveTextContent('Fast')
+  await user.selectOptions(picker(), 'default'); await user.click(save())
+  await waitFor(() => expect(writes).toEqual([{ serviceTier: 'default' }]))
+  await waitFor(() => expect(save()).toBeDisabled())
+  expect(picker()).toHaveDisplayValue('Standard')
+  await user.selectOptions(picker(), 'Default (Fast)'); await user.click(save())
+  await waitFor(() => expect(writes[1]).toEqual({ serviceTier: null }))
+})
+it('a Codex model without Ultrafast clears it, in the same save', async () => {
+  const { user, writes } = await setupCodex('ultrafast')
+  const runner = await openRunner(user)
+  await chooseModel(user, runner, 'astra')
+  await user.click(within(runner).getByRole('button', { name: 'Done' }))
+  expect(picker()).toHaveDisplayValue('Default (Fast)')
+  await user.click(save())
+  await waitFor(() => expect(writes).toEqual([{ model: { provider: 'codex-cli', modelId: 'astra' }, serviceTier: null }]))
 })

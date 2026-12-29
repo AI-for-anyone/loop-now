@@ -17,6 +17,7 @@ import { t } from '@/i18n'
 import { agentNameError, describeError, fieldMessages, isAgentNameConflict, isModelField, unmatchedFieldError } from '@/lib/errors'
 import { nameRuleError } from '@/lib/names'
 import { useRuntimeLookup, type AgentRuntime } from '@/lib/runtime'
+import { chosenTier, keptTier, PI_CODEX_PROVIDER, speedChoices, speedInEffect } from '@/lib/service-tier'
 import { choosableLevels } from '@/lib/thinking'
 import { cn } from '@/lib/utils'
 import { RuntimeDifferences } from './RuntimeNotes'
@@ -33,7 +34,7 @@ export function BasicSection({ agent, busy }: { agent: Schemas['Agent']; busy: b
   const client = useQueryClient()
   const providers = useModelProviders()
   const runtimes = useRuntimeLookup()
-  const serverTier = agent.serviceTier === 'default' ? null : agent.serviceTier ?? null
+  const serverTier = chosenTier(agent)
   const [name, setName] = useState(agent.name)
   const [model, setModel] = useState<ModelRef | null>(agent.model)
   const [thinkingLevel, setThinkingLevel] = useState<Schemas['ThinkingLevel'] | null>(agent.thinkingLevel ?? null)
@@ -57,7 +58,8 @@ export function BasicSection({ agent, busy }: { agent: Schemas['Agent']; busy: b
     if (!edited.model) setModel(agent.model)
     if (!edited.thinkingLevel && !edited.model) setThinkingLevel(agent.thinkingLevel ?? null)
     if (!edited.serviceTier && !edited.model) setServiceTier(serverTier)
-    if (!edited.model && agent.model.provider !== 'openai-codex') setServiceTier(null)
+    // Another provider's speeds are not this one's: an edited speed does not outlive a provider changed elsewhere.
+    if (!edited.model && agent.model.provider !== base.model.provider) setServiceTier(serverTier)
     // With unsaved edits, show a notice when the server brings a value that differs from the form (someone elsewhere changed a field
     // not edited here, or changed an edited field to some other value);
     // after saving our own edits the server's values match the form, so no notice.
@@ -103,7 +105,9 @@ export function BasicSection({ agent, busy }: { agent: Schemas['Agent']; busy: b
         : chosenModel?.defaultThinkingLevel
           ? t.config.basic.thinking.defaultWithLevel(t.config.basic.thinking.levels[chosenModel.defaultThinkingLevel] ?? chosenModel.defaultThinkingLevel)
           : null
-  const speedSummary = model?.provider === 'openai-codex' ? t.config.basic.serviceTier.levels[serviceTier ?? 'default'] : null
+  // Pi's Codex provider offers every speed; the Codex CLI those the model lists.
+  const hasSpeed = model?.provider === PI_CODEX_PROVIDER || speedChoices(chosenModel).length > 0
+  const speedSummary = hasSpeed ? t.config.basic.serviceTier.levels[speedInEffect(serviceTier, chosenModel) ?? serviceTier ?? 'default'] : null
 
   const notInCatalog = Boolean(model && providers.data && (!currentProvider || (providerModels.data !== undefined && !chosenModel)))
   const catalogError = providers.isError ? providers.error : providerModels.isError ? providerModels.error : null
@@ -216,7 +220,7 @@ export function BasicSection({ agent, busy }: { agent: Schemas['Agent']; busy: b
                   thinkingLevel={thinkingLevel}
                   invalid={modelInvalid}
                   onChoose={(choice) => {
-                    if (choice.model.provider !== 'openai-codex') setServiceTier(null)
+                    setServiceTier(keptTier(serviceTier, model?.provider, choice.model.provider, choice.listed))
                     setModel(choice.model)
                     setThinkingLevel(choice.thinkingLevel)
                   }}
@@ -265,11 +269,11 @@ export function BasicSection({ agent, busy }: { agent: Schemas['Agent']; busy: b
         <FieldError message={thinkingError} />
       </div>
 
-      {/* The Codex speed for openai-codex, and how the chosen runtime differs from Pi (going by the model in the form, or the Agent's
+      {/* The Codex speed, and how the chosen runtime differs from Pi (going by the model in the form, or the Agent's
           current runtime when the catalog is unavailable). */}
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(260px,100%),1fr))] items-start gap-3 empty:hidden">
-        {model?.provider === 'openai-codex' && (
-          <CodexServiceTierPicker value={serviceTier} onChange={setServiceTier} error={fieldMessages(update.error, (field) => field === 'serviceTier')} />
+        {hasSpeed && (
+          <CodexServiceTierPicker model={chosenModel} value={serviceTier} onChange={setServiceTier} error={fieldMessages(update.error, (field) => field === 'serviceTier')} />
         )}
         <RuntimeDifferences runtime={activeRuntime} className="col-span-full" />
       </div>

@@ -23,9 +23,10 @@ import { useAnswerQuestion } from '@/features/console-inbox/useAnswerQuestion'
 import { copyText } from '@/lib/clipboard'
 import { describeError } from '@/lib/errors'
 import { useRuntimeLookup } from '@/lib/runtime'
-import { applyCommand, commandDescription, matchCommands, slashToken, type Command } from './slash-commands'
+import { applyCommand, commandDescription, matchCommands, slashToken, withFast, type Command } from './slash-commands'
 import { BottomSheet, sheetTileClass } from '@/features/phone/BottomSheet'
 import { SlashCommandMenu } from './SlashCommandMenu'
+import { parseFast, type FastCommand } from './use-fast-command'
 
 // When a queued message is withdrawn for editing, put its text and images back into the input box; whatever is already in the input
 // box stays in front.
@@ -70,6 +71,8 @@ interface ComposerProps {
   // When a message starting with / is claimed by the platform or a plugin: the result and the original command, which the chat page
   // shows as one line; it doesn't count as a sent message.
   onCommand?: (result: Schemas['ConsoleCommandResult'], command: string, outcome?: { copyFailed: boolean }) => void
+  // /fast for the Agent's speed, listed and run when its model has Fast; it sends no message.
+  fast?: FastCommand
   // Queued messages attached to the top of the input box, provided by the chat page.
   queue?: ReactNode
   // Busy status accessible region, provided by the chat page.
@@ -122,7 +125,7 @@ function composerMaxHeight() {
 const inputClass =
   'field-sizing-fixed min-h-[32px] max-h-[min(160px,26dvh)] w-full flex-none resize-none overflow-y-hidden rounded-none border-0 bg-transparent pl-3.5 pr-2.5 py-0 pt-2 pb-0.5 text-[15.5px] leading-[1.45] shadow-none [scrollbar-color:var(--scrollbar-thumb)_transparent] [scrollbar-width:thin] focus-visible:shadow-none disabled:bg-transparent max-nav:text-base'
 
-export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBytes, imageLimits, imagesRefused = false, onSent, onCommand, queue, status, connection, stop, reply, runner, background, contextMeter, ask, notice, stopAlso = 0, phone }: ComposerProps) {
+export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBytes, imageLimits, imagesRefused = false, onSent, onCommand, fast, queue, status, connection, stop, reply, runner, background, contextMeter, ask, notice, stopAlso = 0, phone }: ComposerProps) {
   const client = useQueryClient()
   const send = useSendMessage(agentId)
   const [draftState, setDraftState] = useState(() => {
@@ -181,7 +184,7 @@ export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBy
   const runtimes = useRuntimeLookup()
   const listRuntime = runtimes.get(commands.data?.runtime)
   const listError = commands.error ?? (commands.data && !listRuntime ? runtimes.error : null)
-  const listed = commands.data?.commands ?? []
+  const listed = commands.data && fast?.listed ? withFast(commands.data.commands) : (commands.data?.commands ?? [])
   const inputDisabled = disabled
   const submitDisabled = disabled
   // "/" text with images is an ordinary message, so Loop Now's commands aren't suggested.
@@ -277,6 +280,10 @@ export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBy
       await answerAsk(asked.answer)
       return
     }
+    if (fast && !confirmed) {
+      const given = parseFast(text)
+      if (given && (await runFast(fast, given.on))) return
+    }
     const sentAgentId = agentId
     // A resume confirmed from the list is always a platform command; images already attached stay in the input box and are neither
     // uploaded nor sent with the command.
@@ -342,6 +349,29 @@ export function Composer({ ref, agentId, agentName, busy, disabled, maxMessageBy
     } catch (error) {
       setImageError(error)
     } finally { busyRequest.current = false; setSubmitting(false) }
+  }
+
+  // /fast changes the Agent's speed: no message is sent, and attached images stay. Resolves to false when the model has no Fast, so the
+  // text is an ordinary message; when it is not understood or can't be saved, the reason shows and the text stays.
+  const runFast = async (command: FastCommand, on: boolean | null | undefined): Promise<boolean> => {
+    const sentAgentId = agentId
+    const sent = text
+    busyRequest.current = true; setSubmitting(true)
+    try {
+      if (!(await command.available())) return false
+      if (on === undefined) {
+        setLocalError(t.chat.commands.fast.refused)
+        return true
+      }
+      await command.run(on)
+      const latest = getChatDraft(sentAgentId)
+      const nextText = latest.text.startsWith(sent) ? latest.text.slice(sent.length) : latest.text
+      setChatDraftText(sentAgentId, nextText)
+      setDraftState((prev) => (prev.agentId === sentAgentId ? { ...prev, text: nextText } : prev))
+    } catch (error) {
+      setImageError(error)
+    } finally { busyRequest.current = false; setSubmitting(false) }
+    return true
   }
 
   // Answering a question: text only; when the Agent is busy it is likewise sent as queued or as an interrupt.
