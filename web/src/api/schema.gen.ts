@@ -9570,7 +9570,7 @@ export interface components {
             inReplyTo: string | null;
             from: components["schemas"]["InboxParticipant"];
             to: components["schemas"]["InboxParticipant"];
-            /** @description The first characters of the text (200 by default, configurable) */
+            /** @description The first characters of the text (200 by default, configurable); a drawing in it (`![name](/drawings/<id>)`) is only its name */
             preview: string;
             /** @description interrupt or queue for messages to an Agent; null for messages to a person */
             whenBusy: components["schemas"]["WhenBusy"] | null;

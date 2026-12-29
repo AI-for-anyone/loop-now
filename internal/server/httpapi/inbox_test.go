@@ -536,6 +536,32 @@ func TestInboxPaging(t *testing.T) {
 	}
 }
 
+// A message shows a drawing with a line of its address (internal/server/drawingactions writes it). A preview has the drawing's
+// name there, wherever previews are shown; the text itself keeps the line.
+func TestInboxPreviewNamesDrawings(t *testing.T) {
+	e := newEnv(t)
+	con := e.console()
+	agent := e.agentCaller(e.platformAgent("Inspector").ID)
+	address := "/drawings/" + uuid.NewString()
+	line := `![Sign-in \[v2\] \\ draft](` + address + ")"
+	for _, c := range []struct{ text, preview string }{
+		{"Here it is:\n\n" + line + "\n\nTell me what to change.", "Here it is:\n\nSign-in [v2] \\ draft\n\nTell me what to change."},
+		// The address takes none of the preview's 200 characters.
+		{line + "\n" + strings.Repeat("x", 300), "Sign-in [v2] \\ draft\n" + strings.Repeat("x", 200-len("Sign-in [v2] \\ draft\n"))},
+		{strings.Repeat("x", 190) + "\n" + line, strings.Repeat("x", 190) + "\nSign-in ["},
+		{"See [the sketch](" + address + ") and [the page](https://example.com/drawings).", "See the sketch and [the page](https://example.com/drawings)."},
+	} {
+		sent := decode[apitypes.InboxMessage](t, agent.expect(201, "POST", "/inbox/messages", map[string]any{"to": "@console", "text": c.text}))
+		if sent.Text != c.text {
+			t.Errorf("the text should stay as it was sent: %q", sent.Text)
+		}
+		page := decode[apitypes.InboxMessagePage](t, con.expect(200, "GET", "/inbox/messages?limit=1", nil))
+		if len(page.Messages) != 1 || page.Messages[0].ID != sent.ID || page.Messages[0].Preview != c.preview {
+			t.Errorf("preview of %q:\n got %q\nwant %q", c.text, page.Messages[0].Preview, c.preview)
+		}
+	}
+}
+
 // ---- Inbox event stream ----
 
 func TestInboxEvents(t *testing.T) {
