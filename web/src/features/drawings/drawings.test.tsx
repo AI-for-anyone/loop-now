@@ -7,7 +7,7 @@ import { routes } from '@/app/routes'
 import { SIDEBAR_EXPANDED_PROJECTS_KEY } from '@/app/sidebar-tree-state'
 import { t } from '@/i18n'
 import { drawingText } from '@/i18n/drawing-parts'
-import { defaultProject, makeAgent, projectsUrl } from '@/test/api'
+import { agentsUrl, defaultProject, makeAgent, projectsUrl } from '@/test/api'
 import { element, fakeDrawings, makeDrawing, person } from '@/test/drawings'
 import { FakeEventSource } from '@/test/fake-event-source'
 import { consoleParty, externalParty, fakeInbox, makeIdentity, makeInboxMessage } from '@/test/inbox'
@@ -130,6 +130,12 @@ describe('the left side', () => {
     expect(await editor(text.untitled)).toBeInTheDocument()
     expect(fake.state.created).toEqual([{ name: text.untitled }])
     expect(within(panel()).getByRole('tab', { name: text.untitled })).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it('comes after the Agents, also after the word that there are none', async () => {
+    await setup({ path: `/p/${encodeURIComponent(defaultProject.name)}`, handlers: [http.get(agentsUrl, () => HttpResponse.json({ agents: [] }))] })
+    const none = await waitFor(() => within(within(sidebar()).getByRole('list', { name: t.shell.groups.projects })).getByText(t.agents.empty))
+    expect(none.compareDocumentPosition(await line())).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
   })
 
   it('shows five, last changed first, and the rest in place', async () => {

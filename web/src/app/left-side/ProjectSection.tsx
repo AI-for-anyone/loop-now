@@ -105,6 +105,7 @@ export function ProjectSection({
   onCreateAgent,
   onCreateDrawing,
   onSelect,
+  drawings,
   children,
 }: {
   project: Schemas['Project']
@@ -130,6 +131,8 @@ export function ProjectSection({
   onCreateAgent: (project: Schemas['Project']) => void
   onCreateDrawing: (projectId: string) => void
   onSelect?: () => void
+  // After its Agents, or what is said in their place.
+  drawings: ReactNode
   children: ReactNode
 }) {
   const navigate = useNavigate()
@@ -250,6 +253,7 @@ export function ProjectSection({
           {loading && <p className="py-2 pr-2 pl-7 text-[12px] leading-4 text-sidebar-muted">{t.common.loading}</p>}
           {error ? <ErrorAlert error={error} className="text-[13px]" /> : null}
           {empty && <p className="py-2 pr-2 pl-7 text-[12px] leading-4 text-sidebar-muted">{t.agents.empty}</p>}
+          {drawings}
         </div>
       )}
     </li>

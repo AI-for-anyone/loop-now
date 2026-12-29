@@ -210,6 +210,17 @@ export function Sidebar({
                       onCreateAgent={(target) => setCreatingAgent({ kind: 'project', project: target })}
                       onCreateDrawing={createDrawing}
                       onSelect={onClose}
+                      drawings={
+                        <DrawingRows
+                          project={project}
+                          drawings={projectDrawings}
+                          open={tree.openDrawings.includes(project.id)}
+                          reachable={reachable}
+                          onOpenChange={tree.showDrawings}
+                          onCreate={createDrawing}
+                          onSelect={onClose}
+                        />
+                      }
                     >
                       <TaskRows
                         project={project}
@@ -241,15 +252,6 @@ export function Sidebar({
                           onSelect={onClose}
                         />
                       )}
-                      <DrawingRows
-                        project={project}
-                        drawings={projectDrawings}
-                        open={tree.openDrawings.includes(project.id)}
-                        reachable={reachable}
-                        onOpenChange={tree.showDrawings}
-                        onCreate={createDrawing}
-                        onSelect={onClose}
-                      />
                     </ProjectSection>
                   )
                 })}
