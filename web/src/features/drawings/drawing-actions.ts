@@ -25,16 +25,20 @@ export interface DrawingPlace {
 
 const failed = (what: string) => (error: unknown) => toastStore.show(`${what} ${describeError(error)}`)
 
+// The message that offers to undo a deletion, by drawing: it goes once the drawing is back, however that was done.
+const undoOffers = new Map<string, number>()
+
 export function drawingActions(client: QueryClient, place: () => DrawingPlace, openDialog: (dialog: OpenDialog) => void): DrawingActions {
   const show = (drawing: Drawing) => {
     keepDrawing(client, drawing)
     place().onOpen(drawing.id)
   }
-  const bringBack = ({ id, name }: Pick<Drawing, 'id' | 'name'>, reopen: boolean) =>
-    undeleteDrawing(id).then((drawing) => {
-      if (reopen) show(drawing)
-      else keepDrawing(client, drawing)
-      toastStore.show(text.back(name))
+  const bringBack = (id: string, then: (drawing: Drawing) => void) =>
+    void undeleteDrawing(id).then((drawing) => {
+      const offer = undoOffers.get(id)
+      if (offer !== undefined) toastStore.dismiss(offer)
+      undoOffers.delete(id)
+      then(drawing)
     }, failed(text.failed.undelete))
   return {
     open: (id) => place().onOpen(id),
@@ -62,8 +66,15 @@ export function drawingActions(client: QueryClient, place: () => DrawingPlace, o
       void deleteDrawing(drawing.id).then(() => {
         const wasShown = place().onRemoved?.(drawing.id) ?? false
         forgetDrawing(client, drawing.id)
-        toastStore.show(text.deleted(drawing.name), undefined, { label: text.undo, run: () => void bringBack(drawing, wasShown) })
+        const undo = () =>
+          bringBack(drawing.id, (back) => {
+            if (wasShown) show(back)
+            else keepDrawing(client, back)
+            toastStore.show(text.back(drawing.name))
+          })
+        undoOffers.set(drawing.id, toastStore.show(text.deleted(drawing.name), undefined, { label: text.undo, run: undo }))
       }, failed(text.failed.delete)),
-    bringBack: (drawing) => void bringBack(drawing, false),
+    // Asked for where the drawing was: there it is to be seen again, and needs no message.
+    bringBack: ({ id }) => bringBack(id, (drawing) => keepDrawing(client, drawing)),
   }
 }

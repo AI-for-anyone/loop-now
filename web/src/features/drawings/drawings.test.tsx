@@ -379,6 +379,20 @@ describe('a page of its own', () => {
     await waitFor(() => expect(document.title).toBe(text.page.title('Plan', defaultProject.name)))
   })
 
+  it('deleted and brought back, it leaves no message over its menu', async () => {
+    const drawing = makeDrawing({ name: 'Plan' })
+    const { user } = await setup({ drawings: [drawing], path: `/drawings/${drawing.id}` })
+    await editor('Plan')
+    const stream = await sourceOf(`/drawings/${drawing.id}/events`)
+    await user.click(await screen.findByRole('button', { name: text.moreActions }))
+    await user.click(await screen.findByRole('menuitem', { name: text.menu.delete }))
+    expect(await screen.findByText(text.deleted('Plan'))).toBeInTheDocument()
+    await act(async () => stream.emit('drawing.removed', { drawingId: drawing.id, projectId: drawing.projectId }))
+    await user.click(await screen.findByRole('button', { name: text.state.bringBack }))
+    expect(await editor('Plan')).toBeInTheDocument()
+    expect(document.querySelector('[data-toast]')).toBeNull()
+  })
+
   it('says when the drawing is gone, with a way back', async () => {
     await setup({ drawings: [], path: '/drawings/00000000-0000-7000-8000-0000000000ff' })
     expect(await screen.findByText(text.state.gone)).toBeInTheDocument()
