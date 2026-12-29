@@ -30,25 +30,15 @@ function lastLine({ state, text: said }: Agent['activity']): string {
   return text.line.never
 }
 
-// The status of an Agent's row and its line: the first that is true of waits for the person, works, went wrong and not seen, finished
-// and not seen (or wrote to the person), background work, asleep, and else its last reply.
+// The status of an Agent's row and its line, both about its own conversation (taskLines says what it does in tasks): the first that is
+// true of waits for the person, works, went wrong and not seen, finished and not seen (or wrote to the person), background work, asleep,
+// and else its last reply.
 export function agentRowState(agent: Agent, unread?: UnreadNote): RowState {
   const { activity } = agent
-  const { task } = activity
-  if (activity.state === 'waiting') {
-    const approval = activity.kind === 'approval'
-    const line = task
-      ? (approval ? text.line.approvalInTask : text.line.questionInTask)(task.number)
-      : approval
-        ? text.line.approval
-        : text.line.question
-    return { tone: 'wait', at: activity.at, line }
-  }
+  if (activity.state === 'waiting') return { tone: 'wait', at: activity.at, line: activity.kind === 'approval' ? text.line.approval : text.line.question }
   if (activity.state === 'busy' || agent.busy) {
     const doing = activity.state === 'busy' ? activity.text : null
-    const line =
-      activity.state === 'busy' && task ? text.line.inTask(task.number, task.stepTitle) : doing ? (activity.kind === 'command' ? text.line.command : text.line.tool)(doing) : text.line.thinking
-    return { tone: 'busy', at: null, line }
+    return { tone: 'busy', at: null, line: doing ? (activity.kind === 'command' ? text.line.command : text.line.tool)(doing) : text.line.thinking }
   }
   if (activity.state === 'failed' && activity.unseen) return { tone: 'failed', at: activity.at, line: lastLine(activity) }
   if (activity.state === 'done' && activity.unseen) return { tone: 'fresh', at: activity.at, line: lastLine(activity) }
@@ -57,6 +47,11 @@ export function agentRowState(agent: Agent, unread?: UnreadNote): RowState {
   if (agent.sleep?.state === 'sleeping') return { tone: 'sleep', at: null, line: agent.sleep.wakeAt ? text.line.sleeping(agent.sleep.wakeAt) : text.status.sleep }
   return { tone: 'rest', at: activity.at, line: lastLine(activity) }
 }
+
+// What an Agent does in tasks, a line for each. Its row shows nothing of it, the rows of the tasks do; these lines are for the row's
+// tooltip and its name for screen readers.
+export const taskLines = ({ taskSteps }: Pick<Agent, 'taskSteps'>): string[] =>
+  taskSteps.map(({ number, stepTitle, waiting }) => (waiting ? text.line.waitsInTask : text.line.inTask)(number, stepTitle))
 
 export interface TaskRowState extends RowState {
   tone: 'wait' | 'busy' | 'failed' | 'fresh' | 'rest'

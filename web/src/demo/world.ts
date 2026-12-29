@@ -222,21 +222,24 @@ export function agentStatus(state: AgentState): Schemas['AgentStatus'] {
   }
 }
 
-// What the Agent does or did, as its row on the left side says it.
+// What the Agent does or did in its conversation, as its row on the left side says it.
 function agentActivity(state: AgentState): Schemas['AgentActivity'] {
-  const none = { kind: null, at: null, text: null, runId: null, task: null, unseen: false }
+  const none = { kind: null, at: null, text: null, runId: null, unseen: false }
   const request = state.permissionRequests[0]
   if (request) return { ...none, state: 'waiting', kind: 'approval', at: request.createdAt, text: request.title, runId: request.runId }
   if (state.current) return { ...none, state: 'busy', at: state.current.startedAt, runId: state.current.id }
-  for (const { task } of tasks.values()) {
-    const step = task.status === 'running' ? task.currentNodes.find(({ agentId }) => agentId === state.agent.id) : undefined
-    if (step) return { ...none, state: 'busy', at: task.updatedAt, task: { id: task.id, number: task.number, title: task.title, stepTitle: step.stepTitle } }
-  }
   const last = state.messages.findLast(({ role }) => role === 'assistant')
   if (!last) return { ...none, state: 'none' }
   const line = last.text.split('\n').find((part) => part.trim())?.replace(/[*`#]/g, '').trim() ?? ''
   return { ...none, state: 'done', at: last.run.endedAt, text: line.slice(0, 160) || null, runId: last.run.id }
 }
+
+const agentTaskSteps = (agentId: string): Schemas['AgentTaskStep'][] =>
+  [...tasks.values()].flatMap(({ task }) =>
+    task.status === 'running'
+      ? task.currentNodes.filter((node) => node.agentId === agentId).map(({ stepTitle }) => ({ taskId: task.id, number: task.number, title: task.title, stepTitle, waiting: false }))
+      : [],
+  )
 
 // The approval builder waits for, as the question the server sends the person about it.
 export function pendingQuestions(): Schemas['InboxPending'] {
@@ -282,6 +285,7 @@ export function agentListItem(state: AgentState): Schemas['AgentListItem'] {
     busy: state.current !== null,
     backgroundTaskCount: 0,
     activity: agentActivity(state),
+    taskSteps: agentTaskSteps(agent.id),
     sessionState: agent.session.state,
     createdAt: agent.createdAt,
     updatedAt: agent.updatedAt,
