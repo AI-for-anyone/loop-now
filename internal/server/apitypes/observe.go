@@ -269,7 +269,7 @@ type TimelineToolEntry struct {
 	EndedAt    *time.Time  `json:"endedAt"`
 	DurationMs *int64      `json:"durationMs"`
 	Images     []ToolImage `json:"images,omitempty"`
-	// Drawing is set for a call of a drawing tool. Not recorded yet.
+	// Drawing is set for a call of a drawing tool.
 	Drawing *ToolDrawing `json:"drawing,omitempty"`
 }
 

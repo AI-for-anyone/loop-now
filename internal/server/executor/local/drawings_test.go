@@ -1,6 +1,7 @@
 package local
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"loop-now/internal/drawingtools"
 	"loop-now/internal/server/agentconfig"
 	"loop-now/internal/server/agentruntime"
+	"loop-now/internal/server/drawingactions"
 	"loop-now/internal/server/executor"
 	"loop-now/internal/testutil/fakeacpbin"
 )
@@ -353,5 +355,50 @@ func TestDrawingPromptSection(t *testing.T) {
 				t.Fatalf("the section is %d bytes; every Agent pays for it on every turn", len(section))
 			}
 		})
+	}
+}
+
+// DrawingCaller is what the live process of an instance says of a drawing tool's call: the reply it belongs to, the one
+// open call of the tool for a CLI that gives no id, and a way to record what the call did in that reply. Without a live
+// process or a reply there is none.
+func TestDrawingCaller(t *testing.T) {
+	h := newACPHarness(t, "agy", withLoopctl(t.TempDir()))
+	id := h.acpAgent(ofProject)
+	if _, ok := h.e.DrawingCaller(id); ok {
+		t.Fatal("a caller without a process")
+	}
+	run := uuid.Must(uuid.NewV7())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = h.e.Execute(context.Background(), executor.Request{AgentID: id, RunID: run, Message: "fake:sleep 1s"}, newSink())
+	}()
+	var c drawingactions.Caller
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		var ok bool
+		if c, ok = h.e.DrawingCaller(id); ok {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no caller while it replies")
+		}
+	}
+	if c.RunID != run {
+		t.Fatalf("run %s, want %s", c.RunID, run)
+	}
+	h.e.mu.Lock()
+	p := h.e.procs[id]
+	h.e.mu.Unlock()
+	p.openTools.started("call_1", "Run mcp_loop-now-drawings_get_image")
+	if got := c.OpenToolCall(drawingtools.GetImage); got != "call_1" {
+		t.Fatalf("open call %q", got)
+	}
+	c.Record("tool.drawing", map[string]any{"toolCallId": "call_1", "tool": "get_image"})
+	if events := h.obs.eventsOf(id, "tool.drawing"); len(events) != 1 || events[0].ev.Data["toolCallId"] != "call_1" || *events[0].run != run {
+		t.Fatalf("recorded: %v", events)
+	}
+	<-done
+	if _, ok := h.e.DrawingCaller(id); ok {
+		t.Fatal("a caller after its reply")
 	}
 }
