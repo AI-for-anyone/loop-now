@@ -32,7 +32,8 @@ export function WaitingBlock({ things, now, openId, onOpen }: { things: WaitingT
         </h2>
         <kbd className="hidden font-sans text-[12px] leading-4 font-normal text-sidebar-group @[216px]:block">{text.waiting.shortcut(mac)}</kbd>
       </div>
-      <ul ref={listRef} aria-labelledby={headingId} className="no-scrollbar max-h-[40dvh] overflow-y-auto px-1">
+      {/* The padding is room for the focus ring, which would be cut off where the rows scroll. */}
+      <ul ref={listRef} aria-labelledby={headingId} className="no-scrollbar -my-1 max-h-[40dvh] scroll-py-1 overflow-y-auto p-1">
         {shown.map((thing) => {
           const time = text.since(Math.max(0, now - Date.parse(thing.at)))
           const open = thing.id === openId
