@@ -2,33 +2,41 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Form
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowUpIcon } from 'lucide-react'
-import { api, call, type Schemas } from '@/api/client'
-import { consoleKeys, useConsoleThread } from '@/api/console-inbox'
+import { ArrowUpIcon, InfoIcon, PlugIcon } from 'lucide-react'
+import { api, ApiError, call, type Schemas } from '@/api/client'
+import { consoleKeys, markMessageRead, useConsoleThread } from '@/api/console-inbox'
+import { useReplyInbox } from '@/api/inbox'
 import { taskNodePermissionKeys, useTaskNodePermissionRequests } from '@/api/permissions'
 import { keys, useAgentStatus } from '@/api/queries'
-import { tasksPath } from '@/api/tasks'
+import { nodeCapabilityQuery, useNodeMessageCapability } from '@/api/task-node-capability'
 import { AgentAvatar } from '@/components/AgentAvatar'
 import { AskTile } from '@/components/AskMarks'
 import { ErrorAlert } from '@/components/ErrorAlert'
+import { NavIcon } from '@/components/NavIcon'
 import { Button } from '@/components/ui/button'
+import { useInboxMessageReplyFolder } from '@/features/chat/use-reply-folder'
 import { isOneLine } from '@/features/console-inbox/question-words'
 import { QuestionOptions, QuestionText } from '@/features/console-inbox/QuestionAsk'
 import { useQuestionAsk } from '@/features/console-inbox/useQuestionAsk'
-import { ApprovalButtons, ApprovalDetail, askButtonClass } from '@/features/permissions/ApprovalAsk'
+import { InboxNotice } from '@/features/inbox/InboxNotice'
+import { ApprovalButtons, ApprovalDetail, askButtonClass, askChoiceClass } from '@/features/permissions/ApprovalAsk'
 import { approvalTitle } from '@/features/permissions/approval-words'
 import { usePermissionAnswer } from '@/features/permissions/usePermissionAnswer'
 import { t } from '@/i18n'
 import { toastStore } from '@/lib/toast'
 import { useNow } from '@/lib/use-now'
-import type { WaitingThing } from './waiting'
+import type { ReplyState } from './use-waiting'
+import { placeOf, type WaitingThing } from './waiting'
 
 const text = t.leftSide.ask
 
 type Project = Schemas['Project']
-type Task = Schemas['TaskSummary']
+type Task = Pick<Schemas['TaskSummary'], 'number' | 'title'>
 
 const editable = (el: EventTarget | null) => el instanceof HTMLElement && (el.isContentEditable || el.matches('input, textarea, select'))
+
+// A picture of the card seen large stands over it: a click there, or Escape, is for the picture and leaves the card open.
+const PICTURE = '[data-slot="dialog-content"], [data-slot="dialog-overlay"]'
 
 interface CardProps {
   thing: WaitingThing
@@ -39,22 +47,37 @@ interface CardProps {
   onSettled: (said?: string) => void
   // An answer is on its way: the card stays even when the list already dropped the thing.
   onSending: (sending: boolean) => void
-  onOpen: () => void
+  // Null when there is no place to open.
+  onOpen: (() => void) | null
   titleId: string
+}
+
+// Who wrote or asks: the Agent's face; else a quiet mark of what it is, and for a question the question mark.
+function Face({ thing }: { thing: WaitingThing }) {
+  if (thing.agentId) return <AgentAvatar id={thing.agentId} size="md" mood={thing.kind === 'message' ? 'idle' : 'wait'} />
+  if (thing.kind !== 'message') return <AskTile approval={thing.kind === 'approval'} />
+  const { kind } = thing.item.message.from
+  return (
+    <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-[8px] bg-surface-subtle text-ink-500">
+      {kind === 'external' ? <NavIcon name="identities" className="size-4 [stroke-width:1.75]" /> : kind === 'plugin' ? <PlugIcon className="size-4" strokeWidth={1.75} /> : <InfoIcon className="size-4" strokeWidth={1.75} />}
+    </span>
+  )
 }
 
 function CardHead({ thing, title, sub, titleId }: { thing: WaitingThing; title: string; sub: string; titleId: string }) {
   const now = useNow(30_000)
   return (
     <div className="flex min-w-0 shrink-0 items-start gap-3">
-      {thing.agentId ? <AgentAvatar id={thing.agentId} size="md" mood="wait" /> : <AskTile approval={thing.approval} />}
-      <div className="min-w-0 flex-1">
+      <Face thing={thing} />
+      <div className={`min-w-0 flex-1 ${sub ? '' : 'self-center'}`}>
         <h2 id={titleId} className="text-[13px] leading-5 font-semibold text-ink [overflow-wrap:anywhere]">
           {title}
         </h2>
-        <p title={sub} className="truncate text-[12px] leading-4 text-ink-500">
-          {sub}
-        </p>
+        {sub && (
+          <p title={sub} className="truncate text-[12px] leading-4 text-ink-500">
+            {sub}
+          </p>
+        )}
       </div>
       <time dateTime={thing.at} className="shrink-0 text-[12px] leading-5 text-ink-500 tabular-nums">
         {text.ago(Math.max(0, now - Date.parse(thing.at)))}
@@ -99,11 +122,12 @@ function WriteField({ label, value, disabled, hint, onChange, onSend }: { label:
   )
 }
 
-const OpenButton = ({ task, onOpen }: { task: boolean; onOpen: () => void }) => (
-  <Button type="button" size="sm" variant="ghost" onClick={onOpen} className={`${askButtonClass} -mr-2 ml-auto px-2`}>
-    {task ? text.openTask : text.openChat}
-  </Button>
-)
+const OpenButton = ({ task, onOpen }: { task: boolean; onOpen: CardProps['onOpen'] }) =>
+  onOpen && (
+    <Button type="button" size="sm" variant="ghost" onClick={onOpen} className={`${askButtonClass} -mr-2 ml-auto px-2`}>
+      {task ? text.openTask : text.openChat}
+    </Button>
+  )
 
 const subOf = (thing: WaitingThing, task: Task | undefined) => (task ? text.inTask(thing.who, task.number, task.title) : thing.who)
 
@@ -179,16 +203,18 @@ function RequestCard({ thing, task, draft, onDraft, onSettled, onSending, onOpen
   )
 }
 
-function QuestionCard(props: CardProps) {
+// What was written, in full, for the cards that show it; reading it here marks nothing read.
+function FullText({ children, ...props }: Pick<CardProps, 'thing' | 'task' | 'titleId' | 'onOpen'> & { children: (message: Schemas['InboxMessage']) => ReactNode }) {
   const summary = props.thing.item.message
   const thread = useConsoleThread(summary.threadId)
   const message = thread.data?.messages.find(({ id }) => id === summary.id)
-  if (message) return <OpenQuestion {...props} message={message} />
+  if (message) return children(message)
   return <CardNote {...props}>{thread.error ? <ErrorAlert error={thread.error} /> : thread.isPending ? text.loading : text.gone}</CardNote>
 }
 
 function OpenQuestion({ thing, task, draft, onDraft, onSettled, onSending, onOpen, titleId, message }: CardProps & { message: Schemas['InboxMessage'] }) {
   const { sending, error, answer } = useQuestionAsk(message)
+  const folder = useInboxMessageReplyFolder(message)
   const options = useMemo(() => message.question?.options ?? [], [message])
   useEffect(() => onSending(sending !== null), [sending, onSending])
   const send = (input: { optionId?: string; text?: string }) =>
@@ -216,7 +242,7 @@ function OpenQuestion({ thing, task, draft, onDraft, onSettled, onSending, onOpe
   return (
     <>
       <CardHead thing={thing} title={short ? message.text.trim() : t.shell.phone.question.asks(thing.who)} sub={subOf(thing, task)} titleId={titleId} />
-      {!short && <QuestionText message={message} className="mt-3 min-h-0 flex-1" />}
+      {!short && <QuestionText message={message} folder={folder} className="mt-3 min-h-0 flex-1" />}
       <div className="mt-4 flex shrink-0 flex-wrap gap-2">
         <QuestionOptions options={options} sending={sending} numbered onChoose={(optionId) => send({ optionId })} />
         <OpenButton task={message.task !== null} onOpen={onOpen} />
@@ -227,14 +253,116 @@ function OpenQuestion({ thing, task, draft, onDraft, onSettled, onSending, onOpe
   )
 }
 
-// Where a thing belongs: the step of its task, the Agent's conversation, or the outside identity's page.
-function placeOf({ message, projectId }: WaitingThing['item'], projects: Project[]): string | null {
-  if (message.task) {
-    const project = projects.find(({ id }) => id === projectId)
-    return project ? `${tasksPath(project.name)}/${message.task.taskId}${message.task.nodeRunId ? `?${new URLSearchParams({ record: message.task.nodeRunId })}` : ''}` : null
+// Whether an answer to a message can arrive: an Agent's conversation, an outside identity or a plugin always takes one, a step only while
+// it is the one its task is at. The platform takes none.
+function useCanWriteBack({ from, task }: Schemas['InboxMessage']): boolean {
+  const step = useNodeMessageCapability(task?.taskId ?? '', task?.nodeRunId ?? '', task?.nodeRunId != null)
+  if (task) return step.data?.canSend === true
+  return !from.deleted && from.kind !== 'platform' && from.kind !== 'console'
+}
+
+// What the server answers when the step took no message any more.
+const stepClosed = (error: unknown) => error instanceof ApiError && error.code === 'task_conflict'
+
+interface MessageProps extends CardProps {
+  // Whether it is still unread, as far as this window knows.
+  listed: boolean
+  reply: ReplyState
+  onReply: (state: ReplyState) => void
+}
+
+// A message that asks nothing: all of it, “Got it”, and a line to write back. It stays unread until one of the two is used, or until it
+// was seen where it stands.
+function OpenMessage({ thing, task, draft, onDraft, onSettled, onOpen, titleId, message, listed, reply, onReply }: MessageProps & { message: Schemas['InboxMessage'] }) {
+  const client = useQueryClient()
+  const { mutateAsync: send } = useReplyInbox()
+  const folder = useInboxMessageReplyFolder(message)
+  const can = useCanWriteBack(message)
+  // The field does not go away under the hands of someone who types.
+  const [could, setCould] = useState(can)
+  if (can && !could) setCould(true)
+  const [error, setError] = useState<unknown>(null)
+  const [refused, setRefused] = useState(false)
+  const [marking, setMarking] = useState(false)
+  const busy = useRef(false)
+
+  const read = async () => {
+    // Read elsewhere meanwhile: there is nothing left to do but close.
+    if (listed) {
+      setMarking(true)
+      setError(null)
+      try {
+        await markMessageRead(client, message.id)
+      } catch (cause) {
+        setError(cause)
+        return
+      } finally {
+        setMarking(false)
+      }
+    }
+    onSettled()
   }
-  if (!message.from.id) return null
-  return message.from.kind === 'agent' ? `/agents/${message.from.id}/chat` : message.from.kind === 'external' ? `/identities/${message.from.id}` : null
+
+  const writeBack = async () => {
+    if (busy.current || reply) return
+    busy.current = true
+    onReply('sending')
+    setError(null)
+    setRefused(false)
+    try {
+      const step = message.task
+      // Asked once more: to a step that has ended the server would still take it, but nobody there goes on with the work.
+      if (step?.nodeRunId && !(await client.fetchQuery({ ...nodeCapabilityQuery(step.taskId, step.nodeRunId), staleTime: 0 })).canSend) {
+        onReply(null)
+        setRefused(true)
+        return
+      }
+      await send({ messageId: message.id, text: draft, ...(message.from.kind === 'agent' ? { whenBusy: 'queue' as const } : {}) })
+    } catch (cause) {
+      onReply(null)
+      if (message.task && stepClosed(cause)) setRefused(true)
+      else setError(cause)
+      return
+    } finally {
+      busy.current = false
+    }
+    onReply('sent')
+    // Not marked read: the card says that the answer is sent, and “Got it” does the rest.
+    await markMessageRead(client, message.id).then(() => onSettled(), () => {})
+  }
+
+  const short = isOneLine(message) && !message.notice
+  // The title already names who wrote.
+  const inTask = task ? `#${task.number} ${task.title}` : ''
+  return (
+    <>
+      <CardHead thing={thing} title={short ? message.text.trim() : text.wrote(thing.who)} sub={short ? subOf(thing, task) : inTask} titleId={titleId} />
+      {!short && (
+        <QuestionText message={message} folder={folder} className="mt-3 min-h-0 flex-1">
+          {message.notice && <InboxNotice notice={message.notice} />}
+        </QuestionText>
+      )}
+      <div className="mt-4 flex shrink-0 flex-wrap gap-2">
+        <Button type="button" size="sm" variant="secondary" disabled={marking || reply === 'sending'} onClick={() => void read()} className={`${askButtonClass} ${askChoiceClass} border-0`}>
+          {text.gotIt}
+        </Button>
+        <OpenButton task={message.task !== null} onOpen={onOpen} />
+      </div>
+      {reply === 'sent' ? (
+        <p role="status" className="mt-2 line-clamp-3 shrink-0 px-3 text-[12px] leading-4 [overflow-wrap:anywhere] text-ink-700">
+          {text.sent(draft.trim())}
+        </p>
+      ) : (
+        (could || draft.trim()) && <WriteField label={text.writeBack} value={draft} disabled={reply === 'sending'} onChange={onDraft} onSend={() => void writeBack()} />
+      )}
+      {refused && (
+        <p role="alert" className="mt-2 shrink-0 px-3 text-[12px] leading-4 text-red-text">
+          {text.stepClosed}
+        </p>
+      )}
+      {error != null && <ErrorAlert error={error} className="mt-2 shrink-0" />}
+    </>
+  )
 }
 
 // The card beside the left side that answers one waiting thing on the spot; the page behind stays. The focus goes to the card itself,
@@ -242,23 +370,29 @@ function placeOf({ message, projectId }: WaitingThing['item'], projects: Project
 // for the next time.
 export function WaitingCard({
   thing,
-  things,
+  listed,
   task,
   projects,
   left,
   draft,
   onDraft,
+  reply,
+  onReply,
   onClose,
 }: {
   // The thing the card was opened for, as it was last listed.
   thing: WaitingThing
-  things: WaitingThing[]
+  // Whether it still waits.
+  listed: boolean
   task: Task | undefined
   projects: Project[]
   // Where the left side ends.
   left: number
   draft: string
   onDraft: (value: string) => void
+  // How far an answer to a message is.
+  reply: ReplyState
+  onReply: (state: ReplyState) => void
   onClose: () => void
 }) {
   const client = useQueryClient()
@@ -279,15 +413,20 @@ export function WaitingCard({
     }
   }, [])
 
+  // Once this card is gone it closes nothing: another one may be open by then.
   const close = useRef(onClose)
   useEffect(() => {
     close.current = onClose
   })
+  useEffect(() => () => void (close.current = () => {}), [])
   const [settle] = useState(() => (said?: string) => {
     if (settled.current) return
     settled.current = true
     // The row goes at once; the server's list follows.
-    client.setQueryData<Schemas['InboxPending']>(consoleKeys.pending, (list) => list && { ...list, questions: list.questions.filter(({ message }) => message.id !== thing.id) })
+    client.setQueryData<Schemas['InboxPending']>(consoleKeys.pending, (list) => {
+      const left = (items: Schemas['InboxPendingItem'][]) => items.filter(({ message }) => message.id !== thing.id)
+      return list && { ...list, questions: left(list.questions), unread: left(list.unread) }
+    })
     void client.invalidateQueries({ queryKey: consoleKeys.pending })
     if (said) toastStore.show(said)
     onDraft('')
@@ -295,9 +434,10 @@ export function WaitingCard({
   })
 
   // Answered in another window, on a phone or by the Agent's own end while the card is open: it closes and says so.
-  const listed = things.some(({ id }) => id === thing.id)
+  // A message read elsewhere leaves its card open: the person is in the middle of reading it.
+  const message = thing.kind === 'message'
   useEffect(() => {
-    if (listed || sending || settled.current) return
+    if (message || listed || sending || settled.current) return
     settled.current = true
     close.current()
     const { threadId, id } = thing.item.message
@@ -307,17 +447,17 @@ export function WaitingCard({
         toastStore.show(answered ? (answered.optionLabel ? text.elsewhereAs(answered.optionLabel) : text.elsewhere) : text.gone)
       })
       .catch(() => toastStore.show(text.gone))
-  }, [listed, sending, thing])
+  }, [message, listed, sending, thing])
 
   useEffect(() => {
     const onPointerDown = (event: PointerEvent) => {
       if (!(event.target instanceof Element) || card.current?.contains(event.target)) return
       // A click on another row opens that one instead.
-      if (event.target.closest('[data-waiting-row], [data-toasts]')) return
+      if (event.target.closest('[data-waiting-row], [data-toasts]') || event.target.closest(PICTURE)) return
       close.current()
     }
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.isComposing) return
+      if (event.key !== 'Escape' || event.isComposing || document.querySelector(PICTURE)) return
       event.preventDefault()
       event.stopPropagation()
       close.current()
@@ -338,10 +478,13 @@ export function WaitingCard({
     onDraft,
     onSettled: settle,
     onSending: setSending,
-    onOpen: () => {
-      onClose()
-      if (place) void navigate(place)
-    },
+    onOpen:
+      place === null
+        ? null
+        : () => {
+            onClose()
+            void navigate(place)
+          },
     titleId,
   }
   return createPortal(
@@ -354,7 +497,11 @@ export function WaitingCard({
       style={{ left: `min(${left + 8}px, calc(100vw - min(400px, 100vw - 16px) - 8px))` }}
       className="window-no-drag fixed top-28 z-30 flex max-h-[calc(100dvh-128px)] w-[min(400px,calc(100vw-16px))] flex-col rounded-[16px] bg-surface-float p-4 text-ink shadow-dialog outline-none"
     >
-      {thing.approval ? <ApprovalCard {...props} /> : <QuestionCard {...props} />}
+      {thing.kind === 'approval' ? (
+        <ApprovalCard {...props} />
+      ) : (
+        <FullText {...props}>{(full) => (message ? <OpenMessage {...props} message={full} listed={listed} reply={reply} onReply={onReply} /> : <OpenQuestion {...props} message={full} />)}</FullText>
+      )}
     </div>,
     document.body,
   )

@@ -1,8 +1,9 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { routes } from '@/app/routes'
+import { SIDEBAR_COLLAPSED_KEY } from '@/app/AppLayout'
 import { SIDEBAR_EXPANDED_PROJECTS_KEY } from '@/app/sidebar-tree-state'
 import type { Schemas } from '@/api/client'
 import { apiUrl, errorBody, defaultProject, makeAgent, makeMessage, makeRun } from '@/test/api'
@@ -211,6 +212,9 @@ describe('Old inbox addresses', () => {
 })
 
 describe('Needs you', () => {
+  // The left side lists the same at its top, so the block is there only while that is folded away (left-side.test.tsx).
+  beforeEach(() => window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, 'true'))
+
   it('the Agent list of the phone drawer shows the number waiting for your reply, and screen readers hear how many are questions and how many new messages', async () => {
     const { agent, note, question } = chatSetup()
     const other = makeAgent({ name: 'Testing assistant' })

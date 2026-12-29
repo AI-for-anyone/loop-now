@@ -270,7 +270,7 @@ export function Sidebar({
       <div className="flex min-w-0 shrink-0 flex-col gap-1.5 [&>*:not(:last-child)]:mx-2">
         <ConnectionStatus compact />
         <UpdateNotice />
-        <UserMenu onNavigate={onClose} outside={unread.outside} />
+        <UserMenu onNavigate={onClose} />
       </div>
 
       {creatingProject && <CreateProjectDialog onClose={() => setCreatingProject(false)} />}
