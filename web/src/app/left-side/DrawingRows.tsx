@@ -4,9 +4,9 @@ import type { Schemas } from '@/api/client'
 import { drawingPath, type Drawing } from '@/api/drawings'
 import { NavIcon } from '@/components/NavIcon'
 import { useDrawingActions } from '@/features/drawings/actions'
-import { isDrawingFile } from '@/features/drawings/drawing-file'
+import { isDrawingFile } from '@/features/drawings/is-drawing-file'
 import { DrawingMenu } from '@/features/drawings/DrawingMenu'
-import { DrawingTabIcon } from '@/features/drawings/DrawingPanelTools'
+import { DrawingTabIcon } from '@/features/drawings/DrawingTabIcon'
 import { isPlainClick } from '@/features/file-panel/open-file'
 import { useFilePanel } from '@/features/file-panel/panel-context'
 import { t } from '@/i18n'
@@ -62,7 +62,6 @@ export function DrawingRows({
   const [dropping, setDropping] = useState(false)
   const current = useShownDrawing()
   const openDrawing = useOpenDrawing(onSelect)
-  if (drawings.length === 0) return null
   const shown = all ? drawings : drawings.slice(0, DRAWINGS_SHOWN)
   const more = drawings.length > DRAWINGS_SHOWN
   const Chevron = open ? ChevronDownIcon : ChevronRightIcon
@@ -186,7 +185,6 @@ export function PhoneDrawingRows({
   const [all, setAll] = useState(false)
   const current = useShownDrawing()
   const openDrawing = useOpenDrawing(onSelect)
-  if (drawings.length === 0) return null
   const Chevron = open ? ChevronDownIcon : ChevronRightIcon
   const lineClass = 'flex h-11 w-full min-w-0 cursor-pointer items-center gap-2 rounded-ticket px-2 text-left text-[13px] text-sidebar-group outline-none focus-visible:shadow-focus'
   return (

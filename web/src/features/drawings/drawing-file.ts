@@ -1,13 +1,10 @@
 import type { Schemas } from '@/api/client'
-
-const EXTENSION = /\.excalidraw$/i
-
-export const isDrawingFile = (name: string) => EXTENSION.test(name)
+import { DRAWING_EXTENSION } from './is-drawing-file'
 
 // The name of a drawing made of a file, within the rules of DrawingName; null when nothing of the file's name can be kept.
 export function drawingNameOf(fileName: string): string | null {
   const name = fileName
-    .replace(EXTENSION, '')
+    .replace(DRAWING_EXTENSION, '')
     // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u001f\u007f/\\:*?"<>|]+/g, ' ')
     .replace(/^[\s.]+/, '')

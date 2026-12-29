@@ -51,7 +51,6 @@ export const drawings: Messages['drawings'] = {
     restore: 'Go back to this version',
     restoring: 'Going back…',
     note: 'What the drawing holds now is kept as an old version.',
-    pick: 'Pick a version to see it.',
     failed: 'This version could not be loaded.',
   },
   save: {

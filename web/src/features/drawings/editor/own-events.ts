@@ -1,4 +1,4 @@
-import { isDrawingFile } from '../drawing-file'
+import { isDrawingFile } from '../is-drawing-file'
 
 // The editor's keys for opening a file and saving one to disk (⌘O, ⌘S, ⇧⌘S): a drawing here is saved by itself.
 export function isFileKey(event: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey'>): boolean {

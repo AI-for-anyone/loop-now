@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { drawingNameOf, isDrawingFile, readScene } from './drawing-file'
+import { drawingNameOf, readScene } from './drawing-file'
+import { isDrawingFile } from './is-drawing-file'
 
 describe('a dropped file', () => {
   it('is a drawing by its name', () => {

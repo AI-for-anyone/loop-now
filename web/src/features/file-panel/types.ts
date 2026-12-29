@@ -1,6 +1,6 @@
 import { classifyFileCardKind } from '@/features/chat/file-cards'
 import { isReplyImagePath, type ReplyFolderContext } from '@/features/chat/local-images'
-import { isDrawingFile } from '@/features/drawings/drawing-file'
+import { isDrawingFile } from '@/features/drawings/is-drawing-file'
 import { extensionOf, languageOf, nameOf } from '@/features/folders/folder-source'
 
 // The file panel shows the files a reply names beside the conversation. This file is what its two halves share: the panel (tabs, tools,

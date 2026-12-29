@@ -21,7 +21,7 @@ import {
   ScopeIndexRedirect,
 } from '@/features/projects/ScopeRoute'
 import { SettingsPage } from '@/features/settings/SettingsPage'
-import { DrawingPage } from '@/features/drawings/DrawingPage'
+import { DrawingPage } from '@/features/drawings/lazy'
 import { PairPage } from '@/features/devices/PairPage'
 import { ImportPage } from '@/features/importing/ImportPage'
 import { StartPage } from '@/features/onboarding/StartPage'

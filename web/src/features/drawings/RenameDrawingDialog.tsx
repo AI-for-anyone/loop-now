@@ -1,5 +1,6 @@
 import { useId, useState, type FormEvent } from 'react'
-import { useRenameDrawing, type Drawing } from '@/api/drawings'
+import { useRenameDrawing } from '@/api/drawing-changes'
+import type { Drawing } from '@/api/drawings'
 import { ErrorAlert } from '@/components/ErrorAlert'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'

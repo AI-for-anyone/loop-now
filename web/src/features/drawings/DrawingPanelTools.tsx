@@ -1,11 +1,8 @@
-import { ExternalLinkIcon, FrameIcon } from 'lucide-react'
+import { ExternalLinkIcon } from 'lucide-react'
 import { drawingPath, type Drawing } from '@/api/drawings'
 import { t } from '@/i18n'
-import { cn } from '@/lib/utils'
 import { DrawingMenu } from './DrawingMenu'
 import { DrawingSaveNote } from './DrawingView'
-
-export const DrawingTabIcon = ({ className }: { className?: string }) => <FrameIcon aria-hidden="true" className={cn('shrink-0', className)} strokeWidth={1.75} />
 
 // The panel's line over a drawing, as high as the one over a file: where it is, whether something is not saved, and its tools.
 export function DrawingPanelTools({ drawingId, drawing }: { drawingId: string; drawing: Drawing | null }) {

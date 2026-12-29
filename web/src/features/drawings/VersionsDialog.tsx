@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { useDrawingVersion, useDrawingVersions, useRestoreDrawingVersion, type Drawing } from '@/api/drawings'
+import { useDrawingVersion, useDrawingVersions, useRestoreDrawingVersion } from '@/api/drawing-changes'
+import type { Drawing } from '@/api/drawings'
 import type { Schemas } from '@/api/client'
 import { ErrorAlert } from '@/components/ErrorAlert'
 import { Button } from '@/components/ui/button'

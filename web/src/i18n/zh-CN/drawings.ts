@@ -50,7 +50,6 @@ export const drawings = {
     restore: '恢复到这一版',
     restoring: '正在恢复…',
     note: '现在的内容会先留成一份历史版本。',
-    pick: '选一版看看。',
     failed: '这一版没加载出来。',
   },
   save: {

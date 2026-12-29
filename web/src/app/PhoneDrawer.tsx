@@ -5,6 +5,7 @@ import { ChevronRight, Folder, FolderOpen, LayoutGridIcon, ListChecksIcon, MoreH
 import type { Schemas } from '@/api/client'
 import { pendingTotal, useInboxPending, type PendingCounts } from '@/api/console-inbox'
 import { useDrawings, type Drawing } from '@/api/drawings'
+import { PhoneDrawingRows } from '@/features/drawings/lazy'
 import { useTerminalAccess } from '@/api/terminal'
 import { tasksPath, useAllProjectTaskCounts, useTaskList } from '@/api/tasks'
 import { ErrorAlert } from '@/components/ErrorAlert'
@@ -24,7 +25,6 @@ import { navAddClass, navGroupClass, navMenuContentClass, navMenuItemClass } fro
 import { PLATFORM, projectBase, type Scope } from '@/lib/scope'
 import { cn } from '@/lib/utils'
 import { ConnectionStatus } from './ConnectionStatus'
-import { PhoneDrawingRows } from './left-side/DrawingRows'
 import { MoveItems } from './left-side/TreeParts'
 import { agentList, PROJECTS, useLeftTree, type SidebarReorder } from './left-side/use-left-tree'
 
