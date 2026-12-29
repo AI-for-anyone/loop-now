@@ -588,14 +588,14 @@ func backTo(old, now *scene, at time.Time) edit {
 	for _, e := range old.sorted(false) {
 		current := now.elements[e.id]
 		if current == nil {
-			take(e.with(map[string]any{"version": e.version + 1, "updated": millis(at)}))
+			take(e.madeAfter(e.version, map[string]any{"updated": millis(at)}))
 		} else if !sameContent(e, current) {
-			take(e.with(map[string]any{"version": max(e.version, current.version) + 1, "updated": millis(at)}))
+			take(e.madeAfter(max(e.version, current.version), map[string]any{"updated": millis(at)}))
 		}
 	}
 	for _, e := range now.sorted(false) {
 		if old.elements[e.id] == nil {
-			take(e.with(map[string]any{"version": e.version + 1, "isDeleted": true, "updated": millis(at)}))
+			take(e.madeAfter(e.version, map[string]any{"isDeleted": true, "updated": millis(at)}))
 		}
 	}
 	settings := maps.Clone(old.appState)

@@ -139,9 +139,15 @@ func TestRestore(t *testing.T) {
 		t.Fatalf("before: %s %q", before.states(), before.FileIDs)
 	}
 
+	was := e.inFile("Plan")
 	out, err := e.s.Restore(ctx, d.ID, old.ID, Person())
 	if err != nil || out.Revision != before.Revision+1 {
 		t.Fatalf("%+v %v", out, err)
+	}
+	for id, now := range e.inFile("Plan").elements {
+		if then := was.elements[id]; then != nil && then.version != now.version && then.nonce == now.nonce {
+			t.Errorf("without a versionNonce of its own the editor cannot undo the new state: %s", now.raw)
+		}
 	}
 	c := e.open(d.ID)
 	if c.states() != "a:10 b:6 c:2x d:2x same:1" && c.states() != "a:10 b:5 c:2x d:2x same:1" {

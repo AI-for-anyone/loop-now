@@ -113,8 +113,11 @@ func mergeOutside(prior, file *scene, was *recent, now time.Time) merged {
 			take(f, true)
 		case same(p, f):
 			take(p, false)
-		case newer(f, p):
+		case newer(f, p) && f.nonce != p.nonce:
 			take(f, true)
+		case newer(f, p): // the program only raised the version
+			m.ahead = true
+			take(f.madeAfter(f.version, nil), true)
 		case sameContent(f, p):
 			m.ahead = true
 			take(p, false)
@@ -123,7 +126,7 @@ func mergeOutside(prior, file *scene, was *recent, now time.Time) merged {
 			take(p, false)
 		default:
 			m.ahead = true
-			take(f.with(map[string]any{"version": p.version + 1}), true)
+			take(f.madeAfter(p.version, nil), true)
 		}
 	}
 	for id, p := range prior.elements {
@@ -137,7 +140,7 @@ func mergeOutside(prior, file *scene, was *recent, now time.Time) merged {
 			take(p, false)
 		default:
 			m.ahead = true
-			take(p.with(map[string]any{"version": p.version + 1, "isDeleted": true, "updated": millis(now)}), true)
+			take(p.madeAfter(p.version, map[string]any{"isDeleted": true, "updated": millis(now)}), true)
 		}
 	}
 	slices.SortFunc(m.changed, byPlace)

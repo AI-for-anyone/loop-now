@@ -40,6 +40,30 @@ func TestAFileFromOutsideWins(t *testing.T) {
 	}
 }
 
+// The editor's undo takes two states of an element with the same versionNonce for one state. So a state made here has a new
+// one, and so has one whose program only raised the version. Read again, the same file is no change.
+func TestAChangeFromOutsideCanBeUndone(t *testing.T) {
+	now := time.Now()
+	prior := mustParse(t, drawingFile(el("1", 5, `"x":1`), el("2", 5, `"x":1`), el("3", 5, `"x":1`), el("4", 5, "")))
+	onlyVersion := strings.Replace(el("2", 5, `"x":2`), `"version":5`, `"version":7`, 1)
+	file := drawingFile(el("1", 5, `"x":2`), onlyVersion, el("3", 6, `"x":2`))
+	m := outside(t, prior, file, &recent{}, now)
+	if got := ids(m.changed); !slices.Equal(got, []string{"1", "2", "3", "4"}) || !m.ahead || m.rewrite {
+		t.Fatalf("changed: %q, ahead %v, rewrite %v", got, m.ahead, m.rewrite)
+	}
+	for id, version := range map[string]int64{"1": 6, "2": 8, "3": 6, "4": 6} {
+		if e := m.scene.elements[id]; e.version != version || e.nonce == prior.elements[id].nonce {
+			t.Errorf("%s: want version %d and another versionNonce than %d: %s", id, version, prior.elements[id].nonce, e.raw)
+		}
+	}
+	if e := m.scene.elements["3"]; string(e.raw) != el("3", 6, `"x":2`) {
+		t.Errorf("one with a new state of its own stays as it is written: %s", e.raw)
+	}
+	if again := outside(t, m.scene, file, &recent{}, now); len(again.changed) != 0 || again.rewrite {
+		t.Errorf("the same file read again: changed %q, rewrite %v", ids(again.changed), again.rewrite)
+	}
+}
+
 // The same content written differently, or with older versions, is no change.
 func TestAFileWrittenAgainIsNoChange(t *testing.T) {
 	prior := mustParse(t, drawingFile(el("1", 5, `"x":1.0,"text":"你"`), el("2", 5, ""))) // check-english: zh (escaped and unescaped text are the same)

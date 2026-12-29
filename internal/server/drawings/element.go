@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"maps"
 	"math"
+	"math/rand/v2"
 	"reflect"
 	"strconv"
 	"time"
@@ -164,6 +166,14 @@ func (e *element) with(values map[string]any) *element {
 		f.set(name, value)
 	}
 	return newElement(f, f.encode())
+}
+
+// madeAfter is a new state of the element that is made here, with other values of some fields, newer than a version. Like
+// one made in the editor it has a versionNonce of its own: the editor's undo takes two states with the same one for one.
+func (e *element) madeAfter(version int64, values map[string]any) *element {
+	all := map[string]any{"version": version + 1, "versionNonce": rand.Int32()}
+	maps.Copy(all, values)
+	return e.with(all)
 }
 
 // newer reports whether next wins over the state current of the same element (nil: there is none). It is the editor's own
