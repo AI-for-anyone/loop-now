@@ -6337,12 +6337,17 @@ export interface components {
             models: components["schemas"]["Model"][];
         };
         /**
-         * @description Codex request speed tier; default is Standard, priority is Fast, ultrafast is Ultrafast. The vendor decides account and model eligibility; the tier is never silently downgraded.
+         * @description Codex request speed tier; default is Standard, priority is Fast, ultrafast is Ultrafast. The vendor decides account and model eligibility; Loop Now never changes a chosen tier to another.
          * @enum {string}
          */
         CodexServiceTier: "default" | "priority" | "ultrafast";
         /** @enum {string} */
         ThinkingLevel: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+        ModelServiceTier: {
+            id: components["schemas"]["CodexServiceTier"];
+            /** @description The CLI's own words for the speed, in English (such as "2x speed, increased usage"); null when it gives none */
+            description: string | null;
+        };
         Model: {
             id: string;
             name: string;
@@ -6351,6 +6356,10 @@ export interface components {
             thinkingLevels?: components["schemas"]["ThinkingLevel"][];
             /** @description The level the model runs at when none is chosen (for Pi, Pi's clampThinkingLevel(model, medium); for the other CLIs their default effort, else medium); does not read the session or the host settings. */
             defaultThinkingLevel?: components["schemas"]["ThinkingLevel"];
+            /** @description The faster speeds this model can run at (Agent.serviceTier), in the order its runtime's CLI lists them; only Codex's models have them. Standard (default) is always there and not listed; speeds the platform does not know are left out. Absent when the model has none. */
+            serviceTiers?: components["schemas"]["ModelServiceTier"][];
+            /** @description The speed a message runs at when the Agent has none chosen (serviceTier null), given together with serviceTiers; the one in the person's own Codex settings when the model has it, else default. It follows those settings as the model list is read again. */
+            defaultServiceTier?: components["schemas"]["CodexServiceTier"];
             contextWindow: number;
             maxTokens: number;
             input: string[];
@@ -6414,7 +6423,15 @@ export interface components {
             model: components["schemas"]["ModelRef"];
             /** @description Derived from model.provider; read-only. */
             runtime: components["schemas"]["AgentRuntime"];
-            /** @description Only openai-codex accepts a non-null value; null means Standard. Omitting it on create is the same as null; omitting it on update keeps the current value, and null resets it. For regular (non-task) runs it takes effect from the next turn; new tasks capture the concrete value, and older snapshots that lack it keep their original behavior. */
+            /**
+             * @description The speed the Agent's messages run at; only the providers codex-cli (Codex) and openai-codex (one of Pi's)
+             *     accept a non-null value. For codex-cli, default is Standard, the other speeds must be among the model's
+             *     Model.serviceTiers (422 otherwise, also when only the model changes), and null means as in the person's own
+             *     Codex settings (Model.defaultServiceTier), read anew for each message. For openai-codex, null means Standard.
+             *     Omitting it on create is the same as null; omitting it on update keeps the current value. For regular
+             *     (non-task) runs it takes effect from the next turn, in the same conversation; a new task captures the value (null
+             *     stays null for codex-cli), and older snapshots that lack it keep their original behavior.
+             */
             serviceTier?: components["schemas"]["CodexServiceTier"] | null;
             /** @description null means the current model's official clamp(medium) default. Omitting it on create is the same as null, omitting it on update keeps the current value, and an explicit level must be supported by the model. For regular (non-task) runs it takes effect from the next turn; new tasks capture the resolved value, and existing tasks are not rewritten. */
             thinkingLevel?: components["schemas"]["ThinkingLevel"] | null;
@@ -6590,7 +6607,15 @@ export interface components {
         AgentCreate: {
             name: components["schemas"]["EntityName"];
             model: components["schemas"]["ModelRef"];
-            /** @description Only openai-codex accepts a non-null value; null means Standard. Omitting it on create is the same as null; omitting it on update keeps the current value, and null resets it. For regular (non-task) runs it takes effect from the next turn; new tasks capture the concrete value, and older snapshots that lack it keep their original behavior. */
+            /**
+             * @description The speed the Agent's messages run at; only the providers codex-cli (Codex) and openai-codex (one of Pi's)
+             *     accept a non-null value. For codex-cli, default is Standard, the other speeds must be among the model's
+             *     Model.serviceTiers (422 otherwise, also when only the model changes), and null means as in the person's own
+             *     Codex settings (Model.defaultServiceTier), read anew for each message. For openai-codex, null means Standard.
+             *     Omitting it on create is the same as null; omitting it on update keeps the current value. For regular
+             *     (non-task) runs it takes effect from the next turn, in the same conversation; a new task captures the value (null
+             *     stays null for codex-cli), and older snapshots that lack it keep their original behavior.
+             */
             serviceTier?: components["schemas"]["CodexServiceTier"] | null;
             /** @description null means the current model's official clamp(medium) default. Omitting it on create is the same as null, omitting it on update keeps the current value, and an explicit level must be supported by the model. For regular (non-task) runs it takes effect from the next turn; new tasks capture the resolved value, and existing tasks are not rewritten. */
             thinkingLevel?: components["schemas"]["ThinkingLevel"] | null;
@@ -6631,7 +6656,15 @@ export interface components {
         AgentUpdate: {
             name?: components["schemas"]["EntityName"];
             model?: components["schemas"]["ModelRef"];
-            /** @description Only openai-codex accepts a non-null value; null means Standard. Omitting it on create is the same as null; omitting it on update keeps the current value, and null resets it. For regular (non-task) runs it takes effect from the next turn; new tasks capture the concrete value, and older snapshots that lack it keep their original behavior. */
+            /**
+             * @description The speed the Agent's messages run at; only the providers codex-cli (Codex) and openai-codex (one of Pi's)
+             *     accept a non-null value. For codex-cli, default is Standard, the other speeds must be among the model's
+             *     Model.serviceTiers (422 otherwise, also when only the model changes), and null means as in the person's own
+             *     Codex settings (Model.defaultServiceTier), read anew for each message. For openai-codex, null means Standard.
+             *     Omitting it on create is the same as null; omitting it on update keeps the current value. For regular
+             *     (non-task) runs it takes effect from the next turn, in the same conversation; a new task captures the value (null
+             *     stays null for codex-cli), and older snapshots that lack it keep their original behavior.
+             */
             serviceTier?: components["schemas"]["CodexServiceTier"] | null;
             /** @description null means the current model's official clamp(medium) default. Omitting it on create is the same as null, omitting it on update keeps the current value, and an explicit level must be supported by the model. For regular (non-task) runs it takes effect from the next turn; new tasks capture the resolved value, and existing tasks are not rewritten. */
             thinkingLevel?: components["schemas"]["ThinkingLevel"] | null;
@@ -6673,7 +6706,15 @@ export interface components {
             model: components["schemas"]["ModelRef"];
             /** @description Derived from model.provider; read-only. */
             runtime: components["schemas"]["AgentRuntime"];
-            /** @description Only openai-codex accepts a non-null value; null means Standard. Omitting it on create is the same as null; omitting it on update keeps the current value, and null resets it. For regular (non-task) runs it takes effect from the next turn; new tasks capture the concrete value, and older snapshots that lack it keep their original behavior. */
+            /**
+             * @description The speed the Agent's messages run at; only the providers codex-cli (Codex) and openai-codex (one of Pi's)
+             *     accept a non-null value. For codex-cli, default is Standard, the other speeds must be among the model's
+             *     Model.serviceTiers (422 otherwise, also when only the model changes), and null means as in the person's own
+             *     Codex settings (Model.defaultServiceTier), read anew for each message. For openai-codex, null means Standard.
+             *     Omitting it on create is the same as null; omitting it on update keeps the current value. For regular
+             *     (non-task) runs it takes effect from the next turn, in the same conversation; a new task captures the value (null
+             *     stays null for codex-cli), and older snapshots that lack it keep their original behavior.
+             */
             serviceTier?: components["schemas"]["CodexServiceTier"] | null;
             /** @description null means the current model's official clamp(medium) default. Omitting it on create is the same as null, omitting it on update keeps the current value, and an explicit level must be supported by the model. For regular (non-task) runs it takes effect from the next turn; new tasks capture the resolved value, and existing tasks are not rewritten. */
             thinkingLevel?: components["schemas"]["ThinkingLevel"] | null;

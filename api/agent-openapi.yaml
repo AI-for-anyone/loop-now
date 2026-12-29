@@ -2442,7 +2442,7 @@ components:
 
   schemas:
     CodexServiceTier:
-      description: Codex request speed tier; default is Standard, priority is Fast, ultrafast is Ultrafast. The vendor decides account and model eligibility; the tier is never silently downgraded.
+      description: Codex request speed tier; default is Standard, priority is Fast, ultrafast is Ultrafast. The vendor decides account and model eligibility; Loop Now never changes a chosen tier to another.
       type: string
       enum: [default, priority, ultrafast]
 
@@ -10018,7 +10018,14 @@ components:
         name: { $ref: "#/components/schemas/EntityName" }
         model: { $ref: "#/components/schemas/ModelRef" }
         serviceTier:
-          description: Only openai-codex accepts a non-null value; null means Standard. Omitting it on create is the same as null; omitting it on update keeps the current value, and null resets it. For regular (non-task) runs it takes effect from the next turn; new tasks capture the concrete value, and older snapshots that lack it keep their original behavior.
+          description: |
+            The speed the Agent's messages run at; only the providers codex-cli (Codex) and openai-codex (one of Pi's)
+            accept a non-null value. For codex-cli, default is Standard, the other speeds must be among the model's
+            Model.serviceTiers (422 otherwise, also when only the model changes), and null means as in the person's own
+            Codex settings (Model.defaultServiceTier), read anew for each message. For openai-codex, null means Standard.
+            Omitting it on create is the same as null; omitting it on update keeps the current value. For regular
+            (non-task) runs it takes effect from the next turn, in the same conversation; a new task captures the value (null
+            stays null for codex-cli), and older snapshots that lack it keep their original behavior.
           anyOf:
             - $ref: "#/components/schemas/CodexServiceTier"
             - type: "null"
@@ -10070,7 +10077,14 @@ components:
         name: { $ref: "#/components/schemas/EntityName" }
         model: { $ref: "#/components/schemas/ModelRef" }
         serviceTier:
-          description: Only openai-codex accepts a non-null value; null means Standard. Omitting it on create is the same as null; omitting it on update keeps the current value, and null resets it. For regular (non-task) runs it takes effect from the next turn; new tasks capture the concrete value, and older snapshots that lack it keep their original behavior.
+          description: |
+            The speed the Agent's messages run at; only the providers codex-cli (Codex) and openai-codex (one of Pi's)
+            accept a non-null value. For codex-cli, default is Standard, the other speeds must be among the model's
+            Model.serviceTiers (422 otherwise, also when only the model changes), and null means as in the person's own
+            Codex settings (Model.defaultServiceTier), read anew for each message. For openai-codex, null means Standard.
+            Omitting it on create is the same as null; omitting it on update keeps the current value. For regular
+            (non-task) runs it takes effect from the next turn, in the same conversation; a new task captures the value (null
+            stays null for codex-cli), and older snapshots that lack it keep their original behavior.
           anyOf:
             - $ref: "#/components/schemas/CodexServiceTier"
             - type: "null"
