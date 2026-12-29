@@ -1,6 +1,6 @@
 import { useId, useMemo, useState } from 'react'
 import { Link } from 'react-router'
-import { LayersIcon, SearchIcon, XIcon } from 'lucide-react'
+import { SearchIcon, XIcon } from 'lucide-react'
 import type { Schemas } from '@/api/client'
 import { useInboxPending } from '@/api/console-inbox'
 import { BrandWordmark } from '@/components/BrandWordmark'
@@ -22,12 +22,13 @@ import { useNow } from '@/lib/use-now'
 import { cn } from '@/lib/utils'
 import { ConnectionStatus } from './ConnectionStatus'
 import { NewMenu } from './left-side/NewMenu'
-import { AgentRows, headingButtonClass, ProjectSection } from './left-side/ProjectSection'
+import { AgentRows, ProjectSection } from './left-side/ProjectSection'
+import { PlatformSection } from './left-side/PlatformSection'
 import { askingTasks, unreadNotes } from './left-side/row-state'
 import { TaskRows } from './left-side/TaskRows'
 import { DropLine } from './left-side/TreeParts'
 import { PROJECTS, useLeftTree } from './left-side/use-left-tree'
-import { headingClass } from './left-side/side-row'
+import { platformWaits } from './left-side/use-platform-fold'
 import { useSteadyScroll } from './left-side/steady-scroll'
 import { besideSideButton, sideButtonLeft } from './side-button'
 import type { WaitingThing } from './left-side/waiting'
@@ -246,26 +247,16 @@ export function Sidebar({
               </ul>
             )}
 
-            <section aria-labelledby={platformHeadingId} className="mt-5">
-              <div className={cn('group/platform', headingClass)}>
-                <LayersIcon aria-hidden="true" className="size-3.5 place-self-center text-sidebar-group" strokeWidth={2} />
-                <h2 id={platformHeadingId} className="truncate">
-                  {text.groups.platformAgents}
-                </h2>
-                <button
-                  type="button"
-                  aria-label={text.tree.newPlatformAgent}
-                  title={text.tree.newPlatformAgent}
-                  disabled={!reachable}
-                  onClick={() => setCreatingAgent({ kind: 'platform' })}
-                  className={cn(headingButtonClass, '-mr-1', tree.platformAgents.length > 0 && 'opacity-0 group-hover/platform:opacity-100 focus-visible:opacity-100')}
-                >
-                  <NavIcon name="plus" className="size-3.5 [stroke-width:2.2]" />
-                </button>
-              </div>
-              {tree.platform.isPending && <p className="px-2 text-[12px] leading-4 text-sidebar-muted">{t.common.loading}</p>}
-              {tree.platform.isError && <ErrorAlert error={tree.platform.error} className="text-[13px]" />}
-              {tree.platform.isSuccess && tree.platformAgents.length === 0 && <p className="py-2 pr-2 pl-7 text-[12px] leading-4 text-sidebar-muted">{t.agents.empty}</p>}
+            <PlatformSection
+              headingId={platformHeadingId}
+              count={tree.platformAgents.length}
+              loading={tree.platform.isPending}
+              error={tree.platform.isError ? tree.platform.error : null}
+              empty={tree.platform.isSuccess && tree.platformAgents.length === 0}
+              waits={platformWaits(pending?.questions)}
+              reachable={reachable}
+              onCreateAgent={() => setCreatingAgent({ kind: 'platform' })}
+            >
               {tree.platformAgents.length > 0 && (
                 <AgentRows
                   agents={tree.platformAgents}
@@ -281,7 +272,7 @@ export function Sidebar({
                   onSelect={onClose}
                 />
               )}
-            </section>
+            </PlatformSection>
           </>
         )}
       </div>

@@ -30,6 +30,8 @@ export const shell = {
     newProject: '新建项目',
     expandProject: (name: string) => `展开 ${name}`,
     collapseProject: (name: string) => `折叠 ${name}`,
+    expandPlatform: '展开平台 Agent',
+    collapsePlatform: '折叠平台 Agent',
     projectAgents: (name: string) => `${name} 的 Agent`,
     newAgentIn: (name: string) => `在 ${name} 中新建 Agent`,
     newPlatformAgent: '新建平台 Agent',
