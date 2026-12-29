@@ -170,6 +170,8 @@ export const RunnerChip = memo(function RunnerChip({ agent, saved = false }: { a
   const reading = new Set([...(grouped && all.isLoading ? ownProviders.map((provider) => provider.id) : []), ...wanted.filter((_, index) => reads[index]?.isLoading)])
   const failures = new Map(wanted.flatMap((id, index) => (reads[index]?.isError && !modelMap.get(id) ? [[id, reads[index].error] as const] : [])))
   const { rows, hidden } = buildRows({ providers: ownProviders, models: modelMap, expanded, grouped, query, limit: MODEL_LIMIT })
+  // A list in two groups (the newest versions and the ones that stay) is long: it takes more of the room above the message box.
+  const tall = rows.some((row) => row.kind === 'model' && row.section !== null)
   const chosenKey = modelKey(ref.provider, ref.modelId)
   const activeModelKey = rows.some((row) => row.key === activeRow) ? activeRow : (rows.find((row) => row.key === chosenKey)?.key ?? rows[0]?.key ?? null)
 
@@ -423,7 +425,7 @@ export const RunnerChip = memo(function RunnerChip({ agent, saved = false }: { a
             collisionPadding={12}
             onCloseAutoFocus={keepFocusOnSwitch}
             onInteractOutside={ignoreSiblingTrigger}
-            className={cn(POPOVER_CLASS, 'max-h-[min(360px,calc(100dvh-140px))] w-[min(324px,calc(100vw-24px))]')}
+            className={cn(POPOVER_CLASS, 'w-[min(324px,calc(100vw-24px))]', tall ? 'max-h-[min(480px,var(--radix-popover-content-available-height),calc(100dvh-140px))]' : 'max-h-[min(360px,calc(100dvh-140px))]')}
             onOpenAutoFocus={(event) => {
               event.preventDefault()
               searchRef.current?.focus()
@@ -455,7 +457,7 @@ export const RunnerChip = memo(function RunnerChip({ agent, saved = false }: { a
                 if (effortText) setMenu('thinking')
               }}
               autoFocus
-              listMaxHeightClass="max-h-[240px]"
+              listMaxHeightClass={tall ? 'max-h-[420px]' : 'max-h-[240px]'}
               searchRef={searchRef}
             />
             {failure !== null && (

@@ -2,6 +2,7 @@ import { ArrowRightIcon } from 'lucide-react'
 import type { Schemas } from '@/api/client'
 import { RuntimeMark } from '@/components/runner-picker/RuntimeMark'
 import { t } from '@/i18n'
+import { shortModelName } from '@/lib/model-name'
 import { useRuntimeLookup, type AgentRuntime } from '@/lib/runtime'
 
 // Where the conversation was handed over: a relay ticket between two blue dashed rules (the pink cut line stays for a session the user
@@ -56,15 +57,20 @@ export function HandoffRow({ handoff }: { handoff: Schemas['ContextHandoff'] }) 
   )
 }
 
-// A change of model on the same runtime: a quiet dotted rule with the two models in small type.
+// A change of model on the same runtime: a quiet dotted rule with the two models in small type, named as the button under the message box
+// names them (their ids when both would read the same); the ids are in the tooltip.
 export function ModelChangeLine({ from, to }: { from: Schemas['RunSelection']; to: Schemas['RunSelection'] }) {
   const ref = (selection: Schemas['RunSelection']) => `${selection.provider} · ${selection.modelId}`
   const sameProvider = from.provider === to.provider
-  const shown = (selection: Schemas['RunSelection']) => (sameProvider ? selection.modelId : ref(selection))
+  const alike = shortModelName(from.modelId) === shortModelName(to.modelId)
+  const shown = (selection: Schemas['RunSelection']) => {
+    const name = alike ? selection.modelId : shortModelName(selection.modelId)
+    return sameProvider ? name : `${selection.provider} · ${name}`
+  }
   return (
-    <div role="separator" aria-label={t.chat.modelChange(ref(from), ref(to))} className="flex items-center gap-2.5 px-6">
+    <div role="separator" aria-label={t.chat.modelChange(shown(from), shown(to))} title={`${ref(from)} → ${ref(to)}`} className="flex items-center gap-2.5 px-6">
       <span aria-hidden="true" className="h-0 flex-1 border-t border-hairline" />
-      <span aria-hidden="true" className="inline-flex min-w-0 items-center gap-1.5 font-mono text-[11.5px] text-ink-500">
+      <span aria-hidden="true" className="inline-flex min-w-0 items-center gap-1.5 text-[12px] text-ink-500">
         <span className="truncate">{shown(from)}</span>
         <ArrowRightIcon className="size-3 shrink-0" strokeWidth={2.4} />
         <span className="truncate font-semibold text-ink-700">{shown(to)}</span>

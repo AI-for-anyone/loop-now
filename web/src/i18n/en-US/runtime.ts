@@ -79,6 +79,8 @@ export const runtime = {
     search: 'Search models',
     searchGrouped: 'Search providers or models',
     models: 'Models',
+    sections: { latest: { name: 'Latest', note: 'moves to new versions by itself' }, version: { name: 'Fixed version', note: 'stays on the one you pick' } },
+    now: (version: string) => `now ${version}`,
     empty: 'No matching models',
     loading: 'Reading models…',
     more: (count: number) => `${count} more ${count === 1 ? 'model matches' : 'models match'}; type more to narrow it down`,

@@ -10,6 +10,7 @@ import { IdField } from '@/components/IdField'
 import { RunnerPicker } from '@/components/runner-picker/RunnerPicker'
 import { RuntimeMark } from '@/components/runner-picker/RuntimeMark'
 import { runnerHold } from '@/components/runner-picker/run-hold'
+import { inSections } from '@/components/runner-picker/runner-rows'
 import { CodexServiceTierPicker } from '@/components/CodexServiceTierPicker'
 import type { Schemas } from '@/api/client'
 import { invalidateModelCatalog, useModelProviders, useModels, useUpdateAgent } from '@/api/queries'
@@ -95,7 +96,9 @@ export function BasicSection({ agent, busy }: { agent: Schemas['Agent']; busy: b
 
   // The default runtime (Pi) runs many providers, so the summary names the provider; any other runtime runs its own, named after it.
   const summaryLead = !activeRuntime || activeRuntime.isDefault ? (model?.provider ?? activeRuntime?.name ?? '') : activeRuntime.name
-  const modelDisplay = model ? (chosenModel ? t.config.basic.modelOption(chosenModel.name, chosenModel.id) : model.modelId) : ''
+  const modelFull = model ? (chosenModel ? t.config.basic.modelOption(chosenModel.name, chosenModel.id) : model.modelId) : ''
+  // Where the picker lists versions by name alone, so does the summary; the id is in the tooltip.
+  const modelDisplay = chosenModel && inSections(providerModels.data?.models ?? []) ? chosenModel.name : modelFull
   const levels = choosableLevels(chosenModel)
   const thinkingSummary =
     !model || (chosenModel && levels.length === 0)
@@ -181,7 +184,7 @@ export function BasicSection({ agent, busy }: { agent: Schemas['Agent']; busy: b
                 {modelDisplay && (
                   <>
                     <span aria-hidden="true" className="text-ink-500">·</span>
-                    <span className="min-w-0 truncate font-mono text-[14px] text-ink">{modelDisplay}</span>
+                    <span title={modelFull} className="min-w-0 truncate font-mono text-[14px] text-ink">{modelDisplay}</span>
                   </>
                 )}
                 {thinkingSummary && (
@@ -210,7 +213,7 @@ export function BasicSection({ agent, busy }: { agent: Schemas['Agent']; busy: b
               align="start"
               sideOffset={8}
               collisionPadding={12}
-              className="z-50 flex max-h-[min(480px,var(--radix-popover-content-available-height,calc(100dvh-140px)))] w-[min(calc(100vw-32px),max(680px,var(--radix-popover-trigger-width)))] flex-col overflow-hidden rounded-panel border border-hairline-strong bg-surface-elevated text-ink shadow-floating outline-none"
+              className="runner-popover z-50 flex max-h-[calc(100dvh-80px)] sm:max-h-[min(480px,var(--radix-popover-content-available-height,calc(100dvh-140px)))] w-[min(calc(100vw-32px),max(680px,var(--radix-popover-trigger-width)))] flex-col overflow-hidden rounded-panel border border-hairline-strong bg-surface-elevated text-ink shadow-floating outline-none"
             >
               <div className="flex min-h-0 flex-1 flex-col">
                 <RunnerPicker

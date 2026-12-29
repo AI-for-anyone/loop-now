@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Schemas } from '@/api/client'
-import { buildRows, orderProviders } from './runner-rows'
+import { buildRows, orderProviders, versionNow } from './runner-rows'
 
 const provider = (id: string, overrides: Partial<Schemas['ModelProvider']> = {}): Schemas['ModelProvider'] => ({ id, name: null, runtime: 'pi', modelCount: 2, ...overrides })
 const model = (id: string, name = id): Schemas['Model'] => ({ id, name, reasoning: true, contextWindow: 200000, maxTokens: 64000, input: ['text'] })
@@ -46,6 +46,34 @@ describe('runner picker rows', () => {
     const result = buildRows({ providers: [anthropic, openrouter], models, expanded: new Set(), grouped: true, query: 'a', limit: 3 })
     expect(keys(result.rows)).toEqual(['p:anthropic', 'm:anthropic/claude-sonnet-4-5', 'm:anthropic/claude-haiku-4-5', 'p:openrouter', 'm:openrouter/anthropic/claude-sonnet-4.5'])
     expect(result.hidden).toBe(1)
+  })
+
+  describe('a list with names that follow the newest version', () => {
+    const latest = (id: string, name: string, now: Schemas['ModelVersion'] | null): Schemas['Model'] => ({ ...model(id, name), followsLatest: { now } })
+    const opus = latest('opus', 'Claude Opus (latest)', { id: 'claude-opus-5-6', name: 'Claude Opus 5.6' })
+    const versions = [model('claude-opus-5-6', 'Claude Opus 5.6'), model('claude-opus-5-5', 'Claude Opus 5.5')]
+    const claude = provider('claude-code', { runtime: 'claude-code' })
+    const sections = (list: Schemas['Model'][], query = '') =>
+      buildRows({ providers: [claude], models: new Map([['claude-code', list]]), expanded: new Set(), grouped: false, query, limit: 100 }).rows.map((row) => row.kind === 'model' && [row.model.id, row.section])
+
+    it('is in two groups; a search keeps the group of what it finds, and a version number finds the version that stays', () => {
+      expect(sections([opus, ...versions])).toEqual([['opus', 'latest'], ['claude-opus-5-6', 'version'], ['claude-opus-5-5', 'version']])
+      for (const query of ['5.5', 'opus 5.5', 'claude-opus-5-5']) expect(sections([opus, ...versions], query)).toEqual([['claude-opus-5-5', 'version']])
+      expect(sections([opus, ...versions], '5.6')).toEqual([['claude-opus-5-6', 'version']])
+      expect(sections([opus, ...versions], 'latest')).toEqual([['opus', 'latest']])
+    })
+
+    it('has no groups when it has only such names (no list from the CLI) or only versions', () => {
+      expect(sections([opus])).toEqual([['opus', null]])
+      expect(sections(versions)).toEqual([['claude-opus-5-6', null], ['claude-opus-5-5', null]])
+    })
+
+    it('says the version a name stands for now without repeating the name', () => {
+      expect(versionNow(opus)).toBe('5.6')
+      expect(versionNow(latest('opus', 'Claude Opus (latest)', { id: 'x', name: 'Something else' }))).toBe('Something else')
+      expect(versionNow(latest('opus', 'Claude Opus (latest)', null))).toBeNull()
+      expect(versionNow(versions[0])).toBeNull()
+    })
   })
 
   it('puts the current provider first and keeps the catalog order otherwise', () => {

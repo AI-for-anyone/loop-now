@@ -5,7 +5,7 @@ import { ScrollRuler } from '@/components/PrecisionRuler'
 import { t } from '@/i18n'
 import { describeError } from '@/lib/errors'
 import { cn } from '@/lib/utils'
-import type { Row } from './runner-rows'
+import { followingName, versionNow, type Row } from './runner-rows'
 
 type Provider = Schemas['ModelProvider']
 type Model = Schemas['Model']
@@ -88,8 +88,17 @@ export function ModelList(props: ModelListProps) {
     const row = document.getElementById(rowId(chosen))
     if (!row) return
     placed.current = true
-    const top = row.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop
-    if (top + row.offsetHeight > list.clientHeight) list.scrollTop = Math.max(0, top - list.clientHeight / 3)
+    const topOf = (element: Element) => element.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop
+    const top = topOf(row)
+    if (top + row.offsetHeight <= list.clientHeight) return
+    let start = Math.max(0, top - list.clientHeight / 3)
+    // Under a heading that stays at the top, start on a whole row instead of part of one.
+    const headed = row.closest('[role="group"]')?.previousElementSibling
+    if (headed instanceof HTMLElement && row.dataset.section) {
+      const whole = [...list.querySelectorAll(`[data-section="${row.dataset.section}"]`)].map((item) => topOf(item) - headed.offsetHeight).find((offset) => offset >= start)
+      start = whole ?? start
+    }
+    list.scrollTop = start
   })
 
   // Escape with text in the search box clears the search. Dialogs and popovers close on Escape from a listener on the document in the
@@ -157,24 +166,50 @@ export function ModelList(props: ModelListProps) {
     } else blocks[blocks.length - 1].models.push(row)
   }
 
+  // A list with names that follow the newest version and versions that stay: each group under its heading.
+  const sectionsOf = (models: Extract<Row, { kind: 'model' }>[]) =>
+    (['latest', 'version'] as const).flatMap((section) => {
+      const own = models.filter((row) => row.section === section)
+      if (own.length === 0) return []
+      const headingId = `${treeId}-section-${section}`
+      return [
+        <li key={section} role="none" className="mt-1.5 first:mt-0">
+          <div id={headingId} className="sticky -top-1 z-[1] flex h-7 items-center gap-1.5 bg-surface-elevated px-2.5 text-[12px] whitespace-nowrap text-ink-500">
+            <span className="shrink-0 font-semibold text-ink-700">{copy.sections[section].name}</span>{' '}
+            <span className="min-w-0 truncate">{copy.sections[section].note}</span>
+          </div>
+          <ul role="group" aria-labelledby={headingId}>
+            {own.map(modelRow)}
+          </ul>
+        </li>,
+      ]
+    })
+
   const modelRow = (row: Extract<Row, { kind: 'model' }>) => {
     const isChosen = row.key === chosen, isActive = row.key === active
     const figure = contextFigure(row.model.contextWindow)
+    const now = versionNow(row.model)
+    const label = [t.config.basic.modelOption(row.model.name, row.model.id), now && copy.now(now)].filter(Boolean).join(' · ')
+    // Beside the name: the version a following name stands for now; in a list without the two groups, the model's id.
+    const beside = row.section === null ? (row.model.name !== row.model.id ? row.model.id : null) : now && copy.now(now)
     return (
       <li
         key={row.key}
         id={rowId(row.key)}
+        data-section={row.section ?? undefined}
         role="treeitem"
         aria-level={row.grouped ? 2 : 1}
         aria-selected={isChosen}
-        aria-label={t.config.basic.modelOption(row.model.name, row.model.id)}
-        title={t.config.basic.modelOption(row.model.name, row.model.id)}
+        aria-label={label}
+        title={label}
         onMouseMove={() => !isActive && onActive(row.key)}
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => onChoose(row.provider, row.model)}
         className={cn(
           'relative flex min-h-8 cursor-pointer items-center gap-2 rounded-ticket py-1.5 pr-2.5 text-[14px] transition-colors',
           row.grouped ? 'pl-6' : 'pl-2.5',
+          // Room for the heading that stays at the top, when the keyboard brings the row into view.
+          row.section && 'scroll-mt-7',
           isChosen && 'bg-surface-active/80',
           // The keyboard's row highlights while the search box has focus; the mouse gets a clean hover.
           isActive &&
@@ -187,11 +222,9 @@ export function ModelList(props: ModelListProps) {
       >
         <span className="flex min-w-0 flex-1 items-baseline gap-2">
           <span className={cn('relative min-w-0 truncate text-ink', isChosen ? 'font-semibold' : 'font-medium')}>
-            {row.model.name}
+            {row.section === 'latest' ? followingName(row.model) : row.model.name}
           </span>
-          {row.model.name !== row.model.id && (
-            <span className="min-w-0 truncate font-mono text-[12px] text-ink-500">{row.model.id}</span>
-          )}
+          {beside && <span className={cn('min-w-0 truncate text-[12px] text-ink-500', row.section === null && 'font-mono')}>{beside}</span>}
         </span>
         <span className="flex shrink-0 items-center gap-2">
           {figure && <span className="font-mono text-[12px] font-normal text-ink-500 tabular-nums">{figure}</span>}
@@ -233,7 +266,7 @@ export function ModelList(props: ModelListProps) {
           className={cn('no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain py-1 pr-6 pl-1.5 sm:min-h-[150px]', listMaxHeightClass)}
         >
           {blocks.map((block, blockIndex) => {
-            if (!block.header) return block.models.map(modelRow)
+            if (!block.header) return block.models[0]?.section ? sectionsOf(block.models) : block.models.map(modelRow)
             const { provider, expanded, key, matched } = block.header
             return (
               <li

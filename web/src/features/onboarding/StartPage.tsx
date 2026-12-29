@@ -319,7 +319,7 @@ function RunnerChip({ model, runtime, thinkingLevel, onChoose, onThinkingChange 
           align="start"
           sideOffset={8}
           collisionPadding={12}
-          className="z-50 flex max-h-[min(480px,var(--radix-popover-content-available-height,calc(100dvh-140px)))] w-[min(calc(100vw-32px),680px)] flex-col overflow-hidden rounded-panel border border-hairline-strong bg-surface-elevated text-ink shadow-floating outline-none"
+          className="runner-popover z-50 flex max-h-[calc(100dvh-80px)] sm:max-h-[min(480px,var(--radix-popover-content-available-height,calc(100dvh-140px)))] w-[min(calc(100vw-32px),680px)] flex-col overflow-hidden rounded-panel border border-hairline-strong bg-surface-elevated text-ink shadow-floating outline-none"
         >
           <span id={labelId} className="sr-only">{t.runtime.picker.label}</span>
           <div className="flex min-h-0 flex-1 flex-col">

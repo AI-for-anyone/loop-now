@@ -963,3 +963,12 @@
 .file-panel-tablist::-webkit-scrollbar {
   display: none;
 }
+
+/* The runner picker opened from a field or a chip, on a screen where its runtimes stand above its models: at the foot of the screen
+   instead of beside what opened it, where the models would be left a row or none. */
+@media (width < 40rem) {
+  [data-radix-popper-content-wrapper]:has(> .runner-popover) {
+    inset: auto auto max(16px, env(safe-area-inset-bottom)) 16px !important;
+    transform: none !important;
+  }
+}
