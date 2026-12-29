@@ -34,8 +34,9 @@ func newListsLater(t *testing.T, options func(o *app.Options)) *listsLater {
 	t.Helper()
 	l := &listsLater{w: newWorld(t), realHome: t.TempDir(), mutate: func(c *config.Config) { c.CodexModelsRefresh = time.Hour }}
 	agy := fakeAgy(t)
+	noGrok := filepath.Join(t.TempDir(), "no-grok") // else the server finds and starts the one of the computer the test runs on
 	l.w.options = func(o *app.Options) {
-		o.CodexBin, o.AntigravityBin = fakecodexbin.Path(t), agy
+		o.CodexBin, o.AntigravityBin, o.GrokBin = fakecodexbin.Path(t), agy, noGrok
 		o.RealHome = func() (string, error) { return l.realHome, nil }
 	}
 	l.waits = []string{filepath.Join(l.realHome, ".codex", ".fakecodex-models-wait"), filepath.Join(l.realHome, ".fakeacp", ".models-wait")}

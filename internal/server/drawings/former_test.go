@@ -179,18 +179,23 @@ func TestAFormerFileHalfWritten(t *testing.T) {
 	p := e.openInPlace("Plan")
 	e.apply(d.ID, Person(), el("stroke", 1, ""))
 	whole := p.with([]string{el("outside", 1, "")})
-	half := len(whole) / 2
-	p.write(whole[:half])
-	start := time.Now()
-	if c := e.open(d.ID); c.states() != "old:1 stroke:1" || !c.Drawing.Readable {
-		t.Fatalf("half written: %s", c.states())
+	// Written in parts, each looked at anew. The fastest look counts: a busy computer may be slow once, waiting is each time.
+	const parts = 5
+	fastest := time.Hour
+	for part := 1; part <= parts; part++ {
+		p.write(whole[:len(whole)*part/(parts+1)])
+		start := time.Now()
+		e.apply(d.ID, Person(), el("next", part, ""))
+		if c := e.open(d.ID); c.states() != fmt.Sprintf("next:%d old:1 stroke:1", part) || !c.Drawing.Readable {
+			t.Fatalf("part %d written: %s", part, c.states())
+		}
+		fastest = min(fastest, time.Since(start))
 	}
-	e.apply(d.ID, Person(), el("next", 1, ""))
-	if took := time.Since(start); took > settling {
-		t.Errorf("it waited %s for the other program", took)
+	if fastest > settling {
+		t.Errorf("it waited %s for the other program", fastest)
 	}
-	p.append(whole[half:], int64(half))
-	if c := e.open(d.ID); c.states() != "next:1 old:1 outside:1 stroke:1" {
+	p.write(whole)
+	if c := e.open(d.ID); c.states() != fmt.Sprintf("next:%d old:1 outside:1 stroke:1", parts) {
 		t.Errorf("written to the end: %s", c.states())
 	}
 }
