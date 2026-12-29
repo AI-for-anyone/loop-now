@@ -77,6 +77,7 @@ paths "Go module files" "server importer" go.mod
 paths "Go module sums" "server importer" go.sum
 paths "non-Go files inside internal" "server importer" internal/loopctl/guide/skill.md.tmpl internal/server/store/schema/migrations/0001_init.sql internal/loopctl/output/testdata/list.md
 paths "the server's side of the drawing program (tested with the real one)" "server importer drawing" internal/server/drawinghelper/process.go
+paths "the Agents' drawing tools (tested with the real one)" "server importer drawing" internal/server/drawingactions/change.go
 paths "importer" "server importer" internal/server/pgimport/pgschema/migrations/0001.sql
 paths "auth helper" "server importer" auth-helper/google_auth.py
 paths "English check" "server importer" scripts/check-english/main.go

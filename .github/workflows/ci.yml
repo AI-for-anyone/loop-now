@@ -39,8 +39,8 @@ jobs:
   #   drawing-helper/**                           drawing, web            web's check:text checks its comments and
   #                                                                       test strings, and a web test that the
   #                                                                       console has the same editor
-  #   internal/server/drawinghelper/**            server, importer,       its tests run with the real program in
-  #                                               drawing                 the drawing job
+  #   internal/server/drawinghelper/**,           server, importer,       their tests run with the real program in
+  #   internal/server/drawingactions/**           drawing                 the drawing job
   #   mobile/**                                   mobile                  self-contained: no shared types or files
   #   extension/**                                extension, web          web's check:text checks its comments and
   #                                                                       test strings
@@ -269,7 +269,7 @@ jobs:
         working-directory: drawing-helper
       - run: npm run build -- --with-fonts
         working-directory: drawing-helper
-      - run: go test -count=1 -run '^TestRealHelper' ./internal/server/drawinghelper
+      - run: go test -count=1 -run '^TestRealHelper' ./internal/server/drawinghelper ./internal/server/drawingactions
         env:
           LOOP_NOW_DRAWING_HELPER: ${{ github.workspace }}/drawing-helper/dist/main.js
 

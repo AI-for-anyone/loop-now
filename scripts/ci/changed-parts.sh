@@ -52,7 +52,7 @@ classify() {
 	*.go) out="server importer" ;;
 	esac
 	case "$1" in
-	internal/server/drawinghelper/*) out="$out server importer drawing" ;;
+	internal/server/drawinghelper/* | internal/server/drawingactions/*) out="$out server importer drawing" ;;
 	go.mod | go.sum | cmd/* | internal/* | auth-helper/*) out="$out server importer" ;;
 	api/*) out="$out server importer web" ;;
 	# The website's docs build also builds the demo console from web/ (loop-now.app/demo), and its home page uses the
