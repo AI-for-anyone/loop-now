@@ -144,6 +144,13 @@ describe('update', () => {
     assert.equal(labelOf(elements, 'to'), undefined)
   })
 
+  it('writes a new text as the editor writes a pasted one: tabs as spaces, one kind of line end', async () => {
+    const written = 'if ok {\n        return 1\n}'
+    let elements = await change([], { do: 'add', add: [{ type: 'text', id: 'code', x: 0, y: 0, text: 'a' }, { type: 'rectangle', id: 'box', x: 300, y: 0, width: 400, height: 200, label: 'a' }] })
+    elements = await change(elements, { do: 'update', updates: ['code', 'box'].map((id) => ({ id, text: 'if ok {\r\n\treturn 1\r}' })) })
+    for (const text of [byId(elements).get('code'), labelOf(elements, 'box')]) assert.deepEqual([text.text, text.originalText], [written, written])
+  })
+
   it('changes a text and keeps where it is aligned to', async () => {
     let elements = await change([], { do: 'add', add: [{ type: 'text', id: 'right', x: 100, y: 0, text: 'abc', textAlign: 'right' }] })
     const edge = byId(elements).get('right').x + byId(elements).get('right').width

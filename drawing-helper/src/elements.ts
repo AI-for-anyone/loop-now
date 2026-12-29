@@ -3,7 +3,7 @@
 import { arrayToMap, DEFAULT_FONT_SIZE, DEFAULT_ZOOM, FONT_FAMILY, getFontString, getLineHeight, randomId, ROUNDNESS } from '@excalidraw/common'
 import {
   bindBindingElement, bumpVersion, computeContainerDimensionForBoundText, convertToExcalidrawElements, fixBindingsAfterDeletion, getBoundTextElement, getCommonBounds, getContainerElement, getElementsInNewFrame,
-  getFrameChildren, isArrowElement, isBindableElement, isBoundToContainer, isElbowArrow, isFrameLikeElement, isLinearElement, isStickyNoteElement, isTextElement, measureText, newElementWith, redrawTextBoundingBox, type Scene,
+  getFrameChildren, isArrowElement, isBindableElement, isBoundToContainer, isElbowArrow, isFrameLikeElement, isLinearElement, isStickyNoteElement, isTextElement, measureText, newElementWith, normalizeText, redrawTextBoundingBox, type Scene,
   syncMovedIndices, unbindBindingElement, updateBoundArrow, updateBoundElements, wrapText,
 } from '@excalidraw/element'
 import type { ExcalidrawElementSkeleton } from '@excalidraw/element'
@@ -241,9 +241,10 @@ function changeText(scene: Scene, text: ExcalidrawTextElement, change: Omit<Upda
   const container = getContainerElement(text, scene.getNonDeletedElementsMap())
   const fontFamily = change.fontFamily ? fonts[change.fontFamily] : undefined
   const before = { width: text.width, x: text.x }
+  const written = words && normalizeText(words) // tabs as spaces, like what a person pastes
   scene.mutateElement(text, given({
-    text: words,
-    originalText: words,
+    text: written,
+    originalText: written,
     fontSize: change.fontSize,
     // The size from which the text of a sticky note shrinks.
     baseFontSize: container && isStickyNoteElement(container) ? change.fontSize : undefined,
