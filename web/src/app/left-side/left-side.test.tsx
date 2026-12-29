@@ -9,7 +9,7 @@ import { agentsUrl, apiUrl, defaultProject, errorBody, makeActivity, makeAgent, 
 import { agentParty, consoleParty, externalParty, fakeInbox, makeIdentity, makeInboxMessage } from '@/test/inbox'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
-import { baseHandlers, findProjectAgentsList, setWindowWidth, sidebar, userMenuButton } from '@/test/shell'
+import { baseHandlers, findProjectAgentsList, openInPanel, setWindowWidth, sidebar, userMenuButton } from '@/test/shell'
 import { makeTaskDetail, taskListHandler } from '@/test/tasks'
 
 type Message = Schemas['InboxMessage']
@@ -560,7 +560,7 @@ describe('A reply is seen', () => {
     setWindowWidth(1600)
     const { seen } = await openChat(false)
     const press = async (name: string) => userEvent.click(await screen.findByRole('button', { name }))
-    await press('Open side panel')
+    await openInPanel(userEvent.setup(), 'Config')
     await press('Fill area')
     vi.mocked(document.hasFocus).mockReturnValue(true)
     window.dispatchEvent(new Event('focus'))
