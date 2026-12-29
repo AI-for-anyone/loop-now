@@ -4,6 +4,111 @@
 
 User-facing changes in each version. The release pipeline takes the matching version's section as the GitHub Release notes (see `scripts/release/notes.sh`), followed by the Chinese section from CHANGELOG.zh-CN.md. A change does not edit this file: its notes are in its pull request description (see `.github/pull_request_template.md`), and `scripts/release/collect-pr-notes.sh` writes them into the version's section when a release is cut.
 
+## v0.10.0
+
+A feature release: every project has drawings now, its Agents draw, and a progress drawing follows the project's tasks by itself. Ask for a flow chart and it appears in the reply; click it and go on beside the conversation, or write on it and ask about it. A drawing also opens alone in a browser and can be looked at on the phone. What waits for you stays at the top of the left side, now with the messages Agents write to you, and you read and answer them right there. An Agent's folder, terminal, settings and inbox are in its three dots, and Agents on Claude Code can run a concrete model version. Coming from v0.9.0, v0.8.x or v0.7.0, choose **Download and Update** in the menu bar or the console sidebar; the database is backed up and updated by itself at the first start.
+
+### Messages in the first seconds after Loop Now starts (#296)
+
+- A message to an Agent on Codex, Grok or Antigravity sent right after Loop Now started, or left waiting from before a restart, no longer fails with "does not list this model": it waits the few seconds until the CLI has listed its models, and then runs.
+
+### Every project has a progress drawing that follows its tasks (#295)
+
+- A project with a task under way gets a drawing “Progress”, the first of its drawings: a card for each task under way and for those finished in the last week, with the step it is at. Blue is at work, orange waits for you, red is stuck, green is done. It follows the tasks within about a second, and that costs no tokens.
+- It is yours like any other drawing: move a card, change its words, delete it, write “this one first” beside it. What you changed stays when the tasks go on, and a note goes along with its card.
+- Click a card to see how its task stands and to open the task. If you delete the whole drawing, it stays away until you choose “New progress drawing” in the project's menu.
+- The project's Manager gives the cards short names, sorts them into rows and adds what comes next. Ask it how things stand and it answers with the drawing; it knows what you wrote on it.
+
+### Every Agent of a project can draw (#294)
+
+- Ask any Agent of a project for a flow or a plan, whatever CLI it runs on, with nothing to set up. The drawing appears in its reply; click it and it opens beside the conversation, where you can go on with it by hand. It needs no Chrome on the computer.
+- Write on a drawing yourself, add an arrow, and ask about it: the Agent knows which drawing is open beside the conversation, what you wrote, what the arrow points at and what changed since it last drew.
+- While an Agent draws on a drawing you have open you see it happen and who it is, and ⌘Z takes it back. An orange dot marks a drawing that an Agent changed and you have not looked at yet.
+
+### Agents on Grok can use your Chrome (#294)
+
+- An Agent on Grok that you let use Chrome can now really open pages, read them and click. Before, every browser tool answered it with an error.
+
+### Every project has drawings (#292)
+
+- A project's part of the left side has a new line, “Drawings”, between its tasks and its Agents. Click one and it opens beside the conversation, ready to draw on: shapes, arrows, handwritten text (Chinese too), pictures and Mermaid. It saves by itself as an `.excalidraw` file in the project's folder, and when an Agent or another program changes that file, the open drawing follows within about a second.
+- “Open in browser” shows the same drawing alone in a browser tab. Several windows can draw on it at once, and on a phone you can look at it.
+- Old versions are kept while you draw and can be brought back. A deleted drawing comes back with “Undo”.
+- On a phone, the list of projects now also has the tasks under way, above the drawings. They take one line, with a dot when one of them waits for you or is stuck; open it to see each task, and tap a task to go to it.
+
+### “Platform Agents” on the left side can be folded, like a project (#293)
+
+- A click on its heading puts the Agents away and another brings them back, on the computer and on the phone. It stays as you left it, also after a reload.
+- Folded, it shows how many Agents there are, and an amber dot while one of them waits for you.
+- Opening a platform Agent's page unfolds the group.
+
+### After a crash the plugin program no longer keeps the computer busy (#291)
+
+- When Loop Now crashed or was force-quit, the program that runs your plugins stayed behind and could take a whole processor core until the computer was restarted. It now ends by itself within seconds.
+
+### Drag an Agent or a project to its place; the ⋯ menu no longer repeats it (#290)
+
+- On a computer the ⋯ menus of Agents and projects no longer list Move up / Move down: press a row and drag it, or press ⌥↑ / ⌥↓ (Alt+↑ / Alt+↓) while it has the focus. Phones, touch screens and the drawer of a narrow window keep the two entries.
+- On a tablet the ⋯ of every row on the left side is always there; a project's could not be tapped before.
+
+### A file path in a message from outside no longer takes you out of the page (#290)
+
+- A path in a message without a folder is now text with the path as its tooltip. A link to a page of the console opens in place. In a narrow window the card of “Waiting for you” closes when it opens a file, instead of covering it.
+
+### Messages to you also stand under “Waiting for you” (#289)
+
+- What an Agent or a task's step writes to you is now listed at the top of the left side, next to the questions. Click it to read all of it, write a line back, or press “Got it”; closing the card with only a glance keeps it there.
+- The overview and a project's page no longer repeat the same list while the left side is open.
+
+### An Agent's folder, terminal, settings and inbox are in its three dots (#285)
+
+- The three dots of every Agent on the left, and the ones beside its name, now offer Folder, Terminal, Config and Inbox. Each opens beside the Agent's conversation, for the Agent you clicked.
+- An Agent's terminal now starts in that Agent's working folder, and choosing it again brings back the one that is running.
+- The page with the four cards and its “+” are gone. The button at the top right is there only while you have hidden something that is open.
+
+### Open projects stand closer, and the conversation keeps its place (#285)
+
+- An open project on the left stands right under a folded one, and only a small gap (8 px instead of 20) follows its last Agent.
+- When a page opens, closes or changes its width beside a conversation, the text you were reading stays where it was.
+
+### What waits for you stays at the top of the left side (#288)
+
+- “Waiting for you” is now a sheet of its own above the list: it stays when you scroll down, shows three things and the rest behind “2 more”, and the list keeps its place when a question comes or goes.
+
+### An Agent on the left side shows its own conversation, not its work in tasks (#287)
+
+- The spinner, the color of the face and the dot in an Agent's row now tell only of your conversation with it. While it works in a task, the task's row shows that; rest the pointer on the Agent to read which one, for example “Working on #703: Merge and adjust”.
+- When a step of a task waits for your answer, the task's row and the card at the top say so; the Agent's own row no longer turns amber for it.
+
+### Choose a concrete Claude model (#286)
+
+- Besides the four Claude models that move on to the newest version by themselves, you can now choose a version, such as Opus 5.5, and it stays on that one. The list comes from the Claude Code on your computer.
+
+### Plan card shows the week, the rest is folded (#284)
+
+- On the Stats page, each CLI under “Local CLI plan left” is now one line with its weekly limit; an arrow opens the five-hour limits and the limits of other models. A folded limit that is low or used up is still named on that line, and a CLI you open stays open in this browser.
+
+### A short network drop no longer stops a new task (#283)
+
+- When the connection to the repository's remote (GitHub, for example) drops while a task's worktree is being prepared, Loop Now tries again by itself for up to about a minute, and the task starts a few seconds later. When the remote really cannot be reached, or access is refused, the task stops with git's reason as before.
+
+### The button that folds the left side stays in one place (#282)
+
+Folding the left side and opening it again is now one button that never moves, so you can do both by clicking twice on the same spot. The
+page slides over the left side instead of jumping. In full screen on a Mac, the button takes the empty place of the window's three round
+buttons.
+
+### An Agent's face on the left side has its color while it works (#280)
+
+On the left side the face with a color used to be the Agent you had open. Now a face has its color while its Agent works, together with
+the spinner at the right, so you see at a glance who is busy. All other faces are gray; the Agent you have open is told by the ground of
+its row alone.
+
+### The desktop app notices new versions sooner (#278)
+
+- It looked for a new version when it started and then every 6 hours, so a release could go unnoticed for hours. It now looks every hour, and also when you come back to its window or wake or unlock the computer.
+- What happens then is as before: the notice at the bottom left offers the new version, and downloading and restarting stay up to you (or to the switch for automatic updates).
+
 ## v0.9.0
 
 A feature release: Agents on Codex can run at Fast. The speed stands in the thinking menu under the message box, and `/fast` switches it too; an Agent for which you choose nothing keeps following your own Codex settings. Coming from v0.8.x, v0.7.0 or v0.6.x, choose **Download and Update** in the menu bar or the console sidebar; the database is backed up and updated by itself at the first start.
