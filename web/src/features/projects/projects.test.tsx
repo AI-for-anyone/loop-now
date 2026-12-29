@@ -4,6 +4,7 @@ import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { routes } from '@/app/routes'
 import type { Schemas } from '@/api/client'
+import { ProjectScopeRoute } from '@/features/projects/ScopeRoute'
 import { apiUrl, defaultAgentsPath, defaultProject, makeAgent, makeProject } from '@/test/api'
 import { projectBackend } from '@/test/projects'
 import { renderRoutes } from '@/test/render'
@@ -83,6 +84,33 @@ describe('URLs with a project', () => {
     await userEvent.setup().click(within(note.parentElement!).getByRole('button', { name: 'Got it' }))
     await waitFor(() => expect(screen.queryByText(/was renamed to/)).toBeNull())
     expect(within(sidebar()).getByRole('link', { name: 'Model adapters' })).toBeInTheDocument()
+  })
+
+  it('the note about a rename stays away when it is dismissed before the address has changed', async () => {
+    const { state, other } = setup()
+    let arrive = () => {}
+    const onTheWay = new Promise<null>((resolve) => {
+      arrive = () => resolve(null)
+    })
+    const slow = [
+      {
+        path: '/p/:projectName',
+        element: <ProjectScopeRoute />,
+        loader: ({ params }: { params: { projectName?: string } }) => (params.projectName === 'model-access' ? null : onTheWay),
+        children: [{ index: true, element: <p>The page</p> }],
+      },
+    ]
+    const { router, client } = renderRoutes(slow, base('model-access'))
+    await screen.findByText('The page')
+    state.projects.find((p) => p.id === other.id)!.name = 'Model adapters'
+    await act(() => client.invalidateQueries({ queryKey: ['projects'] }))
+    await screen.findByText(/was renamed to/)
+    expect(router.state.location.pathname).toBe(base('model-access'))
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Got it' }))
+    expect(screen.queryByText(/was renamed to/)).toBeNull()
+    await act(async () => arrive())
+    await waitFor(() => expect(router.state.location.pathname).toBe(base('Model adapters')))
+    expect(screen.queryByText(/was renamed to/)).toBeNull()
   })
 
   it('project deleted while open: says the project was deleted and offers a way to the default project', async () => {

@@ -62,7 +62,8 @@ export function ProjectScopeRoute() {
   const navigate = useNavigate()
   const projects = useProjects()
   const [resolvedId, setResolvedId] = useState<string | null>(null)
-  const [note, setNote] = useState<{ id: string; from: string; to: string } | null>(null)
+  // A dismissed note is kept, closed: the address may still be the old one, and the same rename must not bring the note back.
+  const [note, setNote] = useState<{ id: string; from: string; to: string; dismissed?: boolean } | null>(null)
   const list = projects.data?.projects
   const project = list?.find((p) => p.name === projectName)
   if (project && project.id !== resolvedId) setResolvedId(project.id)
@@ -84,7 +85,7 @@ export function ProjectScopeRoute() {
   return (
     <ScopeContext.Provider value={{ kind: 'project', project: current }}>
       <div className="flex h-full min-h-0 flex-col">
-        {note && <RenamedNote from={note.from} to={note.to} onDismiss={() => setNote(null)} />}
+        {note && !note.dismissed && <RenamedNote from={note.from} to={note.to} onDismiss={() => setNote({ ...note, dismissed: true })} />}
         <div className="min-h-0 flex-1">
           <Outlet />
         </div>
