@@ -4,8 +4,6 @@ import { DropdownMenu } from 'radix-ui'
 import { ChevronRight, Folder, FolderOpen, LayoutGridIcon, ListChecksIcon, MoreHorizontal, SettingsIcon } from 'lucide-react'
 import type { Schemas } from '@/api/client'
 import { pendingTotal, useInboxPending, type PendingCounts } from '@/api/console-inbox'
-import { useDrawings, type Drawing } from '@/api/drawings'
-import { PhoneDrawingRows } from '@/features/drawings/lazy'
 import { useTerminalAccess } from '@/api/terminal'
 import { tasksPath, useAllProjectTaskCounts, useTaskList } from '@/api/tasks'
 import { ErrorAlert } from '@/components/ErrorAlert'
@@ -15,6 +13,7 @@ import { PhoneAgentRow, SidebarSkeleton } from '@/features/agents/AgentList'
 import { CreateAgentDialog } from '@/features/agents/CreateAgentDialog'
 import { PendingBadge } from '@/features/console-inbox/PendingBadge'
 import { UpdateNotice } from '@/features/desktop/UpdateNotice'
+import { PhoneDrawingRows } from '@/features/drawings/lazy'
 import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
 import { PhoneComputerCard } from '@/features/phone/PhoneComputerCard'
 import { ActiveTaskBadge } from '@/features/tasks/ActiveTaskBadge'
@@ -23,8 +22,11 @@ import { t } from '@/i18n'
 import { isUnreachable } from '@/lib/errors'
 import { navAddClass, navGroupClass, navMenuContentClass, navMenuItemClass } from '@/lib/nav-row'
 import { PLATFORM, projectBase, type Scope } from '@/lib/scope'
+import { useNow } from '@/lib/use-now'
 import { cn } from '@/lib/utils'
 import { ConnectionStatus } from './ConnectionStatus'
+import { askingTasks, unreadNotes } from './left-side/row-state'
+import { PhoneTaskRows } from './left-side/TaskRows'
 import { MoveItems } from './left-side/TreeParts'
 import { agentList, PROJECTS, useLeftTree, type SidebarReorder } from './left-side/use-left-tree'
 
@@ -46,8 +48,6 @@ function ProjectTreeNode({
   agents,
   agentsLoading,
   agentsError,
-  drawings,
-  drawingsOpen,
   searching,
   projectPending,
   pendingByAgent,
@@ -55,9 +55,9 @@ function ProjectTreeNode({
   reachable,
   activeRowRef,
   onToggle,
-  onOpenDrawings,
   onCreateAgent,
   onClose,
+  children,
 }: {
   project: Schemas['Project']
   // Its place among the projects, and how many there are.
@@ -70,8 +70,6 @@ function ProjectTreeNode({
   agents: Schemas['AgentListItem'][]
   agentsLoading: boolean
   agentsError: unknown
-  drawings: readonly Drawing[]
-  drawingsOpen: boolean
   searching: boolean
   projectPending: PendingCounts | undefined
   pendingByAgent: ReadonlyMap<string, PendingCounts>
@@ -80,9 +78,10 @@ function ProjectTreeNode({
   reachable: boolean
   activeRowRef: Ref<HTMLAnchorElement>
   onToggle: (projectId: string) => void
-  onOpenDrawings: (projectId: string, open: boolean) => void
   onCreateAgent: (project: Schemas['Project']) => void
   onClose?: () => void
+  // What stands above its Agents: its tasks under way and its drawings.
+  children: ReactNode
 }) {
   const navigate = useNavigate()
   const [menuOpen, setMenuOpen] = useState(false)
@@ -198,6 +197,7 @@ function ProjectTreeNode({
 
       {expanded && (
         <div id={agentsPanelId} className="mt-0.5 ml-[13px] flex flex-col gap-0.5 border-l border-sidebar-border pl-2.5">
+          {children}
           {agentsLoading && <p className="px-2 py-1 text-[13px] text-sidebar-muted">{t.common.loading}</p>}
           {agentsError ? <ErrorAlert error={agentsError} className="text-[13px]" /> : null}
           {!agentsLoading && !agentsError && agents.length === 0 && !searching && (
@@ -223,7 +223,6 @@ function ProjectTreeNode({
               })}
             </ul>
           )}
-          {!searching && <PhoneDrawingRows project={project} drawings={drawings} open={drawingsOpen} onOpenChange={onOpenDrawings} onSelect={onClose} />}
         </div>
       )}
     </li>
@@ -273,9 +272,14 @@ export function PhoneDrawer({
   const platformHeadingId = useId()
   const keyword = search.trim().toLowerCase()
   const searching = keyword.length > 0
-  const { pathname, here, reachable, projectList, expanded: persistedExpanded, toggleProject, openDrawings, showDrawings, projectAgents: projectAgentQueries, platform: platformAgentsQuery, platformAgents, activeRowRef, treeRef, reorder } = useLeftTree(projects, { searching, draggable: false })
-
-  const drawings = useDrawings()
+  const {
+    pathname, here, reachable, projectList, expanded: persistedExpanded, toggleProject,
+    tasks, tasksOf, hasTaskRow, openTasks, showTasks,
+    drawingsOf, openDrawings, showDrawings,
+    projectAgents: projectAgentQueries, platform: platformAgentsQuery, platformAgents, nameOf,
+    activeRowRef, treeRef, reorder,
+  } = useLeftTree(projects, { searching, draggable: false })
+  const now = useNow(30_000)
 
   // Global Inbox pending counts & in-progress task counts across all projects.
   const pending = useInboxPending().data
@@ -283,6 +287,8 @@ export function PhoneDrawer({
   useTerminalAccess()
   const overviewCounts = pending && { questions: pending.questions.length, unread: pending.unread.length }
   const allTaskPending = pending && sumPending(pending.byTask)
+  const unread = useMemo(() => unreadNotes(pending?.unread ?? []), [pending])
+  const asking = useMemo(() => askingTasks(pending?.questions ?? []), [pending])
   const pendingByAgent = useMemo(() => new Map((pending?.byAgent ?? []).map((row) => [row.agentId, row])), [pending])
   // Agents whose approval question waits for the person (their conversation's request, not a task step's).
   const approvals = useMemo(
@@ -320,6 +326,10 @@ export function PhoneDrawer({
     [platformAgents, search, searching],
   )
 
+  // The tasks stand above the Agents. When the drawer opens for the first time the Agents wait for them, so that no Agent moves away from under
+  // the finger; when the tasks cannot be had, the Agents come without them.
+  const tasksFirst = !searching && tasks.isLoading && tasks.failureCount === 0
+
   // Compute filtered project rows; during search, visually expand collapsed projects with matching Agents without mutating saved state.
   const visibleProjects = useMemo(() => {
     return projectList
@@ -331,8 +341,8 @@ export function PhoneDrawer({
           return {
             project,
             expanded: isPersistedExpanded,
-            agents: list,
-            loading: isPersistedExpanded && (query?.isPending ?? false),
+            agents: tasksFirst ? [] : list,
+            loading: isPersistedExpanded && (tasksFirst || (query?.isPending ?? false)),
             error: query?.isError ? query.error : null,
           }
         }
@@ -349,7 +359,7 @@ export function PhoneDrawer({
         }
       })
       .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
-  }, [projectList, projectAgentQueries, persistedExpanded, searching, keyword, search])
+  }, [projectList, projectAgentQueries, persistedExpanded, searching, tasksFirst, keyword, search])
 
   // The phone drawer's search also finds tasks (by title, number or branch, in every project), as the task list's search does.
   const [taskQuery, setTaskQuery] = useState('')
@@ -438,33 +448,58 @@ export function PhoneDrawer({
                 {visibleProjects.length > 0 && (
                   <ul aria-labelledby={projectsHeadingId} className="relative flex flex-col gap-0.5">
                     {visibleProjects.map((entry, index) => {
-                      const isCurrentProject = here.projectName === entry.project.name && here.projectAgentId === null
+                      const { project } = entry
+                      const mine = here.projectName === project.name
+                      const tasksOpen = openTasks.includes(project.id)
+                      const taskShown = entry.expanded && !searching && tasksOpen && hasTaskRow(project.id)
                       return (
                         <ProjectTreeNode
-                          key={entry.project.id}
-                          project={entry.project}
+                          key={project.id}
+                          project={project}
                           index={index}
                           count={visibleProjects.length}
                           reorder={reorder}
                           expanded={entry.expanded}
-                          isCurrentProject={isCurrentProject}
-                          currentAgentId={here.projectName === entry.project.name ? here.projectAgentId : null}
+                          isCurrentProject={mine && here.projectAgentId === null && !taskShown}
+                          currentAgentId={mine ? here.projectAgentId : null}
                           agents={entry.agents}
                           agentsLoading={entry.loading}
                           agentsError={entry.error}
-                          drawings={drawings?.filter(({ projectId }) => projectId === entry.project.id) ?? []}
-                          drawingsOpen={openDrawings.includes(entry.project.id)}
                           searching={searching}
-                          projectPending={pendingByProject.get(entry.project.id)}
+                          projectPending={pendingByProject.get(project.id)}
                           pendingByAgent={pendingByAgent}
                           approvals={approvals}
                           reachable={reachable}
                           activeRowRef={activeRowRef}
                           onToggle={toggleProject}
-                          onOpenDrawings={showDrawings}
                           onCreateAgent={(proj) => setCreatingAgent({ kind: 'project', project: proj })}
                           onClose={onClose}
-                        />
+                        >
+                          {!searching && !tasksFirst && (
+                            <>
+                              <PhoneTaskRows
+                                project={project}
+                                tasks={tasksOf(project.id)}
+                                open={tasksOpen}
+                                onOpenChange={showTasks}
+                                nameOf={nameOf}
+                                asking={asking}
+                                unread={unread.tasks}
+                                now={now}
+                                currentTaskId={mine ? here.taskId : null}
+                                rowRef={activeRowRef}
+                                onSelect={onClose}
+                              />
+                              <PhoneDrawingRows
+                                project={project}
+                                drawings={drawingsOf(project.id)}
+                                open={openDrawings.includes(project.id)}
+                                onOpenChange={showDrawings}
+                                onSelect={onClose}
+                              />
+                            </>
+                          )}
+                        </ProjectTreeNode>
                       )
                     })}
                   </ul>

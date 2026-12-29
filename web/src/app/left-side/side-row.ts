@@ -1,4 +1,5 @@
 import { t } from '@/i18n'
+import { navRowClass } from '@/lib/nav-row'
 import { cn } from '@/lib/utils'
 import type { RowState, TaskRowState } from './row-state'
 
@@ -22,6 +23,15 @@ export const treeItemClass = (last: boolean) =>
     'relative min-w-0 before:pointer-events-none before:absolute before:top-0 before:-left-1.5 before:h-4 before:w-1.5 before:rounded-bl-[5px] before:border-b before:border-l before:border-tree-line',
     !last && 'after:pointer-events-none after:absolute after:top-0 after:-left-1.5 after:h-full after:w-px after:bg-tree-line',
   )
+
+// How many tasks or drawings of a project are shown before the rest stands behind one more row.
+export const ROWS_SHOWN = 5
+
+// The tasks and drawings in the phone's drawer, whose rows are as high as a finger needs them. phoneLineClass: the line that folds them.
+// phoneMoreClass: the row for the rest, its words under the names of the others.
+export const phoneLineClass = 'flex h-11 w-full min-w-0 cursor-pointer items-center gap-2 rounded-ticket px-2 text-left text-[13px] text-sidebar-group outline-none focus-visible:shadow-focus'
+export const phoneRowClass = (current: boolean) => cn(navRowClass(current), 'h-11 rounded-ticket text-[15px]')
+export const phoneMoreClass = cn(phoneLineClass, 'pl-[41px]')
 
 // How long something waits, or when it happened; null when there is no time to tell.
 export function statusTime({ tone, at }: RowState, now: number): string | null {

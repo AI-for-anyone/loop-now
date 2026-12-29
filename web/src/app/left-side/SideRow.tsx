@@ -21,6 +21,12 @@ export function Spinner({ className }: { className?: string }) {
   return <span aria-hidden="true" data-status-spinner className={cn('block size-3 shrink-0 rounded-full border-[1.5px] border-busy-text/25 border-t-busy-text motion-safe:animate-spin', className)} />
 }
 
+// What rows that are not shown have to say: one of them waits for the person, or is stuck.
+export type Alarm = 'wait' | 'failed'
+export const AlarmDot = ({ tone, className }: { tone: Alarm; className?: string }) => (
+  <span aria-hidden="true" data-dot={tone} className={cn('size-2 shrink-0 rounded-full', tone === 'wait' ? 'bg-attention-dot' : 'bg-red-text', className)} />
+)
+
 const dot: Partial<Record<RowTone, string>> = { wait: 'bg-attention-dot', failed: 'bg-red-text', fresh: 'bg-sidebar-fg' }
 
 // The one thing at the right of a row: amber waits for the person, a blue spinner works, red went wrong, a plain dot is new; what goes on

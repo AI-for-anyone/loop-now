@@ -2,7 +2,6 @@ import { useId, useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { LayersIcon, SearchIcon, XIcon } from 'lucide-react'
 import type { Schemas } from '@/api/client'
-import { useDrawings } from '@/api/drawings'
 import { useInboxPending } from '@/api/console-inbox'
 import { BrandWordmark } from '@/components/BrandWordmark'
 import { ErrorAlert } from '@/components/ErrorAlert'
@@ -24,10 +23,9 @@ import { cn } from '@/lib/utils'
 import { ConnectionStatus } from './ConnectionStatus'
 import { NewMenu } from './left-side/NewMenu'
 import { AgentRows, headingButtonClass, ProjectSection } from './left-side/ProjectSection'
-import { unreadNotes } from './left-side/row-state'
-import { TaskRows, TASKS_SHOWN } from './left-side/TaskRows'
+import { askingTasks, unreadNotes } from './left-side/row-state'
+import { TaskRows } from './left-side/TaskRows'
 import { DropLine } from './left-side/TreeParts'
-import { useActiveTasks } from './left-side/use-active-tasks'
 import { PROJECTS, useLeftTree } from './left-side/use-left-tree'
 import { headingClass } from './left-side/side-row'
 import { useSteadyScroll } from './left-side/steady-scroll'
@@ -43,7 +41,7 @@ const iconButton =
 // The left side of the console on a computer (and in the drawer of a narrow window): the desk the page lies on.
 // - Top (fixed): the brand, New and search. The button that folds this side stands over it, left of the brand (AppLayout).
 // - What waits for the person (fixed, only while something does): a sheet of its own above the list.
-// - Middle (the part that scrolls): each project with its tasks under way, its Agents and its drawings, then the platform's Agents.
+// - Middle (the part that scrolls): each project with its tasks under way, its drawings and its Agents, then the platform's Agents.
 // - Bottom (fixed): the connection while it is not well, the desktop app's update, and the account with the pages that belong to no project.
 export function Sidebar({
   projects,
@@ -75,8 +73,7 @@ export function Sidebar({
   const [creatingProject, setCreatingProject] = useState(false)
   const platformHeadingId = useId()
   const now = useNow(30_000)
-  const { data: tasks, isPending: tasksPending } = useActiveTasks()
-  const { activeRowRef, treeRef, ...tree } = useLeftTree(projects, { loading: tasksPending })
+  const { activeRowRef, treeRef, ...tree } = useLeftTree(projects)
   const { here, reachable, projectList, reorder } = tree
   // Where a mouse can drag the rows, the menus do not say it again. The drawer of a narrow window keeps the entries, as a phone's does.
   const draggable = useMediaQuery(finePointerQuery)
@@ -84,21 +81,15 @@ export function Sidebar({
 
   const pending = useInboxPending().data
   const unread = useMemo(() => unreadNotes(pending?.unread ?? []), [pending])
-  const asking = useMemo(() => new Set((pending?.questions ?? []).flatMap(({ message }) => (message.task ? [message.task.taskId] : []))), [pending])
+  const asking = useMemo(() => askingTasks(pending?.questions ?? []), [pending])
   const waitingProjects = useMemo(() => new Set((pending?.questions ?? []).flatMap(({ projectId }) => (projectId ? [projectId] : []))), [pending])
 
-  const drawings = useDrawings()
   const { create } = useDrawingActions()
   const createDrawing = (projectId: string) => {
     onClose?.()
     tree.showDrawings(projectId, true)
     create(projectId)
   }
-
-  const names = new Map<string, string>()
-  for (const { data } of tree.projectAgents) for (const agent of data?.agents ?? []) names.set(agent.id, agent.name)
-  for (const agent of tree.platformAgents) names.set(agent.id, agent.name)
-  const nameOf = (agentId: string) => names.get(agentId)
 
   const offline = !projects && (!reachable || isUnreachable(projectsError))
   const showWaiting = !offline && waiting.length > 0
@@ -185,10 +176,8 @@ export function Sidebar({
                   const agents = tree.projectAgents[index]
                   const list = agents?.data?.agents ?? []
                   const expanded = tree.expanded.has(project.id)
-                  const projectTasks = tasks?.projects.get(project.id) ?? []
-                  const projectDrawings = drawings?.filter(({ projectId }) => projectId === project.id) ?? []
+                  const drawings = tree.drawingsOf(project.id)
                   const tasksFolded = tree.foldedTasks.includes(project.id)
-                  const taskShown = mine && !tasksFolded && projectTasks.slice(0, TASKS_SHOWN).some((task) => task.id === here.taskId)
                   return (
                     <ProjectSection
                       key={project.id}
@@ -199,7 +188,7 @@ export function Sidebar({
                       moveItems={moveItems}
                       expanded={expanded}
                       apart={index > 0 && tree.expanded.has(projectList[index - 1].id)}
-                      current={mine && here.projectAgentId === null && !(expanded && taskShown)}
+                      current={mine && here.projectAgentId === null && !(expanded && !tasksFolded && tree.hasTaskRow(project.id))}
                       loading={expanded && (agents?.isPending ?? false)}
                       error={agents?.isError ? agents.error : null}
                       empty={agents?.isSuccess === true && list.length === 0}
@@ -210,30 +199,29 @@ export function Sidebar({
                       onCreateAgent={(target) => setCreatingAgent({ kind: 'project', project: target })}
                       onCreateDrawing={createDrawing}
                       onSelect={onClose}
-                      drawings={
-                        <DrawingRows
-                          project={project}
-                          drawings={projectDrawings}
-                          open={tree.openDrawings.includes(project.id)}
-                          reachable={reachable}
-                          onOpenChange={tree.showDrawings}
-                          onCreate={createDrawing}
-                          onSelect={onClose}
-                        />
-                      }
                     >
                       <TaskRows
                         project={project}
-                        tasks={projectTasks}
+                        tasks={tree.tasksOf(project.id)}
                         folded={tasksFolded}
-                        last={list.length === 0 && projectDrawings.length === 0}
+                        last={list.length === 0 && drawings.length === 0}
                         onFold={tree.toggleTasks}
-                        nameOf={nameOf}
+                        nameOf={tree.nameOf}
                         asking={asking}
                         unread={unread.tasks}
                         now={now}
                         currentTaskId={mine ? here.taskId : null}
                         rowRef={activeRowRef}
+                        onSelect={onClose}
+                      />
+                      <DrawingRows
+                        project={project}
+                        drawings={drawings}
+                        open={tree.openDrawings.includes(project.id)}
+                        last={list.length === 0}
+                        reachable={reachable}
+                        onOpenChange={tree.showDrawings}
+                        onCreate={createDrawing}
                         onSelect={onClose}
                       />
                       {list.length > 0 && (
@@ -245,7 +233,6 @@ export function Sidebar({
                           unread={unread.agents}
                           now={now}
                           currentAgentId={mine ? here.projectAgentId : null}
-                          last={projectDrawings.length === 0}
                           rowRef={activeRowRef}
                           reorder={reorder}
                           moveItems={moveItems}

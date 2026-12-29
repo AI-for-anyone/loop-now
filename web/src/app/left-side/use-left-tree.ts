@@ -1,12 +1,24 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent } from 'react'
 import { useLocation } from 'react-router'
 import { reachability, type ApiError, type Schemas } from '@/api/client'
+import { useDrawings } from '@/api/drawings'
 import { moveItem, useAgents, useReorderAgents, useReorderProjects, useScopeAgentsList } from '@/api/queries'
 import { t } from '@/i18n'
 import { PLATFORM, urlProjectName, type ScopeKey } from '@/lib/scope'
 import { toastStore } from '@/lib/toast'
 import { useSidebarDrag, type SidebarDrag } from '../sidebar-drag'
-import { readExpandedProjects, readFoldedTasks, readOpenDrawings, writeExpandedProjects, writeFoldedTasks, writeOpenDrawings } from '../sidebar-tree-state'
+import {
+  readExpandedProjects,
+  readFoldedTasks,
+  readOpenDrawings,
+  readOpenTasks,
+  writeExpandedProjects,
+  writeFoldedTasks,
+  writeOpenDrawings,
+  writeOpenTasks,
+} from '../sidebar-tree-state'
+import { ROWS_SHOWN } from './side-row'
+import { useActiveTasks } from './use-active-tasks'
 
 const text = t.shell
 
@@ -42,13 +54,21 @@ export const PROJECTS = 'projects'
 const AGENTS = 'agents:'
 export const agentList = (scope: ScopeKey) => AGENTS + scope
 
+// The projects in which something of the tree is shown, kept in the browser.
+function useShownIn(read: () => string[], write: (ids: readonly string[]) => void) {
+  const [ids, setIds] = useState(read)
+  const show = (projectId: string, shown: boolean) => {
+    const next = [...ids.filter((id) => id !== projectId), ...(shown ? [projectId] : [])]
+    setIds(next)
+    write(next)
+  }
+  return [ids, show] as const
+}
+
 // What the left side of a computer and the phone drawer share: where the current page sits in the tree, which projects are open (kept
-// in the browser), the Agents of the open ones (of all of them while searching), reordering, and scrolling the current row into view.
-// loading: something else that has rows in the tree is not there yet.
-export function useLeftTree(
-  projects: Schemas['Project'][] | undefined,
-  { searching = false, draggable = true, loading = false }: { searching?: boolean; draggable?: boolean; loading?: boolean } = {},
-) {
+// in the browser), the tasks under way, the drawings and the Agents of the open ones (the Agents of all of them while searching), reordering,
+// and scrolling the current row into view.
+export function useLeftTree(projects: Schemas['Project'][] | undefined, { searching = false, draggable = true }: { searching?: boolean; draggable?: boolean } = {}) {
   const { pathname } = useLocation()
   const here = routeLocation(pathname)
   const reachable = useSyncExternalStore(reachability.subscribe, reachability.isReachable)
@@ -105,12 +125,15 @@ export function useLeftTree(
     writeFoldedTasks(next)
   }
 
-  const [openDrawings, setOpenDrawings] = useState<string[]>(readOpenDrawings)
-  const showDrawings = (projectId: string, shown: boolean) => {
-    const next = [...openDrawings.filter((id) => id !== projectId), ...(shown ? [projectId] : [])]
-    setOpenDrawings(next)
-    writeOpenDrawings(next)
-  }
+  const [openTasks, showTasks] = useShownIn(readOpenTasks, writeOpenTasks)
+  const [openDrawings, showDrawings] = useShownIn(readOpenDrawings, writeOpenDrawings)
+
+  const tasks = useActiveTasks()
+  const tasksOf = (projectId: string) => tasks.data?.projects.get(projectId) ?? []
+  // Whether the task that is shown has a row of its own there, when its project's tasks are not folded away.
+  const hasTaskRow = (projectId: string) => tasksOf(projectId).slice(0, ROWS_SHOWN).some(({ id }) => id === here.taskId)
+  const drawings = useDrawings()
+  const drawingsOf = (projectId: string) => drawings?.filter((drawing) => drawing.projectId === projectId) ?? []
 
   const entries = useMemo(
     () => projectList.map((project) => ({ scope: project.id, enabled: searching || expanded.has(project.id) })),
@@ -119,17 +142,21 @@ export function useLeftTree(
   const projectAgents = useScopeAgentsList(entries)
   const platform = useAgents(PLATFORM)
   const platformAgents = useMemo(() => platform.data?.agents ?? [], [platform.data?.agents])
+  const names = new Map([...projectAgents.flatMap(({ data }) => data?.agents ?? []), ...platformAgents].map(({ id, name }) => [id, name]))
+  const nameOf = (agentId: string) => names.get(agentId)
 
   // The row of the page that is shown (a project, an Agent or a task) comes into view, and is kept there while lists still come in and push
-  // it down. After that the tree moves by itself only when the person goes to another page.
+  // it down. After that the tree moves by itself only when the person goes to another page. The drawings come over a connection of their own,
+  // which nothing waits for: when they are later than the lists, the row is brought back once more.
   const activeRowRef = useRef<HTMLAnchorElement | null>(null)
   const broughtIntoView = useRef<string | null>(null)
-  const settled = projects !== undefined && !loading && !platform.isPending && projectAgents.every((list, index) => !entries[index].enabled || !list.isPending)
+  const settled = projects !== undefined && !tasks.isPending && !platform.isPending && projectAgents.every((list, index) => !entries[index].enabled || !list.isPending)
+  const place = activeTargetKey && `${activeTargetKey} ${drawings !== undefined}`
   useEffect(() => {
-    if (!activeTargetKey) broughtIntoView.current = null
-    if (!activeRowRef.current || broughtIntoView.current === activeTargetKey) return
+    if (!place) broughtIntoView.current = null
+    if (!activeRowRef.current || broughtIntoView.current === place) return
     activeRowRef.current.scrollIntoView?.({ block: 'nearest' })
-    if (settled) broughtIntoView.current = activeTargetKey
+    if (settled) broughtIntoView.current = place
   })
 
   // Reordering: a drag or ⌥↑ / ⌥↓ on a computer, or Move up / Move down in a row's ⋯ menu; none while searching (the tree then shows only
@@ -168,5 +195,11 @@ export function useLeftTree(
   }, [order])
   const reorder: SidebarReorder = { drag, canDrag: draggable && !searching && reachable, canMove: !searching && reachable, start, move, moveByKey }
 
-  return { pathname, here, reachable, projectList, activeProject, expanded, toggleProject, foldedTasks, toggleTasks, openDrawings, showDrawings, projectAgents, platform, platformAgents, activeRowRef, treeRef, reorder, moved }
+  return {
+    pathname, here, reachable, projectList, activeProject, expanded, toggleProject,
+    tasks, tasksOf, hasTaskRow, foldedTasks, toggleTasks, openTasks, showTasks,
+    drawingsOf, openDrawings, showDrawings,
+    projectAgents, platform, platformAgents, nameOf,
+    activeRowRef, treeRef, reorder, moved,
+  }
 }

@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse, type HttpHandler } from 'msw'
 import { useLayoutEffect } from 'react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { routes } from '@/app/routes'
 import { SIDEBAR_EXPANDED_PROJECTS_KEY } from '@/app/sidebar-tree-state'
 import { t } from '@/i18n'
@@ -13,7 +13,8 @@ import { FakeEventSource } from '@/test/fake-event-source'
 import { consoleParty, externalParty, fakeInbox, makeIdentity, makeInboxMessage } from '@/test/inbox'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
-import { actAsPhone, baseHandlers, openPhoneDrawer, panel, setWindowWidth, sidebar } from '@/test/shell'
+import { actAsPhone, baseHandlers, findProjectAgentsList, openPhoneDrawer, panel, setWindowWidth, sidebar } from '@/test/shell'
+import { makeTaskDetail, taskListHandler } from '@/test/tasks'
 import type { DrawingEditorProps } from './editor/DrawingEditor'
 import type { EditorPort } from './session'
 
@@ -60,7 +61,7 @@ vi.mock('./editor/SceneView', () => ({
 const text = { ...t.drawings, ...drawingText }
 const web = makeAgent({ name: 'loop-now-web' })
 const other = makeAgent({ name: 'loop-now-server' })
-const agentPage = `/p/${encodeURIComponent(defaultProject.name)}/agents/${web.id}`
+const agentPage = `/p/${encodeURIComponent(defaultProject.name)}/agents/${web.id}/chat`
 
 const sourceOf = (path: string) => waitFor(() => {
   const source = FakeEventSource.instances.findLast(({ url, readyState }) => url.endsWith(path) && readyState !== FakeEventSource.CLOSED)
@@ -68,7 +69,8 @@ const sourceOf = (path: string) => waitFor(() => {
   return source
 })
 
-async function setup({ drawings = [makeDrawing({ name: 'Plan' })], path = agentPage, open = true, handlers = [] }: { drawings?: ReturnType<typeof makeDrawing>[]; path?: string; open?: boolean; handlers?: HttpHandler[] } = {}) {
+type Setup = { drawings?: ReturnType<typeof makeDrawing>[]; path?: string; open?: boolean; handlers?: HttpHandler[]; began?: boolean }
+async function setup({ drawings = [makeDrawing({ name: 'Plan' })], path = agentPage, open = true, handlers = [], began = true }: Setup = {}) {
   window.localStorage.setItem(SIDEBAR_EXPANDED_PROJECTS_KEY, JSON.stringify([defaultProject.id]))
   const fake = fakeDrawings(drawings)
   server.use(...handlers, ...fake.handlers, http.get(projectsUrl, () => HttpResponse.json({ projects: [defaultProject] })), ...baseHandlers([web, other]))
@@ -96,15 +98,17 @@ async function setup({ drawings = [makeDrawing({ name: 'Plan' })], path = agentP
   const list = await sourceOf('/drawings/events')
   const send = (type: string, data: unknown) => act(async () => list.emit(type, data))
   await act(async () => list.open())
-  await send('snapshot', { drawings })
+  if (began) await send('snapshot', { drawings })
   if (open && drawings.length > 0 && !path.startsWith('/drawings')) await user.click(await line())
   return { user, fake, send, ...view }
 }
 
 const line = () => within(sidebar()).findByRole('button', { name: new RegExp(`^${text.list(defaultProject.name)}`) })
+const taskLine = () => within(sidebar()).findByRole('button', { name: new RegExp(`^${t.leftSide.task.list(defaultProject.name)}`) })
 const rows = () => within(within(sidebar()).getByRole('list', { name: text.list(defaultProject.name) })).getAllByRole('link').map((link) => link.textContent)
 const row = (name: string) => within(sidebar()).findByRole('link', { name })
 const editor = (name: string) => screen.findByRole('group', { name: text.editor(name) })
+const inOrder = (elements: Element[]) => elements.every((element, index) => index === 0 || Boolean(elements[index - 1]!.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING))
 
 beforeEach(() => {
   mounted.ports.clear()
@@ -132,10 +136,47 @@ describe('the left side', () => {
     expect(within(panel()).getByRole('tab', { name: text.untitled })).toHaveAttribute('aria-selected', 'true')
   })
 
-  it('comes after the Agents, also after the word that there are none', async () => {
-    await setup({ path: `/p/${encodeURIComponent(defaultProject.name)}`, handlers: [http.get(agentsUrl, () => HttpResponse.json({ agents: [] }))] })
-    const none = await waitFor(() => within(within(sidebar()).getByRole('list', { name: t.shell.groups.projects })).getByText(t.agents.empty))
-    expect(none.compareDocumentPosition(await line())).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  describe('stands below the tasks and above the Agents', () => {
+    const task = { ...makeTaskDetail(defaultProject.id, defaultProject.name).task, number: 7, title: 'Build it', status: 'running' as const, reason: null }
+    // The piece of the tree's line at the left of a row goes on below it.
+    const goesOn = (row: HTMLElement) => row.closest<HTMLElement>('.before\\:border-tree-line')!.classList.contains('after:bg-tree-line')
+
+    it('and the line of the tree goes on to the last Agent', async () => {
+      await setup({ handlers: [taskListHandler(() => [task])] })
+      const tasks = await taskLine()
+      const agents = within(await findProjectAgentsList()).getAllByRole('link')
+      expect(inOrder([tasks, await line(), await row('Plan'), ...agents])).toBe(true)
+      expect([tasks, await line(), ...agents].map(goesOn)).toEqual([true, true, true, false])
+    })
+
+    it('or the word that there are none: then the line ends with it', async () => {
+      await setup({ handlers: [taskListHandler(() => [task]), http.get(agentsUrl, () => HttpResponse.json({ agents: [] }))], path: `/p/${encodeURIComponent(defaultProject.name)}` })
+      const none = await waitFor(() => within(within(sidebar()).getByRole('list', { name: t.shell.groups.projects })).getByText(t.agents.empty))
+      const tasks = await taskLine()
+      expect(inOrder([tasks, await line(), none])).toBe(true)
+      expect([tasks, await line()].map(goesOn)).toEqual([true, false])
+    })
+  })
+
+  it('that comes in above the Agent that is shown keeps the Agent in view', async () => {
+    let brought = 0
+    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+      if (this.textContent.includes(web.name)) brought++
+    }
+    onTestFinished(() => void delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView)
+    const drawings = [makeDrawing({ name: 'Plan' })]
+    const { user, send } = await setup({ began: false, open: false, drawings, handlers: [taskListHandler(() => [])] })
+    await findProjectAgentsList()
+    await waitFor(() => expect(brought).toBeGreaterThan(0))
+    await act(async () => {})
+    const early = brought
+    await send('snapshot', { drawings })
+    await line()
+    expect(brought).toBeGreaterThan(early)
+    // After that the tree is the person's to scroll.
+    const settled = brought
+    await user.click(await line())
+    expect(brought).toBe(settled)
   })
 
   it('shows five, last changed first, and the rest in place', async () => {
@@ -411,14 +452,15 @@ describe('on a phone', () => {
     expect(screen.queryByRole('navigation', { name: t.shell.nav })).toBeNull()
   })
 
-  it('the line stands with the Agents, and the drawings hang one level below it', async () => {
+  it('the line stands above the Agents, at their level, and the drawings hang one level below it', async () => {
     actAsPhone()
     const { user } = await setup({ open: false, drawings: Array.from({ length: 6 }, (_, index) => makeDrawing({ name: `Plan ${index}` })) })
     const drawer = await openPhoneDrawer(user)
     const fold = await within(drawer).findByRole('button', { name: new RegExp(`^${text.list(defaultProject.name)}`) })
     await user.click(fold)
-    const agents = within(drawer).getByRole('list', { name: t.shell.tree.projectAgents(defaultProject.name) })
+    const agents = await within(drawer).findByRole('list', { name: t.shell.tree.projectAgents(defaultProject.name) })
     const drawings = within(drawer).getByRole('list', { name: text.list(defaultProject.name) })
+    expect(inOrder([fold, drawings, agents])).toBe(true)
     expect(fold.parentElement).toBe(agents.parentElement)
     expect(agents).not.toHaveClass('border-l')
     // Under the middle of the chevron: the row's padding of 8px, half of the chevron's 24px, less the line itself.
