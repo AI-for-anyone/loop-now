@@ -93,13 +93,18 @@ cp "$root/plugins/host/dist/main.js" "$bundle/plugins/host/main.js"
 tar -C "$root/plugins" --exclude node_modules -cf - official | tar -C "$bundle/plugins" -xf -
 cp -R "$root/extension/dist" "$bundle/browser-extension"
 
+# fetch <file> <url>: a build machine can be without network for a moment, so it tries again for a few minutes.
+fetch() {
+	curl -fsSL --connect-timeout 20 --retry 6 --retry-delay 10 --retry-all-errors -o "$1" "$2"
+}
+
 step "Bundle Node $NODE_VERSION"
 node_tar="node-v$NODE_VERSION-$goos-$nodearch.tar.gz"
 if [ ! -f "$cache/$node_tar" ]; then
-	curl -fsSL -o "$cache/$node_tar.part" "https://nodejs.org/dist/v$NODE_VERSION/$node_tar"
+	fetch "$cache/$node_tar.part" "https://nodejs.org/dist/v$NODE_VERSION/$node_tar"
 	mv "$cache/$node_tar.part" "$cache/$node_tar"
 fi
-curl -fsSL -o "$cache/SHASUMS256-$NODE_VERSION.txt" "https://nodejs.org/dist/v$NODE_VERSION/SHASUMS256.txt"
+fetch "$cache/SHASUMS256-$NODE_VERSION.txt" "https://nodejs.org/dist/v$NODE_VERSION/SHASUMS256.txt"
 want="$(awk -v f="$node_tar" '$2 == f {print $1}' "$cache/SHASUMS256-$NODE_VERSION.txt")"
 [ -n "$want" ] && [ "$(sha256 "$cache/$node_tar")" = "$want" ] || fail "The checksum of $node_tar does not match the one published on nodejs.org."
 mkdir -p "$bundle/runtime/node"
