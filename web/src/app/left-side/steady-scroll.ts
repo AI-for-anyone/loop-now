@@ -17,7 +17,8 @@ export function useSteadyScroll(ref: RefObject<HTMLElement | null>, above: unkno
   const was = useRef<{ top: number; scroll: number } | null>(null)
   const settle = useCallback(() => {
     const list = ref.current
-    if (!list) return
+    // Not displayed (the window is narrow) it has no place to measure; once shown again it is compared with the last one it had.
+    if (!list || list.clientHeight === 0) return
     const top = list.offsetTop
     if (was.current && was.current.top !== top) {
       const scroll = steadyScroll(was.current, { top, scroll: list.scrollTop, max: list.scrollHeight - list.clientHeight })
