@@ -1,5 +1,6 @@
 import type { ComponentProps, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { ROWS_SHOWN, treeItemClass, treeListClass } from '@/app/left-side/side-row'
 import { useFilePanel } from '@/features/file-panel/panel-context'
 import { t } from '@/i18n'
 import { later } from './later'
@@ -36,12 +37,23 @@ function FailedPage() {
   )
 }
 
+// As high as the line and the rows that come, so that the Agents below them stay where they are.
+const place = ({ drawings, open }: { drawings: readonly unknown[]; open: boolean }, row: number, gap = 0) => ({
+  height: row + (open ? Math.min(drawings.length, ROWS_SHOWN + 1) * (gap + row) : 0),
+})
+
 export function DrawingRows(props: ComponentProps<Parts['DrawingRows']>) {
-  return props.drawings.length > 0 && <WithParts>{(parts) => <parts.DrawingRows {...props} />}</WithParts>
+  if (props.drawings.length === 0) return null
+  const meanwhile = (
+    <div className={treeListClass}>
+      <div className={treeItemClass(props.last)} style={place(props, 32)} />
+    </div>
+  )
+  return <WithParts meanwhile={meanwhile}>{(parts) => <parts.DrawingRows {...props} />}</WithParts>
 }
 
 export function PhoneDrawingRows(props: ComponentProps<Parts['PhoneDrawingRows']>) {
-  return props.drawings.length > 0 && <WithParts>{(parts) => <parts.PhoneDrawingRows {...props} />}</WithParts>
+  return props.drawings.length > 0 && <WithParts meanwhile={<div style={place(props, 44, 2)} />}>{(parts) => <parts.PhoneDrawingRows {...props} />}</WithParts>
 }
 
 export function DrawingHosts() {

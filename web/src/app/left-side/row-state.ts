@@ -78,6 +78,9 @@ export function taskRowState(task: Task, nameOf: (agentId: string) => string | u
 // The tone of a task where nothing else is known of it (search): done ones are quiet.
 export const taskTone = ({ status }: Pick<Task, 'status'>): TaskRowState['tone'] => (status === 'blocked' ? 'failed' : status === 'preparing' || status === 'running' ? 'busy' : 'rest')
 
+// The tasks a question or an approval of waits for the person.
+export const askingTasks = (questions: readonly PendingItem[]): ReadonlySet<string> => new Set(questions.flatMap(({ message }) => (message.task ? [message.task.taskId] : [])))
+
 // Unread messages that are no questions, by Agent (its conversation) and by task, the newest of each. What came from outside
 // (plugins, external identities, the platform) has no row there; it stands with what waits for the person.
 export function unreadNotes(unread: readonly PendingItem[]) {

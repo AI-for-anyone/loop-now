@@ -34,7 +34,6 @@ export function AgentRows({
   unread,
   now,
   currentAgentId,
-  last = true,
   rowRef,
   reorder,
   moveItems,
@@ -48,8 +47,6 @@ export function AgentRows({
   unread: ReadonlyMap<string, UnreadNote>
   now: number
   currentAgentId: string | null
-  // Nothing comes after them: the line of the tree ends with the last one.
-  last?: boolean
   rowRef: Ref<HTMLAnchorElement>
   reorder: SidebarReorder
   // Whether the ⋯ menus offer Move up / Move down.
@@ -69,7 +66,7 @@ export function AgentRows({
             state={agentRowState(agent, unread.get(agent.id))}
             now={now}
             current={current}
-            last={last && index === agents.length - 1}
+            last={index === agents.length - 1}
             onSelect={onSelect}
             rowRef={current ? rowRef : undefined}
             dragging={reorder.drag?.list === list && reorder.drag.from === index}
@@ -83,8 +80,8 @@ export function AgentRows({
   )
 }
 
-// A project on the left side: its heading (the arrow folds it, the name opens its home), then its tasks under way, its Agents and its
-// drawings.
+// A project on the left side: its heading (the arrow folds it, the name opens its home), then its tasks under way, its drawings and its
+// Agents.
 // Folded, it shows how many Agents it has, and an amber dot while something in it waits for the person.
 export function ProjectSection({
   project,
@@ -105,7 +102,6 @@ export function ProjectSection({
   onCreateAgent,
   onCreateDrawing,
   onSelect,
-  drawings,
   children,
 }: {
   project: Schemas['Project']
@@ -131,8 +127,6 @@ export function ProjectSection({
   onCreateAgent: (project: Schemas['Project']) => void
   onCreateDrawing: (projectId: string) => void
   onSelect?: () => void
-  // After its Agents, or what is said in their place.
-  drawings: ReactNode
   children: ReactNode
 }) {
   const navigate = useNavigate()
@@ -253,7 +247,6 @@ export function ProjectSection({
           {loading && <p className="py-2 pr-2 pl-7 text-[12px] leading-4 text-sidebar-muted">{t.common.loading}</p>}
           {error ? <ErrorAlert error={error} className="text-[13px]" /> : null}
           {empty && <p className="py-2 pr-2 pl-7 text-[12px] leading-4 text-sidebar-muted">{t.agents.empty}</p>}
-          {drawings}
         </div>
       )}
     </li>
