@@ -7,8 +7,8 @@ import { routes } from '@/app/routes'
 import { SIDEBAR_EXPANDED_PROJECTS_KEY } from '@/app/sidebar-tree-state'
 import { t } from '@/i18n'
 import { drawingText } from '@/i18n/drawing-parts'
-import { agentsUrl, defaultProject, makeAgent, projectsUrl } from '@/test/api'
-import { agentActor, element, fakeDrawings, makeDrawing, person } from '@/test/drawings'
+import { agentsUrl, apiUrl, defaultProject, errorBody, makeAgent, projectsUrl } from '@/test/api'
+import { agentActor, element, fakeDrawings, makeDrawing, person, platformActor } from '@/test/drawings'
 import { FakeEventSource } from '@/test/fake-event-source'
 import { consoleParty, externalParty, fakeInbox, makeIdentity, makeInboxMessage } from '@/test/inbox'
 import { renderRoutes } from '@/test/render'
@@ -20,9 +20,9 @@ import type { EditorPort } from './session'
 
 // The real editor needs a canvas and is checked in a browser. This one has what the pages around it live on: it attaches to the session, has
 // the focus, and is mounted once for as long as a drawing stays open.
-const mounted = vi.hoisted(() => ({ ports: new Map<string, unknown>(), count: 0 }))
+const mounted = vi.hoisted(() => ({ ports: new Map<string, unknown>(), count: 0, onTask: (() => {}) as (taskId: string | null) => void }))
 vi.mock('./editor/DrawingEditor', () => ({
-  default: function Editor({ session, content, name, viewOnly, onImport }: DrawingEditorProps) {
+  default: function Editor({ session, content, name, viewOnly, onImport, onTask }: DrawingEditorProps) {
     useLayoutEffect(() => {
       const elements = [...content.elements]
       const port: EditorPort = {
@@ -36,6 +36,7 @@ vi.mock('./editor/DrawingEditor', () => ({
       }
       mounted.count++
       mounted.ports.set(session.id, port)
+      mounted.onTask = onTask
       return session.attach(port)
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [session])
@@ -483,6 +484,125 @@ describe('a drawing an Agent changed', () => {
     expect(within(panel()).getByText(words.now.one('loop-now-web'))).toBeInTheDocument()
     await act(async () => stream.emit('agents.drawing', { agents: [] }))
     expect(within(panel()).queryByText(words.now.one('loop-now-web'))).toBeNull()
+  })
+})
+
+describe('the progress drawing of a project', () => {
+  const progress = makeDrawing({ name: 'Progress', progress: true, updatedAt: '2026-10-12T08:00:00Z', updatedBy: platformActor })
+  const menu = async (user: Awaited<ReturnType<typeof setup>>['user']) => user.click(await within(sidebar()).findByRole('button', { name: t.shell.tree.projectActions(defaultProject.name) }))
+
+  it('stays the first of the drawings, with an icon of its own there and on its tab, and without a dot', async () => {
+    const plan = makeDrawing({ name: 'Plan', updatedAt: '2026-10-12T09:00:00Z' })
+    const { user, send } = await setup({ drawings: [plan, progress] })
+    expect(rows()).toEqual(['Progress', 'Plan'])
+    await send('drawing.changed', { drawing: { ...plan, updatedAt: '2026-10-12T10:00:00Z' } })
+    expect(rows()).toEqual(['Progress', 'Plan'])
+    await send('drawing.changed', { drawing: { ...progress, updatedAt: '2026-10-12T11:00:00Z' } })
+    expect(rows()).toEqual(['Progress', 'Plan'])
+    expect(document.querySelector('[data-unseen-dot]')).toBeNull()
+    const icons = (inside: HTMLElement) => inside.querySelectorAll('[data-progress-icon]').length
+    expect([icons(await row('Progress')), icons(await row('Plan'))]).toEqual([1, 0])
+    await user.click(await row('Plan'))
+    await user.click(await row('Progress'))
+    expect(['Progress', 'Plan'].map((name) => icons(within(panel()).getByRole('tab', { name })))).toEqual([1, 0])
+  })
+
+  it('is the first in the phone’s drawer too', async () => {
+    actAsPhone()
+    const { user } = await setup({ open: false, drawings: [makeDrawing({ name: 'Plan', updatedAt: '2026-10-12T09:00:00Z' }), progress] })
+    const drawer = await openPhoneDrawer(user)
+    await user.click(await within(drawer).findByRole('button', { name: new RegExp(`^${text.list(defaultProject.name)}`) }))
+    const links = within(within(drawer).getByRole('list', { name: text.list(defaultProject.name) })).getAllByRole('link')
+    expect(links.map((link) => link.textContent)).toEqual(['Progress', 'Plan'])
+    expect(links.map((link) => link.querySelector('[data-progress-icon]') !== null)).toEqual([true, false])
+  })
+
+  it('is made from the project’s menu while there is none, and shown', async () => {
+    const { user, fake, send } = await setup({ drawings: [makeDrawing({ name: 'Plan' })] })
+    await menu(user)
+    await user.click(await screen.findByRole('menuitem', { name: text.createProgress }))
+    expect(await editor('Progress')).toBeInTheDocument()
+    expect(fake.state.requests).toContain(`POST /projects/${defaultProject.id}/progress-drawing`)
+    expect(rows()).toEqual(['Progress', 'Plan'])
+    await menu(user)
+    await screen.findByRole('menuitem', { name: text.create })
+    expect(screen.queryByRole('menuitem', { name: text.createProgress })).toBeNull()
+    await user.keyboard('{Escape}')
+    const made = fake.state.drawings.find((drawing) => drawing.progress)!
+    await send('drawing.removed', { drawingId: made.id, projectId: made.projectId })
+    await menu(user)
+    expect(await screen.findByRole('menuitem', { name: text.createProgress })).toBeInTheDocument()
+  })
+
+  it('is not offered before the console knows whether there is one', async () => {
+    const { user } = await setup({ drawings: [], began: false })
+    await menu(user)
+    await screen.findByRole('menuitem', { name: text.create })
+    expect(screen.queryByRole('menuitem', { name: text.createProgress })).toBeNull()
+  })
+})
+
+describe('a chosen card of a task', () => {
+  const summary = { ...makeTaskDetail(defaultProject.id, defaultProject.name).task, number: 726, title: 'Every Agent can draw' }
+  const slip = () => screen.queryByRole('region', { name: text.task.label })
+  const pick = (taskId: string | null) => act(async () => mounted.onTask(taskId))
+  const detail = (task: () => Partial<typeof summary>) => http.get(apiUrl('/tasks/:taskId'), () => HttpResponse.json({ ...makeTaskDetail(defaultProject.id, defaultProject.name), task: { ...summary, ...task() } }))
+  const openIt = async (drawing: ReturnType<typeof makeDrawing>, task: () => Partial<typeof summary>, more: Setup = {}) => {
+    const view = await setup({ drawings: [drawing], handlers: [detail(task)], ...more })
+    if (more.path === undefined) await view.user.click(await row(drawing.name))
+    await editor(drawing.name)
+    return view
+  }
+
+  it('says which task it is, how it stands, and opens it', async () => {
+    const { user, router } = await openIt(makeDrawing({ name: 'Plan' }), () => ({}))
+    expect(slip()).toBeNull()
+    await pick(summary.id)
+    const there = await screen.findByRole('region', { name: text.task.label })
+    expect(there).toHaveTextContent('#726 Every Agent can draw')
+    expect(there).toHaveTextContent(`${t.leftSide.task.blocked} · ${summary.reason}`)
+    await pick(null)
+    expect(slip()).toBeNull()
+    await pick(summary.id)
+    await user.click(await screen.findByRole('link', { name: t.leftSide.ask.openTask }))
+    expect(router.state.location.pathname).toBe(`/p/${defaultProject.name}/tasks/${summary.id}`)
+  })
+
+  it.each([
+    ['running', { status: 'running' as const, reason: null }, () => t.leftSide.task.doing('task-checker', 'Quality check')],
+    ['being prepared', { status: 'preparing' as const, reason: null, currentNodes: [], currentStepTitle: null, steps: [] }, () => t.leftSide.task.preparing],
+    ['finished', { status: 'completed' as const, reason: null }, () => t.tasks.statuses.completed],
+    ['cancelled', { status: 'cancelled' as const, reason: null }, () => t.tasks.statuses.cancelled],
+  ])('has the console’s words for one that is %s', async (_, task, words) => {
+    await openIt(makeDrawing({ name: 'Plan' }), () => task)
+    await pick(summary.id)
+    expect(await screen.findByRole('region', { name: text.task.label })).toHaveTextContent(words())
+  })
+
+  it('follows its task as soon as Loop Now changes the drawing', async () => {
+    let status: 'running' | 'completed' = 'running'
+    const progress = makeDrawing({ name: 'Progress', progress: true, updatedBy: platformActor })
+    const { send } = await openIt(progress, () => ({ status, reason: null }))
+    await pick(summary.id)
+    await screen.findByRole('region', { name: text.task.label })
+    status = 'completed'
+    await send('drawing.changed', { drawing: { ...progress, updatedAt: '2026-10-12T11:00:00Z' } })
+    await waitFor(() => expect(slip()).toHaveTextContent(t.tasks.statuses.completed))
+  })
+
+  it('says so when its task is gone, with nothing to open', async () => {
+    await openIt(makeDrawing({ name: 'Plan' }), () => ({}), { handlers: [http.get(apiUrl('/tasks/:taskId'), () => HttpResponse.json(errorBody('not_found'), { status: 404 }))] })
+    await pick(summary.id)
+    expect(await screen.findByText(text.task.gone)).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: t.leftSide.ask.openTask })).toBeNull()
+  })
+
+  it('goes to the task’s page from the drawing’s own page', async () => {
+    const drawing = makeDrawing({ name: 'Plan' })
+    const { user, router } = await openIt(drawing, () => ({}), { path: `/drawings/${drawing.id}` })
+    await pick(summary.id)
+    await user.click(await screen.findByRole('link', { name: t.leftSide.ask.openTask }))
+    expect(router.state.location.pathname).toBe(`/p/${defaultProject.name}/tasks/${summary.id}`)
   })
 })
 

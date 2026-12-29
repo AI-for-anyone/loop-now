@@ -91,10 +91,31 @@ func (s *Service) tellRemoved(e *entry, d store.Drawing) {
 	s.tellList(e, EventRemoved, v)
 }
 
-// tellBack says that a drawing that was gone is there again.
+// tellBack says that a drawing that was gone is there again. The caller holds e.mu.
 func (s *Service) tellBack(e *entry, d store.Drawing) {
 	s.tell(e, EventSnapshot, Snapshot{Drawing: view(d), Revision: d.Revision, AgentsDrawing: e.agents()})
 	s.tellList(e, EventCreated, Changed{Drawing: view(d)})
+	s.cameBack(d)
+}
+
+func (s *Service) cameBack(d store.Drawing) {
+	if s.CameBack != nil {
+		s.CameBack(view(d))
+	}
+}
+
+// broughtBack tells CameBack when a change of somebody else than the platform brought deleted elements of a progress drawing
+// back: they are as they were when they were deleted.
+func (s *Service) broughtBack(d store.Drawing, before *scene, changed []*element) {
+	if !d.Progress || d.By.Kind == ActorPlatform || before == nil {
+		return
+	}
+	for _, e := range changed {
+		if old := before.elements[e.id]; old != nil && old.deleted && !e.deleted {
+			s.cameBack(d)
+			return
+		}
+	}
 }
 
 // tellContent sends a change of the content.

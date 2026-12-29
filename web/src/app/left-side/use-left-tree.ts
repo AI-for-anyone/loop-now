@@ -134,6 +134,8 @@ export function useLeftTree(projects: Schemas['Project'][] | undefined, { search
   const hasTaskRow = (projectId: string) => tasksOf(projectId).slice(0, ROWS_SHOWN).some(({ id }) => id === here.taskId)
   const drawings = useDrawings()
   const drawingsOf = (projectId: string) => drawings?.filter((drawing) => drawing.projectId === projectId) ?? []
+  // Known only once the list of drawings is there.
+  const lacksProgress = (projectId: string) => drawings !== undefined && !drawings.some((drawing) => drawing.projectId === projectId && drawing.progress)
 
   const entries = useMemo(
     () => projectList.map((project) => ({ scope: project.id, enabled: searching || expanded.has(project.id) })),
@@ -198,7 +200,7 @@ export function useLeftTree(projects: Schemas['Project'][] | undefined, { search
   return {
     pathname, here, reachable, projectList, activeProject, expanded, toggleProject,
     tasks, tasksOf, hasTaskRow, foldedTasks, toggleTasks, openTasks, showTasks,
-    drawingsOf, openDrawings, showDrawings,
+    drawingsOf, lacksProgress, openDrawings, showDrawings,
     projectAgents, platform, platformAgents, nameOf,
     activeRowRef, treeRef, reorder, moved,
   }

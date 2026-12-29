@@ -101,6 +101,7 @@ export function ProjectSection({
   onToggle,
   onCreateAgent,
   onCreateDrawing,
+  onCreateProgress,
   onSelect,
   children,
 }: {
@@ -126,6 +127,8 @@ export function ProjectSection({
   onToggle: (projectId: string) => void
   onCreateAgent: (project: Schemas['Project']) => void
   onCreateDrawing: (projectId: string) => void
+  // Undefined while the project has a progress drawing, or nobody knows yet.
+  onCreateProgress?: (projectId: string) => void
   onSelect?: () => void
   children: ReactNode
 }) {
@@ -230,6 +233,12 @@ export function ProjectSection({
                   <NavIcon name="plus" className="size-4 text-ink-500 [stroke-width:2.2]" />
                   <span>{t.drawings.create}</span>
                 </DropdownMenu.Item>
+                {onCreateProgress && (
+                  <DropdownMenu.Item disabled={!reachable} onSelect={() => onCreateProgress(project.id)} className={navMenuItemClass}>
+                    <NavIcon name="plus" className="size-4 text-ink-500 [stroke-width:2.2]" />
+                    <span>{t.drawings.createProgress}</span>
+                  </DropdownMenu.Item>
+                )}
                 {moveItems && (
                   <>
                     <DropdownMenu.Separator className="my-1 h-px bg-hairline" />

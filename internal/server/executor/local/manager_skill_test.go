@@ -39,6 +39,9 @@ func toldManager(t *testing.T, file string) bool {
 		t.Fatal(err)
 	}
 	told := strings.Contains(string(b), "## You are this project's Manager")
+	if told && !strings.Contains(string(b), "`loopctl progress get` and answer with the drawing") {
+		t.Fatalf("the Manager's section should say how to answer how things stand:\n%s", b)
+	}
 	if told && (!strings.Contains(string(b), "read the Skill "+guide.ManagerSkillName) || !strings.Contains(string(b), "The person's own instructions and this project's Prompt come first")) {
 		t.Fatalf("the Manager's section should point to the Skill %s and put the person's instructions first:\n%s", guide.ManagerSkillName, b)
 	}

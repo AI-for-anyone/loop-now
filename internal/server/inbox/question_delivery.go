@@ -226,6 +226,9 @@ func (s *Service) deliverQuestionEvent(ctx context.Context, id, qid, messageID u
 	if err != nil {
 		return err
 	}
+	if binding != nil && s.TaskQuestionSettled != nil {
+		s.TaskQuestionSettled(binding.TaskID)
+	}
 	if recipient != nil {
 		s.inboxCommitted(ctx, *recipient)
 		if msg, e := s.St.GetInboxMessage(ctx, messageID, s.O.PreviewChars); e == nil {

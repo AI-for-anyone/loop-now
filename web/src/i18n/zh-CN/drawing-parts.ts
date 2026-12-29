@@ -42,7 +42,7 @@ export const drawingParts = {
     title: (name: string) => `“${name}”的历史版本`,
     empty: '还没有历史版本。画的时候，每隔几分钟会留一份。',
     list: '历史版本',
-    by: { person: '你', agent: (name: string | null) => name ?? '一个 Agent', file: '从外面改的' },
+    by: { person: '你', agent: (name: string | null) => name ?? '一个 Agent', file: '从外面改的', platform: 'Loop Now' },
     at: (time: string) => formatDayClock(time),
     elements: (count: number) => `${count} 个元素`,
     restore: '恢复到这一版',
@@ -72,6 +72,8 @@ export const drawingParts = {
     toProject: (project: string) => `在 Loop Now 打开 ${project}`,
     title: (name: string, project: string) => `${name} · ${project}`,
   },
+  // The slip about the task of a chosen card.
+  task: { label: '这张卡片的任务', gone: '这个任务已经不在了。' },
   editor: (name: string) => `画板 ${name}`,
   view: (name: string) => `画板 ${name}，只能看`,
 }

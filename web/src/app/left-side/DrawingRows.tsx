@@ -42,8 +42,8 @@ function useOpenDrawing(onSelect?: () => void) {
   }
 }
 
-// The drawings of a project, between its tasks and its Agents: a line that folds them, like that of the tasks, then a row for each, the last
-// changed one first. An .excalidraw file dropped on the line becomes a drawing. Their buttons come up under the pointer; on a touch screen they are
+// The drawings of a project, between its tasks and its Agents: a line that folds them, like that of the tasks, then a row for each: the
+// progress drawing, then the last changed one first. An .excalidraw file dropped on the line becomes a drawing. Their buttons come up under the pointer; on a touch screen they are
 // always there, like those of the other rows.
 export function DrawingRows({
   project,
@@ -159,7 +159,7 @@ function DrawingRow({ drawing, current, unseen, last, onClick }: { drawing: Draw
         title={drawing.name}
         className={cn(sideRowClass(current), 'pointer-coarse:pr-8', !current && (menuOpen ? 'bg-sidebar-hover' : 'group-hover/drawing:bg-sidebar-hover'))}
       >
-        <DrawingTabIcon className="size-3.5 justify-self-center text-sidebar-group" />
+        <DrawingTabIcon progress={drawing.progress} className="size-3.5 justify-self-center text-sidebar-group" />
         <RowName tone="rest" current={current}>
           <span className={cn('min-w-0 truncate not-pointer-coarse:group-hover/drawing:pr-5 not-pointer-coarse:group-has-[:focus-visible]/drawing:pr-5', menuOpen && 'not-pointer-coarse:pr-5')}>{drawing.name}</span>
         </RowName>
@@ -222,7 +222,7 @@ export function PhoneDrawingRows({
             className={phoneRowClass(drawing.id === current)}
           >
             <span className="grid w-6 shrink-0 place-items-center text-sidebar-group">
-              <DrawingTabIcon className="size-4" />
+              <DrawingTabIcon progress={drawing.progress} className="size-4" />
             </span>
             <span className="min-w-0 flex-1 truncate">{drawing.name}</span>
             {unseen(drawing) && (

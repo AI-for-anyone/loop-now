@@ -57,6 +57,9 @@ func (s *Service) mirrorEvents() {
 				if _, e = s.Coord.AppendEvent(ctx, coord.ProjectTaskStream(event.ProjectID.String()), event.Type, data); e != nil {
 					return
 				}
+				if s.TaskUpdated != nil {
+					s.TaskUpdated(event.ProjectID)
+				}
 			}
 			s.eventPosition = event.ID
 		}

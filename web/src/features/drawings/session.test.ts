@@ -3,7 +3,7 @@ import { waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Schemas } from '@/api/client'
 import { apiUrl } from '@/test/api'
-import { agentActor, element, fakeDrawings, makeDrawing, person } from '@/test/drawings'
+import { agentActor, element, fakeDrawings, makeDrawing, person, platformActor } from '@/test/drawings'
 import { FakeEventSource } from '@/test/fake-event-source'
 import { server } from '@/test/server'
 import { DrawingSession, type EditorPort } from './session'
@@ -277,6 +277,12 @@ describe('what others change', () => {
     change({ revision: 4, restoredVersionId: 'v1', elements: [element('4')] })
     change({ revision: 5, elements: [element('5')] })
     expect(editor.applied.map((change) => change.undoable)).toEqual([true, true, true, false])
+  })
+
+  it('cannot be undone here when Loop Now itself drew it', async () => {
+    const { editor, change } = await open()
+    change({ clientId: null, by: platformActor, elements: [element('2')] })
+    expect(editor.applied).toEqual([{ elements: ['2'], undoable: false, appState: null }])
   })
 
   it('that this window sent itself only counts as the next revision', async () => {

@@ -1,5 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query'
-import { createDrawing, deleteDrawing, undeleteDrawing } from '@/api/drawing-changes'
+import { createDrawing, createProgressDrawing, deleteDrawing, undeleteDrawing } from '@/api/drawing-changes'
 import { drawingPath, forgetDrawing, keepDrawing, type Drawing } from '@/api/drawings'
 import { t } from '@/i18n'
 import { drawingText } from '@/i18n/drawing-parts'
@@ -43,6 +43,7 @@ export function drawingActions(client: QueryClient, place: () => DrawingPlace, o
   return {
     open: (id) => place().onOpen(id),
     create: (projectId) => void createDrawing(projectId, { name: t.drawings.untitled }).then(show, failed(text.failed.create)),
+    createProgress: (projectId) => void createProgressDrawing(projectId).then(show, failed(text.failed.create)),
     duplicate: (drawing) => void createDrawing(drawing.projectId, { copyOf: drawing.id }).then(show, failed(text.failed.create)),
     importFile: (projectId, file) => {
       const { maxBytes } = place()

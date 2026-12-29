@@ -60,6 +60,7 @@ import (
 	"loop-now/internal/server/pluginhost"
 	"loop-now/internal/server/plugins"
 	"loop-now/internal/server/preflight"
+	"loop-now/internal/server/progress"
 	"loop-now/internal/server/projectaccounts"
 	"loop-now/internal/server/push"
 	"loop-now/internal/server/relay"
@@ -557,7 +558,6 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 	}
 	a.Store.TaskStatusChanged = a.Push.TaskStatusChanged
 	a.Conv.RunEnded = a.Push.RunEnded
-	inboxSvc.Created = a.Push.InboxCreated
 
 	a.Folders = folders.New(a.Store, folderGitAccess(a.Config, templates, installer, res.WorkRoot, res.ExecBasePath, &gitLocalIdentity{modes: a.LocalMode, userPath: a.UserPath, gitBin: res.GitBin}),
 		folders.Options{WorkRoot: res.WorkRoot, ContextDir: contextDir, MaxUpload: maxFolderUpload, GitBin: res.GitBin, CloneTimeout: cfg.GitCloneTimeout}, log)
@@ -604,6 +604,21 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 	a.API.Browser = a.Browser
 	a.API.Drawings = &drawings.Service{Store: a.Store, Events: a.Coord, ContextDir: contextDir, KeepDir: filepath.Join(platformDir, "drawings"), Log: log}
 	a.Config.ProjectRemoved = a.API.Drawings.ProjectDeleted
+	// The projects' progress drawings follow their tasks: whatever a card says has a call here when it changes.
+	a.API.Progress = &progress.Service{Store: a.Store, Drawings: a.API.Drawings, Log: log.With("component", "progress")}
+	if cfg.DrawingHelper != "" {
+		a.API.Progress.Route = progress.RouteWith(a.DrawingHelper)
+	}
+	a.API.Drawings.CameBack = a.API.Progress.CameBack
+	a.Tasks.TaskUpdated = a.API.Progress.Changed
+	a.Config.ProjectRenamed = a.API.Progress.Changed
+	inboxSvc.TaskQuestionSettled = a.API.Progress.TaskChanged
+	inboxSvc.Created = func(m store.InboxMessage) {
+		a.Push.InboxCreated(m)
+		if m.Task != nil && m.Question != nil {
+			a.API.Progress.TaskChanged(m.Task.TaskID)
+		}
+	}
 	a.API.DrawingActions = &drawingactions.Service{Store: a.Store, Drawings: a.API.Drawings, Program: a.DrawingHelper, Callers: a.Executor, ContextDir: contextDir, Log: log.With("component", "drawings")}
 	a.Conv.DrawingNote, a.Tasks.DrawingNote = a.API.DrawingActions.ShownNote, a.API.DrawingActions.ShownNote
 	// Importing conversations reads only Claude Code's and Codex's conversation records on this computer.
@@ -614,6 +629,9 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 	permissionSvc.Inbox = inboxSvc
 	permissionSvc.Changed = func(r store.PermissionRequest) {
 		a.Push.PermissionRequested(r)
+		if r.TaskID != nil {
+			a.API.Progress.TaskChanged(*r.TaskID)
+		}
 		switch {
 		case r.RunID != nil:
 			a.Conv.PermissionsChanged(r.AgentID, *r.RunID)
@@ -724,6 +742,7 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 		return a, err
 	}
 	a.API.Drawings.Start()
+	a.API.Progress.Start()
 	a.Maintenance = maintenance.Start(a.Store, maintenance.Options{BackupDir: cfg.BackupDir, BackupKeep: cfg.BackupKeep}, log)
 
 	a.Conv.StartSleepMaintenance(cfg.SleepScanInterval, cfg.SleepScanBatch, func(id uuid.UUID) {
@@ -885,6 +904,9 @@ func (a *App) Shutdown(ctx context.Context) error {
 	}
 	if a.Executor != nil {
 		errs = append(errs, a.Executor.Shutdown(ctx))
+	}
+	if a.API != nil && a.API.Progress != nil {
+		a.API.Progress.Stop()
 	}
 	if a.API != nil && a.API.Drawings != nil {
 		a.API.Drawings.Close(ctx) // after the Agents, who draw too

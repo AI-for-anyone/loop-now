@@ -2067,6 +2067,42 @@
       "output": "PluginManifest"
     },
     {
+      "path": "progress get",
+      "summary": "For the current project Manager: show what the project's progress drawing says, with the notes others wrote on it",
+      "identities": [
+        "agent"
+      ],
+      "network": true,
+      "args": [],
+      "flags": [],
+      "destructive": false,
+      "stdin": false,
+      "retry": true,
+      "output": "ProgressBoard"
+    },
+    {
+      "path": "progress set",
+      "summary": "For the current project Manager: change words, rows, columns and planned cards of the project's progress drawing; what is not named stays; one wrong field and nothing is changed",
+      "identities": [
+        "agent"
+      ],
+      "network": true,
+      "args": [],
+      "flags": [
+        {
+          "name": "from-file",
+          "type": "path-or-stdin",
+          "required": true,
+          "repeatable": false,
+          "description": "ProgressChange JSON file; - reads standard input"
+        }
+      ],
+      "destructive": false,
+      "stdin": true,
+      "retry": false,
+      "output": "ProgressResult"
+    },
+    {
       "path": "project cli-account create",
       "summary": "Add a project account; only saves the credential and does not claim remote authentication succeeded",
       "identities": [

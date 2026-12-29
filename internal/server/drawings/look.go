@@ -239,7 +239,7 @@ func (s *Service) takeFile(ctx context.Context, e *entry, d store.Drawing, root 
 	if changed {
 		e.scene = prior
 		save.Version, old = s.versionBefore(ctx, e, d, byFile, false)
-		next.Revision, next.By, next.UpdatedAt = d.Revision+1, byFile, fileChangedAt(r.at, d.UpdatedAt, now)
+		next.Revision, next.By, next.UpdatedAt, next.Worker = d.Revision+1, byFile, fileChangedAt(r.at, d.UpdatedAt, now), who(byFile)
 		if prior != nil {
 			save.Changed = ids(m.changed)
 		}
@@ -262,9 +262,11 @@ func (s *Service) takeFile(ctx context.Context, e *entry, d store.Drawing, root 
 	}
 	if d.Problem != "" {
 		s.tellChanged(e, next)
+		s.cameBack(next)
 	}
 	if changed {
 		s.tellContent(e, next, edit{scene: m.scene, changed: m.changed, settings: m.settings})
+		s.broughtBack(next, prior, m.changed)
 	}
 	return nil
 }

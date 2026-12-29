@@ -101,7 +101,7 @@ Run each task command as one plain loopctl call, as under "Managing projects and
 
 - The Manager first runs `loopctl task agents` to get the IDs, Prompts and CLI lists of the Agents available in the project. Workflow executors are given by Agent ID.
 - The Manager uses `loopctl task list --limit 20` to page through the project's tasks; when the result has `nextCursor`, continue with `--cursor`.
-- Create a task with `loopctl task create --from-file - <<'EOF'`: the JSON on the lines after it and `EOF` alone on the last line (see the examples below); do not write it to a file first. The JSON is a formal `TaskCreateInput`: `title`, `request`, `workflow`, and optionally `sourceInboxMessageId` and `workspace`; leave `actionId` out, loopctl adds one (see "Action IDs" below). The workflow's `startStepId`, `steps` and `edges` are defined by the Manager; nodes contain a description, an Agent ID, input and output fields and source mappings, and optionally a `prompt` and `withConversation`; field types are checked by the server. There are no built-in business templates; write reusable flows in the Manager's business Skill.
+- Create a task with `loopctl task create --from-file - <<'EOF'`: the JSON on the lines after it and `EOF` alone on the last line (see the examples below); do not write it to a file first. The JSON is a formal `TaskCreateInput`: `title`, `request`, `workflow`, and optionally `sourceInboxMessageId`, `workspace` and `progress` (its card in the project's progress drawing, `{"row", "text", "card"}`); leave `actionId` out, loopctl adds one (see "Action IDs" below). The workflow's `startStepId`, `steps` and `edges` are defined by the Manager; nodes contain a description, an Agent ID, input and output fields and source mappings, and optionally a `prompt` and `withConversation`; field types are checked by the server. There are no built-in business templates; write reusable flows in the Manager's business Skill.
 - How to design a task's flow from its content, finish it sooner and check it well: a project's Manager has the built-in Skill `loop-now-manager` for that; read it before you create or change a task.
 - Steps start from a clean conversation. A step's Agent gets its own Prompt, its instruction files (its folder's AGENTS.md, the project context entry, its Skills), its memory, the task request and the node message (the step's description, its inputs, the workspace), but none of its chat history: it does not know what you discussed with the person or with it. So write each step's `prompt` with everything that step needs to know: the background, decisions already made, where the plan and the files are, what to watch out for. It is the step's standing briefing (at most 32 KiB, plain text or Markdown): it goes into the Agent's system prompt after the Agent's own Prompt and holds on every visit of the step and after compaction; `description` stays the job of each visit. A step Agent finds it in its system prompt under "Your prompt for this task step".
 - Set `"withConversation": true` on a step only when it truly needs its Agent's regular chat. That Agent's task instance then starts from a copy of its regular conversation as it is when the task starts, for all of that Agent's steps in the task (a task has one instance per Agent), and preparing the task waits for that Agent's reply in progress to end. Without it, creating a task does not wait for its Agents to be idle.
@@ -621,6 +621,20 @@ Usage: `loopctl inbox send <address> --text <text>`
 - `--run <string>`: The run UUID for this turn, needed to read/reply to strict task node Inbox messages and for questions from the dedicated recovery node; take it from the platform's prompt for this turn; it is not fetched or replaced automatically
 - `--run-id <string>`: The exact run UUID for this turn; synonym of --run, and the two cannot be given together; required for the dedicated recovery node
 - Exactly one of these is required: --text, --text-file
+
+### loopctl progress get
+
+For the current project Manager: show what the project's progress drawing says, with the notes others wrote on it
+
+Usage: `loopctl progress get`
+
+### loopctl progress set
+
+For the current project Manager: change words, rows, columns and planned cards of the project's progress drawing; what is not named stays; one wrong field and nothing is changed
+
+Usage: `loopctl progress set --from-file <from-file>`
+
+- `--from-file <path-or-stdin>`: ProgressChange JSON file; - reads standard input
 
 ### loopctl project create
 

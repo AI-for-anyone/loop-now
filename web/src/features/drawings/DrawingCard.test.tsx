@@ -18,6 +18,7 @@ const drawing = (more: Partial<Schemas['Drawing']> = {}): Schemas['Drawing'] => 
   updatedBy: { kind: 'agent', agentId: 'a', agentName: 'web' },
   elementCount: 3,
   readable: true,
+  progress: false,
   ...more,
 })
 const picture = () => document.querySelector('img')

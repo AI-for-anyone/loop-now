@@ -2,7 +2,7 @@ import './assets'
 import '@excalidraw/excalidraw/index.css'
 import './drawings.css'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { Excalidraw, MainMenu } from '@excalidraw/excalidraw'
+import { Excalidraw, MainMenu, viewportCoordsToSceneCoords } from '@excalidraw/excalidraw'
 import type { ExcalidrawImperativeAPI, ExcalidrawInitialDataState } from '@excalidraw/excalidraw/types'
 import type { Schemas } from '@/api/client'
 import { useContextInfo } from '@/api/queries'
@@ -11,9 +11,10 @@ import { locale } from '@/i18n/locale'
 import { useTheme } from '@/theme/store'
 import { focusDrawing, keepFocus } from '../focus'
 import { readPens, readView, viewOf, writePens, writeView } from '../remembered-view'
-import type { DrawingSession } from '../session'
+import type { DrawingElement, DrawingSession } from '../session'
+import { taskAt, taskOfChosen } from '../task-cards'
 import { inOrder } from './as-given'
-import { isFileKey, sortDrop } from './own-events'
+import { isFileKey, onTap, sortDrop } from './own-events'
 import { editorPort } from './port'
 import { allInView, middleInView } from './views'
 
@@ -25,6 +26,8 @@ export interface DrawingEditorProps {
   viewOnly: boolean
   // An .excalidraw file was dropped on the drawing.
   onImport: (file: File) => void
+  // The task whose card is chosen; null when none is.
+  onTask: (taskId: string | null) => void
 }
 
 type AppState = ReturnType<ExcalidrawImperativeAPI['getAppState']>
@@ -56,7 +59,7 @@ const startOf = (content: Schemas['DrawingContent'], viewOnly: boolean) => {
 
 // The editor of one drawing. The session feeds it and saves what is drawn; this knows how Excalidraw is set up in Loop Now: nothing of
 // other sites, no files on disk, no AI, no libraries.
-export default function DrawingEditor({ session, content, name, viewOnly, onImport }: DrawingEditorProps) {
+export default function DrawingEditor({ session, content, name, viewOnly, onImport, onTask }: DrawingEditorProps) {
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null)
   const [start] = useState(() => startOf(content, viewOnly))
   const { resolvedTheme } = useTheme()
@@ -100,15 +103,22 @@ export default function DrawingEditor({ session, content, name, viewOnly, onImpo
 
   const pens = useRef<string | null>(null)
   const onChange = useCallback(
-    (_elements: unknown, state: AppState) => {
+    (elements: unknown, state: AppState) => {
       session.changed()
+      if (!viewOnly) onTask(taskOfChosen(elements as readonly DrawingElement[], state.selectedElementIds))
       const next = pensOf(state)
       const text = JSON.stringify(next)
       if (pens.current !== null && pens.current !== text) writePens(next)
       pens.current = text
     },
-    [session],
+    [session, viewOnly, onTask],
   )
+
+  // Only to look at, the editor chooses nothing: a tap on a card is found by its place.
+  useEffect(() => {
+    if (!api || !viewOnly || !root.current) return
+    return onTap(root.current, ({ clientX, clientY }) => onTask(taskAt(api.getSceneElements() as unknown as DrawingElement[], viewportCoordsToSceneCoords({ clientX, clientY }, api.getAppState()))))
+  }, [api, viewOnly, onTask])
 
   const onKeyDownCapture = (event: ReactKeyboardEvent) => {
     if (!isFileKey(event)) return

@@ -196,5 +196,5 @@ func nameOf(file string) string { return file[:len(file)-len(fileExt)] }
 
 func view(d store.Drawing) Drawing {
 	return Drawing{ID: d.ID, ProjectID: d.ProjectID, Name: nameOf(d.File), Path: drawingsDir + "/" + d.File, CreatedAt: d.CreatedAt, UpdatedAt: d.UpdatedAt,
-		UpdatedBy: actorOf(d.By), ElementCount: d.ElementCount, Readable: d.Problem == ""}
+		UpdatedBy: actorOf(d.By), ElementCount: d.ElementCount, Readable: d.Problem == "", Progress: d.Progress}
 }

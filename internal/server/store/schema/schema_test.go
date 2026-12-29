@@ -88,9 +88,9 @@ func TestBaselineShape(t *testing.T) {
 	// drops the six model account tables and adds model_accounts_retired; migration 27 adds browser_site_grants and
 	// migration 28 tool_images; migration 29 terminal_settings and terminal_usage; migration 31 model_calls; migration 34
 	// agent_activity; migration 36 drawings, drawing_elements and drawing_versions;
-	// migration 37 drawing_agents.
-	if len(ts) != 103 {
-		t.Errorf("%d tables in total, want 103", len(ts))
+	// migration 37 drawing_agents; migration 38 project_progress.
+	if len(ts) != 104 {
+		t.Errorf("%d tables in total, want 104", len(ts))
 	}
 	for _, name := range eventsTables {
 		var n int
@@ -135,7 +135,7 @@ func TestBaselineShape(t *testing.T) {
 }
 
 // latestVersion is the version of the last migration; update it when adding a migration.
-const latestVersion = 37
+const latestVersion = 38
 
 // TestMigrateToBaseline: when importing an old database, first migrate only to the baseline (without the tables added
 // after the baseline), then to the latest.
@@ -1695,5 +1695,86 @@ func TestCodexServiceTierMigration(t *testing.T) {
 	}
 	if err := set("codex-cli", "priority"); err == nil {
 		t.Fatal("rolling back ties the service tier to openai-codex again")
+	}
+}
+
+// TestProgressDrawingMigration: migration 38 rebuilds the tables of the drawings for the platform as an author. What is
+// there stays, with what refers to it; who changed a drawing last counts as the one who works on it. Rolling back makes
+// the platform's changes those of the file.
+func TestProgressDrawingMigration(t *testing.T) {
+	ctx := context.Background()
+	log := slog.New(slog.DiscardHandler)
+	d, err := db.Open(ctx, db.Options{Dir: t.TempDir(), Logger: log})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	if err := schema.MigrateTo(ctx, d, log, 37); err != nil {
+		t.Fatal(err)
+	}
+	st := store.New(d)
+	defaults, err := st.EnsureDefaults(ctx, "o", "p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := d.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(sql, err)
+		}
+	}
+	project, agent := defaults.Project.ID, uuid.Must(uuid.NewV7())
+	person, painted, deleted := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	insert := `INSERT INTO drawings (id, project_id, file, created_at, updated_at, by_kind, by_agent_id, by_agent_name, revision, element_count, file_size, file_time, deleted_at)
+		VALUES ($1, $2, $3, 1, 2, $4, $5, $6, 7, 3, 10, 11, $7)`
+	exec(insert, person, project, "Plan.excalidraw", "person", nil, nil, nil)
+	exec(insert, painted, project, "Flow.excalidraw", "agent", agent, "web", nil)
+	exec(insert, deleted, project, "Plan.excalidraw", "file", nil, nil, 5)
+	exec(`INSERT INTO drawing_elements (drawing_id, element_id, by_kind, changed_at, revision) VALUES ($1, 'a', 'person', 2, 7)`, person)
+	exec(`INSERT INTO drawing_versions (id, drawing_id, kept_at, updated_at, by_kind, revision, element_count) VALUES ($1, $2, 1, 1, 'person', 3, 1)`, uuid.Must(uuid.NewV7()), person)
+	exec(`INSERT INTO drawing_agents (drawing_id, agent_id, revision) VALUES ($1, $2, 6)`, painted, agent)
+
+	kept := func(what string) {
+		t.Helper()
+		var counts string
+		if err := d.QueryRow(ctx, `SELECT (SELECT count(*) FROM drawings) || ' ' || (SELECT count(*) FROM drawing_elements) || ' ' || (SELECT count(*) FROM drawing_versions)
+			|| ' ' || (SELECT count(*) FROM drawing_agents)`).Scan(&counts); err != nil || counts != "3 1 1 1" {
+			t.Errorf("%s: drawings, elements, versions and Agents: %q %v, want 3 1 1 1", what, counts, err)
+		}
+		rows, err := d.Query(ctx, "PRAGMA foreign_key_check")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rows.Next() {
+			t.Errorf("%s: a foreign key is broken", what)
+		}
+		rows.Close()
+	}
+	if err := schema.Migrate(ctx, d, log); err != nil {
+		t.Fatal(err)
+	}
+	kept("migrated")
+	for id, want := range map[uuid.UUID]string{person: "person", painted: "agent " + agent.String(), deleted: "file"} {
+		got, err := st.GetDrawing(ctx, id)
+		if err != nil || got.Worker != want || got.Revision != 7 || got.FileTime != 11 || got.Progress || got.Restored != 0 {
+			t.Errorf("%+v %v, want it as it was, with %q as the one who works on it", got, err, want)
+		}
+	}
+	exec(`UPDATE drawings SET by_kind = 'platform', progress = 1 WHERE id = $1`, person)
+	if _, err := d.Exec(ctx, `UPDATE drawings SET progress = 1 WHERE id = $1`, painted); err == nil {
+		t.Error("a project can have two progress drawings")
+	}
+	if _, err := d.Exec(ctx, `UPDATE drawings SET file = 'Flow.excalidraw' WHERE id = $1`, person); err == nil {
+		t.Error("two drawings can have the same file")
+	}
+	exec(`INSERT INTO project_progress (project_id, state) VALUES ($1, '{}')`, project)
+
+	if err := schema.MigrateDownTo(ctx, d, log, 37); err != nil {
+		t.Fatal(err)
+	}
+	kept("rolled back")
+	var by string
+	if err := d.QueryRow(ctx, `SELECT by_kind FROM drawings WHERE id = $1`, person).Scan(&by); err != nil || by != "file" {
+		t.Errorf("rolled back, the platform's change is by %q %v, want file", by, err)
 	}
 }

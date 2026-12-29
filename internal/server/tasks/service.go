@@ -23,6 +23,7 @@ import (
 	"loop-now/internal/server/dbcli"
 	"loop-now/internal/server/executor"
 	"loop-now/internal/server/pluginhost"
+	"loop-now/internal/server/progress"
 	"loop-now/internal/server/prompts"
 	"loop-now/internal/server/reqid"
 	"loop-now/internal/server/sleepmodel"
@@ -120,6 +121,8 @@ type Service struct {
 	// InboxCancelled is called after a queued node message has been cancelled by a person and the transaction has
 	// committed (it appends an Inbox event); when nil, nothing is pushed.
 	InboxCancelled func(context.Context, store.InboxMessage)
+	// TaskUpdated is called after a task of this project changed; it must return at once. Nil calls nothing.
+	TaskUpdated func(projectID uuid.UUID)
 }
 
 func New(st *store.Store, cfg *agentconfig.Service, ex executor.Executor, o Options, log *slog.Logger) *Service {
@@ -218,7 +221,10 @@ func (s *Service) Create(ctx context.Context, p auth.Principal, in taskmodel.Cre
 	}
 	action := bodyAction(p, in.ActionID, "createTask", in)
 	out, err := s.Store.CreateTask(ctx, *a.ProjectID, p.ID, *action, func(tx *db.Tx) (taskmodel.Record, []store.TaskInstance, error) {
-
+		card, err := progress.CheckInput(ctx, tx, *a.ProjectID, in.Progress)
+		if err != nil {
+			return taskmodel.Record{}, nil, err
+		}
 		id := uuid.Must(uuid.NewV7())
 		if in.SourceInboxMessageID != nil {
 			var runtime *uuid.UUID
@@ -345,7 +351,7 @@ func (s *Service) Create(ctx context.Context, p auth.Principal, in taskmodel.Cre
 		if id, e := uuid.Parse(reqid.From(ctx)); e == nil {
 			requestID = &id
 		}
-		r := taskmodel.Record{CreationRequestID: requestID, SourceInboxMessageID: in.SourceInboxMessageID, View: view, EdgeCounts: map[string]int{}}
+		r := taskmodel.Record{CreationRequestID: requestID, SourceInboxMessageID: in.SourceInboxMessageID, View: view, EdgeCounts: map[string]int{}, Progress: card}
 		if in.Workspace != nil {
 			// The generated branch carries the task's number. Write transactions are serialized, so the next number
 			// read here is the one the store assigns; the store checks that it is.
