@@ -55,7 +55,7 @@ function dragTo(target: HTMLElement, from: number, y: number) {
 const names = (list: HTMLElement) =>
   [...list.children].filter((el) => el.hasAttribute('data-reorder-item')).map((el) => {
     const link = el.querySelector('a')
-    return (link?.querySelector('span[title]') ?? link)?.textContent?.trim() ?? ''
+    return (link?.querySelector('[data-row-name]') ?? link)?.textContent?.trim() ?? ''
   })
 
 describe('reordering the sidebar', () => {

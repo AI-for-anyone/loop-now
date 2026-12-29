@@ -31,7 +31,7 @@ export function DeletedMark({ label, className }: { label: string; className?: s
 }
 
 // Connection state of the inbox event stream: when connected, show “实时更新中” (Live); while reconnecting after a drop, reuse
-// the Chat tab's “连接中断，正在重连…” (Connection lost, reconnecting…); nothing is shown during the first connection.
+// the conversation's “连接中断，正在重连…” (Connection lost, reconnecting…); nothing is shown during the first connection.
 export function InboxLiveStatus({ className }: { className?: string }) {
   const state = useSyncExternalStore(inboxConnection.subscribe, inboxConnection.get)
   if (state === 'connecting') return <span role="status" aria-live="polite" className={className} />

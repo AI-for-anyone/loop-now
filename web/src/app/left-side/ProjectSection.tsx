@@ -4,7 +4,6 @@ import { DropdownMenu } from 'radix-ui'
 import { ChevronDownIcon, ChevronRightIcon, MoreHorizontal } from 'lucide-react'
 import type { Schemas } from '@/api/client'
 import { tasksPath } from '@/api/tasks'
-import { AgentAvatar } from '@/components/AgentAvatar'
 import { NavIcon } from '@/components/NavIcon'
 import { ErrorAlert } from '@/components/ErrorAlert'
 import { AgentRow } from '@/features/agents/AgentList'
@@ -14,6 +13,7 @@ import { projectBase, type Scope } from '@/lib/scope'
 import { cn } from '@/lib/utils'
 import { dragHandleProps } from '../sidebar-drag'
 import { agentRowState, type UnreadNote } from './row-state'
+import { headingClass, treeListClass } from './side-row'
 import { DropLine, MoveItems } from './TreeParts'
 import { agentList, PROJECTS, type SidebarReorder } from './use-left-tree'
 
@@ -51,7 +51,7 @@ export function AgentRows({
 }) {
   const list = agentList(scopeKey)
   return (
-    <ul aria-label={label} aria-labelledby={labelledBy} className="relative">
+    <ul aria-label={label} aria-labelledby={labelledBy} className={treeListClass}>
       {agents.map((agent, index) => {
         const current = agent.id === currentAgentId
         return (
@@ -62,6 +62,7 @@ export function AgentRows({
             state={agentRowState(agent, unread.get(agent.id))}
             now={now}
             current={current}
+            last={index === agents.length - 1}
             onSelect={onSelect}
             rowRef={current ? rowRef : undefined}
             dragging={reorder.drag?.list === list && reorder.drag.from === index}
@@ -76,19 +77,19 @@ export function AgentRows({
 }
 
 // A project on the left side: its heading (the arrow folds it, the name opens its home), then its tasks under way and its Agents.
-// Folded, it shows the faces of its first Agents, and an amber dot while something in it waits for the person.
+// Folded, it shows how many Agents it has, and an amber dot while something in it waits for the person.
 export function ProjectSection({
   project,
   index,
   count,
   reorder,
   expanded,
+  apart,
   current,
   loading,
   error,
   empty,
   waits,
-  waitingAgents,
   reachable,
   rowRef,
   onToggle,
@@ -102,6 +103,8 @@ export function ProjectSection({
   count: number
   reorder: SidebarReorder
   expanded: boolean
+  // Space above it: it or the project before it is open. Folded projects in a row stand together.
+  apart: boolean
   // The page is the project's own (not an Agent's or a task's row).
   current: boolean
   loading: boolean
@@ -109,7 +112,6 @@ export function ProjectSection({
   empty: boolean
   // Something in the project waits for the person.
   waits: boolean
-  waitingAgents: ReadonlySet<string>
   reachable: boolean
   rowRef: Ref<HTMLAnchorElement>
   onToggle: (projectId: string) => void
@@ -126,13 +128,10 @@ export function ProjectSection({
   }
   const Chevron = expanded ? ChevronDownIcon : ChevronRightIcon
   return (
-    <li data-reorder-item className={cn('min-w-0 pt-4 first:pt-0', reorder.drag?.list === PROJECTS && reorder.drag.from === index && 'opacity-40')}>
+    <li data-reorder-item className={cn('min-w-0 first:pt-0', apart && 'pt-5', reorder.drag?.list === PROJECTS && reorder.drag.from === index && 'opacity-40')}>
       <div
         {...dragHandleProps(reorder.canDrag, (event) => reorder.start(event, PROJECTS, index))}
-        className={cn(
-          'group/proj relative flex h-8 min-w-0 items-center rounded-[8px] px-2 text-[13px] leading-5 font-semibold text-sidebar-fg',
-          current ? 'bg-sidebar-active-bg [box-shadow:inset_0_0_0_1px_var(--sheet-edge)]' : menuOpen ? 'bg-sidebar-hover' : 'hover:bg-sidebar-hover',
-        )}
+        className={cn('group/proj relative', headingClass, current ? 'bg-sidebar-active-bg' : menuOpen ? 'bg-sidebar-hover' : 'hover:bg-sidebar-hover')}
       >
         <button
           type="button"
@@ -140,11 +139,9 @@ export function ProjectSection({
           aria-controls={expanded ? panelId : undefined}
           aria-label={expanded ? text.tree.collapseProject(project.name) : text.tree.expandProject(project.name)}
           onClick={() => onToggle(project.id)}
-          className="-ml-1 grid size-6 shrink-0 cursor-pointer place-items-center rounded-[4px] text-sidebar-group outline-none hover:text-sidebar-fg focus-visible:shadow-focus"
+          className="-m-1 grid size-6 cursor-pointer place-items-center rounded-[4px] text-sidebar-group outline-none hover:text-sidebar-fg focus-visible:shadow-focus"
         >
-          {/* A folder while it is open, as in the sketch; the arrow comes with the pointer or the focus, and stays while it is folded. */}
-          {expanded && <NavIcon name="folder" className="size-4 [stroke-width:1.75] group-hover/proj:hidden group-focus-within/proj:hidden" />}
-          <Chevron aria-hidden="true" className={cn('size-4', expanded && 'hidden group-hover/proj:block group-focus-within/proj:block')} strokeWidth={1.75} />
+          <Chevron aria-hidden="true" className="size-3.5" strokeWidth={2} />
         </button>
         <Link
           ref={current ? rowRef : undefined}
@@ -152,38 +149,33 @@ export function ProjectSection({
           onClick={onSelect}
           aria-current={current ? 'page' : undefined}
           title={project.name}
-          className="ml-1 min-w-0 flex-1 truncate rounded-[4px] outline-none focus-visible:shadow-focus"
+          // The buttons that come up at the right leave it the rest of the heading.
+          className={cn(
+            'min-w-0 truncate rounded-[4px] outline-none focus-visible:shadow-focus group-hover/proj:pr-[52px] group-has-[:focus-visible]/proj:pr-[52px]',
+            menuOpen && 'pr-[52px]',
+          )}
         >
           {project.name}
         </Link>
         {!expanded && (
-          <span className={cn('ml-2 flex shrink-0 items-center gap-2 group-hover/proj:invisible group-focus-within/proj:invisible', menuOpen && 'invisible')}>
+          <span className={cn('flex items-center gap-2 group-hover/proj:hidden group-has-[:focus-visible]/proj:hidden', menuOpen && 'hidden')}>
             {waits && (
               <span data-project-waits title={words.project.waits} className="inline-flex">
-                <span aria-hidden="true" className="size-2 rounded-full bg-attention-text" />
+                <span aria-hidden="true" className="size-2 rounded-full bg-attention-dot" />
                 <span className="sr-only">{words.project.waits}</span>
               </span>
             )}
-            {project.firstAgentIds.length > 0 ? (
-              <span data-project-faces title={words.project.agents(project.agentCount)} className="flex items-center">
-                <span className="sr-only">{words.project.agents(project.agentCount)}</span>
-                {project.firstAgentIds.map((id, at) => (
-                  <AgentAvatar key={id} id={id} size="xs" mood={waitingAgents.has(id) ? 'wait' : 'idle'} className={cn(at > 0 && '-ml-1')} />
-                ))}
+            {project.agentCount > 0 && (
+              <span data-project-count title={words.project.agents(project.agentCount)} className="min-w-4 text-center text-[12px] leading-4 font-normal text-sidebar-group tabular-nums">
+                {project.agentCount}
               </span>
-            ) : (
-              project.agentCount > 0 && (
-                <span title={words.project.agents(project.agentCount)} className="text-[12px] leading-4 font-normal text-sidebar-group tabular-nums">
-                  {project.agentCount}
-                </span>
-              )
             )}
           </span>
         )}
         <div
           className={cn(
             'absolute top-1 right-1 flex items-center transition-opacity',
-            menuOpen ? 'opacity-100' : 'pointer-events-none opacity-0 group-hover/proj:pointer-events-auto group-hover/proj:opacity-100 group-focus-within/proj:pointer-events-auto group-focus-within/proj:opacity-100',
+            menuOpen ? 'opacity-100' : 'pointer-events-none opacity-0 group-hover/proj:pointer-events-auto group-hover/proj:opacity-100 group-has-[:focus-visible]/proj:pointer-events-auto group-has-[:focus-visible]/proj:opacity-100',
             current ? 'bg-sidebar-active-bg' : 'bg-sidebar-hover',
           )}
         >
@@ -230,11 +222,11 @@ export function ProjectSection({
         </div>
       </div>
       {expanded && (
-        <div id={panelId} className="grid min-w-0 gap-3">
+        <div id={panelId} className="grid min-w-0">
           {children}
-          {loading && <p className="px-2 pt-2 pl-[52px] text-[12px] leading-4 text-sidebar-muted">{t.common.loading}</p>}
+          {loading && <p className="py-2 pr-2 pl-7 text-[12px] leading-4 text-sidebar-muted">{t.common.loading}</p>}
           {error ? <ErrorAlert error={error} className="text-[13px]" /> : null}
-          {empty && <p className="px-2 pt-2 pl-[52px] text-[12px] leading-4 text-sidebar-muted">{t.agents.empty}</p>}
+          {empty && <p className="py-2 pr-2 pl-7 text-[12px] leading-4 text-sidebar-muted">{t.agents.empty}</p>}
         </div>
       )}
     </li>

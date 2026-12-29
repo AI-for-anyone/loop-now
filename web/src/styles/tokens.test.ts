@@ -123,6 +123,8 @@ const platePairs: [string, string, string][] = [
   ['Composer: reconnecting', 'red-text', 'tint-yellow'],
 ]
 
+const rowGrounds = ['sidebar-bg', 'sidebar-hover', 'sidebar-active-bg'] as const
+
 const monoPairs: [string, string, string][] = [
   ['Body on canvas', 'ink', 'surface-canvas'],
   ['Secondary on canvas', 'ink-700', 'surface-canvas'],
@@ -137,7 +139,7 @@ const monoPairs: [string, string, string][] = [
   ['Sidebar group heading', 'sidebar-group', 'sidebar-bg'],
   ['Sidebar active row', 'sidebar-active-fg', 'sidebar-active-bg'],
   ['Sidebar control', 'sidebar-control-fg', 'sidebar-control-bg'],
-  ...(['sidebar-bg', 'sidebar-hover', 'sidebar-active-bg', 'sidebar-wait'] as const).flatMap((ground): [string, string, string][] => [
+  ...rowGrounds.flatMap((ground): [string, string, string][] => [
     [`Row: line and time on ${ground}`, 'sidebar-group', ground],
     [`Row: line of what stands out on ${ground}`, 'sidebar-muted', ground],
     [`Row: waits for you on ${ground}`, 'attention-text', ground],
@@ -145,7 +147,6 @@ const monoPairs: [string, string, string][] = [
     [`Row: new on ${ground}`, 'fresh-text', ground],
     [`Row: went wrong on ${ground}`, 'red-text', ground],
   ]),
-  ['Row in the waiting block, pointed at', 'sidebar-group', 'sidebar-wait-hover'],
   ['New button', 'sidebar-fg', 'sidebar-raised'],
   ['Mark of what waits', 'attention-fg', 'attention'],
   ['Card on the page: text', 'ink', 'surface-float'],
@@ -224,6 +225,17 @@ describe('Design token contrast — Plate skin', () => {
     expect(plateTokens['sidebar-bg']).not.toBe(plateTokens['riso-blue'])
     expect(luminance(plateTokens['sidebar-bg'])).toBeGreaterThanOrEqual(0.7)
     expect(plateTokens['sidebar-fg']).toBe(plateTokens.ink)
+  })
+})
+
+describe('Marks on the left side', () => {
+  // The amber dot is the only sign in its row that something waits, so it is held to the contrast of graphics.
+  it.each([
+    ['Plate', plateTokens, ['sidebar-bg', 'sidebar-hover']],
+    ['Mono (light)', monoLightTokens, rowGrounds],
+    ['Mono (dark)', monoDarkTokens, rowGrounds],
+  ] as const)('%s: the amber dot is at least 3:1 on every row', (_name, tokens, grounds) => {
+    for (const ground of grounds) expect(contrastFrom(tokens, 'attention-dot', ground), ground).toBeGreaterThanOrEqual(3)
   })
 })
 

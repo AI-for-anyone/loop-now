@@ -1,13 +1,14 @@
-import { screen } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
+import { screen, within } from '@testing-library/react'
+import userEvent, { type UserEvent } from '@testing-library/user-event'
 import { http, HttpResponse, type HttpHandler } from 'msw'
 import { t } from '@/i18n'
 import { routes } from '@/app/routes'
 import type { Schemas } from '@/api/client'
-import { agentsUrl, apiUrl, context, defaultAgentPath, makeAgent, makeMessagePage, makeStatus, platformAgentsUrl, toListItem } from './api'
+import { agentsUrl, apiUrl, context, defaultAgentPath, defaultProject, makeAgent, makeMessagePage, makeStatus, platformAgentsUrl, toListItem } from './api'
 import { emptySelections } from './project-credentials'
 import { renderRoutes } from './render'
 import { server } from './server'
+import { sidebar } from './shell'
 
 // Pi's providers, as the Pi on this computer lists them.
 export const providers: Schemas['ModelProviderList'] = {
@@ -73,6 +74,9 @@ interface ConfigSetup {
   templates?: Schemas['CliTemplate'][]
   limits?: Partial<Schemas['Limits']>
 }
+
+// Leaves the Agent for its project's page. Its config is open beside the conversation, so nothing within the Agent leaves it.
+export const leaveAgent = (user: UserEvent) => user.click(within(sidebar()).getByRole('link', { name: defaultProject.name }))
 
 export async function renderConfig(setup: ConfigSetup = {}) {
   const agent = setup.agent ?? makeAgent()

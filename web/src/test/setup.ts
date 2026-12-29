@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 import { toastStore } from '@/lib/toast'
-import { cleanup } from '@testing-library/react'
+import { cleanup, configure } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach } from 'vitest'
 import { deviceAuth, reachability, serverVersionStore } from '@/api/client'
 import { resetPairingRedemptions } from '@/api/devices'
@@ -27,6 +27,10 @@ import { server } from './server'
     })
   }
 }
+
+// The first page a test file shows also loads that page's code, which takes most of a second on a slow machine. Testing
+// Library gives up after one second; what is there sooner is still found at once.
+configure({ asyncUtilTimeout: 3000 })
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
 // The views' tests drive each stream at its own endpoint (FakeEventSource); one GET /events for all is tested in api/shared-events.

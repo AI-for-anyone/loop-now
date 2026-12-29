@@ -71,7 +71,7 @@ describe('Agent prompt: formal CAS and a separate draft', () => {
     await user.click(screen.getByRole('link', { name: 'Edit in project settings' }))
     expect(await screen.findAllByRole('alertdialog')).toHaveLength(1)
     await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' }))
-    expect(router.state.location.pathname).toMatch(/\/config$/); expect(promptInput()).toHaveValue('Draft')
+    expect(router.state.location.pathname).toMatch(/\/chat$/); expect(promptInput()).toHaveValue('Draft')
   })
   it('refreshing project rules updates only the inherited section and leaves the Agent draft alone', async () => {
     let project: Schemas['ProjectPrompt'] = { prompt: 'Shared old version', promptVersion: 1 }

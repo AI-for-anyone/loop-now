@@ -4,6 +4,7 @@ import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { routes } from '@/app/routes'
 import type { Schemas } from '@/api/client'
+import { ProjectScopeRoute } from '@/features/projects/ScopeRoute'
 import { apiUrl, defaultAgentsPath, defaultProject, makeAgent, makeProject } from '@/test/api'
 import { projectBackend } from '@/test/projects'
 import { renderRoutes } from '@/test/render'
@@ -29,7 +30,7 @@ describe('URLs with a project', () => {
     const list = await findProjectAgentsList('model-access')
     await waitFor(() => expect(within(list).getByRole('link', { name: /dev-helper/ })).toHaveAttribute('aria-current', 'page'))
     expect(within(list).queryByRole('link', { name: /Default assistant/ })).toBeNull()
-    expect(screen.getByRole('link', { name: 'Chat' })).toHaveAttribute('aria-current', 'page')
+    expect(await screen.findByRole('log')).toBeInTheDocument()
     expect(within(sidebar()).queryByRole('button', { name: /Switch scope/i })).toBeNull()
   })
 
@@ -67,7 +68,7 @@ describe('URLs with a project', () => {
     server.use(...projectBackend({ projects: [defaultProject, weird], agents: [agent] }).handlers)
     const { router } = renderRoutes(routes, `${base('Data Lab ?%')}/agents/${agent.id}`)
     await waitFor(() => expect(router.state.location.pathname).toBe(`${base('Data Lab ?%')}/agents/${agent.id}/chat`))
-    await waitFor(() => expect(screen.getByRole('link', { name: 'Chat' })).toHaveAttribute('aria-current', 'page'))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Analysis assistant' })).toBeInTheDocument()
   })
 
   it('project renamed while open: follows it by ID to the URL with the new name and says so, without adding a history entry', async () => {
@@ -79,10 +80,37 @@ describe('URLs with a project', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe(`${base('Model adapters')}/agents/${a.id}/chat`))
     expect(router.state.historyAction).toBe('REPLACE')
     const note = await screen.findByText('Project "model-access" was renamed to "Model adapters" elsewhere; the address has been updated.')
-    await waitFor(() => expect(screen.getByRole('link', { name: 'Chat' })).toHaveAttribute('aria-current', 'page'))
+    expect(await screen.findByRole('log')).toBeInTheDocument()
     await userEvent.setup().click(within(note.parentElement!).getByRole('button', { name: 'Got it' }))
     await waitFor(() => expect(screen.queryByText(/was renamed to/)).toBeNull())
     expect(within(sidebar()).getByRole('link', { name: 'Model adapters' })).toBeInTheDocument()
+  })
+
+  it('the note about a rename stays away when it is dismissed before the address has changed', async () => {
+    const { state, other } = setup()
+    let arrive = () => {}
+    const onTheWay = new Promise<null>((resolve) => {
+      arrive = () => resolve(null)
+    })
+    const slow = [
+      {
+        path: '/p/:projectName',
+        element: <ProjectScopeRoute />,
+        loader: ({ params }: { params: { projectName?: string } }) => (params.projectName === 'model-access' ? null : onTheWay),
+        children: [{ index: true, element: <p>The page</p> }],
+      },
+    ]
+    const { router, client } = renderRoutes(slow, base('model-access'))
+    await screen.findByText('The page')
+    state.projects.find((p) => p.id === other.id)!.name = 'Model adapters'
+    await act(() => client.invalidateQueries({ queryKey: ['projects'] }))
+    await screen.findByText(/was renamed to/)
+    expect(router.state.location.pathname).toBe(base('model-access'))
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Got it' }))
+    expect(screen.queryByText(/was renamed to/)).toBeNull()
+    await act(async () => arrive())
+    await waitFor(() => expect(router.state.location.pathname).toBe(base('Model adapters')))
+    expect(screen.queryByText(/was renamed to/)).toBeNull()
   })
 
   it('project deleted while open: says the project was deleted and offers a way to the default project', async () => {

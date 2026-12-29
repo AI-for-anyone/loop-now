@@ -1,14 +1,14 @@
 import { screen, waitFor, within } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
+import userEvent, { type UserEvent } from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Schemas } from '@/api/client'
 import { routes } from '@/app/routes'
 import { narrowQuery } from '@/lib/use-media-query'
-import { apiUrl, defaultAgentPath, errorBody, makeAgent } from '@/test/api'
+import { agentsUrl, apiUrl, defaultAgentPath, errorBody, makeAgent, toListItem } from '@/test/api'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
-import { baseHandlers } from '@/test/shell'
+import { baseHandlers, userMenuButton } from '@/test/shell'
 
 const selfMac: Schemas['RelayHost'] = {
   id: 'host_self',
@@ -67,8 +67,28 @@ afterEach(() => {
   }
 })
 
-describe('ComputerSwitcher', () => {
-  it('stays hidden when signed out or when only this computer is registered', async () => {
+function actAsNarrow() {
+  window.matchMedia = ((query: string) => ({
+    matches: query === narrowQuery,
+    media: query,
+    onchange: null,
+    addListener: () => {},
+    removeListener: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => false,
+  })) as typeof window.matchMedia
+}
+
+// The computers in the account menu at the bottom left; null when the menu lists none.
+async function openAccountMenu(user: UserEvent) {
+  await user.click(userMenuButton())
+  return (await screen.findByRole('menu')).querySelector<HTMLElement>('[data-computers]')
+}
+
+describe('Switching computers', () => {
+  it('is not offered when signed out or when only this computer is registered', async () => {
+    const user = userEvent.setup()
     server.use(
       ...overviewHandlers(),
       http.get(apiUrl('/relay/hosts'), () => HttpResponse.json({ hosts: [] })),
@@ -76,7 +96,7 @@ describe('ComputerSwitcher', () => {
     )
     const { unmount } = renderRoutes(routes, '/')
     expect(await screen.findByRole('heading', { level: 1, name: 'Overview' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Switch computer/ })).toBeNull()
+    expect(await openAccountMenu(user)).toBeNull()
     unmount()
 
     server.use(
@@ -86,10 +106,10 @@ describe('ComputerSwitcher', () => {
     )
     renderRoutes(routes, '/')
     expect(await screen.findByRole('heading', { level: 1, name: 'Overview' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Switch computer/ })).toBeNull()
+    expect(await openAccountMenu(user)).toBeNull()
   })
 
-  it('shows this computer in the desktop header, refreshes on open, links online computers in a new tab, and keeps offline computers non-clickable', async () => {
+  it('is in the account menu: it reads the list again, opens online computers in a new tab, and offline ones cannot be chosen', async () => {
     let hostRequests = 0
     server.use(
       ...overviewHandlers(),
@@ -103,73 +123,64 @@ describe('ComputerSwitcher', () => {
     const user = userEvent.setup()
     renderRoutes(routes, '/')
 
-    const trigger = await screen.findByRole('button', { name: 'Switch computer, current: Studio Mac' })
-    expect(trigger).toHaveTextContent('Studio Mac')
-    expect(trigger).toHaveClass('text-[13.5px]')
+    await waitFor(() => expect(hostRequests).toBeGreaterThan(0))
     const initialCalls = hostRequests
-
-    await user.click(trigger)
+    const computers = (await openAccountMenu(user))!
     await waitFor(() => expect(hostRequests).toBeGreaterThan(initialCalls))
+    expect(screen.queryByRole('button', { name: /Switch computer/ })).toBeNull()
 
-    const dialog = await screen.findByRole('dialog', { name: 'Your computers' })
-    const current = dialog.querySelector('[data-current-computer]')!
+    const current = computers.querySelector('[data-current-computer]')!
     expect(current).toHaveTextContent('Studio Mac')
     expect(current).toHaveTextContent('This computer')
-    expect(current).toHaveClass('text-[14px]')
 
-    const onlineLink = within(dialog).getByRole('link', { name: /Travel MacBook/ })
-    expect(onlineLink).toHaveAttribute('href', 'https://loop-now.app/open/host_laptop')
-    expect(onlineLink).toHaveAttribute('target', '_blank')
-    expect(onlineLink).toHaveAttribute('rel', 'noopener noreferrer')
-    expect(onlineLink).toHaveTextContent('Online')
-    expect(onlineLink.querySelector('[data-online="true"]')).not.toBeNull()
+    const online = within(computers).getByRole('menuitem', { name: /Travel MacBook/ })
+    expect(online).toHaveAttribute('href', 'https://loop-now.app/open/host_laptop')
+    expect(online).toHaveAttribute('target', '_blank')
+    expect(online).toHaveAttribute('rel', 'noopener noreferrer')
+    expect(online).toHaveTextContent('Online')
+    expect(online.querySelector('[data-online="true"]')).not.toBeNull()
 
-    // Unnamed offline computer falls back to its hostname, shows Offline, and is not a link.
-    expect(within(dialog).queryByRole('link', { name: /mini98765432\.loop-now\.app/ })).toBeNull()
-    const offlineRow = within(dialog).getByText('mini98765432.loop-now.app').closest('[aria-disabled="true"]')!
-    expect(offlineRow).not.toBeNull()
-    expect(offlineRow).toHaveTextContent('Offline')
-    expect(offlineRow.querySelector('[data-online="false"]')).not.toBeNull()
+    // An offline computer without a name goes by its host name, says when it was last seen, and is no link.
+    const offline = within(computers).getByRole('menuitem', { name: /mini98765432\.loop-now\.app/ })
+    expect(offline).toHaveAttribute('aria-disabled', 'true')
+    expect(offline).not.toHaveAttribute('href')
+    expect(offline).toHaveTextContent(/Offline$/)
+    expect(offline).toHaveAttribute('title', expect.stringMatching(/ · Last seen /))
+    expect(offline.querySelector('[data-online="false"]')).not.toBeNull()
   })
 
-  it('renders in the AgentDetail header on wide screens and in the sticky top header on narrow phone screens without duplicating', async () => {
+  it('no page has a button for it; only the top bar of a window too narrow for the left side does', async () => {
     const agent = makeAgent({ name: 'Builder' })
-    server.use(
-      http.get(apiUrl('/relay/hosts'), () => HttpResponse.json({ hosts: [selfMac, otherOnline] })),
+    const handlers = [
+      ...overviewHandlers(),
+      http.get(apiUrl('/relay/hosts'), () => HttpResponse.json({ hosts: [selfMac, otherOnline, otherOffline] })),
+      http.get(agentsUrl, () => HttpResponse.json({ agents: [toListItem(agent)] })),
       ...baseHandlers([agent]),
-    )
-
-    const { unmount } = renderRoutes(routes, defaultAgentPath(agent.id, 'chat'))
-    const agentHeader = await waitFor(() => {
-      const el = document.querySelector<HTMLElement>('[data-agent-header]')
-      expect(el).not.toBeNull()
-      return el!
-    })
-    expect(await within(agentHeader).findByRole('button', { name: 'Switch computer, current: Studio Mac' })).toBeInTheDocument()
-    expect(screen.getAllByRole('button', { name: 'Switch computer, current: Studio Mac' })).toHaveLength(1)
-    unmount()
-
-    // Phone width: switcher appears only in the sticky top bar (next to menu and settings), not inside the Agent header.
-    window.matchMedia = ((query: string) => ({
-      matches: query === narrowQuery,
-      media: query,
-      onchange: null,
-      addListener: () => {},
-      removeListener: () => {},
-      addEventListener: () => {},
-      removeEventListener: () => {},
-      dispatchEvent: () => false,
-    })) as typeof window.matchMedia
-
+    ]
+    server.use(...handlers)
     const user = userEvent.setup()
-    renderRoutes(routes, defaultAgentPath(agent.id, 'chat'))
-    const mobileHeader = screen.getByRole('button', { name: 'Open navigation' }).closest('header')!
-    const mobileTrigger = await within(mobileHeader).findByRole('button', { name: 'Switch computer, current: Studio Mac' })
-    expect(screen.getAllByRole('button', { name: 'Switch computer, current: Studio Mac' })).toHaveLength(1)
+    for (const path of ['/', '/p/test-project', defaultAgentPath(agent.id, 'chat')]) {
+      const view = renderRoutes(routes, path)
+      await screen.findByRole('heading', { level: 1 })
+      expect(await openAccountMenu(user)).not.toBeNull() // the list has arrived
+      await user.keyboard('{Escape}')
+      expect(screen.queryByRole('button', { name: /Switch computer/ })).toBeNull()
+      view.unmount()
+    }
 
-    await user.click(mobileTrigger)
+    actAsNarrow()
+    renderRoutes(routes, defaultAgentPath(agent.id, 'chat'))
+    const bar = screen.getByRole('button', { name: 'Open navigation' }).closest('header')!
+    const trigger = await within(bar).findByRole('button', { name: 'Switch computer, current: Studio Mac' })
+    expect(trigger).toHaveTextContent('Studio Mac')
+    expect(screen.getAllByRole('button', { name: /Switch computer/ })).toHaveLength(1)
+
+    await user.click(trigger)
     const dialog = await screen.findByRole('dialog', { name: 'Your computers' })
+    expect(dialog.querySelector('[data-current-computer]')).toHaveTextContent('Studio Mac')
     expect(within(dialog).getByRole('link', { name: /Travel MacBook/ })).toHaveAttribute('href', 'https://loop-now.app/open/host_laptop')
+    expect(within(dialog).queryByRole('link', { name: /mini98765432/ })).toBeNull()
+    expect(within(dialog).getByText('mini98765432.loop-now.app').closest('[aria-disabled="true"]')).toHaveTextContent('Offline')
   })
 
   it('refuses disallowed openUrl schemes and fails quietly on 502 relay_failed', async () => {
@@ -187,11 +198,21 @@ describe('ComputerSwitcher', () => {
 
     const user = userEvent.setup()
     const { unmount } = renderRoutes(routes, '/')
+    await screen.findByRole('heading', { level: 1, name: 'Overview' })
+    await user.click(userMenuButton())
+    const unsafe = await screen.findByRole('menuitem', { name: /Unsafe Host/ })
+    expect(unsafe).toHaveAttribute('aria-disabled', 'true')
+    expect(unsafe).not.toHaveAttribute('href')
+    unmount()
+
+    actAsNarrow()
+    const narrow = renderRoutes(routes, '/')
     await user.click(await screen.findByRole('button', { name: 'Switch computer, current: Studio Mac' }))
     const dialog = await screen.findByRole('dialog', { name: 'Your computers' })
     expect(within(dialog).queryByRole('link', { name: /Unsafe Host/ })).toBeNull()
     expect(within(dialog).getByText('Unsafe Host')).toBeInTheDocument()
-    unmount()
+    narrow.unmount()
+    window.matchMedia = defaultMatchMedia
 
     server.use(
       ...overviewHandlers(),
@@ -205,11 +226,11 @@ describe('ComputerSwitcher', () => {
     )
     renderRoutes(routes, '/')
     expect(await screen.findByRole('heading', { level: 1, name: 'Overview' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Switch computer/ })).toBeNull()
+    expect(await openAccountMenu(user)).toBeNull()
     expect(screen.queryByText(/Can't reach the server/)).toBeNull()
   })
 
-  it('updates this computer name in the header switcher immediately after renaming it in settings', async () => {
+  it('the account menu has the new name of this computer right after renaming it in settings', async () => {
     let computer: Schemas['Computer'] = { name: 'Studio Mac', defaultName: 'Studio Mac', custom: false }
     server.use(
       http.get(apiUrl('/computer'), () => HttpResponse.json(computer)),
@@ -228,29 +249,20 @@ describe('ComputerSwitcher', () => {
     const user = userEvent.setup()
     renderRoutes(routes, '/settings/devices')
 
-    expect(await screen.findByRole('button', { name: 'Switch computer, current: Studio Mac' })).toBeInTheDocument()
-
     const section = await screen.findByRole('region', { name: 'This computer' })
     const input = await within(section).findByLabelText('Computer name')
     await user.clear(input)
     await user.type(input, 'Desk iMac')
     await user.click(within(section).getByRole('button', { name: 'Save name' }))
 
-    expect(await screen.findByRole('button', { name: 'Switch computer, current: Desk iMac' })).toBeInTheDocument()
+    await waitFor(() => expect(within(section).getByRole('button', { name: 'Save name' })).toBeDisabled())
+    const computers = (await openAccountMenu(user))!
+    await waitFor(() => expect(computers.querySelector('[data-current-computer]')).toHaveTextContent('Desk iMac'))
   })
 
   it('hides the console computer switcher and wordmark inside the mobile app WebView while keeping the navigation drawer button and console settings entry', async () => {
     setUserAgent('Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 Mobile Safari/537.36 LoopNowApp/0.1.0')
-    window.matchMedia = ((query: string) => ({
-      matches: query === narrowQuery,
-      media: query,
-      onchange: null,
-      addListener: () => {},
-      removeListener: () => {},
-      addEventListener: () => {},
-      removeEventListener: () => {},
-      dispatchEvent: () => false,
-    })) as typeof window.matchMedia
+    actAsNarrow()
 
     let hostsFetched = false
     server.use(

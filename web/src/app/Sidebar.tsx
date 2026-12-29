@@ -1,6 +1,6 @@
 import { useId, useMemo, useState } from 'react'
 import { Link } from 'react-router'
-import { PanelLeftClose, SearchIcon, XIcon } from 'lucide-react'
+import { LayersIcon, PanelLeftClose, SearchIcon, XIcon } from 'lucide-react'
 import type { Schemas } from '@/api/client'
 import { useInboxPending } from '@/api/console-inbox'
 import { BrandWordmark } from '@/components/BrandWordmark'
@@ -21,10 +21,11 @@ import { ConnectionStatus } from './ConnectionStatus'
 import { NewMenu } from './left-side/NewMenu'
 import { AgentRows, headingButtonClass, ProjectSection } from './left-side/ProjectSection'
 import { unreadNotes } from './left-side/row-state'
-import { TaskRows } from './left-side/TaskRows'
+import { TaskRows, TASKS_SHOWN } from './left-side/TaskRows'
 import { DropLine } from './left-side/TreeParts'
 import { useActiveTasks } from './left-side/use-active-tasks'
 import { PROJECTS, useLeftTree } from './left-side/use-left-tree'
+import { headingClass } from './left-side/side-row'
 import type { WaitingThing } from './left-side/waiting'
 import { WaitingBlock } from './left-side/WaitingBlock'
 import { UserMenu } from './UserMenu'
@@ -66,14 +67,13 @@ export function Sidebar({
   const [creatingProject, setCreatingProject] = useState(false)
   const platformHeadingId = useId()
   const now = useNow(30_000)
-  const { activeRowRef, treeRef, ...tree } = useLeftTree(projects)
+  const { data: tasks, isPending: tasksPending } = useActiveTasks()
+  const { activeRowRef, treeRef, ...tree } = useLeftTree(projects, { loading: tasksPending })
   const { here, reachable, projectList, reorder } = tree
-  const tasks = useActiveTasks().data
 
   const pending = useInboxPending().data
   const unread = useMemo(() => unreadNotes(pending?.unread ?? []), [pending])
   const asking = useMemo(() => new Set((pending?.questions ?? []).flatMap(({ message }) => (message.task ? [message.task.taskId] : []))), [pending])
-  const waitingAgents = useMemo(() => new Set(waiting.flatMap(({ agentId }) => (agentId ? [agentId] : []))), [waiting])
   const waitingProjects = useMemo(() => new Set((pending?.questions ?? []).flatMap(({ projectId }) => (projectId ? [projectId] : []))), [pending])
 
   const names = new Map<string, string>()
@@ -135,7 +135,7 @@ export function Sidebar({
       </div>
 
       {/* Positioned so sr-only text inside rows scrolls with the list instead of stretching the page. */}
-      <div ref={treeRef} data-sidebar-scroll className="no-scrollbar relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-2 pb-4">
+      <div ref={treeRef} data-sidebar-scroll className="no-scrollbar relative min-h-0 flex-1 scroll-pb-8 overflow-x-hidden overflow-y-auto px-2 pb-6 [mask-image:linear-gradient(to_bottom,#000_calc(100%-24px),transparent)]">
         {offline ? (
           <SidebarSkeleton />
         ) : (
@@ -167,7 +167,8 @@ export function Sidebar({
                   const list = agents?.data?.agents ?? []
                   const expanded = tree.expanded.has(project.id)
                   const projectTasks = tasks?.projects.get(project.id) ?? []
-                  const taskShown = mine && projectTasks.slice(0, 5).some((task) => task.id === here.taskId)
+                  const tasksFolded = tree.foldedTasks.includes(project.id)
+                  const taskShown = mine && !tasksFolded && projectTasks.slice(0, TASKS_SHOWN).some((task) => task.id === here.taskId)
                   return (
                     <ProjectSection
                       key={project.id}
@@ -176,12 +177,12 @@ export function Sidebar({
                       count={projectList.length}
                       reorder={reorder}
                       expanded={expanded}
+                      apart={expanded || (index > 0 && tree.expanded.has(projectList[index - 1].id))}
                       current={mine && here.projectAgentId === null && !(expanded && taskShown)}
                       loading={expanded && (agents?.isPending ?? false)}
                       error={agents?.isError ? agents.error : null}
                       empty={agents?.isSuccess === true && list.length === 0}
                       waits={waitingProjects.has(project.id)}
-                      waitingAgents={waitingAgents}
                       reachable={reachable}
                       rowRef={activeRowRef}
                       onToggle={tree.toggleProject}
@@ -191,6 +192,9 @@ export function Sidebar({
                       <TaskRows
                         project={project}
                         tasks={projectTasks}
+                        folded={tasksFolded}
+                        last={list.length === 0}
+                        onFold={tree.toggleTasks}
                         nameOf={nameOf}
                         asking={asking}
                         unread={unread.tasks}
@@ -220,9 +224,10 @@ export function Sidebar({
               </ul>
             )}
 
-            <section aria-labelledby={platformHeadingId} className="mt-4">
-              <div className="group/platform flex h-8 items-center px-2">
-                <h2 id={platformHeadingId} className="min-w-0 flex-1 truncate text-[12px] leading-4 font-medium text-sidebar-group">
+            <section aria-labelledby={platformHeadingId} className="mt-5">
+              <div className={cn('group/platform', headingClass)}>
+                <LayersIcon aria-hidden="true" className="size-3.5 place-self-center text-sidebar-group" strokeWidth={2} />
+                <h2 id={platformHeadingId} className="truncate">
                   {text.groups.platformAgents}
                 </h2>
                 <button
@@ -238,7 +243,7 @@ export function Sidebar({
               </div>
               {tree.platform.isPending && <p className="px-2 text-[12px] leading-4 text-sidebar-muted">{t.common.loading}</p>}
               {tree.platform.isError && <ErrorAlert error={tree.platform.error} className="text-[13px]" />}
-              {tree.platform.isSuccess && tree.platformAgents.length === 0 && <p className="px-2 text-[12px] leading-4 text-sidebar-muted">{t.agents.empty}</p>}
+              {tree.platform.isSuccess && tree.platformAgents.length === 0 && <p className="py-2 pr-2 pl-7 text-[12px] leading-4 text-sidebar-muted">{t.agents.empty}</p>}
               {tree.platformAgents.length > 0 && (
                 <AgentRows
                   agents={tree.platformAgents}

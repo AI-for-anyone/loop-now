@@ -6,14 +6,16 @@ import { describe, expect, it } from 'vitest'
 import { routes } from '@/app/routes'
 import type { Schemas } from '@/api/client'
 import { keys } from '@/api/queries'
-import { agentsUrl, apiUrl, defaultAgentPath, defaultAgentsPath, errorBody, makeAgent, toListItem } from '@/test/api'
-import { renderConfig } from '@/test/config'
+import { agentsUrl, apiUrl, defaultAgentsPath, defaultProject, errorBody, makeAgent, toListItem } from '@/test/api'
+import { leaveAgent, renderConfig } from '@/test/config'
 import { createTestQueryClient } from '@/test/render'
 import { chooseModel } from '@/test/model-picker'
+import { openInPanel } from '@/test/shell'
 
 // The chosen model's row in the runner picker.
 const chosenModel = (scope: HTMLElement) => within(scope).getAllByRole('treeitem').find((row) => row.getAttribute('aria-selected') === 'true' && !row.hasAttribute('aria-expanded'))
 
+const projectPath = `/p/${defaultProject.name}`
 const region = (name: string) => screen.getByRole('region', { name })
 const saveButton = () => within(region('Basics')).getByRole('button', { name: 'Save' })
 const openRunner = async (user: Awaited<ReturnType<typeof renderConfig>>['user']) => {
@@ -30,7 +32,7 @@ describe('Leave confirmation for unsaved changes', () => {
     // Borrow renderConfig to register the API handlers, then render again with a browser router.
     const { unmount, user } = await renderConfig({ agent })
     unmount()
-    window.history.replaceState(null, '', defaultAgentPath(agent.id, 'chat'))
+    window.history.replaceState(null, '', projectPath)
     const router = createBrowserRouter(routes)
     render(
       <QueryClientProvider client={createTestQueryClient()}>
@@ -38,19 +40,20 @@ describe('Leave confirmation for unsaved changes', () => {
       </QueryClientProvider>,
     )
     try {
-      await user.click(await screen.findByRole('link', { name: 'Config' }))
+      await user.click(await screen.findByRole('link', { name: new RegExp(`^${agent.name}`) }))
+      await openInPanel(user, 'Config')
       await user.type(await screen.findByLabelText('Agent prompt'), 'New prompt')
       window.history.back()
       const dialog = await screen.findByRole('alertdialog')
       expect(dialog).toHaveTextContent('You have unsaved changes')
-      await waitFor(() => expect(window.location.pathname).toMatch(/\/config$/))
-      await user.click(within(dialog).getByRole('button', { name: 'Leave' }))
       await waitFor(() => expect(window.location.pathname).toMatch(/\/chat$/))
-      await waitFor(() => expect(router.state.location.pathname).toMatch(/\/chat$/))
+      await user.click(within(dialog).getByRole('button', { name: 'Leave' }))
+      await waitFor(() => expect(window.location.pathname).toBe(projectPath))
+      await waitFor(() => expect(router.state.location.pathname).toBe(projectPath))
       // Wait until every async popstate has been handled, and confirm that navigation was not blocked again.
       await new Promise((resolve) => setTimeout(resolve, 50))
       expect(screen.queryByRole('alertdialog')).toBeNull()
-      expect(window.location.pathname).toMatch(/\/chat$/)
+      expect(window.location.pathname).toBe(projectPath)
     } finally {
       router.dispose()
     }
@@ -95,8 +98,8 @@ describe('Following server refreshes', () => {
     await waitFor(() => expect(chosenModel(picker)).toHaveAccessibleName('GPT X (gpt-x)'))
     await user.click(within(picker).getByRole('button', { name: 'Done' }))
     expect(saveButton()).toBeDisabled()
-    await user.click(screen.getByRole('link', { name: 'Chat' }))
-    await waitFor(() => expect(router.state.location.pathname).toMatch(/\/chat$/))
+    await leaveAgent(user)
+    await waitFor(() => expect(router.state.location.pathname).toBe(projectPath))
     expect(screen.queryByRole('alertdialog')).toBeNull()
   })
 

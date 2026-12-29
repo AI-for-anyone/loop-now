@@ -10,7 +10,7 @@ import { agentsUrl, apiUrl, defaultAgentPath, defaultAgentsPath, defaultProject,
 import { projectBackend } from '@/test/projects'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
-import { baseHandlers, currentSidebarLinks, findProjectAgentsList, sidebar, sidebarLinks, userMenuButton } from '@/test/shell'
+import { baseHandlers, currentSidebarLinks, findPanelTab, findProjectAgentsList, panel, sidebar, sidebarLinks, userMenuButton } from '@/test/shell'
 import { routes } from './routes'
 import { chooseModel } from '@/test/model-picker'
 import { openInboxStream } from '@/test/inbox'
@@ -30,7 +30,7 @@ const overviewHandlers = () => [
 
 const project = `/p/${encodeURIComponent('test-project')}`
 const hrefs = () => sidebarLinks().map((link) => link.getAttribute('href'))
-const names = () => sidebarLinks().map((link) => (link.querySelector('span[title]') ?? link).textContent)
+const names = () => sidebarLinks().map((link) => (link.querySelector('[data-row-name]') ?? link).textContent)
 
 describe('sidebar and page structure', () => {
   it('the root address is the overview of all projects: no row is current; projects, Platform Agents, and the bottom-left account menu', async () => {
@@ -59,7 +59,8 @@ describe('sidebar and page structure', () => {
     await screen.findByRole('heading', { name: 'Overview', level: 1 })
     const contentColumn = screen.getByRole('main').closest('.riso-grain')!
     expect(contentColumn).not.toBeNull()
-    expect(contentColumn).toHaveClass('desk-sheet', 'bg-surface-canvas')
+    expect(contentColumn).toHaveClass('bg-surface-canvas')
+    expect(contentColumn.closest('[data-desk-sheet]')).toHaveClass('desk-sheet')
     expect(sidebar()).not.toHaveClass('border-r')
     expect(sidebar().closest('.riso-grain')).toBeNull()
   })
@@ -78,16 +79,17 @@ describe('sidebar and page structure', () => {
     expect(currentSidebarLinks()).toEqual([])
   })
 
-  it('opening an Agent config page directly: the sidebar expands its project and selects the Agent; Agent header More menu links back to Project Home', async () => {
+  it('opening the address of an Agent\'s config: the sidebar expands its project and selects the Agent, its config opens beside the conversation; the More menu links back to Project Home', async () => {
     const agent = makeAgent({ name: 'dev-helper' })
     server.use(...baseHandlers([agent]))
-    renderRoutes(routes, defaultAgentPath(agent.id, 'config'))
+    const { router } = renderRoutes(routes, defaultAgentPath(agent.id, 'config'))
     const list = await findProjectAgentsList()
     await waitFor(() => expect(within(list).getByRole('link', { name: /^dev-helper/ })).toHaveAttribute('aria-current', 'page'))
     expect(names()).toEqual(['LOOP NOW', 'test-project', 'dev-helper'])
     expect(hrefs()).toEqual(['/', project, `${project}/agents/${agent.id}`])
     expect(within(sidebar()).queryByRole('link', { name: /Inbox/ })).toBeNull()
-    expect(await screen.findByRole('link', { name: 'Config' })).toHaveAttribute('aria-current', 'page')
+    expect(await findPanelTab('Config')).toHaveAttribute('aria-selected', 'true')
+    expect(router.state.location.pathname).toBe(defaultAgentPath(agent.id, 'chat'))
     // Agent page header is one thin bar with no breadcrumb; details and back-to-project link live in the More menu.
     expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull()
     expect(screen.getByRole('heading', { name: 'dev-helper', level: 1 })).toBeInTheDocument()
@@ -135,18 +137,17 @@ describe('sidebar and page structure', () => {
     expect(within(sidebar()).queryByRole('link', { name: /Inbox/ })).toBeNull()
   })
 
-  it('opening the address of an Agent Inbox tab directly selects the Agent and shows the Inbox tab', async () => {
+  it('opening the address of an Agent\'s Inbox selects the Agent and opens its Inbox beside the conversation', async () => {
     const agent = makeAgent({ name: 'dev-helper' })
     server.use(http.get(apiUrl(`/agents/${agent.id}/inbox`), () => HttpResponse.json({ messages: [], nextCursor: null })), ...baseHandlers([agent]))
     renderRoutes(routes, `${defaultAgentsPath}/${agent.id}/inbox`)
     const list = await findProjectAgentsList()
     await waitFor(() => expect(within(list).getByRole('link', { name: /dev-helper/ })).toHaveAttribute('aria-current', 'page'))
-    const tabs = await screen.findByRole('navigation', { name: 'dev-helper' })
-    expect(within(tabs).getByRole('link', { name: 'Inbox' })).toHaveAttribute('aria-current', 'page')
-    expect(await screen.findByText('No Inbox messages yet.')).toBeInTheDocument()
+    expect(await findPanelTab('Inbox')).toHaveAttribute('aria-selected', 'true')
+    expect(await within(panel()).findByText('No Inbox messages yet.')).toBeInTheDocument()
   })
 
-  it('the Agent “Folder” tab sits between Config and Inbox and opens the one folder of this Agent', async () => {
+  it('opening the address of an Agent\'s folder opens the one folder of this Agent beside the conversation', async () => {
     const agent = makeAgent({ name: 'dev-helper' })
     const reads: string[] = []
     server.use(
@@ -158,15 +159,13 @@ describe('sidebar and page structure', () => {
       ...baseHandlers([agent]),
     )
     renderRoutes(routes, `${defaultAgentsPath}/${agent.id}/folder`)
-    const tabs = await screen.findByRole('navigation', { name: 'dev-helper' })
-    expect(within(tabs).getAllByRole('link').map((link) => link.textContent)).toEqual(['Chat', 'Config', 'Folder', 'Inbox'])
-    expect(within(tabs).getByRole('link', { name: 'Folder' })).toHaveAttribute('aria-current', 'page')
+    expect(await findPanelTab('Folder')).toHaveAttribute('aria-selected', 'true')
     expect(await screen.findByRole('tree', { name: 'File tree' })).toHaveTextContent("dev-helper's folder")
     expect(await within(screen.getByRole('region', { name: 'AGENTS.md' })).findByText('Working notes')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Pull from Git' })).toBeInTheDocument()
     expect(reads).toContain('')
-    // Full-bleed 2-pane explorer on the tab's sheet, with live counts/size and the folder note in the footer strip.
-    expect(document.querySelector('[data-file-manager]')?.closest('[data-sheet]')).not.toBeNull()
+    // Full-bleed 2-pane explorer in the panel, with live counts/size and the folder note in the footer strip.
+    expect(panel()).toContainElement(document.querySelector<HTMLElement>('[data-file-manager]'))
     const footer = document.querySelector('[data-folder-footer]')
     expect(footer).toHaveTextContent('0 folders · 1 file · 12 B')
     expect(footer).toHaveTextContent("dev-helper's folder: it works here")
@@ -343,12 +342,11 @@ describe('sidebar and page structure', () => {
     const projectLink = await within(projectsList).findByRole('link', { name: longProject.name })
     expect(projectLink.parentElement).toHaveClass('h-8')
     expect(projectLink.parentElement).not.toHaveClass('flex-wrap')
-    const projectLabel = within(projectLink).getByText(longProject.name)
-    expect(projectLabel).toHaveClass('min-w-0', 'flex-1', 'truncate')
-    expect(projectLabel).toHaveAttribute('title', longProject.name)
+    expect(projectLink).toHaveClass('min-w-0', 'truncate')
+    expect(projectLink).toHaveAttribute('title', longProject.name)
 
     const platformHeading = within(sidebar()).getByRole('heading', { name: 'Platform Agents' })
-    expect(platformHeading).toHaveClass('min-w-0', 'truncate')
+    expect(platformHeading).toHaveClass('truncate')
     expect(within(sidebar()).getByRole('button', { name: 'New platform Agent' })).toHaveClass('shrink-0')
 
     const accountButton = userMenuButton()
@@ -363,7 +361,7 @@ describe('Agent list', () => {
     server.use(...baseHandlers([a, b]))
     renderRoutes(routes, defaultAgentsPath)
     const list = await findProjectAgentsList()
-    await waitFor(() => expect(within(list).getAllByRole('link').map((link) => (link.querySelector('span[title]') ?? link).textContent)).toEqual(['dev-helper', 'Test Assistant']))
+    await waitFor(() => expect(within(list).getAllByRole('link').map((link) => (link.querySelector('[data-row-name]') ?? link).textContent)).toEqual(['dev-helper', 'Test Assistant']))
   })
 
   // jsdom does no layout, so we can only confirm that the scroll area is a positioning container; that the whole
@@ -400,7 +398,7 @@ describe('Agent list', () => {
     expect(itemA.querySelector('[data-status-spinner]')).not.toBeNull()
     // The server carries a lost session into a new one, so an older list row that still says missing shows nothing.
     expect(itemB).toHaveAttribute('data-tone', 'rest')
-    expect(itemB).toHaveTextContent('No messages yet')
+    expect(itemB).toHaveAccessibleName(/No messages yet/)
     busy = false
     focusManager.setFocused(false)
     focusManager.setFocused(true)

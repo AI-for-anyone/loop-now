@@ -1,4 +1,4 @@
-import { act, screen, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
@@ -33,9 +33,9 @@ describe('Chinese console', () => {
     const user = userEvent.setup()
     renderRoutes(routes, defaultAgentPath(agent.id, 'config'))
     const list = await within(sidebar()).findByRole('list', { name: 'test-project 的 Agent' })
-    const agentLink = await within(list).findByRole('link', { name: /^dev-helper/ })
-    await within(agentLink).findByTitle('运行时：本机的 Pi')
-    expect(sidebarLinks().map((link) => link.textContent)).toEqual(['LOOP NOW', 'test-project', 'dev-helper还没聊过'])
+    const agentLink = await within(list).findByRole('link', { name: /^dev-helper · 还没聊过/ })
+    await waitFor(() => expect(agentLink).toHaveAttribute('title', 'dev-helper\n还没聊过\nPi'))
+    expect(sidebarLinks().map((link) => link.textContent)).toEqual(['LOOP NOW', 'test-project', 'dev-helper'])
     const accountBtn = within(sidebar()).getByRole('button', { name: /^账号与设置：/ })
     expect(accountBtn).toBeInTheDocument()
     expect(screen.getByRole('separator', { name: '调整侧边栏宽度' })).toBeInTheDocument()
@@ -64,10 +64,12 @@ describe('Chinese console', () => {
     const list = await within(sidebar()).findByRole('list', { name: 'test-project 的 Agent' })
     expect(await within(list).findByRole('link', { name: /^a-busy · / })).toHaveAccessibleName(/^a-busy · 在忙 · 在跑 npm test/)
     const row = (name: string) => within(list).getByRole('link', { name: new RegExp(`^${name}`) })
-    expect(within(row('b-bg')).getByTitle(/2 个后台任务还在运行/)).toHaveAttribute('data-status', 'background')
-    expect(row('c-sleep').querySelector('[data-row-line]')).toHaveTextContent(/睡/)
+    expect(row('b-bg')).toHaveAttribute('title', expect.stringMatching(/^b-bg\n空闲，2 个后台任务还在运行\n/))
+    expect(row('b-bg').querySelector('[data-status="background"]')).not.toBeNull()
+    expect(row('c-sleep')).toHaveAccessibleName(/睡/)
     expect(row('c-sleep').querySelector('[data-status="sleep"]')).not.toBeNull()
-    expect(within(row('d-mgr')).getByTitle('项目 Manager')).toBeInTheDocument()
+    expect(row('d-mgr')).toHaveAccessibleName(/^d-mgr · Manager · /)
+    expect(row('d-mgr').querySelector('[data-manager]')).not.toBeNull()
   })
 
   it('overview sections and run status summary', async () => {
@@ -91,13 +93,17 @@ describe('Chinese console', () => {
     expect(screen.getByRole('button', { name: '发送' })).toHaveAttribute('title', '发送 (回车)')
   })
 
-  it('Agent header bar and More menu', async () => {
+  it('Agent header bar, More menu and the panel at the right', async () => {
     const agent = makeAgent({ name: 'dev-helper', address: 'test-org/test-project/dev-helper' })
     server.use(...baseHandlers([agent]))
     const user = userEvent.setup()
     renderRoutes(routes, defaultAgentPath(agent.id, 'config'))
-    const tabs = await screen.findByRole('navigation', { name: 'dev-helper' })
-    expect(within(tabs).getAllByRole('link').map((link) => link.textContent)).toEqual(['对话', '配置', '文件夹', '收件箱'])
+    const side = await screen.findByRole('region', { name: '右侧面板' })
+    expect(within(side).getByRole('tab', { name: '配置' })).toHaveAttribute('aria-selected', 'true')
+    await user.click(within(side).getByRole('button', { name: '新标签页' }))
+    for (const name of ['文件夹看和改它的文件', '配置Prompt、模型和工具', '收件箱发给它的消息']) expect(within(side).getByRole('button', { name })).toBeInTheDocument()
+    await user.click(within(side).getByRole('button', { name: '收起右侧' }))
+    expect(screen.getByRole('button', { name: '打开右侧' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '更多' }))
     const menu = await screen.findByRole('dialog', { name: 'Agent 信息' })
     expect(within(menu).getByText('Pi（本机）')).toBeInTheDocument()

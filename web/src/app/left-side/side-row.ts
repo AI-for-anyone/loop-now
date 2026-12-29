@@ -4,16 +4,26 @@ import type { RowState, TaskRowState } from './row-state'
 
 const text = t.leftSide
 
-// A row of the left side: a 32 px mark, two lines of text, and a column at the right; every row is 48 px high and every name starts on the
-// same line. What is selected is lighter, not colored.
-export const sideRowClass = (current: boolean, inset = 'px-2') =>
+// The left side is a tree. A heading (a project, what waits, the platform) starts at the edge: a 16 px mark, then its name. What belongs
+// to it hangs on a line under that mark: a 20 px mark, its name, and one status at the right. Every row is 32 px high.
+export const headingClass = 'grid h-8 w-full min-w-0 grid-cols-[16px_minmax(0,1fr)_auto] items-center gap-x-1 rounded-[8px] px-2 text-[13px] leading-5 font-semibold text-sidebar-fg'
+
+export const sideRowClass = (current: boolean) =>
   cn(
-    'grid h-12 w-full min-w-0 cursor-pointer grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-x-3 rounded-[8px] text-left outline-none focus-visible:shadow-focus',
-    inset,
-    current ? 'bg-sidebar-active-bg [box-shadow:inset_0_0_0_1px_var(--sheet-edge)]' : 'hover:bg-sidebar-hover',
+    'grid h-8 w-full min-w-0 cursor-pointer grid-cols-[20px_minmax(0,1fr)_auto] items-center gap-x-2 rounded-[8px] pr-2 pl-1.5 text-left outline-none focus-visible:shadow-focus',
+    current ? 'bg-sidebar-active-bg' : 'hover:bg-sidebar-hover',
   )
 
-// How long something waits or runs, or when it happened; null when the row shows no time.
+// The lines of the tree. treeListClass: the rows under a heading or under another row, whose line stands under the middle of its mark.
+// treeItemClass: one of them, with the piece of the line at its left; the last one ends the line with a corner.
+export const treeListClass = 'relative ml-[22px]'
+export const treeItemClass = (last: boolean) =>
+  cn(
+    'relative min-w-0 before:pointer-events-none before:absolute before:top-0 before:-left-1.5 before:h-4 before:w-1.5 before:rounded-bl-[5px] before:border-b before:border-l before:border-tree-line',
+    !last && 'after:pointer-events-none after:absolute after:top-0 after:-left-1.5 after:h-full after:w-px after:bg-tree-line',
+  )
+
+// How long something waits, or when it happened; null when there is no time to tell.
 export function statusTime({ tone, at }: RowState, now: number): string | null {
   if (at === null) return null
   return tone === 'wait' ? text.since(Math.max(0, now - Date.parse(at))) : text.when(at, now)

@@ -4,6 +4,23 @@
 
 User-facing changes in each version. The release pipeline takes the matching version's section as the GitHub Release notes (see `scripts/release/notes.sh`), followed by the Chinese section from CHANGELOG.zh-CN.md. A change does not edit this file: its notes are in its pull request description (see `.github/pull_request_template.md`), and `scripts/release/collect-pr-notes.sh` writes them into the version's section when a release is cut.
 
+## v0.8.1
+
+The console is calmer. The left side is a tree with thin lines, one line per row, and color only for what is at work or needs you. An Agent's config, folder, inbox and terminal open as tabs beside its conversation, together with the files a reply names, so the conversation stays on the screen. Coming from v0.8.0, v0.7.0 or v0.6.x, choose **Download and Update** in the menu bar or the console sidebar. Nothing changes in the database since v0.8.0.
+
+### A calmer left side (#270)
+
+- The left side is a tree: projects at the edge, their tasks and Agents on thin lines below them, one line each. Color is left for what matters: an amber dot waits for you, a blue ring is at work, a red dot went wrong. What an Agent is doing shows when you point at it.
+- The tasks of a project fold on their own. Folded, their line still shows a dot when one of them waits for you or is stuck.
+- Switching between your computers is in the account menu at the bottom left; the button at the top right of every page is gone.
+- Escape while you drag a row cancels the drag, and letting go afterwards no longer opens that Agent.
+
+### An Agent's pages open beside its conversation (#270)
+
+- Config, Folder, Inbox and the terminal open as tabs at the right, next to the files a reply names. The conversation stays where it is, with what you are writing in it.
+- "+" opens another tab. The button at the top right (⇧⌘B, or Ctrl+Shift+B) hides and shows them all, and nothing typed in them is lost. A tab with unsaved changes asks before it closes.
+- Both sides are one sheet with a thin line between them, instead of two cards.
+
 ## v0.8.0
 
 A feature release: the left side of the console is new. What waits for you stands on top and is answered on the spot, every Agent says in one line what it is doing, running tasks show how far they are, and Agents are little monsters whose faces show how they are doing. Overview, Tasks and Terminal are now in the menu at the bottom left. Coming from v0.7.0 or v0.6.x, choose **Download and Update** in the menu bar or the console sidebar; the database is updated by itself at the first start.

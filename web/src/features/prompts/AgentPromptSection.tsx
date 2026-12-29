@@ -72,8 +72,8 @@ function InheritedPrompt({ projectId, projectName }: { projectId: string; projec
 export function AgentPromptSection({ agent }: { agent: Schemas['Agent'] }) {
   const client = useQueryClient()
   const scope = useScope()
-  // Shares the Agent cache with the detail page; polling is added only through the Config tab's observer, without changing
-  // the Chat tab's strategy.
+  // Shares the Agent cache with the detail page; polling is added only through this page's observer, without changing the
+  // conversation's strategy.
   useAgent(agent.id, config.agentListPollMs)
   return (
     <Section id="prompt" title={t.prompts.sectionTitle}>

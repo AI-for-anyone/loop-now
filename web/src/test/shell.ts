@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import type { UserEvent } from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { onTestFinished } from 'vitest'
@@ -36,6 +36,53 @@ export const getProjectAgentsList = (projectName = defaultProject.name) =>
   within(sidebar()).getByRole('list', { name: t.shell.tree.projectAgents(projectName) })
 export const userMenuButton = (nav: HTMLElement = sidebar()) =>
   within(nav).getByRole('button', { name: /^Account and settings:/ })
+
+// The panel at the right of an Agent's conversation, one of its tabs, and one of the Agent's pages opened there as a person does it: the
+// button at the far right of the bar (or the "+" beside the tabs), then the page's card.
+export const panel = () => screen.getByRole('region', { name: t.filePanel.label })
+export const findPanelTab = async (name: string) => within(await screen.findByRole('region', { name: t.filePanel.label })).findByRole('tab', { name })
+export async function openInPanel(user: UserEvent, page: string) {
+  await user.click(await waitFor(() => screen.queryByRole('button', { name: t.filePanel.newTab }) ?? screen.getByRole('button', { name: t.filePanel.show })))
+  await user.click(await within(panel()).findByRole('button', { name: new RegExp(`^${page}`) }))
+}
+
+// How wide the window is until the test ends (1024 px by default). Set it before the console is rendered.
+export function setWindowWidth(width: number) {
+  const original = window.innerWidth
+  window.innerWidth = width
+  onTestFinished(() => {
+    window.innerWidth = original
+  })
+}
+
+// A window whose width can change during a test: media queries on the width follow it. Call it before the console is rendered; it returns
+// what makes the window another width.
+export function resizableWindow(width: number) {
+  const original = window.matchMedia
+  setWindowWidth(width)
+  const queries = new Set<{ query: string; onChange: (event: { matches: boolean }) => void }>()
+  const rem = (query: string, pattern: RegExp) => Number(pattern.exec(query)?.[1] ?? NaN) * 16
+  const matches = (query: string) => query.split(',').some((part) => window.innerWidth < rem(part, /^\s*\(width < ([\d.]+)rem\)/) || window.innerWidth >= rem(part, /^\s*\(min-width: ([\d.]+)rem\)/))
+  window.matchMedia = ((query: string) => ({
+    get matches() {
+      return matches(query)
+    },
+    media: query,
+    addEventListener: (_: string, onChange: (event: { matches: boolean }) => void) => queries.add({ query, onChange }),
+    removeEventListener: (_: string, onChange: (event: { matches: boolean }) => void) => {
+      for (const entry of queries) if (entry.onChange === onChange) queries.delete(entry)
+    },
+  })) as unknown as typeof window.matchMedia
+  onTestFinished(() => {
+    window.matchMedia = original
+  })
+  return (next: number) =>
+    act(() => {
+      window.innerWidth = next
+      for (const { query, onChange } of [...queries]) onChange({ matches: matches(query) })
+      window.dispatchEvent(new Event('resize'))
+    })
+}
 
 // The console as on an upright phone (every "(width < …)" query matches) until the test ends.
 export function actAsPhone() {
