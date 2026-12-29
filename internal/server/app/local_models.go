@@ -22,7 +22,8 @@ func runtimeListsProvider(runtime, provider string) bool {
 	return agentruntime.ForProvider(provider).ID == runtime
 }
 
-// firstReadTimeout bounds the wait for Pi's and Claude Code's model lists at startup, before anything is dispatched.
+// firstReadTimeout bounds the wait for a local CLI's first model list since the start: at startup, before anything is
+// dispatched, for Pi's and Claude Code's; for the others' by whoever needs a model that is not listed yet.
 const firstReadTimeout = 15 * time.Second
 
 // localModelRefresher reads a local CLI's model list once at startup (unless it was read already), then every interval

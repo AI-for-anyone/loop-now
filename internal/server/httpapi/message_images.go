@@ -27,27 +27,34 @@ func (s *Server) imageIDs(raw json.RawMessage) ([]uuid.UUID, error) {
 	}
 	return ids, nil
 }
-func (s *Server) imageModel(ctx context.Context, owner store.ImageOwner) error {
-	var provider, model string
+
+// imageOwnerModel is the model that will get an image of this owner.
+func (s *Server) imageOwnerModel(ctx context.Context, owner store.ImageOwner) (provider, model string, err error) {
 	if owner.TaskID == uuid.Nil {
 		a, e := s.Store.GetAgent(ctx, owner.AgentID)
-		if e != nil {
-			return e
-		}
-		provider, model = a.ModelProvider, a.ModelID
-	} else {
-		inst, e := s.Store.TaskInstance(ctx, owner.RuntimeID)
-		if e != nil {
-			return e
-		}
-		if inst.TaskID != owner.TaskID || inst.AgentID != owner.AgentID {
-			return apperr.NotFound("Task instance")
-		}
-		snap, e := taskruntime.Decode(inst.Snapshot)
-		if e != nil {
-			return apperr.Invalid("images", "The task instance's configuration is unavailable, so image support cannot be checked.")
-		}
-		provider, model = snap.Configuration().Provider, snap.Configuration().ModelID
+		return a.ModelProvider, a.ModelID, e
+	}
+	inst, e := s.Store.TaskInstance(ctx, owner.RuntimeID)
+	if e != nil {
+		return "", "", e
+	}
+	if inst.TaskID != owner.TaskID || inst.AgentID != owner.AgentID {
+		return "", "", apperr.NotFound("Task instance")
+	}
+	snap, e := taskruntime.Decode(inst.Snapshot)
+	if e != nil {
+		return "", "", apperr.Invalid("images", "The task instance's configuration is unavailable, so image support cannot be checked.")
+	}
+	return snap.Configuration().Provider, snap.Configuration().ModelID, nil
+}
+
+func (s *Server) imageModel(ctx context.Context, owner store.ImageOwner) error {
+	provider, model, err := s.imageOwnerModel(ctx, owner)
+	if err == nil && s.Models.AwaitModel(ctx, provider, model) {
+		provider, model, err = s.imageOwnerModel(ctx, owner)
+	}
+	if err != nil {
+		return err
 	}
 	if !s.Models.SupportsImages(provider, model) {
 		return apperr.Invalid("imageIds", "The selected model does not support images, so the message was not sent. Choose a model that supports images.")

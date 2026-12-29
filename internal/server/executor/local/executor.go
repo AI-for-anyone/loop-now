@@ -359,6 +359,21 @@ func (e *Executor) event(agentID uuid.UUID, runID *uuid.UUID, typ string, data m
 
 // ---- Execute ----
 
+// runSnapshot reads the settings a run starts with. Right after the server's start the CLI may not have listed its models
+// yet: then it waits for the list and takes the settings as they are by then.
+func (e *Executor) runSnapshot(ctx context.Context, agentID uuid.UUID) (agentconfig.Snapshot, error) {
+	for {
+		snap, err := e.src.ExecutionSnapshot(ctx, agentID)
+		notListed := (*modelcatalog.NotListedError)(nil)
+		if !errors.As(err, &notListed) || e.o.Models == nil || !e.o.Models.AwaitModel(ctx, notListed.Provider, notListed.ModelID) {
+			return snap, err
+		}
+		if ctx.Err() != nil {
+			return agentconfig.Snapshot{}, ctx.Err()
+		}
+	}
+}
+
 // Execute implements executor.Executor.
 func (e *Executor) Execute(ctx context.Context, req executor.Request, sink executor.Sink) (executor.Result, error) {
 	runCtx, cancel := context.WithCancel(ctx)
@@ -381,7 +396,10 @@ func (e *Executor) Execute(ctx context.Context, req executor.Request, sink execu
 		return e.executeFollowUp(runCtx, r, req, sink)
 	}
 
-	snap, err := e.src.ExecutionSnapshot(runCtx, req.AgentID)
+	snap, err := e.runSnapshot(runCtx, req.AgentID)
+	if err != nil && r.interrupted.Load() {
+		return executor.Result{Outcome: executor.OutcomeInterrupted}, nil
+	}
 	if errors.Is(err, agentconfig.ErrCredentialUnavailable) {
 		return failed(executor.ErrCredentialUnavailable, "Some of this Agent's credentials are unavailable or need to be entered again. Enter them again and try again.", 0), nil
 	}
@@ -402,8 +420,15 @@ func (e *Executor) Execute(ctx context.Context, req executor.Request, sink execu
 	} else if blocked {
 		return failed(executor.ErrPluginBlocked, reason, snap.ConfigVersion), nil
 	}
-	if len(req.Images) > 0 && !e.o.Models.SupportsImages(snap.Provider, snap.ModelID) {
-		return failed(executor.ErrImageUnsupported, "The model selected for this turn does not support images. The images were not sent.", snap.ConfigVersion), nil
+	if len(req.Images) > 0 {
+		// A task's step runs the model its task was made with, which nobody has looked for in the catalog yet.
+		e.o.Models.AwaitModel(runCtx, snap.Provider, snap.ModelID)
+		if r.interrupted.Load() {
+			return executor.Result{Outcome: executor.OutcomeInterrupted, ConfigVersion: snap.ConfigVersion}, nil
+		}
+		if !e.o.Models.SupportsImages(snap.Provider, snap.ModelID) {
+			return failed(executor.ErrImageUnsupported, "The model selected for this turn does not support images. The images were not sent.", snap.ConfigVersion), nil
+		}
 	}
 	// Dynamic Lark credentials must never reach the legacy bot/direct launch
 	// path. Keep this closed until the concrete captured-scope runtime factory

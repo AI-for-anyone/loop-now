@@ -213,6 +213,20 @@ func (s *Service) Create(ctx context.Context, p auth.Principal, in taskmodel.Cre
 			return nil, err
 		}
 	}
+	agents := []uuid.UUID{}
+	for _, step := range in.Workflow.Steps {
+		if !slices.Contains(agents, step.AgentID) {
+			agents = append(agents, step.AgentID)
+		}
+	}
+	slices.SortFunc(agents, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
+	// Right after the server's start a CLI may not have listed its models yet. That is waited for here, before the
+	// transaction begins.
+	for _, id := range agents {
+		if agent, err := s.Store.GetAgent(ctx, id); err == nil { // the capture below says what is wrong with it
+			s.Config.Models.AwaitModel(ctx, agent.ModelProvider, agent.ModelID)
+		}
+	}
 	action := bodyAction(p, in.ActionID, "createTask", in)
 	out, err := s.Store.CreateTask(ctx, *a.ProjectID, p.ID, *action, func(tx *db.Tx) (taskmodel.Record, []store.TaskInstance, error) {
 
@@ -240,13 +254,6 @@ func (s *Service) Create(ctx context.Context, p auth.Principal, in taskmodel.Cre
 			return taskmodel.Record{}, nil, e
 		}
 		instances := []store.TaskInstance{}
-		agents := []uuid.UUID{}
-		for _, step := range in.Workflow.Steps {
-			if !slices.Contains(agents, step.AgentID) {
-				agents = append(agents, step.AgentID)
-			}
-		}
-		slices.SortFunc(agents, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
 		for _, aid := range agents {
 			runtimeID := uuid.Must(uuid.NewV7())
 			capture, e := s.Store.CaptureTaskAgent(ctx, tx, aid, runtimeID, project, credentialRevision)

@@ -21,8 +21,10 @@ type Registry struct {
 	local map[string][]Provider
 	// unlisted are the kept models, by provider id and model id: when the CLI first left each out.
 	unlisted map[string]map[string]time.Time
-	now      func() time.Time
-	inUse    func(provider, modelID string) bool
+	// first are the first lists since the start, by runtime id (see ExpectFirstList).
+	first map[string]*firstList
+	now   func() time.Time
+	inUse func(provider, modelID string) bool
 }
 
 // NewRegistry makes a registry with the runtimes' providers and the fixed providers of initial (nil: none).

@@ -95,7 +95,7 @@
 // FAKECODEX_MODELS (JSON array) replaces the model list, and so does $CODEX_HOME/.fakecodex-models.json; when
 // $CODEX_HOME/.fakecodex-revoked exists, model/list logs to stderr, as Codex 0.167.0 does, that refreshing the list
 // online was rejected (401 token_revoked) and answers from its cache; when $CODEX_HOME/.fakecodex-models-fail exists,
-// model/list answers an error.
+// model/list answers an error; while $CODEX_HOME/.fakecodex-models-wait exists, it does not answer.
 //
 // Like Codex 0.172, every command but --version refuses to run when CODEX_HOME is set to a folder that does not exist.
 package main
@@ -365,6 +365,12 @@ func (s *server) request(id json.RawMessage, method string, raw json.RawMessage)
 		}
 		s.result(id, map[string]any{"userAgent": "fakecodex/" + version(), "codexHome": codexHome(), "platformFamily": "unix", "platformOs": "macos"})
 	case "model/list":
+		for {
+			if _, err := os.Stat(filepath.Join(codexHome(), ".fakecodex-models-wait")); err != nil {
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
 		if _, err := os.Stat(filepath.Join(codexHome(), ".fakecodex-models-fail")); err == nil {
 			s.fail(id, -32603, "failed to load models")
 			return
