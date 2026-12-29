@@ -5,18 +5,19 @@ import { useEffect, useRef } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Schemas } from '@/api/client'
 import { routes } from '@/app/routes'
-import { apiUrl, context, defaultAgentPath, makeAgent } from '@/test/api'
+import { apiUrl, context, defaultAgentPath, errorBody, makeAgent } from '@/test/api'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
-import { baseHandlers, openInPanel, panel, setWindowWidth, sidebar } from '@/test/shell'
+import { actAsPhone, baseHandlers, openInPanel, panel, setWindowWidth, sidebar } from '@/test/shell'
 import type { TerminalStatus } from './TerminalView'
 
 // The screen itself (xterm) cannot draw in jsdom: a stand-in shows which terminal it is and lets a test set its connection state.
 const statusSetters = new Map<string, (status: TerminalStatus) => void>()
 vi.mock('./TerminalView', () => ({
-  TerminalView: ({ terminal, active, takesFocus, onStatus }: { terminal: Schemas['Terminal']; active: boolean; takesFocus: () => boolean; onStatus: (status: TerminalStatus) => void }) => {
+  TerminalView: ({ terminal, active, takesFocus, onStatus, handleRef }: { terminal: Schemas['Terminal']; active: boolean; takesFocus: () => boolean; onStatus: (status: TerminalStatus) => void; handleRef: (handle: { focus: () => void }) => void }) => {
     statusSetters.set(terminal.id, onStatus)
     const shell = useRef<HTMLTextAreaElement>(null)
+    useEffect(() => handleRef({ focus: () => shell.current?.focus() }))
     // As the real one: once it is the chosen terminal.
     useEffect(() => {
       if (active && takesFocus()) shell.current?.focus()
@@ -28,7 +29,7 @@ vi.mock('./TerminalView', () => ({
 
 const make = (number: number, patch: Partial<Schemas['Terminal']> = {}): Schemas['Terminal'] => ({
   id: `01900000-0000-7000-8000-00000000000${number}`, number, name: null, title: null, state: 'running', createdAt: '2026-12-07T08:00:00Z',
-  lastUsedAt: '2026-12-07T08:00:00Z', openedBy: { kind: 'computer', deviceId: null, deviceName: null }, viewers: 0, cols: 80, rows: 24,
+  lastUsedAt: '2026-12-07T08:00:00Z', openedBy: { kind: 'computer', deviceId: null, deviceName: null }, agentId: null, viewers: 0, cols: 80, rows: 24,
   endedAt: null, endReason: null, exitCode: null, ...patch,
 })
 
@@ -37,13 +38,19 @@ function terminalServer(terminals: Schemas['Terminal'][], access: Schemas['Termi
   const created: Schemas['TerminalCreate'][] = []
   const closed: string[] = []
   const renamed: unknown[] = []
+  const refuse: { code: Schemas['ErrorCode'] | null } = { code: null }
+  const end = (id: string) => {
+    list = list.map((item) => (item.id === id ? { ...item, state: 'ended', endReason: 'exited', exitCode: 0 } : item))
+  }
   server.use(
     ...baseHandlers([]),
     http.get(apiUrl('/terminal-access'), () => HttpResponse.json(access)),
     http.get(apiUrl('/terminals'), () => HttpResponse.json({ terminals: list, max: 2 })),
     http.post(apiUrl('/terminals'), async ({ request }) => {
       created.push((await request.json().catch(() => ({}))) as Schemas['TerminalCreate'])
-      const terminal = make(list.length + 1)
+      const agentId = created.at(-1)?.agentId ?? null
+      if (refuse.code) return HttpResponse.json(errorBody(refuse.code), { status: 409 })
+      const terminal = make(list.length + 1, { agentId })
       list = [...list, terminal]
       return HttpResponse.json(terminal, { status: 201 })
     }),
@@ -59,32 +66,104 @@ function terminalServer(terminals: Schemas['Terminal'][], access: Schemas['Termi
       return new HttpResponse(null, { status: 204 })
     }),
   )
-  return { created, closed, renamed }
+  return { created, closed, renamed, refuse, end }
 }
 
 beforeEach(() => statusSetters.clear())
 
 describe('Terminal page', () => {
-  it('also opens beside a conversation, where the address stays that of the conversation', async () => {
-    const calls = terminalServer([make(1, { name: 'build' }), make(2, { name: 'logs' })])
+  const allowed = () => http.get(apiUrl('/terminal-access'), () => HttpResponse.json({ allowed: true, reason: null }))
+
+  it("beside a conversation it shows the Agent's own terminals, and the address stays that of the conversation", async () => {
     const agent = makeAgent({ name: 'dev-helper' })
-    server.use(...baseHandlers([agent]), http.get(apiUrl('/terminal-access'), () => HttpResponse.json({ allowed: true, reason: null })))
+    const calls = terminalServer([make(1, { name: 'build', agentId: agent.id }), make(2, { name: 'logs', agentId: agent.id }), make(3, { name: 'of another' }), make(4, { name: 'done', agentId: agent.id, state: 'ended', endReason: 'exited' })])
+    server.use(...baseHandlers([agent]), allowed())
     const user = userEvent.setup()
     const { router } = renderRoutes(routes, defaultAgentPath(agent.id, 'chat'))
     await openInPanel(user, 'Terminal')
     const side = within(panel())
     expect(await side.findByRole('tab', { name: 'build', selected: true })).toBeInTheDocument()
+    expect(side.queryByRole('tab', { name: 'of another' })).toBeNull()
     await user.click(side.getByRole('tab', { name: 'logs' }))
     expect(side.getByRole('tab', { name: 'logs', selected: true })).toBeInTheDocument()
     expect(side.getByTestId('screen-01900000-0000-7000-8000-000000000002')).toBeInTheDocument()
+    // Opened again: the one that was chosen.
+    await user.click(screen.getByRole('textbox', { name: 'Message' }))
+    await openInPanel(user, 'Terminal')
+    await waitFor(() => expect(side.getByTestId('screen-01900000-0000-7000-8000-000000000002')).toHaveFocus())
+    expect(side.getByRole('tab', { name: 'logs', selected: true })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe(defaultAgentPath(agent.id, 'chat'))
     expect(calls.created).toHaveLength(0)
   })
 
+  it('starts one for the Agent when none of its own runs, one only, and a new one after that has ended', async () => {
+    const agents = [makeAgent({ name: 'dev-helper' }), makeAgent({ name: 'second' })]
+    const calls = terminalServer([make(1, { name: 'of another' })])
+    server.use(...baseHandlers(agents), allowed())
+    const user = userEvent.setup()
+    const { router } = renderRoutes(routes, defaultAgentPath(agents[0].id, 'chat'))
+    await openInPanel(user, 'Terminal')
+    const tab = (name: string) => within(panel()).findByRole('tab', { name, selected: true })
+    await tab('Terminal 2')
+    const hasCursor = () => waitFor(() => expect(screen.getByTestId('screen-01900000-0000-7000-8000-000000000002')).toHaveFocus())
+    await hasCursor()
+    await user.click(screen.getByRole('textbox', { name: 'Message' }))
+    await openInPanel(user, 'Terminal')
+    await hasCursor()
+    await tab('Terminal 2')
+    expect(calls.created).toEqual([{ agentId: agents[0].id }])
+
+    // Coming back to the Agent starts none, though its shell has ended; opening the page does.
+    calls.end('01900000-0000-7000-8000-000000000002')
+    await act(() => router.navigate(defaultAgentPath(agents[1].id, 'chat')))
+    await screen.findByRole('heading', { level: 1, name: 'second' })
+    await act(() => router.navigate(defaultAgentPath(agents[0].id, 'chat')))
+    await tab('Terminal 2')
+    expect(calls.created).toHaveLength(1)
+    await openInPanel(user, 'Terminal')
+    await tab('Terminal 3')
+    expect(calls.created).toEqual([{ agentId: agents[0].id }, { agentId: agents[0].id }])
+  })
+
+  it("says so when the Agent's folder is gone, and leads to the other terminals when there are too many", async () => {
+    const agent = makeAgent({ name: 'dev-helper' })
+    const calls = terminalServer([])
+    calls.refuse.code = 'working_folder_missing'
+    server.use(...baseHandlers([agent]), allowed())
+    const user = userEvent.setup()
+    renderRoutes(routes, defaultAgentPath(agent.id, 'chat'))
+    await openInPanel(user, 'Terminal')
+    expect(await within(panel()).findByText(/working folder is gone/)).toBeInTheDocument()
+    expect(within(panel()).queryByRole('link', { name: 'See all terminals' })).toBeNull()
+    expect(calls.created).toHaveLength(1)
+
+    calls.refuse.code = 'terminal_limit'
+    await user.click(within(panel()).getByRole('button', { name: 'Open a terminal' }))
+    expect(await within(panel()).findByRole('link', { name: 'See all terminals' })).toHaveAttribute('href', '/terminal')
+    calls.refuse.code = null
+    await user.click(within(panel()).getByRole('button', { name: 'Open a terminal' }))
+    expect(await within(panel()).findByRole('tab', { name: 'Terminal 1', selected: true })).toBeInTheDocument()
+  })
+
+  it('on a phone it is a page of its own; closing its last terminal starts no other one', async () => {
+    actAsPhone()
+    const agent = makeAgent({ name: 'dev-helper' })
+    const calls = terminalServer([])
+    server.use(...baseHandlers([agent]), allowed())
+    const user = userEvent.setup()
+    const { router } = renderRoutes(routes, defaultAgentPath(agent.id, 'terminal'))
+    await screen.findByRole('tab', { name: 'Terminal 1', selected: true })
+    expect(router.state.location.pathname).toBe(defaultAgentPath(agent.id, 'terminal'))
+    await user.click(screen.getByRole('button', { name: 'Close Terminal 1' }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Close terminal' }))
+    expect(await screen.findByRole('button', { name: 'Open a terminal' })).toBeInTheDocument()
+    expect(calls.created).toHaveLength(1)
+  })
+
   it('beside a conversation the shell gets the cursor when its tab is opened, and not when one comes back to the Agent, which still shows the terminal that was chosen', async () => {
     setWindowWidth(1600)
-    terminalServer([make(1, { name: 'build' }), make(2, { name: 'logs' })])
     const agents = [makeAgent({ name: 'dev-helper' }), makeAgent({ name: 'second' })]
+    terminalServer([make(1, { name: 'build', agentId: agents[0].id }), make(2, { name: 'logs', agentId: agents[0].id })])
     server.use(...baseHandlers(agents), http.get(apiUrl('/terminal-access'), () => HttpResponse.json({ allowed: true, reason: null })))
     const user = userEvent.setup()
     const { router } = renderRoutes(routes, defaultAgentPath(agents[0].id, 'chat'))
@@ -107,17 +186,6 @@ describe('Terminal page', () => {
     await act(() => router.navigate(defaultAgentPath(agents[0].id, 'chat'), { state: { focusMessage: true } }))
     await shell(2)
     expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus()
-  })
-
-  it('beside a conversation the first terminal gets the cursor, though its button is gone', async () => {
-    terminalServer([])
-    const agent = makeAgent({ name: 'dev-helper' })
-    server.use(...baseHandlers([agent]), http.get(apiUrl('/terminal-access'), () => HttpResponse.json({ allowed: true, reason: null })))
-    const user = userEvent.setup()
-    renderRoutes(routes, defaultAgentPath(agent.id, 'chat'))
-    await openInPanel(user, 'Terminal')
-    await user.click(await within(panel()).findByRole('button', { name: 'Open a terminal' }))
-    await waitFor(() => expect(screen.getByRole('textbox', { name: 'shell' })).toHaveFocus())
   })
 
   it('says why it cannot be used, with the way to turn it on here', async () => {

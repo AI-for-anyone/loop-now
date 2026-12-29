@@ -20,6 +20,7 @@ type term struct {
 	number    int
 	createdAt time.Time
 	openedBy  Actor
+	agentID   *uuid.UUID
 
 	// Set once by Create before the loops start.
 	cmd    *exec.Cmd
@@ -72,7 +73,7 @@ func (t *term) info() Info {
 
 func (t *term) infoLocked() Info {
 	i := Info{ID: t.id, Number: t.number, Name: t.name, Title: t.title, State: StateRunning, CreatedAt: t.createdAt, LastUsedAt: t.lastUsed,
-		OpenedBy: t.openedBy, Viewers: len(t.viewers), Cols: t.cols, Rows: t.rows}
+		OpenedBy: t.openedBy, AgentID: t.agentID, Viewers: len(t.viewers), Cols: t.cols, Rows: t.rows}
 	if t.ended {
 		at, reason := t.endedAt, t.endReason
 		i.State, i.EndedAt, i.EndReason, i.ExitCode = StateEnded, &at, &reason, t.exit

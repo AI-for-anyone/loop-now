@@ -10,7 +10,7 @@ import { agentParty, consoleParty, externalParty, fakeInbox, makeIdentity, makeI
 import { FakeIntersectionObserver } from '@/test/intersection-observer'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
-import { baseHandlers, findProjectAgentsList, resizableWindow, setWindowWidth, sidebar, userMenuButton } from '@/test/shell'
+import { baseHandlers, findProjectAgentsList, openInPanel, resizableWindow, setWindowWidth, sidebar, userMenuButton } from '@/test/shell'
 import { makeTaskDetail, taskListHandler } from '@/test/tasks'
 
 type Message = Schemas['InboxMessage']
@@ -323,6 +323,22 @@ describe('Rows of tasks', () => {
     await user.click(await screen.findByRole('button', { name: /^Active tasks of/ }))
     await waitFor(() => expect(heading).not.toHaveAttribute('aria-current'))
     expect(screen.getByRole('link', { name: /^#7 The new left side/ })).toHaveAttribute('aria-current', 'page')
+  })
+})
+
+describe('Projects under each other', () => {
+  it('an open one stands right under a folded one; only what comes after an open one keeps a little distance', async () => {
+    const names = ['folded-1', 'open-1', 'folded-2', 'open-2', 'open-3']
+    const projects = names.map((name) => makeProject({ name }))
+    setup({
+      projects,
+      expanded: projects.filter((one) => one.name.startsWith('open')).map((one) => one.id),
+      handlers: projects.map((one) => http.get(apiUrl(`/projects/${one.id}/agents`), () => HttpResponse.json({ agents: [] }))),
+    })
+    const list = await within(sidebar()).findByRole('list', { name: 'Projects' })
+    await waitFor(() => expect(list.querySelectorAll(':scope > li')).toHaveLength(5))
+    const items = [...list.querySelectorAll(':scope > li')]
+    expect(items.map((item) => /(?:^| )pt-(\d+)/.exec(item.className)?.[1] ?? '0')).toEqual(['0', '0', '2', '0', '2'])
   })
 })
 
@@ -858,7 +874,7 @@ describe('A reply is seen', () => {
     setWindowWidth(1600)
     const { seen } = await openChat(false)
     const press = async (name: string) => userEvent.click(await screen.findByRole('button', { name }))
-    await press('Open side panel')
+    await openInPanel(userEvent.setup(), 'Config')
     await press('Fill area')
     vi.mocked(document.hasFocus).mockReturnValue(true)
     window.dispatchEvent(new Event('focus'))

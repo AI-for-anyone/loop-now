@@ -22,7 +22,7 @@ const content: Record<PanelPageKind, () => ReactNode> = {
   terminal: () => <LazyTerminalPanel />,
 }
 
-// What an Agent's address shows. The conversation always stays; the Agent's settings, folder and inbox open beside it, in the panel, and
+// What an Agent's address shows. The conversation always stays; the Agent's settings, folder, inbox and terminal open beside it, in the panel, and
 // so do links to their addresses. A phone's window has room for one page, so there each address is a page of its own.
 // All of the Agent's routes use this one element: going from one to another keeps what is there as it is.
 export function AgentPage() {
@@ -77,10 +77,10 @@ export function AgentPage() {
 // narrow as a phone: what is typed in it is not lost. tab: its tab in the panel; without one it has the window's address.
 function OpenPage({ kind, tab, place, shown }: { kind: PanelPageKind; tab: PageTab | undefined; place: HTMLElement | null; shown: boolean }) {
   const { setAddress, setDirty } = useFilePanel()!
-  const { address, visit } = tab ?? {}
+  const { address, visit, opened } = tab ?? {}
   const value = useMemo<PanelPage | null>(
-    () => (address && visit !== undefined ? { address, visit, setAddress: (next) => setAddress(kind, next) } : null),
-    [address, visit, kind, setAddress],
+    () => (address && visit !== undefined && opened !== undefined ? { address, visit, opened, setAddress: (next) => setAddress(kind, next) } : null),
+    [address, visit, opened, kind, setAddress],
   )
   const setUnsaved = useCallback((unsaved: boolean) => setDirty(kind, unsaved), [kind, setDirty])
   return (

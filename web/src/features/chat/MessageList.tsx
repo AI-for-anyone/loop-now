@@ -3,7 +3,7 @@ import { CutLine } from '@/components/CutLine'
 import { MessageImages } from '@/features/images/MessageImages'
 import { UserChatBubble, AgentChatReply } from './ChatBubble'
 import { CLIUpdateStamp, SleepWakeStamp } from './PlatformStamp'
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Schemas } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { config } from '@/config'
@@ -26,6 +26,7 @@ import { stopBackgroundTask } from '@/api/background-tasks'
 import { useRuntimeLookup } from '@/lib/runtime'
 import { MessageRuler } from './MessageRuler'
 import { turnPreview, useVisibleTurns } from './ruler'
+import { heldAt, readingPlace, scrollTopOf, type HeldElement, type ReadingPlace } from './reading-place'
 import { getChatScrollTop, setChatScrollTop } from './draft-store'
 import { useMarkSeen } from './use-mark-seen'
 import { FoldToggleContext } from './long-message-fold'
@@ -335,6 +336,13 @@ export function MessageList({
   }
   const lastScrollTop = useRef(0)
   const rulerJump = useRef<number | null>(null)
+  // What the person is reading, what is held in its place since the width changed, how wide the conversation is, and the position set
+  // to show the place again (see keepPlace).
+  const place = useRef<ReadingPlace | null>(null)
+  const held = useRef<HeldElement | null>(null)
+  const shownWidth = useRef<number | null>(null)
+  const keptTop = useRef<number | null>(null)
+  const keptHeight = useRef(0)
   const visibleTurns = useVisibleTurns(container, content, turns.map((turn) => turn.run.id).join(','))
 
   // Keep the current position after loading earlier messages; when at the bottom, follow new content.
@@ -364,6 +372,7 @@ export function MessageList({
     if (!target) return
     located.current = locate.key
     pendingRestore.current = null
+    held.current = null
     const taskId = locate.taskId
     const chip = taskId === null ? undefined : Array.from(target.querySelectorAll<HTMLElement>('[data-background-tasks]')).find((node) => node.dataset.backgroundTasks!.split(' ').includes(taskId))
     const base = el.getBoundingClientRect().top - el.scrollTop
@@ -417,13 +426,51 @@ export function MessageList({
     return () => clearTimeout(timer)
   }, [taskMark])
 
+  // The conversation got narrower or wider: the person goes on reading the same text. The place is not taken anew from the result, so
+  // opening and closing a page beside the conversation any number of times ends where it began. Until the person scrolls it is held
+  // while the content settles: long messages fold only after they are measured at the new width. True when it set the position.
+  const keepPlace = useCallback(() => {
+    const el = container.current
+    // Not shown at the moment: there is nothing to measure.
+    if (!el || el.clientWidth === 0) return false
+    if (el.clientWidth !== shownWidth.current) {
+      held.current = shownWidth.current !== null && place.current ? heldAt(el, place.current) : null
+      shownWidth.current = el.clientWidth
+    }
+    const top = stickToBottom.current || !held.current ? null : scrollTopOf(el, held.current)
+    if (top === null) return false
+    scrollTo(el, top, lastScrollTop)
+    keptTop.current = lastScrollTop.current
+    keptHeight.current = el.scrollHeight
+    if (targetRunId === null) setChatScrollTop(agent.id, lastScrollTop.current)
+    return true
+  }, [agent.id, targetRunId])
+
+  // The person's own hand on the conversation ends it, before the scroll event comes.
+  useEffect(() => {
+    const el = container.current
+    if (!el) return
+    const release = () => {
+      held.current = null
+    }
+    const events = ['wheel', 'touchmove', 'pointerdown', 'keydown'] as const
+    for (const name of events) el.addEventListener(name, release, { passive: true })
+    return () => {
+      for (const name of events) el.removeEventListener(name, release)
+    }
+  }, [])
+
+  const onResize = useEffectEvent(() => {
+    const el = container.current
+    if (!el || keepPlace()) return
+    if (stickToBottom.current) scrollTo(el, el.scrollHeight, lastScrollTop)
+  })
+
   useEffect(() => {
     const el = container.current
     const inner = content.current
     if (!el || !inner || typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(() => {
-      if (stickToBottom.current) scrollTo(el, el.scrollHeight, lastScrollTop)
-    })
+    const observer = new ResizeObserver(() => onResize())
     observer.observe(el)
     observer.observe(inner)
     return () => observer.disconnect()
@@ -437,6 +484,7 @@ export function MessageList({
     const el = container.current
     if (!el) return
     pendingRestore.current = null
+    held.current = null
     if (!opened && el.scrollHeight - el.scrollTop - el.clientHeight < 80) {
       if (hasNewer) return
       stickToBottom.current = true
@@ -446,6 +494,7 @@ export function MessageList({
       return
     }
     stickToBottom.current = false
+    if (content.current) place.current = readingPlace(el, content.current)
     setScrolledUp(true)
     if (targetRunId === null) setChatScrollTop(agent.id, el.scrollTop)
   }, [agent.id, targetRunId, hasNewer])
@@ -473,6 +522,14 @@ export function MessageList({
   const onScroll = () => {
     const el = container.current
     if (!el) return
+    // Less text to scroll after a change of width moves the position by itself, and this event comes before the observer's. The same
+    // when long messages fold a moment later.
+    if ((el.clientWidth !== shownWidth.current || (held.current && el.scrollHeight !== keptHeight.current)) && keepPlace()) return
+    // The event of a position set by keepPlace: the person has not moved.
+    const kept = keptTop.current !== null && Math.abs(el.scrollTop - keptTop.current) < 1
+    keptTop.current = null
+    if (kept) return
+    held.current = null
     const jumped = rulerJump.current !== null && el.scrollTop === rulerJump.current
     rulerJump.current = null
     const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80
@@ -491,6 +548,7 @@ export function MessageList({
       setChatScrollTop(agent.id, el.scrollTop)
     }
     lastScrollTop.current = el.scrollTop
+    place.current = !stickToBottom.current && content.current ? readingPlace(el, content.current) : null
     if (el.scrollTop < 80 && !jumped) loadOlder()
   }
 
@@ -499,6 +557,7 @@ export function MessageList({
     const target = Array.from(content.current?.children ?? []).find((child) => child instanceof HTMLElement && child.dataset.runId === runId)
     if (!el || !target) return
     pendingRestore.current = null
+    held.current = null
     stickToBottom.current = false
     scrollTo(el, el.scrollTop + target.getBoundingClientRect().top - el.getBoundingClientRect().top - 24, lastScrollTop)
     rulerJump.current = lastScrollTop.current
@@ -510,6 +569,7 @@ export function MessageList({
     const el = container.current
     if (!el) return
     pendingRestore.current = null
+    held.current = null
     stickToBottom.current = true
     scrollTo(el, el.scrollHeight, lastScrollTop)
     setScrolledUp(false)
