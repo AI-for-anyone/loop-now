@@ -624,8 +624,12 @@ func (c *Client) update(params json.RawMessage, at time.Time) {
 		var in struct {
 			Command     any    `json:"command"`
 			CommandLine string `json:"CommandLine"`
+			ToolName    string `json:"tool_name"`
 		}
 		_ = json.Unmarshal(u.RawInput, &in)
+		if name == "use_tool" && in.ToolName != "" {
+			name = in.ToolName // Grok calls an MCP server's tool, <server>__<tool>, through its own use_tool (2.0.25)
+		}
 		command := commandText(in.Command)
 		if command == "" {
 			command = in.CommandLine

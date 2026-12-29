@@ -85,6 +85,53 @@ func TestTheModelIsToldOfEveryField(t *testing.T) {
 	}
 }
 
+// A CLI may check a call against the listed schema before it passes it on, and refuse a field the schema does not name
+// where the schema does not say that there are more (agy 1.5.20). Most fields of an element are only in a sentence, so
+// the schemas have to say it, or such an Agent can neither colour nor change anything.
+func TestAClientThatRefusesUnlistedFieldsPassesEveryInputOn(t *testing.T) {
+	var closed func(v any)
+	closed = func(v any) {
+		switch v := v.(type) {
+		case map[string]any:
+			for _, in := range v {
+				closed(in)
+			}
+			if _, says := v["additionalProperties"]; v["type"] == "object" && !says {
+				v["additionalProperties"] = false
+			}
+		case []any:
+			for _, in := range v {
+				closed(in)
+			}
+		}
+	}
+	schemas := map[string]*jsonschema.Schema{}
+	for _, tool := range drawingtools.List() {
+		var schema any
+		if err := json.Unmarshal(tool.InputSchema, &schema); err != nil {
+			t.Fatal(err)
+		}
+		closed(schema)
+		c := jsonschema.NewCompiler()
+		if err := c.AddResource(tool.Name, schema); err != nil {
+			t.Fatal(err)
+		}
+		schemas[tool.Name] = c.MustCompile(tool.Name)
+	}
+	for _, c := range taken(t) {
+		if c.input == "" || c.input == "null" {
+			continue // a CLI sends an object
+		}
+		var input any
+		if err := json.Unmarshal([]byte(c.input), &input); err != nil {
+			t.Fatal(err)
+		}
+		if err := schemas[c.tool].Validate(input); err != nil {
+			t.Errorf("%s %s: %v", c.tool, c.input, err)
+		}
+	}
+}
+
 // Some models' services refuse every request with a schema that has an object without a single property.
 func TestEveryObjectInTheSchemasNamesAProperty(t *testing.T) {
 	var look func(tool string, v any)
@@ -143,13 +190,23 @@ func TestTheHintsAskForNoApproval(t *testing.T) {
 	}
 }
 
-func TestParseTakesWhatTheToolsTake(t *testing.T) {
+// everyField has every field an element can be changed in, and an added one the three that cannot change as well.
+const everyField = `"id":"a","x":0,"y":0,"width":120,"height":60,"label":"API","text":"Hello","start":"b","end":"c","strokeColor":"#1971c2",
+	"backgroundColor":"#a5d8ff","points":[[0,0],[10,20]],"startArrowhead":"none","endArrowhead":"triangle","name":"Server","fontSize":20,
+	"fontFamily":"normal","textAlign":"left","fillStyle":"solid","strokeWidth":2,"strokeStyle":"dotted","roughness":0,"opacity":80,"angle":0.1,
+	"rounded":true,"locked":false,"link":"https://example.com","groupIds":["g"]`
+
+type toolInput struct{ tool, input string }
+
+// taken are inputs the tools take.
+func taken(t *testing.T) []toolInput {
+	t.Helper()
 	add, _ := drawingtools.Lookup(drawingtools.AddElements)
 	_, example, ok := strings.Cut(add.Description, "Example: ")
 	if !ok {
 		t.Fatalf("add_elements shows no example: %s", add.Description)
 	}
-	for _, c := range []struct{ tool, input string }{
+	return []toolInput{
 		{"list_drawings", ``},
 		{"list_drawings", `null`},
 		{"list_drawings", `{}`},
@@ -164,6 +221,9 @@ func TestParseTakesWhatTheToolsTake(t *testing.T) {
 			{"type":"arrow","start":"a","end":"b","startArrowhead":"none","endArrowhead":"cardinality_one_or_many","elbowed":true},
 			{"type":"frame","name":"Server","children":["a","b"]},
 			{"type":"stickynote","x":0,"y":0,"width":200,"height":100,"label":"Todo","fillStyle":"cross-hatch","roughness":2,"rounded":true,"link":"https://example.com","locked":true,"groupIds":["g"]}]}`},
+		{"create_drawing", `{"name":"Login","elements":[{"type":"arrow","elbowed":true,"children":["b"],` + everyField + `}]}`},
+		{"add_elements", `{"drawing":"Login","elements":[{"type":"arrow","elbowed":true,"children":["b"],` + everyField + `}]}`},
+		{"update_elements", `{"drawing":"Login","updates":[{` + everyField + `}]}`},
 		{"add_mermaid", `{"drawing":"Login","mermaid":"sequenceDiagram\n A->>B: hi","x":0,"y":-20}`},
 		{"update_elements", `{"drawing":"Login","updates":[{"id":"api","x":3,"label":"API 2"},{"id":"line","start":null,"end":""},{"id":"t","text":""}]}`},
 		{"delete_elements", `{"drawing":"Login","ids":["api"]}`},
@@ -173,7 +233,11 @@ func TestParseTakesWhatTheToolsTake(t *testing.T) {
 		{"rename_drawing", `{"drawing":"Login","name":"Sign in"}`},
 		{"save_picture", `{"drawing":"Login"}`},
 		{"save_picture", `{"drawing":"Login","format":"svg","dark":true,"transparent":true}`},
-	} {
+	}
+}
+
+func TestParseTakesWhatTheToolsTake(t *testing.T) {
+	for _, c := range taken(t) {
 		if _, _, err := drawingtools.Parse(c.tool, json.RawMessage(c.input)); err != nil {
 			t.Errorf("%s %s: %v", c.tool, c.input, err)
 		}

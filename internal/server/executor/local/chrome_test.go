@@ -198,9 +198,8 @@ func (h *acpHarness) sessionConfig(id uuid.UUID) acpSessionConfig {
 	return cfg
 }
 
-// checkBrowserServer fails unless the session has loopctl's browser MCP server, and only it, given no variables: the
-// Agent's identity (LOOPCTL_AGENT_URL, LOOPCTL_AGENT_TOKEN) reaches it through the agent's own environment, which the
-// server inherits (agy 1.5.20 keeps the variables given with a session's MCP server in its conversation database).
+// checkBrowserServer fails unless the session has loopctl's browser MCP server, and only it, given no variables: these
+// Agents have no token (TestACPToolServersActAsTheAgent checks how an Agent's identity reaches the servers).
 func checkBrowserServer(t *testing.T, cfg acpSessionConfig, bin string) {
 	t.Helper()
 	if len(cfg.MCPServers) != 1 {

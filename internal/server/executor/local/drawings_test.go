@@ -131,8 +131,8 @@ func TestCodexDrawingMCPServer(t *testing.T) {
 	}
 }
 
-// serverNames are the MCP servers of an ACP session, each checked to be loopctl's and given no variables (see
-// checkBrowserServer).
+// serverNames are the MCP servers of an ACP session, each checked to be loopctl's and given no variables (as
+// checkBrowserServer does).
 func serverNames(t *testing.T, cfg acpSessionConfig, bin string) string {
 	t.Helper()
 	var names []string
