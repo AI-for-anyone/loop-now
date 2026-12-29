@@ -90,6 +90,8 @@ interface FakeInboxOptions {
   recipients?: Record<string, Participant>
   // Error returned on create or reply; when given, the request isn't stored.
   sendError?: { status: number; body: Schemas['Error'] }
+  // The project a pending item belongs to (none by default).
+  projectOf?: (message: Message) => string | null
 }
 
 // Fake inbox backend: derives threads, unread counts and read state from
@@ -146,7 +148,7 @@ export function fakeInbox(options: FakeInboxOptions = {}) {
       const list = messages.filter((m) => m.task === null && ((m.from.kind === 'console' && withAgent(m.to)) || (m.to.kind === 'console' && withAgent(m.from))))
       return HttpResponse.json({ messages: [...list].reverse(), nextCursor: null })
     }),
-    http.get(apiUrl('/inbox/pending'), () => HttpResponse.json(pendingOf(messages))),
+    http.get(apiUrl('/inbox/pending'), () => HttpResponse.json(pendingOf(messages, options.projectOf))),
     http.post(apiUrl('/inbox/messages'), async ({ request }) => {
       const body = (await request.json()) as Schemas['InboxSendInput']
       sent.push(body)
@@ -176,6 +178,8 @@ export function fakeInbox(options: FakeInboxOptions = {}) {
       })
       if (target.question?.state === 'open') {
         target.question = { ...target.question, state: 'answered', answer: { messageId: message.id, optionId: body.optionId ?? null, optionLabel: target.question.options.find(option => option.id === body.optionId)?.label ?? null, textPreview: message.text, by: consoleParty, at: message.createdAt } }
+        // Answering implies having read it.
+        target.readAt ??= message.createdAt
         message.answerTo = { messageId: target.id, optionId: body.optionId ?? null, optionLabel: target.question.answer?.optionLabel ?? null }
       }
       messages.push(message)

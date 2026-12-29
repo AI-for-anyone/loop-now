@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react'
+import { useContext, useId, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { PluginSenderChip } from '@/features/plugins/ChatLines'
 import { Link } from 'react-router'
@@ -18,6 +18,7 @@ import { partyName } from '@/features/inbox/participants'
 import { t } from '@/i18n'
 import type { ScopeQuery } from '@/lib/scope'
 import { usePhoneShell } from '@/lib/use-media-query'
+import { WaitingShownContext } from './waiting-shown'
 
 const text = t.consoleInbox
 const DEFAULT_VISIBLE = 3
@@ -25,13 +26,15 @@ const DEFAULT_VISIBLE = 3
 type Item = Schemas['InboxPendingItem'] & { kind: 'question' | 'unread' }
 
 // Needs you: compact attention strip placed above the overview KPIs. Shows open questions first, then unread messages, capped at
-// three rows by default with an inline expand toggle so pending items never push the dashboard below the fold.
+// three rows by default with an inline expand toggle so pending items never push the dashboard below the fold. Only where the
+// left side is not in view (folded away, a narrow window, the phone): at its top it lists the same.
 export function PendingSection({ scope = {} }: { scope?: ScopeQuery }) {
   const titleId = useId()
   const [expanded, setExpanded] = useState(false)
   const pending = useInboxPending()
   const phone = usePhoneShell()
-  if (!pending.data) return null
+  const shownBeside = useContext(WaitingShownContext)
+  if (!pending.data || shownBeside) return null
   const inScope = (item: Schemas['InboxPendingItem']) =>
     scope.projectId ? item.projectId === scope.projectId : scope.platform ? item.projectId === null && item.message.from.kind === 'agent' : true
   const items: Item[] = [

@@ -7,9 +7,10 @@ import { routes } from '@/app/routes'
 import { SIDEBAR_EXPANDED_PROJECTS_KEY, SIDEBAR_FOLDED_TASKS_KEY } from '@/app/sidebar-tree-state'
 import { agentsUrl, apiUrl, defaultProject, errorBody, makeActivity, makeAgent, makeMessage, makeMessagePage, makePermissionRequest, makeProject, makeRun, makeStatus, makeTaskStep, projectsUrl, toListItem } from '@/test/api'
 import { agentParty, consoleParty, externalParty, fakeInbox, makeIdentity, makeInboxMessage } from '@/test/inbox'
+import { FakeIntersectionObserver } from '@/test/intersection-observer'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
-import { baseHandlers, findProjectAgentsList, setWindowWidth, sidebar, userMenuButton } from '@/test/shell'
+import { baseHandlers, findProjectAgentsList, resizableWindow, setWindowWidth, sidebar, userMenuButton } from '@/test/shell'
 import { makeTaskDetail, taskListHandler } from '@/test/tasks'
 
 type Message = Schemas['InboxMessage']
@@ -36,7 +37,7 @@ function setup({
   handlers = [],
 }: { path?: string; messages?: Message[]; agents?: Schemas['AgentListItem'][]; tasks?: Task[]; projects?: Schemas['Project'][]; expanded?: string[]; handlers?: HttpHandler[] } = {}) {
   window.localStorage.setItem(SIDEBAR_EXPANDED_PROJECTS_KEY, JSON.stringify(expanded))
-  const inbox = fakeInbox({ messages })
+  const inbox = fakeInbox({ messages, projectOf: () => project.id })
   const state = { agents, tasks }
   server.use(
     ...handlers,
@@ -449,6 +450,269 @@ describe('What waits for the person', () => {
   })
 })
 
+describe('A message to the person that asks nothing', () => {
+  const note = (text: string, over: Partial<Message> = {}) => makeInboxMessage({ from: agentParty(main), to: consoleParty, text, whenBusy: null, ...over })
+  const inStep = { taskId: makeTask(7, '').id, nodeRunId: 'n1', runtimeId: 'r1' } as NonNullable<Message['task']>
+  const task = makeTask(7, 'Refunds')
+  const capability = (state: { canSend: boolean }) =>
+    http.get(apiUrl(`/tasks/${task.id}/nodes/n1/message-capability`), () =>
+      HttpResponse.json({ taskId: task.id, nodeRunId: 'n1', agentId: main.id, runtimeId: 'r1', canSend: state.canSend, reason: state.canSend ? null : 'The node history is read-only.', handlingHint: state.canSend ? null : 'Keep the draft.' }),
+    )
+  const detail = http.get(apiUrl(`/tasks/${task.id}`), () => HttpResponse.json({ ...makeTaskDetail(project.id, project.name), task }))
+  const field = () => within(card()).findByRole('textbox', { name: 'Write back' })
+  const rowOf = (message: Message) => document.querySelector(`[data-waiting-row="${message.id}"]`)
+  const gotIt = (user: ReturnType<typeof userEvent.setup>) => within(card()).findByRole('button', { name: 'Got it' }).then((button) => user.click(button))
+
+  it('stands after the questions, which come first however old they are; the number and ⌘J count both', async () => {
+    const messages = [ask('First question?', []), ask('Second question?', []), note('Note one'), note('Note two'), note('Note three')]
+    const { user } = setup({ messages })
+    expect(await screen.findByRole('heading', { name: /5 things wait for you/ })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '2 more' }))
+    const rows = within(await waitingList()).getAllByRole('button')
+    expect(rows.map((row) => row.getAttribute('title')!.split('\n').slice(0, 2))).toEqual([
+      ['Second question?', 'loop-now-main'],
+      ['First question?', 'loop-now-main'],
+      ['Note three', 'loop-now-main wrote to you'],
+      ['Note two', 'loop-now-main wrote to you'],
+      ['Note one', 'loop-now-main wrote to you'],
+    ])
+    const seen: (string | null)[] = []
+    for (let i = 0; i < 5; i++) {
+      await press(user)
+      seen.push(card().getAttribute('data-waiting-card'))
+    }
+    expect(seen).toEqual(rows.map((row) => row.getAttribute('data-waiting-row')))
+  })
+
+  it('its card shows all of it; closing the card loses nothing, “Got it” marks it read and the row goes', async () => {
+    const message = note('**Refund** checked\n\n- the page answers 404\n- the last line')
+    const { user, inbox } = setup({ messages: [message] })
+    await waitingList()
+    await press(user)
+    expect(await within(card()).findByText('the last line')).toBeInTheDocument()
+    expect(within(card()).getByRole('heading', { name: 'loop-now-main wrote to you' })).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    await press(user)
+    await user.click(document.querySelector('main')!)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(rowOf(message)).toBeInTheDocument()
+    expect(inbox.readMessages).toEqual([])
+    await press(user)
+    await gotIt(user)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(inbox.readMessages).toEqual([message.id])
+    expect(document.querySelector('[data-waiting]')).toBeNull()
+  })
+
+  it('a short plain one is the title itself; it opens its conversation', async () => {
+    const { user, router } = setup({ messages: [note('The release is out')] })
+    await waitingList()
+    await press(user)
+    expect(await within(card()).findByRole('heading', { name: 'The release is out' })).toBeInTheDocument()
+    await user.click(await within(card()).findByRole('button', { name: 'Open chat' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/p/${project.name}/agents/${main.id}/chat`))
+  })
+
+  it('a line written back is a reply to it, sent once however often Enter is pressed; the row goes', async () => {
+    const message = note('The release is out')
+    const { user, inbox } = setup({ messages: [message] })
+    await waitingList()
+    await press(user)
+    await user.type(await field(), 'Thanks, tell the others{Enter}{Enter}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(inbox.sent).toEqual([{ text: 'Thanks, tell the others', whenBusy: 'queue', replyTo: message.id }])
+    expect(inbox.readMessages).toEqual([message.id])
+    expect(rowOf(message)).toBeNull()
+  })
+
+  it('sent, but it could not be marked read: it says that it is sent and is not sent again, also after the card was closed', async () => {
+    const message = note('The release is out')
+    let fail = true
+    const { user, inbox } = setup({ messages: [message], handlers: [http.post(apiUrl(`/inbox/messages/${message.id}/read`), () => (fail ? HttpResponse.json(errorBody('internal_error'), { status: 500 }) : undefined))] })
+    await waitingList()
+    await press(user)
+    await user.type(await field(), 'Thanks{Enter}')
+    expect(await within(card()).findByText('Sent: Thanks')).toBeInTheDocument()
+    expect(within(card()).queryByRole('textbox')).toBeNull()
+    await user.keyboard('{Escape}')
+    await press(user)
+    expect(await within(card()).findByText('Sent: Thanks')).toBeInTheDocument()
+    await gotIt(user)
+    expect(await within(card()).findByRole('alert')).toBeInTheDocument()
+    fail = false
+    await gotIt(user)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(inbox.sent).toHaveLength(1)
+  })
+
+  it('an answer that is still on its way does not close the card opened meanwhile', async () => {
+    const [older, newer] = [note('Older'), note('Newer')]
+    let release = () => {}
+    const held = new Promise<void>((resolve) => (release = resolve))
+    const { user, inbox } = setup({ messages: [older, newer], handlers: [http.post(apiUrl(`/inbox/messages/${newer.id}/reply`), () => held.then(() => undefined))] })
+    await waitingList()
+    await press(user)
+    await user.type(await field(), 'Thanks{Enter}')
+    await press(user)
+    expect(card()).toHaveAttribute('data-waiting-card', older.id)
+    release()
+    await waitFor(() => expect(inbox.readMessages).toEqual([newer.id]))
+    await waitFor(() => expect(rowOf(newer)).toBeNull())
+    expect(card()).toHaveAttribute('data-waiting-card', older.id)
+  })
+
+  it('from a step that still runs: names the task, takes a line back and opens the step', async () => {
+    const message = note('Checked', { task: inStep })
+    const { user, inbox, router } = setup({ tasks: [task], messages: [message], handlers: [capability({ canSend: true }), detail] })
+    expect(await within(await waitingList()).findByRole('button', { name: /^Checked · loop-now-main wrote to you · #7 Refunds · / })).toBeInTheDocument()
+    await press(user)
+    await user.type(await field(), 'Go on{Enter}')
+    await waitFor(() => expect(inbox.sent).toEqual([{ text: 'Go on', whenBusy: 'queue', replyTo: message.id }]))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(router.state.location.pathname).toBe('/skills')
+  })
+
+  it('from a step that has ended, in a task that is no longer listed: still names the task, no field', async () => {
+    const { user } = setup({ messages: [note('Checked', { task: inStep })], handlers: [capability({ canSend: false }), detail] })
+    expect(await within(await waitingList()).findByRole('button', { name: /loop-now-main wrote to you · #7 Refunds/ })).toBeInTheDocument()
+    await press(user)
+    expect(await within(card()).findByRole('button', { name: 'Open task' })).toBeInTheDocument()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(within(card()).queryByRole('textbox')).toBeNull()
+  })
+
+  it('the step ends while one types: nothing is sent, the text stays and the reason is there in words', async () => {
+    const state = { canSend: true }
+    const { user, inbox } = setup({ tasks: [task], messages: [note('Checked', { task: inStep })], handlers: [capability(state), detail] })
+    await waitingList()
+    await press(user)
+    await user.type(await field(), 'Go on')
+    state.canSend = false
+    await user.keyboard('{Enter}')
+    expect(await within(card()).findByText(/^This step takes no messages now/)).toBeInTheDocument()
+    expect(await field()).toHaveValue('Go on')
+    expect(inbox.sent).toEqual([])
+  })
+
+  it('refused by the server at the last moment: the same, and it can be tried again', async () => {
+    const message = note('Checked', { task: inStep })
+    const { user } = setup({ tasks: [task], messages: [message], handlers: [capability({ canSend: true }), detail, http.post(apiUrl(`/inbox/messages/${message.id}/reply`), () => HttpResponse.json(errorBody('task_conflict'), { status: 409 }))] })
+    await waitingList()
+    await press(user)
+    await user.type(await field(), 'Go on{Enter}')
+    expect(await within(card()).findByText(/^This step takes no messages now/)).toBeInTheDocument()
+    expect(await field()).toHaveValue('Go on')
+    expect(await field()).not.toHaveAttribute('readonly')
+  })
+
+  it('read in another window while its card is open: the row goes, the card stays, and “Got it” only closes it', async () => {
+    const message = note('First line\n\nThe rest of it')
+    const { user, inbox, client } = setup({ messages: [message] })
+    await waitingList()
+    await press(user)
+    await within(card()).findByText('The rest of it')
+    inbox.messages[0].readAt = '2026-10-12T09:00:00Z'
+    await client.invalidateQueries()
+    await waitFor(() => expect(document.querySelector('[data-waiting]')).toBeNull())
+    expect(within(card()).getByText('The rest of it')).toBeInTheDocument()
+    await gotIt(user)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(inbox.readMessages).toEqual([])
+    expect(document.querySelector('[data-toasts]')?.textContent ?? '').toBe('')
+  })
+
+  it('a question that ends while its card is open closes it, also when the server then lists it as unread', async () => {
+    const question = ask('Release today?', ['Yes'])
+    const { user, inbox, client } = setup({ messages: [question] })
+    await waitingList()
+    await press(user)
+    await within(card()).findByRole('button', { name: /Yes/ })
+    inbox.messages[0].question = { ...inbox.messages[0].question!, state: 'expired' }
+    await client.invalidateQueries()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('an approval whose reply was stopped waits for nobody and is not listed, though it is unread', async () => {
+    const ended = note('Permission request (in a reply, command): Run npm publish', { question: { kind: 'permission', permissionRequestId: 'p1', options: [], expiresAt: '2099-01-01T00:00:00Z', state: 'expired', answer: null } })
+    setup({ messages: [ended, note('Stopped, as you said')] })
+    expect(within(await waitingList()).getAllByRole('button')).toHaveLength(1)
+    expect(rowOf(ended)).toBeNull()
+  })
+
+  it('from outside: an identity can be answered and opened, the platform only read; the account has no mark', async () => {
+    const identity = makeIdentity({ name: 'ci-bot' })
+    const platform = { ...consoleParty, kind: 'platform' as const, address: '@platform', name: 'Platform' }
+    const messages = [note('Your question expired', { from: platform, notice: { type: 'question_expired', reason: 'deadline' } as unknown as Message['notice'] }), note('Build failed', { from: externalParty(identity) })]
+    const { user } = setup({ messages })
+    const list = await waitingList()
+    expect(within(list).getByRole('button', { name: /^Build failed · ci-bot wrote to you/ })).toBeInTheDocument()
+    expect(within(list).getByRole('button', { name: /^Your question expired · Platform wrote to you/ })).toBeInTheDocument()
+    expect(userMenuButton()).toHaveAccessibleName(/^Account and settings: [^·]*$/)
+    await press(user)
+    expect(await field()).toBeInTheDocument()
+    expect(within(card()).getByRole('button', { name: 'Open chat' })).toBeInTheDocument()
+    await press(user)
+    expect(await within(card()).findByRole('button', { name: 'Got it' })).toBeInTheDocument()
+    expect(within(card()).queryByRole('textbox')).toBeNull()
+    expect(within(card()).queryByRole('button', { name: /^Open/ })).toBeNull()
+  })
+
+  it('one that arrives on the page it stands on is read there: the block does not come and go; not seen there, it comes after a while', async () => {
+    const { inbox, client } = setup({ path: `/p/${project.name}/agents/${main.id}/chat` })
+    await screen.findByRole('log')
+    let shown = 0
+    const observer = new MutationObserver(() => {
+      if (document.querySelector('[data-waiting]')) shown++
+    })
+    observer.observe(document.body, { childList: true, subtree: true })
+    onTestFinished(() => observer.disconnect())
+    const seen = inbox.receive(note('Seen at once'))
+    await client.invalidateQueries()
+    const item = await waitFor(() => {
+      const el = document.querySelector(`[data-console-message-id="${seen.id}"]`)
+      if (!el) throw new Error('not there yet')
+      return el
+    })
+    FakeIntersectionObserver.trigger(item, true)
+    await waitFor(() => expect(inbox.readMessages).toEqual([seen.id]))
+    const missed = inbox.receive(note('Further down'))
+    await client.invalidateQueries()
+    await waitFor(() => expect(document.querySelector(`[data-console-message-id="${missed.id}"]`)).not.toBeNull())
+    expect(shown).toBe(0)
+    await waitFor(() => expect(rowOf(missed)).toBeInTheDocument(), { timeout: 3000 })
+    expect(rowOf(seen)).toBeNull()
+  })
+})
+
+describe('“Needs you” on the overview and on a project’s page', () => {
+  const strip = () => screen.queryByRole('region', { name: 'Needs you' })
+  const note = () => makeInboxMessage({ from: agentParty(main), to: consoleParty, text: 'The release is out', whenBusy: null })
+  const pages = ['/', `/p/${project.name}`]
+  const handler = (message: Message) => http.get(apiUrl('/inbox/pending'), () => HttpResponse.json({ questions: [], unread: [{ message, projectId: project.id }], byAgent: [], byTask: [] }))
+  const ready = () => waitFor(() => expect(document.querySelector('main h1, main h2')).toBeInTheDocument())
+
+  it.each(pages)('is not drawn beside the left side, which lists the same; folded away with ⌘B it is there (%s)', async (path) => {
+    const { user } = setup({ path, handlers: [handler(note())] })
+    await waitingList()
+    await ready()
+    expect(strip()).toBeNull()
+    await user.keyboard('{Meta>}b{/Meta}')
+    expect(await screen.findByRole('region', { name: 'Needs you' })).toBeInTheDocument()
+    await user.keyboard('{Meta>}b{/Meta}')
+    await waitFor(() => expect(strip()).toBeNull())
+  })
+
+  it.each(pages)('is there in a narrow window, whose left side is a drawer (%s)', async (path) => {
+    const resize = resizableWindow(1200)
+    setup({ path, handlers: [handler(note())] })
+    await waitingList()
+    await ready()
+    expect(strip()).toBeNull()
+    resize(800)
+    expect(await screen.findByRole('region', { name: 'Needs you' })).toBeInTheDocument()
+  })
+})
+
 describe('Approving on the card', () => {
   const request = makePermissionRequest({ agentId: main.id, title: 'Run git push origin main', detail: 'git push origin main --force-with-lease' })
   const asked = () =>
@@ -540,15 +804,6 @@ describe('New', () => {
 })
 
 describe('The account and the palette', () => {
-  it('messages from outside identities put a dot on the account and a count on Overview', async () => {
-    const outside = makeInboxMessage({ from: externalParty(makeIdentity({ name: 'ci-bot' })), to: consoleParty, text: 'Build failed', whenBusy: null })
-    const { user } = setup({ messages: [outside] })
-    await waitFor(() => expect(userMenuButton()).toHaveAccessibleName(/1 new message from outside$/))
-    expect(userMenuButton().querySelector('[data-outside-dot]')).not.toBeNull()
-    await user.click(userMenuButton())
-    expect(await screen.findByRole('menuitem', { name: /^Overview/ })).toHaveTextContent('1')
-  })
-
   it('⌘K finds a task by its number and opens it', async () => {
     const { user, router } = setup({ tasks: [makeTask(7, 'The new left side'), makeTask(8, 'Faces')] })
     await findProjectAgentsList()

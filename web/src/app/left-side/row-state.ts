@@ -78,20 +78,16 @@ export function taskRowState(task: Task, nameOf: (agentId: string) => string | u
 // The tone of a task where nothing else is known of it (search): done ones are quiet.
 export const taskTone = ({ status }: Pick<Task, 'status'>): TaskRowState['tone'] => (status === 'blocked' ? 'failed' : status === 'preparing' || status === 'running' ? 'busy' : 'rest')
 
-// Unread messages that are no questions, by Agent (its conversation) and by task, the newest of each; and how many came from outside
-// (plugins, external identities, the platform), which have no row here.
+// Unread messages that are no questions, by Agent (its conversation) and by task, the newest of each. What came from outside
+// (plugins, external identities, the platform) has no row there; it stands with what waits for the person.
 export function unreadNotes(unread: readonly PendingItem[]) {
   const agents = new Map<string, UnreadNote>()
   const tasks = new Map<string, UnreadNote>()
-  let outside = 0
   for (const { message } of unread) {
     const [map, key] = message.task ? [tasks, message.task.taskId] : message.from.kind === 'agent' && message.from.id ? [agents, message.from.id] : [null, '']
-    if (!map) {
-      outside++
-      continue
-    }
+    if (!map) continue
     const known = map.get(key)
     if (!known || known.at < message.createdAt) map.set(key, { at: message.createdAt, preview: message.preview })
   }
-  return { agents, tasks, outside }
+  return { agents, tasks }
 }
