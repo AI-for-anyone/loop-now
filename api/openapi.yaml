@@ -838,9 +838,10 @@ paths:
       x-access: console-and-external
       summary: The model providers of the runtimes, as their CLIs on this computer list them
       description: |
-        Each runtime's providers and models, read from its CLI on this computer for its own login: Claude Code's fixed
-        aliases; the providers and models the Pi, Codex, Grok and Antigravity installed here list (re-read in the
-        background; a model a CLI listed before and leaves out for a while is kept, see RunErrorCode model_not_listed);
+        Each runtime's providers and models, read from its CLI on this computer for its own login: the providers and
+        models the Pi, Claude Code, Codex, Grok and Antigravity installed here list (re-read in the background; a model
+        a CLI listed before and leaves out for a while is kept, see RunErrorCode model_not_listed). Claude Code's always
+        have the four names that move on to the newest version by themselves (Model.followsLatest);
         one default model for each local ACP command. A runtime that is not installed, or not logged in, lists none.
         There is no version number or push event; the console reads it again after the runtimes change.
         With include=models, every provider also carries its models, so a picker can search all models at once.
@@ -12052,7 +12053,7 @@ components:
         "type": "string"
       }
 
-    RunErrorCode: {"description":"- credential_unavailable: the credential is unavailable (it must be entered again, or it has become invalid)\n- cli_install_failed: installing the CLI failed\n- workspace_sync_failed: syncing the workspace failed (such as a failed clone)\n- session_missing: the session is missing (its file, or for Codex its thread, no longer exists)\n- pi_start_failed: Pi failed to start or timed out while starting\n- pi_exited: the Pi process exited unexpectedly\n- pi_error: Pi reported that this turn ended with an error\n- internal_error: internal server error (such as the database being temporarily unavailable); this reply could not run\n- plugin_blocked: a plugin rejected this turn's operation, or the run conditions changed\n- image_unsupported: the model actually used for this turn does not support images; the turn neither sent the images nor switched models\n- runtime_unavailable: the runtime's CLI (Pi, Claude Code, Codex, Grok, Antigravity) is not available on this computer (not on the login shell's PATH, its version cannot be read, or it is older than the runtime's minVersion)\n- runtime_login_required: the runtime's CLI on this computer is not logged in, or its login was revoked; the user must log in on this computer and try again\n- runtime_start_failed: the runtime's CLI exited before the first turn started, or timed out while starting (the message includes the version and the tail of the error output)\n- runtime_exited: the runtime's CLI process exited unexpectedly during this turn\n- runtime_error: the runtime's CLI reported that this turn ended with an error (such as the usage limit being used up)\n- model_not_listed: the turn did not start because the Agent's model, or its thinking level, is not in its runtime's model list: the runtime's CLI (such as Pi, Codex or Antigravity) does not list it now and has not listed it lately. A model the CLI listed before and leaves out for a while is kept and still runs. The message names the runtime and the model; try again shortly or choose another model\n","type":"string","enum":["credential_unavailable","cli_install_failed","workspace_sync_failed","session_missing","pi_start_failed","pi_exited","pi_error","internal_error","plugin_blocked","image_unsupported","runtime_unavailable","runtime_login_required","runtime_start_failed","runtime_exited","runtime_error","model_not_listed"]}
+    RunErrorCode: {"description":"- credential_unavailable: the credential is unavailable (it must be entered again, or it has become invalid)\n- cli_install_failed: installing the CLI failed\n- workspace_sync_failed: syncing the workspace failed (such as a failed clone)\n- session_missing: the session is missing (its file, or for Codex its thread, no longer exists)\n- pi_start_failed: Pi failed to start or timed out while starting\n- pi_exited: the Pi process exited unexpectedly\n- pi_error: Pi reported that this turn ended with an error\n- internal_error: internal server error (such as the database being temporarily unavailable); this reply could not run\n- plugin_blocked: a plugin rejected this turn's operation, or the run conditions changed\n- image_unsupported: the model actually used for this turn does not support images; the turn neither sent the images nor switched models\n- runtime_unavailable: the runtime's CLI (Pi, Claude Code, Codex, Grok, Antigravity) is not available on this computer (not on the login shell's PATH, its version cannot be read, or it is older than the runtime's minVersion)\n- runtime_login_required: the runtime's CLI on this computer is not logged in, or its login was revoked; the user must log in on this computer and try again\n- runtime_start_failed: the runtime's CLI exited before the first turn started, or timed out while starting (the message includes the version and the tail of the error output)\n- runtime_exited: the runtime's CLI process exited unexpectedly during this turn\n- runtime_error: the runtime's CLI reported that this turn ended with an error (such as the usage limit being used up)\n- model_not_listed: the turn did not start because the Agent's model, or its thinking level, is not in its runtime's model list: the runtime's CLI (such as Pi, Codex or Antigravity) does not list it now and has not listed it lately, or Claude Code would run another version in its place. A model the CLI listed before and leaves out for a while is kept and still runs. The message names the runtime and the model; try again shortly or choose another model\n","type":"string","enum":["credential_unavailable","cli_install_failed","workspace_sync_failed","session_missing","pi_start_failed","pi_exited","pi_error","internal_error","plugin_blocked","image_unsupported","runtime_unavailable","runtime_login_required","runtime_start_failed","runtime_exited","runtime_error","model_not_listed"]}
     FieldError:
       type: object
       required: [field, message]
@@ -13337,11 +13338,33 @@ components:
         defaultServiceTier:
           description: The speed a message runs at when the Agent has none chosen (serviceTier null), given together with serviceTiers; the one in the person's own Codex settings when the model has it, else default. It follows those settings as the model list is read again.
           $ref: "#/components/schemas/CodexServiceTier"
-        contextWindow: { type: integer }
-        maxTokens: { type: integer }
+        followsLatest:
+          description: |
+            Present only on a model that is a name for its family's newest version (such as Claude Code's opus): it moves
+            on by itself when the runtime's CLI has a newer one. Absent on every other model, which stays the version it
+            is. A provider that has both lists the names first. now is the version it stands for at present, null when
+            the CLI does not say; its id is usually also the id of a model of its own in the same list.
+          type: object
+          required: [now]
+          additionalProperties: false
+          properties:
+            now:
+              oneOf:
+                - { $ref: "#/components/schemas/ModelVersion" }
+                - { type: "null" }
+        contextWindow: { type: integer, description: "The model's context window in tokens; 0 when it is not known (most CLIs do not list it)" }
+        maxTokens: { type: integer, description: "The most tokens one answer can have; 0 when it is not known" }
         input:
           type: array
           items: { type: string }
+
+    ModelVersion:
+      type: object
+      required: [id, name]
+      additionalProperties: false
+      properties:
+        id: { type: string, description: "The version's own id, such as claude-opus-5-6" }
+        name: { type: string, description: "Its name, such as Claude Opus 5.6" }
 
     CliName:
       type: string
