@@ -698,6 +698,75 @@
   .markdown .md-file-cards-more:focus-visible {
     box-shadow: var(--focus-ring);
   }
+  /* A drawing in a reply (DrawingCard): its picture on the ground the editor has, and its name below. As wide as the picture, up to the
+     column; a tall one is capped. A picture that is on its way has the height of a small one, so little moves when it comes. */
+  .markdown a.md-drawing-card {
+    display: flex;
+    flex-direction: column;
+    width: fit-content;
+    min-width: min(100%, 280px);
+    max-width: 100%;
+    box-sizing: border-box;
+    margin-block: 6px;
+    overflow: hidden;
+    border: 1px solid var(--hairline);
+    border-radius: 16px;
+    background-color: var(--surface-elevated);
+    color: var(--ink-500);
+    font-weight: 400;
+    text-decoration: none;
+    cursor: pointer;
+    outline: none;
+    transition: border-color 120ms ease;
+  }
+  .markdown a.md-drawing-card:hover {
+    border-color: var(--hairline-strong);
+  }
+  .markdown a.md-drawing-card:focus-visible {
+    box-shadow: var(--focus-ring);
+  }
+  .markdown .md-drawing-picture {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 96px;
+    background-color: #ffffff;
+  }
+  .dark .markdown .md-drawing-picture {
+    background-color: #121212;
+  }
+  .markdown .md-drawing-picture img {
+    display: block;
+    width: auto;
+    height: auto;
+    max-width: 100%;
+    max-height: min(60vh, 420px);
+  }
+  .markdown .md-drawing-note {
+    padding: 8px 16px;
+    font-size: 13.5px;
+    line-height: 19px;
+    text-align: center;
+  }
+  .markdown .md-drawing-name {
+    border-top: 1px solid var(--hairline);
+    padding: 7px 14px 8px;
+    font-size: 13.5px;
+    line-height: 19px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    /* The name does not make the card wider than its picture. */
+    width: 0;
+    min-width: 100%;
+    box-sizing: border-box;
+  }
+  .markdown a.md-drawing-card:hover .md-drawing-name {
+    color: var(--ink);
+  }
+  .markdown .md-drawing-icon {
+    background-color: var(--file-card-gone-icon);
+  }
   /* Reply video and audio players (MediaCard): the browser's own player in a file-card frame, with the name, size and an Open
      action under a video or beside an audio file. A video fills the reply column up to 720px and keeps its aspect ratio
      (16:9 until its metadata arrives; a tall video is capped and letterboxed); audio is a compact bar up to 480px. An embed

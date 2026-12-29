@@ -1,4 +1,5 @@
 import type { Messages } from '..'
+import { agentDrawings } from './agent-drawings'
 import { agents, createAgent } from './agents'
 import { background } from './background'
 import { browser } from './browser'
@@ -60,6 +61,7 @@ export const enUS: Messages = {
   settings,
   inbox,
   tasks,
+  agentDrawings,
   agentInbox,
   identities,
   overview,
