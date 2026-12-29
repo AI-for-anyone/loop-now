@@ -95,7 +95,7 @@ describe('taskRowState', () => {
 })
 
 describe('unreadNotes', () => {
-  it('keeps the newest of each Agent and task, and counts what came from outside', () => {
+  it('keeps the newest of each Agent and task; what came from outside has no row there', () => {
     const writer = agentParty({ id: 'a1', name: 'writer', address: null })
     const item = (message: ReturnType<typeof makeInboxMessage>) => ({ message: summaryOf(message), projectId: null })
     const old = makeInboxMessage({ from: writer, to: consoleParty, text: 'Old' })
@@ -105,7 +105,7 @@ describe('unreadNotes', () => {
     const notes = unreadNotes([item(old), item(fresh), item(step), item(outsider)])
     expect(notes.agents.get('a1')?.preview).toBe('New')
     expect(notes.tasks.get('t1')?.preview).toBe('From a step')
-    expect(notes.outside).toBe(1)
+    expect([notes.agents.size, notes.tasks.size]).toEqual([1, 1])
   })
 })
 

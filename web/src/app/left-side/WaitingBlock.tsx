@@ -55,7 +55,17 @@ export function WaitingBlock({ things, now, openId, onOpen }: { things: WaitingT
               >
                 <span className="truncate text-[13px] leading-5 text-sidebar-fg">{thing.title}</span>
                 <span className="text-[12px] leading-5 whitespace-nowrap text-sidebar-group tabular-nums group-hover:text-sidebar-muted group-aria-expanded:text-sidebar-muted">{time}</span>
-                <span className="col-span-2 truncate text-[12px] leading-4 text-sidebar-group group-hover:text-sidebar-muted group-aria-expanded:text-sidebar-muted">{thing.sub}</span>
+                <span className="col-span-2 flex min-w-0 text-[12px] leading-4 text-sidebar-group group-hover:text-sidebar-muted group-aria-expanded:text-sidebar-muted">
+                  {thing.kind === 'message' ? (
+                    <>
+                      <span className="truncate">{thing.who}</span>
+                      <span className="shrink-0 whitespace-pre"> {text.waiting.wroteWords}</span>
+                      {thing.inTask && <span className="min-w-0 shrink-[999] truncate whitespace-pre"> · {thing.inTask}</span>}
+                    </>
+                  ) : (
+                    <span className="truncate">{thing.sub}</span>
+                  )}
+                </span>
               </button>
             </li>
           )

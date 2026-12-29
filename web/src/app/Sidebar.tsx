@@ -18,6 +18,7 @@ import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
 import { t } from '@/i18n'
 import { isUnreachable } from '@/lib/errors'
 import { PLATFORM, type Scope } from '@/lib/scope'
+import { finePointerQuery, useMediaQuery } from '@/lib/use-media-query'
 import { useNow } from '@/lib/use-now'
 import { cn } from '@/lib/utils'
 import { ConnectionStatus } from './ConnectionStatus'
@@ -77,6 +78,9 @@ export function Sidebar({
   const { data: tasks, isPending: tasksPending } = useActiveTasks()
   const { activeRowRef, treeRef, ...tree } = useLeftTree(projects, { loading: tasksPending })
   const { here, reachable, projectList, reorder } = tree
+  // Where a mouse can drag the rows, the menus do not say it again. The drawer of a narrow window keeps the entries, as a phone's does.
+  const draggable = useMediaQuery(finePointerQuery)
+  const moveItems = onClose !== undefined || !draggable
 
   const pending = useInboxPending().data
   const unread = useMemo(() => unreadNotes(pending?.unread ?? []), [pending])
@@ -192,6 +196,7 @@ export function Sidebar({
                       index={index}
                       count={projectList.length}
                       reorder={reorder}
+                      moveItems={moveItems}
                       expanded={expanded}
                       apart={index > 0 && tree.expanded.has(projectList[index - 1].id)}
                       current={mine && here.projectAgentId === null && !(expanded && taskShown)}
@@ -232,6 +237,7 @@ export function Sidebar({
                           last={projectDrawings.length === 0}
                           rowRef={activeRowRef}
                           reorder={reorder}
+                          moveItems={moveItems}
                           onSelect={onClose}
                         />
                       )}
@@ -282,6 +288,7 @@ export function Sidebar({
                   currentAgentId={here.platformAgentId}
                   rowRef={activeRowRef}
                   reorder={reorder}
+                  moveItems={moveItems}
                   onSelect={onClose}
                 />
               )}
@@ -293,8 +300,12 @@ export function Sidebar({
       <div className="flex min-w-0 shrink-0 flex-col gap-1.5 [&>*:not(:last-child)]:mx-2">
         <ConnectionStatus compact />
         <UpdateNotice />
-        <UserMenu onNavigate={onClose} outside={unread.outside} />
+        <UserMenu onNavigate={onClose} />
       </div>
+
+      <p aria-live="polite" data-moved className="sr-only">
+        {tree.moved}
+      </p>
 
       {creatingProject && <CreateProjectDialog onClose={() => setCreatingProject(false)} />}
       {creatingAgent && <CreateAgentDialog scope={creatingAgent} onClose={() => setCreatingAgent(null)} />}

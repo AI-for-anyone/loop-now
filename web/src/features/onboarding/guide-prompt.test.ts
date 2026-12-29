@@ -68,18 +68,18 @@ describe.each(languages)("the Guide's Prompt (%s)", (_language, prompt) => {
 })
 
 describe("what the Guide says about lead's task", () => {
-  it('says only what happened: it asked lead, lead tells it; the card waits in Overview', () => {
+  it('says only what happened: it asked lead, lead tells it; the card waits at the top of the left side', () => {
     const en = enUS.onboarding.guide.prompt(values)
     expect(en).not.toContain('lead has started the task')
     expect(en).not.toContain('red dot on Tasks')
     expect(en).toContain('you have asked lead to start the task, and lead will tell you when it is created')
-    expect(en).toContain('next to Overview on the left; at the top of Overview, under “Needs you”, its row opens the card on the task\'s page')
+    expect(en).not.toContain('red dot')
+    expect(en).toContain(`a row appears at the top of the left side, under “${enUS.leftSide.waiting.title}”; they click it and approve right there`)
     const zh = zhCN.onboarding.guide.prompt(values)
     expect(zh).not.toContain('说领队已经开了任务') // check-english: zh (asserts the Chinese Prompt)
     expect(zh).toContain('说你已经请领队开任务，领队开好了会告诉你') // check-english: zh (asserts the Chinese Prompt)
-    expect(zh).toContain('左边「概览」旁边会出现红点；点「概览」最上面「待你处理」里的那一行，就会打开任务页上的批准卡') // check-english: zh (asserts the Chinese Prompt)
-    expect(zh).toContain(`「${zhCN.consoleInbox.pendingTitle}」`) // check-english: zh (asserts the Chinese Prompt)
-    expect(en).toContain(`“${enUS.consoleInbox.pendingTitle}”`)
+    expect(zh).not.toContain('红点') // check-english: zh (asserts the Chinese Prompt)
+    expect(zh).toContain(`左边最上面的「${zhCN.leftSide.waiting.title}」里会多出一行，点它就能当场批准`) // check-english: zh (asserts the Chinese Prompt)
   })
 })
 

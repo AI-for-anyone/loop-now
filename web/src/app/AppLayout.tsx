@@ -23,6 +23,7 @@ import { FilePanel } from '@/features/file-panel/FilePanel'
 import { FilePanelProvider } from '@/features/file-panel/FilePanelProvider'
 import { useFilePanel } from '@/features/file-panel/panel-context'
 import { PageBesidePanel } from '@/features/file-panel/PageBesidePanel'
+import { WaitingShownContext } from '@/features/console-inbox/waiting-shown'
 import { useInboxLive } from '@/features/inbox/useInboxLive'
 import { postToApp } from '@/features/mobile/app-bridge'
 import { inMobileApp } from '@/features/mobile/mobile-app'
@@ -508,7 +509,9 @@ function AppLayoutShell() {
             <div className="relative flex min-h-0 flex-1">
               <PageBesidePanel mainWidth={mainWidth} phone={phone}>
                 <main className={cn('min-h-0 min-w-0 flex-1', phone && 'relative overflow-y-auto overscroll-contain')}>
-                  {launchTarget && location.pathname === '/' ? <Navigate to={launchTarget} replace /> : <Outlet />}
+                  <WaitingShownContext.Provider value={sidebarShown}>
+                    {launchTarget && location.pathname === '/' ? <Navigate to={launchTarget} replace /> : <Outlet />}
+                  </WaitingShownContext.Provider>
                 </main>
               </PageBesidePanel>
               <FilePanel mainWidth={mainWidth} phone={phone} topBar={embedded ? 42 : windowButtons ? 64 : 48} />
@@ -519,12 +522,15 @@ function AppLayoutShell() {
           <WaitingCard
             key={waiting.open.id}
             thing={waiting.open}
-            things={waiting.things}
+            listed={waiting.listed}
             task={waiting.taskOf(waiting.open)}
             projects={list ?? []}
             left={sidebarShown ? currentSidebarWidth : 0}
+            mainWidth={mainWidth}
             draft={waiting.draft}
             onDraft={waiting.setDraft}
+            reply={waiting.reply}
+            onReply={waiting.setReply}
             onClose={closeWaiting}
           />
         )}

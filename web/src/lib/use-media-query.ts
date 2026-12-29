@@ -24,6 +24,9 @@ export const phoneQuery = '(width < 48rem)'
 // 640px) or turned sideways (a touch screen less than 500px high). Matches the phone: variant in index.css.
 export const phoneShellQuery = '(width < 40rem), (max-height: 31.25rem) and (pointer: coarse)'
 
+// A computer's main pointer, a mouse or a trackpad: it can press a row and drag it, where a finger scrolls.
+export const finePointerQuery = '(pointer: fine)'
+
 // Whether the phone shell is in use.
 export function usePhoneShell(): boolean {
   return useMediaQuery(phoneShellQuery)
