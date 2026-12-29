@@ -38,7 +38,7 @@ vi.mock('./editor/DrawingEditor', () => ({
     }, [session])
     return (
       <div role="group" aria-label={viewOnly ? t.drawings.view(name) : t.drawings.editor(name)} data-own-keys="">
-        <textarea aria-label="canvas" />
+        <textarea aria-label="canvas" className="excalidraw" />
         <button type="button" onClick={() => onImport(new File(['{"elements":[]}'], 'Dropped.excalidraw'))}>
           drop a file
         </button>
@@ -276,6 +276,29 @@ describe('in the panel', () => {
     expect(panel()).toBeVisible()
     await user.keyboard('{Meta>}k{/Meta}')
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('has the keys again when it is shown again: by its row, its tab, or with the panel', async () => {
+    const { user } = await setup({ drawings: [makeDrawing({ name: 'Plan' }), makeDrawing({ name: 'Flow' })] })
+    const canvas = async (name: string) => within(await editor(name)).getByRole('textbox', { name: 'canvas' })
+    const tab = (name: string) => within(panel()).getByRole('tab', { name })
+    for (const name of ['Plan', 'Flow']) {
+      await user.click(await row(name))
+      await editor(name)
+    }
+    await user.click(await row('Plan'))
+    expect(await canvas('Plan')).toHaveFocus()
+    await user.click(tab('Flow'))
+    expect(await canvas('Flow')).toHaveFocus()
+    await user.keyboard('{Shift>}{Meta>}b{/Meta}{/Shift}')
+    expect(screen.queryByRole('region', { name: t.filePanel.label })).toBeNull()
+    await user.keyboard('{Shift>}{Meta>}b{/Meta}{/Shift}')
+    expect(await canvas('Flow')).toHaveFocus()
+    // Someone who goes through the tabs with the keys stays on them.
+    act(() => tab('Flow').focus())
+    await user.keyboard('{ArrowLeft}')
+    expect(tab('Plan')).toHaveFocus()
+    expect(tab('Plan')).toHaveAttribute('aria-selected', 'true')
   })
 
   it('says that something is not saved only while that is so', async () => {

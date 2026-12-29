@@ -9,6 +9,12 @@
   }
 }
 
+/* The editor puts its tools in front of each other by large numbers. Those count among themselves only: a window of Loop Now lies over all
+   of them. */
+.loop-now-drawing {
+  isolation: isolate;
+}
+
 .loop-now-drawing .excalidraw,
 .excalidraw.excalidraw-modal-container {
   font-size: 16px;

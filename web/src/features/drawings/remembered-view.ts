@@ -1,8 +1,14 @@
-// Where the person was in each drawing (position and zoom), and what they draw with (color, width, font…), kept in this browser.
+// Where the person was in each drawing, and what they draw with (color, width, font…), kept in this browser. Where: the point of the drawing
+// in the middle of what they saw, not at a corner, because the panel and a page of its own differ in size.
 export interface RememberedView {
-  scrollX: number
-  scrollY: number
+  x: number
+  y: number
   zoom: number
+}
+
+// The view of an editor of this size; null while it is out of sight.
+export function viewOf({ clientWidth, clientHeight }: Pick<HTMLElement, 'clientWidth' | 'clientHeight'>, scrollX: number, scrollY: number, zoom: number): RememberedView | null {
+  return clientWidth > 0 && clientHeight > 0 ? { x: clientWidth / 2 / zoom - scrollX, y: clientHeight / 2 / zoom - scrollY, zoom } : null
 }
 
 const VIEWS_KEY = 'loop-now.drawing-views'
@@ -29,15 +35,15 @@ function write(key: string, value: Record<string, unknown>) {
 export function readView(drawingId: string): RememberedView | null {
   const view = read(VIEWS_KEY)[drawingId]
   if (!Array.isArray(view) || view.length !== 3 || !view.every((number) => typeof number === 'number' && Number.isFinite(number)) || view[2] <= 0) return null
-  const [scrollX, scrollY, zoom] = view as [number, number, number]
-  return { scrollX, scrollY, zoom }
+  const [x, y, zoom] = view as [number, number, number]
+  return { x, y, zoom }
 }
 
-export function writeView(drawingId: string, { scrollX, scrollY, zoom }: RememberedView) {
+export function writeView(drawingId: string, { x, y, zoom }: RememberedView) {
   const views = read(VIEWS_KEY)
   delete views[drawingId]
   // The drawings looked at last stay.
-  write(VIEWS_KEY, Object.fromEntries([...Object.entries(views), [drawingId, [scrollX, scrollY, zoom]]].slice(-MAX_VIEWS)))
+  write(VIEWS_KEY, Object.fromEntries([...Object.entries(views), [drawingId, [x, y, zoom]]].slice(-MAX_VIEWS)))
 }
 
 export const readPens = () => read(PENS_KEY)

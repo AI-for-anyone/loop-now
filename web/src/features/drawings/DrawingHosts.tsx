@@ -1,7 +1,8 @@
-import { useLayoutEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useFilePanel } from '@/features/file-panel/panel-context'
 import { DrawingView } from './DrawingView'
+import { focusDrawing } from './focus'
 
 // How many editors stay as they are, with their undo and their tool, while another drawing or another page is shown.
 const KEPT = 3
@@ -11,15 +12,16 @@ const KEPT = 3
 // its undo.
 export function DrawingHosts() {
   const panel = useFilePanel()
-  const slot = panel?.drawingSlot ?? null
+  // While the panel changes from one drawing to another it still has the place of the former for a moment.
+  const slot = panel?.activeTab?.kind === 'drawing' && panel.activeTab.drawingId === panel.drawingSlot?.drawingId ? panel.drawingSlot : null
   const [recent, setRecent] = useState<readonly string[]>([])
   if (slot && recent[0] !== slot.drawingId) setRecent([slot.drawingId, ...recent.filter((id) => id !== slot.drawingId)])
   const kept = recent.filter((id) => panel?.openDrawings.has(id)).slice(0, KEPT)
   // In a steady order: React would move them otherwise.
-  return [...kept].sort().map((id) => <DrawingHost key={id} drawingId={id} slot={slot?.drawingId === id ? slot.element : null} />)
+  return [...kept].sort().map((id) => <DrawingHost key={id} drawingId={id} slot={slot?.drawingId === id ? slot.element : null} focusRequest={panel?.focusRequest ?? 0} />)
 }
 
-function DrawingHost({ drawingId, slot }: { drawingId: string; slot: HTMLElement | null }) {
+function DrawingHost({ drawingId, slot, focusRequest }: { drawingId: string; slot: HTMLElement | null; focusRequest: number }) {
   const [{ host, parking }] = useState(() => {
     const host = document.createElement('div')
     host.className = 'h-full w-full'
@@ -48,6 +50,12 @@ function DrawingHost({ drawingId, slot }: { drawingId: string; slot: HTMLElement
       parking.append(host)
     }
   }, [slot, host, parking])
+
+  // The panel took the focus because the drawing was opened: one that was kept goes on with its keys at once. One that is new does so when
+  // its editor is there (DrawingEditor).
+  useEffect(() => {
+    if (slot && document.activeElement === slot.closest('[data-file-panel]')) focusDrawing(host)
+  }, [slot, host, focusRequest])
 
   return createPortal(<DrawingView drawingId={drawingId} />, host)
 }

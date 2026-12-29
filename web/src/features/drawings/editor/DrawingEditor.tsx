@@ -2,17 +2,19 @@ import './assets'
 import '@excalidraw/excalidraw/index.css'
 import './drawings.css'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { Excalidraw, getCommonBounds, MainMenu } from '@excalidraw/excalidraw'
+import { Excalidraw, MainMenu } from '@excalidraw/excalidraw'
 import type { ExcalidrawImperativeAPI, ExcalidrawInitialDataState } from '@excalidraw/excalidraw/types'
 import type { Schemas } from '@/api/client'
 import { useContextInfo } from '@/api/queries'
 import { t } from '@/i18n'
 import { locale } from '@/i18n/locale'
 import { useTheme } from '@/theme/store'
-import { readPens, readView, writePens, writeView } from '../remembered-view'
+import { focusDrawing, keepFocus } from '../focus'
+import { readPens, readView, viewOf, writePens, writeView } from '../remembered-view'
 import type { DrawingSession } from '../session'
 import { isFileKey, sortDrop } from './own-events'
 import { editorPort } from './port'
+import { allInView, middleInView } from './views'
 
 export interface DrawingEditorProps {
   session: DrawingSession
@@ -31,17 +33,21 @@ const VIEW_SAVE_MS = 400
 // Color, width, font and so on, chosen for what is drawn next: the same in every drawing.
 const pensOf = (state: AppState) => Object.fromEntries(Object.entries(state).filter(([name]) => name.startsWith('currentItem')))
 
-const startOf = (content: Schemas['DrawingContent']): ExcalidrawInitialDataState => {
-  const view = readView(content.drawing.id)
+const startOf = (content: Schemas['DrawingContent']) => {
+  const seen = readView(content.drawing.id)
   return {
-    elements: [...content.elements, ...content.deletedElements] as unknown as ExcalidrawInitialDataState['elements'],
-    appState: {
-      ...readPens(),
-      ...content.appState,
-      // A narrow editor would begin with the lasso, made for fingers; the panel is narrow on a computer too.
-      preferredSelectionTool: { type: 'selection', initialized: true },
-      ...(view && { scrollX: view.scrollX, scrollY: view.scrollY, zoom: { value: view.zoom } }),
-    } as ExcalidrawInitialDataState['appState'],
+    data: {
+      elements: [...content.elements, ...content.deletedElements],
+      appState: {
+        ...readPens(),
+        ...content.appState,
+        // A narrow editor would begin with the lasso, made for fingers; the panel is narrow on a computer too.
+        preferredSelectionTool: { type: 'selection', initialized: true },
+        ...(seen && { zoom: { value: seen.zoom } }),
+      },
+    } as unknown as ExcalidrawInitialDataState,
+    // What the person saw last; the first time all of it.
+    state: seen ? middleInView(seen) : allInView(content.elements, { ui: true }),
   }
 }
 
@@ -50,12 +56,6 @@ const startOf = (content: Schemas['DrawingContent']): ExcalidrawInitialDataState
 export default function DrawingEditor({ session, content, name, viewOnly, onImport }: DrawingEditorProps) {
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null)
   const [start] = useState(() => startOf(content))
-  const [view] = useState(() => {
-    const seen = readView(content.drawing.id)
-    // The first time all of it is in view; an empty drawing begins where it begins.
-    if (seen || content.elements.length === 0) return undefined
-    return { viewport: { target: getCommonBounds(content.elements as unknown as Parameters<typeof getCommonBounds>[0]), fit: 'scale-down' as const, offsets: { ui: true as const } } }
-  })
   const { resolvedTheme } = useTheme()
   const maxPicture = useContextInfo().data?.limits.drawing.maxFileBytes
   const root = useRef<HTMLDivElement>(null)
@@ -67,17 +67,20 @@ export default function DrawingEditor({ session, content, name, viewOnly, onImpo
   useEffect(() => {
     if (!api) return
     const panel = root.current?.closest('[data-file-panel]')
-    if (document.activeElement === document.body || document.activeElement === panel) root.current?.querySelector<HTMLElement>('.excalidraw')?.focus({ preventScroll: true })
+    if (document.activeElement === document.body || document.activeElement === panel) focusDrawing(root.current)
   }, [api])
+  useEffect(() => (root.current ? keepFocus(root.current) : undefined), [])
 
   const viewTimer = useRef<{ timer: ReturnType<typeof setTimeout>; save: () => void } | null>(null)
   const { id } = content.drawing
   const onScrollChange = useCallback(
     (scrollX: number, scrollY: number, zoom: { value: number }) => {
+      const view = root.current && viewOf(root.current, scrollX, scrollY, zoom.value)
+      if (!view) return
       if (viewTimer.current) clearTimeout(viewTimer.current.timer)
       const save = () => {
         viewTimer.current = null
-        writeView(id, { scrollX, scrollY, zoom: zoom.value })
+        writeView(id, view)
       }
       viewTimer.current = { save, timer: setTimeout(save, VIEW_SAVE_MS) }
     },
@@ -145,8 +148,8 @@ export default function DrawingEditor({ session, content, name, viewOnly, onImpo
       onDropCapture={onDropCapture}
     >
       <Excalidraw
-        initialData={start}
-        initialState={view}
+        initialData={start.data}
+        initialState={start.state}
         onInitialize={setApi}
         onChange={onChange}
         onScrollChange={onScrollChange}

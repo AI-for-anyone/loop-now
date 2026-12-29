@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import { Link as RouterLink, useInRouterContext } from 'react-router'
 import { AlertTriangle, ChevronDown, ChevronLeft, ExternalLink, Folder, Maximize2, Minimize2, PanelRight, RotateCw, X } from 'lucide-react'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
@@ -196,7 +196,7 @@ function PanelTabItem({
   name: string
   selected: boolean
   buttonRef: (element: HTMLButtonElement | null) => void
-  onSelect: () => void
+  onSelect: (event: ReactMouseEvent) => void
   onKeyDown: (event: ReactKeyboardEvent<HTMLButtonElement>) => void
   onClose: () => void
 }) {
@@ -535,7 +535,8 @@ export function FilePanel({
                   buttonRef={(element) => {
                     tabRefs.current[index] = element
                   }}
-                  onSelect={() => panel.selectTab(tab.id)}
+                  // A click on a drawing goes on drawing in it; with the keys (a click without a count) one stays on the tabs.
+                  onSelect={({ detail }) => (tab.kind === 'drawing' && detail > 0 ? panel.openDrawing({ id: tab.drawingId, name: tab.name }) : panel.selectTab(tab.id))}
                   onKeyDown={(event) => onTabKeyDown(event, index)}
                   onClose={() => handleCloseTab(tab.id)}
                 />
