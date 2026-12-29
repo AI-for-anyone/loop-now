@@ -1,12 +1,14 @@
 import { createContext, memo, useContext, useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { ImageOffIcon } from 'lucide-react'
-import ReactMarkdown, { type ExtraProps } from 'react-markdown'
+import ReactMarkdown, { type Components, type ExtraProps } from 'react-markdown'
 import { Link as RouterLink, useInRouterContext } from 'react-router'
 import rehypeHighlight from 'rehype-highlight'
 import remarkCjkFriendly from 'remark-cjk-friendly/parseOnly'
 import remarkCjkFriendlyGfmStrikethrough from 'remark-cjk-friendly-gfm-strikethrough/parseOnly'
 import remarkGfm from 'remark-gfm'
 import { useDrawingLink } from '@/features/drawings/links'
+import { rehypeDrawings } from '@/features/drawings/rehype-drawings'
+import { ReplyDrawingCard, ReplyDrawingLink } from '@/features/drawings/ReplyDrawing'
 import { panelClick, useOpenFile } from '@/features/file-panel/open-file'
 import { ImagePreviewDialog } from '@/features/images/ImagePreview'
 import { isConsoleAddress } from '@/lib/console-address'
@@ -728,6 +730,9 @@ const tableComponents = {
   td: (props: ComponentProps<'td'> & ExtraProps) => <TableCell {...withoutNode(props)} />,
 }
 
+// The two elements rehypeDrawings makes, which are no HTML.
+const drawingComponents = { 'drawing-card': ReplyDrawingCard, 'drawing-link': ReplyDrawingLink } as Components
+
 // The output cursor while replying: blinks in 1s steps; with reduced motion it stops blinking and stays on.
 const cursorClass = 'riso-cursor ml-1 inline-block h-[1.15em] w-2 bg-ink align-[-0.2em] motion-reduce:animate-none'
 
@@ -824,11 +829,13 @@ export const Markdown = memo(function Markdown({
           footnoteLabel: t.chat.footnoteLabel,
           footnoteBackLabel: (referenceIndex, rereferenceIndex) => t.chat.footnoteBackLabel(referenceIndex + 1, rereferenceIndex),
         }}
+        // Drawings come first: their address would be taken for a path on the computer.
         // Local file and image resolution runs before image rows so local Markdown images participate in wrapping rows; image rows run
         // before the cursor so streaming doesn't break a row; labels run after the cursor so the cursor stays at the end of the text.
         rehypePlugins={[
           [rehypeHighlight, { detect: false, ignore: ['mermaid'] }],
           [rehypePrefixFootnoteLabel, prefix],
+          ...(readme ? [] : [[rehypeDrawings, { streaming: cursor }] as [typeof rehypeDrawings, { streaming: boolean }]]),
           ...(localFolder ? [[rehypeLocalFiles, localFolder] as [typeof rehypeLocalFiles, ReplyFolderContext]] : []),
           ...(readme ? [] : [rehypeImageRows]),
           ...(cursor ? [rehypeCursor] : []),
@@ -842,6 +849,7 @@ export const Markdown = memo(function Markdown({
           video: LocalMediaEmbed,
           audio: LocalMediaEmbed,
           ...tableComponents,
+          ...drawingComponents,
         }}
       >
         {text}

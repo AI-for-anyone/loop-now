@@ -7,8 +7,11 @@ import { useDrawingActions } from '@/features/drawings/actions'
 import { isDrawingFile } from '@/features/drawings/is-drawing-file'
 import { DrawingMenu } from '@/features/drawings/DrawingMenu'
 import { DrawingTabIcon } from '@/features/drawings/DrawingTabIcon'
+import { UnseenDot } from '@/features/drawings/UnseenDot'
+import { useUnseenDrawing } from '@/features/drawings/use-seen-drawings'
+import { useShownDrawing } from '@/features/drawings/use-shown-drawing'
 import { isPlainClick } from '@/features/file-panel/open-file'
-import { useFilePanel } from '@/features/file-panel/panel-context'
+import { t } from '@/i18n'
 import { drawingText } from '@/i18n/drawing-parts'
 import { navRowClass } from '@/lib/nav-row'
 import { cn } from '@/lib/utils'
@@ -16,15 +19,18 @@ import { sideRowClass, treeItemClass, treeListClass } from './side-row'
 import { RowName } from './SideRow'
 
 const text = drawingText
+const { unseen: unseenText } = t.agentDrawings
 const DRAWINGS_SHOWN = 5
 
 const moreClass =
   'flex h-8 w-full cursor-pointer items-center rounded-[8px] pr-3 pl-[34px] text-left text-[12px] text-sidebar-group outline-none hover:bg-sidebar-hover hover:text-sidebar-fg focus-visible:shadow-focus'
 
-// The drawing the panel shows now.
-function useShownDrawing(): string | null {
-  const panel = useFilePanel()
-  return panel?.open && panel.activeTab?.kind === 'drawing' ? panel.activeTab.drawingId : null
+// Which rows have the dot. The drawing that is shown is being looked at; folded, the line stands for its rows.
+function useUnseenRows(project: Pick<Schemas['Project'], 'name'>, drawings: readonly Drawing[], current: string | null, open: boolean) {
+  const isUnseen = useUnseenDrawing()
+  const unseen = (drawing: Drawing) => drawing.id !== current && isUnseen(drawing)
+  const foldDot = !open && drawings.some(unseen)
+  return { unseen, foldDot, foldName: [text.list(project.name), drawings.length, ...(foldDot ? [t.agentDrawings.unseenInside] : [])].join(' · ') }
 }
 
 // A plain click opens the drawing at the right; with ⌘ or the middle button the browser opens its own page.
@@ -63,6 +69,7 @@ export function DrawingRows({
   const [dropping, setDropping] = useState(false)
   const current = useShownDrawing()
   const openDrawing = useOpenDrawing(onSelect)
+  const { unseen, foldName, foldDot } = useUnseenRows(project, drawings, current, open)
   const shown = all ? drawings : drawings.slice(0, DRAWINGS_SHOWN)
   const more = drawings.length > DRAWINGS_SHOWN
   const Chevron = open ? ChevronDownIcon : ChevronRightIcon
@@ -90,7 +97,7 @@ export function DrawingRows({
           <button
             type="button"
             aria-expanded={open}
-            aria-label={[text.list(project.name), drawings.length].join(' · ')}
+            aria-label={foldName}
             title={dropping ? text.dropHere : undefined}
             data-drawings-fold
             onClick={() => onOpenChange(project.id, !open)}
@@ -101,7 +108,10 @@ export function DrawingRows({
             )}
           >
             <Chevron aria-hidden="true" className="size-3.5 justify-self-center" strokeWidth={2} />
-            <span className="truncate">{dropping ? text.dropHere : text.heading}</span>
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="truncate">{dropping ? text.dropHere : text.heading}</span>
+              {foldDot && !dropping && <UnseenDot />}
+            </span>
             <span aria-hidden="true" className="min-w-4 text-center tabular-nums not-pointer-coarse:group-hover/line:opacity-0 not-pointer-coarse:group-has-[:focus-visible]/line:opacity-0">
               {drawings.length}
             </span>
@@ -122,7 +132,7 @@ export function DrawingRows({
         {open && (
           <ul aria-label={text.list(project.name)} className={treeListClass}>
             {shown.map((drawing, index) => (
-              <DrawingRow key={drawing.id} drawing={drawing} current={drawing.id === current} last={!more && index === shown.length - 1} onClick={openDrawing(drawing.id)} />
+              <DrawingRow key={drawing.id} drawing={drawing} current={drawing.id === current} unseen={unseen(drawing)} last={!more && index === shown.length - 1} onClick={openDrawing(drawing.id)} />
             ))}
             {more && (
               <li className={treeItemClass(true)}>
@@ -138,7 +148,7 @@ export function DrawingRows({
   )
 }
 
-function DrawingRow({ drawing, current, last, onClick }: { drawing: Drawing; current: boolean; last: boolean; onClick: (event: MouseEvent) => void }) {
+function DrawingRow({ drawing, current, unseen, last, onClick }: { drawing: Drawing; current: boolean; unseen: boolean; last: boolean; onClick: (event: MouseEvent) => void }) {
   const [menuOpen, setMenuOpen] = useState(false)
   return (
     <li className={cn('group/drawing', treeItemClass(last))}>
@@ -146,6 +156,7 @@ function DrawingRow({ drawing, current, last, onClick }: { drawing: Drawing; cur
         href={drawingPath(drawing.id)}
         onClick={onClick}
         aria-current={current ? 'true' : undefined}
+        aria-label={unseen ? unseenText(drawing.name) : undefined}
         title={drawing.name}
         className={cn(sideRowClass(current), 'pointer-coarse:pr-8', !current && (menuOpen ? 'bg-sidebar-hover' : 'group-hover/drawing:bg-sidebar-hover'))}
       >
@@ -153,6 +164,11 @@ function DrawingRow({ drawing, current, last, onClick }: { drawing: Drawing; cur
         <RowName tone="rest" current={current}>
           <span className={cn('min-w-0 truncate not-pointer-coarse:group-hover/drawing:pr-5 not-pointer-coarse:group-has-[:focus-visible]/drawing:pr-5', menuOpen && 'not-pointer-coarse:pr-5')}>{drawing.name}</span>
         </RowName>
+        {unseen && (
+          <span className={cn('flex w-4 justify-center not-pointer-coarse:group-hover/drawing:opacity-0 not-pointer-coarse:group-has-[:focus-visible]/drawing:opacity-0', menuOpen && 'not-pointer-coarse:opacity-0')}>
+            <UnseenDot />
+          </span>
+        )}
       </a>
       <DrawingMenu
         drawing={drawing}
@@ -186,15 +202,19 @@ export function PhoneDrawingRows({
   const [all, setAll] = useState(false)
   const current = useShownDrawing()
   const openDrawing = useOpenDrawing(onSelect)
+  const { unseen, foldName, foldDot } = useUnseenRows(project, drawings, current, open)
   const Chevron = open ? ChevronDownIcon : ChevronRightIcon
   const lineClass = 'flex h-11 w-full min-w-0 cursor-pointer items-center gap-2 rounded-ticket px-2 text-left text-[13px] text-sidebar-group outline-none focus-visible:shadow-focus'
   return (
     <>
-      <button type="button" aria-expanded={open} aria-label={[text.list(project.name), drawings.length].join(' · ')} onClick={() => onOpenChange(project.id, !open)} className={lineClass}>
+      <button type="button" aria-expanded={open} aria-label={foldName} onClick={() => onOpenChange(project.id, !open)} className={lineClass}>
         <span className="grid w-6 shrink-0 place-items-center">
           <Chevron aria-hidden="true" className="size-3.5" strokeWidth={2} />
         </span>
-        <span className="min-w-0 flex-1 truncate">{text.heading}</span>
+        <span className="flex min-w-0 flex-1 items-center gap-1.5">
+          <span className="truncate">{text.heading}</span>
+          {foldDot && <UnseenDot />}
+        </span>
         <span aria-hidden="true" className="min-w-9 text-center tabular-nums">
           {drawings.length}
         </span>
@@ -207,6 +227,7 @@ export function PhoneDrawingRows({
                 href={drawingPath(drawing.id)}
                 onClick={openDrawing(drawing.id)}
                 aria-current={drawing.id === current ? 'true' : undefined}
+                aria-label={unseen(drawing) ? unseenText(drawing.name) : undefined}
                 title={drawing.name}
                 className={cn(navRowClass(drawing.id === current), 'h-11 rounded-ticket text-[15px]')}
               >
@@ -214,6 +235,11 @@ export function PhoneDrawingRows({
                   <DrawingTabIcon className="size-4" />
                 </span>
                 <span className="min-w-0 flex-1 truncate">{drawing.name}</span>
+                {unseen(drawing) && (
+                  <span className="flex min-w-9 justify-center">
+                    <UnseenDot />
+                  </span>
+                )}
               </a>
             </li>
           ))}

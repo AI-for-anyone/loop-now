@@ -88,11 +88,12 @@ export const DRAWING_LIST_EVENT_NAMES = ['snapshot', 'drawing.created', 'drawing
 export interface DrawingEventDataMap {
   snapshot: Schemas['SseDrawingSnapshot']
   'content.changed': Schemas['SseDrawingContentChanged']
+  'agents.drawing': Schemas['SseDrawingAgents']
   'drawing.changed': Schemas['SseDrawingChanged']
   'drawing.removed': Schemas['SseDrawingRemoved']
 }
 export type DrawingEvent = { [K in keyof DrawingEventDataMap]: { type: K; id: string; data: DrawingEventDataMap[K] } }[keyof DrawingEventDataMap]
-export const DRAWING_EVENT_NAMES = ['snapshot', 'content.changed', 'drawing.changed', 'drawing.removed'] as const satisfies readonly DrawingEvent['type'][]
+export const DRAWING_EVENT_NAMES = ['snapshot', 'content.changed', 'agents.drawing', 'drawing.changed', 'drawing.removed'] as const satisfies readonly DrawingEvent['type'][]
 
 export type ConnectionState = 'connecting' | 'open' | 'reconnecting' | 'closed'
 

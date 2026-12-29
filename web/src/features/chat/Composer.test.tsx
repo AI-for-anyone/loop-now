@@ -8,6 +8,7 @@ import { apiUrl, makeMessage, makeRun } from '@/test/api'
 import { renderWithQuery } from '@/test/render'
 import { server } from '@/test/server'
 import type { Schemas } from '@/api/client'
+import { WithDrawing } from '@/test/shown-drawing'
 
 afterEach(() => resetChatDraftsForTest())
 
@@ -24,6 +25,22 @@ it('sleep uses the idle busy=false send path, without requiring whenBusy or aski
   await waitFor(() => expect(sent).toEqual([{ text: 'New work' }]))
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   expect(onSent).toHaveBeenCalledTimes(1)
+})
+
+it.each([
+  { name: 'tells which drawing is shown beside the conversation', open: true, more: { shownDrawingId: 'drawing-1' } },
+  { name: 'tells of no drawing while the panel is hidden', open: false, more: {} },
+])('a message $name', async ({ open, more }) => {
+  const sent: Schemas['SendMessageInput'][] = []
+  const run = makeRun({ status: 'starting', endedAt: null })
+  server.use(http.post(apiUrl('/agents/drawing-agent/messages'), async ({ request }) => {
+    const body = await request.json() as Schemas['SendMessageInput']; sent.push(body)
+    return HttpResponse.json({ run, message: makeMessage({ text: body.text, run }) }, { status: 202 })
+  }))
+  renderWithQuery(<WithDrawing drawingId="drawing-1" open={open}><Composer agentId="drawing-agent" agentName="dev-helper" busy={false} disabled={false} maxMessageBytes={4096} onSent={() => {}} /></WithDrawing>)
+  await userEvent.type(screen.getByRole('textbox', { name: 'Message' }), 'Move this box')
+  await userEvent.click(screen.getByRole('button', { name: 'Send' }))
+  await waitFor(() => expect(sent).toEqual([{ text: 'Move this box', ...more }]))
 })
 
 it('when an idle send races with a real busy state, does not ask and sends again with queue right away', async () => {

@@ -12,6 +12,7 @@ import type { OpenDialog } from './drawing-actions'
 import { DrawingDialog } from './lazy'
 import { DrawingLinksContext, drawingIdAt, type DrawingLinks } from './links'
 import { loadParts } from './load-parts'
+import { seenDrawings } from './seen-drawings'
 
 // Keeps the list of drawings up to date and offers what can be done with them, to everything inside. onOpen and onRemoved: how the
 // place around it shows a drawing, and what it does when the person deleted one; the answer says whether the drawing was shown.
@@ -55,6 +56,9 @@ export function DrawingsProvider({ onOpen, onRemoved, children }: { onOpen: (dra
   }, [client])
 
   const drawings = useDrawings()
+  useEffect(() => {
+    if (drawings) seenDrawings.begin(drawings)
+  }, [drawings])
   // Replies hang on this: it changes when a drawing comes, goes or moves, not whenever somebody draws.
   const files = drawings?.map(({ id, projectId, path }) => `${id}\n${projectId}\n${path}`).sort().join('\n\n')
   const links = useMemo<DrawingLinks>(

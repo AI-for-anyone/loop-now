@@ -78,6 +78,17 @@ function endedLabel(entry: Extract<Entry, { type: 'ended' }>): { label: string; 
 // have no command stored. When a command is stored, it is shown whatever the tool's name is.
 const SHELL_TOOLS: ReadonlySet<string> = new Set(['bash', 'Bash', 'shell', 'execute'])
 
+// A call of a drawing tool in words, told by what the server kept of it; the CLIs each have their own name for the tool.
+function drawingLabel({ tool, name, count }: Schemas['ToolDrawing'], outcome: 'done' | 'failed' | 'unfinished'): string {
+  const { step, done, doing, failed } = t.agentDrawings.record
+  return step(name, outcome === 'done' ? done[tool](count) : outcome === 'failed' ? failed(doing[tool]) : doing[tool])
+}
+
+function toolImageName(entry: Schemas['TimelineTool'], index: number, { width, height }: Schemas['ToolImage']): string {
+  if (entry.drawing?.name) return t.agentDrawings.record.image(entry.drawing.name, width, height)
+  return t.timeline.detail.toolImage(index + 1, width, height)
+}
+
 // Turn timeline entries into steps for the UI. When there is no queued entry (sent while idle, or a reply from before this feature
 // shipped), add a step at the run's queued time.
 // Tools show their recorded command (shell tools) or target (files or search query); no other arguments or tool output are shown.
@@ -256,14 +267,15 @@ export function buildSteps(run: Pick<Run, 'queuedAt' | 'whenBusy'> | null, entri
         const target = entry.target?.trim() ? entry.target : null
         const noResult = entry.state === 'no_result' || (entry.state === 'started' && turnEnded)
         const state = noResult ? t.timeline.detail.toolNoResult : entry.state === 'started' ? t.timeline.detail.toolRunning : null
+        const unfinished = noResult || entry.state === 'started'
         steps.push(
           step(entry, index, {
-            label: t.timeline.step.tool(entry.toolName),
+            label: entry.drawing ? drawingLabel(entry.drawing, unfinished ? 'unfinished' : entry.state === 'failed' ? 'failed' : 'done') : t.timeline.step.tool(entry.toolName),
             field: t.timeline.field.tool(entry.state),
             command,
             target,
             detail: [!command && !target && SHELL_TOOLS.has(entry.toolName) ? t.timeline.detail.commandUnavailable : null, state].filter(Boolean).join(' · ') || null,
-            images: (entry.images ?? []).map((image, i) => ({ id: image.id, src: toolImageURL(image.id), name: t.timeline.detail.toolImage(i + 1, image.width, image.height) })),
+            images: (entry.images ?? []).map((image, i) => ({ id: image.id, src: toolImageURL(image.id), name: toolImageName(entry, i, image) })),
             duration: entry.durationMs !== null ? t.timeline.duration(entry.durationMs) : null,
             tone: entry.state === 'succeeded' ? 'ok' : entry.state === 'failed' ? 'fail' : noResult ? 'neutral' : 'warn',
           }),

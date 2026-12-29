@@ -57,5 +57,5 @@ function DrawingHost({ drawingId, slot, focusRequest }: { drawingId: string; slo
     if (slot && document.activeElement === slot.closest('[data-file-panel]')) focusDrawing(host)
   }, [slot, host, focusRequest])
 
-  return createPortal(<DrawingView drawingId={drawingId} />, host)
+  return createPortal(<DrawingView drawingId={drawingId} shown={slot !== null} />, host)
 }
