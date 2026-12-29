@@ -28,6 +28,7 @@ import (
 	"loop-now/internal/server/contracttest"
 	"loop-now/internal/server/conversation"
 	"loop-now/internal/server/coord"
+	"loop-now/internal/server/drawingactions"
 	"loop-now/internal/server/drawings"
 	"loop-now/internal/server/executor"
 	"loop-now/internal/server/folders"
@@ -243,7 +244,7 @@ func newEnv(t *testing.T) *env {
 			PageDefault: 20, PageMax: 100, DefaultOrgID: dc.Organization.ID}},
 		Folders:   folders.New(st, nil, folders.Options{WorkRoot: t.TempDir(), ContextDir: t.TempDir(), MaxUpload: limits.MaxFolderUpload, GitBin: "git", CloneTimeout: time.Minute}, log),
 		LocalMode: &localmode.Service{Store: st},
-		Drawings:  &drawings.Service{Store: st},
+		Drawings:  &drawings.Service{Store: st}, DrawingActions: &drawingactions.Service{Store: st},
 	}
 	api.Plugins = &plugins.Service{Store: st, Root: filepath.Join(t.TempDir(), "plugins"), GitBin: "git", PlatformVersion: "dev", Log: log}
 	if err := api.Plugins.Init(); err != nil {

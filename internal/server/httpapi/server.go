@@ -28,6 +28,7 @@ import (
 	"loop-now/internal/server/convimport"
 	"loop-now/internal/server/coord"
 	"loop-now/internal/server/devices"
+	"loop-now/internal/server/drawingactions"
 	"loop-now/internal/server/drawings"
 	"loop-now/internal/server/folders"
 	"loop-now/internal/server/inbox"
@@ -109,6 +110,8 @@ type Server struct {
 	Browser *browser.Service
 	// Drawings keeps the projects' drawings; nil: no drawings.
 	Drawings *drawings.Service
+	// DrawingActions runs the tools Agents draw with; nil: no Agent can draw.
+	DrawingActions *drawingactions.Service
 	// ConvImport finds conversations of the local CLIs and imports them as Agents; nil leaves the endpoints failing.
 	ConvImport *convimport.Service
 	// Permissions answers permission requests; nil leaves answering failing.
@@ -258,6 +261,7 @@ func (s *Server) Routes() []Route {
 		{"POST", "/drawings/{drawingId}/undelete", "undeleteDrawing", ConsoleOnly, s.drawing(s.undeleteDrawing)},
 		{"POST", "/drawings/{drawingId}/changes", "changeDrawing", ConsoleOnly, s.drawing(s.changeDrawing)},
 		{"GET", "/drawings/{drawingId}/events", "streamDrawingEvents", ConsoleOnly, s.drawing(s.streamDrawing)},
+		{"GET", "/drawings/{drawingId}/picture.svg", "getDrawingPicture", ConsoleOnly, s.drawing(s.getDrawingPicture)},
 		{"GET", "/drawings/{drawingId}/files/{fileId}", "getDrawingFile", ConsoleOnly, s.drawing(s.getDrawingFile)},
 		{"PUT", "/drawings/{drawingId}/files/{fileId}", "putDrawingFile", ConsoleOnly, s.drawing(s.putDrawingFile)},
 		{"GET", "/drawings/{drawingId}/versions", "listDrawingVersions", ConsoleOnly, s.drawing(s.listDrawingVersions)},
@@ -499,6 +503,7 @@ func (s *Server) AgentRoutes() []Route {
 		{"GET", "/whoami", "getWhoami", ConsoleOnly, s.whoami},
 		{"GET", "/conversation", "readConversation", ConsoleOnly, s.readConversation},
 		{"POST", "/browser/actions", "runBrowserAction", ConsoleOnly, s.runBrowserAction},
+		{"POST", "/drawings/actions", "runDrawingAction", ConsoleOnly, s.runDrawingAction},
 		{"GET", "/inbox/messages", "listInboxMessages", ConsoleOnly, s.listInbox},
 		{"POST", "/inbox/messages", "sendInboxMessage", ConsoleOnly, s.sendInbox},
 		{"POST", "/inbox/messages/{messageId}/read", "readInboxMessage", ConsoleOnly, s.readInbox},

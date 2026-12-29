@@ -6,7 +6,10 @@ import (
 
 	"github.com/google/uuid"
 
+	"loop-now/internal/server/apitypes"
 	"loop-now/internal/server/apperr"
+	"loop-now/internal/server/auth"
+	"loop-now/internal/server/drawingactions"
 	"loop-now/internal/server/drawings"
 )
 
@@ -146,6 +149,19 @@ func (s *Server) changeDrawing(w http.ResponseWriter, r *http.Request, id uuid.U
 	return nil
 }
 
+// getDrawingPicture is GET /drawings/{drawingId}/picture.svg. No picture can be made yet.
+func (s *Server) getDrawingPicture(w http.ResponseWriter, r *http.Request, id uuid.UUID) error {
+	switch r.URL.Query().Get("theme") {
+	case "", "light", "dark":
+	default:
+		return apperr.Invalid("theme", "Must be light or dark.")
+	}
+	if _, _, err := s.Drawings.Get(r.Context(), id); err != nil {
+		return err
+	}
+	return &apperr.Error{Status: http.StatusInternalServerError, Code: apperr.CodeInternal, Message: "Pictures of drawings cannot be made yet."}
+}
+
 // getDrawingFile is GET /drawings/{drawingId}/files/{fileId}.
 func (s *Server) getDrawingFile(w http.ResponseWriter, r *http.Request, id uuid.UUID) error {
 	f, err := s.Drawings.File(r.Context(), id, r.PathValue("fileId"))
@@ -203,6 +219,37 @@ func (s *Server) restoreDrawingVersion(w http.ResponseWriter, r *http.Request, i
 	}
 	writeJSON(w, http.StatusOK, out)
 	return nil
+}
+
+// drawingActionBody is the limit for the request of one drawing tool: thousands of elements.
+const drawingActionBody = 4 << 20
+
+// runDrawingAction is the Agent API's POST /drawings/actions: one drawing tool for the calling instance.
+func (s *Server) runDrawingAction(w http.ResponseWriter, r *http.Request) {
+	if s.DrawingActions == nil {
+		s.fail(w, r, apperr.Forbidden("This server keeps no drawings."))
+		return
+	}
+	p, ok := auth.From(r.Context())
+	if !ok || p.Kind != auth.KindAgent {
+		s.fail(w, r, apperr.Forbidden("Only an Agent uses the drawing tools."))
+		return
+	}
+	var in apitypes.DrawingActionRequest
+	if err := readJSON(w, r, drawingActionBody, &in); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	who := drawingactions.Who{Instance: p.ID, Agent: p.ID, ToolCallID: in.ToolCallID}
+	if p.RuntimeID != uuid.Nil {
+		who.Instance = p.RuntimeID
+	}
+	out, err := s.DrawingActions.Run(r.Context(), who, in.Tool, in.Input)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // streamDrawingList is GET /drawings/events: which drawings there are, in all projects.

@@ -69,6 +69,8 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) {
 		Text     *string         `json:"text"`
 		ImageIDs json.RawMessage `json:"imageIds"`
 		WhenBusy string          `json:"whenBusy"`
+		// ShownDrawingID is the drawing shown beside the conversation. The Agent is not told yet.
+		ShownDrawingID *uuid.UUID `json:"shownDrawingId"`
 	}
 	if err := readJSON(w, r, s.O.Limits.MaxMessage*4+1024, &in); err != nil {
 		s.fail(w, r, err)

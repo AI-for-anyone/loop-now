@@ -1,0 +1,194 @@
+package drawingtools_test
+
+import (
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/santhosh-tekuri/jsonschema/v6"
+
+	"loop-now/internal/drawingtools"
+)
+
+func TestTheToolsAndTheirSchemas(t *testing.T) {
+	var names, changing []string
+	for _, tool := range drawingtools.List() {
+		names = append(names, tool.Name)
+		if tool.Changes {
+			changing = append(changing, tool.Name)
+		}
+		if tool.Description == "" {
+			t.Errorf("%s has no description", tool.Name)
+		}
+		var doc any
+		if err := json.Unmarshal(tool.InputSchema, &doc); err != nil {
+			t.Fatalf("%s schema: %v", tool.Name, err)
+		}
+		c := jsonschema.NewCompiler()
+		if err := c.AddResource("mem://"+tool.Name, doc); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.Compile("mem://" + tool.Name); err != nil {
+			t.Fatalf("%s schema does not compile: %v", tool.Name, err)
+		}
+		var top struct {
+			Type     string         `json:"type"`
+			Props    map[string]any `json:"properties"`
+			Required []string       `json:"required"`
+		}
+		_ = json.Unmarshal(tool.InputSchema, &top)
+		if top.Type != "object" {
+			t.Errorf("%s schema type %q", tool.Name, top.Type)
+		}
+		// Every tool but the two that need none says which drawing it is about.
+		if own := tool.Name == "list_drawings" || tool.Name == "create_drawing"; own == slices.Contains(top.Required, "drawing") {
+			t.Errorf("%s requires %v", tool.Name, top.Required)
+		}
+	}
+	// None deletes a drawing: that is the person's.
+	if want := []string{"list_drawings", "create_drawing", "get_drawing", "add_elements", "add_mermaid", "update_elements", "delete_elements", "get_image", "rename_drawing", "save_picture"}; !slices.Equal(names, want) {
+		t.Fatalf("tools %v, want %v", names, want)
+	}
+	if want := []string{"create_drawing", "add_elements", "add_mermaid", "update_elements", "delete_elements", "rename_drawing", "save_picture"}; !slices.Equal(changing, want) {
+		t.Fatalf("changing tools %v, want %v", changing, want)
+	}
+}
+
+// Every Agent of a project pays for the names, descriptions and schemas on every turn. With the prompt's section about
+// drawings they are to stay under about 2,500 tokens; at 3.4 bytes a token this leaves the section about 700.
+func TestTheListStaysSmall(t *testing.T) {
+	size := 0
+	for _, tool := range drawingtools.List() {
+		size += len(tool.Name) + len(tool.Description) + len(tool.InputSchema)
+	}
+	if size > 6000 {
+		t.Fatalf("the list has %d bytes: shorten descriptions before adding any", size)
+	}
+}
+
+// A CLI that goes by a tool's hints asks about none of them.
+func TestTheHintsAskForNoApproval(t *testing.T) {
+	for i, tool := range drawingtools.MCPList() {
+		b, err := json.Marshal(tool)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got struct {
+			Name        string `json:"name"`
+			Description string `json:"description"`
+			InputSchema struct {
+				Type string `json:"type"`
+			} `json:"inputSchema"`
+			Annotations map[string]bool `json:"annotations"`
+		}
+		if err := json.Unmarshal(b, &got); err != nil {
+			t.Fatal(err)
+		}
+		listed := drawingtools.List()[i]
+		if got.Name != listed.Name || got.Description != listed.Description || got.InputSchema.Type != "object" {
+			t.Fatalf("listed as %s", b)
+		}
+		destructive, said := got.Annotations["destructiveHint"]
+		if got.Annotations["readOnlyHint"] == listed.Changes || destructive || !said || got.Annotations["openWorldHint"] {
+			t.Errorf("%s: hints %v", got.Name, got.Annotations)
+		}
+	}
+}
+
+func TestParseTakesWhatTheToolsTake(t *testing.T) {
+	add, _ := drawingtools.Lookup(drawingtools.AddElements)
+	_, example, ok := strings.Cut(add.Description, "Example: ")
+	if !ok {
+		t.Fatalf("add_elements shows no example: %s", add.Description)
+	}
+	for _, c := range []struct{ tool, input string }{
+		{"list_drawings", ``},
+		{"list_drawings", `null`},
+		{"list_drawings", `{}`},
+		{"create_drawing", `{"name":"Login"}`},
+		{"create_drawing", `{"name":"Login","elements":` + example + `}`},
+		{"create_drawing", `{"name":"Login","mermaid":"flowchart LR\n a --> b"}`},
+		{"get_drawing", `{"drawing":"Login"}`},
+		{"add_elements", `{"drawing":"Login","elements":` + example + `}`},
+		{"add_elements", `{"drawing":"Login","layer":"bottom","elements":[
+			{"type":"text","x":-10.5,"y":0,"text":"Hello","fontSize":28,"fontFamily":"code","textAlign":"center","angle":0.3},
+			{"type":"line","x":0,"y":0,"points":[[0,0],[10,20.5],[30,0]],"strokeStyle":"dashed","strokeWidth":4,"opacity":50},
+			{"type":"arrow","start":"a","end":"b","startArrowhead":"none","endArrowhead":"cardinality_one_or_many","elbowed":true},
+			{"type":"frame","name":"Server","children":["a","b"]},
+			{"type":"stickynote","x":0,"y":0,"width":200,"height":100,"label":"Todo","fillStyle":"cross-hatch","roughness":2,"rounded":true,"link":"https://example.com","locked":true,"groupIds":["g"]}]}`},
+		{"add_mermaid", `{"drawing":"Login","mermaid":"sequenceDiagram\n A->>B: hi","x":0,"y":-20}`},
+		{"update_elements", `{"drawing":"Login","updates":[{"id":"api","x":3,"label":"API 2"},{"id":"line","start":null,"end":""},{"id":"t","text":""}]}`},
+		{"delete_elements", `{"drawing":"Login","ids":["api"]}`},
+		{"delete_elements", `{"drawing":"Login","all":true}`},
+		{"get_image", `{"drawing":"Login"}`},
+		{"get_image", `{"drawing":"Login","ids":["api","db"]}`},
+		{"rename_drawing", `{"drawing":"Login","name":"Sign in"}`},
+		{"save_picture", `{"drawing":"Login"}`},
+		{"save_picture", `{"drawing":"Login","format":"svg","dark":true,"transparent":true}`},
+	} {
+		if _, _, err := drawingtools.Parse(c.tool, json.RawMessage(c.input)); err != nil {
+			t.Errorf("%s %s: %v", c.tool, c.input, err)
+		}
+	}
+
+	tool, in, err := drawingtools.Parse("add_elements", json.RawMessage(`{"drawing":"Login","layer":"bottom","elements":[{"type":"ellipse","id":"a","x":1.5,"y":2}]}`))
+	if err != nil || tool.Name != "add_elements" || in.Drawing != "Login" || in.Layer != "bottom" || len(in.Elements) != 1 || string(in.Elements[0]) != `{"type":"ellipse","id":"a","x":1.5,"y":2}` {
+		t.Fatalf("read as %+v %+v %v", tool, in, err)
+	}
+	if _, in, err = drawingtools.Parse("add_mermaid", json.RawMessage(`{"drawing":"Login","mermaid":"flowchart LR","x":0}`)); err != nil || in.Mermaid != "flowchart LR" || in.X == nil || *in.X != 0 || in.Y != nil {
+		t.Fatalf("read as %+v %v", in, err)
+	}
+}
+
+func TestParseSaysWhatIsWrong(t *testing.T) {
+	for _, c := range []struct{ tool, input, says string }{
+		{"delete_drawing", `{"drawing":"Login"}`, "delete_drawing"},
+		{"get_drawing", `{}`, "drawing"},
+		{"get_drawing", `{"drawing":" "}`, "drawing"},
+		{"get_drawing", `{"drawing":7}`, "/drawing"},
+		{"get_drawing", `{"drawing":"Login","full":true}`, "full"},
+		{"get_drawing", `[1]`, "object"},
+		{"get_drawing", `{"drawing":`, "JSON"},
+		{"list_drawings", `{"query":"x"}`, "query"},
+		{"create_drawing", `{}`, "name"},
+		{"create_drawing", `{"name":"Login","elements":[{"type":"rectangle"}],"mermaid":"flowchart LR"}`, "not both"},
+		{"create_drawing", `{"name":"Login","elements":[{"type":"star"}]}`, "/elements/0/type"},
+		{"add_elements", `{"drawing":"Login","elements":[]}`, "/elements"},
+		{"add_elements", `{"drawing":"Login","elements":[{"type":"text"},{"x":1}]}`, "/elements/1"},
+		{"add_elements", `{"drawing":"Login","elements":["a box"]}`, "/elements/0"},
+		{"add_elements", `{"drawing":"Login","elements":[{"type":"rectangle","color":"red"}]}`, "color"},
+		{"add_elements", `{"drawing":"Login","elements":[{"type":"rectangle","x":"1"}]}`, "/elements/0/x"},
+		// More than a number holds, and further out than the editor goes.
+		{"add_elements", `{"drawing":"Login","elements":[{"type":"rectangle","x":1e999}]}`, "1e999"},
+		{"add_elements", `{"drawing":"Login","elements":[{"type":"rectangle","x":1e9999999}]}`, "1e9999999"},
+		{"add_elements", `{"drawing":"Login","elements":[{"type":"rectangle","x":1e9}]}`, "/elements/0/x"},
+		{"add_elements", `{"drawing":"Login","elements":[{"type":"line","points":[[0,0]]}]}`, "/elements/0/points"},
+		{"add_elements", `{"drawing":"Login","elements":[{"type":"line","points":[[0,0],[1]]}]}`, "/elements/0/points/1"},
+		{"add_elements", `{"drawing":"Login","elements":[{"type":"arrow","endArrowhead":"spear"}]}`, "/elements/0/endArrowhead"},
+		{"add_elements", `{"drawing":"Login","elements":[{"type":"arrow","start":null}]}`, "/elements/0/start"},
+		{"add_mermaid", `{"drawing":"Login"}`, "mermaid"},
+		{"add_mermaid", `{"drawing":"Login","mermaid":" \n"}`, "mermaid"},
+		{"update_elements", `{"drawing":"Login","updates":[{"x":1}]}`, "/updates/0"},
+		{"update_elements", `{"drawing":"Login","updates":[{"id":"a","colour":"red"}]}`, "colour"},
+		{"update_elements", `{"drawing":"Login","updates":[{"id":"a","type":"ellipse"}]}`, "type"},
+		{"delete_elements", `{"drawing":"Login"}`, "ids"},
+		{"delete_elements", `{"drawing":"Login","ids":[]}`, "ids"},
+		{"delete_elements", `{"drawing":"Login","ids":["a"],"all":true}`, "not both"},
+		{"rename_drawing", `{"drawing":"Login"}`, "name"},
+		{"save_picture", `{"drawing":"Login","format":"pdf"}`, "/format"},
+	} {
+		_, _, err := drawingtools.Parse(c.tool, json.RawMessage(c.input))
+		var wrong *drawingtools.InputError
+		if !errors.As(err, &wrong) || !strings.Contains(wrong.Msg, c.says) {
+			t.Errorf("%s %s: %v, want an input error that names %s", c.tool, c.input, err, c.says)
+		}
+	}
+
+	// A hundred wrong elements do not fill the Agent's context.
+	many := `{"drawing":"Login","elements":[` + strings.Repeat(`{"type":"star"},`, 99) + `{"type":"star"}]}`
+	if _, _, err := drawingtools.Parse("add_elements", json.RawMessage(many)); err == nil || len(err.Error()) > 3000 || !strings.Contains(err.Error(), "more") {
+		t.Fatalf("a hundred mistakes: %d bytes: %v", len(err.Error()), err)
+	}
+}

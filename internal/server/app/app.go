@@ -42,6 +42,7 @@ import (
 	"loop-now/internal/server/coord"
 	"loop-now/internal/server/db"
 	"loop-now/internal/server/devices"
+	"loop-now/internal/server/drawingactions"
 	"loop-now/internal/server/drawings"
 	"loop-now/internal/server/executor/local"
 	"loop-now/internal/server/folders"
@@ -597,6 +598,7 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, o Options)
 	a.API.PathPicker = &pathpicker.Picker{Log: log}
 	a.API.Browser = a.Browser
 	a.API.Drawings = &drawings.Service{Store: a.Store}
+	a.API.DrawingActions = &drawingactions.Service{Store: a.Store}
 	// Importing conversations reads only Claude Code's and Codex's conversation records on this computer.
 	a.API.ConvImport = &convimport.Service{Store: a.Store, ClaudeProjects: a.Executor.ClaudeProjectsDir, CodexHome: a.Executor.CodexHome,
 		Models: models, WorkRoot: res.WorkRoot, OrgID: defaults.Organization.ID, AgentCreated: a.Conv.EmitAgentStatus, DefaultMode: a.Store.PermissionDefaultMode,

@@ -26,6 +26,7 @@ tags:
   - name: sleep
   - name: conversation
   - name: browser
+  - name: drawings
   - name: manage
 
 paths:
@@ -89,6 +90,39 @@ paths:
               schema: { $ref: "#/components/schemas/BrowserActionResult" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /drawings/actions:
+    post:
+      tags: [drawings]
+      operationId: runDrawingAction
+      x-agent-only: true
+      summary: Runs one drawing tool for the calling instance (what loopctl's drawings MCP server calls)
+      description: |
+        For every Agent of a project, in its chat and as a task step instance, whatever its runtime and permission mode;
+        403 for an Agent of the platform, which has no project. The tools know only the drawings of the Agent's own
+        project: one of another project is answered as one that does not exist.
+        A change is saved when the answer comes, is by the Agent (DrawingActor of kind agent), and shows at once in every
+        window that has the drawing open. Nobody is asked first, in no permission mode: no tool deletes a drawing, its old
+        versions are kept, and the person can undo the change.
+        What goes wrong with a drawing (none of that name, more than one, an element that is not there, a diagram that
+        cannot be drawn) is a 200 result with isError, which the Agent reads; 422 only when the tool or its input is not
+        one of the drawing tools'. A request is at most 4 MiB (413).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DrawingActionRequest" }
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The tool's result, for the model
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DrawingActionResult" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
 
   /sleep:
@@ -8752,7 +8786,7 @@ components:
         },
         "type": "string"
       }
-    TaskNodeInboxInput: {"additionalProperties":false,"properties":{"actionId":{"type":"string","format":"uuid","pattern":"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$","not":{"const":"00000000-0000-0000-0000-000000000000"}},"expectedAgentId":{"type":"string","format":"uuid","pattern":"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$","not":{"const":"00000000-0000-0000-0000-000000000000"}},"expectedRuntimeId":{"type":"string","format":"uuid","pattern":"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$","not":{"const":"00000000-0000-0000-0000-000000000000"}},"text":{"type":"string"},"whenBusy":{"default":"queue","enum":["queue","interrupt"],"type":"string"},"imageIds":{"type":"array","uniqueItems":true,"items":{"type":"string","format":"uuid"},"description":"IDs of images uploaded beforehand in the current session; must not be reused across Agents, tasks or nodes. For an image-only message send text as an empty string; the maximum count comes from context.limits."}},"required":["actionId","expectedAgentId","expectedRuntimeId","text"],"type":"object","description":"A real Inbox send pinned to the original node's target; the body follows the server's configured Inbox size limit. Replaying an actionId with the same content only returns the original acceptance snapshot, without reminding or interrupting again.","allOf":[{"anyOf":[{"properties":{"text":{"pattern":"\\S"}}},{"required":["imageIds"],"properties":{"imageIds":{"minItems":1}}}]}]}
+    TaskNodeInboxInput: {"additionalProperties":false,"properties":{"actionId":{"type":"string","format":"uuid","pattern":"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$","not":{"const":"00000000-0000-0000-0000-000000000000"}},"expectedAgentId":{"type":"string","format":"uuid","pattern":"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$","not":{"const":"00000000-0000-0000-0000-000000000000"}},"expectedRuntimeId":{"type":"string","format":"uuid","pattern":"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$","not":{"const":"00000000-0000-0000-0000-000000000000"}},"text":{"type":"string"},"whenBusy":{"default":"queue","enum":["queue","interrupt"],"type":"string"},"imageIds":{"type":"array","uniqueItems":true,"items":{"type":"string","format":"uuid"},"description":"IDs of images uploaded beforehand in the current session; must not be reused across Agents, tasks or nodes. For an image-only message send text as an empty string; the maximum count comes from context.limits."},"shownDrawingId":{"type":"string","format":"uuid","description":"As in SendMessageInput: the drawing shown beside the conversation when the message is sent."}},"required":["actionId","expectedAgentId","expectedRuntimeId","text"],"type":"object","description":"A real Inbox send pinned to the original node's target; the body follows the server's configured Inbox size limit. Replaying an actionId with the same content only returns the original acceptance snapshot, without reminding or interrupting again.","allOf":[{"anyOf":[{"properties":{"text":{"pattern":"\\S"}}},{"required":["imageIds"],"properties":{"imageIds":{"minItems":1}}}]}]}
     TaskNodeInboxReceipt:
       {
         "type": "object",
@@ -9595,7 +9629,7 @@ components:
           type: [string, "null"]
           description: The session reference that was missing, as the runtime keeps it (a file path for Pi and Claude Code, a thread id for Codex)
     TimelineTool:
-      description: One tool call; at is the start time. A shell command may include its length-bounded, redacted command; a file tool its file and a search tool its pattern or query as target. No other arguments and no output are included, except the images Loop Now kept of the call (images, such as browser screenshots)
+      description: One tool call; at is the start time. A shell command may include its length-bounded, redacted command; a file tool its file and a search tool its pattern or query as target. No other arguments and no output are included, except what a call of a drawing tool did (drawing) and the images Loop Now kept of the call (images, such as browser screenshots)
       type: object
       required: [type, at, toolCallId, toolName, state, endedAt, durationMs]
       additionalProperties: false
@@ -9616,9 +9650,22 @@ components:
         endedAt: { type: [string, "null"], format: date-time }
         durationMs: { type: [integer, "null"] }
         images:
-          description: The images the call returned that Loop Now kept (Loop Now's browser screenshots), in the order they came; omitted when there are none
+          description: The images the call returned that Loop Now kept (Loop Now's browser screenshots, the pictures its drawing tools gave), in the order they came; omitted when there are none
           type: array
           items: { $ref: "#/components/schemas/ToolImage" }
+        drawing:
+          description: Set for a call of one of Loop Now's drawing tools
+          $ref: "#/components/schemas/ToolDrawing"
+    ToolDrawing:
+      description: What a call of one of Loop Now's drawing tools was about, and what it did
+      type: object
+      required: [tool, drawingId, name, count]
+      additionalProperties: false
+      properties:
+        tool: { $ref: "#/components/schemas/DrawingTool" }
+        drawingId: { type: [string, "null"], format: uuid, description: "The drawing; null when the call was about none (list_drawings) or did not find it" }
+        name: { type: [string, "null"], description: "The drawing's name when the call ended; null with drawingId" }
+        count: { type: [integer, "null"], minimum: 0, description: "How many elements the call added, changed or deleted, one with its label being one; null for a tool that changes none and for a call that failed" }
     ToolImage:
       description: An image a tool call returned that Loop Now kept, such as a browser screenshot; GET /tool-images/{imageId} gives its bytes
       type: object
@@ -9728,6 +9775,45 @@ components:
         text: { type: string, description: "For text" }
         data: { type: string, contentEncoding: base64, description: "For image, the image's bytes" }
         mimeType: { type: string, description: "For image, such as image/jpeg" }
+
+    DrawingTool:
+      description: A drawing tool, as loopctl's drawings MCP server lists it (its input schema is there)
+      type: string
+      enum: [list_drawings, create_drawing, get_drawing, add_elements, add_mermaid, update_elements, delete_elements, get_image, rename_drawing, save_picture]
+
+    DrawingActionRequest:
+      type: object
+      required: [tool, input]
+      additionalProperties: false
+      properties:
+        tool: { $ref: "#/components/schemas/DrawingTool" }
+        input: { type: object, description: "The tool's arguments" }
+        toolCallId:
+          type: string
+          maxLength: 256
+          description: The CLI's id of the tool call, as in BrowserActionRequest; what the call did, and the picture get_image gave, are kept with that tool call in the run record (TimelineTool.drawing and images)
+
+    DrawingActionResult:
+      type: object
+      required: [content, isError]
+      additionalProperties: false
+      properties:
+        content:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/DrawingActionContent" }
+        isError: { type: boolean, description: "The tool did not do what was asked; the text says why" }
+
+    DrawingActionContent:
+      description: One part of a result, as MCP tool results have them - text, or an image (the picture of a drawing)
+      type: object
+      required: [type]
+      additionalProperties: false
+      properties:
+        type: { type: string, enum: [text, image] }
+        text: { type: string, description: "For text" }
+        data: { type: string, contentEncoding: base64, description: "For image, the image's bytes" }
+        mimeType: { type: string, description: "For image, such as image/png" }
 
     PermissionRequest:
       description: |

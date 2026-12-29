@@ -127,6 +127,7 @@ const (
 	EventChanged        = "drawing.changed" // Changed
 	EventRemoved        = "drawing.removed" // Removed
 	EventContentChanged = "content.changed" // ContentChanged
+	EventAgentsDrawing  = "agents.drawing"  // AgentsDrawing
 )
 
 // ListSnapshot mirrors the SseDrawingListSnapshot schema.
@@ -136,8 +137,15 @@ type ListSnapshot struct {
 
 // Snapshot mirrors the SseDrawingSnapshot schema.
 type Snapshot struct {
-	Drawing  Drawing `json:"drawing"`
-	Revision int64   `json:"revision"`
+	Drawing       Drawing `json:"drawing"`
+	Revision      int64   `json:"revision"`
+	AgentsDrawing []Actor `json:"agentsDrawing,omitempty"` // as in AgentsDrawing
+}
+
+// AgentsDrawing mirrors the SseDrawingAgents schema: the Agents drawing in a drawing now, the one that began first at
+// the front; an empty list, never nil, when nobody draws any more.
+type AgentsDrawing struct {
+	Agents []Actor `json:"agents"`
 }
 
 // Changed mirrors the SseDrawingCreated and SseDrawingChanged schemas.
