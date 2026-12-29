@@ -125,6 +125,10 @@ const platePairs: [string, string, string][] = [
 
 const rowGrounds = ['sidebar-bg', 'sidebar-hover', 'sidebar-active-bg'] as const
 
+// What waits for the person stands on a sheet of its own. Its quiet text is sidebar-group on the sheet and sidebar-muted in a row that is
+// pointed at or opened (WaitingBlock.tsx).
+const waitingRowGrounds = ['waiting-hover', 'waiting-open'] as const
+
 const monoPairs: [string, string, string][] = [
   ['Body on canvas', 'ink', 'surface-canvas'],
   ['Secondary on canvas', 'ink-700', 'surface-canvas'],
@@ -148,6 +152,11 @@ const monoPairs: [string, string, string][] = [
     [`Row: went wrong on ${ground}`, 'red-text', ground],
   ]),
   ['New button', 'sidebar-fg', 'sidebar-raised'],
+  ['Waits for you: line and time on the sheet', 'sidebar-group', 'sidebar-raised'],
+  ...waitingRowGrounds.flatMap((ground): [string, string, string][] => [
+    [`Waits for you: title on ${ground}`, 'sidebar-fg', ground],
+    [`Waits for you: line and time on ${ground}`, 'sidebar-muted', ground],
+  ]),
   ['Mark of what waits', 'attention-fg', 'attention'],
   ['Card on the page: text', 'ink', 'surface-float'],
   ['Card on the page: meta', 'ink-500', 'surface-float'],
@@ -235,7 +244,7 @@ describe('Marks on the left side', () => {
     ['Mono (light)', monoLightTokens, rowGrounds],
     ['Mono (dark)', monoDarkTokens, rowGrounds],
   ] as const)('%s: the amber dot is at least 3:1 on every row', (_name, tokens, grounds) => {
-    for (const ground of grounds) expect(contrastFrom(tokens, 'attention-dot', ground), ground).toBeGreaterThanOrEqual(3)
+    for (const ground of [...grounds, 'sidebar-raised', ...waitingRowGrounds]) expect(contrastFrom(tokens, 'attention-dot', ground), ground).toBeGreaterThanOrEqual(3)
   })
 })
 
