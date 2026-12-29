@@ -96,6 +96,10 @@ func isChinese(text string) bool {
 	return chinese > 0 && chinese+2 >= 2*latin
 }
 
+func hasChinese(text string) bool {
+	return strings.ContainsFunc(text, func(r rune) bool { return unicode.Is(unicode.Han, r) })
+}
+
 // language is the language of the platform's words beside these texts, when it is now (empty: none yet). Once there is
 // one, it only changes when two thirds of the texts are in the other.
 func language(now string, texts []string) string {

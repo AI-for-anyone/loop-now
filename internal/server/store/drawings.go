@@ -135,7 +135,7 @@ type DrawingVersion struct {
 // DrawingSave is a drawing with what else changed in one step.
 type DrawingSave struct {
 	Drawing Drawing
-	New     bool     // the drawing has no row yet
+	New     bool // the drawing has no row yet
 	// Changed are the elements Drawing.By changed at Drawing.UpdatedAt with Drawing.Revision. The platform takes none over
 	// that somebody else changed: they stay that one's.
 	Changed []string

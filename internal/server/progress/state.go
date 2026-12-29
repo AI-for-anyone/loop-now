@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -38,7 +39,13 @@ type card struct {
 	Column   string     `json:"column,omitempty"` // empty: where its state belongs
 	Hidden   bool       `json:"hidden,omitempty"`
 
-	In     string  `json:"in,omitempty"`    // the column it was drawn in last; empty: it is not in the drawing
+	Left int64 `json:"left,omitempty"` // when its task was not one of those shown any more, in milliseconds since 1970
+	place
+}
+
+// place is where a card was drawn last, and what someone did to it there.
+type place struct {
+	In     string  `json:"in,omitempty"`    // the column; empty: it is not in the drawing
 	Moved  bool    `json:"moved,omitempty"` // someone put it where it is
 	Width  float64 `json:"width,omitempty"` // someone made it that wide, or high
 	Height float64 `json:"height,omitempty"`
@@ -52,7 +59,7 @@ func (c *card) step() string  { return "progress-step-" + c.Key }
 func (c *card) group() string { return "progress-group-" + c.Key }
 
 // settle forgets where someone put the card.
-func (c *card) settle() { c.Moved, c.Width, c.Height = false, 0, 0 }
+func (p *place) settle() { p.Moved, p.Width, p.Height = false, 0, 0 }
 
 // names is what the drawing says beside the state of the tasks, whoever said it.
 type names struct {
@@ -101,10 +108,49 @@ type state struct {
 }
 
 // pending is a change of the drawing that may or may not have been made: it is saved before that, and taken out after.
-// Made is told from the version and the nonce of its elements.
+// Whether it was made is told from the version and the nonce of its elements.
 type pending struct {
 	Elements map[string][2]float64 `json:"elements"`
-	Before   json.RawMessage       `json:"before"` // the state without it
+	// What the platform had drawn before, to go back to when it was not made.
+	Drawn  drawn            `json:"drawn"`
+	Places map[string]place `json:"places,omitempty"` // of the cards, by their keys
+}
+
+// begin notes that these elements are about to be saved. was is the state before.
+func (st *state) begin(was *state, p *page) {
+	next := &pending{Elements: map[string][2]float64{}, Drawn: was.drawn, Places: map[string]place{}}
+	for _, id := range p.changes {
+		e := p.elements[id]
+		next.Elements[id] = [2]float64{e.number("version"), e.number("versionNonce")}
+	}
+	for _, c := range was.Cards {
+		next.Places[c.Key] = c.place
+	}
+	st.Pending = next
+}
+
+// settle finds out whether what was about to be saved was.
+func (st *state) settle(p *page) {
+	if st.Pending == nil {
+		return
+	}
+	for id, state := range st.Pending.Elements {
+		if e := p.elements[id]; e != nil && e.is(state) {
+			st.Pending = nil // it was: all of it is one change
+			return
+		}
+	}
+	st.undo()
+}
+
+// undo goes back to what was drawn before; what was said since stays.
+func (st *state) undo() {
+	st.drawn = st.Pending.Drawn
+	for _, c := range st.Cards {
+		c.place = st.Pending.Places[c.Key]
+	}
+	st.Pending, st.Said = nil, ""
+	st.fill()
 }
 
 func parseState(raw []byte) (*state, error) {
@@ -153,8 +199,7 @@ func (st *state) clone() *state {
 func (st *state) forgetDrawing() {
 	st.drawn, st.Pending, st.Revision, st.Said = drawn{}, nil, 0, ""
 	for _, c := range st.Cards {
-		c.settle()
-		c.In = ""
+		c.place = place{}
 	}
 	st.fill()
 }
@@ -230,8 +275,32 @@ func (st *state) addRow(title string) string {
 	}
 }
 
-// useless reports whether nothing would be lost without a card: it is not in the drawing and nobody said anything
-// about it.
-func (st *state) useless(c *card) bool {
-	return c.In == "" && c.ID == "" && c.Task != 0 && c.Text == "" && c.Row == "" && c.Column == "" && !c.Hidden && !c.NoNumber && !st.Gone[c.box()]
+// keepLeft is how long is kept what was said about a card whose task is not shown any more.
+const keepLeft = 30 * 24 * time.Hour
+
+// forgetCards forgets the cards nobody would miss: those that are not in the drawing, and either nobody said anything
+// about them or that was long ago.
+func (st *state) forgetCards(f facts, now time.Time) {
+	shown := map[int64]bool{}
+	for _, t := range f.Tasks {
+		shown[t.Number] = true
+	}
+	st.Cards = slices.DeleteFunc(st.Cards, func(c *card) bool {
+		switch {
+		case c.Task == 0 || shown[c.Task]:
+			c.Left = 0
+		case c.Left == 0:
+			c.Left = now.UnixMilli()
+		}
+		if c.In != "" || c.Task == 0 || c.Column != "" {
+			return false
+		}
+		if c.Left != 0 && now.Sub(time.UnixMilli(c.Left)) > keepLeft {
+			for _, id := range []string{c.box(), c.words(), c.step()} {
+				delete(st.Gone, id)
+			}
+			return true
+		}
+		return c.ID == "" && c.Text == "" && c.Row == "" && !c.Hidden && !c.NoNumber && !st.Gone[c.box()]
+	})
 }

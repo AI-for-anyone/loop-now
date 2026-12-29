@@ -382,6 +382,8 @@ type Record struct {
 	NodeQueueDigests map[uuid.UUID]string `json:"nodeQueueDigests,omitempty"`
 	// Fork is internal: the fork whose branches are running; nil outside a fork.
 	Fork *ForkRun `json:"fork,omitempty"`
+	// Progress is internal: what the Manager said about the task's card in the project's progress drawing.
+	Progress *ProgressInput `json:"progress,omitempty"`
 }
 
 // ForkRun is a fork taken and not yet joined: its branches in the order of the fork's edges.
@@ -711,6 +713,14 @@ type CreateInput struct {
 	Workflow             workflow.Definition `json:"workflow"`
 	SourceInboxMessageID *uuid.UUID          `json:"sourceInboxMessageId,omitempty"`
 	Workspace            *WorkspaceInput     `json:"workspace,omitempty"`
+	Progress             *ProgressInput      `json:"progress,omitempty"`
+}
+
+// ProgressInput is what the Manager says about the task's card in the project's progress drawing (TaskProgressInput).
+type ProgressInput struct {
+	Row  *string `json:"row,omitempty"`  // by its title or its id; one that is not there is made
+	Text *string `json:"text,omitempty"` // nil: the task's title
+	Card *string `json:"card,omitempty"` // the id of a planned card, which becomes this task's
 }
 type SubmitInput struct {
 	ActionID uuid.UUID      `json:"actionId"`

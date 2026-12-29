@@ -85,12 +85,15 @@ CREATE TABLE project_progress (
     CONSTRAINT project_progress_pkey PRIMARY KEY (project_id),
     CONSTRAINT project_progress_project_id_fkey FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
 ) STRICT;
+-- The finished tasks whose cards are still in the drawing.
+CREATE INDEX task_records_finished ON task_records (project_id, ended_at DESC) WHERE status = 'completed';
 COMMIT;
 PRAGMA foreign_keys = ON;
 
 -- +goose Down
 PRAGMA foreign_keys = OFF;
 BEGIN IMMEDIATE;
+DROP INDEX task_records_finished;
 DROP TABLE project_progress;
 UPDATE drawings SET by_kind = 'file' WHERE by_kind = 'platform';
 UPDATE drawing_elements SET by_kind = 'file' WHERE by_kind = 'platform';

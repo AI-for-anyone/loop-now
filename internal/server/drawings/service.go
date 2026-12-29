@@ -36,8 +36,8 @@ type Service struct {
 	KeepDir    string       // where old versions and deleted drawings are kept (keep.go)
 	Log        *slog.Logger
 	Now        func() time.Time // time.Now when nil
-	// CameBack hears of a drawing that was deleted, or whose file was gone, and is there again, and of one that went back
-	// to an old version. It is called in the middle of that, so it must not wait for the Service.
+	// CameBack hears of a drawing that was deleted, or whose file was gone or could not be read, and is there again, and
+	// of one that went back to an old version. It is called in the middle of that, so it must not wait for the Service.
 	CameBack func(Drawing)
 
 	mu           sync.Mutex

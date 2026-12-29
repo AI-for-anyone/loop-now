@@ -262,6 +262,7 @@ func (s *Service) takeFile(ctx context.Context, e *entry, d store.Drawing, root 
 	}
 	if d.Problem != "" {
 		s.tellChanged(e, next)
+		s.cameBack(next)
 	}
 	if changed {
 		s.tellContent(e, next, edit{scene: m.scene, changed: m.changed, settings: m.settings})

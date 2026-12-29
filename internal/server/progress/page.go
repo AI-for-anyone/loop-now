@@ -17,7 +17,7 @@ type element struct {
 	id      string
 	f       values
 	deleted bool
-	by      string // the kind of who changed it last; empty when nobody knows
+	who     drawings.Actor // who changed it last; without a kind when nobody knows
 }
 
 func (e *element) number(name string) float64 { v, _ := e.f[name].(float64); return v }
@@ -115,7 +115,7 @@ func readPage(c drawings.Content, now time.Time) (*page, error) {
 		e := &element{f: f}
 		e.id = e.text("id")
 		e.deleted, _ = f["isDeleted"].(bool)
-		e.by = c.LastChanges[e.id].By.Kind
+		e.who = c.LastChanges[e.id].By
 		p.elements[e.id] = e
 		p.order = append(p.order, e.id)
 	}

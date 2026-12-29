@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"loop-now/internal/server/drawings"
 )
 
 // The measures of the drawing (the person chose this look).
@@ -96,7 +98,7 @@ func (st *state) redraw(f facts, p *page) result {
 		st.At = at
 		st.writeNote(t, p)
 	}
-	st.forgetCards(f)
+	st.forgetCards(f, p.now)
 	st.Said = st.said(f)
 	return result{bent: bent, ends: ends}
 }
@@ -118,7 +120,7 @@ func kept(f values) values {
 // wrote into it, whatever was saved; after going back to an old version that goes for all of them.
 func (st *state) meet(p *page, restored bool) {
 	for _, id := range p.order {
-		if e := p.elements[id]; isOurs(id) && (restored || e.by == "platform") {
+		if e := p.elements[id]; isOurs(id) && (restored || e.who.Kind == drawings.ActorPlatform) {
 			if e.deleted {
 				delete(st.Last, id)
 			} else {
@@ -150,19 +152,6 @@ func (st *state) beginAnew() {
 			st.Origin[0] -= namesWidth
 		}
 	}
-}
-
-// forgetCards forgets the cards nobody would miss.
-func (st *state) forgetCards(f facts) {
-	st.Cards = slices.DeleteFunc(st.Cards, func(c *card) bool {
-		if st.Gone[c.box()] && c.Task != 0 && !slices.ContainsFunc(f.Tasks, func(t task) bool { return t.Number == c.Task }) {
-			for _, id := range []string{c.box(), c.words(), c.step()} {
-				delete(st.Gone, id)
-			}
-			return true
-		}
-		return st.useless(c)
-	})
 }
 
 // ---------- What others did ----------
@@ -354,13 +343,6 @@ type table struct {
 	tiles       []*tile // in the order in which they stand in their cells
 }
 
-func (t *task) words(c *card) string {
-	if c.Text != "" {
-		return c.Text
-	}
-	return strings.Join(strings.Fields(t.Title), " ")
-}
-
 // stateOf is the state of a card, taskOf its task.
 func stateOf(t *task) string {
 	if t == nil {
@@ -386,14 +368,24 @@ func (st *state) columnOf(c *card, t *task) string {
 	return columnDoing
 }
 
+// words are the words of a card without the number of its task.
+func (t *tile) words() string {
+	if t.card.Text != "" || t.task == nil {
+		return t.card.Text
+	}
+	return strings.Join(strings.Fields(t.task.Title), " ")
+}
+
 // allTiles are all cards there are, in the order in which they stand in their cells, those that are not drawn too.
 func (st *state) allTiles(f facts) []*tile {
 	var out []*tile
-	add := func(c *card, t *task, words string) {
+	add := func(c *card, t *task) {
+		tile := &tile{card: c, task: t, column: st.columnOf(c, t), row: c.Row}
+		tile.full = tile.words()
 		if c.Task != 0 && !c.NoNumber {
-			words = "#" + strconv.FormatInt(c.Task, 10) + " " + words
+			tile.full = "#" + strconv.FormatInt(c.Task, 10) + " " + tile.full
 		}
-		out = append(out, &tile{card: c, task: t, full: words, column: st.columnOf(c, t), row: c.Row})
+		out = append(out, tile)
 	}
 	for i := range f.Tasks {
 		t := &f.Tasks[i]
@@ -401,12 +393,12 @@ func (st *state) allTiles(f facts) []*tile {
 		if c == nil {
 			c = st.addTask(t.Number, t.ID)
 		}
-		add(c, t, t.words(c))
+		add(c, t)
 	}
 	place := map[*card]int{}
 	for i, c := range st.Cards {
 		if place[c] = i; c.Task == 0 {
-			add(c, nil, c.Text)
+			add(c, nil)
 		}
 	}
 	slices.SortFunc(out, func(a, b *tile) int {
