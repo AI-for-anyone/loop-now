@@ -235,9 +235,6 @@ func TestCreate(t *testing.T) {
 		t.Errorf("without a name: %q", got.Name)
 	}
 	for _, name := range []string{"../x", "a/b", "CON", "   ", strings.Repeat("x", 300), ".x"} {
-		if name == "" {
-			continue
-		}
 		_, err := e.s.Create(ctx, e.project, Person(), Input{Name: name})
 		wantCode(t, fmt.Sprintf("the name %.20q", name), err, apperr.CodeValidationFailed)
 	}

@@ -186,6 +186,9 @@ func (s *Service) takeFile(ctx context.Context, e *entry, d store.Drawing, root 
 	now, next := s.now(), d
 	next.FileSize, next.FileTime, next.DeletedAt, next.Gone = r.at.size, r.at.time, nil, false
 	if r.problem != "" {
+		if next.Problem = r.problem; !back && d.Problem == next.Problem && d.FileSize == next.FileSize && d.FileTime == next.FileTime {
+			return nil // still not to be opened
+		}
 		// What it held before is kept: when the file is whole again it is merged with that.
 		if err := s.refreshCopy(ctx, e); err != nil {
 			s.warn("could not keep a copy of a drawing", d.ID, err)
@@ -193,7 +196,7 @@ func (s *Service) takeFile(ctx context.Context, e *entry, d store.Drawing, root 
 			next.KeptRevision, next.KeptPictures = e.row.KeptRevision, e.row.KeptPictures
 			e.scene = nil
 		}
-		next.Problem, next.ElementCount = r.problem, 0
+		next.ElementCount = 0
 		if err := s.save(ctx, store.DrawingSave{Drawing: next}); err != nil {
 			return err
 		}

@@ -41,7 +41,7 @@ func lookAt(root *os.Root, name string) (fs.FileInfo, error) {
 }
 
 // readFile reads a file of at most limit bytes, with its stamp from before that: when it is written meanwhile, the next
-// look finds another one. errTooLarge comes with the stamp too.
+// look finds another one. The stamp also comes with errTooLarge, and when the file is there but cannot be opened.
 func readFile(root *os.Root, name string, limit int64) ([]byte, stamp, error) {
 	info, err := lookAt(root, name)
 	if err != nil {
@@ -49,7 +49,7 @@ func readFile(root *os.Root, name string, limit int64) ([]byte, stamp, error) {
 	}
 	f, err := root.Open(name)
 	if err != nil {
-		return nil, stamp{}, err
+		return nil, stampOf(info), err
 	}
 	defer f.Close()
 	opened, err := f.Stat()

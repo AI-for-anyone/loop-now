@@ -568,3 +568,58 @@ func TestAFolderThatCannotBeRead(t *testing.T) {
 		t.Errorf("told: %s", kinds(evs))
 	}
 }
+
+// A file nobody may read is listed as such, and opens once it may be read again, though its time is the same.
+func TestAFileNobodyMayRead(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("permissions do not stop this user")
+	}
+	t.Parallel()
+	e := newEnv(t)
+	e.put("Plan", drawingFile(el("a", 1, "")))
+	if err := os.Chmod(e.path("Plan"), 0); err != nil {
+		t.Fatal(err)
+	}
+	list := e.list()
+	if len(list) != 1 || list[0].Readable {
+		t.Fatalf("%+v", list)
+	}
+	id := list[0].ID
+	_, err := e.s.Apply(ctx, id, Person(), change(el("b", 1, "")))
+	wantCode(t, "changed", err, apperr.CodeDrawingUnreadable)
+	if err := os.Chmod(e.path("Plan"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if c := e.open(id); c.states() != "a:1" || !c.Drawing.Readable {
+		t.Errorf("readable again: %s %+v", c.states(), c.Drawing)
+	}
+	// Later it may not be read any more: what it holds is not lost.
+	_ = os.Chmod(e.path("Plan"), 0)
+	e.wait(time.Hour)
+	e.forget(id)
+	if err := os.Chmod(e.path("Plan"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if c := e.open(id); c.states() != "a:1" {
+		t.Errorf("%s", c.states())
+	}
+}
+
+// The name of a drawing whose file was removed a moment ago is free.
+func TestTheNameOfARemovedFile(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	old, d := e.create(Input{Name: "Plan"}), e.create(Input{Name: "Draft"})
+	if err := os.Remove(e.path("Plan")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := e.s.Rename(ctx, d.ID, "Plan"); err != nil || got.Name != "Plan" {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if list := e.list(); len(list) != 1 || list[0].ID != d.ID {
+		t.Errorf("%+v", list)
+	}
+	if back, err := e.s.Undelete(ctx, old.ID); err != nil || back.Name != "Plan 2" {
+		t.Errorf("the removed one comes back beside it: %+v %v", back, err)
+	}
+}

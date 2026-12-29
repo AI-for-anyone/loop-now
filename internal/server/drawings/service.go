@@ -160,9 +160,7 @@ func (s *Service) Create(ctx context.Context, projectID uuid.UUID, by Actor, in 
 	p := s.project(projectID)
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if err := s.scan(ctx, p); err != nil {
-		return Drawing{}, err
-	}
+	s.scanned(p, s.scan(ctx, p))
 	d := store.Drawing{ID: uuid.Must(uuid.NewV7()), ProjectID: projectID, CreatedAt: now, UpdatedAt: now, By: byOf(by), Revision: 1, ElementCount: sc.live()}
 	e := s.lock(d.ID)
 	defer s.unlock(e)
@@ -310,6 +308,7 @@ func (s *Service) moving(ctx context.Context, id uuid.UUID, move func(e *entry, 
 	p := s.project(d.ProjectID)
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	s.scanned(p, s.scan(ctx, p)) // names are free again when their files are gone
 	e := s.lock(id)
 	defer s.unlock(e)
 	d, root, err := s.look(ctx, e)
@@ -378,9 +377,7 @@ func (s *Service) Undelete(ctx context.Context, id uuid.UUID) (Drawing, error) {
 	p := s.project(d.ProjectID)
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if err := s.scan(ctx, p); err != nil {
-		return Drawing{}, err
-	}
+	s.scanned(p, s.scan(ctx, p))
 	e := s.lock(id)
 	defer s.unlock(e)
 	if d, err = s.Store.GetDrawing(ctx, id); err != nil {
