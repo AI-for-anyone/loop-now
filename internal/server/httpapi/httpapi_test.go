@@ -217,6 +217,7 @@ func newEnv(t *testing.T) *env {
 	models := modelcatalog.New([]modelcatalog.Provider{
 		{ID: "anthropic", Models: []modelcatalog.Model{{ID: "claude-x", Name: "Claude X", Input: []string{"text"}}}},
 	})
+	drawingDirs := t.TempDir()
 	limits := apitypes.Limits{MaxMessageImages: 4, MaxMessageImageBytes: 5 << 20, MaxMessageImagePixels: 20_000_000, MaxUploadFile: 1 << 20, MaxFolderUpload: 1 << 20, MaxMessage: 1 << 16, MaxInboxMessage: 1 << 16, MaxSkillArchive: 1 << 20, MaxSkillEntries: 50, MaxCredential: 4096,
 		TextEdit: apitypes.TextEdit{MaxBytes: 1024, Extensions: []string{".md", ".txt"}},
 		Drawing:  apitypes.DrawingLimits{MaxBytes: drawings.MaxBytes, MaxFileBytes: drawings.MaxFileBytes, MaxElements: drawings.MaxElements}}
@@ -243,8 +244,10 @@ func newEnv(t *testing.T) *env {
 			PageDefault: 20, PageMax: 100, DefaultOrgID: dc.Organization.ID}},
 		Folders:   folders.New(st, nil, folders.Options{WorkRoot: t.TempDir(), ContextDir: t.TempDir(), MaxUpload: limits.MaxFolderUpload, GitBin: "git", CloneTimeout: time.Minute}, log),
 		LocalMode: &localmode.Service{Store: st},
-		Drawings:  &drawings.Service{Store: st},
+		Drawings:  &drawings.Service{Store: st, Events: co, ContextDir: filepath.Join(drawingDirs, "context"), KeepDir: filepath.Join(drawingDirs, "kept"), Log: log},
 	}
+	cfg.ProjectRemoved = api.Drawings.ProjectDeleted
+	t.Cleanup(func() { api.Drawings.Close(context.Background()) })
 	api.Plugins = &plugins.Service{Store: st, Root: filepath.Join(t.TempDir(), "plugins"), GitBin: "git", PlatformVersion: "dev", Log: log}
 	if err := api.Plugins.Init(); err != nil {
 		t.Fatal(err)

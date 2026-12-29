@@ -367,7 +367,7 @@ func (f Folder) place(src, rel string) error {
 		return err
 	}
 	defer srcDir.Close()
-	return renameAt(srcDir, filepath.Base(src), parent, path.Base(rel))
+	return RenameAt(srcDir, filepath.Base(src), parent, path.Base(rel))
 }
 
 func tail(s string, n int) string {
