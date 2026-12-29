@@ -3,6 +3,7 @@ package drawingtools_test
 import (
 	"encoding/json"
 	"errors"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -56,15 +57,60 @@ func TestTheToolsAndTheirSchemas(t *testing.T) {
 	}
 }
 
-// Every Agent of a project pays for the names, descriptions and schemas on every turn. With the prompt's section about
-// drawings they are to stay under about 2,500 tokens; at 3.4 bytes a token this leaves the section about 700.
+// Every Agent of a project pays for the names, descriptions and schemas on every turn, unless its CLI gives the model a
+// tool's description only when it is wanted. With the prompt's section about drawings they are to stay about 2,500
+// tokens. Measured with Claude Code and Haiku on 2026-12-29: 2,652 with this list of 4.8 KB, of them 260 for the section,
+// and 447 as Claude Code sends them by itself.
 func TestTheListStaysSmall(t *testing.T) {
 	size := 0
 	for _, tool := range drawingtools.List() {
 		size += len(tool.Name) + len(tool.Description) + len(tool.InputSchema)
 	}
-	if size > 6000 {
+	if size > 4800 {
 		t.Fatalf("the list has %d bytes: shorten descriptions before adding any", size)
+	}
+}
+
+// The model is told of every field an element can have and of the values it takes, most of them in one sentence.
+func TestTheModelIsToldOfEveryField(t *testing.T) {
+	add, _ := drawingtools.Lookup(drawingtools.AddElements)
+	told := string(add.InputSchema)
+	for _, word := range strings.Fields("type id x y width height angle text label start end startArrowhead endArrowhead elbowed points children name " +
+		"strokeColor backgroundColor fillStyle strokeWidth strokeStyle roughness opacity rounded fontSize fontFamily textAlign link locked groupIds " +
+		"rectangle ellipse diamond arrow line frame stickynote none triangle bar circle circle_outline cardinality_ one many " +
+		"one_or_many zero_or_one zero_or_many solid hachure cross-hatch zigzag dashed dotted hand normal code left center right") {
+		if !regexp.MustCompile(`(^|[^\w-])` + word + `($|[^\w-])`).MatchString(told) {
+			t.Errorf("add_elements does not say %s", word)
+		}
+	}
+}
+
+// Some models' services refuse every request with a schema that has an object without a single property.
+func TestEveryObjectInTheSchemasNamesAProperty(t *testing.T) {
+	var look func(tool string, v any)
+	look = func(tool string, v any) {
+		switch v := v.(type) {
+		case map[string]any:
+			if props, _ := v["properties"].(map[string]any); v["type"] == "object" && len(props) == 0 {
+				t.Errorf("%s: %v", tool, v)
+			}
+			for _, in := range v {
+				look(tool, in)
+			}
+		case []any:
+			for _, in := range v {
+				look(tool, in)
+			}
+		}
+	}
+	for _, tool := range drawingtools.List() {
+		var schema map[string]any
+		if err := json.Unmarshal(tool.InputSchema, &schema); err != nil {
+			t.Fatal(err)
+		}
+		for _, property := range schema["properties"].(map[string]any) { // list_drawings itself takes nothing
+			look(tool.Name, property)
+		}
 	}
 }
 

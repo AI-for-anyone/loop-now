@@ -22,11 +22,11 @@ func (e *Executor) drawingPrompt(snap agentconfig.Snapshot) string {
 		names = append(names, t.Name)
 	}
 	return "## Drawings\n\n" +
-		"- This project has drawings, which people edit by hand and you change with Loop Now's drawing tools (the MCP server " + drawingtools.ServerName + ": " +
-		strings.Join(names, ", ") + "; your CLI may show them with the server's name in front). The person sees each change at once.\n" +
-		"- When a picture explains it better (a flow, a structure, a plan) or the person asks for one, make a drawing instead of ASCII art or a Mermaid block in your reply. " +
-		"When they mean a drawing that is already there, change that one.\n" +
-		"- After you draw, look at it with get_image and correct what overlaps or is cut off. Then show it in your reply with the line the tools give you, on a line of its own: ![name](/drawings/<id>).\n"
+		"- This project has drawings. People edit them by hand, you with the tools of Loop Now's MCP server " + drawingtools.ServerName + " (" +
+		strings.Join(names, ", ") + "; your CLI may put the server's name in front). The person sees each change at once.\n" +
+		"- When a picture explains it better (a flow, a structure, a plan) or the person asks for one, make a drawing instead of ASCII art or a Mermaid block. " +
+		"When they mean one that is already there, change that one.\n" +
+		"- After you draw, look at it with get_image and correct what overlaps or is cut off. Then show it in your reply, on a line of its own: ![name](/drawings/<id>).\n"
 }
 
 // DrawingCaller implements drawingactions.Callers: the reply an instance's live process is giving; false when it gives

@@ -62,61 +62,71 @@ func object(strict bool, props string, required ...string) string {
 // field is one field of an element.
 type field struct {
 	name string
-	// told is its schema for the model. check is the one its value has to match, where that says more than told.
-	told, check string
+	// told is its schema for the model. A field that is wanted less often has none: it is in the sentence about the
+	// others with the words in also, which costs a third of a schema of its own.
+	told, also string
+	check      string // the schema its value has to match, where that says more than told
 	// adding: only an element that is added has it; an update cannot change it.
 	adding bool
 }
 
 const (
-	arrowheads = `"enum": ["none", "arrow", "triangle", "bar", "circle", "circle_outline", "diamond", "cardinality_one", "cardinality_many", "cardinality_one_or_many", "cardinality_zero_or_one", "cardinality_zero_or_many"]`
+	arrowheads = `{"type": "string", "enum": ["none", "arrow", "triangle", "bar", "circle", "circle_outline", "diamond", "cardinality_one", "cardinality_many", "cardinality_one_or_many", "cardinality_zero_or_one", "cardinality_zero_or_many"]}`
 	// coordinate: the editor calls what is further out too large.
 	coordinate = `{"type": "number", "minimum": -1000000, "maximum": 1000000}`
 	// canLetGo is an end of an arrow in an update: null or "" lets go of what it is attached to.
 	canLetGo = `{"type": ["string", "null"]}`
 	idCheck  = `{"type": "string", "minLength": 1, "maxLength": 200}`
+	ids      = `{"type": "array", "items": {"type": "string"}}`
 )
 
 // elementFields are the fields of an element, those of the editor's own names in the editor's meaning.
 var elementFields = []field{
 	{name: "type", adding: true, told: `{"type": "string", "enum": ["rectangle", "ellipse", "diamond", "text", "arrow", "line", "frame", "stickynote"]}`},
-	{name: "id", told: `{"type": "string", "description": "Your own, new id, for arrows and later changes"}`, check: idCheck},
+	{name: "id", told: `{"type": "string", "description": "Your own, for arrows and later changes"}`, check: idCheck},
 	{name: "x", told: `{"type": "number"}`, check: coordinate},
 	{name: "y", told: `{"type": "number"}`, check: coordinate},
 	{name: "width", told: `{"type": "number"}`, check: coordinate},
 	{name: "height", told: `{"type": "number"}`, check: coordinate},
-	{name: "angle", told: `{"type": "number", "description": "Radians"}`, check: coordinate},
-	{name: "text", told: `{"type": "string", "description": "For type text"}`},
 	{name: "label", told: `{"type": "string", "description": "Text in a shape or on an arrow"}`},
-	{name: "start", told: `{"type": "string", "description": "Arrow: id it starts from"}`},
-	{name: "end", told: `{"type": "string", "description": "Arrow: id it points to"}`},
-	{name: "startArrowhead", told: `{"type": "string", ` + arrowheads + `}`},
-	{name: "endArrowhead", told: `{"type": "string", "description": "Same values; arrow by default"}`, check: `{"type": "string", ` + arrowheads + `}`},
-	{name: "elbowed", adding: true, told: `{"type": "boolean", "description": "Arrow with right angles"}`},
-	{name: "points", told: `{"type": "array", "items": {"type": "array", "items": {"type": "number"}}, "description": "Line or arrow: [x, y] pairs from its x and y, the first [0, 0]"}`,
+	{name: "text", told: `{"type": "string", "description": "Of type text"}`},
+	{name: "start", told: `{"type": "string", "description": "Arrow: id of the shape it starts from"}`},
+	{name: "end", told: `{"type": "string"}`},
+	{name: "strokeColor", also: "(such as #1971c2)", check: `{"type": "string"}`},
+	{name: "backgroundColor", check: `{"type": "string"}`},
+	{name: "points", also: "(line or arrow: [x, y] pairs from its x and y, the first [0, 0])",
 		check: `{"type": "array", "minItems": 2, "items": {"type": "array", "minItems": 2, "maxItems": 2, "items": ` + coordinate + `}}`},
-	{name: "children", adding: true, told: `{"type": "array", "items": {"type": "string"}, "description": "Frame: ids in it"}`},
-	{name: "name", told: `{"type": "string", "description": "Frame: its title"}`},
-	{name: "strokeColor", told: `{"type": "string", "description": "Such as #1971c2"}`},
-	{name: "backgroundColor", told: `{"type": "string", "description": "Fill, such as #a5d8ff"}`},
-	{name: "fillStyle", told: `{"type": "string", "enum": ["solid", "hachure", "cross-hatch", "zigzag"]}`},
-	{name: "strokeWidth", told: `{"type": "number", "description": "1, 2 or 4"}`, check: `{"type": "number", "exclusiveMinimum": 0, "maximum": 100}`},
-	{name: "strokeStyle", told: `{"type": "string", "enum": ["solid", "dashed", "dotted"]}`},
-	{name: "roughness", told: `{"type": "number", "description": "0 clean, 1 hand-drawn, 2 sketchy"}`, check: `{"type": "number", "minimum": 0, "maximum": 2}`},
-	{name: "opacity", told: `{"type": "number", "description": "0 to 100"}`, check: `{"type": "number", "minimum": 0, "maximum": 100}`},
-	{name: "rounded", told: `{"type": "boolean"}`},
-	{name: "fontSize", told: `{"type": "number", "description": "16 small, 20 normal, 28 large"}`, check: `{"type": "number", "minimum": 1, "maximum": 1000}`},
-	{name: "fontFamily", told: `{"type": "string", "enum": ["hand", "normal", "code"]}`},
-	{name: "textAlign", told: `{"type": "string", "enum": ["left", "center", "right"]}`},
-	{name: "link", told: `{"type": "string"}`},
-	{name: "locked", told: `{"type": "boolean"}`},
-	{name: "groupIds", told: `{"type": "array", "items": {"type": "string"}}`},
+	{name: "elbowed", adding: true, also: "(true: arrow with right angles)", check: `{"type": "boolean"}`},
+	{name: "startArrowhead", check: arrowheads},
+	{name: "endArrowhead", also: "(none, arrow, triangle, bar, circle, circle_outline, diamond, or cardinality_ with one, many, one_or_many, zero_or_one, zero_or_many)", check: arrowheads},
+	{name: "name", also: "(a frame's title)", check: `{"type": "string"}`},
+	{name: "children", adding: true, also: "(ids in a frame)", check: ids},
+	{name: "fontSize", also: "(16 small, 20 normal, 28 large)", check: `{"type": "number", "minimum": 1, "maximum": 1000}`},
+	{name: "fontFamily", also: "(hand, normal, code)", check: `{"type": "string", "enum": ["hand", "normal", "code"]}`},
+	{name: "textAlign", also: "(left, center, right)", check: `{"type": "string", "enum": ["left", "center", "right"]}`},
+	{name: "fillStyle", also: "(solid, hachure, cross-hatch, zigzag)", check: `{"type": "string", "enum": ["solid", "hachure", "cross-hatch", "zigzag"]}`},
+	{name: "strokeWidth", also: "(1, 2, 4)", check: `{"type": "number", "exclusiveMinimum": 0, "maximum": 100}`},
+	{name: "strokeStyle", also: "(solid, dashed, dotted)", check: `{"type": "string", "enum": ["solid", "dashed", "dotted"]}`},
+	{name: "roughness", also: "(0 clean, 1 hand-drawn, 2 sketchy)", check: `{"type": "number", "minimum": 0, "maximum": 2}`},
+	{name: "opacity", also: "(0 to 100)", check: `{"type": "number", "minimum": 0, "maximum": 100}`},
+	{name: "angle", also: "(radians)", check: coordinate},
+	{name: "rounded", check: `{"type": "boolean"}`},
+	{name: "locked", also: "(both true or false)", check: `{"type": "boolean"}`},
+	{name: "link", check: `{"type": "string"}`},
+	{name: "groupIds", also: "(a list)", check: ids},
 }
 
 // toldElements is the schema of a list of elements for the model, addedElements the one it is checked with, and
 // updatedElements the one a list of updates is checked with.
 func toldElements() string {
-	return elementList(false, "type", func(f field) string { return f.told })
+	var others []string
+	for _, f := range elementFields {
+		if f.told == "" {
+			others = append(others, strings.TrimSpace(f.name+" "+f.also))
+		}
+	}
+	said, _ := json.Marshal("More fields: " + strings.Join(others, ", "))
+	return elementList(false, "type", func(f field) string { return f.told }, `"description": `+string(said))
 }
 
 func addedElements() string { return elementList(true, "type", field.checked) }
@@ -140,22 +150,23 @@ func (f field) checked() string {
 	return f.told
 }
 
-// elementList is the schema of a list of elements with the fields of which schema gives one.
-func elementList(strict bool, required string, schema func(field) string) string {
+// elementList is the schema of a list of elements with the fields of which schema gives one, and with more about it.
+func elementList(strict bool, required string, schema func(field) string, more ...string) string {
 	var props []string
 	for _, f := range elementFields {
 		if s := schema(f); s != "" {
 			props = append(props, `"`+f.name+`": `+s)
 		}
 	}
-	return `{"type": "array", "minItems": 1, "items": ` + object(strict, strings.Join(props, ", "), required) + `}`
+	about := append([]string{`"type": "array", "minItems": 1`}, more...)
+	return `{` + strings.Join(append(about, `"items": `+object(strict, strings.Join(props, ", "), required)), ", ") + `}`
 }
 
 const (
-	drawing = `"drawing": {"type": "string", "description": "Its id or name"}`
+	drawing = `"drawing": {"type": "string", "description": "id or name"}`
 	name    = `"name": {"type": "string"}`
 	mermaid = `"mermaid": {"type": "string", "description": "Mermaid source, without code fences"}`
-	layer   = `"layer": {"type": "string", "enum": ["top", "bottom"], "description": "bottom: behind what is there"}`
+	layer   = `"layer": {"type": "string", "enum": ["top", "bottom"], "description": "bottom: behind the others"}`
 )
 
 // input is a tool's input: its properties as the model is told of them, as they are checked where that says more, and
@@ -188,43 +199,43 @@ func newTool(toolName string, changes bool, description string, in input) Tool {
 
 var tools = []Tool{
 	newTool(ListDrawings, false, "List the project's drawings, last changed first, and which one the person has open beside this conversation.", input{}),
-	newTool(CreateDrawing, true, "Make a drawing. Give elements or mermaid to draw in it at once.", input{
-		told:     name + `, "elements": {"type": "array", "items": {"type": "object"}, "description": "As in add_elements"}, ` + mermaid,
+	newTool(CreateDrawing, true, "Make a drawing, empty or with elements or mermaid.", input{
+		told:     name + `, "elements": {"type": "array", "items": {"type": "object", "properties": {"type": {"type": "string"}}}, "description": "As in add_elements"}, ` + mermaid,
 		checked:  name + `, "elements": ` + addedElements() + `, ` + mermaid,
 		required: []string{"name"},
 	}),
-	newTool(GetDrawing, false, "Read a drawing: its elements, their bounds, and what the person changed since you last changed it. Do it before you change a drawing that was there already.",
+	newTool(GetDrawing, false, "Read a drawing: its elements, their bounds, and what others changed since you last changed it. Do it before you change one that was there already.",
 		input{told: drawing, required: []string{"drawing"}}),
-	newTool(AddElements, true, "Add shapes, texts, lines, arrows and frames to a drawing; later ones lie on top. Pixels, x to the right, y down. A shape without a size fits its label. "+
-		"An arrow with start and end needs no x, y or points, and follows its shapes. Leave 100 px between connected shapes, 200 when their arrow has a label. "+
+	newTool(AddElements, true, "Add elements; later ones lie on top. Pixels, x to the right, y down. A shape without a size fits its label. "+
+		"An arrow with start and end needs no x, y or points. Leave 100 px between connected shapes, 200 when the arrow has a label. "+
 		`Example: [{"type":"rectangle","id":"api","x":0,"y":0,"label":"API","backgroundColor":"#a5d8ff"},{"type":"ellipse","id":"db","x":360,"y":0,"label":"Database"},{"type":"arrow","start":"api","end":"db","label":"SQL"}]`, input{
 		told:     drawing + `, "elements": ` + toldElements() + `, ` + layer,
 		checked:  drawing + `, "elements": ` + addedElements() + `, ` + layer,
 		required: []string{"drawing", "elements"},
 	}),
-	newTool(AddMermaid, true, "Add a Mermaid diagram to a drawing, as shapes that can be changed, laid out for you: the easiest way to a large flowchart, sequence, class, ER, state or gantt diagram.", input{
-		told:     drawing + `, ` + mermaid + `, "x": {"type": "number", "description": "By default right of what is there"}, "y": {"type": "number"}`,
+	newTool(AddMermaid, true, "Add a Mermaid diagram as shapes, laid out for you: the easiest way to a large flowchart, sequence, class, ER, state or gantt diagram.", input{
+		told:     drawing + `, ` + mermaid + `, "x": {"type": "number", "description": "Default: right of what is there"}, "y": {"type": "number"}`,
 		checked:  drawing + `, ` + mermaid + `, "x": ` + coordinate + `, "y": ` + coordinate,
 		required: []string{"drawing", "mermaid"},
 	}),
-	newTool(UpdateElements, true, "Change elements of a drawing: move, resize, restyle, reword, reconnect. A label and attached arrows follow their shape, what is in a frame follows the frame.", input{
+	newTool(UpdateElements, true, "Change elements. Labels and attached arrows follow their shape, what is in a frame follows the frame.", input{
 		told: drawing + `, "updates": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}, ` +
-			`"description": "For each its id and only what changes, named as in add_elements; start or end \"\" lets an arrow go. type, elbowed and children cannot change"}`,
+			`"description": "Each its id and only what changes, as in add_elements; start or end \"\" lets an arrow go. type, elbowed and children cannot change"}`,
 		checked:  drawing + `, "updates": ` + updatedElements(),
 		required: []string{"drawing", "updates"},
 	}),
-	newTool(DeleteElements, true, "Delete elements of a drawing, with their labels.", input{
-		told:     drawing + `, "ids": {"type": "array", "items": {"type": "string"}}, "all": {"type": "boolean", "description": "Instead of ids: empty the drawing"}`,
+	newTool(DeleteElements, true, "Delete elements with their labels.", input{
+		told:     drawing + `, "ids": {"type": "array", "items": {"type": "string"}}, "all": {"type": "boolean", "description": "Instead of ids: everything"}`,
 		required: []string{"drawing"},
 	}),
-	newTool(GetImage, false, "See a drawing as a picture. Look at it after you drew, and correct what overlaps or is cut off.", input{
+	newTool(GetImage, false, "See a drawing as a picture.", input{
 		told:     drawing + `, "ids": {"type": "array", "items": {"type": "string"}, "description": "Only these elements"}`,
 		required: []string{"drawing"},
 	}),
 	newTool(RenameDrawing, true, "Rename a drawing.", input{told: drawing + `, ` + name, required: []string{"drawing", "name"}}),
-	newTool(SavePicture, true, "Save a drawing as a picture file, for use elsewhere, and get the file's path.", input{
-		told: drawing + `, "format": {"type": "string", "enum": ["png", "svg"], "description": "png by default"}, "dark": {"type": "boolean"}, ` +
-			`"transparent": {"type": "boolean", "description": "Without the background"}`,
+	newTool(SavePicture, true, "Save a drawing as a picture file, for use elsewhere; the answer has its path.", input{
+		told: drawing + `, "format": {"type": "string", "enum": ["png", "svg"], "description": "Default: png"}, "dark": {"type": "boolean"}, ` +
+			`"transparent": {"type": "boolean"}`,
 		required: []string{"drawing"},
 	}),
 }
