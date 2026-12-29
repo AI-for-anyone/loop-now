@@ -35,6 +35,9 @@
   --surface-well: #ECEDF0;
   --attention-text: #974408;
   --attention-dot: #C86304;
+  --waiting-edge: color-mix(in srgb, var(--attention-dot) 50%, transparent);
+  --waiting-hover: #FBF3EB;
+  --waiting-open: #F5E3D2;
   --busy-text: #0062CC;
   --busy-soft: #9CC4F2;
   --fresh-text: #086A5E;
@@ -196,6 +199,9 @@
   --surface-well: #070809;
   --attention-text: #FBBF24;
   --attention-dot: #FBBF24;
+  --waiting-edge: color-mix(in srgb, var(--attention-dot) 45%, transparent);
+  --waiting-hover: #2E2C24;
+  --waiting-open: #443B24;
   --busy-text: #5AABFF;
   --busy-soft: #2F5F94;
   --fresh-text: #4FDDC4;
