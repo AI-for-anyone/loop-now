@@ -58,15 +58,18 @@ func (c *Client) ClearGoal(ctx context.Context, threadID string) (bool, error) {
 	return out.Cleared, err
 }
 
-// UpdateSettings sets the model and effort of the thread's later turns, the ones Codex starts by itself (a goal's) and
-// reviews included (thread/settings/update, of the experimental API); empty leaves one as it is.
-func (c *Client) UpdateSettings(ctx context.Context, threadID, model, effort string) error {
+// UpdateSettings sets the model, effort and service tier of the thread's later turns, the ones Codex starts by itself (a
+// goal's), reviews and compactions included (thread/settings/update, of the experimental API); empty leaves one as it is.
+func (c *Client) UpdateSettings(ctx context.Context, threadID, model, effort, serviceTier string) error {
 	params := map[string]any{"threadId": threadID}
 	if model != "" {
 		params["model"] = model
 	}
 	if effort != "" {
 		params["effort"] = effort
+	}
+	if serviceTier != "" {
+		params["serviceTier"] = serviceTier
 	}
 	return c.Call(ctx, "thread/settings/update", params, nil)
 }

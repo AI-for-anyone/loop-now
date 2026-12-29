@@ -494,7 +494,7 @@ Usage: `loopctl agent create --project <project> --name <name> --provider <provi
 - `--use-local-config <enum>`: Whether the CLI uses this computer's own configuration and login (true) or Loop Now's (false) (values: true, false)
 - `--permission-mode <enum>`: How much the runtime may do without asking; a Pi model only takes full; without it, create takes the default from permission settings (values: supervised, accept_edits, auto, full)
 - `--thinking-level <enum>`: Thinking level; it must be one the model supports (checked by the server); without it, create uses the model's default (values: off, minimal, low, medium, high, xhigh, max)
-- `--service-tier <enum>`: Codex speed tier (default is Standard, priority is Fast); only openai-codex models take it (values: default, priority, ultrafast)
+- `--service-tier <enum>`: Speed of a Codex Agent (default is Standard, priority is Fast); a codex-cli model takes the ones it lists (serviceTiers in model list), an openai-codex model any (values: default, priority, ultrafast)
 - Exactly one of these is required: --project, --platform
 
 ### loopctl agent delete
@@ -548,10 +548,10 @@ Usage: `loopctl agent update <agent> --name <name>`
 - `--use-local-config <enum>`: Whether the CLI uses this computer's own configuration and login (true) or Loop Now's (false) (values: true, false)
 - `--permission-mode <enum>`: How much the runtime may do without asking; a Pi model only takes full; without it, create takes the default from permission settings (values: supervised, accept_edits, auto, full)
 - `--thinking-level <enum>`: Thinking level; it must be one the model supports (checked by the server); without it, create uses the model's default (values: off, minimal, low, medium, high, xhigh, max)
-- `--service-tier <enum>`: Codex speed tier (default is Standard, priority is Fast); only openai-codex models take it (values: default, priority, ultrafast)
+- `--service-tier <enum>`: Speed of a Codex Agent (default is Standard, priority is Fast); a codex-cli model takes the ones it lists (serviceTiers in model list), an openai-codex model any (values: default, priority, ultrafast)
 - `--clear-working-dir`: Remove the working folder
 - `--clear-thinking-level`: Go back to the model's default thinking level
-- `--clear-service-tier`: Go back to Standard
+- `--clear-service-tier`: Choose no speed: codex-cli runs at the one in the person's own Codex settings, openai-codex at Standard
 - At least one of these is required: --name, --provider, --prompt-file, --working-dir, --clear-working-dir, --use-local-config, --permission-mode, --thinking-level, --clear-thinking-level, --service-tier, --clear-service-tier
 - These must be given together: --provider, --model
 - These must be given together: --prompt-file, --expected-prompt-version

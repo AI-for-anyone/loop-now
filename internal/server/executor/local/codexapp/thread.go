@@ -2,6 +2,7 @@ package codexapp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"maps"
 	"slices"
@@ -33,6 +34,9 @@ type ThreadOptions struct {
 	Cwd                   string
 	Model                 string
 	DeveloperInstructions string
+	// ServiceTier is the speed the thread runs at (default is Standard). Empty leaves it to Codex: the person's own
+	// settings for a thread that starts or is forked, the speed it last ran at for one that continues.
+	ServiceTier string
 	// Config overrides single keys of the user's Codex configuration for this thread (such as mcp_servers.<name>).
 	Config map[string]any
 	// ApprovalPolicy, Sandbox and ApprovalsReviewer are the thread's approval settings; empty is never (nothing asks)
@@ -60,6 +64,9 @@ func (o ThreadOptions) params() map[string]any {
 	if o.DeveloperInstructions != "" {
 		p["developerInstructions"] = o.DeveloperInstructions
 	}
+	if o.ServiceTier != "" {
+		p["serviceTier"] = o.ServiceTier
+	}
 	if len(o.Config) > 0 {
 		p["config"] = o.Config
 	}
@@ -70,6 +77,91 @@ type threadResponse struct {
 	Thread struct {
 		ID string `json:"id"`
 	} `json:"thread"`
+	threadTier
+}
+
+// threadTier is the service tier Codex says a thread runs at; an older Codex does not say.
+type threadTier struct {
+	ServiceTier json.RawMessage `json:"serviceTier"`
+}
+
+// name is the tier: default for null (Codex runs a tier the model does not have as Standard), empty when Codex did not
+// say.
+func (t threadTier) name() string {
+	if len(t.ServiceTier) == 0 {
+		return ""
+	}
+	var tier *string
+	if json.Unmarshal(t.ServiceTier, &tier) != nil {
+		return ""
+	}
+	if tier == nil {
+		return "default"
+	}
+	return *tier
+}
+
+// opened notes the thread the client works on and the service tier Codex opened it at.
+func (c *Client) opened(threadID string, tier threadTier) {
+	c.mu.Lock()
+	c.threadID, c.serviceTier = threadID, tier.name()
+	c.mu.Unlock()
+}
+
+// ServiceTier is the service tier Codex last said the thread runs at (default is Standard); empty when it did not say.
+func (c *Client) ServiceTier() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.serviceTier
+}
+
+// settingsUpdated takes thread/settings/updated: Codex says the settings the thread now has when a turn or
+// thread/settings/update changed them.
+func (c *Client) settingsUpdated(params json.RawMessage) {
+	var p struct {
+		ThreadID       string     `json:"threadId"`
+		ThreadSettings threadTier `json:"threadSettings"`
+	}
+	if json.Unmarshal(params, &p) != nil {
+		return
+	}
+	now := p.ThreadSettings.name()
+	c.mu.Lock()
+	from, obs := c.serviceTier, c.observer
+	changed := now != "" && now != from && p.ThreadID == c.threadID
+	if changed {
+		c.serviceTier = now
+	}
+	c.mu.Unlock()
+	if o, ok := obs.(ServiceTierObserver); ok && changed {
+		o.ServiceTierChanged(p.ThreadID, from, now)
+	}
+}
+
+// ConfigServiceTier returns the service tier in the person's own Codex settings (service_tier, as they are now and as
+// they apply in the folder cwd; empty for the settings outside any folder), as Codex names it; empty when they set none.
+// The answer holds all their settings, secrets included (an MCP server's), so nothing else of it is decoded or kept.
+func (c *Client) ConfigServiceTier(ctx context.Context, cwd string) (string, error) {
+	params := map[string]any{}
+	if cwd != "" {
+		params["cwd"] = cwd
+	}
+	var out struct {
+		Config struct {
+			ServiceTier *string `json:"service_tier"`
+		} `json:"config"`
+	}
+	if err := c.Call(ctx, "config/read", params, &out); err != nil {
+		return "", err
+	}
+	switch tier := out.Config.ServiceTier; {
+	case tier == nil:
+		return "", nil
+	case *tier == "fast":
+		return "priority", nil // its older name
+	default:
+		return *tier, nil
+	}
 }
 
 // StartThread starts a new thread and returns its id. A thread is saved by Codex only once it has had a turn.
@@ -81,6 +173,7 @@ func (c *Client) StartThread(ctx context.Context, o ThreadOptions) (string, erro
 	if out.Thread.ID == "" {
 		return "", errors.New("codexapp: thread/start returned no thread id")
 	}
+	c.opened(out.Thread.ID, out.threadTier)
 	return out.Thread.ID, nil
 }
 
@@ -88,7 +181,12 @@ func (c *Client) StartThread(ctx context.Context, o ThreadOptions) (string, erro
 func (c *Client) ResumeThread(ctx context.Context, threadID string, o ThreadOptions) error {
 	p := o.params()
 	p["threadId"] = threadID
-	return c.Call(ctx, "thread/resume", p, nil)
+	var out threadResponse
+	if err := c.Call(ctx, "thread/resume", p, &out); err != nil {
+		return err
+	}
+	c.opened(threadID, out.threadTier)
+	return nil
 }
 
 // ForkThread copies a saved thread up to and including lastTurnID (the whole thread when it is empty) into a new
@@ -106,6 +204,7 @@ func (c *Client) ForkThread(ctx context.Context, threadID, lastTurnID string, o 
 	if out.Thread.ID == "" {
 		return "", errors.New("codexapp: thread/fork returned no thread id")
 	}
+	c.opened(out.Thread.ID, out.threadTier)
 	return out.Thread.ID, nil
 }
 
@@ -197,6 +296,14 @@ type Model struct {
 	Efforts         []string
 	DefaultEffort   string
 	InputModalities []string
+	// ServiceTiers are the faster speeds the model has; an older Codex lists none.
+	ServiceTiers []ServiceTier
+}
+
+// ServiceTier is one speed a model has besides Standard: its id (priority is Fast) and what Codex says about it.
+type ServiceTier struct {
+	ID          string `json:"id"`
+	Description string `json:"description"`
 }
 
 // ListModels returns every model the login can use, following the pages.
@@ -210,13 +317,14 @@ func (c *Client) ListModels(ctx context.Context) ([]Model, error) {
 		}
 		var page struct {
 			Data []struct {
-				ID                        string   `json:"id"`
-				Model                     string   `json:"model"`
-				DisplayName               string   `json:"displayName"`
-				Hidden                    bool     `json:"hidden"`
-				IsDefault                 bool     `json:"isDefault"`
-				DefaultReasoningEffort    string   `json:"defaultReasoningEffort"`
-				InputModalities           []string `json:"inputModalities"`
+				ID                        string        `json:"id"`
+				Model                     string        `json:"model"`
+				DisplayName               string        `json:"displayName"`
+				Hidden                    bool          `json:"hidden"`
+				IsDefault                 bool          `json:"isDefault"`
+				DefaultReasoningEffort    string        `json:"defaultReasoningEffort"`
+				InputModalities           []string      `json:"inputModalities"`
+				ServiceTiers              []ServiceTier `json:"serviceTiers"`
 				SupportedReasoningEfforts []struct {
 					ReasoningEffort string `json:"reasoningEffort"`
 				} `json:"supportedReasoningEfforts"`
@@ -231,7 +339,8 @@ func (c *Client) ListModels(ctx context.Context) ([]Model, error) {
 			if id == "" {
 				id = m.Model
 			}
-			model := Model{ID: id, DisplayName: m.DisplayName, Hidden: m.Hidden, IsDefault: m.IsDefault, DefaultEffort: m.DefaultReasoningEffort, InputModalities: m.InputModalities}
+			model := Model{ID: id, DisplayName: m.DisplayName, Hidden: m.Hidden, IsDefault: m.IsDefault, DefaultEffort: m.DefaultReasoningEffort, InputModalities: m.InputModalities,
+				ServiceTiers: m.ServiceTiers}
 			for _, e := range m.SupportedReasoningEfforts {
 				model.Efforts = append(model.Efforts, e.ReasoningEffort)
 			}

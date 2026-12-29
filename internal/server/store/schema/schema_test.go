@@ -134,7 +134,7 @@ func TestBaselineShape(t *testing.T) {
 }
 
 // latestVersion is the version of the last migration; update it when adding a migration.
-const latestVersion = 34
+const latestVersion = 35
 
 // TestMigrateToBaseline: when importing an old database, first migrate only to the baseline (without the tables added
 // after the baseline), then to the latest.
@@ -1635,5 +1635,64 @@ func TestAgentActivityMigration(t *testing.T) {
 	}
 	if _, err := d.Exec(ctx, `SELECT asked_run_id FROM inbox_questions`); err == nil {
 		t.Fatal("rolling back removes inbox_questions.asked_run_id")
+	}
+}
+
+// TestCodexServiceTierMigration: migration 35 lets an Agent on the Codex CLI have a service tier too; Pi's Codex keeps
+// its own, any other provider still has none, and the Agents (with what refers to them) stay as they were. Rolling back
+// clears the Codex CLI's.
+func TestCodexServiceTierMigration(t *testing.T) {
+	ctx := context.Background()
+	log := slog.New(slog.DiscardHandler)
+	d, err := db.Open(ctx, db.Options{Dir: t.TempDir(), Logger: log})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	if err := schema.MigrateTo(ctx, d, log, 34); err != nil {
+		t.Fatal(err)
+	}
+	st := store.New(d)
+	defaults, err := st.EnsureDefaults(ctx, "o", "p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent, err := st.CreateAgent(ctx, store.ProjectScope(defaults.Project.ID), "a", "openai-codex", "gpt-x", "", nil, new("priority"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := func(provider string, tier any) error {
+		_, err := d.Exec(ctx, `UPDATE agents SET model_provider = $1, service_tier = $2 WHERE id = $3`, provider, tier, agent.ID)
+		return err
+	}
+	if err := set("codex-cli", "priority"); err == nil {
+		t.Fatal("version 34 ties the service tier to openai-codex")
+	}
+	if err := schema.Migrate(ctx, d, log); err != nil {
+		t.Fatal(err)
+	}
+	if a, err := st.GetAgent(ctx, agent.ID); err != nil || a.ModelProvider != "openai-codex" || a.ServiceTier == nil || *a.ServiceTier != "priority" {
+		t.Fatalf("the Agent from before: %+v %v", a, err)
+	}
+	for _, c := range []struct {
+		provider string
+		tier     any
+		ok       bool
+	}{
+		{"openai-codex", "default", true}, {"claude-code", "priority", false}, {"claude-code", nil, true},
+		{"codex-cli", nil, true}, {"codex-cli", "fast", false}, {"codex-cli", "ultrafast", true},
+	} {
+		if err := set(c.provider, c.tier); (err == nil) != c.ok {
+			t.Errorf("%s with %v: %v", c.provider, c.tier, err)
+		}
+	}
+	if err := schema.MigrateDownTo(ctx, d, log, 34); err != nil {
+		t.Fatal(err)
+	}
+	if a, err := st.GetAgent(ctx, agent.ID); err != nil || a.ModelProvider != "codex-cli" || a.ServiceTier != nil {
+		t.Fatalf("rolled back: %+v %v", a, err)
+	}
+	if err := set("codex-cli", "priority"); err == nil {
+		t.Fatal("rolling back ties the service tier to openai-codex again")
 	}
 }

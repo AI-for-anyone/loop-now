@@ -29,7 +29,7 @@ export const config = {
     modelOption: (name: string, id: string) => (name === id ? id : `${name} (${id})`),
     catalogUnavailable: "Couldn't load the model catalog, so the model can't be changed right now.",
     catalogReason: (reason: string) => `Reason: ${reason}`,
-    serviceTier: { title: 'Codex speed', levels: { default: 'Standard', priority: 'Fast', ultrafast: 'Ultrafast' }, help: 'Availability and quota use depend on the model and account.' },
+    serviceTier: { title: 'Codex speed', levels: { default: 'Standard', priority: 'Fast', ultrafast: 'Ultrafast' }, help: 'Availability and quota use depend on the model and account.', ownHelp: '“Default” follows your own Codex settings.' },
     thinking: {
       title: 'Thinking level',
       default: 'Default',

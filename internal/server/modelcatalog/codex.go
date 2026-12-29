@@ -19,6 +19,10 @@ type LocalModel struct {
 	// LevelIDs: the CLI lists this model once per thinking level, as <ID>-<level> (Antigravity), and runs it by that id
 	// (see MergeLevelModels and LevelModelID); its Efforts are those levels.
 	LevelIDs bool
+	// ServiceTiers are the faster speeds the CLI lists for the model (Codex); DefaultServiceTier is the one the
+	// person's own settings of the CLI choose, empty when they choose none.
+	ServiceTiers       []ServiceTier
+	DefaultServiceTier string
 }
 
 // CodexModel is one model the Codex installed on the user's computer lists for its login (model/list).
@@ -27,6 +31,9 @@ type CodexModel = LocalModel
 // thinkingLevels are the thinking levels the platform knows, in order; Codex efforts outside them (such as ultra) are
 // left out.
 var thinkingLevels = []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}
+
+// serviceTiers are the speeds besides Standard the platform knows; others a CLI lists are left out.
+var serviceTiers = []string{"priority", "ultrafast"}
 
 // CodexProvider is the catalog of the Codex runtime: the models the codex on this computer lists for its login, without
 // hidden ones (none until Codex was asked, or when it is not installed).
@@ -46,8 +53,9 @@ func AntigravityProvider(models []LocalModel) Provider {
 
 // LocalCLIProvider is the catalog of a runtime whose CLI lists its own models, without hidden ones. A model's thinking
 // levels are its reasoning efforts that the platform knows (only off when it lists none); its default is the CLI's
-// default when known, otherwise medium, otherwise the lowest. Context window and maximum output are not listed by these
-// CLIs and stay 0.
+// default when known, otherwise medium, otherwise the lowest. Its speeds are the faster ones the CLI lists that the
+// platform knows; with none chosen it runs at the one the person's settings choose when it has it, otherwise Standard.
+// Context window and maximum output are not listed by these CLIs and stay 0.
 func LocalCLIProvider(id, name string, models []LocalModel) Provider {
 	p := Provider{ID: id, Name: name, Models: []Model{}}
 	for _, m := range models {
@@ -78,6 +86,17 @@ func LocalCLIProvider(id, name string, models []LocalModel) Provider {
 			model.DefaultThinkingLevel = "medium"
 		default:
 			model.DefaultThinkingLevel = levels[0]
+		}
+		for _, tier := range m.ServiceTiers {
+			if slices.Contains(serviceTiers, tier.ID) {
+				model.ServiceTiers = append(model.ServiceTiers, tier)
+			}
+		}
+		if len(model.ServiceTiers) > 0 {
+			model.DefaultServiceTier = StandardServiceTier
+			if slices.ContainsFunc(model.ServiceTiers, func(t ServiceTier) bool { return t.ID == m.DefaultServiceTier }) {
+				model.DefaultServiceTier = m.DefaultServiceTier
+			}
 		}
 		p.Models = append(p.Models, model)
 	}

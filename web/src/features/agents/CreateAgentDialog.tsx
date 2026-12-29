@@ -11,13 +11,14 @@ import { RuntimeDifferences } from '@/features/agent-config/RuntimeNotes'
 import { PromptWriter } from '@/features/writing/PromptWriter'
 import { CodexServiceTierPicker } from '@/components/CodexServiceTierPicker'
 import type { Schemas } from '@/api/client'
-import { useCreateAgent } from '@/api/queries'
+import { useCreateAgent, useModels } from '@/api/queries'
 import { t } from '@/i18n'
 import { agentNameError, fieldMessages, isAgentNameConflict, isModelField, unmatchedFieldError } from '@/lib/errors'
 import { nameRuleError } from '@/lib/names'
 import { useRuntimeLookup } from '@/lib/runtime'
 import { usePermissionSettings } from '@/api/permissions'
 import { asksByOwnRules, effectiveMode } from '@/lib/permissions'
+import { keptTier, PI_CODEX_PROVIDER, speedChoices } from '@/lib/service-tier'
 import { agentPath, scopeKey, type Scope } from '@/lib/scope'
 import { cn } from '@/lib/utils'
 
@@ -35,6 +36,8 @@ export function CreateAgentDialog({ scope, onClose, initialModel = null }: { sco
   const [thinkingLevel, setThinkingLevel] = useState<Schemas['ThinkingLevel'] | null>(null)
   const [serviceTier, setServiceTier] = useState<Schemas['CodexServiceTier'] | null>(null)
   const [prompt, setPrompt] = useState('')
+  const chosenModel = useModels(model?.provider ?? null).data?.models.find((item) => item.id === model?.modelId)
+  const hasSpeed = model?.provider === PI_CODEX_PROVIDER || speedChoices(chosenModel).length > 0
   const [missing, setMissing] = useState<{ name?: string; model?: string }>({})
 
   const submit = async (event: FormEvent) => {
@@ -42,7 +45,7 @@ export function CreateAgentDialog({ scope, onClose, initialModel = null }: { sco
     const next = { name: name.trim() ? nameRuleError(name) : t.createAgent.nameRequired, model: model ? undefined : t.createAgent.modelRequired }
     setMissing(next)
     if (next.name || next.model || !model) return
-    const agent = await create.mutateAsync({ name, model, ...(thinkingLevel ? { thinkingLevel } : {}), ...(model.provider === 'openai-codex' && serviceTier ? { serviceTier } : {}), ...(prompt ? { prompt } : {}) }).catch(() => null)
+    const agent = await create.mutateAsync({ name, model, ...(thinkingLevel ? { thinkingLevel } : {}), ...(hasSpeed && serviceTier ? { serviceTier } : {}), ...(prompt ? { prompt } : {}) }).catch(() => null)
     if (agent) {
       onClose()
       void navigate(agentPath(scope, agent.id, 'config'))
@@ -83,7 +86,7 @@ export function CreateAgentDialog({ scope, onClose, initialModel = null }: { sco
               thinkingLevel={thinkingLevel}
               invalid={Boolean(modelError)}
               onChoose={(choice) => {
-                if (choice.model.provider !== 'openai-codex') setServiceTier(null)
+                setServiceTier(keptTier(serviceTier, model?.provider, choice.model.provider, choice.listed))
                 setModel(choice.model)
                 setThinkingLevel(choice.thinkingLevel)
               }}
@@ -94,9 +97,9 @@ export function CreateAgentDialog({ scope, onClose, initialModel = null }: { sco
             {modeNote && <p role="note" className="text-[13px] font-medium text-ink-700">{modeNote}</p>}
             {ownRules && <p role="note" className="text-[13px] font-medium text-ink-700">{ownRules}</p>}
           </div>
-          {(model?.provider === 'openai-codex' || chosenRuntime) && (
-            <div className={cn('grid items-start gap-4', model?.provider === 'openai-codex' && chosenRuntime && 'sm:grid-cols-2')}>
-              {model?.provider === 'openai-codex' && <CodexServiceTierPicker value={serviceTier} onChange={setServiceTier} error={fieldMessages(create.error, (field) => field === 'serviceTier')} />}
+          {(hasSpeed || chosenRuntime) && (
+            <div className={cn('grid items-start gap-4', hasSpeed && chosenRuntime && 'sm:grid-cols-2')}>
+              {hasSpeed && <CodexServiceTierPicker model={chosenModel} value={serviceTier} onChange={setServiceTier} error={fieldMessages(create.error, (field) => field === 'serviceTier')} />}
               <RuntimeDifferences runtime={chosenRuntime} brief />
             </div>
           )}

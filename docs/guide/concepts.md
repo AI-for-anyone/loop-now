@@ -12,7 +12,7 @@ Loop Now is built around a small set of ideas. This page explains how they fit t
 The hierarchy is **Organization → Project → Agent**, plus platform-wide agents.
 
 - A **project** groups agents, accounts, repositories, plugins, and shared context.
-- An **agent** has its own model, thinking level, instructions, Skills, tool access, and a persistent working directory that is also its context.
+- An **agent** has its own model, thinking level, instructions, Skills, tool access, and a persistent working directory that is also its context. An agent on Codex also has a speed: it follows your own Codex settings until you choose Standard or Fast (or Ultrafast, where the model has it) for it, under the message box or with `/fast`.
 - A project can designate a **Manager**. The Manager is a regular agent with a coordination role: you talk to it, and it delegates through the project's task workflow.
 - Every agent gets the built-in Skill `loopctl` (the Inbox, tasks and the rest of the platform's commands). The Manager also gets `loop-now-manager`, on how to plan a task's flow from its content, finish it sooner and check it well; it moves with the role and updates with Loop Now.
 

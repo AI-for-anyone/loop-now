@@ -43,3 +43,46 @@ func TestCodexModels(t *testing.T) {
 		t.Fatal("a change of runtimes keeps the models Codex listed")
 	}
 }
+
+// A model's speeds are the faster ones Codex lists that the platform knows, with Codex's words; the one it runs at with
+// none chosen is the person's own setting when the model has it, else Standard. A model without any (every model of an
+// older Codex) has neither.
+func TestCodexServiceTiers(t *testing.T) {
+	fast, ultra := ServiceTier{ID: "priority", Description: "2x speed"}, ServiceTier{ID: "ultrafast"}
+	models := func(setting string) []Model {
+		return CodexProvider([]CodexModel{
+			{ID: "all", ServiceTiers: []ServiceTier{fast, ultra, {ID: "warp"}}, DefaultServiceTier: setting},
+			{ID: "fast", ServiceTiers: []ServiceTier{fast}, DefaultServiceTier: setting},
+			{ID: "none", ServiceTiers: []ServiceTier{{ID: "warp"}}, DefaultServiceTier: setting},
+			{ID: "old", DefaultServiceTier: setting},
+		}).Models
+	}
+	for setting, want := range map[string][]string{
+		"": {"default", "default"}, "default": {"default", "default"}, "priority": {"priority", "priority"},
+		"ultrafast": {"ultrafast", "default"}, "flex": {"default", "default"},
+	} {
+		m := models(setting)
+		if m[0].DefaultServiceTier != want[0] || m[1].DefaultServiceTier != want[1] || m[2].DefaultServiceTier != "" || m[3].DefaultServiceTier != "" {
+			t.Errorf("settings %q: %+v", setting, m)
+		}
+		if !slices.Equal(m[0].ServiceTiers, []ServiceTier{fast, ultra}) || !slices.Equal(m[1].ServiceTiers, []ServiceTier{fast}) || m[2].ServiceTiers != nil || m[3].ServiceTiers != nil {
+			t.Errorf("speeds: %+v", m)
+		}
+	}
+
+	c := New([]Provider{CodexProvider([]CodexModel{{ID: "all", ServiceTiers: []ServiceTier{fast, ultra}}, {ID: "fast", ServiceTiers: []ServiceTier{fast}}, {ID: "old"}})})
+	for _, ok := range [][2]string{{"all", "default"}, {"all", "priority"}, {"all", "ultrafast"}, {"fast", "priority"}, {"old", "default"}} {
+		if err := c.CheckServiceTier(agentruntime.CodexProvider, ok[0], ok[1]); err != nil {
+			t.Errorf("%v: %v", ok, err)
+		}
+	}
+	for model, want := range map[string]string{
+		"fast": "Codex lists no speed ultrafast for fast; it has: default, priority.",
+		"old":  "Codex lists no speed ultrafast for old; it has: default.",
+		"gone": "Codex does not list gone right now; try again shortly or choose another model.",
+	} {
+		if err := c.CheckServiceTier(agentruntime.CodexProvider, model, "ultrafast"); err == nil || err.Error() != want {
+			t.Errorf("%s: %v, want %s", model, err, want)
+		}
+	}
+}

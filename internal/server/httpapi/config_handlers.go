@@ -99,7 +99,16 @@ func (s *Server) listModelProviders(w http.ResponseWriter, r *http.Request) {
 func modelsOf(p modelcatalog.Provider) []apitypes.Model {
 	out := []apitypes.Model{}
 	for _, m := range p.Models {
-		out = append(out, apitypes.Model{ID: m.ID, Name: m.Name, Reasoning: m.Reasoning, ContextWindow: m.ContextWindow, MaxTokens: m.MaxTokens, Input: m.Input, ThinkingLevels: m.ThinkingLevels, DefaultThinkingLevel: m.DefaultThinkingLevel})
+		model := apitypes.Model{ID: m.ID, Name: m.Name, Reasoning: m.Reasoning, ContextWindow: m.ContextWindow, MaxTokens: m.MaxTokens, Input: m.Input, ThinkingLevels: m.ThinkingLevels, DefaultThinkingLevel: m.DefaultThinkingLevel,
+			DefaultServiceTier: m.DefaultServiceTier}
+		for _, t := range m.ServiceTiers {
+			tier := apitypes.ModelServiceTier{ID: t.ID}
+			if t.Description != "" {
+				tier.Description = &t.Description
+			}
+			model.ServiceTiers = append(model.ServiceTiers, tier)
+		}
+		out = append(out, model)
 	}
 	return out
 }

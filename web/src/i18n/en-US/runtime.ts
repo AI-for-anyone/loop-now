@@ -108,6 +108,10 @@ export const runtime = {
       harnessLabel: (name: string) => `Harness: ${name}. Open to change`,
       modelLabel: (name: string) => `Model: ${name}. Open to change`,
       thinkingLabel: (level: string) => `Thinking: ${level}. Open to change`,
+      speedTitle: 'Speed',
+      speedLabel: (speed: string) => `Speed: ${speed}. Open to change`,
+      thinkingSpeedLabel: (level: string, speed: string) => `Thinking: ${level}, speed: ${speed}. Open to change`,
+      speedNote: (speed: string, words: string) => `${speed}: ${words}`,
       permissionsLabel: (mode: string) => `Permissions: ${mode}. Open to change`,
       shortPermission: {
         supervised: 'Supervised',

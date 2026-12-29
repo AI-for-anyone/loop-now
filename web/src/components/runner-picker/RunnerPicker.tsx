@@ -24,6 +24,8 @@ type Provider = Schemas['ModelProvider']
 export interface RunnerChoice {
   model: ModelRef
   thinkingLevel: ThinkingLevel | null
+  // The chosen model as its provider lists it.
+  listed: Schemas['Model']
 }
 
 // A first entry in the rail that is not a runtime (who writes with AI: "Automatic"). It is in use while no model is chosen (value null),
@@ -170,7 +172,7 @@ export function RunnerPicker({ value, thinkingLevel, onChoose, onThinkingChange,
       return next
     })
   const choose = (provider: Provider, model: Schemas['Model']) => {
-    onChoose({ model: { provider: provider.id, modelId: model.id }, thinkingLevel: thinkingLevel !== null && choosableLevels(model).includes(thinkingLevel) ? thinkingLevel : null })
+    onChoose({ model: { provider: provider.id, modelId: model.id }, thinkingLevel: thinkingLevel !== null && choosableLevels(model).includes(thinkingLevel) ? thinkingLevel : null, listed: model })
   }
   const browse = (id: AgentRuntime) => {
     setPicked(id)

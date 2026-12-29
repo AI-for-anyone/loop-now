@@ -1,4 +1,5 @@
 import type { Schemas } from '@/api/client'
+import { t } from '@/i18n'
 import { localizedText } from '@/lib/localized-text'
 
 export type Command = Schemas['AgentCommand']
@@ -6,6 +7,13 @@ export type CommandGroup = Command['group']
 
 // The menu's groups, in the order it shows them: Loop Now's own commands, the CLI's own commands, its Skills.
 export const GROUP_ORDER: CommandGroup[] = ['platform', 'runtime', 'skill']
+
+// /fast of an Agent on Codex: the console runs it (use-fast-command.ts), and it stands at the end of the CLI's own commands, where Codex
+// has it in its terminal. A command of that name the CLI lists itself gives way.
+export function withFast(commands: Command[]): Command[] {
+  const fast: Command = { name: 'fast', group: 'runtime', invocation: '/fast', argumentHint: '[on | off]', origin: 'builtin', description: t.chat.commands.fast.description, available: true, unavailableReason: null }
+  return [...commands.filter((command) => command.invocation !== fast.invocation), fast]
+}
 
 // What gets written into the input box on completion: the command's invocation from the server, /<name>, or $<name> for a Skill the
 // CLI takes with a dollar sign (Codex).

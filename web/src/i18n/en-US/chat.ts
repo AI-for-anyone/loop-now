@@ -121,6 +121,11 @@ export const chat = {
       separator: '; ',
     },
     keys: '↑↓ to choose · Enter or Tab to fill in · Esc to close',
+    fast: {
+      description: 'Turn the Fast speed on or off, from the next message',
+      refused: '/fast takes only on or off, or nothing',
+      saved: (speed) => `Speed: ${speed}; applies from the next message`,
+    },
     platform: 'Platform command',
     noReply: 'Command completed',
     session: (session) => `Session ${session.status.session.state} · epoch ${session.status.session.epoch} · model ${session.model.provider}/${session.model.modelId} · thinking ${session.thinkingLevel} · process ${session.status.processState} · queued ${session.status.queued.normal + session.status.queued.interrupt}`,

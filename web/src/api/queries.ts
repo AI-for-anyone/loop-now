@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient, type InfiniteData, type QueryClient } from '@tanstack/react-query'
+import { queryOptions, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient, type InfiniteData, type QueryClient } from '@tanstack/react-query'
 import { config } from '@/config'
 import { PLATFORM, renamedHere, scopeQueryKey, type ScopeKey, type ScopeQuery } from '@/lib/scope'
 import { api, ApiError, archiveBody, call, deviceAuth, isUnreachableResponse, requestIdOf, toApiError, type Schemas } from './client'
@@ -180,23 +180,24 @@ export function useRefreshRuntimes() {
 export const invalidateModelCatalog = (client: QueryClient) =>
   Promise.all([client.invalidateQueries({ queryKey: keys.modelProviders }), client.invalidateQueries({ queryKey: ['models'] })])
 
-export function useModels(providerId: string | null) {
-  return useQuery({
-    queryKey: keys.models(providerId ?? ''),
-    queryFn: () => call(api.GET('/model-providers/{providerId}/models', { params: { path: { providerId: providerId! } } })),
-    enabled: providerId !== null && providerId !== '',
-    staleTime: Infinity,
+// A provider's models stay as read, except where they carry a default speed: that one follows the person's own Codex settings
+// (Model.defaultServiceTier), so it is read again after a while, when it is next needed.
+const DEFAULT_SPEED_STALE_MS = 60_000
+export const modelsQuery = (providerId: string) =>
+  queryOptions({
+    queryKey: keys.models(providerId),
+    queryFn: () => call(api.GET('/model-providers/{providerId}/models', { params: { path: { providerId } } })),
+    staleTime: (query) => (query.state.data?.models.some((model) => model.defaultServiceTier !== undefined) ? DEFAULT_SPEED_STALE_MS : Infinity),
   })
+
+export function useModels(providerId: string | null) {
+  return useQuery({ ...modelsQuery(providerId ?? ''), enabled: providerId !== null && providerId !== '' })
 }
 
 // The models of several providers at once, for the runner picker's provider groups and its search across them; shares useModels' cache.
 export function useModelsOf(providerIds: readonly string[]) {
   return useQueries({
-    queries: providerIds.map((providerId) => ({
-      queryKey: keys.models(providerId),
-      queryFn: () => call(api.GET('/model-providers/{providerId}/models', { params: { path: { providerId } } })),
-      staleTime: Infinity,
-    })),
+    queries: providerIds.map((providerId) => modelsQuery(providerId)),
   })
 }
 

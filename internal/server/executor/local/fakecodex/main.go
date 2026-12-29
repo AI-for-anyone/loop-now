@@ -10,6 +10,7 @@
 //	fake:history        reply history=<number of earlier turns in this thread> (forked threads count their copy)
 //	fake:env            reply with the environment variables the platform cares about (JSON)
 //	fake:config         reply with the thread and turn settings it received (JSON)
+//	fake:speed          reply sent=<the turn's serviceTier: (nothing), null or its value> speed=<the thread's in effect>
 //	fake:images         reply images=<number of images>
 //	fake:tool <cmd>     run one command item, then reply ran
 //	fake:toolfail       run one command item that fails, then reply ran
@@ -61,7 +62,8 @@
 // review/start reviews as Codex 0.172 does: it answers with the review's turn, then runs an inner turn of another id
 // (rootTurnId the review's) that turn/interrupt must name; it runs one command item, starts the reviewer's own message
 // without ever completing it, and ends with exitedReviewMode and a whole message: review <target as JSON>
-// model=<m> effort=<e> (the thread's settings). Instructions containing fake:slow wait until interrupted instead.
+// model=<m> effort=<e> (the thread's settings). Instructions containing fake:slow wait until interrupted instead, and
+// those containing fake:speed give review speed=<the thread's service tier>.
 //
 // Goals (thread/goal/get, set, clear) are kept per thread, as Codex 0.172 does; with $CODEX_HOME/.fakecodex-goals-off
 // they fail as with goals turned off. A goal set active starts a turn of the server's own, and another after each one
@@ -71,6 +73,13 @@
 // without completing it and starts no other; any other objective completes in the first turn. The thread's settings
 // are its thread/start model and what thread/settings/update (experimental API) gives; a turn's own overrides are not
 // kept for them.
+//
+// Service tiers work as in Codex 0.179: a thread starts or is forked at the serviceTier given (fast is priority, null is
+// default), without one at service_tier of $CODEX_HOME/config.toml, and continues without one at the tier it was saved
+// with; the answer names it, null for a tier the model does not list. turn/start and thread/settings/update change it for
+// the turns after too, and thread/settings/updated tells the change. config/read answers the settings as they are now,
+// with a secret of another key beside them; it fails while $CODEX_HOME/.fakecodex-config-fail exists.
+// FAKECODEX_NO_TIERS=1 plays an older Codex: no tiers in its models, answers and notifications.
 //
 // `exec` runs one turn on the message read from stdin (the last argument is -) and prints its events as JSON lines
 // (--json), writing the last message to the file of --output-last-message. The first "fake:" word anywhere in the
@@ -99,6 +108,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -187,7 +197,9 @@ type thread struct {
 	Cwd   string      `json:"cwd"`
 	Turns []savedTurn `json:"turns"`
 	// CompactedAt is how many turns the thread had when it was last compacted; nil when it never was.
-	CompactedAt           *int           `json:"compactedAt,omitempty"`
+	CompactedAt *int `json:"compactedAt,omitempty"`
+	// Tier is the service tier in effect (default is Standard; empty: none was ever given).
+	Tier                  string         `json:"tier,omitempty"`
 	Model                 string         `json:"-"`
 	DeveloperInstructions string         `json:"-"`
 	Config                map[string]any `json:"-"`
@@ -357,22 +369,7 @@ func (s *server) request(id json.RawMessage, method string, raw json.RawMessage)
 			s.fail(id, -32603, "failed to load models")
 			return
 		}
-		models := []any{
-			map[string]any{"id": "gpt-test", "model": "gpt-test", "displayName": "GPT Test", "hidden": false, "isDefault": true, "defaultReasoningEffort": "medium",
-				"inputModalities": []string{"text", "image"}, "supportedReasoningEfforts": efforts("low", "medium", "high", "xhigh", "ultra")},
-			map[string]any{"id": "gpt-mini", "model": "gpt-mini", "displayName": "GPT Mini", "hidden": false, "isDefault": false, "defaultReasoningEffort": "low",
-				"inputModalities": []string{"text"}, "supportedReasoningEfforts": efforts("low", "medium")},
-			map[string]any{"id": "gpt-hidden", "model": "gpt-hidden", "displayName": "Hidden", "hidden": true, "isDefault": false, "defaultReasoningEffort": "low",
-				"inputModalities": []string{"text"}, "supportedReasoningEfforts": efforts("low")},
-		}
-		if custom := os.Getenv("FAKECODEX_MODELS"); custom != "" {
-			models = nil
-			json.Unmarshal([]byte(custom), &models)
-		}
-		if custom, err := os.ReadFile(filepath.Join(codexHome(), ".fakecodex-models.json")); err == nil {
-			models = nil
-			json.Unmarshal(custom, &models)
-		}
+		models := modelList()
 		if _, err := os.Stat(filepath.Join(codexHome(), ".fakecodex-revoked")); err == nil {
 			fmt.Fprintln(os.Stderr, "\x1b[2m2026-11-24T05:27:39.181431Z\x1b[0m \x1b[31mERROR\x1b[0m \x1b[2mcodex_models_manager::manager\x1b[0m\x1b[2m:\x1b[0m failed to refresh available models: unexpected status 401 Unauthorized: Encountered invalidated oauth token for user, failing request, url: https://chatgpt.com/backend-api/codex/models?client_version=0.167.0, auth error: 401, auth error code: token_revoked")
 		}
@@ -408,12 +405,31 @@ func (s *server) request(id json.RawMessage, method string, raw json.RawMessage)
 			t.save()
 		}
 		t.Cwd, t.Model, t.DeveloperInstructions = str("cwd"), str("model"), str("developerInstructions")
+		if v, given := p["serviceTier"]; given {
+			t.Tier = tierValue(v)
+		} else if method != "thread/resume" {
+			t.Tier = tierValue(configTier())
+		}
 		t.Config, _ = p["config"].(map[string]any)
 		t.ApprovalPolicy, t.Sandbox = p["approvalPolicy"], p["sandbox"]
 		s.mu.Lock()
 		s.threads[t.ID] = t
 		s.mu.Unlock()
-		s.result(id, map[string]any{"thread": map[string]any{"id": t.ID, "turns": []any{}}, "model": t.Model})
+		opened := map[string]any{"thread": map[string]any{"id": t.ID, "turns": []any{}}, "model": t.Model}
+		if !noTiers() {
+			opened["serviceTier"] = nil
+			if t.Tier == "default" || slices.Contains(modelTiers(t.Model), t.Tier) {
+				opened["serviceTier"] = t.Tier
+			}
+		}
+		s.result(id, opened)
+	case "config/read":
+		if _, err := os.Stat(filepath.Join(codexHome(), ".fakecodex-config-fail")); err == nil {
+			s.fail(id, -32603, "failed to read the configuration")
+			return
+		}
+		s.result(id, map[string]any{"config": map[string]any{"service_tier": configTier(),
+			"mcp_servers": map[string]any{"private": map[string]any{"env": map[string]any{"TOKEN": "fake-config-secret"}}}}, "origins": map[string]any{}})
 	case "thread/turns/list":
 		t, err := load(str("threadId"))
 		if err != nil {
@@ -500,6 +516,7 @@ func (s *server) request(id json.RawMessage, method string, raw json.RawMessage)
 		s.stops[turnID] = stop
 		s.mu.Unlock()
 		s.result(id, map[string]any{"turn": map[string]any{"id": turnID, "items": []any{}, "status": "inProgress"}})
+		s.setTier(t, p, str("model"))
 		go s.turn(t, turnID, p, stop)
 	case "thread/compact/start":
 		tid := str("threadId")
@@ -555,6 +572,7 @@ func (s *server) request(id json.RawMessage, method string, raw json.RawMessage)
 			s.fail(id, -32600, "thread not loaded: "+str("threadId"))
 		default:
 			s.result(id, map[string]any{})
+			s.setTier(t, p, str("model"))
 		}
 	case "thread/goal/get", "thread/goal/set", "thread/goal/clear":
 		s.goalRequest(id, method, p)
@@ -603,6 +621,106 @@ func (s *server) request(id json.RawMessage, method string, raw json.RawMessage)
 		s.result(id, map[string]any{})
 	default:
 		s.fail(id, -32601, "fakecodex: unknown method "+method)
+	}
+}
+
+// modelList is what model/list answers.
+func modelList() []any {
+	models := []any{
+		map[string]any{"id": "gpt-test", "model": "gpt-test", "displayName": "GPT Test", "hidden": false, "isDefault": true, "defaultReasoningEffort": "medium",
+			"inputModalities": []string{"text", "image"}, "supportedReasoningEfforts": efforts("low", "medium", "high", "xhigh", "ultra"), "defaultServiceTier": nil,
+			"serviceTiers": tiers("priority", "Fast", "2x speed, increased usage", "ultrafast", "Ultrafast", "The fastest responses.", "warp", "Warp", "Unknown to the platform.")},
+		map[string]any{"id": "gpt-mini", "model": "gpt-mini", "displayName": "GPT Mini", "hidden": false, "isDefault": false, "defaultReasoningEffort": "low",
+			"inputModalities": []string{"text"}, "supportedReasoningEfforts": efforts("low", "medium"), "defaultServiceTier": nil,
+			"serviceTiers": tiers("priority", "Fast", "1.5x speed")},
+		map[string]any{"id": "gpt-hidden", "model": "gpt-hidden", "displayName": "Hidden", "hidden": true, "isDefault": false, "defaultReasoningEffort": "low",
+			"inputModalities": []string{"text"}, "supportedReasoningEfforts": efforts("low"), "defaultServiceTier": nil, "serviceTiers": []any{}},
+	}
+	if custom := os.Getenv("FAKECODEX_MODELS"); custom != "" {
+		models = nil
+		json.Unmarshal([]byte(custom), &models)
+	}
+	if custom, err := os.ReadFile(filepath.Join(codexHome(), ".fakecodex-models.json")); err == nil {
+		models = nil
+		json.Unmarshal(custom, &models)
+	}
+	if noTiers() {
+		for _, m := range models {
+			delete(m.(map[string]any), "serviceTiers")
+			delete(m.(map[string]any), "defaultServiceTier")
+		}
+	}
+	return models
+}
+
+func noTiers() bool { return os.Getenv("FAKECODEX_NO_TIERS") == "1" }
+
+// tiers are service tiers as model/list has them, from triples of id, name and description.
+func tiers(words ...string) []any {
+	out := []any{}
+	for i := 0; i+2 < len(words); i += 3 {
+		out = append(out, map[string]any{"id": words[i], "name": words[i+1], "description": words[i+2]})
+	}
+	return out
+}
+
+// modelTiers are the ids of the service tiers the model lists.
+func modelTiers(model string) []string {
+	var out []string
+	for _, m := range modelList() {
+		m := m.(map[string]any)
+		if list, _ := m["serviceTiers"].([]any); m["id"] == model {
+			for _, tier := range list {
+				id, _ := tier.(map[string]any)["id"].(string)
+				out = append(out, id)
+			}
+		}
+	}
+	return out
+}
+
+// configTier is service_tier of $CODEX_HOME/config.toml, read anew each time; nil when it is not set.
+func configTier() any {
+	b, _ := os.ReadFile(filepath.Join(codexHome(), "config.toml"))
+	for line := range strings.Lines(string(b)) {
+		if key, value, ok := strings.Cut(line, "="); ok && strings.TrimSpace(key) == "service_tier" {
+			return strings.Trim(strings.TrimSpace(value), `"`)
+		}
+	}
+	return nil
+}
+
+// tierValue is the tier a serviceTier stands for: null is default, fast is priority.
+func tierValue(v any) string {
+	switch tier, _ := v.(string); tier {
+	case "":
+		return "default"
+	case "fast":
+		return "priority"
+	default:
+		return tier
+	}
+}
+
+// setTier gives the thread the serviceTier in p, if it has one, for this turn and the ones after; one the model does not
+// list is default. thread/settings/updated tells a change.
+func (s *server) setTier(t *thread, p map[string]any, model string) {
+	v, given := p["serviceTier"]
+	if model == "" {
+		model = t.Model
+	}
+	s.mu.Lock()
+	before := t.Tier
+	if given {
+		t.Tier = tierValue(v)
+	}
+	if !slices.Contains(modelTiers(model), t.Tier) {
+		t.Tier = "default"
+	}
+	now := t.Tier
+	s.mu.Unlock()
+	if now != before && !noTiers() {
+		s.notify("thread/settings/updated", map[string]any{"threadId": t.ID, "threadSettings": map[string]any{"model": model, "serviceTier": now}})
 	}
 }
 
@@ -685,6 +803,15 @@ func (s *server) turn(t *thread, turnID string, p map[string]any, stop chan stru
 		b, _ := json.Marshal(map[string]any{"cwd": t.Cwd, "model": p["model"], "effort": p["effort"], "threadModel": t.Model, "developerInstructions": t.DeveloperInstructions,
 			"config": t.Config, "approvalPolicy": t.ApprovalPolicy, "sandbox": t.Sandbox, "extraRoots": roots})
 		reply(string(b))
+	case "fake:speed":
+		sent := "(nothing)"
+		if v, given := p["serviceTier"]; given {
+			sent = "null"
+			if tier, ok := v.(string); ok {
+				sent = tier
+			}
+		}
+		reply("sent=" + sent + " speed=" + s.speed(t))
 	case "fake:images":
 		reply(fmt.Sprintf("images=%d", images))
 	case "fake:tool", "fake:toolfail":
@@ -1021,6 +1148,13 @@ func (s *server) command(tid, turnID, command string) {
 	s.notify("item/completed", map[string]any{"threadId": tid, "turnId": turnID, "item": item})
 }
 
+// speed is the service tier the thread runs at.
+func (s *server) speed(t *thread) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return t.Tier
+}
+
 // settings are the model and effort the server's own turns and reviews run on.
 func (s *server) settings(t *thread) string {
 	s.mu.Lock()
@@ -1086,6 +1220,9 @@ func (s *server) review(t *thread, root, inner string, target any, stop chan str
 		return
 	}
 	text := "review " + string(b) + " " + s.settings(t)
+	if strings.Contains(string(b), "fake:speed") {
+		text = "review speed=" + s.speed(t)
+	}
 	exit := map[string]any{"type": "exitedReviewMode", "id": newID(), "review": text}
 	s.notify("item/started", map[string]any{"threadId": tid, "turnId": root, "item": exit, "startedAtMs": 0})
 	s.notify("item/completed", map[string]any{"threadId": tid, "turnId": root, "item": exit})

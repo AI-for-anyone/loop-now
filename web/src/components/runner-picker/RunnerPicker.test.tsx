@@ -231,7 +231,7 @@ describe('runner picker', () => {
     const user = userEvent.setup()
     renderWithQuery(<Picker initial={{ provider: 'anthropic', modelId: 'claude-sonnet-4-5' }} level="high" onChoose={onChoose} />)
     await chooseModel(user, document.body, 'haiku', { runtime: 'Claude Code' })
-    expect(onChoose).toHaveBeenLastCalledWith({ model: { provider: 'claude-code', modelId: 'haiku' }, thinkingLevel: 'high' })
+    expect(onChoose).toHaveBeenLastCalledWith({ model: { provider: 'claude-code', modelId: 'haiku' }, thinkingLevel: 'high', listed: expect.objectContaining({ id: 'haiku' }) })
     // The rail now marks Claude Code as the one in use.
     expect(await runnerTab(document.body, 'Claude Code')).toHaveAccessibleName('Claude Code, Ready, Current')
     expect(thinkingOptions(document.body)).toEqual(['Default (Medium)', 'Max', 'Extra high', 'High', 'Medium', 'Low'])
@@ -244,7 +244,7 @@ describe('runner picker', () => {
     const user = userEvent.setup()
     renderWithQuery(<Picker initial={{ provider: 'claude-code', modelId: 'opus' }} level="max" onChoose={onChoose} />)
     await chooseModel(user, document.body, 'claude-haiku-4-5', { runtime: 'Pi', provider: 'anthropic' })
-    expect(onChoose).toHaveBeenLastCalledWith({ model: { provider: 'anthropic', modelId: 'claude-haiku-4-5' }, thinkingLevel: null })
+    expect(onChoose).toHaveBeenLastCalledWith({ model: { provider: 'anthropic', modelId: 'claude-haiku-4-5' }, thinkingLevel: null, listed: expect.objectContaining({ id: 'claude-haiku-4-5' }) })
   })
 
   it('under Pi the providers are those the catalog lists for it: the one in use leads, the rest in catalog order, with no headings', async () => {

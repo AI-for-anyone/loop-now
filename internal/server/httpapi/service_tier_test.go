@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"loop-now/internal/server/apitypes"
 	"loop-now/internal/server/modelcatalog"
+	"strings"
 	"testing"
 )
 
@@ -61,4 +62,75 @@ func TestCodexServiceTierHTTPPersistenceAndProviderValidation(t *testing.T) {
 	if len(list.Agents) != 3 {
 		t.Fatal("list changed")
 	}
+}
+
+// An Agent on the Codex CLI takes the speeds its model lists: null stays null (as in the person's own Codex settings),
+// Standard is a real choice, and a speed the model does not have is refused with the ones it has, also when only the
+// model changes. The model list gives the speeds with Codex's words.
+func TestCodexCLIServiceTier(t *testing.T) {
+	e := newEnv(t)
+	models := modelcatalog.New([]modelcatalog.Provider{
+		modelcatalog.CodexProvider([]modelcatalog.CodexModel{
+			{ID: "sol", DefaultServiceTier: "priority", ServiceTiers: []modelcatalog.ServiceTier{{ID: "priority", Description: "2x speed, increased usage"}, {ID: "ultrafast"}}},
+			{ID: "astra", DefaultServiceTier: "priority", ServiceTiers: []modelcatalog.ServiceTier{{ID: "priority", Description: "2x speed, increased usage"}}},
+			{ID: "old", DefaultServiceTier: "priority"},
+		}),
+		{ID: "claude-code", Models: []modelcatalog.Model{{ID: "opus", Input: []string{"text"}}}},
+	})
+	e.api.Config.Models, e.api.Models = models, models
+
+	list := decode[apitypes.ModelList](t, e.expect(200, "GET", "/model-providers/codex-cli/models", nil))
+	if len(list.Models) != 3 {
+		t.Fatalf("models: %+v", list.Models)
+	}
+	sol, old := list.Models[0], list.Models[2]
+	if len(sol.ServiceTiers) != 2 || sol.ServiceTiers[0].ID != "priority" || sol.ServiceTiers[0].Description == nil || *sol.ServiceTiers[0].Description != "2x speed, increased usage" ||
+		sol.ServiceTiers[1].ID != "ultrafast" || sol.ServiceTiers[1].Description != nil || sol.DefaultServiceTier != "priority" {
+		t.Fatalf("speeds of sol: %+v", sol)
+	}
+	if old.ServiceTiers != nil || old.DefaultServiceTier != "" {
+		t.Fatalf("a model without speeds: %+v", old)
+	}
+
+	model := func(id string) map[string]string { return map[string]string{"provider": "codex-cli", "modelId": id} }
+	a := decode[apitypes.Agent](t, e.expect(201, "POST", e.agents(), map[string]any{"name": "codex", "model": model("sol")}))
+	if a.ServiceTier != nil {
+		t.Fatalf("nothing chosen is null: %v", *a.ServiceTier)
+	}
+	path := "/agents/" + a.ID.String()
+	tier := func(want string) {
+		t.Helper()
+		a = decode[apitypes.Agent](t, e.expect(200, "GET", path, nil))
+		if got := a.ServiceTier; (got == nil) != (want == "") || got != nil && *got != want {
+			t.Fatalf("service tier %v, want %q", got, want)
+		}
+	}
+	for _, v := range []string{"default", "priority", "ultrafast"} {
+		e.expect(200, "PATCH", path, map[string]any{"serviceTier": v})
+		tier(v)
+	}
+	for _, body := range []map[string]any{{"model": model("astra")}, {"model": model("astra"), "serviceTier": "ultrafast"}} {
+		if res := e.expect(422, "PATCH", path, body); !strings.Contains(string(res), "Codex lists no speed ultrafast for astra; it has: default, priority.") {
+			t.Fatalf("refusal: %s", res)
+		}
+	}
+	tier("ultrafast")
+	e.expect(200, "PATCH", path, map[string]any{"model": model("astra"), "serviceTier": nil})
+	tier("")
+	e.expect(200, "PATCH", path, map[string]any{"serviceTier": "priority"})
+	e.expect(200, "PATCH", path, map[string]any{"model": model("sol")})
+	tier("priority")
+	e.expect(422, "PATCH", path, map[string]any{"model": map[string]string{"provider": "claude-code", "modelId": "opus"}})
+	e.expect(200, "PATCH", path, map[string]any{"model": map[string]string{"provider": "claude-code", "modelId": "opus"}, "serviceTier": nil})
+	if res := e.expect(422, "PATCH", path, map[string]any{"serviceTier": "priority"}); !strings.Contains(string(res), "Only Codex") {
+		t.Fatalf("a runtime without speeds: %s", res)
+	}
+
+	// A model whose list has no speeds (an older Codex) still takes Standard.
+	e.expect(422, "POST", e.agents(), map[string]any{"name": "old", "model": model("old"), "serviceTier": "priority"})
+	b := decode[apitypes.Agent](t, e.expect(201, "POST", e.agents(), map[string]any{"name": "old", "model": model("old"), "serviceTier": "default"}))
+	// A speed the list lost since it was chosen does not stand in the way of another change.
+	e.expect(200, "PATCH", "/agents/"+b.ID.String(), map[string]any{"model": model("sol"), "serviceTier": "ultrafast"})
+	e.api.Config.Models = modelcatalog.New([]modelcatalog.Provider{modelcatalog.CodexProvider([]modelcatalog.CodexModel{{ID: "sol"}})})
+	e.expect(200, "PATCH", "/agents/"+b.ID.String(), map[string]any{"permissionMode": "supervised"})
 }

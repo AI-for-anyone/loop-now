@@ -37,6 +37,7 @@ import { CommandLine } from '@/features/plugins/ChatLines'
 import { useRuntimeLookup } from '@/lib/runtime'
 import { BackgroundTasksMark, RestartNotice, type BackgroundStopper } from './BackgroundTasks'
 import { useAgentCallStats } from '@/api/call-stats'
+import { useFastCommand } from './use-fast-command'
 import { useCallFigures } from './useCallFigures'
 import { ContextMeter } from './ContextMeter'
 import { stopAllBackgroundTasks, stopBackgroundTask } from '@/api/background-tasks'
@@ -104,6 +105,7 @@ export function ChatPage() {
   if (aroundRun !== null && messages.isError && isNotFound(messages.error)) setMissingRun(aroundRun)
   const notFound = current?.around != null && aroundRun === null
   const status = useAgentStatus(agent.id)
+  const fast = useFastCommand(agent)
   const context = useContextInfo()
   const maxImageBytes = context.data?.limits.textEdit.maxBytes ?? DEFAULT_IMAGE_PREVIEW_MAX_BYTES
   const folderTabPath = agentPath(scope, agent.id, 'folder')
@@ -413,6 +415,7 @@ export function ChatPage() {
           imagesRefused={imagesRefused}
           onSent={recordSent}
           onCommand={(result, command, outcome) => setCommands((current) => [...current, { agentId: agent.id, id: current.length + 1, at: new Date().toISOString(), command, result, copyFailed: outcome?.copyFailed ?? false }])}
+          fast={fast.command}
           reply={replyTarget && { message: replyTarget, name: agent.name, maxBytes: context.data?.limits.maxInboxMessage, onCancel: () => setReplying(null), onDone: () => setReplying(null) }}
           queue={
             <>
@@ -428,7 +431,7 @@ export function ChatPage() {
               />
             </>
           }
-          runner={phone ? undefined : <RunnerChip agent={agent} />}
+          runner={phone ? undefined : <RunnerChip agent={agent} saved={fast.saved} />}
           background={phone ? undefined : background}
           contextMeter={<ContextMeter figures={figures} phone={phone} size={phone ? 40 : 28} />}
           phone={phone ? { folderPath: folderTabPath } : undefined}
@@ -437,6 +440,12 @@ export function ChatPage() {
             <>
               {phone && permissionRequests.length > 0 && <ApprovalDock requests={permissionRequests} agentName={agent.name} />}
               {restartNotice}
+              {/* The phone's input box has no runner menus to show the new speed, so the line names it. */}
+              {phone && fast.saved && fast.speed && (
+                <p role="status" className="px-1.5 text-[12px] font-medium text-green-text">
+                  {t.chat.commands.fast.saved(t.config.basic.serviceTier.levels[fast.speed])}
+                </p>
+              )}
             </>
           }
           stopAlso={stopAlso}

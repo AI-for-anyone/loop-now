@@ -12,7 +12,7 @@ Loop Now 围绕少数几个核心概念构建。本页说明它们如何配合�
 层级是 **Organization → Project → Agent**，另有平台级 Agent。
 
 - **项目**把 Agent、账号、仓库、插件和共享上下文组合在一起。
-- **Agent** 有自己的模型、思考等级、指令、Skills、工具权限，以及一个持久工作目录——这个目录同时也是它的上下文。
+- **Agent** 有自己的模型、思考等级、指令、Skills、工具权限，以及一个持久工作目录——这个目录同时也是它的上下文。用 Codex 跑的 Agent 还有速度：没选过时跟着你自己的 Codex 设置，在消息框下面或用 `/fast` 可以给它选标准或 Fast（模型支持的话还有 Ultrafast）。
 - 项目可以指定 **Manager**。Manager 是承担协调角色的普通 Agent：你把它当作对话入口，它通过项目的任务流程分派工作。
 - 每个 Agent 都自带 Skill `loopctl`（收件箱、任务等平台命令）。Manager 还多一个 `loop-now-manager`，讲怎么按任务内容设计流程、让任务更快做完、把检查做准；换了 Manager 它就跟着换，随 Loop Now 版本更新。
 

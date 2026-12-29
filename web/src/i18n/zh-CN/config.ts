@@ -24,7 +24,7 @@ export const config = {
     modelOption: (name: string, id: string) => (name === id ? id : `${name}（${id}）`),
     catalogUnavailable: '无法获取模型目录，暂时不能修改模型。',
     catalogReason: (reason: string) => `原因：${reason}`,
-    serviceTier: { title: 'Codex 速度', levels: { default: '标准', priority: 'Fast', ultrafast: 'Ultrafast' }, help: '可用性与额度消耗取决于所选模型和账号。' },
+    serviceTier: { title: 'Codex 速度', levels: { default: '标准', priority: 'Fast', ultrafast: 'Ultrafast' }, help: '可用性与额度消耗取决于所选模型和账号。', ownHelp: '「默认」跟随你自己的 Codex 设置。' },
     thinking: {
       title: '思考等级',
       default: '默认',

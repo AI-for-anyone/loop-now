@@ -145,6 +145,15 @@ type Model struct {
 	ContextWindow        int      `json:"contextWindow"`
 	MaxTokens            int      `json:"maxTokens"`
 	Input                []string `json:"input"`
+	// ServiceTiers and DefaultServiceTier are given together, for a model with faster speeds than Standard.
+	ServiceTiers       []ModelServiceTier `json:"serviceTiers,omitempty"`
+	DefaultServiceTier string             `json:"defaultServiceTier,omitempty"`
+}
+
+// ModelServiceTier mirrors the ModelServiceTier schema.
+type ModelServiceTier struct {
+	ID          string  `json:"id"`
+	Description *string `json:"description"`
 }
 
 // CliTemplate mirrors the CliTemplate schema.

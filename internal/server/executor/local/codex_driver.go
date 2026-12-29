@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -41,8 +42,15 @@ type codexDriver struct{ e *Executor }
 type codexProcess struct {
 	*codexapp.Client
 	binary, version string
-	// threadID is the thread this process runs; model and effort are sent with every turn.
+	// threadID is the thread this process runs; model, effort and speed (see speed) are sent with every turn.
 	threadID, model, effort string
+	// tier is the service tier chosen for the Agent; nil is the one in the person's own Codex settings, as they apply in
+	// cwd, the folder the thread works in. tierGiven reports that the thread was given a tier, so it no longer runs at
+	// the one Codex takes by itself.
+	tier      *string
+	cwd       string
+	tierGiven bool
+	log       *slog.Logger
 	// resumed reports that the process continues a recorded thread (saved before it started).
 	resumed bool
 	// noted is set once the thread has been noted for archiving later.
@@ -56,7 +64,40 @@ func codexOf(p *proc) *codexProcess {
 
 // Prompt sends one message as a turn of the process's thread.
 func (cp *codexProcess) Prompt(ctx context.Context, text string, sink runturn.Sink, images ...messageimage.Content) (runturn.Result, error) {
-	return cp.Turn(ctx, text, codexapp.TurnOptions{ThreadID: cp.threadID, Model: cp.model, Effort: cp.effort, Images: images}, sink)
+	return cp.Turn(ctx, text, cp.turnOptions(ctx, images), sink)
+}
+
+// turnOptions are the settings a turn is sent with.
+func (cp *codexProcess) turnOptions(ctx context.Context, images []messageimage.Content) codexapp.TurnOptions {
+	return codexapp.TurnOptions{ThreadID: cp.threadID, Model: cp.model, Effort: cp.effort, ServiceTier: cp.speed(ctx), Images: images}
+}
+
+// codexSettingsTimeout bounds reading the person's Codex settings before a turn.
+const codexSettingsTimeout = 5 * time.Second
+
+// speed is the service tier the thread's next turn is to run at: the chosen one, or, with none chosen, the one in the
+// person's own Codex settings as they are now. It is given with every turn, because Codex keeps the last one it was given
+// for the thread, also when the thread continues in a new process. Empty leaves it to Codex: the settings name none and
+// the thread was never given one, or they cannot be read.
+func (cp *codexProcess) speed(ctx context.Context) string {
+	if cp.tier != nil {
+		cp.tierGiven = true
+		return *cp.tier
+	}
+	ctx, cancel := context.WithTimeout(ctx, codexSettingsTimeout)
+	defer cancel()
+	tier, err := cp.ConfigServiceTier(ctx, cp.cwd)
+	switch {
+	case err != nil:
+		cp.log.Warn("could not read the service tier in the person's Codex settings; the thread keeps the one it has", "threadId", cp.threadID, "serviceTier", cp.ServiceTier(), "err", err)
+		return ""
+	case tier != "":
+		cp.tierGiven = true
+		return tier
+	case cp.tierGiven:
+		return "default"
+	}
+	return ""
 }
 
 // PromptCommand runs one of Codex's own commands (/review, /goal, /init) through the app-server, and sends a Skill the
@@ -66,7 +107,7 @@ func (cp *codexProcess) PromptCommand(ctx context.Context, cmd executor.RuntimeC
 	if res, ok, err := cp.builtin(ctx, cmd, text, sink, images); ok {
 		return res, err
 	}
-	opts := codexapp.TurnOptions{ThreadID: cp.threadID, Model: cp.model, Effort: cp.effort, Images: images}
+	opts := cp.turnOptions(ctx, images)
 	if cmd.Skill && cmd.Path != "" {
 		opts.Skills = []codexapp.Skill{{Name: cmd.Name, Path: cmd.Path}}
 	}
@@ -95,19 +136,19 @@ func codexLevelEffort(level *string) string {
 	return *level
 }
 
-// canSwitch: the model and effort go with every turn. A turn with no effort leaves the one an earlier turn gave in
-// place, so going from an effort to a level that has none (off) restarts the process; Codex has no service tier.
+// canSwitch: the model, effort and service tier go with every turn. A turn with no effort leaves the one an earlier turn
+// gave in place, so going from an effort to a level that has none (off) restarts the process.
 func (codexDriver) canSwitch(from *modelChoice, snap agentconfig.Snapshot) bool {
-	return sameValue(from.tier, snap.ServiceTier) && (codexEffort(snap) != "" || codexLevelEffort(from.thinking) == "")
+	return codexEffort(snap) != "" || codexLevelEffort(from.thinking) == ""
 }
 
-// switchModel sends the new model and effort with the next turn and the ones after it.
+// switchModel sends the new model, effort and service tier with the next turn and the ones after it.
 func (codexDriver) switchModel(_ context.Context, p *proc, _ *modelChoice, snap agentconfig.Snapshot) error {
 	cp := codexOf(p)
 	if cp == nil {
 		return errors.New("not a Codex process")
 	}
-	cp.model, cp.effort = snap.ModelID, codexEffort(snap)
+	cp.model, cp.effort, cp.tier = snap.ModelID, codexEffort(snap), snap.ServiceTier
 	return nil
 }
 
@@ -248,7 +289,9 @@ func (cd codexDriver) start(ctx context.Context, spec startSpec) (started, error
 	if err := procgroup.Started(cmd); err != nil {
 		e.snapshotLog(snap).Warn("Codex process is not under group management; stopping can only end the process itself", "pid", client.Pid(), "err", err)
 	}
-	return started{rt: &codexProcess{Client: client, binary: bin, version: version, model: snap.ModelID, effort: codexEffort(snap)}, binary: bin, version: version}, nil
+	cp := &codexProcess{Client: client, binary: bin, version: version, model: snap.ModelID, effort: codexEffort(snap), tier: snap.ServiceTier,
+		cwd: workDir(snap, d), log: e.snapshotLog(snap)}
+	return started{rt: cp, binary: bin, version: version}, nil
 }
 
 // locate finds codex as start does.
@@ -313,8 +356,14 @@ func (cd codexDriver) ready(ctx context.Context, p *proc, spec startSpec) error 
 	if cmd := e.browserCommand(snap); cmd != "" {
 		opts.Config = codexBrowserMCP(cmd)
 	}
+	// A new thread and a fork take the settings' service tier by themselves when none is chosen; a thread that continues
+	// takes the one it last ran at, so it is given one.
+	opts.ServiceTier, cp.tierGiven = value(cp.tier), cp.tier != nil
+	how := "started"
 	switch {
 	case spec.sessionFile != "":
+		how, cp.tierGiven = "continued", true
+		opts.ServiceTier = cp.speed(ctx)
 		err := cp.ResumeThread(ctx, spec.sessionFile, opts)
 		if codexapp.IsThreadNotFound(err) {
 			if mErr := e.src.MarkSessionMissing(ctx, snap.AgentID, &spec.runID); mErr != nil {
@@ -336,7 +385,7 @@ func (cd codexDriver) ready(ctx context.Context, p *proc, spec startSpec) error 
 		if err != nil {
 			return cd.startFailure(p, err)
 		}
-		cp.threadID = id
+		cp.threadID, how = id, "forked"
 	default:
 		id, err := cp.StartThread(ctx, opts)
 		if err != nil {
@@ -344,6 +393,7 @@ func (cd codexDriver) ready(ctx context.Context, p *proc, spec startSpec) error 
 		}
 		cp.threadID = id
 	}
+	p.log.Info("Codex opened the thread", "threadId", cp.threadID, "how", how, "model", cp.model, "serviceTier", cp.ServiceTier(), "chosenServiceTier", value(cp.tier))
 	return nil
 }
 
@@ -405,6 +455,9 @@ func (codexDriver) crashMessage(p *proc, stderrTail string) string {
 // by the run (Compact reports it as interrupted).
 func (codexDriver) compact(ctx context.Context, p *proc, _ string) (executor.CompactionResult, error) {
 	cp := codexOf(p)
+	if err := cp.settings(ctx); err != nil {
+		return executor.CompactionResult{}, err
+	}
 	r, err := cp.Compact(ctx, cp.threadID)
 	if err != nil {
 		return executor.CompactionResult{}, err
@@ -546,11 +599,17 @@ type CodexModelList struct {
 func (e *Executor) CodexModels(ctx context.Context) (CodexModelList, error) {
 	var models []codexapp.Model
 	var client *codexapp.Client
+	tier := ""
 	err := e.withCodexApp(ctx, func(c *codexapp.Client) error {
 		client = c
 		var err error
-		models, err = c.ListModels(ctx)
-		return err
+		if models, err = c.ListModels(ctx); err != nil {
+			return err
+		}
+		if tier, err = c.ConfigServiceTier(ctx, ""); err != nil && e.log != nil {
+			e.log.Warn("could not read the service tier in the person's Codex settings; Standard is shown as the speed when none is chosen", "err", err)
+		}
+		return nil
 	})
 	if err != nil {
 		return CodexModelList{}, err
@@ -558,7 +617,7 @@ func (e *Executor) CodexModels(ctx context.Context) (CodexModelList, error) {
 	out := CodexModelList{Models: make([]modelcatalog.CodexModel, 0, len(models))}
 	for _, m := range models {
 		out.Models = append(out.Models, modelcatalog.CodexModel{ID: m.ID, Name: m.DisplayName, Efforts: m.Efforts, DefaultEffort: m.DefaultEffort,
-			Images: slices.Contains(m.InputModalities, "image"), Hidden: m.Hidden})
+			Images: slices.Contains(m.InputModalities, "image"), Hidden: m.Hidden, ServiceTiers: catalogTiers(m.ServiceTiers), DefaultServiceTier: tier})
 	}
 	// The app-server has exited by now, so its whole log has been read.
 	for line := range strings.Lines(client.Stderr()) {
@@ -570,10 +629,23 @@ func (e *Executor) CodexModels(ctx context.Context) (CodexModelList, error) {
 	return out, nil
 }
 
+func catalogTiers(tiers []codexapp.ServiceTier) []modelcatalog.ServiceTier {
+	var out []modelcatalog.ServiceTier
+	for _, t := range tiers {
+		out = append(out, modelcatalog.ServiceTier(t))
+	}
+	return out
+}
+
 // OwnTurnStopped notes a turn Codex started by itself while no reply ran (a goal it went on with), which the client
 // stopped, pausing the goal.
 func (o codexObserver) OwnTurnStopped(threadID, turnID string) {
 	o.p.log.Warn("Codex started a turn by itself with no reply running; it was stopped and the goal paused", "threadId", threadID, "turnId", turnID)
+}
+
+// ServiceTierChanged logs the service tier Codex now runs the thread at, as Codex says it.
+func (o codexObserver) ServiceTierChanged(threadID, from, to string) {
+	o.p.log.Info("Codex changed the service tier of the thread", "threadId", threadID, "serviceTier", to, "from", from)
 }
 
 // codexObserver passes usage per model call and rate limits to the executor's observer.
