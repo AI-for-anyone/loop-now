@@ -73,7 +73,9 @@
 //	fake:mcp <server> <tool>
 //	                  start the session's MCP server <server> as the CLI does, call its tool <tool> without arguments and
 //	                  reply with the text of the answer. Grok gives a server only HOME, PATH, SHELL and USER of its own
-//	                  environment (measured on 2.0.25), agy all of it; both add the variables given with the session.
+//	                  environment (measured on 2.0.25), agy all of it; both add the variables given with the session. The
+//	                  tool call is titled "Run mcp_<server>_<tool>" by agy; Grok's is its use_tool, with <server>__<tool>
+//	                  in the input.
 //	fake:sleep <dur>  wait for the duration (the word after it), or until cancelled, then reply slept
 //	fake:slow         stream a dot every 50ms until cancelled
 //	fake:noack        the same, but ignore session/cancel
@@ -1053,7 +1055,17 @@ func (s *server) prompt(id json.RawMessage, ss *session, p map[string]any, cance
 			reply("no MCP server " + name)
 			break
 		}
-		reply(ss.Servers[i].call(tool))
+		tid := newID()
+		call := map[string]any{"sessionUpdate": "tool_call", "toolCallId": tid, "title": "use_tool",
+			"rawInput": map[string]any{"tool_name": name + "__" + tool, "tool_input": map[string]any{}}}
+		if flavor() == "agy" {
+			call = map[string]any{"sessionUpdate": "tool_call", "toolCallId": tid, "title": "Run mcp_" + name + "_" + tool, "kind": "other",
+				"status": "in_progress", "rawInput": map[string]any{}}
+		}
+		s.update(ss.ID, call)
+		text := ss.Servers[i].call(tool)
+		s.update(ss.ID, map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": tid, "kind": "other", "status": "completed"})
+		reply(text)
 	case "fake:sleep":
 		var d time.Duration
 		if f := strings.Fields(arg); len(f) > 0 {

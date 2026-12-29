@@ -62,6 +62,24 @@ func TestToolEndWithOutputContent(t *testing.T) {
 	}
 }
 
+// Grok calls an MCP server's tool through its own use_tool, whose input names it (as grok 2.0.25 sends it, with the ids and
+// the tool replaced): the call has the name of the tool, not of the way there. Any other tool keeps its own name.
+func TestGrokNamesTheToolItUses(t *testing.T) {
+	c, s := inTurn("s")
+	for _, line := range []string{
+		`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"tool_call","toolCallId":"a","title":"use_tool","rawInput":{"tool_name":"loop-now-drawings__add_elements","tool_input":{"drawing":"Login"}},"_meta":{"x.ai/tool":{"version":1,"name":"use_tool","kind":"use_tool","namespace":"grok_build","label":"Use Tool","read_only":false}}}}}`,
+		`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"tool_call_update","toolCallId":"a","kind":"other","title":"loop-now-drawings__add_elements","locations":[],"rawInput":{"variant":"MCPTool","tool_name":"loop-now-drawings__add_elements","tool_input":{"drawing":"Login"}}}}}`,
+		`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"tool_call_update","toolCallId":"a","kind":"other","status":"completed","title":"loop-now-drawings__add_elements","rawOutput":{"type":"MCP","tool_name":"add_elements","server_name":"loop-now-drawings","output":{"OkayOutput":"done"}}}}}`,
+		`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"tool_call","toolCallId":"b","title":"use_tool","rawInput":{},"status":"completed"}}}`,
+		`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"tool_call","toolCallId":"c","title":"search_tool","rawInput":{"tool_name":"add"},"status":"completed"}}}`,
+	} {
+		c.handle([]byte(line))
+	}
+	if got := s.list(); got != "start:a:loop-now-drawings__add_elements,end:a:loop-now-drawings__add_elements:ok,start:b:use_tool,end:b:use_tool:ok,start:c:search_tool,end:c:search_tool:ok" {
+		t.Fatalf("tools: %s", got)
+	}
+}
+
 // Every field of an update is read on its own: content of either shape, or a field of an unexpected type, leaves the
 // rest (the tool call id, the status) in use. A message chunk's content is still its text.
 func TestUpdateFieldsReadOnTheirOwn(t *testing.T) {
