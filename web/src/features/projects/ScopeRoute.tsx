@@ -5,7 +5,7 @@ import { useAgent, useProjects } from '@/api/queries'
 import { AgentsPlaceholder } from '@/features/agents/AgentsPage'
 import { t } from '@/i18n'
 import { isNotFound } from '@/lib/errors'
-import { agentPath, agentScope, agentsPath, defaultProjectScope, projectBase, renamedHere, type Scope } from '@/lib/scope'
+import { agentScope, agentsPath, defaultProjectScope, projectBase, renamedHere, type Scope } from '@/lib/scope'
 import { ScopeContext } from './scope-context'
 
 // Replace the project name in the URL with the new name, keeping the rest of the path, the query parameters and the hash unchanged.
@@ -62,7 +62,8 @@ export function ProjectScopeRoute() {
   const navigate = useNavigate()
   const projects = useProjects()
   const [resolvedId, setResolvedId] = useState<string | null>(null)
-  const [note, setNote] = useState<{ id: string; from: string; to: string } | null>(null)
+  // A dismissed note is kept, closed: the address may still be the old one, and the same rename must not bring the note back.
+  const [note, setNote] = useState<{ id: string; from: string; to: string; dismissed?: boolean } | null>(null)
   const list = projects.data?.projects
   const project = list?.find((p) => p.name === projectName)
   if (project && project.id !== resolvedId) setResolvedId(project.id)
@@ -84,7 +85,7 @@ export function ProjectScopeRoute() {
   return (
     <ScopeContext.Provider value={{ kind: 'project', project: current }}>
       <div className="flex h-full min-h-0 flex-col">
-        {note && <RenamedNote from={note.from} to={note.to} onDismiss={() => setNote(null)} />}
+        {note && !note.dismissed && <RenamedNote from={note.from} to={note.to} onDismiss={() => setNote({ ...note, dismissed: true })} />}
         <div className="min-h-0 flex-1">
           <Outlet />
         </div>
@@ -95,7 +96,7 @@ export function ProjectScopeRoute() {
 
 const platformScope: Scope = { kind: 'platform' }
 
-// /platform/...: Agents owned by the platform; they share the Agents page, Chat, Config, Folder and Inbox tabs with projects.
+// /platform/...: Agents owned by the platform; they share the Agents pages with projects.
 export function PlatformScopeRoute() {
   return (
     <ScopeContext.Provider value={platformScope}>
@@ -128,15 +129,8 @@ export function LegacyAgentRedirect() {
   return <Navigate replace to={`${agentsPath(scope)}/${agentId}${rest ? `/${rest}` : ''}${location.search}${location.hash}`} />
 }
 
-// /platform goes to the platform Agents page; /.../agents/<Agent ID> goes to the Chat tab.
+// /platform goes to the platform Agents page.
 export function ScopeIndexRedirect() {
   const scope = useContext(ScopeContext)
   return scope ? <Navigate replace to={agentsPath(scope)} /> : null
-}
-
-export function AgentIndexRedirect() {
-  const scope = useContext(ScopeContext)
-  const { agentId = '' } = useParams()
-  const location = useLocation()
-  return scope ? <Navigate replace to={`${agentPath(scope, agentId, 'chat')}${location.search}${location.hash}`} /> : null
 }

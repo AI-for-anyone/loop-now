@@ -6,6 +6,7 @@ import { routes } from '@/app/routes'
 import { apiUrl, errorBody, makeAgent, makeBackgroundTask, makeMessage, makeRun, makeStatus } from '@/test/api'
 import { renderChat } from '@/test/chat'
 import { renderRoutes } from '@/test/render'
+import { findPanelTab } from '@/test/shell'
 
 // A conversation history of 300 messages (150 turns), paged by before, after, aroundRun and limit, following the server's rules.
 function history(agentId: string) {
@@ -69,6 +70,18 @@ async function openLocated(index: number) {
 afterEach(() => vi.useRealTimers())
 
 describe('Locating a reply from the overview', () => {
+  it('stays at the reply when one of the Agent’s pages opens beside the conversation', async () => {
+    const { router } = await openLocated(20)
+    await waitFor(() => expect(router.state.location.hash).toBe(''))
+    const before = turnIds()
+    const chat = router.state.location
+    await act(() => router.navigate(chat.pathname.replace(/chat$/, 'config')))
+    await findPanelTab('Config')
+    await waitFor(() => expect(router.state.location.pathname).toBe(chat.pathname))
+    expect(turnIds()).toEqual(before)
+    expect(screen.getByText('Viewing the located reply')).toBeInTheDocument()
+  })
+
   it('numbers turns as usual when locating (using the turn count before this page); before the latest is loaded, the total at the bottom of the ruler is the total turn count from the API', async () => {
     await openLocated(40)
     // Turn n reads “Question n-1” and “Answer n-1”. This page starts in the middle of a turn

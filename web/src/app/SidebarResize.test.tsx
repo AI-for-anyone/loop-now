@@ -275,7 +275,7 @@ describe('desktop sidebar resizing', () => {
 
     // Group heading truncates so the "+" button never shrinks or clips off the right edge.
     const heading = within(nav).getByRole('heading', { name: 'Platform Agents' })
-    expect(heading).toHaveClass('min-w-0', 'truncate')
+    expect(heading).toHaveClass('truncate')
     expect(within(nav).getByRole('button', { name: 'New platform Agent' })).toHaveClass('shrink-0')
 
     // User menu trigger allows its label to truncate without overflowing or squishing its icons.
@@ -286,12 +286,11 @@ describe('desktop sidebar resizing', () => {
     expect(accountName.tagName).toBe('BDI')
     expect(accountName.parentElement).toHaveClass('min-w-0', 'truncate')
 
-    // An Agent's row keeps its height: the name and the line under it are cut, the status at the right is not.
+    // An Agent's row keeps its height: the name is cut, the status at the right is not.
     const row = await within(list).findByRole('link', { name: /loop-now-publicity-with-very-long-name/ })
-    expect(row).toHaveClass('h-12')
+    expect(row).toHaveClass('h-8')
     expect(within(row).getByText('loop-now-publicity-with-very-long-name')).toHaveClass('min-w-0', 'truncate')
-    expect(row.querySelector('[data-row-line]')).toHaveClass('truncate')
-    expect(within(row).getByTitle('Project Manager')).toHaveClass('shrink-0')
+    expect(row.querySelector('[data-manager]')).toHaveClass('shrink-0')
     expect(row.querySelector('[data-status]')).toHaveClass('whitespace-nowrap')
 
     // The search button does not shrink, and connection status truncates its host inside the sidebar.

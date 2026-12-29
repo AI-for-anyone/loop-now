@@ -18,7 +18,6 @@ import { CreateAgentDialog } from '@/features/agents/CreateAgentDialog'
 import { BackgroundCountTag } from '@/features/chat/BackgroundTasks'
 import { PendingSection } from '@/features/console-inbox/PendingSection'
 import { hasInsetTitleBar } from '@/features/desktop/desktop'
-import { ComputerSwitcher } from '@/features/devices/ComputerSwitcher'
 import { sumUsage, usageRangeStart } from '@/features/overview/usage'
 import { TaskBadge } from '@/features/tasks/TaskBadge'
 import { currentNodesOf } from '@/features/tasks/workflow-steps'
@@ -155,7 +154,6 @@ function ProjectHomeView({ project }: { project: Schemas['Project'] }) {
           )}
         </div>
         <ProjectTabs project={project} className="col-span-2 row-start-2 flex nav:inline-flex" />
-        <ComputerSwitcher placement="desktop" className="max-nav:hidden nav:shrink-0" />
       </header>
 
       <Sheet className="flex-1">

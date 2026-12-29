@@ -5,14 +5,14 @@ import { describe, expect, it } from 'vitest'
 import { routes } from '@/app/routes'
 import type { Schemas } from '@/api/client'
 import { keys } from '@/api/queries'
-import { agentsUrl, apiUrl, defaultAgentPath, defaultAgentsPath, errorBody, makeAgent, makePermissionRequest, makeRun, makeStatus, platformAgentsUrl, toListItem } from '@/test/api'
+import { agentsUrl, apiUrl, defaultAgentPath, errorBody, makeAgent, makePermissionRequest, makeRun, makeStatus, platformAgentsUrl, toListItem } from '@/test/api'
 import { renderChat } from '@/test/chat'
 import { makeSleep } from '@/test/sleep'
 import { ghTemplate, providers } from '@/test/config'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
 import { acpCommandDefinition, acpRuntimeId, runtimeDefinitions } from '@/test/runtimes'
-import { baseHandlers } from '@/test/shell'
+import { actAsPhone, baseHandlers, findPanelTab, panel, setWindowWidth } from '@/test/shell'
 
 const heading = (name: string) => screen.findByRole('heading', { level: 1, name })
 
@@ -24,6 +24,7 @@ describe('Switching Agents', () => {
     const a = makeAgent({ name: 'Agent A', scope: 'platform', projectId: null, clis: [gh] })
     const b = makeAgent({ name: 'Agent B', scope: 'platform', projectId: null, clis: [gh] })
     const configPath = (agent: Schemas['Agent']) => `/platform/agents/${agent.id}/config`
+    const chatPath = (agent: Schemas['Agent']) => `/platform/agents/${agent.id}/chat`
     const puts: string[] = []
     server.use(
       http.put(apiUrl('/agents/:agentId/clis/:cli/credential'), ({ params }) => {
@@ -50,7 +51,8 @@ describe('Switching Agents', () => {
     // Browser back (POP) to B, which was viewed earlier and is already in the cache.
     await act(() => router.navigate(-1))
     await heading('Agent B')
-    expect(router.state.location.pathname).toBe(configPath(b))
+    expect(router.state.location.pathname).toBe(chatPath(b))
+    expect(await findPanelTab('Config')).toHaveAttribute('aria-selected', 'true')
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(document.body.innerHTML).not.toContain('sk-for-a')
     expect(puts).toEqual([])
@@ -84,7 +86,7 @@ describe('Switching Agents', () => {
 })
 
 describe('Background refresh failure', () => {
-  it('with data already loaded, keeps the tab content and unsaved edits and shows the reason above', async () => {
+  it('with data already loaded, keeps the pages and unsaved edits and shows the reason above', async () => {
     const agent = makeAgent({ name: 'Agent A' })
     let fail = false
     server.use(
@@ -135,7 +137,7 @@ describe('Runtime mark in the header', () => {
 describe('Status label in the header', () => {
   const sticker = () => document.querySelector<HTMLElement>('[data-agent-status]')
 
-  // Open the Agent on the Config tab; the status label comes from the periodically polled status endpoint.
+  // Open an Agent whose conversation has not reported anything yet; the status label comes from the periodically polled status endpoint.
   async function renderConfigWith(status: Partial<Schemas['AgentStatus']>) {
     const agent = makeAgent({ name: 'Agent A' })
     if (status.sleep) status = { ...status, sleep: { ...status.sleep, agentId: agent.id } }
@@ -171,7 +173,7 @@ describe('Status label in the header', () => {
     expect(document.querySelector('time[datetime="' + wakeAt + '"]')?.parentElement?.textContent).toMatch(/\d+ min \d+ s left/)
   })
 
-  it('on the Chat tab the live status wins once a snapshot arrives; after leaving the Chat tab, the polled status applies again', async () => {
+  it('the live status wins once a snapshot arrives, and stays while the config is open beside the conversation', async () => {
     const agent = makeAgent({ name: 'Agent A' })
     // The status endpoint keeps reporting idle (e.g. the next poll hasn't come around yet).
     const { router, emit } = await renderChat({ agent, handlers: baseHandlers([agent]) })
@@ -186,7 +188,7 @@ describe('Status label in the header', () => {
 
     await act(() => router.navigate(defaultAgentPath(agent.id, 'config')))
     await screen.findByLabelText('Agent prompt')
-    await waitFor(() => expect(sticker()?.textContent).toBe('Idle'))
+    expect(sticker()?.textContent).toBe('BusyInterrupting')
   })
 
   it('when the live status is idle, does not keep a stale busy from the status endpoint', async () => {
@@ -198,9 +200,9 @@ describe('Status label in the header', () => {
   })
 })
 
-// Thin Agent header bar: one ~48px bar on wide screens shared by all four tabs, with the address, runtime/model details and
-// back-to-project link tucked into the "More" ("⋯") menu.
-describe('Header bar and tabs', () => {
+// Thin Agent header bar: one 48px bar over the conversation, with the address, runtime/model details and back-to-project link tucked into
+// the "More" ("⋯") menu beside the name, and at the far right the button that opens the panel with the Agent's pages.
+describe('Header bar', () => {
   async function open(agent: Schemas['Agent'], tab: 'chat' | 'config' = 'config') {
     server.use(
       http.get(apiUrl(`/agents/${agent.id}/inbox`), () => HttpResponse.json({ messages: [], nextCursor: null })),
@@ -216,29 +218,22 @@ describe('Header bar and tabs', () => {
     return { user, router, title, header: title.closest('header')! }
   }
 
-  it('shows the Agent name in normal semibold text (no display font, no shadow), Manager chip, status dot and four compact tabs, with no breadcrumb, model tag, runtime badge or overprint deco', async () => {
+  it('shows the Agent name in normal semibold text (no display font, no shadow), Manager chip and status dot, with no tabs, breadcrumb, model tag, runtime badge or overprint deco', async () => {
     const agent = makeAgent({ name: 'manager', isManager: true, runtime: 'claude-code', model: { provider: 'claude-code', modelId: 'opus' }, address: 'test-org/test-project/manager' })
     const { title, header } = await open(agent)
-    expect(header).toHaveClass('nav:@min-[540px]:flex', 'nav:@min-[540px]:h-12', 'items-center')
+    expect(header).toHaveClass('flex', 'h-12', 'shrink-0', 'items-center')
     expect(title).toHaveClass('text-[16px]', 'font-semibold', 'text-ink')
     expect(title).not.toHaveClass('font-display-cn')
     expect(title.className).not.toMatch(/text-shadow/)
     expect(within(header).getByTitle('Project Manager')).toHaveTextContent('Manager')
     await waitFor(() => expect(header.querySelector('[data-agent-status]')).toHaveTextContent('Idle'))
-    // Removed from the bar: breadcrumb, runtime text badge, model tag, address, overprint decoration.
+    // Not in the bar: links to the Agent's pages (the panel has them), breadcrumb, runtime text badge, model tag, address, overprint decoration.
+    expect(within(header).queryByRole('link')).toBeNull()
     expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull()
     expect(header.querySelector('[data-overprint-deco]')).toBeNull()
     expect(within(header).queryByText('claude-code · opus')).toBeNull()
     expect(within(header).queryByText('Claude Code')).toBeNull()
     expect(within(header).queryByText('test-org/test-project/manager')).toBeNull()
-    // Four compact tabs inside the segmented switcher.
-    const tabs = within(header).getByRole('navigation', { name: 'manager' })
-    expect(within(tabs).getAllByRole('link').map((link) => link.textContent)).toEqual(['Chat', 'Config', 'Folder', 'Inbox'])
-    const current = within(tabs).getByRole('link', { name: 'Config' })
-    expect(current).toHaveAttribute('aria-current', 'page')
-    expect(current).toHaveClass('bg-surface-elevated', 'font-semibold', 'text-ink')
-    expect(current).not.toHaveClass('h-10', 'border-b-0')
-    expect(within(tabs).getByRole('link', { name: 'Chat' })).not.toHaveClass('bg-paper-tab')
   })
 
   it('a normal Agent has no Manager chip', async () => {
@@ -246,58 +241,28 @@ describe('Header bar and tabs', () => {
     expect(within(header).queryByTitle('Project Manager')).toBeNull()
   })
 
-  it('each tab routes to its page and updates aria-current', async () => {
+  it('keyboard focus goes from the More button beside the name to the button that opens the panel', async () => {
+    const { user, title, header } = await open(makeAgent({ name: 'Agent A' }), 'chat')
+    const more = within(header).getByRole('button', { name: 'More' })
+    const show = await within(header).findByRole('button', { name: 'Open side panel' })
+    expect(title.closest('[data-agent-identity]')).toContainElement(more)
+    expect(show).toHaveAttribute('title', 'Open side panel (Ctrl+Shift+B)')
+    more.focus()
+    await user.tab()
+    expect(show).toHaveFocus()
+  })
+
+  it('on a phone the header bar gives way to the phone bar, and each page has the whole screen', async () => {
+    actAsPhone()
     const agent = makeAgent({ name: 'Agent A' })
-    const { user, router, header } = await open(agent, 'config')
-    const tabs = within(header).getByRole('navigation', { name: 'Agent A' })
-
-    await user.click(within(tabs).getByRole('link', { name: 'Folder' }))
-    expect(router.state.location.pathname).toBe(`${defaultAgentsPath}/${agent.id}/folder`)
-    expect(within(tabs).getByRole('link', { name: 'Folder' })).toHaveAttribute('aria-current', 'page')
-
-    await user.click(within(tabs).getByRole('link', { name: 'Inbox' }))
-    expect(router.state.location.pathname).toBe(`${defaultAgentsPath}/${agent.id}/inbox`)
-    expect(within(tabs).getByRole('link', { name: 'Inbox' })).toHaveAttribute('aria-current', 'page')
-
-    await user.click(within(tabs).getByRole('link', { name: 'Chat' }))
-    expect(router.state.location.pathname).toBe(defaultAgentPath(agent.id, 'chat'))
-    expect(within(tabs).getByRole('link', { name: 'Chat' })).toHaveAttribute('aria-current', 'page')
-
-    await user.click(within(tabs).getByRole('link', { name: 'Config' }))
+    server.use(...baseHandlers([agent]))
+    const { router } = renderRoutes(routes, defaultAgentPath(agent.id, 'config'))
+    await screen.findByLabelText('Agent prompt')
+    expect(document.querySelector('[data-agent-header]')).toHaveClass('hidden')
     expect(router.state.location.pathname).toBe(defaultAgentPath(agent.id, 'config'))
-    expect(within(tabs).getByRole('link', { name: 'Config' })).toHaveAttribute('aria-current', 'page')
-  })
-
-  it('keyboard focus order is name area, tabs, then the More button', async () => {
-    const { user, title, header } = await open(makeAgent({ name: 'Agent A' }))
-    const identity = title.closest('[data-agent-identity]')!
-    const tabs = within(header).getByRole('navigation', { name: 'Agent A' })
-    const links = within(tabs).getAllByRole('link')
-    const more = within(header).getByRole('button', { name: 'More' })
-
-    expect(identity.compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(tabs.compareDocumentPosition(more) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-
-    links[0].focus()
-    expect(links[0]).toHaveFocus()
-    for (const next of [...links.slice(1), more]) {
-      await user.tab()
-      expect(next).toHaveFocus()
-    }
-  })
-
-  it('phone layout, also beside an open file panel that leaves little room: two short lines with identity + More on row 1 and horizontally scrollable tabs on row 2', async () => {
-    const { title, header } = await open(makeAgent({ name: 'Agent A' }))
-    const identity = title.closest('[data-agent-identity]')!
-    const tabs = within(header).getByRole('navigation', { name: 'Agent A' })
-    const more = within(header).getByRole('button', { name: 'More' })
-
-    expect(header).toHaveClass('grid', 'grid-cols-[minmax(0,1fr)_auto]', 'nav:@min-[540px]:flex', 'nav:@min-[540px]:h-12')
-    // The room is that of the page beside the panel, not of the window.
-    expect(header.parentElement).toHaveClass('@container')
-    expect(identity).toHaveClass('col-start-1', 'row-start-1')
-    expect(tabs).toHaveClass('col-span-2', 'row-start-2', 'max-nav:overflow-x-auto')
-    expect(more).toHaveClass('col-start-2', 'row-start-1')
+    expect(screen.queryByRole('log')).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Side panel' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'Back to the conversation' })).toHaveAttribute('href', defaultAgentPath(agent.id, 'chat'))
   })
 
   it('the More menu shows the address visibly with Copy, the runtime and model in words, and a link back to the project', async () => {
@@ -360,28 +325,29 @@ describe('Header bar and tabs', () => {
     expect(within(menu).queryByRole('button', { name: 'Copy address' })).toBeNull()
   })
 
-  it('the sheet starts directly under the bar with no outer margin, thick border or drop shadow; the bar is outside the sheet and keeps phone two-row layout', async () => {
+  it('the conversation and the panel are one sheet: the bar and what is under it at the left, the panel at the right, with a line between', async () => {
+    setWindowWidth(1440)
     const { header } = await open(makeAgent({ name: 'Agent A' }))
-    const tabs = within(header).getByRole('navigation', { name: 'Agent A' })
-    const frame = header.parentElement!.parentElement as HTMLElement
+    const frame = header.parentElement!
     expect(frame).toHaveClass('flex', 'h-full', 'min-h-0', 'flex-col')
-    expect(frame).not.toHaveClass('px-[clamp(14px,2.4vw,34px)]', 'pb-[26px]', 'max-nav:pb-4')
-    expect(header).toHaveClass('px-3.5', 'nav:@min-[540px]:px-6', 'grid-cols-[minmax(0,1fr)_auto]')
-    expect(header).not.toHaveClass('mr-1.5')
-    const sheet = header.parentElement!.nextElementSibling as HTMLElement
+    const sheet = header.nextElementSibling as HTMLElement
     expect(sheet).toHaveAttribute('data-sheet')
     expect(sheet).toHaveClass('bg-surface-canvas', 'riso-grain')
-    expect(sheet).not.toHaveClass('border-2', 'rounded-panel', 'shadow-print-dialog', 'mr-1.5')
-    expect(sheet).toContainElement(await screen.findByRole('heading', { name: 'Basics' }))
-    expect(sheet).not.toContainElement(header)
-    expect(sheet).not.toContainElement(tabs)
-    // The whole page is one sheet on the desk, bar and all.
-    expect(header.closest('.desk-sheet')).toContainElement(sheet)
+    expect(sheet).toContainElement(await screen.findByRole('log'))
+    await screen.findByRole('heading', { name: 'Basics' })
+    const side = panel()
+    expect(side).toContainElement(screen.getByRole('heading', { name: 'Basics' }))
+    expect(sheet).not.toContainElement(side)
+    expect(side).toHaveAttribute('data-layout', 'docked')
+    expect(side).toHaveClass('border-l', 'border-hairline')
+    // One frame around both, and their first lines are equally high.
+    expect(header.closest('.desk-sheet')).toContainElement(side)
+    expect(side.querySelector('[data-panel-bar]')).toHaveClass('h-12', 'border-b')
   })
 
   it('the conversation panel under the bar uses a centered 960px message column', async () => {
     const { header } = await open(makeAgent({ name: 'Agent A' }), 'chat')
-    const sheet = header.parentElement!.nextElementSibling as HTMLElement
+    const sheet = header.nextElementSibling as HTMLElement
     const log = await within(sheet).findByRole('log', { name: 'Conversation' })
     const column = log.querySelector('[data-message-column]')!
     expect(column).toHaveClass('mx-auto', 'w-full', 'max-w-[960px]', 'px-4', 'pt-4', 'pb-6', 'sm:px-6')

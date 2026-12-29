@@ -37,6 +37,7 @@ const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigat
 export function TerminalView({
   terminal,
   active,
+  takesFocus,
   touch = false,
   fontSize,
   modifiers,
@@ -47,6 +48,8 @@ export function TerminalView({
 }: {
   terminal: Schemas['Terminal']
   active: boolean
+  // Asked each time this terminal becomes the active one: whether the cursor goes to it.
+  takesFocus: () => boolean
   // A touch screen: typing comes from the page's own field (touch-input.ts), not xterm's.
   touch?: boolean
   fontSize: number
@@ -64,9 +67,9 @@ export function TerminalView({
   const touchRef = useRef<TouchInput | null>(null)
   const skin = useSkin()
   // Read by the long-lived handlers without re-creating the terminal.
-  const latest = useRef({ modifiers, onModifiersUsed, onStatus, check, active })
+  const latest = useRef({ modifiers, onModifiersUsed, onStatus, check, active, takesFocus })
   useLayoutEffect(() => {
-    latest.current = { modifiers, onModifiersUsed, onStatus, check, active }
+    latest.current = { modifiers, onModifiersUsed, onStatus, check, active, takesFocus }
   })
   const status = useRef<TerminalStatus>({ connection: { kind: 'connecting' }, sizedElsewhere: false, truncated: false, viewers: terminal.viewers })
 
@@ -241,7 +244,7 @@ export function TerminalView({
     if (!active) return
     const frame = requestAnimationFrame(() => {
       fitAndSend()
-      termRef.current?.focus()
+      if (latest.current.takesFocus()) termRef.current?.focus()
     })
     return () => cancelAnimationFrame(frame)
     // eslint-disable-next-line react-hooks/exhaustive-deps

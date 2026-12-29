@@ -3,7 +3,7 @@ import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import type { Schemas } from '@/api/client'
 import { apiUrl, makeAgent } from '@/test/api'
-import { renderConfig } from '@/test/config'
+import { leaveAgent, renderConfig } from '@/test/config'
 import { acpCommandDefinition, acpRuntimeId, grokDefinition, runtimeDefinitions, withAllRuntimes, withFullOnlyPi } from '@/test/runtimes'
 import { asksByOwnRules, canRunAgent, effectiveMode, runBlock } from '@/lib/permissions'
 
@@ -37,11 +37,11 @@ describe('How an Agent works (config page)', () => {
     expect(within(section).getByText('None chosen: the workspace Loop Now gives it')).toBeInTheDocument()
     await user.type(within(section).getByLabelText('Working folder'), '/Users/me/code/app')
     // Unsaved folder edit triggers the leave guard when navigating away.
-    await user.click(screen.getByRole('link', { name: 'Chat' }))
+    await leaveAgent(user)
     const dialog = await screen.findByRole('alertdialog')
     expect(dialog).toHaveTextContent('You have unsaved changes')
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
-    expect(router.state.location.pathname).toMatch(/\/config$/)
+    expect(router.state.location.pathname).toMatch(/\/chat$/)
 
     await user.click(within(section).getByRole('button', { name: 'Save folder' }))
     await waitFor(() => expect(api.bodies).toEqual([{ workingDirectory: '/Users/me/code/app' }]))

@@ -407,6 +407,17 @@ describe('centered conversation stream', () => {
     expect(body).toHaveClass('min-w-0', 'w-full')
   })
 
+  it('leaves room for the ticks where the conversation is too narrow for them to stand beside the column', () => {
+    const column = () => screen.getByRole('log').querySelector('[data-message-column]')!
+    const { unmount } = render(<List pages={pagesOf(texts(1))} turnsBefore={0} turnsTotal={1} />)
+    expect(column()).not.toHaveClass('nav:pr-10')
+    unmount()
+
+    render(<List pages={pagesOf(texts(2))} turnsBefore={0} turnsTotal={2} />)
+    expect(column()).toHaveClass('nav:pr-10', 'nav:@[992px]:pr-6')
+    expect(screen.getByRole('log').parentElement).toHaveClass('@container')
+  })
+
   it('caps user bubbles at 82% inside the centered column', () => {
     render(<List pages={pagesOf(texts(2))} turnsBefore={0} turnsTotal={2} />)
     expect(screen.getByText('Question 1').closest('[data-user-bubble]')).toHaveClass('max-w-[82%]')

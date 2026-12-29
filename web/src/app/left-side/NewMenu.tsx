@@ -55,7 +55,7 @@ export function NewMenu({
         <button
           type="button"
           aria-label={text.label}
-          className="flex h-8 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-[8px] bg-sidebar-raised pr-3 pl-2 text-[13px] leading-5 font-medium text-sidebar-fg outline-none hover:bg-sidebar-raised-hover focus-visible:shadow-focus data-[state=open]:bg-sidebar-raised-hover"
+          className="flex h-8 min-w-0 flex-1 cursor-pointer items-center gap-1 rounded-[8px] px-2 text-[13px] leading-5 font-medium text-sidebar-fg outline-none hover:bg-sidebar-hover focus-visible:shadow-focus data-[state=open]:bg-sidebar-hover"
         >
           <PlusIcon aria-hidden="true" className="size-4 shrink-0" strokeWidth={1.75} />
           <span className="min-w-0 truncate">{text.button}</span>

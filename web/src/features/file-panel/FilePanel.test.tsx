@@ -1,12 +1,14 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useEffect } from 'react'
 import { SidebarContext } from '@/app/sidebar-context'
 import type { ReplyFolderContext } from '@/features/chat/local-images'
 import { t } from '@/i18n'
 import { FilePanel } from './FilePanel'
 import { FilePanelProvider } from './FilePanelProvider'
 import { useOpenFile } from './open-file'
+import { useFilePanel } from './panel-context'
 import { panelFile, type ViewerProps } from './types'
 
 // Mock the viewers module so real pdf.js / heavy viewers never break panel tests at merge time.
@@ -14,6 +16,7 @@ vi.mock('@/features/file-panel/viewers', () => ({
   FileBody: ({ file, revision, mode }: ViewerProps) => (
     <div data-testid="mock-file-body" data-file={file.rawURL} data-mode={mode} data-revision={revision}>
       {file.name}:{mode}
+      {file.path.endsWith('.mp4') && <video />}
     </div>
   ),
 }))
@@ -46,16 +49,27 @@ function Triggers() {
       <button type="button" onClick={() => open('exports/data.csv')}>
         Open CSV
       </button>
+      <button type="button" onClick={() => open('media/clip.mp4')}>
+        Open video
+      </button>
     </div>
   )
 }
 
-function tree({ pageKey = '/p/proj/agents/a1', mainWidth = 1200, phone = false, collapsed = false } = {}) {
+// A page that offers pages of its own, as an Agent's conversation does: its panel can be hidden and shown.
+function OffersPages() {
+  const offerPages = useFilePanel()?.offerPages
+  useEffect(() => offerPages?.(), [offerPages])
+  return null
+}
+
+function tree({ pageKey = '/p/proj/agents/a1', mainWidth = 1200, phone = false, collapsed = false, offers = false } = {}) {
   return (
     <MemoryRouter>
       <SidebarContext.Provider value={{ collapsed, expand: () => {} }}>
         <FilePanelProvider pageKey={pageKey}>
           <Triggers />
+          {offers && <OffersPages />}
           <FilePanel mainWidth={mainWidth} phone={phone} />
         </FilePanelProvider>
       </SidebarContext.Provider>
@@ -182,6 +196,18 @@ describe('FilePanel', () => {
     event.preventDefault()
     act(() => void region().dispatchEvent(event))
     expect(region()).toBeInTheDocument()
+  })
+
+  it('is silent while it is hidden: a video that plays in it stops', async () => {
+    const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+    renderPanel({ offers: true })
+    await openByName('Open video')
+    expect(pause).not.toHaveBeenCalled()
+    const video = region().querySelector('video')
+    fireEvent.click(within(region()).getByRole('button', { name: t.filePanel.hide }))
+    expect(screen.queryByRole('region', { name: t.filePanel.label })).toBeNull()
+    expect(video).toBeInTheDocument()
+    expect(pause.mock.contexts).toEqual([video])
   })
 
   it('covers the page while its width is dragged, so a web page in the panel does not take the pointer', async () => {

@@ -3,14 +3,12 @@ import { Link, Navigate, Outlet, useLocation, useParams } from 'react-router'
 import { ArrowLeftIcon, EllipsisIcon } from 'lucide-react'
 import { Popover as PopoverPrimitive } from 'radix-ui'
 import { ErrorAlert } from '@/components/ErrorAlert'
-import { HeaderTabs } from '@/components/HeaderTabs'
 import { ManagerBadge } from '@/components/ManagerBadge'
 import { SidebarExpandButton } from '@/components/PageHeader'
 import { RuntimeMark } from '@/components/RuntimeBadge'
 import { Sheet } from '@/components/Sheet'
 import { useSidebarControl } from '@/app/sidebar-context'
 import { hasInsetTitleBar } from '@/features/desktop/desktop'
-import { ComputerSwitcher } from '@/features/devices/ComputerSwitcher'
 import type { Schemas } from '@/api/client'
 import { useAgent, useAgentStatus, useProjects } from '@/api/queries'
 import { config } from '@/config'
@@ -21,7 +19,9 @@ import { useScope } from '@/features/projects/scope-context'
 import { isNotFound } from '@/lib/errors'
 import { agentPath, agentScope, projectBase, sameScope, type Scope } from '@/lib/scope'
 import { cn } from '@/lib/utils'
+import { PanelShowButton } from '@/features/file-panel/PanelShowButton'
 import type { AgentOutletContext, AgentStickerState } from './agent-context'
+import { agentPageOf } from './agent-pages'
 import { AgentAddress } from './AgentAddress'
 import { SleepUntil } from '@/features/sleep/SleepUntil'
 import { RunnerChip } from '@/features/chat/RunnerChip'
@@ -42,20 +42,21 @@ function StatusDot({ state }: { state: AgentStickerState }) {
       role="status"
       data-agent-status
       data-tone={tone}
+      title={[label, phase].filter(Boolean).join(' · ')}
       className={cn(
         'inline-flex min-w-0 shrink items-center gap-1.5 text-[13px] leading-5 font-semibold whitespace-nowrap',
         toneClass[tone],
       )}
     >
       <span aria-hidden="true" className={cn('size-[7px] shrink-0 rounded-full', dotClass[tone])} />
-      <span className="shrink-0">{label}</span>
-      {phase && <span className="min-w-0 truncate font-medium text-ink-700">{phase}</span>}
+      <span className="min-w-0 truncate">{label}</span>
+      {phase && <span className="min-w-0 shrink-[100] truncate font-medium text-ink-700">{phase}</span>}
     </span>
   )
 }
 
-// The "..." menu on the right of the header bar: holds the Inbox address (kept visible with its copy button), the runtime and
-// model in words, and the link back to the project (or Global for a platform Agent).
+// The menu beside the Agent's name: its Inbox address (kept visible with its copy button), the runtime and model in words, and the link
+// back to the project (or Global for a platform Agent).
 function AgentHeaderMenu({ agent, scope, className }: { agent: Schemas['Agent']; scope: Scope; className?: string }) {
   const [open, setOpen] = useState(false)
   const runtimes = useRuntimeLookup()
@@ -86,7 +87,7 @@ function AgentHeaderMenu({ agent, scope, className }: { agent: Schemas['Agent'];
       <PopoverPrimitive.Portal>
         <PopoverPrimitive.Content
           side="bottom"
-          align="end"
+          align="start"
           sideOffset={8}
           collisionPadding={12}
           aria-label={t.agents.menu.title}
@@ -112,7 +113,7 @@ function AgentHeaderMenu({ agent, scope, className }: { agent: Schemas['Agent'];
             <Link
               to={backTarget}
               onClick={() => setOpen(false)}
-              className="inline-flex w-full items-center gap-2 rounded-ticket px-2 py-1.5 text-[13px] font-medium text-ink no-underline transition-colors outline-none hover:bg-surface-hover focus-visible:shadow-focus"
+              className="-mx-2 flex items-center gap-2 rounded-ticket px-2 py-1.5 text-[13px] font-medium text-ink no-underline transition-colors outline-none hover:bg-surface-hover focus-visible:shadow-focus"
             >
               <ArrowLeftIcon aria-hidden="true" className="size-3.5 shrink-0 text-ink-500" strokeWidth={2.2} />
               <span className="min-w-0 truncate">{backLabel}</span>
@@ -139,7 +140,7 @@ function AgentDetailView({
 }) {
   const { collapsed } = useSidebarControl()
   const desktop = hasInsetTitleBar()
-  // The live status handed over by the Chat tab takes precedence; without it, use the periodically polled status endpoint,
+  // The live status handed over by the conversation takes precedence; without it, use the periodically polled status endpoint,
   // and until that arrives, the busy/idle state from the Agent details.
   const status = useAgentStatus(agent.id, config.agentListPollMs)
   const polled: AgentStickerState = status.data
@@ -155,50 +156,35 @@ function AgentDetailView({
   // Phone shell: no header bar here. The chat tab fills the top bar itself; the other tabs show the Agent's name with a way back to
   // the conversation, and its menu.
   const phone = usePhoneShell()
-  const { pathname } = useLocation()
-  const tab = pathname.split('/').at(-1)
+  const page = agentPageOf(useLocation().pathname)?.page ?? 'chat'
   const [menuOpen, setMenuOpen] = useState(false)
-  const otherTab = tab === 'config' || tab === 'folder' || tab === 'inbox' ? tab : null
+  const otherTab = page === 'chat' ? null : page
 
   return (
-    // One thin header bar (48px on wide screens) directly above the full-bleed sheet shared by all four tabs.
-    // On phone width, and where an open file panel leaves the bar too little room, it becomes two short lines (name + status + "..." on
-    // row 1; horizontally scrollable tabs on row 2), while keeping DOM and keyboard focus order as: name area, tabs, "...".
+    // One thin header bar (48px) over the conversation: the name with its menu, the status, and at the far right the button that opens the
+    // panel beside it, where the Agent's folder, settings and inbox are.
     <div className="flex h-full min-h-0 flex-col">
-      <div className="@container shrink-0">
       <header
         data-agent-header
         className={cn(
-          'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 border-b border-hairline bg-surface-canvas px-3.5 py-1.5 nav:@min-[540px]:flex nav:@min-[540px]:h-12 nav:@min-[540px]:flex-nowrap nav:@min-[540px]:gap-3 nav:@min-[540px]:px-6 nav:@min-[540px]:py-0',
+          'flex h-12 shrink-0 items-center gap-3 border-b border-hairline bg-surface-canvas px-3.5 nav:px-6',
           desktop && 'window-drag',
           collapsed && desktop && 'nav:pl-[84px]',
           phone && 'hidden',
         )}
       >
-        <div data-agent-identity className="col-start-1 row-start-1 flex min-w-0 items-center gap-2 nav:@min-[540px]:flex-1">
+        <div data-agent-identity className="flex min-w-0 flex-1 items-center gap-2">
           <SidebarExpandButton />
           <RuntimeMark runtime={agent.runtime} />
           <h1 title={agent.name} className="min-w-0 truncate text-[16px] leading-6 font-semibold tracking-[-0.01em] text-ink">
             {agent.name}
           </h1>
           {agent.isManager && <ManagerBadge size="sm" className="shrink-0" />}
+          <AgentHeaderMenu key={agent.id} agent={agent} scope={scope} className="window-no-drag -mx-1" />
           <StatusDot state={statusState} />
         </div>
-        <HeaderTabs
-          aria-label={agent.name}
-          data-agent-tabs=""
-          className="col-span-2 row-start-2 flex nav:@min-[540px]:inline-flex"
-          items={[
-            { key: 'chat', label: t.agents.tabs.chat, to: agentPath(scope, agent.id, 'chat') },
-            { key: 'config', label: t.agents.tabs.config, to: agentPath(scope, agent.id, 'config') },
-            { key: 'folder', label: t.agents.tabs.folder, to: agentPath(scope, agent.id, 'folder') },
-            { key: 'inbox', label: t.agents.tabs.inbox, to: agentPath(scope, agent.id, 'inbox') },
-          ]}
-        />
-        <ComputerSwitcher placement="desktop" className="hidden nav:@min-[540px]:inline-flex nav:shrink-0" />
-        <AgentHeaderMenu key={agent.id} agent={agent} scope={scope} className="window-no-drag col-start-2 row-start-1 nav:shrink-0" />
+        <PanelShowButton />
       </header>
-      </div>
       {phone && otherTab && (
         <>
           <PhoneBar
@@ -235,8 +221,8 @@ export function AgentDetail() {
   const scope = useScope()
   const projects = useProjects()
   const agent = useAgent(agentId)
-  // The live status handed over by the Chat tab, recorded together with the Agent it belongs to, so that switching Agents never
-  // uses the previous Agent's status.
+  // The live status handed over by the conversation, recorded together with the Agent it belongs to, so that switching Agents never uses
+  // the previous Agent's status.
   const [live, setLive] = useState<{ agentId: string; state: AgentStickerState } | null>(null)
   const reportLiveStatus = useCallback((state: AgentStickerState | null) => setLive(state ? { agentId, state } : null), [agentId])
 
@@ -255,9 +241,8 @@ export function AgentDetail() {
   // When the project or platform in the URL doesn't match where the Agent actually belongs, switch to the URL where it actually
   // lives, keeping the tab, query parameters and hash unchanged.
   const actual = projects.data ? agentScope(agent.data, projects.data.projects) : null
-  const tab = location.pathname.split('/').at(-1)
   if (actual && !sameScope(actual, scope)) {
-    const target = agentPath(actual, agentId, tab === 'chat' || tab === 'config' || tab === 'folder' || tab === 'inbox' ? tab : undefined)
+    const target = agentPath(actual, agentId, agentPageOf(location.pathname)?.page ?? undefined)
     return <Navigate replace to={`${target}${location.search}${location.hash}`} />
   }
 

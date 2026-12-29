@@ -145,19 +145,19 @@ export function BasicSection({ agent, busy }: { agent: Schemas['Agent']; busy: b
 
   return (
     <Section id="basic" title={t.config.basic.title}>
-      {/* Display name and internal ID share a single horizontal row on sm+ screens, aligned to the top so field errors grow downward. */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
+      {/* Display name and internal ID share a row where the panel is wide enough for both, aligned to the top so field errors grow downward. */}
+      <div className="flex flex-col gap-3 @[560px]:flex-row @[560px]:items-start">
         <div className="grid min-w-0 flex-1 content-start gap-1.5">
           <Label htmlFor="agent-name">{t.config.basic.name}</Label>
           <Input id="agent-name" aria-invalid={nameError ? true : undefined} value={name} onChange={(e) => setName(e.target.value)} />
           <FieldError message={nameError} />
         </div>
-        <div className="min-w-0 sm:w-[280px] sm:shrink-0">
+        <div className="min-w-0 @[560px]:w-[280px] @[560px]:shrink-0">
           <IdField label={t.config.basic.id} id={agent.id} />
         </div>
       </div>
 
-      <div className="grid gap-1.5">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
         <span id={runnerLabel} className="text-[14px] leading-snug font-semibold text-ink">
           {t.runtime.picker.label}
         </span>

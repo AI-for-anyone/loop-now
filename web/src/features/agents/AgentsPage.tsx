@@ -6,16 +6,12 @@ import { ErrorAlert } from '@/components/ErrorAlert'
 import { SidebarExpandButton } from '@/components/PageHeader'
 import { useSidebarControl } from '@/app/sidebar-context'
 import { hasInsetTitleBar } from '@/features/desktop/desktop'
-import { ComputerSwitcher } from '@/features/devices/ComputerSwitcher'
-import { hasOtherComputers, useRelayHostsContext } from '@/features/devices/relay-hosts-context'
-import { inMobileApp } from '@/features/mobile/mobile-app'
 import { reachability } from '@/api/client'
 import { useAgents } from '@/api/queries'
 import { useScope } from '@/features/projects/scope-context'
 import { t } from '@/i18n'
 import { isUnreachable } from '@/lib/errors'
 import { agentPath, scopeKey, type Scope } from '@/lib/scope'
-import { narrowQuery, useMediaQuery } from '@/lib/use-media-query'
 import { cn } from '@/lib/utils'
 import { CreateAgentDialog } from './CreateAgentDialog'
 
@@ -41,24 +37,20 @@ export function AgentsPage() {
   )
 }
 
-// Top bar shown on headerless Agent views (empty/loading) when the desktop sidebar is collapsed or the computer switcher is active.
+// Top bar of Agent views without a header (empty, loading) while the sidebar is hidden: it holds the button that brings it back.
 function CollapsedBar() {
   const { collapsed } = useSidebarControl()
-  const { hosts } = useRelayHostsContext()
-  const narrow = useMediaQuery(narrowQuery)
-  const showSwitcher = !narrow && !inMobileApp() && hasOtherComputers(hosts)
-  if (!collapsed && !showSwitcher) return null
+  if (!collapsed) return null
   const desktop = hasInsetTitleBar()
   return (
     <div
       className={cn(
         'flex h-12 shrink-0 items-center gap-2 max-nav:hidden',
         desktop && 'window-drag',
-        collapsed && desktop ? 'pr-6 pl-[84px]' : 'px-4 sm:px-6',
+        desktop ? 'pr-6 pl-[84px]' : 'px-4 sm:px-6',
       )}
     >
       <SidebarExpandButton />
-      <ComputerSwitcher placement="desktop" className="ml-auto max-nav:hidden" />
     </div>
   )
 }
@@ -88,7 +80,7 @@ export function AgentsPlaceholder({ error }: { error: unknown }) {
 // straight to the Manager's chat, or to the first Agent in the list when there is no Manager; the platform still asks to pick
 // one from the sidebar. Nothing is shown before the list has loaded.
 // Only redirect when Agents already exist on opening: for an Agent that appears after the empty state was shown (for example
-// one just created), the create flow opens its Config tab itself.
+// one just created), the create flow opens its settings itself.
 export function AgentsIndex() {
   const { openCreate } = useOutletContext<AgentsOutletContext>()
   const scope = useScope()

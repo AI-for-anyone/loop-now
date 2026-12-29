@@ -10,9 +10,9 @@ export interface AgentStickerState {
   sleep?: Schemas['SleepInfo'] | null
 }
 
-// The Agent detail page passes the current Agent to the “对话” (Chat) and “配置” (Config) tabs through the route outlet.
-// Once the Chat tab receives a snapshot, it hands the live status to the header sticker with reportLiveStatus; when it is
-// left it passes null, and the header goes back to the polled status.
+// The Agent detail page passes the current Agent to its conversation and to its pages beside it through the route outlet.
+// Once the conversation receives a snapshot, it hands the live status to the header with reportLiveStatus; when it is left it passes
+// null, and the header goes back to the polled status.
 export interface AgentOutletContext {
   agent: Schemas['Agent']
   reportLiveStatus: (state: AgentStickerState | null) => void

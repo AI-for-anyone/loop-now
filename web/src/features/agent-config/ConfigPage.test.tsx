@@ -3,14 +3,14 @@ import { http, HttpResponse } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
 import type { Schemas } from '@/api/client'
 import { routes } from '@/app/routes'
-import { agentsUrl, apiUrl, defaultAgentPath, defaultAgentsPath, errorBody, makeAgent, makeRun, toListItem } from '@/test/api'
-import { catalogHandlers, credentialMeta, ghTemplate, larkTemplate, renderConfig } from '@/test/config'
+import { agentsUrl, apiUrl, defaultAgentPath, defaultAgentsPath, defaultProject, errorBody, makeAgent, makeRun, toListItem } from '@/test/api'
+import { catalogHandlers, credentialMeta, ghTemplate, larkTemplate, leaveAgent, renderConfig } from '@/test/config'
 import { FakeIntersectionObserver } from '@/test/intersection-observer'
 import { openProvider, runnerTab } from '@/test/model-picker'
 import { emptySelections } from '@/test/project-credentials'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
-import { baseHandlers } from '@/test/shell'
+import { actAsPhone, baseHandlers } from '@/test/shell'
 import userEvent from '@testing-library/user-event'
 
 const region = (name: string) => screen.getByRole('region', { name })
@@ -54,7 +54,8 @@ describe('Layout', () => {
     const basic = region('Basics')
     await user.click(within(basic).getByRole('button', { name: 'Copy' }))
     await expect(navigator.clipboard.readText()).resolves.toBe(agent.id)
-    expect(within(basic).getByRole('button', { name: 'Copied' })).toBeInTheDocument()
+    // The page redraws after the clipboard has the text, not in the same moment.
+    expect(await within(basic).findByRole('button', { name: 'Copied' })).toBeInTheDocument()
   })
 
   // jsdom does no layout, so we can only confirm that the scroll area is a positioning
@@ -66,7 +67,7 @@ describe('Layout', () => {
 })
 
 describe('Sub-tab navigation and deep links', () => {
-  it('organizes config into 4 crisp sub-tabs synced with ?tab= and removes the 196px right-hand ConfigToc stub', async () => {
+  it('organizes config into 4 crisp sub-tabs and removes the 196px right-hand ConfigToc stub; beside the conversation they leave the address alone', async () => {
     const { user, router } = await renderConfig()
     const tablist = screen.getByRole('tablist', { name: 'Configuration tabs' })
     const tabs = within(tablist).getAllByRole('tab')
@@ -85,20 +86,27 @@ describe('Sub-tab navigation and deep links', () => {
     expect(document.querySelector('.w-\\[196px\\]')).toBeNull()
 
     await user.click(within(tablist).getByRole('tab', { name: 'Prompt & Workspace' }))
-    expect(router.state.location.search).toBe('?tab=workspace')
     expect(tabPanel('general')).toHaveClass('hidden')
     expect(tabPanel('workspace')).not.toHaveClass('hidden')
 
     await user.click(within(tablist).getByRole('tab', { name: 'Tools & Access' }))
-    expect(router.state.location.search).toBe('?tab=tools')
     expect(tabPanel('tools')).not.toHaveClass('hidden')
     expect(within(tabPanel('tools')).queryByRole('region', { name: 'Plugin grants' })).toBeNull()
 
     await user.click(within(tablist).getByRole('tab', { name: 'Danger' }))
-    expect(router.state.location.search).toBe('?tab=danger')
     expect(tabPanel('danger')).not.toHaveClass('hidden')
+    expect(router.state.location.search).toBe('')
     // Danger tab has only 1 section, so the floating ruler hides itself.
     expect(screen.queryByRole('navigation', { name: 'Contents' })).toBeNull()
+  })
+
+  it('on a phone the config is a page of its own, and its sub-tabs are in the address (?tab=)', async () => {
+    actAsPhone()
+    const { user, router } = await renderConfig()
+    await user.click(within(screen.getByRole('tablist', { name: 'Configuration tabs' })).getByRole('tab', { name: 'Tools & Access' }))
+    expect(router.state.location.pathname).toMatch(/\/config$/)
+    expect(router.state.location.search).toBe('?tab=tools')
+    expect(tabPanel('tools')).not.toHaveClass('hidden')
   })
 
   it('preserves unsaved drafts across sub-tab switches without blocking tab switches, and still guards route exits', async () => {
@@ -115,11 +123,11 @@ describe('Sub-tab navigation and deep links', () => {
     await user.click(within(tablist).getByRole('tab', { name: 'Prompt & Workspace' }))
     expect(screen.getByLabelText('Agent prompt')).toHaveValue('Unsaved instructions')
 
-    // Leaving the config page still asks for confirmation.
-    await user.click(screen.getByRole('link', { name: 'Chat' }))
+    // Leaving the Agent still asks for confirmation.
+    await leaveAgent(user)
     const dialog = await screen.findByRole('alertdialog')
     expect(dialog).toHaveTextContent('You have unsaved changes')
-    expect(router.state.location.pathname).toMatch(/\/config$/)
+    expect(router.state.location.pathname).toMatch(/\/chat$/)
   })
 
   it('resolves legacy #config-* hashes (such as #config-prompt from StatsPage) to their owning tab and focuses the section title', async () => {
@@ -159,7 +167,7 @@ describe('Sub-tab navigation and deep links', () => {
     expect(basic).not.toHaveClass('shadow-print-rest', 'bg-paper-raised')
     expect(within(basic).getByRole('heading', { level: 2, name: 'Basics' })).toHaveClass('text-[16px]', 'font-semibold')
     expect(basic.querySelector('[data-section-number]')).toBeNull()
-    expect(within(basic).getByLabelText('Display name').closest('.grid')!.parentElement).toHaveClass('sm:items-start')
+    expect(within(basic).getByLabelText('Display name').closest('.grid')!.parentElement).toHaveClass('@[560px]:items-start')
 
     const danger = region('Delete Agent')
     expect(within(danger).getByRole('heading', { level: 2, name: 'Delete Agent' })).toHaveClass('text-red-text')
@@ -216,12 +224,12 @@ describe('Name, model and Prompt', () => {
   it('asks for confirmation before leaving with an unsaved Prompt', async () => {
     const { user, router } = await renderConfig()
     await user.type(screen.getByLabelText('Agent prompt'), 'New prompt')
-    await user.click(screen.getByRole('link', { name: 'Chat' }))
+    await leaveAgent(user)
     const dialog = await screen.findByRole('alertdialog')
     expect(dialog).toHaveTextContent('You have unsaved changes')
-    expect(router.state.location.pathname).toMatch(/\/config$/)
+    expect(router.state.location.pathname).toMatch(/\/chat$/)
     await user.click(within(dialog).getByRole('button', { name: 'Leave' }))
-    await waitFor(() => expect(router.state.location.pathname).toMatch(/\/chat$/))
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/p/${defaultProject.name}`))
   })
 
   it('a duplicate name shows the reason next to the name', async () => {

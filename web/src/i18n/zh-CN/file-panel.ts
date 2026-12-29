@@ -1,10 +1,21 @@
 import { formatBytes } from './format'
 
-// The panel beside a conversation that shows the files a reply names (features/file-panel): its tabs, tools and notes. What is inside a
-// file's view is in file-viewers.
+// The panel beside a conversation (features/file-panel), with the files a reply names and the Agent's own pages: its tabs, tools and notes.
+// What is inside a file's view is in file-viewers.
 export const filePanel = {
-  label: '打开的文件',
-  tabsLabel: '已打开的文件标签页',
+  label: '右侧面板',
+  tabsLabel: '右侧的标签页',
+  newTab: '新标签页',
+  open: '打开',
+  pages: {
+    folder: '看和改它的文件',
+    terminal: '在这台电脑上敲命令',
+    config: 'Prompt、模型和工具',
+    inbox: '发给它的消息',
+  },
+  show: '打开右侧',
+  hide: '收起右侧',
+  toggleShortcut: (mac: boolean) => (mac ? '⇧⌘B' : 'Ctrl+Shift+B'),
   preview: '预览',
   source: '源码',
   modeGroup: '查看方式',
@@ -16,7 +27,7 @@ export const filePanel = {
   close: '关闭面板',
   back: '返回',
   closeTab: (name: string) => `关闭 ${name}`,
-  resize: '拖动调整文件面板宽度',
+  resize: '拖动调整右侧宽度',
   tabCount: (current: number, total: number) => `${current} / ${total} 个标签页`,
   notes: {
     deleted: '这个文件已被删除，下面显示的是删除前的内容。',
