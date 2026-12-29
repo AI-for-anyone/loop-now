@@ -293,6 +293,22 @@ describe('Rows of tasks', () => {
   })
 })
 
+describe('Projects under each other', () => {
+  it('an open one stands right under a folded one; only what comes after an open one keeps a little distance', async () => {
+    const names = ['folded-1', 'open-1', 'folded-2', 'open-2', 'open-3']
+    const projects = names.map((name) => makeProject({ name }))
+    setup({
+      projects,
+      expanded: projects.filter((one) => one.name.startsWith('open')).map((one) => one.id),
+      handlers: projects.map((one) => http.get(apiUrl(`/projects/${one.id}/agents`), () => HttpResponse.json({ agents: [] }))),
+    })
+    const list = await within(sidebar()).findByRole('list', { name: 'Projects' })
+    await waitFor(() => expect(list.querySelectorAll(':scope > li')).toHaveLength(5))
+    const items = [...list.querySelectorAll(':scope > li')]
+    expect(items.map((item) => /(?:^| )pt-(\d+)/.exec(item.className)?.[1] ?? '0')).toEqual(['0', '0', '2', '0', '2'])
+  })
+})
+
 describe('A folded project', () => {
   it('shows how many Agents it has and an amber dot while something in it waits', async () => {
     const other = makeProject({ name: 'quiet', agentCount: 4 })

@@ -103,7 +103,7 @@ export function ProjectSection({
   count: number
   reorder: SidebarReorder
   expanded: boolean
-  // Space above it: it or the project before it is open. Folded projects in a row stand together.
+  // A little space above it: the project before it is open, and its last Agent is not one of this heading's rows.
   apart: boolean
   // The page is the project's own (not an Agent's or a task's row).
   current: boolean
@@ -128,7 +128,7 @@ export function ProjectSection({
   }
   const Chevron = expanded ? ChevronDownIcon : ChevronRightIcon
   return (
-    <li data-reorder-item className={cn('min-w-0 first:pt-0', apart && 'pt-5', reorder.drag?.list === PROJECTS && reorder.drag.from === index && 'opacity-40')}>
+    <li data-reorder-item className={cn('min-w-0', apart && 'pt-2', reorder.drag?.list === PROJECTS && reorder.drag.from === index && 'opacity-40')}>
       <div
         {...dragHandleProps(reorder.canDrag, (event) => reorder.start(event, PROJECTS, index))}
         className={cn('group/proj relative', headingClass, current ? 'bg-sidebar-active-bg' : menuOpen ? 'bg-sidebar-hover' : 'hover:bg-sidebar-hover')}

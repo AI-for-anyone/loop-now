@@ -1,7 +1,7 @@
 import type { ComponentProps, ReactElement, ReactNode } from 'react'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render as rtlRender, screen, within } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { Schemas } from '@/api/client'
 import type { MessagePages } from '@/api/queries'
 import { http, HttpResponse } from 'msw'
@@ -151,6 +151,80 @@ describe('conversation area scrolling', () => {
     metrics.scrollHeight = 1600
     act(() => FakeResizeObserver.resize(log.firstElementChild!))
     expect(log.scrollTop).toBe(1100)
+  })
+
+  // Every turn is 1000 px high at 800 px width and 1500 px at 400 px width; the positions follow from scrollTop.
+  function layOut(area: HTMLElement, size: { width: number }) {
+    const turnHeight = () => (size.width === 800 ? 1000 : 1500)
+    const turns = Array.from(area.firstElementChild!.querySelectorAll<HTMLElement>('[data-run-id]')).filter((node, i, all) => !all.slice(0, i).some((other) => other.contains(node)))
+    const content = area.firstElementChild!
+    const measure = () => { metrics.scrollHeight = turns.length * turnHeight() }
+    measure()
+    Object.defineProperty(area, 'clientWidth', { configurable: true, get: () => size.width })
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const turn = turns.findIndex((node) => node === this)
+      if (this === content) return new DOMRect(0, -area.scrollTop, size.width, metrics.scrollHeight)
+      // What is inside a turn is not laid out: the turn itself is the innermost mark.
+      if (turn === -1) return new DOMRect(0, 0, size.width, 0)
+      return new DOMRect(0, turn * turnHeight() - area.scrollTop, size.width, turnHeight())
+    })
+    onTestFinished(() => { vi.restoreAllMocks() })
+    return (width: number) => {
+      size.width = width
+      measure()
+      // A browser takes the position back when there is less to scroll, and tells so before the observer.
+      const top = area.scrollTop
+      area.scrollTop = top
+      if (area.scrollTop !== top) fireEvent.scroll(area)
+      act(() => FakeResizeObserver.resize(area))
+      fireEvent.scroll(area)
+    }
+  }
+
+  it('the same text stays at the top when the conversation gets narrower and wider again, however often', () => {
+    clampScrollTop()
+    render(<List {...props} hasOlder={false} pages={pagesOf('One', 'Two', 'Three', 'Four')} onLoadOlder={() => {}} />)
+    const log = screen.getByRole('log')
+    const resize = layOut(log, { width: 800 })
+    resize(800)
+    // Half of the third turn is above the edge.
+    log.scrollTop = 2500
+    fireEvent.scroll(log)
+    for (let i = 0; i < 3; i++) {
+      resize(400)
+      expect(log.scrollTop).toBe(3750)
+      resize(800)
+      expect(log.scrollTop).toBe(2500)
+    }
+  })
+
+  it('moved on while it is narrow, the new place is the one that is kept', () => {
+    clampScrollTop()
+    render(<List {...props} hasOlder={false} pages={pagesOf('One', 'Two', 'Three', 'Four')} onLoadOlder={() => {}} />)
+    const log = screen.getByRole('log')
+    const resize = layOut(log, { width: 800 })
+    resize(800)
+    log.scrollTop = 2500
+    fireEvent.scroll(log)
+    resize(400)
+    log.scrollTop = 1500
+    fireEvent.scroll(log)
+    resize(800)
+    expect(log.scrollTop).toBe(1000)
+  })
+
+  it('at the bottom it stays at the bottom when the width changes', () => {
+    clampScrollTop()
+    render(<List {...props} hasOlder={false} pages={pagesOf('One', 'Two', 'Three', 'Four')} onLoadOlder={() => {}} />)
+    const log = screen.getByRole('log')
+    const resize = layOut(log, { width: 800 })
+    resize(800)
+    log.scrollTop = 3500
+    fireEvent.scroll(log)
+    resize(400)
+    expect(log.scrollTop).toBe(5500)
+    resize(800)
+    expect(log.scrollTop).toBe(3500)
   })
 
   it('away from the bottom, growing content does not change the position', () => {
