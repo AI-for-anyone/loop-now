@@ -93,6 +93,7 @@ tags:
   - name: devices
   - name: terminal
   - name: browser
+  - name: drawings
 
 paths:
   "/agents/{agentId}/message-images/{imageId}": {"put":{"tags":["conversation"],"operationId":"uploadAgentMessageImage","x-access":"console","parameters":[{"name":"agentId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"imageId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],"responses":{"201":{"description":"Uploads under a stable imageId; the same content in the same scope may be uploaded again. Uploading does not send a message or mark anything as read.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/MessageImage"}}}},"401":{"description":"Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},"403":{"description":"Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},"404":{"description":"Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},"409":{"description":"Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},"412":{"description":"Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},"413":{"description":"Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},"422":{"description":"Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},"500":{"description":"Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},"503":{"description":"Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}},"requestBody":{"required":true,"content":{"image/png":{"schema":{"type":"string","format":"binary"}},"image/jpeg":{"schema":{"type":"string","format":"binary"}},"image/webp":{"schema":{"type":"string","format":"binary"}}}}}}
@@ -3661,6 +3662,385 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
 
+  /drawings:
+    get:
+      tags: [drawings]
+      operationId: listDrawings
+      x-access: console
+      summary: The drawings of every project, or of one
+      description: |
+        A drawing is an Excalidraw file, `<name>.excalidraw`, directly in the folder `drawings` of a project's context
+        folder; the file's name is the drawing's name. A file that a person, an Agent or git puts there is a drawing too.
+        Last changed first, without the deleted ones; 404 when `projectId` names a project that does not exist or has been
+        deleted. To follow the list, open `GET /drawings/events`, which begins with it.
+      parameters:
+        - name: projectId
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+          description: Only the drawings of this project
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The drawings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DrawingList" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /drawings/events:
+    get:
+      tags: [drawings]
+      operationId: streamDrawingListEvents
+      x-access: console
+      summary: Which drawings there are, in all projects, live (SSE)
+      description: |
+        `text/event-stream`; snapshot and resume rules are the same as for `GET /agents/{agentId}/events`. In `GET /events`
+        this stream is `drawings`. `drawing.created` is also sent for a drawing that comes back (undeleted, or its file is
+        there again), `drawing.removed` also for one whose file is gone. While someone draws, `drawing.changed` is sent at
+        most once a second for that drawing, and always after its last change; what changed in it is in the drawing's own
+        stream, `GET /drawings/{drawingId}/events`.
+      parameters:
+        - name: Last-Event-ID
+          in: header
+          required: false
+          schema: { type: string }
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: Event stream
+          content:
+            text/event-stream:
+              schema: { type: string }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+      x-sse-events:
+        snapshot: { $ref: "#/components/schemas/SseDrawingListSnapshot" }
+        drawing.created: { $ref: "#/components/schemas/SseDrawingCreated" }
+        drawing.changed: { $ref: "#/components/schemas/SseDrawingChanged" }
+        drawing.removed: { $ref: "#/components/schemas/SseDrawingRemoved" }
+
+  /projects/{projectId}/drawings:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    post:
+      tags: [drawings]
+      operationId: createDrawing
+      x-access: console
+      summary: Make a drawing, empty, as a copy or from an .excalidraw file
+      description: |
+        When the name is taken, the new drawing gets it with a number: `Plan`, then `Plan 2`. Returns 422 when both
+        `copyOf` and `scene` are given, when the drawing to copy is not one of this project, and when `scene` is not a
+        drawing; 409 `drawing_unreadable` when the drawing to copy cannot be read; 413 above `Context.limits.drawing`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DrawingInput" }
+      responses:
+        "201":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The new drawing
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Drawing" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /drawings/{drawingId}:
+    parameters:
+      - $ref: "#/components/parameters/DrawingId"
+    get:
+      tags: [drawings]
+      operationId: getDrawing
+      x-access: console
+      summary: A drawing with everything in it, except the pictures' bytes
+      description: |
+        Returns 404 for a deleted drawing and for one whose file is gone, 409 `drawing_unreadable` when its file cannot be
+        read as a drawing now, and 413 when a file put there from outside is above `Context.limits.drawing`.
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The drawing and its content
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DrawingContent" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+    patch:
+      tags: [drawings]
+      operationId: renameDrawing
+      x-access: console
+      summary: Rename a drawing, and its file with it
+      description: Its id, and so its address, stays. Returns 409 `name_conflict` when another drawing of the project has the name.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DrawingRename" }
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The renamed drawing
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Drawing" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+    delete:
+      tags: [drawings]
+      operationId: deleteDrawing
+      x-access: console
+      summary: Delete a drawing; it can be brought back for 30 days
+      responses:
+        "204":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: Deleted
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /drawings/{drawingId}/undelete:
+    parameters:
+      - $ref: "#/components/parameters/DrawingId"
+    post:
+      tags: [drawings]
+      operationId: undeleteDrawing
+      x-access: console
+      summary: Bring a deleted drawing back
+      description: |
+        Within 30 days, with its id and its old versions; one whose file was removed from outside comes back the same way,
+        with what it held last. When its name is taken by now it gets a number. A drawing that is not deleted is returned
+        as it is.
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The drawing
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Drawing" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /drawings/{drawingId}/changes:
+    parameters:
+      - $ref: "#/components/parameters/DrawingId"
+    post:
+      tags: [drawings]
+      operationId: changeDrawing
+      x-access: console
+      summary: Save what changed in a drawing
+      description: |
+        Send only what changed. It is merged element by element (see `DrawingElement`), so several windows, Agents and the
+        file can change a drawing at the same time.
+
+        The answer comes only after the change is saved: it is still there when the server is killed right after it. Without
+        an answer, or after an error other than 404, 413 and 422, send it again; sending a change twice does no harm. All
+        windows get the change on `GET /drawings/{drawingId}/events`, the sending one too, with its `clientId`; which
+        `revision` a window has follows from that stream, not from this answer.
+
+        Returns 409 `drawing_unreadable` while the file cannot be read as a drawing (it is not overwritten), and 413 when the
+        drawing would be above `Context.limits.drawing`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DrawingChanges" }
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DrawingRevision" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /drawings/{drawingId}/events:
+    parameters:
+      - $ref: "#/components/parameters/DrawingId"
+    get:
+      tags: [drawings]
+      operationId: streamDrawingEvents
+      x-access: console
+      summary: What happens to one drawing, live (SSE)
+      description: |
+        `text/event-stream`; snapshot and resume rules are the same as for `GET /agents/{agentId}/events`. In `GET /events`
+        this stream is `drawing:<drawingId>`.
+
+        The snapshot has the drawing and its `revision`, not its content. A window opens the stream first and then asks for
+        the content with `GET /drawings/{drawingId}`; from then on it compares each `revision` with the one it has:
+        - not higher: it has this change already;
+        - one higher: it merges the change, except its own (`clientId`), and has this revision now;
+        - higher than that, or a change without `elements`, or a snapshot with another revision: it asks for the content
+          again and merges it.
+
+        `drawing.changed` is about the drawing itself: its name, or whether its file can be read. The stream stays open when the
+        drawing is removed; when it comes back, another snapshot is sent.
+      parameters:
+        - name: Last-Event-ID
+          in: header
+          required: false
+          schema: { type: string }
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: Event stream
+          content:
+            text/event-stream:
+              schema: { type: string }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+      x-sse-events:
+        snapshot: { $ref: "#/components/schemas/SseDrawingSnapshot" }
+        content.changed: { $ref: "#/components/schemas/SseDrawingContentChanged" }
+        drawing.changed: { $ref: "#/components/schemas/SseDrawingChanged" }
+        drawing.removed: { $ref: "#/components/schemas/SseDrawingRemoved" }
+
+  /drawings/{drawingId}/files/{fileId}:
+    parameters:
+      - $ref: "#/components/parameters/DrawingId"
+      - name: fileId
+        in: path
+        required: true
+        description: The picture's id, as the element that shows it has it in `fileId`; the editor makes it from the picture's bytes
+        schema: { type: string, pattern: "^[A-Za-z0-9._-]{1,128}$" }
+    get:
+      tags: [drawings]
+      operationId: getDrawingFile
+      x-access: console
+      summary: A picture of a drawing
+      description: |
+        The picture's bytes with its own type. It may come from an Agent or from another site, and an SVG can hold scripts, so it
+        is served such that nothing in it runs and nothing is loaded from elsewhere, also when its address is opened in a tab.
+      responses:
+        "200":
+          headers:
+            Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }
+            Loop-Now-Version: { $ref: "#/components/headers/Version" }
+            Content-Security-Policy: { $ref: "#/components/headers/DrawingFilePolicy" }
+            X-Content-Type-Options: { $ref: "#/components/headers/RawFileNoSniff" }
+          description: The picture
+          content:
+            "image/*":
+              schema: { type: string, format: binary }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+    put:
+      tags: [drawings]
+      operationId: putDrawingFile
+      x-access: console
+      summary: Give a drawing a picture
+      description: |
+        The bytes, with the picture's type as `Content-Type`: `image/png`, `image/jpeg`, `image/svg+xml`, `image/gif`,
+        `image/webp`, `image/bmp`, `image/x-icon`, `image/avif` or `image/jfif` (those the editor takes); another type returns
+        422. Send a picture before the change with the element that shows it: the other windows ask for it when they get that
+        element, and no event is sent for the picture. It is saved when the answer comes, as in `changes`; sending it
+        again does no harm. A picture that no element shows is dropped after 24 hours. Returns 413 above `Context.limits.drawing`.
+      requestBody:
+        required: true
+        content:
+          "image/*":
+            schema: { type: string, format: binary }
+      responses:
+        "204":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: Saved
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /drawings/{drawingId}/versions:
+    parameters:
+      - $ref: "#/components/parameters/DrawingId"
+    get:
+      tags: [drawings]
+      operationId: listDrawingVersions
+      x-access: console
+      summary: The old versions of a drawing
+      description: |
+        Newest first, at most 50; the drawing as it is now is not among them. While someone draws one is kept at most every
+        five minutes, and always one when somebody else goes on with the drawing.
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The old versions
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DrawingVersionList" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /drawings/{drawingId}/versions/{versionId}:
+    parameters:
+      - $ref: "#/components/parameters/DrawingId"
+      - $ref: "#/components/parameters/DrawingVersionId"
+    get:
+      tags: [drawings]
+      operationId: getDrawingVersion
+      x-access: console
+      summary: An old version of a drawing, as an .excalidraw file with its pictures
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: The old version
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DrawingFile" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /drawings/{drawingId}/versions/{versionId}/restore:
+    parameters:
+      - $ref: "#/components/parameters/DrawingId"
+      - $ref: "#/components/parameters/DrawingVersionId"
+    post:
+      tags: [drawings]
+      operationId: restoreDrawingVersion
+      x-access: console
+      summary: Go back to an old version of a drawing
+      description: |
+        What the drawing holds now is kept as an old version first. Going back is a change like any other: every window gets
+        it on `GET /drawings/{drawingId}/events`, the asking one too, with `restoredVersionId`. Returns 409
+        `drawing_unreadable` while the file cannot be read as a drawing.
+      responses:
+        "200":
+          headers: { Loop-Now-Request-Id: { $ref: "#/components/headers/RequestId" }, Loop-Now-Version: { $ref: "#/components/headers/Version" } }
+          description: Done and saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DrawingRevision" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
   /projects/{projectId}/local-directories/raw/{path}:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
@@ -6273,7 +6653,7 @@ paths:
       x-access: console
       summary: Several event streams over one connection (SSE)
       description: |
-        `text/event-stream` carrying any set of the five event streams, so one connection serves every view of a
+        `text/event-stream` carrying any set of the seven event streams, so one connection serves every view of a
         browser (a browser keeps at most six connections to one address). Each stream behaves exactly as its own
         endpoint: the same access rules, the same snapshot and resume rules, the same events and data, in the same
         order within the stream. Streams are named in `stream`:
@@ -6284,6 +6664,8 @@ paths:
         - `inbox`: GET /inbox/events
         - `task:<taskId>`: GET /tasks/{taskId}/events
         - `project-tasks:<projectId>`: GET /projects/{projectId}/tasks/events
+        - `drawings`: GET /drawings/events
+        - `drawing:<drawingId>`: GET /drawings/{drawingId}/events
 
         Every event of a stream comes as an `event` whose data is a MultiplexedEvent: the stream's name, the event's own
         id in that stream, its event name and its data (the schema the stream's own endpoint lists for that name in
@@ -6299,7 +6681,7 @@ paths:
         repeated; new ones start with their snapshot. Removing a stream's pair from the cursor makes it start with a
         fresh snapshot.
 
-        A stream that cannot be opened (its Agent, task or project does not exist, its scope is invalid, the task
+        A stream that cannot be opened (its Agent, task, project or drawing does not exist, its scope is invalid, the task
         service is not running) or cannot be read any more ends with a `stream.error` naming it; the other streams go
         on. Keep-alives are comment lines.
       parameters:
@@ -11488,6 +11870,10 @@ components:
       description: Links and requests from the page do not tell other sites the address of the file
       required: true
       schema: { type: string, enum: [no-referrer] }
+    DrawingFilePolicy:
+      description: Runs no script of the picture and lets it load nothing but what is inside it, with an origin of its own
+      required: true
+      schema: { type: string, enum: ["default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; sandbox"] }
 
   parameters:
     AgentId:
@@ -11580,6 +11966,17 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
+    DrawingId:
+      name: drawingId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    DrawingVersionId:
+      name: versionId
+      in: path
+      required: true
+      description: An old version, by the id `GET /drawings/{drawingId}/versions` gives it
+      schema: { type: string, pattern: "^[A-Za-z0-9_-]{1,64}$" }
     PairingId:
       name: pairingId
       in: path
@@ -11671,7 +12068,7 @@ components:
         project, otherwise no details), `session_missing`, `template_deleted`, `name_conflict`, `path_conflict`,
         `runtime_in_use` (details is RuntimeInUseDetails), `text_generation_unavailable`, `path_picker_unavailable`,
         `path_picker_busy`, `remote_access_off`, `relay_signed_in`, `relay_signed_out`, `browser_not_connected`,
-        `terminal_limit`, `working_folder_missing`.
+        `terminal_limit`, `drawing_unreadable`, `working_folder_missing`.
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -11940,7 +12337,7 @@ components:
 - session_none: there is no Pi session yet to compact or export (409)
 - console_command_failed: the platform command ran but could not finish (409)
 - template_deleted: the source template has been deleted and cannot be copied again (409)
-- name_conflict: duplicate name (409): an Agent name already used in the project or on the platform, a duplicate project name, a duplicate Skill name or the name of a built-in Skill (`loopctl`, `loop-now-manager`), or a duplicate external identity name
+- name_conflict: duplicate name (409): an Agent name already used in the project or on the platform, a duplicate project name, a duplicate Skill name or the name of a built-in Skill (`loopctl`, `loop-now-manager`), a duplicate external identity name, or the name of another drawing of the project
 - path_conflict: folder source subdirectories duplicate or contain each other (409)
 - forbidden_origin: the Origin is not on the allowlist (403)
 - invalid_host: the Host is not on the allowlist (403)
@@ -11978,6 +12375,7 @@ components:
 - terminal_unavailable: this console may not use the terminal now: the switch is off, this server cannot run terminals, or this device may not use them (403, details is TerminalUnavailableDetails)
 - confirmation_required: turning the terminal on or allowing a device needs a fresh confirmation by the person at this computer; the request had none, or one that is wrong, expired, used or made for something else (403)
 - terminal_limit: the most terminals that may run at once (8) are running (409)
+- drawing_unreadable: the file of the drawing cannot be read as a drawing now (it is something else, or only half written); it was left as it is (409)
 - working_folder_missing: the folder the person picked for the Agent (Agent.workingDirectory) is not a folder on this computer any more (409)
 - internal_error: internal server error (500)
 ",
@@ -12047,6 +12445,7 @@ components:
           "terminal_unavailable",
           "confirmation_required",
           "terminal_limit",
+          "drawing_unreadable",
           "working_folder_missing",
           "background_task_not_found",
           "background_task_ended",
@@ -12131,7 +12530,7 @@ components:
             with a paired device's session, where the `x-access: local` operations (pairing codes, devices, the remote door
             setting) are refused; external, the external port with an external identity's token.
 
-    Limits: {"type":"object","required":["maxUploadFile","maxFolderUpload","maxMessage","maxInboxMessage","maxSkillArchive","maxSkillEntries","maxCredential","textEdit"],"additionalProperties":false,"properties":{"maxUploadFile":{"type":"integer","description":"Byte limit for a single uploaded file"},"maxFolderUpload":{"type":"integer","format":"int64","description":"Byte limit for a single file uploaded to an Agent folder or a context folder"},"maxMessage":{"type":"integer","description":"Byte limit for a single message"},"maxInboxMessage":{"type":"integer","description":"Byte limit for the body of a single Inbox message"},"maxSkillArchive":{"type":"integer","description":"Total byte limit of a Skill archive after extraction"},"maxSkillEntries":{"type":"integer","description":"Maximum number of entries in a Skill archive"},"maxCredential":{"type":"integer","description":"Byte limit for a single credential"},"textEdit":{"type":"object","required":["maxBytes","extensions"],"additionalProperties":false,"properties":{"maxBytes":{"type":"integer"},"extensions":{"type":"array","items":{"type":"string"}}}},"maxMessageImages":{"type":"integer","minimum":1,"maximum":8},"maxMessageImageBytes":{"type":"integer","format":"int64","minimum":1},"maxMessageImagePixels":{"type":"integer","format":"int64","minimum":1}}}
+    Limits: {"type":"object","required":["maxUploadFile","maxFolderUpload","maxMessage","maxInboxMessage","maxSkillArchive","maxSkillEntries","maxCredential","textEdit","drawing"],"additionalProperties":false,"properties":{"maxUploadFile":{"type":"integer","description":"Byte limit for a single uploaded file"},"maxFolderUpload":{"type":"integer","format":"int64","description":"Byte limit for a single file uploaded to an Agent folder or a context folder"},"maxMessage":{"type":"integer","description":"Byte limit for a single message"},"maxInboxMessage":{"type":"integer","description":"Byte limit for the body of a single Inbox message"},"maxSkillArchive":{"type":"integer","description":"Total byte limit of a Skill archive after extraction"},"maxSkillEntries":{"type":"integer","description":"Maximum number of entries in a Skill archive"},"maxCredential":{"type":"integer","description":"Byte limit for a single credential"},"textEdit":{"type":"object","required":["maxBytes","extensions"],"additionalProperties":false,"properties":{"maxBytes":{"type":"integer"},"extensions":{"type":"array","items":{"type":"string"}}}},"maxMessageImages":{"type":"integer","minimum":1,"maximum":8},"maxMessageImageBytes":{"type":"integer","format":"int64","minimum":1},"maxMessageImagePixels":{"type":"integer","format":"int64","minimum":1},"drawing":{"type":"object","description":"Limits of one drawing; above them a request returns 413","required":["maxBytes","maxFileBytes","maxElements"],"additionalProperties":false,"properties":{"maxBytes":{"type":"integer","format":"int64","description":"Byte limit for its file, the pictures included"},"maxFileBytes":{"type":"integer","format":"int64","description":"Byte limit for one picture (the editor's own limit)"},"maxElements":{"type":"integer","description":"Maximum number of elements, without the deleted ones"}}}}}
     Health:
       description: For an external identity the structure and status code rules are the same, but `database` has only `ok`, without the raw error text or WAL details
       type: object
@@ -17303,6 +17702,263 @@ components:
         byTask:
           type: array
           items: { $ref: "#/components/schemas/InboxPendingTaskCount" }
+
+    # ---- Drawings ----
+
+    DrawingActor:
+      description: Who changed a drawing
+      type: object
+      required: [kind, agentId, agentName]
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+          enum: [person, agent, file]
+          description: person, someone in the console; agent, an Agent with its drawing tools; file, the file was changed from outside (an Agent's other tools, git, another program)
+        agentId: { type: [string, "null"], format: uuid, description: The Agent when kind is agent }
+        agentName: { type: [string, "null"], description: "The Agent's name when kind is agent, also after the Agent was deleted" }
+
+    Drawing:
+      type: object
+      required: [id, projectId, name, path, createdAt, updatedAt, updatedBy, elementCount, readable]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid, description: "Stays the same when the drawing is renamed; its page in the console is `/drawings/<id>`" }
+        projectId: { type: string, format: uuid }
+        name: { type: string, description: "The file's name without `.excalidraw`; one that came from outside need not follow the rules of `DrawingName`" }
+        path: { type: string, description: "The file within the project context folder, such as `drawings/Plan.excalidraw`" }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time, description: When its content was last changed; a new name does not count }
+        updatedBy:
+          description: Who changed its content last, or made it
+          $ref: "#/components/schemas/DrawingActor"
+        elementCount: { type: integer, minimum: 0, description: "Without the deleted elements; 0 when it is not readable" }
+        readable:
+          type: boolean
+          description: |
+            False while its file cannot be opened: it is not a drawing, only half written, or above `Context.limits.drawing`.
+            Such a file is never written. It can be renamed and deleted, which moves it as it is.
+
+    DrawingList:
+      type: object
+      required: [drawings]
+      additionalProperties: false
+      properties:
+        drawings:
+          description: Last changed first
+          type: array
+          items: { $ref: "#/components/schemas/Drawing" }
+
+    DrawingName:
+      description: |
+        1 to 80 characters after the spaces around it are cut off; no control characters, none of `/ \ : * ? " < > |`, no dot at
+        the start, and none of the names Windows reserves (such as `CON`). No two drawings of a project have the same name,
+        upper and lower case being the same.
+      type: string
+      minLength: 1
+      maxLength: 80
+
+    DrawingInput:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          description: Without it a copy gets the name of what it copies and any other drawing `Untitled` (the console sends its own word for that); a taken name gets a number
+          $ref: "#/components/schemas/DrawingName"
+        copyOf: { type: string, format: uuid, description: "The drawing of the same project to copy, with its pictures and without its old versions" }
+        scene:
+          description: The content of the new drawing, for example of an .excalidraw file someone drops on the console
+          $ref: "#/components/schemas/DrawingFile"
+
+    DrawingRename:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name: { $ref: "#/components/schemas/DrawingName" }
+
+    DrawingElement:
+      description: |
+        An element as Excalidraw's editor has it. Loop Now looks at the fields named here only and keeps all the others as they
+        are. Of two states of an element the one with the higher `version` wins, and with the same `version` the one with the
+        lower `versionNonce`; this is the editor's own rule, so everyone who merges ends with the same drawing.
+      type: object
+      required: [id, type, version]
+      additionalProperties: true
+      properties:
+        id: { type: string, minLength: 1 }
+        type: { type: string, minLength: 1 }
+        version: { type: integer, minimum: 0 }
+        versionNonce: { type: integer, description: Counts as 0 when missing }
+        index: { type: [string, "null"], description: "Its place from back to front: lower comes first, compared byte by byte" }
+        isDeleted: { type: boolean }
+        updated: { type: number, description: "When it was last changed, in milliseconds since 1970" }
+
+    DrawingAppState:
+      description: The editor's settings that belong to the drawing and not to who looks at it; one that was never set is missing
+      type: object
+      additionalProperties: false
+      properties:
+        viewBackgroundColor: { type: string }
+        gridSize: { type: [number, "null"] }
+        gridStep: { type: number }
+        gridModeEnabled: { type: boolean }
+        lockedMultiSelections: { type: object, additionalProperties: { type: boolean } }
+
+    DrawingFile:
+      description: |
+        What an .excalidraw file holds, its pictures included. Only `elements` has to be there; what is not a usable element, setting
+        or picture is left out.
+      type: object
+      required: [elements]
+      additionalProperties: true
+      properties:
+        type: { type: string, description: "`excalidraw`" }
+        version: { type: integer, description: The version of the file format }
+        elements:
+          type: array
+          items: { type: object, additionalProperties: true }
+        appState: { type: object, additionalProperties: true }
+        files:
+          description: "The pictures by id, each with at least `mimeType` and `dataURL`"
+          type: object
+          additionalProperties: { type: object, additionalProperties: true }
+
+    DrawingContent:
+      type: object
+      required: [drawing, revision, elements, deletedElements, appState, fileIds]
+      additionalProperties: false
+      properties:
+        drawing: { $ref: "#/components/schemas/Drawing" }
+        revision:
+          description: Counts the changes of the content, one up for each, whoever made it. It never goes back, not even when the server is restarted
+          type: integer
+          format: int64
+          minimum: 0
+        elements:
+          description: From back to front, without the deleted ones
+          type: array
+          items: { $ref: "#/components/schemas/DrawingElement" }
+        deletedElements:
+          description: Those deleted in the last 24 hours, so that a window which still has one does not bring it back
+          type: array
+          items: { $ref: "#/components/schemas/DrawingElement" }
+        appState: { $ref: "#/components/schemas/DrawingAppState" }
+        fileIds:
+          description: "The pictures it has: GET /drawings/{drawingId}/files/{fileId}"
+          type: array
+          items: { type: string }
+
+    DrawingChanges:
+      type: object
+      required: [clientId]
+      additionalProperties: false
+      properties:
+        clientId:
+          description: The window that sends it, by a random name it gave itself; comes back in `content.changed`
+          type: string
+          minLength: 1
+          maxLength: 64
+        elements:
+          description: The changed elements, each whole; a deleted one with `isDeleted` true
+          type: array
+          items: { $ref: "#/components/schemas/DrawingElement" }
+        appState:
+          description: The changed settings; the others stay
+          $ref: "#/components/schemas/DrawingAppState"
+
+    DrawingRevision:
+      type: object
+      required: [revision]
+      additionalProperties: false
+      properties:
+        revision: { type: integer, format: int64, minimum: 0, description: The drawing's after the change; unchanged when the change brought nothing new }
+
+    DrawingVersion:
+      description: An old version of a drawing, as somebody left it
+      type: object
+      required: [id, updatedAt, updatedBy, elementCount]
+      additionalProperties: false
+      properties:
+        id: { type: string }
+        updatedAt: { type: string, format: date-time, description: When this content was last changed }
+        updatedBy:
+          description: Who changed it last
+          $ref: "#/components/schemas/DrawingActor"
+        elementCount: { type: integer, minimum: 0 }
+
+    DrawingVersionList:
+      type: object
+      required: [versions]
+      additionalProperties: false
+      properties:
+        versions:
+          description: Newest first
+          type: array
+          items: { $ref: "#/components/schemas/DrawingVersion" }
+
+    SseDrawingListSnapshot:
+      type: object
+      required: [drawings]
+      additionalProperties: false
+      properties:
+        drawings:
+          description: The drawings of all projects, last changed first
+          type: array
+          items: { $ref: "#/components/schemas/Drawing" }
+
+    SseDrawingCreated:
+      description: A drawing is there now, a new one or one that came back
+      type: object
+      required: [drawing]
+      additionalProperties: false
+      properties:
+        drawing: { $ref: "#/components/schemas/Drawing" }
+
+    SseDrawingChanged:
+      description: The drawing as it is now
+      type: object
+      required: [drawing]
+      additionalProperties: false
+      properties:
+        drawing: { $ref: "#/components/schemas/Drawing" }
+
+    SseDrawingRemoved:
+      description: The drawing was deleted, or its file or its project is gone
+      type: object
+      required: [drawingId, projectId]
+      additionalProperties: false
+      properties:
+        drawingId: { type: string, format: uuid }
+        projectId: { type: string, format: uuid }
+
+    SseDrawingSnapshot:
+      type: object
+      required: [drawing, revision]
+      additionalProperties: false
+      properties:
+        drawing: { $ref: "#/components/schemas/Drawing" }
+        revision: { type: integer, format: int64, minimum: 0, description: "The revision of its content, see `DrawingContent`" }
+
+    SseDrawingContentChanged:
+      description: One change of a drawing's content
+      type: object
+      required: [revision, clientId, by, restoredVersionId, elements, appState]
+      additionalProperties: false
+      properties:
+        revision: { type: integer, format: int64, minimum: 1, description: "The drawing's after this change" }
+        clientId: { type: [string, "null"], description: "The window that sent it (`DrawingChanges`); null when no window did" }
+        by: { $ref: "#/components/schemas/DrawingActor" }
+        restoredVersionId: { type: [string, "null"], description: "The old version someone went back to, when that was the change" }
+        elements:
+          description: "The changed elements, each whole, a deleted one with `isDeleted` true; null when they are more than 1 MiB: ask for the content again"
+          type: [array, "null"]
+          items: { $ref: "#/components/schemas/DrawingElement" }
+        appState:
+          description: All settings of the drawing after the change; null when it changed none
+          oneOf:
+            - $ref: "#/components/schemas/DrawingAppState"
+            - type: "null"
 
     MultiplexedEvent:
       description: One event of a stream carried by GET /events

@@ -3,8 +3,9 @@ import { http, HttpResponse } from 'msw'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { routes } from '@/app/routes'
+import { SIDEBAR_EXPANDED_PROJECTS_KEY } from '@/app/sidebar-tree-state'
 import type { Schemas } from '@/api/client'
-import { agentsUrl, apiUrl, defaultAgentsPath, defaultProject, makeAgent, makeBackgroundTask, makeProject, makeRun, makeStatus, toListItem } from '@/test/api'
+import { agentsUrl, apiUrl, defaultProject, makeAgent, makeBackgroundTask, makeProject, makeRun, makeStatus, toListItem } from '@/test/api'
 import { projectBackend } from '@/test/projects'
 import { renderChat } from '@/test/chat'
 import { makeAgentOverview, renderOverview } from '@/test/overview'
@@ -24,7 +25,9 @@ describe('An idle Agent whose background tasks still run is marked in the lists'
     const quiet = makeAgent({ name: 'Quiet' })
     server.use(http.get(agentsUrl, () => HttpResponse.json({ agents: [idle, busy, quiet].map((agent) => toListItem(agent)) })), ...baseHandlers([idle, busy, quiet]))
     actAsPhone()
-    renderRoutes(routes, defaultAgentsPath)
+    window.localStorage.setItem(SIDEBAR_EXPANDED_PROJECTS_KEY, JSON.stringify([defaultProject.id]))
+    // A page that stays: the list of the project's Agents goes on to the first of them, which closes the drawer.
+    renderRoutes(routes, '/skills')
     await openPhoneDrawer(userEvent.setup())
     const list = await screen.findByRole('list', { name: `Agents in ${defaultProject.name}` })
     const builder = await within(list).findByRole('link', { name: /Builder/ })

@@ -187,6 +187,7 @@ export const context: Schemas['Context'] = {
     maxSkillEntries: 500,
     maxCredential: 64 * 1024,
     textEdit: { maxBytes: 20 << 20, extensions: ['.md', '.txt'] },
+    drawing: { maxBytes: 20 * 1024 * 1024, maxFileBytes: 4 * 1024 * 1024, maxElements: 10_000 },
   },
   pathPicker: false,
   door: 'local',

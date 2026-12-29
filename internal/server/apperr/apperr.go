@@ -67,6 +67,7 @@ const (
 	CodeTerminalUnavailable             = "terminal_unavailable"
 	CodeConfirmationRequired            = "confirmation_required"
 	CodeTerminalLimit                   = "terminal_limit"
+	CodeDrawingUnreadable               = "drawing_unreadable"
 	CodeWorkingFolderMissing            = "working_folder_missing"
 )
 

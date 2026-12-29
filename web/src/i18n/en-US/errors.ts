@@ -71,6 +71,7 @@ export const errors = {
     terminal_unavailable: "The terminal can't be used here",
     confirmation_required: 'This needs your confirmation on the computer (Touch ID or your login password in the Loop Now app)',
     terminal_limit: 'The most terminals that may run at once are running. Close one first',
+    drawing_unreadable: "This drawing's file can't be read right now. It was left as it is",
     working_folder_missing: "This Agent's working folder is gone. Pick another one in its Config",
     background_task_not_found: 'No such background task',
     background_task_ended: 'This background task has already ended',

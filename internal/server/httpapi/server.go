@@ -28,6 +28,7 @@ import (
 	"loop-now/internal/server/convimport"
 	"loop-now/internal/server/coord"
 	"loop-now/internal/server/devices"
+	"loop-now/internal/server/drawings"
 	"loop-now/internal/server/folders"
 	"loop-now/internal/server/inbox"
 	"loop-now/internal/server/localmode"
@@ -106,6 +107,8 @@ type Server struct {
 	terminal *terminalState
 	// Browser is the bridge to Loop Now's Chrome extension (the browser tools); nil: no browser.
 	Browser *browser.Service
+	// Drawings keeps the projects' drawings; nil: no drawings.
+	Drawings *drawings.Service
 	// ConvImport finds conversations of the local CLIs and imports them as Agents; nil leaves the endpoints failing.
 	ConvImport *convimport.Service
 	// Permissions answers permission requests; nil leaves answering failing.
@@ -246,6 +249,20 @@ func (s *Server) Routes() []Route {
 		{"PATCH", "/terminals/{terminalId}", "updateTerminal", ConsoleOnly, s.updateTerminal},
 		{"DELETE", "/terminals/{terminalId}", "closeTerminal", ConsoleOnly, s.closeTerminal},
 		{"GET", "/terminals/{terminalId}/attach", "attachTerminal", ConsoleOnly, s.attachTerminal},
+		{"GET", "/drawings", "listDrawings", ConsoleOnly, s.listDrawings},
+		{"GET", "/drawings/events", "streamDrawingListEvents", ConsoleOnly, s.streamDrawingList},
+		{"POST", "/projects/{projectId}/drawings", "createDrawing", ConsoleOnly, s.createDrawing},
+		{"GET", "/drawings/{drawingId}", "getDrawing", ConsoleOnly, s.drawing(s.getDrawing)},
+		{"PATCH", "/drawings/{drawingId}", "renameDrawing", ConsoleOnly, s.drawing(s.renameDrawing)},
+		{"DELETE", "/drawings/{drawingId}", "deleteDrawing", ConsoleOnly, s.drawing(s.deleteDrawing)},
+		{"POST", "/drawings/{drawingId}/undelete", "undeleteDrawing", ConsoleOnly, s.drawing(s.undeleteDrawing)},
+		{"POST", "/drawings/{drawingId}/changes", "changeDrawing", ConsoleOnly, s.drawing(s.changeDrawing)},
+		{"GET", "/drawings/{drawingId}/events", "streamDrawingEvents", ConsoleOnly, s.drawing(s.streamDrawing)},
+		{"GET", "/drawings/{drawingId}/files/{fileId}", "getDrawingFile", ConsoleOnly, s.drawing(s.getDrawingFile)},
+		{"PUT", "/drawings/{drawingId}/files/{fileId}", "putDrawingFile", ConsoleOnly, s.drawing(s.putDrawingFile)},
+		{"GET", "/drawings/{drawingId}/versions", "listDrawingVersions", ConsoleOnly, s.drawing(s.listDrawingVersions)},
+		{"GET", "/drawings/{drawingId}/versions/{versionId}", "getDrawingVersion", ConsoleOnly, s.drawing(s.getDrawingVersion)},
+		{"POST", "/drawings/{drawingId}/versions/{versionId}/restore", "restoreDrawingVersion", ConsoleOnly, s.drawing(s.restoreDrawingVersion)},
 		{"GET", "/projects/{projectId}/local-directories", "getProjectLocalDirectories", ConsoleOnly, s.getProjectLocalDirectories},
 		{"GET", "/projects/{projectId}/local-directories/raw/{path...}", "getProjectLocalDirectoryRawFile", ConsoleOnly, s.rawFile(s.projectLocalFile)},
 		{"PUT", "/projects/{projectId}/local-directories", "putProjectLocalDirectories", ConsoleOnly, s.putProjectLocalDirectories},

@@ -246,6 +246,33 @@ func (c *Coord) AppendOverview(_ context.Context, eventType string, data []byte)
 	return c.append(c.keys.Overview(), c.opts.OverviewMaxLen, eventType, data), nil
 }
 
+// AppendEventWithin is AppendEvent for a stream whose events can be large: the oldest are also dropped when all together
+// have more than maxBytes. The newest always stays.
+func (c *Coord) AppendEventWithin(_ context.Context, name, eventType string, data []byte, maxBytes int) (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s := c.stream(c.keys.Events(name))
+	id := s.add(c.now(), c.opts.StreamMaxLen, eventType, data)
+	first, size := len(s.entries)-1, len(data)
+	for first > 0 && size+len(s.entries[first-1].event.Data) <= maxBytes {
+		first--
+		size += len(s.entries[first].event.Data)
+	}
+	if first > 0 {
+		s.entries = append(s.entries[:0:0], s.entries[first:]...)
+	}
+	return id, nil
+}
+
+// ClearEvents drops the events of a stream nobody follows any more. Later events get higher IDs all the same.
+func (c *Coord) ClearEvents(_ context.Context, name string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if s := c.streams[c.keys.Events(name)]; s != nil {
+		s.entries = nil
+	}
+}
+
 func (c *Coord) lastID(key string) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -444,3 +471,8 @@ func (c *Coord) SubscribeInterrupts(ctx context.Context, agentID string) (<-chan
 // TaskStream/ProjectTaskStream use their own namespace and are not mixed with regular Agent events.
 func TaskStream(id string) string        { return "task/" + id }
 func ProjectTaskStream(id string) string { return "project/" + id + "/tasks" }
+
+// DrawingListStream is the event stream of which drawings there are, DrawingStream(id) the one of a single drawing.
+const DrawingListStream = "drawings"
+
+func DrawingStream(id string) string { return "drawing/" + id }

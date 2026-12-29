@@ -70,6 +70,9 @@ func (s *Service) DeleteProject(ctx context.Context, id uuid.UUID) error {
 			s.AgentRemoved(aid)
 		}
 	}
+	if s.ProjectRemoved != nil {
+		s.ProjectRemoved(id)
+	}
 	return nil
 }
 

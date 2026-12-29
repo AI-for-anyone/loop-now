@@ -174,6 +174,7 @@ const get: [string, Handler][] = [
   ['/context', () => json(context)],
   ['/health', () => json({ ok: true, database: { ok: true, error: null, walBytes: { data: 0, events: 0 }, walWarning: false } })],
   ['/computer', () => json({ name: sample.computerName, defaultName: sample.computerName, custom: false } satisfies Schemas['Computer'])],
+  ['/drawings', () => json({ drawings: [] })],
   ['/projects', () => json({ projects: [project] })],
   ['/projects/:projectId', (r) => (r.params.projectId === ids.project ? json(project) : notFound())],
   ['/projects/:projectId/agents', (r) => json({ agents: r.params.projectId === ids.project ? [...agents.values()].map(agentListItem) : [] })],
@@ -385,6 +386,8 @@ export function snapshot(stream: string): unknown {
   if (stream === 'overview' || stream === `overview:project:${ids.project}`) return { agents: [...agents.values()].map(agentOverview) }
   if (stream.startsWith('overview:')) return { agents: [] }
   if (stream === 'inbox') return { unreadTotal: 0 }
+  // The demo has no drawings: the editor and its fonts are not part of it.
+  if (stream === 'drawings') return { drawings: [] }
   if (stream.startsWith('agent:')) {
     const state = agents.get(stream.slice('agent:'.length))
     if (!state) return { status: null, currentText: null, queuedRuns: [], queueItems: [] }

@@ -21,6 +21,7 @@ import {
   ScopeIndexRedirect,
 } from '@/features/projects/ScopeRoute'
 import { SettingsPage } from '@/features/settings/SettingsPage'
+import { DrawingPage } from '@/features/drawings/lazy'
 import { PairPage } from '@/features/devices/PairPage'
 import { ImportPage } from '@/features/importing/ImportPage'
 import { StartPage } from '@/features/onboarding/StartPage'
@@ -56,6 +57,8 @@ const agentsRoute = (): RouteObject => ({
 export const routes: RouteObject[] = [
   // Device pairing runs outside AppLayout so opening /pair#<code> on the remote door never fires authenticated console requests first.
   { path: '/pair', element: <PairPage />, errorElement: <RouteErrorBoundary /> },
+  // One drawing in a browser tab of its own, without the console around it.
+  { path: '/drawings/:drawingId', element: <DrawingPage />, errorElement: <RouteErrorBoundary /> },
   {
     path: '/',
     element: <AppLayout />,

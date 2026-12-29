@@ -314,6 +314,7 @@ const ERROR_CODES: Record<ErrorCode, true> = {
   terminal_unavailable: true,
   confirmation_required: true,
   terminal_limit: true,
+  drawing_unreadable: true,
   working_folder_missing: true,
   background_task_not_found: true,
   background_task_ended: true,

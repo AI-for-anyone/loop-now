@@ -28,6 +28,7 @@ describe('viewerKind', () => {
     ['report.pdf', 'pdf'],
     ['sales.csv', 'csv'],
     ['sales.tsv', 'csv'],
+    ['old/Idea.excalidraw', 'drawing'],
   ])('%s is shown as %s', (path, kind) => {
     expect(viewerKind(path)).toBe(kind)
   })

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { AGENT_EVENT_NAMES, INBOX_EVENT_NAMES, OVERVIEW_EVENT_NAMES } from './events'
+import { AGENT_EVENT_NAMES, DRAWING_EVENT_NAMES, DRAWING_LIST_EVENT_NAMES, INBOX_EVENT_NAMES, OVERVIEW_EVENT_NAMES } from './events'
 
 // The existing locked test dependency has no declarations. Keep its boundary
 // unknown and validate the parsed object rather than asserting an API shape.
@@ -91,6 +91,15 @@ it('task and project task list event names and schemas match the contract', () =
   const project = sseEventsFromContract('/projects/{projectId}/tasks/events')
   expect(Object.keys(project).sort()).toEqual([...PROJECT_TASK_EVENT_NAMES].sort())
   expect(project).toEqual({ snapshot: 'TaskProjectSnapshotEvent', 'task.updated': 'TaskUpdatedEvent' })
+})
+
+it('the event names and schemas of drawings match the contract', () => {
+  const list = sseEventsFromContract('/drawings/events')
+  expect([...DRAWING_LIST_EVENT_NAMES].sort()).toEqual(Object.keys(list).sort())
+  expect(list).toEqual({ snapshot: 'SseDrawingListSnapshot', 'drawing.created': 'SseDrawingCreated', 'drawing.changed': 'SseDrawingChanged', 'drawing.removed': 'SseDrawingRemoved' })
+  const one = sseEventsFromContract('/drawings/{drawingId}/events')
+  expect([...DRAWING_EVENT_NAMES].sort()).toEqual(Object.keys(one).sort())
+  expect(one).toEqual({ snapshot: 'SseDrawingSnapshot', 'content.changed': 'SseDrawingContentChanged', 'drawing.changed': 'SseDrawingChanged', 'drawing.removed': 'SseDrawingRemoved' })
 })
 
 describe('the contract parser keeps strictly to the target GET', () => {

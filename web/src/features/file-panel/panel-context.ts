@@ -29,10 +29,24 @@ export interface PageTab {
   opened: number
 }
 
-export type PanelTab = FileTab | PageTab
+// A drawing of a project (features/drawings). name: as it was when it was opened, for when it is no longer in the list.
+export interface DrawingTab {
+  id: `drawing:${string}`
+  kind: 'drawing'
+  drawingId: string
+  name: string
+}
+
+export type PanelTab = FileTab | PageTab | DrawingTab
 
 export const isFileTab = (tab: PanelTab): tab is FileTab => tab.kind === 'file'
+export const isDrawingTab = (tab: PanelTab): tab is DrawingTab => tab.kind === 'drawing'
 export const isPageTab = (tab: PanelTab): tab is PageTab => tab.kind === 'page'
+
+export interface DrawingSlot {
+  drawingId: string
+  element: HTMLElement
+}
 
 export interface FilePanelContextValue {
   tabs: readonly PanelTab[]
@@ -49,6 +63,11 @@ export interface FilePanelContextValue {
   // to a page with an open panel does not move focus.
   focusRequest: number
   openFile: (file: PanelFile) => void
+  openDrawing: (drawing: { id: string; name: string }) => void
+  // Takes a drawing that was deleted out of the panel of every page; whether it was the one shown.
+  dropDrawing: (drawingId: string) => boolean
+  // The drawings with a tab in the panel of any page.
+  openDrawings: ReadonlySet<string>
   // Opens a page, or goes to it when it is open; without an address it stays where it was.
   openPage: (page: PanelPageKind, address?: PanelPageAddress) => void
   selectTab: (id: string) => void
@@ -69,6 +88,9 @@ export interface FilePanelContextValue {
   // Where the panel wants the pages: the page beside it renders them in here, so they keep that page's Agent and project.
   pageSlot: HTMLElement | null
   setPageSlot: (slot: HTMLElement | null) => void
+  // Where the panel wants the drawing it shows; null while it shows none.
+  drawingSlot: DrawingSlot | null
+  setDrawingSlot: (slot: DrawingSlot | null) => void
 }
 
 export const FilePanelContext = createContext<FilePanelContextValue | null>(null)

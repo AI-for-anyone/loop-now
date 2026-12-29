@@ -17,6 +17,7 @@ const PAGES = [
   '/settings/:tab?',
   '/terminal/:terminalId?',
   '/pair',
+  '/drawings/:drawingId',
 ]
 
 // Whether an address somebody wrote is a page of the console. Any other address without a host (a relative path, a path on this

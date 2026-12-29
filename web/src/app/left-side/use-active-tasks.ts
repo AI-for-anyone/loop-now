@@ -14,6 +14,8 @@ export function useActiveTasks(enabled = true) {
     queryFn: ({ signal }) => call(api.GET('/tasks', { signal, params: { query } })),
     refetchInterval: config.agentListPollMs,
     refetchOnWindowFocus: true,
+    // The phone's drawer, which is closed most of the time, opens with the tasks it had.
+    gcTime: Infinity,
     enabled,
     select: byProject,
   })

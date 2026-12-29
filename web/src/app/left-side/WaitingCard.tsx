@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
@@ -18,6 +18,7 @@ import { useInboxMessageReplyFolder } from '@/features/chat/use-reply-folder'
 import { isOneLine } from '@/features/console-inbox/question-words'
 import { QuestionOptions, QuestionText } from '@/features/console-inbox/QuestionAsk'
 import { useQuestionAsk } from '@/features/console-inbox/useQuestionAsk'
+import { DrawingLinksContext, type DrawingLinks } from '@/features/drawings/links'
 import { OpenFileContext, useOpenFile, type OpenFile } from '@/features/file-panel/open-file'
 import { usePanelView } from '@/features/file-panel/panel-view'
 import { InboxNotice } from '@/features/inbox/InboxNotice'
@@ -475,8 +476,9 @@ export function WaitingCard({
     }
   }, [])
 
-  // Where a file opens over the page, not beside it, the card would lie on the file: it closes.
+  // Where a file or a drawing opens over the page, not beside it, the card would lie on it: it closes.
   const openInPanel = useOpenFile()
+  const drawings = useContext(DrawingLinksContext)
   const filesCoverPage = usePanelView(mainWidth, false).layout !== 'docked'
   const openFile = useMemo<OpenFile | null>(
     () =>
@@ -485,6 +487,17 @@ export function WaitingCard({
         if (filesCoverPage) close.current()
       }),
     [openInPanel, filesCoverPage],
+  )
+  const drawingLinks = useMemo<DrawingLinks | null>(
+    () =>
+      drawings && {
+        ...drawings,
+        open: (id) => {
+          drawings.open(id)
+          if (filesCoverPage) close.current()
+        },
+      },
+    [drawings, filesCoverPage],
   )
 
   const place = placeOf(thing.item, projects)
@@ -519,11 +532,13 @@ export function WaitingCard({
       className="window-no-drag fixed top-28 z-30 flex max-h-[calc(100dvh-128px)] w-[min(400px,calc(100vw-16px))] flex-col rounded-[16px] bg-surface-float p-4 text-ink shadow-dialog outline-none"
     >
       <OpenFileContext.Provider value={openFile}>
-        {thing.kind === 'approval' ? (
-          <ApprovalCard {...props} />
-        ) : (
-          <FullText {...props}>{(full) => (message ? <OpenMessage {...props} message={full} listed={listed} reply={reply} onReply={onReply} /> : <OpenQuestion {...props} message={full} />)}</FullText>
-        )}
+        <DrawingLinksContext value={drawingLinks}>
+          {thing.kind === 'approval' ? (
+            <ApprovalCard {...props} />
+          ) : (
+            <FullText {...props}>{(full) => (message ? <OpenMessage {...props} message={full} listed={listed} reply={reply} onReply={onReply} /> : <OpenQuestion {...props} message={full} />)}</FullText>
+          )}
+        </DrawingLinksContext>
       </OpenFileContext.Provider>
     </div>,
     document.body,

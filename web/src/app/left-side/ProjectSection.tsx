@@ -80,7 +80,8 @@ export function AgentRows({
   )
 }
 
-// A project on the left side: its heading (the arrow folds it, the name opens its home), then its tasks under way and its Agents.
+// A project on the left side: its heading (the arrow folds it, the name opens its home), then its tasks under way, its drawings and its
+// Agents.
 // Folded, it shows how many Agents it has, and an amber dot while something in it waits for the person.
 export function ProjectSection({
   project,
@@ -99,6 +100,7 @@ export function ProjectSection({
   rowRef,
   onToggle,
   onCreateAgent,
+  onCreateDrawing,
   onSelect,
   children,
 }: {
@@ -123,6 +125,7 @@ export function ProjectSection({
   rowRef: Ref<HTMLAnchorElement>
   onToggle: (projectId: string) => void
   onCreateAgent: (project: Schemas['Project']) => void
+  onCreateDrawing: (projectId: string) => void
   onSelect?: () => void
   children: ReactNode
 }) {
@@ -222,6 +225,10 @@ export function ProjectSection({
                 <DropdownMenu.Item disabled={!reachable} onSelect={() => onCreateAgent(project)} className={navMenuItemClass}>
                   <NavIcon name="plus" className="size-4 text-ink-500 [stroke-width:2.2]" />
                   <span>{t.agents.create}</span>
+                </DropdownMenu.Item>
+                <DropdownMenu.Item disabled={!reachable} onSelect={() => onCreateDrawing(project.id)} className={navMenuItemClass}>
+                  <NavIcon name="plus" className="size-4 text-ink-500 [stroke-width:2.2]" />
+                  <span>{t.drawings.create}</span>
                 </DropdownMenu.Item>
                 {moveItems && (
                   <>

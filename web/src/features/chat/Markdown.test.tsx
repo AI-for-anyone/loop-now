@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { DrawingLinksContext } from '@/features/drawings/links'
 import { apiUrl } from '@/test/api'
 import { server } from '@/test/server'
 import { resetThemeForTest, setSkin } from '@/theme/store'
@@ -1183,6 +1184,25 @@ describe('Links in a message without a folder', () => {
     // Taken over by the router: the browser itself does not follow it.
     expect(fireEvent.click(link)).toBe(false)
     await waitFor(() => expect(router.state.location).toMatchObject({ pathname: '/p/loop-now/tasks/1', search: '?x=1', hash: '#run-2' }))
+  })
+
+  it('a drawing opens beside the page; one that is gone leads to its own page, which says so', async () => {
+    const open = vi.fn()
+    const router = createMemoryRouter([{ path: '*', element: <Markdown text="[Plan](/drawings/d1) and [Old](/drawings/d2)" /> }], { initialEntries: ['/identities'] })
+    render(
+      <DrawingLinksContext value={{ idAt: (address) => (address === '/drawings/d1' ? 'd1' : null), open }}>
+        <RouterProvider router={router} />
+      </DrawingLinksContext>,
+    )
+    const link = screen.getByRole('link', { name: 'Plan' })
+    expect(link).toHaveAttribute('href', '/drawings/d1')
+    expect(fireEvent.click(link, { metaKey: true })).toBe(true)
+    expect(open).not.toHaveBeenCalled()
+    expect(fireEvent.click(link)).toBe(false)
+    expect(open).toHaveBeenCalledExactlyOnceWith('d1')
+    expect(router.state.location.pathname).toBe('/identities')
+    fireEvent.click(screen.getByRole('link', { name: 'Old' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/drawings/d2'))
   })
 
   it('addresses on the web, mail and places in the message stay links', () => {

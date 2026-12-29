@@ -4,13 +4,13 @@ import { http, HttpResponse, type HttpHandler } from 'msw'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { Schemas } from '@/api/client'
 import { routes } from '@/app/routes'
-import { SIDEBAR_EXPANDED_PROJECTS_KEY, SIDEBAR_FOLDED_TASKS_KEY } from '@/app/sidebar-tree-state'
+import { PHONE_OPEN_TASKS_KEY, SIDEBAR_EXPANDED_PROJECTS_KEY, SIDEBAR_FOLDED_TASKS_KEY } from '@/app/sidebar-tree-state'
 import { agentsUrl, apiUrl, defaultProject, errorBody, makeActivity, makeAgent, makeMessage, makeMessagePage, makePermissionRequest, makeProject, makeRun, makeStatus, makeTaskStep, projectsUrl, toListItem } from '@/test/api'
 import { agentParty, consoleParty, externalParty, fakeInbox, makeIdentity, makeInboxMessage } from '@/test/inbox'
 import { FakeIntersectionObserver } from '@/test/intersection-observer'
 import { renderRoutes } from '@/test/render'
 import { server } from '@/test/server'
-import { baseHandlers, findProjectAgentsList, openInPanel, resizableWindow, setWindowWidth, sidebar, userMenuButton } from '@/test/shell'
+import { actAsPhone, baseHandlers, findProjectAgentsList, openInPanel, openPhoneDrawer, resizableWindow, setWindowWidth, sidebar, userMenuButton } from '@/test/shell'
 import { makeTaskDetail, taskListHandler } from '@/test/tasks'
 
 type Message = Schemas['InboxMessage']
@@ -323,6 +323,128 @@ describe('Rows of tasks', () => {
     await user.click(await screen.findByRole('button', { name: /^Active tasks of/ }))
     await waitFor(() => expect(heading).not.toHaveAttribute('aria-current'))
     expect(screen.getByRole('link', { name: /^#7 The new left side/ })).toHaveAttribute('aria-current', 'page')
+  })
+})
+
+describe('Tasks of a project on a phone', () => {
+  const name = `Active tasks of ${project.name}`
+  const openDrawer = async ({ open = false, ...options }: Parameters<typeof setup>[0] & { open?: boolean } = {}) => {
+    actAsPhone()
+    if (open) window.localStorage.setItem(PHONE_OPEN_TASKS_KEY, JSON.stringify([project.id]))
+    const view = setup(options)
+    return { ...view, drawer: await openPhoneDrawer(view.user) }
+  }
+  const fold = (drawer: HTMLElement) => within(drawer).findByRole('button', { name: new RegExp(`^${name}`) })
+  const agents = (drawer: HTMLElement) => within(drawer).findByRole('list', { name: `Agents in ${project.name}` })
+  const comesBefore = (first: HTMLElement, second: HTMLElement) => Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING)
+
+  it('take one line above its Agents; opened, they are open the next time too', async () => {
+    const { user, unmount, drawer } = await openDrawer({ tasks: [makeTask(1, 'Runs'), makeTask(2, 'Waits', { status: 'waiting' })] })
+    const line = await fold(drawer)
+    expect(line).toHaveAttribute('aria-expanded', 'false')
+    expect(line).toHaveAccessibleName(`${name} · 2`)
+    expect(line).toHaveClass('h-11')
+    expect(within(drawer).queryByRole('list', { name })).toBeNull()
+    expect(comesBefore(line, await agents(drawer))).toBe(true)
+    await user.click(line)
+    const list = within(drawer).getByRole('list', { name })
+    expect(comesBefore(line, list) && comesBefore(list, await agents(drawer))).toBe(true)
+    // The computer, where they start open, keeps what is folded there for itself.
+    expect(window.localStorage.getItem(SIDEBAR_FOLDED_TASKS_KEY)).toBeNull()
+    unmount()
+    const again = await openDrawer({ tasks: [makeTask(1, 'Runs')] })
+    expect(await fold(again.drawer)).toHaveAttribute('aria-expanded', 'true')
+    await again.user.click(await fold(again.drawer))
+    expect(within(again.drawer).queryByRole('list', { name })).toBeNull()
+  })
+
+  it('have the ring, the name and the status they have on a computer; a tap opens the task and closes the drawer', async () => {
+    const task = makeTask(7, 'The new left side', { currentAgentId: web.id, currentNodes: [{ nodeRunId: 'n1', stepId: 'build', stepTitle: 'Build', agentId: web.id, branch: null }], steps: [{ id: 'plan', state: 'done' }, { id: 'build', state: 'current' }, { id: 'check', state: 'todo' }] })
+    const stuck = makeTask(8, 'Stuck', { status: 'blocked', reason: 'Could not merge' })
+    const { user, router, drawer } = await openDrawer({ open: true, tasks: [task, stuck] })
+    const link = await within(drawer).findByRole('link', { name: /^#7 The new left side/ })
+    expect(link).toHaveClass('h-11')
+    expect(link).toHaveTextContent(/^#7 The new left side1\/3$/)
+    expect(link.querySelector('[data-step-ring]')).toHaveAttribute('data-step-ring', '1/3')
+    expect(link).toHaveAttribute('data-tone', 'busy')
+    await waitFor(() => expect(link).toHaveAccessibleName(/^#7 The new left side · Working · Created: .+ · loop-now-web: Build · 1 of 3 steps done$/))
+    const other = within(drawer).getByRole('link', { name: /^#8 Stuck · Blocked · Created: .+ · Could not merge/ })
+    expect(other.querySelector('[data-dot]')).toHaveClass('bg-red-text')
+    await user.click(link)
+    expect(router.state.location.pathname).toBe(`/p/${project.name}/tasks/${task.id}`)
+    await waitFor(() => expect(screen.queryByRole('navigation', { name: 'Main navigation' })).toBeNull())
+  })
+
+  it('are five and a link to the rest, which says when one of them is stuck', async () => {
+    const { user, router, drawer } = await openDrawer({ open: true, tasks: Array.from({ length: 7 }, (_, i) => makeTask(i + 1, `Task ${i + 1}`, i === 6 ? { status: 'blocked' } : {})) })
+    const list = await within(drawer).findByRole('list', { name })
+    expect(within(list).getAllByRole('link', { name: /^#\d/ })).toHaveLength(5)
+    const more = within(list).getByRole('link', { name: '2 more tasks · Blocked' })
+    expect(more).toHaveClass('h-11')
+    expect(more.querySelector('[data-dot="failed"]')).not.toBeNull()
+    await user.click(more)
+    expect(router.state.location.pathname).toBe(`/p/${project.name}/tasks`)
+  })
+
+  it('folded, the line still says that one of them waits for the person or is stuck', async () => {
+    const task = makeTask(7, 'Asks', { status: 'waiting' })
+    const { user, state, client, inbox, drawer } = await openDrawer({
+      tasks: [task, makeTask(8, 'Stuck', { status: 'blocked' })],
+      messages: [ask('How many?', ['3'], web, { taskId: task.id, nodeRunId: 'n1', runtimeId: 'r1' })],
+    })
+    const line = await fold(drawer)
+    await waitFor(() => expect(line).toHaveAccessibleName(`${name} · 2 · Waits for you`))
+    expect(line.querySelector('[data-dot="wait"]')).not.toBeNull()
+    inbox.messages.length = 0
+    await client.invalidateQueries()
+    await waitFor(() => expect(line).toHaveAccessibleName(`${name} · 2 · Blocked`))
+    state.tasks = [makeTask(7, 'Asks')]
+    await client.invalidateQueries()
+    await waitFor(() => expect(line).toHaveAccessibleName(`${name} · 1`))
+    expect(line.querySelector('[data-dot]')).toBeNull()
+    // Opened, each row says it for itself.
+    state.tasks = [makeTask(8, 'Stuck', { status: 'blocked' })]
+    await client.invalidateQueries()
+    await waitFor(() => expect(line.querySelector('[data-dot="failed"]')).not.toBeNull())
+    await user.click(line)
+    expect(line.querySelector('[data-dot]')).toBeNull()
+  })
+
+  it('are away while the person searches, and without a task there is no line', async () => {
+    const { user, state, client, drawer } = await openDrawer({ open: true, tasks: [makeTask(1, 'Runs')] })
+    await fold(drawer)
+    await user.type(within(drawer).getByRole('searchbox'), 'loop')
+    await waitFor(() => expect(within(drawer).queryByRole('list', { name })).toBeNull())
+    expect(await agents(drawer)).toBeInTheDocument()
+    expect(within(drawer).queryByRole('button', { name: new RegExp(`^${name}`) })).toBeNull()
+    await user.clear(within(drawer).getByRole('searchbox'))
+    expect(await fold(drawer)).toBeInTheDocument()
+    state.tasks = []
+    await client.invalidateQueries()
+    await waitFor(() => expect(within(drawer).queryByRole('button', { name: new RegExp(`^${name}`) })).toBeNull())
+    expect(await agents(drawer)).toBeInTheDocument()
+  })
+
+  it('leave the mark on the project’s own row while the task that is shown is folded away', async () => {
+    const task = makeTask(7, 'The new left side')
+    const { user, drawer } = await openDrawer({ tasks: [task], path: `/p/${project.name}/tasks/${task.id}` })
+    const heading = within(drawer).getByRole('link', { name: project.name })
+    const line = await fold(drawer)
+    expect(heading).toHaveAttribute('aria-current', 'page')
+    await user.click(line)
+    expect(within(drawer).getByRole('link', { name: /^#7 The new left side/ })).toHaveAttribute('aria-current', 'page')
+    expect(heading).not.toHaveAttribute('aria-current')
+  })
+
+  it('never come in above Agents that are already there; when they cannot be had, the Agents are there alone', async () => {
+    let fail = () => {}
+    const held = new Promise<Response>((resolve) => (fail = () => resolve(HttpResponse.json(errorBody('internal_error'), { status: 500 }))))
+    const { client, drawer } = await openDrawer({ tasks: [makeTask(1, 'Runs')], handlers: [http.get(apiUrl('/tasks'), () => held, { once: true })] })
+    await waitFor(() => expect(client.getQueryState(['agents', project.id])?.status).toBe('success'))
+    expect(within(drawer).queryByRole('list', { name: `Agents in ${project.name}` })).toBeNull()
+    fail()
+    expect(await agents(drawer)).toBeInTheDocument()
+    expect(within(drawer).queryByRole('button', { name: new RegExp(`^${name}`) })).toBeNull()
   })
 })
 

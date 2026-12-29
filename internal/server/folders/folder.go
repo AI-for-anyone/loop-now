@@ -405,7 +405,7 @@ func (f Folder) Delete(target string) error {
 	}
 	defer trash.Close()
 	name := randHex()
-	err = renameAt(parent, path.Base(rel), trash, name)
+	err = RenameAt(parent, path.Base(rel), trash, name)
 	if privatefs.IsCrossDevice(err) {
 		return mapErr("path", root.RemoveAll(rel))
 	}

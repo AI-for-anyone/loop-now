@@ -14,6 +14,7 @@ import (
 	"loop-now/internal/server/apperr"
 	"loop-now/internal/server/auth"
 	"loop-now/internal/server/coord"
+	"loop-now/internal/server/drawings"
 	"loop-now/internal/server/store"
 	"loop-now/internal/server/taskmodel"
 )
@@ -24,7 +25,7 @@ type sseOut struct {
 	data      []byte
 }
 
-// liveStream is one of the five event streams opened for a reader: what goes first and how to follow it. Its own
+// liveStream is one of the event streams opened for a reader: what goes first and how to follow it. Its own
 // endpoint serves it alone (serveStream); GET /events carries several over one connection.
 type liveStream struct {
 	// first is the snapshot sent before the events; nil when the stream resumes after the reader's cursor.
@@ -250,6 +251,69 @@ func (s *Server) openTaskStream(ctx context.Context, p auth.Principal, taskID, p
 			}
 		}
 	}
+	return ls, nil
+}
+
+// openDrawingListStream opens the stream of which drawings there are (GET /drawings/events).
+func (s *Server) openDrawingListStream(ctx context.Context, cursor string) (liveStream, error) {
+	if s.Drawings == nil {
+		return liveStream{}, errNoDrawings
+	}
+	ls, err := s.openCoordStream(ctx, coord.DrawingListStream, cursor, func() (any, error) {
+		list, err := s.Drawings.List(ctx, nil)
+		return drawings.ListSnapshot{Drawings: list}, err
+	})
+	return ls.watching(s.Drawings.WatchList), err
+}
+
+// openDrawingStream opens the stream of one drawing (GET /drawings/{drawingId}/events).
+func (s *Server) openDrawingStream(ctx context.Context, id uuid.UUID, cursor string) (liveStream, error) {
+	if s.Drawings == nil {
+		return liveStream{}, errNoDrawings
+	}
+	if _, _, err := s.Drawings.Get(ctx, id); err != nil {
+		return liveStream{}, err
+	}
+	ls, err := s.openCoordStream(ctx, coord.DrawingStream(id.String()), cursor, func() (any, error) {
+		d, revision, err := s.Drawings.Get(ctx, id)
+		return drawings.Snapshot{Drawing: d, Revision: revision}, err
+	})
+	return ls.watching(func() func() { return s.Drawings.Watch(id) }), err
+}
+
+// watching has something looked at while the stream is followed: watch begins it and returns what ends it.
+func (ls liveStream) watching(watch func() func()) liveStream {
+	follow := ls.follow
+	ls.follow = func(ctx context.Context, after string, emit func([]sseOut) bool) error {
+		defer watch()()
+		return follow(ctx, after, emit)
+	}
+	return ls
+}
+
+// openCoordStream opens the coordinator's stream key: after cursor when it is still kept, otherwise with a snapshot.
+// The snapshot is read after its position, so what happens in between is sent again and never missed.
+func (s *Server) openCoordStream(ctx context.Context, key, cursor string, snapshot func() (any, error)) (liveStream, error) {
+	last := func(ctx context.Context) (string, error) {
+		_, id, err := s.Coord.Snapshot(ctx, key, "")
+		return id, err
+	}
+	ls := liveStream{position: cursor, follow: s.coordFollow(func(ctx context.Context, after string, block time.Duration) ([]coord.Event, error) {
+		return s.Coord.ReadEvents(ctx, key, after, 100, block)
+	}, nil)}
+	if coordResume(ctx, cursor, func(ctx context.Context) (string, error) { return s.Coord.FirstEventID(ctx, key) }, last) {
+		return ls, nil
+	}
+	at, err := last(ctx)
+	if err != nil {
+		return liveStream{}, err
+	}
+	snap, err := snapshot()
+	if err != nil {
+		return liveStream{}, err
+	}
+	data, _ := json.Marshal(snap)
+	ls.first, ls.position = &sseOut{id: at, event: drawings.EventSnapshot, data: data}, at
 	return ls, nil
 }
 

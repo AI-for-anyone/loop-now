@@ -13,6 +13,7 @@ import { config } from './config'
 import { consoleInbox } from './console-inbox'
 import { credentials } from './credentials'
 import { devices } from './devices'
+import { drawings } from './drawings'
 import { errors } from './errors'
 import { filePanel } from './file-panel'
 import { fileViewers } from './file-viewers'
@@ -79,4 +80,5 @@ export const enUS: Messages = {
   terminal,
   filePanel,
   fileViewers,
+  drawings,
 }
