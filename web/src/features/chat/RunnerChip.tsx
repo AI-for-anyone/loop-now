@@ -498,7 +498,7 @@ export const RunnerChip = memo(function RunnerChip({ agent, saved = false }: { a
                   <span id={thinkLabelId} className="shrink-0 px-2.5 pt-2 pb-1 text-[11px] font-semibold text-ink-500">
                     {menus.thinkingTitle}
                   </span>
-                  <div role="radiogroup" aria-labelledby={thinkLabelId} className="flex min-h-0 flex-col gap-0.5 overflow-y-auto p-1 pt-0">
+                  <div role="radiogroup" aria-labelledby={thinkLabelId} className="flex min-h-0 flex-col gap-0.5 overflow-y-auto p-1 pt-0 [scrollbar-color:var(--scrollbar-thumb)_transparent] [scrollbar-width:thin]">
                     {thinkingMarks.map((mark) => {
                       const selected = (level === null && mark.value === '__default__') || level === mark.value
                       return (
