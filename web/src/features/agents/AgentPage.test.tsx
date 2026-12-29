@@ -47,6 +47,15 @@ describe("An Agent's pages beside its conversation", () => {
     expect(router.state.historyAction).toBe('REPLACE')
   })
 
+  it('beside the conversation the marks at the edge of a page are short, so that they stay inside its margin', async () => {
+    setup('config')
+    await screen.findByRole('region', { name: 'Basics' })
+    expect(document.querySelector('[data-panel-pages]')).toHaveClass('@container/panel')
+    const marks = [...panel().querySelectorAll('[data-ruler-tick]')]
+    expect(marks.length).toBeGreaterThan(1)
+    for (const mark of marks) expect(mark.className).toMatch(/@max-\[1100px\]\/panel:w-(2|2\.5)(\s|$)/)
+  })
+
   it('the conversation is the same one before and after, with what is being written in it', async () => {
     const { user, router, agent } = setup()
     const input = await composer()

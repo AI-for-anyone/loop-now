@@ -19,6 +19,11 @@ const HINT_HALF = 16
 // Minimum overflow (in px) required before ScrollRuler renders on a scroll container.
 const SCROLL_OVERFLOW_THRESHOLD = 40
 
+// A page beside a conversation (the side panel's container) has nothing but its 24 px margin at the right for the marks:
+// longer ones would lie over the ends of its fields and buttons.
+const SHORT = '@max-[1100px]/panel:w-2'
+const SHORT_ACTIVE = '@max-[1100px]/panel:w-2.5'
+
 const EMPTY_ACTIVE_SET: ReadonlySet<string> = new Set()
 
 export interface PrecisionRulerItem {
@@ -239,7 +244,7 @@ export function PrecisionRuler({
                     data-tone={item.tone && item.tone !== 'default' ? item.tone : undefined}
                     className={cn(
                       'block shrink-0 rounded-full transition-[width,background-color] duration-150 group-hover:w-6 group-focus-visible:w-6',
-                      active ? 'h-[2px] w-5' : item.major ? 'h-[1.5px] w-3.5' : 'h-[1.5px] w-2',
+                      active ? `h-[2px] w-5 ${SHORT_ACTIVE}` : item.major ? `h-[1.5px] w-3.5 ${SHORT}` : `h-[1.5px] w-2 ${SHORT}`,
                       highlighted && 'w-6',
                       tickColorClass(item.tone, active, Boolean(item.major), highlighted),
                     )}
@@ -646,7 +651,7 @@ export function ScrollRuler({ targetRef, label, tickCount = 17, className }: Scr
               className={cn(
                 'block shrink-0 rounded-full transition-[width,background-color] duration-150',
                 active
-                  ? 'h-[2px] w-4 bg-riso-blue'
+                  ? `h-[2px] w-4 bg-riso-blue ${SHORT_ACTIVE}`
                   : major
                     ? 'h-[1.5px] w-2.5 bg-ink/35'
                     : 'h-[1.5px] w-1.5 bg-ink/20',

@@ -233,7 +233,7 @@ function PanelTabItem({
 }
 
 function PageSlot({ shown, onSlot }: { shown: boolean; onSlot: (slot: HTMLElement | null) => void }) {
-  return <div ref={onSlot} data-panel-pages="" className={cn('@container min-h-0 flex-1 flex-col overflow-hidden', shown ? 'flex' : 'hidden')} />
+  return <div ref={onSlot} data-panel-pages="" className={cn('@container/panel min-h-0 flex-1 flex-col overflow-hidden', shown ? 'flex' : 'hidden')} />
 }
 
 const tabName = (tab: PanelTab): string => (tab.kind === 'file' ? tab.file.name : tab.kind === 'page' ? panelPageName(tab.id) : t.filePanel.newTab)
