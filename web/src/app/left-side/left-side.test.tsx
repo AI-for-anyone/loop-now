@@ -500,6 +500,53 @@ describe('A message to the person that asks nothing', () => {
     expect(seen).toEqual(rows.map((row) => row.getAttribute('data-waiting-row')))
   })
 
+  describe('that names files of its Agent', () => {
+    const files = (prefix: string) => [
+      http.get(apiUrl(`${prefix}/content`), () => new HttpResponse(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), { headers: { 'Content-Type': 'image/png' } })),
+      http.head(apiUrl(`${prefix}/raw/*`), () => new HttpResponse(null, { status: 200, headers: { 'Content-Length': '2048' } })),
+    ]
+    const agentFiles = files(`/agents/${main.id}/folder`)
+
+    it.each([
+      ['an Agent', note('![The overview](pic.png)\n\n[Report](report.html)'), agentFiles, `/agents/${main.id}/folder/raw/report.html`],
+      ['a step', note('![The overview](pic.png)\n\n[Report](report.html)', { task: inStep }), files(`/tasks/${task.id}/nodes/n1/folder`), `/tasks/${task.id}/nodes/n1/folder/raw/report.html`],
+      ['a question', ask('![The overview](pic.png)\n\n[Report](report.html)', ['Yes', 'No']), agentFiles, `/agents/${main.id}/folder/raw/report.html`],
+    ])('from %s: the picture shows and the link opens the file in a new tab', async (_, message, handlers, raw) => {
+      const { user } = setup({ messages: [message], tasks: [task], handlers: [...handlers, detail, capability({ canSend: true })] })
+      await waitingList()
+      await press(user)
+      expect(await within(card()).findByRole('img', { name: 'The overview' })).toBeInTheDocument()
+      const link = await within(card()).findByRole('link', { name: 'Report' })
+      expect(link).toHaveAttribute('target', '_blank')
+      expect(new URL(link.getAttribute('href')!, window.location.href).pathname).toMatch(new RegExp(`${raw}$`))
+    })
+
+    it('a picture seen large lies over the card: closing it, or a click in it, leaves the card open', async () => {
+      const { user } = setup({ messages: [note('![The overview](pic.png)')], handlers: agentFiles })
+      await waitingList()
+      await press(user)
+      const cardOf = () => document.querySelector('[data-waiting-card]')
+      const picture = () => document.querySelector('[data-slot="dialog-content"]')
+      await user.click(await within(card()).findByRole('img', { name: 'The overview' }))
+      await waitFor(() => expect(picture()).toBeInTheDocument())
+      await user.click(picture()!)
+      expect(cardOf()).toBeInTheDocument()
+      await user.keyboard('{Escape}')
+      await waitFor(() => expect(picture()).toBeNull())
+      expect(cardOf()).toBeInTheDocument()
+      await user.keyboard('{Escape}')
+      expect(cardOf()).toBeNull()
+    })
+  })
+
+  it.each(['The page is at https://example.com/report', 'Written to /Users/me/site/index.html'])('one short line with an address or a path stands under the title, where it can be opened: %s', async (words) => {
+    const { user } = setup({ messages: [note(words)] })
+    await waitingList()
+    await press(user)
+    expect(await within(card()).findByRole('heading', { name: 'loop-now-main wrote to you' })).toBeInTheDocument()
+    expect(card()).toHaveTextContent(words)
+  })
+
   it('its card shows all of it; closing the card loses nothing, “Got it” marks it read and the row goes', async () => {
     const message = note('**Refund** checked\n\n- the page answers 404\n- the last line')
     const { user, inbox } = setup({ messages: [message] })

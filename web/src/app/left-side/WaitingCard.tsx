@@ -14,6 +14,7 @@ import { AskTile } from '@/components/AskMarks'
 import { ErrorAlert } from '@/components/ErrorAlert'
 import { NavIcon } from '@/components/NavIcon'
 import { Button } from '@/components/ui/button'
+import { useInboxMessageReplyFolder } from '@/features/chat/use-reply-folder'
 import { isOneLine } from '@/features/console-inbox/question-words'
 import { QuestionOptions, QuestionText } from '@/features/console-inbox/QuestionAsk'
 import { useQuestionAsk } from '@/features/console-inbox/useQuestionAsk'
@@ -33,6 +34,9 @@ type Project = Schemas['Project']
 type Task = Pick<Schemas['TaskSummary'], 'number' | 'title'>
 
 const editable = (el: EventTarget | null) => el instanceof HTMLElement && (el.isContentEditable || el.matches('input, textarea, select'))
+
+// A picture of the card seen large stands over it: a click there, or Escape, is for the picture and leaves the card open.
+const PICTURE = '[data-slot="dialog-content"], [data-slot="dialog-overlay"]'
 
 interface CardProps {
   thing: WaitingThing
@@ -210,6 +214,7 @@ function FullText({ children, ...props }: Pick<CardProps, 'thing' | 'task' | 'ti
 
 function OpenQuestion({ thing, task, draft, onDraft, onSettled, onSending, onOpen, titleId, message }: CardProps & { message: Schemas['InboxMessage'] }) {
   const { sending, error, answer } = useQuestionAsk(message)
+  const folder = useInboxMessageReplyFolder(message)
   const options = useMemo(() => message.question?.options ?? [], [message])
   useEffect(() => onSending(sending !== null), [sending, onSending])
   const send = (input: { optionId?: string; text?: string }) =>
@@ -237,7 +242,7 @@ function OpenQuestion({ thing, task, draft, onDraft, onSettled, onSending, onOpe
   return (
     <>
       <CardHead thing={thing} title={short ? message.text.trim() : t.shell.phone.question.asks(thing.who)} sub={subOf(thing, task)} titleId={titleId} />
-      {!short && <QuestionText message={message} className="mt-3 min-h-0 flex-1" />}
+      {!short && <QuestionText message={message} folder={folder} className="mt-3 min-h-0 flex-1" />}
       <div className="mt-4 flex shrink-0 flex-wrap gap-2">
         <QuestionOptions options={options} sending={sending} numbered onChoose={(optionId) => send({ optionId })} />
         <OpenButton task={message.task !== null} onOpen={onOpen} />
@@ -271,6 +276,7 @@ interface MessageProps extends CardProps {
 function OpenMessage({ thing, task, draft, onDraft, onSettled, onOpen, titleId, message, listed, reply, onReply }: MessageProps & { message: Schemas['InboxMessage'] }) {
   const client = useQueryClient()
   const { mutateAsync: send } = useReplyInbox()
+  const folder = useInboxMessageReplyFolder(message)
   const can = useCanWriteBack(message)
   // The field does not go away under the hands of someone who types.
   const [could, setCould] = useState(can)
@@ -332,7 +338,7 @@ function OpenMessage({ thing, task, draft, onDraft, onSettled, onOpen, titleId, 
     <>
       <CardHead thing={thing} title={short ? message.text.trim() : text.wrote(thing.who)} sub={short ? subOf(thing, task) : inTask} titleId={titleId} />
       {!short && (
-        <QuestionText message={message} className="mt-3 min-h-0 flex-1">
+        <QuestionText message={message} folder={folder} className="mt-3 min-h-0 flex-1">
           {message.notice && <InboxNotice notice={message.notice} />}
         </QuestionText>
       )}
@@ -447,11 +453,11 @@ export function WaitingCard({
     const onPointerDown = (event: PointerEvent) => {
       if (!(event.target instanceof Element) || card.current?.contains(event.target)) return
       // A click on another row opens that one instead.
-      if (event.target.closest('[data-waiting-row], [data-toasts]')) return
+      if (event.target.closest('[data-waiting-row], [data-toasts]') || event.target.closest(PICTURE)) return
       close.current()
     }
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.isComposing) return
+      if (event.key !== 'Escape' || event.isComposing || document.querySelector(PICTURE)) return
       event.preventDefault()
       event.stopPropagation()
       close.current()
